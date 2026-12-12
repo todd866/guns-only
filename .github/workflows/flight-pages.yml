@@ -1,0 +1,78 @@
+name: Flight mirror
+on:
+  workflow_run:
+    workflows: [Verify]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: flight-pages
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  stage:
+    if: >-
+      github.repository == 'todd866/guns-only' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_sha == github.sha &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Fetch the verified archive for the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/site"
+          python3 -IB - "$RUNNER_TEMP/site" <<'PY'
+          import os,sys,subprocess,json
+          from pathlib import Path
+          sys.path.insert(0, "tools/release")
+          from pull_flight import release, unpack
+          def query(path):
+              return json.loads(subprocess.check_output(["gh","api","repos/"+os.environ["GITHUB_REPOSITORY"]+path]))
+          sha, build, digest, url = release(0, query)
+          if sha != os.environ["GITHUB_SHA"]:
+              raise RuntimeError("Main has moved or this revision has no verified release")
+          site = Path(sys.argv[1])
+          with subprocess.Popen(["curl","--fail","--silent","--show-error","--location",url],stdout=subprocess.PIPE) as download:
+              root = unpack(download.stdout, digest, site.parent)
+          if download.returncode:
+              raise RuntimeError("Release download failed")
+          root.replace(site)
+          PY
+          node tools/release/pages.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA"
+          node tools/release/flight-smoke.mjs "$RUNNER_TEMP/site"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/site
+  deploy:
+    needs: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: publish
