@@ -602,6 +602,8 @@ public sealed class CobraMissionRuntime
     public long HoverTicks { get; private set; }
     public long BestHoverTicks { get; private set; }
     public int Landings { get; private set; }
+    public double? LastPadDistanceM { get; private set; }
+    public double? BestPadDistanceM { get; private set; }
     bool _lifted;
     public CobraCanyonDefinition Definition => _definition;
     public ITerrainSurface Terrain => _terrain;
@@ -784,6 +786,12 @@ public sealed class CobraMissionRuntime
             if (airborne && height >= 0.9144) _lifted = true;
             if (_lifted && observation.Contact.Kind == VehicleContactKind.StableSurfaceContact
                 && Status == CobraMissionStatus.Active) {
+                var centre = _groundWar.Fob.CentreWorldM;
+                double east = currentPositionWorldM.X - centre.X;
+                double north = currentPositionWorldM.Z - centre.Z;
+                double distance = Math.Sqrt(east * east + north * north);
+                LastPadDistanceM = distance;
+                BestPadDistanceM = Math.Min(BestPadDistanceM ?? distance, distance);
                 ++Landings;
                 _lifted = false;
             }

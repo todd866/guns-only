@@ -1,7 +1,7 @@
 import { bindFlightPoster } from "../render/shell/flight_poster.js";
 import { createFlightMenu, buttonDown } from "../render/pad/flight_menu.js";
 import { faceIndex } from "../render/pad/flight_layout.js";
-import { hoverReference, drawHoverReference, hoverGoal } from "../render/cobra/hover.js";
+import { hoverReference, drawHoverReference, hoverGoal, padPoints, canFinish } from "../render/cobra/hover.js";
 import { createBrowserPilotLogbook } from "../render/progression/pilot_logbook.js";
 import { installDisposedPageRestore } from "../render/onboarding/disposed_page_restore.js";
 const pilotLogbook = createBrowserPilotLogbook();
@@ -327,6 +327,7 @@ if (missionBriefExit) {
   );
 }
 const pauseMenu = document.querySelector("#pause-menu");
+const pauseFinish = document.querySelector("#pause-finish");
 const pauseResume = document.querySelector("#pause-resume");
 const pauseSound = document.querySelector("#pause-sound");
 const settingsToyMode = document.querySelector("#setting-toy-mode");
@@ -1333,6 +1334,10 @@ function lockPlayRoute() {
 
 function restartRoute() {
   if (!plan) return;
+  if (freeFlight && !missionBriefOpen && (missionTerminal || pilotLogbook.pending)) {
+    pilotLogbook.finish({ outcome: "Restarted", durationSeconds: authorityState?.practice?.elapsed_s });
+    pilotLogbook.begin({ activity: "Cobra free flight" });
+  }
   formationRadioPresenter.reset();
   formationRadio = null;
   setMissionPaused(false, { focus: false });
@@ -1930,7 +1935,13 @@ function showMissionDebrief(war, status) {
   }
   if (freeFlight) {
     const p = authorityState.practice;
-    pilotLogbook.finish({ outcome: terminalTitle, durationSeconds: p.elapsed_s });
+    const recovered = status === "practice-landed" && canFinish(authorityState);
+    if (recovered) {
+      terminalTitle = "LANDING LOGGED";
+      terminalDetail = `Pad precision ${padPoints(p.last_pad_m)}/100 · ${p.last_pad_m.toFixed(1)} m from centre`;
+    }
+    pilotLogbook.finish({ outcome: terminalTitle, recovered, durationSeconds: p.elapsed_s,
+      correction: flightRecord(p) });
     setText(debriefKicker, "Free flight");
     setText(debriefTitle, terminalTitle);
     setText(debriefBody, terminalDetail);
@@ -2405,7 +2416,8 @@ window.__gunsOnlyCobraLabCamera = Object.freeze({
 
 function flightRecord(p) {
   const award = ["", "Bronze · ", "Silver · ", "Gold · "][hoverGoal(p.best_s).tier];
-  return award + `${Math.floor(p.elapsed_s / 60)}:${String(Math.floor(p.elapsed_s % 60)).padStart(2, "0")} · Best hover ${p.best_s.toFixed(1)} s · Landings ${p.landings}`;
+  return award + `${Math.floor(p.elapsed_s / 60)}:${String(Math.floor(p.elapsed_s % 60)).padStart(2, "0")} · Best hover ${p.best_s.toFixed(1)} s · Landings ${p.landings}`
+    + (padPoints(p.best_pad_m) === null ? "" : ` · Best pad ${padPoints(p.best_pad_m)}/100`);
 }
 
 function cobraPadBack() {
@@ -2440,7 +2452,7 @@ function isManualControl(code) {
 }
 
 function pauseMenuFocusables() {
-  return [pauseResume, pauseSound, freeFlight ? null : settingsToyMode, pauseRestart, pauseExit]
+  return [pauseResume, pauseFinish?.hidden ? null : pauseFinish, pauseSound, freeFlight ? null : settingsToyMode, pauseRestart, pauseExit]
     .filter((node) => node && !node.disabled);
 }
 
@@ -2577,6 +2589,7 @@ function setMissionPaused(paused, { focus = true } = {}) {
   missionPaused = next;
   document.body.dataset.paused = String(next);
   if (pauseMenu) pauseMenu.hidden = !next;
+  if (pauseFinish) pauseFinish.hidden = !freeFlight || !canFinish(authorityState);
   if (next && freeFlight) {
     setText(pauseMenu.querySelector(".pause-kicker"), "Free flight");
     setText(pauseMenu.querySelector("#pause-detail"), flightRecord(authorityState.practice));
@@ -2640,6 +2653,11 @@ missionBriefSound?.addEventListener("click", () => {
   setCobraAudioEnabled(!playerSettings.audio, { arm: true });
 });
 document.querySelector("#flight-pause")?.addEventListener("click", () => setMissionPaused(true));
+pauseFinish?.addEventListener("click", () => {
+  if (!missionPaused || !freeFlight || !canFinish(authorityState)) return;
+  setMissionPaused(false, { focus: false });
+  showMissionDebrief(null, "practice-landed");
+});
 pauseResume?.addEventListener("click", () => setMissionPaused(false));
 pauseSound?.addEventListener("click", () => {
   setCobraAudioEnabled(!playerSettings.audio, { arm: true });

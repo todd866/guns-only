@@ -387,6 +387,8 @@ public static partial class CobraWebBridge
                 hover_s = runtime.HoverTicks * FixedDeltaSeconds,
                 best_s = runtime.BestHoverTicks * FixedDeltaSeconds,
                 landings = runtime.Landings,
+                last_pad_m = runtime.LastPadDistanceM,
+                best_pad_m = runtime.BestPadDistanceM,
                 elapsed_s = diagnostics.AuthorityTicksAdvanced * FixedDeltaSeconds,
             } : null,
             mission_act = ActToken(runtime.Act),

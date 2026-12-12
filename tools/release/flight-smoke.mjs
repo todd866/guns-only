@@ -9,7 +9,7 @@ const { dotnet } = await load("_framework/dotnet.js");
 const { landingCue, landingGrade } = await load("render/onboarding/landing_lesson.js");
 const { standardGamepadState } = await load("render/input/dual_stick_input.js");
 const { parseHotLayout, decodeHotFrame } = await load("render/state/hot_snapshot.js");
-const { hoverReference } = await load("render/cobra/hover.js");
+const { hoverReference, canFinish, padPoints } = await load("render/cobra/hover.js");
 const { cobraKeyboardControlIntent } = await load("render/cobra/cobra_control_profile.js");
 const pilot = await load("render/cobra/cobra_pilot_input.js");
 
@@ -56,6 +56,9 @@ async function check() {
     console.log("Cobra", device, peak.toFixed(1), "ft peak,", end.practice.landings, "landings,", end.vehicle.contact_kind);
     assert.ok(peak > 3 && end.vehicle.flyable);
     assert.equal(end.practice.landings, 1);
+    assert.equal(canFinish(end), true);
+    assert.equal(end.practice.best_pad_m, end.practice.last_pad_m);
+    console.log("Pad", padPoints(end.practice.last_pad_m), end.practice.last_pad_m, "m");
   }
   pad.buttons[6].value = 0;
   const layout = parseHotLayout(jet.GetHotLayout());

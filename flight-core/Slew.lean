@@ -33,9 +33,46 @@ theorem lever_holds (x : Int) (hx : 0 ≤ x ∧ x ≤ full) : lever x 0 = x := b
   unfold lever clip
   omega
 
+def padScore (cm : Int) : Int :=
+  if cm < 0 then -1 else 100 - clip 0 1000 (cm - 100) / 10
+
+def tier (ms : Int) : Int :=
+  if ms < 5000 then 0 else if ms < 15000 then 1 else if ms < 30000 then 2 else 3
+
+def finalScore (ok f s c : Int) : Int :=
+  let cost := max (f - 23500) (23500 - f) + 20 * max 0 (s - 100) + 4 * max c (-c)
+  if ok = 1 then 100 - min 100 ((cost + 99) / 200) else -1
+
+theorem pad_order (a b : Int) (h : 0 ≤ a) (k : a ≤ b) :
+    0 ≤ padScore b ∧ padScore b ≤ padScore a ∧ padScore a ≤ 100 := by
+  unfold padScore clip
+  omega
+
+theorem longer_hover (a b : Int) (h : a ≤ b) : tier a ≤ tier b := by
+  unfold tier
+  omega
+
+theorem no_credit (ok f s c : Int) (h : ok ≠ 1) : finalScore ok f s c = -1 := by
+  simp [finalScore, h]
+
+theorem valid_score (f s c : Int) : 0 ≤ finalScore 1 f s c ∧ finalScore 1 f s c ≤ 100 := by
+  simp only [finalScore, ite_true]
+  omega
+
+theorem centreline (s : Int) (h : s ≤ 100) : finalScore 1 23500 s 0 = 100 := by
+  simp only [finalScore, ite_true]
+  omega
+
 -- Executable conformance vectors cover stops, reversals and saturation.
 def main : IO Unit := do
   for x in [-full, -1, 0, 1, full / 2, full] do
     for y in [-full, -1, 0, 1, full] do
       for d in [-1, 0, 1, full / 3, full, 2 * full] do
         IO.println s!"{x} {y} {d} {slew x y d} {lever x y}"
+  for x in ([-2147483648, -1, 0, 100, 109, 110, 1099, 1100, 4999, 5000, 14999, 15000, 29999, 30000, 2147483647] : List Int) do
+    IO.println s!"pad {x} {padScore x} {tier x}"
+  for ok in ([0, 1] : List Int) do
+    for f in ([-2147483648, 23399, 23400, 23500, 23601, 27500] : List Int) do
+      for s in ([0, 100, 101, 2147483647] : List Int) do
+        for c in ([-2147483648, -25, 0, 25] : List Int) do
+          IO.println s!"final {ok} {f} {s} {c} {finalScore ok f s c}"

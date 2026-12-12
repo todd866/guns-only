@@ -43,3 +43,35 @@ mod tests {
         }
     }
 }
+
+/// Distances in centimetres. Negative means no stable landing was measured.
+#[no_mangle]
+pub extern "C" fn pad_score(cm: i32) -> i32 {
+    if cm < 0 { return -1; }
+    100 - (cm - 100).clamp(0, 1000) / 10
+}
+
+#[no_mangle]
+pub extern "C" fn hover_tier(ms: i32) -> i32 {
+    (ms >= 5000) as i32 + (ms >= 15000) as i32 + (ms >= 30000) as i32
+}
+
+/// Round half-points in the pilot's favour. Widen before subtracting or taking abs.
+#[no_mangle]
+pub extern "C" fn final_score(recovered: i32, flare_cm: i32, sink_cms: i32, cross_cm: i32) -> i32 {
+    if recovered != 1 { return -1; }
+    let cost = (flare_cm as i64 - 23500).abs()
+        + 20 * (sink_cms as i64 - 100).max(0)
+        + 4 * (cross_cm as i64).abs();
+    100 - ((cost + 99) / 200).min(100) as i32
+}
+
+#[test]
+fn recovery_boundaries() {
+    assert_eq!(final_score(0, 23500, 100, 0), -1);
+    assert_eq!(final_score(1, 23500, 100, 0), 100);
+    assert_eq!(final_score(1, i32::MIN, i32::MAX, i32::MIN), 0);
+    assert_eq!(pad_score(i32::MIN), -1);
+    assert_eq!(pad_score(i32::MAX), 0);
+    assert_eq!(hover_tier(29999), 2);
+}

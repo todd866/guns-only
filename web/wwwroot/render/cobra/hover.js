@@ -1,3 +1,15 @@
+import { pad_score, hover_tier } from "./flight_core.js";
+
+export function padPoints(m) {
+  return Number.isFinite(m) && m >= 0 ? pad_score(Math.min(1100, Math.round(m * 100))) : null;
+}
+
+export function canFinish(state) {
+  return state?.free_flight === true && state.practice?.landings > 0
+    && padPoints(state.practice.last_pad_m) !== null
+    && state.vehicle?.contact_kind === "stable-surface-contact";
+}
+
 const KT = 3600 / 1852;
 const FT = 1 / 0.3048;
 
@@ -17,6 +29,7 @@ export function hoverReference(state) {
   const skid = Number.isFinite(p.skid_height_m) ? Math.max(0, p.skid_height_m * FT) : null;
   return {
     drift, speed, pad, distance, skid,
+    landed: canFinish(state) ? padPoints(p.last_pad_m) : null,
     vsi: v.vertical_speed_mps * FT * 60,
     lever: v.collective * 100,
     hold: p.hover_s, best: p.best_s, landings: p.landings,
@@ -27,7 +40,8 @@ export function hoverReference(state) {
 // after the physics clock has credited one uninterrupted hover.
 export function hoverGoal(best) {
   const targets = [5, 15, 30];
-  return { tier: targets.filter(s => best >= s).length, next: targets.find(s => best < s) };
+  const tier = hover_tier(Math.floor(Math.min(30, Math.max(0, best)) * 1000));
+  return { tier, next: targets[tier] };
 }
 
 const mono = 'ui-monospace, "SFMono-Regular", Menlo, monospace';
@@ -53,7 +67,7 @@ export function drawHoverReference(ctx, model, { width, height, pixelRatio = 1 }
   ctx.font = `700 ${compact ? 11 : 12}px ${mono}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(next ? "HOVER   /   " + next + " s" : "HOVER   /   GOLD", 9, -12);
+  ctx.fillText(model.landed != null ? "PAD " + model.landed + "  /  PAUSE TO LOG" : next ? "HOVER   /   " + next + " s" : "HOVER   /   GOLD", 9, -12);
   for (let i = 0; i < 3; i++) {
     ctx.fillStyle = i < tier ? gold : "#486865";
     ctx.fillRect(w - 49 + 14 * i, -16, 10, 8);

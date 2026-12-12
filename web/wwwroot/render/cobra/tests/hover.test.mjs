@@ -35,3 +35,14 @@ test("Shift and L3 give the same fine lever and cyclic authority", () => {
     assert.equal(state.yaw, -.25);
   }
 });
+
+import { padPoints, canFinish } from "../hover.js";
+test("only a completed circuit on stable skids can be logged", () => {
+  const state = { free_flight:true, practice:{landings:0,last_pad_m:null}, vehicle:{contact_kind:"stable-surface-contact"} };
+  assert.equal(canFinish(state), false);
+  state.practice = {landings:1,last_pad_m:1.3};
+  assert.equal(canFinish(state), true);
+  state.vehicle.contact_kind = "airborne";
+  assert.equal(canFinish(state), false);
+  assert.deepEqual([null, -1, 0, 1, 1.3, 6, 11, 1e12].map(padPoints), [null,null,100,100,97,50,0,0]);
+});

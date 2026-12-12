@@ -1,3 +1,4 @@
+import { final_score } from "../cobra/flight_core.js";
 // Display only. The kernel owns the approach, the flare edge and runway contact.
 export function landingCue(s, pull) {
   const m = s.lesson_remaining_m;
@@ -27,9 +28,10 @@ export function landingGrade(s) {
   const stopped = s.practice_completed === true && s.runway_recovery_phase_name === "RECOVERED"
     && s.ground_speed_kts === 0 && s.runway_touchdown_contact === true
     && s.runway_touchdown_survivable === true;
-  const measured = [flare, sink, cross].every(Number.isFinite);
-  const score = stopped && measured ? Math.max(0, Math.round(100 - Math.abs(flare - 235) / 2
-    - Math.max(0, sink - 1) * 10 - Math.abs(cross) * 2)) : null;
+  const values = [flare, sink, cross];
+  const measured = values.every(x => Number.isFinite(x) && Math.abs(x) <= 21474836);
+  const points = measured ? final_score(Number(stopped), ...values.map(x => Math.round(x * 100))) : -1;
+  const score = points < 0 ? null : points;
   const facts = [];
   if (Number.isFinite(flare)) facts.push("Flare " + Math.round(flare) + " m");
   if (s.runway_touchdown_contact && Number.isFinite(sink)) facts.push(Math.round(sink * 60 / .3048) + " ft/min");

@@ -38,6 +38,7 @@ public class CobraFreeFlightTests
         Assert.Equal(pad.PositionWorldM, sim.Cobra.State.PositionWorldM);
         Assert.Equal(0, sim.InitialCollective);
         Assert.Single(sim.AirframePool);
+        Assert.Null(sim.LastPadDistanceM);
         double peak = 0;
         double trim = sim.Cobra.EstimateHoverCollective(sim.Cobra.State.GrossMassKg, 1.225);
         for (int tick = 0; tick < 1200; tick++)
@@ -50,6 +51,8 @@ public class CobraFreeFlightTests
         Assert.Equal(VehicleContactKind.StableSurfaceContact, sim.Cobra.Observation.Contact.Kind);
         Assert.True(sim.RecoveredAtFob);
         Assert.Equal(1, sim.Landings);
+        Assert.NotNull(sim.LastPadDistanceM);
+        Assert.Equal(sim.LastPadDistanceM, sim.BestPadDistanceM);
         Assert.True(sim.MissionFlyable);
         Assert.False(sim.GroundWarCombatLive);
         Assert.Equal(0, sim.AirframeSwaps);
