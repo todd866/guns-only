@@ -1,3 +1,5 @@
+import { createFlightMenu } from "../render/pad/flight_menu.js";
+import { faceIndex } from "../render/pad/flight_layout.js";
 import { loadOkanaganTruth } from "../render/okanagan/okanagan_truth.js?v=__RELEASE_BUILD__";
 import { createBrowserPilotLogbook } from "../render/progression/pilot_logbook.js";
 import { installDisposedPageRestore } from "../render/onboarding/disposed_page_restore.js";
@@ -598,7 +600,7 @@ function setPaused(value) {
 }
 
 function controls(deltaSeconds) {
-  const gamepad = Array.from(navigator.getGamepads?.() ?? []).find((pad) => pad?.connected && pad.mapping === "standard") ?? null;
+  const gamepad = flightPad;
   const nextGamepad = standardGamepadState(gamepad, gamepadState);
   if (nextGamepad.padlockPressed) togglePadlock();
   gamepadState = nextGamepad;
@@ -610,12 +612,12 @@ function controls(deltaSeconds) {
       + finiteControl(nextGamepad.roll) + finiteControl(rightStick.x), -1, 1);
   const yaw = THREE.MathUtils.clamp(
     (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0)
-      + finiteControl(leftStick.x), -1, 1);
+      + finiteControl(nextGamepad.yaw) + finiteControl(leftStick.x), -1, 1);
   const throttleRate = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0)
     + (nextGamepad.throttleUp ? 1 : 0) - (nextGamepad.throttleDown ? 1 : 0)
     - finiteControl(leftStick.y);
   throttle = THREE.MathUtils.clamp(throttle + throttleRate * deltaSeconds * 0.35, 0, 1);
-  bridge.SetControls(pitch, roll, yaw, throttle, scoops, drop);
+  bridge.SetControls(pitch, roll, yaw, throttle, scoops, drop || nextGamepad.fire);
 }
 
 function finiteControl(value) {
@@ -928,7 +930,32 @@ function resize() {
   flightHud.setLegendVisible(false);
 }
 
+let flightPad = null;
+const pollFirePad = createFlightMenu({
+  root: activeMissionDialog,
+  initial: () => missionTerminal ? missionResultRestart : running ? pauseResume : startButton,
+  back() {
+    if (missionTerminal) openSortieMenu();
+    else if (running) setPaused(!paused);
+    else menu.querySelector('a[href^="/?"]')?.click();
+  },
+  pause() {
+    if (missionTerminal) missionResultRestart.click();
+    else if (running) setPaused(!paused);
+    else startButton.click();
+  },
+  lost() { if (running && !missionTerminal) setPaused(true); },
+  action(i, pad) {
+    if (!running || paused) return;
+    if (i === faceIndex(pad.id, "X")) scoopsButton.click();
+    if (i === faceIndex(pad.id, "Y")) targetButton.click();
+    const command = { 8: navButton, 11: soundButton, 12: autoTrimButton,
+      13: mapModeButton, 14: trimDownButton, 15: trimUpButton }[i];
+    command?.click();
+  },
+});
 function animate(now) {
+  flightPad = pollFirePad(navigator.getGamepads?.(), now, document.hasFocus() && !document.hidden);
   animationFrame = requestAnimationFrame(animate);
   const delta = Math.min(0.1, Math.max(0, (now - lastTime) / 1000)); lastTime = now;
   if (running && !paused) {
@@ -1004,6 +1031,12 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (missionTerminal || !running || paused) return;
+  const shortcut = { KeyT: autoTrimButton, KeyN: navButton, KeyO: mapModeButton }[event.code];
+  if (shortcut) {
+    event.preventDefault();
+    if (!event.repeat) shortcut.click();
+    return;
+  }
   if (event.code === "BracketLeft" || event.code === "BracketRight") {
     event.preventDefault();
     if (!event.repeat) changeElevatorTrim(event.code === "BracketLeft" ? -0.02 : 0.02);

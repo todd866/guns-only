@@ -10,6 +10,9 @@ public sealed class PracticeRuntime(PracticeExercise exercise) {
     double _attemptStartSeconds;
     double _elapsedSeconds;
     double? _outcomeElapsedSeconds;
+    public bool LandingLesson { get; internal set; }
+    public double? FlareDistanceM { get; internal set; }
+    public bool PullHeld { get; internal set; }
     public PracticeExercise Exercise { get; } = exercise;
     public PracticeStatus Status { get; private set; } = PracticeStatus.Ready;
     public double TimeLimitSeconds => Exercise == PracticeExercise.Recovery ? 600 : 180;

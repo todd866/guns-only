@@ -627,6 +627,9 @@ internal static class SnapshotHotFrame {
         Bool("runway_touchdown_contact");
         Bool("runway_touchdown_survivable");
         Num("runway_touchdown_deviations", RawInteger);
+        Nul("lesson_remaining_m", 1);
+        Nul("lesson_flare_m", 1);
+        Bool("lesson_pull_held");
         Bool("player_rtb_active");
         Nul("rtb_closure_kts", 2);
         Nul("rtb_eta_min", 2);
@@ -1790,6 +1793,9 @@ internal static class SnapshotHotFrame {
         w.Bool("runway_touchdown_survivable", session.RunwayTouchdown.Survivable);
         w.Num("runway_touchdown_deviations",
             (int)session.RunwayTouchdown.Deviations, RawInteger);
+        w.Nul("lesson_remaining_m", session.LessonRemainingM, 1);
+        w.Nul("lesson_flare_m", session.Practice?.FlareDistanceM, 1);
+        w.Bool("lesson_pull_held", session.Practice?.PullHeld == true);
         w.Bool("player_rtb_active", playerRtbActive);
         w.Nul("rtb_closure_kts", recoveryNavigation.ClosureKts, 2);
         w.Nul("rtb_eta_min", recoveryNavigation.EtaMinutes, 2);

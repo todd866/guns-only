@@ -34,7 +34,14 @@ public static partial class CobraWebBridge
     public static void StartRoute(
         int routeChoice,
         bool visualLab = false,
-        bool battleReview = false)
+        bool battleReview = false) =>
+        Start(routeChoice, visualLab, battleReview, freeFlight: false);
+
+    [JSExport]
+    public static void StartFreeFlight(int routeChoice) =>
+        Start(routeChoice, visualLab: false, battleReview: false, freeFlight: true);
+
+    static void Start(int routeChoice, bool visualLab, bool battleReview, bool freeFlight)
     {
         _routeChoice = routeChoice switch {
             0 => CobraCanyonRouteChoice.RiverGorge,
@@ -57,8 +64,10 @@ public static partial class CobraWebBridge
             // aid is the constructor's existing explicit scenario spawn, placed inside the real
             // Iron Bell engage radius. No event, casualty, ownership value or weapon effect is
             // manufactured by the browser.
-            spawn: battleReview ? BattleReviewSpawn(definition, terrain) : null);
+            spawn: battleReview ? BattleReviewSpawn(definition, terrain) : null,
+            freeFlight: freeFlight);
         _controlLatch.Reset();
+        SetControls(_runtime.InitialCollective, 0, 0, 0);
         _selectedTargetId = null;
         _engagementConsent = false;
         _turnaroundActionHeld = false;
@@ -121,8 +130,7 @@ public static partial class CobraWebBridge
         SightCoincidenceToleranceRad: 0.06));
 
     /// <summary>
-    /// Lab-only staging aid. Play deliberately leaves the lever at zero; the continuously-running
-    /// visual lab may explicitly request the provider's current hover estimate.
+    /// Lab-only staging aid. Play uses the spawn setting, then the pilot owns the lever.
     /// </summary>
     [JSExport]
     public static double GetHoverCollective()
@@ -214,6 +222,7 @@ public static partial class CobraWebBridge
                 _accumulatorSeconds = 0.0;
                 break;
             }
+            if (runtime.FreeFlight) continue;
             AdvanceGunner(runtime);
             if (_gunnerDecision.FireAuthorized)
                 runtime.ApplyAuthorizedGunfire(_selectedTargetId);
@@ -369,6 +378,17 @@ public static partial class CobraWebBridge
             route_id = diagnostics.SelectedRouteId,
             status = StatusToken(diagnostics.Status),
             authority_tick = diagnostics.AuthorityTicksAdvanced,
+            free_flight = runtime.FreeFlight,
+            initial_collective = runtime.InitialCollective,
+            practice = runtime.FreeFlight ? new {
+                pad_east_m = fobEast,
+                pad_north_m = fobNorth,
+                skid_height_m = guidance.CurrentClearanceM - runtime.Cobra.Definition.Contact.CenterOfMassToSkidM,
+                hover_s = runtime.HoverTicks * FixedDeltaSeconds,
+                best_s = runtime.BestHoverTicks * FixedDeltaSeconds,
+                landings = runtime.Landings,
+                elapsed_s = diagnostics.AuthorityTicksAdvanced * FixedDeltaSeconds,
+            } : null,
             mission_act = ActToken(runtime.Act),
             path_gates = runtime.PathGates.Select(gate => new {
                 east_m = gate.EastM,
@@ -455,7 +475,7 @@ public static partial class CobraWebBridge
                 target_within_turret_envelope = gunnerAssessment?.WithinTurretEnvelope,
                 target_has_ballistic_solution = gunnerAssessment?.HasBallisticSolution,
             },
-            ground_war = new {
+            ground_war = runtime.FreeFlight ? null : new {
                 control = groundWar.Balance.Control,
                 trend = groundWar.Balance.Trend,
                 ammo_remaining = groundWar.Magazine.RoundsRemaining,

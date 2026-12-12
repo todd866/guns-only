@@ -1,3 +1,5 @@
+import { bindFlightPoster } from "./render/shell/flight_poster.js";
+import { landingGrade, landingBest, paintLandingCue } from "./render/onboarding/landing_lesson.js";
 import { buildReportPayload, createReportHistory, frameTimeStats, REPORT_JSON_BYTES } from "./render/feedback/report_payload.js";
 import { captureReportFrame } from "./render/feedback/report_capture.js";
 import { createReportTransport } from "./render/feedback/report_transport.js";
@@ -179,6 +181,7 @@ import {
   standardGamepadState,
 } from "./render/input/dual_stick_input.js";
 import {installToyFight} from "./render/split/toy_fight_view.js";
+import { padAtRest, buttonDown } from "./render/pad/flight_menu.js";
 import {installShellMenuPad} from "./render/input/shell_menu_pad.js";
 import { mobileControlProfile } from "./render/input/mobile_control_profile.js";
 import {
@@ -3030,6 +3033,7 @@ function releaseDirectFlightAxes(source) {
 let setMobileFrozen = () => {};
 let activeView = null;
 let latestState = null;
+let guidedLanding = false;
 let selectedPracticeExercise = null;
 let pilotNotebook = null;
 let logbookStorage;
@@ -4119,7 +4123,7 @@ const CAMPAIGN_BRIEFS = Object.freeze({
     sortie: "AH-1G · River Gorge conquest · ticket result · Camp Ember recovery",
     configuration: "AH-1G flight-foundation authority · four capture points · fortified gun pits · finite M134 · Camp Ember rearm and stable recovery",
     brief: "Four points hold the valley and you start with one. Each hostile point is locked by a fortified gun pit that friendly ground fire cannot break — destroy it, clear the remaining troops, then cover the friendly lift while it captures. Holding more points than the enemy bleeds their tickets to zero and decides the battle. Then return to Camp Ember and settle on the pad to close the sortie. Press M for the map.",
-    controls: "W/S collective · arrows cyclic · A/D yaw · Tab / LB target · F / RB gunner · M tactical map · Camp Ember pad to rearm and recover",
+    controls: "W/S collective · arrows cyclic · A/D yaw · Tab / B target · F / A gunner · M tactical map · Camp Ember pad to rearm and recover",
   }),
   "area-51": Object.freeze({
     kicker: "Off duty · base housing",
@@ -5323,6 +5327,8 @@ function renderPauseUi(state = latestState) {
   if (readyCorrection) readyCorrection.hidden = true;
   readyScreen.dataset.mode = (firstRunReady || practiceReady)
     ? "intro" : ready ? "program" : (finished || combatResult) ? "debrief" : "pause";
+  document.querySelector("#ready-landing").disabled = !bridge || buildIdentityBlocksSortie();
+  readyScreen.dataset.landing = String(selectedPracticeExercise === "shortfinal" && (practiceReady || finished));
   paintMissionStrip(readyMissionStrip, state, {
     // Keep session values prepared; data-mode owns whether the strip is displayed.
     mode: selectedPracticeExercise ? practiceExercise(selectedPracticeExercise)?.title : brief.title,
@@ -5419,10 +5425,12 @@ function renderPauseUi(state = latestState) {
   );
   if (readySettings) readySettings.hidden = !showScreen;
   if (readyPractice) {
-    const exerciseId = finished && !selectedPracticeExercise
+    const exerciseId = guidedLanding && (practiceReady || finished) ? "shortfinal"
+      : finished && !selectedPracticeExercise
       ? sortieResultCopy(state)?.practiceExercise : "";
     readyPractice.dataset.exercise = exerciseId || "";
-    readyPractice.querySelector(".shell-action-label").textContent = exerciseId === "recovery" ? "Practise landing"
+    readyPractice.querySelector(".shell-action-label").textContent = exerciseId === "shortfinal" ? "Fly manual"
+      : exerciseId === "recovery" ? "Practise landing"
       : exerciseId === "gunnery" ? "Practise guns"
       : exerciseId === "valley" ? "Practise valley" : "Practice";
   }
@@ -5481,6 +5489,32 @@ function renderPauseUi(state = latestState) {
     }
     readyStartLabel.textContent = finished ? "Repeat practice" : "Start practice";
     paintReadyHint("Practice results are saved locally and do not count as a full sortie.");
+    if (selectedPracticeExercise === "shortfinal" && !guidedLanding) {
+      readyKicker.textContent = "F-22A   /   Manual landing";
+      readyBrief.textContent = finished ? result.brief
+        : "Keep the flight path on the runway aim point. Round out just above the runway, then hold idle to brake.";
+      readySortieLabel.textContent = "Approach";
+      readySortie.textContent = "2 NM   ·   3°   ·   Gear down";
+      readyConfigLabel.textContent = finished ? "Run" : "Power";
+      readyConfig.textContent = finished ? Math.round(state.practice_elapsed_s) + " s"
+        : key("powerUp") + " / " + key("powerDown") + "   ·   RT / LT";
+    }
+    if (guidedLanding) {
+      const result = landingGrade(state);
+      const best = landingBest(finished ? result.score : null);
+      readyKicker.textContent = "F-22A   /   Assisted landing" + (best ? "   ·   Best " + best : "");
+      readyTitle.textContent = !finished ? "Landing challenge" : result.stopped
+        ? "Full stop" + (result.score == null ? "" : "   ·   " + result.score + "/100") : "Incomplete landing";
+      readyBrief.textContent = finished ? result.tip
+        : "The instructor holds the approach and brakes after touchdown. Pull back once when FLARE appears.";
+      readySortieLabel.textContent = finished ? "Touchdown" : "Approach";
+      readySortie.textContent = finished ? result.facts || "No contact recorded" : "2 NM   ·   3°   ·   Gear down";
+      readyConfigLabel.textContent = finished ? "Run" : "Flare";
+      readyConfig.textContent = finished ? Math.round(state.practice_elapsed_s) + " s" : flareInput();
+      readyStartLabel.textContent = finished ? "Try again" : "Start approach";
+      if (readyControls) readyControls.hidden = true;
+      if (readyCorrection) readyCorrection.hidden = true;
+    }
     paintReadyStartKey(false);
   } else if (finished) {
     const result = sortieResultCopy(state);
@@ -5798,6 +5832,7 @@ function enterReady({
     if (selectedPracticeExercise) {
       const exercise = practiceExercise(selectedPracticeExercise);
       if (!bridge.StartPractice(exercise.code)) throw new Error("Practice staging failed");
+      if (guidedLanding && !bridge.EnableLandingLesson()) throw new Error("Landing lesson unavailable");
       stagedMissionAuthority = Object.freeze({ kind: MISSION_AUTHORITY_KIND.PRACTICE, exercise: exercise.id });
       firstRunAutostartPending = false;
       autoLaunchPending = false;
@@ -5854,6 +5889,7 @@ function enterReady({
 }
 
 function selectCampaignNode(nodeId, { focus = true } = {}) {
+  guidedLanding = false;
   selectedPracticeExercise = null;
   const standalone = experienceById(nodeId);
   if (standalone?.id === TOP_GUN_PROGRAM_ID) {
@@ -6057,6 +6093,7 @@ function repeatSelectedSortieNow() {
 }
 
 function returnToCatalogue() {
+  guidedLanding = false;
   selectedPracticeExercise = null;
   dismissFirstRunValleyAutostart();
   enterReady();
@@ -6354,6 +6391,8 @@ function prepareMissionTerrain(index, stagedState) {
 function toggleSessionPause() {
   if (settingsScreen?.classList.contains("visible")) return closeSettings();
   if (incidentReplay?.active) return false;
+  if (selectedPracticeExercise && !pauseReasons.has("notebook")
+    && (pauseReasons.has("ready") || pauseReasons.has("finished"))) return returnToCatalogue();
   if (pauseReasons.has("ready") || pauseReasons.has("finished")
     || pauseReasons.has("combat-result")) return false;
   if (pauseReasons.has("session")) {
@@ -6473,7 +6512,7 @@ function beginFlight() {
   attemptStartSimSeconds = attemptStartSeconds(latestState);
   combatResultShownFor = null;
   combatCompleteSeenAt = null;
-  pilotLogbook.begin({ activity: practiceExercise(selectedPracticeExercise)?.title || missionBrief().title,
+  pilotLogbook.begin({ activity: guidedLanding ? "Landing challenge" : practiceExercise(selectedPracticeExercise)?.title || missionBrief().title,
     exercise: selectedPracticeExercise || "", startSimSeconds: attemptStartSimSeconds });
   // Discard Ready/warmup samples. Same-scene respawns retain learned quality; a new scene
   // starts from its mission-authored terrain radius and shadow/scenery policy.
@@ -6630,11 +6669,21 @@ readyReplay?.addEventListener("click", () => {
   resetFrameClock();
 });
 
+bindFlightPoster(readyScreen.querySelector(".flight-art canvas"), readyScreen);
+document.querySelector("#ready-landing")?.addEventListener("click", () => stagePracticeExercise("landing"));
+
+function flareInput() {
+  return mobileControls ? "Right stick back" : controlCodeLabel(playerSettings.bindings.pull) + " / LS back";
+}
+
 function stagePracticeExercise(id) {
+  const guided = id === "landing";
+  if (guided) id = "shortfinal";
   if (!practiceExercise(id)) return;
   dismissFirstRunValleyAutostart();
   selectCampaignNode("first-merge", { focus: false });
   selectedPracticeExercise = id;
+  guidedLanding = guided;
   enterReady({ resetBridge: true });
 }
 
@@ -10979,6 +11028,10 @@ function installGamepadInput(view) {
   let previous = {};
   let connectedIndex = null;
   let gamepadYawActive = false;
+  let waitForNeutral = true;
+  let flyingWithPad = false;
+  let padHelp = false;
+  let padCycle = false;
 
   function setHeld(code, active, gkey, directThrottleIncrease = undefined) {
     if (held.get(code) === active) return;
@@ -11005,6 +11058,14 @@ function installGamepadInput(view) {
     previous = {};
   }
 
+  function disconnectPilotPad() {
+    releaseGamepad();
+    waitForNeutral = true;
+    if (flyingWithPad && !pauseReasons.size && latestState?.session_phase === "ACTIVE")
+      setPauseReason("session", true);
+    flyingWithPad = false;
+  }
+
   pollContinuousInput = (dt) => {
     const raw = [...(navigator.getGamepads?.() ?? [])]
       .find((candidate) => candidate?.connected !== false
@@ -11022,13 +11083,14 @@ function installGamepadInput(view) {
           index: connectedIndex,
         });
         connectedIndex = null;
-        releaseGamepad();
+        disconnectPilotPad();
       }
       return;
     }
     if (connectedIndex !== state.index) {
-      releaseGamepad();
+      disconnectPilotPad();
       connectedIndex = state.index;
+      waitForNeutral = true;
       recorder.event("mobile_control", "gamepad_connected", {
         profile: "dual_stick",
         mapping: "standard",
@@ -11036,11 +11098,31 @@ function installGamepadInput(view) {
       });
     }
 
-    if (document.hidden || pauseReasons.size > 0) {
+    const help = buttonDown(raw, 8);
+    const cycle = buttonDown(raw, 10);
+    const newHelp = help && !padHelp;
+    const newCycle = cycle && !padCycle;
+    padHelp = help;
+    padCycle = cycle;
+    const inactive = document.hidden || !document.hasFocus() || document.querySelector("dialog[open]");
+    if (!inactive && newHelp && (pauseReasons.has("help")
+        || (!waitForNeutral && pauseReasons.size === 0))) {
+      setPauseReason("help", view.hud.toggleLegend());
+      waitForNeutral = true;
+    }
+    if (inactive || pauseReasons.size > 0 || readyScreen.classList.contains("visible")) {
+      waitForNeutral = true;
+      releaseGamepad();
+      return;
+    }
+    if (waitForNeutral) {
+      if (padAtRest(raw)) waitForNeutral = false;
       releaseGamepad();
       return;
     }
 
+    if (!padAtRest(raw)) flyingWithPad = true;
+    if (newCycle) cyclePadlockTarget();
     setDirectFlightAxes(source, state.roll, state.pitch);
     if (state.yaw !== 0 || gamepadYawActive) {
       bridge?.SetAnalogYawControl?.(state.yaw);
@@ -11098,7 +11180,9 @@ function installGamepadInput(view) {
     };
   };
 
-  window.addEventListener("gamepaddisconnected", releaseGamepad);
+  window.addEventListener("gamepaddisconnected", event => {
+    if (event.gamepad.index === connectedIndex) disconnectPilotPad();
+  });
   window.addEventListener("pagehide", releaseGamepad);
 }
 
@@ -12981,7 +13065,10 @@ async function boot() {
       if (practiceCue) {
         const exercise = practiceExercise(state.practice_exercise);
         practiceCue.hidden = !exercise || pauseReasons.size > 0 || state.session_phase !== "ACTIVE";
-        if (exercise) {
+        if (!guidedLanding && practiceCue.dataset.flare) delete practiceCue.dataset.flare;
+        if (guidedLanding && exercise) {
+          if (!practiceCue.hidden) paintLandingCue(practiceCue, state, flareInput());
+        } else if (exercise) {
           // One compact row: the exercise name. The full instruction stays in the practice brief
           // and in this row's accessible label; four lines of it used to sit on the FIRE button.
           const cue = `${exercise.title} · ${exercise.cue}`;

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Publish the web shell, stage the Ukraine geodetic atlas, and serve a local preview.
 # Prefer: bin/preview-web
-# Optional: PORT=8878 bin/preview-web   OPEN=0 bin/preview-web
+# Optional: PORT=8878 bin/preview-web   OPEN=1 bin/preview-web
 set -eu
 
 repo_dir=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -10,7 +10,7 @@ cd "$repo_dir"
 port=${PORT:-8877}
 out_dir=${GUNS_PREVIEW_OUT:-/tmp/guns-only-web}
 atlas_src=$repo_dir/web/wwwroot/content/packs/ukraine-modern/environment/terrain-atlas
-open_browser=${OPEN:-1}
+open_browser=${OPEN:-0}
 
 . "$repo_dir/bin/dotnet-env"
 
@@ -33,29 +33,20 @@ else
     echo "  rsync -a that tree to web/wwwroot/.../terrain-atlas/" >&2
 fi
 
-# Free the port so we are not fighting a stale server on IPv4 vs IPv6.
-# Soft kill first; if something is sticky (common with dual IPv4/IPv6 listeners),
-# fall back to the next free port so preview still comes up without babysitting.
+# Other previews can be in use. Leave existing listeners alone.
 if command -v lsof >/dev/null 2>&1; then
-    pids=$(lsof -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)
-    if [ -n "$pids" ]; then
-        echo "preview-web: stopping previous listener(s) on :$port → $pids"
-        # shellcheck disable=SC2086
-        kill $pids 2>/dev/null || true
-        sleep 0.5
-    fi
-    if lsof -t -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-        for candidate in $(seq "$port" $((port + 20))); do
-            if ! lsof -t -iTCP:"$candidate" -sTCP:LISTEN >/dev/null 2>&1; then
-                echo "preview-web: :$port still busy — using :$candidate instead"
-                port=$candidate
-                break
-            fi
-        done
-    fi
+    candidate=$port
+    while lsof -t -iTCP:"$candidate" -sTCP:LISTEN >/dev/null 2>&1; do
+        candidate=$((candidate + 1))
+        if [ "$candidate" -gt "$((port + 20))" ]; then
+            echo "preview-web: no available preview port" >&2
+            exit 1
+        fi
+    done
+    port=$candidate
 fi
 
-url="http://127.0.0.1:${port}/environment-lab/"
+url="http://127.0.0.1:${port}/?audioQa=silent"
 echo "preview-web: serving $out_dir/wwwroot"
 echo "preview-web: open $url"
 echo "  (use 127.0.0.1 not localhost — avoids IPv4/IPv6 split-brain on :$port)"

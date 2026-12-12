@@ -4659,6 +4659,7 @@
   <link rel="stylesheet" href="./render/input/key_hints.css">
   <link rel="stylesheet" href="./render/shell/shell_themes.css">
   <link rel="stylesheet" href="./render/shell/front_door.css">
+  <link rel="stylesheet" href="./render/shell/flight_deck.css">
 </head>
 <body>
   <svg class="shell-symbols" width="0" height="0" aria-hidden="true" focusable="false">
@@ -5025,6 +5026,7 @@
 
   <div id="ready-screen" role="dialog" aria-modal="true" aria-labelledby="ready-menu-title" aria-describedby="ready-menu-help" aria-hidden="true" data-mode="program" data-domain="military" data-hero="f22">
     <div class="ready-card">
+      <div class="flight-art" aria-hidden="true"><canvas></canvas></div>
       <header class="ready-menu-header">
         <div class="ready-menu-brand">Guns Only</div>
         <div>
@@ -5073,7 +5075,7 @@
               <button type="button" class="sortie-choice" data-aircraft="cobra" data-program-node="cobra-lab" aria-pressed="false">
                 <span class="sortie-number">COBRA CANYON <b data-program-status="cobra-lab"></b></span>
                 <strong>AH-1G</strong>
-                <small class="sortie-contract">Clear sites · Hold · Fly home</small>
+                <small class="sortie-contract">Free flight · Hold the Bridge</small>
               </button>
             </div>
             <div class="sortie-option" data-domain="military" data-selected="false" data-program-state="available">
@@ -5232,6 +5234,10 @@
 Waves · score · land for bonus · [H] controls · [R] restarts · [space] again</p>
           <div id="ready-route-notice" class="ready-route-notice" role="status" hidden></div>
           <button id="ready-start" class="console-primary" type="button"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-play"/></svg><span class="shell-action-label">Fly First Merge</span><span class="shell-action-key" hidden aria-hidden="true"></span></button>
+          <button id="ready-landing" type="button" disabled title="F-22A · Assisted final approach">
+            <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="2" width="32" height="24" aria-hidden="true"><path d="M2 22 11 2M30 22 21 2M16 1v4m0 3v5m0 3v7M6 18h6m8 0h6"/></svg>
+            Landing challenge <small>F-22A</small>
+          </button>
           <button id="ready-replay" type="button" hidden><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-replay"/></svg><span class="shell-action-label">Replay incident again</span></button>
           <div class="ready-secondary-actions console-actions">
             <button id="ready-practice" type="button" data-console-modes="program pause debrief intro"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-reticle"/></svg><span class="shell-action-label">Practice</span></button>

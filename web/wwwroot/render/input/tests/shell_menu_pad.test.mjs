@@ -1,7 +1,53 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createMenuPad} from "../../pad/gamepad_menu.js";
-import {shellMenuSurface, startIntent} from "../shell_menu_pad.js";
+import {installShellMenuPad, shellMenuSurface, startIntent} from "../shell_menu_pad.js";
+
+function shellRig() {
+  const start = button(10, 10);
+  let next, clicked = 0, escapes = 0;
+  start.click = () => clicked++;
+  const screen = {
+    dataset: {mode: "program"}, classList: {contains: () => true},
+    getAttribute: () => null, querySelector: () => start, querySelectorAll: () => [start],
+  };
+  const doc = {hidden: false};
+  const pad = {id: "Standard", index: 0, connected: true, mapping: "standard", axes: [0,0]};
+  installShellMenuPad({doc, readyScreen: screen, pads: () => [pad], raf: f => {next = f;},
+    pressEscape: () => escapes++});
+  let now = 0;
+  return {doc, pad, screen, get clicked() {return clicked;}, get escapes() {return escapes;},
+    step(...down) {
+      pad.buttons = Array.from({length: 17}, (_, i) => ({pressed: down.includes(i), value: +down.includes(i)}));
+      next(now += 16);
+    }};
+}
+
+test("held confirm never launches from the picker on arrival, refocus or reconnect", () => {
+  const r = shellRig();
+  r.step(0); r.step(0);
+  assert.equal(r.clicked, 0);
+  r.step(); r.step(0); r.step(0);
+  assert.equal(r.clicked, 1);
+  r.doc.hidden = true; r.step();
+  r.doc.hidden = false; r.step(0);
+  r.step(); r.pad.connected = false; r.step();
+  r.pad.connected = true; r.step(0);
+  assert.equal(r.clicked, 1);
+  r.step(); r.step(0);
+  assert.equal(r.clicked, 2);
+});
+
+test("held controls cannot resume a new pause menu, and Start acts only once", () => {
+  const r = shellRig();
+  r.step();
+  r.screen.dataset.mode = "pause";
+  r.step(9);
+  assert.equal(r.escapes, 0);
+  r.step(); r.step(9, 0); r.step(9, 0);
+  assert.equal(r.escapes, 1);
+  assert.equal(r.clicked, 0);
+});
 
 function button(x, y, {disabled = false} = {}) {
   const classes = new Set();

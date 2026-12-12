@@ -1,0 +1,196 @@
+/* Default aircraft chooser. The frontDoor experiments retain their own grids. */
+#ready-screen .flight-art, #ready-screen #ready-landing { display: none; }
+:root #ready-screen[data-mode="program"] #ready-landing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .65em;
+  min-height: 46px;
+  cursor: pointer;
+  background: var(--console-key);
+  color: var(--console-ink);
+  border: 1px solid var(--console-line);
+  border-radius: 6px;
+  font: 650 17px/1.2 var(--console-font);
+  padding: .45em;
+}
+#ready-landing small { font: 600 .8em var(--console-data); color: var(--console-muted); }
+#ready-landing svg { color: var(--console-accent); }
+:root #ready-screen[data-mode="program"] #ready-landing:hover { border-color: var(--console-accent); }
+:root #ready-screen[data-mode="program"] #ready-landing:disabled { opacity: .56; cursor: wait; }
+
+:root:not(:is(.front-door-a,.front-door-b,.front-door-c)) #ready-screen[data-mode="program"] {
+  --margin: clamp(12px, 2.5vmin, 28px);
+  --thumb: clamp(72px, 12vh, 105px);
+  --gap: clamp(7px, 1.45vh, 14px);
+  place-items: center;
+  padding: max(10px,var(--safe-top)) max(10px,var(--safe-right)) max(10px,var(--safe-bottom)) max(10px,var(--safe-left));
+  background: radial-gradient(ellipse at 40% 30%, rgb(19 41 44 / .32), rgb(5 14 19 / .94));
+  backdrop-filter: blur(16px);
+  & .ready-card {
+    width: min(1080px,100%);
+    display: grid;
+    grid-template-columns: minmax(0,1.16fr) minmax(386px,1fr);
+    grid-auto-rows: max-content;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    background: var(--console-panel);
+    border: 1px solid var(--console-line);
+    border-radius: 12px;
+    box-shadow: 0 24px 90px #02081090;
+    overflow: auto;
+  }
+  & .flight-art {
+    display: block;
+    position: relative;
+    background: var(--front-hero) center 38% / cover;
+  }
+  & .flight-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  & .ready-layout {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    gap: var(--gap);
+    padding: var(--margin);
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  & .ready-selector, & .ready-briefing {
+    gap: var(--gap);
+    padding: 0;
+    width: 100%;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+  & .ready-mission-groups {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+    padding: 0;
+    overflow: visible;
+    touch-action: auto;
+  }
+  & .sortie-option { width: 100%; margin: 0; }
+  & .sortie-choice[data-aircraft] {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    grid-auto-rows: max-content;
+    gap: 3px;
+    justify-items: start;
+    align-content: center;
+    text-align: left;
+    min-height: var(--thumb);
+    width: 100%;
+    height: auto;
+    padding: 8px 10px 8px calc(var(--thumb) + 15px);
+    background-color: var(--console-raised);
+    background-size: var(--thumb) auto;
+    background-position: left center;
+    background-repeat: no-repeat;
+    box-sizing: border-box;
+    border-radius: 7px;
+    transform: none;
+  }
+  & .sortie-choice[data-aircraft]::before, & .sortie-choice[data-aircraft]::after { display: none; }
+  & .sortie-option[data-selected="true"] .sortie-choice[data-aircraft] {
+    box-shadow: inset -4px 0 var(--console-accent);
+    background-color: color-mix(in srgb, var(--console-accent) 12%,var(--console-panel));
+    border-color: var(--console-accent);
+  }
+  & .sortie-choice[data-aircraft]:hover { border-color: var(--console-accent); }
+  & .sortie-choice[data-aircraft] > :is(.sortie-number,strong,.sortie-contract) {
+    position: static;
+    display: block;
+    margin: 0;
+    padding: 0;
+    color: var(--console-muted);
+    font: 500 15px/1.2 var(--console-font);
+    background: none;
+    text-shadow: none;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & .sortie-choice[data-aircraft] > .sortie-number { font: 650 12px/1.2 var(--console-data); letter-spacing: .1em; }
+  & .sortie-choice[aria-pressed="true"] > .sortie-number { color: var(--console-accent); }
+  & .sortie-choice[data-aircraft] > strong { font: 720 clamp(22px,3vh,30px)/1.05 var(--console-font); color: var(--console-ink); }
+  & #ready-start.console-primary { min-height: 56px; font-size: 23px; padding: 10px; border-radius: 6px; }
+  & .console-actions { display: grid; grid-template-columns: repeat(auto-fit,minmax(60px,1fr)); }
+  & .console-actions button:not(.console-primary) { font-size: 14px; min-height: 52px; gap: 5px; padding: 4px 2px; }
+  & .console-actions .shell-icon { width: 21px; height: 21px; }
+  @media (max-width: 740px) {
+    --thumb: 74px;
+    --margin: 12px;
+    --gap: 8px;
+    & .ready-card { grid-template-columns: minmax(0,1fr); max-width: 490px; }
+    & .flight-art { height: clamp(124px, 30dvh, 320px); }
+    & .sortie-choice[data-aircraft] > .sortie-contract { font-size: 13px; }
+    & .console-actions button:not(.console-primary) { font-size: 13px; }
+  }
+  @media (max-height: 620px) {
+    --margin: 8px;
+    --gap: 5px;
+    --thumb: 60px;
+    & .sortie-choice[data-aircraft] {
+      grid-template-columns: max-content minmax(0,1fr);
+      align-items: center;
+      padding: 6px 9px 6px calc(var(--thumb) + 10px);
+      gap: 3px 10px;
+    }
+    & .sortie-choice[data-aircraft] > strong { font-size: 18px; grid-area: 1 / 1; }
+    & .sortie-choice[data-aircraft] > .sortie-number { font-size: 11px; }
+    & .sortie-choice[data-aircraft] > .sortie-contract { grid-column: 1 / -1; font-size: 13px; }
+    & #ready-start.console-primary, & #ready-landing { min-height: 42px; padding: 5px; font-size: 17px; }
+    & .console-actions button:not(.console-primary) { min-height: 42px; font-size: 13px; gap: 2px; }
+    & .console-actions .shell-icon { height: 16px; }
+  }
+  @media (max-height: 485px) and (orientation: landscape) and (min-width: 625px) {
+    & .ready-card { grid-template-columns: minmax(0,1fr) minmax(350px,1.1fr); max-width: 860px; }
+    & .flight-art { height: auto; }
+  }
+}
+
+:root #ready-screen[data-landing="true"]:is([data-mode="intro"],[data-mode="debrief"]) {
+  place-items: center;
+  background: #081217b8;
+  padding: 12px;
+  & .ready-card {
+    display: block; width: min(550px,100%); height: auto; max-height: 100%; overflow: auto;
+    background: var(--console-panel); color: var(--console-ink);
+    padding: clamp(12px,3vmin,28px); border-radius: 10px; border: 1px solid var(--console-line);
+    box-sizing: border-box;
+  }
+  & :is(.ready-menu-header,.ready-controls,#ready-hint,#ready-correction,.ready-selector) { display: none; }
+  & :is(.ready-layout,.ready-briefing) { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 14px; padding: 0; overflow: visible; }
+  & :is(#ready-kicker,#ready-title,#ready-brief,.ready-facts,#ready-start,.ready-secondary-actions) { margin: 0; width: 100%; max-width: none; }
+  & #ready-kicker { display: block; color: var(--console-accent); font: 650 14px/1.3 var(--console-data); }
+  & #ready-title { display: block; color: var(--console-ink); font: 740 clamp(27px,4vw,42px)/1.1 var(--console-font); }
+  & #ready-brief { display: block; color: var(--console-ink); font: 500 18px/1.4 var(--console-font); }
+  & .ready-facts { display: grid; grid-template-columns: 1fr; background: var(--console-raised); padding: 12px; box-sizing: border-box; gap: 10px; }
+  & .ready-fact { display: grid; grid-template-columns: minmax(85px, .4fr) 1fr; background: none; text-align: left; padding: 0; }
+  & .ready-fact :is(small,span) { color: var(--console-ink); font: 550 15px/1.4 var(--console-font); white-space: normal; }
+  & .ready-fact small { color: var(--console-muted); }
+  & .console-actions button:not(.console-primary) { min-height: 54px; font-size: 14px; }
+}
+:root #ready-screen button.pad-focus, :root #ready-screen button:focus-visible,
+:root #ready-screen[data-mode] #ready-start.console-primary:is(:focus-visible,.pad-focus) {
+  outline: 3px solid #51c2ff !important;
+  outline-offset: -4px;
+}
+:root #practice-cue[data-flare]:not([hidden]) {
+  --track: #526366;
+  display: block; bottom: max(6vh, 28px); width: min(340px,85vw);
+  white-space: normal; overflow: visible; text-align: center;
+  padding: 10px 12px; color: #fffbec; border: 1px solid #8ba5a5;
+  background: #071719ef; border-radius: 6px;
+  font: 700 clamp(15px,2.5vmin,21px)/1.3 var(--console-font);
+  font-variant-numeric: tabular-nums;
+  &[data-flare="now"] { color: #89ffba; border-color: currentColor; }
+  &:not([data-flare="off"])::after {
+    content: ""; display: block; height: 9px; margin-top: 9px;
+    background: linear-gradient(to right,transparent calc(var(--marker) - 2px), white 0 calc(var(--marker) + 2px),transparent 0),
+      linear-gradient(to right,var(--track) 54.17%, #53dd94 54.17% 68.33%, var(--track) 68.33%);
+  }
+}

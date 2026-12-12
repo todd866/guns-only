@@ -1,7 +1,7 @@
 // Drive the menus with a controller: d-pad / left stick moves a highlight between the
 // buttons of whatever menu is open, A presses it, B goes back. Pure geometry so it can
 // be tested without a browser: `items` are {el, x, y} centres, `dir` is [dx, dy].
-import {stickAxis} from './flight_layout.js';
+import {faceIndex, stickAxis} from './flight_layout.js';
 export function nearest(items, from, [dx, dy]) {
   let best = null,
     score = Infinity;
@@ -20,7 +20,8 @@ export function nearest(items, from, [dx, dy]) {
 // In a menu, A confirms and B goes back. The same indices as the standard pad.
 export const MENU_CONFIRM = 0;
 export const MENU_BACK = 1;
-const pressed = (p, i) => (p?.buttons?.[i]?.value ?? 0) > 0.5;
+const pressed = (p, i) => p.buttons?.[i]?.pressed === true
+  || (p.buttons?.[i]?.value ?? p.buttons?.[i] ?? 0) > 0.5;
 function direction(pads) {
   for (const p of pads) {
     const ax = stickAxis(p.axes?.[0]),
@@ -43,7 +44,7 @@ export function createMenuPad({root, back, doc = globalThis.document, initial, r
     current = null;
   const visible = el => el.offsetParent !== null && !el.disabled && !el.hidden,
     items = r =>
-      [...r.querySelectorAll('button, a[href], select, input:not([type=hidden])')].filter(visible).map(el => {
+      [...r.querySelectorAll('button, a[href], select, summary, input:not([type=hidden])')].filter(visible).map(el => {
         const q = el.getBoundingClientRect();
         return {el, x: q.left + q.width / 2, y: q.top + q.height / 2};
       }),
@@ -58,8 +59,8 @@ export function createMenuPad({root, back, doc = globalThis.document, initial, r
   return (pads, now) => {
     const live = Array.from(pads ?? []).filter(p => p?.connected),
       r = requirePad && live.length === 0 ? null : root(),
-      aNow = live.some(p => pressed(p, MENU_CONFIRM)),
-      bNow = live.some(p => pressed(p, MENU_BACK)),
+      aNow = live.some(p => pressed(p, faceIndex(p.id, 'A'))),
+      bNow = live.some(p => pressed(p, faceIndex(p.id, 'B'))),
       dir = direction(live);
     if (!r) {
       if (current) mark(null);
@@ -69,6 +70,8 @@ export function createMenuPad({root, back, doc = globalThis.document, initial, r
       return false;
     }
     const list = items(r);
+    const keyboard = list.find(i => i.el === doc?.activeElement);
+    if (keyboard && keyboard.el !== current) mark(keyboard.el);
     let here = list.find(i => i.el === current);
     if (!here && list.length) {
       const seed = typeof initial === 'function' ? initial() : null;
@@ -77,12 +80,17 @@ export function createMenuPad({root, back, doc = globalThis.document, initial, r
     }
     const key = dir ? dir.join() : '';
     if (key && (key !== held || now >= nextAt) && here) {
-      const to = nearest(list, here, dir);
-      if (to) mark(to.el);
+      if (here.el.type === 'range' && dir[0] !== 0) {
+        if (dir[0] > 0) here.el.stepUp(); else here.el.stepDown();
+        for (const name of ['input', 'change']) here.el.dispatchEvent(new Event(name, {bubbles:true}));
+      } else {
+        const to = nearest(list, here, dir);
+        if (to) mark(to.el);
+      }
       nextAt = now + (key !== held ? 380 : 140);
     }
     held = key;
-    if (aNow && !a && current) {
+    if (aNow && !a && here) {
       if (current.tagName === 'SELECT') {
         current.selectedIndex = (current.selectedIndex + 1) % current.options.length;
         current.dispatchEvent(new Event('change', {bubbles: true}));

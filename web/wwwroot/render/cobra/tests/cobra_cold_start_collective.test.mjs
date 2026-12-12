@@ -11,7 +11,7 @@ const swapLatch = await readFile(
   "utf8",
 );
 
-test("Cobra bridge stages every route with the collective fully down", () => {
+test("Cobra bridge stages the lever from the actual spawn", () => {
   assert.match(swapLatch,
     /GroundedCommand = new\(0\.0, 0\.0, 0\.0, 0\.0\)/,
     "the authority latch owns the physical full-down and neutral ramp command");
@@ -19,6 +19,7 @@ test("Cobra bridge stages every route with the collective fully down", () => {
     /public static void StartRoute\([\s\S]*?bool battleReview = false\)[\s\S]*?\n    \}/,
   )?.[0] ?? "";
   assert.match(startRoute, /_controlLatch\.Reset\(\);/);
+  assert.match(startRoute, /SetControls\(_runtime\.InitialCollective, 0, 0, 0\)/);
   assert.doesNotMatch(startRoute, /EstimateHoverCollective/,
     "route staging must not preload the authority command with hover trim");
   assert.match(startRoute, /enableTerrainWind: !visualLab && !battleReview/,

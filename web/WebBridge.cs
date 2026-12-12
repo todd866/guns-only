@@ -62,6 +62,9 @@ public static partial class WebBridge {
     }
 
     [JSExport]
+    public static bool EnableLandingLesson() => Session.EnableLandingLesson();
+
+    [JSExport]
     public static bool StartPractice(int exercise) {
         if (exercise < 1 || exercise > 4) return false;
         var kind = (GunsOnly.Sim.Training.PracticeExercise)exercise;

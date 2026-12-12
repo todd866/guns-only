@@ -386,11 +386,13 @@ public sealed class CobraMissionRuntime
         bool enableTerrainWind = true,
         CobraMissionSpawn? spawn = null,
         int? groundWarSeed = null,
-        int initialReadySpares = 2)
+        int initialReadySpares = 2,
+        bool freeFlight = false)
     {
         _definition = definition ?? throw new ArgumentNullException(nameof(definition));
         _terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
         _selectedRoute = definition.Route(routeChoice);
+        FreeFlight = freeFlight;
         RequirePositive(recurringBaseMassKg, nameof(recurringBaseMassKg));
         RequireNonNegative(additivePayloadMassKg, nameof(additivePayloadMassKg));
         RequirePositive(airDensityKgM3, nameof(airDensityKgM3));
@@ -439,7 +441,8 @@ public sealed class CobraMissionRuntime
             bridgeLandmark.NorthM);
 
         CobraMissionSpawn resolvedSpawn = spawn
-            ?? CreateDefaultIngressSpawn(definition, terrain);
+            ?? (freeFlight ? CreateCampEmberPadSpawn(definition, terrain)
+                           : CreateDefaultIngressSpawn(definition, terrain));
         if (!resolvedSpawn.PositionWorldM.IsFinite
             || !resolvedSpawn.GroundVelocityMps.IsFinite
             || !double.IsFinite(resolvedSpawn.YawRad))
@@ -458,6 +461,12 @@ public sealed class CobraMissionRuntime
             recurringBaseMassKg,
             additivePayloadMassKg,
             Ah1gCobraDefinition.LateProduction);
+        // Provisional AH-1G spawn setting, not feedback. A 120 Hz replay at the authored
+        // 62 m/s entry lost 34.6 m in 5 s at the down stop, gained 11.5 m at hover
+        // collective and gained 2.1 m at half hover. Pad starts and spares stay at zero.
+        InitialCollective = !freeFlight && spawn is null
+            ? 0.5 * _cobra.EstimateHoverCollective(_cobra.State.GrossMassKg, airDensityKgM3)
+            : 0;
         if (initialReadySpares is < 0 or > 2)
             throw new ArgumentOutOfRangeException(nameof(initialReadySpares));
         double stationSkidM = Ah1gCobraDefinition.LateProduction.Contact.CenterOfMassToSkidM;
@@ -473,6 +482,7 @@ public sealed class CobraMissionRuntime
             ("cobra-canyon.airframe-3", -CobraAirframePool.SpareStationOffsetNorthM),
         })
         {
+            if (freeFlight) break;
             double stationEastM =
                 campLandmark.EastM + CobraAirframePool.SpareStationOffsetEastM;
             if (!terrain.TrySample(
@@ -587,6 +597,12 @@ public sealed class CobraMissionRuntime
             yawRad);
     }
 
+    public bool FreeFlight { get; }
+    public double InitialCollective { get; }
+    public long HoverTicks { get; private set; }
+    public long BestHoverTicks { get; private set; }
+    public int Landings { get; private set; }
+    bool _lifted;
     public CobraCanyonDefinition Definition => _definition;
     public ITerrainSurface Terrain => _terrain;
     public CobraCanyonRouteDefinition SelectedRoute => _selectedRoute;
@@ -664,7 +680,7 @@ public sealed class CobraMissionRuntime
     /// </summary>
     public bool CanAcquireVisualLockTarget(string? targetUnitId)
     {
-        if (string.IsNullOrWhiteSpace(targetUnitId)) return false;
+        if (FreeFlight || string.IsNullOrWhiteSpace(targetUnitId)) return false;
         GroundUnit? target = _groundWar.FindUnit(targetUnitId);
         return target is { IsAlive: true, Faction: GroundFaction.Hostile }
             && CobraGunTargeting.EvaluateLineOfSight(
@@ -712,7 +728,7 @@ public sealed class CobraMissionRuntime
         if (!_terrain.TrySample(
             currentPositionWorldM.X,
             currentPositionWorldM.Z,
-            out _)) {
+            out TerrainSample currentTerrain)) {
             Status = CobraMissionStatus.TerrainUnavailable;
         } else if (TryFindSweptObstacleContact(
             previousPositionWorldM,
@@ -728,7 +744,7 @@ public sealed class CobraMissionRuntime
             } else {
                 transferredAfterCrash = true;
             }
-        } else if (TryFindSweptGarrisonContact(
+        } else if (!FreeFlight && TryFindSweptGarrisonContact(
             previousPositionWorldM,
             currentPositionWorldM,
             CollisionEnvelopeRadiusM,
@@ -743,7 +759,7 @@ public sealed class CobraMissionRuntime
                 transferredAfterCrash = true;
             }
         } else if (!vehicleResult.State.Flyable
-            && !CanServiceCurrentAirframeAtFob()) {
+            && (FreeFlight || !CanServiceCurrentAirframeAtFob())) {
             // Argon review 2026-11-05: Ready spares at Camp Ember act as lives when an airframe
             // is lost away from the FOB; only exhausting the pool ends the sortie.
             if (!TryTransferAirframeAfterCrash(
@@ -754,6 +770,31 @@ public sealed class CobraMissionRuntime
             } else {
                 transferredAfterCrash = true;
             }
+        }
+        // Keep the same terrain, rotor, wind, water, static obstacles and contact model.
+        // No war, turnaround, mission clock, or airframe transfer in the flying area.
+        if (FreeFlight) {
+            // Practice scoring only. Count consecutive physical ticks, never render frames.
+            // A brief unweighting on the skids is not a circuit.
+            var observation = _cobra.Observation;
+            var velocity = observation.GroundVelocityMps;
+            var height = currentPositionWorldM.Y - currentTerrain.HeightM
+                - _cobra.Definition.Contact.CenterOfMassToSkidM;
+            bool airborne = observation.Contact.Kind == VehicleContactKind.Airborne;
+            if (airborne && height >= 0.9144) _lifted = true;
+            if (_lifted && observation.Contact.Kind == VehicleContactKind.StableSurfaceContact
+                && Status == CobraMissionStatus.Active) {
+                ++Landings;
+                _lifted = false;
+            }
+            bool hovering = airborne && Status == CobraMissionStatus.Active
+                && height is >= 0.9144 and <= 9.144
+                && Math.Abs(velocity.Y) <= 0.254
+                && velocity.X * velocity.X + velocity.Z * velocity.Z <= Math.Pow(1852.0 / 3600, 2);
+            HoverTicks = hovering ? HoverTicks + 1 : 0;
+            BestHoverTicks = Math.Max(BestHoverTicks, HoverTicks);
+            _diagnostics = null;
+            return new CobraMissionAdvanceResult(vehicleResult, Diagnostics);
         }
         // Route end is guidance-only: ground war / FOB resupply needs an open sandbox, not a
         // terminal RouteComplete. Remaining distance stays on RouteGuidance.
@@ -911,6 +952,10 @@ public sealed class CobraMissionRuntime
 
     void RefreshAct(in Vec3D positionWorldM, double? clearanceM)
     {
+        if (FreeFlight) {
+            _act = CobraMissionAct.Depart;
+            return;
+        }
         _act = CobraMissionActProgress.Next(
             _act,
             positionWorldM,
@@ -935,7 +980,7 @@ public sealed class CobraMissionRuntime
     /// </summary>
     public bool ApplyAuthorizedGunfire(string? targetUnitId)
     {
-        if (!_turnaround.WeaponsEnabled) return false;
+        if (FreeFlight || !_turnaround.WeaponsEnabled) return false;
         return _groundWar.ApplyAuthorizedFire(
             targetUnitId,
             PlayerVehicleContract.FixedDeltaSeconds);

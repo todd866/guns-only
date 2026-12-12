@@ -1,0 +1,20 @@
+#!/bin/sh
+# Produce a new static flight root. This command never touches the live server.
+set -eu
+cd "$(dirname "$0")/.."
+. bin/dotnet-env
+out=$(mktemp -d "${TMPDIR:-/tmp}/guns-flight.XXXXXXXX")
+echo "Staging $out"
+"$dotnet_cli" publish web/GunsOnly.Web.csproj -c Release -o "$out"
+root="$out/wwwroot"
+# Vercel functions are server code. The simulator needs only static build
+# metadata. Keep the original function sources outside the file server.
+mv "$root/api" "$out/functions"
+mv "$root/vercel.json" "$out/"
+mkdir "$root/api"
+revision=""
+if test -z "$(git status --porcelain)"; then revision=$(git rev-parse HEAD); fi
+node --experimental-vm-modules tools/release/vps.mjs "$root" "$revision"
+python3 tools/terrain/verify_korea_atlas.py "$root/content/packs/ukraine-modern/environment/terrain-atlas/rapier-range.atlas.manifest.json"
+node tools/release/flight-smoke.mjs "$root"
+echo "Verified static flight root: $root"

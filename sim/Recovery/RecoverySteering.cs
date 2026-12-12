@@ -14,7 +14,7 @@ internal sealed class RecoverySteering {
     bool inbound;
     double outboundSide;
     bool cueTransitComplete;
-    public string Drive(SimulationSession s, bool configureForLanding = true) {
+    public string Drive(SimulationSession s, bool configureForLanding = true, bool? lessonFlare = null) {
         var own = s.Player.State;
         if (s.RunwayWeightOnWheels || s.ConventionalRunwayPhase == RunwayRecoveryPhase.Rollout
             || s.Recovery == Carrier.Recovery.Trap) {
@@ -108,7 +108,7 @@ internal sealed class RecoverySteering {
             double glideHeight = recovery.ReferenceHeightM + Math.Max(0, remaining) * Math.Tan(3 * Math.PI / 180);
             heightError = glideHeight - frame.height;
             desiredGamma = -3 * Math.PI / 180 + Math.Clamp(heightError / 250, -.08, .08);
-            if (remaining < 240) desiredGamma = -.012 + Math.Clamp(heightError / 180, -.035, .055);
+            if (lessonFlare ?? (remaining < 240)) desiredGamma = -.012 + Math.Clamp(heightError / 180, -.035, .055);
             // Track the centreline with a lookahead, not a waypoint behind the aircraft.
             destination = runway.SurfacePoint(Math.Max(runway.TouchdownAimAlongM, frame.along + 900));
             delta = destination - own.Position;

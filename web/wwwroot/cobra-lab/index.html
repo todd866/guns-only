@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <!-- Same as Medevac: Blazor resolves _framework/* against the document base, not the script URL. -->
   <base href="/">
   <title>Guns Only · Hold the Bridge</title>
@@ -112,41 +112,34 @@
         aria-modal="true" aria-labelledby="mission-brief-title"
         aria-describedby="mission-brief-summary">
         <article class="mission-card mission-card--brief">
-          <div class="mission-card-heading">
-            <span class="mission-kicker">CAMP EMBER · FLIGHT BRIEF</span>
-            <button id="mission-brief-sound" class="mission-sound" type="button" aria-pressed="true">Sound on</button>
+          <div class="flight-art" data-hero="cobra" aria-hidden="true"><canvas></canvas></div>
+          <div class="brief-panel">
+            <div class="mission-card-heading">
+              <span class="mission-kicker">AH-1G Cobra</span>
+              <button id="mission-brief-sound" class="mission-sound" type="button" aria-pressed="true">Sound on</button>
+            </div>
+            <h1 id="mission-brief-title">Cobra Canyon</h1>
+            <div class="flight-modes" role="group" aria-label="Choose flight">
+              <button type="button" data-flight="mission" aria-pressed="true">Hold the Bridge</button>
+              <button type="button" data-flight="free" aria-pressed="false">Free flight</button>
+            </div>
+            <p id="mission-brief-summary" class="mission-summary" aria-live="polite">Start airborne. Hold three of four points to drain tickets. At 10:00, points decide, then tickets. A tie loses.</p>
+            <p class="device-advisory device-advisory--brief">Keyboard or controller required</p>
+            <dl class="flight-keys" aria-label="Keyboard and controller">
+              <div><dt>Cyclic</dt><dd>Arrows</dd><dd>Left stick</dd></div>
+              <div><dt>Collective</dt><dd>W / S</dd><dd>RT / LT</dd></div>
+              <div><dt>Pedals</dt><dd>A / D</dd><dd>LB / RB</dd></div>
+              <div><dt>Fine control</dt><dd>Shift</dd><dd>Hold L3</dd></div>
+              <div class="mission-only"><dt>Map</dt><dd>M</dd><dd>D-pad ↑</dd></div>
+              <div class="mission-only"><dt>Target / engage</dt><dd>Tab / F</dd><dd>B / A</dd></div>
+              <div><dt>Help / pause</dt><dd>H / Esc</dd><dd>Select / Start</dd></div>
+            </dl>
+            <div class="mission-actions">
+              <a id="mission-brief-exit" class="mission-action" href="/?program=cobra-lab&amp;menu=1">Aircraft</a>
+              <button id="mission-brief-start" class="mission-action mission-action--primary" type="button" disabled>Loading…</button>
+              <a id="flight-retry" class="mission-action mission-action--primary" hidden>Retry</a>
+            </div>
           </div>
-          <h1 id="mission-brief-title">Hold the Bridge</h1>
-          <p id="mission-brief-summary" class="mission-summary">Take three of four points, drain hostile tickets, then land at Camp Ember. At 10:00, points decide; tickets break ties. A tie loses.</p>
-          <p class="device-advisory device-advisory--brief">Keyboard or gamepad for combat.</p>
-          <dl class="mission-brief-facts" aria-label="Sortie assignment">
-            <div><dt>Aircraft</dt><dd>AH-1G Cobra</dd></div>
-            <div><dt>Score</dt><dd>10:00 · points, then tickets</dd></div>
-            <div><dt>Crew contract</dt><dd>Tip gun · hold F / A</dd></div>
-          </dl>
-          <dl class="mission-brief-controls mission-brief-controls--desktop" aria-label="Essential keyboard controls">
-            <div><dt>Fly</dt><dd>W / S collective · arrows cyclic · A / D pedals</dd></div>
-            <div><dt>Fight</dt><dd>Tab / B selects · hold F / A engages</dd></div>
-            <div><dt>Reference</dt><dd>M map · H full controls · Esc pause</dd></div>
-          </dl>
-          <dl class="mission-brief-controls mission-brief-controls--touch" aria-label="Essential physical controls">
-            <div><dt>Keyboard</dt><dd>Tab / F for combat · no touch controls</dd></div>
-            <div><dt>Gamepad</dt><dd>B target · hold A gunner · LB/RB pedals</dd></div>
-            <div><dt>Reference</dt><dd>H full controls · Esc pause</dd></div>
-          </dl>
-          <ol class="mission-flow" aria-label="Mission phases">
-            <li><strong>1 · INGRESS</strong><span>Follow Lead.</span></li>
-            <li><strong id="brief-phase-destroy">2 · DESTROY</strong><span id="brief-phase-destroy-detail">Kill the gun pit.</span></li>
-            <li><strong>3 · CLEAR</strong><span>Cover the lift.</span></li>
-            <li><strong>4 · HOLD</strong><span>Keep the majority.</span></li>
-            <li><strong>5 · RTB</strong><span>Land at Ember.</span></li>
-          </ol>
-          <p class="mission-correction"><strong>FIRST MOVE</strong><span>Lift. Follow Lead.</span></p>
-          <div class="mission-actions">
-            <button id="mission-brief-start" class="mission-action mission-action--primary" type="button" disabled>Loading…</button>
-            <a id="mission-brief-exit" class="mission-action" href="/?program=cobra-lab&amp;menu=1">Aircraft</a>
-          </div>
-          <span class="mission-hint">Enter · start</span>
         </article>
       </section>
       <section id="pause-menu" class="mission-overlay mission-pause pause-menu" role="dialog" aria-modal="true"
@@ -204,6 +197,32 @@
   <span id="set-pieces" hidden></span>
   <span id="hazards" hidden></span>
 
+  <script>
+    // The choice is available immediately, independent of the scenery download.
+    const briefSummary = document.getElementById("mission-brief-summary");
+    const missionSummary = briefSummary.textContent;
+    const flightModes = document.querySelectorAll("button[data-flight]");
+    const chooseFlight = mode => {
+      document.body.dataset.flight = mode;
+      for (const button of flightModes) button.setAttribute("aria-pressed", String(button.dataset.flight === mode));
+      briefSummary.textContent = mode === "free"
+        ? "Lift from Camp Ember. Hover at 3–30 ft within 1 kt drift and ±50 ft/min. Earn bronze at 5 s, silver at 15 s and gold at 30 s."
+        : missionSummary;
+    };
+    for (const button of flightModes) button.addEventListener("click", () => chooseFlight(button.dataset.flight));
+    chooseFlight(new URLSearchParams(location.search).get("flight") === "free" ? "free" : "mission");
+    window.cobraBootFailed = () => {
+      const start = document.getElementById("mission-brief-start");
+      start.hidden = true;
+      const retry = document.getElementById("flight-retry");
+      retry.hidden = false;
+      retry.href = location.href;
+      briefSummary.textContent = "Flight unavailable. Retry or return to the aircraft menu.";
+      for (const button of flightModes) button.disabled = true;
+      document.getElementById("mission-brief-sound").disabled = true;
+      retry.focus({ preventScroll: true });
+    };
+  </script>
   <script>
     navigator.serviceWorker?.addEventListener("message", event => {
       if (event.data?.type === "guns-release-activated") {
@@ -291,6 +310,7 @@
       if (access.allowed) await import("/cobra-lab/main.js?v=__RELEASE_BUILD__");
     } catch (error) {
       console.error(error);
+      window.cobraBootFailed();
       const status = document.querySelector("#status");
       status?.setAttribute("data-error", "true");
       const copy = status?.querySelector("span");

@@ -1,3 +1,5 @@
+import { faceIndex } from "../pad/flight_layout.js";
+
 function finite(value, fallback = 0) {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
@@ -77,7 +79,7 @@ export function standardGamepadState(gamepad, previous = {}, options = {}) {
   const flight = radialStickAxes(gamepad.axes?.[0], gamepad.axes?.[1]);
   const look = radialStickAxes(gamepad.axes?.[2], gamepad.axes?.[3], 0.18);
   const expo = clamp(finite(options?.expo, 0), 0, 0.85);
-  const padlock = buttonValue(gamepad, 1) > 0.5;
+  const padlock = buttonValue(gamepad, faceIndex(gamepad.id, "B")) > 0.5;
   const rtb = buttonValue(gamepad, 12) > 0.5;
   const gear = buttonValue(gamepad, 13) > 0.5;
   const flapsUp = buttonValue(gamepad, 14) > 0.5;
@@ -94,9 +96,9 @@ export function standardGamepadState(gamepad, previous = {}, options = {}) {
     yaw: rudderRight - rudderLeft,
     lookX: look.x,
     lookY: look.y,
-    fire: buttonValue(gamepad, 0) > 0.5,
-    limitOverride: buttonValue(gamepad, 2) > 0.5,
-    brakeHeld: buttonValue(gamepad, 3) > 0.5,
+    fire: buttonValue(gamepad, faceIndex(gamepad.id, "A")) > 0.5,
+    limitOverride: buttonValue(gamepad, faceIndex(gamepad.id, "X")) > 0.5,
+    brakeHeld: buttonValue(gamepad, faceIndex(gamepad.id, "Y")) > 0.5,
     padlockPressed: padlock && previous.padlock !== true,
     rtbPressed: rtb && previous.rtb !== true,
     gearPressed: gear && previous.gear !== true,

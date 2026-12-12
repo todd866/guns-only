@@ -225,7 +225,7 @@ body[data-input="touch"] #radio { bottom:calc(env(safe-area-inset-bottom,0px) + 
 
   #cue { max-width:64vw; top:calc(env(safe-area-inset-top,0px) + 96px); }
   #mission-data { min-width:136px; font-size:8px; }
-  .preflight-controls { font-size:8px; }
+  .preflight-controls { font-size:12px; }
   .mission-result__facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .mission-result__correction { grid-template-columns:1fr; gap:4px; }
   .mission-result__actions { grid-template-columns:1fr; }
@@ -245,7 +245,7 @@ body[data-input="touch"] #radio { bottom:calc(env(safe-area-inset-bottom,0px) + 
   .fuel-plan span { padding:6px 8px; }
   .preflight-controls {
     display:flex; align-items:baseline; gap:8px; margin-top:6px; padding:5px 8px;
-    font-size:8px; line-height:1.2; white-space:nowrap;
+    font-size:12px; line-height:1.35; white-space:normal;
   }
   .preflight-controls strong { flex:0 0 auto; margin:0; }
   .menu-actions { margin-top:6px; padding-top:8px; }
@@ -285,3 +285,4 @@ body[data-input="touch"] #radio { bottom:calc(env(safe-area-inset-bottom,0px) + 
 @media (orientation:landscape) and (max-height:520px) {
   body[data-input="touch"] #navigation-director { left:50%; width:min(330px,calc(100vw - 290px)); }
 }
+body :is(.pad-focus, button:focus-visible, summary:focus-visible, a:focus-visible) { outline: 3px solid #51c2ff !important; outline-offset: -3px; }

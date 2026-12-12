@@ -280,6 +280,7 @@ test("every visible HTML button is wired through one auditable action surface", 
     ["incident-replay-skip", /incidentReplaySkip\?\.addEventListener\("click", skipIncidentReplay\)/],
     ["ready-practice", /readyPractice\?\.addEventListener\("click", \(\) => \{[\s\S]*?stagePracticeExercise\(exercise\)[\s\S]*?pilotNotebook\.show\("practice"\)/],
     ["ready-logbook", /querySelector\("#ready-logbook"\)\?\.addEventListener\("click", \(\) => pilotNotebook\.show\(\)\)/],
+    ["ready-landing", /querySelector\("#ready-landing"\)\?\.addEventListener\("click", \(\) => stagePracticeExercise\("landing"\)/],
     ["ready-start", /readyStart\.addEventListener\("click"/],
     ["ready-replay", /readyReplay\?\.addEventListener\("click"/],
     ["ready-handoff", /readyHandoff\?\.addEventListener\("click", requestCombatHandoffFromPause\)/],
@@ -762,7 +763,7 @@ test("every platform sees the aircraft picker and Fly remains a real gesture", (
     /"weekend-ride": Object\.freeze\([\s\S]*?end the ride from pause[\s\S]*?Esc pauses \/ End Ride/,
     "Weekend Ride briefing must explain both its open session and player-owned ending");
   assert.match(appSource,
-    /"cobra-lab": Object\.freeze\([\s\S]*?ticket result · Camp Ember recovery[\s\S]*?settle on the pad to close the sortie[\s\S]*?Tab \/ LB target · F \/ RB gunner[\s\S]*?Camp Ember pad to rearm and recover/,
+    /"cobra-lab": Object\.freeze\([\s\S]*?ticket result · Camp Ember recovery[\s\S]*?settle on the pad to close the sortie[\s\S]*?Tab \/ B target · F \/ A gunner[\s\S]*?Camp Ember pad to rearm and recover/,
     "Cobra's Ready brief must teach that tickets decide the battle but stable Ember recovery closes the sortie");
   assert.equal(new Set(nodeIds).size, nodeIds.length, "no duplicate program nodes");
   assert.equal(buttons.filter((button) => button.attributes.id === "ready-start").length, 1);
@@ -794,7 +795,7 @@ test("every platform sees the aircraft picker and Fly remains a real gesture", (
     "every visible aircraft programme, including preview multiplayer, needs a concise mission contract");
   assert.ok(contracts.every((contract) => contract.includes("·")),
     "picker contracts should use the shared verb · endpoint language");
-  assert.ok(contracts.includes("Clear sites · Hold · Fly home"),
+  assert.ok(contracts.includes("Free flight · Hold the Bridge"),
     "Cobra's picker contract must read in plain kid language");
   assert.ok(contracts.includes("Train · Attack · Coordinate · Recover"),
     "Fire Boss must advertise recovery as the endpoint shared by its three sortie curricula");

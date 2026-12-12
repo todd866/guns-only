@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { hoverReference, hoverGoal } from "../hover.js";
+import { advanceCobraPilotControls, createCobraGroundedPilotControlState } from "../cobra_pilot_input.js";
+
+test("a pad to the east appears ahead while tracking east, to the right while tracking north", () => {
+  const vehicle = { yaw_rad:0, velocity_x_mps:1852/3600, velocity_z_mps:0, collective:.6, vertical_speed_mps:.3048 };
+  const practice = { pad_east_m:8, pad_north_m:0, skid_height_m:3.048, hover_s:0, best_s:0, landings:0 };
+  let ref = hoverReference({vehicle,practice});
+  assert.equal(ref.pad.x, 8);
+  assert.ok(Math.abs(ref.drift.x-1) < 1e-9);
+  assert.ok(Math.abs(ref.skid - 10) < 1e-9);
+  assert.ok(Math.abs(ref.vsi - 60) < 1e-9);
+  vehicle.yaw_rad = Math.PI/2;
+  ref = hoverReference({vehicle,practice});
+  assert.equal(ref.pad.y, -8);
+  assert.ok(Math.abs(ref.drift.y+1) < 1e-9);
+  assert.equal(hoverReference({vehicle}), null);
+});
+
+test("hover medals are awarded at the hold thresholds", () => {
+  assert.equal(hoverGoal(4.99).tier, 0);
+  assert.deepEqual(hoverGoal(5), {tier:1,next:15});
+  assert.deepEqual(hoverGoal(15), {tier:2,next:30});
+  assert.equal(hoverGoal(30).tier, 3);
+});
+
+test("Shift and L3 give the same fine lever and cyclic authority", () => {
+  const intent = {collectiveRate:1, rightCyclic:1, yaw:-1};
+  for (const device of ["keyboardIntent","analogAxes"]) {
+    const state = advanceCobraPilotControls(createCobraGroundedPilotControlState(),
+      {[device]:intent, fine:true, deltaSeconds:.25});
+    assert.equal(state.collective, .025);
+    assert.equal(state.rightCyclic, .25);
+    assert.equal(state.yaw, -.25);
+  }
+});
