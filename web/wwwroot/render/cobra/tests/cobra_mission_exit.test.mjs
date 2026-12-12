@@ -31,21 +31,12 @@ test("play opens on a deliberate mission brief before authority time can move", 
   ]);
 
   assert.match(html, /id="mission-brief"[^>]*class="mission-overlay mission-brief"[^>]*role="dialog"/u);
-  assert.match(html,
-    /mission-kicker[\s\S]*mission-brief-title[\s\S]*mission-brief-summary[\s\S]*mission-brief-facts[\s\S]*FIRST MOVE[\s\S]*mission-brief-start[\s\S]*mission-brief-exit/u);
-  assert.match(html, /At 10:00, points decide; tickets break ties\. A tie loses\./u,
-    "the brief must disclose the authority clock and tie-break without a rules essay");
-  assert.match(html, /<dt>Score<\/dt><dd>10:00 · points, then tickets<\/dd>/u);
-  assert.match(html,
-    /mission-brief-controls mission-brief-controls--desktop[\s\S]*W \/ S collective · arrows cyclic · A \/ D pedals[\s\S]*Tab \/ B selects · hold F \/ A engages[\s\S]*M map · H full controls · Esc pause/u,
-    "the flight brief must teach enough keyboard and gamepad combat controls to launch without a second modal");
-  assert.match(html,
-    /mission-brief-controls mission-brief-controls--touch[\s\S]*Tab \/ F for combat · no touch controls[\s\S]*B target · hold A gunner · LB\/RB pedals[\s\S]*H full controls · Esc pause/u,
-    "touch presentation must remain honest about the required physical controls");
-  assert.match(html, /B target · hold A gunner · LB\/RB pedals/u,
-    "the brief must teach the bumper combat mapping that actually exists");
-  assert.doesNotMatch(html, /Flight controls only/u,
-    "the brief must not claim the pad cannot fight");
+  assert.match(html, /mission-kicker[\s\S]*mission-brief-title[\s\S]*mission-brief-summary[\s\S]*mission-brief-exit[\s\S]*mission-brief-start/u);
+  assert.match(html, /At 10:00, points decide, then tickets\. A tie loses\./u);
+  assert.match(html, /data-flight="mission"[\s\S]+data-flight="free"/u);
+  assert.match(html, /Cyclic[\s\S]*Left stick[\s\S]*Collective[\s\S]*RT \/ LT[\s\S]*LB \/ RB[\s\S]*Hold L3[\s\S]*D-pad ↑[\s\S]*Tab \/ F[\s\S]*B \/ A[\s\S]*Select \/ Start/u);
+  assert.match(html, /window\.cobraBootFailed = [\s\S]*start.hidden = true[\s\S]*retry.hidden = false/u);
+  assert.match(main, /if \(freeFlight\) bridge\.StartFreeFlight/u);
   assert.match(main, /function showMissionBrief\(\)[\s\S]*missionBriefOpen = true[\s\S]*setCobraMissionBackgroundInert\(true\)/u);
   const startFromBrief = main.match(/function startMissionFromBrief\(\) \{[\s\S]*?\n\}/u)?.[0] ?? "";
   assert.match(startFromBrief,
@@ -60,13 +51,12 @@ test("play opens on a deliberate mission brief before authority time can move", 
     "the H-opened reference must share the brief's input variant and safe storage contract");
   assert.match(main,
     /\["controls-onboarding-reopen", "controls-onboarding-nudge"\][\s\S]*missionBackground\.push\(node\)[\s\S]*showMissionBrief\(\)/u,
-    "dynamic controls chrome must join the background before the brief makes it inert");
+    "the guide joins the shared background for later dialogs");
   assert.match(styles, /\.mission-brief\[hidden\] \{ display: none; \}/u);
   assert.match(styles,
     /body\[data-brief="true"\] #controls-onboarding-reopen[\s\S]*display: none !important/u,
     "controls chrome must not render above the route brief");
-  assert.match(styles,
-    /\.mission-brief-controls--touch \{ display: none; \}[\s\S]*body\[data-input="touch"\] \.mission-brief-controls--desktop \{ display: none; \}[\s\S]*body\[data-input="touch"\] \.mission-brief-controls--touch \{ display: grid; \}/u);
+  assert.match(styles, /body\[data-input="touch"\] \.device-advisory \{ display: block; \}/u);
 });
 
 test("the terminal debrief retains explicit restart and exit actions", async () => {
@@ -159,7 +149,7 @@ test("compact touch presentation is explicit about its input and orientation lim
   ]);
 
   assert.match(main, /const TOUCH_PRESENTATION = detectTouchEnvironment\(window\)/u);
-  assert.match(html, /device-advisory--brief[^>]*>Keyboard or gamepad for combat\./u);
+  assert.match(html, /device-advisory--brief[^>]*>Keyboard or controller required/u);
   assert.match(html, /device-advisory--play[^>]*>Keyboard or gamepad · landscape/u);
   assert.match(styles,
     /@media \(max-width: 620px\) and \(orientation: portrait\)[\s\S]*body\[data-input="touch"\] #minimap \{ display: none; \}/u);

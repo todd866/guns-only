@@ -185,8 +185,13 @@ test("local release scripts and GitHub verification require the same Node 24 run
     "the complete local gate must reject a different Node major");
   assert.match(deployScript, /node_major[\s\S]*?!= "24"/,
     "deployment must reject a different Node major before verification or publishing");
-  assert.equal((workflow.match(/node-version: "24"/g) ?? []).length, 2,
-    "both deterministic and browser jobs must install Node 24");
+  const jobs = workflow.split(/(?=^  [a-z-]+:\s*$)/m);
+  for (const name of ["deterministic", "browser-smoke", "flight-package"]) {
+    const job = jobs.find(section => section.startsWith(`  ${name}:`));
+    assert.ok(job, `missing ${name} job`);
+    assert.deepEqual([...job.matchAll(/node-version: "([^"]+)"/g)].map(match => match[1]), ["24"],
+      `${name} must install Node 24`);
+  }
 });
 
 test("shell, browser module, service worker, and deployment endpoint share one release number", async () => {

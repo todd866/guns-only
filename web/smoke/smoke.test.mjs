@@ -529,6 +529,7 @@ test("iPhone selecting Top Gun and returning from Settings cannot scroll Ready s
         '[data-program-node="top-gun"]',
       )?.closest(".sortie-option");
       const selectors = [
+        '[data-program-node="top-gun"]',
         "#ready-start",
         "#ready-settings",
       ];
@@ -563,6 +564,7 @@ test("iPhone selecting Top Gun and returning from Settings cannot scroll Ready s
         },
         rail: {
           scrollLeft: rail.scrollLeft,
+          horizontal: getComputedStyle(rail).flexDirection === "row" && rail.scrollWidth > rail.clientWidth,
           left: railRect.left,
           right: railRect.right,
         },
@@ -576,8 +578,12 @@ test("iPhone selecting Top Gun and returning from Settings cannot scroll Ready s
         `${phase}: WebKit shifted the outer Ready card sideways`);
       assert.ok(state.card.scrollWidth <= state.card.clientWidth + 1,
         `${phase}: hidden poster content widened the outer Ready card: ${JSON.stringify(state.card)}`);
-      assert.ok(state.rail.scrollLeft > 0,
-        `${phase}: deep-linked Top Gun was not brought into the aircraft rail`);
+      if (state.rail.horizontal) {
+        assert.ok(state.rail.scrollLeft > 0,
+          `${phase}: deep-linked Top Gun was not brought into the aircraft rail`);
+      } else {
+        assert.equal(state.rail.scrollLeft, 0, `${phase}: stacked aircraft list shifted sideways`);
+      }
       assert.ok(state.selected.right > state.rail.left
         && state.selected.left < state.rail.right,
       `${phase}: selected Top Gun card is outside the aircraft rail`);

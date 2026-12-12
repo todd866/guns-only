@@ -1099,7 +1099,8 @@ public sealed partial class SimulationSession {
         // Full-assist recovery: the autothrottle retards to idle at contact, as a real
         // autothrottle does, so wheel braking is available without a throttle input.
         _detents.RecoveryAutoThrottleTargetCasMps = double.NaN;
-        _detents.RecoveryAutoThrottleIdle = RecoveryAssistFull && _f22Course.Armed;
+        _detents.RecoveryAutoThrottleIdle = Practice?.LandingLesson == true
+            || (RecoveryAssistFull && _f22Course.Armed);
         _detents.Tick(
             _keys,
             _simTimeMs,
@@ -1205,7 +1206,8 @@ public sealed partial class SimulationSession {
         // Full-assist recovery: the autothrottle retards to idle at contact, as a real
         // autothrottle does, so wheel braking is available without a throttle input.
         _detents.RecoveryAutoThrottleTargetCasMps = double.NaN;
-        _detents.RecoveryAutoThrottleIdle = RecoveryAssistFull && _f22Course.Armed;
+        _detents.RecoveryAutoThrottleIdle = Practice?.LandingLesson == true
+            || (RecoveryAssistFull && _f22Course.Armed);
         _detents.Tick(
             _keys,
             _simTimeMs,

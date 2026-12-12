@@ -15,6 +15,7 @@ public sealed partial class SimulationSession {
     public bool RtbAutopilotActive => _rtbAutopilotActive;
 
     PilotCommand RtbAutomationOr(in PilotCommand pilotCommand) {
+        if (Practice is { LandingLesson: true } lesson) return FlyLandingLesson(lesson);
         if (!_rtbAutopilotActive) return pilotCommand;
         _rtbSteering.Drive(this, configureForLanding: false);
         return _rtbSteering.Command;

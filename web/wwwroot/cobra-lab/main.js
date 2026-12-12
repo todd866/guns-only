@@ -1,3 +1,7 @@
+import { bindFlightPoster } from "../render/shell/flight_poster.js";
+import { createFlightMenu, buttonDown } from "../render/pad/flight_menu.js";
+import { faceIndex } from "../render/pad/flight_layout.js";
+import { hoverReference, drawHoverReference, hoverGoal, padPoints, canFinish } from "../render/cobra/hover.js";
 import { createBrowserPilotLogbook } from "../render/progression/pilot_logbook.js";
 import { installDisposedPageRestore } from "../render/onboarding/disposed_page_restore.js";
 const pilotLogbook = createBrowserPilotLogbook();
@@ -323,6 +327,7 @@ if (missionBriefExit) {
   );
 }
 const pauseMenu = document.querySelector("#pause-menu");
+const pauseFinish = document.querySelector("#pause-finish");
 const pauseResume = document.querySelector("#pause-resume");
 const pauseSound = document.querySelector("#pause-sound");
 const settingsToyMode = document.querySelector("#setting-toy-mode");
@@ -355,6 +360,9 @@ const sortieReadiness = createCobraSortieReadyInterlock({
   ready: !PLAY_MODE || BATTLE_REVIEW_MODE,
 });
 let bridge = null;
+let freeFlight = false;
+let flightPad = null;
+let fineControl = false;
 let missionTerminal = false;
 let missionPaused = false;
 // Production HTML paints the useful brief immediately while WASM and scenery load behind it.
@@ -448,9 +456,6 @@ hud.setToyMode(playerSettings.toyMode !== false);
 const TOY_CHROME = [
   ".brand",
   "#mission-brief-title",
-  "#mission-brief-summary",
-  "#brief-phase-destroy",
-  "#brief-phase-destroy-detail",
   "#debrief-friendly-label",
 ];
 
@@ -1329,6 +1334,10 @@ function lockPlayRoute() {
 
 function restartRoute() {
   if (!plan) return;
+  if (freeFlight && !missionBriefOpen && (missionTerminal || pilotLogbook.pending)) {
+    pilotLogbook.finish({ outcome: "Restarted", durationSeconds: authorityState?.practice?.elapsed_s });
+    pilotLogbook.begin({ activity: "Cobra free flight" });
+  }
   formationRadioPresenter.reset();
   formationRadio = null;
   setMissionPaused(false, { focus: false });
@@ -1348,7 +1357,8 @@ function restartRoute() {
   padlockMaskedSinceMs = null;
   if (debrief) debrief.hidden = true;
   activeRoute = routeById(routeSelect.value);
-  bridge?.StartRoute(
+  if (freeFlight) bridge.StartFreeFlight(routeSelect.selectedIndex);
+  else bridge?.StartRoute(
     routeSelect.selectedIndex,
     !PLAY_MODE || BATTLE_REVIEW_MODE,
     BATTLE_REVIEW_MODE,
@@ -1356,11 +1366,17 @@ function restartRoute() {
   authorityState = bridge ? JSON.parse(bridge.GetState()) : null;
   lastTurnaroundPhase = authorityState?.turnaround?.phase ?? null;
   pilotControls = PLAY_MODE && !BATTLE_REVIEW_MODE
-    ? createCobraGroundedPilotControlState()
+    ? createCobraPilotControlState(authorityState?.initial_collective ?? 0)
     : createCobraPilotControlState(bridge?.GetHoverCollective() ?? 0.5);
-  // Keep the browser and authority copies aligned synchronously, before a single Advance can run,
-  // so a Ready dismissal or cyclic/gunner input cannot launch the helicopter on inherited
-  // collective.
+  // Synchronise the spawn setting once. No trim or attitude feedback during flight.
+  keys.clear();
+  gamepadCombatPrevious = null;
+  fineControl = false;
+  if (minimapCanvas) minimapCanvas.hidden = freeFlight;
+  if (groundWarPresentation) groundWarPresentation.group.visible = !freeFlight;
+  if (emberGuidancePath) emberGuidancePath.object3d.visible = !freeFlight;
+  if (formationLead) formationLead.group.visible = !freeFlight;
+  if (goldenPath) goldenPath.group.visible = !freeFlight;
   bridge?.SetControls(
     pilotControls.collective,
     pilotControls.forwardCyclic,
@@ -1397,7 +1413,7 @@ function restartRoute() {
   // and data-error stay stale above a live sortie.
   if (bridge) {
     setStatus(PLAY_MODE
-      ? "HOLD THE BRIDGE · AH-1G ONLINE"
+      ? (freeFlight ? "FREE FLIGHT · AH-1G ONLINE" : "HOLD THE BRIDGE · AH-1G ONLINE")
       : "AH-1G AUTHORITY ONLINE · LAB", "ready");
   }
   canvas?.focus?.({ preventScroll: true });
@@ -1672,7 +1688,8 @@ function updateManual(deltaSeconds) {
     }
   }
   if (bridge) {
-    const gamepad = Array.from(navigator.getGamepads?.() ?? []).find(Boolean);
+    const gamepad = flightPad;
+    fineControl = keys.has("ShiftLeft") || keys.has("ShiftRight") || buttonDown(gamepad, 10);
     const keyboardIntent = cobraKeyboardControlIntent(keys, cobraControlProfile);
     const analogAxes = cobraGamepadControlAxes(gamepad);
     const combatState = cobraGamepadCombatState(gamepad, gamepadCombatPrevious);
@@ -1704,6 +1721,7 @@ function updateManual(deltaSeconds) {
       pilotControls = advanceCobraPilotControls(pilotControls, {
         keyboardIntent,
         analogAxes,
+        fine: fineControl,
         deltaSeconds,
         focused: windowFocused,
       });
@@ -1722,7 +1740,7 @@ function updateManual(deltaSeconds) {
         pilotControls.yaw,
       );
       bridge.SetTurnaroundAction(turnaroundActionHeld);
-      if (windowFocused && combatState.cycleTargetPressed
+      if (!freeFlight && windowFocused && combatState.cycleTargetPressed
         && sortieReadiness.observeInput(true)) {
         playerHasInteracted = true;
         onboarding?.dismiss();
@@ -1731,7 +1749,7 @@ function updateManual(deltaSeconds) {
       }
       bridge.SetGunnerTarget(targetSelect.value || null);
       bridge.SetEngagementConsent(!turnaroundLocksControls
-        && windowFocused
+        && !freeFlight && windowFocused
         && (keys.has(cobraControlProfile.fire.code) || combatState.fire));
       // Rendering stays live at Ready, but authority time starts only after deliberate input.
       const simStartedAtMs = performance.now();
@@ -1915,6 +1933,25 @@ function showMissionDebrief(war, status) {
     terminalTitle = "SORTIE ENDED";
     terminalDetail = `Sortie ended: ${status.replaceAll("-", " ")}.`;
   }
+  if (freeFlight) {
+    const p = authorityState.practice;
+    const recovered = status === "practice-landed" && canFinish(authorityState);
+    if (recovered) {
+      terminalTitle = "LANDING LOGGED";
+      terminalDetail = `Pad precision ${padPoints(p.last_pad_m)}/100 · ${p.last_pad_m.toFixed(1)} m from centre`;
+    }
+    pilotLogbook.finish({ outcome: terminalTitle, recovered, durationSeconds: p.elapsed_s,
+      correction: flightRecord(p) });
+    setText(debriefKicker, "Free flight");
+    setText(debriefTitle, terminalTitle);
+    setText(debriefBody, terminalDetail);
+    debrief.querySelector(".debrief-facts").hidden = true;
+    setText(debriefCorrection.parentElement.querySelector("strong"), "Flight");
+    setText(debriefCorrection, flightRecord(p));
+    debrief.hidden = false;
+    queueMicrotask(() => debriefRestart.focus({ preventScroll: true }));
+    return;
+  }
   // Ground-war outcome and aircraft recovery are independent axes. The pure model preserves a
   // published valley result when a later RTB crash supplies the terminal cause.
   const presentation = cobraDebriefPresentation({
@@ -2060,6 +2097,11 @@ function animate(timeMs) {
   if (!plan || !presentation) return;
 
   const frameStartedAtMs = performance.now();
+  if (PLAY_MODE && !BATTLE_REVIEW_MODE) {
+    const pads = navigator.getGamepads?.() ?? [];
+    flightPad = pollCobraPad(pads, timeMs, windowFocused && !document.hidden);
+    if (missionTornDown) return;
+  }
   if (!missionPaused) {
     if (tourInput.checked) updateTour(deltaSeconds);
     else updateManual(deltaSeconds);
@@ -2074,12 +2116,12 @@ function animate(timeMs) {
     cameraAglM: aglM,
     ambientBudgetLevel: parkedCamera ? 0 : ambientBudgetLevel(),
   });
-  if (emberGuidancePath && authorityState) {
+  if (!freeFlight && emberGuidancePath && authorityState) {
     emberGuidancePath.update(emberPathGuidanceState(authorityState));
   }
   // "It is not obvious where I am supposed to fly." The ribbon of sunlit haze answers that through
   // the windscreen; on the tour rails or a parked scenery still there is no pilot to answer.
-  goldenPath?.update(cobraGoldenPathState({
+  if (!freeFlight) goldenPath?.update(cobraGoldenPathState({
     groundWar: authorityState?.ground_war,
     pathGates: authorityState?.path_gates,
     pose: readVehiclePose(),
@@ -2091,13 +2133,13 @@ function animate(timeMs) {
     suppressed: tourInput.checked || Boolean(parkedCamera),
   }));
   const currentPose = readVehiclePose();
-  formationLeadPose = formationLead?.update(
+  formationLeadPose = freeFlight ? null : formationLead?.update(
     authorityState,
     currentPose,
     missionBriefOpen || missionPaused || missionTerminal || onboarding?.isOpen() === true
       ? 0 : deltaSeconds,
   ) ?? null;
-  formationRadio = formationRadioPresenter.update(
+  formationRadio = freeFlight ? null : formationRadioPresenter.update(
     cobraFormationRadio(authorityState, currentPose),
     timeMs / 1_000,
   );
@@ -2123,7 +2165,7 @@ function animate(timeMs) {
   recordPhase("render", renderStartedAtMs);
   const hudStartedAtMs = performance.now();
   drawHud(timeMs, deltaSeconds);
-  drawTacticalMaps(timeMs);
+  if (!freeFlight) drawTacticalMaps(timeMs);
   recordPhase("hud", hudStartedAtMs);
   recordFrameDuration(rawDeltaMs);
   updateMetrics(aglM);
@@ -2190,6 +2232,7 @@ function drawHud(timeMs, deltaSeconds) {
       toyMode: playerSettings.toyMode !== false,
     },
   );
+  if (freeFlight) drawHoverReference(hudPresentationCtx, hoverReference(authorityState), hudViewport, fineControl);
   // Jet gun reports stay off — Cobra tip fire is not the F-22 M61 voice.
   updateFlightAudio(hudStateScratch, {
     muted: missionBriefOpen || missionPaused || missionTerminal
@@ -2371,6 +2414,37 @@ window.__gunsOnlyCobraLabCamera = Object.freeze({
   },
 });
 
+function flightRecord(p) {
+  const award = ["", "Bronze · ", "Silver · ", "Gold · "][hoverGoal(p.best_s).tier];
+  return award + `${Math.floor(p.elapsed_s / 60)}:${String(Math.floor(p.elapsed_s % 60)).padStart(2, "0")} · Best hover ${p.best_s.toFixed(1)} s · Landings ${p.landings}`
+    + (padPoints(p.best_pad_m) === null ? "" : ` · Best pad ${padPoints(p.best_pad_m)}/100`);
+}
+
+function cobraPadBack() {
+  if (onboarding?.isOpen()) onboarding.dismiss();
+  else if (missionBriefOpen || missionTerminal) leaveMissionForMenu();
+  else if (tacticalMapOpen) setTacticalMapOpen(false);
+  else setMissionPaused(!missionPaused);
+}
+
+const pollCobraPad = createFlightMenu({
+  root: () => missionBriefOpen ? missionBrief : missionTerminal ? debrief
+    : missionPaused ? pauseMenu : onboarding?.isOpen() ? document.querySelector("#controls-onboarding") : null,
+  initial: () => missionBriefOpen ? missionBriefStart : missionTerminal ? debriefRestart : pauseResume,
+  back: cobraPadBack,
+  pause() {
+    if (missionBriefOpen) startMissionFromBrief();
+    else if (missionTerminal) restartRoute();
+    else cobraPadBack();
+  },
+  lost() { if (sortieReadiness.ready && !missionTerminal) setMissionPaused(true); },
+  action(index, pad) {
+    if (index === 8) onboarding?.open();
+    else if (!freeFlight && index === 12) setTacticalMapOpen(!tacticalMapOpen);
+    else if (!freeFlight && index === faceIndex(pad.id, "X")) togglePadlock();
+  },
+});
+
 function isManualControl(code) {
   return code === "KeyW" || code === "KeyS" || code === "KeyA" || code === "KeyD"
     || code === "KeyR" || code === "KeyC" || code === "KeyE" || code === "KeyF"
@@ -2378,7 +2452,7 @@ function isManualControl(code) {
 }
 
 function pauseMenuFocusables() {
-  return [pauseResume, pauseSound, pauseRestart, pauseExit]
+  return [pauseResume, pauseFinish?.hidden ? null : pauseFinish, pauseSound, freeFlight ? null : settingsToyMode, pauseRestart, pauseExit]
     .filter((node) => node && !node.disabled);
 }
 
@@ -2387,7 +2461,7 @@ function debriefFocusables() {
 }
 
 function missionBriefFocusables() {
-  return Array.from(missionBrief?.querySelectorAll("button:not([disabled]), a[href]") ?? []);
+  return Array.from(missionBrief?.querySelectorAll("button:not([disabled]):not([hidden]), a[href]:not([hidden])") ?? []);
 }
 
 function setCobraMissionBackgroundInert(inert) {
@@ -2424,7 +2498,7 @@ function showMissionBrief() {
   missionBrief.hidden = false;
   if (missionBriefStart) {
     missionBriefStart.disabled = false;
-    missionBriefStart.textContent = "Start";
+    missionBriefStart.textContent = "Fly";
   }
   document.body.dataset.brief = "true";
   setCobraMissionBackgroundInert(true);
@@ -2434,8 +2508,60 @@ function showMissionBrief() {
   return true;
 }
 
+function installFlightGuide() {
+  const flightRows = [
+    ["Arrows / LS", "Cyclic"],
+    ["W S / RT LT", "Collective up and down"],
+    ["A D / LB RB", "Pedals"],
+    ["Shift / L3", "Hold for fine control"],
+    ["Esc / Start", "Pause or resume"],
+    ["H / Select", "Controls"],
+  ];
+  const guide = () => freeFlight ? [
+    { label: "Flight", rows: flightRows },
+    { label: "Hover", rows: [
+      ["Dot", "Drift · 1 kt inner ring, 2 kt outer"],
+      ["Square", "Pad direction · 10 m outer ring"],
+      ["Hold", "3–30 ft · drift ≤1 kt · ±50 ft/min"],
+          ["Medals", "Bronze 5 s · Silver 15 s · Gold 30 s"],
+    ] },
+  ] : [
+    { label: "Flight", rows: flightRows },
+    { label: "Mission", rows: [
+      ["M / D-pad ↑", "Map"], ["V / X", "View lock"],
+      ["Tab / B", "Select"], ["F / A", "Engage"], ["E / Y", "Turnaround"],
+    ] },
+  ];
+  if (!PLAY_MODE || BATTLE_REVIEW_MODE) return;
+  onboarding = createControlsOnboarding({
+    modeId: COBRA_ONBOARDING_CONTENT.modeId,
+    content: { ...COBRA_ONBOARDING_CONTENT, title: "AH-1G Cobra",
+      desktop: guide(), touch: guide() },
+    storage: safeLocalStorage(),
+    touch: TOUCH_PRESENTATION,
+    focusTarget: canvas,
+    // Route-owned layers are mutually exclusive. In particular, H must not stack the full
+    // controls dialog over the flight brief that already teaches the launch controls.
+    canOpen: () => !missionBriefOpen && !missionPaused && !missionTerminal
+      && !tacticalMapOpen,
+    nudges: [
+      { id: "lift", text: "HOLD W — COLLECTIVE UP", when: (s) => s.groundedIdle === true, afterSeconds: 3 },
+    ],
+  });
+  for (const id of ["controls-onboarding-reopen", "controls-onboarding-nudge"]) {
+    const node = document.getElementById(id);
+    if (node) missionBackground.push(node);
+  }
+}
+
 function startMissionFromBrief() {
   if (!missionBriefOpen || missionTerminal || !bridge || missionBriefStart?.disabled) return false;
+  freeFlight = document.body.dataset.flight === "free";
+  if (freeFlight !== authorityState?.free_flight) {
+    restartRoute();
+    window.__gunsOnlyCobraAuthority = authorityState;
+  }
+  if (!onboarding) installFlightGuide();
   // Start is the most reliable trusted gesture on this route. Retry the shared Web Audio unlock
   // here even though the capture listener also arms it, so a missed pointerdown cannot yield a
   // silent sortie with no recovery affordance.
@@ -2448,11 +2574,11 @@ function startMissionFromBrief() {
   document.body.dataset.brief = "false";
   setCobraMissionBackgroundInert(false);
   sortieReadiness.start();
-  pilotLogbook.begin({ activity: "Hold the Bridge" });
+  pilotLogbook.begin({ activity: freeFlight ? "Cobra free flight" : "Hold the Bridge" });
   lastTimeMs = performance.now();
   setPlayCursorHidden(true);
   canvas?.focus?.({ preventScroll: true });
-  setStatus("HOLD THE BRIDGE · AH-1G ONLINE", "ready");
+  setStatus(freeFlight ? "FREE FLIGHT · AH-1G ONLINE" : "HOLD THE BRIDGE · AH-1G ONLINE", "ready");
   return true;
 }
 
@@ -2463,6 +2589,11 @@ function setMissionPaused(paused, { focus = true } = {}) {
   missionPaused = next;
   document.body.dataset.paused = String(next);
   if (pauseMenu) pauseMenu.hidden = !next;
+  if (pauseFinish) pauseFinish.hidden = !freeFlight || !canFinish(authorityState);
+  if (next && freeFlight) {
+    setText(pauseMenu.querySelector(".pause-kicker"), "Free flight");
+    setText(pauseMenu.querySelector("#pause-detail"), flightRecord(authorityState.practice));
+  }
   setCobraMissionBackgroundInert(next);
   if (next) {
     keys.clear();
@@ -2489,7 +2620,7 @@ window.addEventListener("keydown", (event) => {
   if (event.code !== "Escape") return;
   event.preventDefault();
   event.stopPropagation();
-  if (missionBriefOpen) return;
+  if (missionBriefOpen) { leaveMissionForMenu(); return; }
   const action = resolveEscapeAction({
     onboardingOpen: onboarding?.isOpen() === true,
     tacticalMapOpen,
@@ -2522,6 +2653,11 @@ missionBriefSound?.addEventListener("click", () => {
   setCobraAudioEnabled(!playerSettings.audio, { arm: true });
 });
 document.querySelector("#flight-pause")?.addEventListener("click", () => setMissionPaused(true));
+pauseFinish?.addEventListener("click", () => {
+  if (!missionPaused || !freeFlight || !canFinish(authorityState)) return;
+  setMissionPaused(false, { focus: false });
+  showMissionDebrief(null, "practice-landed");
+});
 pauseResume?.addEventListener("click", () => setMissionPaused(false));
 pauseSound?.addEventListener("click", () => {
   setCobraAudioEnabled(!playerSettings.audio, { arm: true });
@@ -2539,6 +2675,7 @@ window.addEventListener("keydown", (event) => {
     restartRoute();
     return;
   }
+  if (!missionTerminal && freeFlight && ["KeyV", "KeyM", "Tab"].includes(event.code)) { event.preventDefault(); return; }
   if (missionTerminal) return;
   if (event.code === "Tab") {
     event.preventDefault();
@@ -2691,6 +2828,7 @@ function leaveMissionForMenu() {
 window.addEventListener("pagehide", () => teardownMission("pagehide"), { once: true });
 
 async function boot() {
+  bindFlightPoster(document.querySelector(".flight-art canvas"), document.querySelector(".flight-art"));
   resize();
   try {
     await (globalThis.__gunsPrebootReady ?? Promise.resolve());
@@ -2769,7 +2907,7 @@ async function boot() {
     // requiring a fake pilot input to start mission time.
     window.__gunsOnlyCobraAuthority = authorityState;
     pilotControls = PLAY_MODE && !BATTLE_REVIEW_MODE
-      ? createCobraGroundedPilotControlState()
+      ? createCobraPilotControlState(authorityState.initial_collective)
       : createCobraPilotControlState(bridge.GetHoverCollective());
     bridge.SetControls(
       pilotControls.collective,
@@ -2786,28 +2924,10 @@ async function boot() {
     );
     updateObjectiveHud(authorityState.ground_war);
     setStatus(PLAY_MODE
-      ? "HOLD THE BRIDGE · AH-1G ONLINE"
+      ? (freeFlight ? "FREE FLIGHT · AH-1G ONLINE" : "HOLD THE BRIDGE · AH-1G ONLINE")
       : "AH-1G AUTHORITY ONLINE · LAB", "ready");
     if (PLAY_MODE && !BATTLE_REVIEW_MODE) {
       setPlayCursorHidden(true);
-      onboarding = createControlsOnboarding({
-        modeId: COBRA_ONBOARDING_CONTENT.modeId,
-        content: COBRA_ONBOARDING_CONTENT,
-        storage: safeLocalStorage(),
-        touch: TOUCH_PRESENTATION,
-        focusTarget: canvas,
-        // Route-owned layers are mutually exclusive. In particular, H must not stack the full
-        // controls dialog over the flight brief that already teaches the launch controls.
-        canOpen: () => !missionBriefOpen && !missionPaused && !missionTerminal
-          && !tacticalMapOpen,
-        nudges: [
-          { id: "lift", text: "HOLD W — COLLECTIVE UP", when: (s) => s.groundedIdle === true, afterSeconds: 3 },
-        ],
-      });
-      for (const id of ["controls-onboarding-reopen", "controls-onboarding-nudge"]) {
-        const node = document.getElementById(id);
-        if (node) missionBackground.push(node);
-      }
       showMissionBrief();
     }
     lastTimeMs = performance.now();
@@ -2815,6 +2935,7 @@ async function boot() {
   } catch (error) {
     teardownMission("boot-error");
     console.error(error);
+    window.cobraBootFailed?.();
     setStatus(`Hold the Bridge failed: ${error.message}`, "error");
   }
 }

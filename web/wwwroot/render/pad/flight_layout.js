@@ -29,6 +29,8 @@ export function faceIndex(id, letter) {
   const snes = padKind(id) === 'sn30';
   if (letter === 'A') return snes ? 1 : 0;
   if (letter === 'B') return snes ? 0 : 1;
+  if (letter === 'X') return snes ? 3 : 2;
+  if (letter === 'Y') return snes ? 2 : 3;
   return 0;
 }
 

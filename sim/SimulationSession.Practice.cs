@@ -9,6 +9,32 @@ public sealed partial class SimulationSession {
     void StagePractice() => Practice = _beat.Practice == PracticeExercise.None
         ? null : new PracticeRuntime(_beat.Practice);
 
+    // Opt-in practice only. The existing manual short final and combat recovery
+    // do not use this instructor. Staging a new attempt clears all lesson state.
+    public bool EnableLandingLesson() {
+        if (Practice is not { Exercise: PracticeExercise.ShortFinal, Status: PracticeStatus.Ready })
+            return false;
+        Practice.LandingLesson = true;
+        _rtbSteering = new();
+        return true;
+    }
+
+    public double? LessonRemainingM => Practice?.LandingLesson == true
+        && ConventionalRunwayRecovery is { } recovery
+        ? recovery.Runway.TouchdownAimAlongM - recovery.Runway.Frame(Player.State.Position).along
+        : null;
+
+    PilotCommand FlyLandingLesson(PracticeRuntime lesson) {
+        // Timing exercise. The instructor flies the approach. An early held
+        // input must be released and pulled again to initiate the roundout.
+        bool pull = KeyActive(GKey.PullUp) || _detents.AnalogFlarePull;
+        if (pull && !lesson.PullHeld && LessonRemainingM is double range && range <= 450)
+            lesson.FlareDistanceM ??= range;
+        lesson.PullHeld = pull;
+        _rtbSteering.Drive(this, configureForLanding: false, lessonFlare: lesson.FlareDistanceM.HasValue);
+        return _rtbSteering.Command;
+    }
+
     void BeginPractice() {
         Practice?.Begin(TimeSeconds);
         if (Practice is not null) {

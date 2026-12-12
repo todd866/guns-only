@@ -457,6 +457,7 @@ export function cobraRotorcraftHudModel(authorityState, formation = null) {
   const slickEtaSeconds = airMobileEtaSeconds(war);
 
   return {
+    freeFlight: authorityState.free_flight === true,
     rotor: {
       nrPct,
       nrLevel,
@@ -843,7 +844,7 @@ export function drawCobraRotorcraftHud(ctx, model, {
   const placedWorldLabels = [];
   // Mission geometry first: a bearing rail plus world-registered target/threat shapes. This is
   // the tactical picture the Build 335 recording lacked; it is not another prose instruction.
-  drawTacticalAwareness(ctx, model, { width, height, projectWorldPoint, placedWorldLabels });
+  if (!model.freeFlight) drawTacticalAwareness(ctx, model, { width, height, projectWorldPoint, placedWorldLabels });
 
   const radio = model.formation?.radio;
   if (radio?.text) {
@@ -969,7 +970,7 @@ export function drawCobraRotorcraftHud(ctx, model, {
     }
   }
 
-  drawMissionPanel(ctx, model, { width, height, safeInsets, colorScheme });
+  if (!model.freeFlight) drawMissionPanel(ctx, model, { width, height, safeInsets, colorScheme });
 
   // Rotor-state annunciations sit ABOVE the ROTOR panel (left tape lane) — never the centre
   // warning lane. Owner: centre-screen BLADE STALL / VRS plates 24/7 are unusable chrome.
@@ -992,7 +993,7 @@ export function drawCobraRotorcraftHud(ctx, model, {
   // Gunner crew line, bottom centre: the one line that explains why the turret is
   // or is not firing, with the target/ammo/FOB context beneath it. On narrow
   // viewports the mission card owns the bottom band, so the line steps above it.
-  {
+  if (!model.freeFlight) {
     const cardClearance = width < 720 ? 196 : 0;
     const bottom = height - Math.max(Number(safeInsets?.bottom) || 0, cardClearance);
     let heroY = bottom - 46;

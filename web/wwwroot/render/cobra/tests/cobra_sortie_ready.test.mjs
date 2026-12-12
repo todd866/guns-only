@@ -194,10 +194,10 @@ test("Hold the Bridge wires Ready before every authority advance without swallow
     /sortieReadiness\.reset\(!PLAY_MODE \|\| BATTLE_REVIEW_MODE, \{[\s\S]{0,100}?requireNeutral: BATTLE_REVIEW_MODE \? false : requireNeutralEdge,[\s\S]{0,30}?\}\)/,
     "ordinary play restart must reject held controls while unattended battle proof stays armed");
   assert.match(restart,
-    /pilotControls = PLAY_MODE[\s\S]{0,160}?createCobraGroundedPilotControlState\(\)/,
-    "play restart must not mirror authority hover trim into the pilot lever");
+    /pilotControls = PLAY_MODE[\s\S]{0,160}?createCobraPilotControlState\(authorityState\?\.initial_collective \?\? 0\)/,
+    "restart must seed the lever from the spawn once");
   assert.match(restart, /bridge\?\.SetControls\([\s\S]{0,220}?pilotControls\.collective/,
-    "restart must push full-down controls to authority before any Advance");
+    "restart must push staged controls to authority before any Advance");
   assert.match(restart,
     /parkedPresences\.clear\(\);[\s\S]{0,160}?lastAirframeSwaps = 0;[\s\S]{0,260}?syncParkedAirframes\(\);/,
     "Ready must render the fresh ramp pool from StartRoute's direct snapshot before first input");

@@ -225,7 +225,7 @@ test("Okanagan terminal wiring opens a dedicated result and never routes it thro
   assert.doesNotMatch(resultMarkup, /RECORDED SORTIE|Fly again|Return to aircraft/i);
   assert.equal([...index.matchAll(/href="\/\?program=okanagan-fireboss&amp;menu=1"/g)].length, 3,
     "dispatch, pause, and result exits must preserve Fire Boss context");
-  assert.match(index, /class="preflight-controls"[\s\S]*E scoop[\s\S]*SPACE drop/,
+  assert.match(index, /class="preflight-controls"[\s\S]*E \/ X scoops[\s\S]*Hold Space \/ A drop/,
     "dispatch must expose the mission-specific controls before launch");
   assert.match(main, /function setMissionSurfaceInert\(inert\)[\s\S]*missionSurface\.inert = inert === true/u);
   assert.match(main, /showMissionResult\([\s\S]*setMissionSurfaceInert\(true\)/u,
@@ -337,11 +337,11 @@ test("touch preview activates real dual sticks and short landscape keeps dispatc
     /@media \(max-height:520px\) and \(min-width:600px\)[\s\S]*\.menu-card \{ max-height:calc\(100dvh - 16px\)/u);
   assert.match(styles, /\.menu-actions \{ position:sticky;[\s\S]*bottom:-1px/u);
   assert.match(index,
-    /class="preflight-controls"><strong>CONTROL CHECK<\/strong>\s*<span>[\s\S]*E scoop[\s\S]*hold SPACE drop/u,
+    /class="preflight-controls"><strong>CONTROL CHECK<\/strong>\s*<span>[\s\S]*E \/ X scoops[\s\S]*Hold Space \/ A drop/u,
     "short-landscape controls must remain an honest, mission-specific preflight cue");
   assert.match(styles,
-    /\.preflight-controls \{\s*display:flex;[\s\S]*white-space:nowrap;/u,
-    "short landscape must compact the preflight cue onto one visible line");
+    /\.preflight-controls \{\s*display:flex;[\s\S]*white-space:normal;/u,
+    "short landscape must wrap the two input mappings inside the card");
   assert.doesNotMatch(styles, /\.preflight-controls \{\s*display:none;/u);
   assert.match(styles,
     /\.pause-card \{\s*display:grid; grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/u,

@@ -105,6 +105,7 @@ public sealed class DetentLayer {
     /// Pilot lateral command before assists. Linear stick mapping makes intent and command
     /// identical; keep this semantic accessor for assist arbitration and opening diagnostics.
     /// </summary>
+    internal bool AnalogFlarePull => _analogPitchControlActive && _analogPitchControl > .16;
     public double PilotRollIntent => Command.RollControl;
 
     internal bool HasAnalogPitchOrRollInput(double deadband) =>

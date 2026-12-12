@@ -1,3 +1,4 @@
+import { faceIndex } from "../pad/flight_layout.js";
 /**
  * Browser projection of the Cobra's authority-owned ramp turnaround.
  *
@@ -22,7 +23,7 @@ function gamepadButtonHeld(gamepad, index) {
 export function cobraTurnaroundActionHeld({ activeCodes, gamepad } = {}) {
   const keyboard = typeof activeCodes?.has === "function"
     && activeCodes.has(COBRA_TURNAROUND_ACTION_CODE);
-  return keyboard || gamepadButtonHeld(gamepad, COBRA_TURNAROUND_GAMEPAD_BUTTON);
+  return keyboard || gamepadButtonHeld(gamepad, faceIndex(gamepad?.id, "Y"));
 }
 
 export function cobraTurnaroundIsActive(turnaround) {

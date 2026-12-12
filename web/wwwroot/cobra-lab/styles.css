@@ -256,15 +256,6 @@ body[data-terminal="true"] #controls-onboarding-reopen,
 body[data-terminal="true"] #controls-onboarding-nudge,
 body[data-map="open"] #controls-onboarding-reopen,
 body[data-map="open"] #controls-onboarding-nudge { display: none !important; }
-.mission-card--brief {
-  width: min(650px, 100%);
-  max-height: calc(100dvh - 40px);
-  overflow-y: auto;
-  padding: 28px;
-  border: 1px solid rgba(212, 181, 106, 0.42);
-  background: linear-gradient(145deg, rgba(19, 27, 23, 0.99), rgba(7, 12, 10, 0.99));
-  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.68);
-}
 .mission-card-heading {
   display: flex;
   align-items: center;
@@ -302,65 +293,6 @@ body[data-map="open"] #controls-onboarding-nudge { display: none !important; }
   color: var(--muted);
   font: 13px/1.5 ui-sans-serif, system-ui, sans-serif;
 }
-.mission-card--brief > .mission-summary { margin: 0 0 18px; }
-.mission-brief-facts,
-.mission-brief-controls {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
-  border: solid var(--line);
-  border-width: 1px 0 0 1px;
-}
-.mission-brief-controls { margin-top: 10px; }
-.mission-brief-controls--touch { display: none; }
-body[data-input="touch"] .mission-brief-controls--desktop { display: none; }
-body[data-input="touch"] .mission-brief-controls--touch { display: grid; }
-.mission-brief-facts div,
-.mission-brief-controls div {
-  min-width: 0;
-  padding: 11px;
-  border: solid var(--line);
-  border-width: 0 1px 1px 0;
-}
-.mission-brief-facts dt,
-.mission-brief-controls dt {
-  color: var(--muted);
-  font: 750 9px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.mission-brief-facts dd,
-.mission-brief-controls dd {
-  margin: 7px 0 0;
-  color: #edf1e8;
-  font: 700 12px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-.mission-flow {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 1px;
-  margin: 14px 0 0;
-  padding: 1px;
-  list-style: none;
-  background: rgba(180, 210, 160, 0.18);
-}
-.mission-flow li {
-  min-width: 0;
-  padding: 9px 8px 10px;
-  background: rgba(6, 12, 10, 0.96);
-}
-.mission-flow strong {
-  display: block;
-  color: var(--warm);
-  font: 750 9px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: 0.08em;
-}
-.mission-flow span {
-  display: block;
-  margin-top: 5px;
-  color: #cbd5c4;
-  font: 10px/1.35 ui-sans-serif, system-ui, sans-serif;
-}
 .mission-correction {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -379,18 +311,6 @@ body[data-input="touch"] .mission-brief-controls--touch { display: grid; }
   margin-top: 18px;
 }
 
-/* A phone held sideways leaves this brief taller than the screen. At 844x390 the card scrolls to
-   553 px and Start sat 87 px below the fold, so the one action that begins the mission was
-   off-screen at rest with nothing saying to scroll. Okanagan's dispatch already sticks its action
-   row to the bottom of its scrolling card; the flight brief now does the same. Scoped to the brief
-   so the pause and debrief cards, which are laid out to fit, are untouched. */
-.mission-card--brief > .mission-actions {
-  position: sticky;
-  bottom: -1px;
-  z-index: 2;
-  padding-bottom: 6px;
-  background: linear-gradient(to bottom, rgba(9, 15, 12, 0), rgba(9, 15, 12, .97) 10px);
-}
 .mission-action {
   display: grid;
   min-height: 46px;
@@ -421,16 +341,6 @@ body[data-input="touch"] .mission-brief-controls--touch { display: grid; }
 
 .device-advisory { display: none; }
 body[data-input="touch"] .device-advisory { display: block; }
-.mission-card--brief > .device-advisory--brief {
-  margin: 0 0 18px;
-  padding: 9px 11px;
-  border: 1px solid rgba(229, 121, 84, 0.38);
-  color: #e9c2ad;
-  background: rgba(97, 41, 27, 0.18);
-  font: 700 10px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
 .device-advisory--play {
   position: absolute;
   z-index: 5;
@@ -637,8 +547,6 @@ body[data-shell="lab"] .legend { bottom: 232px; }
 @media (max-width: 620px) {
   .mission-brief { padding: 14px; }
   .mission-card--brief { padding: 20px; max-height: calc(100dvh - 28px); }
-  .mission-brief-facts, .mission-brief-controls { grid-template-columns: 1fr; }
-  .mission-flow { grid-template-columns: 1fr; }
   .mission-correction { grid-template-columns: 1fr; gap: 5px; }
   .mission-actions, .pause-actions { grid-template-columns: 1fr; }
   .debrief { padding: 14px; }
@@ -654,8 +562,6 @@ body[data-shell="lab"] .legend { bottom: 232px; }
     padding-block: 16px;
   }
   .mission-card--brief h1 { font-size: 28px; }
-  .mission-card--brief > .mission-summary { margin-bottom: 10px; }
-  .mission-brief-facts div, .mission-brief-controls div { padding: 8px 10px; }
   .mission-correction { margin-top: 10px; padding: 9px 11px; }
   .mission-actions { margin-top: 10px; }
 }
@@ -812,3 +718,104 @@ html.toy-mode .pause-card p { color: inherit; }
 
 #flight-pause { position:fixed; top:calc(env(safe-area-inset-top,0px) + 10px); left:calc(env(safe-area-inset-left,0px) + 10px); z-index:12; pointer-events:auto; min-height:44px; margin-left:12px; align-self:center; }
 body[data-brief="true"] #flight-pause, body[data-paused="true"] #flight-pause, body[data-terminal="true"] #flight-pause { visibility:hidden; }
+
+/* Flight briefing and pause instruments share the launcher's panel and ink. */
+:root {
+  --deck: #101718;
+  --tile: #1c2829;
+  --edge: #415654;
+  --ink: #fff9eb;
+  --sub: #becdc9;
+  --gold: #ffca70;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --deck: #f2f5f1; --tile: #e2eae4; --edge: #a5b4ae;
+    --ink: #10201d; --sub: #364f48; --gold: #895000;
+  }
+}
+body .mission-overlay .mission-card {
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--deck);
+  border: 1px solid var(--edge);
+  font-family: system-ui, sans-serif;
+  box-shadow: 0 24px 90px #02081090;
+}
+body .mission-overlay .mission-card :is(.mission-kicker,.mission-correction strong) { color: var(--gold); font-size: 13px; }
+body .mission-overlay .mission-card :is(.mission-summary,.mission-hint,.mission-toy,.mission-evidence dt) { color: var(--sub); }
+body .mission-overlay .mission-card :is(.mission-evidence dd,.mission-correction,h1,h2) { color: var(--ink); }
+body .mission-overlay .mission-card :is(.mission-evidence div,.mission-sound,.mission-action:not(.mission-action--primary)) {
+  color: var(--ink); background: var(--tile); border-color: var(--edge);
+}
+body .mission-overlay .mission-card .mission-action { font-size: 17px; min-height: 48px; border-radius: 6px; }
+body .mission-overlay .mission-card .mission-action--primary { background: linear-gradient(#ffda91,#ffbd59); color: #211b10; }
+body .mission-overlay .mission-card .mission-sound { border-radius: 5px; font: 600 14px system-ui,sans-serif; }
+body .mission-overlay .mission-card .mission-sound[aria-pressed="true"] { color: var(--gold); }
+#mission-brief {
+  padding: max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right))
+    max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 32% 45%, #203a3ac0, #071015f5);
+  place-items: center;
+}
+#mission-brief .mission-card--brief {
+  width: min(1080px,100%);
+  display: grid;
+  grid-template-columns: minmax(0,1.16fr) minmax(390px,1fr);
+  grid-auto-rows: max-content;
+  padding: 0;
+  max-height: calc(100dvh - max(10px,env(safe-area-inset-top)) - max(10px,env(safe-area-inset-bottom)));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.flight-art {
+  position: relative;
+  background: url("/art/jet-cobra-generated-v4.webp") center 31% / cover;
+}
+.flight-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.brief-panel { padding: clamp(16px,3.4vmin,32px); }
+#mission-brief-title { font: 760 clamp(29px,4.7vmin,46px)/1.1 system-ui,sans-serif; margin: 8px 0 17px; }
+.flight-modes { display: grid; grid-template-columns: 1.1fr 1fr; gap: 5px; }
+.flight-modes button {
+  min-height: 44px; color: var(--sub); background: var(--tile);
+  border: 1px solid var(--edge); border-radius: 5px;
+  padding: 6px; font: 650 16px/1.25 system-ui,sans-serif; cursor: pointer;
+}
+.flight-modes [aria-pressed="true"] { color: var(--gold); border-color: currentColor; box-shadow: inset 0 -3px currentColor; }
+#mission-brief-summary { font-size: 16px; line-height: 1.4; margin: 14px 0; }
+.flight-keys { font: 500 15px/1.25 system-ui,sans-serif; margin: 0; }
+.flight-keys div { display: grid; grid-template-columns: 1.25fr .85fr 1fr; gap: 5px; padding: 7px 0; border-top: 1px solid var(--edge); }
+.flight-keys dt { color: var(--sub); }
+.flight-keys dd { margin: 0; text-align: right; }
+.flight-keys dd:last-child { color: var(--gold); }
+#mission-brief .mission-actions {
+  grid-template-columns: .8fr 1.2fr;
+  position: sticky; bottom: 0; background: var(--deck);
+  padding: 6px 0; margin-top: 10px;
+}
+body[data-flight="free"] :is(.mission-only,#minimap,#objective-hud,.mission-toy),
+.mission-action[hidden], .mission-evidence[hidden] { display: none !important; }
+body :is(.pad-focus,button:focus-visible,a:focus-visible) { outline: 3px solid #51c2ff !important; outline-offset: -4px; }
+@media (max-width: 740px) {
+  #mission-brief .mission-card--brief { grid-template-columns: minmax(0,1fr); max-width: 490px; }
+  .flight-art { height: clamp(110px,25dvh,260px); }
+  .brief-panel { padding: 14px; }
+  #mission-brief-title { margin: 5px 0 12px; }
+  .flight-keys { font-size: 14px; }
+  .flight-keys div { grid-template-columns: 1.15fr .8fr 1.05fr; padding: 6px 0; }
+  .flight-modes button { font-size: 15px; }
+}
+@media (max-height: 540px) and (orientation: landscape) and (min-width: 595px) {
+  #mission-brief .mission-card--brief { display: block; max-width: 880px; }
+  .brief-panel {
+    display: grid; grid-template-columns: 1fr 1.1fr;
+    grid-template-rows: auto auto auto 1fr auto; column-gap: 20px; padding: 13px;
+  }
+  .flight-art { display: none; }
+  #mission-brief-title { margin: 6px 0 10px; font-size: 25px; }
+  #mission-brief-summary { font-size: 14px; margin: 8px 0; }
+  .flight-modes button { font-size: 14px; min-height: 38px; }
+  .flight-keys { grid-area: 1 / 2 / 6 / 3; align-self: center; font-size: 14px; }
+  #mission-brief .mission-actions { grid-area: 6 / 1 / 7 / 3; margin: 0; padding-bottom: 0; }
+  .device-advisory--brief { margin: 0; font-size: 13px; }
+}

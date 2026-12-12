@@ -61,6 +61,7 @@ function harness() {
     context[id.replace(/-([a-z])/g, (_, char) => char.toUpperCase())] = button;
   function paint(mode, overrides = {}) {
     Object.assign(context, { ready: mode === "program" || mode === "intro",
+      guidedLanding: false, practiceReady: mode === "intro",
       finished: mode === "debrief", firstRunReady: false, selectedPracticeExercise: "",
       selectedProgramNodeId: "first-merge", state: {},
       pauseReasons: new Set([mode === "pause" ? "session" : mode]) }, overrides);
@@ -184,6 +185,11 @@ test("intro and practice retain their contextual exceptions", () => {
   const h = harness();
   assert.deepEqual(h.paint("intro", { firstRunReady: true }),
     ["Practice", "Logbook", "Choose another mission", "Settings", "Report"]);
+  for (const mode of ["intro", "debrief"]) {
+    assert.deepEqual(h.paint(mode, {selectedPracticeExercise:"shortfinal", guidedLanding:true}),
+      ["Fly manual", "Logbook", "Aircraft", "Settings", "Report"]);
+    assert.equal(h.buttons.get("ready-practice").dataset.exercise, "shortfinal");
+  }
   assert.deepEqual(h.paint("intro", { selectedPracticeExercise: "gunnery" }),
     ["Practice", "Logbook", "Aircraft", "Settings", "Report"]);
   assert.deepEqual(h.paint("debrief", { selectedPracticeExercise: "gunnery" }),

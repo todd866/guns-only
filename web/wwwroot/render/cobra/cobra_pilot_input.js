@@ -1,4 +1,4 @@
-import { advanceCobraCollectiveLever } from "./cobra_control_profile.js";
+import { slew, lever } from "./flight_core.js";
 import { FLIGHT_PAD, faceIndex, leverAxis, pedalAxis } from "../pad/flight_layout.js";
 
 const DEFAULT_COLLECTIVE_FULL_TRAVEL_PER_SECOND = 0.40;
@@ -53,9 +53,12 @@ function requirePositiveRate(value, label) {
   return numeric;
 }
 
+// Bound the inputs before the Wasm i32 conversion. The smallest increments are
+// 1/10,000,000 of travel. Do not re-quantise an idle lever or proportional axes.
+const FULL = 10_000_000;
+const units = value => Math.round(Math.max(-2, Math.min(2, value)) * FULL);
 function moveToward(current, target, maxStep) {
-  if (Math.abs(target - current) <= maxStep) return target;
-  return current + Math.sign(target - current) * maxStep;
+  return slew(units(current), units(target), units(maxStep)) / FULL;
 }
 
 function freezeState(state) {
@@ -98,9 +101,7 @@ export function createCobraPilotControlState(collective = COBRA_GROUNDED_COLLECT
 }
 
 /**
- * Fresh production-sortie controls. The named constructor keeps the ramp-start contract explicit
- * at play/restart/swap call sites: a playable aircraft never inherits hover collective from an
- * authority snapshot or an earlier airframe.
+ * Ground starts and replacement airframes never inherit the previous lever position.
  */
 export function createCobraGroundedPilotControlState() {
   return createCobraPilotControlState(COBRA_GROUNDED_COLLECTIVE);
@@ -211,6 +212,7 @@ export function advanceCobraPilotControls(state, {
   analogAxes = null,
   deltaSeconds,
   focused = true,
+  fine = false,
   collectiveFullTravelPerSecond = DEFAULT_COLLECTIVE_FULL_TRAVEL_PER_SECOND,
   cyclicFullTravelPerSecond = DEFAULT_CYCLIC_FULL_TRAVEL_PER_SECOND,
   pedalFullTravelPerSecond = DEFAULT_PEDAL_FULL_TRAVEL_PER_SECOND,
@@ -245,23 +247,23 @@ export function advanceCobraPilotControls(state, {
     yaw: 0,
   });
 
+  // Shift or L3 reduces travel on both devices. Keep the
+  // normal spring return so letting go never leaves a slow, trailing command.
+  const gain = fine ? 0.25 : 1;
   const combinedCollectiveRate = finiteUnit(
-    finiteUnit(digital.collectiveRate) + finiteUnit(analog.collectiveRate),
+    gain * (finiteUnit(digital.collectiveRate) + finiteUnit(analog.collectiveRate)),
   );
-  const collective = advanceCobraCollectiveLever(
-    current.collective,
-    { collectiveRate: combinedCollectiveRate },
-    dt,
-    collectiveRate,
-  );
+  const travel = combinedCollectiveRate * collectiveRate * dt;
+  const collective = travel === 0 ? current.collective
+    : lever(units(current.collective), units(travel)) / FULL;
 
   const forwardTarget = finiteUnit(
-    finiteUnit(digital.forwardCyclic) + finiteUnit(analog.forwardCyclic),
+    gain * (finiteUnit(digital.forwardCyclic) + finiteUnit(analog.forwardCyclic)),
   );
   const rightTarget = finiteUnit(
-    finiteUnit(digital.rightCyclic) + finiteUnit(analog.rightCyclic),
+    gain * (finiteUnit(digital.rightCyclic) + finiteUnit(analog.rightCyclic)),
   );
-  const yawTarget = finiteUnit(finiteUnit(digital.yaw) + finiteUnit(analog.yaw));
+  const yawTarget = finiteUnit(gain * (finiteUnit(digital.yaw) + finiteUnit(analog.yaw)));
 
   // Analog sticks are proportional position demands: when analog dominates an axis, snap to the
   // combined target so device travel stays 1:1. Pure digital axes keep the slew/spring path.
