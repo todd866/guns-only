@@ -1,0 +1,23 @@
+#!/bin/sh
+# Inspect host layout before using --activate. No automatic DNS or proxy edits.
+set -eu
+cd "$(dirname "$0")/.."
+remote() {
+    ssh -oBatchMode=yes -oStrictHostKeyChecking=yes -oConnectTimeout=8 md3-vps "$@"
+}
+remote 'set -e; systemctl is-active guns-only-web caddy; systemctl show guns-only-web -p WorkingDirectory -p ExecStart; cd /srv/sites/guns-only; ls -ld wwwroot wwwroot/rc; df -h .; command -v python3 rsync'
+case "${1:-}" in
+    "") exit 0 ;;
+    --activate) ;;
+    *) echo "usage: bin/deploy-flight-vps [--activate]" >&2; exit 2 ;;
+esac
+test -z "$(git status --porcelain)" || { echo "Use a clean checkout" >&2; exit 1; }
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+bin/package-flight >"$log" || { tail -40 "$log"; exit 1; }
+root=$(sed -n 's/^Verified static flight root: //p' "$log")
+test -f "$root/_framework/blazor.boot.json"
+stage=flight-$(git rev-parse --short HEAD)-$(date +%s)
+remote "cd /srv/sites/guns-only && mkdir '$stage'"
+rsync -rt --no-perms -e 'ssh -oBatchMode=yes -oStrictHostKeyChecking=yes' "$root/" "md3-vps:/srv/sites/guns-only/$stage/"
+remote "python3 - '$stage'" <tools/release/activate_flight.py
