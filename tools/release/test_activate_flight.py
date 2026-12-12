@@ -1,6 +1,7 @@
 """Rehearse the actual filesystem swap against a local copy of a packaged build."""
 from activate_flight import activate
 from pathlib import Path
+import json
 import os
 import shutil
 import sys
@@ -20,14 +21,22 @@ def rehearse(package, broken):
             target = live / path
             if target.is_dir():
                 target /= "index.html"
-            if broken and path.endswith(".wasm"):
+            if path == "api/build-info":
+                build = json.loads(target.read_bytes())["build"]
+                return "application/json", json.dumps({
+                    "build": "old" if broken == "stale" else build,
+                    "revision": None, "deployment": None,
+                }).encode()
+            if broken == "wasm" and path.endswith(".wasm"):
                 return "text/html", b"missing"
             return ("application/wasm" if path.endswith(".wasm") else "text/javascript"), target.read_bytes()
 
         try:
             activate(live, stage, get)
         except RuntimeError as exc:
-            if not broken or "unexpected bytes for /_framework/GunsOnly.Web.wasm" not in str(exc):
+            expected = {"wasm": "unexpected bytes for /_framework/GunsOnly.Web.wasm",
+                        "stale": "stale build number"}
+            if not broken or expected[broken] != str(exc):
                 raise
         else:
             assert not broken
@@ -37,6 +46,6 @@ def rehearse(package, broken):
 
 
 if __name__ == "__main__":
-    for broken in (False, True):
+    for broken in (None, "wasm", "stale"):
         rehearse(Path(sys.argv[1]).resolve(), broken)
     print("Activation, RC preservation and automatic rollback passed")

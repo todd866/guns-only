@@ -37,6 +37,16 @@ def verify(root, get):
                  "_framework/blazor.webassembly.js", "_framework/GunsOnly.Web.wasm",
                  "render/cobra/flight_core.js", "service-worker.js", "api/build-info"):
         mime, data = get(path)
+        # The VPS may synthesize this JSON. Compare identity, ignoring whitespace
+        # and allowing omitted provenance, just as the client does.
+        if path == "api/build-info":
+            expected = json.loads((root / path).read_bytes())
+            actual = json.loads(data)
+            check(str(actual.get("build")) == expected["build"], "stale build number")
+            for field in ("revision", "deployment"):
+                if actual.get(field) and expected.get(field):
+                    check(actual[field] == expected[field], "wrong " + field)
+            continue
         check(data == (root / (path if path and not path.endswith("/") else path + "index.html")).read_bytes(),
               "unexpected bytes for /" + path)
         if path.endswith(".wasm"):
