@@ -57,7 +57,8 @@ jobs:
               raise RuntimeError("Release download failed")
           root.replace(site)
           PY
-          node tools/release/pages.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA"
+          node tools/rc/package-rc.mjs --out "$RUNNER_TEMP/car"
+          node tools/release/pages.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA" "$RUNNER_TEMP/car"
           node tools/release/flight-smoke.mjs "$RUNNER_TEMP/site"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - uses: actions/upload-pages-artifact@v4
