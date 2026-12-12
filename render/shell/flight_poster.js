@@ -67,7 +67,7 @@ export function bindFlightPoster(canvas, screen) {
     if (!Object.hasOwn(plates, id)) return;
     image = new Image();
     image.onload = draw;
-    image.src = "/guns-only/art/" + plates[id][0];
+    image.src = "/art/" + plates[id][0];
   };
   new ResizeObserver(draw).observe(canvas);
   new MutationObserver(sync).observe(screen, {attributes:true, attributeFilter:["data-hero"]});

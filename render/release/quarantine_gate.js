@@ -53,7 +53,7 @@ export function releaseStateAccess(releaseState, previewAcknowledged = false) {
 }
 
 export function releaseHomeHref(locationLike = globalThis.location) {
-  return standaloneNavigationHref("/guns-only/", locationLike);
+  return standaloneNavigationHref("/", locationLike);
 }
 
 function link(documentLike, href, label, primary = false) {

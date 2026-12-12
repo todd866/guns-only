@@ -7,7 +7,7 @@
  */
 
 export const COBRA_CANYON_WORLD_URL =
-  "/guns-only/content/packs/cobra-vietnam/environment/cobra-canyon.world.json";
+  "/content/packs/cobra-vietnam/environment/cobra-canyon.world.json";
 
 export const COBRA_CANYON_WORLD_SCHEMA = "cobra.canyon.world.v1";
 export const COBRA_CANYON_PLAN_SCHEMA = "cobra.canyon.render-plan.v1";

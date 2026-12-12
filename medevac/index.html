@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111712">
   <meta name="color-scheme" content="dark">
-  <base href="/guns-only/">
+  <base href="/">
   <title>Medevac research prototype — Guns Only</title>
   <link rel="icon" type="image/png" href="/favicon.png">
-  <link rel="stylesheet" href="/guns-only/medevac/styles.css?v=10676">
+  <link rel="stylesheet" href="/medevac/styles.css?v=10678">
 </head>
 <body data-phase="briefing" data-mission-type="medevac">
   <a class="skip-link" href="#command-rail">Skip to command decision</a>
@@ -397,11 +397,11 @@
     // either the release gate, the Blazor loader, or the Medevac application graph.
     navigator.serviceWorker?.addEventListener("message", event => {
       if (event.data?.type === "guns-release-activated") {
-        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10676" });
+        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10678" });
       }
     });
     globalThis.__gunsPrebootReady = (async () => {
-      const releaseBuild = new URL("/guns-only/service-worker.js?v=10676", location.href)
+      const releaseBuild = new URL("../service-worker.js?v=10678", location.href)
         .searchParams.get("v");
       const controller = navigator.serviceWorker?.controller;
       const registrations = await navigator.serviceWorker?.getRegistrations?.() ?? [];
@@ -446,7 +446,7 @@
           cleanup(); reject(new Error("Release update unavailable; saved release retained"));
         }, 1_000);
         sw.addEventListener("controllerchange", changed);
-        sw.register("/guns-only/service-worker.js?v=10676")
+        sw.register("../service-worker.js?v=10678")
           .then(() => changed())
           .catch(error => { cleanup(); reject(error); });
       });
@@ -456,20 +456,20 @@
     try {
       await globalThis.__gunsPrebootReady;
       const { renderExperienceGate } = await import(
-        "../render/release/quarantine_gate.js?v=10676"
+        "../render/release/quarantine_gate.js?v=10678"
       );
       const access = renderExperienceGate({ experienceId: "medevac-command" });
       if (access.allowed) {
         await new Promise((resolve, reject) => {
           const script = document.createElement("script");
-          script.src = "/guns-only/_framework/blazor.webassembly.js?v=10676";
+          script.src = "/_framework/blazor.webassembly.js?v=10678";
           script.setAttribute("autostart", "false");
           script.addEventListener("load", resolve, { once: true });
           script.addEventListener("error", () => reject(
             new Error("Failed to load the WebAssembly runtime.")), { once: true });
           document.head.append(script);
         });
-        await import("/guns-only/medevac/app.js?v=10676");
+        await import("/medevac/app.js?v=10678");
       }
     } catch (error) {
       console.error(error);

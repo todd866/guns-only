@@ -1,9 +1,9 @@
-import { AssetPipelineError, assetAssert, asAssetPipelineError } from "./errors.js?v=10676";
+import { AssetPipelineError, assetAssert, asAssetPipelineError } from "./errors.js?v=10678";
 import {
   lodMinimumPixelHeight,
   selectLodByProjectedPixelHeight,
   selectLodWithHysteresis,
-} from "./lod.js?v=10676";
+} from "./lod.js?v=10678";
 import {
   cloneStaticGltfScene,
   createGltfLoaderAdapter,
@@ -11,7 +11,7 @@ import {
   disposeResourceSet,
   disposeSceneResources,
   selectGltfScene,
-} from "./resource_utils.js?v=10676";
+} from "./resource_utils.js?v=10678";
 
 const hasDocument = typeof document !== "undefined" && typeof document.baseURI === "string";
 const DEFAULT_BASE_URL = hasDocument ? document.baseURI : import.meta.url;

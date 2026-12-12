@@ -6,7 +6,7 @@
 // that aircraft graph's decodedBedInput. A missing or undecodable file is therefore silent and
 // recoverable rather than fatal to flight audio.
 
-import { RELEASE_BUILD as SAMPLE_BED_BUILD } from "../release/release_identity.js?v=10676";
+import { RELEASE_BUILD as SAMPLE_BED_BUILD } from "../release/release_identity.js?v=10678";
 export { SAMPLE_BED_BUILD };
 
 export const SAMPLE_BED_RETRY_MS = 30_000;

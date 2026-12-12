@@ -31,13 +31,13 @@
 
 import {
   DECISION_SUPPORT_HORIZON_SKY_GLSL,
-} from "../environment/soft_world_atmosphere.js?v=10676";
+} from "../environment/soft_world_atmosphere.js?v=10678";
 import {
   TERRAIN_SHADOW_FRAGMENT_PARS,
   TERRAIN_SHADOW_VERTEX_BODY,
   TERRAIN_SHADOW_VERTEX_PARS,
   withTerrainShadowUniforms,
-} from "../environment/terrain_shadow_receive.js?v=10676";
+} from "../environment/terrain_shadow_receive.js?v=10678";
 
 const BASIN_VERTEX_SHADER = /* glsl */ `
 #include <common>

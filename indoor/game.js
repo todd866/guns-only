@@ -7,11 +7,11 @@ import {
 } from "./sim.js";
 import { IndoorPresentation } from "./presentation.js";
 import { IndoorAudio, loadIndoorPreferences } from "./audio.js";
-import { RELEASE_BUILD } from "../render/release/release_identity.js?v=10676";
+import { RELEASE_BUILD } from "../render/release/release_identity.js?v=10678";
 import {
   indoorActionPolicy,
   indoorBlockedActionMessage,
-} from "../render/indoor/control_policy.js?v=10676";
+} from "../render/indoor/control_policy.js?v=10678";
 
 const FIXED_STEP = 1 / 60;
 const MAX_FRAME_SECONDS = 0.12;
@@ -1483,7 +1483,7 @@ try {
   exposeDiagnostics();
   requestAnimationFrame(frame);
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register(`/guns-only/service-worker.js?v=${RELEASE_BUILD}`).catch(() => {});
+    navigator.serviceWorker.register(`../service-worker.js?v=${RELEASE_BUILD}`).catch(() => {});
   }
 } catch (error) {
   showFatal(error);

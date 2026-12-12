@@ -4,11 +4,11 @@ import { buildReportPayload, createReportHistory, frameTimeStats, REPORT_JSON_BY
 import { captureReportFrame } from "./render/feedback/report_capture.js";
 import { createReportTransport } from "./render/feedback/report_transport.js";
 import { createReportUi } from "./render/feedback/report_ui.js";
-import { highAlphaRecoveryPresentation } from "./render/hud/high_alpha_recovery.js?v=10676";
-import { attemptDurationSeconds } from "./render/shell/attempt_duration.js?v=10676";
-import { beginMissionCloudEntry } from "./render/shell/mission_cloud_entry.js?v=10676";
-import { mountReadyMenuBackdrop } from "./render/shell/ready_menu_backdrop.js?v=10676";
-import { applyFrontDoor, syncFrontDoor } from "./render/shell/front_door.js?v=10676";
+import { highAlphaRecoveryPresentation } from "./render/hud/high_alpha_recovery.js?v=10678";
+import { attemptDurationSeconds } from "./render/shell/attempt_duration.js?v=10678";
+import { beginMissionCloudEntry } from "./render/shell/mission_cloud_entry.js?v=10678";
+import { mountReadyMenuBackdrop } from "./render/shell/ready_menu_backdrop.js?v=10678";
+import { applyFrontDoor, syncFrontDoor } from "./render/shell/front_door.js?v=10678";
 import { createPilotLogbook, snapshotAttemptResult } from "./render/progression/pilot_logbook.js";
 import { attemptElapsedSeconds, attemptStartSeconds } from "./render/progression/attempt_clock.js";
 import { paintMissionStrip } from "./render/shell/mission_strip.js";
@@ -25,14 +25,14 @@ import { practiceExercise, practiceResult } from "./render/onboarding/practice.j
 import { installDisposedPageRestore } from "./render/onboarding/disposed_page_restore.js";
 import { createPilotNotebook } from "./render/onboarding/pilot_notebook.js";
 import * as THREE from "./vendor/three.module.js";
-import { createHud } from "./hud.js?v=10676";
+import { createHud } from "./hud.js?v=10678";
 import {
   boundingSphereDiameterFromSize,
   disposeSceneResources,
   estimateProjectedPixelHeight,
   maximumAxisScale,
-} from "./render/assets/index.js?v=10676";
-import { createThreeR160AssetRegistry } from "./render/assets/three_r160_loader.js?v=10676";
+} from "./render/assets/index.js?v=10678";
+import { createThreeR160AssetRegistry } from "./render/assets/three_r160_loader.js?v=10678";
 import { applyCarrierRootPose } from "./render/carrier/carrier_motion.js";
 import {
   advanceForwardGimbal,
@@ -49,8 +49,8 @@ import {
   combatHandoffPresentation,
   sortieResultCopy,
   visualMergeDebriefPresentation,
-} from "./render/debrief/sortie_result.js?v=10676";
-import { sortieGradeBoard } from "./render/shell/sortie_grade.js?v=10676";
+} from "./render/debrief/sortie_result.js?v=10678";
+import { sortieGradeBoard } from "./render/shell/sortie_grade.js?v=10678";
 import {
   applyTopGunAnime1986,
   topGunAnime1986ThemeActive,
@@ -73,11 +73,11 @@ import {
   shouldAutoStartFirstRunValley,
   touchFireAriaLabel,
   touchFireVisibleLabel,
-} from "./render/onboarding/first_run_valley.js?v=10676";
+} from "./render/onboarding/first_run_valley.js?v=10678";
 import {
   dialogTabDestination,
   renderedDialogControl,
-} from "./render/onboarding/modal_focus.js?v=10676";
+} from "./render/onboarding/modal_focus.js?v=10678";
 import { rapierEconomyPresentation } from "./render/debrief/points_ledger.js";
 import { createDamageSmokeTrail } from "./render/effects/damage_smoke_trail.js";
 import { createTacticalCloudField } from "./render/environment/tactical_clouds.js";
@@ -124,8 +124,8 @@ import {
   createReleaseIdentity,
   normalizeBuildInfo,
   runningBuildInfoUrl,
-} from "./render/release/release_identity.js?v=10676";
-import { experienceAccess } from "./render/release/quarantine_gate.js?v=10676";
+} from "./render/release/release_identity.js?v=10678";
+import { experienceAccess } from "./render/release/quarantine_gate.js?v=10678";
 import {
   createPilotActionController,
   projectTestFlightState,
@@ -140,7 +140,7 @@ import {
   circuitsPadlockTargets,
   padlockTargetValid,
 } from "./render/hud/carrier_sa.js";
-import { recoveryNavigationPresentation } from "./render/hud/limits_panel.js?v=10676";
+import { recoveryNavigationPresentation } from "./render/hud/limits_panel.js?v=10678";
 import { clearBottomFor } from "./render/hud/occupied_area.js";
 import {
   meshNavPresentation,
@@ -150,10 +150,10 @@ import {
 } from "./render/nav/mesh_nav_presentation.js";
 import {
   selectCarrierSortieNavigationPresentation,
-} from "./render/nav/carrier_sortie_route_presentation.js?v=10676";
+} from "./render/nav/carrier_sortie_route_presentation.js?v=10678";
 import {
   syncCarrierSortieTouchRtbControl,
-} from "./render/nav/carrier_sortie_touch_control.js?v=10676";
+} from "./render/nav/carrier_sortie_touch_control.js?v=10678";
 import { createMeshNavMap } from "./render/nav/mesh_nav_map.js";
 import {
   bindNavNdChrome,
@@ -248,7 +248,7 @@ import { createFramePerfAggregator } from "./render/telemetry/frame_perf.js";
 import {
   AdaptiveAiWorkBudget,
   AI_COMPUTE_LEVEL,
-} from "./render/telemetry/ai_frame_pressure.js?v=10676";
+} from "./render/telemetry/ai_frame_pressure.js?v=10678";
 import {
   FRAME_GOVERNOR_ACTION,
   formatFrameGovernorStatus,
@@ -258,20 +258,20 @@ import { MeasuredTimeCompressionBudget } from "./render/telemetry/time_compressi
 import {
   buildTelemetryBatch,
   retainTelemetryRowsUnderBackpressure,
-} from "./render/telemetry/telemetry_batch.js?v=10676";
+} from "./render/telemetry/telemetry_batch.js?v=10678";
 import {
   createTelemetryOutbox,
   drainTelemetryOutbox,
-} from "./render/telemetry/telemetry_outbox.js?v=10676";
-import { createShellHealthBeacon, readLocalShellIncidents } from "./render/telemetry/shell_health.js?v=10676";
-import { detectEmbeddedBrowser } from "./render/shell/inapp_browser.js?v=10676";
-import { applyShellTheme } from "./render/shell/shell_theme.js?v=10676";
-import { standaloneNavigationHref } from "./render/shell/standalone_navigation.js?v=10676";
+} from "./render/telemetry/telemetry_outbox.js?v=10678";
+import { createShellHealthBeacon, readLocalShellIncidents } from "./render/telemetry/shell_health.js?v=10678";
+import { detectEmbeddedBrowser } from "./render/shell/inapp_browser.js?v=10678";
+import { applyShellTheme } from "./render/shell/shell_theme.js?v=10678";
+import { standaloneNavigationHref } from "./render/shell/standalone_navigation.js?v=10678";
 import {
   createBootWatchdog,
   resourceProgressCounter,
-} from "./render/shell/boot_watchdog.js?v=10676";
-import { bootFallbackModel, mountBootFallback, dismissStalledBootFallback } from "./render/shell/boot_fallback.js?v=10676";
+} from "./render/shell/boot_watchdog.js?v=10678";
+import { bootFallbackModel, mountBootFallback, dismissStalledBootFallback } from "./render/shell/boot_fallback.js?v=10678";
 import {
   CONTROL_BINDINGS,
   controlCodeLabel,
@@ -280,20 +280,20 @@ import {
   rebindControl,
   resetControlBindings,
   savePlayerSettings,
-} from "./render/settings/player_settings.js?v=10676";
+} from "./render/settings/player_settings.js?v=10678";
 import {
   TOY_PALETTE,
   downedToyPose,
   presentText,
-} from "./render/toy/toy_pass.js?v=10676";
-import {keyCap} from "./render/input/key_hints.js?v=10676";
+} from "./render/toy/toy_pass.js?v=10678";
+import {keyCap} from "./render/input/key_hints.js?v=10678";
 import {
   appendBindingKey,
   renderControlLegend,
   renderKeyColumn,
   renderKeyHintRow,
   renderPlayerKeyHint,
-} from "./render/input/key_label_ui.js?v=10676";
+} from "./render/input/key_label_ui.js?v=10678";
 import {
   AUTHORITY_TICK_HZ,
   DEFAULT_TELEMETRY_TICK_STRIDE,
@@ -342,15 +342,15 @@ import {
   createTransport,
   createWingtipVortexPair,
   updateConventionalRunwayPresentation,
-} from "./render/scene/scene_builders.js?v=10676";
-import { createHighAltitudeBalloon } from "./render/scene/high_altitude_balloon.js?v=10676";
-import { createSu27 } from "./render/scene/su27_surrogate.js?v=10676";
+} from "./render/scene/scene_builders.js?v=10678";
+import { createHighAltitudeBalloon } from "./render/scene/high_altitude_balloon.js?v=10678";
+import { createSu27 } from "./render/scene/su27_surrogate.js?v=10678";
 import {
   cueInterfaceSound,
   setFlightAudioEnabled,
   suspendFlightAudio,
   updateFlightAudio,
-} from "./render/audio/flight_audio.js?v=10676";
+} from "./render/audio/flight_audio.js?v=10678";
 import {
   primeCasevacAudio,
   setCasevacAudioEnabled,
@@ -13235,7 +13235,7 @@ async function primeOfflineRuntime(registration) {
 // during this boot as well as intercepting every subsequent mission request.
 if ("serviceWorker" in navigator) {
   const registerOfflineSupport = () => {
-    navigator.serviceWorker.register("service-worker.js?v=10676")
+    navigator.serviceWorker.register("service-worker.js?v=10678")
       .then(async (registration) => {
         await navigator.serviceWorker.ready;
         // Ask for the worker script to be re-checked now, and again whenever the player returns to

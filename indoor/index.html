@@ -268,11 +268,11 @@
     // graph is requested; offline clients keep their older document and never enter this path.
     navigator.serviceWorker?.addEventListener("message", event => {
       if (event.data?.type === "guns-release-activated") {
-        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10676" });
+        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10678" });
       }
     });
     globalThis.__gunsPrebootReady = (async () => {
-      const releaseBuild = new URL("/guns-only/service-worker.js?v=10676", location.href)
+      const releaseBuild = new URL("../service-worker.js?v=10678", location.href)
         .searchParams.get("v");
       const controller = navigator.serviceWorker?.controller;
       const registrations = await navigator.serviceWorker?.getRegistrations?.() ?? [];
@@ -317,7 +317,7 @@
           cleanup(); reject(new Error("Release update unavailable; saved release retained"));
         }, 1_000);
         sw.addEventListener("controllerchange", changed);
-        sw.register("/guns-only/service-worker.js?v=10676")
+        sw.register("../service-worker.js?v=10678")
           .then(() => changed())
           .catch(error => { cleanup(); reject(error); });
       });
@@ -327,10 +327,10 @@
     try {
       await globalThis.__gunsPrebootReady;
       const { renderExperienceGate } = await import(
-        "../render/release/quarantine_gate.js?v=10676"
+        "../render/release/quarantine_gate.js?v=10678"
       );
       const access = renderExperienceGate({ experienceId: "indoor" });
-      if (access.allowed) await import("./game.js?v=10676");
+      if (access.allowed) await import("./game.js?v=10678");
     } catch (error) {
       console.error(error);
       const boot = document.querySelector("#boot-status");

@@ -1,10 +1,10 @@
-export const RELEASE_BUILD = "10676";
+export const RELEASE_BUILD = "10678";
 export const CANONICAL_PRODUCTION_ORIGIN = "https://guns-only.com";
 
 // Custom domains the guns-only Vercel project serves in production. guns-only.com is the
 // canonical advertised door; guns-only.cohort.md is the school-filter-safe alternate.
 const PRODUCTION_HOSTNAMES = new Set(["guns-only.com", "guns-only.cohort.md"]);
-export const BUILD_INFO_PATH = "/guns-only/flight-build.json";
+export const BUILD_INFO_PATH = "/flight-build.json";
 
 function cleanToken(value, maximumLength) {
   const token = String(value || "").trim();

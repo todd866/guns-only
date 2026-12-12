@@ -4,7 +4,7 @@
  */
 
 export const COBRA_VIETNAM_FOLIAGE_ATLAS_URL =
-  "/guns-only/content/packs/cobra-vietnam/environment/foliage/foliage-atlas-generated-v2.png";
+  "/content/packs/cobra-vietnam/environment/foliage/foliage-atlas-generated-v2.png";
 
 /** Broad-leaf clump half of the atlas (u ∈ [0, 0.5]). */
 export const FOLIAGE_UV_PALM = Object.freeze({ u0: 0, u1: 0.5, v0: 0, v1: 1 });

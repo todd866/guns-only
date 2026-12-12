@@ -34,7 +34,7 @@ import {
 import {
   BANDIT_TALLY_RANGE_M,
   contactPositionCue,
-} from "./render/hud/contact_visibility.js?v=10676";
+} from "./render/hud/contact_visibility.js?v=10678";
 import { patternOwnsPower, sortiePowerCommand } from "./render/hud/sortie_power.js";
 import { patternEnergyWord } from "./render/hud/approach_energy.js";
 import { presentText } from "./render/toy/toy_pass.js";
@@ -77,15 +77,15 @@ import {
 } from "./render/mission/rapier_guidance.js";
 import {
   carrierSortieRoutePresentation,
-} from "./render/nav/carrier_sortie_route_presentation.js?v=10676";
+} from "./render/nav/carrier_sortie_route_presentation.js?v=10678";
 import {
   advanceRapierHighMachInstruments,
   createRapierHighMachHistory,
-} from "./render/mission/rapier_high_mach_instruments.js?v=10676";
+} from "./render/mission/rapier_high_mach_instruments.js?v=10678";
 import {
   limitsPanelPresentation,
   navigationRateReadout,
-} from "./render/hud/limits_panel.js?v=10676";
+} from "./render/hud/limits_panel.js?v=10678";
 import { hudPhasePresentation } from "./render/hud/hud_phase.js";
 import { fitCombatRow } from "./render/hud/combat_row.js";
 import { highAlphaRecoveryPresentation } from "./render/hud/high_alpha_recovery.js";
@@ -117,7 +117,7 @@ import {
 import {
   armFlightAudio,
   setFlightAudioEnabled,
-} from "./render/audio/flight_audio.js?v=10676";
+} from "./render/audio/flight_audio.js?v=10678";
 
 const GREEN = "#4dff88";
 const GREEN_DIM = "rgba(77, 255, 136, 0.68)";

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <!-- Same as Medevac: Blazor resolves _framework/* against the document base, not the script URL. -->
-  <base href="/guns-only/">
+  <base href="/">
   <title>Guns Only · Hold the Bridge</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/guns-only/cobra-lab/styles.css?v=10676">
+  <link rel="stylesheet" href="/cobra-lab/styles.css?v=10678">
 </head>
 <body data-shell="play" data-brief="true">
   <a class="skip-link" href="#scene">Skip to flight</a>
@@ -135,7 +135,7 @@
               <div><dt>Help / pause</dt><dd>H / Esc</dd><dd>Select / Start</dd></div>
             </dl>
             <div class="mission-actions">
-              <a id="mission-brief-exit" class="mission-action" href="/guns-only/?program=cobra-lab&amp;menu=1">Aircraft</a>
+              <a id="mission-brief-exit" class="mission-action" href="/?program=cobra-lab&amp;menu=1">Aircraft</a>
               <button id="mission-brief-start" class="mission-action mission-action--primary" type="button" disabled>Loading…</button>
               <a id="flight-retry" class="mission-action mission-action--primary" hidden>Retry</a>
             </div>
@@ -227,7 +227,7 @@
   <script>
     navigator.serviceWorker?.addEventListener("message", event => {
       if (event.data?.type === "guns-release-activated") {
-        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10676" });
+        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10678" });
       }
     });
     globalThis.__gunsPrebootReady = (async () => {
@@ -240,7 +240,7 @@
       if (earlyBrief) earlyBrief.hidden = !showEarlyBrief;
       document.body.dataset.brief = String(showEarlyBrief);
 
-      const releaseBuild = new URL("/guns-only/service-worker.js?v=10676", location.href)
+      const releaseBuild = new URL("../service-worker.js?v=10678", location.href)
         .searchParams.get("v");
       const controller = navigator.serviceWorker?.controller;
       const registrations = await navigator.serviceWorker?.getRegistrations?.() ?? [];
@@ -285,7 +285,7 @@
           cleanup(); reject(new Error("Release update unavailable; saved release retained"));
         }, 1_000);
         sw.addEventListener("controllerchange", changed);
-        sw.register("/guns-only/service-worker.js?v=10676")
+        sw.register("../service-worker.js?v=10678")
           .then(() => changed())
           .catch(error => { cleanup(); reject(error); });
       });
@@ -296,7 +296,7 @@
       await globalThis.__gunsPrebootReady;
       await new Promise((resolve, reject) => {
         const script = document.createElement("script");
-        script.src = "/guns-only/_framework/blazor.webassembly.js?v=10676";
+        script.src = "/_framework/blazor.webassembly.js?v=10678";
         script.setAttribute("autostart", "false");
         script.addEventListener("load", resolve, { once: true });
         script.addEventListener("error", () => reject(new Error("Failed to load Cobra flight runtime.")), {
@@ -305,10 +305,10 @@
         document.head.append(script);
       });
       const { renderExperienceGate } = await import(
-        "/guns-only/render/release/quarantine_gate.js?v=10676"
+        "/render/release/quarantine_gate.js?v=10678"
       );
       const access = renderExperienceGate({ experienceId: "cobra-lab" });
-      if (access.allowed) await import("/guns-only/cobra-lab/main.js?v=10676");
+      if (access.allowed) await import("/cobra-lab/main.js?v=10678");
     } catch (error) {
       console.error(error);
       window.cobraBootFailed();

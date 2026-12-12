@@ -12,7 +12,7 @@
  * A missing asset must never cost the player the scene.
  */
 
-// Resolved against THIS module's URL (/guns-only/render/cobra/…), so it needs two levels up to reach
+// Resolved against THIS module's URL (/render/cobra/…), so it needs two levels up to reach
 // the published wwwroot root. One level lands in /render/ and 404s into the card fallback —
 // which fails silently by design, so the frame just looks unchanged.
 const PALM_ASSET_URL = "../../content/packs/cobra-vietnam/assets/vegetation/palm-cluster.glb";

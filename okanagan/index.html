@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
-  <base href="/guns-only/">
+  <base href="/">
   <title>Guns Only · Okanagan Fire Boss</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/guns-only/okanagan/styles.css?v=10676">
+  <link rel="stylesheet" href="/okanagan/styles.css?v=10678">
 </head>
 <body class="paused nav-open">
   <main class="viewport" aria-label="Okanagan Fire Boss simulator">
@@ -87,10 +87,10 @@
       <details class="scenery-sources"><summary>Trim, map and sound</summary><p>T / D-pad ↑ auto trim · [ ] / ← → manual trim · N / Select map · O / D-pad ↓ scale · M / R3 sound</p></details>
       <details class="scenery-sources"><summary>Scenery and map credits</summary>
         <p>Contains information licensed under the <a href="https://gis-rdco.hub.arcgis.com/pages/open-data-license" target="_blank" rel="noopener">Open Government License – Regional District of Central Okanagan</a>. Terrain: Natural Resources Canada. Resorts: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> and <a href="https://github.com/microsoft/CanadianBuildingFootprints" target="_blank" rel="noopener">Microsoft building footprints</a>, ODbL.</p>
-        <p><a href="/guns-only/content/packs/okanagan-fire/environment/okanagan-resorts.osm.json" download>Download resort map data</a> · <a href="/guns-only/content/packs/okanagan-fire/environment/SOURCES.md" target="_blank" rel="noopener">Sources and accuracy limits</a></p>
+        <p><a href="/content/packs/okanagan-fire/environment/okanagan-resorts.osm.json" download>Download resort map data</a> · <a href="/content/packs/okanagan-fire/environment/SOURCES.md" target="_blank" rel="noopener">Sources and accuracy limits</a></p>
       </details>
       <div class="menu-actions mission-actions">
-        <a class="mission-action" href="/guns-only/?program=okanagan-fireboss&amp;menu=1">Aircraft</a>
+        <a class="mission-action" href="/?program=okanagan-fireboss&amp;menu=1">Aircraft</a>
         <button id="start" class="mission-action mission-action--primary" type="button" aria-label="Start Water Circuits">Start</button>
       </div>
     </div>
@@ -105,7 +105,7 @@
       <button id="choose-sortie" class="mission-action" type="button">Sorties</button>
       <button id="sound" class="mission-action" type="button" aria-pressed="true">Sound on</button>
       <p class="control-legend">ARROWS PITCH / ROLL · A/D RUDDER · W/S POWER<br>[ / ] TRIM NOSE DOWN / UP · +/− BUTTONS ALSO AVAILABLE<br>TAB TARGET · V PADLOCK · E SCOOPS · HOLD SPACE DROP · M SOUND</p>
-      <a class="mission-action" href="/guns-only/?program=okanagan-fireboss&amp;menu=1">Aircraft</a>
+      <a class="mission-action" href="/?program=okanagan-fireboss&amp;menu=1">Aircraft</a>
     </div>
   </section>
 
@@ -120,7 +120,7 @@
       <div class="mission-actions mission-result__actions" aria-label="Sortie result actions">
         <button id="mission-result-restart" class="mission-action mission-action--primary" type="button">Retry</button>
         <button id="mission-result-choose" class="mission-action" type="button">Sorties</button>
-        <a class="mission-action mission-action--link" href="/guns-only/?program=okanagan-fireboss&amp;menu=1">Aircraft</a>
+        <a class="mission-action mission-action--link" href="/?program=okanagan-fireboss&amp;menu=1">Aircraft</a>
       </div>
     </article>
   </section>
@@ -128,11 +128,11 @@
   <script>
     navigator.serviceWorker?.addEventListener("message", event => {
       if (event.data?.type === "guns-release-activated") {
-        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10676" });
+        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10678" });
       }
     });
     globalThis.__gunsPrebootReady = (async () => {
-      const releaseBuild = new URL("/guns-only/service-worker.js?v=10676", location.href).searchParams.get("v");
+      const releaseBuild = new URL("../service-worker.js?v=10678", location.href).searchParams.get("v");
       const registrations = await navigator.serviceWorker?.getRegistrations?.() ?? [];
       const workers = registrations.flatMap((registration) => [registration.active, registration.waiting, registration.installing]).filter(Boolean);
       const stale = [navigator.serviceWorker?.controller, ...workers].filter(Boolean)
@@ -169,7 +169,7 @@
           cleanup(); reject(new Error("Release update unavailable; saved release retained"));
         }, 1_000);
         sw.addEventListener("controllerchange", changed);
-        sw.register("/guns-only/service-worker.js?v=10676")
+        sw.register("../service-worker.js?v=10678")
           .then(() => changed())
           .catch(error => { cleanup(); reject(error); });
       });
@@ -180,15 +180,15 @@
       await globalThis.__gunsPrebootReady;
       await new Promise((resolve, reject) => {
         const script = document.createElement("script");
-        script.src = "/guns-only/_framework/blazor.webassembly.js?v=10676";
+        script.src = "/_framework/blazor.webassembly.js?v=10678";
         script.setAttribute("autostart", "false");
         script.addEventListener("load", resolve, { once: true });
         script.addEventListener("error", () => reject(new Error("Failed to load Fire Boss runtime.")), { once: true });
         document.head.append(script);
       });
-      const { renderExperienceGate } = await import("/guns-only/render/release/quarantine_gate.js?v=10676");
+      const { renderExperienceGate } = await import("/render/release/quarantine_gate.js?v=10678");
       const access = renderExperienceGate({ experienceId: "okanagan-fireboss" });
-      if (access.allowed) await import("/guns-only/okanagan/main.js?v=10676");
+      if (access.allowed) await import("/okanagan/main.js?v=10678");
     } catch (error) {
       console.error(error);
       document.querySelector("#status").textContent = error instanceof Error ? error.message : String(error);

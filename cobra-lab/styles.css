@@ -770,7 +770,7 @@ body .mission-overlay .mission-card .mission-sound[aria-pressed="true"] { color:
 }
 .flight-art {
   position: relative;
-  background: url("/guns-only/art/jet-cobra-generated-v4.webp") center 31% / cover;
+  background: url("/art/jet-cobra-generated-v4.webp") center 31% / cover;
 }
 .flight-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .brief-panel { padding: clamp(16px,3.4vmin,32px); }

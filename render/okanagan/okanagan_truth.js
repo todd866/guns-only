@@ -12,7 +12,7 @@ export async function loadOkanaganTruth({ fetchImpl = globalThis.fetch,
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const texts = await Promise.all(OKANAGAN_TRUTH.map(async ({ name, sha256 }) => {
-      const response = await fetchImpl(`/guns-only/content/packs/okanagan-fire/environment/${name}`, { signal: controller.signal });
+      const response = await fetchImpl(`/content/packs/okanagan-fire/environment/${name}`, { signal: controller.signal });
       if (!response.ok) throw new Error(`Fire Boss truth unavailable (${response.status}): ${name}`);
       const bytes = await response.arrayBuffer();
       const digest = await cryptoImpl.subtle.digest("SHA-256", bytes);

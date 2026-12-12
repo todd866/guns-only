@@ -58,7 +58,7 @@ export function syncStandaloneReturnLinks(
     } catch {
       continue;
     }
-    if (target.origin !== current.origin || target.pathname !== "/guns-only/") continue;
+    if (target.origin !== current.origin || target.pathname !== "/") continue;
     anchor.href = standaloneNavigationHref(authored, current);
     synced += 1;
   }

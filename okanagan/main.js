@@ -1,67 +1,67 @@
 import { createFlightMenu } from "../render/pad/flight_menu.js";
 import { faceIndex } from "../render/pad/flight_layout.js";
-import { loadOkanaganTruth } from "../render/okanagan/okanagan_truth.js?v=10676";
+import { loadOkanaganTruth } from "../render/okanagan/okanagan_truth.js?v=10678";
 import { createBrowserPilotLogbook } from "../render/progression/pilot_logbook.js";
 import { installDisposedPageRestore } from "../render/onboarding/disposed_page_restore.js";
 const pilotLogbook = createBrowserPilotLogbook();
 installDisposedPageRestore();
 window.addEventListener("pagehide", () => pilotLogbook.finish({ outcome: "Left before completion" }));
 import * as THREE from "../vendor/three.module.js";
-import { createOkanaganWorld, loadOkanaganSceneryTextures } from "../render/okanagan/okanagan_world.js?v=10676";
+import { createOkanaganWorld, loadOkanaganSceneryTextures } from "../render/okanagan/okanagan_world.js?v=10678";
 import {
   createOkanaganWorldRoot, okanaganWorldToRender, okanaganRenderToWorld,
   setOkanaganCockpitCamera, lookAtOkanaganPoint,
-} from "../render/okanagan/okanagan_render_frame.js?v=10676";
+} from "../render/okanagan/okanagan_render_frame.js?v=10678";
 import { createOkanaganSiteMarkers } from "../render/okanagan/okanagan_site_markers.js";
-import { createOkanaganHighway } from "../render/okanagan/okanagan_highway.js?v=10676";
-import { createOkanaganFireEffects } from "../render/okanagan/okanagan_fire_effects.js?v=10676";
-import { createOkanaganDropCurtain } from "../render/okanagan/okanagan_drop_curtain.js?v=10676";
-import { createOkanaganPracticeTarget } from "../render/okanagan/okanagan_practice_target.js?v=10676";
+import { createOkanaganHighway } from "../render/okanagan/okanagan_highway.js?v=10678";
+import { createOkanaganFireEffects } from "../render/okanagan/okanagan_fire_effects.js?v=10678";
+import { createOkanaganDropCurtain } from "../render/okanagan/okanagan_drop_curtain.js?v=10678";
+import { createOkanaganPracticeTarget } from "../render/okanagan/okanagan_practice_target.js?v=10678";
 import {
   createOkanaganTrafficCraft,
   poseOkanaganTrafficCraft,
-} from "../render/okanagan/okanagan_traffic.js?v=10676";
-import { createFireBossCockpit } from "../render/okanagan/fireboss_cockpit.js?v=10676";
-import { createHud } from "../hud.js?v=10676";
+} from "../render/okanagan/okanagan_traffic.js?v=10678";
+import { createFireBossCockpit } from "../render/okanagan/fireboss_cockpit.js?v=10678";
+import { createHud } from "../hud.js?v=10678";
 import {
   armFlightAudio,
   flightAudioDiagnostics,
   setFlightAudioEnabled,
   suspendFlightAudio,
   updateFlightAudio,
-} from "../render/audio/flight_audio.js?v=10676";
+} from "../render/audio/flight_audio.js?v=10678";
 import {
   loadPlayerSettings,
   savePlayerSettings,
-} from "../render/settings/player_settings.js?v=10676";
-import { standaloneNavigationHref } from "../render/shell/standalone_navigation.js?v=10676";
-import { standardGamepadState } from "../render/input/dual_stick_input.js?v=10676";
-import { mobileVirtualStickState } from "../render/input/mobile_virtual_stick.js?v=10676";
-import { createOkanaganKeyboardControls } from "../render/okanagan/okanagan_keyboard_controls.js?v=10676";
-import { bindOkanaganDropButton } from "../render/okanagan/okanagan_drop_button.js?v=10676";
+} from "../render/settings/player_settings.js?v=10678";
+import { standaloneNavigationHref } from "../render/shell/standalone_navigation.js?v=10678";
+import { standardGamepadState } from "../render/input/dual_stick_input.js?v=10678";
+import { mobileVirtualStickState } from "../render/input/mobile_virtual_stick.js?v=10678";
+import { createOkanaganKeyboardControls } from "../render/okanagan/okanagan_keyboard_controls.js?v=10678";
+import { bindOkanaganDropButton } from "../render/okanagan/okanagan_drop_button.js?v=10678";
 import {
   compactOkanaganCue,
   okanaganDropHit,
   okanaganFlightState,
   okanaganRadioCaption,
   okanaganRadioHoldMs,
-} from "../render/okanagan/okanagan_hud_adapter.js?v=10676";
+} from "../render/okanagan/okanagan_hud_adapter.js?v=10678";
 import {
   cycleOkanaganTarget,
   okanaganTargets,
   retainOkanaganTarget,
-} from "../render/okanagan/okanagan_targets.js?v=10676";
+} from "../render/okanagan/okanagan_targets.js?v=10678";
 import {
   okanaganDebriefModel,
   okanaganMissionTerminal,
-} from "../render/okanagan/okanagan_debrief.js?v=10676";
+} from "../render/okanagan/okanagan_debrief.js?v=10678";
 import {
   okanaganDialogFocusables,
   okanaganDialogTabTarget,
-} from "../render/okanagan/okanagan_dialog_focus.js?v=10676";
+} from "../render/okanagan/okanagan_dialog_focus.js?v=10678";
 
 import { okanaganNavigation, okanaganNavigationPlaces, drawOkanaganMap }
-  from "../render/okanagan/okanagan_navigation.js?v=10676";
+  from "../render/okanagan/okanagan_navigation.js?v=10678";
 
 const SORTIES = Object.freeze({
   "water-circuits": {
@@ -937,7 +937,7 @@ const pollFirePad = createFlightMenu({
   back() {
     if (missionTerminal) openSortieMenu();
     else if (running) setPaused(!paused);
-    else menu.querySelector('a[href^="/guns-only/?"]')?.click();
+    else menu.querySelector('a[href^="/?"]')?.click();
   },
   pause() {
     if (missionTerminal) missionResultRestart.click();
@@ -1113,7 +1113,7 @@ async function boot() {
   const sceneryTextures = await loadOkanaganSceneryTextures(terrainData, quality);
   world = createOkanaganWorld(geographicWorld, terrainData, worldData, quality, sceneryTextures);
   const blazor = await waitFor(() => globalThis.Blazor, "Fire Boss runtime unavailable");
-  await blazor.start({ loadBootResource: (_type, name) => `/guns-only/_framework/${name}` });
+  await blazor.start({ loadBootResource: (_type, name) => `/_framework/${name}` });
   const runtimeAccessor = await waitFor(() => globalThis.getDotnetRuntime, "Fire Boss bridge unavailable");
   const { getAssemblyExports } = await runtimeAccessor(0);
   const assemblyExports = await getAssemblyExports("GunsOnly.Web");

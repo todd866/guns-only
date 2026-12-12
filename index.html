@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="Guns Only">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <title>Guns Only</title>
-  <base href="/guns-only/">
+  <base href="/">
   <link rel="icon" type="image/png" href="./favicon.png">
   <style>
     :root {
@@ -5126,7 +5126,7 @@
               </button>
             </div>
             <div class="sortie-option" data-program-state="available" hidden>
-              <a class="sortie-choice" href="/guns-only/indoor/" data-experience="indoor">
+              <a class="sortie-choice" href="/indoor/" data-experience="indoor">
                 <span class="sortie-number">MIDGE-03 · FACILITY NINE</span>
                 <strong>Indoor</strong>
               </a>
@@ -5245,7 +5245,7 @@ Waves · score · land for bonus · [H] controls · [R] restarts · [space] agai
             <button id="ready-intro-replay" type="button" data-console-modes="program intro" hidden><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-replay"/></svg><span class="shell-action-label">Replay valley intro</span></button>
             <button id="ready-return" type="button" data-console-modes="pause debrief intro" title="Choose another aircraft"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-jet"/></svg><span class="shell-action-label">Aircraft</span></button>
             <button id="ready-restart" type="button" data-console-modes="pause debrief" title="Restart sortie"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-restart"/></svg><span class="shell-action-label">Restart</span></button>
-            <button id="ready-settings" type="button" data-console-modes="program pause debrief intro" title="Build 10676 · verifying"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-gear"/></svg><span class="shell-action-label">Settings</span></button>
+            <button id="ready-settings" type="button" data-console-modes="program pause debrief intro" title="Build 10678 · verifying"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-gear"/></svg><span class="shell-action-label">Settings</span></button>
             <button id="ready-report" type="button" data-console-modes="program pause debrief intro" disabled title="Report"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-flag"/></svg><span class="shell-action-label">Report</span><span class="shell-action-key" hidden aria-hidden="true"></span></button>
             <button id="ready-handoff" type="button" data-console-modes="pause" disabled title="Call it a day and return to base"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-rtb"/></svg><span class="shell-action-label">RTB</span></button>
           </div>
@@ -5269,7 +5269,7 @@ Waves · score · land for bonus · [H] controls · [R] restarts · [space] agai
             <svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-keyboard"/></svg> Best on a laptop with a keyboard or gamepad.
           </button>
           <div id="ready-build-row" hidden>
-            <output id="ready-build" data-state="checking" hidden>Build 10676 · verifying</output>
+            <output id="ready-build" data-state="checking" hidden>Build 10678 · verifying</output>
             <button id="ready-build-reload" type="button" hidden>Reload current build</button>
           </div>
         </section>
@@ -5391,7 +5391,7 @@ Waves · score · land for bonus · [H] controls · [R] restarts · [space] agai
 
     // Wait for a verified replacement worker before mixing this document with a stale runtime.
     // Cached releases are retained during this handoff, including a failed or interrupted update.
-    const releaseBuild = new URL("./service-worker.js?v=10676", location.href)
+    const releaseBuild = new URL("./service-worker.js?v=10678", location.href)
       .searchParams.get("v");
 
     globalThis.__gunsPrebootReady = (async () => {
@@ -5438,7 +5438,7 @@ Waves · score · land for bonus · [H] controls · [R] restarts · [space] agai
           cleanup(); reject(new Error("Release update unavailable; saved release retained"));
         }, 1_000);
         sw.addEventListener("controllerchange", changed);
-        sw.register("./service-worker.js?v=10676")
+        sw.register("./service-worker.js?v=10678")
           .then(() => changed())
           .catch(error => { cleanup(); reject(error); });
       });
@@ -5507,11 +5507,11 @@ Waves · score · land for bonus · [H] controls · [R] restarts · [space] agai
         });
         document.head.append(script);
       });
-      await loadClassicScript("./multiplayer-config.js?v=10676");
-      await loadClassicScript("./_framework/blazor.webassembly.js?v=10676", {
+      await loadClassicScript("./multiplayer-config.js?v=10678");
+      await loadClassicScript("./_framework/blazor.webassembly.js?v=10678", {
         autostart: "false",
       });
-      await import("./app.js?v=10676");
+      await import("./app.js?v=10678");
     } catch (error) {
       console.error(error);
       // A transient fetch failure gets one reload per build. Storage denial must fail closed.
@@ -5532,8 +5532,8 @@ Waves · score · land for bonus · [H] controls · [R] restarts · [space] agai
         try {
           const [{ detectEmbeddedBrowser }, { bootFallbackModel, mountBootFallback }] =
             await Promise.all([
-              import("./render/shell/inapp_browser.js?v=10676"),
-              import("./render/shell/boot_fallback.js?v=10676"),
+              import("./render/shell/inapp_browser.js?v=10678"),
+              import("./render/shell/boot_fallback.js?v=10678"),
             ]);
           const detection = detectEmbeddedBrowser({
             userAgent: navigator.userAgent,

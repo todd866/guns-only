@@ -1,8 +1,8 @@
 /** Reviewed fictional surface art; the page owns this shared texture across quality rebuilds. */
 export const COBRA_CANYON_ROCK_TEXTURE_URL =
-  "/guns-only/content/packs/cobra-vietnam/environment/surfaces/limestone-generated-v1.webp";
+  "/content/packs/cobra-vietnam/environment/surfaces/limestone-generated-v1.webp";
 export const COBRA_CANYON_CANOPY_TEXTURE_URL =
-  "/guns-only/content/packs/cobra-vietnam/environment/surfaces/canopy-generated-v1.webp";
+  "/content/packs/cobra-vietnam/environment/surfaces/canopy-generated-v1.webp";
 
 function loadTexture(THREE, url, name) {
   return new Promise((resolve, reject) => {

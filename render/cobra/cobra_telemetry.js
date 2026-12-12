@@ -1,7 +1,7 @@
 import {
   buildTelemetryBatch,
   retainNewestTelemetryRows,
-} from "../telemetry/telemetry_batch.js?v=10676";
+} from "../telemetry/telemetry_batch.js?v=10678";
 
 /**
  * Bounded telemetry channel for the Cobra mission page.

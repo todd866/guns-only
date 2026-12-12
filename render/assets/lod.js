@@ -1,4 +1,4 @@
-import { AssetPipelineError, assetAssert } from "./errors.js?v=10676";
+import { AssetPipelineError, assetAssert } from "./errors.js?v=10678";
 
 const LOD_THRESHOLD_FIELDS = [
   "minProjectedPixelHeight",

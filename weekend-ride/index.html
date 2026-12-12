@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <!-- Same as Medevac: Blazor resolves _framework/* against the document base, not the script URL. -->
-  <base href="/guns-only/">
+  <base href="/">
   <title>Guns Only · YZF-R1 Weekend Ride</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/guns-only/weekend-ride/styles.css?v=10676">
+  <link rel="stylesheet" href="/weekend-ride/styles.css?v=10678">
 </head>
 <body>
   <header class="topbar">
@@ -58,7 +58,7 @@
         <p id="ride-brief-record" class="mission-correction" hidden><strong>Record</strong><span></span></p>
         <div class="mission-actions">
           <button id="ride-brief-start" class="mission-action mission-action--primary" type="button">Start</button>
-          <a id="ride-brief-return" class="mission-action" href="/guns-only/?program=weekend-ride&amp;menu=1">Aircraft</a>
+          <a id="ride-brief-return" class="mission-action" href="/?program=weekend-ride&amp;menu=1">Aircraft</a>
         </div>
         <span class="mission-hint">Enter · start ride</span>
       </div>
@@ -73,7 +73,7 @@
         <button id="pause-resume" class="mission-action mission-action--primary" type="button">Resume</button>
         <div class="mission-actions mission-actions--stacked">
           <button id="pause-end" class="mission-action" type="button">Debrief</button>
-          <a id="pause-return" class="mission-action" href="/guns-only/?program=weekend-ride&amp;menu=1">Aircraft</a>
+          <a id="pause-return" class="mission-action" href="/?program=weekend-ride&amp;menu=1">Aircraft</a>
         </div>
         <span class="mission-hint">Esc · resume</span>
       </div>
@@ -104,7 +104,7 @@
         <p id="result-correction" class="mission-correction">Next rep · complete one measured lap before chasing speed.</p>
         <div class="mission-actions">
           <button id="result-retry" class="mission-action mission-action--primary" type="button">Retry</button>
-          <a id="result-return" class="mission-action" href="/guns-only/?program=weekend-ride&amp;menu=1">Aircraft</a>
+          <a id="result-return" class="mission-action" href="/?program=weekend-ride&amp;menu=1">Aircraft</a>
         </div>
       </div>
     </section>
@@ -113,11 +113,11 @@
   <script>
     navigator.serviceWorker?.addEventListener("message", event => {
       if (event.data?.type === "guns-release-activated") {
-        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10676" });
+        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10678" });
       }
     });
     globalThis.__gunsPrebootReady = (async () => {
-      const releaseBuild = new URL("/guns-only/service-worker.js?v=10676", location.href)
+      const releaseBuild = new URL("../service-worker.js?v=10678", location.href)
         .searchParams.get("v");
       const controller = navigator.serviceWorker?.controller;
       const registrations = await navigator.serviceWorker?.getRegistrations?.() ?? [];
@@ -162,7 +162,7 @@
           cleanup(); reject(new Error("Release update unavailable; saved release retained"));
         }, 1_000);
         sw.addEventListener("controllerchange", changed);
-        sw.register("/guns-only/service-worker.js?v=10676")
+        sw.register("../service-worker.js?v=10678")
           .then(() => changed())
           .catch(error => { cleanup(); reject(error); });
       });
@@ -173,9 +173,9 @@
       await globalThis.__gunsPrebootReady;
       await new Promise((resolve, reject) => {
         const script = document.createElement("script");
-        // Loader from site root + <base href="/guns-only/"> so boot resources resolve to /_framework/*,
+        // Loader from site root + <base href="/"> so boot resources resolve to /_framework/*,
         // not /weekend-ride/_framework/* (Medevac pattern).
-        script.src = "/guns-only/_framework/blazor.webassembly.js?v=10676";
+        script.src = "/_framework/blazor.webassembly.js?v=10678";
         script.setAttribute("autostart", "false");
         script.addEventListener("load", resolve, { once: true });
         script.addEventListener("error", () => reject(new Error("Failed to load motorcycle runtime.")), {
@@ -184,10 +184,10 @@
         document.head.append(script);
       });
       const { renderExperienceGate } = await import(
-        "/guns-only/render/release/quarantine_gate.js?v=10676"
+        "/render/release/quarantine_gate.js?v=10678"
       );
       const access = renderExperienceGate({ experienceId: "weekend-ride" });
-      if (access.allowed) await import("/guns-only/weekend-ride/main.js?v=10676");
+      if (access.allowed) await import("/weekend-ride/main.js?v=10678");
     } catch (error) {
       console.error(error);
       const status = document.querySelector("#status");

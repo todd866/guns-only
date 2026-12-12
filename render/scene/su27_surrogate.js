@@ -5,7 +5,7 @@ import {
   createFinGeometry,
   createPlanformGeometry,
   makeMaterial,
-} from "./airframe_primitives.js?v=10676";
+} from "./airframe_primitives.js?v=10678";
 
 // Su-27S-family exterior silhouette for the F-22 visual merge. Code-authored from published
 // overall dimensions only (length 21.935 m, span 14.698 m over the wingtip rails); no external

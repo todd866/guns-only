@@ -14,8 +14,8 @@ function experience(definition) {
   return Object.freeze({
     visible: false,
     route: definition.mission == null
-      ? `/guns-only/${definition.id}/`
-      : `/guns-only/?program=${definition.id}`,
+      ? `/${definition.id}/`
+      : `/?program=${definition.id}`,
     blocker: "",
     ...definition,
   });
@@ -134,7 +134,7 @@ export const EXPERIENCE_CATALOG = Object.freeze([
     id: "medevac-command",
     mission: null,
     sequence: 9,
-    route: "/guns-only/medevac/",
+    route: "/medevac/",
     aircraft: "Command prototype",
     title: "Medevac command prototype",
     shortObjective: "Exercise the parked medical logistics and selective-relay prototype.",
@@ -146,7 +146,7 @@ export const EXPERIENCE_CATALOG = Object.freeze([
     id: "cobra-lab",
     mission: null,
     sequence: 10,
-    route: "/guns-only/cobra-lab/",
+    route: "/cobra-lab/",
     aircraft: "AH-1G Cobra · Hold the Bridge",
     title: "Hold the Bridge",
     shortObjective: "Destroy fortified gun pits, clear and cover each capture, then hold the point majority until hostile tickets reach zero in the AH-1G.",
@@ -159,7 +159,7 @@ export const EXPERIENCE_CATALOG = Object.freeze([
     id: "weekend-ride",
     mission: null,
     sequence: 15,
-    route: "/guns-only/weekend-ride/",
+    route: "/weekend-ride/",
     aircraft: "YZF-R1",
     title: "Weekend Ride",
     shortObjective: "Open helmet-view lapping on the painted 10,000 ft Rapier-strip circuit; end the ride when ready and review the session.",
@@ -174,7 +174,7 @@ export const EXPERIENCE_CATALOG = Object.freeze([
     id: "area-51",
     mission: null,
     sequence: 11,
-    route: "https://guns-only.cohort.md/rc/",
+    route: "/rc/",
     aircraft: "RC buggy",
     title: "RC Odyssey",
     shortObjective: "Explore the base in an RC car, join races and battle rivals.",
@@ -207,7 +207,7 @@ export const EXPERIENCE_CATALOG = Object.freeze([
   experience({
     id: "okanagan-fireboss",
     mission: null,
-    route: "/guns-only/okanagan/",
+    route: "/okanagan/",
     sequence: 13,
     aircraft: "AT-802F Fire Boss",
     title: "Okanagan Fire Boss",

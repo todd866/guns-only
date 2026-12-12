@@ -1,7 +1,7 @@
 {
   "mainAssemblyName": "GunsOnly.Web",
   "resources": {
-    "hash": "sha256-xymgSDyXIgVF/eBGlY+iz0ghlA/gBaHCcsFyU7cDBiI=",
+    "hash": "sha256-lVLVBu13gVRQ8Ss5qQzaDZAKK5tXFsCy87lKFIkLIVQ=",
     "jsModuleNative": {
       "dotnet.native.8.0.34.l8d8ux50rd.js": "sha256-Uc+HxggmSGuU1CkPjbVFhBiqRQ6cUsH1lnQ1keONjkE="
     },
@@ -12,8 +12,8 @@
       "dotnet.native.wasm": "sha256-Eofly44dOWyqm38tXM2+LqiuBkNn/1PBVC2DqWqZYkI="
     },
     "assembly": {
-      "GunsOnly.Sim.wasm": "sha256-E2xNZpRWy4pNiUpnCt6u5pty2N9aqXNYxfX3DSZ4Rw4=",
-      "GunsOnly.Web.wasm": "sha256-9modmMPBGINoUAL1zFTaqhUd4BoVmvuktZiZ12GKOpM=",
+      "GunsOnly.Sim.wasm": "sha256-tIchJjr/N0meO6Rw86N53BAhd0TAspKE4GJXUl1DAjo=",
+      "GunsOnly.Web.wasm": "sha256-H4IARvOLRERllt/9DoYfdESR/Bt+8fzV+m6wE/jKBow=",
       "Microsoft.AspNetCore.Components.wasm": "sha256-EouH2kV7WpRNK5nOtHsNuFu3YVsOZPN0R45yKVNDIUE=",
       "Microsoft.AspNetCore.Components.Web.wasm": "sha256-7cqvPXTOSJgdCwsaHc852N5nV7yhUCCkW9TFJK54UT4=",
       "Microsoft.AspNetCore.Components.WebAssembly.wasm": "sha256-Oh46UdUXX7HQOPDoH3S+aP+g8y+apZEiEh0Y4ydz9SA=",

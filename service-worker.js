@@ -8,7 +8,7 @@
 // Publication generates a bounded core manifest with content digests. An update activates only
 // after those files are durable; the previous bucket remains available for verified asset reuse.
 // Optional terrain/media are cached as used, within the browser's storage budget.
-const RELEASE_BUILD = "10676";
+const RELEASE_BUILD = "10678";
 const CACHE = `guns-only-${RELEASE_BUILD}`;
 
 // Never cached: telemetry and the multiplayer room are live services, and a cached reply would be
@@ -47,8 +47,8 @@ const MAX_RUNTIME_PRIME_CONCURRENCY = 4;
 // contain a stream that never finishes on weak Wi-Fi.
 const NETWORK_DEADLINE_MS = 8_000;
 const STORAGE_DEADLINE_MS = 1_000;
-const MANIFEST_URL = "/guns-only/offline-manifest.json";
-const READY_URL = "/guns-only/.guns-offline-ready";
+const MANIFEST_URL = "/offline-manifest.json";
+const READY_URL = "/.guns-offline-ready";
 const DIAGNOSTICS_DB = "guns-offline-diagnostics-v1";
 const MAX_INCIDENTS = 200;
 const manifests = new Map();
@@ -275,7 +275,7 @@ async function installRelease() {
     if (manifest.build !== RELEASE_BUILD || !Array.isArray(manifest.assets)
       || manifest.assets.length > 10000) throw new Error("invalid offline manifest");
     const core = manifest.assets.filter(asset => asset.core);
-    if (!core.some(asset => asset.url === "/guns-only/index.html")
+    if (!core.some(asset => asset.url === "/index.html")
       || core.reduce((sum, asset) => sum + asset.size, 0) > 64 * 1024 * 1024
       || manifest.assets.some(asset => !/^\/[^?#]*$/.test(asset.url) || asset.url.startsWith("//")
         || !/^[a-f0-9]{64}$/.test(asset.sha256) || !Number.isSafeInteger(asset.size) || asset.size < 0)) {
@@ -291,13 +291,13 @@ async function installRelease() {
         if (!bytes || !await digestMatches(bytes, asset)) {
           bytes = await fetchComplete(asset.url, { cache: "no-store" }, 30_000);
           if (!bytes.ok || !await digestMatches(bytes, asset)) throw new Error("incomplete offline release");
-          if (asset.url === "/guns-only/index.html") indexDocument = bytes.clone();
+          if (asset.url === "/index.html") indexDocument = bytes.clone();
           await storageRequired(() => cache.put(asset.url, bytes));
-        } else if (asset.url === "/guns-only/index.html") indexDocument = bytes.clone();
+        } else if (asset.url === "/index.html") indexDocument = bytes.clone();
       }
     }));
     if (!indexDocument) throw new Error("offline index unavailable");
-    await storageRequired(() => cache.put("/guns-only/", indexDocument));
+    await storageRequired(() => cache.put("/", indexDocument));
     await storageRequired(() => cache.put(MANIFEST_URL, new Response(JSON.stringify(manifest))));
     await storageRequired(() => cache.put(READY_URL, new Response(RELEASE_BUILD)));
     // Let an existing sortie finish on its original worker. The browser activates this
@@ -536,7 +536,7 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (!url.pathname.startsWith("/guns-only/") || url.origin !== self.location.origin || NEVER_CACHE.some(pattern => pattern.test(url.pathname))) return;
+  if (url.origin !== self.location.origin || NEVER_CACHE.some(pattern => pattern.test(url.pathname))) return;
 
   if (TERRAIN_BUNDLE.test(url.pathname)) {
     const task = (async () => {
