@@ -33,6 +33,13 @@ for (const group of ["assembly","wasmNative","jsModuleNative","jsModuleRuntime"]
 }
 // Resolve the release URLs as a browser would. Link without evaluating DOM,
 // WebGL or audio code. A missing static module can otherwise leave a blank HUD.
+// On the VPS /api/build-info is a separate service. Keep the release gate
+// coupled to the atomic document-root swap, including on a rollback.
+const identity = "render/release/release_identity.js";
+const original = (await read(identity)).toString();
+assert.ok(original.includes('BUILD_INFO_PATH = "/api/build-info"'));
+await writeFile(join(root, identity), original.replace('BUILD_INFO_PATH = "/api/build-info"',
+  'BUILD_INFO_PATH = "/flight-build.json"'));
 const graph = new Map();
 async function link(path, from) {
   assert.match(path, /^(\.|\/)/);
@@ -52,5 +59,8 @@ console.log("Linked", graph.size, "module URLs");
 const manifest = await writeOfflineManifest(root, build);
 const deployment = createHash("sha256").update(await read("offline-manifest.json")).digest("hex").slice(0,20);
 const info = { build, revision: revision || null, deployment };
-await writeFile(join(root, "api/build-info"), JSON.stringify(info) + "\n");
+// Deliberately outside the offline manifest so an old worker cannot pin it.
+for (const path of ["api/build-info", "flight-build.json"]) {
+  await writeFile(join(root, path), JSON.stringify(info) + "\n");
+}
 console.log("Verified flight build", info, manifest);

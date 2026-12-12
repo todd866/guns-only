@@ -8,6 +8,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
+import signal
 import urllib.request
 
 
@@ -27,7 +30,9 @@ def check(condition, message):
 
 
 def fetch(path):
-    with urllib.request.urlopen("https://guns-only.cohort.md/" + path, timeout=12) as r:
+    req = urllib.request.Request("https://guns-only.cohort.md/" + path,
+                                 headers={"Cache-Control": "no-cache", "Accept-Encoding": "identity"})
+    with urllib.request.urlopen(req, timeout=15) as r:
         check(r.status == 200, path)
         return r.headers.get_content_type(), r.read()
 
@@ -35,11 +40,11 @@ def fetch(path):
 def verify(root, get):
     for path in ("", "cobra-lab/", "okanagan/", "_framework/blazor.boot.json",
                  "_framework/blazor.webassembly.js", "_framework/GunsOnly.Web.wasm",
-                 "render/cobra/flight_core.js", "service-worker.js", "api/build-info"):
+                 "render/cobra/flight_core.js", "render/release/release_identity.js",
+                 "service-worker.js", "flight-build.json"):
         mime, data = get(path)
-        # The VPS may synthesize this JSON. Compare identity, ignoring whitespace
-        # and allowing omitted provenance, just as the client does.
-        if path == "api/build-info":
+        # /api/build-info is independent of the flight release on this host.
+        if path == "flight-build.json":
             expected = json.loads((root / path).read_bytes())
             actual = json.loads(data)
             check(str(actual.get("build")) == expected["build"], "stale build number")
@@ -68,6 +73,12 @@ def activate(live, candidate, get=fetch):
         path = candidate / item["url"].split("?")[0].lstrip("/")
         check(path.resolve().is_relative_to(candidate.resolve()), "unexpected asset path")
         check(hashlib.sha256(path.read_bytes()).hexdigest() == item["sha256"], str(path))
+    # Keep the independent lab routes observed on md3-sin1.
+    for name in ("asset-lab", "effects-lab", "environment-lab", "shader-gate", "lib", "present"):
+        source = live / name
+        if source.is_dir() and not (candidate / name).exists():
+            check(not source.is_symlink() and not source.is_mount(), str(source))
+            shutil.copytree(source, candidate / name, symlinks=True)
     rc = live / "rc"
     if rc.is_symlink():
         (candidate / "rc").symlink_to(os.readlink(rc))
@@ -75,6 +86,7 @@ def activate(live, candidate, get=fetch):
         check(not rc.is_mount(), "RC is a mount point, inspect before cutover")
         shutil.copytree(rc, candidate / "rc", symlinks=True)
     old_rc = get("rc/")[1] if rc.is_dir() else None
+    print("Checking the published game. Rollback directory:", candidate, flush=True)
     exchange(live, candidate)
     try:
         verify(live, get)
@@ -82,16 +94,47 @@ def activate(live, candidate, get=fetch):
             check(get("rc/")[1] == old_rc, "RC changed during cutover")
     except BaseException:
         exchange(live, candidate)
+        print("Previous root restored.", flush=True)
         raise
     print("Live", info, "previous root retained at", candidate)
 
 
+def unpack(stream, expected, site):
+    # Verify the entire transfer before extraction. Never accept links or devices.
+    with tempfile.TemporaryFile(dir=site) as archive:
+        shutil.copyfileobj(stream, archive, length=1024 * 1024)
+        archive.seek(0)
+        check(hashlib.file_digest(archive, "sha256").hexdigest() == expected, "incomplete upload")
+        archive.seek(0)
+        stage = Path(tempfile.mkdtemp(prefix="flight-", dir=site))
+        try:
+            with tarfile.open(fileobj=archive, mode="r:gz") as tar:
+                for entry in tar:
+                    check(entry.isfile() and not Path(entry.name).is_absolute()
+                          and ".." not in Path(entry.name).parts, "invalid archive entry")
+                    dest = stage / entry.name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with tar.extractfile(entry) as src, dest.open("xb") as out:
+                        shutil.copyfileobj(src, out)
+            stage.chmod(0o755)
+            return stage
+        except BaseException:
+            shutil.rmtree(stage)
+            raise
+
+
 if __name__ == "__main__":
     site = Path("/srv/sites/guns-only")
-    stage = sys.argv[1]
-    check(stage.startswith("flight-") and Path(stage).name == stage, "invalid stage")
-    with (site / ".flight.lock").open("a") as lock:
+    live = site / "wwwroot"
+    os.umask(0o022)
+    check(os.uname().nodename.split(".")[0] == "md3-sin1", "unexpected host")
+    check((live / "rc/index.html").is_file(), "expected RC site")
+    check(shutil.disk_usage(site).free > 3 * 1024**3, "insufficient disk space")
+    with open("/run/lock/guns-only-flight.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for unit in ("guns-only-web", "caddy"):
             subprocess.run(["systemctl", "is-active", unit], check=True)
-        activate(site / "wwwroot", site / stage)
+        stage = unpack(sys.stdin.buffer, sys.argv[1], site)
+        print("Upload verified. Checking manifest and preserving RC.")
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        activate(live, stage)

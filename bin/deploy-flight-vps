@@ -1,23 +1,18 @@
 #!/bin/sh
-# Inspect host layout before using --activate. No automatic DNS or proxy edits.
+# Default is inspection only. --activate builds and deploys the clean checkout.
 set -eu
 cd "$(dirname "$0")/.."
-remote() {
-    ssh -oBatchMode=yes -oStrictHostKeyChecking=yes -oConnectTimeout=8 md3-vps "$@"
-}
-remote 'set -e; systemctl is-active guns-only-web caddy; systemctl show guns-only-web -p WorkingDirectory -p ExecStart; cd /srv/sites/guns-only; ls -ld wwwroot wwwroot/rc; df -h .; command -v python3 rsync'
 case "${1:-}" in
-    "") exit 0 ;;
+    "") exec bin/Check-Flight-Server.command ;;
     --activate) ;;
     *) echo "usage: bin/deploy-flight-vps [--activate]" >&2; exit 2 ;;
 esac
 test -z "$(git status --porcelain)" || { echo "Use a clean checkout" >&2; exit 1; }
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
-bin/package-flight >"$log" || { tail -40 "$log"; exit 1; }
-root=$(sed -n 's/^Verified static flight root: //p' "$log")
+work=$(mktemp -d)
+trap 'rm -f "$work/log" "$work/release.gz" "$work/hash"; rmdir "$work"' EXIT
+bin/package-flight >"$work/log" || { tail -40 "$work/log"; exit 1; }
+root=$(sed -n 's/^Verified static flight root: //p' "$work/log")
 test -f "$root/_framework/blazor.boot.json"
-stage=flight-$(git rev-parse --short HEAD)-$(date +%s)
-remote "cd /srv/sites/guns-only && mkdir '$stage'"
-rsync -rt --no-perms -e 'ssh -oBatchMode=yes -oStrictHostKeyChecking=yes' "$root/" "md3-vps:/srv/sites/guns-only/$stage/"
-remote "python3 - '$stage'" <tools/release/activate_flight.py
+python3 -I tools/release/upload_flight.py pack "$root" "$work/release.gz" >"$work/hash"
+python3 -B tools/release/test_activate_flight.py "$work/release.gz"
+python3 -I -u tools/release/upload_flight.py upload "$work/release.gz" "$(tail -1 "$work/hash")"

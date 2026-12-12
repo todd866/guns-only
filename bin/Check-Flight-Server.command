@@ -12,7 +12,7 @@ for unit in caddy guns-only-web; do
 done
 cd /srv/sites/guns-only
 df -h .
-command -v python3 rsync
+command -v python3
 python3 -V
 for p in wwwroot wwwroot/rc wwwroot/_framework wwwroot/api/build-info wwwroot/index.html; do
     stat -c '%n %F %a %U' "$p" || true
