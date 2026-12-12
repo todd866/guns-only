@@ -5,6 +5,7 @@
  * Replaces the old same-color AABB stack + green ground-war control disc.
  */
 
+import { hangar, shelter, sock, palette } from "./ember_models.js?v=__RELEASE_BUILD__";
 import {
   COBRA_CANYON_CAMP_EMBER_APRON,
   sampleCobraCanyonTerrain,
@@ -208,13 +209,13 @@ export function campEmberFirebaseParts() {
     5.5, 5.8, 0.319, [[-1.6, -0.8], [0.2, -1.2], [1.8, -0.4], [1.2, 0.9], [-0.7, 1.0]]);
 
   // Windsock and signal mast sit outside the rotor safety area and off the protected centreline.
-  // The yellow horizontal sock is intentionally broad enough to read from the 600 m gate.
+  // The striped windsock is intentionally broad enough to read from the 600 m gate.
   add("windsock-mast", "signal", "cylinder", CAMP_EMBER_COLORS.steel,
     49, -72, 6, 0.34, 12, 0.34, 0);
   add("windsock-arm", "signal", "box", CAMP_EMBER_COLORS.steel,
     49, -72, 12.05, 5.2, 0.18, 0.18, 0);
-  add("windsock", "signal", "tent", CAMP_EMBER_COLORS.signalYellow,
-    52.4, -72, 11.7, 4.8, 1.35, 1.15, Math.PI / 2);
+  add("windsock", "signal", "sock", CAMP_EMBER_COLORS.signalYellow,
+    54, -72, 11.95, 4.8, 1.35, 1.15, 0);
   // A low approach board replaces the old freestanding 5 x 4 m slab. From final that slab read as
   // an unexplained brown cube; seating this signal at ground level keeps the cue without spending
   // mobile's protected authored-geometry reserve on decorative posts or stripes.
@@ -443,22 +444,17 @@ export function campEmberFirebaseParts() {
   return parts;
 }
 
-function triangularPrismGeometry(THREE) {
-  const positions = new Float32Array([
-    // front / back
-    -0.5, -0.5, -0.5, 0, 0.5, -0.5, 0.5, -0.5, -0.5,
-    0.5, -0.5, 0.5, 0, 0.5, 0.5, -0.5, -0.5, 0.5,
-    // floor
-    -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5,
-    -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5,
-    // left and right roof slopes
-    -0.5, -0.5, 0.5, 0, 0.5, 0.5, 0, 0.5, -0.5,
-    -0.5, -0.5, 0.5, 0, 0.5, -0.5, -0.5, -0.5, -0.5,
-    0.5, -0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5,
-    0.5, -0.5, -0.5, 0, 0.5, 0.5, 0.5, -0.5, 0.5,
-  ]);
+function emberProp(THREE, part, model) {
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const positions = [], colors = [];
+  for (const [slot, a, b, c] of model.faces) {
+    for (const index of [a, b, c]) {
+      positions.push(...model.points[index]);
+      colors.push(...(palette[slot] ?? part.color));
+    }
+  }
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colors), 3));
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -505,7 +501,8 @@ function fanGeometry(THREE, outline) {
 
 function partGeometryWithColor(THREE, part) {
   let geometry;
-  if (part.shape === "tent") geometry = triangularPrismGeometry(THREE);
+  if (part.shape === "tent") geometry = emberProp(THREE, part, part.id === "maintenance-hangar" ? hangar : shelter);
+  else if (part.shape === "sock") geometry = emberProp(THREE, part, sock);
   else if (part.shape === "revetment") geometry = revetmentGeometry(THREE);
   else if (part.shape === "cylinder") geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1);
   else if (part.shape === "fan") geometry = fanGeometry(THREE, part.outline);
@@ -517,14 +514,12 @@ function partGeometryWithColor(THREE, part) {
       geometry = nonIndexed;
     }
   }
-  const count = geometry.getAttribute("position").count;
-  const colors = new Float32Array(count * 3);
-  for (let index = 0; index < count; index++) {
-    colors[index * 3] = part.color[0];
-    colors[index * 3 + 1] = part.color[1];
-    colors[index * 3 + 2] = part.color[2];
+  if (!geometry.getAttribute("color")) {
+    const count = geometry.getAttribute("position").count;
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) colors.set(part.color, i * 3);
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   }
-  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   // Every authored vertical value is explicitly `centreY`. The old implicit `y` mixed centre and
   // base semantics, then a base-anchor translation floated props by half their height.
   geometry.scale(part.widthM, part.heightM, part.depthM);

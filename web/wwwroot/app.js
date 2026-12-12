@@ -5019,6 +5019,14 @@ function renderCampaignProgress() {
     if (selected) {
       button.setAttribute("aria-current", "step");
       readyScreen.dataset.hero = button.dataset.aircraft || "f22";
+      const challenge = document.querySelector("#ready-landing");
+      const cobra = nodeId === "cobra-lab";
+      if (challenge.dataset.vehicle !== readyScreen.dataset.hero) {
+        challenge.dataset.vehicle = readyScreen.dataset.hero;
+        challenge.querySelector("span").textContent = cobra ? "Hover & land" : "Landing challenge";
+        challenge.querySelector("small").textContent = cobra ? "AH-1G" : "F-22A";
+        challenge.title = cobra ? "Camp Ember · Precision challenge" : "F-22A · Assisted final approach";
+      }
     } else button.removeAttribute("aria-current");
   }
   for (const status of readyProgramStatuses) {
@@ -6670,7 +6678,13 @@ readyReplay?.addEventListener("click", () => {
 });
 
 bindFlightPoster(readyScreen.querySelector(".flight-art canvas"), readyScreen);
-document.querySelector("#ready-landing")?.addEventListener("click", () => stagePracticeExercise("landing"));
+document.querySelector("#ready-landing")?.addEventListener("click", () => {
+  if (selectedProgramNodeId !== "cobra-lab") return stagePracticeExercise("landing");
+  if (!experienceAccess(selectedProgramNodeId, window.location).allowed) return;
+  const target = new URL(experienceById(selectedProgramNodeId).route, window.location.href);
+  target.searchParams.set("flight", "free");
+  window.location.assign(standaloneNavigationHref(target, window.location));
+});
 
 function flareInput() {
   return mobileControls ? "Right stick back" : controlCodeLabel(playerSettings.bindings.pull) + " / LS back";

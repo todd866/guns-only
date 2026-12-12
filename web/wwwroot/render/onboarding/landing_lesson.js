@@ -2,8 +2,17 @@ import { final_score } from "../cobra/flight_core.js";
 // Display only. The kernel owns the approach, the flare edge and runway contact.
 export function landingCue(s, pull) {
   const m = s.lesson_remaining_m;
-  if (s.runway_touchdown_contact) return { text: s.runway_touchdown_survivable ? "Rollout · braking" : "Hard landing" };
-  if (Number.isFinite(s.lesson_flare_m)) return {text: "Flare set · release"};
+  if (s.runway_touchdown_contact) {
+    if (!s.runway_touchdown_survivable) return { text: "Hard landing" };
+    const speed = s.ground_speed_kts;
+    const speedLabel = Number.isFinite(speed) ? " · " + Math.ceil(Math.max(0, speed)) + " kt" : "";
+    return { text: "Rollout · braking" + speedLabel };
+  }
+  if (Number.isFinite(s.lesson_flare_m)) return {
+    text: "Flare set · release",
+    feedback: Math.round(s.lesson_flare_m) + " m · " +
+      (s.lesson_flare_m > 250 ? "Early" : s.lesson_flare_m < 215 ? "Late" : "On target"),
+  };
   if (!Number.isFinite(m)) return {text: "On final"};
   // 600 m of scale, with the recommended 275–190 m band in green.
   const position = Math.max(0, Math.min(100, (600 - m) / 6));
@@ -19,6 +28,8 @@ export function paintLandingCue(node, state, pull) {
     node.setAttribute("aria-label", cue.text);
     node.title = cue.text;
   }
+  if (cue.feedback) node.dataset.feedback = cue.feedback;
+  else delete node.dataset.feedback;
   node.dataset.flare = cue.active ? "now" : cue.position == null ? "off" : "wait";
   if (cue.position != null) node.style.setProperty("--marker", cue.position + "%");
 }

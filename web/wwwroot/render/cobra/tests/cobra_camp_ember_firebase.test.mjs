@@ -345,3 +345,19 @@ test("Camp Ember ground sites are suppressed for the control disc", () => {
     landmark_id: "landmark.cobra-canyon.iron-bell-bridge.v1",
   }), false);
 });
+
+test("Blender landmarks keep distinct materials and finite faces in the shared batch", () => {
+  const scene = createCampEmberFirebase(THREE, planCobraCanyonWorld(world, { qualityTier: "balanced" }));
+  const { color, position, normal } = scene.mesh.geometry.attributes;
+  for (const [id, minimum] of [["windsock", 2], ["maintenance-hangar", 4], ["tent-0", 2]]) {
+    const { start, count } = scene.partVertexRanges.find(part => part.id === id);
+    const colors = new Set();
+    assert.ok(count <= 80 * 3);
+    for (let i = start; i < start + count; i++) {
+      colors.add([color.getX(i), color.getY(i), color.getZ(i)].join(","));
+      assert.ok(Number.isFinite(position.getY(i)));
+      assert.ok(Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)) > .99);
+    }
+    assert.ok(colors.size >= minimum, id);
+  }
+});

@@ -207,7 +207,7 @@
       document.body.dataset.flight = mode;
       for (const button of flightModes) button.setAttribute("aria-pressed", String(button.dataset.flight === mode));
       briefSummary.textContent = mode === "free"
-        ? "Lift from Camp Ember. Hover at 3–30 ft within 1 kt drift and ±50 ft/min. Hold for 5, 15 or 30 s. Land within 1 m of centre for 100 points. Pause to log."
+        ? "Hover at 3–30 ft within 1 kt drift and ±50 ft/min. Hold 5 s and land within 5 m for bronze. Silver takes 15 s and 3 m, gold takes 30 s and 1 m. Your best hover and landing count across this flight. Pause to log."
         : missionSummary;
     };
     for (const button of flightModes) button.addEventListener("click", () => chooseFlight(button.dataset.flight));

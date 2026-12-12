@@ -63,6 +63,22 @@ theorem centreline (s : Int) (h : s ≤ 100) : finalScore 1 23500 s 0 = 100 := b
   simp only [finalScore, ite_true]
   omega
 
+def circuitRank (ms cm : Int) : Int :=
+  min (tier ms) (if cm < 0 then 0 else if cm ≤ 100 then 3 else
+    if cm ≤ 300 then 2 else if cm ≤ 500 then 1 else 0)
+
+theorem circuit_credit (ms cm : Int) :
+    0 < circuitRank ms cm ↔ 5000 ≤ ms ∧ 0 ≤ cm ∧ cm ≤ 500 := by
+  unfold circuitRank tier
+  repeat' split
+  all_goals omega
+
+theorem circuit_gold (ms cm : Int) :
+    circuitRank ms cm = 3 ↔ 30000 ≤ ms ∧ 0 ≤ cm ∧ cm ≤ 100 := by
+  unfold circuitRank tier
+  repeat' split
+  all_goals omega
+
 -- Executable conformance vectors cover stops, reversals and saturation.
 def main : IO Unit := do
   for x in [-full, -1, 0, 1, full / 2, full] do
@@ -71,6 +87,9 @@ def main : IO Unit := do
         IO.println s!"{x} {y} {d} {slew x y d} {lever x y}"
   for x in ([-2147483648, -1, 0, 100, 109, 110, 1099, 1100, 4999, 5000, 14999, 15000, 29999, 30000, 2147483647] : List Int) do
     IO.println s!"pad {x} {padScore x} {tier x}"
+  for ms in ([-1, 4999, 5000, 14999, 15000, 29999, 30000] : List Int) do
+    for cm in ([-1, 0, 100, 101, 300, 301, 500, 501] : List Int) do
+      IO.println s!"rank {ms} {cm} {circuitRank ms cm}"
   for ok in ([0, 1] : List Int) do
     for f in ([-2147483648, 23399, 23400, 23500, 23601, 27500] : List Int) do
       for s in ([0, 100, 101, 2147483647] : List Int) do

@@ -1,7 +1,7 @@
 import { bindFlightPoster } from "../render/shell/flight_poster.js";
 import { createFlightMenu, buttonDown } from "../render/pad/flight_menu.js";
 import { faceIndex } from "../render/pad/flight_layout.js";
-import { hoverReference, drawHoverReference, hoverGoal, padPoints, canFinish } from "../render/cobra/hover.js";
+import { hoverReference, drawHoverReference, circuitGoal, padPoints, canFinish } from "../render/cobra/hover.js";
 import { createBrowserPilotLogbook } from "../render/progression/pilot_logbook.js";
 import { installDisposedPageRestore } from "../render/onboarding/disposed_page_restore.js";
 const pilotLogbook = createBrowserPilotLogbook();
@@ -2415,7 +2415,8 @@ window.__gunsOnlyCobraLabCamera = Object.freeze({
 });
 
 function flightRecord(p) {
-  const award = ["", "Bronze · ", "Silver · ", "Gold · "][hoverGoal(p.best_s).tier];
+  const { medal } = circuitGoal(p);
+  const award = medal ? medal + " precision · " : "";
   return award + `${Math.floor(p.elapsed_s / 60)}:${String(Math.floor(p.elapsed_s % 60)).padStart(2, "0")} · Best hover ${p.best_s.toFixed(1)} s · Landings ${p.landings}`
     + (padPoints(p.best_pad_m) === null ? "" : ` · Best pad ${padPoints(p.best_pad_m)}/100`);
 }
@@ -2522,8 +2523,9 @@ function installFlightGuide() {
     { label: "Hover", rows: [
       ["Dot", "Drift · 1 kt inner ring, 2 kt outer"],
       ["Square", "Pad direction · 10 m outer ring"],
+      ["Gold ring", "Move pad square inside to land"],
+      ["Medals", "Hover + land · 5 s / 5 m, 15 s / 3 m, 30 s / 1 m"],
       ["Hold", "3–30 ft · drift ≤1 kt · ±50 ft/min"],
-          ["Medals", "Bronze 5 s · Silver 15 s · Gold 30 s"],
     ] },
   ] : [
     { label: "Flight", rows: flightRows },
