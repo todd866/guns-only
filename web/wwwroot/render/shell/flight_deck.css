@@ -125,7 +125,12 @@
     --margin: 12px;
     --gap: 8px;
     & .ready-card { grid-template-columns: minmax(0,1fr); max-width: 490px; }
-    & .flight-art { height: clamp(124px, 30dvh, 320px); }
+    /* Reserve the lower part of a phone for the aircraft and tap targets.
+       A deep link can insert one additional aircraft in the picker. */
+    & .flight-art { height: clamp(88px, min(30dvh, 100dvh - 515px), 320px); }
+    & .ready-card:has(:nth-child(4 of .sortie-option:not([hidden]))) {
+      & .flight-art { height: clamp(60px, min(25dvh, 100dvh - 610px), 280px); }
+    }
     & .sortie-choice[data-aircraft] > .sortie-contract { font-size: 13px; }
     & .console-actions button:not(.console-primary) { font-size: 13px; }
   }
