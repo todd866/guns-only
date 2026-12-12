@@ -1,0 +1,4000 @@
+{
+  "acquisitionCells": [
+    "N37E126",
+    "N37E127",
+    "N38E126",
+    "N38E127"
+  ],
+  "aoiWgs84": [
+    126.5,
+    37.85,
+    127.8,
+    38.75
+  ],
+  "boundsLocalM": [
+    -65536.0,
+    -65536.0,
+    65536.0,
+    65536.0
+  ],
+  "build": {
+    "builder": "tools/terrain/build_korea_terrain.py",
+    "builderVersion": 2,
+    "numpyVersion": "2.4.1",
+    "pillowVersion": "12.1.0"
+  },
+  "bundle": {
+    "byteLength": 11268082,
+    "recordCount": 256,
+    "sha256": "d98ada3ab1f1c06c491e2321772cfa7e938d294369bcf1423cedfee3b8c8a3c1",
+    "uri": "central-front.terrain"
+  },
+  "canonicalCoverageId": "korean-peninsula",
+  "carving": {
+    "algorithm": "seeded-drainage-aligned-connected-u-valley-v3",
+    "controlNodes": [
+      {
+        "eastM": -46000.0,
+        "floorHeightM": 0.0,
+        "floorWidthM": 2484.0,
+        "id": "coast-outlet",
+        "northM": -56000.0,
+        "wallAngleDegrees": 30.0
+      },
+      {
+        "eastM": -36572.0,
+        "floorHeightM": 2.0,
+        "floorWidthM": 1976.0,
+        "id": "lower-mouth-approach",
+        "northM": -51051.0,
+        "wallAngleDegrees": 20.0
+      },
+      {
+        "eastM": -38082.0,
+        "floorHeightM": 6.0,
+        "floorWidthM": 2239.0,
+        "id": "lower-west",
+        "northM": -45847.0,
+        "wallAngleDegrees": 28.0
+      },
+      {
+        "eastM": -26654.0,
+        "floorHeightM": 12.0,
+        "floorWidthM": 2488.0,
+        "id": "lower-bend",
+        "northM": -41639.0,
+        "wallAngleDegrees": 20.0
+      },
+      {
+        "eastM": -27190.0,
+        "floorHeightM": 18.0,
+        "floorWidthM": 2274.0,
+        "id": "lower-mid",
+        "northM": -33680.0,
+        "wallAngleDegrees": 28.0
+      },
+      {
+        "eastM": -21481.0,
+        "floorHeightM": 22.0,
+        "floorWidthM": 1804.0,
+        "id": "lower-upper",
+        "northM": -28307.0,
+        "wallAngleDegrees": 29.0
+      },
+      {
+        "eastM": -3984.0,
+        "floorHeightM": 25.0,
+        "floorWidthM": 1702.0,
+        "id": "central-junction",
+        "northM": -19301.0,
+        "wallAngleDegrees": 24.0
+      },
+      {
+        "eastM": 2185.0,
+        "floorHeightM": 50.0,
+        "floorWidthM": 2455.0,
+        "id": "marquee-lower",
+        "northM": -12671.0,
+        "wallAngleDegrees": 28.0
+      },
+      {
+        "eastM": 15413.0,
+        "floorHeightM": 100.0,
+        "floorWidthM": 2211.0,
+        "id": "marquee-mid",
+        "northM": 4641.0,
+        "wallAngleDegrees": 24.0
+      },
+      {
+        "eastM": 20804.0,
+        "floorHeightM": 160.0,
+        "floorWidthM": 2528.0,
+        "id": "marquee-upper",
+        "northM": 22118.0,
+        "wallAngleDegrees": 21.0
+      },
+      {
+        "eastM": 25146.0,
+        "floorHeightM": 210.0,
+        "floorWidthM": 1817.0,
+        "id": "marquee-ridge",
+        "northM": 29186.0,
+        "wallAngleDegrees": 28.0
+      },
+      {
+        "eastM": 40422.0,
+        "floorHeightM": 250.0,
+        "floorWidthM": 2106.0,
+        "id": "marquee-head",
+        "northM": 29671.0,
+        "wallAngleDegrees": 30.0
+      },
+      {
+        "eastM": 3513.0,
+        "floorHeightM": 110.0,
+        "floorWidthM": 2242.0,
+        "id": "south-lower",
+        "northM": -17348.0,
+        "wallAngleDegrees": 27.0
+      },
+      {
+        "eastM": 19909.0,
+        "floorHeightM": 220.0,
+        "floorWidthM": 2036.0,
+        "id": "south-mid",
+        "northM": -21804.0,
+        "wallAngleDegrees": 25.0
+      },
+      {
+        "eastM": 35579.0,
+        "floorHeightM": 250.0,
+        "floorWidthM": 1826.0,
+        "id": "south-head",
+        "northM": -23768.0,
+        "wallAngleDegrees": 21.0
+      },
+      {
+        "eastM": -10903.0,
+        "floorHeightM": 80.0,
+        "floorWidthM": 1775.0,
+        "id": "north-lower",
+        "northM": 2857.0,
+        "wallAngleDegrees": 30.0
+      },
+      {
+        "eastM": -9248.0,
+        "floorHeightM": 140.0,
+        "floorWidthM": 2070.0,
+        "id": "north-mid",
+        "northM": 20627.0,
+        "wallAngleDegrees": 23.0
+      },
+      {
+        "eastM": -10024.0,
+        "floorHeightM": 160.0,
+        "floorWidthM": 1947.0,
+        "id": "north-head",
+        "northM": 38764.0,
+        "wallAngleDegrees": 21.0
+      }
+    ],
+    "id": "central-front-carved-valleys-v3",
+    "junctionNodeIds": [
+      "central-junction"
+    ],
+    "majorRuns": [
+      {
+        "floorHeightsM": [
+          250.0,
+          210.0,
+          160.0,
+          100.0,
+          50.0,
+          25.0,
+          22.0,
+          18.0,
+          12.0,
+          6.0,
+          2.0,
+          0.0
+        ],
+        "floorWidthRangeM": [
+          1702.0,
+          2528.0
+        ],
+        "id": "marquee-east-to-coast",
+        "lengthM": 144134.136,
+        "nodeIds": [
+          "marquee-head",
+          "marquee-ridge",
+          "marquee-upper",
+          "marquee-mid",
+          "marquee-lower",
+          "central-junction",
+          "lower-upper",
+          "lower-mid",
+          "lower-bend",
+          "lower-west",
+          "lower-mouth-approach",
+          "coast-outlet"
+        ],
+        "outletNodeId": "coast-outlet",
+        "wallAngleRangeDegrees": [
+          20.0,
+          30.0
+        ]
+      },
+      {
+        "floorHeightsM": [
+          250.0,
+          220.0,
+          110.0,
+          25.0,
+          22.0,
+          18.0,
+          12.0,
+          6.0,
+          2.0,
+          0.0
+        ],
+        "floorWidthRangeM": [
+          1702.0,
+          2488.0
+        ],
+        "id": "southern-tributary-to-coast",
+        "lengthM": 111536.299,
+        "nodeIds": [
+          "south-head",
+          "south-mid",
+          "south-lower",
+          "central-junction",
+          "lower-upper",
+          "lower-mid",
+          "lower-bend",
+          "lower-west",
+          "lower-mouth-approach",
+          "coast-outlet"
+        ],
+        "outletNodeId": "coast-outlet",
+        "wallAngleRangeDegrees": [
+          20.0,
+          30.0
+        ]
+      },
+      {
+        "floorHeightsM": [
+          160.0,
+          140.0,
+          80.0,
+          25.0,
+          22.0,
+          18.0,
+          12.0,
+          6.0,
+          2.0,
+          0.0
+        ],
+        "floorWidthRangeM": [
+          1702.0,
+          2488.0
+        ],
+        "id": "northern-tributary-to-coast",
+        "lengthM": 135647.515,
+        "nodeIds": [
+          "north-head",
+          "north-mid",
+          "north-lower",
+          "central-junction",
+          "lower-upper",
+          "lower-mid",
+          "lower-bend",
+          "lower-west",
+          "lower-mouth-approach",
+          "coast-outlet"
+        ],
+        "outletNodeId": "coast-outlet",
+        "wallAngleRangeDegrees": [
+          20.0,
+          30.0
+        ]
+      }
+    ],
+    "seed": "0x56414c4c455932",
+    "sharedSurfaceContract": "carve-before-renderer-lod-and-kernel-truth-quantization"
+  },
+  "chunks": [
+    {
+      "boundsLocalM": [
+        -65536.0,
+        -65536.0,
+        -49152.0,
+        -49152.0
+      ],
+      "eastIndex": 0,
+      "id": "e00-n00",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 0,
+          "level": 0,
+          "maximumHeightM": 452.8,
+          "minimumHeightM": 0.8,
+          "sampleCount": 257,
+          "sha256": "de3df8fc0478800028874758088eb20260c565931d781f627b531828a2f0ba07",
+          "spacingM": 64.0,
+          "waterFraction": 0.207634
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 132112,
+          "level": 1,
+          "maximumHeightM": 446.5,
+          "minimumHeightM": 1.4,
+          "sampleCount": 129,
+          "sha256": "3f6ed9a9e92d60aa56b4f8cfcd1ab54f23e354f32481cf8be2dfc1c35f21c05f",
+          "spacingM": 128.0,
+          "waterFraction": 0.2075
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 165408,
+          "level": 2,
+          "maximumHeightM": 406.8,
+          "minimumHeightM": 1.9,
+          "sampleCount": 65,
+          "sha256": "3e9e40105436b83ea26effd78bae0941c1066f48558d8c71c63f316fae3d8c99",
+          "spacingM": 256.0,
+          "waterFraction": 0.206391
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 173872,
+          "level": 3,
+          "maximumHeightM": 379.5,
+          "minimumHeightM": 2.5,
+          "sampleCount": 33,
+          "sha256": "aa909e1a75f746debf95bee18247bc6934b990c19220e465056b7ef7682ba9bd",
+          "spacingM": 512.0,
+          "waterFraction": 0.205693
+        }
+      ],
+      "northIndex": 0
+    },
+    {
+      "boundsLocalM": [
+        -49152.0,
+        -65536.0,
+        -32768.0,
+        -49152.0
+      ],
+      "eastIndex": 1,
+      "id": "e01-n00",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 176064,
+          "level": 0,
+          "maximumHeightM": 232.0,
+          "minimumHeightM": 0.0,
+          "sampleCount": 257,
+          "sha256": "2d09eb3cfb92768353e795fdb7fabcd259c4a9a970963aeb68418bb0a15a6a2a",
+          "spacingM": 64.0,
+          "waterFraction": 0.16727
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 308176,
+          "level": 1,
+          "maximumHeightM": 232.0,
+          "minimumHeightM": 0.0,
+          "sampleCount": 129,
+          "sha256": "2ab8d7ee12e37c021e68a472fd82eaa72369267b42608dd7e10073592f9f7dcc",
+          "spacingM": 128.0,
+          "waterFraction": 0.167478
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 341472,
+          "level": 2,
+          "maximumHeightM": 197.4,
+          "minimumHeightM": 0.0,
+          "sampleCount": 65,
+          "sha256": "de32770df47b576cbd719b46419b2dd79aa5094baa639a9d403dd4c840e7de48",
+          "spacingM": 256.0,
+          "waterFraction": 0.166627
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 349936,
+          "level": 3,
+          "maximumHeightM": 176.5,
+          "minimumHeightM": 0.0,
+          "sampleCount": 33,
+          "sha256": "1b58c697c619249e9b923d65993c657253b2d65062b7ddcc0a601f7e02c0043d",
+          "spacingM": 512.0,
+          "waterFraction": 0.164371
+        }
+      ],
+      "northIndex": 0
+    },
+    {
+      "boundsLocalM": [
+        -32768.0,
+        -65536.0,
+        -16384.0,
+        -49152.0
+      ],
+      "eastIndex": 2,
+      "id": "e02-n00",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 352128,
+          "level": 0,
+          "maximumHeightM": 613.3,
+          "minimumHeightM": 3.3,
+          "sampleCount": 257,
+          "sha256": "2dc799d2ecb2c7f97426be275bd0267e7f655981609d3b431345de2140eb4bf7",
+          "spacingM": 64.0,
+          "waterFraction": 0.006359
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 484240,
+          "level": 1,
+          "maximumHeightM": 601.4,
+          "minimumHeightM": 4.4,
+          "sampleCount": 129,
+          "sha256": "1998ae9b1438f990201255ec21d579b1b37ac1bf41d4c94a47f67842bdad4ebd",
+          "spacingM": 128.0,
+          "waterFraction": 0.006129
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 517536,
+          "level": 2,
+          "maximumHeightM": 569.6,
+          "minimumHeightM": 6.4,
+          "sampleCount": 65,
+          "sha256": "dc7a2a6f5c5c5602bb20867fa39eaa85b478ede88d37575bcd0d3ad812e860f5",
+          "spacingM": 256.0,
+          "waterFraction": 0.006864
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 526000,
+          "level": 3,
+          "maximumHeightM": 569.6,
+          "minimumHeightM": 6.4,
+          "sampleCount": 33,
+          "sha256": "583b605ef4eafdfc4246034ed46012eb80edd5a4cac13e12e783cfac7405ca78",
+          "spacingM": 512.0,
+          "waterFraction": 0.009183
+        }
+      ],
+      "northIndex": 0
+    },
+    {
+      "boundsLocalM": [
+        -16384.0,
+        -65536.0,
+        0.0,
+        -49152.0
+      ],
+      "eastIndex": 3,
+      "id": "e03-n00",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 528192,
+          "level": 0,
+          "maximumHeightM": 636.7,
+          "minimumHeightM": 28.4,
+          "sampleCount": 257,
+          "sha256": "8563b7e20ca77366e9360aa94d488ed44d905216f9a5140b58f0acc29b47bbbc",
+          "spacingM": 64.0,
+          "waterFraction": 0.002756
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 660304,
+          "level": 1,
+          "maximumHeightM": 628.7,
+          "minimumHeightM": 29.5,
+          "sampleCount": 129,
+          "sha256": "fc1f3781058d728e3125be60005c836d74c1f6f648d07288d17c4dc0e7951342",
+          "spacingM": 128.0,
+          "waterFraction": 0.003065
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 693600,
+          "level": 2,
+          "maximumHeightM": 619.8,
+          "minimumHeightM": 33.4,
+          "sampleCount": 65,
+          "sha256": "60954ebca666dd63917530a218701cc571dc95e6778829b4adc74038d8598cd2",
+          "spacingM": 256.0,
+          "waterFraction": 0.003787
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 702064,
+          "level": 3,
+          "maximumHeightM": 619.8,
+          "minimumHeightM": 34.9,
+          "sampleCount": 33,
+          "sha256": "0af7ad2fdf26f972c42aec4fe49427bcfb460c3e6aa3e78cffcfb8669bcb78e9",
+          "spacingM": 512.0,
+          "waterFraction": 0.004591
+        }
+      ],
+      "northIndex": 0
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        -65536.0,
+        16384.0,
+        -49152.0
+      ],
+      "eastIndex": 4,
+      "id": "e04-n00",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 704256,
+          "level": 0,
+          "maximumHeightM": 871.8,
+          "minimumHeightM": 41.3,
+          "sampleCount": 257,
+          "sha256": "4b34771387e8f2d28dac219edacb8eca37e8a95045c06054d7d1456571e43b4b",
+          "spacingM": 64.0,
+          "waterFraction": 0.002195
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 836368,
+          "level": 1,
+          "maximumHeightM": 868.7,
+          "minimumHeightM": 42.3,
+          "sampleCount": 129,
+          "sha256": "a306c9f91c9a06e3dbf5f4f34b73c78b00771bb6e5294680b85eb52aaecd5be3",
+          "spacingM": 128.0,
+          "waterFraction": 0.002223
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 869664,
+          "level": 2,
+          "maximumHeightM": 859.6,
+          "minimumHeightM": 46.0,
+          "sampleCount": 65,
+          "sha256": "65cbb282b01f32e2656d6eb4b8fad7f432a853930317d4750ccc121e2389c3f9",
+          "spacingM": 256.0,
+          "waterFraction": 0.001657
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 878128,
+          "level": 3,
+          "maximumHeightM": 802.2,
+          "minimumHeightM": 46.0,
+          "sampleCount": 33,
+          "sha256": "6f0c1d6b3f139ab7782d769e01ed537a85dc16abc51de2379617990c79cb0f67",
+          "spacingM": 512.0,
+          "waterFraction": 0.001837
+        }
+      ],
+      "northIndex": 0
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        -65536.0,
+        32768.0,
+        -49152.0
+      ],
+      "eastIndex": 5,
+      "id": "e05-n00",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 880320,
+          "level": 0,
+          "maximumHeightM": 924.7,
+          "minimumHeightM": 25.2,
+          "sampleCount": 257,
+          "sha256": "5c8676bd89f83a1079a9082735c314be9e344154051f01f4adcdb5c6af589f48",
+          "spacingM": 64.0,
+          "waterFraction": 0.035459
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1012432,
+          "level": 1,
+          "maximumHeightM": 918.3,
+          "minimumHeightM": 25.2,
+          "sampleCount": 129,
+          "sha256": "cd381db87b108f595642b4f43f888bfbc62d5f6fb11cdff39c9335c2c38551b7",
+          "spacingM": 128.0,
+          "waterFraction": 0.035274
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1045728,
+          "level": 2,
+          "maximumHeightM": 892.5,
+          "minimumHeightM": 25.9,
+          "sampleCount": 65,
+          "sha256": "c12e9295cb988a819388d4711821c6b46212a032cff4ecff144a10f160944664",
+          "spacingM": 256.0,
+          "waterFraction": 0.036923
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1054192,
+          "level": 3,
+          "maximumHeightM": 892.5,
+          "minimumHeightM": 30.8,
+          "sampleCount": 33,
+          "sha256": "d70dab00eb8be42259585206593a3c5a1d7da3a027340d6818359d28bd5ec99d",
+          "spacingM": 512.0,
+          "waterFraction": 0.034894
+        }
+      ],
+      "northIndex": 0
+    },
+    {
+      "boundsLocalM": [
+        32768.0,
+        -65536.0,
+        49152.0,
+        -49152.0
+      ],
+      "eastIndex": 6,
+      "id": "e06-n00",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1056384,
+          "level": 0,
+          "maximumHeightM": 641.4,
+          "minimumHeightM": 49.3,
+          "sampleCount": 257,
+          "sha256": "11bb46cc48977b5fddaecdde63b2ed0f5d0b09a0895ade8c9860c1691816163c",
+          "spacingM": 64.0,
+          "waterFraction": 0.032234
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1188496,
+          "level": 1,
+          "maximumHeightM": 641.4,
+          "minimumHeightM": 49.3,
+          "sampleCount": 129,
+          "sha256": "eea8c5b1098283231c7f8fa58364a7ecda0485c5fd2bd5a7221863eb67a5704d",
+          "spacingM": 128.0,
+          "waterFraction": 0.03269
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1221792,
+          "level": 2,
+          "maximumHeightM": 582.0,
+          "minimumHeightM": 49.3,
+          "sampleCount": 65,
+          "sha256": "9846d58c41fc3a4f8b3aff7616f05a14aa804751c06808245063e82d1a192b4d",
+          "spacingM": 256.0,
+          "waterFraction": 0.031716
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1230256,
+          "level": 3,
+          "maximumHeightM": 574.4,
+          "minimumHeightM": 50.4,
+          "sampleCount": 33,
+          "sha256": "3b5756f0157a842cb9e17a21414233d06f3249c2361952d25b54dc3f28648ec9",
+          "spacingM": 512.0,
+          "waterFraction": 0.034894
+        }
+      ],
+      "northIndex": 0
+    },
+    {
+      "boundsLocalM": [
+        49152.0,
+        -65536.0,
+        65536.0,
+        -49152.0
+      ],
+      "eastIndex": 7,
+      "id": "e07-n00",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1232448,
+          "level": 0,
+          "maximumHeightM": 906.1,
+          "minimumHeightM": 74.6,
+          "sampleCount": 257,
+          "sha256": "dd58090b7da93a921ce2b65f81b83defa308d4d9c9df976af2cc11c9d2375053",
+          "spacingM": 64.0,
+          "waterFraction": 0.001469
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1364560,
+          "level": 1,
+          "maximumHeightM": 900.6,
+          "minimumHeightM": 74.9,
+          "sampleCount": 129,
+          "sha256": "afb807194693e935ba07d3c2deda8d738d5354ba26ea001a897f1df9f78e57ca",
+          "spacingM": 128.0,
+          "waterFraction": 0.001683
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1397856,
+          "level": 2,
+          "maximumHeightM": 880.0,
+          "minimumHeightM": 74.9,
+          "sampleCount": 65,
+          "sha256": "33c31c7f2b71b2e5a623491380b8dfe3c3ba90fdfe349312cc7a815fbdc8d73a",
+          "spacingM": 256.0,
+          "waterFraction": 0.001893
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1406320,
+          "level": 3,
+          "maximumHeightM": 877.0,
+          "minimumHeightM": 74.9,
+          "sampleCount": 33,
+          "sha256": "bd7350b6752c35997ddcbed7dd2b9865fdc958c6fd4186dec432a735ef9f1871",
+          "spacingM": 512.0,
+          "waterFraction": 0.002755
+        }
+      ],
+      "northIndex": 0
+    },
+    {
+      "boundsLocalM": [
+        -65536.0,
+        -49152.0,
+        -49152.0,
+        -32768.0
+      ],
+      "eastIndex": 0,
+      "id": "e00-n01",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1408512,
+          "level": 0,
+          "maximumHeightM": 301.3,
+          "minimumHeightM": 1.2,
+          "sampleCount": 257,
+          "sha256": "5051b625daad1d2ac1b067003ffeb33a15a010b2eb77ee2ef1e7fa04bb73d456",
+          "spacingM": 64.0,
+          "waterFraction": 0.034384
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1540624,
+          "level": 1,
+          "maximumHeightM": 284.8,
+          "minimumHeightM": 1.3,
+          "sampleCount": 129,
+          "sha256": "820e07f0b86711383e8150ffb632006e7dc738bb0692a49657584ecc39532d29",
+          "spacingM": 128.0,
+          "waterFraction": 0.034974
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1573920,
+          "level": 2,
+          "maximumHeightM": 262.6,
+          "minimumHeightM": 1.3,
+          "sampleCount": 65,
+          "sha256": "c9815574d183fc1b3e4588ef4e74283c3bdb730dcbb4a0b059dbd209cfb481f2",
+          "spacingM": 256.0,
+          "waterFraction": 0.037396
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1582384,
+          "level": 3,
+          "maximumHeightM": 233.5,
+          "minimumHeightM": 1.3,
+          "sampleCount": 33,
+          "sha256": "4d938b673942c8671191b0891e3ec1c0098c484be79583a0fb9bef59b8324fca",
+          "spacingM": 512.0,
+          "waterFraction": 0.042241
+        }
+      ],
+      "northIndex": 1
+    },
+    {
+      "boundsLocalM": [
+        -49152.0,
+        -49152.0,
+        -32768.0,
+        -32768.0
+      ],
+      "eastIndex": 1,
+      "id": "e01-n01",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1584576,
+          "level": 0,
+          "maximumHeightM": 283.4,
+          "minimumHeightM": 2.9,
+          "sampleCount": 257,
+          "sha256": "fe9db7ac0f9d65490302356e48ca8b4e01fb10bed6131f1f578fa2545b358edd",
+          "spacingM": 64.0,
+          "waterFraction": 0.032219
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1716688,
+          "level": 1,
+          "maximumHeightM": 269.3,
+          "minimumHeightM": 3.0,
+          "sampleCount": 129,
+          "sha256": "838fbb1ccdf10e7379cfcfe2374ee336418651bc50bc4b56f503b7133f203e44",
+          "spacingM": 128.0,
+          "waterFraction": 0.03233
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1749984,
+          "level": 2,
+          "maximumHeightM": 269.3,
+          "minimumHeightM": 3.0,
+          "sampleCount": 65,
+          "sha256": "bc5b10af18ffe7461c70760c813429bf58ee114b8808b5367e0115ba9d96d63e",
+          "spacingM": 256.0,
+          "waterFraction": 0.033136
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1758448,
+          "level": 3,
+          "maximumHeightM": 226.7,
+          "minimumHeightM": 3.3,
+          "sampleCount": 33,
+          "sha256": "91ef4a81b6d1e5fdee778adc80c065974b9f83e3316eec4306b0df32758baed6",
+          "spacingM": 512.0,
+          "waterFraction": 0.035813
+        }
+      ],
+      "northIndex": 1
+    },
+    {
+      "boundsLocalM": [
+        -32768.0,
+        -49152.0,
+        -16384.0,
+        -32768.0
+      ],
+      "eastIndex": 2,
+      "id": "e02-n01",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1760640,
+          "level": 0,
+          "maximumHeightM": 665.1,
+          "minimumHeightM": 2.6,
+          "sampleCount": 257,
+          "sha256": "5783abacc7b1b07dd5818caad0cbf77a13aef056615c1720c0e4f465e32ef769",
+          "spacingM": 64.0,
+          "waterFraction": 0.033914
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1892752,
+          "level": 1,
+          "maximumHeightM": 657.4,
+          "minimumHeightM": 2.6,
+          "sampleCount": 129,
+          "sha256": "d1ca377fe34ab844814a22d7d2de06fe3b7baecb51610c94e05e77b5a1dee893",
+          "spacingM": 128.0,
+          "waterFraction": 0.034914
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1926048,
+          "level": 2,
+          "maximumHeightM": 642.5,
+          "minimumHeightM": 2.6,
+          "sampleCount": 65,
+          "sha256": "f7c1889b613b2cff8d3394ccf77d60cf14579aa1cb3acd2884e9440e852a99c0",
+          "spacingM": 256.0,
+          "waterFraction": 0.034556
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1934512,
+          "level": 3,
+          "maximumHeightM": 627.5,
+          "minimumHeightM": 3.9,
+          "sampleCount": 33,
+          "sha256": "2e09e956aca1a6ffba3b2850cecafbe65f34e05866fcf51f72bdd9a9b5a9a7a3",
+          "spacingM": 512.0,
+          "waterFraction": 0.033058
+        }
+      ],
+      "northIndex": 1
+    },
+    {
+      "boundsLocalM": [
+        -16384.0,
+        -49152.0,
+        0.0,
+        -32768.0
+      ],
+      "eastIndex": 3,
+      "id": "e03-n01",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1936704,
+          "level": 0,
+          "maximumHeightM": 751.6,
+          "minimumHeightM": 20.5,
+          "sampleCount": 257,
+          "sha256": "623ae3a24b5e57eababbda472bfeb758503c2997409e2f255bf6e47ac495e5c9",
+          "spacingM": 64.0,
+          "waterFraction": 0.005314
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2068816,
+          "level": 1,
+          "maximumHeightM": 738.3,
+          "minimumHeightM": 20.5,
+          "sampleCount": 129,
+          "sha256": "26a52785c47709ea5536928e04456440124de1ef584b43fe71346e42a161225b",
+          "spacingM": 128.0,
+          "waterFraction": 0.005529
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2102112,
+          "level": 2,
+          "maximumHeightM": 718.0,
+          "minimumHeightM": 20.5,
+          "sampleCount": 65,
+          "sha256": "06727bcf23dceb5c4ae71ddd20ea0af96d65be6cb82ea8f6662bd55b92493556",
+          "spacingM": 256.0,
+          "waterFraction": 0.006391
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2110576,
+          "level": 3,
+          "maximumHeightM": 692.4,
+          "minimumHeightM": 20.5,
+          "sampleCount": 33,
+          "sha256": "e4990a0fd9908e17bd0a586471152c792fa4a0f9955e21b36afc8c763c1082f4",
+          "spacingM": 512.0,
+          "waterFraction": 0.007346
+        }
+      ],
+      "northIndex": 1
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        -49152.0,
+        16384.0,
+        -32768.0
+      ],
+      "eastIndex": 4,
+      "id": "e04-n01",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2112768,
+          "level": 0,
+          "maximumHeightM": 922.1,
+          "minimumHeightM": 61.7,
+          "sampleCount": 257,
+          "sha256": "5af627ed783449613849e9c3d6381267b2b13dc346b09e573f3900d192c08460",
+          "spacingM": 64.0,
+          "waterFraction": 0.005208
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2244880,
+          "level": 1,
+          "maximumHeightM": 920.3,
+          "minimumHeightM": 61.9,
+          "sampleCount": 129,
+          "sha256": "9d1e127edad357a29dcbe5ff8ef0bc04b31f9fc69918d494ab80c7dd753ed575",
+          "spacingM": 128.0,
+          "waterFraction": 0.005348
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2278176,
+          "level": 2,
+          "maximumHeightM": 909.4,
+          "minimumHeightM": 62.8,
+          "sampleCount": 65,
+          "sha256": "10f8ea824a18e66f4c3c728532d1953bc0c81ff119c5b171d569fcb729665348",
+          "spacingM": 256.0,
+          "waterFraction": 0.006391
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2286640,
+          "level": 3,
+          "maximumHeightM": 909.4,
+          "minimumHeightM": 62.8,
+          "sampleCount": 33,
+          "sha256": "6c3a864623ed0db883fd4f8306b44d2169bab6c3bff01c6c98d4f9bf5d9566fb",
+          "spacingM": 512.0,
+          "waterFraction": 0.011938
+        }
+      ],
+      "northIndex": 1
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        -49152.0,
+        32768.0,
+        -32768.0
+      ],
+      "eastIndex": 5,
+      "id": "e05-n01",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2288832,
+          "level": 0,
+          "maximumHeightM": 1456.3,
+          "minimumHeightM": 71.0,
+          "sampleCount": 257,
+          "sha256": "3ffc5ca214f5dce063f8a3c6e1f68585ab86c2455020dad3bbc9ada098a5a7f6",
+          "spacingM": 64.0,
+          "waterFraction": 0.001226
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2420944,
+          "level": 1,
+          "maximumHeightM": 1451.1,
+          "minimumHeightM": 73.8,
+          "sampleCount": 129,
+          "sha256": "8a3d921870fc31f1b23f9e55df2e831c0984adf0caba731abc0598347e5a1e02",
+          "spacingM": 128.0,
+          "waterFraction": 0.001262
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2454240,
+          "level": 2,
+          "maximumHeightM": 1445.8,
+          "minimumHeightM": 74.9,
+          "sampleCount": 65,
+          "sha256": "785eaa87169e3f43c4058972ffa51215b195a1b886dea66d22d5f498d5ae21c7",
+          "spacingM": 256.0,
+          "waterFraction": 0.00071
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2462704,
+          "level": 3,
+          "maximumHeightM": 1355.2,
+          "minimumHeightM": 76.8,
+          "sampleCount": 33,
+          "sha256": "773019b69af499b1ce6b5ebb66ae0c9b91f121d9bd5bb0793330d9845220cd38",
+          "spacingM": 512.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 1
+    },
+    {
+      "boundsLocalM": [
+        32768.0,
+        -49152.0,
+        49152.0,
+        -32768.0
+      ],
+      "eastIndex": 6,
+      "id": "e06-n01",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2464896,
+          "level": 0,
+          "maximumHeightM": 1434.9,
+          "minimumHeightM": 67.0,
+          "sampleCount": 257,
+          "sha256": "b547553a54210b7e5ffa4e0bbf2b77ad3a47cea736e835e72307c6bdc0f174cf",
+          "spacingM": 64.0,
+          "waterFraction": 0.053415
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2597008,
+          "level": 1,
+          "maximumHeightM": 1422.0,
+          "minimumHeightM": 67.0,
+          "sampleCount": 129,
+          "sha256": "39c385c2ce036499d0b78dd6deec3ccef40a3f512d1dc429eb123336cbf597ab",
+          "spacingM": 128.0,
+          "waterFraction": 0.053723
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2630304,
+          "level": 2,
+          "maximumHeightM": 1408.2,
+          "minimumHeightM": 69.7,
+          "sampleCount": 65,
+          "sha256": "cc7979f2798669818b85fcab26df93395ea3d98a3e3b49453216b4bfd0711d26",
+          "spacingM": 256.0,
+          "waterFraction": 0.054438
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2638768,
+          "level": 3,
+          "maximumHeightM": 1363.3,
+          "minimumHeightM": 71.8,
+          "sampleCount": 33,
+          "sha256": "ae17206a76ce5ff6b34e463b1eb5d36bd1eb6336bfe869328002adbcb8176d0a",
+          "spacingM": 512.0,
+          "waterFraction": 0.055096
+        }
+      ],
+      "northIndex": 1
+    },
+    {
+      "boundsLocalM": [
+        49152.0,
+        -49152.0,
+        65536.0,
+        -32768.0
+      ],
+      "eastIndex": 7,
+      "id": "e07-n01",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2640960,
+          "level": 0,
+          "maximumHeightM": 875.1,
+          "minimumHeightM": 70.2,
+          "sampleCount": 257,
+          "sha256": "bf21b2e55522be946595f3a27d59c0118c5c70edb3836b3bc547e77bbccca56a",
+          "spacingM": 64.0,
+          "waterFraction": 0.084861
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2773072,
+          "level": 1,
+          "maximumHeightM": 867.8,
+          "minimumHeightM": 70.3,
+          "sampleCount": 129,
+          "sha256": "d4adcb1bde8438d1a871370a75bbf5520e3973b6b299ec25ec172ff5496cf807",
+          "spacingM": 128.0,
+          "waterFraction": 0.086053
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2806368,
+          "level": 2,
+          "maximumHeightM": 864.5,
+          "minimumHeightM": 71.3,
+          "sampleCount": 65,
+          "sha256": "8cb633a117c1f68cb4ca42a6b0429680126d1b363c45fb26c1e65d8111e1ee23",
+          "spacingM": 256.0,
+          "waterFraction": 0.085917
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2814832,
+          "level": 3,
+          "maximumHeightM": 864.5,
+          "minimumHeightM": 72.1,
+          "sampleCount": 33,
+          "sha256": "9e32f5874d0deb5afe8cf7415c8a3becabd2c1460e29128b20b0727a51bc5f01",
+          "spacingM": 512.0,
+          "waterFraction": 0.086318
+        }
+      ],
+      "northIndex": 1
+    },
+    {
+      "boundsLocalM": [
+        -65536.0,
+        -32768.0,
+        -49152.0,
+        -16384.0
+      ],
+      "eastIndex": 0,
+      "id": "e00-n02",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2817024,
+          "level": 0,
+          "maximumHeightM": 747.0,
+          "minimumHeightM": 2.7,
+          "sampleCount": 257,
+          "sha256": "4ebcdb1c7dd3c35cad9daf01eb82617e194f2b4a0f1e4a3158aac8952678f0c3",
+          "spacingM": 64.0,
+          "waterFraction": 0.01832
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2949136,
+          "level": 1,
+          "maximumHeightM": 747.0,
+          "minimumHeightM": 2.7,
+          "sampleCount": 129,
+          "sha256": "bd01f6eb87eb7b295f0759c16f9a441ff1242c9410fabdeef0f45335ba0f90f2",
+          "spacingM": 128.0,
+          "waterFraction": 0.018509
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2982432,
+          "level": 2,
+          "maximumHeightM": 728.1,
+          "minimumHeightM": 3.4,
+          "sampleCount": 65,
+          "sha256": "36710fb4f14385e73786a95c0f96946339ec55afcccb1137a3398559176f7df6",
+          "spacingM": 256.0,
+          "waterFraction": 0.018225
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2990896,
+          "level": 3,
+          "maximumHeightM": 721.6,
+          "minimumHeightM": 3.6,
+          "sampleCount": 33,
+          "sha256": "d747c4182bcfc4ab77a14913f94c34819761c23394462cfe0fedfb655968ce42",
+          "spacingM": 512.0,
+          "waterFraction": 0.019284
+        }
+      ],
+      "northIndex": 2
+    },
+    {
+      "boundsLocalM": [
+        -49152.0,
+        -32768.0,
+        -32768.0,
+        -16384.0
+      ],
+      "eastIndex": 1,
+      "id": "e01-n02",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2993088,
+          "level": 0,
+          "maximumHeightM": 756.1,
+          "minimumHeightM": 19.6,
+          "sampleCount": 257,
+          "sha256": "85cd97c35382cb41fa3cb678b932aa247ad7815464270906e1d24fa62a40a08c",
+          "spacingM": 64.0,
+          "waterFraction": 0.014065
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 3125200,
+          "level": 1,
+          "maximumHeightM": 747.5,
+          "minimumHeightM": 20.0,
+          "sampleCount": 129,
+          "sha256": "062a1431928f935e9a19eaa1407a558f0475b46a5ac73c64c88cde8bcb6639b6",
+          "spacingM": 128.0,
+          "waterFraction": 0.013821
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 3158496,
+          "level": 2,
+          "maximumHeightM": 747.5,
+          "minimumHeightM": 20.0,
+          "sampleCount": 65,
+          "sha256": "7b44a68475faa2dd7a0e590f6cf8cd2beb9c46dc7490350be11a0e1366e100b4",
+          "spacingM": 256.0,
+          "waterFraction": 0.015621
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 3166960,
+          "level": 3,
+          "maximumHeightM": 747.5,
+          "minimumHeightM": 20.0,
+          "sampleCount": 33,
+          "sha256": "8123235aa42fddca10cd41f333272b63430326d21bf1764601e6c7a336edc6a4",
+          "spacingM": 512.0,
+          "waterFraction": 0.018365
+        }
+      ],
+      "northIndex": 2
+    },
+    {
+      "boundsLocalM": [
+        -32768.0,
+        -32768.0,
+        -16384.0,
+        -16384.0
+      ],
+      "eastIndex": 2,
+      "id": "e02-n02",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 3169152,
+          "level": 0,
+          "maximumHeightM": 346.1,
+          "minimumHeightM": 6.9,
+          "sampleCount": 257,
+          "sha256": "ef67c74d1142d6ac7cbcd9b414c47283581d94970cbbe5bb774c3e8275369ef9",
+          "spacingM": 64.0,
+          "waterFraction": 0.008615
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 3301264,
+          "level": 1,
+          "maximumHeightM": 337.1,
+          "minimumHeightM": 7.2,
+          "sampleCount": 129,
+          "sha256": "eeab103e37b81ce435797ec44d8dc83f77570c5686ef7c2d661f44ea89231d96",
+          "spacingM": 128.0,
+          "waterFraction": 0.009194
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 3334560,
+          "level": 2,
+          "maximumHeightM": 319.6,
+          "minimumHeightM": 7.6,
+          "sampleCount": 65,
+          "sha256": "b4f3fe3a7b73ac81b6a50351b586f273903361199a92eba631afae02ace892d7",
+          "spacingM": 256.0,
+          "waterFraction": 0.009467
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 3343024,
+          "level": 3,
+          "maximumHeightM": 280.6,
+          "minimumHeightM": 10.0,
+          "sampleCount": 33,
+          "sha256": "e85c51f1cca7c985a4da8e8cafae9eec0e721e3cc6c19b85052f995e950de8ca",
+          "spacingM": 512.0,
+          "waterFraction": 0.009183
+        }
+      ],
+      "northIndex": 2
+    },
+    {
+      "boundsLocalM": [
+        -16384.0,
+        -32768.0,
+        0.0,
+        -16384.0
+      ],
+      "eastIndex": 3,
+      "id": "e03-n02",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 3345216,
+          "level": 0,
+          "maximumHeightM": 594.6,
+          "minimumHeightM": 8.9,
+          "sampleCount": 257,
+          "sha256": "a92d2df5a0a4ca20e021e71b220c4e840de6a1235d2565c8b040c57e639a9354",
+          "spacingM": 64.0,
+          "waterFraction": 0.029342
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 3477328,
+          "level": 1,
+          "maximumHeightM": 594.6,
+          "minimumHeightM": 9.4,
+          "sampleCount": 129,
+          "sha256": "817bafc730b282ba485606cc76bdee42c78fd9c624d61b54f13134deb802bfea",
+          "spacingM": 128.0,
+          "waterFraction": 0.029806
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 3510624,
+          "level": 2,
+          "maximumHeightM": 586.2,
+          "minimumHeightM": 9.4,
+          "sampleCount": 65,
+          "sha256": "cefc4786c982c087fb99f94116469861aedcc14df9da4fd45855238e2bc9df9a",
+          "spacingM": 256.0,
+          "waterFraction": 0.030533
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 3519088,
+          "level": 3,
+          "maximumHeightM": 586.2,
+          "minimumHeightM": 11.8,
+          "sampleCount": 33,
+          "sha256": "273c3447e172cfc12eb293296b579d527680a205bf2ecc2d7196164b1a5baf59",
+          "spacingM": 512.0,
+          "waterFraction": 0.030303
+        }
+      ],
+      "northIndex": 2
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        -32768.0,
+        16384.0,
+        -16384.0
+      ],
+      "eastIndex": 4,
+      "id": "e04-n02",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 3521280,
+          "level": 0,
+          "maximumHeightM": 726.3,
+          "minimumHeightM": 33.9,
+          "sampleCount": 257,
+          "sha256": "70dd67356ff036524bf0017803fba5d8312f0075242822d1b924635e2ac166d6",
+          "spacingM": 64.0,
+          "waterFraction": 0.011703
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 3653392,
+          "level": 1,
+          "maximumHeightM": 725.0,
+          "minimumHeightM": 33.9,
+          "sampleCount": 129,
+          "sha256": "a801321bcfc7a19e22e2704acc80610159b5c9f33ec5cfb66a6a77c8e2c51470",
+          "spacingM": 128.0,
+          "waterFraction": 0.011538
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 3686688,
+          "level": 2,
+          "maximumHeightM": 725.0,
+          "minimumHeightM": 34.2,
+          "sampleCount": 65,
+          "sha256": "9251921587d52d3ccf7149196f105c613af3616ba4767319550049f7041fdaa4",
+          "spacingM": 256.0,
+          "waterFraction": 0.012308
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 3695152,
+          "level": 3,
+          "maximumHeightM": 696.7,
+          "minimumHeightM": 34.8,
+          "sampleCount": 33,
+          "sha256": "ec26f3d64f1b53905b29fa87a08b4f55562fc042a0556089f35a8ca3b59b1cfd",
+          "spacingM": 512.0,
+          "waterFraction": 0.013774
+        }
+      ],
+      "northIndex": 2
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        -32768.0,
+        32768.0,
+        -16384.0
+      ],
+      "eastIndex": 5,
+      "id": "e05-n02",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 3697344,
+          "level": 0,
+          "maximumHeightM": 1155.6,
+          "minimumHeightM": 115.5,
+          "sampleCount": 257,
+          "sha256": "eda412626a101de046e3980c0fb932cc417db459beb4c09c103469c2910e6b18",
+          "spacingM": 64.0,
+          "waterFraction": 0.001877
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 3829456,
+          "level": 1,
+          "maximumHeightM": 1148.0,
+          "minimumHeightM": 115.5,
+          "sampleCount": 129,
+          "sha256": "b36bdced4c6e5f758c214ec121e7b3439d682e4808bdd1cb2eb22a5b5efa5675",
+          "spacingM": 128.0,
+          "waterFraction": 0.001983
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 3862752,
+          "level": 2,
+          "maximumHeightM": 1129.4,
+          "minimumHeightM": 115.5,
+          "sampleCount": 65,
+          "sha256": "a7f0fd62c13188b1842eabfa73671fa2b6000dbaad66dc2d05323f3d82b00777",
+          "spacingM": 256.0,
+          "waterFraction": 0.001657
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 3871216,
+          "level": 3,
+          "maximumHeightM": 1103.0,
+          "minimumHeightM": 115.5,
+          "sampleCount": 33,
+          "sha256": "0ee828abf0aadd82084970be3dd35e00603c5f4b56d8fc4856bf9ce392c0c8a9",
+          "spacingM": 512.0,
+          "waterFraction": 0.000918
+        }
+      ],
+      "northIndex": 2
+    },
+    {
+      "boundsLocalM": [
+        32768.0,
+        -32768.0,
+        49152.0,
+        -16384.0
+      ],
+      "eastIndex": 6,
+      "id": "e06-n02",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 3873408,
+          "level": 0,
+          "maximumHeightM": 1280.0,
+          "minimumHeightM": 100.9,
+          "sampleCount": 257,
+          "sha256": "bf4149ef048f799924527dfa76c204d4b0c3a09a4608f445ad9815294f9465d3",
+          "spacingM": 64.0,
+          "waterFraction": 0.026389
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 4005520,
+          "level": 1,
+          "maximumHeightM": 1280.0,
+          "minimumHeightM": 101.6,
+          "sampleCount": 129,
+          "sha256": "1e21fb290ad387c71686312f62536d3539dcc7298813b496af436e1101345f66",
+          "spacingM": 128.0,
+          "waterFraction": 0.026681
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 4038816,
+          "level": 2,
+          "maximumHeightM": 1280.0,
+          "minimumHeightM": 102.0,
+          "sampleCount": 65,
+          "sha256": "46f678b8409d329a06a9f680255d61054533292c7ae636d87a0ed1dd0a7c5435",
+          "spacingM": 256.0,
+          "waterFraction": 0.028166
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 4047280,
+          "level": 3,
+          "maximumHeightM": 1274.6,
+          "minimumHeightM": 103.4,
+          "sampleCount": 33,
+          "sha256": "ef806b8f1b020122a7e47cf83b7d88edcbdea2f468b7a7d61a5731dbc5379bfd",
+          "spacingM": 512.0,
+          "waterFraction": 0.029385
+        }
+      ],
+      "northIndex": 2
+    },
+    {
+      "boundsLocalM": [
+        49152.0,
+        -32768.0,
+        65536.0,
+        -16384.0
+      ],
+      "eastIndex": 7,
+      "id": "e07-n02",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 4049472,
+          "level": 0,
+          "maximumHeightM": 1145.1,
+          "minimumHeightM": 102.3,
+          "sampleCount": 257,
+          "sha256": "496739b950c03cc7ed9ba62eccb88346f736db910bc82323f4cdd6aeb300b8f6",
+          "spacingM": 64.0,
+          "waterFraction": 0.07823
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 4181584,
+          "level": 1,
+          "maximumHeightM": 1125.4,
+          "minimumHeightM": 102.3,
+          "sampleCount": 129,
+          "sha256": "aaa405c2bde10afffffa1ee93e3768d47179e5421b60d521fb5dae82500aa3aa",
+          "spacingM": 128.0,
+          "waterFraction": 0.07818
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 4214880,
+          "level": 2,
+          "maximumHeightM": 1125.4,
+          "minimumHeightM": 102.3,
+          "sampleCount": 65,
+          "sha256": "0f70b192882962dbac0b530e9a22b9aa5300c2c3a40865fd3d9e988a415c5140",
+          "spacingM": 256.0,
+          "waterFraction": 0.076213
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 4223344,
+          "level": 3,
+          "maximumHeightM": 1116.3,
+          "minimumHeightM": 105.2,
+          "sampleCount": 33,
+          "sha256": "c99a852c62ba4a04e3db3da0ab14db7931c98d8fad3ae6b51c13485198032960",
+          "spacingM": 512.0,
+          "waterFraction": 0.078053
+        }
+      ],
+      "northIndex": 2
+    },
+    {
+      "boundsLocalM": [
+        -65536.0,
+        -16384.0,
+        -49152.0,
+        0.0
+      ],
+      "eastIndex": 0,
+      "id": "e00-n03",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 4225536,
+          "level": 0,
+          "maximumHeightM": 750.0,
+          "minimumHeightM": 12.1,
+          "sampleCount": 257,
+          "sha256": "8ea127e58391954d4ebe1d0def06a1512dc35cb35306d8df0f5689e7c5e07c32",
+          "spacingM": 64.0,
+          "waterFraction": 0.049236
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 4357648,
+          "level": 1,
+          "maximumHeightM": 750.0,
+          "minimumHeightM": 12.3,
+          "sampleCount": 129,
+          "sha256": "7ee5f005b9889468ab8c27f710fc68b92a0e0693dc532e84a09cbab10f688168",
+          "spacingM": 128.0,
+          "waterFraction": 0.048555
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 4390944,
+          "level": 2,
+          "maximumHeightM": 739.2,
+          "minimumHeightM": 12.4,
+          "sampleCount": 65,
+          "sha256": "e6d2f016b611438a800fde14428161b084b01de6344c1d0c3f5daba40002a5a3",
+          "spacingM": 256.0,
+          "waterFraction": 0.048994
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 4399408,
+          "level": 3,
+          "maximumHeightM": 702.7,
+          "minimumHeightM": 12.5,
+          "sampleCount": 33,
+          "sha256": "69e0850ff8e18cdaeea257612f07f3c2b2dc33c61feceec931ede111d538ff99",
+          "spacingM": 512.0,
+          "waterFraction": 0.049587
+        }
+      ],
+      "northIndex": 3
+    },
+    {
+      "boundsLocalM": [
+        -49152.0,
+        -16384.0,
+        -32768.0,
+        0.0
+      ],
+      "eastIndex": 1,
+      "id": "e01-n03",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 4401600,
+          "level": 0,
+          "maximumHeightM": 701.6,
+          "minimumHeightM": 43.6,
+          "sampleCount": 257,
+          "sha256": "b44ae98d4aac39ea9746368cf20a3c0782418dbd4373fd1cc3c6426e138142de",
+          "spacingM": 64.0,
+          "waterFraction": 0.003407
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 4533712,
+          "level": 1,
+          "maximumHeightM": 701.6,
+          "minimumHeightM": 44.1,
+          "sampleCount": 129,
+          "sha256": "e15fb1bda81fabca02a9b37331be05e2ede19654fae750debeedba3c9c87b6ff",
+          "spacingM": 128.0,
+          "waterFraction": 0.003365
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 4567008,
+          "level": 2,
+          "maximumHeightM": 676.0,
+          "minimumHeightM": 45.1,
+          "sampleCount": 65,
+          "sha256": "1bdc77172227bd8c767d07df4125a9ff5889cf928d778a239c6d6947ffbdd8b8",
+          "spacingM": 256.0,
+          "waterFraction": 0.002604
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 4575472,
+          "level": 3,
+          "maximumHeightM": 659.0,
+          "minimumHeightM": 46.4,
+          "sampleCount": 33,
+          "sha256": "88d61fb63107a25f884d1e71d1fb0eff4ce6865a2ea6d3b987d664e4d7ae244e",
+          "spacingM": 512.0,
+          "waterFraction": 0.003673
+        }
+      ],
+      "northIndex": 3
+    },
+    {
+      "boundsLocalM": [
+        -32768.0,
+        -16384.0,
+        -16384.0,
+        0.0
+      ],
+      "eastIndex": 2,
+      "id": "e02-n03",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 4577664,
+          "level": 0,
+          "maximumHeightM": 508.7,
+          "minimumHeightM": 32.4,
+          "sampleCount": 257,
+          "sha256": "0021c716675a4793668bcf10e6be038c8707d32a156c4dc8e4610d6205c46fd7",
+          "spacingM": 64.0,
+          "waterFraction": 0.017109
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 4709776,
+          "level": 1,
+          "maximumHeightM": 507.5,
+          "minimumHeightM": 33.2,
+          "sampleCount": 129,
+          "sha256": "b7fa833ce045e821582a78c0d4161c971ffef9b9faef1fd31e447c3864f211b0",
+          "spacingM": 128.0,
+          "waterFraction": 0.017247
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 4743072,
+          "level": 2,
+          "maximumHeightM": 496.3,
+          "minimumHeightM": 33.2,
+          "sampleCount": 65,
+          "sha256": "4399a67dc5468ef24612b07c1fe02d7adf4c26a1a154d581d13fe2ff8736b35d",
+          "spacingM": 256.0,
+          "waterFraction": 0.015621
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 4751536,
+          "level": 3,
+          "maximumHeightM": 468.8,
+          "minimumHeightM": 34.7,
+          "sampleCount": 33,
+          "sha256": "209e395461da082a9700e145d67986b075c126362aed1db7e56c47bf3f059374",
+          "spacingM": 512.0,
+          "waterFraction": 0.015611
+        }
+      ],
+      "northIndex": 3
+    },
+    {
+      "boundsLocalM": [
+        -16384.0,
+        -16384.0,
+        0.0,
+        0.0
+      ],
+      "eastIndex": 3,
+      "id": "e03-n03",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 4753728,
+          "level": 0,
+          "maximumHeightM": 653.6,
+          "minimumHeightM": 29.0,
+          "sampleCount": 257,
+          "sha256": "98e9402ebd88e9eee6b547419265c70311b5700cc24ff1e1e4028f45f7943804",
+          "spacingM": 64.0,
+          "waterFraction": 0.002634
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 4885840,
+          "level": 1,
+          "maximumHeightM": 633.5,
+          "minimumHeightM": 29.0,
+          "sampleCount": 129,
+          "sha256": "0ec6723dcfcafcaf337988f2f7ebadf4c7f0d127d12e25cf9db901d79c27a90d",
+          "spacingM": 128.0,
+          "waterFraction": 0.002764
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 4919136,
+          "level": 2,
+          "maximumHeightM": 625.2,
+          "minimumHeightM": 29.1,
+          "sampleCount": 65,
+          "sha256": "1faf55704843a93d289fda3c9d5d87e59cf8844304a2ff91c1897c32c85b6f6e",
+          "spacingM": 256.0,
+          "waterFraction": 0.003314
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 4927600,
+          "level": 3,
+          "maximumHeightM": 625.2,
+          "minimumHeightM": 29.1,
+          "sampleCount": 33,
+          "sha256": "95193b27ce76b3881f3c316222e29d6546dd05748217e111203542369b28f035",
+          "spacingM": 512.0,
+          "waterFraction": 0.002755
+        }
+      ],
+      "northIndex": 3
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        -16384.0,
+        16384.0,
+        0.0
+      ],
+      "eastIndex": 4,
+      "id": "e04-n03",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 4929792,
+          "level": 0,
+          "maximumHeightM": 714.8,
+          "minimumHeightM": 38.1,
+          "sampleCount": 257,
+          "sha256": "d9a4f4388e17e8051935fb2bd324ab8c1023225d4e720f60923288d957417010",
+          "spacingM": 64.0,
+          "waterFraction": 0.024664
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 5061904,
+          "level": 1,
+          "maximumHeightM": 699.7,
+          "minimumHeightM": 38.1,
+          "sampleCount": 129,
+          "sha256": "774afbd521a02b6f9004e049b9923f0d7199be1b78e4c6350d34f6ad498082c6",
+          "spacingM": 128.0,
+          "waterFraction": 0.024938
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 5095200,
+          "level": 2,
+          "maximumHeightM": 687.1,
+          "minimumHeightM": 38.1,
+          "sampleCount": 65,
+          "sha256": "7d1247e0d1fa9c4e4eab06d21c0a8884e1985d12c28785a23e6d38d4076e7fa0",
+          "spacingM": 256.0,
+          "waterFraction": 0.025562
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 5103664,
+          "level": 3,
+          "maximumHeightM": 628.7,
+          "minimumHeightM": 38.1,
+          "sampleCount": 33,
+          "sha256": "eb9edbd94539632e6a8c7568811c3c998aaeecb57bbe6dfe6d646aba336b7f71",
+          "spacingM": 512.0,
+          "waterFraction": 0.02663
+        }
+      ],
+      "northIndex": 3
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        -16384.0,
+        32768.0,
+        0.0
+      ],
+      "eastIndex": 5,
+      "id": "e05-n03",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 5105856,
+          "level": 0,
+          "maximumHeightM": 1047.7,
+          "minimumHeightM": 176.5,
+          "sampleCount": 257,
+          "sha256": "357aa2c50b146285c6afc3b7b8792715d6fe655073606c7be5f2d3f439ab3ada",
+          "spacingM": 64.0,
+          "waterFraction": 0.007555
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 5237968,
+          "level": 1,
+          "maximumHeightM": 1039.6,
+          "minimumHeightM": 176.5,
+          "sampleCount": 129,
+          "sha256": "1cc7099e9886466afba8ae03cc60c54f64bb51c76782d9bd171c388b28ae4fbc",
+          "spacingM": 128.0,
+          "waterFraction": 0.007211
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 5271264,
+          "level": 2,
+          "maximumHeightM": 1039.6,
+          "minimumHeightM": 181.2,
+          "sampleCount": 65,
+          "sha256": "1a6b5aed4ae19062701cc3985060685510fe533d8fcb7909df382d2de216fe09",
+          "spacingM": 256.0,
+          "waterFraction": 0.006627
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 5279728,
+          "level": 3,
+          "maximumHeightM": 1039.6,
+          "minimumHeightM": 181.4,
+          "sampleCount": 33,
+          "sha256": "8ba379a3d61c0a1e121606fa43f90641c4afeb5d78130eb6c0e49e0a26a1494d",
+          "spacingM": 512.0,
+          "waterFraction": 0.002755
+        }
+      ],
+      "northIndex": 3
+    },
+    {
+      "boundsLocalM": [
+        32768.0,
+        -16384.0,
+        49152.0,
+        0.0
+      ],
+      "eastIndex": 6,
+      "id": "e06-n03",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 5281920,
+          "level": 0,
+          "maximumHeightM": 1166.1,
+          "minimumHeightM": 163.4,
+          "sampleCount": 257,
+          "sha256": "2f01b72fcc785deb5b4a2c91219d44aac114486b87c96d94877d77a2806606bf",
+          "spacingM": 64.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 5414032,
+          "level": 1,
+          "maximumHeightM": 1163.6,
+          "minimumHeightM": 163.6,
+          "sampleCount": 129,
+          "sha256": "211a16461f6f12fd5b4824c8835fe9e4e64f7cba99e2901b4ade5e0e3ac8264b",
+          "spacingM": 128.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 5447328,
+          "level": 2,
+          "maximumHeightM": 1135.0,
+          "minimumHeightM": 165.6,
+          "sampleCount": 65,
+          "sha256": "46174ab5ac3ab6c4c16102e851237242991fce6312095b67ddbe4ee6bc65148a",
+          "spacingM": 256.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 5455792,
+          "level": 3,
+          "maximumHeightM": 1115.4,
+          "minimumHeightM": 170.9,
+          "sampleCount": 33,
+          "sha256": "f9d28ea1d76f6c2bc0436f023803f55c1f837b20783f9dc6a8ec48ff5f9751f1",
+          "spacingM": 512.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 3
+    },
+    {
+      "boundsLocalM": [
+        49152.0,
+        -16384.0,
+        65536.0,
+        0.0
+      ],
+      "eastIndex": 7,
+      "id": "e07-n03",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 5457984,
+          "level": 0,
+          "maximumHeightM": 1181.5,
+          "minimumHeightM": 164.8,
+          "sampleCount": 257,
+          "sha256": "11231a61f875e37c7f8eb2a6dda85f64773c3cf6169e48b2c1b450a2bd771d97",
+          "spacingM": 64.0,
+          "waterFraction": 0.017911
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 5590096,
+          "level": 1,
+          "maximumHeightM": 1173.1,
+          "minimumHeightM": 171.1,
+          "sampleCount": 129,
+          "sha256": "971e2d3cec8c56aed1bbdddd64baa6e9ae7953c1f9589bb18ec966883bc22130",
+          "spacingM": 128.0,
+          "waterFraction": 0.017968
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 5623392,
+          "level": 2,
+          "maximumHeightM": 1173.1,
+          "minimumHeightM": 171.9,
+          "sampleCount": 65,
+          "sha256": "05d39e090d00d71720ecb42440924f2fa85010f7339e1c180eb686305b1ff799",
+          "spacingM": 256.0,
+          "waterFraction": 0.017988
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 5631856,
+          "level": 3,
+          "maximumHeightM": 1165.1,
+          "minimumHeightM": 173.3,
+          "sampleCount": 33,
+          "sha256": "77be11668d0a17cff63e6f3c11778d0a374d9d4006aa36f5998f4438bc4a5886",
+          "spacingM": 512.0,
+          "waterFraction": 0.019284
+        }
+      ],
+      "northIndex": 3
+    },
+    {
+      "boundsLocalM": [
+        -65536.0,
+        0.0,
+        -49152.0,
+        16384.0
+      ],
+      "eastIndex": 0,
+      "id": "e00-n04",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 5634048,
+          "level": 0,
+          "maximumHeightM": 448.5,
+          "minimumHeightM": 13.0,
+          "sampleCount": 257,
+          "sha256": "d16c0052e512945a147edeaf2c31fa8961afff4f90108c17070fa70291fc8c53",
+          "spacingM": 64.0,
+          "waterFraction": 0.02536
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 5766160,
+          "level": 1,
+          "maximumHeightM": 442.1,
+          "minimumHeightM": 13.3,
+          "sampleCount": 129,
+          "sha256": "8948661ef44e9950246d1c16f8b21e9da876c7c42715d0b07cce3735d4d43c74",
+          "spacingM": 128.0,
+          "waterFraction": 0.024758
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 5799456,
+          "level": 2,
+          "maximumHeightM": 409.9,
+          "minimumHeightM": 13.6,
+          "sampleCount": 65,
+          "sha256": "a97b2f0dd496baf05f0f939373483cfecfeb4e7fca4bd7bd13ee81199cbf9ef8",
+          "spacingM": 256.0,
+          "waterFraction": 0.026036
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 5807920,
+          "level": 3,
+          "maximumHeightM": 409.9,
+          "minimumHeightM": 19.8,
+          "sampleCount": 33,
+          "sha256": "4a49fdca48bc72c1fa00cbd4077aeb7f947ae4efc5df1e44087cf05b203a1250",
+          "spacingM": 512.0,
+          "waterFraction": 0.022039
+        }
+      ],
+      "northIndex": 4
+    },
+    {
+      "boundsLocalM": [
+        -49152.0,
+        0.0,
+        -32768.0,
+        16384.0
+      ],
+      "eastIndex": 1,
+      "id": "e01-n04",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 5810112,
+          "level": 0,
+          "maximumHeightM": 703.7,
+          "minimumHeightM": 32.3,
+          "sampleCount": 257,
+          "sha256": "7caebd8b98e3d831cd992f54187fab9c7b2a4258a5026241b22706e2b9601baa",
+          "spacingM": 64.0,
+          "waterFraction": 0.009508
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 5942224,
+          "level": 1,
+          "maximumHeightM": 699.7,
+          "minimumHeightM": 33.6,
+          "sampleCount": 129,
+          "sha256": "e6ac838d49b1f3f687e110f55a0b5a3ec401aac3f98670b0e57e9130ebcd277b",
+          "spacingM": 128.0,
+          "waterFraction": 0.009495
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 5975520,
+          "level": 2,
+          "maximumHeightM": 697.0,
+          "minimumHeightM": 35.8,
+          "sampleCount": 65,
+          "sha256": "e4af2d29b4a53abcf88c92f5d4993f012275ebb451cc9285008be5e1ee3fc4b6",
+          "spacingM": 256.0,
+          "waterFraction": 0.008994
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 5983984,
+          "level": 3,
+          "maximumHeightM": 653.9,
+          "minimumHeightM": 36.1,
+          "sampleCount": 33,
+          "sha256": "24f67a4a583cdf2d9f85d65712f8502c2ab2dfc050d5f54ea13bbf88bd32cd35",
+          "spacingM": 512.0,
+          "waterFraction": 0.006428
+        }
+      ],
+      "northIndex": 4
+    },
+    {
+      "boundsLocalM": [
+        -32768.0,
+        0.0,
+        -16384.0,
+        16384.0
+      ],
+      "eastIndex": 2,
+      "id": "e02-n04",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 5986176,
+          "level": 0,
+          "maximumHeightM": 791.3,
+          "minimumHeightM": 50.9,
+          "sampleCount": 257,
+          "sha256": "5885e76cb5bf206d2b459c7d87a2ea188481d9869e431a31ed4c7a2c8b90e58a",
+          "spacingM": 64.0,
+          "waterFraction": 0.069736
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 6118288,
+          "level": 1,
+          "maximumHeightM": 786.7,
+          "minimumHeightM": 51.8,
+          "sampleCount": 129,
+          "sha256": "297cf990ae1bc0b1da41213957f3cbff62c7e21176ee572afb4eae829043e36d",
+          "spacingM": 128.0,
+          "waterFraction": 0.069167
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 6151584,
+          "level": 2,
+          "maximumHeightM": 733.8,
+          "minimumHeightM": 51.8,
+          "sampleCount": 65,
+          "sha256": "77a4d0cadaf22926bc02c657d1053abc850880b5975a3fd319af18fc4a0cd82c",
+          "spacingM": 256.0,
+          "waterFraction": 0.070296
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 6160048,
+          "level": 3,
+          "maximumHeightM": 733.2,
+          "minimumHeightM": 55.9,
+          "sampleCount": 33,
+          "sha256": "5ae9e0c0454c414d542a042005d615520779b9c5b08b490db3f49ebd2cd4df74",
+          "spacingM": 512.0,
+          "waterFraction": 0.066116
+        }
+      ],
+      "northIndex": 4
+    },
+    {
+      "boundsLocalM": [
+        -16384.0,
+        0.0,
+        0.0,
+        16384.0
+      ],
+      "eastIndex": 3,
+      "id": "e03-n04",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 6162240,
+          "level": 0,
+          "maximumHeightM": 753.5,
+          "minimumHeightM": 70.0,
+          "sampleCount": 257,
+          "sha256": "d2a6a6e97db418bbf038f4614ff7d953088c0be955603bdae7ad17973fc2dd4e",
+          "spacingM": 64.0,
+          "waterFraction": 0.009114
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 6294352,
+          "level": 1,
+          "maximumHeightM": 743.0,
+          "minimumHeightM": 70.0,
+          "sampleCount": 129,
+          "sha256": "14612a591521ad0a6ab7648436de13ed74ad090dbc845569275c805607271bf2",
+          "spacingM": 128.0,
+          "waterFraction": 0.009314
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 6327648,
+          "level": 2,
+          "maximumHeightM": 724.9,
+          "minimumHeightM": 70.0,
+          "sampleCount": 65,
+          "sha256": "3495a09e4888f14604b7bdf774bb3cd063615f7a800abfcfbf362df8404d6496",
+          "spacingM": 256.0,
+          "waterFraction": 0.008757
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 6336112,
+          "level": 3,
+          "maximumHeightM": 663.5,
+          "minimumHeightM": 70.0,
+          "sampleCount": 33,
+          "sha256": "2139104e7936ce07fd1c24b61912db5cd66fdbf68a29db1ca7a051fc24785f69",
+          "spacingM": 512.0,
+          "waterFraction": 0.010101
+        }
+      ],
+      "northIndex": 4
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        0.0,
+        16384.0,
+        16384.0
+      ],
+      "eastIndex": 4,
+      "id": "e04-n04",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 6338304,
+          "level": 0,
+          "maximumHeightM": 663.5,
+          "minimumHeightM": 84.6,
+          "sampleCount": 257,
+          "sha256": "78d816702f9bbe49e2a0d315546e42edd20e39cb0b4d52ac72ae810cbdede973",
+          "spacingM": 64.0,
+          "waterFraction": 0.036352
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 6470416,
+          "level": 1,
+          "maximumHeightM": 663.5,
+          "minimumHeightM": 84.7,
+          "sampleCount": 129,
+          "sha256": "26e6317aac5f374bfdf2e44aa0647c717048fcb4e1de3385c33d74176d6c5d02",
+          "spacingM": 128.0,
+          "waterFraction": 0.036296
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 6503712,
+          "level": 2,
+          "maximumHeightM": 663.5,
+          "minimumHeightM": 84.7,
+          "sampleCount": 65,
+          "sha256": "2195c96385d6afdc84b5a567980f5f4c8389a98d123c1b0023a52d6742800d31",
+          "spacingM": 256.0,
+          "waterFraction": 0.03503
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 6512176,
+          "level": 3,
+          "maximumHeightM": 663.5,
+          "minimumHeightM": 85.0,
+          "sampleCount": 33,
+          "sha256": "ad59bb1960adfc8f2bcc26e9e53980a5346f8159c612310a4e9a58332e022d73",
+          "spacingM": 512.0,
+          "waterFraction": 0.035813
+        }
+      ],
+      "northIndex": 4
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        0.0,
+        32768.0,
+        16384.0
+      ],
+      "eastIndex": 5,
+      "id": "e05-n04",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 6514368,
+          "level": 0,
+          "maximumHeightM": 1042.3,
+          "minimumHeightM": 100.0,
+          "sampleCount": 257,
+          "sha256": "725cb69b9abe69b14a9429c0c91a59ec2a30e5d650d0027a68f8282dc541ef1d",
+          "spacingM": 64.0,
+          "waterFraction": 0.004012
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 6646480,
+          "level": 1,
+          "maximumHeightM": 1032.2,
+          "minimumHeightM": 100.0,
+          "sampleCount": 129,
+          "sha256": "3df129f0420dde68a643d2514e9718df90984d05f358831e25bdce9709fd8cdf",
+          "spacingM": 128.0,
+          "waterFraction": 0.004026
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 6679776,
+          "level": 2,
+          "maximumHeightM": 999.2,
+          "minimumHeightM": 100.0,
+          "sampleCount": 65,
+          "sha256": "a52d1df78e181f7d87d359a1fefd61ae0ef604f0074f9db53857d88df137ea1c",
+          "spacingM": 256.0,
+          "waterFraction": 0.00497
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 6688240,
+          "level": 3,
+          "maximumHeightM": 999.2,
+          "minimumHeightM": 100.0,
+          "sampleCount": 33,
+          "sha256": "8acf7ccf67066c1eace2ad46cb433c73aba80e65dec5edcdd1c98db965f9935a",
+          "spacingM": 512.0,
+          "waterFraction": 0.002755
+        }
+      ],
+      "northIndex": 4
+    },
+    {
+      "boundsLocalM": [
+        32768.0,
+        0.0,
+        49152.0,
+        16384.0
+      ],
+      "eastIndex": 6,
+      "id": "e06-n04",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 6690432,
+          "level": 0,
+          "maximumHeightM": 811.9,
+          "minimumHeightM": 200.2,
+          "sampleCount": 257,
+          "sha256": "ea63317fbbc91de83000219640773982cf7df3bf8fc04c41d0998993f9753cea",
+          "spacingM": 64.0,
+          "waterFraction": 0.000348
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 6822544,
+          "level": 1,
+          "maximumHeightM": 811.4,
+          "minimumHeightM": 200.2,
+          "sampleCount": 129,
+          "sha256": "fbdc7e398b469bc533c187387d65462115197a6cdcc2601fba7f24f7918b99d9",
+          "spacingM": 128.0,
+          "waterFraction": 0.00024
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 6855840,
+          "level": 2,
+          "maximumHeightM": 797.6,
+          "minimumHeightM": 200.2,
+          "sampleCount": 65,
+          "sha256": "c752b63fa4fbd0889d14101e32a08468bb8e1853ad195da472b70457367ecd96",
+          "spacingM": 256.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 6864304,
+          "level": 3,
+          "maximumHeightM": 773.6,
+          "minimumHeightM": 200.2,
+          "sampleCount": 33,
+          "sha256": "537c137ed216af89872b0c63be3e41585edff7d3acc4f698776a26d6f6e213df",
+          "spacingM": 512.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 4
+    },
+    {
+      "boundsLocalM": [
+        49152.0,
+        0.0,
+        65536.0,
+        16384.0
+      ],
+      "eastIndex": 7,
+      "id": "e07-n04",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 6866496,
+          "level": 0,
+          "maximumHeightM": 1111.0,
+          "minimumHeightM": 169.6,
+          "sampleCount": 257,
+          "sha256": "59361f41bdfb4445be55c12a0cb91ee563c86425923c8f53a6864721be979030",
+          "spacingM": 64.0,
+          "waterFraction": 0.100138
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 6998608,
+          "level": 1,
+          "maximumHeightM": 1107.5,
+          "minimumHeightM": 169.6,
+          "sampleCount": 129,
+          "sha256": "f204b32adc25d87959fb0381675adf435af6775489544eda9fac45a33979b241",
+          "spacingM": 128.0,
+          "waterFraction": 0.100234
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 7031904,
+          "level": 2,
+          "maximumHeightM": 1107.5,
+          "minimumHeightM": 169.6,
+          "sampleCount": 65,
+          "sha256": "55eb8812c1e3a73156163795f624013511fe5d2abf5e28a16d15ab9bdb474330",
+          "spacingM": 256.0,
+          "waterFraction": 0.098935
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 7040368,
+          "level": 3,
+          "maximumHeightM": 1103.9,
+          "minimumHeightM": 173.3,
+          "sampleCount": 33,
+          "sha256": "22d4bbea95449a3d3683b2a9f0b6087e676ae82fe6e5bb95cdfa523d6cd5d0df",
+          "spacingM": 512.0,
+          "waterFraction": 0.102847
+        }
+      ],
+      "northIndex": 4
+    },
+    {
+      "boundsLocalM": [
+        -65536.0,
+        16384.0,
+        -49152.0,
+        32768.0
+      ],
+      "eastIndex": 0,
+      "id": "e00-n05",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 7042560,
+          "level": 0,
+          "maximumHeightM": 564.1,
+          "minimumHeightM": 32.7,
+          "sampleCount": 257,
+          "sha256": "e070f99e14522a68eb80ac361b87d01967ce8bdfd49421731fc5347a20dccd74",
+          "spacingM": 64.0,
+          "waterFraction": 0.01458
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 7174672,
+          "level": 1,
+          "maximumHeightM": 564.1,
+          "minimumHeightM": 33.1,
+          "sampleCount": 129,
+          "sha256": "2e48ad706e4be71ffff0dc8f697096e89bef4b8648f8b4fb506ee5af1cc48d27",
+          "spacingM": 128.0,
+          "waterFraction": 0.013881
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 7207968,
+          "level": 2,
+          "maximumHeightM": 556.0,
+          "minimumHeightM": 33.1,
+          "sampleCount": 65,
+          "sha256": "9c1f2dd8c8f1836702ee2342da065968f2180f22e808b1ec6e2c1ee7f5adcb93",
+          "spacingM": 256.0,
+          "waterFraction": 0.013728
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 7216432,
+          "level": 3,
+          "maximumHeightM": 520.3,
+          "minimumHeightM": 33.1,
+          "sampleCount": 33,
+          "sha256": "7077cebfe1b95779cb8bd148c87e39ae046d4bfdea92019afde4cf939d804ebf",
+          "spacingM": 512.0,
+          "waterFraction": 0.010101
+        }
+      ],
+      "northIndex": 5
+    },
+    {
+      "boundsLocalM": [
+        -49152.0,
+        16384.0,
+        -32768.0,
+        32768.0
+      ],
+      "eastIndex": 1,
+      "id": "e01-n05",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 7218624,
+          "level": 0,
+          "maximumHeightM": 771.2,
+          "minimumHeightM": 64.4,
+          "sampleCount": 257,
+          "sha256": "d0628511da3352f41512c29ef91c01261338c0b13d550d003642384a7b6b8e25",
+          "spacingM": 64.0,
+          "waterFraction": 0.002241
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 7350736,
+          "level": 1,
+          "maximumHeightM": 771.2,
+          "minimumHeightM": 66.1,
+          "sampleCount": 129,
+          "sha256": "305c0da17c6eda29578f40d130f47357fb75d37894587506b2c5e0bc05f8d480",
+          "spacingM": 128.0,
+          "waterFraction": 0.002043
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 7384032,
+          "level": 2,
+          "maximumHeightM": 771.2,
+          "minimumHeightM": 68.5,
+          "sampleCount": 65,
+          "sha256": "f1d7018062f11ed6132d4a34213d7cbe64462eb444b0f8c4b62fa083395d7316",
+          "spacingM": 256.0,
+          "waterFraction": 0.001657
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 7392496,
+          "level": 3,
+          "maximumHeightM": 721.6,
+          "minimumHeightM": 68.5,
+          "sampleCount": 33,
+          "sha256": "76fd6f5c7c348ca2ed57bd825586c11638366bc81c7a7f3e743a8d29069f6402",
+          "spacingM": 512.0,
+          "waterFraction": 0.003673
+        }
+      ],
+      "northIndex": 5
+    },
+    {
+      "boundsLocalM": [
+        -32768.0,
+        16384.0,
+        -16384.0,
+        32768.0
+      ],
+      "eastIndex": 2,
+      "id": "e02-n05",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 7394688,
+          "level": 0,
+          "maximumHeightM": 744.7,
+          "minimumHeightM": 102.1,
+          "sampleCount": 257,
+          "sha256": "d2b4b9185afc8a84caa12bea6cd33ac6771e51db68bef6daa1371c55050aec84",
+          "spacingM": 64.0,
+          "waterFraction": 0.029872
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 7526800,
+          "level": 1,
+          "maximumHeightM": 744.1,
+          "minimumHeightM": 103.0,
+          "sampleCount": 129,
+          "sha256": "d0a8f1b32ee8ddf0c5a0756aad015d5ddc33a8082500f13418e0063927438dbf",
+          "spacingM": 128.0,
+          "waterFraction": 0.029986
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 7560096,
+          "level": 2,
+          "maximumHeightM": 728.1,
+          "minimumHeightM": 106.4,
+          "sampleCount": 65,
+          "sha256": "6b9745456c59570ef7bbb38cac9de3a880cc2f76327ea628b56728e8086230c2",
+          "spacingM": 256.0,
+          "waterFraction": 0.030533
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 7568560,
+          "level": 3,
+          "maximumHeightM": 707.6,
+          "minimumHeightM": 106.7,
+          "sampleCount": 33,
+          "sha256": "abc68199eade323b138ab8540c298d706839533794b32b0eff05832fe04238ac",
+          "spacingM": 512.0,
+          "waterFraction": 0.027548
+        }
+      ],
+      "northIndex": 5
+    },
+    {
+      "boundsLocalM": [
+        -16384.0,
+        16384.0,
+        0.0,
+        32768.0
+      ],
+      "eastIndex": 3,
+      "id": "e03-n05",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 7570752,
+          "level": 0,
+          "maximumHeightM": 744.2,
+          "minimumHeightM": 124.7,
+          "sampleCount": 257,
+          "sha256": "3f125aaae04e899792f9059416664d1b395db23cf4e247edbd9cd145fa125625",
+          "spacingM": 64.0,
+          "waterFraction": 0.000908
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 7702864,
+          "level": 1,
+          "maximumHeightM": 738.0,
+          "minimumHeightM": 124.8,
+          "sampleCount": 129,
+          "sha256": "36a6d22328f169c2893f09444d8f72cff05a44f5a7303d4020d859151aae865b",
+          "spacingM": 128.0,
+          "waterFraction": 0.001202
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 7736160,
+          "level": 2,
+          "maximumHeightM": 726.5,
+          "minimumHeightM": 124.8,
+          "sampleCount": 65,
+          "sha256": "41945369383f9f0e34bbd6debe2a017c4095b0b9bc6759949de1a6eb87a268b0",
+          "spacingM": 256.0,
+          "waterFraction": 0.00142
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 7744624,
+          "level": 3,
+          "maximumHeightM": 680.9,
+          "minimumHeightM": 124.8,
+          "sampleCount": 33,
+          "sha256": "3bf0e66025583b1a3ee2d23316eeaedb219909e47bd33ecbda9b540f06aa1829",
+          "spacingM": 512.0,
+          "waterFraction": 0.001837
+        }
+      ],
+      "northIndex": 5
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        16384.0,
+        16384.0,
+        32768.0
+      ],
+      "eastIndex": 4,
+      "id": "e04-n05",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 7746816,
+          "level": 0,
+          "maximumHeightM": 920.5,
+          "minimumHeightM": 169.9,
+          "sampleCount": 257,
+          "sha256": "365a872ab272e882b5bb31805d891904ef0490e744359be73e42dbf9d2b3546c",
+          "spacingM": 64.0,
+          "waterFraction": 0.007994
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 7878928,
+          "level": 1,
+          "maximumHeightM": 902.0,
+          "minimumHeightM": 170.5,
+          "sampleCount": 129,
+          "sha256": "bfc2ea7ac4029814b6da154a8a938efee241e7eff771036c12276ba29f456257",
+          "spacingM": 128.0,
+          "waterFraction": 0.008173
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 7912224,
+          "level": 2,
+          "maximumHeightM": 885.8,
+          "minimumHeightM": 170.6,
+          "sampleCount": 65,
+          "sha256": "25e230fa886e3c39cf1aad13906cfd964a050ddd876c4de93a7c5c82400f8e9e",
+          "spacingM": 256.0,
+          "waterFraction": 0.008757
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 7920688,
+          "level": 3,
+          "maximumHeightM": 869.6,
+          "minimumHeightM": 175.6,
+          "sampleCount": 33,
+          "sha256": "c6987924fef9ed54541ea6c80531f9b654af1e8e013245615085689509edf5b3",
+          "spacingM": 512.0,
+          "waterFraction": 0.008264
+        }
+      ],
+      "northIndex": 5
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        16384.0,
+        32768.0,
+        32768.0
+      ],
+      "eastIndex": 5,
+      "id": "e05-n05",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 7922880,
+          "level": 0,
+          "maximumHeightM": 1023.3,
+          "minimumHeightM": 138.1,
+          "sampleCount": 257,
+          "sha256": "926415cca753a35867f144efa3e5f062594337ae3540632bfe47ed747ba40559",
+          "spacingM": 64.0,
+          "waterFraction": 0.004164
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 8054992,
+          "level": 1,
+          "maximumHeightM": 1023.3,
+          "minimumHeightM": 138.1,
+          "sampleCount": 129,
+          "sha256": "37315566389e11a6dd418d8042a9003a52e4634cb29d4c539b73d2e0927fd52d",
+          "spacingM": 128.0,
+          "waterFraction": 0.003966
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 8088288,
+          "level": 2,
+          "maximumHeightM": 978.2,
+          "minimumHeightM": 138.1,
+          "sampleCount": 65,
+          "sha256": "7506e563114227c4ae2d71a2786f0f3e726c8691f9a2080c28ff55beeb53885e",
+          "spacingM": 256.0,
+          "waterFraction": 0.003787
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 8096752,
+          "level": 3,
+          "maximumHeightM": 958.2,
+          "minimumHeightM": 138.1,
+          "sampleCount": 33,
+          "sha256": "f52f510b3d77d795989a1cf0229ba77e053bb02859b15c34aa63b09be1fc7bf2",
+          "spacingM": 512.0,
+          "waterFraction": 0.003673
+        }
+      ],
+      "northIndex": 5
+    },
+    {
+      "boundsLocalM": [
+        32768.0,
+        16384.0,
+        49152.0,
+        32768.0
+      ],
+      "eastIndex": 6,
+      "id": "e06-n05",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 8098944,
+          "level": 0,
+          "maximumHeightM": 1022.8,
+          "minimumHeightM": 229.3,
+          "sampleCount": 257,
+          "sha256": "849f8b9350a13754ace22789bac7b2d5ef8231d7dc1c974c6cc3e5d933f589e6",
+          "spacingM": 64.0,
+          "waterFraction": 0.022271
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 8231056,
+          "level": 1,
+          "maximumHeightM": 1003.5,
+          "minimumHeightM": 229.4,
+          "sampleCount": 129,
+          "sha256": "3b56b15ee33fc6cb950fd4585a130845af44d48df6411fab97943acc503685a1",
+          "spacingM": 128.0,
+          "waterFraction": 0.022054
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 8264352,
+          "level": 2,
+          "maximumHeightM": 985.9,
+          "minimumHeightM": 229.4,
+          "sampleCount": 65,
+          "sha256": "16018799ac7865bae26f9911748993c0876f1ff6c8b60b951a2224d316b99300",
+          "spacingM": 256.0,
+          "waterFraction": 0.022485
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 8272816,
+          "level": 3,
+          "maximumHeightM": 933.6,
+          "minimumHeightM": 229.5,
+          "sampleCount": 33,
+          "sha256": "10ef84cd10daea8563538617b06ba63713b4c787ff9eedde9bd941b205ea9285",
+          "spacingM": 512.0,
+          "waterFraction": 0.025712
+        }
+      ],
+      "northIndex": 5
+    },
+    {
+      "boundsLocalM": [
+        49152.0,
+        16384.0,
+        65536.0,
+        32768.0
+      ],
+      "eastIndex": 7,
+      "id": "e07-n05",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 8275008,
+          "level": 0,
+          "maximumHeightM": 1062.8,
+          "minimumHeightM": 316.3,
+          "sampleCount": 257,
+          "sha256": "b9ab7bc75700224f23d83ab66d2d82b2a16565af68ccb83339e3bd497dcf9a4c",
+          "spacingM": 64.0,
+          "waterFraction": 0.19964
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 8407120,
+          "level": 1,
+          "maximumHeightM": 1057.2,
+          "minimumHeightM": 316.3,
+          "sampleCount": 129,
+          "sha256": "9675fced931ef5b1e172a8c7f617113bcb811b96ef16fa1f869c834f79749d77",
+          "spacingM": 128.0,
+          "waterFraction": 0.197825
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 8440416,
+          "level": 2,
+          "maximumHeightM": 1033.3,
+          "minimumHeightM": 318.2,
+          "sampleCount": 65,
+          "sha256": "8f3eaba31ba176e39efaa69367ed671fedc2dbb031d55526485b5501579c7e98",
+          "spacingM": 256.0,
+          "waterFraction": 0.195266
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 8448880,
+          "level": 3,
+          "maximumHeightM": 983.2,
+          "minimumHeightM": 318.2,
+          "sampleCount": 33,
+          "sha256": "6d901803dad24a1ae9e0ef4f3e949ef496d1f81351fbe23d1b01aa9c909777e3",
+          "spacingM": 512.0,
+          "waterFraction": 0.195592
+        }
+      ],
+      "northIndex": 5
+    },
+    {
+      "boundsLocalM": [
+        -65536.0,
+        32768.0,
+        -49152.0,
+        49152.0
+      ],
+      "eastIndex": 0,
+      "id": "e00-n06",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 8451072,
+          "level": 0,
+          "maximumHeightM": 595.2,
+          "minimumHeightM": 68.8,
+          "sampleCount": 257,
+          "sha256": "acff02257a321229b017dae5e3451fe55543ff2ed0a3bd752852b118ba56cb47",
+          "spacingM": 64.0,
+          "waterFraction": 0.01726
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 8583184,
+          "level": 1,
+          "maximumHeightM": 583.2,
+          "minimumHeightM": 68.8,
+          "sampleCount": 129,
+          "sha256": "7894fdc3c8e930fcacaff2ec0a6e1ade3f9f64d1bd0d02948ded4451fc02be0d",
+          "spacingM": 128.0,
+          "waterFraction": 0.017247
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 8616480,
+          "level": 2,
+          "maximumHeightM": 583.2,
+          "minimumHeightM": 70.4,
+          "sampleCount": 65,
+          "sha256": "7ca0e43eb04ad06a8908597e13970d097dcaea01212f9fe1cef9aea17a06a591",
+          "spacingM": 256.0,
+          "waterFraction": 0.017278
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 8624944,
+          "level": 3,
+          "maximumHeightM": 583.2,
+          "minimumHeightM": 71.2,
+          "sampleCount": 33,
+          "sha256": "29d40f555af3c4d7b7e36737e6268b3c4b95aa7413989fae4fae1dba22ab4336",
+          "spacingM": 512.0,
+          "waterFraction": 0.02112
+        }
+      ],
+      "northIndex": 6
+    },
+    {
+      "boundsLocalM": [
+        -49152.0,
+        32768.0,
+        -32768.0,
+        49152.0
+      ],
+      "eastIndex": 1,
+      "id": "e01-n06",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 8627136,
+          "level": 0,
+          "maximumHeightM": 1013.1,
+          "minimumHeightM": 145.3,
+          "sampleCount": 257,
+          "sha256": "5c2b28dd593e3531399b0946ef86f304344b6a81f2d55cca11a564f579f11f15",
+          "spacingM": 64.0,
+          "waterFraction": 0.021363
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 8759248,
+          "level": 1,
+          "maximumHeightM": 1013.1,
+          "minimumHeightM": 148.0,
+          "sampleCount": 129,
+          "sha256": "4f4819e71471920c7c2ce63483fd70f1a6d731688465b34f9481cd713271dc88",
+          "spacingM": 128.0,
+          "waterFraction": 0.021513
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 8792544,
+          "level": 2,
+          "maximumHeightM": 999.5,
+          "minimumHeightM": 148.0,
+          "sampleCount": 65,
+          "sha256": "20ae8c65a261f8c2446f9627d8fa3ff99a317c116db01b08335d2a03f101aed2",
+          "spacingM": 256.0,
+          "waterFraction": 0.022012
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 8801008,
+          "level": 3,
+          "maximumHeightM": 987.7,
+          "minimumHeightM": 148.0,
+          "sampleCount": 33,
+          "sha256": "dc4658b04a4d6ee4a1c9bfd33fc320a17b7c7f53e4c73cc053466319389cbc00",
+          "spacingM": 512.0,
+          "waterFraction": 0.022039
+        }
+      ],
+      "northIndex": 6
+    },
+    {
+      "boundsLocalM": [
+        -32768.0,
+        32768.0,
+        -16384.0,
+        49152.0
+      ],
+      "eastIndex": 2,
+      "id": "e02-n06",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 8803200,
+          "level": 0,
+          "maximumHeightM": 980.7,
+          "minimumHeightM": 122.1,
+          "sampleCount": 257,
+          "sha256": "3fe70d46688173e477e63df0ddcdc7594a778e216622f3a3be81804dfc5d4c8c",
+          "spacingM": 64.0,
+          "waterFraction": 0.005314
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 8935312,
+          "level": 1,
+          "maximumHeightM": 980.4,
+          "minimumHeightM": 122.6,
+          "sampleCount": 129,
+          "sha256": "d787da655ac58cfaabd7bc2505bf3dbf0f3b9e4a67dd8528c72f167454fe1e36",
+          "spacingM": 128.0,
+          "waterFraction": 0.005408
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 8968608,
+          "level": 2,
+          "maximumHeightM": 980.4,
+          "minimumHeightM": 124.9,
+          "sampleCount": 65,
+          "sha256": "b34b7fe79a3724ba37a9050694627b1d2dc48813cbd47bb14f67e8a4965ef4a0",
+          "spacingM": 256.0,
+          "waterFraction": 0.00568
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 8977072,
+          "level": 3,
+          "maximumHeightM": 980.4,
+          "minimumHeightM": 126.6,
+          "sampleCount": 33,
+          "sha256": "b8cf93124e760c2a17c55ba99cb12f73d6855e60697d714d49633de55880b1ce",
+          "spacingM": 512.0,
+          "waterFraction": 0.003673
+        }
+      ],
+      "northIndex": 6
+    },
+    {
+      "boundsLocalM": [
+        -16384.0,
+        32768.0,
+        0.0,
+        49152.0
+      ],
+      "eastIndex": 3,
+      "id": "e03-n06",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 8979264,
+          "level": 0,
+          "maximumHeightM": 1150.0,
+          "minimumHeightM": 141.7,
+          "sampleCount": 257,
+          "sha256": "e4f55715301347078753d3efac324c595e6e3388ddc77db258cb5dfcdfd0e12d",
+          "spacingM": 64.0,
+          "waterFraction": 0.011749
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 9111376,
+          "level": 1,
+          "maximumHeightM": 1127.5,
+          "minimumHeightM": 143.4,
+          "sampleCount": 129,
+          "sha256": "d46c1247ee3a3f125ae37e72195f4561da09fc955fc0f81f75486a10491aa6ce",
+          "spacingM": 128.0,
+          "waterFraction": 0.011538
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 9144672,
+          "level": 2,
+          "maximumHeightM": 1118.9,
+          "minimumHeightM": 143.4,
+          "sampleCount": 65,
+          "sha256": "6b8df9359fe19a3faff2ac22dabb4ca628063f2dc5a37f12fec4284bb0ced3e2",
+          "spacingM": 256.0,
+          "waterFraction": 0.011361
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 9153136,
+          "level": 3,
+          "maximumHeightM": 1118.9,
+          "minimumHeightM": 150.7,
+          "sampleCount": 33,
+          "sha256": "d1784ae265da1baca92d97c99879547551fb0584cf9722a2391da32f5eba8350",
+          "spacingM": 512.0,
+          "waterFraction": 0.012856
+        }
+      ],
+      "northIndex": 6
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        32768.0,
+        16384.0,
+        49152.0
+      ],
+      "eastIndex": 4,
+      "id": "e04-n06",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 9155328,
+          "level": 0,
+          "maximumHeightM": 1330.9,
+          "minimumHeightM": 216.2,
+          "sampleCount": 257,
+          "sha256": "04f741aa0bef413f07fafeafcf4b6dddfa56b6314e0326746ae00a1ea6034ab1",
+          "spacingM": 64.0,
+          "waterFraction": 0.005027
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 9287440,
+          "level": 1,
+          "maximumHeightM": 1328.6,
+          "minimumHeightM": 216.7,
+          "sampleCount": 129,
+          "sha256": "4aee587be798e3d02297eb040f2428472cf6853688745ba830470095b85f3aee",
+          "spacingM": 128.0,
+          "waterFraction": 0.004747
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 9320736,
+          "level": 2,
+          "maximumHeightM": 1298.2,
+          "minimumHeightM": 216.7,
+          "sampleCount": 65,
+          "sha256": "96c8467375f142e6af295ed20751d86cfad7d3c33cd89ba51207c0b4af303e4e",
+          "spacingM": 256.0,
+          "waterFraction": 0.005444
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 9329200,
+          "level": 3,
+          "maximumHeightM": 1247.3,
+          "minimumHeightM": 221.5,
+          "sampleCount": 33,
+          "sha256": "dd70c0d8b992de6cb117d6d7aca5841e6a4b3770a53eb6c1720810032e22823f",
+          "spacingM": 512.0,
+          "waterFraction": 0.000918
+        }
+      ],
+      "northIndex": 6
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        32768.0,
+        32768.0,
+        49152.0
+      ],
+      "eastIndex": 5,
+      "id": "e05-n06",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 9331392,
+          "level": 0,
+          "maximumHeightM": 1197.5,
+          "minimumHeightM": 342.9,
+          "sampleCount": 257,
+          "sha256": "60d0444f2240ad95397b0e0a4d9b165afdfeb2f790805974d7a8f7d4eb1592cf",
+          "spacingM": 64.0,
+          "waterFraction": 0.000242
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 9463504,
+          "level": 1,
+          "maximumHeightM": 1191.0,
+          "minimumHeightM": 342.9,
+          "sampleCount": 129,
+          "sha256": "08f6e92c9b290f98d93e6f37ce018e514626073b917a627a70ee1441ca3f3e9f",
+          "spacingM": 128.0,
+          "waterFraction": 0.00018
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 9496800,
+          "level": 2,
+          "maximumHeightM": 1191.0,
+          "minimumHeightM": 354.4,
+          "sampleCount": 65,
+          "sha256": "5142df0a73c9ce6ad9f9d109994613e63c94415a488452db1d34cdbd0184cc92",
+          "spacingM": 256.0,
+          "waterFraction": 0.000237
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 9505264,
+          "level": 3,
+          "maximumHeightM": 1184.1,
+          "minimumHeightM": 361.8,
+          "sampleCount": 33,
+          "sha256": "a8cc36a424478799cfdbb193a17e965aa8a02e056d2534b4a47992accd425f27",
+          "spacingM": 512.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 6
+    },
+    {
+      "boundsLocalM": [
+        32768.0,
+        32768.0,
+        49152.0,
+        49152.0
+      ],
+      "eastIndex": 6,
+      "id": "e06-n06",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 9507456,
+          "level": 0,
+          "maximumHeightM": 966.4,
+          "minimumHeightM": 315.7,
+          "sampleCount": 257,
+          "sha256": "838313e1b282e6b29f06a6c061a853103266d372acddf374240536f7cbaab97b",
+          "spacingM": 64.0,
+          "waterFraction": 0.015201
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 9639568,
+          "level": 1,
+          "maximumHeightM": 952.4,
+          "minimumHeightM": 316.5,
+          "sampleCount": 129,
+          "sha256": "47bbea433e6d50f2a86eb591150b7bb07afb45c410d9a51ed19f784fce4a5c2e",
+          "spacingM": 128.0,
+          "waterFraction": 0.014542
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 9672864,
+          "level": 2,
+          "maximumHeightM": 943.0,
+          "minimumHeightM": 316.8,
+          "sampleCount": 65,
+          "sha256": "41d75c33848dd7e3a7fdb881338b0bd8a1760165d2d306b493d08c7af314ca8a",
+          "spacingM": 256.0,
+          "waterFraction": 0.013491
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 9681328,
+          "level": 3,
+          "maximumHeightM": 943.0,
+          "minimumHeightM": 317.4,
+          "sampleCount": 33,
+          "sha256": "22fae301cf21d7fe684a1f5c98ca5f1ec099bd224372b63ea339f748fcf0036e",
+          "spacingM": 512.0,
+          "waterFraction": 0.014692
+        }
+      ],
+      "northIndex": 6
+    },
+    {
+      "boundsLocalM": [
+        49152.0,
+        32768.0,
+        65536.0,
+        49152.0
+      ],
+      "eastIndex": 7,
+      "id": "e07-n06",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 9683520,
+          "level": 0,
+          "maximumHeightM": 1235.1,
+          "minimumHeightM": 328.1,
+          "sampleCount": 257,
+          "sha256": "d269b4422d4cca6b7eedd8536218d61dc6ea09980958b4ad14bd678c43c2b15b",
+          "spacingM": 64.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 9815632,
+          "level": 1,
+          "maximumHeightM": 1229.8,
+          "minimumHeightM": 328.3,
+          "sampleCount": 129,
+          "sha256": "d033297685634a67015d469f561b27bb6e2151338750e16796729c240b53d2b1",
+          "spacingM": 128.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 9848928,
+          "level": 2,
+          "maximumHeightM": 1212.6,
+          "minimumHeightM": 329.9,
+          "sampleCount": 65,
+          "sha256": "b5a8eeeb5f3416d4081bcecbb92a773e0b1373132358a5af4bd01e01813c34d1",
+          "spacingM": 256.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 9857392,
+          "level": 3,
+          "maximumHeightM": 1183.5,
+          "minimumHeightM": 330.2,
+          "sampleCount": 33,
+          "sha256": "0cbe61a3322d767492bcd4076571cb07c668f152ee7e936b6597b5d100b25c00",
+          "spacingM": 512.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 6
+    },
+    {
+      "boundsLocalM": [
+        -65536.0,
+        49152.0,
+        -49152.0,
+        65536.0
+      ],
+      "eastIndex": 0,
+      "id": "e00-n07",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 9859584,
+          "level": 0,
+          "maximumHeightM": 1097.7,
+          "minimumHeightM": 118.8,
+          "sampleCount": 257,
+          "sha256": "1187035119e2e66ed9f549c8264579d8746457a0f48e0acc5494662697ba9874",
+          "spacingM": 64.0,
+          "waterFraction": 0.000681
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 9991696,
+          "level": 1,
+          "maximumHeightM": 1090.6,
+          "minimumHeightM": 120.2,
+          "sampleCount": 129,
+          "sha256": "a9a64adc2ed7d5f3a7f96a4952a6243ff4cc7d5bb9494a3ec95d4260a114de95",
+          "spacingM": 128.0,
+          "waterFraction": 0.000661
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 10024992,
+          "level": 2,
+          "maximumHeightM": 1090.6,
+          "minimumHeightM": 126.0,
+          "sampleCount": 65,
+          "sha256": "7c08363d130a840c436b9afe86ed835a5441421866f2b289ff6cfedc52ba6e0e",
+          "spacingM": 256.0,
+          "waterFraction": 0.00071
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 10033456,
+          "level": 3,
+          "maximumHeightM": 1090.6,
+          "minimumHeightM": 126.0,
+          "sampleCount": 33,
+          "sha256": "a66cdc58da5e3bde36ef3295100cfd01dec290806570ed12c0482f7adf1823e1",
+          "spacingM": 512.0,
+          "waterFraction": 0.000918
+        }
+      ],
+      "northIndex": 7
+    },
+    {
+      "boundsLocalM": [
+        -49152.0,
+        49152.0,
+        -32768.0,
+        65536.0
+      ],
+      "eastIndex": 1,
+      "id": "e01-n07",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 10035648,
+          "level": 0,
+          "maximumHeightM": 1264.6,
+          "minimumHeightM": 120.4,
+          "sampleCount": 257,
+          "sha256": "e241c6bca9e03ce10a30a9b96dd9f599ff975b1826e04eb3a1e688329a3586e7",
+          "spacingM": 64.0,
+          "waterFraction": 0.029145
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 10167760,
+          "level": 1,
+          "maximumHeightM": 1251.8,
+          "minimumHeightM": 120.4,
+          "sampleCount": 129,
+          "sha256": "11934e7a4e1e50f8ebec5bc2f1ae62d71eda57ee59138c15fca83684c882d51c",
+          "spacingM": 128.0,
+          "waterFraction": 0.029505
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 10201056,
+          "level": 2,
+          "maximumHeightM": 1236.5,
+          "minimumHeightM": 121.1,
+          "sampleCount": 65,
+          "sha256": "ca60b52f7151ef6415514766ece4f9a6c1204dc41cdaea49aba232292de8b2fd",
+          "spacingM": 256.0,
+          "waterFraction": 0.030769
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 10209520,
+          "level": 3,
+          "maximumHeightM": 1161.5,
+          "minimumHeightM": 121.5,
+          "sampleCount": 33,
+          "sha256": "8acbd9a823a40b8e5c57ca53a3572c7e2cb73e683ff620a844a041f278391adb",
+          "spacingM": 512.0,
+          "waterFraction": 0.02663
+        }
+      ],
+      "northIndex": 7
+    },
+    {
+      "boundsLocalM": [
+        -32768.0,
+        49152.0,
+        -16384.0,
+        65536.0
+      ],
+      "eastIndex": 2,
+      "id": "e02-n07",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 10211712,
+          "level": 0,
+          "maximumHeightM": 1190.5,
+          "minimumHeightM": 134.0,
+          "sampleCount": 257,
+          "sha256": "7e7a02c93816809cf45dd28061af0c2a666fc63d7521686de06375e60111d15d",
+          "spacingM": 64.0,
+          "waterFraction": 0.009508
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 10343824,
+          "level": 1,
+          "maximumHeightM": 1190.5,
+          "minimumHeightM": 134.0,
+          "sampleCount": 129,
+          "sha256": "fb9f7d84b56617a7f26c2dc1aebecb9f41a030b3c5061e244207636909c802c5",
+          "spacingM": 128.0,
+          "waterFraction": 0.008834
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 10377120,
+          "level": 2,
+          "maximumHeightM": 1190.5,
+          "minimumHeightM": 136.4,
+          "sampleCount": 65,
+          "sha256": "f7d51d875cac6d5b3bcf33a9462d0a9f214812dfdc83d6ddbcadc2029a79a47d",
+          "spacingM": 256.0,
+          "waterFraction": 0.008047
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 10385584,
+          "level": 3,
+          "maximumHeightM": 1161.6,
+          "minimumHeightM": 136.4,
+          "sampleCount": 33,
+          "sha256": "777990c135a28f06da936b472a2e17f9bb8e55ad5994fde7ff73847f24cbea07",
+          "spacingM": 512.0,
+          "waterFraction": 0.008264
+        }
+      ],
+      "northIndex": 7
+    },
+    {
+      "boundsLocalM": [
+        -16384.0,
+        49152.0,
+        0.0,
+        65536.0
+      ],
+      "eastIndex": 3,
+      "id": "e03-n07",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 10387776,
+          "level": 0,
+          "maximumHeightM": 1301.5,
+          "minimumHeightM": 166.1,
+          "sampleCount": 257,
+          "sha256": "48deee780dff2419ca9ccc196dd7fae5034539418d74fbe1f0e1ae0fcc261edd",
+          "spacingM": 64.0,
+          "waterFraction": 0.005693
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 10519888,
+          "level": 1,
+          "maximumHeightM": 1288.6,
+          "minimumHeightM": 168.6,
+          "sampleCount": 129,
+          "sha256": "7fe1ecc626dbc52cc794b65a24afa1cae855501df810f1f5acaf0a79c9e8cd87",
+          "spacingM": 128.0,
+          "waterFraction": 0.005829
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 10553184,
+          "level": 2,
+          "maximumHeightM": 1265.7,
+          "minimumHeightM": 169.9,
+          "sampleCount": 65,
+          "sha256": "bb047df9cf48b0da4f18b61069a4194fc5174f25013b12e09eb3ae42213976fc",
+          "spacingM": 256.0,
+          "waterFraction": 0.004497
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 10561648,
+          "level": 3,
+          "maximumHeightM": 1240.5,
+          "minimumHeightM": 171.5,
+          "sampleCount": 33,
+          "sha256": "f2432c48e4a96744efaf0c39cad6b858e31669ff7fc6a748ae73ace93e0a63b9",
+          "spacingM": 512.0,
+          "waterFraction": 0.002755
+        }
+      ],
+      "northIndex": 7
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        49152.0,
+        16384.0,
+        65536.0
+      ],
+      "eastIndex": 4,
+      "id": "e04-n07",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 10563840,
+          "level": 0,
+          "maximumHeightM": 1517.5,
+          "minimumHeightM": 338.7,
+          "sampleCount": 257,
+          "sha256": "11659da84ea5ac7f4e2e579c9b172a1a2207c07bea32d4196698631ac7ec3098",
+          "spacingM": 64.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 10695952,
+          "level": 1,
+          "maximumHeightM": 1517.5,
+          "minimumHeightM": 338.7,
+          "sampleCount": 129,
+          "sha256": "8be0938daf33330497f7d4c882d712f2840b121a89466e6fad3af1d672bccc21",
+          "spacingM": 128.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 10729248,
+          "level": 2,
+          "maximumHeightM": 1491.2,
+          "minimumHeightM": 338.7,
+          "sampleCount": 65,
+          "sha256": "a72a378b323553d3da70b88ec2cbe49face2a4b7e2922530ba9de3bc9916789f",
+          "spacingM": 256.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 10737712,
+          "level": 3,
+          "maximumHeightM": 1446.2,
+          "minimumHeightM": 338.7,
+          "sampleCount": 33,
+          "sha256": "26f0cff1acdfba83b575f747cda23d4661134332e4189d81d2d5698982c37c94",
+          "spacingM": 512.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 7
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        49152.0,
+        32768.0,
+        65536.0
+      ],
+      "eastIndex": 5,
+      "id": "e05-n07",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 10739904,
+          "level": 0,
+          "maximumHeightM": 1194.5,
+          "minimumHeightM": 89.3,
+          "sampleCount": 257,
+          "sha256": "6e747a0919aee35971bf73a125414a157f1c9f2b5bc8f60a8cdb4a02907bf31b",
+          "spacingM": 64.0,
+          "waterFraction": 0.00922
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 10872016,
+          "level": 1,
+          "maximumHeightM": 1184.4,
+          "minimumHeightM": 90.6,
+          "sampleCount": 129,
+          "sha256": "c50b05ee04f761db81c47ff8e62c10c59861a9c39b296668d01386cd9531efa0",
+          "spacingM": 128.0,
+          "waterFraction": 0.008954
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 10905312,
+          "level": 2,
+          "maximumHeightM": 1184.4,
+          "minimumHeightM": 93.6,
+          "sampleCount": 65,
+          "sha256": "2ddb33fcb6b3eb20ed13b5dd584f2d8db03935aeff1550adc1697d9964b04620",
+          "spacingM": 256.0,
+          "waterFraction": 0.008994
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 10913776,
+          "level": 3,
+          "maximumHeightM": 1170.6,
+          "minimumHeightM": 110.7,
+          "sampleCount": 33,
+          "sha256": "202519b59e75f136b5d5eb2d1e281289ee23cd5b5a1d63827ede2ec587e94514",
+          "spacingM": 512.0,
+          "waterFraction": 0.006428
+        }
+      ],
+      "northIndex": 7
+    },
+    {
+      "boundsLocalM": [
+        32768.0,
+        49152.0,
+        49152.0,
+        65536.0
+      ],
+      "eastIndex": 6,
+      "id": "e06-n07",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 10915968,
+          "level": 0,
+          "maximumHeightM": 1085.2,
+          "minimumHeightM": 218.8,
+          "sampleCount": 257,
+          "sha256": "c24f33b8b892956dbb8afb04fd974c52442820a4488171eaa697ececc68c7bc5",
+          "spacingM": 64.0,
+          "waterFraction": 0.001802
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 11048080,
+          "level": 1,
+          "maximumHeightM": 1085.2,
+          "minimumHeightM": 218.8,
+          "sampleCount": 129,
+          "sha256": "24a1fe1a249033b463fb4d63888276983fe247677ac1808702832b10b3b1ccdc",
+          "spacingM": 128.0,
+          "waterFraction": 0.001923
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 11081376,
+          "level": 2,
+          "maximumHeightM": 1085.2,
+          "minimumHeightM": 218.8,
+          "sampleCount": 65,
+          "sha256": "50431dfa2f156f075ef7425f520ee33630994347f636860110218f3d43704969",
+          "spacingM": 256.0,
+          "waterFraction": 0.001657
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 11089840,
+          "level": 3,
+          "maximumHeightM": 1024.4,
+          "minimumHeightM": 222.0,
+          "sampleCount": 33,
+          "sha256": "1e3c6c8ded521f41a7457b4676dc9b6a74d5464f7b6c2042702923cbbea71db2",
+          "spacingM": 512.0,
+          "waterFraction": 0.000918
+        }
+      ],
+      "northIndex": 7
+    },
+    {
+      "boundsLocalM": [
+        49152.0,
+        49152.0,
+        65536.0,
+        65536.0
+      ],
+      "eastIndex": 7,
+      "id": "e07-n07",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 11092032,
+          "level": 0,
+          "maximumHeightM": 1222.5,
+          "minimumHeightM": 9.2,
+          "sampleCount": 257,
+          "sha256": "bbf148b7f537c9c256c41199ed2040fa7e1596ce4cce97531dbfce463aa406a5",
+          "spacingM": 64.0,
+          "waterFraction": 0.0124
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 11224144,
+          "level": 1,
+          "maximumHeightM": 1218.3,
+          "minimumHeightM": 9.2,
+          "sampleCount": 129,
+          "sha256": "dbd94866aeba9c517f2851d3954d33f15c55610756baedb057aa797aaa022827",
+          "spacingM": 128.0,
+          "waterFraction": 0.012019
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 11257440,
+          "level": 2,
+          "maximumHeightM": 1218.3,
+          "minimumHeightM": 10.1,
+          "sampleCount": 65,
+          "sha256": "b1fed13aafcbbd2042352c84922d76287e7f76bcc63ede67a9b25d626a44106c",
+          "spacingM": 256.0,
+          "waterFraction": 0.011598
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 11265904,
+          "level": 3,
+          "maximumHeightM": 1218.3,
+          "minimumHeightM": 10.1,
+          "sampleCount": 33,
+          "sha256": "14d691e444e35ee615896844075fd8659a4771f5dd4fbd99007676d005c20e9a",
+          "spacingM": 512.0,
+          "waterFraction": 0.011019
+        }
+      ],
+      "northIndex": 7
+    }
+  ],
+  "displayName": "Kaesong\u2013Iron Triangle\u2013Hwachon",
+  "horizontalCrs": "EPSG:32652",
+  "preview": {
+    "byteLength": 2109891,
+    "sha256": "68957273973eba63cb862f07e0be32ef41d084ee06ce8d3f5539c9602ef902d7",
+    "uri": "central-front-preview.png"
+  },
+  "quantization": {
+    "metresPerUnit": 0.1,
+    "rowOrder": "south-to-north",
+    "storage": "little-endian-signed-int16",
+    "waterSentinel": -32768
+  },
+  "referenceOrigin": {
+    "eastingM": 338232.271543,
+    "latitude": 38.3,
+    "longitude": 127.15,
+    "northingM": 4240720.442914
+  },
+  "schemaVersion": "1.0.0",
+  "simulationTruth": {
+    "byteLength": 2101314,
+    "height": 1025,
+    "maximumHeightM": 1517.5,
+    "minimumHeightM": 0.0,
+    "sha256": "115600ebb844013b3f86dc8fc57b0701b860025877f682fbdd96760b2aa8b594",
+    "spacingM": 128.0,
+    "uri": "central-front.truth",
+    "waterFraction": 0.026575,
+    "width": 1025
+  },
+  "source": {
+    "edition": "04",
+    "modifiedData": true,
+    "productId": "cop-dem-glo-30-aws-edition-04",
+    "requiredNotices": [
+      "produced using Copernicus WorldDEM-30 \u00a9 DLR e.V. 2010-2014 and \u00a9 Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+      "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30."
+    ],
+    "sourceLockId": "source-lock.korea-terrain.v1"
+  },
+  "terrainId": "terrain.korea.central-front.v2",
+  "terrainVersion": "central-front-carved-valleys-v3",
+  "tileSpanM": 16384.0,
+  "verticalCrs": "EPSG:3855"
+}

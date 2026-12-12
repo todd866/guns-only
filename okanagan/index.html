@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <base href="/guns-only/">
+  <title>Guns Only · Okanagan Fire Boss</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/guns-only/okanagan/styles.css?v=10676">
+</head>
+<body class="paused nav-open">
+  <main class="viewport" aria-label="Okanagan Fire Boss simulator">
+    <canvas id="scene" tabindex="0" aria-label="Fire Boss flight view"></canvas>
+    <canvas id="hud" aria-hidden="true"></canvas>
+    <div id="cue" role="status" aria-live="polite"></div>
+    <div id="radio" role="status" aria-live="polite" data-visible="false"></div>
+    <div id="mission-data" aria-label="Fire Boss mission instruments">
+      <span><b>WATER</b> <output id="water-value">0 L</output></span>
+      <span id="scoop-state">SCOOPS UP</span>
+    </div>
+    <output id="site-condition" aria-label="Defence sector condition" hidden></output>
+    <section id="navigation-director" aria-label="Next waypoint" hidden>
+      <div class="navigation-course"><strong id="navigation-turn"></strong><span id="navigation-fix"></span></div>
+      <div class="navigation-numbers"><span id="navigation-bearing"></span><span id="navigation-range"></span><span id="navigation-altitude"></span></div>
+      <span id="navigation-vertical"></span>
+      <span id="navigation-procedure"></span>
+    </section>
+    <section id="nav-map" aria-label="Navigation map">
+      <canvas id="map" width="488" height="344" aria-label="North-up map with aircraft heading, named places and next waypoint"></canvas>
+      <button id="map-mode" type="button" aria-label="Toggle whole route overview" aria-pressed="false">LOCAL</button>
+    </section>
+    <button id="nav-button" type="button" aria-pressed="true" aria-controls="nav-map">MAP</button>
+    <div id="controls">
+      <button id="target-button" class="touch-target-control" type="button">TARGET<br><kbd>TAB</kbd></button>
+      <button id="padlock-button" class="touch-target-control" type="button" aria-pressed="false">PADLOCK<br><kbd>V</kbd></button>
+      <button id="scoops" type="button" aria-pressed="false">SCOOPS<br><kbd>E</kbd></button>
+      <button id="drop" type="button">DROP<br><kbd>SPACE</kbd></button>
+    </div>
+    <button id="pause-button" type="button" aria-label="Pause">Ⅱ</button>
+    <div id="trim-controls" role="group" aria-label="Pitch trim">
+      <button id="trim-down" type="button" aria-label="Trim nose down" title="Trim nose down [">−</button>
+      <button id="auto-trim" type="button" aria-pressed="true" aria-label="Automatic pitch trim enabled" title="Automatic trim holds your chosen nose attitude after you release the stick">AUTO TRIM</button>
+      <output id="trim-value" aria-live="off">0%</output>
+      <button id="trim-up" type="button" aria-label="Trim nose up" title="Trim nose up ]">+</button>
+    </div>
+    <div id="touch-flight-controls" aria-label="Mobile flight controls">
+      <button id="left-stick" class="flight-stick" type="button" aria-label="Left stick: throttle and yaw"><i></i><span>THR / YAW</span></button>
+      <button id="right-stick" class="flight-stick" type="button" aria-label="Right stick: pitch and roll"><i></i><span>STICK</span></button>
+    </div>
+    <output id="status">Loading Fire Boss runtime…</output>
+  </main>
+
+  <section id="sortie-menu" class="overlay mission-overlay mission-brief visible" role="dialog" aria-modal="true" aria-labelledby="sortie-title" aria-describedby="dispatch-objective" aria-hidden="false">
+    <div class="menu-card mission-card mission-card--brief">
+      <header><span class="mission-kicker">CIVILIAN · AIR TRACTOR</span><h1 id="sortie-title" class="mission-title">AT-802F Fire Boss</h1><p class="mission-summary">Okanagan Valley, British Columbia</p></header>
+      <div class="sortie-grid" role="radiogroup" aria-label="Fire Boss sorties">
+        <button class="sortie active" type="button" data-sortie="water-circuits" role="radio" aria-checked="true" tabindex="0">
+          <small>01 · TRAINING</small><strong>Water Circuits</strong>
+          <span>Scoop · drop on the lake target · recover</span>
+        </button>
+        <button class="sortie" type="button" data-sortie="fire-attack" role="radio" aria-checked="false" tabindex="-1">
+          <small>02 · SOLO</small><strong>Initial Attack</strong>
+          <span>West-side fire · hit the visible flank</span>
+        </button>
+        <button class="sortie" type="button" data-sortie="large-force-employment" role="radio" aria-checked="false" tabindex="-1">
+          <small>03 · EXTENSION</small><strong>Large Force Employment</strong>
+          <span>Hold for Air Attack · Division Alpha</span>
+        </button>
+        <button class="sortie" type="button" data-sortie="peachland-defence" role="radio" aria-checked="false" tabindex="-1"><small>04 · DEFENCE</small><strong>Peachland Defence</strong><span>Airborne with water · defend the homes · fly clear to finish</span></button>
+        <button class="sortie" type="button" data-sortie="big-white-defence" role="radio" aria-checked="false" tabindex="-1"><small>05 · DEFENCE</small><strong>Big White Defence</strong><span>Airborne above Big White · downhill drop · safe escape to finish</span></button>
+        <button class="sortie" type="button" data-sortie="silver-star-defence" role="radio" aria-checked="false" tabindex="-1"><small>06 · DEFENCE</small><strong>SilverStar Defence</strong><span>Airborne with water · one downhill attack · fly clear to finish</span></button>
+        <button class="sortie" type="button" data-sortie="apex-defence" role="radio" aria-checked="false" tabindex="-1"><small>07 · DEFENCE</small><strong>Apex Defence</strong><span>Airborne above Apex · defend the village · follow the escape to finish</span></button>
+      </div>
+      <section class="dispatch-directive" aria-live="polite">
+        <small>MISSION</small>
+        <strong id="dispatch-objective">Complete one water circuit.</strong>
+        <span id="dispatch-execution">Scoop · drop on the lake target · recover above RTB minimum</span>
+      </section>
+      <section class="fuel-plan" aria-label="Dispatch fuel plan">
+        <span>BLOCK <strong id="plan-block">610 KG</strong></span>
+        <span>RTB MIN <strong id="plan-minimum">—</strong></span>
+        <span>WORKING <strong id="plan-working">197 KG</strong></span>
+      </section>
+      <p class="scenery-note">Defence missions start airborne with water near the incident. Protect the marked buildings, then follow the escape corridor to hand off and finish. Water Circuits starts on the runway. Fictional fires; recorded condition is not a forecast.</p>
+      <p class="preflight-controls"><strong>CONTROL CHECK</strong> <span>Arrows / LS fly · A D / LB RB rudder · W S / RT LT power · E / X scoops · Hold Space / A drop · Tab / Y target · V / B view · Esc / Start pause</span></p>
+      <details class="scenery-sources"><summary>Trim, map and sound</summary><p>T / D-pad ↑ auto trim · [ ] / ← → manual trim · N / Select map · O / D-pad ↓ scale · M / R3 sound</p></details>
+      <details class="scenery-sources"><summary>Scenery and map credits</summary>
+        <p>Contains information licensed under the <a href="https://gis-rdco.hub.arcgis.com/pages/open-data-license" target="_blank" rel="noopener">Open Government License – Regional District of Central Okanagan</a>. Terrain: Natural Resources Canada. Resorts: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> and <a href="https://github.com/microsoft/CanadianBuildingFootprints" target="_blank" rel="noopener">Microsoft building footprints</a>, ODbL.</p>
+        <p><a href="/guns-only/content/packs/okanagan-fire/environment/okanagan-resorts.osm.json" download>Download resort map data</a> · <a href="/guns-only/content/packs/okanagan-fire/environment/SOURCES.md" target="_blank" rel="noopener">Sources and accuracy limits</a></p>
+      </details>
+      <div class="menu-actions mission-actions">
+        <a class="mission-action" href="/guns-only/?program=okanagan-fireboss&amp;menu=1">Aircraft</a>
+        <button id="start" class="mission-action mission-action--primary" type="button" aria-label="Start Water Circuits">Start</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="pause-menu" class="overlay mission-overlay mission-pause" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-describedby="pause-summary" aria-hidden="true">
+    <div class="pause-card mission-card mission-card--pause">
+      <small class="mission-kicker">SORTIE PAUSED</small><h2 id="pause-title" class="mission-title">Water Circuits</h2>
+      <p id="pause-summary" class="mission-summary">Aircraft and clock held.</p>
+      <button id="resume" class="mission-action mission-action--primary" type="button">Resume</button>
+      <button id="restart" class="mission-action" type="button">Restart</button>
+      <button id="choose-sortie" class="mission-action" type="button">Sorties</button>
+      <button id="sound" class="mission-action" type="button" aria-pressed="true">Sound on</button>
+      <p class="control-legend">ARROWS PITCH / ROLL · A/D RUDDER · W/S POWER<br>[ / ] TRIM NOSE DOWN / UP · +/− BUTTONS ALSO AVAILABLE<br>TAB TARGET · V PADLOCK · E SCOOPS · HOLD SPACE DROP · M SOUND</p>
+      <a class="mission-action" href="/guns-only/?program=okanagan-fireboss&amp;menu=1">Aircraft</a>
+    </div>
+  </section>
+
+  <section id="mission-result" class="overlay mission-overlay mission-result" role="dialog" aria-modal="true"
+    aria-labelledby="mission-result-kicker mission-result-title" aria-describedby="mission-result-facts" aria-hidden="true">
+    <article class="mission-card mission-card--result mission-result__panel" data-outcome="complete">
+      <p id="mission-result-kicker" class="mission-kicker mission-result__kicker">WATER CIRCUITS</p>
+      <h2 id="mission-result-title" class="mission-title mission-result__title">Complete</h2>
+      <p id="mission-result-summary" class="mission-summary mission-result__summary" hidden></p>
+      <dl id="mission-result-facts" class="mission-evidence mission-result__facts" aria-label="Sortie evidence"></dl>
+      <p class="mission-correction mission-result__correction"><strong>NEXT SORTIE</strong><span id="mission-result-correction"></span></p>
+      <div class="mission-actions mission-result__actions" aria-label="Sortie result actions">
+        <button id="mission-result-restart" class="mission-action mission-action--primary" type="button">Retry</button>
+        <button id="mission-result-choose" class="mission-action" type="button">Sorties</button>
+        <a class="mission-action mission-action--link" href="/guns-only/?program=okanagan-fireboss&amp;menu=1">Aircraft</a>
+      </div>
+    </article>
+  </section>
+
+  <script>
+    navigator.serviceWorker?.addEventListener("message", event => {
+      if (event.data?.type === "guns-release-activated") {
+        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10676" });
+      }
+    });
+    globalThis.__gunsPrebootReady = (async () => {
+      const releaseBuild = new URL("/guns-only/service-worker.js?v=10676", location.href).searchParams.get("v");
+      const registrations = await navigator.serviceWorker?.getRegistrations?.() ?? [];
+      const workers = registrations.flatMap((registration) => [registration.active, registration.waiting, registration.installing]).filter(Boolean);
+      const stale = [navigator.serviceWorker?.controller, ...workers].filter(Boolean)
+        .find((worker) => new URL(worker.scriptURL, location.href).searchParams.get("v") !== releaseBuild);
+      if (!stale) return;
+      // Keep the working release until the replacement worker has verified its core files.
+      // A failed update must never erase the only usable offline copy.
+      await new Promise((resolve, reject) => {
+        const sw = navigator.serviceWorker;
+        const matches = () => sw.controller && new URL(sw.controller.scriptURL, location.href)
+          .searchParams.get("v") === releaseBuild;
+        const cleanup = () => { clearInterval(timer); sw.removeEventListener("controllerchange", changed); };
+        const changed = () => { if (matches()) { cleanup(); resolve(); } };
+        // A hard 30 s cap failed every slow-link upgrade (owner on Starlink, Build 379: "Part of the
+        // simulator failed to load"): core files are up to 64 MB, and a finished worker also waits
+        // for every old tab to close. Keep waiting while the new worker is still installing or is
+        // installed-and-waiting, and say which; fail only when neither appears within 30 s.
+        const updateStarted = Date.now();
+        let handoffRequested = false;
+        const updateStatus = (text) => { const node = document.getElementById("boot-status"); if (node) node.textContent = text; };
+        const releaseWorker = (worker) => !!worker && new URL(worker.scriptURL, location.href).searchParams.get("v") === releaseBuild;
+        const timer = setInterval(async () => {
+          const registration = await sw.getRegistration?.().catch(() => null);
+          const elapsed = Date.now() - updateStarted;
+          if (elapsed < 600_000 && releaseWorker(registration?.installing)) return updateStatus("DOWNLOADING UPDATE…");
+          if (elapsed < 600_000 && releaseWorker(registration?.waiting)) {
+            // This page is itself an old-worker client, so closing other tabs can never activate
+            // the verified replacement. Ask that exact build to take over; old tabs keep their own
+            // retained release bucket and the activation handshake.
+            if (!handoffRequested) { handoffRequested = true; registration.waiting.postMessage({ type: "guns-skip-waiting", build: releaseBuild }); }
+            return updateStatus("UPDATE READY · SWITCHING…");
+          }
+          if (elapsed < 30_000) return;
+          cleanup(); reject(new Error("Release update unavailable; saved release retained"));
+        }, 1_000);
+        sw.addEventListener("controllerchange", changed);
+        sw.register("/guns-only/service-worker.js?v=10676")
+          .then(() => changed())
+          .catch(error => { cleanup(); reject(error); });
+      });
+    })();
+  </script>
+  <script type="module">
+    try {
+      await globalThis.__gunsPrebootReady;
+      await new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "/guns-only/_framework/blazor.webassembly.js?v=10676";
+        script.setAttribute("autostart", "false");
+        script.addEventListener("load", resolve, { once: true });
+        script.addEventListener("error", () => reject(new Error("Failed to load Fire Boss runtime.")), { once: true });
+        document.head.append(script);
+      });
+      const { renderExperienceGate } = await import("/guns-only/render/release/quarantine_gate.js?v=10676");
+      const access = renderExperienceGate({ experienceId: "okanagan-fireboss" });
+      if (access.allowed) await import("/guns-only/okanagan/main.js?v=10676");
+    } catch (error) {
+      console.error(error);
+      document.querySelector("#status").textContent = error instanceof Error ? error.message : String(error);
+    }
+  </script>
+</body>
+</html>

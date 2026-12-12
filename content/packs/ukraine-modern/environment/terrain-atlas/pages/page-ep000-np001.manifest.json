@@ -1,0 +1,1706 @@
+{
+  "boundsLocalM": [
+    0.0,
+    131072.0,
+    40960.0,
+    196608.0
+  ],
+  "build": {
+    "builder": "tools/terrain/build_korea_atlas.py",
+    "builderVersion": 1,
+    "numpyVersion": "2.4.1",
+    "pillowVersion": "12.1.0"
+  },
+  "bundle": {
+    "byteLength": 4577650,
+    "recordCount": 104,
+    "sha256": "e2cbd94f8f28b6aae2a64c6054de3515b1045f7a63f3452780025a168615e790",
+    "uri": "page-ep000-np001.terrain"
+  },
+  "chunks": [
+    {
+      "boundsLocalM": [
+        0.0,
+        131072.0,
+        8192.0,
+        139264.0
+      ],
+      "eastIndex": 46,
+      "generation": {
+        "landFraction": 0.999758,
+        "meanHeightM": 163.7,
+        "meanSlope": 0.059787,
+        "ruggednessM": 25.2,
+        "seed": 2860869493
+      },
+      "id": "e0046-n0042",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 0,
+          "level": 0,
+          "maximumHeightM": 203.7,
+          "minimumHeightM": 89.6,
+          "sampleCount": 257,
+          "sha256": "56dedaee52d722bbf52bce849154b26616d143b42b262511061bb2306caae71a",
+          "spacingM": 32.0,
+          "waterFraction": 0.000242
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 132112,
+          "level": 1,
+          "maximumHeightM": 203.3,
+          "minimumHeightM": 89.8,
+          "sampleCount": 129,
+          "sha256": "44d87229b91ce2448db5a26996151b3c3e46b4a80d792108e17863728480896a",
+          "spacingM": 64.0,
+          "waterFraction": 0.00024
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 165408,
+          "level": 2,
+          "maximumHeightM": 203.1,
+          "minimumHeightM": 90.0,
+          "sampleCount": 65,
+          "sha256": "034310326605c77fb438e1910438cba78165621f399f5f2c16d5212471fff263",
+          "spacingM": 128.0,
+          "waterFraction": 0.000237
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 173872,
+          "level": 3,
+          "maximumHeightM": 202.4,
+          "minimumHeightM": 90.2,
+          "sampleCount": 33,
+          "sha256": "5e3c45e9f59554330670cdd27a49e9f0e7038a1453c73e2b06d13c40ccaf9543",
+          "spacingM": 256.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 42
+    },
+    {
+      "boundsLocalM": [
+        8192.0,
+        131072.0,
+        16384.0,
+        139264.0
+      ],
+      "eastIndex": 47,
+      "generation": {
+        "landFraction": 1.0,
+        "meanHeightM": 140.2,
+        "meanSlope": 0.060075,
+        "ruggednessM": 28.3,
+        "seed": 3061390590
+      },
+      "id": "e0047-n0042",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 176064,
+          "level": 0,
+          "maximumHeightM": 196.4,
+          "minimumHeightM": 85.9,
+          "sampleCount": 257,
+          "sha256": "a85747a7c8e043e16a9c307acb4a67121198b8e563f80a018933f1c7944c152a",
+          "spacingM": 32.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 308176,
+          "level": 1,
+          "maximumHeightM": 194.5,
+          "minimumHeightM": 86.0,
+          "sampleCount": 129,
+          "sha256": "3084863909f2deda2641c7aba3b9346cef91ea38fc27cce8f6e46ba321d13e8c",
+          "spacingM": 64.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 341472,
+          "level": 2,
+          "maximumHeightM": 193.8,
+          "minimumHeightM": 86.0,
+          "sampleCount": 65,
+          "sha256": "c6c47cf3da68a3af468557f2dcbc817c360bd9aeadf2cbf7f35fe0faa12d67f3",
+          "spacingM": 128.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 349936,
+          "level": 3,
+          "maximumHeightM": 193.3,
+          "minimumHeightM": 86.4,
+          "sampleCount": 33,
+          "sha256": "5fcfe0b7af080061e9ae0f4fb139c2046ec1ffcdab2f48fd8352b0dee52ad081",
+          "spacingM": 256.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 42
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        131072.0,
+        24576.0,
+        139264.0
+      ],
+      "eastIndex": 48,
+      "generation": {
+        "landFraction": 1.0,
+        "meanHeightM": 159.2,
+        "meanSlope": 0.065815,
+        "ruggednessM": 24.4,
+        "seed": 1198913806
+      },
+      "id": "e0048-n0042",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 352128,
+          "level": 0,
+          "maximumHeightM": 200.5,
+          "minimumHeightM": 88.1,
+          "sampleCount": 257,
+          "sha256": "b5a53db5e0b95821953093dfc89d3870f1d18bfaebbd0f6ecf960fc58b4becd9",
+          "spacingM": 32.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 484240,
+          "level": 1,
+          "maximumHeightM": 200.3,
+          "minimumHeightM": 88.4,
+          "sampleCount": 129,
+          "sha256": "ffd081aeb6b5030d5cf51ac6d8fc09dcf0b81f97176ca2ce94fb0eea7ddb66fa",
+          "spacingM": 64.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 517536,
+          "level": 2,
+          "maximumHeightM": 200.3,
+          "minimumHeightM": 88.5,
+          "sampleCount": 65,
+          "sha256": "1ba1bc37a53562f9cf32a65acba8b594cc8d0dceae8ea7acf462739737568afb",
+          "spacingM": 128.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 526000,
+          "level": 3,
+          "maximumHeightM": 200.3,
+          "minimumHeightM": 88.5,
+          "sampleCount": 33,
+          "sha256": "afac1c82345467178a298553133c41d7fea516aa3de770d3ca64a236926ab3bc",
+          "spacingM": 256.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 42
+    },
+    {
+      "boundsLocalM": [
+        24576.0,
+        131072.0,
+        32768.0,
+        139264.0
+      ],
+      "eastIndex": 49,
+      "generation": {
+        "landFraction": 0.024512,
+        "meanHeightM": 113.7,
+        "meanSlope": 0.109405,
+        "ruggednessM": 19.9,
+        "seed": 4175841650
+      },
+      "id": "e0049-n0042",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 528192,
+          "level": 0,
+          "maximumHeightM": 167.9,
+          "minimumHeightM": 90.6,
+          "sampleCount": 257,
+          "sha256": "7e412e64e6148fa05dc2b49f1b86750433dcfa67c5e49ff04005648cd7b41293",
+          "spacingM": 32.0,
+          "waterFraction": 0.975488
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 660304,
+          "level": 1,
+          "maximumHeightM": 167.6,
+          "minimumHeightM": 90.7,
+          "sampleCount": 129,
+          "sha256": "8c0495a3e2cc943135d224932f977e7b53a989b3e268f12ac50296409a708766",
+          "spacingM": 64.0,
+          "waterFraction": 0.97374
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 693600,
+          "level": 2,
+          "maximumHeightM": 162.4,
+          "minimumHeightM": 90.7,
+          "sampleCount": 65,
+          "sha256": "c323f97f5135aec6c3320f6f56c5290d404fa7698e3f8d0ad5f1f20c8f15ca76",
+          "spacingM": 128.0,
+          "waterFraction": 0.969941
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 702064,
+          "level": 3,
+          "maximumHeightM": 162.3,
+          "minimumHeightM": 90.8,
+          "sampleCount": 33,
+          "sha256": "6a2f9ac0389d06aae615acac2df58042fcd177e557d97b4c3f96c2ff9fa3ada1",
+          "spacingM": 256.0,
+          "waterFraction": 0.961433
+        }
+      ],
+      "northIndex": 42
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        139264.0,
+        8192.0,
+        147456.0
+      ],
+      "eastIndex": 46,
+      "generation": {
+        "landFraction": 0.99944,
+        "meanHeightM": 170.1,
+        "meanSlope": 0.058596,
+        "ruggednessM": 20.0,
+        "seed": 3628023100
+      },
+      "id": "e0046-n0043",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 704256,
+          "level": 0,
+          "maximumHeightM": 204.3,
+          "minimumHeightM": 112.3,
+          "sampleCount": 257,
+          "sha256": "40ac3317d3e24a46e6db59d361200f0ed503755ac08bb287ed1a6836b674b130",
+          "spacingM": 32.0,
+          "waterFraction": 0.00056
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 836368,
+          "level": 1,
+          "maximumHeightM": 204.1,
+          "minimumHeightM": 112.5,
+          "sampleCount": 129,
+          "sha256": "7b923f51b903507c793a7150a442222c3fb25242aaf89a58ecd178bf7986d2ba",
+          "spacingM": 64.0,
+          "waterFraction": 0.000481
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 869664,
+          "level": 2,
+          "maximumHeightM": 204.1,
+          "minimumHeightM": 112.9,
+          "sampleCount": 65,
+          "sha256": "df1104f388a0eba2f7599a18e08940556244affab0c9ea54f982d10edc3ac576",
+          "spacingM": 128.0,
+          "waterFraction": 0.00071
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 878128,
+          "level": 3,
+          "maximumHeightM": 202.2,
+          "minimumHeightM": 113.3,
+          "sampleCount": 33,
+          "sha256": "2fb3098a5cba7f0d666e5710bc22d5bbb0391f6f167c3084a7475d6c496996a6",
+          "spacingM": 256.0,
+          "waterFraction": 0.000918
+        }
+      ],
+      "northIndex": 43
+    },
+    {
+      "boundsLocalM": [
+        8192.0,
+        139264.0,
+        16384.0,
+        147456.0
+      ],
+      "eastIndex": 47,
+      "generation": {
+        "landFraction": 0.999288,
+        "meanHeightM": 158.5,
+        "meanSlope": 0.064806,
+        "ruggednessM": 24.1,
+        "seed": 3735629924
+      },
+      "id": "e0047-n0043",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 880320,
+          "level": 0,
+          "maximumHeightM": 204.0,
+          "minimumHeightM": 100.2,
+          "sampleCount": 257,
+          "sha256": "02a8ae0b2ac9eebe65428d1fef7548f247212b3246373b09187af96a63052f9f",
+          "spacingM": 32.0,
+          "waterFraction": 0.000712
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1012432,
+          "level": 1,
+          "maximumHeightM": 199.9,
+          "minimumHeightM": 100.2,
+          "sampleCount": 129,
+          "sha256": "202fc96093181beb0be36b6d84dbfc963bfbbe9d7c4162ef44c911de5beabf94",
+          "spacingM": 64.0,
+          "waterFraction": 0.000721
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1045728,
+          "level": 2,
+          "maximumHeightM": 199.6,
+          "minimumHeightM": 100.5,
+          "sampleCount": 65,
+          "sha256": "1eefbeaf7dcc762f5fb85e350ea8ef3e366e90d142ce92f6ea8264d523cadae6",
+          "spacingM": 128.0,
+          "waterFraction": 0.000473
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1054192,
+          "level": 3,
+          "maximumHeightM": 198.9,
+          "minimumHeightM": 100.8,
+          "sampleCount": 33,
+          "sha256": "b040f6bfd7162b0182e8243b4c3c6fe6a72b5f3cf6802936b2c2ceceaf70e0e9",
+          "spacingM": 256.0,
+          "waterFraction": 0.000918
+        }
+      ],
+      "northIndex": 43
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        139264.0,
+        24576.0,
+        147456.0
+      ],
+      "eastIndex": 48,
+      "generation": {
+        "landFraction": 0.984542,
+        "meanHeightM": 174.7,
+        "meanSlope": 0.055344,
+        "ruggednessM": 19.1,
+        "seed": 3417867413
+      },
+      "id": "e0048-n0043",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1056384,
+          "level": 0,
+          "maximumHeightM": 207.6,
+          "minimumHeightM": 108.6,
+          "sampleCount": 257,
+          "sha256": "4152892b57dee7a2f586a8f3bae7638792c6da671e5dc569d1588bb23537c612",
+          "spacingM": 32.0,
+          "waterFraction": 0.015458
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1188496,
+          "level": 1,
+          "maximumHeightM": 206.3,
+          "minimumHeightM": 108.6,
+          "sampleCount": 129,
+          "sha256": "fc70602ec7ab040f7c801f5e6b1e89a2e6c414df4dfa4f5d9cdd4e202d8059cc",
+          "spacingM": 64.0,
+          "waterFraction": 0.017126
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1221792,
+          "level": 2,
+          "maximumHeightM": 206.0,
+          "minimumHeightM": 108.6,
+          "sampleCount": 65,
+          "sha256": "1b30448a5d840aecc5afe7b5fe740c176069aed17a1565fe0186ae695443b8b1",
+          "spacingM": 128.0,
+          "waterFraction": 0.020355
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1230256,
+          "level": 3,
+          "maximumHeightM": 203.8,
+          "minimumHeightM": 109.2,
+          "sampleCount": 33,
+          "sha256": "c3a60c8aba41c001780ae6658a3f6088d2a0ce3e7736d553306e8a2bdd197466",
+          "spacingM": 256.0,
+          "waterFraction": 0.027548
+        }
+      ],
+      "northIndex": 43
+    },
+    {
+      "boundsLocalM": [
+        24576.0,
+        139264.0,
+        32768.0,
+        147456.0
+      ],
+      "eastIndex": 49,
+      "generation": {
+        "landFraction": 0.000606,
+        "meanHeightM": 182.7,
+        "meanSlope": 0.292932,
+        "ruggednessM": 14.0,
+        "seed": 4108084816
+      },
+      "id": "e0049-n0043",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1232448,
+          "level": 0,
+          "maximumHeightM": 200.7,
+          "minimumHeightM": 158.9,
+          "sampleCount": 257,
+          "sha256": "498ce55c262fed9a43fe3ec767e075ed7a2390581bf7fd63460dc0e805f59a23",
+          "spacingM": 32.0,
+          "waterFraction": 0.999394
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1364560,
+          "level": 1,
+          "maximumHeightM": 200.7,
+          "minimumHeightM": 158.9,
+          "sampleCount": 129,
+          "sha256": "7bc4c552589f41f34c88e74a36fef720853bd11c5fba47cbbd1fb7b6a5492e8b",
+          "spacingM": 64.0,
+          "waterFraction": 0.998978
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1397856,
+          "level": 2,
+          "maximumHeightM": 197.0,
+          "minimumHeightM": 158.9,
+          "sampleCount": 65,
+          "sha256": "87576e020f4c67fc7d386b366a85d447cd1eddc6ad1bd3a9fca89fa1084100dc",
+          "spacingM": 128.0,
+          "waterFraction": 0.99787
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1406320,
+          "level": 3,
+          "maximumHeightM": 196.2,
+          "minimumHeightM": 158.9,
+          "sampleCount": 33,
+          "sha256": "21b5c9f4790f91f3de32ee140c66331a8c846077c57c4579c7aa8546c37bfa86",
+          "spacingM": 256.0,
+          "waterFraction": 0.995409
+        }
+      ],
+      "northIndex": 43
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        147456.0,
+        8192.0,
+        155648.0
+      ],
+      "eastIndex": 46,
+      "generation": {
+        "landFraction": 0.997214,
+        "meanHeightM": 174.1,
+        "meanSlope": 0.044873,
+        "ruggednessM": 18.2,
+        "seed": 2925368596
+      },
+      "id": "e0046-n0044",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1408512,
+          "level": 0,
+          "maximumHeightM": 206.8,
+          "minimumHeightM": 114.0,
+          "sampleCount": 257,
+          "sha256": "7cdae11d66340d6ea3d876bb9c6843622999a4e8cec7e59a7eaceb17d93e26f8",
+          "spacingM": 32.0,
+          "waterFraction": 0.002786
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1540624,
+          "level": 1,
+          "maximumHeightM": 205.2,
+          "minimumHeightM": 114.0,
+          "sampleCount": 129,
+          "sha256": "996baee469121aadebb0df11947c4edfe061e869b4618d895deffd84cc3e269a",
+          "spacingM": 64.0,
+          "waterFraction": 0.002945
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1573920,
+          "level": 2,
+          "maximumHeightM": 204.7,
+          "minimumHeightM": 114.3,
+          "sampleCount": 65,
+          "sha256": "c71d56f12033f65d9fdc15d9045426e77cc35fb6e1f7807a0b9162b20ddfeaa3",
+          "spacingM": 128.0,
+          "waterFraction": 0.003077
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1582384,
+          "level": 3,
+          "maximumHeightM": 201.2,
+          "minimumHeightM": 115.5,
+          "sampleCount": 33,
+          "sha256": "4c7743451366947e398286185dcb0b4ef94fd8fed29c060f99e244207a283eda",
+          "spacingM": 256.0,
+          "waterFraction": 0.004591
+        }
+      ],
+      "northIndex": 44
+    },
+    {
+      "boundsLocalM": [
+        8192.0,
+        147456.0,
+        16384.0,
+        155648.0
+      ],
+      "eastIndex": 47,
+      "generation": {
+        "landFraction": 0.998562,
+        "meanHeightM": 175.6,
+        "meanSlope": 0.047159,
+        "ruggednessM": 16.9,
+        "seed": 4206414725
+      },
+      "id": "e0047-n0044",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1584576,
+          "level": 0,
+          "maximumHeightM": 211.0,
+          "minimumHeightM": 112.9,
+          "sampleCount": 257,
+          "sha256": "b5ecde663abb89f7d85946a741a7d3b434dae83e338eb25d0cb5455bdd3806f3",
+          "spacingM": 32.0,
+          "waterFraction": 0.001438
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1716688,
+          "level": 1,
+          "maximumHeightM": 211.0,
+          "minimumHeightM": 112.9,
+          "sampleCount": 129,
+          "sha256": "21dd525de131d8be8b1cf97b3a9f52024c353c972fcf042e7ed77d000b7da93b",
+          "spacingM": 64.0,
+          "waterFraction": 0.001382
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1749984,
+          "level": 2,
+          "maximumHeightM": 211.0,
+          "minimumHeightM": 112.9,
+          "sampleCount": 65,
+          "sha256": "3dfe94bb3570340d06eadd5e24a606921ef34390bc0ace380e0104aa0a32afee",
+          "spacingM": 128.0,
+          "waterFraction": 0.001657
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1758448,
+          "level": 3,
+          "maximumHeightM": 205.7,
+          "minimumHeightM": 112.9,
+          "sampleCount": 33,
+          "sha256": "0490836c4eb95a3c0d12cff6528948a747bd79ba37a6ed2372bcc99307f59a33",
+          "spacingM": 256.0,
+          "waterFraction": 0.000918
+        }
+      ],
+      "northIndex": 44
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        147456.0,
+        24576.0,
+        155648.0
+      ],
+      "eastIndex": 48,
+      "generation": {
+        "landFraction": 0.948811,
+        "meanHeightM": 159.8,
+        "meanSlope": 0.052394,
+        "ruggednessM": 21.9,
+        "seed": 1777025406
+      },
+      "id": "e0048-n0044",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1760640,
+          "level": 0,
+          "maximumHeightM": 202.8,
+          "minimumHeightM": 108.4,
+          "sampleCount": 257,
+          "sha256": "8a235f94920d36d9a3f949a2e188657b30e451818610f54548d6956abf0d01b0",
+          "spacingM": 32.0,
+          "waterFraction": 0.051189
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 1892752,
+          "level": 1,
+          "maximumHeightM": 202.8,
+          "minimumHeightM": 108.6,
+          "sampleCount": 129,
+          "sha256": "64fcdea9ad29aa265e0659ef4707e881cf86a2f66c629b24033aad5ca36ac142",
+          "spacingM": 64.0,
+          "waterFraction": 0.053062
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 1926048,
+          "level": 2,
+          "maximumHeightM": 202.8,
+          "minimumHeightM": 108.6,
+          "sampleCount": 65,
+          "sha256": "71496bad643e0495e4bcb407c3fa94cb43d4fe590f6d76bae3c4c715247fcc78",
+          "spacingM": 128.0,
+          "waterFraction": 0.057041
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 1934512,
+          "level": 3,
+          "maximumHeightM": 201.7,
+          "minimumHeightM": 108.6,
+          "sampleCount": 33,
+          "sha256": "364df03a46f30121314a702da66d5d2182b0378d852701e4229acdbadd182795",
+          "spacingM": 256.0,
+          "waterFraction": 0.065197
+        }
+      ],
+      "northIndex": 44
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        155648.0,
+        8192.0,
+        163840.0
+      ],
+      "eastIndex": 46,
+      "generation": {
+        "landFraction": 1.0,
+        "meanHeightM": 170.8,
+        "meanSlope": 0.043218,
+        "ruggednessM": 14.8,
+        "seed": 607502257
+      },
+      "id": "e0046-n0045",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 1936704,
+          "level": 0,
+          "maximumHeightM": 200.5,
+          "minimumHeightM": 106.0,
+          "sampleCount": 257,
+          "sha256": "1479593d2a43419cf56265f76099628bb7e6745a3ed6edad426ce8f1e25957de",
+          "spacingM": 32.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2068816,
+          "level": 1,
+          "maximumHeightM": 200.5,
+          "minimumHeightM": 106.6,
+          "sampleCount": 129,
+          "sha256": "4631fb6f008009f2fcb783ab151b554863d564931102bb6d3c75af8d6cd04220",
+          "spacingM": 64.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2102112,
+          "level": 2,
+          "maximumHeightM": 198.7,
+          "minimumHeightM": 106.6,
+          "sampleCount": 65,
+          "sha256": "ce3d972cdead58e8a4944ed8e9d18a6cd89e0a350fe22c13de091fc31c443fb0",
+          "spacingM": 128.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2110576,
+          "level": 3,
+          "maximumHeightM": 196.6,
+          "minimumHeightM": 106.6,
+          "sampleCount": 33,
+          "sha256": "9a44f2787de9608264ee89e50113da66c45a6fce2f9ab350f756a74f972a7e5a",
+          "spacingM": 256.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 45
+    },
+    {
+      "boundsLocalM": [
+        8192.0,
+        155648.0,
+        16384.0,
+        163840.0
+      ],
+      "eastIndex": 47,
+      "generation": {
+        "landFraction": 0.984799,
+        "meanHeightM": 140.6,
+        "meanSlope": 0.054522,
+        "ruggednessM": 24.0,
+        "seed": 105605071
+      },
+      "id": "e0047-n0045",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2112768,
+          "level": 0,
+          "maximumHeightM": 197.0,
+          "minimumHeightM": 96.9,
+          "sampleCount": 257,
+          "sha256": "a5cbc029b5b28b2716d6441f5d7d416a8e8759de37893273e53c258e5cec746b",
+          "spacingM": 32.0,
+          "waterFraction": 0.015201
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2244880,
+          "level": 1,
+          "maximumHeightM": 196.6,
+          "minimumHeightM": 97.0,
+          "sampleCount": 129,
+          "sha256": "bdc99495e83f82fa6fc09a8bee966843979baef18fbd83b026018984deb68c9e",
+          "spacingM": 64.0,
+          "waterFraction": 0.015023
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2278176,
+          "level": 2,
+          "maximumHeightM": 195.3,
+          "minimumHeightM": 97.1,
+          "sampleCount": 65,
+          "sha256": "ecb175abb31a35150a068b0c1fb6d0012ca6f3d757eb6e31bd46e5123e135912",
+          "spacingM": 128.0,
+          "waterFraction": 0.015148
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2286640,
+          "level": 3,
+          "maximumHeightM": 195.3,
+          "minimumHeightM": 97.5,
+          "sampleCount": 33,
+          "sha256": "2be156b7dd41b243250de028030c64b4272b9f779c33d3499744dc2622be9f1e",
+          "spacingM": 256.0,
+          "waterFraction": 0.015611
+        }
+      ],
+      "northIndex": 45
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        155648.0,
+        24576.0,
+        163840.0
+      ],
+      "eastIndex": 48,
+      "generation": {
+        "landFraction": 0.912928,
+        "meanHeightM": 160.2,
+        "meanSlope": 0.051336,
+        "ruggednessM": 23.7,
+        "seed": 222426356
+      },
+      "id": "e0048-n0045",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2288832,
+          "level": 0,
+          "maximumHeightM": 197.3,
+          "minimumHeightM": 104.2,
+          "sampleCount": 257,
+          "sha256": "c26872fcd5d01277ef74ea008b3f3d4aea74200756973a3101c156f8e95482df",
+          "spacingM": 32.0,
+          "waterFraction": 0.087072
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2420944,
+          "level": 1,
+          "maximumHeightM": 196.5,
+          "minimumHeightM": 104.2,
+          "sampleCount": 129,
+          "sha256": "2857f966230e68ab6c79f7110bb6855ea901759bd151f8a67b44f8cf28113f4c",
+          "spacingM": 64.0,
+          "waterFraction": 0.088576
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2454240,
+          "level": 2,
+          "maximumHeightM": 196.4,
+          "minimumHeightM": 104.2,
+          "sampleCount": 65,
+          "sha256": "fc2e8b72dcd819f19a76d0cfd2b3a2e43a9c3cbc19a9d86a9244f5435fd59507",
+          "spacingM": 128.0,
+          "waterFraction": 0.091834
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2462704,
+          "level": 3,
+          "maximumHeightM": 196.4,
+          "minimumHeightM": 104.7,
+          "sampleCount": 33,
+          "sha256": "1ba22d6d2ce57afb1ba2eccc31714f0f2af2de7eb04fe06252a12f2435f9ba56",
+          "spacingM": 256.0,
+          "waterFraction": 0.099174
+        }
+      ],
+      "northIndex": 45
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        163840.0,
+        8192.0,
+        172032.0
+      ],
+      "eastIndex": 46,
+      "generation": {
+        "landFraction": 1.0,
+        "meanHeightM": 137.3,
+        "meanSlope": 0.033499,
+        "ruggednessM": 25.0,
+        "seed": 2556274959
+      },
+      "id": "e0046-n0046",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2464896,
+          "level": 0,
+          "maximumHeightM": 178.6,
+          "minimumHeightM": 86.3,
+          "sampleCount": 257,
+          "sha256": "88187a4991a5f5109e5d25b4ad7aeae8642e2fb45d9a8db182b2b1ef4db205ba",
+          "spacingM": 32.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2597008,
+          "level": 1,
+          "maximumHeightM": 177.8,
+          "minimumHeightM": 86.3,
+          "sampleCount": 129,
+          "sha256": "40ab134b13c080133b818970e3c0e99c38181477501bfe1cf554ecb533f36af2",
+          "spacingM": 64.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2630304,
+          "level": 2,
+          "maximumHeightM": 177.5,
+          "minimumHeightM": 86.3,
+          "sampleCount": 65,
+          "sha256": "b8330353b0957cc496eac1980be55b3894c06a3f3d5fe8bc5b575d3d91634d6c",
+          "spacingM": 128.0,
+          "waterFraction": 0.0
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2638768,
+          "level": 3,
+          "maximumHeightM": 176.3,
+          "minimumHeightM": 87.3,
+          "sampleCount": 33,
+          "sha256": "dde413835b40f1cf1f033775cf432e486f891070c84bb8690589ca0a73ac407d",
+          "spacingM": 256.0,
+          "waterFraction": 0.0
+        }
+      ],
+      "northIndex": 46
+    },
+    {
+      "boundsLocalM": [
+        8192.0,
+        163840.0,
+        16384.0,
+        172032.0
+      ],
+      "eastIndex": 47,
+      "generation": {
+        "landFraction": 0.995185,
+        "meanHeightM": 138.7,
+        "meanSlope": 0.049742,
+        "ruggednessM": 29.9,
+        "seed": 3004159568
+      },
+      "id": "e0047-n0046",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2640960,
+          "level": 0,
+          "maximumHeightM": 190.8,
+          "minimumHeightM": 88.3,
+          "sampleCount": 257,
+          "sha256": "d1a616f462342d28b7817c48c6ff0a4bb323097ce533c0e53eb779bc2399c913",
+          "spacingM": 32.0,
+          "waterFraction": 0.004815
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2773072,
+          "level": 1,
+          "maximumHeightM": 189.4,
+          "minimumHeightM": 88.3,
+          "sampleCount": 129,
+          "sha256": "ecf4a578d9094577fab654debf9aed800d365c56b2ea25fa7391f100262187e7",
+          "spacingM": 64.0,
+          "waterFraction": 0.004988
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2806368,
+          "level": 2,
+          "maximumHeightM": 189.2,
+          "minimumHeightM": 88.6,
+          "sampleCount": 65,
+          "sha256": "6152527e945f837c087817953e2b647f4f16bfe1817ffd55224bd2cd2b1c1e36",
+          "spacingM": 128.0,
+          "waterFraction": 0.005444
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2814832,
+          "level": 3,
+          "maximumHeightM": 188.8,
+          "minimumHeightM": 88.8,
+          "sampleCount": 33,
+          "sha256": "fbf417ea2189518a69c03f4325e0df51784a0c84104cdc445c2927f14add7c56",
+          "spacingM": 256.0,
+          "waterFraction": 0.006428
+        }
+      ],
+      "northIndex": 46
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        163840.0,
+        24576.0,
+        172032.0
+      ],
+      "eastIndex": 48,
+      "generation": {
+        "landFraction": 0.876758,
+        "meanHeightM": 174.0,
+        "meanSlope": 0.04513,
+        "ruggednessM": 15.1,
+        "seed": 2769179084
+      },
+      "id": "e0048-n0046",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2817024,
+          "level": 0,
+          "maximumHeightM": 203.5,
+          "minimumHeightM": 115.7,
+          "sampleCount": 257,
+          "sha256": "933301de03cb75cc5edb28d14edf22530c01fd48c743a543145829821d993d77",
+          "spacingM": 32.0,
+          "waterFraction": 0.123242
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 2949136,
+          "level": 1,
+          "maximumHeightM": 203.5,
+          "minimumHeightM": 117.3,
+          "sampleCount": 129,
+          "sha256": "200d073961a044c67db182e1756d9cd939c7664d3cc2a0a9e81c31cdb510b4b0",
+          "spacingM": 64.0,
+          "waterFraction": 0.124692
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 2982432,
+          "level": 2,
+          "maximumHeightM": 202.7,
+          "minimumHeightM": 117.3,
+          "sampleCount": 65,
+          "sha256": "e7bbe86dd9e827d02b2ae67a031f15a2d4ea3de437835bb8181771146d48570c",
+          "spacingM": 128.0,
+          "waterFraction": 0.126864
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 2990896,
+          "level": 3,
+          "maximumHeightM": 202.7,
+          "minimumHeightM": 123.7,
+          "sampleCount": 33,
+          "sha256": "fe3bc2f94520799ccb70c357c612d1d40ed4ed1a7da9e51b2856f3d1d12fee63",
+          "spacingM": 256.0,
+          "waterFraction": 0.13315
+        }
+      ],
+      "northIndex": 46
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        172032.0,
+        8192.0,
+        180224.0
+      ],
+      "eastIndex": 46,
+      "generation": {
+        "landFraction": 0.99511,
+        "meanHeightM": 125.2,
+        "meanSlope": 0.041586,
+        "ruggednessM": 26.4,
+        "seed": 4252392905
+      },
+      "id": "e0046-n0047",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 2993088,
+          "level": 0,
+          "maximumHeightM": 179.3,
+          "minimumHeightM": 82.5,
+          "sampleCount": 257,
+          "sha256": "7e072c604d2d2fa9e408b2f867abdf2ea5f6e68550b65499603184322c2007ae",
+          "spacingM": 32.0,
+          "waterFraction": 0.00489
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 3125200,
+          "level": 1,
+          "maximumHeightM": 179.3,
+          "minimumHeightM": 82.7,
+          "sampleCount": 129,
+          "sha256": "71b2fcfdc70e088922d0c7b32c907877e48e1c8c31574cd80772284f8748d4a8",
+          "spacingM": 64.0,
+          "waterFraction": 0.005228
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 3158496,
+          "level": 2,
+          "maximumHeightM": 179.3,
+          "minimumHeightM": 83.1,
+          "sampleCount": 65,
+          "sha256": "050e9be18c09b3146b5c78e812ab2a31184ba7b02c6c675f7b01ca7b66047ab3",
+          "spacingM": 128.0,
+          "waterFraction": 0.00568
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 3166960,
+          "level": 3,
+          "maximumHeightM": 176.6,
+          "minimumHeightM": 83.1,
+          "sampleCount": 33,
+          "sha256": "c575c7ce91278bb47f02ea178bcb8549a077043dc9e662a9fc731c32b84b95c3",
+          "spacingM": 256.0,
+          "waterFraction": 0.006428
+        }
+      ],
+      "northIndex": 47
+    },
+    {
+      "boundsLocalM": [
+        8192.0,
+        172032.0,
+        16384.0,
+        180224.0
+      ],
+      "eastIndex": 47,
+      "generation": {
+        "landFraction": 0.953913,
+        "meanHeightM": 140.7,
+        "meanSlope": 0.048669,
+        "ruggednessM": 31.3,
+        "seed": 3649252998
+      },
+      "id": "e0047-n0047",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 3169152,
+          "level": 0,
+          "maximumHeightM": 201.9,
+          "minimumHeightM": 92.3,
+          "sampleCount": 257,
+          "sha256": "ad14d0c87ab0be483e1529c09eb2cf744d9b025a745f180f3654c88c4c6ff254",
+          "spacingM": 32.0,
+          "waterFraction": 0.046087
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 3301264,
+          "level": 1,
+          "maximumHeightM": 200.4,
+          "minimumHeightM": 92.7,
+          "sampleCount": 129,
+          "sha256": "32e0ac47dbca0a3589033592855d2f7949b089a8ffa5e021ff1968ab3e249c33",
+          "spacingM": 64.0,
+          "waterFraction": 0.046512
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 3334560,
+          "level": 2,
+          "maximumHeightM": 199.9,
+          "minimumHeightM": 92.7,
+          "sampleCount": 65,
+          "sha256": "2546a382c635081c2e015bfbc862e5e4a1099ae99e84ec46900a609b66871314",
+          "spacingM": 128.0,
+          "waterFraction": 0.047574
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 3343024,
+          "level": 3,
+          "maximumHeightM": 199.8,
+          "minimumHeightM": 92.9,
+          "sampleCount": 33,
+          "sha256": "80ba48911756c61265c595c216603e55abe098484fbd8350934c7e7950b52156",
+          "spacingM": 256.0,
+          "waterFraction": 0.04775
+        }
+      ],
+      "northIndex": 47
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        172032.0,
+        24576.0,
+        180224.0
+      ],
+      "eastIndex": 48,
+      "generation": {
+        "landFraction": 0.841012,
+        "meanHeightM": 145.7,
+        "meanSlope": 0.044404,
+        "ruggednessM": 26.7,
+        "seed": 861422581
+      },
+      "id": "e0048-n0047",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 3345216,
+          "level": 0,
+          "maximumHeightM": 202.3,
+          "minimumHeightM": 98.8,
+          "sampleCount": 257,
+          "sha256": "d364184f1358cc232f2377664c88e0c824846a9dda6395e9e8c396eae986a6aa",
+          "spacingM": 32.0,
+          "waterFraction": 0.158988
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 3477328,
+          "level": 1,
+          "maximumHeightM": 202.0,
+          "minimumHeightM": 98.8,
+          "sampleCount": 129,
+          "sha256": "5c43091dfeb390317a527dd2750b25c867d05bb677f64da06141e57a24b58a54",
+          "spacingM": 64.0,
+          "waterFraction": 0.160447
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 3510624,
+          "level": 2,
+          "maximumHeightM": 201.4,
+          "minimumHeightM": 99.0,
+          "sampleCount": 65,
+          "sha256": "d6ada9be351c9d45a02959764115b208e6c6dee59c64fc822dd584a670547823",
+          "spacingM": 128.0,
+          "waterFraction": 0.163314
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 3519088,
+          "level": 3,
+          "maximumHeightM": 201.4,
+          "minimumHeightM": 99.0,
+          "sampleCount": 33,
+          "sha256": "eeee9c0cc4cfcfcfc5c002cb0bad4a4a3ea70bec8eb04336baf80e6a288c04fe",
+          "spacingM": 256.0,
+          "waterFraction": 0.168044
+        }
+      ],
+      "northIndex": 47
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        180224.0,
+        8192.0,
+        188416.0
+      ],
+      "eastIndex": 46,
+      "generation": {
+        "landFraction": 0.999788,
+        "meanHeightM": 114.6,
+        "meanSlope": 0.039737,
+        "ruggednessM": 26.2,
+        "seed": 4097022109
+      },
+      "id": "e0046-n0048",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 3521280,
+          "level": 0,
+          "maximumHeightM": 174.4,
+          "minimumHeightM": 80.6,
+          "sampleCount": 257,
+          "sha256": "fff167665e160578bb4c9f9ad98bb5366b0bdbcfb33b5873186e1adbf42c1fa4",
+          "spacingM": 32.0,
+          "waterFraction": 0.000212
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 3653392,
+          "level": 1,
+          "maximumHeightM": 172.9,
+          "minimumHeightM": 80.6,
+          "sampleCount": 129,
+          "sha256": "5a57cf18ad1511d6a142303b7c4705007bcb3c0208da9e75a52b8206988cc10a",
+          "spacingM": 64.0,
+          "waterFraction": 0.00024
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 3686688,
+          "level": 2,
+          "maximumHeightM": 172.5,
+          "minimumHeightM": 80.6,
+          "sampleCount": 65,
+          "sha256": "5af65f860fd1e745aeea894c1bfd085ff65aff874d81ae7b111ef8bd0f0b1da2",
+          "spacingM": 128.0,
+          "waterFraction": 0.000237
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 3695152,
+          "level": 3,
+          "maximumHeightM": 172.5,
+          "minimumHeightM": 82.1,
+          "sampleCount": 33,
+          "sha256": "609e8ea242c500d1d8c2c7e3272afce8628f36198674a7646d8b2c50f0337915",
+          "spacingM": 256.0,
+          "waterFraction": 0.000918
+        }
+      ],
+      "northIndex": 48
+    },
+    {
+      "boundsLocalM": [
+        8192.0,
+        180224.0,
+        16384.0,
+        188416.0
+      ],
+      "eastIndex": 47,
+      "generation": {
+        "landFraction": 0.999288,
+        "meanHeightM": 175.4,
+        "meanSlope": 0.050462,
+        "ruggednessM": 20.4,
+        "seed": 3520669453
+      },
+      "id": "e0047-n0048",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 3697344,
+          "level": 0,
+          "maximumHeightM": 219.8,
+          "minimumHeightM": 92.5,
+          "sampleCount": 257,
+          "sha256": "cbc04fbeb088b8cd6f7edfeac666d6a4832d94cc6e3c9d84ea9e436106539095",
+          "spacingM": 32.0,
+          "waterFraction": 0.000712
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 3829456,
+          "level": 1,
+          "maximumHeightM": 218.4,
+          "minimumHeightM": 92.5,
+          "sampleCount": 129,
+          "sha256": "652880bb6fc02a87a16932fb8d25a89a054fc866bd9831eae359d290e4534a65",
+          "spacingM": 64.0,
+          "waterFraction": 0.000901
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 3862752,
+          "level": 2,
+          "maximumHeightM": 215.6,
+          "minimumHeightM": 94.5,
+          "sampleCount": 65,
+          "sha256": "39e53c71c7e725164a319791a932ea14cf0799d4f80d11bf8ae0feae683fcefe",
+          "spacingM": 128.0,
+          "waterFraction": 0.001183
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 3871216,
+          "level": 3,
+          "maximumHeightM": 215.6,
+          "minimumHeightM": 94.5,
+          "sampleCount": 33,
+          "sha256": "d00156117dda39a1ac3ff9d2506e990fb7e5aca63066ee245c787ac6870420b9",
+          "spacingM": 256.0,
+          "waterFraction": 0.001837
+        }
+      ],
+      "northIndex": 48
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        180224.0,
+        24576.0,
+        188416.0
+      ],
+      "eastIndex": 48,
+      "generation": {
+        "landFraction": 0.804872,
+        "meanHeightM": 163.1,
+        "meanSlope": 0.072471,
+        "ruggednessM": 34.9,
+        "seed": 2396640728
+      },
+      "id": "e0048-n0048",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 3873408,
+          "level": 0,
+          "maximumHeightM": 215.8,
+          "minimumHeightM": 99.6,
+          "sampleCount": 257,
+          "sha256": "421f413d05ccff3e0874d3a0a0e50621e026a28d158b055ef9edb8ac67e9dfe9",
+          "spacingM": 32.0,
+          "waterFraction": 0.195128
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 4005520,
+          "level": 1,
+          "maximumHeightM": 215.8,
+          "minimumHeightM": 100.0,
+          "sampleCount": 129,
+          "sha256": "f90fbcc94b7c26d4020d0d1f06335f164e5bc236139d3c3ecb10c597013e66ec",
+          "spacingM": 64.0,
+          "waterFraction": 0.196142
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 4038816,
+          "level": 2,
+          "maximumHeightM": 214.0,
+          "minimumHeightM": 100.1,
+          "sampleCount": 65,
+          "sha256": "3bdfce98c9438e785e3600f114578a096369df4317592a549df2019c4f88f092",
+          "spacingM": 128.0,
+          "waterFraction": 0.198817
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 4047280,
+          "level": 3,
+          "maximumHeightM": 214.0,
+          "minimumHeightM": 100.1,
+          "sampleCount": 33,
+          "sha256": "3cdfa46c38ed4d8e73cf0c970aa463ab4a8306d5e8804a764466a109a7a994dc",
+          "spacingM": 256.0,
+          "waterFraction": 0.20202
+        }
+      ],
+      "northIndex": 48
+    },
+    {
+      "boundsLocalM": [
+        0.0,
+        188416.0,
+        8192.0,
+        196608.0
+      ],
+      "eastIndex": 46,
+      "generation": {
+        "landFraction": 0.107451,
+        "meanHeightM": 104.5,
+        "meanSlope": 0.038564,
+        "ruggednessM": 18.6,
+        "seed": 2593984986
+      },
+      "id": "e0046-n0049",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 4049472,
+          "level": 0,
+          "maximumHeightM": 149.5,
+          "minimumHeightM": 83.2,
+          "sampleCount": 257,
+          "sha256": "49d6842401f6dbcf966b6c9a845bd6986905e5e74ffff0b1cf05458c4bc33afe",
+          "spacingM": 32.0,
+          "waterFraction": 0.892549
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 4181584,
+          "level": 1,
+          "maximumHeightM": 149.5,
+          "minimumHeightM": 83.8,
+          "sampleCount": 129,
+          "sha256": "469a9eb6356fd908c5dbefdaabddc57b78ecc1f98bd05efe6d5989c31028460a",
+          "spacingM": 64.0,
+          "waterFraction": 0.891112
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 4214880,
+          "level": 2,
+          "maximumHeightM": 149.5,
+          "minimumHeightM": 83.8,
+          "sampleCount": 65,
+          "sha256": "fcb2afc756ac763afe808cb201a281a81236dfff73dc98690fe524410f2a51a9",
+          "spacingM": 128.0,
+          "waterFraction": 0.888284
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 4223344,
+          "level": 3,
+          "maximumHeightM": 149.1,
+          "minimumHeightM": 84.2,
+          "sampleCount": 33,
+          "sha256": "d5e75c01212fff5a4d07be31ad9ab308d325ed9dac8ff0ae41e9b0a6caccb185",
+          "spacingM": 256.0,
+          "waterFraction": 0.883379
+        }
+      ],
+      "northIndex": 49
+    },
+    {
+      "boundsLocalM": [
+        8192.0,
+        188416.0,
+        16384.0,
+        196608.0
+      ],
+      "eastIndex": 47,
+      "generation": {
+        "landFraction": 0.140729,
+        "meanHeightM": 169.2,
+        "meanSlope": 0.052398,
+        "ruggednessM": 16.0,
+        "seed": 1824043142
+      },
+      "id": "e0047-n0049",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 4225536,
+          "level": 0,
+          "maximumHeightM": 200.7,
+          "minimumHeightM": 128.5,
+          "sampleCount": 257,
+          "sha256": "5ce413ba148b31720a0f767d0e556166f16f932bf61e84dda13a3836bdb58cdc",
+          "spacingM": 32.0,
+          "waterFraction": 0.859271
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 4357648,
+          "level": 1,
+          "maximumHeightM": 200.7,
+          "minimumHeightM": 128.5,
+          "sampleCount": 129,
+          "sha256": "c7c9a4c24ead1bc9cb047c85c9c1e7d1bb5e0f4b21634b9c744aca5912589168",
+          "spacingM": 64.0,
+          "waterFraction": 0.858001
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 4390944,
+          "level": 2,
+          "maximumHeightM": 200.7,
+          "minimumHeightM": 133.4,
+          "sampleCount": 65,
+          "sha256": "2048cb2bf9bc919478dfe0e8f609d57c78aa33b5836d446dd2a4dc00e671c5ec",
+          "spacingM": 128.0,
+          "waterFraction": 0.855621
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 4399408,
+          "level": 3,
+          "maximumHeightM": 200.7,
+          "minimumHeightM": 133.4,
+          "sampleCount": 33,
+          "sha256": "ea6c12aae81c4b1726303198064b974854d5cd6089991eb04b5c2fe16a384d90",
+          "spacingM": 256.0,
+          "waterFraction": 0.850321
+        }
+      ],
+      "northIndex": 49
+    },
+    {
+      "boundsLocalM": [
+        16384.0,
+        188416.0,
+        24576.0,
+        196608.0
+      ],
+      "eastIndex": 48,
+      "generation": {
+        "landFraction": 0.134642,
+        "meanHeightM": 201.4,
+        "meanSlope": 0.041871,
+        "ruggednessM": 11.0,
+        "seed": 3744135930
+      },
+      "id": "e0048-n0049",
+      "lods": [
+        {
+          "byteLength": 132098,
+          "byteOffset": 4401600,
+          "level": 0,
+          "maximumHeightM": 218.2,
+          "minimumHeightM": 151.6,
+          "sampleCount": 257,
+          "sha256": "458bb06585c22b028605d9399e27416e4bf831effbfe8ce2cd07e8230b76fc7e",
+          "spacingM": 32.0,
+          "waterFraction": 0.865358
+        },
+        {
+          "byteLength": 33282,
+          "byteOffset": 4533712,
+          "level": 1,
+          "maximumHeightM": 217.0,
+          "minimumHeightM": 151.6,
+          "sampleCount": 129,
+          "sha256": "7e93b577978b866ea3f3e081588a72dca01800addebf298f835205c01459901c",
+          "spacingM": 64.0,
+          "waterFraction": 0.864431
+        },
+        {
+          "byteLength": 8450,
+          "byteOffset": 4567008,
+          "level": 2,
+          "maximumHeightM": 217.0,
+          "minimumHeightM": 151.6,
+          "sampleCount": 65,
+          "sha256": "2acbe58e0fcf61aed4beed0bdf152c8501b142bc5b3e935f8a25d12af16d729f",
+          "spacingM": 128.0,
+          "waterFraction": 0.861775
+        },
+        {
+          "byteLength": 2178,
+          "byteOffset": 4575472,
+          "level": 3,
+          "maximumHeightM": 216.7,
+          "minimumHeightM": 155.0,
+          "sampleCount": 33,
+          "sha256": "833102550755586ea0ef2e92fb8cfef4b87cd266c16a205bdbca9e3db800c82b",
+          "spacingM": 256.0,
+          "waterFraction": 0.856749
+        }
+      ],
+      "northIndex": 49
+    }
+  ],
+  "pageId": "page-ep000-np001",
+  "quantization": {
+    "metresPerUnit": 0.1,
+    "rowOrder": "south-to-north",
+    "storage": "little-endian-signed-int16",
+    "waterSentinel": -32768
+  },
+  "schemaVersion": "1.0.0",
+  "source": {
+    "edition": "04",
+    "modifiedData": true,
+    "productId": "cop-dem-glo-30-aws-edition-04",
+    "requiredNotices": [
+      "produced using Copernicus WorldDEM-30 \u00a9 DLR e.V. 2010-2014 and \u00a9 Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+      "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30."
+    ],
+    "sourceLockId": "source-lock.ukraine-terrain.rapier-range.v1"
+  },
+  "terrainId": "terrain.korea.rapier-range.page-ep000-np001.v1",
+  "tileSpanM": 8192.0
+}

@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <!-- Same as Medevac: Blazor resolves _framework/* against the document base, not the script URL. -->
+  <base href="/guns-only/">
+  <title>Guns Only · Hold the Bridge</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/guns-only/cobra-lab/styles.css?v=10676">
+</head>
+<body data-shell="play" data-brief="true">
+  <a class="skip-link" href="#scene">Skip to flight</a>
+
+  <button id="flight-pause" class="mission-action" type="button" aria-label="Pause flight">Pause</button>
+
+  <div id="play-chrome" class="play-chrome">
+    <header class="play-top" aria-live="polite">
+      <div class="mission-lockup">
+        <span class="brand">Guns Only</span>
+        <strong>Hold the Bridge</strong>
+        <span class="airframe">AH-1G · River Gorge</span>
+      </div>
+      <p id="status"><i></i><span>Loading mission…</span></p>
+    </header>
+
+    <div class="objective-hud" id="objective-hud" aria-label="Mission objective">
+      <div class="objective-copy">
+        <span id="objective-line">TIP CONTROL FRIENDLY · HOLD 45s</span>
+        <span id="objective-detail">W collective up · S down · Tab / B target · hold F / A gunner</span>
+      </div>
+      <!-- The mission is decided by points held and tickets, so those are the two tracks.
+           Ids are unchanged: #balance-fill / #hold-fill are queried by main.js and pinned by
+           the lab wiring test. -->
+      <div class="points-track" aria-hidden="true">
+        <i id="balance-fill"></i>
+        <b id="balance-label">— POINTS</b>
+      </div>
+      <div class="ticket-track" aria-hidden="true">
+        <i id="hold-fill"></i>
+        <i id="hostile-ticket-fill"></i>
+        <span id="hold-label">TICKETS — · —</span>
+      </div>
+    </div>
+  </div>
+
+  <aside id="lab-panel" class="lab-panel" aria-label="Lab inspection" hidden>
+    <section>
+      <span class="eyebrow">Lab · ?lab=1</span>
+      <h2>Inspection</h2>
+      <label>Route
+        <select id="route">
+          <option value="route.cobra-canyon.river-gorge.v1" selected>River gorge</option>
+          <option value="route.cobra-canyon.ridge-shadow.v1">Ridge shadow</option>
+          <option value="route.cobra-canyon.road-plantation.v1">Road / plantation</option>
+        </select>
+      </label>
+      <label>Quality tier
+        <select id="quality">
+          <option value="mobile">Mobile</option>
+          <option value="balanced" selected>Balanced</option>
+          <option value="desktop">Desktop</option>
+        </select>
+      </label>
+      <label>Tour speed <output id="speed-value">42 m/s</output>
+        <input id="speed" type="range" min="12" max="72" value="42" step="1">
+      </label>
+      <label>Manual start height <output id="height-value">34 m AGL</output>
+        <input id="height" type="range" min="12" max="120" value="34" step="1">
+      </label>
+      <label>Gunner target
+        <select id="target">
+          <option value="">No target</option>
+        </select>
+      </label>
+      <label class="toggle"><input id="tour" type="checkbox"><span>Guided camera preview</span></label>
+      <button id="reset" class="primary" type="button">Restart</button>
+    </section>
+    <section class="metrics" aria-label="World metrics">
+      <dl>
+        <div><dt>Frame</dt><dd id="frame">—</dd></div>
+        <div><dt>Draw</dt><dd id="draws">—</dd></div>
+        <div><dt>AGL</dt><dd id="agl">—</dd></div>
+        <div><dt>Power</dt><dd id="power">—</dd></div>
+        <div><dt>Gunner</dt><dd id="gunner">—</dd></div>
+        <div><dt>Control</dt><dd id="control">—</dd></div>
+        <div><dt>Ammo</dt><dd id="ammo">—</dd></div>
+        <div><dt>FOB</dt><dd id="fob">—</dd></div>
+        <div><dt>Kills</dt><dd id="kills">—</dd></div>
+      </dl>
+    </section>
+  </aside>
+
+  <main class="flight-stage">
+    <section class="viewport" aria-label="Hold the Bridge sortie">
+      <canvas id="scene" tabindex="-1"></canvas>
+      <!-- Production hud.js combiner (Build 264): world + HUD, zero cockpit. The old
+           CSS reticle and DOM text strip are replaced by the real instrument. -->
+      <canvas id="hud-canvas" aria-hidden="true"></canvas>
+      <!-- Conquest chart: north-up minimap always on, full map on M. Both are painted by
+           render/cobra/cobra_tactical_map_draw.js from the authority snapshot's ground_war. -->
+      <canvas id="minimap" aria-hidden="true"></canvas>
+      <canvas id="tactical-map" aria-hidden="true" hidden></canvas>
+      <p class="device-advisory device-advisory--play" role="status">Keyboard or gamepad · landscape</p>
+      <div class="legend" aria-hidden="true">
+        <span><i class="friendly-key"></i> friendly</span>
+        <span><i class="hostile-key"></i> hostile</span>
+        <span><i class="landmark-key"></i> contested</span>
+      </div>
+      <section id="mission-brief" class="mission-overlay mission-brief" role="dialog"
+        aria-modal="true" aria-labelledby="mission-brief-title"
+        aria-describedby="mission-brief-summary">
+        <article class="mission-card mission-card--brief">
+          <div class="flight-art" data-hero="cobra" aria-hidden="true"><canvas></canvas></div>
+          <div class="brief-panel">
+            <div class="mission-card-heading">
+              <span class="mission-kicker">AH-1G Cobra</span>
+              <button id="mission-brief-sound" class="mission-sound" type="button" aria-pressed="true">Sound on</button>
+            </div>
+            <h1 id="mission-brief-title">Cobra Canyon</h1>
+            <div class="flight-modes" role="group" aria-label="Choose flight">
+              <button type="button" data-flight="mission" aria-pressed="true">Hold the Bridge</button>
+              <button type="button" data-flight="free" aria-pressed="false">Free flight</button>
+            </div>
+            <p id="mission-brief-summary" class="mission-summary" aria-live="polite">Start airborne. Hold three of four points to drain tickets. At 10:00, points decide, then tickets. A tie loses.</p>
+            <p class="device-advisory device-advisory--brief">Keyboard or controller required</p>
+            <dl class="flight-keys" aria-label="Keyboard and controller">
+              <div><dt>Cyclic</dt><dd>Arrows</dd><dd>Left stick</dd></div>
+              <div><dt>Collective</dt><dd>W / S</dd><dd>RT / LT</dd></div>
+              <div><dt>Pedals</dt><dd>A / D</dd><dd>LB / RB</dd></div>
+              <div><dt>Fine control</dt><dd>Shift</dd><dd>Hold L3</dd></div>
+              <div class="mission-only"><dt>Map</dt><dd>M</dd><dd>D-pad ↑</dd></div>
+              <div class="mission-only"><dt>Target / engage</dt><dd>Tab / F</dd><dd>B / A</dd></div>
+              <div><dt>Help / pause</dt><dd>H / Esc</dd><dd>Select / Start</dd></div>
+            </dl>
+            <div class="mission-actions">
+              <a id="mission-brief-exit" class="mission-action" href="/guns-only/?program=cobra-lab&amp;menu=1">Aircraft</a>
+              <button id="mission-brief-start" class="mission-action mission-action--primary" type="button" disabled>Loading…</button>
+              <a id="flight-retry" class="mission-action mission-action--primary" hidden>Retry</a>
+            </div>
+          </div>
+        </article>
+      </section>
+      <section id="pause-menu" class="mission-overlay mission-pause pause-menu" role="dialog" aria-modal="true"
+        aria-labelledby="pause-title" aria-describedby="pause-detail" hidden>
+        <div class="mission-card mission-card--pause pause-card">
+          <span class="mission-kicker pause-kicker">HOLD THE BRIDGE</span>
+          <h1 id="pause-title">Flight paused</h1>
+          <p id="pause-detail" class="mission-summary">Controls and clock held.</p>
+          <button id="pause-resume" class="mission-action mission-action--primary pause-primary" type="button">Resume</button>
+          <button id="pause-finish" class="mission-action" type="button" hidden>Log landing</button>
+          <button id="pause-sound" class="mission-action pause-sound" type="button" aria-pressed="true">Sound on</button>
+          <label class="mission-toy" title="Foam darts, water balloons, paint bombs. Off brings the realistic set back.">
+            <svg class="mission-toy-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9.4" cy="10.6" r="0.8" fill="currentColor"/><circle cx="14.6" cy="10.6" r="0.8" fill="currentColor"/><path d="M8.8 14.2c1 .9 2.1 1.3 3.2 1.3s2.2-.4 3.2-1.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <span>Toy mode</span>
+            <input id="setting-toy-mode" type="checkbox" role="switch" checked>
+          </label>
+          <div class="mission-actions pause-actions">
+            <button id="pause-restart" class="mission-action" type="button">Restart</button>
+            <button id="pause-exit" class="mission-action" type="button">Aircraft</button>
+          </div>
+          <span class="mission-hint pause-hint">Esc · resume</span>
+        </div>
+      </section>
+      <div id="debrief" class="mission-overlay mission-result debrief" role="dialog" aria-modal="true"
+        aria-labelledby="debrief-title" aria-describedby="debrief-body" hidden>
+        <article class="mission-card mission-card--result debrief-card">
+          <span id="debrief-kicker" class="mission-kicker debrief-kicker">MISSION RESULT</span>
+          <h2 id="debrief-title">MISSION COMPLETE</h2>
+          <p id="debrief-body" class="mission-summary"></p>
+          <dl class="mission-evidence debrief-facts" aria-label="Mission evidence">
+            <div><dt>Points</dt><dd id="debrief-points">0 / 4</dd></div>
+            <div><dt>Hostiles</dt><dd id="debrief-kills">0</dd></div>
+            <div><dt>Rounds</dt><dd id="debrief-rounds">0</dd></div>
+            <div><dt id="debrief-friendly-label">Friendly kills</dt><dd id="debrief-friendly-kills">0</dd></div>
+            <div><dt>Rearms</dt><dd id="debrief-rearms">0</dd></div>
+            <div><dt>Bird swaps</dt><dd id="debrief-swaps">0</dd></div>
+            <div><dt>Battle time</dt><dd id="debrief-battle-time">0 s</dd></div>
+          </dl>
+          <p class="mission-correction debrief-correction"><strong>NEXT SORTIE</strong><span id="debrief-correction"></span></p>
+          <div class="mission-actions pause-actions">
+            <button id="debrief-restart" class="mission-action mission-action--primary" type="button" aria-keyshortcuts="R">Retry</button>
+            <button id="debrief-exit" class="mission-action" type="button">Aircraft</button>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- Hidden hooks kept for main.js lab path / target cycling -->
+  <span id="route-kind" hidden></span>
+  <span id="route-name" hidden></span>
+  <span id="route-note" hidden></span>
+  <span id="route-feature" hidden></span>
+  <i id="route-progress" hidden></i>
+  <span id="instances" hidden></span>
+  <span id="set-pieces" hidden></span>
+  <span id="hazards" hidden></span>
+
+  <script>
+    // The choice is available immediately, independent of the scenery download.
+    const briefSummary = document.getElementById("mission-brief-summary");
+    const missionSummary = briefSummary.textContent;
+    const flightModes = document.querySelectorAll("button[data-flight]");
+    const chooseFlight = mode => {
+      document.body.dataset.flight = mode;
+      for (const button of flightModes) button.setAttribute("aria-pressed", String(button.dataset.flight === mode));
+      briefSummary.textContent = mode === "free"
+        ? "Lift from Camp Ember. Hover at 3–30 ft within 1 kt drift and ±50 ft/min. Hold for 5, 15 or 30 s. Land within 1 m of centre for 100 points. Pause to log."
+        : missionSummary;
+    };
+    for (const button of flightModes) button.addEventListener("click", () => chooseFlight(button.dataset.flight));
+    chooseFlight(new URLSearchParams(location.search).get("flight") === "free" ? "free" : "mission");
+    window.cobraBootFailed = () => {
+      const start = document.getElementById("mission-brief-start");
+      start.hidden = true;
+      const retry = document.getElementById("flight-retry");
+      retry.hidden = false;
+      retry.href = location.href;
+      briefSummary.textContent = "Flight unavailable. Retry or return to the aircraft menu.";
+      for (const button of flightModes) button.disabled = true;
+      document.getElementById("mission-brief-sound").disabled = true;
+      retry.focus({ preventScroll: true });
+    };
+  </script>
+  <script>
+    navigator.serviceWorker?.addEventListener("message", event => {
+      if (event.data?.type === "guns-release-activated") {
+        event.ports?.[0]?.postMessage({ type: "guns-release-ack", build: "10676" });
+      }
+    });
+    globalThis.__gunsPrebootReady = (async () => {
+      const params = new URLSearchParams(location.search);
+      document.body.dataset.shell = params.get("lab") === "1" ? "lab" : "play";
+      const labPanel = document.getElementById("lab-panel");
+      if (labPanel) labPanel.hidden = document.body.dataset.shell !== "lab";
+      const earlyBrief = document.getElementById("mission-brief");
+      const showEarlyBrief = document.body.dataset.shell === "play" && params.get("battleQa") !== "1";
+      if (earlyBrief) earlyBrief.hidden = !showEarlyBrief;
+      document.body.dataset.brief = String(showEarlyBrief);
+
+      const releaseBuild = new URL("/guns-only/service-worker.js?v=10676", location.href)
+        .searchParams.get("v");
+      const controller = navigator.serviceWorker?.controller;
+      const registrations = await navigator.serviceWorker?.getRegistrations?.() ?? [];
+      const registeredWorkers = registrations.flatMap((registration) => [
+        registration.active,
+        registration.waiting,
+        registration.installing,
+      ]).filter(Boolean);
+      const staleWorker = [controller, ...registeredWorkers]
+        .filter(Boolean)
+        .find((worker) => new URL(worker.scriptURL, location.href)
+          .searchParams.get("v") !== releaseBuild);
+      if (!staleWorker) return;
+      // Keep the working release until the replacement worker has verified its core files.
+      // A failed update must never erase the only usable offline copy.
+      await new Promise((resolve, reject) => {
+        const sw = navigator.serviceWorker;
+        const matches = () => sw.controller && new URL(sw.controller.scriptURL, location.href)
+          .searchParams.get("v") === releaseBuild;
+        const cleanup = () => { clearInterval(timer); sw.removeEventListener("controllerchange", changed); };
+        const changed = () => { if (matches()) { cleanup(); resolve(); } };
+        // A hard 30 s cap failed every slow-link upgrade (owner on Starlink, Build 379: "Part of the
+        // simulator failed to load"): core files are up to 64 MB, and a finished worker also waits
+        // for every old tab to close. Keep waiting while the new worker is still installing or is
+        // installed-and-waiting, and say which; fail only when neither appears within 30 s.
+        const updateStarted = Date.now();
+        let handoffRequested = false;
+        const updateStatus = (text) => { const node = document.getElementById("boot-status"); if (node) node.textContent = text; };
+        const releaseWorker = (worker) => !!worker && new URL(worker.scriptURL, location.href).searchParams.get("v") === releaseBuild;
+        const timer = setInterval(async () => {
+          const registration = await sw.getRegistration?.().catch(() => null);
+          const elapsed = Date.now() - updateStarted;
+          if (elapsed < 600_000 && releaseWorker(registration?.installing)) return updateStatus("DOWNLOADING UPDATE…");
+          if (elapsed < 600_000 && releaseWorker(registration?.waiting)) {
+            // This page is itself an old-worker client, so closing other tabs can never activate
+            // the verified replacement. Ask that exact build to take over; old tabs keep their own
+            // retained release bucket and the activation handshake.
+            if (!handoffRequested) { handoffRequested = true; registration.waiting.postMessage({ type: "guns-skip-waiting", build: releaseBuild }); }
+            return updateStatus("UPDATE READY · SWITCHING…");
+          }
+          if (elapsed < 30_000) return;
+          cleanup(); reject(new Error("Release update unavailable; saved release retained"));
+        }, 1_000);
+        sw.addEventListener("controllerchange", changed);
+        sw.register("/guns-only/service-worker.js?v=10676")
+          .then(() => changed())
+          .catch(error => { cleanup(); reject(error); });
+      });
+    })();
+  </script>
+  <script type="module">
+    try {
+      await globalThis.__gunsPrebootReady;
+      await new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "/guns-only/_framework/blazor.webassembly.js?v=10676";
+        script.setAttribute("autostart", "false");
+        script.addEventListener("load", resolve, { once: true });
+        script.addEventListener("error", () => reject(new Error("Failed to load Cobra flight runtime.")), {
+          once: true,
+        });
+        document.head.append(script);
+      });
+      const { renderExperienceGate } = await import(
+        "/guns-only/render/release/quarantine_gate.js?v=10676"
+      );
+      const access = renderExperienceGate({ experienceId: "cobra-lab" });
+      if (access.allowed) await import("/guns-only/cobra-lab/main.js?v=10676");
+    } catch (error) {
+      console.error(error);
+      window.cobraBootFailed();
+      const status = document.querySelector("#status");
+      status?.setAttribute("data-error", "true");
+      const copy = status?.querySelector("span");
+      if (copy) copy.textContent = error instanceof Error ? error.message : String(error);
+    }
+  </script>
+</body>
+</html>
