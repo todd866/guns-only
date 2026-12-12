@@ -57,7 +57,7 @@ jobs:
       - name: Hydrate and verify Rapier terrain atlas
         run: >-
           python3 tools/terrain/hydrate_rapier_atlas.py hydrate
-          --base-url https://guns-only.com/content/packs/ukraine-modern/environment/terrain-atlas/
+          --base-url https://guns-only.cohort.md/content/packs/ukraine-modern/environment/terrain-atlas/
           --cache-dir .cache/terrain-atlas
 
       - name: Install audio-tool dependencies
@@ -107,7 +107,7 @@ jobs:
       - name: Hydrate and verify Rapier terrain atlas
         run: >-
           python3 tools/terrain/hydrate_rapier_atlas.py hydrate
-          --base-url https://guns-only.com/content/packs/ukraine-modern/environment/terrain-atlas/
+          --base-url https://guns-only.cohort.md/content/packs/ukraine-modern/environment/terrain-atlas/
           --cache-dir .cache/terrain-atlas
 
       - name: Publish browser artifact
@@ -175,3 +175,90 @@ jobs:
           path: ${{ runner.temp }}/guns-only-smoke-artifacts
           if-no-files-found: warn
           retention-days: 14
+
+  flight-package:
+    name: Rehearse the flight release
+    outputs:
+      digest: ${{ steps.package.outputs.digest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.423"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v5
+        with:
+          path: .cache/terrain-atlas
+          key: rapier-atlas-${{ runner.os }}-${{ hashFiles('content/packs/ukraine-modern/environment/terrain-atlas/rapier-range.atlas.manifest.json') }}
+      - name: Restore hash-checked terrain
+        run: >-
+          python3 tools/terrain/hydrate_rapier_atlas.py hydrate
+          --base-url https://guns-only.cohort.md/content/packs/ukraine-modern/environment/terrain-atlas/
+          --cache-dir .cache/terrain-atlas
+      - name: Stamp a unique worker version and test the published flight build
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tools/release/test_pull_flight.py
+          python3 - <<'PY'
+          import os, pathlib, re
+          p = pathlib.Path("web/wwwroot/render/release/release_identity.js")
+          build = 10000 + int(os.environ["GITHUB_RUN_NUMBER"])
+          s, count = re.subn(r'export const RELEASE_BUILD = "[0-9]+";', f'export const RELEASE_BUILD = "{build}";', p.read_text())
+          assert count == 1
+          p.write_text(s)
+          PY
+          bin/package-flight | tee "$RUNNER_TEMP/published.log"
+          root=$(sed -n 's/^Verified static flight root: //p' "$RUNNER_TEMP/published.log")
+          test -f "$root/flight-build.json"
+          python3 -I tools/release/upload_flight.py pack "$root" flight.tar.gz
+          python3 -B tools/release/test_activate_flight.py flight.tar.gz
+          echo "digest=$(sha256sum flight.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Record the exact tested archive hash in the workflow run
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v6
+        with:
+          name: flight-${{ github.run_attempt }}-${{ steps.package.outputs.digest }}
+          path: flight.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  flight-release:
+    name: Publish verified flight archive ${{ needs.flight-package.outputs.digest }}
+    needs: [deterministic, browser-smoke, flight-package]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'todd866/guns-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: flight-*-${{ needs.flight-package.outputs.digest }}
+          merge-multiple: true
+      - name: Publish only the current main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPECTED: ${{ needs.flight-package.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          digest=$(sha256sum flight.tar.gz | cut -d' ' -f1)
+          test "$digest" = "$EXPECTED"
+          tag="flight-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" flight.tar.gz --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Flight build $((10000 + GITHUB_RUN_NUMBER))" --notes "SHA256 $digest"

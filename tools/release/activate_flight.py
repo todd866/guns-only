@@ -102,14 +102,19 @@ def activate(live, candidate, get=fetch):
 def unpack(stream, expected, site):
     # Verify the entire transfer before extraction. Never accept links or devices.
     with tempfile.TemporaryFile(dir=site) as archive:
-        shutil.copyfileobj(stream, archive, length=1024 * 1024)
+        while chunk := stream.read(1024 * 1024):
+            check(archive.tell() + len(chunk) <= 768 * 1024**2, "oversized flight archive")
+            archive.write(chunk)
         archive.seek(0)
         check(hashlib.file_digest(archive, "sha256").hexdigest() == expected, "incomplete upload")
         archive.seek(0)
         stage = Path(tempfile.mkdtemp(prefix="flight-", dir=site))
         try:
             with tarfile.open(fileobj=archive, mode="r:gz") as tar:
-                for entry in tar:
+                total = 0
+                for count, entry in enumerate(tar):
+                    total += entry.size
+                    check(count < 10000 and total <= 1536 * 1024**2, "archive limits exceeded")
                     check(entry.isfile() and not Path(entry.name).is_absolute()
                           and ".." not in Path(entry.name).parts, "invalid archive entry")
                     dest = stage / entry.name

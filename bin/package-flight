@@ -13,7 +13,7 @@ mv "$root/api" "$out/functions"
 mv "$root/vercel.json" "$out/"
 mkdir "$root/api"
 revision=""
-if test -z "$(git status --porcelain)"; then revision=$(git rev-parse HEAD); fi
+if test -z "$(git status --porcelain)" || test "${GITHUB_ACTIONS:-}" = true; then revision=$(git rev-parse HEAD); fi
 node --experimental-vm-modules tools/release/vps.mjs "$root" "$revision"
 python3 tools/terrain/verify_korea_atlas.py "$root/content/packs/ukraine-modern/environment/terrain-atlas/rapier-range.atlas.manifest.json"
 node tools/release/flight-smoke.mjs "$root"
