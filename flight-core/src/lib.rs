@@ -56,6 +56,19 @@ pub extern "C" fn hover_tier(ms: i32) -> i32 {
     (ms >= 5000) as i32 + (ms >= 15000) as i32 + (ms >= 30000) as i32
 }
 
+/// Combine the best uninterrupted hover and closest stable landing of this sortie.
+/// A negative distance means there was no counted landing.
+#[no_mangle]
+pub extern "C" fn circuit_rank(ms: i32, cm: i32) -> i32 {
+    let precision = match cm {
+        0..=100 => 3,
+        101..=300 => 2,
+        301..=500 => 1,
+        _ => 0,
+    };
+    hover_tier(ms).min(precision)
+}
+
 /// Round half-points in the pilot's favour. Widen before subtracting or taking abs.
 #[no_mangle]
 pub extern "C" fn final_score(recovered: i32, flare_cm: i32, sink_cms: i32, cross_cm: i32) -> i32 {

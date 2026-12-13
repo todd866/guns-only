@@ -46,3 +46,19 @@ test("only a completed circuit on stable skids can be logged", () => {
   assert.equal(canFinish(state), false);
   assert.deepEqual([null, -1, 0, 1, 1.3, 6, 11, 1e12].map(padPoints), [null,null,100,100,97,50,0,0]);
 });
+
+import { circuitGoal, circuitCue } from "../hover.js";
+test("precision medals need both an uninterrupted hover and a counted landing", () => {
+  const goal = (best_s, best_pad_m, landings = 1) => circuitGoal({best_s, best_pad_m, landings});
+  assert.equal(goal(30, 0, 0).rank, 0);
+  assert.equal(goal(30, null).rank, 0);
+  assert.equal(goal(4.999, 1).rank, 0);
+  assert.equal(goal(5, 5).medal, "Bronze");
+  assert.equal(goal(30, 3.01).rank, 1);
+  assert.equal(goal(15, 3).medal, "Silver");
+  assert.equal(goal(30, 1).medal, "Gold");
+  assert.equal(circuitCue({circuit:goal(30, 1.01)}), "LAND WITHIN 1 m");
+  const m = {circuit:goal(0, null), skid:5, speed:1, vsi:-51};
+  assert.equal(circuitCue(m), "SLOW DESCENT");
+  assert.equal(circuitCue({...m,vsi:50}), "HOLD 5 s");
+});

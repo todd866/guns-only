@@ -3795,7 +3795,7 @@
     }
 
     #ready-screen[data-mode="program"] {
-      --front-hero: url("./art/jet-f22-generated-v4.webp");
+      --front-hero: url("/art/jet-f22-generated-v4.webp");
       background-color: #07090d;
       background-image:
         linear-gradient(180deg, rgba(7, 9, 13, .28) 0%, rgba(7, 9, 13, .02) 36%, rgba(7, 9, 13, .78) 76%, #07090d 100%),
@@ -3805,14 +3805,14 @@
       background-size: cover;
     }
 
-    #ready-screen[data-hero="f22"] { --front-hero: url("./art/jet-f22-generated-v4.webp"); }
-    #ready-screen[data-hero="rapier"] { --front-hero: url("./art/jet-rapier-hermeus-v1.webp"); }
-    #ready-screen[data-hero="cobra"] { --front-hero: url("./art/jet-cobra-generated-v4.webp"); }
-    #ready-screen[data-hero="bike"] { --front-hero: url("./art/bike-yzf-r1.webp"); }
-    #ready-screen[data-hero="rc"] { --front-hero: url("./art/saucer-springs.webp"); }
-    #ready-screen[data-hero="f14"] { --front-hero: url("./art/jet-f14.webp"); }
-    #ready-screen[data-hero="fireboss"] { --front-hero: url("./art/aircraft-fireboss.webp"); }
-    #ready-screen[data-hero="mig-28"] { --front-hero: url("./art/jet-mig-28.webp"); }
+    #ready-screen[data-hero="f22"] { --front-hero: url("/art/jet-f22-generated-v4.webp"); }
+    #ready-screen[data-hero="rapier"] { --front-hero: url("/art/jet-rapier-hermeus-v1.webp"); }
+    #ready-screen[data-hero="cobra"] { --front-hero: url("/art/jet-cobra-generated-v4.webp"); }
+    #ready-screen[data-hero="bike"] { --front-hero: url("/art/bike-yzf-r1.webp"); }
+    #ready-screen[data-hero="rc"] { --front-hero: url("/art/saucer-springs.webp"); }
+    #ready-screen[data-hero="f14"] { --front-hero: url("/art/jet-f14.webp"); }
+    #ready-screen[data-hero="fireboss"] { --front-hero: url("/art/aircraft-fireboss.webp"); }
+    #ready-screen[data-hero="mig-28"] { --front-hero: url("/art/jet-mig-28.webp"); }
 
     #ready-screen[data-mode="program"] .ready-menu-header {
       display: flex;
@@ -5236,7 +5236,7 @@ Waves · score · land for bonus · [H] controls · [R] restarts · [space] agai
           <button id="ready-start" class="console-primary" type="button"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-play"/></svg><span class="shell-action-label">Fly First Merge</span><span class="shell-action-key" hidden aria-hidden="true"></span></button>
           <button id="ready-landing" type="button" disabled title="F-22A · Assisted final approach">
             <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="2" width="32" height="24" aria-hidden="true"><path d="M2 22 11 2M30 22 21 2M16 1v4m0 3v5m0 3v7M6 18h6m8 0h6"/></svg>
-            Landing challenge <small>F-22A</small>
+            <span>Landing challenge</span> <small>F-22A</small>
           </button>
           <button id="ready-replay" type="button" hidden><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shell-replay"/></svg><span class="shell-action-label">Replay incident again</span></button>
           <div class="ready-secondary-actions console-actions">

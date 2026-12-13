@@ -44,3 +44,11 @@ test("a lower score or an abandoned approach preserves the best completed run", 
     else delete globalThis.localStorage;
   }
 });
+
+test("feedback records the actual flare and avoids calling a moving rollout zero", () => {
+  for (const [m, label] of [[255,"Early"], [235,"On target"], [210,"Late"]]) {
+    assert.equal(landingCue({lesson_flare_m:m}).feedback, m + " m · " + label);
+  }
+  assert.equal(landingCue({...stopped, ground_speed_kts:.2}).text, "Rollout · braking · 1 kt");
+  assert.equal(landingCue({...stopped, runway_touchdown_survivable:false}).text, "Hard landing");
+});

@@ -819,3 +819,22 @@ body :is(.pad-focus,button:focus-visible,a:focus-visible) { outline: 3px solid #
   #mission-brief .mission-actions { grid-area: 6 / 1 / 7 / 3; margin: 0; padding-bottom: 0; }
   .device-advisory--brief { margin: 0; font-size: 13px; }
 }
+
+/* Lighting stays available in the briefing and during a paused flight. */
+#mission-brief .mission-card-heading { gap: 6px; flex-wrap: wrap; }
+#mission-brief .mission-kicker { margin-right: auto; }
+#mission-brief .mission-sound { padding-inline: 8px; }
+#pause-light[aria-pressed="true"] { color: var(--gold); }
+#mission-brief:has([data-canyon-light][aria-pressed="true"]) .flight-art {
+  background-color: #dd9561;
+  background-blend-mode: soft-light;
+}
+#mission-brief:has([data-canyon-light][aria-pressed="true"]) .flight-art canvas {
+  filter: sepia(.24) saturate(1.3);
+}
+@media (min-width:900px) and (min-height:620px) {
+  #mission-brief .mission-card--brief {
+    width: min(1320px,96vw);
+    grid-template-columns: minmax(0,1fr) clamp(420px,39vw,535px);
+  }
+}
