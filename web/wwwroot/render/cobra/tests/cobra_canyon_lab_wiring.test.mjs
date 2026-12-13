@@ -96,8 +96,9 @@ test("Cobra Canyon loads Blazor from the site-root framework path", async () => 
   assert.match(html, /script\.src = "\/_framework\/blazor\.webassembly\.js\?v=__RELEASE_BUILD__"/);
   assert.doesNotMatch(html, /script\.src = "\.\.\/_framework\/blazor\.webassembly\.js/);
   assert.match(html, /import\("\/cobra-lab\/main\.js\?v=__RELEASE_BUILD__"\)/);
-  assert.match(main, /loadBootResource/);
-  assert.match(main, /return `\/_framework\/\$\{name\}`/);
+  assert.match(main, /await window\.cobraRuntimeReady/);
+  assert.match(html, /loadBootResource/);
+  assert.match(html, /return `\/_framework\/\$\{name\}`/);
 });
 
 test("Hold the Bridge play shell is default; lab chrome is opt-in", async () => {

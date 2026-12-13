@@ -1,6 +1,46 @@
 // A single vertex-coloured shell plus two spinning meshes. No offscreen camera.
 import { colors, vertices, triangles } from "./chase_model.js?v=__RELEASE_BUILD__";
 
+// Integrate a pair of sweeping blades over a short virtual shutter. At idle
+// the silhouette resolves into separate blades. This also avoids strobing
+// long straight bars at low frame rates. Each disc is a single transparent draw.
+function rotorDisc(THREE, radius, chord, tail = false) {
+  const geometry = new THREE.CircleGeometry(radius, tail ? 32 : 64);
+  if (tail) geometry.rotateY(Math.PI / 2);
+  else geometry.rotateX(-Math.PI / 2);
+  const material = new THREE.ShaderMaterial({
+    uniforms: { exposure: { value: 0 }, halfChord: { value: chord / (2 * radius) } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
+    vertexShader: `
+      varying vec2 blade;
+      void main() {
+        blade = uv * 2.0 - 1.0;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 blade;
+      uniform float exposure;
+      uniform float halfChord;
+      void main() {
+        float r = length(blade);
+        float edge = max(0.001, fwidth(r));
+        float smear = r * exposure;
+        float width = halfChord + smear;
+        float mask = 1.0 - smoothstep(halfChord - edge, width + edge, abs(blade.y));
+        float tip = smoothstep(0.91, 0.92, r);
+        float opacity = mask * sqrt(halfChord / width) + exposure * (0.16 + tip * 0.17);
+        opacity *= 1.0 - smoothstep(1.0 - edge, 1.0, r);
+        gl_FragColor = vec4(mix(vec3(0.017,0.025,0.031),vec3(0.91,0.48,0.095),tip),
+                            min(0.96, opacity));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  return new THREE.Mesh(geometry, material);
+}
+
 export function createChase(THREE) {
   const group = new THREE.Group();
   group.name = "Canyon chase";
@@ -24,10 +64,9 @@ export function createChase(THREE) {
   }));
   hull.castShadow = hull.receiveShadow = true;
   group.add(hull);
-  const blur = new THREE.MeshBasicMaterial({ color:0x283239, transparent:true, opacity:.45, depthWrite:false });
-  const rotor = new THREE.Mesh(new THREE.BoxGeometry(12.6,.035,.29), blur);
+  const rotor = rotorDisc(THREE, 6.3, .29);
   rotor.position.set(0,2.61,.75);
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(.035,2.1,.12), blur);
+  const tail = rotorDisc(THREE, 1.05, .12, true);
   tail.position.set(-.3,2.58,8.21);
   group.add(rotor, tail);
   const aim = new THREE.Vector3();
@@ -45,7 +84,10 @@ export function createChase(THREE) {
       bearing += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-6 * step));
       group.position.set(pose.x_m, pose.y_m, -pose.z_m);
       group.rotation.set(pose.pitch_rad, -yaw, -pose.roll_rad, "YXZ");
-      rotor.rotation.y += Math.max(0, pose.main_rotor_rpm || 0) * Math.PI / 30 * step;
+      const angularSpeed = Math.max(0, pose.main_rotor_rpm || 0) * Math.PI / 30;
+      rotor.material.uniforms.exposure.value = Math.min(.65, angularSpeed / 96);
+      tail.material.uniforms.exposure.value = Math.min(.95, angularSpeed * 4.7 / 96);
+      rotor.rotation.y += angularSpeed * step;
       tail.rotation.x = rotor.rotation.y * 4.7;
       // Offset from the tail so the pilot can see the pad between the skids.
       const side = Math.sin(bearing), forward = Math.cos(bearing);
@@ -62,7 +104,8 @@ export function createChase(THREE) {
       hull.material.dispose();
       rotor.geometry.dispose();
       tail.geometry.dispose();
-      blur.dispose();
+      rotor.material.dispose();
+      tail.material.dispose();
     },
   };
 }
