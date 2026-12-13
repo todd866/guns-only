@@ -764,6 +764,7 @@ scene.add(sky);
 // or a user change only. The render loop writes a single shared clock.
 const lightButtons = document.querySelectorAll("[data-canyon-light]");
 const riverClocks = new Set();
+let apron = null;
 let sunset = PLAY_MODE && !BATTLE_REVIEW_MODE;
 function applyCanyonLight() {
   const { lighting, sky: dome, terrainPaint } = sceneProfile;
@@ -777,7 +778,9 @@ function applyCanyonLight() {
   u.horizonColor.value.fromArray(sunset ? [0.69,0.32,0.185] : dome.horizonColor);
   u.cloudColor.value.fromArray(sunset ? [0.34,0.235,0.255] : dome.cloudColor);
   riverClocks.clear();
+  apron = null;
   presentation?.group.traverse(node => {
+    if (node.material?.userData?.apron) apron = node.material.userData.apron;
     const uniforms = node.material?.uniforms;
     if (!uniforms?.uSunDirection || !uniforms.uFogColor) return;
     uniforms.uFogColor.value.set(air);
@@ -2241,6 +2244,18 @@ function animate(timeMs) {
   const seconds = parkedCamera ? 0 : (authorityState?.authority_tick ?? 0) / 120;
   skyMaterial.uniforms.sceneSeconds.value = seconds;
   for (const clock of riverClocks) clock.value = seconds;
+  if (apron) {
+    const practice = authorityState?.practice;
+    if (freeFlight && practice && chase?.group.visible) {
+      const p = chase.group.position;
+      apron.aircraft.set(p.x, p.z, practice.skid_height_m ?? 1000, chase.group.rotation.y * -1);
+      const goal = circuitGoal(practice);
+      apron.target.set(goal.radius ?? 1, goal.ready ? 1 : Math.min(1, practice.hover_s / goal.target));
+    } else {
+      apron.aircraft.z = 1000;
+      apron.target.x = 0;
+    }
+  }
   renderer.render(scene, camera);
   recordPhase("render", renderStartedAtMs);
   const hudStartedAtMs = performance.now();

@@ -5,6 +5,7 @@
  * Replaces the old same-color AABB stack + green ground-war control disc.
  */
 
+import { bindApronSurface } from "./ember_surface.js?v=__RELEASE_BUILD__";
 import { hangar, shelter, sock, palette } from "./ember_models.js?v=__RELEASE_BUILD__";
 import {
   COBRA_CANYON_CAMP_EMBER_APRON,
@@ -606,6 +607,7 @@ export function createCampEmberFirebase(THREE, plan) {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -2,
   });
+  bindApronSurface(THREE, material);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "CAMP_EMBER_FIREBASE";
   // Seat the camp on the RECESSED drawn ground, not the simulated apron. The stack above was
