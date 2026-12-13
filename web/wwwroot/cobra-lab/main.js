@@ -1,3 +1,4 @@
+import { createChase } from "../render/cobra/chase.js?v=__RELEASE_BUILD__";
 import { bindFlightPoster } from "../render/shell/flight_poster.js";
 import { createFlightMenu, buttonDown } from "../render/pad/flight_menu.js";
 import { faceIndex } from "../render/pad/flight_layout.js";
@@ -361,6 +362,11 @@ const sortieReadiness = createCobraSortieReadyInterlock({
 });
 let bridge = null;
 let freeFlight = false;
+let chaseView = new URLSearchParams(location.search).get("view") === "chase";
+let chase = null;
+function toggleChase() {
+  if (freeFlight && !missionTerminal && !missionPaused && !missionBriefOpen) chaseView = !chaseView;
+}
 let flightPad = null;
 let fineControl = false;
 let missionTerminal = false;
@@ -490,6 +496,7 @@ function setCobraToyMode(enabled) {
     toyMode: Boolean(enabled),
   }, safeLocalStorage());
   paintToyChrome();
+  applyCanyonLight();
   return playerSettings.toyMode;
 }
 const hudPresentationCtx = hudCanvas.getContext("2d", { alpha: true });
@@ -551,11 +558,12 @@ const COBRA_LOW_SPEED_LENS = Object.freeze({
 const camera = new THREE.PerspectiveCamera(DEFAULT_CAMERA_FOV_DEG, 1, 0.5, 32_000);
 camera.rotation.order = "YXZ";
 let cobraLowSpeedLens = neutralLowSpeedLens(COBRA_LOW_SPEED_LENS);
-scene.add(new THREE.HemisphereLight(
+const skyFill = new THREE.HemisphereLight(
   sceneProfile.lighting.hemisphereSkyColor,
   sceneProfile.lighting.hemisphereGroundColor,
   sceneProfile.lighting.hemisphereIntensity,
-));
+);
+scene.add(skyFill);
 const sunDirection = new THREE.Vector3(...sceneProfile.sunDirectionWorld);
 const sun = new THREE.DirectionalLight(
   sceneProfile.lighting.sunColor,
@@ -634,6 +642,8 @@ const skyMaterial = new THREE.ShaderMaterial({
     cloudShelf: { value: new THREE.Vector2(...sceneProfile.sky.cloudShelf) },
     proceduralCloudsEnabled: { value: qualitySelect?.value === "mobile" ? 0 : 1 },
     sunDirection: { value: sunDirection.clone() },
+    lateLight: { value: 0 },
+    sceneSeconds: { value: 0 },
   },
   vertexShader: `
     varying vec3 vSkyDirection;
@@ -652,6 +662,8 @@ const skyMaterial = new THREE.ShaderMaterial({
     uniform vec2 cloudShelf;
     uniform float proceduralCloudsEnabled;
     uniform vec3 sunDirection;
+    uniform float lateLight;
+    uniform float sceneSeconds;
     varying vec3 vSkyDirection;
 
     float cobraSkyHash(vec3 cell) {
@@ -683,6 +695,11 @@ const skyMaterial = new THREE.ShaderMaterial({
       float horizonShoulder = exp(-abs(direction.y) * shoulderFalloff);
       colour = mix(colour, horizonColor, horizonShoulder * shoulderWeight);
 
+      float sunFacing = max(dot(direction, normalize(sunDirection)), 0.0);
+      float sunsetGlow = lateLight * sunFacing * sunFacing;
+      colour += vec3(0.64, 0.21, 0.045) * sunsetGlow * exp(-aboveHorizon * 4.2);
+      float occlusion = 0.0;
+
       // Broken monsoon cumulus shelf. This is direction-space paint rather than a texture or
       // azimuth lookup: it cannot reveal a UV seam when the player rolls through the horizon,
       // and it costs no additional draw call. Broad and fine waves overlap into recognisable
@@ -694,6 +711,7 @@ const skyMaterial = new THREE.ShaderMaterial({
         float shelfWindow = smoothstep(cloudShelf.x, cloudShelf.x + 0.035, direction.y)
           * (1.0 - smoothstep(cloudShelf.y - 0.10, cloudShelf.y, direction.y));
         vec3 cloudPoint = vec3(direction.x * 5.4, direction.y * 13.0, direction.z * 5.4);
+        cloudPoint.xz += vec2(0.011, -0.003) * sceneSeconds;
         float broadCloud = cobraSkyNoise(cloudPoint);
         float cloudBreaks = cobraSkyNoise(cloudPoint * 2.15 + vec3(8.2, 2.7, -4.6));
         float cloudFray = cobraSkyNoise(cloudPoint * 4.65 + vec3(-3.4, 7.1, 12.8));
@@ -703,15 +721,25 @@ const skyMaterial = new THREE.ShaderMaterial({
         float cloudMass = smoothstep(0.49, 0.69, sculptedCloud) * shelfWindow;
         float cloudTop = smoothstep(cloudShelf.x, cloudShelf.y, direction.y);
         vec3 paintedCloud = mix(cloudColor * 0.72, cloudColor * 1.12, cloudTop);
-        colour = mix(colour, paintedCloud, cloudMass * 0.64);
+        float rim = 4.0 * cloudMass * (1.0 - cloudMass);
+        paintedCloud += vec3(0.82, 0.36, 0.11) * rim * sunsetGlow;
+        occlusion = cloudMass * lateLight;
+        colour = mix(colour, paintedCloud, cloudMass * (0.64 + lateLight * 0.19));
       }
 
-      // The same shared sun that lights the basin gives the dome a restrained warm aureole.
-      float sunFacing = max(dot(direction, normalize(sunDirection)), 0.0);
+      // Sky geometry is depth tested against the ridges. No full-screen bloom pass.
+      float transmission = 1.0 - 0.94 * occlusion;
       float sunHalo = smoothstep(0.96, 1.0, sunFacing);
       float sunDisc = smoothstep(0.999975, 0.999996, sunFacing);
       colour += vec3(1.0, 0.72, 0.42) * sunHalo * sunHalo * 0.042;
-      colour += vec3(1.0, 0.86, 0.62) * sunDisc * 0.34;
+      colour += vec3(1.0, 0.86, 0.62) * sunDisc * 0.34 * transmission;
+      if (lateLight > 0.0 && sunFacing > 0.85) {
+        vec3 offset = direction - sunDirection;
+        float streak = exp(-abs(offset.y) * 420.0 - dot(offset.xz, offset.xz) * 45.0);
+        float glow = 0.004 / (0.004 + dot(offset, offset));
+        colour += transmission * vec3(1.0, 0.52, 0.18)
+          * (glow + 0.42 * streak + 2.0 * smoothstep(0.99990, 0.99996, sunFacing));
+      }
       // Mirror the cool gradient under the limb so fogged ridges meet the dome.
       if (direction.y < 0.0) {
         float limb = -direction.y;
@@ -731,6 +759,45 @@ sky.name = "COBRA_CANYON_LAB_SKY";
 sky.frustumCulled = false;
 sky.renderOrder = -1_000;
 scene.add(sky);
+
+// Keep the same sun vector as the shadow camera. Bind on world replacement
+// or a user change only. The render loop writes a single shared clock.
+const lightButtons = document.querySelectorAll("[data-canyon-light]");
+const riverClocks = new Set();
+let sunset = PLAY_MODE && !BATTLE_REVIEW_MODE;
+function applyCanyonLight() {
+  const { lighting, sky: dome, terrainPaint } = sceneProfile;
+  const air = sunset ? 0xd99877 : sceneProfile.fog.color;
+  sun.color.set(sunset ? 0xffb16d : lighting.sunColor);
+  skyFill.color.set(sunset ? 0x97aecf : lighting.hemisphereSkyColor);
+  scene.fog.color.set(sunset ? air : playerSettings.toyMode !== false ? TOY_PALETTE.fog : air);
+  const u = skyMaterial.uniforms;
+  u.lateLight.value = Number(sunset);
+  u.zenithColor.value.fromArray(sunset ? [0.045,0.105,0.23] : dome.zenithColor);
+  u.horizonColor.value.fromArray(sunset ? [0.69,0.32,0.185] : dome.horizonColor);
+  u.cloudColor.value.fromArray(sunset ? [0.34,0.235,0.255] : dome.cloudColor);
+  riverClocks.clear();
+  presentation?.group.traverse(node => {
+    const uniforms = node.material?.uniforms;
+    if (!uniforms?.uSunDirection || !uniforms.uFogColor) return;
+    uniforms.uFogColor.value.set(air);
+    uniforms.uSunKey?.value.fromArray(sunset ? [1.38,0.77,0.43] : terrainPaint.sunKey);
+    uniforms.uSkyFill?.value.fromArray(sunset ? [0.34,0.43,0.63] : terrainPaint.skyFill);
+    if (uniforms.uLateLight) uniforms.uLateLight.value = Number(sunset);
+    if (uniforms.uRiverSeconds) {
+      riverClocks.add(uniforms.uRiverSeconds);
+    }
+  });
+  for (const button of lightButtons) {
+    button.textContent = sunset ? "Sunset" : "Daylight";
+    button.setAttribute("aria-pressed", String(sunset));
+    button.title = sunset ? "Switch to daylight" : "Switch to sunset";
+  }
+}
+for (const button of lightButtons) button.addEventListener("click", () => {
+  sunset = !sunset;
+  applyCanyonLight();
+});
 
 const keys = new Set();
 let gamepadCombatPrevious = null;
@@ -1507,6 +1574,7 @@ function rebuildPresentation() {
     maxVisualHalfM: 28,
   });
   scene.add(presentation.group);
+  applyCanyonLight();
   scene.add(groundWarPresentation.group);
   scene.add(emberGuidancePath.object3d);
   // The golden path is quality-tier independent (one 160-triangle ribbon), so it survives a canyon
@@ -2107,6 +2175,13 @@ function animate(timeMs) {
     else updateManual(deltaSeconds);
   }
   applyParkedCamera();
+  if (chaseView && freeFlight && !tourInput.checked && !parkedCamera && !missionTerminal && !missionBriefOpen && bridge) {
+    if (!chase) {
+      chase = createChase(THREE);
+      scene.add(chase.group);
+    }
+    chase.update(readVehiclePose(), camera, missionPaused ? 0 : deltaSeconds, groundAt);
+  } else chase?.hide();
   const aglM = tourInput.checked && !parkedCamera ? tourCommandedAglM : cameraAglM();
   const presentationStartedAtMs = performance.now();
   // Parked review stills must see the authored canopy, not the FPS shed path. Swiftshader /
@@ -2161,6 +2236,11 @@ function animate(timeMs) {
   }
   const renderStartedAtMs = performance.now();
   updateShadowFrame();
+  sky.position.copy(camera.position);
+  // Freeze weather on pause and on deterministic parked review frames.
+  const seconds = parkedCamera ? 0 : (authorityState?.authority_tick ?? 0) / 120;
+  skyMaterial.uniforms.sceneSeconds.value = seconds;
+  for (const clock of riverClocks) clock.value = seconds;
   renderer.render(scene, camera);
   recordPhase("render", renderStartedAtMs);
   const hudStartedAtMs = performance.now();
@@ -2198,6 +2278,18 @@ function drawHud(timeMs, deltaSeconds) {
     return;
   }
   cobraHudState(authorityState, pose, hudStateScratch);
+  if (chase?.group.visible) {
+    hudPresentationCtx.save();
+    hudPresentationCtx.setTransform(1, 0, 0, 1, 0, 0);
+    hudPresentationCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+    hudPresentationCtx.restore();
+    drawHoverReference(hudPresentationCtx, hoverReference(authorityState), hudViewport, fineControl);
+    updateFlightAudio(hudStateScratch, {
+      muted: missionPaused || onboarding?.isOpen() === true || hud.audioEnabled === false,
+      triggerHeld: false, toyMode: playerSettings.toyMode !== false, nowSeconds: timeMs / 1000,
+    });
+    return;
+  }
   const selectedId = targetSelect?.value || authorityState?.gunner?.selected_target_id || "";
   const selectedUnit = selectedId
     ? (authorityState?.ground_war?.units ?? []).find((unit) => unit.id === selectedId && unit.alive)
@@ -2442,7 +2534,10 @@ const pollCobraPad = createFlightMenu({
   action(index, pad) {
     if (index === 8) onboarding?.open();
     else if (!freeFlight && index === 12) setTacticalMapOpen(!tacticalMapOpen);
-    else if (!freeFlight && index === faceIndex(pad.id, "X")) togglePadlock();
+    else if (index === faceIndex(pad.id, "X")) {
+      if (freeFlight) toggleChase();
+      else togglePadlock();
+    }
   },
 });
 
@@ -2453,7 +2548,7 @@ function isManualControl(code) {
 }
 
 function pauseMenuFocusables() {
-  return [pauseResume, pauseFinish?.hidden ? null : pauseFinish, pauseSound, freeFlight ? null : settingsToyMode, pauseRestart, pauseExit]
+  return [pauseResume, pauseFinish?.hidden ? null : pauseFinish, document.querySelector("#pause-light"), pauseSound, freeFlight ? null : settingsToyMode, pauseRestart, pauseExit]
     .filter((node) => node && !node.disabled);
 }
 
@@ -2521,6 +2616,7 @@ function installFlightGuide() {
   const guide = () => freeFlight ? [
     { label: "Flight", rows: flightRows },
     { label: "Hover", rows: [
+      ["V / X", "Chase or pilot view"],
       ["Dot", "Drift · 1 kt inner ring, 2 kt outer"],
       ["Square", "Pad direction · 10 m outer ring"],
       ["Gold ring", "Move pad square inside to land"],
@@ -2677,7 +2773,11 @@ window.addEventListener("keydown", (event) => {
     restartRoute();
     return;
   }
-  if (!missionTerminal && freeFlight && ["KeyV", "KeyM", "Tab"].includes(event.code)) { event.preventDefault(); return; }
+  if (!missionTerminal && freeFlight && ["KeyV", "KeyM", "Tab"].includes(event.code)) {
+    event.preventDefault();
+    if (!event.repeat && event.code === "KeyV") toggleChase();
+    return;
+  }
   if (missionTerminal) return;
   if (event.code === "Tab") {
     event.preventDefault();
@@ -2816,6 +2916,7 @@ function teardownMission(reason) {
     ah1gPresence.dispose();
     ah1gPresence = null;
   }
+  chase?.dispose();
   renderer.dispose();
   disposeCobraCanyonSurfaceTextures(surfaceTextures);
   surfaceTextures = null;

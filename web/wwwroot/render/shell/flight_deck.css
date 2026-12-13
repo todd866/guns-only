@@ -240,7 +240,6 @@
     border-radius: 3px;
     font-weight: 850;
   }
-  & #ready-report:disabled { display: none; }
   @media (min-width: 900px) and (min-height: 620px) {
     & .ready-card { width: min(1320px, 96vw); grid-template-columns: 1fr clamp(412px, 38vw, 520px); }
     & .flight-art { overflow: hidden; }

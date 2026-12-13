@@ -127,14 +127,23 @@ vec3 cobraAerial(vec3 lit, vec3 worldPosition, vec3 fogColor, float fogDensity,
   // Valley air keeps the humid fog colour. The opaque end is the cool horizon sample
   // (altitude 0, softWorld 0) so the far rim meets the canyon dome.
   vec3 humid = fogColor * mix(0.90, 1.055, lowlandHumidity);
-  vec3 horizonFog = decisionSupportSkyColor(
-    worldPosition - cameraPosition, uSunDirection, 0.0, 0.0);
+  vec3 horizonFog;
+  if (uLateLight > 0.0) {
+    vec3 ray = normalize(worldPosition - cameraPosition);
+    float facing = max(dot(ray, uSunDirection), 0.0);
+    float height = max(0.0, ray.y);
+    horizonFog = mix(vec3(0.69,0.32,0.185), vec3(0.045,0.105,0.23), pow(height, 0.42))
+      + vec3(0.64,0.21,0.045) * facing * facing * exp(-height * 4.2);
+  } else {
+    horizonFog = decisionSupportSkyColor(worldPosition - cameraPosition, uSunDirection, 0.0, 0.0);
+  }
   vec3 airColor = mix(humid, horizonFog, smoothstep(0.35, 0.95, aerial));
   return mix(lit, airColor, clamp(aerial, 0.0, 1.0));
 }
 `;
 
 const BASIN_FRAGMENT_SHADER = /* glsl */ `
+uniform float uLateLight;
 uniform vec3 uSunDirection;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
@@ -383,11 +392,13 @@ void main() {
 `;
 
 const RIVER_FRAGMENT_SHADER = /* glsl */ `
+uniform float uLateLight;
 uniform vec3 uSunDirection;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uHazeBands;
 uniform float uHazeBandBlend;
+uniform float uRiverSeconds;
 uniform vec3 uDeepWater;
 uniform vec3 uShallowWater;
 uniform vec3 uBankGravel;
@@ -432,6 +443,8 @@ void main() {
   float phaseWarp = (cobraNoise(riverPosition * 0.026) - 0.5) * 2.4;
   float phaseA = alongM * 0.103 + acrossM * 0.031 + phaseWarp;
   float phaseB = alongM * 0.047 - acrossM * 0.149 + 2.1 - phaseWarp * 0.43;
+  phaseA -= uRiverSeconds * 0.83;
+  phaseB += uRiverSeconds * 0.39;
   float waveA = sin(phaseA);
   float waveB = sin(phaseB);
   float ripple = waveA * 0.62 + waveB * 0.38;
@@ -458,6 +471,12 @@ void main() {
   water += vec3(0.78, 0.76, 0.64)
     * pow(max(dot(normal, half3), 0.0), 96.0)
     * (0.008 + 0.024 * glitter) * riverShadow;
+  // A narrow moving sun track breaks up with the same ripples as the sky reflection.
+  if (uLateLight > 0.0 && riverShadow > 0.0) {
+    float lobe = clamp(dot(normal, half3), 0.0, 1.0);
+    float track = pow(lobe, 360.0) * (0.24 + 1.9 * glitter);
+    water += vec3(1.0, 0.52, 0.16) * riverShadow * track;
+  }
   water *= mix(0.80, 1.0, riverShadow);
 
   float gravelGrain = cobraNoise(vWorldPosition.xz * 0.09) * 0.5
@@ -549,6 +568,7 @@ export function createCobraCanyonBasinMaterial(THREE, profile, surfaceTextures =
     // and upload the shadow map — see terrain_shadow_receive.js.
     lights: true,
     uniforms: withTerrainShadowUniforms(THREE, {
+      uLateLight: { value: 0 },
       uRockSurface: { value: surfaceTextures?.rock ?? null },
       uRockSurfaceEnabled: { value: surfaceTextures?.rock ? 1 : 0 },
       uSunDirection: { value: vector3(THREE, profile.sunDirectionWorld) },
@@ -603,6 +623,8 @@ export function createCobraCanyonRiverMaterial(THREE, profile) {
       uFogDensity: { value: profile.fog.density },
       uHazeBands: { value: profile.fog.hazeBands },
       uHazeBandBlend: { value: profile.fog.hazeBandBlend },
+      uRiverSeconds: { value: 0 },
+      uLateLight: { value: 0 },
       uDeepWater: { value: vector3(THREE, water.deepColor) },
       uShallowWater: { value: vector3(THREE, water.shallowColor) },
       uBankGravel: { value: vector3(THREE, water.bankColor) },

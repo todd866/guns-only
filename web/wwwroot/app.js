@@ -6683,6 +6683,7 @@ document.querySelector("#ready-landing")?.addEventListener("click", () => {
   if (!experienceAccess(selectedProgramNodeId, window.location).allowed) return;
   const target = new URL(experienceById(selectedProgramNodeId).route, window.location.href);
   target.searchParams.set("flight", "free");
+  target.searchParams.set("view", "chase");
   window.location.assign(standaloneNavigationHref(target, window.location));
 });
 
