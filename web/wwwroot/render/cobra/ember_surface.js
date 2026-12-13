@@ -16,12 +16,14 @@ export function bindApronSurface(THREE, material) {
   material.addEventListener("dispose", () => grit.dispose());
   const aircraft = new THREE.Vector4(0, 0, 1000, 0);
   const target = new THREE.Vector2(0, 0);
-  material.userData.apron = { aircraft, target };
+  const wash = new THREE.Vector2();
+  material.userData.apron = { aircraft, target, wash };
   material.customProgramCacheKey = () => "ember-apron-1";
   material.onBeforeCompile = program => {
     program.uniforms.emberGrit = { value: grit };
     program.uniforms.emberAircraft = { value: aircraft };
     program.uniforms.emberTarget = { value: target };
+    program.uniforms.emberWash = { value: wash };
     program.vertexShader = `
       varying vec3 vApron;
       varying vec2 vApronWorld;
@@ -36,6 +38,7 @@ export function bindApronSurface(THREE, material) {
       uniform sampler2D emberGrit;
       uniform vec4 emberAircraft;
       uniform vec2 emberTarget;
+      uniform vec2 emberWash;
     ` + program.fragmentShader.replace("#include <color_fragment>", `
       #include <color_fragment>
       vec2 ground = vApron.xz;
@@ -74,6 +77,19 @@ export function bindApronSurface(THREE, material) {
           float shade = 0.56 * exp(-dot(ellipse,ellipse)) +
             0.42 * exp(-dot(skid,skid)*50.0) * max(0.0,1.0-lift);
           diffuseColor.rgb *= 1.0 - shade * (1.0 - smoothstep(0.0,16.0,lift));
+          // Advect streaks radially across the dirt, keeping the centre and
+          // touchdown markings clear. The clock freezes with the simulation.
+          float radial = length(offset);
+          float fan = smoothstep(2.5,6.0,radial) * (1.0-smoothstep(8.0,15.0,radial));
+          float force = fan * emberWash.y * (1.0 - smoothstep(1.0,10.0,lift));
+          if (force > 0.001) {
+            vec2 outward = offset / max(0.1,radial);
+            vec2 flow = vec2(radial * 0.012 - emberWash.x * 0.09, dot(outward,vec2(0.23,0.15)));
+            float a = textureLod(emberGrit,flow,0.0).r;
+            float b = textureLod(emberGrit,vec2(flow.x*0.41,outward.y*0.055),0.0).r;
+            float dust = smoothstep(0.18,0.87,a*b) * force;
+            diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.77,0.55,0.31),0.33*dust);
+          }
         }
       }
     `);

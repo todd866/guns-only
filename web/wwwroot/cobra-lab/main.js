@@ -1,3 +1,4 @@
+import { createCanyonSkyline } from "../render/cobra/canyon_skyline.js?v=__RELEASE_BUILD__";
 import { createChase } from "../render/cobra/chase.js?v=__RELEASE_BUILD__";
 import { bindFlightPoster } from "../render/shell/flight_poster.js";
 import { createFlightMenu, buttonDown } from "../render/pad/flight_menu.js";
@@ -759,6 +760,8 @@ sky.name = "COBRA_CANYON_LAB_SKY";
 sky.frustumCulled = false;
 sky.renderOrder = -1_000;
 scene.add(sky);
+const ranges = createCanyonSkyline(THREE, sunDirection, skyMaterial.uniforms.lateLight);
+scene.add(ranges);
 
 // Keep the same sun vector as the shadow camera. Bind on world replacement
 // or a user change only. The render loop writes a single shared clock.
@@ -2249,6 +2252,8 @@ function animate(timeMs) {
     if (freeFlight && practice && chase?.group.visible) {
       const p = chase.group.position;
       apron.aircraft.set(p.x, p.z, practice.skid_height_m ?? 1000, chase.group.rotation.y * -1);
+      const speed = Math.min(1, Math.max(0, vehiclePose.main_rotor_rpm / 300));
+      apron.wash.set(seconds, speed * speed * (0.35 + 0.65 * authorityState.vehicle.collective));
       const goal = circuitGoal(practice);
       apron.target.set(goal.radius ?? 1, goal.ready ? 1 : Math.min(1, practice.hover_s / goal.target));
     } else {
@@ -2932,6 +2937,10 @@ function teardownMission(reason) {
     ah1gPresence = null;
   }
   chase?.dispose();
+  ranges.geometry.dispose();
+  ranges.material.dispose();
+  skyGeometry.dispose();
+  skyMaterial.dispose();
   renderer.dispose();
   disposeCobraCanyonSurfaceTextures(surfaceTextures);
   surfaceTextures = null;
@@ -2968,21 +2977,7 @@ async function boot() {
       }),
     ]);
     const runtimeBridge = (async () => {
-      const blazor = await new Promise((resolve, reject) => {
-        const deadline = performance.now() + 15_000;
-        const poll = () => {
-          if (globalThis.Blazor) return resolve(globalThis.Blazor);
-          if (performance.now() >= deadline) return reject(new Error("Flight runtime unavailable."));
-          window.setTimeout(poll, 25);
-        };
-        poll();
-      });
-      await blazor.start({
-        // Subroute pages must never fetch framework assets under /cobra-lab/_framework/.
-        loadBootResource(_type, name) {
-          return `/_framework/${name}`;
-        },
-      });
+      await window.cobraRuntimeReady;
       const runtimeAccessor = await new Promise((resolve, reject) => {
         const deadline = performance.now() + 15_000;
         const poll = () => {
@@ -3005,6 +3000,7 @@ async function boot() {
       palm?.geometry.dispose();
       return;
     }
+    window.cobraStage("Preparing cockpit…");
     bridge = loadedBridge;
     // QA steering seam for crew-chain / headless lift-off (see web/smoke/cobra-crew-chain.test.mjs).
     window.__gunsOnlyCobraBridge = bridge;

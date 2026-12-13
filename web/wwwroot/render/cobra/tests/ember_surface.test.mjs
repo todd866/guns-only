@@ -13,6 +13,7 @@ test("the standard apron shader tracks the live hover target and releases its te
   assert.match(program.fragmentShader, /emberTarget\.y/);
   assert.match(program.fragmentShader, /vApronWorld - emberAircraft\.xy/);
   const { emberGrit, emberAircraft, emberTarget } = program.uniforms;
+  assert.equal(program.uniforms.emberWash.value, material.userData.apron.wash);
   assert.equal(emberTarget.value, material.userData.apron.target);
   assert.equal(emberAircraft.value, material.userData.apron.aircraft);
   assert.ok(emberGrit.value.image.data.byteLength <= 65536);

@@ -838,3 +838,22 @@ body :is(.pad-focus,button:focus-visible,a:focus-visible) { outline: 3px solid #
     grid-template-columns: minmax(0,1fr) clamp(420px,39vw,535px);
   }
 }
+
+#mission-brief-start:disabled {
+  position: relative;
+  overflow: hidden;
+  opacity: .94;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #mission-brief-start:disabled::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 42%;
+    height: 3px;
+    background: #7a4c13;
+    animation: flight-loading 1.4s ease-in-out infinite alternate;
+  }
+  @keyframes flight-loading { to { transform: translateX(140%); } }
+}

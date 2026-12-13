@@ -137,7 +137,7 @@
             </dl>
             <div class="mission-actions">
               <a id="mission-brief-exit" class="mission-action" href="/?program=cobra-lab&amp;menu=1">Aircraft</a>
-              <button id="mission-brief-start" class="mission-action mission-action--primary" type="button" disabled>Loading…</button>
+              <button id="mission-brief-start" class="mission-action mission-action--primary" type="button" disabled aria-live="polite"><span id="boot-status">Loading…</span></button>
               <a id="flight-retry" class="mission-action mission-action--primary" hidden>Retry</a>
             </div>
           </div>
@@ -214,6 +214,10 @@
     };
     for (const button of flightModes) button.addEventListener("click", () => chooseFlight(button.dataset.flight));
     chooseFlight(new URLSearchParams(location.search).get("flight") === "free" ? "free" : "mission");
+    window.cobraStage = text => {
+      const status = document.getElementById("boot-status");
+      if (status) status.textContent = text;
+    };
     window.cobraBootFailed = () => {
       const start = document.getElementById("mission-brief-start");
       start.hidden = true;
@@ -296,7 +300,8 @@
   <script type="module">
     try {
       await globalThis.__gunsPrebootReady;
-      await new Promise((resolve, reject) => {
+      window.cobraStage("Checking flight…");
+      const loader = new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = "/_framework/blazor.webassembly.js?v=__RELEASE_BUILD__";
         script.setAttribute("autostart", "false");
@@ -306,10 +311,44 @@
         });
         document.head.append(script);
       });
-      const { renderExperienceGate } = await import(
-        "/render/release/quarantine_gate.js?v=__RELEASE_BUILD__"
-      );
+      const [{ renderExperienceGate }] = await Promise.all([
+        import("/render/release/quarantine_gate.js?v=__RELEASE_BUILD__"),
+        loader,
+      ]);
       const access = renderExperienceGate({ experienceId: "cobra-lab" });
+      if (access.allowed) {
+        // The engine and the ES module graph are independent. Launch both after
+        // worker handoff and admission, even on a first visit with an empty cache.
+        window.cobraStage("Starting engine…");
+        window.cobraRuntimeReady = Blazor.start({
+          loadBootResource(_type, name) {
+            return `/_framework/${name}`;
+          },
+        });
+        // The module may still be downloading if WebAssembly fails. Report that
+        // error through boot() when it awaits the original, still rejected promise.
+        window.cobraRuntimeReady.then(() => window.cobraStage("Loading scenery…"), () => {});
+        const hint = (href, as) => {
+          const link = document.createElement("link");
+          link.rel = as ? "preload" : "modulepreload";
+          if (as) link.as = as;
+          link.crossOrigin = "anonymous";
+          link.href = href;
+          document.head.append(link);
+        };
+        // Reach expensive descendants without waiting for the intermediate imports.
+        hint("/vendor/three.module.js");
+        hint("/vendor/three/addons/loaders/GLTFLoader.js");
+        hint("/render/cobra/cobra_canyon_presentation.js?v=__RELEASE_BUILD__");
+        hint("/render/audio/flight_audio.js?v=__RELEASE_BUILD__");
+        hint("/hud.js?v=__RELEASE_BUILD__");
+        const pack = "/content/packs/cobra-vietnam/";
+        hint(pack + "environment/cobra-canyon.world.json", "fetch");
+        hint(pack + "assets/vegetation/palm-cluster.glb", "fetch");
+        hint(pack + "environment/foliage/foliage-atlas-generated-v2.png", "image");
+        hint(pack + "environment/surfaces/limestone-generated-v1.webp", "image");
+        hint(pack + "environment/surfaces/canopy-generated-v1.webp", "image");
+      }
       if (access.allowed) await import("/cobra-lab/main.js?v=__RELEASE_BUILD__");
     } catch (error) {
       console.error(error);

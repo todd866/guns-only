@@ -37,3 +37,22 @@ test("chase hull is a single finite mesh and the complete silhouette fits three 
   assert.ok(Math.abs(hull.geometry.boundingBox.min.y+.315)<.001);
   chase.dispose();
 });
+
+test("both rotors resolve at rest, blur with speed and release their materials", () => {
+  const chase = createChase(THREE);
+  const camera = new THREE.PerspectiveCamera();
+  const discs = chase.group.children.slice(1);
+  let released = 0;
+  chase.update({...pose,main_rotor_rpm:0},camera,.02,() => 0);
+  for (const { material } of discs) {
+    material.addEventListener("dispose", () => { released++; });
+    assert.equal(material.uniforms.exposure.value, 0);
+    assert.equal(material.forceSinglePass, true);
+    assert.equal(material.depthWrite, false);
+  }
+  chase.update(pose,camera,.02,() => 0);
+  const [main,tail] = discs.map(m => m.material.uniforms.exposure.value);
+  assert.ok(0 < main && main < tail && tail <= 1);
+  chase.dispose();
+  assert.equal(released,2);
+});
