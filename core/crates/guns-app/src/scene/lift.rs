@@ -142,6 +142,10 @@ impl Lift {
         out
     }
 
+    pub fn exposure(&self) -> f32 {
+        if self.dusk { 0.80 } else { 1.45 }
+    }
+
     /// Tied to the marker in the last of the light.
     pub fn torch(&self) -> Option<(V3, [f32; 3])> {
         self.dusk.then(|| (v3(MARKER[0], 3.4, MARKER[1]), [0.10, 1.0, 0.35]))

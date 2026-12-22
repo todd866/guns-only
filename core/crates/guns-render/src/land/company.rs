@@ -184,15 +184,16 @@ fn spotter(m: &mut Making<'_>) {
     m.stick([0.66, 0.0, 0.2], [0.66, 0.30, 0.2], [0.05, 0.05], COAT, METAL);
 }
 
-const RED: Color = [0.62, 0.030, 0.022];
+/// Made to be seen from the air in bad light.
+const FLAG: Color = [0.95, 0.050, 0.020];
 const ORANGE: Color = [0.75, 0.20, 0.03];
 const TRODDEN: Color = [0.20, 0.27, 0.36];
 const CANVAS: Color = [0.13, 0.135, 0.085];
 
 /// A flat red panel taller than a house door, up on its end and leaning, with a white band and a strut.
 fn marker(m: &mut Making<'_>) {
-    m.ball([0.0, 2.5, 0.0], [0.85, 4.4, 0.13], 0.24, RED, 0.0, WOOL);
-    m.ball([0.0, 4.6, 0.52], [0.80, 0.35, 0.15], 0.24, CREAM, 0.0, WOOL);
+    m.ball([0.0, 2.6, 0.0], [1.05, 4.6, 0.26], 0.24, FLAG, 0.0, WOOL);
+    m.ball([0.0, 4.7, 0.52], [1.00, 0.35, 0.28], 0.24, CREAM, 0.0, WOOL);
     m.stick([0.3, 0.0, 1.5], [0.25, 3.6, 0.4], [0.05, 0.05], LENS, METAL);
     m.ball([-0.6, 0.1, -0.6], [2.6, 0.55, 1.7], 0.0, [0.70, 0.80, 0.95], 0.06, WOOL);
 }

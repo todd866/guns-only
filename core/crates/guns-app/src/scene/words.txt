@@ -25,7 +25,7 @@
 
 # ---- Winching by voice ----
 [lift.seen] DOOR*
- | Target in sight. Moving you in.
+ | I have them in sight. Moving you in.
 [lift.snow.tail] DOOR*
  | Blowing snow, behind us.
 [lift.snow.door] DOOR*

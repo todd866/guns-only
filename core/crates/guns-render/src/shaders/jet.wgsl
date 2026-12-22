@@ -22,6 +22,7 @@ struct Jet {
   // of metal flakes under it.
   coat: vec4f,
   // The jet's own up, in the world.
+  // w: how muddy it is, 0..1.
   up: vec4f,
   first_part: u32,
   // How far a surface is moved off itself before looking it up in the shadow map, metres.
@@ -150,6 +151,23 @@ fn gleam(shone: vec3f) -> vec3f {
 
 @fragment fn fs_solid(in: Lit) -> @location(0) vec4f { return painted(in); }
 
+// What the wheels and the rotor throw up on a working helicopter: thick along the belly and behind the wheels, in
+// specks higher up, and washed thin again by the rain. 0 for everything else.
+fn muddy(in: Lit) -> f32 {
+  let much = jets[in.jet].up.w;
+  if (much <= 0.0 || in.material != SKIN) { return 0.0; }
+  let world = jets[in.jet].world;
+  let at = mat3x3f(world[0].xyz, world[1].xyz, world[2].xyz) * (in.p - vec3f(world[0].w, world[1].w, world[2].w));
+  let blots = roll(at * vec3f(1.7, 2.6, 1.3) + vec3f(64.0, 0.0, 0.0), 128) * 0.6 + roll(at * vec3f(6.0, 9.0, 4.5) + vec3f(256.0, 0.0, 0.0), 512) * 0.4;
+  let specks = roll(at * 24.0 + vec3f(1024.0, 0.0, 0.0), 2048);
+  // Metres above the wheels, more or less.
+  let high = at.y + 1.25;
+  let caked = smoothstep(0.42, 0.62, blots + 0.32 - 0.70 * high + 0.10 * smoothstep(1.0, -1.5, at.z));
+  let thrown = smoothstep(0.80, 0.88, specks + 0.16 * blots - 0.16 * max(high - 0.5, 0.0));
+  // Specks smaller than a pixel would only shimmer.
+  return much * max(0.75 * caked, 0.6 * thrown * smoothstep(55.0, 22.0, length(in.p)));
+}
+
 fn painted(in: Lit) -> vec4f {
   var paint = textureSample(color_map, skin, in.uv);
   var detail = textureSample(detail_map, skin, in.uv);
@@ -158,6 +176,9 @@ fn painted(in: Lit) -> vec4f {
     paint = vec4f(0.01, 0.01, 0.012, 0.22);
     detail = vec4f(0.5, 0.5, 1.0, 0.0);
   }
+  let mud = muddy(in);
+  paint = mix(paint, vec4f(0.100, 0.076, 0.052, 0.93), mud);
+  detail.w *= 1.0 - mud;
   let facing = normalize(in.normal);
   let bump = detail.xy * 2.0 - 1.0;
   let across = cross(in.normal, in.tangent.xyz) * in.tangent.w;

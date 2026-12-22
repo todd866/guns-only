@@ -980,8 +980,9 @@ impl App {
             self.note = Some(("THE RUNWAY IS STILL ON ITS WAY", 20.0));
             return false;
         }
-        if go.sortie().is_some() && self.files != Files::Here {
-            // The jet flies on until it comes.
+        // The jet flies on until it comes. It works so near the ground that it waits for the land too, all of it: on the
+        // web page a map of it is there first, and that can be a house too high or too low.
+        if go.sortie().is_some() && (self.files != Files::Here || self.land.runway().is_none()) {
             if self.files == Files::Away {
                 self.files = Files::Wanted;
             }
@@ -1741,7 +1742,8 @@ impl App {
     }
 
     fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Drawn<'_> {
-        Drawn { camera, seat, light: self.conditions.light(), weather: self.conditions.weather, time: self.seconds, exposure: 1.0, frame: &self.shown }
+        let exposure = self.helo.as_ref().and_then(|h| h.scene.as_ref()).map_or(1.0, |s| s.exposure());
+        Drawn { camera, seat, light: self.conditions.light(), weather: self.conditions.weather, time: self.seconds, exposure, frame: &self.shown }
     }
 
     pub fn overlay(&self, display: (u32, u32)) -> Overlay {
