@@ -397,6 +397,13 @@ impl Run {
         }
     }
 
+    /// Somebody wants this one, whatever she thought of it.
+    pub fn treasure(&self, career: &mut Career) {
+        if let (Some(photo), Some(snap)) = (self.photo(), self.snap()) {
+            career.keep(Kept { mission: self.mission.id.into(), score: photo.score, mark: career.words.mark_of(photo.caption), snap });
+        }
+    }
+
     /// Look at another picture of the same burst. The one chosen first keeps its words.
     pub fn leaf(&mut self, by: i32) {
         if self.stage == Stage::Print {
