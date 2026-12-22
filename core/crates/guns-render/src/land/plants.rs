@@ -114,6 +114,12 @@ fn leaf(turned: f32) -> Color {
 }
 
 impl Plants {
+    /// Dig everything up, to be planted afresh where trees may stand now.
+    pub fn forget(&mut self) {
+        self.spare.extend(self.squares.drain().map(|(_, s)| s.origin));
+        self.settled = None;
+    }
+
     pub fn new(kit: &Kit, snow_line: f64) -> Result<Plants, LandError> {
         let pair = |name: &str| -> Result<[u8; 2], LandError> { Ok([kit.find(&format!("{name}_a"))? as u8, kit.find(&format!("{name}_b"))? as u8]) };
         Ok(Plants {

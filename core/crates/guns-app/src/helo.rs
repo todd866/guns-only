@@ -12,6 +12,7 @@ use guns_flight::helo::jobs::{Landing, Pickup, Stage};
 use guns_flight::helo::winch::Winch;
 use guns_flight::helo::{Below, Broken, Hands, Helo, STANDS, Slide, Spot, Start, Under};
 use guns_flight::{Atmosphere, steady_wind};
+use guns_render::land::Visitor;
 
 /// What the player asks for this tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,6 +85,20 @@ impl Sortie {
         let at = SEA + v3(-420.0, 0.0, 260.0);
         let from = at - V3::from_heading(deg(75.0), 0.0) * 600.0;
         Sortie { from: (from.x, from.z), job: Job::Winch { at, mass: 88.0, drift: v3(0.25, 0.0, 0.1) }, ..Sortie::deck(0.6) }
+    }
+}
+
+impl Sortie {
+    /// Who waits on the ground, and where trees must not stand: hand it to `renderer.land.receive` with the
+    /// cut that begins the flight. Lone trees are only in the picture, so this keeps them away from the rotor.
+    pub fn visitors(&self) -> Vec<Visitor> {
+        let Job::Land { at, within } = self.job else { return Vec::new() };
+        let ahead = V3::from_heading(self.heading, 0.0);
+        let marshal = at + ahead * 19.0;
+        vec![
+            Visitor { name: "", at: [at.x, at.z], heading: 0.0, room: within + 20.0 },
+            Visitor { name: "spotter", at: [marshal.x, marshal.z], heading: self.heading + core::f64::consts::PI, room: 4.0 },
+        ]
     }
 }
 

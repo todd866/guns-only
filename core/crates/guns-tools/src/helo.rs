@@ -152,6 +152,7 @@ impl Film {
         load_land(&mut stage, &assets());
         stage.clouds(&time_of_day.weather(1));
         let ground = stage.land().ground().expect("the land").clone();
+        stage.land().receive(&sortie.visitors()).expect("visitors");
         // Once without looking, to learn when the job is done.
         let fly = |see: &mut dyn FnMut(&HeloFlight, f64)| {
             let mut flight = HeloFlight::new(sortie, &ground);
@@ -242,6 +243,7 @@ fn time(args: &[String]) {
             }
         }
         stage.sea(sea);
+        stage.land().receive(&sortie.visitors()).expect("visitors");
         let (mut waiting, mut done) = (None, Vec::new());
         for (i, (frame, (camera, seat))) in frames.iter().enumerate() {
             stage.start(&Scene { camera: *camera, seat: *seat, light: time_of_day.light(), weather: time_of_day.weather(1), time: i as f64 / 60.0, exposure: 1.0, frame });

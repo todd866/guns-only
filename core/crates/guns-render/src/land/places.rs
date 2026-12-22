@@ -15,9 +15,23 @@ pub struct Standing {
     pub placed: Placed,
 }
 
-/// The village and the airfield, each with a point of its own from which its buildings are placed, so
-/// that they do not shake for want of digits.
-pub const ORIGINS: usize = 2;
+/// Somebody or something that a mission puts on the ground for a while.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Visitor {
+    /// The name of a model in the scenery file, or `sheep` or `spotter`. Empty for a clearing with nobody in
+    /// it.
+    pub name: &'static str,
+    /// East and north, metres, and the compass heading it faces, radians.
+    pub at: [f64; 2],
+    pub heading: f64,
+    /// No tree stands nearer than this.
+    pub room: f64,
+}
+
+/// The village, the airfield and the visitors, each with a point of its own from which its things are
+/// placed, so that they do not shake for want of digits.
+pub const ORIGINS: usize = 3;
+const VISITING: usize = 2;
 
 /// A strip or a round patch on the ground, metres, from one end to the other.
 pub struct Mark {
@@ -40,6 +54,9 @@ pub struct Places {
     /// Short grass.
     pub lawns: Vec<Mark>,
     pub lamps: Vec<Lamp>,
+    /// How many of `standing` belong here for good.
+    settled: usize,
+    visitors: Vec<Visitor>,
 }
 
 pub const VILLAGE: [f64; 2] = [29_480.0, 30_930.0];
@@ -74,16 +91,32 @@ impl Mark {
 
 impl Places {
     pub fn new(kit: &Kit, ground: &Ground) -> Result<Places, LandError> {
-        let origins = [v3(VILLAGE[0], 0.0, VILLAGE[1]), v3(runway::THRESHOLD.x, 0.0, runway::THRESHOLD.z)];
-        let mut p = Places { origins, standing: Vec::new(), lanes: Vec::new(), lawns: Vec::new(), lamps: Vec::new() };
+        let origins = [v3(VILLAGE[0], 0.0, VILLAGE[1]), v3(runway::THRESHOLD.x, 0.0, runway::THRESHOLD.z), v3(1e9, 0.0, 1e9)];
+        let mut p = Places { origins, standing: Vec::new(), lanes: Vec::new(), lawns: Vec::new(), lamps: Vec::new(), settled: 0, visitors: Vec::new() };
         p.airfield(kit, ground)?;
         p.village(kit, ground)?;
+        p.settled = p.standing.len();
         Ok(p)
+    }
+
+    /// Send the last visitors home and put these where they want to be.
+    pub fn receive(&mut self, kit: &Kit, ground: &Ground, visitors: &[Visitor]) -> Result<(), LandError> {
+        self.standing.truncate(self.settled);
+        self.visitors = visitors.to_vec();
+        if let Some(first) = visitors.first() {
+            self.origins[VISITING] = v3(first.at[0], 0.0, first.at[1]);
+        }
+        visitors.iter().filter(|v| !v.name.is_empty()).try_for_each(|v| self.stand(kit, ground, v.name, v.at, v.heading))
+    }
+
+    pub fn visitors(&self) -> &[Visitor] {
+        &self.visitors
     }
 
     /// Whether a tree of this half width may stand here.
     pub fn free(&self, p: [f64; 2], half_width: f64) -> bool {
         !on_airfield(p[0], p[1])
+            && self.visitors.iter().all(|v| (v.at[0] - p[0]).powi(2) + (v.at[1] - p[1]).powi(2) > v.room * v.room)
             && (!near_village(p)
                 || self.lanes.iter().all(|l| l.away(p) > half_width * 0.5)
                     && self.standing.iter().all(|s| {

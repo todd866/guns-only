@@ -9,6 +9,7 @@ mod crowd;
 mod fields;
 mod hill_shadow;
 mod kit;
+mod made;
 mod paint;
 mod patches;
 mod places;
@@ -32,7 +33,7 @@ use places::Places;
 use plants::{Plants, Soil};
 
 pub use hill_shadow::Hills;
-pub use places::VILLAGE;
+pub use places::{VILLAGE, Visitor};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LandError(pub String);
@@ -117,6 +118,15 @@ struct Budget {
 
 const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1) };
 const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7) };
+
+impl Budget {
+    /// A long lens brings far trees close, and shows few of them at once.
+    fn through(&self, camera: &Camera) -> Budget {
+        let closer = (0.55 / (camera.fov_y * 0.5).tan()).max(1.0) as f32;
+        let sight = self.sight;
+        Budget { full: (self.full * closer).min(sight * 0.7), simple: (self.simple * closer).min(sight), ..*self }
+    }
+}
 
 fn budget(gpu: &Gpu) -> &'static Budget {
     if gpu.quality.detail > 0 { &MAC } else { &TV }
@@ -265,10 +275,20 @@ impl Land {
         self.loaded.as_ref().map(|l| &l.ground)
     }
 
+    /// Put these on the ground in place of the last visitors, and clear the trees from around them. Costs
+    /// a moment, so do it with a cut.
+    pub fn receive(&mut self, visitors: &[Visitor]) -> Result<(), LandError> {
+        let Some(l) = self.loaded.as_mut().filter(|l| l.places.visitors() != visitors) else { return Ok(()) };
+        l.places.receive(&l.kit, &l.ground, visitors)?;
+        l.plants.forget();
+        l.paint.forget();
+        Ok(())
+    }
+
     /// Choose what to draw. Call it before the scene's own pass begins.
     pub fn prepare(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, camera: &Camera, light: &Light, size: (u32, u32)) {
         let Some(l) = &mut self.loaded else { return };
-        let budget = budget(gpu);
+        let budget = &budget(gpu).through(camera);
         let aspect = size.0 as f64 / size.1.max(1) as f64;
         let eye = camera.eye;
         l.shade_hills(gpu, &self.hills, light.sun);
