@@ -9,9 +9,9 @@ import { IPHONE, touching, lines } from "./test-phone.mjs";
 
 const AIR = 1, MENU = 2, PICTURE = 3;
 const FLYING = 0, PRINT = 2;
-const INITIAL = 6;
+const INITIAL = 6, LINE_UP = 1;
 // The menu, and the page of everything there is to fly.
-const CHOICES = 10, ELSE = 2, FLIGHTS = 6, ABOUT = 1, LAND = 3;
+const CHOICES = 10, ELSE = 2, FLIGHTS = 7, ABOUT = 1, LAND = 3;
 const SAVED = "guns-only-flight";
 
 /** The visits: a computer, and a phone held both ways. */
@@ -148,6 +148,47 @@ export async function visitByAPilot(browser, address, out, watch) {
   await page.waitForFunction(() => window.game.wish()[5] !== 1, null, { timeout: 60_000 });
   well();
   await page.close();
+}
+
+/** From the valley to Alaska by the menu. The page begins again there, on the runway that was chosen. On the next
+ *  visit a computer opens where it was left, and a phone over the smaller country. */
+export async function goToAlaska(browser, address, out, watch, kind) {
+  const { size, insets } = VISITS[kind], phone = !!insets;
+  const context = await browser.newContext({ viewport: size, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
+  const page = await context.newPage();
+  const { heard, lines: said, well } = watch(page);
+  const fetched = [];
+  page.on("request", r => fetched.push(r.url()));
+  const over = map => fetched.some(url => url.includes(`/floor-${map}-`));
+  const afresh = async go => {
+    said.length = fetched.length = 0;
+    await go();
+    await heard("page: flying", 400);
+  };
+  await page.addInitScript(name => localStorage.getItem(name) ?? localStorage.setItem(name, "begun yes"), SAVED);
+  await afresh(() => page.goto(`${address}/`));
+  assert(over(1) && !over(2), "it opens over the valley");
+  const hands = phone ? await fingers(context, page, size, insets) : keys(page);
+  await hands.menu();
+  await hands.choose(ELSE, CHOICES);
+  await hands.choose(FLIGHTS - 1, FLIGHTS);
+  await page.screenshot({ path: join(out, `alaska-${kind}-1-menu.png`), timeout: 900_000 });
+  // Take off, runway 24.
+  // The page goes away under the last press.
+  await afresh(() => hands.choose(1, 8).catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
+  assert(over(2) && !over(1), "it goes to Alaska");
+  assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^over alaska-off-24$/m);
+  const leg = () => page.evaluate(() => window.game.state()[5]);
+  for (const end = Date.now() + 900_000; await leg() !== LINE_UP; await page.waitForTimeout(500)) {
+    well();
+    assert(Date.now() < end, "it waits for the runway");
+  }
+  await page.waitForTimeout(8000);
+  await page.screenshot({ path: join(out, `alaska-${kind}-2-runway.png`), timeout: 900_000 });
+  await afresh(() => page.reload());
+  assert(over(phone ? 1 : 2), "the next visit");
+  well();
+  await context.close();
 }
 
 /** It is a PNG file of the right size, a browser can open it, and there is something on it. */

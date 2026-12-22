@@ -1,0 +1,113 @@
+//! What the display shows of flying beside somebody: where he is, where your place is, how far and how fast,
+//! and one line about what to do.
+
+use super::join::too_fast;
+use crate::camera::View;
+use crate::hud::{AMBER, GREEN, Shown, diamond, shows_at};
+use guns_core::Device;
+use guns_core::frame::WingPhase;
+use guns_core::math::{TAU, remainder, sin};
+use guns_core::units::{NM, to_deg, to_ft, to_kt};
+use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
+
+/// Marks keep within this of the middle of the picture, clear of the numbers at the edges.
+const REACH: f32 = 250.0;
+/// Once settled, how far he is has been said for long enough after this, seconds.
+const SAID: f64 = 5.0;
+
+pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
+    let w = &s.frame.wing;
+    let Some(lead) = w.lead.and_then(|id| s.frame.jet(id)) else { return };
+    let me = &s.frame.player;
+    if me.on_ground {
+        return;
+    }
+    let (wide, middle) = (o.width, [o.width * 0.5, HEIGHT * 0.5]);
+    let hurry = too_fast(w.distance, w.closing);
+    let ink_now = if hurry { AMBER } else { ink };
+    let seen = shows_at(s, wide, lead.pos).filter(|p| p[0] > 60.0 && p[0] < wide - 60.0 && p[1] > 60.0 && p[1] < HEIGHT - 60.0);
+
+    let far = if w.distance > 0.5 * NM {
+        format!("{:.1} NM", w.distance / NM)
+    } else {
+        format!("{:.0} FT", (to_ft(w.distance) / 10.0).round() * 10.0)
+    };
+    let knots = to_kt(w.closing).round();
+    let speed = if knots.abs() < 2.0 {
+        "HOLDING".to_string()
+    } else if knots > 0.0 {
+        format!("CLOSING {knots:.0}")
+    } else {
+        format!("OPENING {:.0}", -knots)
+    };
+    match seen {
+        Some(at) => {
+            // Four corners round him while he is small, which fall away as he fills the window.
+            let size = (9_000.0 / w.distance.max(1.0)).clamp(16.0, 70.0) as f32;
+            if w.distance > 130.0 {
+                for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                    let corner = [at[0] + x * size, at[1] + y * size];
+                    o.line(corner, [corner[0] - x * size * 0.4, corner[1]], 2.0, ink_now);
+                    o.line(corner, [corner[0], corner[1] - y * size * 0.4], 2.0, ink_now);
+                }
+            }
+            let below = at[1] + size.max(3_000.0 / w.distance.max(20.0) as f32) + 26.0;
+            // In the cockpit the speed and the height hang beside the glass at the height of the horizon. Words
+            // about him go under them, not through them.
+            let numbers = s.view == View::Cockpit && (middle[1] - 40.0..middle[1] + 84.0).contains(&below);
+            let below = if numbers { middle[1] + 108.0 } else { below };
+            if w.settled < SAID {
+                o.text(&far, [at[0], below], Align::Middle, 19.0, ink_now);
+                o.text(&speed, [at[0], below + 24.0], Align::Middle, 15.0, ink_now);
+            }
+        }
+        None => {
+            // Not in the picture: an arrow at the edge of it says which way to look.
+            let round = remainder((lead.pos - me.pos).heading() - me.vel.heading(), TAU);
+            let up = (lead.pos.y - me.pos.y) / w.distance.max(1.0);
+            let (dx, dy) = (sin(round) as f32, -(up as f32));
+            let long = (dx * dx + dy * dy).sqrt().max(0.05);
+            let tip = [middle[0] + dx / long * REACH, middle[1] + dy / long * REACH * 0.7];
+            let (nx, ny) = (dx / long, dy / long);
+            for side in [1.0, -1.0] {
+                o.line(tip, [tip[0] - nx * 26.0 - ny * 15.0 * side, tip[1] - ny * 26.0 + nx * 15.0 * side], 3.0, GREEN);
+            }
+            let clock = ((to_deg(round) / 30.0).round() as i32).rem_euclid(12);
+            let clock = if clock == 0 { 12 } else { clock };
+            let toward = [tip[0] - nx * 74.0, tip[1] - ny * 58.0];
+            o.text(&format!("{clock} O'CLOCK"), toward, Align::Middle, 17.0, GREEN);
+            o.text(&far, [toward[0], toward[1] + 22.0], Align::Middle, 15.0, ink);
+        }
+    }
+
+    if s.settings.help
+        && w.phase != WingPhase::Settled
+        && w.distance < 1_500.0
+        && let Some(at) = shows_at(s, wide, w.place).filter(|p| p[0] > 0.0 && p[0] < wide && p[1] > 0.0 && p[1] < HEIGHT)
+    {
+        // The place itself, growing as you come to it.
+        let away = (w.place - s.camera.eye).length().max(8.0);
+        diamond(o, at, (1_600.0 / away).clamp(9.0, 46.0) as f32);
+    }
+}
+
+/// What to do next.
+pub fn advice(s: &Shown) -> Option<(String, Ink)> {
+    let w = &s.frame.wing;
+    w.lead?;
+    let say = |words: &str| Some((words.to_string(), GREEN));
+    let warn = |words: &str| Some((words.to_string(), AMBER));
+    match w.phase {
+        WingPhase::Apart => say("TURN TOWARD HIM"),
+        WingPhase::Closing if too_fast(w.distance, w.closing) => warn("SLOW DOWN: CLOSING TOO FAST"),
+        WingPhase::Closing if w.distance > 500.0 => say("KEEP HIM IN THE MIDDLE AND CATCH UP SLOWLY"),
+        WingPhase::Closing => say("EASE INTO THE DIAMOND"),
+        WingPhase::Overshot => warn("GONE PAST HIM: SLOW DOWN, STAY OUTSIDE"),
+        WingPhase::Lost => warn("LOST HIM"),
+        WingPhase::Settled if w.settled < 5.0 => say("THAT IS IT. HOLD IT THERE"),
+        WingPhase::Settled if s.device == Device::Remote && w.distance > 40.0 && w.settled < 20.0 => {
+            say("CLICK THE TOP TO MOVE IN CLOSER")
+        }
+        WingPhase::Settled => None,
+    }
+}

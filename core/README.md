@@ -43,16 +43,23 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 | --- | --- |
 | `list.rs` | The missions, as data: where, what aircraft, what is asked, medals, who stands on the ground. Places live here and nowhere else |
 | `words.txt`, `words.rs` | Every word anybody says, and choosing the one that fits. Change words without touching code |
-| `run.rs` | One mission going on: stages, what is said when, the record, and `Cue`s for sound and the pages |
+| `run.rs` | One mission going on: what every kind has in common, and which rules it goes by |
+| `photographs.rs`, `push.rs` | The rules of each kind: passes for a photographer, and being over a place at a second |
 | `camera_work.rs` | The photographer: when they see the jet, how they swing and zoom, the shutter and the lens |
 | `judge.rs` | What a photograph shows and what it is worth |
-| `page.rs` | Everything a mission draws over the picture |
+| `page.rs`, `push_page.rs` | Everything a mission draws over the picture |
 
 - `App::begin_mission`, `App::record`, `App::take_cues` are the edges. `career.rs` keeps scores, the album, the callsign and
   what people think of the player, as lines of text beside the settings. A damaged line costs only itself.
 - A photograph is about fifty ordinary pictures over one opening of the shutter, from all over the lens, averaged by
   `guns_render::Darkroom`, one with each picture on the display. The album stores no pictures: it keeps where everything was
   and takes them again.
+- A mission names its map. When that is not the land there now, `App::bound_for` says so and the shell brings it: natively
+  `Screen::travel`, in a browser by loading the page again with `?map=`. The sky belongs to the map: `guns_app::sky`.
+- Words that are not public are built in from the folder named in `GUNS_STORY`: every `words-*.txt` there, in the form of
+  `words.txt`, replaces what is said at the same moments. Without it the missions play the same with other words.
+- In a push everybody's turn is worked out backwards from the picture at the time, in `list.rs`. `tests/push.rs` flies it on
+  every device; `guns mission push FOLDER 1280x720 keyboard first 1 60,0,-4` keeps pictures so many seconds before it.
 - `help.rs` is the help for the hands. It works the same stick and lever as anybody, and never changes how the jet flies.
 - `scripted.rs` has players of four skills for every device. `tests/topside.rs` flies them, and medals are set from their scores.
 - `guns mission FOLDER 1280x720 remote regular` keeps what such a player sees. `bad-belly`, `bad-high`, `bad-never`, `bad-close`
@@ -72,7 +79,7 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 Group 0 is the same for every pass that draws the world, and is declared by `FRAME_WGSL` and
 `LIGHT_WGSL`: 0 frame, 1 air, 2 clouds (uniforms), 3 `smooth_clamp`, 4 `tiled` (samplers), 5 ambient
 (uniform), 6 transmittance, 7 sky view, 8 air volume, 9 cloud shade, 10 cloud layer, 11 cloud reach
-(textures). It takes 6 of the 16 textures a stage may use.
+(textures). With the hills' two and the land's own, the ground reads all 16 textures a stage may use.
 
 Clouds are drawn before anything solid. `through_air` looks up how much cloud stands in front of a
 point, so solid things, smoke and tracers all sit rightly in cloud, and no depth buffer is stored:
@@ -109,13 +116,21 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 
 ## The land
 
-- `assets/world/world.gwp` holds the terrain. Its credits are in `ATTRIBUTION.md` beside it and must
-  be shown in the game.
+- A mission chooses its map from `guns_world::maps`: `CANYON`, the first, or `ALASKA`, the real country round
+  Anchorage. Each names its files in `assets/world`, its runways, its snow line and where a flight usually begins. The
+  layouts are in `FORMAT.md` there; the credits are in `ATTRIBUTION.md` and must be shown in the game.
+- Alaska has roads as a graph (`guns_world::roads`), and buildings and paving (`guns_world::towns`). `land.roads()` and
+  `land.towns()` give the ones being drawn. `made.rs` lays roads on the ground as sheets with no depth of their own;
+  `towns.rs` draws every building as one box, of six triangles beyond 2.5 km.
+- `north.wgsl` is the ground of a northern map, chosen when the pipelines are made, so that neither map pays for
+  the other. Call `land.expect(map)` before the first picture to make them early.
+- A web page begins with a draft of the map: `Pack::is_draft`, and `draft` in apps/web/pack.py.
 - `assets/scenery/scenery.gws` holds trees and buildings. `pack.py` beside it makes it from the
   scenery kit.
 - Nothing on the land moves, so the motion of any pixel of it follows from its depth and the two
   cameras.
-- `guns land all DIRECTORY` draws every named view; `guns land cost -` times them.
+- `guns land all DIRECTORY` draws every named view; `guns land cost -` times the first map's and `guns land cost-alaska -`
+  Alaska's. With `GUNS_BARE` set there are no roads or buildings, which shows what those cost.
 - `guns world all DIRECTORY` draws the jet over the land. `guns world strip` keeps 48 frames of low
   flight, and `guns world steady` follows motion from frame to frame and reports what flickers.
 

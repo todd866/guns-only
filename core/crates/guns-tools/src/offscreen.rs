@@ -1,14 +1,12 @@
 //! Draw into memory instead of onto a display.
 
 use crate::picture::Picture;
-use guns_app::Assets;
-use guns_render::guns_world::Ground;
+use guns_app::{Assets, Terrain};
 use guns_metalfx::Scaler;
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::{Land, LandError, LandFiles};
 use guns_render::models::ModelError;
 use guns_render::{CloudField, Darkroom, Gpu, GpuError, Overlay, OverlayPass, Quality, Renderer, Scene, Weather, wgpu};
-use std::sync::Arc;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -59,8 +57,8 @@ impl Stage {
         self.renderer.jets.load_cockpit(&self.renderer.gpu, files)
     }
 
-    /// Everything the apps load. Returns the ground.
-    pub fn load_all(&mut self, assets: &Assets) -> Result<Arc<Ground>, String> {
+    /// Everything the apps load. Returns the land.
+    pub fn load_all(&mut self, assets: &Assets) -> Result<Terrain, String> {
         assets.load(&mut self.renderer)
     }
 
@@ -101,6 +99,10 @@ impl Stage {
     /// Put what lives in view of the game's camera into the next picture.
     pub fn show_life(&mut self, app: &mut guns_app::App) {
         app.show_life(self.size, &mut self.renderer);
+    }
+
+    pub fn travel(&mut self, traveller: &mut guns_app::Traveller, app: &mut guns_app::App) {
+        traveller.go_on(app, &mut self.renderer);
     }
 
     pub fn life(&mut self) -> &mut guns_render::life::Life {
@@ -163,6 +165,14 @@ impl Stage {
         Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
     }
 
+    pub fn load_heavies(&mut self) {
+        guns_app::load_heavies(&mut self.renderer).expect("the big aircraft");
+    }
+
+    pub fn trails(&mut self, points: Vec<guns_render::TrailPoint>) {
+        self.renderer.trails.show(points.into_iter());
+    }
+
     /// Who and what stands on the ground.
     pub fn receive(&mut self, visitors: &[guns_render::land::Visitor]) {
         self.renderer.land.receive(visitors).expect("visitors that exist");
@@ -172,6 +182,7 @@ impl Stage {
     /// photograph.
     pub fn play(&mut self, app: &mut guns_app::App, exposures: u32) -> Picture {
         self.receive(app.company());
+        self.trails(app.trails().collect());
         if app.take_cut() {
             self.renderer.cut();
         }

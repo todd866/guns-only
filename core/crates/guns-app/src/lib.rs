@@ -17,10 +17,13 @@ mod desk;
 pub mod flight;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod glass;
+mod ground_marks;
 mod hands;
 pub mod help;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod hud;
+#[cfg(not(target_arch = "wasm32"))]
+mod journey;
 mod land;
 mod menu;
 pub mod mission;
@@ -30,15 +33,22 @@ mod safety;
 mod screen;
 pub mod scripted;
 mod settings;
+pub mod startup;
+pub mod taxi;
 mod sound;
 pub mod teach;
 pub mod thumb;
 mod timing;
+pub mod when;
+pub mod wing;
 
 pub use app::{App, Exposing, Feedback, SKY, weather};
 pub use guns_audio;
-pub use assets::{Assets, FILES, RUNWAY_LAMPS};
+pub use assets::{Assets, FILES, RUNWAY_LAMPS, World, load_heavies};
 pub use glass::{Buttons, Glass};
-pub use land::{Floor, Land, Plain};
-pub use menu::Page;
+pub use land::{Floor, Land, Plain, Terrain, runways};
+#[cfg(not(target_arch = "wasm32"))]
+pub use journey::Traveller;
+pub use menu::{Go, Page};
+pub use settings::Settings;
 pub use screen::{Outcome, Screen, develop_one, png};

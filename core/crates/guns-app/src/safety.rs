@@ -33,6 +33,8 @@ const SLOW_LAG: f64 = 0.5;
 /// Fastest it rolls, radians a second, and fastest a pull builds, g a second.
 const ROLL: f64 = 3.6;
 const ONSET: f64 = 24.0;
+/// How far round a building to keep, metres: half a wing, and what a tenth of a second skips.
+const WALL: f64 = 16.0;
 /// How far out the imagined escape may be, in seconds of closing with the land.
 const DOUBT: f64 = 0.15;
 
@@ -86,7 +88,8 @@ fn climb_needed(jet: &Jet, land: &dyn Land) -> f64 {
     let speed = jet.vel.flat().length();
     for i in 1..=60 {
         let ahead = jet.vel.flat() * (i as f64 * STEP);
-        let top = land.height(jet.pos.x + ahead.x, jet.pos.z + ahead.z) + MARGIN + 2.0 * RELIEF;
+        let (east, north) = (jet.pos.x + ahead.x, jet.pos.z + ahead.z);
+        let top = land.height(east, north).max(land.roof(east, north, WALL)) + MARGIN + 2.0 * RELIEF;
         steepest = steepest.max(atan2(top - jet.pos.y, speed * (i as f64 * STEP).max(1.0)));
     }
     steepest.min(deg(CLIMB))
@@ -113,8 +116,9 @@ fn clearance(jet: &Jet, land: &dyn Land) -> f64 {
     let lag = if jet.cas() < 130.0 { SLOW_LAG } else { LAG };
     // What a pull gives falls with the square of the speed. Count on most of it.
     let pull_per_speed = 0.85 * jet.pull_available() / (speed * speed).max(1.0);
-    let mut least = pos.y - land.height(pos.x, pos.z);
-    let (mut before, mut closing) = (least, 0.0f64);
+    let mut before = pos.y - land.height(pos.x, pos.z);
+    let mut least = before.min(pos.y - land.roof(pos.x, pos.z, WALL));
+    let mut closing = 0.0f64;
     let mut t = 0.0;
     while t < SECONDS {
         // Finely while it takes hold, which decides everything close to the ground.
@@ -145,7 +149,9 @@ fn clearance(jet: &Jet, land: &dyn Land) -> f64 {
         let above = pos.y - land.height(pos.x, pos.z);
         closing = closing.max((before - above) / step);
         before = above;
-        least = least.min(above - DOUBT * closing);
+        // A wall comes up all at once and says nothing about how fast the ground does.
+        let over = pos.y - land.roof(pos.x, pos.z, WALL);
+        least = least.min(above - DOUBT * closing).min(over);
     }
     least
 }

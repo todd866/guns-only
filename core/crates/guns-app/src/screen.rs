@@ -1,14 +1,15 @@
 //! A display to draw on: a layer in a native window, or a canvas in a page.
 
-use crate::app::{App, Exposing, Feedback, weather};
+use crate::app::{App, Exposing, Feedback};
 use crate::assets::Assets;
 use crate::camera::as_wide;
 use crate::mission::camera_work::EXPOSURES;
+use crate::land::Terrain;
 use crate::pace::Pace;
 use crate::timing::Cost;
+use crate::when::weather_over;
 use guns_core::{DeviceInput, Frame};
 use guns_metalfx::Scaler;
-use guns_render::guns_world::Ground;
 use guns_render::darkroom::{Copying, Print, kept};
 use guns_render::{CloudField, Darkroom, Gpu, GpuError, OverlayPass, Quality, Renderer, Scene, Seat, wgpu};
 use std::sync::Arc;
@@ -119,12 +120,13 @@ impl Screen {
         })
     }
 
-    /// Bring in the world, the jet, the cockpit and the clouds. Returns the ground.
-    pub fn load(&mut self, assets: &Assets) -> Result<Arc<Ground>, String> {
+    /// Bring in the world, the jet, the cockpit and the clouds. Returns the land.
+    pub fn load(&mut self, assets: &Assets) -> Result<Terrain, String> {
         let start = Instant::now();
         // The clouds take as long to grow as everything else does to load, and need nothing from it.
         let grid = self.renderer.cloud_grid();
-        let growing = std::thread::spawn(move || CloudField::grow(&weather(), grid));
+        let weather = weather_over(assets.world.map);
+        let growing = std::thread::spawn(move || CloudField::grow(&weather, grid));
         let ground = assets.load(&mut self.renderer)?;
         self.renderer.give_clouds(&growing.join().map_err(|_| "the clouds did not grow")?);
         log::info!("loaded in {:.0} ms", milliseconds(start));
@@ -170,6 +172,7 @@ impl Screen {
             log::error!("nobody came: {e}");
         }
         self.renderer.land.next = app.next_eye();
+        self.renderer.trails.show(app.trails());
         self.save_picture(app);
         let (outcome, wait, draw) = self.draw(app, size);
         if outcome == Outcome::Shown {

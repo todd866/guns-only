@@ -10,10 +10,12 @@ mod prepare;
 use guns_app::guns_audio::Place;
 use guns_app::scripted::{Player, Skill};
 use guns_app::teach::Move;
-use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, SKY, Screen, weather};
+use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, Terrain, load_heavies, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
+use guns_render::guns_world::Map;
+use guns_render::land::Laid;
 use guns_render::land::arrive::Arrival;
 use guns_render::{CloudField, Quality, wgpu};
 use js_sys::Uint8Array;
@@ -69,12 +71,17 @@ struct Coming {
     /// How many are still to come after those.
     missing: usize,
     scenery: Vec<u8>,
+    /// The map's roads and towns, if it has them, and what was made of them once that has come.
+    built: Option<[Vec<u8>; 2]>,
+    laid: Option<Uint8Array>,
+    draft: bool,
     /// Rows of the first part that have gone.
     row: usize,
 }
 
 #[wasm_bindgen]
 pub struct Game {
+    map: &'static Map,
     app: App,
     screen: Screen,
     coming: Option<Coming>,
@@ -103,6 +110,7 @@ impl Game {
     pub async fn open(
         canvas: web_sys::HtmlCanvasElement,
         large: bool,
+        map: u32,
         demo: bool,
         saved: String,
         floor: Vec<u8>,
@@ -115,7 +123,8 @@ impl Game {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(failed)?;
         let mut screen = Screen::open(&instance, surface, size, quality(large), false).await.map_err(failed)?;
-        let floor = Floor::read(floor).ok_or_else(|| failed("the floor map is damaged"))?;
+        let map = Map::numbered(map).ok_or_else(|| failed("there is no such map"))?;
+        let floor = Floor::read(floor, map).ok_or_else(|| failed("the floor map is damaged"))?;
         let mut app = App::new(Box::new(floor), saved.as_bytes(), demo);
         if saved.is_empty() {
             app.begin_outside();
@@ -125,14 +134,18 @@ impl Game {
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
         load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
-        Ok(Game { app, screen, coming: None, hurry: 0, ahead: 0.0, player: Player::new(Device::Touch, Skill::Expert) })
+        load_heavies(screen.renderer()).map_err(failed)?;
+        // Its shaders are made now, behind the title, and not when the land comes.
+        let renderer = screen.renderer();
+        renderer.land.expect(&renderer.gpu, map);
+        Ok(Game { map, app, screen, coming: None, hurry: 0, ahead: 0.0, player: Player::new(Device::Touch, Skill::Expert) })
     }
 
     /// Clouds from `prepare_clouds`, grown for the same size of machine.
     pub fn clouds(&mut self, hull: Vec<u8>, room: Vec<u8>, top: &[u8]) -> Result<(), JsError> {
         let top = f32::from_le_bytes(top.try_into().map_err(failed)?);
         let renderer = self.screen.renderer();
-        let field = CloudField { weather: weather(), grid: renderer.cloud_grid(), hull, room, top };
+        let field = CloudField { weather: weather_over(self.map), grid: renderer.cloud_grid(), hull, room, top };
         renderer.give_clouds(&field);
         Ok(())
     }
@@ -240,7 +253,7 @@ impl Game {
                 Some(Move::LetGo) | None => {}
             }
         } else if let Some(run) = self.app.run() {
-            place = [2.0, run.stage as u32 as f64, run.pass as f64, 0.0];
+            place = [2.0, run.stage as u32 as f64, run.photographs().map_or(0, |p| p.pass) as f64, 0.0];
             let does = self.player.input(&self.app, 0.1);
             hands = [does.left[0], does.left[1], does.triggers[1], does.right[0], 0.0].map(f64::from);
         }
@@ -287,11 +300,16 @@ impl Game {
         renderer.jets.load_cockpit(&renderer.gpu, &CockpitFiles { model, color, detail }).map_err(failed)
     }
 
-    /// Make room for the land. It is shown some seconds after the last of its parts, when all of it is on the
-    /// graphics card.
-    pub fn land(&mut self, scenery: Vec<u8>) {
-        let arrival = Arrival::new(&self.screen.renderer().gpu, SKY.light().sun);
-        self.coming = Some(Coming { missing: arrival.count(), arrival, parts: VecDeque::new(), scenery, row: 0 });
+    /// Make room for the land, a `draft` of the map or all of it. It is shown some seconds after the last of its
+    /// parts, when all of it is on the graphics card, in place of any that came before. `roads` and `towns` may be
+    /// empty. Returns where the sun is, for `prepare_land`.
+    pub fn land(&mut self, draft: bool, scenery: Vec<u8>, roads: Vec<u8>, towns: Vec<u8>) -> Vec<f64> {
+        let sun = self.app.conditions().sun;
+        let arrival = Arrival::new(&self.screen.renderer().gpu, self.map, draft, sun);
+        let built = (!roads.is_empty()).then_some([roads, towns]);
+        let missing = arrival.count() + built.is_some() as usize;
+        self.coming = Some(Coming { missing, arrival, parts: VecDeque::new(), scenery, built, laid: None, row: 0, draft });
+        vec![sun.x, sun.y, sun.z]
     }
 
     /// One part of the land from `prepare_land`, in any order.
@@ -299,8 +317,17 @@ impl Game {
     pub fn land_part(&mut self, which: usize, bytes: Uint8Array) {
         if let Some(c) = &mut self.coming {
             c.missing -= 1;
-            c.parts.push_back((which, bytes));
+            if which == c.arrival.count() {
+                c.laid = Some(bytes);
+            } else {
+                c.parts.push_back((which, bytes));
+            }
         }
+    }
+
+    /// The player has chosen to fly in another country. The settings to keep say where, and the page begins again.
+    pub fn journey(&self) -> bool {
+        self.app.bound_for().is_some()
     }
 
     /// Some of the land is still on its way.
@@ -337,11 +364,18 @@ impl Game {
             && let Some(c) = self.coming.take()
         {
             let renderer = self.screen.renderer();
+            let built = match (&c.built, &c.laid) {
+                (Some([roads, towns]), Some(laid)) => Some(([&roads[..], &towns[..]], Laid::from_bytes(&laid.to_vec()).map_err(failed)?)),
+                _ => None,
+            };
+            renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery, built).map_err(failed)?;
             renderer.land.season.lamps = RUNWAY_LAMPS;
-            renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery).map_err(failed)?;
-            let ground = renderer.land.ground().cloned().ok_or_else(|| failed("the land has no ground"))?;
+            let ground = Terrain::of(&renderer.land).ok_or_else(|| failed("the land has no ground"))?;
             self.app.land_arrives(Box::new(ground));
-            self.app.bring_to_life(&self.screen.renderer().land);
+            // Nobody lives on a draft.
+            if !c.draft {
+                self.app.bring_to_life(&self.screen.renderer().land);
+            }
             log::info!("the land has arrived");
         }
         Ok(())

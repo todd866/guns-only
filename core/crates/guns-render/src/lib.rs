@@ -24,6 +24,7 @@ pub mod life;
 pub mod models;
 pub mod overlay;
 mod table;
+pub mod trails;
 mod upscale;
 pub mod weather;
 mod wiring;
@@ -35,6 +36,7 @@ pub use gpu::{Gpu, GpuError, Quality, Target};
 pub use guns_life;
 pub use guns_world;
 pub use overlay::{Overlay, OverlayPass};
+pub use trails::{TrailPoint, Trails};
 pub use upscale::Upscale;
 pub use weather::{TimeOfDay, Weather};
 pub use wgpu;
@@ -136,6 +138,7 @@ pub struct Renderer {
     targets: Targets,
     pub land: Land,
     pub jets: Jets,
+    pub trails: Trails,
     pub life: Life,
     upscaling: Option<Upscaling>,
 }
@@ -181,6 +184,7 @@ impl Renderer {
         let targets = Targets::new(&gpu, display);
         let jets = Jets::new(&gpu, &frame_layout);
         let land = Land::new(&gpu, &frame_layout, &jets.ground.layout);
+        let trails = Trails::new(&gpu, &frame_layout);
         let clouds = Clouds::new(&gpu, &uniforms, &air.uniforms, &frame_layout, targets.scene);
         let frame_groups = frame_groups(device, &frame_layout, &uniforms, &smooth_clamp, &air, &clouds, &land.hills);
         let sky = wiring::full_screen(
@@ -198,7 +202,7 @@ impl Renderer {
             life.follow(&gpu, &frame_layout, &up.before);
         }
         let finish = Finish::new(&gpu, format, &frame_layout, &finish_inputs(&uniforms, &targets, &upscaling));
-        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, finish, targets, land, jets, life, upscaling }
+        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, finish, targets, land, jets, trails, life, upscaling }
     }
 
     /// Size the scene is drawn at, before it is enlarged.
@@ -284,6 +288,7 @@ impl Renderer {
             up.prepare(&self.gpu, &mut u, scene);
         }
         self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
+        self.trails.prepare(&self.gpu, scene.camera.eye);
         self.jets.prepare(&self.gpu, scene, t.scene, u.view_proj);
         self.life.prepare(&self.gpu, scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
         self.clouds.draw(&mut encoder, &self.frame_groups[1 - layer], layer);
@@ -316,6 +321,7 @@ impl Renderer {
             // Things that let light through, once all that can show through them is there.
             self.land.draw_clear(&mut pass, &self.jets.ground.group);
             self.life.draw_clear(&mut pass);
+            self.trails.draw(&mut pass);
             self.jets.draw_clear(&mut pass);
         }
         if let Some(up) = &mut self.upscaling {

@@ -8,34 +8,37 @@ use crate::comfort::{Desk, Moving, Reach, Row};
 use crate::demo::Demo;
 use crate::flight::{Begin, Flight, Intent};
 use crate::glass::{self, Buttons, Glass};
-use crate::hands::{Gate, Hands, Order};
+use crate::hands::{Gate, Hands, Look, Order};
 use crate::help::Ring;
 use crate::hud::{self, Card, Learn, Shown};
 use crate::land::Land;
-use crate::menu::{Choice, Go, Menu, Page, Reader};
+use crate::menu::{Choice, Elsewhere, Go, Menu, Page, Reader};
 use crate::mission::camera_work::Snap;
 use crate::mission::judge::head_toward;
-use crate::mission::list::{self, Mission, Task};
+use crate::mission::list::{self, Mission};
 use crate::mission::page::{self, Button};
 use crate::mission::{Cue as Moment, Record, Run, Stage};
+use crate::runway::Runway;
 use crate::settings::{LOUDEST, Settings};
+use crate::when::Conditions;
 use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::teach::caption::Hold;
 use crate::teach::school::School;
 use crate::teach::{Caption, Known, Skill};
 use crate::timing::{Cost, Timing};
+use crate::wing;
 use guns_audio::{Cue, Heard};
 use guns_core::frame::{HEAD, Leg};
 use guns_core::units::{KT, deg};
 use guns_core::{Device, DeviceInput, EventKind, Frame, V3, button, math, v3};
 use guns_flight::{Handling, steady_wind};
 use guns_render::guns_life::{Ask, Country, Life, Sight};
-use guns_render::guns_world::maps::CANYON;
+use guns_render::guns_world::{Map, maps};
 use guns_render::overlay::HEIGHT;
 use guns_render::{Camera, Overlay, Renderer, Scene, Seat, TimeOfDay, Weather};
 
-/// The sky of every flight.
+/// The sky of every flight over the first map. The second has seasons: see [`crate::when`].
 pub const SKY: TimeOfDay = TimeOfDay::Evening;
 
 /// And its weather. It does not change, so the clouds are grown once, before the first picture.
@@ -67,6 +70,8 @@ const SPEED_AFTER: f64 = 6.0;
 
 /// The jet is lifted to at least this far above land that appears under it.
 const CLEAR_OF_NEW_LAND: f64 = 200.0;
+/// Unless it is within this of the height of the land that was there before.
+const SAME_LAND: f64 = 5.0;
 
 /// What the shell should do in return for a picture's worth of controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -146,6 +151,8 @@ pub struct App {
     sound: Sound,
     /// Where a flight begins, and where this one did. They differ while the player is choosing.
     begin: Begin,
+    /// How far round the pilot is looking of his own accord, at whoever he is flying beside.
+    glance: f64,
     /// Shake of the last touchdown, dying away: 1 is a firm one.
     thump: f64,
     note: Option<(&'static str, f64)>,
@@ -153,8 +160,31 @@ pub struct App {
     machine: String,
     school: School,
     desk: Option<Desk>,
-    /// The line that is lit on the page of things to fly, while it is open.
-    elsewhere: Option<usize>,
+    /// The page of things to fly, while it is open.
+    elsewhere: Option<Elsewhere>,
+    /// The runway chosen to begin from, where that is not home.
+    runway: Option<Runway>,
+    /// What is to be flown as soon as there is land for it, which may be another country's.
+    bound: Option<Go>,
+    conditions: Conditions,
+}
+
+fn on_the_way(map: &Map) -> &'static str {
+    if map.northern { "ALASKA IS ON ITS WAY" } else { "THE VALLEY IS ON ITS WAY" }
+}
+
+/// Who is about on the ground at home.
+fn airfield(map: &Map) -> Ask {
+    let home = map.home();
+    if map.northern {
+        // The taxiway south of the runway, and the long ramp beside it.
+        return Ask::Airfield { taxiway: vec![[-34_760.0, -6_519.6], [-36_190.0, -6_541.3]], jets: 2, apron: [-36_320.0, -6_650.0], facing: home.heading() };
+    }
+    let point = |along: f64, across: f64| {
+        let p = home.point(along, across);
+        [p.x, p.z]
+    };
+    Ask::Airfield { taxiway: vec![point(760.0, 120.0), point(2_650.0, 120.0)], jets: 2, apron: point(720.0, 190.0), facing: home.heading() }
 }
 
 impl App {
@@ -167,9 +197,13 @@ impl App {
         }
         let mut school = School::read(saved);
         // The demo shows an ordinary flight.
-        let first = if demo { None } else { school.begin(settings.handling, None, land.as_ref()) };
+        // Lessons and missions are all over the first map.
+        let north = land.map().northern;
+        let conditions = settings.when.conditions(land.map());
+        let bound = settings.over.filter(|go| !demo && go.map() == land.map());
+        let first = if demo || north || bound.is_some() { None } else { school.begin(settings.handling, None, land.as_ref()) };
         let learning = first.is_some();
-        let flight = first.unwrap_or_else(|| Flight::new(settings.handling));
+        let flight = first.unwrap_or_else(|| Flight::over(land.map(), settings.handling));
         if demo {
             school.teacher.known.pilot = true;
         }
@@ -213,6 +247,7 @@ impl App {
             cues: Vec::new(),
             sound: Sound::default(),
             begin: Begin::Air,
+            glance: 0.0,
             thump: 0.0,
             // The first flight has better things to say.
             note: if learning { None } else { Some((WHERE_HELP_IS, 3.5)) },
@@ -221,9 +256,16 @@ impl App {
             school,
             desk: None,
             elsewhere: None,
+            runway: None,
+            bound: None,
+            conditions,
         };
-        if !demo && !learning {
-            app.begin_mission(list::MISSIONS[0].id);
+        if bound.is_some() {
+            app.school.dismiss();
+            app.bound = bound;
+            app.set_out();
+        } else if !demo && !learning {
+            app.begin_mission(list::first(app.land.map()).id);
         }
         app
     }
@@ -232,15 +274,26 @@ impl App {
     /// by that name.
     pub fn begin_mission(&mut self, id: &str) -> bool {
         let Some(mission) = list::find(id) else { return false };
-        if !self.land.is_whole() {
+        if *self.land.map() != *mission.map {
+            // The shell sees this in `bound_for`, and brings that country.
+            (self.run, self.bound) = (None, None);
             self.waiting = Some(mission);
-            self.note = Some(("THE VALLEY IS ON ITS WAY", 20.0));
+            self.settings.over = Go::of_mission(id);
+            self.unsaved = true;
+            self.note = Some((on_the_way(mission.map), 60.0));
             return true;
         }
-        self.waiting = None;
+        if !self.land.is_whole() {
+            self.waiting = Some(mission);
+            self.note = Some((on_the_way(mission.map), 20.0));
+            return true;
+        }
+        (self.waiting, self.runway) = (None, None);
         self.note = None;
         self.school.dismiss();
-        self.run = Some(Run::new(mission, self.land.as_ref(), mission.sky.light(), &mut self.career));
+        self.bound = None;
+        self.conditions = mission.conditions();
+        self.run = Some(Run::new(mission, self.land.as_ref(), self.conditions.light(), &mut self.career));
         self.menu = Menu { page: Page::Flying, item: 0, ..self.menu };
         self.begin_pass();
         true
@@ -257,19 +310,29 @@ impl App {
 
     /// Fly about with nothing to do.
     pub fn fly_free(&mut self) {
-        (self.run, self.waiting) = (None, None);
+        (self.run, self.waiting, self.runway) = (None, None, None);
+        self.conditions = self.settings.when.conditions(self.land.map());
         self.restart();
     }
 
     /// Put the jet where the mission begins.
     fn begin_pass(&mut self) {
-        let Some(run) = &self.run else { return };
+        let Some(run) = &mut self.run else { return };
         let start = run.mission.start;
         let clear = self.land.height(start.at[0], start.at[1]) + 30.0;
         let pos = v3(start.at[0], start.height.max(clear), start.at[1]);
         let mut flight = Flight::begin(self.settings.handling, pos, V3::from_heading(deg(start.heading), 0.0), start.knots * KT);
         flight.damp = start.damp;
+        run.begin(&mut flight);
         self.fly_on(flight);
+    }
+
+    /// When it is, and what the weather does. A mission may set its own.
+    pub fn conditions(&self) -> &Conditions {
+        &self.conditions
+    }
+    pub fn set_conditions(&mut self, conditions: Conditions) {
+        self.conditions = conditions;
     }
 
     /// What happened in the mission so far, or at its end.
@@ -306,12 +369,18 @@ impl App {
     pub fn next_eye(&self) -> Option<(V3, usize)> {
         let run = self.run.as_ref()?;
         match run.stage {
-            Stage::Fly => Some((run.eye(), 1)),
+            Stage::Fly => Some((run.eye()?, 1)),
+            _ if run.is_live() => None,
             _ => {
                 let start = run.mission.start;
                 Some((v3(start.at[0], start.height, start.at[1]), 5))
             }
         }
+    }
+
+    /// Trails high up, for the renderer.
+    pub fn trails(&self) -> impl Iterator<Item = guns_render::TrailPoint> {
+        self.run.as_ref().into_iter().flat_map(|r| r.trails())
     }
 
     /// Who and what should be standing on the ground.
@@ -391,10 +460,16 @@ impl App {
 
         let input = self.gate.pass(&self.settings.comfort.settle(&raw), step.elapsed);
         let intent = self.obey(&input, &raw, step.elapsed);
-        if self.menu.page == Page::Viewing {
+        let helped = self.settings.help || self.device == Device::Remote;
+        let live = self.run.as_ref().is_some_and(|r| r.is_live());
+        if self.menu.page == Page::Viewing && !live {
             self.seconds += step.elapsed;
         } else if !matches!(self.menu.page, Page::Paused | Page::Album) {
             for _ in 0..step.steps {
+                let intent = match self.run.as_mut().filter(|_| self.touched) {
+                    Some(run) => run.hands(intent, helped, &self.flight, guns_core::DT),
+                    None => intent,
+                };
                 self.flight.step(&intent, self.land.as_ref());
                 self.school.step(&self.flight.jet, self.land.as_ref());
                 let mut next = self.flight.frame(self.land.as_ref());
@@ -405,21 +480,31 @@ impl App {
                 }
                 self.notice_events();
                 if let Some(run) = self.run.as_mut().filter(|_| self.touched) {
-                    run.step(&self.now, self.land.as_ref());
+                    run.step(&mut self.flight, &self.now, self.land.as_ref());
                 }
                 self.sound.tick(&self.now);
             }
+            if self.run.as_mut().is_some_and(|r| r.take_jump()) {
+                self.now = self.flight.frame(self.land.as_ref());
+                self.before = self.now.clone();
+                (self.chase, self.cut) = (Chase::default(), true);
+            }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
             if let Some(life) = &self.life {
-                self.shown.others.extend(life.taxiing(self.shown.time));
+                // They drive along the same line as anybody who starts from the ramp.
+                if self.flight.wing.friends.is_empty() {
+                    self.shown.others.extend(life.taxiing(self.shown.time));
+                }
             }
             self.chase.follow(&self.shown.player, step.elapsed);
+            let glance = if self.settings.help && self.hands.look == Look::default() { wing::glance(&self.shown) } else { 0.0 };
+            self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() {
                 self.school.think(&self.now, self.land.as_ref(), step.elapsed);
                 self.unsaved |= self.school.teacher.unsaved();
                 if self.school.finished() {
-                    self.begin_mission(list::MISSIONS[0].id);
+                    self.begin_mission(list::first(self.land.map()).id);
                 }
             }
             let look = if self.run.is_some() { RETRY_SECONDS } else if self.flight.fault.is_some() { FAULT_SECONDS } else { CRASH_SECONDS };
@@ -429,8 +514,9 @@ impl App {
             }
         }
         self.follow_run(step.elapsed, &raw);
+        let closing = self.veil.closing || self.run.as_ref().is_some_and(|r| r.is_veiled());
         self.veil.thick =
-            (self.veil.thick + if self.veil.closing { step.elapsed / 0.4 } else { -step.elapsed / 0.9 }).clamp(0.0, 1.0);
+            (self.veil.thick + if closing { step.elapsed / 0.4 } else { -step.elapsed / 0.9 }).clamp(0.0, 1.0);
         self.hint(&input, step.elapsed);
         let waits = self.device == Device::Touch && self.slid == 0.0;
         self.note = self
@@ -445,6 +531,7 @@ impl App {
     /// Let people talk, and go from one part of the mission to the next.
     fn follow_run(&mut self, dt: f64, raw: &DeviceInput) {
         let Some(run) = &mut self.run else { return };
+        let live = run.is_live();
         if matches!(self.menu.page, Page::Paused | Page::Album) {
             return;
         }
@@ -457,6 +544,8 @@ impl App {
             match cue {
                 Moment::Medal(medal) if *medal > 0 => self.sound.play(Cue::Medal),
                 Moment::NewBest => self.sound.play(Cue::NewBest),
+                // Whoever sits inside is taken outside to see it.
+                Moment::Breath => self.cut |= self.settings.view == View::Cockpit,
                 _ => {}
             }
         }
@@ -466,7 +555,7 @@ impl App {
             self.unsaved = true;
             self.lit = 0;
             self.go(Page::Viewing, raw);
-            self.cut = true;
+            self.cut |= !live;
         }
         if let Some((_, snap)) = self.viewed() {
             self.shown.player = snap.jet;
@@ -475,7 +564,7 @@ impl App {
 
     /// The moment being looked at through the photographer's camera, and where that is.
     fn viewed(&self) -> Option<(V3, Snap)> {
-        self.run.as_ref().and_then(|r| Some((r.eye(), r.snap()?)))
+        self.run.as_ref().and_then(|r| Some((r.eye()?, r.snap()?)))
     }
 
     /// What can be pressed now, under a photograph or the results.
@@ -486,6 +575,7 @@ impl App {
                 let menu = (self.device == Device::Touch).then_some(Button::Menu);
                 [Button::Next, Button::Again].into_iter().chain(save).chain(menu).collect()
             }
+            Some(Stage::Done) if self.run.as_ref().is_some_and(|r| r.is_live()) => vec![Button::Again, Button::Free],
             Some(Stage::Done) => [Button::Again, Button::Free].into_iter().chain(save).chain([Button::Album]).collect(),
             _ => Vec::new(),
         }
@@ -575,7 +665,7 @@ impl App {
             Button::Album => self.open_album(raw),
             Button::Free => {
                 self.pause_from(raw);
-                self.elsewhere = Some(0);
+                self.elsewhere = Some(Elsewhere { map: self.land.map(), lit: 0 });
             }
             Button::Close => {}
             Button::Menu => self.pause_from(raw),
@@ -609,11 +699,11 @@ impl App {
     pub fn exposing(&self, display: (u32, u32)) -> Option<Exposing> {
         match (self.menu.page, &self.run) {
             (Page::Viewing, Some(run)) if matches!(run.stage, Stage::Print | Stage::Done) => {
-                Some(Exposing { snap: run.snap()?, eye: run.eye(), at: page::print_place(display, run.stage == Stage::Done, self.glass.as_ref()) })
+                Some(Exposing { snap: run.snap()?, eye: run.eye()?, at: page::print_place(display, run.stage == Stage::Done, self.glass.as_ref()) })
             }
             (Page::Album, _) => {
                 let kept = self.career.album.get(self.leaf)?;
-                let Task::Photographs(spotter) = list::find(&kept.mission)?.task;
+                let spotter = list::find(&kept.mission)?.task.spotter()?;
                 let [east, north] = spotter.at;
                 let eye = v3(east, self.land.height(east, north) + spotter.eye, north);
                 Some(Exposing { snap: kept.snap, eye, at: page::print_place(display, false, self.glass.as_ref()) })
@@ -655,6 +745,7 @@ impl App {
     fn listen(&mut self, playing: bool) {
         let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
         self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings);
+        self.sound.shake(0.7 * self.run.as_ref().map_or(0.0, |r| r.rumble()));
     }
 
     /// Hide the picture, for [`App::land_arrives`]. True once nothing can be seen.
@@ -663,21 +754,110 @@ impl App {
         self.veil.thick >= 1.0
     }
 
-    /// The land has come, and is drawn from now on. The flight goes on over it.
+    /// The shell could not get the land it was asked for.
+    pub fn stay(&mut self) {
+        (self.bound, self.waiting) = (None, None);
+        self.settings.over = self.settings.over.filter(|go| go.map() == self.land.map());
+        (self.veil.closing, self.unsaved) = (false, true);
+        self.say("IT WOULD NOT LOAD. STAYING HERE");
+    }
+
+    /// Where the sun will be in another country, for whatever takes the player there.
+    pub fn sun_over(&self, map: &Map) -> V3 {
+        let mission = self.waiting.or(self.bound.and_then(Go::mission).and_then(list::find));
+        mission.filter(|m| m.map == map).map_or_else(|| self.settings.when.conditions(map), Mission::conditions).sun
+    }
+
+    /// The country whose land the shell should fetch, when the player has chosen to go to another.
+    pub fn bound_for(&self) -> Option<&'static Map> {
+        self.bound.map(Go::map).or(self.waiting.map(|m| m.map)).filter(|map| *map != self.land.map())
+    }
+
+    /// The land has come, and is drawn from now on. The flight goes on over it, unless it is another country.
     pub fn land_arrives(&mut self, land: Box<dyn Land>) {
-        self.land = land;
         self.veil.closing = false;
+        self.cut = true;
+        let moved = land.map() != self.land.map();
+        let had_land = self.land.is_whole() && !moved;
+        if moved {
+            self.land = land;
+            self.life = None;
+            if let Some(id) = self.waiting.filter(|m| m.map == self.land.map()).map(|m| m.id) {
+                self.settings.over = self.settings.over.filter(|go| go.map().northern);
+                self.unsaved = true;
+                self.begin_mission(id);
+            } else if !self.set_out() {
+                self.fly_free();
+            }
+            return;
+        }
         let jet = &mut self.flight.jet;
-        jet.pos.y = jet.pos.y.max(self.land.height(jet.pos.x, jet.pos.z) + CLEAR_OF_NEW_LAND);
-        self.school.lift(self.land.as_ref(), CLEAR_OF_NEW_LAND);
+        let height = |land: &dyn Land| land.height(jet.pos.x, jet.pos.z);
+        // Finer land in place of a draft of it is the same land here, and a low flight may go on.
+        let risen = height(land.as_ref()) - height(self.land.as_ref());
+        let same = had_land && risen.abs() < SAME_LAND;
+        let clear = if same { jet.pos.y - height(self.land.as_ref()) } else { CLEAR_OF_NEW_LAND };
+        jet.pos.y = jet.pos.y.max(height(land.as_ref()) + clear);
+        // The houses come with the finer land, and may have come where the jet is.
+        jet.pos.y = jet.pos.y.max(land.roof(jet.pos.x, jet.pos.z, 30.0) + 30.0);
+        self.land = land;
+        if !same {
+            self.school.lift(self.land.as_ref(), CLEAR_OF_NEW_LAND);
+        }
         self.now = self.flight.frame(self.land.as_ref());
         self.school.join(&mut self.now, self.land.as_ref());
         self.before = self.now.clone();
-        self.cut = true;
-        // Whoever was waiting for the valley, or was flying over a map of it, starts again over the real one.
-        if let Some(id) = self.waiting.or(self.run.as_ref().map(|r| r.mission)).map(|m| m.id) {
-            self.begin_mission(id);
+        if self.set_out() {
+            return;
         }
+        // Whoever was waiting for the valley, or was flying over a map of it, starts again over the real one.
+        let over_a_map = self.run.as_ref().map(|r| r.mission).filter(|_| !had_land);
+        if let Some(id) = self.waiting.or(over_a_map).map(|m| m.id) {
+            self.begin_mission(id);
+        } else if let Some(run) = &mut self.run {
+            run.stand(self.land.as_ref());
+        }
+    }
+
+    /// Begin what the player is bound for, if the land for it is here. True when it has begun.
+    fn set_out(&mut self) -> bool {
+        let Some(go) = self.bound.filter(|go| go.map() == self.land.map()) else { return false };
+        let runway = go.runway().and_then(|[field, end]| {
+            let strips = go.map().runways.iter().flat_map(|r| [*r, r.other_way()]);
+            strips.into_iter().find(|r| r.field == field && r.names[0] == end).map(|r| Runway::from(&r))
+        });
+        self.begin = match go {
+            Go::TakeOff | Go::TakeOff24 | Go::TakeOff06 => Begin::Runway,
+            Go::Land | Go::Break06 | Go::Break24 => Begin::Overhead,
+            Go::StraightIn | Go::Palmer => Begin::StraightIn,
+            Go::Follow => Begin::Join,
+            Go::Ramp => Begin::Ramp,
+            _ => Begin::Air,
+        };
+        if self.begin != Begin::Air && self.land.runway().is_none() {
+            // On the web page the runway comes after the flight has begun.
+            self.begin = Begin::Air;
+            self.note = Some(("THE RUNWAY IS STILL ON ITS WAY", 20.0));
+            return false;
+        }
+        self.bound = None;
+        self.note = None;
+        // The game opens over the first map unless they left it over the other.
+        self.settings.over = self.settings.over.filter(|go| go.map().northern);
+        self.unsaved = true;
+        if let Some(id) = go.mission() {
+            return self.begin_mission(id);
+        }
+        if go == Go::First {
+            self.school.enrol();
+            self.settings.help = true;
+        }
+        self.fly_free();
+        if runway.is_some() {
+            self.runway = runway;
+            self.restart();
+        }
+        true
     }
 
     /// Let there be traffic, birds and the rest on the land that is there now.
@@ -687,17 +867,17 @@ impl App {
         let near_ground = steady_wind(V3 { y: country.height(jet.x, jet.z) + 10.0, ..jet }) * 0.6;
         let mut life = Life::new(1, country, near_ground);
         // Some have their lamps on in the evening. Nobody needs them at noon.
-        life.lamps = (1.6 - 5.0 * SKY.light().sun.y).clamp(0.0, 1.0) as f32;
+        life.lamps = (1.6 - 5.0 * self.conditions.sun.y).clamp(0.0, 1.0) as f32;
+        if let Some(roads) = land.roads() {
+            life.use_roads(roads.clone());
+        }
         // No bird comes near anything that is landing or taking off.
-        let [from, to] = [-9_000.0, CANYON.home().length + 6_000.0].map(|d| CANYON.home().point(d, 0.0));
-        life.keep_birds_from([from.x, from.z], [to.x, to.z], 1_500.0);
+        for runway in self.land.runways().iter().filter(|r| r.length > 1_500.0) {
+            let [from, to] = [-9_000.0, runway.length + if self.land.map().northern { 0.0 } else { 6_000.0 }].map(|d| runway.point(d, 0.0));
+            life.keep_birds_from([from.x, from.z], [to.x, to.z], 1_500.0);
+        }
         life.add_homes(land.homes());
-        let home = CANYON.home();
-        let point = |along: f64, across: f64| {
-            let p = home.point(along, across);
-            [p.x, p.z]
-        };
-        life.ask(&Ask::Airfield { taxiway: vec![point(760.0, 120.0), point(2_650.0, 120.0)], jets: 2, apron: point(720.0, 190.0), facing: home.heading() });
+        life.ask(&airfield(self.land.map()));
         life.people_round(jet);
         self.life = Some(life);
     }
@@ -709,6 +889,7 @@ impl App {
             let sight = Sight::new(camera.eye, camera.att, camera.fov_y, display.0 as f64 / display.1.max(1) as f64);
             renderer.life.show(life.picture(&sight, self.shown.time));
         }
+        renderer.land.season = self.conditions.season(renderer.land.season);
     }
 
     /// A finger has just come down and up on what somebody is saying, or on the control drawn with it.
@@ -750,7 +931,7 @@ impl App {
         match self.menu.page {
             Page::Title => {
                 if self.reader.read(input).choose {
-                    self.begin_mission(list::MISSIONS[0].id);
+                    self.begin_mission(list::first(self.land.map()).id);
                     self.go(Page::Flying, raw);
                 }
                 rest
@@ -776,7 +957,7 @@ impl App {
                 self.school.teacher.known.pilot = true;
                 self.unsaved = true;
                 self.gate.close(raw);
-                self.begin_mission(list::MISSIONS[0].id);
+                self.begin_mission(list::first(self.land.map()).id);
                 self.note = Some(("ALL YOURS. HELP IS IN THE MENU", 5.0));
                 rest
             }
@@ -784,7 +965,7 @@ impl App {
                 let helped = self.school.suits(&self.settings, self.device, &self.now.player);
                 let tapped = self.on_the_words(input);
                 let fitted = self.settings.comfort.for_flying(input, helped);
-                let (intent, orders) = if helped {
+                let (intent, orders) = if helped && !self.now.taxi.on {
                     self.school.fly(&mut self.hands, input, &fitted, &self.now, dt, tapped)
                 } else {
                     self.hands.fly(&fitted, &self.now, dt)
@@ -876,11 +1057,11 @@ impl App {
         };
         self.ring = if let Intent::Ring(ring) = &intent { Some(*ring) } else { None };
         // A head turns in about a quarter of a second.
-        let wanted = if look { head_toward(&self.now.player, eye) } else { [0.0; 2] };
+        let wanted = eye.filter(|_| look).map_or([0.0; 2], |eye| head_toward(&self.now.player, eye));
         for (now, wanted) in self.flight.head.iter_mut().zip(wanted) {
             *now = math::approach(f64::from(*now), f64::from(wanted), 4.0 * dt) as f32;
         }
-        if look {
+        if look && eye.is_some() {
             let [right, up] = [0, 1].map(|k| f64::from(self.flight.head[k]) * HEAD[k]);
             self.hands.look = crate::hands::Look { right, up };
         }
@@ -905,6 +1086,8 @@ impl App {
             }
             Order::Again if self.now.approach.grade.is_some() => {
                 self.begin = if self.begin == Begin::Overhead { Begin::Overhead } else { Begin::StraightIn };
+                // The one it has just landed on.
+                self.runway = self.flight.runway();
                 self.restart();
             }
             Order::Again => {}
@@ -917,6 +1100,8 @@ impl App {
                 self.flight.jet.gear.down = down;
                 self.say(if down { "GEAR DOWN" } else { "GEAR UP" });
             }
+            Order::Press => self.flight.press(),
+            Order::Closer | Order::Looser => self.flight.wing.close_up(order == Order::Closer),
             Order::Card => self.turn_card(Card::Controls),
             Order::Timing => {
                 self.settings.timing = !self.settings.timing;
@@ -935,6 +1120,8 @@ impl App {
                 self.begin_pass();
                 self.go(Page::Flying, raw);
             }
+            // Its photographs are developed over the land they were taken over.
+            Choice::Album if self.land.map().northern => {}
             Choice::Album => self.open_album(raw),
             Choice::Resume => {
                 self.go(Page::Flying, raw);
@@ -944,7 +1131,7 @@ impl App {
                 self.go(Page::Flying, raw);
             }
             Choice::Else => {
-                self.elsewhere = Some(0);
+                self.elsewhere = Some(Elsewhere { map: self.land.map(), lit: 0 });
                 self.reader = Reader::default();
             }
             Choice::View => self.change_view(),
@@ -963,12 +1150,12 @@ impl App {
                 self.school.skip();
                 self.unsaved = true;
                 self.go(Page::Flying, raw);
-                self.begin_mission(list::MISSIONS[0].id);
+                self.begin_mission(list::first(self.land.map()).id);
             }
             Choice::Classic => self.leaving = true,
             Choice::End => {
-                self.run = None;
-                        self.begin = Begin::Air;
+                (self.run, self.runway) = (None, None);
+                self.begin = Begin::Air;
                 self.restart();
                 self.go(Page::Title, raw);
             }
@@ -993,56 +1180,59 @@ impl App {
 
     /// The page of things to fly. One press goes there.
     fn choose_a_flight(&mut self, input: &DeviceInput, raw: &DeviceInput) {
-        let Some(mut lit) = self.elsewhere else { return };
+        let Some(mut at) = self.elsewhere else { return };
+        let all = Go::over(at.map);
         let mut p = self.reader.read(input);
         if self.device == Device::Touch && p.choose {
-            match self.glass.and_then(|g| g.line_at(self.wide(), Go::ALL.len(), input)) {
-                Some(i) => lit = i,
+            match self.glass.and_then(|g| g.line_at(self.wide(), all.len(), input)) {
+                Some(i) => at.lit = i,
                 None => (p.choose, p.back) = (false, true),
             }
         }
-        let was = lit;
+        let was = at.lit;
         if p.up {
-            lit = lit.saturating_sub(1);
+            at.lit = at.lit.saturating_sub(1);
         }
         if p.down {
-            lit = (lit + 1).min(Go::ALL.len() - 1);
+            at.lit = (at.lit + 1).min(all.len() - 1);
         }
-        self.elsewhere = (!p.back).then_some(lit);
+        self.elsewhere = (!p.back).then_some(at);
         if p.back {
             self.play(Cue::Back);
         } else if p.choose {
             self.play(Cue::Choose);
-            self.fly_to(Go::ALL[lit], raw);
-        } else if lit != was {
+            self.fly_to(all[at.lit], raw);
+        } else if at.lit != was {
             self.play(Cue::Move);
         }
     }
 
-    /// Fly something else, from its beginning.
+    /// Fly something else, from its beginning, or turn to the page that has it.
     pub fn fly_to(&mut self, what: Go, raw: &DeviceInput) {
-        if matches!(what, Go::TakeOff | Go::Land | Go::StraightIn) && self.land.runway().is_none() {
-            // On a first visit to the web page the land comes after the flight has begun.
-            self.go(Page::Flying, raw);
-            return self.say("THE RUNWAY IS STILL ON ITS WAY");
-        }
-        self.begin = match what {
-            Go::TakeOff => Begin::Runway,
-            Go::Land => Begin::Overhead,
-            Go::StraightIn => Begin::StraightIn,
-            Go::Photographs | Go::About | Go::First => Begin::Air,
-        };
         match what {
-            Go::Photographs => drop(self.begin_mission(list::MISSIONS[0].id)),
-            Go::First => {
-                self.school.enrol();
-                self.settings.help = true;
-                self.unsaved = true;
-                self.fly_free();
+            Go::ToAlaska => return self.elsewhere = Some(Elsewhere { map: &maps::ALASKA, lit: 0 }),
+            Go::ToValley => return self.elsewhere = Some(Elsewhere { map: &maps::CANYON, lit: 0 }),
+            Go::When => {
+                self.settings.when = self.settings.when.next();
+                self.unsaved |= self.settings.over.is_some();
+                // A mission has its own.
+                if self.run.is_none() {
+                    self.conditions = self.settings.when.conditions(self.land.map());
+                }
+                return;
             }
-            _ => self.fly_free(),
+            _ => {}
         }
+        self.bound = Some(what);
+        self.settings.over = Some(what);
+        self.unsaved = true;
         self.go(Page::Flying, raw);
+        if what.map() != self.land.map() {
+            // It is fetched while the player flies on here.
+            self.waiting = None;
+            return self.note = Some((on_the_way(what.map()), 60.0));
+        }
+        self.set_out();
     }
 
     /// The page of help, text, units and buttons.
@@ -1129,6 +1319,28 @@ impl App {
         self.listen(false);
     }
 
+    /// Begin a flight there now, whatever is going on.
+    pub fn start(&mut self, begin: Begin) {
+        self.touched = true;
+        (self.begin, self.menu.page) = (begin, Page::Flying);
+        self.fly_free();
+    }
+
+    /// Have whoever the player is flying beside go round in a turn, at this bank in degrees.
+    pub fn lead_turns(&mut self, bank: f64) {
+        if let Some((id, _)) = self.flight.wing.with {
+            let knots = self.flight.jet.cas() / KT;
+            self.flight.wing.order(id, wing::Order::Turn { bank, knots });
+        }
+    }
+
+    /// So many others in the sky ahead, stacked in layers a thousand feet apart, all going round the same way.
+    pub fn fill_the_sky(&mut self, many: u32) {
+        let jet = &self.flight.jet;
+        let ahead = jet.vel.flat().unit_or(V3::FORWARD);
+        self.flight.wing.friends.extend(wing::stack(many, jet.pos + ahead * 3_600.0 - V3::UP * 300.0, 100));
+    }
+
     fn restart(&mut self) {
         if let Some(life) = &mut self.life {
             life.restart();
@@ -1140,14 +1352,21 @@ impl App {
             return self.begin_pass();
         }
         let fallen = self.flight.crashed.is_some().then_some(&self.flight.jet);
-        let first = if self.begin == Begin::Air { self.school.begin(self.settings.handling, fallen, self.land.as_ref()) } else { None };
-        let flight = match self.land.runway() {
-            _ if first.is_some() => first.unwrap_or_else(|| Flight::new(self.settings.handling)),
-            Some(runway) => Flight::from(self.begin, self.settings.handling, &runway),
-            None => Flight::new(self.settings.handling),
+        let first = if self.begin == Begin::Air && !self.land.map().northern { self.school.begin(self.settings.handling, fallen, self.land.as_ref()) } else { None };
+        let map = self.land.map();
+        let runway = self.runway.or_else(|| self.land.runway());
+        let flight = match runway {
+            _ if first.is_some() => first.unwrap_or_else(|| Flight::over(map, self.settings.handling)),
+            Some(runway) if self.begin == Begin::Ramp && self.land.ways().is_some() => {
+                let ways = self.land.ways().expect("asked above");
+                Flight::on_the_ramp(self.settings.handling, &runway, &ways, self.land.as_ref(), true)
+            }
+            _ if self.begin == Begin::Join => Flight::behind_a_leader(map, self.settings.handling),
+            Some(runway) => Flight::from(self.begin, self.settings.handling, &runway, map),
+            None => Flight::over(map, self.settings.handling),
         };
         self.fly_on(flight);
-        if let (Begin::Overhead, Some(runway)) = (self.begin, self.land.runway()) {
+        if let (Begin::Overhead, Some(runway)) = (self.begin, runway) {
             self.school.begin_landing(&self.settings, &runway);
         } else if self.begin != Begin::Air {
             self.school.dismiss();
@@ -1245,7 +1464,10 @@ impl App {
             _ if !flying => [0.0; 2],
             Some(t) => [(1.0 - 2.0 * t).max(0.0) as f32; 2],
             None if self.thump > 0.0 => [self.thump.min(1.0) as f32; 2],
-            None => [0.12 * jet.burner, shake * math::ramp(jet.g.abs(), 3.0, 8.0) as f32],
+            None => {
+                let everyone = self.run.as_ref().map_or(0.0, |r| r.rumble());
+                [(0.12 * jet.burner).max(0.8 * everyone), (shake * math::ramp(jet.g.abs(), 3.0, 8.0) as f32).max(0.3 * everyone)]
+            }
         };
         Feedback { system_back: self.menu.page == Page::Title, keep_awake: busy, timing: self.settings.timing, quiet: self.menu.page == Page::Paused, rumble }
     }
@@ -1259,15 +1481,20 @@ impl App {
         let (camera, seat) = match self.menu.page {
             Page::Title => showing(&self.shown.player, self.seconds),
             _ => match self.viewed() {
+                // A photograph is the shape of a photograph.
                 Some((eye, snap)) => return (as_wide(snap.camera(eye), self.shape), Seat::Outside),
-                None => self.camera_from(self.settings.view),
+                None => match self.run.as_ref().filter(|r| r.is_watching()) {
+                    Some(run) => (run.camera(&self.shown.player, self.camera_from(View::Chase).0), Seat::Outside),
+                    None => self.camera_from(self.settings.view),
+                },
             },
         };
         (no_narrower(camera, self.shape), seat)
     }
 
     fn camera_from(&self, view: View) -> (Camera, Seat) {
-        camera(view, &self.shown.player, &self.chase, self.hands.look)
+        let look = self.hands.look;
+        camera(view, &self.shown.player, &self.chase, Look { right: look.right + self.glance, ..look })
     }
 
     /// One scene from each place the player can sit, to be drawn once while loading.
@@ -1285,7 +1512,7 @@ impl App {
     }
 
     fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Scene<'_> {
-        Scene { camera, seat, light: SKY.light(), weather: weather(), time: self.seconds, exposure: 1.0, frame: &self.shown }
+        Scene { camera, seat, light: self.conditions.light(), weather: self.conditions.weather, time: self.seconds, exposure: 1.0, frame: &self.shown }
     }
 
     pub fn overlay(&self, display: (u32, u32)) -> Overlay {
@@ -1320,11 +1547,12 @@ impl App {
                 }),
                 crashed: self.flight.crashed,
                 fault: self.flight.fault,
-                runway: self.land.runway(),
+                runway: self.flight.runway().or_else(|| self.land.runway()),
                 landed: self.flight.rollout.and_then(|on| on.touchdown).and_then(|t| Some((self.flight.landing()?, t))),
                 rotate: rotate_speed(&self.flight.jet),
                 mission,
                 album: (&self.career, self.leaf),
+                north: self.land.map().northern,
                 veil: self.veil.thick as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,
@@ -1355,6 +1583,10 @@ impl App {
 
 /// What a playtest may ask, which nobody who plays can see.
 impl App {
+    /// Who else is about.
+    pub fn life(&self) -> Option<&Life> {
+        self.life.as_ref()
+    }
     /// The first flight is still going on.
     pub fn first_flight(&self) -> bool {
         self.school.first()

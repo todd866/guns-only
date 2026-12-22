@@ -4,7 +4,9 @@
 //! the top level does Back leave for the Home Screen. No app can send itself there, so on the title the
 //! button is handed to the system.
 
+use crate::when::When;
 use guns_core::{Device, DeviceInput, button, key};
+use guns_render::guns_world::{Map, maps};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
@@ -56,32 +58,144 @@ const CHOICES: [Choice; 10] = [
     Choice::Classic,
 ];
 
-/// What there is to fly. A new thing to do is a line here and in [`Go::ALL`], a name in [`Go::name`], and what
-/// it does in `App::fly_to`.
+/// What there is to fly. A new thing to do is a line here and in [`Go::VALLEY`] or [`Go::ALASKA`], a name in
+/// [`Go::name`], and what it does in `App::fly_to`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Go {
     Photographs,
+    /// Over a lake at eleven, with ninety others.
+    Push,
     About,
+    /// Behind somebody who flies to be caught.
+    Follow,
+    /// From cold on the ramp: start, taxi out behind a leader, and follow him up.
+    Ramp,
     TakeOff,
     Land,
     StraightIn,
     First,
+    KnikArm,
+    TakeOff24,
+    TakeOff06,
+    Break06,
+    Break24,
+    Palmer,
+    /// The day and the hour over Alaska.
+    When,
+    /// The other country's page.
+    ToAlaska,
+    ToValley,
 }
 
 impl Go {
-    pub const ALL: [Go; 6] = [Go::Photographs, Go::About, Go::TakeOff, Go::Land, Go::StraightIn, Go::First];
+    pub const VALLEY: [Go; 10] = [
+        Go::Photographs,
+        Go::Push,
+        Go::About,
+        Go::TakeOff,
+        Go::Land,
+        Go::StraightIn,
+        Go::Follow,
+        Go::Ramp,
+        Go::First,
+        Go::ToAlaska,
+    ];
+    pub const ALASKA: [Go; 9] =
+        [Go::Push, Go::KnikArm, Go::TakeOff24, Go::TakeOff06, Go::Break06, Go::Break24, Go::Palmer, Go::When, Go::ToValley];
+    /// What each is called in the record: first the country, by which the web page knows what to fetch.
+    const WORDS: [(&str, Go); 15] = [
+        ("canyon-photographs", Go::Photographs),
+        ("canyon-about", Go::About),
+        ("canyon-take-off", Go::TakeOff),
+        ("canyon-overhead", Go::Land),
+        ("canyon-straight-in", Go::StraightIn),
+        ("canyon-follow", Go::Follow),
+        ("canyon-ramp", Go::Ramp),
+        ("canyon-first", Go::First),
+        ("alaska-push", Go::Push),
+        ("alaska-knik", Go::KnikArm),
+        ("alaska-off-24", Go::TakeOff24),
+        ("alaska-off-06", Go::TakeOff06),
+        ("alaska-break-06", Go::Break06),
+        ("alaska-break-24", Go::Break24),
+        ("alaska-palmer", Go::Palmer),
+    ];
+
+    /// Everything on one country's page.
+    pub fn over(map: &Map) -> &'static [Go] {
+        if *map == maps::ALASKA { &Go::ALASKA } else { &Go::VALLEY }
+    }
+
+    /// Where it is flown.
+    pub fn map(self) -> &'static Map {
+        if Go::ALASKA.contains(&self) { &maps::ALASKA } else { &maps::CANYON }
+    }
+
+    /// The mission it is, if it is one, by its name in `mission::list`.
+    pub fn mission(self) -> Option<&'static str> {
+        match self {
+            Go::Photographs => Some("topside"),
+            Go::Push => Some("push"),
+            _ => None,
+        }
+    }
+    pub fn of_mission(id: &str) -> Option<Go> {
+        Go::WORDS.iter().map(|(_, go)| *go).find(|go| go.mission() == Some(id))
+    }
+
+    pub fn word(self) -> Option<&'static str> {
+        Go::WORDS.iter().find(|(_, go)| *go == self).map(|(word, _)| *word)
+    }
+    pub fn read(word: &str) -> Option<Go> {
+        Go::WORDS.iter().find(|(w, _)| *w == word).map(|(_, go)| *go)
+    }
+
+    /// The runway it is about: the field, and the number at the end that is used.
+    pub fn runway(self) -> Option<[&'static str; 2]> {
+        match self {
+            Go::TakeOff24 | Go::Break24 => Some(["Elmendorf", "24"]),
+            Go::TakeOff06 | Go::Break06 => Some(["Elmendorf", "06"]),
+            Go::Palmer => Some(["Palmer", "34"]),
+            _ => None,
+        }
+    }
 
     /// `learner` has yet to land without help.
-    pub fn name(self, learner: bool) -> &'static str {
+    pub fn name(self, learner: bool, when: When) -> &'static str {
         match self {
             Go::Photographs => "PHOTOGRAPHS FOR DOT",
+            Go::Push => "THE PUSH",
             Go::About => "FLY ABOUT",
+            Go::Follow => "FOLLOW A FRIEND",
+            Go::Ramp => "FROM THE RAMP",
             Go::TakeOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
             Go::Land => "THE OVERHEAD AND LAND",
             Go::StraightIn => "LAND, STRAIGHT IN",
             Go::First => "THE FIRST FLIGHT AGAIN",
+            Go::KnikArm => "OVER THE KNIK ARM",
+            Go::TakeOff24 => "TAKE OFF, RUNWAY 24",
+            Go::TakeOff06 => "TAKE OFF, RUNWAY 06",
+            Go::Break06 => "OVERHEAD, RUNWAY 06",
+            Go::Break24 => "OVERHEAD, RUNWAY 24",
+            Go::Palmer => "LAND AT PALMER",
+            Go::When => when.name(),
+            Go::ToAlaska => "GO TO ALASKA",
+            Go::ToValley => "GO TO THE VALLEY",
         }
+    }
+}
+
+/// The page of things to fly, while it is open: whose it is, and which line is lit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Elsewhere {
+    pub map: &'static Map,
+    pub lit: usize,
+}
+
+impl Elsewhere {
+    pub fn names(&self, learner: bool, when: When) -> Vec<String> {
+        Go::over(self.map).iter().map(|go| go.name(learner, when).to_string()).collect()
     }
 }
 
