@@ -1,0 +1,412 @@
+//! Clouds: real volumes that can be flown over, under, past and through.
+//!
+//! The layout is grown on the processor once ([`crate::cloud_field`]) and lit on the graphics card
+//! whenever the sun or the weather changes. Each frame then marches one pixel in four of a layer
+//! half the size of the scene, and settles it with the layers before.
+//!
+//! The layer is finished before anything solid is drawn. A surface asks it how much cloud stands in
+//! front of itself (`through_air` in light.wgsl), so no depth buffer is ever stored, wings have
+//! clean edges against cloud, and smoke and tracers are hidden and shown correctly too.
+
+use guns_core::{V3, math};
+
+use crate::cloud_field::{CloudField, Grid, ROOM_ACROSS, ROOM_UP, TILE};
+use crate::gpu::{Gpu, HDR_FORMAT, Target};
+use crate::weather::Weather;
+use crate::wiring::{self, Slot, seen};
+use crate::{FRAME_WGSL, FrameUniforms, LIGHT_WGSL, Scene};
+
+pub const FIELD_WGSL: &str = include_str!("shaders/cloud_field.wgsl");
+
+const NOISE_SIZE: u32 = 128;
+const NOISE_MIPS: u32 = 7;
+const CIRRUS_SIZE: u32 = 512;
+const CIRRUS_MIPS: u32 = 8;
+const TABLE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// Which of each block of four pixels is traced, picture after picture.
+const TURNS: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 1.0], [1.0, 0.0], [0.0, 1.0]];
+/// A longer wait or a longer jump than this between pictures is a cut, and nothing carries over.
+const CUT_SECONDS: f64 = 0.5;
+const CUT_METRES: f64 = 400.0;
+
+/// Keep in step with `Clouds` in cloud_field.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct CloudUniforms {
+    eye: [f32; 4],
+    turn: [f32; 4],
+    size: [f32; 4],
+    moved: [f32; 4],
+    last_view_proj: crate::camera::Mat4,
+    turn_of: [f32; 4],
+}
+
+/// What has to be known of the last picture to follow its clouds into this one.
+#[derive(Clone, Copy)]
+struct Last {
+    view_proj: crate::camera::Mat4,
+    eye: V3,
+    time: f64,
+}
+
+/// A cloud layer: light with the share let through, and the distances that go with it.
+struct Layer {
+    light: Target,
+    reach: Target,
+}
+
+impl Layer {
+    fn new(gpu: &Gpu, size: (u32, u32)) -> Layer {
+        Layer { light: gpu.target("cloud layer", size, HDR_FORMAT, 1), reach: gpu.target("cloud reach", size, HDR_FORMAT, 1) }
+    }
+    fn views(&self) -> [&wgpu::TextureView; 2] {
+        [&self.light.view, &self.reach.view]
+    }
+}
+
+/// Everything that depends on the size of the picture.
+struct Sized {
+    size: (u32, u32),
+    fresh: Layer,
+    settled: [Layer; 2],
+    /// Reads the fresh trace and the other settled layer; writes the one of its own index.
+    settle: [wgpu::BindGroup; 2],
+}
+
+pub struct Clouds {
+    pub uniforms: wgpu::Buffer,
+    pub shade: wgpu::TextureView,
+    pub tiled: wgpu::Sampler,
+    grid: Grid,
+    hull: wgpu::Texture,
+    room: wgpu::Texture,
+    top: f32,
+    sun: wgpu::Buffer,
+    shading: (wgpu::ComputePipeline, wgpu::BindGroup),
+    bare: wgpu::BindGroup,
+    march: wgpu::RenderPipeline,
+    march_group: wgpu::BindGroup,
+    settle: wgpu::RenderPipeline,
+    settle_layout: wgpu::BindGroupLayout,
+    smooth_clamp: wgpu::Sampler,
+    sized: Sized,
+    last: Option<Last>,
+    count: u32,
+    known: Option<(Weather, V3)>,
+}
+
+impl Clouds {
+    /// `frame_layout` is group 0 as every pass sees it.
+    pub fn new(gpu: &Gpu, frame: &wgpu::Buffer, air: &wgpu::Buffer, frame_layout: &wgpu::BindGroupLayout, scene: (u32, u32)) -> Clouds {
+        let device = &gpu.device;
+        let grid = if gpu.quality.detail > 0 { Grid::MAC } else { Grid::TV };
+        let buffer = |label, size| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let uniforms = buffer("clouds", size_of::<CloudUniforms>() as u64);
+        let sun = buffer("sun over the clouds", 16);
+        let smooth = wgpu::FilterMode::Linear;
+        let repeat = wgpu::AddressMode::Repeat;
+        // Repeats sideways but not upward, where the field ends. The noise repeats every way.
+        let tiled = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("tiled"),
+            address_mode_u: repeat,
+            address_mode_v: repeat,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: smooth,
+            min_filter: smooth,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let endless = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("endless"),
+            address_mode_u: repeat,
+            address_mode_v: repeat,
+            address_mode_w: repeat,
+            mag_filter: smooth,
+            min_filter: smooth,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let smooth_clamp =
+            device.create_sampler(&wgpu::SamplerDescriptor { label: Some("smooth clamp"), mag_filter: smooth, min_filter: smooth, ..Default::default() });
+        let across = grid.across as u32;
+        let hull = solid(gpu, "cloud hull", [across, across, grid.up as u32], wgpu::TextureFormat::R8Unorm, 1);
+        let room = solid(gpu, "cloud room", [ROOM_ACROSS as u32, ROOM_ACROSS as u32, ROOM_UP as u32], wgpu::TextureFormat::R8Unorm, 1);
+        let shade_size = [across / 2, across / 2, grid.up as u32 / 2];
+        let shade = solid(gpu, "cloud shade", shade_size, TABLE_FORMAT, 1).create_view(&Default::default());
+        let (hull_view, room_view) = (hull.create_view(&Default::default()), room.create_view(&Default::default()));
+        let noise = noise(gpu);
+        let cirrus = cirrus(gpu);
+
+        let compute = wgpu::ShaderStages::COMPUTE;
+        let shading_layout = wiring::layout(device, "cloud shade", compute, &[Slot::Sampler, Slot::Solid, Slot::Uniform, Slot::WriteSolid(TABLE_FORMAT)]);
+        let shading = (
+            wiring::compute(
+                device,
+                "cloud shade",
+                &gpu.shader("cloud shade", &[FIELD_WGSL, include_str!("shaders/cloud_shade.wgsl")]),
+                "main",
+                &[&shading_layout],
+            ),
+            wiring::group(
+                device,
+                "cloud shade",
+                &shading_layout,
+                &[wgpu::BindingResource::Sampler(&tiled), seen(&hull_view), sun.as_entire_binding(), seen(&shade)],
+            ),
+        );
+
+        let drawn = wgpu::ShaderStages::VERTEX_FRAGMENT;
+        let march_layout = wiring::layout(device, "cloud march", drawn, &[Slot::Sampler, Slot::Solid, Slot::Solid, Slot::Solid, Slot::Flat]);
+        let march_group = wiring::group(
+            device,
+            "cloud march",
+            &march_layout,
+            &[wgpu::BindingResource::Sampler(&endless), seen(&hull_view), seen(&room_view), seen(&noise), seen(&cirrus)],
+        );
+        let march = wiring::full_screen(
+            device,
+            "cloud march",
+            &gpu.shader("cloud march", &[FRAME_WGSL, LIGHT_WGSL, include_str!("shaders/cloud_march.wgsl")]),
+            "fs",
+            &[frame_layout, &march_layout],
+            &[HDR_FORMAT, HDR_FORMAT],
+            None,
+        );
+        let bare_layout = wiring::layout(device, "bare", drawn, &[Slot::Uniform; 3]);
+        let bare = wiring::group(
+            device,
+            "bare",
+            &bare_layout,
+            &[frame.as_entire_binding(), air.as_entire_binding(), uniforms.as_entire_binding()],
+        );
+        let settle_layout = wiring::layout(device, "cloud settle", drawn, &[Slot::Flat, Slot::Flat, Slot::Flat, Slot::Flat, Slot::Sampler]);
+        let settle = wiring::full_screen(
+            device,
+            "cloud settle",
+            &gpu.shader("cloud settle", &[FRAME_WGSL, FIELD_WGSL, include_str!("shaders/cloud_settle.wgsl")]),
+            "fs",
+            &[&bare_layout, &settle_layout],
+            &[HDR_FORMAT, HDR_FORMAT],
+            None,
+        );
+        let sized = sized(gpu, &settle_layout, &smooth_clamp, scene);
+        Clouds {
+            uniforms,
+            shade,
+            tiled,
+            grid,
+            hull,
+            room,
+            top: 0.0,
+            sun,
+            shading,
+            bare,
+            march,
+            march_group,
+            settle,
+            settle_layout,
+            smooth_clamp,
+            sized,
+            last: None,
+            count: 0,
+            known: None,
+        }
+    }
+
+    pub fn resize(&mut self, gpu: &Gpu, scene: (u32, u32)) {
+        self.sized = sized(gpu, &self.settle_layout, &self.smooth_clamp, scene);
+        self.last = None;
+    }
+
+    /// The two settled layers, as light and reach. They take turns.
+    pub fn layers(&self) -> [[&wgpu::TextureView; 2]; 2] {
+        [self.sized.settled[0].views(), self.sized.settled[1].views()]
+    }
+
+    /// Bring the field up to date and say how the clouds have moved. Returns which settled layer this
+    /// picture is about to fill.
+    pub fn prepare(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, frame: &FrameUniforms, scene: &Scene<'_>) -> usize {
+        let weather = &scene.weather;
+        let turn = turn(weather.wind);
+        if self.known != Some((*weather, scene.light.sun)) {
+            if self.known.is_none_or(|(w, _)| w != *weather) {
+                self.plant(gpu, weather);
+            }
+            self.known = Some((*weather, scene.light.sun));
+            self.last = None;
+            self.light(gpu, encoder, scene.light.sun, turn);
+        }
+        let eye = scene.camera.eye;
+        let last = self.last.filter(|l| (0.0..CUT_SECONDS).contains(&(scene.time - l.time)) && (eye - l.eye).length() < CUT_METRES);
+        let moved = last.map_or(V3::ZERO, |l| eye - l.eye - weather.wind * (scene.time - l.time));
+        self.count = self.count.wrapping_add(1);
+        let which = (self.count & 1) as usize;
+        let at = to_field(turn, eye - weather.wind * scene.time);
+        let tile = TILE as f64;
+        let (w, h) = (self.sized.size.0 as f32, self.sized.size.1 as f32);
+        let of = TURNS[(self.count % 4) as usize];
+        let uniforms = CloudUniforms {
+            eye: [at[0].rem_euclid(tile) as f32, at[1].rem_euclid(tile) as f32, (weather.cumulus > 0.0) as u32 as f32, (self.count % 64) as f32],
+            turn: [turn[0] as f32, turn[1] as f32, weather.cirrus, self.top],
+            size: [w, h, 1.0 / w, 1.0 / h],
+            moved: [moved.x as f32, moved.y as f32, moved.z as f32, 0.0],
+            last_view_proj: last.map_or(frame.view_proj, |l| l.view_proj),
+            turn_of: [of[0], of[1], last.is_some() as u32 as f32, 0.0],
+        };
+        gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
+        self.last = Some(Last { view_proj: frame.view_proj, eye, time: scene.time });
+        which
+    }
+
+    /// March and settle the clouds into layer `which`. Group 0 must hold the other layer meanwhile.
+    pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, frame_group: &wgpu::BindGroup, which: usize) {
+        wiring::cover(encoder, "cloud march", &self.march, &[frame_group, &self.march_group], &self.sized.fresh.views());
+        wiring::cover(encoder, "cloud settle", &self.settle, &[&self.bare, &self.sized.settle[which]], &self.sized.settled[which].views());
+    }
+
+    /// Grow the field and hand it to the graphics card.
+    fn plant(&mut self, gpu: &Gpu, weather: &Weather) {
+        let field = CloudField::grow(weather, self.grid);
+        self.top = field.top;
+        for (texture, bytes) in [(&self.hull, &field.hull), (&self.room, &field.room)] {
+            let size = texture.size();
+            let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.width), rows_per_image: Some(size.height) };
+            gpu.queue.write_texture(texture.as_image_copy(), bytes, layout, size);
+        }
+    }
+
+    /// Work out how deep in cloud every point lies, now that the sun or the clouds have changed.
+    fn light(&self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, sun: V3, turn: [f64; 2]) {
+        let flat = to_field(turn, sun);
+        gpu.queue.write_buffer(&self.sun, 0, bytemuck::cast_slice(&[flat[0] as f32, flat[1] as f32, sun.y as f32, 0.0]));
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("cloud shade"), ..Default::default() });
+        pass.set_pipeline(&self.shading.0);
+        pass.set_bind_group(0, &self.shading.1, &[]);
+        let groups = |n: usize| (n as u32 / 2).div_ceil(4);
+        pass.dispatch_workgroups(groups(self.grid.across), groups(self.grid.across), groups(self.grid.up));
+    }
+}
+
+/// Cosine and sine of the turn from world axes to the field's, which lays its streets along the wind.
+fn turn(wind: V3) -> [f64; 2] {
+    let (east, north) = if wind.flat().length() > 0.1 { (wind.x, wind.z) } else { (1.0, 0.0) };
+    let angle = math::atan2(north, east) - math::atan2(1.0, 2.0);
+    [math::cos(angle), math::sin(angle)]
+}
+
+/// Keep in step with `to_field` in cloud_field.wgsl.
+fn to_field(turn: [f64; 2], v: V3) -> [f64; 2] {
+    [v.x * turn[0] + v.z * turn[1], v.z * turn[0] - v.x * turn[1]]
+}
+
+fn sized(gpu: &Gpu, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, scene: (u32, u32)) -> Sized {
+    let half = |(w, h): (u32, u32)| (w.div_ceil(2), h.div_ceil(2));
+    let size = half(scene);
+    let fresh = Layer::new(gpu, half(size));
+    let settled = [Layer::new(gpu, size), Layer::new(gpu, size)];
+    let settle = [1, 0].map(|other| {
+        let (now, before): (&Layer, &Layer) = (&fresh, &settled[other]);
+        let resources =
+            [seen(&now.light.view), seen(&now.reach.view), seen(&before.light.view), seen(&before.reach.view), wgpu::BindingResource::Sampler(sampler)];
+        wiring::group(&gpu.device, "cloud settle", layout, &resources)
+    });
+    Sized { size, fresh, settled, settle }
+}
+
+fn solid(gpu: &Gpu, label: &str, size: [u32; 3], format: wgpu::TextureFormat, mips: u32) -> wgpu::Texture {
+    // Bytes that come from the processor cannot be written by shaders in this format, and need not be.
+    let filled = if format == TABLE_FORMAT { wgpu::TextureUsages::STORAGE_BINDING } else { wgpu::TextureUsages::COPY_DST };
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: size[2] },
+        mip_level_count: mips,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format,
+        usage: filled | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+/// The noise that billows and wisps are carved with.
+fn noise(gpu: &Gpu) -> wgpu::TextureView {
+    let texture = solid(gpu, "cloud noise", [NOISE_SIZE; 3], TABLE_FORMAT, NOISE_MIPS);
+    fill(gpu, "cloud noise", include_str!("shaders/cloud_noise.wgsl"), &texture, [Slot::WriteSolid(TABLE_FORMAT), Slot::Solid], 4)
+}
+
+fn cirrus(gpu: &Gpu) -> wgpu::TextureView {
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("cirrus"),
+        size: wgpu::Extent3d { width: CIRRUS_SIZE, height: CIRRUS_SIZE, depth_or_array_layers: 1 },
+        mip_level_count: CIRRUS_MIPS,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: TABLE_FORMAT,
+        usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    fill(gpu, "cirrus", include_str!("shaders/cirrus.wgsl"), &texture, [Slot::WriteFlat(TABLE_FORMAT), Slot::Flat], 8)
+}
+
+/// Run a shader's `fill` over a texture, then its `halve` to make each smaller copy. `slots` are how
+/// a copy is written and how the one before it is read; `block` is the shader's workgroup size.
+fn fill(gpu: &Gpu, label: &str, source: &str, texture: &wgpu::Texture, slots: [Slot; 2], block: u32) -> wgpu::TextureView {
+    let device = &gpu.device;
+    let module = gpu.shader(label, &[source]);
+    let layout = |slots: &[Slot]| wiring::layout(device, label, wgpu::ShaderStages::COMPUTE, slots);
+    let (first, later) = (layout(&slots[..1]), layout(&slots));
+    let (filling, halving) = (wiring::compute(device, label, &module, "fill", &[&first]), wiring::compute(device, label, &module, "halve", &[&later]));
+    let mip = |level| {
+        texture.create_view(&wgpu::TextureViewDescriptor { base_mip_level: level, mip_level_count: Some(1), ..Default::default() })
+    };
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        for level in 0..texture.mip_level_count() {
+            if level == 0 {
+                pass.set_pipeline(&filling);
+                pass.set_bind_group(0, &wiring::group(device, label, &first, &[seen(&mip(0))]), &[]);
+            } else {
+                pass.set_pipeline(&halving);
+                pass.set_bind_group(0, &wiring::group(device, label, &later, &[seen(&mip(level)), seen(&mip(level - 1))]), &[]);
+            }
+            let groups = |n: u32| (n >> level).div_ceil(block);
+            let up = if texture.dimension() == wgpu::TextureDimension::D3 { groups(texture.depth_or_array_layers()) } else { 1 };
+            pass.dispatch_workgroups(groups(texture.width()), groups(texture.height()), up);
+        }
+    }
+    gpu.queue.submit([encoder.finish()]);
+    texture.create_view(&Default::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guns_core::v3;
+
+    #[test]
+    fn streets_lie_along_the_wind() {
+        for wind in [v3(6.0, 0.0, 3.0), v3(-4.0, 0.0, 9.0), v3(0.0, 0.0, -5.0)] {
+            let along = to_field(turn(wind), wind.unit());
+            assert!((along[0] - 2.0 / 5f64.sqrt()).abs() < 1e-9 && (along[1] - 1.0 / 5f64.sqrt()).abs() < 1e-9, "{along:?}");
+        }
+    }
+
+    #[test]
+    fn four_pictures_trace_every_pixel() {
+        for x in [0.0, 1.0] {
+            for y in [0.0, 1.0] {
+                assert!(TURNS.contains(&[x, y]));
+            }
+        }
+    }
+}

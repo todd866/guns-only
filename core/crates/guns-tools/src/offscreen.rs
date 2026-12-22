@@ -35,6 +35,12 @@ impl Stage {
         self.renderer.gpu.adapter.get_info().name
     }
 
+    /// Draw without looking at the result, for frames that only lead up to a picture.
+    pub fn draw(&mut self, scene: &Scene<'_>) {
+        self.renderer.draw(scene, &self.target.view);
+        self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
+    }
+
     /// Tightly packed RGBA, top row first.
     pub fn picture(&mut self, scene: &Scene<'_>) -> Vec<u8> {
         self.renderer.draw(scene, &self.target.view);

@@ -6,20 +6,35 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::disallowed_methods)] // nothing here feeds back into the simulation
 
+pub mod atmosphere;
 pub mod camera;
+pub mod film;
+pub mod cloud_field;
+mod clouds;
+mod finish;
 pub mod gpu;
+pub mod weather;
+mod wiring;
 
 pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
+pub use weather::{TimeOfDay, Weather};
 pub use wgpu;
 
 use guns_core::Frame;
 
+use atmosphere::Atmosphere;
+use clouds::Clouds;
+use finish::Finish;
+use wiring::{Slot, seen};
 use gpu::{DEPTH_CLEAR, DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
 
 /// Prepend these to a shader, in this order.
 pub const FRAME_WGSL: &str = include_str!("shaders/frame.wgsl");
-pub const LIGHT_WGSL: &str = include_str!("shaders/light.wgsl");
+pub const LIGHT_WGSL: &str =
+    concat!(include_str!("shaders/air.wgsl"), include_str!("shaders/cloud_field.wgsl"), include_str!("shaders/light.wgsl"));
+/// What load on the pilot does to sight. Stands alone.
+pub const EYES_WGSL: &str = include_str!("shaders/eyes.wgsl");
 
 /// Where the camera sits, which decides what to draw of the player's own jet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -37,8 +52,11 @@ pub struct Scene<'a> {
     pub camera: Camera,
     pub seat: Seat,
     pub light: Light,
+    /// Changing this rebuilds the sky, so do it behind a loading screen.
+    pub weather: Weather,
     /// Seconds, for motion that belongs to the picture only.
     pub time: f64,
+    /// Brighter or darker than the eye would settle by itself. 1 leaves it alone.
     pub exposure: f32,
     /// The world as the simulation left it, already blended to the moment of this picture.
     pub frame: &'a Frame,
@@ -51,17 +69,39 @@ struct Targets {
     light: Target,
     resolved: Option<Target>,
     depth: Target,
-    finish: wgpu::BindGroup,
+}
+
+impl Targets {
+    fn new(gpu: &Gpu, display: (u32, u32)) -> Targets {
+        let q = gpu.quality;
+        let scaled = |n: u32| ((n as f32 * q.scale).round() as u32).max(1);
+        let scene = (scaled(display.0), scaled(display.1));
+        Targets {
+            display,
+            scene,
+            light: gpu.target("light", scene, HDR_FORMAT, q.samples),
+            resolved: (q.samples > 1).then(|| gpu.target("resolved", scene, HDR_FORMAT, 1)),
+            depth: gpu.target("depth", scene, DEPTH_FORMAT, q.samples),
+        }
+    }
+
+    /// Scene light with one sample per pixel, ready for the finish.
+    fn seen(&self) -> &wgpu::TextureView {
+        &self.resolved.as_ref().unwrap_or(&self.light).view
+    }
 }
 
 pub struct Renderer {
     pub gpu: Gpu,
     uniforms: wgpu::Buffer,
-    frame_group: wgpu::BindGroup,
-    sky: wgpu::RenderPipeline,
-    finish: wgpu::RenderPipeline,
-    finish_layout: wgpu::BindGroupLayout,
+    air: Atmosphere,
+    clouds: Clouds,
     smooth_clamp: wgpu::Sampler,
+    frame_layout: wgpu::BindGroupLayout,
+    /// Group 0, once for each of the two cloud layers that take turns.
+    frame_groups: [wgpu::BindGroup; 2],
+    sky: wgpu::RenderPipeline,
+    finish: Finish,
     targets: Targets,
 }
 
@@ -75,70 +115,55 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("frame"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
-                count: None,
-            }],
-        });
-        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("frame"),
-            layout: &frame_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() }],
-        });
-        let finish_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("finish"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
+        let air = Atmosphere::new(&gpu, &uniforms);
         let smooth_clamp = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("smooth clamp"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let sky = full_screen_pipeline(
-            &gpu,
+        let frame_layout = wiring::layout(
+            device,
+            "frame",
+            wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
+            &[
+                Slot::Uniform,
+                Slot::Uniform,
+                Slot::Uniform,
+                Slot::Sampler,
+                Slot::Sampler,
+                Slot::Uniform,
+                Slot::Flat,
+                Slot::Flat,
+                Slot::Solid,
+                Slot::Solid,
+                Slot::Flat,
+                Slot::Flat,
+            ],
+        );
+        let targets = Targets::new(&gpu, display);
+        let clouds = Clouds::new(&gpu, &uniforms, &air.uniforms, &frame_layout, targets.scene);
+        let frame_groups = frame_groups(device, &frame_layout, &uniforms, &smooth_clamp, &air, &clouds);
+        let sky = wiring::full_screen(
+            device,
             "sky",
-            &gpu.shader("sky", &[FRAME_WGSL, include_str!("shaders/sky.wgsl")]),
-            &[Some(&frame_layout)],
-            HDR_FORMAT,
-            Some(gpu.quality.samples),
+            &gpu.shader("sky", &[FRAME_WGSL, LIGHT_WGSL, include_str!("shaders/sky.wgsl")]),
+            "fs",
+            &[&frame_layout],
+            &[HDR_FORMAT],
+            Some((behind_everything(), gpu.quality.samples)),
         );
-        let finish = full_screen_pipeline(
-            &gpu,
-            "finish",
-            &gpu.shader("finish", &[FRAME_WGSL, include_str!("shaders/finish.wgsl")]),
-            &[Some(&frame_layout), Some(&finish_layout)],
-            format,
-            None,
-        );
-        let targets = make_targets(&gpu, &finish_layout, &smooth_clamp, display);
-        Renderer { gpu, uniforms, frame_group, sky, finish, finish_layout, smooth_clamp, targets }
+        let finish = Finish::new(&gpu, format, &finish_inputs(&uniforms, &air, &targets));
+        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, sky, finish, targets }
     }
 
     pub fn resize(&mut self, display: (u32, u32)) {
         if display != self.targets.display {
-            self.targets = make_targets(&self.gpu, &self.finish_layout, &self.smooth_clamp, display);
+            self.targets = Targets::new(&self.gpu, display);
+            self.clouds.resize(&self.gpu, self.targets.scene);
+            self.frame_groups =
+                frame_groups(&self.gpu.device, &self.frame_layout, &self.uniforms, &self.smooth_clamp, &self.air, &self.clouds);
+            self.finish.resize(&self.gpu, &finish_inputs(&self.uniforms, &self.air, &self.targets));
         }
     }
 
@@ -148,6 +173,9 @@ impl Renderer {
         let u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
         self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        self.air.prepare(&self.gpu, &mut encoder, &u, &scene.weather);
+        let layer = self.clouds.prepare(&self.gpu, &mut encoder, &u, scene);
+        self.clouds.draw(&mut encoder, &self.frame_groups[1 - layer], layer);
         {
             let store = if t.resolved.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -165,87 +193,55 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            pass.set_bind_group(0, &self.frame_group, &[]);
+            pass.set_bind_group(0, &self.frame_groups[layer], &[]);
             // Solid things go here, nearest first; the sky fills whatever they leave.
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
         }
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("finish"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: output,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                })],
-                ..Default::default()
-            });
-            pass.set_pipeline(&self.finish);
-            pass.set_bind_group(0, &self.frame_group, &[]);
-            pass.set_bind_group(1, &t.finish, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        self.finish.run(&self.gpu, &mut encoder, &scene.frame.pilot, scene.time, output);
         self.gpu.queue.submit([encoder.finish()]);
     }
 }
 
-fn make_targets(gpu: &Gpu, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, display: (u32, u32)) -> Targets {
-    let q = gpu.quality;
-    let scaled = |n: u32| ((n as f32 * q.scale).round() as u32).max(1);
-    let scene = (scaled(display.0), scaled(display.1));
-    let light = gpu.target("light", scene, HDR_FORMAT, q.samples);
-    let resolved = (q.samples > 1).then(|| gpu.target("resolved", scene, HDR_FORMAT, 1));
-    let depth = gpu.target("depth", scene, DEPTH_FORMAT, q.samples);
-    let finish = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("finish"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&resolved.as_ref().unwrap_or(&light).view),
-            },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-        ],
-    });
-    Targets { display, scene, light, resolved, depth, finish }
+/// Group 0: what light.wgsl needs, with either of the two cloud layers.
+fn frame_groups(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniforms: &wgpu::Buffer,
+    smooth_clamp: &wgpu::Sampler,
+    air: &Atmosphere,
+    clouds: &Clouds,
+) -> [wgpu::BindGroup; 2] {
+    clouds.layers().map(|[light, reach]| {
+        let resources = [
+            uniforms.as_entire_binding(),
+            air.uniforms.as_entire_binding(),
+            clouds.uniforms.as_entire_binding(),
+            wgpu::BindingResource::Sampler(smooth_clamp),
+            wgpu::BindingResource::Sampler(&clouds.tiled),
+            air.ambient.as_entire_binding(),
+            seen(&air.transmittance),
+            seen(&air.sky_view),
+            seen(&air.volume),
+            seen(&clouds.shade),
+            seen(light),
+            seen(reach),
+        ];
+        wiring::group(device, "frame", layout, &resources)
+    })
 }
 
-/// A pipeline that covers the screen with one triangle. `scene_samples` is set for passes drawn
-/// inside the scene, behind everything already there.
-fn full_screen_pipeline(
-    gpu: &Gpu,
-    label: &str,
-    module: &wgpu::ShaderModule,
-    groups: &[Option<&wgpu::BindGroupLayout>],
-    format: wgpu::TextureFormat,
-    scene_samples: Option<u32>,
-) -> wgpu::RenderPipeline {
-    let layout = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(label),
-        bind_group_layouts: groups,
-        immediate_size: 0,
-    });
-    gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState { module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-        primitive: Default::default(),
-        depth_stencil: scene_samples.map(|_| wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(DEPTH_COMPARE),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: wgpu::MultisampleState { count: scene_samples.unwrap_or(1), ..Default::default() },
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some("fs"),
-            compilation_options: Default::default(),
-            targets: &[Some(format.into())],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+fn finish_inputs<'a>(frame: &'a wgpu::Buffer, air: &'a Atmosphere, targets: &'a Targets) -> finish::Inputs<'a> {
+    finish::Inputs { frame, ambient: &air.ambient, scene: targets.seen(), scene_size: targets.scene, display_size: targets.display }
+}
+
+/// Fills only what no solid thing has covered.
+fn behind_everything() -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        depth_write_enabled: Some(false),
+        depth_compare: Some(DEPTH_COMPARE),
+        stencil: Default::default(),
+        bias: Default::default(),
+    }
 }

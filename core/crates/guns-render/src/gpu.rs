@@ -103,6 +103,23 @@ impl Gpu {
         let view = texture.create_view(&Default::default());
         Target { texture, view }
     }
+
+    /// A texture that compute shaders write and every later pass reads.
+    pub fn canvas(&self, label: &str, size: (u32, u32), format: wgpu::TextureFormat) -> Target {
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = texture.create_view(&Default::default());
+        Target { texture, view }
+    }
 }
 
 pub struct Target {
