@@ -672,7 +672,9 @@ impl App {
         if !self.touched {
             return;
         }
+        let back = run.low().is_some_and(|l| l.is_looking_back());
         run.pass_time(dt, &self.now, &mut self.career);
+        self.cut |= back != run.low().is_some_and(|l| l.is_looking_back());
         let cues = run.take_cues();
         for cue in &cues {
             match cue {
@@ -1697,8 +1699,11 @@ impl App {
                     Some(run) => (run.camera(&self.shown.player, self.camera_from(View::Chase).0), Seat::Outside),
                     None => {
                         let (camera, seat) = self.camera_from(self.settings.view);
-                        let low = self.run.as_ref().and_then(|r| r.low()).filter(|_| self.settings.view == View::Chase);
-                        (low.map_or(camera, |l| l.camera(&self.shown.player, camera)), seat)
+                        match self.run.as_ref().and_then(|r| r.low()) {
+                            Some(low) if low.is_looking_back() => (low.camera(&self.shown.player, camera), Seat::Outside),
+                            Some(low) if self.settings.view == View::Chase => (low.camera(&self.shown.player, camera), seat),
+                            _ => (camera, seat),
+                        }
                     }
                 },
             },

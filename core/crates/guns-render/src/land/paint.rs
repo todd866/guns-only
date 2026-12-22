@@ -205,6 +205,10 @@ fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
         let (sin, cos) = s.heading.sin_cos();
         let half = |k: usize| scaled((item.high[k] - item.low[k]) as f64 * 0.44);
         let p = [s.at.x, s.at.z];
+        if item.height() < 0.6 {
+            // Scattered straw is no box, and throws no shade worth the name.
+            continue;
+        }
         out.push(Stroke { ends: ends(p, shadow_end(ink.ground, ink.sun, p, item.height() as f64 * 0.8)), size: [half(0), half(2), sin as f32, cos as f32], kind: HOUSE });
     }
     if let Some(built) = ink.built {

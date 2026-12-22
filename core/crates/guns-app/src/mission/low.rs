@@ -26,6 +26,8 @@ pub struct Low {
     wrong: bool,
     /// Said already.
     told: [bool; 3],
+    /// Seconds since the hay went.
+    hay: f64,
     /// Seconds under the height his leader gave him.
     pub under: f64,
 }
@@ -43,15 +45,17 @@ const PATIENCE: f64 = 420.0;
 /// Seconds before anybody says anything, and before passing her that he is told how.
 const QUIET: f64 = 58.0;
 const ROLL: f64 = 5.6;
+/// When, after the hay has gone, the view looks back at it.
+const MIRROR: (f64, f64) = (1.3, 4.3);
 
 impl Low {
     pub fn new(route: LowRoute, land: &dyn Land) -> Low {
-        Low { photographs: Photographs::new(route.spotter, land).among("low."), route, next: 0, held: 0.0, saved: None, passed: None, wrong: false, told: [false; 3], under: 0.0 }
+        Low { photographs: Photographs::new(route.spotter, land).among("low."), route, next: 0, held: 0.0, saved: None, passed: None, wrong: false, told: [false; 3], hay: 0.0, under: 0.0 }
     }
 
     pub fn begin(&mut self, b: &mut Base, _: &mut Flight) {
         let told = self.told;
-        *self = Low { route: self.route, photographs: std::mem::replace(&mut self.photographs, Photographs::new(self.route.spotter, &crate::land::Plain)), told: [told[0] && !b.first_go, false, false], next: 0, held: 0.0, saved: None, passed: None, wrong: false, under: 0.0 };
+        *self = Low { route: self.route, photographs: std::mem::replace(&mut self.photographs, Photographs::new(self.route.spotter, &crate::land::Plain)), told: [told[0] && !b.first_go, false, false], next: 0, held: 0.0, saved: None, passed: None, wrong: false, hay: 0.0, under: 0.0 };
         b.record.lowest = f64::MAX;
         b.record.notes.clear();
     }
@@ -65,9 +69,21 @@ impl Low {
         self.saved
     }
 
+    /// For a moment he looks in the mirror at what he has done to a field.
+    pub fn is_looking_back(&self) -> bool {
+        (MIRROR.0..MIRROR.1).contains(&self.hay) && self.saved.is_none()
+    }
+
     /// From a little higher and looking further down, once there is ground worth looking at: the jet's shadow
     /// runs along just below what the usual view takes in, with the sun as high as it is at noon.
     pub fn camera(&self, jet: &JetFrame, usual: Camera) -> Camera {
+        if self.is_looking_back() {
+            let level = jet.vel.flat().unit_or(V3::FORWARD);
+            let right = V3::UP.cross(level);
+            let eye = jet.pos + level * 25.0 + right * 7.0 + V3::UP * 6.5;
+            let field = jet.pos - level * 420.0 - V3::UP * (jet.agl * 0.62);
+            return Camera { eye, att: Quat::look((field - eye).unit(), V3::UP), fov_y: deg(48.0), ..usual };
+        }
         let near = 1.0 - smoothstep(jet.agl, 220.0, 520.0);
         let level = jet.vel.flat().unit_or(V3::FORWARD);
         let tilt = Quat::from_axis_angle(V3::UP.cross(level), deg(14.0) * near);
@@ -129,6 +145,7 @@ impl Low {
         if b.stage != Stage::Fly {
             return self.photographs.pass_time(b, dt, frame, career);
         }
+        self.hay += if b.blown { dt } else { 0.0 };
         let jet: &JetFrame = &frame.player;
         let (soon, near) = self.photographs.meeting(jet);
         let told = &mut self.told;

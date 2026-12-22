@@ -204,12 +204,19 @@ const HILL: usize = 9;
 
 /// Hay in rows from south to north, a fence round it, and somebody on the hill with a few trees gone from in
 /// front of her.
-const fn farm(hay: &'static str) -> [Visitor; ROWS * LONG + FENCES + HILL] {
+const fn farm(blown: bool) -> [Visitor; ROWS * LONG + FENCES + HILL] {
     let mut all = [clearing(5_150.0, 26_500.0, 60.0); ROWS * LONG + FENCES + HILL];
     let mut n = 0;
     while n < ROWS * LONG {
         let (row, along) = ((n / LONG) as f64, (n % LONG) as f64);
-        all[n] = Visitor { name: hay, at: [FIELD[0] - ACROSS[1] + 7.5 + 15.0 * row, FIELD[1] - ACROSS[0] + 24.0 + 48.0 * along], heading: 0.0, room: 4.0 };
+        let at = [FIELD[0] - ACROSS[1] + 7.5 + 15.0 * row, FIELD[1] - ACROSS[0] + 24.0 + 48.0 * along];
+        all[n] = if blown {
+            // The same mess never lies twice the same way.
+            let (aside, on) = (((n * 37) % 11) as f64 - 5.0, ((n * 53) % 17) as f64 - 8.0);
+            Visitor { name: "windrow_blown", at: [at[0] + 0.8 * aside, at[1] + on], heading: 0.12 * aside + if n % 3 == 0 { std::f64::consts::PI } else { 0.0 }, room: 4.0 }
+        } else {
+            Visitor { name: "windrow", at, heading: 0.0, room: 4.0 }
+        };
         n += 1;
     }
     // Eight stretches up each side, and seven along the top and the bottom.
@@ -242,8 +249,8 @@ const fn farm(hay: &'static str) -> [Visitor; ROWS * LONG + FENCES + HILL] {
     }
     all
 }
-static RAKED: [Visitor; ROWS * LONG + FENCES + HILL] = farm("windrow");
-static BLOWN: [Visitor; ROWS * LONG + FENCES + HILL] = farm("windrow_blown");
+static RAKED: [Visitor; ROWS * LONG + FENCES + HILL] = farm(false);
+static BLOWN: [Visitor; ROWS * LONG + FENCES + HILL] = farm(true);
 
 /// Along the river and at the farm.
 fn river() -> Vec<Lively> {
