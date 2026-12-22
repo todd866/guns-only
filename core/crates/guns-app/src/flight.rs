@@ -7,7 +7,9 @@ use crate::land::Land;
 use crate::runway::{self, Fault, Landing, Rolling, Rollout, Runway, Touchdown};
 use crate::safety::Safety;
 use crate::thumb::{Thumb, ThumbPilot};
-use guns_core::frame::{ApproachFrame, GcasFrame, Leg, Phase, PilotFrame, SortieFrame, Surfaces};
+use crate::wing::join;
+use crate::wing::{Body, Friend, Help, Order, Place, Spot, Wing};
+use guns_core::frame::{ApproachFrame, GcasFrame, Leg, Phase, PilotFrame, SortieFrame, Surfaces, WingPhase};
 use guns_core::math::{self, smoothstep};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, Quat, V3, v3};
@@ -24,6 +26,8 @@ pub enum Intent {
     Lean(Lean),
     /// One thumb: the jet flies to where it points.
     Ring(Ring),
+    /// Nobody's hands: a friend, flown by [`crate::wing`].
+    Stick(Stick),
 }
 
 pub struct Flight {
@@ -44,6 +48,13 @@ pub struct Flight {
     circuit: Circuit,
     runway: Option<Runway>,
     events: Vec<Event>,
+    /// Everyone else in the air.
+    pub wing: Wing,
+    /// How far help has taken over from hands that have let go, beside a leader: 0..1.
+    settling: f64,
+    /// Seconds after the leader to break for the runway, when that is what the flight is doing.
+    break_after: Option<f64>,
+    hold: join::Hold,
     /// Where the pilot is looking, for the picture only: see [`Surfaces::head`].
     pub head: [f32; 2],
     /// How damp the air is, 0 an ordinary day .. 1 an autumn evening over a river, when a pull of a few G
@@ -72,6 +83,8 @@ pub enum Begin {
     Runway,
     Overhead,
     StraightIn,
+    /// In the air, with somebody ahead to catch up and fly beside.
+    Join,
 }
 
 impl Flight {
@@ -86,7 +99,20 @@ impl Flight {
             Begin::Runway => Flight::lined_up(law, runway),
             Begin::Overhead => Flight::on_initial(law, runway),
             Begin::StraightIn => Flight::on_final(law, runway),
+            Begin::Join => Flight::behind_a_leader(law),
         }
+    }
+
+    /// A mile behind a leader and a little to one side, who flies to be caught.
+    pub fn behind_a_leader(law: Handling) -> Flight {
+        let (pos, ahead) = (v3(START[0], START[1] + 250.0, START[2]), V3::from_heading(deg(START_HEADING), 0.0));
+        let him = Flight::begin(law, pos + ahead * 1_500.0 + V3::UP.cross(ahead) * -180.0, ahead, 300.0 * KT);
+        let mut flight = Flight::begin(law, pos, ahead, 330.0 * KT);
+        let easy = Order::LetCatch { heading: START_HEADING, height: him.jet.pos.y };
+        let orders = vec![easy];
+        flight.wing = Wing::of(vec![Friend::new(LEADER, Body::Flight(Box::new(him)), orders)]);
+        flight.wing.join(LEADER, join::FOLLOW);
+        flight
     }
 
     /// Standing at the beginning of the runway with the engines idling.
@@ -156,10 +182,29 @@ impl Flight {
             events: Vec::new(),
             head: [0.0; 2],
             damp: 0.0,
+            wing: Wing::default(),
+            settling: 0.0,
+            break_after: None,
+            hold: join::Hold::default(),
         }
     }
 
     pub fn step(&mut self, intent: &Intent, land: &dyn Land) {
+        if let Some(after) = self.break_after
+            && self.circuit.leg == Leg::None
+            && self.wing.lead().is_some_and(|l| l.known().breaking(after))
+        {
+            self.break_after = None;
+            self.break_now();
+        }
+        self.advance(intent, land);
+        let flies = self.crashed.is_none() && self.rollout.is_none();
+        if let Some(kind) = self.wing.step(&self.jet, flies, land) {
+            self.tell(kind);
+        }
+    }
+
+    fn advance(&mut self, intent: &Intent, land: &dyn Land) {
         self.events.clear();
         self.tick += 1;
         if let Some(t) = &mut self.crashed {
@@ -181,6 +226,9 @@ impl Flight {
             self.work_the_gear();
         }
         let mut stick = self.wish(intent);
+        if self.rollout.is_none() && self.circuit.leg == Leg::None {
+            stick = self.keep_place(intent, stick);
+        }
         if let (Some(rollout), Some(runway)) = (&mut self.rollout, &self.runway) {
             let lever = match stick.power {
                 Power::Lever(x) => x,
@@ -243,7 +291,11 @@ impl Flight {
         let height = runway::wheels_over(&self.jet, runway.threshold.y);
         match self.circuit.leg {
             Leg::Away if height > circuit::CLEAR && self.jet.vel.y > 1.0 => self.jet.gear.down = false,
-            Leg::Downwind if runway.place(self.jet.pos).along < runway::AIM && self.jet.cas() < circuit::GEAR_LIMIT => {
+            // Abeam the place to land, or later if he was too fast until now.
+            Leg::Downwind | Leg::Base | Leg::Final
+                if self.jet.cas() < circuit::GEAR_LIMIT
+                    && (self.circuit.leg != Leg::Downwind || runway.place(self.jet.pos).along < runway::AIM) =>
+            {
                 self.jet.gear.down = true;
             }
             _ => {}
@@ -278,6 +330,7 @@ impl Flight {
                 let level = 1.0 / math::cos(self.jet.lift_bank()).max(0.6);
                 Stick { g: Some(level + if c.pitch > 0.0 { 2.0 } else { 1.0 } * c.pitch), roll: 0.4 * c.roll, ..stick }
             }
+            Intent::Stick(stick) => *stick,
             Intent::Lean(want) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet),
             Intent::Ring(ring) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).follow(ring, &self.jet),
             // On the ground a thumb steers, and holds the nose up by sliding down the pad as in flight. After a
@@ -312,6 +365,57 @@ impl Flight {
         }
     }
 
+    /// Beside a leader, help holds the player's place for him whenever his hands are off, and looks after the
+    /// power. Hands that move the stick have it at once.
+    fn keep_place(&mut self, intent: &Intent, stick: Stick) -> Stick {
+        let near = matches!(self.wing.facts().phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot);
+        let Some((lead, (_, place))) = self.wing.lead().map(Friend::spot).zip(self.wing.with).filter(|_| near) else {
+            self.settling = 0.0;
+            return stick;
+        };
+        // Who is flying, how eager he is, and where he would rather be.
+        let (helped, off, haste, place) = match intent {
+            Intent::Hands(c) => (c.power_free, c.pitch.abs() + c.roll.abs() < 0.03, join::GENTLE, place),
+            Intent::Lean(l) => {
+                let haste = if l.power > 0.5 { join::BRISK } else if l.power < -0.5 { 0.0 } else { join::GENTLE };
+                (true, l.right.abs() + l.pull.abs() < 0.03, haste, place)
+            }
+            // A thumb moves the place itself, and never in under the leader.
+            Intent::Thumb(t) if t.touching => {
+                let out = (place.right + 16.0 * t.x) * place.right.signum();
+                let right = out.max(place.right.abs().min(join::FINGERTIP.right)) * place.right.signum();
+                (true, true, join::BRISK, Place { right, up: place.up - 9.0 * t.y, ..place })
+            }
+            // A ring says where to go, and is taken at its word unless the place is too close for that.
+            Intent::Ring(_) => (true, true, join::GENTLE, place),
+            Intent::Thumb(_) => (true, true, join::BRISK, place),
+            Intent::Stick(_) => return stick,
+        };
+        if !helped {
+            self.settling = 0.0;
+            return stick;
+        }
+        let acc = join::toward(&Spot::of(&self.jet), &lead, &place, haste);
+        let power = self.hold.stick(&self.jet, acc, 5.0).power;
+        let facts = self.wing.facts();
+        let passing = facts.phase == WingPhase::Overshot || join::too_fast(facts.distance, facts.closing);
+        let all = self.wing.help == Help::All;
+        if self.wing.help == Help::None || !all && !passing {
+            self.settling = 0.0;
+            return stick;
+        }
+        // In a close place it takes hold at once. Following, only when somebody has let go for a while and
+        // seems not to know what to do; and never against a ring, which says where to go for ever.
+        let points = matches!(intent, Intent::Ring(_)) && place.loose();
+        let wait = if place.loose() { -3.0 } else { 0.0 };
+        self.settling = if off && all && !points { (self.settling.max(wait) + DT / 0.8).min(1.0) } else { wait };
+        if self.settling <= 0.0 {
+            Stick { power, ..stick }
+        } else {
+            Stick { power, ..join::Hold::default().stick(&self.jet, acc * self.settling, 5.0) }
+        }
+    }
+
     fn meet_the_ground(&mut self, land: &dyn Land) {
         let ground = land.height(self.jet.pos.x, self.jet.pos.z);
         let wheels = self.jet.gear_locked();
@@ -338,6 +442,23 @@ impl Flight {
                 self.crash(judged.and_then(|t| t.fault).or(missed));
             }
         }
+    }
+
+    pub fn leg(&self) -> Leg {
+        self.circuit.leg
+    }
+    pub fn flaring(&self) -> bool {
+        self.approach.flare
+    }
+
+    /// Turn for home now, over the runway, whatever the usual place is.
+    pub fn break_now(&mut self) {
+        self.circuit.leg = Leg::Break;
+    }
+
+    /// Come home beside the leader and break this many seconds after he does.
+    pub fn follow_home(&mut self, after: f64) {
+        self.break_after = Some(after);
     }
 
     /// Head for the start of the circuit, from anywhere. The player still flies, along the marks.
@@ -373,12 +494,14 @@ impl Flight {
             approach: ApproachFrame { grade: self.rollout.and_then(|_| self.landing()).map(|l| l.grade), ..self.approach },
             gcas: GcasFrame { time_to_go: None, flying: self.safety.flying.is_some() },
             sortie: SortieFrame { phase: Phase::Between, elapsed: self.tick as f64 * DT, ..Default::default() },
+            others: self.wing.frames(land),
+            wing: self.wing.facts(),
             events: self.events.clone(),
             ..Default::default()
         }
     }
 
-    fn jet_frame(&self, land: &dyn Land) -> JetFrame {
+    pub fn jet_frame(&self, land: &dyn Land) -> JetFrame {
         let jet = &self.jet;
         let (alpha, density) = (jet.alpha(), jet.air().density);
         let roll = match self.command.roll {
@@ -428,6 +551,7 @@ impl Flight {
 }
 
 const PLAYER: JetId = JetId(1);
+const LEADER: JetId = JetId(2);
 
 /// Power is 0 idle, 1 dry, 2 full afterburner for everyone but the engine, which keeps the browser
 /// game's scale.

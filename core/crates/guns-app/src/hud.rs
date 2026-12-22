@@ -6,6 +6,7 @@ use crate::career::Career;
 use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
 use crate::flight::Begin;
 use crate::mission::page;
+use crate::wing::marks;
 use crate::menu::{Choice, Menu, Page};
 use crate::runway::{Fault, GLIDE, Landing, Runway, Touchdown};
 use crate::settings::Settings;
@@ -114,10 +115,11 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             simple_attitude(&mut o, s, ink);
         }
         numbers(&mut o, s, ink);
-        if s.mission.is_none() && s.sees(Item::Runway) && !s.learn.no_runway {
+        if s.mission.is_none() && s.sees(Item::Runway) && !s.learn.no_runway && (s.frame.wing.lead.is_none() || s.frame.approach.leg != Leg::None) {
             runway(&mut o, s, ink);
         }
         marks(&mut o, s);
+        marks::draw(&mut o, s, ink);
         o.shade_since(from, EDGE);
         if let Some(m) = s.mission.as_ref().filter(|_| s.menu.page == Page::Flying) {
             page::flying(&mut o, m);
@@ -235,7 +237,7 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
 }
 
 /// Where a place in the world shows on the screen, if it is ahead.
-fn shows_at(s: &Shown, wide: f32, place: V3) -> Option<[f32; 2]> {
+pub(crate) fn shows_at(s: &Shown, wide: f32, place: V3) -> Option<[f32; 2]> {
     let (x, y) = s.camera.project(wide as f64 / HEIGHT as f64, place)?;
     Some([(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT])
 }
@@ -253,7 +255,11 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     let centre = o.width * 0.5;
     // Beside the glass in the cockpit, out of the jet's way behind it.
     let (aside, y) = if s.view == View::Cockpit { (430.0, MIDDLE + 12.0) } else { (centre - SAFE - 130.0, HEIGHT - 120.0) };
-    let (left, right) = (centre - aside, centre + aside - 60.0);
+    // They belong to the glass, and go with it when the pilot looks a little to one side.
+    let nose = shows_at(s, o.width, s.camera.eye + jet.att.forward() * 1_000.0).map_or(centre, |p| p[0]);
+    let glass = if s.view == View::Cockpit && (nose - centre).abs() < 700.0 { nose } else { centre };
+    let left = (glass - aside).max(SAFE + 130.0);
+    let right = (glass + aside).min(o.width - SAFE - 40.0) - 60.0;
     let metric = s.settings.comfort.metric;
     let small = 22.0;
     // The first time a number is there it says what it counts, once, in both sorts of units.
@@ -512,7 +518,7 @@ fn runway(o: &mut Overlay, s: &Shown, ink: Ink) {
 
 const CUE_REACH: f32 = 220.0;
 
-fn diamond(o: &mut Overlay, [x, y]: [f32; 2], r: f32) {
+pub(crate) fn diamond(o: &mut Overlay, [x, y]: [f32; 2], r: f32) {
     let points = [[x - r, y], [x, y - r], [x + r, y], [x, y + r]];
     for i in 0..4 {
         o.line(points[i], points[(i + 1) % 4], 2.2, GREEN);
@@ -548,7 +554,7 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         return warn("TOO FAST FOR THE GEAR");
     }
     match a.leg {
-        Leg::None => None,
+        Leg::None => marks::advice(s),
         Leg::LineUp => say(per("HOLD RT FOR POWER", "CLICK THE TOP FOR POWER", "HOLD W FOR POWER")),
         Leg::Roll => Some((format!("ROTATE AT {:.0}", to_kt(s.rotate)), GREEN)),
         Leg::Rotate => say(per("PULL BACK GENTLY", "SLIDE DOWN TO LIFT OFF", "HOLD DOWN TO LIFT OFF")),
@@ -650,6 +656,7 @@ fn pause(o: &mut Overlay, s: &Shown) {
                     Begin::Overhead if s.learn.learner => "LEARNING TO LAND",
                     Begin::Overhead => "OVERHEAD BREAK",
                     Begin::StraightIn => "STRAIGHT IN",
+                    Begin::Join => "BEHIND A LEADER",
                 }
             ),
             Choice::Comfort => "HELP AND BUTTONS".into(),

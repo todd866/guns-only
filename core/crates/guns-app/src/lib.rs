@@ -32,6 +32,7 @@ mod sound;
 pub mod teach;
 pub mod thumb;
 mod timing;
+pub mod wing;
 
 pub use app::{App, Exposing, Feedback, SKY, weather};
 pub use guns_audio;

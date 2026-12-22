@@ -8,7 +8,7 @@
 use crate::flight::{Intent, throttle_rate};
 use crate::help::{Lean, Ring, Slide};
 use crate::thumb::{SPEED_RANGE, SPEED_START, SPEED_STEP, Thumb};
-use guns_core::frame::Leg;
+use guns_core::frame::{Leg, WingPhase};
 use guns_core::math::{approach, sq};
 use guns_core::units::deg;
 use guns_core::{Controls, Device, DeviceInput, Frame, JetFrame, button, key};
@@ -25,6 +25,9 @@ pub enum Order {
     Gear,
     Card,
     Timing,
+    /// Nearer to the leader, and further from him.
+    Closer,
+    Looser,
 }
 
 /// Where the player is looking, from straight ahead: right and up, radians.
@@ -254,12 +257,17 @@ impl Hands {
     fn remote(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
         self.look.turn((0.0, 0.0), dt);
         let steps = (input.pressed & button::UP != 0) as i32 - (input.pressed & button::DOWN != 0) as i32;
-        self.speed = (self.speed + steps as f64 * SPEED_STEP).clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+        if !beside(frame) {
+            self.speed = (self.speed + steps as f64 * SPEED_STEP).clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+        }
         self.go = frame.player.on_ground && (self.go && steps >= 0 || steps > 0);
         let touching = input.touching != 0;
         let (x, y) = self.thumb.update(touching, input.touch);
         let intent = Thumb { touching, x: soften(x), y: soften(y), speed: self.speed, go: self.go };
-        let orders = [(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView), (button::CLICK, Order::Again)];
+        let mut orders = vec![(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView), (button::CLICK, Order::Again)];
+        if beside(frame) {
+            orders.extend([(button::UP, Order::Closer), (button::DOWN, Order::Looser)]);
+        }
         (Intent::Thumb(intent), pressed(input.pressed, &orders))
     }
 
@@ -269,6 +277,7 @@ impl Hands {
         // The parts of the circuit with a speed of their own to fly.
         let has_speed =
             matches!(frame.approach.leg, Leg::Home | Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base | Leg::Final);
+        let has_speed = has_speed || beside(frame);
         if !self.help || !has_speed && !jet.on_ground {
             self.power.free = false;
         } else if by != 0.0 {
@@ -283,6 +292,11 @@ impl Hands {
         }
         self.throttle = (self.throttle + by * throttle_rate(jet.cas, self.throttle) * dt).clamp(0.0, 2.0);
     }
+}
+
+/// Near enough to a leader that the speed to fly is his.
+fn beside(frame: &Frame) -> bool {
+    matches!(frame.wing.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot)
 }
 
 fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {

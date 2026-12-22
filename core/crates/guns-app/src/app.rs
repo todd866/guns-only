@@ -7,7 +7,7 @@ use crate::clock::Clock;
 use crate::comfort::{Desk, Moving, Reach, Row};
 use crate::demo::Demo;
 use crate::flight::{Begin, Flight, Intent};
-use crate::hands::{Gate, Hands, Order};
+use crate::hands::{Gate, Hands, Order, Look};
 use crate::help::Ring;
 use crate::hud::{self, Card, Learn, Shown};
 use crate::land::Land;
@@ -24,6 +24,7 @@ use crate::teach::school::School;
 use crate::teach::{Caption, Known, Skill};
 use crate::timing::{Cost, Timing};
 use guns_audio::{Cue, Heard};
+use crate::wing;
 use guns_core::frame::HEAD;
 use guns_core::units::{KT, deg};
 use guns_core::{Device, DeviceInput, EventKind, Frame, V3, math, v3};
@@ -138,6 +139,8 @@ pub struct App {
     /// Where a flight begins, and where this one did. They differ while the player is choosing.
     begin: Begin,
     begun: Begin,
+    /// How far round the pilot is looking of his own accord, at whoever he is flying beside.
+    glance: f64,
     /// Shake of the last touchdown, dying away: 1 is a firm one.
     thump: f64,
     note: Option<(&'static str, f64)>,
@@ -201,6 +204,7 @@ impl App {
             sound: Sound::default(),
             begin: Begin::Air,
             begun: Begin::Air,
+            glance: 0.0,
             thump: 0.0,
             note: None,
             timing: Timing::default(),
@@ -369,6 +373,8 @@ impl App {
                 self.shown.others.extend(life.taxiing(self.shown.time));
             }
             self.chase.follow(&self.shown.player, step.elapsed);
+            let glance = if self.settings.help && self.hands.look == Look::default() { wing::glance(&self.shown) } else { 0.0 };
+            self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() {
                 self.school.think(&self.now, self.land.as_ref(), step.elapsed);
@@ -781,6 +787,7 @@ impl App {
                 self.flight.jet.gear.down = down;
                 self.say(if down { "GEAR DOWN" } else { "GEAR UP" });
             }
+            Order::Closer | Order::Looser => self.flight.wing.close_up(order == Order::Closer),
             Order::Card => self.turn_card(Card::Controls),
             Order::Timing => {
                 self.settings.timing = !self.settings.timing;
@@ -821,7 +828,8 @@ impl App {
                     Begin::Air => Begin::Runway,
                     Begin::Runway => Begin::Overhead,
                     Begin::Overhead => Begin::StraightIn,
-                    Begin::StraightIn => Begin::Air,
+                    Begin::StraightIn => Begin::Join,
+                    Begin::Join => Begin::Air,
                 }
             }
             Choice::Begin => {
@@ -971,6 +979,29 @@ impl App {
         self.listen(false);
     }
 
+    /// Begin a flight there now, whatever is going on.
+    pub fn start(&mut self, begin: Begin) {
+        (self.run, self.waiting, self.menu.mission) = (None, None, false);
+        self.touched = true;
+        (self.begin, self.menu.page) = (begin, Page::Flying);
+        self.restart();
+    }
+
+    /// Have whoever the player is flying beside go round in a turn, at this bank in degrees.
+    pub fn lead_turns(&mut self, bank: f64) {
+        if let Some((id, _)) = self.flight.wing.with {
+            let knots = self.flight.jet.cas() / KT;
+            self.flight.wing.order(id, wing::Order::Turn { bank, knots });
+        }
+    }
+
+    /// So many others in the sky ahead, stacked in layers a thousand feet apart, all going round the same way.
+    pub fn fill_the_sky(&mut self, many: u32) {
+        let jet = &self.flight.jet;
+        let ahead = jet.vel.flat().unit_or(V3::FORWARD);
+        self.flight.wing.friends.extend(wing::stack(many, jet.pos + ahead * 5_000.0, 100));
+    }
+
     fn restart(&mut self) {
         if let Some(life) = &mut self.life {
             life.restart();
@@ -1109,7 +1140,8 @@ impl App {
     }
 
     fn camera_from(&self, view: View) -> (Camera, Seat) {
-        camera(view, &self.shown.player, &self.chase, self.hands.look)
+        let look = self.hands.look;
+        camera(view, &self.shown.player, &self.chase, Look { right: look.right + self.glance, ..look })
     }
 
     /// One scene from each place the player can sit, to be drawn once while loading.
