@@ -80,7 +80,7 @@ fn lit(p: V3, color: [f64; 3], radius: f64) -> LampUniforms {
     LampUniforms { at: [p.x as f32, p.y as f32, p.z as f32, radius as f32], color: [r, g, b, 0.0] }
 }
 
-/// Radius a strong light seems to have from here, metres: the eye makes a disc of it, about a twentieth of a
+/// Radius a strong light seems to have from here, metres: the eye makes a disc of it, about a tenth of a
 /// degree across, until haze has the better of it some miles off.
 fn carries(p: V3) -> f64 {
     (p.length() * 0.000_8).clamp(0.03, 2.4)

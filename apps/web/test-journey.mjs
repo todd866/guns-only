@@ -5,25 +5,26 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { IPHONE, touching, lines } from "./test-phone.mjs";
+import { GO, IPHONE, touching, lines } from "./test-phone.mjs";
 
 const AIR = 1, MENU = 2, PICTURE = 3;
 const FLYING = 0, PRINT = 2;
 const INITIAL = 6, LINE_UP = 1;
 // The menu, and the page of everything there is to fly.
-const CHOICES = 10, ELSE = 2, FLIGHTS = 7, ABOUT = 1, LAND = 3;
+const CHOICES = 10, ELSE = 2, FLIGHTS = GO.length, ABOUT = GO.indexOf("about"), LAND = GO.indexOf("land");
 const SAVED = "guns-only-flight";
 
 /** The visits: a computer, and a phone held both ways. */
 const VISITS = {
-  desk: { size: { width: 640, height: 360 }, photograph: [640, 360] },
+  // Keys and a wide window, drawn at a phone's detail: a computer's takes twenty seconds a picture in software.
+  desk: { size: { width: 480, height: 270 }, photograph: [480, 270], light: true },
   upright: { size: { width: 390, height: 844 }, insets: { left: 0, right: 0, top: 47, bottom: 34 }, photograph: [390, 260] },
   lying: { size: { width: 844, height: 390 }, insets: { left: 47, right: 47, top: 0, bottom: 21 }, photograph: [844, 390] },
 };
 
 export async function visitForTheFirstTime(browser, address, out, watch, kind) {
-  const { size, insets, photograph } = VISITS[kind], phone = !!insets;
-  const context = await browser.newContext({ viewport: size, acceptDownloads: true, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
+  const { size, insets, photograph, light } = VISITS[kind], phone = !!insets;
+  const context = await browser.newContext({ viewport: size, acceptDownloads: true, ...light && { userAgent: IPHONE }, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
   const page = await context.newPage();
   const { heard, well } = watch(page);
   const hands = phone ? await fingers(context, page, size, insets) : keys(page);
@@ -64,7 +65,7 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   // The land comes when the first flight is over, as it would for somebody a long way from the server.
   let bringLand;
   const wanted = new Promise(go => { bringLand = go; });
-  await page.route("**/data/world-*", async route => { await wanted; await route.continue(); });
+  await page.route(/\/data\/(draft|world|roads|towns)/, async route => { await wanted; await route.continue(); });
 
   await page.goto(`${address}/`);
   await heard("page: flying", 400);
@@ -174,7 +175,7 @@ export async function goToAlaska(browser, address, out, watch, kind) {
   await page.screenshot({ path: join(out, `alaska-${kind}-1-menu.png`), timeout: 900_000 });
   // Take off, runway 24.
   // The page goes away under the last press.
-  await afresh(() => hands.choose(1, 8).catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
+  await afresh(() => hands.choose(3, 10).catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
   assert(over(2) && !over(1), "it goes to Alaska");
   assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^over alaska-off-24$/m);
   const leg = () => page.evaluate(() => window.game.state()[5]);

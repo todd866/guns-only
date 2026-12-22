@@ -52,10 +52,51 @@ pub fn runways(map: &'static Map) -> &'static [Runway] {
     })
 }
 
-/// The lines of the second country's field have yet to be laid out.
+/// The way from the ramp to home's runway and back.
 fn ways(map: &'static Map) -> Option<Ways> {
-    static WAYS: OnceLock<Ways> = OnceLock::new();
-    (*map == maps::CANYON).then(|| WAYS.get_or_init(|| home_ways(&map.home().into())).clone())
+    static WAYS: OnceLock<[Ways; 2]> = OnceLock::new();
+    let [valley, north] = WAYS.get_or_init(|| [home_ways(&maps::CANYON.home().into()), elmendorf_ways(&maps::ALASKA.home().into())]);
+    [(&maps::CANYON, valley), (&maps::ALASKA, north)].into_iter().find(|(m, _)| *m == map).map(|(_, ways)| ways.clone())
+}
+
+/// Along the public map's taxiways, for runway 06: out from a ramp south of its beginning, and back from its far
+/// end across the closed runway and past the long apron.
+fn elmendorf_ways(runway: &Runway) -> Ways {
+    let on_runway = |along: f64| {
+        let p = runway.point(along, 0.0);
+        [p.x, p.z]
+    };
+    let out = [
+        [-36_492.0, -6_800.0],
+        [-36_479.0, -6_642.0],
+        [-36_563.0, -6_680.0],
+        [-36_952.0, -6_809.0],
+        [-37_067.0, -6_851.0],
+        [-37_184.0, -6_869.0],
+        [-37_212.0, -6_851.0],
+        [-37_239.0, -6_700.0],
+        [-37_225.0, -6_645.0],
+        on_runway(110.0),
+        on_runway(260.0),
+    ];
+    let back = [
+        on_runway(100.0),
+        on_runway(2_960.0),
+        [-34_284.0, -6_172.0],
+        [-34_248.0, -6_348.0],
+        [-34_262.0, -6_385.0],
+        [-34_520.0, -6_427.0],
+        [-34_542.0, -6_434.0],
+        [-34_635.0, -6_434.0],
+        [-34_707.0, -6_424.0],
+        [-34_792.0, -6_417.0],
+        [-35_442.0, -6_411.0],
+        [-36_235.0, -6_542.0],
+        [-36_305.0, -6_566.0],
+        [-36_479.0, -6_642.0],
+        [-36_492.0, -6_800.0],
+    ];
+    Ways { out: Arc::new(Path::new(&out, 0.0)), back: Arc::new(Path::new(&back, 2_860.0)) }
 }
 
 /// The yellow lines of the first airfield, which pavement.wgsl paints: a taxiway beside the runway, 120 m to

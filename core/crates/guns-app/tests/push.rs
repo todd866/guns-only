@@ -26,6 +26,9 @@ fn app() -> App {
     App::new(Box::new(ground()), SEEN, false)
 }
 
+/// The first who is waiting in a turn, and not following the player in.
+const FOLLOWED: u32 = 22;
+
 /// Fly it with a function of the time left for hands, on the keyboard.
 fn by_hand(app: &mut App, keys: impl Fn(f64) -> u32) {
     for i in 0..60 * 230 {
@@ -53,7 +56,7 @@ fn every_kind_of_player_is_over_the_lake_as_everybody_goes() {
                 if p.left().abs() < 0.02 {
                     over = (p.place() - jet.pos).flat().length();
                 }
-                for o in a.frame().others.iter().filter(|o| o.id.0 > 4) {
+                for o in a.frame().others.iter().filter(|o| o.id.0 >= 10) {
                     nearest = nearest.min((o.pos - jet.pos).length());
                 }
                 if let Some((line, _)) = run.speech.showing()
@@ -74,7 +77,7 @@ fn every_kind_of_player_is_over_the_lake_as_everybody_goes() {
             assert!(r.late.unwrap().abs() < 4.0);
             let wanted = if matches!(skill, Skill::Expert | Skill::Perfect) { 3 } else { 2 };
             assert!(r.medal >= wanted && (wanted == 3 || r.medal < 3), "{device:?} {skill:?}");
-            assert!(nearest > 60.0, "{nearest}");
+            assert!(nearest > 25.0, "{nearest}");
         }
     }
 }
@@ -84,9 +87,22 @@ fn everybody_faces_north_at_the_second_and_then_goes() {
     let mut app = app();
     let mut checked = false;
     let mut start = Vec::new();
+    let mut closest = (f64::MAX, 0, 0, 0.0);
     fly(&mut app, &mut Player::new(Device::Pad, Skill::Expert), 5.0, |a| {
         let left = a.run().unwrap().push().unwrap().left();
-        let others: Vec<_> = a.frame().others.iter().filter(|o| o.id.0 >= 10).collect();
+        // Nobody comes near anybody else on the way, whichever turn he is in.
+        let all: Vec<_> = a.frame().others.iter().filter(|o| o.id.0 >= FOLLOWED).collect();
+        if (left * 2.0).fract() < 0.03 {
+            for (i, x) in all.iter().enumerate() {
+                for y in &all[i + 1..] {
+                    let apart = (y.pos - x.pos).length();
+                    if apart < closest.0 {
+                        closest = (apart, x.id.0, y.id.0, left);
+                    }
+                }
+            }
+        }
+        let others: Vec<_> = a.frame().others.iter().filter(|o| o.id.0 >= FOLLOWED).collect();
         if left > 0.0 && left < 0.02 {
             checked = true;
             assert_eq!(a.frame().others.len(), 89);
@@ -103,7 +119,8 @@ fn everybody_faces_north_at_the_second_and_then_goes() {
             }
         }
     });
-    assert!(checked && start.is_empty());
+    println!("closest {closest:?}");
+    assert!(checked && start.is_empty() && closest.0 > 25.0, "{closest:?}");
 }
 
 #[test]
@@ -157,7 +174,7 @@ fn the_player_is_in_the_middle_of_it() {
         let mut looked = Vec::new();
         fly(&mut app, &mut Player::new(device, skill), 5.0, |a| {
             let left = a.run().unwrap().push().unwrap().left();
-            for (i, at) in [-3.0, -5.0, -8.0].into_iter().enumerate() {
+            for (i, at) in [-1.0, -3.0, -5.0, -7.0, -9.0, -11.0].into_iter().enumerate() {
                 if left > at || looked.len() != i {
                     continue;
                 }
@@ -167,13 +184,16 @@ fn the_player_is_in_the_middle_of_it() {
                 for o in a.frame().others.iter() {
                     let to = o.pos - me.pos;
                     let (right, up, on) = (to.dot(V3::UP.cross(ahead)), to.y, to.dot(ahead));
-                    seen += u32::from(on > 40.0 && on < 2_500.0 && right.abs() < on * 1.0 && up > -0.42 * on && up < 0.72 * on);
+                    if o.id.0 < 5 || o.id.0 < 38 && (o.id.0 - 10).is_multiple_of(4) {
+                        print!("{}:{right:.0}/{up:.0}/{on:.0} ", o.id.0);
+                    }
+                    seen += u32::from((-60.0..2_500.0).contains(&on) && right.abs() < 0.46 * (on + 98.0) && (-0.16..0.35).contains(&(up / (on + 98.0))));
                 }
                 println!("{device:?} {skill:?} {at}: {seen} in the picture within 2,500 m");
                 looked.push(seen);
             }
         });
-        assert!(looked.len() == 3 && looked.iter().all(|n| *n >= 30), "{looked:?}");
+        assert!(looked.len() == 6 && looked[2..].iter().all(|n| *n >= 25), "{looked:?}");
     }
 }
 

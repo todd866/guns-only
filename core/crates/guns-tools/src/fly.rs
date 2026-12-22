@@ -207,6 +207,10 @@ pub fn wing(args: &[String]) {
                 frames(app, 1, slide(0.0));
                 stage.draw(&app.scene());
             }
+            // His light flashes, and is to be seen doing it.
+            while (app.scene().time + f64::from(app.frame().others[0].id.0) * 0.41).rem_euclid(1.33) > 0.08 {
+                frames(app, 1, slide(0.0));
+            }
             keep(&mut stage, app, size, format!("{folder}/{name}-{view}.png"));
             frames(app, 1, press(button::PLAY_PAUSE));
         }

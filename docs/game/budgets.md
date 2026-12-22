@@ -8,8 +8,9 @@ A stranger waits for the download and feels every slow frame. Both are part of t
 
 | Files | At most | Why |
 |---|---|---|
-| `core/assets` | 60 MB | the whole game's data as it is stored; about 43 MB in December 2026 |
-| `core/assets/world` | 32 MB | the land, which is nearly all of the first wait |
+| `core/assets` | 80 MB | the whole game's data as it is stored; raised from 60 on 22 December 2026 because there are two maps, of which a player waits for one at a time |
+| `core/assets/world/world.*` | 32 MB | the first land, which is nearly all of the first wait |
+| `core/assets/world/alaska.*` | 32 MB | the second, the same |
 | `core/assets/models` | 22 MB | one jet and one cockpit take 16 |
 | `apps/web` | 0.2 MB | the page is a shell and holds no game |
 

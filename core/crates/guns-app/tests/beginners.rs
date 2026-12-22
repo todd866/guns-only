@@ -494,6 +494,18 @@ fn whoever_flies_already_says_so_in_one_press() {
     }
 }
 
+/// The keys that are lit on the drawing.
+fn as_drawn(app: &App) -> u32 {
+    match app.caption().control {
+        Some(Move::Fly([x, y])) => {
+            [(x > 0.3, key::RIGHT), (x < -0.3, key::LEFT), (y > 0.3, key::DOWN), (y < -0.3, key::UP)].iter().filter(|k| k.0).fold(0, |all, k| all | k.1)
+        }
+        Some(Move::Power(_)) => key::W,
+        Some(Move::Look(_)) => key::L,
+        _ => 0,
+    }
+}
+
 /// A slow picture after a quick one is ordinary on a busy machine. It once had everything asked for twice.
 #[test]
 fn uneven_pictures_ask_for_each_thing_once() {
@@ -501,14 +513,7 @@ fn uneven_pictures_ask_for_each_thing_once() {
     let (mut time, mut last, mut said) = (0.0, String::new(), Vec::new());
     for i in 0..12_000 {
         time += if i % 2 == 0 { 0.004 } else { 0.05 };
-        let keys = match app.caption().control {
-            Some(Move::Fly([x, y])) => {
-                [(x > 0.3, key::RIGHT), (x < -0.3, key::LEFT), (y > 0.3, key::DOWN), (y < -0.3, key::UP)].iter().filter(|k| k.0).fold(0, |all, k| all | k.1)
-            }
-            Some(Move::Power(_)) => key::W,
-            Some(Move::Look(_)) => key::L,
-            _ => 0,
-        };
+        let keys = as_drawn(&app);
         app.advance(time, &DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() });
         let now = app.caption().line.map(|l| l.text).unwrap_or_default();
         if now != last && !now.is_empty() {
@@ -524,4 +529,30 @@ fn uneven_pictures_ask_for_each_thing_once() {
     once.sort();
     once.dedup();
     assert_eq!(once.len(), said.len(), "{said:?}");
+}
+
+/// On the web page a draft of the land comes under the first flight, and then all of it. Whenever they come the
+/// lesson goes on from where it was, and is flown to its end.
+#[test]
+fn land_may_come_at_any_moment_of_the_first_flight() {
+    for draft in [2.0, 20.0, 50.0, 80.0, 110.0, 150.0] {
+        // By the time of the gorge there is at least a draft of it.
+        let first: Box<dyn guns_app::Land> = if draft > 90.0 { Box::new(LAND.clone()) } else { Box::new(Plain) };
+        let mut app = App::new(first, b"", false);
+        let (mut time, mut came) = (0.0, 0);
+        while app.first_flight() && time < 600.0 {
+            time += 1.0 / 30.0;
+            if came < 2 && time > [draft, draft + 8.0][came] {
+                came += 1;
+                let before = (app.lesson(), app.frame().player.pos);
+                app.land_arrives(Box::new(LAND.clone()));
+                assert_eq!(app.lesson(), before.0, "at {time:.0}");
+                assert!((app.frame().player.pos - before.1).flat().length() < 1.0, "at {time:.0} it is somewhere else");
+            }
+            let keys = as_drawn(&app);
+            app.advance(time, &DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() });
+            assert!(app.frame().player.agl > 15.0, "at {time:.0}, with land at {draft:.0}");
+        }
+        assert!(!app.first_flight(), "with land at {draft:.0}: {:?}", app.caption());
+    }
 }
