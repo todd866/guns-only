@@ -834,7 +834,7 @@ impl App {
             Go::Land | Go::Break06 | Go::Break24 => Begin::Overhead,
             Go::StraightIn | Go::Palmer => Begin::StraightIn,
             Go::Follow => Begin::Join,
-            Go::Ramp => Begin::Ramp,
+            Go::Ramp | Go::Ramp06 => Begin::Ramp,
             _ => Begin::Air,
         };
         if self.begin != Begin::Air && self.land.runway().is_none() {

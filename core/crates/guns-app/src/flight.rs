@@ -599,7 +599,11 @@ impl Flight {
     /// After a landing, slow enough: off the runway by the way back to the ramp.
     pub fn drive_off(&mut self, land: &dyn Land) {
         let Some(ways) = land.ways().filter(|_| self.rollout.is_some()) else { return };
-        let along = ways.back.nearest([self.jet.pos.x, self.jet.pos.z], None).0;
+        let (along, aside) = ways.back.nearest([self.jet.pos.x, self.jet.pos.z], None);
+        // Not from another runway, nor from the other end of this one.
+        if aside.abs() > 60.0 || math::wrap_pi(self.jet.att.forward().heading() - ways.back.at(along).1).abs() > deg(60.0) {
+            return;
+        }
         self.taxi = Some(Taxi::rolling(ways.back, along, &self.jet));
         self.rollout = None;
     }
