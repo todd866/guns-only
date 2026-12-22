@@ -180,7 +180,7 @@ impl HeloPlay {
             (Job::Winch { .. }, _) if away < 9.0 => {
                 per("HOLD D-PAD DOWN: THE HOOK", "CLICK TO LOWER THE HOOK", "TAP TO LOWER THE HOOK", "HOLD G TO LOWER THE HOOK")
             }
-            (Job::Winch { .. }, _) => "STOP OVER THE ONE IN THE WATER",
+            (Job::Winch { .. }, _) => "STOP OVER THE SWIMMER",
             (_, Stage::Working) => "DOWN: LET IT SETTLE",
             _ if away < 6.0 => per("HOLD LT TO COME DOWN", "CLICK TO LAND", "HOLD - TO COME DOWN", "HOLD S TO COME DOWN"),
             _ => "STOP OVER THE CIRCLE",

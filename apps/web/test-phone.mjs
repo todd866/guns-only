@@ -205,7 +205,10 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await page.waitForTimeout(3000);
   await picture("phone-10-cockpit");
 
-  // The helicopter, whose files come only now. Its buttons go up and down.
+  // The helicopter, whose files come only now, and not before the wait has been seen. Its buttons go up and down.
+  let bringHelicopter, asked = 0;
+  const seen = new Promise(go => { bringHelicopter = go; });
+  await page.route(/\/data\/(heron|ship)_/, async route => { asked++; await seen; await route.continue(); });
   await tap(400, 200);
   await until("the menu once more", s => s.where === MENU);
   await tap(...line(3, 12, [844, 390], EDGES.get(LANDSCAPE), 2));
@@ -215,6 +218,8 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await page.waitForTimeout(500);
   await picture("phone-12-helicopter-wait");
   assert.equal((await state()).where, MENU, "it waits for the files");
+  assert(asked > 0, "and has asked for them");
+  bringHelicopter();
   await heard("the helicopter is here", 300);
   await until("in the helicopter", s => s.where === AIR && s.knots < 120, 300);
   const up = page.getByRole("button", { name: "Up", exact: true });

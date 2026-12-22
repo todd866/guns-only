@@ -117,12 +117,12 @@ function watch(page) {
     }
     assert.fail(`never heard "${text}"`);
   };
-  return { heard, well: () => assert(!bad.length, bad.join("\n")) };
+  return { lines, heard, well: () => assert(!bad.length, bad.join("\n")) };
 }
 
 async function flyTheDemo() {
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
-  const { heard, well } = watch(page);
+  const { lines, heard, well } = watch(page);
   // Listens in where the sound leaves for the speakers.
   await page.addInitScript(() => {
     const connect = AudioNode.prototype.connect;

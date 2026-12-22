@@ -491,7 +491,7 @@ fn waiting(o: &mut Overlay, s: &Shown, wait: Wait) {
         return glass::done(o, g, words, None, back, ink);
     }
     let centre = o.width * 0.5;
-    backdrop(o, centre, 460.0, 680.0, 136.0);
+    backdrop(o, centre, 460.0, 780.0, 136.0);
     o.text(words, [centre, 516.0], Align::Middle, 26.0, ink);
     o.text(back, [centre, 564.0], Align::Middle, 18.0, QUIET);
 }

@@ -122,7 +122,7 @@ pub fn write(o: &mut Overlay, s: &Seen) {
                 o.line([x + side, y - 14.0], [x, y], 3.0, ink);
             }
             let far = if away > 950.0 { format!("{:.1} KM", away / 1000.0) } else { format!("{:.0} M", away) };
-            o.text(&far, [x, y - 38.0], Align::Middle, 17.0, ink);
+            o.text(&far, [x, y - 38.0], Align::Middle, if s.small { 32.0 } else { 17.0 }, ink);
         }
     }
     if s.thumb && aircraft.alive {
