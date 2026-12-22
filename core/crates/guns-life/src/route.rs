@@ -44,6 +44,19 @@ struct Mark {
     /// Seconds and metres since the start.
     time: f64,
     along: f64,
+    /// How much dust wheels raise here.
+    dust: f64,
+}
+
+/// One point of a way as it is laid out: where, how far to the right of the middle to keep, how fast it is
+/// driven, how dusty it is, and its height where that is not the ground's.
+#[derive(Clone, Copy, Debug)]
+pub struct Lay {
+    pub at: [f64; 2],
+    pub side: f64,
+    pub top: f64,
+    pub dust: f64,
+    pub height: Option<f64>,
 }
 
 /// Where a traveller is, and how it moves.
@@ -53,12 +66,15 @@ pub struct Spot {
     pub vel: V3,
     /// Metres since the start of the way.
     pub along: f64,
+    pub dust: f64,
 }
 
 /// A closed way: out along one side and back along the other, or once round.
 #[derive(Clone, Debug)]
 pub struct Route {
     pub surface: Surface,
+    /// Nobody turns round at the end: they leave the way there, and others join it at the start.
+    pub through: bool,
     /// The first again at the end, one period later.
     marks: Vec<Mark>,
     /// A ball that holds all of it.
@@ -162,40 +178,79 @@ impl Route {
         Route::timed(eased(line, 6, true), manner, land)
     }
 
+    /// From one end to the other. The points are to be a few metres apart.
+    pub fn through(mut lay: Vec<Lay>, surface: Surface, manner: &Manner, land: &dyn Country) -> Route {
+        let n = lay.len();
+        for _ in 0..6 {
+            let mut before = lay[0];
+            for k in 1..n - 1 {
+                let (a, b, c) = (before, lay[k], lay[k + 1]);
+                before = b;
+                let mean = |f: &dyn Fn(&Lay) -> f64| (f(&a) + 2.0 * f(&b) + f(&c)) * 0.25;
+                lay[k] = Lay { at: [mean(&|l| l.at[0]), mean(&|l| l.at[1])], side: mean(&|l| l.side), dust: mean(&|l| l.dust), ..b };
+            }
+        }
+        let middle: Line = lay.iter().map(|l| l.at).collect();
+        for (k, l) in lay.iter_mut().enumerate() {
+            let [x, y] = heading(&middle, k);
+            l.at = [l.at[0] + y * l.side, l.at[1] - x * l.side];
+        }
+        Route::laid(&lay, surface, manner, land, false)
+    }
+
     fn timed(line: Line, manner: &Manner, land: &dyn Country) -> Route {
-        let n = line.len();
-        let at = |k: usize| line[k % n];
+        let dust = if manner.surface == Surface::Dirt { 1.0 } else if manner.surface == Surface::Gravel { 0.8 } else { 0.0 };
+        let lay: Vec<Lay> = line.into_iter().map(|at| Lay { at, side: 0.0, top: manner.top, dust, height: None }).collect();
+        Route::laid(&lay, manner.surface, manner, land, true)
+    }
+
+    pub fn laid(lay: &[Lay], surface: Surface, manner: &Manner, land: &dyn Country, ring: bool) -> Route {
+        let n = lay.len();
+        // Past the end of an open way it goes on as it was.
+        let at = |k: isize| lay[if ring { k.rem_euclid(n as isize) as usize } else { k.clamp(0, n as isize - 1) as usize }].at;
         // As fast as each bend allows, then no faster than one can get up to or slow down from.
-        let mut speed: Vec<f64> = (0..n)
+        let mut speed: Vec<f64> = (0..n as isize)
             .map(|k| {
-                let (a, b, c) = (at(k + n - 2), at(k), at(k + 2));
+                let (a, b, c) = (at(k - 2), at(k), at(k + 2));
                 let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
                 let (lu, lv) = (away(a, b).max(1e-6), away(b, c).max(1e-6));
                 let bend = (u[0] * v[1] - u[1] * v[0]).abs() / (lu * lv) * 2.0 / (lu + lv);
-                (manner.corner / bend.max(1e-6)).sqrt().clamp(CRAWL.min(manner.top), manner.top)
+                let top = lay[k as usize].top;
+                (manner.corner / bend.max(1e-6)).sqrt().clamp(CRAWL.min(top), top)
             })
             .collect();
-        for k in 0..2 * n {
+        let rounds = if ring { 2 * n } else { n - 1 };
+        for k in 0..rounds {
             let (a, b) = (k % n, (k + 1) % n);
-            speed[b] = speed[b].min((speed[a] * speed[a] + 2.0 * manner.push * away(line[a], line[b])).sqrt());
+            speed[b] = speed[b].min((speed[a] * speed[a] + 2.0 * manner.push * away(lay[a].at, lay[b].at)).sqrt());
         }
-        for k in (0..2 * n).rev() {
+        for k in (0..rounds).rev() {
             let (a, b) = (k % n, (k + 1) % n);
-            speed[a] = speed[a].min((speed[b] * speed[b] + 2.0 * manner.brake * away(line[a], line[b])).sqrt());
+            speed[a] = speed[a].min((speed[b] * speed[b] + 2.0 * manner.brake * away(lay[a].at, lay[b].at)).sqrt());
         }
         let (mut time, mut along) = (0.0, 0.0);
         let mut marks = Vec::with_capacity(n + 1);
         let (mut low, mut high) = (v3(f64::MAX, f64::MAX, f64::MAX), v3(f64::MIN, f64::MIN, f64::MIN));
-        for k in 0..=n {
-            let [x, z] = at(k);
-            let here = v3(x, land.height(x, z), z);
-            marks.push(Mark { at: here, time, along });
+        for k in 0..if ring { n + 1 } else { n } {
+            let l = &lay[k % n];
+            let [x, z] = l.at;
+            let here = v3(x, l.height.unwrap_or_else(|| land.height(x, z)), z);
+            marks.push(Mark { at: here, time, along, dust: l.dust });
             (low, high) = (v3(low.x.min(here.x), low.y.min(here.y), low.z.min(here.z)), v3(high.x.max(here.x), high.y.max(here.y), high.z.max(here.z)));
-            let step = away(at(k), at(k + 1));
+            let step = away(l.at, at(k as isize + 1));
             along += step;
             time += step / (0.5 * (speed[k % n] + speed[(k + 1) % n]));
         }
-        Route { surface: manner.surface, marks, centre: (low + high) * 0.5, reach: (high - low).length() * 0.5 }
+        Route { surface, through: !ring, marks, centre: (low + high) * 0.5, reach: (high - low).length() * 0.5 }
+    }
+
+    /// How much of something is there, 0..1: on a way that is left at the end, things come and go over its
+    /// first and last stretch.
+    pub fn presence(&self, along: f64) -> f64 {
+        if !self.through {
+            return 1.0;
+        }
+        (along.min(self.round_trip() - along) / 60.0).clamp(0.0, 1.0)
     }
 
     /// Seconds to go round once.
@@ -213,13 +268,18 @@ impl Route {
         let way = b.at - a.at;
         // The way it points turns smoothly from one stretch to the next.
         let n = self.marks.len() - 1;
-        let before = a.at - self.marks[if k == 0 { n - 1 } else { k - 1 }].at;
-        let after = self.marks[if k + 2 > n { 1 } else { k + 2 }].at - b.at;
+        let before = if k > 0 { a.at - self.marks[k - 1].at } else if self.through { way } else { a.at - self.marks[n - 1].at };
+        let after = if k + 2 <= n { self.marks[k + 2].at - b.at } else if self.through { way } else { self.marks[1].at - b.at };
         let unit = |v: V3| v.unit_or(V3::FORWARD);
         let (u, v, w) = (unit(before), unit(way), unit(after));
         let turned = if t < 0.5 { (u + v).lerp(v * 2.0, t * 2.0) } else { (v * 2.0).lerp(v + w, t * 2.0 - 1.0) };
         let speed = way.length() / (b.time - a.time).max(1e-6);
-        Spot { at: a.at + way * t, vel: unit(turned) * speed, along: a.along + (b.along - a.along) * t }
+        Spot { at: a.at + way * t, vel: unit(turned) * speed, along: a.along + (b.along - a.along) * t, dust: a.dust }
+    }
+
+    /// Whether anything on it raises dust.
+    pub fn dusty(&self) -> bool {
+        self.marks.iter().any(|m| m.dust > 0.0)
     }
 
     /// Where a traveller is that set out at zero.
@@ -236,7 +296,7 @@ impl Route {
 
     /// And the place so many metres round, for what is towed.
     pub fn at_distance(&self, along: f64) -> Spot {
-        let d = along.rem_euclid(self.round_trip());
+        let d = if self.through { along.clamp(0.0, self.round_trip()) } else { along.rem_euclid(self.round_trip()) };
         let k = self.marks.partition_point(|m| m.along <= d).clamp(1, self.marks.len() - 1) - 1;
         let (a, b) = (self.marks[k].along, self.marks[k + 1].along);
         self.between(k, ((d - a) / (b - a).max(1e-6)).clamp(0.0, 1.0))
@@ -274,7 +334,7 @@ impl Back<'_> {
         let (a, b) = (&self.route.marks[self.k], &self.route.marks[self.k + 1]);
         let gap = (b.time - a.time).max(1e-6);
         let u = ((t - a.time) / gap).clamp(0.0, 1.0);
-        Spot { at: a.at + (b.at - a.at) * u, vel: (b.at - a.at) * (1.0 / gap), along: a.along + (b.along - a.along) * u }
+        Spot { at: a.at + (b.at - a.at) * u, vel: (b.at - a.at) * (1.0 / gap), along: a.along + (b.along - a.along) * u, dust: a.dust }
     }
 }
 

@@ -37,6 +37,16 @@ pub enum Joint {
     Wing { out: f32, up: f32 },
     /// The outer part, which turns about the elbow as well.
     Tip { out: f32, up: f32, elbow: f32 },
+    /// A leg that swings from the hip, this share of a stride behind the first.
+    Leg { hip: [f32; 3], late: f32 },
+    /// A head and neck that go down from the shoulders.
+    Head { from: [f32; 3] },
+    /// An arm from the shoulder, the right one or the left.
+    Arm { from: [f32; 3], right: bool },
+    /// Washing, below its line.
+    Cloth { line: f32 },
+    /// Turns all the time about the way ahead.
+    Propeller { hub: [f32; 3] },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +79,8 @@ pub struct Solid {
     pub indices: Vec<u32>,
     /// Added to every place.
     pub shift: P,
+    /// What moves the faces, blocks and tubes that follow.
+    pub joint: Option<Joint>,
 }
 
 fn sub(a: P, b: P) -> P {
@@ -91,8 +103,19 @@ impl Solid {
         let s = self.shift;
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let n = normal.map(|v| (v * 127.0) as i8);
+        let joint = if joint == Joint::Fixed { self.joint.unwrap_or(joint) } else { joint };
+        let moved = |p: P| [p[0] + s[0], p[1] + s[1], p[2] + s[2]];
+        let mut late = 0;
         let (pivot, kind) = match joint {
             Joint::Fixed => ([0.0; 3], 0),
+            Joint::Leg { hip, late: share } => {
+                late = byte(share);
+                (moved(hip), 3)
+            }
+            Joint::Head { from } => (moved(from), 4),
+            Joint::Arm { from, right } => (moved(from), if right { 5 } else { 6 }),
+            Joint::Cloth { line } => ([0.0, line + s[1], 0.0], 7),
+            Joint::Propeller { hub } => (moved(hub), 8),
             Joint::Wing { out, up } => ([out, up + s[1], 0.0], 1),
             Joint::Tip { out, up, elbow } => ([out, up + s[1], elbow], 2),
         };
@@ -101,7 +124,7 @@ impl Solid {
             normal: [n[0], n[1], n[2], ink.stuff as i8],
             color: [byte(ink.color[0].sqrt()), byte(ink.color[1].sqrt()), byte(ink.color[2].sqrt()), byte(ink.open)],
             pivot,
-            joint: [kind, byte(ink.own), 0, 255],
+            joint: [kind, byte(ink.own), late, 255],
         });
         self.corners.len() as u32 - 1
     }
@@ -194,6 +217,11 @@ impl Solid {
                 self.indices.extend([a, b, a + sides, b, b + sides, a + sides]);
             }
         }
+        for end in [first, first + (rings.len() as u32 - 1) * sides] {
+            for k in 1..sides - 1 {
+                self.indices.extend([end, end + k, end + k + 1]);
+            }
+        }
     }
 
     /// Both wings. `lines` run from the shoulder out: `[x, z in front, z behind]`; the elbow is the one
@@ -214,6 +242,25 @@ impl Solid {
                 self.indices.extend([a, a + 1, a + 2, a + 1, a + 3, a + 2]);
             }
         }
+    }
+
+    /// Everything from here on moves like this, until told otherwise.
+    pub fn moves(&mut self, joint: Joint) {
+        self.joint = Some(joint).filter(|j| *j != Joint::Fixed);
+    }
+
+    /// A limb with a square section, from one place to another: half widths at its two ends.
+    pub fn limb(&mut self, from: P, to: P, half: [f32; 2], ink: &Ink) {
+        let along = unit(sub(to, from));
+        let u = unit(cross(along, if along[0].abs() < 0.8 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] }));
+        let v = cross(along, u);
+        let ring = |p: P, r: f32| [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].map(|(a, b): (f32, f32)| core::array::from_fn(|k| p[k] + (u[k] * a + v[k] * b) * r));
+        let (a, b): ([P; 4], [P; 4]) = (ring(from, half[0]), ring(to, half[1]));
+        let middle: P = core::array::from_fn(|k| (from[k] + to[k]) * 0.5);
+        for k in 0..4 {
+            self.face(&[a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k]], middle, ink);
+        }
+        self.face(&b, from, ink);
     }
 
     /// One thin flat piece, seen from both sides.

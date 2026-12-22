@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 guns-core.workspace = true
+guns-world.workspace = true

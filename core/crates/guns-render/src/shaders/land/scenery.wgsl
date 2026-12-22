@@ -53,8 +53,14 @@ const BAND = 0.15;
   foot.y -= fallen(foot.xz);
   let turned = vec3f(corner.x * turn.y + corner.z * turn.x, corner.y, corner.z * turn.y - corner.x * turn.x);
   let n = vec3f(normal.x * turn.y + normal.z * turn.x, normal.y, normal.z * turn.y - normal.x * turn.x);
-  let p = foot + turned * size;
+  var p = foot + turned * size;
   let made_of = u32(normal.w * 127.0 + 0.5);
+  if (land.trees.w > 1.0 && away < 700.0 && code != 127u) {
+    // The top of a tree goes farthest, and its leaves shake.
+    let share = corner.y * size / max(tall, 0.5);
+    let push = washed(foot.xz) * share * share * min(tall, 14.0) * 0.16;
+    p += vec3f(push.x, 0.0, push.y) * (1.0 + 0.5 * sin(frame.sun.w * 31.0 + corner.x * 9.0 + corner.z * 7.0));
+  }
   var own = color.rgb * color.rgb;
   // Leaves store only how light each one is; the tree brings the colour.
   if (made_of == LEAVES) { own = own.r * 4.0 * tint.rgb * tint.rgb; }

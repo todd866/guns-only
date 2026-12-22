@@ -357,6 +357,7 @@ name = "guns-life"
 version = "0.1.0"
 dependencies = [
  "guns-core",
+ "guns-world",
 ]
 
 [[package]]

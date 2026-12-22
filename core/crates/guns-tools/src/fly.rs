@@ -48,7 +48,7 @@ fn begin(args: &[String], demo: bool) -> (Stage, App, (u32, u32), &str) {
     let ground = stage.load_all(&assets).expect("files that load");
     println!("loaded in {:.1} s on {}", started.elapsed().as_secs_f64(), stage.device_name());
     let mut app = App::new(Box::new(ground), b"", demo);
-    app.bring_to_life(stage.land().country().expect("the land is loaded"));
+    app.bring_to_life(stage.land());
     stage.clouds(&app.scene().weather);
     app.set_machine(&stage.device_name());
     (stage, app, size, folder)

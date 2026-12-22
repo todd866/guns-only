@@ -59,9 +59,7 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     let ground = screen.load(&Assets::read(folder.as_ref())?)?;
     let mut app = App::new(Box::new(ground), saved, config.flags & abi::start::DEMO != 0);
     app.set_machine(&screen.machine());
-    if let Some(country) = screen.country() {
-        app.bring_to_life(country);
-    }
+    app.bring_to_life(&screen.renderer().land);
     screen.rehearse(&mut app);
     Ok(Engine { app, screen, saved: String::new() })
 }
