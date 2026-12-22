@@ -10,7 +10,7 @@ pub struct Engine {
     /// How much of the burner is alight, 0..1.
     pub burner: f64,
     /// Seconds the burner has been asked for and not yet lit.
-    waits: f64,
+    pub(super) waits: f64,
     pub works: bool,
 }
 
@@ -33,6 +33,7 @@ impl Engine {
 
     /// Set it to give this much, lb, at once.
     pub fn settle(&mut self, thrust: f64, mach: f64, density: f64) {
+        (self.burner, self.waits) = (0.0, 0.0);
         let full = Engine { speed: 1.0, ..*self }.thrust(mach, density);
         let share = thrust / full.max(1.0);
         let (mut low, mut high) = (IDLE, 1.0);

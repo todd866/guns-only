@@ -467,7 +467,9 @@ impl Friend {
             Body::Rail(r) => JetFrame { agl: r.pos.y, ..r.frame() },
             Body::Roll(r) => r.frame(),
         };
-        JetFrame { id: self.id, side: Side::Friend, kind: self.kind, livery: self.livery, alive: frame.alive && !self.fallen, ..frame }
+        // Whoever is in the trainer looks it.
+        let (kind, livery) = if frame.kind == JetKind::Swift { (frame.kind, frame.livery) } else { (self.kind, self.livery) };
+        JetFrame { id: self.id, side: Side::Friend, kind, livery, alive: frame.alive && !self.fallen, ..frame }
     }
 }
 

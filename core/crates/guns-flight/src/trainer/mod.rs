@@ -16,6 +16,8 @@ mod power;
 pub use power::Engine;
 
 use crate::air::{Air, Atmosphere, calibrated};
+use crate::jet::{Jet, Worn};
+use crate::wake::Outside;
 use crate::helo::Below;
 use data::*;
 use guns_core::math::{G0, approach, asin, atan2, lag, lerp, sin_cos, smoothstep};
@@ -126,6 +128,8 @@ pub struct Trainer {
     pub squash: [f64; 3],
     pub touched: Option<Touch>,
     pub broken: Option<Broken>,
+    /// The air behind somebody else, set before each tick by whoever knows who is near.
+    pub outside: Outside,
     washed_pitch: f64,
     washed_yaw: f64,
     /// The load at the stick, which is ahead of the middle.
@@ -165,6 +169,7 @@ impl Trainer {
             squash: [0.0; 3],
             touched: None,
             broken: None,
+            outside: Outside::default(),
             washed_pitch: 0.0,
             washed_yaw: 0.0,
             at_the_stick: 1.0,
@@ -369,9 +374,56 @@ impl Trainer {
         } else {
             self.squash = [0.0; 3];
         }
-        self.vel += (self.att.rotate(force) * (1.0 / self.mass()) - V3::UP * G0) * dt;
+        self.vel += ((self.att.rotate(force) + self.outside.force) * (1.0 / self.mass()) - V3::UP * G0) * dt;
         self.pos += self.vel * dt;
-        self.turn(moment, dt);
+        self.turn(moment + self.outside.moment, dt);
+    }
+
+    /// Roll rate that full aileron comes to at this speed, rad/s.
+    pub fn quickest_roll(&self) -> f64 {
+        let (mach, press) = (self.mach(), 0.5 * self.air().density * self.velocity_in_air.length_sq());
+        let bites = (table(&roll::AILERON, mach) * (1.0 - press / roll::TWIST)).max(0.004);
+        bites / -table(&roll::DAMPING, mach) * deg(travel::AILERONS) * self.tas().max(30.0) / (0.5 * SPAN)
+    }
+
+    /// Most G before the gauge says so much, or before something bends.
+    pub fn most_g(&self, reading: f64) -> f64 {
+        let press = 0.5 * self.air().density * self.velocity_in_air.length_sq();
+        // The gauge undone.
+        let alpha = lerp((reading - 0.055) / 0.069, (reading - 0.15) / 0.0745, self.surfaces.flaps);
+        (0.95 * self.lift_at(alpha, self.mach()) * press * AREA / (self.mass() * G0)).min(MOST_G)
+    }
+
+    /// Both throttles, 0 to 2, for this much push from the two engines together, lb.
+    pub fn lever_for(&self, push: f64) -> f64 {
+        let (mach, density) = (self.mach(), self.air().density);
+        let mut e = self.engines[0];
+        e.settle(0.5 * push, mach, density);
+        let dry = Engine { speed: 1.0, burner: 0.0, ..e }.thrust(mach, density);
+        let lit = Engine { speed: 1.0, burner: 1.0, ..e }.thrust(mach, density);
+        if 0.5 * push <= dry { (Engine { burner: 0.0, ..e }).lever() } else { 1.0 + ((0.5 * push - dry) / (lit - dry).max(1.0)).clamp(0.0, 1.0) }
+    }
+
+    /// Put this aircraft in a jet's place, for everybody who knows only jets: where it is, how it moves, what it can do.
+    pub fn stand_in(&self, jet: &mut Jet) {
+        jet.worn = Some(Worn {
+            approach: self.approach_speed(),
+            corner: 330.0 * guns_core::units::KT,
+            rotate: 145.0 * guns_core::units::KT,
+            // As hard as an instructor pulls with a student in front of him.
+            pull: self.most_g(0.70).min(4.2),
+            on_speed: deg(lerp(7.9, 6.0, self.surfaces.flaps)),
+            stands: [STANDS, -LEGS[1].foot.z],
+        });
+        jet.take_after(self.pos, self.vel, self.att, self.rates, self.velocity_in_air);
+        jet.mass = self.mass();
+        (jet.g, jet.lift_g) = (self.g, self.lift / (self.mass() * G0));
+        jet.gear.leg = self.surfaces.gear;
+        jet.gear.door = 0.0;
+        jet.brake = self.surfaces.airbrake;
+        (jet.leading_flap, jet.nozzle) = (0.0, 0.0);
+        jet.spool = 0.5 * (self.engines[0].lever() + self.engines[1].lever());
+        jet.buffet = self.buffet > 0.3;
     }
 
     /// What the air does to it: force and moment in body axes.

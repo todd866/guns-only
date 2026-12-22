@@ -37,8 +37,15 @@ pub enum Intent {
     Stick(Stick),
 }
 
+mod trainer;
+pub use trainer::Seat;
+use trainer::Worn as _;
+
 pub struct Flight {
+    /// What is flown; or, in the trainer, what stands for it to everybody else.
     pub jet: Jet,
+    /// The trainer and whoever has its controls, when that is what is flown.
+    pub seat: Option<Box<Seat>>,
     pilot: Pilot,
     thumb: Option<ThumbPilot>,
     helper: Option<Helper>,
@@ -218,6 +225,7 @@ impl Flight {
         jet.spool = lever;
         Flight {
             jet,
+            seat: None,
             pilot: Pilot::default(),
             thumb: None,
             helper: None,
@@ -319,6 +327,9 @@ impl Flight {
         let mut stick = self.wish(intent);
         if self.rollout.is_none() && self.circuit.leg == Leg::None {
             stick = self.beside_somebody(intent, stick);
+        }
+        if self.seat.is_some() {
+            return self.fly_the_trainer(intent, stick, land);
         }
         if let (Some(rollout), Some(runway)) = (&mut self.rollout, &self.runway) {
             let lever = match stick.power {
@@ -453,7 +464,7 @@ impl Flight {
                     override_limit: c.override_limit,
                     ..Default::default()
                 };
-                if !self.jet.gear.down || self.rollout.is_some() || c.override_limit {
+                if !self.jet.gear.down || self.rollout.is_some() || c.override_limit || self.seat.is_some() {
                     return stick;
                 }
                 // With the wheels down everything is gentler, and a centred stick keeps the path in a turn.
@@ -751,6 +762,7 @@ impl Flight {
             running: self.startup.map_or(1.0, |s| s.frame().turning),
             ..Default::default()
         }
+        .worn(self.seat.as_deref())
     }
 }
 

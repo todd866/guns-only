@@ -120,6 +120,8 @@ pub struct Dials {
     pub levers: [f32; 2],
     /// Where the stick is, right and back, -1..1.
     pub stick: [f32; 2],
+    /// How hard the wing shakes, 0..1.
+    pub shake: f32,
 }
 
 /// Furthest the pilot's head turns, right and up, radians.

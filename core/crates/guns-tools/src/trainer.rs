@@ -33,7 +33,7 @@ pub fn load(stage: &mut Stage, dir: &Path) {
 }
 
 fn swift(id: u32, pos: V3, att: Quat) -> JetFrame {
-    let dials = Dials { gauge: 0.24, rpm: [0.88, 0.88], fuel: 2_600.0, flaps: 0.0, levers: [0.78; 2], stick: [0.0, 0.05] };
+    let dials = Dials { gauge: 0.24, rpm: [0.88, 0.88], fuel: 2_600.0, flaps: 0.0, levers: [0.78; 2], stick: [0.0, 0.05], shake: 0.0 };
     JetFrame { id: JetId(id), kind: JetKind::Swift, livery: Livery::School, pos, att, vel: att.forward() * 170.0, cas: 300.0 * KT, tas: 170.0, agl: 900.0, power: 0.7, throttle: 0.7, dials, ..Default::default() }
 }
 
