@@ -472,10 +472,10 @@ impl Synth {
     /// The anthem where it is sung, what an open microphone there sends, and how well that comes in.
     fn sung(&mut self, h: &Heard, hiss: &Hiss) -> ([Stereo; 2], f32) {
         let stand = self.stand.to(h.stand, 0.05, self.rate);
-        let (mut there, sent) =
-            self.anthem.play(&self.bank, [h.song, h.crowd, h.over], h.playing > 0.0, &hiss.pink, self.rate);
-        there.iter_mut().flatten().for_each(|x| *x *= stand);
-        let off = 1.0 - stand;
+        let (there, sent) =
+            self.anthem.play(&self.bank, [h.song, h.crowd, stand, h.over], h.playing > 0.0, &hiss.pink, self.rate);
+        // Nobody who stands there listens to it on a radio.
+        let off = 1.0 - soft(4.0 * stand);
         ([there, [sent.map(|x| 0.34 * off * x); 2]], if h.crowd > 0.0 { 0.62 * off } else { 0.0 })
     }
 

@@ -5,7 +5,7 @@ import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
 import { Sound } from "./sound.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256;
+const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512;
 /** What the round buttons are for, by the number the game gives, and what each is then called. */
 const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"]];
 const SETTINGS = "guns-only-flight";
@@ -335,6 +335,7 @@ async function main() {
     sound.tell(game.heard(), !!(state & QUIET));
     if (state & GROUND) sound.bring("sound-ground");
     if (state & HELICOPTER) sound.bring("sound-helo");
+    if (state & ANTHEM) sound.bring("sound-anthem");
     const settings = game.unsaved();
     if (settings) remembered.write(settings);
     if (game.journey()) return journey.begin();

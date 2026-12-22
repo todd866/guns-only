@@ -77,12 +77,17 @@ pub struct Anthem {
     gust: Drift,
     crowd: [Texture; 2],
     crowd_gain: Gain,
+    /// How near she is to the listener, whether he is in a crowd at all, and what the microphone there takes.
+    near: Gain,
+    there: Gain,
+    sent: Gain,
+    stands: Follow,
     people: [Filter; 2],
     wind: [Filter; 2],
     wind_gain: Gain,
     jets: [Texture; 2],
     jets_gain: Gain,
-    low: [Filter; 2],
+    low: Filter,
 }
 
 fn take_at(take: &Take, seconds: f64) -> f32 {
@@ -109,12 +114,16 @@ impl Anthem {
             gust: Drift::new(0x8642_7531, 0.22, rate),
             crowd: [51, 52].map(|seed| Texture::new(Clip::Stand, MURMUR, seed, rate)),
             crowd_gain: Gain::default(),
+            near: Gain::default(),
+            there: Gain::default(),
+            sent: Gain::default(),
+            stands: Follow(0.0),
             people: Default::default(),
             wind: Default::default(),
             wind_gain: Gain::default(),
             jets: [(Clip::Burner, 61), (Clip::BurnerNear, 62)].map(|(clip, seed)| Texture::new(clip, ROAR, seed, rate)),
             jets_gain: Gain::default(),
-            low: Default::default(),
+            low: Filter::default(),
         }
     }
 
@@ -136,8 +145,8 @@ impl Anthem {
             if holding && at >= ROUND && self.head.age >= JOIN {
                 self.round = 1 - self.round;
                 self.jump(at - BACK[self.round]);
-            } else if (song - at).abs() > ADRIFT && sung(song).is_some_and(|p| at < p.0 - EARLY || at >= p.0) {
-                // The story is somewhere else altogether.
+            } else if song + ADRIFT < at || song > at + ADRIFT && sung(song).is_some() {
+                // The story is somewhere else altogether, or begins again.
                 self.jump(song);
             }
         } else if let Some(p) = sung(song) {
@@ -149,10 +158,10 @@ impl Anthem {
         if self.sings() { 1.0 } else { 0.0 }
     }
 
-    /// `song` is in seconds of the recording, `here` how much of a crowd there is, and `over` how near the jets
-    /// are on top of it. Gives it as somebody hears it who stands there, and as a microphone does. `going` is
+    /// `song` is in seconds of the recording, `here` how much of a crowd there is, `stand` how near somebody stands
+    /// to it, and `over` how near the jets are on top of him. Gives it as somebody hears it who stands there, and as a microphone does. `going` is
     /// false in a pause.
-    pub fn play(&mut self, bank: &Bank, [song, here, over]: [f32; 3], going: bool, pink: &[Chunk; 3], rate: Rate) -> (Stereo, Chunk) {
+    pub fn play(&mut self, bank: &Bank, [song, here, stand, over]: [f32; 4], going: bool, pink: &[Chunk; 3], rate: Rate) -> (Stereo, Chunk) {
         let mut out = [[0.0; CHUNK]; 2];
         let here = self.here.to(here, 0.6, rate);
         let over = self.over.to(over, 0.25, rate);
@@ -222,33 +231,37 @@ impl Anthem {
             both
         };
 
+        let near = self.near.to(here * stand);
+        let there = self.there.to(here * self.stands.to(if stand > 0.0 { 1.0 } else { 0.0 }, 0.05, rate));
+        let sent = self.sent.to(here);
         // The crowd stands still and hushed, and shouts when the jets go.
-        let crowd = self.crowd_gain.to(here * (0.055 + 0.30 * soft(over * 1.3)));
+        let crowd = self.crowd_gain.to(0.055 + 0.30 * soft(over * 1.3));
         let people: Stereo = std::array::from_fn(|side| self.crowd[side].play(bank, 1.0, rate));
         // Gusts over the grass, and over the microphone.
         let gust = (0.5 + 0.5 * self.gust.next()).clamp(0.05, 1.4);
-        let wind = self.wind_gain.to(here * 0.10 * gust);
+        let wind = self.wind_gain.to(0.10 * gust);
         // Two of them, straight up, and nothing else can be heard.
-        let jets = self.jets_gain.to(here * 2.2 * over * over);
+        let jets = self.jets_gain.to(2.2 * over * over);
         let roar: Stereo = std::array::from_fn(|side| {
             if jets.is_silent() { [0.0; CHUNK] } else { self.jets[side].play(bank, [0.94, 1.03][side], rate) }
         });
+        let mut one = [0.0; CHUNK];
         for (side, out) in out.iter_mut().enumerate() {
             self.people[side].tune(2_600.0, 0.6, rate);
             self.wind[side].tune(240.0 + 160.0 * gust, 0.7, rate);
             for (i, x) in out.iter_mut().enumerate() {
                 let air = self.wind[side].low(pink[side][i]);
-                *x = heard[side][i] * here
-                    + self.people[side].low(people[side][i]) * crowd.at(i)
+                let round = self.people[side].low(people[side][i]) * crowd.at(i)
                     + air * wind.at(i)
                     + (0.75 * roar[side][i] + 0.35 * roar[1 - side][i]) * jets.at(i);
+                *x = heard[side][i] * near.at(i) + round * there.at(i);
+                one[i] += 0.5 * (heard[side][i] + round) * sent.at(i);
             }
         }
         // A microphone in the crowd is one ear, and is swamped by what is near it.
-        self.low[0].tune(140.0, 0.7, rate);
-        let one = std::array::from_fn(|i| {
-            let x = self.low[0].high(0.5 * (out[0][i] + out[1][i]));
-            let x = 3.0 * x;
+        self.low.tune(140.0, 0.7, rate);
+        let one = one.map(|x| {
+            let x = 3.0 * self.low.high(x);
             x / (1.0 + x.abs())
         });
         (out, one)
@@ -276,7 +289,7 @@ mod tests {
         for i in 0..(seconds / rate.chunk as f64) as usize {
             let song = story(i as f64 * rate.chunk as f64);
             let singing = anthem.follow(song) > 0.0;
-            anthem.play(&bank, [song as f32, 1.0, 0.0], true, &[[0.0; CHUNK]; 3], rate);
+            anthem.play(&bank, [song as f32, 1.0, 1.0, 0.0], true, &[[0.0; CHUNK]; 3], rate);
             if i % 50 == 0 {
                 out.push((song, anthem.head.at, singing));
             }

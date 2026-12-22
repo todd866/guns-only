@@ -159,3 +159,20 @@ fn every_page_fits_every_window() {
         }
     }
 }
+
+/// She is heard on the radio until the noses go up, and then by those who stand in front of her, with the jets on top.
+#[test]
+fn the_singer_is_heard_from_the_jet_and_then_from_the_crowd() {
+    let mut app = app("flypast");
+    let mut heard = Vec::new();
+    assert!(fly(&mut app, &mut Player::new(Device::Pad, Skill::First), 6.0, |a| heard.push(a.heard())));
+    // For whoever wants to hear it: see the example `hear` in guns-audio.
+    if let Some(file) = std::env::var_os("GUNS_HEARD") {
+        std::fs::write(file, heard.iter().flat_map(|h| h.to_array()).flat_map(f32::to_le_bytes).collect::<Vec<u8>>()).unwrap();
+    }
+    assert!(heard.windows(2).all(|w| w[1].song >= w[0].song && w[1].song - w[0].song < 0.2));
+    let there = heard.iter().position(|h| h.stand > 0.0).unwrap();
+    assert!(heard[there].song > 97.0 && heard[..there].iter().all(|h| h.crowd == 1.0 && h.over == 0.0));
+    assert!(heard[there..].iter().any(|h| h.over > 0.95 && h.stand == 1.0) && heard.last().unwrap().song == 106.0);
+    assert!(heard.iter().all(|h| h.many == 0.0));
+}

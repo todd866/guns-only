@@ -938,7 +938,9 @@ impl App {
             Some(play) => self.sound.listen_helo(self.seen_at, &self.shown, &play.flight, ear, playing, &self.settings),
             None => self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings),
         }
-        self.sound.shake(self.run.as_ref().map_or(0.0, |r| r.rumble()));
+        let run = self.run.as_ref();
+        self.sound.shake(run.and_then(|r| r.push()).map_or(0.0, |p| p.rumble()));
+        self.sound.anthem(run.and_then(|r| r.flypast()).map(|f| (f.song(), f.stands_near(), f.rumble())));
     }
 
     /// Hide the picture, for [`App::land_arrives`]. True once nothing can be seen.
