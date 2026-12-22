@@ -13,7 +13,7 @@ struct Air {
   ozone: vec4f,
   // rgb: how much faster than green each colour is lost, around the height of the eye.
   loss: vec4f,
-  // rgb colour of the ground seen as a whole.
+  // rgb colour of the ground seen as a whole. w: share of the sky under cumulus.
   ground: vec4f,
 }
 @group(0) @binding(1) var<uniform> air: Air;

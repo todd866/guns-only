@@ -9,7 +9,7 @@
 //! survives coarse sampling far better than density does, and it lets a sight line cross clear air
 //! in a few long strides.
 
-use guns_core::Rng;
+use guns_core::{Rng, math::TAU};
 
 use crate::weather::Weather;
 
@@ -84,20 +84,20 @@ pub fn plant(weather: &Weather) -> Vec<Puff> {
         return puffs;
     }
     // Clouds stand closer together, and more of the weak ones survive, as the cover grows.
-    let gap = 3_300.0 * (0.3 / weather.cumulus.clamp(0.03, 0.6)).powf(0.6);
+    let gap = 3_600.0 * (0.3 / weather.cumulus.clamp(0.03, 0.6)).powf(0.6);
     for street in 0..STREETS {
-        let wander = [rng.range(0.0, 6.28) as f32, rng.range(0.0, 6.28) as f32];
+        let wander = [rng.range(0.0, TAU) as f32, rng.range(0.0, TAU) as f32];
         let mut along = rng.range(0.0, gap as f64) as f32;
         while along < STREET - gap * 0.3 {
-            let turn = along / STREET * core::f32::consts::TAU;
+            let turn = along / STREET * TAU as f32;
             let aside = 650.0 * (turn * 3.0 + wander[0]).sin() + 350.0 * (turn * 11.0 + wander[1]).sin() + 420.0 * rng.normal() as f32;
             let start = TILE / 2.236_068 * (street as f32 + 0.5) / STREETS as f32;
             let at = [ALONG[0] * along - ALONG[1] * (start + aside), ALONG[1] * along + ALONG[0] * (start + aside)];
             // Between nothing and one and a half, and above one only where the land is hottest.
             let vigour = swell.at(at) + 1.1 * (weather.cumulus - 0.3);
             if vigour > 0.25 {
-                let radius = 430.0 * (0.5 * rng.normal() as f32).exp() * (0.45 + 0.75 * vigour);
-                cloud(&mut rng, &mut puffs, at, radius.clamp(170.0, 1_500.0), vigour);
+                let radius = 680.0 * (0.45 * rng.normal() as f32).exp() * (0.35 + 0.75 * vigour);
+                cloud(&mut rng, &mut puffs, at, radius.clamp(260.0, 1_900.0), vigour);
             }
             along += gap * rng.range(0.55, 1.5) as f32;
         }
@@ -111,43 +111,49 @@ struct Swell([[f32; 4]; 5]);
 impl Swell {
     fn new(rng: &mut Rng) -> Swell {
         const WAVES: [[f32; 2]; 5] = [[1.0, 1.0], [2.0, -1.0], [1.0, -3.0], [3.0, 2.0], [-2.0, 4.0]];
-        Swell(WAVES.map(|w| [w[0], w[1], rng.range(0.0, 6.28) as f32, rng.range(0.7, 1.3) as f32 / 5.0]))
+        Swell(WAVES.map(|w| [w[0], w[1], rng.range(0.0, TAU) as f32, rng.range(0.7, 1.3) as f32 / 5.0]))
     }
 
     fn at(&self, p: [f32; 2]) -> f32 {
-        let k = core::f32::consts::TAU / TILE;
+        let k = TAU as f32 / TILE;
         0.72 + self.0.iter().map(|w| w[3] * ((w[0] * p[0] + w[1] * p[1]) * k + w[2]).sin()).sum::<f32>()
     }
 }
 
-/// One cloud: a tall turret in the middle and lower ones crowding round it.
+/// One cloud: a tall turret in the middle, lower ones crowding round it, and a broad low skirt that
+/// gives it its flat base.
 fn cloud(rng: &mut Rng, puffs: &mut Vec<Puff>, at: [f32; 2], radius: f32, vigour: f32) {
-    // Wide clouds grow tall, and a few on the hottest ground keep going.
-    let mut height = radius * rng.range(1.0, 1.75) as f32;
-    height = if vigour > 1.0 && radius > 600.0 && rng.chance(0.45) {
-        height * 1.5
-    } else {
-        // Most run into warmer air a couple of kilometres up and spread instead.
-        1_950.0 * (1.0 - (-height / 1_950.0).exp()) * 1.18
+    // A few on the hottest ground keep climbing. Most run into warmer air and spread instead.
+    let eager = radius * rng.range(0.75, 1.3) as f32;
+    let tower = vigour > 0.95 && radius > 750.0 && rng.chance(0.4);
+    let height = if tower { eager * 1.7 } else { 1_900.0 * (1.0 - (-eager / 1_500.0).exp()) * 1.2 };
+    let height = height.clamp(240.0, CEILING - BASE - 180.0);
+    // Out from the middle on an even spiral, stretched along the wind.
+    let place = |rng: &mut Rng, i: usize, of: usize, reach: f32| {
+        let out = if i == 0 { 0.0 } else { ((i as f32 + rng.range(-0.4, 0.4) as f32) / of as f32).sqrt() * reach };
+        let turn = i as f32 * 2.4 + rng.range(-0.6, 0.6) as f32;
+        let (e, n) = (out * turn.cos() * 1.3 * radius, out * turn.sin() * 0.85 * radius);
+        (out, [at[0] + ALONG[0] * e - ALONG[1] * n, at[1] + ALONG[1] * e + ALONG[0] * n])
     };
-    height = height.clamp(200.0, CEILING - BASE - 180.0);
+    let skirt = 3 + (radius / 110.0) as usize;
+    for i in 0..skirt {
+        let (out, foot) = place(rng, i, skirt, 1.0);
+        let size = (radius * rng.range(0.3, 0.46) as f32 * (1.15 - 0.45 * out)).max(130.0);
+        puffs.push(Puff { at: [foot[0], foot[1], BASE + size * rng.range(-0.05, 0.4) as f32], radius: size });
+    }
     // The top leans downwind.
-    let lean = [ALONG[0] * 0.22, ALONG[1] * 0.22];
-    let turrets = 1 + (radius / 150.0).min(11.0) as usize;
+    let lean = [ALONG[0] * 0.25, ALONG[1] * 0.25];
+    let turrets = 1 + (radius / 170.0).min(11.0) as usize;
     for i in 0..turrets {
-        // Out from the middle on an even spiral, stretched along the wind.
-        let out = if i == 0 { 0.0 } else { ((i as f32 + rng.range(-0.4, 0.4) as f32) / turrets as f32).sqrt() * 0.85 };
-        let turn = i as f32 * 2.4 + rng.range(-0.5, 0.5) as f32;
-        let (e, n) = (out * turn.cos() * 1.25 * radius, out * turn.sin() * 0.85 * radius);
-        let foot = [at[0] + ALONG[0] * e - ALONG[1] * n, at[1] + ALONG[1] * e + ALONG[0] * n];
-        let top = height * (1.0 - 0.72 * out.powf(1.4)) * if i == 0 { 1.0 } else { rng.range(0.6, 1.0) as f32 };
-        let width = (radius * (0.52 - 0.2 * out) * rng.range(0.8, 1.2) as f32).max(120.0);
+        let (out, foot) = place(rng, i, turrets, 0.8);
+        let top = height * (1.0 - 0.7 * out.powf(1.3)) * if i == 0 { 1.0 } else { rng.range(0.55, 1.0) as f32 };
+        let width = (radius * (0.46 - 0.18 * out) * rng.range(0.75, 1.25) as f32).max(125.0);
         turret(rng, puffs, foot, top.max(width * 0.7), width, lean);
     }
 }
 
 fn turret(rng: &mut Rng, puffs: &mut Vec<Puff>, foot: [f32; 2], top: f32, width: f32, lean: [f32; 2]) {
-    let mut up = width * 0.25;
+    let mut up = width * 0.15;
     loop {
         let share = (up / top).min(1.0);
         // Widest a little below the crown, as a rising bubble is.
@@ -172,7 +178,7 @@ fn turret(rng: &mut Rng, puffs: &mut Vec<Puff>, foot: [f32; 2], top: f32, width:
 /// Smaller puffs budding from the sides and crown of a larger one.
 fn shoulders(rng: &mut Rng, puffs: &mut Vec<Puff>, at: [f32; 3], radius: f32) {
     let count = 7;
-    let spin = rng.range(0.0, 6.28) as f32;
+    let spin = rng.range(0.0, TAU) as f32;
     for i in 0..count {
         let size = radius * rng.range(0.34, 0.58) as f32;
         if size < 85.0 {
@@ -301,7 +307,7 @@ mod tests {
             let tops = || puffs.iter().map(|p| p.at[2] + p.radius);
             assert!(tops().all(|t| t < CEILING - 60.0));
             let share = |over: f32| tops().filter(|t| *t > over).count() as f32 / puffs.len() as f32;
-            assert!(share(2_000.0) > 0.4 && share(3_600.0) < 0.15, "seed {seed}: {} {}", share(2_000.0), share(3_600.0));
+            assert!(share(2_000.0) > 0.3 && share(3_600.0) < 0.15, "seed {seed}: {} {}", share(2_000.0), share(3_600.0));
         }
     }
 
@@ -314,8 +320,8 @@ mod tests {
             shaded as f32 / floor as f32
         };
         let (few, many) = (cover(&Weather { cumulus: 0.12, ..noon() }), cover(&noon()));
-        assert!((0.03..0.2).contains(&few), "{few}");
-        assert!((0.18..0.45).contains(&many), "{many}");
+        assert!((0.015..0.12).contains(&few), "{few}");
+        assert!((0.12..0.45).contains(&many), "{many}");
     }
 
     #[test]

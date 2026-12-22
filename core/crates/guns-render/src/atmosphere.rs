@@ -61,7 +61,7 @@ impl AirUniforms {
             haze: [lost * HAZE_SCATTERED, lost, 1.0 / HAZE_HEIGHT, HAZE_FORWARD],
             ozone: v4(OZONE, 0.0),
             loss: v4(at_eye.map(|c| c / at_eye[1]), 0.0),
-            ground: v4(GROUND, 0.0),
+            ground: v4(GROUND, weather.cumulus),
         }
     }
 }

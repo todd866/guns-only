@@ -40,7 +40,7 @@ fn brightness(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
   atomicStore(&meter.count, 0);
   // What middle grey ground shows in this sunlight and sky.
   let day = log2(max(0.18 * brightness(ambient[10].rgb * max(frame.sun.y, 0.08) + ambient[0].rgb), 1e-4));
-  let wanted = exp2(-1.65 - 0.82 * day - 0.3 * clamp(seen - day, -2.5, 2.5)) * frame.lens.w;
+  let wanted = exp2(-1.5 - 0.82 * day - 0.22 * clamp(seen - day, -2.5, 2.5)) * frame.lens.w;
   // Eyes close quickly against glare and open slowly in the dark.
   let pace = select(1.4, 0.5, wanted < meter.exposure);
   let step = select(1.0 - exp(-finish.since / pace), 1.0, finish.since < 0.0);

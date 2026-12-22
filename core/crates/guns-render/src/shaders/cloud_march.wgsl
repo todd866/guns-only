@@ -12,6 +12,7 @@ const FARTHEST = 140000.0;
 const STEPS = 72;
 // The jet's own cockpit is never misted from the inside.
 const NEAREST = 4.0;
+const SHAFT_STEPS = 10;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> FullScreen { return full_screen(i, 0.0); }
 
@@ -45,13 +46,22 @@ fn inside_layer(low: f32, high: f32, climb: f32) -> vec2f {
     let blocked = to_ground(eye_height(), climb) >= 0.0;
     return select(vec2f(to_low.y, to_high.y), vec2f(0.0, -1.0), blocked);
   }
-  let end = select(to_high.y, to_low.x, to_low.x > 0.0);
+  // Going down and not curving away first, it leaves through the bottom.
+  let end = select(to_high.y, to_low.x, climb < 0.0 && to_low.x >= 0.0);
   return vec2f(select(0.0, to_high.x, h > high), end);
 }
 
 // Noise that differs between neighbours and between pictures, evenly spread.
 fn stagger(pixel: vec2f) -> f32 {
   return fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))) + clouds.eye.w * 0.61803399);
+}
+
+// The same, but every four by four pixels hold each sixteenth once, so averaging them removes it.
+fn stagger_16(pixel: vec2f) -> f32 {
+  let p = vec2u(pixel);
+  let q = p.x ^ p.y;
+  let rank = ((q & 1u) << 3u) | ((p.y & 1u) << 2u) | (q & 2u) | ((p.y & 2u) >> 1u);
+  return fract((f32(rank) + 0.5) / 16.0 + clouds.eye.w * 0.61803399);
 }
 
 // How much cloud there is at q, 0..1, once billows have been carved out of the hull. `away` is the
@@ -62,13 +72,13 @@ fn density(q: vec3f, away: f32, size: f32, fine: bool) -> f32 {
   let n = textureSampleLevel(noise, endless, q / 1228.8, lod);
   // Tops boil in round heads. Skirts and bases are older air, torn and thin.
   let young = smoothstep(80.0, 700.0, up);
-  var carved = mix(150.0 * (1.0 - n.g), 118.0 * (1.0 - n.r) + 34.0 * (1.0 - n.a), 0.35 + 0.65 * young);
+  var carved = mix(105.0 * (1.0 - n.g), 102.0 * (1.0 - n.r) + 76.0 * (1.0 - n.a), 0.4 + 0.6 * young);
   if (fine) {
     let f = textureSampleLevel(noise, endless, q / 175.542857, max(log2(max(size / 1.37, 1.0)), 0.0));
-    carved += mix(26.0 * (1.0 - f.g), 17.0 * (1.0 - f.r) + 6.0 * (1.0 - f.a), 0.35 + 0.65 * young);
+    carved += mix(34.0 * (1.0 - f.g), 34.0 * (1.0 - f.r) + 17.0 * (1.0 - f.a), 0.35 + 0.65 * young);
   }
   let depth = -away - carved;
-  let edge = mix(70.0, 28.0, young);
+  let edge = mix(50.0, 15.0, young);
   // The base is flat, a little ragged, and fades in over a wingspan or two.
   let base = smoothstep(0.0, 70.0, up + 30.0 * n.b);
   return clamp(depth / edge, 0.0, 1.0) * base;
@@ -127,11 +137,11 @@ fn march(d: vec3f, jitter: f32) -> Seen {
     // Two looks toward the sun find the small billows, and the table knows what stands beyond them.
     let q1 = q + toward * 22.0;
     let q2 = q + toward * 70.0;
-    let near_depth = 44.0 * density(q1, hull_at(q1), size * 2.0 + 10.0, false) + 62.0 * density(q2, hull_at(q2), size * 2.0 + 30.0, false);
+    let near_depth = 44.0 * density(q1, hull_at(q1), size * 2.0, t < 4000.0) + 62.0 * density(q2, hull_at(q2), size * 2.0 + 30.0, false);
     let kept = textureSampleLevel(cloud_shade, tiled, field_uvw(q + toward * 106.0), 0.0).rgb;
     let depth = CLOUD_LOSS * near_depth + shade_depth(kept.r);
-    let many = 2.1 / (4.0 * PI) / (1.0 + depth / 8.0);
-    var glow = PI * sun * (once * exp(-depth) + 0.55 * few * exp(-0.22 * depth) + many);
+    let many = 2.0 / (4.0 * PI) * pow(1.0 + depth / 8.0, -1.1);
+    var glow = PI * sun * (once * exp(-depth) + 1.9 * few * exp(-0.3 * depth) + many);
     let open = textureSampleLevel(cloud_shade, tiled, uvw, 0.0).gb;
     glow += 0.5 * (sky_above * open.x + sky_below * open.y);
 
@@ -156,9 +166,9 @@ fn march(d: vec3f, jitter: f32) -> Seen {
 
 // Thin ice cloud, high above the rest: one look at a flat picture of it, thickened by the slant of
 // the ray.
-const ICE_LOW = 9000.0;
-const ICE_HIGH = 9700.0;
-const ICE_TILE = 24576.0;
+const ICE_LOW = 9800.0;
+const ICE_HIGH = 10500.0;
+const ICE_TILE = 32768.0;
 
 fn high_cloud(d: vec3f) -> Seen {
   let span = inside_layer(ICE_LOW, ICE_HIGH, d.y);
@@ -167,13 +177,14 @@ fn high_cloud(d: vec3f) -> Seen {
   let t = (max(span.x, 0.0) + end) * 0.5;
   let at = (clouds.eye.xy + to_field(clouds.turn, d.xz) * t) / ICE_TILE;
   // A slanting ray crosses many strands, and sees their average.
-  let seen_size = max(t * frame.lens.y * 2.0 * clouds.size.w / max(abs(d.y), 0.05), (end - span.x) * 0.08);
-  let lod = log2(max(seen_size / 48.0, 1.0));
+  let seen_size = max(t * frame.lens.y * 2.0 * clouds.size.w / max(abs(d.y), 0.05), (end - span.x) * 0.02);
+  let lod = log2(max(seen_size / 64.0, 1.0));
   let broad = textureSampleLevel(cirrus, endless, at, lod).rgb;
-  let narrow = textureSampleLevel(cirrus, endless, at.yx * vec2f(-2.0, 2.0) + at * 1.0, lod + 1.0).rgb;
-  let there = smoothstep(0.82 - clouds.turn.z * 0.7, 1.12 - clouds.turn.z * 0.7, broad.b);
-  let strands = smoothstep(0.34, 0.95, broad.r * 0.75 + broad.g * 0.4) * (0.65 + 0.7 * narrow.r);
-  let depth = 0.55 * there * (0.12 + strands) * min((end - max(span.x, 0.0)) / (ICE_HIGH - ICE_LOW), 7.0);
+  let narrow = textureSampleLevel(cirrus, endless, at * 3.0 + 0.37, lod + 1.585).rgb;
+  // Veils thin out over kilometres. Only the strands within them have edges.
+  let there = smoothstep(0.85 - clouds.turn.z * 0.75, 1.3 - clouds.turn.z * 0.75, broad.b * 0.8 + narrow.b * 0.2);
+  let strands = smoothstep(0.38, 1.0, broad.r * 0.55 + broad.g * 0.25 + narrow.r * 0.2 + narrow.g * 0.12);
+  let depth = 0.8 * there * (0.06 + strands) * min((end - max(span.x, 0.0)) / (ICE_HIGH - ICE_LOW), 6.0);
   let hidden = 1.0 - exp(-depth);
 
   let mu = dot(d, frame.sun.xyz);
@@ -195,10 +206,39 @@ fn layered(a: Seen, b: Seen) -> Seen {
   return Seen(a.light + b.light * a.through, through, select(b.near, a.near, hidden_a > 0.03), mean);
 }
 
+// The share of this ray's haze light that is missing because clouds keep the sun off the air: the
+// dark shafts between beams.
+fn missing_light(d: vec3f, jitter: f32) -> f32 {
+  if (clouds.eye.z == 0.0 || frame.sun.y < 0.01) { return 0.0; }
+  let ground = to_ground(eye_height(), d.y) * 1000.0;
+  // Above the tops there is nothing to cast a shadow.
+  let over = crossings(clouds.turn.w - frame.eye.w, d.y);
+  let start = select(0.0, over.x, frame.eye.w > clouds.turn.w);
+  var end = select(FARTHEST, ground, ground > 0.0);
+  if (frame.eye.w <= clouds.turn.w) { end = min(end, over.y); }
+  end = min(end, start + 45000.0);
+  if (start < 0.0 || end <= start) { return 0.0; }
+  let mu = dot(d, frame.sun.xyz);
+  var lost = 0.0;
+  for (var i = 0; i < SHAFT_STEPS; i++) {
+    let a = f32(i) / f32(SHAFT_STEPS);
+    let b = f32(i + 1) / f32(SHAFT_STEPS);
+    let t = start + (end - start) * mix(a * a, b * b, jitter);
+    let p = d * t;
+    let m = medium(max(height_along(eye_height(), d.y, t * 0.001), 0.0));
+    let sent = m.molecules.g * molecule_phase(mu) + m.haze * haze_phase(mu);
+    lost += (1.0 - cloud_shadow(p)) * sent * air_between(p).through.g * (b * b - a * a);
+  }
+  let sun = sun_through_air(transmittance, smooth_clamp, 1.0, frame.sun.y).g * air.sun.g * PI;
+  // Light that has already bounced about the sky fills the shade a little.
+  return clamp(0.8 * lost * (end - start) * 0.001 * sun / max(clear_sky(d).g, 1e-3), 0.0, 0.6);
+}
+
 struct Traced {
   // Light, and the share of the background that shows through.
   @location(0) layer: vec4f,
-  // Near and average distance in kilometres, each times the share hidden so that they blend rightly.
+  // xy: near and average distance in kilometres, each times the share hidden so that they blend
+  // rightly. z: share of the haze's light that is missing. w: the share hidden.
   @location(1) reach: vec4f,
 }
 
@@ -206,10 +246,10 @@ struct Traced {
   let pixel = floor(in.clip.xy) * 2.0 + clouds.turn_of.xy + 0.5;
   let uv = pixel * clouds.size.zw;
   let d = normalize(view_ray(vec2f(uv.x, 1.0 - uv.y) * 2.0 - 1.0));
-  let low = march(d, stagger(in.clip.xy));
+  let low = march(d, stagger(floor(in.clip.xy)));
   let high = high_cloud(d);
   var seen: Seen;
   if (frame.eye.w < ICE_LOW) { seen = layered(low, high); } else { seen = layered(high, low); }
   let hidden = 1.0 - seen.through;
-  return Traced(vec4f(seen.light, seen.through), vec4f(vec2f(seen.near, seen.mean) * 0.001 * hidden, 0.0, 0.0));
+  return Traced(vec4f(seen.light, seen.through), vec4f(vec2f(seen.near, seen.mean) * 0.001 * hidden, missing_light(d, stagger_16(in.clip.xy)), hidden));
 }

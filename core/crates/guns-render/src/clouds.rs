@@ -2,7 +2,7 @@
 //!
 //! The layout is grown on the processor once ([`crate::cloud_field`]) and lit on the graphics card
 //! whenever the sun or the weather changes. Each frame then marches one pixel in four of a layer
-//! half the size of the scene, and settles it with the layers before.
+//! somewhat smaller than the scene, and settles it with the layers before.
 //!
 //! The layer is finished before anything solid is drawn. A surface asks it how much cloud stands in
 //! front of itself (`through_air` in light.wgsl), so no depth buffer is ever stored, wings have
@@ -306,10 +306,18 @@ fn to_field(turn: [f64; 2], v: V3) -> [f64; 2] {
     [v.x * turn[0] + v.z * turn[1], v.z * turn[0] - v.x * turn[1]]
 }
 
+/// Where a point of the field (metres along and across, as in [`crate::cloud_field`]) has drifted to in
+/// the world, at sea level.
+pub fn in_world(weather: &Weather, time: f64, at: [f64; 2]) -> V3 {
+    let [cos, sin] = turn(weather.wind);
+    guns_core::v3(at[0] * cos - at[1] * sin, 0.0, at[1] * cos + at[0] * sin) + weather.wind.flat() * time
+}
+
 fn sized(gpu: &Gpu, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, scene: (u32, u32)) -> Sized {
-    let half = |(w, h): (u32, u32)| (w.div_ceil(2), h.div_ceil(2));
-    let size = half(scene);
-    let fresh = Layer::new(gpu, half(size));
+    // A fast card has the power for a layer three quarters the size of the scene instead of half.
+    let share = if gpu.quality.detail > 0 { 3 } else { 2 };
+    let size = ((scene.0 * share).div_ceil(4), (scene.1 * share).div_ceil(4));
+    let fresh = Layer::new(gpu, (size.0.div_ceil(2), size.1.div_ceil(2)));
     let settled = [Layer::new(gpu, size), Layer::new(gpu, size)];
     let settle = [1, 0].map(|other| {
         let (now, before): (&Layer, &Layer) = (&fresh, &settled[other]);
@@ -397,6 +405,8 @@ mod tests {
     fn streets_lie_along_the_wind() {
         for wind in [v3(6.0, 0.0, 3.0), v3(-4.0, 0.0, 9.0), v3(0.0, 0.0, -5.0)] {
             let along = to_field(turn(wind), wind.unit());
+            let back = in_world(&Weather { wind, ..Default::default() }, 0.0, along);
+            assert!((back - wind.unit()).length() < 1e-9);
             assert!((along[0] - 2.0 / 5f64.sqrt()).abs() < 1e-9 && (along[1] - 1.0 / 5f64.sqrt()).abs() < 1e-9, "{along:?}");
         }
     }

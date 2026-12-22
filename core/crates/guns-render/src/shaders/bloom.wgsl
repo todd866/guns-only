@@ -7,8 +7,8 @@
 @group(0) @binding(4) var<uniform> meter: vec4f;
 
 // Exposed light at which a glow begins, and where it is in full.
-const BEGINS = 2.2;
-const FULL = 6.0;
+const BEGINS = 4.0;
+const FULL = 14.0;
 
 fn brightness(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 

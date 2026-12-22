@@ -20,6 +20,11 @@ fn lit_ground(h: f32) -> vec3f {
   let ground = lit_ground(h);
   // Air between the eye and the ground straight below.
   let column = air.molecules.rgb * (1.0 - exp(-h * air.molecules.w)) / air.molecules.w + air.haze.y * (1.0 - exp(-h * air.haze.z)) / air.haze.z;
+  let sun = air.sun.rgb * sun_through_air(transmittance, smooth_clamp, h, frame.sun.y);
+  let overhead = textureSampleLevel(sky_view, smooth_clamp, sky_view_uv(vec3f(0.0, 1.0, 0.0), h), 0.0).rgb;
+  // Clouds stand above an eye below them and below an eye above them, and are brightest from above.
+  let over_clouds = smoothstep(1.4, 3.6, h);
+  let cloud = sun * mix(0.28, 0.6, over_clouds) * smoothstep(-0.02, 0.1, frame.sun.y) + 0.7 * overhead;
   var sum = array<vec3f, 9>();
   for (var i = 0; i < DIRECTIONS; i++) {
     // An even spiral over the sphere.
@@ -30,6 +35,9 @@ fn lit_ground(h: f32) -> vec3f {
     var light = textureSampleLevel(sky_view, smooth_clamp, sky_view_uv(d, h), 0.0).rgb;
     let below = to_ground(h, d.y);
     if (below >= 0.0) { light += ground * exp(-column * below / h); }
+    // They close up toward the horizon, where one hides the gap behind the next.
+    let cover = 1.0 - pow(1.0 - air.ground.w, 1.0 + 0.5 * across / max(abs(y), 0.12));
+    light = mix(light, cloud, cover * select(over_clouds, 1.0 - over_clouds, y > 0.0));
     sum[0] += light;
     sum[1] += light * d.y;
     sum[2] += light * d.z;
@@ -47,5 +55,5 @@ fn lit_ground(h: f32) -> vec3f {
     out[k] = vec4f(sum[k] * WEIGHT[k] / f32(DIRECTIONS), 0.0);
   }
   out[9] = vec4f(ground, 0.0);
-  out[10] = vec4f(air.sun.rgb * sun_through_air(transmittance, smooth_clamp, h, frame.sun.y), 0.0);
+  out[10] = vec4f(sun, 0.0);
 }

@@ -11,9 +11,9 @@ pub struct Weather {
     pub seed: u64,
     /// How far away a dark hill can still be made out at sea level, metres.
     pub visibility: f32,
-    /// How much of the sky fair-weather cumulus covers, 0..1.
+    /// How freely cumulus grow: 0 none, 0.1 a few small ones, 0.3 a full fair-weather field.
     pub cumulus: f32,
-    /// How much of the sky high cirrus covers, 0..1.
+    /// The same for thin high cirrus, 0..1.
     pub cirrus: f32,
     /// What the clouds drift with, m/s.
     pub wind: V3,
@@ -64,9 +64,9 @@ impl TimeOfDay {
 
     pub fn weather(self, seed: u64) -> Weather {
         let (visibility, cumulus, cirrus, wind) = match self {
-            TimeOfDay::Morning => (110e3, 0.12, 0.35, v3(4.0, 0.0, 2.0)),
-            TimeOfDay::Noon => (80e3, 0.30, 0.15, v3(6.0, 0.0, 3.0)),
-            TimeOfDay::Evening => (70e3, 0.22, 0.45, v3(5.0, 0.0, 2.0)),
+            TimeOfDay::Morning => (140e3, 0.12, 0.35, v3(4.0, 0.0, 2.0)),
+            TimeOfDay::Noon => (110e3, 0.30, 0.2, v3(6.0, 0.0, 3.0)),
+            TimeOfDay::Evening => (80e3, 0.22, 0.45, v3(5.0, 0.0, 2.0)),
         };
         Weather { seed, visibility, cumulus, cirrus, wind }
     }

@@ -26,9 +26,8 @@ fn cloud_shadow(p: vec3f) -> f32 {
   let climb = max(CLOUD_BASE + 60.0 - h, 0.0) / max(frame.sun.y, 0.03);
   let q = vec3f(clouds.eye.xy + to_field(clouds.turn, p.xz + frame.sun.xz * climb), h + frame.sun.y * climb);
   let kept = textureSampleLevel(cloud_shade, tiled, field_uvw(q), 0.0).r;
-  // What a deep cloud passes on has been round many corners, but it is still light.
-  let shadow = exp(-shade_depth(kept)) + 0.12 * kept * (1.0 - kept);
-  return mix(1.0, min(shadow, 1.0), smoothstep(0.0, 0.05, frame.sun.y));
+  // Even a deep cloud passes a little on.
+  return mix(1.0, mix(0.07, 1.0, exp(-shade_depth(kept))), smoothstep(0.0, 0.05, frame.sun.y));
 }
 
 // Sunlight arriving at a point, after air, clouds and high ground have taken their share.
@@ -82,15 +81,20 @@ fn cloud_before(uv: vec2f, away: f32) -> vec4f {
   let layer = textureSampleLevel(cloud_layer, smooth_clamp, uv, 0.0);
   let hidden = 1.0 - layer.a;
   if (hidden < 0.002) { return vec4f(0.0, 0.0, 0.0, 1.0); }
-  let reach = textureSampleLevel(cloud_reach, smooth_clamp, uv, 0.0).xy / hidden * 1000.0;
+  let kept = textureSampleLevel(cloud_reach, smooth_clamp, uv, 0.0);
+  let reach = kept.xy / max(kept.w, 1e-3) * 1000.0;
   // Cloud thickens smoothly from where it first shows, half of it by its average distance.
   let share = 1.0 - exp(-max(away - reach.x, 0.0) / max(reach.y - reach.x, 10.0));
   return vec4f(layer.rgb * share, 1.0 - hidden * share);
 }
 
+// Share of the haze's light that is left once clouds have shaded the air.
+fn sunlit_air(uv: vec2f) -> f32 { return 1.0 - textureSampleLevel(cloud_reach, smooth_clamp, uv, 0.0).z; }
+
 // What a colour at p looks like from here, through the air and cloud between.
 fn through_air(color: vec3f, p: vec3f) -> vec3f {
   let b = air_between(p);
-  let cloud = cloud_before(on_screen(p), length(p));
-  return (color * b.through + b.light) * cloud.a + cloud.rgb;
+  let uv = on_screen(p);
+  let cloud = cloud_before(uv, length(p));
+  return (color * b.through + b.light * sunlit_air(uv)) * cloud.a + cloud.rgb;
 }

@@ -10,7 +10,7 @@ pub mod atmosphere;
 pub mod camera;
 pub mod film;
 pub mod cloud_field;
-mod clouds;
+pub mod clouds;
 mod finish;
 pub mod gpu;
 pub mod weather;

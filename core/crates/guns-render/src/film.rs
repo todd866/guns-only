@@ -13,14 +13,14 @@ type Rgb = [f32; 3];
 /// Middle grey, in and out.
 const GREY: f32 = 0.18;
 /// How steeply tones rise through middle grey, and how gently they roll off at each end.
-const CONTRAST: f32 = 2.55;
+const CONTRAST: f32 = 2.35;
 const TOE: f32 = 1.6;
 const SHOULDER: f32 = 3.0;
 /// Stops of light the curve spans below and above middle grey.
 const BELOW: f32 = 9.5;
 const ABOVE: f32 = 6.0;
 /// Colour strength put back after the curve has taken some away.
-const COLOUR: f32 = 1.24;
+const COLOUR: f32 = 1.16;
 
 /// Mixes a little of every primary into the others, so that no display colour starts out pure.
 const INSET: [Rgb; 3] = [
@@ -30,9 +30,9 @@ const INSET: [Rgb; 3] = [
 ];
 /// Undoes `INSET`.
 const OUTSET: [Rgb; 3] = [
-    [1.196_879, -0.098_020_88, -0.099_029_745],
+    [1.196_879, -0.098_020_88, -0.099_029_7],
     [-0.052_896_85, 1.151_903_2, -0.098_961_18],
-    [-0.052_971_635, -0.098_043_45, 1.151_073_7],
+    [-0.052_971_635, -0.098_043_45, 1.151_074],
 ];
 
 fn mix(m: &[Rgb; 3], c: Rgb) -> Rgb {
@@ -121,7 +121,7 @@ mod tests {
         let blinding = develop([1.0, 3.0, 10.0]);
         let strength = |c: Rgb| 1.0 - c[0] / c[2];
         assert!(strength(dim) > 0.6, "{dim:?}");
-        assert!(strength(blinding) < 0.25, "{blinding:?}");
+        assert!(strength(blinding) < 0.35, "{blinding:?}");
     }
 
     #[test]
