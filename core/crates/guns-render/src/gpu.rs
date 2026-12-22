@@ -85,9 +85,18 @@ impl Gpu {
             .await
             .map_err(|e| GpuError::NoDevice(e.to_string()))?;
         let timing = features.contains(wgpu::Features::TIMESTAMP_QUERY);
-        let quality = Quality { samples: if quality.upscaler { 1 } else { quality.samples }, ..quality };
         let halves = features.contains(wgpu::Features::SHADER_F16);
-        Ok(Gpu { adapter, device, queue, quality, timing, halves })
+        let mut gpu = Gpu { adapter, device, queue, quality, timing, halves };
+        if quality.upscaler {
+            gpu.expect_scaler();
+        }
+        Ok(gpu)
+    }
+
+    /// Something outside this crate will enlarge the scene: see upscale.rs. It smooths edges itself, so
+    /// each pixel is drawn once. Call this before the renderer is made.
+    pub fn expect_scaler(&mut self) {
+        self.quality = Quality { samples: 1, upscaler: true, ..self.quality };
     }
 
     /// The first part of a shader that uses `half` and its vectors: 16 bits where the card has them,

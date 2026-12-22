@@ -1,6 +1,7 @@
 //! Draw into memory instead of onto a display.
 
 use crate::picture::Picture;
+use guns_metalfx::Scaler;
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::{Land, LandError, LandFiles};
 use guns_render::models::ModelError;
@@ -10,6 +11,8 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 pub struct Stage {
     renderer: Renderer,
+    /// Used when the stage was opened for a scaler and this is a Mac that has one.
+    pub scaler: Scaler,
     target: guns_render::Target,
     size: (u32, u32),
 }
@@ -22,7 +25,7 @@ impl Stage {
             std::process::exit(1);
         });
         let target = gpu.target("picture", size, FORMAT, 1);
-        Stage { renderer: Renderer::new(gpu, FORMAT, size), target, size }
+        Stage { renderer: Renderer::new(gpu, FORMAT, size), scaler: Scaler::default(), target, size }
     }
 
     pub fn device_name(&self) -> String {
@@ -73,7 +76,7 @@ impl Stage {
 
     /// Draw without waiting for the card to finish.
     pub fn start(&mut self, scene: &Scene<'_>) {
-        self.renderer.draw(scene, &self.target.view);
+        guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
     }
 
     /// A name for everything handed over so far, to wait for later.
@@ -88,6 +91,10 @@ impl Stage {
 
     pub fn wait_all(&self) {
         self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
+    }
+
+    pub fn has_metalfx(&self) -> bool {
+        guns_metalfx::supported(&self.renderer.gpu)
     }
 
     /// Size the scene is drawn at, before it is enlarged.
@@ -108,12 +115,12 @@ impl Stage {
 
     /// Draw without looking at the result, for timing and for frames that only lead up to a picture.
     pub fn draw(&mut self, scene: &Scene<'_>) {
-        self.renderer.draw(scene, &self.target.view);
+        guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
         self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
     }
 
     pub fn picture(&mut self, scene: &Scene<'_>) -> Picture {
-        self.renderer.draw(scene, &self.target.view);
+        guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
         Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
     }
 

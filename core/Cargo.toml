@@ -22,6 +22,7 @@ disallowed_methods = "deny"
 
 [workspace.dependencies]
 guns-core = { path = "crates/guns-core" }
+guns-metalfx = { path = "crates/guns-metalfx" }
 guns-render = { path = "crates/guns-render" }
 guns-world = { path = "crates/guns-world" }
 libm = "0.2"

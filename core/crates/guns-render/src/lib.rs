@@ -207,12 +207,17 @@ impl Renderer {
     /// A scaler outside this crate has no chance to run: see [`Renderer::draw_scene`].
     pub fn draw(&mut self, scene: &Scene<'_>, output: &wgpu::TextureView) {
         self.draw_scene(scene);
+        self.enlarge_plainly();
+        self.finish(scene, output);
+    }
+
+    /// Do a scaler's work without one, by stretching the scene. Nothing to do unless one is expected.
+    pub fn enlarge_plainly(&self) {
         if let Some(up) = &self.upscaling {
             let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("enlarge") });
             up.enlarge_plainly(&mut encoder);
             self.gpu.queue.submit([encoder.finish()]);
         }
-        self.finish(scene, output);
     }
 
     /// Draw everything but the last steps. With [`Quality::upscaler`] this returns what the scaler
@@ -261,11 +266,11 @@ impl Renderer {
             self.land.draw_clear(&mut pass, &self.jets.ground.group);
             self.jets.draw_clear(&mut pass);
         }
-        if let Some(up) = &self.upscaling {
+        if let Some(up) = &mut self.upscaling {
             up.draw(&mut encoder, &self.frame_groups[layer], &self.jets, &t.depth.view);
         }
         self.gpu.queue.submit([encoder.finish()]);
-        self.upscaling.as_ref().map(|up| up.ready(&t.light.texture, &t.depth.texture))
+        self.upscaling.as_ref().map(|up| up.ready(&self.gpu, &t.light.texture, &t.depth.texture))
     }
 
     /// Turn the scene, enlarged or not, into display colour in `output`.

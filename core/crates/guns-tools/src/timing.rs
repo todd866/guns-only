@@ -1,6 +1,6 @@
 //! `guns time`: how long the whole picture takes on this machine, with no window.
 //!
-//!     guns time [--seconds N] [--view NAME] [--setting PART] [--assets DIR] [--models DIR] [--baked DIR]
+//!     guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx] [--assets DIR] [--models DIR] [--baked DIR]
 //!
 //! It flies the jet over the land for five seconds in each view, at each setting, twice over:
 //!
@@ -9,6 +9,8 @@
 //! - *One at a time*, waiting for each frame before starting another. That splits a frame into the
 //!   processor's part, up to handing the work over, and the graphics card's, until it is done. The
 //!   second includes a little waiting, and needs no timers on the card.
+//!
+//! `--metalfx` adds the Mac's two smaller settings again, enlarged by MetalFX.
 //!
 //! The first view is timed again at the end. If it has become slower, the machine has warmed up.
 
@@ -38,6 +40,11 @@ const SETTINGS: [Setting; 5] = [
     Setting { name: "tv-0.50", display: TV, quality: Quality { scale: 0.50, ..Quality::TV } },
 ];
 
+const METALFX: [Setting; 2] = [
+    Setting { name: "fx-0.77", display: MAC, quality: Quality { scale: 0.77, upscaler: true, ..Quality::MAC } },
+    Setting { name: "fx-0.60", display: MAC, quality: Quality { scale: 0.60, upscaler: true, ..Quality::MAC } },
+];
+
 const VIEWS: [&str; 5] = ["canyon", "forest", "final", "cockpit", "steady"];
 /// Frames before the clock starts, for the clouds to settle and the card to wake up.
 const LEAD: usize = 40;
@@ -46,11 +53,12 @@ struct Options {
     seconds: f64,
     view: Option<String>,
     setting: Option<String>,
+    metalfx: bool,
     files: world::Files,
 }
 
 fn options(args: &[String]) -> Options {
-    let mut o = Options { seconds: 5.0, view: None, setting: None, files: world::Files::default() };
+    let mut o = Options { seconds: 5.0, view: None, setting: None, metalfx: false, files: world::Files::default() };
     let mut rest = args.iter();
     while let Some(a) = rest.next() {
         let mut value = || rest.next().unwrap_or_else(|| panic!("{a} needs a value")).clone();
@@ -58,11 +66,12 @@ fn options(args: &[String]) -> Options {
             "--seconds" => o.seconds = value().parse().expect("a number of seconds"),
             "--view" => o.view = Some(value()),
             "--setting" => o.setting = Some(value()),
+            "--metalfx" => o.metalfx = true,
             "--assets" => o.files.assets = value().into(),
             "--models" => o.files.models = value().into(),
             "--baked" => o.files.baked = Some(PathBuf::from(value())),
             _ => {
-                eprintln!("usage: guns time [--seconds N] [--view NAME] [--setting PART] [--assets DIR] [--models DIR] [--baked DIR]");
+                eprintln!("usage: guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx] [--assets DIR] [--models DIR] [--baked DIR]");
                 eprintln!("views: {}\nsettings: {}", VIEWS.join(", "), SETTINGS.map(|s| s.name).join(", "));
                 std::process::exit(2);
             }
@@ -74,13 +83,17 @@ fn options(args: &[String]) -> Options {
 pub fn run(args: &[String]) {
     let o = options(args);
     let views: Vec<&str> = VIEWS.into_iter().filter(|v| o.view.as_ref().is_none_or(|w| w == v)).collect();
-    let settings: Vec<&Setting> = SETTINGS.iter().filter(|s| o.setting.as_ref().is_none_or(|w| s.name.contains(w.as_str()))).collect();
+    let settings: Vec<&Setting> = SETTINGS.iter().chain(METALFX.iter().filter(|_| o.metalfx)).filter(|s| o.setting.as_ref().is_none_or(|w| s.name.contains(w.as_str()))).collect();
     let (Some(first), Some(last)) = (views.first(), settings.last()) else { panic!("no such view or setting") };
     let frames = (o.seconds * 60.0).max(10.0) as usize;
     println!("milliseconds: middle, 95th and 99th in a hundred, worst");
     println!("{:9} {:8} {:>11} | {:^27} | {:^27} | {:^27}", "setting", "view", "scene", "frame to frame", "processor", "graphics card");
     for s in &settings {
         let mut stage = world::open(s.display, s.quality, &o.files);
+        if s.quality.upscaler && !stage.has_metalfx() {
+            println!("{:9} MetalFX is not available here", s.name);
+            continue;
+        }
         for view in &views {
             time(&mut stage, s, view, frames);
         }
