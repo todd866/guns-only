@@ -145,7 +145,7 @@ impl Screen {
             let gap = self.last.map_or(0.0, |last| shown_at - last);
             app.count(gap, Cost { think, draw, wait });
             if let Some(share) = self.pace.count(gap) {
-                log::info!("too slow: drawing the scene at {:.0}% of its first size", share * 100.0);
+                log::info!("to keep up the pace, the scene is now drawn at {:.0}% of its first size", share * 100.0);
                 self.renderer.rescale(self.first_scale * share);
             }
         }

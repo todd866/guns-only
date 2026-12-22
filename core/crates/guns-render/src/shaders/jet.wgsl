@@ -141,11 +141,11 @@ fn hot_metal(heat: f32) -> vec3f {
   return vec3f(5.0, 1.45, 0.28) * h * h + vec3f(0.30, 0.04, 0.01) * h;
 }
 
-// The sun's gleam, held to about half the light of white in the sun. A brighter one shows as a flat
+// The sun's gleam, held to about a quarter of the light of white in the sun. A brighter one shows as a flat
 // white wing, and its edge as stairs, because even one of a pixel's four samples is then enough to
 // make it white.
 fn gleam(shone: vec3f) -> vec3f {
-  return shone / (1.0 + max(shone.r, max(shone.g, shone.b)) / 0.55);
+  return shone / (1.0 + max(shone.r, max(shone.g, shone.b)) / 0.25);
 }
 
 @fragment fn fs_solid(in: Lit) -> @location(0) vec4f {
