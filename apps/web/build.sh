@@ -8,8 +8,9 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 core="$here/../../core"
-mkdir -p "$1"
-out=$(cd "$1" && pwd)
+mkdir -p "$1/play"
+site=$(cd "$1" && pwd)
+out="$site/play"
 profile=${2:-web}
 python=${PYTHON:-python3}
 
@@ -25,7 +26,7 @@ trap 'rm -rf "$work"' EXIT
 wasm-bindgen --target web --no-typescript --out-name guns --out-dir "$work/code" \
     "$core/target/wasm32-unknown-unknown/$profile/guns_web.wasm"
 
-rm -rf "${out:?}/data" "${out:?}"/code-* "${out:?}/index.html"
+rm -rf "${out:?}"/data "${out:?}"/code-*
 "$python" "$here/pack.py" "$core/assets" "$out" "$work/code/guns_bg.wasm"
 rm "$work/code/guns_bg.wasm"
 cp "$here"/{main,files,controls,worker}.js "$work/code/"
@@ -35,6 +36,7 @@ rm "$out/files.json"
 # Named after its contents, so that a browser never runs scripts of two different builds together.
 name=code-$(cat "$work"/code/* | sha256sum | cut -c 1-12)
 mv "$work/code" "$out/$name"
-sed "s/CODE/$name/" "$here/index.html" >"$out/index.html"
+sed "s/CODE/$name/" "$here/index.html" >"$site/index.html"
+cp "$here/service-worker.js" "$site/"
 cp "$core/assets/world/ATTRIBUTION.md" "$out/data/"
-du -sh "$out"
+du -sh "$site"

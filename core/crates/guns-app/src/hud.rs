@@ -2,7 +2,7 @@
 //! menus, and a card that says what the controls do.
 
 use crate::camera::View;
-use crate::menu::{CHOICES, Choice, Menu, Page};
+use crate::menu::{Choice, Menu, Page};
 use crate::settings::Settings;
 use crate::timing::Second;
 use guns_core::math::{cos, wrap_tau};
@@ -208,8 +208,8 @@ fn title(o: &mut Overlay, s: &Shown) {
 fn pause(o: &mut Overlay, s: &Shown) {
     let centre = o.width * 0.5;
     let (top, row) = (320.0, 66.0);
-    backdrop(o, centre, top - 70.0, 620.0, row * CHOICES.len() as f32 + 90.0);
-    for (i, choice) in CHOICES.iter().enumerate() {
+    backdrop(o, centre, top - 70.0, 620.0, row * s.menu.choices().len() as f32 + 90.0);
+    for (i, choice) in s.menu.choices().iter().enumerate() {
         let words = match choice {
             Choice::Resume => "RESUME".into(),
             Choice::Restart => "RESTART".into(),
@@ -218,6 +218,7 @@ fn pause(o: &mut Overlay, s: &Shown) {
             Choice::Controls => "CONTROLS".into(),
             Choice::Credits => "CREDITS".into(),
             Choice::End => "END FLIGHT".into(),
+            Choice::Classic => "CLASSIC GAME".into(),
         };
         let (y, lit) = (top + 30.0 + i as f32 * row, i == s.menu.item);
         if lit {
@@ -346,7 +347,7 @@ mod tests {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
                         for card in [None, Some(Card::Controls), Some(Card::Credits)] {
-                            let menu = Menu { page, item: 0 };
+                            let menu = Menu { page, item: 0, classic: true };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {

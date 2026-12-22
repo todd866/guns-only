@@ -46,7 +46,7 @@ jobs:
 
   web:
     name: Web
-    uses: ./.github/workflows/next-web.yml
+    uses: ./.github/workflows/web.yml
 
   mac:
     name: Mac

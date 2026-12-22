@@ -1,11 +1,4 @@
-// Fetches files a piece at a time.
-//
-// The older game at the top of this site has a service worker that sees every request made here too. It
-// gives up on any answer that takes more than eight seconds and keeps a copy of every whole one. It does
-// not keep partial answers, and a piece this small is never slow. So asking in pieces keeps both games out
-// of each other's way without either having to know about the other. Do not register a service worker
-// here instead: the older game takes any worker it does not know for a stale copy of itself, and will not
-// start.
+// Fetches files a piece at a time, so that a slow or broken connection costs one piece and not the whole.
 const PIECE = 512 * 1024;
 const AT_ONCE = 6;
 
