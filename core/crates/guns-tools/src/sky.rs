@@ -185,3 +185,33 @@ fn strip(stage: &mut Stage, dir: &str, size: (u32, u32), name: &str) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One value that is not a number spreads through the exposure to the whole picture, so look at a
+    /// small one from every kind of height. Needs a graphics device, real or software: run it under
+    /// `./gpu-env` where there is no card.
+    #[test]
+    fn no_height_turns_the_picture_black() {
+        let size = (96, 54);
+        let mut stage = match Stage::try_open(size, Quality::MAC) {
+            Ok(stage) => stage,
+            Err(why) => return eprintln!("not checked: {why}"),
+        };
+        for time in [TimeOfDay::Noon, TimeOfDay::Evening] {
+            stage.clouds(&time.weather(1));
+            for metres in [15.0, 1_450.0, 2_500.0, 5_400.0, 9_800.0, 10_200.0, 10_900.0, 18_000.0] {
+                for pitch in [-60.0, -5.0, 40.0] {
+                    let att = Quat::from_heading_pitch_bank(deg(time.sun_angles().0), deg(pitch), 0.0);
+                    let view = View { name: String::new(), time, at: v3(0.0, metres, 0.0), att, pilot: PilotFrame::default() };
+                    frame(&mut stage, &view, FRAME_TIME, false);
+                    let picture = frame(&mut stage, &view, 0.0, true).unwrap();
+                    let dark = picture.chunks(4).filter(|p| p[0].max(p[1]).max(p[2]) < 8).count();
+                    assert!(dark * 50 < picture.len() / 4, "{} at {metres} m, pitch {pitch}: {dark} black pixels", time.name());
+                }
+            }
+        }
+    }
+}

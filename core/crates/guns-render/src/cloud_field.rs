@@ -111,7 +111,7 @@ pub fn plant(weather: &Weather) -> Vec<Puff> {
     let mut rng = Rng::stream(weather.seed, "clouds", 0);
     let swell = Swell::new(&mut rng);
     // Clusters stand closer together, and more of the weak ones survive, as the cover grows.
-    let gap = 4_600.0 * pow(0.3 / weather.cumulus.clamp(0.03, 0.6), 0.5);
+    let gap = 4_100.0 * pow(0.3 / weather.cumulus.clamp(0.03, 0.6), 0.5);
     let places = (STREET / gap) as u32;
     for street in 0..STREETS {
         let wander = [rng.range(0.0, TAU) as f32, rng.range(0.0, TAU) as f32];
@@ -237,7 +237,9 @@ fn shoulders(rng: &mut Rng, puffs: &mut Vec<Puff>, at: [f32; 3], radius: f32) {
         let (sin, cos) = sin_cos(spin + i as f32 * 2.4 + rng.range(-0.7, 0.7) as f32);
         let out = radius * rng.range(0.7, 0.98) as f32;
         if size > 95.0 {
-            puffs.push(Puff { at: [at[0] + out * across * cos, at[1] + out * across * sin, at[2] + out * rise], radius: size });
+            // The field has a lid, and a cloud that reached it would be sliced flat.
+            let up = (at[2] + out * rise).min(CEILING - 80.0 - size);
+            puffs.push(Puff { at: [at[0] + out * across * cos, at[1] + out * across * sin, up], radius: size });
         }
     }
 }
@@ -273,11 +275,13 @@ fn dents(seed: u64, height: f32, across: usize) -> Vec<f32> {
                 (at as usize, (at as usize + 1) % n, ease(at.fract()))
             })
             .collect();
+        let mut line = vec![0.0; n];
         for (row, &(y0, y1, fy)) in out.chunks_mut(across).zip(&steps) {
+            for (x, l) in line.iter_mut().enumerate() {
+                *l = (plane[y0 * n + x] + (plane[y1 * n + x] - plane[y0 * n + x]) * fy) * depth;
+            }
             for (d, &(x0, x1, fx)) in row.iter_mut().zip(&steps) {
-                let near = plane[y0 * n + x0] + (plane[y0 * n + x1] - plane[y0 * n + x0]) * fx;
-                let far = plane[y1 * n + x0] + (plane[y1 * n + x1] - plane[y1 * n + x0]) * fx;
-                *d += (near + (far - near) * fy) * depth;
+                *d += line[x0] + (line[x1] - line[x0]) * fx;
             }
         }
     }
@@ -330,8 +334,10 @@ fn hull(puffs: &[Puff], grid: Grid, seed: u64) -> Vec<u8> {
 fn room(puffs: &[Puff]) -> Vec<u8> {
     let n = ROOM_ACROSS as i32;
     let cell = [TILE / n as f32, TILE / n as f32, (CEILING - FLOOR) / ROOM_UP as f32];
-    // Squared clear distance so far: nothing in cells a puff touches, unknown elsewhere.
-    let mut clear = vec![f32::MAX; ROOM_ACROSS * ROOM_ACROSS * ROOM_UP];
+    // Squared clear distance so far: nothing in cells a puff touches, and elsewhere the most a byte
+    // can hold, beyond which there is no need to look.
+    let farthest = (255.0 * STRIDE) * (255.0 * STRIDE);
+    let mut clear = vec![farthest; ROOM_ACROSS * ROOM_ACROSS * ROOM_UP];
     for p in puffs {
         // Rounded creases swell a little past the puffs themselves.
         let reach = p.radius + 40.0;
@@ -350,6 +356,9 @@ fn room(puffs: &[Puff]) -> Vec<u8> {
         let mut line = vec![0.0f32; len];
         for start in (0..clear.len()).filter(|i| i / stride % len == 0) {
             (0..len).for_each(|k| line[k] = clear[start + k * stride]);
+            if line.iter().all(|l| *l == farthest) {
+                continue;
+            }
             for k in 0..len {
                 // Look outward until even an empty cell there could not be nearer.
                 let mut best = line[k];
@@ -371,7 +380,7 @@ fn room(puffs: &[Puff]) -> Vec<u8> {
             }
         }
     }
-    clear.iter().map(|d| (d.sqrt() / STRIDE).min(255.0) as u8).collect()
+    clear.iter().map(|d| (d.sqrt() / STRIDE) as u8).collect()
 }
 
 #[cfg(test)]
@@ -412,7 +421,7 @@ mod tests {
         for n in plant(&noon()).iter().flat_map(|p| [p.at[0], p.at[1], p.at[2], p.radius]) {
             hash = (hash ^ n.to_bits() as u64).wrapping_mul(0x0000_0100_0000_01b3);
         }
-        assert_eq!(hash, 0, "{hash:#x}");
+        assert_eq!(hash, 0x8a42_223b_36f9_dfbb, "{hash:#x}");
     }
 
     #[test]

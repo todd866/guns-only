@@ -441,7 +441,7 @@ mod tests {
     #[test]
     fn every_pattern_fits_the_tile() {
         let ice = written("ICE_TILE");
-        for period in [1228.8, 175.542_857, ice, ice / written("ICE_FINER"), ice / written("ICE_FINEST")] {
+        for period in [1228.8, 175.542_86, ice, ice / written("ICE_FINER"), ice / written("ICE_FINEST")] {
             let times = TILE / period;
             assert!((times - times.round()).abs() < 1e-3, "{period} fits {times} times");
         }

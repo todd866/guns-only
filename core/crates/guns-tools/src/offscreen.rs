@@ -1,6 +1,6 @@
 //! Draw into memory instead of onto a display.
 
-use guns_render::{CloudField, Gpu, Quality, Renderer, Scene, Weather, wgpu};
+use guns_render::{CloudField, Gpu, GpuError, Quality, Renderer, Scene, Weather, wgpu};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -14,11 +14,14 @@ pub struct Stage {
 
 impl Stage {
     pub fn open(size: (u32, u32), quality: Quality) -> Stage {
-        let instance = wgpu::Instance::default();
-        let gpu = pollster::block_on(Gpu::open(&instance, None, quality)).unwrap_or_else(|e| {
+        Stage::try_open(size, quality).unwrap_or_else(|e| {
             eprintln!("{e}");
             std::process::exit(1);
-        });
+        })
+    }
+
+    pub fn try_open(size: (u32, u32), quality: Quality) -> Result<Stage, GpuError> {
+        let gpu = pollster::block_on(Gpu::open(&wgpu::Instance::default(), None, quality))?;
         let target = gpu.target("picture", size, FORMAT, 1);
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let row = (size.0 * 4).div_ceil(align) * align;
@@ -28,7 +31,7 @@ impl Stage {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        Stage { renderer: Renderer::new(gpu, FORMAT, size), target, buffer, size, row }
+        Ok(Stage { renderer: Renderer::new(gpu, FORMAT, size), target, buffer, size, row })
     }
 
     /// Grow the clouds of a scene to come. Without this the sky has only cirrus.

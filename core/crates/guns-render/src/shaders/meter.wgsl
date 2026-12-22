@@ -19,7 +19,7 @@ struct Finish {
 
 // Stops of exposure for each stop of glare, for being shut in by cloud, and held back at dusk.
 const GLARE = 0.5;
-const WHITEOUT = 0.5;
+const WHITEOUT = 0.85;
 const DUSK = 1.5;
 // And for a sun low enough to look into.
 const LOW_SUN = 0.5;

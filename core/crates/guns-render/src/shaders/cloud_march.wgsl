@@ -13,7 +13,7 @@ const FARTHEST = 140000.0;
 // Strides through clear air are cheap, and a level sight line needs many. Looks inside a cloud are
 // dear, and few are needed before nothing shows through.
 const CLEAR_STEPS = select(120, 180, RICH);
-const LIT_STEPS = select(36, 56, RICH);
+const LIT_STEPS = select(46, 60, RICH);
 // A ray that has taken this many strides starts to lengthen them, so that it always arrives: a
 // coarser far cloud is hardly seen, and a missing one is.
 const HURRY = select(50.0, 90.0, RICH);
@@ -99,9 +99,11 @@ fn matter(q: vec3f, away: f32, size: f32, worn: f32, fine: f32) -> Matter {
   var carved = mix(118.0 * (1.0 - n.g), 125.0 * (1.0 - n.r) + 140.0 * (1.0 - n.a), 0.35 + 0.65 * round);
   // The average of what follows.
   var bits = 16.0;
+  var wisps = 0.0;
   if (fine > 0.0) {
     let f = textureSampleLevel(noise, endless, q / 175.542857, log2(max(size / 1.37, 1.0)));
     bits = mix(bits, mix(34.0 * (1.0 - f.g), 34.0 * (1.0 - f.r) + 17.0 * (1.0 - f.a), round), fine);
+    wisps = (f.g - 0.51) * fine;
   }
   let depth = 34.0 - away - carved - bits * (1.0 + 1.5 * worn) - 45.0 * worn;
   let edge = mix(65.0, 14.0, round) + 90.0 * worn;
@@ -109,7 +111,7 @@ fn matter(q: vec3f, away: f32, size: f32, worn: f32, fine: f32) -> Matter {
   let base = smoothstep(0.0, 70.0, up + 34.0 * n.b);
   let body = clamp(depth / edge, 0.0, 1.0) * base;
   // Even the heart of a cloud is lumpy.
-  let uneven = clamp((n.b - 0.5) * 3.2 + (16.0 - bits) * 0.07, -1.0, 1.0);
+  let uneven = clamp((n.b - 0.5) * 2.6 + wisps * 2.6, -1.0, 1.0);
   return Matter(body * (0.6 + 0.4 * uneven) * (1.0 - 0.45 * worn), uneven, (n.a - 0.7) * 2.2 + (n.r - 0.7) * 1.2 + (16.0 - bits) * 0.035);
 }
 
@@ -167,7 +169,7 @@ fn march(d: vec3f, jitter: f32) -> Seen {
     let away = hull_at(q);
     let above = max(away * 0.75, CLOUD_BASE - 30.0 - q.z);
     if (above > 0.0) { t += max(above, shortest); continue; }
-    let stride = max(least, size * 2.2) * (1.0 + f32(lit) * 0.03);
+    let stride = max(least, size * 2.2) * (1.0 + f32(lit) * 0.05);
     if (!entered) {
       // Start each ray at a different depth, so that steps never line up into shells.
       entered = true;
@@ -192,7 +194,7 @@ fn march(d: vec3f, jitter: f32) -> Seen {
     // of it by. From outside, against the sun, only the dark face shows.
     let within = exp(-t / 130.0);
     let many = 1.75 / (4.0 * PI) / (1.0 + depth / 8.0)
-      * mix(1.0 - 0.6 * backlit, 1.25 + 0.5 * mu - 0.75 * here.uneven, within);
+      * mix(1.0 - 0.6 * backlit, 1.25 + 0.5 * mu - 0.95 * here.uneven, within);
     var glow = PI * sun * (once * exp(-depth) + 1.7 * few * exp(-(0.34 + 0.2 * backlit) * depth) + many);
     glow += 0.4 * (sky_above * around.g + sky_below * around.b);
 
