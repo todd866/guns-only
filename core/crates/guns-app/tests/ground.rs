@@ -5,8 +5,10 @@ use guns_app::flight::{Flight, Intent};
 use guns_app::{Land, Plain};
 use guns_core::math::{cos, sin};
 use guns_core::units::deg;
-use guns_core::{Controls, Quat, Rng, V3};
+use guns_core::{Controls, Quat, Rng, V3, v3};
 use guns_flight::Handling;
+use guns_render::guns_world::{Ground, Pack};
+use std::sync::Arc;
 
 /// Steep hills 700 m high and 6 km across.
 struct Hills;
@@ -38,7 +40,7 @@ fn upset(law: Handling, random: &mut Rng) -> Flight {
 fn a_stick_held_anywhere_never_reaches_the_ground() {
     let mut lowest = f64::MAX;
     for law in [Handling::Original, Handling::Corrected] {
-        for seed in 0..30 {
+        for seed in 0..60 {
             let mut random = Rng::stream(seed, "into the ground", 0);
             let mut flight = upset(law, &mut random);
             let mut hands = Controls::default();
@@ -60,7 +62,7 @@ fn a_stick_held_anywhere_never_reaches_the_ground() {
         }
     }
     // Close enough to prove that it waits, far enough to be believed.
-    assert!((5.0..60.0).contains(&lowest), "lowest {lowest} m");
+    assert!((3.0..12.0).contains(&lowest), "lowest {lowest} m");
 }
 
 /// It must not take the jet from someone flying low on purpose, nor give up early in a dive.
@@ -68,7 +70,7 @@ fn a_stick_held_anywhere_never_reaches_the_ground() {
 fn it_waits_until_it_has_to() {
     for law in [Handling::Original, Handling::Corrected] {
         let mut flight = Flight::new(law);
-        flight.jet.pos.y = 70.0;
+        flight.jet.pos.y = 9.0;
         for _ in 0..20 * 120 {
             let climb = flight.jet.vel.elevation();
             flight.step(&Intent::Hands(Controls { pitch: -climb * 4.0, throttle: 0.7, ..Default::default() }), &Plain);
@@ -102,4 +104,96 @@ fn held_off_it_lets_the_jet_hit_the_ground() {
         flight.step(&Intent::Hands(Controls { pitch, override_limit: true, ..Default::default() }), &Plain);
     }
     assert!(flight.crashed.is_some() && !flight.frame(&Plain).player.alive);
+}
+
+/// Down among the treetops with the stick rammed forward: it nudges the jet clear and hands it back
+/// at once, again and again, without throwing it up into the sky.
+#[test]
+fn pushing_at_treetop_height_is_a_nudge_not_a_climb() {
+    for law in [Handling::Original, Handling::Corrected] {
+        for bank in [0.0, 60.0, 90.0] {
+            let mut flight = Flight::new(law);
+            flight.jet.pos.y = 12.0;
+            flight.jet.att = flight.jet.att * Quat::from_axis_angle(V3::FORWARD, deg(bank));
+            let (mut lowest, mut highest, mut longest, mut now) = (f64::MAX, 0.0f64, 0, 0);
+            for _ in 0..30 * 120 {
+                flight.step(&Intent::Hands(Controls { pitch: -0.5, throttle: 0.8, ..Default::default() }), &Plain);
+                (lowest, highest) = (lowest.min(flight.jet.pos.y), highest.max(flight.jet.pos.y));
+                now = if flight.frame(&Plain).gcas.flying { now + 1 } else { 0 };
+                longest = longest.max(now);
+                assert!(flight.crashed.is_none(), "{law:?} from {bank} degrees");
+            }
+            assert!(
+                lowest > 3.0 && highest < 45.0 && longest < 240,
+                "{law:?} from {bank}: {lowest} to {highest} m, {longest} ticks"
+            );
+        }
+    }
+}
+
+/// Over the real hills, canyon and woods, a steady pilot at 420 knots can hold fifty feet above the
+/// treetops and hardly ever feel it. A wild one still cannot reach them.
+#[test]
+fn it_leaves_a_pilot_alone_at_the_treetops() {
+    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/world.gwp")).unwrap();
+    let land = Arc::new(Ground::read(&Pack::open(&bytes).unwrap()).unwrap());
+    let above = |f: &Flight| f.jet.pos.y - land.height(f.jet.pos.x, f.jet.pos.z);
+    let speed = 216.0;
+    for law in [Handling::Original, Handling::Corrected] {
+        let (mut taken, mut ticks, mut lowest) = (0, 0, f64::MAX);
+        for seed in 0..8 {
+            let mut random = Rng::stream(seed, "low", 0);
+            let mut flight = Flight::new(law);
+            let (east, north) = (random.range(5_000.0, 30_000.0), random.range(20_000.0, 40_000.0));
+            let along = V3::from_heading(random.range(-3.1, 3.1), 0.0);
+            let jet = &mut flight.jet;
+            jet.pos = v3(east, land.height(east, north) + 60.0, north);
+            (jet.vel, jet.velocity_in_air) = (along * speed, along * speed);
+            (jet.att, jet.lift_up) = (Quat::look(along, V3::UP), V3::UP);
+            for tick in 0..60 * 120 {
+                let jet = &flight.jet;
+                let ahead = jet.vel.flat();
+                // Aim to pass over what is seen in the next two and a half seconds.
+                let climb = [1.0, 1.75, 2.5].map(|s| {
+                    let p = jet.pos + ahead * s;
+                    guns_core::math::atan2(land.height(p.x, p.z) + 15.0 - jet.pos.y, ahead.length() * s)
+                });
+                let pitch = (climb.into_iter().fold(f64::MIN, f64::max) - jet.vel.elevation()) * 4.0;
+                let hands = Controls {
+                    pitch: pitch.clamp(-0.5, 0.8),
+                    roll: -1.5 * jet.lift_bank(),
+                    throttle: if jet.tas() > speed { 0.3 } else { 1.0 },
+                    ..Default::default()
+                };
+                flight.step(&Intent::Hands(hands), &land);
+                assert!(flight.crashed.is_none(), "{law:?}, seed {seed}");
+                if tick > 10 * 120 {
+                    ticks += 1;
+                    taken += flight.frame(&land).gcas.flying as u32;
+                    lowest = lowest.min(above(&flight));
+                }
+            }
+        }
+        assert!(lowest < 15.0 && taken * 25 < ticks, "{law:?}: lowest {lowest} m, took over for {taken} of {ticks} ticks");
+
+        for seed in 0..12 {
+            let mut random = Rng::stream(seed, "wild", 0);
+            let mut flight = Flight::new(law);
+            let (east, north) = (random.range(-44_000.0, 30_000.0), random.range(-44_000.0, 40_000.0));
+            flight.jet.pos = v3(east, land.height(east, north) + 800.0, north);
+            let mut hands = Controls::default();
+            for tick in 0..60 * 120 {
+                if tick % 180 == 0 {
+                    hands = Controls {
+                        pitch: random.range(-1.0, 0.7),
+                        roll: random.range(-1.0, 1.0),
+                        throttle: random.range(0.3, 2.0),
+                        ..Default::default()
+                    };
+                }
+                flight.step(&Intent::Hands(hands), &land);
+                assert!(flight.crashed.is_none(), "{law:?}, wild seed {seed}, after {:.1} s", tick as f64 / 120.0);
+            }
+        }
+    }
 }

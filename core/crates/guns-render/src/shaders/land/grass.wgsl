@@ -63,6 +63,10 @@ fn ground_height(place: vec2f) -> f32 {
     case 1u: { q = vec3f(out.x * 0.10 + out.y * wide, -0.05, out.y * 0.10 - out.x * wide); }
     default: { q = vec3f(out.x * tall * 0.55, tall * (0.75 + 0.25 * cos(blade * 1.7)), out.y * tall * 0.55); }
   }
+  if (vi % 3u == 2u && land.trees.w > 1.0) {
+    let push = clamp(washed(at) * 1.6, vec2f(-1.0), vec2f(1.0)) * tall;
+    q = vec3f(q.x + push.x, q.y * (1.0 - 0.55 * min(length(push) / tall, 1.0)), q.z + push.y);
+  }
   let ground = ground_height(place);
   let p = vec3f(at.x, ground - frame.eye.y, at.y) + q;
   let tip = select(0.0, 1.0, vi % 3u == 2u);

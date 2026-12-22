@@ -75,13 +75,31 @@ jobs:
   browser-smoke:
     name: Published browser and HUD smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 55
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
 
+      # These tests drive the classic game. The new one lives in other folders and has checks of its own, so
+      # when nothing else has changed since a commit that passed, there is nothing here to find out.
+      - name: See whether the classic game has changed
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          classic=true
+          if [ -n "$BASE" ] && git fetch --quiet --depth=1 origin "$BASE"; then
+            git diff --name-only "$BASE" HEAD >"$RUNNER_TEMP/changed"
+            if ! grep -qvE '^(core/|apps/|work/|docs/game/|docs/old-game/|tools/(gate|work)$|(AGENTS|CLAUDE|README)\.md$|\.github/workflows/(native|web|native-mac-timing)\.yml$)' "$RUNNER_TEMP/changed"; then
+              classic=false
+              echo "Nothing of the classic game has changed since $BASE; its browser tests are not run again." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "classic=$classic" >>"$GITHUB_OUTPUT"
+
       - name: Set up Node.js
+        if: steps.scope.outputs.classic == 'true'
         uses: actions/setup-node@v6
         with:
           node-version: "24"
@@ -89,28 +107,33 @@ jobs:
           cache-dependency-path: web/smoke/package-lock.json
 
       - name: Set up .NET
+        if: steps.scope.outputs.classic == 'true'
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.423"
 
       - name: Set up Python
+        if: steps.scope.outputs.classic == 'true'
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: Restore verified Rapier terrain atlas cache
+        if: steps.scope.outputs.classic == 'true'
         uses: actions/cache@v5
         with:
           path: .cache/terrain-atlas
           key: rapier-atlas-${{ runner.os }}-${{ hashFiles('content/packs/ukraine-modern/environment/terrain-atlas/rapier-range.atlas.manifest.json') }}
 
       - name: Hydrate and verify Rapier terrain atlas
+        if: steps.scope.outputs.classic == 'true'
         run: >-
           python3 tools/terrain/hydrate_rapier_atlas.py hydrate
           --base-url https://guns-only.cohort.md/content/packs/ukraine-modern/environment/terrain-atlas/
           --cache-dir .cache/terrain-atlas
 
       - name: Publish browser artifact
+        if: steps.scope.outputs.classic == 'true'
         id: publish
         run: |
           dotnet publish web/GunsOnly.Web.csproj \
@@ -122,7 +145,15 @@ jobs:
           python3 tools/terrain/hydrate_rapier_atlas.py verify \
             --atlas-dir "${{ runner.temp }}/guns-only-publish/wwwroot/content/packs/ukraine-modern/environment/terrain-atlas"
 
+      - name: Restore the test browsers
+        if: steps.scope.outputs.classic == 'true'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/smoke/package-lock.json') }}
+
       - name: Install locked browser toolchain
+        if: steps.scope.outputs.classic == 'true'
         id: smoke_deps
         working-directory: web/smoke
         run: |
@@ -130,6 +161,7 @@ jobs:
           ./node_modules/.bin/playwright install --with-deps chromium webkit
 
       - name: Run published browser smoke
+        if: steps.scope.outputs.classic == 'true'
         id: browser_contracts
         env:
           MEDEVAC_QA_CAPTURE_DIR: ${{ runner.temp }}/guns-only-smoke-artifacts
@@ -149,7 +181,7 @@ jobs:
             | tee "$MEDEVAC_QA_CAPTURE_DIR/browser-smoke.log"
 
       - name: Run HUD geometry smoke
-        if: ${{ always() && steps.publish.outcome == 'success' && steps.smoke_deps.outcome == 'success' }}
+        if: ${{ always() && steps.scope.outputs.classic == 'true' && steps.publish.outcome == 'success' && steps.smoke_deps.outcome == 'success' }}
         env:
           SMOKE_ARTIFACT_DIR: ${{ runner.temp }}/guns-only-smoke-artifacts
         run: |
@@ -159,7 +191,7 @@ jobs:
             | tee "$SMOKE_ARTIFACT_DIR/hud-geometry.log"
 
       - name: Record exact artifact acceptance inventory
-        if: ${{ always() && steps.publish.outcome == 'success' }}
+        if: ${{ always() && steps.scope.outputs.classic == 'true' && steps.publish.outcome == 'success' }}
         run: |
           mkdir -p "${{ runner.temp }}/guns-only-smoke-artifacts"
           node tools/release/acceptance-evidence.mjs \
@@ -168,7 +200,7 @@ jobs:
             --output "${{ runner.temp }}/guns-only-smoke-artifacts/acceptance.json"
 
       - name: Upload browser diagnostics
-        if: ${{ always() }}
+        if: ${{ always() && steps.scope.outputs.classic == 'true' }}
         uses: actions/upload-artifact@v6
         with:
           name: browser-smoke-${{ github.run_attempt }}

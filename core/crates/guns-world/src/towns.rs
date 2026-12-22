@@ -81,6 +81,28 @@ pub struct Towns {
     pub squares: Vec<Range<usize>>,
     pub lots: Vec<Lot>,
     pub strips: Vec<Airstrip>,
+    roofs: Roofs,
+}
+
+/// Which buildings may be over any spot, so that a jet can ask a hundred times a tick.
+#[derive(Default)]
+struct Roofs {
+    /// Where the list of each cell begins, and after the last where it ends.
+    first: Vec<u32>,
+    which: Vec<u32>,
+    /// The tallest building that reaches into each block of cells, metres.
+    tallest: Vec<f32>,
+}
+
+/// Metres to a side of a cell, cells to a side of the map, and cells to a side of a block.
+const CELL: f64 = 96.0;
+const CELLS: usize = 1280;
+const BLOCK: usize = 16;
+/// The most anyone may add to the walls of a building when asking what is over a spot.
+const MARGIN: f64 = 20.0;
+
+fn cell(v: f64) -> usize {
+    ((v + NEAR_HALF) / CELL).clamp(0.0, CELLS as f64 - 1.0) as usize
 }
 
 /// Squares to a side of the map.
@@ -168,6 +190,7 @@ impl Towns {
         towns.strips = (0..strips)
             .map(|i| Airstrip { from: [ends[0][i], ends[1][i]], to: [ends[2][i], ends[3][i]], width: width[i] as f64 * 0.5, gravel: gravel[i] == 1 })
             .collect();
+        towns.roofs = Roofs::over(&towns.buildings);
         Ok(towns)
     }
 
@@ -182,9 +205,61 @@ impl Towns {
             .filter(move |b| (b.at[0] as f64 - at[0]).abs().max((b.at[1] as f64 - at[1]).abs()) <= reach)
     }
 
-    /// Height above sea level of the highest roof over a place, if there is one.
-    pub fn roof(&self, at: [f64; 2], ground: &Ground) -> Option<f64> {
-        self.near(at, 220.0).filter(|b| b.covers(at, 0.0)).map(|b| ground.height(b.at[0] as f64, b.at[1] as f64) + b.height as f64).reduce(f64::max)
+    /// Height above sea level of the highest roof over a place, or within `margin` metres of it, up to 20.
+    pub fn roof(&self, at: [f64; 2], margin: f64, ground: &Ground) -> Option<f64> {
+        let k = cell(at[1]) * CELLS + cell(at[0]);
+        let list = self.roofs.first.get(k..k + 2)?;
+        let mine = &self.roofs.which[list[0] as usize..list[1] as usize];
+        let over = mine.iter().map(|i| &self.buildings[*i as usize]).filter(|b| b.covers(at, margin.min(MARGIN)));
+        over.map(|b| ground.height(b.at[0] as f64, b.at[1] as f64) + b.height as f64).reduce(f64::max)
+    }
+
+    /// No building within `reach` metres of a place is taller than this.
+    pub fn tallest(&self, at: [f64; 2], reach: f64) -> f64 {
+        let side = CELLS / BLOCK;
+        let mut most = 0.0f32;
+        for row in cell(at[1] - reach) / BLOCK..=cell(at[1] + reach) / BLOCK {
+            for column in cell(at[0] - reach) / BLOCK..=cell(at[0] + reach) / BLOCK {
+                most = most.max(self.roofs.tallest.get(row * side + column).copied().unwrap_or(0.0));
+            }
+        }
+        most as f64
+    }
+}
+
+impl Roofs {
+    fn over(buildings: &[Building]) -> Roofs {
+        let cells = |b: &Building| {
+            // Its box on the map, turned as it is.
+            let (s, c) = math::sin_cos(b.heading as f64);
+            let (l, w) = (b.length as f64 * 0.5 + MARGIN, b.width as f64 * 0.5 + MARGIN);
+            let (x, y) = (s.abs() * l + c.abs() * w, c.abs() * l + s.abs() * w);
+            let [e, n] = b.at.map(|v| v as f64);
+            let columns = cell(e - x)..=cell(e + x);
+            (cell(n - y)..=cell(n + y)).flat_map(move |j| columns.clone().map(move |i| j * CELLS + i))
+        };
+        let mut first = vec![0u32; CELLS * CELLS + 2];
+        let side = CELLS / BLOCK;
+        let mut tallest = vec![0.0f32; side * side];
+        for b in buildings {
+            for k in cells(b) {
+                first[k + 2] += 1;
+                let block = &mut tallest[k / CELLS / BLOCK * side + k % CELLS / BLOCK];
+                *block = block.max(b.height);
+            }
+        }
+        for k in 2..first.len() {
+            first[k] += first[k - 1];
+        }
+        let mut which = vec![0u32; first[first.len() - 1] as usize];
+        for (i, b) in buildings.iter().enumerate() {
+            for k in cells(b) {
+                which[first[k + 1] as usize] = i as u32;
+                first[k + 1] += 1;
+            }
+        }
+        first.pop();
+        Roofs { first, which, tallest }
     }
 }
 
@@ -217,6 +292,16 @@ mod tests {
         assert!(towns.near([-39_500.0, -10_200.0], 1000.0).any(|b| b.height > 70.0));
         let b = towns.buildings.iter().find(|b| b.build == Build::Hangar).unwrap();
         assert!(b.covers(b.at.map(|v| v as f64), 0.0) && !b.covers([b.at[0] as f64 + 400.0, b.at[1] as f64], 0.0));
+        // Asked quickly or slowly, the same building stands over a place.
+        for b in towns.buildings.iter().step_by(487) {
+            let at = b.at.map(f64::from);
+            let slowly = towns.near(at, 250.0).filter(|b| b.covers(at, 5.0)).map(|b| b.height as f64).fold(0.0, f64::max);
+            let k = cell(at[1]) * CELLS + cell(at[0]);
+            let mine = &towns.roofs.which[towns.roofs.first[k] as usize..towns.roofs.first[k + 1] as usize];
+            let quickly = mine.iter().map(|i| &towns.buildings[*i as usize]).filter(|b| b.covers(at, 5.0)).map(|b| b.height as f64).fold(0.0, f64::max);
+            assert!(slowly == quickly && slowly >= b.height as f64 && towns.tallest(at, 10.0) >= slowly);
+        }
+        assert!(towns.tallest([40_000.0, 9_000.0], 2_000.0) == 0.0);
         assert!(towns.lots.iter().all(|l| l.corners.len() % 3 == 0) && towns.strips.len() > 80);
         assert_eq!(Towns::read(b"nonsense").err(), Some(PackError::Foreign));
     }

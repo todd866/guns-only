@@ -1,11 +1,14 @@
 //! Where nothing may grow on a map with roads: on them, under buildings, on car parks and airfields.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use guns_world::roads::{Kind, Roads};
-use guns_world::towns::Towns;
-use guns_world::Map;
+use guns_world::towns::{Build, Towns};
+use guns_core::V3;
+use guns_world::{Ground, Map};
 
+use super::bake::{chance, hash};
 use super::plants::SQUARE;
 
 /// Cells to a side of one planting square, 5 m each.
@@ -20,8 +23,8 @@ pub struct Clear {
 
 /// What stands and lies on the map.
 pub struct Built {
-    pub roads: Roads,
-    pub towns: Towns,
+    pub roads: Arc<Roads>,
+    pub towns: Arc<Towns>,
     /// Triangles of paving by the planting squares they reach into: which lot, and which of its triangles.
     paving: HashMap<(i32, i32), Vec<(u32, u32)>>,
 }
@@ -41,8 +44,28 @@ impl Built {
                 }
             }
         }
-        Built { roads, towns, paving }
+        Built { roads: roads.into(), towns: towns.into(), paving }
     }
+}
+
+/// Some of the houses, for people to live in. Every house of a city would be more than anyone could look at, so in a
+/// crowded place only a few are taken.
+pub fn homes(towns: &Towns, ground: &Ground) -> Vec<guns_life::Home> {
+    // To a square kilometre, near enough.
+    const MOST: usize = 12;
+    let mut taken: HashMap<(i32, i32), usize> = HashMap::new();
+    let houses = towns.buildings.iter().enumerate().filter(|(i, b)| b.build == Build::House && chance(hash(*i as i32, 0, 720)) < 0.25);
+    houses
+        .filter(|(_, b)| {
+            let count = taken.entry((b.at[0] as i32 / 1000, b.at[1] as i32 / 1000)).or_default();
+            *count += 1;
+            *count <= MOST
+        })
+        .map(|(_, b)| {
+            let [east, north] = b.at.map(f64::from);
+            guns_life::Home { at: V3 { x: east, y: ground.height(east, north), z: north }, heading: f64::from(b.heading), tall: f64::from(b.height) }
+        })
+        .collect()
 }
 
 impl Clear {

@@ -1,7 +1,8 @@
 //! Playing through the whole app with no display.
 
-use guns_app::{App, Page, Plain};
-use guns_core::{Device, DeviceInput, button, key};
+use guns_app::runway::Runway;
+use guns_app::{App, Land, Page, Plain};
+use guns_core::{Device, DeviceInput, Frame, button, key, v3};
 
 struct Player {
     app: App,
@@ -119,13 +120,13 @@ fn handling_changes_in_the_air_and_is_remembered() {
     assert_eq!(p.app.unsaved(), None);
     p.press(button::LEFT);
     let saved = p.app.unsaved().expect("a change to keep");
-    assert!(saved.contains("handling corrected"));
+    assert!(saved.contains("laws original"));
     assert_eq!(p.app.unsaved(), None);
 
     let mut again = Player::new(saved.as_bytes());
     again.frames(2, pad());
     again.press(button::LEFT);
-    assert!(again.app.unsaved().unwrap().contains("handling original"));
+    assert!(again.app.unsaved().unwrap().contains("laws corrected"));
 }
 
 #[test]
@@ -160,4 +161,174 @@ fn a_long_sleep_does_not_race_to_catch_up() {
     p.time += 3600.0;
     p.frames(1, pad());
     assert!(p.app.frame().time - before < 0.2);
+}
+
+#[test]
+fn a_flight_is_heard_from_where_it_is_seen_and_a_pause_is_not() {
+    let mut p = Player::new(b"");
+    p.frames(30, pad());
+    let heard = p.app.heard();
+    assert!(heard.playing == 1.0 && heard.outside == 0.0 && heard.volume == 1.0);
+    // 400 knots at 3,000 feet.
+    assert!((24_000.0..29_000.0).contains(&heard.q), "{}", heard.q);
+    p.press(button::R3);
+    let heard = p.app.heard();
+    assert!(heard.outside == 1.0 && heard.ahead < -0.9, "{}", heard.ahead);
+
+    p.press(button::MENU);
+    assert_eq!(p.app.heard().playing, 0.0);
+    p.press(button::MENU);
+    assert_eq!(p.app.heard().playing, 1.0);
+    p.app.suspend();
+    assert_eq!(p.app.heard().playing, 0.0);
+
+    // The title shows a jet flying, until the app is left.
+    p.frames(2, pad());
+    (0..10).for_each(|_| p.press(button::DOWN));
+    p.press(button::A);
+    assert_eq!((p.app.page(), p.app.heard().playing), (Page::Title, 1.0));
+    p.app.suspend();
+    assert_eq!(p.app.heard().playing, 0.0);
+}
+
+#[test]
+fn the_volume_is_in_the_menu_and_is_remembered() {
+    let mut p = Player::new(b"");
+    p.frames(2, pad());
+    p.press(button::MENU);
+    (0..5).for_each(|_| p.press(button::DOWN));
+    p.press(button::LEFT);
+    p.press(button::LEFT);
+    assert!((p.app.heard().volume - 0.64).abs() < 1e-6);
+    p.press(button::A);
+    assert_eq!(p.app.heard().volume, 0.0);
+    let saved = p.app.unsaved().expect("a change to keep");
+    assert!(saved.contains("sound off\nvolume 8"), "{saved}");
+    // Louder is another way to switch it on.
+    p.press(button::RIGHT);
+    assert!((0.0..0.1).contains(&p.app.heard().volume) && p.app.heard().volume > 0.0);
+
+    let mut again = Player::new(saved.as_bytes());
+    again.frames(2, pad());
+    assert_eq!(again.app.heard().volume, 0.0);
+}
+
+#[test]
+fn the_wheels_are_heard_to_let_go_and_to_lock() {
+    use guns_app::guns_audio::Cue;
+    let mut p = Player::new(b"");
+    p.frames(2, pad());
+    let count = |p: &Player, cue: Cue| p.app.heard().counts[cue as usize];
+    p.press(button::DOWN);
+    p.frames(120, pad());
+    assert_eq!((count(&p, Cue::GearUnlocked), count(&p, Cue::GearLocked)), (1.0, 0.0));
+    assert_eq!(p.app.heard().gear_moving, 1.0);
+    p.frames(420, pad());
+    assert_eq!((count(&p, Cue::GearUnlocked), count(&p, Cue::GearLocked)), (1.0, 1.0));
+    assert!(p.app.heard().gear_moving == 0.0 && p.app.heard().gear == 1.0);
+}
+
+/// Level ground with a runway on it, a long way from the canyon.
+struct Field;
+const RUNWAY: Runway = Runway {
+    threshold: v3(33_000.0, 335.8, 29_700.0),
+    heading: 5.934,
+    length: 2_800.0,
+    width: 45.0,
+    break_left: true,
+    circuit: 457.2,
+};
+impl Land for Field {
+    fn height(&self, _: f64, _: f64) -> f64 {
+        RUNWAY.threshold.y
+    }
+    fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
+        RUNWAY.threshold.y
+    }
+    fn runway(&self) -> Option<Runway> {
+        Some(RUNWAY)
+    }
+}
+
+/// Someone at a keyboard who looks four times a second and holds one arrow or lets go of it.
+fn keys(frame: &Frame) -> u32 {
+    let (a, jet) = (&frame.approach, &frame.player);
+    let height = jet.pos.y - RUNWAY.threshold.y - 2.0;
+    let climb = if a.flare { -0.015 - 0.0045 * height.max(0.0) } else { -0.0436 - (a.vertical / 300.0).clamp(-0.05, 0.05) };
+    let off = climb - jet.vel.elevation();
+    let bank =
+        (-0.003 * a.lateral - 1.6 * RUNWAY.off_heading(jet.vel.heading())).clamp(-0.3, 0.3) - jet.att.heading_pitch_bank().2;
+    let mut held = 0;
+    held |= if off > 0.012 {
+        key::DOWN
+    } else if off < -0.012 {
+        key::UP
+    } else {
+        0
+    };
+    held | if bank > 0.05 {
+        key::RIGHT
+    } else if bank < -0.05 {
+        key::LEFT
+    } else {
+        0
+    }
+}
+
+#[test]
+fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
+    let mut p = Player::new(b"");
+    p.app = App::new(Box::new(Field), b"", false);
+    let keyboard = |keys: u32| DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() };
+    let press = |p: &mut Player, k: u32| {
+        p.frames(1, DeviceInput { keys_pressed: k, ..keyboard(k) });
+        p.frames(3, keyboard(0));
+    };
+    p.frames(5, keyboard(0));
+    press(&mut p, key::ESCAPE);
+    press(&mut p, key::DOWN);
+    press(&mut p, key::DOWN);
+    // On the runway, the overhead break, straight in. Closing the menu begins there.
+    (0..3).for_each(|_| press(&mut p, key::ENTER));
+    press(&mut p, key::ESCAPE);
+    assert!(p.app.page() == Page::Flying && p.app.frame().approach.active);
+
+    let down = guns_app::guns_audio::Cue::Touchdown as usize;
+    assert_eq!(p.app.heard().counts[down], 0.0);
+    let mut looks = 0;
+    while p.app.frame().approach.grade.is_none() {
+        let held = if p.app.frame().player.on_ground { 0 } else { keys(p.app.frame()) };
+        p.frames(15, keyboard(held));
+        looks += 1;
+        assert!(looks < 4 * 120, "{:?}", p.app.frame().approach);
+    }
+    let grade = p.app.frame().approach.grade.unwrap();
+    println!("keyboard: {grade}");
+    assert!(grade >= 70, "{grade}");
+    // It was heard to touch down once, and the wheels are heard while they roll.
+    assert!(p.app.heard().counts[down] == 1.0 && p.app.heard().firmness > 0.0 && p.app.heard().rolling > 0.0);
+    // Nobody touched the power: it slows down and stays down.
+    p.frames(60 * 40, keyboard(0));
+    assert!(p.app.frame().player.on_ground && p.app.frame().player.vel.length() < 0.1);
+    assert!(p.app.heard().rolling < 0.1);
+    press(&mut p, key::ENTER);
+    assert!(p.app.frame().approach.active && !p.app.frame().player.on_ground);
+}
+
+#[test]
+fn enter_does_nothing_in_the_air_and_the_menu_goes_back_to_free_flight() {
+    let mut p = Player::new(b"");
+    p.app = App::new(Box::new(Field), b"", false);
+    p.frames(60, pad());
+    let before = p.app.frame().player.pos;
+    p.press(button::A);
+    assert!((p.app.frame().player.pos - before).length() < 100.0);
+    for (presses, active) in [(3, true), (1, false)] {
+        p.press(button::MENU);
+        p.press(button::DOWN);
+        p.press(button::DOWN);
+        (0..presses).for_each(|_| p.press(button::A));
+        p.press(button::MENU);
+        assert_eq!(p.app.frame().approach.active, active);
+    }
 }

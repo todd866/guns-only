@@ -68,6 +68,40 @@ pub struct Soil {
     pub kinds: Vec<[u8; 4]>,
 }
 
+impl Soil {
+    /// Shares of forest, field, water and bare ground, 0..1. Beyond the fine map there are none.
+    pub fn cover_at(&self, east: f64, north: f64) -> [f32; 4] {
+        // A draft of a map has fewer texels to a side.
+        let side = self.cover.len().isqrt();
+        let place = |v: f64| (v + NEAR_HALF) / (2.0 * NEAR_HALF) * side as f64 - 0.5;
+        let (u, v) = (place(east), place(north));
+        if !(0.0..(side - 1) as f64).contains(&u) || !(0.0..(side - 1) as f64).contains(&v) {
+            return [0.0; 4];
+        }
+        let (i, j) = (u as usize, v as usize);
+        let (fu, fv) = (u.fract() as f32, v.fract() as f32);
+        core::array::from_fn(|k| {
+            let f = |i: usize, j: usize| self.cover[j * side + i][k] as f32 / 252.0;
+            (f(i, j) * (1.0 - fu) + f(i + 1, j) * fu) * (1.0 - fv) + (f(i, j + 1) * (1.0 - fu) + f(i + 1, j + 1) * fu) * fv
+        })
+    }
+
+    /// Shares of ice, tidal mud, town and bog, 0..1.
+    pub fn kinds_at(&self, east: f64, north: f64) -> [f32; 4] {
+        texel(&self.kinds, east, north).map(|v| v as f32 / 255.0)
+    }
+
+    fn green_at(&self, east: f64, north: f64) -> f32 {
+        texel(&self.land, east, north)[2] as f32 / 255.0
+    }
+}
+
+fn texel(map: &[[u8; 4]], east: f64, north: f64) -> [u8; 4] {
+    let side = map.len().isqrt();
+    let at = |v: f64| (((v + NEAR_HALF) / (2.0 * NEAR_HALF) * side as f64) as usize).min(side - 1);
+    map[at(north) * side + at(east)]
+}
+
 /// Kinds of plant, as item numbers in the kit.
 struct Kinds {
     spruce: [u8; 2],
@@ -275,23 +309,15 @@ struct Spot {
 
 impl Garden<'_> {
     fn look(&self, p: [f64; 2]) -> Spot {
-        let side = self.soil.cover.len().isqrt();
-        let place = |v: f64| (v + NEAR_HALF) / (2.0 * NEAR_HALF) * side as f64 - 0.5;
-        let (u, v) = (place(p[0]), place(p[1]));
-        let (i, j) = (u as usize, v as usize);
-        let (fu, fv) = (u.fract() as f32, v.fract() as f32);
-        let at = |k: usize| {
-            let f = |i: usize, j: usize| self.soil.cover[j * side + i][k] as f32 / 252.0;
-            (f(i, j) * (1.0 - fu) + f(i + 1, j) * fu) * (1.0 - fv) + (f(i, j + 1) * (1.0 - fu) + f(i + 1, j + 1) * fu) * fv
-        };
+        let [forest, field, water, gravel] = self.soil.cover_at(p[0], p[1]);
         let normal = self.ground.normal(p[0], p[1]);
         Spot {
-            forest: at(0),
-            field: at(1),
-            water: at(2),
-            gravel: at(3),
-            town: self.kind(p)[2] as f32 / 255.0,
-            green: self.soil.land[j * side + i][2] as f32 / 255.0,
+            forest,
+            field,
+            water,
+            gravel,
+            town: self.soil.kinds_at(p[0], p[1])[2],
+            green: self.soil.green_at(p[0], p[1]),
             steep: ((1.0 - normal.y * normal.y).max(0.0).sqrt() / normal.y) as f32,
             height: self.ground.height(p[0], p[1]),
         }
@@ -358,12 +384,6 @@ impl Garden<'_> {
         self.plant(p, item, scale, color, 0.0, reach, false)
     }
 
-    fn kind(&self, p: [f64; 2]) -> [u8; 4] {
-        let side = self.soil.kinds.len().isqrt();
-        let at = |v: f64| (((v + NEAR_HALF) / (2.0 * NEAR_HALF) * side as f64) as usize).min(side - 1);
-        self.soil.kinds[at(p[1]) * side + at(p[0])]
-    }
-
     /// Spruce and birch, poplar by the rivers, alder and willow thinning out up the slopes.
     fn northern_tree(&self, p: [f64; 2], s: &Spot, pick: &dyn Fn(u32) -> f32) -> Option<Plant> {
         let kinds = &self.plants.kinds;
@@ -387,7 +407,7 @@ impl Garden<'_> {
             let late = ((pick(10) - FINAL_SHARE) / (1.0 - FINAL_SHARE)).max(0.0);
             return self.plant(p, item, scale * (1.0 - 0.35 * high), color, if conical { 0.42 } else { 0.68 } * inside, 1.0 - (1.0 - DENSE) * late, true);
         }
-        let bog = self.kind(p)[3] as f32 / 255.0;
+        let bog = self.soil.kinds_at(p[0], p[1])[3];
         // Bare ground grows nothing, unless it is a town, where every yard has a birch.
         if s.gravel > 0.3 && s.town < 0.3 || s.steep > 1.0 {
             return None;

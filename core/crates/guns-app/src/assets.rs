@@ -21,6 +21,9 @@ pub const FILES: [&str; 9] = [
     "models/cockpit_detail.png",
 ];
 
+/// The runway's lights, bright enough to find it by in the evening sun.
+pub const RUNWAY_LAMPS: f32 = 150.0;
+
 pub struct Assets {
     /// What [`FILES`] hold, in the same order.
     pub files: [Vec<u8>; FILES.len()],
@@ -53,6 +56,7 @@ impl Assets {
     /// Hand them to the renderer. Returns the ground, for the flight to stand on.
     pub fn load(&self, renderer: &mut Renderer) -> Result<Arc<Ground>, String> {
         let [scenery, near, middle, far, color, detail, cockpit, cockpit_color, cockpit_detail] = &self.files;
+        renderer.land.season.lamps = RUNWAY_LAMPS;
         let gpu = &renderer.gpu;
         renderer.land.load(gpu, &LandFiles { world: &self.world, built: self.built.as_ref().map(|[r, t]| [&r[..], &t[..]]), scenery, sun: SKY.light().sun }).map_err(|e| format!("the land: {e}"))?;
         let jet = AircraftFiles { kinds: &[(JetKind::F22, [near, middle, far])], detail, colors: &[(Livery::Raptor, color)] };

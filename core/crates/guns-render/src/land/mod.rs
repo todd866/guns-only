@@ -22,6 +22,7 @@ mod towns;
 use std::sync::Arc;
 
 use guns_core::V3;
+use guns_life::picture::WASH;
 use guns_world::roads::Roads;
 use guns_world::towns::Towns;
 use guns_world::{Ground, Map, PackError, maps};
@@ -113,6 +114,7 @@ struct LandUniforms {
     grass_cell: [f32; 4],
     trees: [f32; 4],
     look: [f32; 4],
+    wash: [[f32; 4]; WASH],
 }
 
 #[repr(C)]
@@ -166,6 +168,8 @@ struct Pipelines {
 
 pub struct Land {
     pub season: Season,
+    /// Where a low jet has just gone over: see [`guns_life::Picture::wash`].
+    pub(crate) wash: Vec<(V3, f32, f32)>,
     pub hills: Hills,
     /// What the pipelines were made for.
     map: &'static Map,
@@ -197,7 +201,7 @@ struct Drawn {
 struct Loaded {
     ground: Arc<Ground>,
     squares: Squares,
-    soil: Soil,
+    soil: Arc<Soil>,
     outlook: Vec<[f32; 2]>,
     far_water: Vec<f32>,
     kit: Kit,
@@ -251,6 +255,7 @@ impl Land {
         };
         Land {
             season: Season::default(),
+            wash: Vec::with_capacity(WASH),
             hills: Hills::new(gpu),
             map: &maps::CANYON,
             pipelines: pipelines(gpu, [frame_layout, &layout, jet_shadows], &maps::CANYON),
@@ -319,16 +324,31 @@ impl Land {
     }
 
     /// The real roads and buildings, on a map that has them.
-    pub fn roads(&self) -> Option<&Roads> {
+    pub fn roads(&self) -> Option<&Arc<Roads>> {
         self.loaded.as_ref()?.built.as_ref().map(|b| &b.what.roads)
     }
-    pub fn towns(&self) -> Option<&Towns> {
+    pub fn towns(&self) -> Option<&Arc<Towns>> {
         self.loaded.as_ref()?.built.as_ref().map(|b| &b.what.towns)
     }
 
     /// Triangles of roads and of buildings in the frame last chosen.
     pub fn built_triangles(&self) -> (u32, u32) {
         self.loaded.as_ref().and_then(|l| l.built.as_ref()).map_or((0, 0), |b| (b.made.triangles(), b.buildings.triangles()))
+    }
+
+    /// The same with what covers it, for whatever is to live there.
+    pub fn country(&self) -> Option<Arc<Countryside>> {
+        self.loaded.as_ref().map(|l| Arc::new(Countryside { ground: l.ground.clone(), soil: l.soil.clone() }))
+    }
+
+    /// The houses, for whoever lives in them.
+    pub fn homes(&self) -> Vec<guns_life::Home> {
+        let Some(l) = &self.loaded else { return Vec::new() };
+        if let Some(b) = &l.built {
+            return clear::homes(&b.what.towns, &l.ground);
+        }
+        let houses = l.places.standing.iter().filter(|s| l.kit.items[s.item].name.starts_with("house"));
+        houses.map(|s| guns_life::Home { at: s.at, heading: s.heading, tall: l.kit.items[s.item].height() as f64 }).collect()
     }
 
     /// Choose what to draw. Call it before the scene's own pass begins.
@@ -391,8 +411,9 @@ impl Land {
             runway: [(home.threshold.x - eye.x) as f32, (home.threshold.z - eye.z) as f32, sin as f32, cos as f32],
             grass: [(east * cell as f64 - eye.x) as f32, (north * cell as f64 - eye.z) as f32, cell, side as f32],
             grass_cell: [east as f32, north as f32, 0.0, above_ground as f32],
-            trees: [1.0 / budget.sight, budget.full, budget.simple, 0.0],
+            trees: [1.0 / budget.sight, budget.full, budget.simple, self.wash.len() as f32],
             look: [l.ground.map().height_step as f32, l.ground.map().northern as u32 as f32, 0.0, 0.0],
+            wash: core::array::from_fn(|k| self.wash.get(k).map_or([0.0; 4], |(at, age, strength)| [(at.x - eye.x) as f32, (at.z - eye.z) as f32, *age, *strength])),
         };
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
     }
@@ -451,6 +472,22 @@ impl Land {
         pass.set_pipeline(&self.pipelines.lamps);
         pass.set_vertex_buffer(0, l.lamps.slice(..));
         pass.draw(0..3, 0..self.frame.lamps);
+    }
+}
+
+/// The land as those who live on it know it.
+pub struct Countryside {
+    ground: Arc<Ground>,
+    soil: Arc<Soil>,
+}
+
+impl guns_life::Country for Countryside {
+    fn height(&self, east: f64, north: f64) -> f64 {
+        self.ground.height(east, north)
+    }
+    fn cover(&self, east: f64, north: f64) -> guns_life::Cover {
+        let [forest, field, water, gravel] = self.soil.cover_at(east, north).map(f64::from);
+        guns_life::Cover { forest, field, water, gravel }
     }
 }
 
@@ -513,7 +550,7 @@ impl Loaded {
             crowd: Crowd::default(),
             built,
             ground,
-            soil,
+            soil: Arc::new(soil),
             kit,
             places,
             plants,

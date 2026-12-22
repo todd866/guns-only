@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use guns_core::frame::Surfaces;
 use guns_core::{Frame, JetFrame, JetId, JetKind, Quat, V3, units::deg, v3};
+use guns_life::{Life, Sight};
 use guns_render::land::Season;
 use guns_render::{Camera, Quality, Scene, Seat, TimeOfDay, head};
 
@@ -110,6 +111,20 @@ fn out_of_the_sun(stage: &mut Stage) -> V3 {
 const TIME: TimeOfDay = TimeOfDay::Evening;
 
 impl Shot {
+    pub fn place(&self) -> V3 {
+        self.player.pos
+    }
+
+    /// Bring life on to the moment of this picture, as the game does, and hand it over.
+    pub fn live(&self, life: &mut Option<Life>, stage: &mut Stage) {
+        if let Some(life) = life {
+            (0..2).for_each(|k| life.step(&self.player, self.time + k as f64 / 120.0));
+            let (w, h) = stage.scene_size();
+            let sight = Sight::new(self.camera.eye, self.camera.att, self.camera.fov_y, w as f64 / h as f64);
+            stage.life().show(life.picture(&sight, self.time));
+        }
+    }
+
     pub fn with<T>(&self, use_it: impl FnOnce(&Scene<'_>) -> T) -> T {
         let frame = Frame { player: self.player, ..Default::default() };
         use_it(&Scene { camera: self.camera, seat: self.seat, light: TIME.light(), weather: TIME.weather(1), time: self.time, exposure: 1.0, frame: &frame })

@@ -4,7 +4,8 @@
 // flight, camera, drawing, and what each button means. The app reports which physical control moved
 // and never decides what it does.
 //
-// Every call is made on the main thread, except the log, which may come from any.
+// Every call is made on the main thread, except the log, which may come from any, and guns_sound_render,
+// which belongs to the audio thread.
 //
 // tests/header.rs compiles this file and compares it with the Rust side.
 
@@ -118,6 +119,7 @@ typedef struct GunsFrame {
 #define GUNS_FEEDBACK_KEEP_AWAKE (1u << 1)  // hold off the screen saver
 #define GUNS_FEEDBACK_TIMING (1u << 2)      // the timing display is up
 #define GUNS_FEEDBACK_SAVE (1u << 3)        // call guns_saved and keep what it gives
+#define GUNS_FEEDBACK_QUIET (1u << 4)       // paused: nothing to hear but the menu
 
 typedef struct GunsFeedback {
     uint32_t flags;
@@ -133,5 +135,18 @@ void guns_suspend(GunsEngine *engine);
 
 // Copies the settings to keep into bytes and returns their length, or 0 if they do not fit.
 uint32_t guns_saved(const GunsEngine *engine, uint8_t *bytes, uint32_t capacity);
+
+typedef struct GunsSound GunsSound;
+
+// The sound of the game, for something that plays rate samples a second. It follows guns_frame and
+// guns_suspend by itself, and may outlive the engine.
+GunsSound *guns_sound_create(const GunsEngine *engine, double rate);
+
+// The next frames samples, -1..1, for each side. Never waits and never asks for memory. For one thread at
+// a time.
+void guns_sound_render(GunsSound *sound, float *left, float *right, uint32_t frames);
+
+// Only once nothing calls guns_sound_render any more.
+void guns_sound_destroy(GunsSound *sound);
 
 #endif

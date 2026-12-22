@@ -109,11 +109,12 @@ impl Screen {
 
     /// Draw every kind of picture once where nobody sees it. The first use of anything costs the graphics
     /// card far more than the second: better now than in the first seconds of a flight.
-    pub fn rehearse(&mut self, app: &App) {
+    pub fn rehearse(&mut self, app: &mut App) {
         let start = Instant::now();
         let display = (self.config.width, self.config.height);
         let format = self.config.view_formats.first().copied().unwrap_or(self.config.format);
         let aside = self.renderer.gpu.target("rehearsal", display, format, 1);
+        app.show_life(display, &mut self.renderer);
         for scene in app.rehearsal() {
             guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &scene, &aside.view);
         }
@@ -135,6 +136,7 @@ impl Screen {
     /// One picture: move the game on to the moment it will be seen, and draw that.
     pub fn show(&mut self, app: &mut App, shown_at: f64, size: (u32, u32), input: &DeviceInput) -> (Outcome, Feedback) {
         let start = Instant::now();
+        app.set_shape(size);
         let feedback = app.advance(shown_at, input);
         let think = milliseconds(start);
         if app.take_cut() {
@@ -154,7 +156,7 @@ impl Screen {
     }
 
     /// Draw the game as it stands. Returns the milliseconds spent waiting and drawing too.
-    fn draw(&mut self, app: &App, size: (u32, u32)) -> (Outcome, f32, f32) {
+    fn draw(&mut self, app: &mut App, size: (u32, u32)) -> (Outcome, f32, f32) {
         if self.gone.load(Ordering::Relaxed) {
             return (Outcome::Lost, 0.0, 0.0);
         }
@@ -177,6 +179,7 @@ impl Screen {
         let format = self.config.view_formats.first().copied();
         let view = picture.texture.create_view(&wgpu::TextureViewDescriptor { format, ..Default::default() });
         let display = (self.config.width, self.config.height);
+        app.show_life(display, &mut self.renderer);
         guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), &view);
         self.overlay.draw(&self.renderer.gpu, &app.overlay(display), display, &view);
         self.renderer.gpu.queue.present(picture);
@@ -189,7 +192,7 @@ impl Screen {
     }
 
     /// The same picture again, for the moment the app leaves the screen.
-    pub fn redraw(&mut self, app: &App) {
+    pub fn redraw(&mut self, app: &mut App) {
         self.draw(app, (self.config.width, self.config.height));
     }
 
