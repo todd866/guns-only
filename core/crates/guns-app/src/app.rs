@@ -12,9 +12,12 @@ use crate::menu::{Choice, Menu, Page, Reader};
 use crate::settings::Settings;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::timing::{Cost, Timing};
-use guns_core::{Device, DeviceInput, EventKind, Frame, math};
-use guns_flight::Handling;
-use guns_render::{Camera, Overlay, Scene, Seat, TimeOfDay, Weather};
+use guns_core::{Device, DeviceInput, EventKind, Frame, V3, math, units::deg};
+use guns_flight::{Handling, steady_wind};
+use guns_render::guns_life::{Country, Life, Sight};
+use guns_render::guns_world::runway;
+use guns_render::{Camera, Overlay, Renderer, Scene, Seat, TimeOfDay, Weather};
+use std::sync::Arc;
 
 /// The sky of every flight.
 pub const SKY: TimeOfDay = TimeOfDay::Evening;
@@ -57,6 +60,8 @@ pub struct Feedback {
 
 pub struct App {
     land: Box<dyn Land>,
+    /// Once there is land to live on.
+    life: Option<Life>,
     settings: Settings,
     unsaved: bool,
     menu: Menu,
@@ -98,6 +103,7 @@ impl App {
         let now = flight.frame(land.as_ref());
         App {
             land,
+            life: None,
             settings,
             unsaved: false,
             menu: Menu::default(),
@@ -166,6 +172,9 @@ impl App {
             for _ in 0..step.steps {
                 self.flight.step(&intent, self.land.as_ref());
                 self.before = std::mem::replace(&mut self.now, self.flight.frame(self.land.as_ref()));
+                if let Some(life) = &mut self.life {
+                    life.step(&self.now.player, self.now.time);
+                }
                 self.notice_events();
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
@@ -198,6 +207,30 @@ impl App {
         self.now = self.flight.frame(self.land.as_ref());
         self.before = self.now.clone();
         self.cut = true;
+    }
+
+    /// Let there be traffic, birds and the rest on the land that is there now.
+    pub fn bring_to_life(&mut self, country: Arc<dyn Country>) {
+        let jet = self.now.player.pos;
+        let near_ground = steady_wind(V3 { y: country.height(jet.x, jet.z) + 10.0, ..jet }) * 0.6;
+        let mut life = Life::new(1, country, near_ground);
+        // Some have their lamps on in the evening. Nobody needs them at noon.
+        life.lamps = (1.6 - 5.0 * SKY.light().sun.y).clamp(0.0, 1.0) as f32;
+        // No bird comes near anything that is landing or taking off.
+        let along = V3::from_heading(deg(runway::HEADING_DEG), 0.0);
+        let [from, to] = [-9_000.0, runway::LENGTH + 6_000.0].map(|d| runway::THRESHOLD + along * d);
+        life.keep_birds_from([from.x, from.z], [to.x, to.z], 1_500.0);
+        life.people_round(jet);
+        self.life = Some(life);
+    }
+
+    /// Hand the renderer what lives in view of a display of this size.
+    pub fn show_life(&mut self, display: (u32, u32), renderer: &mut Renderer) {
+        let camera = self.camera().0;
+        if let Some(life) = &mut self.life {
+            let sight = Sight::new(camera.eye, camera.att, camera.fov_y, display.0 as f64 / display.1.max(1) as f64);
+            renderer.life.show(life.picture(&sight, self.shown.time));
+        }
     }
 
     /// Losing the controller in the air pauses the flight.
@@ -350,6 +383,9 @@ impl App {
     }
 
     fn restart(&mut self) {
+        if let Some(life) = &mut self.life {
+            life.restart();
+        }
         self.flight = match self.land.runway() {
             Some(runway) => Flight::from(self.begin, self.settings.handling, &runway),
             None => Flight::new(self.settings.handling),
