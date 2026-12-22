@@ -7,7 +7,10 @@ use crate::land::Land;
 use crate::mission::list::LowRoute;
 use crate::mission::photographs::Photographs;
 use crate::mission::run::{Base, Stage};
-use guns_core::{DT, Frame, JetFrame, V3, v3};
+use guns_core::math::smoothstep;
+use guns_core::units::deg;
+use guns_core::{DT, Frame, JetFrame, Quat, V3, v3};
+use guns_render::Camera;
 
 pub struct Low {
     pub route: LowRoute,
@@ -60,6 +63,16 @@ impl Low {
     }
     pub fn saved(&self) -> Option<f64> {
         self.saved
+    }
+
+    /// From a little higher and looking further down, once there is ground worth looking at: the jet's shadow
+    /// runs along just below what the usual view takes in, with the sun as high as it is at noon.
+    pub fn camera(&self, jet: &JetFrame, usual: Camera) -> Camera {
+        let near = 1.0 - smoothstep(jet.agl, 220.0, 520.0);
+        let level = jet.vel.flat().unit_or(V3::FORWARD);
+        let tilt = Quat::from_axis_angle(V3::UP.cross(level), deg(14.0) * near);
+        let eye = jet.pos + tilt.rotate(usual.eye - jet.pos) + V3::UP * (1.5 * near);
+        Camera { eye, att: (tilt * usual.att).normalized(), fov_y: usual.fov_y + deg(7.0) * near, ..usual }
     }
 
     pub fn step(&mut self, b: &mut Base, frame: &Frame, land: &dyn Land) {

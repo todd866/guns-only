@@ -1505,7 +1505,11 @@ impl App {
                 Some((eye, snap)) => return (as_wide(snap.camera(eye), self.shape), Seat::Outside),
                 None => match self.run.as_ref().filter(|r| r.is_watching()) {
                     Some(run) => (run.camera(&self.shown.player, self.camera_from(View::Chase).0), Seat::Outside),
-                    None => self.camera_from(self.settings.view),
+                    None => {
+                        let (camera, seat) = self.camera_from(self.settings.view);
+                        let low = self.run.as_ref().and_then(|r| r.low()).filter(|_| self.settings.view == View::Chase);
+                        (low.map_or(camera, |l| l.camera(&self.shown.player, camera)), seat)
+                    }
                 },
             },
         };

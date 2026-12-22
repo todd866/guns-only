@@ -665,7 +665,7 @@ mod tests {
     use super::*;
     use guns_core::JetKind;
 
-    const GROUP: Group = Group { kind: JetKind::F22, many: 4, right: -140.0, high: 6_000.0, ahead: 260.0, bank: 40.0, speed: 211.0, trail: false };
+    const GROUP: Group = Group { kind: JetKind::F22, many: 4, right: -140.0, high: 6_000.0, ahead: 260.0, bank: 40.0, speed: 211.0, trail: false, follow: None };
 
     #[test]
     fn they_come_out_of_the_turn_as_the_hand_gets_to_the_top() {

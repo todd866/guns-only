@@ -30,6 +30,10 @@ pub(super) fn flying(o: &mut Overlay, v: &View, l: &Low) {
         let solid = ((v.run.age - 3.4) / 0.3).min((ASKED - v.run.age) / 0.6).clamp(0.0, 1.0) as f32;
         o.text("DOWN TO 500 FEET. FOLLOW THE RIVER.", [x, 330.0], Align::Middle, 30.0, faded(DOT, solid));
     }
+    if !v.easy {
+        // The ordinary instruments are there, and say it.
+        return o.shade_since(from, EDGE);
+    }
     o.text("ABOVE THE GROUND", [x, 120.0], Align::Middle, 17.0, QUIET);
     let feet = to_ft(v.jet.agl).max(0.0);
     o.text(&format!("{:.0} FT", (feet / 10.0).round() * 10.0), [x, 172.0], Align::Middle, 44.0, WHITE);

@@ -56,6 +56,15 @@ pub fn low(args: &[String]) {
         };
         if now >= at {
             stage.show_life(&mut app);
+            // From anywhere: GUNS_EYE is east, height, north, compass heading and climb.
+            if let Ok(eye) = std::env::var("GUNS_EYE") {
+                let v: Vec<f64> = eye.split(',').map(|v| v.parse().expect("a number")).collect();
+                let camera = guns_render::Camera { eye: guns_core::v3(v[0], v[1], v[2]), att: guns_core::Quat::from_heading_pitch_bank(v[3].to_radians(), v[4].to_radians(), 0.0), ..app.scene().camera };
+                stage.receive(app.company());
+                let scene = guns_render::Scene { camera, ..app.scene() };
+                (0..8).for_each(|_| stage.draw(&scene));
+                stage.picture(&scene).save(&format!("{folder}/eye-{at:05.1}.png"));
+            }
             stage.play(&mut app, 1).save(&format!("{folder}/low-{at:05.1}.png"));
             println!("{at} s, {:.0} m up", app.frame().player.agl);
             left.remove(0);
