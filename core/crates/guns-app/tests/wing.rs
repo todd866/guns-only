@@ -1,15 +1,18 @@
 //! Flying with others: joining, staying, never touching, and a sky full of them.
 
-use guns_app::flight::{Flight, Intent, PLAYER};
+use guns_app::flight::{Begin, Flight, Intent, PLAYER};
 use guns_app::help::{Lean, Ring};
 use guns_app::runway::Runway;
 use guns_app::thumb::Thumb;
 use guns_app::wing::{Body, FINGERTIP, FOLLOW, Friend, Help, Order, Place, ROUTE, Rail, Wing};
-use guns_app::{Land, Plain};
+
+use guns_app::{App, Land, Plain};
 use guns_core::frame::{Leg, WingFrame, WingPhase};
 use guns_core::units::{KT, deg};
-use guns_core::{Controls, EventKind, Frame, JetId, Quat, Rng, V3, v3};
+use guns_core::{Controls, Device, DeviceInput, EventKind, Frame, JetId, Quat, Rng, V3, v3};
 use guns_flight::Handling;
+use guns_render::guns_world::{Ground, Pack, maps};
+use std::sync::Arc;
 
 const LAWS: [Handling; 2] = [Handling::Original, Handling::Corrected];
 const LEAD: JetId = JetId(2);
@@ -136,6 +139,7 @@ fn nobody_can_be_hit_however_hard_the_player_tries() {
                         climb: to.elevation(),
                         power: 0.0,
                         speed: him.vel.length() + 25.0,
+                        still: 0.0,
                     };
                     f.wing.with = None;
                     f.step(&Intent::Ring(ring), &Plain);
@@ -342,7 +346,7 @@ fn a_beginner_who_only_points_is_following_within_a_minute() {
                 // He keeps the leader in the middle, and once he is near, the place, looking on past it.
                 let on = f.wing.friends[0].spot().vel.unit() * 350.0;
                 let to = if w.distance > 500.0 { him } else { w.place + on } - f.jet.pos;
-                let ring = Ring { heading: to.heading(), climb: to.elevation(), power: 0.0, speed: 360.0 * KT };
+                let ring = Ring { heading: to.heading(), climb: to.elevation(), power: 0.0, speed: 360.0 * KT, still: 0.0 };
                 f.step(&Intent::Ring(ring), &Plain);
                 assert!(!touching(&f.frame(&Plain)));
                 if took.is_none() && facts(&f).phase == WingPhase::Settled {
@@ -433,5 +437,98 @@ fn others_can_fly_on_the_player_and_leave_all_at_once() {
         let at = w.spot();
         println!("{:?}: heading {:.0}, {:.0} m up", w.id, at.vel.heading().to_degrees(), at.pos.y);
         assert!((at.vel.heading() - deg(90.0)).abs() < deg(6.0), "{:?} {}", w.id, at.vel.heading());
+    }
+}
+
+/// A leader who is being followed takes whoever is behind him over a mountain, not into it.
+#[test]
+fn a_leader_goes_over_the_hills_with_room_for_who_follows() {
+    /// A ridge across the way, higher than they start, with a sharp edge and another behind it.
+    struct Ridges;
+    impl Land for Ridges {
+        fn height(&self, _: f64, north: f64) -> f64 {
+            [(9_000.0, 2_150.0, 2_500.0), (16_000.0, 2_600.0, 4_000.0)]
+                .iter()
+                .map(|(at, high, wide)| high * (1.0 - (north - at).abs() / wide).max(0.0))
+                .fold(0.0, f64::max)
+        }
+        fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
+            2_600.0
+        }
+    }
+    for order in [Order::LetCatch { heading: 0.0, height: 2_000.0 }, STEADY] {
+        let mut f = pair(Handling::Corrected, v3(180.0, -40.0, -1_500.0), 0.0, 330.0, order, FOLLOW);
+        let mut nearest = [f64::MAX; 2];
+        for _ in 0..150 * 120 {
+            f.step(&HANDS_OFF, &Ridges);
+            for (least, at) in nearest.iter_mut().zip([f.wing.friends[0].spot().pos, f.jet.pos]) {
+                *least = least.min(at.y - Ridges.height(at.x, at.z));
+            }
+        }
+        println!("{order:?}: the leader clears it by {:.0} m, the player by {:.0} m", nearest[0], nearest[1]);
+        assert!(nearest[0] > 250.0 && nearest[1] > 170.0, "{nearest:?}");
+        assert!(f.frame(&Ridges).wing.phase == WingPhase::Settled && f.jet.pos.z > 16_000.0);
+    }
+}
+
+/// Following a friend, as the menu begins it, over the real ground of every country, with nobody's hands on
+/// anything: he goes over what is there, and ground avoidance has nothing to do.
+#[test]
+fn following_a_friend_from_the_menu_never_meets_a_mountain() {
+    for map in [&maps::CANYON, &maps::ALASKA] {
+        let bytes = std::fs::read(format!("{}/../../assets/world/{}", env!("CARGO_MANIFEST_DIR"), map.world)).unwrap();
+        let land = Arc::new(Ground::read(&Pack::open(&bytes).unwrap()).unwrap());
+        for intent in [HANDS_OFF, Intent::Thumb(Thumb::default()), Intent::Lean(Lean { speed: 330.0 * KT, ..Default::default() })]
+        {
+            let mut f = Flight::behind_a_leader(map, Handling::Corrected);
+            let (mut lowest, mut took) = (f64::MAX, None);
+            for tick in 0..240 * 120 {
+                f.step(&intent, &land);
+                let a = f.frame(&land);
+                assert!(!a.events.iter().any(|e| matches!(e.kind, EventKind::GcasOn)), "{} after {} s", map.name, tick / 120);
+                lowest = lowest.min(a.player.agl);
+                if took.is_none() && a.wing.phase == WingPhase::Settled {
+                    took = Some(tick / 120);
+                }
+            }
+            println!("{}: following after {took:?} s, never under {lowest:.0} m", map.name);
+            assert!(took.is_some_and(|t| t < 90) && lowest > 120.0);
+        }
+    }
+}
+
+/// The whole game as somebody new has it, help and all, with each thing he may hold: he begins behind a friend
+/// and touches nothing, or rests a thumb and no more. Then the thumb moves, and he is free to go.
+#[test]
+fn somebody_new_who_rests_his_hands_is_brought_in_whatever_he_holds() {
+    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/world.gwp")).unwrap();
+    let land = Arc::new(Ground::read(&Pack::open(&bytes).unwrap()).unwrap());
+    for (device, touching) in
+        [(Device::Remote, 1), (Device::Remote, 0), (Device::Keyboard, 0), (Device::Pad, 0), (Device::Touch, 0)]
+    {
+        let mut app = App::new(Box::new(land.clone()), b"", false);
+        let mut time = 0.0;
+        let mut fly = |app: &mut App, touching: u32, touch: [f32; 2]| {
+            time += 1.0 / 60.0;
+            app.advance(time, &DeviceInput { device: device as u32, touching, touch, ..Default::default() });
+        };
+        (0..5).for_each(|_| fly(&mut app, touching, [0.0; 2]));
+        app.start(Begin::Join);
+        let took = (0..90 * 60).find(|_| {
+            fly(&mut app, touching, [0.0; 2]);
+            app.frame().wing.phase == WingPhase::Settled
+        });
+        let w = app.frame().wing;
+        println!("{device:?}, touching {touching}: {took:?} pictures, {:.0} m off", w.off.length());
+        assert!(took.is_some(), "{device:?} touching {touching}: {w:?}");
+        (0..30 * 60).for_each(|_| fly(&mut app, touching, [0.0; 2]));
+        assert!(app.frame().wing.phase == WingPhase::Settled, "{device:?} {:?}", app.frame().wing);
+        if touching == 1 {
+            let way = app.frame().player.vel.heading();
+            (0..30).for_each(|i| fly(&mut app, 1, [i as f32 / 30.0, 0.0]));
+            (0..8 * 60).for_each(|_| fly(&mut app, 1, [1.0, 0.0]));
+            let turned = guns_core::math::wrap_pi(app.frame().player.vel.heading() - way);
+            assert!(turned > deg(18.0), "he may leave: {turned}");
+        }
     }
 }

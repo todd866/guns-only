@@ -5,13 +5,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { IPHONE, touching, lines } from "./test-phone.mjs";
+import { GO, IPHONE, touching, lines } from "./test-phone.mjs";
 
 const AIR = 1, MENU = 2, PICTURE = 3;
 const FLYING = 0, PRINT = 2;
 const INITIAL = 6;
 // The menu, and the page of everything there is to fly.
-const CHOICES = 10, ELSE = 2, FLIGHTS = 6, ABOUT = 1, LAND = 3;
+const CHOICES = 10, ELSE = 2, FLIGHTS = GO.length, ABOUT = GO.indexOf("about"), LAND = GO.indexOf("land");
 const SAVED = "guns-only-flight";
 
 /** The visits: a computer, and a phone held both ways. */

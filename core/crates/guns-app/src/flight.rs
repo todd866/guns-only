@@ -12,7 +12,7 @@ use crate::startup::Startup;
 use crate::taxi::{Drive, Path, Taxi, Ways};
 use crate::wing::{self, Body, Friend, Ground, Help, Order, Place, Spot, Wing};
 use guns_core::frame::{ApproachFrame, GcasFrame, Leg, Phase, PilotFrame, SortieFrame, Surfaces, WingPhase};
-use guns_core::math::{self, smoothstep};
+use guns_core::math::{self, smoothstep, wrap_pi};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, Quat, V3, v3};
 use std::sync::Arc;
@@ -82,6 +82,8 @@ const BELLY: f64 = 1.2;
 const FINAL: f64 = 4_200.0;
 const OFF_LINE: f64 = 55.0;
 const OFF_PATH: f64 = 12.0;
+/// Pointing within this of the way the leader goes is going with him.
+const ALONG: f64 = 0.35;
 
 /// Where a flight can begin.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -478,8 +480,12 @@ impl Flight {
                 let right = out.max(place.right.abs().min(join::FINGERTIP.right)) * place.right.signum();
                 (true, true, join::BRISK, Place { right, up: place.up - 9.0 * t.y, ..place })
             }
-            // A ring says where to go, and is taken at its word unless the place is too close for that.
-            Intent::Ring(_) => (true, true, join::GENTLE, place),
+            // A ring says where to go, and is taken at its word while somebody moves it, or has left it
+            // pointing away from the leader. One left alone the way he is going has no more to say.
+            Intent::Ring(r) => {
+                let along = wrap_pi(r.heading - lead.vel.heading()).abs() < ALONG;
+                (true, !place.loose() || r.still > 1.0 && (along || self.settling > 0.0), join::GENTLE, place)
+            }
             Intent::Thumb(_) => (true, true, join::BRISK, place),
             Intent::Stick(_) | Intent::Drive(_) => return stick,
         };
@@ -497,15 +503,19 @@ impl Flight {
             return stick;
         }
         // In a close place it takes hold at once. Following, only when somebody has let go for a while and
-        // seems not to know what to do; and never against a ring, which says where to go for ever.
-        let points = matches!(intent, Intent::Ring(_)) && place.loose();
+        // seems not to know what to do.
         let wait = if place.loose() { -3.0 } else { 0.0 };
-        self.settling = if off && all && !points { (self.settling.max(wait) + DT / 0.8).min(1.0) } else { wait };
+        self.settling = if off && all { (self.settling.max(wait) + DT / 0.8).min(1.0) } else { wait };
         if self.settling <= 0.0 {
             Stick { power, ..stick }
         } else {
             Stick { power, ..join::Hold::default().stick(&self.jet, acc * self.settling, 5.0) }
         }
+    }
+
+    /// Whether help is flying the player's place for him just now.
+    pub fn is_kept(&self) -> bool {
+        self.settling > 0.0
     }
 
     fn meet_the_ground(&mut self, land: &dyn Land) {

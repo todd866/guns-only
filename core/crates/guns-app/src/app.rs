@@ -439,6 +439,9 @@ impl App {
                     None => intent,
                 };
                 self.flight.step(&intent, self.land.as_ref());
+                if self.flight.is_kept() {
+                    self.hands.carried();
+                }
                 self.school.step(&self.flight.jet, self.land.as_ref());
                 let mut next = self.flight.frame(self.land.as_ref());
                 self.school.join(&mut next, self.land.as_ref());
