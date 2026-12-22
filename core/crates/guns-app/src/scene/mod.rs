@@ -1,0 +1,140 @@
+//! Flown scenes in the helicopter that somebody talks the player through. The scene has the aircraft: it decides what a
+//! push of the controls means just then, moves it by the same sticks as ever, and says what happens. Same player, same
+//! ticks, same flight.
+
+pub mod hover;
+pub mod lift;
+#[allow(clippy::disallowed_methods)] // it only draws
+pub mod page;
+pub mod patter;
+pub mod voice;
+pub mod words;
+
+use crate::helo::{HeloFlight, Sortie};
+use crate::land::Land;
+use crate::when::Conditions;
+use guns_core::{V3, v3};
+use guns_render::guns_world::Map;
+use guns_render::land::Visitor;
+use hover::Hover;
+use lift::Lift;
+use voice::Voice;
+
+/// What the player's hands do, on whatever they hold: each -1..1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Push {
+    pub right: f64,
+    pub ahead: f64,
+    pub turn: f64,
+    pub climb: f64,
+}
+
+impl Push {
+    pub fn length(&self) -> f64 {
+        v3(self.right, 0.0, self.ahead).length()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Stay over a square.
+    Hover,
+    /// Winch somebody in without seeing them, and then again with less light.
+    Lift,
+    Dusk,
+}
+
+/// What came of it, for whatever is next.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Outcome {
+    /// Seconds inside the square, or how many tries it took.
+    pub inside: f64,
+    pub tries: u32,
+    /// Minutes of daylight used.
+    pub minutes: f64,
+}
+
+pub enum Scene {
+    Hover(Hover),
+    Lift(Lift),
+}
+
+impl Scene {
+    pub fn sortie(kind: Kind) -> Sortie {
+        match kind {
+            Kind::Hover => hover::sortie(),
+            Kind::Lift | Kind::Dusk => lift::sortie(),
+        }
+    }
+
+    /// `before` is what came of the hover: how steady the hands are decides how small the numbers are.
+    pub fn new(kind: Kind, before: Option<Outcome>, minutes: f64) -> Scene {
+        match kind {
+            Kind::Hover => Scene::Hover(Hover::new()),
+            Kind::Lift => Scene::Lift(Lift::new(false, before, minutes)),
+            Kind::Dusk => Scene::Lift(Lift::new(true, before, minutes)),
+        }
+    }
+
+    pub fn kind(&self) -> Kind {
+        match self {
+            Scene::Hover(_) => Kind::Hover,
+            Scene::Lift(l) if l.dusk => Kind::Dusk,
+            Scene::Lift(_) => Kind::Lift,
+        }
+    }
+
+    /// One tick of the flight and of the scene.
+    pub fn step(&mut self, push: &Push, flight: &mut HeloFlight, land: &dyn Land) {
+        match self {
+            Scene::Hover(h) => h.step(push, flight, land),
+            Scene::Lift(l) => l.step(push, flight, land),
+        }
+    }
+
+    pub fn voice(&self) -> &Voice {
+        match self {
+            Scene::Hover(h) => &h.voice,
+            Scene::Lift(l) => &l.voice,
+        }
+    }
+
+    pub fn outcome(&self) -> Option<Outcome> {
+        match self {
+            Scene::Hover(h) => h.outcome,
+            Scene::Lift(l) => l.outcome,
+        }
+    }
+
+    /// The day and the weather of it, which change as it goes on.
+    pub fn conditions(&self, map: &Map) -> Conditions {
+        match self {
+            Scene::Hover(_) => Conditions::december(map, 10.33 + 1.0),
+            Scene::Lift(l) => l.conditions(map),
+        }
+    }
+
+    /// Who and what is on the ground.
+    pub fn company(&self) -> Vec<Visitor> {
+        match self {
+            Scene::Hover(_) => hover::company(),
+            Scene::Lift(_) => lift::company(),
+        }
+    }
+
+    /// A light that somebody has left on the ground, and its colour.
+    pub fn torch(&self) -> Option<(V3, [f32; 3])> {
+        match self {
+            Scene::Lift(l) => l.torch(),
+            _ => None,
+        }
+    }
+
+    /// White over everything, while the aircraft goes round for another try, 0..1.
+    pub fn veil(&self) -> f64 {
+        match self {
+            Scene::Lift(l) => l.veil,
+            _ => 0.0,
+        }
+    }
+}

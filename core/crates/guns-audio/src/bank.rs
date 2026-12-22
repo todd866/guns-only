@@ -33,6 +33,19 @@ clips! {
     Moan3 = "moan-3",
     /// The small turbine that starts the engines.
     Apu = "apu",
+    Breath1 = "breath-1",
+    Breath2 = "breath-2",
+    Breath3 = "breath-3",
+    Breath4 = "breath-4",
+    HeloHover = "helo-hover",
+    HeloGround = "helo-ground",
+    /// Blow after blow of a rotor running into its own wake, each on its beat.
+    HeloSlap = "helo-slap",
+    HeloCabin = "helo-cabin",
+    HeloCruise = "helo-cruise",
+    Geese = "geese",
+    Cranes = "cranes",
+    Gulls = "gulls",
     Dawn = "dawn",
     Building = "building",
     Crowd = "crowd",
@@ -50,6 +63,14 @@ clips! {
     Buckle3 = "buckle-3",
     Clink = "clink",
     SetDown = "set-down",
+    Step1 = "step-1",
+    Step2 = "step-2",
+    Step3 = "step-3",
+    Step4 = "step-4",
+    Step5 = "step-5",
+    Step6 = "step-6",
+    Grit1 = "grit-1",
+    Grit2 = "grit-2",
     /// Somebody on the radio. No pack has one yet.
     Voice = "voice",
 }
@@ -65,8 +86,14 @@ pub struct Take {
 
 /// Clips as they arrive. Whoever opens them and whoever plays them never wait for each other: a clip that
 /// has not come yet is silent.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Bank([OnceLock<Take>; CLIPS]);
+
+impl Default for Bank {
+    fn default() -> Bank {
+        Bank(std::array::from_fn(|_| OnceLock::new()))
+    }
+}
 
 impl Bank {
     pub fn give(&self, clip: Clip, take: Take) {
@@ -126,7 +153,7 @@ impl Take {
     }
 
     /// The wave between samples, through four of them.
-    fn at(&self, place: f64) -> f32 {
+    pub(crate) fn at(&self, place: f64) -> f32 {
         let i = place as usize;
         let t = (place - i as f64) as f32;
         let s = |k: usize| self.samples.get((i + k).wrapping_sub(1)).copied().unwrap_or(0) as f32;
@@ -228,6 +255,82 @@ impl Texture {
     }
 }
 
+/// A clip with a beat, made to last for ever without losing it. It is told how many beats have gone by, and
+/// every scrap it takes starts on a whole beat of the recording, so that all of them strike together.
+#[derive(Clone, Copy, Debug)]
+pub struct Beating {
+    clip: Clip,
+    scraps: [Beats; 2],
+    turn: usize,
+    lately: [f32; 3],
+    luck: Noise,
+    begun: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Beats {
+    /// What to take from the count of beats to have a place in the recording.
+    less: f64,
+    age: f32,
+    long: f32,
+}
+
+const JOIN: f32 = 0.30;
+
+impl Beating {
+    pub fn new(clip: Clip, seed: u32, rate: Rate) -> Beating {
+        let luck = Noise::new(seed ^ (clip as u32 + 1).wrapping_mul(0x9e37_79b9), rate);
+        Beating { clip, scraps: Default::default(), turn: 0, lately: [-99.0; 3], luck, begun: false }
+    }
+
+    fn next_scrap(&mut self, all: f32, beats: f64) -> Beats {
+        let long = (1.4 + 1.8 * self.luck.chance()).min(0.4 * all / crate::helo::BEAT);
+        // Room for a rotor at a little over full speed.
+        let last = (all - (long * 1.15) * crate::helo::BEAT - 2.0).max(1.0);
+        let mut best = (1.0, -1.0);
+        for _ in 0..5 {
+            let start = 1.0 + (self.luck.chance() * last).floor();
+            let apart = self.lately.iter().fold(f32::INFINITY, |m, was| m.min((start - was).abs()));
+            if apart > best.1 {
+                best = (start, apart);
+            }
+        }
+        self.lately.rotate_right(1);
+        self.lately[0] = best.0;
+        Beats { less: beats.floor() - best.0 as f64, age: 0.0, long }
+    }
+
+    /// The next chunk, from a count of beats on, `step` of a beat for each sample.
+    pub fn play(&mut self, bank: &Bank, beats: f64, step: f64, rate: Rate) -> Chunk {
+        let mut out = [0.0; CHUNK];
+        let Some(take) = bank.get(self.clip) else { return out };
+        let all = take.seconds() * crate::helo::BEAT;
+        if !std::mem::replace(&mut self.begun, true) {
+            self.scraps[0] = self.next_scrap(all, beats);
+            self.scraps[0].age = JOIN;
+        }
+        let each = take.rate as f64 / crate::helo::BEAT as f64;
+        for s in &self.scraps {
+            if s.long == 0.0 {
+                continue;
+            }
+            // They beat together, so they add up as one sound does and not as two.
+            let fade = |age: f32| (age / JOIN).clamp(0.0, 1.0) * ((s.long - age) / JOIN).clamp(0.0, 1.0);
+            let (from, to) = (fade(s.age), fade(s.age + rate.chunk));
+            for (i, x) in out.iter_mut().enumerate() {
+                let place = (beats + step * i as f64 - s.less) * each + 1.0;
+                *x += take.at(place) * (from + (to - from) * i as f32 / CHUNK as f32);
+            }
+        }
+        self.scraps.iter_mut().for_each(|s| s.age += rate.chunk);
+        if self.scraps[self.turn].age >= self.scraps[self.turn].long - JOIN {
+            self.turn = 1 - self.turn;
+            self.scraps[self.turn] = self.next_scrap(all, beats);
+        }
+        out
+    }
+}
+
 /// A clip played through once.
 #[derive(Clone, Copy, Debug)]
 pub struct Once {
@@ -237,11 +340,13 @@ pub struct Once {
     pub level: f32,
     /// Seconds to come and to go: a clip is cut out of something longer.
     pub edges: [f32; 2],
+    /// Seconds before it begins.
+    pub wait: f32,
 }
 
 impl Once {
     pub fn new(clip: Clip, speed: f32, level: f32) -> Once {
-        Once { clip, place: 1.0, speed, level, edges: [0.06, 0.06] }
+        Once { clip, place: 1.0, speed, level, edges: [0.06, 0.06], wait: 0.0 }
     }
 
     /// One blow, which has to start at once.
@@ -251,6 +356,10 @@ impl Once {
 
     /// Adds the next chunk. False once it is over.
     pub fn play(&mut self, bank: &Bank, out: &mut Chunk, rate: Rate) -> bool {
+        if self.wait > 0.0 {
+            self.wait -= rate.chunk;
+            return true;
+        }
         let Some(take) = bank.get(self.clip) else { return false };
         let step = (take.rate * self.speed * rate.sample) as f64;
         let all = take.samples.len() as f64;

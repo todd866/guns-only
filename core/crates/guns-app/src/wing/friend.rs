@@ -170,6 +170,32 @@ pub struct Friend {
     lean: f64,
     /// Airspeed he was last told to fly.
     knots: f64,
+    /// The lowest he may be now and still go over what is ahead with somebody behind him, metres, and how
+    /// many ticks until he looks again.
+    floor: f64,
+    look: u32,
+}
+
+/// Height over the ground that somebody leading keeps, how far ahead he looks, and the climb he plans on.
+const CLEAR: f64 = 350.0;
+const LOOK_AHEAD: f64 = 9_000.0;
+const SLOPE: f64 = 0.06;
+
+/// How high to be at `him` to clear everything along the turn he is in by a steady gentle climb.
+fn floor_ahead(him: &Spot, land: &dyn Land) -> f64 {
+    if land.ceiling(him.pos.x, him.pos.z, LOOK_AHEAD) + CLEAR < him.pos.y {
+        return f64::MIN;
+    }
+    const STEP: f64 = 150.0;
+    let speed = him.vel.flat().length().max(60.0);
+    let round = G0 * tan(him.bank.clamp(-1.2, 1.2)) / (speed * speed) * STEP;
+    let (mut at, mut way, mut floor) = (him.pos, him.vel.heading(), f64::MIN);
+    for i in 0..(LOOK_AHEAD / STEP) as u32 {
+        floor = floor.max(land.height(at.x, at.z) + CLEAR - SLOPE * STEP * f64::from(i));
+        way += round;
+        at += V3::from_heading(way, 0.0) * STEP;
+    }
+    floor
 }
 
 impl Friend {
@@ -188,6 +214,8 @@ impl Friend {
             hold: Hold::default(),
             lean: 0.0,
             knots: 350.0,
+            floor: f64::MIN,
+            look: 0,
         };
         f.level = f.spot().pos.y;
         if let Body::Flight(flight) = &f.body
@@ -302,6 +330,10 @@ impl Friend {
                     _ => 0.0,
                 };
                 self.lean = approach(self.lean, wanted, deg(9.0) * DT);
+                if self.look == 0 {
+                    (self.floor, self.look) = (floor_ahead(&him, land), 30);
+                }
+                self.look -= 1;
                 if let Order::Follow { lead, after, .. } = order
                     && self.leg == Leg::None
                     && others.iter().any(|o| o.id == lead && o.breaking(after))
@@ -310,7 +342,7 @@ impl Friend {
                     // From here he is on his own, and if he has to go round he goes round by himself.
                     self.orders = vec![Order::Overhead];
                 }
-                let intent = fly(f, &mut self.hold, order, acc, dodge, (self.lean, self.level, self.knots));
+                let intent = fly(f, &mut self.hold, order, acc, dodge, (self.lean, self.level, self.knots), self.floor);
                 f.step(&intent, land);
                 let leg = f.leg();
                 let began = leg != self.leg && matches!(leg, Leg::Roll | Leg::Break);
@@ -410,11 +442,12 @@ fn fly(
     acc: Option<V3>,
     dodge: V3,
     (bank, level, knots): (f64, f64, f64),
+    floor: f64,
 ) -> Intent {
     let rest = Thumb { speed: 350.0 * KT, ..Default::default() };
     let jet = &f.jet;
     let steer = |bank: f64, height: f64, knots: f64| {
-        let climb = ((height - jet.pos.y) / (7.0 * jet.vel.length())).clamp(-deg(8.0), deg(14.0));
+        let climb = ((height.max(floor) - jet.pos.y) / (7.0 * jet.vel.length())).clamp(-deg(8.0), deg(14.0));
         let stick = circuit::Guide { bank, climb, speed: knots * KT }.stick(jet, 0.0, 0.0);
         if dodge == V3::ZERO { stick } else { give_way(jet, bank, dodge, stick.power) }
     };

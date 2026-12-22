@@ -139,6 +139,7 @@ def main(assets, out, code, sound):
     put("sound", False, sound.read_bytes())
     # Squeezed already. The ground is fetched only when the story goes there.
     put("sound-flight", False, (assets / "sound/flight.gsn").read_bytes(), squeeze=False)
+    put("sound-helo", False, (assets / "sound/helo.gsn").read_bytes(), squeeze=False)
     put("sound-ground", False, (assets / "sound/ground.gsn").read_bytes(), squeeze=False)
     color, planes = skin(*jet, 2048, 90)
     put("jet", False, (models / "f22_lod0.glb").read_bytes())
@@ -148,6 +149,9 @@ def main(assets, out, code, sound):
     put("cockpit", False, (models / "cockpit.glb").read_bytes())
     put("cockpit-color", False, color, squeeze=False)
     put("cockpit-planes", False, planes, squeeze=False)
+    # Only fetched by somebody who chooses to fly the helicopter.
+    for path in sorted([*models.glob("heron_*"), *models.glob("ship_*")]):
+        put(path.name, False, path.read_bytes(), squeeze=path.suffix == ".glb")
     put("scenery", False, (assets / "scenery/scenery.gws").read_bytes())
     for number, m in MAPS.items():
         put(f"draft-{number}", False, draft(worlds[number], m["early"]), squeeze=False)

@@ -29,6 +29,8 @@ pub struct Ring {
     pub climb: f64,
     pub power: f64,
     pub speed: f64,
+    /// Seconds since anybody moved it, for whoever would like to know that a pilot is content.
+    pub still: f64,
 }
 
 impl Ring {
@@ -111,7 +113,13 @@ fn power(push: f64, speed: f64) -> Power {
 pub struct Slide {
     last: Option<(f64, f64)>,
     ring: Option<(f64, f64)>,
+    /// Degrees slid since the ring last counted as moved, and seconds since then.
+    slid: (f64, f64),
+    pub still: f64,
 }
+
+/// A thumb that slides the ring less than this is resting.
+const RESTING: f64 = 1.5;
 
 /// How far the ring goes for a slide of half the pad, degrees.
 const ACROSS: f64 = 30.0;
@@ -127,14 +135,24 @@ impl Slide {
         let (mut h, mut c) = self.ring.unwrap_or((heading, climb.clamp(-0.2, 0.2)));
         let now = at.map(|[x, y]| (x as f64, y as f64));
         if let (Some((x, y)), Some((was_x, was_y))) = (now, self.last) {
-            h += deg(ACROSS) * (x - was_x);
-            c += deg(UPWARD) * (y - was_y);
+            let (right, up) = (ACROSS * (x - was_x), UPWARD * (y - was_y));
+            h += deg(right);
+            c += deg(up);
+            self.slid = (self.slid.0 + right, self.slid.1 + up);
+            if self.slid.0.abs() + self.slid.1.abs() > RESTING {
+                (self.slid, self.still) = ((0.0, 0.0), 0.0);
+            }
         }
         self.last = now;
         h = heading + wrap_pi(h - heading).clamp(-deg(ASIDE), deg(ASIDE));
         c = c.clamp(climb - deg(ABOVE), climb + deg(ABOVE)).clamp(-deg(40.0), deg(STEEPEST));
         self.ring = Some((h, c));
         (h, c)
+    }
+
+    /// Somebody else is flying: the ring lies wherever the jet is going until the thumb slides it from there.
+    pub fn carried(&mut self) {
+        self.ring = None;
     }
 }
 
@@ -179,7 +197,7 @@ mod tests {
         for law in [Handling::Original, Handling::Corrected] {
             for (aside, climb) in [(40.0, 0.0), (-40.0, 8.0), (10.0, -4.0)] {
                 let mut f = Flight::new(law);
-                let ring = Ring { heading: f.jet.vel.heading() + deg(aside), climb: deg(climb), power: 0.0, speed: SPEED };
+                let ring = Ring { heading: f.jet.vel.heading() + deg(aside), climb: deg(climb), power: 0.0, speed: SPEED, still: 0.0 };
                 fly(&mut f, 8.0, Intent::Ring(ring));
                 let off = f.jet.vel.angle_to(ring.direction());
                 assert!(off < deg(1.5), "{law:?} {aside} {climb}: {} degrees off", guns_core::units::to_deg(off));

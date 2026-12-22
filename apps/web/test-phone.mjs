@@ -78,6 +78,9 @@ export function touching(glass) {
   return { touch, tap };
 }
 
+/** Everything there is to fly, over the valley, in the order of `Go::VALLEY` in menu.rs. */
+export const GO = ["photographs", "about", "take off", "land", "straight in", "follow", "ramp", "first", "helicopter", "to alaska"];
+
 /** The middle of a line of a list, laid out as glass.rs does. */
 export function lines(i, count, { width: across, height: tall }, e) {
   const columns = across > tall ? 2 : 1;
@@ -262,7 +265,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await picture("phone-4-menu");
   const line = (i, count, way) => lines(i, count, way, EDGES.get(way));
   const CHOICES = 10, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 6;
-  const FLIGHTS = 9, TAKE_OFF = 2, OVERHEAD = 3, STRAIGHT_IN = 4;
+  const FLIGHTS = GO.length, [TAKE_OFF, OVERHEAD, STRAIGHT_IN, HELICOPTER] = ["take off", "land", "straight in", "helicopter"].map(go => GO.indexOf(go));
   const HELPS = 6, CONTROLS = 1;
   const choose = (i, way) => tap(...line(i, CHOICES, way));
   // Quieter with the - at the end of its line, off and on with the rest of it.
@@ -349,6 +352,42 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await tap(400, 200);
   await choose(VIEW, LANDSCAPE);
   await flyTheCircuit();
+
+  // The helicopter, whose files come only now, and not before the wait has been seen. Its buttons go up and down.
+  let bringHelicopter, asked = 0;
+  const seen = new Promise(go => { bringHelicopter = go; });
+  await page.route(/\/data\/(heron|ship)_/, async route => { asked++; await seen; await route.continue(); });
+  await turn(LANDSCAPE);
+  await page.evaluate(() => window.game.hurry(0));
+  await page.waitForTimeout(1500);
+  if ((await state()).where !== MENU) await tap(400, 200);
+  await until("the menu once more", s => s.where === MENU);
+  await choose(ELSE, LANDSCAPE);
+  await page.waitForTimeout(500);
+  await tap(...line(HELICOPTER, FLIGHTS, LANDSCAPE));
+  await page.waitForTimeout(500);
+  await picture("phone-11-helicopter-menu");
+  await tap(...line(0, 5, LANDSCAPE));
+  await page.waitForTimeout(500);
+  await picture("phone-12-helicopter-wait");
+  assert.equal((await state()).where, AIR, "the jet flies on until the files come");
+  assert(asked > 0, "and has asked for them");
+  bringHelicopter();
+  await heard("the helicopter is here", 300);
+  await until("in the helicopter", s => s.where === AIR && s.knots < 120, 300);
+  const up = page.getByRole("button", { name: "Up", exact: true });
+  await up.waitFor({ timeout: 60_000 });
+  await picture("phone-13-helicopter");
+  const at = await up.boundingBox();
+  await fingers("touchStart", [at.x + 24, at.y + 24]);
+  await until("held, it climbs", s => s.climb > 5);
+  await lift();
+  await fingers("touchStart", [200, 250]);
+  await fingers("touchMove", [200, 190]);
+  await until("a slide up goes ahead", s => s.knots > 30);
+  await lift();
+  await until("letting go stops it", s => s.knots < 8, 400);
+  await picture("phone-14-helicopter-stopped");
   well();
 
   const { graphics, most, program } = await page.evaluate(() => ({ ...window.held, program: window.held.program?.buffer.byteLength ?? 0 }));

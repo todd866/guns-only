@@ -68,6 +68,7 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     let bank = open_sounds(folder);
     let demo = config.flags & abi::start::DEMO != 0;
     let ground = screen.load(&Assets::read_for(folder.as_ref(), if demo { &[] } else { saved })?)?;
+    screen.read_later(folder.as_ref());
     let mut app = App::new(Box::new(ground), saved, demo);
     app.set_machine(&screen.machine());
     if config.flags & abi::start::PICTURES != 0 {
@@ -83,7 +84,7 @@ fn open_sounds(folder: &str) -> Arc<Bank> {
     let bank = Arc::<Bank>::default();
     let (filling, folder) = (bank.clone(), std::path::Path::new(folder).join("sound"));
     std::thread::spawn(move || {
-        for pack in ["flight.gsn", "ground.gsn"] {
+        for pack in ["flight.gsn", "helo.gsn", "ground.gsn"] {
             let opened = std::fs::read(folder.join(pack)).map_err(|e| e.to_string()).and_then(|bytes| filling.open(&bytes));
             match opened {
                 Ok(()) => log::info!("sound: {pack} is open"),

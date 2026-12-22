@@ -302,6 +302,11 @@ fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.
       // Where the tide runs smooth it holds the sky like glass, and beside that it is all chop.
       let chop = 1.0 - 0.85 * f32(made.slick);
       up = normalize(vec3f(r.x * chop, 1.0, r.y * chop));
+      let push = blown(in.p.xz);
+      if (any(push != vec2f(0.0)) && wide < 0.8) {
+        let out = length(in.p.xz - land.rotor.xy);
+        up = normalize(up + vec3f(push.x, 0.0, push.y) * (sin(out * 2.6 - moving * 17.0 + r.x * 60.0) + 0.6 * sin(out * 4.9 - moving * 26.0)) * 0.16 * smoothstep(0.8, 0.2, wide));
+      }
     }
     let bounced = reflect(v, up);
     let glancing = 0.02 + 0.98 * pow(1.0 - max(-dot(up, v), 0.0), 5.0);

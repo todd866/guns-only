@@ -1,0 +1,122 @@
+# What is said in the flown scenes in the helicopter: see words.rs. These are plain working words, after public hoist
+# manuals; a chapter has its own.
+
+# ---- The numbers, which are always true ----
+[go.forward] DOOR*
+ | Forward {n}.
+[go.back] DOOR*
+ | Back {n}.
+[go.left] DOOR*
+ | Left {n}.
+[go.right] DOOR*
+ | Right {n}.
+[count] DOOR*
+ | {n}.
+[stop.forward] DOOR*
+ | Stop forward.
+[stop.back] DOOR*
+ | Stop back.
+[stop.left] DOOR*
+ | Stop left.
+[stop.right] DOOR*
+ | Stop right.
+[hold] DOOR*
+ | Hold that.
+
+# ---- Winching by voice ----
+[lift.seen] DOOR*
+ | Target in sight. Moving you in.
+[lift.snow.tail] DOOR*
+ | Blowing snow, behind us.
+[lift.snow.door] DOOR*
+ | Level with the cabin.
+[lift.snow.nose] DOOR*
+ | Passing you now.
+[lift.snow.in] DOOR*
+ | You have no ground. Use the red marker.
+[lift.out] DOOR*
+ | Rescuer going out.
+[lift.halfway.down] DOOR*
+ | Half the cable.
+[lift.low] DOOR*
+ | Five metres to go.
+[lift.down] DOOR*
+ | Rescuer on the ground.
+[lift.wait] DOOR*
+ | Patient being prepared. Position good.
+[lift.time] CO-PILOT
+ | Half a minute gone.
+[lift.fuel] CO-PILOT
+ | Fuel sufficient.
+[lift.cloud] RADAR
+ | Weather closing from the west.
+[lift.hill] RADAR
+ | Terrain to your right.
+[lift.tension] DOOR*
+ | Cable tight.
+[lift.load] DOOR*
+ | Weight on. Check power.
+[lift.power] CO-PILOT
+ | Power within limits.
+[lift.up] DOOR*
+ | Winching in.
+[lift.halfway.up] DOOR*
+ | Half in.
+[lift.swing] DOOR*
+ | Load swinging. Keep the controls still.
+[lift.door] DOOR*
+ | Load at the cabin. Inside.
+[lift.nudge] CO-PILOT
+ | Following through with you.
+[around] DOOR*
+ | Break off. Break off. Break off.
+[around.fine] DOOR*
+ | All safe.
+[lift.again] DOOR*
+ | Setting up for another.
+
+# ---- The same with less to see ----
+[dusk.seen] DOOR*
+ | Second winch. Moving you in.
+[dusk.wing] RADAR
+ | Terrain right. Position steady.
+[dusk.hooked] DOOR*
+ | Both on the cable.
+[dusk.power] CO-PILOT
+ | Power available.
+[dusk.lost] DOOR*
+ | Marker hidden. I have it in sight.
+[dusk.still] RADAR
+ | Position steady.
+[dusk.in] DOOR*
+ | Both inside. Cabin closed. Clear to go.
+[dusk.home] RADAR
+ | Climb away to the left.
+
+# ---- The hover ----
+[box.clear] DOOR*
+ | Both sides clear.
+[box.lift] TEACHER
+ | Raise it slowly.
+[box.there] TEACHER
+ | High enough. Small movements from here.
+[box.out.1] TEACHER
+ | You are outside the square.
+[box.out.2] TEACHER
+ | Outside, other side.
+[box.out.3] TEACHER
+ | Outside again.
+[box.far] DOOR*
+ | Square no longer in sight.
+[box.hand] TEACHER
+ | I am helping.
+[box.half] TEACHER
+ | Use smaller movements.
+[box.off] TEACHER
+ | You have it alone.
+[box.thirty] TEACHER
+ | Thirty seconds inside.
+[box.well] TEACHER
+ | One minute inside. Passed.
+[box.badly] TEACHER
+ | Time is up. Land whenever you like.

@@ -89,6 +89,13 @@ pub struct Season {
     /// Brightness of the runway lights in scene light, where white paper in the sun is about 6. 0 for off,
     /// about 5 by night, 150 to show by day.
     pub lamps: f32,
+    /// How much of December it is on a northern map: 0 changes nothing; at 1 snow lies everywhere, the birches
+    /// are bare and still water is ice.
+    pub winter: f32,
+    /// Snow falling, or cloud down on the ground: how much of what is seen is lost in each metre, 0 for none.
+    pub white: f32,
+    /// Breath frozen on the inside of the cockpit's glass, 0..1.
+    pub frost: f32,
 }
 
 impl Season {
@@ -100,7 +107,7 @@ impl Season {
 
 impl Default for Season {
     fn default() -> Season {
-        Season { snow_line: 1_780.0, autumn: 1.0, mist: 0.0, mist_depth: 60.0, lamps: 0.0 }
+        Season { snow_line: 1_780.0, autumn: 1.0, mist: 0.0, mist_depth: 60.0, lamps: 0.0, winter: 0.0, white: 0.0, frost: 0.0 }
     }
 }
 
@@ -114,6 +121,7 @@ struct LandUniforms {
     grass: [f32; 4],
     grass_cell: [f32; 4],
     trees: [f32; 4],
+    rotor: [f32; 4],
     look: [f32; 4],
     wash: [[f32; 4]; WASH],
 }
@@ -171,7 +179,7 @@ const PATCH_ROOM: usize = 512;
 struct Pipelines {
     ground: [wgpu::RenderPipeline; 3],
     /// Whole, going and coming: see `crowd::Fade`.
-    scenery: [wgpu::RenderPipeline; 3],
+    scenery: [wgpu::RenderPipeline; 4],
     grass: wgpu::RenderPipeline,
     seracs: wgpu::RenderPipeline,
     lamps: wgpu::RenderPipeline,
@@ -181,11 +189,27 @@ struct Pipelines {
     buildings: [wgpu::RenderPipeline; 2],
 }
 
+/// Air blown down on the ground by a helicopter: where, and how fast, m/s.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Blown {
+    pub at: V3,
+    pub speed: f32,
+}
+
+impl Blown {
+    pub fn under(aircraft: &guns_core::JetFrame) -> Blown {
+        Blown { at: aircraft.pos, speed: aircraft.surfaces.rotors.wash }
+    }
+}
+
 pub struct Land {
     pub season: Season,
+    pub blown: Blown,
     /// Where the camera is about to jump to, and how many squares of trees to grow there with each picture
     /// until it does. Then the jump costs no more than any other picture.
     pub next: Option<(V3, usize)>,
+    /// A small light that somebody has left on the ground: where, and its colour.
+    pub torch: Option<(V3, [f32; 3])>,
     /// Where a low jet has just gone over: see [`guns_life::Picture::wash`].
     pub(crate) wash: Vec<(V3, f32, f32)>,
     pub hills: Hills,
@@ -275,7 +299,9 @@ impl Land {
         };
         Land {
             season: Season::default(),
+            blown: Blown::default(),
             next: None,
+            torch: None,
             wash: Vec::with_capacity(WASH),
             hills: Hills::new(gpu),
             map: &maps::CANYON,
@@ -396,7 +422,7 @@ impl Land {
         let sight = budget.sight as f64;
         if eye.y - l.ground.ceiling(eye.x, eye.z, sight) < sight {
             let bed = Bed { soil: &l.soil, ground: &l.ground, places: &l.places, built: built.as_deref() };
-            l.plants.tend(eye, self.next, light.sun, self.season.autumn, sight.max(paint::HALF + 300.0), &bed);
+            l.plants.tend(eye, self.next, light.sun, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed);
         }
         let ink = Ink { kit: &l.kit, ground: &l.ground, places: &l.places, plants: &l.plants, built: built.as_deref(), sun: light.sun };
         let middle = l.paint.follow(gpu, encoder, eye, &ink);
@@ -422,6 +448,8 @@ impl Land {
         }
 
         let glows: Vec<Glow> = if self.season.lamps > 0.0 { l.places.lamps.iter().map(|lamp| lamp.seen_from(eye, self.season.lamps)).collect() } else { Vec::new() };
+        let torch = self.torch.map(|(at, color)| places::Lamp { at, radius: 0.35, color }.seen_from(eye, 9.0));
+        let glows: Vec<Glow> = glows.into_iter().chain(torch).collect();
         gpu.queue.write_buffer(&l.lamps, 0, bytemuck::cast_slice(&glows));
         self.frame.lamps = glows.len() as u32;
 
@@ -447,7 +475,8 @@ impl Land {
             grass: [(east * cell as f64 - eye.x) as f32, (north * cell as f64 - eye.z) as f32, cell, side as f32],
             grass_cell: [east as f32, north as f32, 0.0, above_ground as f32],
             trees: [1.0 / budget.sight, budget.full, budget.simple, self.wash.len() as f32],
-            look: [l.ground.map().height_step as f32, l.ground.map().northern as u32 as f32, budget.seracs as f32, 0.0],
+            rotor: [(self.blown.at.x - eye.x) as f32, (self.blown.at.z - eye.z) as f32, (self.blown.speed / 12.0).clamp(0.0, 1.0), 0.0],
+            look: [l.ground.map().height_step as f32, l.ground.map().northern as u32 as f32, budget.seracs as f32, self.season.winter],
             wash: core::array::from_fn(|k| self.wash.get(k).map_or([0.0; 4], |(at, age, strength)| [(at.x - eye.x) as f32, (at.z - eye.z) as f32, *age, *strength])),
         };
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
@@ -572,7 +601,7 @@ impl Loaded {
         entries.push(wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&kinds) });
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("land"), layout: &land.layout, entries: &entries });
 
-        let most_lamps = places.lamps.len().max(1) * size_of::<Glow>();
+        let most_lamps = (places.lamps.len() + 1) * size_of::<Glow>();
         Ok(Loaded {
             squares: Squares::new(&ground, budget(gpu).fineness),
             corners: filled::<Corner>(gpu, "scenery corners", wgpu::BufferUsages::VERTEX, &kit.corners),
@@ -708,7 +737,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map) -> Pipel
     let block = wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Uint16x2, 2 => Uint8x2, 3 => Uint16];
     Pipelines {
         ground: [2.0, 1.0, 0.0].map(|tier| pipeline("ground", (&ground, "fs"), &[("TIER", tier), ("NORTHERN", map.northern as u32 as f64)], &[rows(size_of::<Patch>(), each_one, &two)], Goes::Solid)),
-        scenery: [("fs", 0.0), ("fs_changing", 0.0), ("fs_changing", 1.0)].map(|(entry, coming)| {
+        scenery: [("fs", 0.0), ("fs_near", 0.0), ("fs_changing", 0.0), ("fs_changing", 1.0)].map(|(entry, coming)| {
             pipeline("scenery", (&scenery, entry), &[("COMING", coming)], &[rows(size_of::<Corner>(), each_corner, &corner), rows(size_of::<Placed>(), each_one, &placed)], Goes::Solid)
         }),
         seracs: pipeline("seracs", (&seracs, "fs"), &[], &[], Goes::Solid),

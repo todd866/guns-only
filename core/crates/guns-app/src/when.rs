@@ -19,16 +19,22 @@ pub struct Conditions {
     pub snow_line: f64,
     /// Mist on the valley floors: thickness per metre, 0 for none.
     pub mist: f64,
+    /// How much of December it is, 0..1; falling snow or cloud, as what each metre of it hides; and frost on the
+    /// inside of the glass, 0..1.
+    pub winter: f64,
+    pub white: f64,
+    pub frost: f64,
 }
 
 /// Days of the year.
 pub const AUGUST_14: f64 = 226.0;
 pub const SEPTEMBER_20: f64 = 263.0;
+pub const SHORTEST: f64 = 355.0;
 
 impl Conditions {
     /// The evening that every flight over the first map has.
     pub fn valley(map: &Map) -> Conditions {
-        Conditions { sun: SKY.light().sun, weather: weather(), autumn: 1.0, snow_line: map.snow_line, mist: 0.0 }
+        Conditions { sun: SKY.light().sun, weather: weather(), autumn: 1.0, snow_line: map.snow_line, mist: 0.0, winter: 0.0, white: 0.0, frost: 0.0 }
     }
 
     /// In the north on a day of the year, at an hour by the clocks there. The leaves turn in the first weeks of
@@ -37,7 +43,15 @@ impl Conditions {
         let turned = smoothstep(day, 236.0, 262.0);
         let fallen = smoothstep(day, 232.0, SEPTEMBER_20);
         let deep = smoothstep(day, SEPTEMBER_20, 300.0);
-        Conditions { sun: map.sun(day, hour), weather, autumn: turned, snow_line: 2_000.0 - (2_000.0 - map.snow_line) * fallen - 600.0 * deep, mist: 0.0 }
+        Conditions { sun: map.sun(day, hour), weather, autumn: turned, snow_line: 2_000.0 - (2_000.0 - map.snow_line) * fallen - 600.0 * deep, mist: 0.0, winter: 0.0, white: 0.0, frost: 0.0 }
+    }
+
+    /// The shortest day, at an hour by the clocks that the map keeps, which are the summer's: an hour more than those
+    /// on the wall.
+    pub fn december(map: &Map, hour: f64) -> Conditions {
+        let usual = weather_over(map);
+        let weather = Weather { visibility: 180e3, cumulus: 0.0, cirrus: 0.5, ..usual };
+        Conditions { winter: 1.0, snow_line: 300.0, frost: 0.4, ..Conditions::north(map, SHORTEST, hour, weather) }
     }
 
     pub fn light(&self) -> Light {
@@ -45,7 +59,7 @@ impl Conditions {
     }
 
     pub fn season(&self, usual: Season) -> Season {
-        Season { autumn: self.autumn as f32, snow_line: self.snow_line as f32, mist: self.mist as f32, ..usual }
+        Season { autumn: self.autumn as f32, snow_line: self.snow_line as f32, mist: self.mist as f32, winter: self.winter as f32, white: self.white as f32, frost: self.frost as f32, ..usual }
     }
 }
 

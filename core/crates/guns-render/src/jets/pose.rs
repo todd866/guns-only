@@ -1,6 +1,7 @@
 //! Puts the moving parts of a jet where the simulation says they are.
 
 use crate::affine::Affine;
+use crate::jets::rotors::Turning;
 use crate::models::{Model, Part, at_rest, compose};
 use guns_core::V3;
 use guns_core::frame::{HEAD, Surfaces};
@@ -12,13 +13,17 @@ pub struct Show {
     pub crew: bool,
     /// The inside of the cockpit as seen from outside.
     pub tub: bool,
+    /// Everything else.
+    pub body: bool,
 }
 
 impl Show {
-    pub const ALL: Show = Show { canopy: true, crew: true, tub: true };
+    pub const ALL: Show = Show { canopy: true, crew: true, tub: true, body: true };
     /// What the pilot sees of his own jet. The cockpit model supplies the rest.
-    pub const FROM_INSIDE: Show = Show { canopy: false, crew: false, tub: false };
-    pub const EJECTED: Show = Show { canopy: false, crew: false, tub: true };
+    pub const FROM_INSIDE: Show = Show { canopy: false, crew: false, tub: false, body: true };
+    pub const EJECTED: Show = Show { canopy: false, crew: false, tub: true, body: true };
+    /// A helicopter's cockpit model has all of it that its pilot can see.
+    pub const NOTHING: Show = Show { canopy: false, crew: false, tub: false, body: false };
 }
 
 /// What moves a part, or decides whether it is there.
@@ -42,6 +47,8 @@ enum Role {
     FoldedGear,
     /// Closed as modelled.
     GearDoor,
+    /// A helicopter's own parts: see rotors.rs.
+    Rotor(Turning),
 }
 
 impl Role {
@@ -64,6 +71,7 @@ impl Role {
             "nozzle" | "nozzle_up" | "nozzle_lo" => Role::Nozzle(side),
             "airbrake" => Role::Brake,
             "gun_door" => Role::GunDoor,
+            _ if Turning::of(name).is_some() => Role::Rotor(Turning::of(name).unwrap()),
             _ if name.starts_with("door_") || name.starts_with("gear_door") => Role::GearDoor,
             _ if name.starts_with("gear_") => Role::Gear,
             _ => Role::Fixed,
@@ -76,14 +84,15 @@ impl Role {
             Role::Crew | Role::Head => show.crew,
             Role::Tub => show.tub,
             Role::Gear | Role::FoldedGear => s.gear > 0.0,
-            _ => true,
+            Role::Rotor(part) => (show.body || part.hangs()) && part.shown(&s.rotors),
+            _ => show.body,
         }
     }
 
     /// Share of full travel, -1..1.
     fn travel(self, s: &Surfaces) -> f64 {
         let v = match self {
-            Role::Fixed | Role::Canopy | Role::Crew | Role::Head | Role::Tub => 0.0,
+            Role::Fixed | Role::Canopy | Role::Crew | Role::Head | Role::Rotor(_) | Role::Tub => 0.0,
             Role::LeadingFlap => s.leading_flap,
             Role::Flaperon(k) => s.flaperon[k],
             Role::Aileron(k) => s.aileron[k],
@@ -161,6 +170,7 @@ impl Rig {
     pub fn pose(&self, model: &Model, surfaces: &Surfaces, show: &Show) -> Vec<Affine> {
         compose(&model.parts, |i| match (&self.drives[i], model.parts[i].hinge) {
             (d, _) if !d.role.shown(show, surfaces) => Affine::HIDDEN,
+            (Drive { role: Role::Rotor(part), .. }, _) => part.place(&model.parts[i], &surfaces.rotors),
             (Drive { role: Role::Head, .. }, _) => {
                 let [right, up] = [0, 1].map(|k| surfaces.head[k].clamp(-1.0, 1.0) as f64 * HEAD[k]);
                 // Positive about X is nose down in these axes.

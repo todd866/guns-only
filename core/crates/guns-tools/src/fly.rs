@@ -38,7 +38,7 @@ impl log::Log for Print {
 }
 
 /// The game's files, loaded, and somewhere to draw. `args` are a folder to write, a size and the detail.
-fn begin<'a>(args: &'a [String], demo: bool, saved: &[u8]) -> (Stage, App, (u32, u32), &'a str) {
+pub fn begin<'a>(args: &'a [String], demo: bool, saved: &[u8]) -> (Stage, App, (u32, u32), &'a str) {
     log::set_logger(&Print).expect("the only logger");
     log::set_max_level(log::LevelFilter::Info);
     let folder = args.first().expect("a folder to write");
@@ -56,7 +56,7 @@ fn begin<'a>(args: &'a [String], demo: bool, saved: &[u8]) -> (Stage, App, (u32,
     (stage, app, size, folder)
 }
 
-fn keep(stage: &mut Stage, app: &App, size: (u32, u32), file: String) {
+pub fn keep(stage: &mut Stage, app: &App, size: (u32, u32), file: String) {
     stage.picture_under(&app.scene(), &app.overlay(size)).save(&file);
     let jet = &app.frame().player;
     println!("{file}: {:.0} kt, {:.0} m, {:.1} G, alpha {:.1}", to_kt(jet.cas), jet.pos.y, jet.g, to_deg(jet.alpha));
@@ -206,6 +206,10 @@ pub fn wing(args: &[String]) {
             for _ in 0..(LEAD * 60.0) as u32 {
                 frames(app, 1, slide(0.0));
                 stage.draw(&app.scene());
+            }
+            // His light flashes, and is to be seen doing it.
+            while (app.scene().time + f64::from(app.frame().others[0].id.0) * 0.41).rem_euclid(1.33) > 0.08 {
+                frames(app, 1, slide(0.0));
             }
             keep(&mut stage, app, size, format!("{folder}/{name}-{view}.png"));
             frames(app, 1, press(button::PLAY_PAUSE));

@@ -57,6 +57,10 @@ impl Stage {
         self.renderer.jets.load_cockpit(&self.renderer.gpu, files)
     }
 
+    pub fn load_cockpit_of(&mut self, kind: guns_core::JetKind, files: &CockpitFiles<'_>) -> Result<(), ModelError> {
+        self.renderer.jets.load_cockpit_of(&self.renderer.gpu, kind, files)
+    }
+
     /// Everything the apps load. Returns the land.
     pub fn load_all(&mut self, assets: &Assets) -> Result<Terrain, String> {
         assets.load(&mut self.renderer)
@@ -92,8 +96,32 @@ impl Stage {
         self.renderer.land.load(&self.renderer.gpu, files)
     }
 
+    /// Draw the open sea instead of the land.
+    pub fn sea(&mut self, level: Option<f64>) {
+        self.renderer.sea.level = level;
+    }
+
     pub fn land(&mut self) -> &mut Land {
         &mut self.renderer.land
+    }
+
+    /// What [`guns_app::Screen`] does when the player has chosen the helicopter.
+    pub fn bring_helicopter(&mut self, app: &mut guns_app::App, files: &guns_app::HeloAssets) {
+        files.load(&mut self.renderer).unwrap_or_else(|e| panic!("{e}"));
+        app.helicopter_arrives(true);
+    }
+
+    /// And at each cut.
+    pub fn cut(&mut self, app: &mut guns_app::App) {
+        if app.take_cut() {
+            self.renderer.sea.level = app.sea();
+            self.renderer.cut();
+        }
+        self.renderer.land.receive(app.company()).expect("company that can come");
+    }
+
+    pub fn torch(&mut self, torch: Option<(guns_core::V3, [f32; 3])>) {
+        self.renderer.land.torch = torch;
     }
 
     /// Put what lives in view of the game's camera into the next picture.

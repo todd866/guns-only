@@ -47,6 +47,10 @@ pub struct FrameUniforms {
     pub plume_look: [f32; 4],
     /// How far the whole picture is shifted, in halves of the screen with y up. See upscale.rs.
     pub shift: [f32; 4],
+    /// Snow blown up by a rotor: the ground under it, relative to the eye, and how much there is, 0..1.
+    pub snow: [f32; 4],
+    /// x: what each metre of falling snow or cloud hides. y: frost on the cockpit's glass, 0..1. z: December, 0..1.
+    pub white: [f32; 4],
 }
 
 impl Camera {
@@ -91,6 +95,8 @@ impl Camera {
             plume: [0.0; 4],
             plume_look: [0.0; 4],
             shift: [0.0; 4],
+            snow: [0.0; 4],
+            white: [0.0; 4],
         }
     }
 }

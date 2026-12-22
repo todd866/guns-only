@@ -23,12 +23,16 @@ enum Time {
     Noon,
     /// The air after a front has gone through: gold light and no cloud but the high thin sort.
     Clear,
+    /// The shortest day, a little after three in the afternoon.
+    December,
 }
 
 impl Time {
     /// Real for 48.55 N in the second week of October.
     fn light(self) -> Light {
         let (heading, height) = match self {
+            // An hour is added because the map keeps summer time.
+            Time::December => return Light { sun: maps::ALASKA.sun(355.0, 15.13 + 1.0) },
             Time::Gold | Time::Clear => (245.0, 12.0),
             Time::Dawn => (111.6, 9.5),
             Time::Noon => (199.0, 33.0),
@@ -38,12 +42,12 @@ impl Time {
 
     fn weather(self) -> Weather {
         let usual = self.sky().weather(1);
-        if self == Time::Clear { Weather { visibility: 420e3, cumulus: 0.03, cirrus: 0.25, ..usual } } else { usual }
+        if matches!(self, Time::Clear | Time::December) { Weather { visibility: 420e3, cumulus: 0.03, cirrus: 0.25, ..usual } } else { usual }
     }
 
     fn sky(self) -> TimeOfDay {
         match self {
-            Time::Gold | Time::Clear => TimeOfDay::Evening,
+            Time::Gold | Time::Clear | Time::December => TimeOfDay::Evening,
             Time::Dawn => TimeOfDay::Morning,
             Time::Noon => TimeOfDay::Noon,
         }
@@ -134,11 +138,23 @@ const ALASKA: &[View] = &[
     view("alaska-tide-low", Time::Noon, (-31_500.0, 7_800.0, Sea(60.0)), 38.0, -5.0, 0.0),
     view("alaska-clear-denali", Time::Clear, (-24_000.0, 30_000.0, Sea(1500.0)), 334.0, 0.0, 0.0),
     view("alaska-clear-denali-city", Time::Clear, (-39_000.0, -14_500.0, Sea(700.0)), 346.0, -2.0, 0.0),
+    // Helicopter places, from low down.
+    view("alaska-lift-december", Time::December, (43_560.0, 4_000.0, Ground(18.0)), 90.0, -4.0, 0.0),
+    view("alaska-lift-far-december", Time::December, (42_900.0, 4_500.0, Ground(140.0)), 125.0, -7.0, 0.0),
+    view("alaska-box-december", Time::December, (-26_260.0, -4_120.0, Ground(9.0)), 45.0, -6.0, 0.0),
+    view("alaska-river-december", Time::December, (12_000.0, 21_000.0, Ground(60.0)), 112.0, -5.0, 0.0),
+    view("alaska-lift-east", Time::Noon, (43_560.0, 4_000.0, Ground(18.0)), 90.0, -4.0, 0.0),
+    view("alaska-lift-south", Time::Noon, (43_600.0, 4_040.0, Ground(18.0)), 180.0, 6.0, 0.0),
+    view("alaska-lift-far", Time::Noon, (42_900.0, 4_500.0, Ground(140.0)), 125.0, -7.0, 0.0),
+    view("alaska-box", Time::Noon, (-26_260.0, -4_120.0, Ground(9.0)), 45.0, -6.0, 0.0),
     view("alaska-down", Time::Noon, (-37_000.0, -10_500.0, Sea(3048.0)), 90.0, -60.0, 0.0),
 ];
 
 impl View {
     fn season(&self, map: &Map) -> Season {
+        if self.name.ends_with("december") {
+            return Season { winter: 1.0, snow_line: 300.0, lamps: self.lamps, ..Season::of(map) };
+        }
         let usual = Season { mist: if self.time == Time::Dawn { 0.02 } else { 0.0 }, lamps: self.lamps, ..Season::of(map) };
         // The middle of August, before anything has turned.
         if self.name.ends_with("august") { Season { autumn: 0.0, snow_line: 1_900.0, ..usual } } else { usual }
@@ -178,7 +194,26 @@ pub fn load_land(stage: &mut Stage, assets: &Path, map: &'static Map) {
     println!("land loaded in {:.1} s on {}", start.elapsed().as_secs_f64(), stage.device_name());
 }
 
+/// `guns land ground EAST NORTH`: heights round a place, for whoever chooses one, north at the top. Two squares, 20 and
+/// 150 metres between the numbers.
+fn ground(args: &[String]) {
+    let [east, north] = [0, 1].map(|i| args[i].parse::<f64>().expect("east and north in metres"));
+    let bytes = std::fs::read(assets().join("world").join(maps::ALASKA.world)).expect("the map");
+    let ground = guns_world::Ground::read(&guns_world::Pack::open(&bytes).expect("a pack")).expect("ground");
+    let middle = ground.height(east, north);
+    println!("{middle:.1} m at the middle; the rest is above or below that");
+    for step in [20.0, 150.0] {
+        println!("{step} m apart");
+        for j in (-6..=6).rev() {
+            println!("{}", (-6..=6).map(|i| format!("{:6.0}", ground.height(east + i as f64 * step, north + j as f64 * step) - middle)).collect::<String>());
+        }
+    }
+}
+
 pub fn run(args: &[String]) {
+    if args.first().is_some_and(|a| a == "ground") {
+        return ground(&args[1..]);
+    }
     let [name, dir, rest @ ..] = args else {
         eprintln!("usage: guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1] [scale]\nscenes: all, cost, or any part of these names");
         CANYON.iter().chain(ALASKA).for_each(|v| eprintln!("  {}", v.name));

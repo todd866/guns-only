@@ -122,15 +122,15 @@ pub fn models() -> PathBuf {
 }
 
 /// The workshop, which also has aircraft the game does not ship yet.
-fn workshop() -> PathBuf {
+pub fn workshop() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/state/guns-only/assets/models")
 }
 
 /// One file of a model, from a folder of its own as in the workshop or from beside all the others as in
 /// the game. A texture comes from `baked` when there is one.
-fn read(dir: &Path, baked: Option<&Path>, folder: &str, name: &str) -> Result<Vec<u8>, String> {
+pub fn read(dir: &Path, baked: Option<&Path>, folder: &str, name: &str) -> Result<Vec<u8>, String> {
     let (dir, name) = match baked {
-        Some(baked) if name.ends_with(".png") => (baked, name.replace(".png", ".astc")),
+        Some(baked) if is_picture(name) => (baked, name.replace(".png", ".astc").replace(".webp", ".astc")),
         _ => (dir, name.to_string()),
     };
     let own = dir.join(folder).join(&name);
@@ -138,10 +138,14 @@ fn read(dir: &Path, baked: Option<&Path>, folder: &str, name: &str) -> Result<Ve
     std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn load_aircraft(stage: &mut Stage, kind: JetKind, name: &str, read: impl Fn(&str) -> Result<Vec<u8>, String>, paint: &[(Livery, String)]) -> Result<(), String> {
+fn is_picture(name: &str) -> bool {
+    name.ends_with(".png") || name.ends_with(".webp")
+}
+
+pub fn load_aircraft(stage: &mut Stage, kind: JetKind, name: &str, read: impl Fn(&str) -> Result<Vec<u8>, String>, paint: &[(Livery, String)]) -> Result<(), String> {
     let [a, b, c] = [0, 1, 2].map(|i| read(&format!("{name}_lod{i}.glb")));
     let (a, b, c) = (a?, b?, c?);
-    let detail = read(&format!("{name}_detail.png"))?;
+    let detail = read(&format!("{name}_detail.png")).or_else(|_| read(&format!("{name}_detail.webp")))?;
     let colors = paint.iter().map(|(livery, file)| Ok((*livery, read(file)?))).collect::<Result<Vec<_>, String>>()?;
     let files = AircraftFiles { kinds: &[(kind, [&a, &b, &c])], detail: &detail, colors: &colors.iter().map(|(l, c)| (*l, &c[..])).collect::<Vec<_>>() };
     stage.load(&files).map_err(|e| format!("{name}: {e}"))

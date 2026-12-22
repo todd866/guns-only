@@ -41,6 +41,14 @@ pub fn prepare_skin(color: &[u8], planes: &[u8]) -> Result<Array, JsError> {
     Ok(skin(color, planes)?.iter().map(|b| Uint8Array::from(&b[..])).collect())
 }
 
+/// The same for a skin kept as the two pictures the apps have, without its largest size if there is `little` memory.
+#[wasm_bindgen]
+pub fn prepare_pair(color: &[u8], detail: &[u8], little: bool) -> Result<Array, JsError> {
+    let [color, detail] = [Picture::read(color).map_err(failed)?, Picture::read(detail).map_err(failed)?];
+    let flat = flat::flatten_without(color, detail, usize::from(little)).map_err(failed)?;
+    Ok(flat.iter().map(|b| Uint8Array::from(&b[..])).collect())
+}
+
 /// `color` is an ordinary picture. `planes` holds the five other values of each texel as five grey
 /// pictures, one above another: roughness, the bumps' two slopes, hollows and metal. Kept apart, none
 /// of them is blurred into the next, as it would be if they were packed as colours.

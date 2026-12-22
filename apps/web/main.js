@@ -1,13 +1,13 @@
-import start, { Game } from "./guns.js";
+import start, { Game, helicopter_files } from "./guns.js";
 import { Controls } from "./controls.js";
 import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
 import { Sound } from "./sound.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16;
+const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256;
 /** What the round buttons are for, by the number the game gives, and what each is then called. */
-const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null]];
+const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"]];
 const SETTINGS = "guns-only-flight";
 /** The countries there are, by the names they have in the address, with their numbers in guns_world::maps. */
 const MAPS = { canyon: 1, alaska: 2 };
@@ -197,6 +197,29 @@ async function bringTheRest(game, module, first, room, map) {
   setTimeout(() => room.end(), 10_000);
 }
 
+/** The helicopter, for somebody who has chosen to fly it. The game says that it is on its way. */
+async function bringTheHelicopter(game, module, little) {
+  const { ask, end } = helper(module);
+  try {
+    const [names, skins] = helicopter_files();
+    const got = await load(names);
+    const files = names.map(name => got[name]);
+    // One skin after another, so that their working copies are never there together. Two may share a detail picture.
+    const given = [...files];
+    for (let i = 0; i < skins.length; i += 2) {
+      const [color, detail] = [skins[i], skins[i + 1]];
+      [files[color], files[detail]] = await ask("pair", given[color].slice(), given[detail].slice(), little);
+    }
+    game.helicopter(files);
+    console.log(`[guns] page: the helicopter is here after ${since()}, ${names.reduce((sum, name) => sum + FILES[name].bytes, 0)} bytes`);
+  } catch (error) {
+    console.warn("[guns] page: no helicopter:", error);
+    game.helicopter([]);
+  } finally {
+    end();
+  }
+}
+
 async function main() {
   if (!navigator.gpu) {
     return stop(`This page draws with WebGPU, which this browser does not have.<br>
@@ -300,9 +323,11 @@ async function main() {
         document.getElementById("slower").hidden = !slower;
       }
     }
+    if (state & HELICOPTER) bringTheHelicopter(game, module, !large);
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     sound.tell(game.heard(), !!(state & QUIET));
     if (state & GROUND) sound.bring("sound-ground");
+    if (state & HELICOPTER) sound.bring("sound-helo");
     const settings = game.unsaved();
     if (settings) remembered.write(settings);
     if (game.journey()) return journey.begin();

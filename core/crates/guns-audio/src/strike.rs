@@ -61,20 +61,16 @@ impl Strikes {
             self.add(hard, Knock { after, noise, note, outside: 1.0, rise });
         };
         let none = [0.0; 4];
+        // The grit under it is real, and is played beside this: here is only what the floor gives back.
         match floor {
             Floor::Concrete => {
-                blow(0.0, [190.0, 0.7, 0.36, 0.013], none, 0.0);
-                blow(0.0, [1_050.0, 0.8, 0.30, 0.007], none, 0.0);
-                blow(0.001, [3_400.0, 0.6, 0.20, 0.004], none, 0.0);
-                blow(roll, [2_300.0, 0.5, 0.11 * scuff, 0.032], none, 0.018);
-                blow(roll + 0.02, [420.0, 0.7, 0.14, 0.012], none, 0.0);
+                blow(0.0, [190.0, 0.7, 0.085, 0.010], none, 0.001);
+                blow(roll, [2_300.0, 0.5, 0.030 * scuff, 0.030], none, 0.018);
             }
             Floor::Lino => {
-                blow(0.0, [230.0, 0.8, 0.40, 0.016], none, 0.0);
-                blow(0.0, [820.0, 0.9, 0.34, 0.009], none, 0.0);
-                blow(0.001, [2_700.0, 0.7, 0.16, 0.004], none, 0.0);
-                blow(roll, [560.0, 0.8, 0.20, 0.011], none, 0.0);
-                blow(roll, [1_700.0, 0.6, 0.06 * scuff, 0.030], none, 0.016);
+                blow(0.0, [230.0, 0.8, 0.13, 0.013], none, 0.001);
+                blow(0.0, [820.0, 0.9, 0.08, 0.007], none, 0.0);
+                blow(roll, [560.0, 0.8, 0.06, 0.010], none, 0.002);
             }
             Floor::Grass => {
                 blow(0.0, [150.0, 0.6, 0.22, 0.022], none, 0.006);
@@ -83,10 +79,10 @@ impl Strikes {
             }
             Floor::Metal => {
                 // A tread rings, but it is bolted down and has a boot on it: dull, short, never the same twice.
-                blow(0.0, [340.0, 1.6, 0.55, 0.020], none, 0.0);
-                blow(0.0, [1_240.0, 3.0, 0.34, 0.024], none, 0.0);
-                blow(0.001, [2_650.0, 3.5, 0.20, 0.018], none, 0.0);
-                blow(0.001, [4_300.0, 1.0, 0.16, 0.004], [233.0, 229.0, 0.05, 0.05], 0.0);
+                blow(0.0, [340.0, 1.6, 0.26, 0.018], none, 0.001);
+                blow(0.0, [1_240.0, 3.0, 0.16, 0.024], none, 0.0);
+                blow(0.001, [2_650.0, 3.5, 0.10, 0.018], none, 0.0);
+                blow(0.001, [4_300.0, 1.0, 0.06, 0.004], [233.0, 229.0, 0.03, 0.05], 0.0);
                 blow(roll, [760.0, 2.0, 0.22, 0.015], none, 0.0);
             }
             Floor::Deck => {

@@ -184,8 +184,101 @@ fn spotter(m: &mut Making<'_>) {
     m.stick([0.66, 0.0, 0.2], [0.66, 0.30, 0.2], [0.05, 0.05], COAT, METAL);
 }
 
+const RED: Color = [0.62, 0.030, 0.022];
+const ORANGE: Color = [0.75, 0.20, 0.03];
+const TRODDEN: Color = [0.20, 0.27, 0.36];
+const CANVAS: Color = [0.13, 0.135, 0.085];
+
+/// A flat red panel taller than a house door, up on its end and leaning, with a white band and a strut.
+fn marker(m: &mut Making<'_>) {
+    m.ball([0.0, 2.5, 0.0], [0.85, 4.4, 0.13], 0.24, RED, 0.0, WOOL);
+    m.ball([0.0, 4.6, 0.52], [0.80, 0.35, 0.15], 0.24, CREAM, 0.0, WOOL);
+    m.stick([0.3, 0.0, 1.5], [0.25, 3.6, 0.4], [0.05, 0.05], LENS, METAL);
+    m.ball([-0.6, 0.1, -0.6], [2.6, 0.55, 1.7], 0.0, [0.70, 0.80, 0.95], 0.06, WOOL);
+}
+
+fn lying(m: &mut Making<'_>) {
+    m.ball([0.0, 0.20, 0.0], [0.27, 0.18, 0.60], 0.0, DARK, 0.03, WOOL);
+    m.ball([0.0, 0.24, 0.72], [0.12, 0.12, 0.14], 0.0, COAT, 0.0, WOOL);
+    m.ball([0.08, 0.40, 0.10], [0.15, 0.12, 0.17], 0.0, DARK, 0.0, METAL);
+    for side in [-1.0f32, 1.0] {
+        m.stick([side * 0.12, 0.17, -0.45], [side * 0.18, 0.12, -1.10], [0.11, 0.08], DARK, WOOL);
+    }
+}
+
+/// Somebody standing, with these colours; one arm up or both down.
+fn standing(m: &mut Making<'_>, at: [f32; 2], coat: Color, hat: Color, waves: bool) {
+    let p = |x: f32, y: f32, z: f32| [at[0] + x, y, at[1] + z];
+    m.ball(p(0.0, 1.12, 0.0), [0.25, 0.38, 0.19], 0.0, coat, 0.02, WOOL);
+    m.ball(p(0.0, 1.60, 0.03), [0.11, 0.13, 0.12], 0.0, SKIN, 0.0, WOOL);
+    m.ball(p(0.0, 1.68, 0.0), [0.15, 0.12, 0.15], 0.0, hat, 0.03, WOOL);
+    for side in [-1.0f32, 1.0] {
+        m.stick(p(side * 0.11, 0.80, 0.0), p(side * 0.13, 0.0, 0.0), [0.11, 0.08], DARK, WOOL);
+        let up = waves && side > 0.0;
+        m.stick(p(side * 0.22, 1.36, 0.0), if up { p(0.48, 2.05, 0.05) } else { p(side * 0.32, 0.85, 0.05) }, [0.075, 0.06], coat, WOOL);
+    }
+}
+
+/// Ten paces a side, trodden into the snow, with a flag at each corner.
+fn square(m: &mut Making<'_>) {
+    const HALF: f32 = 4.5;
+    let corner = |i: usize| [if i % 4 < 2 { HALF } else { -HALF }, if (i + 1) % 4 < 2 { HALF } else { -HALF }];
+    for i in 0..4 {
+        let (a, b) = (corner(i), corner(i + 1));
+        m.stick([a[0], -0.02, a[1]], [b[0], -0.02, b[1]], [0.24, 0.24], TRODDEN, WOOL);
+        m.stick([a[0], 0.0, a[1]], [a[0], 1.1, a[1]], [0.025, 0.02], DARK, WOOL);
+        m.ball([a[0] + 0.24, 0.98, a[1]], [0.24, 0.14, 0.02], 0.0, ORANGE, 0.0, WOOL);
+    }
+}
+
+/// Three on a sled, one with something hot, and one on their feet.
+fn watchers(m: &mut Making<'_>) {
+    m.ball([0.0, 0.34, 0.0], [1.15, 0.10, 0.36], 0.0, [0.30, 0.17, 0.07], 0.0, WOOL);
+    for side in [-1.0f32, 1.0] {
+        m.stick([-1.15, 0.05, side * 0.28], [1.25, 0.05, side * 0.28], [0.04, 0.04], DARK, METAL);
+    }
+    for (x, coat, hat) in [(-0.62, COAT, DARK), (0.05, CANVAS, HAT), (0.70, COAT, CREAM)] {
+        m.ball([x, 0.82, 0.0], [0.24, 0.36, 0.20], 0.10, coat, 0.02, WOOL);
+        m.ball([x, 1.27, 0.05], [0.10, 0.12, 0.11], 0.0, SKIN, 0.0, WOOL);
+        m.ball([x, 1.36, 0.02], [0.14, 0.11, 0.14], 0.0, hat, 0.03, WOOL);
+        for side in [-1.0f32, 1.0] {
+            m.stick([x + side * 0.11, 0.46, 0.05], [x + side * 0.12, 0.42, 0.48], [0.10, 0.08], DARK, WOOL);
+            m.stick([x + side * 0.12, 0.42, 0.48], [x + side * 0.12, 0.02, 0.52], [0.08, 0.07], CREAM, WOOL);
+        }
+    }
+    m.stick([0.05, 0.80, 0.34], [0.05, 1.00, 0.34], [0.06, 0.06], LENS, METAL);
+    standing(m, [1.9, 0.1], CANVAS, DARK, false);
+}
+
+/// A ridge tent with a tin chimney.
+fn tent(m: &mut Making<'_>) {
+    for i in 0..9 {
+        let z = -3.2 + 0.8 * i as f32;
+        for side in [-1.0f32, 1.0] {
+            m.stick([side * 2.6, 0.0, z], [0.0, 2.7, z], [0.42, 0.42], CANVAS, WOOL);
+        }
+    }
+    m.stick([1.2, 1.6, 2.0], [1.2, 3.7, 2.0], [0.10, 0.10], LENS, METAL);
+    m.ball([1.2, 3.75, 2.0], [0.20, 0.06, 0.20], 0.0, LENS, 0.0, METAL);
+}
+
 pub fn add(kit: &mut Kit) {
-    for (name, make) in [("sheep", sheep as fn(&mut Making<'_>)), ("spotter", spotter), ("windrow", windrow), ("windrow_blown", windrow_blown), ("fence", fence)] {
+    let waving = |m: &mut Making<'_>| standing(m, [0.0, 0.0], ORANGE, CREAM, true);
+    type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
+    let all: [Maker<'_>; 11] = [
+        ("sheep", &sheep),
+        ("spotter", &spotter),
+        ("windrow", &windrow),
+        ("windrow_blown", &windrow_blown),
+        ("fence", &fence),
+        ("red marker", &marker),
+        ("lying", &lying),
+        ("waving", &waving),
+        ("square", &square),
+        ("watchers", &watchers),
+        ("tent", &tent),
+    ];
+    for (name, make) in all {
         if kit.find(name).is_err() {
             let first = kit.indices.len() as u32;
             make(&mut Making { kit });

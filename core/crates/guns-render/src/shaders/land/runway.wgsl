@@ -126,6 +126,9 @@ fn end_paint(q: vec2f, half: f32, length: f32, name: vec3u, soft: vec2f) -> f32 
   c = mix(vec3f(0.150, 0.145, 0.132) * (0.8 + 0.4 * patchy), c, on_runway);
   let a = band(ax, 0.0, half + SHOULDER - 0.6, max(soft.x, 0.8)) * step(0.0, in.at.y) * step(in.at.y, length);
 
+  // Swept, with what blew back since in streaks across it.
+  c = mix(c, SNOW * 0.9, land.look.w * mix(0.95, 0.16 + 0.55 * smoothstep(0.52, 0.72, stain.g), on_runway));
+
   let up = vec3f(0.0, 1.0, 0.0);
   let o = outlook(place);
   let height = in.p.y + frame.eye.y + fallen(in.p.xz);

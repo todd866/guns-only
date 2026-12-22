@@ -14,7 +14,10 @@ struct Land {
   // x: one over the greatest distance at which trees are drawn. y and z: where the full model and the
   // simple one have given way to the next. w: how many points of `wash` there are.
   trees: vec4f,
+  // Under a helicopter, relative to the eye: east, north, and how hard it blows, 0..1.
+  rotor: vec4f,
   // x: metres in one step of a height. y: 1 on a northern map. z: blades of ice to a side of the square of them.
+  // w: how much of December it is, 0..1.
   look: vec4f,
   // The line under a jet that has just gone over very low, newest first: east and north from the eye,
   // seconds since, and strength.
@@ -52,6 +55,15 @@ fn toward(c: f32, g: f32) -> f32 {
   return (1.0 - g * g) / (4.0 * k * sqrt(k));
 }
 
+// Bluer than snow measures, as the eye sees it in the shade of a hill.
+const SNOW = vec3f(0.70, 0.80, 0.95);
+
+// Snow on something that is not the ground: most on what faces up. `kept` is how much of it stays there.
+fn snowed(albedo: vec3f, up: f32, kept: f32) -> vec3f {
+  if (land.look.w <= 0.0) { return albedo; }
+  return mix(albedo, SNOW * 0.92, land.look.w * kept * smoothstep(0.15, 0.75, up));
+}
+
 // Morning mist lying on the valley floors, between the eye and a lit surface.
 fn misty(color: vec3f, p: vec3f, place: vec2f, height: f32, o: Outlook, sun: vec3f, lit: f32) -> vec3f {
   if (land.season.z <= 0.0) { return color; }
@@ -85,6 +97,15 @@ fn field_color(green: f32, bright: f32) -> vec3f {
   c = mix(c, vec3f(0.108, 0.160, 0.064), smoothstep(0.55, 0.85, green));
   c = mix(c, vec3f(0.215, 0.135, 0.085), smoothstep(0.42, 0.12, bright) * 0.75);
   return mix(c, vec3f(0.46, 0.39, 0.24), smoothstep(0.62, 0.95, bright) * 0.65);
+}
+
+// Which way the air under a helicopter pushes at a place, and how hard, 0..1. It comes down, turns and runs
+// outward along the ground, hardest a little beyond the tips of the blades.
+fn blown(at: vec2f) -> vec2f {
+  let out_ = at - land.rotor.xy;
+  let r = length(out_);
+  if (land.rotor.z <= 0.0 || r > 45.0) { return vec2f(0.0); }
+  return out_ / max(r, 1.0) * (land.rotor.z * smoothstep(1.0, 8.0, r) * smoothstep(45.0, 14.0, r));
 }
 
 // How far the wash of a low jet pushes something a metre tall at p, east and north, in metres.

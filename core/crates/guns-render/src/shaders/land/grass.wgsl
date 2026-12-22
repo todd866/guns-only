@@ -35,6 +35,9 @@ struct V {
     if (has_lane(lot.border) && lot.away < 2.2) { return nowhere; }
   }
 
+  // A few dry stems stand out of the snow.
+  if (chance(h >> 9u) < land.look.w * 0.93) { return nowhere; }
+
   let lie = textureSampleLevel(near_land, blended, uv, 0.0);
   let kind = chance(mixed(cell, 503u));
   // Mostly low tussocks, some tall dry stems.
@@ -48,6 +51,13 @@ struct V {
     case 0u: { q = vec3f(out.x * 0.10 - out.y * wide, -0.05, out.y * 0.10 + out.x * wide); }
     case 1u: { q = vec3f(out.x * 0.10 + out.y * wide, -0.05, out.y * 0.10 - out.x * wide); }
     default: { q = vec3f(out.x * tall * 0.55, tall * (0.75 + 0.25 * cos(blade * 1.7)), out.y * tall * 0.55); }
+  }
+  if (vi % 3u == 2u) {
+    // Grass lies down before a rotor's wash, and shivers.
+    let push = blown(at);
+    let hard = length(push);
+    let shiver = sin(frame.sun.w * (19.0 + 9.0 * kind) + blade * 2.0 + dot(place, vec2f(1.7, 2.3))) * 0.22;
+    q = vec3f(q.x + push.x * tall * (1.1 + shiver), q.y * (1.0 - 0.72 * hard * (1.0 + shiver)), q.z + push.y * tall * (1.1 + shiver));
   }
   if (vi % 3u == 2u && land.trees.w > 1.0) {
     let push = clamp(washed(at) * 1.6, vec2f(-1.0), vec2f(1.0)) * tall;

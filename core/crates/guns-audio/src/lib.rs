@@ -21,6 +21,7 @@ mod cockpit;
 mod dsp;
 mod ear;
 mod heard;
+mod helo;
 mod limit;
 pub mod measure;
 mod outside;

@@ -9,7 +9,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-life` | What moves on the land and over it: traffic, birds, farms, animals, boats, and how they take a low jet |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
-| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws |
+| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws. In `helo`, how the helicopter flies |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
 | `guns-audio` | The sound: real recordings and a synthesiser, and measures to judge it without hearing it |
 | `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
@@ -104,6 +104,22 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 `sun_light` holds the shadows of clouds and hills, not of jets or trees. Each lit solid pixel pays for
 6 texture reads: 3 in `sun_light` and 3 in `through_air`.
 
+## The helicopter
+
+- `guns_flight::helo` works the rotor out from its blades. `Helo` takes stick positions; `Hands` and `Spot` are the
+  help, and move the same sticks. `data.rs` names the sources and marks what is a surrogate.
+- `cargo test -p guns-flight --test helo -- --nocapture figures` prints it beside published figures.
+- `guns_app::helo` has the sorties: a clearing, a ship, a winch. One `Sortie` value says everything about a flight, so a
+  mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Trip` is what its menu offers.
+- Its files are fetched only when it is chosen: `Screen` reads them from the assets folder, and a web page is told by a
+  bit from `Game::frame`. Meanwhile the last flight stands still and the game says that it is getting it ready.
+- `App::set_the_scene` gives the renderer what differs from place to place at each cut. Over the sea the land is not drawn.
+- Lakes and rivers are water to it, from the map's own cover: it floats for `FLOATS` seconds, then fills.
+- `core/assets/models/pack.py` makes the small files from the workshop's. `guns helo app DIRECTORY` draws it through the
+  game: the menu, the wait and each trip.
+- `guns helo all DIRECTORY` draws it, `guns helo clearing DIRECTORY` flies a sortie and keeps pictures, and
+  `guns helo time` times them.
+- The ship's blocks are written twice: `helo/deck.rs` to stand on, and the model's `build.py` to look at.
 ## Teaching
 
 `guns-app/src/teach` teaches somebody to fly while they are flying.
@@ -196,6 +212,7 @@ words that anyone could make out.
 | --- | --- |
 | `bank.rs` | Opens the recordings, and makes a few seconds of one last for ever |
 | `cockpit.rs`, `outside.rs` | The F-22 from within and from beside it: recordings blended by how it flies, with what must answer the controls at once made on the spot |
+| `helo.rs` | The helicopter from within and from beside it, each scrap of recording laid so that its blade beats fall on the blades of the one being flown; the slap on the way down; and `many`, ninety jets at once |
 | `away.rs` | Distance: late, lower once past, dull, and cancelled in moving bands by the echo off the ground |
 | `ear.rs` | Plugs, headset, helmet and canopy, and the listener's own breath, heart and boots, which grow as the world goes |
 | `place.rs`, `room.rs`, `strike.rs` | The story's rooms, how they ring, and the things that happen in them |
@@ -206,11 +223,17 @@ story calls `app.set_sound_scene(Some(heard))` with a `Place`, a `Wearing`, and 
 canopy), `apu`, `stopped`, `stir` and `mains` it needs, and `None` to go back to the flight. The far room at
 `MassBrief` follows `stir` late, as over a slow link. An engine winds down when `stopped` goes back up.
 
+A recording with blades in it is cut with `"beat"` in `cut.py`, which stretches it so that every blow falls in the
+same place, and `Beating` then joins scraps of it on the beat. The slap follows `slap` in `guns-app/src/sound.rs`:
+it comes when the air through the disc nearly stops while the helicopter still moves along, which is a descent.
+Ninety jets are heard by themselves when enough of `Frame::others` are near with their power up.
+
 No boom is heard aboard or by a camera flying alongside. Tones are few and plain, as in a real headset.
 
 `cargo run --profile quick -p guns-audio --example hear -- FOLDER [PIECE]` writes a standard flight, every cue
 and each piece of the story to WAV files, and prints loudness, peaks, octave levels and what it costs. It
-needs no graphics card and plays nothing.
+needs no graphics card and plays nothing. `--heard FILE OUT.wav [outside]` makes the sound of a flight that was
+really flown: the test of the slap writes one where `GUNS_HEARD` says.
 
 ## Working without a graphics card
 

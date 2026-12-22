@@ -23,6 +23,7 @@ mod lettering;
 pub mod life;
 pub mod models;
 pub mod overlay;
+pub mod sea;
 mod table;
 pub mod trails;
 mod upscale;
@@ -41,7 +42,7 @@ pub use upscale::Upscale;
 pub use weather::{TimeOfDay, Weather};
 pub use wgpu;
 
-use guns_core::Frame;
+use guns_core::{Frame, V3};
 
 use atmosphere::Atmosphere;
 use clouds::Clouds;
@@ -137,6 +138,7 @@ pub struct Renderer {
     finish: Finish,
     targets: Targets,
     pub land: Land,
+    pub sea: sea::Sea,
     pub jets: Jets,
     pub trails: Trails,
     pub life: Life,
@@ -184,6 +186,7 @@ impl Renderer {
         let targets = Targets::new(&gpu, display);
         let jets = Jets::new(&gpu, &frame_layout);
         let land = Land::new(&gpu, &frame_layout, &jets.ground.layout);
+        let sea = sea::Sea::new(&gpu, &frame_layout, &jets.ground.layout);
         let trails = Trails::new(&gpu, &frame_layout);
         let clouds = Clouds::new(&gpu, &uniforms, &air.uniforms, &frame_layout, targets.scene);
         let frame_groups = frame_groups(device, &frame_layout, &uniforms, &smooth_clamp, &air, &clouds, &land.hills);
@@ -202,7 +205,7 @@ impl Renderer {
             life.follow(&gpu, &frame_layout, &up.before);
         }
         let finish = Finish::new(&gpu, format, &frame_layout, &finish_inputs(&uniforms, &targets, &upscaling));
-        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, finish, targets, land, jets, trails, life, upscaling }
+        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, finish, targets, land, sea, jets, trails, life, upscaling }
     }
 
     /// Size the scene is drawn at, before it is enlarged.
@@ -276,10 +279,21 @@ impl Renderer {
         let t = &self.targets;
         let mut u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
         (u.plume, u.plume_look) = self.jets.plume(scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
+        if self.sea.level.is_none() {
+            let (season, at) = (&self.land.season, scene.frame.player.pos);
+            let ground = self.land.ground().map_or(at.y - 2.0, |g| g.height(at.x, at.z));
+            let [x, y, z] = (V3 { y: ground, ..at } - scene.camera.eye).to_f32();
+            u.snow = [x, y, z, scene.frame.player.surfaces.rotors.snow * season.winter];
+            u.white = [season.white, season.frost, season.winter, 0.0];
+        }
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
-        self.land.wash.clear();
-        self.land.wash.extend_from_slice(self.life.wash());
-        self.land.prepare(&self.gpu, &mut encoder, &scene.camera, &scene.light, t.scene);
+        if self.sea.level.is_none() {
+            self.land.wash.clear();
+            self.land.wash.extend_from_slice(self.life.wash());
+            self.land.blown = land::Blown::under(&scene.frame.player);
+            self.land.prepare(&self.gpu, &mut encoder, &scene.camera, &scene.light, t.scene);
+        }
+        self.sea.prepare(&self.gpu, &scene.camera, scene.frame, scene.time);
         self.air.prepare(&self.gpu, &mut encoder, &u, &scene.weather);
         let layer = self.clouds.prepare(&self.gpu, &mut encoder, &u, scene);
         self.layer = layer;
@@ -315,11 +329,16 @@ impl Renderer {
             // Solid things go here, nearest first; the sky fills whatever they leave.
             self.jets.draw_solid(&mut pass);
             self.life.draw_solid(&mut pass);
-            self.land.draw_solid(&mut pass, &self.jets.ground.group);
+            if self.sea.level.is_none() {
+                self.land.draw_solid(&mut pass, &self.jets.ground.group);
+            }
+            self.sea.draw(&mut pass, &self.jets.ground.group);
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
             // Things that let light through, once all that can show through them is there.
-            self.land.draw_clear(&mut pass, &self.jets.ground.group);
+            if self.sea.level.is_none() {
+                self.land.draw_clear(&mut pass, &self.jets.ground.group);
+            }
             self.life.draw_clear(&mut pass);
             self.trails.draw(&mut pass);
             self.jets.draw_clear(&mut pass);

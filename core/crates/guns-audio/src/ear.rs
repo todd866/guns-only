@@ -8,7 +8,8 @@
 //! Those for the cups and the helmet are estimates of ordinary ones. A player cannot turn his room down by
 //! 30 dB, so the part that is the same at every pitch is given at less than half.
 
-use crate::dsp::{Chunk, Drift, Filter, Follow, Gain, Noise, Rate, Stereo, Turn, soft};
+use crate::bank::{Bank, Clip, Once};
+use crate::dsp::{CHUNK, Chunk, Drift, Filter, Follow, Gain, Noise, Rate, Stereo, Turn, soft};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Wearing {
@@ -40,7 +41,7 @@ impl Wearing {
         match self {
             Wearing::Nothing => kit(0.0, 0.0, 0.0, 0.0, 0.0),
             Wearing::Plugs => kit(24.0, 6.0, 12.0, 0.8, 0.0),
-            Wearing::Headset => kit(11.0, 18.0, 6.0, 0.4, 0.0),
+            Wearing::Headset => kit(11.0, 10.0, 8.0, 0.4, 0.0),
             Wearing::Helmet => kit(10.0, 8.0, 11.0, 0.5, 1.0),
             Wearing::HelmetOverPlugs => kit(28.0, 14.0, 8.0, 1.0, 1.0),
         }
@@ -130,6 +131,11 @@ pub struct Body {
     /// How far through a breath, and how long this one is.
     breath: f32,
     long: f32,
+    /// A real one, through a real mask, once the recordings have come.
+    drawn: Option<Once>,
+    drawing: bool,
+    bare: [Filter; 2],
+    drawn_gain: Gain,
     valve: [Filter; 3],
     air: Gain,
     rush: Gain,
@@ -153,6 +159,10 @@ impl Body {
             strain: Follow(0.0),
             breath: 0.4,
             long: 3.8,
+            drawn: None,
+            drawing: false,
+            bare: Default::default(),
+            drawn_gain: Default::default(),
             valve: Default::default(),
             air: Default::default(),
             rush: Default::default(),
@@ -173,7 +183,7 @@ impl Body {
     }
 
     /// `effort` is 0 sitting still .. 1 working hard, which quickens everything.
-    pub fn play(&mut self, soft_noise: &Chunk, wearing: Wearing, strain: f32, effort: f32, rate: Rate) -> Chunk {
+    pub fn play(&mut self, bank: &Bank, soft_noise: &Chunk, wearing: Wearing, strain: f32, effort: f32, rate: Rate) -> Chunk {
         let kit = wearing.kit();
         let stopped = self.stopped.to(kit.stopped, 0.15, rate);
         let mask = self.mask.to(kit.mask, 0.15, rate);
@@ -205,8 +215,27 @@ impl Body {
         self.valve[1].tune(2_350.0, 2.2, rate);
         self.valve[2].tune(360.0 + 160.0 * outward, 1.2, rate);
         let near = 0.25 + 0.75 * mask;
-        let air = self.air.to(inward * near * (0.030 * mask + 0.016 * stopped) * (1.0 + strain));
-        let rush = self.rush.to((outward * near * (0.065 * mask + 0.050 * stopped)) * (1.0 + strain));
+        // Each breath in is one that a pilot really drew, quicker when he works.
+        let real = bank.get(Clip::Breath1).is_some();
+        let drawing = inward > 0.04;
+        if drawing && !self.drawing && real {
+            let clip = [Clip::Breath1, Clip::Breath2, Clip::Breath3, Clip::Breath4][(self.luck.chance() * 3.99) as usize];
+            let mut once =
+                Once::new(clip, 0.94 + 0.12 * self.luck.chance() + 0.45 * soft(strain * 1.4), 0.75 + 0.35 * self.luck.chance());
+            once.edges = [0.03, 0.10];
+            self.drawn = Some(once);
+        }
+        self.drawing = drawing;
+        let mut drawn = [0.0; CHUNK];
+        if self.drawn.as_mut().is_some_and(|d| !d.play(bank, &mut drawn, rate)) {
+            self.drawn = None;
+        }
+        // With no mask on it is only heard inside a stopped head, and dull.
+        self.bare.iter_mut().for_each(|f| f.tune(900.0 + 5_000.0 * mask, 0.6, rate));
+        let drawn_gain = self.drawn_gain.to((0.17 * mask + 0.10 * stopped * (1.0 - mask)) * (1.0 + 0.8 * strain));
+        let made = if real { 0.0 } else { 1.0 };
+        let air = self.air.to(made * inward * near * (0.030 * mask + 0.016 * stopped) * (1.0 + strain));
+        let rush = self.rush.to((0.45 * outward * near * (0.065 * mask + 0.050 * stopped)) * (1.0 + strain));
 
         // A heart is only heard in a stopped ear: two soft knocks, felt as much as heard.
         self.heart = (self.heart + rate.chunk * (1.15 + 0.75 * effort.max(strain))).fract();
@@ -230,7 +259,9 @@ impl Body {
         std::array::from_fn(|i| {
             let w = 1.5 * soft_noise[i];
             self.boot *= dies;
-            (self.valve[0].band(w) + 0.30 * self.valve[1].band(w)) * air.at(i)
+            let breath = self.bare[0].low(drawn[i]);
+            self.bare[1].low(breath) * drawn_gain.at(i)
+                + (self.valve[0].band(w) + 0.30 * self.valve[1].band(w)) * air.at(i)
                 + self.valve[2].band(w) * rush.at(i)
                 + self.pump.low(self.beat.sine(58.0, rate) + 0.8 * w) * heart * 0.055
                 + self.jaw.band(w) * swallow * 0.09

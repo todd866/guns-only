@@ -7,7 +7,7 @@ use crate::land::Land;
 use crate::mission::list::LowRoute;
 use crate::mission::photographs::Photographs;
 use crate::mission::run::{Base, Stage};
-use guns_core::math::smoothstep;
+use guns_core::math::{smoothstep, sq};
 use guns_core::units::deg;
 use guns_core::{DT, Frame, JetFrame, Quat, V3, v3};
 use guns_render::Camera;
@@ -89,7 +89,7 @@ impl Low {
         if jet.agl < self.route.floors[0] {
             self.under += DT;
         }
-        let far = |p: [f64; 2], q: [f64; 2]| v3(p[0] - q[0], 0.0, p[1] - q[1]).length();
+        let far = |p: [f64; 2], q: [f64; 2]| (sq(p[0] - q[0]) + sq(p[1] - q[1])).sqrt();
         let here = [jet.pos.x, jet.pos.z];
         if let [(_, now), (_, then), ..] = self.route.way[self.next.min(self.route.way.len() - 1)..]
             && (far(here, now) < if self.next == self.route.beside { ROUND } else { THERE } || far(here, then) < far(now, then))

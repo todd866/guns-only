@@ -19,18 +19,26 @@ pub mod flight;
 mod glass;
 mod ground_marks;
 mod hands;
+pub mod helo;
+mod helo_assets;
+pub mod helo_guest;
+pub mod helo_hands;
+pub mod helo_play;
+#[allow(clippy::disallowed_methods)] // it only draws
+pub mod helo_view;
 pub mod help;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod hud;
 #[cfg(not(target_arch = "wasm32"))]
 mod journey;
-mod land;
+pub mod land;
 mod menu;
 pub mod mission;
 mod pace;
 pub mod runway;
 mod safety;
 mod screen;
+pub mod scene;
 pub mod scripted;
 mod settings;
 pub mod startup;
@@ -46,7 +54,8 @@ pub use app::{App, Exposing, Feedback, SKY, weather};
 pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS, World, load_heavies};
 pub use glass::{Buttons, Glass};
-pub use land::{Floor, Land, Plain, Terrain, runways};
+pub use helo_assets::{HELO_FILES, HeloAssets, SKINS};
+pub use land::{Floor, Land, Plain, Terrain, Watered, runways};
 #[cfg(not(target_arch = "wasm32"))]
 pub use journey::Traveller;
 pub use menu::{Go, Page};

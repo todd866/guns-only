@@ -2,7 +2,7 @@ title: How the helicopter flies
 area: helicopters
 rank: 0
 size: 3h
-state: underway
+state: done
 needs:
 skills: rust, flight
 files: core/crates/guns-flight/src/helo/

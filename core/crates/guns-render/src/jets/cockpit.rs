@@ -7,6 +7,7 @@
 use crate::affine::Affine;
 use crate::camera::Mat4;
 use crate::gpu::Gpu;
+use crate::jets::dials;
 use crate::jets::hangar::{Shape, Texture};
 use crate::jets::motion::Mover;
 use crate::jets::pose::Show;
@@ -14,7 +15,7 @@ use crate::jets::sunmap::SunMap;
 use crate::jets::sunview::{SunView, fit};
 use crate::jets::{Draw, JetUniforms, Jets, View, glass, vec4};
 use crate::models::{Hinge, ModelError, Part, compose};
-use guns_core::{JetFrame, V3};
+use guns_core::{JetFrame, JetKind, V3};
 
 pub struct CockpitFiles<'a> {
     pub model: &'a [u8],
@@ -37,6 +38,12 @@ const SEAL: f64 = 0.06;
 pub struct Inside {
     /// The cockpit's place in the table of [`JetUniforms`].
     pub cockpit: u32,
+    pub kind: JetKind,
+    /// A jet's canopy. A helicopter's cockpit has its own windows.
+    pub shell: Option<Shell>,
+}
+
+pub struct Shell {
     pub canopy: Draw,
     /// The canopy's frame again, a little lower. The frame and the cockpit's sill are different
     /// models and leave a slot between them; this fills it, as the rubber seal does.
@@ -60,7 +67,8 @@ impl Jets {
     /// The cockpit, the canopy over it, and the shadows both throw inside. False if the models are
     /// not there, and the view is then of the world alone.
     pub(super) fn place_cockpit(&mut self, view: &View<'_>, jet: &JetFrame) -> bool {
-        let (Some(cockpit), Some(aircraft)) = (&self.cockpit, self.hangar.find(jet.kind)) else { return false };
+        let found = self.cockpits.iter().find(|c| c.0 == jet.kind).map(|c| &c.1);
+        let (Some(cockpit), Some(aircraft)) = (found, self.hangar.find(jet.kind)) else { return false };
         let craft = &self.hangar.aircraft[aircraft];
         let Some(eye) = craft.levels[0].model.locator("loc_eye") else { return false };
         let body = Affine::new(jet.att, jet.pos - view.camera.eye);
@@ -70,6 +78,7 @@ impl Jets {
         let around = SunView { square: sun_view.square.of(&Affine { origin: -eye, ..Affine::IDENTITY }), ..sun_view };
         let show = Show { canopy: true, ..Show::FROM_INSIDE };
         // The canopy and its frame are near enough for the finest model. Their shadows are not.
+        let has_shell = jet.kind != JetKind::Heron;
         let shell = |level: usize| craft.levels[level].rig.pose(&craft.levels[level].model, &jet.surfaces, &show);
         let mut add = |pose: Vec<Affine>| self.parts.add(pose.iter().map(Affine::rows));
         let (Some(cockpit_parts), Some(canopy_parts), Some(shade_parts)) = (add(cockpit.pose(jet)), add(shell(0)), add(shell(1))) else { return false };
@@ -97,13 +106,16 @@ impl Jets {
             row(&body, &around, shade_parts),
         ];
         let Some(first) = self.jets.add(rows.into_iter()) else { return false };
-        let canopy = Draw { aircraft, level: 0, livery: jet.livery, row: first + 1, flames: 0..0, engulfed: [false; 2] };
-        self.casters.push((0, Draw { level: 1, row: first + 3, ..canopy.clone() }));
+        let canopy = Draw { aircraft, level: 0, livery: jet.livery, row: first + 1, shadow: first + 1, flames: 0..0, engulfed: [false; 2] };
+        if has_shell {
+            self.casters.push((0, Draw { level: 1, row: first + 3, ..canopy.clone() }));
+        }
         if let Some(m) = &mut self.motion {
             let mover = |in_jet: Affine, clip: &Mat4, first_part, is_cockpit| Mover { draw: canopy.clone(), jet: jet.id, in_jet, drawn: body.of(&in_jet).projected(clip), first_part, swell: 1.0, is_cockpit };
             m.movers.push(mover(Affine { origin: eye, ..Affine::IDENTITY }, &clip, cockpit_parts, true));
         }
-        self.inside = Some(Inside { cockpit: first, seal: Draw { row: first + 2, ..canopy.clone() }, canopy });
+        let shell = has_shell.then(|| Shell { seal: Draw { row: first + 2, ..canopy.clone() }, canopy });
+        self.inside = Some(Inside { cockpit: first, kind: jet.kind, shell });
         true
     }
 }
@@ -114,6 +126,9 @@ fn moved(part: &Part, jet: &JetFrame) -> Affine {
     let swing = |hinge: &Option<Hinge>, x: f64| {
         hinge.map_or(Affine::IDENTITY, |h| Affine::about(h.axis, if x >= 0.0 { x * h.min } else { -x * h.max }))
     };
+    if jet.kind == JetKind::Heron {
+        return dials::moved(&part.name, jet).unwrap_or(Affine::IDENTITY);
+    }
     let s = &jet.surfaces;
     match part.name.as_str() {
         "stick" | "hand_stick" => {

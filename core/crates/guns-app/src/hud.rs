@@ -7,8 +7,11 @@ use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
 use crate::mission::page;
 use crate::glass::{self, Glass};
 use crate::ground_marks;
+use crate::helo_play::HeloPlay;
+use crate::helo_view::{self, Seen};
+use crate::land::Land;
 use crate::menu::{Choice, Elsewhere, Menu, Page};
-use crate::runway::{Fault, GLIDE, Landing, Runway, Touchdown};
+use crate::runway::{GLIDE, Landing, Runway, Touchdown};
 use crate::settings::Settings;
 use crate::teach::caption::{self, Hold};
 use crate::teach::{Caption, Item, Teacher, Toward};
@@ -19,6 +22,7 @@ use guns_core::math::{TAU, cos, remainder, wrap_tau};
 use guns_core::units::{FT, KT, NM, deg, to_deg, to_ft, to_kt};
 use guns_core::{Device, Frame, V3};
 use guns_flight::Handling;
+use guns_flight::helo::Help;
 use guns_render::Camera;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
@@ -39,8 +43,11 @@ pub struct Shown<'a> {
     pub card: Option<Card>,
     pub note: Option<&'static str>,
     pub crashed: Option<f64>,
-    /// Why the touchdown broke the jet, if one did.
-    pub fault: Option<Fault>,
+    /// What broke it, in words, if there is something to learn.
+    pub fault: Option<&'static str>,
+    /// The helicopter, when it is flown and not the jet.
+    pub helo: Option<&'a HeloPlay>,
+    pub land: &'a dyn Land,
     pub runway: Option<Runway>,
     /// The last landing, once its grade is sure.
     pub landed: Option<(Landing, Touchdown)>,
@@ -118,7 +125,15 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         _ => {}
     }
     // A menu for fingers needs the whole of a phone.
-    if s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none() {
+    let seen = s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none();
+    if let Some(helo) = s.helo.filter(|_| seen) {
+        let inside = s.view == View::Cockpit;
+        let (flight, small) = (&helo.flight, s.glass.is_some());
+        if helo.scene.is_none() { helo_view::write(&mut o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside, thumb: s.device == Device::Remote, small }); }
+        if let Some(g) = s.glass.as_ref().filter(|_| helo.scene.is_none()) {
+            glass::helicopter(&mut o, s, g, helo);
+        }
+    } else if seen {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         // With one thing to look at, nothing else is on the glass.
@@ -151,8 +166,12 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         // Messages from the air wait until the menu is out of the way.
     } else if s.frame.gcas.flying && s.crashed.is_none() {
         note(&mut o, s, "TERRAIN", 330.0, AMBER);
+    } else if let Some((words, true)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
+        note(&mut o, s, words, 330.0, AMBER);
     } else if let Some(words) = s.note.filter(|_| s.learn.caption.line.is_none()) {
         note(&mut o, s, words, 300.0, WHITE);
+    } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
+        note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
     } else if let Some((words, ink)) =
         advice(s).filter(|_| s.mission.is_none() && s.learn.landing.is_none() && s.settings.help && s.crashed.is_none())
     {
@@ -164,13 +183,19 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             None => landed(&mut o, s.device, &landing, &touchdown),
         }
     }
+    if let Some(scene) = s.helo.and_then(|h| h.scene.as_ref()).filter(|_| s.menu.page == Page::Flying) {
+        crate::scene::page::draw(&mut o, scene, s);
+    }
+    if let Some((words, grade)) = s.helo.and_then(HeloPlay::result).filter(|_| s.menu.page == Page::Flying) {
+        done(&mut o, s, words, grade);
+    }
     if let Some(t) = s.crashed {
         // Fade out while the next flight is made ready.
         let dark = (t as f32 / 1.2).clamp(0.0, 1.0);
         let wide = o.width;
         o.panel([0.0, 0.0], [wide, HEIGHT], 0.0, [0.0, 0.0, 0.0, dark]);
         if let Some(fault) = s.fault.filter(|_| s.menu.page == Page::Flying) {
-            note(&mut o, s, fault.words(), 330.0, AMBER);
+            note(&mut o, s, fault, 330.0, AMBER);
         }
     }
     match (s.menu.page, &s.glass) {
@@ -191,14 +216,14 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         },
         (Page::Title, None) => {
             title(&mut o, s);
-            controls(&mut o, s.device, s.settings.help, centre, 560.0);
+            controls(&mut o, words::controls(s.device, s.settings.help), centre, 560.0);
         }
         (Page::Paused, None) if let Some(d) = &s.learn.desk => {
             desk::draw(&mut o, d, s.settings, &s.learn.teacher.known, s.device);
         }
         (Page::Paused, None) if s.card.is_none() => pause(&mut o, s),
         _ => match s.card {
-            Some(Card::Controls) => controls(&mut o, s.device, s.settings.help, centre, 300.0),
+            Some(Card::Controls) => controls(&mut o, words::card(s), centre, 300.0),
             Some(Card::Credits) => credits(&mut o, centre),
             None => {}
         },
@@ -679,6 +704,22 @@ fn landed(o: &mut Overlay, device: Device, landing: &Landing, t: &Touchdown) {
     o.text(again, [centre, top + 272.0], Align::Middle, 20.0, WHITE);
 }
 
+/// A job in the helicopter is done, and how well if there is a number for it.
+fn done(o: &mut Overlay, s: &Shown, words: &str, grade: Option<u32>) {
+    let again = words::another(s.device);
+    if let Some(g) = &s.glass {
+        return glass::done(o, g, words, grade, again, GREEN);
+    }
+    let centre = o.width * 0.5;
+    let (top, more) = (200.0, if grade.is_some() { 84.0 } else { 0.0 });
+    backdrop(o, centre, top, 560.0, 136.0 + more);
+    o.text(words, [centre, top + 52.0], Align::Middle, 26.0, GREEN);
+    if let Some(grade) = grade {
+        o.text(&format!("{grade}"), [centre, top + 126.0], Align::Middle, 56.0, WHITE);
+    }
+    o.text(again, [centre, top + 100.0 + more], Align::Middle, 20.0, WHITE);
+}
+
 fn title(o: &mut Overlay, s: &Shown) {
     let centre = o.width * 0.5;
     let from = o.mark();
@@ -751,6 +792,24 @@ pub mod words {
         }
     }
 
+    /// The help in the helicopter, in the menu and by itself.
+    pub fn helicopter_help(help: Help) -> (&'static str, &'static str) {
+        match help {
+            Help::Easy => ("EASY", "HELP: EASY"),
+            Help::Steady => ("SOME", "HELP: SOME. IT ONLY HOLDS LEVEL"),
+            Help::None => ("NONE", "HELP: NONE"),
+        }
+    }
+
+    pub fn another(device: Device) -> &'static str {
+        match device {
+            Device::Pad => "A: DO IT AGAIN",
+            Device::Remote => "CLICK: DO IT AGAIN",
+            Device::Touch => "TAP: DO IT AGAIN",
+            _ => "ENTER: DO IT AGAIN",
+        }
+    }
+
     pub fn choice(choice: Choice, s: &Shown) -> String {
         match choice {
             Choice::Resume => "RESUME".into(),
@@ -758,6 +817,8 @@ pub mod words {
             Choice::Else => "FLY SOMETHING ELSE".into(),
             Choice::Album if s.north => "ALBUM: IN THE VALLEY".into(),
             Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
+            Choice::HelicopterHelp => format!("HELP: {}", helicopter_help(s.settings.helicopter).0),
+            Choice::HelicopterControls => "CONTROLS".into(),
             Choice::Comfort => "HELP AND BUTTONS".into(),
             Choice::Skip => "SKIP THIS FLIGHT".into(),
             Choice::View => format!("VIEW: {}", if s.settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),
@@ -777,6 +838,11 @@ pub mod words {
             format!("SINK {:.0} FT/MIN AT {:.0} DEGREES", feet(t.sink) * 60.0, to_deg(t.alpha)),
             format!("{:.0} FT {side}, {:.0} FT ALONG", feet(t.place.cross), feet(t.place.along)),
         ]
+    }
+
+    /// What the controls do in whatever is being flown.
+    pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
+        if s.helo.is_some() { in_helicopter(s.device) } else { controls(s.device, s.settings.help) }
     }
 
     pub fn controls(device: Device, help: bool) -> &'static [(&'static str, &'static str)] {
@@ -826,6 +892,45 @@ pub mod words {
         }
     }
 
+    pub fn in_helicopter(device: Device) -> &'static [(&'static str, &'static str)] {
+        match device {
+            Device::Pad => &[
+                ("LEFT STICK", "GO THAT WAY. LET GO TO STOP"),
+                ("RT / LT", "UP / DOWN"),
+                ("RIGHT STICK", "TURN AND LOOK"),
+                ("D-PAD DOWN / UP", "HOOK DOWN / UP"),
+                ("A", "KEEP THIS SPEED"),
+                ("R3", "COCKPIT OR CHASE VIEW"),
+                ("D-PAD LEFT", "MORE OR LESS HELP"),
+            ],
+            Device::Remote => &[
+                ("SLIDE", "MOVE THE CIRCLE. IT FOLLOWS"),
+                ("CLICK", "LAND THERE, OR LOWER THE HOOK"),
+                ("PLAY / PAUSE", "COCKPIT OR CHASE VIEW"),
+                ("BACK", "PAUSE"),
+            ],
+            Device::Touch => &[
+                ("SLIDE A THUMB", "GO THAT WAY"),
+                ("LIFT YOUR THUMB", "IT STOPS"),
+                ("+ / -", "UP / DOWN"),
+                ("SLIDE A SECOND THUMB", "TURN"),
+                ("TAP OVER SOMEONE", "LOWER THE HOOK"),
+                ("TAP", "THE MENU"),
+            ],
+            _ => &[
+                ("ARROWS", "GO THAT WAY. LET GO TO STOP"),
+                ("W / S", "UP / DOWN"),
+                ("A / D", "TURN"),
+                ("G / H", "HOOK DOWN / UP"),
+                ("SPACE", "KEEP THIS SPEED"),
+                ("I J K L", "LOOK ROUND"),
+                ("C", "COCKPIT OR CHASE VIEW"),
+                ("T", "MORE OR LESS HELP"),
+                ("R", "START AGAIN"),
+            ],
+        }
+    }
+
     /// The notices, broken into lines no wider than `wide`, with an empty one after each.
     pub fn credits(size: f32, wide: f32) -> Vec<String> {
         let mut lines: Vec<String> = Vec::new();
@@ -857,8 +962,7 @@ fn backdrop(o: &mut Overlay, centre: f32, top: f32, width: f32, height: f32) {
     o.panel([centre - width * 0.5, top], [width, height], 16.0, CARD);
 }
 
-fn controls(o: &mut Overlay, device: Device, help: bool, centre: f32, top: f32) {
-    let rows = words::controls(device, help);
+fn controls(o: &mut Overlay, rows: &[(&str, &str)], centre: f32, top: f32) {
     let step = 40.0;
     backdrop(o, centre, top, 900.0, rows.len() as f32 * step + 44.0);
     for (i, (control, what)) in rows.iter().enumerate() {
@@ -915,6 +1019,18 @@ fn timing(o: &mut Overlay, s: &Shown, t: &Second, display: (u32, u32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::land::Plain;
+
+    /// Each card and none, in the jet and in the helicopter over a ship and with its job done.
+    fn cards() -> impl Iterator<Item = (Option<Card>, Option<HeloPlay>)> {
+        [None, Some(Card::Controls), Some(Card::Credits)].into_iter().flat_map(|card| {
+            let ship = HeloPlay::new(crate::helo::Sortie::deck(0.5), Help::Easy, &Plain);
+            let mut home = HeloPlay::new(crate::helo::Sortie::home(), Help::Easy, &Plain);
+            home.finish();
+            [None, Some(ship), Some(home)].map(|helo| (card, helo))
+        })
+    }
+
     use guns_render::guns_world::maps;
     use crate::runway::Place;
     use guns_core::v3;
@@ -950,8 +1066,8 @@ mod tests {
             for page in [Page::Title, Page::Flying, Page::Paused, Page::Album] {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
-                        for card in [None, Some(Card::Controls), Some(Card::Credits)] {
-                            let menu = Menu { page, item: 0, classic: true, first: false };
+                        for (card, helo) in cards() {
+                            let menu = Menu { page, item: 0, classic: true, first: false, helicopter: helo.is_some() };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
@@ -965,6 +1081,8 @@ mod tests {
                                 note: Some("CORRECTED HANDLING"),
                                 crashed: None,
                                 fault: None,
+                                helo: helo.as_ref(),
+                                land: &Plain,
                                 runway: Some(runway),
                                 landed: (view == View::Chase).then(|| (touchdown.landing(), touchdown)),
                                 rotate: 70.0,
@@ -1029,8 +1147,8 @@ mod tests {
             for page in [Page::Title, Page::Flying, Page::Paused] {
                 for device in [Device::Touch, Device::Pad, Device::Keyboard] {
                     for view in [View::Cockpit, View::Chase] {
-                        for card in [None, Some(Card::Controls), Some(Card::Credits)] {
-                            let menu = Menu { page, item: 0, classic: true, first: false };
+                        for (card, helo) in cards() {
+                            let menu = Menu { page, item: 0, classic: true, first: false, helicopter: helo.is_some() };
                             let shown = Shown {
                                 menu: &menu,
                                 frame: &frame,
@@ -1042,6 +1160,8 @@ mod tests {
                                 note: Some(glass::NEXT_HINT),
                                 crashed: None,
                                 fault: None,
+                                helo: helo.as_ref(),
+                                land: &Plain,
                                 runway: Some(runway),
                                 landed: Some((touchdown.landing(), touchdown)),
                                 rotate: 70.0,
@@ -1056,7 +1176,7 @@ mod tests {
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
                                     elsewhere: (card.is_none() && view == View::Cockpit)
-                                        .then_some(Elsewhere { map: if device == Device::Touch { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
+                                        .then_some(Elsewhere { helicopter: helo.is_some(), map: if device == Device::Touch { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,

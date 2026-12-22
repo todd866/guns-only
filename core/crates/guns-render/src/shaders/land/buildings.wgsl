@@ -257,6 +257,7 @@ fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half -
   } else if (in.build == BLOCK) {
     albedo *= 0.66;
   }
+  if (roof) { albedo = snowed(albedo, n.y, 0.95); }
   // The foot of a wall sees less sky, and is splashed.
   let open = select(mix(0.62, 0.92, smoothstep(0.0, 5.0, in.at.y)), 1.0, roof);
   let sun = in.sun.rgb * jet_shadow(in.p);

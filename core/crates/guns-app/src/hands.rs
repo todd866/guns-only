@@ -45,7 +45,7 @@ const LOOK_UP: f64 = 88.0;
 
 impl Look {
     /// Swing with the stick; swing back, faster, when it is let go.
-    fn turn(&mut self, (x, y): (f64, f64), dt: f64) {
+    pub(crate) fn turn(&mut self, (x, y): (f64, f64), dt: f64) {
         if x == 0.0 && y == 0.0 {
             self.right = approach(self.right, 0.0, deg(540.0) * dt);
             self.up = approach(self.up, 0.0, deg(420.0) * dt);
@@ -170,10 +170,11 @@ impl Hands {
             Device::Remote => {
                 self.look.turn((0.0, 0.0), dt);
                 self.lit = if input.pressed & button::UP != 0 { LIT } else { (self.lit - dt).max(0.0) };
+                self.slide.still += dt;
                 let (heading, climb) = self.slide.ring((input.touching != 0).then_some(input.touch), jet.vel);
                 let power = if self.lit > 0.0 { 1.0 } else if held(button::DOWN) { -1.0 } else { 0.0 };
                 let orders = pressed(input.pressed, &[(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)]);
-                Eased { intent: Intent::Ring(Ring { heading, climb, power, speed }), look: held(button::CLICK), orders }
+                Eased { intent: Intent::Ring(Ring { heading, climb, power, speed, still: self.slide.still }), look: held(button::CLICK), orders }
             }
             Device::Pad => {
                 let (x, y) = round_dead_zone(input.left, 0.14);
@@ -208,6 +209,11 @@ impl Hands {
     /// Somebody else has been flying: start again from where the jet is going.
     pub fn let_go(&mut self) {
         self.slide = Slide::default();
+    }
+
+    /// The jet is being kept in its place beside somebody, and the ring goes with it.
+    pub fn carried(&mut self) {
+        self.slide.carried();
     }
 
     /// Whether the pilot is asked to look round while the player flies unhelped.
@@ -404,12 +410,12 @@ fn beside(frame: &Frame) -> bool {
     matches!(frame.wing.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot)
 }
 
-fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {
+pub(crate) fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {
     orders.iter().filter(|(b, _)| bits & b != 0).map(|(_, o)| *o).collect()
 }
 
 /// Nothing inside the dead zone, and the rest of the travel stretched back to full.
-fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
+pub(crate) fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
     let (x, y) = (stick[0] as f64, stick[1] as f64);
     let length = (sq(x) + sq(y)).sqrt();
     if length <= dead {
@@ -420,7 +426,7 @@ fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
 }
 
 /// Finer near the middle, full travel unchanged.
-fn soften(x: f64) -> f64 {
+pub(crate) fn soften(x: f64) -> f64 {
     0.65 * x + 0.35 * x * x * x
 }
 

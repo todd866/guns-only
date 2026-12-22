@@ -49,7 +49,9 @@ fn sky_light(n: vec3f) -> vec3f {
   let light = ambient[0].rgb + ambient[1].rgb * n.y + ambient[2].rgb * n.z + ambient[3].rgb * n.x
     + ambient[4].rgb * (n.x * n.y) + ambient[5].rgb * (n.y * n.z) + ambient[6].rgb * (3.0 * n.z * n.z - 1.0)
     + ambient[7].rgb * (n.x * n.z) + ambient[8].rgb * (n.x * n.x - n.y * n.y);
-  return max(light, vec3f(0.0));
+  // December: the snow all round throws back the high blue sky, and the last colour of the sun is far away.
+  let blue = dot(max(light, vec3f(0.0)), vec3f(0.30, 0.45, 0.25)) * vec3f(0.70, 0.97, 1.36);
+  return mix(max(light, vec3f(0.0)), blue, frame.white.z * 0.75);
 }
 
 // The clear sky in one direction, without the sun's disc.
@@ -103,7 +105,71 @@ fn through_air(color: vec3f, p: vec3f) -> vec3f {
   let kept = textureSampleLevel(cloud_reach, smooth_clamp, uv, 0.0);
   let cloud = cloud_before(uv, kept, length(p));
   // z is the share of the haze's light that is missing where clouds have shaded the air.
-  return (color * b.through + b.light * (1.0 - kept.z)) * cloud.a + cloud.rgb;
+  return through_snow((color * b.through + b.light * (1.0 - kept.z)) * cloud.a + cloud.rgb, p);
+}
+
+// Snow in the air, falling or blown up by a rotor, between the eye and p. Here, and not in a pass of its own, so that
+// everything goes into it as the air does, and so that it costs nothing where there is none.
+fn through_snow(color: vec3f, p: vec3f) -> vec3f {
+  if (frame.snow.w <= 0.0 && frame.white.x <= 0.0) { return color; }
+  let away = length(p);
+  let d = p / max(away, 0.01);
+  var depth = frame.white.x * min(away, 4000.0);
+  if (frame.snow.w > 0.0) { depth += blown_snow(d, away); }
+  let share = 1.0 - exp(-depth);
+  // Light goes round and round in it, and comes out alike on every side.
+  let glow = sky_light(vec3f(0.0, 1.0, 0.0)) * 0.80 + sky_light(d) * 0.16;
+  return mix(color, glow, share);
+}
+
+// The rotor drives it down, out along the ground and up at the rim, in rolling fists. A ray is walked through that in a
+// few steps, spread wider the farther they are.
+fn blown_snow(d: vec3f, away: f32) -> f32 {
+  const STEPS = 6;
+  let amount = frame.snow.w;
+  let wide = 16.0 + 34.0 * amount;
+  let high = 4.0 + 19.0 * amount;
+  let reach = min(away, 110.0);
+  var depth = 0.0;
+  var before = 0.0;
+  for (var i = 1; i <= STEPS; i++) {
+    let t = f32(i) / f32(STEPS);
+    let at = reach * t * t;
+    let q = d * (before + at) * 0.5 - frame.snow.xyz;
+    let r = length(q.xz);
+    let edge = smoothstep(wide * 1.25, wide * 0.55, r);
+    if (edge > 0.0 && q.y < high * 2.2) {
+      // Rolling outward: seen from the middle, the pattern keeps its direction and runs away along it.
+      let turn = atan2(q.x, q.z) / 6.2832 * 14.0;
+      let run = r / 6.5 - frame.sun.w * 1.7;
+      let lump = mix(roll(vec3f(turn, run, q.y / 4.5 - frame.sun.w * 0.35), 14), roll(vec3f(turn * 2.0 + 0.5, run * 2.1, q.y / 2.1), 28), 0.35);
+      // Thickest near the ground and at the rim; clear just under the hub, where the air comes straight down.
+      let up = exp(-max(q.y, 0.0) / (high * (0.35 + 0.5 * smoothstep(5.0, wide, r))));
+      depth += (at - before) * edge * up * mix(0.35, 1.0, smoothstep(2.0, 9.0, r)) * smoothstep(0.30, 0.68, lump) * 1.25;
+    }
+    before = at;
+  }
+  return depth * 0.16 * amount;
+}
+
+// Smooth noise that repeats every `round` cells of x.
+fn roll(p: vec3f, round: i32) -> f32 {
+  let c = floor(p);
+  let f = p - c;
+  let u = f * f * (3.0 - 2.0 * f);
+  let i = vec3i(c);
+  let x0 = ((i.x % round) + round) % round;
+  let x1 = (x0 + 1) % round;
+  let a = vec4f(rolled(vec3i(x0, i.yz)), rolled(vec3i(x1, i.yz)), rolled(vec3i(x0, i.y + 1, i.z)), rolled(vec3i(x1, i.y + 1, i.z)));
+  let b = vec4f(rolled(vec3i(x0, i.y, i.z + 1)), rolled(vec3i(x1, i.y, i.z + 1)), rolled(vec3i(x0, i.yz + 1)), rolled(vec3i(x1, i.yz + 1)));
+  let m = mix(a, b, u.z);
+  return mix(mix(m.x, m.y, u.x), mix(m.z, m.w, u.x), u.y);
+}
+
+fn rolled(c: vec3i) -> f32 {
+  var h = (u32(c.x) * 0x9E3779B1u) ^ (u32(c.y) * 0x85EBCA77u) ^ (u32(c.z) * 0xC2B2AE3Du);
+  h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+  return f32((h ^ (h >> 12u)) & 0xFFFFu) / 65535.0;
 }
 
 // The share of light from p that reaches the eye, without the light the air adds on the way. For
