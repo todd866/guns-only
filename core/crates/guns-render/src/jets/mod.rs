@@ -22,6 +22,7 @@ mod seen;
 mod sheet;
 mod sunmap;
 mod sunview;
+mod vapour;
 
 pub use cockpit::CockpitFiles;
 pub use ground::{GroundShadows, ground_shadow_wgsl};
@@ -48,6 +49,7 @@ use seen::Seen;
 use sheet::Sheet;
 use std::ops::Range;
 use sunmap::SunMap;
+use vapour::VapourUniforms;
 
 /// Keep in step with `Jet` in shaders/jet.wgsl.
 #[repr(C)]
@@ -102,6 +104,9 @@ pub struct Jets {
     lamp_group: wgpu::BindGroup,
     discs: Table<DiscUniforms>,
     disc_group: wgpu::BindGroup,
+    vapours: Table<VapourUniforms>,
+    vapour_group: wgpu::BindGroup,
+    slices: u32,
     /// For the pass that draws the ground.
     pub ground: GroundShadows,
     /// One for each kind of aircraft the player can sit in.
@@ -159,6 +164,10 @@ impl Jets {
         let lamp_group = group(gpu, "lamps", &pipelines.flame_layout, &[lamps.buffer.as_entire_binding()]);
         let discs = Table::new(gpu, "rotors", 2 * MOST_JETS);
         let disc_group = group(gpu, "rotors", &pipelines.flame_layout, &[discs.buffer.as_entire_binding()]);
+        let vapours = Table::new(gpu, "vapour", 4);
+        let vapour_group = group(gpu, "vapour", &pipelines.flame_layout, &[vapours.buffer.as_entire_binding()]);
+        let slices = pipelines::slices(gpu);
+        let ground = GroundShadows::new(gpu, &smooth("ground shadow", 1, None));
         let motion = gpu.quality.upscaler.then(|| Motion::new(gpu, frame, &parts.buffer));
         let flame_group = group(gpu, "flames", &pipelines.flame_layout, &[flames.buffer.as_entire_binding()]);
         Jets {
@@ -177,6 +186,9 @@ impl Jets {
             lamp_group,
             discs,
             disc_group,
+            vapours,
+            vapour_group,
+            slices,
             ground,
             cockpits: Vec::new(),
             edge,
@@ -229,6 +241,7 @@ impl Jets {
         self.casters.clear();
         self.lamps.clear();
         self.discs.clear();
+        self.vapours.clear();
         self.ground.clear();
         self.low.clear();
         self.inside = None;
@@ -291,6 +304,7 @@ impl Jets {
         self.sheet.send(gpu);
         self.lamps.send(gpu);
         self.discs.send(gpu);
+        self.vapours.send(gpu);
         self.ground.send(gpu);
     }
 
@@ -357,6 +371,9 @@ impl Jets {
             return;
         }
         self.discs.add(rotors::discs(jet, &world));
+        if show.canopy && seen.width > 12.0 {
+            self.vapours.add(vapour::uniforms(jet, &world, view.time).into_iter());
+        }
         self.lamps.add(lamp::lamps(jet, &self.hangar.aircraft[aircraft], &world, view.time).into_iter());
         if SunMap::rect(slot)[2] > 0.0 {
             self.casters.push((slot, draw.clone()));

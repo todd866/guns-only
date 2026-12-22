@@ -75,7 +75,7 @@ impl Kit {
             let (near, far) = ((word(at + 32)?, word(at + 36)?), (word(at + 40)?, word(at + 44)?));
             kit.add(name, near, far, rich).ok_or_else(bad)?;
         }
-        super::made::add(&mut kit);
+        super::company::add(&mut kit);
         Ok(kit)
     }
 

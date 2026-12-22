@@ -9,20 +9,6 @@ struct V {
   @location(2) shaded: vec3f,
 }
 
-// Height of the ground on the triangle that is drawn there.
-fn ground_height(place: vec2f) -> f32 {
-  let q = (place + NEAR_HALF) / 30.0;
-  let c = vec2i(floor(q));
-  let f = fract(q);
-  let h = vec2f(f32(textureLoad(near_heights, c + vec2i(1, 0), 0).r), f32(textureLoad(near_heights, c + vec2i(0, 1), 0).r));
-  if (f.x + f.y <= 1.0) {
-    let a = f32(textureLoad(near_heights, c, 0).r);
-    return (a + dot(h - a, f)) * HEIGHT_STEP;
-  }
-  let e = f32(textureLoad(near_heights, c + vec2i(1, 1), 0).r);
-  return (e + dot(h.yx - e, 1.0 - f)) * HEIGHT_STEP;
-}
-
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) i: u32) -> V {
   let nowhere = V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec3f(0.0));
   let side = u32(land.grass.w);
@@ -38,10 +24,16 @@ fn ground_height(place: vec2f) -> f32 {
   if (grown <= 0.0 || dot(vec3f(at.x, -land.grass_cell.w, at.y), frame.forward.xyz) < -2.0) { return nowhere; }
   let uv = place / (2.0 * NEAR_HALF) + 0.5;
   let cover = textureSampleLevel(near_cover, blended, uv, 0.0);
+  let laid = textureSampleLevel(paint, blended, (at - land.paint.xy) * land.paint.z + 0.5, 0.0);
+  if (laid.a > 0.3) { return nowhere; }
   let runway_at = on_runway(vec3f(at.x, 0.0, at.y));
-  let mown = runway_at.x > -70.0 && runway_at.x < 300.0 && runway_at.y > -100.0 && runway_at.y < 2900.0;
-  let lot = parcel(place);
-  if (cover.r > 0.42 || cover.b > 0.25 || cover.a > 0.4 || mown || (has_lane(lot.border) && lot.away < 2.2)) { return nowhere; }
+  let old_fields = land.look.y == 0.0;
+  let mown = old_fields && runway_at.x > -70.0 && runway_at.x < 300.0 && runway_at.y > -100.0 && runway_at.y < 2900.0;
+  if (cover.r > 0.42 || cover.b > 0.25 || cover.a > 0.4 || mown) { return nowhere; }
+  if (old_fields) {
+    let lot = parcel(place);
+    if (has_lane(lot.border) && lot.away < 2.2) { return nowhere; }
+  }
 
   let lie = textureSampleLevel(near_land, blended, uv, 0.0);
   let kind = chance(mixed(cell, 503u));

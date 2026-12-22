@@ -74,6 +74,11 @@ impl Jets {
     pub fn draw_clear(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.sheet.show(pass, &self.pipelines.small);
         self.draw_glass(pass, &self.near);
+        if self.vapours.len() > 0 {
+            pass.set_pipeline(&self.pipelines.vapour);
+            pass.set_bind_group(1, &self.vapour_group, &[]);
+            pass.draw(0..4, 0..self.vapours.len() * self.slices);
+        }
         self.draw_flames(pass, &self.near);
         if self.lamps.len() > 0 {
             pass.set_pipeline(&self.pipelines.lamp);

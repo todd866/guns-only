@@ -16,10 +16,11 @@ use guns_app::helo::{HeloFlight, Sortie};
 use guns_app::helo_guest::Guest;
 use guns_app::helo_view::{HeloChase, Seen as Written, cockpit, write};
 use guns_core::frame::{Rotors, Surfaces};
-use guns_app::{App, HeloAssets};
+use guns_app::{App, Go, HeloAssets};
 use guns_core::{Device, DeviceInput, button};
 use guns_core::{Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, units::deg, v3};
 use guns_render::jets::CockpitFiles;
+use guns_render::guns_world::maps;
 use guns_render::overlay::Overlay;
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 use guns_flight::helo::jobs::Stage as Job;
@@ -158,7 +159,7 @@ impl Film {
         let mut stage = Stage::open(size, quality);
         load(&mut stage, &folder());
         let time_of_day = guns_render::TimeOfDay::Evening;
-        load_land(&mut stage, &assets());
+        load_land(&mut stage, &assets(), &maps::CANYON);
         stage.clouds(&time_of_day.weather(1));
         let ground = stage.land().ground().expect("the land").clone();
         stage.land().receive(&sortie.visitors()).expect("visitors");
@@ -215,9 +216,10 @@ impl Film {
     }
 }
 
-/// The helicopter as a player meets it: chosen in the menu, waited for, and flown a little from both seats.
+/// The helicopter as a player meets it: chosen from the page of things to fly, waited for, and flown a little from both
+/// seats.
 fn app(args: &[String]) {
-    let (mut stage, mut app, size, folder) = crate::fly::begin(args, false);
+    let (mut stage, mut app, size, folder) = crate::fly::begin(args, false, b"view cockpit");
     let files = HeloAssets::read(&assets()).and_then(HeloAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
     let mut time = 0.0;
     let mut frames = |stage: &mut Stage, app: &mut App, n: u32, input: DeviceInput| {
@@ -235,32 +237,28 @@ fn app(args: &[String]) {
     let press = |b: u32| DeviceInput { pressed: b, buttons: b, ..Default::default() };
     let none = DeviceInput::default();
     frames(&mut stage, &mut app, 5, none);
-    for (trip, name) in ["clearing", "ship", "rescue", "free"].iter().enumerate() {
-        for b in [button::MENU, button::DOWN, button::DOWN, button::DOWN, button::A] {
-            frames(&mut stage, &mut app, 1, press(b));
-            // Two presses of the menu button within a quarter of a second count as one.
-            frames(&mut stage, &mut app, 8, none);
-        }
-        if trip == 0 {
-            crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-1-menu.png"));
-        }
-        frames(&mut stage, &mut app, 1, press(button::MENU));
-        if trip == 0 {
-            frames(&mut stage, &mut app, 2, none);
+    for b in [button::MENU, button::DOWN, button::DOWN, button::A] {
+        frames(&mut stage, &mut app, 1, press(b));
+        frames(&mut stage, &mut app, 8, none);
+    }
+    app.fly_to(Go::ToHelicopter, &none);
+    frames(&mut stage, &mut app, 30, none);
+    crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-1-menu.png"));
+    for (trip, name) in [(Go::Clearing, "clearing"), (Go::Ship, "ship"), (Go::Rescue, "rescue"), (Go::Hover, "free")] {
+        app.fly_to(trip, &none);
+        if app.wants_helicopter() {
+            frames(&mut stage, &mut app, 30, none);
             crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-2-wait.png"));
             stage.bring_helicopter(&mut app, &files);
         }
         frames(&mut stage, &mut app, 30, none);
         crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-{name}-begins.png"));
         frames(&mut stage, &mut app, 1, press(button::R3));
-        let on = if *name == "free" { DeviceInput { triggers: [0.0, 0.8], ..none } } else { DeviceInput { left: [0.0, 0.5], ..none } };
+        let on = if name == "free" { DeviceInput { triggers: [0.0, 0.8], ..none } } else { DeviceInput { left: [0.0, 0.5], ..none } };
         frames(&mut stage, &mut app, 300, on);
         crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-{name}-other-seat.png"));
         frames(&mut stage, &mut app, 1, press(button::R3));
     }
-    frames(&mut stage, &mut app, 1, press(button::MENU));
-    frames(&mut stage, &mut app, 30, none);
-    crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-3-paused.png"));
 }
 
 /// The Mac's detail at three scales and the Apple TV's at two. The apps begin at 0.60 and 0.50.
@@ -281,7 +279,7 @@ fn time(args: &[String]) {
         let mut stage = Stage::open(size, quality);
         crate::jets::load_ours(&mut stage, &place.join("models"), None).unwrap_or_else(|e| panic!("{e}"));
         load(&mut stage, &place.join("models"));
-        load_land(&mut stage, &place);
+        load_land(&mut stage, &place, &maps::CANYON);
         let time_of_day = guns_render::TimeOfDay::Evening;
         stage.clouds(&time_of_day.weather(1));
         let ground = stage.land().ground().expect("the land").clone();

@@ -1,7 +1,7 @@
 //! The helicopter through the whole app: chosen in the pause menu, waited for, flown with each device.
 
 use guns_app::runway::Runway;
-use guns_app::{App, Glass, Land, Page};
+use guns_app::{App, Glass, Go, Land, Page};
 use guns_core::{Device, DeviceInput, EventKind, JetKind, V3, button, key};
 
 /// Level grass with a runway and, east of it, a lake.
@@ -13,8 +13,8 @@ impl Land for Field {
     fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
         0.0
     }
-    fn runway(&self) -> Option<Runway> {
-        Some(Runway { threshold: V3::ZERO, heading: 0.0, length: 2_800.0, width: 45.0, break_left: true, circuit: 457.0 })
+    fn runways(&self) -> &[Runway] {
+        &[Runway { threshold: V3::ZERO, heading: 0.0, length: 2_800.0, width: 45.0, break_left: true, circuit: 457.0 }]
     }
 }
 
@@ -26,7 +26,9 @@ struct Player {
 
 impl Player {
     fn new(device: Device) -> Player {
-        let mut p = Player { app: App::new(Box::new(Field), b"", false), time: 5.0, device };
+        let mut app = App::new(Box::new(Field), b"begun yes", false);
+        app.fly_free();
+        let mut p = Player { app, time: 5.0, device };
         if device == Device::Touch {
             p.app.set_glass(Some(Glass { tall: 390.0, edges: [47.0, 0.0, 47.0, 21.0] }));
             p.app.set_shape((844, 390));
@@ -48,36 +50,39 @@ impl Player {
         self.frames(1, DeviceInput { pressed: button::A, touch, ..idle() });
         self.frames(20, idle());
     }
-    /// The pause menu, then this many presses of the line for the helicopter, and out again.
-    fn choose_trip(&mut self, presses: u32) {
-        match self.device {
-            Device::Keyboard => {
-                self.press(0, key::ESCAPE);
-                (0..3).for_each(|_| self.press(0, key::DOWN));
-                (0..presses).for_each(|_| self.press(0, key::ENTER));
-                self.press(0, key::ESCAPE);
+    /// The page of things to fly, from the pause menu, and this line of the helicopter's page.
+    fn choose_trip(&mut self, line: u32) {
+        let (menu, down, yes) = match self.device {
+            Device::Keyboard => ((0, key::ESCAPE), (0, key::DOWN), (0, key::ENTER)),
+            Device::Pad => ((button::MENU, 0), (button::DOWN, 0), (button::A, 0)),
+            _ => ((button::MENU, 0), (button::DOWN, 0), (button::CLICK, 0)),
+        };
+        if self.device == Device::Touch {
+            self.tap([0.0, 0.0]);
+            // The third of nine, in two columns of five.
+            self.tap([-0.4, 0.054]);
+            // Which opens the page of whatever is being flown. The seventh of eight on the jet's is the helicopter's.
+            if self.kind() == JetKind::F22 {
+                self.tap([0.4, -0.09]);
             }
-            Device::Touch => {
-                self.tap([0.0, 0.0]);
-                assert_eq!(self.app.page(), Page::Paused);
-                // The fourth of twelve lines in two columns, and then beside the menu.
-                (0..presses).for_each(|_| self.tap([-0.4, -0.09]));
-                self.tap([-0.99, 0.99]);
-            }
-            _ => {
-                let yes = if self.device == Device::Pad { button::A } else { button::CLICK };
-                self.press(button::MENU, 0);
-                (0..3).for_each(|_| self.press(button::DOWN, 0));
-                (0..presses).for_each(|_| self.press(yes, 0));
-                self.press(button::MENU, 0);
-            }
+            self.tap(TRIPS[line as usize]);
+            return;
         }
+        self.press(menu.0, menu.1);
+        (0..2).for_each(|_| self.press(down.0, down.1));
+        self.press(yes.0, yes.1);
+        if self.kind() == JetKind::F22 {
+            (0..6).for_each(|_| self.press(down.0, down.1));
+            self.press(yes.0, yes.1);
+        }
+        (0..line).for_each(|_| self.press(down.0, down.1));
+        self.press(yes.0, yes.1);
     }
-    /// The files come after a second.
+    /// The files come after a second, while the jet flies on.
     fn wait(&mut self) {
         assert!(self.app.wants_helicopter() && !self.app.wants_helicopter(), "asked for once");
         self.frames(60, idle());
-        assert_eq!((self.app.page(), self.kind()), (Page::Paused, JetKind::F22));
+        assert_eq!((self.app.page(), self.kind()), (Page::Flying, JetKind::F22));
         self.app.helicopter_arrives(true);
         self.frames(2, idle());
         assert_eq!((self.app.page(), self.kind()), (Page::Flying, JetKind::Heron));
@@ -94,6 +99,9 @@ fn idle() -> DeviceInput {
     DeviceInput::default()
 }
 
+/// Where the lines of the helicopter's page are on a phone: five, in two columns.
+const TRIPS: [[f32; 2]; 5] = [[-0.4, 0.34], [-0.4, 0.054], [-0.4, -0.23], [0.4, 0.34], [0.4, 0.054]];
+
 const ALL: [Device; 4] = [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch];
 
 /// What going up is, on each. The remote's thumb slides the place to go instead.
@@ -108,8 +116,8 @@ fn up(device: Device) -> DeviceInput {
 fn every_device_chooses_it_waits_for_it_and_lifts_off() {
     for device in ALL {
         let mut p = Player::new(device);
-        // Clearing, ship, rescue, and the fourth is free flight.
-        p.choose_trip(4);
+        // Clearing, ship, rescue, and the last is flying about.
+        p.choose_trip(3);
         p.wait();
         let stood = p.agl();
         if device == Device::Remote {
@@ -131,7 +139,7 @@ fn every_device_chooses_it_waits_for_it_and_lifts_off() {
 fn they_fly_the_way_the_thumb_points_and_stop() {
     for device in [Device::Pad, Device::Keyboard, Device::Touch] {
         let mut p = Player::new(device);
-        p.choose_trip(4);
+        p.choose_trip(3);
         p.wait();
         p.frames(240, up(device));
         let nose = p.app.frame().player.att.forward().flat().unit();
@@ -146,17 +154,16 @@ fn they_fly_the_way_the_thumb_points_and_stop() {
 }
 
 #[test]
-fn backing_out_of_the_wait_returns_to_the_jet_and_a_failure_says_so() {
+fn somebody_who_goes_elsewhere_meanwhile_is_left_alone_and_a_failure_says_so() {
     let mut p = Player::new(Device::Pad);
     p.choose_trip(1);
     assert!(p.app.wants_helicopter());
-    p.press(button::B, 0);
-    p.press(button::B, 0);
-    assert_eq!((p.app.page(), p.kind()), (Page::Flying, JetKind::F22));
-    // They come anyway, and the next time there is nothing to wait for.
+    p.app.fly_to(Go::About, &idle());
+    p.frames(5, idle());
     p.app.helicopter_arrives(true);
     p.frames(2, idle());
-    assert_eq!(p.kind(), JetKind::F22);
+    assert_eq!((p.app.page(), p.kind()), (Page::Flying, JetKind::F22));
+    // The next time there is nothing to wait for.
     p.choose_trip(1);
     assert_eq!((p.app.page(), p.kind()), (Page::Flying, JetKind::Heron));
 
@@ -164,8 +171,7 @@ fn backing_out_of_the_wait_returns_to_the_jet_and_a_failure_says_so() {
     p.choose_trip(2);
     assert!(p.app.wants_helicopter());
     p.app.helicopter_arrives(false);
-    p.press(button::A, 0);
-    p.press(button::B, 0);
+    p.frames(5, idle());
     assert_eq!((p.app.page(), p.kind()), (Page::Flying, JetKind::F22));
     // It can be asked for again.
     p.choose_trip(2);
@@ -173,16 +179,14 @@ fn backing_out_of_the_wait_returns_to_the_jet_and_a_failure_says_so() {
 }
 
 #[test]
-fn begin_leads_back_to_the_jet_and_so_does_the_end() {
+fn another_flight_leads_back_to_the_jet_and_so_does_the_end() {
     let mut p = Player::new(Device::Pad);
-    p.choose_trip(2);
+    p.choose_trip(1);
     p.wait();
-    p.press(button::MENU, 0);
-    (0..2).for_each(|_| p.press(button::DOWN, 0));
-    p.press(button::A, 0);
-    p.press(button::MENU, 0);
+    p.app.fly_to(Go::TakeOff, &idle());
+    p.frames(5, idle());
     assert_eq!((p.app.page(), p.kind()), (Page::Flying, JetKind::F22));
-    p.choose_trip(3);
+    p.choose_trip(2);
     assert_eq!(p.kind(), JetKind::Heron);
     p.press(button::MENU, 0);
     (0..12).for_each(|_| p.press(button::DOWN, 0));
@@ -193,7 +197,7 @@ fn begin_leads_back_to_the_jet_and_so_does_the_end() {
 #[test]
 fn easy_help_is_the_default_and_a_change_is_kept() {
     let mut p = Player::new(Device::Pad);
-    p.choose_trip(4);
+    p.choose_trip(3);
     p.wait();
     p.press(button::LEFT, 0);
     let saved = p.app.unsaved().unwrap();
@@ -204,7 +208,7 @@ fn easy_help_is_the_default_and_a_change_is_kept() {
 #[test]
 fn a_crash_begins_the_same_trip_again() {
     let mut p = Player::new(Device::Keyboard);
-    p.choose_trip(4);
+    p.choose_trip(3);
     p.wait();
     let from = p.app.frame().player.pos;
     // No help at all, up for a while, and then the lever down.

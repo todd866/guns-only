@@ -97,10 +97,12 @@ fn both_sides_agree() {
         GUNS_START_DEMO = start::DEMO,
         GUNS_START_MAC = start::MAC,
         GUNS_START_METALFX = start::METALFX,
+        GUNS_START_PICTURES = start::PICTURES,
         GUNS_FEEDBACK_SYSTEM_BACK = feedback::SYSTEM_BACK,
         GUNS_FEEDBACK_KEEP_AWAKE = feedback::KEEP_AWAKE,
         GUNS_FEEDBACK_TIMING = feedback::TIMING,
         GUNS_FEEDBACK_SAVE = feedback::SAVE,
+        GUNS_FEEDBACK_PICTURE = feedback::PICTURE,
         GUNS_FEEDBACK_QUIET = feedback::QUIET,
     );
 

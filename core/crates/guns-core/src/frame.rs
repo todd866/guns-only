@@ -57,6 +57,8 @@ pub struct Surfaces {
     pub brake: f32,
     pub gear: f32,
     pub gun_door: f32,
+    /// Where the pilot is looking: right and up, as shares of [`HEAD`].
+    pub head: [f32; 2],
     pub rotors: Rotors,
 }
 
@@ -85,6 +87,9 @@ pub struct Rotors {
     /// Speed of the air under the rotor, m/s, for what it does to grass and water.
     pub wash: f32,
 }
+
+/// Furthest the pilot's head turns, right and up, radians.
+pub const HEAD: [f64; 2] = [1.75, 1.0];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct JetFrame {

@@ -1,0 +1,130 @@
+# Everything anybody says in a mission. Words may be changed here without touching any code.
+#
+#   [moment] who
+#   conditions | words
+#
+# A line can be said when all its conditions are true; "!top" means not. Of those that can, one with the
+# most conditions is chosen, unless it was said a moment ago. "once" keeps a line for one time in a player's
+# life. The tower never uses a player's nickname. Keep to one breath.
+#
+# What is known about a photograph:
+#   top, side, belly         which face of the jet it shows
+#   perfect, good, fair      how it scored; none of them when it is bad
+#   burner, vapour, look     the flames, cloud off the wings, the pilot's face to the camera
+#   dark, against            the jet in the shade of a hill, or with the sun behind it
+#   ground, sky              what is behind it
+#   none                     the jet is not in the picture at all
+#   part, tail, small, blur  cut off by the edge, going away, too far off, moving in the frame
+#   high, level              well above her, or eye to eye
+#   gear                     wheels down, and they show: then nothing else is said to be true
+#   near, close, fast        near enough to see a face, very near, faster than she could follow
+#   again                    the last picture was bad too
+#   asked                    she got the thing she asked for
+#   pending                  the squadron has not named the player yet
+# And at the end of a mission:
+#   top, gold, silver, bronze   the medal
+
+# ---- Photographs: good ----
+[photo] DOT
+perfect once | Printed it.
+perfect burner look | Topside, burners, pilot looking straight at me. I have had to sit down.
+perfect vapour | Vapour off both shoulders and the sun came out. I don't believe in anything, but.
+perfect | This one's going in the hall. Derek's mother is coming down.
+good top look near | I could see your visor, your hand, and that you'd missed a bit shaving.
+good top look | You looked. They don't always look.
+good top near pending once | You can read the name under the canopy. It says PENDING.
+good top vapour | Vapour off both shoulders and the sun came out. I don't believe in anything, but.
+good top burner ground | Both burners, valley in shade, every leaf orange. I forgot to breathe and then I forgot to stop shooting.
+good top ground | Knife-edge past the crag. The dog has asked to go home.
+good top | Shot down into the cockpit from above. That is the whole point of hills.
+good | Sharp nose, sharp tail. I shan't be telling Colin where I was standing.
+good | Four hours, two showers, one jet. Worth it. Don't tell the jet.
+good level | Level with me. I've had conversations further apart than that.
+good look | That wave was for me. I've decided.
+fair | Usable.
+fair !look !top | Usable. You could have looked.
+fair side | Usable. A bit of a passport photograph.
+
+# ---- Photographs: dreadful ----
+none | Sheep, alarmed. Jet just out of frame, left.
+none | Nine hundred frames of where you'd just been.
+none | I was pouring tea.
+none again | That's the scenic side of the hill. You were on the other one.
+none again once | Colin got it. From the wrong ridge. With his eyes shut. Colin.
+none | Hedge, pin sharp. There's a sheep in it.
+belly | Belly. I know what the bottom looks like, love.
+belly again | Belly. Again. I know what the bottom looks like, love.
+part !tail | There's a lovely bit of wing here if anyone's collecting wings.
+part tail | The back third of a very expensive aeroplane.
+close | You were quieter than I expected, and then you weren't.
+tail | That's you leaving. They all leave.
+blur fast | Too fast for me, too fast for the camera, and I gather too fast for the greenhouse.
+blur | Heat haze. It appears to have been painted by someone crying.
+small high | You were so high I logged you as an airliner.
+small sky | Sky, with noise.
+small ground | Very nice hill. There's a jet on it somewhere.
+against | Silhouette. Could be you. Could be a goose with ambitions.
+dark | Dark jet, dark hill. It's a hole in the trees with a tail number.
+gear | Wheels down the whole way through. I'm not angry. I'm just going to post it.
+side | Side on. It's how you'd draw one if you'd had one described.
+ | It's a picture of a jet. I'll say that for it.
+
+# ---- Before the first pass ----
+[arrive] DOT
+once | On the ridge by eight. Flask, stool, spare flask. No pressure.
+ | Someone shouted "incoming". It was a gravel truck.
+ | I've told the others you're coming. There are nine of us now. One's brought a child.
+ | Light's behind me till four. After that you're a bat.
+ | Colin says you won't come. Colin has a carbon tripod.
+ | Nothing all morning. Somebody has started a conversation about lenses. Please hurry.
+
+# ---- What she asks for ----
+[ask.top] DOT
+ | If you bank toward me I get the top. If you bank away I get the plumbing.
+[ask.burner] DOT
+ | Again, please. Burners this time. It's hardly out of your way.
+[ask.look] DOT
+ | One more. I can see right in. It would be nice to be seen back.
+
+# ---- One thing to do at a time. Said by a person, never by the game. ----
+[do.low] DOT
+ | Down in the valley. I'm above you, on the right.
+[do.top] DOT
+ | Bank right. Now.
+[do.burner] DOT
+ | Burner. Now. And bank.
+[do.look] DOT
+ | Bank. And look up here.
+[do.higher] DOT
+ | You're higher than I am. That's my job.
+[do.back] DOT
+ | That's a different valley, love.
+
+# ---- After a picture that missed what she asked for ----
+[missed.top] DOT
+ | I did ask for the top.
+[missed.burner] DOT
+ | I did mention the burners.
+[missed.look] DOT
+ | You didn't look. I waved a flask.
+
+# ---- Hitting something ----
+[crash] THE BOSS
+ | You flew into the scenery. It was there first.
+ | Trees. Chief would like the jet back. All of it. Bags are provided.
+ | Low level means low, not brave.
+ | Own it, fix it, buy the crisps. Off you go again.
+
+# ---- The end of it ----
+[done] DOT
+top once | A walker asked if it was a real one. I said I'd check.
+top | You can come back.
+gold | Same time tomorrow. I'll bring a third flask.
+silver | I've shown the others. There was a nod.
+bronze | One for the album. Not the front of it.
+ | I got the sheep. The sheep was very good.
+
+[brief] THE BOSS
+once | A lady on a ridge wants a photograph. This is, on paper, a navigation exercise. Navigate past her.
+ | Low level means low, not brave.
+ | The lady on the ridge asked for you back. I'm as surprised as you are.

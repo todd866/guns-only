@@ -32,6 +32,14 @@ pub struct Pipelines {
     /// The outside of a ship, on which aircraft throw shadows.
     pub deck: wgpu::RenderPipeline,
     pub outline: wgpu::RenderPipeline,
+    pub vapour: wgpu::RenderPipeline,
+}
+
+/// Slices in one jet's vapour, on a small machine and on one with power to spare.
+const SLICES: [u32; 2] = [14, 24];
+
+pub fn slices(gpu: &Gpu) -> u32 {
+    SLICES[usize::from(gpu.quality.detail > 0)]
 }
 
 /// Adds light to what is there and leaves alpha alone.
@@ -165,10 +173,12 @@ impl Pipelines {
             constants: &jet_constants,
         }
         .build(gpu);
+        let mists = gpu.shader("vapour", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/vapour.wgsl")]);
+        let vapour = without_model("vapour", &mists, &flame_layout, over, DEPTH_COMPARE, None, wgpu::PrimitiveTopology::TriangleStrip, &[("SLICES", f64::from(slices(gpu)))]);
         let sun_groups = [Some(frame), Some(&caster_layout)];
         let outline = outline(gpu, &casters, &sun_groups);
         let caster = caster(gpu, &casters, &sun_groups);
-        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, solid, tint, glint, flame, flame_around, small, caster, canopy, lamp, disc, deck, outline }
+        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, solid, tint, glint, flame, flame_around, small, caster, canopy, lamp, disc, deck, outline, vapour }
     }
 }
 

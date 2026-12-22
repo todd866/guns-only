@@ -9,10 +9,10 @@ use crate::picture::Picture;
 use guns_core::{Frame, JetKind, Livery, V3};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
-use scenes::{below, chase, cockpit, crowd, edge, engines, exhaust, flame, formation, high, pass, roll};
+use scenes::{below, chase, cockpit, crowd, edge, engines, exhaust, flame, formation, high, pass, roll, vapour};
 use std::path::{Path, PathBuf};
 
-const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "engines", "edge", "crowd", "high"];
+const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "engines", "edge", "crowd", "high", "vapour"];
 
 /// One picture to draw: everything `Scene` needs, owned.
 struct Shot {
@@ -89,6 +89,10 @@ pub fn run(args: &[String]) {
         "crowd" => {
             // Alone and with seven jets out of sight behind the camera. The two should match.
             let frames = [0, 7].map(|behind| crowd(behind).draw(&mut stage));
+            Picture::grid(&frames, 2).save(out);
+        }
+        "vapour" => {
+            let frames: Vec<Picture> = [(0, 0.9), (1, 0.9), (2, 0.9), (3, 0.9), (0, 0.35), (1, 0.35)].map(|(view, how)| vapour(view, how).draw(&mut stage)).into();
             Picture::grid(&frames, 2).save(out);
         }
         "steady" => far::steady(&mut stage, out, size),

@@ -3,13 +3,16 @@
 
 use guns_core::{V3, v3};
 
-use crate::{FAR_HALF, FAR_NODES, FAR_SPACING, HEIGHT_STEP, Layer, NEAR_HALF, NEAR_NODES, NEAR_SPACING, Pack, PackError, work};
+use crate::{FAR_HALF, FAR_NODES, FAR_SPACING, Layer, Map, NEAR_HALF, NEAR_NODES, NEAR_SPACING, Pack, PackError, work};
 
 /// Fine cells to a side of the smallest square whose highest point is kept.
 const BLOCK: usize = 64;
 
 pub struct Ground {
-    /// Steps of `HEIGHT_STEP`, south row first, west column first.
+    map: &'static Map,
+    /// Metres in one step of a height.
+    step: f64,
+    /// Whole steps, south row first, west column first.
     pub near: Vec<u16>,
     pub far: Vec<u16>,
     /// The highest node touching each block of the far grid's square, near heights included.
@@ -24,6 +27,7 @@ struct Cell<'a> {
     grid: &'a [u16],
     nodes: usize,
     spacing: f64,
+    step: f64,
     column: usize,
     row: usize,
     /// How far across the cell, 0..1.
@@ -36,8 +40,8 @@ impl Ground {
     pub const BLOCKS: usize = 256;
 
     /// From arrays that [`Ground::into_parts`] once gave.
-    pub fn from_parts(near: Vec<u16>, far: Vec<u16>, highest: Vec<u16>) -> Ground {
-        Ground { near, far, highest }
+    pub fn from_parts(map: &'static Map, near: Vec<u16>, far: Vec<u16>, highest: Vec<u16>) -> Ground {
+        Ground { map, step: map.height_step, near, far, highest }
     }
     /// The near grid, the far grid, and the highest ground in each block.
     pub fn into_parts(self) -> (Vec<u16>, Vec<u16>, Vec<u16>) {
@@ -57,7 +61,11 @@ impl Ground {
             far[at..at + values.len()].copy_from_slice(values);
         }
         let highest = highest(&near, &far);
-        Ok(Ground { near, far, highest })
+        Ok(Ground::from_parts(pack.map(), near, far, highest))
+    }
+
+    pub fn map(&self) -> &'static Map {
+        self.map
     }
 
     /// Metres above sea level, on the very triangle that is drawn there up close.
@@ -90,13 +98,13 @@ impl Ground {
                 top = top.max(self.highest[row * BLOCKS + column]);
             }
         }
-        top as f64 * HEIGHT_STEP
+        top as f64 * self.step
     }
 
     /// Lowest and highest ground in one 1.92 km block, counted from the far grid's south-west corner.
     pub fn block_range(&self, column: usize, row: usize) -> (f64, f64) {
         let (low, high) = range(&self.near, &self.far, column, row);
-        (low as f64 * HEIGHT_STEP, high as f64 * HEIGHT_STEP)
+        (low as f64 * self.step, high as f64 * self.step)
     }
 
     fn cell(&self, east: f64, north: f64) -> Cell<'_> {
@@ -108,13 +116,13 @@ impl Ground {
         let place = |v: f64| ((v + half) / spacing).max(0.0).min((nodes - 2) as f64 + 1.0);
         let (x, y) = (place(east), place(north));
         let (column, row) = ((x as usize).min(nodes - 2), (y as usize).min(nodes - 2));
-        Cell { grid, nodes, spacing, column, row, east: x - column as f64, north: y - row as f64 }
+        Cell { grid, nodes, spacing, step: self.step, column, row, east: x - column as f64, north: y - row as f64 }
     }
 }
 
 impl Cell<'_> {
     fn at(&self, column: usize, row: usize) -> f64 {
-        self.grid[row * self.nodes + column] as f64 * HEIGHT_STEP
+        self.grid[row * self.nodes + column] as f64 * self.step
     }
 
     fn node(&self, i: usize, j: usize) -> f64 {

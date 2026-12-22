@@ -54,7 +54,9 @@ fn strokes(glyph: char) -> &'static str {
         '©' => "10 01 05 16 36 45 41 30 10|34 24 13 22 32",
         ';' => "24 24|21 10",
         '!' => "26 22|20 20",
+        '"' => "16 14|36 34",
         '\'' => "26 24",
+        '?' => "05 16 36 45 44 23 22|20 20",
         _ => "",
     }
 }
@@ -93,7 +95,7 @@ mod tests {
 
     #[test]
     fn every_letter_stays_on_the_grid() {
-        for letter in ('A'..='Z').chain('0'..='9').chain(".,:-+/()<>=!'%".chars()) {
+        for letter in ('A'..='Z').chain('0'..='9').chain(".,:-+/()<>=!?\"'%".chars()) {
             let mut lines = 0;
             write(&letter.to_string(), |a, b| {
                 lines += 1;

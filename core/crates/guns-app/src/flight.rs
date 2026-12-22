@@ -2,6 +2,7 @@
 //! 1/120 s and never asks what time it is.
 
 use crate::circuit::{self, Circuit};
+use crate::help::{Helper, Lean, Ring};
 use crate::land::Land;
 use crate::runway::{self, Fault, Landing, Rolling, Rollout, Runway, Touchdown};
 use crate::safety::Safety;
@@ -11,6 +12,7 @@ use guns_core::math::{self, smoothstep};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, Quat, V3, v3};
 use guns_flight::{Atmosphere, Command, Gear, Handling, Jet, Pilot, Power, Roll, Start, Stick, calibrated, f22, steady_wind};
+use guns_render::guns_world::{Map, maps};
 
 /// What the player asks for this tick. Enough, with the start, to fly the same flight again.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,12 +21,17 @@ pub enum Intent {
     Hands(Controls),
     /// One thumb: the pilot points, the jet flies.
     Thumb(Thumb),
+    /// A stick or keys with help: how far to lean, and how hard to pull.
+    Lean(Lean),
+    /// One thumb: the jet flies to where it points.
+    Ring(Ring),
 }
 
 pub struct Flight {
     pub jet: Jet,
     pilot: Pilot,
     thumb: Option<ThumbPilot>,
+    helper: Option<Helper>,
     safety: Safety,
     command: Command,
     tick: u64,
@@ -40,11 +47,13 @@ pub struct Flight {
     round_again: bool,
     runway: Option<Runway>,
     events: Vec<Event>,
+    /// Where the pilot is looking, for the picture only: see [`Surfaces::head`].
+    pub head: [f32; 2],
+    /// How damp the air is, 0 an ordinary day .. 1 an autumn evening over a river, when a pull of a few G
+    /// brings cloud off the wings.
+    pub damp: f64,
 }
 
-/// Where a flight begins: east, height and north, metres, and the compass heading.
-const START: [f64; 3] = [18_000.0, 930.0, 42_000.0];
-const START_HEADING: f64 = 225.0;
 
 /// Height of the jet's middle above the ground when its belly touches.
 const BELLY: f64 = 1.2;
@@ -66,18 +75,25 @@ pub enum Begin {
 }
 
 impl Flight {
-    /// In the air over the canyon at about 3,000 feet, with the evening sun ahead.
+    /// In the air where flights over the first map begin.
     pub fn new(law: Handling) -> Flight {
-        Flight::begin(law, v3(START[0], START[1], START[2]), V3::from_heading(deg(START_HEADING), 0.0), 400.0 * KT)
+        Flight::over(&maps::CANYON, law)
+    }
+
+    /// In the air where flights over this map begin.
+    pub fn over(map: &Map, law: Handling) -> Flight {
+        Flight::begin(law, v3(map.start[0], map.start[1], map.start[2]), V3::from_heading(deg(map.start_heading_deg), 0.0), 400.0 * KT)
     }
 
     pub fn from(begin: Begin, law: Handling, runway: &Runway) -> Flight {
-        match begin {
-            Begin::Air => Flight::new(law),
+        let mut flight = match begin {
+            Begin::Air => return Flight::new(law),
             Begin::Runway => Flight::lined_up(law, runway),
             Begin::Overhead => Flight::on_initial(law, runway),
             Begin::StraightIn => Flight::on_final(law, runway),
-        }
+        };
+        flight.runway = Some(*runway);
+        flight
     }
 
     /// Standing at the beginning of the runway with the engines idling.
@@ -116,7 +132,7 @@ impl Flight {
     }
 
     /// In the air, following a path over the ground at a calibrated airspeed.
-    fn begin(law: Handling, pos: V3, path: V3, cas: f64) -> Flight {
+    pub fn begin(law: Handling, pos: V3, path: V3, cas: f64) -> Flight {
         let wind = steady_wind(pos);
         let air = Atmosphere::Temperate.at(pos.y);
         let mut speed = cas;
@@ -134,6 +150,7 @@ impl Flight {
             jet,
             pilot: Pilot::default(),
             thumb: None,
+            helper: None,
             safety: Safety::default(),
             command: Command { g: 1.0, bank: 0.0, lever: 0.8, rudder: 0.0, roll: Roll::Stick(0.0), alpha: None },
             tick: 0,
@@ -145,6 +162,8 @@ impl Flight {
             round_again: false,
             runway: None,
             events: Vec::new(),
+            head: [0.0; 2],
+            damp: 0.0,
         }
     }
 
@@ -155,7 +174,10 @@ impl Flight {
             *t += DT;
             return;
         }
-        self.runway = land.runway();
+        if !matches!(intent, Intent::Lean(_) | Intent::Ring(_)) {
+            self.helper = None;
+        }
+        self.runway = self.which_runway(land);
         if let Some(runway) = self.runway {
             match &self.rollout {
                 Some(on) => self.circuit.leg = on.leg(&self.jet, self.command.lever),
@@ -206,6 +228,7 @@ impl Flight {
             stick = self.safety.stick(&self.jet);
             // Whatever the thumb wanted before, it starts again from the climb it is handed.
             self.thumb = None;
+            self.helper = None;
         }
         if is != was {
             self.tell(if is { EventKind::GcasOn } else { EventKind::GcasOff });
@@ -224,6 +247,21 @@ impl Flight {
         self.jet.step(&self.command, steady_wind);
         self.jet.law = law;
         self.meet_the_ground(land);
+    }
+
+    /// The runway this flight has to do with. Once it has begun a circuit it keeps to one; until then it is
+    /// whichever it is lined up with, or was last.
+    fn which_runway(&self, land: &dyn Land) -> Option<Runway> {
+        let last = self.runway.or_else(|| land.runway());
+        if self.rollout.is_some() || self.circuit.leg != Leg::None {
+            return last;
+        }
+        let jet = &self.jet;
+        let meant = |r: &&Runway| {
+            let at = r.place(jet.pos);
+            runway::approach(jet, r).active || r.beside(at) && r.off_heading(jet.vel.heading()).abs() < deg(60.0) && jet.pos.y < r.threshold.y + 60.0
+        };
+        land.runways().iter().find(meant).copied().or(last)
     }
 
     /// One thumb cannot fly the climb, raise the wheels and find the way back, so asking to go round does it.
@@ -277,6 +315,8 @@ impl Flight {
                 let level = 1.0 / math::cos(self.jet.lift_bank()).max(0.6);
                 Stick { g: Some(level + if c.pitch > 0.0 { 2.0 } else { 1.0 } * c.pitch), roll: 0.4 * c.roll, ..stick }
             }
+            Intent::Lean(want) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet),
+            Intent::Ring(ring) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).follow(ring, &self.jet),
             // On the ground a thumb steers, and holds the nose up by sliding down the pad as in flight. After a
             // landing the jet holds it up by itself for as long as that slows it.
             Intent::Thumb(t) if self.rollout.is_some() => {
@@ -310,7 +350,13 @@ impl Flight {
     }
 
     fn meet_the_ground(&mut self, land: &dyn Land) {
-        let ground = land.height(self.jet.pos.x, self.jet.pos.z);
+        let (east, north) = (self.jet.pos.x, self.jet.pos.z);
+        let (earth, roof) = (land.height(east, north), land.roof(east, north, 3.0));
+        // Whatever has been built is as hard as the ground it stands on.
+        if self.jet.pos.y < roof.min(earth + 300.0) {
+            return self.crash(None);
+        }
+        let ground = earth;
         let wheels = self.jet.gear_locked();
         let touching = if wheels { runway::wheels_over(&self.jet, ground) <= 0.0 } else { self.jet.pos.y < ground + BELLY };
         if !touching || self.jet.vel.y >= 0.0 && wheels {
@@ -335,6 +381,11 @@ impl Flight {
                 self.crash(judged.and_then(|t| t.fault).or(missed));
             }
         }
+    }
+
+    /// The one it has to do with now.
+    pub fn runway(&self) -> Option<Runway> {
+        self.runway
     }
 
     /// Head for the start of the circuit, from anywhere. The player still flies, along the marks.
@@ -401,8 +452,8 @@ impl Flight {
             throttle: throttle(self.command.lever),
             power: throttle(jet.spool),
             burner: (throttle(jet.spool) - 1.0).clamp(0.0, 1.0) as f32,
-            vapour: (smoothstep(jet.lift_g, 5.0, 8.5) * smoothstep(density, 0.75, 1.1)) as f32,
-            vortex: (smoothstep(to_deg(alpha), 11.0, 22.0) * smoothstep(density, 0.5, 0.9)) as f32,
+            vapour: (smoothstep(jet.lift_g, 5.0 - 2.0 * self.damp, 8.5 - 2.5 * self.damp) * smoothstep(density, 0.75, 1.1)) as f32,
+            vortex: (smoothstep(to_deg(alpha), 11.0 - 5.0 * self.damp, 22.0 - 9.0 * self.damp) * smoothstep(density, 0.5, 0.9)) as f32,
             contrail: smoothstep(jet.pos.y, 8_500.0, 9_500.0) as f32,
             surfaces: Surfaces {
                 leading_flap: jet.leading_flap as f32,
@@ -415,6 +466,7 @@ impl Flight {
                 brake: jet.brake as f32,
                 gear: jet.gear.leg as f32,
                 gun_door: 0.0,
+                head: self.head,
                 ..Default::default()
             },
             alive: self.crashed.is_none(),

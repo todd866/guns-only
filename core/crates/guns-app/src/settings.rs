@@ -2,8 +2,12 @@
 //! sense is skipped, so an old or damaged record costs only what it got wrong.
 
 use crate::camera::View;
+use crate::comfort::Comfort;
+use crate::menu::Go;
+use crate::when::When;
 use guns_flight::Handling;
 use guns_flight::helo::Help;
+use guns_render::guns_world::{Map, maps};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -17,13 +21,29 @@ pub struct Settings {
     pub help: bool,
     /// How much of the flying is done for the player in the helicopter.
     pub helicopter: Help,
+    pub comfort: Comfort,
+    /// What to begin with: what they last flew, if it was not over the first map, or what they are on their way
+    /// to there. And what day it is in the north.
+    pub over: Option<Go>,
+    pub when: When,
 }
 
 pub const LOUDEST: u8 = 10;
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { handling: Handling::Corrected, view: View::default(), timing: false, volume: LOUDEST, sound: true, help: true, helicopter: Help::Easy }
+        Settings {
+            handling: Handling::Corrected,
+            view: View::default(),
+            timing: false,
+            volume: LOUDEST,
+            sound: true,
+            help: true,
+            helicopter: Help::Easy,
+            comfort: Comfort::default(),
+            over: None,
+            when: When::default(),
+        }
     }
 }
 
@@ -33,6 +53,11 @@ const HELICOPTER: [(&str, Help); 3] = [("easy", Help::Easy), ("steady", Help::St
 const SWITCH: [(&str, bool); 2] = [("off", false), ("on", true)];
 
 impl Settings {
+    /// The country to open over.
+    pub fn map(&self) -> &'static Map {
+        self.over.map_or(&maps::CANYON, Go::map)
+    }
+
     pub fn read(bytes: &[u8]) -> Settings {
         let mut out = Settings::default();
         for line in String::from_utf8_lossy(bytes).lines() {
@@ -46,7 +71,10 @@ impl Settings {
                 Some(("volume", word)) => out.volume = word.parse().map_or(out.volume, |v: u8| v.min(LOUDEST)),
                 Some(("help", word)) => pick(&SWITCH, word, &mut out.help),
                 Some(("helicopter", word)) => pick(&HELICOPTER, word, &mut out.helicopter),
-                _ => {}
+                Some(("over", word)) => out.over = Go::read(word),
+                Some(("when", word)) => pick(&When::ALL, word, &mut out.when),
+                Some((name, rest)) => out.comfort.read_line(name, rest),
+                None => {}
             }
         }
         out
@@ -54,15 +82,16 @@ impl Settings {
 
     pub fn write(&self) -> String {
         format!(
-            "laws {}\nview {}\ntiming {}\nsound {}\nvolume {}\nhelp {}\nhelicopter {}\n",
+            "laws {}\nview {}\ntiming {}\nsound {}\nvolume {}\nhelp {}\nhelicopter {}\n{}",
             word(&HANDLING, self.handling),
             word(&VIEW, self.view),
             word(&SWITCH, self.timing),
             word(&SWITCH, self.sound),
             self.volume,
             word(&SWITCH, self.help),
-            word(&HELICOPTER, self.helicopter)
-        )
+            word(&HELICOPTER, self.helicopter),
+            self.comfort.write()
+        ) + &self.over.and_then(Go::word).map_or(String::new(), |w| format!("over {w}\nwhen {}\n", word(&When::ALL, self.when)))
     }
 
     /// The volume as a gain. Its steps sound even.
@@ -92,7 +121,7 @@ mod tests {
             for view in [View::Cockpit, View::Chase] {
                 let on = view == View::Chase;
                 for helicopter in [Help::Easy, Help::Steady, Help::None] {
-                    let s = Settings { handling, view, timing: on, volume: 3, sound: on, help: on, helicopter };
+                    let s = Settings { handling, view, timing: on, volume: 3, sound: on, help: on, helicopter, ..Default::default() };
                     assert_eq!(Settings::read(s.write().as_bytes()), s);
                 }
             }

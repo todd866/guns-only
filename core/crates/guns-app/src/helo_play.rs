@@ -6,49 +6,10 @@ use crate::helo::{Ask, HeloFlight, Job, Sortie};
 use crate::helo_hands::HeloHands;
 use crate::helo_view::HeloChase;
 use crate::land::Land;
-use guns_core::{Device, DeviceInput, Frame, V3};
+use guns_core::{Device, DeviceInput, Frame, JetFrame, V3};
 use guns_flight::helo::jobs::Stage;
 use guns_flight::helo::{Broken, Help};
-
-/// What there is to do in it, as the pause menu lists them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Trip {
-    Clearing,
-    Ship,
-    Rescue,
-    Free,
-}
-
-impl Trip {
-    /// The next in the menu. `None` is the jet.
-    pub fn after(now: Option<Trip>) -> Option<Trip> {
-        match now {
-            None => Some(Trip::Clearing),
-            Some(Trip::Clearing) => Some(Trip::Ship),
-            Some(Trip::Ship) => Some(Trip::Rescue),
-            Some(Trip::Rescue) => Some(Trip::Free),
-            Some(Trip::Free) => None,
-        }
-    }
-
-    pub fn words(self) -> &'static str {
-        match self {
-            Trip::Clearing => "CLEARING",
-            Trip::Ship => "SHIP",
-            Trip::Rescue => "RESCUE",
-            Trip::Free => "FREE FLIGHT",
-        }
-    }
-
-    pub fn sortie(self) -> Sortie {
-        match self {
-            Trip::Clearing => Sortie::clearing(),
-            Trip::Ship => Sortie::deck(0.5),
-            Trip::Rescue => Sortie::winch(),
-            Trip::Free => Sortie::home(),
-        }
-    }
-}
+use guns_render::land::Visitor;
 
 /// How long another go is offered in the air after someone has been brought aboard, seconds.
 const OFFER: f64 = 12.0;
@@ -59,6 +20,8 @@ pub struct HeloPlay {
     pub flight: HeloFlight,
     pub hands: HeloHands,
     pub chase: HeloChase,
+    /// Who waits on the ground.
+    pub visitors: Vec<Visitor>,
     ask: Ask,
     /// Seconds since the job was done.
     done: Option<f64>,
@@ -69,6 +32,7 @@ pub struct HeloPlay {
 impl HeloPlay {
     pub fn new(sortie: Sortie, help: Help, land: &dyn Land) -> HeloPlay {
         HeloPlay {
+            visitors: sortie.visitors(),
             flight: HeloFlight::new(sortie, land),
             hands: HeloHands::with(help),
             chase: HeloChase::default(),
@@ -76,6 +40,15 @@ impl HeloPlay {
             done: None,
             moved: 0.0,
         }
+    }
+
+    /// The same from its beginning.
+    pub fn again(&self, help: Help, land: &dyn Land) -> HeloPlay {
+        HeloPlay::new(*self.flight.sortie(), help, land)
+    }
+
+    pub fn follow(&mut self, shown: &JetFrame, dt: f64) {
+        self.chase.follow(shown, dt);
     }
 
     /// Read the controls, once for each picture.

@@ -1,7 +1,9 @@
 //! The slow work, for a thread that no picture is waiting for. See apps/web/worker.js.
 
 use crate::failed;
-use guns_app::{SKY, weather};
+use guns_app::when::weather_over;
+use guns_core::v3;
+use guns_render::guns_world::Map;
 use guns_render::land::arrive::hand_over;
 use guns_render::{CloudField, Grid};
 use guns_render::models::flat;
@@ -9,24 +11,28 @@ use guns_render::models::textures::Picture;
 use js_sys::{Array, Function, Uint8Array};
 use wasm_bindgen::prelude::*;
 
-/// Work the land out from world.gwp. Every part is given to `ready` with its number, for `Game.landPart`, as soon
-/// as it is done, and is not kept: whole, the land is some 300 MB, and here it would be there twice.
+/// Work the land out from a map's terrain, or a draft of it, and its roads and towns, which may be empty, for
+/// a `sun` in this direction. Every part is given to `ready` with its number, for `Game.landPart`, as soon as it
+/// is done, and is not kept: whole, the land is some 300 MB, and here it would be there twice.
 #[wasm_bindgen]
-pub fn prepare_land(world: &[u8], ready: &Function) -> Result<(), JsError> {
+pub fn prepare_land(world: &[u8], roads: &[u8], towns: &[u8], sun: &[f64], ready: &Function) -> Result<(), JsError> {
+    let built = (!roads.is_empty()).then_some([roads, towns]);
+    let &[x, y, z] = sun else { return Err(failed("there is no sun")) };
     let mut deaf = false;
-    hand_over(world, SKY.light().sun, |which, bytes| {
+    hand_over(world, built, v3(x, y, z), |which, bytes| {
         deaf |= ready.call2(&JsValue::NULL, &(which as u32).into(), &Uint8Array::from(bytes)).is_err();
     })
     .map_err(failed)?;
     if deaf { Err(failed("nobody took the land")) } else { Ok(()) }
 }
 
-/// Grow the clouds, for `Game.clouds`: how far every point is from one, finely and then coarsely, and the
+/// Grow the clouds of a map, for `Game.clouds`: how far every point is from one, finely and then coarsely, and the
 /// height of the tallest.
 #[wasm_bindgen]
-pub fn prepare_clouds(large: bool) -> Array {
-    let field = CloudField::grow(&weather(), Grid::of(crate::quality(large)));
-    [&field.hull[..], &field.room, &field.top.to_le_bytes()].into_iter().map(Uint8Array::from).collect()
+pub fn prepare_clouds(large: bool, map: u32) -> Result<Array, JsError> {
+    let map = Map::numbered(map).ok_or_else(|| failed("there is no such map"))?;
+    let field = CloudField::grow(&weather_over(map), Grid::of(crate::quality(large)));
+    Ok([&field.hull[..], &field.room, &field.top.to_le_bytes()].into_iter().map(Uint8Array::from).collect())
 }
 
 /// Unpack the two pictures of a skin and work out their smaller sizes. Returns colour, then detail.

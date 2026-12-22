@@ -13,6 +13,7 @@ const POINTED_TREE = 1u;
 const HOUSE = 2u;
 const LANE = 3u;
 const LAWN = 4u;
+const KEPT = 5u;
 
 // The first row of a texture is its top, and the first row of the map is its south.
 fn on_map(q: vec2f) -> vec4f { return vec4f(q.x, -q.y, 0.0, 1.0); }
@@ -73,6 +74,7 @@ fn on_map(q: vec2f) -> vec4f { return vec4f(q.x, -q.y, 0.0, 1.0); }
       let d = length(vec2f(max(max(-in.at.x, in.at.x - far), 0.0), in.at.y));
       return vec4f(0.0, 0.0, smoothstep(1.0, 0.6, d / half), 0.0);
     }
-    default: { return vec4f(0.85, 0.0, 0.0, 0.0); }
+    case KEPT: { return vec4f(0.0, 0.0, 0.0, 1.0); }
+    default: { return vec4f(0.85, 0.0, 0.0, 1.0); }
   }
 }

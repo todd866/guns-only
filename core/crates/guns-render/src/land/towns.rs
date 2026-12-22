@@ -1,0 +1,229 @@
+//! Buildings, drawn in bulk: one box with a roof, placed a hundred thousand times. What each is made of is
+//! worked out in buildings.wgsl.
+
+use core::ops::Range;
+
+use guns_core::V3;
+use guns_world::roads::{Kind, Roads};
+use guns_world::Ground;
+use guns_world::towns::{Build, Building, Towns};
+
+use super::bake::{chance, hash};
+use super::grid::{COUNT, REACH, fine, square_of};
+use super::laid::Laid;
+use super::patches::View;
+use super::{Budget, Gpu, filled};
+
+/// One building, as buildings.wgsl reads it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Block {
+    /// The middle of its floor from the middle of its square, east, up and north, in sixteenths of a metre; then
+    /// its heading in 32768ths of half a turn.
+    at: [i16; 4],
+    /// Sixteenths of a metre.
+    length: u16,
+    width: u16,
+    /// Half metres.
+    height: u8,
+    build: u8,
+    /// Its square's number.
+    square: u16,
+}
+
+/// Metres off within which a building is drawn whole.
+const WHOLE: f64 = 2_500.0;
+
+/// Beyond [`Build`]: a plain box of concrete, for bridges, and of old wood, for pylons.
+const CONCRETE: u8 = 12;
+const TIMBER: u8 = 13;
+
+/// What stands in one square: a range of rows, those that look largest first.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Square {
+    number: u32,
+    first: u32,
+    last: u32,
+    radius: f32,
+}
+
+pub struct Buildings {
+    rows: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    /// About how wide each looks, metres.
+    sizes: Vec<f32>,
+    squares: Vec<Square>,
+    /// Whole boxes, and those so far off that only what faces the eye is drawn.
+    draws: [Vec<Range<u32>>; 2],
+}
+
+/// Corners of the box: see buildings.wgsl.
+fn indices() -> Vec<u16> {
+    let mut v: Vec<u16> = Vec::new();
+    // Two long walls, two ends of five corners each, two slopes of roof.
+    for side in 0..2 {
+        v.extend([0, 1, 2, 0, 2, 3].map(|k| side * 4 + k));
+    }
+    for end in 0..2 {
+        v.extend([0, 1, 2, 0, 2, 3, 0, 3, 4].map(|k| 8 + end * 5 + k));
+    }
+    for slope in 0..2 {
+        v.extend([0, 1, 2, 0, 2, 3].map(|k| 18 + slope * 4 + k));
+    }
+    v
+}
+
+pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, towns: &Towns) {
+    let mut squares: Vec<Vec<(V3, Building, u8)>> = vec![Vec::new(); COUNT];
+    let mut put = |at: V3, b: Building, build: u8| squares[square_of([at.x, at.z])].push((at, b, build));
+    for b in &towns.buildings {
+        let at = b.at.map(|v| v as f64);
+        let foot = foot(ground, b);
+        if b.build == Build::Pylon {
+            pylon(at, foot, b, &mut put);
+        } else {
+            put(V3 { x: at[0], y: foot, z: at[1] }, *b, b.build as u8);
+        }
+        if b.build == Build::Tower {
+            crown(foot, b, &mut put);
+        }
+    }
+    for (w, _) in roads.ways.iter().enumerate().filter(|(_, w)| w.bridge && !w.tunnel) {
+        bridge(ground, roads, w, &mut put);
+    }
+    let size = |b: &Building| b.length.max(b.height * 1.5).min(4.0 * b.width.max(b.height));
+    for (k, mut list) in squares.into_iter().enumerate().filter(|(_, l)| !l.is_empty()) {
+        list.sort_by(|a, b| size(&b.1).total_cmp(&size(&a.1)));
+        let middle = middles[k];
+        let far = list.iter().map(|b| (b.0.y - middle.y).abs() + b.1.height as f64).fold(0.0, f64::max);
+        let first = laid.rows.len() as u32;
+        for (at, b, build) in &list {
+            let p = *at - middle;
+            laid.sizes.push(size(b));
+            laid.rows.push(Block {
+                at: [fine(p.x), fine(p.y), fine(p.z), (b.heading / core::f32::consts::PI * 32768.0) as i32 as i16],
+                length: (b.length * 16.0) as u16,
+                width: (b.width * 16.0) as u16,
+                height: (b.height * 2.0).clamp(1.0, 255.0) as u8,
+                build: *build,
+                square: k as u16,
+            });
+        }
+        laid.groups.push(Square { number: k as u32, first, last: laid.rows.len() as u32, radius: REACH.hypot(far) as f32 });
+    }
+}
+
+impl Buildings {
+    pub fn new(gpu: &Gpu, laid: &Laid) -> Buildings {
+        Buildings {
+            rows: filled(gpu, "buildings", wgpu::BufferUsages::VERTEX, &laid.rows),
+            indices: filled(gpu, "building corners", wgpu::BufferUsages::INDEX, &indices()),
+            sizes: laid.sizes.clone(),
+            squares: laid.groups.clone(),
+            draws: Default::default(),
+        }
+    }
+
+    /// Choose the squares in view, nearest first, and in each only what is large enough to see.
+    pub fn choose(&mut self, view: &View, budget: &Budget, middles: &[V3]) {
+        self.draws.iter_mut().for_each(Vec::clear);
+        let mut near: Vec<(f64, &Square)> = Vec::new();
+        for s in &self.squares {
+            let (middle, radius) = (middles[s.number as usize], s.radius as f64);
+            let away = ((middle - view.eye).length() - radius).max(0.0);
+            if away < budget.buildings as f64 && view.holds(middle - V3::UP * super::fallen(away), radius) {
+                near.push((away, s));
+            }
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (away, s) in near {
+            let sizes = &self.sizes[s.first as usize..s.last as usize];
+            let seen = sizes.partition_point(|size| *size > away as f32 * budget.least);
+            if seen > 0 {
+                self.draws[(away > WHOLE) as usize].push(s.first..s.first + seen as u32);
+            }
+        }
+    }
+
+    pub fn triangles(&self) -> u32 {
+        let count = |far: usize| self.draws[far].iter().map(|d| d.end - d.start).sum::<u32>();
+        count(0) * (self.indices.size() / 6) as u32 + count(1) * 6
+    }
+
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, [near, far]: &[wgpu::RenderPipeline; 2]) {
+        pass.set_vertex_buffer(0, self.rows.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        pass.set_pipeline(near);
+        for rows in &self.draws[0] {
+            pass.draw_indexed(0..(self.indices.size() / 2) as u32, 0, rows.clone());
+        }
+        pass.set_pipeline(far);
+        for rows in &self.draws[1] {
+            // One long wall, one end and the roof: six triangles of the same corners, which the shader turns to
+            // face the eye.
+            pass.draw(0..18, rows.clone());
+        }
+    }
+}
+
+/// On a slope a building stands where the lowest part of it touches.
+fn foot(ground: &Ground, b: &Building) -> f64 {
+    let (s, c) = (b.heading as f64).sin_cos();
+    let (l, w) = (b.length as f64 * 0.45, b.width as f64 * 0.45);
+    let at = |x: f64, y: f64| ground.height(b.at[0] as f64 + s * y + c * x, b.at[1] as f64 + c * y - s * x);
+    [at(0.0, 0.0), at(w, l), at(-w, l), at(w, -l), at(-w, -l)].into_iter().fold(f64::MAX, f64::min)
+}
+
+type Put<'a> = &'a mut dyn FnMut(V3, Building, u8);
+
+/// What stands on top of a tower: a room for the lifts, sometimes another above it, and now and then a mast.
+fn crown(foot: f64, b: &Building, put: Put<'_>) {
+    let pick = |seed: u32| chance(hash(b.at[0] as i32, b.at[1] as i32, 730 + seed));
+    let mut up = foot + b.height as f64;
+    let (mut length, mut width) = (b.length * (0.35 + 0.3 * pick(0)), b.width * (0.4 + 0.3 * pick(1)));
+    for _ in 0..1 + (pick(2) < 0.4) as u32 {
+        let height = 3.0 + 2.5 * pick(3);
+        put(V3 { x: b.at[0] as f64, y: up, z: b.at[1] as f64 }, Building { length, width, height, build: Build::Block, ..*b }, CONCRETE);
+        up += height as f64;
+        (length, width) = (length * 0.55, width * 0.55);
+    }
+    if b.height > 45.0 && pick(4) < 0.6 {
+        put(V3 { x: b.at[0] as f64, y: up, z: b.at[1] as f64 }, Building { length: 0.9, width: 0.9, height: 9.0 + 12.0 * pick(5), build: Build::Mast, ..*b }, Build::Mast as u8);
+    }
+}
+
+/// Two poles and a beam.
+fn pylon(at: [f64; 2], foot: f64, b: &Building, put: Put<'_>) {
+    let (s, c) = (b.heading as f64).sin_cos();
+    let stick = |x: f64, length: f32, width: f32, height: f32, up: f64| {
+        let p = [at[0] + c * x, at[1] - s * x];
+        (V3 { x: p[0], y: foot + up, z: p[1] }, Building { at: p.map(|v| v as f32), length, width, height, ..*b })
+    };
+    for x in [-3.2, 3.2] {
+        let (p, pole) = stick(x, 0.45, 0.45, b.height, 0.0);
+        put(p, pole, TIMBER);
+    }
+    let (p, beam) = stick(0.0, 0.4, 14.0, 0.5, b.height as f64 - 3.0);
+    put(p, beam, TIMBER);
+}
+
+/// The deck of a bridge as a row of slabs, with piers where it stands high.
+fn bridge(ground: &Ground, roads: &Roads, w: usize, put: Put<'_>) {
+    let way = &roads.ways[w];
+    let thick = if way.length > 40.0 { 1.8f32 } else { 1.0 };
+    let steps = (way.length / 12.0).ceil().max(1.0) as usize;
+    let long = way.length / steps as f64;
+    for i in 0..steps {
+        let along = (i as f64 + 0.5) * long;
+        let ([east, north], heading) = roads.along(w, along);
+        let top = roads.deck(w, along, ground);
+        let heading = heading.rem_euclid(core::f64::consts::PI) as f32;
+        let part = |length: f32, width: f32, height: f32| Building { at: [east as f32, north as f32], heading, length, width, height, build: Build::Block };
+        put(V3 { x: east, y: top - thick as f64 - 0.02, z: north }, part(long as f32 + 0.5, way.width as f32 + 1.0, thick), CONCRETE);
+        let open = top - ground.height(east, north);
+        if open > 3.0 && i % 3 == 1 && way.kind != Kind::Track {
+            put(V3 { x: east, y: top - open - 1.0, z: north }, part(1.8, way.width as f32 * 0.75, open as f32 + 1.0 - thick), CONCRETE);
+        }
+    }
+}

@@ -4,7 +4,10 @@
 //! the top level does Back leave for the Home Screen. No app can send itself there, so on the title the
 //! button is handed to the system.
 
+use crate::helo::Sortie;
+use crate::when::When;
 use guns_core::{Device, DeviceInput, button, key};
+use guns_render::guns_world::{Map, maps};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
@@ -13,57 +16,214 @@ pub enum Page {
     #[default]
     Flying,
     Paused,
+    /// Looking at what a mission has made: a film, a photograph, or how it went.
+    Viewing,
+    /// The photographs that were kept.
+    Album,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
     Resume,
     Restart,
-    /// Where the next flight begins.
-    Begin,
-    /// What to do in the helicopter, or the jet instead.
-    Helicopter,
-    Handling,
+    /// Everything there is to fly, on a page of its own: see [`Go`].
+    Else,
+    Album,
     View,
+    /// Help, size of text, units and buttons, on a page of their own.
+    Comfort,
+    /// Leave the first flight.
+    Skip,
+    /// How much of the flying is done for the player in the helicopter, and what its controls do.
+    HelicopterHelp,
+    HelicopterControls,
     /// Sound on or off. Left and right make it quieter and louder.
     Sound,
-    Help,
-    Controls,
     Credits,
     End,
     /// Leave for the old game. Only the web page has one to go to.
     Classic,
 }
 
-const CHOICES: [Choice; 12] = [
+/// For somebody who has been here a minute.
+const FIRST: [Choice; 7] =
+    [Choice::Resume, Choice::Skip, Choice::Comfort, Choice::View, Choice::Sound, Choice::End, Choice::Classic];
+
+const CHOICES: [Choice; 10] = [
     Choice::Resume,
     Choice::Restart,
-    Choice::Begin,
-    Choice::Helicopter,
-    Choice::Handling,
+    Choice::Else,
+    Choice::Album,
     Choice::View,
     Choice::Sound,
-    Choice::Help,
-    Choice::Controls,
+    Choice::Comfort,
     Choice::Credits,
     Choice::End,
     Choice::Classic,
 ];
 
-/// The same in the helicopter, which has one way of handling.
-const IN_HELICOPTER: [Choice; 11] = [
+/// In the helicopter, whose help and controls are its own.
+const IN_HELICOPTER: [Choice; 10] = [
     Choice::Resume,
     Choice::Restart,
-    Choice::Begin,
-    Choice::Helicopter,
-    Choice::Help,
+    Choice::Else,
+    Choice::HelicopterHelp,
+    Choice::HelicopterControls,
     Choice::View,
     Choice::Sound,
-    Choice::Controls,
     Choice::Credits,
     Choice::End,
     Choice::Classic,
 ];
+
+/// What there is to fly. A new thing to do is a line here and in [`Go::VALLEY`] or [`Go::ALASKA`], a name in
+/// [`Go::name`], and what it does in `App::fly_to`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Go {
+    Photographs,
+    About,
+    TakeOff,
+    Land,
+    StraightIn,
+    First,
+    KnikArm,
+    TakeOff24,
+    TakeOff06,
+    Break06,
+    Break24,
+    Palmer,
+    /// The day and the hour over Alaska.
+    When,
+    /// In the helicopter: each is a sortie of its own.
+    Clearing,
+    Ship,
+    Rescue,
+    Hover,
+    /// The other country's page, and the helicopter's.
+    ToAlaska,
+    ToValley,
+    ToHelicopter,
+}
+
+impl Go {
+    pub const VALLEY: [Go; 8] =
+        [Go::Photographs, Go::About, Go::TakeOff, Go::Land, Go::StraightIn, Go::First, Go::ToHelicopter, Go::ToAlaska];
+    pub const HELICOPTER: [Go; 5] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::ToValley];
+    pub const ALASKA: [Go; 9] = [
+        Go::KnikArm,
+        Go::TakeOff24,
+        Go::TakeOff06,
+        Go::Break06,
+        Go::Break24,
+        Go::Palmer,
+        Go::When,
+        Go::ToHelicopter,
+        Go::ToValley,
+    ];
+    /// What each is called in the record: first the country, by which the web page knows what to fetch.
+    const WORDS: [(&str, Go); 16] = [
+        ("canyon-photographs", Go::Photographs),
+        ("canyon-about", Go::About),
+        ("canyon-take-off", Go::TakeOff),
+        ("canyon-overhead", Go::Land),
+        ("canyon-straight-in", Go::StraightIn),
+        ("canyon-first", Go::First),
+        ("canyon-heli-clearing", Go::Clearing),
+        ("canyon-heli-ship", Go::Ship),
+        ("canyon-heli-rescue", Go::Rescue),
+        ("canyon-heli-free", Go::Hover),
+        ("alaska-knik", Go::KnikArm),
+        ("alaska-off-24", Go::TakeOff24),
+        ("alaska-off-06", Go::TakeOff06),
+        ("alaska-break-06", Go::Break06),
+        ("alaska-break-24", Go::Break24),
+        ("alaska-palmer", Go::Palmer),
+    ];
+
+    /// Everything on one country's page.
+    pub fn over(map: &Map) -> &'static [Go] {
+        if *map == maps::ALASKA { &Go::ALASKA } else { &Go::VALLEY }
+    }
+
+    /// Where it is flown.
+    pub fn map(self) -> &'static Map {
+        if Go::ALASKA.contains(&self) { &maps::ALASKA } else { &maps::CANYON }
+    }
+
+    /// What it is to do in the helicopter, if it is flown in that.
+    pub fn sortie(self) -> Option<Sortie> {
+        Some(match self {
+            Go::Clearing => Sortie::clearing(),
+            Go::Ship => Sortie::deck(0.5),
+            Go::Rescue => Sortie::winch(),
+            Go::Hover => Sortie::home(),
+            _ => return None,
+        })
+    }
+
+    pub fn word(self) -> Option<&'static str> {
+        Go::WORDS.iter().find(|(_, go)| *go == self).map(|(word, _)| *word)
+    }
+    pub fn read(word: &str) -> Option<Go> {
+        Go::WORDS.iter().find(|(w, _)| *w == word).map(|(_, go)| *go)
+    }
+
+    /// The runway it is about: the field, and the number at the end that is used.
+    pub fn runway(self) -> Option<[&'static str; 2]> {
+        match self {
+            Go::TakeOff24 | Go::Break24 => Some(["Elmendorf", "24"]),
+            Go::TakeOff06 | Go::Break06 => Some(["Elmendorf", "06"]),
+            Go::Palmer => Some(["Palmer", "34"]),
+            _ => None,
+        }
+    }
+
+    /// `learner` has yet to land without help.
+    pub fn name(self, learner: bool, when: When) -> &'static str {
+        match self {
+            Go::Photographs => "PHOTOGRAPHS FOR DOT",
+            Go::About => "FLY ABOUT",
+            Go::TakeOff => "TAKE OFF",
+            Go::Land if learner => "LEARN TO LAND",
+            Go::Land => "THE OVERHEAD AND LAND",
+            Go::StraightIn => "LAND, STRAIGHT IN",
+            Go::First => "THE FIRST FLIGHT AGAIN",
+            Go::KnikArm => "OVER THE KNIK ARM",
+            Go::TakeOff24 => "TAKE OFF, RUNWAY 24",
+            Go::TakeOff06 => "TAKE OFF, RUNWAY 06",
+            Go::Break06 => "OVERHEAD, RUNWAY 06",
+            Go::Break24 => "OVERHEAD, RUNWAY 24",
+            Go::Palmer => "LAND AT PALMER",
+            Go::When => when.name(),
+            Go::Clearing => "LAND IN A CLEARING",
+            Go::Ship => "LAND ON A SHIP",
+            Go::Rescue => "RESCUE A SWIMMER",
+            Go::Hover => "FLY ABOUT",
+            Go::ToHelicopter => "THE HELICOPTER",
+            Go::ToAlaska => "GO TO ALASKA",
+            Go::ToValley => "GO TO THE VALLEY",
+        }
+    }
+}
+
+/// The page of things to fly, while it is open: whose it is, and which line is lit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Elsewhere {
+    pub map: &'static Map,
+    /// It is the helicopter's page and not the map's.
+    pub helicopter: bool,
+    pub lit: usize,
+}
+
+impl Elsewhere {
+    pub fn all(&self) -> &'static [Go] {
+        if self.helicopter { &Go::HELICOPTER } else { Go::over(self.map) }
+    }
+
+    pub fn names(&self, learner: bool, when: When) -> Vec<String> {
+        self.all().iter().map(|go| go.name(learner, when).to_string()).collect()
+    }
+}
 
 /// Presses that move through a menu, each true for one picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -79,7 +239,7 @@ pub struct Presses {
 /// Turns buttons, keys, a stick or a thumb into [`Presses`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Reader {
-    /// Right and up.
+    /// Which way the stick or the thumb leans: right, then up.
     leaning: [i8; 2],
     /// Where the thumb landed on the remote's pad.
     landed: Option<[f32; 2]>,
@@ -132,13 +292,15 @@ pub struct Menu {
     pub item: usize,
     /// The old game is there to go to.
     pub classic: bool,
+    /// Paused in the first flight.
+    pub first: bool,
     /// It is the helicopter that is being flown.
     pub helicopter: bool,
 }
 
 impl Menu {
     pub fn choices(&self) -> &'static [Choice] {
-        let all: &[Choice] = if self.helicopter { &IN_HELICOPTER } else { &CHOICES };
+        let all: &[Choice] = if self.helicopter { &IN_HELICOPTER } else if self.first { &FIRST } else { &CHOICES };
         if self.classic { all } else { &all[..all.len() - 1] }
     }
 

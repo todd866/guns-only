@@ -1,7 +1,7 @@
 //! Where the picture is taken from.
 
 use crate::hands::Look;
-use guns_core::math::{atan2, lag, lerp, tan};
+use guns_core::math::{atan2, lag, lerp, ramp, sin, tan};
 use guns_core::units::deg;
 use guns_core::{JetFrame, Quat, V3, v3};
 use guns_render::{Camera, Seat, head};
@@ -28,7 +28,15 @@ const CHASE_UP: f64 = 5.5;
 pub struct Chase {
     att: Option<Quat>,
     pull: f64,
+    /// How fast the ground goes by, 0..1: what shakes the picture and widens it.
+    rush: f64,
+    time: f64,
 }
+
+/// How much wider the picture gets with speed alone, and with the ground close by, degrees.
+const WIDER: (f64, f64) = (6.0, 7.0);
+/// The most the picture shakes, radians.
+const SHAKE: f64 = 0.0032;
 
 impl Chase {
     pub fn follow(&mut self, jet: &JetFrame, dt: f64) {
@@ -36,17 +44,23 @@ impl Chase {
         let along = jet.vel.unit_or(jet.att.forward());
         let wanted = Quat::look((along * 0.7 + jet.att.forward() * 0.3).unit(), jet.att.up());
         self.att = Some(self.att.map_or(wanted, |a| a.nlerp(wanted, lag(dt, 0.16))));
+        let near = 1.0 - ramp(jet.agl, 12.0, 130.0);
+        self.rush = lerp(self.rush, near * ramp(jet.tas, 130.0, 250.0), lag(dt, 0.35));
+        self.time += dt;
         // Speeding up leaves the camera behind a little; a hard pull does the same.
         self.pull = lerp(self.pull, (jet.burner as f64) * 2.0 + (jet.g - 1.0).clamp(0.0, 8.0) * 0.35, lag(dt, 0.5));
     }
 
     fn camera(&self, jet: &JetFrame, look: Look) -> Camera {
         let base = self.att.unwrap_or(jet.att);
+        // Two notes that never agree sound like a rough road.
+        let rattle = |a: f64, b: f64| SHAKE * self.rush * self.rush * (sin(self.time * a) * 0.6 + sin(self.time * b) * 0.4);
+        let look = Look { right: look.right + rattle(43.0, 71.0), up: look.up + rattle(57.0, 89.0) };
         let att = base * turned(look);
         Camera {
             eye: jet.pos - att.forward() * (CHASE_BACK + self.pull) + att.up() * CHASE_UP,
             att,
-            fov_y: deg(CHASE_FOV),
+            fov_y: deg(CHASE_FOV + WIDER.0 * ramp(jet.tas, 170.0, 320.0) + WIDER.1 * self.rush),
             near: 0.5,
         }
     }
@@ -67,6 +81,15 @@ pub fn camera(view: View, jet: &JetFrame, chase: &Chase, look: Look) -> (Camera,
 pub fn no_narrower(camera: Camera, shape: f64) -> Camera {
     let least = tan(deg(NARROWEST * 0.5)) / shape;
     Camera { fov_y: camera.fov_y.max(2.0 * atan2(least, 1.0)), ..camera }
+}
+
+/// A photograph shows as much from side to side on a tall picture as on the paper it was meant for.
+pub fn as_wide(camera: Camera, shape: f64) -> Camera {
+    if shape >= 1.0 {
+        return camera;
+    }
+    let half = tan(camera.fov_y * 0.5) * crate::mission::camera_work::SHAPE / shape;
+    Camera { fov_y: 2.0 * atan2(half, 1.0), ..camera }
 }
 
 /// Around the title: slowly circling the jet.
@@ -92,6 +115,22 @@ mod tests {
         assert!(c.att.forward().x > 0.4);
         let (c, _) = camera(View::Cockpit, &jet, &Chase::default(), Look { right: 0.0, up: 0.5 });
         assert!(c.att.forward().y > 0.4);
+    }
+
+    #[test]
+    fn low_and_fast_is_wider_and_rougher_than_high() {
+        let picture = |agl: f64| {
+            let jet = JetFrame { agl, tas: 240.0, vel: V3::FORWARD * 240.0, ..Default::default() };
+            let mut chase = Chase::default();
+            let mut turned = 0.0f64;
+            for _ in 0..240 {
+                chase.follow(&jet, 1.0 / 60.0);
+                turned = turned.max(chase.camera(&jet, Look::default()).att.forward().angle_to(V3::FORWARD));
+            }
+            (chase.camera(&jet, Look::default()).fov_y, turned)
+        };
+        let (low, high) = (picture(20.0), picture(900.0));
+        assert!(low.0 > high.0 + deg(4.0) && low.1 > high.1 + 0.001 && low.1 < 0.03, "{low:?} {high:?}");
     }
 
     #[test]

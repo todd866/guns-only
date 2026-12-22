@@ -157,6 +157,7 @@ impl Model {
                 parts[i].middle = middle(&corners, i as u8);
             }
         }
+        part_the_head(&mut parts, &mut corners);
         hang_wheels(&mut parts);
         let frame = solid.len() as u32;
         let mut indices = solid;
@@ -198,6 +199,22 @@ pub fn compose(parts: &[Part], motion: impl Fn(usize) -> Affine) -> Vec<Affine> 
             place
         })
         .collect()
+}
+
+/// The neck of a pilot who is modelled in one piece, in body axes: where the head turns, and what is above
+/// it and behind its front belongs to the head.
+const NECK: V3 = v3(0.0, 0.93, 6.80);
+const CHIN: f64 = 7.02;
+
+/// Give the pilot's head a part of its own, so that it can turn.
+fn part_the_head(parts: &mut Vec<Part>, corners: &mut [Corner]) {
+    let Some(pilot) = parts.iter().position(|p| p.name == "pilot").filter(|_| parts.len() < 256) else { return };
+    let head = parts.len() as u8;
+    parts.push(Part { name: "head".into(), parent: Some(pilot), rest: Affine { origin: NECK, ..Affine::IDENTITY }, hinge: None, second_hinge: None, middle: V3::ZERO });
+    for c in corners.iter_mut().filter(|c| c.owner[0] as usize == pilot && c.pos.y > NECK.y && c.pos.z < CHIN) {
+        c.pos -= NECK;
+        c.owner[0] = head;
+    }
 }
 
 /// Wheels come as parts of their own, beside the leg that carries them. Hang each on its leg, so
