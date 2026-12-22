@@ -88,6 +88,14 @@ impl Wing {
         }
     }
 
+    /// The same for everybody with a number in this range.
+    pub fn order_all(&mut self, ids: core::ops::Range<u32>, order: Order) {
+        for f in self.friends.iter_mut().filter(|f| ids.contains(&f.id.0)) {
+            f.orders = vec![order];
+            f.age = 0.0;
+        }
+    }
+
     pub fn friend(&self, id: JetId) -> Option<&Friend> {
         self.friends.iter().find(|f| f.id == id)
     }
@@ -98,8 +106,8 @@ impl Wing {
     /// One tick for all of them. Returns what happened between the player and his leader.
     pub fn step(&mut self, player: &Jet, player_flies: bool, land: &dyn Land) -> Option<EventKind> {
         // Those who fly on somebody need where he was at the start of the tick, whatever the order in the list.
-        let known: Vec<Known> = self.friends.iter().map(Friend::known).collect();
         let me = Spot::of(player);
+        let known: Vec<Known> = [Known::player(me)].into_iter().chain(self.friends.iter().map(Friend::known)).collect();
         for f in &mut self.friends {
             f.step(&known, &me, land);
             if player_flies {

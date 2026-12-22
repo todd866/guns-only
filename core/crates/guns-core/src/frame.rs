@@ -450,8 +450,10 @@ impl Frame {
         let mut out = b.clone();
         out.time = lerp(a.time, b.time, t);
         out.player = blend_jet(&a.player, &b.player, t);
-        for j in &mut out.others {
-            if let Some(before) = a.others.iter().find(|p| p.id == j.id) {
+        for (i, j) in out.others.iter_mut().enumerate() {
+            // Almost always in the same order. Looking for each of ninety among ninety is worth avoiding.
+            let before = a.others.get(i).filter(|p| p.id == j.id);
+            if let Some(before) = before.or_else(|| a.others.iter().find(|p| p.id == j.id)) {
                 *j = blend_jet(before, j, t);
             }
         }
