@@ -1,7 +1,7 @@
 //! The ground as the flight sees it.
 
 use crate::runway::Runway;
-use guns_core::units::deg;
+use guns_core::units::{FT, deg};
 use guns_render::guns_world::runway as home;
 
 /// Whatever lies below: heights in metres above sea level, at a place given east and north.
@@ -41,6 +41,7 @@ impl Land for std::sync::Arc<guns_render::guns_world::Ground> {
             length: home::LENGTH,
             width: home::WIDTH,
             break_left: true,
+            circuit: 1_500.0 * FT,
         })
     }
 }

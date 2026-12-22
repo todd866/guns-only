@@ -92,10 +92,10 @@ impl Flight {
         flight
     }
 
-    /// Three miles out at 1,500 feet and 300 knots, along the runway's line, for the overhead break.
+    /// Three miles out at the height of the circuit and 300 knots, along the runway's line, for the overhead break.
     pub fn on_initial(law: Handling, runway: &Runway) -> Flight {
         let mut pos = runway.point(-circuit::INITIAL_FROM, OFF_LINE);
-        pos.y = runway.threshold.y + circuit::CIRCUIT;
+        pos.y = runway.threshold.y + runway.circuit;
         let mut flight = Flight::begin(law, pos, V3::from_heading(runway.heading, 0.0), circuit::INITIAL_SPEED);
         flight.circuit.leg = Leg::Initial;
         flight
@@ -103,9 +103,9 @@ impl Flight {
 
     /// Coming straight in to land, wheels down, a little off the line.
     pub fn on_final(law: Handling, runway: &Runway) -> Flight {
-        let slope = V3::from_heading(runway.heading, deg(-3.0));
+        let slope = V3::from_heading(runway.heading, -deg(runway::GLIDE));
         let mut pos = runway.point(runway::AIM - FINAL, OFF_LINE);
-        pos.y = runway.threshold.y + FINAL * math::tan(deg(3.0)) + OFF_PATH;
+        pos.y = runway.threshold.y + FINAL * math::tan(deg(runway::GLIDE)) + OFF_PATH;
         let mut flight = Flight::begin(law, pos, slope, 70.0);
         let speed = flight.jet.approach_speed();
         flight = Flight::begin(law, pos, slope, speed);

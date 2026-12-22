@@ -7,8 +7,8 @@
 
 use crate::circuit::Guide;
 use guns_core::frame::{ApproachFrame, Leg};
-use guns_core::math::{G0, TAU, asin, atan2, cos, exp, remainder, sin, tan};
-use guns_core::units::{deg, to_deg};
+use guns_core::math::{G0, PI, TAU, asin, atan2, cos, exp, remainder, sin, tan, wrap_tau};
+use guns_core::units::{FT, deg, to_deg};
 use guns_core::{DT, Quat, V3};
 use guns_flight::{Jet, Power, Stick, steady_wind};
 
@@ -19,8 +19,9 @@ pub struct Runway {
     pub heading: f64,
     pub length: f64,
     pub width: f64,
-    /// Which way the circuit turns.
+    /// Which way the circuit turns, and its height above the runway.
     pub break_left: bool,
+    pub circuit: f64,
 }
 
 /// A place in runway terms: metres past the threshold and right of the centre line.
@@ -44,6 +45,15 @@ impl Runway {
     pub fn point(&self, along: f64, cross: f64) -> V3 {
         self.threshold + self.forward() * along + self.right() * cross
     }
+    /// The same tarmac used the other way, with the circuit kept on the same side of it.
+    pub fn other_end(&self) -> Runway {
+        Runway {
+            threshold: self.point(self.length, 0.0),
+            heading: wrap_tau(self.heading + PI),
+            break_left: !self.break_left,
+            ..*self
+        }
+    }
     fn paved(&self, at: Place) -> bool {
         (0.0..=self.length).contains(&at.along) && at.cross.abs() <= self.width * 0.5
     }
@@ -57,9 +67,12 @@ impl Runway {
     }
 }
 
-/// Metres past the threshold where the wheels should touch.
-pub const AIM: f64 = 300.0;
-pub const GLIDE: f64 = 3.0;
+/// Metres past the threshold that the glide path leads to. The flare carries the jet on a little, to touch
+/// inside the first 1,500 feet, as F-22 rules ask.
+pub const AIM: f64 = 180.0;
+/// Degrees. The F-22's rule is wings level a mile out at 250 feet, which is this.
+pub const GLIDE: f64 = 2.5;
+const ZONE: (f64, f64) = (100.0, 1_500.0 * FT);
 
 /// From the middle of the jet to its wheels, from the model: down, and back to the main ones.
 const WHEELS_DOWN: f64 = 1.98;
@@ -245,12 +258,12 @@ impl Touchdown {
         // Points out of each, and what losing them means. An arrival is judged by where it was and how hard,
         // and the angle says whether the speed was right for the weight.
         let wide = (self.place.cross.abs() - 2.0) / 16.0;
-        let long = (250.0 - self.place.along).max(self.place.along - 600.0) / 300.0;
+        let long = (ZONE.0 - self.place.along).max(self.place.along - ZONE.1) / 300.0;
         let off = to_deg(self.slow);
         let parts = [
             (40.0, (self.sink - 1.5) / 2.5, "FIRM"),
             (20.0, wide, if self.place.cross < 0.0 { "LEFT OF THE LINE" } else { "RIGHT OF THE LINE" }),
-            (20.0, long, if self.place.along < 250.0 { "SHORT" } else { "LONG" }),
+            (20.0, long, if self.place.along < ZONE.0 { "SHORT" } else { "LONG" }),
             // The flare itself adds a degree or two.
             (20.0, (-1.0 - off).max(off - 3.0) / 5.0, if off < 0.0 { "FAST" } else { "SLOW" }),
         ];
@@ -406,17 +419,17 @@ mod tests {
 
     #[test]
     fn full_marks_are_for_a_soft_straight_landing_in_the_zone_at_the_right_angle() {
-        assert_eq!(touch(1.4, 400.0, 1.0, 1.0), Landing { grade: 100, reason: "ON SPEED, ON THE LINE" });
-        assert_eq!(touch(4.0, 400.0, 1.0, 1.0), Landing { grade: 60, reason: "FIRM" });
+        assert_eq!(touch(1.4, 300.0, 1.0, 1.0), Landing { grade: 100, reason: "ON SPEED, ON THE LINE" });
+        assert_eq!(touch(4.0, 300.0, 1.0, 1.0), Landing { grade: 60, reason: "FIRM" });
         assert_eq!(touch(1.0, 900.0, 0.0, 1.0), Landing { grade: 80, reason: "LONG" });
-        assert_eq!(touch(1.0, 400.0, -10.0, 1.0), Landing { grade: 90, reason: "LEFT OF THE LINE" });
-        assert_eq!(touch(1.0, 400.0, 0.0, -6.0), Landing { grade: 80, reason: "FAST" });
+        assert_eq!(touch(1.0, 300.0, -10.0, 1.0), Landing { grade: 90, reason: "LEFT OF THE LINE" });
+        assert_eq!(touch(1.0, 300.0, 0.0, -6.0), Landing { grade: 80, reason: "FAST" });
         assert_eq!(touch(6.0, 2_000.0, 30.0, 9.0).grade, 0);
         // Softer, straighter, nearer and closer to the angle never cost anything.
         for i in 0..50 {
             let (a, b) = (i as f64, i as f64 + 1.0);
             assert!(touch(a * 0.1, 700.0, 5.0, 0.0).grade >= touch(b * 0.1, 700.0, 5.0, 0.0).grade);
-            assert!(touch(2.0, 600.0 + a * 9.0, 5.0, 0.0).grade >= touch(2.0, 600.0 + b * 9.0, 5.0, 0.0).grade);
+            assert!(touch(2.0, 400.0 + a * 9.0, 5.0, 0.0).grade >= touch(2.0, 400.0 + b * 9.0, 5.0, 0.0).grade);
             assert!(touch(2.0, 700.0, a * 0.5, 0.0).grade >= touch(2.0, 700.0, b * 0.5, 0.0).grade);
             assert!(touch(2.0, 700.0, 5.0, 3.0 + a * 0.2).grade >= touch(2.0, 700.0, 5.0, 3.0 + b * 0.2).grade);
         }
@@ -424,10 +437,16 @@ mod tests {
 
     #[test]
     fn right_of_the_runway_is_right() {
-        let r = Runway { threshold: V3::ZERO, heading: deg(340.0), length: 2800.0, width: 45.0, break_left: true };
+        let r =
+            Runway { threshold: V3::ZERO, heading: deg(340.0), length: 2800.0, width: 45.0, break_left: true, circuit: 457.0 };
         let p = r.place(r.point(500.0, 12.0));
         assert!((p.along - 500.0).abs() < 1e-9 && (p.cross - 12.0).abs() < 1e-9);
         // Landing a little west of north, right is east.
         assert!(r.right().x > 0.9);
+        // From the other end the same place is on the other side, and the circuit is where it was.
+        let back = r.other_end();
+        let q = back.place(r.point(500.0, 12.0));
+        assert!((q.along - 2_300.0).abs() < 1e-6 && (q.cross + 12.0).abs() < 1e-6 && !back.break_left);
+        assert!((back.other_end().threshold - r.threshold).length() < 1e-6);
     }
 }

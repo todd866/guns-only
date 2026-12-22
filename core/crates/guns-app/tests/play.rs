@@ -165,8 +165,14 @@ fn a_long_sleep_does_not_race_to_catch_up() {
 
 /// Level ground with a runway on it, a long way from the canyon.
 struct Field;
-const RUNWAY: Runway =
-    Runway { threshold: v3(33_000.0, 335.8, 29_700.0), heading: 5.934, length: 2_800.0, width: 45.0, break_left: true };
+const RUNWAY: Runway = Runway {
+    threshold: v3(33_000.0, 335.8, 29_700.0),
+    heading: 5.934,
+    length: 2_800.0,
+    width: 45.0,
+    break_left: true,
+    circuit: 457.2,
+};
 impl Land for Field {
     fn height(&self, _: f64, _: f64) -> f64 {
         RUNWAY.threshold.y
@@ -183,7 +189,7 @@ impl Land for Field {
 fn keys(frame: &Frame) -> u32 {
     let (a, jet) = (&frame.approach, &frame.player);
     let height = jet.pos.y - RUNWAY.threshold.y - 2.0;
-    let climb = if a.flare { -0.015 - 0.0045 * height.max(0.0) } else { -0.052 - (a.vertical / 300.0).clamp(-0.05, 0.05) };
+    let climb = if a.flare { -0.015 - 0.0045 * height.max(0.0) } else { -0.0436 - (a.vertical / 300.0).clamp(-0.05, 0.05) };
     let off = climb - jet.vel.elevation();
     let bank =
         (-0.003 * a.lateral - 1.6 * RUNWAY.off_heading(jet.vel.heading())).clamp(-0.3, 0.3) - jet.att.heading_pitch_bank().2;

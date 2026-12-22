@@ -34,6 +34,7 @@ const RUNWAY: Runway = Runway {
     length: 2_800.0,
     width: 45.0,
     break_left: true,
+    circuit: 457.2,
 };
 
 const LAWS: [Handling; 2] = [Handling::Original, Handling::Corrected];
@@ -344,11 +345,11 @@ fn a_straight_in_can_be_flown_by_hand() {
     }
 }
 
-/// With 15 m trees as the ground, short of the runway.
+/// With 15 m trees as the ground, as near to the runway as an airfield lets them grow.
 struct Wood;
 impl Land for Wood {
     fn height(&self, east: f64, north: f64) -> f64 {
-        FIELD + if RUNWAY.place(v3(east, FIELD, north)).along < -150.0 { 15.0 } else { 0.0 }
+        FIELD + if RUNWAY.place(v3(east, FIELD, north)).along < -400.0 { 15.0 } else { 0.0 }
     }
     fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
         FIELD + 15.0

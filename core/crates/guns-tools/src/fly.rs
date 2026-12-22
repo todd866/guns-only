@@ -102,7 +102,7 @@ pub fn landing(args: &[String]) {
             (leg, since) = if now == leg { (leg, since + 1) } else { (now, 0) };
             let input = match a.leg {
                 Leg::LineUp if since == 90 => DeviceInput { pressed: button::UP, buttons: button::UP, ..slide(0.0) },
-                Leg::Rotate => slide(-0.35),
+                Leg::Rotate => slide(-0.5),
                 _ if a.flare => slide(-0.7),
                 // The thumb rests on the pad, because where it lands is the middle.
                 _ => slide(0.0),
@@ -128,7 +128,8 @@ pub fn landing(args: &[String]) {
                     }
                     let what = if a.flare { "Flare".into() } else { format!("{:?}", a.leg) };
                     keep(&mut stage, &app, size, format!("{folder}/{flight}-{taken:02}-{what}-{view}.png"));
-                    frames(&mut app, 1, press(button::PLAY_PAUSE));
+                    // The thumb stays where it is.
+                    frames(&mut app, 1, DeviceInput { pressed: button::PLAY_PAUSE, buttons: button::PLAY_PAUSE, ..input });
                 }
             }
             if a.grade.is_some() || flight.starts_with('1') && a.leg == Leg::None && app.frame().player.pos.y > 700.0 {
