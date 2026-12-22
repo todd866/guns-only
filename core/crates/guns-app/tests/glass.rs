@@ -40,7 +40,7 @@ impl Phone {
 fn a_slide_leans_that_way_and_up_climbs_and_lifting_levels() {
     let mut p = Phone::new();
     p.slide(3, 0.7, 0.5);
-    let jet = p.app.frame().player.clone();
+    let jet = p.app.frame().player;
     let (_, _, bank) = jet.att.heading_pitch_bank();
     assert!(bank > deg(20.0) && jet.vel.elevation() > deg(5.0), "{bank} {}", jet.vel.elevation());
     p.frames(60 * 8, DeviceInput::default());
