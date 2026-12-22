@@ -78,11 +78,11 @@ impl Low {
     /// runs along just below what the usual view takes in, with the sun as high as it is at noon.
     pub fn camera(&self, jet: &JetFrame, usual: Camera) -> Camera {
         if self.is_looking_back() {
-            let level = jet.vel.flat().unit_or(V3::FORWARD);
-            let right = V3::UP.cross(level);
-            let eye = jet.pos + level * 25.0 + right * 7.0 + V3::UP * 6.5;
-            let field = jet.pos - level * 420.0 - V3::UP * (jet.agl * 0.62);
-            return Camera { eye, att: Quat::look((field - eye).unit(), V3::UP), fov_y: deg(48.0), ..usual };
+            // Past the jet at the field, wherever it lies by now.
+            let field = v3(self.route.hay[0], jet.pos.y - jet.agl, self.route.hay[1]);
+            let away = (jet.pos - field).flat().unit_or(V3::FORWARD);
+            let eye = jet.pos + away * 27.0 + V3::UP.cross(away) * 8.0 + V3::UP * 6.0;
+            return Camera { eye, att: Quat::look((field - eye).unit(), V3::UP), fov_y: deg(40.0), ..usual };
         }
         let near = 1.0 - smoothstep(jet.agl, 220.0, 520.0);
         let level = jet.vel.flat().unit_or(V3::FORWARD);

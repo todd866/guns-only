@@ -74,6 +74,8 @@ pub struct LowRoute {
     pub beside: usize,
     /// The heights somebody has said not to go below, metres: what his leader told him, and what the rule is.
     pub floors: [f64; 2],
+    /// The field of cut hay he is bound to pass.
+    pub hay: Place,
     /// A town that does not want him: its middle, and how far round.
     pub town: (Place, f64),
 }
@@ -386,6 +388,7 @@ pub static MISSIONS: [Mission; 3] = [Mission {
         spotter: Spotter { at: BUTTE, eye: 1.25, other: [5_128.0, 26_452.0], asks: &[Ask::Look] },
         beside: 5,
         floors: [500.0 * FT, 1_000.0 * FT],
+        hay: FIELD,
         town: ([3_000.0, 31_300.0], 1_900.0),
     }),
     // From scripted players (tests/low.rs). Nobody prints anything here: the story keeps that for later.
