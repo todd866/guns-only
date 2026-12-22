@@ -20,6 +20,8 @@ pub const SKY: TimeOfDay = TimeOfDay::Evening;
 
 /// How long a crash is looked at before the next flight begins by itself.
 const CRASH_SECONDS: f64 = 1.4;
+/// The same, when there is a reason to read.
+const FAULT_SECONDS: f64 = 2.6;
 /// How long a passing message stays.
 const NOTE_SECONDS: f64 = 2.5;
 
@@ -72,6 +74,10 @@ pub struct App {
     device: Device,
     card: Option<Card>,
     leaving: bool,
+    /// Every flight begins on the way in to land.
+    practice: bool,
+    /// Shake of the last touchdown, dying away: 1 is a firm one.
+    thump: f64,
     note: Option<(&'static str, f64)>,
     timing: Timing,
     machine: String,
@@ -104,6 +110,8 @@ impl App {
             device: Device::None,
             card: None,
             leaving: false,
+            practice: false,
+            thump: 0.0,
             note: Some(("CONTROLS ARE IN THE PAUSE MENU", 3.5)),
             timing: Timing::default(),
             machine: String::new(),
@@ -155,7 +163,9 @@ impl App {
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
             self.chase.follow(&self.shown.player, step.elapsed);
             self.seconds += step.elapsed;
-            if self.flight.crashed.is_some_and(|t| t > CRASH_SECONDS) {
+            let look = if self.flight.fault.is_some() { FAULT_SECONDS } else { CRASH_SECONDS };
+            self.thump = (self.thump - 3.0 * step.elapsed).max(0.0);
+            if self.flight.crashed.is_some_and(|t| t > look) {
                 self.restart();
             }
         }
@@ -209,7 +219,7 @@ impl App {
             // Nobody has touched anything yet: the jet flies itself.
             Page::Flying if self.device == Device::None => rest,
             Page::Flying => {
-                let (intent, orders) = self.hands.fly(input, &self.now.player, dt);
+                let (intent, orders) = self.hands.fly(input, &self.now, dt);
                 for order in orders {
                     self.order(order, raw);
                 }
@@ -239,8 +249,15 @@ impl App {
                 self.gate.close(raw);
             }
             Order::Restart => self.restart(),
+            Order::Again if self.now.approach.grade.is_some() => {
+                self.practice = true;
+                self.restart();
+            }
+            Order::Again => {}
             Order::ChangeView => self.change_view(),
             Order::ChangeHandling => self.change_handling(),
+            // The wheels are holding it up.
+            Order::Gear if self.flight.rollout.is_some() => {}
             Order::Gear => {
                 let down = !self.flight.jet.gear.down;
                 self.flight.jet.gear.down = down;
@@ -261,12 +278,23 @@ impl App {
                 self.restart();
                 self.go(Page::Flying, raw);
             }
+            Choice::Landing => {
+                if self.practice || self.land.runway().is_some() {
+                    self.practice = !self.practice;
+                    self.restart();
+                } else {
+                    // On a first visit to the web page the land comes after the flight has begun.
+                    self.say("THE RUNWAY IS STILL ON ITS WAY");
+                }
+                self.go(Page::Flying, raw);
+            }
             Choice::Handling => self.change_handling(),
             Choice::View => self.change_view(),
             Choice::Controls => self.turn_card(Card::Controls),
             Choice::Credits => self.turn_card(Card::Credits),
             Choice::Classic => self.leaving = true,
             Choice::End => {
+                self.practice = false;
                 self.restart();
                 self.go(Page::Title, raw);
             }
@@ -300,7 +328,11 @@ impl App {
     }
 
     fn restart(&mut self) {
-        self.flight = Flight::new(self.settings.handling);
+        self.flight = match self.land.runway().filter(|_| self.practice) {
+            Some(runway) => Flight::on_final(self.settings.handling, &runway),
+            None => Flight::new(self.settings.handling),
+        };
+        self.thump = 0.0;
         self.now = self.flight.frame(self.land.as_ref());
         self.before = self.now.clone();
         self.shown = self.now.clone();
@@ -337,7 +369,24 @@ impl App {
     fn notice_events(&mut self) {
         for event in &self.now.events {
             match event.kind {
-                EventKind::CrashedGround => log::info!("hit the ground"),
+                EventKind::CrashedGround => match self.flight.fault {
+                    Some(fault) => log::info!("broke up on the runway: {}", fault.words()),
+                    None => log::info!("hit the ground"),
+                },
+                EventKind::Touchdown => {
+                    self.thump = event.strength as f64;
+                    if let Some(on) = &self.flight.rollout {
+                        let t = &on.touchdown;
+                        log::info!(
+                            "down at {:.1} m/s, {:.0} m along, {:.0} m off the middle: {}",
+                            t.sink,
+                            t.place.along,
+                            t.place.cross,
+                            t.grade()
+                        );
+                    }
+                }
+                EventKind::Stopped => log::info!("stopped"),
                 EventKind::GcasOn => log::info!("ground avoidance took the jet"),
                 _ => {}
             }
@@ -351,6 +400,7 @@ impl App {
         let rumble = match self.flight.crashed {
             _ if !flying => [0.0; 2],
             Some(t) => [(1.0 - 2.0 * t).max(0.0) as f32; 2],
+            None if self.thump > 0.0 => [self.thump.min(1.0) as f32; 2],
             None => [0.12 * jet.burner, shake * math::ramp(jet.g.abs(), 3.0, 8.0) as f32],
         };
         Feedback { system_back: self.menu.page == Page::Title, keep_awake: flying, timing: self.settings.timing, rumble }
@@ -402,6 +452,11 @@ impl App {
                 card: self.card,
                 note: self.note.map(|(words, _)| words),
                 crashed: self.flight.crashed,
+                fault: self.flight.fault,
+                runway: self.land.runway(),
+                landed: self.shown.approach.grade.zip(self.flight.rollout.map(|on| on.touchdown)),
+                land_at: self.flight.jet.approach_speed(),
+                practice: self.practice,
                 veil: self.veil.thick as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,

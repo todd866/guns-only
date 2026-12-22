@@ -1,6 +1,6 @@
 //! The jet, moved on by one tick at a time.
 
-use crate::air::{Air, Atmosphere, KT_PER_MPS, calibrated};
+use crate::air::{Air, Atmosphere, KT_PER_MPS, SEA_LEVEL_DENSITY, calibrated};
 use crate::f22::*;
 use crate::forces::{Change, Command, Flow, Held, Motion, Shape, g_window};
 use crate::gear::LOCKED;
@@ -131,6 +131,37 @@ impl Jet {
     }
     pub fn beta(&self) -> f64 {
         asin(self.along().dot(self.att.right()))
+    }
+
+    /// Legs down and locked.
+    pub fn gear_locked(&self) -> bool {
+        self.gear.down && self.gear.leg >= 1.0 - LOCKED
+    }
+
+    /// Calibrated airspeed for a landing, m/s: slow enough to stop, with the nose no higher than the pilot
+    /// can see over. It falls with the jet's weight.
+    pub fn approach_speed(&self) -> f64 {
+        const NOSE_UP: f64 = 0.24;
+        (2.0 * self.mass * G0 / (SEA_LEVEL_DENSITY * WING_AREA * self.law.cl(NOSE_UP, 0.0))).sqrt()
+    }
+
+    /// The engines, brake and flaps alone, for a jet whose wheels carry it.
+    pub fn run_engines(&mut self, lever: f64) {
+        self.engine(lever);
+        self.automatic_surfaces(lever);
+        self.burn();
+        self.gear.step(self.spool > 1e-6);
+    }
+
+    /// Take up a place, speed and attitude that something else has worked out, at rest in turn and 1 G.
+    pub fn settle(&mut self, wind: V3) {
+        self.rates = V3::ZERO;
+        self.velocity_in_air = self.vel - wind;
+        self.wind = Some(wind);
+        self.lift_up = V3::UP.reject(self.vel.unit_or(self.att.forward())).unit_or(V3::UP);
+        self.bank = 0.0;
+        (self.g, self.lift_g, self.nozzle) = (1.0, 1.0, 0.0);
+        (self.buffet, self.buffet_for) = (false, 0.0);
     }
 
     fn running(&self) -> bool {
