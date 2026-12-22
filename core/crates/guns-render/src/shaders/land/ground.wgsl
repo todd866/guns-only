@@ -95,11 +95,23 @@ fn rounds(uv: vec2f) -> half4 { return half4(textureSample(tops, repeats, uv)); 
 fn slope(c: half4) -> half2 { return c.ba * 2.0 - 1.0; }
 fn between(a: f32, b: f32, x: f32) -> half { return half(smoothstep(a, b, x)); }
 
+// A pattern laid on level ground from above, and on steep ground from the side it faces, where from
+// above it would be drawn out into streaks. `side` is how steep it is, 0..1.
+fn draped(place: vec2f, height: f32, climb: vec2f, side: f32, metres: f32, wide: f32) -> half2 {
+  let above = soft(place / metres);
+  if (side <= 0.0) { return above; }
+  let along = select(place.x, place.y, abs(climb.x) > abs(climb.y));
+  let level = log2(max(wide / metres * 512.0, 1.0));
+  let beside = half2(textureSampleLevel(strokes, repeats, vec2f(along, height) / metres, level).rg);
+  return mix(above, beside, half(side));
+}
+
 fn surface(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -> Surface {
   let m = maps(place, dx, dy);
   let away = length(p);
   let green = half(m.green);
   let bright = half(m.bright);
+  let side = smoothstep(0.35, 0.8, length(m.climb));
   let mid_patch = soft(place / 1900.0 + vec2f(0.37, 0.11));
   var wide_patch = half(0.5);
   var patchy = half2(0.5, mid_patch.g);
@@ -110,7 +122,7 @@ fn surface(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32)
     wide_patch = mix(0.5, soft(place / 9200.0).r, share);
     patchy = mix(patchy, soft(vec2f(place.x * 0.83 + place.y * 0.56, place.y * 0.83 - place.x * 0.56) / 420.0), share);
     let turned = vec2f(place.x * 0.31 - place.y * 0.95, place.y * 0.31 + place.x * 0.95);
-    small = soft(turned / 96.0);
+    small = draped(turned, height, vec2f(m.climb.x * 0.31 - m.climb.y * 0.95, m.climb.y * 0.31 + m.climb.x * 0.95), side, 96.0, wide);
     stand = rounds(turned / 96.0 * 0.5);
   }
 
@@ -121,8 +133,12 @@ fn surface(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32)
   let k = half(clamp(wide / 40.0, 0.10, 0.5));
   let forest = smoothstep(0.5 - k, 0.5 + k, half(m.forest) + uneven * (1.0 - k));
   let field = smoothstep(0.5 - k, 0.5 + k, half(m.field) + uneven * 0.5 * (1.0 - k));
-  let kw = half(clamp(wide / 40.0, 0.02, 0.5));
-  let wet = half(m.water) + (small.r - 0.5) * 0.18 * (1.0 - kw);
+  let kw = half(clamp(wide / 110.0, 0.02, 0.5));
+  // Water lies level. The survey's shares are blurred over 60 m, so without this a river would climb
+  // its banks, and any unevenness would draw spikes up the slope. Where the share changes slowly, seen
+  // from afar, unevenness would tear the edge to feathers, so there it goes too.
+  let level = 1.0 - between(0.06, 0.32, length(m.climb));
+  let wet = half(m.water) - 0.45 * (1.0 - level) + (small.r - 0.5) * 0.16 * level * between(9.0, 2.0, wide);
   let water = smoothstep(0.5 - kw, 0.5 + kw, wet);
   let gravel = smoothstep(0.5 - k, 0.5 + k, half(m.gravel) + uneven * 0.6 * (1.0 - k));
   let steep = half(length(m.climb));
@@ -213,8 +229,10 @@ fn surface(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32)
   if (TIER >= 2) { wood = mix(mix(half3(0.040, 0.034, 0.018), wood * 0.45, 0.5 + 0.5 * conifer) * (0.6 + 0.8 * small.r), wood, between(350.0, 1500.0, away) * 0.75); }
   albedo = mix(albedo, wood, forest);
   // A strip of mud and stones along the water, where the trees have not reached.
-  let bank = between(0.24, 0.44, f32(wet)) * (1.0 - water) * between(14.0, 4.0, wide);
-  albedo = mix(albedo, half3(0.200, 0.165, 0.115) * (0.55 + 0.9 * small.g), bank * 0.85);
+  // It is measured by the share of water alone, so that it follows the shore up a steep bank.
+  let bank = between(0.16, 0.36, m.water) * (1.0 - water) * between(14.0, 4.0, wide);
+  let stones = draped(place, height, m.climb, side, 31.0, wide);
+  albedo = mix(albedo, half3(0.200, 0.165, 0.115) * (0.60 + 0.45 * small.g + 0.40 * stones.r), bank * 0.85);
 
   let snow = between(-60.0, 90.0, height - land.season.x + (f32(mid_patch.r) - 0.5) * 320.0 + (f32(patchy.r) - 0.5) * 170.0 - f32(steep) * 170.0 + m.climb.y * 160.0);
   albedo = mix(albedo, half3(0.80, 0.83, 0.88), snow * (1.0 - forest * 0.75));
