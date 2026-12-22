@@ -236,7 +236,7 @@ fn formation() -> Shot {
     let others = line.iter().enumerate().map(|(i, (kind, livery, at))| jet(i as u32 + 2, *kind, *livery, lead + att.rotate(*at), att)).collect();
     Shot {
         frame: Frame { player: raptor(lead, att), others, ..Default::default() },
-        camera: looking(lead + att.rotate(v3(-9.0, 9.0, 29.0)), lead + att.rotate(v3(1.0, -1.0, -10.0)), 50.0),
+        camera: looking(lead + att.rotate(v3(-10.0, 9.0, 31.0)), lead + att.rotate(v3(-3.0, 0.5, -10.0)), 56.0),
         seat: Seat::Outside,
         sun: V3::from_heading(deg(-62.0), deg(15.0)),
         time: 4.0,
