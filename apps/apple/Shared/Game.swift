@@ -2,7 +2,7 @@ import Foundation
 import GunsCore
 import QuartzCore
 
-/// The game, and the little that both apps do for it: keep its settings and carry its rumble.
+/// The game, and the little that both apps do for it: keep its settings, carry its rumble and play its sound.
 @MainActor
 final class Game {
     /// Flies by itself, for pictures and for checking a machine.
@@ -10,6 +10,7 @@ final class Game {
 
     let controls = Controls()
     private let engine: OpaquePointer
+    private let sound: Sound?
     private static let settings = "settings"
     #if os(macOS)
         private static let files = "Contents/Resources/assets"
@@ -39,6 +40,7 @@ final class Game {
         }
         guard let engine else { return nil }
         self.engine = engine
+        sound = Sound(engine)
         controls.start()
     }
 
@@ -56,6 +58,7 @@ final class Game {
         if feedback.flags & GUNS_FEEDBACK_SAVE != 0 && !Self.isDemo { save() }
         if feedback.flags & GUNS_FEEDBACK_PICTURE != 0 { keepPicture() }
         controls.feel(feedback)
+        sound?.play(quiet: feedback.flags & GUNS_FEEDBACK_QUIET != 0)
         return feedback
     }
 
@@ -63,6 +66,7 @@ final class Game {
     func leave() {
         guns_suspend(engine)
         controls.release()
+        sound?.rest()
     }
 
     /// Puts a photograph in the Pictures folder. An Apple TV has nowhere to put one, and never asks.

@@ -7,6 +7,7 @@
 
 mod prepare;
 
+use guns_app::guns_audio::Place;
 use guns_app::{App, Floor, Outcome, RUNWAY_LAMPS, SKY, Screen, weather};
 use guns_core::{DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
@@ -76,6 +77,9 @@ pub struct Game {
 const FLYING: u32 = 1 << 0;
 const LOST: u32 = 1 << 1;
 const CLASSIC: u32 = 1 << 2;
+const QUIET: u32 = 1 << 3;
+/// The story is on the ground, and wants the sounds of it.
+const GROUND: u32 = 1 << 4;
 
 #[wasm_bindgen]
 impl Game {
@@ -121,11 +125,11 @@ impl Game {
 
     /// Once, before the first picture.
     pub fn rehearse(&mut self) {
-        self.screen.rehearse(&self.app);
+        self.screen.rehearse(&mut self.app);
     }
 
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
-    /// two triggers. Returns [`FLYING`], [`LOST`] and [`CLASSIC`].
+    /// two triggers. Returns [`FLYING`], [`LOST`], [`CLASSIC`], [`QUIET`] and [`GROUND`].
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -155,12 +159,24 @@ impl Game {
             ..Default::default()
         };
         let (outcome, feedback) = self.screen.show(&mut self.app, now, (width, height), &input);
-        Ok(if feedback.keep_awake { FLYING } else { 0 } | if outcome == Outcome::Lost { LOST } else { 0 } | if self.app.wants_classic() { CLASSIC } else { 0 })
+        let bits = [
+            (feedback.keep_awake, FLYING),
+            (outcome == Outcome::Lost, LOST),
+            (self.app.wants_classic(), CLASSIC),
+            (feedback.quiet, QUIET),
+            (self.app.heard().place() != Place::Flight, GROUND),
+        ];
+        Ok(bits.into_iter().filter(|(on, _)| *on).map(|(_, bit)| bit).sum())
     }
 
     /// The page was hidden or lost the keyboard.
     pub fn pause(&mut self) {
         self.app.suspend();
+    }
+
+    /// What there is to hear, for the worklet. Ask after every picture, and after [`Game::pause`].
+    pub fn heard(&self) -> Vec<f32> {
+        self.app.heard().to_array().to_vec()
     }
 
     /// Settings to keep, once after each change.
@@ -221,6 +237,7 @@ impl Game {
             renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery).map_err(failed)?;
             let ground = renderer.land.ground().cloned().ok_or_else(|| failed("the land has no ground"))?;
             self.app.land_arrives(Box::new(ground));
+            self.app.bring_to_life(&self.screen.renderer().land);
             log::info!("the land has arrived");
         }
         Ok(())

@@ -10,7 +10,10 @@ mod camera;
 pub mod career;
 pub mod circuit;
 mod clock;
+pub mod comfort;
 mod demo;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod desk;
 pub mod flight;
 mod hands;
 pub mod help;
@@ -25,10 +28,13 @@ mod safety;
 mod screen;
 pub mod scripted;
 mod settings;
+mod sound;
+pub mod teach;
 pub mod thumb;
 mod timing;
 
 pub use app::{App, Exposing, Feedback, SKY, weather};
+pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS};
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;

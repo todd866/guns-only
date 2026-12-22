@@ -2,6 +2,7 @@
 
 use crate::offscreen::Stage;
 use guns_app::{App, Assets};
+use guns_core::frame::Leg;
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, button};
 use guns_render::Quality;
@@ -47,6 +48,7 @@ fn begin(args: &[String], demo: bool) -> (Stage, App, (u32, u32), &str) {
     let ground = stage.load_all(&assets).expect("files that load");
     println!("loaded in {:.1} s on {}", started.elapsed().as_secs_f64(), stage.device_name());
     let mut app = App::new(Box::new(ground), b"", demo);
+    app.bring_to_life(stage.land());
     stage.clouds(&app.scene().weather);
     app.set_machine(&stage.device_name());
     (stage, app, size, folder)
@@ -65,6 +67,7 @@ pub fn fly(args: &[String]) {
         let t = i as f64 / 60.0;
         app.advance(t, &DeviceInput::default());
         let Some((at, name)) = left.peek() else { break };
+        stage.show_life(&mut app);
         if t < *at && t >= *at - LEAD {
             stage.draw(&app.scene());
         } else if t >= *at {
@@ -74,7 +77,8 @@ pub fn fly(args: &[String]) {
     }
 }
 
-/// Landing practice with a remote and one pull, from the cockpit and then from behind.
+/// A take-off, and then the overhead break to a landing, both by remote: a picture of every leg from the
+/// cockpit and from behind.
 pub fn landing(args: &[String]) {
     let (mut stage, mut app, size, folder) = begin(args, false);
     let mut time = 0.0;
@@ -85,46 +89,59 @@ pub fn landing(args: &[String]) {
         }
     };
     let press = |b: u32| DeviceInput { pressed: b, buttons: b, ..Default::default() };
-    let rest = DeviceInput::default();
-    frames(&mut app, 5, rest);
-    for b in [button::MENU, button::DOWN, button::DOWN, button::CLICK] {
-        frames(&mut app, 1, press(b));
-        frames(&mut app, 20, rest);
-    }
-    for view in ["cockpit", "chase"] {
-        // Metres from the middle of the jet to the place to touch down, then what comes after it.
-        for (name, distance) in [("1-far", 3_600.0), ("2-near", 1_000.0), ("3-flare", 60.0)] {
-            while app.frame().approach.distance > distance {
-                let thumb = pull(&app);
-                frames(&mut app, 1, thumb);
+    frames(&mut app, 5, DeviceInput::default());
+    let (mut leg, mut since) = (Leg::None, 0);
+    let mut taken = 0;
+    for flight in ["1-take-off", "2-overhead"] {
+        // Each press of "begin" moves on to the next place, and closing the menu starts there.
+        for b in [button::MENU, button::DOWN, button::DOWN, button::CLICK, button::MENU] {
+            frames(&mut app, 1, press(b));
+            frames(&mut app, 20, DeviceInput::default());
+        }
+        for _ in 0..240 * 60 {
+            let a = app.frame().approach;
+            let now = if a.flare { Leg::RollOut } else { a.leg };
+            (leg, since) = if now == leg { (leg, since + 1) } else { (now, 0) };
+            let input = match a.leg {
+                Leg::LineUp if since == 90 => DeviceInput { pressed: button::UP, buttons: button::UP, ..slide(0.0) },
+                Leg::Rotate => slide(-0.5),
+                _ if a.flare => slide(-0.7),
+                // The thumb rests on the pad, because where it lands is the middle.
+                _ => slide(0.0),
+            };
+            frames(&mut app, 1, input);
+            // Some way into the leg, when it looks like itself.
+            let look_at = match a.leg {
+                Leg::None => u32::MAX,
+                Leg::RollOut if a.grade.is_some() => since,
+                Leg::Initial | Leg::Downwind | Leg::Base => 500,
+                Leg::Final if a.flare => 30,
+                Leg::Final => 700,
+                Leg::Break => 240,
+                Leg::Away => 150,
+                _ => 60,
+            };
+            if since == look_at {
+                taken += 1;
+                for view in ["cockpit", "chase"] {
+                    for _ in 0..(LEAD * 60.0) as u32 {
+                        frames(&mut app, 1, input);
+                        stage.draw(&app.scene());
+                    }
+                    let what = if a.flare { "Flare".into() } else { format!("{:?}", a.leg) };
+                    keep(&mut stage, &app, size, format!("{folder}/{flight}-{taken:02}-{what}-{view}.png"));
+                    // The thumb stays where it is.
+                    frames(&mut app, 1, DeviceInput { pressed: button::PLAY_PAUSE, buttons: button::PLAY_PAUSE, ..input });
+                }
             }
-            shoot(&mut stage, &mut app, size, format!("{folder}/{view}-{name}.png"), &mut frames);
+            if a.grade.is_some() || flight.starts_with('1') && a.leg == Leg::None && app.frame().player.pos.y > 700.0 {
+                break;
+            }
         }
-        while !app.frame().player.on_ground {
-            let thumb = pull(&app);
-            frames(&mut app, 1, thumb);
-        }
-        shoot(&mut stage, &mut app, size, format!("{folder}/{view}-4-down.png"), &mut frames);
-        while app.frame().approach.grade.is_none() {
-            frames(&mut app, 1, rest);
-        }
-        shoot(&mut stage, &mut app, size, format!("{folder}/{view}-5-graded.png"), &mut frames);
-        frames(&mut app, 1, press(button::CLICK));
-        frames(&mut app, 1, press(button::PLAY_PAUSE));
     }
 }
 
-/// A thumb slid down the pad once the nose has to come up.
-fn pull(app: &App) -> DeviceInput {
-    let y = if app.frame().approach.flare { -0.7 } else { 0.0 };
+/// A thumb slid up or down the pad.
+fn slide(y: f32) -> DeviceInput {
     DeviceInput { touching: 1, touch: [0.0, y], ..Default::default() }
-}
-
-fn shoot(stage: &mut Stage, app: &mut App, size: (u32, u32), file: String, frames: &mut impl FnMut(&mut App, u32, DeviceInput)) {
-    for _ in 0..(LEAD * 60.0) as u32 {
-        let thumb = pull(app);
-        frames(app, 1, thumb);
-        stage.draw(&app.scene());
-    }
-    keep(stage, app, size, file);
 }

@@ -1,0 +1,245 @@
+//! What can be said about the sound without hearing it.
+#![allow(clippy::disallowed_methods)] // the ruler, not the sound
+
+use guns_audio::measure::{Sound, bands, loudness, true_peak, worst_click};
+use guns_audio::{Bank, Cue, Heard, Place, Synth, Wearing};
+use std::sync::{Arc, OnceLock};
+
+fn cruise() -> Heard {
+    let steady = Heard { playing: 1.0, volume: 1.0, alive: 1.0, ahead: -1.0, ..Default::default() };
+    Heard { power: 0.6, q: 26_000.0, mach: 0.62, alpha: 2.0, ..steady }
+}
+fn full() -> Heard {
+    Heard { power: 1.0, burner: 1.0, buffet: 1.0, strain: 1.0, alpha: 25.0, q: 90_000.0, ..cruise() }
+}
+
+/// The real recordings, or none: the first pictures on the web are drawn before they come.
+fn bank() -> Arc<Bank> {
+    static BANK: OnceLock<Arc<Bank>> = OnceLock::new();
+    let open = || {
+        let bank = Bank::default();
+        for pack in ["flight", "ground"] {
+            let path = format!("{}/../../assets/sound/{pack}.gsn", env!("CARGO_MANIFEST_DIR"));
+            bank.open(&std::fs::read(path).unwrap()).unwrap();
+        }
+        Arc::new(bank)
+    };
+    BANK.get_or_init(open).clone()
+}
+
+/// Told once every `step` samples, in seconds.
+fn render(rate: f32, seconds: f32, step: usize, mut story: impl FnMut(f32) -> Heard) -> Sound {
+    let mut synth = Synth::new(rate, bank());
+    let all = (seconds * rate) as usize;
+    let mut sound = [vec![0.0; all], vec![0.0; all]];
+    let [left, right] = &mut sound;
+    for (i, (l, r)) in left.chunks_mut(step).zip(right.chunks_mut(step)).enumerate() {
+        let t = (i * step) as f32 / rate;
+        synth.render(&Heard { clock: t, ..story(t) }, l, r);
+    }
+    sound
+}
+
+fn after(sound: &Sound, rate: f32, seconds: f32) -> Sound {
+    [0, 1].map(|i| sound[i][(seconds * rate) as usize..].to_vec())
+}
+
+fn steady(heard: Heard) -> f64 {
+    loudness(&after(&render(48_000.0, 4.0, 800, |_| heard), 48_000.0, 1.0), 48_000.0)
+}
+
+#[test]
+fn it_makes_no_difference_how_much_is_asked_for_at_a_time() {
+    let whole = render(48_000.0, 0.5, 24_000, |_| cruise());
+    for step in [1, 7, 31, 32, 33, 128, 441, 1_024] {
+        // The clock is the only thing that differs, and it is not heard.
+        assert!(render(48_000.0, 0.5, step, |_| cruise()) == whole, "{step} at a time");
+    }
+}
+
+#[test]
+fn every_number_jumping_at_once_does_not_click() {
+    for rate in [44_100.0, 48_000.0] {
+        for outside in [0.0, 1.0] {
+            let calm = Heard { outside, ..cruise() };
+            let usual = worst_click(&render(rate, 4.0, 128, |_| calm), rate as f64);
+            let jumps = [
+                Heard { outside, ..full() },
+                Heard { power: 0.0, q: 0.0, mach: 0.0, ..calm },
+                Heard { outside: 1.0 - outside, ..calm },
+                Heard { playing: 0.0, ..calm },
+                Heard { volume: 0.0, ..calm },
+                Heard { alive: 0.0, ..calm },
+                Heard { gear: 1.0, gear_moving: 1.0, rolling: 80.0, brake: 1.0, faint: 1.0, ..calm },
+            ];
+            for (i, jump) in jumps.into_iter().enumerate() {
+                // There and back, four times a second.
+                let sound = render(rate, 4.0, 128, |t| if (t * 4.0) as u32 % 2 == 1 { jump } else { calm });
+                let worst = worst_click(&sound, rate as f64);
+                // A burner crackles by itself.
+                let usual = usual.max(worst_click(&render(rate, 4.0, 128, |_| jump), rate as f64));
+                assert!(worst < usual.max(5.0) + 2.0, "{rate} Hz, outside {outside}, jump {i}: {worst:.1}, usually {usual:.1}");
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_can_make_it_clip_or_break() {
+    let mut seed = 77u32;
+    let mut any = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed
+    };
+    for (rate, step) in [(44_100.0, 128), (48_000.0, 512), (96_000.0, 1_000)] {
+        let mut counts = [0.0; Cue::ALL.len()];
+        let sound = render(rate, 20.0, step, |_| {
+            let mut numbers = [0.0; Heard::SIZE];
+            for n in &mut numbers {
+                *n = match any() % 12 {
+                    0 => f32::NAN,
+                    1 => f32::INFINITY,
+                    2 => -1e30,
+                    3 => 1e30,
+                    _ => (any() % 1_000) as f32 / 999.0,
+                };
+            }
+            let mut heard = Heard { playing: 1.0, volume: 1.0, counts, ..Heard::from_array(&numbers) };
+            if any() % 4 == 0 {
+                heard.cue(Cue::ALL[any() as usize % Cue::ALL.len()]);
+                counts = heard.counts;
+            }
+            heard
+        });
+        assert!(sound.iter().flatten().all(|x| x.is_finite()));
+        let peak = true_peak(&sound);
+        assert!((-8.0..-1.0).contains(&peak), "{rate} Hz: {peak}");
+        // And it still sounds the same afterwards as if none of that had happened.
+        assert!(loudness(&after(&sound, rate, 1.0), rate as f64) > -30.0);
+    }
+}
+
+#[test]
+fn a_pause_is_silence_and_its_menu_can_still_be_heard() {
+    let mut heard = cruise();
+    let sound = render(48_000.0, 3.0, 800, |t| {
+        heard.playing = if t < 1.0 { 1.0 } else { 0.0 };
+        if t >= 2.0 && heard.counts[Cue::Move as usize] == 0.0 {
+            heard.cue(Cue::Move);
+        }
+        heard
+    });
+    let at = |t: f32| (t * 48_000.0) as usize;
+    let most = |from: f32, to: f32| sound[0][at(from)..at(to)].iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(most(0.5, 1.0) > 0.02);
+    assert_eq!(most(1.5, 2.0), 0.0);
+    assert!(most(2.0, 2.1) > 0.03);
+    assert_eq!(most(2.5, 3.0), 0.0);
+}
+
+#[test]
+fn switched_off_is_silence() {
+    let sound = render(48_000.0, 1.5, 800, |t| Heard { volume: if t < 0.5 { 1.0 } else { 0.0 }, ..full() });
+    assert!(after(&sound, 48_000.0, 1.2)[0].iter().all(|x| x.abs() < 1e-6));
+}
+
+#[test]
+fn the_parts_of_a_flight_stand_apart() {
+    let slow = Heard { power: 0.25, q: 3_000.0, mach: 0.2, gear: 1.0, ..cruise() };
+    let dry = Heard { power: 1.0, q: 34_000.0, ..cruise() };
+    let burner = Heard { burner: 1.0, ..dry };
+    for outside in [0.0, 1.0] {
+        let [slow, cruise, full, burner] = [slow, cruise(), dry, burner].map(|h| {
+            let mut h = Heard { outside, ..h };
+            h.wear(if outside > 0.5 { Wearing::Nothing } else { Wearing::Helmet });
+            steady(h)
+        });
+        assert!(cruise > slow + 4.0 && full > cruise + 1.5 && burner > full + 2.0, "{slow:.1} {cruise:.1} {full:.1} {burner:.1}");
+        assert!((-24.0..-18.0).contains(&burner), "{burner:.1}");
+    }
+}
+
+/// The same flight, whatever the machine's sample rate.
+#[test]
+fn it_is_as_loud_at_any_sample_rate() {
+    for outside in [0.0, 1.0] {
+        let heard = Heard { outside, ..cruise() };
+        let at = |rate: f32| loudness(&after(&render(rate, 5.0, 512, |_| heard), rate, 1.0), rate as f64);
+        let usual = at(48_000.0);
+        for rate in [44_100.0, 96_000.0] {
+            assert!((at(rate) - usual).abs() < 1.0, "{rate}: {:.1}, {usual:.1}", at(rate));
+        }
+    }
+}
+
+/// Under a helmet the top is gone; outside it is not.
+#[test]
+fn the_cockpit_is_muffled() {
+    let tilt = |outside: f32| {
+        let b =
+            bands(&after(&render(48_000.0, 4.0, 800, |_| Heard { outside, power: 1.0, ..cruise() }), 48_000.0, 1.0), 48_000.0);
+        b[4] - b[7]
+    };
+    assert!(tilt(0.0) > tilt(1.0) + 6.0, "{:.1} {:.1}", tilt(0.0), tilt(1.0));
+}
+
+#[test]
+fn cues_from_a_time_nobody_was_listening_are_dropped() {
+    let tick = |gap: f32| {
+        let mut synth = Synth::new(48_000.0, bank());
+        let (mut left, mut right) = (vec![0.0; 4_800], vec![0.0; 4_800]);
+        let mut heard = Heard { volume: 1.0, ..Default::default() };
+        synth.render(&heard, &mut left, &mut right);
+        heard.cue(Cue::Choose);
+        heard.clock = gap;
+        synth.render(&heard, &mut left, &mut right);
+        left.iter().any(|x| *x != 0.0)
+    };
+    assert!(tick(0.1) && !tick(5.0));
+}
+
+fn at(place: Place, wearing: Wearing) -> Heard {
+    let mut h = Heard { playing: 1.0, volume: 1.0, alive: 1.0, stopped: 1.0, ..Default::default() };
+    h.set_place(place);
+    h.wear(wearing);
+    h
+}
+
+/// Each thing on the head takes more away, and most of it from the top.
+#[test]
+fn the_world_goes_away_as_more_is_put_on() {
+    let hear = |wearing| after(&render(48_000.0, 6.0, 800, |_| at(Place::FlightLine, wearing)), 48_000.0, 2.0);
+    let [bare, plugs, both] = [Wearing::Nothing, Wearing::Plugs, Wearing::HelmetOverPlugs].map(hear);
+    let loud = |s: &Sound| loudness(s, 48_000.0);
+    assert!(
+        loud(&bare) > loud(&plugs) + 9.0 && loud(&bare) > loud(&both) + 12.0,
+        "{:.1} {:.1} {:.1}",
+        loud(&bare),
+        loud(&plugs),
+        loud(&both)
+    );
+    let tilt = |s: &Sound| bands(s, 48_000.0)[3] - bands(s, 48_000.0)[7];
+    assert!(tilt(&both) > tilt(&bare) + 10.0, "{:.1} {:.1}", tilt(&both), tilt(&bare));
+}
+
+/// The canopy comes down on a running flight line, and then it is quiet.
+#[test]
+fn a_sealed_canopy_shuts_the_world_out() {
+    let story = |t: f32| Heard { stopped: 0.0, open: if t < 3.0 { 1.0 } else { 0.0 }, ..at(Place::InTheJet, Wearing::Helmet) };
+    let sound = render(48_000.0, 9.0, 800, story);
+    let part = |a: f32, b: f32| [0, 1].map(|i| sound[i][(a * 48_000.0) as usize..(b * 48_000.0) as usize].to_vec());
+    let (open, shut) = (loudness(&part(1.0, 3.0), 48_000.0), loudness(&part(6.0, 9.0), 48_000.0));
+    assert!(open > shut + 7.0, "{open:.1} {shut:.1}");
+    assert!(shut > -50.0, "but not silent: {shut:.1}");
+}
+
+#[test]
+fn a_story_can_be_told_before_the_recordings_have_come() {
+    let mut synth = Synth::new(48_000.0, Arc::default());
+    let (mut left, mut right) = (vec![0.0; 48_000], vec![0.0; 48_000]);
+    synth.render(&cruise(), &mut left, &mut right);
+    let level = loudness(&[left[24_000..].to_vec(), right[24_000..].to_vec()], 48_000.0);
+    assert!((-50.0..-20.0).contains(&level), "{level}");
+}

@@ -1,0 +1,270 @@
+//! Small models built from sums when the game starts, so that they cost nothing to download. Metres;
+//! x right, y up, z forward.
+
+/// Keep in step with life.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Corner {
+    pub at: [f32; 3],
+    /// And in the fourth place what it is made of.
+    pub normal: [i8; 4],
+    /// Square root of linear light, then openness to the sky.
+    pub color: [u8; 4],
+    /// The joint it turns about: see [`Joint`].
+    pub pivot: [f32; 3],
+    /// What moves it, how far it takes the body's own colour, where in the step it is, and how much it moves.
+    pub joint: [u8; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(i8)]
+pub enum Stuff {
+    /// Shines a little.
+    Paint = 0,
+    Dull = 1,
+    Glass = 2,
+    /// Lamps at the front and at the back.
+    Lamp = 3,
+    TailLamp = 4,
+    /// Thin, and lets some light through.
+    Feather = 5,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Joint {
+    Fixed,
+    /// A wing from the shoulder, at this distance out and height.
+    Wing { out: f32, up: f32 },
+    /// The outer part, which turns about the elbow as well.
+    Tip { out: f32, up: f32, elbow: f32 },
+    /// A leg that swings from the hip, this share of a stride behind the first.
+    Leg { hip: [f32; 3], late: f32 },
+    /// A head and neck that go down from the shoulders.
+    Head { from: [f32; 3] },
+    /// An arm from the shoulder, the right one or the left.
+    Arm { from: [f32; 3], right: bool },
+    /// Washing, below its line.
+    Cloth { line: f32 },
+    /// Turns all the time about the way ahead.
+    Propeller { hub: [f32; 3] },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Ink {
+    pub color: [f32; 3],
+    pub stuff: Stuff,
+    /// Share of the body's own colour, which `color` then darkens or lightens.
+    pub own: f32,
+    pub open: f32,
+}
+
+pub const fn ink(color: [f32; 3], stuff: Stuff) -> Ink {
+    Ink { color, stuff, own: 0.0, open: 1.0 }
+}
+pub const fn own(shade: f32, stuff: Stuff) -> Ink {
+    Ink { color: [shade; 3], stuff, own: 1.0, open: 1.0 }
+}
+
+impl Ink {
+    pub const fn open(self, open: f32) -> Ink {
+        Ink { open, ..self }
+    }
+}
+
+type P = [f32; 3];
+
+#[derive(Default)]
+pub struct Solid {
+    pub corners: Vec<Corner>,
+    pub indices: Vec<u32>,
+    /// Added to every place.
+    pub shift: P,
+    /// What moves the faces, blocks and tubes that follow.
+    pub joint: Option<Joint>,
+}
+
+fn sub(a: P, b: P) -> P {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn cross(a: P, b: P) -> P {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+fn unit(a: P) -> P {
+    let long = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt().max(1e-9);
+    a.map(|v| v / long)
+}
+
+impl Solid {
+    pub fn at(shift: P) -> Solid {
+        Solid { shift, ..Default::default() }
+    }
+
+    fn corner(&mut self, at: P, normal: P, ink: &Ink, joint: Joint) -> u32 {
+        let s = self.shift;
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let n = normal.map(|v| (v * 127.0) as i8);
+        let joint = if joint == Joint::Fixed { self.joint.unwrap_or(joint) } else { joint };
+        let moved = |p: P| [p[0] + s[0], p[1] + s[1], p[2] + s[2]];
+        let mut late = 0;
+        let (pivot, kind) = match joint {
+            Joint::Fixed => ([0.0; 3], 0),
+            Joint::Leg { hip, late: share } => {
+                late = byte(share);
+                (moved(hip), 3)
+            }
+            Joint::Head { from } => (moved(from), 4),
+            Joint::Arm { from, right } => (moved(from), if right { 5 } else { 6 }),
+            Joint::Cloth { line } => ([0.0, line + s[1], 0.0], 7),
+            Joint::Propeller { hub } => (moved(hub), 8),
+            Joint::Wing { out, up } => ([out, up + s[1], 0.0], 1),
+            Joint::Tip { out, up, elbow } => ([out, up + s[1], elbow], 2),
+        };
+        self.corners.push(Corner {
+            at: [at[0] + s[0], at[1] + s[1], at[2] + s[2]],
+            normal: [n[0], n[1], n[2], ink.stuff as i8],
+            color: [byte(ink.color[0].sqrt()), byte(ink.color[1].sqrt()), byte(ink.color[2].sqrt()), byte(ink.open)],
+            pivot,
+            joint: [kind, byte(ink.own), late, 255],
+        });
+        self.corners.len() as u32 - 1
+    }
+
+    /// A flat face. The normal is turned to point away from `inside`.
+    pub fn face(&mut self, points: &[P], inside: P, ink: &Ink) {
+        let mut n = [0.0; 3];
+        for (a, b) in points.iter().zip(points.iter().cycle().skip(1)) {
+            // Summed round the edge, because the points need not lie quite level.
+            let part = cross(sub(*a, points[0]), sub(*b, points[0]));
+            n = core::array::from_fn(|k| n[k] + part[k]);
+        }
+        let mut n = unit(n);
+        let out = sub(points[0], inside);
+        if n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0.0 {
+            n = n.map(|v| -v);
+        }
+        let first = self.corners.len() as u32;
+        for p in points {
+            self.corner(*p, n, ink, Joint::Fixed);
+        }
+        for k in 1..points.len() as u32 - 1 {
+            self.indices.extend([first, first + k, first + k + 1]);
+        }
+    }
+
+    pub fn block(&mut self, low: P, high: P, ink: &Ink) {
+        let middle: P = core::array::from_fn(|k| (low[k] + high[k]) * 0.5);
+        let c = |i: usize| -> P { core::array::from_fn(|k| if i >> k & 1 == 0 { low[k] } else { high[k] }) };
+        // Nobody looks up from the road.
+        for f in [[1, 3, 7, 5], [0, 2, 6, 4], [2, 3, 7, 6], [4, 5, 7, 6], [0, 1, 3, 2]] {
+            self.face(&f.map(c), middle, ink);
+        }
+    }
+
+    /// A shape seen from the side, `[z, y, half width]` at each point, stretched across. The last side,
+    /// back to the first point, is left open.
+    pub fn slab(&mut self, side: &[[f32; 3]], top: &Ink, sides: &Ink) {
+        let n = side.len() as f32;
+        let inside = [0.0, side.iter().map(|p| p[1]).sum::<f32>() / n, side.iter().map(|p| p[0]).sum::<f32>() / n];
+        for w in side.windows(2) {
+            let [[z0, y0, w0], [z1, y1, w1]] = [w[0], w[1]];
+            self.face(&[[-w0, y0, z0], [w0, y0, z0], [w1, y1, z1], [-w1, y1, z1]], inside, top);
+        }
+        for hand in [-1.0, 1.0] {
+            let points: Vec<P> = side.iter().map(|p| [p[2] * hand, p[1], p[0]]).collect();
+            self.face(&points, inside, sides);
+        }
+    }
+
+    pub fn wheels(&mut self, axles: &[f32], radius: f32, half_track: f32, wide: f32, sides: u32) {
+        const TYRE: Ink = ink([0.022, 0.021, 0.020], Stuff::Dull);
+        const HUB: Ink = ink([0.22, 0.22, 0.22], Stuff::Paint);
+        for z in axles {
+            for hand in [-1.0, 1.0] {
+                let (inner, outer) = ((half_track - wide) * hand, half_track * hand);
+                let rim = |k: u32, r: f32, x: f32| {
+                    let (s, c) = (k as f32 / sides as f32 * core::f32::consts::TAU).sin_cos();
+                    [x, radius + c * r, z + s * r]
+                };
+                for k in 0..sides {
+                    self.face(&[rim(k, radius, inner), rim(k + 1, radius, inner), rim(k + 1, radius, outer), rim(k, radius, outer)], [inner, radius, *z], &TYRE.open(0.5));
+                }
+                let disc = |r: f32, x: f32| (0..sides).map(|k| rim(k, r, x)).collect::<Vec<P>>();
+                self.face(&disc(radius, outer), [inner, radius, *z], &TYRE.open(0.8));
+                if sides > 6 {
+                    self.face(&disc(radius * 0.55, outer + 0.012 * hand), [inner, radius, *z], &HUB);
+                }
+            }
+        }
+    }
+
+    /// Rings of `sides` points one behind the other: `[z, y, half width, half height]`, back to front.
+    /// Smooth, and closed at both ends.
+    pub fn tube(&mut self, rings: &[[f32; 4]], sides: u32, paint: impl Fn(f32, f32) -> Ink) {
+        let first = self.corners.len() as u32;
+        for (i, [z, y, w, h]) in rings.iter().enumerate() {
+            let (a, b) = (rings[i.saturating_sub(1)], rings[(i + 1).min(rings.len() - 1)]);
+            // How fast it widens, for the way its skin faces.
+            let slope = ((b[2] + b[3]) - (a[2] + a[3])) * 0.5 / (b[0] - a[0]).abs().max(1e-3);
+            for k in 0..sides {
+                let (s, c) = ((k as f32 + 0.5) / sides as f32 * core::f32::consts::TAU).sin_cos();
+                let n = unit([s / w.max(0.01) * h.max(0.01), c, -slope * (b[0] - a[0]).signum()]);
+                self.corner([s * w, y + c * h, *z], n, &paint(i as f32 / (rings.len() - 1) as f32, c), Joint::Fixed);
+            }
+        }
+        for i in 0..rings.len() as u32 - 1 {
+            for k in 0..sides {
+                let (a, b) = (first + i * sides + k, first + i * sides + (k + 1) % sides);
+                self.indices.extend([a, b, a + sides, b, b + sides, a + sides]);
+            }
+        }
+        for end in [first, first + (rings.len() as u32 - 1) * sides] {
+            for k in 1..sides - 1 {
+                self.indices.extend([end, end + k, end + k + 1]);
+            }
+        }
+    }
+
+    /// Both wings. `lines` run from the shoulder out: `[x, z in front, z behind]`; the elbow is the one
+    /// numbered `elbow`.
+    pub fn wings(&mut self, up: f32, lines: &[[f32; 3]], elbow: usize, paint: impl Fn(f32, bool) -> Ink) {
+        let (out, bend) = (lines[0][0], lines[elbow][0]);
+        for hand in [-1.0f32, 1.0] {
+            let first = self.corners.len() as u32;
+            for (i, [x, front, behind]) in lines.iter().enumerate() {
+                let joint = if i <= elbow { Joint::Wing { out, up } } else { Joint::Tip { out, up, elbow: bend } };
+                let share = i as f32 / (lines.len() - 1) as f32;
+                // The front edge is thick and the wing falls away behind it.
+                self.corner([x * hand, up, *front], [0.0, 0.95, 0.31], &paint(share, true), joint);
+                self.corner([x * hand, up - 0.02 * (front - behind), *behind], [0.0, 0.99, -0.12], &paint(share, false), joint);
+            }
+            for i in 0..lines.len() as u32 - 1 {
+                let a = first + i * 2;
+                self.indices.extend([a, a + 1, a + 2, a + 1, a + 3, a + 2]);
+            }
+        }
+    }
+
+    /// Everything from here on moves like this, until told otherwise.
+    pub fn moves(&mut self, joint: Joint) {
+        self.joint = Some(joint).filter(|j| *j != Joint::Fixed);
+    }
+
+    /// A limb with a square section, from one place to another: half widths at its two ends.
+    pub fn limb(&mut self, from: P, to: P, half: [f32; 2], ink: &Ink) {
+        let along = unit(sub(to, from));
+        let u = unit(cross(along, if along[0].abs() < 0.8 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] }));
+        let v = cross(along, u);
+        let ring = |p: P, r: f32| [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].map(|(a, b): (f32, f32)| core::array::from_fn(|k| p[k] + (u[k] * a + v[k] * b) * r));
+        let (a, b): ([P; 4], [P; 4]) = (ring(from, half[0]), ring(to, half[1]));
+        let middle: P = core::array::from_fn(|k| (from[k] + to[k]) * 0.5);
+        for k in 0..4 {
+            self.face(&[a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k]], middle, ink);
+        }
+        self.face(&b, from, ink);
+    }
+
+    /// One thin flat piece, seen from both sides.
+    pub fn sheet(&mut self, points: &[P], ink: &Ink) {
+        self.face(points, [points[0][0], points[0][1] - 1.0, points[0][2]], ink);
+    }
+}

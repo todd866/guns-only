@@ -2,10 +2,13 @@
 
 pub mod abi;
 mod logging;
+mod sound;
 mod surface;
 
+use guns_app::guns_audio::{Bank, Board};
 use guns_app::{App, Assets, Outcome, Screen};
 use guns_render::Quality;
+use std::sync::Arc;
 
 pub struct Engine {
     app: App,
@@ -14,6 +17,9 @@ pub struct Engine {
     saved: String,
     /// A photograph on its way to wherever the app keeps them.
     picture: Option<Vec<u8>>,
+    /// What there is to hear, for the audio thread.
+    board: Arc<Board>,
+    bank: Arc<Bank>,
 }
 
 /// # Safety
@@ -58,14 +64,32 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     }
     // SAFETY: promised by the caller.
     let folder = unsafe { std::ffi::CStr::from_ptr(config.assets) }.to_str().map_err(|e| e.to_string())?;
+    let bank = open_sounds(folder);
     let ground = screen.load(&Assets::read(folder.as_ref())?)?;
     let mut app = App::new(Box::new(ground), saved, config.flags & abi::start::DEMO != 0);
     app.set_machine(&screen.machine());
     if config.flags & abi::start::PICTURES != 0 {
         app.offer_saving();
     }
-    screen.rehearse(&app);
-    Ok(Engine { app, screen, saved: String::new(), picture: None })
+    app.bring_to_life(&screen.renderer().land);
+    screen.rehearse(&mut app);
+    Ok(Engine { app, screen, saved: String::new(), picture: None, board: Arc::default(), bank })
+}
+
+/// The real recordings, opened behind the first pictures. Without them there is still what is made on the spot.
+fn open_sounds(folder: &str) -> Arc<Bank> {
+    let bank = Arc::<Bank>::default();
+    let (filling, folder) = (bank.clone(), std::path::Path::new(folder).join("sound"));
+    std::thread::spawn(move || {
+        for pack in ["flight.gsn", "ground.gsn"] {
+            let opened = std::fs::read(folder.join(pack)).map_err(|e| e.to_string()).and_then(|bytes| filling.open(&bytes));
+            match opened {
+                Ok(()) => log::info!("sound: {pack} is open"),
+                Err(why) => log::error!("sound: {pack}: {why}"),
+            }
+        }
+    });
+    bank
 }
 
 /// # Safety
@@ -87,6 +111,7 @@ pub unsafe extern "C" fn guns_frame(engine: *mut Engine, frame: *const abi::Fram
         return -1;
     };
     let (outcome, wanted) = engine.screen.show(&mut engine.app, frame.shown_at, (frame.width, frame.height), &frame.input);
+    engine.board.write(&engine.app.heard());
     let mut flags = 0;
     if let Some(saved) = engine.app.unsaved() {
         engine.saved = saved;
@@ -100,6 +125,7 @@ pub unsafe extern "C" fn guns_frame(engine: *mut Engine, frame: *const abi::Fram
         (wanted.system_back, abi::feedback::SYSTEM_BACK),
         (wanted.keep_awake, abi::feedback::KEEP_AWAKE),
         (wanted.timing, abi::feedback::TIMING),
+        (wanted.quiet, abi::feedback::QUIET),
     ] {
         flags |= if on { flag } else { 0 };
     }
@@ -118,7 +144,8 @@ pub unsafe extern "C" fn guns_suspend(engine: *mut Engine) {
     // SAFETY: promised by the caller.
     if let Some(engine) = unsafe { engine.as_mut() } {
         engine.app.suspend();
-        engine.screen.redraw(&engine.app);
+        engine.board.write(&engine.app.heard());
+        engine.screen.redraw(&mut engine.app);
         engine.screen.finish();
         log::info!("suspended");
     }

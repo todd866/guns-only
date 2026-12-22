@@ -3,9 +3,9 @@
 //!
 //! The take-off speeds are those on the line-up card printed in the US Air Force's report on an F-22 that
 //! settled back onto the runway at Fallon in 2018: rotate at 136 knots, fly at 163, on full dry power. The
-//! overhead break is the ordinary one for a fighter: 1,500 feet and 300 knots at initial, a level 3 G turn
-//! over the runway, wheels below 250 knots, and a descending turn to final from where the runway lies 45
-//! degrees behind the shoulder.
+//! overhead break is the one in the F-22's operating rules: initial at 300 knots, a level turn over the
+//! touchdown point, 200 to 250 knots downwind, wheels down before base, and wings level a mile out at 250
+//! feet. Which side it is flown on, and how high, belongs to the runway.
 //!
 //! Nothing here touches the jet. It says what to do; hands, or the pilot who helps a single thumb, do it.
 
@@ -13,17 +13,17 @@ use crate::runway::{self, AIM, Runway};
 use guns_core::V3;
 use guns_core::frame::{ApproachFrame, Leg};
 use guns_core::math::{G0, PI, TAU, atan2, cos, remainder, sin, tan};
-use guns_core::units::{FT, KT, NM, deg};
+use guns_core::units::{KT, NM, deg};
 use guns_flight::{Jet, Power, Stick, f22};
 
-/// Height of the circuit above the runway.
-pub const CIRCUIT: f64 = 1_500.0 * FT;
 pub const INITIAL_SPEED: f64 = 300.0 * KT;
 pub const INITIAL_FROM: f64 = 3.0 * NM;
 /// Metres past the threshold where the break begins.
 const BREAK_AT: f64 = 400.0;
 const BREAK_BANK: f64 = 72.0;
 const DOWNWIND_SPEED: f64 = 200.0 * KT;
+/// How far to the side the way home passes the runway: two turns' radius.
+const HOME_ASIDE: f64 = 4_000.0;
 /// How far to the side the downwind leg is flown.
 const ASIDE: f64 = 1_900.0;
 /// The wheels may not travel faster than this. The F-22's own limit is not public.
@@ -124,28 +124,32 @@ impl Circuit {
             Leg::None | Leg::LineUp | Leg::Roll | Leg::Rotate | Leg::RollOut => return None,
             Leg::Away => Guide { bank: toward(runway.heading, 20.0), climb: deg(CLIMB_OUT), speed: INITIAL_SPEED },
             Leg::Home => {
-                // First to a place well outside initial, then in along the runway's own line.
-                let outside = at.along < -INITIAL_FROM - 1_500.0;
-                let track = if outside {
-                    onto(runway.heading, at.cross)
+                // Out past the start of the circuit, well to one side, and then one turn onto the runway's line.
+                let off = runway.off_heading(heading);
+                let outside = at.along < -INITIAL_FROM - 3_500.0;
+                let closing = at.cross * sin(off) < 0.0;
+                let bank = if !outside && (at.cross.abs() > 600.0 || off.abs() > deg(40.0) || at.along > -INITIAL_FROM) {
+                    let aside = if at.cross < 0.0 { -HOME_ASIDE } else { HOME_ASIDE };
+                    toward((runway.point(-INITIAL_FROM - 6_000.0, aside) - jet.pos).heading(), 60.0)
+                } else if closing && off.abs() > deg(15.0) {
+                    let radius = at.cross.abs() / (1.0 - cos(off));
+                    let bank = atan2(speed_now * speed_now, G0 * radius);
+                    if bank > deg(38.0) { -off.signum() * bank.min(deg(60.0)) } else { 0.0 }
                 } else {
-                    let aside = if at.cross < 0.0 { -2_500.0 } else { 2_500.0 };
-                    (runway.point(-INITIAL_FROM - 5_000.0, aside) - jet.pos).heading()
+                    toward(onto(runway.heading, at.cross), 45.0)
                 };
-                Guide {
-                    bank: toward(track, 60.0),
-                    climb: level_at(CIRCUIT),
-                    speed: if outside { INITIAL_SPEED } else { 350.0 * KT },
-                }
+                Guide { bank, climb: level_at(runway.circuit), speed: if outside { INITIAL_SPEED } else { 350.0 * KT } }
             }
-            Leg::Initial => {
-                Guide { bank: toward(onto(runway.heading, at.cross), 30.0), climb: level_at(CIRCUIT), speed: INITIAL_SPEED }
-            }
+            Leg::Initial => Guide {
+                bank: toward(onto(runway.heading, at.cross), 30.0),
+                climb: level_at(runway.circuit),
+                speed: INITIAL_SPEED,
+            },
             Leg::Break => {
                 // About 3 G to begin with, eased as the speed comes off, so that the turn ends the right
                 // distance from the runway.
                 let bank = atan2(speed_now * speed_now, G0 * 0.5 * ASIDE).min(deg(BREAK_BANK));
-                Guide { bank: side * bank, climb: level_at(CIRCUIT), speed: DOWNWIND_SPEED }
+                Guide { bank: side * bank, climb: level_at(runway.circuit), speed: DOWNWIND_SPEED }
             }
             Leg::Downwind => {
                 let back = runway.heading + PI;
@@ -153,7 +157,7 @@ impl Circuit {
                 let track = onto(back, side * ASIDE - at.cross);
                 let slow = DOWNWIND_SPEED.min(1.35 * jet.approach_speed());
                 let speed = if jet.gear.down { slow } else { DOWNWIND_SPEED };
-                Guide { bank: toward(track, 45.0), climb: level_at(CIRCUIT), speed }
+                Guide { bank: toward(track, 45.0), climb: level_at(runway.circuit), speed }
             }
             // Gone through the runway's line: turn back to it.
             Leg::Base if at.cross * side < 0.0 && runway.off_heading(heading).abs() < deg(120.0) => Guide {

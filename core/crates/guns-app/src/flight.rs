@@ -103,10 +103,10 @@ impl Flight {
         flight
     }
 
-    /// Three miles out at 1,500 feet and 300 knots, along the runway's line, for the overhead break.
+    /// Three miles out at the height of the circuit and 300 knots, along the runway's line, for the overhead break.
     pub fn on_initial(law: Handling, runway: &Runway) -> Flight {
         let mut pos = runway.point(-circuit::INITIAL_FROM, OFF_LINE);
-        pos.y = runway.threshold.y + circuit::CIRCUIT;
+        pos.y = runway.threshold.y + runway.circuit;
         let mut flight = Flight::begin(law, pos, V3::from_heading(runway.heading, 0.0), circuit::INITIAL_SPEED);
         flight.circuit.leg = Leg::Initial;
         flight
@@ -114,9 +114,9 @@ impl Flight {
 
     /// Coming straight in to land, wheels down, a little off the line.
     pub fn on_final(law: Handling, runway: &Runway) -> Flight {
-        let slope = V3::from_heading(runway.heading, deg(-3.0));
+        let slope = V3::from_heading(runway.heading, -deg(runway::GLIDE));
         let mut pos = runway.point(runway::AIM - FINAL, OFF_LINE);
-        pos.y = runway.threshold.y + FINAL * math::tan(deg(3.0)) + OFF_PATH;
+        pos.y = runway.threshold.y + FINAL * math::tan(deg(runway::GLIDE)) + OFF_PATH;
         let mut flight = Flight::begin(law, pos, slope, 70.0);
         let speed = flight.jet.approach_speed();
         flight = Flight::begin(law, pos, slope, speed);
@@ -206,7 +206,7 @@ impl Flight {
         // circuit the avoidance keeps watch: it leaves a proper approach alone, and catches one that is not.
         let at_the_runway = match self.circuit.leg {
             Leg::Away => self.jet.pos.y - land.height(self.jet.pos.x, self.jet.pos.z) < 40.0,
-            Leg::Final => self.approach.distance < 800.0 && self.approach.lateral.abs() < 80.0,
+            Leg::Final => self.runway.is_some_and(|r| runway::landing(&self.jet, &r)),
             _ => false,
         };
         self.safety.watch(&self.jet, land, stick.override_limit || at_the_runway);
@@ -227,6 +227,10 @@ impl Flight {
             self.jet.law = Handling::Corrected;
         }
         self.command = self.pilot.command(&stick, &self.jet);
+        // Nobody uses the afterburner in the circuit, and power looked after by the jet does not either.
+        if !is && self.circuit.leg != Leg::None && matches!(stick.power, Power::Speed(_)) {
+            self.command.lever = self.command.lever.min(1.0);
+        }
         self.jet.step(&self.command, steady_wind);
         self.jet.law = law;
         self.meet_the_ground(land);
@@ -279,7 +283,8 @@ impl Flight {
             // On the ground a thumb steers, and holds the nose up by sliding down the pad as in flight. After a
             // landing the jet holds it up by itself for as long as that slows it.
             Intent::Thumb(t) if self.rollout.is_some() => {
-                let slowing = self.circuit.leg == Leg::RollOut && self.runway.is_some_and(|r| circuit::aerobrake(self.jet.cas(), &r, self.jet.pos));
+                let slowing = self.circuit.leg == Leg::RollOut
+                    && self.runway.is_some_and(|r| circuit::aerobrake(self.jet.cas(), &r, self.jet.pos));
                 Stick {
                     yaw: if t.touching { t.x } else { 0.0 },
                     pitch: if slowing {

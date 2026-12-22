@@ -7,6 +7,9 @@ use guns_core::{Device, DeviceInput, key};
 use guns_render::guns_world::{Ground, Pack};
 use std::sync::{Arc, OnceLock};
 
+/// Somebody who has had the first flight.
+const SEEN: &[u8] = b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase";
+
 fn ground() -> Arc<Ground> {
     static GROUND: OnceLock<Arc<Ground>> = OnceLock::new();
     GROUND
@@ -22,7 +25,7 @@ fn every_kind_of_player_finishes_on_every_device_and_better_ones_do_better() {
     for device in [Device::Keyboard, Device::Pad, Device::Remote] {
         let mut scores = Vec::new();
         for skill in Skill::ALL {
-            let mut app = App::new(Box::new(ground()), b"", false);
+            let mut app = App::new(Box::new(ground()), SEEN, false);
             let mut lowest = f64::MAX;
             let mut caught = 0;
             let done = fly(&mut app, &mut Player::new(device, skill), 6.0, |a| {
@@ -76,7 +79,7 @@ impl Hands {
 
 #[test]
 fn it_opens_in_the_mission_and_waits_for_somebody() {
-    let mut app = App::new(Box::new(ground()), b"", false);
+    let mut app = App::new(Box::new(ground()), SEEN, false);
     (0..60 * 20).for_each(|i| _ = app.advance(1.0 + f64::from(i) / 60.0, &DeviceInput::default()));
     assert_eq!((app.page(), app.run().unwrap().age), (Page::Flying, 0.0));
     let begin = app.run().unwrap().mission.start.at;
@@ -87,7 +90,7 @@ fn it_opens_in_the_mission_and_waits_for_somebody() {
 
 #[test]
 fn a_photograph_leads_on_to_the_next_pass_or_the_same_one_in_under_a_second() {
-    let mut p = Hands::new(b"");
+    let mut p = Hands::new(SEEN);
     p.frames(5, 0);
     p.until_viewing();
     assert_eq!(p.app.run().unwrap().photos.len(), 1);
@@ -112,7 +115,7 @@ fn a_photograph_leads_on_to_the_next_pass_or_the_same_one_in_under_a_second() {
 
 #[test]
 fn what_was_done_is_there_next_time_and_the_album_opens() {
-    let mut app = App::new(Box::new(ground()), b"", false);
+    let mut app = App::new(Box::new(ground()), SEEN, false);
     assert!(fly(&mut app, &mut Player::new(Device::Pad, Skill::Expert), 6.0, |_| {}));
     let saved = app.unsaved().expect("something to keep");
     assert!(saved.len() < 60_000, "{} bytes, and the Mac's shell has room for 65,536", saved.len());
@@ -135,7 +138,7 @@ fn what_was_done_is_there_next_time_and_the_album_opens() {
 #[test]
 fn the_same_hands_give_the_same_photographs() {
     let once = || {
-        let mut app = App::new(Box::new(ground()), b"", false);
+        let mut app = App::new(Box::new(ground()), SEEN, false);
         fly(&mut app, &mut Player::new(Device::Remote, Skill::Regular), 6.0, |_| {});
         app.run().unwrap().photos.iter().map(|p| p.snap).collect::<Vec<_>>()
     };
@@ -147,7 +150,7 @@ fn the_same_hands_give_the_same_photographs() {
 fn every_page_fits_every_window() {
     let sizes = [(1024, 642), (1920, 1080), (3840, 2160), (2560, 1664), (900, 560), (1280, 960)];
     for device in [Device::Keyboard, Device::Pad, Device::Remote] {
-        let mut app = App::new(Box::new(ground()), b"", false);
+        let mut app = App::new(Box::new(ground()), SEEN, false);
         app.offer_saving();
         let mut count = 0;
         let mut check = |app: &App| {

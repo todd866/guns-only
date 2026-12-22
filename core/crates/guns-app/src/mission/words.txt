@@ -52,8 +52,8 @@ none | I was pouring tea.
 none again | That's the scenic side of the hill. You were on the other one.
 none again once | Colin got it. From the wrong ridge. With his eyes shut. Colin.
 none | Hedge, pin sharp. There's a sheep in it.
-belly | Belly. I know what the bottom looks like, love.
-belly again | Belly. Again. I know what the bottom looks like, love.
+belly | That's the underneath. I've got a drawer of those.
+belly again | Underneath again. It hasn't changed.
 part !tail | There's a lovely bit of wing here if anyone's collecting wings.
 part tail | The back third of a very expensive aeroplane.
 close | You were quieter than I expected, and then you weren't.

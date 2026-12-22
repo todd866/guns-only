@@ -20,6 +20,7 @@ pub mod head;
 pub mod jets;
 pub mod land;
 mod lettering;
+pub mod life;
 pub mod models;
 pub mod overlay;
 mod table;
@@ -31,6 +32,7 @@ pub use darkroom::Darkroom;
 pub use cloud_field::{CloudField, Grid};
 pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
+pub use guns_life;
 pub use guns_world;
 pub use overlay::{Overlay, OverlayPass};
 pub use upscale::Upscale;
@@ -44,6 +46,7 @@ use clouds::Clouds;
 use finish::Finish;
 use jets::Jets;
 use land::{Hills, Land};
+use life::Life;
 use upscale::Upscaling;
 use wiring::{Slot, seen};
 use gpu::{DEPTH_CLEAR, DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
@@ -133,6 +136,7 @@ pub struct Renderer {
     targets: Targets,
     pub land: Land,
     pub jets: Jets,
+    pub life: Life,
     upscaling: Option<Upscaling>,
 }
 
@@ -189,8 +193,12 @@ impl Renderer {
             Some((behind_everything(), gpu.quality.samples)),
         );
         let upscaling = gpu.quality.upscaler.then(|| Upscaling::new(&gpu, &frame_layout, targets.for_upscaling()));
+        let mut life = Life::new(&gpu, &frame_layout);
+        if let Some(up) = &upscaling {
+            life.follow(&gpu, &frame_layout, &up.before);
+        }
         let finish = Finish::new(&gpu, format, &frame_layout, &finish_inputs(&uniforms, &targets, &upscaling));
-        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, finish, targets, land, jets, upscaling }
+        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, finish, targets, land, jets, life, upscaling }
     }
 
     /// Size the scene is drawn at, before it is enlarged.
@@ -265,6 +273,8 @@ impl Renderer {
         let mut u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
         (u.plume, u.plume_look) = self.jets.plume(scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        self.land.wash.clear();
+        self.land.wash.extend_from_slice(self.life.wash());
         self.land.prepare(&self.gpu, &mut encoder, &scene.camera, &scene.light, t.scene);
         self.air.prepare(&self.gpu, &mut encoder, &u, &scene.weather);
         let layer = self.clouds.prepare(&self.gpu, &mut encoder, &u, scene);
@@ -275,6 +285,7 @@ impl Renderer {
         }
         self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
         self.jets.prepare(&self.gpu, scene, t.scene, u.view_proj);
+        self.life.prepare(&self.gpu, scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
         self.clouds.draw(&mut encoder, &self.frame_groups[1 - layer], layer);
         self.jets.before_scene(&mut encoder, &self.frame_groups[layer]);
         {
@@ -298,15 +309,17 @@ impl Renderer {
             pass.set_bind_group(0, &self.frame_groups[layer], &[]);
             // Solid things go here, nearest first; the sky fills whatever they leave.
             self.jets.draw_solid(&mut pass);
+            self.life.draw_solid(&mut pass);
             self.land.draw_solid(&mut pass, &self.jets.ground.group);
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
             // Things that let light through, once all that can show through them is there.
             self.land.draw_clear(&mut pass, &self.jets.ground.group);
+            self.life.draw_clear(&mut pass);
             self.jets.draw_clear(&mut pass);
         }
         if let Some(up) = &mut self.upscaling {
-            up.draw(&mut encoder, &self.frame_groups[layer], &self.jets, &t.depth.view);
+            up.draw(&mut encoder, &self.frame_groups[layer], &self.jets, &self.life, &t.depth.view);
         }
         self.gpu.queue.submit([encoder.finish()]);
         self.upscaling.as_ref().map(|up| up.ready(&self.gpu, &t.light.texture, &t.depth.texture))
