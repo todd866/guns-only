@@ -382,13 +382,18 @@ fn an_approach_that_falls_short_is_caught_above_the_trees_and_a_good_one_is_left
 }
 
 #[test]
-fn a_dive_into_the_runway_breaks_the_jet_and_says_why() {
+fn a_dive_into_the_runway_is_caught_unless_the_pilot_insists() {
     let mut flight = Flight::on_final(Handling::Corrected, &RUNWAY);
-    let dive = |f: &mut Flight| {
+    let dive = |f: &mut Flight, insist: bool| {
         let Intent::Hands(c) = follow(f, 0.0) else { unreachable!() };
-        Intent::Hands(Controls { pitch: if f.jet.pos.y - FIELD < 18.0 { -0.8 } else { c.pitch }, ..c })
+        let low = f.jet.pos.y - FIELD < if insist { 14.0 } else { 40.0 };
+        Intent::Hands(Controls { pitch: if low { -0.8 } else { c.pitch }, override_limit: low && insist, ..c })
     };
-    until(&mut flight, 120.0, dive, down);
+    until(&mut flight, 120.0, |f| dive(f, false), |f| f.frame(&Field).gcas.flying);
+    until(&mut flight, 60.0, |_| NO_THUMB, |f| f.rollout.is_some());
+    assert!(flight.crashed.is_none());
+    let mut flight = Flight::on_final(Handling::Corrected, &RUNWAY);
+    until(&mut flight, 120.0, |f| dive(f, true), down);
     assert_eq!(flight.landing(), Some(Landing { grade: 0, reason: Fault::TooHard.words() }), "{:?}", flight.rollout);
 }
 
@@ -397,7 +402,8 @@ fn coming_down_on_the_grass_says_so() {
     let mut flight = Flight::on_final(Handling::Corrected, &RUNWAY);
     let beside = |f: &mut Flight| {
         let Intent::Hands(c) = follow(f, 0.0) else { unreachable!() };
-        Intent::Hands(Controls { roll: 0.0, ..c })
+        // Ground avoidance would not have it, unless the pilot insists.
+        Intent::Hands(Controls { roll: 0.0, override_limit: f.jet.pos.y < FIELD + 15.0, ..c })
     };
     until(&mut flight, 120.0, beside, down);
     assert_eq!(flight.fault, Some(Fault::OffTheRunway));

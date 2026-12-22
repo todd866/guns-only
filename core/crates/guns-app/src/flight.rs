@@ -189,7 +189,7 @@ impl Flight {
         // circuit the avoidance keeps watch: it leaves a proper approach alone, and catches one that is not.
         let at_the_runway = match self.circuit.leg {
             Leg::Away => self.jet.pos.y - land.height(self.jet.pos.x, self.jet.pos.z) < 40.0,
-            Leg::Final => self.approach.distance < 800.0 && self.approach.lateral.abs() < 80.0,
+            Leg::Final => self.runway.is_some_and(|r| runway::landing(&self.jet, &r)),
             _ => false,
         };
         self.safety.watch(&self.jet, land, stick.override_limit || at_the_runway);
@@ -209,6 +209,10 @@ impl Flight {
             self.jet.law = Handling::Corrected;
         }
         self.command = self.pilot.command(&stick, &self.jet);
+        // Nobody uses the afterburner in the circuit, and power looked after by the jet does not either.
+        if !is && self.circuit.leg != Leg::None && matches!(stick.power, Power::Speed(_)) {
+            self.command.lever = self.command.lever.min(1.0);
+        }
         self.jet.step(&self.command, steady_wind);
         self.jet.law = law;
         self.meet_the_ground(land);

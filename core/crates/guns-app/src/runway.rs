@@ -72,6 +72,8 @@ impl Runway {
 pub const AIM: f64 = 180.0;
 /// Degrees. The F-22's rule is wings level a mile out at 250 feet, which is this.
 pub const GLIDE: f64 = 2.5;
+/// Sink that breaks the jet, m/s.
+pub const BREAKS: f64 = 6.0;
 const ZONE: (f64, f64) = (100.0, 1_500.0 * FT);
 
 /// From the middle of the jet to its wheels, from the model: down, and back to the main ones.
@@ -90,6 +92,18 @@ fn pitch_of(jet: &Jet) -> f64 {
 /// Height of the main wheels over ground that is `ground` metres up.
 pub fn wheels_over(jet: &Jet, ground: f64) -> f64 {
     jet.pos.y - ground - standing(pitch_of(jet))
+}
+
+/// Metres short of the runway that an airfield keeps clear of trees and buildings.
+const CLEARED: f64 = 350.0;
+
+/// Whether the jet is nearly there, and the way it is going now ends on the runway, gently enough for the
+/// wheels.
+pub fn landing(jet: &Jet, runway: &Runway) -> bool {
+    let (at, sink) = (runway.place(jet.pos), -jet.vel.y);
+    let seconds = wheels_over(jet, runway.threshold.y).max(0.0) / sink.max(0.1);
+    let meets = at.along + jet.vel.dot(runway.forward()) * seconds;
+    sink < BREAKS && (-CLEARED..runway.length).contains(&at.along) && meets > 0.0 && at.cross.abs() < runway.width
 }
 
 /// How to reach the runway, for a jet that is coming in to land with its wheels down.
@@ -234,7 +248,7 @@ impl Touchdown {
         }
         let sink = (-jet.vel.y).max(0.0);
         let (_, pitch, bank) = jet.att.heading_pitch_bank();
-        let fault = if sink > 6.0 {
+        let fault = if sink > BREAKS {
             Some(Fault::TooHard)
         } else if jet.cas() > 1.4 * jet.approach_speed() {
             Some(Fault::TooFast)

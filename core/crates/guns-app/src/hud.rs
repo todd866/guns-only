@@ -165,7 +165,10 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
             }
         }
     }
-    if let Some(at) = on_screen(along).filter(|p| on_glass(*p)) {
+    // This one goes lower than the rest: with the nose high in the flare it is what the pilot lands by.
+    if let Some(at) =
+        on_screen(along).filter(|p| on_glass(*p) || (p[0] - nose[0]).abs() < 235.0 && (0.0..430.0).contains(&(p[1] - nose[1])))
+    {
         path_marker(o, at, ink);
     }
 }
