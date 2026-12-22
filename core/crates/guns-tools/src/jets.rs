@@ -251,9 +251,9 @@ fn bandit_at(distance: f64, time: f64) -> Shot {
     let mut other = jet(2, JetKind::Su27, Livery::Regular, eye + to * distance, att);
     other.surfaces.tail = [-0.4, -0.4];
     Shot {
-        frame: Frame { player: raptor(eye, Quat::IDENTITY), others: vec![other], ..Default::default() },
+        frame: Frame { player: raptor(eye - to * 500.0, Quat::IDENTITY), others: vec![other], ..Default::default() },
         camera: looking(eye, eye + V3::from_heading(deg(22.0), deg(1.0)) * 100.0, 60.0),
-        seat: Seat::Cockpit,
+        seat: Seat::Outside,
         sun: V3::from_heading(deg(250.0), deg(20.0)),
         time,
     }
@@ -288,19 +288,22 @@ fn steady(stage: &mut Stage, out: &str, size: (u32, u32)) {
         let att = Quat::look(-to, V3::UP) * Quat::from_heading_pitch_bank(deg(6.0), 0.0, deg(20.0));
         let other = jet(2, JetKind::Su27, Livery::Veteran, eye + to * distance + V3::RIGHT * (creep * pixel * distance), att);
         let shot = Shot {
-            frame: Frame { player: raptor(eye, Quat::IDENTITY), others: vec![other], ..Default::default() },
+            frame: Frame { player: raptor(eye - to * 500.0, Quat::IDENTITY), others: vec![other], ..Default::default() },
             camera: looking(eye, eye + to, 60.0),
-            seat: Seat::Cockpit,
+            seat: Seat::Outside,
             sun: V3::from_heading(deg(200.0), deg(35.0)),
             time: 0.0,
         };
         shot.draw(stage).close_up((size.0 as f64 * 0.5, size.1 as f64 * 0.5), (100, 100), 1)
     };
+    // The same sky with the jet too far away to see.
+    let empty = look(stage, 4.0e6, 0.0);
     let dark = |p: &Picture| {
-        let brightness = |t: &[u8]| (t[0] as f64 + t[1] as f64 + t[2] as f64) / 3.0;
-        let sky = brightness(&p.rgba[..4]);
-        let below = p.rgba.as_chunks::<4>().0.iter().map(|t| (sky - brightness(t)).max(0.0) - 2.0).filter(|d| *d > 0.0);
-        below.fold((0.0, 0.0f64), |(sum, most), d| (sum + d, most.max(d)))
+        let brightness = |t: &[u8; 4]| (t[0] as f64 + t[1] as f64 + t[2] as f64) / 3.0;
+        let pairs = empty.rgba.as_chunks::<4>().0.iter().zip(p.rgba.as_chunks::<4>().0);
+        // One step of difference is only the noise that hides banding.
+        let taken = pairs.map(|(sky, t)| brightness(sky) - brightness(t)).filter(|d| *d > 1.0);
+        taken.fold((0.0, 0.0f64), |(sum, most), d| (sum + d, most.max(d)))
     };
     let mut close = Vec::new();
     for distance in [1500.0, 3000.0, 6000.0] {
@@ -308,7 +311,8 @@ fn steady(stage: &mut Stage, out: &str, size: (u32, u32)) {
         for i in 0..8 {
             let p = look(stage, distance, i as f64 / 8.0);
             let (sum, most) = dark(&p);
-            println!("  {i}/8  {sum:7.0} {most:5.0}");
+            assert!(sum > 0.0 && sum < 100_000.0, "expected one small jet, but found {sum}");
+            println!("  {i}/8  {sum:7.0} {most:5.1}");
             if i % 2 == 0 {
                 close.push(p.close_up((50.0, 50.0), (24, 24), 16));
             }
@@ -317,7 +321,7 @@ fn steady(stage: &mut Stage, out: &str, size: (u32, u32)) {
     Picture::grid(&close, 4).save(out);
     // Same jet a hair nearer and further than each change-over, found from its width in pixels.
     let per_metre = size.1 as f64 / (2.0 * (deg(30.0)).tan());
-    for width in [300.0, 60.0, 36.0] {
+    for width in [300.0, 60.0, 22.0] {
         let there = |w: f64| 2.0 * 11.6 * per_metre / w;
         let (a, b) = (look(stage, there(width * 1.02), 0.0), look(stage, there(width * 0.98), 0.0));
         let (c, d) = (look(stage, there(width * 1.10), 0.0), look(stage, there(width * 1.06), 0.0));

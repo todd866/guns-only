@@ -216,7 +216,10 @@ impl Jets {
         order.sort_by(|a, b| (a.0.id != player.id).cmp(&(b.0.id != player.id)).then(a.2.depth.total_cmp(&b.2.depth)));
         let inside = scene.seat == Seat::Cockpit && self.place_cockpit(&view, player);
         for (rank, (jet, aircraft, seen)) in order.iter().enumerate() {
-            let own = inside && jet.id == player.id;
+            let own = scene.seat == Seat::Cockpit && jet.id == player.id;
+            if own && !inside {
+                continue;
+            }
             let show = if own { Show::FROM_INSIDE } else if jet.ejected { Show::EJECTED } else { Show::ALL };
             // Seen from its own cockpit a jet is all edges and no nose: the finest model would be wasted.
             let level = if own { 1 - gpu.quality.detail.min(1) as usize } else { seen::level(seen.width) };
@@ -293,7 +296,7 @@ impl Jets {
     }
 
     /// The cockpit, the canopy over it, and the shadows both throw inside. False if the models are
-    /// not there, and the jet is then drawn from outside.
+    /// not there, and the view is then of the world alone.
     fn place_cockpit(&mut self, view: &View<'_>, jet: &JetFrame) -> bool {
         let (Some(cockpit), Some(aircraft)) = (&self.cockpit, self.hangar.find(jet.kind)) else { return false };
         let craft = &self.hangar.aircraft[aircraft];

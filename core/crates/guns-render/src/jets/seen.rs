@@ -53,7 +53,7 @@ pub fn seen(camera: &Camera, size: (u32, u32), middle: V3, radius: f64) -> Seen 
 pub fn level(width: f64) -> usize {
     match width {
         w if w > 300.0 => 0,
-        w if w > 36.0 => 1,
+        w if w > 22.0 => 1,
         _ => 2,
     }
 }
