@@ -262,7 +262,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await picture("phone-4-menu");
   const line = (i, count, way) => lines(i, count, way, EDGES.get(way));
   const CHOICES = 10, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 6;
-  const FLIGHTS = 6, TAKE_OFF = 2, OVERHEAD = 3, STRAIGHT_IN = 4;
+  const FLIGHTS = 9, TAKE_OFF = 2, OVERHEAD = 3, STRAIGHT_IN = 4;
   const HELPS = 6, CONTROLS = 1;
   const choose = (i, way) => tap(...line(i, CHOICES, way));
   // Quieter with the - at the end of its line, off and on with the rest of it.
