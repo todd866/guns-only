@@ -44,6 +44,8 @@ pub struct Shown<'a> {
     pub runway: Option<Runway>,
     /// The last landing, once its grade is sure.
     pub landed: Option<(Landing, Touchdown)>,
+    /// And whether he can drive back to the ramp from there.
+    pub way_back: bool,
     /// Calibrated airspeed to raise the nose at, m/s.
     pub rotate: f64,
     /// The mission being flown.
@@ -161,7 +163,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     if let Some((landing, touchdown)) = s.landed.filter(|_| s.menu.page == Page::Flying && s.crashed.is_none()) {
         match &s.glass {
             Some(g) => glass::landed(&mut o, g, &landing, &touchdown),
-            None => landed(&mut o, s.device, &landing, &touchdown),
+            None => landed(&mut o, s.device, s.way_back, &landing, &touchdown),
         }
     }
     if let Some(t) = s.crashed {
@@ -661,7 +663,7 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
     }
 }
 
-fn landed(o: &mut Overlay, device: Device, landing: &Landing, t: &Touchdown) {
+fn landed(o: &mut Overlay, device: Device, way_back: bool, landing: &Landing, t: &Touchdown) {
     let centre = o.width * 0.5;
     let top = 290.0;
     backdrop(o, centre, top, 620.0, 316.0);
@@ -676,7 +678,18 @@ fn landed(o: &mut Overlay, device: Device, landing: &Landing, t: &Touchdown) {
         Device::Remote => "CLICK: LAND AGAIN",
         _ => "ENTER: LAND AGAIN",
     };
-    o.text(again, [centre, top + 272.0], Align::Middle, 20.0, WHITE);
+    let ramp = match device {
+        Device::Pad => "D-PAD DOWN: TO THE RAMP",
+        Device::Keyboard => "G: TO THE RAMP",
+        // They have no button for it.
+        _ => "",
+    };
+    if way_back && !ramp.is_empty() {
+        o.text(again, [centre, top + 258.0], Align::Middle, 20.0, WHITE);
+        o.text(ramp, [centre, top + 290.0], Align::Middle, 20.0, WHITE);
+    } else {
+        o.text(again, [centre, top + 272.0], Align::Middle, 20.0, WHITE);
+    }
 }
 
 fn title(o: &mut Overlay, s: &Shown) {
@@ -967,6 +980,7 @@ mod tests {
                                 fault: None,
                                 runway: Some(runway),
                                 landed: (view == View::Chase).then(|| (touchdown.landing(), touchdown)),
+                                way_back: false,
                                 rotate: 70.0,
                                 mission: None,
                                 album: (&career, 0),
@@ -1044,6 +1058,7 @@ mod tests {
                                 fault: None,
                                 runway: Some(runway),
                                 landed: Some((touchdown.landing(), touchdown)),
+                                way_back: false,
                                 rotate: 70.0,
                                 mission: None,
                                 album: (&career, 0),
