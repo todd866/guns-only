@@ -198,12 +198,13 @@ async function isAPhotograph(page, file, size, kind) {
     const paper = new OffscreenCanvas(drawn.width, drawn.height).getContext("2d");
     paper.drawImage(drawn, 0, 0);
     const { data } = paper.getImageData(0, 0, drawn.width, drawn.height);
-    const greens = data.filter((_, i) => i % 4 === 1), mean = greens.reduce((sum, v) => sum + v, 0) / greens.length;
-    return { size: [drawn.width, drawn.height], mean, spread: Math.sqrt(greens.reduce((sum, v) => sum + (v - mean) ** 2, 0) / greens.length) };
+    const greens = data.filter((_, i) => i % 4 === 1).sort(), mean = greens.reduce((sum, v) => sum + v, 0) / greens.length;
+    return { size: [drawn.width, drawn.height], mean, dark: greens[Math.floor(greens.length * 0.003)], bright: greens[Math.floor(greens.length * 0.997)] };
   }, file.toString("base64"));
   console.log(`${kind}: saved ${file.length} bytes, ${JSON.stringify(seen)}`);
   assert.deepEqual(seen.size, size);
-  assert(seen.mean > 20 && seen.mean < 235 && seen.spread > 8, "there is something to see on it");
+  // A jet far off in a plain sky is still a photograph: something on it is much darker than the rest.
+  assert(seen.mean > 20 && seen.mean < 235 && seen.bright - seen.dark > 40, "there is something to see on it");
 }
 
 function keys(page) {
@@ -213,9 +214,17 @@ function keys(page) {
     for (const key of [...down]) if (!wanted.has(key)) { down.delete(key); await page.keyboard.up(key); }
     for (const key of wanted) if (!down.has(key)) { down.add(key); await page.keyboard.down(key); }
   };
+  // A key is on or off, so a little is a tap now and then.
+  const owed = [0, 0];
+  const tapped = amounts => amounts.map((amount, i) => {
+    owed[i] = amount ? owed[i] + amount : 0;
+    const now = Math.abs(owed[i]) >= 0.5 ? Math.sign(owed[i]) : 0;
+    owed[i] -= now;
+    return now;
+  });
+  const arrows = ([right, up]) => [right > 0 && "ArrowRight", right < 0 && "ArrowLeft", up > 0 && "ArrowDown", up < 0 && "ArrowUp"];
   return {
-    does: ({ right, up, power, round }) => hold(new Set([
-      right > 0.3 && "ArrowRight", right < -0.3 && "ArrowLeft", up > 0.3 && "ArrowDown", up < -0.3 && "ArrowUp",
+    does: ({ right, up, power, round }) => hold(new Set([...arrows(tapped([right, up])),
       power > 0.3 && "KeyW", power < -0.3 && "KeyS", round && "KeyL"].filter(Boolean))),
     rest: () => hold(new Set()),
     menu: () => press("Escape"),

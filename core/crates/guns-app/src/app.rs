@@ -610,7 +610,11 @@ impl App {
                     self.reader = Reader::default();
                 }
             }
-            Button::Save => self.save = true,
+            Button::Save => {
+                self.save = true;
+                run.treasure(&mut self.career);
+                self.unsaved = true;
+            }
             Button::Album => self.open_album(raw),
             Button::Free => {
                 self.pause_from(raw);

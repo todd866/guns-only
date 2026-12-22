@@ -163,6 +163,34 @@ fn the_same_hands_give_the_same_photographs() {
     assert_eq!(once(), once());
 }
 
+/// She keeps only the fair ones. Anybody else may keep what they like.
+#[test]
+fn a_photograph_that_was_saved_is_in_the_album_however_bad() {
+    let mut app = App::new(Box::new(ground()), SEEN, false);
+    app.offer_saving();
+    let mut time = 1.0;
+    let mut step = |app: &mut App, keys: u32, touched: u32| {
+        time += 1.0 / 60.0;
+        app.advance(time, &DeviceInput { device: Device::Keyboard as u32, keys: keys | touched, keys_pressed: keys, ..Default::default() });
+    };
+    // Straight past her, high up.
+    for i in 0..60 * 120 {
+        step(&mut app, 0, if i < 240 { key::DOWN } else { 0 });
+        if app.run().unwrap().stage == Stage::Print {
+            break;
+        }
+    }
+    assert_eq!(app.run().unwrap().stage, Stage::Print);
+    assert!(app.run().unwrap().photo().unwrap().score < 40.0 && app.career.album.is_empty());
+    (0..60).for_each(|_| step(&mut app, 0, 0));
+    for k in [key::RIGHT, key::RIGHT, key::ENTER] {
+        step(&mut app, k, 0);
+        step(&mut app, 0, 0);
+    }
+    assert!(app.take_save());
+    assert_eq!(App::new(Box::new(ground()), app.unsaved().unwrap().as_bytes(), false).career.album.len(), 1);
+}
+
 /// Every word and number of every page stays inside every window.
 #[test]
 fn every_page_fits_every_window() {
