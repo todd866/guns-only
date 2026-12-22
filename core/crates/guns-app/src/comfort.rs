@@ -148,7 +148,9 @@ impl Comfort {
             Device::Keyboard => self.half_a_keyboard(&mut out),
             _ => {}
         }
-        if self.up && Device::from_u32(input.device) != Device::Touch {
+        // Easy flying on glass points already.
+        let points = helped && Device::from_u32(input.device) == Device::Touch;
+        if self.up && !points {
             out.left[1] = -out.left[1];
             out.keys = swapped(out.keys, key::UP, key::DOWN);
         }
@@ -203,6 +205,8 @@ fn swapped(bits: u32, a: u32, b: u32) -> u32 {
 pub enum Row {
     Done,
     Pilot,
+    /// Easy flying, in place of the jet's own controls.
+    Easy,
     Help,
     Text,
     Units,
@@ -235,10 +239,15 @@ pub enum Moving {
 
 impl Desk {
     pub fn rows(comfort: &Comfort, device: Device, helped: bool) -> Vec<Row> {
-        let mut rows = vec![Row::Done, Row::Controls, Row::Pilot, Row::Help, Row::Text, Row::Units];
-        // On the remote and a phone the thumb points, one hand is enough, and there is nothing to move.
+        let mut rows = vec![Row::Done, Row::Controls, Row::Pilot];
+        // The remote has no stick, so it is always easy and always points.
+        if device != Device::Remote {
+            rows.extend([Row::Easy, Row::Climb]);
+        }
+        rows.extend([Row::Help, Row::Text, Row::Units]);
+        // On the remote and a phone one hand is enough, and there is nothing to move.
         if !matches!(device, Device::Remote | Device::Touch) {
-            rows.extend([Row::Climb, Row::Hands, Row::Move]);
+            rows.extend([Row::Hands, Row::Move]);
             if comfort.moved() {
                 rows.push(Row::PutBack);
             }

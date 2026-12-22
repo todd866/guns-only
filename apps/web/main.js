@@ -7,7 +7,8 @@ import { Sound } from "./sound.js";
 
 const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512;
 /** What the round buttons are for, by the number the game gives, and what each is then called. */
-const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"]];
+const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"],
+  ["Power", "More power", "Less power"]];
 const SETTINGS = "guns-only-flight";
 /** The countries there are, by the names they have in the address, with their numbers in guns_world::maps. */
 const MAPS = { canyon: 1, alaska: 2 };

@@ -17,6 +17,7 @@ use std::sync::Arc;
 const LAWS: [Handling; 2] = [Handling::Original, Handling::Corrected];
 const LEAD: JetId = JetId(2);
 const HANDS_OFF: Intent = Intent::Hands(Controls {
+    wheels_free: false,
     pitch: 0.0,
     roll: 0.0,
     yaw: 0.0,

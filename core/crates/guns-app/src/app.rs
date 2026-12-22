@@ -239,7 +239,7 @@ impl App {
             menu: Menu::default(),
             reader: Reader::default(),
             gate: Gate::default(),
-            hands: Hands::holding(now.player.throttle, settings.help),
+            hands: Hands::holding(now.player.throttle, settings.help, settings.easy),
             clock: Clock::default(),
             demo: demo.then(Demo::default),
             flight,
@@ -480,6 +480,10 @@ impl App {
         if self.helo.is_some() {
             return Buttons::Height;
         }
+        if !self.settings.easy {
+            // A lesson offers it when it asks for it.
+            return if self.school.listens() && !self.school.wants_speed() { Buttons::None } else { Buttons::Lever };
+        }
         match self.now.approach.leg {
             // A lesson offers them when it asks for them.
             _ if self.school.listens() => if self.school.wants_speed() { Buttons::Speed } else { Buttons::None },
@@ -516,7 +520,7 @@ impl App {
         let input = self.gate.pass(&self.settings.comfort.settle(&raw), step.elapsed);
         let intent = self.obey(&input, &raw, step.elapsed);
         let at_sea = self.at_sea();
-        let helped = self.settings.help || self.device == Device::Remote;
+        let helped = self.settings.easy || self.device == Device::Remote;
         let live = self.run.as_ref().is_some_and(|r| r.is_live());
         if self.menu.page == Page::Viewing && !live {
             self.seconds += step.elapsed;
@@ -1178,7 +1182,7 @@ impl App {
                 rest
             }
             Page::Flying if self.run.is_some() => {
-                let fitted = self.settings.comfort.for_flying(input, self.settings.help);
+                let fitted = self.settings.comfort.for_flying(input, self.settings.easy);
                 self.fly_mission(&fitted, raw, dt)
             }
             Page::Flying if self.offered(input) => {
@@ -1195,9 +1199,9 @@ impl App {
             Page::Flying => {
                 let helped = self.school.suits(&self.settings, self.device, &self.now.player);
                 let tapped = self.on_the_words(input);
-                let fitted = self.settings.comfort.for_flying(input, helped);
+                let fitted = self.settings.comfort.for_flying(input, helped && self.settings.easy);
                 let (intent, orders) = if helped && !self.now.taxi.on {
-                    self.school.fly(&mut self.hands, input, &fitted, &self.now, dt, tapped)
+                    self.school.fly(&mut self.hands, input, &fitted, &self.now, dt, tapped, self.settings.easy)
                 } else {
                     self.hands.fly(&fitted, &self.now, dt)
                 };
@@ -1272,7 +1276,7 @@ impl App {
         run.remote &= remote;
         let (eye, knots) = (run.eye(), run.mission.start.knots);
         // The remote has no other way to fly.
-        let (intent, look, orders) = if self.settings.help || remote {
+        let (intent, look, orders) = if self.settings.easy || remote {
             let eased = self.hands.easy(input, &self.now.player, dt, knots * KT);
             let glass = self.device == Device::Touch;
             // On glass a second thumb looks round, and any look at all is one at whoever is watching.
@@ -1284,7 +1288,8 @@ impl App {
             (eased.intent, look, orders)
         } else {
             let (intent, orders) = self.hands.fly(input, &self.now, dt);
-            (intent, Hands::wants_look(input), orders)
+            let glass = self.device == Device::Touch && raw.right.iter().any(|v| v.abs() > 0.2);
+            (intent, glass || Hands::wants_look(input), orders)
         };
         self.ring = if let Intent::Ring(ring) = &intent { Some(*ring) } else { None };
         // A head turns in about a quarter of a second.
@@ -1519,6 +1524,10 @@ impl App {
                 self.hands.help = self.settings.help;
                 self.school.skip();
             }
+            Row::Easy => {
+                self.settings.easy = !self.settings.easy;
+                self.hands = Hands::holding(self.now.player.throttle, self.settings.help, self.settings.easy);
+            }
             Row::Help => {
                 self.settings.help = !self.settings.help;
                 self.hands.help = self.settings.help;
@@ -1648,7 +1657,7 @@ impl App {
         self.ring = None;
         self.before = self.now.clone();
         self.shown = self.now.clone();
-        self.hands = Hands::holding(self.now.player.throttle, self.settings.help);
+        self.hands = Hands::holding(self.now.player.throttle, self.settings.help, self.settings.easy);
         self.chase = Chase::default();
         self.cut = true;
     }
@@ -1836,7 +1845,7 @@ impl App {
             time: self.shown.time,
             device: self.device,
             waiting: !self.touched,
-            easy: self.settings.help || self.device == Device::Remote,
+            easy: self.settings.easy || self.device == Device::Remote,
             ring: self.ring,
             buttons: &buttons,
             lit: self.lit,
@@ -1855,6 +1864,7 @@ impl App {
                 card: self.card,
                 note: self.note.map(|(words, _)| match self.device {
                     Device::Touch if words == WHERE_HELP_IS => glass::FIRST_HINT,
+                    Device::Touch if words == glass::NEXT_HINT && !self.settings.easy => glass::STICK_HINT,
                     _ => words,
                 }),
                 crashed: self.crashed(),
