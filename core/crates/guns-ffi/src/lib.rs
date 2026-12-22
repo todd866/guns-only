@@ -64,7 +64,8 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     if config.flags & abi::start::PICTURES != 0 {
         app.offer_saving();
     }
-    screen.rehearse(&app);
+    app.bring_to_life(&screen.renderer().land);
+    screen.rehearse(&mut app);
     Ok(Engine { app, screen, saved: String::new(), picture: None })
 }
 
@@ -118,7 +119,7 @@ pub unsafe extern "C" fn guns_suspend(engine: *mut Engine) {
     // SAFETY: promised by the caller.
     if let Some(engine) = unsafe { engine.as_mut() } {
         engine.app.suspend();
-        engine.screen.redraw(&engine.app);
+        engine.screen.redraw(&mut engine.app);
         engine.screen.finish();
         log::info!("suspended");
     }

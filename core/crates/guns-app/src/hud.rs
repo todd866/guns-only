@@ -222,7 +222,10 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
             }
         }
     }
-    if let Some(at) = on_screen(along).filter(|p| on_glass(*p)) {
+    // This one goes lower than the rest: with the nose high in the flare it is what the pilot lands by.
+    if let Some(at) =
+        on_screen(along).filter(|p| on_glass(*p) || (p[0] - nose[0]).abs() < 235.0 && (0.0..430.0).contains(&(p[1] - nose[1])))
+    {
         path_marker(o, at, ink);
     }
 }
@@ -549,7 +552,13 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         Leg::Away if jet.vel.y > 1.0 && jet.agl > CLEAR => say(per("GEAR UP: D-PAD DOWN", "", "GEAR UP: G")),
         Leg::Away => say("LET IT CLIMB"),
         Leg::Home => say("FOLLOW THE DIAMOND HOME"),
-        Leg::Initial => say("INITIAL: 300 KNOTS, 1500 FEET ABOVE"),
+        Leg::Initial => {
+            let r = s.runway?;
+            Some((
+                format!("INITIAL: LEVEL AT {:.0} FEET, 300 KNOTS", (to_ft(r.threshold.y + r.circuit) / 100.0).round() * 100.0),
+                GREEN,
+            ))
+        }
         Leg::Break if s.runway?.break_left => say("BREAK LEFT: 3 G, HOLD YOUR HEIGHT"),
         Leg::Break => say("BREAK RIGHT: 3 G, HOLD YOUR HEIGHT"),
         Leg::Downwind | Leg::Base | Leg::Final if gear == 0.0 && by_hand => say(if jet.cas < GEAR_LIMIT {
@@ -560,6 +569,10 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         Leg::Downwind => say("DOWNWIND: HOLD 200 KNOTS"),
         Leg::Base => say("TURN DOWN TO THE RUNWAY"),
         Leg::Final if a.flare => say("PULL GENTLY"),
+        // The rule is wings level and on the line by a mile out, or not at all.
+        Leg::Final if a.distance < 1_600.0 && (a.lateral.abs() > 60.0 || a.vertical.abs() > 40.0) => {
+            warn("NOT LINED UP: GO AROUND")
+        }
         Leg::Final if a.fast > 12.0 * KT => warn("TOO FAST"),
         Leg::Final if a.fast < -10.0 * KT => warn("TOO SLOW: ADD POWER"),
         Leg::Final => say("FINAL: MARKER ON THE NEAR END"),
@@ -773,8 +786,16 @@ mod tests {
         frame.player.pos = V3::UP * 300.0;
         (frame.approach.active, frame.approach.leg) = (true, Leg::Final);
         frame.approach.steer = V3::from_heading(1.0, 0.0);
-        let runway = Runway { threshold: v3(100.0, 0.0, 3_000.0), heading: 0.0, length: 2_800.0, width: 45.0, break_left: true };
-        let touchdown = Touchdown { sink: 3.9, alpha: 0.2, slow: 0.0, place: Place { along: 1_500.0, cross: -20.0 }, fault: None };
+        let runway = Runway {
+            threshold: v3(100.0, 0.0, 3_000.0),
+            heading: 0.0,
+            length: 2_800.0,
+            width: 45.0,
+            break_left: true,
+            circuit: 457.0,
+        };
+        let touchdown =
+            Touchdown { sink: 3.9, alpha: 0.2, slow: 0.0, place: Place { along: 1_500.0, cross: -20.0 }, fault: None };
         let career = Career::default();
         let camera = Camera { eye: V3::ZERO, att: Default::default(), fov_y: 1.0, near: 0.1 };
         for display in [(1920, 1080), (2560, 1664), (3840, 2160), (1280, 960)] {

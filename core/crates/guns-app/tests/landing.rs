@@ -11,6 +11,8 @@ use guns_core::math::cos;
 use guns_core::units::{KT, LB};
 use guns_core::{Controls, EventKind, V3, v3};
 use guns_flight::{Gear, Handling, Jet, f22};
+use guns_render::guns_world::{Ground, Pack};
+use std::sync::Arc;
 
 const FIELD: f64 = 335.8;
 /// Level ground with the home runway on it.
@@ -32,6 +34,7 @@ const RUNWAY: Runway = Runway {
     length: 2_800.0,
     width: 45.0,
     break_left: true,
+    circuit: 457.2,
 };
 
 const LAWS: [Handling; 2] = [Handling::Original, Handling::Corrected];
@@ -273,6 +276,41 @@ fn the_overhead_break_ends_in_a_landing() {
     }
 }
 
+/// The same over the real hills round the home runway, where the ground is not flat and comes closer.
+#[test]
+fn the_circuit_clears_the_land_round_home() {
+    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/world.gwp")).unwrap();
+    let land = Arc::new(Ground::read(&Pack::open(&bytes).unwrap()).unwrap());
+    let runway = land.runway().unwrap();
+    for law in LAWS {
+        let mut flight = Flight::lined_up(law, &runway);
+        let mut lowest = f64::MAX;
+        for tick in 0..700 * 120 {
+            let a = flight.frame(&land).approach;
+            let thumb = match a.leg {
+                Leg::LineUp | Leg::Roll => Thumb { go: true, ..THUMB },
+                Leg::Rotate => Thumb { go: true, touching: true, y: -0.6, ..THUMB },
+                Leg::Final if a.flare => Thumb { touching: true, y: -1.0, ..THUMB },
+                _ => THUMB,
+            };
+            flight.step(&Intent::Thumb(thumb), &land);
+            if tick == 60 * 120 {
+                flight.go_home();
+            }
+            let f = flight.frame(&land);
+            assert!(!f.gcas.flying, "{law:?}: avoidance took over in {:?}", a.leg);
+            if matches!(a.leg, Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base) {
+                lowest = lowest.min(f.player.agl);
+            }
+            if tick > 60 * 120 && flight.landing().is_some() {
+                break;
+            }
+        }
+        println!("{law:?}: {:?}, never under {lowest:.0} m", flight.landing());
+        assert!(flight.landing().unwrap().grade >= 80 && lowest > 90.0, "{law:?}");
+    }
+}
+
 /// One flight, as a mission would chain it: off the runway, away somewhere, and home to land.
 #[test]
 fn it_goes_out_and_comes_home() {
@@ -307,11 +345,11 @@ fn a_straight_in_can_be_flown_by_hand() {
     }
 }
 
-/// With 15 m trees as the ground, short of the runway.
+/// With 15 m trees as the ground, as near to the runway as an airfield lets them grow.
 struct Wood;
 impl Land for Wood {
     fn height(&self, east: f64, north: f64) -> f64 {
-        FIELD + if RUNWAY.place(v3(east, FIELD, north)).along < -150.0 { 15.0 } else { 0.0 }
+        FIELD + if RUNWAY.place(v3(east, FIELD, north)).along < -400.0 { 15.0 } else { 0.0 }
     }
     fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
         FIELD + 15.0
@@ -344,13 +382,18 @@ fn an_approach_that_falls_short_is_caught_above_the_trees_and_a_good_one_is_left
 }
 
 #[test]
-fn a_dive_into_the_runway_breaks_the_jet_and_says_why() {
+fn a_dive_into_the_runway_is_caught_unless_the_pilot_insists() {
     let mut flight = Flight::on_final(Handling::Corrected, &RUNWAY);
-    let dive = |f: &mut Flight| {
+    let dive = |f: &mut Flight, insist: bool| {
         let Intent::Hands(c) = follow(f, 0.0) else { unreachable!() };
-        Intent::Hands(Controls { pitch: if f.jet.pos.y - FIELD < 18.0 { -0.8 } else { c.pitch }, ..c })
+        let low = f.jet.pos.y - FIELD < if insist { 14.0 } else { 40.0 };
+        Intent::Hands(Controls { pitch: if low { -0.8 } else { c.pitch }, override_limit: low && insist, ..c })
     };
-    until(&mut flight, 120.0, dive, down);
+    until(&mut flight, 120.0, |f| dive(f, false), |f| f.frame(&Field).gcas.flying);
+    until(&mut flight, 60.0, |_| NO_THUMB, |f| f.rollout.is_some());
+    assert!(flight.crashed.is_none());
+    let mut flight = Flight::on_final(Handling::Corrected, &RUNWAY);
+    until(&mut flight, 120.0, |f| dive(f, true), down);
     assert_eq!(flight.landing(), Some(Landing { grade: 0, reason: Fault::TooHard.words() }), "{:?}", flight.rollout);
 }
 
@@ -359,7 +402,8 @@ fn coming_down_on_the_grass_says_so() {
     let mut flight = Flight::on_final(Handling::Corrected, &RUNWAY);
     let beside = |f: &mut Flight| {
         let Intent::Hands(c) = follow(f, 0.0) else { unreachable!() };
-        Intent::Hands(Controls { roll: 0.0, ..c })
+        // Ground avoidance would not have it, unless the pilot insists.
+        Intent::Hands(Controls { roll: 0.0, override_limit: f.jet.pos.y < FIELD + 15.0, ..c })
     };
     until(&mut flight, 120.0, beside, down);
     assert_eq!(flight.fault, Some(Fault::OffTheRunway));

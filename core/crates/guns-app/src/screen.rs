@@ -132,11 +132,12 @@ impl Screen {
 
     /// Draw every kind of picture once where nobody sees it. The first use of anything costs the graphics
     /// card far more than the second: better now than in the first seconds of a flight.
-    pub fn rehearse(&mut self, app: &App) {
+    pub fn rehearse(&mut self, app: &mut App) {
         let start = Instant::now();
         let display = (self.config.width, self.config.height);
         let format = self.config.view_formats.first().copied().unwrap_or(self.config.format);
         let aside = self.renderer.gpu.target("rehearsal", display, format, 1);
+        app.show_life(display, &mut self.renderer);
         for scene in app.rehearsal() {
             guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &scene, &aside.view);
         }
@@ -182,7 +183,7 @@ impl Screen {
     }
 
     /// Draw the game as it stands. Returns the milliseconds spent waiting and drawing too.
-    fn draw(&mut self, app: &App, size: (u32, u32)) -> (Outcome, f32, f32) {
+    fn draw(&mut self, app: &mut App, size: (u32, u32)) -> (Outcome, f32, f32) {
         if self.gone.load(Ordering::Relaxed) {
             return (Outcome::Lost, 0.0, 0.0);
         }
@@ -209,6 +210,7 @@ impl Screen {
             Some(photo) => self.develop(app, &photo, &view),
             None => {
                 self.developing.of = None;
+                app.show_life(display, &mut self.renderer);
                 guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), &view);
             }
         }
@@ -270,7 +272,7 @@ impl Screen {
     }
 
     /// The same picture again, for the moment the app leaves the screen.
-    pub fn redraw(&mut self, app: &App) {
+    pub fn redraw(&mut self, app: &mut App) {
         self.draw(app, (self.config.width, self.config.height));
     }
 

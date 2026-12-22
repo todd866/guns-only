@@ -1,0 +1,29 @@
+//! Life under the jet: cars and their dust, birds, farms, animals, boats.
+//!
+//! Where everything is follows from a seed and the time of the flight, so a replay, a ghost and a
+//! photograph all show the same. Only how things take fright depends on more, and that follows from
+//! the path the jet flew. Nothing here can be hit or hurt.
+#![forbid(unsafe_code)]
+
+mod asks;
+mod birds;
+mod chance;
+pub mod country;
+mod dust;
+mod ears;
+pub mod fields;
+mod folk;
+mod herds;
+mod life;
+pub mod picture;
+pub mod route;
+mod smoke;
+mod traffic;
+mod trips;
+mod water;
+
+pub use asks::{Ask, Home};
+pub use country::{Country, Cover};
+pub use folk::Temper;
+pub use life::{Happening, Life, What};
+pub use picture::{Body, Picture, Puff, Shape, Sight, Wake};

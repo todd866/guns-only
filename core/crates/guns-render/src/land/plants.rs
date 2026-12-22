@@ -65,6 +65,23 @@ pub struct Soil {
     pub cover: Vec<[u8; 4]>,
 }
 
+impl Soil {
+    /// Shares of forest, field, water and gravel, 0..1. Beyond the fine map there are none.
+    pub fn cover_at(&self, east: f64, north: f64) -> [f32; 4] {
+        let place = |v: f64| (v + NEAR_HALF) / NEAR_SPACING - 0.5;
+        let (u, v) = (place(east), place(north));
+        if !(0.0..(NEAR_NODES - 1) as f64).contains(&u) || !(0.0..(NEAR_NODES - 1) as f64).contains(&v) {
+            return [0.0; 4];
+        }
+        let (i, j) = (u as usize, v as usize);
+        let (fu, fv) = (u.fract() as f32, v.fract() as f32);
+        core::array::from_fn(|k| {
+            let f = |i: usize, j: usize| self.cover[j * NEAR_NODES + i][k] as f32 / 252.0;
+            (f(i, j) * (1.0 - fu) + f(i + 1, j) * fu) * (1.0 - fv) + (f(i, j + 1) * (1.0 - fu) + f(i + 1, j + 1) * fu) * fv
+        })
+    }
+}
+
 /// Kinds of plant, as item numbers in the kit.
 struct Kinds {
     spruce: [u8; 2],
@@ -286,20 +303,15 @@ struct Spot {
 
 impl Garden<'_> {
     fn look(&self, p: [f64; 2]) -> Spot {
-        let place = |v: f64| (v + NEAR_HALF) / NEAR_SPACING - 0.5;
-        let (u, v) = (place(p[0]), place(p[1]));
-        let (i, j) = (u as usize, v as usize);
-        let (fu, fv) = (u.fract() as f32, v.fract() as f32);
-        let at = |k: usize| {
-            let f = |i: usize, j: usize| self.soil.cover[j * NEAR_NODES + i][k] as f32 / 252.0;
-            (f(i, j) * (1.0 - fu) + f(i + 1, j) * fu) * (1.0 - fv) + (f(i, j + 1) * (1.0 - fu) + f(i + 1, j + 1) * fu) * fv
-        };
+        let [forest, field, water, gravel] = self.soil.cover_at(p[0], p[1]);
+        let node = |v: f64| ((v + NEAR_HALF) / NEAR_SPACING - 0.5) as usize;
+        let (i, j) = (node(p[0]), node(p[1]));
         let normal = self.ground.normal(p[0], p[1]);
         Spot {
-            forest: at(0),
-            field: at(1),
-            water: at(2),
-            gravel: at(3),
+            forest,
+            field,
+            water,
+            gravel,
             green: self.soil.land[j * NEAR_NODES + i][2] as f32 / 255.0,
             steep: ((1.0 - normal.y * normal.y).max(0.0).sqrt() / normal.y) as f32,
             height: self.ground.height(p[0], p[1]),

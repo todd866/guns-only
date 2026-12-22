@@ -121,7 +121,7 @@ impl Game {
 
     /// Once, before the first picture.
     pub fn rehearse(&mut self) {
-        self.screen.rehearse(&self.app);
+        self.screen.rehearse(&mut self.app);
     }
 
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
@@ -221,6 +221,7 @@ impl Game {
             renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery).map_err(failed)?;
             let ground = renderer.land.ground().cloned().ok_or_else(|| failed("the land has no ground"))?;
             self.app.land_arrives(Box::new(ground));
+            self.app.bring_to_life(&self.screen.renderer().land);
             log::info!("the land has arrived");
         }
         Ok(())

@@ -25,8 +25,10 @@ use crate::timing::{Cost, Timing};
 use guns_core::frame::HEAD;
 use guns_core::units::{KT, deg};
 use guns_core::{Device, DeviceInput, EventKind, Frame, V3, math, v3};
-use guns_flight::Handling;
-use guns_render::{Camera, Overlay, Scene, Seat, TimeOfDay, Weather};
+use guns_flight::{Handling, steady_wind};
+use guns_render::guns_life::{Ask, Country, Life, Sight};
+use guns_render::guns_world::maps::CANYON;
+use guns_render::{Camera, Overlay, Renderer, Scene, Seat, TimeOfDay, Weather};
 
 /// The sky of every flight.
 pub const SKY: TimeOfDay = TimeOfDay::Evening;
@@ -86,6 +88,8 @@ pub struct Exposing {
 
 pub struct App {
     land: Box<dyn Land>,
+    /// Once there is land to live on.
+    life: Option<Life>,
     settings: Settings,
     unsaved: bool,
     menu: Menu,
@@ -157,6 +161,7 @@ impl App {
         school.join(&mut now, land.as_ref());
         let mut app = App {
             land,
+            life: None,
             settings,
             unsaved: false,
             menu: Menu::default(),
@@ -333,12 +338,18 @@ impl App {
                 let mut next = self.flight.frame(self.land.as_ref());
                 self.school.join(&mut next, self.land.as_ref());
                 self.before = std::mem::replace(&mut self.now, next);
+                if let Some(life) = &mut self.life {
+                    life.step(&self.now.player, self.now.time);
+                }
                 self.notice_events();
                 if let Some(run) = self.run.as_mut().filter(|_| self.touched) {
                     run.step(&self.now, self.land.as_ref());
                 }
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
+            if let Some(life) = &self.life {
+                self.shown.others.extend(life.taxiing(self.shown.time));
+            }
             self.chase.follow(&self.shown.player, step.elapsed);
             self.seconds += step.elapsed;
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() {
@@ -529,6 +540,37 @@ impl App {
         // Whoever was waiting for the valley, or was flying over a map of it, starts again over the real one.
         if let Some(id) = self.waiting.or(self.run.as_ref().map(|r| r.mission)).map(|m| m.id) {
             self.begin_mission(id);
+        }
+    }
+
+    /// Let there be traffic, birds and the rest on the land that is there now.
+    pub fn bring_to_life(&mut self, land: &guns_render::land::Land) {
+        let Some(country) = land.country() else { return };
+        let jet = self.now.player.pos;
+        let near_ground = steady_wind(V3 { y: country.height(jet.x, jet.z) + 10.0, ..jet }) * 0.6;
+        let mut life = Life::new(1, country, near_ground);
+        // Some have their lamps on in the evening. Nobody needs them at noon.
+        life.lamps = (1.6 - 5.0 * SKY.light().sun.y).clamp(0.0, 1.0) as f32;
+        // No bird comes near anything that is landing or taking off.
+        let [from, to] = [-9_000.0, CANYON.home().length + 6_000.0].map(|d| CANYON.home().point(d, 0.0));
+        life.keep_birds_from([from.x, from.z], [to.x, to.z], 1_500.0);
+        life.add_homes(land.homes());
+        let home = CANYON.home();
+        let point = |along: f64, across: f64| {
+            let p = home.point(along, across);
+            [p.x, p.z]
+        };
+        life.ask(&Ask::Airfield { taxiway: vec![point(760.0, 120.0), point(2_650.0, 120.0)], jets: 2, apron: point(720.0, 190.0), facing: home.heading() });
+        life.people_round(jet);
+        self.life = Some(life);
+    }
+
+    /// Hand the renderer what lives in view of a display of this size.
+    pub fn show_life(&mut self, display: (u32, u32), renderer: &mut Renderer) {
+        let camera = self.camera().0;
+        if let Some(life) = &mut self.life {
+            let sight = Sight::new(camera.eye, camera.att, camera.fov_y, display.0 as f64 / display.1.max(1) as f64);
+            renderer.life.show(life.picture(&sight, self.shown.time));
         }
     }
 
@@ -842,6 +884,9 @@ impl App {
     }
 
     fn restart(&mut self) {
+        if let Some(life) = &mut self.life {
+            life.restart();
+        }
         if let Some(run) = &mut self.run {
             if self.flight.crashed.is_some() {
                 run.retry();

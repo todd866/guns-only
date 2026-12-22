@@ -98,6 +98,15 @@ impl Stage {
         &mut self.renderer.land
     }
 
+    /// Put what lives in view of the game's camera into the next picture.
+    pub fn show_life(&mut self, app: &mut guns_app::App) {
+        app.show_life(self.size, &mut self.renderer);
+    }
+
+    pub fn life(&mut self) -> &mut guns_render::life::Life {
+        &mut self.renderer.life
+    }
+
     /// Draw without waiting for the card to finish.
     pub fn start(&mut self, scene: &Scene<'_>) {
         guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
