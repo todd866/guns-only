@@ -29,7 +29,7 @@ wasm-bindgen --target web --no-typescript --out-name guns --out-dir "$work/code"
 rm -rf "${out:?}"/data "${out:?}"/code-*
 "$python" "$here/pack.py" "$core/assets" "$out" "$work/code/guns_bg.wasm"
 rm "$work/code/guns_bg.wasm"
-cp "$here"/{main,files,controls,worker}.js "$work/code/"
+cp "$here"/{main,files,controls,phone,worker}.js "$work/code/"
 { printf 'export const FILES = '; cat "$out/files.json"; } >"$work/code/manifest.js"
 rm "$out/files.json"
 

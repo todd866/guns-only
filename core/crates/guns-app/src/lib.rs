@@ -10,6 +10,8 @@ mod camera;
 mod clock;
 mod demo;
 pub mod flight;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod glass;
 mod hands;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod hud;
@@ -24,6 +26,7 @@ mod timing;
 
 pub use app::{App, Feedback, SKY, weather};
 pub use assets::{Assets, FILES};
+pub use glass::Glass;
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;
 pub use screen::{Outcome, Screen};

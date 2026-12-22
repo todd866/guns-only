@@ -14,6 +14,8 @@ pub enum Device {
     /// Apple's Siri Remote: one thumb on a small touch pad, a click, and two spare buttons.
     Remote = 2,
     Keyboard = 3,
+    /// Thumbs on the picture itself. `left` is the one that flies and `right` a second one, both measured from
+    /// where they came down, right and up; `triggers` are the page's buttons for slower and faster.
     Touch = 4,
 }
 
@@ -99,7 +101,8 @@ pub struct DeviceInput {
     /// Thumb position on the remote's pad, -1..1, x right and y up. Holds its last value when the
     /// thumb lifts; read [`DeviceInput::touching`] first.
     pub touch: [f32; 2],
-    /// 1 while a thumb rests on the pad.
+    /// 1 while a thumb rests on the pad. On glass, 1 once it has begun to slide; until then it may be a tap,
+    /// which is reported as a press of [`button::A`] where `touch` says.
     pub touching: u32,
     /// How many controllers are connected, so menus can offer the right mode.
     pub pads: u32,

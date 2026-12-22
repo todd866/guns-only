@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1420">
   <title>Guns Only</title>
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <script>
@@ -27,6 +30,17 @@
     #full { position: fixed; right: 16px; top: 14px; opacity: 0; transition: opacity .3s; background: #0008; color: #fff; border: 1px solid #fff5;
       border-radius: 8px; padding: 7px 13px; font: inherit; font-size: 14px; cursor: pointer; }
     #full.wanted { opacity: 1; }
+    /* A finger on this page flies, and does nothing else to it. */
+    html, body, canvas { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none;
+      -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+    #edges { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    #speed { position: fixed; right: calc(10px + env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); display: grid;
+      gap: 10px; justify-items: center; font-size: 10px; letter-spacing: .1em; color: #fffc; text-shadow: 0 0 3px #000; animation: come .6s; }
+    #speed button { width: 48px; height: 48px; padding: 0; border-radius: 50%; border: 1.5px solid #fff8; background: #0004; color: #fffd;
+      font: 300 28px/1 ui-sans-serif, system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+    #speed button.down { background: #fff6; }
+    @keyframes come { from { opacity: 0; } }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -37,6 +51,12 @@
     <div id="bar"><i></i></div>
     <p id="say" role="status">Starting…</p>
   </div>
+  <div id="speed" hidden>
+    <button id="faster" aria-label="Faster">+</button>
+    <span aria-hidden="true">SPEED</span>
+    <button id="slower" aria-label="Slower">&minus;</button>
+  </div>
+  <div id="edges"></div>
   <button id="full" hidden>Full screen</button>
   <noscript>This game needs JavaScript.</noscript>
   <!-- build.sh puts the scripts in a folder named after what is in them. -->

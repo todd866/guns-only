@@ -1,6 +1,6 @@
 // Opens the built page in a real browser and watches it fly.
 //
-//   node test.mjs SITE OUT_FOLDER
+//   node test.mjs SITE OUT_FOLDER [desk|phone]
 //
 // SITE is what build.sh made. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
 // real graphics card.
@@ -9,8 +9,10 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
+import { flyWithAThumb } from "./test-phone.mjs";
 
-const [site, out] = process.argv.slice(2).map(p => resolve(p));
+const [site, out] = process.argv.slice(2, 4).map(p => resolve(p));
+const only = process.argv[4];
 await mkdir(out, { recursive: true });
 const TYPES = { ".html": "text/html", ".js": "text/javascript" };
 
@@ -54,7 +56,15 @@ try {
   assert.equal(await without.getByRole("link", { name: "The classic game" }).getAttribute("href"), "/classic.html");
   await without.close();
 
-  const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+  if (only !== "desk") await flyWithAThumb(browser, address, out, watch);
+  if (only !== "phone") await flyTheDemo();
+} finally {
+  await browser.close();
+  server.close();
+}
+
+/** Listens to a page. Anything that goes wrong in it ends the test. */
+function watch(page) {
   const lines = [], bad = [];
   page.on("console", m => { lines.push(m.text()); console.log(m.text()); if (m.type() === "error") bad.push(m.text()); });
   page.on("pageerror", e => bad.push(String(e)));
@@ -67,7 +77,12 @@ try {
     }
     assert.fail(`never heard "${text}"`);
   };
+  return { heard, well: () => assert(!bad.length, bad.join("\n")) };
+}
 
+async function flyTheDemo() {
+  const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+  const { heard, well } = watch(page);
   sent = 0;
   await page.goto(`${address}/?demo`);
   await heard("page: flying", 240);
@@ -78,10 +93,6 @@ try {
   const all = sent;
   await page.waitForTimeout(6000);
   await page.screenshot({ path: join(out, "2-later.png") });
-  assert(!bad.length, bad.join("\n"));
+  well();
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all`);
-
-} finally {
-  await browser.close();
-  server.close();
 }
