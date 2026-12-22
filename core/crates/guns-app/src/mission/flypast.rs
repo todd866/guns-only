@@ -338,12 +338,19 @@ impl Flypast {
         b.to(Stage::Done);
     }
 
+    /// Metres above the sea to be at here, on the way down from `height` to the fair.
+    pub fn level(&self, at: V3, height: f64) -> f64 {
+        let far = (self.fair() - at).flat().length();
+        self.fair().y + HEIGHT + (height - self.fair().y - HEIGHT) * smoothstep(far, DOWN.0, DOWN.1)
+    }
+
     pub fn hands(&mut self, intent: Intent, helped: bool, flight: &Flight, height: f64, dt: f64) -> Intent {
         let jet = &flight.jet;
         let Some((over, when, _)) = self.over else {
             let far = (self.fair() - jet.pos).flat().length();
-            let height = self.fair().y + HEIGHT + (height - self.fair().y - HEIGHT) * smoothstep(far, DOWN.0, DOWN.1);
+            let height = self.level(jet.pos, height);
             if !helped {
+                self.held.pace = jet.cas() / guns_core::units::KT;
                 return intent;
             }
             let stick = self.held.fly(&intent, jet, height, dt);

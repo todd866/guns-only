@@ -333,7 +333,6 @@ impl Hands {
             (button::A, Order::Again),
             (button::R3, Order::ChangeView),
             (button::DOWN, Order::Gear),
-            (button::LEFT, Order::ChangeHandling),
             (button::RIGHT, Order::Timing),
             (button::OPTIONS, Order::Card),
         ];
@@ -367,7 +366,6 @@ impl Hands {
             (key::ENTER, Order::Again),
             (key::C, Order::ChangeView),
             (key::G, Order::Gear),
-            (key::T, Order::ChangeHandling),
             (key::P, Order::Timing),
             (key::H, Order::Card),
         ];
