@@ -5,11 +5,11 @@ use crate::offscreen::Stage;
 use crate::picture::Picture;
 use guns_core::frame::Surfaces;
 use guns_core::{Frame, JetFrame, JetId, JetKind, Livery, Quat, Side, V3, units::deg, v3};
-use guns_render::jets::AircraftFiles;
-use guns_render::{Camera, Light, Quality, Scene, Seat};
+use guns_render::jets::{AircraftFiles, CockpitFiles};
+use guns_render::{Camera, Light, Quality, Scene, Seat, head};
 use std::path::{Path, PathBuf};
 
-const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "roll"];
+const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn"];
 
 /// One picture to draw: everything `Scene` needs, owned.
 struct Shot {
@@ -52,6 +52,14 @@ pub fn run(args: &[String]) {
         "pass" => pass().draw(&mut stage).save(out),
         "below" => below().draw(&mut stage).save(out),
         "formation" => formation().draw(&mut stage).save(out),
+        "cockpit-ahead" => cockpit(&stage, 0.0, -2.0, 0.0).draw(&mut stage).save(out),
+        "cockpit-left" => cockpit(&stage, -72.0, -6.0, 0.0).draw(&mut stage).save(out),
+        "cockpit-back" => cockpit(&stage, 148.0, -4.0, 0.0).draw(&mut stage).save(out),
+        "cockpit-turn" => {
+            // Shadows crossing the panel as the jet turns under a high sun.
+            let frames: Vec<Picture> = (0..6).map(|i| cockpit(&stage, 0.0, -24.0, i as f64 * 60.0).draw(&mut stage)).collect();
+            Picture::grid(&frames, 3).save(out);
+        }
         "far" => far(&mut stage, out, size),
         "roll" => {
             let frames: Vec<Picture> = (0..12).map(|i| roll(i as f64 / 12.0).draw(&mut stage)).collect();
@@ -99,6 +107,42 @@ fn load(stage: &mut Stage, dir: &Path) {
         ];
         put(&flankers, "flanker/flanker_detail.png", &paint);
     }
+    if let (Some(model), Some(color), Some(detail)) = (read("cockpit/cockpit.glb"), read("cockpit/cockpit_color.png"), read("cockpit/cockpit_detail.png")) {
+        if let Err(e) = stage.load_cockpit(&CockpitFiles { model: &model, color: &color, detail: &detail }) {
+            eprintln!("could not load the cockpit: {e}");
+        }
+        stage.show_on_displays(&test_card());
+    }
+}
+
+/// Something for the cockpit displays to show until the instruments are drawn: rings, a compass
+/// card's ticks and a horizon, in the places given by `guns_render::models::SCREENS`.
+fn test_card() -> Picture {
+    let mut card = Picture::blank((1024, 1024));
+    for (k, (_, [x, y, w, h])) in guns_render::models::SCREENS.iter().enumerate() {
+        let (left, top, wide, high) = (x * 1024.0, y * 1024.0, w * 1024.0, h * 1024.0);
+        for py in 0..high as u32 {
+            for px in 0..wide as u32 {
+                let (u, v) = ((px as f32 + 0.5) / wide * 2.0 - 1.0, ((py as f32 + 0.5) / high * 2.0 - 1.0) * high / wide);
+                let (r, turn) = ((u * u + v * v).sqrt(), v.atan2(u).to_degrees());
+                let line = |d: f32, width: f32| (1.0 - (d.abs() / width - 0.5).max(0.0) * 2.0).clamp(0.0, 1.0);
+                let ring = line(r - 0.8, 0.012) + line(r - 0.4, 0.010) * 0.6;
+                let tick = if (0.72..0.8).contains(&r) { line((turn / 10.0 - (turn / 10.0).round()) * 0.14, 0.012) } else { 0.0 };
+                let jet = line(u, 0.02) * f32::from(v.abs() < 0.07) + line(v, 0.02) * f32::from(u.abs() < 0.05);
+                let (ink, paper) = match k {
+                    3 => ([0.2, 0.9, 1.0], if v + 0.2 * u < 0.0 { [0.02, 0.07, 0.16] } else { [0.10, 0.06, 0.02] }),
+                    4 | 5 => ([1.0, 0.75, 0.3], [0.004, 0.005, 0.006]),
+                    _ => ([0.35, 0.95, 0.6], [0.004, 0.010, 0.012]),
+                };
+                let on = if k >= 4 { line((v * 9.0 - (v * 9.0).round()) * 0.11, 0.03) * f32::from(u.abs() < 0.3 + 0.4 * ((v * 9.0).round() * 2.7).sin().abs()) } else { ring + tick + jet };
+                let i = (((top as u32 + py) * 1024 + left as u32 + px) * 4) as usize;
+                for c in 0..3 {
+                    card.rgba[i + c] = ((paper[c] + (ink[c] - paper[c]) * on.min(1.0)).sqrt() * 235.0) as u8;
+                }
+            }
+        }
+    }
+    card
 }
 
 fn jet(id: u32, kind: JetKind, livery: Livery, pos: V3, att: Quat) -> JetFrame {
@@ -108,6 +152,27 @@ fn jet(id: u32, kind: JetKind, livery: Livery, pos: V3, att: Quat) -> JetFrame {
 
 fn raptor(pos: V3, att: Quat) -> JetFrame {
     jet(1, JetKind::F22, Livery::Raptor, pos, att)
+}
+
+/// From the pilot's seat in a hard left turn, looking `side` degrees right and `up` degrees up,
+/// with the turn `round` degrees further on.
+fn cockpit(stage: &Stage, side: f64, up: f64, round: f64) -> Shot {
+    let bank = if round == 0.0 && up > -20.0 { -52.0 } else { -20.0 };
+    let mut player = raptor(v3(0.0, 1800.0, 0.0), Quat::from_heading_pitch_bank(deg(20.0 + round), deg(4.0), deg(bank)));
+    player.g = 4.0;
+    player.surfaces = Surfaces { tail: [-0.3, -0.3], leading_flap: 0.4, ..Default::default() };
+    let head = head::motion(&player);
+    // Looking behind, a pilot twists and leans toward that side.
+    let lean = v3(0.13 * (side.abs() / 60.0 - 1.0).clamp(0.0, 1.0) * side.signum(), 0.0, 0.0);
+    let eye = head.eye(&player, stage.eye(JetKind::F22).unwrap_or(v3(0.0, 1.2, 5.0)) + lean);
+    let others = vec![jet(2, JetKind::Su27, Livery::Regular, player.pos + player.att.rotate(v3(-30.0, 60.0, 260.0)), player.att)];
+    Shot {
+        camera: Camera { eye, att: player.att * head.applied(Quat::from_heading_pitch_bank(deg(side), deg(up), 0.0)), fov_y: deg(60.0), near: 0.1 },
+        frame: Frame { player, others, ..Default::default() },
+        seat: Seat::Cockpit,
+        sun: V3::from_heading(deg(150.0), deg(34.0)),
+        time: 5.0,
+    }
 }
 
 /// A camera at `from`, looking at `to`, level with the horizon.

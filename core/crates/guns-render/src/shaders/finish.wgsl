@@ -17,7 +17,7 @@ fn dither(p: vec2f) -> f32 {
 }
 
 @fragment fn fs(in: FullScreen) -> @location(0) vec4f {
-  let uv = vec2f(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+  let uv = shimmered(in.ndc) * vec2f(0.5, -0.5) + 0.5;
   let c = film(textureSampleLevel(scene, smooth_clamp, uv, 0.0).rgb * frame.lens.w);
   return vec4f(c + dither(in.clip.xy), 1.0);
 }

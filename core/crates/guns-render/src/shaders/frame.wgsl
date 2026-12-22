@@ -8,6 +8,8 @@ struct Frame {
   sun: vec4f,
   size: vec4f,
   lens: vec4f,
+  plume: vec4f,
+  plume_look: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

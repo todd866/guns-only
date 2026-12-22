@@ -74,6 +74,12 @@ pub struct Extras {
     pub min_deg: f64,
     #[serde(default)]
     pub max_deg: f64,
+    /// A few cockpit controls turn two ways.
+    pub axis2: Option<[f64; 3]>,
+    #[serde(default)]
+    pub min2_deg: f64,
+    #[serde(default)]
+    pub max2_deg: f64,
 }
 
 #[derive(Deserialize)]

@@ -16,6 +16,8 @@ pub struct Show {
 
 impl Show {
     pub const ALL: Show = Show { canopy: true, crew: true, tub: true };
+    /// What the pilot sees of his own jet. The cockpit model supplies the rest.
+    pub const FROM_INSIDE: Show = Show { canopy: false, crew: false, tub: false };
     pub const EJECTED: Show = Show { canopy: false, crew: false, tub: true };
 }
 
@@ -166,7 +168,7 @@ mod tests {
     use guns_core::v3;
 
     fn part(name: &str, axis: V3, middle: V3, min: f64, max: f64) -> Part {
-        Part { name: name.into(), parent: None, rest: Affine { origin: v3(3.0, 0.0, -4.0), ..Affine::IDENTITY }, hinge: Some(Hinge { axis, min, max }), middle }
+        Part { name: name.into(), parent: None, rest: Affine { origin: v3(3.0, 0.0, -4.0), ..Affine::IDENTITY }, hinge: Some(Hinge { axis, min, max }), second_hinge: None, middle }
     }
 
     fn moved(p: &Part, s: &Surfaces) -> V3 {

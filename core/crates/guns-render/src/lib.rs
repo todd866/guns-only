@@ -10,6 +10,7 @@ pub mod affine;
 mod bindings;
 pub mod camera;
 pub mod gpu;
+pub mod head;
 pub mod jets;
 pub mod models;
 mod table;
@@ -27,10 +28,13 @@ use jets::Jets;
 pub const FRAME_WGSL: &str = include_str!("shaders/frame.wgsl");
 pub const LIGHT_WGSL: &str = include_str!("shaders/light.wgsl");
 
+/// Bends the picture behind the player's nozzles. For the pass that reads the finished scene.
+pub const SHIMMER_WGSL: &str = include_str!("shaders/shimmer.wgsl");
+
 /// Where the camera sits, which decides what to draw of the player's own jet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Seat {
-    /// In the cockpit: draw the cockpit, not the jet around it.
+    /// In the cockpit: draw the cockpit, and of the jet around it only what the pilot can see.
     Cockpit,
     /// Outside: draw the whole jet.
     #[default]
@@ -123,24 +127,24 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let jets = Jets::new(&gpu, &frame_layout);
         let sky = full_screen_pipeline(
             &gpu,
             "sky",
-            &gpu.shader("sky", &[FRAME_WGSL, include_str!("shaders/sky.wgsl")]),
-            &[Some(&frame_layout)],
+            &gpu.shader("sky", &[FRAME_WGSL, &jets::ground_shadow_wgsl(1), include_str!("shaders/sky.wgsl")]),
+            &[Some(&frame_layout), Some(&jets.ground.layout)],
             HDR_FORMAT,
             Some(gpu.quality.samples),
         );
         let finish = full_screen_pipeline(
             &gpu,
             "finish",
-            &gpu.shader("finish", &[FRAME_WGSL, include_str!("shaders/finish.wgsl")]),
+            &gpu.shader("finish", &[FRAME_WGSL, SHIMMER_WGSL, include_str!("shaders/finish.wgsl")]),
             &[Some(&frame_layout), Some(&finish_layout)],
             format,
             None,
         );
         let targets = make_targets(&gpu, &finish_layout, &smooth_clamp, display);
-        let jets = Jets::new(&gpu, &frame_layout);
         Renderer { gpu, uniforms, frame_group, sky, finish, finish_layout, smooth_clamp, targets, jets }
     }
 
@@ -153,7 +157,8 @@ impl Renderer {
     /// Draw one picture into `output`, which must have the display size and format given earlier.
     pub fn draw(&mut self, scene: &Scene<'_>, output: &wgpu::TextureView) {
         let t = &self.targets;
-        let u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
+        let mut u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
+        (u.plume, u.plume_look) = self.jets.plume(scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
         self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
         self.jets.prepare(&self.gpu, scene, t.scene);
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
@@ -179,6 +184,7 @@ impl Renderer {
             // Solid things go here, nearest first; the sky fills whatever they leave.
             self.jets.draw_solid(&mut pass);
             pass.set_pipeline(&self.sky);
+            pass.set_bind_group(1, &self.jets.ground.group, &[]);
             pass.draw(0..3, 0..1);
             // Things that let light through, once all that can show through them is there.
             self.jets.draw_clear(&mut pass);

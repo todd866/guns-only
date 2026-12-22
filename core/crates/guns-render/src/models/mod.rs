@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use crate::affine::Affine;
 use glb::{Glb, Node, fault};
-use guns_core::{Quat, V3, math, v3};
+use guns_core::{Quat, V3, math, units::deg, v3};
 
 pub use glb::ModelError;
 
@@ -24,9 +24,24 @@ const MATERIALS: [&str; 12] = [
     "plain", "canopy_glass", "nozzle_hot", "nozzle_metal", "visor", "screen", "light_red", "light_green", "light_white", "tyre", "seat", "hud_glass",
 ];
 
-/// The materials as shader constants, so that the numbers cannot drift apart.
+const SCREEN: u8 = 5;
+
+/// The cockpit displays, and where each finds its picture in the one texture they share: corner
+/// and size, as shares of its width and height.
+pub const SCREENS: [(&str, [f32; 4]); 6] = [
+    ("screen_main", [0.0, 0.0, 0.5, 0.5]),
+    ("screen_left", [0.5, 0.0, 0.5, 0.5]),
+    ("screen_right", [0.0, 0.5, 0.5, 0.5]),
+    ("screen_lower", [0.5, 0.5, 0.25, 0.25]),
+    ("screen_upfront_l", [0.5, 0.75, 0.25, 0.1875]),
+    ("screen_upfront_r", [0.75, 0.75, 0.25, 0.1875]),
+];
+
+/// The materials and screens as shader constants, so that the numbers cannot drift apart.
 pub fn material_constants() -> String {
-    MATERIALS.iter().enumerate().map(|(i, name)| format!("const {}: u32 = {i}u;\n", name.to_uppercase())).collect()
+    let materials = MATERIALS.iter().enumerate().map(|(i, name)| format!("const {}: u32 = {i}u;\n", name.to_uppercase()));
+    let rects = SCREENS.iter().map(|(_, [x, y, w, h])| format!("vec4f({x:?}, {y:?}, {w:?}, {h:?}), ")).collect::<String>();
+    materials.chain([format!("const SCREEN_RECTS = array<vec4f, {}>({rects});\n", SCREENS.len())]).collect()
 }
 
 /// One piece that moves as a whole.
@@ -37,6 +52,8 @@ pub struct Part {
     /// Where it sits in its parent when nothing is deflected.
     pub rest: Affine,
     pub hinge: Option<Hinge>,
+    /// For a control stick, which turns sideways as well.
+    pub second_hinge: Option<Hinge>,
     /// The middle of its surface, in its own axes. It tells which way the part swings.
     pub middle: V3,
 }
@@ -54,7 +71,7 @@ pub struct Hinge {
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Place {
     pub pos: [f32; 3],
-    /// Part, material, and two spare.
+    /// Part, material, which screen, and one spare.
     pub owner: [u8; 4],
 }
 
@@ -106,10 +123,11 @@ impl Model {
         for (i, node) in nodes.iter().enumerate() {
             let Some(mesh) = node.mesh.and_then(|m| glb.scene.meshes.get(m)) else { continue };
             let first = solid.len() + glass.len();
+            let screen = SCREENS.iter().position(|(name, _)| *name == node.name);
             for primitive in &mesh.primitives {
-                let material = material_of(&glb, primitive.material);
+                let material = if screen.is_some() { SCREEN } else { material_of(&glb, primitive.material) };
                 let start = corners.len() as u32;
-                read_corners(&glb, &primitive.attributes, [i as u8, material, 0, 0], &mut corners)?;
+                read_corners(&glb, &primitive.attributes, [i as u8, material, screen.unwrap_or(0) as u8, 0], &mut corners)?;
                 let list = match primitive.indices {
                     Some(accessor) => glb.indices(accessor)?,
                     None => (0..corners.len() as u32 - start).collect(),
@@ -170,12 +188,18 @@ fn read_part(node: &Node) -> Part {
     let turn = Affine::new(Quat::new(w, x, y, z).normalized(), v3(node.translation[0], node.translation[1], node.translation[2]));
     let rest = Affine { x: turn.x * node.scale[0], y: turn.y * node.scale[1], z: turn.z * node.scale[2], origin: turn.origin };
     // A mirror also reverses the sense of every rotation, which swaps the two limits.
-    let hinge = node.extras.axis.map(|[x, y, z]| Hinge {
-        axis: v3(-x, y, z).unit(),
-        min: -node.extras.max_deg * (math::PI / 180.0),
-        max: -node.extras.min_deg * (math::PI / 180.0),
-    });
-    Part { name: node.name.clone(), parent: None, rest: rest.mirrored(), hinge, middle: V3::ZERO }
+    let hinge = |axis: Option<[f64; 3]>, min_deg: f64, max_deg: f64| {
+        axis.map(|[x, y, z]| Hinge { axis: v3(-x, y, z).unit(), min: -deg(max_deg), max: -deg(min_deg) })
+    };
+    let e = &node.extras;
+    Part {
+        name: node.name.clone(),
+        parent: None,
+        rest: rest.mirrored(),
+        hinge: hinge(e.axis, e.min_deg, e.max_deg),
+        second_hinge: hinge(e.axis2, e.min2_deg, e.max2_deg),
+        middle: V3::ZERO,
+    }
 }
 
 fn material_of(glb: &Glb<'_>, index: Option<usize>) -> u8 {

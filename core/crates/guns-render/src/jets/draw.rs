@@ -1,0 +1,121 @@
+//! Puts what [`Jets::prepare`] decided onto the graphics card.
+
+use crate::jets::hangar::Shape;
+use crate::jets::{Draw, Jets};
+use std::ops::Range;
+
+impl Jets {
+    /// The shadow maps, the outlines for shadows on the ground, and the little pictures of far jets.
+    pub fn before_scene(&self, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::BindGroup) {
+        if !self.casters.is_empty() {
+            let mut pass = self.sun_map.pass(encoder);
+            pass.set_bind_group(0, frame, &[]);
+            pass.set_bind_group(1, &self.caster_group, &[]);
+            pass.set_pipeline(&self.pipelines.caster);
+            for (slot, draw) in &self.casters {
+                self.sun_map.aim(&mut pass, *slot);
+                let shape = self.shape(draw);
+                shape.bind(&mut pass);
+                pass.draw_indexed(shape.model.solid.clone(), 0, draw.row..draw.row + 1);
+            }
+            if let (Some((row, _)), Some(cockpit)) = (&self.inside, &self.cockpit) {
+                self.sun_map.aim(&mut pass, 0);
+                cockpit.shape.bind(&mut pass);
+                pass.draw_indexed(cockpit.shape.model.solid.clone(), 0, *row..*row + 1);
+            }
+        }
+        if !self.low.is_empty() {
+            {
+                let mut pass = self.ground.pass(encoder);
+                pass.set_bind_group(0, frame, &[]);
+                pass.set_bind_group(1, &self.caster_group, &[]);
+                pass.set_pipeline(&self.pipelines.outline);
+                for draw in &self.low {
+                    let shape = self.shape(draw);
+                    shape.bind(&mut pass);
+                    pass.draw_indexed(shape.model.solid.clone(), 0, draw.row..draw.row + 1);
+                }
+            }
+            self.ground.blur(encoder);
+        }
+        if !self.far.is_empty() {
+            let mut pass = self.sheet.pass(encoder);
+            pass.set_bind_group(0, frame, &[]);
+            for (tile, draw) in &self.far {
+                self.sheet.aim(&mut pass, *tile);
+                let one = core::slice::from_ref(draw);
+                self.draw_shapes(&mut pass, &self.pipelines.solid, one, |s| s.model.solid.clone());
+                self.draw_glass(&mut pass, one);
+                self.draw_flames(&mut pass, one);
+            }
+        }
+    }
+
+    /// Everything that hides what is behind it.
+    pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_cockpit(pass, &self.pipelines.solid, |s| s.model.solid.clone());
+        self.draw_shapes(pass, &self.pipelines.solid, &self.near, |s| s.model.solid.clone());
+    }
+
+    /// Glass and flames, which need the sky and the ground to be there already, and the little
+    /// pictures of far jets.
+    pub fn draw_clear(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.sheet.show(pass, &self.pipelines.small);
+        self.draw_glass(pass, &self.near);
+        self.draw_flames(pass, &self.near);
+        if self.lamps.len() > 0 {
+            pass.set_pipeline(&self.pipelines.lamp);
+            pass.set_bind_group(1, &self.lamp_group, &[]);
+            pass.draw(0..4, 0..self.lamps.len());
+        }
+        if let Some((_, canopy)) = &self.inside {
+            self.draw_shapes(pass, &self.pipelines.canopy, core::slice::from_ref(canopy), |s| s.model.glass.clone());
+        }
+        self.draw_cockpit(pass, &self.pipelines.tint, |s| s.model.glass.clone());
+        self.draw_cockpit(pass, &self.pipelines.glint, |s| s.model.glass.clone());
+    }
+
+    fn draw_cockpit(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, range: impl Fn(&Shape) -> Range<u32>) {
+        if let (Some((row, _)), Some(cockpit)) = (&self.inside, &self.cockpit) {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(1, &self.scene_group, &[]);
+            pass.set_bind_group(2, &cockpit.skin, &[]);
+            cockpit.shape.bind(pass);
+            pass.draw_indexed(range(&cockpit.shape), 0, *row..*row + 1);
+        }
+    }
+
+    fn shape(&self, draw: &Draw) -> &Shape {
+        &self.hangar.aircraft[draw.aircraft].levels[draw.level]
+    }
+
+    fn draw_glass(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[Draw]) {
+        self.draw_shapes(pass, &self.pipelines.tint, draws, |s| s.model.glass.clone());
+        self.draw_shapes(pass, &self.pipelines.glint, draws, |s| s.model.glass.clone());
+    }
+
+    fn draw_shapes(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, draws: &[Draw], range: impl Fn(&Shape) -> Range<u32>) {
+        if draws.is_empty() {
+            return;
+        }
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(1, &self.scene_group, &[]);
+        for draw in draws {
+            let shape = self.shape(draw);
+            let Some(skin) = self.hangar.skin(self.hangar.aircraft[draw.aircraft].family, draw.livery) else { continue };
+            pass.set_bind_group(2, skin, &[]);
+            shape.bind(pass);
+            pass.draw_indexed(range(shape), 0, draw.row..draw.row + 1);
+        }
+    }
+
+    fn draw_flames(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[Draw]) {
+        if draws.iter().any(|d| !d.flames.is_empty()) {
+            pass.set_pipeline(&self.pipelines.flame);
+            pass.set_bind_group(1, &self.flame_group, &[]);
+            for draw in draws {
+                pass.draw(0..36, draw.flames.clone());
+            }
+        }
+    }
+}

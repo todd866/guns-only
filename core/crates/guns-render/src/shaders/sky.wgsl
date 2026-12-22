@@ -19,8 +19,9 @@ fn clear_sky(d: vec3f) -> vec3f {
     let t = frame.eye.w / -d.y;
     let p = frame.eye.xz + d.xz * t;
     let grid = step(vec2f(0.5), fract(p / 2000.0));
-    let ground = mix(vec3f(0.16, 0.22, 0.09), vec3f(0.24, 0.27, 0.12), abs(grid.x - grid.y));
+    var ground = mix(vec3f(0.16, 0.22, 0.09), vec3f(0.24, 0.27, 0.12), abs(grid.x - grid.y));
     let haze = 1.0 - exp(-t / 45000.0);
+    ground *= mix(0.45, 1.0, jet_shadow(d * t));
     return vec4f(mix(ground, clear_sky(vec3f(d.x, 0.0, d.z)), haze), 1.0);
   }
   return vec4f(clear_sky(d), 1.0);

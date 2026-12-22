@@ -2,6 +2,7 @@
 
 use crate::bindings::{COMPARE, DEPTH, PICTURE, ROWS, SMOOTH, layout};
 use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, Gpu, HDR_FORMAT};
+use crate::jets::ground::OUTLINE_FORMAT;
 use crate::jets::hangar::{LOOK, PLACE};
 use crate::models::material_constants;
 use crate::{FRAME_WGSL, LIGHT_WGSL};
@@ -23,6 +24,9 @@ pub struct Pipelines {
     pub flame: wgpu::RenderPipeline,
     pub small: wgpu::RenderPipeline,
     pub caster: wgpu::RenderPipeline,
+    pub canopy: wgpu::RenderPipeline,
+    pub lamp: wgpu::RenderPipeline,
+    pub outline: wgpu::RenderPipeline,
 }
 
 /// Adds light to what is there and leaves alpha alone.
@@ -87,7 +91,7 @@ fn pipeline_layout(gpu: &Gpu, label: &str, groups: &[Option<&wgpu::BindGroupLayo
 impl Pipelines {
     pub fn new(gpu: &Gpu, frame: &wgpu::BindGroupLayout) -> Pipelines {
         let both = Stages::VERTEX_FRAGMENT;
-        let scene_layout = layout(gpu, "jets", &[(both, ROWS), (Stages::VERTEX, ROWS), (Stages::FRAGMENT, DEPTH), (Stages::FRAGMENT, COMPARE)]);
+        let scene_layout = layout(gpu, "jets", &[(both, ROWS), (Stages::VERTEX, ROWS), (Stages::FRAGMENT, DEPTH), (Stages::FRAGMENT, COMPARE), (Stages::FRAGMENT, PICTURE)]);
         let caster_layout = layout(gpu, "jets as the sun sees them", &[(Stages::VERTEX, ROWS), (Stages::VERTEX, ROWS)]);
         let skin_layout = layout(gpu, "skin", &[(Stages::FRAGMENT, PICTURE), (Stages::FRAGMENT, PICTURE), (Stages::FRAGMENT, SMOOTH)]);
         let flame_layout = layout(gpu, "flames", &[(both, ROWS)]);
@@ -96,7 +100,8 @@ impl Pipelines {
         let materials = material_constants();
         let (shine, jet) = (include_str!("../shaders/shine.wgsl"), include_str!("../shaders/jet.wgsl"));
         let jets = gpu.shader("jets", &[FRAME_WGSL, LIGHT_WGSL, shine, &materials, jet, include_str!("../shaders/glass.wgsl")]);
-        let casters = gpu.shader("jet shadows", &[FRAME_WGSL, LIGHT_WGSL, shine, &materials, jet, include_str!("../shaders/sun_map.wgsl")]);
+        let casters = gpu.shader("jet shadows", &[FRAME_WGSL, LIGHT_WGSL, shine, &materials, jet, include_str!("../shaders/sun_map.wgsl"), include_str!("../shaders/outline.wgsl")]);
+        let lamps = gpu.shader("lamps", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/lamp.wgsl")]);
         let flames = gpu.shader("flames", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/flame.wgsl")]);
         let smalls = gpu.shader("far jets", &[FRAME_WGSL, include_str!("../shaders/small.wgsl")]);
 
@@ -128,8 +133,12 @@ impl Pipelines {
         let flame = without_model("flames", &flames, &flame_layout, ADD, Some(wgpu::Face::Back), triangles, &flame_constants);
         let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
         let small = without_model("far jets", &smalls, &small_layout, over, None, wgpu::PrimitiveTopology::TriangleStrip, &[]);
-        let caster = caster(gpu, &casters, &[Some(frame), Some(&caster_layout)]);
-        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, solid, tint, glint, flame, small, caster }
+        let canopy = on_jets("canopy from inside", "fs_canopy", Some(over), None);
+        let lamp = without_model("lamps", &lamps, &flame_layout, ADD, None, wgpu::PrimitiveTopology::TriangleStrip, &[]);
+        let sun_groups = [Some(frame), Some(&caster_layout)];
+        let outline = outline(gpu, &casters, &sun_groups);
+        let caster = caster(gpu, &casters, &sun_groups);
+        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, solid, tint, glint, flame, small, caster, canopy, lamp, outline }
     }
 }
 
@@ -150,6 +159,31 @@ fn caster(gpu: &Gpu, module: &wgpu::ShaderModule, groups: &[Option<&wgpu::BindGr
         }),
         multisample: Default::default(),
         fragment: None,
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Fills in outlines as the sun sees them. Where jets overlap themselves the larger value stays.
+fn outline(gpu: &Gpu, module: &wgpu::ShaderModule, groups: &[Option<&wgpu::BindGroupLayout>]) -> wgpu::RenderPipeline {
+    let larger = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Max };
+    gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("jet outlines"),
+        layout: Some(&pipeline_layout(gpu, "jet outlines", groups)),
+        vertex: wgpu::VertexState { module, entry_point: Some("vs_outline"), compilation_options: Default::default(), buffers: &[Some(PLACE)] },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_outline"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: OUTLINE_FORMAT,
+                blend: Some(wgpu::BlendState { color: larger, alpha: larger }),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
         multiview_mask: None,
         cache: None,
     })

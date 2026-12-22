@@ -18,18 +18,23 @@ struct Jet {
   exhaust: vec4f,
   // rgb what canopy glass lets through, a how much it mirrors straight on.
   glass: vec4f,
+  // The jet's own up, in the world.
+  up: vec4f,
   first_part: u32,
   // How far a surface is moved off itself before looking it up in the shadow map, metres.
   lift: f32,
-  // 1 for the cockpit the camera is sitting in.
-  inside: f32,
-  spare: f32,
+  // Share of outside light that comes in, for the cockpit the camera sits in. 1 for everything else.
+  outdoors: f32,
+  // Which colour of the ground shadow texture holds its outline.
+  channel: u32,
 }
 
 @group(1) @binding(0) var<storage, read> jets: array<Jet>;
 @group(1) @binding(1) var<storage, read> parts: array<mat3x4f>;
 @group(1) @binding(2) var sun_map: texture_depth_2d;
 @group(1) @binding(3) var sun_compare: sampler_comparison;
+// What the cockpit displays show, laid out as in SCREEN_RECTS.
+@group(1) @binding(4) var screens: texture_2d<f32>;
 
 @group(2) @binding(0) var color_map: texture_2d<f32>;
 @group(2) @binding(1) var detail_map: texture_2d<f32>;
@@ -55,6 +60,7 @@ struct Lit {
   @location(4) sun_at: vec3f,
   @location(5) @interpolate(flat) jet: u32,
   @location(6) @interpolate(flat) material: u32,
+  @location(7) @interpolate(flat) screen: u32,
 }
 
 @vertex fn vs(c: Corner, @builtin(instance_index) i: u32) -> Lit {
@@ -73,6 +79,7 @@ struct Lit {
   out.sun_at = vec4f(body + normal * jets[i].lift, 1.0) * jets[i].sun_view;
   out.jet = i;
   out.material = c.owner.y;
+  out.screen = c.owner.z;
   return out;
 }
 
@@ -147,9 +154,16 @@ fn hot_metal(heat: f32) -> vec3f {
   let open = saturate(pow(nv + hollow, exp2(-16.0 * rough - 1.0)) - 1.0 + hollow);
   light += sky_mirror(reflect(-v, n), rough) * sheen(f0, rough, nv) * open;
 
+  light *= jets[in.jet].outdoors;
+
   light += (matt + f0 * 0.5) * flame_light(in.p, n, in.jet);
   if (in.material == NOZZLE_HOT) {
     light += hot_metal(jets[in.jet].exhaust.w) * hollow;
+  } else if (in.material == SCREEN) {
+    // The texture runs down the screen, as pictures do.
+    let rects = SCREEN_RECTS;
+    let rect = rects[min(in.screen, 5u)];
+    light += textureSampleLevel(screens, skin, rect.xy + rect.zw * in.uv, 0.0).rgb * 1.4;
   }
   return vec4f(through_air(light, in.p), 1.0);
 }
