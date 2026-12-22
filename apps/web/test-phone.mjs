@@ -340,7 +340,10 @@ export async function flyWithAThumb(browser, address, out, watch) {
   let bringHelicopter, asked = 0;
   const seen = new Promise(go => { bringHelicopter = go; });
   await page.route(/\/data\/(heron|ship)_/, async route => { asked++; await seen; await route.continue(); });
-  await tap(400, 200);
+  await turn(LANDSCAPE);
+  await page.evaluate(() => window.game.hurry(0));
+  await page.waitForTimeout(1500);
+  if ((await state()).where !== MENU) await tap(400, 200);
   await until("the menu once more", s => s.where === MENU);
   await choose(HELICOPTER, LANDSCAPE);
   await page.waitForTimeout(500);
