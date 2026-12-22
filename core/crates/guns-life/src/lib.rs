@@ -5,17 +5,25 @@
 //! the path the jet flew. Nothing here can be hit or hurt.
 #![forbid(unsafe_code)]
 
+mod asks;
 mod birds;
 mod chance;
 pub mod country;
 mod dust;
 mod ears;
 pub mod fields;
+mod folk;
+mod herds;
 mod life;
 pub mod picture;
 pub mod route;
+mod smoke;
 mod traffic;
+mod trips;
+mod water;
 
+pub use asks::{Ask, Home};
 pub use country::{Country, Cover};
+pub use folk::Temper;
 pub use life::{Happening, Life, What};
-pub use picture::{Body, Picture, Puff, Shape, Sight};
+pub use picture::{Body, Picture, Puff, Shape, Sight, Wake};

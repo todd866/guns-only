@@ -54,14 +54,6 @@ pub struct Plume<'a> {
     pub color: [f32; 3],
 }
 
-pub fn dusty(surface: Surface) -> f64 {
-    match surface {
-        Surface::Dirt => 1.0,
-        Surface::Gravel => 0.8,
-        _ => 0.0,
-    }
-}
-
 pub fn color(surface: Surface) -> [f32; 3] {
     match surface {
         Surface::Gravel => [0.64, 0.60, 0.53],
@@ -101,7 +93,9 @@ pub fn raise(plume: &Plume<'_>, sight: &Sight, wind: V3, land: &dyn Country, age
     loop {
         let raised = n as f64 * EVERY;
         let age = plume.time - raised;
-        if age > oldest || out.len() == PUFFS {
+        // On a road that is left at its end, nobody was on it before they joined.
+        let joined = !plume.route.through || age <= plume.time.rem_euclid(plume.route.period());
+        if age > oldest || !joined || out.len() == PUFFS {
             break;
         }
         let spot = back.at(raised);
@@ -114,7 +108,7 @@ pub fn raise(plume: &Plume<'_>, sight: &Sight, wind: V3, land: &dyn Country, age
             let pick = |what: u32| (bits >> (8 * what) & 0xff) as f64 * (1.0 / 255.0);
             // Dry patches and damp ones, and more from fast wheels.
             let patchy = 0.78 + 0.22 * wander(spot.along / 43.0, plume.seed ^ 5) + 0.12 * wander(spot.along / 13.0, plume.seed ^ 6);
-            let raised_by = plume.strength * smoothstep(speed, 1.0, 15.0) * patchy;
+            let raised_by = plume.strength * spot.dust * smoothstep(speed, 1.0, 15.0) * patchy;
             let way = spot.vel * (1.0 / speed.max(1e-3));
             // No two billows are the same size, and some of the large ones stand well clear of the rest.
             let bold = pick(1) * pick(1);

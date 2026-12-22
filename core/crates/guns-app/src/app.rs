@@ -11,12 +11,11 @@ use crate::menu::{Choice, Menu, Page, Reader};
 use crate::settings::Settings;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::timing::{Cost, Timing};
-use guns_core::{Device, DeviceInput, EventKind, Frame, V3, math, units::deg};
+use guns_core::{Device, DeviceInput, EventKind, Frame, V3, math};
 use guns_flight::{Handling, steady_wind};
-use guns_render::guns_life::{Country, Life, Sight};
-use guns_render::guns_world::runway;
+use guns_render::guns_life::{Ask, Country, Life, Sight};
+use guns_render::guns_world::maps::CANYON;
 use guns_render::{Camera, Overlay, Renderer, Scene, Seat, TimeOfDay, Weather};
-use std::sync::Arc;
 
 /// The sky of every flight.
 pub const SKY: TimeOfDay = TimeOfDay::Evening;
@@ -167,6 +166,9 @@ impl App {
                 self.notice_events();
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
+            if let Some(life) = &self.life {
+                self.shown.others.extend(life.taxiing(self.shown.time));
+            }
             self.chase.follow(&self.shown.player, step.elapsed);
             self.seconds += step.elapsed;
             if self.flight.crashed.is_some_and(|t| t > CRASH_SECONDS) {
@@ -197,16 +199,23 @@ impl App {
     }
 
     /// Let there be traffic, birds and the rest on the land that is there now.
-    pub fn bring_to_life(&mut self, country: Arc<dyn Country>) {
+    pub fn bring_to_life(&mut self, land: &guns_render::land::Land) {
+        let Some(country) = land.country() else { return };
         let jet = self.now.player.pos;
         let near_ground = steady_wind(V3 { y: country.height(jet.x, jet.z) + 10.0, ..jet }) * 0.6;
         let mut life = Life::new(1, country, near_ground);
         // Some have their lamps on in the evening. Nobody needs them at noon.
         life.lamps = (1.6 - 5.0 * SKY.light().sun.y).clamp(0.0, 1.0) as f32;
         // No bird comes near anything that is landing or taking off.
-        let along = V3::from_heading(deg(runway::HEADING_DEG), 0.0);
-        let [from, to] = [-9_000.0, runway::LENGTH + 6_000.0].map(|d| runway::THRESHOLD + along * d);
+        let [from, to] = [-9_000.0, CANYON.home().length + 6_000.0].map(|d| CANYON.home().point(d, 0.0));
         life.keep_birds_from([from.x, from.z], [to.x, to.z], 1_500.0);
+        life.add_homes(land.homes());
+        let home = CANYON.home();
+        let point = |along: f64, across: f64| {
+            let p = home.point(along, across);
+            [p.x, p.z]
+        };
+        life.ask(&Ask::Airfield { taxiway: vec![point(760.0, 120.0), point(2_650.0, 120.0)], jets: 2, apron: point(720.0, 190.0), facing: home.heading() });
         life.people_round(jet);
         self.life = Some(life);
     }

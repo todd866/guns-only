@@ -1,12 +1,14 @@
 //! Cars, lorries, tractors and buses on the roads, all by the timetable of the road they are on.
 
-use crate::chance::{between, hash, pick, wander};
+use crate::chance::{between, chance, hash, pick, wander};
 use crate::country::Country;
 use crate::dust::{self, Plume};
 use crate::fields::{self, Cell, Field};
-use crate::picture::{Body, Moment, Picture, Shape};
+use crate::picture::{Body, Moment, Picture, Shape, Wake};
 use crate::route::{Manner, Route, Spot, Surface, evenly, length};
+use crate::trips::Train;
 use guns_core::{Quat, V3};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Vehicle {
@@ -19,8 +21,9 @@ pub struct Vehicle {
 }
 
 pub struct Road {
-    pub route: Route,
+    pub route: Arc<Route>,
     pub vehicles: Vec<Vehicle>,
+    pub train: Option<Train>,
 }
 
 /// Metres between the axles, and how much dust it raises.
@@ -32,6 +35,8 @@ fn build(shape: Shape) -> (f64, f64) {
         Shape::Bus => (6.0, 1.3),
         Shape::Tractor => (2.5, 0.8),
         Shape::Trailer => (3.4, 0.9),
+        Shape::Boat => (3.0, 0.0),
+        Shape::FloatPlane => (1.5, 0.0),
         _ => (2.5, 0.0),
     }
 }
@@ -58,6 +63,8 @@ impl Vehicle {
             Shape::Bus => [0.68, 0.33, 0.012],
             Shape::Tractor => one(&TRACTORS),
             Shape::Trailer => [0.22, 0.075, 0.045],
+            Shape::Boat => one(&[[0.68, 0.68, 0.66], [0.40, 0.42, 0.43], [0.05, 0.12, 0.20]]),
+            Shape::FloatPlane => one(&[[0.70, 0.16, 0.02], [0.70, 0.69, 0.64], [0.55, 0.40, 0.03]]),
             _ => one(&PAINTS),
         };
         Vehicle { shape, tint, ahead, seed, tows: (shape == Shape::Tractor && pick(seed, 0, 2) < 0.6).then_some(Shape::Trailer) }
@@ -89,6 +96,9 @@ pub struct Trail {
     pub away: f64,
 }
 
+/// Metres from the front of one railway wagon to the next.
+const WAGON: f64 = 17.5;
+const CAR_SIGHT: f64 = 4_500.0;
 /// Beyond this a plume is a smudge.
 const DUST_SIGHT: f64 = 7_000.0;
 
@@ -99,12 +109,21 @@ impl Road {
         if !sight.holds(self.route.centre, self.route.reach + 250.0) {
             return;
         }
-        let dusty = dust::dusty(self.route.surface) > 0.0;
+        if let Some(train) = &self.train {
+            self.show_train(train, now, out);
+            return;
+        }
+        let dusty = matches!(self.route.surface, Surface::Dirt | Surface::Gravel);
+        // A car on tarmac is too small to see long before its dust would be.
+        if !dusty && (self.route.centre - sight.eye).length() > self.route.reach + CAR_SIGHT {
+            return;
+        }
         for (k, v) in self.vehicles.iter().enumerate() {
             let here = self.route.at_time(time + v.ahead);
             let away = (here.at - sight.eye).length();
             if dusty && away < DUST_SIGHT && trails.len() < trails.capacity() {
-                let tail = self.route.at_time(time + v.ahead - 25.0).at;
+                let since = if self.route.through { (time + v.ahead).rem_euclid(self.route.period()).min(25.0) } else { 25.0 };
+                let tail = self.route.at_time(time + v.ahead - since).at;
                 if sight.holds((here.at + tail) * 0.5, 350.0) {
                     trails.push(Trail { road: number, vehicle: k as u32, away });
                 }
@@ -113,16 +132,52 @@ impl Road {
                 continue;
             }
             let near = away < 700.0;
+            let scale = self.route.presence(here.along) as f32;
             let (base, _) = build(v.shape);
             let (at, turn, back) = on_wheels(&self.route, &here, base, near, land, v.seed);
             // Not everyone has put their lamps on yet.
-            let lit = if pick(v.seed, 0, 3) as f32 <= lamps { 1.0 } else { 0.0 };
-            out.add(Body { shape: v.shape, at, turn, scale: 1.0, tint: v.tint, pose: [0.0, 0.0, 0.0, lit], vel: here.vel });
+            let lit = if v.shape.has_lamps() && pick(v.seed, 0, 3) as f32 <= lamps { 1.0 } else { 0.0 };
+            out.add(Body { shape: v.shape, at, turn, scale, tint: v.tint, pose: [0.0, 0.0, 0.0, lit], vel: here.vel });
+            if self.route.surface == Surface::Water {
+                let speed = here.vel.length();
+                // A plane in the air leaves none.
+                let afloat = v.shape == Shape::Boat || (here.at.y - land.height(here.at.x, here.at.z)).abs() < 0.6;
+                if afloat && speed > 0.6 && out.wakes.len() < out.wakes.capacity() {
+                    out.wakes.push(Wake { at: at + V3::UP * 0.05, heading: here.vel.heading() as f32, long: (14.0 + 6.0 * speed) as f32, strength: (speed / 7.0).min(1.0) as f32 });
+                }
+            }
             if let Some(shape) = v.tows {
                 let front = self.route.at_distance(back.along - HITCH + build(shape).0);
                 let (at, turn, _) = on_wheels(&self.route, &front, build(shape).0, near, land, v.seed ^ 9);
-                out.add(Body { shape, at, turn, scale: 1.0, tint: Vehicle::new(shape, 0.0, v.seed).tint, pose: [0.0; 4], vel: here.vel });
+                out.add(Body { shape, at, turn, scale, tint: Vehicle::new(shape, 0.0, v.seed).tint, pose: [0.0; 4], vel: here.vel });
             }
+        }
+    }
+
+    fn show_train(&self, train: &Train, now: &Moment<'_>, out: &mut Picture) {
+        let head = self.route.at_time(now.time + train.ahead);
+        for k in 0..train.wagons + 2 {
+            let front = head.along - k as f64 * WAGON;
+            if front < WAGON || front > self.route.round_trip() - 1.0 {
+                continue;
+            }
+            let here = self.route.at_distance(front);
+            if !now.sight.shows(here.at, WAGON) {
+                continue;
+            }
+            let (at, turn, _) = on_wheels(&self.route, &here, WAGON - 4.0, true, now.land, 0);
+            let own = |what: i32| pick(train.seed, k / 7, what);
+            let (shape, tint) = if k < 2 {
+                (Shape::Engine, [0.02, 0.055, 0.22])
+            } else {
+                // Wagons of a kind go together.
+                match own(1) {
+                    p if p < 0.45 => (Shape::Hopper, [0.20, 0.17, 0.14]),
+                    p if p < 0.7 => (Shape::Tanker, [0.045, 0.045, 0.05]),
+                    _ => (Shape::Boxcar, [[0.32, 0.055, 0.03], [0.03, 0.09, 0.24], [0.40, 0.36, 0.28]][(pick(train.seed, k, 2) * 3.0) as usize % 3]),
+                }
+            };
+            out.add(Body { shape, at: at + V3::UP * 0.35, turn, scale: self.route.presence(front) as f32, tint, pose: [0.0, 0.0, 0.0, if k == 0 { 1.0 } else { 0.0 }], vel: here.vel.unit_or(V3::ZERO) * head.vel.length() });
         }
     }
 
@@ -134,7 +189,7 @@ impl Road {
             time: time + v.ahead,
             seed: v.seed,
             behind: base + if v.tows.is_some() { HITCH } else { 0.4 },
-            strength: strength * dust::dusty(self.route.surface) * if v.tows.is_some() { 1.3 } else { 1.0 },
+            strength: strength * if v.tows.is_some() { 1.3 } else { 1.0 },
             color: dust::color(self.route.surface),
         }
     }
@@ -182,6 +237,56 @@ pub fn lanes_of(cell: Cell, seed: u32, land: &dyn Country, out: &mut Vec<Road>) 
                 Vehicle::new(shape, gap * (k as f64 + 0.5 * pick(own, k, 14)), hash(k, own as i32, 77))
             })
             .collect();
-        out.push(Road { route, vehicles });
+        out.push(Road { route: Arc::new(route), vehicles, train: None });
     }
+}
+
+/// A tractor going up and down a field, as the furrows lie.
+pub fn ploughing(cell: Cell, seed: u32, land: &dyn Country) -> Option<Road> {
+    let field = Field::new(cell);
+    let corners: Vec<[f64; 2]> = field.corners().iter().map(|q| fields::place(*q)).collect();
+    let middle = [0, 1].map(|k| corners.iter().map(|c| c[k]).sum::<f64>() / corners.len() as f64);
+    let good = |p: [f64; 2]| {
+        let c = land.cover(p[0], p[1]);
+        c.field > 0.7 && c.forest < 0.15 && c.water < 0.1 && land.steepness(p[0], p[1]) < 0.14
+    };
+    if !good(middle) {
+        return None;
+    }
+    let across = guns_core::math::sin_cos(chance(fields::number(cell)) * core::f64::consts::PI);
+    let (n, along) = ([across.1, across.0], [-across.0, across.1]);
+    const ROWS: i32 = 14;
+    const APART: f64 = 7.0;
+    let row = |k: i32| {
+        let off = (k - ROWS / 2) as f64 * APART;
+        let start = [middle[0] + n[0] * off, middle[1] + n[1] * off];
+        // How far the row runs each way before it comes to a border.
+        let (mut back, mut on) = (-400.0f64, 400.0f64);
+        for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+            let edge = [b[1] - a[1], a[0] - b[0]];
+            let long = (edge[0] * edge[0] + edge[1] * edge[1]).sqrt().max(1e-6);
+            let out = ((start[0] - a[0]) * edge[0] + (start[1] - a[1]) * edge[1]) / long + 22.0;
+            let rate = (along[0] * edge[0] + along[1] * edge[1]) / long;
+            if rate > 1e-6 {
+                on = on.min(-out / rate);
+            } else if rate < -1e-6 {
+                back = back.max(-out / rate);
+            }
+        }
+        [back, on].map(|t| [start[0] + along[0] * t, start[1] + along[1] * t])
+    };
+    // Up every other row and home by those between.
+    let order = (0..ROWS).step_by(2).chain((0..ROWS).rev().filter(|k| k % 2 == 1));
+    let mut ring = Vec::new();
+    for (i, k) in order.enumerate() {
+        let [a, b] = row(k);
+        if length(&[a, b]) < 90.0 || !good(a) || !good(b) {
+            return None;
+        }
+        ring.extend(if i % 2 == 0 { [a, b] } else { [b, a] });
+    }
+    let route = Route::round(&ring, 5.0, &Manner { top: 3.4, ..Manner::road(Surface::Dirt, 3.4) }, land);
+    let mut tractor = Vehicle::new(Shape::Tractor, pick(seed, 0, 1) * route.period(), seed);
+    tractor.tows = Some(Shape::Trailer);
+    Some(Road { route: Arc::new(route), vehicles: vec![tractor], train: None })
 }
