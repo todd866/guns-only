@@ -1,8 +1,9 @@
 //! The photograph mission, flown over the real valley through the same controls as a person has.
 
+use guns_app::mission::Stage;
 use guns_app::scripted::{Player, Skill, fly};
 use guns_app::{App, Page};
-use guns_core::Device;
+use guns_core::{Device, DeviceInput, key};
 use guns_render::guns_world::{Ground, Pack};
 use std::sync::{Arc, OnceLock};
 
@@ -37,5 +38,134 @@ fn every_kind_of_player_finishes_on_every_device_and_better_ones_do_better() {
             scores.push(r.score);
         }
         assert!(scores.windows(2).all(|w| w[1] >= w[0] - 4.0), "{device:?} {scores:?}");
+    }
+}
+
+/// Somebody at the keyboard.
+struct Hands {
+    app: App,
+    time: f64,
+}
+
+impl Hands {
+    fn new(saved: &[u8]) -> Hands {
+        Hands { app: App::new(Box::new(ground()), saved, false), time: 1.0 }
+    }
+    fn frames(&mut self, n: u32, keys: u32) {
+        for i in 0..n {
+            self.time += 1.0 / 60.0;
+            let pressed = if i == 0 { keys } else { 0 };
+            self.app.advance(self.time, &DeviceInput { device: Device::Keyboard as u32, keys, keys_pressed: pressed, ..Default::default() });
+        }
+    }
+    fn tap(&mut self, key: u32) {
+        self.frames(2, key);
+        self.frames(35, 0);
+    }
+    /// Fly straight on until there is something to look at.
+    fn until_viewing(&mut self) {
+        for _ in 0..60 * 100 {
+            if self.app.page() == Page::Viewing {
+                return;
+            }
+            self.frames(1, 0);
+        }
+        panic!("nothing to look at");
+    }
+}
+
+#[test]
+fn it_opens_in_the_mission_and_waits_for_somebody() {
+    let mut app = App::new(Box::new(ground()), b"", false);
+    (0..60 * 20).for_each(|i| _ = app.advance(1.0 + f64::from(i) / 60.0, &DeviceInput::default()));
+    assert_eq!((app.page(), app.run().unwrap().age), (Page::Flying, 0.0));
+    let begin = app.run().unwrap().mission.start.at;
+    app.advance(30.0, &DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() });
+    let pos = app.frame().player.pos;
+    assert!((pos.x - begin[0]).abs() < 60.0 && (pos.z - begin[1]).abs() < 60.0, "the first touch begins it afresh");
+}
+
+#[test]
+fn a_photograph_leads_on_to_the_next_pass_or_the_same_one_in_under_a_second() {
+    let mut p = Hands::new(b"");
+    p.frames(5, 0);
+    p.until_viewing();
+    assert_eq!(p.app.run().unwrap().photos.len(), 1);
+    assert!(!p.app.run().unwrap().photo().unwrap().caption.text.is_empty());
+    p.frames(60 * 4, 0);
+    assert_eq!(p.app.run().unwrap().stage, Stage::Print);
+    assert!(p.app.exposing((1920, 1080)).is_some());
+    // "Again" is the second button, and R says the same.
+    p.tap(key::RIGHT);
+    p.tap(key::ENTER);
+    assert_eq!((p.app.page(), p.app.run().unwrap().pass, p.app.run().unwrap().photos.len()), (Page::Flying, 0, 0));
+    p.until_viewing();
+    p.frames(60 * 4, 0);
+    p.tap(key::ENTER);
+    assert_eq!((p.app.page(), p.app.run().unwrap().pass), (Page::Flying, 1));
+    // The way out.
+    p.tap(key::ESCAPE);
+    assert_eq!(p.app.page(), Page::Paused);
+    p.tap(key::ESCAPE);
+    assert_eq!(p.app.page(), Page::Flying);
+}
+
+#[test]
+fn what_was_done_is_there_next_time_and_the_album_opens() {
+    let mut app = App::new(Box::new(ground()), b"", false);
+    assert!(fly(&mut app, &mut Player::new(Device::Pad, Skill::Expert), 6.0, |_| {}));
+    let saved = app.unsaved().expect("something to keep");
+    assert!(saved.len() < 60_000, "{} bytes, and the Mac's shell has room for 65,536", saved.len());
+    let mut p = Hands::new(saved.as_bytes());
+    // A machine flies two of its passes exactly alike, and one print of those is enough.
+    assert!(p.app.career.album.len() >= 2);
+    assert!(p.app.career.best("topside", 0).unwrap() > 70.0 && p.app.career.best("topside", 1).is_none());
+    p.frames(5, 0);
+    p.tap(key::ESCAPE);
+    (0..3).for_each(|_| p.tap(key::DOWN));
+    p.tap(key::ENTER);
+    assert_eq!(p.app.page(), Page::Album);
+    let first = p.app.exposing((1280, 720)).expect("a photograph");
+    p.tap(key::RIGHT);
+    assert_ne!(p.app.exposing((1280, 720)).unwrap().snap, first.snap);
+    p.tap(key::ESCAPE);
+    assert_eq!(p.app.page(), Page::Paused);
+}
+
+#[test]
+fn the_same_hands_give_the_same_photographs() {
+    let once = || {
+        let mut app = App::new(Box::new(ground()), b"", false);
+        fly(&mut app, &mut Player::new(Device::Remote, Skill::Regular), 6.0, |_| {});
+        app.run().unwrap().photos.iter().map(|p| p.snap).collect::<Vec<_>>()
+    };
+    assert_eq!(once(), once());
+}
+
+/// Every word and number of every page stays inside every window.
+#[test]
+fn every_page_fits_every_window() {
+    let sizes = [(1024, 642), (1920, 1080), (3840, 2160), (2560, 1664), (900, 560), (1280, 960)];
+    for device in [Device::Keyboard, Device::Pad, Device::Remote] {
+        let mut app = App::new(Box::new(ground()), b"", false);
+        app.offer_saving();
+        let mut count = 0;
+        let mut check = |app: &App| {
+            count += 1;
+            // Every page changes slowly enough for a look now and then.
+            if count % 23 != 0 {
+                return;
+            }
+            for (w, h) in sizes {
+                let [left, top, right, bottom] = app.overlay((w, h)).bounds();
+                let run = app.run().unwrap();
+                assert!(left >= -0.5 && top >= -0.5 && right <= w as f32 + 0.5 && bottom <= h as f32 + 0.5, "{w}x{h} {device:?} {:?} {:?} {left} {top} {right} {bottom}", run.stage, run.speech.showing());
+            }
+        };
+        assert!(fly(&mut app, &mut Player::new(device, Skill::First), 6.0, &mut check));
+        (0..60).for_each(|i| {
+            app.advance(1_000.0 + f64::from(i) / 60.0, &DeviceInput { device: device as u32, pads: 1, ..Default::default() });
+            check(&app);
+        });
     }
 }

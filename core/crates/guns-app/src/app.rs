@@ -198,6 +198,13 @@ impl App {
         true
     }
 
+    /// Fly about with nothing to do.
+    pub fn fly_free(&mut self) {
+        (self.run, self.waiting) = (None, None);
+        self.menu.mission = false;
+        self.restart();
+    }
+
     /// Put the jet where the mission begins.
     fn begin_pass(&mut self) {
         let Some(run) = &self.run else { return };
@@ -422,9 +429,7 @@ impl App {
     }
 
     fn leave_mission(&mut self, raw: &DeviceInput) {
-        self.run = None;
-        self.menu.mission = false;
-        self.restart();
+        self.fly_free();
         self.go(Page::Flying, raw);
     }
 

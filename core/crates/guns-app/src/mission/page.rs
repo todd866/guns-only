@@ -186,7 +186,8 @@ fn aim(o: &mut Overlay, v: &View) {
     let wide = o.width;
     let at = |dir: V3| {
         let (x, y) = v.camera.project(f64::from(wide / HEIGHT), v.camera.eye + dir * 1000.0)?;
-        Some([(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT])
+        let p = [(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT];
+        (p[0] > 40.0 && p[0] < wide - 40.0 && p[1] > 40.0 && p[1] < HEIGHT - 40.0).then_some(p)
     };
     let from = o.mark();
     let going = at(v.jet.vel.unit_or(v.jet.att.forward()));

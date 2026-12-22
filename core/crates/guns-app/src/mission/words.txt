@@ -16,7 +16,8 @@
 #   none                     the jet is not in the picture at all
 #   part, tail, small, blur  cut off by the edge, going away, too far off, moving in the frame
 #   high, level              well above her, or eye to eye
-#   gear, close, fast        wheels down, very near, faster than she could follow
+#   gear                     wheels down: then nothing else is said to be true
+#   near, close, fast        near enough to see a face, very near, faster than she could follow
 #   again                    the last picture was bad too
 #   asked                    she got the thing she asked for
 #   pending                  the squadron has not named the player yet
@@ -29,9 +30,9 @@ perfect once | Printed it.
 perfect burner look | Topside, burners, pilot looking straight at me. I have had to sit down.
 perfect vapour | Vapour off both shoulders and the sun came out. I don't believe in anything, but.
 perfect | This one's going in the hall. Derek's mother is coming down.
-good top look | I could see your visor, your hand, and that you'd missed a bit shaving.
+good top look near | I could see your visor, your hand, and that you'd missed a bit shaving.
 good top look | You looked. They don't always look.
-good top pending once | You can read the name under the canopy. It says PENDING.
+good top near pending once | You can read the name under the canopy. It says PENDING.
 good top vapour | Vapour off both shoulders and the sun came out. I don't believe in anything, but.
 good top burner ground | Both burners, valley in shade, every leaf orange. I forgot to breathe and then I forgot to stop shooting.
 good top ground | Knife-edge past the crag with the river underneath. The dog has asked to go home.
@@ -50,12 +51,12 @@ none | Nine hundred frames of where you'd just been.
 none | I was pouring tea.
 none again | That's the scenic side of the hill. You were on the other one.
 none again once | Colin got it. From the wrong ridge. With his eyes shut. Colin.
-none high | You were so high I logged you as an airliner.
+none | Hedge, pin sharp. There's a sheep in it.
 belly | Belly. I know what the bottom looks like, love.
 belly again | Belly. Again. I know what the bottom looks like, love.
 part !tail | There's a lovely bit of wing here if anyone's collecting wings.
 part tail | The back third of a very expensive aeroplane.
-part close | You were quieter than I expected, and then you weren't.
+close | You were quieter than I expected, and then you weren't.
 tail | That's you leaving. They all leave.
 blur fast | Too fast for me, too fast for the camera, and I gather too fast for the greenhouse.
 blur | Heat haze. It appears to have been painted by someone crying.

@@ -43,9 +43,9 @@ pub enum Choice {
 const FREE: [Choice; 12] = [
     Choice::Resume,
     Choice::Restart,
+    Choice::Begin,
     Choice::Mission,
     Choice::Album,
-    Choice::Begin,
     Choice::Handling,
     Choice::View,
     Choice::Help,

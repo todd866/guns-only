@@ -97,12 +97,18 @@ impl Sight {
         let shown = 28.0 * ramp(self.top, 0.0, 0.72) * face + 14.0 * f64::from(u8::from(self.look)) + spectacle + 12.0 * light + 3.0 * f64::from(u8::from(self.ground)) + 5.0 * ramp(-self.away, -560.0, -330.0);
         let sharp = 1.0 - 0.75 * ramp(self.blur, 0.004, 0.022);
         let whole = ramp(self.whole, 0.3, 1.0);
-        ((18.0 * size + shown * (0.25 + 0.75 * size)) * sharp * whole).clamp(0.0, 100.0)
+        // Nobody prints a jet that has forgotten its wheels.
+        let wheels = if self.gear { 0.5 } else { 1.0 };
+        ((18.0 * size + shown * (0.25 + 0.75 * size)) * sharp * whole * wheels).clamp(0.0, 100.0)
     }
 
     /// What can truthfully be said of it: the words of words.txt.
     pub fn facts(&self, score: f64) -> Vec<&'static str> {
         let nothing = self.whole == 0.0;
+        if self.gear && !nothing {
+            // There is only one thing to say.
+            return vec!["gear"];
+        }
         let bad = score < FAIR;
         [
             ("none", nothing),
@@ -116,7 +122,7 @@ impl Sight {
             ("vapour", !nothing && self.vapour),
             ("look", !nothing && self.look && self.fill > 0.2),
             ("dark", !nothing && !self.sunlit),
-            ("against", !nothing && self.sun_behind < -0.45),
+            ("against", !nothing && self.sun_behind < -0.88),
             ("ground", self.ground),
             ("sky", !self.ground),
             ("part", !nothing && self.whole < 0.8),
@@ -124,10 +130,10 @@ impl Sight {
             ("small", !nothing && self.fill < 0.16),
             ("blur", !nothing && self.blur > 0.014),
             ("fast", self.away < 170.0),
-            ("close", self.away < 90.0),
+            ("close", self.away < 130.0),
+            ("near", self.away < 420.0 && self.fill > 0.4),
             ("high", self.above > deg(5.0) && (bad || nothing)),
             ("level", self.above.abs() < deg(1.6)),
-            ("gear", !nothing && self.gear),
         ]
         .into_iter()
         .filter_map(|(word, is)| is.then_some(word))
