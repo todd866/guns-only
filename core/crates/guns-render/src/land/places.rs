@@ -126,8 +126,10 @@ impl Places {
         if !self.visitors.iter().all(|v| (v.at[0] - p[0]).powi(2) + (v.at[1] - p[1]).powi(2) > v.room * v.room) {
             return false;
         }
-        *self.map != maps::CANYON
-            || !on_airfield(p[0], p[1])
+        if *self.map != maps::CANYON {
+            return true;
+        }
+        !on_airfield(p[0], p[1])
             && (!near_village(p)
                 || self.lanes.iter().all(|l| l.away(p) > half_width * 0.5)
                     && self.standing.iter().all(|s| {

@@ -33,7 +33,7 @@ fn cost() {
         if name == "mac-1.00" {
             println!("on {}", stage.device_name());
         }
-        stage.clouds(&guns_app::weather(&ALASKA));
+        stage.clouds(&guns_app::when::weather_over(&ALASKA));
         for everybody in [true, false] {
             let mut app = App::new(Box::new(ground.clone()), SAVED, false);
             let mut player = Player::new(Device::Keyboard, Skill::Perfect);

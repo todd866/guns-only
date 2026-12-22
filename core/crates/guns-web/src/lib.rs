@@ -10,7 +10,7 @@ mod prepare;
 use guns_app::guns_audio::Place;
 use guns_app::scripted::{Player, Skill};
 use guns_app::teach::Move;
-use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, load_heavies, sky, weather};
+use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, Terrain, load_heavies, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
@@ -71,8 +71,10 @@ struct Coming {
     /// How many are still to come after those.
     missing: usize,
     scenery: Vec<u8>,
-    /// The map's roads and towns, if it has them, and what the other thread made of them once that has come.
-    built: Option<([Vec<u8>; 2], Option<Uint8Array>)>,
+    /// The map's roads and towns, if it has them, and what was made of them once that has come.
+    built: Option<[Vec<u8>; 2]>,
+    laid: Option<Uint8Array>,
+    draft: bool,
     /// Rows of the first part that have gone.
     row: usize,
 }
@@ -143,7 +145,7 @@ impl Game {
     pub fn clouds(&mut self, hull: Vec<u8>, room: Vec<u8>, top: &[u8]) -> Result<(), JsError> {
         let top = f32::from_le_bytes(top.try_into().map_err(failed)?);
         let renderer = self.screen.renderer();
-        let field = CloudField { weather: weather(self.map), grid: renderer.cloud_grid(), hull, room, top };
+        let field = CloudField { weather: weather_over(self.map), grid: renderer.cloud_grid(), hull, room, top };
         renderer.give_clouds(&field);
         Ok(())
     }
@@ -236,11 +238,6 @@ impl Game {
         [&ways[..], &landing[..]].concat()
     }
 
-    /// The number of the map that a mission is waiting for, when it is not this one: the page goes there.
-    pub fn elsewhere(&self) -> Option<u32> {
-        self.app.bound_for().map(|m| m.number)
-    }
-
     /// What a player who does as they are told would do now, for the page's test: right, up, power, a look round and
     /// the wheels, each -1 to 1. Then 1 in the first flight or 2 in a mission, how far through a mission it is
     /// (0 flying, 1 the film, 2 a photograph, 3 the results), the pass, and photographs in the album.
@@ -303,13 +300,16 @@ impl Game {
         renderer.jets.load_cockpit(&renderer.gpu, &CockpitFiles { model, color, detail }).map_err(failed)
     }
 
-    /// Make room for the land, a `draft` of it or all of it, and for its roads and towns, which may be empty. It
-    /// is shown some seconds after the last of its parts, when all of it is on the graphics card, in place of any
-    /// that came before.
-    pub fn land(&mut self, draft: bool, scenery: Vec<u8>, roads: Vec<u8>, towns: Vec<u8>) {
-        let arrival = Arrival::new(&self.screen.renderer().gpu, self.map, draft, sky(self.map).light().sun);
-        let built = (!roads.is_empty()).then_some(([roads, towns], None));
-        self.coming = Some(Coming { missing: arrival.count(), arrival, parts: VecDeque::new(), scenery, built, row: 0 });
+    /// Make room for the land, a `draft` of the map or all of it. It is shown some seconds after the last of its
+    /// parts, when all of it is on the graphics card, in place of any that came before. `roads` and `towns` may be
+    /// empty. Returns where the sun is, for `prepare_land`.
+    pub fn land(&mut self, draft: bool, scenery: Vec<u8>, roads: Vec<u8>, towns: Vec<u8>) -> Vec<f64> {
+        let sun = self.app.conditions().sun;
+        let arrival = Arrival::new(&self.screen.renderer().gpu, self.map, draft, sun);
+        let built = (!roads.is_empty()).then_some([roads, towns]);
+        let missing = arrival.count() + built.is_some() as usize;
+        self.coming = Some(Coming { missing, arrival, parts: VecDeque::new(), scenery, built, laid: None, row: 0, draft });
+        vec![sun.x, sun.y, sun.z]
     }
 
     /// One part of the land from `prepare_land`, in any order.
@@ -317,16 +317,17 @@ impl Game {
     pub fn land_part(&mut self, which: usize, bytes: Uint8Array) {
         if let Some(c) = &mut self.coming {
             c.missing -= 1;
-            c.parts.push_back((which, bytes));
+            if which == c.arrival.count() {
+                c.laid = Some(bytes);
+            } else {
+                c.parts.push_back((which, bytes));
+            }
         }
     }
 
-    /// What `prepare_land` returned: the roads and towns laid on it.
-    #[wasm_bindgen(js_name = landLaid)]
-    pub fn land_laid(&mut self, bytes: Uint8Array) {
-        if let Some((_, laid)) = self.coming.as_mut().and_then(|c| c.built.as_mut()) {
-            *laid = Some(bytes);
-        }
+    /// The player has chosen to fly in another country. The settings to keep say where, and the page begins again.
+    pub fn journey(&self) -> bool {
+        self.app.bound_for().is_some()
     }
 
     /// Some of the land is still on its way.
@@ -355,7 +356,7 @@ impl Game {
                 c.row = 0;
             }
         }
-        if c.missing > 0 || c.built.as_ref().is_some_and(|(_, laid)| laid.is_none()) {
+        if c.missing > 0 {
             return Ok(());
         }
         // It is all there. Wait for the picture to be hidden, and change over behind that.
@@ -363,15 +364,18 @@ impl Game {
             && let Some(c) = self.coming.take()
         {
             let renderer = self.screen.renderer();
-            renderer.land.season.lamps = RUNWAY_LAMPS;
-            let built = match &c.built {
-                Some(([roads, towns], Some(laid))) => Some(([&roads[..], &towns[..]], Laid::from_bytes(&laid.to_vec()).map_err(failed)?)),
+            let built = match (&c.built, &c.laid) {
+                (Some([roads, towns]), Some(laid)) => Some(([&roads[..], &towns[..]], Laid::from_bytes(&laid.to_vec()).map_err(failed)?)),
                 _ => None,
             };
             renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery, built).map_err(failed)?;
-            let ground = renderer.land.ground().cloned().ok_or_else(|| failed("the land has no ground"))?;
+            renderer.land.season.lamps = RUNWAY_LAMPS;
+            let ground = Terrain::of(&renderer.land).ok_or_else(|| failed("the land has no ground"))?;
             self.app.land_arrives(Box::new(ground));
-            self.app.bring_to_life(&self.screen.renderer().land);
+            // Nobody lives on a draft.
+            if !c.draft {
+                self.app.bring_to_life(&self.screen.renderer().land);
+            }
             log::info!("the land has arrived");
         }
         Ok(())

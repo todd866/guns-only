@@ -9,7 +9,7 @@ import { GO, IPHONE, touching, lines } from "./test-phone.mjs";
 
 const AIR = 1, MENU = 2, PICTURE = 3;
 const FLYING = 0, PRINT = 2;
-const INITIAL = 6;
+const INITIAL = 6, LINE_UP = 1;
 // The menu, and the page of everything there is to fly.
 const CHOICES = 10, ELSE = 2, FLIGHTS = GO.length, ABOUT = GO.indexOf("about"), LAND = GO.indexOf("land");
 const SAVED = "guns-only-flight";
@@ -149,6 +149,47 @@ export async function visitByAPilot(browser, address, out, watch) {
   await page.close();
 }
 
+/** From the valley to Alaska by the menu. The page begins again there, on the runway that was chosen. On the next
+ *  visit a computer opens where it was left, and a phone over the smaller country. */
+export async function goToAlaska(browser, address, out, watch, kind) {
+  const { size, insets } = VISITS[kind], phone = !!insets;
+  const context = await browser.newContext({ viewport: size, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
+  const page = await context.newPage();
+  const { heard, lines: said, well } = watch(page);
+  const fetched = [];
+  page.on("request", r => fetched.push(r.url()));
+  const over = map => fetched.some(url => url.includes(`/floor-${map}-`));
+  const afresh = async go => {
+    said.length = fetched.length = 0;
+    await go();
+    await heard("page: flying", 400);
+  };
+  await page.addInitScript(name => localStorage.getItem(name) ?? localStorage.setItem(name, "begun yes"), SAVED);
+  await afresh(() => page.goto(`${address}/`));
+  assert(over(1) && !over(2), "it opens over the valley");
+  const hands = phone ? await fingers(context, page, size, insets) : keys(page);
+  await hands.menu();
+  await hands.choose(ELSE, CHOICES);
+  await hands.choose(FLIGHTS - 1, FLIGHTS);
+  await page.screenshot({ path: join(out, `alaska-${kind}-1-menu.png`), timeout: 900_000 });
+  // Take off, runway 24.
+  // The page goes away under the last press.
+  await afresh(() => hands.choose(1, 8).catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
+  assert(over(2) && !over(1), "it goes to Alaska");
+  assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^over alaska-off-24$/m);
+  const leg = () => page.evaluate(() => window.game.state()[5]);
+  for (const end = Date.now() + 900_000; await leg() !== LINE_UP; await page.waitForTimeout(500)) {
+    well();
+    assert(Date.now() < end, "it waits for the runway");
+  }
+  await page.waitForTimeout(8000);
+  await page.screenshot({ path: join(out, `alaska-${kind}-2-runway.png`), timeout: 900_000 });
+  await afresh(() => page.reload());
+  assert(over(phone ? 1 : 2), "the next visit");
+  well();
+  await context.close();
+}
+
 /** It is a PNG file of the right size, a browser can open it, and there is something on it. */
 async function isAPhotograph(page, file, size, kind) {
   assert.equal(file.subarray(1, 4).toString(), "PNG");
@@ -157,12 +198,13 @@ async function isAPhotograph(page, file, size, kind) {
     const paper = new OffscreenCanvas(drawn.width, drawn.height).getContext("2d");
     paper.drawImage(drawn, 0, 0);
     const { data } = paper.getImageData(0, 0, drawn.width, drawn.height);
-    const greens = data.filter((_, i) => i % 4 === 1), mean = greens.reduce((sum, v) => sum + v, 0) / greens.length;
-    return { size: [drawn.width, drawn.height], mean, spread: Math.sqrt(greens.reduce((sum, v) => sum + (v - mean) ** 2, 0) / greens.length) };
+    const greens = data.filter((_, i) => i % 4 === 1).sort(), mean = greens.reduce((sum, v) => sum + v, 0) / greens.length;
+    return { size: [drawn.width, drawn.height], mean, dark: greens[Math.floor(greens.length * 0.003)], bright: greens[Math.floor(greens.length * 0.997)] };
   }, file.toString("base64"));
   console.log(`${kind}: saved ${file.length} bytes, ${JSON.stringify(seen)}`);
   assert.deepEqual(seen.size, size);
-  assert(seen.mean > 20 && seen.mean < 235 && seen.spread > 8, "there is something to see on it");
+  // A jet far off in a plain sky is still a photograph: something on it is much darker than the rest.
+  assert(seen.mean > 20 && seen.mean < 235 && seen.bright - seen.dark > 40, "there is something to see on it");
 }
 
 function keys(page) {
@@ -172,9 +214,17 @@ function keys(page) {
     for (const key of [...down]) if (!wanted.has(key)) { down.delete(key); await page.keyboard.up(key); }
     for (const key of wanted) if (!down.has(key)) { down.add(key); await page.keyboard.down(key); }
   };
+  // A key is on or off, so a little is a tap now and then.
+  const owed = [0, 0];
+  const tapped = amounts => amounts.map((amount, i) => {
+    owed[i] = amount ? owed[i] + amount : 0;
+    const now = Math.abs(owed[i]) >= 0.5 ? Math.sign(owed[i]) : 0;
+    owed[i] -= now;
+    return now;
+  });
+  const arrows = ([right, up]) => [right > 0 && "ArrowRight", right < 0 && "ArrowLeft", up > 0 && "ArrowDown", up < 0 && "ArrowUp"];
   return {
-    does: ({ right, up, power, round }) => hold(new Set([
-      right > 0.3 && "ArrowRight", right < -0.3 && "ArrowLeft", up > 0.3 && "ArrowDown", up < -0.3 && "ArrowUp",
+    does: ({ right, up, power, round }) => hold(new Set([...arrows(tapped([right, up])),
       power > 0.3 && "KeyW", power < -0.3 && "KeyS", round && "KeyL"].filter(Boolean))),
     rest: () => hold(new Set()),
     menu: () => press("Escape"),

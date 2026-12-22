@@ -133,35 +133,28 @@ impl Prepared {
 }
 
 /// The same as [`Prepared`], for somewhere short of memory: each part is given away with its number as soon as it
-/// is done, in no order, and is not kept. It never has more than about half of them at once. Roads and towns are
-/// laid if there are any, and returned.
-pub fn hand_over(world: &[u8], built: Option<[&[u8]; 2]>, sun: V3, mut give: impl FnMut(usize, &[u8])) -> Result<Option<Laid>, LandError> {
-    let pack = Pack::open(world)?;
-    if pack.is_draft() {
-        // It is a small one.
-        let prepared = Prepared::new(world, sun)?;
-        prepared.parts().into_iter().enumerate().for_each(|(i, bytes)| give(i, bytes));
-        return built.map(|b| prepared.lay(b)).transpose();
-    }
-    let pictures = pictures(Sizes::of(pack.map(), false));
-    // The number of a picture's largest size.
-    let first = |picture: usize| pictures[..picture].iter().map(|p| p.3).sum::<usize>();
+/// is done, in no order, and is not kept. It never has more than about half of them at once. `built` is the
+/// map's roads and towns; what [`Prepared::lay`] would make of them comes too, numbered after all the parts.
+pub fn hand_over(world: &[u8], built: Option<[&[u8]; 2]>, sun: V3, mut give: impl FnMut(usize, &[u8])) -> Result<(), LandError> {
     fn all<T: bytemuck::Pod>(give: &mut impl FnMut(usize, &[u8]), from: usize, copies: bake::Copies<T>) {
         for (i, (_, texels)) in copies.into_iter().enumerate() {
             give(from + i, bytemuck::cast_slice(&texels));
         }
     }
     let give = &mut give;
+    let pack = Pack::open(world)?;
+    let pictures = pictures(Sizes::of(pack.map(), pack.is_draft()));
+    // The number of a picture's largest size.
+    let first = |picture: usize| pictures[..picture].iter().map(|p| p.3).sum::<usize>();
     // The largest first, while there is nothing else.
-    let (cover, kinds) = bake::cover_land(&pack)?;
+    let [cover, kinds] = bake::cover_land(&pack)?;
     all(give, first(3), cover);
     all(give, first(7), kinds);
     let ground = Ground::read(&pack)?;
-    all(give, first(2), bake::near_land(&pack, &ground)?);
-    give(first(0), bytemuck::cast_slice(&ground.near));
     let coarser = bake::coarser_near_heights(&pack)?;
-    let step = pack.map().height_step;
-    let outlook = bake::outlook(&coarser[1].1, step as f32);
+    all(give, first(2), bake::near_land(&pack, &ground, &coarser[0].1)?);
+    give(first(0), bytemuck::cast_slice(&ground.near));
+    let outlook = bake::outlook(&coarser[1].1, pack.map());
     all(give, first(0) + 1, coarser);
     all(give, first(1), bake::far_heights(&ground));
     let (far, far_water) = bake::far_land(&pack, &ground)?;
@@ -169,7 +162,7 @@ pub fn hand_over(world: &[u8], built: Option<[&[u8]; 2]>, sun: V3, mut give: imp
     let (strokes, tops) = bake::patterns();
     all(give, first(5), strokes);
     all(give, first(6), tops);
-    let shade = HillShade::cast([&ground.near, &ground.far], step, sun, &outlook, &far_water);
+    let shade = HillShade::cast([&ground.near, &ground.far], pack.map().height_step, sun, &outlook, &far_water);
     let alone: [&[u8]; 5] = [
         bytemuck::cast_slice(&far_water),
         bytemuck::cast_slice(&outlook),
@@ -177,8 +170,13 @@ pub fn hand_over(world: &[u8], built: Option<[&[u8]; 2]>, sun: V3, mut give: imp
         bytemuck::cast_slice(&shade.near),
         bytemuck::cast_slice(&shade.far),
     ];
-    alone.into_iter().enumerate().for_each(|(i, bytes)| give(first(COUNT) + i, bytes));
-    built.map(|[roads, towns]| Ok(Laid::new(&ground, &Roads::read(roads)?, &Towns::read(towns)?))).transpose()
+    let count = first(pictures.len());
+    alone.iter().enumerate().for_each(|(i, bytes)| give(count + i, bytes));
+    if let Some([roads, towns]) = built {
+        drop((outlook, shade));
+        give(count + 5, &Laid::new(&ground, &Roads::read(roads)?, &Towns::read(towns)?).to_bytes());
+    }
+    Ok(())
 }
 
 /// Land on its way in.
@@ -307,13 +305,17 @@ mod tests {
 
     #[test]
     fn handed_over_a_part_at_a_time_it_is_the_same_land() {
-        let sun = V3::from_heading(4.0, 0.2);
         for map in guns_world::maps::MAPS {
-            let world = std::fs::read(format!("{}/../../assets/world/{}", env!("CARGO_MANIFEST_DIR"), map.world)).unwrap();
+            let read = |name: &str| std::fs::read(format!("{}/../../assets/world/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let (world, sun) = (read(map.world), V3::from_heading(4.0, 0.2));
+            let built = map.roads.zip(map.towns).map(|(r, t)| [r, t].map(read));
+            let built = built.as_ref().map(|b| [&b[0][..], &b[1][..]]);
             let prepared = Prepared::new(&world, sun).unwrap();
-            let held = prepared.parts();
+            let laid = built.map(|b| prepared.lay(b).unwrap().to_bytes());
+            let mut held = prepared.parts();
+            held.extend(laid.as_deref());
             let mut seen = vec![false; held.len()];
-            hand_over(&world, None, sun, |i, bytes| {
+            hand_over(&world, built, sun, |i, bytes| {
                 assert!(held[i] == bytes, "part {i} of {}", map.name);
                 assert!(!std::mem::replace(&mut seen[i], true), "part {i} came twice");
             })

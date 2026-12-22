@@ -127,9 +127,12 @@ pub fn flying(o: &mut Overlay, v: &View) {
         return speech(o, v);
     }
     let Some(p) = v.run.photographs() else { return };
-    let away = (p.eye() - v.jet.pos).length();
-    let words = if away > 950.0 { format!("DOT {:.1} NM", away / NM) } else { "DOT".into() };
-    bearing(o, v, p.eye() + V3::UP * 6.0, &words);
+    // A phone has no room for the title and for what is far off behind it.
+    if v.glass.is_none() || !titled(v) {
+        let away = (p.eye() - v.jet.pos).length();
+        let words = if away > 950.0 { format!("DOT {:.1} NM", away / NM) } else { "DOT".into() };
+        bearing(o, v, p.eye() + V3::UP * 6.0, &words);
+    }
     if v.easy {
         aim(o, v);
     }
@@ -284,9 +287,13 @@ fn aim(o: &mut Overlay, v: &View) {
     o.shade_since(from, EDGE);
 }
 
+fn titled(v: &View) -> bool {
+    v.run.photographs().is_none_or(|p| p.pass == 0) && v.run.age <= TITLE && v.run.is_first_go()
+}
+
 fn title(o: &mut Overlay, v: &View) {
     let age = v.run.age as f32;
-    if v.run.photographs().is_some_and(|p| p.pass > 0) || f64::from(age) > TITLE || !v.run.is_first_go() {
+    if !titled(v) {
         return;
     }
     let solid = (age / 0.25).min((TITLE as f32 - age) / 0.5).clamp(0.0, 1.0);

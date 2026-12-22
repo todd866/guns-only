@@ -287,7 +287,7 @@ fn keys(frame: &Frame) -> u32 {
 
 /// Which line of the list of things to fly this is.
 fn line(go: Go) -> usize {
-    Go::ALL.iter().position(|g| *g == go).expect("it is there")
+    Go::VALLEY.iter().position(|g| *g == go).expect("it is there")
 }
 
 #[test]

@@ -1,15 +1,15 @@
 // Opens the built page in a real browser and watches it fly.
 //
-//   node test.mjs SITE OUT_FOLDER [demo|phone|pilot|desk|upright|lying|maps] [MAP...]
+//   node test.mjs SITE OUT_FOLDER [demo|phone|pilot|travel|desk|upright|lying] [MAP...]
 //
-// SITE is what build.sh made, and each MAP a name from main.js; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
+// SITE is what build.sh made, and each MAP a name from main.js, for the demo; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
 // real graphics card. Sound is measured and never played.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
-import { visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
+import { goToAlaska, visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
 import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
 const [site, out] = process.argv.slice(2, 4).map(p => resolve(p));
@@ -102,8 +102,8 @@ try {
   if (wanted("pilot")) await visitByAPilot(browser, address, out, watch);
   for (const kind of ["desk", "upright", "lying"]) if (wanted(kind)) await visitForTheFirstTime(browser, address, out, watch, kind);
   if (wanted("phone")) await flyWithAThumb(browser, address, out, watch);
-  if (wanted("demo")) await flyTheDemo();
-  if (wanted("maps")) for (const map of maps) await flyOver(map);
+  if (wanted("travel")) for (const kind of ["desk", "upright"]) await goToAlaska(browser, address, out, watch, kind);
+  if (wanted("demo")) for (const map of maps) await flyTheDemo(map);
 } finally {
   await browser.close();
   server.close();
@@ -126,16 +126,18 @@ function watch(page) {
   return { heard, lines, well: () => assert(!bad.length, bad.join("\n")) };
 }
 
-async function flyTheDemo() {
+async function flyTheDemo(map) {
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
   const { heard, lines, well } = watch(page);
   await page.addInitScript(listenIn);
   sent = 0;
-  await page.goto(`${address}/?demo`);
+  await page.goto(`${address}/?demo&map=${map}`);
   await heard("page: flying", 240);
   await page.waitForTimeout(3000);
-  await page.screenshot({ path: join(out, "1-first.png"), timeout: 180_000 });
+  await page.screenshot({ path: join(out, `${map}-1-first.png`), timeout: 180_000 });
+  // First a draft of the land, soon, and later all of it.
   await heard("the land has arrived", 600);
+  await page.screenshot({ path: join(out, `${map}-2-draft.png`), timeout: 180_000 });
   await heard("everything is here", 600);
   const all = sent;
   assert(!lines.some(l => l.includes("page: sound at")), "nothing plays before anybody has pressed anything");
@@ -146,26 +148,7 @@ async function flyTheDemo() {
   const level = await loudness(page);
   console.log(`page: sound is ${level}`);
   assert(level[0] === "running" && level[1] > 0.002, "the flight is heard");
-  await page.screenshot({ path: join(out, "2-later.png"), timeout: 180_000 });
-  well();
-  console.log(`${(all / 1e6).toFixed(1)} MB sent in all`);
-}
-
-/** Every country: first a draft of the land, soon, and later all of it. */
-async function flyOver(map) {
-  const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
-  const { heard, well } = watch(page);
-  sent = 0;
-  await page.goto(`${address}/?demo&map=${map}`);
-  await heard("page: flying", 240);
-  await page.waitForTimeout(3000);
-  await page.screenshot({ path: join(out, `${map}-1-first.png`) });
-  await heard("the land has arrived", 600);
-  await page.screenshot({ path: join(out, `${map}-2-draft.png`) });
-  await heard("everything is here", 600);
-  const all = sent;
-  await page.waitForTimeout(6000);
-  await page.screenshot({ path: join(out, `${map}-3-later.png`) });
+  await page.screenshot({ path: join(out, `${map}-3-later.png`), timeout: 180_000 });
   well();
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all for ${map}`);
   await page.close();

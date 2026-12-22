@@ -9,20 +9,6 @@ struct V {
   @location(2) shaded: vec3f,
 }
 
-// Height of the ground on the triangle that is drawn there.
-fn ground_height(place: vec2f) -> f32 {
-  let q = (place + NEAR_HALF) / 30.0;
-  let c = vec2i(floor(q));
-  let f = fract(q);
-  let h = vec2f(f32(textureLoad(near_heights, c + vec2i(1, 0), 0).r), f32(textureLoad(near_heights, c + vec2i(0, 1), 0).r));
-  if (f.x + f.y <= 1.0) {
-    let a = f32(textureLoad(near_heights, c, 0).r);
-    return (a + dot(h - a, f)) * land.look.x;
-  }
-  let e = f32(textureLoad(near_heights, c + vec2i(1, 1), 0).r);
-  return (e + dot(h.yx - e, 1.0 - f)) * land.look.x;
-}
-
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) i: u32) -> V {
   let nowhere = V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec3f(0.0));
   let side = u32(land.grass.w);
@@ -70,7 +56,9 @@ fn ground_height(place: vec2f) -> f32 {
   let ground = ground_height(place);
   let p = vec3f(at.x, ground - frame.eye.y, at.y) + q;
   let tip = select(0.0, 1.0, vi % 3u == 2u);
-  let color = field_color(lie.b, lie.a) * mix(vec3f(0.80, 0.92, 0.72), vec3f(1.12, 1.05, 0.92), chance(h >> 7u)) * mix(0.45, 0.80, tip);
+  var color = field_color(lie.b, lie.a) * mix(vec3f(0.80, 0.92, 0.72), vec3f(1.12, 1.05, 0.92), chance(h >> 7u)) * mix(0.45, 0.80, tip);
+  // In a northern summer it is all still green.
+  if (land.look.y > 0.0) { color = mix(color, vec3f(0.115, 0.165, 0.055) * (0.75 + 0.5 * chance(h >> 7u)) * mix(0.45, 0.80, tip), 0.8 * (1.0 - land.season.y)); }
   let climb = undone(lie.xy);
   let n = normalize(vec3f(-climb.x, 1.0, -climb.y) + vec3f(out.x, 0.0, out.y) * 0.35);
   let sun = open_sun_light(p) * past_hills(outlook(place), ground);

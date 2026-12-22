@@ -88,7 +88,7 @@ fn maps(place: vec2f, dx: vec2f, dy: vec2f) -> Maps {
   return m;
 }
 
-struct Surface { albedo: half3, climb: vec2f, leafy: half, water: half, canopy: half, depths: half3 }
+struct Surface { albedo: half3, climb: vec2f, leafy: half, water: half, canopy: half, depths: half3, slick: half, scum: half }
 
 // Colours and shares are worked out in 16 bits where the card has them, which Apple's do at twice the
 // rate. Places, heights and sizes need all 32.
@@ -241,7 +241,7 @@ fn surface(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32)
 
   bump += forest * (slope(crown) * 0.75 * between(9.0, 2.0, wide) + slope(group) * 0.55 * (1.0 - single) + slope(clumps) * 0.45);
   let leafy = mix(half(0.55), half(0.40), forest) * (1.0 - rocky) * (1.0 - snow);
-  return Surface(albedo, m.climb + vec2f(bump), leafy, water, forest, half3(0.020, 0.038, 0.034));
+  return Surface(albedo, m.climb + vec2f(bump), leafy, water, forest, half3(0.020, 0.038, 0.034), half(0.0), half(0.0));
 }
 
 fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.0 - 1.0; }
@@ -299,19 +299,22 @@ fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.
     var up = vec3f(0.0, 1.0, 0.0);
     if (TIER >= 1) {
       let r = ripples(place / 210.0 + moving * 0.004) * 0.035 + ripples(place.yx / 47.0 - moving * 0.01) * 0.03;
-      up = normalize(vec3f(r.x, 1.0, r.y));
+      // Where the tide runs smooth it holds the sky like glass, and beside that it is all chop.
+      let chop = 1.0 - 0.85 * f32(made.slick);
+      up = normalize(vec3f(r.x * chop, 1.0, r.y * chop));
     }
     let bounced = reflect(v, up);
     let glancing = 0.02 + 0.98 * pow(1.0 - max(-dot(up, v), 0.0), 5.0);
     let sky = sky_mirror(normalize(vec3f(bounced.x, max(bounced.y, 0.02), bounced.z)), 0.0);
     // Ripples too small to draw spread the sun's glint with distance.
     let h = normalize(frame.sun.xyz - v);
-    let rough = 0.055 + clamp(away / 60000.0, 0.0, 0.10);
+    let rough = (0.055 + clamp(away / 60000.0, 0.0, 0.10)) * (1.0 - 0.45 * f32(made.slick));
     let nh = max(dot(vec3f(0.0, 0.6, 0.0) + up * 0.4, h), 0.0);
     let d = nh * nh * (rough * rough - 1.0) + 1.0;
     let glint = rough * rough / (d * d) * 0.25 * (0.02 + 0.98 * pow(1.0 - max(-dot(h, v), 0.0), 5.0)) / max(-v.y, 0.12);
     let body = vec3f(made.depths) * (sun * lit * max(frame.sun.y, 0.0) + sky_light(vec3f(0.0, 1.0, 0.0)));
-    color = mix(color, body * (1.0 - glancing) + sky * glancing * mix(0.55, 1.0, o.sky) + sun * lit * glint, water);
+    let scum = 0.55 * f32(made.scum) * (sun * lit * max(frame.sun.y, 0.0) + sky_light(vec3f(0.0, 1.0, 0.0)));
+    color = mix(color, scum + body * (1.0 - glancing) + sky * glancing * mix(0.55, 1.0, o.sky) + sun * lit * glint, water);
   }
   color = misty(color, in.p, place, in.height, o, sun, lit);
   return vec4f(through_air(color, in.p), 1.0);

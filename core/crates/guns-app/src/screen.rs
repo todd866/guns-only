@@ -1,17 +1,16 @@
 //! A display to draw on: a layer in a native window, or a canvas in a page.
 
-use crate::app::{App, Exposing, Feedback, sky, weather};
+use crate::app::{App, Exposing, Feedback};
 use crate::assets::Assets;
 use crate::camera::as_wide;
 use crate::mission::camera_work::EXPOSURES;
+use crate::land::Terrain;
 use crate::pace::Pace;
 use crate::timing::Cost;
+use crate::when::weather_over;
 use guns_core::{DeviceInput, Frame};
 use guns_metalfx::Scaler;
 use guns_render::darkroom::{Copying, Print, kept};
-use guns_render::guns_world::{Ground, Map};
-use guns_render::land::Laid;
-use guns_render::land::arrive::{Arrival, Prepared};
 use guns_render::{CloudField, Darkroom, Gpu, GpuError, OverlayPass, Quality, Renderer, Scene, Seat, wgpu};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,20 +57,6 @@ pub struct Screen {
     /// The graphics card has stopped, and nothing drawn is seen any more.
     gone: Arc<AtomicBool>,
     shown: u64,
-    journey: Option<Journey>,
-}
-
-/// Another country being worked out, on a thread that no picture waits for.
-struct Journey {
-    to: &'static Map,
-    ready: std::thread::JoinHandle<Result<Country, String>>,
-}
-
-struct Country {
-    assets: Assets,
-    prepared: Prepared,
-    laid: Option<Laid>,
-    clouds: CloudField,
 }
 
 impl Screen {
@@ -132,69 +117,20 @@ impl Screen {
             first_scale: quality.scale,
             gone,
             shown: 0,
-            journey: None,
         })
     }
 
-    /// Bring in the world, the jet, the cockpit and the clouds. Returns the ground.
-    pub fn load(&mut self, assets: &Assets) -> Result<Arc<Ground>, String> {
+    /// Bring in the world, the jet, the cockpit and the clouds. Returns the land.
+    pub fn load(&mut self, assets: &Assets) -> Result<Terrain, String> {
         let start = Instant::now();
         // The clouds take as long to grow as everything else does to load, and need nothing from it.
         let grid = self.renderer.cloud_grid();
-        let weather = weather(assets.map);
+        let weather = weather_over(assets.world.map);
         let growing = std::thread::spawn(move || CloudField::grow(&weather, grid));
         let ground = assets.load(&mut self.renderer)?;
         self.renderer.give_clouds(&growing.join().map_err(|_| "the clouds did not grow")?);
         log::info!("loaded in {:.0} ms", milliseconds(start));
         Ok(ground)
-    }
-
-    /// Take the player to the country a mission is waiting for, if it is waiting for one. Call before each
-    /// picture. A shell whose files are not in a folder has its own way.
-    pub fn travel(&mut self, app: &mut App, folder: &std::path::Path) -> Result<(), String> {
-        let Some(map) = app.bound_for() else {
-            // He has changed his mind.
-            self.journey = None;
-            return Ok(());
-        };
-        if self.journey.as_ref().is_none_or(|j| j.to != map) {
-            let (folder, grid) = (folder.to_path_buf(), self.renderer.cloud_grid());
-            let ready = std::thread::spawn(move || {
-                let growing = std::thread::spawn(move || CloudField::grow(&weather(map), grid));
-                let assets = Assets::read_land(&folder, map)?;
-                let failed = |e: guns_render::land::LandError| e.to_string();
-                let prepared = Prepared::new(&assets.world, sky(map).light().sun).map_err(failed)?;
-                let laid = assets.built.as_ref().map(|[r, t]| prepared.lay([r, t])).transpose().map_err(failed)?;
-                let clouds = growing.join().map_err(|_| "the clouds did not grow")?;
-                Ok(Country { assets, prepared, laid, clouds })
-            });
-            self.journey = Some(Journey { to: map, ready });
-        }
-        // Change over behind the veil.
-        if !self.journey.as_ref().is_some_and(|j| j.ready.is_finished()) || !app.veil() {
-            return Ok(());
-        }
-        let Some(journey) = self.journey.take() else { return Ok(()) };
-        let arrived = journey.ready.join().map_err(|_| "it could not be worked out".to_string()).and_then(|c| c).and_then(|c| self.arrive(c));
-        match arrived {
-            Ok(ground) => {
-                app.land_arrives(Box::new(ground));
-                app.bring_to_life(&self.renderer.land);
-                Ok(())
-            }
-            Err(why) => {
-                app.stay();
-                Err(why)
-            }
-        }
-    }
-
-    fn arrive(&mut self, c: Country) -> Result<Arc<Ground>, String> {
-        let r = &mut self.renderer;
-        let built = c.assets.built.as_ref().map(|[r, t]| [&r[..], &t[..]]).zip(c.laid);
-        r.land.settle(&r.gpu, Arrival::whole(&r.gpu, c.prepared), c.assets.scenery(), built).map_err(|e| e.to_string())?;
-        r.give_clouds(&c.clouds);
-        r.land.ground().cloned().ok_or_else(|| "the land has no ground".into())
     }
 
     /// Draw every kind of picture once where nobody sees it. The first use of anything costs the graphics

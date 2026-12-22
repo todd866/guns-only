@@ -8,7 +8,7 @@ pub mod judge;
 pub mod list;
 pub mod page;
 mod photographs;
-mod push;
+pub mod push;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod push_page;
 mod run;

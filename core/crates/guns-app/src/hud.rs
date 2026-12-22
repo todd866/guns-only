@@ -7,7 +7,7 @@ use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
 use crate::mission::page;
 use crate::glass::{self, Glass};
 use crate::ground_marks;
-use crate::menu::{Choice, Go, Menu, Page};
+use crate::menu::{Choice, Elsewhere, Menu, Page};
 use crate::runway::{Fault, GLIDE, Landing, Runway, Touchdown};
 use crate::settings::Settings;
 use crate::teach::caption::{self, Hold};
@@ -50,6 +50,8 @@ pub struct Shown<'a> {
     pub mission: Option<page::View<'a>>,
     /// The photograph of the album that is open.
     pub album: (&'a Career, usize),
+    /// Away from the valley, where the album is.
+    pub north: bool,
     /// How much of the picture is hidden in white, 0..1.
     pub veil: f32,
     pub timing: Option<&'a Second>,
@@ -65,7 +67,7 @@ pub struct Learn<'a> {
     pub caption: Caption,
     pub desk: Option<Desk>,
     /// The line lit on the page of things to fly, while it is open.
-    pub elsewhere: Option<usize>,
+    pub elsewhere: Option<Elsewhere>,
     /// Where a thumb has put the ring the jet flies to.
     pub ring: Option<V3>,
     /// Too early to talk of runways.
@@ -173,10 +175,9 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     match (s.menu.page, &s.glass) {
         (Page::Title, Some(g)) => glass::title(&mut o, s, g),
-        (Page::Paused, Some(g)) if let Some(lit) = s.learn.elsewhere => glass::elsewhere(&mut o, s, g, lit),
-        (Page::Paused, None) if let Some(lit) = s.learn.elsewhere => {
-            let all = Go::ALL.map(|go| go.name(s.learn.learner).to_string());
-            lines(&mut o, &all, lit);
+        (Page::Paused, Some(g)) if let Some(at) = &s.learn.elsewhere => glass::elsewhere(&mut o, s, g, at),
+        (Page::Paused, None) if let Some(at) = &s.learn.elsewhere => {
+            lines(&mut o, &at.names(s.learn.learner, s.settings.when), at.lit);
         }
         (Page::Paused, Some(g)) if let Some(d) = &s.learn.desk => {
             let rows: Vec<_> = desk::lines(d, s.settings, &s.learn.teacher.known, s.device).iter().map(|(a, b, _)| (*a, *b)).collect();
@@ -755,6 +756,7 @@ pub mod words {
             Choice::Resume => "RESUME".into(),
             Choice::Restart => "RESTART".into(),
             Choice::Else => "FLY SOMETHING ELSE".into(),
+            Choice::Album if s.north => "ALBUM: IN THE VALLEY".into(),
             Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
             Choice::Comfort => "HELP AND BUTTONS".into(),
             Choice::Skip => "SKIP THIS FLIGHT".into(),
@@ -913,6 +915,7 @@ fn timing(o: &mut Overlay, s: &Shown, t: &Second, display: (u32, u32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use guns_render::guns_world::maps;
     use crate::runway::Place;
     use guns_core::v3;
 
@@ -967,6 +970,7 @@ mod tests {
                                 rotate: 70.0,
                                 mission: None,
                                 album: (&career, 0),
+                                north: false,
                                 veil: 0.5,
                                 timing: Some(&second),
                                 machine,
@@ -1043,6 +1047,7 @@ mod tests {
                                 rotate: 70.0,
                                 mission: None,
                                 album: (&career, 0),
+                                north: false,
                                 veil: 0.0,
                                 timing: None,
                                 machine: "",
@@ -1050,7 +1055,8 @@ mod tests {
                                     teacher: &teacher,
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
-                                    elsewhere: (card.is_none() && view == View::Cockpit).then_some(1),
+                                    elsewhere: (card.is_none() && view == View::Cockpit)
+                                        .then_some(Elsewhere { map: if device == Device::Touch { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,
