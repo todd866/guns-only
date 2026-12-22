@@ -39,11 +39,22 @@ function fit() {
   return { width, height };
 }
 
-/** Puts a photograph with the player's other downloads. */
-function keep(png) {
+/** Puts a photograph with the player's other downloads. A phone is asked first where it should go, because
+ *  there people look for photographs among their photographs. */
+async function keep(png, touched) {
+  const name = `guns-only-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.png`;
+  const file = new File([png], name, { type: "image/png" });
+  if (touched && navigator.canShare?.({ files: [file] })) {
+    try {
+      return await navigator.share({ files: [file] });
+    } catch (error) {
+      // They thought better of it. Anything else, such as a tap too long ago, leaves the downloads.
+      if (error.name === "AbortError") return;
+    }
+  }
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([png], { type: "image/png" }));
-  link.download = `guns-only-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.png`;
+  link.href = URL.createObjectURL(file);
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
@@ -238,7 +249,7 @@ async function main() {
     const settings = game.unsaved();
     if (settings) remembered.write(settings);
     const photograph = game.picture();
-    if (photograph) keep(photograph);
+    if (photograph) keep(photograph, controls.touched);
     if (!shown) {
       shown = true;
       words.classList.add("gone");

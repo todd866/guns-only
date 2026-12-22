@@ -8,9 +8,11 @@
 mod prepare;
 
 use guns_app::guns_audio::Place;
+use guns_app::scripted::{Player, Skill};
+use guns_app::teach::Move;
 use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, SKY, Screen, weather};
 use guns_core::units::{to_deg, to_kt};
-use guns_core::{DeviceInput, JetKind, Livery};
+use guns_core::{Device, DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::arrive::Arrival;
 use guns_render::{CloudField, Quality, wgpu};
@@ -79,6 +81,8 @@ pub struct Game {
     /// Tenths of a second flown unseen before each picture, and how far that has brought it.
     hurry: u32,
     ahead: f64,
+    /// Who shows the page's test how a mission is flown.
+    player: Player,
 }
 
 /// Bits in what [`Game::frame`] returns.
@@ -121,7 +125,7 @@ impl Game {
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
         load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
-        Ok(Game { app, screen, coming: None, hurry: 0, ahead: 0.0 })
+        Ok(Game { app, screen, coming: None, hurry: 0, ahead: 0.0, player: Player::new(Device::Touch, Skill::Expert) })
     }
 
     /// Clouds from `prepare_clouds`, grown for the same size of machine.
@@ -202,8 +206,8 @@ impl Game {
         self.hurry = tenths;
     }
 
-    /// How it is flying, for the page's test: heading, bank and climb in degrees, knots; 1 in the air, 2 in the menu
-    /// or 0 on the title; the leg of the circuit, the grade of the landing or -1, how far the wheels are down, and
+    /// How it is flying, for the page's test: heading, bank and climb in degrees, knots; 1 in the air, 2 in the menu,
+    /// 3 at a photograph, 4 in the album or 0 on the title; the leg of the circuit, the grade of the landing or -1, how far the wheels are down, and
     /// 1 when it is time to raise the nose to land.
     pub fn state(&self) -> Vec<f64> {
         let (jet, approach) = (&self.app.frame().player, &self.app.frame().approach);
@@ -211,12 +215,42 @@ impl Game {
             Page::Title => 0.0,
             Page::Flying => 1.0,
             Page::Paused => 2.0,
+            Page::Viewing => 3.0,
+            Page::Album => 4.0,
         };
         let (_, _, bank) = jet.att.heading_pitch_bank();
         let ways = [to_deg(jet.vel.heading()), to_deg(bank), to_deg(jet.vel.elevation()), to_kt(jet.cas), page];
         let grade = approach.grade.map_or(-1.0, f64::from);
         let landing = [approach.leg as u32 as f64, grade, jet.surfaces.gear as f64, f64::from(u8::from(approach.flare))];
         [&ways[..], &landing[..]].concat()
+    }
+
+    /// What a player who does as they are told would do now, for the page's test: right, up, power, a look round and
+    /// the wheels, each -1 to 1. Then 1 in the first flight or 2 in a mission, how far through a mission it is
+    /// (0 flying, 1 the film, 2 a photograph, 3 the results), the pass, and photographs in the album.
+    pub fn wish(&mut self) -> Vec<f64> {
+        let (mut hands, mut place) = ([0.0; 5], [0.0, -1.0, 0.0, 0.0]);
+        if self.app.first_flight() {
+            place[0] = 1.0;
+            match self.app.caption().control {
+                Some(Move::Fly([x, y])) => (hands[0], hands[1]) = (x.into(), y.into()),
+                Some(Move::Power(p)) => hands[2] = p.into(),
+                Some(Move::Look(x)) => hands[3] = x.into(),
+                Some(Move::Wheels) => hands[4] = 1.0,
+                Some(Move::LetGo) | None => {}
+            }
+        } else if let Some(run) = self.app.run() {
+            place = [2.0, run.stage as u32 as f64, run.pass as f64, 0.0];
+            let does = self.player.input(&self.app, 0.1);
+            hands = [does.left[0], does.left[1], does.triggers[1], does.right[0], 0.0].map(f64::from);
+        }
+        place[3] = self.app.career.album.len() as f64;
+        [&hands[..], &place[..]].concat()
+    }
+
+    /// What is being said, for the page's test.
+    pub fn said(&self) -> String {
+        self.app.caption().line.map(|l| l.text).unwrap_or_default()
     }
 
     /// The page was hidden or lost the keyboard.

@@ -482,7 +482,10 @@ impl App {
     fn picture_buttons(&self) -> Vec<Button> {
         let save = self.can_save.then_some(Button::Save);
         match self.run.as_ref().map(|r| r.stage) {
-            Some(Stage::Print) => [Button::Next, Button::Again].into_iter().chain(save).collect(),
+            Some(Stage::Print) => {
+                let menu = (self.device == Device::Touch).then_some(Button::Menu);
+                [Button::Next, Button::Again].into_iter().chain(save).chain(menu).collect()
+            }
             Some(Stage::Done) => [Button::Again, Button::Free].into_iter().chain(save).chain([Button::Album]).collect(),
             _ => Vec::new(),
         }
@@ -571,6 +574,7 @@ impl App {
                 self.elsewhere = Some(0);
             }
             Button::Close => {}
+            Button::Menu => self.pause_from(raw),
         }
     }
 

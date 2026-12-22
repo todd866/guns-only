@@ -26,6 +26,8 @@ pub enum Button {
     Album,
     Free,
     Close,
+    /// For a finger, which has no other way to it.
+    Menu,
 }
 
 impl Button {
@@ -37,6 +39,7 @@ impl Button {
             Button::Album => "ALBUM",
             Button::Free => "SOMETHING ELSE",
             Button::Close => "CLOSE",
+            Button::Menu => "MENU",
         }
     }
 }
