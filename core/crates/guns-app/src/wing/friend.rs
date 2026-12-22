@@ -21,6 +21,8 @@ pub struct Spot {
     pub acc: V3,
     pub bank: f64,
     pub att: Quat,
+    /// Calibrated airspeed, or near enough.
+    pub cas: f64,
 }
 
 impl Spot {
@@ -30,7 +32,14 @@ impl Spot {
         let bank = jet.lift_bank();
         let up = V3::UP.reject(along).unit_or(jet.att.up());
         let lift = up * cos(bank) + up.cross(along) * sin(bank);
-        Spot { pos: jet.pos, vel: jet.vel, acc: lift * (G0 * jet.lift_g) - up * (G0 * V3::UP.dot(up)), bank, att: jet.att }
+        Spot {
+            pos: jet.pos,
+            vel: jet.vel,
+            acc: lift * (G0 * jet.lift_g) - up * (G0 * V3::UP.dot(up)),
+            bank,
+            att: jet.att,
+            cas: jet.cas(),
+        }
     }
 
     /// Right, up and ahead of the airframe itself.
@@ -81,7 +90,10 @@ pub enum Order {
     Turn { bank: f64, knots: f64 },
     /// To a place beside somebody, and stay there.
     With { lead: JetId, place: Place },
-    /// To the player, wherever he has got to, and settle on that side of him. Done when he is there.
+    /// Straight on at this height, slower than the player until he is near and then steady, so that
+    /// somebody new to it catches him without knowing why it was easy. Degrees and metres.
+    LetCatch { heading: f64, height: f64 },
+    /// To the player, from behind him and past the window if he is nowhere to be seen, and settle on that side of him. Done when he is there.
     Find { place: Place },
     /// Bring the flight home: up the runway, break, and land.
     Overhead,
@@ -115,6 +127,8 @@ pub struct Friend {
     hold: Hold,
     /// Bank he is asking for. It moves slowly, for the sake of whoever is on his wing.
     lean: f64,
+    /// Airspeed he was last told to fly.
+    knots: f64,
 }
 
 impl Friend {
@@ -131,8 +145,14 @@ impl Friend {
             leg: Leg::None,
             hold: Hold::default(),
             lean: 0.0,
+            knots: 350.0,
         };
         f.level = f.spot().pos.y;
+        if let Body::Flight(flight) = &f.body
+            && flight.rollout.is_none()
+        {
+            f.knots = flight.jet.cas() / KT;
+        }
         f
     }
 
@@ -154,8 +174,31 @@ impl Friend {
     pub fn step(&mut self, others: &[Known], player: &Spot, land: &dyn Land) {
         self.age += DT;
         self.since = self.since.map(|t| t + DT);
-        let him = self.spot();
         let order = self.doing();
+        if matches!(order, Order::Find { .. }) && self.age <= DT * 1.5 {
+            self.come_from_behind(player);
+        }
+        let him = self.spot();
+        match order {
+            Order::Go { knots, .. } | Order::Turn { knots, .. } => self.knots = knots,
+            Order::LetCatch { .. } => {
+                // Forty knots slower than whoever is coming until he is close. Then steady, so that there is
+                // something to match, and quicker only if he would otherwise go sailing past.
+                let me = self.spot();
+                let (away, faster) = (player.pos - me.pos, player.vel - me.vel);
+                let (far, closing) = (away.length(), -away.unit_or(V3::ZERO).dot(faster));
+                let wanted = if far > 420.0 {
+                    // Never quicker: the player's own speed may be set by his.
+                    self.knots.min(player.cas / KT - 40.0)
+                } else if closing > 5.0 + 0.05 * far {
+                    player.cas / KT
+                } else {
+                    self.knots
+                };
+                self.knots = approach(self.knots, wanted.clamp(250.0, 480.0), 12.0 * DT);
+            }
+            _ => {}
+        }
         // On the ground, on final and in his own turn onto it he has his hands full, and is out of the way.
         let busy = matches!(self.leg, Leg::LineUp | Leg::Roll | Leg::Rotate | Leg::RollOut | Leg::Final);
         let dodge = if busy { V3::ZERO } else { keep::dodge(&him, player) };
@@ -176,6 +219,10 @@ impl Friend {
                         let climb = ((height - him.pos.y) / 1_200.0).clamp(-0.12, 0.16);
                         r.steer(bank_for(wrap_pi(deg(heading) - him.vel.heading())), climb, knots * KT);
                     }
+                    (None, Order::LetCatch { heading, height }) => {
+                        let climb = ((height - him.pos.y) / 1_200.0).clamp(-0.12, 0.16);
+                        r.steer(bank_for(wrap_pi(deg(heading) - him.vel.heading())), climb, self.knots * KT);
+                    }
                     (None, Order::Turn { bank, knots }) => {
                         r.steer(deg(bank), ((self.level - him.pos.y) / 1_500.0).clamp(-0.1, 0.1), knots * KT);
                     }
@@ -189,7 +236,9 @@ impl Friend {
             Body::Flight(f) => {
                 let wanted = match order {
                     Order::Turn { bank, .. } => deg(bank),
-                    Order::Go { heading, .. } => (1.4 * wrap_pi(deg(heading) - him.vel.heading())).clamp(-deg(45.0), deg(45.0)),
+                    Order::Go { heading, .. } | Order::LetCatch { heading, .. } => {
+                        (1.4 * wrap_pi(deg(heading) - him.vel.heading())).clamp(-deg(45.0), deg(45.0))
+                    }
                     _ => 0.0,
                 };
                 self.lean = approach(self.lean, wanted, deg(9.0) * DT);
@@ -201,7 +250,7 @@ impl Friend {
                     // From here he is on his own, and if he has to go round he goes round by himself.
                     self.orders = vec![Order::Overhead];
                 }
-                let intent = fly(f, &mut self.hold, order, acc, dodge, self.lean, self.level);
+                let intent = fly(f, &mut self.hold, order, acc, dodge, (self.lean, self.level, self.knots));
                 f.step(&intent, land);
                 let leg = f.leg();
                 let began = leg != self.leg && matches!(leg, Leg::Roll | Leg::Break);
@@ -230,6 +279,25 @@ impl Friend {
         }
     }
 
+    /// Somebody who comes looking does it from where nobody was looking. If the player can see him now he
+    /// flies from where he is.
+    fn come_from_behind(&mut self, player: &Spot) {
+        let to = self.spot().pos - player.pos;
+        let [right, _, ahead] = player.axes();
+        let seen = to.length() < 4_500.0 && to.unit_or(V3::FORWARD).dot(ahead) > -0.2;
+        if seen || to.length() < 600.0 {
+            return;
+        }
+        let pos = player.pos - ahead * 900.0 + right * 160.0 + V3::UP * 25.0;
+        match &mut self.body {
+            Body::Flight(f) => {
+                let knots = f.jet.cas().max(player.cas) + 15.0;
+                **f = Flight::begin(f.jet.law, pos, player.vel.unit_or(ahead), knots);
+            }
+            Body::Rail(r) => *r = Rail::new(pos, player.vel * 1.1),
+        }
+    }
+
     /// Move him and change his speed, for [`keep::clear`].
     pub fn shift(&mut self, by: V3, faster: V3) {
         match &mut self.body {
@@ -248,7 +316,14 @@ impl Friend {
 }
 
 /// What a whole flight does for an order.
-fn fly(f: &mut Flight, hold: &mut Hold, order: Order, acc: Option<V3>, dodge: V3, bank: f64, level: f64) -> Intent {
+fn fly(
+    f: &mut Flight,
+    hold: &mut Hold,
+    order: Order,
+    acc: Option<V3>,
+    dodge: V3,
+    (bank, level, knots): (f64, f64, f64),
+) -> Intent {
     let rest = Thumb { speed: 350.0 * KT, ..Default::default() };
     let jet = &f.jet;
     let steer = |bank: f64, height: f64, knots: f64| {
@@ -271,9 +346,8 @@ fn fly(f: &mut Flight, hold: &mut Hold, order: Order, acc: Option<V3>, dodge: V3
             Intent::Thumb(Thumb { touching: flare, y: if flare { -1.0 } else { 0.0 }, ..rest })
         }
         (None, _) if f.rollout.is_some() => Intent::Thumb(rest),
-        (None, Order::Go { height, knots, .. }) => Intent::Stick(steer(bank, height, knots)),
-        (None, Order::Turn { knots, .. }) => Intent::Stick(steer(bank, level, knots)),
-        (None, _) => Intent::Stick(steer(bank, level, 350.0)),
+        (None, Order::Go { height, .. } | Order::LetCatch { height, .. }) => Intent::Stick(steer(bank, height, knots)),
+        (None, _) => Intent::Stick(steer(bank, level, knots)),
     }
 }
 

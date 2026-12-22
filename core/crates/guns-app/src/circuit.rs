@@ -187,6 +187,8 @@ impl Circuit {
         out.active &= self.leg == Leg::Final;
         out.flare &= self.leg == Leg::Final;
         out.leg = self.leg;
+        // Away from the runway there is no speed to fly.
+        out.speed = 0.0;
         if let Some(guide) = self.guide(jet, runway) {
             out.steer = guide.cue(jet);
             out.speed = guide.speed;

@@ -1,10 +1,10 @@
 //! Flying with others: joining, staying, never touching, and a sky full of them.
 
 use guns_app::flight::{Flight, Intent};
-use guns_app::help::Lean;
+use guns_app::help::{Lean, Ring};
 use guns_app::runway::Runway;
 use guns_app::thumb::Thumb;
-use guns_app::wing::{Body, FINGERTIP, Friend, Order, Place, ROUTE, Rail, Wing};
+use guns_app::wing::{Body, FINGERTIP, FOLLOW, Friend, Help, Order, Place, ROUTE, Rail, Wing};
 use guns_app::{Land, Plain};
 use guns_core::frame::{Leg, WingFrame, WingPhase};
 use guns_core::units::{KT, deg};
@@ -324,5 +324,73 @@ fn flight_of(me: &Flight, id: JetId) -> Option<&Flight> {
     match &me.wing.friend(id)?.body {
         Body::Flight(f) => Some(f),
         Body::Rail(_) => None,
+    }
+}
+
+/// Somebody new, with a ring to point and nothing else: he points at the leader and does no more than that.
+#[test]
+fn a_beginner_who_only_points_is_following_within_a_minute() {
+    for law in LAWS {
+        for (help, most) in [(Help::All, 60.0), (Help::Brake, 75.0)] {
+            let easy = Order::LetCatch { heading: 0.0, height: 2_000.0 };
+            let mut f = pair(law, v3(-250.0, -40.0, -1_300.0), 0.2, 360.0, easy, FOLLOW);
+            f.wing.help = help;
+            let mut took = None;
+            for tick in 0..150 * 120 {
+                let w = facts(&f);
+                let him = f.wing.friends[0].spot().pos;
+                // He keeps the leader in the middle, and once he is near, the place, looking on past it.
+                let on = f.wing.friends[0].spot().vel.unit() * 350.0;
+                let to = if w.distance > 500.0 { him } else { w.place + on } - f.jet.pos;
+                let ring = Ring { heading: to.heading(), climb: to.elevation(), power: 0.0, speed: 360.0 * KT };
+                f.step(&Intent::Ring(ring), &Plain);
+                assert!(!touching(&f.frame(&Plain)));
+                if took.is_none() && facts(&f).phase == WingPhase::Settled {
+                    took = Some(tick as f64 / 120.0);
+                }
+            }
+            println!(
+                "{law:?} {help:?}: following after {took:?}, at the end {:?} {:.0} m off",
+                facts(&f).phase,
+                facts(&f).off.length()
+            );
+            assert!(took.expect("following") < most && facts(&f).phase == WingPhase::Settled);
+        }
+    }
+}
+
+#[test]
+fn whoever_comes_looking_comes_from_behind() {
+    let mut f = pair(Handling::Corrected, v3(0.0, 0.0, -9_000.0), 1.0, 300.0, STEADY, ROUTE);
+    f.wing.order(LEAD, Order::Find { place: Place { right: 60.0, up: 0.0, ahead: 45.0 } });
+    let on = Intent::Lean(Lean { speed: 300.0 * KT, ..Default::default() });
+    f.wing.with = None;
+    let mut first_seen = None;
+    for tick in 0..90 * 120 {
+        f.step(&on, &Plain);
+        let a = f.frame(&Plain);
+        let to = a.others[0].pos - a.player.pos;
+        if first_seen.is_none() && to.unit().dot(a.player.vel.unit()) > 0.3 {
+            first_seen = Some((tick as f64 / 120.0, to.length()));
+        }
+    }
+    let (when, away) = first_seen.expect("he came by");
+    println!("in the window after {when:.0} s, {away:.0} m off");
+    assert!(when > 3.0 && away < 220.0);
+}
+
+#[test]
+fn a_beginner_who_does_nothing_at_all_is_brought_in_behind_him() {
+    for intent in [HANDS_OFF, Intent::Thumb(Thumb::default()), Intent::Lean(Lean { speed: 330.0 * KT, ..Default::default() })] {
+        let mut f = pair(
+            Handling::Corrected,
+            v3(180.0, -40.0, -1_500.0),
+            0.0,
+            330.0,
+            Order::LetCatch { heading: 0.0, height: 2_000.0 },
+            FOLLOW,
+        );
+        let took = settle(&mut f, intent, 100.0);
+        println!("doing nothing: following after {took:.0} s");
     }
 }

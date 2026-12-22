@@ -6,7 +6,7 @@ use crate::career::{ALBUM, Career};
 use crate::clock::Clock;
 use crate::demo::Demo;
 use crate::flight::{Begin, Flight, Intent};
-use crate::hands::{Gate, Hands, Order};
+use crate::hands::{Gate, Hands, Order, Look};
 use crate::help::Ring;
 use crate::hud::{self, Card, Shown};
 use crate::land::Land;
@@ -19,6 +19,7 @@ use crate::mission::{Cue, Record, Run, Stage};
 use crate::settings::Settings;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::timing::{Cost, Timing};
+use crate::wing;
 use guns_core::frame::HEAD;
 use guns_core::units::{KT, deg};
 use guns_core::{Device, DeviceInput, EventKind, Frame, V3, math, v3};
@@ -125,6 +126,8 @@ pub struct App {
     /// Where a flight begins, and where this one did. They differ while the player is choosing.
     begin: Begin,
     begun: Begin,
+    /// How far round the pilot is looking of his own accord, at whoever he is flying beside.
+    glance: f64,
     /// Shake of the last touchdown, dying away: 1 is a firm one.
     thump: f64,
     note: Option<(&'static str, f64)>,
@@ -176,6 +179,7 @@ impl App {
             cues: Vec::new(),
             begin: Begin::Air,
             begun: Begin::Air,
+            glance: 0.0,
             thump: 0.0,
             note: Some(("CONTROLS ARE IN THE PAUSE MENU", 3.5)),
             timing: Timing::default(),
@@ -324,6 +328,8 @@ impl App {
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
             self.chase.follow(&self.shown.player, step.elapsed);
+            let glance = if self.settings.help && self.hands.look == Look::default() { wing::glance(&self.shown) } else { 0.0 };
+            self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
             let look = if self.run.is_some() { RETRY_SECONDS } else if self.flight.fault.is_some() { FAULT_SECONDS } else { CRASH_SECONDS };
             self.thump = (self.thump - 3.0 * step.elapsed).max(0.0);
@@ -689,7 +695,8 @@ impl App {
                     Begin::Air => Begin::Runway,
                     Begin::Runway => Begin::Overhead,
                     Begin::Overhead => Begin::StraightIn,
-                    Begin::StraightIn => Begin::Air,
+                    Begin::StraightIn => Begin::Join,
+                    Begin::Join => Begin::Air,
                 }
             }
             Choice::Begin => {
@@ -741,6 +748,29 @@ impl App {
     pub fn suspend(&mut self) {
         self.pause();
         self.clock.forget();
+    }
+
+    /// Begin a flight there now, whatever is going on.
+    pub fn start(&mut self, begin: Begin) {
+        (self.run, self.waiting, self.menu.mission) = (None, None, false);
+        self.touched = true;
+        (self.begin, self.menu.page) = (begin, Page::Flying);
+        self.restart();
+    }
+
+    /// Have whoever the player is flying beside go round in a turn, at this bank in degrees.
+    pub fn lead_turns(&mut self, bank: f64) {
+        if let Some((id, _)) = self.flight.wing.with {
+            let knots = self.flight.jet.cas() / KT;
+            self.flight.wing.order(id, wing::Order::Turn { bank, knots });
+        }
+    }
+
+    /// So many others in the sky ahead, stacked in layers a thousand feet apart, all going round the same way.
+    pub fn fill_the_sky(&mut self, many: u32) {
+        let jet = &self.flight.jet;
+        let ahead = jet.vel.flat().unit_or(V3::FORWARD);
+        self.flight.wing.friends.extend(wing::stack(many, jet.pos + ahead * 5_000.0, 100));
     }
 
     fn restart(&mut self) {
@@ -862,7 +892,8 @@ impl App {
     }
 
     fn camera_from(&self, view: View) -> (Camera, Seat) {
-        camera(view, &self.shown.player, &self.chase, self.hands.look)
+        let look = self.hands.look;
+        camera(view, &self.shown.player, &self.chase, Look { right: look.right + self.glance, ..look })
     }
 
     /// One scene from each place the player can sit, to be drawn once while loading.

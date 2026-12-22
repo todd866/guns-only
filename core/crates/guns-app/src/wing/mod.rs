@@ -11,10 +11,11 @@
 mod friend;
 pub mod join;
 mod keep;
+pub(crate) mod marks;
 mod rail;
 
 pub use friend::{Body, Friend, Known, Order, Spot};
-pub use join::{FINGERTIP, Place, ROUTE};
+pub use join::{FINGERTIP, FOLLOW, Place, ROUTE};
 pub use rail::Rail;
 
 use crate::land::Land;
@@ -22,12 +23,24 @@ use guns_core::frame::{WingFrame, WingPhase};
 use guns_core::{DT, EventKind, JetFrame, JetId, V3};
 use guns_flight::Jet;
 
+/// What the jet does for a player who is to fly beside somebody, when help is on at all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Help {
+    /// Looks after the power, and in a close place holds it whenever the hands are off.
+    #[default]
+    All,
+    /// Eases off if he is about to run past, and nothing else.
+    Brake,
+    None,
+}
+
 /// Everyone else in the air, and the player's place among them.
 #[derive(Default)]
 pub struct Wing {
     pub friends: Vec<Friend>,
     /// Who the player is to fly with, and where beside him.
     pub with: Option<(JetId, Place)>,
+    pub help: Help,
     facts: WingFrame,
     unseen: f64,
     overshot: bool,
@@ -37,10 +50,6 @@ pub struct Wing {
 const NEAR: f64 = 4_000.0;
 /// Near enough to have gone past him, and too near to have lost him.
 const BESIDE: f64 = 900.0;
-/// Within this of the place, metres, and this much faster or slower, metres a second, for a second: settled.
-const SETTLED: (f64, f64) = (7.0, 2.5);
-/// It takes this much to come unsettled again.
-const ADRIFT: f64 = 16.0;
 /// Further than this he is a speck, and after a while nobody could say where he is. Nearer than [`BESIDE`] he is
 /// only over your shoulder.
 const SPECK: f64 = 4_500.0;
@@ -58,12 +67,16 @@ impl Wing {
         self.facts.settled = settled;
     }
 
-    /// In close beside him, or out where there is room to look about. The player stays on the side he is on.
-    pub fn close_up(&mut self, close: bool) {
+    /// A step nearer to him, or further out: following, then beside him with room to look about, then close.
+    /// The player stays on the side he is on.
+    pub fn close_up(&mut self, closer: bool) {
+        const STEPS: [Place; 3] = [FOLLOW, ROUTE, FINGERTIP];
         if let Some((_, place)) = &mut self.with {
-            let to = if close { FINGERTIP } else { ROUTE };
-            *place = if place.right < 0.0 { to.left() } else { to };
+            let now = STEPS.iter().rposition(|p| place.right.abs() <= p.right).unwrap_or(0);
+            let next = STEPS[if closer { (now + 1).min(2) } else { now.saturating_sub(1) }];
+            *place = if place.right < 0.0 { next.left() } else { next };
             self.facts.settled = 0.0;
+            self.facts.phase = WingPhase::Closing;
         }
     }
 
@@ -113,13 +126,14 @@ impl Wing {
 
         // How far his nose is behind the player's.
         let ahead = -to.dot(axes[2]);
-        let steady = off.length() < SETTLED.0 && (lead.vel - me.vel).length() < SETTLED.1;
-        let still = was.phase == WingPhase::Settled && off.length() < ADRIFT;
+        let fit = place.fit();
+        let steady = off.length() < fit.near && (lead.vel - me.vel).length() < fit.steady;
+        let still = was.phase == WingPhase::Settled && off.length() < fit.adrift;
         let arriving = if steady { was.arriving + DT } else { 0.0 };
         let in_view = distance < SPECK && to.unit_or(V3::FORWARD).dot(player.att.forward()) > -0.35;
         self.unseen = if in_view { 0.0 } else { self.unseen + DT };
         self.overshot = ahead > if self.overshot { -6.0 } else { 6.0 } && distance < BESIDE;
-        let phase = if still || arriving > 1.0 {
+        let phase = if still || arriving > fit.seconds {
             WingPhase::Settled
         } else if self.unseen > LOST_AFTER && distance > BESIDE {
             WingPhase::Lost
@@ -152,4 +166,40 @@ impl Wing {
     pub fn frames(&self, land: &dyn Land) -> Vec<JetFrame> {
         self.friends.iter().map(|f| f.frame(land)).collect()
     }
+}
+
+/// How far round a pilot looks by himself, right of ahead, to keep the one beside him in the window. Only
+/// close in: further off he is ahead anyway.
+pub fn glance(frame: &guns_core::Frame) -> f64 {
+    let w = &frame.wing;
+    let Some(lead) = w.lead.and_then(|id| frame.jet(id)).filter(|_| w.distance < 220.0 && w.phase != WingPhase::Lost) else {
+        return 0.0;
+    };
+    let me = &frame.player;
+    let round = guns_core::math::wrap_pi((lead.pos - me.pos).heading() - me.vel.heading());
+    let near = 1.0 - guns_core::math::smoothstep(w.distance, 60.0, 220.0);
+    // Half way: the way ahead stays in the picture too.
+    (0.6 * round).clamp(-0.6, 0.6) * near
+}
+
+/// Many aircraft waiting for something: rings of them, ten to a layer and layers a thousand feet apart,
+/// going round this place the same way. Their numbers begin at `first`.
+pub fn stack(many: u32, middle: V3, first: u32) -> Vec<Friend> {
+    use guns_core::math::{G0, atan2};
+    use guns_core::units::{FT, KT, to_deg};
+    const TO_A_LAYER: u32 = 10;
+    (0..many)
+        .map(|i| {
+            let (layer, seat) = (i / TO_A_LAYER, i % TO_A_LAYER);
+            // Pairs: every other one close behind the one before, and wider rings higher up.
+            let round = f64::from(seat / 2) * guns_core::math::TAU / 5.0 + f64::from(seat % 2) * 0.03 + f64::from(layer) * 0.9;
+            let radius = 2_200.0 + 260.0 * f64::from(layer);
+            let speed = (300.0 + 6.0 * f64::from(layer)) * KT;
+            let out = V3::from_heading(round, 0.0);
+            let pos = middle + out * radius + V3::UP * (f64::from(layer) * 1_000.0 * FT);
+            let bank = to_deg(atan2(speed * speed, G0 * radius));
+            let rail = Rail::circling(pos, V3::UP.cross(out) * speed, guns_core::units::deg(bank));
+            Friend::new(JetId(first + i), Body::Rail(rail), vec![Order::Turn { bank, knots: speed / KT }])
+        })
+        .collect()
 }

@@ -67,7 +67,7 @@ struct JetUniforms {
     channel: u32,
 }
 
-const MOST_JETS: usize = 24;
+const MOST_JETS: usize = 112;
 const MOST_PARTS: usize = 1024;
 
 /// One jet as it will be drawn.

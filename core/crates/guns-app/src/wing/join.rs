@@ -25,7 +25,33 @@ pub const FINGERTIP: Place = Place { right: 15.1, up: -1.2, ahead: -13.0 };
 /// The loose version, near enough to read his number and far enough to look out of the window.
 pub const ROUTE: Place = Place { right: 48.0, up: -3.0, ahead: -38.0 };
 
+/// Following: well back and to his right, for somebody who has never done it. Nothing here is close.
+pub const FOLLOW: Place = Place { right: 75.0, up: -6.0, ahead: -130.0 };
+
+/// What counts as being in a place: how near, metres, how steady, m/s, for how long, seconds, and how far
+/// off it is no longer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    pub near: f64,
+    pub steady: f64,
+    pub seconds: f64,
+    pub adrift: f64,
+}
+
 impl Place {
+    /// The further out the place, the less exactly anybody could say he was in it.
+    pub fn fit(&self) -> Fit {
+        if self.loose() {
+            Fit { near: 60.0, steady: 7.7, seconds: 5.0, adrift: 110.0 }
+        } else {
+            Fit { near: 7.0, steady: 2.5, seconds: 1.0, adrift: 16.0 }
+        }
+    }
+    /// Following, where the player points and the jet does not steer for him.
+    pub fn loose(&self) -> bool {
+        self.right * self.right + self.ahead * self.ahead > 110.0 * 110.0
+    }
+
     pub const fn left(self) -> Place {
         Place { right: -self.right, ..self }
     }
