@@ -6,13 +6,15 @@
 //! `strip` flies low along the canyon and keeps 48 frames at 60 to the second. `steady` flies the
 //! same way for five seconds and measures what changes from frame to frame that should not.
 
+use std::path::PathBuf;
+
 use guns_core::frame::Surfaces;
 use guns_core::{Frame, JetFrame, JetId, JetKind, Quat, V3, units::deg, v3};
 use guns_render::land::Season;
 use guns_render::{Camera, Quality, Scene, Seat, TimeOfDay, head};
 
 use crate::jets::{load, models};
-use crate::land::load_land;
+use crate::land::{assets, load_land};
 use crate::offscreen::Stage;
 use crate::picture::Picture;
 
@@ -20,7 +22,7 @@ const FRAME_TIME: f64 = 1.0 / 60.0;
 const SPEED: f64 = 230.0;
 const NAMES: [&str; 6] = ["canyon", "forest", "final", "cockpit", "low", "shaded"];
 
-struct Shot {
+pub struct Shot {
     player: JetFrame,
     camera: Camera,
     seat: Seat,
@@ -29,7 +31,7 @@ struct Shot {
 
 /// Each picture `before` seconds before its moment, so that the clouds and the scaler have frames to
 /// lead up with.
-fn shot(stage: &mut Stage, name: &str, before: f64) -> Shot {
+pub fn shot(stage: &mut Stage, name: &str, before: f64) -> Shot {
     let (att, pos, above) = match name {
         // Over the river, burners lit, the evening sun ahead and to the right.
         "canyon" => (Quat::from_heading_pitch_bank(deg(212.0), deg(5.0), deg(24.0)), v3(17_600.0, 0.0, 33_400.0), 420.0),
@@ -97,17 +99,32 @@ fn out_of_the_sun(stage: &mut Stage) -> V3 {
 }
 
 impl Shot {
-    fn with<T>(self, use_it: impl FnOnce(&Scene<'_>) -> T) -> T {
+    pub fn with<T>(&self, use_it: impl FnOnce(&Scene<'_>) -> T) -> T {
         let frame = Frame { player: self.player, ..Default::default() };
         let time = TimeOfDay::Evening;
         use_it(&Scene { camera: self.camera, seat: self.seat, light: time.light(), weather: time.weather(1), time: self.time, exposure: 1.0, frame: &frame })
     }
 }
 
-fn open(size: (u32, u32), quality: Quality) -> Stage {
+/// Where to find what the world is made of.
+pub struct Files {
+    /// core/assets.
+    pub assets: PathBuf,
+    pub models: PathBuf,
+    /// Aircraft textures packed by `guns bake`, if they are.
+    pub baked: Option<PathBuf>,
+}
+
+impl Default for Files {
+    fn default() -> Files {
+        Files { assets: assets(), models: models(), baked: None }
+    }
+}
+
+pub fn open(size: (u32, u32), quality: Quality, files: &Files) -> Stage {
     let mut stage = Stage::open(size, quality);
-    load(&mut stage, &models(), None);
-    load_land(&mut stage);
+    load(&mut stage, &files.models, files.baked.as_deref());
+    load_land(&mut stage, &files.assets);
     stage.land().season = Season { lamps: 150.0, ..Season::default() };
     stage
 }
@@ -124,7 +141,7 @@ pub fn run(args: &[String]) {
     if name == "steady" {
         return steady(dir, size, quality);
     }
-    let mut stage = open(size, quality);
+    let mut stage = open(size, quality, &Files::default());
     if name == "strip" {
         for i in 0..48 + 20 {
             let shot = shot(&mut stage, name, (67 - i) as f64 * FRAME_TIME);
@@ -150,9 +167,9 @@ pub fn run(args: &[String]) {
 /// worked out wrongly.
 fn steady(dir: &str, size: (u32, u32), quality: Quality) {
     const FRAMES: usize = 300;
-    let mut stage = open(size, quality);
+    let mut stage = open(size, quality, &Files::default());
     // A second renderer tells how everything moved. Its own pictures are not used.
-    let mut follower = open(size, Quality { upscaler: true, ..quality });
+    let mut follower = open(size, Quality { upscaler: true, ..quality }, &Files::default());
     let (w, h) = (size.0 as usize, size.1 as usize);
     let mut last: Option<Vec<f32>> = None;
     let mut total = vec![0f32; w * h];

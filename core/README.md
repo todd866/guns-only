@@ -62,6 +62,12 @@ clouds, which takes most of a second: do it behind a loading screen.
 - `guns world all DIRECTORY` draws the jet over the land. `guns world strip` keeps 48 frames of low
   flight, and `guns world steady` follows motion from frame to frame and reports what flickers.
 
+## How fast it is
+
+`guns time` flies the jet over the land with no window and prints how long frames take, at the Mac's
+settings and the Apple TV's. It needs `assets/` and the aircraft models; give their places with
+`--assets` and `--models` when it runs somewhere else than where it was built.
+
 ## Enlarging the scene outside this crate
 
 With `Quality { upscaler: true, scale, .. }` call `draw_scene`, give what it returns to the scaler

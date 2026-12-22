@@ -185,6 +185,11 @@ impl Renderer {
         Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, sky, finish, targets, land, jets, upscaling }
     }
 
+    /// Size the scene is drawn at, before it is enlarged.
+    pub fn scene_size(&self) -> (u32, u32) {
+        self.targets.scene
+    }
+
     pub fn resize(&mut self, display: (u32, u32)) {
         if display != self.targets.display {
             self.targets = Targets::new(&self.gpu, display);

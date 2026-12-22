@@ -71,6 +71,30 @@ impl Stage {
         &mut self.renderer.land
     }
 
+    /// Draw without waiting for the card to finish.
+    pub fn start(&mut self, scene: &Scene<'_>) {
+        self.renderer.draw(scene, &self.target.view);
+    }
+
+    /// A name for everything handed over so far, to wait for later.
+    pub fn mark(&self) -> Option<wgpu::SubmissionIndex> {
+        self.renderer.gpu.queue.submit([])
+    }
+
+    pub fn wait(&self, mark: Option<wgpu::SubmissionIndex>) {
+        let until = wgpu::PollType::Wait { submission_index: mark, timeout: None };
+        self.renderer.gpu.device.poll(until).expect("the device should finish");
+    }
+
+    pub fn wait_all(&self) {
+        self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
+    }
+
+    /// Size the scene is drawn at, before it is enlarged.
+    pub fn scene_size(&self) -> (u32, u32) {
+        self.renderer.scene_size()
+    }
+
     /// Milliseconds the processor takes to choose what of the land to draw.
     pub fn choose_land(&mut self, scene: &Scene<'_>) -> f64 {
         let r = &mut self.renderer;

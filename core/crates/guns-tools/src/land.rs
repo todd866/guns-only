@@ -3,6 +3,8 @@
 //! `guns land NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws every scene whose name contains NAME, or
 //! all of them. `guns land cost -` times each scene, which means something only on a graphics card.
 
+use std::path::{Path, PathBuf};
+
 use guns_core::{Frame, Quat, V3, units::deg, v3};
 use guns_render::land::{LandFiles, Season, VILLAGE};
 use guns_render::{Camera, Light, Quality, Scene, Seat, TimeOfDay};
@@ -108,10 +110,13 @@ fn scene<'a>(view: &View, camera: Camera, frame: &'a Frame) -> Scene<'a> {
     Scene { seat: Seat::Outside, frame, camera, light: view.time.light(), weather: view.time.sky().weather(1), time: 100.0, exposure: 1.0 }
 }
 
-/// Bring in the land from core/assets.
-pub fn load_land(stage: &mut Stage) {
-    let assets = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
-    let read = |file: &str| std::fs::read(format!("{assets}/{file}")).unwrap_or_else(|e| panic!("{file}: {e}"));
+/// core/assets, where this program was built.
+pub fn assets() -> PathBuf {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into()
+}
+
+pub fn load_land(stage: &mut Stage, assets: &Path) {
+    let read = |file: &str| std::fs::read(assets.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
     let start = std::time::Instant::now();
     stage.load_land(&LandFiles { world: &read("world/world.gwp"), scenery: &read("scenery/scenery.gws") }).unwrap_or_else(|e| panic!("{e}"));
     println!("land loaded in {:.1} s on {}", start.elapsed().as_secs_f64(), stage.device_name());
@@ -126,7 +131,7 @@ pub fn run(args: &[String]) {
     let size = rest.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let detail = rest.get(1).map_or(1, |d| d.parse().unwrap());
     let mut stage = Stage::open(size, Quality { scale: rest.get(2).map_or(1.0, |s| s.parse().unwrap()), detail, ..Quality::MAC });
-    load_land(&mut stage);
+    load_land(&mut stage, &assets());
     if name == "cost" {
         return cost(&mut stage);
     }
