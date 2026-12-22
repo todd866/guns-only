@@ -96,6 +96,9 @@ pub struct Rendezvous {
     /// Compass headings in degrees: the player's way in, and the way everybody goes.
     pub way_in: f64,
     pub heading: f64,
+    /// The player has a turn to make when they go. He comes out of it among them if the places of the others are
+    /// counted from here: to the right of the place and further on, metres.
+    pub among: [f64; 2],
     pub others: &'static [Group],
 }
 
@@ -158,14 +161,14 @@ const fn heavy(kind: JetKind, many: u32, right: f64, high: f64, ahead: f64, spee
 /// itself wherever its turn crosses another's. The first two are quicker than the rest and a little behind,
 /// so that as everybody goes they come past overhead.
 const EVERYONE: [Group; 24] = [
-    four(120.0, 100.0, -330.0, 43.0, 236.0),
-    four(-190.0, 130.0, -470.0, 43.0, 240.0),
-    four(330.0, 110.0, 330.0, 40.0, 211.0),
-    four(-300.0, 170.0, 420.0, 41.0, 212.0),
-    four(170.0, 230.0, 640.0, 42.0, 214.0),
-    four(-620.0, -110.0, 760.0, 40.0, 211.0),
-    four(820.0, 140.0, 1_050.0, 43.0, 215.0),
-    four(-140.0, -210.0, 1_250.0, 39.0, 210.0),
+    four(70.0, 100.0, -170.0, 43.0, 236.0),
+    four(-120.0, 130.0, -290.0, 43.0, 240.0),
+    four(190.0, 95.0, 260.0, 40.0, 211.0),
+    four(-170.0, 120.0, 340.0, 41.0, 212.0),
+    four(120.0, 190.0, 480.0, 42.0, 214.0),
+    four(-420.0, -95.0, 560.0, 40.0, 211.0),
+    four(480.0, 140.0, 700.0, 43.0, 215.0),
+    four(180.0, -140.0, 800.0, 39.0, 210.0),
     four(1_350.0, -90.0, 1_600.0, 41.0, 213.0),
     four(-1_250.0, 280.0, 1_500.0, 42.0, 214.0),
     four(120.0, 400.0, 1_900.0, 44.0, 216.0),
@@ -219,7 +222,7 @@ pub const MISSIONS: [Mission; 2] = [Mission {
     title: "THE PUSH",
     craft: Craft::Raptor,
     map: &maps::ALASKA,
-    start: Start { at: [-20_450.0, 21_638.0], height: 6_100.0, heading: 342.0, knots: 300.0, damp: 0.6 },
+    start: Start { at: [1_500.0, 52_000.0], height: 6_100.0, heading: 269.3, knots: 325.0, damp: 0.6 },
     task: Task::Push(Rendezvous {
         name: "THE LAKE",
         over: LAKE,
@@ -227,11 +230,13 @@ pub const MISSIONS: [Mission; 2] = [Mission {
         wait: 210.0,
         watch_error: 0.0,
         height: 6_100.0,
-        way_in: 342.0,
+        way_in: 270.0,
         heading: 350.0,
+        among: [-1_250.0, -490.0],
         others: &EVERYONE,
     }),
-    medals: [[40.0, 60.0, 80.0, 97.0]; 2],
+    // Doing as one is told is about 85, and silver. Gold is for having seen it coming.
+    medals: [[40.0, 65.0, 90.0, 97.0]; 2],
     company: &[],
 }];
 

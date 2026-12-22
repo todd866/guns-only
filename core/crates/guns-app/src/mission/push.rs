@@ -27,10 +27,14 @@ const OTHERS: u32 = 10;
 
 /// Their places beside him: his leader on the right, close enough to see him look across.
 const BESIDE: [Place; 3] =
-    [Place { right: 26.0, up: -1.5, ahead: -22.0 }, Place { right: -26.0, up: -1.5, ahead: -22.0 }, Place { right: 52.0, up: -3.0, ahead: -44.0 }];
+    [Place { right: 20.0, up: -1.2, ahead: -10.0 }, Place { right: -20.0, up: -1.2, ahead: -10.0 }, Place { right: 40.0, up: -2.4, ahead: -20.0 }];
 
 /// Bank of a turn made by somebody with two controls, degrees, and what the throttle spans, knots.
 const LEAN: f64 = 52.0;
+/// And of the turn that the flight makes as everybody goes.
+const HARD: f64 = 70.0;
+/// Lever of a leader in a hurry: lit, with something in hand for those who have to stay with him.
+const LEADING: f64 = 1.14;
 const PACE: (f64, f64) = (240.0, 390.0);
 /// How fast a held key moves the speed, knots a second.
 const QUICKER: f64 = 14.0;
@@ -48,8 +52,8 @@ const DECIDE: f64 = 17.0;
 const HIDDEN: f64 = 12.4;
 const PLACED: f64 = 11.4;
 /// How long everybody looks at it, and when it is over.
-const LOOK: f64 = 6.5;
-const OVER: f64 = 9.0;
+const LOOK: f64 = 7.5;
+const OVER: f64 = 10.5;
 
 /// Seconds between points on a trail, how many it has, and where behind the aircraft it begins.
 const APART: f64 = 0.8;
@@ -367,7 +371,7 @@ impl Push {
                 b.speech.say(words.say(moment, &[]));
             }
         }
-        if !t.moved && (0.0..DECIDE - 1.0).contains(&left) && error.abs() > NEAR_ENOUGH * 1.6 && self.lead == Lead::Players {
+        if !t.moved && (4.0..12.0).contains(&left) && aside < deg(30.0) && error.abs() > NEAR_ENOUGH * 1.6 && self.lead == Lead::Players {
             t.moved = true;
             b.speech.cut_in(words.say("push.moved", &[]));
         }
@@ -429,14 +433,24 @@ impl Push {
         if self.lead == Lead::Taken {
             // Not a turn anybody would call gentle.
             let aside = wrap_pi((self.place - jet.pos).heading() - jet.vel.heading());
-            return Intent::Lean(Lean { right: if aside > 0.0 { 1.0 } else { -1.0 }, pull: 0.55, power: 1.0, speed: self.pace * KT });
+            return Intent::Lean(Lean { right: (4.0 * aside).clamp(-1.0, 1.0), pull: 0.55 * (4.0 * aside.abs()).min(1.0), power: 1.0, speed: self.pace * KT });
         }
         if self.is_moment() {
-            let stick = level(toward(deg(self.meeting.heading), 30.0), self.pace);
-            return Intent::Stick(Stick { power: Power::Lever(if self.left() < 0.25 { guns_flight::f22::LEVER_MAX } else { 0.8 }), ..stick });
+            // Steady until the word, and then round with everybody, as hard as it takes to be one of them.
+            if self.left() > 0.0 {
+                return Intent::Stick(level(0.0, self.pace));
+            }
+            let bank = toward(deg(self.meeting.heading), HARD);
+            let up = cos(jet.lift_bank()).max(0.2);
+            let climb = ((height - jet.pos.y) / 900.0).clamp(-0.05, 0.05) - jet.vel.elevation();
+            let g = ((1.0 + climb * jet.tas() / G0 * 0.7) / up).clamp(0.5, 5.0);
+            return Intent::Stick(Stick { g: Some(g), roll: crate::safety::roll_to(jet, bank), power: Power::Lever(LEADING), ..Default::default() });
         }
         if self.lead == Lead::Given {
-            return Intent::Stick(level(toward((self.place - jet.pos).heading(), 30.0), self.pace));
+            // Close to it, the way to it swings round, and there is nothing left to put right.
+            let to = self.place - jet.pos;
+            let way = if to.flat().length() < 1_500.0 { deg(self.meeting.way_in) } else { to.heading() };
+            return Intent::Stick(level(toward(way, 30.0), self.pace));
         }
         if !helped {
             return intent;
@@ -492,11 +506,14 @@ impl Push {
             return usual;
         }
         let since = (-self.left()).max(0.0);
-        let level = Quat::from_heading_pitch_bank(jet.vel.heading() + deg(4.0), deg(7.0), 0.0);
+        // Round to the way everybody goes, sooner than the jet can, so that it is seen turning in among them.
+        let (from, to) = (jet.vel.heading(), deg(self.meeting.heading));
+        let heading = from + wrap_pi(to - from) * smoothstep(since, 0.0, 2.6);
+        let level = Quat::from_heading_pitch_bank(heading + deg(4.0) * t, deg(7.0), 0.0);
         let shake = f64::from(self.rumble()) * 0.0022;
         let shaken = level * Quat::from_heading_pitch_bank(shake * sin(since * 61.0), shake * sin(since * 83.0 + 1.0), 0.0);
-        let eye = jet.pos + level.rotate(v3(-9.0, -5.5, -46.0 - 2.2 * since.min(5.0)));
-        Camera { eye: usual.eye.lerp(eye, t), att: usual.att.nlerp(shaken, t), fov_y: lerp(usual.fov_y, deg(66.0), t), near: usual.near }
+        let eye = jet.pos + level.rotate(v3(-6.0, -4.5, -36.0 - 1.0 * since.min(5.0)));
+        Camera { eye: usual.eye.lerp(eye, t), att: usual.att.nlerp(shaken, t), fov_y: lerp(usual.fov_y, deg(62.0), t), near: usual.near }
     }
 
     pub fn trails(&self) -> impl Iterator<Item = TrailPoint> {
@@ -535,7 +552,7 @@ fn seat(k: u32, heavy: bool) -> V3 {
 fn waiting(group: &Group, number: usize, place: V3, meeting: &Rendezvous, id: &mut u32) -> Vec<Waiting> {
     let north = deg(meeting.heading);
     let (ahead, right) = (V3::from_heading(north, 0.0), V3::UP.cross(V3::from_heading(north, 0.0)));
-    let first = v3(place.x, meeting.height, place.z) + right * group.right + ahead * group.ahead + V3::UP * group.high;
+    let first = v3(place.x, meeting.height, place.z) + right * (group.right + meeting.among[0]) + ahead * (group.ahead + meeting.among[1]) + V3::UP * group.high;
     let radius = group.speed * group.speed / (G0 * tan(deg(group.bank)));
     let middle = first + right * radius;
     (0..group.many)

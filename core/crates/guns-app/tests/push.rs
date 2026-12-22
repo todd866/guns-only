@@ -62,13 +62,18 @@ fn every_kind_of_player_is_over_the_lake_as_everybody_goes() {
                     said.push(line.text);
                 }
             });
+            for id in 2..5 {
+                let f = app.frame();
+                let him = f.others.iter().find(|o| o.id.0 == id).unwrap();
+                println!("   {id}: {:.0} m away at the end, going {:.0} m/s to {:.0}", (him.pos - f.player.pos).length(), him.vel.length(), f.player.vel.length());
+            }
             let r = app.record().unwrap();
             println!("{device:?} {skill:?}: {:.0} medal {} late {:.1} {:?}, {over:.0} m from it; nearest other {nearest:.0} m\n     {said:?}", r.score, r.medal, r.late.unwrap(), r.notes);
             assert!(done);
             assert!(over < 1_500.0, "{over}");
             assert!(r.late.unwrap().abs() < 4.0);
-            let wanted = if matches!(skill, Skill::Expert | Skill::Perfect) { 3 } else { 1 };
-            assert!(r.medal >= wanted);
+            let wanted = if matches!(skill, Skill::Expert | Skill::Perfect) { 3 } else { 2 };
+            assert!(r.medal >= wanted && (wanted == 3 || r.medal < 3), "{device:?} {skill:?}");
             assert!(nearest > 60.0, "{nearest}");
         }
     }

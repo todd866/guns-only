@@ -66,6 +66,11 @@ impl Sound {
         self.heard.gear_moving = if locked(self.leg) { 0.0 } else { 1.0 };
     }
 
+    /// Shaken by something other than the way it flies, 0..1. After [`Sound::listen`].
+    pub fn shake(&mut self, much: f32) {
+        self.heard.buffet = self.heard.buffet.max(much);
+    }
+
     /// Before every picture, paused or not. `ear` is where the picture is taken from when that is outside.
     pub fn listen(&mut self, seconds: f64, frame: &Frame, jet: &Jet, ear: Option<V3>, playing: bool, settings: &Settings) {
         let player = &frame.player;

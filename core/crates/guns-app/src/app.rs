@@ -686,6 +686,7 @@ impl App {
     fn listen(&mut self, playing: bool) {
         let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
         self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings);
+        self.sound.shake(0.7 * self.run.as_ref().map_or(0.0, |r| r.rumble()));
     }
 
     /// Hide the picture, for [`App::land_arrives`]. True once nothing can be seen.

@@ -179,6 +179,7 @@ impl Photographs {
     fn guide(&mut self, b: &mut Base, jet: &JetFrame, career: &mut Career) {
         let (soon, _) = self.meeting(jet);
         let word = self.ask().word();
+        let side = if (self.person.eye - jet.pos).dot(V3::UP.cross(jet.vel)) > 0.0 { "right" } else { "left" };
         if !self.told.ask && b.age > 0.4 {
             self.told.ask = true;
             if self.pass == 0 {
@@ -188,12 +189,12 @@ impl Photographs {
         }
         if !self.told.call && (0.0..CALL).contains(&soon) && self.away(jet) < 1_300.0 {
             self.told.call = true;
-            b.speech.cut_in(career.words.say(&format!("do.{word}"), &[]));
+            b.speech.cut_in(career.words.say(&format!("do.{word}"), &[side]));
         }
         let above = jet.pos.y > self.person.eye.y + 60.0;
         if !self.told.low && (CALL + 1.5..9.0).contains(&soon) && (above || self.pass == 0 && b.speech.is_quiet()) {
             self.told.low = true;
-            b.speech.cut_in(career.words.say(if above { "do.higher" } else { "do.low" }, &[]));
+            b.speech.cut_in(career.words.say(if above { "do.higher" } else { "do.low" }, &[side]));
         }
         if !self.told.lost && b.age > 12.0 && self.person.nearest > 2_500.0 && soon < 0.0 {
             self.told.lost = true;

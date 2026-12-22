@@ -296,9 +296,9 @@ fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
     p.frames(5, keyboard(0));
     press(&mut p, key::ESCAPE);
     (0..2).for_each(|_| press(&mut p, key::DOWN));
-    // Something else to fly, and of those the fifth: straight in.
+    // Something else to fly, and of those the sixth: straight in.
     press(&mut p, key::ENTER);
-    (0..4).for_each(|_| press(&mut p, key::DOWN));
+    (0..5).for_each(|_| press(&mut p, key::DOWN));
     press(&mut p, key::ENTER);
     assert!(p.app.page() == Page::Flying && p.app.frame().approach.active);
 
@@ -331,7 +331,7 @@ fn enter_does_nothing_in_the_air_and_the_menu_goes_back_to_free_flight() {
     let before = p.app.frame().player.pos;
     p.press(button::A);
     assert!((p.app.frame().player.pos - before).length() < 100.0);
-    for (down, active) in [(4, true), (1, false)] {
+    for (down, active) in [(5, true), (2, false)] {
         p.press(button::MENU);
         (0..2).for_each(|_| p.press(button::DOWN));
         p.press(button::A);

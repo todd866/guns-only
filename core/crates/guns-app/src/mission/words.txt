@@ -24,6 +24,8 @@
 # What is known about a push, at its end:
 #   alone, told, moved, led  on time by himself, after being told, somebody else was moved, his leader did it
 # "{watch}" is the time by the player's own watch.
+# Where she is from the jet, when she says what to do:
+#   left, right
 # And at the end of a mission:
 #   top, gold, silver, bronze   the medal
 
@@ -91,9 +93,11 @@ once | On the ridge by eight. Flask, stool, spare flask. No pressure.
 
 # ---- One thing to do at a time. Said by a person, never by the game. ----
 [do.low] DOT
- | Down in the valley. I'm above you, on the right.
+right | Down in the valley. I'm above you, on the right.
+left | Down in the valley. I'm above you, on the left.
 [do.top] DOT
- | Bank right. Now.
+right | Bank right. Now.
+left | Bank left. Now.
 [do.burner] DOT
  | Burner. Now. And bank.
 [do.look] DOT
