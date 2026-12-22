@@ -305,7 +305,7 @@ impl School {
         let remote = Device::from_u32(raw.device) == Device::Remote;
         // Here a thumb on the remote is a stick, not a ring: up is still up.
         let (doing, mut orders) = if !easy && !remote {
-            if !self.landing.as_ref().is_some_and(Landing::speeds) {
+            if !self.landing.as_ref().is_some_and(Landing::lever) {
                 // Until it is theirs the lever goes where the jet has it.
                 hands.leave_lever(frame.player.throttle);
             }
