@@ -230,6 +230,11 @@ impl Clouds {
         [self.sized.settled[0].views(), self.sized.settled[1].views()]
     }
 
+    /// The next picture has nothing to do with the last.
+    pub fn cut(&mut self) {
+        self.last = None;
+    }
+
     /// Bring the field up to date and say how the clouds have moved. Returns which settled layer this
     /// picture is about to fill.
     pub fn prepare(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, frame: &FrameUniforms, scene: &Scene<'_>) -> usize {

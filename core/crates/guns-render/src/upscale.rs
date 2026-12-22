@@ -120,6 +120,11 @@ impl Upscaling {
         self.last = None;
     }
 
+    /// The next picture has nothing to do with the last.
+    pub fn cut(&mut self) {
+        self.last = None;
+    }
+
     /// Shift this picture, and remember what it will take to follow it from the one before.
     pub fn prepare(&mut self, gpu: &Gpu, u: &mut FrameUniforms, scene: &Scene<'_>) {
         self.count = self.count.wrapping_add(1);

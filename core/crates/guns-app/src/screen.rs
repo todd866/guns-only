@@ -77,6 +77,9 @@ impl Screen {
         let start = Instant::now();
         let feedback = app.advance(shown_at, input);
         let think = milliseconds(start);
+        if app.take_cut() {
+            self.renderer.cut();
+        }
         let (outcome, wait, draw) = self.draw(app, size);
         if outcome == Outcome::Shown {
             let gap = self.last.map_or(0.0, |last| shown_at - last);

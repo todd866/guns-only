@@ -68,6 +68,20 @@ fn untouched_it_flies_itself() {
 }
 
 #[test]
+fn a_new_camera_or_a_new_flight_is_a_cut_and_pausing_is_not() {
+    let mut p = Player::new(b"");
+    assert!(p.app.take_cut());
+    p.frames(10, pad());
+    p.press(button::MENU);
+    p.press(button::MENU);
+    assert!(!p.app.take_cut(), "nothing jumped");
+    p.press(button::R3);
+    assert!(p.app.take_cut() && !p.app.take_cut());
+    p.frames(1, DeviceInput { device: Device::Keyboard as u32, keys_pressed: key::R, keys: key::R, ..Default::default() });
+    assert!(p.app.take_cut());
+}
+
+#[test]
 fn losing_the_controller_in_the_air_pauses() {
     let mut p = Player::new(b"");
     p.frames(2, pad());

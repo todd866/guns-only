@@ -50,6 +50,8 @@ pub struct App {
     /// Blended to the moment of the picture.
     shown: Frame,
     chase: Chase,
+    /// The camera has jumped since the last picture was drawn.
+    cut: bool,
     seconds: f64,
 
     device: Device,
@@ -80,10 +82,11 @@ impl App {
             shown: now.clone(),
             now,
             chase: Chase::default(),
+            cut: true,
             seconds: 0.0,
             device: Device::None,
             card: None,
-            note: Some(("CONTROLS ARE IN THE PAUSE MENU", 6.0)),
+            note: Some(("CONTROLS ARE IN THE PAUSE MENU", 3.5)),
             timing: Timing::default(),
             machine: String::new(),
         }
@@ -220,6 +223,8 @@ impl App {
 
     fn go(&mut self, page: Page, raw: &DeviceInput) {
         log::info!("{page:?}");
+        // The title is seen from outside, and every other page from where the player left the camera.
+        self.cut |= (page == Page::Title) != (self.menu.page == Page::Title);
         self.menu = Menu { page, item: 0 };
         self.gate.close(raw);
         self.reader = Reader::default();
@@ -249,6 +254,7 @@ impl App {
         self.shown = self.now.clone();
         self.hands = Hands::default();
         self.chase = Chase::default();
+        self.cut = true;
     }
 
     fn change_view(&mut self) {
@@ -257,6 +263,7 @@ impl App {
             View::Chase => View::Cockpit,
         };
         self.unsaved = true;
+        self.cut = true;
     }
 
     fn change_handling(&mut self) {
@@ -307,6 +314,11 @@ impl App {
             Page::Title => showing(&self.shown.player, self.seconds),
             _ => camera(self.settings.view, &self.shown.player, &self.chase, self.hands.look),
         }
+    }
+
+    /// Whether the picture about to be drawn is a cut from the last, once.
+    pub fn take_cut(&mut self) -> bool {
+        std::mem::take(&mut self.cut)
     }
 
     pub fn scene(&self) -> Scene<'_> {

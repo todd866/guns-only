@@ -201,6 +201,15 @@ impl Renderer {
         }
     }
 
+    /// Say that the next picture is a cut: another camera, or another flight. Nothing carried over from
+    /// the last one is used in it. Long gaps and long jumps are noticed without being told.
+    pub fn cut(&mut self) {
+        self.clouds.cut();
+        if let Some(up) = &mut self.upscaling {
+            up.cut();
+        }
+    }
+
     /// Draw one picture into `output`, which must have the display size and format given earlier.
     /// A scaler outside this crate has no chance to run: see [`Renderer::draw_scene`].
     pub fn draw(&mut self, scene: &Scene<'_>, output: &wgpu::TextureView) {

@@ -45,7 +45,7 @@ pub fn fly(args: &[String]) {
     let assets = Assets::read(folder_of_files.as_ref()).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
     println!("loaded in {:.1} s on {}", started.elapsed().as_secs_f64(), stage.device_name());
-    let mut app = App::new(Box::new(ground), b"timing on", true);
+    let mut app = App::new(Box::new(ground), b"", true);
     app.set_machine(&stage.device_name());
     let mut left = PICTURES.iter().peekable();
     for i in 0.. {
