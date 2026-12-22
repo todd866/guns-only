@@ -209,5 +209,15 @@ export async function flyWithAThumb(browser, address, out, watch) {
   const { graphics, most, program } = await page.evaluate(() => ({ ...window.held, program: window.held.program?.buffer.byteLength ?? 0 }));
   const mb = n => `${(n / 1e6).toFixed(0)} MB`;
   console.log(`phone: ${mb(graphics)} for the graphics card, ${mb(most)} at most, and ${mb(program)} for the program`);
+  await page.close();
+
+  // A visit that died while it took memory leaves its mark, and the next one asks for less.
+  const again = await context.newPage();
+  const next = watch(again);
+  await again.addInitScript(() => localStorage.setItem("guns-only-short", JSON.stringify({ deaths: 1, marked: true, at: Date.now() })));
+  await again.goto(`${address}/`);
+  await next.heard("this one does without the land", 400);
+  await next.heard("everything is here", 60);
+  assert.equal(await again.evaluate(() => JSON.parse(localStorage.getItem("guns-only-short")).deaths), 2);
   await context.close();
 }
