@@ -2,8 +2,9 @@ import start, { Game } from "./guns.js";
 import { Controls } from "./controls.js";
 import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
+import { Sound } from "./sound.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4;
+const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8;
 const SETTINGS = "guns-only-flight";
 
 const canvas = document.getElementById("game");
@@ -120,8 +121,9 @@ async function main() {
   game.rehearse();
 
   const controls = new Controls(window);
+  const sound = new Sound(load(["sound"]).then(f => f.sound));
   canvas.focus();
-  const rest = () => { controls.release(); game.pause(); };
+  const rest = () => { controls.release(); game.pause(); sound.rest(game.heard()); };
   // The demo is flown by nobody, so nobody has to be watching.
   if (!here.has("demo")) {
     addEventListener("blur", rest);
@@ -147,6 +149,7 @@ async function main() {
     const { width, height } = fit();
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
     const c = controls.read();
+    if (c.pressed) sound.wake();
     let state;
     try {
       state = game.frame(now / 1000, width, height, c.device, c.buttons, c.pressed, c.keys, c.keysPressed, c.axes, c.pads);
@@ -157,6 +160,7 @@ async function main() {
     if (state & LOST) return stop("The graphics card went away. Reload the page to fly again.");
     if (state & CLASSIC) return location.assign("/classic.html");
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
+    sound.tell(game.heard(), !!(state & QUIET));
     const settings = game.unsaved();
     if (settings) remembered.write(settings);
     if (!shown) {

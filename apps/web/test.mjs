@@ -3,7 +3,7 @@
 //   node test.mjs SITE OUT_FOLDER
 //
 // SITE is what build.sh made. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
-// real graphics card.
+// real graphics card. Sound is measured and never played.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
@@ -42,7 +42,7 @@ const browser = await chromium.launch({
   headless: true,
   // With fewer of these a machine without a graphics card loses the device as soon as a canvas is shown,
   // even for the smallest of pages.
-  args: ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--use-vulkan=swiftshader", "--use-angle=swiftshader",
+  args: ["--mute-audio", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--use-vulkan=swiftshader", "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader", "--enable-features=Vulkan", "--ignore-gpu-blocklist"],
 });
 try {
@@ -52,6 +52,36 @@ try {
   await without.goto(`${address}/`);
   await without.getByText("which this browser does not have").waitFor();
   assert.equal(await without.getByRole("link", { name: "The classic game" }).getAttribute("href"), "/classic.html");
+
+  // The synthesiser on a real audio thread, faster than life: two seconds of cruise, then a pause.
+  const sound = await without.evaluate(async () => {
+    const code = document.querySelector("script[type=module][src]").src;
+    const [{ fetchFile }, { FILES }] = await Promise.all(["files.js", "manifest.js"].map(f => import(new URL(f, code))));
+    const program = await fetchFile(new URL("../", code), FILES.sound);
+    const seconds = 20;
+    const context = new OfflineAudioContext(2, seconds * 48000, 48000);
+    await context.audioWorklet.addModule(new URL("worklet.js", code));
+    const node = new AudioWorkletNode(context, "jet", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { program } });
+    let broke = false;
+    node.onprocessorerror = () => { broke = true; };
+    node.connect(context.destination);
+    // In the order of `Heard` in guns-audio.
+    const cruise = new Float32Array(31);
+    Object.assign(cruise, { 1: 1, 2: 1, 5: 0.6, 7: 26000, 8: 0.62, 9: 2, 17: 1 });
+    const say = heard => { node.port.postMessage(heard); return new Promise(later => setTimeout(later, 200)); };
+    context.suspend(0).then(() => say(cruise)).then(() => context.resume());
+    context.suspend(2).then(() => say(Object.assign(cruise.slice(), { 1: 0 }))).then(() => context.resume());
+    const began = performance.now();
+    const made = await context.startRendering();
+    const cost = (performance.now() - began - 400) / seconds;
+    const loud = (from, to) => Math.max(...[0, 1].map(side => {
+      const part = made.getChannelData(side).subarray(from * 48000, to * 48000);
+      return Math.sqrt(part.reduce((sum, x) => sum + x * x, 0) / part.length);
+    }));
+    return { broke, cruise: loud(1, 2), paused: loud(3, seconds), cost, bytes: FILES.sound.bytes };
+  });
+  console.log(`page: sound ${JSON.stringify(sound)}`);
+  assert(!sound.broke && sound.cruise > 0.01 && sound.cruise < 0.3 && sound.paused === 0, "the synthesiser in the browser");
   await without.close();
 
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
@@ -68,6 +98,17 @@ try {
     assert.fail(`never heard "${text}"`);
   };
 
+  // Listens in where the sound leaves for the speakers.
+  await page.addInitScript(() => {
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (to, ...rest) {
+      if (this instanceof AudioWorkletNode) {
+        window.ear = new AnalyserNode(this.context, { fftSize: 32768 });
+        connect.call(this, window.ear);
+      }
+      return connect.call(this, to, ...rest);
+    };
+  });
   sent = 0;
   await page.goto(`${address}/?demo`);
   await heard("page: flying", 240);
@@ -76,7 +117,17 @@ try {
   await heard("the land has arrived", 600);
   await heard("everything is here", 600);
   const all = sent;
+  assert(!lines.some(l => l.includes("page: sound at")), "nothing plays before anybody has pressed anything");
+  await page.keyboard.press("KeyI");
+  await heard("page: sound at", 60);
   await page.waitForTimeout(6000);
+  const level = await page.evaluate(() => {
+    const samples = new Float32Array(window.ear.fftSize);
+    window.ear.getFloatTimeDomainData(samples);
+    return [window.ear.context.state, Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length)];
+  });
+  console.log(`page: sound is ${level}`);
+  assert(level[0] === "running" && level[1] > 0.002, "the flight is heard");
   await page.screenshot({ path: join(out, "2-later.png") });
   assert(!bad.length, bad.join("\n"));
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all`);

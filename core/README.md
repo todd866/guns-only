@@ -10,8 +10,10 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
 | `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
+| `guns-audio` | The sound: a synthesiser with no recordings, and measures to judge it without hearing it |
 | `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
 | `guns-web` | The same for a browser page; the page itself is in `../apps/web`, and `build.sh` there makes it |
+| `guns-worklet` | The synthesiser alone, for a browser's audio thread |
 | `guns-metalfx` | Enlarges the scene with MetalFX on a Mac, and does nothing elsewhere |
 | `guns-tools` | Pictures, film and playtests with no display |
 
@@ -91,6 +93,23 @@ For another scaler, with `Quality { upscaler: true, scale, .. }` call `draw_scen
 (for MetalFX: depth is reversed, motion is in scene pixels toward the picture before), then call
 `finish`. `draw` still works, and stretches the picture plainly. Flames, lamps and glass have the
 motion of what is behind them.
+
+## The sound
+
+The game puts one `Heard` on a `Board` for each picture, and `Synth::render` turns it into samples on the
+audio thread. It never allocates, locks or waits, takes any number of samples at a time, and gives the same
+samples everywhere. In a browser the same numbers go to an `AudioWorklet` that runs `guns-worklet`.
+
+- `guns-app/src/sound.rs` fills in `Heard` from the flight. To have something heard once, call
+  `app.play(Cue::GatePassed)`; `Cue` lists what there is. Simulation events of the same meaning
+  (`Touchdown`, `CrashedGround`, `GcasOn`, `NewBest`) are heard already.
+- `cockpit.rs` and `outside.rs` are the two places. In the cockpit the airflow and the cabin fans come
+  first and the engines come through the frame. No boom is heard aboard or by a camera flying alongside.
+- Tones are few and plain, as in a real headset. Keep them so.
+- A flight should come to about -24 LUFS at full volume, with peaks under -1 dB.
+
+`guns sound FOLDER` writes a standard flight, every cue and the demo to WAV files, and prints loudness,
+peaks, clicks, octave levels and what it costs. It needs no graphics card and plays nothing.
 
 ## Working without a graphics card
 

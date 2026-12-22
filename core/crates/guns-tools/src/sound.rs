@@ -60,7 +60,8 @@ fn standard(t: f64) -> (Heard, Option<Cue>) {
     let mix = |a: f32, b: f32, x: f32| a + (b - a) * x;
     let slowing = between(36.0, 48.0);
     let landed = between(58.0, 58.02);
-    let speed = mix(mix(mix(14_000.0, 34_000.0, between(6.0, 16.0)), 62_000.0, between(14.0, 24.0)), 24_000.0, between(25.0, 33.0));
+    let speed =
+        mix(mix(mix(14_000.0, 34_000.0, between(6.0, 16.0)), 62_000.0, between(14.0, 24.0)), 24_000.0, between(25.0, 33.0));
     let stopping = between(58.0, 74.0);
     let q = mix(mix(speed, 3_000.0, slowing), 0.0, stopping);
     let pull = swell(26.0, 27.0, 33.0, 34.0);

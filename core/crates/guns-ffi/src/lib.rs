@@ -97,6 +97,7 @@ pub unsafe extern "C" fn guns_frame(engine: *mut Engine, frame: *const abi::Fram
         (wanted.system_back, abi::feedback::SYSTEM_BACK),
         (wanted.keep_awake, abi::feedback::KEEP_AWAKE),
         (wanted.timing, abi::feedback::TIMING),
+        (wanted.quiet, abi::feedback::QUIET),
     ] {
         flags |= if on { flag } else { 0 };
     }

@@ -119,6 +119,7 @@ typedef struct GunsFrame {
 #define GUNS_FEEDBACK_KEEP_AWAKE (1u << 1)  // hold off the screen saver
 #define GUNS_FEEDBACK_TIMING (1u << 2)      // the timing display is up
 #define GUNS_FEEDBACK_SAVE (1u << 3)        // call guns_saved and keep what it gives
+#define GUNS_FEEDBACK_QUIET (1u << 4)       // paused: nothing to hear but the menu
 
 typedef struct GunsFeedback {
     uint32_t flags;

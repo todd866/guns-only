@@ -52,7 +52,13 @@ impl Tones {
         for note in notes(cue) {
             // With no room left there is noise enough.
             if let Some(free) = self.live.iter_mut().find(|l| l.is_none()) {
-                *free = Some(Live { note: *note, menu: of_the_menu(cue), age: -note[0], turn: Turn::default(), level: Follow::default() });
+                *free = Some(Live {
+                    note: *note,
+                    menu: of_the_menu(cue),
+                    age: -note[0],
+                    turn: Turn::default(),
+                    level: Follow::default(),
+                });
             }
         }
     }

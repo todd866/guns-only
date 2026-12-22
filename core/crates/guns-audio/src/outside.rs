@@ -105,12 +105,7 @@ impl Outside {
             }
             let crack = self.crackle.band(self.snap * (1.0 + 0.6 * hiss.white[2][i])) * crackle.at(i);
             self.snap *= dies;
-            let fans: f32 = self
-                .fans
-                .iter_mut()
-                .zip([1.0, 1.0045])
-                .map(|(t, of)| t.sine(turn * BLADES * of, rate))
-                .sum();
+            let fans: f32 = self.fans.iter_mut().zip([1.0, 1.0045]).map(|(t, of)| t.sine(turn * BLADES * of, rate)).sum();
             let middle = crack
                 + fans * fan.at(i)
                 + self.fan_air.band(hiss.white[2][i]) * fan_air.at(i)

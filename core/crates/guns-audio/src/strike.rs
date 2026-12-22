@@ -46,7 +46,15 @@ impl Strikes {
         match cue {
             // Uplocks let go, and the doors swing into the wind.
             Cue::GearUnlocked => {
-                self.add(1.0, Knock { noise: [420.0, 1.2, 0.32, 0.030], note: [120.0, 80.0, 0.20, 0.07], outside: 0.4, ..Default::default() });
+                self.add(
+                    1.0,
+                    Knock {
+                        noise: [420.0, 1.2, 0.32, 0.030],
+                        note: [120.0, 80.0, 0.20, 0.07],
+                        outside: 0.4,
+                        ..Default::default()
+                    },
+                );
                 self.add(1.0, Knock { after: 0.09, noise: [260.0, 0.9, 0.22, 0.05], outside: 0.4, ..Default::default() });
             }
             // Nose, then each side.
@@ -59,14 +67,20 @@ impl Strikes {
             Cue::Touchdown => {
                 let hard = 0.45 + 0.55 * firmness.min(2.0);
                 // Struts, then what is loose in the cockpit, then rubber spinning up, one side a moment late.
-                self.add(hard, Knock { noise: [150.0, 0.7, 0.75, 0.10], note: [72.0, 44.0, 0.55, 0.14], outside: 0.8, ..Default::default() });
+                self.add(
+                    hard,
+                    Knock { noise: [150.0, 0.7, 0.75, 0.10], note: [72.0, 44.0, 0.55, 0.14], outside: 0.8, ..Default::default() },
+                );
                 self.add(hard, Knock { after: 0.012, noise: [560.0, 1.1, 0.55, 0.085], outside: 0.5, ..Default::default() });
                 for after in [0.0, 0.055] {
                     self.add(1.0, Knock { after, noise: [1_450.0, 5.0, 0.55, 0.09], outside: 3.0, ..Default::default() });
                 }
             }
             Cue::Crash => {
-                self.add(1.0, Knock { noise: [700.0, 0.6, 1.3, 0.05], note: [90.0, 30.0, 0.8, 0.22], outside: 1.0, ..Default::default() });
+                self.add(
+                    1.0,
+                    Knock { noise: [700.0, 0.6, 1.3, 0.05], note: [90.0, 30.0, 0.8, 0.22], outside: 1.0, ..Default::default() },
+                );
                 self.add(1.0, Knock { after: 0.01, noise: [230.0, 0.6, 1.6, 0.22], outside: 1.0, ..Default::default() });
             }
             _ => {}

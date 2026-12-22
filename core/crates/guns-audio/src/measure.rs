@@ -191,7 +191,8 @@ mod tests {
 
     #[test]
     fn a_click_stands_out() {
-        let mut sound = tone(300.0, 0.3, 0.5).map(|s| s.iter().enumerate().map(|(i, x)| x * (i as f32 / 2_400.0).min(1.0)).collect());
+        let mut sound =
+            tone(300.0, 0.3, 0.5).map(|s| s.iter().enumerate().map(|(i, x)| x * (i as f32 / 2_400.0).min(1.0)).collect());
         assert!(worst_click(&sound, 48_000.0) < 4.0);
         for x in &mut sound[0][12_000..] {
             *x += 0.05;

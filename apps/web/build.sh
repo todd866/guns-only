@@ -20,16 +20,16 @@ if [ "$(wasm-bindgen --version 2>/dev/null)" != "wasm-bindgen $wanted" ]; then
     exit 1
 fi
 
-(cd "$core" && cargo build --locked --profile "$profile" --package guns-web --target wasm32-unknown-unknown)
+(cd "$core" && cargo build --locked --profile "$profile" --package guns-web --package guns-worklet --target wasm32-unknown-unknown)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 wasm-bindgen --target web --no-typescript --out-name guns --out-dir "$work/code" \
     "$core/target/wasm32-unknown-unknown/$profile/guns_web.wasm"
 
 rm -rf "${out:?}"/data "${out:?}"/code-*
-"$python" "$here/pack.py" "$core/assets" "$out" "$work/code/guns_bg.wasm"
+"$python" "$here/pack.py" "$core/assets" "$out" "$work/code/guns_bg.wasm" "$core/target/wasm32-unknown-unknown/$profile/guns_worklet.wasm"
 rm "$work/code/guns_bg.wasm"
-cp "$here"/{main,files,controls,worker}.js "$work/code/"
+cp "$here"/{main,files,controls,sound,worker,worklet}.js "$work/code/"
 { printf 'export const FILES = '; cat "$out/files.json"; } >"$work/code/manifest.js"
 rm "$out/files.json"
 

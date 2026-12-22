@@ -50,6 +50,8 @@ pub struct Feedback {
     pub keep_awake: bool,
     /// The timing display is up, and the system's own may join it.
     pub timing: bool,
+    /// Paused: nothing to hear but the menu.
+    pub quiet: bool,
     /// Heavy and light motor, 0..1.
     pub rumble: [f32; 2],
 }
@@ -410,7 +412,7 @@ impl App {
             Some(t) => [(1.0 - 2.0 * t).max(0.0) as f32; 2],
             None => [0.12 * jet.burner, shake * math::ramp(jet.g.abs(), 3.0, 8.0) as f32],
         };
-        Feedback { system_back: self.menu.page == Page::Title, keep_awake: flying, timing: self.settings.timing, rumble }
+        Feedback { system_back: self.menu.page == Page::Title, keep_awake: flying, timing: self.settings.timing, quiet: self.menu.page == Page::Paused, rumble }
     }
 
     /// Settings to keep, once after each change.

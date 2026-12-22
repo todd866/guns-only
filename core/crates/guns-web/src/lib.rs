@@ -76,6 +76,7 @@ pub struct Game {
 const FLYING: u32 = 1 << 0;
 const LOST: u32 = 1 << 1;
 const CLASSIC: u32 = 1 << 2;
+const QUIET: u32 = 1 << 3;
 
 #[wasm_bindgen]
 impl Game {
@@ -124,7 +125,7 @@ impl Game {
     }
 
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
-    /// two triggers. Returns [`FLYING`], [`LOST`] and [`CLASSIC`].
+    /// two triggers. Returns [`FLYING`], [`LOST`], [`CLASSIC`] and [`QUIET`].
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -154,7 +155,13 @@ impl Game {
             ..Default::default()
         };
         let (outcome, feedback) = self.screen.show(&mut self.app, now, (width, height), &input);
-        Ok(if feedback.keep_awake { FLYING } else { 0 } | if outcome == Outcome::Lost { LOST } else { 0 } | if self.app.wants_classic() { CLASSIC } else { 0 })
+        let bits = [
+            (feedback.keep_awake, FLYING),
+            (outcome == Outcome::Lost, LOST),
+            (self.app.wants_classic(), CLASSIC),
+            (feedback.quiet, QUIET),
+        ];
+        Ok(bits.into_iter().filter(|(on, _)| *on).map(|(_, bit)| bit).sum())
     }
 
     /// The page was hidden or lost the keyboard.
