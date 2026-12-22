@@ -1,6 +1,6 @@
 // Opens the built page in a real browser and watches it fly.
 //
-//   node test.mjs SITE OUT_FOLDER
+//   node test.mjs SITE OUT_FOLDER [desk|phone]
 //
 // SITE is what build.sh made. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
 // real graphics card. Sound is measured and never played.
@@ -9,8 +9,10 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
+import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
-const [site, out] = process.argv.slice(2).map(p => resolve(p));
+const [site, out] = process.argv.slice(2, 4).map(p => resolve(p));
+const only = process.argv[4];
 await mkdir(out, { recursive: true });
 const TYPES = { ".html": "text/html", ".js": "text/javascript" };
 
@@ -94,7 +96,15 @@ try {
   assert(!sound.broke && sound.cruise > 0.01 && sound.cruise < 0.3 && sound.paused === 0 && sound.clips === 12, "the synthesiser in the browser");
   await without.close();
 
-  const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+  if (only !== "desk") await flyWithAThumb(browser, address, out, watch);
+  if (only !== "phone") await flyTheDemo();
+} finally {
+  await browser.close();
+  server.close();
+}
+
+/** Listens to a page. Anything that goes wrong in it ends the test. */
+function watch(page) {
   const lines = [], bad = [];
   page.on("console", m => { lines.push(m.text()); console.log(m.text()); if (m.type() === "error") bad.push(m.text()); });
   page.on("pageerror", e => bad.push(String(e)));
@@ -107,23 +117,18 @@ try {
     }
     assert.fail(`never heard "${text}"`);
   };
+  return { heard, lines, well: () => assert(!bad.length, bad.join("\n")) };
+}
 
-  // Listens in where the sound leaves for the speakers.
-  await page.addInitScript(() => {
-    const connect = AudioNode.prototype.connect;
-    AudioNode.prototype.connect = function (to, ...rest) {
-      if (this instanceof AudioWorkletNode) {
-        window.ear = new AnalyserNode(this.context, { fftSize: 32768 });
-        connect.call(this, window.ear);
-      }
-      return connect.call(this, to, ...rest);
-    };
-  });
+async function flyTheDemo() {
+  const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+  const { heard, lines, well } = watch(page);
+  await page.addInitScript(listenIn);
   sent = 0;
   await page.goto(`${address}/?demo`);
   await heard("page: flying", 240);
   await page.waitForTimeout(3000);
-  await page.screenshot({ path: join(out, "1-first.png") });
+  await page.screenshot({ path: join(out, "1-first.png"), timeout: 180_000 });
   await heard("the land has arrived", 600);
   await heard("everything is here", 600);
   const all = sent;
@@ -132,18 +137,10 @@ try {
   await heard("page: sound at", 60);
   await heard("sound-flight is open", 60);
   await page.waitForTimeout(6000);
-  const level = await page.evaluate(() => {
-    const samples = new Float32Array(window.ear.fftSize);
-    window.ear.getFloatTimeDomainData(samples);
-    return [window.ear.context.state, Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length)];
-  });
+  const level = await loudness(page);
   console.log(`page: sound is ${level}`);
   assert(level[0] === "running" && level[1] > 0.002, "the flight is heard");
-  await page.screenshot({ path: join(out, "2-later.png") });
-  assert(!bad.length, bad.join("\n"));
+  await page.screenshot({ path: join(out, "2-later.png"), timeout: 180_000 });
+  well();
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all`);
-
-} finally {
-  await browser.close();
-  server.close();
 }

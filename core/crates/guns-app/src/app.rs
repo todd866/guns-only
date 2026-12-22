@@ -1,10 +1,11 @@
 //! Ties the pieces together, once for each picture.
 
-use crate::camera::{Chase, View, camera, showing};
+use crate::camera::{Chase, View, camera, no_narrower, showing};
 use crate::circuit::rotate_speed;
 use crate::clock::Clock;
 use crate::demo::Demo;
 use crate::flight::{Begin, Flight, Intent};
+use crate::glass::{self, Buttons, Glass};
 use crate::hands::{Gate, Hands, Order};
 use crate::hud::{self, Card, Shown};
 use crate::land::Land;
@@ -14,10 +15,12 @@ use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::timing::{Cost, Timing};
 use guns_audio::{Cue, Heard};
-use guns_core::{Device, DeviceInput, EventKind, Frame, V3, math};
+use guns_core::frame::Leg;
+use guns_core::{Device, DeviceInput, EventKind, Frame, V3, button, math};
 use guns_flight::{Handling, steady_wind};
 use guns_render::guns_life::{Ask, Country, Life, Sight};
 use guns_render::guns_world::maps::CANYON;
+use guns_render::overlay::HEIGHT;
 use guns_render::{Camera, Overlay, Renderer, Scene, Seat, TimeOfDay, Weather};
 
 /// The sky of every flight.
@@ -42,6 +45,11 @@ struct Veil {
     /// 0 clear .. 1 nothing can be seen.
     thick: f64,
 }
+
+/// The first thing said, except on a phone.
+const WHERE_HELP_IS: &str = "CONTROLS ARE IN THE PAUSE MENU";
+/// How long a thumb flies before it is offered a second thing to do.
+const SPEED_AFTER: f64 = 6.0;
 
 /// The jet is lifted to at least this far above land that appears under it.
 const CLEAR_OF_NEW_LAND: f64 = 200.0;
@@ -87,6 +95,12 @@ pub struct App {
     seen_at: f64,
 
     device: Device,
+    /// The phone it is on, if it is on one.
+    glass: Option<Glass>,
+    /// Width of the picture over its height.
+    shape: f64,
+    /// Seconds that a thumb on glass has flown.
+    slid: f64,
     card: Option<Card>,
     leaving: bool,
     sound: Sound,
@@ -127,13 +141,16 @@ impl App {
             seconds: 0.0,
             seen_at: 0.0,
             device: Device::None,
+            glass: None,
+            shape: 16.0 / 9.0,
+            slid: 0.0,
             card: None,
             leaving: false,
             sound: Sound::default(),
             begin: Begin::Air,
             begun: Begin::Air,
             thump: 0.0,
-            note: Some(("CONTROLS ARE IN THE PAUSE MENU", 3.5)),
+            note: Some((WHERE_HELP_IS, 3.5)),
             timing: Timing::default(),
             machine: String::new(),
         }
@@ -156,6 +173,35 @@ impl App {
     /// Name the graphics card, for the timing display.
     pub fn set_machine(&mut self, name: &str) {
         self.machine = name.to_owned();
+    }
+
+    /// It is played on glass, and this is how much there is.
+    pub fn set_glass(&mut self, glass: Option<Glass>) {
+        self.glass = glass;
+    }
+
+    /// The size of the picture, in anything.
+    pub fn set_shape(&mut self, (width, height): (u32, u32)) {
+        self.shape = f64::from(width.max(1)) / f64::from(height.max(1));
+    }
+
+    /// What the page's round buttons are for just now.
+    pub fn buttons(&self) -> Buttons {
+        if self.device != Device::Touch || self.menu.page != Page::Flying || self.flight.crashed.is_some() {
+            return Buttons::None;
+        }
+        match self.now.approach.leg {
+            _ if self.now.player.on_ground => Buttons::Power,
+            Leg::Final => Buttons::GoAround,
+            Leg::None if self.slid > SPEED_AFTER => Buttons::Speed,
+            // Round the circuit the jet holds the speed each part is flown at.
+            _ => Buttons::None,
+        }
+    }
+
+    /// Width of the picture in the overlay's units.
+    fn wide(&self) -> f32 {
+        self.shape as f32 * HEIGHT
     }
 
     pub fn page(&self) -> Page {
@@ -199,10 +245,30 @@ impl App {
         }
         self.veil.thick =
             (self.veil.thick + if self.veil.closing { step.elapsed / 0.4 } else { -step.elapsed / 0.9 }).clamp(0.0, 1.0);
-        self.note = self.note.map(|(words, left)| (words, left - step.elapsed)).filter(|(_, left)| *left > 0.0);
+        self.hint(&input, step.elapsed);
+        let waits = self.device == Device::Touch && self.slid == 0.0;
+        self.note = self
+            .note
+            .map(|(words, left)| (words, if waits { left } else { left - step.elapsed }))
+            .filter(|(_, left)| *left > 0.0);
         self.seen_at = shown_at;
         self.listen(self.menu.page != Page::Paused);
         self.feedback()
+    }
+
+    /// On glass the first words wait for a thumb, and then say what to do with it next.
+    fn hint(&mut self, input: &DeviceInput, dt: f64) {
+        if self.device == Device::Touch && self.now.approach.leg != Leg::None {
+            // There is something more useful to say.
+            self.note = self.note.filter(|(words, _)| ![WHERE_HELP_IS, glass::NEXT_HINT].contains(words));
+        }
+        if self.device != Device::Touch || self.menu.page != Page::Flying || input.touching == 0 {
+            return;
+        }
+        if self.slid == 0.0 && self.note.is_some_and(|(words, _)| words == WHERE_HELP_IS) {
+            self.note = Some((glass::NEXT_HINT, 5.0));
+        }
+        self.slid += dt;
     }
 
     /// What there is to hear now, for the synthesiser. Ask after every picture, and after [`App::suspend`].
@@ -302,9 +368,51 @@ impl App {
             Page::Flying => {
                 let (intent, orders) = self.hands.fly(input, &self.now, dt);
                 for order in orders {
-                    self.order(order, raw);
+                    // After a landing a tap on that button is another, and anywhere else the menu as always.
+                    let again = order == Order::Pause
+                        && self.device == Device::Touch
+                        && self.now.approach.grade.is_some()
+                        && self.glass.is_some_and(|g| g.lands_again(self.wide(), input));
+                    self.order(if again { Order::Again } else { order }, raw);
                 }
                 intent
+            }
+            Page::Paused
+                if self.device == Device::Touch && self.card == Some(Card::Begin) && input.pressed & button::A != 0 =>
+            {
+                match self.glass.and_then(|g| g.line_at(self.wide(), glass::PLACES.len(), input)) {
+                    Some(i) => {
+                        self.play(Cue::Choose);
+                        self.begin = glass::PLACES[i];
+                        self.restart();
+                        self.go(Page::Flying, raw);
+                    }
+                    None => {
+                        self.play(Cue::Back);
+                        self.card = None;
+                    }
+                }
+                rest
+            }
+            Page::Paused if self.device == Device::Touch && self.card.is_none() && input.pressed & button::A != 0 => {
+                let choices = self.menu.choices();
+                let on = self.glass.and_then(|g| {
+                    let i = g.line_at(self.wide(), choices.len(), input)?;
+                    Some((choices[i], g.volume(&g.lines(self.wide(), choices.len())[i], self.wide(), input)))
+                });
+                match on {
+                    Some((Choice::Sound, way)) if way != 0 => self.turn_volume(way > 0),
+                    Some((choice, _)) => {
+                        self.play(Cue::Choose);
+                        self.choose(choice, raw);
+                    }
+                    // Beside the menu is the picture behind it, and a tap there goes back to it.
+                    None => {
+                        self.play(Cue::Back);
+                        self.choose(Choice::Resume, raw);
+                    }
+                }
+                rest
             }
             Page::Paused => {
                 if input.keys_pressed & guns_core::key::R != 0 {
@@ -375,6 +483,10 @@ impl App {
             Choice::Restart => {
                 self.restart();
                 self.go(Page::Flying, raw);
+            }
+            // A finger is shown all of them, and begins where it lands.
+            Choice::Begin if self.land.runway().is_some() && self.device == Device::Touch && self.glass.is_some() => {
+                self.card = Some(Card::Begin);
             }
             Choice::Begin if self.land.runway().is_some() => {
                 self.begin = match self.begin {
@@ -540,10 +652,11 @@ impl App {
     }
 
     fn camera(&self) -> (Camera, Seat) {
-        match self.menu.page {
+        let (camera, seat) = match self.menu.page {
             Page::Title => showing(&self.shown.player, self.seconds),
             _ => self.camera_from(self.settings.view),
-        }
+        };
+        (no_narrower(camera, self.shape), seat)
     }
 
     fn camera_from(&self, view: View) -> (Camera, Seat) {
@@ -578,7 +691,10 @@ impl App {
                 settings: &self.settings,
                 device: self.device,
                 card: self.card,
-                note: self.note.map(|(words, _)| words),
+                note: self.note.map(|(words, _)| match self.device {
+                    Device::Touch if words == WHERE_HELP_IS => glass::FIRST_HINT,
+                    _ => words,
+                }),
                 crashed: self.flight.crashed,
                 fault: self.flight.fault,
                 runway: self.land.runway(),
@@ -588,6 +704,7 @@ impl App {
                 veil: self.veil.thick as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,
+                glass: self.glass,
             },
             display,
         )

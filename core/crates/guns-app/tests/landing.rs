@@ -437,3 +437,16 @@ fn a_touchdown_is_told_once_and_then_a_stop() {
     assert!((flight.jet.pos.y - FIELD - 1.98).abs() < 0.02 && flight.jet.att.up().dot(V3::UP) > 0.9999);
     assert!(flight.frame(&Field).player.on_ground);
 }
+
+#[test]
+fn there_is_a_speed_to_fly_in_the_circuit_and_none_in_ordinary_flight() {
+    let mut flight = Flight::new(Handling::Corrected);
+    flight.step(&NO_THUMB, &Field);
+    let away = flight.frame(&Field).approach;
+    assert_eq!((away.leg, away.speed), (Leg::None, 0.0));
+    for mut flight in [Flight::on_initial(Handling::Corrected, &RUNWAY), Flight::on_final(Handling::Corrected, &RUNWAY)] {
+        flight.step(&NO_THUMB, &Field);
+        let a = flight.frame(&Field).approach;
+        assert!(a.leg != Leg::None && a.speed > 60.0, "{a:?}");
+    }
+}
