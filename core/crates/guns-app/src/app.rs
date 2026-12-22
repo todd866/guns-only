@@ -414,7 +414,10 @@ impl App {
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
             if let Some(life) = &self.life {
-                self.shown.others.extend(life.taxiing(self.shown.time));
+                // They drive along the same line as anybody who starts from the ramp.
+                if self.flight.wing.friends.is_empty() {
+                    self.shown.others.extend(life.taxiing(self.shown.time));
+                }
             }
             self.chase.follow(&self.shown.player, step.elapsed);
             let glance = if self.settings.help && self.hands.look == Look::default() { wing::glance(&self.shown) } else { 0.0 };
@@ -763,7 +766,7 @@ impl App {
                 let helped = self.school.suits(&self.settings, self.device, &self.now.player);
                 let tapped = self.on_the_words(input);
                 let fitted = self.settings.comfort.for_flying(input, helped);
-                let (intent, orders) = if helped {
+                let (intent, orders) = if helped && !self.now.taxi.on {
                     self.school.fly(&mut self.hands, input, &fitted, &self.now, dt, tapped)
                 } else {
                     self.hands.fly(&fitted, &self.now, dt)
@@ -895,6 +898,7 @@ impl App {
                 self.flight.jet.gear.down = down;
                 self.say(if down { "GEAR DOWN" } else { "GEAR UP" });
             }
+            Order::Press => self.flight.press(),
             Order::Closer | Order::Looser => self.flight.wing.close_up(order == Order::Closer),
             Order::Card => self.turn_card(Card::Controls),
             Order::Timing => {
@@ -1000,7 +1004,7 @@ impl App {
 
     /// Fly something else, from its beginning.
     pub fn fly_to(&mut self, what: Go, raw: &DeviceInput) {
-        if matches!(what, Go::TakeOff | Go::Land | Go::StraightIn) && self.land.runway().is_none() {
+        if matches!(what, Go::Ramp | Go::TakeOff | Go::Land | Go::StraightIn) && self.land.runway().is_none() {
             // On a first visit to the web page the land comes after the flight has begun.
             self.go(Page::Flying, raw);
             return self.say("THE RUNWAY IS STILL ON ITS WAY");
@@ -1010,6 +1014,7 @@ impl App {
             Go::Land => Begin::Overhead,
             Go::StraightIn => Begin::StraightIn,
             Go::Follow => Begin::Join,
+            Go::Ramp => Begin::Ramp,
             Go::Photographs | Go::About | Go::First => Begin::Air,
         };
         match what {
@@ -1145,6 +1150,10 @@ impl App {
         let first = if self.begin == Begin::Air { self.school.begin(self.settings.handling, fallen, self.land.as_ref()) } else { None };
         let flight = match self.land.runway() {
             _ if first.is_some() => first.unwrap_or_else(|| Flight::new(self.settings.handling)),
+            Some(runway) if self.begin == Begin::Ramp && self.land.ways().is_some() => {
+                let ways = self.land.ways().expect("asked above");
+                Flight::on_the_ramp(self.settings.handling, &runway, &ways, self.land.as_ref(), true)
+            }
             _ if self.begin == Begin::Join => Flight::behind_a_leader(self.settings.handling),
             Some(runway) => Flight::from(self.begin, self.settings.handling, &runway),
             None => Flight::new(self.settings.handling),

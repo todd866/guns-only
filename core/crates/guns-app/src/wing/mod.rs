@@ -13,15 +13,19 @@ pub mod join;
 mod keep;
 pub(crate) mod marks;
 mod rail;
+mod roll;
 
-pub use friend::{Body, Friend, Known, Order, Spot};
+pub use friend::{Body, Friend, Ground, Known, Order, Spot, ahead_on};
 pub use join::{FINGERTIP, FOLLOW, Place, ROUTE};
 pub use rail::Rail;
+pub use roll::Roll;
 
 use crate::land::Land;
+use crate::taxi::Path;
 use guns_core::frame::{WingFrame, WingPhase};
 use guns_core::{DT, EventKind, JetFrame, JetId, V3};
 use guns_flight::Jet;
+use std::sync::Arc;
 
 /// What the jet does for a player who is to fly beside somebody, when help is on at all.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,6 +45,8 @@ pub struct Wing {
     /// Who the player is to fly with, and where beside him.
     pub with: Option<(JetId, Place)>,
     pub help: Help,
+    /// Everybody on a taxiway has been told to stand still.
+    pub hold: bool,
     facts: WingFrame,
     unseen: f64,
     overshot: bool,
@@ -103,14 +109,23 @@ impl Wing {
         self.with.and_then(|(id, _)| self.friend(id))
     }
 
+    /// Where everybody is who is on a line on the ground.
+    pub fn rolling(&self) -> Vec<(Arc<Path>, f64, f64)> {
+        let on_a_line = |f: &Friend| match &f.body {
+            Body::Roll(r) => Some((r.path.clone(), r.along, r.speed)),
+            _ => None,
+        };
+        self.friends.iter().filter_map(on_a_line).collect()
+    }
+
     /// One tick for all of them. Returns what happened between the player and his leader.
-    pub fn step(&mut self, player: &Jet, player_flies: bool, land: &dyn Land) -> Option<EventKind> {
+    pub fn step(&mut self, player: &Jet, player_flies: bool, ground: Ground, land: &dyn Land) -> Option<EventKind> {
         // Those who fly on somebody need where he was at the start of the tick, whatever the order in the list.
         let me = Spot::of(player);
         let known: Vec<Known> = [Known::player(me)].into_iter().chain(self.friends.iter().map(Friend::known)).collect();
         for f in &mut self.friends {
-            f.step(&known, &me, land);
-            if player_flies {
+            f.step(&known, &me, &ground, land);
+            if player_flies && !matches!(f.body, Body::Roll(_)) {
                 keep::clear(f, &me);
             }
         }

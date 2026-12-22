@@ -64,6 +64,8 @@ pub enum Go {
     About,
     /// Behind somebody who flies to be caught.
     Follow,
+    /// From cold on the ramp: start, taxi out behind a leader, and follow him up.
+    Ramp,
     TakeOff,
     Land,
     StraightIn,
@@ -71,7 +73,7 @@ pub enum Go {
 }
 
 impl Go {
-    pub const ALL: [Go; 7] = [Go::Photographs, Go::About, Go::TakeOff, Go::Land, Go::StraightIn, Go::Follow, Go::First];
+    pub const ALL: [Go; 8] = [Go::Photographs, Go::About, Go::TakeOff, Go::Land, Go::StraightIn, Go::Follow, Go::Ramp, Go::First];
 
     /// `learner` has yet to land without help.
     pub fn name(self, learner: bool) -> &'static str {
@@ -79,6 +81,7 @@ impl Go {
             Go::Photographs => "PHOTOGRAPHS FOR DOT",
             Go::About => "FLY ABOUT",
             Go::Follow => "FOLLOW A FRIEND",
+            Go::Ramp => "FROM THE RAMP",
             Go::TakeOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
             Go::Land => "THE OVERHEAD AND LAND",

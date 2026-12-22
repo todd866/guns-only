@@ -1,8 +1,10 @@
 //! The ground as the flight sees it.
 
 use crate::runway::Runway;
+use crate::taxi::{Path, Ways};
 use guns_core::units::{FT, deg};
 use guns_render::guns_world::runway as home;
+use std::sync::{Arc, OnceLock};
 
 /// Whatever lies below: heights in metres above sea level, at a place given east and north.
 pub trait Land {
@@ -15,6 +17,10 @@ pub trait Land {
     }
     /// Where to land, if there is anywhere.
     fn runway(&self) -> Option<Runway> {
+        None
+    }
+    /// How to drive from the ramp to the runway and back.
+    fn ways(&self) -> Option<Ways> {
         None
     }
 }
@@ -47,6 +53,31 @@ impl Land for std::sync::Arc<guns_render::guns_world::Ground> {
             break_left: true,
             circuit: 1_500.0 * FT,
         })
+    }
+    fn ways(&self) -> Option<Ways> {
+        static WAYS: OnceLock<Ways> = OnceLock::new();
+        let runway = self.runway()?;
+        Some(WAYS.get_or_init(|| home_ways(&runway)).clone())
+    }
+}
+
+/// The yellow lines of the first airfield, which pavement.wgsl paints: a taxiway beside the runway, 120 m to
+/// the right of it, with a way across at each end, and the ramp half way along.
+fn home_ways(runway: &Runway) -> Ways {
+    let line = |places: &[(f64, f64)], on_runway: f64| {
+        let corners: Vec<[f64; 2]> = places
+            .iter()
+            .map(|(along, right)| {
+                let p = runway.point(*along, *right);
+                [p.x, p.z]
+            })
+            .collect();
+        Arc::new(Path::new(&corners, on_runway))
+    };
+    let far = runway.length - 12.0;
+    Ways {
+        out: line(&[(720.0, 215.0), (720.0, 120.0), (12.0, 120.0), (12.0, 0.0), (90.0, 0.0)], 0.0),
+        back: line(&[(100.0, 0.0), (far, 0.0), (far, 120.0), (720.0, 120.0), (720.0, 215.0)], far - 100.0),
     }
 }
 

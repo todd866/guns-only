@@ -30,6 +30,8 @@ mod safety;
 mod screen;
 pub mod scripted;
 mod settings;
+pub mod startup;
+pub mod taxi;
 mod sound;
 pub mod teach;
 pub mod thumb;

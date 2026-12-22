@@ -115,7 +115,7 @@ impl Phone {
     fn begin(&mut self, which: usize) {
         self.tap(400.0, 200.0);
         self.line(2, 9);
-        self.line(which, 7);
+        self.line(which, 8);
         assert_eq!(self.app.page(), Page::Flying);
     }
     fn leg(&self) -> Leg {

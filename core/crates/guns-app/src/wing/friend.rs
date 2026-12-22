@@ -3,15 +3,19 @@
 use super::join::{self, Hold, Place};
 use super::keep;
 use super::rail::{Rail, bank_for};
+use super::roll::Roll;
 use crate::circuit;
 use crate::flight::{Flight, Intent, PLAYER};
 use crate::land::Land;
+use crate::runway::Runway;
+use crate::taxi::{Path, Ways};
 use crate::thumb::Thumb;
 use guns_core::frame::Leg;
 use guns_core::math::{G0, approach, cos, sin, tan, wrap_pi};
 use guns_core::units::{KT, deg};
 use guns_core::{DT, JetFrame, JetId, JetKind, Livery, Quat, Side, V3};
-use guns_flight::{Jet, Power, Stick};
+use guns_flight::{Handling, Jet, Power, Stick};
+use std::sync::Arc;
 
 /// Where somebody is and how he is moving: all that anybody else needs of him.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,6 +91,10 @@ impl Known {
 pub enum Order {
     /// Carry on as you are for some seconds. On the runway that is waiting.
     Wait(f64),
+    /// Until the player has his engines running and is ready to follow.
+    WaitForPlayer,
+    /// Along the line he is on, behind whoever is ahead, and stand at the end of it.
+    Taxi,
     /// Down the runway he stands on, and up. Done when he is clean and climbing.
     TakeOff,
     /// To this compass heading and height above the sea, at this calibrated airspeed: degrees, metres, knots.
@@ -110,10 +118,36 @@ pub enum Order {
 /// The orders as they go on for ever once run out of.
 const DEFAULT: Order = Order::Turn { bank: 0.0, knots: 350.0 };
 
+/// What those on the ground need to know of the airfield and each other.
+#[derive(Default)]
+pub struct Ground {
+    /// Where on which line everybody is, and how fast.
+    pub rolling: Vec<(Arc<Path>, f64, f64)>,
+    /// Everybody has been told to stand still.
+    pub held: bool,
+    pub player_ready: bool,
+    pub ways: Option<Ways>,
+    pub runway: Option<Runway>,
+}
+
+impl Ground {
+    /// Distance to the nearest ahead on the same line, and his speed.
+    fn ahead(&self, r: &Roll) -> Option<(f64, f64)> {
+        ahead_on(&self.rolling, &r.path, r.along)
+    }
+}
+
+pub fn ahead_on(rolling: &[(Arc<Path>, f64, f64)], path: &Arc<Path>, along: f64) -> Option<(f64, f64)> {
+    let mine = rolling.iter().filter(|o| Arc::ptr_eq(&o.0, path) && o.1 > along + 0.5);
+    mine.map(|o| (o.1 - along, o.2)).min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
 /// What moves him.
 pub enum Body {
     Flight(Box<Flight>),
     Rail(Rail),
+    /// Driving about on the ground.
+    Roll(Roll),
 }
 
 pub struct Friend {
@@ -165,6 +199,7 @@ impl Friend {
         match &self.body {
             Body::Flight(f) => Spot::of(&f.jet),
             Body::Rail(r) => r.spot(),
+            Body::Roll(r) => r.spot(),
         }
     }
 
@@ -176,7 +211,8 @@ impl Friend {
         self.orders.first().copied().unwrap_or(DEFAULT)
     }
 
-    pub fn step(&mut self, others: &[Known], player: &Spot, land: &dyn Land) {
+    pub fn step(&mut self, others: &[Known], player: &Spot, ground: &Ground, land: &dyn Land) {
+        self.change_over(ground, land);
         self.age += DT;
         self.since = self.since.map(|t| t + DT);
         let order = self.doing();
@@ -217,6 +253,15 @@ impl Friend {
             _ => None,
         };
         let done = match &mut self.body {
+            Body::Roll(r) => {
+                r.step(order != Order::WaitForPlayer && !matches!(order, Order::Wait(_)) && !ground.held, ground.ahead(r), land);
+                match order {
+                    Order::Taxi => Some(r.arrived()),
+                    Order::WaitForPlayer => Some(ground.player_ready),
+                    Order::Wait(_) => None,
+                    _ => Some(false),
+                }
+            }
             Body::Rail(r) => {
                 match (acc, order) {
                     (Some(acc), _) => r.push(acc + dodge),
@@ -284,6 +329,29 @@ impl Friend {
         }
     }
 
+    /// From the taxiway onto the runway to take off, and off the runway onto the taxiway after a landing.
+    fn change_over(&mut self, ground: &Ground, land: &dyn Land) {
+        let next = match (&self.body, &ground.runway, &ground.ways) {
+            (Body::Roll(r), Some(runway), _) if self.doing() == Order::TakeOff => {
+                let mut flight = Flight::lined_up(Handling::Corrected, runway);
+                let spot = r.spot();
+                flight.jet.pos = V3 { y: flight.jet.pos.y, ..spot.pos };
+                Body::Flight(Box::new(flight))
+            }
+            // Slow enough to be driven, and past him who comes next.
+            (Body::Flight(f), _, Some(ways)) if f.leg() == Leg::RollOut && f.landing().is_some() && f.jet.vel.length() < 30.0 => {
+                let (along, _) = ways.back.nearest([f.jet.pos.x, f.jet.pos.z], None);
+                self.leg = Leg::None;
+                Body::Roll(Roll::new(ways.back.clone(), along, f.jet.vel.length(), land))
+            }
+            _ => return,
+        };
+        self.body = next;
+        if matches!(self.body, Body::Roll(_)) {
+            self.orders = vec![Order::Taxi];
+        }
+    }
+
     /// Somebody who comes looking does it from where nobody was looking. If the player can see him now he
     /// flies from where he is.
     fn come_from_behind(&mut self, player: &Spot) {
@@ -300,6 +368,7 @@ impl Friend {
                 **f = Flight::begin(f.jet.law, pos, player.vel.unit_or(ahead), knots);
             }
             Body::Rail(r) => *r = Rail::new(pos, player.vel * 1.1),
+            Body::Roll(_) => {}
         }
     }
 
@@ -308,6 +377,8 @@ impl Friend {
         match &mut self.body {
             Body::Flight(f) => (f.jet.pos, f.jet.vel) = (f.jet.pos + by, f.jet.vel + faster),
             Body::Rail(r) => (r.pos, r.vel) = (r.pos + by, r.vel + faster),
+            // On the ground there is nowhere to go but along the line, and [`crate::taxi::follow`] sees to that.
+            Body::Roll(_) => {}
         }
     }
 
@@ -315,6 +386,7 @@ impl Friend {
         let frame = match &self.body {
             Body::Flight(f) => f.jet_frame(land),
             Body::Rail(r) => JetFrame { agl: r.pos.y, ..r.frame() },
+            Body::Roll(r) => r.frame(),
         };
         JetFrame { id: self.id, side: Side::Friend, kind: self.kind, livery: self.livery, ..frame }
     }
