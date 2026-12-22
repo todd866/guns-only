@@ -17,7 +17,7 @@ pub struct Ground {
 }
 
 /// Blocks to a side of the whole far square. One block is 1.92 km.
-const BLOCKS: usize = 256;
+const BLOCKS: usize = Ground::BLOCKS;
 const BLOCK_SIZE: f64 = NEAR_SPACING * BLOCK as f64;
 
 struct Cell<'a> {
@@ -32,6 +32,21 @@ struct Cell<'a> {
 }
 
 impl Ground {
+    /// Blocks to a side of [`Ground::highest`].
+    pub const BLOCKS: usize = 256;
+
+    /// From arrays that [`Ground::into_parts`] once gave.
+    pub fn from_parts(near: Vec<u16>, far: Vec<u16>, highest: Vec<u16>) -> Ground {
+        Ground { near, far, highest }
+    }
+    /// The near grid, the far grid, and the highest ground in each block.
+    pub fn into_parts(self) -> (Vec<u16>, Vec<u16>, Vec<u16>) {
+        (self.near, self.far, self.highest)
+    }
+    pub fn highest(&self) -> &[u16] {
+        &self.highest
+    }
+
     pub fn read(pack: &Pack<'_>) -> Result<Ground, PackError> {
         let near = pack.heights(Layer::NearHeight, 0, NEAR_NODES)?;
         let mut far = pack.heights(Layer::FarHeight, 0, FAR_NODES)?;

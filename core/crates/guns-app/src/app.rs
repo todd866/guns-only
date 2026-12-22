@@ -15,10 +15,24 @@ use guns_core::{Device, DeviceInput, EventKind, Frame, math};
 use guns_flight::Handling;
 use guns_render::{Camera, Overlay, Scene, Seat, TimeOfDay};
 
+/// The sky of every flight.
+pub const SKY: TimeOfDay = TimeOfDay::Evening;
+
 /// How long a crash is looked at before the next flight begins by itself.
 const CRASH_SECONDS: f64 = 1.4;
 /// How long a passing message stays.
 const NOTE_SECONDS: f64 = 2.5;
+
+/// White-out, as if through a wisp of cloud, while something large changes behind it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Veil {
+    closing: bool,
+    /// 0 clear .. 1 nothing can be seen.
+    thick: f64,
+}
+
+/// The jet is lifted to at least this far above land that appears under it.
+const CLEAR_OF_NEW_LAND: f64 = 200.0;
 
 /// What the shell should do in return for a picture's worth of controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -52,6 +66,7 @@ pub struct App {
     chase: Chase,
     /// The camera has jumped since the last picture was drawn.
     cut: bool,
+    veil: Veil,
     seconds: f64,
 
     device: Device,
@@ -83,6 +98,7 @@ impl App {
             now,
             chase: Chase::default(),
             cut: true,
+            veil: Veil::default(),
             seconds: 0.0,
             device: Device::None,
             card: None,
@@ -90,6 +106,11 @@ impl App {
             timing: Timing::default(),
             machine: String::new(),
         }
+    }
+
+    /// Look on from outside, for a first visit that has no cockpit to sit in yet. Not remembered.
+    pub fn begin_outside(&mut self) {
+        self.settings.view = View::Chase;
     }
 
     /// Name the graphics card, for the timing display.
@@ -127,8 +148,26 @@ impl App {
                 self.restart();
             }
         }
+        self.veil.thick = (self.veil.thick + if self.veil.closing { step.elapsed / 0.4 } else { -step.elapsed / 0.9 }).clamp(0.0, 1.0);
         self.note = self.note.map(|(words, left)| (words, left - step.elapsed)).filter(|(_, left)| *left > 0.0);
         self.feedback()
+    }
+
+    /// Hide the picture, for [`App::land_arrives`]. True once nothing can be seen.
+    pub fn veil(&mut self) -> bool {
+        self.veil.closing = true;
+        self.veil.thick >= 1.0
+    }
+
+    /// The land has come, and is drawn from now on. The flight goes on over it.
+    pub fn land_arrives(&mut self, land: Box<dyn Land>) {
+        self.land = land;
+        self.veil.closing = false;
+        let jet = &mut self.flight.jet;
+        jet.pos.y = jet.pos.y.max(self.land.height(jet.pos.x, jet.pos.z) + CLEAR_OF_NEW_LAND);
+        self.now = self.flight.frame(self.land.as_ref());
+        self.before = self.now.clone();
+        self.cut = true;
     }
 
     /// Losing the controller in the air pauses the flight.
@@ -312,8 +351,17 @@ impl App {
     fn camera(&self) -> (Camera, Seat) {
         match self.menu.page {
             Page::Title => showing(&self.shown.player, self.seconds),
-            _ => camera(self.settings.view, &self.shown.player, &self.chase, self.hands.look),
+            _ => self.camera_from(self.settings.view),
         }
+    }
+
+    fn camera_from(&self, view: View) -> (Camera, Seat) {
+        camera(view, &self.shown.player, &self.chase, self.hands.look)
+    }
+
+    /// One scene from each place the player can sit, to be drawn once while loading.
+    pub fn rehearsal(&self) -> [Scene<'_>; 2] {
+        [View::Cockpit, View::Chase].map(|view| self.scene_from(self.camera_from(view)))
     }
 
     /// Whether the picture about to be drawn is a cut from the last, once.
@@ -322,12 +370,15 @@ impl App {
     }
 
     pub fn scene(&self) -> Scene<'_> {
-        let (camera, seat) = self.camera();
+        self.scene_from(self.camera())
+    }
+
+    fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Scene<'_> {
         Scene {
             camera,
             seat,
-            light: TimeOfDay::Evening.light(),
-            weather: TimeOfDay::Evening.weather(1),
+            light: SKY.light(),
+            weather: SKY.weather(1),
             time: self.seconds,
             exposure: 1.0,
             frame: &self.shown,
@@ -346,6 +397,7 @@ impl App {
                 card: self.card,
                 note: self.note.map(|(words, _)| words),
                 crashed: self.flight.crashed,
+                veil: self.veil.thick as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,
             },

@@ -190,15 +190,25 @@ impl Renderer {
 
     pub fn resize(&mut self, display: (u32, u32)) {
         if display != self.targets.display {
-            self.targets = Targets::new(&self.gpu, display);
-            self.clouds.resize(&self.gpu, self.targets.scene);
-            self.frame_groups =
-                frame_groups(&self.gpu.device, &self.frame_layout, &self.uniforms, &self.smooth_clamp, &self.air, &self.clouds, &self.land.hills);
-            if let Some(up) = &mut self.upscaling {
-                up.resize(&self.gpu, self.targets.for_upscaling());
-            }
-            self.finish.resize(&self.gpu, &finish_inputs(&self.uniforms, &self.air, &self.targets, &self.upscaling));
+            self.remake(display);
         }
+    }
+
+    /// Draw the scene at another share of the display's size, to keep up the frame rate.
+    pub fn rescale(&mut self, scale: f32) {
+        self.gpu.quality.scale = scale;
+        self.remake(self.targets.display);
+    }
+
+    fn remake(&mut self, display: (u32, u32)) {
+        self.targets = Targets::new(&self.gpu, display);
+        self.clouds.resize(&self.gpu, self.targets.scene);
+        self.frame_groups =
+            frame_groups(&self.gpu.device, &self.frame_layout, &self.uniforms, &self.smooth_clamp, &self.air, &self.clouds, &self.land.hills);
+        if let Some(up) = &mut self.upscaling {
+            up.resize(&self.gpu, self.targets.for_upscaling());
+        }
+        self.finish.resize(&self.gpu, &finish_inputs(&self.uniforms, &self.air, &self.targets, &self.upscaling));
     }
 
     /// Say that the next picture is a cut: another camera, or another flight. Nothing carried over from

@@ -24,9 +24,23 @@ impl Hills {
         Hills { near_view: view(&near), far_view: view(&far), near, far }
     }
 
-    /// Work the shade out for a new sun. `seen` is the share of sky in view and the valley floor,
-    /// every 120 m, and `far_water` the share of water at each far node.
-    pub fn cast(&self, gpu: &Gpu, heights: [&[u16]; 2], sun: V3, seen: &[[f32; 2]], far_water: &[f32]) {
+    pub fn show(&self, gpu: &Gpu, shade: &HillShade) {
+        write(gpu, &self.near, 0, NEAR, 0, bytemuck::cast_slice(&shade.near));
+        write(gpu, &self.far, 0, FAR_NODES, 0, bytemuck::cast_slice(&shade.far));
+    }
+}
+
+/// What [`Hills`] shows, for one place of the sun.
+pub struct HillShade {
+    pub sun: V3,
+    pub near: Vec<[f16; 4]>,
+    pub far: Vec<[f16; 4]>,
+}
+
+impl HillShade {
+    /// Needs no graphics card. `heights` are the near and far grids, `seen` the share of sky in view and
+    /// the valley floor, every 120 m, and `far_water` the share of water at each far node.
+    pub fn cast(heights: [&[u16]; 2], sun: V3, seen: &[[f32; 2]], far_water: &[f32]) -> HillShade {
         let side = NEAR;
         let every_other: Vec<u16> = (0..side * side).map(|k| heights[0][(k / side * NEAR_NODES + k % side) * 2]).collect();
         let (near, far) = sweep(&every_other, heights[1], sun);
@@ -46,9 +60,8 @@ impl Hills {
                 *o = four(near[k][0], near[k][1], open, floor);
             }
         });
-        write(gpu, &self.near, 0, side, &rows);
-        let rows: Vec<_> = far.iter().zip(far_water).map(|(s, water)| four(s[0], s[1], *water, 0.0)).collect();
-        write(gpu, &self.far, 0, FAR_NODES, &rows);
+        let far = far.iter().zip(far_water).map(|(s, water)| four(s[0], s[1], *water, 0.0)).collect();
+        HillShade { sun, near: rows, far }
     }
 }
 
@@ -58,7 +71,7 @@ type Shade = [f32; 2];
 /// Lower than any land, but within reach of the 16-bit numbers this ends up in.
 const OPEN: f32 = -9000.0;
 
-const NEAR: usize = NEAR_NODES / 2;
+pub const NEAR: usize = NEAR_NODES / 2;
 
 /// For the near square every 60 m, and the far one every 480 m.
 fn sweep(near: &[u16], far: &[u16], sun: V3) -> (Vec<Shade>, Vec<Shade>) {

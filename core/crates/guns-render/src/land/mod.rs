@@ -3,6 +3,7 @@
 //! Everything is worked out from two files when a sortie loads. After that each frame picks which
 //! squares of land and which plants are in view, and draws them nearest first.
 
+pub mod arrive;
 mod bake;
 mod crowd;
 mod fields;
@@ -16,13 +17,14 @@ mod plants;
 use std::sync::Arc;
 
 use guns_core::V3;
-use guns_world::{Ground, Pack, PackError, runway};
+use guns_world::{Ground, PackError, runway};
 
 use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
 use crate::jets::ground_shadow_wgsl;
 use crate::{Camera, FRAME_WGSL, Gpu, LIGHT_WGSL, Light};
-use bake::{Baked, Copies};
+use arrive::{Arrival, Arrived, Prepared};
 use crowd::{Crowd, ORIGINS, Placed, ROOM};
+use hill_shadow::HillShade;
 use kit::{Corner, Kit};
 use paint::{Ink, Paint};
 use patches::{Patch, Squares, Tier, View};
@@ -54,6 +56,8 @@ pub struct LandFiles<'a> {
     pub world: &'a [u8],
     /// scenery/scenery.gws
     pub scenery: &'a [u8],
+    /// Where the sun will be. Another is allowed later, but costs half a second when it comes.
+    pub sun: V3,
 }
 
 /// What the time of year and of day does to the land. May change at any time, except that the snow
@@ -230,7 +234,12 @@ impl Land {
 
     /// Takes a second or two, so do it behind a loading screen. Until then nothing is drawn.
     pub fn load(&mut self, gpu: &Gpu, files: &LandFiles<'_>) -> Result<(), LandError> {
-        self.loaded = Some(Loaded::new(gpu, files, self)?);
+        self.settle(gpu, Arrival::whole(gpu, Prepared::new(files.world, files.sun)?), files.scenery)
+    }
+
+    /// Show land that has arrived. `scenery` is the file scenery/scenery.gws.
+    pub fn settle(&mut self, gpu: &Gpu, arrival: Arrival, scenery: &[u8]) -> Result<(), LandError> {
+        self.loaded = Some(Loaded::new(gpu, arrival, scenery, self)?);
         Ok(())
     }
 
@@ -341,36 +350,21 @@ impl places::Lamp {
 }
 
 impl Loaded {
-    fn new(gpu: &Gpu, files: &LandFiles<'_>, land: &Land) -> Result<Loaded, LandError> {
-        let pack = Pack::open(files.world)?;
-        let ground = Arc::new(Ground::read(&pack)?);
-        let mut baked = Baked::new(&pack, &ground)?;
-        let kit = Kit::read(files.scenery, gpu.quality.detail > 0)?;
+    fn new(gpu: &Gpu, arrival: Arrival, scenery: &[u8], land: &Land) -> Result<Loaded, LandError> {
+        let Arrived { pictures, ground, soil, outlook, far_water, shade } = arrival.arrived();
+        land.hills.show(gpu, &shade);
+        let kit = Kit::read(scenery, gpu.quality.detail > 0)?;
         let places = Places::new(&kit, &ground)?;
         let plants = Plants::new(&kit, land.season.snow_line as f64)?;
         let paint = Paint::new(gpu, &land.samplers[2]);
-        let (strokes, tops) = bake::patterns();
-
-        use wgpu::TextureFormat as F;
-        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let views = [
-            view(&copies(gpu, "near heights", F::R16Uint, &baked.near_heights)),
-            view(&copies(gpu, "far heights", F::R16Uint, &baked.far_heights)),
-            view(&copies(gpu, "near land", F::Rgba8Unorm, &baked.near)),
-            view(&copies(gpu, "near cover", F::Rgba8Unorm, &baked.cover)),
-            view(&copies(gpu, "far land", F::Rgba8Unorm, &baked.far)),
-            view(&copies(gpu, "strokes", F::Rg8Unorm, &strokes)),
-            view(&copies(gpu, "tops", F::Rgba8Unorm, &tops)),
-            paint.view.clone(),
-        ];
+        let mut views: Vec<wgpu::TextureView> = pictures.iter().map(|t| t.create_view(&Default::default())).collect();
+        views.push(paint.view.clone());
         let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: land.uniforms.as_entire_binding() }];
         entries.extend((1..).zip(&land.samplers).map(|(binding, s)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::Sampler(s) }));
         entries.extend((4..).zip(&views).map(|(binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
         entries.push(wgpu::BindGroupEntry { binding: 12, resource: land.origins.as_entire_binding() });
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("land"), layout: &land.layout, entries: &entries });
 
-        // The planting reads only the full-size maps; let the copies go.
-        let soil = Soil { land: baked.near.swap_remove(0).1, cover: baked.cover.swap_remove(0).1 };
         let most_lamps = places.lamps.len().max(1) * size_of::<Glow>();
         Ok(Loaded {
             squares: Squares::new(&ground, budget(gpu).fineness),
@@ -382,9 +376,9 @@ impl Loaded {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
-            outlook: baked.outlook,
-            far_water: baked.far_water,
-            sun: None,
+            outlook,
+            far_water,
+            sun: Some(shade.sun),
             crowd: Crowd::default(),
             ground,
             soil,
@@ -400,7 +394,7 @@ impl Loaded {
         if self.sun != Some(sun) {
             self.sun = Some(sun);
             self.paint.forget();
-            hills.cast(gpu, [&self.ground.near, &self.ground.far], sun, &self.outlook, &self.far_water);
+            hills.show(gpu, &HillShade::cast([&self.ground.near, &self.ground.far], sun, &self.outlook, &self.far_water));
         }
     }
 }
@@ -508,20 +502,14 @@ fn picture(gpu: &Gpu, label: &str, format: wgpu::TextureFormat, side: usize, siz
     })
 }
 
-fn copies<T: bytemuck::Pod>(gpu: &Gpu, label: &str, format: wgpu::TextureFormat, sizes: &Copies<T>) -> wgpu::Texture {
-    let texture = picture(gpu, label, format, sizes[0].0, sizes.len());
-    for (level, (side, rows)) in (0..).zip(sizes) {
-        write(gpu, &texture, level, *side, rows);
-    }
-    texture
-}
-
-fn write<T: bytemuck::Pod>(gpu: &Gpu, texture: &wgpu::Texture, level: u32, side: usize, rows: &[T]) {
+fn write(gpu: &Gpu, texture: &wgpu::Texture, level: u32, side: usize, first_row: usize, bytes: &[u8]) {
+    let texel = texture.format().block_copy_size(None).expect("a plain format") as usize;
+    let origin = wgpu::Origin3d { x: 0, y: first_row as u32, z: 0 };
     gpu.queue.write_texture(
-        wgpu::TexelCopyTextureInfo { texture, mip_level: level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-        bytemuck::cast_slice(rows),
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((side * size_of::<T>()) as u32), rows_per_image: None },
-        wgpu::Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 },
+        wgpu::TexelCopyTextureInfo { texture, mip_level: level, origin, aspect: wgpu::TextureAspect::All },
+        bytes,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((side * texel) as u32), rows_per_image: None },
+        wgpu::Extent3d { width: side as u32, height: (bytes.len() / (side * texel)) as u32, depth_or_array_layers: 1 },
     );
     // Hand each picture over before making the next, so that no more than one waits in memory.
     gpu.queue.submit([]);

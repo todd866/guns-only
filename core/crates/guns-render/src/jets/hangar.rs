@@ -2,8 +2,8 @@
 
 use crate::bindings::{group, picture, sampler};
 use crate::gpu::Gpu;
-use crate::models::packed;
-use crate::models::textures::{Picture, shrink_color, shrink_detail, upload};
+use crate::models::textures::{Picture, shrink_color, shrink_detail, sizes, upload};
+use crate::models::{flat, packed};
 use crate::models::{Look, Model, ModelError, Place};
 use crate::jets::pose::Rig;
 use guns_core::{JetKind, Livery, V3};
@@ -13,7 +13,7 @@ use wgpu::util::DeviceExt;
 pub struct AircraftFiles<'a> {
     /// For each kind, three models from the most detailed to the least.
     pub kinds: &'a [(JetKind, [&'a [u8]; 3])],
-    /// The textures, all as PNG files or all packed by `guns bake`.
+    /// The textures, all as PNG files, all packed by `guns bake`, or all made by `flat::flatten`.
     pub detail: &'a [u8],
     pub colors: &'a [(Livery, &'a [u8])],
 }
@@ -100,6 +100,14 @@ impl Hangar {
         let skip = usize::from(gpu.quality.detail == 0 && !own);
         let texture = Texture::new(gpu, files.detail, skip)?;
         let skins = files.colors.iter().map(|(livery, file)| Ok((*livery, texture.skin(gpu, layout, sheen, file)?))).collect::<Result<Vec<_>, ModelError>>()?;
+        // A better model of a jet that is here already takes its place, and its old paint goes.
+        self.aircraft.retain(|old| {
+            let replaced = aircraft.iter().any(|new| new.kind == old.kind);
+            if replaced {
+                self.skins[old.family].clear();
+            }
+            !replaced
+        });
         self.aircraft.extend(aircraft);
         self.skins.push(skins);
         Ok(())
@@ -125,22 +133,27 @@ pub struct Texture {
 }
 
 impl Texture {
-    /// `skip` leaves out that many of the largest levels. The file may be a PNG or packed.
+    /// `skip` leaves out that many of the largest levels. The file may be a PNG, packed or flat.
     pub fn new(gpu: &Gpu, detail: &[u8], skip: usize) -> Result<Texture, ModelError> {
         if packed::is_packed(detail) {
             return Ok(Texture { levels: Vec::new(), view: packed::upload(gpu, "skin detail", detail, false, skip)?, skip });
         }
+        if flat::is_flat(detail) {
+            return Ok(Texture { levels: Vec::new(), view: flat::upload(gpu, "skin detail", detail, wgpu::TextureFormat::Rgba8Unorm, skip)?, skip });
+        }
         let levels = shrink_detail(Picture::read(detail)?);
-        let view = upload(gpu, "skin detail", &levels, wgpu::TextureFormat::Rgba8Unorm, skip);
+        let view = upload(gpu, "skin detail", &sizes(&levels, skip), wgpu::TextureFormat::Rgba8Unorm);
         Ok(Texture { levels, view, skip })
     }
 
     pub fn skin(&self, gpu: &Gpu, layout: &wgpu::BindGroupLayout, sheen: &wgpu::Sampler, color: &[u8]) -> Result<wgpu::BindGroup, ModelError> {
         let color = if packed::is_packed(color) {
             packed::upload(gpu, "skin colour", color, true, self.skip)?
+        } else if flat::is_flat(color) {
+            flat::upload(gpu, "skin colour", color, wgpu::TextureFormat::Rgba8UnormSrgb, self.skip)?
         } else {
             let color = shrink_color(Picture::read(color)?, &self.levels)?;
-            upload(gpu, "skin colour", &color, wgpu::TextureFormat::Rgba8UnormSrgb, self.skip)
+            upload(gpu, "skin colour", &sizes(&color, self.skip), wgpu::TextureFormat::Rgba8UnormSrgb)
         };
         Ok(group(gpu, "skin", layout, &[picture(&color), picture(&self.view), sampler(sheen)]))
     }

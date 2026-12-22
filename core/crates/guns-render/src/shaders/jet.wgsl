@@ -141,6 +141,12 @@ fn hot_metal(heat: f32) -> vec3f {
   return vec3f(5.0, 1.45, 0.28) * h * h + vec3f(0.30, 0.04, 0.01) * h;
 }
 
+// The sun's image in a surface, held well below what a white sheet beside it would show. Left alone, a
+// broad smooth back seen against a low sun turns to one white patch with no shape in it.
+fn held(glint: vec3f, most: f32) -> vec3f {
+  return glint * most / (most + max(glint.r, max(glint.g, glint.b)));
+}
+
 @fragment fn fs_solid(in: Lit) -> @location(0) vec4f {
   var paint = textureSample(color_map, skin, in.uv);
   var detail = textureSample(detail_map, skin, in.uv);
@@ -168,7 +174,7 @@ fn hot_metal(heat: f32) -> vec3f {
   let lit = sun_reaches(in.sun_at, jets[in.jet].sun_rect);
   let sun = in.sun * lit;
   var light = matt * (sun * saturate(dot(n, frame.sun.xyz)) + sky_light(n) * hollow);
-  light += min(shine(n, v, frame.sun.xyz, rough, f0), vec3f(4.0)) * sun;
+  light += held(shine(n, v, frame.sun.xyz, rough, f0), 0.22) * sun;
 
   let back = reflect(-v, n);
   // Creases hide the sky from reflections too, and more so from blurred ones.
@@ -181,7 +187,7 @@ fn hot_metal(heat: f32) -> vec3f {
     let over = sheen(vec3f(coat.x), smooth_layer, nv);
     light += mix(glossy, sky_light(back), rough) * sheen(f0, rough, nv) * open;
     // What the outer layer turns back never reaches the paint.
-    light = light * (1.0 - over) + glossy * over * open + min(shine(n, v, frame.sun.xyz, smooth_layer, vec3f(coat.x)), vec3f(4.0)) * sun;
+    light = light * (1.0 - over) + glossy * over * open + held(shine(n, v, frame.sun.xyz, smooth_layer, vec3f(coat.x)), 0.25) * sun;
   } else {
     light += sky_mirror(back, rough) * sheen(f0, rough, nv) * open;
   }

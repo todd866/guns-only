@@ -113,7 +113,7 @@ pub fn load_land(stage: &mut Stage) {
     let assets = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
     let read = |file: &str| std::fs::read(format!("{assets}/{file}")).unwrap_or_else(|e| panic!("{file}: {e}"));
     let start = std::time::Instant::now();
-    stage.load_land(&LandFiles { world: &read("world/world.gwp"), scenery: &read("scenery/scenery.gws") }).unwrap_or_else(|e| panic!("{e}"));
+    stage.load_land(&LandFiles { world: &read("world/world.gwp"), scenery: &read("scenery/scenery.gws"), sun: Time::Gold.light().sun }).unwrap_or_else(|e| panic!("{e}"));
     println!("land loaded in {:.1} s on {}", start.elapsed().as_secs_f64(), stage.device_name());
 }
 

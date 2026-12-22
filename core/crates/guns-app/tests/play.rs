@@ -81,6 +81,29 @@ fn a_new_camera_or_a_new_flight_is_a_cut_and_pausing_is_not() {
     assert!(p.app.take_cut());
 }
 
+/// On the web the flight begins before the land has come.
+#[test]
+fn land_that_arrives_lifts_the_jet_clear_of_it() {
+    struct High;
+    impl guns_app::Land for High {
+        fn height(&self, _: f64, _: f64) -> f64 {
+            1_500.0
+        }
+        fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
+            1_500.0
+        }
+    }
+    let mut p = Player::new(b"");
+    p.frames(30, pad());
+    assert!(!p.app.veil());
+    p.frames(60, pad());
+    assert!(p.app.veil(), "nothing can be seen while the land changes");
+    p.app.land_arrives(Box::new(High));
+    p.frames(120, pad());
+    let jet = &p.app.frame().player;
+    assert!(jet.alive && jet.pos.y > 1_600.0 && jet.agl > 100.0, "{}", jet.pos.y);
+}
+
 #[test]
 fn losing_the_controller_in_the_air_pauses() {
     let mut p = Player::new(b"");

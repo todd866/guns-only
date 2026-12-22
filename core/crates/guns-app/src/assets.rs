@@ -1,6 +1,7 @@
 //! The files the game is made of. A shell knows where they are; this knows what they are for.
 
 use guns_core::{JetKind, Livery};
+use crate::app::SKY;
 use guns_render::Renderer;
 use guns_render::guns_world::Ground;
 use guns_render::jets::{AircraftFiles, CockpitFiles};
@@ -38,7 +39,7 @@ impl Assets {
     pub fn load(&self, renderer: &mut Renderer) -> Result<Arc<Ground>, String> {
         let [world, scenery, near, middle, far, color, detail, cockpit, cockpit_color, cockpit_detail] = &self.0;
         let gpu = &renderer.gpu;
-        renderer.land.load(gpu, &LandFiles { world, scenery }).map_err(|e| format!("the land: {e}"))?;
+        renderer.land.load(gpu, &LandFiles { world, scenery, sun: SKY.light().sun }).map_err(|e| format!("the land: {e}"))?;
         let jet = AircraftFiles { kinds: &[(JetKind::F22, [near, middle, far])], detail, colors: &[(Livery::Raptor, color)] };
         renderer.jets.load(gpu, &jet).map_err(|e| format!("the jet: {e}"))?;
         let inside = CockpitFiles { model: cockpit, color: cockpit_color, detail: cockpit_detail };

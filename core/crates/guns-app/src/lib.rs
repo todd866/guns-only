@@ -15,14 +15,15 @@ mod hands;
 mod hud;
 mod land;
 mod menu;
+mod pace;
 mod safety;
 mod screen;
 mod settings;
 pub mod thumb;
 mod timing;
 
-pub use app::{App, Feedback};
+pub use app::{App, Feedback, SKY};
 pub use assets::{Assets, FILES};
-pub use land::{Land, Plain};
+pub use land::{Floor, Land, Plain};
 pub use menu::Page;
 pub use screen::{Outcome, Screen};

@@ -29,6 +29,8 @@ pub struct Shown<'a> {
     pub card: Option<Card>,
     pub note: Option<&'static str>,
     pub crashed: Option<f64>,
+    /// How much of the picture is hidden in white, 0..1.
+    pub veil: f32,
     pub timing: Option<&'a Second>,
     pub machine: &'a str,
 }
@@ -46,6 +48,10 @@ const MIDDLE: f32 = HEIGHT * 0.5;
 
 pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     let mut o = Overlay::new(display);
+    if s.veil > 0.0 {
+        let wide = o.width;
+        o.panel([0.0, 0.0], [wide, HEIGHT], 0.0, [0.80, 0.74, 0.66, s.veil]);
+    }
     if s.menu.page != Page::Title {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
@@ -353,6 +359,7 @@ mod tests {
                                 card,
                                 note: Some("CORRECTED HANDLING"),
                                 crashed: None,
+                            veil: 0.5,
                                 timing: Some(&second),
                                 machine,
                             };

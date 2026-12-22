@@ -101,10 +101,13 @@ impl Gpu {
         }
     }
 
+    /// Some shaders read textures only where the detail will be seen. A size of detail chosen at the edge of
+    /// such a place may be a step off, which nobody sees, but browsers refuse the whole shader unless told
+    /// that it is meant.
     pub fn shader(&self, label: &str, parts: &[&str]) -> wgpu::ShaderModule {
         self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(parts.concat().into()),
+            source: wgpu::ShaderSource::Wgsl(format!("diagnostic(off, derivative_uniformity);\n{}", parts.concat()).into()),
         })
     }
 

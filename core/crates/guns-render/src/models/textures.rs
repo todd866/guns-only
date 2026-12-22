@@ -99,12 +99,19 @@ fn mean_normal(p: &Picture, four: [usize; 4]) -> [f32; 3] {
     [0, 1, 2].map(|k| (n[0][k] + n[1][k] + n[2][k] + n[3][k]) * 0.25)
 }
 
-/// Put a picture and its smaller copies on the graphics card, leaving out the first `skip` levels.
-pub fn upload(gpu: &Gpu, label: &str, levels: &[Picture], format: wgpu::TextureFormat, skip: usize) -> wgpu::TextureView {
-    let levels = &levels[skip.min(levels.len() - 1)..];
+/// Width, height and texels of one size of a picture.
+pub type Size<'a> = (u32, u32, &'a [u8]);
+
+/// Each size of a picture, leaving out the first `skip`.
+pub fn sizes(levels: &[Picture], skip: usize) -> Vec<Size<'_>> {
+    levels[skip.min(levels.len() - 1)..].iter().map(|p| (p.width, p.height, bytemuck::cast_slice(&p.texels))).collect()
+}
+
+/// Put a picture and its smaller copies on the graphics card.
+pub fn upload(gpu: &Gpu, label: &str, levels: &[Size<'_>], format: wgpu::TextureFormat) -> wgpu::TextureView {
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width: levels[0].width, height: levels[0].height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d { width: levels[0].0, height: levels[0].1, depth_or_array_layers: 1 },
         mip_level_count: levels.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -113,12 +120,12 @@ pub fn upload(gpu: &Gpu, label: &str, levels: &[Picture], format: wgpu::TextureF
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    for (level, p) in levels.iter().enumerate() {
+    for (level, (width, height, texels)) in levels.iter().enumerate() {
         gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo { mip_level: level as u32, ..texture.as_image_copy() },
-            bytemuck::cast_slice(&p.texels),
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(p.width * 4), rows_per_image: None },
-            wgpu::Extent3d { width: p.width, height: p.height, depth_or_array_layers: 1 },
+            texels,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: None },
+            wgpu::Extent3d { width: *width, height: *height, depth_or_array_layers: 1 },
         );
     }
     texture.create_view(&Default::default())

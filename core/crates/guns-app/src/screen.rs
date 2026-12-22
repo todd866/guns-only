@@ -2,6 +2,7 @@
 
 use crate::app::{App, Feedback};
 use crate::assets::Assets;
+use crate::pace::Pace;
 use crate::timing::Cost;
 use guns_core::DeviceInput;
 use guns_render::guns_world::Ground;
@@ -24,6 +25,9 @@ pub struct Screen {
     renderer: Renderer,
     overlay: OverlayPass,
     last: Option<f64>,
+    pace: Pace,
+    /// Share of the display's size that the scene was first drawn at.
+    first_scale: f32,
     shown: u64,
 }
 
@@ -57,7 +61,7 @@ impl Screen {
         log::info!("graphics: {}, {} x {}, {stored:?}", gpu.adapter.get_info().name, config.width, config.height);
         let overlay = OverlayPass::new(&gpu, seen);
         let renderer = Renderer::new(gpu, seen, (config.width, config.height));
-        Ok(Screen { surface, config, renderer, overlay, last: None, shown: 0 })
+        Ok(Screen { surface, config, renderer, overlay, last: None, pace: Pace::default(), first_scale: quality.scale, shown: 0 })
     }
 
     /// Bring in the world, the jet and the cockpit. Returns the ground.
@@ -66,6 +70,28 @@ impl Screen {
         let ground = assets.load(&mut self.renderer)?;
         log::info!("loaded in {:.0} ms", milliseconds(start));
         Ok(ground)
+    }
+
+    /// Draw every kind of picture once where nobody sees it. The first use of anything costs the graphics
+    /// card far more than the second, and growing the clouds takes a moment too: better now than in the
+    /// first seconds of a flight.
+    pub fn rehearse(&mut self, app: &App) {
+        let start = Instant::now();
+        let display = (self.config.width, self.config.height);
+        let format = self.config.view_formats.first().copied().unwrap_or(self.config.format);
+        let aside = self.renderer.gpu.target("rehearsal", display, format, 1);
+        for scene in app.rehearsal() {
+            self.renderer.draw(&scene, &aside.view);
+        }
+        self.overlay.draw(&self.renderer.gpu, &app.overlay(display), display, &aside.view);
+        self.renderer.cut();
+        self.finish();
+        log::info!("rehearsed in {:.0} ms", milliseconds(start));
+    }
+
+    /// For a shell that brings the world in piece by piece.
+    pub fn renderer(&mut self) -> &mut Renderer {
+        &mut self.renderer
     }
 
     pub fn machine(&self) -> String {
@@ -84,6 +110,10 @@ impl Screen {
         if outcome == Outcome::Shown {
             let gap = self.last.map_or(0.0, |last| shown_at - last);
             app.count(gap, Cost { think, draw, wait });
+            if let Some(share) = self.pace.count(gap) {
+                log::info!("too slow: drawing the scene at {:.0}% of its first size", share * 100.0);
+                self.renderer.rescale(self.first_scale * share);
+            }
         }
         self.last = Some(shown_at);
         (outcome, feedback)
