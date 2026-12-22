@@ -199,6 +199,10 @@ pub fn glance(frame: &guns_core::Frame) -> f64 {
         return 0.0;
     };
     let me = &frame.player;
+    // On the ground he is straight ahead, and so is where to look.
+    if me.on_ground {
+        return 0.0;
+    }
     let round = guns_core::math::wrap_pi((lead.pos - me.pos).heading() - me.vel.heading());
     let near = 1.0 - guns_core::math::smoothstep(w.distance, 60.0, 220.0);
     // Half way: the way ahead stays in the picture too.
