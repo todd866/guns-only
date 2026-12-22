@@ -115,8 +115,9 @@ impl Phone {
     fn begin(&mut self, go: Go) {
         self.tap(400.0, 200.0);
         self.line(2, 9);
-        let which = Go::ALL.iter().position(|g| *g == go).expect("it is there");
-        self.line(which, Go::ALL.len());
+        let all = Go::over(&guns_render::guns_world::maps::CANYON);
+        let which = all.iter().position(|g| *g == go).expect("it is there");
+        self.line(which, all.len());
         assert_eq!(self.app.page(), Page::Flying);
     }
     fn leg(&self) -> Leg {

@@ -2,7 +2,7 @@
 //! mown grass. It is drawn again only when the eye has moved some way, because nothing on it moves.
 
 use guns_core::V3;
-use guns_world::Ground;
+use guns_world::{Ground, Paving};
 use guns_world::towns::Build;
 
 use super::clear::Built;
@@ -30,6 +30,8 @@ const LANE: u32 = 3;
 const LAWN: u32 = 4;
 /// Leaves no mark, but no grass grows there.
 const KEPT: u32 = 5;
+/// The same for a triangle.
+const PAVED: u32 = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -219,6 +221,18 @@ fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
                     }
                 }
             }
+        }
+        // The airfield is mown a good way out from its lights.
+        for r in ink.ground.map().runways.iter().filter(|r| r.paving != Paving::Grass) {
+            let [from, to] = [0.0, r.length].map(|along| r.point(along, 0.0)).map(|p| [p.x, p.z]);
+            if near(from, 4_000.0) || near(to, 4_000.0) {
+                let half = r.width * 0.5 + if r.lit { 45.0 } else { 3.0 };
+                out.push(Stroke { ends: ends(from, to), size: [scaled(half), 0.0, 0.0, 0.0], kind: KEPT });
+            }
+        }
+        for t in built.paved(here, HALF) {
+            let third = on_map(t[2]);
+            out.push(Stroke { ends: ends(t[0], t[1]), size: [third[0], third[1], 0.0, 0.0], kind: PAVED });
         }
         for b in built.towns.near(here, HALF + 60.0) {
             let p = b.at.map(|v| v as f64);

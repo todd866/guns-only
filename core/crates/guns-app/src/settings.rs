@@ -3,7 +3,10 @@
 
 use crate::camera::View;
 use crate::comfort::Comfort;
+use crate::menu::Go;
+use crate::when::When;
 use guns_flight::Handling;
+use guns_render::guns_world::{Map, maps};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -16,6 +19,10 @@ pub struct Settings {
     /// Marks to fly toward, a line of advice, and the power looked after near the runway.
     pub help: bool,
     pub comfort: Comfort,
+    /// What to begin with: what they last flew, if it was not over the first map, or what they are on their way
+    /// to there. And what day it is in the north.
+    pub over: Option<Go>,
+    pub when: When,
 }
 
 pub const LOUDEST: u8 = 10;
@@ -30,6 +37,8 @@ impl Default for Settings {
             sound: true,
             help: true,
             comfort: Comfort::default(),
+            over: None,
+            when: When::default(),
         }
     }
 }
@@ -39,6 +48,11 @@ const VIEW: [(&str, View); 2] = [("cockpit", View::Cockpit), ("chase", View::Cha
 const SWITCH: [(&str, bool); 2] = [("off", false), ("on", true)];
 
 impl Settings {
+    /// The country to open over.
+    pub fn map(&self) -> &'static Map {
+        self.over.map_or(&maps::CANYON, Go::map)
+    }
+
     pub fn read(bytes: &[u8]) -> Settings {
         let mut out = Settings::default();
         for line in String::from_utf8_lossy(bytes).lines() {
@@ -51,6 +65,8 @@ impl Settings {
                 Some(("sound", word)) => pick(&SWITCH, word, &mut out.sound),
                 Some(("volume", word)) => out.volume = word.parse().map_or(out.volume, |v: u8| v.min(LOUDEST)),
                 Some(("help", word)) => pick(&SWITCH, word, &mut out.help),
+                Some(("over", word)) => out.over = Go::read(word),
+                Some(("when", word)) => pick(&When::ALL, word, &mut out.when),
                 Some((name, rest)) => out.comfort.read_line(name, rest),
                 None => {}
             }
@@ -68,7 +84,7 @@ impl Settings {
             self.volume,
             word(&SWITCH, self.help),
             self.comfort.write()
-        )
+        ) + &self.over.and_then(Go::word).map_or(String::new(), |w| format!("over {w}\nwhen {}\n", word(&When::ALL, self.when)))
     }
 
     /// The volume as a gain. Its steps sound even.

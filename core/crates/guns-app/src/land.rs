@@ -2,8 +2,8 @@
 
 use crate::runway::Runway;
 use crate::taxi::{Path, Ways};
-use guns_core::units::FT;
-use guns_render::guns_world::{Map, maps};
+use guns_render::guns_world::{Ground, Map, Paving, Runway as Strip, maps};
+use guns_render::guns_world::towns::Towns;
 use std::sync::{Arc, OnceLock};
 
 /// Whatever lies below: heights in metres above sea level, at a place given east and north.
@@ -11,13 +11,9 @@ pub trait Land {
     fn height(&self, east: f64, north: f64) -> f64;
     /// Nothing within `reach` metres is higher than this. Asked first, because it is cheap.
     fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64;
-    /// This is the land itself, and not a rough map to be going on with.
-    fn is_whole(&self) -> bool {
-        true
-    }
-    /// Where to land, if there is anywhere.
-    fn runway(&self) -> Option<Runway> {
-        None
+    /// Top of the highest thing built within `margin` metres of a place, or far below ground where nothing is.
+    fn roof(&self, _east: f64, _north: f64, _margin: f64) -> f64 {
+        f64::MIN
     }
     /// Which country it is.
     fn map(&self) -> &'static Map {
@@ -27,43 +23,34 @@ pub trait Land {
     fn ways(&self) -> Option<Ways> {
         None
     }
-}
-
-/// A plain at sea level, for tests.
-pub struct Plain;
-
-impl Land for Plain {
-    fn height(&self, _: f64, _: f64) -> f64 {
-        0.0
+    /// This is the land itself, and not a rough map to be going on with.
+    fn is_whole(&self) -> bool {
+        true
     }
-    fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
-        0.0
-    }
-}
-
-impl Land for std::sync::Arc<guns_render::guns_world::Ground> {
-    fn height(&self, east: f64, north: f64) -> f64 {
-        self.as_ref().height(east, north)
-    }
-    fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64 {
-        self.as_ref().ceiling(east, north, reach)
-    }
+    /// Where to land, if there is anywhere: home.
     fn runway(&self) -> Option<Runway> {
-        let home = self.map().home();
-        Some(Runway { threshold: home.threshold, heading: home.heading(), length: home.length, width: home.width, break_left: true, circuit: 1_500.0 * FT })
+        self.runways().first().copied()
     }
-    fn map(&self) -> &'static Map {
-        self.as_ref().map()
+    /// Everywhere there is to land, home first, each way it can be used.
+    fn runways(&self) -> &[Runway] {
+        &[]
     }
-    fn ways(&self) -> Option<Ways> {
-        // The lines of the second country's field have yet to be laid out.
-        if *self.map() != maps::CANYON {
-            return None;
-        }
-        static WAYS: OnceLock<Ways> = OnceLock::new();
-        let runway = self.runway()?;
-        Some(WAYS.get_or_init(|| home_ways(&runway)).clone())
-    }
+}
+
+/// A map's runways that a jet can use. The first map's is used one way only.
+pub fn runways(map: &'static Map) -> &'static [Runway] {
+    static LISTS: [OnceLock<Vec<Runway>>; maps::MAPS.len()] = [const { OnceLock::new() }; maps::MAPS.len()];
+    let place = maps::MAPS.iter().position(|m| *m == map).unwrap_or(0);
+    LISTS[place].get_or_init(|| {
+        let open = map.runways.iter().filter(|r| !r.closed && r.paving == Paving::Paved && r.length > 1_000.0);
+        open.flat_map(|r| if map.northern { vec![*r, r.other_way()] } else { vec![*r] }).map(|r| Runway::from(&r)).collect()
+    })
+}
+
+/// The lines of the second country's field have yet to be laid out.
+fn ways(map: &'static Map) -> Option<Ways> {
+    static WAYS: OnceLock<Ways> = OnceLock::new();
+    (*map == maps::CANYON).then(|| WAYS.get_or_init(|| home_ways(&map.home().into())).clone())
 }
 
 /// The yellow lines of the first airfield, which pavement.wgsl paints: a taxiway beside the runway, 120 m to
@@ -83,6 +70,90 @@ fn home_ways(runway: &Runway) -> Ways {
     Ways {
         out: line(&[(720.0, 215.0), (720.0, 120.0), (12.0, 120.0), (12.0, 0.0), (90.0, 0.0)], 0.0),
         back: line(&[(100.0, 0.0), (far, 0.0), (far, 120.0), (720.0, 120.0), (720.0, 215.0)], far - 100.0),
+    }
+}
+
+impl From<&Strip> for Runway {
+    fn from(r: &Strip) -> Runway {
+        // A jet lands past any part of the paving that may not be landed on.
+        Runway {
+            threshold: r.point(r.short[0], 0.0),
+            heading: r.heading(),
+            length: r.length - r.short[0],
+            width: r.width,
+            break_left: r.break_left,
+            circuit: r.circuit,
+        }
+    }
+}
+
+/// A plain at sea level, for tests.
+pub struct Plain;
+
+impl Land for Plain {
+    fn height(&self, _: f64, _: f64) -> f64 {
+        0.0
+    }
+    fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
+        0.0
+    }
+}
+
+impl Land for Arc<Ground> {
+    fn height(&self, east: f64, north: f64) -> f64 {
+        self.as_ref().height(east, north)
+    }
+    fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64 {
+        self.as_ref().ceiling(east, north, reach)
+    }
+    fn map(&self) -> &'static Map {
+        self.as_ref().map()
+    }
+    fn runways(&self) -> &[Runway] {
+        runways(self.as_ref().map())
+    }
+    fn ways(&self) -> Option<Ways> {
+        ways(self.map())
+    }
+}
+
+/// The ground with whatever has been built on it.
+#[derive(Clone)]
+pub struct Terrain {
+    ground: Arc<Ground>,
+    towns: Option<Arc<Towns>>,
+}
+
+impl Terrain {
+    pub fn new(ground: Arc<Ground>, towns: Option<Arc<Towns>>) -> Terrain {
+        Terrain { ground, towns }
+    }
+
+    /// The land that is being drawn, if any is.
+    pub fn of(land: &guns_render::land::Land) -> Option<Terrain> {
+        Some(Terrain::new(land.ground()?.clone(), land.towns().cloned()))
+    }
+}
+
+impl Land for Terrain {
+    fn height(&self, east: f64, north: f64) -> f64 {
+        self.ground.height(east, north)
+    }
+    fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64 {
+        self.ground.ceiling(east, north, reach) + self.towns.as_ref().map_or(0.0, |t| t.tallest([east, north], reach))
+    }
+    fn roof(&self, east: f64, north: f64, margin: f64) -> f64 {
+        self.towns.as_ref().and_then(|t| t.roof([east, north], margin, &self.ground)).unwrap_or(f64::MIN)
+    }
+    fn map(&self) -> &'static Map {
+        self.ground.map()
+    }
+    fn runways(&self) -> &[Runway] {
+        // A draft of a map has no paving yet.
+        if self.ground.map().towns.is_some() && self.towns.is_none() { &[] } else { runways(self.ground.map()) }
+    }
+    fn ways(&self) -> Option<Ways> {
+        ways(self.map())
     }
 }
 

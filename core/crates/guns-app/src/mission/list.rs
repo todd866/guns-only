@@ -1,6 +1,7 @@
 //! The missions, as data. A new one is an entry here and some words in words.txt; places, runways and
 //! aircraft belong to the mission and never to the code that flies it.
 
+use crate::when::{AUGUST_14, Conditions, When, weather_over};
 use guns_core::JetKind;
 use guns_render::guns_world::{Map, maps};
 use guns_render::land::Visitor;
@@ -118,6 +119,16 @@ impl Task {
     }
 }
 
+impl Mission {
+    /// Where the sun stands, what grows and what the weather does.
+    pub fn conditions(&self) -> Conditions {
+        match self.when {
+            Some((day, hour)) => Conditions::north(self.map, day, hour, weather_over(self.map)),
+            None => When::default().conditions(self.map),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Mission {
     /// Never shown and never changed: saved games know it by this.
@@ -126,6 +137,8 @@ pub struct Mission {
     pub craft: Craft,
     /// The map it happens on.
     pub map: &'static Map,
+    /// The day of the year and the hour, over a map that has seasons.
+    pub when: Option<(f64, f64)>,
     pub start: Start,
     pub task: Task,
     /// For a controller or keys, and for the remote, which has its own.
@@ -195,6 +208,7 @@ pub const MISSIONS: [Mission; 2] = [Mission {
     title: "TOPSIDE",
     craft: Craft::Raptor,
     map: &maps::CANYON,
+    when: None,
     start: Start { at: [-43_251.0, -18_232.0], height: 868.0, heading: 126.0, knots: 420.0, damp: 1.0 },
     task: Task::Photographs(Spotter { at: DOT, eye: 1.25, other: [-39_404.0, -22_292.0], asks: &[Ask::Top, Ask::Burner, Ask::Look] }),
     // From scripted players (tests/topside.rs). With keys or a controller somebody who has just sat down
@@ -222,6 +236,7 @@ pub const MISSIONS: [Mission; 2] = [Mission {
     title: "THE PUSH",
     craft: Craft::Raptor,
     map: &maps::ALASKA,
+    when: Some((AUGUST_14, 11.0)),
     start: Start { at: [1_500.0, 52_000.0], height: 6_100.0, heading: 269.3, knots: 325.0, damp: 0.6 },
     task: Task::Push(Rendezvous {
         name: "THE LAKE",

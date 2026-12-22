@@ -3,7 +3,7 @@
 //! device, over the real land, through the whole app. What this cannot show is in spec/teaching.md.
 
 use guns_app::teach::{Item, Move, Skill};
-use guns_app::{App, Glass, Page};
+use guns_app::{App, Glass, Page, Plain};
 use guns_core::units::{to_deg, to_ft, to_kt};
 use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::{Ground, Pack};
@@ -492,4 +492,36 @@ fn whoever_flies_already_says_so_in_one_press() {
         let saved = p.app.unsaved().expect("worth remembering");
         assert!(saved.contains("pilot yes") && saved.contains("help off"));
     }
+}
+
+/// A slow picture after a quick one is ordinary on a busy machine. It once had everything asked for twice.
+#[test]
+fn uneven_pictures_ask_for_each_thing_once() {
+    let mut app = App::new(Box::new(Plain), b"", false);
+    let (mut time, mut last, mut said) = (0.0, String::new(), Vec::new());
+    for i in 0..12_000 {
+        time += if i % 2 == 0 { 0.004 } else { 0.05 };
+        let keys = match app.caption().control {
+            Some(Move::Fly([x, y])) => {
+                [(x > 0.3, key::RIGHT), (x < -0.3, key::LEFT), (y > 0.3, key::DOWN), (y < -0.3, key::UP)].iter().filter(|k| k.0).fold(0, |all, k| all | k.1)
+            }
+            Some(Move::Power(_)) => key::W,
+            Some(Move::Look(_)) => key::L,
+            _ => 0,
+        };
+        app.advance(time, &DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() });
+        let now = app.caption().line.map(|l| l.text).unwrap_or_default();
+        if now != last && !now.is_empty() {
+            said.push(now.clone());
+        }
+        last = now;
+        if app.lesson() == Some(Skill::Point) {
+            break;
+        }
+    }
+    assert_eq!(app.lesson(), Some(Skill::Point), "{said:?}");
+    let mut once = said.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), said.len(), "{said:?}");
 }

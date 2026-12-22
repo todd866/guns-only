@@ -1,7 +1,9 @@
 //! The places a mission can be flown over. A map is a choice of the mission; everything that differs from
 //! one to the next is said here, so that nothing else has to ask which it is.
 
-use guns_core::{V3, units::deg, v3};
+use guns_core::math::{asin, atan2, cos, sin, tan};
+use guns_core::units::{FT, deg};
+use guns_core::{V3, v3};
 
 /// What a runway is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +33,9 @@ pub struct Runway {
     pub short: [f64; 2],
     /// Crossed out: nothing lands here.
     pub closed: bool,
+    /// Which way the overhead circuit turns, and its height above the runway, metres.
+    pub break_left: bool,
+    pub circuit: f64,
 }
 
 impl Runway {
@@ -44,9 +49,10 @@ impl Runway {
         self.threshold + ahead * along + V3::UP.cross(ahead) * across
     }
 
+    /// The same runway from its other end. The circuit stays on the same side of it.
     pub fn other_way(&self) -> Runway {
         let heading_deg = (self.heading_deg + 180.0) % 360.0;
-        Runway { threshold: self.point(self.length, 0.0), heading_deg, names: [self.names[1], self.names[0]], short: [self.short[1], self.short[0]], ..*self }
+        Runway { threshold: self.point(self.length, 0.0), heading_deg, names: [self.names[1], self.names[0]], short: [self.short[1], self.short[0]], break_left: !self.break_left, ..*self }
     }
 }
 
@@ -63,6 +69,10 @@ pub struct Map {
     /// Written in the terrain pack.
     pub number: u32,
     pub name: &'static str,
+    /// Its middle: degrees north and east.
+    pub middle: [f64; 2],
+    /// Hours from Greenwich to the clocks there, in the flying months.
+    pub clock: f64,
     /// Files in core/assets/world.
     pub world: &'static str,
     pub roads: Option<&'static str>,
@@ -89,6 +99,29 @@ impl Map {
         MAPS.iter().copied().find(|m| m.number == number)
     }
 
+    /// Toward the sun on a day of the year, 1 to 366, at an hour by the clocks there. Right to about a third of a
+    /// degree, which is less than the sun's own width.
+    pub fn sun(&self, day: f64, hour: f64) -> V3 {
+        let turn = core::f64::consts::TAU / 365.24;
+        // The earth's place on its way round since the turn of the year, and how far that is from even.
+        let round = turn * (day - 1.0 + (hour - self.clock) / 24.0);
+        let late = 0.01672 * 2.0 * sin(round - 0.052);
+        let along = round - 1.3856 + late;
+        let tilt = deg(23.44);
+        let north = asin(sin(tilt) * sin(along));
+        // The sun is up to a quarter of an hour ahead of or behind the clocks.
+        let ahead = {
+            let a = atan2(cos(tilt) * sin(along), cos(along)) - (round - 1.3856);
+            guns_core::math::wrap_pi(a)
+        };
+        let noon = 12.0 - self.middle[1] / 15.0 + self.clock;
+        let past = deg(15.0 * (hour - noon)) - ahead;
+        let up = deg(self.middle[0]);
+        let height = asin(sin(up) * sin(north) + cos(up) * cos(north) * cos(past));
+        let from_south = atan2(sin(past), cos(past) * sin(up) - tan(north) * cos(up));
+        V3::from_heading(from_south + core::f64::consts::PI, height)
+    }
+
     pub fn home(&self) -> &Runway {
         &self.runways[0]
     }
@@ -108,6 +141,8 @@ pub static MAPS: [&Map; 2] = [&CANYON, &ALASKA];
 pub static CANYON: Map = Map {
     number: 1,
     name: "Canyon",
+    middle: [48.55, 25.10],
+    clock: 3.0,
     world: "world.gwp",
     roads: None,
     towns: None,
@@ -129,13 +164,15 @@ pub static CANYON: Map = Map {
         lit: true,
         short: [0.0; 2],
         closed: false,
+        break_left: true,
+        circuit: 1_500.0 * FT,
     }],
     pads: &[],
 };
 
 #[allow(clippy::too_many_arguments)]
 const fn strip(field: &'static str, names: [&'static str; 2], threshold: V3, heading_deg: f64, length: f64, width: f64, paving: Paving, lit: bool) -> Runway {
-    Runway { field, names, threshold, heading_deg, length, width, paving, lit, short: [0.0; 2], closed: false }
+    Runway { field, names, threshold, heading_deg, length, width, paving, lit, short: [0.0; 2], closed: false, break_left: true, circuit: 1_500.0 * FT }
 }
 
 /// The country round Anchorage: 122.88 km a side, its middle at 61.31 N 149.15 W. Headings are from the
@@ -143,6 +180,8 @@ const fn strip(field: &'static str, names: [&'static str; 2], threshold: V3, hea
 pub static ALASKA: Map = Map {
     number: 2,
     name: "Alaska",
+    middle: [61.31, -149.15],
+    clock: -8.0,
     world: "alaska.gwp",
     roads: Some("alaska.gwr"),
     towns: Some("alaska.gwt"),
@@ -151,22 +190,24 @@ pub static ALASKA: Map = Map {
     floor_step: 12.0,
     northern: true,
     snow_line: 1150.0,
-    // At about 3,000 feet, the farms of Palmer ahead, then the river and the wall of the Chugach.
-    start: [-1_000.0, 930.0, 42_000.0],
-    start_heading_deg: 188.0,
+    // At about 2,500 feet down the Knik Arm, the base on the left and the city ahead, with the sun going down
+    // over the inlet.
+    start: [-27_500.0, 780.0, 12_500.0],
+    start_heading_deg: 218.0,
     // From the public survey and the published airport directory, each on land made level at its middle height.
     runways: &[
-        strip("Elmendorf", ["06", "24"], v3(-37270.1, 57.9, -6639.5), 80.61, 3048.0, 61.0, Paving::Paved, true),
+        // Circuits at 1,700 ft on the altimeter, all on the north side.
+        Runway { circuit: 1_700.0 * FT - 64.9, ..strip("Elmendorf", ["06", "24"], v3(-37270.1, 64.9, -6639.5), 80.61, 3048.0, 61.0, Paving::Paved, true) },
         // Once 16/34. Renumbered, and closed until further notice.
-        Runway { closed: true, ..strip("Elmendorf", ["35", "17"], v3(-34554.2, 57.9, -7625.0), 0.59, 2454.0, 46.0, Paving::Paved, false) },
+        Runway { closed: true, ..strip("Elmendorf", ["35", "17"], v3(-34554.2, 64.9, -7625.0), 0.59, 2454.0, 46.0, Paving::Paved, false) },
         strip("Anchorage", ["7R", "25L"], v3(-48060.0, 32.4, -15516.3), 90.64, 3783.0, 61.0, Paving::Paved, true),
         strip("Anchorage", ["7L", "25R"], v3(-46195.0, 32.4, -15324.3), 90.63, 3231.0, 45.7, Paving::Paved, true),
         strip("Anchorage", ["15", "33"], v3(-46485.4, 32.4, -11979.5), 165.62, 3169.0, 60.0, Paving::Paved, true),
         strip("Merrill", ["26", "08"], v3(-36575.6, 39.6, -10295.5), 270.65, 1219.0, 30.0, Paving::Paved, true),
         strip("Merrill", ["17", "35"], v3(-37753.7, 39.6, -10306.8), 180.65, 803.0, 30.0, Paving::Paved, true),
         strip("Bryant", ["36", "18"], v3(-27132.4, 107.4, -5422.0), 11.57, 1248.0, 30.0, Paving::Paved, true),
-        strip("Palmer", ["10", "28"], v3(2619.2, 70.4, 31759.2), 113.26, 1102.0, 23.0, Paving::Paved, true),
-        Runway { short: [0.0, 153.0], ..strip("Palmer", ["34", "16"], v3(3323.0, 70.4, 30932.3), 359.77, 1831.0, 30.5, Paving::Paved, true) },
+        strip("Palmer", ["10", "28"], v3(2619.2, 75.9, 31759.2), 113.26, 1102.0, 23.0, Paving::Paved, true),
+        Runway { short: [0.0, 153.0], ..strip("Palmer", ["34", "16"], v3(3323.0, 75.9, 30932.3), 359.77, 1831.0, 30.5, Paving::Paved, true) },
         strip("Wasilla", ["04", "22"], v3(-21207.7, 104.0, 28911.1), 56.57, 1120.0, 23.0, Paving::Paved, true),
         strip("Birchwood", ["19R", "1L"], v3(-18782.7, 22.2, 12328.1), 219.71, 1206.0, 30.0, Paving::Paved, true),
         strip("Girdwood", ["02", "20"], v3(1427.6, 47.0, -38276.4), 39.36, 740.0, 18.0, Paving::Gravel, false),
@@ -180,9 +221,36 @@ pub static ALASKA: Map = Map {
         strip("Hay Flats", ["06", "24"], v3(-10647.5, 31.0, 27064.6), 90.32, 1084.0, 46.0, Paving::Grass, false),
     ],
     pads: &[
-        Pad { name: "Elmendorf", at: v3(-35_742.0, 57.9, -5_553.0), radius: 14.0 },
+        Pad { name: "Elmendorf", at: v3(-35_742.0, 64.9, -5_553.0), radius: 14.0 },
         Pad { name: "Bryant", at: v3(-26_218.0, 107.4, -4_079.0), radius: 13.0 },
         Pad { name: "Girdwood", at: v3(2_629.0, 47.0, -37_882.0), radius: 10.0 },
         Pad { name: "Knik Glacier", at: v3(20_501.0, 62.0, 13_963.0), radius: 14.0 },
     ],
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guns_core::units::to_deg;
+
+    /// Against published times of the sun at Anchorage.
+    #[test]
+    fn the_sun_keeps_time() {
+        let height = |day, hour| to_deg(asin(ALASKA.sun(day, hour).y));
+        // 21 June: highest at 13:58, 52.1 degrees. 21 December, by winter clocks: 12:58, 5.3 degrees at most.
+        assert!((height(172.0, 14.0) - 52.1).abs() < 0.4, "{}", height(172.0, 14.0));
+        assert!((height(355.0, 14.0) - 5.2).abs() < 0.4, "{}", height(355.0, 14.0));
+        // 14 August: up at about 6:20.
+        assert!(height(226.0, 6.1) < 0.3 && height(226.0, 6.75) > 0.5);
+        // Late in the morning it stands in the south-east, and at two in the south.
+        let bearing = |hour| to_deg(ALASKA.sun(226.0, hour).heading()).rem_euclid(360.0);
+        assert!((100.0..122.0).contains(&bearing(10.0)) && (176.0..184.0).contains(&bearing(14.05)), "{} {}", bearing(10.0), bearing(14.05));
+    }
+
+    #[test]
+    fn the_circuit_stays_on_one_side() {
+        let home = ALASKA.home();
+        assert!(home.break_left && !home.other_way().break_left);
+        assert!((home.other_way().other_way().threshold - home.threshold).length() < 1e-6);
+    }
+}

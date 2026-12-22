@@ -40,6 +40,12 @@ pub type Print = (u32, u32, Vec<u8>);
 
 const PRINT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
+/// The part of a picture that is the photograph, in pixels. On a display that is taller than it is wide it is
+/// the middle, half as wide again as it is tall.
+pub fn kept(size: (u32, u32)) -> (u32, u32) {
+    if size.0 < size.1 { (size.0, ((size.0 as f32 / 1.5).round() as u32).max(1)) } else { size }
+}
+
 impl Darkroom {
     /// `format` and `size` are those that the renderer was made for.
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32)) -> Darkroom {
@@ -57,7 +63,7 @@ impl Darkroom {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = |label, format, blend| {
+        let pipeline = |label, format, blend, entry| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -67,7 +73,7 @@ impl Darkroom {
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs"),
+                    entry_point: Some(entry),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
                 }),
@@ -80,9 +86,9 @@ impl Darkroom {
         let [from_one, from_sum] = [&one, &sum].map(|t| group(gpu, &layout, &sampler, t));
         Darkroom {
             size,
-            add: pipeline("expose", HDR_FORMAT, Some(wgpu::BlendState { color: part, alpha: part })),
-            show: pipeline("show photograph", format, None),
-            print: pipeline("print photograph", PRINT_FORMAT, None),
+            add: pipeline("expose", HDR_FORMAT, Some(wgpu::BlendState { color: part, alpha: part }), "fs"),
+            show: pipeline("show photograph", format, None, "fs_middle"),
+            print: pipeline("print photograph", PRINT_FORMAT, None, "fs_middle"),
             layout,
             sampler,
             one,
@@ -163,12 +169,13 @@ impl Darkroom {
 
     /// Begin to copy the photograph out. Ask [`Copying::take`] for it with each picture after this.
     pub fn copy(&self, gpu: &Gpu) -> Copying {
-        let print = gpu.target("print", self.size, PRINT_FORMAT, 1);
+        let size = kept(self.size);
+        let print = gpu.target("print", size, PRINT_FORMAT, 1);
         self.pass(gpu, &self.print, &self.from_sum, &print.view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), None, 1.0);
-        let row = (self.size.0 * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let row = (size.0 * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("print"),
-            size: u64::from(row) * u64::from(self.size.1),
+            size: u64::from(row) * u64::from(size.1),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -179,7 +186,7 @@ impl Darkroom {
         let ready = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
         let tell = ready.clone();
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| tell.store(if r.is_ok() { 1 } else { 2 }, std::sync::atomic::Ordering::Release));
-        Copying { buffer, size: self.size, row, ready }
+        Copying { buffer, size, row, ready }
     }
 }
 

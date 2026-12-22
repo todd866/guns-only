@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 const LANDSCAPE = { width: 844, height: 390 }, PORTRAIT = { width: 390, height: 844 };
 const EDGES = new Map([[LANDSCAPE, { left: 47, right: 47, top: 0, bottom: 21 }], [PORTRAIT, { left: 0, right: 0, top: 47, bottom: 34 }]]);
-const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
+export const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
 /** Pixels to a point. A real phone has 3; drawn in software, more than 1 takes seconds a picture. */
 const SHARP = Number(process.env.SHARP ?? 1);
 const AIR = 1, MENU = 2;
@@ -65,10 +65,33 @@ function countMemory() {
   };
 }
 
+/** Fingers, through the browser's own door for testers. */
+export function touching(glass) {
+  /** Every finger on the glass from now on. */
+  const touch = (type, at, more) => glass.send("Input.dispatchTouchEvent", { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })), ...more });
+  const tap = async (x, y) => {
+    // A busy machine may take a second over what a finger does in a tenth, so say when it was.
+    const timestamp = Date.now() / 1000;
+    await touch("touchStart", [[x, y]], { timestamp });
+    await touch("touchEnd", [], { timestamp: timestamp + 0.08 });
+  };
+  return { touch, tap };
+}
+
+/** The middle of a line of a list, laid out as glass.rs does. */
+export function lines(i, count, { width: across, height: tall }, e) {
+  const columns = across > tall ? 2 : 1;
+  const down = Math.ceil(count / columns), middle = (tall + e.top - e.bottom) / 2;
+  const step = Math.min(56, (tall - e.top - e.bottom - 24) / down);
+  return [columns === 1 ? across / 2 : across / 2 + (i < down ? -160 : 160), middle + (i % down - down / 2 + 0.5) * step];
+}
+
 export async function flyWithAThumb(browser, address, out, watch) {
   const context = await browser.newContext({ viewport: LANDSCAPE, deviceScaleFactor: SHARP, isMobile: true, hasTouch: true, userAgent: IPHONE });
   const page = await context.newPage();
-  const { heard, lines, well } = watch(page);
+  const { heard, lines: log, well } = watch(page);
+  // Somebody who has had the first flight. What a stranger meets is in test-journey.mjs.
+  await page.addInitScript(() => { if (!localStorage.getItem("guns-only-flight")) localStorage.setItem("guns-only-flight", "begun yes\nlandings 5\nview chase"); });
   await page.addInitScript(countMemory);
   await page.addInitScript(listenIn);
   const glass = await context.newCDPSession(page);
@@ -76,16 +99,9 @@ export async function flyWithAThumb(browser, address, out, watch) {
     await page.setViewportSize(way);
     await glass.send("Emulation.setSafeAreaInsetsOverride", { insets: EDGES.get(way) });
   };
-  /** Every finger on the glass from now on. */
-  const touch = (type, at, more) => glass.send("Input.dispatchTouchEvent", { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })), ...more });
+  const { touch, tap } = touching(glass);
   const fingers = (type, ...at) => touch(type, at);
   const lift = () => fingers("touchEnd");
-  const tap = async (x, y) => {
-    // A busy machine may take a second over what a finger does in a tenth, so say when it was.
-    const timestamp = Date.now() / 1000;
-    await touch("touchStart", [[x, y]], { timestamp });
-    await touch("touchEnd", [], { timestamp: timestamp + 0.08 });
-  };
   const state = async () => {
     const [heading, bank, climb, knots, where, leg, grade, wheels, flare] = await page.evaluate(() => [...window.game.state()]);
     return { heading, bank, climb, knots, where, leg, grade, wheels, flare };
@@ -113,14 +129,14 @@ export async function flyWithAThumb(browser, address, out, watch) {
   const flyTheCircuit = async () => {
     const round = name => page.getByRole("button", { name });
     const press = async name => { const b = await round(name).boundingBox(); await tap(b.x + b.width / 2, b.y + b.height / 2); };
-    /** From the menu. The places are the runway, the overhead, straight in and the air. */
-    const begin = async (place, way) => { await choose(BEGIN, way); await tap(...line(place, 4, way)); };
+    /** From the menu, by way of the page of everything there is to fly. */
+    const begin = async (flight, way) => { await choose(ELSE, way); await tap(...line(flight, FLIGHTS, way)); };
     const slideUp = async () => { await fingers("touchStart", [200, 300]); await fingers("touchMove", [200, 220]); };
 
-    await choose(BEGIN, LANDSCAPE);
+    await choose(ELSE, LANDSCAPE);
     await page.waitForTimeout(1500);
     await picture("circuit-1-places");
-    await tap(...line(0, 4, LANDSCAPE));
+    await tap(...line(TAKE_OFF, FLIGHTS, LANDSCAPE));
     await until("it stands on the runway", s => s.where === AIR && s.leg === LINE_UP);
     await round("Take off").waitFor();
     await page.waitForTimeout(1500);
@@ -136,7 +152,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
 
     await tap(400, 200);
     await until("the menu from the air", s => s.where === MENU);
-    await begin(1, LANDSCAPE);
+    await begin(OVERHEAD, LANDSCAPE);
     await until("on initial", s => s.where === AIR && s.leg === INITIAL);
     await page.waitForTimeout(1500);
     await picture("circuit-3-initial");
@@ -168,7 +184,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
 
     await tap(200, 300);
     await until("the menu upright", s => s.where === MENU);
-    await begin(2, PORTRAIT);
+    await begin(STRAIGHT_IN, PORTRAIT);
     await until("straight in", s => s.leg === FINAL);
     await round("Go around").waitFor();
     assert(await page.locator("#slower").isHidden(), "there is nothing to go slower for");
@@ -188,7 +204,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await picture("phone-1-first");
 
   // The first touch of all brings the sound. Before it there is none.
-  assert(!lines.some(l => l.includes("page: sound at")), "nothing plays before anybody has touched anything");
+  assert(!log.some(l => l.includes("page: sound at")), "nothing plays before anybody has touched anything");
   await tap(400, 200);
   await until("a tap is the menu", s => s.where === MENU);
   await heard("page: sound at", 60);
@@ -244,14 +260,10 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await until("a tap is the menu", s => s.where === MENU);
   assert(await faster.isHidden(), "the buttons go away with the flight");
   await picture("phone-4-menu");
-  /** The middle of a line of a list, laid out as glass.rs does. */
-  const line = (i, count, way) => {
-    const { width: across, height: tall } = way, e = EDGES.get(way), columns = across > tall ? 2 : 1;
-    const down = Math.ceil(count / columns), middle = (tall + e.top - e.bottom) / 2;
-    const step = Math.min(56, (tall - e.top - e.bottom - 24) / down);
-    return [columns === 1 ? across / 2 : across / 2 + (i < down ? -160 : 160), middle + (i % down - down / 2 + 0.5) * step];
-  };
-  const CHOICES = 11, RESUME = 0, BEGIN = 2, VIEW = 4, SOUND = 5, CONTROLS = 7;
+  const line = (i, count, way) => lines(i, count, way, EDGES.get(way));
+  const CHOICES = 10, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 6;
+  const FLIGHTS = 6, TAKE_OFF = 2, OVERHEAD = 3, STRAIGHT_IN = 4;
+  const HELPS = 6, CONTROLS = 1;
   const choose = (i, way) => tap(...line(i, CHOICES, way));
   // Quieter with the - at the end of its line, off and on with the rest of it.
   const kept = () => page.evaluate(() => localStorage.getItem("guns-only-flight"));
@@ -271,7 +283,9 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await says("off", "sound off");
   await tap(soundX - 80, soundY);
   await says("on", "sound on");
-  await choose(CONTROLS, LANDSCAPE);
+  await choose(HELP, LANDSCAPE);
+  await page.waitForTimeout(500);
+  await tap(...line(CONTROLS, HELPS, LANDSCAPE));
   await page.waitForTimeout(1000);
   await picture("phone-5-controls");
   await tap(400, 200);

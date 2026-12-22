@@ -7,7 +7,7 @@ use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
 use crate::mission::page;
 use crate::glass::{self, Glass};
 use crate::ground_marks;
-use crate::menu::{Choice, Go, Menu, Page};
+use crate::menu::{Choice, Elsewhere, Menu, Page};
 use crate::runway::{Fault, GLIDE, Landing, Runway, Touchdown};
 use crate::settings::Settings;
 use crate::teach::caption::{self, Hold};
@@ -50,6 +50,8 @@ pub struct Shown<'a> {
     pub mission: Option<page::View<'a>>,
     /// The photograph of the album that is open.
     pub album: (&'a Career, usize),
+    /// Away from the valley, where the album is.
+    pub north: bool,
     /// How much of the picture is hidden in white, 0..1.
     pub veil: f32,
     pub timing: Option<&'a Second>,
@@ -65,7 +67,7 @@ pub struct Learn<'a> {
     pub caption: Caption,
     pub desk: Option<Desk>,
     /// The line lit on the page of things to fly, while it is open.
-    pub elsewhere: Option<usize>,
+    pub elsewhere: Option<Elsewhere>,
     /// Where a thumb has put the ring the jet flies to.
     pub ring: Option<V3>,
     /// Too early to talk of runways.
@@ -78,6 +80,13 @@ pub struct Learn<'a> {
     pub landing: Option<(bool, bool)>,
     /// Seconds, for whatever moves.
     pub time: f64,
+}
+
+impl Learn<'_> {
+    /// Something stands above the words: the way out, or what the compass is.
+    pub fn above(&self) -> bool {
+        self.way_out || self.teacher.lit(Item::Compass).is_some()
+    }
 }
 
 impl Shown<'_> {
@@ -105,10 +114,11 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     match (s.menu.page, &s.mission) {
         (Page::Viewing, Some(m)) => page::viewing(&mut o, m, display),
-        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, display, s.device),
+        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, display, s.device, s.glass.as_ref()),
         _ => {}
     }
-    if matches!(s.menu.page, Page::Flying | Page::Paused) {
+    // A menu for fingers needs the whole of a phone.
+    if s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none() {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         // With one thing to look at, nothing else is on the glass.
@@ -141,7 +151,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         // Messages from the air wait until the menu is out of the way.
     } else if s.frame.gcas.flying && s.crashed.is_none() {
         note(&mut o, s, "TERRAIN", 330.0, AMBER);
-    } else if let Some(words) = s.note {
+    } else if let Some(words) = s.note.filter(|_| s.learn.caption.line.is_none()) {
         note(&mut o, s, words, 300.0, WHITE);
     } else if let Some((words, ink)) =
         advice(s).filter(|_| s.mission.is_none() && s.learn.landing.is_none() && s.settings.help && s.crashed.is_none())
@@ -165,10 +175,9 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     match (s.menu.page, &s.glass) {
         (Page::Title, Some(g)) => glass::title(&mut o, s, g),
-        (Page::Paused, Some(g)) if let Some(lit) = s.learn.elsewhere => glass::elsewhere(&mut o, s, g, lit),
-        (Page::Paused, None) if let Some(lit) = s.learn.elsewhere => {
-            let all = Go::ALL.map(|go| go.name(s.learn.learner).to_string());
-            lines(&mut o, &all, lit);
+        (Page::Paused, Some(g)) if let Some(at) = &s.learn.elsewhere => glass::elsewhere(&mut o, s, g, at),
+        (Page::Paused, None) if let Some(at) = &s.learn.elsewhere => {
+            lines(&mut o, &at.names(s.learn.learner, s.settings.when), at.lit);
         }
         (Page::Paused, Some(g)) if let Some(d) = &s.learn.desk => {
             let rows: Vec<_> = desk::lines(d, s.settings, &s.learn.teacher.known, s.device).iter().map(|(a, b, _)| (*a, *b)).collect();
@@ -195,7 +204,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         },
     }
     if s.menu.page == Page::Flying && s.crashed.is_none() && s.card.is_none() {
-        let hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.way_out);
+        let hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.above());
         caption::draw(&mut o, &s.learn.caption, &hold, s.view == View::Chase);
         if s.learn.way_out {
             note(&mut o, s, caption::way_out(s.device), 150.0, WHITE);
@@ -420,7 +429,10 @@ fn simple_attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
     let wide = o.width;
     let jet = &s.frame.player;
     let along = jet.vel.unit_or(jet.att.forward());
-    let inside = |p: &[f32; 2]| (40.0..wide - 40.0).contains(&p[0]) && (40.0..HEIGHT - 40.0).contains(&p[1]);
+    // The whole marker clear of the edges, and of the notch.
+    let edge = 40.0 * glass::marks(s.glass.as_ref());
+    let [left, top, right, foot] = s.glass.as_ref().map_or([0.0, 0.0, wide, HEIGHT], |g| g.clear(wide));
+    let inside = |p: &[f32; 2]| (left + edge..right - edge).contains(&p[0]) && (top + edge..foot - edge).contains(&p[1]);
     let toward = |dir: V3| shows_at(s, wide, s.camera.eye + dir * 5_000.0).filter(inside);
     let level = |across: f64| toward(V3::from_heading(along.heading() + deg(across), 0.0));
     for side in [1.0, -1.0] {
@@ -744,6 +756,7 @@ pub mod words {
             Choice::Resume => "RESUME".into(),
             Choice::Restart => "RESTART".into(),
             Choice::Else => "FLY SOMETHING ELSE".into(),
+            Choice::Album if s.north => "ALBUM: IN THE VALLEY".into(),
             Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
             Choice::Comfort => "HELP AND BUTTONS".into(),
             Choice::Skip => "SKIP THIS FLIGHT".into(),
@@ -902,6 +915,7 @@ fn timing(o: &mut Overlay, s: &Shown, t: &Second, display: (u32, u32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use guns_render::guns_world::maps;
     use crate::runway::Place;
     use guns_core::v3;
 
@@ -956,6 +970,7 @@ mod tests {
                                 rotate: 70.0,
                                 mission: None,
                                 album: (&career, 0),
+                                north: false,
                                 veil: 0.5,
                                 timing: Some(&second),
                                 machine,
@@ -1032,6 +1047,7 @@ mod tests {
                                 rotate: 70.0,
                                 mission: None,
                                 album: (&career, 0),
+                                north: false,
                                 veil: 0.0,
                                 timing: None,
                                 machine: "",
@@ -1039,7 +1055,8 @@ mod tests {
                                     teacher: &teacher,
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
-                                    elsewhere: (card.is_none() && view == View::Cockpit).then_some(1),
+                                    elsewhere: (card.is_none() && view == View::Cockpit)
+                                        .then_some(Elsewhere { map: if device == Device::Touch { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,

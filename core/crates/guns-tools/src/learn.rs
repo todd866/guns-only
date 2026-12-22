@@ -56,6 +56,7 @@ pub fn run(args: &[String]) {
         return menus(&mut stage, folder, size, b"");
     }
     let mut app = App::new(Box::new(ground), saved.as_bytes(), false);
+    crate::phone(&mut app, device, size);
     stage.clouds(&app.scene().weather);
     let mut thumb = [0.0; 2];
     let mut said = None;

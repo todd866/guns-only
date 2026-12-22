@@ -1,9 +1,14 @@
 //! Where nothing may grow on a map with roads: on them, under buildings, on car parks and airfields.
 
-use guns_world::roads::{Kind, Roads};
-use guns_world::towns::Towns;
-use guns_world::Map;
+use std::collections::HashMap;
+use std::sync::Arc;
 
+use guns_world::roads::{Kind, Roads};
+use guns_world::towns::{Build, Towns};
+use guns_core::V3;
+use guns_world::{Ground, Map};
+
+use super::bake::{chance, hash};
 use super::plants::SQUARE;
 
 /// Cells to a side of one planting square, 5 m each.
@@ -18,8 +23,58 @@ pub struct Clear {
 
 /// What stands and lies on the map.
 pub struct Built {
-    pub roads: Roads,
-    pub towns: Towns,
+    pub roads: Arc<Roads>,
+    pub towns: Arc<Towns>,
+    /// Triangles of paving by the planting squares they reach into: which lot, and which of its triangles.
+    paving: HashMap<(i32, i32), Vec<(u32, u32)>>,
+}
+
+impl Built {
+    pub fn new(roads: Roads, towns: Towns) -> Built {
+        let mut paving: HashMap<(i32, i32), Vec<(u32, u32)>> = HashMap::new();
+        for (l, lot) in towns.lots.iter().enumerate() {
+            for (k, t) in lot.corners.as_chunks::<3>().0.iter().enumerate() {
+                let span = |a: usize| {
+                    let n = |v: f64| (v / SQUARE).floor() as i32;
+                    let (low, high) = t.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[a]), h.max(p[a])));
+                    n(low - 3.0)..=n(high + 3.0)
+                };
+                for j in span(1) {
+                    span(0).for_each(|i| paving.entry((i, j)).or_default().push((l as u32, k as u32)));
+                }
+            }
+        }
+        Built { roads: roads.into(), towns: towns.into(), paving }
+    }
+
+    /// The triangles of paving within `reach` metres of a place, east or west and north or south.
+    pub fn paved(&self, at: [f64; 2], reach: f64) -> impl Iterator<Item = &[[f64; 2]; 3]> {
+        let span = |k: usize| ((at[k] - reach) / SQUARE).floor() as i32..=((at[k] + reach) / SQUARE).floor() as i32;
+        let mut all: Vec<(u32, u32)> = span(1).flat_map(|j| span(0).filter_map(move |i| self.paving.get(&(i, j)))).flatten().copied().collect();
+        all.sort_unstable();
+        all.dedup();
+        all.into_iter().map(|(lot, k)| &self.towns.lots[lot as usize].corners.as_chunks::<3>().0[k as usize])
+    }
+}
+
+/// Some of the houses, for people to live in. Every house of a city would be more than anyone could look at, so in a
+/// crowded place only a few are taken.
+pub fn homes(towns: &Towns, ground: &Ground) -> Vec<guns_life::Home> {
+    // To a square kilometre, near enough.
+    const MOST: usize = 12;
+    let mut taken: HashMap<(i32, i32), usize> = HashMap::new();
+    let houses = towns.buildings.iter().enumerate().filter(|(i, b)| b.build == Build::House && chance(hash(*i as i32, 0, 720)) < 0.25);
+    houses
+        .filter(|(_, b)| {
+            let count = taken.entry((b.at[0] as i32 / 1000, b.at[1] as i32 / 1000)).or_default();
+            *count += 1;
+            *count <= MOST
+        })
+        .map(|(_, b)| {
+            let [east, north] = b.at.map(f64::from);
+            guns_life::Home { at: V3 { x: east, y: ground.height(east, north), z: north }, heading: f64::from(b.heading), tall: f64::from(b.height) }
+        })
+        .collect()
 }
 
 impl Clear {
@@ -62,16 +117,11 @@ impl Clear {
         for p in map.pads {
             c.mark([p.at.x, p.at.z], p.radius + 12.0, |q| (q[0] - p.at.x).hypot(q[1] - p.at.z) < p.radius + 12.0);
         }
-        for lot in &built.towns.lots {
-            let Some(first) = lot.corners.first() else { continue };
-            if (first[0] - middle[0]).abs().max((first[1] - middle[1]).abs()) > 4_000.0 {
-                continue;
-            }
-            for t in lot.corners.as_chunks::<3>().0 {
-                let centre = [0, 1].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
-                let reach = t.iter().map(|p| (p[0] - centre[0]).hypot(p[1] - centre[1])).fold(0.0, f64::max);
-                c.mark(centre, reach + 3.0, |p| inside(p, t, 2.5));
-            }
+        let square = corner.map(|v| (v / SQUARE).round() as i32);
+        for (lot, k) in built.paving.get(&(square[0], square[1])).into_iter().flatten() {
+            let t = &built.towns.lots[*lot as usize].corners.as_chunks::<3>().0[*k as usize];
+            let (low, high) = ([0, 1].map(|a| t.iter().map(|p| p[a]).fold(f64::MAX, f64::min)), [0, 1].map(|a| t.iter().map(|p| p[a]).fold(f64::MIN, f64::max)));
+            c.fill([0, 1].map(|a| (low[a] + high[a]) * 0.5), [0, 1].map(|a| (high[a] - low[a]) * 0.5 + 3.0), |p| inside(p, t, 2.5));
         }
         c
     }

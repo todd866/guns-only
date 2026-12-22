@@ -23,6 +23,19 @@ struct V {
 const HOUSE = 0u; const BLOCK = 1u; const SHED = 2u; const HANGAR = 3u; const TOWER = 4u; const BARN = 5u; const TANK = 6u;
 const TRAILER = 7u; const MAST = 8u; const GLASSHOUSE = 9u; const SILO = 11u; const CONCRETE = 12u; const TIMBER = 13u;
 
+// Seven sorts of tower: pale concrete, buff stone, brown brick, white panels, and three kinds of glass.
+fn tower_sort(a: f32) -> u32 { return min(u32(a * 7.0), 6u); }
+fn tower_wall(a: f32) -> vec3f {
+  var walls = array(vec3f(0.42, 0.40, 0.36), vec3f(0.36, 0.28, 0.19), vec3f(0.21, 0.115, 0.075), vec3f(0.58, 0.57, 0.54),
+    vec3f(0.085, 0.105, 0.125), vec3f(0.10, 0.080, 0.055), vec3f(0.26, 0.28, 0.29));
+  return walls[tower_sort(a)];
+}
+// How much of its walls is glass, all told.
+fn tower_glass(a: f32) -> f32 {
+  var shares = array(0.38, 0.32, 0.28, 0.45, 0.92, 0.85, 0.70);
+  return shares[tower_sort(a)];
+}
+
 fn wall_color(build: u32, a: f32, b: f32) -> vec3f {
   switch (build) {
     case HOUSE: {
@@ -37,7 +50,7 @@ fn wall_color(build: u32, a: f32, b: f32) -> vec3f {
     }
     case SHED: { return mix(vec3f(0.42, 0.42, 0.40), select(vec3f(0.17, 0.22, 0.27), vec3f(0.36, 0.31, 0.23), a > 0.5), b * 0.8); }
     case HANGAR: { return mix(vec3f(0.36, 0.35, 0.32), vec3f(0.245, 0.250, 0.250), b); }
-    case TOWER: { return mix(vec3f(0.30, 0.27, 0.225), vec3f(0.175, 0.185, 0.195), a); }
+    case TOWER: { return tower_wall(a) * (0.85 + 0.3 * b); }
     case BARN: { return select(vec3f(0.250, 0.052, 0.036), vec3f(0.38, 0.37, 0.34), a > 0.6); }
     case TANK: { return mix(vec3f(0.56, 0.56, 0.53), vec3f(0.44, 0.42, 0.36), a); }
     case SILO: { return vec3f(0.44, 0.45, 0.45); }
@@ -198,10 +211,23 @@ fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half -
     if (in.build == TOWER || in.build == BLOCK) {
       let floors = select(3.4, 3.7, in.build == TOWER);
       let up = fract(y / floors) * floors;
-      let bay = select(3.4, 1.9, in.build == TOWER && in.wall.w > 0.4);
-      let across = select(band(fract(u / bay) * bay, bay * 0.5, bay * 0.36, wide), 1.0, in.build == TOWER && in.wall.w > 0.75);
       let top = step(y, in.wall.y - 1.0) * step(0.6, y);
-      glass = band(up, 1.75, 0.85, wide) * across * top;
+      if (in.build == TOWER) {
+        switch (tower_sort(in.wall.w)) {
+          // Punched windows, in ones and in pairs.
+          case 0u: { glass = band(up, 1.8, 0.95, wide) * band(fract(u / 3.0) * 3.0, 1.5, 0.95, wide); }
+          case 1u: { glass = band(up, 1.8, 1.05, wide) * band(fract(u / 2.3) * 2.3, 1.15, 0.55, wide); }
+          case 2u: { glass = band(up, 1.7, 0.80, wide) * band(fract(u / 4.6) * 4.6, 2.3, 1.55, wide) * (1.0 - band(fract(u / 4.6) * 4.6, 2.3, 0.15, wide)); }
+          // Ribbons from corner to corner.
+          case 3u: { glass = band(up, 1.8, 0.90, wide); }
+          case 6u: { glass = max(band(up, 1.9, 1.25, wide) * (1.0 - band(fract(u / 9.0) * 9.0, 4.5, 0.7, wide)), 0.0); }
+          // Nothing but glass, in a grid of thin bars.
+          default: { glass = 1.0 - 0.75 * max(band(up, 0.1, 0.16, wide), band(fract(u / 1.5) * 1.5, 0.75, 0.05, wide)); }
+        }
+        glass *= top;
+      } else {
+        glass = band(up, 1.75, 0.85, wide) * band(fract(u / 3.4) * 3.4, 1.7, 1.22, wide) * top;
+      }
       if (in.build == BLOCK && in.wall.w < 0.35 && floor(y / floors) > 0.5) { glass = 0.0; }
     } else if (in.build == HOUSE || in.build == TRAILER) {
       let up = fract(y / 2.8) * 2.8;
@@ -223,9 +249,12 @@ fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half -
       if (short) { albedo = mix(albedo, albedo * select(vec3f(0.45), vec3f(0.60, 0.62, 0.65), in.build == HANGAR), band(middle, 0.0, gap, wide) * band(y, 0.0, door, wide)); }
     }
     glass *= fade;
-    // Windows too small to draw still darken the wall.
-    if (in.build == TOWER || in.build == BLOCK) { albedo *= mix(0.66, 1.0, fade); }
-  } else if (in.build == TOWER || in.build == BLOCK) {
+    // Windows too small to draw are still dark, and still shine.
+    if (in.build == TOWER) { glass = mix(tower_glass(in.wall.w), glass, fade); }
+    if (in.build == BLOCK) { albedo *= mix(0.66, 1.0, fade); }
+  } else if (in.build == TOWER) {
+    glass = tower_glass(in.wall.w);
+  } else if (in.build == BLOCK) {
     albedo *= 0.66;
   }
   // The foot of a wall sees less sky, and is splashed.
@@ -233,8 +262,15 @@ fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half -
   let sun = in.sun.rgb * jet_shadow(in.p);
   var color = albedo * (sun * max(dot(n, frame.sun.xyz), 0.0) + sky_light(n) * open);
   if (glass > 0.0) {
-    let glancing = 0.05 + 0.75 * pow(1.0 - max(-dot(n, v), 0.0), 5.0);
-    let bright = sky_mirror(reflect(v, n), 0.05) * glancing + sun * pow(max(dot(n, normalize(frame.sun.xyz - v)), 0.0), 400.0) * 1.5;
+    // Coated glass on a tower throws back much more of the sky than a window does.
+    let coat = select(0.05, 0.24, in.build == TOWER);
+    let glancing = coat + (0.80 - coat) * pow(1.0 - max(-dot(n, v), 0.0), 5.0);
+    // No two panes hang quite true.
+    let pane = floor(vec2f(in.at.x / 1.5, in.at.y / 3.7));
+    let tilt = (chance(mixed(vec2i(pane) + i32(in.wall.w * 9000.0), 712u)) - 0.5) * 0.05 * smoothstep(3.0, 0.8, wide);
+    var back = reflect(v, normalize(n + vec3f(0.0, tilt, 0.0)));
+    back.y = max(back.y, 0.015);
+    let bright = sky_mirror(back, 0.05) * glancing + sun * pow(max(dot(n, normalize(frame.sun.xyz - v)), 0.0), 400.0) * 1.5;
     color = mix(color, vec3f(0.018, 0.022, 0.026) * sky_light(n) + bright, glass * 0.92);
   }
   let o = outlook(place);

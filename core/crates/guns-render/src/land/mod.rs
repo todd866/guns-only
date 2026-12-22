@@ -136,6 +136,8 @@ struct Budget {
     fineness: f64,
     /// Side of the square of grass, cells, and metres to a cell.
     grass: (u32, f32),
+    /// Side of the square of blades of ice, in blades.
+    seracs: u32,
     /// How far off big roads and railways are drawn, then streets and car parks, then buildings; and the least
     /// share of its distance that a building must measure to be drawn.
     big_roads: f32,
@@ -144,8 +146,8 @@ struct Budget {
     least: f32,
 }
 
-const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1), big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022 };
-const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7), big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016 };
+const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1), seracs: 90, big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022 };
+const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7), seracs: 150, big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016 };
 
 impl Budget {
     /// A long lens brings far trees close, and shows few of them at once.
@@ -162,6 +164,8 @@ fn budget(gpu: &Gpu) -> &'static Budget {
 
 /// Grass is drawn below this height above the ground.
 const GRASS_CEILING: f64 = 200.0;
+/// And ice below this.
+const SERAC_CEILING: f64 = 700.0;
 const PATCH_ROOM: usize = 512;
 
 struct Pipelines {
@@ -169,6 +173,7 @@ struct Pipelines {
     /// Whole, going and coming: see `crowd::Fade`.
     scenery: [wgpu::RenderPipeline; 3],
     grass: wgpu::RenderPipeline,
+    seracs: wgpu::RenderPipeline,
     lamps: wgpu::RenderPipeline,
     made: wgpu::RenderPipeline,
     runways: wgpu::RenderPipeline,
@@ -208,6 +213,8 @@ struct Drawn {
     /// Patches in each tier, as they lie in the buffer.
     tiers: [core::ops::Range<u32>; 3],
     grass: u32,
+    /// Blades of ice.
+    seracs: u32,
     lamps: u32,
 }
 
@@ -337,6 +344,19 @@ impl Land {
         self.loaded.as_ref().map(|l| &l.ground)
     }
 
+    /// The real roads and buildings, on a map that has them.
+    pub fn roads(&self) -> Option<&Arc<Roads>> {
+        self.loaded.as_ref()?.built.as_ref().map(|b| &b.what.roads)
+    }
+    pub fn towns(&self) -> Option<&Arc<Towns>> {
+        self.loaded.as_ref()?.built.as_ref().map(|b| &b.what.towns)
+    }
+
+    /// Triangles of roads and of buildings in the frame last chosen.
+    pub fn built_triangles(&self) -> (u32, u32) {
+        self.loaded.as_ref().and_then(|l| l.built.as_ref()).map_or((0, 0), |b| (b.made.triangles(), b.buildings.triangles()))
+    }
+
     /// Put these on the ground in place of the last visitors, and clear the trees from around them. Costs
     /// a moment, so do it with a cut.
     pub fn receive(&mut self, visitors: &[Visitor]) -> Result<(), LandError> {
@@ -353,21 +373,13 @@ impl Land {
     }
 
     /// The houses, for whoever lives in them.
-    pub fn homes(&self) -> impl Iterator<Item = guns_life::Home> {
-        self.loaded.iter().flat_map(|l| l.places.standing.iter().filter(|s| l.kit.items[s.item].name.starts_with("house")).map(|s| guns_life::Home { at: s.at, heading: s.heading, tall: l.kit.items[s.item].height() as f64 }))
-    }
-
-    /// The real roads and buildings, on a map that has them.
-    pub fn roads(&self) -> Option<&Roads> {
-        self.loaded.as_ref()?.built.as_ref().map(|b| &b.what.roads)
-    }
-    pub fn towns(&self) -> Option<&Towns> {
-        self.loaded.as_ref()?.built.as_ref().map(|b| &b.what.towns)
-    }
-
-    /// Triangles of roads and of buildings in the frame last chosen.
-    pub fn built_triangles(&self) -> (u32, u32) {
-        self.loaded.as_ref().and_then(|l| l.built.as_ref()).map_or((0, 0), |b| (b.made.triangles(), b.buildings.triangles()))
+    pub fn homes(&self) -> Vec<guns_life::Home> {
+        let Some(l) = &self.loaded else { return Vec::new() };
+        if let Some(b) = &l.built {
+            return clear::homes(&b.what.towns, &l.ground);
+        }
+        let houses = l.places.standing.iter().filter(|s| l.kit.items[s.item].name.starts_with("house"));
+        houses.map(|s| guns_life::Home { at: s.at, heading: s.heading, tall: l.kit.items[s.item].height() as f64 }).collect()
     }
 
     /// Choose what to draw. Call it before the scene's own pass begins.
@@ -421,6 +433,10 @@ impl Land {
         let (east, north) = (first(eye.x + ahead.x), first(eye.z + ahead.z));
         self.frame.grass = if above_ground < GRASS_CEILING { side * side } else { 0 };
 
+        // Where broken ice may stand about the eye.
+        let icy = |east: f64, north: f64| l.soil.kinds_at(eye.x + east, eye.z + north)[0] > 0.3;
+        let near_ice = above_ground < SERAC_CEILING && [(0.0, 0.0), (500.0, 0.0), (-500.0, 0.0), (0.0, 500.0), (0.0, -500.0)].into_iter().any(|(e, n)| icy(e, n));
+        self.frame.seracs = if near_ice { budget.seracs * budget.seracs } else { 0 };
         let home = l.ground.map().home();
         let (sin, cos) = home.heading().sin_cos();
         let s = &self.season;
@@ -431,7 +447,7 @@ impl Land {
             grass: [(east * cell as f64 - eye.x) as f32, (north * cell as f64 - eye.z) as f32, cell, side as f32],
             grass_cell: [east as f32, north as f32, 0.0, above_ground as f32],
             trees: [1.0 / budget.sight, budget.full, budget.simple, self.wash.len() as f32],
-            look: [l.ground.map().height_step as f32, l.ground.map().northern as u32 as f32, 0.0, 0.0],
+            look: [l.ground.map().height_step as f32, l.ground.map().northern as u32 as f32, budget.seracs as f32, 0.0],
             wash: core::array::from_fn(|k| self.wash.get(k).map_or([0.0; 4], |(at, age, strength)| [(at.x - eye.x) as f32, (at.z - eye.z) as f32, *age, *strength])),
         };
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
@@ -470,6 +486,10 @@ impl Land {
         if self.frame.grass > 0 {
             pass.set_pipeline(&self.pipelines.grass);
             pass.draw(0..21, 0..self.frame.grass);
+        }
+        if self.frame.seracs > 0 {
+            pass.set_pipeline(&self.pipelines.seracs);
+            pass.draw(0..24, 0..self.frame.seracs);
         }
         // Over the finished ground, and hidden by all that stands on it.
         if let Some(b) = &l.built {
@@ -519,7 +539,7 @@ impl places::Lamp {
 
 impl Standing {
     fn new(gpu: &Gpu, [roads, towns]: [&[u8]; 2], laid: &Laid, ground: &Ground) -> Result<Standing, LandError> {
-        let what = Built { roads: Roads::read(roads)?, towns: Towns::read(towns)? };
+        let what = Built::new(Roads::read(roads)?, Towns::read(towns)?);
         let made = Made::new(gpu, laid, ground.map());
         Ok(Standing {
             buildings: Buildings::new(gpu, laid),
@@ -603,10 +623,11 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     entries.extend((1..4).map(|i| entry(i, S::VERTEX_FRAGMENT, sampler)));
     // Each stage may read sixteen textures, and light.wgsl has some of them.
     entries.extend((4..6).map(|i| entry(i, S::VERTEX, picture(whole))));
-    entries.extend((6..11).map(|i| entry(i, S::VERTEX_FRAGMENT, picture(soft))));
+    entries.extend((6..10).map(|i| entry(i, S::VERTEX_FRAGMENT, picture(soft))));
+    entries.push(entry(10, S::FRAGMENT, picture(soft)));
     entries.push(entry(11, S::VERTEX_FRAGMENT, picture(soft)));
     entries.push(entry(12, S::VERTEX, uniform));
-    entries.push(entry(13, S::FRAGMENT, picture(soft)));
+    entries.push(entry(13, S::VERTEX_FRAGMENT, picture(soft)));
     entries.push(entry(14, S::VERTEX, uniform));
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("land"), entries: &entries })
 }
@@ -631,6 +652,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map) -> Pipel
     let common = include_str!("../shaders/land/land.wgsl");
     let parcels = include_str!("../shaders/land/parcels.wgsl");
     let pavement = include_str!("../shaders/land/pavement.wgsl");
+    let foot = include_str!("../shaders/land/foot.wgsl");
     let jet_shadow = ground_shadow_wgsl(2);
     let shader = |label, parts: &[&str]| gpu.shader(label, &[&[gpu.halves_wgsl(), FRAME_WGSL, LIGHT_WGSL, common], parts].concat());
     let pipeline = |label, (module, entry): (&wgpu::ShaderModule, &str), constants: &[(&str, f64)], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], goes: Goes| {
@@ -674,7 +696,8 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map) -> Pipel
     let placed = wgpu::vertex_attr_array![3 => Float32x4, 4 => Snorm16x2, 5 => Unorm8x4, 6 => Float32, 7 => Uint32];
     let ground = shader("ground", &[&jet_shadow, parcels, pavement, include_str!("../shaders/land/north.wgsl"), include_str!("../shaders/land/ground.wgsl")]);
     let scenery = shader("scenery", &[&jet_shadow, include_str!("../shaders/land/scenery.wgsl")]);
-    let grass = shader("grass", &[&jet_shadow, parcels, pavement, include_str!("../shaders/land/grass.wgsl")]);
+    let grass = shader("grass", &[&jet_shadow, parcels, pavement, foot, include_str!("../shaders/land/grass.wgsl")]);
+    let seracs = shader("seracs", &[&jet_shadow, foot, include_str!("../shaders/land/seracs.wgsl")]);
     let lamps = shader("lamps", &[include_str!("../shaders/land/lamps.wgsl")]);
     let made = shader("roads", &[&jet_shadow, include_str!("../shaders/land/made.wgsl")]);
     let runways = shader("runways", &[&jet_shadow, include_str!("../shaders/land/runway.wgsl")]);
@@ -688,6 +711,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map) -> Pipel
         scenery: [("fs", 0.0), ("fs_changing", 0.0), ("fs_changing", 1.0)].map(|(entry, coming)| {
             pipeline("scenery", (&scenery, entry), &[("COMING", coming)], &[rows(size_of::<Corner>(), each_corner, &corner), rows(size_of::<Placed>(), each_one, &placed)], Goes::Solid)
         }),
+        seracs: pipeline("seracs", (&seracs, "fs"), &[], &[], Goes::Solid),
         grass: pipeline("grass", (&grass, "fs"), &[], &[], Goes::Solid),
         lamps: pipeline("lamps", (&lamps, "fs"), &[], &[rows(size_of::<Glow>(), each_one, &two)], Goes::Glow),
         made: pipeline("roads", (&made, "fs"), &[], &[rows(size_of::<Point>(), each_corner, &point), rows(16, each_one, &origin)], Goes::Sheet),

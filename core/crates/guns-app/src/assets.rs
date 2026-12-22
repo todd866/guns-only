@@ -1,12 +1,12 @@
 //! The files the game is made of. A shell knows where they are; this knows what they are for.
 
-use crate::app::sky;
-use guns_core::{JetKind, Livery};
+use crate::land::Terrain;
+use crate::settings::Settings;
+use guns_core::{JetKind, Livery, V3};
 use guns_render::Renderer;
-use guns_render::guns_world::{Ground, Map, maps};
+use guns_render::guns_world::{Map, maps};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::LandFiles;
-use std::sync::Arc;
 
 /// Every file but the map's own, by its place in the assets folder.
 pub const FILES: [&str; 9] = [
@@ -24,15 +24,6 @@ pub const FILES: [&str; 9] = [
 /// The runway's lights, bright enough to find it by in the evening sun.
 pub const RUNWAY_LAMPS: f32 = 150.0;
 
-pub struct Assets {
-    pub map: &'static Map,
-    /// What [`FILES`] hold, in the same order.
-    pub files: [Vec<u8>; FILES.len()],
-    /// The map's terrain, and its roads and towns if it has them.
-    pub world: Vec<u8>,
-    pub built: Option<[Vec<u8>; 2]>,
-}
-
 /// The big aircraft, which are small files: see assets/models/heavies.py.
 macro_rules! heavy {
     ($name:literal) => {
@@ -49,15 +40,36 @@ pub fn load_heavies(renderer: &mut Renderer) -> Result<(), String> {
     renderer.jets.load(&renderer.gpu, &files).map_err(|e| format!("the big aircraft: {e}"))
 }
 
-/// Terrain, roads and towns.
-#[allow(clippy::type_complexity)]
-fn of_map(map: &Map, read: impl Fn(&str) -> Result<Vec<u8>, String>) -> Result<(Vec<u8>, Option<[Vec<u8>; 2]>), String> {
-    let read = |name: &str| read(&format!("world/{name}"));
-    let built = match (map.roads, map.towns) {
-        (Some(roads), Some(towns)) => Some([read(roads)?, read(towns)?]),
-        _ => None,
-    };
-    Ok((read(map.world)?, built))
+/// A map's own files.
+pub struct World {
+    pub map: &'static Map,
+    /// Its terrain, and its roads and towns if it has them.
+    pub terrain: Vec<u8>,
+    pub built: Option<[Vec<u8>; 2]>,
+}
+
+impl World {
+    pub fn read(folder: &std::path::Path, map: &'static Map) -> Result<World, String> {
+        let of_map = |name: &str| read(folder, &format!("world/{name}"));
+        let built = map.roads.zip(map.towns).map(|(roads, towns)| Ok::<_, String>([of_map(roads)?, of_map(towns)?])).transpose()?;
+        Ok(World { map, terrain: of_map(map.world)?, built })
+    }
+
+    pub fn built(&self) -> Option<[&[u8]; 2]> {
+        self.built.as_ref().map(|[roads, towns]| [&roads[..], &towns[..]])
+    }
+}
+
+fn read(folder: &std::path::Path, name: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(folder.join(name)).map_err(|e| format!("{name}: {e}"))
+}
+
+pub struct Assets {
+    /// What [`FILES`] hold, in the same order.
+    pub files: [Vec<u8>; FILES.len()],
+    pub world: World,
+    /// Where the sun will be.
+    pub sun: V3,
 }
 
 impl Assets {
@@ -66,51 +78,37 @@ impl Assets {
         Assets::read_with(folder, &maps::CANYON)
     }
 
-    /// Read them all, with the map of the mission.
+    /// Read them all, with the map that whoever left these settings was flying over.
+    pub fn read_for(folder: &std::path::Path, saved: &[u8]) -> Result<Assets, String> {
+        let settings = Settings::read(saved);
+        let map = settings.map();
+        Assets::read_at(folder, map, settings.when.conditions(map).sun)
+    }
+
     pub fn read_with(folder: &std::path::Path, map: &'static Map) -> Result<Assets, String> {
-        let read = |name: &str| std::fs::read(folder.join(name)).map_err(|e| format!("{name}: {e}"));
+        Assets::read_at(folder, map, Settings::default().when.conditions(map).sun)
+    }
+
+    fn read_at(folder: &std::path::Path, map: &'static Map, sun: V3) -> Result<Assets, String> {
         let mut files: [Vec<u8>; FILES.len()] = Default::default();
         for (bytes, name) in files.iter_mut().zip(FILES) {
-            *bytes = read(name)?;
+            *bytes = read(folder, name)?;
         }
-        let (world, built) = of_map(map, read)?;
-        Ok(Assets { map, files, world, built })
+        Ok(Assets { files, world: World::read(folder, map)?, sun })
     }
 
-    /// Read only what another country needs.
-    pub fn read_land(folder: &std::path::Path, map: &'static Map) -> Result<Assets, String> {
-        let read = |name: &str| std::fs::read(folder.join(name)).map_err(|e| format!("{name}: {e}"));
-        let mut files: [Vec<u8>; FILES.len()] = Default::default();
-        files[0] = read(FILES[0])?;
-        let (world, built) = of_map(map, read)?;
-        Ok(Assets { map, files, world, built })
-    }
-
-    pub fn scenery(&self) -> &[u8] {
-        &self.files[0]
-    }
-
-    /// Hand them to the renderer. Returns the ground, for the flight to stand on.
-    pub fn load(&self, renderer: &mut Renderer) -> Result<Arc<Ground>, String> {
-        let [_, near, middle, far, color, detail, cockpit, cockpit_color, cockpit_detail] = &self.files;
-        self.load_land(renderer)?;
+    /// Hand them to the renderer. Returns the land, for the flight to stand on.
+    pub fn load(&self, renderer: &mut Renderer) -> Result<Terrain, String> {
+        let [scenery, near, middle, far, color, detail, cockpit, cockpit_color, cockpit_detail] = &self.files;
+        renderer.land.season.lamps = RUNWAY_LAMPS;
         let gpu = &renderer.gpu;
+        renderer.land.load(gpu, &LandFiles { world: &self.world.terrain, built: self.world.built(), scenery, sun: self.sun }).map_err(|e| format!("the land: {e}"))?;
         let jet = AircraftFiles { kinds: &[(JetKind::F22, [near, middle, far])], detail, colors: &[(Livery::Raptor, color)] };
         renderer.jets.load(gpu, &jet).map_err(|e| format!("the jet: {e}"))?;
         load_heavies(renderer)?;
         let gpu = &renderer.gpu;
         let inside = CockpitFiles { model: cockpit, color: cockpit_color, detail: cockpit_detail };
         renderer.jets.load_cockpit(gpu, &inside).map_err(|e| format!("the cockpit: {e}"))?;
-        renderer.land.ground().cloned().ok_or_else(|| "the land has no ground".into())
-    }
-
-    /// The land by itself.
-    pub fn load_land(&self, renderer: &mut Renderer) -> Result<Arc<Ground>, String> {
-        renderer.land.season.lamps = RUNWAY_LAMPS;
-        let sun = sky(self.map).light().sun;
-        let gpu = &renderer.gpu;
-        let scenery = &self.files[0];
-        renderer.land.load(gpu, &LandFiles { world: &self.world, built: self.built.as_ref().map(|[r, t]| [&r[..], &t[..]]), scenery, sun }).map_err(|e| format!("the land: {e}"))?;
-        renderer.land.ground().cloned().ok_or_else(|| "the land has no ground".into())
+        Terrain::of(&renderer.land).ok_or_else(|| "the land has no ground".into())
     }
 }

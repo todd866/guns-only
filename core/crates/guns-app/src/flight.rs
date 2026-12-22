@@ -109,13 +109,15 @@ impl Flight {
     }
 
     pub fn from(begin: Begin, law: Handling, runway: &Runway, map: &Map) -> Flight {
-        match begin {
-            Begin::Air => Flight::over(map, law),
+        let mut flight = match begin {
+            Begin::Air => return Flight::over(map, law),
             Begin::Runway => Flight::lined_up(law, runway),
             Begin::Overhead => Flight::on_initial(law, runway),
             Begin::StraightIn => Flight::on_final(law, runway),
-            Begin::Join | Begin::Ramp => Flight::behind_a_leader(map, law),
-        }
+            Begin::Join | Begin::Ramp => return Flight::behind_a_leader(map, law),
+        };
+        flight.runway = Some(*runway);
+        flight
     }
 
     /// Cold on the ramp, with a leader to follow out and up. `fails` is whether the first start goes dark.
@@ -265,7 +267,7 @@ impl Flight {
         if !matches!(intent, Intent::Lean(_) | Intent::Ring(_)) {
             self.helper = None;
         }
-        self.runway = land.runway();
+        self.runway = self.which_runway(land);
         if let Some(runway) = self.runway {
             match &self.rollout {
                 Some(on) => self.circuit.leg = on.leg(&self.jet, self.command.lever),
@@ -338,6 +340,21 @@ impl Flight {
         self.jet.step(&self.command, steady_wind);
         self.jet.law = law;
         self.meet_the_ground(land);
+    }
+
+    /// The runway this flight has to do with. Once it has begun a circuit it keeps to one; until then it is
+    /// whichever it is lined up with, or was last.
+    fn which_runway(&self, land: &dyn Land) -> Option<Runway> {
+        let last = self.runway.or_else(|| land.runway());
+        if self.rollout.is_some() || self.circuit.leg != Leg::None {
+            return last;
+        }
+        let jet = &self.jet;
+        let meant = |r: &&Runway| {
+            let at = r.place(jet.pos);
+            runway::approach(jet, r).active || r.beside(at) && r.off_heading(jet.vel.heading()).abs() < deg(60.0) && jet.pos.y < r.threshold.y + 60.0
+        };
+        land.runways().iter().find(meant).copied().or(last)
     }
 
     /// One thumb cannot fly the climb, raise the wheels and find the way back, so asking to go round does it.
@@ -509,7 +526,13 @@ impl Flight {
     }
 
     fn meet_the_ground(&mut self, land: &dyn Land) {
-        let ground = land.height(self.jet.pos.x, self.jet.pos.z);
+        let (east, north) = (self.jet.pos.x, self.jet.pos.z);
+        let (earth, roof) = (land.height(east, north), land.roof(east, north, 3.0));
+        // Whatever has been built is as hard as the ground it stands on.
+        if self.jet.pos.y < roof.min(earth + 300.0) {
+            return self.crash(None);
+        }
+        let ground = earth;
         let wheels = self.jet.gear_locked();
         let touching = if wheels { runway::wheels_over(&self.jet, ground) <= 0.0 } else { self.jet.pos.y < ground + BELLY };
         if !touching || self.jet.vel.y >= 0.0 && wheels {
@@ -534,6 +557,11 @@ impl Flight {
                 self.crash(judged.and_then(|t| t.fault).or(missed));
             }
         }
+    }
+
+    /// The one it has to do with now.
+    pub fn runway(&self) -> Option<Runway> {
+        self.runway
     }
 
     pub fn leg(&self) -> Leg {

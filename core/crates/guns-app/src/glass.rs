@@ -5,7 +5,7 @@
 //! and drawn in the overlay's units.
 
 use crate::hud::{Shown, diamond, words};
-use crate::menu::{Choice, Go};
+use crate::menu::{Choice, Elsewhere};
 use crate::runway::{Landing, Touchdown};
 use guns_core::frame::Leg;
 use crate::teach::caption;
@@ -141,7 +141,7 @@ impl Glass {
     }
 }
 
-fn under([l, t, r, b]: &Area, wide: f32, input: &DeviceInput) -> bool {
+pub fn under([l, t, r, b]: &Area, wide: f32, input: &DeviceInput) -> bool {
     let (x, y) = ((input.touch[0] + 1.0) * 0.5 * wide, (1.0 - input.touch[1]) * 0.5 * HEIGHT);
     (*l..*r).contains(&x) && (*t..*b).contains(&y)
 }
@@ -298,9 +298,8 @@ pub fn desk(o: &mut Overlay, s: &Shown, g: &Glass, rows: &[(&str, &str)], lit: u
 }
 
 /// Everything there is to fly: a tap is enough.
-pub fn elsewhere(o: &mut Overlay, s: &Shown, g: &Glass, lit: usize) {
-    let all = Go::ALL.map(|go| go.name(s.learn.learner).to_string());
-    list(o, g, &all, (s.device != Device::Touch).then_some(lit));
+pub fn elsewhere(o: &mut Overlay, s: &Shown, g: &Glass, at: &Elsewhere) {
+    list(o, g, &at.names(s.learn.learner, s.settings.when), (s.device != Device::Touch).then_some(at.lit));
 }
 
 /// How the landing went, and what to do next.
