@@ -128,7 +128,7 @@ const STAYS: f64 = 0.35;
 
 /// How far a key moves the stick on the approach, for the nose and for the wings. A key is all or nothing,
 /// and a full pull near the ground is far too much.
-const GENTLE_KEYS: (f64, f64) = (0.2, 0.4);
+const GENTLE_KEYS: (f64, f64) = (0.28, 0.8);
 
 impl Default for Hands {
     fn default() -> Self {
@@ -230,6 +230,16 @@ impl Hands {
                 Eased { intent: Intent::Lean(lean), look: input.keys & (key::SPACE | key::ENTER) != 0, orders: pressed(input.keys_pressed, &orders) }
             }
         }
+    }
+
+    /// How much of what these hands can ask for near the ground a pull is, -1..1.
+    pub fn whole_pull(&self, pitch: f64) -> f64 {
+        if matches!(self.device, Device::Keyboard | Device::None) { (pitch / (KEY_MOST.1 * GENTLE_KEYS.0)).clamp(-1.0, 1.0) } else { pitch }
+    }
+
+    /// Somebody else has moved the lever, and leaves it here.
+    pub fn leave_lever(&mut self, throttle: f64) {
+        self.throttle = throttle;
     }
 
     /// Which way the lever is being pushed.

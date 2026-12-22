@@ -213,13 +213,16 @@ impl Flight {
         let start = Start { pos, vel: through_air, bank: 0.0, mass: f22::FIGHTING_KG, lever: 0.8 };
         let mut jet = Jet::new(start, V3::ZERO, Atmosphere::Temperate, law);
         jet.vel += wind;
+        // The lever is where it keeps this speed, until somebody moves it.
+        let lever = jet.cruise_lever();
+        jet.spool = lever;
         Flight {
             jet,
             pilot: Pilot::default(),
             thumb: None,
             helper: None,
             safety: Safety::default(),
-            command: Command { g: 1.0, bank: 0.0, lever: 0.8, rudder: 0.0, roll: Roll::Stick(0.0), alpha: None },
+            command: Command { g: 1.0, bank: 0.0, lever, rudder: 0.0, roll: Roll::Stick(0.0), alpha: None },
             tick: 0,
             crashed: None,
             fault: None,

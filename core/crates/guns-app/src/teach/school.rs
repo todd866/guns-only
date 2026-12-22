@@ -204,9 +204,13 @@ impl School {
         self.present |= device != Device::None;
         self.can_look = device != Device::Remote;
         if self.landing.is_some() {
-            return self.fly_landing(hands, raw, input, frame, dt, tapped);
+            return self.fly_landing(hands, raw, input, frame, dt, tapped, easy);
         }
         let easy = easy || device == Device::Remote;
+        self.teacher.easy = easy;
+        if let Some(t) = &mut self.tuesday {
+            t.teach(easy);
+        }
         let (flown, mut orders) = if !easy {
             self.pushing = Hands::pushes(input);
             hands.fly(input, frame, dt)
@@ -279,6 +283,9 @@ impl School {
             if let Some(shown) = self.teacher.hands(&self.seen(frame), speed) {
                 hands.let_go();
                 self.level = None;
+                if let Intent::Hands(c) = &shown {
+                    hands.leave_lever(c.throttle);
+                }
                 if let Intent::Ring(r) = shown {
                     let shown = Intent::Ring(self.soft(r, jet));
                     self.ring = self.ring.map(|_| r.direction());
@@ -294,24 +301,34 @@ impl School {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn fly_landing(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, taps: bool) -> (Intent, Vec<Order>) {
+    fn fly_landing(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, taps: bool, easy: bool) -> (Intent, Vec<Order>) {
         let remote = Device::from_u32(raw.device) == Device::Remote;
         // Here a thumb on the remote is a stick, not a ring: up is still up.
-        let (doing, mut orders) = if Device::from_u32(raw.device) == Device::Touch {
+        let (doing, mut orders) = if !easy && !remote {
+            if !self.landing.as_ref().is_some_and(Landing::lever) {
+                // Until it is theirs the lever goes where the jet has it.
+                hands.leave_lever(frame.player.throttle);
+            }
+            let (intent, orders) = hands.fly(input, frame, dt);
+            let Intent::Hands(c) = intent else { return (intent, orders) };
+            // Near the ground a key is a small part of a pull, and still all that there is of a key.
+            let pull = if frame.approach.active { hands.whole_pull(c.pitch) } else { c.pitch };
+            (Doing { lean: c.roll, pull, power: Hands::pushes(input), own: Some(c) }, orders)
+        } else if Device::from_u32(raw.device) == Device::Touch {
             let (intent, orders) = hands.fly(raw, frame, dt);
             let Intent::Thumb(t) = intent else { return (intent, orders) };
-            (Doing { lean: t.x, pull: -t.y, power: f64::from(raw.triggers[1] - raw.triggers[0]) }, orders)
+            (Doing { lean: t.x, pull: -t.y, power: f64::from(raw.triggers[1] - raw.triggers[0]), own: None }, orders)
         } else if remote {
             let (intent, orders) = hands.fly(input, frame, dt);
             let Intent::Thumb(t) = intent else { return (intent, orders) };
             let clicks = |b: u32| input.pressed & b != 0;
             let power = f64::from(u8::from(clicks(button::UP))) - f64::from(u8::from(clicks(button::DOWN)));
             // One click is five knots.
-            (Doing { lean: t.x, pull: t.y, power: power * 0.25 / dt.max(1e-3) }, orders)
+            (Doing { lean: t.x, pull: t.y, power: power * 0.25 / dt.max(1e-3), own: None }, orders)
         } else {
             let eased = hands.easy(input, &frame.player, dt, self.speed);
             let Intent::Lean(l) = eased.intent else { return (eased.intent, eased.orders) };
-            (Doing { lean: l.right, pull: l.pull, power: l.power }, eased.orders)
+            (Doing { lean: l.right, pull: l.pull, power: l.power, own: None }, eased.orders)
         };
         let Some(landing) = &mut self.landing else { return (Intent::Lean(Lean::default()), orders) };
         self.look = hands.look.right;
