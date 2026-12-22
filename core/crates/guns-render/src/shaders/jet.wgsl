@@ -118,7 +118,7 @@ fn sun_reaches(at: vec3f, rect: vec4f) -> f32 {
   return select(1.0, lit, inside);
 }
 
-const FLAKE = vec3f(1.15, 1.02, 0.88);
+const FLAKE = vec3f(0.92, 0.82, 0.70);
 const FLAME_COLOR = vec3f(1.0, 0.42, 0.16);
 
 // Light from the two flames on the tail and the back of the wings.
@@ -139,6 +139,13 @@ fn flame_light(p: vec3f, n: vec3f, jet: u32) -> vec3f {
 fn hot_metal(heat: f32) -> vec3f {
   let h = heat * heat;
   return vec3f(5.0, 1.45, 0.28) * h * h + vec3f(0.30, 0.04, 0.01) * h;
+}
+
+// The sun's gleam, held to about half the light of white in the sun. A brighter one shows as a flat
+// white wing, and its edge as stairs, because even one of a pixel's four samples is then enough to
+// make it white.
+fn gleam(shone: vec3f) -> vec3f {
+  return shone / (1.0 + max(shone.r, max(shone.g, shone.b)) / 0.55);
 }
 
 @fragment fn fs_solid(in: Lit) -> @location(0) vec4f {
@@ -168,9 +175,10 @@ fn hot_metal(heat: f32) -> vec3f {
   let lit = sun_reaches(in.sun_at, jets[in.jet].sun_rect);
   let sun = in.sun * lit;
   // Flakes lie at many angles, so light from all round finds some that send it on, as matt paint
-  // would. Sunlight comes one way only, and they mirror it.
-  var light = matt * (sun * saturate(dot(n, frame.sun.xyz)) * (1.0 - flakes) + sky_light(n) * hollow);
-  light += min(shine(n, v, frame.sun.xyz, rough, f0), vec3f(4.0)) * sun;
+  // would, though most of it goes into what they mirror. Sunlight comes one way only, and they mirror
+  // it all.
+  var light = matt * (sun * saturate(dot(n, frame.sun.xyz)) * (1.0 - flakes) + sky_light(n) * hollow * (1.0 - 0.8 * flakes));
+  light += gleam(shine(n, v, frame.sun.xyz, rough, f0)) * sun;
 
   let back = reflect(-v, n);
   // Creases hide the sky from reflections too, and more so from blurred ones.
@@ -183,7 +191,7 @@ fn hot_metal(heat: f32) -> vec3f {
     let over = sheen(vec3f(coat.x), smooth_layer, nv);
     light += mix(glossy, sky_light(back), rough) * sheen(f0, rough, nv) * open;
     // What the outer layer turns back never reaches the paint.
-    light = light * (1.0 - over) + glossy * over * open + min(shine(n, v, frame.sun.xyz, smooth_layer, vec3f(coat.x)), vec3f(4.0)) * sun;
+    light = light * (1.0 - over) + glossy * over * open + gleam(shine(n, v, frame.sun.xyz, smooth_layer, vec3f(coat.x))) * sun;
   } else {
     light += sky_mirror(back, rough) * sheen(f0, rough, nv) * open;
   }
