@@ -6,6 +6,7 @@ use crate::career::Career;
 use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
 use crate::mission::page;
 use crate::glass::{self, Glass};
+use crate::ground_marks;
 use crate::menu::{Choice, Go, Menu, Page};
 use crate::runway::{Fault, GLIDE, Landing, Runway, Touchdown};
 use crate::settings::Settings;
@@ -125,6 +126,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         }
         marks(&mut o, s);
         crate::wing::marks::draw(&mut o, s, ink);
+        ground_marks::draw(&mut o, s, ink);
         o.shade_since(from, EDGE);
         if let Some(m) = s.mission.as_ref().filter(|_| s.menu.page == Page::Flying) {
             page::flying(&mut o, m);
@@ -295,7 +297,9 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     // The first time a number is there it says what it counts, once, in both sorts of units.
     let gloss = |item: Item| s.learn.teacher.lit(item);
     if s.sees(Item::Speed) {
-        let (speed, unit) = if metric { (jet.cas * 3.6, "KM/H") } else { (to_kt(jet.cas), "KT") };
+        // On a taxiway the wind is no part of how fast it goes.
+        let speed = if s.frame.taxi.on { jet.vel.length() } else { jet.cas };
+        let (speed, unit) = if metric { (speed * 3.6, "KM/H") } else { (to_kt(speed), "KT") };
         o.text(&format!("{speed:.0}"), [left, y], Align::Right, 34.0, ink);
         o.text(unit, [left + 14.0, y], Align::Left, small, ink);
         if let Some(age) = gloss(Item::Speed) {
@@ -587,6 +591,12 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
     let by_hand = !matches!(s.device, Device::Remote | Device::Touch);
     if gear > 0.0 && !jet.on_ground && jet.cas > GEAR_LIMIT + 5.0 * KT && by_hand {
         return warn("TOO FAST FOR THE GEAR");
+    }
+    if s.frame.taxi.on {
+        return ground_marks::advice(s);
+    }
+    if let Some(wait) = ground_marks::advice(s) {
+        return Some(wait);
     }
     match a.leg {
         Leg::None => crate::wing::marks::advice(s),

@@ -248,8 +248,12 @@ impl Taxi {
         jet.settle(steady_wind(jet.pos));
     }
 
-    pub fn frame(&self) -> TaxiFrame {
-        let ahead = self.path.at(self.along + 25.0).0;
+    /// `ground` is the height under the wheels.
+    pub fn frame(&self, ground: f64) -> TaxiFrame {
+        let line = core::array::from_fn(|k| {
+            let [east, north] = self.path.at((self.along + 14.0 + 7.0 * k as f64).min(self.path.length())).0;
+            v3(east, ground, north)
+        });
         TaxiFrame {
             on: true,
             left: self.path.length() - self.along,
@@ -260,13 +264,8 @@ impl Taxi {
             hardest: self.deepest,
             on_grass: self.right.abs() > HALF_WIDTH,
             pulled_out: self.pulled_out,
-            toward: v3(ahead[0], 0.0, ahead[1]),
+            line,
         }
-    }
-
-    /// The line ahead, for the display: places so many metres apart, east and north.
-    pub fn line(&self, step: f64, count: usize) -> impl Iterator<Item = [f64; 2]> + '_ {
-        (1..=count).map(move |k| self.along + step * k as f64).filter(|s| *s < self.path.length()).map(|s| self.path.at(s).0)
     }
 }
 

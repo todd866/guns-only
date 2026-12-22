@@ -600,7 +600,7 @@ impl Flight {
             sortie: SortieFrame { phase: Phase::Between, elapsed: self.tick as f64 * DT, ..Default::default() },
             others: self.wing.frames(land),
                         wing: self.wing.facts(),
-            taxi: self.taxi.as_ref().map(Taxi::frame).unwrap_or_default(),
+            taxi: self.taxi.as_ref().map(|t| t.frame(self.jet.pos.y - runway::standing(0.0))).unwrap_or_default(),
             start: self.startup.map(|s| s.frame()).unwrap_or_default(),
             events: self.events.clone(),
             ..Default::default()

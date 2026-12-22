@@ -256,7 +256,11 @@ impl Hands {
             Device::Remote => pressed(input.pressed, &[(button::PLAY_PAUSE, Order::ChangeView), (button::MENU, Order::Pause)]),
             _ => pressed(input.pressed, &[(button::R3, Order::ChangeView), (button::MENU, Order::Pause), (button::OPTIONS, Order::Card)]),
         };
-        let button = input.pressed & (button::A | button::CLICK) != 0 || input.keys_pressed & (key::ENTER | key::SPACE) != 0;
+        // On a phone it is the one on the glass, which says it is down for as long as it is.
+        let plus = device == Device::Touch && input.triggers[1] > 0.5;
+        let tapped = plus && !self.go;
+        self.go = plus;
+        let button = tapped || input.pressed & (button::A | button::CLICK) != 0 || input.keys_pressed & (key::ENTER | key::SPACE) != 0;
         if starting && button {
             orders.push(Order::Press);
         }

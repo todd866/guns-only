@@ -343,8 +343,8 @@ pub struct TaxiFrame {
     pub on_grass: bool,
     /// Times somebody has had to come with a tractor.
     pub pulled_out: u32,
-    /// Where the line goes next. Its height means nothing.
-    pub toward: V3,
+    /// Places on the line ahead, on the ground, some metres apart. At its end they are all the same.
+    pub line: [V3; 9],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

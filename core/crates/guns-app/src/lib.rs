@@ -17,6 +17,7 @@ mod desk;
 pub mod flight;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod glass;
+mod ground_marks;
 mod hands;
 pub mod help;
 #[allow(clippy::disallowed_methods)] // it only draws
