@@ -125,6 +125,7 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - With `GUNS_STORY` set, a moment in any `flown-*.txt` of that folder replaces ours whole. The form is in `scene/words.rs`.
 - `tests/scenes.rs` has a player for every device who knows only the words he hears, and others who are heavy-handed, do
   nothing or go the wrong way. `guns helo scene lift|dusk|hover FOLDER 960x540 0 [phone|desk] [FROM HOW_MANY]` keeps pictures.
+- `guns helo time-scenes` times the scenes in the thick of the snow.
 - `Season` in the renderer is the time of year as numbers: snow on the ground, snow in the air, frost on the glass. Snow
   blown up by a rotor is in `light.wgsl`, for everything that is seen through it, and the cold windscreen in `windscreen.wgsl`.
 

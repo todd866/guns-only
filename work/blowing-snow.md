@@ -12,7 +12,7 @@ branch: native-helo-2
 
 It is what makes holding still frightening: the ground starts to slide when you have not moved.
 
-Built on branch native-helo-2 for snow. River silt by another colour is still to do, and its cost is not measured.
+Built on branch native-helo-2 for snow. River silt by another colour is still to do. Cost: see hover-by-voice.
 
 ## Good looks like
 

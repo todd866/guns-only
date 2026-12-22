@@ -66,6 +66,9 @@ pub fn run(args: &[String]) {
     if args.first().is_some_and(|a| a == "winter") {
         return winter(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "time-scenes") {
+        return time_scenes(&args[1..]);
+    }
     if args.first().is_some_and(|a| a == "time") {
         return time(&args[1..]);
     }
@@ -367,6 +370,54 @@ const SETTINGS: [(&str, (u32, u32), Quality); 5] = [
     ("tv-0.50", (3840, 2160), Quality { scale: 0.50, ..Quality::TV }),
 ];
 
+/// The scenes in the snow, timed through the game itself in the thick of it.
+fn time_scenes(args: &[String]) {
+    let place = args.first().map_or_else(assets, PathBuf::from);
+    println!("{:9} {:16} {:>7} {:>7} {:>7} {:>7}", "setting", "scene", "middle", "95th", "99th", "worst");
+    for (setting, size, quality) in SETTINGS.into_iter().filter(|s| args.get(1).is_none_or(|w| s.0.contains(w.as_str()))) {
+        for (name, go, from) in [("lift", Go::Lift, 55), ("dusk", Go::Dusk, 60), ("hover", Go::Still, 30)] {
+            let mut stage = Stage::open(size, quality);
+            let files = guns_app::Assets::read_for(&place, b"over alaska-knik").expect("the game's files");
+            let ground = stage.load_all(&files).expect("files that load");
+            let mut app = App::new(Box::new(ground), b"begun yes\nover alaska-knik", false);
+            let helo = HeloAssets::read(&place).and_then(HeloAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+            let none = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
+            app.advance(0.0, &none);
+            app.fly_to(go, &none);
+            app.wants_helicopter();
+            stage.bring_helicopter(&mut app, &helo);
+            stage.clouds(&app.scene().weather);
+            let mut listener = guns_app::helo_guest::Listener::new(Device::Pad, 0.55, 16);
+            let (mut waiting, mut done) = (None, Vec::new());
+            for i in 1..=60 * from + 340 {
+                let input = app.helicopter().map(|play| listener.input(play)).unwrap_or(none);
+                app.advance(i as f64 / 60.0, &input);
+                stage.cut(&mut app);
+                if i <= 60 * from {
+                    continue;
+                }
+                stage.torch(app.torch());
+                stage.show_life(&mut app);
+                stage.start(&app.scene());
+                let mark = stage.mark();
+                if let Some(before) = waiting.replace(mark) {
+                    stage.wait(before);
+                    done.push(std::time::Instant::now());
+                }
+            }
+            stage.wait_all();
+            report(setting, name, &done);
+        }
+    }
+}
+
+fn report(setting: &str, name: &str, done: &[std::time::Instant]) {
+    let mut ms: Vec<f64> = done.windows(2).skip(40).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).collect();
+    ms.sort_by(f64::total_cmp);
+    let at = |share: f64| ms.get(((ms.len().max(1) - 1) as f64 * share) as usize).copied().unwrap_or(f64::NAN);
+    println!("{setting:9} {name:16} {:7.2} {:7.2} {:7.2} {:7.2}", at(0.5), at(0.95), at(0.99), at(1.0));
+}
+
 /// Milliseconds from one finished picture to the next, over the last five seconds of each flight: where it lands, or
 /// has someone on the hook, which is the most there is to draw. The same measure as "frame to frame" in `guns time`.
 fn time(args: &[String]) {
@@ -417,10 +468,7 @@ fn time(args: &[String]) {
                 }
             }
             stage.wait_all();
-            let mut ms: Vec<f64> = done.windows(2).skip(40).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).collect();
-            ms.sort_by(f64::total_cmp);
-            let at = |share: f64| ms.get(((ms.len().max(1) - 1) as f64 * share) as usize).copied().unwrap_or(f64::NAN);
-            println!("{setting:9} {:16} {:7.2} {:7.2} {:7.2} {:7.2}", film.name, at(0.5), at(0.95), at(0.99), at(1.0));
+            report(setting, film.name, &done);
         }
     }
 }
