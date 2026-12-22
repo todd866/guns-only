@@ -185,11 +185,7 @@ impl Hands {
         let touching = input.touching != 0;
         let (x, y) = self.thumb.update(touching, input.touch);
         let intent = Thumb { touching, x: soften(x), y: soften(y), speed: self.speed, go: self.go };
-        let orders = [
-            (button::MENU, Order::Pause),
-            (button::PLAY_PAUSE, Order::ChangeView),
-            (button::CLICK, Order::Again),
-        ];
+        let orders = [(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView), (button::CLICK, Order::Again)];
         (Intent::Thumb(intent), pressed(input.pressed, &orders))
     }
 
@@ -197,7 +193,8 @@ impl Hands {
         let jet = &frame.player;
         self.power.rested = if by == 0.0 { self.power.rested + dt } else { 0.0 };
         // The parts of the circuit with a speed of their own to fly.
-        let has_speed = matches!(frame.approach.leg, Leg::Home | Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base | Leg::Final);
+        let has_speed =
+            matches!(frame.approach.leg, Leg::Home | Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base | Leg::Final);
         if !self.help || !has_speed && !jet.on_ground {
             self.power.free = false;
         } else if by != 0.0 {

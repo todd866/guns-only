@@ -120,13 +120,13 @@ fn handling_changes_in_the_air_and_is_remembered() {
     assert_eq!(p.app.unsaved(), None);
     p.press(button::LEFT);
     let saved = p.app.unsaved().expect("a change to keep");
-    assert!(saved.contains("handling corrected"));
+    assert!(saved.contains("laws original"));
     assert_eq!(p.app.unsaved(), None);
 
     let mut again = Player::new(saved.as_bytes());
     again.frames(2, pad());
     again.press(button::LEFT);
-    assert!(again.app.unsaved().unwrap().contains("handling original"));
+    assert!(again.app.unsaved().unwrap().contains("laws corrected"));
 }
 
 #[test]
@@ -165,7 +165,8 @@ fn a_long_sleep_does_not_race_to_catch_up() {
 
 /// Level ground with a runway on it, a long way from the canyon.
 struct Field;
-const RUNWAY: Runway = Runway { threshold: v3(33_000.0, 335.8, 29_700.0), heading: 5.934, length: 2_800.0, width: 45.0, break_left: true };
+const RUNWAY: Runway =
+    Runway { threshold: v3(33_000.0, 335.8, 29_700.0), heading: 5.934, length: 2_800.0, width: 45.0, break_left: true };
 impl Land for Field {
     fn height(&self, _: f64, _: f64) -> f64 {
         RUNWAY.threshold.y
@@ -216,7 +217,9 @@ fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
     press(&mut p, key::ESCAPE);
     press(&mut p, key::DOWN);
     press(&mut p, key::DOWN);
-    press(&mut p, key::ENTER);
+    // On the runway, the overhead break, straight in. Closing the menu begins there.
+    (0..3).for_each(|_| press(&mut p, key::ENTER));
+    press(&mut p, key::ESCAPE);
     assert!(p.app.page() == Page::Flying && p.app.frame().approach.active);
 
     let mut looks = 0;
@@ -244,11 +247,12 @@ fn enter_does_nothing_in_the_air_and_the_menu_goes_back_to_free_flight() {
     let before = p.app.frame().player.pos;
     p.press(button::A);
     assert!((p.app.frame().player.pos - before).length() < 100.0);
-    for landing in [true, false] {
+    for (presses, active) in [(3, true), (1, false)] {
         p.press(button::MENU);
         p.press(button::DOWN);
         p.press(button::DOWN);
-        p.press(button::A);
-        assert_eq!(p.app.frame().approach.active, landing);
+        (0..presses).for_each(|_| p.press(button::A));
+        p.press(button::MENU);
+        assert_eq!(p.app.frame().approach.active, active);
     }
 }

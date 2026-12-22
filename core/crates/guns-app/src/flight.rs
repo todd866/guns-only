@@ -185,24 +185,32 @@ impl Flight {
         }
 
         let was = self.safety.flying.is_some();
-        // Low, slow and coming down is what a circuit is, and looks just like flying into the ground.
-        let at_the_field = match self.circuit.leg {
-            Leg::None | Leg::Home => false,
-            Leg::Final => self.approach.vertical > -80.0,
-            _ => true,
+        // Just off the runway, or just short of it, being near the ground is the point. Anywhere else in the
+        // circuit the avoidance keeps watch: it leaves a proper approach alone, and catches one that is not.
+        let at_the_runway = match self.circuit.leg {
+            Leg::Away => self.jet.pos.y - land.height(self.jet.pos.x, self.jet.pos.z) < 40.0,
+            Leg::Final => self.approach.distance < 800.0 && self.approach.lateral.abs() < 80.0,
+            _ => false,
         };
-        self.safety.watch(&self.jet, land, stick.override_limit || at_the_field);
+        self.safety.watch(&self.jet, land, stick.override_limit || at_the_runway);
         let is = self.safety.flying.is_some();
         if is {
-            stick = Safety::stick(&self.jet);
+            stick = self.safety.stick(&self.jet);
             // Whatever the thumb wanted before, it starts again from the climb it is handed.
             self.thumb = None;
         }
         if is != was {
             self.tell(if is { EventKind::GcasOn } else { EventKind::GcasOff });
         }
+        // With the browser game's laws a fast roll shoves the jet down as it goes, which is the last thing
+        // wanted here. The escape is always flown with them put right.
+        let law = self.jet.law;
+        if is {
+            self.jet.law = Handling::Corrected;
+        }
         self.command = self.pilot.command(&stick, &self.jet);
         self.jet.step(&self.command, steady_wind);
+        self.jet.law = law;
         self.meet_the_ground(land);
     }
 
@@ -251,10 +259,16 @@ impl Flight {
             // On the ground a thumb steers, and holds the nose up by sliding down the pad as in flight. After a
             // landing the jet holds it up by itself for as long as that slows it.
             Intent::Thumb(t) if self.rollout.is_some() => {
-                let slowing = self.circuit.leg == Leg::RollOut && self.jet.cas() > circuit::NOSE_DOWN;
+                let slowing = self.circuit.leg == Leg::RollOut && self.runway.is_some_and(|r| circuit::aerobrake(self.jet.cas(), &r, self.jet.pos));
                 Stick {
                     yaw: if t.touching { t.x } else { 0.0 },
-                    pitch: if slowing { 1.0 } else if t.touching { (-1.6 * t.y).clamp(0.0, 1.0) } else { 0.0 },
+                    pitch: if slowing {
+                        1.0
+                    } else if t.touching {
+                        (-1.6 * t.y).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
                     power: Power::Lever(if t.go { 1.0 } else { 0.0 }),
                     ..Default::default()
                 }
@@ -311,7 +325,7 @@ impl Flight {
         if self.crashed.is_some() {
             return Some(Landing { grade: 0, reason: self.fault.map_or("HIT THE GROUND", Fault::words) });
         }
-        self.rollout.and_then(|on| on.landing(&self.runway?, self.command.lever))
+        self.rollout.and_then(|on| on.landing(&self.runway?, self.jet.pos, self.command.lever))
     }
 
     fn crash(&mut self, fault: Option<Fault>) {
@@ -331,10 +345,7 @@ impl Flight {
             time_scale: 1.0,
             player: self.jet_frame(land),
             pilot: PilotFrame { strain: smoothstep(self.jet.g, 4.0, 8.5) as f32, ..Default::default() },
-            approach: ApproachFrame {
-                grade: self.rollout.and_then(|_| self.landing()).map(|l| l.grade),
-                ..self.approach
-            },
+            approach: ApproachFrame { grade: self.rollout.and_then(|_| self.landing()).map(|l| l.grade), ..self.approach },
             gcas: GcasFrame { time_to_go: None, flying: self.safety.flying.is_some() },
             sortie: SortieFrame { phase: Phase::Between, elapsed: self.tick as f64 * DT, ..Default::default() },
             events: self.events.clone(),

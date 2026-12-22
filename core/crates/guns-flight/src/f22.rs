@@ -63,9 +63,6 @@ pub const NOZZLE_MAX: f64 = 0.349065850398866;
 pub const NOZZLE_RATE: f64 = core::f64::consts::FRAC_PI_3;
 pub const NOZZLE_ARM: f64 = 6.5;
 
-/// Angle of attack to land at, 12 degrees. The F-22's own is not public; an F-16 lands at 11 to 13.
-pub const ON_SPEED: f64 = 0.209_439_510_239_319_53;
-
 pub const BRAKE_DRAG: f64 = 0.022;
 pub const GEAR_DRAG: f64 = 0.035;
 /// Extra lift limit with the leading-edge flap fully down.

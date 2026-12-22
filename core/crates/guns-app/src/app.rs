@@ -1,9 +1,9 @@
 //! Ties the pieces together, once for each picture.
 
 use crate::camera::{Chase, View, camera, showing};
+use crate::circuit::rotate_speed;
 use crate::clock::Clock;
 use crate::demo::Demo;
-use crate::circuit::rotate_speed;
 use crate::flight::{Begin, Flight, Intent};
 use crate::hands::{Gate, Hands, Order};
 use crate::hud::{self, Card, Shown};

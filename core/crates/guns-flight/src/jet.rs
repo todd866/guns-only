@@ -141,7 +141,7 @@ impl Jet {
     /// Calibrated airspeed, m/s, at which the wing carries the jet at the angle of attack it lands at. It
     /// falls with the jet's weight, which is why the angle is what a pilot flies.
     pub fn approach_speed(&self) -> f64 {
-        (2.0 * self.mass * G0 / (SEA_LEVEL_DENSITY * WING_AREA * self.law.cl(ON_SPEED, 0.0))).sqrt()
+        (2.0 * self.mass * G0 / (SEA_LEVEL_DENSITY * WING_AREA * self.law.cl(self.law.on_speed(), 0.0))).sqrt()
     }
 
     /// Lift and drag of the jet with its nose raised by `pitch` and rolling along level ground, newtons.
@@ -155,7 +155,8 @@ impl Jet {
         self.engine(lever);
         self.automatic_surfaces(lever);
         self.burn();
-        self.gear.step(self.spool > 1e-6);
+        // Idling engines still drive the pumps.
+        self.gear.step(self.running());
     }
 
     /// Take up a place, speed and attitude that something else has worked out, at rest in turn and 1 G.
@@ -217,7 +218,8 @@ impl Jet {
         self.feel_buffet(command.g, flow.q);
 
         self.burn();
-        self.gear.step(self.spool > 1e-6);
+        // Idling engines still drive the pumps.
+        self.gear.step(self.running());
     }
 
     fn engine(&mut self, lever: f64) {

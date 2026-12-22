@@ -2,18 +2,17 @@
 //! menus, and a card that says what the controls do.
 
 use crate::camera::View;
-use crate::menu::{Choice, Menu, Page};
-use crate::circuit::{CLEAR, GEAR_LIMIT, NOSE_DOWN};
+use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
 use crate::flight::Begin;
+use crate::menu::{Choice, Menu, Page};
 use crate::runway::{Fault, GLIDE, Landing, Runway, Touchdown};
 use crate::settings::Settings;
 use crate::timing::Second;
+use guns_core::frame::Leg;
 use guns_core::math::{TAU, cos, remainder, wrap_tau};
 use guns_core::units::{FT, KT, NM, deg, to_deg, to_ft, to_kt};
-use guns_core::frame::Leg;
 use guns_core::{Device, Frame, V3};
 use guns_flight::Handling;
-use guns_flight::f22::ON_SPEED;
 use guns_render::Camera;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
@@ -265,7 +264,7 @@ fn runway(o: &mut Overlay, s: &Shown, ink: Ink) {
             }
         }
         if let Some(at) = marker {
-            angle_bracket(o, at, jet.alpha, ink);
+            angle_bracket(o, at, to_deg(jet.alpha - s.settings.handling.on_speed()) as f32, ink);
         }
     }
     if !s.settings.help {
@@ -295,7 +294,12 @@ fn runway(o: &mut Overlay, s: &Shown, ink: Ink) {
         let far = (dx * dx + dy * dy).sqrt();
         if far > CUE_REACH {
             at = [m[0] + dx * CUE_REACH / far, m[1] + dy * CUE_REACH / far];
-            o.line([m[0] + dx * 34.0 / far, m[1] + dy * 34.0 / far], [m[0] + dx * 80.0 / far, m[1] + dy * 80.0 / far], 2.4, GREEN);
+            o.line(
+                [m[0] + dx * 34.0 / far, m[1] + dy * 34.0 / far],
+                [m[0] + dx * 80.0 / far, m[1] + dy * 80.0 / far],
+                2.4,
+                GREEN,
+            );
         }
         diamond(o, at, 15.0);
     }
@@ -312,9 +316,9 @@ fn diamond(o: &mut Overlay, [x, y]: [f32; 2], r: f32) {
 
 /// Beside the marker, which sits in the middle of it at the right angle of attack: high in the bracket is
 /// slow, and low is fast.
-fn angle_bracket(o: &mut Overlay, [x, y]: [f32; 2], alpha: f64, ink: Ink) {
+fn angle_bracket(o: &mut Overlay, [x, y]: [f32; 2], slow: f32, ink: Ink) {
     const DEGREE: f32 = 12.0;
-    let middle = y + (to_deg(alpha - ON_SPEED) as f32 * DEGREE).clamp(-60.0, 60.0);
+    let middle = y + (slow * DEGREE).clamp(-60.0, 60.0);
     let (left, right) = (x - 46.0, x - 34.0);
     for off in [-2.0, 0.0, 2.0] {
         o.line([left, middle + off * DEGREE], [right, middle + off * DEGREE], 2.0, ink);
@@ -350,16 +354,18 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         Leg::Initial => say("INITIAL: 300 KNOTS, 1500 FEET ABOVE"),
         Leg::Break if s.runway?.break_left => say("BREAK LEFT: 3 G, HOLD YOUR HEIGHT"),
         Leg::Break => say("BREAK RIGHT: 3 G, HOLD YOUR HEIGHT"),
-        Leg::Downwind | Leg::Base | Leg::Final if gear == 0.0 && by_hand => {
-            say(if jet.cas < GEAR_LIMIT { per("GEAR DOWN: D-PAD DOWN", "", "GEAR DOWN: G") } else { "SLOW BELOW 250 FOR THE GEAR" })
-        }
+        Leg::Downwind | Leg::Base | Leg::Final if gear == 0.0 && by_hand => say(if jet.cas < GEAR_LIMIT {
+            per("GEAR DOWN: D-PAD DOWN", "", "GEAR DOWN: G")
+        } else {
+            "SLOW BELOW 250 FOR THE GEAR"
+        }),
         Leg::Downwind => say("DOWNWIND: HOLD 200 KNOTS"),
         Leg::Base => say("TURN DOWN TO THE RUNWAY"),
         Leg::Final if a.flare => say("PULL GENTLY"),
         Leg::Final if a.fast > 12.0 * KT => warn("TOO FAST"),
         Leg::Final if a.fast < -10.0 * KT => warn("TOO SLOW: ADD POWER"),
         Leg::Final => say("FINAL: MARKER ON THE NEAR END"),
-        Leg::RollOut if jet.cas > NOSE_DOWN && by_hand => say("KEEP THE NOSE UP TO SLOW DOWN"),
+        Leg::RollOut if by_hand && aerobrake(jet.cas, &s.runway?, jet.pos) => say("KEEP THE NOSE UP TO SLOW DOWN"),
         Leg::RollOut if jet.vel.length() > 10.0 => say("NOSE DOWN, BRAKES ON"),
         Leg::RollOut => None,
     }
@@ -556,7 +562,7 @@ mod tests {
         (frame.approach.active, frame.approach.leg) = (true, Leg::Final);
         frame.approach.steer = V3::from_heading(1.0, 0.0);
         let runway = Runway { threshold: v3(100.0, 0.0, 3_000.0), heading: 0.0, length: 2_800.0, width: 45.0, break_left: true };
-        let touchdown = Touchdown { sink: 3.9, alpha: 0.2, place: Place { along: 1_500.0, cross: -20.0 }, fault: None };
+        let touchdown = Touchdown { sink: 3.9, alpha: 0.2, slow: 0.0, place: Place { along: 1_500.0, cross: -20.0 }, fault: None };
         let camera = Camera { eye: V3::ZERO, att: Default::default(), fov_y: 1.0, near: 0.1 };
         for display in [(1920, 1080), (2560, 1664), (3840, 2160), (1280, 960)] {
             for page in [Page::Title, Page::Flying, Page::Paused] {

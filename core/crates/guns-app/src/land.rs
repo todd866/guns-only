@@ -35,7 +35,13 @@ impl Land for std::sync::Arc<guns_render::guns_world::Ground> {
         self.as_ref().ceiling(east, north, reach)
     }
     fn runway(&self) -> Option<Runway> {
-        Some(Runway { threshold: home::THRESHOLD, heading: deg(home::HEADING_DEG), length: home::LENGTH, width: home::WIDTH, break_left: true })
+        Some(Runway {
+            threshold: home::THRESHOLD,
+            heading: deg(home::HEADING_DEG),
+            length: home::LENGTH,
+            width: home::WIDTH,
+            break_left: true,
+        })
     }
 }
 

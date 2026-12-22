@@ -5,12 +5,12 @@
 //! judged against what the jet weighs, and slow is never fatal: a jet too slow to fly sinks, and it is the
 //! sink that breaks it.
 
-use guns_core::frame::{ApproachFrame, Leg};
 use crate::circuit::Guide;
+use guns_core::frame::{ApproachFrame, Leg};
 use guns_core::math::{G0, TAU, asin, atan2, cos, exp, remainder, sin, tan};
 use guns_core::units::{deg, to_deg};
 use guns_core::{DT, Quat, V3};
-use guns_flight::{Jet, Power, Stick, f22, steady_wind};
+use guns_flight::{Jet, Power, Stick, steady_wind};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Runway {
@@ -160,10 +160,12 @@ pub fn fly_approach(jet: &Jet, a: &ApproachFrame, lean: f64, climb: f64) -> Stic
     }
 }
 
-/// Hold the angle of attack to land at, and let the speed go in the flare. In a turn the wing has more to
-/// carry, and the same angle needs more speed.
+/// Hold the angle of attack to land at, and take the power off for the last of the flare. In a turn the wing
+/// has more to carry, and the same angle needs more speed.
 pub fn approach_power(jet: &Jet, a: &ApproachFrame) -> Power {
-    if a.flare { Power::Lever(0.0) } else { Power::Speed(jet.approach_speed() / cos(jet.lift_bank()).max(0.5).sqrt()) }
+    const OFF_BELOW: f64 = 4.0;
+    let height = a.vertical + a.distance.max(0.0) * tan(deg(GLIDE));
+    if height < OFF_BELOW { Power::Lever(0.0) } else { Power::Speed(jet.approach_speed() / cos(jet.lift_bank()).max(0.5).sqrt()) }
 }
 
 /// What was wrong with a landing. All but the last lose the jet.
@@ -204,8 +206,9 @@ impl Fault {
 pub struct Touchdown {
     /// Metres a second, downward.
     pub sink: f64,
-    /// Angle of attack.
+    /// Angle of attack, and how much of that was too much.
     pub alpha: f64,
+    pub slow: f64,
     pub place: Place,
     pub fault: Option<Fault>,
 }
@@ -231,7 +234,7 @@ impl Touchdown {
         } else {
             (sink > 4.0).then_some(Fault::Heavy)
         };
-        Some(Touchdown { sink, alpha: jet.alpha(), place, fault })
+        Some(Touchdown { sink, alpha: jet.alpha(), slow: jet.alpha() - jet.law.on_speed(), place, fault })
     }
 
     /// What the landing was worth, and the one thing about it most worth knowing.
@@ -243,7 +246,7 @@ impl Touchdown {
         // and the angle says whether the speed was right for the weight.
         let wide = (self.place.cross.abs() - 2.0) / 16.0;
         let long = (250.0 - self.place.along).max(self.place.along - 600.0) / 300.0;
-        let off = to_deg(self.alpha - f22::ON_SPEED);
+        let off = to_deg(self.slow);
         let parts = [
             (40.0, (self.sink - 1.5) / 2.5, "FIRM"),
             (20.0, wide, if self.place.cross < 0.0 { "LEFT OF THE LINE" } else { "RIGHT OF THE LINE" }),
@@ -298,6 +301,10 @@ const FREE: f64 = 0.02;
 const BRAKES: f64 = 0.36;
 /// Highest the nose is held while rolling. Higher, and the tail would touch.
 const NOSE_UP: f64 = 13.0;
+/// How fast it comes up, degrees a second.
+const ROTATION: f64 = 7.0;
+/// Slowing down that can be counted on with the brakes, m/s2.
+const STOPPING: f64 = 2.8;
 
 impl Rollout {
     pub fn new(jet: &Jet, touchdown: Option<Touchdown>) -> Rollout {
@@ -319,11 +326,12 @@ impl Rollout {
         }
     }
 
-    /// The landing, once it is sure. From a touchdown in the first part of the runway the jet always stops
-    /// with the power off, so nobody has to wait for it to.
-    pub fn landing(&self, runway: &Runway, lever: f64) -> Option<Landing> {
+    /// The landing, once it is sure: it has stopped, or it is braking with room to stop, so that nobody has
+    /// to wait for it to.
+    pub fn landing(&self, runway: &Runway, at: V3, lever: f64) -> Option<Landing> {
         let touchdown = self.touchdown?;
-        let sure = self.seconds > 3.0 && lever < 0.1 && touchdown.place.along < 0.5 * runway.length;
+        let room = runway.length - runway.place(at).along - self.speed * self.speed / (2.0 * STOPPING);
+        let sure = self.seconds > 3.0 && lever < 0.1 && self.pitch < deg(3.0) && room > 100.0;
         (self.stopped || sure).then(|| touchdown.landing())
     }
 
@@ -367,7 +375,7 @@ impl Rollout {
         // The tail holds the nose up while there is air enough over it, and then the nose comes down.
         let authority = ((jet.cas() / jet.approach_speed() - 0.45) / 0.2).clamp(0.0, 1.0);
         let nose = stick.pitch.max(0.0) * deg(NOSE_UP) * authority;
-        self.pitch += (nose - self.pitch).clamp(-deg(4.0) * DT, deg(4.5) * DT);
+        self.pitch += (nose - self.pitch).clamp(-deg(4.0) * DT, deg(ROTATION) * DT);
         self.bank *= exp(-6.0 * DT);
 
         let along = V3::from_heading(self.heading, 0.0);
@@ -393,7 +401,7 @@ mod tests {
     use super::*;
 
     fn touch(sink: f64, along: f64, cross: f64, off_angle: f64) -> Landing {
-        Touchdown { sink, alpha: f22::ON_SPEED + deg(off_angle), place: Place { along, cross }, fault: None }.landing()
+        Touchdown { sink, alpha: 0.2, slow: deg(off_angle), place: Place { along, cross }, fault: None }.landing()
     }
 
     #[test]
