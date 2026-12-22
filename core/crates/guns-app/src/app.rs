@@ -1774,6 +1774,10 @@ impl App {
                 },
             },
         };
+        // Somebody on the ground may look as closely as they like.
+        if self.run.as_ref().and_then(|r| r.flypast()).is_some_and(|f| f.is_watched()) {
+            return (camera, seat);
+        }
         (no_narrower(camera, self.shape), seat)
     }
 

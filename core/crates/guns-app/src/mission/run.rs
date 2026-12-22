@@ -325,6 +325,7 @@ impl Run {
         match &self.rules {
             Rules::Low(l) => l.camera(jet, usual),
             Rules::Flypast(f) => f.chase(jet, usual),
+            Rules::Lead(l) => l.chase(jet, usual),
             _ => usual,
         }
     }

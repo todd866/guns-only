@@ -45,9 +45,11 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 | `words.txt`, `words.rs` | Every word anybody says, and choosing the one that fits. Change words without touching code |
 | `run.rs` | One mission going on: what every kind has in common, and which rules it goes by |
 | `photographs.rs`, `push.rs`, `low.rs` | The rules of each kind: passes for a photographer, being over a place at a second, and a low way home past somebody with a camera |
+| `flypast.rs`, `lead.rs` | Being over the right tent on the last note of a song, and leading a wingman round behind a ridge until it starts |
+| `held.rs` | Flying a pace, a height and a way to go with two controls, for everybody who is helped or flown for |
 | `camera_work.rs` | The photographer: when they see the jet, how they swing and zoom, the shutter and the lens |
 | `judge.rs` | What a photograph shows and what it is worth |
-| `page.rs`, `push_page.rs`, `low_page.rs` | Everything a mission draws over the picture |
+| `page.rs`, `push_page.rs`, `low_page.rs`, `flypast_page.rs`, `lead_page.rs` | Everything a mission draws over the picture |
 
 - `App::begin_mission`, `App::record`, `App::take_cues` are the edges. `career.rs` keeps scores, the album, the callsign and
   what people think of the player, as lines of text beside the settings. A damaged line costs only itself.
@@ -64,10 +66,14 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   every device; `guns mission push FOLDER 1280x720 keyboard first 1 60,0,-4` keeps pictures so many seconds before it.
 - The photograph mission has several lights, each a mission of its own in `list.rs`: `sky` is its sun, mist and snow, and
   `opens_after` the one that has to have earned a medal. `Career::light` is the one last flown. `GUNS_LIGHT=topside-dawn guns
-  mission …` flies another. The hills' shadows are worked out again for a new sun, which takes about half a second.
+  mission …` flies another. The hills' shadows for a new sun are worked out
+  a few rows with each picture (`hill_shadow.rs` in guns-render), beforehand when `App::next_sun` knows what is next.
 - On the low route `Record.lowest` is how low it went, and `notes` say `low`, `as-told` or `right`, with `saved` when ground
   avoidance had to fly, `town` and `hay`. A mission's `life` is who lives there for it; `after` is its ground once the hay has
   gone. `guns mission low FOLDER 1280x720 keyboard regular 1 5,96,176 160` keeps pictures by the second, at so many metres.
+- In the flypast the song sets the time. `Flypast::song` is how far through it is, for the sound. `notes` say `right-tent`,
+  `wrong-tent` or `missed`, and `Record.late` is seconds after the last note. A story's facts, in `Base.facts`, choose the
+  words. `guns mission flypast FOLDER 1280x720 keyboard regular 1 60,121 wrong` flies to the other tent; `hold` is the ridge.
 - `help.rs` is the help for the hands. It works the same stick and lever as anybody, and never changes how the jet flies.
 - `scripted.rs` has players of four skills for every device. `tests/topside.rs` flies them, and medals are set from their scores.
 - `guns mission FOLDER 1280x720 remote regular` keeps what such a player sees. `bad-belly`, `bad-high`, `bad-never`, `bad-close`

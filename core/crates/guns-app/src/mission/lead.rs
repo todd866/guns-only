@@ -10,7 +10,9 @@ use crate::mission::list::Hold;
 use crate::mission::run::{Base, Cue, Stage};
 use crate::wing::{Body, Friend, Order, Place, Wing};
 use guns_core::math::{approach, ramp};
-use guns_core::{DT, Frame, JetId, V3, v3};
+use guns_core::units::deg;
+use guns_core::{DT, Frame, JetFrame, JetId, Quat, V3, v3};
+use guns_render::Camera;
 
 const WING: JetId = JetId(2);
 const BESIDE: Place = Place { right: 21.0, up: -1.0, ahead: -9.0 };
@@ -139,6 +141,13 @@ impl Lead {
         r.new_best = career.better(b.mission.id, hands, r.score);
         b.cues.push(Cue::Medal(b.record.medal));
         b.to(Stage::Done);
+    }
+
+    /// From further back and turned a little toward him, so that both of them are in it.
+    pub fn chase(&self, jet: &JetFrame, usual: Camera) -> Camera {
+        let level = jet.vel.flat().unit_or(V3::FORWARD);
+        let turn = Quat::from_axis_angle(V3::UP, deg(7.0));
+        Camera { eye: usual.eye - level * 13.0 + V3::UP * 2.5 - V3::UP.cross(level) * 1.0, att: (turn * usual.att).normalized(), fov_y: usual.fov_y + deg(3.0), ..usual }
     }
 
     pub fn hands(&mut self, intent: Intent, helped: bool, flight: &Flight, height: f64, dt: f64) -> Intent {

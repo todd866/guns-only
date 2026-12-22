@@ -84,6 +84,8 @@ const SPAN: (f64, f64) = (270.0, 440.0);
 const PULL: f64 = 270.0;
 /// Farther to one side than this it was not over anything.
 const WIDE: f64 = 330.0;
+/// Seconds before that at which he lights the burners.
+const LIT: f64 = 1.8;
 /// Below this over a crowd somebody writes a letter, metres.
 const LETTER: f64 = 120.0;
 /// How high they go over, above the ground there, and from how far off they begin to come down to it, metres.
@@ -341,7 +343,13 @@ impl Flypast {
         let Some((over, when, _)) = self.over else {
             let far = (self.fair() - jet.pos).flat().length();
             let height = self.fair().y + HEIGHT + (height - self.fair().y - HEIGHT) * smoothstep(far, DOWN.0, DOWN.1);
-            return if helped { Intent::Stick(self.held.fly(&intent, jet, height, dt)) } else { intent };
+            if !helped {
+                return intent;
+            }
+            let stick = self.held.fly(&intent, jet, height, dt);
+            // The burners take a moment, and should be there when the noses go up.
+            let soon = far < PULL + LIT * jet.tas();
+            return Intent::Stick(Stick { power: if soon { Power::Lever(1.2) } else { stick.power }, ..stick });
         };
         if over == Over::Nothing {
             return Intent::Stick(crate::mission::held::level(jet, height + 900.0, 0.0, self.held.pace));
@@ -382,14 +390,14 @@ impl Flypast {
         let since = self.now - when;
         let low = (way - V3::UP.cross(way) * 0.10 + V3::UP * 0.20).unit();
         let to = jet.pos - eye;
-        let follows = smoothstep(since, 0.7, 2.0) * (1.0 - smoothstep(since, 7.2, 9.2));
+        let follows = smoothstep(since, 1.1, 2.3) * (1.0 - smoothstep(since, 7.0, 8.8));
         let look = low.lerp(to.unit_or(low), follows).unit_or(low);
         let shake = 0.0016 * f64::from(self.rumble());
         let look = (look + V3::UP.cross(way) * (shake * guns_core::math::sin(since * 57.0)) + V3::UP * (shake * guns_core::math::sin(since * 71.0))).unit();
         // Both of them, with room.
-        let close = 2.0 * guns_core::math::atan2(48.0, to.length().max(60.0));
+        let close = 2.0 * guns_core::math::atan2(52.0, to.length().max(60.0));
         let wide = deg(60.0);
-        let fov_y = wide + (close.min(wide) - wide) * smoothstep(since, 1.4, 3.4) * (1.0 - smoothstep(since, 7.0, 9.0));
+        let fov_y = wide + (close.min(wide) - wide) * smoothstep(since, 2.4, 4.0) * (1.0 - smoothstep(since, 6.6, 8.2));
         Camera { eye, att: Quat::look(look, V3::UP), fov_y, ..usual }
     }
 
