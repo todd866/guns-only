@@ -320,6 +320,15 @@ impl Run {
         self.push().map_or(0.0, |p| p.rumble()) + self.flypast().map_or(0.0, |f| f.rumble())
     }
 
+    /// The view from behind the jet, where a mission needs more of the ground in it.
+    pub fn chase(&self, jet: &JetFrame, usual: Camera) -> Camera {
+        match &self.rules {
+            Rules::Low(l) => l.camera(jet, usual),
+            Rules::Flypast(f) => f.chase(jet, usual),
+            _ => usual,
+        }
+    }
+
     /// A picture of a moment that deserves its own.
     pub fn camera(&self, jet: &JetFrame, usual: Camera) -> Camera {
         match &self.rules {

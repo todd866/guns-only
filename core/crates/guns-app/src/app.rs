@@ -1763,9 +1763,9 @@ impl App {
                     Some(run) => (run.camera(&self.shown.player, self.camera_from(View::Chase).0), Seat::Outside),
                     None => {
                         let (camera, seat) = self.camera_from(self.settings.view);
-                        match self.run.as_ref().and_then(|r| r.low()) {
-                            Some(low) if low.is_looking_back() => (low.camera(&self.shown.player, camera), Seat::Outside),
-                            Some(low) if self.settings.view == View::Chase => (low.camera(&self.shown.player, camera), seat),
+                        match &self.run {
+                            Some(run) if run.low().is_some_and(|l| l.is_looking_back()) => (run.chase(&self.shown.player, camera), Seat::Outside),
+                            Some(run) if self.settings.view == View::Chase => (run.chase(&self.shown.player, camera), seat),
                             _ => (camera, seat),
                         }
                     }

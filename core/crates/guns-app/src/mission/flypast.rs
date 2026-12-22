@@ -84,7 +84,10 @@ const PULL: f64 = 270.0;
 /// Farther to one side than this it was not over anything.
 const WIDE: f64 = 330.0;
 /// Below this over a crowd somebody writes a letter, metres.
-const LETTER: f64 = 150.0;
+const LETTER: f64 = 120.0;
+/// How high they go over, above the ground there, and from how far off they begin to come down to it, metres.
+const HEIGHT: f64 = 155.0;
+const DOWN: (f64, f64) = (2_600.0, 7_500.0);
 /// Seconds after that somebody finds words for it, and that it is over.
 const WORDS: f64 = 3.4;
 const OVER: f64 = 9.0;
@@ -335,6 +338,8 @@ impl Flypast {
     pub fn hands(&mut self, intent: Intent, helped: bool, flight: &Flight, height: f64, dt: f64) -> Intent {
         let jet = &flight.jet;
         let Some((over, when, _)) = self.over else {
+            let far = (self.fair() - jet.pos).flat().length();
+            let height = self.fair().y + HEIGHT + (height - self.fair().y - HEIGHT) * smoothstep(far, DOWN.0, DOWN.1);
             return if helped { Intent::Stick(self.held.fly(&intent, jet, height, dt)) } else { intent };
         };
         if over == Over::Nothing {
@@ -355,24 +360,36 @@ impl Flypast {
     pub fn is_watched(&self) -> bool {
         matches!(self.over, Some((Over::Right | Over::Wrong, ..)))
     }
-    /// Where they stand.
+    /// Where they stand: among the crowd, with the tent in front of them and the jets coming from behind.
     pub fn stand_at(&self, over: Over, way: V3) -> V3 {
-        self.tents[usize::from(over == Over::Wrong)] - way * 105.0 + V3::UP.cross(way) * 34.0 + V3::UP * 2.4
+        self.tents[usize::from(over == Over::Wrong)] - way * 76.0 + V3::UP.cross(way) * 16.0 + V3::UP * 2.5
+    }
+
+    /// From higher up behind the jet, so that it does not hide what it is flying at.
+    pub fn chase(&self, jet: &JetFrame, usual: Camera) -> Camera {
+        let near = 1.0 - smoothstep((self.fair() - jet.pos).flat().length(), 5_000.0, 11_000.0);
+        let level = jet.vel.flat().unit_or(V3::FORWARD);
+        let tilt = Quat::from_axis_angle(V3::UP.cross(level), deg(5.0) * near);
+        Camera { eye: usual.eye + V3::UP * (6.5 * near) - level * (3.0 * near), att: (tilt * usual.att).normalized(), ..usual }
     }
 
     pub fn camera(&self, jet: &JetFrame, usual: Camera) -> Camera {
         let Some((over, when, way)) = self.over.filter(|_| self.is_watched()) else { return usual };
         let eye = self.stand_at(over, way);
-        // First the tent and the people. Then everybody looks up.
+        // First the tent and the people. Then everybody looks up, and finds them, and leans in; and at the end
+        // there are only the people again.
         let since = self.now - when;
-        let low = (way - V3::UP.cross(way) * 0.16 + V3::UP * 0.24).unit();
-        let to = (jet.pos - eye).unit_or(low);
-        let up = to.elevation().min(deg(58.0));
-        let after = V3::from_heading(low.heading(), up);
-        let look = low.lerp(after, 0.85 * smoothstep(since, 1.2, 4.2) * (1.0 - 0.75 * smoothstep(since, 7.0, 11.0)));
-        let shake = 0.0025 * f64::from(self.rumble());
-        let look = (look + V3::UP * (shake * guns_core::math::sin(since * 71.0)) + V3::UP.cross(way) * (shake * guns_core::math::sin(since * 57.0))).unit();
-        Camera { eye, att: Quat::look(look, V3::UP), fov_y: deg(62.0), ..usual }
+        let low = (way - V3::UP.cross(way) * 0.10 + V3::UP * 0.20).unit();
+        let to = jet.pos - eye;
+        let follows = smoothstep(since, 0.7, 2.0) * (1.0 - smoothstep(since, 7.2, 9.2));
+        let look = low.lerp(to.unit_or(low), follows).unit_or(low);
+        let shake = 0.0016 * f64::from(self.rumble());
+        let look = (look + V3::UP.cross(way) * (shake * guns_core::math::sin(since * 57.0)) + V3::UP * (shake * guns_core::math::sin(since * 71.0))).unit();
+        // Both of them, with room.
+        let close = 2.0 * guns_core::math::atan2(48.0, to.length().max(60.0));
+        let wide = deg(60.0);
+        let fov_y = wide + (close.min(wide) - wide) * smoothstep(since, 1.4, 3.4) * (1.0 - smoothstep(since, 7.0, 9.0));
+        Camera { eye, att: Quat::look(look, V3::UP), fov_y, ..usual }
     }
 
     pub fn rumble(&self) -> f32 {

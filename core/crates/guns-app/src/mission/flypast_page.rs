@@ -24,6 +24,9 @@ pub(super) fn flying(o: &mut Overlay, v: &View, f: &Flypast) {
     if away > TWO {
         bearing(o, v, f.fair() + V3::UP * 30.0, &format!("{} {:.0} NM", f.show.name, (away / NM).max(1.0)));
     }
+    if away < TWO {
+        flags(o, v, f);
+    }
     let from = o.mark();
     let x = o.width * 0.5;
     let (now, asked) = (to_kt(v.jet.cas), f.asked());
@@ -36,6 +39,27 @@ pub(super) fn flying(o: &mut Overlay, v: &View, f: &Flypast) {
     let right = o.width - SAFE;
     o.text("AT THIS SPEED", [right, 120.0], Align::Right, 17.0, QUIET);
     o.text(&format!("{:.0}:{:02.0}", (there / 60.0).floor(), there % 60.0), [right, 172.0], Align::Right, 44.0, WHITE);
+    o.shade_since(from, EDGE);
+}
+
+/// Over each tent the flag it has, as large against the other as it really is.
+fn flags(o: &mut Overlay, v: &View, f: &Flypast) {
+    let wide = o.width;
+    let from = o.mark();
+    for (tent, size) in f.tents().into_iter().zip([13.0f32, 74.0]) {
+        let Some((x, y)) = v.camera.project(f64::from(wide / HEIGHT), tent + V3::UP * 10.0) else { continue };
+        let (x, y) = ((x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT - 10.0);
+        if !(SAFE..wide - SAFE - size).contains(&x) || !(230.0..HEIGHT - 120.0).contains(&y) {
+            continue;
+        }
+        let (top, tall) = (y - 20.0 - size * 0.9, size * 0.55);
+        o.line([x, y], [x, top], 2.4, DOT);
+        for i in 0..=3 {
+            let at = top + tall * i as f32 / 3.0;
+            o.line([x, at], [x + size, at], if size > 40.0 { 3.0 } else { 1.8 }, DOT);
+        }
+        o.line([x + size, top], [x + size, top + tall], 2.0, DOT);
+    }
     o.shade_since(from, EDGE);
 }
 
