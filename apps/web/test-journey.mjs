@@ -175,7 +175,7 @@ export async function goToAlaska(browser, address, out, watch, kind) {
   await page.screenshot({ path: join(out, `alaska-${kind}-1-menu.png`), timeout: 900_000 });
   // Take off, runway 24.
   // The page goes away under the last press.
-  await afresh(() => hands.choose(2, 9).catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
+  await afresh(() => hands.choose(3, 10).catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
   assert(over(2) && !over(1), "it goes to Alaska");
   assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^over alaska-off-24$/m);
   const leg = () => page.evaluate(() => window.game.state()[5]);
