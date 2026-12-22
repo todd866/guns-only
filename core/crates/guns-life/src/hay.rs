@@ -23,7 +23,7 @@ pub struct Hay {
 const REACH: f64 = 620.0;
 const LASTS: f64 = 9.0;
 /// Wisps in the air at once.
-pub const COST: usize = 260;
+pub const COST: usize = 420;
 
 impl Hay {
     pub fn new(at: [f64; 2], heading: f64, half: [f64; 2], land: &dyn Country) -> Hay {
@@ -60,10 +60,10 @@ impl Hay {
             }
             let up = (26.0 * hard * (0.3 + pick(3))) * (1.0 - exp(-age / 0.9)) * (1.0 - smoothstep(age, 2.0, LASTS));
             let at = from + way * (26.0 * hard * (1.0 - exp(-age / 1.4)) * (0.4 + pick(4))) + wind * (age * 0.8);
-            let radius = (1.6 + 3.8 * (1.0 - exp(-age / 1.5))) * (0.6 + 0.9 * pick(5));
-            let thick = 0.62 * hard * smoothstep(age, 0.0, 0.25) * (1.0 - smoothstep(age, LASTS * 0.35, LASTS));
+            let radius = (3.2 + 7.5 * (1.0 - exp(-age / 1.5))) * (0.6 + 0.9 * pick(5));
+            let thick = 0.30 * hard * smoothstep(age, 0.0, 0.25) * (1.0 - smoothstep(age, LASTS * 0.35, LASTS));
             let at = v3(at.x, land.height(at.x, at.z) + up + 0.4 * radius, at.z);
-            out.push(Puff { at, radius: radius as f32, thick: thick as f32, color: [0.86, 0.78, 0.50], above: (up + 0.4 * radius) as f32, seed: pick(6) as f32, age: age as f32, lies: way.heading() as f32 });
+            out.push(Puff { at, radius: radius as f32, thick: thick as f32, color: [0.80, 0.70, 0.42], above: (up + 0.4 * radius) as f32, seed: pick(6) as f32, age: age as f32, lies: way.heading() as f32 });
         }
     }
 }

@@ -81,7 +81,7 @@ impl Low {
             // Past the jet at the field, wherever it lies by now.
             let field = v3(self.route.hay[0], jet.pos.y - jet.agl, self.route.hay[1]);
             let away = (jet.pos - field).flat().unit_or(V3::FORWARD);
-            let eye = jet.pos + away * 27.0 + V3::UP.cross(away) * 8.0 + V3::UP * 6.0;
+            let eye = jet.pos + away * 30.0 + V3::UP.cross(away) * 4.5 + V3::UP * 6.0;
             return Camera { eye, att: Quat::look((field - eye).unit(), V3::UP), fov_y: deg(40.0), ..usual };
         }
         let near = 1.0 - smoothstep(jet.agl, 220.0, 520.0);
