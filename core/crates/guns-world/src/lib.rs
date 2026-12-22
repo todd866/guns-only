@@ -5,10 +5,13 @@
 #![forbid(unsafe_code)]
 
 mod ground;
+pub mod maps;
 pub mod pack;
+pub mod roads;
 pub mod work;
 
 pub use ground::Ground;
+pub use maps::{Map, Pad, Paving, Runway};
 pub use pack::{Layer, Pack, PackError};
 
 /// The finest grid: nodes to a side, metres between them, and metres from the middle to the edge.

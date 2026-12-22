@@ -14,16 +14,48 @@ pub enum Shape {
     Tractor,
     /// A farm trailer, towed.
     Trailer,
+    FuelTruck,
+    Tug,
+    /// The railway's.
+    Engine,
+    Hopper,
+    Tanker,
+    Boxcar,
+    Boat,
+    FloatPlane,
     Goose,
+    SnowGoose,
     Gull,
     Crow,
     Eagle,
     Crane,
+    Cow,
+    Horse,
+    Sheep,
+    Moose,
+    Bear,
+    Person,
+    /// On a line between two posts.
+    Washing,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 11] =
-        [Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer, Shape::Goose, Shape::Gull, Shape::Crow, Shape::Eagle, Shape::Crane];
+    pub const ALL: [Shape; 27] = [
+        Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
+        Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
+        Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
+        Shape::Crane, Shape::Cow, Shape::Horse, Shape::Sheep, Shape::Moose, Shape::Bear,
+        Shape::Person, Shape::Washing,
+    ];
+
+    pub fn is_bird(self) -> bool {
+        matches!(self, Shape::Goose | Shape::SnowGoose | Shape::Gull | Shape::Crow | Shape::Eagle | Shape::Crane)
+    }
+
+    /// Whether it has headlamps, for which the fourth number of a pose is kept.
+    pub fn has_lamps(self) -> bool {
+        (self as u8) <= Shape::Engine as u8
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -35,8 +67,10 @@ pub struct Body {
     pub scale: f32,
     /// Paint, feathers or coat, in linear light.
     pub tint: [f32; 3],
-    /// What its moving parts do. Birds: angle of the wingbeat, how wide it is, how the wings are held
-    /// between beats, and 0. Vehicles: 0, 0, 0 and how bright the lamps are.
+    /// What its moving parts do, in radians. Birds: where the wingbeat is, how wide it is, how the wings are
+    /// held between beats, and 0. Animals: where the stride is, how wide it is, and how far the head is down.
+    /// People: the stride, or a waving hand when they stand, how wide it is, then how far the right and left
+    /// arms are raised. Vehicles: 0, 0, 0 and how bright the lamps are. Washing: the flapping, and how much.
     pub pose: [f32; 4],
     /// Metres a second, so that a picture can be followed from the one before.
     pub vel: V3,
@@ -60,20 +94,36 @@ pub struct Puff {
     pub lies: f32,
 }
 
+/// White water behind something that goes along the surface.
+#[derive(Clone, Copy, Debug)]
+pub struct Wake {
+    pub at: V3,
+    pub heading: f32,
+    /// Metres.
+    pub long: f32,
+    pub strength: f32,
+}
+
 #[derive(Default)]
 pub struct Picture {
     pub bodies: Vec<Body>,
     /// The farthest first.
     pub puffs: Vec<Puff>,
+    pub wakes: Vec<Wake>,
+    /// The wash of a low jet, as points along the line under it from the newest back: where on the ground,
+    /// seconds since it came, and how strong it was, 0..1.
+    pub wash: Vec<(V3, f32, f32)>,
 }
 
 /// The most of each in one picture.
 pub const BODIES: usize = 2_048;
 pub const PUFFS: usize = 3_072;
+pub const WAKES: usize = 64;
+pub const WASH: usize = 8;
 
 impl Picture {
     pub fn roomy() -> Picture {
-        Picture { bodies: Vec::with_capacity(BODIES), puffs: Vec::with_capacity(PUFFS) }
+        Picture { bodies: Vec::with_capacity(BODIES), puffs: Vec::with_capacity(PUFFS), wakes: Vec::with_capacity(WAKES), wash: Vec::with_capacity(WASH) }
     }
 
     pub fn add(&mut self, body: Body) {

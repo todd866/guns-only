@@ -3,8 +3,9 @@ import { Controls } from "./controls.js";
 import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
+import { Sound } from "./sound.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4;
+const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16;
 /** What the round buttons are for, by the number the game gives, and what each is then called. */
 const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null]];
 const SETTINGS = "guns-only-flight";
@@ -154,8 +155,9 @@ async function main() {
 
   if (room?.deaths) game.outside();
   const controls = new Controls(window, canvas, document.getElementById("slower"), document.getElementById("faster"));
+  const sound = new Sound(name => load([name]).then(f => f[name]));
   canvas.focus();
-  const rest = () => { controls.release(); game.pause(); };
+  const rest = () => { controls.release(); game.pause(); sound.rest(game.heard()); };
   const lamp = new Lamp();
   let flying = false, away = false;
   // The demo is flown by nobody, so nobody has to be watching.
@@ -192,6 +194,7 @@ async function main() {
       laid = `${controls.touched} ${width} ${height}`;
       game.glass(controls.touched ? canvas.clientHeight : 0, ...edges());
     }
+    if (c.pressed) sound.wake();
     let state;
     try {
       state = game.frame(now / 1000, width, height, c.device, c.buttons, c.pressed, c.keys, c.keysPressed, c.axes, c.pads);
@@ -208,7 +211,7 @@ async function main() {
     flying = !!(state & FLYING);
     if (flying) away = false;
     if (controls.touched) lamp.keep(flying);
-    const use = BUTTONS[state >> 3 & 7];
+    const use = BUTTONS[state >> 5 & 7];
     if (use !== used) {
       used = use;
       speed.hidden = !use;
@@ -221,6 +224,8 @@ async function main() {
       }
     }
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
+    sound.tell(game.heard(), !!(state & QUIET));
+    if (state & GROUND) sound.bring("sound-ground");
     const settings = game.unsaved();
     if (settings) remembered.write(settings);
     if (!shown) {

@@ -6,6 +6,7 @@
 
 use crate::flight::Begin;
 use crate::hud::{Shown, diamond, words};
+use crate::menu::Choice;
 use crate::runway::{Landing, Touchdown};
 use guns_core::frame::Leg;
 use guns_core::math::wrap_tau;
@@ -59,6 +60,8 @@ pub enum Buttons {
 /// The card after a landing, and its two buttons, in points.
 const GRADE: [f32; 2] = [320.0, 184.0];
 const PRESS: f32 = 50.0;
+/// The + and - at the end of a line, across.
+const END: f32 = 52.0;
 
 /// A box in overlay units: left, top, right, bottom.
 type Area = [f32; 4];
@@ -96,6 +99,18 @@ impl Glass {
     /// The line of a menu that a finger is on.
     pub fn line_at(&self, wide: f32, count: usize, input: &DeviceInput) -> Option<usize> {
         self.lines(wide, count).iter().position(|line| under(line, wide, input))
+    }
+
+    /// Which end of the volume's line a finger is on: -1 quieter, 1 louder, 0 neither.
+    pub fn volume(&self, line: &Area, wide: f32, input: &DeviceInput) -> i32 {
+        let [quieter, louder] = self.ends(line);
+        under(&louder, wide, input) as i32 - under(&quieter, wide, input) as i32
+    }
+
+    /// The last two finger's widths of a line.
+    fn ends(&self, [_, t, r, b]: &Area) -> [Area; 2] {
+        let w = END * self.unit();
+        [[r - 2.0 * w, *t, r - w, *b], [r - w, *t, *r, *b]]
     }
 
     /// The card after a landing, then its two buttons: land again, and the menu. On a phone held upright it
@@ -205,6 +220,18 @@ pub fn pause(o: &mut Overlay, s: &Shown, g: &Glass) {
     let all: Vec<String> = s.menu.choices().iter().map(|c| words::choice(*c, s)).collect();
     // A finger needs no place in the menu. A controller does.
     list(o, g, &all, (s.device != Device::Touch).then_some(s.menu.item));
+    let sound = s.menu.choices().iter().position(|c| *c == Choice::Sound);
+    if let Some(i) = sound.filter(|_| s.device == Device::Touch) {
+        let (u, line) = (g.unit(), g.lines(o.width, all.len())[i]);
+        for ([l, t, r, b], plus) in g.ends(&line).into_iter().zip([false, true]) {
+            let (x, y, arm) = ((l + r) * 0.5, (t + b) * 0.5, 7.0 * u);
+            o.line([l, y - 14.0 * u], [l, y + 14.0 * u], u, QUIET);
+            o.line([x - arm, y], [x + arm, y], 1.8 * u, WHITE);
+            if plus {
+                o.line([x, y - arm], [x, y + arm], 1.8 * u, WHITE);
+            }
+        }
+    }
 }
 
 /// Where to begin: a tap is enough.

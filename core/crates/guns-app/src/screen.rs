@@ -6,7 +6,6 @@ use crate::pace::Pace;
 use crate::timing::Cost;
 use guns_core::DeviceInput;
 use guns_metalfx::Scaler;
-use guns_render::guns_life::Country;
 use guns_render::guns_world::Ground;
 use guns_render::{CloudField, Gpu, GpuError, OverlayPass, Quality, Renderer, wgpu};
 use std::sync::Arc;
@@ -106,11 +105,6 @@ impl Screen {
         self.renderer.give_clouds(&growing.join().map_err(|_| "the clouds did not grow")?);
         log::info!("loaded in {:.0} ms", milliseconds(start));
         Ok(ground)
-    }
-
-    /// The land as those who live on it know it, once it is loaded.
-    pub fn country(&self) -> Option<Arc<dyn Country>> {
-        self.renderer.land.country().map(|c| c as Arc<dyn Country>)
     }
 
     /// Draw every kind of picture once where nobody sees it. The first use of anything costs the graphics

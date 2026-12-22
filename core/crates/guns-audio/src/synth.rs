@@ -1,0 +1,465 @@
+//! Puts the voices together.
+
+use crate::away::{ALONGSIDE, Away};
+use crate::bank::{Bank, Clip, Once, Shared};
+use crate::cockpit::Cockpit;
+use crate::dsp::{CHUNK, Chunk, Filter, Follow, Gain, Noise, Pink, Rate, Slide, Stereo, between, soft};
+use crate::ear::{Body, Ear};
+use crate::heard::{Cue, Heard};
+use crate::limit::Limiter;
+use crate::outside::Outside;
+use crate::place::{Place, Places, Scene};
+use crate::radio::Radio;
+use crate::room::Room;
+use crate::strike::Strikes;
+use crate::tone::Tones;
+
+/// A story older than this was not being listened to.
+const STALE: f32 = 0.25;
+/// Knocks, against the rest.
+const KNOCKS: f32 = 0.6;
+/// Length of a slab of runway.
+const SLAB: f32 = 7.6;
+/// How late the far room is.
+const LATE: f32 = 4.0;
+
+/// Noise shared by the voices: left, right and middle.
+pub struct Hiss {
+    pub white: [Chunk; 3],
+    pub pink: [Chunk; 3],
+}
+
+/// The moment as the voices want it, smoothed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Now {
+    pub power: f32,
+    /// Shaft speed, slower to follow.
+    pub spool: f32,
+    pub burner: f32,
+    /// The burner lighting: how far it is ahead of a moment ago.
+    pub kick: f32,
+    /// How hard the air rushes, 1 at 400 knots near sea level, and the same as 0..1 of the way to very fast.
+    pub wind: f32,
+    pub fast: f32,
+    pub transonic: f32,
+    /// The flow coming off the wing.
+    pub torn: f32,
+    pub shake: f32,
+    pub load: f32,
+    pub strain: f32,
+    pub faint: f32,
+    pub gear: f32,
+    pub gear_moving: f32,
+    pub brake: f32,
+    pub rolling: f32,
+    pub ahead: f32,
+    /// How fast the engines turn, against idling.
+    pub turning: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Smooth {
+    power: Follow,
+    spool: Follow,
+    burner: [Follow; 2],
+    q: Follow,
+    mach: Follow,
+    alpha: Follow,
+    shake: Follow,
+    strain: Follow,
+    faint: Follow,
+    gear: Follow,
+    gear_moving: Follow,
+    brake: Follow,
+    rolling: Follow,
+    ahead: Follow,
+    turning: Follow,
+    apu: Follow,
+    flying: Follow,
+    share: [Follow; Place::ALL.len()],
+    up: Follow,
+}
+
+impl Smooth {
+    fn now(&mut self, h: &Heard, rate: Rate) -> Now {
+        let burner = self.burner[0].to(h.burner, 0.04, rate);
+        let kick = (burner - self.burner[1].to(burner, 0.35, rate)).max(0.0);
+        let q = self.q.to(h.q, 0.12, rate);
+        let mach = (self.mach.to(h.mach, 0.12, rate) - 0.99) / 0.045;
+        let shake = self.shake.to(h.buffet, 0.06, rate);
+        let wind = libm::powf(q / 26_000.0, 0.72);
+        let strain = self.strain.to(h.strain, 0.10, rate);
+        Now {
+            power: self.power.to(h.power, 0.10, rate),
+            spool: self.spool.to(h.power, 0.30, rate),
+            burner,
+            kick,
+            wind,
+            fast: soft(libm::sqrtf(q / 90_000.0)),
+            transonic: libm::expf(-mach * mach),
+            torn: soft((self.alpha.to(h.alpha, 0.08, rate).abs() - 7.0) / 17.0),
+            // The same shake is a harder one in thicker air.
+            shake: shake * (0.35 + 0.65 * wind.min(1.3)),
+            load: strain,
+            strain,
+            faint: self.faint.to(h.faint, 0.20, rate),
+            gear: self.gear.to(h.gear, 0.05, rate),
+            gear_moving: self.gear_moving.to(h.gear_moving, 0.08, rate),
+            brake: self.brake.to(h.brake, 0.05, rate),
+            rolling: libm::sqrtf(self.rolling.to((h.rolling / 75.0).min(1.3), 0.05, rate)),
+            ahead: self.ahead.to(h.ahead, 0.05, rate),
+            turning: self.turning.to(1.0 - h.stopped, 0.35, rate),
+        }
+    }
+}
+
+pub struct Synth {
+    rate: Rate,
+    bank: Shared,
+    places: Places,
+    ear: Ear,
+    body: Body,
+    room: Room,
+    away: Away,
+    radio: Radio,
+    voice: Option<Once>,
+    /// Recordings being played through once, out of doors and in.
+    once: [Option<Once>; 8],
+    /// How stirred up the near room was, a chunk at a time, for the far one.
+    stirs: Vec<f32>,
+    stirred: usize,
+    /// Seconds until the jet may moan again.
+    moan: f32,
+    pushed: f32,
+    smooth: Smooth,
+    noise: [Noise; 3],
+    knock: Noise,
+    pink: [Pink; 3],
+    cockpit: Cockpit,
+    outside: Outside,
+    strikes: Strikes,
+    tones: Tones,
+    /// How far along the slab the wheels are, and the knock at its end.
+    slab: f32,
+    joint: f32,
+    joints: Filter,
+    /// Flying and not paused, a jet in one piece, where the listener is, and how loud.
+    live: Follow,
+    whole: Follow,
+    place: Follow,
+    volume: Follow,
+    gains: [Gain; 5],
+    floor: [Filter; 2],
+    limiter: Limiter,
+    counts: Option<[f32; Cue::ALL.len()]>,
+    clock: f32,
+    /// Sound made and not yet asked for.
+    ready: Stereo,
+    given: usize,
+}
+
+impl Synth {
+    /// `hz` is samples a second. The recordings come from a bank that others fill, before or meanwhile;
+    /// until then there is only what can be made on the spot.
+    pub fn new(hz: f32, bank: Shared) -> Synth {
+        let rate = Rate::new(if hz.is_finite() { hz.clamp(8_000.0, 384_000.0) } else { 48_000.0 });
+        let mut joints = Filter::default();
+        joints.tune(170.0, 1.0, rate);
+        let mut floor = Filter::default();
+        // Nothing useful lives below this, and it moves loudspeakers for no sound.
+        floor.tune(26.0, 0.7, rate);
+        Synth {
+            rate,
+            bank,
+            places: Places::new(rate),
+            ear: Ear::new(),
+            body: Body::new(rate),
+            room: Room::new(rate),
+            away: Away::new(rate),
+            radio: Radio::new(rate),
+            voice: None,
+            once: [None; 8],
+            stirs: vec![0.0; (LATE / rate.chunk) as usize],
+            stirred: 0,
+            moan: 0.0,
+            pushed: 0.0,
+            smooth: Smooth::default(),
+            noise: [0x9e37_79b9, 0x7f4a_7c15, 0xbf58_476d].map(|seed| Noise::new(seed, rate)),
+            knock: Noise::new(0x94d0_49bb, rate),
+            pink: [Pink::new(rate); 3],
+            cockpit: Cockpit::new(rate),
+            outside: Outside::new(rate),
+            strikes: Strikes::new(),
+            tones: Tones::new(),
+            slab: 0.0,
+            joint: 0.0,
+            joints,
+            live: Follow(0.0),
+            whole: Follow(1.0),
+            place: Follow(0.0),
+            volume: Follow(0.0),
+            gains: Default::default(),
+            floor: [floor; 2],
+            limiter: Limiter::new(rate),
+            counts: None,
+            clock: 0.0,
+            ready: [[0.0; CHUNK]; 2],
+            given: CHUNK,
+        }
+    }
+
+    /// The next samples, left and right, as many as the shorter of the two holds. The same whether they are
+    /// asked for a few at a time or many.
+    pub fn render(&mut self, heard: &Heard, left: &mut [f32], right: &mut [f32]) {
+        let heard = heard.sane();
+        self.take_cues(&heard);
+        for (l, r) in left.iter_mut().zip(right) {
+            if self.given == CHUNK {
+                self.ready = self.chunk(&heard);
+                self.given = 0;
+            }
+            (*l, *r) = (self.ready[0][self.given], self.ready[1][self.given]);
+            self.given += 1;
+        }
+    }
+
+    fn take_cues(&mut self, heard: &Heard) {
+        let stale = (heard.clock - self.clock).abs() > STALE;
+        self.clock = heard.clock;
+        let before = self.counts.replace(heard.counts);
+        let Some(before) = before.filter(|_| !stale) else { return };
+        for (cue, (was, is)) in Cue::ALL.into_iter().zip(before.into_iter().zip(heard.counts)) {
+            if was != is {
+                self.tones.cue(cue);
+                self.strikes.cue(cue, heard.firmness, heard.place().floor(), &mut self.knock);
+                match cue {
+                    Cue::Step | Cue::StairStep => self.body.step(),
+                    Cue::Moan => self.moan(1.0),
+                    Cue::DoorOpens => self.blow(Clip::DoorBar, 1.0, 0.9),
+                    Cue::DoorShuts => self.blow(Clip::DoorShut, 0.92, 1.1),
+                    Cue::Cup => self.blow(Clip::Clink, 0.80, 0.16),
+                    Cue::BagDown => self.blow(Clip::SetDown, 0.70, 0.8),
+                    Cue::Visor => self.blow(Clip::Latch, 1.5, 0.30),
+                    Cue::Buckle => {
+                        let clip = [Clip::Buckle1, Clip::Buckle2, Clip::Buckle3][(self.knock.chance() * 2.99) as usize];
+                        self.blow(clip, 1.0, 0.45);
+                    }
+                    // The hooks go home one side and then the other; big ones.
+                    Cue::CanopySealed => {
+                        self.ear.sealed();
+                        self.blow(Clip::DoorShut, 0.62, 1.0);
+                        self.blow(Clip::Latch, 0.55, 0.9);
+                    }
+                    Cue::PowerOn => self.blow(Clip::Latch, 0.70, 1.3),
+                    Cue::Voice => self.voice = Some(Once::new(Clip::Voice, 1.0, 1.0)),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn chunk(&mut self, h: &Heard) -> Stereo {
+        let rate = self.rate;
+        let live = self.live.to(h.playing, 0.035, rate);
+        let volume = self.volume.to(h.volume, 0.03, rate);
+        // Close enough to nothing to stop altogether, once the slide down to it is over.
+        let still = live < 1e-4 && h.playing == 0.0;
+        if still {
+            self.live.0 = 0.0;
+            self.strikes.clear();
+            self.once = [None; 8];
+            self.voice = None;
+        }
+        let live = self.live.0;
+        let [live_gain, volume_gain] = [self.gains[0].to(live), self.gains[1].to(volume)];
+        let mut out = [[0.0; CHUNK]; 2];
+        if !live_gain.is_silent() {
+            out = self.world(h);
+            for (i, x) in out.iter_mut().flat_map(|side| side.iter_mut().enumerate()) {
+                *x *= live_gain.at(i);
+            }
+        } else if self.tones.quiet() {
+            return self.limiter.pass(out);
+        }
+        let tones = self.tones.play(live, rate);
+        for (side, floor) in out.iter_mut().zip(&mut self.floor) {
+            for (i, x) in side.iter_mut().enumerate() {
+                *x = floor.high(*x + tones[i]) * volume_gain.at(i);
+            }
+        }
+        self.limiter.pass(out)
+    }
+
+    fn world(&mut self, h: &Heard) -> Stereo {
+        let rate = self.rate;
+        let now = self.smooth.now(h, rate);
+        let white: [Chunk; 3] = std::array::from_fn(|i| self.noise[i].chunk());
+        let hiss = Hiss { pink: std::array::from_fn(|i| self.pink[i].chunk(&white[i])), white };
+        let joints = self.joints(h.rolling, now.rolling);
+        // A wreck falls silent at once, and a new jet comes up gently.
+        let whole = self.whole.to(h.alive, if h.alive > 0.5 { 0.30 } else { 0.07 }, rate);
+        let outside = self.place.to(h.outside, 0.03, rate);
+        let share: [f32; Place::ALL.len()] = std::array::from_fn(|i| {
+            let here = if h.place as usize == i { 1.0 } else { 0.0 };
+            soft(self.smooth.share[i].to(here, 0.10, rate))
+        });
+        let flight = share[Place::Flight as usize];
+        let [inside, outside] = between(outside).map(|x| if x * flight < 1e-3 { 0.0 } else { x * flight });
+        let [here, there] = [self.gains[2].to(inside), self.gains[3].to(outside)];
+        let bank = self.bank.clone();
+        let mut world = [[0.0; CHUNK]; 2];
+        let mut cabin = [[0.0; CHUNK]; 2];
+
+        // The flight. Only the side of the glass that is heard is worked out.
+        if !here.is_silent() {
+            mix(&mut cabin, &self.cockpit.play(&bank, &now, &hiss, &joints, rate), here);
+        }
+        if !there.is_silent() {
+            let up = self.smooth.up.to(h.up, 0.05, rate);
+            let far = h.far.max(ALONGSIDE);
+            let bend = self.away.hear(far, rate);
+            let jet = self.outside.play(&bank, &now, bend, &hiss, &joints, rate);
+            if far > ALONGSIDE + 0.5 || h.up > 0.0 {
+                // From a distance it comes from one place.
+                let one: Chunk = std::array::from_fn(|i| 0.7 * (jet[0][i] + jet[1][i]));
+                mix(&mut world, &[self.away.play(&one, up, rate); 2], there);
+            } else {
+                mix(&mut world, &jet, there);
+            }
+        }
+
+        // The places.
+        let stir = std::mem::replace(&mut self.stirs[self.stirred], h.stir);
+        self.stirred = (self.stirred + 1) % self.stirs.len();
+        let scene = Scene {
+            share,
+            mains: h.mains,
+            flying: self.smooth.flying.to(if h.q > 500.0 { 1.0 } else { 0.0 }, 1.5, rate),
+            stir: [h.stir, stir],
+            apu: self.smooth.apu.to(h.apu, 0.25, rate),
+            turning: now.turning,
+        };
+        let elsewhere = flight < 1.0;
+        if elsewhere {
+            mix_all(&mut world, &self.places.outdoors(&bank, &scene, &hiss.white[2], rate));
+        }
+        self.play_once(&bank, &now, h, &mut world);
+        let (jet, old) = (share[Place::InTheJet as usize], share[Place::OldJet as usize]);
+        if jet + old > 0.0 {
+            // The old jet's skin and door keep out about as much as a canopy.
+            let open = if jet > old { h.open } else { 0.15 };
+            self.ear.canopy(&mut world, open * (jet + old).min(1.0) + 1.0 - (jet + old).min(1.0), rate);
+        }
+        if elsewhere {
+            mix_all(&mut world, &self.places.indoors(&bank, &scene, &hiss.white[0], rate));
+            if jet > 0.0 {
+                // With the engines turning the jet's own air comes on, and is most of what is left.
+                let air = self.gains[4].to(0.62 * jet * (1.0 - 0.75 * h.open));
+                mix(&mut cabin, &self.cockpit.play(&bank, &now, &hiss, &[0.0; CHUNK], rate), air);
+            }
+        }
+        let strikes = self.strikes.play(&mut self.knock, [1.0 - outside, outside], rate);
+        for side in &mut world {
+            for (x, y) in side.iter_mut().zip(&strikes) {
+                *x += y * KNOCKS;
+            }
+        }
+        self.room.play(&mut world, h.place().walls(), rate);
+        mix_all(&mut world, &cabin);
+
+        self.ear.pass(&mut world, h.wearing(), now.faint, rate);
+        let effort = soft(now.strain).max(if elsewhere { 0.35 } else { 0.12 });
+        // In the air the breath is there to be noticed now and then, not to fly with for an hour.
+        let near = 0.30 + 0.70 * (1.0 - flight).max(soft(now.strain * 1.5));
+        let body = self.body.play(&hiss.pink[1], h.wearing(), now.strain, effort, rate);
+        // The radio is inside the helmet, so nothing comes between.
+        let mut voice = [0.0; CHUNK];
+        if self.voice.as_mut().is_some_and(|v| !v.play(&bank, &mut voice, rate)) {
+            self.voice = None;
+        }
+        let radio = self.radio.play(&voice, h.radio, h.key, &body, &mut self.knock, rate);
+        for side in &mut world {
+            for (i, x) in side.iter_mut().enumerate() {
+                *x = (*x + body[i] * near) * whole + radio[i];
+            }
+        }
+        world
+    }
+
+    fn begin(&mut self, once: Once) {
+        if let Some(free) = self.once.iter_mut().find(|o| o.is_none()) {
+            *free = Some(once);
+        }
+    }
+
+    /// A single real sound. Never quite the same twice.
+    fn blow(&mut self, clip: Clip, speed: f32, level: f32) {
+        let speed = speed * (0.94 + 0.12 * self.knock.chance());
+        let level = level * (0.36 + 0.18 * self.knock.chance());
+        self.begin(Once::blow(clip, speed, level));
+    }
+
+    /// Something in the F-22's nozzles sings when the power is touched on the ground. Everyone who has worked
+    /// near one knows it.
+    fn moan(&mut self, level: f32) {
+        let clip = [Clip::Moan1, Clip::Moan2, Clip::Moan3][(self.knock.chance() * 2.99) as usize];
+        let speed = 0.97 + 0.06 * self.knock.chance();
+        let mut once = Once::new(clip, speed, level);
+        once.edges = [0.45, 0.45];
+        self.begin(once);
+        self.moan = 2.5 + 4.0 * self.knock.chance();
+    }
+
+    fn play_once(&mut self, bank: &Bank, now: &Now, h: &Heard, world: &mut Stereo) {
+        // It moans by itself while it taxis: slow on its wheels, near idle, and the power just opened.
+        self.moan = (self.moan - self.rate.chunk).max(0.0);
+        let push = now.power - std::mem::replace(&mut self.pushed, now.power);
+        let taxiing = h.rolling > 0.3 && h.rolling < 20.0 && now.power < 0.35 && h.outside > 0.5;
+        if taxiing && self.moan == 0.0 && push > 0.05 * self.rate.chunk {
+            self.moan(0.8);
+        }
+        for slot in &mut self.once {
+            let mut out = [0.0; CHUNK];
+            if let Some(once) = slot {
+                let on = once.play(bank, &mut out, self.rate);
+                for side in world.iter_mut() {
+                    for (x, y) in side.iter_mut().zip(&out) {
+                        *x += y;
+                    }
+                }
+                if !on {
+                    *slot = None;
+                }
+            }
+        }
+    }
+
+    /// The knock of each gap between the slabs of the runway.
+    fn joints(&mut self, speed: f32, level: f32) -> Chunk {
+        let step = speed * self.rate.sample / SLAB;
+        let dies = libm::expf(-self.rate.sample / 0.004);
+        std::array::from_fn(|_| {
+            self.slab += step;
+            if self.slab >= 1.0 {
+                self.slab = self.slab.fract();
+                self.joint = 1.0;
+            }
+            self.joint *= dies;
+            self.joints.band(self.joint) * level * 0.35
+        })
+    }
+}
+
+fn mix(out: &mut Stereo, from: &Stereo, gain: Slide) {
+    for (out, from) in out.iter_mut().zip(from) {
+        for (i, (x, y)) in out.iter_mut().zip(from).enumerate() {
+            *x += y * gain.at(i);
+        }
+    }
+}
+
+fn mix_all(out: &mut Stereo, from: &Stereo) {
+    for (x, y) in out.iter_mut().flatten().zip(from.iter().flatten()) {
+        *x += y;
+    }
+}

@@ -23,6 +23,6 @@ A stranger waits for the download and feels every slow frame. Both are part of t
 | From opening the page to flying | first flight before the full-detail jet, cockpit and trees arrive | `apps/web/test.mjs` prints what was sent and when |
 | Memory on an Apple TV | well under 2 GB, where the system closes a game | on the device |
 
-The scene may be drawn smaller to keep the rate; the instruments and words never are. Sound uses no recordings: it is made from numbers, and costs no download. The sound thread never waits, allocates or logs.
+The scene may be drawn smaller to keep the rate; the instruments and words never are. Sound is built on short public-domain recordings: about 0.95 MB for flying, fetched after the first picture, and 1 MB more only when the story goes on the ground. The sound thread never waits, allocates or logs.
 
 If your job draws or runs something every frame, say on the card what it costs and how you know. "I could not measure it here" is a good answer; a guess given as a measurement is not.

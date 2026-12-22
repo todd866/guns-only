@@ -4,9 +4,11 @@
 use crate::chance::{between, hash, pick, wander};
 use crate::country::Country;
 use crate::ears::{Ears, Startle};
+use crate::route::Route;
 use crate::picture::{Body, Moment, Picture, Shape};
 use guns_core::math::{TAU, exp, sin, sin_cos, smoothstep};
 use guns_core::{Quat, V3, v3};
+use std::sync::Arc;
 
 /// A round trip through the air that clears the ground below.
 #[derive(Clone, Debug)]
@@ -71,6 +73,39 @@ pub enum Order {
     Vee,
     /// A loose cloud this many metres across, each bird circling in it.
     Cloud(f64),
+    /// On the ground, spread this many metres across, until something puts them all up at once.
+    Field(f64),
+}
+
+/// What a flock goes along.
+pub enum Path {
+    Round(Box<Circuit>),
+    /// Over the ground a plough has just turned, behind it.
+    Behind { route: Arc<Route>, ahead: f64 },
+    /// Down in a field, feeding.
+    Resting(V3),
+}
+
+impl Path {
+    pub fn at(&self, time: f64) -> (V3, V3) {
+        match self {
+            Path::Round(c) => c.at(time),
+            Path::Behind { route, ahead } => {
+                let spot = route.at_time(time + ahead - 4.5);
+                (spot.at + V3::UP * 5.5, spot.vel)
+            }
+            Path::Resting(at) => (*at, V3::ZERO),
+        }
+    }
+
+    /// A circle that holds it: middle and radius.
+    fn bounds(&self) -> ([f64; 2], f64) {
+        match self {
+            Path::Round(c) => (c.centre, c.half[0].max(c.half[1])),
+            Path::Behind { route, .. } => ([route.centre.x, route.centre.z], route.reach),
+            Path::Resting(at) => ([at.x, at.z], 0.0),
+        }
+    }
 }
 
 pub struct Flock {
@@ -78,7 +113,7 @@ pub struct Flock {
     pub count: i32,
     pub order: Order,
     pub seed: u32,
-    pub circuit: Circuit,
+    pub path: Path,
     /// Seconds ahead on it.
     pub ahead: f64,
     pub ears: Ears,
@@ -88,7 +123,7 @@ pub struct Flock {
 /// Wingbeats a second, how wide, and what share of the time it glides.
 fn wings(shape: Shape) -> (f64, f64, f64) {
     match shape {
-        Shape::Goose => (3.6, 0.62, 0.0),
+        Shape::Goose | Shape::SnowGoose => (3.6, 0.62, 0.0),
         Shape::Gull => (2.7, 0.60, 0.45),
         Shape::Crow => (3.4, 0.75, 0.2),
         Shape::Crane => (2.3, 0.50, 0.35),
@@ -116,7 +151,7 @@ fn broken(t: f64) -> (f64, f64) {
 
 impl Flock {
     pub fn centre(&self, time: f64) -> V3 {
-        self.circuit.at(time + self.ahead).0
+        self.path.at(time + self.ahead).0
     }
 
     /// A ball that holds them all, frightened or not.
@@ -124,6 +159,7 @@ impl Flock {
         140.0 + match self.order {
             Order::Vee => self.count as f64 * 1.6,
             Order::Cloud(across) => across,
+            Order::Field(across) => across + 60.0,
         }
     }
 
@@ -148,13 +184,19 @@ impl Flock {
                 let out = place * 1.30 + 0.25 * sin(time * 0.53 + own(3) * TAU) + 0.6 * wander(time * 0.09 + place * 0.21, self.seed ^ 4) * (place * 0.2).min(1.0);
                 // Each follows the path the one in front has flown.
                 let speed = 16.5;
-                let (at, vel) = self.circuit.at(time + self.ahead - back / speed);
+                let (at, vel) = self.path.at(time + self.ahead - back / speed);
                 let way = vel.unit_or(V3::FORWARD);
                 let right = v3(way.z, 0.0, -way.x).unit_or(V3::RIGHT);
                 (at + right * (hand * out) + V3::UP * (0.35 * sin(time * 0.61 + place * 0.55)), vel)
             }
+            Order::Field(across) => {
+                let (at, _) = self.path.at(time);
+                let r = across * 0.5 * own(1).sqrt();
+                let walk = v3(wander(time / 19.0 + own(3) * 70.0, self.seed ^ k as u32), 0.0, wander(time / 21.0 + own(4) * 70.0, self.seed ^ k as u32 ^ 3)) * 1.6;
+                (at + V3::from_heading(own(2) * TAU, 0.0) * r + walk, V3::ZERO)
+            }
             Order::Cloud(across) => {
-                let (at, vel) = self.circuit.at(time + self.ahead);
+                let (at, vel) = self.path.at(time + self.ahead);
                 let r = across * 0.5 * (0.25 + 0.75 * own(1));
                 let pace = between(self.seed, k, 2, 7.0, 11.0) / r.max(6.0) * if own(3) < 0.72 { 1.0 } else { -1.0 };
                 let turn = own(4) * TAU;
@@ -168,8 +210,40 @@ impl Flock {
         }
     }
 
+    /// A bird of a flock that was feeding, once it has gone up: out to its own side of the jet's line, high
+    /// and then round in a wide wheel, and down again where it was.
+    fn risen(&self, k: i32, time: f64) -> (V3, V3, f64) {
+        let (home, _) = self.calm(k, time);
+        let Some((since, s)) = self.ears.since(time) else { return (home, V3::ZERO, 0.0) };
+        let own = |what: i32| pick(self.seed, k, what);
+        let t = since - 0.05 - 1.1 * own(20) * own(21);
+        let whole = STAY * 2.0 + BACK;
+        if t <= 0.0 || t >= whole {
+            return (home, V3::ZERO, 0.0);
+        }
+        let line = s.vel.flat().unit_or(V3::FORWARD);
+        let right = v3(line.z, 0.0, -line.x);
+        let off = (home - s.from).dot(right);
+        let hand = if off.abs() > 6.0 { off.signum() } else { (own(22) - 0.5).signum() };
+        // Never less than this far from the line the jet flies along, once it is there.
+        let aside = (between(self.seed, k, 23, 36.0, 112.0) - off.abs()).max(10.0);
+        let place = |t: f64| {
+            let up = smoothstep(t, 0.0, 4.5) * (1.0 - smoothstep(t, whole - 13.0, whole));
+            let (out, _) = broken(t);
+            let gone = if t < STAY { out } else { 1.0 - smoothstep(t, STAY * 1.6, whole - 1.0) };
+            let (sin, cos) = sin_cos(t * 0.24 * hand);
+            let wheel = (line * sin + right * (hand * (1.0 - cos))) * (46.0 * smoothstep(t, 2.0, 9.0) * (1.0 - smoothstep(t, STAY * 1.4, whole - 1.0)));
+            home + right * (hand * aside * gone) + wheel + V3::UP * (up * between(self.seed, k, 24, 5.0, 34.0))
+        };
+        let at = place(t);
+        (at, (place(t + 0.02) - at) * 50.0, t)
+    }
+
     /// The same bird with what the jet has done to it.
     pub fn bird(&self, k: i32, time: f64) -> (V3, V3, f64) {
+        if matches!(self.order, Order::Field(_)) {
+            return self.risen(k, time);
+        }
         let (mut at, mut vel) = self.calm(k, time);
         let Some((since, startle)) = self.ears.since(time) else { return (at, vel, 0.0) };
         let slow = 0.04 + 0.30 * pick(self.seed, k, 20);
@@ -203,14 +277,21 @@ impl Flock {
 
     /// Whether it ever comes within so many metres of a place, on the level.
     pub fn visits(&self, place: [f64; 2], reach: f64) -> bool {
-        let (x, z) = (self.circuit.centre[0] - place[0], self.circuit.centre[1] - place[1]);
-        (x * x + z * z).sqrt() < reach + self.circuit.half[0].max(self.circuit.half[1]) + self.reach()
+        let (middle, round) = self.path.bounds();
+        let (x, z) = (middle[0] - place[0], middle[1] - place[1]);
+        (x * x + z * z).sqrt() < reach + round + self.reach()
+    }
+
+    /// A little larger than life, or nobody at four hundred knots would see them. A great flock lifting off
+    /// is there to be seen, so its birds are larger still.
+    fn large(&self) -> f64 {
+        if matches!(self.order, Order::Field(_)) { 1.9 } else { 1.35 }
     }
 
     pub fn show(&self, now: &Moment<'_>, out: &mut Picture) {
         let Moment { time, sight, land, .. } = *now;
         let centre = self.centre(time);
-        if !sight.shows(centre, 1.2) && !sight.holds(centre, self.reach()) || (centre - sight.eye).length() > 2_600.0 {
+        if !sight.shows(centre, 1.2) && !sight.holds(centre, self.reach()) || (centre - sight.eye).length() > if matches!(self.order, Order::Field(_)) { 3_200.0 } else { 2_600.0 } {
             return;
         }
         let (beat, wide, glide) = wings(self.shape);
@@ -219,8 +300,16 @@ impl Flock {
             if !sight.shows(at, 0.9) {
                 continue;
             }
-            at.y = at.y.max(land.height(at.x, at.z) + 1.0);
             let own = |what: i32| pick(self.seed, k, what);
+            let down = matches!(self.order, Order::Field(_)) && scared <= 0.0;
+            at.y = at.y.max(land.height(at.x, at.z) + if down { 0.42 } else { 1.0 });
+            if down {
+                // Wings shut, walking about.
+                let shade = 0.85 + 0.3 * own(12) as f32;
+                let turn = Quat::from_heading_pitch_bank(own(14) * TAU + 1.5 * wander(time / 13.0 + own(15) * 40.0, self.seed ^ k as u32), 0.12, 0.0);
+                out.add(Body { shape: self.shape, at, turn, scale: (self.large() * (0.92 + 0.16 * own(13))) as f32, tint: self.tint.map(|v| v * shade), pose: [0.0, 0.0, -1.25, 0.0], vel });
+                continue;
+            }
             let fright = if scared > 0.0 { exp(-scared / 3.5) } else { 0.0 };
             // Beats come faster for a while after a fright, without a jump in where the wing is.
             let extra = if scared > 0.0 { 2.6 * 3.5 * (1.0 - fright) } else { 0.0 };
@@ -230,7 +319,7 @@ impl Flock {
             let (yaw, climb) = (vel.heading(), vel.elevation());
             let tumble = fright * 1.3 * sin(scared * (5.0 + 4.0 * own(9)) + own(10) * TAU);
             let lean = match self.order {
-                Order::Vee => 0.0,
+                Order::Vee | Order::Field(_) => 0.0,
                 Order::Cloud(_) => 0.45 * sin(time * 0.6 + own(11) * TAU),
             };
             let turn = Quat::from_heading_pitch_bank(yaw, climb * 0.7, lean + tumble);
@@ -239,8 +328,7 @@ impl Flock {
                 shape: self.shape,
                 at,
                 turn,
-                // A little larger than life, or nobody at four hundred knots would see them.
-                scale: (1.25 + 0.2 * own(13)) as f32,
+                scale: (self.large() * (0.92 + 0.16 * own(13))) as f32,
                 tint: self.tint.map(|v| v * shade),
                 pose: [angle.rem_euclid(TAU) as f32, width as f32, (0.10 + 0.12 * resting) as f32, 0.0],
                 vel,
@@ -253,7 +341,7 @@ impl Flock {
 pub fn geese(centre: [f64; 2], seed: u32, land: &dyn Country) -> Flock {
     let own = |what: i32, low: f64, high: f64| between(seed, 0, what, low, high);
     let circuit = Circuit::new(centre, [own(1, 700.0, 1_300.0), own(2, 380.0, 700.0)], own(3, 0.0, TAU), 16.5, own(4, 35.0, 85.0), land);
-    Flock { shape: Shape::Goose, count: own(5, 9.0, 28.0) as i32, order: Order::Vee, seed: hash(seed as i32, 1, 5), ahead: own(6, 0.0, 400.0), circuit, ears: Ears::new(430.0, 30.0).watching(5.0), tint: [0.44, 0.37, 0.285] }
+    Flock { shape: Shape::Goose, count: own(5, 9.0, 28.0) as i32, order: Order::Vee, seed: hash(seed as i32, 1, 5), ahead: own(6, 0.0, 400.0), path: Path::Round(Box::new(circuit)), ears: Ears::new(430.0, 30.0).watching(5.0), tint: [0.44, 0.37, 0.285] }
 }
 
 /// Cranes on their way south, in a long loose line.
@@ -266,14 +354,29 @@ pub fn cranes(centre: [f64; 2], seed: u32, land: &dyn Country) -> Flock {
 pub fn crows(centre: [f64; 2], seed: u32, land: &dyn Country) -> Flock {
     let own = |what: i32, low: f64, high: f64| between(seed, 0, what, low, high);
     let circuit = Circuit::new(centre, [own(1, 40.0, 110.0), own(2, 30.0, 80.0)], own(3, 0.0, TAU), 3.5, own(4, 9.0, 22.0), land);
-    Flock { shape: Shape::Crow, count: own(5, 14.0, 46.0) as i32, order: Order::Cloud(own(7, 38.0, 75.0)), seed: hash(seed as i32, 2, 5), ahead: own(6, 0.0, 400.0), circuit, ears: Ears::new(400.0, 30.0).watching(6.5), tint: [0.018, 0.018, 0.021] }
+    Flock { shape: Shape::Crow, count: own(5, 14.0, 46.0) as i32, order: Order::Cloud(own(7, 38.0, 75.0)), seed: hash(seed as i32, 2, 5), ahead: own(6, 0.0, 400.0), path: Path::Round(Box::new(circuit)), ears: Ears::new(400.0, 30.0).watching(6.5), tint: [0.018, 0.018, 0.021] }
+}
+
+/// Gulls behind a tractor.
+pub fn gulls(route: Arc<Route>, ahead: f64, seed: u32) -> Flock {
+    let count = between(seed, 0, 5, 16.0, 48.0) as i32;
+    Flock { shape: Shape::Gull, count, order: Order::Cloud(34.0), seed: hash(seed as i32, 4, 5), ahead: 0.0, path: Path::Behind { route, ahead }, ears: Ears::new(400.0, 30.0).watching(6.5), tint: [0.66, 0.66, 0.65] }
+}
+
+/// A great many white geese, or grey cranes, feeding in a stubble field.
+pub fn feeding(at: [f64; 2], count: i32, seed: u32, land: &dyn Country) -> Flock {
+    let white = pick(seed, 0, 1) < 0.7;
+    let across = 26.0 + 5.2 * (count as f64).sqrt();
+    let at = v3(at[0], land.height(at[0], at[1]), at[1]);
+    let (shape, tint) = if white { (Shape::SnowGoose, [0.78, 0.77, 0.74]) } else { (Shape::Crane, [0.36, 0.335, 0.30]) };
+    Flock { shape, count, order: Order::Field(across), seed: hash(seed as i32, 7, 5), ahead: 0.0, path: Path::Resting(at), ears: Ears::new(420.0, STAY * 2.0 + BACK + 4.0).watching(5.0), tint }
 }
 
 /// An eagle by itself, hardly moving a wing.
 pub fn eagle(centre: [f64; 2], seed: u32, land: &dyn Country) -> Flock {
     let own = |what: i32, low: f64, high: f64| between(seed, 0, what, low, high);
     let circuit = Circuit::new(centre, [own(1, 90.0, 190.0), own(2, 80.0, 160.0)], own(3, 0.0, TAU), 11.0, own(4, 60.0, 150.0), land);
-    Flock { shape: Shape::Eagle, count: 1, order: Order::Vee, seed: hash(seed as i32, 3, 5), ahead: own(6, 0.0, 400.0), circuit, ears: Ears::new(350.0, 40.0).watching(5.0), tint: [0.075, 0.048, 0.030] }
+    Flock { shape: Shape::Eagle, count: 1, order: Order::Vee, seed: hash(seed as i32, 3, 5), ahead: own(6, 0.0, 400.0), path: Path::Round(Box::new(circuit)), ears: Ears::new(350.0, 40.0).watching(5.0), tint: [0.075, 0.048, 0.030] }
 }
 
 #[cfg(test)]
@@ -286,11 +389,11 @@ mod tests {
     #[test]
     fn nothing_is_near_the_jet_when_it_comes_through() {
         for (seed, speed) in (0..40).flat_map(|s| [130.0, 230.0, 400.0].map(|v| (s, v))) {
-            for mut flock in [geese([0.0, 0.0], seed, &Prairie), cranes([0.0, 0.0], seed, &Prairie), crows([0.0, 0.0], seed, &Prairie), eagle([0.0, 0.0], seed, &Prairie)] {
+            for mut flock in [geese([0.0, 0.0], seed, &Prairie), cranes([0.0, 0.0], seed, &Prairie), crows([0.0, 0.0], seed, &Prairie), feeding([0.0, 0.0], 120, seed, &Prairie), eagle([0.0, 0.0], seed, &Prairie)] {
                 let meet = 60.0;
                 let heading = seed as f64 * 0.7;
                 let vel = V3::from_heading(heading, 0.0) * speed;
-                let there = flock.centre(meet);
+                let there = flock.centre(meet) + V3::UP * if matches!(flock.order, Order::Field(_)) { 30.0 } else { 0.0 };
                 let mut nearest = f64::MAX;
                 for k in 0..1000 {
                     let time = meet - 12.0 + k as f64 * 0.02;

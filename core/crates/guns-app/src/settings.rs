@@ -9,13 +9,18 @@ pub struct Settings {
     pub handling: Handling,
     pub view: View,
     pub timing: bool,
+    /// 0..[`LOUDEST`], kept while the sound is off.
+    pub volume: u8,
+    pub sound: bool,
     /// Marks to fly toward, a line of advice, and the power looked after near the runway.
     pub help: bool,
 }
 
+pub const LOUDEST: u8 = 10;
+
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { handling: Handling::Corrected, view: View::default(), timing: false, help: true }
+        Settings { handling: Handling::Corrected, view: View::default(), timing: false, volume: LOUDEST, sound: true, help: true }
     }
 }
 
@@ -33,6 +38,8 @@ impl Settings {
                 Some(("laws", word)) => pick(&HANDLING, word, &mut out.handling),
                 Some(("view", word)) => pick(&VIEW, word, &mut out.view),
                 Some(("timing", word)) => pick(&SWITCH, word, &mut out.timing),
+                Some(("sound", word)) => pick(&SWITCH, word, &mut out.sound),
+                Some(("volume", word)) => out.volume = word.parse().map_or(out.volume, |v: u8| v.min(LOUDEST)),
                 Some(("help", word)) => pick(&SWITCH, word, &mut out.help),
                 _ => {}
             }
@@ -42,12 +49,20 @@ impl Settings {
 
     pub fn write(&self) -> String {
         format!(
-            "laws {}\nview {}\ntiming {}\nhelp {}\n",
+            "laws {}\nview {}\ntiming {}\nsound {}\nvolume {}\nhelp {}\n",
             word(&HANDLING, self.handling),
             word(&VIEW, self.view),
             word(&SWITCH, self.timing),
+            word(&SWITCH, self.sound),
+            self.volume,
             word(&SWITCH, self.help)
         )
+    }
+
+    /// The volume as a gain. Its steps sound even.
+    pub fn gain(&self) -> f32 {
+        let v = if self.sound { self.volume as f32 / LOUDEST as f32 } else { 0.0 };
+        v * v
     }
 }
 
@@ -69,7 +84,8 @@ mod tests {
     fn what_is_written_is_read_back() {
         for handling in [Handling::Original, Handling::Corrected] {
             for view in [View::Cockpit, View::Chase] {
-                let s = Settings { handling, view, timing: view == View::Chase, help: view == View::Chase };
+                let on = view == View::Chase;
+                let s = Settings { handling, view, timing: on, volume: 3, sound: on, help: on };
                 assert_eq!(Settings::read(s.write().as_bytes()), s);
             }
         }
@@ -79,5 +95,6 @@ mod tests {
     fn nonsense_leaves_the_defaults() {
         assert_eq!(Settings::read(&[0xff, 0x00, b'\n', b'v']), Settings::default());
         assert_eq!(Settings::read(b"view sideways\nlaws original").handling, Handling::Original);
+        assert_eq!(Settings::read(b"volume 200\nsound loud"), Settings::default());
     }
 }

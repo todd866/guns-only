@@ -13,6 +13,25 @@ const SHARP = Number(process.env.SHARP ?? 1);
 const AIR = 1, MENU = 2;
 const LINE_UP = 1, ROTATE = 3, AWAY = 4, HOME = 5, INITIAL = 6, BREAK = 7, FINAL = 10, ROLL_OUT = 11;
 
+/** Runs in the page. Listens in where the sound leaves for the speakers. */
+export function listenIn() {
+  const connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (to, ...rest) {
+    if (this instanceof AudioWorkletNode) {
+      window.ear = new AnalyserNode(this.context, { fftSize: 32768 });
+      connect.call(this, window.ear);
+    }
+    return connect.call(this, to, ...rest);
+  };
+}
+
+/** Whether the page's sound runs, and how loud the last of it was. */
+export const loudness = page => page.evaluate(() => {
+  const samples = new Float32Array(window.ear.fftSize);
+  window.ear.getFloatTimeDomainData(samples);
+  return [window.ear.context.state, Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length)];
+});
+
 /** Adds up what the page asks of the graphics card, and keeps the program's memory where it can be measured. */
 function countMemory() {
   const held = window.held = { graphics: 0, most: 0 };
@@ -49,8 +68,9 @@ function countMemory() {
 export async function flyWithAThumb(browser, address, out, watch) {
   const context = await browser.newContext({ viewport: LANDSCAPE, deviceScaleFactor: SHARP, isMobile: true, hasTouch: true, userAgent: IPHONE });
   const page = await context.newPage();
-  const { heard, well } = watch(page);
+  const { heard, lines, well } = watch(page);
   await page.addInitScript(countMemory);
+  await page.addInitScript(listenIn);
   const glass = await context.newCDPSession(page);
   const turn = async way => {
     await page.setViewportSize(way);
@@ -167,6 +187,18 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await page.waitForTimeout(1500);
   await picture("phone-1-first");
 
+  // The first touch of all brings the sound. Before it there is none.
+  assert(!lines.some(l => l.includes("page: sound at")), "nothing plays before anybody has touched anything");
+  await tap(400, 200);
+  await until("a tap is the menu", s => s.where === MENU);
+  await heard("page: sound at", 60);
+  await tap(20, 370);
+  await until("and a tap beside it is not", s => s.where === AIR);
+  await heard("sound-flight is open", 60);
+  await page.waitForTimeout(1500);
+  const [running, level] = await loudness(page);
+  assert(running === "running" && level > 0.002, `the flight is heard: ${running} ${level}`);
+
   // The first few pixels lean it, more leans it more, and it turns that way.
   const before = await until("level to begin with", s => s.where === AIR && Math.abs(s.bank) < 1);
   await fingers("touchStart", [200, 250]);
@@ -219,8 +251,26 @@ export async function flyWithAThumb(browser, address, out, watch) {
     const step = Math.min(56, (tall - e.top - e.bottom - 24) / down);
     return [columns === 1 ? across / 2 : across / 2 + (i < down ? -160 : 160), middle + (i % down - down / 2 + 0.5) * step];
   };
-  const CHOICES = 10, RESUME = 0, BEGIN = 2, VIEW = 4, CONTROLS = 6;
+  const CHOICES = 11, RESUME = 0, BEGIN = 2, VIEW = 4, SOUND = 5, CONTROLS = 7;
   const choose = (i, way) => tap(...line(i, CHOICES, way));
+  // Quieter with the - at the end of its line, off and on with the rest of it.
+  const kept = () => page.evaluate(() => localStorage.getItem("guns-only-flight"));
+  const says = async (what, words) => {
+    for (let i = 0; i < 100; i++) {
+      if ((await kept())?.includes(words)) return;
+      await page.waitForTimeout(100);
+    }
+    assert.fail(`${what}: ${await kept()}`);
+  };
+  const [soundX, soundY] = line(SOUND, CHOICES, LANDSCAPE);
+  await tap(soundX + 160 - 78, soundY);
+  await says("quieter", "volume 9");
+  await tap(soundX + 160 - 26, soundY);
+  await says("louder", "volume 10");
+  await tap(soundX - 80, soundY);
+  await says("off", "sound off");
+  await tap(soundX - 80, soundY);
+  await says("on", "sound on");
   await choose(CONTROLS, LANDSCAPE);
   await page.waitForTimeout(1000);
   await picture("phone-5-controls");

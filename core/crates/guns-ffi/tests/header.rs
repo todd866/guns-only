@@ -101,6 +101,7 @@ fn both_sides_agree() {
         GUNS_FEEDBACK_KEEP_AWAKE = feedback::KEEP_AWAKE,
         GUNS_FEEDBACK_TIMING = feedback::TIMING,
         GUNS_FEEDBACK_SAVE = feedback::SAVE,
+        GUNS_FEEDBACK_QUIET = feedback::QUIET,
     );
 
     // A flag added to the header and not here would slip through, so count them.
