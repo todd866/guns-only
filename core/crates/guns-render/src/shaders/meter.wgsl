@@ -19,7 +19,7 @@ struct Finish {
 
 // Stops of exposure for each stop of glare, for being shut in by cloud, and held back at dusk.
 const GLARE = 0.5;
-const WHITEOUT = 0.85;
+const WHITEOUT = 0.5;
 const DUSK = 1.5;
 // And for a sun low enough to look into.
 const LOW_SUN = 0.5;
@@ -68,8 +68,9 @@ fn enclosed() -> f32 {
   let low = 1.0 - smoothstep(0.05, 0.35, frame.sun.y);
   let dusk = 1.0 - smoothstep(-0.1, 0.03, frame.sun.y);
   let wanted = exp2(-1.5 - 0.82 * day - narrowed * (1.0 - inside) + WHITEOUT * inside - DUSK * dusk - LOW_SUN * low) * frame.lens.w;
-  // Eyes close quickly against glare and open slowly in the dark.
-  let pace = select(1.4, 0.5, wanted < meter.exposure);
+  // Eyes close quickly against glare and open slowly in the dark. A cloud is crossed in a second, so
+  // inside one they may not dawdle.
+  let pace = mix(select(1.4, 0.5, wanted < meter.exposure), 0.4, inside);
   let step = select(1.0 - exp(-finish.since / pace), 1.0, finish.since < 0.0);
   meter.exposure = exp2(mix(log2(max(meter.exposure, 1e-6)), log2(wanted), step));
 }
