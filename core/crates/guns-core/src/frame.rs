@@ -24,6 +24,18 @@ pub enum JetKind {
     F22,
     Su27,
     Su35,
+    /// Big ones that fly in company: something that carries, something that gives fuel, and the old white
+    /// jet with the dish.
+    Airlifter,
+    Tanker,
+    Radar,
+}
+
+impl JetKind {
+    /// Flown by people who sit still for ten hours.
+    pub fn is_heavy(self) -> bool {
+        matches!(self, JetKind::Airlifter | JetKind::Tanker | JetKind::Radar)
+    }
 }
 
 /// Paint. On a bandit it tells the player who is flying it.

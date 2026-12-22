@@ -156,6 +156,8 @@ pub struct Friend {
     pub livery: Livery,
     pub body: Body,
     pub orders: Vec<Order>,
+    /// An order he has heard and has yet to act on, and in how many seconds he will.
+    pub(super) next: Option<(f64, Order)>,
     /// Seconds at the present order.
     pub age: f64,
     /// Seconds since he last began something the next in line must leave room after: his take-off, his break.
@@ -178,6 +180,7 @@ impl Friend {
             livery: Livery::Raptor,
             body,
             orders,
+            next: None,
             age: 0.0,
             since: None,
             level: 0.0,
@@ -213,6 +216,13 @@ impl Friend {
 
     pub fn step(&mut self, others: &[Known], player: &Spot, ground: &Ground, land: &dyn Land) {
         self.change_over(ground, land);
+        if let Some((left, order)) = &mut self.next {
+            *left -= DT;
+            if *left <= 0.0 {
+                (self.orders, self.age) = (vec![*order], 0.0);
+                self.next = None;
+            }
+        }
         self.age += DT;
         self.since = self.since.map(|t| t + DT);
         let order = self.doing();

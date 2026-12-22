@@ -3,7 +3,9 @@
 
 use guns_core::V3;
 use guns_world::Ground;
+use guns_world::towns::Build;
 
+use super::clear::Built;
 use super::kit::Kit;
 use super::places::{Mark, Places};
 use super::plants::{Plants, SQUARE};
@@ -26,6 +28,8 @@ const POINTED_TREE: u32 = 1;
 const HOUSE: u32 = 2;
 const LANE: u32 = 3;
 const LAWN: u32 = 4;
+/// Leaves no mark, but no grass grows there.
+const KEPT: u32 = 5;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -52,6 +56,7 @@ pub struct Ink<'a> {
     pub ground: &'a Ground,
     pub places: &'a Places,
     pub plants: &'a Plants,
+    pub built: Option<&'a Built>,
     pub sun: V3,
 }
 
@@ -199,6 +204,28 @@ fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
         let half = |k: usize| scaled((item.high[k] - item.low[k]) as f64 * 0.44);
         let p = [s.at.x, s.at.z];
         out.push(Stroke { ends: ends(p, shadow_end(ink.ground, ink.sun, p, item.height() as f64 * 0.8)), size: [half(0), half(2), sin as f32, cos as f32], kind: HOUSE });
+    }
+    if let Some(built) = ink.built {
+        let here = [middle.x, middle.z];
+        for w in built.roads.near(here, HALF * 1.42).into_iter().filter(|w| !built.roads.ways[*w].tunnel) {
+            let way = &built.roads.ways[w];
+            for p in built.roads.line(w).windows(2) {
+                let [from, to] = [p[0], p[1]].map(|q| q.map(|v| v as f64));
+                if near(from, 2_100.0) && near(to, 2_100.0) {
+                    out.push(Stroke { ends: ends(from, to), size: [scaled(way.width * 0.5 + 0.8), 0.0, 0.0, 0.0], kind: KEPT });
+                    if way.surface.dusty() {
+                        // Earth thrown aside by wheels.
+                        out.push(Stroke { ends: ends(from, to), size: [scaled(way.width * 0.5 + 1.6), 0.0, 0.0, 0.0], kind: LANE });
+                    }
+                }
+            }
+        }
+        for b in built.towns.near(here, HALF + 60.0) {
+            let p = b.at.map(|v| v as f64);
+            let (sin, cos) = (b.heading as f64).sin_cos();
+            let tall = b.height as f64 * if b.build == Build::House { 0.8 } else { 0.95 };
+            out.push(Stroke { ends: ends(p, shadow_end(ink.ground, ink.sun, p, tall)), size: [scaled(b.width as f64 * 0.5), scaled(b.length as f64 * 0.5), sin as f32, cos as f32], kind: HOUSE });
+        }
     }
     for square in ink.plants.squares().filter(|q| near([q.corner.x + SQUARE * 0.5, q.corner.z + SQUARE * 0.5], SQUARE)) {
         for s in &square.shades {

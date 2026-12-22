@@ -2,7 +2,7 @@
 
 use std::io::Read;
 
-use crate::{HEIGHT_STEP, work};
+use crate::{Map, NEAR_NODES, work};
 
 /// What a tile holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,11 @@ pub mod cover {
     pub const BARE: u8 = 4;
     pub const WATER: u8 = 5;
     pub const WETLAND: u8 = 6;
+    /// From here on, only on northern maps.
+    pub const ICE: u8 = 7;
+    /// Bare at low tide.
+    pub const MUD: u8 = 8;
+    pub const TOWN: u8 = 9;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,9 +71,18 @@ struct Tile {
     heights: bool,
 }
 
+/// One tile of a layer of plain bytes: its place in the grid of tiles, how many values to a side, and what they are.
+pub struct Piece {
+    pub column: usize,
+    pub row: usize,
+    pub side: usize,
+    pub raw: Vec<u8>,
+}
+
 pub struct Pack<'a> {
     bytes: &'a [u8],
     tiles: Vec<Tile>,
+    map: &'static Map,
 }
 
 const HEADER: usize = 32;
@@ -76,12 +90,23 @@ const ENTRY: usize = 40;
 
 impl<'a> Pack<'a> {
     pub fn open(bytes: &'a [u8]) -> Result<Pack<'a>, PackError> {
-        if bytes.len() < HEADER || &bytes[..8] != b"GOWORLD1" || word(bytes, 8) != 1 {
+        if bytes.len() < HEADER || &bytes[..8] != b"GOWORLD1" {
             return Err(PackError::Foreign);
         }
+        // Version 1 had one map. Version 2 names its own in the high half.
+        let map = match (word(bytes, 8) & 0xffff, word(bytes, 8) >> 16) {
+            (1, 0) => Map::numbered(1),
+            (2, number) => Map::numbered(number),
+            _ => None,
+        }
+        .ok_or(PackError::Foreign)?;
         let directory = bytes.get(HEADER..HEADER + ENTRY * word(bytes, 12) as usize).ok_or(PackError::CutShort)?;
         let tiles = directory.as_chunks::<ENTRY>().0.iter().map(|e| tile(e, bytes.len())).collect::<Result<_, _>>()?;
-        Ok(Pack { bytes, tiles })
+        Ok(Pack { bytes, tiles, map })
+    }
+
+    pub fn map(&self) -> &'static Map {
+        self.map
     }
 
     /// One layer at one level as a square grid of `side`, south row first.
@@ -89,9 +114,44 @@ impl<'a> Pack<'a> {
         self.grid(layer, level, side, |tile, raw| (raw.len() == tile.side * tile.side).then_some(raw))
     }
 
-    /// Heights in steps of `HEIGHT_STEP`.
+    /// Whether this is only enough of a map to begin with: the whole of it coarsely, and the country round the
+    /// start finely. See apps/web/pack.py.
+    pub fn is_draft(&self) -> bool {
+        !self.is_whole(Layer::NearHeight, 0, NEAR_NODES)
+    }
+
+    fn is_whole(&self, layer: Layer, level: u8, side: usize) -> bool {
+        self.tiles.iter().filter(|t| t.layer == layer as u8 && t.level == level).map(|t| t.side * t.side).sum::<usize>() == side * side
+    }
+
+    /// The tiles there are of one layer, unpacked.
+    pub fn pieces(&self, layer: Layer) -> Result<Vec<Piece>, PackError> {
+        let tiles = self.tiles.iter().filter(|t| t.layer == layer as u8 && t.level == 0);
+        tiles
+            .map(|t| {
+                let raw = unpack(&self.bytes[t.start..t.end]).filter(|raw| raw.len() == t.side * t.side).ok_or(PackError::Damaged)?;
+                Ok(Piece { column: t.column, row: t.row, side: t.side, raw })
+            })
+            .collect()
+    }
+
+    /// Heights in the map's own steps. Where a draft has none this fine, they are drawn out from coarser ones.
     pub fn heights(&self, layer: Layer, level: u8, side: usize) -> Result<Vec<u16>, PackError> {
-        self.grid(layer, level, side, heights)
+        if layer == Layer::NearHeight && level < 4 && !self.is_whole(layer, level, side) {
+            let mut grid = finer(&self.heights(layer, level + 1, side / 2)?, side);
+            for t in self.tiles.iter().filter(|t| t.layer == layer as u8 && t.level == level) {
+                let values = unpack(&self.bytes[t.start..t.end]).and_then(|raw| heights(t, raw, self.map.height_step)).ok_or(PackError::Damaged)?;
+                if (t.column + 1) * t.side > side || (t.row + 1) * t.side > side {
+                    return Err(PackError::Damaged);
+                }
+                for (j, row) in values.chunks_exact(t.side).enumerate() {
+                    let at = (t.row * t.side + j) * side + t.column * t.side;
+                    grid[at..at + t.side].copy_from_slice(row);
+                }
+            }
+            return Ok(grid);
+        }
+        self.grid(layer, level, side, |tile, raw| heights(tile, raw, self.map.height_step))
     }
 
     fn grid<T: Copy + Default + Send>(
@@ -121,6 +181,21 @@ impl<'a> Pack<'a> {
         }
         if filled == grid.len() { Ok(grid) } else { Err(PackError::Damaged) }
     }
+}
+
+/// Twice as many points each way, the new ones halfway between the old.
+fn finer(coarse: &[u16], side: usize) -> Vec<u16> {
+    let n = side / 2;
+    let mut out = vec![0; side * side];
+    work::rows(&mut out, side, |j, row| {
+        let (south, north) = (j / 2, (j / 2 + j % 2).min(n - 1));
+        for (i, o) in row.iter_mut().enumerate() {
+            let (west, east) = (i / 2, (i / 2 + i % 2).min(n - 1));
+            let sum = coarse[south * n + west] as u32 + coarse[south * n + east] as u32 + coarse[north * n + west] as u32 + coarse[north * n + east] as u32;
+            *o = (sum.div_ceil(4)) as u16;
+        }
+    });
+    out
 }
 
 fn word(b: &[u8], at: usize) -> u32 {
@@ -157,7 +232,7 @@ fn unpack(mut body: &[u8]) -> Option<Vec<u8>> {
 
 /// Each height is stored as its difference from what the west, south and south-west neighbours
 /// suggest, low bytes first and then high bytes.
-fn heights(tile: &Tile, raw: Vec<u8>) -> Option<Vec<u16>> {
+fn heights(tile: &Tile, raw: Vec<u8>, height_step: f64) -> Option<Vec<u16>> {
     let (n, count) = (tile.side, tile.side * tile.side);
     if raw.len() != 2 * count || !tile.heights {
         return None;
@@ -175,7 +250,7 @@ fn heights(tile: &Tile, raw: Vec<u8>) -> Option<Vec<u16>> {
             };
     }
     let whole = |q: i32| {
-        let h = (tile.base as f64 + q as f64 * tile.step as f64) / HEIGHT_STEP;
+        let h = (tile.base as f64 + q as f64 * tile.step as f64) / height_step;
         (0.0..=65535.0).contains(&h).then_some((h + 0.5) as u16)
     };
     steps.into_iter().map(whole).collect()

@@ -20,6 +20,8 @@ pub struct Engine {
     /// What there is to hear, for the audio thread.
     board: Arc<Board>,
     bank: Arc<Bank>,
+    /// Where the game's files are.
+    folder: std::path::PathBuf,
 }
 
 /// # Safety
@@ -73,7 +75,7 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     }
     app.bring_to_life(&screen.renderer().land);
     screen.rehearse(&mut app);
-    Ok(Engine { app, screen, saved: String::new(), picture: None, board: Arc::default(), bank })
+    Ok(Engine { app, screen, saved: String::new(), picture: None, board: Arc::default(), bank, folder: folder.into() })
 }
 
 /// The real recordings, opened behind the first pictures. Without them there is still what is made on the spot.
@@ -110,6 +112,9 @@ pub unsafe extern "C" fn guns_frame(engine: *mut Engine, frame: *const abi::Fram
     let (Some(engine), Some(frame), Some(feedback)) = (unsafe { (engine.as_mut(), frame.as_ref(), feedback.as_mut()) }) else {
         return -1;
     };
+    if let Err(why) = engine.screen.travel(&mut engine.app, &engine.folder) {
+        log::error!("could not get there: {why}");
+    }
     let (outcome, wanted) = engine.screen.show(&mut engine.app, frame.shown_at, (frame.width, frame.height), &frame.input);
     engine.board.write(&engine.app.heard());
     let mut flags = 0;

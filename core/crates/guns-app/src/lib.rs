@@ -39,9 +39,9 @@ pub mod thumb;
 mod timing;
 pub mod wing;
 
-pub use app::{App, Exposing, Feedback, SKY, weather};
+pub use app::{App, Exposing, Feedback, sky, weather};
 pub use guns_audio;
-pub use assets::{Assets, FILES, RUNWAY_LAMPS};
+pub use assets::{Assets, FILES, load_heavies, RUNWAY_LAMPS};
 pub use glass::{Buttons, Glass};
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;

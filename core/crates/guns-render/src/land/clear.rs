@@ -1,0 +1,115 @@
+//! Where nothing may grow on a map with roads: on them, under buildings, on car parks and airfields.
+
+use guns_world::roads::{Kind, Roads};
+use guns_world::towns::Towns;
+use guns_world::Map;
+
+use super::plants::SQUARE;
+
+/// Cells to a side of one planting square, 5 m each.
+const CELLS: usize = 48;
+const CELL: f64 = SQUARE / CELLS as f64;
+
+/// One planting square, a bit to a cell.
+pub struct Clear {
+    corner: [f64; 2],
+    rows: [u64; CELLS],
+}
+
+/// What stands and lies on the map.
+pub struct Built {
+    pub roads: Roads,
+    pub towns: Towns,
+}
+
+impl Clear {
+    /// Nothing kept clear at all.
+    pub fn open(corner: [f64; 2]) -> Clear {
+        Clear { corner, rows: [0; CELLS] }
+    }
+
+    pub fn new(corner: [f64; 2], built: &Built, map: &Map) -> Clear {
+        let mut c = Clear::open(corner);
+        let middle = corner.map(|v| v + SQUARE * 0.5);
+        for w in built.roads.near(middle, SQUARE * 0.75 + 30.0) {
+            let way = &built.roads.ways[w];
+            if way.tunnel {
+                continue;
+            }
+            // A big road has a mown verge; branches meet over a track.
+            let verge = match way.kind {
+                Kind::Motorway | Kind::Trunk | Kind::Rail => 11.0,
+                Kind::Primary | Kind::Secondary => 6.0,
+                Kind::Taxiway => 35.0,
+                Kind::Track | Kind::Service => 1.5,
+                _ => 3.0,
+            };
+            for p in built.roads.line(w).windows(2) {
+                c.strip(p[0].map(|v| v as f64), p[1].map(|v| v as f64), way.width * 0.5 + verge);
+            }
+        }
+        for b in built.towns.near(middle, SQUARE * 0.5 + 130.0) {
+            c.mark(b.at.map(|v| v as f64), (b.length + b.width) as f64 * 0.5 + 3.0, |p| b.covers(p, 3.0));
+        }
+        for s in &built.towns.strips {
+            c.strip(s.from, s.to, s.width * 0.5 + 12.0);
+        }
+        for r in map.runways {
+            let [a, b] = [r.point(-300.0, 0.0), r.point(r.length + 300.0, 0.0)].map(|p| [p.x, p.z]);
+            // Wide enough to run off the side of, where there is room for large aircraft.
+            c.strip(a, b, r.width * 0.5 + if r.lit { 150.0 } else { 40.0 });
+        }
+        for p in map.pads {
+            c.mark([p.at.x, p.at.z], p.radius + 12.0, |q| (q[0] - p.at.x).hypot(q[1] - p.at.z) < p.radius + 12.0);
+        }
+        for lot in &built.towns.lots {
+            let Some(first) = lot.corners.first() else { continue };
+            if (first[0] - middle[0]).abs().max((first[1] - middle[1]).abs()) > 4_000.0 {
+                continue;
+            }
+            for t in lot.corners.as_chunks::<3>().0 {
+                let centre = [0, 1].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
+                let reach = t.iter().map(|p| (p[0] - centre[0]).hypot(p[1] - centre[1])).fold(0.0, f64::max);
+                c.mark(centre, reach + 3.0, |p| inside(p, t, 2.5));
+            }
+        }
+        c
+    }
+
+    fn strip(&mut self, a: [f64; 2], b: [f64; 2], half: f64) {
+        let centre = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+        let along = [(a[0] - b[0]).abs() * 0.5 + half, (a[1] - b[1]).abs() * 0.5 + half];
+        self.fill(centre, along, |p| guns_world::roads::to_line(p, a, b) < half);
+    }
+
+    fn mark(&mut self, centre: [f64; 2], reach: f64, covers: impl Fn([f64; 2]) -> bool) {
+        self.fill(centre, [reach; 2], covers);
+    }
+
+    fn fill(&mut self, centre: [f64; 2], reach: [f64; 2], covers: impl Fn([f64; 2]) -> bool) {
+        let span = |k: usize| {
+            let n = |v: f64| ((v - self.corner[k]) / CELL).clamp(0.0, CELLS as f64) as usize;
+            n(centre[k] - reach[k])..n(centre[k] + reach[k] + CELL)
+        };
+        let columns = span(0);
+        for j in span(1) {
+            for i in columns.clone() {
+                if covers([self.corner[0] + (i as f64 + 0.5) * CELL, self.corner[1] + (j as f64 + 0.5) * CELL]) {
+                    self.rows[j] |= 1 << i;
+                }
+            }
+        }
+    }
+
+    pub fn is(&self, p: [f64; 2]) -> bool {
+        let n = |k: usize| ((p[k] - self.corner[k]) / CELL).clamp(0.0, CELLS as f64 - 1.0) as usize;
+        self.rows[n(1)] >> n(0) & 1 == 0
+    }
+}
+
+/// Whether a place is in a triangle, or within about `margin` metres of it.
+fn inside(p: [f64; 2], t: &[[f64; 2]; 3], margin: f64) -> bool {
+    let turn = |a: [f64; 2], b: [f64; 2]| ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
+    let sides = [turn(t[0], t[1]), turn(t[1], t[2]), turn(t[2], t[0])];
+    sides.iter().all(|s| *s < margin) || sides.iter().all(|s| *s > -margin)
+}

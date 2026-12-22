@@ -26,6 +26,11 @@ pub struct Runway {
     pub paving: Paving,
     /// Edge, threshold and approach lights.
     pub lit: bool,
+    /// Metres at each end where a landing jet may not touch down yet, though the paving is there: at the
+    /// threshold's end and at the other.
+    pub short: [f64; 2],
+    /// Crossed out: nothing lands here.
+    pub closed: bool,
 }
 
 impl Runway {
@@ -41,7 +46,7 @@ impl Runway {
 
     pub fn other_way(&self) -> Runway {
         let heading_deg = (self.heading_deg + 180.0) % 360.0;
-        Runway { threshold: self.point(self.length, 0.0), heading_deg, names: [self.names[1], self.names[0]], ..*self }
+        Runway { threshold: self.point(self.length, 0.0), heading_deg, names: [self.names[1], self.names[0]], short: [self.short[1], self.short[0]], ..*self }
     }
 }
 
@@ -64,11 +69,16 @@ pub struct Map {
     pub towns: Option<&'static str>,
     /// Heights are kept as whole steps of this many metres above sea level.
     pub height_step: f64,
+    /// And on the rough map that a web page begins with, of this many: see `Floor` in guns-app.
+    pub floor_step: f64,
     /// Subarctic: birch and spruce, tundra, ice, silt and grey rock, in place of beech, old fields and red
     /// rock.
     pub northern: bool,
     /// Height above which autumn's first snow lies, metres.
     pub snow_line: f64,
+    /// Where a flight begins that nothing else has been said about: east, height and north, and heading.
+    pub start: [f64; 3],
+    pub start_heading_deg: f64,
     /// Home first.
     pub runways: &'static [Runway],
     pub pads: &'static [Pad],
@@ -102,8 +112,12 @@ pub static CANYON: Map = Map {
     roads: None,
     towns: None,
     height_step: 0.05,
+    floor_step: 9.0,
     northern: false,
     snow_line: 1780.0,
+    // Over the canyon at about 3,000 feet, with the evening sun ahead.
+    start: [18_000.0, 930.0, 42_000.0],
+    start_heading_deg: 225.0,
     runways: &[Runway {
         field: "Home",
         names: ["34", "16"],
@@ -113,13 +127,15 @@ pub static CANYON: Map = Map {
         width: crate::runway::WIDTH,
         paving: Paving::Paved,
         lit: true,
+        short: [0.0; 2],
+        closed: false,
     }],
     pads: &[],
 };
 
 #[allow(clippy::too_many_arguments)]
 const fn strip(field: &'static str, names: [&'static str; 2], threshold: V3, heading_deg: f64, length: f64, width: f64, paving: Paving, lit: bool) -> Runway {
-    Runway { field, names, threshold, heading_deg, length, width, paving, lit }
+    Runway { field, names, threshold, heading_deg, length, width, paving, lit, short: [0.0; 2], closed: false }
 }
 
 /// The country round Anchorage: 122.88 km a side, its middle at 61.31 N 149.15 W. Headings are from the
@@ -132,20 +148,25 @@ pub static ALASKA: Map = Map {
     towns: Some("alaska.gwt"),
     // The highest mountain of the continent stands on the horizon, and 16 bits have to reach it.
     height_step: 0.1,
+    floor_step: 12.0,
     northern: true,
     snow_line: 1150.0,
-    // From the public survey, each on land made level at its middle height.
+    // At about 3,000 feet, the farms of Palmer ahead, then the river and the wall of the Chugach.
+    start: [-1_000.0, 930.0, 42_000.0],
+    start_heading_deg: 188.0,
+    // From the public survey and the published airport directory, each on land made level at its middle height.
     runways: &[
         strip("Elmendorf", ["06", "24"], v3(-37270.1, 57.9, -6639.5), 80.61, 3048.0, 61.0, Paving::Paved, true),
-        strip("Elmendorf", ["34", "16"], v3(-34554.2, 57.9, -7625.0), 0.59, 2454.0, 46.0, Paving::Paved, true),
+        // Once 16/34. Renumbered, and closed until further notice.
+        Runway { closed: true, ..strip("Elmendorf", ["35", "17"], v3(-34554.2, 57.9, -7625.0), 0.59, 2454.0, 46.0, Paving::Paved, false) },
         strip("Anchorage", ["7R", "25L"], v3(-48060.0, 32.4, -15516.3), 90.64, 3783.0, 61.0, Paving::Paved, true),
         strip("Anchorage", ["7L", "25R"], v3(-46195.0, 32.4, -15324.3), 90.63, 3231.0, 45.7, Paving::Paved, true),
         strip("Anchorage", ["15", "33"], v3(-46485.4, 32.4, -11979.5), 165.62, 3169.0, 60.0, Paving::Paved, true),
         strip("Merrill", ["26", "08"], v3(-36575.6, 39.6, -10295.5), 270.65, 1219.0, 30.0, Paving::Paved, true),
         strip("Merrill", ["17", "35"], v3(-37753.7, 39.6, -10306.8), 180.65, 803.0, 30.0, Paving::Paved, true),
-        strip("Bryant", ["35", "17"], v3(-27091.6, 107.4, -5221.1), 11.59, 1043.0, 30.0, Paving::Paved, true),
+        strip("Bryant", ["36", "18"], v3(-27132.4, 107.4, -5422.0), 11.57, 1248.0, 30.0, Paving::Paved, true),
         strip("Palmer", ["10", "28"], v3(2619.2, 70.4, 31759.2), 113.26, 1102.0, 23.0, Paving::Paved, true),
-        strip("Palmer", ["34", "16"], v3(3323.0, 70.4, 30932.3), 359.77, 1679.0, 30.0, Paving::Paved, true),
+        Runway { short: [0.0, 153.0], ..strip("Palmer", ["34", "16"], v3(3323.0, 70.4, 30932.3), 359.77, 1831.0, 30.5, Paving::Paved, true) },
         strip("Wasilla", ["04", "22"], v3(-21207.7, 104.0, 28911.1), 56.57, 1120.0, 23.0, Paving::Paved, true),
         strip("Birchwood", ["19R", "1L"], v3(-18782.7, 22.2, 12328.1), 219.71, 1206.0, 30.0, Paving::Paved, true),
         strip("Girdwood", ["02", "20"], v3(1427.6, 47.0, -38276.4), 39.36, 740.0, 18.0, Paving::Gravel, false),

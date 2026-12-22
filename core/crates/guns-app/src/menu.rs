@@ -61,6 +61,8 @@ const CHOICES: [Choice; 10] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Go {
     Photographs,
+    /// Over a lake at eleven, with ninety others.
+    Push,
     About,
     /// Behind somebody who flies to be caught.
     Follow,
@@ -73,12 +75,13 @@ pub enum Go {
 }
 
 impl Go {
-    pub const ALL: [Go; 8] = [Go::Photographs, Go::About, Go::TakeOff, Go::Land, Go::StraightIn, Go::Follow, Go::Ramp, Go::First];
+    pub const ALL: [Go; 9] = [Go::Photographs, Go::Push, Go::About, Go::TakeOff, Go::Land, Go::StraightIn, Go::Follow, Go::Ramp, Go::First];
 
     /// `learner` has yet to land without help.
     pub fn name(self, learner: bool) -> &'static str {
         match self {
             Go::Photographs => "PHOTOGRAPHS FOR DOT",
+            Go::Push => "THE PUSH",
             Go::About => "FLY ABOUT",
             Go::Follow => "FOLLOW A FRIEND",
             Go::Ramp => "FROM THE RAMP",

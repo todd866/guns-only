@@ -111,12 +111,16 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     if matches!(s.menu.page, Page::Flying | Page::Paused) {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
-        if s.view == View::Cockpit && s.sees(Item::Ladder) {
+        // With one thing to look at, nothing else is on the glass.
+        let bare = s.mission.as_ref().is_some_and(|m| m.run.push().is_some() && m.easy);
+        if bare {
+        } else if s.view == View::Cockpit && s.sees(Item::Ladder) {
             attitude(&mut o, s, ink);
         } else if s.sees(Item::Ring) && s.frame.approach.leg == Leg::None {
             simple_attitude(&mut o, s, ink);
         }
         match &s.glass {
+            _ if bare => {}
             Some(g) => glass::numbers(&mut o, s, g, ink),
             None => numbers(&mut o, s, ink),
         }
@@ -852,7 +856,7 @@ fn controls(o: &mut Overlay, device: Device, help: bool, centre: f32, top: f32) 
 }
 
 /// The notices that the landscape's licences ask for, word for word. See assets/world/ATTRIBUTION.md.
-const CREDITS: [&str; 6] = [
+const CREDITS: [&str; 7] = [
     "Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 \
      provided under COPERNICUS by the European Union and ESA; all rights reserved",
     "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of \
@@ -861,6 +865,8 @@ const CREDITS: [&str; 6] = [
      ESA WorldCover consortium",
     "Modified for this game: reprojected, smoothed and simplified; settlements, roads and airfields replaced with invented land \
      cover; a fictional runway added. Not for navigation.",
+    "Alaska: roads, railway, airfields, buildings, fields and water's edges © OpenStreetMap contributors, available under the Open \
+     Database License, openstreetmap.org/copyright. Building heights, colours and roofs invented.",
     "WorldCover: Creative Commons Attribution 4.0, creativecommons.org/licenses/by/4.0",
     "Sound: shaped from public-domain recordings by the United States military and the National Park Service, who do not \
      endorse this game",

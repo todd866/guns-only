@@ -12,8 +12,8 @@ onmessage = async ({ data }) => {
   try {
     await ready;
     if (work === "land") {
-      prepare_land(...given, (which, bytes) => postMessage({ piece: [which, bytes] }, [bytes.buffer]));
-      return postMessage({ id });
+      const laid = prepare_land(...given, (which, bytes) => postMessage({ piece: [which, bytes] }, [bytes.buffer]));
+      return postMessage({ id, parts: [laid] }, [laid.buffer]);
     }
     const parts = { clouds: prepare_clouds, skin: prepare_skin }[work](...given);
     postMessage({ id, parts }, parts.map(p => p.buffer));

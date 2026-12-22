@@ -1,7 +1,7 @@
 //! What is worked out once from the terrain pack, so that no frame has to: slopes, soft edges for
 //! every kind of cover, how much sky each place sees, and the patterns that break up flat colour.
 
-use guns_world::{Ground, Layer, NEAR_NODES, Pack, PackError, pack::cover, work};
+use guns_world::{Ground, Layer, Map, NEAR_NODES, Pack, PackError, pack::cover, work};
 
 /// A picture and its smaller copies, largest first. Each entry is one side in texels, and the texels.
 pub type Copies<T> = Vec<(usize, Vec<T>)>;
@@ -12,9 +12,11 @@ pub struct Baked {
     pub far_heights: Copies<u16>,
     /// Climb to the east, climb to the north, greenness, brightness.
     pub near: Copies<[u8; 4]>,
-    /// Share of forest, old field, water and bare gravel.
+    /// Share of forest, old field, water and bare ground of any kind.
     pub cover: Copies<[u8; 4]>,
-    /// The horizon ring: climb to the east, climb to the north, forest, old field.
+    /// What kind of ground, on a northern map: ice, tidal mud, town, bog. Next to nothing on others.
+    pub kinds: Copies<[u8; 4]>,
+    /// The horizon ring: climb to the east, climb to the north, forest, and old field, or on a northern map ice.
     pub far: Copies<[u8; 4]>,
     /// Water in the horizon ring, for each far node, 0..1.
     pub far_water: Vec<f32>,
@@ -25,15 +27,39 @@ pub struct Baked {
 pub const OUTLOOK: usize = 1024;
 pub const FAR: usize = 2048;
 
+/// How large the maps of the near square are. A draft's are smaller, to be ready sooner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sizes {
+    /// Slopes, tints and cover.
+    pub land: usize,
+    /// Kinds of ground.
+    pub kinds: usize,
+}
+
+impl Sizes {
+    pub fn of(map: &Map, draft: bool) -> Sizes {
+        let land = if draft { NEAR_NODES / 2 } else { NEAR_NODES };
+        Sizes { land, kinds: if map.northern { land / 2 } else { 4 } }
+    }
+}
+
 impl Baked {
     pub fn new(pack: &Pack<'_>, ground: &Ground) -> Result<Baked, PackError> {
+        let step = pack.map().height_step as f32;
         let mut near_heights = vec![(NEAR_NODES, ground.near.clone())];
         near_heights.extend(coarser_near_heights(pack)?);
         let far_heights = far_heights(ground);
-        let (near, cover) = (near_land(pack, ground)?, cover_land(pack)?);
+        let (near, cover, kinds) = if pack.is_draft() {
+            let shares = pack.plain(Layer::FarCover, 0, FAR)?;
+            let water = pack.plain(Layer::FarWater, 0, FAR)?;
+            draft(pack, &near_heights[1].1, step, Sizes::of(pack.map(), true), &shares, &water)?
+        } else {
+            let (cover, kinds) = cover_land(pack)?;
+            (near_land(pack, ground)?, cover, kinds)
+        };
         let (far, far_water) = far_land(pack, ground)?;
-        let outlook = outlook(&near_heights[2].1);
-        Ok(Baked { near_heights, far_heights, near, cover, far, far_water, outlook })
+        let outlook = outlook(&near_heights[2].1, step);
+        Ok(Baked { near_heights, far_heights, near, cover, kinds, far, far_water, outlook })
     }
 }
 
@@ -51,25 +77,33 @@ pub fn far_heights(ground: &Ground) -> Copies<u16> {
     coarser(ground.far.clone(), guns_world::FAR_NODES, 5)
 }
 
+/// Of a whole pack, not of a draft.
 pub fn near_land(pack: &Pack<'_>, ground: &Ground) -> Result<Copies<[u8; 4]>, PackError> {
     let tint = pack.plain(Layer::Tint, 0, NEAR_NODES)?;
+    let step = pack.map().height_step as f32;
     let whole = grid(NEAR_NODES, |i, j| {
-        let [e, n] = climb(&ground.near, NEAR_NODES, guns_world::NEAR_SPACING as f32, i, j);
+        let [e, n] = climb(&ground.near, NEAR_NODES, guns_world::NEAR_SPACING as f32 / step, i, j);
         let t = tint[j * NEAR_NODES + i];
         [coded(e, dither(i, j, 0)), coded(n, dither(i, j, 1)), (t & 15) * 17, (t >> 4) * 17]
     });
     Ok(shrink(whole, NEAR_NODES, average_with_slopes))
 }
 
-pub fn cover_land(pack: &Pack<'_>) -> Result<Copies<[u8; 4]>, PackError> {
-    Ok(shrink(cover_shares(pack.plain(Layer::Cover, 0, 2 * NEAR_NODES)?), NEAR_NODES, average))
+/// What grows and lies there, and of which kind. Of a whole pack, not of a draft.
+#[allow(clippy::type_complexity)]
+pub fn cover_land(pack: &Pack<'_>) -> Result<(Copies<[u8; 4]>, Copies<[u8; 4]>), PackError> {
+    let classes = pack.plain(Layer::Cover, 0, 2 * NEAR_NODES)?;
+    let side = Sizes::of(pack.map(), false).kinds;
+    let kinds = shrink(kind_shares(&classes, side), side, average);
+    Ok((shrink(cover_shares(classes), NEAR_NODES, average), kinds))
 }
 
 /// The horizon ring, and the water in it.
 pub fn far_land(pack: &Pack<'_>, ground: &Ground) -> Result<(Copies<[u8; 4]>, Vec<f32>), PackError> {
     let shares = pack.plain(Layer::FarCover, 0, FAR)?;
+    let step = pack.map().height_step as f32;
     let whole = grid(FAR, |i, j| {
-        let [e, n] = climb(&ground.far, guns_world::FAR_NODES, guns_world::FAR_SPACING as f32, i / 2, j / 2);
+        let [e, n] = climb(&ground.far, guns_world::FAR_NODES, guns_world::FAR_SPACING as f32 / step, i / 2, j / 2);
         let s = shares[j * FAR + i];
         [coded(e, dither(i, j, 0)), coded(n, dither(i, j, 1)), (s & 15) * 17, (s >> 4) * 17]
     });
@@ -78,6 +112,76 @@ pub fn far_land(pack: &Pack<'_>, ground: &Ground) -> Result<(Copies<[u8; 4]>, Ve
         [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|(a, b)| water[(2 * j + b) * FAR + 2 * i + a] as f32).sum::<f32>() / 1020.0
     });
     Ok((shrink(whole, FAR, average_with_slopes), far_water))
+}
+
+type Maps = (Copies<[u8; 4]>, Copies<[u8; 4]>, Copies<[u8; 4]>);
+
+/// The near maps from a pack that has fine ones only round the start. Elsewhere they are drawn out from the
+/// horizon's, which are blurred but true.
+fn draft(pack: &Pack<'_>, heights: &[u16], step: f32, sizes: Sizes, shares: &[u8], water: &[u8]) -> Result<Maps, PackError> {
+    let n = sizes.land;
+    let spacing = 2.0 * guns_world::NEAR_HALF as f32 / n as f32;
+    let far = |i: usize, j: usize, side: usize, of: &dyn Fn(usize) -> f32| {
+        // Texels of the far map, whose middle half covers the near square.
+        let place = |v: usize| (v as f32 + 0.5) / side as f32 * (FAR / 4) as f32 - 0.5 + (FAR * 3 / 8) as f32;
+        let (x, y) = (place(i), place(j));
+        let (a, b) = (x.floor(), y.floor());
+        let at = |di: usize, dj: usize| of((b as usize + dj) * FAR + a as usize + di);
+        let (u, v) = (x - a, y - b);
+        (at(0, 0) * (1.0 - u) + at(1, 0) * u) * (1.0 - v) + (at(0, 1) * (1.0 - u) + at(1, 1) * u) * v
+    };
+    let (low, high, wet) = (|k: usize| (shares[k] & 15) as f32 * 17.0, |k: usize| (shares[k] >> 4) as f32 * 17.0, |k: usize| water[k] as f32);
+    let northern = pack.map().northern;
+    let mut cover = grid(n, |i, j| {
+        let (forest, other, water) = (far(i, j, n, &low), far(i, j, n, &high), far(i, j, n, &wet));
+        // In the north the other share is ice, which is a kind of bare ground.
+        let (field, bare) = if northern { (0.0, other) } else { (other, 0.0) };
+        [forest, field, water, bare].map(|v| (v * 252.0 / 255.0) as u8)
+    });
+    let mut kinds = grid(sizes.kinds, |i, j| if northern { [far(i, j, sizes.kinds, &high) as u8, 0, 0, 0] } else { [0; 4] });
+    for guns_world::pack::Piece { column, row, side, raw: classes } in pack.pieces(Layer::Cover)? {
+        let count = |out: &mut [[u8; 4]], across: usize, of: &dyn Fn(u8) -> Option<usize>| {
+            let each = 2 * NEAR_NODES / across;
+            for (j, i) in (0..side / each).flat_map(|j| (0..side / each).map(move |i| (j, i))) {
+                let mut sum = [0u32; 4];
+                for (y, x) in (0..each).flat_map(|y| (0..each).map(move |x| (y, x))) {
+                    if let Some(k) = of(classes[(j * each + y) * side + i * each + x]) {
+                        sum[k] += 1;
+                    }
+                }
+                out[(row * side / each + j) * across + column * side / each + i] = sum.map(|s| (s * 252 / (each * each) as u32) as u8);
+            }
+        };
+        count(&mut cover, n, &|c| match c {
+            cover::FOREST => Some(0),
+            cover::FIELD => Some(1),
+            cover::WATER => Some(2),
+            cover::BARE | cover::ICE | cover::MUD | cover::TOWN => Some(3),
+            _ => None,
+        });
+        if northern {
+            count(&mut kinds, sizes.kinds, &|c| match c {
+                cover::ICE => Some(0),
+                cover::MUD => Some(1),
+                cover::TOWN => Some(2),
+                cover::WETLAND => Some(3),
+                _ => None,
+            });
+        }
+    }
+    let mut tint = vec![0x88u8; n * n];
+    for guns_world::pack::Piece { column, row, side, raw: t } in pack.pieces(Layer::Tint)? {
+        let each = NEAR_NODES / n;
+        for (j, i) in (0..side / each).flat_map(|j| (0..side / each).map(move |i| (j, i))) {
+            tint[(row * side / each + j) * n + column * side / each + i] = t[j * each * side + i * each];
+        }
+    }
+    let land = grid(n, |i, j| {
+        let [e, u] = climb(heights, n, spacing / step, i, j);
+        let t = tint[j * n + i];
+        [coded(e, dither(i, j, 0)), coded(u, dither(i, j, 1)), (t & 15) * 17, (t >> 4) * 17]
+    });
+    Ok((shrink(land, n, average_with_slopes), shrink(cover, n, average), shrink(kinds, sizes.kinds, average)))
 }
 
 fn grid<T: Copy + Default + Send>(side: usize, f: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {
@@ -111,9 +215,10 @@ fn coarser(first: Vec<u16>, side: usize, count: usize) -> Copies<u16> {
     v
 }
 
-/// Climb east and north at the middle of a cell, which is where the texel that holds it is centred.
+/// Climb east and north at the middle of a cell, which is where the texel that holds it is centred. `spacing`
+/// is in steps of a height.
 fn climb(h: &[u16], side: usize, spacing: f32, i: usize, j: usize) -> [f32; 2] {
-    let at = |i: usize, j: usize| h[j.min(side - 1) * side + i.min(side - 1)] as f32 * guns_world::HEIGHT_STEP as f32;
+    let at = |i: usize, j: usize| h[j.min(side - 1) * side + i.min(side - 1)] as f32;
     let [sw, se, nw, ne] = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
     [(se + ne - sw - nw) / (2.0 * spacing), (nw + ne - sw - se) / (2.0 * spacing)]
 }
@@ -170,7 +275,7 @@ fn cover_shares(classes: Vec<u8>) -> Vec<[u8; 4]> {
                 cover::FOREST => c[0] += 63,
                 cover::FIELD => c[1] += 63,
                 cover::WATER => c[2] += 63,
-                cover::BARE => c[3] += 63,
+                cover::BARE | cover::ICE | cover::MUD | cover::TOWN => c[3] += 63,
                 _ => {}
             }
         }
@@ -191,10 +296,31 @@ fn cover_shares(classes: Vec<u8>) -> Vec<[u8; 4]> {
     })
 }
 
+/// Sixteen 15 m squares into one 60 m texel.
+fn kind_shares(classes: &[u8], side: usize) -> Vec<[u8; 4]> {
+    let (n, each) = (2 * NEAR_NODES, 2 * NEAR_NODES / side);
+    // Where there are no such classes one look in a while is enough to see it.
+    let step = each.div_ceil(16);
+    let share = 255.0 / (each / step).pow(2) as f32;
+    grid(side, |i, j| {
+        let mut count = [0u32; 4];
+        for (y, x) in (0..each).step_by(step).flat_map(|y| (0..each).step_by(step).map(move |x| (y, x))) {
+            match classes[(each * j + y) * n + each * i + x] {
+                cover::ICE => count[0] += 1,
+                cover::MUD => count[1] += 1,
+                cover::TOWN => count[2] += 1,
+                cover::WETLAND => count[3] += 1,
+                _ => {}
+            }
+        }
+        count.map(|c| (c as f32 * share) as u8)
+    })
+}
+
 /// How much sky a place sees, from twelve bearings, and how low the land near it goes.
-pub fn outlook(h: &[u16]) -> Vec<[f32; 2]> {
+pub fn outlook(h: &[u16], step: f32) -> Vec<[f32; 2]> {
     let n = OUTLOOK;
-    let at = |i: usize, j: usize| h[j * n + i] as f32 * guns_world::HEIGHT_STEP as f32;
+    let at = |i: usize, j: usize| h[j * n + i] as f32 * step;
     let near = |v: usize, d: isize| v.saturating_add_signed(d).min(n - 1);
     let lowest_across = grid(n, |i, j| (-8..=8).map(|d| at(near(i, d), j)).fold(f32::MAX, f32::min));
     let lowest = grid(n, |i, j| (-8..=8).map(|d| lowest_across[near(j, d) * n + i]).fold(f32::MAX, f32::min));

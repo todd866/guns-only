@@ -1,0 +1,191 @@
+// What grows and lies on a northern map: birch and spruce, bog and tundra, silt, ice and grey rock.
+// Used by ground.wgsl in place of its own `surface`.
+
+// Shares of glacier, mud bare at low tide, town and bog, every 60 m.
+@group(1) @binding(13) var kinds: texture_2d<f32>;
+
+// Where a share passes one half, unevenly. See `surface`.
+fn cut(share: f32, uneven: half, k: half) -> half { return smoothstep(0.5 - k, 0.5 + k, half(share) + uneven * (1.0 - k)); }
+
+fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -> Surface {
+  let m = maps(place, dx, dy);
+  let away = length(p);
+  let steep = length(m.climb);
+  let side = smoothstep(0.35, 0.8, steep);
+  let near_map = max(abs(place.x), abs(place.y)) < NEAR_HALF - 100.0;
+  // Outside the fine map the far one gives the share of ice where it once gave old fields.
+  var kind = vec4f(m.field, 0.0, 0.0, 0.0);
+  if (near_map) {
+    let s = 1.0 / (2.0 * NEAR_HALF);
+    kind = textureSampleGrad(kinds, spread, place * s + 0.5, dx * s, dy * s);
+  }
+  let farmed_share = select(0.0, m.field, near_map);
+
+  let mid_patch = soft(place / 1900.0 + vec2f(0.37, 0.11));
+  var patchy = half2(0.5, mid_patch.g);
+  var small = half2(0.5);
+  var stand = half4(0.35, 0.5, 0.5, 0.5);
+  if (TIER >= 1) {
+    patchy = mix(patchy, soft(vec2f(place.x * 0.83 + place.y * 0.56, place.y * 0.83 - place.x * 0.56) / 420.0), between(9000.0, 5500.0, away));
+    let turned = vec2f(place.x * 0.31 - place.y * 0.95, place.y * 0.31 + place.x * 0.95);
+    small = draped(turned, height, vec2f(m.climb.x * 0.31 - m.climb.y * 0.95, m.climb.y * 0.31 + m.climb.x * 0.95), side, 96.0, wide);
+    stand = rounds(turned / 96.0 * 0.5);
+  }
+  let uneven = (patchy.r - 0.5) * 0.34 + (small.r - 0.5) * 0.26;
+  let k = half(clamp(wide / 40.0, 0.10, 0.5));
+  let kw = half(clamp(wide / 110.0, 0.02, 0.5));
+  let forest = cut(m.forest, uneven, k);
+  let level = 1.0 - between(0.06, 0.32, steep);
+  let wet = half(m.water) - 0.45 * (1.0 - level) + (small.r - 0.5) * 0.16 * level * between(9.0, 2.0, wide);
+  let water = smoothstep(0.5 - kw, 0.5 + kw, wet);
+  let bare = cut(m.gravel, uneven * 0.6, k);
+  let field = half(smoothstep(0.42, 0.58, farmed_share));
+  let green = half(m.green);
+  let bright = half(m.bright);
+  let autumn = half(land.season.y);
+  let up = height + (f32(mid_patch.r) - 0.5) * 260.0 + (f32(patchy.r) - 0.5) * 90.0;
+
+  // Open ground: dry grass low down; then willow and dwarf birch turning; then red and ochre tundra, thinner and
+  // greyer with height.
+  let fleck = mix(patchy.g, stand.g, between(6.0, 2.0, wide) * 0.5);
+  var open = mix(half3(0.270, 0.225, 0.110), half3(0.125, 0.155, 0.060), smoothstep(half(0.22), half(0.75), green + (mid_patch.r - 0.5) * 0.5 + (1.0 - autumn) * 0.35));
+  var heath = mix(half3(0.235, 0.165, 0.055), mix(half3(0.205, 0.070, 0.034), half3(0.125, 0.125, 0.052), smoothstep(half(0.40), half(0.62), mid_patch.g)), smoothstep(half(0.38), half(0.60), fleck));
+  heath = mix(mix(half3(0.098, 0.128, 0.046), half3(0.150, 0.158, 0.075), fleck), heath, autumn);
+  open = mix(open, heath, between(430.0, 700.0, up));
+  open = mix(open, half3(0.185, 0.150, 0.105), between(900.0, 1250.0, up) * 0.75);
+  // Bog: rust and straw round dark pools.
+  let bog = cut(kind.w, uneven, k) * between(500.0, 350.0, height);
+  let moss = mix(mix(half3(0.150, 0.125, 0.052), half3(0.205, 0.120, 0.052), autumn), mix(half3(0.175, 0.180, 0.080), half3(0.265, 0.205, 0.090), autumn), smoothstep(half(0.35), half(0.65), patchy.r * 0.6 + small.g * 0.4));
+  let pool = smoothstep(half(0.30), half(0.22), small.r * 0.6 + patchy.r * 0.4) * between(14.0, 5.0, wide);
+  open = mix(open, mix(moss, half3(0.030, 0.030, 0.026), pool), bog);
+  open *= 0.78 + 0.44 * patchy.g;
+  var albedo = open;
+  var bump = half2(0.0);
+  let bare_of_trees = (1.0 - forest) * (1.0 - water);
+
+  if (field > 0.0) {
+    var crop = half3(field_color(m.green, m.bright)) * (0.88 + 0.24 * mid_patch.r);
+    if (TIER >= 1) {
+      // The way it was mown runs along or across the section lines, which run north and across.
+      let lot = floor(place / 402.0);
+      let along = chance(mixed(vec2i(lot), 611u)) < 0.6;
+      let across = select(place.x, place.y, along);
+      let swath = half(chance(mixed(vec2i(i32(floor(across / 9.0)), i32(lot.x * 31.0 + lot.y)), 612u)) - 0.5);
+      crop *= 1.0 + swath * 0.22 * between(5.0, 1.5, wide);
+      if (TIER >= 2) {
+        let stalks = half(sin(across * 2.1)) * between(1.2, 0.4, wide);
+        crop *= 1.0 + 0.10 * stalks;
+      }
+    }
+    albedo = mix(albedo, crop, field);
+  }
+
+  if (TIER >= 1) {
+    // Alder and willow, where the ground is too far off for real bushes.
+    let brush = smoothstep(half(0.47), half(0.70), stand.r * 0.55 + mid_patch.r * 0.30 + patchy.r * 0.30) * between(0.8, 3.5, wide) * between(780.0, 520.0, up) * (1.0 - field) * (1.0 - bog * 0.5);
+    albedo = mix(albedo, mix(half3(0.070, 0.088, 0.034), mix(half3(0.095, 0.120, 0.040), half3(0.265, 0.180, 0.038), autumn), step(half(0.55), stand.g)), brush * 0.6);
+    if (TIER >= 2) {
+      let near = between(1100.0, 650.0, away) * bare_of_trees;
+      let grain = near * between(0.9, 0.2, wide);
+      let tussock = rounds(place / 61.0);
+      let tuft = rounds(vec2f(place.y, -place.x) / 19.0 + 0.3);
+      let rough = soft(vec2f(place.y * 0.9 + place.x * 0.44, place.x * 0.9 - place.y * 0.44) / 21.0);
+      let calm = 1.0 - field * 0.7;
+      albedo *= mix(1.0, 0.62 + 0.52 * rough.r + 0.20 * tussock.r, grain * calm) * mix(1.0, 0.70 + 0.5 * tuft.r, grain * between(0.5, 0.15, wide));
+      albedo = mix(albedo, albedo * mix(half3(0.72, 0.84, 0.64), half3(1.30, 1.17, 1.02), smoothstep(half(0.25), half(0.75), rough.g)), grain * 0.55 * calm);
+      bump += (slope(tussock) * 0.32 * rough.r + slope(tuft) * 0.35 * between(0.5, 0.15, wide)) * grain * calm;
+    }
+  }
+
+  // Ground with nothing on it: river gravel and scree, tidal mud, ice, and towns.
+  var sheen = half(0.0);
+  if (bare > 0.0) {
+    // Cobbles and sand, sorted by old floods into long tongues.
+    let bend = f32(mid_patch.r) * 90.0;
+    let tongue = soft(vec2f(place.x * 0.94 - place.y * 0.34 + bend, (place.y * 0.94 + place.x * 0.34 + bend) * 0.6) / 410.0 + 0.17);
+    var ground = mix(half3(0.172, 0.168, 0.160), half3(0.255, 0.246, 0.228), smoothstep(half(0.25), half(0.75), tongue.g * 0.35 + patchy.r * 0.45 + small.g * 0.2)) * (0.82 + 0.34 * small.r);
+    if (TIER >= 2) {
+      let stones = rounds(place / 27.0);
+      ground *= mix(1.0, 0.62 + 0.75 * stones.r, between(1.1, 0.3, wide) * between(1100.0, 650.0, away));
+    }
+    let whole = max(m.gravel, 0.05);
+    let ice = cut(f32(kind.x) / whole, uneven * 0.7, k);
+    let mud = cut(f32(kind.y) / whole, uneven, k);
+    let town = half(clamp(kind.z / whole, 0.0, 1.0)) * (1.0 - ice) * (1.0 - mud);
+    // Lawns and trees, drives and yards: the roads and the houses are drawn on top.
+    let plot = half(textureSample(tops, repeats, vec2f(place.x * 0.97 + place.y * 0.24, place.y * 0.97 - place.x * 0.24) / 1330.0).g);
+    let paved = smoothstep(half(0.50), half(0.78), small.r * 0.42 + plot * 0.33 + (1.0 - green) * 0.40);
+    var yard = mix(mix(half3(0.110, 0.125, 0.050), half3(0.190, 0.165, 0.082), patchy.r), half3(0.150, 0.138, 0.118), paved);
+    yard = mix(yard, mix(half3(0.075, 0.100, 0.036), half3(0.230, 0.160, 0.035), autumn), smoothstep(half(0.58), half(0.75), stand.r * 0.5 + patchy.r * 0.5) * (1.0 - paved) * 0.7);
+    ground = mix(ground, yard * (0.78 + 0.44 * patchy.g), town);
+    if (mud > 0.0) {
+      // Channels wind across it, and what is lowest is wettest.
+      let vein = abs(patchy.r - 0.5 + (small.r - 0.5) * 0.35);
+      let run = smoothstep(half(0.055), half(0.015), vein) * between(40.0, 10.0, wide);
+      sheen = mud * max(run * 0.9, smoothstep(half(0.55), half(0.30), mid_patch.r) * 0.45);
+      ground = mix(ground, half3(0.168, 0.152, 0.132) * (0.82 + 0.30 * small.g + 0.20 * patchy.g), mud);
+    }
+    if (ice > 0.0) {
+      // Dirty bands are what the photograph saw. Cracks open across the flow, most where the ice bends.
+      let clean = smoothstep(half(0.20), half(0.60), bright + (patchy.r - 0.5) * 0.25);
+      let blue = smoothstep(half(0.35), half(0.85), green * 0.6 + mid_patch.r * 0.5);
+      var white = mix(half3(0.205, 0.198, 0.190), mix(half3(0.58, 0.66, 0.72), half3(0.38, 0.56, 0.66), blue), clean);
+      if (TIER >= 1) {
+        let broken = smoothstep(half(0.36), half(0.60), mid_patch.g * 0.7 + patchy.g * 0.3 + half(clamp(steep, 0.0, 0.4)));
+        let one = soft(vec2f(place.x * 0.80 + place.y * 0.60, place.y * 0.80 - place.x * 0.60) / 120.0).g;
+        let other = soft(vec2f(place.y * 0.93 + place.x * 0.36, place.y * 0.36 - place.x * 0.93) / 87.0 + 0.4).g;
+        let gap = smoothstep(half(0.40), half(0.26), mix(one, other, smoothstep(half(0.40), half(0.60), mid_patch.r))) * broken;
+        white *= 0.86 + 0.26 * small.g;
+        white = mix(white, half3(0.120, 0.300, 0.400), gap * between(9.0, 2.0, wide) * 0.85);
+        // Seen from afar the cracks are only a blue-grey cast, in long streams.
+        let stream = soft(vec2f(place.x * 0.36 - place.y * 0.93, (place.x * 0.93 + place.y * 0.36) * 0.22) / 1500.0).g;
+        white = mix(white, white * half3(0.62, 0.74, 0.80), broken * smoothstep(half(0.62), half(0.36), stream) * 0.8);
+        bump += half2(one - 0.5, other - 0.5) * broken * ice * 0.9;
+      }
+      ground = mix(ground, white, ice);
+    }
+    albedo = mix(albedo, ground, bare);
+  }
+
+  // Grey rock, in bands that stand on end.
+  let rocky = smoothstep(half(0.60), half(0.92), half(steep) + (patchy.r - 0.5) * 0.35 + between(1000.0, 1700.0, height) * 0.25) * (1.0 - forest * 0.85) * (1.0 - bare * half(kind.x));
+  if (rocky > 0.0) {
+    let layer = half(textureSampleLevel(strokes, repeats, vec2f((place.x * 0.55 + place.y * 0.83) / 2100.0, height / 900.0), 1.0).g);
+    let rock = mix(half3(0.155, 0.152, 0.150), half3(0.225, 0.205, 0.180), smoothstep(half(0.35), half(0.65), layer)) * (0.62 + 0.72 * small.r);
+    albedo = mix(albedo, rock, rocky);
+  }
+
+  // Woods: gold birch and near-black spruce.
+  let clumps = rounds(vec2f(place.y, -place.x) / 2300.0 + vec2f(0.21, 0.63));
+  var crown = half4(0.5);
+  var group = clumps;
+  if (TIER >= 1) {
+    crown = rounds(place / 400.0);
+    group = rounds(vec2f(place.x * 0.6 - place.y * 0.8, place.y * 0.6 + place.x * 0.8) / 900.0);
+  }
+  let single = between(6.0, 1.7, wide);
+  let which = mix(mix(clumps.g, group.g, between(26.0, 9.0, wide)), crown.g, single);
+  let spruce = smoothstep(half(0.30), half(0.70), green + (patchy.r - 0.5) * 0.45 + (which - 0.5) * mix(half(0.30), half(1.1), single));
+  let turned_leaf = clamp(mid_patch.r * 0.7 + (which - 0.5) * 0.8 + 0.18, half(0.0), half(1.0));
+  var leaf = mix(half3(0.105, 0.135, 0.040), half3(0.330, 0.215, 0.030), smoothstep(half(0.22), half(0.55), turned_leaf) * autumn);
+  leaf = mix(leaf, half3(0.300, 0.140, 0.028), smoothstep(half(0.72), half(0.95), turned_leaf) * autumn * 0.7);
+  let needle = half3(0.026, 0.042, 0.027) * (0.8 + 0.6 * which);
+  var wood = mix(leaf, needle, spruce) * (0.75 + 0.5 * patchy.r);
+  wood *= mix(0.66 + 0.52 * group.r, half(1.0), single);
+  if (TIER >= 2) { wood = mix(mix(half3(0.052, 0.047, 0.024), wood * 0.40, 0.25 + 0.75 * spruce) * (0.6 + 0.8 * small.r), wood, between(500.0, 1700.0, away) * 0.75); }
+  albedo = mix(albedo, wood, forest);
+
+  let bank = between(0.16, 0.36, m.water) * (1.0 - water) * between(14.0, 4.0, wide);
+  albedo = mix(albedo, half3(0.190, 0.178, 0.160) * (0.60 + 0.45 * small.g + 0.40 * patchy.g), bank * 0.85);
+
+  // The first snow of autumn lies thin: it fills the hollows and leaves the ribs.
+  let cold = height - land.season.x + (f32(mid_patch.r) - 0.5) * 300.0 + (f32(patchy.r) - 0.5) * 190.0 + (f32(small.r) - 0.5) * 120.0 + m.climb.y * 190.0;
+  let snow = between(-70.0, 260.0, cold - steep * 230.0) * (1.0 - water);
+  albedo = mix(albedo, half3(0.80, 0.83, 0.88), snow * (1.0 - forest * 0.75));
+
+  bump += forest * (slope(crown) * 0.75 * between(8.0, 1.7, wide) + slope(group) * 0.55 * (1.0 - single) + slope(clumps) * 0.45);
+  let leafy = mix(half(0.55), half(0.40), forest) * (1.0 - rocky) * (1.0 - snow) * (1.0 - bare);
+  // Silt from the glaciers: grey-brown in the inlet, turquoise in the lakes, and the deep sea clear.
+  let silt = green * mix(half3(0.172, 0.160, 0.140), half3(0.085, 0.225, 0.250), smoothstep(half(0.10), half(0.75), bright));
+  return Surface(albedo, m.climb + vec2f(bump), leafy, max(water, sheen * (1.0 - water) * 0.55), forest, half3(0.012, 0.024, 0.026) + silt);
+}

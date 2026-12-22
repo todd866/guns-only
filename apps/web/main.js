@@ -9,6 +9,8 @@ const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16;
 /** What the round buttons are for, by the number the game gives, and what each is then called. */
 const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null]];
 const SETTINGS = "guns-only-flight";
+/** The countries there are, by the names they have in the address, with their numbers in guns_world::maps. */
+const MAPS = { canyon: 1, alaska: 2 };
 
 const canvas = document.getElementById("game");
 const words = document.getElementById("words");
@@ -17,6 +19,7 @@ const bar = document.querySelector("#bar i");
 const speed = document.getElementById("speed");
 const base = new URL("../", import.meta.url);
 const here = new URLSearchParams(location.search);
+const map = MAPS[here.get("map")] ?? MAPS.canyon;
 const began = performance.now();
 const since = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
 
@@ -99,26 +102,44 @@ async function bringTheRest(game, module, first, room) {
     game.cockpit(f.cockpit, color, detail);
     console.log(`[guns] page: the cockpit is ready after ${since()}`);
   };
+  const none = () => new Uint8Array(0);
+  // They go to the graphics card as they come, so that the whole of it is never here at once.
+  onPiece((which, bytes) => game.landPart(which, bytes));
+  const scenery = load(["scenery"]);
+  const settled = async () => { while (game.arriving()) await nextPicture(); };
+  // First a draft: all of it blurred, but true near the start, so that one can fly low within seconds.
+  const draft = async () => {
+    const f = await load([`draft-${map}`]);
+    game.land(true, (await scenery).scenery, none(), none());
+    await ask("land", map, f[`draft-${map}`], none(), none());
+    console.log(`[guns] page: a draft of the land is ready after ${since()}`);
+    await settled();
+  };
   const land = async () => {
-    const f = await load(["world", "scenery"]);
+    const built = [`roads-${map}`, `towns-${map}`];
+    const has = built.every(name => FILES[name]);
+    const f = await load([`world-${map}`, ...has ? built : []]);
     console.log(`[guns] page: the land is here after ${since()}`);
-    game.land(f.scenery);
-    // They go to the graphics card as they come, so that the whole of it is never here at once.
-    onPiece((which, bytes) => game.landPart(which, bytes));
-    await ask("land", f.world);
+    const [roads, towns] = built.map(name => f[name] ?? none());
+    game.land(false, (await scenery).scenery, roads, towns);
+    // Handing them to the other thread takes them from this one.
+    const [laid] = await ask("land", map, f[`world-${map}`], roads.slice(), towns.slice());
+    game.landLaid(laid);
     console.log(`[guns] page: the land is prepared after ${since()}`);
   };
   if (!room) {
+    await draft();
     await Promise.all([jet(), cockpit(), land()]);
     return end();
   }
   if (room.deaths) console.log(`[guns] page: the last visit ran out of memory, so this one does without ${room.deaths > 1 ? "the land" : "the detail"}`);
   room.begin();
   if (room.deaths < 2) {
+    // No draft: for a moment there would be two lands.
     await land();
     // The worker's memory never shrinks, and the land took hundreds of megabytes of it.
     end();
-    while (game.arriving()) await nextPicture();
+    await settled();
     if (room.deaths < 1) {
       ({ ask, end } = helper(module));
       await jet();
@@ -141,7 +162,7 @@ async function main() {
   }
 
   say.textContent = "Getting the jet ready…";
-  const first = Object.keys(FILES).filter(name => FILES[name].first);
+  const first = Object.keys(FILES).filter(name => FILES[name].first && (!name.startsWith("floor-") || name === `floor-${map}`));
   const all = first.reduce((sum, name) => sum + FILES[name].bytes, 0);
   let here_now = 0;
   const f = await load(first, bytes => { bar.style.width = `${100 * (here_now += bytes) / all}%`; });
@@ -151,11 +172,11 @@ async function main() {
   const room = large ? null : new Room();
   const help = helper(module);
   // They grow while the graphics card is made ready. The sky does without them if they do not come.
-  const clouds = help.ask("clouds", large).catch(error => console.error("[guns] page: no clouds:", error));
+  const clouds = help.ask("clouds", large, map).catch(error => console.error("[guns] page: no clouds:", error));
   await start({ module_or_path: module });
 
   Object.assign(canvas, fit());
-  const game = await Game.open(canvas, large, here.has("demo"), remembered.read(), f.floor, f["jet-light"], f["jet-far"], f["jet-light-color"], f["jet-light-planes"]);
+  const game = await Game.open(canvas, large, map, here.has("demo"), remembered.read(), f[`floor-${map}`], f["jet-light"], f["jet-far"], f["jet-light-color"], f["jet-light-planes"]);
   console.log(`[guns] page: the graphics card is ready after ${since()}`);
   const grown = await clouds;
   if (grown) game.clouds(...grown);
@@ -239,6 +260,12 @@ async function main() {
     if (settings) remembered.write(settings);
     const photograph = game.picture();
     if (photograph) keep(photograph);
+    const elsewhere = Object.keys(MAPS).find(name => MAPS[name] === game.elsewhere());
+    if (elsewhere) {
+      here.set("map", elsewhere);
+      location.search = here;
+      return;
+    }
     if (!shown) {
       shown = true;
       words.classList.add("gone");

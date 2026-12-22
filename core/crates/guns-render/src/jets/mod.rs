@@ -412,7 +412,7 @@ fn heat(jet: &JetFrame) -> f32 {
 fn glass(kind: JetKind) -> [f32; 4] {
     match kind {
         JetKind::F22 => [0.84, 0.82, 0.77, 0.05],
-        JetKind::Su27 | JetKind::Su35 => [0.80, 0.86, 0.84, 0.06],
+        _ => [0.80, 0.86, 0.84, 0.06],
     }
 }
 
@@ -423,6 +423,6 @@ fn glass(kind: JetKind) -> [f32; 4] {
 fn coat(kind: JetKind) -> [f32; 4] {
     match kind {
         JetKind::F22 => [0.06, 0.28, 0.55, 1.0],
-        JetKind::Su27 | JetKind::Su35 => [0.04, 0.36, 0.0, 0.0],
+        _ => [0.04, 0.36, 0.0, 0.0],
     }
 }

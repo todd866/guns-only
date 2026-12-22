@@ -90,15 +90,21 @@ impl Wing {
     pub fn order(&mut self, id: JetId, order: Order) {
         if let Some(f) = self.friends.iter_mut().find(|f| f.id == id) {
             f.orders = vec![order];
+            f.next = None;
             f.age = 0.0;
         }
     }
 
     /// The same for everybody with a number in this range.
     pub fn order_all(&mut self, ids: core::ops::Range<u32>, order: Order) {
+        self.order_ripple(ids, order, |_| 0.0);
+    }
+
+    /// The same, but each goes on with what he is doing until so many seconds from now, which depends on where
+    /// he is. A word that everybody hears at once is not obeyed at once: hands move, one after another.
+    pub fn order_ripple(&mut self, ids: core::ops::Range<u32>, order: Order, after: impl Fn(V3) -> f64) {
         for f in self.friends.iter_mut().filter(|f| ids.contains(&f.id.0)) {
-            f.orders = vec![order];
-            f.age = 0.0;
+            f.next = Some((after(f.spot().pos), order));
         }
     }
 

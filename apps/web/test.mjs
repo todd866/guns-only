@@ -1,8 +1,8 @@
 // Opens the built page in a real browser and watches it fly.
 //
-//   node test.mjs SITE OUT_FOLDER [desk|phone]
+//   node test.mjs SITE OUT_FOLDER [desk|phone] [MAP...]
 //
-// SITE is what build.sh made. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
+// SITE is what build.sh made, and each MAP a name from main.js; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
 // real graphics card. Sound is measured and never played.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -13,6 +13,7 @@ import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
 const [site, out] = process.argv.slice(2, 4).map(p => resolve(p));
 const only = process.argv[4];
+const maps = process.argv.length > 5 ? process.argv.slice(5) : ["canyon", "alaska"];
 await mkdir(out, { recursive: true });
 const TYPES = { ".html": "text/html", ".js": "text/javascript" };
 
@@ -97,7 +98,10 @@ try {
   await without.close();
 
   if (only !== "desk") await flyWithAThumb(browser, address, out, watch);
-  if (only !== "phone") await flyTheDemo();
+  if (only !== "phone") {
+    await flyTheDemo();
+    for (const map of maps) await flyOver(map);
+  }
 } finally {
   await browser.close();
   server.close();
@@ -143,4 +147,24 @@ async function flyTheDemo() {
   await page.screenshot({ path: join(out, "2-later.png") });
   well();
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all`);
+}
+
+/** Every country: first a draft of the land, soon, and later all of it. */
+async function flyOver(map) {
+  const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+  const { heard, well } = watch(page);
+  sent = 0;
+  await page.goto(`${address}/?demo&map=${map}`);
+  await heard("page: flying", 240);
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: join(out, `${map}-1-first.png`) });
+  await heard("the land has arrived", 600);
+  await page.screenshot({ path: join(out, `${map}-2-draft.png`) });
+  await heard("everything is here", 600);
+  const all = sent;
+  await page.waitForTimeout(6000);
+  await page.screenshot({ path: join(out, `${map}-3-later.png`) });
+  well();
+  console.log(`${(all / 1e6).toFixed(1)} MB sent in all for ${map}`);
+  await page.close();
 }

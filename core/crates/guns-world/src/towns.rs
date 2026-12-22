@@ -1,0 +1,223 @@
+//! What stands and lies in towns: buildings as boxes, paved lots, small airstrips. The file is made from
+//! OpenStreetMap; its layout is in assets/world/FORMAT.md.
+
+use core::ops::Range;
+use std::io::Read;
+
+use guns_core::math;
+
+use crate::{Ground, NEAR_HALF, PackError};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Build {
+    House = 0,
+    /// Shops, schools, flats: a flat roof.
+    Block = 1,
+    /// Works and warehouses.
+    Shed = 2,
+    Hangar = 3,
+    /// Eight floors or more.
+    Tower = 4,
+    Barn = 5,
+    Tank = 6,
+    Trailer = 7,
+    Mast = 8,
+    Glasshouse = 9,
+    /// Carries a power line.
+    Pylon = 10,
+    Silo = 11,
+}
+
+/// A box on the ground. A building with a crooked plan is several.
+#[derive(Clone, Copy, Debug)]
+pub struct Building {
+    /// Its middle, east and north.
+    pub at: [f32; 2],
+    /// Which way its long side runs, radians.
+    pub heading: f32,
+    pub length: f32,
+    pub width: f32,
+    /// To the top of the roof.
+    pub height: f32,
+    pub build: Build,
+}
+
+/// Triangles of paving, already cut where the ground bends.
+pub struct Lot {
+    /// For aircraft, or for cars.
+    pub apron: bool,
+    pub corners: Vec<[f64; 2]>,
+}
+
+impl Lot {
+    pub fn covers(&self, p: [f64; 2]) -> bool {
+        let Some(first) = self.corners.first() else { return false };
+        // None is larger than this.
+        if (first[0] - p[0]).abs().max((first[1] - p[1]).abs()) > 4_000.0 {
+            return false;
+        }
+        let turn = |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        self.corners.as_chunks::<3>().0.iter().any(|[a, b, c]| {
+            let sides = [turn(*a, *b), turn(*b, *c), turn(*c, *a)];
+            sides.iter().all(|s| *s <= 0.0) || sides.iter().all(|s| *s >= 0.0)
+        })
+    }
+}
+
+/// An airstrip too small to be in [`crate::Map::runways`].
+pub struct Airstrip {
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    pub width: f64,
+    pub gravel: bool,
+}
+
+#[derive(Default)]
+pub struct Towns {
+    /// By square, and within one those seen from farthest first.
+    pub buildings: Vec<Building>,
+    /// Which buildings stand in each square, south-west first, a row at a time.
+    pub squares: Vec<Range<usize>>,
+    pub lots: Vec<Lot>,
+    pub strips: Vec<Airstrip>,
+}
+
+/// Squares to a side of the map.
+pub const SQUARES: usize = 32;
+/// Metres to a side of a square.
+pub const SQUARE: f64 = 2.0 * NEAR_HALF / SQUARES as f64;
+const HEADER: usize = 36;
+
+struct Columns<'a>(&'a [u8]);
+
+impl<'a> Columns<'a> {
+    fn bytes(&mut self, count: usize) -> Result<&'a [u8], PackError> {
+        let (mine, rest) = self.0.split_at_checked(count).ok_or(PackError::Damaged)?;
+        self.0 = rest;
+        Ok(mine)
+    }
+    /// All the low bytes, then all the high ones.
+    fn halves(&mut self, count: usize) -> Result<Vec<u16>, PackError> {
+        let (low, high) = (self.bytes(count)?, self.bytes(count)?);
+        Ok(low.iter().zip(high).map(|(l, h)| u16::from_le_bytes([*l, *h])).collect())
+    }
+    fn words(&mut self, count: usize) -> Result<Vec<u32>, PackError> {
+        Ok(self.bytes(count * 4)?.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect())
+    }
+    /// Quarter metres.
+    fn metres(&mut self, count: usize) -> Result<Vec<f64>, PackError> {
+        Ok(self.words(count)?.into_iter().map(|w| w as i32 as f64 * 0.25).collect())
+    }
+}
+
+impl Towns {
+    pub fn read(bytes: &[u8]) -> Result<Towns, PackError> {
+        if bytes.len() < HEADER || &bytes[..8] != b"GOTOWNS1" || bytes[8] != 1 {
+            return Err(PackError::Foreign);
+        }
+        let word = |k: usize| u32::from_le_bytes([bytes[k], bytes[k + 1], bytes[k + 2], bytes[k + 3]]) as usize;
+        let (n, lots, corners, strips) = (word(12), word(16), word(20), word(24));
+        let mut body = Vec::new();
+        let mut packed = &bytes[HEADER..];
+        ruzstd::decoding::StreamingDecoder::new(&mut packed).ok().and_then(|mut d| d.read_to_end(&mut body).ok()).ok_or(PackError::Damaged)?;
+        let mut c = Columns(&body);
+        let mut towns = Towns::default();
+
+        let per = c.words(SQUARES * SQUARES)?;
+        let (east, north, heading, length, width) = (c.halves(n)?, c.halves(n)?, c.halves(n)?, c.halves(n)?, c.halves(n)?);
+        let (height, build) = (c.bytes(n)?, c.bytes(n)?);
+        let mut first = 0;
+        for (k, count) in per.iter().enumerate() {
+            let end = first + *count as usize;
+            if end > n {
+                return Err(PackError::Damaged);
+            }
+            let corner = [k % SQUARES, k / SQUARES].map(|v| v as f64 * SQUARE - NEAR_HALF);
+            for i in first..end {
+                let place = |v: u16, corner: f64| (corner + v as f64 / 16.0) as f32;
+                towns.buildings.push(Building {
+                    at: [place(east[i], corner[0]), place(north[i], corner[1])],
+                    heading: heading[i] as f32 / 65536.0 * core::f32::consts::PI,
+                    length: length[i] as f32 * 0.25,
+                    width: width[i] as f32 * 0.25,
+                    height: height[i] as f32 * 0.5,
+                    build: build_of(build[i])?,
+                });
+            }
+            towns.squares.push(first..end);
+            first = end;
+        }
+
+        let (kind, count) = (c.bytes(lots)?, c.bytes(lots * 2)?.as_chunks::<2>().0);
+        let (east, north) = (c.metres(lots)?, c.metres(lots)?);
+        let (across, up) = (c.halves(corners)?, c.halves(corners)?);
+        let mut next = 0;
+        for i in 0..lots {
+            let end = next + 3 * u16::from_le_bytes(count[i]) as usize;
+            if end > corners {
+                return Err(PackError::Damaged);
+            }
+            let place = |v: u16, from: f64| from + v as i16 as f64 * 0.25;
+            towns.lots.push(Lot { apron: kind[i] == 1, corners: (next..end).map(|k| [place(across[k], east[i]), place(up[k], north[i])]).collect() });
+            next = end;
+        }
+
+        let ends = [c.metres(strips)?, c.metres(strips)?, c.metres(strips)?, c.metres(strips)?];
+        let (width, gravel) = (c.bytes(strips)?, c.bytes(strips)?);
+        towns.strips = (0..strips)
+            .map(|i| Airstrip { from: [ends[0][i], ends[1][i]], to: [ends[2][i], ends[3][i]], width: width[i] as f64 * 0.5, gravel: gravel[i] == 1 })
+            .collect();
+        Ok(towns)
+    }
+
+    /// Every building whose middle is within `reach` metres of a place, east and north.
+    pub fn near(&self, at: [f64; 2], reach: f64) -> impl Iterator<Item = &Building> {
+        let n = |v: f64| ((v + NEAR_HALF) / SQUARE).clamp(0.0, SQUARES as f64 - 1.0) as usize;
+        let columns = n(at[0] - reach)..=n(at[0] + reach);
+        (n(at[1] - reach)..=n(at[1] + reach))
+            .flat_map(move |j| columns.clone().map(move |i| j * SQUARES + i))
+            .filter_map(|k| self.squares.get(k))
+            .flat_map(|s| &self.buildings[s.clone()])
+            .filter(move |b| (b.at[0] as f64 - at[0]).abs().max((b.at[1] as f64 - at[1]).abs()) <= reach)
+    }
+
+    /// Height above sea level of the highest roof over a place, if there is one.
+    pub fn roof(&self, at: [f64; 2], ground: &Ground) -> Option<f64> {
+        self.near(at, 220.0).filter(|b| b.covers(at, 0.0)).map(|b| ground.height(b.at[0] as f64, b.at[1] as f64) + b.height as f64).reduce(f64::max)
+    }
+}
+
+impl Building {
+    /// Whether a place is inside it, or within `margin` metres of its walls.
+    pub fn covers(&self, at: [f64; 2], margin: f64) -> bool {
+        let (s, c) = math::sin_cos(self.heading as f64);
+        let (x, y) = (at[0] - self.at[0] as f64, at[1] - self.at[1] as f64);
+        (x * s + y * c).abs() <= self.length as f64 * 0.5 + margin && (x * c - y * s).abs() <= self.width as f64 * 0.5 + margin
+    }
+}
+
+fn build_of(b: u8) -> Result<Build, PackError> {
+    use Build::*;
+    [House, Block, Shed, Hangar, Tower, Barn, Tank, Trailer, Mast, Glasshouse, Pylon, Silo].get(b as usize).copied().ok_or(PackError::Damaged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_city_stands_where_it_should() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/alaska.gwt")).unwrap();
+        let towns = Towns::read(&bytes).unwrap();
+        assert_eq!(towns.squares.last().unwrap().end, towns.buildings.len());
+        let count = |at, reach| towns.near(at, reach).count();
+        // Downtown, a suburb of Wasilla, and the middle of a glacier.
+        assert!(count([-39_500.0, -10_200.0], 1000.0) > 500 && count([-15_400.0, 30_300.0], 1000.0) > 100 && count([40_000.0, 9_000.0], 3000.0) == 0);
+        assert!(towns.near([-39_500.0, -10_200.0], 1000.0).any(|b| b.height > 70.0));
+        let b = towns.buildings.iter().find(|b| b.build == Build::Hangar).unwrap();
+        assert!(b.covers(b.at.map(|v| v as f64), 0.0) && !b.covers([b.at[0] as f64 + 400.0, b.at[1] as f64], 0.0));
+        assert!(towns.lots.iter().all(|l| l.corners.len() % 3 == 0) && towns.strips.len() > 80);
+        assert_eq!(Towns::read(b"nonsense").err(), Some(PackError::Foreign));
+    }
+}

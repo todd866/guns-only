@@ -14,6 +14,8 @@ struct Land {
   // x: one over the greatest distance at which trees are drawn. y and z: where the full model and the
   // simple one have given way to the next. w: how many points of `wash` there are.
   trees: vec4f,
+  // x: metres in one step of a height.
+  look: vec4f,
   // The line under a jet that has just gone over very low, newest first: east and north from the eye,
   // seconds since, and strength.
   wash: array<vec4f, 8>,
@@ -36,8 +38,6 @@ struct Land {
 @group(1) @binding(10) var tops: texture_2d<f32>;
 // Around the eye: shade of trees and houses, worn earth, mown grass.
 @group(1) @binding(11) var paint: texture_2d<f32>;
-
-const HEIGHT_STEP = 0.05;
 
 fn undone(c: vec2f) -> vec2f {
   let v = c * 2.0 - 1.0;

@@ -1,7 +1,8 @@
 //! The missions, as data. A new one is an entry here and some words in words.txt; places, runways and
 //! aircraft belong to the mission and never to the code that flies it.
 
-use guns_render::TimeOfDay;
+use guns_core::JetKind;
+use guns_render::guns_world::{Map, maps};
 use guns_render::land::Visitor;
 
 /// What flies it. Others come with their own flight models.
@@ -62,10 +63,56 @@ pub struct Spotter {
 /// Scores for bronze, silver, gold and the hard one above it.
 pub type Medals = [f64; 4];
 
+/// Some of the others who are going, who wait in one turn together, to the right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Group {
+    pub kind: JetKind,
+    pub many: u32,
+    /// Where the first of them is to be when the time comes, from the place itself: to the right of the way
+    /// everybody goes, higher than the player, and further on. Metres.
+    pub right: f64,
+    pub high: f64,
+    pub ahead: f64,
+    /// Bank of the turn, degrees, and speed over the ground, m/s.
+    pub bank: f64,
+    pub speed: f64,
+    /// High enough to leave a trail.
+    pub trail: bool,
+}
+
+/// A place to be over at a second, with everybody else.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rendezvous {
+    /// What the place is called on the glass.
+    pub name: &'static str,
+    pub over: Place,
+    /// The time, in seconds after midnight, and how long before it the player begins.
+    pub due: f64,
+    pub wait: f64,
+    /// Seconds that the player's watch is ahead of everybody else's. Behind when less than nothing.
+    pub watch_error: f64,
+    /// Height the player is kept at, metres above the sea.
+    pub height: f64,
+    /// Compass headings in degrees: the player's way in, and the way everybody goes.
+    pub way_in: f64,
+    pub heading: f64,
+    pub others: &'static [Group],
+}
+
 /// What there is to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Task {
     Photographs(Spotter),
+    Push(Rendezvous),
+}
+
+impl Task {
+    pub fn spotter(&self) -> Option<&Spotter> {
+        if let Task::Photographs(s) = self { Some(s) } else { None }
+    }
+    pub fn meeting(&self) -> Option<&Rendezvous> {
+        if let Task::Push(m) = self { Some(m) } else { None }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -75,8 +122,7 @@ pub struct Mission {
     pub title: &'static str,
     pub craft: Craft,
     /// The map it happens on.
-    pub map: &'static str,
-    pub sky: TimeOfDay,
+    pub map: &'static Map,
     pub start: Start,
     pub task: Task,
     /// For a controller or keys, and for the remote, which has its own.
@@ -97,18 +143,62 @@ const fn clearing(east: f64, north: f64, room: f64) -> Visitor {
 /// On the lip of the meadow, where the valley bends round the hill. The evening sun is behind it.
 const DOT: Place = [-39_428.0, -22_322.0];
 
-pub const MISSIONS: [Mission; 1] = [Mission {
+/// Four fighters, as they mostly come.
+const fn four(right: f64, high: f64, ahead: f64, bank: f64, speed: f64) -> Group {
+    Group { kind: JetKind::F22, many: 4, right, high, ahead, bank, speed, trail: false }
+}
+const fn trailing(right: f64, high: f64, ahead: f64, bank: f64, speed: f64) -> Group {
+    Group { trail: true, ..four(right, high, ahead, bank, speed) }
+}
+const fn heavy(kind: JetKind, many: u32, right: f64, high: f64, ahead: f64, speed: f64) -> Group {
+    Group { kind, many, right, high, ahead, bank: 24.0, speed, trail: false }
+}
+
+/// Eighty-six, who with the player and the three beside him are ninety. Each group has a block of height to
+/// itself wherever its turn crosses another's. The first two are quicker than the rest and a little behind,
+/// so that as everybody goes they come past overhead.
+const EVERYONE: [Group; 24] = [
+    four(120.0, 100.0, -330.0, 43.0, 236.0),
+    four(-190.0, 130.0, -470.0, 43.0, 240.0),
+    four(330.0, 110.0, 330.0, 40.0, 211.0),
+    four(-300.0, 170.0, 420.0, 41.0, 212.0),
+    four(170.0, 230.0, 640.0, 42.0, 214.0),
+    four(-620.0, -110.0, 760.0, 40.0, 211.0),
+    four(820.0, 140.0, 1_050.0, 43.0, 215.0),
+    four(-140.0, -210.0, 1_250.0, 39.0, 210.0),
+    four(1_350.0, -90.0, 1_600.0, 41.0, 213.0),
+    four(-1_250.0, 280.0, 1_500.0, 42.0, 214.0),
+    four(120.0, 400.0, 1_900.0, 44.0, 216.0),
+    four(-900.0, -250.0, 2_300.0, 40.0, 211.0),
+    four(2_200.0, 300.0, 2_500.0, 42.0, 213.0),
+    four(-2_400.0, 120.0, 2_800.0, 41.0, 212.0),
+    trailing(600.0, 2_500.0, 1_800.0, 36.0, 238.0),
+    trailing(-900.0, 2_750.0, 2_900.0, 38.0, 240.0),
+    trailing(2_600.0, 3_000.0, 3_600.0, 35.0, 239.0),
+    trailing(-3_000.0, 3_250.0, 4_700.0, 37.0, 241.0),
+    trailing(700.0, 3_500.0, 6_200.0, 36.0, 240.0),
+    trailing(-5_200.0, 2_600.0, 6_800.0, 38.0, 239.0),
+    heavy(JetKind::Tanker, 2, 900.0, 560.0, 2_100.0, 206.0),
+    heavy(JetKind::Airlifter, 2, 380.0, -520.0, 1_500.0, 196.0),
+    heavy(JetKind::Airlifter, 1, -1_300.0, -640.0, 2_300.0, 198.0),
+    heavy(JetKind::Radar, 1, 1_900.0, 900.0, 3_300.0, 205.0),
+];
+
+/// The lake where two valleys part, up in the mountains north of the head of the inlet.
+const LAKE: Place = [-30_184.0, 51_597.0];
+
+pub const MISSIONS: [Mission; 2] = [Mission {
     id: "topside",
     title: "TOPSIDE",
     craft: Craft::Raptor,
-    map: "west",
-    sky: TimeOfDay::Evening,
+    map: &maps::CANYON,
     start: Start { at: [-43_251.0, -18_232.0], height: 868.0, heading: 126.0, knots: 420.0, damp: 1.0 },
     task: Task::Photographs(Spotter { at: DOT, eye: 1.25, other: [-39_404.0, -22_292.0], asks: &[Ask::Top, Ask::Burner, Ask::Look] }),
     // From scripted players (tests/topside.rs). With keys or a controller somebody who has just sat down
     // scores about 68, one who has done it before 71, one who knows what makes a photograph 87, and a
-    // faultless one 98. The ring does more of the flying, so with the remote it is 89, 90 and 100.
-    medals: [[48.0, 64.0, 80.0, 92.0], [48.0, 72.0, 88.0, 97.0]],
+    // faultless one 98. The ring does more of the flying, so with the remote it is 89, 90 and 100, and its
+    // gold is for doing in every pass what was asked in only one.
+    medals: [[48.0, 64.0, 80.0, 92.0], [60.0, 82.0, 95.0, 99.0]],
     company: &[
         Visitor { name: "spotter", at: DOT, heading: 1.15, room: 16.0 },
         sheep(-39_404.0, -22_292.0, 3.7),
@@ -124,8 +214,32 @@ pub const MISSIONS: [Mission; 1] = [Mission {
         clearing(-39_390.0, -22_140.0, 90.0),
         clearing(-39_260.0, -22_400.0, 90.0),
     ],
+}, Mission {
+    id: "push",
+    title: "THE PUSH",
+    craft: Craft::Raptor,
+    map: &maps::ALASKA,
+    start: Start { at: [-20_450.0, 21_638.0], height: 6_100.0, heading: 342.0, knots: 300.0, damp: 0.6 },
+    task: Task::Push(Rendezvous {
+        name: "THE LAKE",
+        over: LAKE,
+        due: 11.0 * 3_600.0,
+        wait: 210.0,
+        watch_error: 0.0,
+        height: 6_100.0,
+        way_in: 342.0,
+        heading: 350.0,
+        others: &EVERYONE,
+    }),
+    medals: [[40.0, 60.0, 80.0, 97.0]; 2],
+    company: &[],
 }];
 
 pub fn find(id: &str) -> Option<&'static Mission> {
     MISSIONS.iter().find(|m| m.id == id)
+}
+
+/// What to fly first over this map.
+pub fn first(map: &Map) -> &'static Mission {
+    MISSIONS.iter().find(|m| m.map == map).unwrap_or(&MISSIONS[0])
 }
