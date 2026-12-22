@@ -510,14 +510,14 @@ fn pause(o: &mut Overlay, s: &Shown) {
     // Closer together when there are more than fit at the usual distance on a television.
     let row = (760.0 / count as f32).min(66.0);
     let top = if count > 10 { 250.0 } else { 320.0 };
-    backdrop(o, centre, top - 70.0, 620.0, row * count as f32 + 90.0);
+    backdrop(o, centre, top - 70.0, 700.0, row * count as f32 + 90.0);
     for (i, choice) in s.menu.choices().iter().enumerate() {
         let words = words::choice(*choice, s);
         let (y, lit) = (top + 30.0 + i as f32 * row, i == s.menu.item);
         if lit {
-            o.line([centre - 270.0, y - 24.0], [centre - 270.0, y + 2.0], 5.0, GREEN);
+            o.line([centre - 310.0, y - 24.0], [centre - 310.0, y + 2.0], 5.0, GREEN);
         }
-        o.text(&words, [centre - 240.0, y], Align::Left, 26.0, if lit { WHITE } else { QUIET });
+        o.text(&words, [centre - 280.0, y], Align::Left, 26.0, if lit { WHITE } else { QUIET });
     }
 }
 

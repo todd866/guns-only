@@ -1,10 +1,13 @@
 //! The helicopter, its ship and its missions.
 //!
-//! `guns helo time [detail] [scale]` says how long pictures take on this machine. A Mac's graphics card has not
-//! timed these yet: run it there with detail 1 and scale 1.00, 0.77 and 0.60, and 0 and 0.50 for the TV.
+//! `guns helo time [ASSETS] [SETTING]` says how long pictures take on this machine, at the settings of `guns time`.
+//!
+//! `guns helo app DIRECTORY [WIDTHxHEIGHT] [detail]` goes through the game itself: the menu, the wait and the start of
+//! every trip.
 //!
 //! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws one of the named pictures, or `all`. Models come
-//! from core/assets, or from the workshop when the variable HELO_MODELS names it.
+//! from core/assets, or from the workshop when the variable HELO_MODELS names it. HELO_BAKED names a folder of
+//! textures from `guns bake`, to be used instead.
 
 use crate::jets::{load_aircraft, models, read};
 use crate::land::{assets, load_land};
@@ -13,12 +16,14 @@ use guns_app::helo::{HeloFlight, Sortie};
 use guns_app::helo_guest::Guest;
 use guns_app::helo_view::{HeloChase, Seen as Written, cockpit, write};
 use guns_core::frame::{Rotors, Surfaces};
+use guns_app::{App, HeloAssets};
+use guns_core::{Device, DeviceInput, button};
 use guns_core::{Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, units::deg, v3};
 use guns_render::jets::CockpitFiles;
 use guns_render::overlay::Overlay;
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 use guns_flight::helo::jobs::Stage as Job;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Pictures of the aircraft alone against the sky.
 const STUDIO: [&str; 12] = ["seat", "seat-left", "seat-down", "seat-right", "quarter", "side", "right", "behind", "above", "below", "nose", "parked"];
@@ -27,16 +32,16 @@ pub fn folder() -> PathBuf {
     std::env::var_os("HELO_MODELS").map_or_else(models, PathBuf::from)
 }
 
-pub fn load(stage: &mut Stage) {
-    let dir = folder();
+pub fn load(stage: &mut Stage, dir: &Path) {
+    let baked = std::env::var_os("HELO_BAKED").map(PathBuf::from);
     let paint = [(Livery::Army, "heron_army_color.webp".into()), (Livery::Navy, "heron_navy_color.webp".into())];
-    load_aircraft(stage, JetKind::Heron, "heron", |file| read(&dir, None, "heron", file), &paint).unwrap_or_else(|e| {
+    load_aircraft(stage, JetKind::Heron, "heron", |file| read(dir, baked.as_deref(), "heron", file), &paint).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1);
     });
-    let ship = |file: &str| read(&dir, None, "ship", file).or_else(|_| read(&crate::jets::workshop(), None, "ship", file));
+    let ship = |file: &str| read(dir, baked.as_deref(), "ship", file).or_else(|_| read(&crate::jets::workshop(), None, "ship", file));
     load_aircraft(stage, JetKind::Ship, "ship", ship, &[(Livery::Navy, "ship_color.webp".into())]).unwrap_or_else(|e| eprintln!("drawing without the ship: {e}"));
-    let part = |name: &str| read(&dir, None, "heron", name).unwrap_or_else(|e| panic!("{e}"));
+    let part = |name: &str| read(dir, baked.as_deref(), "heron", name).unwrap_or_else(|e| panic!("{e}"));
     let (model, color, detail) = (part("heron_cockpit.glb"), part("heron_cockpit_color.webp"), part("heron_cockpit_detail.webp"));
     stage.load_cockpit_of(JetKind::Heron, &CockpitFiles { model: &model, color: &color, detail: &detail }).expect("the helicopter's cockpit");
 }
@@ -50,6 +55,9 @@ fn heron(pos: V3, att: Quat, livery: Livery, rotors: Rotors) -> JetFrame {
 }
 
 pub fn run(args: &[String]) {
+    if args.first().is_some_and(|a| a == "app") {
+        return app(&args[1..]);
+    }
     if args.first().is_some_and(|a| a == "time") {
         return time(&args[1..]);
     }
@@ -69,7 +77,7 @@ pub fn run(args: &[String]) {
         std::process::exit(2);
     }
     let mut stage = Stage::open(size, quality);
-    load(&mut stage);
+    load(&mut stage, &folder());
     for name in names {
         studio(&mut stage, name, dir);
         println!("{dir}/{name}.png");
@@ -148,7 +156,7 @@ impl Film {
     fn shoot(&self, dir: &str, size: (u32, u32), quality: Quality) {
         let sortie = (self.sortie)();
         let mut stage = Stage::open(size, quality);
-        load(&mut stage);
+        load(&mut stage, &folder());
         let time_of_day = guns_render::TimeOfDay::Evening;
         load_land(&mut stage, &assets());
         stage.clouds(&time_of_day.weather(1));
@@ -207,58 +215,117 @@ impl Film {
     }
 }
 
-/// Milliseconds from one finished picture to the next, over the last five seconds of each flight.
+/// The helicopter as a player meets it: chosen in the menu, waited for, and flown a little from both seats.
+fn app(args: &[String]) {
+    let (mut stage, mut app, size, folder) = crate::fly::begin(args, false);
+    let files = HeloAssets::read(&assets()).and_then(HeloAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+    let mut time = 0.0;
+    let mut frames = |stage: &mut Stage, app: &mut App, n: u32, input: DeviceInput| {
+        for i in 0..n {
+            time += 1.0 / 60.0;
+            app.advance(time, &DeviceInput { device: Device::Pad as u32, pads: 1, ..input });
+            stage.cut(app);
+            // The sky, the clouds and the eye need a few pictures to settle.
+            if n >= 30 && i + 8 >= n {
+                stage.show_life(app);
+                stage.draw(&app.scene());
+            }
+        }
+    };
+    let press = |b: u32| DeviceInput { pressed: b, buttons: b, ..Default::default() };
+    let none = DeviceInput::default();
+    frames(&mut stage, &mut app, 5, none);
+    for (trip, name) in ["clearing", "ship", "rescue", "free"].iter().enumerate() {
+        for b in [button::MENU, button::DOWN, button::DOWN, button::DOWN, button::A] {
+            frames(&mut stage, &mut app, 1, press(b));
+            // Two presses of the menu button within a quarter of a second count as one.
+            frames(&mut stage, &mut app, 8, none);
+        }
+        if trip == 0 {
+            crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-1-menu.png"));
+        }
+        frames(&mut stage, &mut app, 1, press(button::MENU));
+        if trip == 0 {
+            frames(&mut stage, &mut app, 2, none);
+            crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-2-wait.png"));
+            stage.bring_helicopter(&mut app, &files);
+        }
+        frames(&mut stage, &mut app, 30, none);
+        crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-{name}-begins.png"));
+        frames(&mut stage, &mut app, 1, press(button::R3));
+        let on = if *name == "free" { DeviceInput { triggers: [0.0, 0.8], ..none } } else { DeviceInput { left: [0.0, 0.5], ..none } };
+        frames(&mut stage, &mut app, 300, on);
+        crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-{name}-other-seat.png"));
+        frames(&mut stage, &mut app, 1, press(button::R3));
+    }
+    frames(&mut stage, &mut app, 1, press(button::MENU));
+    frames(&mut stage, &mut app, 30, none);
+    crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-3-paused.png"));
+}
+
+/// The settings that `guns time` uses: the Mac's at three scales, the Apple TV's, and half of 4K each way.
+const SETTINGS: [(&str, (u32, u32), Quality); 5] = [
+    ("mac-1.00", (2560, 1664), Quality::MAC),
+    ("mac-0.77", (2560, 1664), Quality { scale: 0.77, ..Quality::MAC }),
+    ("mac-0.60", (2560, 1664), Quality { scale: 0.60, ..Quality::MAC }),
+    ("tv", (3840, 2160), Quality::TV),
+    ("tv-0.50", (3840, 2160), Quality { scale: 0.50, ..Quality::TV }),
+];
+
+/// Milliseconds from one finished picture to the next, over the last five seconds of each flight: where it lands, or
+/// has someone on the hook, which is the most there is to draw. The same measure as "frame to frame" in `guns time`.
 fn time(args: &[String]) {
-    let detail = args.first().map_or(1, |d| d.parse().expect("detail 0 or 1"));
-    let scale = args.get(1).map_or(1.0, |s| s.parse().expect("a scale"));
-    let (size, quality) = if detail == 0 { ((3840, 2160), Quality::TV) } else { ((2560, 1664), Quality::MAC) };
-    let mut stage = Stage::open(size, Quality { scale, ..quality });
-    load(&mut stage);
-    load_land(&mut stage, &assets());
-    let time_of_day = guns_render::TimeOfDay::Evening;
-    stage.clouds(&time_of_day.weather(1));
-    let ground = stage.land().ground().expect("the land").clone();
-    println!("{:16} {:>7} {:>7} {:>7}", "flight", "middle", "95th", "worst");
-    for film in &FILMS {
-        let sortie = (film.sortie)();
-        let mut flight = HeloFlight::new(sortie, &ground);
-        let (mut guest, mut chase) = (Guest::default(), HeloChase::default());
-        let mut frames = std::collections::VecDeque::new();
-        let sea = sortie.ship.map(|s| s.from.y);
-        for i in 0..100 * 120 {
-            let ask = guest.ask(&flight, &ground);
-            flight.step(&ask, &ground);
-            if i % 2 == 0 {
-                let frame = flight.frame(&ground);
-                chase.follow(&frame.player, 1.0 / 60.0);
-                let camera = match film.from {
-                    Seen::Chase => (chase.camera(&frame.player, Default::default(), &|p| sea.unwrap_or_else(|| ground.height(p.x, p.z))), Seat::Outside),
-                    Seen::Cockpit => cockpit(&frame.player, Default::default()),
-                };
-                frames.push_back((frame, camera));
-                if frames.len() > 340 {
-                    frames.pop_front();
+    let place = args.first().map_or_else(assets, PathBuf::from);
+    println!("{:9} {:16} {:>7} {:>7} {:>7} {:>7}", "setting", "flight", "middle", "95th", "99th", "worst");
+    for (setting, size, quality) in SETTINGS.into_iter().filter(|s| args.get(1).is_none_or(|w| s.0.contains(w.as_str()))) {
+        let mut stage = Stage::open(size, quality);
+        crate::jets::load_ours(&mut stage, &place.join("models"), None).unwrap_or_else(|e| panic!("{e}"));
+        load(&mut stage, &place.join("models"));
+        load_land(&mut stage, &place);
+        let time_of_day = guns_render::TimeOfDay::Evening;
+        stage.clouds(&time_of_day.weather(1));
+        let ground = stage.land().ground().expect("the land").clone();
+        for film in &FILMS {
+            let sortie = (film.sortie)();
+            let mut flight = HeloFlight::new(sortie, &ground);
+            let (mut guest, mut chase) = (Guest::default(), HeloChase::default());
+            let mut frames = std::collections::VecDeque::new();
+            let sea = sortie.ship.map(|s| s.from.y);
+            for i in 0..100 * 120 {
+                let ask = guest.ask(&flight, &ground);
+                flight.step(&ask, &ground);
+                if i % 2 == 0 {
+                    let frame = flight.frame(&ground);
+                    chase.follow(&frame.player, 1.0 / 60.0);
+                    let camera = match film.from {
+                        Seen::Chase => (chase.camera(&frame.player, Default::default(), &|p| sea.unwrap_or_else(|| ground.height(p.x, p.z))), Seat::Outside),
+                        Seen::Cockpit => cockpit(&frame.player, Default::default()),
+                    };
+                    frames.push_back((frame, camera));
+                    if frames.len() > 340 {
+                        frames.pop_front();
+                    }
+                }
+                if flight.stage() == Job::Done || flight.crashed.is_some() {
+                    break;
                 }
             }
-            if flight.stage() == Job::Done || flight.crashed.is_some() {
-                break;
+            stage.sea(sea);
+            stage.land().receive(&sortie.visitors()).expect("visitors");
+            let (mut waiting, mut done) = (None, Vec::new());
+            for (i, (frame, (camera, seat))) in frames.iter().enumerate() {
+                stage.start(&Scene { camera: *camera, seat: *seat, light: time_of_day.light(), weather: time_of_day.weather(1), time: i as f64 / 60.0, exposure: 1.0, frame });
+                let mark = stage.mark();
+                if let Some(before) = waiting.replace(mark) {
+                    stage.wait(before);
+                    done.push(std::time::Instant::now());
+                }
             }
+            stage.wait_all();
+            let mut ms: Vec<f64> = done.windows(2).skip(40).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).collect();
+            ms.sort_by(f64::total_cmp);
+            let at = |share: f64| ms.get(((ms.len().max(1) - 1) as f64 * share) as usize).copied().unwrap_or(f64::NAN);
+            println!("{setting:9} {:16} {:7.2} {:7.2} {:7.2} {:7.2}", film.name, at(0.5), at(0.95), at(0.99), at(1.0));
         }
-        stage.sea(sea);
-        stage.land().receive(&sortie.visitors()).expect("visitors");
-        let (mut waiting, mut done) = (None, Vec::new());
-        for (i, (frame, (camera, seat))) in frames.iter().enumerate() {
-            stage.start(&Scene { camera: *camera, seat: *seat, light: time_of_day.light(), weather: time_of_day.weather(1), time: i as f64 / 60.0, exposure: 1.0, frame });
-            let mark = stage.mark();
-            if let Some(before) = waiting.replace(mark) {
-                stage.wait(before);
-                done.push(std::time::Instant::now());
-            }
-        }
-        stage.wait_all();
-        let mut ms: Vec<f64> = done.windows(2).skip(40).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).collect();
-        ms.sort_by(f64::total_cmp);
-        let at = |share: f64| ms.get(((ms.len().max(1) - 1) as f64 * share) as usize).copied().unwrap_or(f64::NAN);
-        println!("{:16} {:7.2} {:7.2} {:7.2}", film.name, at(0.5), at(0.95), at(1.0));
     }
 }

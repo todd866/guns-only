@@ -137,25 +137,25 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await until("a tap is the menu", s => s.where === MENU);
   assert(await faster.isHidden(), "the buttons go away with the flight");
   await picture("phone-4-menu");
-  // The second column begins with the controls.
+  // The menu has twelve lines: resume first, the helicopter fourth, the view sixth and the controls ninth.
   const line = (i, count, [across, tall], e, columns) => {
     const down = Math.ceil(count / columns), middle = (tall + e.top - e.bottom) / 2;
     const step = Math.min(56, (tall - e.top - e.bottom - 28) / down);
     return [columns === 1 ? across / 2 : across / 2 + (i < down ? -160 : 160), middle + (i % down - down / 2 + 0.5) * step];
   };
-  await tap(...line(4, 8, [844, 390], EDGES.get(LANDSCAPE), 2));
+  await tap(...line(8, 12, [844, 390], EDGES.get(LANDSCAPE), 2));
   await page.waitForTimeout(1000);
   await picture("phone-5-controls");
   await tap(400, 200);
   await page.waitForTimeout(500);
   assert.equal((await state()).where, MENU, "a tap puts the card away and not the menu");
-  await tap(...line(0, 8, [844, 390], EDGES.get(LANDSCAPE), 2));
+  await tap(...line(0, 12, [844, 390], EDGES.get(LANDSCAPE), 2));
   await until("resume", s => s.where === AIR);
 
   // Going back pauses. It does not leave.
   await page.goBack();
   await until("back is the menu", s => s.where === MENU);
-  await tap(...line(0, 8, [844, 390], EDGES.get(LANDSCAPE), 2));
+  await tap(...line(0, 12, [844, 390], EDGES.get(LANDSCAPE), 2));
   await until("resume again", s => s.where === AIR);
 
   // A call, a lock or another tab.
@@ -174,7 +174,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await turn(PORTRAIT);
   await page.waitForTimeout(1500);
   await picture("phone-6-upright-menu");
-  await tap(...line(0, 8, [390, 844], EDGES.get(PORTRAIT), 1));
+  await tap(...line(0, 12, [390, 844], EDGES.get(PORTRAIT), 1));
   await until("resume upright", s => s.where === AIR);
   await until("and nobody is leaning on it", s => Math.abs(s.bank) < 2);
   await fingers("touchStart", [200, 600]);
@@ -199,11 +199,37 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await lift();
   await tap(400, 200);
   await until("the menu again", s => s.where === MENU);
-  await tap(...line(3, 8, [844, 390], EDGES.get(LANDSCAPE), 2));
-  await tap(...line(0, 8, [844, 390], EDGES.get(LANDSCAPE), 2));
+  await tap(...line(5, 12, [844, 390], EDGES.get(LANDSCAPE), 2));
+  await tap(...line(0, 12, [844, 390], EDGES.get(LANDSCAPE), 2));
   await until("resume in the cockpit", s => s.where === AIR);
   await page.waitForTimeout(3000);
   await picture("phone-10-cockpit");
+
+  // The helicopter, whose files come only now. Its buttons go up and down.
+  await tap(400, 200);
+  await until("the menu once more", s => s.where === MENU);
+  await tap(...line(3, 12, [844, 390], EDGES.get(LANDSCAPE), 2));
+  await page.waitForTimeout(500);
+  await picture("phone-11-helicopter-menu");
+  await tap(...line(0, 12, [844, 390], EDGES.get(LANDSCAPE), 2));
+  await page.waitForTimeout(500);
+  await picture("phone-12-helicopter-wait");
+  assert.equal((await state()).where, MENU, "it waits for the files");
+  await heard("the helicopter is here", 300);
+  await until("in the helicopter", s => s.where === AIR && s.knots < 120, 300);
+  const up = page.getByRole("button", { name: "Up", exact: true });
+  await up.waitFor({ timeout: 60_000 });
+  await picture("phone-13-helicopter");
+  const at = await up.boundingBox();
+  await fingers("touchStart", [at.x + 24, at.y + 24]);
+  await until("held, it climbs", s => s.climb > 5);
+  await lift();
+  await fingers("touchStart", [200, 250]);
+  await fingers("touchMove", [200, 190]);
+  await until("a slide up goes ahead", s => s.knots > 30);
+  await lift();
+  await until("letting go stops it", s => s.knots < 8, 400);
+  await picture("phone-14-helicopter-stopped");
   well();
 
   const { graphics, most, program } = await page.evaluate(() => ({ ...window.held, program: window.held.program?.buffer.byteLength ?? 0 }));

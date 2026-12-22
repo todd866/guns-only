@@ -106,6 +106,21 @@ impl Stage {
         &mut self.renderer.land
     }
 
+    /// What [`guns_app::Screen`] does when the player has chosen the helicopter.
+    pub fn bring_helicopter(&mut self, app: &mut guns_app::App, files: &guns_app::HeloAssets) {
+        files.load(&mut self.renderer).unwrap_or_else(|e| panic!("{e}"));
+        app.helicopter_arrives(true);
+        app.set_the_scene(&mut self.renderer);
+    }
+
+    /// And at each cut.
+    pub fn cut(&mut self, app: &mut guns_app::App) {
+        if app.take_cut() {
+            app.set_the_scene(&mut self.renderer);
+            self.renderer.cut();
+        }
+    }
+
     /// Put what lives in view of the game's camera into the next picture.
     pub fn show_life(&mut self, app: &mut guns_app::App) {
         app.show_life(self.size, &mut self.renderer);

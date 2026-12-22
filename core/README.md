@@ -72,8 +72,14 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `guns_flight::helo` works the rotor out from its blades. `Helo` takes stick positions; `Hands` and `Spot` are the
   help, and move the same sticks. `data.rs` names the sources and marks what is a surrogate.
 - `cargo test -p guns-flight --test helo -- --nocapture figures` prints it beside published figures.
-- `guns_app::craft::Craft` holds either aircraft. `guns_app::helo` has the sorties: a clearing, a ship, a winch.
-- `HeloAssets` loads its models. Over the sea, set `renderer.sea.level` to `Craft::sea()`; the land is then not drawn.
+- `guns_app::helo` has the sorties: a clearing, a ship, a winch. One `Sortie` value says everything about a flight, so a
+  mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Trip` is what its menu offers.
+- Its files are fetched only when it is chosen: `Screen` reads them from the assets folder, and a web page is told by a
+  bit from `Game::frame`. Meanwhile the last flight stands still and the game says that it is getting it ready.
+- `App::set_the_scene` gives the renderer what differs from place to place at each cut. Over the sea the land is not drawn.
+- Lakes and rivers are water to it, from the map's own cover: it floats for `FLOATS` seconds, then fills.
+- `core/assets/models/pack.py` makes the small files from the workshop's. `guns helo app DIRECTORY` draws it through the
+  game: the menu, the wait and each trip.
 - `guns helo all DIRECTORY` draws it, `guns helo clearing DIRECTORY` flies a sortie and keeps pictures, and
   `guns helo time` times them.
 - The ship's blocks are written twice: `helo/deck.rs` to stand on, and the model's `build.py` to look at.

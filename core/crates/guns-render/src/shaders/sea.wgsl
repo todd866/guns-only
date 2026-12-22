@@ -41,7 +41,7 @@ const WAVES = array<vec3f, 9>(
 
 // A number for each square of a grid, 0..1. Whole-number arithmetic: far out, sines lose their digits.
 fn cell(c: vec2i) -> f32 {
-  var h = u32(c.x) * 0x9E3779B1u ^ u32(c.y) * 0x85EBCA77u;
+  var h = (u32(c.x) * 0x9E3779B1u) ^ (u32(c.y) * 0x85EBCA77u);
   h = (h ^ (h >> 15u)) * 0xC2B2AE3Du;
   return f32((h ^ (h >> 13u)) & 0xFFFFu) / 65535.0;
 }

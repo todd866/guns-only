@@ -353,10 +353,15 @@ impl App {
     pub fn set_the_scene(&self, renderer: &mut Renderer) {
         let helo = self.helo.as_ref();
         renderer.sea.level = helo.and_then(HeloPlay::sea);
-        let visitors: Vec<Visitor> = helo.map(|h| h.flight.sortie().visitors()).unwrap_or_default();
-        if let Err(e) = renderer.land.receive(&visitors) {
+        // Changing who is there replants the trees, which takes a moment. The same list again costs nothing.
+        if let Err(e) = renderer.land.receive(&self.company()) {
             log::error!("nobody waits on the ground: {e}");
         }
+    }
+
+    /// Everybody who waits on the ground for this flight.
+    pub fn company(&self) -> Vec<Visitor> {
+        self.helo.as_ref().map(|h| h.flight.sortie().visitors()).unwrap_or_default()
     }
 
     /// On glass the first words wait for a thumb, and then say what to do with it next.
@@ -644,6 +649,10 @@ impl App {
         };
         self.helo = self.trip.map(|trip| HeloPlay::new(trip.sortie(), self.settings.helicopter, self.land.as_ref()));
         self.menu.helicopter = self.helo.is_some();
+        if self.helo.is_some() {
+            // It has words of its own to begin with.
+            self.note = None;
+        }
         (self.begun, self.tripped) = (self.begin, self.trip);
         self.thump = 0.0;
         self.now = self.picture_now();

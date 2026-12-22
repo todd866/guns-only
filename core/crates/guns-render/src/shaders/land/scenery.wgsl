@@ -133,7 +133,7 @@ fn leaf(uv: vec2f, salt: i32) -> vec2f {
 }
 
 fn hashed(v: vec3i) -> u32 {
-  var h = u32(v.x) * 0x9E3779B1u ^ u32(v.y) * 0x85EBCA77u ^ u32(v.z) * 0xC2B2AE3Du;
+  var h = (u32(v.x) * 0x9E3779B1u) ^ (u32(v.y) * 0x85EBCA77u) ^ (u32(v.z) * 0xC2B2AE3Du);
   h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
   h = (h ^ (h >> 12u)) * 0x297A2D39u;
   return h ^ (h >> 15u);
