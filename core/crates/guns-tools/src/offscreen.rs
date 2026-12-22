@@ -1,5 +1,8 @@
 //! Draw into memory instead of onto a display.
 
+use crate::picture::Picture;
+use guns_render::jets::AircraftFiles;
+use guns_render::models::ModelError;
 use guns_render::{Gpu, Quality, Renderer, Scene, wgpu};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -35,8 +38,11 @@ impl Stage {
         self.renderer.gpu.adapter.get_info().name
     }
 
-    /// Tightly packed RGBA, top row first.
-    pub fn picture(&mut self, scene: &Scene<'_>) -> Vec<u8> {
+    pub fn load(&mut self, files: &AircraftFiles<'_>) -> Result<(), ModelError> {
+        self.renderer.jets.load(&self.renderer.gpu, files)
+    }
+
+    pub fn picture(&mut self, scene: &Scene<'_>) -> Picture {
         self.renderer.draw(scene, &self.target.view);
         let gpu = &self.renderer.gpu;
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -54,10 +60,10 @@ impl Stage {
         gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
         let mapped = slice.get_mapped_range().expect("mapped");
         let line = self.size.0 as usize * 4;
-        let out = mapped.chunks(self.row as usize).flat_map(|r| &r[..line]).copied().collect();
+        let rgba = mapped.chunks(self.row as usize).flat_map(|r| &r[..line]).copied().collect();
         drop(mapped);
         self.buffer.unmap();
-        out
+        Picture { size: self.size, rgba }
     }
 }
 

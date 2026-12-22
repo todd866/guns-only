@@ -6,8 +6,13 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::disallowed_methods)] // nothing here feeds back into the simulation
 
+pub mod affine;
+mod bindings;
 pub mod camera;
 pub mod gpu;
+pub mod jets;
+pub mod models;
+mod table;
 
 pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
@@ -16,6 +21,7 @@ pub use wgpu;
 use guns_core::Frame;
 
 use gpu::{DEPTH_CLEAR, DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
+use jets::Jets;
 
 /// Prepend these to a shader, in this order.
 pub const FRAME_WGSL: &str = include_str!("shaders/frame.wgsl");
@@ -63,6 +69,7 @@ pub struct Renderer {
     finish_layout: wgpu::BindGroupLayout,
     smooth_clamp: wgpu::Sampler,
     targets: Targets,
+    pub jets: Jets,
 }
 
 impl Renderer {
@@ -133,7 +140,8 @@ impl Renderer {
             None,
         );
         let targets = make_targets(&gpu, &finish_layout, &smooth_clamp, display);
-        Renderer { gpu, uniforms, frame_group, sky, finish, finish_layout, smooth_clamp, targets }
+        let jets = Jets::new(&gpu, &frame_layout);
+        Renderer { gpu, uniforms, frame_group, sky, finish, finish_layout, smooth_clamp, targets, jets }
     }
 
     pub fn resize(&mut self, display: (u32, u32)) {
@@ -147,7 +155,9 @@ impl Renderer {
         let t = &self.targets;
         let u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
         self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
+        self.jets.prepare(&self.gpu, scene, t.scene);
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        self.jets.before_scene(&mut encoder, &self.frame_group);
         {
             let store = if t.resolved.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -167,8 +177,11 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.frame_group, &[]);
             // Solid things go here, nearest first; the sky fills whatever they leave.
+            self.jets.draw_solid(&mut pass);
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
+            // Things that let light through, once all that can show through them is there.
+            self.jets.draw_clear(&mut pass);
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

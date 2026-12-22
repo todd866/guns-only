@@ -1,0 +1,232 @@
+//! `guns jets SCENE OUT.png [WIDTHxHEIGHT] [--detail 0|1] [--models DIR]`: named pictures of
+//! aircraft, so that anyone can draw the same one again.
+
+use crate::offscreen::Stage;
+use crate::picture::Picture;
+use guns_core::frame::Surfaces;
+use guns_core::{Frame, JetFrame, JetId, JetKind, Livery, Quat, Side, V3, units::deg, v3};
+use guns_render::jets::AircraftFiles;
+use guns_render::{Camera, Light, Quality, Scene, Seat};
+use std::path::{Path, PathBuf};
+
+const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "roll"];
+
+/// One picture to draw: everything `Scene` needs, owned.
+struct Shot {
+    frame: Frame,
+    camera: Camera,
+    seat: Seat,
+    sun: V3,
+    time: f64,
+}
+
+impl Shot {
+    fn draw(&self, stage: &mut Stage) -> Picture {
+        stage.picture(&Scene { camera: self.camera, seat: self.seat, light: Light { sun: self.sun }, time: self.time, exposure: 1.0, frame: &self.frame })
+    }
+}
+
+pub fn run(args: &[String]) {
+    let mut words = Vec::new();
+    let mut detail = 0;
+    let mut models = home().join(".local/state/guns-only/assets/models");
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--detail" => detail = rest.next().and_then(|n| n.parse().ok()).expect("--detail 0 or 1"),
+            "--models" => models = rest.next().expect("--models DIR").into(),
+            _ => words.push(a.as_str()),
+        }
+    }
+    let [scene, out, size @ ..] = words.as_slice() else {
+        eprintln!("usage: guns jets SCENE OUT.png [WIDTHxHEIGHT] [--detail 0|1] [--models DIR]\nscenes: {}", SCENES.join(", "));
+        std::process::exit(2);
+    };
+    let size = size.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
+    let quality = if detail == 0 { Quality::TV } else { Quality::MAC };
+    let mut stage = Stage::open(size, Quality { scale: 1.0, ..quality });
+    load(&mut stage, &models);
+    let started = std::time::Instant::now();
+    match *scene {
+        "chase" => chase().draw(&mut stage).save(out),
+        "pass" => pass().draw(&mut stage).save(out),
+        "below" => below().draw(&mut stage).save(out),
+        "formation" => formation().draw(&mut stage).save(out),
+        "far" => far(&mut stage, out, size),
+        "roll" => {
+            let frames: Vec<Picture> = (0..12).map(|i| roll(i as f64 / 12.0).draw(&mut stage)).collect();
+            Picture::grid(&frames, 4).save(out);
+        }
+        _ => {
+            eprintln!("no scene called {scene}; there are {}", SCENES.join(", "));
+            std::process::exit(2);
+        }
+    }
+    println!("{out} on {} in {:.1} s", stage.device_name(), started.elapsed().as_secs_f64());
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+}
+
+/// Load whichever models are there, and say which are not.
+fn load(stage: &mut Stage, dir: &Path) {
+    let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| eprintln!("no {name}: {e}")).ok();
+    let family = |stem: &str| Some([read(&format!("{stem}_lod0.glb"))?, read(&format!("{stem}_lod1.glb"))?, read(&format!("{stem}_lod2.glb"))?]);
+    let mut put = |kinds: &[(JetKind, &[Vec<u8>; 3])], detail: &str, colors: &[(Livery, &str)]| {
+        let Some(detail) = read(detail) else { return };
+        let colors: Vec<(Livery, Vec<u8>)> = colors.iter().filter_map(|(l, name)| Some((*l, read(name)?))).collect();
+        let files = AircraftFiles {
+            kinds: &kinds.iter().map(|(k, [a, b, c])| (*k, [&a[..], &b[..], &c[..]])).collect::<Vec<_>>(),
+            detail: &detail,
+            colors: &colors.iter().map(|(l, c)| (*l, &c[..])).collect::<Vec<_>>(),
+        };
+        if let Err(e) = stage.load(&files) {
+            eprintln!("could not load {:?}: {e}", files.kinds.iter().map(|k| k.0).collect::<Vec<_>>());
+        }
+    };
+    if let Some(f22) = family("f22/f22") {
+        put(&[(JetKind::F22, &f22)], "f22/f22_detail.png", &[(Livery::Raptor, "f22/f22_color.png")]);
+    }
+    let flankers = [(JetKind::Su27, family("flanker/flanker_su27")), (JetKind::Su35, family("flanker/flanker_su35"))];
+    let flankers: Vec<_> = flankers.iter().filter_map(|(k, f)| Some((*k, f.as_ref()?))).collect();
+    if !flankers.is_empty() {
+        let paint = [
+            (Livery::Regular, "flanker/flanker_regular_color.png"),
+            (Livery::Veteran, "flanker/flanker_veteran_color.png"),
+            (Livery::Duellist, "flanker/flanker_duellist_color.png"),
+            (Livery::Ace, "flanker/flanker_ace_color.png"),
+        ];
+        put(&flankers, "flanker/flanker_detail.png", &paint);
+    }
+}
+
+fn jet(id: u32, kind: JetKind, livery: Livery, pos: V3, att: Quat) -> JetFrame {
+    let side = if kind == JetKind::F22 { Side::Player } else { Side::Bandit };
+    JetFrame { id: JetId(id), side, kind, livery, pos, att, vel: att.forward() * 180.0, tas: 180.0, power: 1.0, throttle: 1.0, ..Default::default() }
+}
+
+fn raptor(pos: V3, att: Quat) -> JetFrame {
+    jet(1, JetKind::F22, Livery::Raptor, pos, att)
+}
+
+/// A camera at `from`, looking at `to`, level with the horizon.
+fn looking(from: V3, to: V3, fov_deg: f64) -> Camera {
+    Camera { eye: from, att: Quat::look(to - from, V3::UP), fov_y: deg(fov_deg), near: 0.1 }
+}
+
+/// Where the outside camera rides in play: behind and a little above, rolling half as far as the jet.
+fn chase() -> Shot {
+    let att = Quat::from_heading_pitch_bank(deg(20.0), deg(6.0), deg(30.0));
+    let mut player = raptor(v3(0.0, 1500.0, 0.0), att);
+    player.power = 2.0;
+    player.burner = 1.0;
+    player.surfaces = Surfaces { leading_flap: 0.25, tail: [-0.25, -0.1], flaperon: [0.1, -0.1], nozzle: [0.35, 0.35], ..Default::default() };
+    let view = Quat::from_heading_pitch_bank(deg(20.0), deg(2.0), deg(12.0));
+    let eye = player.pos + view.rotate(v3(0.0, 3.5, -16.0));
+    Shot {
+        frame: Frame { player, ..Default::default() },
+        camera: Camera { eye, att: view, fov_y: deg(60.0), near: 0.1 },
+        seat: Seat::Outside,
+        sun: V3::from_heading(deg(-62.0), deg(9.0)),
+        time: 3.0,
+    }
+}
+
+/// Slow and nose-high, 20 m above the ground, seen from beside its path.
+fn pass() -> Shot {
+    let mut player = raptor(v3(0.0, 20.0, 0.0), Quat::from_heading_pitch_bank(deg(90.0), deg(17.0), deg(-4.0)));
+    player.agl = 20.0;
+    player.surfaces = Surfaces { leading_flap: 0.8, tail: [-0.45, -0.45], flaperon: [0.6, 0.6], ..Default::default() };
+    Shot {
+        frame: Frame { player, ..Default::default() },
+        camera: looking(v3(13.0, 9.0, -27.0), v3(-0.5, 15.5, 0.0), 50.0),
+        seat: Seat::Outside,
+        sun: V3::from_heading(deg(215.0), deg(24.0)),
+        time: 1.0,
+    }
+}
+
+/// Overhead in a turn, seen from the ground side against the sky.
+fn below() -> Shot {
+    let att = Quat::from_heading_pitch_bank(deg(75.0), deg(8.0), deg(-38.0));
+    let mut player = raptor(v3(0.0, 600.0, 0.0), att);
+    player.power = 2.0;
+    player.burner = 0.7;
+    Shot {
+        frame: Frame { player, ..Default::default() },
+        camera: looking(v3(4.0, 578.0, -16.0), v3(0.0, 600.0, 0.0), 50.0),
+        seat: Seat::Outside,
+        sun: V3::from_heading(deg(235.0), deg(16.0)),
+        time: 2.0,
+    }
+}
+
+/// Every paint scheme, in a loose line abreast stepped down the slope of the picture.
+fn formation() -> Shot {
+    let att = Quat::from_heading_pitch_bank(deg(20.0), deg(4.0), deg(8.0));
+    let lead = v3(0.0, 2500.0, 0.0);
+    let line = [
+        (JetKind::Su27, Livery::Regular, v3(-21.0, 2.0, -6.0)),
+        (JetKind::Su27, Livery::Veteran, v3(-41.0, 5.0, -14.0)),
+        (JetKind::Su35, Livery::Duellist, v3(21.0, -2.0, -6.0)),
+        (JetKind::Su35, Livery::Ace, v3(41.0, -4.0, -14.0)),
+    ];
+    let others = line.iter().enumerate().map(|(i, (kind, livery, at))| jet(i as u32 + 2, *kind, *livery, lead + att.rotate(*at), att)).collect();
+    Shot {
+        frame: Frame { player: raptor(lead, att), others, ..Default::default() },
+        camera: looking(lead + att.rotate(v3(-14.0, 15.0, 42.0)), lead + att.rotate(v3(1.0, -1.5, -8.0)), 52.0),
+        seat: Seat::Outside,
+        sun: V3::from_heading(deg(-62.0), deg(15.0)),
+        time: 4.0,
+    }
+}
+
+/// A bandit turning away at `distance`, just above the horizon.
+fn bandit_at(distance: f64, time: f64) -> Shot {
+    let eye = v3(0.0, 2000.0, 0.0);
+    let to = V3::from_heading(deg(24.0), deg(2.5));
+    let att = Quat::from_heading_pitch_bank(deg(80.0) + time * 0.2, deg(5.0), deg(-65.0));
+    let mut other = jet(2, JetKind::Su27, Livery::Regular, eye + to * distance, att);
+    other.surfaces.tail = [-0.4, -0.4];
+    Shot {
+        frame: Frame { player: raptor(eye, Quat::IDENTITY), others: vec![other], ..Default::default() },
+        camera: looking(eye, eye + V3::from_heading(deg(22.0), deg(1.0)) * 100.0, 60.0),
+        seat: Seat::Cockpit,
+        sun: V3::from_heading(deg(250.0), deg(20.0)),
+        time,
+    }
+}
+
+/// Four distances, each as a whole picture, and a sheet of close-ups with every pixel enlarged.
+fn far(stage: &mut Stage, out: &str, size: (u32, u32)) {
+    let stem = out.strip_suffix(".png").unwrap_or(out);
+    let close: Vec<Picture> = [200.0, 600.0, 1500.0, 3000.0]
+        .iter()
+        .map(|&distance| {
+            let shot = bandit_at(distance, 0.0);
+            let whole = shot.draw(stage);
+            whole.save(&format!("{stem}-{distance:.0}m.png"));
+            let (x, y) = shot.camera.project(size.0 as f64 / size.1 as f64, shot.frame.others[0].pos).expect("the bandit is ahead");
+            let at = ((x * 0.5 + 0.5) * size.0 as f64, (0.5 - y * 0.5) * size.1 as f64);
+            let span = if distance < 400.0 { 120 } else { 60 };
+            whole.close_up(at, (span, span), 720 / span)
+        })
+        .collect();
+    Picture::grid(&close, 4).save(out);
+}
+
+/// One twelfth of a turn each, seen from the chase position with the camera level.
+fn roll(turn: f64) -> Shot {
+    let att = Quat::from_heading_pitch_bank(deg(20.0), deg(4.0), deg(360.0 * turn));
+    let mut player = raptor(v3(0.0, 1500.0, 0.0), att);
+    player.surfaces = Surfaces { aileron: [0.5, -0.5], tail: [0.2, -0.2], ..Default::default() };
+    let view = Quat::from_heading_pitch_bank(deg(20.0), deg(1.0), 0.0);
+    Shot {
+        frame: Frame { player, ..Default::default() },
+        camera: Camera { eye: player.pos + view.rotate(v3(0.0, 3.0, -17.0)), att: view, fov_y: deg(52.0), near: 0.1 },
+        seat: Seat::Outside,
+        sun: V3::from_heading(deg(-62.0), deg(14.0)),
+        time: turn * 2.0,
+    }
+}

@@ -1,7 +1,10 @@
 //! `guns shot OUT.png [WIDTHxHEIGHT]`: draw one picture with no display attached.
+//! `guns jets SCENE OUT.png [WIDTHxHEIGHT]`: draw a named picture of aircraft; see jets.rs.
 #![allow(clippy::disallowed_methods)]
 
+mod jets;
 mod offscreen;
+mod picture;
 
 use guns_core::{Frame, Quat, units::deg, v3};
 use guns_render::{Camera, Light, Quality, Scene, Seat};
@@ -10,8 +13,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("shot") => shot(&args[1..]),
+        Some("jets") => jets::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]");
             std::process::exit(2);
         }
     }
@@ -31,7 +35,7 @@ fn shot(args: &[String]) {
         exposure: 1.0,
     };
     let t = std::time::Instant::now();
-    let pixels = stage.picture(&scene);
+    let picture = stage.picture(&scene);
     println!("{} on {} in {:.0} ms", out, stage.device_name(), t.elapsed().as_secs_f64() * 1e3);
-    offscreen::save_png(out, size, &pixels);
+    picture.save(out);
 }
