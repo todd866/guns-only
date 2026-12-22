@@ -52,7 +52,9 @@ pub mod wing;
 
 pub use app::{App, Exposing, Feedback, SKY, weather};
 pub use guns_audio;
-pub use assets::{Assets, FILES, RUNWAY_LAMPS, World, load_heavies};
+pub use assets::{Assets, FILES, RUNWAY_LAMPS, World, load_heavies_from};
+#[cfg(not(target_arch = "wasm32"))]
+pub use assets::load_heavies;
 pub use glass::{Buttons, Glass};
 pub use helo_assets::{HELO_FILES, HeloAssets, SKINS};
 pub use land::{Floor, Land, Plain, Terrain, Watered, runways};

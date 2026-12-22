@@ -126,13 +126,13 @@ def main(assets, out, code, sound):
         files[name] = {"path": path, "bytes": len(sent), "squeezed": squeeze, "first": first}
 
     jet = (models / "f22_color.png", models / "f22_detail.png")
-    color, planes = skin(*jet, 1024, 80)
+    # Seen for the first seconds only.
+    color, planes = skin(*jet, 768, 65)
     put("code", True, code.read_bytes())
     worlds = {number: (assets / "world" / m["world"]).read_bytes() for number, m in MAPS.items()}
     for number, m in MAPS.items():
         put(f"floor-{number}", True, floor_map(worlds[number], m["step"]))
     put("jet-light", True, (models / "f22_lod1.glb").read_bytes())
-    put("jet-far", True, (models / "f22_lod2.glb").read_bytes())
     put("jet-light-color", True, color, squeeze=False)
     put("jet-light-planes", True, planes, squeeze=False)
 
@@ -143,9 +143,12 @@ def main(assets, out, code, sound):
     put("sound-ground", False, (assets / "sound/ground.gsn").read_bytes(), squeeze=False)
     color, planes = skin(*jet, 2048, 90)
     put("jet", False, (models / "f22_lod0.glb").read_bytes())
+    put("jet-far", False, (models / "f22_lod2.glb").read_bytes())
     put("jet-color", False, color, squeeze=False)
     put("jet-planes", False, planes, squeeze=False)
     color, planes = skin(models / "cockpit_color.png", models / "cockpit_detail.png", 2048, 88)
+    for name in ("airlifter.glb", "tanker.glb", "radar.glb", "heavies_color.png", "heavies_detail.png"):
+        put(name.split(".")[0], False, (models / name).read_bytes())
     put("cockpit", False, (models / "cockpit.glb").read_bytes())
     put("cockpit-color", False, color, squeeze=False)
     put("cockpit-planes", False, planes, squeeze=False)
