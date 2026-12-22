@@ -21,6 +21,18 @@ env:
   MACOSX_DEPLOYMENT_TARGET: "15.0"
 
 jobs:
+  # Cards, words, spelling, sources, private details and sizes. A job of its own, so that a broken card
+  # hides no test.
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: tools/gate
+
   core:
     name: Core tests
     runs-on: ubuntu-latest
