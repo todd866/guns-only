@@ -19,10 +19,13 @@ pub enum Page {
 pub enum Choice {
     Resume,
     Restart,
+    /// Where the next flight begins.
+    Begin,
     Handling,
     View,
     /// Sound on or off. Left and right make it quieter and louder.
     Sound,
+    Help,
     Controls,
     Credits,
     End,
@@ -30,12 +33,14 @@ pub enum Choice {
     Classic,
 }
 
-const CHOICES: [Choice; 9] = [
+const CHOICES: [Choice; 11] = [
     Choice::Resume,
     Choice::Restart,
+    Choice::Begin,
     Choice::Handling,
     Choice::View,
     Choice::Sound,
+    Choice::Help,
     Choice::Controls,
     Choice::Credits,
     Choice::End,

@@ -28,6 +28,7 @@ guns-metalfx = { path = "crates/guns-metalfx" }
 guns-render = { path = "crates/guns-render" }
 guns-app = { path = "crates/guns-app" }
 guns-world = { path = "crates/guns-world" }
+guns-life = { path = "crates/guns-life" }
 libm = "0.2"
 
 [profile.release]

@@ -161,7 +161,7 @@ struct Drawn {
 struct Loaded {
     ground: Arc<Ground>,
     squares: Squares,
-    soil: Soil,
+    soil: Arc<Soil>,
     outlook: Vec<[f32; 2]>,
     far_water: Vec<f32>,
     kit: Kit,
@@ -247,6 +247,11 @@ impl Land {
     /// The ground the picture stands on, once it is loaded. Shared, so that the flight stands on it too.
     pub fn ground(&self) -> Option<&Arc<Ground>> {
         self.loaded.as_ref().map(|l| &l.ground)
+    }
+
+    /// The same with what covers it, for whatever is to live there.
+    pub fn country(&self) -> Option<Arc<Countryside>> {
+        self.loaded.as_ref().map(|l| Arc::new(Countryside { ground: l.ground.clone(), soil: l.soil.clone() }))
     }
 
     /// Choose what to draw. Call it before the scene's own pass begins.
@@ -347,6 +352,22 @@ impl Land {
     }
 }
 
+/// The land as those who live on it know it.
+pub struct Countryside {
+    ground: Arc<Ground>,
+    soil: Arc<Soil>,
+}
+
+impl guns_life::Country for Countryside {
+    fn height(&self, east: f64, north: f64) -> f64 {
+        self.ground.height(east, north)
+    }
+    fn cover(&self, east: f64, north: f64) -> guns_life::Cover {
+        let [forest, field, water, gravel] = self.soil.cover_at(east, north).map(f64::from);
+        guns_life::Cover { forest, field, water, gravel }
+    }
+}
+
 impl places::Lamp {
     fn seen_from(&self, eye: V3, gain: f32) -> Glow {
         let [x, y, z] = (self.at - eye).to_f32();
@@ -386,7 +407,7 @@ impl Loaded {
             sun: Some(shade.sun),
             crowd: Crowd::default(),
             ground,
-            soil,
+            soil: Arc::new(soil),
             kit,
             places,
             plants,

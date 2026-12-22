@@ -2,6 +2,8 @@
 //!
 //!     cargo run --profile quick -p guns-audio --example hear -- FOLDER [PIECE]
 //!
+//! With `MADE_ONLY=1` the recordings are left out, which shows how much of a sound is made on the spot.
+//!
 //! Renders each place, every moment of a standard flight in both views, a whole flight and every
 //! cue, and prints how loud they are: LUFS over the whole range and through a flat television's speakers, the true peak,
 //! how much the worst click stands out, the level in each octave, and what making it costs.
@@ -21,6 +23,10 @@ fn bank() -> Arc<Bank> {
     static BANK: OnceLock<Arc<Bank>> = OnceLock::new();
     let open = || {
         let bank = Bank::default();
+        // With no recordings, what is left is what the game makes itself: the difference is how much is real.
+        if std::env::var_os("MADE_ONLY").is_some() {
+            return Arc::new(bank);
+        }
         for pack in ["flight", "ground"] {
             let path = format!("{}/../../assets/sound/{pack}.gsn", env!("CARGO_MANIFEST_DIR"));
             bank.open(&std::fs::read(&path).expect("the sound packs")).expect("a sound pack that opens");

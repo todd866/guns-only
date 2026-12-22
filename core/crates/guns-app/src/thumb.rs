@@ -15,6 +15,8 @@ pub struct Thumb {
     pub y: f64,
     /// Calibrated airspeed to hold, m/s.
     pub speed: f64,
+    /// On the runway: take off.
+    pub go: bool,
 }
 
 pub const SPEED_START: f64 = 400.0 * KT;

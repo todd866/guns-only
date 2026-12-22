@@ -1,10 +1,18 @@
 //! The ground as the flight sees it.
 
+use crate::runway::Runway;
+use guns_core::units::{FT, deg};
+use guns_render::guns_world::runway as home;
+
 /// Whatever lies below: heights in metres above sea level, at a place given east and north.
 pub trait Land {
     fn height(&self, east: f64, north: f64) -> f64;
     /// Nothing within `reach` metres is higher than this. Asked first, because it is cheap.
     fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64;
+    /// Where to land, if there is anywhere.
+    fn runway(&self) -> Option<Runway> {
+        None
+    }
 }
 
 /// A plain at sea level, for tests.
@@ -25,6 +33,16 @@ impl Land for std::sync::Arc<guns_render::guns_world::Ground> {
     }
     fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64 {
         self.as_ref().ceiling(east, north, reach)
+    }
+    fn runway(&self) -> Option<Runway> {
+        Some(Runway {
+            threshold: home::THRESHOLD,
+            heading: deg(home::HEADING_DEG),
+            length: home::LENGTH,
+            width: home::WIDTH,
+            break_left: true,
+            circuit: 1_500.0 * FT,
+        })
     }
 }
 
