@@ -25,6 +25,9 @@
 #   alone, told, moved, led  on time by himself, after being told, somebody else was moved, his leader did it
 # About a photograph taken on the low route:
 #   saved, wrong             the jet had to pull itself up; it went the other side of the hill
+# About a flypast: over what, and when. And in chapter 3 whether he read what he put his name to:
+#   right-tent, wrong-tent, missed; early, on-time, late; read, signed
+# "{knots}" is the speed that is asked for.
 # "{watch}" is the time by the player's own watch.
 # Where she is from the jet, when she says what to do:
 #   left, right
@@ -204,3 +207,83 @@ wrong | I heard a jet. It was on the other side of my hill.
 saved | Straight up and very loud. The whole hill sat down.
 part | There's a lovely bit of wing here if anyone's collecting wings.
  | It's a picture of a jet. I'll say that for it.
+
+# ---- Going round with somebody on the wing ----
+[hold.how] WINGMAN
+ | Turn whenever you like. I'm the long way round on the outside, so do it slowly and I'll look clever.
+[hold.loose] WINGMAN
+ | Whoa. Hang on. That's a lot of you all at once.
+ | I'm still here. I'm just here over here.
+ | Bit sudden. I've seen your tail from an angle I didn't expect.
+[hold.lost] WINGMAN
+ | I can't see you any more. I can see a very nice mountain. Straight and level, and I'll come and find you.
+[hold.back] WINGMAN
+ | Found you. Nobody needs to know.
+[hold.well] WINGMAN
+ | That's really smooth. I've stopped sweating. It's unsettling.
+[hold.far] WINGMAN
+ | We were meant to stay by the river. I can hardly see the river.
+[hold.fair] GROUND
+read | Hello, this is the fair. She's on her way to the microphone. She's gone back for something. A hat.
+[hold.fair] YOU
+signed | Fair, this is Two, waiting by the river.
+[hold.fair-again] YOU
+signed | Fair, this is Two. Anybody?
+[hold.page] WINGMAN
+signed | Did you read the bit about the frequency?
+[hold.found] RADAR
+signed | Hello, Two. Nobody's on that one any more. I found you on this.
+[hold.who] YOU
+signed | ... Are you working today?
+[hold.day-off] RADAR
+signed | No. I'm eating something on a stick, and I've borrowed a radio from a lady with a truck.
+[hold.ready] GROUND
+read | She's at the microphone. Turn in when you're ready.
+[hold.ready] RADAR
+signed | She's at the microphone. She's taken her gum out. Turn in when you're ready.
+
+# ---- Over the right tent on the last note ----
+[fly.go] GROUND
+read | That's the first note. Off you go.
+[fly.go] RADAR
+signed | That's the first note. Off you go.
+[fly.speed] GROUND
+read | {knots}, please.
+[fly.speed] RADAR
+signed | {knots}, please.
+[fly.quick] GROUND
+read | She's in a hurry now. I'm told it's nerves. {knots}.
+[fly.quick] RADAR
+signed | She's in a hurry now. It's nerves. {knots}.
+[fly.slow] GROUND
+read | She's taking her time over this bit. I'm told she's enjoying it. {knots}.
+[fly.slow] RADAR
+signed | She's stopped for a look at everybody. Good for her. {knots}.
+[fly.how] WINGMAN
+ | How can anybody tell that?
+[fly.shoulders] GROUND
+read | I'm informed that it's in the shoulders.
+[fly.shoulders] RADAR
+signed | You watch the shoulders.
+[fly.little] GROUND
+read | Two tents. We are the small flag. I say again, the small flag.
+[fly.little] RADAR
+signed | Two white tents. You're after the one with the little flag. The other flag's enormous. Ignore it.
+[fly.er] WINGMAN
+ | Um. That's the big flag.
+[fly.hold] GROUND
+read | I'm told that she'll hang on to the last one. {knots}. Not early. Not early.
+[fly.hold] RADAR
+signed | She'll hang on to the last one, you watch. {knots}. Don't rush her.
+[fly.up] GROUND
+read | Up. Up. Up.
+[fly.up] RADAR
+signed | And up.
+[fly.after] ANNOUNCER
+right-tent on-time | Ladies and gentlemen, that was ... I had a fact here. I've lost it.
+right-tent early | And there they go! And there she still is! Isn't she good?
+right-tent late | Give her a big hand! And ... oh. Give THEM a big hand!
+missed | They'll be along in a minute, folks. They're nearly always along in a minute.
+[fly.after] JUDGE
+wrong-tent on-time | Nobody move. The needle's stopped. A hundred and nine pounds. I want that aeroplane measured as well.
+wrong-tent | Would whoever that was kindly come back and blow the roof off the quilts too. It's only fair.

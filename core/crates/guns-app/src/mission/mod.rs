@@ -6,6 +6,13 @@
 pub mod camera_work;
 pub mod judge;
 pub mod list;
+pub mod flypast;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod flypast_page;
+mod held;
+mod lead;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod lead_page;
 mod low;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod low_page;
@@ -19,6 +26,8 @@ mod speech;
 pub mod words;
 
 pub use list::{Ask, Mission, Start, Task};
+pub use flypast::Flypast;
+pub use lead::Lead;
 pub use low::Low;
 pub use photographs::{Photo, Photographs};
 pub use push::Push;
