@@ -154,6 +154,19 @@ pub fn flame(height: f64) -> Shot {
     }
 }
 
+/// Into both nozzles from behind and a little above, away from the sun.
+pub fn engines(power: f64, burner: f64) -> Shot {
+    let mut player = raptor(v3(0.0, 1500.0, 0.0), Quat::IDENTITY);
+    (player.power, player.burner) = (power as _, burner as _);
+    Shot {
+        camera: looking(v3(1.6, 1501.0, -13.0), v3(0.0, 1500.0, -5.0), 32.0),
+        frame: Frame { player, ..Default::default() },
+        seat: Seat::Outside,
+        sun: V3::from_heading(deg(60.0), deg(25.0)),
+        time: 3.0,
+    }
+}
+
 /// Three and a half metres behind the right nozzle, inside the flame.
 pub fn exhaust() -> Shot {
     let mut player = raptor(v3(0.0, 1500.0, 0.0), Quat::IDENTITY);

@@ -8,8 +8,13 @@ use crate::affine::Affine;
 use crate::camera::Mat4;
 use crate::gpu::Gpu;
 use crate::jets::hangar::{Shape, Texture};
+use crate::jets::motion::Mover;
+use crate::jets::pose::Show;
+use crate::jets::sunmap::SunMap;
+use crate::jets::sunview::{SunView, fit};
+use crate::jets::{Draw, JetUniforms, Jets, View, glass, vec4};
 use crate::models::{Hinge, ModelError, Part, compose};
-use guns_core::JetFrame;
+use guns_core::{JetFrame, V3};
 
 pub struct CockpitFiles<'a> {
     pub model: &'a [u8],
@@ -25,6 +30,19 @@ pub struct Cockpit {
 /// Nearest thing in the cockpit that is drawn, metres. The camera's own limit is for the world.
 const NEAR: f32 = 0.02;
 
+/// How far below the canopy frame its seal reaches, metres.
+const SEAL: f64 = 0.06;
+
+/// What surrounds the pilot when the camera is in his seat.
+pub struct Inside {
+    /// The cockpit's place in the table of [`JetUniforms`].
+    pub cockpit: u32,
+    pub canopy: Draw,
+    /// The canopy's frame again, a little lower. The frame and the cockpit's sill are different
+    /// models and leave a slot between them; this fills it, as the rubber seal does.
+    pub seal: Draw,
+}
+
 impl Cockpit {
     pub fn load(gpu: &Gpu, layout: &wgpu::BindGroupLayout, sheen: &wgpu::Sampler, files: &CockpitFiles<'_>) -> Result<Cockpit, ModelError> {
         let skin = Texture::new(gpu, files.detail, 0)?.skin(gpu, layout, sheen, files.color)?;
@@ -35,6 +53,58 @@ impl Cockpit {
     pub fn pose(&self, jet: &JetFrame) -> Vec<Affine> {
         let parts = &self.shape.model.parts;
         compose(parts, |i| moved(&parts[i], jet))
+    }
+}
+
+impl Jets {
+    /// The cockpit, the canopy over it, and the shadows both throw inside. False if the models are
+    /// not there, and the view is then of the world alone.
+    pub(super) fn place_cockpit(&mut self, view: &View<'_>, jet: &JetFrame) -> bool {
+        let (Some(cockpit), Some(aircraft)) = (&self.cockpit, self.hangar.find(jet.kind)) else { return false };
+        let craft = &self.hangar.aircraft[aircraft];
+        let Some(eye) = craft.levels[0].model.locator("loc_eye") else { return false };
+        let body = Affine::new(jet.att, jet.pos - view.camera.eye);
+        let seat = Affine { origin: body.point(eye), ..body };
+        // The jet around the pilot shades him from below, so its whole depth counts.
+        let sun_view = fit(jet.att.unrotate(view.sun), &cockpit.shape.model.reach, 2.0 * craft.radius);
+        let around = SunView { square: sun_view.square.of(&Affine { origin: -eye, ..Affine::IDENTITY }), ..sun_view };
+        let show = Show { canopy: true, ..Show::FROM_INSIDE };
+        // The canopy and its frame are near enough for the finest model. Their shadows are not.
+        let shell = |level: usize| craft.levels[level].rig.pose(&craft.levels[level].model, &jet.surfaces, &show);
+        let mut add = |pose: Vec<Affine>| self.parts.add(pose.iter().map(Affine::rows));
+        let (Some(cockpit_parts), Some(canopy_parts), Some(shade_parts)) = (add(cockpit.pose(jet)), add(shell(0)), add(shell(1))) else { return false };
+        // The glass comes within a hand of the pilot's head, so it is drawn like the cockpit.
+        let clip = close_up(&view.clip);
+        let row = |place: &Affine, sun: &SunView, first_part: u32| JetUniforms {
+            clip: place.projected(&clip),
+            world: place.rows(),
+            sun_view: sun.square.rows(),
+            sun_rect: SunMap::rect(0),
+            flame: [[0.0; 4]; 2],
+            exhaust: [0.0; 4],
+            glass: glass(jet.kind),
+            coat: [0.0; 4],
+            up: vec4(place.y),
+            first_part,
+            lift: self.sun_map.lift(0, sun),
+            outdoors: 0.86,
+            channel: 0,
+        };
+        let rows = [
+            row(&seat, &sun_view, cockpit_parts),
+            row(&body, &around, canopy_parts),
+            row(&Affine { origin: body.point(-V3::UP * SEAL), ..body }, &around, canopy_parts),
+            row(&body, &around, shade_parts),
+        ];
+        let Some(first) = self.jets.add(rows.into_iter()) else { return false };
+        let canopy = Draw { aircraft, level: 0, livery: jet.livery, row: first + 1, flames: 0..0, engulfed: [false; 2] };
+        self.casters.push((0, Draw { level: 1, row: first + 3, ..canopy.clone() }));
+        if let Some(m) = &mut self.motion {
+            let mover = |in_jet: Affine, clip: &Mat4, first_part, is_cockpit| Mover { draw: canopy.clone(), jet: jet.id, in_jet, drawn: body.of(&in_jet).projected(clip), first_part, swell: 1.0, is_cockpit };
+            m.movers.push(mover(Affine { origin: eye, ..Affine::IDENTITY }, &clip, cockpit_parts, true));
+        }
+        self.inside = Some(Inside { cockpit: first, seal: Draw { row: first + 2, ..canopy.clone() }, canopy });
+        true
     }
 }
 
@@ -72,7 +142,7 @@ pub fn close_up(clip: &Mat4) -> Mat4 {
 mod tests {
     use super::*;
     use crate::Camera;
-    use guns_core::{Quat, V3, v3};
+    use guns_core::{Quat, v3};
 
     #[test]
     fn the_cockpit_is_always_nearer_than_the_world() {

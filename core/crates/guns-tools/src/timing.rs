@@ -1,6 +1,6 @@
 //! `guns time`: how long the whole picture takes on this machine, with no window.
 //!
-//!     guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx] [--assets DIR] [--models DIR] [--baked DIR]
+//!     guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx] [--life] [--assets DIR] [--models DIR] [--baked DIR]
 //!
 //! It flies the jet over the land for five seconds in each view, at each setting, twice over:
 //!
@@ -10,6 +10,8 @@
 //!   processor's part, up to handing the work over, and the graphics card's, until it is done. The
 //!   second includes a little waiting, and needs no timers on the card.
 //!
+//! `--life` puts traffic, birds and the rest on the land, and counts the time it takes to work them out.
+//!
 //! `--metalfx` adds the Mac's two smaller settings again, enlarged by MetalFX.
 //!
 //! The first view is timed again at the end. If it has become slower, the machine has warmed up.
@@ -17,6 +19,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use guns_life::Life;
 use guns_render::Quality;
 
 use crate::offscreen::Stage;
@@ -45,7 +48,7 @@ const METALFX: [Setting; 2] = [
     Setting { name: "fx-0.60", display: MAC, quality: Quality { scale: 0.60, upscaler: true, ..Quality::MAC } },
 ];
 
-const VIEWS: [&str; 5] = ["canyon", "forest", "final", "cockpit", "steady"];
+const VIEWS: [&str; 6] = ["canyon", "forest", "final", "cockpit", "steady", "turning"];
 /// Frames before the clock starts, for the clouds to settle and the card to wake up.
 const LEAD: usize = 40;
 
@@ -54,11 +57,12 @@ struct Options {
     view: Option<String>,
     setting: Option<String>,
     metalfx: bool,
+    life: bool,
     files: world::Files,
 }
 
 fn options(args: &[String]) -> Options {
-    let mut o = Options { seconds: 5.0, view: None, setting: None, metalfx: false, files: world::Files::default() };
+    let mut o = Options { seconds: 5.0, view: None, setting: None, metalfx: false, life: false, files: world::Files::default() };
     let mut rest = args.iter();
     while let Some(a) = rest.next() {
         let mut value = || rest.next().unwrap_or_else(|| panic!("{a} needs a value")).clone();
@@ -67,11 +71,12 @@ fn options(args: &[String]) -> Options {
             "--view" => o.view = Some(value()),
             "--setting" => o.setting = Some(value()),
             "--metalfx" => o.metalfx = true,
+            "--life" => o.life = true,
             "--assets" => o.files.assets = value().into(),
             "--models" => o.files.models = value().into(),
             "--baked" => o.files.baked = Some(PathBuf::from(value())),
             _ => {
-                eprintln!("usage: guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx] [--assets DIR] [--models DIR] [--baked DIR]");
+                eprintln!("usage: guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx] [--life] [--assets DIR] [--models DIR] [--baked DIR]");
                 eprintln!("views: {}\nsettings: {}", VIEWS.join(", "), SETTINGS.map(|s| s.name).join(", "));
                 std::process::exit(2);
             }
@@ -94,23 +99,28 @@ pub fn run(args: &[String]) {
             println!("{:9} MetalFX is not available here", s.name);
             continue;
         }
+        let mut life = o.life.then(|| crate::life::peopled(&mut stage));
         for view in &views {
-            time(&mut stage, s, view, frames);
+            time(&mut stage, &mut life, s, view, frames);
         }
         if core::ptr::eq(*s, *last) && views.len() > 1 {
             println!("again, to see whether the machine has slowed down:");
-            time(&mut stage, s, first, frames);
+            time(&mut stage, &mut life, s, first, frames);
         }
     }
 }
 
-fn time(stage: &mut Stage, setting: &Setting, view: &str, frames: usize) {
+fn time(stage: &mut Stage, life: &mut Option<Life>, setting: &Setting, view: &str, frames: usize) {
     // Everything about the flight is worked out beforehand, so that only drawing is timed.
     let flight: Vec<Shot> = (0..LEAD + frames).rev().map(|i| world::shot(stage, view, i as f64 / 60.0)).collect();
 
+    if let Some(life) = life {
+        life.people_round(flight[0].place());
+    }
     let mut done = Vec::with_capacity(flight.len());
     let mut waiting = None;
     for shot in &flight {
+        shot.live(life, stage);
         shot.with(|scene| stage.start(scene));
         let this = stage.mark();
         // The frame before has to be finished before the one after may start.
@@ -125,6 +135,7 @@ fn time(stage: &mut Stage, setting: &Setting, view: &str, frames: usize) {
     let (mut processor, mut card) = (Vec::with_capacity(frames), Vec::with_capacity(frames));
     for shot in &flight {
         let start = Instant::now();
+        shot.live(life, stage);
         shot.with(|scene| stage.start(scene));
         let handed_over = Instant::now();
         stage.wait_all();

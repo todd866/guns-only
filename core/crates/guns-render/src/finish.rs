@@ -6,7 +6,7 @@ use guns_core::frame::PilotFrame;
 use crate::film;
 use crate::gpu::{Gpu, HDR_FORMAT, Target};
 use crate::wiring::{self, Slot, seen};
-use crate::{EYES_WGSL, FRAME_WGSL, SHIMMER_WGSL};
+use crate::{EYES_WGSL, FRAME_WGSL, LIGHT_WGSL, SHIMMER_WGSL};
 
 const DISPLAY_WGSL: &str = include_str!("shaders/display.wgsl");
 /// Holds square roots of display light between the two last passes. Ten bits, so stretching and
@@ -16,6 +16,12 @@ const PICTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 const GLOWS: usize = 6;
 /// A gap longer than this is a cut, not a slow frame: exposure starts afresh.
 const CUT: f64 = 0.5;
+
+const LOOK: usize = 0;
+const SETTLE: usize = 1;
+const PICK: usize = 2;
+const SHRINK: usize = 3;
+const SPREAD: usize = 4;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -33,6 +39,8 @@ struct Dispatch {
 
 /// Everything that depends on the size of the picture.
 struct Sized {
+    meter: wgpu::BindGroup,
+    /// The glow, in order.
     dispatches: Vec<Dispatch>,
     develop: wgpu::BindGroup,
     /// The developed picture and the pass that stretches it, when the display is larger.
@@ -53,7 +61,7 @@ struct Fixed {
 
 pub struct Finish {
     fixed: Fixed,
-    /// look, settle, pick, shrink, spread.
+    /// Numbered by the constants LOOK to SPREAD.
     compute: [wgpu::ComputePipeline; 5],
     keep: wgpu::RenderPipeline,
     show: wgpu::RenderPipeline,
@@ -65,14 +73,13 @@ pub struct Finish {
 /// What the finish reads from the rest of the renderer.
 pub struct Inputs<'a> {
     pub frame: &'a wgpu::Buffer,
-    pub ambient: &'a wgpu::Buffer,
     pub scene: &'a wgpu::TextureView,
     pub scene_size: (u32, u32),
     pub display_size: (u32, u32),
 }
 
 impl Finish {
-    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, inputs: &Inputs<'_>) -> Finish {
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, frame_layout: &wgpu::BindGroupLayout, inputs: &Inputs<'_>) -> Finish {
         let device = &gpu.device;
         let uniform = wgpu::BufferUsages::UNIFORM;
         let buffer = |label, size, usage| {
@@ -92,7 +99,7 @@ impl Finish {
             device,
             "meter",
             compute,
-            &[Slot::Uniform, Slot::Sampler, Slot::Flat, Slot::Uniform, Slot::Uniform, Slot::Storage],
+            &[Slot::Flat, Slot::Uniform, Slot::Storage],
         );
         let bloom_layout = wiring::layout(
             device,
@@ -108,13 +115,13 @@ impl Finish {
         );
         let enlarge_layout = wiring::layout(device, "enlarge", fragment, &[Slot::Uniform, Slot::Sampler, Slot::Flat]);
 
-        let metering = gpu.shader("meter", &[FRAME_WGSL, include_str!("shaders/meter.wgsl")]);
+        let metering = gpu.shader("meter", &[FRAME_WGSL, LIGHT_WGSL, include_str!("shaders/meter.wgsl")]);
         let blooming = gpu.shader("bloom", &[include_str!("shaders/bloom.wgsl")]);
         let develop = gpu.shader("develop", &[FRAME_WGSL, SHIMMER_WGSL, EYES_WGSL, DISPLAY_WGSL, include_str!("shaders/develop.wgsl")]);
         let enlarge = gpu.shader("enlarge", &[FRAME_WGSL, DISPLAY_WGSL, include_str!("shaders/enlarge.wgsl")]);
         let pipelines = [
-            wiring::compute(device, "look", &metering, "look", &[&meter_layout]),
-            wiring::compute(device, "settle", &metering, "settle", &[&meter_layout]),
+            wiring::compute(device, "look", &metering, "look", &[frame_layout, &meter_layout]),
+            wiring::compute(device, "settle", &metering, "settle", &[frame_layout, &meter_layout]),
             wiring::compute(device, "pick", &blooming, "pick", &[&bloom_layout]),
             wiring::compute(device, "shrink", &blooming, "shrink", &[&bloom_layout]),
             wiring::compute(device, "spread", &blooming, "spread", &[&bloom_layout]),
@@ -133,7 +140,16 @@ impl Finish {
         self.sized = self.fixed.sized(gpu, inputs);
     }
 
-    pub fn run(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, pilot: &PilotFrame, time: f64, output: &wgpu::TextureView) {
+    /// `frame_group` is group 0 as the scene was drawn with it.
+    pub fn run(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        frame_group: &wgpu::BindGroup,
+        pilot: &PilotFrame,
+        time: f64,
+        output: &wgpu::TextureView,
+    ) {
         let since = self.last.map_or(-1.0, |last| time - last);
         self.last = Some(time);
         let uniforms = FinishUniforms {
@@ -144,6 +160,12 @@ impl Finish {
         gpu.queue.write_buffer(&self.fixed.uniforms, 0, bytemuck::bytes_of(&uniforms));
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("meter and glow"), ..Default::default() });
+            pass.set_bind_group(0, frame_group, &[]);
+            pass.set_bind_group(1, &self.sized.meter, &[]);
+            for (pipeline, groups) in [(LOOK, (5, 3)), (SETTLE, (1, 1))] {
+                pass.set_pipeline(&self.compute[pipeline]);
+                pass.dispatch_workgroups(groups.0, groups.1, 1);
+            }
             for d in &self.sized.dispatches {
                 pass.set_pipeline(&self.compute[d.pipeline]);
                 pass.set_bind_group(0, &d.group, &[]);
@@ -169,23 +191,13 @@ impl Fixed {
         let shrunk: Vec<_> = (0..GLOWS).map(|i| glow("glow shrunk", i)).collect();
         let spread: Vec<_> = (0..GLOWS - 1).map(|i| glow("glow spread", i)).collect();
 
-        let metering = wiring::group(
+        let meter = wiring::group(
             device,
             "meter",
             &self.meter_layout,
-            &[
-                inputs.frame.as_entire_binding(),
-                sampler(),
-                seen(inputs.scene),
-                inputs.ambient.as_entire_binding(),
-                self.uniforms.as_entire_binding(),
-                self.meter.as_entire_binding(),
-            ],
+            &[seen(inputs.scene), self.uniforms.as_entire_binding(), self.meter.as_entire_binding()],
         );
-        let mut dispatches = vec![
-            Dispatch { pipeline: 0, group: metering.clone(), groups: (5, 3) },
-            Dispatch { pipeline: 1, group: metering, groups: (1, 1) },
-        ];
+        let mut dispatches = Vec::new();
         let mut bloom = |pipeline, fine: &wgpu::TextureView, coarse: &wgpu::TextureView, out: &wgpu::TextureView, i| {
             let group = wiring::group(
                 device,
@@ -196,13 +208,13 @@ impl Fixed {
             let (w, h) = glow_size(i);
             dispatches.push(Dispatch { pipeline, group, groups: (w.div_ceil(8), h.div_ceil(8)) });
         };
-        bloom(2, inputs.scene, inputs.scene, &shrunk[0], 0);
+        bloom(PICK, inputs.scene, inputs.scene, &shrunk[0], 0);
         for i in 1..GLOWS {
-            bloom(3, &shrunk[i - 1], &shrunk[i - 1], &shrunk[i], i);
+            bloom(SHRINK, &shrunk[i - 1], &shrunk[i - 1], &shrunk[i], i);
         }
         for i in (0..GLOWS - 1).rev() {
             let coarse = if i == GLOWS - 2 { &shrunk[i + 1] } else { &spread[i + 1] };
-            bloom(4, &shrunk[i], coarse, &spread[i], i);
+            bloom(SPREAD, &shrunk[i], coarse, &spread[i], i);
         }
 
         let develop = wiring::group(
@@ -225,7 +237,7 @@ impl Fixed {
                 wiring::group(device, "enlarge", &self.enlarge_layout, &[inputs.frame.as_entire_binding(), sampler(), seen(&picture.view)]);
             (picture, group)
         });
-        Sized { dispatches, develop, enlarge }
+        Sized { meter, dispatches, develop, enlarge }
     }
 }
 

@@ -52,9 +52,9 @@ function helper(module) {
   worker.onerror = event => asked.forEach(({ reject }) => reject(new Error(event.message)));
   worker.postMessage({ module });
   return {
-    ask: (work, ...bytes) => new Promise((resolve, reject) => {
+    ask: (work, ...given) => new Promise((resolve, reject) => {
       asked.set(++last, { resolve, reject });
-      worker.postMessage({ id: last, work, bytes }, bytes.map(b => b.buffer));
+      worker.postMessage({ id: last, work, given }, given.filter(ArrayBuffer.isView).map(g => g.buffer));
     }),
     end: () => worker.terminate(),
   };
@@ -63,8 +63,7 @@ function helper(module) {
 const nextPicture = () => new Promise(requestAnimationFrame);
 
 /** Everything the first flight did without, brought in behind it. */
-async function bringTheRest(game, module) {
-  const { ask, end } = helper(module);
+async function bringTheRest(game, { ask, end }) {
   const jet = async () => {
     const f = await load(["jet", "jet-color", "jet-planes", "jet-far", "jet-light"]);
     const [color, detail] = await ask("skin", f["jet-color"], f["jet-planes"]);
@@ -106,11 +105,19 @@ async function main() {
   let here_now = 0;
   const f = await load(first, bytes => { bar.style.width = `${100 * (here_now += bytes) / all}%`; });
   const module = await WebAssembly.compile(f.code);
+  const large = !/Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
+  const help = helper(module);
+  // They grow while the graphics card is made ready. The sky does without them if they do not come.
+  const clouds = help.ask("clouds", large).catch(error => console.error("[guns] page: no clouds:", error));
   await start({ module_or_path: module });
 
   Object.assign(canvas, fit());
-  const large = !/Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
   const game = await Game.open(canvas, large, here.has("demo"), remembered.read(), f.floor, f["jet-light"], f["jet-far"], f["jet-light-color"], f["jet-light-planes"]);
+  console.log(`[guns] page: the graphics card is ready after ${since()}`);
+  const grown = await clouds;
+  if (grown) game.clouds(...grown);
+  console.log(`[guns] page: the clouds are ready after ${since()}`);
+  game.rehearse();
 
   const controls = new Controls(window);
   canvas.focus();
@@ -156,7 +163,7 @@ async function main() {
       shown = true;
       words.classList.add("gone");
       console.log(`[guns] page: flying after ${since()}, ${all} bytes`);
-      bringTheRest(game, module).then(
+      bringTheRest(game, help).then(
         () => console.log(`[guns] page: everything is here after ${since()}`),
         error => console.error("[guns] page: flying on without the rest:", error));
     }

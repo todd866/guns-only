@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 guns-core.workspace = true
+guns-life.workspace = true
 guns-world.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
 half = { version = "2", features = ["bytemuck"] }
@@ -27,3 +28,4 @@ wgpu = { version = "31", default-features = false, features = ["vulkan"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wgpu = { version = "31", default-features = false, features = ["webgpu"] }
+js-sys = "0.3"
