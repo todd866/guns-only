@@ -1,5 +1,8 @@
 //! The helicopter, its ship and its missions.
 //!
+//! `guns helo time [detail] [scale]` says how long pictures take on this machine. A Mac's graphics card has not
+//! timed these yet: run it there with detail 1 and scale 1.00, 0.77 and 0.60, and 0 and 0.50 for the TV.
+//!
 //! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws one of the named pictures, or `all`. Models come
 //! from core/assets, or from the workshop when the variable HELO_MODELS names it.
 
@@ -46,6 +49,9 @@ fn heron(pos: V3, att: Quat, livery: Livery, rotors: Rotors) -> JetFrame {
 }
 
 pub fn run(args: &[String]) {
+    if args.first().is_some_and(|a| a == "time") {
+        return time(&args[1..]);
+    }
     let [name, dir, rest @ ..] = args else {
         eprintln!("usage: guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\npictures: {} or all\nflights: {}", STUDIO.join(", "), FILMS.map(|f| f.name).join(", "));
         std::process::exit(2);
@@ -172,7 +178,7 @@ impl Film {
         let mut chase = HeloChase::default();
         let mut next = 0;
         fly(&mut |flight, t| {
-            let picture = (t * 120.0).round() as u64 % 2 == 0;
+            let picture = ((t * 120.0).round() as u64).is_multiple_of(2);
             if !picture || next >= moments.len() {
                 return;
             }
@@ -195,5 +201,60 @@ impl Film {
             println!("{dir}/{}-{}.png at {t:.1} s, {:.0} m up", self.name, next + 1, flight.helo.height);
             next += 1;
         });
+    }
+}
+
+/// Milliseconds from one finished picture to the next, over the last five seconds of each flight.
+fn time(args: &[String]) {
+    let detail = args.first().map_or(1, |d| d.parse().expect("detail 0 or 1"));
+    let scale = args.get(1).map_or(1.0, |s| s.parse().expect("a scale"));
+    let (size, quality) = if detail == 0 { ((3840, 2160), Quality::TV) } else { ((2560, 1664), Quality::MAC) };
+    let mut stage = Stage::open(size, Quality { scale, ..quality });
+    load(&mut stage);
+    load_land(&mut stage, &assets());
+    let time_of_day = guns_render::TimeOfDay::Evening;
+    stage.clouds(&time_of_day.weather(1));
+    let ground = stage.land().ground().expect("the land").clone();
+    println!("{:16} {:>7} {:>7} {:>7}", "flight", "middle", "95th", "worst");
+    for film in &FILMS {
+        let sortie = (film.sortie)();
+        let mut flight = HeloFlight::new(sortie, &ground);
+        let (mut guest, mut chase) = (Guest::default(), HeloChase::default());
+        let mut frames = std::collections::VecDeque::new();
+        let sea = sortie.ship.map(|s| s.from.y);
+        for i in 0..100 * 120 {
+            let ask = guest.ask(&flight, &ground);
+            flight.step(&ask, &ground);
+            if i % 2 == 0 {
+                let frame = flight.frame(&ground);
+                chase.follow(&frame.player, 1.0 / 60.0);
+                let camera = match film.from {
+                    Seen::Chase => (chase.camera(&frame.player, Default::default(), &|p| sea.unwrap_or_else(|| ground.height(p.x, p.z))), Seat::Outside),
+                    Seen::Cockpit => cockpit(&frame.player, Default::default()),
+                };
+                frames.push_back((frame, camera));
+                if frames.len() > 340 {
+                    frames.pop_front();
+                }
+            }
+            if flight.stage() == Job::Done || flight.crashed.is_some() {
+                break;
+            }
+        }
+        stage.sea(sea);
+        let (mut waiting, mut done) = (None, Vec::new());
+        for (i, (frame, (camera, seat))) in frames.iter().enumerate() {
+            stage.start(&Scene { camera: *camera, seat: *seat, light: time_of_day.light(), weather: time_of_day.weather(1), time: i as f64 / 60.0, exposure: 1.0, frame });
+            let mark = stage.mark();
+            if let Some(before) = waiting.replace(mark) {
+                stage.wait(before);
+                done.push(std::time::Instant::now());
+            }
+        }
+        stage.wait_all();
+        let mut ms: Vec<f64> = done.windows(2).skip(40).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).collect();
+        ms.sort_by(f64::total_cmp);
+        let at = |share: f64| ms.get(((ms.len().max(1) - 1) as f64 * share) as usize).copied().unwrap_or(f64::NAN);
+        println!("{:16} {:7.2} {:7.2} {:7.2}", film.name, at(0.5), at(0.95), at(1.0));
     }
 }

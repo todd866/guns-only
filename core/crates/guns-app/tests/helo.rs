@@ -39,7 +39,7 @@ fn a_guest_lands_in_a_real_clearing() {
     let land = land();
     // Trees stand round it, and it is level.
     let here = land.height(CLEARING.0, CLEARING.1);
-    let round = (0..16).filter(|i| { let p = V3::from_heading(*i as f64 * 0.3927, 0.0) * 62.0; land.height(CLEARING.0 + p.x, CLEARING.1 + p.z) > here + 5.0 }).count();
+    let round = (0..16).filter(|i| { let p = V3::from_heading(*i as f64 * core::f64::consts::FRAC_PI_8, 0.0) * 62.0; land.height(CLEARING.0 + p.x, CLEARING.1 + p.z) > here + 5.0 }).count();
     assert!(round >= 8, "{round}");
     let (time, flight) = guest(Sortie::clearing(), &land);
     let landing = flight.landing.unwrap();

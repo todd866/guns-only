@@ -13,6 +13,7 @@ mod demo;
 pub mod flight;
 mod hands;
 pub mod helo;
+mod helo_assets;
 pub mod helo_guest;
 pub mod helo_hands;
 #[allow(clippy::disallowed_methods)] // it only draws
@@ -30,6 +31,7 @@ mod timing;
 
 pub use app::{App, Feedback, SKY, weather};
 pub use assets::{Assets, FILES};
+pub use helo_assets::{HELO_FILES, HeloAssets};
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;
 pub use screen::{Outcome, Screen};
