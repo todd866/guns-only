@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod assets;
 mod camera;
 mod clock;
 mod demo;
@@ -21,6 +22,7 @@ pub mod thumb;
 mod timing;
 
 pub use app::{App, Feedback};
+pub use assets::{Assets, FILES};
 pub use land::{Land, Plain};
 pub use menu::Page;
 pub use screen::{Outcome, Screen};

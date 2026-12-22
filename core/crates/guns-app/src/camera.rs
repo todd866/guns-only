@@ -4,7 +4,7 @@ use crate::hands::Look;
 use guns_core::math::{lag, lerp};
 use guns_core::units::deg;
 use guns_core::{JetFrame, Quat, V3, v3};
-use guns_render::{Camera, Seat};
+use guns_render::{Camera, Seat, head};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
@@ -53,9 +53,9 @@ impl Chase {
 pub fn camera(view: View, jet: &JetFrame, chase: &Chase, look: Look) -> (Camera, Seat) {
     match view {
         View::Cockpit => {
-            let camera =
-                Camera { eye: jet.pos + jet.att.rotate(EYE), att: jet.att * turned(look), fov_y: deg(COCKPIT_FOV), near: 0.05 };
-            (camera, Seat::Cockpit)
+            let motion = head::motion(jet);
+            let att = jet.att * motion.applied(turned(look));
+            (Camera { eye: motion.eye(jet, EYE), att, fov_y: deg(COCKPIT_FOV), near: 0.05 }, Seat::Cockpit)
         }
         View::Chase => (chase.camera(jet, look), Seat::Outside),
     }

@@ -12,6 +12,13 @@ use guns_flight::Handling;
 use guns_render::Camera;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
+/// A card of words that can be laid over the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Card {
+    Controls,
+    Credits,
+}
+
 pub struct Shown<'a> {
     pub menu: &'a Menu,
     pub frame: &'a Frame,
@@ -19,7 +26,7 @@ pub struct Shown<'a> {
     pub view: View,
     pub settings: &'a Settings,
     pub device: Device,
-    pub card: bool,
+    pub card: Option<Card>,
     pub note: Option<&'static str>,
     pub crashed: Option<f64>,
     pub timing: Option<&'a Second>,
@@ -54,7 +61,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if s.frame.gcas.flying && s.crashed.is_none() {
         note(&mut o, "TERRAIN", 330.0, AMBER);
     } else if let Some(words) = s.note {
-        note(&mut o, words, 330.0, WHITE);
+        note(&mut o, words, 300.0, WHITE);
     }
     if let Some(t) = s.crashed {
         // Fade out while the next flight is made ready.
@@ -65,12 +72,14 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     match s.menu.page {
         Page::Title => {
             title(&mut o, s);
-            card(&mut o, s.device, centre, 560.0);
+            controls(&mut o, s.device, centre, 560.0);
         }
-        Page::Paused if s.card => card(&mut o, s.device, centre, 300.0),
-        Page::Paused => pause(&mut o, s),
-        Page::Flying if s.card => card(&mut o, s.device, centre, 300.0),
-        Page::Flying => {}
+        Page::Paused if s.card.is_none() => pause(&mut o, s),
+        _ => match s.card {
+            Some(Card::Controls) => controls(&mut o, s.device, centre, 300.0),
+            Some(Card::Credits) => credits(&mut o, centre),
+            None => {}
+        },
     }
     if let Some(second) = s.timing {
         timing(&mut o, s, second, display);
@@ -81,7 +90,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
 fn note(o: &mut Overlay, words: &str, y: f32, ink: Ink) {
     let from = o.mark();
     let centre = o.width * 0.5;
-    o.text(words, [centre, y], Align::Middle, 30.0, ink);
+    o.text(words, [centre, y], Align::Middle, 24.0, ink);
     o.shade_since(from, EDGE);
 }
 
@@ -95,7 +104,7 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
     };
     let Some(nose) = on_screen(jet.att.forward()) else { return };
     // The glass is only so big. Keep to a circle round the nose.
-    let on_glass = |p: [f32; 2]| ((p[0] - nose[0]).powi(2) + (p[1] - nose[1]).powi(2)).sqrt() < 300.0;
+    let on_glass = |p: [f32; 2]| ((p[0] - nose[0]).powi(2) + (p[1] - nose[1]).powi(2)).sqrt() < 235.0;
 
     for (a, b) in [([-26.0, 0.0], [-11.0, 0.0]), ([-11.0, 0.0], [-5.5, 9.0]), ([-5.5, 9.0], [0.0, 0.0])] {
         for side in [1.0, -1.0] {
@@ -201,6 +210,7 @@ fn pause(o: &mut Overlay, s: &Shown) {
             Choice::Handling => format!("HANDLING: {}", handling(s.settings.handling)),
             Choice::View => format!("VIEW: {}", if s.settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),
             Choice::Controls => "CONTROLS".into(),
+            Choice::Credits => "CREDITS".into(),
             Choice::End => "END FLIGHT".into(),
         };
         let (y, lit) = (top + 30.0 + i as f32 * row, i == s.menu.item);
@@ -222,7 +232,7 @@ fn backdrop(o: &mut Overlay, centre: f32, top: f32, width: f32, height: f32) {
     o.panel([centre - width * 0.5, top], [width, height], 16.0, CARD);
 }
 
-fn card(o: &mut Overlay, device: Device, centre: f32, top: f32) {
+fn controls(o: &mut Overlay, device: Device, centre: f32, top: f32) {
     let rows: &[(&str, &str)] = match device {
         Device::Pad => &[
             ("LEFT STICK", "FLY: PULL BACK TO CLIMB"),
@@ -263,6 +273,43 @@ fn card(o: &mut Overlay, device: Device, centre: f32, top: f32) {
     }
 }
 
+/// The notices that the landscape's licences ask for, word for word. See assets/world/ATTRIBUTION.md.
+const CREDITS: [&str; 5] = [
+    "Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 \
+     provided under COPERNICUS by the European Union and ESA; all rights reserved",
+    "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of \
+     the Copernicus WorldDEM-30",
+    "Land cover and fields: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by \
+     ESA WorldCover consortium",
+    "Modified for this game: reprojected, smoothed and simplified; settlements, roads and airfields replaced with invented land \
+     cover; a fictional runway added. Not for navigation.",
+    "WorldCover: Creative Commons Attribution 4.0, creativecommons.org/licenses/by/4.0",
+];
+
+fn credits(o: &mut Overlay, centre: f32) {
+    let (size, wide, step) = (17.0, 1000.0, 32.0);
+    let mut lines: Vec<String> = Vec::new();
+    for notice in CREDITS {
+        let mut line = String::new();
+        for word in notice.split(' ') {
+            let longer = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+            if Overlay::text_width(&longer, size) > wide {
+                lines.push(std::mem::replace(&mut line, word.to_string()));
+            } else {
+                line = longer;
+            }
+        }
+        lines.push(line);
+        lines.push(String::new());
+    }
+    let tall = lines.len() as f32 * step + 30.0;
+    let top = (HEIGHT - tall) * 0.5;
+    backdrop(o, centre, top, wide + 90.0, tall);
+    for (i, line) in lines.iter().enumerate() {
+        o.text(line, [centre - wide * 0.5, top + 50.0 + i as f32 * step], Align::Left, size, WHITE);
+    }
+}
+
 fn timing(o: &mut Overlay, s: &Shown, t: &Second, display: (u32, u32)) {
     let jet = &s.frame.player;
     let lines = [
@@ -292,25 +339,30 @@ mod tests {
             for page in [Page::Title, Page::Flying, Page::Paused] {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
-                        let menu = Menu { page, item: 0 };
-                        let settings = Settings { view, ..Default::default() };
-                        let (second, machine) = (Second::default(), "APPLE M5");
-                        let shown = Shown {
-                            menu: &menu,
-                            frame: &frame,
-                            camera,
-                            view,
-                            settings: &settings,
-                            device,
-                            card: true,
-                            note: Some("CORRECTED HANDLING"),
-                            crashed: None,
-                            timing: Some(&second),
-                            machine,
-                        };
-                        let [left, top, right, bottom] = draw(&shown, display).bounds();
-                        let (w, h) = (display.0 as f32, display.1 as f32);
-                        assert!(left >= 0.0 && top >= 0.0 && right <= w && bottom <= h, "{display:?} {page:?} {device:?}");
+                        for card in [None, Some(Card::Controls), Some(Card::Credits)] {
+                            let menu = Menu { page, item: 0 };
+                            let settings = Settings { view, ..Default::default() };
+                            let (second, machine) = (Second::default(), "APPLE M5");
+                            let shown = Shown {
+                                menu: &menu,
+                                frame: &frame,
+                                camera,
+                                view,
+                                settings: &settings,
+                                device,
+                                card,
+                                note: Some("CORRECTED HANDLING"),
+                                crashed: None,
+                                timing: Some(&second),
+                                machine,
+                            };
+                            let [left, top, right, bottom] = draw(&shown, display).bounds();
+                            let (w, h) = (display.0 as f32, display.1 as f32);
+                            assert!(
+                                left >= 0.0 && top >= 0.0 && right <= w && bottom <= h,
+                                "{display:?} {page:?} {device:?} {card:?}"
+                            );
+                        }
                     }
                 }
             }

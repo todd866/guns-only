@@ -8,8 +8,9 @@ use guns_core::{Device, DeviceInput, button, key};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
-    #[default]
     Title,
+    /// Where the game opens: in the air, with nothing to choose first.
+    #[default]
     Flying,
     Paused,
 }
@@ -21,10 +22,12 @@ pub enum Choice {
     Handling,
     View,
     Controls,
+    Credits,
     End,
 }
 
-pub const CHOICES: [Choice; 6] = [Choice::Resume, Choice::Restart, Choice::Handling, Choice::View, Choice::Controls, Choice::End];
+pub const CHOICES: [Choice; 7] =
+    [Choice::Resume, Choice::Restart, Choice::Handling, Choice::View, Choice::Controls, Choice::Credits, Choice::End];
 
 /// Presses that move through a menu, each true for one picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

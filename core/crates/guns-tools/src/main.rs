@@ -1,22 +1,32 @@
 //! Pictures with no display attached.
 //!
 //! `guns shot OUT.png [WIDTHxHEIGHT]` draws one fixed view.
-//! `guns fly FOLDER [WIDTHxHEIGHT]` flies the demo the apps have, and keeps a picture of each part.
+//! `guns fly FOLDER [WIDTHxHEIGHT] [detail]` flies the demo the apps have, and keeps a picture of each part.
+//! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
+//! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
+//! `guns sky NAME DIR [WIDTHxHEIGHT] [detail]` draws named views of the sky.
 #![allow(clippy::disallowed_methods)]
 
 mod fly;
+mod jets;
+mod land;
 mod offscreen;
+mod picture;
+mod sky;
 
 use guns_core::{Frame, Quat, units::deg, v3};
-use guns_render::{Camera, Light, Overlay, Quality, Scene, Seat};
+use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("shot") => shot(&args[1..]),
         Some("fly") => fly::fly(&args[1..]),
+        Some("jets") => jets::run(&args[1..]),
+        Some("land") => land::run(&args[1..]),
+        Some("sky") => sky::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);
         }
     }
@@ -37,11 +47,12 @@ fn shot(args: &[String]) {
         frame: &frame,
         camera: Camera { eye: v3(0.0, 3000.0, 0.0), att: Quat::from_heading_pitch_bank(0.6, deg(-6.0), deg(25.0)), fov_y: deg(60.0), near: 0.1 },
         light: Light { sun: guns_core::V3::from_heading(deg(70.0), deg(14.0)) },
+        weather: Weather::default(),
         time: 0.0,
         exposure: 1.0,
     };
     let t = std::time::Instant::now();
-    let pixels = stage.picture(&scene, &Overlay::new(size));
+    let picture = stage.picture(&scene);
     println!("{} on {} in {:.0} ms", out, stage.device_name(), t.elapsed().as_secs_f64() * 1e3);
-    offscreen::save_png(out, size, &pixels);
+    picture.save(out);
 }

@@ -96,6 +96,7 @@ typedef struct GunsConfig {
     uint32_t width, height; // of the drawable, in pixels
     GunsLog log; // may be null
     const uint8_t *saved; // what guns_saved last gave, or null
+    const char *assets;   // the folder of files the game is made of, as UTF-8
     uint32_t saved_len;
     uint32_t reserved;
 } GunsConfig;

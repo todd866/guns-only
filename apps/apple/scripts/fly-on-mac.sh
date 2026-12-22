@@ -40,7 +40,7 @@ shoot() { screencapture -x "$out/$1.png" || echo "::warning::no picture of the s
 
 await "first picture shown" 60
 sleep 1
-shoot 1-title
+shoot 1-cockpit
 await "demo: turning" 60
 sleep 2
 shoot 2-turning

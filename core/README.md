@@ -6,6 +6,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | Crate | What it owns |
 | --- | --- |
 | `guns-core` | Deterministic maths, input types, and `Frame`: the one thing the presentation reads |
+| `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
 | `guns-tools` | Pictures, film and playtests with no display |
 
@@ -21,6 +22,43 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 - Shaders: put `FRAME_WGSL`, then `LIGHT_WGSL`, in front of your own source. Positions are relative
   to the eye. Lit surfaces use `sun_light`, `sky_light`, `sky_mirror` and `through_air`, so that all
   of them match the sky.
+- Light is counted as the brightness of matt white in it: a surface of colour `c` shows
+  `c * (sun_light(p) * max(dot(n, frame.sun.xyz), 0.0) + sky_light(n))`. Multiply by `PI` where a
+  formula wants light per area.
+
+## The sky
+
+| File | What it does |
+| --- | --- |
+| `weather.rs` | The three named times of day, with exact sun angles, and what the weather holds |
+| `atmosphere.rs` | Tables of scattered and absorbed light, after Hillaire 2020 |
+| `cloud_field.rs` | Where the cumulus stand and their shape, grown from a seed |
+| `clouds.rs` | Lighting, marching and settling them |
+| `finish.rs`, `film.rs` | Exposure, glow, the pilot's eyesight, film response, enlarging |
+
+Group 0 is the same for every pass that draws the world, and is declared by `FRAME_WGSL` and
+`LIGHT_WGSL`: 0 frame, 1 air, 2 clouds (uniforms), 3 `smooth_clamp`, 4 `tiled` (samplers), 5 ambient
+(uniform), 6 transmittance, 7 sky view, 8 air volume, 9 cloud shade, 10 cloud layer, 11 cloud reach
+(textures). It takes 6 of the 16 textures a stage may use.
+
+Clouds are drawn before anything solid. `through_air` looks up how much cloud stands in front of a
+point, so solid things, smoke and tracers all sit rightly in cloud, and no depth buffer is stored:
+the multisampled targets are memoryless and must be cleared at the start of the scene pass.
+
+`EYES_WGSL` is what load does to the pilot's sight. The HUD should be drawn through it too.
+
+`Scene::weather` and `Scene::light` may change at any time, but a change regrows and relights the
+clouds, which takes most of a second: do it behind a loading screen.
+
+## The land
+
+- `assets/world/world.gwp` holds the terrain. Its credits are in `ATTRIBUTION.md` beside it and must
+  be shown in the game.
+- `assets/scenery/scenery.gws` holds trees and buildings. `pack.py` beside it makes it from the
+  scenery kit.
+- Nothing on the land moves, so the motion of any pixel of it follows from its depth and the two
+  cameras.
+- `guns land all DIRECTORY` draws every named view; `guns land cost -` times them.
 
 ## Working without a graphics card
 
@@ -28,3 +66,25 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 
     cargo build --profile quick -p guns-tools
     ./gpu-env target/quick/guns shot /tmp/out.png 1280x720
+    ./gpu-env target/quick/guns sky evening-3000-sun /tmp 960x540
+
+`guns sky` alone lists the named views. `guns sky all DIR` draws them all, `guns sky strip DIR` flies
+through a cloud, and `guns sky cost DIR 3840x2160 0` times whole frames on a real graphics card.
+
+Named pictures of aircraft, from the models in `~/.local/state/guns-only/assets/models` or `--models DIR`:
+
+    ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --detail 0
+
+The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `flame`, `cockpit-ahead`, `cockpit-left`,
+`cockpit-back` and `cockpit-turn`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
+wrong before. `steady` measures whether a far jet flickers or changes suddenly.
+
+## Aircraft in the renderer
+
+- Load with `renderer.jets.load` and `load_cockpit`. Until then the world is drawn without them.
+- In the cockpit seat, put the camera at `head::motion(jet).eye(jet, renderer.jets.eye(kind))`.
+- Displays: draw into one texture laid out as `models::SCREENS` and hand it to
+  `jets.show_on_displays` once.
+- A pass that draws the ground adds `jets::ground_shadow_wgsl(group)` to its source, binds
+  `jets.ground.group`, and multiplies sunlight by `jet_shadow(p)`.
+- The pass that reads the finished scene looks it up at `shimmered(ndc)` from `SHIMMER_WGSL`.

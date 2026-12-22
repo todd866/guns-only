@@ -1,0 +1,71 @@
+{
+ "format": "GOWORLD1",
+ "bytes": 24681603,
+ "sha256": "46253ceb5bb4b4d864e7702c0f35df43084f3eee37fd0487d5c20006fbf799f6",
+ "epistemic": "measured terrain and land cover, modified; settlements, roads and airfields removed; runway is fiction",
+ "frame": {
+  "x": "east",
+  "y": "up",
+  "z": "north",
+  "units": "m",
+  "rowZero": "south",
+  "projection": "transverse Mercator, WGS84, k0=1, origin 48.55 N 25.10 E",
+  "heights": "metres above the EGM2008 geoid, surface model (includes tree canopy)"
+ },
+ "near": {
+  "nodes": 4096,
+  "spacingM": 30,
+  "originEastNorthM": [
+   -61440,
+   -61440
+  ]
+ },
+ "cover": {
+  "cells": 8192,
+  "cellM": 15,
+  "originEastNorthM": [
+   -61440,
+   -61440
+  ],
+  "classes": [
+   "forest",
+   "shrub",
+   "meadow",
+   "former field",
+   "gravel or bare",
+   "water",
+   "wetland"
+  ]
+ },
+ "tint": {
+  "texels": 4096,
+  "texelM": 30,
+  "low4": "greenness on open ground, conifer share in forest",
+  "high4": "brightness"
+ },
+ "far": {
+  "nodes": 1024,
+  "spacingM": 480,
+  "originEastNorthM": [
+   -245760,
+   -245760
+  ],
+  "coverTexels": 2048,
+  "coverTexelM": 240
+ },
+ "minHeightM": 134.71067810058594,
+ "maxHeightM": 2050.70361328125,
+ "runway": {
+  "id": "recovery.f22a.north-meadow.v1",
+  "epistemic": "fiction",
+  "thresholdEastNorthM": [
+   33000,
+   29700
+  ],
+  "elevationM": 335.8,
+  "landingHeadingDeg": 340,
+  "lengthM": 2800,
+  "widthM": 45,
+  "touchdownAimAlongM": 300
+ }
+}

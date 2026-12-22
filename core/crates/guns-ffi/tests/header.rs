@@ -31,7 +31,11 @@ macro_rules! values {
 #[test]
 fn both_sides_agree() {
     let (mut source, mut expected) = (String::new(), String::new());
-    layout!(source, expected, "GunsConfig" = Config { version, flags, layer, width, height, log, saved, saved_len, reserved });
+    layout!(
+        source,
+        expected,
+        "GunsConfig" = Config { version, flags, layer, width, height, log, saved, assets, saved_len, reserved }
+    );
     layout!(source, expected, "GunsFrame" = Frame { shown_at, width, height, input, reserved });
     layout!(source, expected, "GunsFeedback" = Feedback { flags, rumble_low, rumble_high });
     layout!(source, expected, "GunsInput" = DeviceInput { device, buttons, pressed, keys, keys_pressed, touching, pads });

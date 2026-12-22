@@ -1,0 +1,211 @@
+//! A map of the ground around the eye, seen from above: the shade of trees and houses, worn lanes,
+//! mown grass. It is drawn again only when the eye has moved some way, because nothing on it moves.
+
+use guns_core::V3;
+use guns_world::Ground;
+
+use super::kit::Kit;
+use super::places::{Mark, Places};
+use super::plants::{Plants, SQUARE};
+use crate::Gpu;
+
+/// Texels to a side, and metres to a texel.
+const SIDE: u32 = 2048;
+const TEXEL: f64 = 1.25;
+const SIZES: u32 = 6;
+/// Half the width of the map, metres.
+pub const HALF: f64 = SIDE as f64 * TEXEL * 0.5;
+/// Drawn again when the eye is this far from the middle.
+const STRAY: f64 = 300.0;
+/// Longest shade drawn, in heights of the thing that throws it.
+const LONGEST: f64 = 7.0;
+const ROOM: usize = 40_000;
+
+const ROUND_TREE: u32 = 0;
+const POINTED_TREE: u32 = 1;
+const HOUSE: u32 = 2;
+const LANE: u32 = 3;
+const LAWN: u32 = 4;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Stroke {
+    ends: [f32; 4],
+    size: [f32; 4],
+    kind: u32,
+}
+
+pub struct Paint {
+    pub view: wgpu::TextureView,
+    sizes: Vec<wgpu::TextureView>,
+    halving: Vec<wgpu::BindGroup>,
+    draw: wgpu::RenderPipeline,
+    halve: wgpu::RenderPipeline,
+    strokes: wgpu::Buffer,
+    /// Middle of the map as it was last drawn.
+    middle: Option<V3>,
+}
+
+/// What the map shows.
+pub struct Ink<'a> {
+    pub kit: &'a Kit,
+    pub ground: &'a Ground,
+    pub places: &'a Places,
+    pub plants: &'a Plants,
+    pub sun: V3,
+}
+
+impl Paint {
+    pub fn new(gpu: &Gpu, blended: &wgpu::Sampler) -> Paint {
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let device = &gpu.device;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("paint"),
+            size: wgpu::Extent3d { width: SIDE, height: SIDE, depth_or_array_layers: 1 },
+            mip_level_count: SIZES,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let sizes: Vec<_> = (0..SIZES)
+            .map(|level| {
+                texture.create_view(&wgpu::TextureViewDescriptor { base_mip_level: level, mip_level_count: Some(1), ..Default::default() })
+            })
+            .collect();
+        let strongest = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Max };
+        let attributes = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Uint32];
+        let pipeline = |label, source: &str, buffers: &[Option<wgpu::VertexBufferLayout<'_>>], blend| {
+            let module = gpu.shader(label, &[source]);
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: None,
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let rows = wgpu::VertexBufferLayout { array_stride: size_of::<Stroke>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attributes };
+        let draw = pipeline("paint", include_str!("../shaders/land/paint.wgsl"), &[Some(rows)], Some(wgpu::BlendState { color: strongest, alpha: strongest }));
+        let halve = pipeline("halve", include_str!("../shaders/land/halve.wgsl"), &[], None);
+        let layout = halve.get_bind_group_layout(0);
+        let halving = sizes[..sizes.len() - 1]
+            .iter()
+            .map(|larger| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("halve"),
+                    layout: &layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(larger) },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(blended) },
+                    ],
+                })
+            })
+            .collect();
+        let strokes = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("paint strokes"),
+            size: (ROOM * size_of::<Stroke>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Paint { view: texture.create_view(&Default::default()), sizes, halving, draw, halve, strokes, middle: None }
+    }
+
+    pub fn forget(&mut self) {
+        self.middle = None;
+    }
+
+    /// Make sure the map lies round the eye. Returns its middle.
+    pub fn follow(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, eye: V3, ink: &Ink<'_>) -> V3 {
+        if let Some(middle) = self.middle.filter(|m| (*m - eye).flat().length() < STRAY) {
+            return middle;
+        }
+        // On a whole texel, so that what is drawn twice looks the same twice.
+        let whole = |v: f64| (v / TEXEL).round() * TEXEL;
+        let middle = V3 { x: whole(eye.x), y: 0.0, z: whole(eye.z) };
+        self.middle = Some(middle);
+        let mut strokes = marks(middle, ink);
+        strokes.truncate(ROOM);
+        gpu.queue.write_buffer(&self.strokes, 0, bytemuck::cast_slice(&strokes));
+        let mut pass = into(encoder, &self.sizes[0]);
+        pass.set_pipeline(&self.draw);
+        pass.set_vertex_buffer(0, self.strokes.slice(..));
+        pass.draw(0..30, 0..strokes.len() as u32);
+        drop(pass);
+        for (smaller, group) in self.sizes[1..].iter().zip(&self.halving) {
+            let mut pass = into(encoder, smaller);
+            pass.set_pipeline(&self.halve);
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        middle
+    }
+}
+
+fn into<'a>(encoder: &'a mut wgpu::CommandEncoder, view: &wgpu::TextureView) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("paint"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            resolve_target: None,
+            depth_slice: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+        })],
+        ..Default::default()
+    })
+}
+
+fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
+    let on_map = |p: [f64; 2]| [((p[0] - middle.x) / HALF) as f32, ((p[1] - middle.z) / HALF) as f32];
+    let near = |p: [f64; 2], margin: f64| (p[0] - middle.x).abs().max((p[1] - middle.z).abs()) < HALF + margin;
+    let scaled = |v: f64| (v / HALF) as f32;
+    let flat = ink.sun.flat().length().max(1e-6);
+    let away_from_sun = [-ink.sun.x / flat, -ink.sun.z / flat];
+    // Land that rises away from the sun catches a shadow sooner.
+    let shade = |p: [f64; 2], tall: f64| {
+        let n = ink.ground.normal(p[0], p[1]);
+        let rise = -(n.x * away_from_sun[0] + n.z * away_from_sun[1]) / n.y;
+        let long = tall / (ink.sun.y.max(0.02) / flat + rise).max(1.0 / LONGEST);
+        [p[0] + away_from_sun[0] * long, p[1] + away_from_sun[1] * long]
+    };
+    let ends = |from: [f64; 2], to: [f64; 2]| {
+        let (a, b) = (on_map(from), on_map(to));
+        [a[0], a[1], b[0], b[1]]
+    };
+    let mut out = Vec::new();
+    let mut ground_marks = |list: &[Mark], kind| {
+        for m in list.iter().filter(|m| near(m.from, 1000.0) || near(m.to, 1000.0)) {
+            out.push(Stroke { ends: ends(m.from, m.to), size: [scaled(m.half_width), 0.0, 0.0, 0.0], kind });
+        }
+    };
+    ground_marks(&ink.places.lanes, LANE);
+    ground_marks(&ink.places.lawns, LAWN);
+    for s in ink.places.standing.iter().filter(|s| near([s.at.x, s.at.z], 100.0)) {
+        let item = &ink.kit.items[s.item];
+        let (sin, cos) = s.heading.sin_cos();
+        let half = |k: usize| scaled((item.high[k] - item.low[k]) as f64 * 0.44);
+        let p = [s.at.x, s.at.z];
+        out.push(Stroke { ends: ends(p, shade(p, item.height() as f64 * 0.8)), size: [half(0), half(2), sin as f32, cos as f32], kind: HOUSE });
+    }
+    for (corner, plants) in ink.plants.squares().filter(|(c, _)| near([c[0] + SQUARE * 0.5, c[1] + SQUARE * 0.5], SQUARE)) {
+        for plant in plants.iter().filter(|p| p.stands > 0.8) {
+            let p = [corner[0] + plant.at[0] as f64, corner[1] + plant.at[2] as f64];
+            let item = &ink.kit.items[plant.item as usize];
+            let kind = if item.name.starts_with("spruce") { POINTED_TREE } else { ROUND_TREE };
+            let half_width = scaled((item.spread() * plant.scale) as f64);
+            out.push(Stroke { ends: ends(p, shade(p, plant.stands as f64)), size: [half_width, 0.8, 0.0, 0.0], kind });
+        }
+    }
+    out
+}

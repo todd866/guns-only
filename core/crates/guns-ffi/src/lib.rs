@@ -4,7 +4,7 @@ pub mod abi;
 mod logging;
 mod surface;
 
-use guns_app::{App, Outcome, Plain, Screen};
+use guns_app::{App, Assets, Outcome, Screen};
 use guns_render::Quality;
 
 pub struct Engine {
@@ -16,7 +16,7 @@ pub struct Engine {
 
 /// # Safety
 /// `config` must point to a valid `Config` whose `layer` is a live `CAMetalLayer` and whose `saved` is
-/// null or holds `saved_len` bytes.
+/// null or holds `saved_len` bytes, and whose `assets` is null or ends in a zero.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn guns_create(config: *const abi::Config) -> *mut Engine {
     // SAFETY: promised by the caller.
@@ -43,14 +43,20 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     let (instance, surface) = unsafe { surface::for_layer(config.layer) }?;
     let quality = if config.flags & abi::start::MAC != 0 { Quality::MAC } else { Quality::TV };
     let size = (config.width, config.height);
-    let screen = pollster::block_on(Screen::open(&instance, surface, size, quality)).map_err(|e| e.to_string())?;
+    let mut screen = pollster::block_on(Screen::open(&instance, surface, size, quality)).map_err(|e| e.to_string())?;
     let saved = if config.saved.is_null() {
         &[]
     } else {
         // SAFETY: promised by the caller.
         unsafe { std::slice::from_raw_parts(config.saved, config.saved_len as usize) }
     };
-    let mut app = App::new(Box::new(Plain), saved, config.flags & abi::start::DEMO != 0);
+    if config.assets.is_null() {
+        return Err("the app did not say where its files are".into());
+    }
+    // SAFETY: promised by the caller.
+    let folder = unsafe { std::ffi::CStr::from_ptr(config.assets) }.to_str().map_err(|e| e.to_string())?;
+    let ground = screen.load(&Assets::read(folder.as_ref())?)?;
+    let mut app = App::new(Box::new(ground), saved, config.flags & abi::start::DEMO != 0);
     app.set_machine(&screen.machine());
     Ok(Engine { app, screen, saved: String::new() })
 }

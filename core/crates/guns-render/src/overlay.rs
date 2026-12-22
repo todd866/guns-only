@@ -93,6 +93,10 @@ impl Overlay {
         });
     }
 
+    pub fn text_width(text: &str, height: f32) -> f32 {
+        lettering::width(text) * height
+    }
+
     /// Letters whose capitals are `height` tall, standing on `y`.
     pub fn text(&mut self, text: &str, at: [f32; 2], align: Align, height: f32, ink: Ink) {
         let wide = lettering::width(text) * height;

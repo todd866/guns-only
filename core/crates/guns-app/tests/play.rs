@@ -36,8 +36,7 @@ fn back_pauses_resumes_and_belongs_to_the_system_only_on_the_title() {
         p.time += 1.0 / 60.0;
         p.app.advance(p.time, &pad()).system_back
     };
-    assert!(back(&mut p));
-    p.press(button::A);
+    // It opens in the air, with nothing to choose first.
     assert_eq!(p.app.page(), Page::Flying);
     assert!(!back(&mut p));
     p.press(button::MENU);
@@ -47,13 +46,31 @@ fn back_pauses_resumes_and_belongs_to_the_system_only_on_the_title() {
     assert_eq!(p.app.frame().player.pos, still);
     p.press(button::MENU);
     assert_eq!(p.app.page(), Page::Flying);
+
+    // "End flight" is the last line of the menu.
+    p.press(button::MENU);
+    (0..10).for_each(|_| p.press(button::DOWN));
+    p.press(button::A);
+    assert_eq!(p.app.page(), Page::Title);
+    assert!(back(&mut p));
+    p.press(button::A);
+    assert_eq!(p.app.page(), Page::Flying);
+}
+
+#[test]
+fn untouched_it_flies_itself() {
+    let mut p = Player::new(b"");
+    let height = p.app.frame().player.pos.y;
+    p.frames(60 * 60, DeviceInput::default());
+    let jet = &p.app.frame().player;
+    assert_eq!(p.app.page(), Page::Flying);
+    assert!((jet.pos.y - height).abs() < 60.0 && jet.vel.elevation().abs() < 0.02, "{} m", jet.pos.y);
 }
 
 #[test]
 fn losing_the_controller_in_the_air_pauses() {
     let mut p = Player::new(b"");
     p.frames(2, pad());
-    p.press(button::A);
     p.frames(2, DeviceInput::default());
     assert_eq!(p.app.page(), Page::Paused);
 }
@@ -62,7 +79,6 @@ fn losing_the_controller_in_the_air_pauses() {
 fn handling_changes_in_the_air_and_is_remembered() {
     let mut p = Player::new(b"");
     p.frames(2, pad());
-    p.press(button::A);
     assert_eq!(p.app.unsaved(), None);
     p.press(button::LEFT);
     let saved = p.app.unsaved().expect("a change to keep");
@@ -71,7 +87,6 @@ fn handling_changes_in_the_air_and_is_remembered() {
 
     let mut again = Player::new(saved.as_bytes());
     again.frames(2, pad());
-    again.press(button::A);
     again.press(button::LEFT);
     assert!(again.app.unsaved().unwrap().contains("handling original"));
 }
@@ -79,8 +94,8 @@ fn handling_changes_in_the_air_and_is_remembered() {
 #[test]
 fn a_crash_is_over_and_flying_again_in_under_two_seconds() {
     let mut p = Player::new(b"");
+    let begun_at = p.app.frame().player.pos;
     let keys = |keys: u32| DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() };
-    p.frames(1, DeviceInput { keys_pressed: key::ENTER, ..keys(key::ENTER) });
     p.frames(2, keys(0));
     // Push over with the override held, which keeps the ground avoidance off, and wait for the ground.
     let mut frames = 0;
@@ -97,7 +112,7 @@ fn a_crash_is_over_and_flying_again_in_under_two_seconds() {
     }
     assert!(waited < 120, "{waited} pictures");
     assert_eq!(p.app.page(), Page::Flying);
-    assert!(p.app.frame().player.pos.y > 2_900.0);
+    assert!((p.app.frame().player.pos - begun_at).length() < 100.0);
 }
 
 #[test]

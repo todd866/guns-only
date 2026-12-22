@@ -1,27 +1,61 @@
-// A clear sky from single scattering, cheap enough to evaluate per pixel. The full atmosphere
-// replaces this; it is here so that every other pass has light and a horizon to work against.
+// Whatever no solid thing covers: the sky, the sun, and the far ground beyond the edge of the
+// terrain.
 @vertex fn vs(@builtin(vertex_index) i: u32) -> FullScreen { return full_screen(i, 0.0); }
 
-fn clear_sky(d: vec3f) -> vec3f {
-  let mu = max(dot(d, frame.sun.xyz), 0.0);
-  let up = max(d.y, 0.0);
-  let zenith = vec3f(0.10, 0.23, 0.52);
-  let horizon = vec3f(0.62, 0.74, 0.86);
-  let warm = vec3f(1.0, 0.62, 0.32) * pow(mu, 6.0) * (1.0 - up) * 0.5;
-  let disc = vec3f(30.0) * smoothstep(0.99996, 0.99999, mu);
-  return mix(horizon, zenith, pow(up, 0.42)) + warm + disc;
+// The sun is far brighter than the picture can hold. This much is enough to glare.
+const DISC = 1500.0;
+
+fn sun_disc(d: vec3f) -> vec3f {
+  let away = sqrt(max(0.0, 2.0 - 2.0 * dot(d, frame.sun.xyz)));
+  let pixel = 2.0 * frame.lens.y * frame.size.w;
+  let cover = smoothstep(air.sun.w + pixel, air.sun.w - pixel, away);
+  if (cover <= 0.0) { return vec3f(0.0); }
+  // The rim is dimmer and redder: we see less deep into the sun there.
+  let rim = sqrt(max(0.0, 1.0 - away * away / (air.sun.w * air.sun.w)));
+  let shade = pow(vec3f(max(rim, 0.05)), vec3f(0.4, 0.5, 0.65));
+  let h = eye_height();
+  return air.sun.rgb * textureSampleLevel(transmittance, smooth_clamp, transmittance_uv(h, d.y), 0.0).rgb * shade * (cover * DISC);
+}
+
+fn random(cell: vec2f) -> f32 { return fract(sin(dot(cell, vec2f(127.1, 311.7))) * 43758.547); }
+
+fn soft_noise(p: vec2f) -> f32 {
+  let c = floor(p);
+  let f = p - c;
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(random(c), random(c + vec2f(1.0, 0.0)), u.x), mix(random(c + vec2f(0.0, 1.0)), random(c + 1.0), u.x), u.y);
+}
+
+// Farmland and woods seen from a height, for land beyond the edge of the terrain. `size` is the
+// smallest thing worth drawing, in metres; anything finer has already run together into its average.
+fn far_land(at: vec2f, size: f32) -> vec3f {
+  const AVERAGE = vec3f(0.115, 0.13, 0.06);
+  // Fields lie in blocks, each turned its own way.
+  let block = floor(at / 2600.0 + 0.6 * soft_noise(at / 1700.0));
+  let turn = random(block) * 1.5;
+  let turned = vec2f(at.x * cos(turn) + at.y * sin(turn), at.y * cos(turn) - at.x * sin(turn));
+  let field = random(floor(turned / vec2f(520.0, 210.0)) + block * 17.0);
+  let crop = mix(mix(vec3f(0.08, 0.11, 0.045), vec3f(0.165, 0.155, 0.08), smoothstep(0.35, 0.75, field)), vec3f(0.135, 0.115, 0.06), step(0.88, field));
+  let wood = smoothstep(0.54, 0.63, 0.65 * soft_noise(at / 3100.0) + 0.35 * soft_noise(at / 700.0));
+  let land = mix(crop, vec3f(0.042, 0.062, 0.028), wood);
+  return mix(land, AVERAGE, smoothstep(120.0, 900.0, size));
 }
 
 @fragment fn fs(in: FullScreen) -> @location(0) vec4f {
   let d = normalize(view_ray(in.ndc));
-  if (d.y < 0.0) {
-    // Flat ground at sea level until the terrain arrives, with kilometre squares for scale.
-    let t = frame.eye.w / -d.y;
-    let p = frame.eye.xz + d.xz * t;
-    let grid = step(vec2f(0.5), fract(p / 2000.0));
-    let ground = mix(vec3f(0.16, 0.22, 0.09), vec3f(0.24, 0.27, 0.12), abs(grid.x - grid.y));
-    let haze = 1.0 - exp(-t / 45000.0);
-    return vec4f(mix(ground, clear_sky(vec3f(d.x, 0.0, d.z)), haze), 1.0);
+  let uv = vec2f(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+  let sky = clear_sky(d) * sunlit_air(uv);
+  let ground = to_ground(eye_height(), d.y);
+  if (ground < 0.0) {
+    let cloud = textureSampleLevel(cloud_layer, smooth_clamp, uv, 0.0);
+    return vec4f((sky + sun_disc(d)) * cloud.a + cloud.rgb, 1.0);
   }
-  return vec4f(clear_sky(d), 1.0);
+  let away = ground * 1000.0;
+  let p = d * away;
+  let size = away * 2.0 * frame.lens.y * frame.size.w / max(-d.y, 0.02);
+  let lit = far_land(frame.eye.xz + p.xz, size) * (sun_light(p) * max(frame.sun.y, 0.0) + sky_light(vec3f(0.0, 1.0, 0.0)));
+  // The sky's table already holds the air as far as the ground.
+  let seen = sky + lit * air_between(p).through * smoothstep(400.0, 100.0, ground);
+  let cloud = cloud_before(uv, away);
+  return vec4f(seen * cloud.a + cloud.rgb, 1.0);
 }

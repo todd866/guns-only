@@ -5,16 +5,15 @@ use crate::clock::Clock;
 use crate::demo::Demo;
 use crate::flight::{Flight, Intent};
 use crate::hands::{Gate, Hands, Order};
-use crate::hud::{self, Shown};
+use crate::hud::{self, Card, Shown};
 use crate::land::Land;
 use crate::menu::{Choice, Menu, Page, Reader};
 use crate::settings::Settings;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::timing::{Cost, Timing};
-use guns_core::units::deg;
-use guns_core::{Device, DeviceInput, EventKind, Frame, V3, math};
+use guns_core::{Device, DeviceInput, EventKind, Frame, math};
 use guns_flight::Handling;
-use guns_render::{Camera, Light, Overlay, Scene, Seat};
+use guns_render::{Camera, Overlay, Scene, Seat, TimeOfDay};
 
 /// How long a crash is looked at before the next flight begins by itself.
 const CRASH_SECONDS: f64 = 1.4;
@@ -54,7 +53,7 @@ pub struct App {
     seconds: f64,
 
     device: Device,
-    card: bool,
+    card: Option<Card>,
     note: Option<(&'static str, f64)>,
     timing: Timing,
     machine: String,
@@ -83,8 +82,8 @@ impl App {
             chase: Chase::default(),
             seconds: 0.0,
             device: Device::None,
-            card: false,
-            note: None,
+            card: None,
+            note: Some(("CONTROLS ARE IN THE PAUSE MENU", 6.0)),
             timing: Timing::default(),
             machine: String::new(),
         }
@@ -153,6 +152,8 @@ impl App {
                 }
                 rest
             }
+            // Nobody has touched anything yet: the jet flies itself.
+            Page::Flying if self.device == Device::None => rest,
             Page::Flying => {
                 let (intent, orders) = self.hands.fly(input, &self.now.player, dt);
                 for order in orders {
@@ -163,6 +164,12 @@ impl App {
             Page::Paused => {
                 if input.keys_pressed & guns_core::key::R != 0 {
                     self.choose(Choice::Restart, raw);
+                } else if self.card.is_some() {
+                    // Any press puts the card away.
+                    let p = self.reader.read(input);
+                    if p.choose || p.back {
+                        self.card = None;
+                    }
                 } else if let Some(choice) = self.menu.press(self.reader.read(input)) {
                     self.choose(choice, raw);
                 }
@@ -185,7 +192,7 @@ impl App {
                 self.flight.jet.gear.down = down;
                 self.say(if down { "GEAR DOWN" } else { "GEAR UP" });
             }
-            Order::Card => self.card = !self.card,
+            Order::Card => self.turn_card(Card::Controls),
             Order::Timing => {
                 self.settings.timing = !self.settings.timing;
                 self.unsaved = true;
@@ -202,7 +209,8 @@ impl App {
             }
             Choice::Handling => self.change_handling(),
             Choice::View => self.change_view(),
-            Choice::Controls => self.card = !self.card,
+            Choice::Controls => self.turn_card(Card::Controls),
+            Choice::Credits => self.turn_card(Card::Credits),
             Choice::End => {
                 self.restart();
                 self.go(Page::Title, raw);
@@ -215,7 +223,11 @@ impl App {
         self.menu = Menu { page, item: 0 };
         self.gate.close(raw);
         self.reader = Reader::default();
-        self.card = false;
+        self.card = None;
+    }
+
+    fn turn_card(&mut self, card: Card) {
+        self.card = if self.card == Some(card) { None } else { Some(card) };
     }
 
     /// Stop the flight where it is. The player starts it again.
@@ -302,7 +314,8 @@ impl App {
         Scene {
             camera,
             seat,
-            light: Light { sun: V3::from_heading(deg(245.0), deg(12.0)) },
+            light: TimeOfDay::Evening.light(),
+            weather: TimeOfDay::Evening.weather(1),
             time: self.seconds,
             exposure: 1.0,
             frame: &self.shown,
@@ -318,7 +331,7 @@ impl App {
                 view: self.settings.view,
                 settings: &self.settings,
                 device: self.device,
-                card: self.card || self.menu.page == Page::Title,
+                card: self.card,
                 note: self.note.map(|(words, _)| words),
                 crashed: self.flight.crashed,
                 timing: self.settings.timing.then_some(&self.timing.last),

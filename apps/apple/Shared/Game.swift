@@ -11,6 +11,11 @@ final class Game {
     let controls = Controls()
     private let engine: OpaquePointer
     private static let settings = "settings"
+    #if os(macOS)
+        private static let files = "Contents/Resources/assets"
+    #else
+        private static let files = "assets"
+    #endif
 
     /// Nil when it could not start. The log says why.
     init?(layer: CAMetalLayer, width: UInt32, height: UInt32, flags: UInt32) {
@@ -25,7 +30,12 @@ final class Game {
             config.log = writeLog
             config.saved = saved.baseAddress
             config.saved_len = UInt32(saved.count)
-            return guns_create(&config)
+            // The folder is copied into the app whole, from core/assets.
+            let folder = Bundle.main.bundleURL.appending(path: Self.files).path(percentEncoded: false)
+            return folder.withCString { folder in
+                config.assets = folder
+                return guns_create(&config)
+            }
         }
         guard let engine else { return nil }
         self.engine = engine

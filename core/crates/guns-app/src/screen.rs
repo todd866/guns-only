@@ -1,9 +1,12 @@
 //! A display to draw on: a layer in a native window, or a canvas in a page.
 
 use crate::app::{App, Feedback};
+use crate::assets::Assets;
 use crate::timing::Cost;
 use guns_core::DeviceInput;
+use guns_render::guns_world::Ground;
 use guns_render::{Gpu, GpuError, OverlayPass, Quality, Renderer, wgpu};
+use std::sync::Arc;
 use web_time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +58,14 @@ impl Screen {
         let overlay = OverlayPass::new(&gpu, seen);
         let renderer = Renderer::new(gpu, seen, (config.width, config.height));
         Ok(Screen { surface, config, renderer, overlay, last: None, shown: 0 })
+    }
+
+    /// Bring in the world, the jet and the cockpit. Returns the ground.
+    pub fn load(&mut self, assets: &Assets) -> Result<Arc<Ground>, String> {
+        let start = Instant::now();
+        let ground = assets.load(&mut self.renderer)?;
+        log::info!("loaded in {:.0} ms", milliseconds(start));
+        Ok(ground)
     }
 
     pub fn machine(&self) -> String {

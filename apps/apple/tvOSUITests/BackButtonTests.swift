@@ -8,9 +8,8 @@ final class BackButtonTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
-        settle("0 title")
+        settle("1 flying")
 
-        press(.select, "1 flying")
         press(.menu, "2 paused")
         XCTAssertEqual(app.state, .runningForeground, "Back must not leave a flight")
         press(.menu, "3 resumed")
@@ -18,7 +17,7 @@ final class BackButtonTests: XCTestCase {
 
         press(.menu, "4 paused again")
         // "End flight" is the last line, and pressing down stops there.
-        for _ in 0..<6 {
+        for _ in 0..<7 {
             XCUIRemote.shared.press(.down)
             Thread.sleep(forTimeInterval: 0.3)
         }

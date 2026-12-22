@@ -7,7 +7,7 @@ pub trait Land {
     fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64;
 }
 
-/// The plain at sea level that the renderer draws until the landscape arrives.
+/// A plain at sea level, for tests.
 pub struct Plain;
 
 impl Land for Plain {
@@ -16,5 +16,14 @@ impl Land for Plain {
     }
     fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
         0.0
+    }
+}
+
+impl Land for std::sync::Arc<guns_render::guns_world::Ground> {
+    fn height(&self, east: f64, north: f64) -> f64 {
+        self.as_ref().height(east, north)
+    }
+    fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64 {
+        self.as_ref().ceiling(east, north, reach)
     }
 }

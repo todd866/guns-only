@@ -28,6 +28,7 @@ pub struct Config {
     pub height: u32,
     pub log: Log,
     pub saved: *const u8,
+    pub assets: *const c_char,
     pub saved_len: u32,
     pub reserved: u32,
 }

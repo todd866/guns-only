@@ -6,6 +6,11 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		600000000000000000000041 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 600000000000000000000040 /* assets */; };
+		600000000000000000000042 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 600000000000000000000040 /* assets */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		60000000000000000000A001 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -17,6 +22,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		600000000000000000000040 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = assets; path = ../../core/assets; sourceTree = "<group>"; };
 		600000000000000000000011 /* Guns Only (tvOS) */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Guns Only.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		600000000000000000000031 /* Guns Only (macOS) */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Guns Only.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		600000000000000000000021 /* Guns Only UI Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Guns Only UI Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -96,6 +102,7 @@
 		600000000000000000000002 = {
 			isa = PBXGroup;
 			children = (
+				600000000000000000000040 /* assets */,
 				600000000000000000000004 /* Shared */,
 				600000000000000000000013 /* tvOS */,
 				600000000000000000000033 /* macOS */,
@@ -236,6 +243,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				600000000000000000000041 /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -243,6 +251,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				600000000000000000000042 /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

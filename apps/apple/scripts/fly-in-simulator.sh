@@ -69,25 +69,21 @@ shoot() { xcrun simctl io "$udid" screenshot --type=png "$out/$1.png"; }
 
 await "first picture shown" 120
 sleep 1
-shoot 1-title
-
-await "demo: cockpit" 90
+shoot 1-cockpit
 xcrun simctl io "$udid" recordVideo --codec=h264 --force "$out/flight.mp4" 2>"$out/recording.log" &
 recording=$!
-sleep 1
-shoot 2-cockpit
 await "demo: turning" 90
 sleep 2
-shoot 3-turning
+shoot 2-turning
 await "demo: chase" 90
 sleep 1
-shoot 4-chase
+shoot 3-chase
 await "demo: paused" 90
 sleep 1
-shoot 5-paused
+shoot 4-paused
 await "demo: remote" 90
 sleep 3
-shoot 6-remote
+shoot 5-remote
 kill -INT "$recording" 2>/dev/null || true
 wait "$recording" || echo "::warning::the simulator could not record a video"
 
@@ -102,5 +98,5 @@ if ls "$out"/*.ips >/dev/null 2>&1; then
     echo "::error::the app left a crash report"
     exit 1
 fi
-python3 "$here/check-shots.py" "$out"/[1-6]-*.png
+python3 "$here/check-shots.py" "$out"/[1-5]-*.png
 grep -E "graphics|display|pictures a second" "$log" | head -n 40
