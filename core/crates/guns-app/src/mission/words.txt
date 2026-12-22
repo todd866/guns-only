@@ -16,7 +16,7 @@
 #   none                     the jet is not in the picture at all
 #   part, tail, small, blur  cut off by the edge, going away, too far off, moving in the frame
 #   high, level              well above her, or eye to eye
-#   gear                     wheels down: then nothing else is said to be true
+#   gear                     wheels down, and they show: then nothing else is said to be true
 #   near, close, fast        near enough to see a face, very near, faster than she could follow
 #   again                    the last picture was bad too
 #   asked                    she got the thing she asked for
