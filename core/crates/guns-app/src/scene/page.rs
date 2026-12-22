@@ -24,6 +24,20 @@ pub fn draw(o: &mut Overlay, scene: &Scene, s: &Shown) {
     }
 }
 
+/// As few lines as fit, and about as long as each other: no word is left alone on the last.
+fn balanced(words: &str, size: f32, wide: f32) -> Vec<String> {
+    let mut best = wrapped(words, size, wide);
+    let most = best.len();
+    for step in 1..=9 {
+        let next = wrapped(words, size, wide * (1.0 - 0.055 * step as f32));
+        if next.len() > most {
+            break;
+        }
+        best = next;
+    }
+    best
+}
+
 /// Returns the top of what it drew.
 fn operator(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) -> f32 {
     let (large, small) = (46.0 * k, 26.0 * k);
@@ -33,7 +47,7 @@ fn operator(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) -> f32 {
     // A long sentence is a sentence and not a number: smaller, and on as many lines as it needs.
     let short = last.text.len() <= 22;
     let size = if short { large } else { 30.0 * k };
-    let lines = wrapped(&last.text, size, widest.min(1_050.0 * k) - 80.0);
+    let lines = balanced(&last.text, size, widest.min(1_150.0 * k) - 80.0);
     let broad = lines.iter().map(|l| Overlay::text_width(l, size)).fold(0.0, f32::max);
     let gone: String = before.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join(" ");
     let trail = Overlay::text_width(&gone, small);
@@ -58,7 +72,7 @@ fn others(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) {
     let Some((said, age, left)) = &voice.other else { return };
     let solid = (*age as f32 / 0.2).min(*left as f32 / 0.4).clamp(0.0, 1.0);
     let (centre, size) = (o.width * 0.5, 23.0 * k);
-    let lines = wrapped(&said.text, size, (o.width - 2.0 * SAFE).min(900.0 * k) - 60.0);
+    let lines = balanced(&said.text, size, (o.width - 2.0 * SAFE).min(900.0 * k) - 60.0);
     let broad = lines.iter().map(|l| Overlay::text_width(l, size)).fold(Overlay::text_width(&said.who, size * 0.66), f32::max) + 60.0 * k;
     let tall = size * (1.5 * lines.len() as f32 + 1.7);
     o.panel([centre - broad * 0.5, foot - tall], [broad, tall], 10.0, faded(CARD, 0.75 * solid));

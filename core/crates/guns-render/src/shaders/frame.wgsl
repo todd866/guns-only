@@ -14,6 +14,7 @@ struct Frame {
   shift: vec4f,
   snow: vec4f,
   white: vec4f,
+  craft: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

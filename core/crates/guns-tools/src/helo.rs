@@ -252,7 +252,9 @@ fn scene(args: &[String]) {
     stage.bring_helicopter(&mut app, &helo);
     stage.clouds(&app.scene().weather);
     let mut listener = guns_app::helo_guest::Listener::new(device, 0.55, 16);
-    let (mut said, mut next, mut kept) = (0, 0.0, 0);
+    // A few pictures from the middle are enough while something is being made: from this second, and so many.
+    let [from, most] = [3, 4].map(|i| rest.get(i).and_then(|n| n.parse::<u32>().ok()));
+    let (mut said, mut next, mut kept) = (0, f64::from(from.unwrap_or(0)), 0);
     for i in 1..60 * 300 {
         let play = app.helicopter().expect("the helicopter");
         let voice = play.scene.as_ref().expect("a scene").voice();
@@ -276,7 +278,7 @@ fn scene(args: &[String]) {
                 println!("{path} at {time:.0} s: {}", app.helicopter().and_then(|p| p.scene.as_ref()?.voice().log.last().cloned()).unwrap_or_default());
             }
         }
-        if app.scene_outcome().is_some() {
+        if app.scene_outcome().is_some() || most.is_some_and(|most| kept >= most) {
             break;
         }
     }

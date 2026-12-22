@@ -1741,7 +1741,8 @@ impl App {
     }
 
     fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Drawn<'_> {
-        Drawn { camera, seat, light: self.conditions.light(), weather: self.conditions.weather, time: self.seconds, exposure: 1.0, frame: &self.shown }
+        let exposure = self.helo.as_ref().and_then(|h| h.scene.as_ref()).map_or(1.0, |s| s.exposure());
+        Drawn { camera, seat, light: self.conditions.light(), weather: self.conditions.weather, time: self.seconds, exposure, frame: &self.shown }
     }
 
     pub fn overlay(&self, display: (u32, u32)) -> Overlay {

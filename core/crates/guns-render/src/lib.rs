@@ -42,7 +42,7 @@ pub use upscale::Upscale;
 pub use weather::{TimeOfDay, Weather};
 pub use wgpu;
 
-use guns_core::{Frame, V3};
+use guns_core::{Frame, JetKind, V3};
 
 use atmosphere::Atmosphere;
 use clouds::Clouds;
@@ -135,6 +135,7 @@ pub struct Renderer {
     /// Which of them the latest scene was drawn with.
     layer: usize,
     sky: wgpu::RenderPipeline,
+    windscreen: wgpu::RenderPipeline,
     finish: Finish,
     targets: Targets,
     pub land: Land,
@@ -199,13 +200,23 @@ impl Renderer {
             &[HDR_FORMAT],
             Some((behind_everything(), gpu.quality.samples)),
         );
+        let windscreen = wiring::full_screen_over(
+            device,
+            "cold windscreen",
+            &gpu.shader("windscreen", &[FRAME_WGSL, LIGHT_WGSL, include_str!("shaders/windscreen.wgsl")]),
+            "fs",
+            &[&frame_layout],
+            &[HDR_FORMAT],
+            Some((behind_everything(), gpu.quality.samples)),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
         let upscaling = gpu.quality.upscaler.then(|| Upscaling::new(&gpu, &frame_layout, targets.for_upscaling()));
         let mut life = Life::new(&gpu, &frame_layout);
         if let Some(up) = &upscaling {
             life.follow(&gpu, &frame_layout, &up.before);
         }
         let finish = Finish::new(&gpu, format, &frame_layout, &finish_inputs(&uniforms, &targets, &upscaling));
-        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, finish, targets, land, sea, jets, trails, life, upscaling }
+        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, windscreen, finish, targets, land, sea, jets, trails, life, upscaling }
     }
 
     /// Size the scene is drawn at, before it is enlarged.
@@ -285,6 +296,8 @@ impl Renderer {
             let [x, y, z] = (V3 { y: ground, ..at } - scene.camera.eye).to_f32();
             u.snow = [x, y, z, scene.frame.player.surfaces.rotors.snow * season.winter];
             u.white = [season.white, season.frost, season.winter, 0.0];
+            let q = scene.frame.player.att;
+            u.craft = [q.x, q.y, q.z, q.w].map(|n| n as f32);
         }
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         if self.sea.level.is_none() {
@@ -342,6 +355,11 @@ impl Renderer {
             self.life.draw_clear(&mut pass);
             self.trails.draw(&mut pass);
             self.jets.draw_clear(&mut pass);
+            let cold = u.white[1] > 0.0 || u.snow[3] > 0.0;
+            if cold && scene.seat == Seat::Cockpit && scene.frame.player.kind == JetKind::Heron {
+                pass.set_pipeline(&self.windscreen);
+                pass.draw(0..3, 0..1);
+            }
         }
         if let Some(up) = &mut self.upscaling {
             up.draw(&mut encoder, &self.frame_groups[layer], &self.jets, &self.life, &t.depth.view);

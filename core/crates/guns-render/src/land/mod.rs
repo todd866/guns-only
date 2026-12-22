@@ -448,7 +448,8 @@ impl Land {
         }
 
         let glows: Vec<Glow> = if self.season.lamps > 0.0 { l.places.lamps.iter().map(|lamp| lamp.seen_from(eye, self.season.lamps)).collect() } else { Vec::new() };
-        let torch = self.torch.map(|(at, color)| places::Lamp { at, radius: 0.35, color }.seen_from(eye, 9.0));
+        // The lamp itself, and the snow it lights round it.
+        let torch = self.torch.iter().flat_map(|&(at, color)| [(0.35, 9.0), (2.4, 0.16)].map(|(radius, gain)| places::Lamp { at, radius, color }.seen_from(eye, gain)));
         let glows: Vec<Glow> = glows.into_iter().chain(torch).collect();
         gpu.queue.write_buffer(&l.lamps, 0, bytemuck::cast_slice(&glows));
         self.frame.lamps = glows.len() as u32;
@@ -601,7 +602,7 @@ impl Loaded {
         entries.push(wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&kinds) });
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("land"), layout: &land.layout, entries: &entries });
 
-        let most_lamps = (places.lamps.len() + 1) * size_of::<Glow>();
+        let most_lamps = (places.lamps.len() + 2) * size_of::<Glow>();
         Ok(Loaded {
             squares: Squares::new(&ground, budget(gpu).fineness),
             corners: filled::<Corner>(gpu, "scenery corners", wgpu::BufferUsages::VERTEX, &kit.corners),

@@ -2,15 +2,18 @@ title: Hold still, by voice alone
 area: helicopters
 rank: 60
 size: 3h
-state: open
+state: underway
 needs: helicopter-flight mission-engine
 skills: rust, flight
 files: core/crates/guns-app/src/mission/list.rs core/crates/guns-app/src/mission/
 story: chapter-05 radio checks
+branch: native-helo-2
 ---
 ## Why
 
 The pilot can't see the hook. They can only do what the voice in the door says.
+
+Built on branch native-helo-2: two scenes, on every device, with the plain words. What it costs on a real graphics card is not measured.
 
 ## Good looks like
 
