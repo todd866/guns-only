@@ -6,6 +6,7 @@ use crate::pace::Pace;
 use crate::timing::Cost;
 use guns_core::DeviceInput;
 use guns_metalfx::Scaler;
+use guns_render::guns_life::Country;
 use guns_render::guns_world::Ground;
 use guns_render::{CloudField, Gpu, GpuError, OverlayPass, Quality, Renderer, wgpu};
 use std::sync::Arc;
@@ -107,13 +108,19 @@ impl Screen {
         Ok(ground)
     }
 
+    /// The land as those who live on it know it, once it is loaded.
+    pub fn country(&self) -> Option<Arc<dyn Country>> {
+        self.renderer.land.country().map(|c| c as Arc<dyn Country>)
+    }
+
     /// Draw every kind of picture once where nobody sees it. The first use of anything costs the graphics
     /// card far more than the second: better now than in the first seconds of a flight.
-    pub fn rehearse(&mut self, app: &App) {
+    pub fn rehearse(&mut self, app: &mut App) {
         let start = Instant::now();
         let display = (self.config.width, self.config.height);
         let format = self.config.view_formats.first().copied().unwrap_or(self.config.format);
         let aside = self.renderer.gpu.target("rehearsal", display, format, 1);
+        app.show_life(display, &mut self.renderer);
         for scene in app.rehearsal() {
             guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &scene, &aside.view);
         }
@@ -145,7 +152,7 @@ impl Screen {
             let gap = self.last.map_or(0.0, |last| shown_at - last);
             app.count(gap, Cost { think, draw, wait });
             if let Some(share) = self.pace.count(gap) {
-                log::info!("too slow: drawing the scene at {:.0}% of its first size", share * 100.0);
+                log::info!("to keep up the pace, the scene is now drawn at {:.0}% of its first size", share * 100.0);
                 self.renderer.rescale(self.first_scale * share);
             }
         }
@@ -154,7 +161,7 @@ impl Screen {
     }
 
     /// Draw the game as it stands. Returns the milliseconds spent waiting and drawing too.
-    fn draw(&mut self, app: &App, size: (u32, u32)) -> (Outcome, f32, f32) {
+    fn draw(&mut self, app: &mut App, size: (u32, u32)) -> (Outcome, f32, f32) {
         if self.gone.load(Ordering::Relaxed) {
             return (Outcome::Lost, 0.0, 0.0);
         }
@@ -177,6 +184,7 @@ impl Screen {
         let format = self.config.view_formats.first().copied();
         let view = picture.texture.create_view(&wgpu::TextureViewDescriptor { format, ..Default::default() });
         let display = (self.config.width, self.config.height);
+        app.show_life(display, &mut self.renderer);
         guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), &view);
         self.overlay.draw(&self.renderer.gpu, &app.overlay(display), display, &view);
         self.renderer.gpu.queue.present(picture);
@@ -189,7 +197,7 @@ impl Screen {
     }
 
     /// The same picture again, for the moment the app leaves the screen.
-    pub fn redraw(&mut self, app: &App) {
+    pub fn redraw(&mut self, app: &mut App) {
         self.draw(app, (self.config.width, self.config.height));
     }
 

@@ -7,7 +7,7 @@
 
 mod prepare;
 
-use guns_app::{App, Floor, Outcome, SKY, Screen, weather};
+use guns_app::{App, Floor, Outcome, RUNWAY_LAMPS, SKY, Screen, weather};
 use guns_core::{DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::arrive::Arrival;
@@ -120,7 +120,7 @@ impl Game {
 
     /// Once, before the first picture.
     pub fn rehearse(&mut self) {
-        self.screen.rehearse(&self.app);
+        self.screen.rehearse(&mut self.app);
     }
 
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
@@ -207,9 +207,13 @@ impl Game {
             && let Some(c) = self.coming.take()
         {
             let renderer = self.screen.renderer();
+            renderer.land.season.lamps = RUNWAY_LAMPS;
             renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery).map_err(failed)?;
             let ground = renderer.land.ground().cloned().ok_or_else(|| failed("the land has no ground"))?;
             self.app.land_arrives(Box::new(ground));
+            if let Some(country) = self.screen.country() {
+                self.app.bring_to_life(country);
+            }
             log::info!("the land has arrived");
         }
         Ok(())

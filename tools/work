@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+"""The job board. One file per job in work/, and claims that every worktree of this clone can see.
+
+  tools/work                      what is ready, best first
+  tools/work list                 every job and its state
+  tools/work brief [ID]           one job as a full brief to paste to anybody (the best ready one if no ID)
+                                  --with-story adds the text of the private pages, for somebody on another machine
+  tools/work claim ID|next --as NAME     take it, or renew it if it is already yours
+  tools/work start ID --as NAME          make (or find again) its worktree and branch, once it is yours
+  tools/work release ID --as NAME        put it back
+  tools/work finish ID --as NAME --proof "what shows it works" [--trailer "Co-Authored-By: ..."]
+                                  on the job's own branch, everything else committed: runs the gate, marks the card done
+  tools/work reopen ID            for whoever merges, when finished work is turned down
+  tools/work new ID               a blank card
+  tools/work check                are the cards sound?
+
+A claim is a git ref, refs/work/ID, made with git's own compare-and-swap, so of two agents who ask at the
+same moment one is told no. It lasts 6 hours (--hours) and then anybody may take the job. A ref is seen by
+all worktrees of one clone and by no other clone. NAME is any label that tells agents apart; use no personal
+or machine names, because this is a public repository.
+
+The story is private. A card's 'story' names pages of it, which are links in the folder story/ of the shared
+git folder, to the files where they are written. A clone without them is told to ask whoever leads.
+"""
+import argparse, json, re, subprocess, sys, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CARDS = ROOT / "work"
+STATES = ("open", "underway", "blocked", "done")
+AREAS = ("story", "missions", "teaching", "world", "helicopters", "awacs", "sound", "pages", "people", "remote",
+         "access", "speed", "web", "testing", "tools", "decision")
+FIELDS = ("title", "area", "rank", "size", "state", "needs", "skills", "files")
+PARTS = ("Why", "Good looks like", "Prove it")
+NOBODY = "0" * 40
+
+
+class Refused(Exception):
+    pass
+
+
+def git(*args, text=None, ok=False):
+    r = subprocess.run(["git", "-C", str(ROOT), *args], input=text, capture_output=True, text=True)
+    if r.returncode and not ok:
+        raise Refused(r.stderr.strip() or f"git {args[0]} failed")
+    return r.stdout.strip() if not r.returncode else None
+
+
+class Card:
+    def __init__(self, path):
+        self.id, self.path = path.stem, path
+        head, _, self.body = path.read_text().partition("\n---\n")
+        self.lines = [line.partition(":") for line in head.splitlines() if line.strip()]
+        self.of = {k.strip(): v.strip() for k, _, v in self.lines}
+        self.title, self.state, self.area = (self.of.get(k, "") for k in ("title", "state", "area"))
+        self.rank = int(self.of["rank"]) if self.of.get("rank", "").isdigit() else 9999
+        self.needs, self.files = self.of.get("needs", "").split(), self.of.get("files", "").split()
+
+    def wrong(self, cards):
+        for k in FIELDS:
+            if k not in self.of or not (self.of[k] or k in ("needs", "files")):
+                yield f"has no '{k}'"
+        for k in self.of:
+            if k not in FIELDS + ("branch", "because", "story"):
+                yield f"has an unknown field '{k}'"
+        if len(self.lines) != len(self.of):
+            yield "names a field twice"
+        if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", self.id):
+            yield "should be named in small letters, digits and hyphens"
+        if self.state not in STATES:
+            yield f"state should be one of {', '.join(STATES)}"
+        if self.area not in AREAS:
+            yield f"area should be one of {', '.join(AREAS)}"
+        if not self.of.get("rank", "").isdigit():
+            yield "rank should be a whole number"
+        if self.state in ("open", "blocked") and self.of.get("size") not in ("1h", "2h", "3h", "decision"):
+            yield "size should be 1h, 2h or 3h: split anything larger"
+        if self.state == "blocked" and not self.of.get("because"):
+            yield "is blocked, so needs 'because'"
+        if self.state == "underway" and not self.of.get("branch"):
+            yield "is underway, so needs 'branch'"
+        for page in self.of.get("story", "").split():
+            if not re.fullmatch(r"[a-z0-9-]+", page):
+                yield f"story should be names of pages, not '{page}'"
+        for n in self.needs:
+            if n not in cards:
+                yield f"needs '{n}', which is not a card"
+        for part in PARTS:
+            if not re.search(rf"^## {part}\n+[^#\s]", self.body, re.M):
+                yield f"has nothing under '## {part}'"
+
+
+def cards():
+    return {p.stem: Card(p) for p in sorted(CARDS.glob("*.md")) if p.name != "README.md"}
+
+
+def claims():
+    """What the refs say: {id: (sha, record)}."""
+    out = {}
+    for line in git("for-each-ref", "--format=%(objectname) %(refname)", "refs/work/").splitlines():
+        sha, ref = line.split()
+        try:
+            record = json.loads(git("cat-file", "blob", sha))
+        except (Refused, ValueError):
+            record = {"who": "unreadable", "until": 0}
+        out[ref.removeprefix("refs/work/")] = (sha, record)
+    return out
+
+
+def swap(job, record, was):
+    """Set the claim only if it still is what we last saw."""
+    ref = f"refs/work/{job}"
+    if record is None:
+        done = git("update-ref", "-d", ref, was, ok=True)
+    else:
+        sha = git("hash-object", "-w", "--stdin", text=json.dumps(record, indent=1))
+        done = git("update-ref", ref, sha, was or NOBODY, ok=True)
+    if done is None:
+        raise Refused(f"{job}: somebody else got there first. Run tools/work again.")
+
+
+def held(claim):
+    return bool(claim) and claim[1].get("until", 0) > time.time()
+
+
+def standing(card, all_cards, all_claims):
+    """(word, explanation). The word 'ready' means anybody may take it."""
+    claim = all_claims.get(card.id)
+    if card.state == "done":
+        return "done", ""
+    if claim and claim[1].get("done"):
+        return "finished", f"on {claim[1]['branch']}, not merged here yet"
+    if card.state == "blocked":
+        return "blocked", card.of.get("because", "")
+    if card.state == "underway":
+        return "underway", f"on {card.of.get('branch')}"
+    if held(claim):
+        return "claimed", f"by {claim[1]['who']}, {(claim[1]['until'] - time.time()) / 3600:.1f} h left"
+    waits = [n for n in card.needs if n not in all_cards or all_cards[n].state != "done"]
+    if waits:
+        return "waiting", "for " + ", ".join(waits)
+    return "ready", f"the claim by {claim[1]['who']} ran out: look for a branch job/{card.id}" if claim else ""
+
+
+def by_rank(some):
+    return sorted(some, key=lambda c: (c.rank, c.id))
+
+
+def ready(cs, cl):
+    return [c for c in by_rank(cs.values()) if standing(c, cs, cl)[0] == "ready"]
+
+
+def show(some, cs, cl):
+    for c in some:
+        word, why = standing(c, cs, cl)
+        print(f"{c.rank:>4}  {word:<9} {c.of.get('size', ''):<3} {c.area:<11} {c.id:<28} {c.title}{'  (' + why + ')' if why else ''}")
+
+
+def overlap(a, b):
+    a, b = a.rstrip("/"), b.rstrip("/")
+    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def shared(card, cs, cl):
+    """Others at work on the same files. A warning, never a refusal."""
+    for other in cs.values():
+        if other.id != card.id and standing(other, cs, cl)[0] in ("claimed", "underway", "finished"):
+            both = sorted({f for f in card.files for g in other.files if overlap(f, g)})
+            if both:
+                yield f"{other.id} ({standing(other, cs, cl)[1]}) also touches {', '.join(both)}"
+
+
+def base():
+    """New work starts from main once main has the board, and until then from wherever this is run."""
+    return "main" if git("cat-file", "-e", "main:tools/work", ok=True) is not None else git("rev-parse", "--short", "HEAD")
+
+
+def private(card, with_text):
+    """What a brief says about the private story, if the job needs it."""
+    names = card.of.get("story", "").split()
+    if not names:
+        return ""
+    # The bible holds for every page of the story.
+    if any(n.startswith("chapter-") for n in names) and "bible" not in names:
+        names.insert(0, "bible")
+    folder = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "story"
+    here = [folder / f"{n}.md" for n in names if (folder / f"{n}.md").exists()]
+    missing = [n for n in names if not (folder / f"{n}.md").exists()]
+    out = "\n## The private pages\n\nThe story is not public and may never be. Do not copy its words, names or events into a commit, a card, a\ntest, a file name or anything sent to another service. Read only; the writer owns these files.\n"
+    if here and not with_text:
+        out += "\n" + "\n".join(f"- read {p}" for p in here) + "\n"
+    if missing:
+        out += f"\nNot here: {', '.join(missing)}. Ask whoever leads for them before you begin. Do not guess what they say.\n"
+    if here and with_text:
+        out += "".join(f"\n### {p.stem}\n\n{p.read_text().strip()}\n" for p in here)
+    return out
+
+
+def brief(card, cs, cl, with_text=False):
+    word, why = standing(card, cs, cl)
+    careful = "".join(f"Careful: {s}.\n" for s in shared(card, cs, cl))
+    print(f"""# Job {card.id}: {card.title}
+
+You are working on Guns Only, a graphic novel in which you fly the jet. The repository is public.
+Read AGENTS.md first (one page), then the pages of docs/game/ that it names for your kind of work.
+
+State: {word}{' ' + why if why else ''}. Size: {card.of.get('size')}. Skills: {card.of.get('skills')}.
+Files you should expect to touch: {' '.join(card.files) or 'none yet'}
+{'Built on: ' + ', '.join(card.needs) if card.needs else 'Needs no other job.'}
+{careful}
+{card.body.strip()}
+{private(card, with_text)}
+## How to work
+
+From the top of your checkout:
+
+    tools/work claim {card.id} --as NAME      # NAME: any label for you, not a person or a machine
+    cd "$(tools/work start {card.id} --as NAME)"   # a worktree of your own, on branch job/{card.id}
+    # work; commit each step that works, staging paths by name
+    tools/gate                                # must pass; add --full if you changed anything in core/
+    tools/work finish {card.id} --as NAME --proof "what you ran and what it showed"
+
+Do not push, merge or deploy; whoever leads does that. If the job turns out to be wrong, too large or already
+done, tell whoever leads what you found and run: tools/work release {card.id} --as NAME""")
+
+
+def claim(args, cs):
+    for _ in range(50):
+        cl = claims()
+        if args.id == "next":
+            best = ready(cs, cl)
+            if not best:
+                raise Refused("nothing is ready")
+            card = best[0]
+        else:
+            card = find(cs, args.id)
+        was = cl.get(card.id)
+        mine = held(was) and was[1]["who"] == args.name
+        word, why = standing(card, cs, cl)
+        if word != "ready" and not mine:
+            raise Refused(f"{card.id} is {word} {why}")
+        now = time.time()
+        record = {"who": args.name, "branch": f"job/{card.id}", "since": was[1]["since"] if mine else now, "until": now + args.hours * 3600}
+        try:
+            swap(card.id, record, was and was[0])
+        except Refused:
+            if args.id == "next":
+                continue
+            raise
+        print(f"{card.id} is yours for {args.hours:g} h, as {args.name}. Claim it again to keep it longer.")
+        for s in shared(card, cs, cl):
+            print(f"careful: {s}")
+        print(f"next: tools/work brief {card.id}")
+        return
+    raise Refused("too many others are asking; try again")
+
+
+def start(args, cs):
+    card = find(cs, args.id)
+    was = claims().get(card.id)
+    if not held(was) or was[1]["who"] != args.name:
+        raise Refused(f"claim {card.id} first")
+    top = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).parent
+    tree, branch = top / ".worktrees" / card.id, f"job/{card.id}"
+    if not tree.exists():
+        if git("rev-parse", "--verify", "--quiet", branch, ok=True):
+            print(f"{branch} is there already: somebody began this. Read its log first.", file=sys.stderr)
+            git("worktree", "add", str(tree), branch)
+        else:
+            git("worktree", "add", str(tree), "-b", branch, base())
+    print(tree)
+
+
+def finish(args, cs):
+    card, cl = find(cs, args.id), claims()
+    was = cl.get(card.id)
+    if not was or was[1].get("done") or was[1]["who"] != args.name:
+        raise Refused(f"{card.id} is not claimed by {args.name}")
+    dirty = git("status", "--porcelain")
+    if dirty:
+        raise Refused("commit or remove these first:\n" + dirty)
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    if branch in ("main", "HEAD"):
+        raise Refused("finish on the job's own branch")
+    gate = subprocess.run([sys.executable, str(ROOT / "tools/gate")], capture_output=True, text=True)
+    if gate.returncode:
+        raise Refused("tools/gate does not pass:\n" + gate.stdout + gate.stderr)
+    text = re.sub(r"^state:.*$", "state: done", card.path.read_text(), count=1, flags=re.M).rstrip()
+    card.path.write_text(f"{text}\n\n## Done\n\n{args.proof.strip()}\n")
+    message = f"Finish job {card.id}: {card.title}" + (f"\n\n{args.trailer}" if args.trailer else "")
+    git("commit", "-m", message, "--", str(card.path.relative_to(ROOT)))
+    head = git("rev-parse", "HEAD")
+    swap(card.id, {"who": args.name, "branch": branch, "since": was[1]["since"], "done": time.time(), "commit": head}, was[0])
+    print(f"{card.id} is finished on {branch} at {head[:8]}. Whoever leads will merge it.")
+
+
+def find(cs, job):
+    if job not in cs:
+        near = [c for c in cs if job in c]
+        raise Refused(f"no card called {job}" + (f"; did you mean {', '.join(near)}?" if near else ""))
+    return cs[job]
+
+
+def ring(cs):
+    """Jobs that wait for each other, if any do."""
+    clear = set()
+
+    def walk(job, path):
+        if job in path:
+            return path[path.index(job):] + [job]
+        if job in clear or job not in cs:
+            return None
+        for n in cs[job].needs:
+            if found := walk(n, path + [job]):
+                return found
+        clear.add(job)
+        return None
+
+    return next((found for job in cs if (found := walk(job, []))), None)
+
+
+def check(cs):
+    bad = [f"work/{c.id}.md {w}" for c in cs.values() for w in c.wrong(cs)]
+    if found := ring(cs):
+        bad.append("jobs wait for each other: " + " > ".join(found))
+    if bad:
+        raise Refused("\n".join(bad))
+    print(f"{len(cs)} cards are sound")
+
+
+BLANK = """title: 
+area: 
+rank: 500
+size: 2h
+state: open
+needs: 
+skills: 
+files: 
+---
+## Why
+
+## Good looks like
+
+## Prove it
+"""
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("do", nargs="?", default="ready", choices=("ready", "list", "brief", "claim", "start", "release", "finish", "reopen", "new", "check"))
+    p.add_argument("id", nargs="?")
+    p.add_argument("--as", dest="name")
+    p.add_argument("--hours", type=float, default=6)
+    p.add_argument("--proof")
+    p.add_argument("--trailer")
+    p.add_argument("--with-story", action="store_true")
+    args = p.parse_args()
+    if args.do in ("claim", "start", "release", "finish"):
+        if not args.id or not args.name:
+            p.error(f"{args.do} needs a job and --as NAME")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", args.name):
+            p.error("a name is up to 40 letters, digits, dots and hyphens")
+    if args.do in ("reopen", "new") and not args.id:
+        p.error(f"{args.do} needs a job")
+    if args.do == "finish" and not (args.proof or "").strip():
+        p.error("finish needs --proof")
+    cs = cards()
+    if args.do == "ready":
+        cl = claims()
+        some = ready(cs, cl)
+        show(some, cs, cl)
+        print(f"\n{len(some)} ready of {len(cs)}. Read one: tools/work brief ID. Take one: tools/work claim ID --as NAME")
+    elif args.do == "list":
+        show(by_rank(cs.values()), cs, claims())
+    elif args.do == "brief":
+        cl = claims()
+        some = [find(cs, args.id)] if args.id else ready(cs, cl)[:1]
+        if not some:
+            raise Refused("nothing is ready")
+        brief(some[0], cs, cl, args.with_story)
+    elif args.do == "claim":
+        claim(args, cs)
+    elif args.do == "start":
+        start(args, cs)
+    elif args.do == "release":
+        was = claims().get(args.id)
+        if not was or was[1].get("done") or was[1]["who"] != args.name:
+            raise Refused(f"{args.id} is not claimed by {args.name}")
+        swap(args.id, None, was[0])
+        print(f"{args.id} is back on the board")
+    elif args.do == "finish":
+        finish(args, cs)
+    elif args.do == "reopen":
+        was = claims().get(args.id)
+        if not was or not was[1].get("done"):
+            raise Refused(f"{args.id} is not finished")
+        swap(args.id, None, was[0])
+        print(f"{args.id} is back on the board")
+    elif args.do == "new":
+        path = CARDS / f"{args.id}.md"
+        if path.exists():
+            raise Refused(f"{path.name} is there already")
+        path.write_text(BLANK)
+        print(path.relative_to(ROOT))
+    else:
+        check(cs)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Refused as e:
+        sys.exit(f"tools/work: {e}")

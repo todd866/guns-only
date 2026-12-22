@@ -7,6 +7,7 @@
 mod app;
 mod assets;
 mod camera;
+pub mod circuit;
 mod clock;
 pub mod craft;
 mod demo;
@@ -23,6 +24,7 @@ mod hud;
 mod land;
 mod menu;
 mod pace;
+pub mod runway;
 mod safety;
 mod screen;
 mod settings;
@@ -30,7 +32,7 @@ pub mod thumb;
 mod timing;
 
 pub use app::{App, Feedback, SKY, weather};
-pub use assets::{Assets, FILES};
+pub use assets::{Assets, FILES, RUNWAY_LAMPS};
 pub use helo_assets::{HELO_FILES, HeloAssets};
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;

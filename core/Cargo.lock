@@ -353,6 +353,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "guns-life"
+version = "0.1.0"
+dependencies = [
+ "guns-core",
+]
+
+[[package]]
 name = "guns-metalfx"
 version = "0.1.0"
 dependencies = [
@@ -368,6 +375,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "guns-core",
+ "guns-life",
  "guns-world",
  "half",
  "js-sys",
@@ -386,6 +394,7 @@ dependencies = [
  "guns-app",
  "guns-core",
  "guns-flight",
+ "guns-life",
  "guns-metalfx",
  "guns-render",
  "guns-world",

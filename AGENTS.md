@@ -1,119 +1,60 @@
-# Working in this repo alongside other agents
+# Guns Only: start here
 
-## Browser QA stays in the background
+**A graphic novel in which you fly the jet.** You are the newest pilot on an F-22 squadron in Alaska: mostly ordinary work, seen drily, in a year that is not ordinary. True to form in how it flies and what people say; easy and funny for somebody who stumbles in. It runs in a browser at guns-only.com, on a Mac and on an Apple TV. What it should be is in [docs/game/](docs/game/README.md); read that page once.
 
-The owner requested this on 2026-09-10 after test windows repeatedly stole focus.
-Use headless browsers for automated tests and screenshots. Hardware WebGL checks
-should use full Chromium headless (`headless: true`, `channel: "chromium"`) and
-verify the reported GPU. Do not fall back to visible windows or foreground an app
-without an explicit request for visible QA. Keep software rendering labeled and
-separate from hardware performance evidence. Close browsers and servers in `finally`.
+## Take a job
 
-Several agents work in this checkout at once, often all told "push towards production". Every
-rule below is here because it cost someone real time, mostly on 2026-07-31. None of it is
-generic advice.
+    tools/work                                # what is ready, what a player will notice first at the top
+    tools/work brief ID                       # everything you need for one, and the commands to do it
+    tools/work claim ID --as NAME             # or: claim next. NAME is any label; no personal or machine names
+    cd "$(tools/work start ID --as NAME)"     # a worktree and a branch of your own; work only there
+    tools/work finish ID --as NAME --proof "what you ran and what it showed"
 
-## 1. HEAD moves under you. Re-baseline before you blame yourself.
+No job fits? `tools/work new ID` makes a card. [work/README.md](work/README.md) says how to write one.
 
-An agent measured a clean baseline, worked for an hour, found seven failing tests and reported
-them as its own. HEAD had advanced **twice** in the meantime; three of those failures belonged to
-another agent's in-flight engine rewrite. It then spent four more rounds stashing and building
-worktrees to sort out which were which.
+## Build, test, look, fly
 
-**Use `bin/whose-red`.** It answers "what breaks *because of my paths*, holding everyone else's
-work — committed and uncommitted — exactly as it is":
+From `core/`. The first build takes many minutes; `target/quick` is the one to use.
 
-```sh
-bin/whose-red sim/Doctrine/Beats.cs -- "FullyQualifiedName~Carrier"
-```
+    cargo test --locked --workspace --profile quick
+    cargo build --locked --profile quick -p guns-tools
+    ./gpu-env target/quick/guns fly OUT 960x540             # flies the demo by script and keeps pictures
+    ./gpu-env target/quick/guns world all OUT               # the jet over the land; also: land, sky, jets, shot
+    ../tools/gate                                           # what every job must pass; --full for changes in core/
+    ../tools/gate --pictures before                         # before you change what is drawn; then: after
 
-It never touches the shared working tree. A red suite is not evidence that you broke it.
+`gpu-env` draws in software where there is no graphics card. Leave it out on a Mac. Look at every picture you change; say on the card what you saw. The Mac, Apple TV and web shells build in `.github/workflows/native.yml` and `web.yml`.
 
-## 2. Never `git add -A`. Ever.
+## Rules that matter
 
-One agent's `git add -A` swept another agent's *uncommitted, mid-edit* work into its commit —
-see `d755413`, whose message honestly admits it is recording "a parallel session's F9F-2
-sourcing". The other agent had not finished, had not tested, and had not chosen to commit.
+1. **The repository is public and the story is not.** No names of real people, keys, machine names, paths outside the repository, or copied text. Nothing of the plot beyond [story.md](docs/game/story.md): a brief that needs the private pages says where they are, or tells you to ask whoever leads.
+2. **Combat is not ours to design.** Weapons, tactics, targeting and opponents wait for the owner. Leave the marked gap.
+3. **Your worktree, your branch, your files.** Stage by name, never `git add -A`. Never `git stash`: it is shared. If the brief warns that somebody else is in a file, add a new file instead, or make your change small and late.
+4. **Do not push, merge or deploy.** Whoever leads does, as below: a merge to `main` publishes the site.
+5. **The simulation is exact.** Steps of 1/120 s, no clock, maths through `guns_core::math`. Pictures, words and sound never change it.
+6. **Say how sure you are.** A number a player could take for true goes in [facts.md](docs/game/facts.md) with its source. A speed measured without a graphics card is not a measurement.
+7. **Playable with one thumb on a television remote,** and in the [budgets](docs/game/budgets.md).
+8. **Tests and browsers run with no window and no sound.** Close what you open.
+9. Do not weaken a test or the gate to pass it. If one is wrong, that is a finding: write it on the card.
 
-Stage explicit paths, always. `git commit <path>` or `git add <path>`.
+## Landing a branch: for whoever leads
 
-## 3. Say what you are in, before you are in it.
+`main` is protected. It takes a branch only by pull request, brought up to date with `main`, and with both required checks green on that exact commit: *Deterministic, content, and unit contracts* and *Published browser and HUD smoke*.
 
-```sh
-bin/claim take sim/Doctrine/Beats.cs --as korea-panther --why "split recovery fixture"
-bin/claim check sim/SimulationSession.cs     # before editing; exits 1 if someone else holds it
-bin/claim list
-bin/claim release --as korea-panther
-```
+1. Read the branch. Look at its pictures. `git log -p origin/main..BRANCH` must hold nothing private in **any** commit, not only the last: what is pushed cannot be taken back.
+2. `git fetch`, merge `origin/main` into the branch, then `tools/gate --full`.
+3. Push the branch and open a pull request. Branches called `native-…` also build the Mac, Apple TV and web apps: look at those too.
+4. When the checks are green, merge. If `main` moved meanwhile, bring the branch up to date and wait again. Do not go round the protection.
+5. The merge runs the checks on `main` and then publishes guns-only.com. Open the site and fly it.
+6. Set the card of a branch that was `underway` to `done`, and remove the worktree. Turned down? `tools/work reopen ID`.
 
-Claims are **advisory** — nothing stops you editing a held file, but if you do it anyway you own
-the merge. They are a directory of plain files on purpose: Claude, Codex, Cursor and a human in an
-editor can all read them with `ls` and `cat`, and a crashed agent leaves a visible stale claim
-rather than a lock nobody can explain. Clear stale ones with `bin/claim release <path>`.
+## Where things live
 
-`git status --porcelain` also shows every agent's uncommitted work, not just yours — use it as the
-second check. If a file you want is already modified, you are about to collide. And prefer to
-**add a new file** over editing a contended one; new files have no merge surface.
-
-## 4. Do not repoint shared fixtures. Add your own.
-
-`Beats.CarrierApproach()` is not only the Korea carrier beat: other missions compose it as their
-generic recovery fixture. An agent changed its airframe for the Korea beat and silently changed
-the **Rapier's** recovery aircraft, breaking three automation tests that had nothing to do with
-its task.
-
-Before changing a shared setup, `grep` for who composes it. If two callers want different things,
-that is the signal to split the fixture, not to pick a winner.
-
-## 5. Beware constants calibrated to one aircraft.
-
-A shared system tuned against a single aircraft will fight the second aircraft that arrives.
-When you find one, say so in the code rather than retuning it for your own airframe.
-
-`SimulationSession.UpdateGoldenPath` used to pass `stabiliseSpeedMps: 90.0` for every airframe —
-the Rapier's clean stall speed, worn as a generic recovery constant. That instance is fixed.
-The call now passes the flying airframe's own approach speed, `stabiliseSpeedMps: approachMps`
-(`sim/SimulationSession.cs:4377`). `approachMps` comes from `PlayerApproachTrueAirspeedMps`
-(`sim/SimulationSession.cs:4332`), which uses live mass and that airframe's polar. The historical
-90 m/s coupling, and why a clean-stall formula was the wrong replacement, is recorded in
-`docs/approach-to-land-golden-path.md`.
-
-## 6. The gate serialises, so expect to queue.
-
-`bin/check` holds `/tmp/guns-only-gate.lock`. Parallel gates starved each other into false
-timeouts at load 70-85 on 2026-07-29 (five deploy gates died). One at a time is deliberate. Do not
-work around the lock.
-
-## 7. Nobody deploys unilaterally.
-
-A `bin/deploy-web --prod` does not ship "your change". It ships the branch you deploy, including
-other agents' committed and half-landed work. The old claim that `main` sat 53 commits ahead of
-`origin/main` is stale. On 2026-10-01 this checkout's local `main`
-(`8e9d28cddf3e4c61011b6a9e5528beab94d499cb`) was 0 commits ahead of the fetched `origin/main`
-(`2eca3c9501dd9df0e658e7159770f58bad36f698`) and 2 behind it. Recount before trusting an
-ahead/behind figure. Confirm with the human before pushing or deploying, however green your own
-work is.
-
-## 8. Land the epistemics with the number.
-
-Airframe data carries an `epistemic` label (`measured` / `surrogate` / `provisional` / `fiction`)
-and airframes keep a sources file (see `docs/airframes/f9f-2-panther/00-sources.md`). When you
-change a physical constant, record where it came from and what you rejected. Another agent will
-otherwise re-derive it, differently, next week.
-
-## 9. Never hand-copy the gitignored payload into a worktree.
-
-A fresh worktree needs ~812 MiB of gitignored terrain-atlas pages plus `.vercel/`. Twice on
-2026-08-05 that was done as a wholesale `cp -R web/wwwroot/content …`, which overwrote the
-**tracked** `web/wwwroot/content/packs/cobra-vietnam/environment/cobra-canyon.world.json` and
-produced ~20 unrelated-looking test failures from one reverted terrain field. The first one cost a
-full gate cycle to diagnose.
-
-```sh
-bin/worktree-prep .worktrees/prod-deploy-NNN main   # create + hydrate
-bin/worktree-prep .worktrees/prod-deploy-NNN        # re-hydrate in place
-```
-
-It copies only paths with nothing tracked under them, and fails loudly if hydration left
-`git status --porcelain` non-empty. It takes under a second (APFS clone). See
-`docs/release-pipeline.md` for the whole ship ritual and for what production now trusts from CI.
+| | |
+|---|---|
+| `core/` | the game, in Rust: [core/README.md](core/README.md) has the crates, conventions and picture tools |
+| `apps/` | thin shells for web, Mac and Apple TV |
+| `docs/game/` | the bible: what may be said of the story, voice, facts, budgets, [how to add content](docs/game/content.md) |
+| `work/` | the board: one file a job |
+| `tools/work`, `tools/gate` | the board's tool; the checks |
+| everything else | the old browser game, still live at `/classic.html`, and RC Odyssey at `/rc/`. Do not touch it for a job on the new game. Its rules, and the release path: [docs/old-game/working-rules.md](docs/old-game/working-rules.md), [docs/release-pipeline.md](docs/release-pipeline.md) |

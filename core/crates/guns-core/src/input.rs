@@ -120,6 +120,8 @@ pub struct Controls {
     pub speed_brake: bool,
     /// Ask the flight controls for more than the comfortable limit, at the cost of energy.
     pub override_limit: bool,
+    /// The pilot's hand is off the power, so the jet may set it where it knows best: on final approach.
+    pub power_free: bool,
     /// Bank the score and go home.
     pub go_home: bool,
     /// Change the padlocked target this tick.

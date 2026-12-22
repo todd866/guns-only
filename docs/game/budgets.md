@@ -1,0 +1,28 @@
+# Budgets
+
+A stranger waits for the download and feels every slow frame. Both are part of the game's quality.
+
+## Size
+
+`tools/gate` measures these. If a job needs more, take something out, or say so on the card and let whoever leads decide. What is new for a chapter should arrive while the one before it is being read, not before the first flight.
+
+| Files | At most | Why |
+|---|---|---|
+| `core/assets` | 60 MB | the whole game's data as it is stored; about 43 MB in December 2026 |
+| `core/assets/world` | 32 MB | the land, which is nearly all of the first wait |
+| `core/assets/models` | 22 MB | one jet and one cockpit take 16 |
+| `apps/web` | 0.2 MB | the page is a shell and holds no game |
+
+## Time
+
+| What | Must hold | How it is measured |
+|---|---|---|
+| Pictures a second | 60 on a fanless MacBook Air and on an Apple TV 4K | `guns time` on that machine. **Nothing on a machine without a graphics card counts as evidence** |
+| One picture | at most 18.5 ms for 95 in 100, 22 ms for 99 in 100 | the same |
+| One step of the simulation | 1/120 s of flight in well under 1 ms | tests in `guns-flight` and `guns-app` |
+| From opening the page to flying | first flight before the full-detail jet, cockpit and trees arrive | `apps/web/test.mjs` prints what was sent and when |
+| Memory on an Apple TV | well under 2 GB, where the system closes a game | on the device |
+
+The scene may be drawn smaller to keep the rate; the instruments and words never are. Sound uses no recordings: it is made from numbers, and costs no download. The sound thread never waits, allocates or logs.
+
+If your job draws or runs something every frame, say on the card what it costs and how you know. "I could not measure it here" is a good answer; a guess given as a measurement is not.
