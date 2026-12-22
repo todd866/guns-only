@@ -8,6 +8,7 @@ use guns_core::frame::{GcasFrame, Phase, PilotFrame, SortieFrame, Surfaces};
 use guns_core::math::smoothstep;
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, V3, v3};
+use guns_render::guns_world::{Map, maps};
 use guns_flight::{Atmosphere, Command, Handling, Jet, Pilot, Power, Roll, Start, Stick, calibrated, f22, steady_wind};
 
 /// What the player asks for this tick. Enough, with the start, to fly the same flight again.
@@ -31,17 +32,19 @@ pub struct Flight {
     events: Vec<Event>,
 }
 
-/// Where a flight begins: east, height and north, metres, and the compass heading.
-const START: [f64; 3] = [18_000.0, 930.0, 42_000.0];
-const START_HEADING: f64 = 225.0;
 
 /// Height of the jet's middle above the ground when its belly touches.
 const BELLY: f64 = 1.5;
 
 impl Flight {
-    /// In the air over the canyon at about 3,000 feet, with the evening sun ahead.
+    /// In the air where flights over the first map begin.
     pub fn new(law: Handling) -> Flight {
-        let pos = v3(START[0], START[1], START[2]);
+        Flight::over(&maps::CANYON, law)
+    }
+
+    /// In the air where flights over this map begin.
+    pub fn over(map: &Map, law: Handling) -> Flight {
+        let pos = v3(map.start[0], map.start[1], map.start[2]);
         let wind = steady_wind(pos);
         let air = Atmosphere::Temperate.at(pos.y);
         // Find the true speed that reads 400 knots here.
@@ -50,7 +53,7 @@ impl Flight {
             speed *= 400.0 * KT / calibrated(speed, &air);
         }
         // Moving with the air as well as through it, so that the nose starts straight into the flow.
-        let vel = V3::from_heading(deg(START_HEADING), 0.0) * speed + wind;
+        let vel = V3::from_heading(deg(map.start_heading_deg), 0.0) * speed + wind;
         let start = Start { pos, vel, bank: 0.0, mass: f22::FIGHTING_KG, lever: 0.8 };
         Flight {
             jet: Jet::new(start, wind, Atmosphere::Temperate, law),

@@ -10,6 +10,8 @@ mod prepare;
 use guns_app::{App, Floor, Outcome, SKY, Screen, weather};
 use guns_core::{DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
+use guns_render::guns_world::Map;
+use guns_render::land::Laid;
 use guns_render::land::arrive::Arrival;
 use guns_render::{CloudField, Quality, wgpu};
 use js_sys::{Array, Uint8Array};
@@ -61,12 +63,15 @@ struct Coming {
     arrival: Arrival,
     parts: Vec<Uint8Array>,
     scenery: Vec<u8>,
+    /// The map's roads and towns, and what was made of them, if they have come.
+    built: Option<([Vec<u8>; 2], Uint8Array)>,
     part: usize,
     row: usize,
 }
 
 #[wasm_bindgen]
 pub struct Game {
+    map: &'static Map,
     app: App,
     screen: Screen,
     coming: Option<Coming>,
@@ -85,6 +90,7 @@ impl Game {
     pub async fn open(
         canvas: web_sys::HtmlCanvasElement,
         large: bool,
+        map: u32,
         demo: bool,
         saved: String,
         floor: Vec<u8>,
@@ -97,7 +103,8 @@ impl Game {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(failed)?;
         let mut screen = Screen::open(&instance, surface, size, quality(large), false).await.map_err(failed)?;
-        let floor = Floor::read(floor).ok_or_else(|| failed("the floor map is damaged"))?;
+        let map = Map::numbered(map).ok_or_else(|| failed("there is no such map"))?;
+        let floor = Floor::read(floor, map).ok_or_else(|| failed("the floor map is damaged"))?;
         let mut app = App::new(Box::new(floor), saved.as_bytes(), demo);
         if saved.is_empty() {
             app.begin_outside();
@@ -106,7 +113,10 @@ impl Game {
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
         load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
-        Ok(Game { app, screen, coming: None })
+        // Its shaders are made now, behind the title, and not when the land comes.
+        let renderer = screen.renderer();
+        renderer.land.expect(&renderer.gpu, map);
+        Ok(Game { map, app, screen, coming: None })
     }
 
     /// Clouds from `prepare_clouds`, grown for the same size of machine.
@@ -177,10 +187,14 @@ impl Game {
         renderer.jets.load_cockpit(&renderer.gpu, &CockpitFiles { model, color, detail }).map_err(failed)
     }
 
-    /// Land from `prepare_land`. It is shown some seconds later, when all of it is on the graphics card.
-    pub fn land(&mut self, parts: &Array, scenery: Vec<u8>) {
-        let parts = parts.iter().map(|p| p.unchecked_into()).collect();
-        self.coming = Some(Coming { arrival: Arrival::new(&self.screen.renderer().gpu, SKY.light().sun), parts, scenery, part: 0, row: 0 });
+    /// Land from `prepare_land`, given a `draft` of the map or all of it. It is shown a little later, when all
+    /// of it is on the graphics card, in place of any that came before.
+    pub fn land(&mut self, parts: &Array, draft: bool, scenery: Vec<u8>, roads: Vec<u8>, towns: Vec<u8>) {
+        let mut parts: Vec<Uint8Array> = parts.iter().map(|p| p.unchecked_into()).collect();
+        let laid = parts.pop();
+        let built = laid.filter(|_| !roads.is_empty()).map(|laid| ([roads, towns], laid));
+        let arrival = Arrival::new(&self.screen.renderer().gpu, self.map, draft, SKY.light().sun);
+        self.coming = Some(Coming { arrival, parts, scenery, built, part: 0, row: 0 });
     }
 
     fn bring_in_land(&mut self) -> Result<(), JsError> {
@@ -207,7 +221,11 @@ impl Game {
             && let Some(c) = self.coming.take()
         {
             let renderer = self.screen.renderer();
-            renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery).map_err(failed)?;
+            let built = match &c.built {
+                Some(([roads, towns], laid)) => Some(([&roads[..], &towns[..]], Laid::from_bytes(&laid.to_vec()).map_err(failed)?)),
+                None => None,
+            };
+            renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery, built).map_err(failed)?;
             let ground = renderer.land.ground().cloned().ok_or_else(|| failed("the land has no ground"))?;
             self.app.land_arrives(Box::new(ground));
             log::info!("the land has arrived");

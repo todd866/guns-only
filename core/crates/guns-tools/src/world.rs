@@ -138,7 +138,7 @@ pub fn open(size: (u32, u32), quality: Quality, files: &Files) -> Stage {
         eprintln!("{e}");
         std::process::exit(1);
     });
-    load_land(&mut stage, &files.assets);
+    load_land(&mut stage, &files.assets, &guns_render::guns_world::maps::CANYON);
     stage.land().season = Season { lamps: 150.0, ..Season::default() };
     stage.clouds(&TIME.weather(1));
     stage

@@ -1,10 +1,12 @@
 //! Named pictures of the land, so that anyone can draw the same one again.
 //!
 //! `guns land NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws every scene whose name contains NAME, or
-//! all of them. `guns land cost -` times each scene, which means something only on a graphics card.
+//! all of them. `guns land cost -` and
+//! `guns land cost-alaska -` time each scene, which means something only on a graphics card.
 
 use std::path::{Path, PathBuf};
 
+use guns_render::guns_world::{Map, maps};
 use guns_core::{Frame, Quat, V3, units::deg, v3};
 use guns_render::land::{LandFiles, Season, VILLAGE};
 use guns_render::{Camera, Light, Quality, Scene, Seat, TimeOfDay};
@@ -39,8 +41,8 @@ impl Time {
         }
     }
 
-    fn season(self, lamps: f32) -> Season {
-        Season { mist: if self == Time::Dawn { 0.02 } else { 0.0 }, lamps, ..Season::default() }
+    fn season(self, map: &Map, lamps: f32) -> Season {
+        Season { mist: if self == Time::Dawn { 0.02 } else { 0.0 }, lamps, ..Season::of(map) }
     }
 }
 
@@ -69,7 +71,7 @@ const fn view(name: &'static str, time: Time, (east, north, height): (f64, f64, 
 }
 
 /// The first twelve have the cameras of the target pictures.
-const VIEWS: &[View] = &[
+const CANYON: &[View] = &[
     view("gold-10000ft-canyon", Time::Gold, (18_000.0, 46_000.0, Sea(3048.0)), 215.0, -10.0, 0.0),
     view("gold-10000ft-crosssun", Time::Gold, (20_000.0, 20_000.0, Sea(3048.0)), 330.0, -9.0, 0.0),
     view("gold-200ft-canyon", Time::Gold, (14_000.0, 36_000.0, Ground(61.0)), 235.0, -3.0, 0.0),
@@ -89,6 +91,35 @@ const VIEWS: &[View] = &[
     view("noon-village-300ft", Time::Noon, (VILLAGE[0] + 150.0, VILLAGE[1] - 150.0, Ground(91.0)), 312.0, -17.0, 0.0),
     view("gold-runway-1mile", Time::Gold, (33_550.4, 28_187.7, Sea(421.0)), 340.0, -4.0, LIT),
     view("gold-airfield", Time::Gold, (32_950.0, 29_900.0, Sea(400.0)), 20.0, -10.0, LIT),
+];
+
+/// Real places: spec/alaska.md.
+const ALASKA: &[View] = &[
+    view("alaska-arrival", Time::Gold, (-52_000.0, -11_500.0, Sea(900.0)), 72.0, -6.0, 0.0),
+    view("alaska-city", Time::Gold, (-41_500.0, -8_000.0, Sea(420.0)), 128.0, -9.0, 0.0),
+    view("alaska-final-2nm", Time::Gold, (-40_628.0, -7_195.0, Sea(265.0)), 80.6, -4.0, LIT),
+    view("alaska-field", Time::Noon, (-38_200.0, -8_600.0, Sea(520.0)), 52.0, -14.0, 0.0),
+    view("alaska-high", Time::Gold, (-30_000.0, -30_000.0, Sea(3048.0)), 40.0, -9.0, 0.0),
+    view("alaska-glacier", Time::Noon, (24_500.0, 14_500.0, Sea(420.0)), 106.0, -5.0, 0.0),
+    view("alaska-ice-200ft", Time::Gold, (35_000.0, 9_200.0, Ground(61.0)), 95.0, -4.0, 0.0),
+    view("alaska-farms", Time::Gold, (4_500.0, 26_500.0, Ground(300.0)), 335.0, -12.0, 0.0),
+    view("alaska-farms-100ft", Time::Gold, (-49_300.0, 5_200.0, Ground(30.0)), 20.0, -3.0, 0.0),
+    view("alaska-arm", Time::Gold, (-21_000.0, -39_500.0, Sea(160.0)), 108.0, -1.5, 0.0),
+    view("alaska-lake", Time::Noon, (2_200.0, 12_600.0, Ground(200.0)), 145.0, -7.0, 0.0),
+    view("alaska-highway-100ft", Time::Noon, (-23_600.0, -1_800.0, Ground(30.0)), 48.0, -6.0, 0.0),
+    view("alaska-river", Time::Noon, (12_000.0, 21_000.0, Ground(250.0)), 112.0, -9.0, 0.0),
+    view("alaska-valley-300ft", Time::Gold, (-14_000.0, -2_500.0, Ground(91.0)), 122.0, 1.0, 0.0),
+    view("alaska-streets-500ft", Time::Noon, (-33_000.0, -15_500.0, Ground(150.0)), 200.0, -20.0, 0.0),
+    view("alaska-denali", Time::Gold, (-20_000.0, 25_000.0, Sea(3600.0)), 334.0, -2.0, 0.0),
+    view("alaska-lakes", Time::Gold, (-22_000.0, 30_000.0, Ground(250.0)), 262.0, -9.0, 0.0),
+    view("alaska-suburb-300ft", Time::Gold, (-34_000.0, -21_500.0, Ground(90.0)), 60.0, -12.0, 0.0),
+    view("alaska-downtown-500ft", Time::Gold, (-41_300.0, -10_900.0, Sea(170.0)), 78.0, -5.0, 0.0),
+    view("alaska-short-final", Time::Gold, (-38_250.0, -6_800.0, Sea(118.0)), 80.6, -3.5, LIT),
+    view("alaska-ramp", Time::Noon, (-35_900.0, -6_760.0, Ground(28.0)), 30.0, -12.0, LIT),
+    view("alaska-butte-500ft", Time::Gold, (11_500.0, 22_600.0, Ground(150.0)), 294.0, -4.0, 0.0),
+    view("alaska-twelvemile", Time::Noon, (-30_200.0, 49_300.0, Ground(350.0)), 0.0, -14.0, 0.0),
+    view("alaska-docks", Time::Gold, (-40_600.0, -7_400.0, Sea(200.0)), 140.0, -12.0, 0.0),
+    view("alaska-down", Time::Noon, (-37_000.0, -10_500.0, Sea(3048.0)), 90.0, -60.0, 0.0),
 ];
 
 impl View {
@@ -115,34 +146,50 @@ pub fn assets() -> PathBuf {
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into()
 }
 
-pub fn load_land(stage: &mut Stage, assets: &Path) {
+pub fn load_land(stage: &mut Stage, assets: &Path, map: &'static Map) {
     let read = |file: &str| std::fs::read(assets.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
     let start = std::time::Instant::now();
-    stage.load_land(&LandFiles { world: &read("world/world.gwp"), scenery: &read("scenery/scenery.gws"), sun: Time::Gold.light().sun }).unwrap_or_else(|e| panic!("{e}"));
+    let built = map.roads.zip(map.towns).map(|(r, t)| [r, t].map(|f| read(&format!("world/{f}"))));
+    let built = built.as_ref().map(|b| [&b[0][..], &b[1][..]]);
+    stage.load_land(&LandFiles { built, world: &read(&format!("world/{}", map.world)), scenery: &read("scenery/scenery.gws"), sun: Time::Gold.light().sun }).unwrap_or_else(|e| panic!("{e}"));
     println!("land loaded in {:.1} s on {}", start.elapsed().as_secs_f64(), stage.device_name());
 }
 
 pub fn run(args: &[String]) {
     let [name, dir, rest @ ..] = args else {
         eprintln!("usage: guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1] [scale]\nscenes: all, cost, or any part of these names");
-        VIEWS.iter().for_each(|v| eprintln!("  {}", v.name));
+        CANYON.iter().chain(ALASKA).for_each(|v| eprintln!("  {}", v.name));
         std::process::exit(2);
     };
     let size = rest.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let detail = rest.get(1).map_or(1, |d| d.parse().unwrap());
     let mut stage = Stage::open(size, Quality { scale: rest.get(2).map_or(1.0, |s| s.parse().unwrap()), detail, ..Quality::MAC });
-    load_land(&mut stage, &assets());
-    if name == "cost" {
-        return cost(&mut stage);
+    let cost_of = name.strip_prefix("cost");
+    let wanted = |v: &&View| cost_of.is_some() || name == "all" || v.name.contains(name.as_str());
+    for (map, views) in [(&maps::CANYON, CANYON), (&maps::ALASKA, ALASKA)] {
+        let views: Vec<&View> = views.iter().filter(wanted).collect();
+        // `cost` is the first map alone, and `cost-alaska` the second.
+        if views.is_empty() || cost_of.is_some_and(|c| (c == "-alaska") != map.northern) {
+            continue;
+        }
+        load_land(&mut stage, &assets(), map);
+        match cost_of {
+            Some(_) => cost(&mut stage, map, &views),
+            None => draw(&mut stage, map, &views, dir),
+        }
     }
+}
+
+fn draw(stage: &mut Stage, map: &Map, views: &[&View], dir: &str) {
     let frame = Frame::default();
-    for view in VIEWS.iter().filter(|v| name == "all" || v.name.contains(name.as_str())) {
+    for view in views {
         let start = std::time::Instant::now();
-        stage.land().season = view.time.season(view.lamps);
+        stage.land().season = view.time.season(map, view.lamps);
         stage.clouds(&view.time.sky().weather(1));
-        let camera = view.camera(&mut stage);
+        let camera = view.camera(stage);
         // The clouds settle over a few frames.
-        (0..12).for_each(|_| stage.draw(&scene(view, camera, &frame)));
+        let settle = std::env::var("GUNS_SETTLE").ok().and_then(|n| n.parse().ok()).unwrap_or(12);
+        (0..settle).for_each(|_| stage.draw(&scene(view, camera, &frame)));
         let picture = stage.picture(&scene(view, camera, &frame));
         let path = format!("{dir}/{}.png", view.name);
         picture.save(&path);
@@ -153,12 +200,12 @@ pub fn run(args: &[String]) {
 /// Time of a frame in level flight: the whole of it, and the processor's share in choosing what of
 /// the land to draw, on average and at worst. The worst matters as much, because one slow frame is
 /// seen as a hitch.
-fn cost(stage: &mut Stage) {
+fn cost(stage: &mut Stage, map: &Map, views: &[&View]) {
     const TIMED: usize = 300;
     let frame = Frame::default();
     println!("{:24} {:>8} {:>12} {:>8}", "", "frame ms", "choosing ms", "at worst");
-    for view in VIEWS {
-        stage.land().season = view.time.season(view.lamps);
+    for view in views {
+        stage.land().season = view.time.season(map, view.lamps);
         stage.clouds(&view.time.sky().weather(1));
         let mut camera = view.camera(stage);
         let step = camera.att.forward().flat() * (230.0 / 60.0);

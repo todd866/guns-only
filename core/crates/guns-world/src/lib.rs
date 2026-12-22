@@ -8,6 +8,7 @@ mod ground;
 pub mod maps;
 pub mod pack;
 pub mod roads;
+pub mod towns;
 pub mod work;
 
 pub use ground::Ground;

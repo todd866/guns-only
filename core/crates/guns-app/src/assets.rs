@@ -3,14 +3,13 @@
 use crate::app::SKY;
 use guns_core::{JetKind, Livery};
 use guns_render::Renderer;
-use guns_render::guns_world::Ground;
+use guns_render::guns_world::{Ground, Map, maps};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::LandFiles;
 use std::sync::Arc;
 
-/// Every file, by its place in the assets folder.
-pub const FILES: [&str; 10] = [
-    "world/world.gwp",
+/// Every file but the map's own, by its place in the assets folder.
+pub const FILES: [&str; 9] = [
     "scenery/scenery.gws",
     "models/f22_lod0.glb",
     "models/f22_lod1.glb",
@@ -22,24 +21,40 @@ pub const FILES: [&str; 10] = [
     "models/cockpit_detail.png",
 ];
 
-/// What [`FILES`] hold, in the same order.
-pub struct Assets(pub [Vec<u8>; FILES.len()]);
+pub struct Assets {
+    /// What [`FILES`] hold, in the same order.
+    pub files: [Vec<u8>; FILES.len()],
+    /// The map's terrain, and its roads and towns if it has them.
+    pub world: Vec<u8>,
+    pub built: Option<[Vec<u8>; 2]>,
+}
 
 impl Assets {
-    /// Read them all from a folder on disk.
+    /// Read them all from a folder on disk, with the first map.
     pub fn read(folder: &std::path::Path) -> Result<Assets, String> {
-        let mut out = Assets(Default::default());
-        for (bytes, name) in out.0.iter_mut().zip(FILES) {
-            *bytes = std::fs::read(folder.join(name)).map_err(|e| format!("{name}: {e}"))?;
+        Assets::read_with(folder, &maps::CANYON)
+    }
+
+    /// Read them all, with the map of the mission.
+    pub fn read_with(folder: &std::path::Path, map: &Map) -> Result<Assets, String> {
+        let read = |name: &str| std::fs::read(folder.join(name)).map_err(|e| format!("{name}: {e}"));
+        let mut files: [Vec<u8>; FILES.len()] = Default::default();
+        for (bytes, name) in files.iter_mut().zip(FILES) {
+            *bytes = read(name)?;
         }
-        Ok(out)
+        let of_map = |name: &str| read(&format!("world/{name}"));
+        let built = match (map.roads, map.towns) {
+            (Some(roads), Some(towns)) => Some([of_map(roads)?, of_map(towns)?]),
+            _ => None,
+        };
+        Ok(Assets { files, world: of_map(map.world)?, built })
     }
 
     /// Hand them to the renderer. Returns the ground, for the flight to stand on.
     pub fn load(&self, renderer: &mut Renderer) -> Result<Arc<Ground>, String> {
-        let [world, scenery, near, middle, far, color, detail, cockpit, cockpit_color, cockpit_detail] = &self.0;
+        let [scenery, near, middle, far, color, detail, cockpit, cockpit_color, cockpit_detail] = &self.files;
         let gpu = &renderer.gpu;
-        renderer.land.load(gpu, &LandFiles { world, scenery, sun: SKY.light().sun }).map_err(|e| format!("the land: {e}"))?;
+        renderer.land.load(gpu, &LandFiles { world: &self.world, built: self.built.as_ref().map(|[r, t]| [&r[..], &t[..]]), scenery, sun: SKY.light().sun }).map_err(|e| format!("the land: {e}"))?;
         let jet = AircraftFiles { kinds: &[(JetKind::F22, [near, middle, far])], detail, colors: &[(Livery::Raptor, color)] };
         renderer.jets.load(gpu, &jet).map_err(|e| format!("the jet: {e}"))?;
         let inside = CockpitFiles { model: cockpit, color: cockpit_color, detail: cockpit_detail };

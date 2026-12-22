@@ -38,6 +38,8 @@ struct Veil {
 
 /// The jet is lifted to at least this far above land that appears under it.
 const CLEAR_OF_NEW_LAND: f64 = 200.0;
+/// Unless it is within this of the height of the land that was there before.
+const SAME_LAND: f64 = 5.0;
 
 /// What the shell should do in return for a picture's worth of controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -86,7 +88,7 @@ impl App {
     /// `saved` is what [`App::unsaved`] last gave, or nothing.
     pub fn new(land: Box<dyn Land>, saved: &[u8], demo: bool) -> App {
         let settings = Settings::read(saved);
-        let flight = Flight::new(settings.handling);
+        let flight = Flight::over(land.map(), settings.handling);
         let now = flight.frame(land.as_ref());
         App {
             land,
@@ -178,10 +180,14 @@ impl App {
 
     /// The land has come, and is drawn from now on. The flight goes on over it.
     pub fn land_arrives(&mut self, land: Box<dyn Land>) {
+        let jet = &mut self.flight.jet;
+        let height = |land: &dyn Land| land.height(jet.pos.x, jet.pos.z);
+        // Finer land in place of a draft of it is the same land here, and a low flight may go on.
+        let risen = height(land.as_ref()) - height(self.land.as_ref());
+        let clear = if risen.abs() < SAME_LAND { jet.pos.y - height(self.land.as_ref()) } else { CLEAR_OF_NEW_LAND };
+        jet.pos.y = jet.pos.y.max(height(land.as_ref()) + clear);
         self.land = land;
         self.veil.closing = false;
-        let jet = &mut self.flight.jet;
-        jet.pos.y = jet.pos.y.max(self.land.height(jet.pos.x, jet.pos.z) + CLEAR_OF_NEW_LAND);
         self.now = self.flight.frame(self.land.as_ref());
         self.before = self.now.clone();
         self.cut = true;
@@ -305,7 +311,7 @@ impl App {
     }
 
     fn restart(&mut self) {
-        self.flight = Flight::new(self.settings.handling);
+        self.flight = Flight::over(self.land.map(), self.settings.handling);
         self.now = self.flight.frame(self.land.as_ref());
         self.before = self.now.clone();
         self.shown = self.now.clone();

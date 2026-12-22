@@ -281,7 +281,7 @@ fn controls(o: &mut Overlay, device: Device, centre: f32, top: f32) {
 }
 
 /// The notices that the landscape's licences ask for, word for word. See assets/world/ATTRIBUTION.md.
-const CREDITS: [&str; 5] = [
+const CREDITS: [&str; 6] = [
     "Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 \
      provided under COPERNICUS by the European Union and ESA; all rights reserved",
     "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of \
@@ -290,6 +290,8 @@ const CREDITS: [&str; 5] = [
      ESA WorldCover consortium",
     "Modified for this game: reprojected, smoothed and simplified; settlements, roads and airfields replaced with invented land \
      cover; a fictional runway added. Not for navigation.",
+    "Alaska: roads, railway, airfields, buildings, fields and water's edges © OpenStreetMap contributors, available under the Open \
+     Database License, openstreetmap.org/copyright. Building heights, colours and roofs invented.",
     "WorldCover: Creative Commons Attribution 4.0, creativecommons.org/licenses/by/4.0",
 ];
 

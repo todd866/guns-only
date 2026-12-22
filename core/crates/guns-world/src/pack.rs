@@ -2,7 +2,7 @@
 
 use std::io::Read;
 
-use crate::{Map, work};
+use crate::{Map, NEAR_NODES, work};
 
 /// What a tile holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,8 +106,43 @@ impl<'a> Pack<'a> {
         self.grid(layer, level, side, |tile, raw| (raw.len() == tile.side * tile.side).then_some(raw))
     }
 
-    /// Heights in the map's own steps.
+    /// Whether this is only enough of a map to begin with: the whole of it coarsely, and the country round the
+    /// start finely. See apps/web/pack.py.
+    pub fn is_draft(&self) -> bool {
+        !self.is_whole(Layer::NearHeight, 0, NEAR_NODES)
+    }
+
+    fn is_whole(&self, layer: Layer, level: u8, side: usize) -> bool {
+        self.tiles.iter().filter(|t| t.layer == layer as u8 && t.level == level).map(|t| t.side * t.side).sum::<usize>() == side * side
+    }
+
+    /// The tiles there are of one layer, unpacked: column, row, side and contents.
+    pub fn pieces(&self, layer: Layer) -> Result<Vec<(usize, usize, usize, Vec<u8>)>, PackError> {
+        let tiles = self.tiles.iter().filter(|t| t.layer == layer as u8 && t.level == 0);
+        tiles
+            .map(|t| {
+                let raw = unpack(&self.bytes[t.start..t.end]).filter(|raw| raw.len() == t.side * t.side).ok_or(PackError::Damaged)?;
+                Ok((t.column, t.row, t.side, raw))
+            })
+            .collect()
+    }
+
+    /// Heights in the map's own steps. Where a draft has none this fine, they are drawn out from coarser ones.
     pub fn heights(&self, layer: Layer, level: u8, side: usize) -> Result<Vec<u16>, PackError> {
+        if layer == Layer::NearHeight && level < 4 && !self.is_whole(layer, level, side) {
+            let mut grid = finer(&self.heights(layer, level + 1, side / 2)?, side);
+            for t in self.tiles.iter().filter(|t| t.layer == layer as u8 && t.level == level) {
+                let values = unpack(&self.bytes[t.start..t.end]).and_then(|raw| heights(t, raw, self.map.height_step)).ok_or(PackError::Damaged)?;
+                if (t.column + 1) * t.side > side || (t.row + 1) * t.side > side {
+                    return Err(PackError::Damaged);
+                }
+                for (j, row) in values.chunks_exact(t.side).enumerate() {
+                    let at = (t.row * t.side + j) * side + t.column * t.side;
+                    grid[at..at + t.side].copy_from_slice(row);
+                }
+            }
+            return Ok(grid);
+        }
         self.grid(layer, level, side, |tile, raw| heights(tile, raw, self.map.height_step))
     }
 
@@ -138,6 +173,21 @@ impl<'a> Pack<'a> {
         }
         if filled == grid.len() { Ok(grid) } else { Err(PackError::Damaged) }
     }
+}
+
+/// Twice as many points each way, the new ones halfway between the old.
+fn finer(coarse: &[u16], side: usize) -> Vec<u16> {
+    let n = side / 2;
+    let mut out = vec![0; side * side];
+    work::rows(&mut out, side, |j, row| {
+        let (south, north) = (j / 2, (j / 2 + j % 2).min(n - 1));
+        for (i, o) in row.iter_mut().enumerate() {
+            let (west, east) = (i / 2, (i / 2 + i % 2).min(n - 1));
+            let sum = coarse[south * n + west] as u32 + coarse[south * n + east] as u32 + coarse[north * n + west] as u32 + coarse[north * n + east] as u32;
+            *o = (sum.div_ceil(4)) as u16;
+        }
+    });
+    out
 }
 
 fn word(b: &[u8], at: usize) -> u32 {
