@@ -1,0 +1,170 @@
+import start, { Game } from "./guns.js";
+import { Controls } from "./controls.js";
+import { fetchFile } from "./files.js";
+import { FILES } from "./manifest.js";
+
+const FLYING = 1, LOST = 2;
+const SETTINGS = "guns-only-next";
+
+const canvas = document.getElementById("game");
+const words = document.getElementById("words");
+const say = document.getElementById("say");
+const bar = document.querySelector("#bar i");
+const base = new URL("../", import.meta.url);
+const here = new URLSearchParams(location.search);
+const began = performance.now();
+const since = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
+
+function stop(message) {
+  words.classList.remove("gone");
+  bar.parentElement.hidden = true;
+  say.innerHTML = message;
+}
+
+const remembered = {
+  // Storage can be switched off; the game does not need it.
+  read() { try { return localStorage.getItem(SETTINGS) ?? ""; } catch { return ""; } },
+  write(text) { try { localStorage.setItem(SETTINGS, text); } catch { /* nothing to be done */ } },
+};
+
+function fit() {
+  const ratio = Math.min(devicePixelRatio || 1, 2);
+  const [width, height] = [innerWidth, innerHeight].map(n => Math.max(1, Math.round(n * ratio)));
+  return { width, height };
+}
+
+/** Load some files by name, with the bar if there is one to show. */
+async function load(names, came) {
+  const files = await Promise.all(names.map(name => fetchFile(base, FILES[name], came)));
+  return Object.fromEntries(names.map((name, i) => [name, files[i]]));
+}
+
+/** A thread for slow work: ask("land", bytes) answers with arrays. */
+function helper(module) {
+  const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  const asked = new Map();
+  let last = 0;
+  worker.onmessage = ({ data: { id, parts, error } }) => {
+    const { resolve, reject } = asked.get(id);
+    asked.delete(id);
+    if (error) reject(new Error(error)); else resolve(parts);
+  };
+  worker.onerror = event => asked.forEach(({ reject }) => reject(new Error(event.message)));
+  worker.postMessage({ module });
+  return {
+    ask: (work, ...bytes) => new Promise((resolve, reject) => {
+      asked.set(++last, { resolve, reject });
+      worker.postMessage({ id: last, work, bytes }, bytes.map(b => b.buffer));
+    }),
+    end: () => worker.terminate(),
+  };
+}
+
+const nextPicture = () => new Promise(requestAnimationFrame);
+
+/** Everything the first flight did without, brought in behind it. */
+async function bringTheRest(game, module) {
+  const { ask, end } = helper(module);
+  const jet = async () => {
+    const f = await load(["jet", "jet-color", "jet-planes", "jet-far", "jet-light"]);
+    const [color, detail] = await ask("skin", f["jet-color"], f["jet-planes"]);
+    await nextPicture();
+    game.jet(f.jet, f["jet-light"], f["jet-far"], color, detail);
+  };
+  const cockpit = async () => {
+    const f = await load(["cockpit", "cockpit-color", "cockpit-planes"]);
+    const [color, detail] = await ask("skin", f["cockpit-color"], f["cockpit-planes"]);
+    await nextPicture();
+    game.cockpit(f.cockpit, color, detail);
+    console.log(`[guns] page: the cockpit is ready after ${since()}`);
+  };
+  const land = async () => {
+    const f = await load(["world", "scenery"]);
+    console.log(`[guns] page: the land is here after ${since()}`);
+    const parts = await ask("land", f.world);
+    await nextPicture();
+    game.land(parts, f.scenery);
+    console.log(`[guns] page: the land is prepared after ${since()}`);
+  };
+  await Promise.all([jet(), cockpit(), land()]);
+  end();
+}
+
+async function main() {
+  if (!navigator.gpu) {
+    return stop(`This page draws with WebGPU, which this browser does not have.<br>
+      Current versions of Chrome, Edge and Safari have it. <a href="/">The original game</a> runs here.`);
+  }
+  if (!await navigator.gpu.requestAdapter().catch(() => null)) {
+    return stop(`This browser has WebGPU, but could not find a graphics card to use.<br>
+      <a href="/">The original game</a> may still run here.`);
+  }
+
+  say.textContent = "Getting the jet ready…";
+  const first = Object.keys(FILES).filter(name => FILES[name].first);
+  const all = first.reduce((sum, name) => sum + FILES[name].bytes, 0);
+  let here_now = 0;
+  const f = await load(first, bytes => { bar.style.width = `${100 * (here_now += bytes) / all}%`; });
+  const module = await WebAssembly.compile(f.code);
+  await start({ module_or_path: module });
+
+  Object.assign(canvas, fit());
+  const large = !/Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
+  const game = await Game.open(canvas, large, here.has("demo"), remembered.read(), f.floor, f["jet-light"], f["jet-far"], f["jet-light-color"], f["jet-light-planes"]);
+
+  const controls = new Controls(window);
+  canvas.focus();
+  const rest = () => { controls.release(); game.pause(); };
+  // The demo is flown by nobody, so nobody has to be watching.
+  if (!here.has("demo")) {
+    addEventListener("blur", rest);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) rest(); });
+  }
+
+  const full = document.getElementById("full");
+  full.hidden = !document.fullscreenEnabled;
+  full.onclick = () => document.documentElement.requestFullscreen().catch(() => {});
+  document.addEventListener("fullscreenchange", () => { full.hidden = !!document.fullscreenElement; canvas.focus(); });
+
+  // Shown while the mouse moves, and out of the way of the instruments the rest of the time.
+  let still;
+  addEventListener("mousemove", () => {
+    full.classList.add("wanted");
+    document.body.style.cursor = "";
+    clearTimeout(still);
+    still = setTimeout(() => full.classList.remove("wanted"), 2500);
+  });
+
+  let shown = false;
+  const picture = now => {
+    const { width, height } = fit();
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    const c = controls.read();
+    let state;
+    try {
+      state = game.frame(now / 1000, width, height, c.device, c.buttons, c.pressed, c.keys, c.keysPressed, c.axes, c.pads);
+    } catch (error) {
+      console.error(error);
+      return stop("Something went wrong while drawing. Reload the page to try again.");
+    }
+    if (state & LOST) return stop("The graphics card went away. Reload the page to fly again.");
+    document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
+    const settings = game.unsaved();
+    if (settings) remembered.write(settings);
+    if (!shown) {
+      shown = true;
+      words.classList.add("gone");
+      console.log(`[guns] page: flying after ${since()}, ${all} bytes`);
+      bringTheRest(game, module).then(
+        () => console.log(`[guns] page: everything is here after ${since()}`),
+        error => console.error("[guns] page: flying on without the rest:", error));
+    }
+    requestAnimationFrame(picture);
+  };
+  requestAnimationFrame(picture);
+}
+
+main().catch(error => {
+  console.error(error);
+  stop("The game could not start. Check the connection and reload the page.");
+});

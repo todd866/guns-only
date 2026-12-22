@@ -1,0 +1,22 @@
+[package]
+name = "guns-ffi"
+description = "The C interface between the Swift apps and the game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "guns"
+# Xcode links the static library; the tests use the same code as an ordinary one.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+guns-app.workspace = true
+guns-core.workspace = true
+guns-render.workspace = true
+log = { version = "0.4", features = ["std"] }
+pollster = "0.4"

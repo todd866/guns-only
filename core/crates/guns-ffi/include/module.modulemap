@@ -1,0 +1,4 @@
+module GunsCore {
+    header "guns.h"
+    export *
+}

@@ -1,0 +1,153 @@
+//! `guns time`: how long the whole picture takes on this machine, with no window.
+//!
+//!     guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx] [--assets DIR] [--models DIR] [--baked DIR]
+//!
+//! It flies the jet over the land for five seconds in each view, at each setting, twice over:
+//!
+//! - *Flowing*, as a game does, with one frame being drawn while the next is prepared. The time from
+//!   one finished frame to the next is what decides how many frames a second there can be.
+//! - *One at a time*, waiting for each frame before starting another. That splits a frame into the
+//!   processor's part, up to handing the work over, and the graphics card's, until it is done. The
+//!   second includes a little waiting, and needs no timers on the card.
+//!
+//! `--metalfx` adds the Mac's two smaller settings again, enlarged by MetalFX.
+//!
+//! The first view is timed again at the end. If it has become slower, the machine has warmed up.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use guns_render::Quality;
+
+use crate::offscreen::Stage;
+use crate::world::{self, Shot};
+
+struct Setting {
+    name: &'static str,
+    display: (u32, u32),
+    quality: Quality,
+}
+
+const MAC: (u32, u32) = (2560, 1664);
+const TV: (u32, u32) = (3840, 2160);
+
+const SETTINGS: [Setting; 5] = [
+    Setting { name: "mac-1.00", display: MAC, quality: Quality::MAC },
+    Setting { name: "mac-0.77", display: MAC, quality: Quality { scale: 0.77, ..Quality::MAC } },
+    Setting { name: "mac-0.60", display: MAC, quality: Quality { scale: 0.60, ..Quality::MAC } },
+    // The Apple TV's own setting, then half of 4K each way.
+    Setting { name: "tv", display: TV, quality: Quality::TV },
+    Setting { name: "tv-0.50", display: TV, quality: Quality { scale: 0.50, ..Quality::TV } },
+];
+
+const METALFX: [Setting; 2] = [
+    Setting { name: "fx-0.77", display: MAC, quality: Quality { scale: 0.77, upscaler: true, ..Quality::MAC } },
+    Setting { name: "fx-0.60", display: MAC, quality: Quality { scale: 0.60, upscaler: true, ..Quality::MAC } },
+];
+
+const VIEWS: [&str; 5] = ["canyon", "forest", "final", "cockpit", "steady"];
+/// Frames before the clock starts, for the clouds to settle and the card to wake up.
+const LEAD: usize = 40;
+
+struct Options {
+    seconds: f64,
+    view: Option<String>,
+    setting: Option<String>,
+    metalfx: bool,
+    files: world::Files,
+}
+
+fn options(args: &[String]) -> Options {
+    let mut o = Options { seconds: 5.0, view: None, setting: None, metalfx: false, files: world::Files::default() };
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        let mut value = || rest.next().unwrap_or_else(|| panic!("{a} needs a value")).clone();
+        match a.as_str() {
+            "--seconds" => o.seconds = value().parse().expect("a number of seconds"),
+            "--view" => o.view = Some(value()),
+            "--setting" => o.setting = Some(value()),
+            "--metalfx" => o.metalfx = true,
+            "--assets" => o.files.assets = value().into(),
+            "--models" => o.files.models = value().into(),
+            "--baked" => o.files.baked = Some(PathBuf::from(value())),
+            _ => {
+                eprintln!("usage: guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx] [--assets DIR] [--models DIR] [--baked DIR]");
+                eprintln!("views: {}\nsettings: {}", VIEWS.join(", "), SETTINGS.map(|s| s.name).join(", "));
+                std::process::exit(2);
+            }
+        }
+    }
+    o
+}
+
+pub fn run(args: &[String]) {
+    let o = options(args);
+    let views: Vec<&str> = VIEWS.into_iter().filter(|v| o.view.as_ref().is_none_or(|w| w == v)).collect();
+    let settings: Vec<&Setting> = SETTINGS.iter().chain(METALFX.iter().filter(|_| o.metalfx)).filter(|s| o.setting.as_ref().is_none_or(|w| s.name.contains(w.as_str()))).collect();
+    let (Some(first), Some(last)) = (views.first(), settings.last()) else { panic!("no such view or setting") };
+    let frames = (o.seconds * 60.0).max(10.0) as usize;
+    println!("milliseconds: middle, 95th and 99th in a hundred, worst");
+    println!("{:9} {:8} {:>11} | {:^27} | {:^27} | {:^27}", "setting", "view", "scene", "frame to frame", "processor", "graphics card");
+    for s in &settings {
+        let mut stage = world::open(s.display, s.quality, &o.files);
+        if s.quality.upscaler && !stage.has_metalfx() {
+            println!("{:9} MetalFX is not available here", s.name);
+            continue;
+        }
+        for view in &views {
+            time(&mut stage, s, view, frames);
+        }
+        if core::ptr::eq(*s, *last) && views.len() > 1 {
+            println!("again, to see whether the machine has slowed down:");
+            time(&mut stage, s, first, frames);
+        }
+    }
+}
+
+fn time(stage: &mut Stage, setting: &Setting, view: &str, frames: usize) {
+    // Everything about the flight is worked out beforehand, so that only drawing is timed.
+    let flight: Vec<Shot> = (0..LEAD + frames).rev().map(|i| world::shot(stage, view, i as f64 / 60.0)).collect();
+
+    let mut done = Vec::with_capacity(flight.len());
+    let mut waiting = None;
+    for shot in &flight {
+        shot.with(|scene| stage.start(scene));
+        let this = stage.mark();
+        // The frame before has to be finished before the one after may start.
+        if let Some(before) = waiting.replace(this) {
+            stage.wait(before);
+            done.push(Instant::now());
+        }
+    }
+    stage.wait_all();
+    let flowing: Vec<f64> = done.windows(2).skip(LEAD).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).collect();
+
+    let (mut processor, mut card) = (Vec::with_capacity(frames), Vec::with_capacity(frames));
+    for shot in &flight {
+        let start = Instant::now();
+        shot.with(|scene| stage.start(scene));
+        let handed_over = Instant::now();
+        stage.wait_all();
+        processor.push((handed_over - start).as_secs_f64() * 1e3);
+        card.push(handed_over.elapsed().as_secs_f64() * 1e3);
+    }
+
+    let (w, h) = stage.scene_size();
+    println!("{:9} {view:8} {:>11} | {} | {} | {}", setting.name, format!("{w}x{h}"), spread(flowing), spread(processor.split_off(LEAD)), spread(card.split_off(LEAD)));
+}
+
+fn spread(mut ms: Vec<f64>) -> String {
+    ms.sort_by(f64::total_cmp);
+    let at = |share: f64| ms[((ms.len() - 1) as f64 * share).round() as usize];
+    format!("{:6.2} {:6.2} {:6.2} {:6.2}", at(0.5), at(0.95), at(0.99), at(1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shares_are_read_from_the_sorted_list() {
+        assert_eq!(spread((0..=100).rev().map(f64::from).collect()).split_whitespace().collect::<Vec<_>>(), ["50.00", "95.00", "99.00", "100.00"]);
+    }
+}

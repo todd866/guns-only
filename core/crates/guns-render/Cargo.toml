@@ -1,0 +1,29 @@
+[package]
+name = "guns-render"
+description = "The picture: one wgpu renderer for Apple TV, Mac and the browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+guns-core.workspace = true
+guns-world.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
+half = { version = "2", features = ["bytemuck"] }
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["metal"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["vulkan"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["webgpu"] }

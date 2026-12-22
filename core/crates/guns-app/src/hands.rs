@@ -1,0 +1,319 @@
+//! What the controls mean. A shell reports positions and presses; this decides what they do.
+//!
+//! The controller layout is the owner's, from the browser game: left stick flies and pulling back
+//! raises the nose, right stick looks, the triggers move a power lever that holds, and the bumpers are
+//! the pedals. The triggers were switches there; here how far they are pulled is how fast the lever
+//! moves.
+
+use crate::flight::{Intent, throttle_rate};
+use crate::thumb::{SPEED_RANGE, SPEED_START, SPEED_STEP, Thumb};
+use guns_core::math::{approach, sq};
+use guns_core::units::deg;
+use guns_core::{Controls, Device, DeviceInput, JetFrame, button, key};
+
+/// Something asked for once, by a press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    Pause,
+    Restart,
+    ChangeView,
+    ChangeHandling,
+    Gear,
+    Card,
+    Timing,
+}
+
+/// Where the player is looking, from straight ahead: right and up, radians.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Look {
+    pub right: f64,
+    pub up: f64,
+}
+
+const LOOK_RIGHT: f64 = 165.0;
+const LOOK_UP: f64 = 88.0;
+
+impl Look {
+    /// Swing with the stick; swing back, faster, when it is let go.
+    fn turn(&mut self, (x, y): (f64, f64), dt: f64) {
+        if x == 0.0 && y == 0.0 {
+            self.right = approach(self.right, 0.0, deg(540.0) * dt);
+            self.up = approach(self.up, 0.0, deg(420.0) * dt);
+        } else {
+            self.right = (self.right + 2.15 * x * dt).clamp(-deg(LOOK_RIGHT), deg(LOOK_RIGHT));
+            self.up = (self.up + 1.7 * y * dt).clamp(-deg(LOOK_UP), deg(LOOK_UP));
+        }
+    }
+}
+
+/// Reads the controls while the jet is flying, once for each picture.
+#[derive(Clone, Copy, Debug)]
+pub struct Hands {
+    pub look: Look,
+    device: Device,
+    /// 0 idle, 1 dry, 2 full afterburner.
+    throttle: f64,
+    /// Speed the jet holds for a thumb.
+    speed: f64,
+    thumb: ThumbStick,
+}
+
+impl Default for Hands {
+    fn default() -> Self {
+        Hands { look: Look::default(), device: Device::None, throttle: 0.8, speed: SPEED_START, thumb: ThumbStick::default() }
+    }
+}
+
+impl Hands {
+    /// The intent until the next picture, and anything asked for by a press.
+    pub fn fly(&mut self, input: &DeviceInput, jet: &JetFrame, dt: f64) -> (Intent, Vec<Order>) {
+        let device = Device::from_u32(input.device);
+        if device != self.device {
+            // Pick up where the last device left off, so that changing hands never jolts the engine.
+            if self.device == Device::Remote {
+                self.throttle = jet.throttle;
+            }
+            if device == Device::Remote && self.device != Device::None {
+                self.speed = jet.cas.clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+            }
+            self.device = device;
+        }
+        match device {
+            Device::Remote => self.remote(input, dt),
+            Device::Pad => self.pad(input, jet, dt),
+            Device::None | Device::Keyboard | Device::Touch => self.keyboard(input, jet, dt),
+        }
+    }
+
+    fn pad(&mut self, input: &DeviceInput, jet: &JetFrame, dt: f64) -> (Intent, Vec<Order>) {
+        let held = |b: u32| input.buttons & b != 0;
+        let (x, y) = round_dead_zone(input.left, 0.14);
+        self.look.turn(round_dead_zone(input.right, 0.18), dt);
+        self.push_lever(input.triggers[1] as f64 - input.triggers[0] as f64, jet, dt);
+        let intent = Controls {
+            pitch: -soften(y),
+            roll: soften(x),
+            yaw: held(button::RB) as i32 as f64 - held(button::LB) as i32 as f64,
+            throttle: self.throttle,
+            override_limit: held(button::X),
+            ..Default::default()
+        };
+        let orders = [
+            (button::MENU, Order::Pause),
+            (button::R3, Order::ChangeView),
+            (button::DOWN, Order::Gear),
+            (button::LEFT, Order::ChangeHandling),
+            (button::RIGHT, Order::Timing),
+            (button::OPTIONS, Order::Card),
+        ];
+        (Intent::Hands(intent), pressed(input.pressed, &orders))
+    }
+
+    fn keyboard(&mut self, input: &DeviceInput, jet: &JetFrame, dt: f64) -> (Intent, Vec<Order>) {
+        let pair = |more: u32, less: u32| (input.keys & more != 0) as i32 as f64 - (input.keys & less != 0) as i32 as f64;
+        self.look.turn((pair(key::L, key::J), pair(key::I, key::K)), dt);
+        self.push_lever(pair(key::W, key::S), jet, dt);
+        let intent = Controls {
+            pitch: pair(key::DOWN, key::UP),
+            roll: pair(key::RIGHT, key::LEFT),
+            yaw: pair(key::D, key::A),
+            throttle: self.throttle,
+            override_limit: input.keys & key::SPACE != 0,
+            ..Default::default()
+        };
+        let orders = [
+            (key::ESCAPE, Order::Pause),
+            (key::R, Order::Restart),
+            (key::C, Order::ChangeView),
+            (key::G, Order::Gear),
+            (key::T, Order::ChangeHandling),
+            (key::P, Order::Timing),
+            (key::H, Order::Card),
+        ];
+        (Intent::Hands(intent), pressed(input.keys_pressed, &orders))
+    }
+
+    fn remote(&mut self, input: &DeviceInput, dt: f64) -> (Intent, Vec<Order>) {
+        self.look.turn((0.0, 0.0), dt);
+        let steps = (input.pressed & button::UP != 0) as i32 - (input.pressed & button::DOWN != 0) as i32;
+        self.speed = (self.speed + steps as f64 * SPEED_STEP).clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+        let touching = input.touching != 0;
+        let (x, y) = self.thumb.update(touching, input.touch);
+        let intent = Thumb { touching, x: soften(x), y: soften(y), speed: self.speed };
+        let orders = [(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)];
+        (Intent::Thumb(intent), pressed(input.pressed, &orders))
+    }
+
+    fn push_lever(&mut self, by: f64, jet: &JetFrame, dt: f64) {
+        self.throttle = (self.throttle + by * throttle_rate(jet.cas, self.throttle) * dt).clamp(0.0, 2.0);
+    }
+}
+
+fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {
+    orders.iter().filter(|(b, _)| bits & b != 0).map(|(_, o)| *o).collect()
+}
+
+/// Nothing inside the dead zone, and the rest of the travel stretched back to full.
+fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
+    let (x, y) = (stick[0] as f64, stick[1] as f64);
+    let length = (sq(x) + sq(y)).sqrt();
+    if length <= dead {
+        return (0.0, 0.0);
+    }
+    let scale = (length.min(1.0) - dead) / (1.0 - dead) / length;
+    (x * scale, y * scale)
+}
+
+/// Finer near the middle, full travel unchanged.
+fn soften(x: f64) -> f64 {
+    0.65 * x + 0.35 * x * x * x
+}
+
+/// A thumb on the remote's pad, used as a stick. Wherever it lands is the middle.
+#[derive(Clone, Copy, Debug, Default)]
+struct ThumbStick {
+    middle: Option<(f64, f64)>,
+}
+
+/// Slide for full travel, in half-widths of the pad.
+const REACH: f64 = 0.6;
+
+impl ThumbStick {
+    fn update(&mut self, touching: bool, at: [f32; 2]) -> (f64, f64) {
+        if !touching {
+            self.middle = None;
+            return (0.0, 0.0);
+        }
+        let (x, y) = (at[0] as f64, at[1] as f64);
+        let (mx, my) = *self.middle.get_or_insert((x, y));
+        let (mut dx, mut dy) = (x - mx, y - my);
+        let length = (sq(dx) + sq(dy)).sqrt();
+        if length > REACH {
+            // Drag the middle along behind the thumb, so that turning back acts at once.
+            (dx, dy) = (dx * REACH / length, dy * REACH / length);
+            self.middle = Some((x - dx, y - dy));
+        }
+        (dx / REACH, dy / REACH)
+    }
+}
+
+/// Cleans up presses before anything reads them. A button held through a change of screen waits until
+/// it has been let go, so that the press that chose "resume" does not also do something in the air. And
+/// tvOS can report one press of Back by two routes: two within a quarter of a second are one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Gate {
+    buttons: u32,
+    keys: u32,
+    since_back: Option<f64>,
+}
+
+impl Gate {
+    pub fn pass(&mut self, input: &DeviceInput, dt: f64) -> DeviceInput {
+        self.buttons &= input.buttons;
+        self.keys &= input.keys;
+        let mut out = DeviceInput {
+            buttons: input.buttons & !self.buttons,
+            pressed: input.pressed & !self.buttons,
+            keys: input.keys & !self.keys,
+            keys_pressed: input.keys_pressed & !self.keys,
+            ..*input
+        };
+        self.since_back = self.since_back.map(|t| t + dt).filter(|t| *t < 0.25);
+        if out.pressed & button::MENU != 0 {
+            if self.since_back.is_some() {
+                out.pressed &= !button::MENU;
+            } else {
+                self.since_back = Some(0.0);
+            }
+        }
+        out
+    }
+
+    /// The screen changed while these were down.
+    pub fn close(&mut self, input: &DeviceInput) {
+        (self.buttons, self.keys) = (input.buttons, input.keys);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FRAME: f64 = 1.0 / 60.0;
+
+    fn controls(hands: &mut Hands, input: DeviceInput) -> Controls {
+        match hands.fly(&input, &JetFrame { cas: 200.0, ..Default::default() }, FRAME).0 {
+            Intent::Hands(c) => c,
+            Intent::Thumb(t) => panic!("{t:?}"),
+        }
+    }
+    fn pad() -> DeviceInput {
+        DeviceInput { device: Device::Pad as u32, ..Default::default() }
+    }
+
+    #[test]
+    fn pulling_back_raises_the_nose_on_every_device() {
+        let mut hands = Hands::default();
+        assert_eq!(controls(&mut hands, DeviceInput { left: [0.0, -1.0], ..pad() }).pitch, 1.0);
+        let keys = DeviceInput { device: Device::Keyboard as u32, keys: key::DOWN, ..Default::default() };
+        assert_eq!(controls(&mut hands, keys).pitch, 1.0);
+    }
+
+    #[test]
+    fn half_a_trigger_moves_the_lever_half_as_fast() {
+        let moved = |trigger: f32| {
+            let mut hands = Hands::default();
+            let before = controls(&mut hands, pad()).throttle;
+            controls(&mut hands, DeviceInput { triggers: [0.0, trigger], ..pad() }).throttle - before
+        };
+        assert!(moved(1.0) > 0.005 && (moved(0.5) / moved(1.0) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_resting_stick_does_nothing() {
+        let c = controls(&mut Hands::default(), DeviceInput { left: [0.1, -0.09], ..pad() });
+        assert_eq!((c.pitch, c.roll), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_thumb_flies_from_wherever_it_lands_and_turning_back_acts_at_once() {
+        let mut thumb = ThumbStick::default();
+        assert_eq!(thumb.update(true, [-0.9, 0.3]), (0.0, 0.0));
+        assert!((thumb.update(true, [0.9, 0.3]).0 - 1.0).abs() < 1e-6);
+        assert!((thumb.update(true, [0.6, 0.3]).0 - 0.5).abs() < 1e-6);
+        assert_eq!(thumb.update(false, [0.6, 0.3]), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_button_held_through_a_change_of_screen_waits_to_be_let_go() {
+        let mut gate = Gate::default();
+        let held = DeviceInput { buttons: button::X, ..pad() };
+        gate.close(&held);
+        assert_eq!(gate.pass(&held, FRAME).buttons, 0);
+        gate.pass(&pad(), FRAME);
+        assert_eq!(gate.pass(&held, FRAME).buttons, button::X);
+    }
+
+    #[test]
+    fn back_heard_twice_counts_once() {
+        let mut gate = Gate::default();
+        let back = DeviceInput { pressed: button::MENU, ..pad() };
+        assert_eq!(gate.pass(&back, FRAME).pressed, button::MENU);
+        assert_eq!(gate.pass(&back, FRAME).pressed, 0);
+        (0..20).for_each(|_| assert_eq!(gate.pass(&pad(), FRAME).pressed, 0));
+        assert_eq!(gate.pass(&back, FRAME).pressed, button::MENU);
+    }
+
+    #[test]
+    fn looking_springs_back() {
+        let mut hands = Hands::default();
+        for _ in 0..200 {
+            controls(&mut hands, DeviceInput { right: [1.0, 1.0], ..pad() });
+        }
+        assert!((hands.look.right - deg(165.0)).abs() < 1e-9 && (hands.look.up - deg(88.0)).abs() < 1e-9);
+        for _ in 0..20 {
+            controls(&mut hands, pad());
+        }
+        assert_eq!(hands.look, Look::default());
+    }
+}

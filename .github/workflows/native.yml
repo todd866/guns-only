@@ -1,0 +1,200 @@
+name: Native apps
+
+# Tests the native core, builds the Apple TV and Mac apps from it, and flies both. It never touches
+# the web game or its deployment.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "native-**"
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  TVOS_DEPLOYMENT_TARGET: "26.0"
+  MACOSX_DEPLOYMENT_TARGET: "15.0"
+
+jobs:
+  core:
+    name: Core tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Restore Rust build
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target
+          key: core-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}
+      - name: Test
+        working-directory: core
+        run: cargo test --locked --workspace --profile quick
+      - name: Lint
+        working-directory: core
+        run: |
+          cargo clippy --locked --workspace --all-targets -- --deny warnings
+          rustup target add wasm32-unknown-unknown
+          cargo clippy --locked --package guns-web --target wasm32-unknown-unknown -- --deny warnings
+
+  web:
+    name: Web
+    uses: ./.github/workflows/next-web.yml
+
+  mac:
+    name: Mac
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      PROJECT: apps/apple/GunsOnly.xcodeproj
+      BUILD: ${{ github.workspace }}/build
+      OUT: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@v6
+      - name: Show the tools
+        run: |
+          mkdir -p "$OUT"
+          sw_vers
+          xcodebuild -version
+          rustc --version
+          command -v cargo
+          xcodebuild -project "$PROJECT" -list
+          system_profiler SPDisplaysDataType
+      - name: Restore Rust build
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target
+          key: mac-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: mac-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}-
+      - name: Build the app
+        run: |
+          set -o pipefail
+          rustup target add aarch64-apple-darwin
+          xcodebuild -project "$PROJECT" -scheme "Guns Only Mac" -configuration Release \
+            -destination "generic/platform=macOS" -derivedDataPath "$BUILD" build 2>&1 |
+            tee "$OUT/xcodebuild.log" | xcbeautify --renderer github-actions
+      # Signed only for the machine it is built on: on another Mac, open it with a right click, or run
+      # xattr -dr com.apple.quarantine on it first. ditto keeps the links and bits that zip loses.
+      - name: Pack the app
+        run: ditto -c -k --keepParent "$BUILD/Build/Products/Release/Guns Only.app" "$RUNNER_TEMP/Guns-Only-Mac.zip"
+      - name: Upload the app
+        uses: actions/upload-artifact@v6
+        with:
+          name: guns-only-mac
+          path: ${{ runner.temp }}/Guns-Only-Mac.zip
+          if-no-files-found: error
+          retention-days: 30
+      - name: Fly the demo in the app
+        id: flight
+        run: apps/apple/scripts/fly-on-mac.sh "$BUILD/Build/Products/Release/Guns Only.app" "$OUT/flight"
+      # The same demo, drawn through Metal straight into files, which needs no permission.
+      - name: Draw the demo without a window
+        if: ${{ !cancelled() }}
+        working-directory: core
+        run: cargo run --locked --profile quick -p guns-tools -- fly "$OUT/drawn" 1920x1200 | tee "$OUT/drawn.log"
+      - name: Summarise
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Mac. Demo in the app: ${{ steps.flight.outcome }}."
+            echo '```'
+            grep -hE "graphics|pictures a second|demo" "$OUT/flight/app.log" || echo "no log"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload pictures and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: mac-pictures
+          path: out
+          if-no-files-found: error
+          retention-days: 14
+
+  tv:
+    name: Apple TV
+    # Carries Xcode 26.6 and the tvOS 26.5 simulator.
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      PROJECT: apps/apple/GunsOnly.xcodeproj
+      BUILD: ${{ github.workspace }}/build
+      OUT: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@v6
+      - name: Restore Rust build
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target
+          key: tv-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: tv-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}-
+      - name: Build the app for the simulator
+        run: |
+          set -o pipefail
+          mkdir -p "$OUT"
+          rustup target add aarch64-apple-tvos aarch64-apple-tvos-sim
+          xcodebuild -project "$PROJECT" -scheme "Guns Only TV" -configuration Release \
+            -sdk appletvsimulator -destination "generic/platform=tvOS Simulator" \
+            -derivedDataPath "$BUILD" build 2>&1 |
+            tee "$OUT/xcodebuild-simulator.log" | xcbeautify --renderer github-actions
+      - name: Build the app for Apple TV, unsigned
+        run: |
+          set -o pipefail
+          xcodebuild -project "$PROJECT" -scheme "Guns Only TV" -configuration Release \
+            -sdk appletvos -destination "generic/platform=tvOS" \
+            -derivedDataPath "$BUILD" CODE_SIGNING_ALLOWED=NO build 2>&1 |
+            tee "$OUT/xcodebuild-device.log" | xcbeautify --renderer github-actions
+          du -sh "$BUILD"/Build/Products/Release-*/"Guns Only.app"
+      - name: Fly the demo
+        id: flight
+        run: |
+          apps/apple/scripts/fly-in-simulator.sh \
+            "$BUILD/Build/Products/Release-appletvsimulator/Guns Only.app" "$OUT/flight" \
+            tvOS-26-5 "Apple TV 4K (3rd generation)"
+      # Nobody documents whether a simulated remote reaches GameController, so this reports and does
+      # not block. Its pictures show what each press did.
+      - name: Press Back on every screen
+        id: back
+        if: ${{ !cancelled() && steps.flight.outputs.udid != '' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          xcodebuild -project "$PROJECT" -scheme "Guns Only TV" -destination "id=${{ steps.flight.outputs.udid }}" \
+            -derivedDataPath "$BUILD" -resultBundlePath "$OUT/back.xcresult" test 2>&1 |
+            tee "$OUT/xcodebuild-test.log" | xcbeautify --renderer github-actions
+      - name: Keep the pictures from that test
+        if: ${{ !cancelled() && steps.back.outcome != 'skipped' }}
+        continue-on-error: true
+        run: |
+          xcrun xcresulttool export attachments --path "$OUT/back.xcresult" --output-path "$OUT/back"
+          rm -rf "$OUT/back.xcresult"
+      - name: Summarise
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Apple TV. Demo: ${{ steps.flight.outcome }}. Back button: ${{ steps.back.outcome }}."
+            echo '```'
+            grep -hE "graphics|pictures a second|demo" "$OUT/flight/app.log" || echo "no log"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload pictures, video and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: apple-tv-pictures
+          path: out
+          if-no-files-found: error
+          retention-days: 14

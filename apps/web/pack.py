@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Makes the files that the web page downloads, much smaller than the ones the apps carry.
+
+    pack.py ASSETS OUT CODE
+
+ASSETS is core/assets and CODE the compiled program. Writes files named after their contents into OUT/data, and OUT/files.json, which
+says what each is called, how large it is and whether it is squeezed.
+
+The page flies as soon as the "first" files are there and fetches the rest behind the flight.
+Needs numpy, pillow and zstandard.
+"""
+
+import gzip
+import hashlib
+import io
+import json
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+import zstandard
+from PIL import Image
+
+NEAR = 4096
+CELL = 16  # near nodes to one node of the floor map: 480 m
+STEP = 9.0  # metres in one step of the floor map; keep in step with Floor in guns-app/src/land.rs
+
+
+def near_heights(world):
+    """Metres above sea level at every node of the near grid. The layout is in world/FORMAT.md."""
+    count = struct.unpack_from("<I", world, 12)[0]
+    out = np.zeros((NEAR, NEAR), np.float32)
+    seen = 0
+    for i in range(count):
+        entry = struct.unpack_from("<BBHHHQIIffII", world, 32 + 40 * i)
+        layer, level, column, row, side, at, squeezed, plain, base, step = entry[:10]
+        if (layer, level) != (0, 0):
+            continue
+        body = zstandard.ZstdDecompressor().decompress(world[at : at + squeezed], plain)
+        low, high = np.frombuffer(body, np.uint8).reshape(2, side, side).astype(np.int32)
+        z = low | high << 8
+        # Each height is stored as its difference from west + south - southwest, so two running sums
+        # bring it back.
+        steps = ((z >> 1) ^ -(z & 1)).cumsum(0).cumsum(1)
+        out[row * side : (row + 1) * side, column * side : (column + 1) * side] = base + steps * step
+        seen += 1
+    assert seen == 256, f"{seen} tiles of near heights"
+    return out
+
+
+def floor_map(world):
+    """The highest land within one cell of each node, rounded up, so that it is never below the land."""
+    heights = near_heights(world)
+    padded = np.pad(heights, ((0, 1), (0, 1)), "edge")
+    nodes = NEAR // CELL
+    block = np.array([[padded[j * CELL : j * CELL + CELL + 1, i * CELL : i * CELL + CELL + 1].max() for i in range(nodes)] for j in range(nodes)])
+    around = np.pad(block, ((1, 0), (1, 0)), "edge")
+    highest = np.maximum.reduce([around[1:, 1:], around[:-1, 1:], around[1:, :-1], around[:-1, :-1]])
+    steps = np.ceil(highest / STEP)
+    assert steps.max() <= 255
+    return steps.astype(np.uint8).tobytes()
+
+
+def webp(picture, quality):
+    out = io.BytesIO()
+    picture.save(out, "WEBP", quality=quality, method=6)
+    return out.getvalue()
+
+
+def skin(color, detail, side, quality):
+    """A colour picture, and the other five values of each texel as grey pictures one above another.
+    See `skin` in guns-web/src/prepare.rs."""
+    color, detail = (np.asarray(Image.open(p).convert("RGBA").resize((side, side), Image.BOX)) for p in (color, detail))
+    planes = np.concatenate([color[..., 3], *(detail[..., k] for k in range(4))])
+    return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), quality)
+
+
+def main(assets, out, code):
+    models = assets / "models"
+    data = out / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    files = {}
+
+    def put(name, first, body, squeeze=True):
+        """Squeezed files are given a plain ending, or some servers would unsqueeze them on the way."""
+        sent = gzip.compress(body, 9, mtime=0) if squeeze else body
+        path = f"data/{name}-{hashlib.sha256(sent).hexdigest()[:12]}.bin"
+        (out / path).write_bytes(sent)
+        files[name] = {"path": path, "bytes": len(sent), "squeezed": squeeze, "first": first}
+
+    world = (assets / "world/world.gwp").read_bytes()
+    jet = (models / "f22_color.png", models / "f22_detail.png")
+    color, planes = skin(*jet, 1024, 80)
+    put("code", True, code.read_bytes())
+    put("floor", True, floor_map(world))
+    put("jet-light", True, (models / "f22_lod1.glb").read_bytes())
+    put("jet-far", True, (models / "f22_lod2.glb").read_bytes())
+    put("jet-light-color", True, color, squeeze=False)
+    put("jet-light-planes", True, planes, squeeze=False)
+
+    color, planes = skin(*jet, 2048, 90)
+    put("jet", False, (models / "f22_lod0.glb").read_bytes())
+    put("jet-color", False, color, squeeze=False)
+    put("jet-planes", False, planes, squeeze=False)
+    color, planes = skin(models / "cockpit_color.png", models / "cockpit_detail.png", 2048, 88)
+    put("cockpit", False, (models / "cockpit.glb").read_bytes())
+    put("cockpit-color", False, color, squeeze=False)
+    put("cockpit-planes", False, planes, squeeze=False)
+    put("scenery", False, (assets / "scenery/scenery.gws").read_bytes())
+    put("world", False, world, squeeze=False)
+
+    (out / "files.json").write_text(json.dumps(files, indent=1) + "\n")
+    for name, f in files.items():
+        print(f"{'first' if f['first'] else '     '} {f['bytes'] / 1e3:9.0f} kB  {name}")
+
+
+if __name__ == "__main__":
+    main(*map(Path, sys.argv[1:4]))

@@ -13,7 +13,8 @@ concurrency:
 permissions: {}
 
 jobs:
-  stage:
+  # The new game, for /next/. If it cannot be built the current game is published without it.
+  next:
     if: >-
       github.repository == 'todd866/guns-only' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
@@ -21,6 +22,19 @@ jobs:
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_sha == github.sha &&
         github.event.workflow_run.head_repository.full_name == github.repository))
+    permissions:
+      contents: read
+    uses: ./.github/workflows/next-web.yml
+  stage:
+    needs: next
+    if: >-
+      !cancelled() &&
+      (github.repository == 'todd866/guns-only' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_sha == github.sha &&
+        github.event.workflow_run.head_repository.full_name == github.repository)))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -33,6 +47,13 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Fetch the new game
+        if: ${{ needs.next.result == 'success' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: next-web
+          path: ${{ runner.temp }}/next
       - name: Fetch the verified archive for the current main commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,7 +79,13 @@ jobs:
           root.replace(site)
           PY
           node tools/rc/package-rc.mjs --out "$RUNNER_TEMP/car"
-          node tools/release/pages.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA" "$RUNNER_TEMP/car"
+          next=()
+          if [ -f "$RUNNER_TEMP/next/index.html" ]; then
+            next=("$RUNNER_TEMP/next")
+          else
+            echo "::warning::publishing without /next/: its build failed"
+          fi
+          node tools/release/pages.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA" "$RUNNER_TEMP/car" "${next[@]}"
           node tools/release/flight-smoke.mjs "$RUNNER_TEMP/site"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - uses: actions/upload-pages-artifact@v4
@@ -66,6 +93,8 @@ jobs:
           path: ${{ runner.temp }}/site
   deploy:
     needs: stage
+    # Without this it would be skipped whenever the new game was.
+    if: ${{ !cancelled() && needs.stage.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:

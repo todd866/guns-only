@@ -1,0 +1,32 @@
+//! The land itself: the terrain pack, and the height and slope of the ground anywhere in it.
+//!
+//! The simulation and the picture both read this, so a wheel touches the ground exactly where the
+//! ground is drawn. Heights include the tops of the trees: over a wood, the ground is the canopy.
+#![forbid(unsafe_code)]
+
+mod ground;
+pub mod pack;
+pub mod work;
+
+pub use ground::Ground;
+pub use pack::{Layer, Pack, PackError};
+
+/// The finest grid: nodes to a side, metres between them, and metres from the middle to the edge.
+pub const NEAR_NODES: usize = 4096;
+pub const NEAR_SPACING: f64 = 30.0;
+pub const NEAR_HALF: f64 = 61_440.0;
+/// The coarse grid that carries the land on to the horizon.
+pub const FAR_NODES: usize = 1024;
+pub const FAR_SPACING: f64 = 480.0;
+pub const FAR_HALF: f64 = 245_760.0;
+/// Heights are kept as whole steps of this many metres above sea level.
+pub const HEIGHT_STEP: f64 = 0.05;
+
+/// The runway, which is invented. Its land is level in the height data.
+pub mod runway {
+    /// East, height and north of the landing threshold on the centre line, metres.
+    pub const THRESHOLD: guns_core::V3 = guns_core::v3(33_000.0, 335.8, 29_700.0);
+    pub const HEADING_DEG: f64 = 340.0;
+    pub const LENGTH: f64 = 2_800.0;
+    pub const WIDTH: f64 = 45.0;
+}

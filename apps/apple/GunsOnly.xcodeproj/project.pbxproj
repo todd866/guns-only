@@ -1,0 +1,611 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		600000000000000000000041 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 600000000000000000000040 /* assets */; };
+		600000000000000000000042 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 600000000000000000000040 /* assets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		60000000000000000000A001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 600000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 600000000000000000000010;
+			remoteInfo = "Guns Only TV";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		600000000000000000000040 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = assets; path = ../../core/assets; sourceTree = "<group>"; };
+		600000000000000000000011 /* Guns Only (tvOS) */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Guns Only.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		600000000000000000000031 /* Guns Only (macOS) */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Guns Only.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		600000000000000000000021 /* Guns Only UI Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Guns Only UI Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		600000000000000000000012 /* Exceptions for "tvOS" folder in "Guns Only TV" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 600000000000000000000010 /* Guns Only TV */;
+		};
+		600000000000000000000032 /* Exceptions for "macOS" folder in "Guns Only Mac" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 600000000000000000000030 /* Guns Only Mac */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		600000000000000000000004 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		600000000000000000000033 /* macOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				600000000000000000000032 /* Exceptions for "macOS" folder in "Guns Only Mac" target */,
+			);
+			path = macOS;
+			sourceTree = "<group>";
+		};
+		600000000000000000000013 /* tvOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				600000000000000000000012 /* Exceptions for "tvOS" folder in "Guns Only TV" target */,
+			);
+			path = tvOS;
+			sourceTree = "<group>";
+		};
+		600000000000000000000023 /* tvOSUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = tvOSUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		600000000000000000000014 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		600000000000000000000034 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		600000000000000000000024 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		600000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				600000000000000000000040 /* assets */,
+				600000000000000000000004 /* Shared */,
+				600000000000000000000013 /* tvOS */,
+				600000000000000000000033 /* macOS */,
+				600000000000000000000023 /* tvOSUITests */,
+				600000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		600000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				600000000000000000000011 /* Guns Only (tvOS) */,
+				600000000000000000000031 /* Guns Only (macOS) */,
+				600000000000000000000021 /* Guns Only UI Tests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		600000000000000000000010 /* Guns Only TV */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000000000000000000019 /* Build configuration list for PBXNativeTarget "Guns Only TV" */;
+			buildPhases = (
+				600000000000000000000015 /* Build the Rust core */,
+				600000000000000000000016 /* Sources */,
+				600000000000000000000014 /* Frameworks */,
+				600000000000000000000017 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				600000000000000000000004 /* Shared */,
+				600000000000000000000013 /* tvOS */,
+			);
+			name = "Guns Only TV";
+			packageProductDependencies = (
+			);
+			productName = "Guns Only TV";
+			productReference = 600000000000000000000011 /* Guns Only (tvOS) */;
+			productType = "com.apple.product-type.application";
+		};
+		600000000000000000000030 /* Guns Only Mac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000000000000000000039 /* Build configuration list for PBXNativeTarget "Guns Only Mac" */;
+			buildPhases = (
+				600000000000000000000035 /* Build the Rust core */,
+				600000000000000000000036 /* Sources */,
+				600000000000000000000034 /* Frameworks */,
+				600000000000000000000037 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				600000000000000000000004 /* Shared */,
+				600000000000000000000033 /* macOS */,
+			);
+			name = "Guns Only Mac";
+			packageProductDependencies = (
+			);
+			productName = "Guns Only Mac";
+			productReference = 600000000000000000000031 /* Guns Only (macOS) */;
+			productType = "com.apple.product-type.application";
+		};
+		600000000000000000000020 /* Guns Only UI Tests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000000000000000000029 /* Build configuration list for PBXNativeTarget "Guns Only UI Tests" */;
+			buildPhases = (
+				600000000000000000000026 /* Sources */,
+				600000000000000000000024 /* Frameworks */,
+				600000000000000000000027 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				60000000000000000000A002 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				600000000000000000000023 /* tvOSUITests */,
+			);
+			name = "Guns Only UI Tests";
+			packageProductDependencies = (
+			);
+			productName = "Guns Only UI Tests";
+			productReference = 600000000000000000000021 /* Guns Only UI Tests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		600000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2660;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+					600000000000000000000010 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					600000000000000000000030 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					600000000000000000000020 = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = 600000000000000000000010;
+					};
+				};
+			};
+			buildConfigurationList = 600000000000000000000009 /* Build configuration list for PBXProject "GunsOnly" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 600000000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 600000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				600000000000000000000010 /* Guns Only TV */,
+				600000000000000000000030 /* Guns Only Mac */,
+				600000000000000000000020 /* Guns Only UI Tests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		600000000000000000000017 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				600000000000000000000041 /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		600000000000000000000037 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				600000000000000000000042 /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		600000000000000000000027 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		600000000000000000000015 /* Build the Rust core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build the Rust core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SRCROOT/scripts/build-core.sh\"\n";
+		};
+		600000000000000000000035 /* Build the Rust core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build the Rust core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SRCROOT/scripts/build-core.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		600000000000000000000016 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		600000000000000000000036 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		600000000000000000000026 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		60000000000000000000A002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 600000000000000000000010 /* Guns Only TV */;
+			targetProxy = 60000000000000000000A001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		600000000000000000000038 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CORE_DIR = "$(SRCROOT)/../../core";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = macOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = "$(CORE_DIR)/target/aarch64-apple-darwin/release";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				OTHER_LDFLAGS = (
+					"-lguns",
+					"-liconv",
+					"-lobjc",
+					"-framework",
+					MetalFX,
+					"-framework",
+					Metal,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreFoundation,
+					"-framework",
+					Foundation,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gunsonly.mac;
+				PRODUCT_MODULE_NAME = GunsOnly;
+				PRODUCT_NAME = "Guns Only";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_INCLUDE_PATHS = "$(CORE_DIR)/crates/guns-ffi/include";
+			};
+			name = Debug;
+		};
+		60000000000000000000003A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CORE_DIR = "$(SRCROOT)/../../core";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = macOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = "$(CORE_DIR)/target/aarch64-apple-darwin/release";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				OTHER_LDFLAGS = (
+					"-lguns",
+					"-liconv",
+					"-lobjc",
+					"-framework",
+					MetalFX,
+					"-framework",
+					Metal,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreFoundation,
+					"-framework",
+					Foundation,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gunsonly.mac;
+				PRODUCT_MODULE_NAME = GunsOnly;
+				PRODUCT_NAME = "Guns Only";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_INCLUDE_PATHS = "$(CORE_DIR)/crates/guns-ffi/include";
+			};
+			name = Release;
+		};
+		600000000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MARKETING_VERSION = 0.1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = appletvos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		600000000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				MARKETING_VERSION = 0.1.0;
+				SDKROOT = appletvos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		600000000000000000000018 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
+				CODE_SIGN_STYLE = Automatic;
+				CORE_DIR = "$(SRCROOT)/../../core";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = tvOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=appletvos*]" = "$(CORE_DIR)/target/aarch64-apple-tvos/release";
+				"LIBRARY_SEARCH_PATHS[sdk=appletvsimulator*]" = "$(CORE_DIR)/target/aarch64-apple-tvos-sim/release";
+				OTHER_LDFLAGS = (
+					"-lguns",
+					"-liconv",
+					"-lobjc",
+					"-framework",
+					Metal,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreFoundation,
+					"-framework",
+					Foundation,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gunsonly.tv;
+				PRODUCT_MODULE_NAME = GunsOnly;
+				PRODUCT_NAME = "Guns Only";
+				SWIFT_INCLUDE_PATHS = "$(CORE_DIR)/crates/guns-ffi/include";
+			};
+			name = Debug;
+		};
+		60000000000000000000001A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
+				CODE_SIGN_STYLE = Automatic;
+				CORE_DIR = "$(SRCROOT)/../../core";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = tvOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=appletvos*]" = "$(CORE_DIR)/target/aarch64-apple-tvos/release";
+				"LIBRARY_SEARCH_PATHS[sdk=appletvsimulator*]" = "$(CORE_DIR)/target/aarch64-apple-tvos-sim/release";
+				OTHER_LDFLAGS = (
+					"-lguns",
+					"-liconv",
+					"-lobjc",
+					"-framework",
+					Metal,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreFoundation,
+					"-framework",
+					Foundation,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gunsonly.tv;
+				PRODUCT_MODULE_NAME = GunsOnly;
+				PRODUCT_NAME = "Guns Only";
+				SWIFT_INCLUDE_PATHS = "$(CORE_DIR)/crates/guns-ffi/include";
+			};
+			name = Release;
+		};
+		600000000000000000000028 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gunsonly.tv.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = "Guns Only TV";
+			};
+			name = Debug;
+		};
+		60000000000000000000002A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gunsonly.tv.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = "Guns Only TV";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		600000000000000000000039 /* Build configuration list for PBXNativeTarget "Guns Only Mac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				600000000000000000000038 /* Debug */,
+				60000000000000000000003A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000000000000000000009 /* Build configuration list for PBXProject "GunsOnly" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				600000000000000000000007 /* Debug */,
+				600000000000000000000008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000000000000000000019 /* Build configuration list for PBXNativeTarget "Guns Only TV" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				600000000000000000000018 /* Debug */,
+				60000000000000000000001A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000000000000000000029 /* Build configuration list for PBXNativeTarget "Guns Only UI Tests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				600000000000000000000028 /* Debug */,
+				60000000000000000000002A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 600000000000000000000001 /* Project object */;
+}

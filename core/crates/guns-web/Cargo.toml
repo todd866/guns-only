@@ -1,0 +1,27 @@
+[package]
+name = "guns-web"
+description = "The game in a browser page"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+# Empty anywhere but in a browser, so that the whole workspace still builds and tests everywhere.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+guns-app.workspace = true
+guns-core.workspace = true
+guns-render.workspace = true
+# Reads the page's pictures, which are a tenth of the size of the apps'.
+image-webp = "0.2"
+js-sys = "0.3"
+log = { version = "0.4", features = ["std"] }
+# Must match the wasm-bindgen program that apps/web/build.sh runs.
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }

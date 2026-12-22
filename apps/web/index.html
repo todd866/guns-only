@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1420">
+  <title>Guns Only: free flight</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b1420; color: #e8eef6; overflow: hidden;
+      font: 17px/1.5 ui-sans-serif, system-ui, sans-serif; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+    #words { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px;
+      text-align: center; padding: 24px; transition: opacity .5s;
+      background: linear-gradient(#16345c, #6f8fb3 62%, #e2b98d 78%, #2d3626 78.2%, #161b13); }
+    #words.gone { opacity: 0; pointer-events: none; }
+    h1 { font-size: clamp(34px, 7vw, 76px); letter-spacing: .14em; margin: 0; font-weight: 300; }
+    p { margin: 0; max-width: 34em; }
+    a { color: inherit; }
+    #bar { width: min(320px, 60vw); height: 3px; background: #ffffff33; border-radius: 2px; overflow: hidden; }
+    #bar i { display: block; height: 100%; width: 0; background: #fff; }
+    #full { position: fixed; right: 16px; top: 14px; opacity: 0; transition: opacity .3s; background: #0008; color: #fff; border: 1px solid #fff5;
+      border-radius: 8px; padding: 7px 13px; font: inherit; font-size: 14px; cursor: pointer; }
+    #full.wanted { opacity: 1; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <canvas id="game" tabindex="0"></canvas>
+  <div id="words">
+    <h1>GUNS ONLY</h1>
+    <div id="bar"><i></i></div>
+    <p id="say" role="status">Starting…</p>
+  </div>
+  <button id="full" hidden>Full screen</button>
+  <noscript>This game needs JavaScript.</noscript>
+  <!-- build.sh puts the scripts in a folder named after what is in them. -->
+  <script type="module" src="./CODE/main.js"></script>
+</body>
+</html>

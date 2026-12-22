@@ -1,0 +1,122 @@
+# Guns Only core
+
+Everything that is not a platform shell, in Rust, with its rules modelled in Lean. The shells in
+`../apps` pass input in and hand over a surface and an audio buffer. They contain no game.
+
+| Crate | What it owns |
+| --- | --- |
+| `guns-core` | Deterministic maths, input types, and `Frame`: the one thing the presentation reads |
+| `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
+| `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
+| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws |
+| `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
+| `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
+| `guns-web` | The same for a browser page; the page itself is in `../apps/web`, and `build.sh` there makes it |
+| `guns-metalfx` | Enlarges the scene with MetalFX on a Mac, and does nothing elsewhere |
+| `guns-tools` | Pictures, film and playtests with no display |
+
+## Conventions
+
+- SI units and radians everywhere. Feet and knots exist only in `guns_core::units` and on the HUD.
+- World axes: X east, Y up, Z north. Body axes: X right, Y up, Z forward. Both are left-handed:
+  `right = up.cross(forward)`.
+- The simulation takes steps of exactly 1/120 s and never reads a clock. It calls maths through
+  `guns_core::math`, so every platform gets the same bits; Clippy rejects the platform versions.
+- Nothing in the renderer, HUD, camera or sound may change the simulation.
+- Models: glTF with +Z forward and +Y up. The loader mirrors X into the left-handed world.
+- Shaders: put `FRAME_WGSL`, then `LIGHT_WGSL`, in front of your own source. Positions are relative
+  to the eye. Lit surfaces use `sun_light`, `sky_light`, `sky_mirror` and `through_air`, so that all
+  of them match the sky.
+- Light is counted as the brightness of matt white in it: a surface of colour `c` shows
+  `c * (sun_light(p) * max(dot(n, frame.sun.xyz), 0.0) + sky_light(n))`. Multiply by `PI` where a
+  formula wants light per area.
+
+## The sky
+
+| File | What it does |
+| --- | --- |
+| `weather.rs` | The three named times of day, with exact sun angles, and what the weather holds |
+| `atmosphere.rs` | Tables of scattered and absorbed light, after Hillaire 2020 |
+| `cloud_field.rs` | Where the cumulus stand and their shape, grown from a seed |
+| `clouds.rs` | Lighting, marching and settling them |
+| `finish.rs`, `film.rs` | Exposure, glow, the pilot's eyesight, film response, enlarging |
+
+Group 0 is the same for every pass that draws the world, and is declared by `FRAME_WGSL` and
+`LIGHT_WGSL`: 0 frame, 1 air, 2 clouds (uniforms), 3 `smooth_clamp`, 4 `tiled` (samplers), 5 ambient
+(uniform), 6 transmittance, 7 sky view, 8 air volume, 9 cloud shade, 10 cloud layer, 11 cloud reach
+(textures). It takes 6 of the 16 textures a stage may use.
+
+Clouds are drawn before anything solid. `through_air` looks up how much cloud stands in front of a
+point, so solid things, smoke and tracers all sit rightly in cloud, and no depth buffer is stored:
+the multisampled targets are memoryless and must be cleared at the start of the scene pass.
+
+`EYES_WGSL` is what load does to the pilot's sight. The HUD should be drawn through it too.
+
+`Scene::weather` and `Scene::light` may change at any time, but a change regrows and relights the
+clouds, which takes most of a second: do it behind a loading screen.
+
+## The land
+
+- `assets/world/world.gwp` holds the terrain. Its credits are in `ATTRIBUTION.md` beside it and must
+  be shown in the game.
+- `assets/scenery/scenery.gws` holds trees and buildings. `pack.py` beside it makes it from the
+  scenery kit.
+- Nothing on the land moves, so the motion of any pixel of it follows from its depth and the two
+  cameras.
+- `guns land all DIRECTORY` draws every named view; `guns land cost -` times them.
+- `guns world all DIRECTORY` draws the jet over the land. `guns world strip` keeps 48 frames of low
+  flight, and `guns world steady` follows motion from frame to frame and reports what flickers.
+
+## How fast it is
+
+`guns time` flies the jet over the land with no window and prints how long frames take, at the Mac's
+settings and the Apple TV's. `--metalfx` adds the Mac's smaller settings enlarged by MetalFX. It needs `assets/` and the aircraft models; give their places with
+`--assets` and `--models` when it runs somewhere else than where it was built.
+
+## Enlarging the scene outside this crate
+
+On a Mac use `guns-metalfx`, whose first page shows how. It has never run on one: run `guns metalfx
+DIRECTORY` first, which finds out which way MetalFX counts and says so.
+
+For another scaler, with `Quality { upscaler: true, scale, .. }` call `draw_scene`, give what it returns to the scaler
+(for MetalFX: depth is reversed, motion is in scene pixels toward the picture before), then call
+`finish`. `draw` still works, and stretches the picture plainly. Flames, lamps and glass have the
+motion of what is behind them.
+
+## Working without a graphics card
+
+`./gpu-env COMMAND` runs a command on a software device. For example:
+
+    cargo build --profile quick -p guns-tools
+    ./gpu-env target/quick/guns shot /tmp/out.png 1280x720
+    ./gpu-env target/quick/guns sky evening-3000-sun /tmp 960x540
+
+`guns sky` alone lists the named views. `guns sky all DIR` draws them all, `guns sky strip DIR` flies
+through a cloud, and `guns sky cost DIR 3840x2160 0` times whole frames on a real graphics card.
+
+`guns fly DIR` flies the demo that the apps have with `--demo`, and keeps a picture of each part.
+
+Named pictures of aircraft, from the models in `~/.local/state/guns-only/assets/models` or `--models DIR`:
+
+    ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --detail 0
+
+The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `flame`, `cockpit-ahead`, `cockpit-left`,
+`cockpit-back` and `cockpit-turn`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
+wrong before. `steady` measures whether a far jet flickers or changes suddenly.
+
+Textures take a quarter of the memory once packed. Run this again whenever a model's PNG files change:
+
+    cargo build --profile quick -p guns-tools --features bake
+    target/quick/guns bake MODELS OUT
+    ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --baked OUT
+
+## Aircraft in the renderer
+
+- Load with `renderer.jets.load` and `load_cockpit`. Until then the world is drawn without them. Give
+  them packed textures wherever the device has `TEXTURE_COMPRESSION_ASTC`, and the PNG files elsewhere.
+- In the cockpit seat, put the camera at `head::motion(jet).eye(jet, renderer.jets.eye(kind))`.
+- Displays: draw into one texture laid out as `models::SCREENS` and hand it to
+  `jets.show_on_displays` once.
+- A pass that draws the ground adds `jets::ground_shadow_wgsl(group)` to its source, binds
+  `jets.ground.group`, and multiplies sunlight by `jet_shadow(p)`.
+- The pass that reads the finished scene looks it up at `shimmered(ndc)` from `SHIMMER_WGSL`.
