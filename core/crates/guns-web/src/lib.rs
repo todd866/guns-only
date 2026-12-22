@@ -7,11 +7,11 @@
 
 mod prepare;
 
-use guns_app::{App, Floor, Outcome, SKY, Screen};
+use guns_app::{App, Floor, Outcome, SKY, Screen, weather};
 use guns_core::{DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::arrive::Arrival;
-use guns_render::{Quality, wgpu};
+use guns_render::{CloudField, Quality, wgpu};
 use js_sys::{Array, Uint8Array};
 use wasm_bindgen::prelude::*;
 
@@ -47,6 +47,10 @@ fn start() {
 
 fn failed(why: impl core::fmt::Display) -> JsError {
     JsError::new(&why.to_string())
+}
+
+fn quality(large: bool) -> Quality {
+    if large { Quality::MAC } else { Quality::TV }
 }
 
 /// Bytes of the land brought in with one picture. A few milliseconds' work.
@@ -92,8 +96,7 @@ impl Game {
         let size = (canvas.width(), canvas.height());
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(failed)?;
-        let quality = if large { Quality::MAC } else { Quality::TV };
-        let mut screen = Screen::open(&instance, surface, size, quality, false).await.map_err(failed)?;
+        let mut screen = Screen::open(&instance, surface, size, quality(large), false).await.map_err(failed)?;
         let floor = Floor::read(floor).ok_or_else(|| failed("the floor map is damaged"))?;
         let mut app = App::new(Box::new(floor), saved.as_bytes(), demo);
         if saved.is_empty() {
@@ -103,8 +106,21 @@ impl Game {
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
         load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
-        screen.rehearse(&app);
         Ok(Game { app, screen, coming: None })
+    }
+
+    /// Clouds from `prepare_clouds`, grown for the same size of machine.
+    pub fn clouds(&mut self, hull: Vec<u8>, room: Vec<u8>, top: &[u8]) -> Result<(), JsError> {
+        let top = f32::from_le_bytes(top.try_into().map_err(failed)?);
+        let renderer = self.screen.renderer();
+        let field = CloudField { weather: weather(), grid: renderer.cloud_grid(), hull, room, top };
+        renderer.give_clouds(&field);
+        Ok(())
+    }
+
+    /// Once, before the first picture.
+    pub fn rehearse(&mut self) {
+        self.screen.rehearse(&self.app);
     }
 
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the

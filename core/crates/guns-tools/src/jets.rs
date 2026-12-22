@@ -9,10 +9,10 @@ use crate::picture::Picture;
 use guns_core::{Frame, JetKind, Livery, V3};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
-use scenes::{below, chase, cockpit, crowd, edge, exhaust, flame, formation, high, pass, roll};
+use scenes::{below, chase, cockpit, crowd, edge, engines, exhaust, flame, formation, high, pass, roll};
 use std::path::{Path, PathBuf};
 
-const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "edge", "crowd", "high"];
+const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "engines", "edge", "crowd", "high"];
 
 /// One picture to draw: everything `Scene` needs, owned.
 struct Shot {
@@ -32,13 +32,13 @@ impl Shot {
 pub fn run(args: &[String]) {
     let mut words = Vec::new();
     let mut detail = 0;
-    let mut models = models();
+    let mut from: Option<PathBuf> = None;
     let mut baked: Option<PathBuf> = None;
     let mut rest = args.iter();
     while let Some(a) = rest.next() {
         match a.as_str() {
             "--detail" => detail = rest.next().and_then(|n| n.parse().ok()).expect("--detail 0 or 1"),
-            "--models" => models = rest.next().expect("--models DIR").into(),
+            "--models" => from = Some(rest.next().expect("--models DIR").into()),
             "--baked" => baked = Some(rest.next().expect("--baked DIR").into()),
             _ => words.push(a.as_str()),
         }
@@ -50,7 +50,15 @@ pub fn run(args: &[String]) {
     let size = size.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let quality = if detail == 0 { Quality::TV } else { Quality::MAC };
     let mut stage = Stage::open(size, Quality { scale: 1.0, ..quality });
-    load(&mut stage, &models, baked.as_deref());
+    stage.clouds(&Weather::default());
+    load_ours(&mut stage, from.as_ref().unwrap_or(&models()), baked.as_deref()).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1);
+    });
+    // Most scenes do without these.
+    if let Err(e) = load_flankers(&mut stage, from.as_ref().unwrap_or(&workshop()), baked.as_deref()) {
+        eprintln!("drawing without the Flankers: {e}");
+    }
     let started = std::time::Instant::now();
     match *scene {
         "chase" => chase().draw(&mut stage).save(out),
@@ -66,6 +74,11 @@ pub fn run(args: &[String]) {
             Picture::grid(&frames, 3).save(out);
         }
         "exhaust" => exhaust().draw(&mut stage).save(out),
+        "engines" => {
+            // Idle, all the power there is without the afterburner, and with it.
+            let frames = [(0.0, 0.0), (1.0, 0.0), (2.0, 1.0)].map(|(power, burner)| engines(power, burner).draw(&mut stage));
+            Picture::grid(&frames, 3).save(out);
+        }
         "edge" => edge().draw(&mut stage).save(out),
         "high" => high().draw(&mut stage).save(out),
         "flame" => {
@@ -92,44 +105,54 @@ pub fn run(args: &[String]) {
     println!("{out} on {} in {:.1} s", stage.device_name(), started.elapsed().as_secs_f64());
 }
 
+/// The models the game ships.
 pub fn models() -> PathBuf {
+    crate::land::assets().join("models")
+}
+
+/// The workshop, which also has aircraft the game does not ship yet.
+fn workshop() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/state/guns-only/assets/models")
 }
 
-/// Load whichever models are there, and say which are not. `baked` has their textures packed.
-pub fn load(stage: &mut Stage, dir: &Path, baked: Option<&Path>) {
-    let read = |name: &str| {
-        let packed = baked.map(|b| b.join(name.replace(".png", ".astc"))).filter(|p| p.extension().is_some_and(|e| e == "astc"));
-        std::fs::read(packed.unwrap_or(dir.join(name))).map_err(|e| eprintln!("no {name}: {e}")).ok()
+/// One file of a model, from a folder of its own as in the workshop or from beside all the others as in
+/// the game. A texture comes from `baked` when there is one.
+fn read(dir: &Path, baked: Option<&Path>, folder: &str, name: &str) -> Result<Vec<u8>, String> {
+    let (dir, name) = match baked {
+        Some(baked) if name.ends_with(".png") => (baked, name.replace(".png", ".astc")),
+        _ => (dir, name.to_string()),
     };
-    let family = |stem: &str| Some([read(&format!("{stem}_lod0.glb"))?, read(&format!("{stem}_lod1.glb"))?, read(&format!("{stem}_lod2.glb"))?]);
-    let mut put = |kinds: &[(JetKind, &[Vec<u8>; 3])], detail: &str, colors: &[(Livery, String)]| {
-        let Some(detail) = read(detail) else { return };
-        let colors: Vec<(Livery, Vec<u8>)> = colors.iter().filter_map(|(l, name)| Some((*l, read(name)?))).collect();
-        let files = AircraftFiles {
-            kinds: &kinds.iter().map(|(k, [a, b, c])| (*k, [&a[..], &b[..], &c[..]])).collect::<Vec<_>>(),
-            detail: &detail,
-            colors: &colors.iter().map(|(l, c)| (*l, &c[..])).collect::<Vec<_>>(),
-        };
-        if let Err(e) = stage.load(&files) {
-            eprintln!("could not load {:?}: {e}", files.kinds.iter().map(|k| k.0).collect::<Vec<_>>());
-        }
-    };
-    if let Some(f22) = family("f22/f22") {
-        put(&[(JetKind::F22, &f22)], "f22/f22_detail.png", &[(Livery::Raptor, "f22/f22_color.png".into())]);
-    }
-    for (kind, name) in [(JetKind::Su27, "flanker/flanker_su27"), (JetKind::Su35, "flanker/flanker_su35")] {
-        let Some(flanker) = family(name) else { continue };
+    let own = dir.join(folder).join(&name);
+    let path = if own.exists() { own } else { dir.join(&name) };
+    std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn load_aircraft(stage: &mut Stage, kind: JetKind, name: &str, read: impl Fn(&str) -> Result<Vec<u8>, String>, paint: &[(Livery, String)]) -> Result<(), String> {
+    let [a, b, c] = [0, 1, 2].map(|i| read(&format!("{name}_lod{i}.glb")));
+    let (a, b, c) = (a?, b?, c?);
+    let detail = read(&format!("{name}_detail.png"))?;
+    let colors = paint.iter().map(|(livery, file)| Ok((*livery, read(file)?))).collect::<Result<Vec<_>, String>>()?;
+    let files = AircraftFiles { kinds: &[(kind, [&a, &b, &c])], detail: &detail, colors: &colors.iter().map(|(l, c)| (*l, &c[..])).collect::<Vec<_>>() };
+    stage.load(&files).map_err(|e| format!("{name}: {e}"))
+}
+
+/// Load the F-22 and its cockpit.
+pub fn load_ours(stage: &mut Stage, dir: &Path, baked: Option<&Path>) -> Result<(), String> {
+    load_aircraft(stage, JetKind::F22, "f22", |file| read(dir, baked, "f22", file), &[(Livery::Raptor, "f22_color.png".into())])?;
+    let cockpit = |file: &str| read(dir, baked, "cockpit", file);
+    let (model, color, detail) = (cockpit("cockpit.glb")?, cockpit("cockpit_color.png")?, cockpit("cockpit_detail.png")?);
+    stage.load_cockpit(&CockpitFiles { model: &model, color: &color, detail: &detail }).map_err(|e| format!("cockpit: {e}"))?;
+    stage.show_on_displays(&test_card());
+    Ok(())
+}
+
+fn load_flankers(stage: &mut Stage, dir: &Path, baked: Option<&Path>) -> Result<(), String> {
+    for (kind, name) in [(JetKind::Su27, "flanker_su27"), (JetKind::Su35, "flanker_su35")] {
         let paint = [(Livery::Regular, "regular"), (Livery::Veteran, "veteran"), (Livery::Duellist, "duellist"), (Livery::Ace, "ace")];
         let paint = paint.map(|(livery, pilot)| (livery, format!("{name}_{pilot}_color.png")));
-        put(&[(kind, &flanker)], &format!("{name}_detail.png"), &paint);
+        load_aircraft(stage, kind, name, |file| read(dir, baked, "flanker", file), &paint)?;
     }
-    if let (Some(model), Some(color), Some(detail)) = (read("cockpit/cockpit.glb"), read("cockpit/cockpit_color.png"), read("cockpit/cockpit_detail.png")) {
-        if let Err(e) = stage.load_cockpit(&CockpitFiles { model: &model, color: &color, detail: &detail }) {
-            eprintln!("could not load the cockpit: {e}");
-        }
-        stage.show_on_displays(&test_card());
-    }
+    Ok(())
 }
 
 /// Something for the cockpit displays to show until the instruments are drawn: rings, a compass

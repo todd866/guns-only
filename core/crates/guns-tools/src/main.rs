@@ -55,6 +55,7 @@ fn shot(args: &[String]) {
     let out = args.first().expect("a file to write");
     let size = size(args.get(1));
     let mut stage = offscreen::Stage::open(size, Quality { scale: 1.0, ..Quality::TV });
+    stage.clouds(&Weather::default());
     let frame = Frame::default();
     let scene = Scene {
         seat: Seat::Outside,

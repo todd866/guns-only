@@ -12,6 +12,10 @@ const FULL = 14.0;
 
 fn brightness(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 
+// False for infinity and for what is not a number. Asked of the bits, because a card may assume
+// there are none.
+fn usable(b: f32) -> bool { return (bitcast<u32>(b) & 0x7f800000u) != 0x7f800000u; }
+
 fn uv_of(id: vec3u) -> vec2f { return (vec2f(id.xy) + 0.5) / vec2f(textureDimensions(out)); }
 
 // Keep only what is too bright to look at, at a quarter of the size.
@@ -23,11 +27,12 @@ fn uv_of(id: vec3u) -> vec2f { return (vec2f(id.xy) + 0.5) / vec2f(textureDimens
     let corner = vec2f(f32(i & 1), f32(i >> 1)) * 2.0 - 1.0;
     let c = textureSampleLevel(fine, smooth_clamp, uv + corner * pixel, 0.0).rgb * meter.z;
     let b = brightness(c);
+    if (!usable(b)) { continue; }
     let glow = c * smoothstep(BEGINS, FULL, b);
     // One blinding pixel must not outvote its neighbours, or it flickers as it moves.
     sum += vec4f(glow, 1.0) / (1.0 + b * 0.05);
   }
-  textureStore(out, id.xy, vec4f(sum.rgb / sum.w, 1.0));
+  textureStore(out, id.xy, vec4f(sum.rgb / max(sum.w, 1e-3), 1.0));
 }
 
 // Halve the size with a filter wide enough not to shimmer.

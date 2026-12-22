@@ -45,7 +45,7 @@ const METALFX: [Setting; 2] = [
     Setting { name: "fx-0.60", display: MAC, quality: Quality { scale: 0.60, upscaler: true, ..Quality::MAC } },
 ];
 
-const VIEWS: [&str; 5] = ["canyon", "forest", "final", "cockpit", "steady"];
+const VIEWS: [&str; 6] = ["canyon", "forest", "final", "cockpit", "steady", "turning"];
 /// Frames before the clock starts, for the clouds to settle and the card to wake up.
 const LEAD: usize = 40;
 

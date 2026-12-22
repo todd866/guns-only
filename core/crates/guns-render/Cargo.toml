@@ -27,3 +27,4 @@ wgpu = { version = "31", default-features = false, features = ["vulkan"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wgpu = { version = "31", default-features = false, features = ["webgpu"] }
+js-sys = "0.3"
