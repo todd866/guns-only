@@ -29,6 +29,8 @@ pub struct Flight {
     /// Seconds since it met the ground.
     pub crashed: Option<f64>,
     events: Vec<Event>,
+    /// Where the pilot is looking, for the picture only: see [`Surfaces::head`].
+    pub head: [f32; 2],
 }
 
 /// Where a flight begins: east, height and north, metres, and the compass heading.
@@ -61,6 +63,7 @@ impl Flight {
             tick: 0,
             crashed: None,
             events: Vec::new(),
+            head: [0.0; 2],
         }
     }
 
@@ -165,6 +168,7 @@ impl Flight {
                 brake: jet.brake as f32,
                 gear: jet.gear.leg as f32,
                 gun_door: 0.0,
+                head: self.head,
             },
             alive: self.crashed.is_none(),
             ..Default::default()

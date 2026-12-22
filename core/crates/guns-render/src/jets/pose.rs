@@ -3,7 +3,7 @@
 use crate::affine::Affine;
 use crate::models::{Model, Part, at_rest, compose};
 use guns_core::V3;
-use guns_core::frame::Surfaces;
+use guns_core::frame::{HEAD, Surfaces};
 
 /// Which pieces around the pilot to draw.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,6 +27,7 @@ enum Role {
     Fixed,
     Canopy,
     Crew,
+    Head,
     Tub,
     LeadingFlap,
     Flaperon(usize),
@@ -53,6 +54,7 @@ impl Role {
         match stem {
             "canopy" => Role::Canopy,
             "pilot" | "seat" => Role::Crew,
+            "head" => Role::Head,
             "cockpit_tub" => Role::Tub,
             "flap_le" => Role::LeadingFlap,
             "flaperon" => Role::Flaperon(side),
@@ -71,7 +73,7 @@ impl Role {
     fn shown(self, show: &Show, s: &Surfaces) -> bool {
         match self {
             Role::Canopy => show.canopy,
-            Role::Crew => show.crew,
+            Role::Crew | Role::Head => show.crew,
             Role::Tub => show.tub,
             Role::Gear | Role::FoldedGear => s.gear > 0.0,
             _ => true,
@@ -81,7 +83,7 @@ impl Role {
     /// Share of full travel, -1..1.
     fn travel(self, s: &Surfaces) -> f64 {
         let v = match self {
-            Role::Fixed | Role::Canopy | Role::Crew | Role::Tub => 0.0,
+            Role::Fixed | Role::Canopy | Role::Crew | Role::Head | Role::Tub => 0.0,
             Role::LeadingFlap => s.leading_flap,
             Role::Flaperon(k) => s.flaperon[k],
             Role::Aileron(k) => s.aileron[k],
@@ -159,6 +161,11 @@ impl Rig {
     pub fn pose(&self, model: &Model, surfaces: &Surfaces, show: &Show) -> Vec<Affine> {
         compose(&model.parts, |i| match (&self.drives[i], model.parts[i].hinge) {
             (d, _) if !d.role.shown(show, surfaces) => Affine::HIDDEN,
+            (Drive { role: Role::Head, .. }, _) => {
+                let [right, up] = [0, 1].map(|k| surfaces.head[k].clamp(-1.0, 1.0) as f64 * HEAD[k]);
+                // Positive about X is nose down in these axes.
+                Affine::about(V3::UP, right).of(&Affine::about(V3::RIGHT, -up))
+            }
             (d, Some(hinge)) => Affine::about(hinge.axis, d.angle(surfaces)),
             _ => Affine::IDENTITY,
         })
