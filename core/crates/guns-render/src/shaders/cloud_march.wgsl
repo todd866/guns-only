@@ -206,10 +206,10 @@ fn layered(a: Seen, b: Seen) -> Seen {
   return Seen(a.light + b.light * a.through, through, select(b.near, a.near, hidden_a > 0.03), mean);
 }
 
-// The share of this ray's haze light that is missing because clouds keep the sun off the air: the
+// The share of this ray's haze light that is missing because clouds and hills keep the sun off the air: the
 // dark shafts between beams.
 fn missing_light(d: vec3f, jitter: f32) -> f32 {
-  if (clouds.eye.z == 0.0 || frame.sun.y < 0.01) { return 0.0; }
+  if (frame.sun.y < 0.01) { return 0.0; }
   let ground = to_ground(eye_height(), d.y) * 1000.0;
   // Above the tops there is nothing to cast a shadow.
   let over = crossings(clouds.turn.w - frame.eye.w, d.y);
@@ -227,7 +227,7 @@ fn missing_light(d: vec3f, jitter: f32) -> f32 {
     let p = d * t;
     let m = medium(max(height_along(eye_height(), d.y, t * 0.001), 0.0));
     let sent = m.molecules.g * molecule_phase(mu) + m.haze * haze_phase(mu);
-    lost += (1.0 - cloud_shadow(p)) * sent * air_between(p).through.g * (b * b - a * a);
+    lost += (1.0 - cloud_shadow(p) * hill_shadow(p)) * sent * air_between(p).through.g * (b * b - a * a);
   }
   let sun = sun_through_air(transmittance, smooth_clamp, 1.0, frame.sun.y).g * air.sun.g * PI;
   // Light that has already bounced about the sky fills the shade a little.

@@ -16,20 +16,44 @@ const LEAVES = 0u;
 const METAL = 6u;
 const GLASS = 7u;
 
+// Where each square of trees and group of buildings lies from the eye.
+@group(1) @binding(12) var<uniform> origins: array<vec4f, 1024>;
+
+// Keep in step with plants.rs.
+const DENSE = 0.3;
+
 @vertex fn vs(
   @location(0) corner: vec3f, @location(1) normal: vec4f, @location(2) color: vec4f,
   @location(3) at: vec4f, @location(4) turn: vec2f, @location(5) tint: vec4f,
+  @location(6) tall: f32, @location(7) origin: u32,
 ) -> V {
+  var foot = at.xyz + origins[origin].xyz;
+  var size = at.w;
+  // How far off it is still drawn, in 120ths of the greatest distance; 127 is always, and 128 more
+  // marks part of a wood.
+  let code = u32(tint.a * 255.0 + 0.5);
+  if (code != 127u) {
+    let far = f32(code & 127u) / 120.0;
+    let share = length(foot) * land.trees.x;
+    // A wood thins out with distance while its trees grow wider and their tops keep their height.
+    let wider = select(1.0, 1.0 + 0.95 * saturate((share - DENSE) / (1.0 - DENSE)), code > 127u);
+    // Each tree sinks into the ground over the last tenth of its range.
+    let grown = saturate((far - share) / (0.1 * far));
+    if (grown <= 0.0) { return V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec4f(0.0), vec4f(0.0), 0u); }
+    foot.y -= tall * ((wider - 1.0) * 0.9 + wider * (1.0 - grown));
+    size *= wider;
+  }
+  let height = foot.y + frame.eye.y + corner.y * size;
+  foot.y -= fallen(foot.xz);
   let turned = vec3f(corner.x * turn.y + corner.z * turn.x, corner.y, corner.z * turn.y - corner.x * turn.x);
   let n = vec3f(normal.x * turn.y + normal.z * turn.x, normal.y, normal.z * turn.y - normal.x * turn.x);
-  let p = at.xyz + turned * at.w;
+  let p = foot + turned * size;
   let made_of = u32(normal.w * 127.0 + 0.5);
   var own = color.rgb * color.rgb;
   // Leaves store only how light each one is; the tree brings the colour.
   if (made_of == LEAVES) { own = own.r * 4.0 * tint.rgb * tint.rgb; }
-  let place = place_of(at.xyz);
-  let lit = past_hills(outlook(place), p.y + frame.eye.y);
-  return V(frame.view_proj * vec4f(p, 1.0), p, n, vec4f(own, color.a), vec4f(sun_light(p) * lit, lit), made_of);
+  let lit = past_hills(outlook(place_of(foot)), height);
+  return V(frame.view_proj * vec4f(p, 1.0), p, n, vec4f(own, color.a), vec4f(open_sun_light(p) * lit, lit), made_of);
 }
 
 @fragment fn fs(in: V, @builtin(front_facing) front: bool) -> @location(0) vec4f {

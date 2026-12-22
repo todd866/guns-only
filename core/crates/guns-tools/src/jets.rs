@@ -32,7 +32,7 @@ impl Shot {
 pub fn run(args: &[String]) {
     let mut words = Vec::new();
     let mut detail = 0;
-    let mut models = home().join(".local/state/guns-only/assets/models");
+    let mut models = models();
     let mut rest = args.iter();
     while let Some(a) = rest.next() {
         match a.as_str() {
@@ -90,12 +90,12 @@ pub fn run(args: &[String]) {
     println!("{out} on {} in {:.1} s", stage.device_name(), started.elapsed().as_secs_f64());
 }
 
-fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+pub fn models() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/state/guns-only/assets/models")
 }
 
 /// Load whichever models are there, and say which are not.
-fn load(stage: &mut Stage, dir: &Path) {
+pub fn load(stage: &mut Stage, dir: &Path) {
     let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| eprintln!("no {name}: {e}")).ok();
     let family = |stem: &str| Some([read(&format!("{stem}_lod0.glb"))?, read(&format!("{stem}_lod1.glb"))?, read(&format!("{stem}_lod2.glb"))?]);
     let mut put = |kinds: &[(JetKind, &[Vec<u8>; 3])], detail: &str, colors: &[(Livery, String)]| {

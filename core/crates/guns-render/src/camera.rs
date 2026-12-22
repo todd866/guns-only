@@ -45,6 +45,8 @@ pub struct FrameUniforms {
     pub plume: [f32; 4],
     /// Half its width at each end, as a share of the screen's half height, then its strength.
     pub plume_look: [f32; 4],
+    /// How far the whole picture is shifted, in halves of the screen with y up. See upscale.rs.
+    pub shift: [f32; 4],
 }
 
 impl Camera {
@@ -88,6 +90,7 @@ impl Camera {
             lens: [(ty * aspect) as f32, ty as f32, self.near as f32, exposure],
             plume: [0.0; 4],
             plume_look: [0.0; 4],
+            shift: [0.0; 4],
         }
     }
 }

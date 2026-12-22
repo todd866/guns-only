@@ -5,14 +5,19 @@ use guns_world::{Ground, runway};
 
 use super::LandError;
 use super::bake::{chance, hash};
+use super::crowd::{ALWAYS, Placed, turned};
 use super::kit::Kit;
 
 pub struct Standing {
     pub item: usize,
     pub at: V3,
     pub heading: f64,
-    pub scale: f32,
+    pub placed: Placed,
 }
+
+/// The village and the airfield, each with a point of its own from which its buildings are placed, so
+/// that they do not shake for want of digits.
+pub const ORIGINS: usize = 2;
 
 /// A strip or a round patch on the ground, metres, from one end to the other.
 pub struct Mark {
@@ -28,6 +33,7 @@ pub struct Lamp {
 }
 
 pub struct Places {
+    pub origins: [V3; ORIGINS],
     pub standing: Vec<Standing>,
     /// Worn earth.
     pub lanes: Vec<Mark>,
@@ -68,7 +74,8 @@ impl Mark {
 
 impl Places {
     pub fn new(kit: &Kit, ground: &Ground) -> Result<Places, LandError> {
-        let mut p = Places { standing: Vec::new(), lanes: Vec::new(), lawns: Vec::new(), lamps: Vec::new() };
+        let origins = [v3(VILLAGE[0], 0.0, VILLAGE[1]), v3(runway::THRESHOLD.x, 0.0, runway::THRESHOLD.z)];
+        let mut p = Places { origins, standing: Vec::new(), lanes: Vec::new(), lawns: Vec::new(), lamps: Vec::new() };
         p.airfield(kit, ground)?;
         p.village(kit, ground)?;
         Ok(p)
@@ -95,7 +102,12 @@ impl Places {
         let item = kit.find(name)?;
         let r = kit.items[item].spread() as f64 * 0.7;
         let low = [(0.0, 0.0), (r, r), (-r, r), (r, -r), (-r, -r)].iter().map(|(e, n)| ground.height(at[0] + e, at[1] + n)).fold(f64::MAX, f64::min);
-        self.standing.push(Standing { item, at: v3(at[0], low, at[1]), heading, scale: 1.0 });
+        let at = v3(at[0], low, at[1]);
+        let origin = (0..ORIGINS).min_by(|a, b| (self.origins[*a] - at).length_sq().total_cmp(&(self.origins[*b] - at).length_sq())).unwrap_or(0);
+        // The straw of a roof and the ivy on a ruin.
+        let tint = [103, 109, 66, ALWAYS];
+        let placed = Placed { at: (at - self.origins[origin]).to_f32(), scale: 1.0, turn: turned(heading), tint, tall: kit.items[item].height(), origin: origin as u32 };
+        self.standing.push(Standing { item, at, heading, placed });
         Ok(())
     }
 

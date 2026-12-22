@@ -42,8 +42,9 @@ fn far_land(at: vec2f, size: f32) -> vec3f {
 }
 
 @fragment fn fs(in: FullScreen) -> @location(0) vec4f {
-  let d = normalize(view_ray(in.ndc));
-  let uv = vec2f(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+  let at = in.ndc - frame.shift.xy;
+  let d = normalize(view_ray(at));
+  let uv = vec2f(at.x, -at.y) * 0.5 + 0.5;
   let sky = clear_sky(d) * sunlit_air(uv);
   let ground = to_ground(eye_height(), d.y);
   if (ground < 0.0) {

@@ -16,5 +16,8 @@ path = "src/main.rs"
 [dependencies]
 guns-core.workspace = true
 guns-render.workspace = true
+guns-world.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
+half = { version = "2", features = ["bytemuck"] }
 pollster = "0.4"
 png = "0.18"

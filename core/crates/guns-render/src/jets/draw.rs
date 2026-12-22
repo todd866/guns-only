@@ -88,7 +88,7 @@ impl Jets {
         }
     }
 
-    fn shape(&self, draw: &Draw) -> &Shape {
+    pub(super) fn shape(&self, draw: &Draw) -> &Shape {
         &self.hangar.aircraft[draw.aircraft].levels[draw.level]
     }
 

@@ -108,6 +108,15 @@ fn scene<'a>(view: &View, camera: Camera, frame: &'a Frame) -> Scene<'a> {
     Scene { seat: Seat::Outside, frame, camera, light: view.time.light(), weather: view.time.sky().weather(1), time: 100.0, exposure: 1.0 }
 }
 
+/// Bring in the land from core/assets.
+pub fn load_land(stage: &mut Stage) {
+    let assets = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
+    let read = |file: &str| std::fs::read(format!("{assets}/{file}")).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let start = std::time::Instant::now();
+    stage.load_land(&LandFiles { world: &read("world/world.gwp"), scenery: &read("scenery/scenery.gws") }).unwrap_or_else(|e| panic!("{e}"));
+    println!("land loaded in {:.1} s on {}", start.elapsed().as_secs_f64(), stage.device_name());
+}
+
 pub fn run(args: &[String]) {
     let [name, dir, rest @ ..] = args else {
         eprintln!("usage: guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\nscenes: all, cost, or any part of these names");
@@ -117,11 +126,7 @@ pub fn run(args: &[String]) {
     let size = rest.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let detail = rest.get(1).map_or(1, |d| d.parse().unwrap());
     let mut stage = Stage::open(size, Quality { scale: 1.0, detail, ..Quality::MAC });
-    let assets = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
-    let read = |file: &str| std::fs::read(format!("{assets}/{file}")).unwrap_or_else(|e| panic!("{file}: {e}"));
-    let start = std::time::Instant::now();
-    stage.load_land(&LandFiles { world: &read("world/world.gwp"), scenery: &read("scenery/scenery.gws") }).unwrap_or_else(|e| panic!("{e}"));
-    println!("land loaded in {:.1} s on {}", start.elapsed().as_secs_f64(), stage.device_name());
+    load_land(&mut stage);
     if name == "cost" {
         return cost(&mut stage);
     }
@@ -139,20 +144,28 @@ pub fn run(args: &[String]) {
     }
 }
 
-/// Average time of a frame in level flight.
+/// Time of a frame in level flight: the whole of it, and the processor's share in choosing what of
+/// the land to draw, on average and at worst. The worst matters as much, because one slow frame is
+/// seen as a hitch.
 fn cost(stage: &mut Stage) {
-    const TIMED: u32 = 200;
+    const TIMED: usize = 300;
     let frame = Frame::default();
+    println!("{:24} {:>8} {:>12} {:>8}", "", "frame ms", "choosing ms", "at worst");
     for view in VIEWS {
         stage.land().season = view.time.season(view.lamps);
         let mut camera = view.camera(stage);
         let step = camera.att.forward().flat() * (230.0 / 60.0);
-        (0..20).for_each(|_| stage.draw(&scene(view, camera, &frame)));
-        let start = std::time::Instant::now();
+        (0..30).for_each(|_| stage.draw(&scene(view, camera, &frame)));
+        let (mut whole, mut choosing) = (0.0, Vec::with_capacity(TIMED));
         for _ in 0..TIMED {
             camera.eye += step;
+            choosing.push(stage.choose_land(&scene(view, camera, &frame)));
+            let start = std::time::Instant::now();
             stage.draw(&scene(view, camera, &frame));
+            whole += start.elapsed().as_secs_f64() * 1e3;
         }
-        println!("{:24} {:.2} ms on {}", view.name, start.elapsed().as_secs_f64() * 1e3 / TIMED as f64, stage.device_name());
+        let (mean, worst) = (choosing.iter().sum::<f64>() / TIMED as f64, choosing.iter().copied().fold(0.0, f64::max));
+        println!("{:24} {:8.2} {mean:12.2} {worst:8.2}", view.name, whole / TIMED as f64);
     }
+    println!("on {}", stage.device_name());
 }

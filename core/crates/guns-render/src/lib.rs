@@ -20,12 +20,14 @@ pub mod jets;
 pub mod land;
 pub mod models;
 mod table;
+mod upscale;
 pub mod weather;
 mod wiring;
 
 pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
 pub use guns_world;
+pub use upscale::Upscale;
 pub use weather::{TimeOfDay, Weather};
 pub use wgpu;
 
@@ -35,14 +37,15 @@ use atmosphere::Atmosphere;
 use clouds::Clouds;
 use finish::Finish;
 use jets::Jets;
-use land::Land;
+use land::{Hills, Land};
+use upscale::Upscaling;
 use wiring::{Slot, seen};
 use gpu::{DEPTH_CLEAR, DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
 
 /// Prepend these to a shader, in this order.
 pub const FRAME_WGSL: &str = include_str!("shaders/frame.wgsl");
 pub const LIGHT_WGSL: &str =
-    concat!(include_str!("shaders/air.wgsl"), include_str!("shaders/cloud_field.wgsl"), include_str!("shaders/light.wgsl"));
+    concat!(include_str!("shaders/air.wgsl"), include_str!("shaders/cloud_field.wgsl"), include_str!("shaders/hills.wgsl"), include_str!("shaders/light.wgsl"));
 /// What load on the pilot does to sight. Stands alone.
 pub const EYES_WGSL: &str = include_str!("shaders/eyes.wgsl");
 
@@ -98,6 +101,10 @@ impl Targets {
         }
     }
 
+    fn for_upscaling(&self) -> upscale::Inputs<'_> {
+        upscale::Inputs { light: self.seen(), depth: &self.depth.view, scene: self.scene, display: self.display }
+    }
+
     /// Scene light with one sample per pixel, ready for the finish.
     fn seen(&self) -> &wgpu::TextureView {
         &self.resolved.as_ref().unwrap_or(&self.light).view
@@ -118,6 +125,7 @@ pub struct Renderer {
     targets: Targets,
     pub land: Land,
     pub jets: Jets,
+    upscaling: Option<Upscaling>,
 }
 
 impl Renderer {
@@ -154,13 +162,15 @@ impl Renderer {
                 Slot::Solid,
                 Slot::Flat,
                 Slot::Flat,
+                Slot::Flat,
+                Slot::Flat,
             ],
         );
         let targets = Targets::new(&gpu, display);
         let jets = Jets::new(&gpu, &frame_layout);
         let land = Land::new(&gpu, &frame_layout, &jets.ground.layout);
         let clouds = Clouds::new(&gpu, &uniforms, &air.uniforms, &frame_layout, targets.scene);
-        let frame_groups = frame_groups(device, &frame_layout, &uniforms, &smooth_clamp, &air, &clouds);
+        let frame_groups = frame_groups(device, &frame_layout, &uniforms, &smooth_clamp, &air, &clouds, &land.hills);
         let sky = wiring::full_screen(
             device,
             "sky",
@@ -170,8 +180,9 @@ impl Renderer {
             &[HDR_FORMAT],
             Some((behind_everything(), gpu.quality.samples)),
         );
-        let finish = Finish::new(&gpu, format, &finish_inputs(&uniforms, &air, &targets));
-        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, sky, finish, targets, land, jets }
+        let upscaling = gpu.quality.upscaler.then(|| Upscaling::new(&gpu, &frame_layout, targets.for_upscaling()));
+        let finish = Finish::new(&gpu, format, &finish_inputs(&uniforms, &air, &targets, &upscaling));
+        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, sky, finish, targets, land, jets, upscaling }
     }
 
     pub fn resize(&mut self, display: (u32, u32)) {
@@ -179,26 +190,47 @@ impl Renderer {
             self.targets = Targets::new(&self.gpu, display);
             self.clouds.resize(&self.gpu, self.targets.scene);
             self.frame_groups =
-                frame_groups(&self.gpu.device, &self.frame_layout, &self.uniforms, &self.smooth_clamp, &self.air, &self.clouds);
-            self.finish.resize(&self.gpu, &finish_inputs(&self.uniforms, &self.air, &self.targets));
+                frame_groups(&self.gpu.device, &self.frame_layout, &self.uniforms, &self.smooth_clamp, &self.air, &self.clouds, &self.land.hills);
+            if let Some(up) = &mut self.upscaling {
+                up.resize(&self.gpu, self.targets.for_upscaling());
+            }
+            self.finish.resize(&self.gpu, &finish_inputs(&self.uniforms, &self.air, &self.targets, &self.upscaling));
         }
     }
 
     /// Draw one picture into `output`, which must have the display size and format given earlier.
+    /// A scaler outside this crate has no chance to run: see [`Renderer::draw_scene`].
     pub fn draw(&mut self, scene: &Scene<'_>, output: &wgpu::TextureView) {
+        self.draw_scene(scene);
+        if let Some(up) = &self.upscaling {
+            let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("enlarge") });
+            up.enlarge_plainly(&mut encoder);
+            self.gpu.queue.submit([encoder.finish()]);
+        }
+        self.finish(scene, output);
+    }
+
+    /// Draw everything but the last steps. With [`Quality::upscaler`] this returns what the scaler
+    /// needs. Run it, then call [`Renderer::finish`].
+    pub fn draw_scene(&mut self, scene: &Scene<'_>) -> Option<Upscale<'_>> {
         let t = &self.targets;
         let mut u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
         (u.plume, u.plume_look) = self.jets.plume(scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
-        self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
-        self.jets.prepare(&self.gpu, scene, t.scene);
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         self.land.prepare(&self.gpu, &mut encoder, &scene.camera, &scene.light, t.scene);
         self.air.prepare(&self.gpu, &mut encoder, &u, &scene.weather);
         let layer = self.clouds.prepare(&self.gpu, &mut encoder, &u, scene);
+        // The clouds settle by themselves, so only what comes after them is shifted.
+        if let Some(up) = &mut self.upscaling {
+            up.prepare(&self.gpu, &mut u, scene);
+        }
+        self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
+        self.jets.prepare(&self.gpu, scene, t.scene, u.view_proj);
         self.clouds.draw(&mut encoder, &self.frame_groups[1 - layer], layer);
         self.jets.before_scene(&mut encoder, &self.frame_groups[layer]);
         {
             let store = if t.resolved.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
+            let kept = if self.upscaling.is_some() { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -209,7 +241,7 @@ impl Renderer {
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &t.depth.view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(DEPTH_CLEAR), store: wgpu::StoreOp::Discard }),
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(DEPTH_CLEAR), store: kept }),
                     stencil_ops: None,
                 }),
                 ..Default::default()
@@ -224,6 +256,16 @@ impl Renderer {
             self.land.draw_clear(&mut pass, &self.jets.ground.group);
             self.jets.draw_clear(&mut pass);
         }
+        if let Some(up) = &self.upscaling {
+            up.draw(&mut encoder, &self.frame_groups[layer], &self.jets, &t.depth.view);
+        }
+        self.gpu.queue.submit([encoder.finish()]);
+        self.upscaling.as_ref().map(|up| up.ready(&t.light.texture, &t.depth.texture))
+    }
+
+    /// Turn the scene, enlarged or not, into display colour in `output`.
+    pub fn finish(&mut self, scene: &Scene<'_>, output: &wgpu::TextureView) {
+        let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("finish") });
         self.finish.run(&self.gpu, &mut encoder, &scene.frame.pilot, scene.time, output);
         self.gpu.queue.submit([encoder.finish()]);
     }
@@ -237,6 +279,7 @@ fn frame_groups(
     smooth_clamp: &wgpu::Sampler,
     air: &Atmosphere,
     clouds: &Clouds,
+    hills: &Hills,
 ) -> [wgpu::BindGroup; 2] {
     clouds.layers().map(|[light, reach]| {
         let resources = [
@@ -252,13 +295,19 @@ fn frame_groups(
             seen(&clouds.shade),
             seen(light),
             seen(reach),
+            seen(&hills.near_view),
+            seen(&hills.far_view),
         ];
         wiring::group(device, "frame", layout, &resources)
     })
 }
 
-fn finish_inputs<'a>(frame: &'a wgpu::Buffer, air: &'a Atmosphere, targets: &'a Targets) -> finish::Inputs<'a> {
-    finish::Inputs { frame, ambient: &air.ambient, scene: targets.seen(), scene_size: targets.scene, display_size: targets.display }
+fn finish_inputs<'a>(frame: &'a wgpu::Buffer, air: &'a Atmosphere, targets: &'a Targets, upscaling: &'a Option<Upscaling>) -> finish::Inputs<'a> {
+    let (scene, scene_size) = match upscaling {
+        Some(up) => (up.enlarged(), targets.display),
+        None => (targets.seen(), targets.scene),
+    };
+    finish::Inputs { frame, ambient: &air.ambient, scene, scene_size, display_size: targets.display }
 }
 
 /// Fills only what no solid thing has covered.

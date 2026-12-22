@@ -18,11 +18,14 @@ pub struct Quality {
     pub scale: f32,
     /// 0 for Apple TV, 1 for a recent Mac.
     pub detail: u32,
+    /// Something outside this crate enlarges the scene from several pictures at once: see upscale.rs.
+    /// It smooths edges itself, so the scene is then drawn with one sample.
+    pub upscaler: bool,
 }
 
 impl Quality {
-    pub const TV: Quality = Quality { samples: 4, scale: 0.6, detail: 0 };
-    pub const MAC: Quality = Quality { samples: 4, scale: 1.0, detail: 1 };
+    pub const TV: Quality = Quality { samples: 4, scale: 0.6, detail: 0, upscaler: false };
+    pub const MAC: Quality = Quality { samples: 4, scale: 1.0, detail: 1, upscaler: false };
 }
 
 pub struct Gpu {
@@ -32,6 +35,8 @@ pub struct Gpu {
     pub quality: Quality,
     /// Whether passes can be timed on this device.
     pub timing: bool,
+    /// Whether shaders can do sums in 16 bits.
+    halves: bool,
 }
 
 #[derive(Debug)]
@@ -65,7 +70,7 @@ impl Gpu {
             })
             .await
             .map_err(|e| GpuError::NoAdapter(e.to_string()))?;
-        let wanted = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::FLOAT32_FILTERABLE;
+        let wanted = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::SHADER_F16;
         let features = adapter.features() & wanted;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
@@ -77,7 +82,19 @@ impl Gpu {
             .await
             .map_err(|e| GpuError::NoDevice(e.to_string()))?;
         let timing = features.contains(wgpu::Features::TIMESTAMP_QUERY);
-        Ok(Gpu { adapter, device, queue, quality, timing })
+        let quality = Quality { samples: if quality.upscaler { 1 } else { quality.samples }, ..quality };
+        let halves = features.contains(wgpu::Features::SHADER_F16);
+        Ok(Gpu { adapter, device, queue, quality, timing, halves })
+    }
+
+    /// The first part of a shader that uses `half` and its vectors: 16 bits where the card has them,
+    /// and 32 where it has not.
+    pub fn halves_wgsl(&self) -> &'static str {
+        if self.halves {
+            "enable f16;\nalias half = f16;\nalias half2 = vec2<f16>;\nalias half3 = vec3<f16>;\nalias half4 = vec4<f16>;\n"
+        } else {
+            "alias half = f32;\nalias half2 = vec2f;\nalias half3 = vec3f;\nalias half4 = vec4f;\n"
+        }
     }
 
     pub fn shader(&self, label: &str, parts: &[&str]) -> wgpu::ShaderModule {

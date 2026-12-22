@@ -11,6 +11,7 @@ mod flame;
 mod ground;
 mod hangar;
 mod lamp;
+mod motion;
 mod pipelines;
 mod plume;
 mod pose;
@@ -36,6 +37,7 @@ use flame::FlameUniforms;
 use guns_core::{JetFrame, JetId, JetKind, V3, v3};
 use hangar::{Aircraft, Hangar};
 use lamp::LampUniforms;
+use motion::{Motion, Mover};
 use pipelines::Pipelines;
 use pose::Show;
 use rank::Ranks;
@@ -108,6 +110,8 @@ pub struct Jets {
     /// The cockpit's place in the table of [`JetUniforms`], and the canopy over it.
     inside: Option<(u32, Draw)>,
     ranks: Ranks,
+    /// Kept only for a scaler that follows things from picture to picture.
+    motion: Option<Motion>,
 }
 
 /// What stays the same for every jet in one picture.
@@ -147,6 +151,7 @@ impl Jets {
         let lamps = Table::new(gpu, "lamps", 3 * MOST_JETS);
         let lamp_group = group(gpu, "lamps", &pipelines.flame_layout, &[lamps.buffer.as_entire_binding()]);
         let ground = GroundShadows::new(gpu, &smooth("ground shadow", 1, None));
+        let motion = gpu.quality.upscaler.then(|| Motion::new(gpu, frame, &parts.buffer));
         let flame_group = group(gpu, "flames", &pipelines.flame_layout, &[flames.buffer.as_entire_binding()]);
         Jets {
             pipelines,
@@ -171,6 +176,7 @@ impl Jets {
             low: Vec::new(),
             inside: None,
             ranks: Ranks::default(),
+            motion,
         }
     }
 
@@ -194,8 +200,9 @@ impl Jets {
         self.hangar.find(kind).and_then(|a| self.hangar.aircraft[a].levels[0].model.locator("loc_eye"))
     }
 
-    /// Decide how to draw every jet, and send the numbers to the graphics card.
-    pub fn prepare(&mut self, gpu: &Gpu, scene: &Scene<'_>, size: (u32, u32)) {
+    /// Decide how to draw every jet, and send the numbers to the graphics card. `clip` is the
+    /// projection of this picture.
+    pub fn prepare(&mut self, gpu: &Gpu, scene: &Scene<'_>, size: (u32, u32), clip: Mat4) {
         self.jets.clear();
         self.parts.clear();
         self.flames.clear();
@@ -207,8 +214,11 @@ impl Jets {
         self.ground.clear();
         self.low.clear();
         self.inside = None;
+        if let Some(m) = &mut self.motion {
+            m.movers.clear();
+        }
         let camera = &scene.camera;
-        let view = View { camera, clip: camera.view_proj(size.0 as f64 / size.1.max(1) as f64), size, sun: scene.light.sun, time: scene.time };
+        let view = View { camera, clip, size, sun: scene.light.sun, time: scene.time };
 
         let player = &scene.frame.player;
         let mut order: Vec<(&JetFrame, usize, Seen)> = core::iter::once(player)
@@ -240,6 +250,11 @@ impl Jets {
             // Seen from its own cockpit a jet is all edges and no nose: the finest model would be wasted.
             let level = if own { 1 - gpu.quality.detail.min(1) as usize } else { seen::level(seen.width) };
             self.place(&view, jet, *aircraft, seen, level, &show, slot, shading.contains(&jet.id));
+        }
+        if let Some(m) = &mut self.motion {
+            let steady = camera.view_proj(size.0 as f64 / size.1.max(1) as f64);
+            let places = core::iter::once(player).chain(&scene.frame.others).map(|j| (j.id, j.att, j.pos)).collect();
+            m.send(gpu, steady, camera.eye, places);
         }
         self.jets.send(gpu);
         self.parts.send(gpu);
@@ -305,6 +320,12 @@ impl Jets {
         if SunMap::rect(slot)[2] > 0.0 {
             self.casters.push((slot, draw.clone()));
         }
+        if let Some(m) = &mut self.motion {
+            // Room for two pixels all round.
+            let swell = if tile.is_some() { 1.0 + 2.0 / (seen.per_metre * self.hangar.aircraft[aircraft].radius) } else { 1.0 };
+            let mover = Mover { draw: draw.clone(), jet: jet.id, in_jet: Affine::IDENTITY, drawn: world.projected(&view.clip), first_part, swell: swell as f32, is_cockpit: false };
+            m.movers.push(mover);
+        }
         match tile {
             Some(tile) => self.far.push((tile, draw)),
             None => self.near.push(draw),
@@ -350,6 +371,10 @@ impl Jets {
         let Some(first) = self.jets.add(rows.into_iter()) else { return false };
         let canopy = Draw { aircraft, level: 0, livery: jet.livery, row: first + 1, flames: 0..0, engulfed: [false; 2] };
         self.casters.push((0, Draw { level: 1, row: first + 2, ..canopy.clone() }));
+        if let Some(m) = &mut self.motion {
+            let mover = |in_jet: Affine, clip: &Mat4, first_part, is_cockpit| Mover { draw: canopy.clone(), jet: jet.id, in_jet, drawn: body.of(&in_jet).projected(clip), first_part, swell: 1.0, is_cockpit };
+            m.movers.push(mover(Affine { origin: eye, ..Affine::IDENTITY }, &cockpit::close_up(&view.clip), cockpit_parts, true));
+        }
         self.inside = Some((first, canopy));
         true
     }

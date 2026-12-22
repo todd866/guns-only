@@ -266,8 +266,11 @@ dependencies = [
 name = "guns-tools"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "guns-core",
  "guns-render",
+ "guns-world",
+ "half",
  "png",
  "pollster",
 ]

@@ -52,7 +52,8 @@ pub struct Kit {
 const ENTRY: usize = 48;
 
 impl Kit {
-    pub fn read(bytes: &[u8]) -> Result<Kit, LandError> {
+    /// `rich` gives far trees sprays of leaves too.
+    pub fn read(bytes: &[u8], rich: bool) -> Result<Kit, LandError> {
         let bad = || LandError("the scenery file is damaged or from another version".into());
         let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or_else(bad);
         if bytes.get(..8) != Some(b"GWSCENE1") {
@@ -72,7 +73,7 @@ impl Kit {
             let at = 24 + i * ENTRY;
             let name = String::from_utf8_lossy(block(at, at + 32)?).trim_end_matches('\0').to_string();
             let (near, far) = ((word(at + 32)?, word(at + 36)?), (word(at + 40)?, word(at + 44)?));
-            kit.add(name, near, far).ok_or_else(bad)?;
+            kit.add(name, near, far, rich).ok_or_else(bad)?;
         }
         Ok(kit)
     }
@@ -81,7 +82,7 @@ impl Kit {
         self.items.iter().position(|i| i.name == name).ok_or_else(|| LandError(format!("the scenery file has no {name}")))
     }
 
-    fn add(&mut self, name: String, near: (u32, u32), far: (u32, u32)) -> Option<()> {
+    fn add(&mut self, name: String, near: (u32, u32), far: (u32, u32), rich: bool) -> Option<()> {
         self.indices.get(far.0 as usize..far.0 as usize + far.1 as usize)?;
         let used = self.indices.get(near.0 as usize..near.0 as usize + near.1 as usize)?;
         let bounds = |leaves_only: bool| {
@@ -99,7 +100,7 @@ impl Kit {
             // leaves give them the broken outline of the full one.
             let farthest = self.simple_crown(crown_low, crown_high, pointed);
             let size = (crown_high[0] - crown_low[0]) * if pointed { 0.13 } else { 0.10 };
-            [near, self.with_sprays(far, 64, size), self.with_sprays(farthest, 16, size * 1.7)]
+            [near, self.with_sprays(far, 64, size), if rich { self.with_sprays(farthest, 16, size * 1.7) } else { farthest }]
         } else {
             [near, far, far]
         };
@@ -206,29 +207,31 @@ impl Kit {
 mod tests {
     use super::*;
 
-    pub fn kit() -> Kit {
-        Kit::read(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/scenery/scenery.gws")).unwrap()).unwrap()
+    fn kit(rich: bool) -> Kit {
+        Kit::read(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/scenery/scenery.gws")).unwrap(), rich).unwrap()
     }
 
     #[test]
     fn everything_stands_on_the_ground_at_its_own_size() {
-        let kit = kit();
+        let kit = kit(true);
         let oak = &kit.items[kit.find("oak_a").unwrap()];
         assert!(oak.spans[2] != oak.spans[1] && (oak.height() - 18.5).abs() < 0.6, "{}", oak.height());
         let tower = &kit.items[kit.find("control_tower").unwrap()];
         assert!(tower.spans[2] == tower.spans[1] && tower.height() > 25.0 && tower.low[1].abs() < 0.5);
         assert!(kit.find("castle").is_err());
-        assert!(Kit::read(b"GWSCENE1").is_err());
+        assert!(Kit::read(b"GWSCENE1", true).is_err());
     }
 
     #[test]
     fn a_simple_crown_fills_the_place_of_the_real_one() {
-        let kit = kit();
-        for tree in kit.items.iter().filter(|i| i.spans[2] != i.spans[1]) {
-            let (first, count) = tree.spans[2];
-            assert!((21..=120).contains(&count));
-            let top = kit.indices[first as usize..(first + count) as usize].iter().map(|i| kit.corners[*i as usize].at[1]).fold(f32::MIN, f32::max);
-            assert!((top / tree.height() - 1.0).abs() < 0.2, "{}: {top} against {}", tree.name, tree.height());
+        for (rich, corners) in [(true, 21..=120), (false, 21..=60)] {
+            let kit = kit(rich);
+            for tree in kit.items.iter().filter(|i| i.spans[2] != i.spans[1]) {
+                let (first, count) = tree.spans[2];
+                assert!(corners.contains(&count));
+                let top = kit.indices[first as usize..(first + count) as usize].iter().map(|i| kit.corners[*i as usize].at[1]).fold(f32::MIN, f32::max);
+                assert!((top / tree.height() - 1.0).abs() < 0.2, "{}: {top} against {}", tree.name, tree.height());
+            }
         }
     }
 }
