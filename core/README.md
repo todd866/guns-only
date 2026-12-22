@@ -228,6 +228,7 @@ words that anyone could make out.
 | `bank.rs` | Opens the recordings, and makes a few seconds of one last for ever |
 | `cockpit.rs`, `outside.rs` | The F-22 from within and from beside it: recordings blended by how it flies, with what must answer the controls at once made on the spot |
 | `helo.rs` | The helicopter from within and from beside it, each scrap of recording laid so that its blade beats fall on the blades of the one being flown; the slap on the way down; and `many`, ninety jets at once |
+| `anthem.rs` | A real airman's anthem at a flypast: sung phrase by phrase as the mission says, over loudspeakers, on a radio or from the crowd |
 | `away.rs` | Distance: late, lower once past, dull, and cancelled in moving bands by the echo off the ground |
 | `ear.rs` | Plugs, headset, helmet and canopy, and the listener's own breath, heart and boots, which grow as the world goes |
 | `place.rs`, `room.rs`, `strike.rs` | The story's rooms, how they ring, and the things that happen in them |

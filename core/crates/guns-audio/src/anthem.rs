@@ -320,7 +320,7 @@ mod tests {
     fn she_holds_the_last_note_while_the_story_stands_in_it_and_then_lets_go() {
         let heard = sung(24.0, |t| {
             let u = 97.0 + t;
-            if u < HELD { u } else { (u - 8.0).max(HELD).min(LENGTH) }
+            if u < HELD { u } else { (u - 8.0).clamp(HELD, LENGTH) }
         });
         let holding: Vec<_> = heard.iter().filter(|h| h.0 == HELD).collect();
         assert!(holding.len() > 200 && holding.iter().all(|h| h.2 && h.1 > 101.0 && h.1 < 102.6));
