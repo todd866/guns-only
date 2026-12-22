@@ -25,6 +25,7 @@ const MATERIALS: [&str; 12] = [
 ];
 
 const SCREEN: u8 = 5;
+const HUD_GLASS: u8 = 11;
 
 /// The cockpit displays, and where each finds its picture in the one texture they share: corner
 /// and size, as shares of its width and height.
@@ -125,7 +126,12 @@ impl Model {
             let first = solid.len() + glass.len();
             let screen = SCREENS.iter().position(|(name, _)| *name == node.name);
             for primitive in &mesh.primitives {
-                let material = if screen.is_some() { SCREEN } else { material_of(&glb, primitive.material) };
+                let material = match node.name.as_str() {
+                    _ if screen.is_some() => SCREEN,
+                    // Called canopy glass in the file, but it is a different glass.
+                    "hud_glass" => HUD_GLASS,
+                    _ => material_of(&glb, primitive.material),
+                };
                 let start = corners.len() as u32;
                 read_corners(&glb, &primitive.attributes, [i as u8, material, screen.unwrap_or(0) as u8, 0], &mut corners)?;
                 let list = match primitive.indices {

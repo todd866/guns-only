@@ -53,8 +53,8 @@ pub fn run(args: &[String]) {
         "below" => below().draw(&mut stage).save(out),
         "formation" => formation().draw(&mut stage).save(out),
         "cockpit-ahead" => cockpit(&stage, 0.0, -2.0, 0.0).draw(&mut stage).save(out),
-        "cockpit-left" => cockpit(&stage, -72.0, -6.0, 0.0).draw(&mut stage).save(out),
-        "cockpit-back" => cockpit(&stage, 148.0, -4.0, 0.0).draw(&mut stage).save(out),
+        "cockpit-left" => cockpit(&stage, -112.0, -9.0, 0.0).draw(&mut stage).save(out),
+        "cockpit-back" => cockpit(&stage, 141.0, -3.0, 0.0).draw(&mut stage).save(out),
         "cockpit-turn" => {
             // Shadows crossing the panel as the jet turns under a high sun.
             let frames: Vec<Picture> = (0..6).map(|i| cockpit(&stage, 0.0, -24.0, i as f64 * 60.0).draw(&mut stage)).collect();
@@ -159,7 +159,7 @@ fn cockpit(stage: &Stage, side: f64, up: f64, round: f64) -> Shot {
     player.surfaces = Surfaces { tail: [-0.3, -0.3], leading_flap: 0.4, ..Default::default() };
     let head = head::motion(&player);
     // Looking behind, a pilot twists and leans toward that side.
-    let lean = v3(0.13 * (side.abs() / 60.0 - 1.0).clamp(0.0, 1.0) * side.signum(), 0.0, 0.0);
+    let lean = v3(0.17 * side.signum(), 0.03, 0.07) * (side.abs() / 60.0 - 1.0).clamp(0.0, 1.0);
     let eye = head.eye(&player, stage.eye(JetKind::F22).unwrap_or(v3(0.0, 1.2, 5.0)) + lean);
     let others = vec![jet(2, JetKind::Su27, Livery::Regular, player.pos + player.att.rotate(v3(-30.0, 60.0, 260.0)), player.att)];
     Shot {
