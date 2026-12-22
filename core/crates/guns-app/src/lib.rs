@@ -8,9 +8,15 @@ mod app;
 mod assets;
 mod camera;
 mod clock;
+pub mod craft;
 mod demo;
 pub mod flight;
 mod hands;
+pub mod helo;
+pub mod helo_guest;
+pub mod helo_hands;
+#[allow(clippy::disallowed_methods)] // it only draws
+pub mod helo_view;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod hud;
 mod land;

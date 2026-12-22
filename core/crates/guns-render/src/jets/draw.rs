@@ -1,7 +1,9 @@
 //! Puts what [`Jets::prepare`] decided onto the graphics card.
 
+use crate::jets::cockpit::{Cockpit, Inside};
 use crate::jets::hangar::Shape;
 use crate::jets::{Draw, Jets};
+use guns_core::JetKind;
 use std::ops::Range;
 
 impl Jets {
@@ -18,7 +20,7 @@ impl Jets {
                 shape.bind(&mut pass);
                 pass.draw_indexed(shape.model.solid.clone(), 0, draw.row..draw.row + 1);
             }
-            if let (Some(inside), Some(cockpit)) = (&self.inside, &self.cockpit) {
+            if let Some((inside, cockpit)) = self.seated() {
                 self.sun_map.aim(&mut pass, 0);
                 cockpit.shape.bind(&mut pass);
                 pass.draw_indexed(cockpit.shape.model.solid.clone(), 0, inside.cockpit..inside.cockpit + 1);
@@ -33,7 +35,7 @@ impl Jets {
                 for draw in &self.low {
                     let shape = self.shape(draw);
                     shape.bind(&mut pass);
-                    pass.draw_indexed(shape.model.solid.clone(), 0, draw.row..draw.row + 1);
+                    pass.draw_indexed(shape.model.solid.clone(), 0, draw.shadow..draw.shadow + 1);
                 }
             }
             self.ground.blur(encoder);
@@ -54,12 +56,17 @@ impl Jets {
     /// Everything that hides what is behind it.
     pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.draw_cockpit(pass, &self.pipelines.solid, |s| s.model.solid.clone());
-        if let Some(inside) = &self.inside {
-            for frame in [&inside.canopy, &inside.seal] {
+        if let Some(shell) = self.inside.as_ref().and_then(|i| i.shell.as_ref()) {
+            for frame in [&shell.canopy, &shell.seal] {
                 self.draw_shapes(pass, &self.pipelines.solid, core::slice::from_ref(frame), |s| s.model.canopy.clone());
             }
         }
-        self.draw_shapes(pass, &self.pipelines.solid, &self.near, |s| s.model.solid.clone());
+        let (ships, aircraft): (Vec<Draw>, Vec<Draw>) = self.near.iter().cloned().partition(|d| self.hangar.aircraft[d.aircraft].kind == JetKind::Ship);
+        self.draw_shapes(pass, &self.pipelines.solid, &aircraft, |s| s.model.solid.clone());
+        if !ships.is_empty() {
+            pass.set_bind_group(3, &self.ground.group, &[]);
+            self.draw_shapes(pass, &self.pipelines.deck, &ships, |s| s.model.solid.clone());
+        }
     }
 
     /// Glass and flames, which need the sky and the ground to be there already, and the little
@@ -73,15 +80,26 @@ impl Jets {
             pass.set_bind_group(1, &self.lamp_group, &[]);
             pass.draw(0..4, 0..self.lamps.len());
         }
-        if let Some(inside) = &self.inside {
-            self.draw_shapes(pass, &self.pipelines.canopy, core::slice::from_ref(&inside.canopy), |s| s.model.glass.clone());
+        if self.discs.len() > 0 {
+            pass.set_pipeline(&self.pipelines.disc);
+            pass.set_bind_group(1, &self.disc_group, &[]);
+            pass.draw(0..48 * 6, 0..self.discs.len());
+        }
+        if let Some(shell) = self.inside.as_ref().and_then(|i| i.shell.as_ref()) {
+            self.draw_shapes(pass, &self.pipelines.canopy, core::slice::from_ref(&shell.canopy), |s| s.model.glass.clone());
         }
         self.draw_cockpit(pass, &self.pipelines.tint, |s| s.model.glass.clone());
         self.draw_cockpit(pass, &self.pipelines.glint, |s| s.model.glass.clone());
     }
 
+    /// The cockpit the camera sits in.
+    pub(super) fn seated(&self) -> Option<(&Inside, &Cockpit)> {
+        let inside = self.inside.as_ref()?;
+        Some((inside, &self.cockpits.iter().find(|c| c.0 == inside.kind)?.1))
+    }
+
     fn draw_cockpit(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, range: impl Fn(&Shape) -> Range<u32>) {
-        if let (Some(inside), Some(cockpit)) = (&self.inside, &self.cockpit) {
+        if let Some((inside, cockpit)) = self.seated() {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &self.scene_group, &[]);
             pass.set_bind_group(2, &cockpit.skin, &[]);

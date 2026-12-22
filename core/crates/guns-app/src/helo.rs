@@ -1,0 +1,324 @@
+//! One flight in the helicopter: the aircraft, whoever is flying it, its winch, the ship if there is one,
+//! and the job. The same shape as [`crate::flight::Flight`]: give it what the player wants, then ask for a
+//! picture.
+
+use crate::land::Land;
+use guns_core::frame::{PilotFrame, Rotors, SortieFrame, Surfaces};
+use guns_core::units::deg;
+use guns_core::{DT, Event, EventKind, Frame, JetFrame, JetId, JetKind, Livery, V3, v3};
+use guns_flight::helo::data;
+use guns_flight::helo::deck::{Afloat, CIRCLE, CIRCLE_RADIUS, Ship};
+use guns_flight::helo::jobs::{Landing, Pickup, Stage};
+use guns_flight::helo::winch::Winch;
+use guns_flight::helo::{Below, Broken, Hands, Helo, STANDS, Slide, Spot, Start, Under};
+use guns_flight::{Atmosphere, steady_wind};
+
+/// What the player asks for this tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ask {
+    /// Sticks, on a controller or keys, and the winch: -1 up .. 1 down.
+    Sticks(guns_flight::helo::Ask, f64),
+    /// One thumb on the Siri Remote.
+    Thumb(Slide),
+}
+
+impl Default for Ask {
+    fn default() -> Self {
+        Ask::Sticks(Default::default(), 0.0)
+    }
+}
+
+/// The open sea lies far outside the landscape, at height zero.
+pub const SEA: V3 = v3(400_000.0, 0.0, 0.0);
+
+/// What there is to do. Everything it needs to know is here, so a mission is one value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Job {
+    /// Nothing: fly.
+    None,
+    /// Put it down within this far of a place on the ground.
+    Land { at: V3, within: f64 },
+    /// Onto the ship's circle.
+    Deck,
+    /// Bring someone up from here. In the water they drift.
+    Winch { at: V3, mass: f64, drift: V3 },
+}
+
+/// Where and how a flight begins, and what for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sortie {
+    pub livery: Livery,
+    /// East and north, and the height of the wheels above what is under them. 0 is standing there.
+    pub from: (f64, f64),
+    pub height: f64,
+    pub heading: f64,
+    pub speed: f64,
+    /// Freight and passengers, kg.
+    pub cargo: f64,
+    pub ship: Option<Ship>,
+    pub job: Job,
+}
+
+/// A natural clearing among trees, 6 km from the runway: east and north.
+pub const CLEARING: (f64, f64) = (34_958.0, 32_378.0);
+
+impl Sortie {
+    /// Beside the home runway with the rotor turning.
+    pub fn home() -> Sortie {
+        Sortie { livery: Livery::Army, from: (32_860.0, 30_300.0), height: 0.0, heading: deg(20.0), speed: 0.0, cargo: 400.0, ship: None, job: Job::None }
+    }
+    /// Half a mile short of the clearing.
+    pub fn clearing() -> Sortie {
+        let to = v3(CLEARING.0, 0.0, CLEARING.1);
+        let from = to - V3::from_heading(deg(35.0), 0.0) * 850.0;
+        Sortie { from: (from.x, from.z), height: 55.0, heading: deg(35.0), speed: 28.0, job: Job::Land { at: to, within: 9.0 }, ..Sortie::home() }
+    }
+    /// Astern of the ship, on the way in. `sea` 0..1 is how much it moves.
+    pub fn deck(sea: f64) -> Sortie {
+        let ship = Ship { from: SEA, heading: deg(75.0), speed: 6.0, sea };
+        let from = ship.at(0.0).place(v3(-60.0, 0.0, -700.0));
+        Sortie { livery: Livery::Navy, from: (from.x, from.z), height: 45.0, heading: deg(80.0), speed: 30.0, cargo: 300.0, ship: Some(ship), job: Job::Deck }
+    }
+    /// Someone in the water, a little way from the ship.
+    pub fn winch() -> Sortie {
+        let at = SEA + v3(-420.0, 0.0, 260.0);
+        let from = at - V3::from_heading(deg(75.0), 0.0) * 600.0;
+        Sortie { from: (from.x, from.z), job: Job::Winch { at, mass: 88.0, drift: v3(0.25, 0.0, 0.1) }, ..Sortie::deck(0.6) }
+    }
+}
+
+pub struct HeloFlight {
+    pub helo: Helo,
+    pub winch: Winch,
+    pub spot: Spot,
+    hands: Hands,
+    sortie: Sortie,
+    pub landing: Option<Landing>,
+    pub pickup: Option<Pickup>,
+    /// Cabin doors, left and right, 0..1.
+    doors: [f64; 2],
+    tick: u64,
+    /// Seconds since it was broken.
+    pub crashed: Option<f64>,
+    events: Vec<Event>,
+}
+
+/// The ground, or the sea, and the ship on it.
+struct Beneath<'a> {
+    land: &'a dyn Land,
+    ship: Option<Afloat>,
+}
+
+impl Below for Beneath<'_> {
+    fn under(&self, at: V3) -> Under {
+        if let Some(ship) = &self.ship {
+            // A ship is always at sea.
+            return ship.under(at);
+        }
+        let height = self.land.height(at.x, at.z);
+        // The slope that a wheel stands on.
+        let d = 1.5;
+        let (e, n) = (self.land.height(at.x + d, at.z) - height, self.land.height(at.x, at.z + d) - height);
+        Under { normal: v3(-e / d, 1.0, -n / d).unit(), ..Under::level(height) }
+    }
+}
+
+const PLAYER: JetId = JetId(1);
+const SHIP: JetId = JetId(900);
+
+impl HeloFlight {
+    pub fn new(sortie: Sortie, land: &dyn Land) -> HeloFlight {
+        let beneath = Beneath { land, ship: sortie.ship.map(|s| s.at(0.0)) };
+        let from = v3(sortie.from.0, 0.0, sortie.from.1);
+        let ground = beneath.under(from + V3::UP * 500.0).height;
+        let pos = V3 { y: ground + STANDS + sortie.height, ..from };
+        let parked = sortie.height <= 0.0;
+        let start = Start { pos, vel: V3::from_heading(sortie.heading, 0.0) * sortie.speed, heading: sortie.heading, cargo: sortie.cargo, fuel: 0.85 * data::FUEL_KG, parked };
+        let mut helo = Helo::new(start, wind(&sortie)(pos), Atmosphere::Temperate);
+        if parked {
+            // Let it settle on its legs before anyone looks.
+            for _ in 0..240 {
+                helo.step(&Default::default(), wind(&sortie), &beneath, None);
+            }
+        }
+        let landing = match sortie.job {
+            Job::Land { within, .. } => Some(Landing::on(within)),
+            Job::Deck => Some(Landing::on(CIRCLE_RADIUS)),
+            _ => None,
+        };
+        let pickup = match sortie.job {
+            Job::Winch { at, mass, .. } => Some(Pickup::of(V3 { y: beneath.under(at + V3::UP * 500.0).height + 0.2, ..at }, mass)),
+            _ => None,
+        };
+        HeloFlight { winch: Winch::new(&helo), helo, spot: Spot::default(), hands: Hands::default(), sortie, landing, pickup, doors: [0.0; 2], tick: 0, crashed: None, events: Vec::new() }
+    }
+
+    pub fn sortie(&self) -> &Sortie {
+        &self.sortie
+    }
+    pub fn time(&self) -> f64 {
+        self.tick as f64 * DT
+    }
+    fn beneath<'a>(&self, land: &'a dyn Land) -> Beneath<'a> {
+        Beneath { land, ship: self.sortie.ship.map(|s| s.at(self.time())) }
+    }
+
+    /// The place the job is about, now.
+    pub fn goal(&self, land: &dyn Land) -> Option<V3> {
+        match self.sortie.job {
+            Job::None => None,
+            Job::Land { at, .. } => Some(V3 { y: land.height(at.x, at.z), ..at }),
+            Job::Deck => Some(self.sortie.ship?.at(self.time()).place(CIRCLE)),
+            Job::Winch { .. } => self.pickup.map(|p| p.at),
+        }
+    }
+    pub fn stage(&self) -> Stage {
+        self.landing.map(|l| l.stage).or(self.pickup.map(|p| p.stage)).unwrap_or_default()
+    }
+
+    /// What "standing still" should mean here: near a ship under way, keeping up with it.
+    fn carry(&self) -> V3 {
+        let Some(ship) = self.sortie.ship else { return V3::ZERO };
+        if self.sortie.job != Job::Deck {
+            return V3::ZERO;
+        }
+        let now = ship.at(self.time());
+        if (now.place(CIRCLE) - self.helo.pos).flat().length() < 120.0 { now.vel.flat() } else { V3::ZERO }
+    }
+
+    pub fn step(&mut self, ask: &Ask, land: &dyn Land) {
+        self.events.clear();
+        self.tick += 1;
+        let beneath = self.beneath(land);
+        let carry = self.carry();
+        let (sticks, run) = match ask {
+            Ask::Sticks(ask, run) => {
+                self.spot = Spot::default();
+                (self.hands.sticks(&guns_flight::helo::Ask { carry, ..*ask }, &self.helo, &beneath), *run)
+            }
+            Ask::Thumb(slide) => {
+                let sticks = self.spot.sticks(&Slide { carry, ..*slide }, &self.helo, &beneath);
+                // The winchman sees when to bring it up again.
+                let up = !self.spot.hook_down || self.pickup.is_some_and(|p| p.stage != Stage::Going);
+                (sticks, if up { -1.0 } else { 1.0 })
+            }
+        };
+        let wind = wind(&self.sortie);
+        self.helo.step(&sticks, &wind, &beneath, self.winch.pull(&self.helo));
+        self.winch.step(run, &self.helo, &wind, &beneath);
+        if self.helo.touched.is_some_and(|t| t.sink > 0.25) {
+            self.tell(EventKind::Touchdown);
+        }
+        self.watch(land);
+        // The right door is open for the winch, and both while it stands somewhere to load.
+        let open = [self.helo.standing(), self.helo.standing() || !self.winch.stowed() || self.pickup.is_some_and(|p| p.stage == Stage::Going)];
+        for (door, open) in self.doors.iter_mut().zip(open) {
+            *door = guns_core::math::approach(*door, f64::from(u8::from(open)), DT / 1.6);
+        }
+        match (&mut self.crashed, self.helo.broken) {
+            (Some(t), _) => *t += DT,
+            (None, Some(how)) => {
+                self.crashed = Some(0.0);
+                self.tell(if how == Broken::Water { EventKind::CrashedWater } else { EventKind::CrashedGround });
+            }
+            _ => {}
+        }
+    }
+
+    fn watch(&mut self, land: &dyn Land) {
+        let was = self.stage();
+        if let (Some(goal), Some(landing)) = (self.goal(land), self.landing.as_mut()) {
+            landing.watch(&self.helo, goal);
+        }
+        if let (Job::Winch { drift, .. }, Some(pickup)) = (self.sortie.job, self.pickup.as_mut()) {
+            pickup.watch(&mut self.winch, &mut self.helo, drift);
+        }
+        if was != Stage::Done && self.stage() == Stage::Done {
+            self.tell(EventKind::Stopped);
+        }
+    }
+
+    fn tell(&mut self, kind: EventKind) {
+        self.events.push(Event { tick: self.tick, kind, jet: PLAYER, pos: self.helo.pos, vel: self.helo.vel, strength: 1.0 });
+    }
+
+    pub fn frame(&self, land: &dyn Land) -> Frame {
+        let elapsed = self.time();
+        Frame {
+            tick: self.tick,
+            time: elapsed,
+            time_scale: 1.0,
+            player: self.aircraft(land),
+            others: self.sortie.ship.map(|s| ship_frame(&s.at(elapsed))).into_iter().collect(),
+            pilot: PilotFrame::default(),
+            sortie: SortieFrame { elapsed, fuel: self.helo.fuel, ..Default::default() },
+            events: self.events.clone(),
+            ..Default::default()
+        }
+    }
+
+    fn aircraft(&self, land: &dyn Land) -> JetFrame {
+        let h = &self.helo;
+        let beneath = self.beneath(land);
+        let near = 1.0 - guns_core::math::smoothstep(h.height, 4.0, 28.0);
+        JetFrame {
+            id: PLAYER,
+            kind: JetKind::Heron,
+            livery: self.sortie.livery,
+            pos: h.pos,
+            vel: h.vel,
+            att: h.att,
+            rates: h.rates,
+            g: h.g,
+            tas: h.tas(),
+            cas: h.cas(),
+            mach: h.tas() / h.air().sound,
+            agl: h.pos.y - beneath.under(h.pos).height,
+            // The lever in the pilot's left hand, and the torque it is taking.
+            throttle: h.servos.collective,
+            power: h.torque(),
+            surfaces: Surfaces {
+                // The cyclic, for the hand that holds it: forward, and left against right.
+                tail: [-h.servos.pitch as f32; 2],
+                aileron: [h.servos.roll as f32, -h.servos.roll as f32],
+                rudder: [-h.servos.yaw as f32; 2],
+                gear: 1.0,
+                rotors: self.rotors(near),
+                ..Default::default()
+            },
+            alive: self.crashed.is_none(),
+            on_ground: h.on_ground(),
+            ..Default::default()
+        }
+    }
+
+    fn rotors(&self, near: f64) -> Rotors {
+        let (h, r) = (&self.helo, &self.helo.rotor);
+        let tail = data::tail::OMEGA / data::main::OMEGA;
+        let hook = h.att.unrotate(self.winch.hook - h.pos);
+        Rotors {
+            turn: [r.turn as f32, (r.turn * tail % guns_core::math::TAU) as f32],
+            spin: [r.omega as f32, (r.omega * tail) as f32],
+            cone: r.cone as f32,
+            forward: r.forward as f32,
+            left: r.left as f32,
+            tailplane: h.tailplane as f32,
+            squash: h.wheels.map(|w| w.squash as f32),
+            rolled: h.rolled as f32,
+            doors: self.doors.map(|d| d as f32),
+            hook: (!self.winch.stowed() || self.winch.load > 0.0).then(|| hook.to_f32()),
+            rider: self.winch.load > 40.0,
+            wash: (r.inflow * near) as f32,
+        }
+    }
+}
+
+/// The wind over the land, or a steady breeze over the sea from ahead of the ship.
+fn wind(sortie: &Sortie) -> impl Fn(V3) -> V3 + use<> {
+    let sea = sortie.ship.map(|s| V3::from_heading(s.heading + deg(170.0), 0.0) * 5.0);
+    move |at| sea.unwrap_or_else(|| steady_wind(at))
+}
+
+fn ship_frame(ship: &Afloat) -> JetFrame {
+    JetFrame { id: SHIP, kind: JetKind::Ship, livery: Livery::Navy, pos: ship.pos, vel: ship.vel, att: ship.att, tas: ship.vel.length(), agl: 0.0, ..Default::default() }
+}

@@ -53,7 +53,10 @@ const BAND = 0.15;
   foot.y -= fallen(foot.xz);
   let turned = vec3f(corner.x * turn.y + corner.z * turn.x, corner.y, corner.z * turn.y - corner.x * turn.x);
   let n = vec3f(normal.x * turn.y + normal.z * turn.x, normal.y, normal.z * turn.y - normal.x * turn.x);
-  let p = foot + turned * size;
+  var p = foot + turned * size;
+  // Branches sway in a rotor's wash.
+  let push = blown(p.xz) * select(0.0, saturate(corner.y * 0.12), u32(normal.w * 127.0 + 0.5) == LEAVES);
+  p += vec3f(push.x, 0.0, push.y) * (0.45 + 0.35 * sin(frame.sun.w * 11.0 + corner.x * 3.0 + corner.y * 2.0 + corner.z * 4.0));
   let made_of = u32(normal.w * 127.0 + 0.5);
   var own = color.rgb * color.rgb;
   // Leaves store only how light each one is; the tree brings the colour.

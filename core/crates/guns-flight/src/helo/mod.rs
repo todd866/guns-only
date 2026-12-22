@@ -155,7 +155,8 @@ impl Helo {
             velocity_in_air: start.vel - wind,
             g: 1.0,
             acceleration: V3::ZERO,
-            height: 0.0,
+            // Not known until the first tick, which works it out.
+            height: if start.parked { 0.0 } else { 100.0 },
             touched: None,
             broken: None,
             ticks: 0,

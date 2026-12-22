@@ -294,6 +294,11 @@ fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.
     if (TIER >= 1) {
       let r = ripples(place / 210.0 + moving * 0.004) * 0.035 + ripples(place.yx / 47.0 - moving * 0.01) * 0.03;
       up = normalize(vec3f(r.x, 1.0, r.y));
+      let push = blown(in.p.xz);
+      if (any(push != vec2f(0.0)) && wide < 0.8) {
+        let out = length(in.p.xz - land.wash.xy);
+        up = normalize(up + vec3f(push.x, 0.0, push.y) * (sin(out * 2.6 - moving * 17.0 + r.x * 60.0) + 0.6 * sin(out * 4.9 - moving * 26.0)) * 0.16 * smoothstep(0.8, 0.2, wide));
+      }
     }
     let bounced = reflect(v, up);
     let glancing = 0.02 + 0.98 * pow(1.0 - max(-dot(up, v), 0.0), 5.0);

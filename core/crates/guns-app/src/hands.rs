@@ -35,7 +35,7 @@ const LOOK_UP: f64 = 88.0;
 
 impl Look {
     /// Swing with the stick; swing back, faster, when it is let go.
-    fn turn(&mut self, (x, y): (f64, f64), dt: f64) {
+    pub(crate) fn turn(&mut self, (x, y): (f64, f64), dt: f64) {
         if x == 0.0 && y == 0.0 {
             self.right = approach(self.right, 0.0, deg(540.0) * dt);
             self.up = approach(self.up, 0.0, deg(420.0) * dt);
@@ -154,7 +154,7 @@ fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {
 }
 
 /// Nothing inside the dead zone, and the rest of the travel stretched back to full.
-fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
+pub(crate) fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
     let (x, y) = (stick[0] as f64, stick[1] as f64);
     let length = (sq(x) + sq(y)).sqrt();
     if length <= dead {
@@ -165,7 +165,7 @@ fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
 }
 
 /// Finer near the middle, full travel unchanged.
-fn soften(x: f64) -> f64 {
+pub(crate) fn soften(x: f64) -> f64 {
     0.65 * x + 0.35 * x * x * x
 }
 

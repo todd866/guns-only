@@ -76,7 +76,7 @@ pub struct Pickup {
 }
 
 /// How near the hook has to come, metres, for how long, and how slowly.
-const REACH: f64 = 1.8;
+const REACH: f64 = 2.2;
 const GRASP: f64 = 1.5;
 const CALM: f64 = 1.6;
 

@@ -20,6 +20,7 @@ bake = ["dep:ctt-astcenc"]
 [dependencies]
 guns-app.workspace = true
 guns-core.workspace = true
+guns-flight.workspace = true
 guns-metalfx.workspace = true
 guns-render.workspace = true
 guns-world.workspace = true

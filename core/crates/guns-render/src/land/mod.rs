@@ -92,6 +92,7 @@ struct LandUniforms {
     grass: [f32; 4],
     grass_cell: [f32; 4],
     trees: [f32; 4],
+    wash: [f32; 4],
 }
 
 #[repr(C)]
@@ -133,8 +134,22 @@ struct Pipelines {
     lamps: wgpu::RenderPipeline,
 }
 
+/// Air blown down on the ground by a helicopter: where, and how fast, m/s.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Blown {
+    pub at: V3,
+    pub speed: f32,
+}
+
+impl Blown {
+    pub fn under(aircraft: &guns_core::JetFrame) -> Blown {
+        Blown { at: aircraft.pos, speed: aircraft.surfaces.rotors.wash }
+    }
+}
+
 pub struct Land {
     pub season: Season,
+    pub blown: Blown,
     pub hills: Hills,
     layout: wgpu::BindGroupLayout,
     pipelines: Pipelines,
@@ -205,6 +220,7 @@ impl Land {
         };
         Land {
             season: Season::default(),
+            blown: Blown::default(),
             hills: Hills::new(gpu),
             pipelines: pipelines(gpu, [frame_layout, &layout, jet_shadows]),
             layout,
@@ -299,6 +315,7 @@ impl Land {
             grass: [(east * cell as f64 - eye.x) as f32, (north * cell as f64 - eye.z) as f32, cell, side as f32],
             grass_cell: [east as f32, north as f32, 0.0, above_ground as f32],
             trees: [1.0 / budget.sight, budget.full, budget.simple, 0.0],
+            wash: [(self.blown.at.x - eye.x) as f32, (self.blown.at.z - eye.z) as f32, (self.blown.speed / 12.0).clamp(0.0, 1.0), 0.0],
         };
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
     }

@@ -58,9 +58,12 @@ impl Winch {
         // Slower with someone on it, and slowly over the last metres.
         let loaded = 1.0 - 0.35 * smoothstep(self.load, 0.0, 90.0);
         let near_home = if run < 0.0 { 0.25 + 0.75 * smoothstep(self.out, HOME, 4.0) } else { 1.0 };
-        // On the ground a little slack is enough.
-        let slack = self.down && (boom - self.hook).length() < self.out - 1.5;
-        let wanted = if run > 0.0 && slack { 0.0 } else { run.clamp(-1.0, 1.0) * REEL * loaded * near_home };
+        // Once it lies on something a little slack is enough, and the winchman takes back any more.
+        let deep = below.under(self.hook).height - self.hook.y > 0.8;
+        let slack = self.out - (boom - self.hook).length() + if deep { 1.6 } else { 0.0 };
+        // Dragging behind through water or trees it has to come up.
+        let dragging = self.down && self.swing(helo) > 0.45;
+        let wanted = if run >= 0.0 && (slack > 3.0 || dragging) { -0.7 * REEL } else if run > 0.0 && slack > 1.5 { 0.0 } else { run.clamp(-1.0, 1.0) * REEL * loaded * near_home };
         self.reel = approach(self.reel, wanted, 1.5 * DT);
         let mass = HOOK_KG + self.load;
         // Square metres of drag: a hook, or a person.
@@ -86,8 +89,11 @@ impl Winch {
             let under = below.under(self.hook);
             if self.hook.y < under.height + 0.15 {
                 self.down = true;
-                if under.wet {
-                    // Floats, and the water drags on it.
+                if under.wet && self.load == 0.0 {
+                    // A bare hook hangs in the water below the boom.
+                    self.speed += (under.velocity - self.speed) * (1.2 * dt);
+                } else if under.wet {
+                    // A person floats, and the water drags on them.
                     self.speed += (under.velocity - self.speed) * (4.0 * dt).min(1.0);
                     self.speed.y += (under.height - self.hook.y) * 12.0 * dt + G0 * dt;
                 } else {

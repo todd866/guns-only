@@ -57,6 +57,13 @@ fn ground_height(place: vec2f) -> f32 {
     case 1u: { q = vec3f(out.x * 0.10 + out.y * wide, -0.05, out.y * 0.10 - out.x * wide); }
     default: { q = vec3f(out.x * tall * 0.55, tall * (0.75 + 0.25 * cos(blade * 1.7)), out.y * tall * 0.55); }
   }
+  if (vi % 3u == 2u) {
+    // Grass lies down before a rotor's wash, and shivers.
+    let push = blown(at);
+    let hard = length(push);
+    let shiver = sin(frame.sun.w * (19.0 + 9.0 * kind) + blade * 2.0 + dot(place, vec2f(1.7, 2.3))) * 0.22;
+    q = vec3f(q.x + push.x * tall * (1.1 + shiver), q.y * (1.0 - 0.72 * hard * (1.0 + shiver)), q.z + push.y * tall * (1.1 + shiver));
+  }
   let ground = ground_height(place);
   let p = vec3f(at.x, ground - frame.eye.y, at.y) + q;
   let tip = select(0.0, 1.0, vi % 3u == 2u);

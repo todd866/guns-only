@@ -82,8 +82,8 @@ impl Jets {
         pass.set_pipeline(&motion.pipeline);
         pass.set_bind_group(1, &motion.group, &[]);
         for (row, m) in (0..).zip(&motion.movers) {
-            let shape = match &self.cockpit {
-                Some(cockpit) if m.is_cockpit => &cockpit.shape,
+            let shape = match self.seated() {
+                Some((_, cockpit)) if m.is_cockpit => &cockpit.shape,
                 _ => self.shape(&m.draw),
             };
             shape.bind(pass);

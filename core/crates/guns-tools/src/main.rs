@@ -3,6 +3,7 @@
 //! `guns shot OUT.png [WIDTHxHEIGHT]` draws one fixed view.
 //! `guns fly FOLDER [WIDTHxHEIGHT] [detail]` flies the demo the apps have, and keeps a picture of each part.
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
+//! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the helicopter; see helo.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
 //! `guns metalfx DIRECTORY` checks the scaler on a Mac; see metalfx.rs.
@@ -14,6 +15,7 @@
 #[cfg(feature = "bake")]
 mod bake;
 mod fly;
+mod helo;
 mod jets;
 mod land;
 mod metalfx;
@@ -34,13 +36,14 @@ fn main() {
         #[cfg(feature = "bake")]
         Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
+        Some("helo") => helo::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
         Some("world") => world::run(&args[1..]),
         Some("metalfx") => metalfx::run(&args[1..]),
         Some("time") => timing::run(&args[1..]),
         Some("sky") => sky::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);
         }
     }

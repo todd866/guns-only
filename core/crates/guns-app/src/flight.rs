@@ -165,6 +165,7 @@ impl Flight {
                 brake: jet.brake as f32,
                 gear: jet.gear.leg as f32,
                 gun_door: 0.0,
+                ..Default::default()
             },
             alive: self.crashed.is_none(),
             ..Default::default()

@@ -21,7 +21,8 @@ pub struct FlameUniforms {
 fn nozzle(kind: JetKind) -> (f64, f64, f32) {
     match kind {
         JetKind::F22 => (0.54, 0.26, 1.0),
-        JetKind::Su27 | JetKind::Su35 => (0.46, 0.46, 0.0),
+        // The last two never have one.
+        JetKind::Su27 | JetKind::Su35 | JetKind::Heron | JetKind::Ship => (0.46, 0.46, 0.0),
     }
 }
 

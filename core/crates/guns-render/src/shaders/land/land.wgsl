@@ -14,6 +14,8 @@ struct Land {
   // x: one over the greatest distance at which trees are drawn. y and z: where the full model and the
   // simple one have given way to the next.
   trees: vec4f,
+  // Under a helicopter, relative to the eye: east, north, and how hard it blows, 0..1.
+  wash: vec4f,
 }
 @group(1) @binding(0) var<uniform> land: Land;
 @group(1) @binding(1) var spread: sampler;    // stops at the edge, sharp at a slant
@@ -79,4 +81,13 @@ fn field_color(green: f32, bright: f32) -> vec3f {
   c = mix(c, vec3f(0.108, 0.160, 0.064), smoothstep(0.55, 0.85, green));
   c = mix(c, vec3f(0.215, 0.135, 0.085), smoothstep(0.42, 0.12, bright) * 0.75);
   return mix(c, vec3f(0.46, 0.39, 0.24), smoothstep(0.62, 0.95, bright) * 0.65);
+}
+
+// Which way the air under a helicopter pushes at a place, and how hard, 0..1. It comes down, turns and runs
+// outward along the ground, hardest a little beyond the tips of the blades.
+fn blown(at: vec2f) -> vec2f {
+  let out_ = at - land.wash.xy;
+  let r = length(out_);
+  if (land.wash.z <= 0.0 || r > 45.0) { return vec2f(0.0); }
+  return out_ / max(r, 1.0) * (land.wash.z * smoothstep(1.0, 8.0, r) * smoothstep(45.0, 14.0, r));
 }

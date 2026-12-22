@@ -58,6 +58,10 @@ impl Stage {
         self.renderer.jets.load_cockpit(&self.renderer.gpu, files)
     }
 
+    pub fn load_cockpit_of(&mut self, kind: guns_core::JetKind, files: &CockpitFiles<'_>) -> Result<(), ModelError> {
+        self.renderer.jets.load_cockpit_of(&self.renderer.gpu, kind, files)
+    }
+
     /// Everything the apps load. Returns the ground.
     pub fn load_all(&mut self, assets: &Assets) -> Result<Arc<Ground>, String> {
         assets.load(&mut self.renderer)
@@ -91,6 +95,11 @@ impl Stage {
     /// Bring in the landscape. Without it there is only sky.
     pub fn load_land(&mut self, files: &LandFiles<'_>) -> Result<(), LandError> {
         self.renderer.land.load(&self.renderer.gpu, files)
+    }
+
+    /// Draw the open sea instead of the land.
+    pub fn sea(&mut self, level: Option<f64>) {
+        self.renderer.sea.level = level;
     }
 
     pub fn land(&mut self) -> &mut Land {

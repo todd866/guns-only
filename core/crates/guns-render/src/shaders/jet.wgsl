@@ -148,7 +148,9 @@ fn gleam(shone: vec3f) -> vec3f {
   return shone / (1.0 + max(shone.r, max(shone.g, shone.b)) / 0.55);
 }
 
-@fragment fn fs_solid(in: Lit) -> @location(0) vec4f {
+@fragment fn fs_solid(in: Lit) -> @location(0) vec4f { return painted(in); }
+
+fn painted(in: Lit) -> vec4f {
   var paint = textureSample(color_map, skin, in.uv);
   var detail = textureSample(detail_map, skin, in.uv);
   if (in.material == SCREEN) {

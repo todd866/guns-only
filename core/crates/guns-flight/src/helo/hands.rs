@@ -369,9 +369,21 @@ fn gently(helo: &Helo, carry: V3) -> f64 {
     lerp(1.0, 0.35, smoothstep((helo.vel - carry).flat().length(), 1.0, 3.0))
 }
 
-/// The highest thing in the next six seconds of flight.
+/// The highest thing in the next six seconds of flight, and to each side as far as the blades reach once it
+/// is really going somewhere.
 fn highest_ahead(helo: &Helo, below: &dyn Below) -> f64 {
-    (0..6).map(|i| below.under(helo.pos + helo.vel.flat() * (i as f64 * 1.2)).height).fold(f64::MIN, f64::max)
+    let going = helo.vel.flat();
+    let side = V3::UP.cross(going.unit_or(V3::ZERO)) * 9.0;
+    let sides: &[f64] = if going.length() > 6.0 { &[0.0, -1.0, 1.0] } else { &[0.0] };
+    let place = |i: usize, s: &f64| below.under(helo.pos + going * (i as f64 * 1.2) + side * *s).height;
+    (0..6).flat_map(|i| sides.iter().map(move |s| (i, s))).map(|(i, s)| place(i, s)).fold(f64::MIN, f64::max)
+}
+
+/// The same, and anything as near as the blades and tail reach, for flying with no eye on them.
+fn highest_round(helo: &Helo, below: &dyn Below) -> f64 {
+    let high = helo.pos + V3::UP * 60.0;
+    let near = (0..8).map(|i| below.under(high + V3::from_heading(i as f64 * 0.785, 0.0) * 11.0).height);
+    near.fold(highest_ahead(helo, below), f64::max)
 }
 
 /// What the one button does where the player is.
@@ -459,7 +471,9 @@ impl Spot {
         let to = (self.place(helo) - helo.pos).flat();
         let away = to.length();
         let speed = if self.fixed.is_none() { lerp(16.0, EASY_AHEAD, smoothstep(away, CRUISING, FURTHEST)) } else { (0.45 * away).min((3.2 * away).sqrt()).min(20.0) };
-        let mut velocity = to.unit_or(V3::ZERO) * speed;
+        // Something tall in the way is climbed over before it is reached.
+        let short = highest_round(helo, below) + STANDS + 5.0 - helo.pos.y;
+        let mut velocity = to.unit_or(V3::ZERO) * speed * (if self.landing { 1.0 } else { (1.0 - short / 8.0).clamp(0.05, 1.0) });
         // While it is on the ground the place waits for the helicopter to lift.
         let low = helo.height < 2.5 && !self.landing;
         if helo.on_ground() || low {
@@ -508,7 +522,7 @@ impl Spot {
 
     /// Toward a height above the ground here and ahead.
     fn climb_to(&self, height: f64, helo: &Helo, below: &dyn Below) -> f64 {
-        let ground = highest_ahead(helo, below);
+        let ground = highest_round(helo, below);
         (0.6 * (ground + STANDS + height - helo.pos.y)).clamp(-3.5, 7.0)
     }
 }

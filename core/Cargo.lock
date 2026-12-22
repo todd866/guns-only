@@ -385,6 +385,7 @@ dependencies = [
  "ctt-astcenc",
  "guns-app",
  "guns-core",
+ "guns-flight",
  "guns-metalfx",
  "guns-render",
  "guns-world",

@@ -24,6 +24,10 @@ pub enum JetKind {
     F22,
     Su27,
     Su35,
+    /// The medium twin helicopter.
+    Heron,
+    /// The small ship it flies from. It is drawn like an aircraft, but it is a thing to land on.
+    Ship,
 }
 
 /// Paint. On a bandit it tells the player who is flying it.
@@ -35,6 +39,8 @@ pub enum Livery {
     Veteran,
     Duellist,
     Ace,
+    Army,
+    Navy,
 }
 
 /// Moving parts, for drawing. -1..1 of full travel, or 0..1 where the part moves one way only.
@@ -51,6 +57,32 @@ pub struct Surfaces {
     pub brake: f32,
     pub gear: f32,
     pub gun_door: f32,
+    pub rotors: Rotors,
+}
+
+/// The moving parts of a helicopter, for drawing. Angles in radians. All zero on anything else.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rotors {
+    /// How far the main and tail rotors have turned, and how fast they turn, rad/s. The main rotor starts
+    /// with a blade over the tail and goes anticlockwise seen from above.
+    pub turn: [f32; 2],
+    pub spin: [f32; 2],
+    /// Upward angle common to all blades, and how far the disc leans forward and left against the mast.
+    pub cone: f32,
+    pub forward: f32,
+    pub left: f32,
+    /// Tailplane, leading edge up.
+    pub tailplane: f32,
+    /// How far the left, right and tail wheels are pushed up, metres, and how far they have rolled.
+    pub squash: [f32; 3],
+    pub rolled: f32,
+    /// Left and right cabin doors, 0 shut .. 1 slid back.
+    pub doors: [f32; 2],
+    /// The winch's hook when it is out, body axes, and whether someone hangs from it.
+    pub hook: Option<[f32; 3]>,
+    pub rider: bool,
+    /// Speed of the air under the rotor, m/s, for what it does to grass and water.
+    pub wash: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -398,7 +430,17 @@ fn blend_jet(a: &JetFrame, b: &JetFrame, t: f64) -> JetFrame {
     if a.id != b.id {
         return *b;
     }
-    JetFrame { pos: a.pos.lerp(b.pos, t), vel: a.vel.lerp(b.vel, t), att: a.att.nlerp(b.att, t), ..*b }
+    let mut out = JetFrame { pos: a.pos.lerp(b.pos, t), vel: a.vel.lerp(b.vel, t), att: a.att.nlerp(b.att, t), ..*b };
+    let rotors = &mut out.surfaces.rotors;
+    for (turn, spin) in rotors.turn.iter_mut().zip(rotors.spin) {
+        *turn -= spin * ((1.0 - t) * crate::DT) as f32;
+    }
+    if let (Some(hook), Some(was)) = (&mut rotors.hook, a.surfaces.rotors.hook) {
+        for (h, w) in hook.iter_mut().zip(was) {
+            *h = w + (*h - w) * t as f32;
+        }
+    }
+    out
 }
 
 #[cfg(test)]
