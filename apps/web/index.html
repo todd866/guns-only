@@ -4,8 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1420">
-  <title>Guns Only: free flight</title>
-  <link rel="icon" href="data:,">
+  <title>Guns Only</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <script>
+    // Links to one of the classic game's missions, from its own pages or from outside.
+    if (/[?&](program|mission|menu)=/.test(location.search)) location.replace("/classic.html" + location.search);
+  </script>
   <style>
     html, body { margin: 0; height: 100%; background: #0b1420; color: #e8eef6; overflow: hidden;
       font: 17px/1.5 ui-sans-serif, system-ui, sans-serif; }
@@ -35,6 +40,6 @@
   <button id="full" hidden>Full screen</button>
   <noscript>This game needs JavaScript.</noscript>
   <!-- build.sh puts the scripts in a folder named after what is in them. -->
-  <script type="module" src="./CODE/main.js"></script>
+  <script type="module" src="./play/CODE/main.js"></script>
 </body>
 </html>

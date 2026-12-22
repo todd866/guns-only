@@ -71,6 +71,7 @@ pub struct App {
 
     device: Device,
     card: Option<Card>,
+    leaving: bool,
     note: Option<(&'static str, f64)>,
     timing: Timing,
     machine: String,
@@ -102,10 +103,20 @@ impl App {
             seconds: 0.0,
             device: Device::None,
             card: None,
+            leaving: false,
             note: Some(("CONTROLS ARE IN THE PAUSE MENU", 3.5)),
             timing: Timing::default(),
             machine: String::new(),
         }
+    }
+
+    /// Offer the old game in the pause menu.
+    pub fn offer_classic(&mut self) {
+        self.menu.classic = true;
+    }
+    /// The player has asked for it.
+    pub fn wants_classic(&self) -> bool {
+        self.leaving
     }
 
     /// Look on from outside, for a first visit that has no cockpit to sit in yet. Not remembered.
@@ -254,6 +265,7 @@ impl App {
             Choice::View => self.change_view(),
             Choice::Controls => self.turn_card(Card::Controls),
             Choice::Credits => self.turn_card(Card::Credits),
+            Choice::Classic => self.leaving = true,
             Choice::End => {
                 self.restart();
                 self.go(Page::Title, raw);
@@ -265,7 +277,7 @@ impl App {
         log::info!("{page:?}");
         // The title is seen from outside, and every other page from where the player left the camera.
         self.cut |= (page == Page::Title) != (self.menu.page == Page::Title);
-        self.menu = Menu { page, item: 0 };
+        self.menu = Menu { page, item: 0, ..self.menu };
         self.gate.close(raw);
         self.reader = Reader::default();
         self.card = None;

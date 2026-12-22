@@ -1,7 +1,6 @@
-name: New game, web page
+name: Web page
 
-# Builds the page that is served at /next/, and flies it in a browser with the current game's service
-# worker installed, as a returning player has it. Leaves the page as the artifact "next-web".
+# Builds the game's web page and flies it in a browser. Leaves the page as the artifact "web".
 on:
   workflow_call:
 
@@ -42,12 +41,12 @@ jobs:
           npm install --no-save --no-package-lock --ignore-scripts --prefix apps/web playwright@1.66.1
           npx --prefix apps/web playwright install --with-deps chromium
       - name: Build
-        run: apps/web/build.sh "$RUNNER_TEMP/next"
+        run: apps/web/build.sh "$RUNNER_TEMP/web"
       - name: Fly it in a browser
         run: |
-          node apps/web/test.mjs "$RUNNER_TEMP/next" "$RUNNER_TEMP/web-pictures" web/wwwroot/service-worker.js |
+          node apps/web/test.mjs "$RUNNER_TEMP/web" "$RUNNER_TEMP/web-pictures" |
             tee "$RUNNER_TEMP/flight.log"
-          { echo '```'; grep -E 'page:|MB|store' "$RUNNER_TEMP/flight.log"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -E 'page:|MB' "$RUNNER_TEMP/flight.log"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
       - name: Upload the pictures
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
@@ -59,7 +58,7 @@ jobs:
       - name: Upload the page
         uses: actions/upload-artifact@v6
         with:
-          name: next-web
-          path: ${{ runner.temp }}/next
+          name: web
+          path: ${{ runner.temp }}/web
           if-no-files-found: error
           retention-days: 14

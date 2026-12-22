@@ -3,8 +3,8 @@ import { Controls } from "./controls.js";
 import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 
-const FLYING = 1, LOST = 2;
-const SETTINGS = "guns-only-next";
+const FLYING = 1, LOST = 2, CLASSIC = 4;
+const SETTINGS = "guns-only-flight";
 
 const canvas = document.getElementById("game");
 const words = document.getElementById("words");
@@ -93,11 +93,11 @@ async function bringTheRest(game, module) {
 async function main() {
   if (!navigator.gpu) {
     return stop(`This page draws with WebGPU, which this browser does not have.<br>
-      Current versions of Chrome, Edge and Safari have it. <a href="/">The original game</a> runs here.`);
+      Current versions of Chrome, Edge and Safari have it. <a href="/classic.html">The classic game</a> runs here.`);
   }
   if (!await navigator.gpu.requestAdapter().catch(() => null)) {
     return stop(`This browser has WebGPU, but could not find a graphics card to use.<br>
-      <a href="/">The original game</a> may still run here.`);
+      <a href="/classic.html">The classic game</a> may still run here.`);
   }
 
   say.textContent = "Getting the jet ready…";
@@ -148,6 +148,7 @@ async function main() {
       return stop("Something went wrong while drawing. Reload the page to try again.");
     }
     if (state & LOST) return stop("The graphics card went away. Reload the page to fly again.");
+    if (state & CLASSIC) return location.assign("/classic.html");
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     const settings = game.unsaved();
     if (settings) remembered.write(settings);

@@ -24,10 +24,12 @@ pub enum Choice {
     Controls,
     Credits,
     End,
+    /// Leave for the old game. Only the web page has one to go to.
+    Classic,
 }
 
-pub const CHOICES: [Choice; 7] =
-    [Choice::Resume, Choice::Restart, Choice::Handling, Choice::View, Choice::Controls, Choice::Credits, Choice::End];
+const CHOICES: [Choice; 8] =
+    [Choice::Resume, Choice::Restart, Choice::Handling, Choice::View, Choice::Controls, Choice::Credits, Choice::End, Choice::Classic];
 
 /// Presses that move through a menu, each true for one picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -85,12 +87,18 @@ pub struct Menu {
     pub page: Page,
     /// The line of the pause menu that is lit.
     pub item: usize,
+    /// The old game is there to go to.
+    pub classic: bool,
 }
 
 impl Menu {
+    pub fn choices(&self) -> &'static [Choice] {
+        if self.classic { &CHOICES } else { &CHOICES[..CHOICES.len() - 1] }
+    }
+
     pub fn pause(&mut self) {
         if self.page == Page::Flying {
-            *self = Menu { page: Page::Paused, item: 0 };
+            *self = Menu { page: Page::Paused, item: 0, ..*self };
         }
     }
 
@@ -103,7 +111,7 @@ impl Menu {
             self.item = self.item.saturating_sub(1);
         }
         if p.down {
-            self.item = (self.item + 1).min(CHOICES.len() - 1);
+            self.item = (self.item + 1).min(self.choices().len() - 1);
         }
         if p.back {
             return Some(Choice::Resume);
@@ -136,7 +144,7 @@ mod tests {
 
     #[test]
     fn back_resumes_a_paused_flight() {
-        let mut menu = Menu { page: Page::Flying, item: 3 };
+        let mut menu = Menu { page: Page::Flying, item: 3, classic: false };
         assert_eq!(menu.press(Presses { back: true, ..Default::default() }), None);
         menu.pause();
         assert_eq!((menu.page, menu.item), (Page::Paused, 0));

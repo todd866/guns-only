@@ -71,6 +71,7 @@ pub struct Game {
 /// Bits in what [`Game::frame`] returns.
 const FLYING: u32 = 1 << 0;
 const LOST: u32 = 1 << 1;
+const CLASSIC: u32 = 1 << 2;
 
 #[wasm_bindgen]
 impl Game {
@@ -98,6 +99,7 @@ impl Game {
         if saved.is_empty() {
             app.begin_outside();
         }
+        app.offer_classic();
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
         load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
@@ -106,7 +108,7 @@ impl Game {
     }
 
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
-    /// two triggers. Returns [`FLYING`] and [`LOST`].
+    /// two triggers. Returns [`FLYING`], [`LOST`] and [`CLASSIC`].
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -136,7 +138,7 @@ impl Game {
             ..Default::default()
         };
         let (outcome, feedback) = self.screen.show(&mut self.app, now, (width, height), &input);
-        Ok(if feedback.keep_awake { FLYING } else { 0 } | if outcome == Outcome::Lost { LOST } else { 0 })
+        Ok(if feedback.keep_awake { FLYING } else { 0 } | if outcome == Outcome::Lost { LOST } else { 0 } | if self.app.wants_classic() { CLASSIC } else { 0 })
     }
 
     /// The page was hidden or lost the keyboard.
