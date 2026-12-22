@@ -89,15 +89,22 @@ impl Flight {
         self.safety.watch(&self.jet, land, stick.override_limit);
         let is = self.safety.flying.is_some();
         if is {
-            stick = Safety::stick(&self.jet);
+            stick = self.safety.stick(&self.jet);
             // Whatever the thumb wanted before, it starts again from the climb it is handed.
             self.thumb = None;
         }
         if is != was {
             self.tell(if is { EventKind::GcasOn } else { EventKind::GcasOff });
         }
+        // With the browser game's laws a fast roll shoves the jet down as it goes, which is the last thing
+        // wanted here. The escape is always flown with them put right.
+        let law = self.jet.law;
+        if is {
+            self.jet.law = Handling::Corrected;
+        }
         self.command = self.pilot.command(&stick, &self.jet);
         self.jet.step(&self.command, steady_wind);
+        self.jet.law = law;
 
         let ground = land.height(self.jet.pos.x, self.jet.pos.z);
         if self.jet.pos.y < ground + BELLY {
