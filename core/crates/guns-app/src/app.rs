@@ -12,7 +12,7 @@ use crate::hands::{Gate, Hands, Order};
 use crate::help::Ring;
 use crate::hud::{self, Card, Learn, Shown};
 use crate::land::Land;
-use crate::menu::{Choice, Menu, Page, Reader};
+use crate::menu::{Choice, Go, Menu, Page, Reader};
 use crate::mission::camera_work::Snap;
 use crate::mission::judge::head_toward;
 use crate::mission::list::{self, Mission, Task};
@@ -146,7 +146,6 @@ pub struct App {
     sound: Sound,
     /// Where a flight begins, and where this one did. They differ while the player is choosing.
     begin: Begin,
-    begun: Begin,
     /// Shake of the last touchdown, dying away: 1 is a firm one.
     thump: f64,
     note: Option<(&'static str, f64)>,
@@ -154,6 +153,8 @@ pub struct App {
     machine: String,
     school: School,
     desk: Option<Desk>,
+    /// The line that is lit on the page of things to fly, while it is open.
+    elsewhere: Option<usize>,
 }
 
 impl App {
@@ -212,7 +213,6 @@ impl App {
             cues: Vec::new(),
             sound: Sound::default(),
             begin: Begin::Air,
-            begun: Begin::Air,
             thump: 0.0,
             // The first flight has better things to say.
             note: if learning { None } else { Some((WHERE_HELP_IS, 3.5)) },
@@ -220,6 +220,7 @@ impl App {
             machine: String::new(),
             school,
             desk: None,
+            elsewhere: None,
         };
         if !demo && !learning {
             app.begin_mission(list::MISSIONS[0].id);
@@ -240,7 +241,7 @@ impl App {
         self.note = None;
         self.school.dismiss();
         self.run = Some(Run::new(mission, self.land.as_ref(), mission.sky.light(), &mut self.career));
-        self.menu = Menu { page: Page::Flying, item: 0, mission: true, ..self.menu };
+        self.menu = Menu { page: Page::Flying, item: 0, ..self.menu };
         self.begin_pass();
         true
     }
@@ -257,7 +258,6 @@ impl App {
     /// Fly about with nothing to do.
     pub fn fly_free(&mut self) {
         (self.run, self.waiting) = (None, None);
-        self.menu.mission = false;
         self.restart();
     }
 
@@ -551,7 +551,10 @@ impl App {
             }
             Button::Save => self.save = true,
             Button::Album => self.open_album(raw),
-            Button::Free => self.leave_mission(raw),
+            Button::Free => {
+                self.pause_from(raw);
+                self.elsewhere = Some(0);
+            }
             Button::Close => {}
         }
     }
@@ -560,11 +563,6 @@ impl App {
         self.leaf = 0;
         self.go(Page::Album, raw);
         self.cut = true;
-    }
-
-    fn leave_mission(&mut self, raw: &DeviceInput) {
-        self.fly_free();
-        self.go(Page::Flying, raw);
     }
 
     fn leaf_through(&mut self, input: &DeviceInput, raw: &DeviceInput) {
@@ -778,21 +776,8 @@ impl App {
                 self.at_the_desk(input, raw);
                 rest
             }
-            Page::Paused
-                if self.device == Device::Touch && self.card == Some(Card::Begin) && input.pressed & button::A != 0 =>
-            {
-                match self.glass.and_then(|g| g.line_at(self.wide(), glass::PLACES.len(), input)) {
-                    Some(i) => {
-                        self.play(Cue::Choose);
-                        self.begin = glass::PLACES[i];
-                        self.restart();
-                        self.go(Page::Flying, raw);
-                    }
-                    None => {
-                        self.play(Cue::Back);
-                        self.card = None;
-                    }
-                }
+            Page::Paused if self.elsewhere.is_some() => {
+                self.choose_a_flight(input, raw);
                 rest
             }
             Page::Paused if self.device == Device::Touch && self.card.is_none() && input.pressed & button::A != 0 => {
@@ -922,39 +907,17 @@ impl App {
                 self.begin_pass();
                 self.go(Page::Flying, raw);
             }
-            Choice::Mission => {
-                self.begin_mission(list::MISSIONS[0].id);
-                self.go(Page::Flying, raw);
-            }
             Choice::Album => self.open_album(raw),
-            Choice::Free => self.leave_mission(raw),
             Choice::Resume => {
-                // Choosing another place to begin and closing the menu is asking to begin there.
-                if self.begin != self.begun {
-                    self.restart();
-                }
                 self.go(Page::Flying, raw);
             }
             Choice::Restart => {
                 self.restart();
                 self.go(Page::Flying, raw);
             }
-            // A finger is shown all of them, and begins where it lands.
-            Choice::Begin if self.land.runway().is_some() && self.device == Device::Touch && self.glass.is_some() => {
-                self.card = Some(Card::Begin);
-            }
-            Choice::Begin if self.land.runway().is_some() => {
-                self.begin = match self.begin {
-                    Begin::Air => Begin::Runway,
-                    Begin::Runway => Begin::Overhead,
-                    Begin::Overhead => Begin::StraightIn,
-                    Begin::StraightIn => Begin::Air,
-                }
-            }
-            Choice::Begin => {
-                // On a first visit to the web page the land comes after the flight has begun.
-                self.say("THE RUNWAY IS STILL ON ITS WAY");
-                self.go(Page::Flying, raw);
+            Choice::Else => {
+                self.elsewhere = Some(0);
+                self.reader = Reader::default();
             }
             Choice::View => self.change_view(),
             Choice::Sound => {
@@ -977,8 +940,7 @@ impl App {
             Choice::Classic => self.leaving = true,
             Choice::End => {
                 self.run = None;
-                self.menu.mission = false;
-                self.begin = Begin::Air;
+                        self.begin = Begin::Air;
                 self.restart();
                 self.go(Page::Title, raw);
             }
@@ -991,6 +953,7 @@ impl App {
         self.cut |= (page == Page::Title) != (self.menu.page == Page::Title);
         self.menu = Menu { page, item: 0, ..self.menu };
         self.desk = None;
+        self.elsewhere = None;
         self.gate.close(raw);
         self.reader = Reader::default();
         self.card = None;
@@ -998,6 +961,60 @@ impl App {
 
     fn turn_card(&mut self, card: Card) {
         self.card = if self.card == Some(card) { None } else { Some(card) };
+    }
+
+    /// The page of things to fly. One press goes there.
+    fn choose_a_flight(&mut self, input: &DeviceInput, raw: &DeviceInput) {
+        let Some(mut lit) = self.elsewhere else { return };
+        let mut p = self.reader.read(input);
+        if self.device == Device::Touch && p.choose {
+            match self.glass.and_then(|g| g.line_at(self.wide(), Go::ALL.len(), input)) {
+                Some(i) => lit = i,
+                None => (p.choose, p.back) = (false, true),
+            }
+        }
+        let was = lit;
+        if p.up {
+            lit = lit.saturating_sub(1);
+        }
+        if p.down {
+            lit = (lit + 1).min(Go::ALL.len() - 1);
+        }
+        self.elsewhere = (!p.back).then_some(lit);
+        if p.back {
+            self.play(Cue::Back);
+        } else if p.choose {
+            self.play(Cue::Choose);
+            self.fly_to(Go::ALL[lit], raw);
+        } else if lit != was {
+            self.play(Cue::Move);
+        }
+    }
+
+    /// Fly something else, from its beginning.
+    pub fn fly_to(&mut self, what: Go, raw: &DeviceInput) {
+        if matches!(what, Go::TakeOff | Go::Land | Go::StraightIn) && self.land.runway().is_none() {
+            // On a first visit to the web page the land comes after the flight has begun.
+            self.go(Page::Flying, raw);
+            return self.say("THE RUNWAY IS STILL ON ITS WAY");
+        }
+        self.begin = match what {
+            Go::TakeOff => Begin::Runway,
+            Go::Land => Begin::Overhead,
+            Go::StraightIn => Begin::StraightIn,
+            Go::Photographs | Go::About | Go::First => Begin::Air,
+        };
+        match what {
+            Go::Photographs => drop(self.begin_mission(list::MISSIONS[0].id)),
+            Go::First => {
+                self.school.enrol();
+                self.settings.help = true;
+                self.unsaved = true;
+                self.fly_free();
+            }
+            _ => self.fly_free(),
+        }
+        self.go(Page::Flying, raw);
     }
 
     /// The page of help, text, units and buttons.
@@ -1036,22 +1053,6 @@ impl App {
         self.unsaved = true;
         match rows[desk.item] {
             Row::Done => self.desk = None,
-            Row::Lesson => {
-                (self.run, self.waiting, self.menu.mission) = (None, None, false);
-                self.school.enrol();
-                self.settings.help = true;
-                self.begin = Begin::Air;
-                self.restart();
-                self.go(Page::Flying, raw);
-            }
-            Row::Landing if self.land.runway().is_some() => {
-                self.learn_to_land();
-                self.go(Page::Flying, raw);
-            }
-            Row::Landing => {
-                self.say("THE RUNWAY IS STILL ON ITS WAY");
-                self.go(Page::Flying, raw);
-            }
             Row::Pilot => {
                 let known = &mut self.school.teacher.known;
                 known.pilot = !known.pilot;
@@ -1117,7 +1118,6 @@ impl App {
             Some(runway) => Flight::from(self.begin, self.settings.handling, &runway),
             None => Flight::new(self.settings.handling),
         };
-        self.begun = self.begin;
         self.fly_on(flight);
         if let (Begin::Overhead, Some(runway)) = (self.begin, self.land.runway()) {
             self.school.begin_landing(&self.settings, &runway);
@@ -1294,13 +1294,12 @@ impl App {
                 runway: self.land.runway(),
                 landed: self.flight.rollout.and_then(|on| on.touchdown).and_then(|t| Some((self.flight.landing()?, t))),
                 rotate: rotate_speed(&self.flight.jet),
-                begin: self.begin,
                 mission,
                 album: (&self.career, self.leaf),
                 veil: self.veil.thick as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,
-                learn: Learn { desk: self.desk, ..self.school.learn(&self.now) },
+                learn: Learn { desk: self.desk, elsewhere: self.elsewhere, ..self.school.learn(&self.now) },
                 glass: self.glass,
             },
             display,

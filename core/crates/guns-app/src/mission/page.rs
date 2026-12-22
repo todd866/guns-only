@@ -31,7 +31,7 @@ impl Button {
             Button::Again => "AGAIN",
             Button::Save => "SAVE",
             Button::Album => "ALBUM",
-            Button::Free => "FREE FLIGHT",
+            Button::Free => "SOMETHING ELSE",
             Button::Close => "CLOSE",
         }
     }

@@ -23,8 +23,6 @@ pub fn lines(desk: &Desk, settings: &Settings, known: &Known, device: Device) ->
         .iter()
         .map(|row| match row {
             Row::Done => ("BACK TO THE MENU", "", ""),
-            Row::Lesson => ("FIRST FLIGHT", "FLY IT AGAIN", "FOUR MINUTES BEHIND HALO, FROM THE BEGINNING"),
-            Row::Landing => ("LEARN TO LAND", "GO", "TWO MINUTES EACH TIME. ONE THING MORE EVERY TIME"),
             Row::Pilot => ("I ALREADY FLY", on(known.pilot, "YES", "NO"), "YES: EVERY INSTRUMENT, PLAIN CONTROLS, AND NOBODY EXPLAINS"),
             Row::Help => ("THE JET HELPS", on(settings.help, "ON", "OFF"), "ON: LEAN TO TURN. LET GO AND IT FLIES LEVEL"),
             Row::Text => ("TEXT", on(c.large, "LARGE", "NORMAL"), ""),

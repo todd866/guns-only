@@ -206,7 +206,7 @@ fn the_volume_is_in_the_menu_and_is_remembered() {
     let mut p = Player::new(BEEN);
     p.frames(2, pad());
     p.press(button::MENU);
-    (0..6).for_each(|_| p.press(button::DOWN));
+    (0..5).for_each(|_| p.press(button::DOWN));
     p.press(button::LEFT);
     p.press(button::LEFT);
     assert!((p.app.heard().volume - 0.64).abs() < 1e-6);
@@ -296,9 +296,10 @@ fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
     p.frames(5, keyboard(0));
     press(&mut p, key::ESCAPE);
     (0..2).for_each(|_| press(&mut p, key::DOWN));
-    // On the runway, the overhead break, straight in. Closing the menu begins there.
-    (0..3).for_each(|_| press(&mut p, key::ENTER));
-    press(&mut p, key::ESCAPE);
+    // Something else to fly, and of those the fifth: straight in.
+    press(&mut p, key::ENTER);
+    (0..4).for_each(|_| press(&mut p, key::DOWN));
+    press(&mut p, key::ENTER);
     assert!(p.app.page() == Page::Flying && p.app.frame().approach.active);
 
     let down = guns_app::guns_audio::Cue::Touchdown as usize;
@@ -330,11 +331,12 @@ fn enter_does_nothing_in_the_air_and_the_menu_goes_back_to_free_flight() {
     let before = p.app.frame().player.pos;
     p.press(button::A);
     assert!((p.app.frame().player.pos - before).length() < 100.0);
-    for (presses, active) in [(3, true), (1, false)] {
+    for (down, active) in [(4, true), (1, false)] {
         p.press(button::MENU);
         (0..2).for_each(|_| p.press(button::DOWN));
-        (0..presses).for_each(|_| p.press(button::A));
-        p.press(button::MENU);
-        assert_eq!(p.app.frame().approach.active, active);
+        p.press(button::A);
+        (0..down).for_each(|_| p.press(button::DOWN));
+        p.press(button::A);
+        assert_eq!((p.app.page(), p.app.frame().approach.active), (Page::Flying, active));
     }
 }

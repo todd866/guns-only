@@ -4,9 +4,8 @@
 //! A phone's own unit is the point, about a sixth of a millimetre. Everything here is laid out in points
 //! and drawn in the overlay's units.
 
-use crate::flight::Begin;
 use crate::hud::{Shown, diamond, words};
-use crate::menu::Choice;
+use crate::menu::{Choice, Go};
 use crate::runway::{Landing, Touchdown};
 use guns_core::frame::Leg;
 use crate::teach::caption;
@@ -41,9 +40,6 @@ const EDGE: Ink = [0.0, 0.02, 0.03, 0.8];
 const CARD: Ink = [0.004, 0.010, 0.020, 0.80];
 const UNDER: Ink = [0.004, 0.010, 0.020, 0.55];
 const PRESSED: Ink = [0.06, 0.10, 0.16, 0.95];
-
-/// The places to begin, as a finger is offered them.
-pub const PLACES: [Begin; 4] = [Begin::Runway, Begin::Overhead, Begin::StraightIn, Begin::Air];
 
 /// What the page's two round buttons would do now. The page draws them, because only it can.
 #[repr(u32)]
@@ -301,10 +297,10 @@ pub fn desk(o: &mut Overlay, s: &Shown, g: &Glass, rows: &[(&str, &str)], lit: u
     list(o, g, &all, (s.device != Device::Touch).then_some(lit));
 }
 
-/// Where to begin: a tap is enough.
-pub fn begin(o: &mut Overlay, s: &Shown, g: &Glass) {
-    let lit = PLACES.iter().position(|p| *p == s.begin);
-    list(o, g, &PLACES.map(|p| words::place(p, s.learn.learner).to_string()), lit);
+/// Everything there is to fly: a tap is enough.
+pub fn elsewhere(o: &mut Overlay, s: &Shown, g: &Glass, lit: usize) {
+    let all = Go::ALL.map(|go| go.name(s.learn.learner).to_string());
+    list(o, g, &all, (s.device != Device::Touch).then_some(lit));
 }
 
 /// How the landing went, and what to do next.

@@ -4,10 +4,9 @@
 use crate::camera::View;
 use crate::career::Career;
 use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
-use crate::flight::Begin;
 use crate::mission::page;
 use crate::glass::{self, Glass};
-use crate::menu::{Choice, Menu, Page};
+use crate::menu::{Choice, Go, Menu, Page};
 use crate::runway::{Fault, GLIDE, Landing, Runway, Touchdown};
 use crate::settings::Settings;
 use crate::teach::caption::{self, Hold};
@@ -27,8 +26,6 @@ use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 pub enum Card {
     Controls,
     Credits,
-    /// Where to begin.
-    Begin,
 }
 
 pub struct Shown<'a> {
@@ -48,8 +45,6 @@ pub struct Shown<'a> {
     pub landed: Option<(Landing, Touchdown)>,
     /// Calibrated airspeed to raise the nose at, m/s.
     pub rotate: f64,
-    /// Where the next flight begins.
-    pub begin: Begin,
     /// The mission being flown.
     pub mission: Option<page::View<'a>>,
     /// The photograph of the album that is open.
@@ -68,6 +63,8 @@ pub struct Learn<'a> {
     pub teacher: &'a Teacher,
     pub caption: Caption,
     pub desk: Option<Desk>,
+    /// The line lit on the page of things to fly, while it is open.
+    pub elsewhere: Option<usize>,
     /// Where a thumb has put the ring the jet flies to.
     pub ring: Option<V3>,
     /// Too early to talk of runways.
@@ -160,6 +157,11 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     match (s.menu.page, &s.glass) {
         (Page::Title, Some(g)) => glass::title(&mut o, s, g),
+        (Page::Paused, Some(g)) if let Some(lit) = s.learn.elsewhere => glass::elsewhere(&mut o, s, g, lit),
+        (Page::Paused, None) if let Some(lit) = s.learn.elsewhere => {
+            let all = Go::ALL.map(|go| go.name(s.learn.learner).to_string());
+            lines(&mut o, &all, lit);
+        }
         (Page::Paused, Some(g)) if let Some(d) = &s.learn.desk => {
             let rows: Vec<_> = desk::lines(d, s.settings, &s.learn.teacher.known, s.device).iter().map(|(a, b, _)| (*a, *b)).collect();
             glass::desk(&mut o, s, g, &rows, d.item);
@@ -168,7 +170,6 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         (_, Some(g)) => match s.card {
             Some(Card::Controls) => glass::controls(&mut o, s, g),
             Some(Card::Credits) => glass::credits(&mut o, g),
-            Some(Card::Begin) => glass::begin(&mut o, s, g),
             None => {}
         },
         (Page::Title, None) => {
@@ -182,8 +183,6 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         _ => match s.card {
             Some(Card::Controls) => controls(&mut o, s.device, s.settings.help, centre, 300.0),
             Some(Card::Credits) => credits(&mut o, centre),
-            // Only a finger has a use for it. Others turn through the places in the menu.
-            Some(Card::Begin) => {}
             None => {}
         },
     }
@@ -657,18 +656,21 @@ fn title(o: &mut Overlay, s: &Shown) {
 }
 
 fn pause(o: &mut Overlay, s: &Shown) {
+    let all: Vec<String> = s.menu.choices().iter().map(|c| words::choice(*c, s)).collect();
+    lines(o, &all, s.menu.item);
+}
+
+/// A list in the middle of the picture, with one line lit.
+fn lines(o: &mut Overlay, all: &[String], lit: usize) {
     let centre = o.width * 0.5;
-    let count = s.menu.choices().len() as f32;
-    let row = (800.0 / count).min(66.0);
-    let top = (HEIGHT - row * count) * 0.5 + 10.0;
-    backdrop(o, centre, top - 40.0, 620.0, row * count + 50.0);
-    for (i, choice) in s.menu.choices().iter().enumerate() {
-        let words = words::choice(*choice, s);
-        let (y, lit) = (top + 30.0 + i as f32 * row, i == s.menu.item);
+    let (top, row) = (320.0, 66.0);
+    backdrop(o, centre, top - 70.0, 640.0, row * all.len() as f32 + 90.0);
+    for (i, words) in all.iter().enumerate() {
+        let (y, lit) = (top + 30.0 + i as f32 * row, i == lit);
         if lit {
-            o.line([centre - 270.0, y - 24.0], [centre - 270.0, y + 2.0], 5.0, GREEN);
+            o.line([centre - 280.0, y - 24.0], [centre - 280.0, y + 2.0], 5.0, GREEN);
         }
-        o.text(&words, [centre - 240.0, y], Align::Left, 26.0, if lit { WHITE } else { QUIET });
+        o.text(words, [centre - 250.0, y], Align::Left, 26.0, if lit { WHITE } else { QUIET });
     }
 }
 
@@ -721,10 +723,8 @@ pub mod words {
         match choice {
             Choice::Resume => "RESUME".into(),
             Choice::Restart => "RESTART".into(),
-            Choice::Mission => format!("MISSION: {}", crate::mission::list::MISSIONS[0].title),
+            Choice::Else => "FLY SOMETHING ELSE".into(),
             Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
-            Choice::Free => "FREE FLIGHT".into(),
-            Choice::Begin => format!("BEGIN: {}", place(s.begin, s.learn.learner)),
             Choice::Comfort => "HELP AND BUTTONS".into(),
             Choice::Skip => "SKIP THIS FLIGHT".into(),
             Choice::View => format!("VIEW: {}", if s.settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),
@@ -733,16 +733,6 @@ pub mod words {
             Choice::Credits => "CREDITS".into(),
             Choice::End => "END FLIGHT".into(),
             Choice::Classic => "CLASSIC GAME".into(),
-        }
-    }
-
-    pub fn place(begin: Begin, learner: bool) -> &'static str {
-        match begin {
-            Begin::Overhead if learner => "LEARN TO LAND",
-            Begin::Air => "IN THE AIR",
-            Begin::Runway => "ON THE RUNWAY",
-            Begin::Overhead => "OVERHEAD BREAK",
-            Begin::StraightIn => "STRAIGHT IN",
         }
     }
 
@@ -925,7 +915,7 @@ mod tests {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
                         for card in [None, Some(Card::Controls), Some(Card::Credits)] {
-                            let menu = Menu { page, item: 0, classic: true, mission: false, first: false };
+                            let menu = Menu { page, item: 0, classic: true, first: false };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
@@ -942,7 +932,6 @@ mod tests {
                                 runway: Some(runway),
                                 landed: (view == View::Chase).then(|| (touchdown.landing(), touchdown)),
                                 rotate: 70.0,
-                                begin: Begin::Overhead,
                                 mission: None,
                                 album: (&career, 0),
                                 veil: 0.5,
@@ -952,6 +941,7 @@ mod tests {
                                     teacher: &teacher,
                                     caption: Caption::default(),
                                     desk: None,
+                                    elsewhere: None,
                                     ring: None,
                                     no_runway: false,
                                     learner: true,
@@ -1002,8 +992,8 @@ mod tests {
             for page in [Page::Title, Page::Flying, Page::Paused] {
                 for device in [Device::Touch, Device::Pad, Device::Keyboard] {
                     for view in [View::Cockpit, View::Chase] {
-                        for card in [None, Some(Card::Controls), Some(Card::Credits), Some(Card::Begin)] {
-                            let menu = Menu { page, item: 0, classic: true, mission: false, first: false };
+                        for card in [None, Some(Card::Controls), Some(Card::Credits)] {
+                            let menu = Menu { page, item: 0, classic: true, first: false };
                             let shown = Shown {
                                 menu: &menu,
                                 frame: &frame,
@@ -1018,7 +1008,6 @@ mod tests {
                                 runway: Some(runway),
                                 landed: Some((touchdown.landing(), touchdown)),
                                 rotate: 70.0,
-                                begin: Begin::Overhead,
                                 mission: None,
                                 album: (&career, 0),
                                 veil: 0.0,
@@ -1028,6 +1017,7 @@ mod tests {
                                     teacher: &teacher,
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
+                                    elsewhere: (card.is_none() && view == View::Cockpit).then_some(1),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,

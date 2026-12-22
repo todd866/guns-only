@@ -23,13 +23,9 @@ pub enum Page {
 pub enum Choice {
     Resume,
     Restart,
-    /// The first mission.
-    Mission,
+    /// Everything there is to fly, on a page of its own: see [`Go`].
+    Else,
     Album,
-    /// Leave a mission for flying about.
-    Free,
-    /// Where the next flight begins.
-    Begin,
     View,
     /// Help, size of text, units and buttons, on a page of their own.
     Comfort,
@@ -47,11 +43,10 @@ pub enum Choice {
 const FIRST: [Choice; 7] =
     [Choice::Resume, Choice::Skip, Choice::Comfort, Choice::View, Choice::Sound, Choice::End, Choice::Classic];
 
-const FREE: [Choice; 11] = [
+const CHOICES: [Choice; 10] = [
     Choice::Resume,
     Choice::Restart,
-    Choice::Begin,
-    Choice::Mission,
+    Choice::Else,
     Choice::Album,
     Choice::View,
     Choice::Sound,
@@ -60,18 +55,35 @@ const FREE: [Choice; 11] = [
     Choice::End,
     Choice::Classic,
 ];
-const MISSION: [Choice; 10] = [
-    Choice::Resume,
-    Choice::Restart,
-    Choice::Free,
-    Choice::Album,
-    Choice::View,
-    Choice::Sound,
-    Choice::Comfort,
-    Choice::Credits,
-    Choice::End,
-    Choice::Classic,
-];
+
+/// What there is to fly. A new thing to do is a line here and in [`Go::ALL`], a name in [`Go::name`], and what
+/// it does in `App::fly_to`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Go {
+    Photographs,
+    About,
+    TakeOff,
+    Land,
+    StraightIn,
+    First,
+}
+
+impl Go {
+    pub const ALL: [Go; 6] = [Go::Photographs, Go::About, Go::TakeOff, Go::Land, Go::StraightIn, Go::First];
+
+    /// `learner` has yet to land without help.
+    pub fn name(self, learner: bool) -> &'static str {
+        match self {
+            Go::Photographs => "PHOTOGRAPHS FOR DOT",
+            Go::About => "FLY ABOUT",
+            Go::TakeOff => "TAKE OFF",
+            Go::Land if learner => "LEARN TO LAND",
+            Go::Land => "THE OVERHEAD AND LAND",
+            Go::StraightIn => "LAND, STRAIGHT IN",
+            Go::First => "THE FIRST FLIGHT AGAIN",
+        }
+    }
+}
 
 /// Presses that move through a menu, each true for one picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -142,19 +154,11 @@ pub struct Menu {
     pub classic: bool,
     /// Paused in the first flight.
     pub first: bool,
-    /// Paused in a mission.
-    pub mission: bool,
 }
 
 impl Menu {
     pub fn choices(&self) -> &'static [Choice] {
-        let all: &[Choice] = if self.first {
-            &FIRST
-        } else if self.mission {
-            &MISSION
-        } else {
-            &FREE
-        };
+        let all: &[Choice] = if self.first { &FIRST } else { &CHOICES };
         if self.classic { all } else { &all[..all.len() - 1] }
     }
 
