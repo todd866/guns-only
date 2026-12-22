@@ -1,0 +1,13 @@
+[package]
+name = "guns-audio"
+description = "What the jet sounds like, made from nothing but numbers: no recordings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+libm.workspace = true

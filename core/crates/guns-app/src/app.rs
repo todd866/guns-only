@@ -8,9 +8,11 @@ use crate::hands::{Gate, Hands, Order};
 use crate::hud::{self, Card, Shown};
 use crate::land::Land;
 use crate::menu::{Choice, Menu, Page, Reader};
-use crate::settings::Settings;
+use crate::settings::{LOUDEST, Settings};
+use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::timing::{Cost, Timing};
+use guns_audio::{Cue, Heard};
 use guns_core::{Device, DeviceInput, EventKind, Frame, math};
 use guns_flight::Handling;
 use guns_render::{Camera, Overlay, Scene, Seat, TimeOfDay, Weather};
@@ -73,10 +75,12 @@ pub struct App {
     cut: bool,
     veil: Veil,
     seconds: f64,
+    seen_at: f64,
 
     device: Device,
     card: Option<Card>,
     leaving: bool,
+    sound: Sound,
     note: Option<(&'static str, f64)>,
     timing: Timing,
     machine: String,
@@ -106,9 +110,11 @@ impl App {
             cut: true,
             veil: Veil::default(),
             seconds: 0.0,
+            seen_at: 0.0,
             device: Device::None,
             card: None,
             leaving: false,
+            sound: Sound::default(),
             note: Some(("CONTROLS ARE IN THE PAUSE MENU", 3.5)),
             timing: Timing::default(),
             machine: String::new(),
@@ -156,6 +162,7 @@ impl App {
                 self.flight.step(&intent, self.land.as_ref());
                 self.before = std::mem::replace(&mut self.now, self.flight.frame(self.land.as_ref()));
                 self.notice_events();
+                self.sound.tick(&self.now);
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
             self.chase.follow(&self.shown.player, step.elapsed);
@@ -167,7 +174,24 @@ impl App {
         self.veil.thick =
             (self.veil.thick + if self.veil.closing { step.elapsed / 0.4 } else { -step.elapsed / 0.9 }).clamp(0.0, 1.0);
         self.note = self.note.map(|(words, left)| (words, left - step.elapsed)).filter(|(_, left)| *left > 0.0);
+        self.seen_at = shown_at;
+        self.listen(self.menu.page != Page::Paused);
         self.feedback()
+    }
+
+    /// What there is to hear now, for the synthesiser. Ask after every picture, and after [`App::suspend`].
+    pub fn heard(&self) -> Heard {
+        self.sound.heard()
+    }
+
+    /// Have something heard once.
+    pub fn play(&mut self, cue: Cue) {
+        self.sound.play(cue);
+    }
+
+    fn listen(&mut self, playing: bool) {
+        let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
+        self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings);
     }
 
     /// Hide the picture, for [`App::land_arrives`]. True once nothing can be seen.
@@ -228,9 +252,19 @@ impl App {
                     let p = self.reader.read(input);
                     if p.choose || p.back {
                         self.card = None;
+                        self.play(Cue::Back);
                     }
-                } else if let Some(choice) = self.menu.press(self.reader.read(input)) {
-                    self.choose(choice, raw);
+                } else {
+                    let p = self.reader.read(input);
+                    let lit = self.menu.item;
+                    if self.menu.lit() == Choice::Sound && p.left != p.right {
+                        self.turn_volume(p.right);
+                    } else if let Some(choice) = self.menu.press(p) {
+                        self.play(if p.back { Cue::Back } else { Cue::Choose });
+                        self.choose(choice, raw);
+                    } else if self.menu.item != lit {
+                        self.play(Cue::Move);
+                    }
                 }
                 rest
             }
@@ -241,6 +275,7 @@ impl App {
         match order {
             Order::Pause => {
                 self.pause();
+                self.play(Cue::Back);
                 self.gate.close(raw);
             }
             Order::Restart => self.restart(),
@@ -268,6 +303,12 @@ impl App {
             }
             Choice::Handling => self.change_handling(),
             Choice::View => self.change_view(),
+            Choice::Sound => {
+                // Turned right down and then switched on again, it has to be heard.
+                self.settings.sound = self.settings.gain() == 0.0;
+                self.settings.volume = self.settings.volume.max(1);
+                self.unsaved = true;
+            }
             Choice::Controls => self.turn_card(Card::Controls),
             Choice::Credits => self.turn_card(Card::Credits),
             Choice::Classic => self.leaving = true,
@@ -302,6 +343,7 @@ impl App {
     pub fn suspend(&mut self) {
         self.pause();
         self.clock.forget();
+        self.listen(false);
     }
 
     fn restart(&mut self) {
@@ -312,6 +354,16 @@ impl App {
         self.hands = Hands::default();
         self.chase = Chase::default();
         self.cut = true;
+    }
+
+    fn turn_volume(&mut self, up: bool) {
+        let s = &mut self.settings;
+        let now = if s.sound { s.volume } else { 0 };
+        s.volume = if up { (now + 1).min(LOUDEST) } else { now.saturating_sub(1) };
+        s.sound = true;
+        self.unsaved = true;
+        // As loud as the new volume.
+        self.play(Cue::Move);
     }
 
     fn change_view(&mut self) {

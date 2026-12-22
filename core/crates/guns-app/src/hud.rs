@@ -215,6 +215,8 @@ fn pause(o: &mut Overlay, s: &Shown) {
             Choice::Restart => "RESTART".into(),
             Choice::Handling => format!("HANDLING: {}", handling(s.settings.handling)),
             Choice::View => format!("VIEW: {}", if s.settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),
+            Choice::Sound if s.settings.gain() == 0.0 => "SOUND: OFF".into(),
+            Choice::Sound => format!("SOUND: {}%", s.settings.volume as u32 * 10),
             Choice::Controls => "CONTROLS".into(),
             Choice::Credits => "CREDITS".into(),
             Choice::End => "END FLIGHT".into(),

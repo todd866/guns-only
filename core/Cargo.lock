@@ -317,12 +317,20 @@ dependencies = [
 name = "guns-app"
 version = "0.1.0"
 dependencies = [
+ "guns-audio",
  "guns-core",
  "guns-flight",
  "guns-metalfx",
  "guns-render",
  "log",
  "web-time",
+]
+
+[[package]]
+name = "guns-audio"
+version = "0.1.0"
+dependencies = [
+ "libm",
 ]
 
 [[package]]
@@ -384,6 +392,7 @@ dependencies = [
  "bytemuck",
  "ctt-astcenc",
  "guns-app",
+ "guns-audio",
  "guns-core",
  "guns-metalfx",
  "guns-render",
@@ -407,6 +416,13 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "guns-worklet"
+version = "0.1.0"
+dependencies = [
+ "guns-audio",
 ]
 
 [[package]]

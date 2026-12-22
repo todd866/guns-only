@@ -19,10 +19,12 @@ mod pace;
 mod safety;
 mod screen;
 mod settings;
+mod sound;
 pub mod thumb;
 mod timing;
 
 pub use app::{App, Feedback, SKY, weather};
+pub use guns_audio;
 pub use assets::{Assets, FILES};
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;

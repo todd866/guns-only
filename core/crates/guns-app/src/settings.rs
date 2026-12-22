@@ -4,16 +4,27 @@
 use crate::camera::View;
 use guns_flight::Handling;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub handling: Handling,
     pub view: View,
     pub timing: bool,
+    /// 0..[`LOUDEST`], kept while the sound is off.
+    pub volume: u8,
+    pub sound: bool,
+}
+
+pub const LOUDEST: u8 = 10;
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings { handling: Handling::default(), view: View::default(), timing: false, volume: LOUDEST, sound: true }
+    }
 }
 
 const HANDLING: [(&str, Handling); 2] = [("original", Handling::Original), ("corrected", Handling::Corrected)];
 const VIEW: [(&str, View); 2] = [("cockpit", View::Cockpit), ("chase", View::Chase)];
-const TIMING: [(&str, bool); 2] = [("off", false), ("on", true)];
+const SWITCH: [(&str, bool); 2] = [("off", false), ("on", true)];
 
 impl Settings {
     pub fn read(bytes: &[u8]) -> Settings {
@@ -22,7 +33,9 @@ impl Settings {
             match line.split_once(' ') {
                 Some(("handling", word)) => pick(&HANDLING, word, &mut out.handling),
                 Some(("view", word)) => pick(&VIEW, word, &mut out.view),
-                Some(("timing", word)) => pick(&TIMING, word, &mut out.timing),
+                Some(("timing", word)) => pick(&SWITCH, word, &mut out.timing),
+                Some(("sound", word)) => pick(&SWITCH, word, &mut out.sound),
+                Some(("volume", word)) => out.volume = word.parse().map_or(out.volume, |v: u8| v.min(LOUDEST)),
                 _ => {}
             }
         }
@@ -31,11 +44,19 @@ impl Settings {
 
     pub fn write(&self) -> String {
         format!(
-            "handling {}\nview {}\ntiming {}\n",
+            "handling {}\nview {}\ntiming {}\nsound {}\nvolume {}\n",
             word(&HANDLING, self.handling),
             word(&VIEW, self.view),
-            word(&TIMING, self.timing)
+            word(&SWITCH, self.timing),
+            word(&SWITCH, self.sound),
+            self.volume
         )
+    }
+
+    /// The volume as a gain. Its steps sound even.
+    pub fn gain(&self) -> f32 {
+        let v = if self.sound { self.volume as f32 / LOUDEST as f32 } else { 0.0 };
+        v * v
     }
 }
 
@@ -57,7 +78,8 @@ mod tests {
     fn what_is_written_is_read_back() {
         for handling in [Handling::Original, Handling::Corrected] {
             for view in [View::Cockpit, View::Chase] {
-                let s = Settings { handling, view, timing: view == View::Chase };
+                let timing = view == View::Chase;
+                let s = Settings { handling, view, timing, volume: 3, sound: timing };
                 assert_eq!(Settings::read(s.write().as_bytes()), s);
             }
         }
@@ -67,5 +89,6 @@ mod tests {
     fn nonsense_leaves_the_defaults() {
         assert_eq!(Settings::read(&[0xff, 0x00, b'\n', b'v']), Settings::default());
         assert_eq!(Settings::read(b"view sideways\nhandling corrected").handling, Handling::Corrected);
+        assert_eq!(Settings::read(b"volume 200\nsound loud"), Settings::default());
     }
 }

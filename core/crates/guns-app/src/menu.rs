@@ -21,6 +21,8 @@ pub enum Choice {
     Restart,
     Handling,
     View,
+    /// Sound on or off. Left and right make it quieter and louder.
+    Sound,
     Controls,
     Credits,
     End,
@@ -28,14 +30,25 @@ pub enum Choice {
     Classic,
 }
 
-const CHOICES: [Choice; 8] =
-    [Choice::Resume, Choice::Restart, Choice::Handling, Choice::View, Choice::Controls, Choice::Credits, Choice::End, Choice::Classic];
+const CHOICES: [Choice; 9] = [
+    Choice::Resume,
+    Choice::Restart,
+    Choice::Handling,
+    Choice::View,
+    Choice::Sound,
+    Choice::Controls,
+    Choice::Credits,
+    Choice::End,
+    Choice::Classic,
+];
 
 /// Presses that move through a menu, each true for one picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Presses {
     pub up: bool,
     pub down: bool,
+    pub left: bool,
+    pub right: bool,
     pub choose: bool,
     pub back: bool,
 }
@@ -43,9 +56,10 @@ pub struct Presses {
 /// Turns buttons, keys, a stick or a thumb into [`Presses`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Reader {
-    leaning: i8,
+    /// Right and up.
+    leaning: [i8; 2],
     /// Where the thumb landed on the remote's pad.
-    landed: Option<f32>,
+    landed: Option<[f32; 2]>,
 }
 
 impl Reader {
@@ -54,28 +68,34 @@ impl Reader {
             self.landed = None;
         }
         let slide = match Device::from_u32(input.device) {
-            Device::Pad => input.left[1],
+            Device::Pad => input.left,
             // Measured from where it landed: a thumb that comes down on the ring has not slid there.
-            Device::Remote if input.touching != 0 => input.touch[1] - *self.landed.get_or_insert(input.touch[1]),
-            _ => 0.0,
+            Device::Remote if input.touching != 0 => {
+                let [x, y] = *self.landed.get_or_insert(input.touch);
+                [input.touch[0] - x, input.touch[1] - y]
+            }
+            _ => [0.0; 2],
         };
         // One step each time the stick leaves the middle.
-        let leaning = if slide > 0.6 {
-            1
-        } else if slide < -0.6 {
-            -1
-        } else if slide.abs() < 0.3 {
-            0
-        } else {
-            self.leaning
-        };
-        let step = if leaning != self.leaning { leaning } else { 0 };
-        self.leaning = leaning;
+        let step: [i8; 2] = std::array::from_fn(|i| {
+            let (along, across) = (slide[i], slide[1 - i]);
+            let leaning = if along.abs() < 0.3 {
+                0
+            } else if along.abs() > 0.6 && along.abs() > across.abs() {
+                along.signum() as i8
+            } else {
+                self.leaning[i]
+            };
+            let before = std::mem::replace(&mut self.leaning[i], leaning);
+            if leaning != before { leaning } else { 0 }
+        });
 
         let (b, k) = (input.pressed, input.keys_pressed);
         Presses {
-            up: b & button::UP != 0 || k & key::UP != 0 || step > 0,
-            down: b & button::DOWN != 0 || k & key::DOWN != 0 || step < 0,
+            up: b & button::UP != 0 || k & key::UP != 0 || step[1] > 0,
+            down: b & button::DOWN != 0 || k & key::DOWN != 0 || step[1] < 0,
+            left: b & button::LEFT != 0 || k & key::LEFT != 0 || step[0] < 0,
+            right: b & button::RIGHT != 0 || k & key::RIGHT != 0 || step[0] > 0,
             choose: b & (button::A | button::CLICK | button::PLAY_PAUSE) != 0 || k & (key::ENTER | key::SPACE) != 0,
             back: b & (button::MENU | button::B) != 0 || k & key::ESCAPE != 0,
         }
@@ -94,6 +114,11 @@ pub struct Menu {
 impl Menu {
     pub fn choices(&self) -> &'static [Choice] {
         if self.classic { &CHOICES } else { &CHOICES[..CHOICES.len() - 1] }
+    }
+
+    /// The line that is lit.
+    pub fn lit(&self) -> Choice {
+        self.choices()[self.item]
     }
 
     pub fn pause(&mut self) {
@@ -132,6 +157,14 @@ mod tests {
         assert!(!reader.read(&up).up);
         reader.read(&DeviceInput::default());
         assert!(reader.read(&up).up);
+    }
+
+    #[test]
+    fn a_lean_to_the_side_does_not_move_up_or_down() {
+        let mut reader = Reader::default();
+        let side = DeviceInput { device: Device::Pad as u32, left: [-0.9, 0.65], ..Default::default() };
+        assert_eq!(reader.read(&side), Presses { left: true, ..Default::default() });
+        assert_eq!(reader.read(&side), Presses::default());
     }
 
     #[test]

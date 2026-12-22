@@ -162,6 +162,11 @@ impl Game {
         self.app.suspend();
     }
 
+    /// What there is to hear, for the worklet. Ask after every picture, and after [`Game::pause`].
+    pub fn heard(&self) -> Vec<f32> {
+        self.app.heard().to_array().to_vec()
+    }
+
     /// Settings to keep, once after each change.
     pub fn unsaved(&mut self) -> Option<String> {
         self.app.unsaved()
