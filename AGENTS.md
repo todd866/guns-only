@@ -23,6 +23,8 @@ From `core/`. The first build takes many minutes; `target/quick` is the one to u
     ../tools/gate                                           # what every job must pass; --full for changes in core/
     ../tools/gate --pictures before                         # before you change what is drawn; then: after
 
+Do not run `cargo fmt`: no setting matches the code, and it rewrites more than half of the files. Lay new code out like the lines around it, up to about 125 across.
+
 `gpu-env` draws in software where there is no graphics card. Leave it out on a Mac. Look at every picture you change; say on the card what you saw. The Mac, Apple TV and web shells build in `.github/workflows/native.yml` and `web.yml`.
 
 ## Rules that matter

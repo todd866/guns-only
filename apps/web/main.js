@@ -4,7 +4,9 @@ import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4, SPEED = 8;
+const FLYING = 1, LOST = 2, CLASSIC = 4;
+/** What the round buttons are for, by the number the game gives, and what each is then called. */
+const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null]];
 const SETTINGS = "guns-only-flight";
 
 const canvas = document.getElementById("game");
@@ -42,12 +44,14 @@ async function load(names, came) {
   return Object.fromEntries(names.map((name, i) => [name, files[i]]));
 }
 
-/** A thread for slow work: ask("land", bytes) answers with arrays. */
+/** A thread for slow work: ask("skin", bytes) answers with arrays. Work that comes in pieces gives them to `took`. */
 function helper(module) {
   const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   const asked = new Map();
   let last = 0;
-  worker.onmessage = ({ data: { id, parts, error } }) => {
+  let took;
+  worker.onmessage = ({ data: { id, parts, error, piece } }) => {
+    if (piece) return took(...piece);
     const { resolve, reject } = asked.get(id);
     asked.delete(id);
     if (error) reject(new Error(error)); else resolve(parts);
@@ -59,6 +63,7 @@ function helper(module) {
       asked.set(++last, { resolve, reject });
       worker.postMessage({ id: last, work, given }, given.filter(ArrayBuffer.isView).map(g => g.buffer));
     }),
+    onPiece(take) { took = take; },
     end: () => worker.terminate(),
   };
 }
@@ -70,7 +75,7 @@ const nextPicture = () => new Promise(requestAnimationFrame);
  * within it comes one thing after another, the land first, so that their working copies are never there together.
  */
 async function bringTheRest(game, module, first, room) {
-  let { ask, end } = first;
+  let { ask, end, onPiece } = first;
   const jet = async () => {
     const f = await load(["jet", "jet-color", "jet-planes", "jet-far", "jet-light"]);
     const [color, detail] = await ask("skin", f["jet-color"], f["jet-planes"]);
@@ -87,9 +92,10 @@ async function bringTheRest(game, module, first, room) {
   const land = async () => {
     const f = await load(["world", "scenery"]);
     console.log(`[guns] page: the land is here after ${since()}`);
-    const parts = await ask("land", f.world);
-    await nextPicture();
-    game.land(parts, f.scenery);
+    game.land(f.scenery);
+    // They go to the graphics card as they come, so that the whole of it is never here at once.
+    onPiece((which, bytes) => game.landPart(which, bytes));
+    await ask("land", f.world);
     console.log(`[guns] page: the land is prepared after ${since()}`);
   };
   if (!room) {
@@ -176,7 +182,7 @@ async function main() {
 
   // For the tests, and for anybody curious.
   window.game = game;
-  let shown = false, laid = "", pictures = 0;
+  let shown = false, laid = "", pictures = 0, used = null;
   const picture = now => {
     const { width, height } = fit();
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
@@ -202,7 +208,18 @@ async function main() {
     flying = !!(state & FLYING);
     if (flying) away = false;
     if (controls.touched) lamp.keep(flying);
-    speed.hidden = !(state & SPEED);
+    const use = BUTTONS[state >> 3 & 7];
+    if (use !== used) {
+      used = use;
+      speed.hidden = !use;
+      if (use) {
+        const [title, faster, slower] = use;
+        speed.querySelector("span").textContent = title;
+        document.getElementById("faster").ariaLabel = faster;
+        document.getElementById("slower").ariaLabel = slower;
+        document.getElementById("slower").hidden = !slower;
+      }
+    }
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     const settings = game.unsaved();
     if (settings) remembered.write(settings);

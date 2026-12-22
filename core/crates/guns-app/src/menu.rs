@@ -19,8 +19,11 @@ pub enum Page {
 pub enum Choice {
     Resume,
     Restart,
+    /// Where the next flight begins.
+    Begin,
     Handling,
     View,
+    Help,
     Controls,
     Credits,
     End,
@@ -28,8 +31,18 @@ pub enum Choice {
     Classic,
 }
 
-const CHOICES: [Choice; 8] =
-    [Choice::Resume, Choice::Restart, Choice::Handling, Choice::View, Choice::Controls, Choice::Credits, Choice::End, Choice::Classic];
+const CHOICES: [Choice; 10] = [
+    Choice::Resume,
+    Choice::Restart,
+    Choice::Begin,
+    Choice::Handling,
+    Choice::View,
+    Choice::Help,
+    Choice::Controls,
+    Choice::Credits,
+    Choice::End,
+    Choice::Classic,
+];
 
 /// Presses that move through a menu, each true for one picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

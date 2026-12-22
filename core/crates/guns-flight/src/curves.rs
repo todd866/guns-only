@@ -79,6 +79,14 @@ impl Handling {
             Handling::Corrected => corrected::CL_MAX,
         }
     }
+    /// Angle of attack to land at. The F-22's own is not public; an F-16 lands at 11 to 13 degrees. The
+    /// corrected wing gives less lift for its angle, and needs a little more of it.
+    pub fn on_speed(self) -> f64 {
+        deg(match self {
+            Handling::Original => 12.0,
+            Handling::Corrected => 14.0,
+        })
+    }
     /// Lift at full aft stick without the override. Short of the peak in the corrected set, where the
     /// last of the lift costs more speed than anyone wants to spend by accident.
     pub fn cl_comfort(self, flap: f64) -> f64 {

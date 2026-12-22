@@ -11,6 +11,7 @@ const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebK
 /** Pixels to a point. A real phone has 3; drawn in software, more than 1 takes seconds a picture. */
 const SHARP = Number(process.env.SHARP ?? 1);
 const AIR = 1, MENU = 2;
+const LINE_UP = 1, ROTATE = 3, AWAY = 4, HOME = 5, INITIAL = 6, BREAK = 7, FINAL = 10, ROLL_OUT = 11;
 
 /** Adds up what the page asks of the graphics card, and keeps the program's memory where it can be measured. */
 function countMemory() {
@@ -66,8 +67,8 @@ export async function flyWithAThumb(browser, address, out, watch) {
     await touch("touchEnd", [], { timestamp: timestamp + 0.08 });
   };
   const state = async () => {
-    const [heading, bank, climb, knots, where] = await page.evaluate(() => [...window.game.state()]);
-    return { heading, bank, climb, knots, where };
+    const [heading, bank, climb, knots, where, leg, grade, wheels, flare] = await page.evaluate(() => [...window.game.state()]);
+    return { heading, bank, climb, knots, where, leg, grade, wheels, flare };
   };
   const until = async (what, is, seconds = 180) => {
     let s;
@@ -79,12 +80,86 @@ export async function flyWithAThumb(browser, address, out, watch) {
     }
     assert.fail(`${what}: ${JSON.stringify(s)}`);
   };
+  /** Tenths of a second flown unseen between two pictures. Drawn in software, a circuit would take an hour. */
+  const hurry = tenths => page.evaluate(n => window.game.hurry(n), tenths);
   const picture = name => page.screenshot({ path: join(out, `${name}.png`), timeout: 180_000 });
 
   // The land waits until the thumb has been tried: drawn in software, it leaves less than a picture a second.
   let bringLand;
   const wanted = new Promise(go => { bringLand = go; });
   await page.route("**/data/world-*", async route => { await wanted; await route.continue(); });
+
+  /** Off the runway, round the overhead break and down, and once more round again: all with a thumb. */
+  const flyTheCircuit = async () => {
+    const round = name => page.getByRole("button", { name });
+    const press = async name => { const b = await round(name).boundingBox(); await tap(b.x + b.width / 2, b.y + b.height / 2); };
+    /** From the menu. The places are the runway, the overhead, straight in and the air. */
+    const begin = async (place, way) => { await choose(BEGIN, way); await tap(...line(place, 4, way)); };
+    const slideUp = async () => { await fingers("touchStart", [200, 300]); await fingers("touchMove", [200, 220]); };
+
+    await choose(BEGIN, LANDSCAPE);
+    await page.waitForTimeout(1500);
+    await picture("circuit-1-places");
+    await tap(...line(0, 4, LANDSCAPE));
+    await until("it stands on the runway", s => s.where === AIR && s.leg === LINE_UP);
+    await round("Take off").waitFor();
+    await page.waitForTimeout(1500);
+    await picture("circuit-2-line-up");
+    await press("Take off");
+    await hurry(5);
+    await until("fast enough to lift", s => s.leg === ROTATE);
+    await slideUp();
+    await until("off the ground", s => s.leg === AWAY);
+    await lift();
+    await until("the wheels come up by themselves", s => s.wheels === 0);
+    await hurry(0);
+
+    await tap(400, 200);
+    await until("the menu from the air", s => s.where === MENU);
+    await begin(1, LANDSCAPE);
+    await until("on initial", s => s.where === AIR && s.leg === INITIAL);
+    await page.waitForTimeout(1500);
+    await picture("circuit-3-initial");
+    await hurry(20);
+    await until("into the break", s => s.leg === BREAK, 400);
+    await picture("circuit-4-break");
+    await until("on final, wheels down", s => s.leg === FINAL && s.wheels === 1, 600);
+    await hurry(5);
+    await until("a mile out", s => s.flare === 1 || s.leg !== FINAL, 400);
+    await hurry(0);
+    await picture("circuit-5-flare");
+    await slideUp();
+    await hurry(2);
+    await until("down", s => s.leg === ROLL_OUT, 400);
+    await lift();
+    await hurry(5);
+    const { grade } = await until("a grade", s => s.grade >= 0, 400);
+    console.log(`phone: landed, ${grade} out of 100`);
+    assert(grade >= 75, `${grade}`);
+    await hurry(0);
+    await page.waitForTimeout(1500);
+    await picture("circuit-6-grade");
+    await turn(PORTRAIT);
+    await page.waitForTimeout(2500);
+    await picture("circuit-7-grade-upright");
+    // Its first button.
+    await tap(140, 282);
+    await until("another landing", s => s.where === AIR && s.leg === INITIAL && s.grade < 0);
+
+    await tap(200, 300);
+    await until("the menu upright", s => s.where === MENU);
+    await begin(2, PORTRAIT);
+    await until("straight in", s => s.leg === FINAL);
+    await round("Go around").waitFor();
+    assert(await page.locator("#slower").isHidden(), "there is nothing to go slower for");
+    await page.waitForTimeout(1500);
+    await picture("circuit-8-final-upright");
+    await press("Go around");
+    await until("climbing away", s => s.leg === AWAY);
+    await hurry(20);
+    await until("and home for another", s => s.leg === HOME && s.wheels === 0, 400);
+    await hurry(0);
+  };
 
   await turn(LANDSCAPE);
   await page.goto(`${address}/`);
@@ -137,25 +212,28 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await until("a tap is the menu", s => s.where === MENU);
   assert(await faster.isHidden(), "the buttons go away with the flight");
   await picture("phone-4-menu");
-  // The second column begins with the controls.
-  const line = (i, count, [across, tall], e, columns) => {
+  /** The middle of a line of a list, laid out as glass.rs does. */
+  const line = (i, count, way) => {
+    const { width: across, height: tall } = way, e = EDGES.get(way), columns = across > tall ? 2 : 1;
     const down = Math.ceil(count / columns), middle = (tall + e.top - e.bottom) / 2;
-    const step = Math.min(56, (tall - e.top - e.bottom - 28) / down);
+    const step = Math.min(56, (tall - e.top - e.bottom - 24) / down);
     return [columns === 1 ? across / 2 : across / 2 + (i < down ? -160 : 160), middle + (i % down - down / 2 + 0.5) * step];
   };
-  await tap(...line(4, 8, [844, 390], EDGES.get(LANDSCAPE), 2));
+  const CHOICES = 10, RESUME = 0, BEGIN = 2, VIEW = 4, CONTROLS = 6;
+  const choose = (i, way) => tap(...line(i, CHOICES, way));
+  await choose(CONTROLS, LANDSCAPE);
   await page.waitForTimeout(1000);
   await picture("phone-5-controls");
   await tap(400, 200);
   await page.waitForTimeout(500);
   assert.equal((await state()).where, MENU, "a tap puts the card away and not the menu");
-  await tap(...line(0, 8, [844, 390], EDGES.get(LANDSCAPE), 2));
+  await choose(RESUME, LANDSCAPE);
   await until("resume", s => s.where === AIR);
 
   // Going back pauses. It does not leave.
   await page.goBack();
   await until("back is the menu", s => s.where === MENU);
-  await tap(...line(0, 8, [844, 390], EDGES.get(LANDSCAPE), 2));
+  await choose(RESUME, LANDSCAPE);
   await until("resume again", s => s.where === AIR);
 
   // A call, a lock or another tab.
@@ -174,7 +252,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await turn(PORTRAIT);
   await page.waitForTimeout(1500);
   await picture("phone-6-upright-menu");
-  await tap(...line(0, 8, [390, 844], EDGES.get(PORTRAIT), 1));
+  await choose(RESUME, PORTRAIT);
   await until("resume upright", s => s.where === AIR);
   await until("and nobody is leaning on it", s => Math.abs(s.bank) < 2);
   await fingers("touchStart", [200, 600]);
@@ -199,11 +277,14 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await lift();
   await tap(400, 200);
   await until("the menu again", s => s.where === MENU);
-  await tap(...line(3, 8, [844, 390], EDGES.get(LANDSCAPE), 2));
-  await tap(...line(0, 8, [844, 390], EDGES.get(LANDSCAPE), 2));
+  await choose(VIEW, LANDSCAPE);
+  await choose(RESUME, LANDSCAPE);
   await until("resume in the cockpit", s => s.where === AIR);
   await page.waitForTimeout(3000);
   await picture("phone-10-cockpit");
+  await tap(400, 200);
+  await choose(VIEW, LANDSCAPE);
+  await flyTheCircuit();
   well();
 
   const { graphics, most, program } = await page.evaluate(() => ({ ...window.held, program: window.held.program?.buffer.byteLength ?? 0 }));
