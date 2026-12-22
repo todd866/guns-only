@@ -179,6 +179,7 @@ fn the_player_is_in_the_middle_of_it() {
                     continue;
                 }
                 let me = &a.frame().player;
+                println!("   {left:.1}: {:.0} kt, {:.0} m up, heading {:.0}, bank {:.0}", me.cas / 0.5144, me.pos.y, me.vel.heading().to_degrees(), me.att.heading_pitch_bank().2.to_degrees());
                 let ahead = V3::from_heading(deg(350.0), 0.0);
                 let mut seen = 0;
                 for o in a.frame().others.iter() {

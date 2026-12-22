@@ -14,7 +14,7 @@ use crate::mission::held::{self, Held, LEAN};
 use crate::mission::list::{Group, Rendezvous};
 use crate::mission::run::{Base, Cue, Stage};
 use crate::wing::{Body, Friend, Order, Place, Rail, Wing};
-use guns_core::math::{G0, acos, atan2, cos, lerp, ramp, sin, smoothstep, tan, wrap_pi, wrap_tau};
+use guns_core::math::{G0, approach, acos, atan2, cos, lerp, ramp, sin, smoothstep, tan, wrap_pi, wrap_tau};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{DT, Frame, JetFrame, JetId, Quat, V3, v3};
 use guns_flight::{Jet, Power, Stick};
@@ -116,6 +116,8 @@ pub struct Push {
     trails: Vec<Trail>,
     sampled: f64,
     camera: f64,
+    /// Knots that everybody goes at.
+    usual: f64,
     /// The jet has been put somewhere else since anybody asked.
     jumped: bool,
 }
@@ -137,6 +139,7 @@ impl Push {
             trails: Vec::new(),
             sampled: 0.0,
             camera: 0.0,
+            usual: 300.0,
             jumped: false,
             meeting,
         };
@@ -459,6 +462,10 @@ impl Push {
         }
         if self.is_moment() {
             // Steady until the word, and then round with everybody, as hard as it takes to be one of them.
+            if !helped {
+                // Everybody has timed it for the same speed.
+                self.held.pace = approach(self.held.pace, self.usual, 22.0 * dt);
+            }
             if self.left() > 0.0 {
                 return Intent::Stick(level(0.0, self.held.pace));
             }

@@ -649,7 +649,7 @@ pub static MISSIONS: [Mission; 8] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
         ],
     }),
     // The right tent is worth sixty whenever one gets there, and the last note forty.
-    medals: [[40.0, 60.0, 86.0, 97.0]; 2],
+    medals: [[40.0, 60.0, 85.0, 97.0]; 2],
     company: &FAIR,
     after: &[],
     life: everybody_at_the_fair,
