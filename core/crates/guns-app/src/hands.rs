@@ -188,6 +188,11 @@ impl Hands {
         }
     }
 
+    /// Somebody else has been flying: start again from where the jet is going.
+    pub fn let_go(&mut self) {
+        self.slide = Slide::default();
+    }
+
     /// Whether the pilot is asked to look round while the player flies unhelped.
     pub fn wants_look(input: &DeviceInput) -> bool {
         input.keys & key::ENTER != 0 || Device::from_u32(input.device) == Device::Pad && input.buttons & (button::A | button::Y) != 0

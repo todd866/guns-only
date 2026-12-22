@@ -32,13 +32,19 @@ pub enum Choice {
     Begin,
     Handling,
     View,
-    Help,
+    /// Help, size of text, units and buttons, on a page of their own.
+    Comfort,
+    /// Leave the first flight.
+    Skip,
     Controls,
     Credits,
     End,
     /// Leave for the old game. Only the web page has one to go to.
     Classic,
 }
+
+/// For somebody who has been here a minute.
+const FIRST: [Choice; 6] = [Choice::Resume, Choice::Skip, Choice::Comfort, Choice::View, Choice::End, Choice::Classic];
 
 const FREE: [Choice; 12] = [
     Choice::Resume,
@@ -48,7 +54,7 @@ const FREE: [Choice; 12] = [
     Choice::Begin,
     Choice::Handling,
     Choice::View,
-    Choice::Help,
+    Choice::Comfort,
     Choice::Controls,
     Choice::Credits,
     Choice::End,
@@ -61,7 +67,7 @@ const MISSION: [Choice; 11] = [
     Choice::Album,
     Choice::Handling,
     Choice::View,
-    Choice::Help,
+    Choice::Comfort,
     Choice::Controls,
     Choice::Credits,
     Choice::End,
@@ -135,13 +141,21 @@ pub struct Menu {
     pub item: usize,
     /// The old game is there to go to.
     pub classic: bool,
+    /// Paused in the first flight.
+    pub first: bool,
     /// Paused in a mission.
     pub mission: bool,
 }
 
 impl Menu {
     pub fn choices(&self) -> &'static [Choice] {
-        let all: &[Choice] = if self.mission { &MISSION } else { &FREE };
+        let all: &[Choice] = if self.first {
+            &FIRST
+        } else if self.mission {
+            &MISSION
+        } else {
+            &FREE
+        };
         if self.classic { all } else { &all[..all.len() - 1] }
     }
 

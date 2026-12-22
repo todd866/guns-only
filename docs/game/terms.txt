@@ -1,0 +1,22 @@
+# One spelling for each thing, in everything a player reads and in these docs.
+#
+#   what not to write => what to write
+#
+# The left side is a regular expression, matched as a whole word, capitals included. tools/gate reads this.
+
+[Cc]all[ -][Ss]igns? => callsign
+F22|F 22 => F-22
+Awacs|awacs => AWACS
+JBear|J-Bear|Jber|JBer => JBER
+Elmendorf Air Force Base|Elmendorf AFB => Elmendorf, or JBER for the whole base
+Porch [Ll]ight|PorchLight => Porchlight
+co-ordinates => place, or coordinates in code
+[Tt]akeoff => take-off
+[Tt]ouch-down => touchdown
+[Aa]fter ?burners? => burner
+[Jj]oy ?stick => stick
+[Gg]ray => grey
+State fair => State Fair
+Crew Chief|crewchief => crew chief
+Mat-Su Valley => Matanuska Valley
+[Ww]arfighters? => airman, pilot, or nothing

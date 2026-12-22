@@ -21,7 +21,7 @@ fn every_kind_of_player_finishes_on_every_device_and_better_ones_do_better() {
     for device in [Device::Keyboard, Device::Pad, Device::Remote] {
         let mut scores = Vec::new();
         for skill in Skill::ALL {
-            let mut app = App::new(Box::new(ground()), b"", false);
+            let mut app = App::new(Box::new(ground()), b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase", false);
             let mut lowest = f64::MAX;
             let mut caught = 0;
             let done = fly(&mut app, &mut Player::new(device, skill), 6.0, |a| {

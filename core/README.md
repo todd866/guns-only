@@ -64,6 +64,21 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 `sun_light` holds the shadows of clouds and hills, not of jets or trees. Each lit solid pixel pays for
 6 texture reads: 3 in `sun_light` and 3 in `through_air`.
 
+## Teaching
+
+`guns-app/src/teach` teaches somebody to fly while they are flying.
+
+- `mod.rs` asks for one skill at a time, watches the flying, says it more plainly, shows it, and moves on. `known.rs` is
+  what a player has shown they can do, kept in the save; help fades with it. `words.txt` is every line, and may be edited alone.
+- `tuesday.rs` is the first flight. `caption.rs` draws a line, and under it the control for whatever is in the player's hands.
+- `school.rs` is all that the rest of the game calls.
+- A mission that needs a skill calls `teacher.want(Want::new(Skill::Low))`. Nothing is said to somebody who has it. Hold your
+  own lines while `teacher.busy()`, and call `teacher.hush(true)` while somebody else is speaking.
+- Nothing is drawn on the display until it has been met: ask `teacher.shows(Item::Height)`.
+- `comfort.rs` fits the controls to a person: one hand, moved buttons, which way is up. Read controls after it, not before.
+- `tests/beginners.rs` plays people who saw at the stick, freeze, press everything or read nothing, on every device.
+  `guns learn FOLDER 1280x720 pad` keeps a picture of every line.
+
 ## The land
 
 - `assets/world/world.gwp` holds the terrain. Its credits are in `ATTRIBUTION.md` beside it and must

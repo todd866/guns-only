@@ -1,0 +1,123 @@
+# Everything said while somebody learns to fly. Words may be changed here without touching any code.
+#
+#   [moment] who
+#   line
+#
+# Several lines under one moment take turns. At most twelve words or so, and one thing to do in each.
+# Nobody names a key or a button: the game draws it under the line. Nobody says well done.
+# An empty "who" is the narrator.
+#
+# Moments of a skill:
+#   .ask    what is wanted, as somebody would say it
+#   .again  the same, plainer, for a player who has not done it yet
+#   .show   as the jet does it by itself for a moment
+#   .got    what it was called or why it matters, now that they have done it. Leave out where nothing is needed
+#   .later  moving on without it
+
+# ---- Tuesday: the first flight ----
+[tuesday.open]
+On the Tuesday they let me out to see where everything was.
+[tuesday.end] HALO
+That's where everything is.
+
+[lean.ask] HALO
+Morning, Two. Go where I go.
+[lean.again] HALO
+I'm over here. Lean her this way.
+[lean.show] HALO
+Hands off a second. Watch.
+[lean.got] HALO
+Lean her, and she turns. That's most of it.
+[lean.later] HALO
+We'll come back to that.
+
+[letgo.ask] HALO
+Now let go. Of all of it.
+[letgo.got] HALO
+Any time you're lost, do that.
+
+[climb.ask] HALO
+Up a bit.
+[climb.again] HALO
+Higher. I'm up here.
+[climb.show] HALO
+Like this.
+[climb.later] HALO
+Fine. Stay there. It's a nice there.
+
+[height.ask] HALO
+Number on the right is height. {height}, please.
+[height.again] HALO
+Watch the number. Stop at {height}.
+[height.show] HALO
+Watch the number, not me.
+[height.got] HALO
+Right. Leave it there.
+[height.later] HALO
+Close enough. I've had worse from colonels.
+
+[look.ask] HALO
+Look right. That's the good side.
+[look.again] HALO
+Turn your head. She'll fly herself.
+[look.later] HALO
+It'll be there tomorrow.
+
+[power.ask] HALO
+Number on the left is speed. You'll want more.
+[power.again] HALO
+I'm the small one, getting smaller. Push it up.
+[power.show] HALO
+That lever. All the way.
+[power.got] HALO
+Let go and she'll keep what she's got.
+[power.later] HALO
+All right. I'll wait.
+
+[point.ask] HALO
+Little ring is where you're going. Put it on that gap.
+[point.again] HALO
+Not the nose. The ring.
+[point.show] HALO
+Bring the ring to it. Then stop.
+[point.got] HALO
+Whatever that ring's on, you'll hit. So choose.
+[point.later] HALO
+It's a big gap. Just follow me.
+
+# Marsh said this on the ground, before we went.
+[low.before] MARSH
+Something in her pulls you up before you hit. Don't make her use it.
+[low.ask] HALO
+Down here. Bottom number's how far to the ground. {ground}.
+[low.again] HALO
+Lower. It's allowed.
+[low.show] HALO
+Like that. Then hold it.
+[low.later] HALO
+You can see it from there too.
+
+[compass.ask] HALO
+Strip on top is a compass. Home's {heading}.
+[compass.again] HALO
+Turn until the top says {heading}.
+[compass.show] HALO
+Round to {heading}. There.
+[compass.later] HALO
+Just follow me home, then.
+
+[follow.ask] HALO
+Stay with me.
+[follow.again] HALO
+I'm over here.
+[follow.show] HALO
+Here. On me.
+
+# ---- Any time ----
+[half] HALO
+Half that.
+Smaller. She's listening.
+[load] HALO
+That G is how heavy you are. At four, your head weighs a dog.
+[caught] MARSH
+That was her, not you. She leaves it as late as she can.

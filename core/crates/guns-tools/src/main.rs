@@ -6,6 +6,7 @@
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
+//! `guns learn FOLDER [WIDTHxHEIGHT] [DEVICE]` flies the first flight as a learner; see learn.rs.
 //! `guns mission FOLDER [WIDTHxHEIGHT] [device] [skill]` flies a mission as a scripted player; see mission.rs.
 //! `guns metalfx DIRECTORY` checks the scaler on a Mac; see metalfx.rs.
 //! `guns time` says how long the whole picture takes on this machine; see timing.rs.
@@ -18,6 +19,7 @@ mod bake;
 mod fly;
 mod jets;
 mod land;
+mod learn;
 mod metalfx;
 mod mission;
 mod offscreen;
@@ -38,6 +40,7 @@ fn main() {
         #[cfg(feature = "bake")]
         Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
+        Some("learn") => learn::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
         Some("world") => world::run(&args[1..]),
         Some("mission") => mission::run(&args[1..]),

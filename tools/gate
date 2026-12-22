@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Everything that must be true before work is handed in, in one command.
+
+  tools/gate                    cards, words, terms, sources, private details, budgets: seconds, needs only Python
+  tools/gate --full             that, then the core's tests, lints and the scripted demo: many minutes the first time
+  tools/gate --chapter 1        that chapter, played from start to finish by script
+  tools/gate --pictures before  draw the demo's pictures before you change anything ...
+  tools/gate --pictures after   ... and again after, with a page that shows them in pairs
+  tools/gate --words FILE ...   only the words check, on these files
+
+Rules it reads: docs/game/terms.txt (spelling), docs/game/budgets.md (sizes), and private-words.txt in the
+shared git folder if there is one: one word or phrase a line that must never be published. That file is not
+in the repository, because it would publish them. The folder story/ beside it links to the private story, and
+nothing public may repeat eight words of it in a row, except chapters named in story/approved.
+"""
+import argparse, html, re, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CORE = ROOT / "core"
+GAME = ROOT / "docs/game"
+OUT = CORE / "target/gate"
+LONGEST = 112  # bytes that fit in a caption: mission/words.rs
+
+
+def run(*args, cwd=ROOT):
+    return subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, text=True)
+
+
+def tracked(*where):
+    """Files git knows or would add, so that new ones are checked before they are committed."""
+    listing = run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *where).stdout
+    return [p for p in (ROOT / name for name in sorted(set(listing.split("\0"))) if name) if p.is_file()]
+
+
+def name(path):
+    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+
+
+def spoken():
+    return [p for p in tracked("core", "docs/game/examples") if re.fullmatch(r"words.*\.txt", p.name)]
+
+
+# ---- The checks. Each yields what is wrong; a line that starts with "note: " is only advice.
+
+
+def board():
+    r = run(sys.executable, ROOT / "tools/work", "check")
+    if r.returncode:
+        yield from r.stderr.strip().splitlines()
+
+
+def words(files=None):
+    """The two formats in use: lines with conditions (mission/words.rs), and plain lines that take turns."""
+    for path in files or spoken():
+        text = path.read_text()
+        plain = not re.search(r"^[^#\n]*\|", text, re.M)
+        facts, moments, seen, moment = {"once"}, {}, set(), None
+        for listed in re.findall(r"^#   ([a-z][a-z, -]*?)(?:  .*)?$", text, re.M):
+            facts.update(w.strip() for w in listed.split(","))
+        for n, line in enumerate(text.splitlines(), 1):
+            at = f"{name(path)}:{n}"
+            if line.startswith("#") or not line.strip():
+                continue
+            if head := re.fullmatch(r"\[([a-z0-9.-]+)\] +(\S.*)" if not plain else r"\[([a-z0-9.-]+)\](.*)", line):
+                moment = head[1]
+                if moment in moments:
+                    yield f"{at} [{moment}] is there twice"
+                moments[moment] = []
+                continue
+            conditions, bar, said = ("", "|", line) if plain else line.partition("|")
+            said = said.strip()
+            if not bar or moment is None:
+                yield f"{at} is neither '[moment] WHO' nor 'conditions | words'"
+                continue
+            if not said:
+                yield f"{at} says nothing"
+            if len(said.encode()) >= LONGEST:
+                yield f"{at} is {len(said.encode())} long; a caption holds {LONGEST - 1}"
+            needs = conditions.split()
+            for w in needs:
+                if w.removeprefix("!") not in facts:
+                    yield f"{at} uses the fact '{w}', which the top of the file does not explain"
+            if (moment, *sorted(needs), said) in seen:
+                yield f"{at} is there twice"
+            seen.add((moment, *sorted(needs), said))
+            moments[moment].append(needs)
+        for m, lines in moments.items():
+            if [] not in lines:
+                yield f"{'' if m == 'photo' else 'note: '}{name(path)} [{m}] has no line without conditions, so sometimes nobody speaks"
+
+
+def terms():
+    rules = []
+    for line in (GAME / "terms.txt").read_text().splitlines():
+        if line.strip() and not line.startswith("#"):
+            wrong, right = (part.strip() for part in line.split("=>"))
+            rules.append((re.compile(rf"(?<![\w/-]){wrong}(?![\w/-])"), right))
+    # voice.md quotes what not to write.
+    for path in spoken() + [p for p in tracked("docs/game", "work") if p.suffix == ".md" and p.name != "voice.md"]:
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if line.startswith("    ") or re.match(r"(area|needs|skills|files|branch): ", line):
+                continue
+            for wrong, right in rules:
+                if found := wrong.search(re.sub(r"`[^`]*`|\(https?:[^)]*\)", "", line)):
+                    yield f"{name(path)}:{n} says '{found[0]}'; we write '{right}'"
+
+
+def sources():
+    """In the files that hold facts, every point has a link or says that it is ours."""
+    for path in (GAME / "culture.md", GAME / "facts.md"):
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if line.startswith("- ") and "(link wanted)" in line:
+                yield f"note: {name(path)}:{n} wants a link"
+            elif line.startswith("- ") and not re.search(r"\]\(https?://|\((judgement|invented)\)", line):
+                yield f"{name(path)}:{n} has no link, and does not say (judgement) or (invented)"
+
+
+def private():
+    rules = [(re.compile(p), what) for p, what in (
+        (r"/(?:home|Users)/[A-Za-z0-9_]", "a path on somebody's machine"),
+        (r"[\w.+-]+@(?!users\.noreply|\d)[\w-]+\.[a-z]{2,}\b", "an e-mail address"),
+        (r"\b(?:sk-|ghp_|github_pat_|AKIA)[A-Za-z0-9_-]{12,}|BEGIN [A-Z ]*PRIVATE KEY", "a key"),
+        (r"\b(?:10|192\.168|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}(?:\.\d{1,3})?\b", "a private address"))]
+    common = run("git", "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+    listed = Path(common) / "private-words.txt"
+    if listed.exists():
+        for line in listed.read_text().splitlines():
+            if line.strip() and not line.startswith("#"):
+                rules.append((re.compile(rf"(?<!\w){re.escape(line.strip())}(?!\w)", re.I), "something on the private list"))
+    else:
+        yield "note: no private-words.txt in the shared git folder, so only general patterns were looked for"
+    for path in tracked("AGENTS.md", "CLAUDE.md", "README.md", "docs/game", "work", "tools/work", "tools/gate", "core", "apps"):
+        try:
+            text = path.read_text()
+        except UnicodeDecodeError:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            for rule, what in rules:
+                if (found := rule.search(line)) and "noreply" not in found[0]:
+                    yield f"{name(path)}:{n} holds {what}"
+
+
+def runs(text, length=8):
+    """Every run of eight words, however they are punctuated or laid out."""
+    said = re.findall(r"[a-z0-9]+", text.lower().replace("'", "").replace("\u2019", ""))
+    return {" ".join(said[i:i + length]) for i in range(len(said) - length + 1)}
+
+
+def story():
+    """No eight words in a row from the private story, except from chapters named in story/approved."""
+    common = Path(run("git", "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
+    folder = common / "story"
+    pages = [p for p in folder.glob("*.md") if re.match(r"chapter-|outline", p.name)] if folder.is_dir() else []
+    if not pages:
+        yield "note: the private story is not here, so nothing was compared with it"
+        return
+    allowed = (folder / "approved").read_text().split() if (folder / "approved").exists() else []
+    # Lines that were public before a chapter used them are nobody's secret.
+    public = runs((GAME / "lines.md").read_text()) | runs((GAME / "voice.md").read_text())
+    secret = set().union(*(runs(p.read_text()) for p in pages if p.stem not in allowed)) - public
+    for path in tracked("AGENTS.md", "README.md", "docs/game", "work", "core/crates", "apps"):
+        try:
+            text = path.read_text()
+        except UnicodeDecodeError:
+            continue
+        if found := sorted(runs(text) & secret):
+            yield f"{name(path)} has words of the private story: \"{found[0]}\"" + (f" and {len(found) - 1} more runs" if len(found) > 1 else "")
+
+
+def budgets():
+    """Rows of the table in budgets.md: | `path` | 45 MB | why |"""
+    rows = re.findall(r"^\| `([^`]+)` \| ([\d.]+) MB \|", (GAME / "budgets.md").read_text(), re.M)
+    if not rows:
+        yield "docs/game/budgets.md has no sizes"
+    for where, most in rows:
+        size = sum(p.stat().st_size for p in tracked(where)) / 1e6
+        if size > float(most):
+            yield f"{where} is {size:.1f} MB; the budget is {most}"
+        elif size > 0.95 * float(most):
+            yield f"note: {where} is {size:.1f} MB of a budget of {most}"
+
+
+def tests():
+    yield from cargo("test", "--locked", "--workspace", "--profile", "quick")
+
+
+def lints():
+    yield from cargo("clippy", "--locked", "--workspace", "--all-targets", "--", "--deny", "warnings")
+
+
+def cargo(*args):
+    r = run("cargo", *args, cwd=CORE)
+    if r.returncode:
+        yield "\n".join((r.stdout + r.stderr).splitlines()[-40:])
+
+
+def guns(*args):
+    """Run guns-tools, on a software graphics device where there is no real one."""
+    built = run("cargo", "build", "--locked", "--profile", "quick", "-p", "guns-tools", cwd=CORE)
+    if built.returncode:
+        return built
+    wrap = [] if sys.platform == "darwin" else [CORE / "gpu-env"]
+    return run(*wrap, CORE / "target/quick/guns", *args, cwd=CORE)
+
+
+def draw(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("*.png"):
+        old.unlink()
+    r = guns("fly", folder, "960x540")
+    drawn = sorted(folder.glob("*.png"))
+    if r.returncode:
+        yield "\n".join((r.stdout + r.stderr).splitlines()[-20:])
+    elif not drawn:
+        yield "the demo kept no pictures"
+    for p in drawn:
+        if p.stat().st_size < 20_000:
+            yield f"{p.name} is all but empty"
+
+
+def demo():
+    yield from draw(OUT / "demo")
+
+
+def chapter(n):
+    r = guns("play", n, OUT / f"chapter-{n}")
+    said = r.stdout + r.stderr
+    if "usage: guns" in said:
+        yield f"no chapter can be played by script yet: that is the job play-chapter-by-script"
+    elif r.returncode or f"end of chapter {n}" not in said.lower():
+        yield f"chapter {n} did not reach its end:\n" + "\n".join(said.splitlines()[-20:])
+
+
+def pictures(which):
+    yield from draw(OUT / which)
+    before, after = OUT / "before", OUT / "after"
+    if which == "before" or not before.is_dir():
+        return
+    rows = []
+    for p in sorted(after.glob("*.png")):
+        old = before / p.name
+        word = "new" if not old.exists() else "the same" if old.read_bytes() == p.read_bytes() else "changed"
+        print(f"      {p.stem}: {word}")
+        rows.append(f"<h2>{html.escape(p.stem)}: {word}</h2><img src='before/{p.name}'> <img src='after/{p.name}'>")
+    page = OUT / "pictures.html"
+    page.write_text("<!doctype html><title>Before and after</title><style>img{width:49%}</style>" + "\n".join(rows))
+    print(f"      side by side: {page}")
+
+
+QUICK = {"cards": board, "words": words, "terms": terms, "sources": sources, "private": private, "story": story, "budgets": budgets}
+FULL = {"tests": tests, "lints": lints, "demo": demo}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--full", action="store_true")
+    p.add_argument("--chapter", type=int)
+    p.add_argument("--pictures", choices=("before", "after"))
+    p.add_argument("--words", nargs="+", type=lambda s: Path(s).resolve())
+    args = p.parse_args()
+    if args.words:
+        checks = {"words": lambda: words(args.words)}
+    elif args.pictures:
+        checks = {"pictures": lambda: pictures(args.pictures)}
+    elif args.chapter is not None:
+        checks = {f"chapter {args.chapter}": lambda: chapter(args.chapter)}
+    else:
+        checks = QUICK | (FULL if args.full else {})
+    failed = 0
+    for what, check in checks.items():
+        found = list(check())
+        wrong = [f for f in found if not f.startswith("note: ")]
+        print(f"{'FAIL' if wrong else 'ok'}  {what}", flush=True)
+        for line in found:
+            print("      " + line.replace("\n", "\n      "), flush=True)
+        failed += bool(wrong)
+    if not failed and checks.keys() == QUICK.keys():
+        print("\nIf you changed anything in core/ or apps/, run tools/gate --full too.")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

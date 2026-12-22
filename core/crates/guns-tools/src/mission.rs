@@ -57,7 +57,7 @@ pub fn run(args: &[String]) {
     let mut stage = Stage::open(size, quality);
     let assets = Assets::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref()).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
-    let mut app = App::new(Box::new(ground), b"", false);
+    let mut app = App::new(Box::new(ground), b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase", false);
     app.offer_saving();
     stage.clouds(&app.scene().weather);
     let mut player = Player::new(device, skill);

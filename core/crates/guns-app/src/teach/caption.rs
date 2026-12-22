@@ -1,0 +1,427 @@
+//! Draws a line of speech, and under it the control that does what it asks, for whatever the player holds.
+//!
+//! [`speech`] is the one place that decides how a line looks.
+
+use super::{Caption, Line, Move};
+use crate::comfort::{Comfort, Kind, Reach};
+use guns_core::{Device, button, key};
+use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
+
+const WHITE: Ink = [0.92, 0.95, 1.0, 1.0];
+const QUIET: Ink = [0.62, 0.68, 0.78, 1.0];
+const BACK: Ink = [0.004, 0.010, 0.020, 0.86];
+const EDGE: Ink = [0.0, 0.02, 0.03, 0.55];
+/// The control to move. Bright and thick as well as this colour.
+const LIVE: Ink = [1.0, 0.62, 0.10, 1.0];
+
+/// Capitals of this height read from across a room, and on a phone at arm's length.
+/// `wide` is the picture's width, of 1080 high: a phone held upright has more height than it needs.
+pub fn scale(comfort: &Comfort, device: Device, wide: f32) -> f32 {
+    let phone = if device == Device::Touch && wide > 1_100.0 { 1.45 } else { 1.0 };
+    (phone * if comfort.large { 1.3 } else { 1.0f32 }).min(1.7)
+}
+
+const NARROW: f32 = 1_100.0;
+
+/// How everything about a control is drawn: what is held, how it has been arranged, and how big.
+pub struct Hold<'a> {
+    pub device: Device,
+    pub comfort: &'a Comfort,
+    pub scale: f32,
+    /// Seconds, for whatever moves.
+    pub time: f64,
+}
+
+/// Both together, standing on the bottom of the picture between the numbers.
+/// `outside`, the jet itself is there, and the words hang from the top instead, and the control stays under it.
+pub fn draw(o: &mut Overlay, caption: &Caption, hold: &Hold, outside: bool) {
+    // Between the numbers in the corners, or above them where there is no between.
+    let foot = if o.width > NARROW { HEIGHT - 52.0 } else { HEIGHT - 230.0 };
+    let tall = 104.0 * hold.scale.min(1.4);
+    if outside {
+        if let Some(line) = &caption.line {
+            speech(o, line, 196.0 + speech_size(o, line, hold.scale).1, hold.scale);
+        }
+        if let Some(control) = caption.control {
+            draw_control(o, control, hold, [o.width * 0.5, foot - tall * 0.5], tall, caption.urge, caption.showing);
+        }
+        return;
+    }
+    let above = match caption.control {
+        Some(control) => {
+            draw_control(o, control, hold, [o.width * 0.5, foot - tall * 0.5], tall, caption.urge, caption.showing);
+            foot - tall - 18.0
+        }
+        None => foot,
+    };
+    if let Some(line) = &caption.line {
+        speech(o, line, above, hold.scale);
+    }
+}
+
+/// What a line needs: its rows, and how wide and tall the box is.
+fn speech_size(o: &Overlay, line: &Line, scale: f32) -> ([f32; 2], f32, Vec<String>) {
+    let (size, name, gap) = (27.0 * scale, 20.0 * scale, 20.0 * scale);
+    let wide = if o.width > NARROW { (o.width - 480.0).min(1_150.0) } else { o.width - 40.0 };
+    let rows = wrap(&line.text, size, wide - 2.0 * gap);
+    let across = rows.iter().map(|r| Overlay::text_width(r, size)).fold(0.0, f32::max).max(Overlay::text_width(line.who, name)) + 2.0 * gap;
+    let head = if line.who.is_empty() { 0.0 } else { name + gap * 0.7 };
+    let step = size * 1.55;
+    ([across, head], head + step * rows.len() as f32 - (step - size) + 2.0 * gap, rows)
+}
+
+/// A line of speech with its lower edge at `foot`.
+pub fn speech(o: &mut Overlay, line: &Line, foot: f32, scale: f32) {
+    let (size, name, gap) = (27.0 * scale, 20.0 * scale, 20.0 * scale);
+    let ([across, head], tall, rows) = speech_size(o, line, scale);
+    let (left, top) = (o.width * 0.5 - across * 0.5, foot - tall);
+    // The narrator is on a plain strip; people have rounded balloons.
+    o.panel([left, top], [across, tall], if line.who.is_empty() { 0.0 } else { 14.0 * scale }, BACK);
+    if !line.who.is_empty() {
+        o.text(line.who, [left + gap, top + gap + name], Align::Left, name, QUIET);
+    }
+    for (i, row) in rows.iter().enumerate() {
+        o.text(row, [left + gap, top + gap + head + size + i as f32 * size * 1.55], Align::Left, size, WHITE);
+    }
+}
+
+fn wrap(text: &str, size: f32, wide: f32) -> Vec<String> {
+    let mut rows = vec![String::new()];
+    for word in text.split(' ') {
+        let row = rows.last_mut().expect("there is always one");
+        let longer = if row.is_empty() { word.to_string() } else { format!("{row} {word}") };
+        if row.is_empty() || Overlay::text_width(&longer, size) <= wide {
+            *row = longer;
+        } else {
+            rows.push(word.to_string());
+        }
+    }
+    rows
+}
+
+/// What the movement does, in a word or two.
+fn effect(control: Move) -> &'static str {
+    match control {
+        Move::Fly([x, y]) => match (y > 0.3, y < -0.3, x < -0.3, x > 0.3) {
+            (true, _, true, _) => "CLIMB, LEFT",
+            (true, _, _, true) => "CLIMB, RIGHT",
+            (true, ..) => "CLIMB",
+            (_, true, true, _) => "DOWN, LEFT",
+            (_, true, _, true) => "DOWN, RIGHT",
+            (_, true, ..) => "DOWN",
+            _ if x < 0.0 => "LEFT",
+            _ => "RIGHT",
+        },
+        Move::Power(p) if p < 0.0 => "SLOWER",
+        Move::Power(_) => "FASTER",
+        Move::Look(_) => "LOOK",
+        Move::LetGo => "LET GO",
+    }
+}
+
+fn draw_control(o: &mut Overlay, control: Move, hold: &Hold, middle: [f32; 2], tall: f32, urge: f32, showing: bool) {
+    let words = if showing { "WATCH" } else { effect(control) };
+    let size = 24.0 * hold.scale.min(1.4);
+    let picture = picture_width(control, hold, tall);
+    let gap = 24.0;
+    let across = picture + gap + Overlay::text_width(words, size) + 56.0;
+    let left = middle[0] - across * 0.5;
+    // Asking harder: a frame that breathes, so that it does not hang on a colour.
+    let breath = guns_core::math::sin(hold.time * 5.0) as f32 * 0.5 + 0.5;
+    if urge > 0.0 {
+        let out = 3.0 + 9.0 * breath * urge;
+        frame(o, [left - out, middle[1] - tall * 0.5 - out], [across + 2.0 * out, tall + 2.0 * out], 3.0, [LIVE[0], LIVE[1], LIVE[2], urge]);
+    }
+    o.panel([left, middle[1] - tall * 0.5], [across, tall], 14.0, BACK);
+    let at = [left + 28.0 + picture * 0.5, middle[1]];
+    draw_hands(o, control, hold, at, tall);
+    o.text(words, [left + 28.0 + picture + gap, middle[1] + size * 0.5], Align::Left, size, WHITE);
+}
+
+fn picture_width(control: Move, hold: &Hold, tall: f32) -> f32 {
+    match (hold.device, control) {
+        (Device::Pad, Move::Power(_)) => tall * 0.8,
+        // The name of the stick is written under it.
+        (Device::Pad, _) => Overlay::text_width("RIGHT STICK", tall * 0.17),
+        (Device::Remote, _) => tall * 0.74,
+        (Device::Touch, Move::Power(_)) => tall * 0.74,
+        (Device::Touch, _) => tall * 1.1,
+        (_, Move::Power(_)) => tall * 0.55,
+        _ => tall * 1.3,
+    }
+}
+
+/// 0..1 and back, resting at both ends: a thumb that shows the way again and again.
+fn sway(time: f64) -> f32 {
+    let t = (time / 1.6).fract() as f32;
+    ((t * 1.6).min(1.0) * std::f32::consts::PI * 0.5).sin() * if t > 0.85 { (1.0 - t) / 0.15 } else { 1.0 }
+}
+
+fn draw_hands(o: &mut Overlay, control: Move, hold: &Hold, at: [f32; 2], tall: f32) {
+    match hold.device {
+        Device::Pad => pad(o, control, hold, at, tall),
+        Device::Remote => remote(o, control, hold, at, tall),
+        Device::Touch => finger(o, control, hold, at, tall),
+        Device::Keyboard | Device::None => keys(o, control, hold, at, tall),
+    }
+}
+
+/// Up is climb on glass. On a stick or keys it is back, unless the player has asked for the other.
+fn stick_way([x, y]: [f32; 2], hold: &Hold) -> [f32; 2] {
+    [x, if hold.comfort.up { -y } else { y }]
+}
+
+fn pad(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) {
+    let letters = tall * 0.17;
+    let stick = |o: &mut Overlay, name: &str, way: [f32; 2]| {
+        let (r, s) = (tall * 0.32, sway(hold.time));
+        let middle = [x, y - tall * 0.08];
+        o.ring(middle, r, 2.5, QUIET);
+        // Up the screen is up the stick, away from the player.
+        let to = [middle[0] + way[0] * r * 0.62 * s, middle[1] + way[1] * r * 0.62 * s];
+        o.line(middle, to, 5.0, LIVE);
+        knob(o, to, r * 0.42, LIVE);
+        o.text(name, [x, y + tall * 0.42], Align::Middle, letters, QUIET);
+    };
+    let right = hold.comfort.reach == Reach::Right;
+    let (fly, look) = if right { ("RIGHT STICK", "CLICK R3") } else { ("LEFT STICK", "RIGHT STICK") };
+    let look = if hold.comfort.reach == Reach::Left { "CLICK L3" } else { look };
+    match control {
+        // Climbing is pulling back, so the drawing's down is the right way.
+        Move::Fly(way) => stick(o, fly, stick_way(way, hold)),
+        Move::Look(side) => stick(o, look, [side, 0.0]),
+        Move::LetGo => {
+            o.ring([x, y - tall * 0.08], tall * 0.32, 2.5, QUIET);
+            knob(o, [x, y - tall * 0.08], tall * 0.13, QUIET);
+            o.text(fly, [x, y + tall * 0.42], Align::Middle, letters, QUIET);
+        }
+        Move::Power(p) => {
+            let name = match (hold.comfort.reach, p > 0.0) {
+                (Reach::Both, true) => "RT",
+                (Reach::Both, false) | (Reach::Left, false) => "LT",
+                (Reach::Left, true) => "LB",
+                (Reach::Right, true) => "RB",
+                (Reach::Right, false) => "RT",
+            };
+            key_cap(o, [x, y], [tall * 0.72, tall * 0.62], name, true, sway(hold.time));
+        }
+    }
+}
+
+fn remote(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) {
+    let r = tall * 0.42;
+    o.ring([x, y], r, 2.5, QUIET);
+    o.ring([x, y], r * 0.56, 1.6, QUIET);
+    let s = sway(hold.time);
+    match control {
+        Move::Fly(way) => {
+            let to = [x + way[0] * r * 0.75 * s, y - way[1] * r * 0.75 * s];
+            o.line([x, y], to, 5.0, LIVE);
+            knob(o, to, r * 0.3, LIVE);
+        }
+        Move::Power(p) => {
+            // A click on the ring, above or below the middle.
+            let side = if p > 0.0 { -1.0 } else { 1.0 };
+            let tip = [x, y + side * r * 0.78];
+            knob(o, tip, r * (0.16 + 0.12 * s), LIVE);
+        }
+        Move::LetGo => {}
+        Move::Look(_) => knob(o, [x, y], r * (0.2 + 0.15 * s), LIVE),
+    }
+}
+
+fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) {
+    let s = sway(hold.time);
+    if let Move::Power(p) = control {
+        return key_cap(o, [x, y], [tall * 0.62; 2], if p > 0.0 { "+" } else { "-" }, true, s);
+    }
+    frame(o, [x - tall * 0.52, y - tall * 0.34], [tall * 1.04, tall * 0.68], 2.5, QUIET);
+    let slide = |o: &mut Overlay, from: [f32; 2], way: [f32; 2]| {
+        let to = [from[0] + way[0] * tall * 0.24 * s, from[1] - way[1] * tall * 0.2 * s];
+        o.line(from, to, 5.0, LIVE);
+        knob(o, to, tall * 0.1, LIVE);
+    };
+    match control {
+        Move::Fly(way) => slide(o, [x, y], way),
+        Move::Look(side) => {
+            // A second finger, while the first may stay.
+            knob(o, [x - tall * 0.28, y], tall * 0.08, QUIET);
+            slide(o, [x + tall * 0.06, y], [side, 0.0]);
+        }
+        _ => {}
+    }
+}
+
+/// What is printed on a key.
+fn printed(bit: u8) -> &'static str {
+    const NAMES: [&str; 21] =
+        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC"];
+    NAMES.get(bit as usize).copied().unwrap_or("")
+}
+
+/// Which key does this now, in whichever arrangement.
+fn key_for(want: u32, hold: &Hold) -> u8 {
+    let c = hold.comfort;
+    let arranged = match c.reach {
+        Reach::Both => want,
+        Reach::Left => match want {
+            key::UP => key::W,
+            key::DOWN => key::S,
+            key::LEFT => key::A,
+            key::RIGHT => key::D,
+            key::W => key::T,
+            key::S => key::G,
+            other => other,
+        },
+        Reach::Right => match want {
+            key::W => key::P,
+            key::S => key::L,
+            other => other,
+        },
+    };
+    c.place(Kind::Key, arranged.trailing_zeros() as u8)
+}
+
+fn keys(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) {
+    let s = sway(hold.time);
+    // Four keys as they lie on a keyboard.
+    let four = |o: &mut Overlay, names: [u8; 4], live: [bool; 4]| {
+        let (w, h) = (tall * 0.38, tall * 0.38);
+        let (dx, dy) = (w + 6.0, h * 0.5 + 3.0);
+        let spots = [[x, y - dy], [x, y + dy], [x - dx, y + dy], [x + dx, y + dy]];
+        for i in 0..4 {
+            cap(o, spots[i], [w, h], names[i], live[i], s);
+        }
+    };
+    let all = |set: [u32; 4]| set.map(|k| key_for(k, hold));
+    let arrows = [key::UP, key::DOWN, key::LEFT, key::RIGHT];
+    match control {
+        Move::Fly(way) => {
+            let [right, up] = stick_way(way, hold);
+            // Climbing is the key nearest the player: back.
+            four(o, all(arrows), [up < -0.3, up > 0.3, right < -0.3, right > 0.3]);
+        }
+        Move::LetGo => four(o, all(arrows), [false; 4]),
+        Move::Look(side) => match hold.comfort.reach {
+            Reach::Both => four(o, all([key::I, key::K, key::J, key::L]), [false, false, side < 0.0, side > 0.0]),
+            _ => {
+                let held = if hold.comfort.reach == Reach::Left { key::SPACE } else { key::ENTER };
+                cap(o, [x - tall * 0.2, y], [tall * 0.8, tall * 0.38], key_for(held, hold), true, 1.0);
+                cap(o, [x + tall * 0.45, y], [tall * 0.38; 2], key_for(if side > 0.0 { key::RIGHT } else { key::LEFT }, hold), true, s);
+            }
+        },
+        Move::Power(p) => cap(o, [x, y], [tall * 0.52; 2], key_for(if p > 0.0 { key::W } else { key::S }, hold), true, s),
+    }
+}
+
+/// A key by its bit: arrows are drawn as arrows.
+fn cap(o: &mut Overlay, at: [f32; 2], size: [f32; 2], bit: u8, live: bool, down: f32) {
+    let arrow = match 1u32 << bit {
+        key::UP => Some([0.0, -1.0]),
+        key::DOWN => Some([0.0, 1.0]),
+        key::LEFT => Some([-1.0, 0.0]),
+        key::RIGHT => Some([1.0, 0.0]),
+        _ => None,
+    };
+    key_cap(o, at, size, if arrow.is_some() { "" } else { printed(bit) }, live, down);
+    if let Some([dx, dy]) = arrow {
+        let (ink, r) = (if live { LIVE } else { QUIET }, size[1] * 0.2);
+        let tip = [at[0] + dx * r, at[1] + dy * r];
+        o.line([at[0] - dx * r, at[1] - dy * r], tip, 3.0, ink);
+        for side in [1.0, -1.0] {
+            o.line(tip, [tip[0] - dx * r * 0.8 + dy * r * 0.8 * side, tip[1] - dy * r * 0.8 + dx * r * 0.8 * side], 3.0, ink);
+        }
+    }
+}
+
+/// A key or trigger with its name on. The one to use is outlined thickly, and goes down.
+fn key_cap(o: &mut Overlay, [x, y]: [f32; 2], [w, h]: [f32; 2], name: &str, live: bool, down: f32) {
+    let ink = if live { LIVE } else { QUIET };
+    let inset = if live { 3.0 * down } else { 0.0 };
+    if live {
+        o.panel([x - w * 0.5 + inset, y - h * 0.5 + inset], [w - 2.0 * inset, h - 2.0 * inset], 6.0, [LIVE[0], LIVE[1], LIVE[2], 0.08 + 0.25 * down]);
+    }
+    frame(o, [x - w * 0.5 + inset, y - h * 0.5 + inset], [w - 2.0 * inset, h - 2.0 * inset], if live { 4.0 } else { 2.0 }, ink);
+    if !name.is_empty() {
+        let size = (h * 0.42).min(w * 0.8 / Overlay::text_width(name, 1.0));
+        o.text(name, [x, y + size * 0.5], Align::Middle, size, ink);
+    }
+}
+
+fn knob(o: &mut Overlay, [x, y]: [f32; 2], r: f32, ink: Ink) {
+    o.panel([x - r, y - r], [2.0 * r, 2.0 * r], r, ink);
+}
+
+pub fn frame(o: &mut Overlay, [x, y]: [f32; 2], [w, h]: [f32; 2], line: f32, ink: Ink) {
+    let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+    (0..4).for_each(|i| o.line(corners[i], corners[(i + 1) % 4], line, ink));
+}
+
+/// A box that closes in on something the first time it is pointed at. `age` is 0..1.
+pub fn point_out(o: &mut Overlay, [x0, y0, x1, y1]: [f32; 4], age: f32) {
+    let out = 12.0 + 60.0 * (1.0 - age * 6.0).max(0.0);
+    let ink = [LIVE[0], LIVE[1], LIVE[2], (1.0 - age).min(0.25) * 4.0];
+    let from = o.mark();
+    frame(o, [x0 - out, y0 - out], [x1 - x0 + 2.0 * out, y1 - y0 + 2.0 * out], 3.5, ink);
+    o.shade_since(from, [EDGE[0], EDGE[1], EDGE[2], EDGE[3] * ink[3]]);
+}
+
+/// The button that says it again, for the card and the menu.
+pub fn again_button(device: Device) -> &'static str {
+    match device {
+        Device::Pad => "B",
+        Device::Remote => "CLICK THE MIDDLE",
+        Device::Touch => "TAP THE WORDS",
+        _ => "H",
+    }
+}
+
+/// How to leave the first flight, or to change anything.
+pub fn way_out(device: Device) -> &'static str {
+    match device {
+        Device::Pad => "FLOWN BEFORE? PRESS MENU",
+        Device::Remote => "FLOWN BEFORE? PRESS BACK",
+        Device::Touch => "FLOWN BEFORE? TAP FOR THE MENU",
+        _ => "FLOWN BEFORE? PRESS ESC",
+    }
+}
+
+/// Whether the player has just asked to hear it again.
+pub fn asks_again(input: &guns_core::DeviceInput) -> bool {
+    let press = |b: u32| input.pressed & b != 0;
+    match Device::from_u32(input.device) {
+        Device::Remote => press(button::CLICK),
+        Device::Pad | Device::Touch => press(button::B),
+        _ => input.keys_pressed & key::H != 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every control, on every device, in every arrangement and size: inside the picture, and never on top
+    /// of the numbers in the corners.
+    #[test]
+    fn captions_fit_between_the_numbers() {
+        let line = Line { who: "HALO", text: "Something in her pulls you up before you hit. Don't make her use it.".into() };
+        for display in [(1920, 1080), (2560, 1664), (1280, 960), (740, 360), (390, 844)] {
+            for device in [Device::Pad, Device::Remote, Device::Keyboard, Device::Touch] {
+                for reach in [Reach::Both, Reach::Left, Reach::Right] {
+                    for large in [false, true] {
+                        let comfort = Comfort { large, reach, ..Default::default() };
+                        for control in [Move::Fly([1.0, 0.0]), Move::Fly([0.0, -1.0]), Move::Power(1.0), Move::Look(1.0), Move::LetGo] {
+                            let mut o = Overlay::new(display);
+                            let hold = Hold { device, comfort: &comfort, scale: scale(&comfort, device, o.width), time: 1.2 };
+                            draw(&mut o, &Caption { line: Some(line.clone()), control: Some(control), urge: 1.0, showing: false }, &hold, false);
+                            let [l, t, r, b] = o.bounds();
+                            let k = display.1 as f32 / HEIGHT;
+                            let room = if o.width > NARROW { 210.0 * k } else { 0.0 };
+                            assert!(l > room && r < display.0 as f32 - room && t > if o.width > NARROW { 0.35 } else { 0.2 } * display.1 as f32 && b < display.1 as f32, "{display:?} {device:?} {large} {control:?} {:?}", o.bounds());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
