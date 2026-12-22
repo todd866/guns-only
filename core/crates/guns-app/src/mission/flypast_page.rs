@@ -1,0 +1,107 @@
+//! What a flypast puts on the screen: the same watch and time to go as a push, the speed that is asked for, and
+//! the song as a ribbon with two jets on it.
+
+use crate::hud::{AMBER, EDGE, GREEN, QUIET, SAFE, WHITE};
+use crate::mission::flypast::{CLOSE, Flypast, Over, singing};
+use crate::mission::page::{DOT, View, bearing, faded, medal, row};
+use crate::mission::push_page::watch;
+use guns_core::V3;
+use guns_core::units::{NM, to_kt};
+use guns_render::overlay::{Align, HEIGHT, Overlay};
+
+/// Room that the ribbon takes at the foot of the picture.
+pub(super) const RIBBON: f32 = 96.0;
+/// Metres from the fair at which two tents are two tents.
+const TWO: f64 = 5_500.0;
+
+pub(super) fn flying(o: &mut Overlay, v: &View, f: &Flypast) {
+    ribbon(o, v, f);
+    if f.over.is_some() {
+        return;
+    }
+    watch(o, f.clock());
+    let away = (f.fair() - v.jet.pos).flat().length();
+    if away > TWO {
+        bearing(o, v, f.fair() + V3::UP * 30.0, &format!("{} {:.0} NM", f.show.name, (away / NM).max(1.0)));
+    }
+    let from = o.mark();
+    let x = o.width * 0.5;
+    let (now, asked) = (to_kt(v.jet.cas), f.asked());
+    let right = (now - asked).abs() < 6.0;
+    o.text("YOUR SPEED", [x - 118.0, 120.0], Align::Middle, 17.0, QUIET);
+    o.text(&format!("{now:.0}"), [x - 118.0, 172.0], Align::Middle, 44.0, if right { GREEN } else { WHITE });
+    o.text("ASKED FOR", [x + 118.0, 120.0], Align::Middle, 17.0, QUIET);
+    o.text(&format!("{asked:.0}"), [x + 118.0, 172.0], Align::Middle, 44.0, DOT);
+    let there = f.at_this_speed(v.jet).round();
+    let right = o.width - SAFE;
+    o.text("AT THIS SPEED", [right, 120.0], Align::Right, 17.0, QUIET);
+    o.text(&format!("{:.0}:{:02.0}", (there / 60.0).floor(), there % 60.0), [right, 172.0], Align::Right, 44.0, WHITE);
+    o.shade_since(from, EDGE);
+}
+
+/// The song from its first note to its last, how much of it is sung, and where in it the jets arrive.
+fn ribbon(o: &mut Overlay, v: &View, f: &Flypast) {
+    let from = o.mark();
+    let (left, y) = (SAFE, HEIGHT - 34.0);
+    // The last note is short of the edge, because it is possible to miss it.
+    let long = (o.width - 2.0 * SAFE) * 0.90;
+    let at = |t: f64| left + long * t as f32;
+    let sung = f.sung().min(1.06);
+    o.line([left, y], [at(1.0), y], 3.0, faded(WHITE, 0.45));
+    o.line([left, y], [at(sung), y], 8.0, DOT);
+    o.line([at(1.0), y - 15.0], [at(1.0), y + 12.0], 4.0, WHITE);
+    if f.over.is_none() {
+        let there = f.arrives(v.jet).clamp(0.0, 1.09);
+        let x = at(there);
+        let ink = if (there - 1.0).abs() < 0.02 { GREEN } else { AMBER };
+        // Two of them, as seen from below.
+        for (dx, dy) in [(0.0, 0.0), (-17.0, 9.0)] {
+            for side in [-1.0, 1.0] {
+                o.line([x + dx + 9.0, y - 26.0 + dy], [x + dx - 8.0, y - 26.0 + dy + 8.0 * side], 3.4, ink);
+            }
+        }
+    }
+    let (words, done) = singing(f.song());
+    let size = 24.0;
+    let wide = Overlay::text_width(words, size);
+    let begin = (at(sung) - wide * done as f32).clamp(left, at(1.0) - wide - 50.0);
+    let cut = (words.len() as f64 * done).round() as usize;
+    let cut = (cut..=words.len()).find(|i| words.is_char_boundary(*i)).unwrap_or(words.len());
+    o.text(&words[..cut], [begin, y - 24.0 - if f.over.is_none() { 22.0 } else { 0.0 }], Align::Left, size, DOT);
+    let gone = Overlay::text_width(&words[..cut], size);
+    o.text(&words[cut..], [begin + gone, y - 24.0 - if f.over.is_none() { 22.0 } else { 0.0 }], Align::Left, size, faded(WHITE, 0.7));
+    o.shade_since(from, EDGE);
+}
+
+/// How it went, over the people it went over.
+pub(super) fn results(o: &mut Overlay, v: &View, f: &Flypast) {
+    let r = &v.run.record;
+    let solid = (v.run.age as f32 / 0.6).clamp(0.0, 1.0);
+    let from = o.mark();
+    let late = r.late.unwrap_or(0.0);
+    let by = late.abs().round().max(1.0);
+    let when = if late.abs() < CLOSE {
+        "ON THE LAST NOTE".to_string()
+    } else {
+        format!("{by:.0} SECOND{} {}", if by > 1.0 { "S" } else { "" }, if late > 0.0 { "LATE" } else { "EARLY" })
+    };
+    let words = match f.over.map(|(over, ..)| over) {
+        Some(Over::Right) => format!("THE RIGHT TENT, {when}"),
+        Some(Over::Wrong) if late.abs() < CLOSE => "THE OTHER TENT, TO THE SECOND".into(),
+        Some(Over::Wrong) => format!("THE OTHER TENT, {when}"),
+        _ => "NEITHER TENT".into(),
+    };
+    o.text(v.run.mission.title, [SAFE, 128.0], Align::Left, 52.0, faded(WHITE, solid));
+    o.text(&words, [SAFE, 184.0], Align::Left, 26.0, faded(WHITE, solid));
+    let (name, ink) = medal(r.medal);
+    o.text(name, [SAFE, 230.0], Align::Left, 26.0, faded(ink, solid));
+    if r.notes.contains(&"letter") {
+        o.text("AND A LETTER ABOUT THE HEIGHT", [SAFE, 272.0], Align::Left, 20.0, faded(DOT, solid));
+    }
+    o.shade_since(from, EDGE);
+    if solid >= 1.0 {
+        let from = o.mark();
+        row(o, v, SAFE + 18.0, HEIGHT - 60.0);
+        o.shade_since(from, EDGE);
+    }
+}

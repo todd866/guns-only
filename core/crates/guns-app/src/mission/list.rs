@@ -1,12 +1,12 @@
 //! The missions, as data. A new one is an entry here and some words in words.txt; places, runways and
 //! aircraft belong to the mission and never to the code that flies it.
 
-use crate::when::{AUGUST_14, Conditions, When, weather_over, Sky};
+use crate::when::{SEPTEMBER_4, AUGUST_14, Conditions, When, weather_over, Sky};
 use crate::wing::join;
 use guns_core::JetKind;
 use guns_core::units::FT;
 use guns_render::guns_world::{Map, maps};
-use guns_render::guns_life::{Ask as Lively, Temper};
+use guns_render::guns_life::{Ask as Lively, Shape, Temper};
 use guns_render::land::Visitor;
 
 /// What flies it. Others come with their own flight models.
@@ -125,12 +125,58 @@ pub struct Rendezvous {
     pub others: &'static [Group],
 }
 
+/// She changes her mind: so many seconds after she began, when the last note will now come, and the moment in
+/// words.txt at which somebody says so.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Change {
+    pub at: f64,
+    pub ends: f64,
+    pub says: &'static str,
+}
+
+/// One way she may sing it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Take {
+    /// Where in the recording she waits between two breaths, and for how long, seconds.
+    pub waits: &'static [(f64, f64)],
+    /// The first is only what everybody expects.
+    pub changes: &'static [Change],
+}
+
+/// Over a tent on the last note of a song.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Show {
+    /// What the place is called on the glass.
+    pub name: &'static str,
+    /// The tent with the little flag, which is the right one, and the other.
+    pub tents: [Place; 2],
+    /// When she begins, in seconds after midnight.
+    pub begins: f64,
+    pub takes: &'static [Take],
+}
+
+/// Going round and round with somebody on the wing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hold {
+    pub name: &'static str,
+    pub over: Place,
+    /// How far from there is too far, metres.
+    pub reach: f64,
+    /// Seconds after midnight, and how long.
+    pub begins: f64,
+    pub lasts: f64,
+    /// What is said, when, by its moment in words.txt.
+    pub says: &'static [(f64, &'static str)],
+}
+
 /// What there is to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Task {
     Photographs(Spotter),
     Push(Rendezvous),
     Low(LowRoute),
+    Flypast(Show),
+    Lead(Hold),
 }
 
 impl Task {
@@ -138,7 +184,7 @@ impl Task {
         match self {
             Task::Photographs(s) => Some(s),
             Task::Low(l) => Some(&l.spotter),
-            Task::Push(_) => None,
+            _ => None,
         }
     }
     pub fn meeting(&self) -> Option<&Rendezvous> {
@@ -397,8 +443,77 @@ const SNOW: Mission = Mission {
     ..TOPSIDE
 };
 
+/// The fair, on the open ground at the south-west edge of the town. A quarter of a mile apart, and from the river
+/// side by side.
+const LITTLE_FLAG: Place = [1_830.0, 29_960.0];
+const GREAT_FLAG: Place = [1_985.0, 30_345.0];
+/// The way they come from the river, radians.
+const IN: f64 = 5.246;
+
+const fn stands(name: &'static str, east: f64, north: f64, heading: f64) -> Visitor {
+    Visitor { name, at: [east, north], heading, room: 14.0 }
+}
+
+static FAIR: [Visitor; 40] = [
+    Visitor { name: "tent little flag", at: LITTLE_FLAG, heading: IN + 1.571, room: 40.0 },
+    Visitor { name: "tent great flag", at: GREAT_FLAG, heading: IN + 1.571, room: 40.0 },
+    Visitor { name: "big wheel", at: [1_868.0, 30_160.0], heading: IN, room: 24.0 },
+    stands("grandstand", 1_800.0, 29_925.0, IN - 0.5),
+    stands("grandstand", 1_800.0, 30_010.0, IN - 2.6),
+    stands("red stall", 1_876.0, 29_992.0, 2.1),
+    stands("yellow stall", 1_884.0, 30_004.0, 2.1),
+    stands("blue stall", 1_891.0, 30_017.0, 2.1),
+    stands("red stall", 1_898.0, 30_030.0, 2.1),
+    stands("yellow stall", 1_905.0, 30_043.0, 2.1),
+    stands("red stall", 1_911.0, 30_056.0, 2.1),
+    stands("blue stall", 1_917.0, 30_069.0, 2.1),
+    stands("yellow stall", 1_922.0, 30_083.0, 2.1),
+    stands("red stall", 1_927.0, 30_097.0, 2.1),
+    stands("blue stall", 1_931.0, 30_111.0, 2.1),
+    stands("red stall", 1_935.0, 30_126.0, 2.1),
+    stands("yellow stall", 1_938.0, 30_141.0, 2.1),
+    stands("blue stall", 1_941.0, 30_156.0, 2.1),
+    stands("red stall", 1_944.0, 30_171.0, 2.1),
+    stands("yellow stall", 1_946.0, 30_186.0, 2.1),
+    stands("blue stall", 1_850.0, 30_005.0, 5.2),
+    stands("red stall", 1_856.0, 30_020.0, 5.2),
+    stands("yellow stall", 1_862.0, 30_035.0, 5.2),
+    stands("red stall", 1_868.0, 30_050.0, 5.2),
+    stands("blue stall", 1_874.0, 30_066.0, 5.2),
+    stands("yellow stall", 1_879.0, 30_082.0, 5.2),
+    stands("red stall", 1_884.0, 30_098.0, 5.2),
+    stands("blue stall", 1_889.0, 30_114.0, 5.2),
+    stands("red stall", 1_930.0, 30_310.0, 0.6),
+    stands("yellow stall", 1_920.0, 30_324.0, 0.6),
+    stands("blue stall", 1_911.0, 30_338.0, 0.6),
+    stands("red stall", 1_903.0, 30_352.0, 0.6),
+    stands("barn_long", 1_770.0, 30_400.0, 0.4),
+    stands("hay_bale", 1_900.0, 29_900.0, 0.3),
+    stands("hay_bale", 1_903.0, 29_901.5, 0.9),
+    stands("hay_bale", 1_906.0, 29_899.0, 1.7),
+    stands("hay_bale", 2_050.0, 30_300.0, 0.3),
+    stands("hay_bale", 2_053.0, 30_302.0, 1.1),
+    clearing(1_920.0, 29_905.0, 45.0),
+    clearing(2_075.0, 30_290.0, 45.0),
+];
+
+fn everybody_at_the_fair() -> Vec<Lively> {
+    vec![
+        // In front of the singer, and between everything else.
+        Lively::Crowd { count: 260, at: [1_872.0, 29_935.0], half: [46.0, 17.0], facing: IN },
+        Lively::Crowd { count: 90, at: [2_030.0, 30_318.0], half: [34.0, 13.0], facing: IN },
+        Lively::Crowd { count: 130, at: [1_888.0, 30_070.0], half: [9.0, 85.0], facing: 0.4 },
+        Lively::Crowd { count: 60, at: [1_885.0, 30_235.0], half: [40.0, 40.0], facing: 3.0 },
+        Lively::Audience { cars: 34, at: [1_748.0, 30_060.0], facing: 1.6 },
+        Lively::Audience { cars: 30, at: [1_730.0, 30_190.0], facing: 1.6 },
+        Lively::Animals { shape: Shape::Sheep, count: 9, at: [1_800.0, 30_330.0], spread: 12.0 },
+        Lively::Animals { shape: Shape::Horse, count: 5, at: [1_760.0, 30_330.0], spread: 14.0 },
+        Lively::Bonfire { at: [1_960.0, 30_215.0] },
+    ]
+}
+
 /// In the order they are offered.
-pub static MISSIONS: [Mission; 6] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
+pub static MISSIONS: [Mission; 8] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     id: "push",
     title: "THE PUSH",
     craft: Craft::Raptor,
@@ -456,6 +571,88 @@ pub static MISSIONS: [Mission; 6] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     company: &RAKED,
     after: &BLOWN,
     life: river,
+}, Mission {
+    id: "hold",
+    title: "WAIT FOR THE SINGER",
+    craft: Craft::Raptor,
+    map: &maps::ALASKA,
+    when: Some((SEPTEMBER_4, 17.85)),
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
+    start: Start { at: [22_500.0, 17_600.0], height: 940.0, heading: 300.0, knots: 300.0, damp: 0.4 },
+    task: Task::Lead(Hold {
+        name: "THE HOLD",
+        over: [20_300.0, 19_200.0],
+        reach: 8_000.0,
+        begins: 17.0 * 3_600.0 + 51.0 * 60.0,
+        lasts: 142.0,
+        says: &[
+            (3.0, "hold.how"),
+            (44.0, "hold.fair"),
+            (58.0, "hold.fair-again"),
+            (68.0, "hold.page"),
+            (80.0, "hold.found"),
+            (90.0, "hold.who"),
+            (96.0, "hold.day-off"),
+            (118.0, "hold.ready"),
+        ],
+    }),
+    medals: [[35.0, 60.0, 82.0, 96.0]; 2],
+    company: &[],
+    after: &[],
+    life: nobody,
+}, Mission {
+    id: "flypast",
+    title: "SIX SECONDS",
+    craft: Craft::Raptor,
+    map: &maps::ALASKA,
+    when: Some((SEPTEMBER_4, 18.0)),
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
+    start: Start { at: [20_300.0, 19_200.0], height: 345.0, heading: 322.0, knots: 350.0, damp: 0.7 },
+    task: Task::Flypast(Show {
+        name: "THE FAIR",
+        tents: [LITTLE_FLAG, GREAT_FLAG],
+        begins: 17.0 * 3_600.0 + 58.0 * 60.0 + 10.0,
+        // The last note begins 100.1 seconds into the recording, and all the waiting later.
+        takes: &[
+            Take {
+                waits: &[(2.55, 2.5), (24.4, 0.6), (49.35, 10.0), (93.85, 5.0)],
+                changes: &[
+                    Change { at: 0.0, ends: 121.0, says: "" },
+                    Change { at: 29.0, ends: 114.0, says: "fly.quick" },
+                    Change { at: 56.0, ends: 119.0, says: "fly.slow" },
+                    Change { at: 104.0, ends: 120.6, says: "fly.hold" },
+                ],
+            },
+            Take {
+                waits: &[(2.55, 3.0), (24.4, 3.5), (49.35, 2.0), (93.85, 4.0)],
+                changes: &[
+                    Change { at: 0.0, ends: 121.0, says: "" },
+                    Change { at: 29.5, ends: 124.0, says: "fly.slow" },
+                    Change { at: 58.0, ends: 114.0, says: "fly.quick" },
+                    Change { at: 97.0, ends: 115.0, says: "fly.hold" },
+                ],
+            },
+            Take {
+                waits: &[(2.55, 3.0), (24.4, 6.0), (49.35, 1.5), (73.05, 6.0), (93.85, 5.0)],
+                changes: &[
+                    Change { at: 0.0, ends: 121.0, says: "" },
+                    Change { at: 30.0, ends: 125.0, says: "fly.slow" },
+                    Change { at: 60.0, ends: 119.0, says: "fly.quick" },
+                    Change { at: 88.0, ends: 122.5, says: "fly.slow" },
+                    Change { at: 108.0, ends: 124.0, says: "fly.hold" },
+                ],
+            },
+        ],
+    }),
+    // The right tent is worth sixty whenever one gets there, and the last note forty.
+    medals: [[40.0, 60.0, 88.5, 97.0]; 2],
+    company: &FAIR,
+    after: &[],
+    life: everybody_at_the_fair,
 }];
 
 pub fn find(id: &str) -> Option<&'static Mission> {

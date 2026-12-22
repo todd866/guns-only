@@ -407,7 +407,7 @@ impl App {
     pub fn next_eye(&self) -> Option<(V3, usize)> {
         let run = self.run.as_ref()?;
         match run.stage {
-            Stage::Fly => Some((run.eye()?, 1)),
+            Stage::Fly => Some((run.eye().or_else(|| run.next_stand())?, 1)),
             _ if run.is_live() => None,
             _ => {
                 let start = run.mission.start;
@@ -694,6 +694,7 @@ impl App {
             match cue {
                 Moment::Medal(medal) if *medal > 0 => self.sound.play(Cue::Medal),
                 Moment::NewBest => self.sound.play(Cue::NewBest),
+                Moment::Overhead => self.cut = true,
                 // Whoever sits inside is taken outside to see it.
                 Moment::Breath => {
                     self.sound.play(Cue::Breath);

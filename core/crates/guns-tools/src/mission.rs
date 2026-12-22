@@ -39,8 +39,8 @@ pub fn run(args: &[String]) {
     if args.first().is_some_and(|a| a == "push") {
         return crate::push::run(&args[1..]);
     }
-    if args.first().is_some_and(|a| a == "low") {
-        return crate::push::low(&args[1..]);
+    if let Some(id) = args.first().filter(|a| ["low", "flypast", "hold"].contains(&a.as_str())) {
+        return crate::push::timed(id, &args[1..]);
     }
     let folder = args.first().expect("a folder to write");
     std::fs::create_dir_all(folder).expect("the folder should be writable");

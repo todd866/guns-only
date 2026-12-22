@@ -40,6 +40,7 @@ pub struct Conditions {
 
 /// Days of the year.
 pub const AUGUST_14: f64 = 226.0;
+pub const SEPTEMBER_4: f64 = 247.0;
 pub const SEPTEMBER_20: f64 = 263.0;
 pub const SHORTEST: f64 = 355.0;
 

@@ -11,7 +11,7 @@ use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
 use crate::mission::list;
 use crate::mission::run::{Run, Stage, TITLE};
-use crate::mission::{Ask, low_page, push, push_page};
+use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page};
 use guns_core::units::NM;
 use guns_core::{Device, JetFrame, V3};
 use guns_render::Camera;
@@ -132,6 +132,22 @@ pub fn flying(o: &mut Overlay, v: &View) {
         title(o, v);
         return speech(o, v);
     }
+    if let Some(f) = v.run.flypast() {
+        flypast_page::flying(o, v, f);
+        if v.easy && f.over.is_none() {
+            aim(o, v);
+        }
+        title(o, v);
+        return speech(o, v);
+    }
+    if let Some(l) = v.run.lead() {
+        lead_page::flying(o, v, l);
+        if v.easy {
+            aim(o, v);
+        }
+        title(o, v);
+        return speech(o, v);
+    }
     if let Some(l) = v.run.low() {
         low_page::flying(o, v, l);
         if v.easy && l.saved().is_none() && !l.is_looking_back() {
@@ -177,7 +193,10 @@ fn speech(o: &mut Overlay, v: &View) {
     // Somebody reads out a watch.
     let text = match v.run.push() {
         Some(p) if line.text.contains("{watch}") => line.text.replace("{watch}", &push::said(p.watch() - v.run.speech.age())),
-        _ => line.text.to_string(),
+        _ => match v.run.flypast() {
+            Some(f) if line.text.contains("{knots}") => line.text.replace("{knots}", &push::knots(f.asked())),
+            _ => line.text.to_string(),
+        },
     };
     if v.glass.is_some() {
         let said = crate::teach::Line { who: line.who, text };
@@ -215,7 +234,7 @@ fn speech(o: &mut Overlay, v: &View) {
     });
     let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet))).or(turn);
     let tall = 62.0 + lines.len() as f32 * 36.0 + if chip.is_some() { 44.0 } else { 0.0 };
-    let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall);
+    let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall - if v.run.flypast().is_some() { flypast_page::RIBBON } else { 0.0 });
     o.panel([centre - broad * 0.5 - 34.0, top], [broad + 68.0, tall], 10.0, faded(CARD, 0.92 * solid));
     let left = centre - broad * 0.5;
     o.text(line.who, [left, top + 34.0], Align::Left, 15.0, faded(DOT, solid));
@@ -300,7 +319,7 @@ fn aim(o: &mut Overlay, v: &View) {
     if let Some(p) = going {
         path_marker(o, p, crate::glass::marks(v.glass.as_ref()), faded(WHITE, 0.8));
     }
-    if let Some(p) = v.ring.and_then(|r| at(if v.run.push().is_some() { V3::from_heading(r.heading, 0.0) } else { r.direction() })) {
+    if let Some(p) = v.ring.and_then(|r| at(if v.run.is_live() { V3::from_heading(r.heading, 0.0) } else { r.direction() })) {
         o.ring(p, 30.0, 3.2, GREEN);
         if let Some(q) = going {
             let (dx, dy) = (p[0] - q[0], p[1] - q[1]);
@@ -348,6 +367,17 @@ pub fn viewing(o: &mut Overlay, v: &View, display: (u32, u32)) {
         Stage::Fly => {}
         Stage::Film => viewfinder(o, v),
         Stage::Print => print(o, v, display),
+        Stage::Done if v.run.flypast().is_some() => {
+            if let Some(f) = v.run.flypast() {
+                flypast_page::results(o, v, f);
+            }
+            speech(o, v);
+        }
+        Stage::Done if v.run.lead().is_some() => {
+            if let Some(l) = v.run.lead() {
+                lead_page::results(o, v, l);
+            }
+        }
         Stage::Done if v.run.push().is_some() => {
             push_page::results(o, v);
             speech(o, v);
