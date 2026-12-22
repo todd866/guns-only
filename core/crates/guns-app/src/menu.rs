@@ -65,6 +65,8 @@ pub enum Go {
     Photographs,
     /// Over a lake at eleven, with ninety others.
     Push,
+    /// Home along the river, as low as one dares.
+    Low,
     About,
     /// Behind somebody who flies to be caught.
     Follow,
@@ -88,9 +90,10 @@ pub enum Go {
 }
 
 impl Go {
-    pub const VALLEY: [Go; 10] = [
+    pub const VALLEY: [Go; 11] = [
         Go::Photographs,
         Go::Push,
+        Go::Low,
         Go::About,
         Go::TakeOff,
         Go::Land,
@@ -100,10 +103,10 @@ impl Go {
         Go::First,
         Go::ToAlaska,
     ];
-    pub const ALASKA: [Go; 9] =
-        [Go::Push, Go::KnikArm, Go::TakeOff24, Go::TakeOff06, Go::Break06, Go::Break24, Go::Palmer, Go::When, Go::ToValley];
+    pub const ALASKA: [Go; 10] =
+        [Go::Push, Go::Low, Go::KnikArm, Go::TakeOff24, Go::TakeOff06, Go::Break06, Go::Break24, Go::Palmer, Go::When, Go::ToValley];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 15] = [
+    const WORDS: [(&str, Go); 16] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -113,6 +116,7 @@ impl Go {
         ("canyon-ramp", Go::Ramp),
         ("canyon-first", Go::First),
         ("alaska-push", Go::Push),
+        ("alaska-low", Go::Low),
         ("alaska-knik", Go::KnikArm),
         ("alaska-off-24", Go::TakeOff24),
         ("alaska-off-06", Go::TakeOff06),
@@ -136,6 +140,7 @@ impl Go {
         match self {
             Go::Photographs => Some("topside"),
             Go::Push => Some("push"),
+            Go::Low => Some("low"),
             _ => None,
         }
     }
@@ -165,6 +170,7 @@ impl Go {
         match self {
             Go::Photographs => "PHOTOGRAPHS FOR DOT",
             Go::Push => "THE PUSH",
+            Go::Low => "THE LOW ROUTE",
             Go::About => "FLY ABOUT",
             Go::Follow => "FOLLOW A FRIEND",
             Go::Ramp => "FROM THE RAMP",

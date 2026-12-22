@@ -5,11 +5,13 @@ use crate::flight::{Flight, Intent};
 use crate::land::Land;
 use crate::mission::camera_work::Snap;
 use crate::mission::list::{Mission, Task};
+use crate::mission::low::Low;
 use crate::mission::photographs::Photographs;
 use crate::mission::push::Push;
 use crate::mission::speech::Speech;
 use crate::mission::words::Line;
 use guns_core::{Frame, JetFrame, V3};
+use guns_render::land::Visitor;
 use guns_render::{Camera, Light, TrailPoint};
 use std::ops::{Deref, DerefMut};
 
@@ -63,7 +65,7 @@ pub struct Record {
     /// Nearest it came to whoever was watching, metres.
     pub nearest: f64,
     /// Things worth mentioning, as single words: `printed`, `belly`, `sheep`, `gear`; `alone`, `told`, `moved`,
-    /// `led`.
+    /// `led`; `saved`, `town`, `hay`, and `low`, `as-told` or `right` for the height he kept.
     pub notes: Vec<&'static str>,
 }
 
@@ -93,6 +95,8 @@ pub struct Base {
     pub(super) cues: Vec<Cue>,
     /// Toward it.
     pub(super) sun: V3,
+    /// The hay is not in rows any more.
+    pub(super) blown: bool,
 }
 
 impl Base {
@@ -105,6 +109,7 @@ impl Base {
 enum Rules {
     Photographs(Photographs),
     Push(Box<Push>),
+    Low(Box<Low>),
 }
 
 pub struct Run {
@@ -129,6 +134,7 @@ impl Run {
         let rules = match mission.task {
             Task::Photographs(spotter) => Rules::Photographs(Photographs::new(spotter, land)),
             Task::Push(meeting) => Rules::Push(Box::new(Push::new(meeting, land))),
+            Task::Low(route) => Rules::Low(Box::new(Low::new(route, land))),
         };
         let base = Base {
             mission,
@@ -140,6 +146,7 @@ impl Run {
             first_go: true,
             cues: Vec::new(),
             sun: light.sun,
+            blown: false,
         };
         let mut run = Run { base, rules };
         if let Rules::Photographs(p) = &mut run.rules {
@@ -150,7 +157,14 @@ impl Run {
     }
 
     pub fn photographs(&self) -> Option<&Photographs> {
-        if let Rules::Photographs(p) = &self.rules { Some(p) } else { None }
+        match &self.rules {
+            Rules::Photographs(p) => Some(p),
+            Rules::Low(l) => Some(&l.photographs),
+            Rules::Push(_) => None,
+        }
+    }
+    pub fn low(&self) -> Option<&Low> {
+        if let Rules::Low(l) = &self.rules { Some(l) } else { None }
     }
     pub fn push(&self) -> Option<&Push> {
         if let Rules::Push(p) = &self.rules { Some(p) } else { None }
@@ -158,8 +172,11 @@ impl Run {
 
     /// The jet has been put where the mission begins: bring everybody else.
     pub fn begin(&mut self, flight: &mut Flight) {
-        if let Rules::Push(p) = &mut self.rules {
-            p.begin(&mut self.base, flight);
+        self.base.blown = false;
+        match &mut self.rules {
+            Rules::Photographs(_) => {}
+            Rules::Push(p) => p.begin(&mut self.base, flight),
+            Rules::Low(l) => l.begin(&mut self.base, flight),
         }
     }
 
@@ -168,6 +185,7 @@ impl Run {
         match &mut self.rules {
             Rules::Photographs(p) => p.stand(land),
             Rules::Push(p) => p.stand(land),
+            Rules::Low(l) => l.photographs.stand(land),
         }
     }
 
@@ -177,6 +195,7 @@ impl Run {
         self.base.speech.hush();
         match &mut self.rules {
             Rules::Photographs(p) => p.again(&mut self.base),
+            Rules::Low(l) => l.photographs.again(&mut self.base),
             Rules::Push(_) => self.base.to(Stage::Fly),
         }
     }
@@ -184,8 +203,10 @@ impl Run {
     /// What comes after this photograph, or the end of it.
     pub fn next(&mut self, career: &mut Career) {
         self.base.speech.hush();
-        if let Rules::Photographs(p) = &mut self.rules {
-            p.next(&mut self.base, career);
+        match &mut self.rules {
+            Rules::Photographs(p) => p.next(&mut self.base, career),
+            Rules::Low(l) => l.photographs.next(&mut self.base, career),
+            Rules::Push(_) => {}
         }
     }
 
@@ -196,6 +217,7 @@ impl Run {
         self.base.speech.hush();
         match &mut self.rules {
             Rules::Photographs(p) => p.restart(&mut self.base),
+            Rules::Low(l) => l.photographs.restart(&mut self.base),
             Rules::Push(_) => self.base.to(Stage::Fly),
         }
     }
@@ -219,6 +241,7 @@ impl Run {
         match &mut self.rules {
             Rules::Photographs(p) => p.step(&mut self.base, frame, land),
             Rules::Push(p) => p.step(&mut self.base, flight, frame),
+            Rules::Low(l) => l.step(&mut self.base, frame, land),
         }
     }
 
@@ -232,13 +255,14 @@ impl Run {
         match &mut self.rules {
             Rules::Photographs(p) => p.pass_time(&mut self.base, dt, frame, career),
             Rules::Push(p) => p.pass_time(&mut self.base, dt, frame, career),
+            Rules::Low(l) => l.pass_time(&mut self.base, dt, frame, career),
         }
     }
 
     /// What the player's hands mean here, or somebody else's in place of them.
     pub fn hands(&mut self, intent: Intent, helped: bool, flight: &Flight, dt: f64) -> Intent {
         match &mut self.rules {
-            Rules::Photographs(_) => intent,
+            Rules::Photographs(_) | Rules::Low(_) => intent,
             Rules::Push(p) => p.hands(intent, helped, flight, dt),
         }
     }
@@ -290,8 +314,10 @@ impl Run {
     }
     /// Write something under the new photograph and put it away. Does nothing the second time.
     pub fn caption(&mut self, career: &mut Career) {
-        if let Rules::Photographs(p) = &mut self.rules {
-            p.caption(&mut self.base, career);
+        match &mut self.rules {
+            Rules::Photographs(p) => p.caption(&mut self.base, career),
+            Rules::Low(l) => l.photographs.caption(&mut self.base, career),
+            Rules::Push(_) => {}
         }
     }
     /// Somebody wants this one, whatever she thought of it.
@@ -302,9 +328,21 @@ impl Run {
     }
     /// Look at another picture of the same burst.
     pub fn leaf(&mut self, by: i32) {
-        if let (Rules::Photographs(p), Stage::Print) = (&mut self.rules, self.base.stage) {
-            p.leaf(by);
+        match &mut self.rules {
+            Rules::Photographs(p) if self.base.stage == Stage::Print => p.leaf(by),
+            Rules::Low(l) if self.base.stage == Stage::Print => l.photographs.leaf(by),
+            _ => {}
         }
+    }
+
+    /// Who and what should stand on the ground now.
+    pub fn company(&self) -> &'static [Visitor] {
+        if self.base.blown { self.base.mission.after } else { self.base.mission.company }
+    }
+    /// A jet has been over the hay.
+    pub fn blow_hay(&mut self) {
+        self.base.blown = !self.base.mission.after.is_empty();
+        self.base.record.note("hay");
     }
 
     pub fn is_first_go(&self) -> bool {

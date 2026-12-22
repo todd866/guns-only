@@ -42,6 +42,10 @@ pub struct Photographs {
     burst: Vec<Snap>,
     shown: usize,
     told: Told,
+    /// The beginning of the names of its moments in words.txt.
+    words: &'static str,
+    /// The one thing there is to say of the picture, whatever is in it.
+    instead: Option<&'static str>,
     clicks: usize,
     /// Seconds since the last of them.
     clicked: f64,
@@ -68,9 +72,30 @@ impl Photographs {
             burst: Vec::new(),
             shown: 0,
             told: Told::default(),
+            words: "",
+            instead: None,
             clicks: 0,
             clicked: 1.0,
         }
+    }
+
+    /// With words of their own, whose moments begin like this.
+    pub(super) fn among(self, words: &'static str) -> Photographs {
+        Photographs { words, ..self }
+    }
+    pub(super) fn nearest(&self) -> f64 {
+        self.person.nearest
+    }
+    pub(super) fn has_been(&self) -> bool {
+        self.person.has_been()
+    }
+    /// It is time to do as she would like.
+    pub(super) fn call(&mut self) {
+        self.told.call = true;
+    }
+    pub(super) fn finish_pass(&mut self, b: &mut Base, jet: &JetFrame, time: f64, land: &dyn Land, instead: Option<&'static str>) {
+        self.instead = instead;
+        self.develop(b, jet, time, land);
     }
 
     /// The ground is not quite where it was: a finer map of it has come.
@@ -98,6 +123,7 @@ impl Photographs {
         self.person.begin();
         (self.told, self.clicks) = (Told::default(), 0);
         self.burst.clear();
+        self.instead = None;
         b.to(Stage::Fly);
         b.cues.push(Cue::Pass(self.pass));
     }
@@ -131,6 +157,15 @@ impl Photographs {
         if b.stage != Stage::Fly || !frame.player.alive {
             return;
         }
+        self.watch(b, frame, land);
+        let jet = &frame.player;
+        if frame.time > PATIENCE || self.away(jet) > LOST || self.person.has_been() {
+            self.develop(b, jet, frame.time, land);
+        }
+    }
+
+    /// One tick of being looked at.
+    pub(super) fn watch(&mut self, b: &mut Base, frame: &Frame, land: &dyn Land) {
         let jet = &frame.player;
         b.record.lowest = b.record.lowest.min(jet.agl);
         self.person.step(jet, frame.time, land);
@@ -138,9 +173,6 @@ impl Photographs {
         if !self.told.startled && self.person.nearest < 420.0 && self.away(jet) > self.person.nearest + 20.0 {
             self.told.startled = true;
             b.cues.push(Cue::SheepStartled);
-        }
-        if frame.time > PATIENCE || self.away(jet) > LOST || self.person.has_been() {
-            self.develop(b, jet, frame.time, land);
         }
     }
 
@@ -219,9 +251,10 @@ impl Photographs {
         }
         let snap = self.burst[self.shown];
         let sight = judged(&snap);
-        let score = sight.score();
+        // Nobody admires a jet that has just saved itself, or one behind the hill.
+        let score = if self.instead.is_some() { sight.score().min(20.0) } else { sight.score() };
         self.photos.truncate(self.pass);
-        self.photos.push(Photo { snap, sight, score, facts: sight.facts(score), caption: Line { who: "DOT", text: "" }, asked: has(ask, &sight) });
+        self.photos.push(Photo { snap, sight, score, facts: self.instead.map_or_else(|| sight.facts(score), |fact| vec![fact]), caption: Line { who: "DOT", text: "" }, asked: has(ask, &sight) });
         b.speech.hush();
         b.to(if best.is_some() { Stage::Film } else { Stage::Print });
         b.cues.push(Cue::Photo(score));
@@ -233,13 +266,13 @@ impl Photographs {
         let word = self.ask().word();
         let Some(photo) = self.photos.get_mut(self.pass).filter(|p| p.caption.text.is_empty()) else { return };
         for (fact, is) in [("again", again), ("asked", photo.asked), ("pending", !career.is_named())] {
-            if is {
+            if is && self.instead.is_none() {
                 photo.facts.push(fact);
             }
         }
         // A fair picture of the wrong thing gets the remark. A bad one has worse to answer for.
-        let missed = !photo.asked && (FAIR..GOOD).contains(&photo.score);
-        let moment = if missed { format!("missed.{word}") } else { "photo".into() };
+        let missed = self.words.is_empty() && !photo.asked && (FAIR..GOOD).contains(&photo.score);
+        let moment = if missed { format!("missed.{word}") } else { format!("{}photo", self.words) };
         let Some(line) = career.words.say(&moment, &photo.facts) else { return };
         photo.caption = line;
         let notes = [("printed", line.text == "Printed it."), ("belly", photo.facts.contains(&"belly")), ("sheep", photo.facts.contains(&"none")), ("gear", photo.sight.gear)];
@@ -264,7 +297,7 @@ impl Photographs {
         r.medal = b.mission.medals[hands].iter().filter(|m| r.score >= **m).count();
         r.new_best = career.better(b.mission.id, hands, r.score);
         career.think(Person::Dot, r.medal as i32 - 1);
-        b.speech.say(career.words.say("done", &[["", "bronze", "silver", "gold", "top"][r.medal]]));
+        b.speech.say(career.words.say(&format!("{}done", self.words), &[["", "bronze", "silver", "gold", "top"][r.medal]]));
         b.cues.push(Cue::Medal(r.medal));
         if r.new_best {
             b.cues.push(Cue::NewBest);

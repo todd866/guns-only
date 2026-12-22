@@ -10,7 +10,7 @@ use crate::help::Ring;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
 use crate::mission::run::{Run, Stage, TITLE};
-use crate::mission::{Ask, push, push_page};
+use crate::mission::{Ask, low_page, push, push_page};
 use guns_core::units::NM;
 use guns_core::{Device, JetFrame, V3};
 use guns_render::Camera;
@@ -49,6 +49,8 @@ pub struct View<'a> {
     pub career: &'a Career,
     pub camera: Camera,
     pub jet: &'a JetFrame,
+    /// Seconds since the flight began.
+    pub time: f64,
     pub device: Device,
     /// Nobody has touched anything yet.
     pub waiting: bool,
@@ -121,6 +123,14 @@ pub fn flying(o: &mut Overlay, v: &View) {
     if let Some(p) = v.run.push() {
         push_page::flying(o, v, p);
         if v.easy && !p.is_moment() && !p.is_led() {
+            aim(o, v);
+        }
+        title(o, v);
+        return speech(o, v);
+    }
+    if let Some(l) = v.run.low() {
+        low_page::flying(o, v, l);
+        if v.easy && l.saved().is_none() {
             aim(o, v);
         }
         title(o, v);

@@ -1,5 +1,6 @@
-//! Small models made of a few balls and sticks, for company on the ground: a sheep, and a plane spotter
-//! with a long lens. They stand in until the scenery file has better.
+//! Small models made of a few balls and sticks, for company on the ground: a sheep, a plane spotter with a
+//! long lens, a stretch of fence, and cut hay in a row and out of it. They stand in until the scenery file has
+//! better.
 
 use super::kit::{Corner, Kit};
 
@@ -14,6 +15,11 @@ const COAT: Color = [0.045, 0.085, 0.060];
 const HAT: Color = [0.50, 0.045, 0.035];
 const SKIN: Color = [0.52, 0.33, 0.24];
 const LENS: Color = [0.60, 0.60, 0.57];
+const STRAW: Color = [0.50, 0.44, 0.19];
+const POST: Color = [0.24, 0.20, 0.16];
+
+/// Length of a stretch of fence and of a row of hay, metres. They lie along z, about their middles.
+pub const STRETCH: f32 = 48.0;
 
 struct Making<'a> {
     kit: &'a mut Kit,
@@ -84,6 +90,63 @@ impl Making<'_> {
     }
 }
 
+/// A low ridge along z, uneven, from `from` to `to`: so wide and so high.
+fn ridge(m: &mut Making<'_>, [from, to]: [f32; 2], x: f32, wide: f32, high: f32, seed: u32) {
+    let steps = ((to - from) / 1.6).ceil().max(2.0) as u32;
+    let base = m.kit.corners.len() as u32;
+    let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0) as u8;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let pick = |k: u32| ((i.wrapping_mul(2_654_435_761).wrapping_add(seed * 977 + k * 31_337) >> 7) % 256) as f32 / 255.0;
+        // Thin at the ends.
+        let end = (t.min(1.0 - t) * 8.0).min(1.0);
+        let (h, w) = (high * end * (0.7 + 0.6 * pick(1)), wide * 0.5 * (0.4 + 0.6 * end) * (0.8 + 0.4 * pick(2)));
+        let middle = x + 0.25 * (pick(3) - 0.5);
+        let z = from + (to - from) * t;
+        let shade = 0.85 + 0.3 * pick(4);
+        for (dx, y, n) in [(-w, -0.15, [-100, 70]), (-w * 0.35, h, [-40, 118]), (w * 0.35, h, [40, 118]), (w, -0.15, [100, 70])] {
+            m.kit.corners.push(Corner { at: [middle + dx, y, z], normal: [n[0], n[1], 0, WOOL], color: [byte((STRAW[0] * shade).sqrt()), byte((STRAW[1] * shade).sqrt()), byte((STRAW[2] * shade).sqrt()), 235] });
+        }
+    }
+    for i in 0..steps {
+        for j in 0..3 {
+            let k = base + i * 4 + j;
+            m.kit.indices.extend([k, k + 4, k + 1, k + 1, k + 4, k + 5]);
+        }
+    }
+}
+
+/// Cut on Monday.
+fn windrow(m: &mut Making<'_>) {
+    ridge(m, [-STRETCH * 0.5 - 0.8, STRETCH * 0.5 + 0.8], 0.0, 1.9, 0.62, 1);
+}
+
+/// And on Thursday, after a jet.
+fn windrow_blown(m: &mut Making<'_>) {
+    let mut z = -STRETCH * 0.5;
+    let mut k = 3u32;
+    while z < STRETCH * 0.5 {
+        let pick = |n: u32| ((k.wrapping_mul(1_103_515_245).wrapping_add(n * 12_345) >> 9) % 256) as f32 / 255.0;
+        let long = 2.2 + 4.5 * pick(1);
+        ridge(m, [z, z + long], 9.0 * (pick(2) - 0.4), 2.0 + 2.6 * pick(3), 0.14 + 0.28 * pick(4), k);
+        z += long * (0.5 + 0.9 * pick(5));
+        k += 1;
+    }
+}
+
+/// Posts and three wires.
+fn fence(m: &mut Making<'_>) {
+    let half = STRETCH * 0.5;
+    for i in 0..12 {
+        let z = -half + 2.0 + i as f32 * 4.0;
+        let lean = ((i * 7) % 5) as f32 * 0.02 - 0.04;
+        m.stick([0.0, -0.3, z], [lean, 1.35, z], [0.075, 0.065], POST, WOOL);
+    }
+    for y in [0.45, 0.85, 1.2] {
+        m.stick([0.02, y, -half], [0.02, y, half], [0.012, 0.012], LENS, METAL);
+    }
+}
+
 /// Heads up, ears out: it has heard something.
 fn sheep(m: &mut Making<'_>) {
     m.ball([0.0, 0.66, 0.0], [0.27, 0.27, 0.48], 0.0, CREAM, 0.13, WOOL);
@@ -122,7 +185,7 @@ fn spotter(m: &mut Making<'_>) {
 }
 
 pub fn add(kit: &mut Kit) {
-    for (name, make) in [("sheep", sheep as fn(&mut Making<'_>)), ("spotter", spotter)] {
+    for (name, make) in [("sheep", sheep as fn(&mut Making<'_>)), ("spotter", spotter), ("windrow", windrow), ("windrow_blown", windrow_blown), ("fence", fence)] {
         if kit.find(name).is_err() {
             let first = kit.indices.len() as u32;
             make(&mut Making { kit });

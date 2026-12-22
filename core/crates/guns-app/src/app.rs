@@ -33,7 +33,7 @@ use guns_core::frame::{HEAD, Leg};
 use guns_core::units::{KT, deg};
 use guns_core::{Device, DeviceInput, EventKind, Frame, V3, button, math, v3};
 use guns_flight::{Handling, steady_wind};
-use guns_render::guns_life::{Ask, Country, Life, Sight};
+use guns_render::guns_life::{Ask, Country, Life, Sight, What};
 use guns_render::guns_world::{Map, maps};
 use guns_render::overlay::HEIGHT;
 use guns_render::{Camera, Overlay, Renderer, Scene, Seat, TimeOfDay, Weather};
@@ -102,6 +102,8 @@ pub struct App {
     land: Box<dyn Land>,
     /// Once there is land to live on.
     life: Option<Life>,
+    /// Those in it who came with the mission.
+    lodgers: Vec<u32>,
     settings: Settings,
     unsaved: bool,
     menu: Menu,
@@ -212,6 +214,7 @@ impl App {
         let mut app = App {
             land,
             life: None,
+            lodgers: Vec::new(),
             settings,
             unsaved: false,
             menu: Menu::default(),
@@ -295,8 +298,18 @@ impl App {
         self.conditions = mission.conditions();
         self.run = Some(Run::new(mission, self.land.as_ref(), self.conditions.light(), &mut self.career));
         self.menu = Menu { page: Page::Flying, item: 0, ..self.menu };
+        self.settle_in();
         self.begin_pass();
         true
+    }
+
+    /// Whoever the mission has living there comes, and whoever the last one had goes.
+    fn settle_in(&mut self) {
+        let Some(life) = &mut self.life else { return };
+        life.send_home(&std::mem::take(&mut self.lodgers));
+        if let Some(run) = &self.run {
+            self.lodgers = (run.mission.life)().iter().map(|ask| life.ask(ask)).collect();
+        }
     }
 
     /// Three miles out, with somebody to say what to do. Whoever has learned it all begins again.
@@ -387,7 +400,7 @@ impl App {
     pub fn company(&self) -> &'static [guns_render::land::Visitor] {
         match self.menu.page {
             Page::Album => self.career.album.get(self.leaf).and_then(|k| list::find(&k.mission)).map_or(&[], |m| m.company),
-            _ => self.run.as_ref().map_or(&[], |r| r.mission.company),
+            _ => self.run.as_ref().map_or(&[], |r| r.company()),
         }
     }
 
@@ -477,6 +490,11 @@ impl App {
                 self.before = std::mem::replace(&mut self.now, next);
                 if let Some(life) = &mut self.life {
                     life.step(&self.now.player, self.now.time);
+                    if life.happenings().iter().any(|h| h.what == What::HayBlown)
+                        && let Some(run) = &mut self.run
+                    {
+                        run.blow_hay();
+                    }
                 }
                 self.notice_events();
                 if let Some(run) = self.run.as_mut().filter(|_| self.touched) {
@@ -880,6 +898,8 @@ impl App {
         life.ask(&airfield(self.land.map()));
         life.people_round(jet);
         self.life = Some(life);
+        self.lodgers.clear();
+        self.settle_in();
     }
 
     /// Hand the renderer what lives in view of a display of this size.
@@ -1522,6 +1542,7 @@ impl App {
             career: &self.career,
             camera: self.camera().0,
             jet: &self.shown.player,
+            time: self.shown.time,
             device: self.device,
             waiting: !self.touched,
             easy: self.settings.help || self.device == Device::Remote,

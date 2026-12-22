@@ -6,6 +6,9 @@
 pub mod camera_work;
 pub mod judge;
 pub mod list;
+mod low;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod low_page;
 pub mod page;
 mod photographs;
 pub mod push;
@@ -16,6 +19,7 @@ mod speech;
 pub mod words;
 
 pub use list::{Ask, Mission, Start, Task};
+pub use low::Low;
 pub use photographs::{Photo, Photographs};
 pub use push::Push;
 pub use run::{Cue, Record, Run, Stage};

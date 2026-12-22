@@ -3,7 +3,7 @@
 
 use crate::app::App;
 use crate::menu::Page;
-use crate::mission::{Push, Stage};
+use crate::mission::{Low, Push, Stage};
 use guns_core::math::wrap_pi;
 use guns_core::units::{deg, to_deg};
 use guns_core::{Device, DeviceInput, JetFrame, V3, button, key, v3};
@@ -74,11 +74,13 @@ pub struct Player {
     asked: f64,
     /// Has turned away from where he is going.
     leaving: bool,
+    /// Metres above the ground to keep on a low route, in place of what this skill would.
+    pub height: Option<f64>,
 }
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None }
     }
 
     /// What this player's hands do for the next picture.
@@ -98,6 +100,9 @@ impl Player {
         let h = self.skill.habits();
         if let Some(push) = run.push() {
             return self.meet(push, jet, app.ring(), out, dt);
+        }
+        if let Some(low) = run.low() {
+            return self.follow_down(low, jet, app.ring(), out, dt);
         }
         let Some(photographs) = run.photographs() else { return out };
         let (soon, _) = photographs.meeting(jet);
@@ -143,6 +148,38 @@ impl Player {
             Device::Touch => (buttons, out.right[0]) = (0, if look { 1.0 } else { 0.0 }),
             _ => {}
         }
+        let keys = keys | out.keys;
+        self.push(&mut out, buttons, keys);
+        out
+    }
+
+    /// Down the river at a height of his own choosing, round the hill, and a roll toward whoever is on it.
+    fn follow_down(&mut self, low: &Low, jet: &JetFrame, ring: Option<(f64, f64)>, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let h = self.skill.habits();
+        let to = low.goal().1 - jet.pos;
+        let aside = to_deg(wrap_pi(to.heading() - jet.vel.heading()));
+        let level = self.height.unwrap_or(match self.skill {
+            Skill::First => 230.0,
+            Skill::Regular => 170.0,
+            _ => 158.0,
+        });
+        let climb = to_deg(jet.vel.elevation());
+        let wanted = ((level - jet.agl) / 9.0).clamp(-9.0, 9.0);
+        let (soon, _) = low.photographs.meeting(jet);
+        self.asked = if low.photographs.calling().is_some() { self.asked + dt } else { 0.0 };
+        let rolling = self.asked > h.late && (-0.9..2.0).contains(&soon);
+        let (mut right, mut pull) = (if aside.abs() > h.sloppy { (aside / 16.0).clamp(-1.0, 1.0) } else { 0.0 }, (wanted - climb) / 14.0);
+        if pull.abs() < 0.05 + h.sloppy * 0.02 {
+            pull = 0.0;
+        }
+        if rolling {
+            let side = if (low.photographs.eye() - jet.pos).dot(V3::UP.cross(jet.vel)) > 0.0 { 1.0 } else { -1.0 };
+            (right, pull) = (side, h.pull * 0.6);
+        }
+        self.work(&mut out, jet, [right, pull], [aside, wanted - climb], rolling, ring, dt);
+        let look = self.asked > h.late && soon > -0.8 && self.skill != Skill::First;
+        let (buttons, keys) = if look { (button::CLICK | button::A, key::SPACE) } else { (0, 0) };
+        let buttons = if self.device == Device::Pad { buttons & button::A } else { buttons };
         let keys = keys | out.keys;
         self.push(&mut out, buttons, keys);
         out
