@@ -389,21 +389,23 @@ fn heat(jet: &JetFrame) -> f32 {
     (0.42 * jet.power.clamp(0.0, 1.0) as f32 + 0.58 * jet.burner).clamp(0.0, 1.0)
 }
 
-/// What the canopy lets through, and how much it mirrors. The F-22's carries a thin gold-tinted
-/// metal film; the Flankers' is plain acrylic.
+/// What the canopy lets through, and how much it mirrors straight on. The F-22's carries a thin film
+/// that is nearly clear to look through and gold in what it reflects (`coat`); the Flankers' is plain
+/// acrylic.
 fn glass(kind: JetKind) -> [f32; 4] {
     match kind {
-        JetKind::F22 => [0.80, 0.68, 0.46, 0.13],
+        JetKind::F22 => [0.84, 0.82, 0.77, 0.05],
         JetKind::Su27 | JetKind::Su35 => [0.80, 0.86, 0.84, 0.06],
     }
 }
 
 /// What the paint is made of: how much its shiny outer layer mirrors straight on, how rough that
 /// layer is, and the share of metal flakes underneath. The F-22's radar coating is full of flakes and
-/// shines like brushed bronze when the sun is low. The Flankers wear ordinary semi-matt paint.
+/// shines like brushed bronze when the sun is low. The Flankers wear ordinary semi-matt paint. Last
+/// comes how golden the canopy's reflections are.
 fn coat(kind: JetKind) -> [f32; 4] {
     match kind {
-        JetKind::F22 => [0.06, 0.28, 0.55, 0.0],
+        JetKind::F22 => [0.06, 0.28, 0.55, 1.0],
         JetKind::Su27 | JetKind::Su35 => [0.04, 0.36, 0.0, 0.0],
     }
 }

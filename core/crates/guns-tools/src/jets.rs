@@ -9,10 +9,10 @@ use crate::picture::Picture;
 use guns_core::{Frame, JetKind, Livery, V3};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
-use scenes::{below, chase, cockpit, crowd, edge, exhaust, flame, formation, high, pass, roll};
+use scenes::{below, chase, cockpit, crowd, edge, engines, exhaust, flame, formation, high, pass, roll};
 use std::path::{Path, PathBuf};
 
-const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "edge", "crowd", "high"];
+const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "engines", "edge", "crowd", "high"];
 
 /// One picture to draw: everything `Scene` needs, owned.
 struct Shot {
@@ -74,6 +74,11 @@ pub fn run(args: &[String]) {
             Picture::grid(&frames, 3).save(out);
         }
         "exhaust" => exhaust().draw(&mut stage).save(out),
+        "engines" => {
+            // Idle, all the power there is without the afterburner, and with it.
+            let frames = [(0.0, 0.0), (1.0, 0.0), (2.0, 1.0)].map(|(power, burner)| engines(power, burner).draw(&mut stage));
+            Picture::grid(&frames, 3).save(out);
+        }
         "edge" => edge().draw(&mut stage).save(out),
         "high" => high().draw(&mut stage).save(out),
         "flame" => {
