@@ -130,8 +130,13 @@ fn hot_metal(heat: f32) -> vec3f {
 }
 
 @fragment fn fs_solid(in: Lit) -> @location(0) vec4f {
-  let paint = textureSample(color_map, skin, in.uv);
-  let detail = textureSample(detail_map, skin, in.uv);
+  var paint = textureSample(color_map, skin, in.uv);
+  var detail = textureSample(detail_map, skin, in.uv);
+  if (in.material == SCREEN) {
+    // Plain dark glass: its texture positions belong to the picture it shows.
+    paint = vec4f(0.01, 0.01, 0.012, 0.22);
+    detail = vec4f(0.5, 0.5, 1.0, 0.0);
+  }
   let facing = normalize(in.normal);
   let bump = detail.xy * 2.0 - 1.0;
   let across = cross(in.normal, in.tangent.xyz) * in.tangent.w;

@@ -88,7 +88,11 @@ impl Gpu {
     }
 
     pub fn target(&self, label: &str, size: (u32, u32), format: wgpu::TextureFormat, samples: u32) -> Target {
-        let sampled = if samples == 1 { wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() };
+        // Multisampled pictures are resolved within their own pass, so on a tile-based graphics chip
+        // they need no memory at all. Browsers do not all know this flag yet.
+        let kept = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
+        let passing = if cfg!(target_arch = "wasm32") { wgpu::TextureUsages::empty() } else { wgpu::TextureUsages::TRANSIENT_ATTACHMENT };
+        let sampled = if samples == 1 { kept } else { passing };
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
