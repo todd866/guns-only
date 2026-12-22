@@ -167,7 +167,6 @@ impl Game {
             touch: [axis(6), axis(7)],
             touching: u32::from(axis(8) > 0.0),
             pads,
-            ..Default::default()
         };
         let (outcome, feedback) = self.screen.show(&mut self.app, now, (width, height), &input);
         let said = [
