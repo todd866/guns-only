@@ -275,6 +275,10 @@ impl Flight {
                 Some(on) => self.circuit.leg = on.leg(&self.jet, self.command.lever),
                 None => self.circuit.watch(&self.jet, &runway),
             }
+            if self.circuit.leg == Leg::Home {
+                let here = Spot::of(&self.jet);
+                self.circuit.floor = wing::floor_ahead(&here, OVER_HILLS, land);
+            }
             if let Intent::Thumb(t) = intent {
                 self.go_round(t.go);
             } else {
@@ -596,16 +600,21 @@ impl Flight {
         self.circuit.leg = Leg::Home;
     }
 
-    /// After a landing, slow enough: off the runway by the way back to the ramp.
+    /// The way back to the ramp, once the jet is down and slow, if there is one from here.
+    fn way_back(&self, land: &dyn Land) -> Option<(Arc<Path>, f64)> {
+        self.rollout.as_ref().filter(|on| on.touchdown.is_some() && self.jet.vel.length() < 30.0)?;
+        land.ways()?.back_from(self.jet.pos, self.jet.att.forward().heading())
+    }
+    pub fn can_drive_off(&self, land: &dyn Land) -> bool {
+        self.way_back(land).is_some()
+    }
+
+    /// Off the runway by the way back to the ramp.
     pub fn drive_off(&mut self, land: &dyn Land) {
-        let Some(ways) = land.ways().filter(|_| self.rollout.is_some()) else { return };
-        let (along, aside) = ways.back.nearest([self.jet.pos.x, self.jet.pos.z], None);
-        // Not from another runway, nor from the other end of this one.
-        if aside.abs() > 60.0 || math::wrap_pi(self.jet.att.forward().heading() - ways.back.at(along).1).abs() > deg(60.0) {
-            return;
+        if let Some((path, along)) = self.way_back(land) {
+            self.taxi = Some(Taxi::rolling(path, along, &self.jet));
+            self.rollout = None;
         }
-        self.taxi = Some(Taxi::rolling(ways.back, along, &self.jet));
-        self.rollout = None;
     }
 
     /// The one button there is while nothing flies: see [`Startup::press`].
@@ -705,6 +714,8 @@ impl Flight {
 
 /// The player's own number, for anybody who is to fly beside him.
 pub const PLAYER: JetId = JetId(1);
+/// Metres over the hills on the way home.
+const OVER_HILLS: f64 = 200.0;
 const LEADER: JetId = JetId(2);
 
 /// Power is 0 idle, 1 dry, 2 full afterburner for everyone but the engine, which keeps the browser

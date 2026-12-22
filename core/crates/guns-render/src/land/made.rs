@@ -14,9 +14,9 @@ use guns_world::towns::{Lot, Towns};
 use guns_world::{Ground, Map, Paving, Runway};
 
 use super::grid::{COUNT, REACH, fine, square_of};
-use super::laid::Laid;
+use super::laid::{Laid, Laying};
 use super::patches::View;
-use super::{Budget, Gpu, filled};
+use super::Budget;
 
 /// Metres over the ground.
 const LIFT: f64 = 0.12;
@@ -196,14 +196,15 @@ impl Point {
 }
 
 impl Made {
-    pub fn new(gpu: &Gpu, laid: &Laid, map: &Map) -> Made {
-        Made {
-            points: filled(gpu, "road points", wgpu::BufferUsages::VERTEX, &laid.points),
-            indices: filled(gpu, "road indices", wgpu::BufferUsages::INDEX, &laid.indices),
-            squares: laid.sheets.clone(),
+    /// `None` if some of it has not come.
+    pub fn new(laid: &mut Laying, map: &Map) -> Option<Made> {
+        Some(Made {
+            points: laid.points.take()?,
+            indices: laid.indices.take()?,
+            squares: std::mem::take(&mut laid.sheets),
             runways: map.runways.iter().filter(|r| r.paving == Paving::Paved).copied().collect(),
             draws: Vec::new(),
-        }
+        })
     }
 
     /// Choose the squares in view, by layer and then nearest first. `up` is the eye's height over the ground: from

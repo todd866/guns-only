@@ -45,6 +45,7 @@ use towns::{Block, Buildings};
 
 pub use hill_shadow::Hills;
 pub use laid::Laid;
+use laid::Laying;
 pub use places::{VILLAGE, Visitor};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -354,12 +355,12 @@ impl Land {
     pub fn load(&mut self, gpu: &Gpu, files: &LandFiles<'_>) -> Result<(), LandError> {
         let prepared = Prepared::new(files.world, files.sun)?;
         let laid = files.built.map(|b| prepared.lay(b)).transpose()?;
-        self.settle(gpu, Arrival::whole(gpu, prepared), files.scenery, files.built.zip(laid))
+        self.settle(gpu, Arrival::whole(gpu, prepared, laid.as_ref()), files.scenery, files.built)
     }
 
     /// Show land that has arrived. `scenery` is the file scenery/scenery.gws, and `built` the map's roads and
-    /// towns with what [`Prepared::lay`] made of them.
-    pub fn settle(&mut self, gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<([&[u8]; 2], Laid)>) -> Result<(), LandError> {
+    /// towns, if what was laid of them is in the arrival.
+    pub fn settle(&mut self, gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>) -> Result<(), LandError> {
         self.expect(gpu, arrival.map());
         self.loaded = Some(Loaded::new(gpu, arrival, scenery, built, self)?);
         Ok(())
@@ -568,11 +569,12 @@ impl places::Lamp {
 }
 
 impl Standing {
-    fn new(gpu: &Gpu, [roads, towns]: [&[u8]; 2], laid: &Laid, ground: &Ground) -> Result<Standing, LandError> {
+    fn new(gpu: &Gpu, [roads, towns]: [&[u8]; 2], mut laid: Laying, ground: &Ground) -> Result<Standing, LandError> {
         let what = Built::new(Roads::read(roads)?, Towns::read(towns)?);
-        let made = Made::new(gpu, laid, ground.map());
+        let missing = || LandError("the roads and buildings have not all come".into());
+        let made = Made::new(&mut laid, ground.map()).ok_or_else(missing)?;
         Ok(Standing {
-            buildings: Buildings::new(gpu, laid),
+            buildings: Buildings::new(gpu, &mut laid).ok_or_else(missing)?,
             strips: filled(gpu, "runways", wgpu::BufferUsages::VERTEX, &made.strips(V3::ZERO)),
             made,
             middles: grid::middles(ground),
@@ -582,10 +584,10 @@ impl Standing {
 }
 
 impl Loaded {
-    fn new(gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<([&[u8]; 2], Laid)>, land: &Land) -> Result<Loaded, LandError> {
-        let Arrived { pictures, ground, soil, outlook, far_water, shade } = arrival.arrived();
+    fn new(gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>, land: &Land) -> Result<Loaded, LandError> {
+        let Arrived { pictures, ground, soil, outlook, far_water, shade, laid } = arrival.arrived();
         land.hills.show(gpu, &shade);
-        let built = built.map(|(files, laid)| Standing::new(gpu, files, &laid, &ground)).transpose()?;
+        let built = built.map(|files| Standing::new(gpu, files, laid, &ground)).transpose()?;
         let kit = Kit::read(scenery, gpu.quality.detail > 0)?;
         let places = Places::new(&kit, &ground)?;
         let plants = Plants::new(&kit, land.season.snow_line as f64)?;

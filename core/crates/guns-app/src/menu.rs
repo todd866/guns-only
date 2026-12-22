@@ -134,7 +134,8 @@ impl Go {
         Go::ToHelicopter,
         Go::ToAlaska,
     ];
-    pub const HELICOPTER: [Go; 8] = [Go::Still, Go::Lift, Go::Dusk, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::ToValley];
+    /// The winter flights come last: they are in Alaska, which takes a while to fetch.
+    pub const HELICOPTER: [Go; 8] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     pub const ALASKA: [Go; 12] = [
         Go::Push,
         Go::Low,

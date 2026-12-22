@@ -31,6 +31,7 @@ impl Land for Field {
         thread_local!(static WAYS: Ways = Ways {
             out: Arc::new(Path::new(&[[215.0, 720.0], [120.0, 720.0], [120.0, 12.0], [0.0, 12.0], [0.0, 90.0]], 0.0)),
             back: Arc::new(Path::new(&[[0.0, 100.0], [0.0, 2_788.0], [120.0, 2_788.0], [120.0, 720.0], [215.0, 720.0]], 2_688.0)),
+            other_back: None,
         });
         Some(WAYS.with(Clone::clone))
     }

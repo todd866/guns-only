@@ -81,6 +81,8 @@ impl Guide {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Circuit {
     pub leg: Leg,
+    /// On the way home, the lowest to be now and still go over the hills ahead, metres above the sea.
+    pub floor: f64,
 }
 
 impl Circuit {
@@ -138,7 +140,8 @@ impl Circuit {
                 } else {
                     toward(onto(runway.heading, at.cross), 45.0)
                 };
-                Guide { bank, climb: level_at(runway.circuit), speed: if outside { INITIAL_SPEED } else { 350.0 * KT } }
+                let high = runway.circuit.max(self.floor - runway.threshold.y);
+                Guide { bank, climb: level_at(high), speed: if outside { INITIAL_SPEED } else { 350.0 * KT } }
             }
             Leg::Initial => Guide {
                 bank: toward(onto(runway.heading, at.cross), 30.0),

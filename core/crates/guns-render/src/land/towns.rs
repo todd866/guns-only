@@ -10,7 +10,7 @@ use guns_world::towns::{Build, Building, Towns};
 
 use super::bake::{chance, hash};
 use super::grid::{COUNT, REACH, fine, square_of};
-use super::laid::Laid;
+use super::laid::{Laid, Laying};
 use super::patches::View;
 use super::{Budget, Gpu, filled};
 
@@ -115,14 +115,15 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
 }
 
 impl Buildings {
-    pub fn new(gpu: &Gpu, laid: &Laid) -> Buildings {
-        Buildings {
-            rows: filled(gpu, "buildings", wgpu::BufferUsages::VERTEX, &laid.rows),
+    /// `None` if some of it has not come.
+    pub fn new(gpu: &Gpu, laid: &mut Laying) -> Option<Buildings> {
+        Some(Buildings {
+            rows: laid.rows.take()?,
             indices: filled(gpu, "building corners", wgpu::BufferUsages::INDEX, &indices()),
-            sizes: laid.sizes.clone(),
-            squares: laid.groups.clone(),
+            sizes: std::mem::take(&mut laid.sizes),
+            squares: std::mem::take(&mut laid.groups),
             draws: Default::default(),
-        }
+        })
     }
 
     /// Choose the squares in view, nearest first, and in each only what is large enough to see.
