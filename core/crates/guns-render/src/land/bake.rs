@@ -99,12 +99,12 @@ pub fn near_land(pack: &Pack<'_>, ground: &Ground, half: &[u16]) -> Result<Copie
 /// Shares of cover, and of the kinds of ground.
 pub fn cover_land(pack: &Pack<'_>) -> Result<[Copies<[u8; 4]>; 2], PackError> {
     let sizes = Sizes::of(pack.map(), pack.is_draft());
-    let (cover, kinds) = if pack.is_draft() {
+    let [cover, kinds] = if pack.is_draft() {
         draft_cover(pack, sizes)?
     } else {
         let classes = pack.plain(Layer::Cover, 0, 2 * NEAR_NODES)?;
         let kinds = kind_shares(&classes, sizes.kinds);
-        (cover_shares(classes), kinds)
+        [cover_shares(classes), kinds]
     };
     Ok([shrink(cover, sizes.land, average), shrink(kinds, sizes.kinds, average)])
 }
@@ -127,7 +127,7 @@ pub fn far_land(pack: &Pack<'_>, ground: &Ground) -> Result<(Copies<[u8; 4]>, Ve
 
 /// Cover and kinds of ground from a pack that has fine ones only round the start. Elsewhere they are drawn out from the
 /// horizon's, which are blurred but true.
-fn draft_cover(pack: &Pack<'_>, sizes: Sizes) -> Result<(Vec<[u8; 4]>, Vec<[u8; 4]>), PackError> {
+fn draft_cover(pack: &Pack<'_>, sizes: Sizes) -> Result<[Vec<[u8; 4]>; 2], PackError> {
     let (shares, water) = (pack.plain(Layer::FarCover, 0, FAR)?, pack.plain(Layer::FarWater, 0, FAR)?);
     let n = sizes.land;
     let far = |i: usize, j: usize, side: usize, of: &dyn Fn(usize) -> f32| {
@@ -178,7 +178,7 @@ fn draft_cover(pack: &Pack<'_>, sizes: Sizes) -> Result<(Vec<[u8; 4]>, Vec<[u8; 
             });
         }
     }
-    Ok((cover, kinds))
+    Ok([cover, kinds])
 }
 
 fn grid<T: Copy + Default + Send>(side: usize, f: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {

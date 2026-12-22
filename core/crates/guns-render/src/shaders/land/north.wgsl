@@ -1,9 +1,6 @@
 // What grows and lies on a northern map: birch and spruce, bog and tundra, silt, ice and grey rock.
 // Used by ground.wgsl in place of its own `surface`.
 
-// Shares of glacier, mud bare at low tide, town and bog, every 60 m.
-@group(1) @binding(13) var kinds: texture_2d<f32>;
-
 // Where a share passes one half, unevenly. See `surface`.
 fn cut(share: f32, uneven: half, k: half) -> half { return smoothstep(0.5 - k, 0.5 + k, half(share) + uneven * (1.0 - k)); }
 
@@ -134,7 +131,7 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
         let broken = smoothstep(half(0.36), half(0.60), mid_patch.g * 0.7 + patchy.g * 0.3 + half(clamp(steep, 0.0, 0.4)));
         let one = soft(vec2f(place.x * 0.80 + place.y * 0.60, place.y * 0.80 - place.x * 0.60) / 120.0).g;
         let other = soft(vec2f(place.y * 0.93 + place.x * 0.36, place.y * 0.36 - place.x * 0.93) / 87.0 + 0.4).g;
-        let gap = smoothstep(half(0.35), half(0.22), mix(one, other, smoothstep(half(0.40), half(0.60), mid_patch.r))) * broken;
+        let gap = smoothstep(half(0.36), half(0.20), mix(one, other, smoothstep(half(0.40), half(0.60), mid_patch.r))) * broken;
         white *= 0.86 + 0.26 * small.g;
         // Broken ice stands in blades, with old dust along their backs.
         let dust = smoothstep(half(0.55), half(0.78), other) * broken * between(5.0, 1.2, wide);
@@ -190,5 +187,30 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   let leafy = mix(half(0.55), half(0.40), forest) * (1.0 - rocky) * (1.0 - snow) * (1.0 - bare);
   // Silt from the glaciers: grey-brown in the inlet, turquoise in the lakes, and the deep sea clear.
   let silt = green * mix(half3(0.160, 0.160, 0.152), half3(0.085, 0.225, 0.250), smoothstep(half(0.10), half(0.75), bright));
-  return Surface(albedo, m.climb + vec2f(bump), leafy, max(water, sheen * (1.0 - water) * 0.55), forest, half3(0.012, 0.024, 0.026) + silt);
+  var depths = half3(0.012, 0.024, 0.026) + silt;
+  var slick = half(0.0);
+  var scum = half(0.0);
+  // The inlet and its two arms: thirty feet of tide run through them twice a day, brown with rock flour. It runs
+  // along the arms, one to the north-east and one to the south-east, in lanes that slide past each other.
+  let tidal = water * half(smoothstep(0.35, 0.60, m.green)) * (1.0 - half(smoothstep(0.25, 0.50, m.bright))) * between(12.0, 4.0, height);
+  if (tidal > 0.0) {
+    let way = mix(0.70, 2.02, smoothstep(-14000.0, -27000.0, place.y));
+    let ahead = vec2f(sin(way), cos(way));
+    let run = vec2f(dot(place, ahead), dot(place, vec2f(ahead.y, -ahead.x)));
+    let drift = frame.sun.w * 2.2;
+    let bend = f32(mid_patch.r - 0.5) * 420.0 + f32(patchy.r - 0.5) * 60.0;
+    let lanes = soft(vec2f((run.x - drift) / 9000.0, (run.y + bend) / 1700.0));
+    var eddy = half2(0.5);
+    if (TIER >= 1) { eddy = soft(vec2f((run.x - drift * 1.3) / 1500.0, (run.y + bend * 0.6) / 260.0) + 0.31); }
+    let lane = lanes.r * 0.62 + eddy.r * 0.38;
+    // Thick water beside thinner, and paler over the shoals.
+    depths *= mix(half3(0.74, 0.78, 0.84), half3(1.26, 1.20, 1.12), smoothstep(half(0.32), half(0.68), lane)) * tidal + (1.0 - tidal);
+    let shoal = between(0.99, 0.72, m.water) * tidal;
+    depths = mix(depths, half3(0.200, 0.182, 0.155), shoal * 0.75);
+    slick = smoothstep(half(0.46), half(0.70), lanes.g * 0.5 + eddy.g * 0.5) * tidal;
+    // Foam and sticks gather along the seams.
+    let seam = abs(lane - 0.5);
+    scum = smoothstep(half(0.012), half(0.002), seam) * smoothstep(half(0.45), half(0.70), small.g) * between(7.0, 1.5, wide) * tidal * 0.7;
+  }
+  return Surface(albedo, m.climb + vec2f(bump), leafy, max(water, sheen * (1.0 - water) * 0.55), forest, depths, slick, scum);
 }

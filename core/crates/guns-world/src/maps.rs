@@ -196,17 +196,17 @@ pub static ALASKA: Map = Map {
     // From the public survey and the published airport directory, each on land made level at its middle height.
     runways: &[
         // Circuits at 1,700 ft on the altimeter, all on the north side.
-        Runway { circuit: 1_700.0 * FT - 57.9, ..strip("Elmendorf", ["06", "24"], v3(-37270.1, 57.9, -6639.5), 80.61, 3048.0, 61.0, Paving::Paved, true) },
+        Runway { circuit: 1_700.0 * FT - 64.9, ..strip("Elmendorf", ["06", "24"], v3(-37270.1, 64.9, -6639.5), 80.61, 3048.0, 61.0, Paving::Paved, true) },
         // Once 16/34. Renumbered, and closed until further notice.
-        Runway { closed: true, ..strip("Elmendorf", ["35", "17"], v3(-34554.2, 57.9, -7625.0), 0.59, 2454.0, 46.0, Paving::Paved, false) },
+        Runway { closed: true, ..strip("Elmendorf", ["35", "17"], v3(-34554.2, 64.9, -7625.0), 0.59, 2454.0, 46.0, Paving::Paved, false) },
         strip("Anchorage", ["7R", "25L"], v3(-48060.0, 32.4, -15516.3), 90.64, 3783.0, 61.0, Paving::Paved, true),
         strip("Anchorage", ["7L", "25R"], v3(-46195.0, 32.4, -15324.3), 90.63, 3231.0, 45.7, Paving::Paved, true),
         strip("Anchorage", ["15", "33"], v3(-46485.4, 32.4, -11979.5), 165.62, 3169.0, 60.0, Paving::Paved, true),
         strip("Merrill", ["26", "08"], v3(-36575.6, 39.6, -10295.5), 270.65, 1219.0, 30.0, Paving::Paved, true),
         strip("Merrill", ["17", "35"], v3(-37753.7, 39.6, -10306.8), 180.65, 803.0, 30.0, Paving::Paved, true),
         strip("Bryant", ["36", "18"], v3(-27132.4, 107.4, -5422.0), 11.57, 1248.0, 30.0, Paving::Paved, true),
-        strip("Palmer", ["10", "28"], v3(2619.2, 70.4, 31759.2), 113.26, 1102.0, 23.0, Paving::Paved, true),
-        Runway { short: [0.0, 153.0], ..strip("Palmer", ["34", "16"], v3(3323.0, 70.4, 30932.3), 359.77, 1831.0, 30.5, Paving::Paved, true) },
+        strip("Palmer", ["10", "28"], v3(2619.2, 75.9, 31759.2), 113.26, 1102.0, 23.0, Paving::Paved, true),
+        Runway { short: [0.0, 153.0], ..strip("Palmer", ["34", "16"], v3(3323.0, 75.9, 30932.3), 359.77, 1831.0, 30.5, Paving::Paved, true) },
         strip("Wasilla", ["04", "22"], v3(-21207.7, 104.0, 28911.1), 56.57, 1120.0, 23.0, Paving::Paved, true),
         strip("Birchwood", ["19R", "1L"], v3(-18782.7, 22.2, 12328.1), 219.71, 1206.0, 30.0, Paving::Paved, true),
         strip("Girdwood", ["02", "20"], v3(1427.6, 47.0, -38276.4), 39.36, 740.0, 18.0, Paving::Gravel, false),
@@ -220,7 +220,7 @@ pub static ALASKA: Map = Map {
         strip("Hay Flats", ["06", "24"], v3(-10647.5, 31.0, 27064.6), 90.32, 1084.0, 46.0, Paving::Grass, false),
     ],
     pads: &[
-        Pad { name: "Elmendorf", at: v3(-35_742.0, 57.9, -5_553.0), radius: 14.0 },
+        Pad { name: "Elmendorf", at: v3(-35_742.0, 64.9, -5_553.0), radius: 14.0 },
         Pad { name: "Bryant", at: v3(-26_218.0, 107.4, -4_079.0), radius: 13.0 },
         Pad { name: "Girdwood", at: v3(2_629.0, 47.0, -37_882.0), radius: 10.0 },
         Pad { name: "Knik Glacier", at: v3(20_501.0, 62.0, 13_963.0), radius: 14.0 },

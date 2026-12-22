@@ -8,6 +8,7 @@ use guns_world::roads::{Kind, Roads};
 use guns_world::Ground;
 use guns_world::towns::{Build, Building, Towns};
 
+use super::bake::{chance, hash};
 use super::grid::{COUNT, REACH, fine, square_of};
 use super::laid::Laid;
 use super::patches::View;
@@ -83,6 +84,9 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
             pylon(at, foot, b, &mut put);
         } else {
             put(V3 { x: at[0], y: foot, z: at[1] }, *b, b.build as u8);
+        }
+        if b.build == Build::Tower {
+            crown(foot, b, &mut put);
         }
     }
     for (w, _) in roads.ways.iter().enumerate().filter(|(_, w)| w.bridge && !w.tunnel) {
@@ -172,6 +176,22 @@ fn foot(ground: &Ground, b: &Building) -> f64 {
 }
 
 type Put<'a> = &'a mut dyn FnMut(V3, Building, u8);
+
+/// What stands on top of a tower: a room for the lifts, sometimes another above it, and now and then a mast.
+fn crown(foot: f64, b: &Building, put: Put<'_>) {
+    let pick = |seed: u32| chance(hash(b.at[0] as i32, b.at[1] as i32, 730 + seed));
+    let mut up = foot + b.height as f64;
+    let (mut length, mut width) = (b.length * (0.35 + 0.3 * pick(0)), b.width * (0.4 + 0.3 * pick(1)));
+    for _ in 0..1 + (pick(2) < 0.4) as u32 {
+        let height = 3.0 + 2.5 * pick(3);
+        put(V3 { x: b.at[0] as f64, y: up, z: b.at[1] as f64 }, Building { length, width, height, build: Build::Block, ..*b }, CONCRETE);
+        up += height as f64;
+        (length, width) = (length * 0.55, width * 0.55);
+    }
+    if b.height > 45.0 && pick(4) < 0.6 {
+        put(V3 { x: b.at[0] as f64, y: up, z: b.at[1] as f64 }, Building { length: 0.9, width: 0.9, height: 9.0 + 12.0 * pick(5), build: Build::Mast, ..*b }, Build::Mast as u8);
+    }
+}
 
 /// Two poles and a beam.
 fn pylon(at: [f64; 2], foot: f64, b: &Building, put: Put<'_>) {

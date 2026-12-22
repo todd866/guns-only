@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use guns_render::guns_world::{Map, maps};
 use guns_core::{Frame, Quat, V3, units::deg, v3};
 use guns_render::land::{LandFiles, Season, VILLAGE};
-use guns_render::{Camera, Light, Quality, Scene, Seat, TimeOfDay};
+use guns_render::{Camera, Light, Quality, Scene, Seat, TimeOfDay, Weather};
 
 use crate::offscreen::Stage;
 
@@ -21,22 +21,29 @@ enum Time {
     /// Just after sunrise, with mist in the valleys.
     Dawn,
     Noon,
+    /// The air after a front has gone through: gold light and no cloud but the high thin sort.
+    Clear,
 }
 
 impl Time {
     /// Real for 48.55 N in the second week of October.
     fn light(self) -> Light {
         let (heading, height) = match self {
-            Time::Gold => (245.0, 12.0),
+            Time::Gold | Time::Clear => (245.0, 12.0),
             Time::Dawn => (111.6, 9.5),
             Time::Noon => (199.0, 33.0),
         };
         Light { sun: V3::from_heading(deg(heading), deg(height)) }
     }
 
+    fn weather(self) -> Weather {
+        let usual = self.sky().weather(1);
+        if self == Time::Clear { Weather { visibility: 420e3, cumulus: 0.03, cirrus: 0.25, ..usual } } else { usual }
+    }
+
     fn sky(self) -> TimeOfDay {
         match self {
-            Time::Gold => TimeOfDay::Evening,
+            Time::Gold | Time::Clear => TimeOfDay::Evening,
             Time::Dawn => TimeOfDay::Morning,
             Time::Noon => TimeOfDay::Noon,
         }
@@ -121,6 +128,12 @@ const ALASKA: &[View] = &[
     view("alaska-docks", Time::Gold, (-40_600.0, -7_400.0, Sea(200.0)), 140.0, -12.0, 0.0),
     view("alaska-farms-august", Time::Noon, (11_500.0, 24_600.0, Ground(200.0)), 285.0, -10.0, 0.0),
     view("alaska-glacier-august", Time::Noon, (38_500.0, 12_500.0, Sea(900.0)), 285.0, -12.0, 0.0),
+    view("alaska-ice-100ft", Time::Noon, (37_500.0, 9_900.0, Ground(32.0)), 285.0, -7.0, 0.0),
+    view("alaska-towers", Time::Gold, (-40_500.0, -9_350.0, Sea(115.0)), 135.0, -6.0, 0.0),
+    view("alaska-tide", Time::Gold, (-37_500.0, 500.0, Sea(330.0)), 215.0, -9.0, 0.0),
+    view("alaska-tide-low", Time::Noon, (-31_500.0, 7_800.0, Sea(60.0)), 38.0, -5.0, 0.0),
+    view("alaska-clear-denali", Time::Clear, (-24_000.0, 30_000.0, Sea(1500.0)), 334.0, 0.0, 0.0),
+    view("alaska-clear-denali-city", Time::Clear, (-39_000.0, -14_500.0, Sea(700.0)), 346.0, -2.0, 0.0),
     view("alaska-down", Time::Noon, (-37_000.0, -10_500.0, Sea(3048.0)), 90.0, -60.0, 0.0),
 ];
 
@@ -146,7 +159,7 @@ impl View {
 }
 
 fn scene<'a>(view: &View, camera: Camera, frame: &'a Frame) -> Scene<'a> {
-    Scene { seat: Seat::Outside, frame, camera, light: view.time.light(), weather: view.time.sky().weather(1), time: 100.0, exposure: 1.0 }
+    Scene { seat: Seat::Outside, frame, camera, light: view.time.light(), weather: view.time.weather(), time: 100.0, exposure: 1.0 }
 }
 
 /// core/assets, where this program was built.
@@ -195,7 +208,7 @@ fn draw(stage: &mut Stage, map: &Map, views: &[&View], dir: &str) {
     for view in views {
         let start = std::time::Instant::now();
         stage.land().season = view.season(map);
-        stage.clouds(&view.time.sky().weather(1));
+        stage.clouds(&view.time.weather());
         let camera = view.camera(stage);
         // The clouds settle over a few frames.
         let settle = std::env::var("GUNS_SETTLE").ok().and_then(|n| n.parse().ok()).unwrap_or(12);
@@ -216,7 +229,7 @@ fn cost(stage: &mut Stage, map: &Map, views: &[&View]) {
     println!("{:24} {:>8} {:>12} {:>8} {:>16}", "", "frame ms", "choosing ms", "at worst", "roads, buildings");
     for view in views {
         stage.land().season = view.season(map);
-        stage.clouds(&view.time.sky().weather(1));
+        stage.clouds(&view.time.weather());
         let mut camera = view.camera(stage);
         let step = camera.att.forward().flat() * (230.0 / 60.0);
         (0..30).for_each(|_| stage.draw(&scene(view, camera, &frame)));
