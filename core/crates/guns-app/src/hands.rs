@@ -170,11 +170,10 @@ impl Hands {
             Device::Remote => {
                 self.look.turn((0.0, 0.0), dt);
                 self.lit = if input.pressed & button::UP != 0 { LIT } else { (self.lit - dt).max(0.0) };
-                self.slide.still += dt;
                 let (heading, climb) = self.slide.ring((input.touching != 0).then_some(input.touch), jet.vel);
                 let power = if self.lit > 0.0 { 1.0 } else if held(button::DOWN) { -1.0 } else { 0.0 };
                 let orders = pressed(input.pressed, &[(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)]);
-                Eased { intent: Intent::Ring(Ring { heading, climb, power, speed, still: self.slide.still }), look: held(button::CLICK), orders }
+                Eased { intent: Intent::Ring(Ring { heading, climb, power, speed }), look: held(button::CLICK), orders }
             }
             Device::Pad => {
                 let (x, y) = round_dead_zone(input.left, 0.14);
@@ -209,11 +208,6 @@ impl Hands {
     /// Somebody else has been flying: start again from where the jet is going.
     pub fn let_go(&mut self) {
         self.slide = Slide::default();
-    }
-
-    /// The jet is being kept in its place beside somebody, and the ring goes with it.
-    pub fn carried(&mut self) {
-        self.slide.carried();
     }
 
     /// Whether the pilot is asked to look round while the player flies unhelped.

@@ -532,9 +532,6 @@ impl App {
                         None => intent,
                     };
                     self.flight.step(&intent, self.land.as_ref());
-                    if self.flight.is_kept() {
-                        self.hands.carried();
-                    }
                     self.school.step(&self.flight.jet, self.land.as_ref());
                     let mut next = self.flight.frame(self.land.as_ref());
                     self.school.join(&mut next, self.land.as_ref());
@@ -1703,7 +1700,7 @@ impl App {
                     log::info!("the helicopter: {}", helo.fault().unwrap_or("lost"));
                 }
                 EventKind::CrashedGround => match self.flight.fault {
-                    Some(fault) => log::info!("broke up on the runway: {}", fault.words()),
+                    Some(fault) => log::info!("lost: {}", fault.words()),
                     None => {
                         log::info!("hit the ground");
                         if let Some(run) = &mut self.run {
@@ -1728,6 +1725,8 @@ impl App {
                 }
                 EventKind::Stopped => log::info!("stopped"),
                 EventKind::GcasOn => log::info!("ground avoidance took the jet"),
+                EventKind::AvoidOn => log::info!("the jet got out of somebody's way"),
+                EventKind::Collided => log::info!("hit another aircraft"),
                 _ => {}
             }
         }

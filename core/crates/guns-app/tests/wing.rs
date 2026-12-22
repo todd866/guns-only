@@ -139,7 +139,6 @@ fn nobody_can_be_hit_however_hard_the_player_tries() {
                         climb: to.elevation(),
                         power: 0.0,
                         speed: him.vel.length() + 25.0,
-                        still: 0.0,
                     };
                     f.wing.with = None;
                     f.step(&Intent::Ring(ring), &Plain);
@@ -346,7 +345,7 @@ fn a_beginner_who_only_points_is_following_within_a_minute() {
                 // He keeps the leader in the middle, and once he is near, the place, looking on past it.
                 let on = f.wing.friends[0].spot().vel.unit() * 350.0;
                 let to = if w.distance > 500.0 { him } else { w.place + on } - f.jet.pos;
-                let ring = Ring { heading: to.heading(), climb: to.elevation(), power: 0.0, speed: 360.0 * KT, still: 0.0 };
+                let ring = Ring { heading: to.heading(), climb: to.elevation(), power: 0.0, speed: 360.0 * KT };
                 f.step(&Intent::Ring(ring), &Plain);
                 assert!(!touching(&f.frame(&Plain)));
                 if took.is_none() && facts(&f).phase == WingPhase::Settled {

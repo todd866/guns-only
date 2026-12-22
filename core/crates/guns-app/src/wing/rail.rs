@@ -49,6 +49,14 @@ impl Rail {
         self.go(was);
     }
 
+    /// Something is broken, and it falls.
+    pub fn fall(&mut self) {
+        let was = self.vel;
+        self.vel += V3::UP * (-G0 * DT) - self.vel * (0.05 * DT);
+        self.bank += 1.7 * DT;
+        self.go(was);
+    }
+
     /// Follow an acceleration.
     pub fn push(&mut self, acc: V3) {
         let was = self.vel;

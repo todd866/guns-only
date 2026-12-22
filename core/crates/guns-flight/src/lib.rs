@@ -18,6 +18,7 @@ mod gear;
 pub mod helo;
 mod jet;
 mod pilot;
+mod wake;
 
 pub use air::{Air, Atmosphere, calibrated, steady_wind};
 pub use curves::Handling;
@@ -25,3 +26,4 @@ pub use forces::{Command, Roll};
 pub use gear::Gear;
 pub use jet::{Jet, Start};
 pub use pilot::{Pilot, Power, Stick, corner_speed, lever_rate};
+pub use wake::{Outside, Wake};

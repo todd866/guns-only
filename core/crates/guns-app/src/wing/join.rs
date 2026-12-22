@@ -1,12 +1,12 @@
-//! Joining another aircraft and staying beside it. One law, worked out in accelerations, flies every friend
-//! into his place, does what help does for the player, and says where the marks on the display go.
+//! Joining another aircraft and staying beside it: the places there are, how fast to close, and the law by which a
+//! friend flies himself into his place, with his own stick and throttle.
 //!
 //! The shape of it is the ordinary one: come from behind and outside, close more slowly the nearer you are,
 //! and pass underneath if you have to change sides.
 
 use super::friend::Spot;
 use guns_core::math::{G0, atan2, smoothstep};
-use guns_core::units::{FT, deg};
+use guns_core::units::{FT, KT, NM, deg};
 use guns_core::{DT, V3};
 use guns_flight::{Jet, Power, Stick};
 
@@ -26,7 +26,7 @@ pub const FINGERTIP: Place = Place { right: 15.1, up: -1.2, ahead: -13.0 };
 pub const ROUTE: Place = Place { right: 48.0, up: -3.0, ahead: -38.0 };
 
 /// Following: well back and to his right, for somebody who has never done it. Nothing here is close.
-pub const FOLLOW: Place = Place { right: 75.0, up: -6.0, ahead: -130.0 };
+pub const FOLLOW: Place = Place { right: 45.0, up: -8.0, ahead: -150.0 };
 
 /// What counts as being in a place: how near, metres, how steady, m/s, for how long, seconds, and how far
 /// off it is no longer.
@@ -42,7 +42,7 @@ impl Place {
     /// The further out the place, the less exactly anybody could say he was in it.
     pub fn fit(&self) -> Fit {
         if self.loose() {
-            Fit { near: 60.0, steady: 7.7, seconds: 5.0, adrift: 110.0 }
+            Fit { near: 70.0, steady: 7.7, seconds: 5.0, adrift: 120.0 }
         } else {
             Fit { near: 7.0, steady: 2.5, seconds: 1.0, adrift: 16.0 }
         }
@@ -65,6 +65,36 @@ impl Place {
         let [right, up, ahead] = lead.axes_leaning(self.lean());
         lead.pos + right * self.right + up * self.up + ahead * self.ahead
     }
+
+    /// The same, and how fast it is moving: in a turn it swings round with him.
+    pub fn moving(&self, lead: &Spot) -> (V3, V3) {
+        let there = self.at(lead);
+        (there, lead.vel + lead.swing().cross(there - lead.pos))
+    }
+
+    /// Where to go first from a long way off. If he flies straight that is the place itself. If he is turning it is
+    /// inside his turn, on the line that runs back at 45 degrees from him, and nearer along it all the time.
+    pub fn on_the_way(&self, me: &Spot, lead: &Spot) -> (V3, V3) {
+        let far = (lead.pos - me.pos).length();
+        let turning = smoothstep(lead.bank.abs(), deg(12.0), deg(20.0)) * smoothstep(far, 150.0, 400.0);
+        let (there, moving) = self.moving(lead);
+        if turning <= 0.0 {
+            return (there, moving);
+        }
+        let [right, _, ahead] = lead.axes();
+        let out = 0.45 * far;
+        let line = lead.pos + (right * lead.bank.signum() - ahead) * (out * 0.707);
+        (there.lerp(line, turning), moving.lerp(lead.vel + lead.swing().cross(line - lead.pos), turning))
+    }
+}
+
+/// Closing speed for a distance left to go, m/s: ten knots for every tenth of a mile, which is the most that a US Navy
+/// school allows (T-44C formation procedures, squadron VT-35), and at the very end a slow walk. Backward, gently: whoever is
+/// ahead slows down and lets him come.
+pub fn overtake(far: f64) -> f64 {
+    const PER_METRE: f64 = 10.0 * KT / (0.1 * NM);
+    let slow = (far / 12.0).clamp(-1.0, 1.0);
+    (far * PER_METRE + 1.6 * slow).clamp(-8.0, 50.0 * KT)
 }
 
 /// Closing speed asked for, as a share of the distance left, each second. A slow join, and a brisk one.
@@ -101,7 +131,7 @@ pub fn toward(me: &Spot, lead: &Spot, place: &Place, haste: f64) -> V3 {
     let across = across + V3::UP * (across.y.clamp(-0.14 * speed, 0.14 * speed) - across.y);
     let closing = along * (1.0 + 1.2 * near) + across * (1.0 + 2.5 * near);
     // In a turn the place swings round with him, faster on the outside than he goes himself.
-    let swing = lead.vel.cross(lead.acc) * (1.0 / lead.vel.length_sq().max(1.0));
+    let swing = lead.swing();
     let arm = there - lead.pos;
     let (vel, acc) = (lead.vel + swing.cross(arm), lead.acc + swing.cross(swing.cross(arm)));
     let wish = (vel + closing - me.vel) * (0.9 + 0.5 * near);
@@ -128,22 +158,25 @@ impl Hold {
         let right = up.cross(along);
         // Falling away from level is done with less lift, not by rolling over.
         let bank = atan2(lift.dot(right), lift.dot(up).max(0.35 * G0)).clamp(-deg(75.0), deg(75.0));
-        let push = acc.dot(along);
+        Stick {
+            g: Some((lift.length() / G0).clamp(0.2, most_g)),
+            roll: crate::safety::roll_to(jet, bank),
+            power: self.power(jet, acc.dot(along)),
+            ..Default::default()
+        }
+    }
+
+    /// Lever for so much acceleration along the way it is going.
+    pub fn power(&mut self, jet: &Jet, push: f64) -> Power {
         if push.abs() < 4.0 {
             self.trim = (self.trim + push * LEARN * DT).clamp(-0.25, 0.25);
         }
         // Asking for a speed already allows for drag; so many metres a second more of it is a lever's worth.
-        let more = (self.trim + push * LEVER) / 0.026;
-        Stick {
-            g: Some((lift.length() / G0).clamp(0.2, most_g)),
-            roll: crate::safety::roll_to(jet, bank),
-            power: Power::Speed(jet.cas() + more),
-            ..Default::default()
-        }
+        Power::Speed(jet.cas() + (self.trim + push * LEVER) / 0.026)
     }
 }
 
-/// Closing faster than this at this distance will not stop in time without a fuss.
+/// Closing so fast that it will not stop in time without a fuss: half as much again as it should be, and a bit.
 pub fn too_fast(distance: f64, closing: f64) -> bool {
-    closing > 8.0 + 0.16 * (distance - 60.0 * FT).max(0.0)
+    closing > 5.0 + 1.5 * overtake((distance - 60.0 * FT).max(0.0))
 }
