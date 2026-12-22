@@ -71,6 +71,14 @@ struct Tile {
     heights: bool,
 }
 
+/// One tile of a layer of plain bytes: its place in the grid of tiles, how many values to a side, and what they are.
+pub struct Piece {
+    pub column: usize,
+    pub row: usize,
+    pub side: usize,
+    pub raw: Vec<u8>,
+}
+
 pub struct Pack<'a> {
     bytes: &'a [u8],
     tiles: Vec<Tile>,
@@ -116,13 +124,13 @@ impl<'a> Pack<'a> {
         self.tiles.iter().filter(|t| t.layer == layer as u8 && t.level == level).map(|t| t.side * t.side).sum::<usize>() == side * side
     }
 
-    /// The tiles there are of one layer, unpacked: column, row, side and contents.
-    pub fn pieces(&self, layer: Layer) -> Result<Vec<(usize, usize, usize, Vec<u8>)>, PackError> {
+    /// The tiles there are of one layer, unpacked.
+    pub fn pieces(&self, layer: Layer) -> Result<Vec<Piece>, PackError> {
         let tiles = self.tiles.iter().filter(|t| t.layer == layer as u8 && t.level == 0);
         tiles
             .map(|t| {
                 let raw = unpack(&self.bytes[t.start..t.end]).filter(|raw| raw.len() == t.side * t.side).ok_or(PackError::Damaged)?;
-                Ok((t.column, t.row, t.side, raw))
+                Ok(Piece { column: t.column, row: t.row, side: t.side, raw })
             })
             .collect()
     }

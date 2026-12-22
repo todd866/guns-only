@@ -39,7 +39,8 @@ impl Clear {
             // A big road has a mown verge; branches meet over a track.
             let verge = match way.kind {
                 Kind::Motorway | Kind::Trunk | Kind::Rail => 11.0,
-                Kind::Primary | Kind::Secondary | Kind::Taxiway => 6.0,
+                Kind::Primary | Kind::Secondary => 6.0,
+                Kind::Taxiway => 35.0,
                 Kind::Track | Kind::Service => 1.5,
                 _ => 3.0,
             };
@@ -55,7 +56,8 @@ impl Clear {
         }
         for r in map.runways {
             let [a, b] = [r.point(-300.0, 0.0), r.point(r.length + 300.0, 0.0)].map(|p| [p.x, p.z]);
-            c.strip(a, b, r.width * 0.5 + 45.0);
+            // Wide enough to run off the side of, where there is room for large aircraft.
+            c.strip(a, b, r.width * 0.5 + if r.lit { 150.0 } else { 40.0 });
         }
         for p in map.pads {
             c.mark([p.at.x, p.at.z], p.radius + 12.0, |q| (q[0] - p.at.x).hypot(q[1] - p.at.z) < p.radius + 12.0);

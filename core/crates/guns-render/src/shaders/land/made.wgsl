@@ -13,7 +13,7 @@ struct V {
 }
 
 const TWO_WAY = 0u; const ONE_WAY = 1u; const STREET = 2u; const TAXIWAY = 3u; const GRAVEL = 4u; const TRACK = 5u;
-const RAIL = 6u; const CAR_PARK = 7u; const APRON = 8u; const DRIVE = 9u; const GRAVEL_STRIP = 10u; const GRASS_STRIP = 11u;
+const RAIL = 6u; const CAR_PARK = 7u; const APRON = 8u; const DRIVE = 9u; const GRAVEL_STRIP = 10u; const GRASS_STRIP = 11u; const LINE = 12u;
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4i, @location(1) side: vec2f, @location(2) kept: vec2u, @location(3) origin: vec4f) -> V {
   var p = vec3f(at.xyz) / 16.0 + origin.xyz;
@@ -84,7 +84,7 @@ fn dash(v: f32, long: f32, every: f32, soft: f32) -> f32 {
     case TAXIWAY, APRON: {
       let joint = max(stripe(fract(place.x / 7.5) * 7.5, 3.75, 0.05, wide), stripe(fract(place.y / 7.5) * 7.5, 3.75, 0.05, wide));
       let slab = chance(mixed(vec2i(floor(place / 7.5)), 9u));
-      c = vec3f(0.265, 0.256, 0.235) * (0.80 + 0.22 * grain.r + 0.12 * patchy.g + 0.10 * slab) * (1.0 - 0.40 * joint);
+      c = vec3f(0.265, 0.256, 0.235) * (0.80 + 0.22 * grain.r + 0.12 * patchy.g + 0.10 * slab) * (1.0 - 0.40 * joint * smoothstep(3.5, 1.2, wide));
       if (look == TAXIWAY) {
         // Edge stripes, and the paved shoulder beyond them darker.
         c = mix(c, vec3f(0.115, 0.113, 0.108), clamp((ax - (w - 3.2)) / max(sx, 0.1) + 0.5, 0.0, 1.0));
@@ -97,6 +97,10 @@ fn dash(v: f32, long: f32, every: f32, soft: f32) -> f32 {
         // Oil where aircraft stand.
         c *= 1.0 - 0.35 * smoothstep(0.62, 0.80, patchy.r);
       }
+    }
+    case LINE: {
+      c = vec3f(0.55, 0.36, 0.05);
+      a = select(0.0, stripe(x, 0.0, 0.10, sx) * 0.85, painted);
     }
     case GRAVEL, GRAVEL_STRIP: {
       let rut = smoothstep(0.55, 0.0, abs(ax - select(w * 0.45, 2.2, look == GRAVEL_STRIP)));
@@ -127,14 +131,16 @@ fn dash(v: f32, long: f32, every: f32, soft: f32) -> f32 {
       let rows = clamp(1.0 - abs(abs(row - 8.75) - 2.7) + 1.6, 0.0, 1.0);
       let which = chance(mixed(vec2i(vec2f(bay, line * 2.0 + step(8.75, row))), 77u));
       let far = smoothstep(4.0, 1.2, wide);
+      // Close to, paint on the ground does not pass for a car.
+      let real = smoothstep(0.16, 0.42, wide);
       let body = stripe(fract(q.x / 2.75) * 2.75, 1.375, 0.92, wide) * stripe(abs(row - 8.75), 2.7, 2.25, wide);
       let car = body * step(which, 0.45);
       let coat = fract(which * 37.0);
       var paint_color = mix(vec3f(0.05, 0.055, 0.065), vec3f(0.62, 0.62, 0.60), step(0.45, coat));
-      if (coat > 0.85) { paint_color = vec3f(0.30, 0.045, 0.035); }
+      if (coat > 0.93) { paint_color = vec3f(0.22, 0.045, 0.035); }
       if (coat < 0.16) { paint_color = vec3f(0.055, 0.10, 0.20); }
       c = mix(c, vec3f(0.50, 0.49, 0.46), stripe(fract(q.x / 2.75) * 2.75, 0.0, 0.06, wide) * rows * 0.7);
-      c = mix(c, mix(vec3f(0.19, 0.19, 0.19), paint_color, far), car * mix(0.5, 1.0, far));
+      c = mix(c, mix(vec3f(0.19, 0.19, 0.19), paint_color, far), car * mix(0.5, 1.0, far) * real);
     }
     default: {
       c = mix(vec3f(0.098, 0.128, 0.046), vec3f(0.215, 0.200, 0.092), patchy.r * 0.6 + grain.g * 0.4);

@@ -80,25 +80,26 @@ async function bringTheRest(game, { ask, end }) {
     game.cockpit(f.cockpit, color, detail);
     console.log(`[guns] page: the cockpit is ready after ${since()}`);
   };
-  const none = new Uint8Array(0);
+  const none = () => new Uint8Array(0);
+  const scenery = load(["scenery"]);
   // First a draft: all of it blurred, but true near the start, so that one can fly low within seconds.
   const draft = async () => {
-    const f = await load([`draft-${map}`, "scenery"]);
-    const parts = await ask("land", f[`draft-${map}`], none, none);
+    const f = await load([`draft-${map}`]);
+    const parts = await ask("land", f[`draft-${map}`], none(), none());
     await nextPicture();
-    game.land(parts, true, f.scenery, none, none);
+    game.land(parts, true, (await scenery).scenery, none(), none());
     console.log(`[guns] page: a draft of the land is ready after ${since()}`);
   };
   const land = async () => {
     const built = [`roads-${map}`, `towns-${map}`];
     const has = built.every(name => FILES[name]);
-    const f = await load([`world-${map}`, "scenery", ...has ? built : []]);
+    const f = await load([`world-${map}`, ...has ? built : []]);
     console.log(`[guns] page: the land is here after ${since()}`);
-    const [roads, towns] = built.map(name => f[name] ?? none);
+    const [roads, towns] = built.map(name => f[name] ?? none());
     // Handing them to the other thread takes them from this one.
     const parts = await ask("land", f[`world-${map}`], roads.slice(), towns.slice());
     await nextPicture();
-    game.land(parts, false, f.scenery, roads, towns);
+    game.land(parts, false, (await scenery).scenery, roads, towns);
     console.log(`[guns] page: the land is prepared after ${since()}`);
   };
   await draft();

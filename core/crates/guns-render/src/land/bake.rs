@@ -118,7 +118,7 @@ fn draft(pack: &Pack<'_>, heights: &[u16], step: f32, sizes: Sizes, shares: &[u8
         [forest, field, water, bare].map(|v| (v * 252.0 / 255.0) as u8)
     });
     let mut kinds = grid(sizes.kinds, |i, j| if northern { [far(i, j, sizes.kinds, &high) as u8, 0, 0, 0] } else { [0; 4] });
-    for (column, row, side, classes) in pack.pieces(Layer::Cover)? {
+    for guns_world::pack::Piece { column, row, side, raw: classes } in pack.pieces(Layer::Cover)? {
         let count = |out: &mut [[u8; 4]], across: usize, of: &dyn Fn(u8) -> Option<usize>| {
             let each = 2 * NEAR_NODES / across;
             for (j, i) in (0..side / each).flat_map(|j| (0..side / each).map(move |i| (j, i))) {
@@ -149,7 +149,7 @@ fn draft(pack: &Pack<'_>, heights: &[u16], step: f32, sizes: Sizes, shares: &[u8
         }
     }
     let mut tint = vec![0x88u8; n * n];
-    for (column, row, side, t) in pack.pieces(Layer::Tint)? {
+    for guns_world::pack::Piece { column, row, side, raw: t } in pack.pieces(Layer::Tint)? {
         let each = NEAR_NODES / n;
         for (j, i) in (0..side / each).flat_map(|j| (0..side / each).map(move |i| (j, i))) {
             tint[(row * side / each + j) * n + column * side / each + i] = t[j * each * side + i * each];

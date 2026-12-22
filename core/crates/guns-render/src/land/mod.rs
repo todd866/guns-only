@@ -142,7 +142,7 @@ struct Budget {
 }
 
 const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1), big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022 };
-const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7), big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0012 };
+const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7), big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016 };
 
 fn budget(gpu: &Gpu) -> &'static Budget {
     if gpu.quality.detail > 0 { &MAC } else { &TV }
@@ -160,7 +160,8 @@ struct Pipelines {
     lamps: wgpu::RenderPipeline,
     made: wgpu::RenderPipeline,
     runways: wgpu::RenderPipeline,
-    buildings: wgpu::RenderPipeline,
+    /// Near and far: see towns.rs.
+    buildings: [wgpu::RenderPipeline; 2],
 }
 
 pub struct Land {
@@ -325,6 +326,11 @@ impl Land {
         self.loaded.as_ref()?.built.as_ref().map(|b| &b.what.towns)
     }
 
+    /// Triangles of roads and of buildings in the frame last chosen.
+    pub fn built_triangles(&self) -> (u32, u32) {
+        self.loaded.as_ref().and_then(|l| l.built.as_ref()).map_or((0, 0), |b| (b.made.triangles(), b.buildings.triangles()))
+    }
+
     /// Choose what to draw. Call it before the scene's own pass begins.
     pub fn prepare(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, camera: &Camera, light: &Light, size: (u32, u32)) {
         let Some(l) = &mut self.loaded else { return };
@@ -359,7 +365,7 @@ impl Land {
         if let Some(b) = &mut l.built {
             let rows: Vec<[f32; 4]> = b.middles.iter().map(|m| (*m - eye).to_f32()).map(|[x, y, z]| [x, y, z, 0.0]).collect();
             gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&rows));
-            b.made.choose(&view, budget, &b.middles);
+            b.made.choose(&view, budget, &b.middles, above_ground);
             b.buildings.choose(&view, budget, &b.middles);
             gpu.queue.write_buffer(&b.strips, 0, bytemuck::cast_slice(&b.made.strips(eye)));
         }
@@ -410,8 +416,7 @@ impl Land {
             }
         }
         if let Some(b) = &l.built {
-            pass.set_pipeline(&self.pipelines.buildings);
-            b.buildings.draw(pass);
+            b.buildings.draw(pass, &self.pipelines.buildings);
         }
         pass.set_vertex_buffer(0, self.patches.slice(..));
         pass.set_index_buffer(self.patch_indices.slice(..), wgpu::IndexFormat::Uint16);
@@ -631,7 +636,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map) -> Pipel
         lamps: pipeline("lamps", (&lamps, "fs"), &[], &[rows(size_of::<Glow>(), each_one, &two)], Goes::Glow),
         made: pipeline("roads", (&made, "fs"), &[], &[rows(size_of::<Point>(), each_corner, &point), rows(16, each_one, &origin)], Goes::Sheet),
         runways: pipeline("runways", (&runways, "fs"), &[], &[rows(size_of::<Strip>(), each_one, &strip)], Goes::Sheet),
-        buildings: pipeline("buildings", (&buildings, "fs"), &[], &[rows(size_of::<Block>(), each_one, &block)], Goes::Solid),
+        buildings: [0.0, 1.0].map(|far| pipeline("buildings", (&buildings, "fs"), &[("FAR", far)], &[rows(size_of::<Block>(), each_one, &block)], Goes::Solid)),
     }
 }
 

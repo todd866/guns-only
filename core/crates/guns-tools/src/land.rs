@@ -41,9 +41,6 @@ impl Time {
         }
     }
 
-    fn season(self, map: &Map, lamps: f32) -> Season {
-        Season { mist: if self == Time::Dawn { 0.02 } else { 0.0 }, lamps, ..Season::of(map) }
-    }
 }
 
 /// Runway lights bright enough to be found by day.
@@ -115,14 +112,25 @@ const ALASKA: &[View] = &[
     view("alaska-suburb-300ft", Time::Gold, (-34_000.0, -21_500.0, Ground(90.0)), 60.0, -12.0, 0.0),
     view("alaska-downtown-500ft", Time::Gold, (-41_300.0, -10_900.0, Sea(170.0)), 78.0, -5.0, 0.0),
     view("alaska-short-final", Time::Gold, (-38_250.0, -6_800.0, Sea(118.0)), 80.6, -3.5, LIT),
-    view("alaska-ramp", Time::Noon, (-35_900.0, -6_760.0, Ground(28.0)), 30.0, -12.0, LIT),
+    view("alaska-ramp", Time::Noon, (-37_150.0, -7_150.0, Ground(45.0)), 48.0, -14.0, LIT),
+    view("alaska-numbers", Time::Gold, (-37_380.0, -6_658.0, Ground(45.0)), 80.6, -22.0, LIT),
+    view("alaska-closed", Time::Noon, (-34_556.0, -7_760.0, Ground(70.0)), 0.6, -20.0, 0.0),
+    view("alaska-palmer", Time::Gold, (3_330.0, 34_300.0, Ground(190.0)), 180.0, -9.0, LIT),
     view("alaska-butte-500ft", Time::Gold, (11_500.0, 22_600.0, Ground(150.0)), 294.0, -4.0, 0.0),
     view("alaska-twelvemile", Time::Noon, (-30_200.0, 49_300.0, Ground(350.0)), 0.0, -14.0, 0.0),
     view("alaska-docks", Time::Gold, (-40_600.0, -7_400.0, Sea(200.0)), 140.0, -12.0, 0.0),
+    view("alaska-farms-august", Time::Noon, (11_500.0, 24_600.0, Ground(200.0)), 285.0, -10.0, 0.0),
+    view("alaska-glacier-august", Time::Noon, (38_500.0, 12_500.0, Sea(900.0)), 285.0, -12.0, 0.0),
     view("alaska-down", Time::Noon, (-37_000.0, -10_500.0, Sea(3048.0)), 90.0, -60.0, 0.0),
 ];
 
 impl View {
+    fn season(&self, map: &Map) -> Season {
+        let usual = Season { mist: if self.time == Time::Dawn { 0.02 } else { 0.0 }, lamps: self.lamps, ..Season::of(map) };
+        // The middle of August, before anything has turned.
+        if self.name.ends_with("august") { Season { autumn: 0.0, snow_line: 1_900.0, ..usual } } else { usual }
+    }
+
     fn camera(&self, stage: &mut Stage) -> Camera {
         let height = match self.height {
             Sea(h) => h,
@@ -184,7 +192,7 @@ fn draw(stage: &mut Stage, map: &Map, views: &[&View], dir: &str) {
     let frame = Frame::default();
     for view in views {
         let start = std::time::Instant::now();
-        stage.land().season = view.time.season(map, view.lamps);
+        stage.land().season = view.season(map);
         stage.clouds(&view.time.sky().weather(1));
         let camera = view.camera(stage);
         // The clouds settle over a few frames.
@@ -201,25 +209,26 @@ fn draw(stage: &mut Stage, map: &Map, views: &[&View], dir: &str) {
 /// the land to draw, on average and at worst. The worst matters as much, because one slow frame is
 /// seen as a hitch.
 fn cost(stage: &mut Stage, map: &Map, views: &[&View]) {
-    const TIMED: usize = 300;
+    let timed = std::env::var("GUNS_TIMED").ok().and_then(|n| n.parse().ok()).unwrap_or(300usize);
     let frame = Frame::default();
-    println!("{:24} {:>8} {:>12} {:>8}", "", "frame ms", "choosing ms", "at worst");
+    println!("{:24} {:>8} {:>12} {:>8} {:>16}", "", "frame ms", "choosing ms", "at worst", "roads, buildings");
     for view in views {
-        stage.land().season = view.time.season(map, view.lamps);
+        stage.land().season = view.season(map);
         stage.clouds(&view.time.sky().weather(1));
         let mut camera = view.camera(stage);
         let step = camera.att.forward().flat() * (230.0 / 60.0);
         (0..30).for_each(|_| stage.draw(&scene(view, camera, &frame)));
-        let (mut whole, mut choosing) = (0.0, Vec::with_capacity(TIMED));
-        for _ in 0..TIMED {
+        let (mut whole, mut choosing) = (0.0, Vec::with_capacity(timed));
+        for _ in 0..timed {
             camera.eye += step;
             choosing.push(stage.choose_land(&scene(view, camera, &frame)));
             let start = std::time::Instant::now();
             stage.draw(&scene(view, camera, &frame));
             whole += start.elapsed().as_secs_f64() * 1e3;
         }
-        let (mean, worst) = (choosing.iter().sum::<f64>() / TIMED as f64, choosing.iter().copied().fold(0.0, f64::max));
-        println!("{:24} {:8.2} {mean:12.2} {worst:8.2}", view.name, whole / TIMED as f64);
+        let (mean, worst) = (choosing.iter().sum::<f64>() / timed as f64, choosing.iter().copied().fold(0.0, f64::max));
+        let (roads, buildings) = stage.land().built_triangles();
+        println!("{:24} {:8.2} {mean:12.2} {worst:8.2} {:>16}", view.name, whole / timed as f64, format!("{}k, {}k", roads / 1000, buildings / 1000));
     }
     println!("on {}", stage.device_name());
 }

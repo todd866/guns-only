@@ -30,6 +30,9 @@ pub struct Block {
     square: u16,
 }
 
+/// Metres off within which a building is drawn whole.
+const WHOLE: f64 = 2_500.0;
+
 /// Beyond [`Build`]: a plain box of concrete, for bridges, and of old wood, for pylons.
 const CONCRETE: u8 = 12;
 const TIMBER: u8 = 13;
@@ -50,7 +53,8 @@ pub struct Buildings {
     /// About how wide each looks, metres.
     sizes: Vec<f32>,
     squares: Vec<Square>,
-    draws: Vec<Range<u32>>,
+    /// Whole boxes, and those so far off that only what faces the eye is drawn.
+    draws: [Vec<Range<u32>>; 2],
 }
 
 /// Corners of the box: see buildings.wgsl.
@@ -113,13 +117,13 @@ impl Buildings {
             indices: filled(gpu, "building corners", wgpu::BufferUsages::INDEX, &indices()),
             sizes: laid.sizes.clone(),
             squares: laid.groups.clone(),
-            draws: Vec::new(),
+            draws: Default::default(),
         }
     }
 
     /// Choose the squares in view, nearest first, and in each only what is large enough to see.
     pub fn choose(&mut self, view: &View, budget: &Budget, middles: &[V3]) {
-        self.draws.clear();
+        self.draws.iter_mut().for_each(Vec::clear);
         let mut near: Vec<(f64, &Square)> = Vec::new();
         for s in &self.squares {
             let (middle, radius) = (middles[s.number as usize], s.radius as f64);
@@ -133,20 +137,28 @@ impl Buildings {
             let sizes = &self.sizes[s.first as usize..s.last as usize];
             let seen = sizes.partition_point(|size| *size > away as f32 * budget.least);
             if seen > 0 {
-                self.draws.push(s.first..s.first + seen as u32);
+                self.draws[(away > WHOLE) as usize].push(s.first..s.first + seen as u32);
             }
         }
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.draws.is_empty() {
-            return;
-        }
+    pub fn triangles(&self) -> u32 {
+        let count = |far: usize| self.draws[far].iter().map(|d| d.end - d.start).sum::<u32>();
+        count(0) * (self.indices.size() / 6) as u32 + count(1) * 6
+    }
+
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, [near, far]: &[wgpu::RenderPipeline; 2]) {
         pass.set_vertex_buffer(0, self.rows.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        let count = (self.indices.size() / 2) as u32;
-        for rows in &self.draws {
-            pass.draw_indexed(0..count, 0, rows.clone());
+        pass.set_pipeline(near);
+        for rows in &self.draws[0] {
+            pass.draw_indexed(0..(self.indices.size() / 2) as u32, 0, rows.clone());
+        }
+        pass.set_pipeline(far);
+        for rows in &self.draws[1] {
+            // One long wall, one end and the roof: six triangles of the same corners, which the shader turns to
+            // face the eye.
+            pass.draw(0..18, rows.clone());
         }
     }
 }

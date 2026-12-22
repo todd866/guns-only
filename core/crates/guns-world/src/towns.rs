@@ -50,6 +50,21 @@ pub struct Lot {
     pub corners: Vec<[f64; 2]>,
 }
 
+impl Lot {
+    pub fn covers(&self, p: [f64; 2]) -> bool {
+        let Some(first) = self.corners.first() else { return false };
+        // None is larger than this.
+        if (first[0] - p[0]).abs().max((first[1] - p[1]).abs()) > 4_000.0 {
+            return false;
+        }
+        let turn = |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        self.corners.as_chunks::<3>().0.iter().any(|[a, b, c]| {
+            let sides = [turn(*a, *b), turn(*b, *c), turn(*c, *a)];
+            sides.iter().all(|s| *s <= 0.0) || sides.iter().all(|s| *s >= 0.0)
+        })
+    }
+}
+
 /// An airstrip too small to be in [`crate::Map::runways`].
 pub struct Airstrip {
     pub from: [f64; 2],
@@ -159,10 +174,11 @@ impl Towns {
     /// Every building whose middle is within `reach` metres of a place, east and north.
     pub fn near(&self, at: [f64; 2], reach: f64) -> impl Iterator<Item = &Building> {
         let n = |v: f64| ((v + NEAR_HALF) / SQUARE).clamp(0.0, SQUARES as f64 - 1.0) as usize;
-        let columns = if self.squares.is_empty() { 1..=0 } else { n(at[0] - reach)..=n(at[0] + reach) };
+        let columns = n(at[0] - reach)..=n(at[0] + reach);
         (n(at[1] - reach)..=n(at[1] + reach))
             .flat_map(move |j| columns.clone().map(move |i| j * SQUARES + i))
-            .flat_map(|k| &self.buildings[self.squares[k].clone()])
+            .filter_map(|k| self.squares.get(k))
+            .flat_map(|s| &self.buildings[s.clone()])
             .filter(move |b| (b.at[0] as f64 - at[0]).abs().max((b.at[1] as f64 - at[1]).abs()) <= reach)
     }
 

@@ -98,7 +98,7 @@ fn end_paint(q: vec2f, half: f32, length: f32, name: vec3u, soft: vec2f) -> f32 
   var c = mix(vec3f(0.078, 0.078, 0.077), vec3f(0.128, 0.125, 0.117), stain.g * 0.5 + patchy * 0.5);
   if (closed) { c = mix(c, vec3f(0.165, 0.160, 0.145), 0.6); }
   // Old joints, sealed with tar.
-  c *= 1.0 - 0.25 * max(thin(fract(in.at.x / 7.6) * 7.6 - 3.8, 0.05, soft.x), thin(fract(in.at.y / 30.0) * 30.0 - 15.0, 0.06, soft.y));
+  c *= 1.0 - 0.25 * smoothstep(5.0, 1.5, soft.x) * max(thin(fract(in.at.x / 7.6) * 7.6 - 3.8, 0.05, soft.x), thin(fract(in.at.y / 30.0) * 30.0 - 15.0, 0.06, soft.y));
   let on_runway = band(ax, 0.0, half, soft.x);
   let ends = vec2f(in.at.y - in.short.x, length - in.short.y - in.at.y);
   let from_end = min(ends.x, ends.y);

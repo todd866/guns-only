@@ -3,6 +3,9 @@
 
 @group(1) @binding(14) var<uniform> squares: array<vec4f, 1024>;
 
+// So far off that a roof is a flat lid, and only the two walls that face the eye are drawn.
+override FAR: bool = false;
+
 struct V {
   @builtin(position) clip: vec4f,
   @location(0) p: vec3f,
@@ -63,6 +66,9 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
   let h = mixed(vec2i(i32(round(at.x * 32767.0)), i32(round(at.z * 32767.0))), 700u);
   let a = chance(h);
   let b = chance(mixed(vec2i(i32(h & 0xffffu), 3), 701u));
+  let turn = at.w * 3.14159265;
+  let s = sin(turn); let c = cos(turn);
+  let place = at.xyz * 32767.0 / 16.0 + squares[square].xyz;
   let half = vec2f(size) / 32.0;       // along x: the long side; y: the short one
   let tall = f32(kind.x) * 0.5;
   // How far the ridge stands above the eaves.
@@ -81,7 +87,32 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
   var n = vec3f(0.0);
   var uv = vec2f(0.0);
   var wall = vec4f(0.0, eaves, 0.0, a);
-  if (i < 8u) {
+  if (FAR) {
+    // Two triangles a face, and which of the two faces on each side is told by where the eye is.
+    var corners = array(vec2f(-1.0, 0.0), vec2f(-1.0, 1.0), vec2f(1.0, 1.0), vec2f(-1.0, 0.0), vec2f(1.0, 1.0), vec2f(1.0, 0.0));
+    let k = corners[i % 6u];
+    let level = tall - rise * 0.5;
+    if (i < 6u) {
+      let hand = select(1.0, -1.0, place.x * -c + place.z * s > 0.0);
+      q = vec3f(k.x * half.x * hand, k.y * level, half.y * hand);
+      n = vec3f(0.0, 0.0, hand);
+      uv = vec2f((k.x + 1.0) * half.x, k.y * level);
+      wall.x = 2.0 * half.x;
+    } else if (i < 12u) {
+      let hand = select(1.0, -1.0, place.x * s + place.z * c > 0.0);
+      q = vec3f(half.x * hand, k.y * level, -k.x * half.y * hand);
+      n = vec3f(hand, 0.0, 0.0);
+      uv = vec2f((k.x + 1.0) * half.y, k.y * level);
+      wall.x = 2.0 * half.y;
+    } else {
+      q = vec3f(k.x * half.x, level, (1.0 - 2.0 * k.y) * half.y);
+      // One slope or the other, so that a roof still shines or not as it should.
+      let lean = select(-1.0, 1.0, a > 0.5) * rise;
+      n = normalize(vec3f(0.0, half.y, lean));
+      uv = vec2f((k.x + 1.0) * half.x, k.y * half.y);
+      wall = vec4f(2.0 * half.x, half.y, 1.0, a);
+    }
+  } else if (i < 8u) {
     // The long walls, each from bottom left, up, over and down as seen from outside.
     let hand = select(1.0, -1.0, i >= 4u);
     let k = i & 3u;
@@ -121,10 +152,7 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
   }
   // Sunk a little, so that no gap shows on uneven ground.
   if (q.y == 0.0 && build != CONCRETE) { q.y = -0.8; }
-  let turn = at.w * 3.14159265;
-  let s = sin(turn); let c = cos(turn);
   // Along is the heading; across is to its left, which keeps every face the right way round.
-  let place = at.xyz * 32767.0 / 16.0 + squares[square].xyz;
   var p = place + vec3f(q.x * s - q.z * c, q.y, q.x * c + q.z * s);
   let facing = vec3f(n.x * s - n.z * c, n.y, n.x * c + n.z * s);
   let height = p.y + frame.eye.y;
@@ -195,6 +223,10 @@ fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half -
       if (short) { albedo = mix(albedo, albedo * select(vec3f(0.45), vec3f(0.60, 0.62, 0.65), in.build == HANGAR), band(middle, 0.0, gap, wide) * band(y, 0.0, door, wide)); }
     }
     glass *= fade;
+    // Windows too small to draw still darken the wall.
+    if (in.build == TOWER || in.build == BLOCK) { albedo *= mix(0.66, 1.0, fade); }
+  } else if (in.build == TOWER || in.build == BLOCK) {
+    albedo *= 0.66;
   }
   // The foot of a wall sees less sky, and is splashed.
   let open = select(mix(0.62, 0.92, smoothstep(0.0, 5.0, in.at.y)), 1.0, roof);
