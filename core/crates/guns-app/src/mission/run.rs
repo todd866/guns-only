@@ -103,6 +103,10 @@ pub struct Run {
     sun: V3,
     told: Told,
     clicks: usize,
+    /// Seconds since the last of them.
+    clicked: f64,
+    /// Nothing has gone wrong yet, and this is not a second try.
+    first_go: bool,
     cues: Vec<Cue>,
 }
 
@@ -136,6 +140,8 @@ impl Run {
             sun: light.sun,
             told: Told::default(),
             clicks: 0,
+            clicked: 1.0,
+            first_go: true,
             cues: Vec::new(),
         };
         run.begin_pass();
@@ -147,7 +153,8 @@ impl Run {
         self.person.eye
     }
 
-    fn ask(&self) -> Ask {
+    /// What she asked for this time.
+    pub fn ask(&self) -> Ask {
         self.spotter.asks[self.pass.min(self.spotter.asks.len() - 1)]
     }
     pub fn passes(&self) -> usize {
@@ -164,6 +171,7 @@ impl Run {
     /// Fly this pass again.
     pub fn again(&mut self) {
         self.photos.truncate(self.pass);
+        self.first_go = false;
         self.speech.hush();
         self.begin_pass();
         // They have heard it all; only what to do is worth saying again.
@@ -234,9 +242,25 @@ impl Run {
         (t, (to - jet.vel * t).length())
     }
 
+    pub fn is_first_go(&self) -> bool {
+        self.first_go
+    }
+    /// She is saying what to do this moment.
+    pub fn calling(&self) -> Option<Ask> {
+        (self.stage == Stage::Fly && self.told.call).then(|| self.ask())
+    }
+    /// Pictures taken so far in the film, and how much the mirror hides now, 0..1.
+    pub fn clicked(&self) -> usize {
+        self.clicks
+    }
+    pub fn blink(&self) -> f32 {
+        (1.0 - self.clicked / 0.035).clamp(0.0, 1.0) as f32
+    }
+
     /// Once a picture: talk, and move the film on.
     pub fn pass_time(&mut self, dt: f64, frame: &Frame, career: &mut Career) {
         self.age += dt;
+        self.clicked += dt;
         self.speech.pass_time(dt);
         for line in self.speech.take_begun() {
             self.cues.push(Cue::Said(line));
@@ -247,7 +271,7 @@ impl Run {
                 let (from, to) = (self.film_time(0.0), self.film_time(self.age));
                 let gone = self.burst.iter().filter(|s| s.time > from && s.time <= to).count();
                 if gone > self.clicks {
-                    self.clicks = gone;
+                    (self.clicks, self.clicked) = (gone, 0.0);
                     self.cues.push(Cue::Shutter);
                 }
                 if self.age >= FILM {

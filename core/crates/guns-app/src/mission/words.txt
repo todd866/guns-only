@@ -20,6 +20,8 @@
 #   again                    the last picture was bad too
 #   asked                    she got the thing she asked for
 #   pending                  the squadron has not named the player yet
+# And at the end of a mission:
+#   top, gold, silver, bronze   the medal
 
 # ---- Photographs: good ----
 [photo] DOT

@@ -23,12 +23,13 @@ mod pace;
 pub mod runway;
 mod safety;
 mod screen;
+pub mod scripted;
 mod settings;
 pub mod thumb;
 mod timing;
 
-pub use app::{App, Feedback, SKY, weather};
+pub use app::{App, Exposing, Feedback, SKY, weather};
 pub use assets::{Assets, FILES, RUNWAY_LAMPS};
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;
-pub use screen::{Outcome, Screen};
+pub use screen::{Outcome, Screen, develop_one, png};

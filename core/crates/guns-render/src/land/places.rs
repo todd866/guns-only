@@ -18,7 +18,8 @@ pub struct Standing {
 /// Somebody or something that a mission puts on the ground for a while.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Visitor {
-    /// The name of a model in the scenery file, or `sheep` or `spotter`.
+    /// The name of a model in the scenery file, or `sheep` or `spotter`. Empty for a clearing with nobody in
+    /// it.
     pub name: &'static str,
     /// East and north, metres, and the compass heading it faces, radians.
     pub at: [f64; 2],
@@ -105,7 +106,7 @@ impl Places {
         if let Some(first) = visitors.first() {
             self.origins[VISITING] = v3(first.at[0], 0.0, first.at[1]);
         }
-        visitors.iter().try_for_each(|v| self.stand(kit, ground, v.name, v.at, v.heading))
+        visitors.iter().filter(|v| !v.name.is_empty()).try_for_each(|v| self.stand(kit, ground, v.name, v.at, v.heading))
     }
 
     pub fn visitors(&self) -> &[Visitor] {

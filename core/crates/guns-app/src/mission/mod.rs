@@ -6,6 +6,7 @@
 pub mod camera_work;
 pub mod judge;
 pub mod list;
+pub mod page;
 mod run;
 mod speech;
 pub mod words;

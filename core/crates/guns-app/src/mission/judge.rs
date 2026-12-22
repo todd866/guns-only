@@ -94,7 +94,7 @@ impl Sight {
         let spectacle = f64::from(u8::from(self.burner)) * 9.0 + f64::from(u8::from(self.vapour)) * 11.0;
         // Going away is only worth having for the fire.
         let face = if self.coming < -0.55 && !self.burner { 0.6 } else { 1.0 };
-        let shown = 30.0 * ramp(self.top, 0.0, 0.72) * face + 14.0 * f64::from(u8::from(self.look)) + spectacle + 12.0 * light + 6.0 * f64::from(u8::from(self.ground));
+        let shown = 28.0 * ramp(self.top, 0.0, 0.72) * face + 14.0 * f64::from(u8::from(self.look)) + spectacle + 12.0 * light + 3.0 * f64::from(u8::from(self.ground)) + 5.0 * ramp(-self.away, -560.0, -330.0);
         let sharp = 1.0 - 0.75 * ramp(self.blur, 0.004, 0.022);
         let whole = ramp(self.whole, 0.3, 1.0);
         ((18.0 * size + shown * (0.25 + 0.75 * size)) * sharp * whole).clamp(0.0, 100.0)

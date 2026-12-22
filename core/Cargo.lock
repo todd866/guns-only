@@ -322,6 +322,7 @@ dependencies = [
  "guns-metalfx",
  "guns-render",
  "log",
+ "png",
  "web-time",
 ]
 

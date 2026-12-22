@@ -118,9 +118,10 @@ struct Drawn {
 
 @fragment fn fs(in: Slice) -> Drawn {
   let v = vapours[in.row];
-  // Each pixel's stack starts at its own place, which hides where the slices meet the wing.
+  // Each pixel's stack starts at its own place, which hides where the slices meet the wing. It moves with
+  // time, even within the opening of a shutter.
   let away = dot(in.p, frame.forward.xyz);
-  let start = fract(52.9829189 * fract(dot(in.clip.xy, vec2f(0.06711056, 0.00583715))) + v.z.w * 7.31);
+  let start = fract(52.9829189 * fract(dot(in.clip.xy, vec2f(0.06711056, 0.00583715))) + fract(v.z.w * 2917.0));
   let p = in.p * (1.0 + (start - 0.5) * in.apart / away);
   let q = vec4f(p, 1.0) * v.body;
   let inside = abs(q - BOX_MIDDLE) - BOX_HALF;
