@@ -54,8 +54,10 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 - A photograph is about fifty ordinary pictures over one opening of the shutter, from all over the lens, averaged by
   `guns_render::Darkroom`, one with each picture on the display. The album stores no pictures: it keeps where everything was
   and takes them again.
-- A mission names its map. When that is not the land there now, `App::bound_for` says so and the shell brings it: natively
-  `Screen::travel`, in a browser by loading the page again with `?map=`. The sky belongs to the map: `guns_app::sky`.
+- A mission names its map. When that is not the land there now, `App::bound_for` says so and the shell brings it: in the apps
+  `Traveller`, on a thread of its own, and in a browser by loading the page again, which reads where to go from the line
+  `over` in the settings. The same happens for a place chosen in the menu: `Go` in menu.rs has a page of them for each map.
+- `Mission::when` is the day of the year and the hour. `Conditions` (when.rs) makes the sun, the leaves and the snow of it.
 - Words that are not public are built in from the folder named in `GUNS_STORY`: every `words-*.txt` there, in the form of
   `words.txt`, replaces what is said at the same moments. Without it the missions play the same with other words.
 - In a push everybody's turn is worked out backwards from the picture at the time, in `list.rs`. `tests/push.rs` flies it on
@@ -140,11 +142,13 @@ may change at any time; a new sun relights the clouds once, on the graphics card
   `towns.rs` draws every building as one box, of six triangles beyond 2.5 km.
 - `north.wgsl` is the ground of a northern map, chosen when the pipelines are made, so that neither map pays for
   the other. Call `land.expect(map)` before the first picture to make them early.
+- Stand on `guns_app::Terrain`, not on the ground alone, wherever buildings matter: it knows their roofs.
 - A web page begins with a draft of the map: `Pack::is_draft`, and `draft` in apps/web/pack.py.
 - `assets/scenery/scenery.gws` holds trees and buildings. `pack.py` beside it makes it from the
   scenery kit.
 - Nothing on the land moves, so the motion of any pixel of it follows from its depth and the two
   cameras.
+- `guns go DIRECTORY alaska-off-24` goes from the valley to a place in the menu as the apps do, and draws it.
 - `guns land all DIRECTORY` draws every named view; `guns land cost -` times the first map's and `guns land cost-alaska -`
   Alaska's. With `GUNS_BARE` set there are no roads or buildings, which shows what those cost.
 - `guns world all DIRECTORY` draws the jet over the land. `guns world strip` keeps 48 frames of low
