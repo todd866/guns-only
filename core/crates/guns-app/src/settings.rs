@@ -4,11 +4,17 @@
 use crate::camera::View;
 use guns_flight::Handling;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub handling: Handling,
     pub view: View,
     pub timing: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings { handling: Handling::Corrected, view: View::default(), timing: false }
+    }
 }
 
 const HANDLING: [(&str, Handling); 2] = [("original", Handling::Original), ("corrected", Handling::Corrected)];
@@ -20,7 +26,9 @@ impl Settings {
         let mut out = Settings::default();
         for line in String::from_utf8_lossy(bytes).lines() {
             match line.split_once(' ') {
-                Some(("handling", word)) => pick(&HANDLING, word, &mut out.handling),
+                // Called "handling" while the browser game's laws were what everyone began with; those records say
+                // nothing about what the player wants.
+                Some(("laws", word)) => pick(&HANDLING, word, &mut out.handling),
                 Some(("view", word)) => pick(&VIEW, word, &mut out.view),
                 Some(("timing", word)) => pick(&TIMING, word, &mut out.timing),
                 _ => {}
@@ -31,7 +39,7 @@ impl Settings {
 
     pub fn write(&self) -> String {
         format!(
-            "handling {}\nview {}\ntiming {}\n",
+            "laws {}\nview {}\ntiming {}\n",
             word(&HANDLING, self.handling),
             word(&VIEW, self.view),
             word(&TIMING, self.timing)
@@ -66,6 +74,6 @@ mod tests {
     #[test]
     fn nonsense_leaves_the_defaults() {
         assert_eq!(Settings::read(&[0xff, 0x00, b'\n', b'v']), Settings::default());
-        assert_eq!(Settings::read(b"view sideways\nhandling corrected").handling, Handling::Corrected);
+        assert_eq!(Settings::read(b"view sideways\nlaws original").handling, Handling::Original);
     }
 }
