@@ -980,8 +980,9 @@ impl App {
             self.note = Some(("THE RUNWAY IS STILL ON ITS WAY", 20.0));
             return false;
         }
-        if go.sortie().is_some() && self.files != Files::Here {
-            // The jet flies on until it comes.
+        // The jet flies on until it comes. It works so near the ground that it waits for the land too, all of it: on the
+        // web page a map of it is there first, and that can be a house too high or too low.
+        if go.sortie().is_some() && (self.files != Files::Here || self.land.runway().is_none()) {
             if self.files == Files::Away {
                 self.files = Files::Wanted;
             }
