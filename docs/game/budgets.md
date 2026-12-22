@@ -8,8 +8,9 @@ A stranger waits for the download and feels every slow frame. Both are part of t
 
 | Files | At most | Why |
 |---|---|---|
-| `core/assets` | 60 MB | the whole game's data as it is stored; about 43 MB in December 2026 |
-| `core/assets/world` | 32 MB | the land, which is nearly all of the first wait |
+| `core/assets` | 80 MB | the whole game's data as it is stored; raised from 60 on 22 December 2026 because there are two maps, of which a player waits for one at a time |
+| `core/assets/world/world.*` | 32 MB | the first land, which is nearly all of the first wait |
+| `core/assets/world/alaska.*` | 32 MB | the second, the same |
 | `core/assets/models` | 22 MB | one jet and one cockpit take 16 |
 | `apps/web` | 0.2 MB | the page is a shell and holds no game |
 
@@ -23,6 +24,6 @@ A stranger waits for the download and feels every slow frame. Both are part of t
 | From opening the page to flying | first flight before the full-detail jet, cockpit and trees arrive | `apps/web/test.mjs` prints what was sent and when |
 | Memory on an Apple TV | well under 2 GB, where the system closes a game | on the device |
 
-The scene may be drawn smaller to keep the rate; the instruments and words never are. Sound is built on short public-domain recordings: about 0.95 MB for flying, fetched after the first picture, and 1 MB more only when the story goes on the ground. The sound thread never waits, allocates or logs.
+The scene may be drawn smaller to keep the rate; the instruments and words never are. Sound is built on short public-domain recordings: about 0.9 MB for flying, fetched after the first picture, 0.7 MB more with the helicopter, and 1 MB more only when the story goes on the ground. The sound thread never waits, allocates or logs.
 
 If your job draws or runs something every frame, say on the card what it costs and how you know. "I could not measure it here" is a good answer; a guess given as a measurement is not.

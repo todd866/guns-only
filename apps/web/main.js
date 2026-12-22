@@ -1,14 +1,16 @@
-import start, { Game } from "./guns.js";
+import start, { Game, helicopter_files } from "./guns.js";
 import { Controls } from "./controls.js";
 import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
 import { Sound } from "./sound.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16;
+const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256;
 /** What the round buttons are for, by the number the game gives, and what each is then called. */
-const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null]];
+const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"]];
 const SETTINGS = "guns-only-flight";
+/** The countries there are, by the names they have in the address, with their numbers in guns_world::maps. */
+const MAPS = { canyon: 1, alaska: 2 };
 
 const canvas = document.getElementById("game");
 const words = document.getElementById("words");
@@ -32,11 +34,58 @@ const remembered = {
   write(text) { try { localStorage.setItem(SETTINGS, text); } catch { /* nothing to be done */ } },
 };
 
+/** Between one country and the next the page begins again, so that the memory of the first is given back. */
+const journey = {
+  begin() {
+    try { sessionStorage.setItem(SETTINGS, "on the way"); } catch { /* the settings alone will do on a computer */ }
+    here.delete("map");
+    location.assign(`${location.pathname}?${here}`);
+  },
+  /** Whether this visit is the end of one. */
+  ends() {
+    try {
+      const was = sessionStorage.getItem(SETTINGS);
+      sessionStorage.removeItem(SETTINGS);
+      return !!was;
+    } catch { return false; }
+  },
+};
+
+/** Which country to open over, and what was kept from the last visit. The address decides, and then where the player
+ *  last flew. A phone goes to the larger one only when it is asked to, and not again after it has run out of memory. */
+function whereTo(room) {
+  let saved = remembered.read();
+  const travelled = journey.ends();
+  if (room && (room.deaths || !travelled)) saved = saved.replace(/^over .*\n?/m, "");
+  const name = here.get("map") ?? saved.match(/^over ([a-z]+)-/m)?.[1];
+  return { map: MAPS[name] ?? MAPS.canyon, saved };
+}
+
 function fit() {
   const ratio = Math.min(devicePixelRatio || 1, 2);
   // As it is laid out, not as the window is: a phone's browser moves its bars over the page and back.
   const [width, height] = [canvas.clientWidth, canvas.clientHeight].map(n => Math.max(1, Math.round(n * ratio)));
   return { width, height };
+}
+
+/** Puts a photograph with the player's other downloads. A phone is asked first where it should go, because
+ *  there people look for photographs among their photographs. */
+async function keep(png, touched) {
+  const name = `guns-only-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.png`;
+  const file = new File([png], name, { type: "image/png" });
+  if (touched && navigator.canShare?.({ files: [file] })) {
+    try {
+      return await navigator.share({ files: [file] });
+    } catch (error) {
+      // They thought better of it. Anything else, such as a tap too long ago, leaves the downloads.
+      if (error.name === "AbortError") return;
+    }
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
 /** Load some files by name, with the bar if there is one to show. */
@@ -75,7 +124,7 @@ const nextPicture = () => new Promise(requestAnimationFrame);
  * Everything the first flight did without, brought in behind it. All at once is soonest. With a `room` to keep
  * within it comes one thing after another, the land first, so that their working copies are never there together.
  */
-async function bringTheRest(game, module, first, room) {
+async function bringTheRest(game, module, first, room, map) {
   let { ask, end, onPiece } = first;
   const jet = async () => {
     const f = await load(["jet", "jet-color", "jet-planes", "jet-far", "jet-light"]);
@@ -90,17 +139,43 @@ async function bringTheRest(game, module, first, room) {
     game.cockpit(f.cockpit, color, detail);
     console.log(`[guns] page: the cockpit is ready after ${since()}`);
   };
+  const heavies = async () => {
+    const names = ["airlifter", "tanker", "radar", "heavies_color", "heavies_detail"];
+    const f = await load(names);
+    await nextPicture();
+    game.heavies(...names.map(name => f[name]));
+  };
+  const none = () => new Uint8Array(0);
+  // They go to the graphics card as they come, so that the whole of it is never here at once.
+  const landPart = (which, bytes) => game.landPart(which, bytes);
+  onPiece(landPart);
+  const scenery = load(["scenery"]);
+  const settled = async () => { while (game.arriving()) await nextPicture(); };
+  /** Works out some land and hands it over. */
+  const settle = async (draft, world, roads, towns) => {
+    // What came before has to be on the card first.
+    await settled();
+    const sun = game.land(draft, (await scenery).scenery, roads, towns);
+    // Handing them to the other thread takes them from this one.
+    await ask("land", world, roads.slice(), towns.slice(), sun);
+  };
+  // First a draft: all of it blurred, but true near the start, so that one can fly low within seconds.
+  const draft = async () => {
+    const f = await load([`draft-${map}`]);
+    await settle(true, f[`draft-${map}`], none(), none());
+    console.log(`[guns] page: a draft of the land is ready after ${since()}`);
+    await settled();
+  };
   const land = async () => {
-    const f = await load(["world", "scenery"]);
+    const built = [`roads-${map}`, `towns-${map}`].filter(name => FILES[name]);
+    const f = await load([`world-${map}`, ...built]);
     console.log(`[guns] page: the land is here after ${since()}`);
-    game.land(f.scenery);
-    // They go to the graphics card as they come, so that the whole of it is never here at once.
-    onPiece((which, bytes) => game.landPart(which, bytes));
-    await ask("land", f.world);
+    await settle(false, f[`world-${map}`], ...built.length ? built.map(name => f[name]) : [none(), none()]);
     console.log(`[guns] page: the land is prepared after ${since()}`);
   };
   if (!room) {
-    await Promise.all([jet(), cockpit(), land()]);
+    await draft();
+    await Promise.all([land(), jet(), cockpit(), heavies()]);
     return end();
   }
   if (room.deaths) console.log(`[guns] page: the last visit ran out of memory, so this one does without ${room.deaths > 1 ? "the land" : "the detail"}`);
@@ -109,21 +184,47 @@ async function bringTheRest(game, module, first, room) {
   const afresh = () => {
     end();
     ({ ask, end, onPiece } = helper(module));
+    onPiece(landPart);
   };
   if (room.deaths < 2) {
+    // No draft: for a moment there would be two lands.
     afresh();
     await land();
     end();
-    while (game.arriving()) await nextPicture();
+    await settled();
     if (room.deaths < 1) {
       afresh();
       await jet();
       await cockpit();
+      await heavies();
     }
   }
   end();
   // What dies of it does so within a few seconds.
   setTimeout(() => room.end(), 10_000);
+}
+
+/** The helicopter, for somebody who has chosen to fly it. The game says that it is on its way. */
+async function bringTheHelicopter(game, module, little) {
+  const { ask, end } = helper(module);
+  try {
+    const [names, skins] = helicopter_files();
+    const got = await load(names);
+    const files = names.map(name => got[name]);
+    // One skin after another, so that their working copies are never there together. Two may share a detail picture.
+    const given = [...files];
+    for (let i = 0; i < skins.length; i += 2) {
+      const [color, detail] = [skins[i], skins[i + 1]];
+      [files[color], files[detail]] = await ask("pair", given[color].slice(), given[detail].slice(), little);
+    }
+    game.helicopter(files);
+    console.log(`[guns] page: the helicopter is here after ${since()}, ${names.reduce((sum, name) => sum + FILES[name].bytes, 0)} bytes`);
+  } catch (error) {
+    console.warn("[guns] page: no helicopter:", error);
+    game.helicopter([]);
+  } finally {
+    end();
+  }
 }
 
 async function main() {
@@ -137,21 +238,22 @@ async function main() {
   }
 
   say.textContent = "Getting the jet ready…";
-  const first = Object.keys(FILES).filter(name => FILES[name].first);
+  // An iPad says that it is a Mac. No Mac has a screen to touch.
+  const large = !/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const room = large ? null : new Room();
+  const { map, saved } = whereTo(room);
+  const first = Object.keys(FILES).filter(name => FILES[name].first && (!name.startsWith("floor-") || name === `floor-${map}`));
   const all = first.reduce((sum, name) => sum + FILES[name].bytes, 0);
   let here_now = 0;
   const f = await load(first, bytes => { bar.style.width = `${100 * (here_now += bytes) / all}%`; });
   const module = await WebAssembly.compile(f.code);
-  // An iPad says that it is a Mac. No Mac has a screen to touch.
-  const large = !/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  const room = large ? null : new Room();
   const help = helper(module);
   // They grow while the graphics card is made ready. The sky does without them if they do not come.
-  const clouds = help.ask("clouds", large).catch(error => console.error("[guns] page: no clouds:", error));
+  const clouds = help.ask("clouds", large, map).catch(error => console.error("[guns] page: no clouds:", error));
   await start({ module_or_path: module });
 
   Object.assign(canvas, fit());
-  const game = await Game.open(canvas, large, here.has("demo"), remembered.read(), f.floor, f["jet-light"], f["jet-far"], f["jet-light-color"], f["jet-light-planes"]);
+  const game = await Game.open(canvas, large, map, here.has("demo"), saved, f[`floor-${map}`], f["jet-light"], f["jet-light-color"], f["jet-light-planes"]);
   console.log(`[guns] page: the graphics card is ready after ${since()}`);
   const grown = await clouds;
   if (grown) game.clouds(...grown);
@@ -228,16 +330,21 @@ async function main() {
         document.getElementById("slower").hidden = !slower;
       }
     }
+    if (state & HELICOPTER) bringTheHelicopter(game, module, !large);
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     sound.tell(game.heard(), !!(state & QUIET));
     if (state & GROUND) sound.bring("sound-ground");
+    if (state & HELICOPTER) sound.bring("sound-helo");
     const settings = game.unsaved();
     if (settings) remembered.write(settings);
+    if (game.journey()) return journey.begin();
+    const photograph = game.picture();
+    if (photograph) keep(photograph, controls.touched);
     if (!shown) {
       shown = true;
       words.classList.add("gone");
       console.log(`[guns] page: flying after ${since()}, ${all} bytes`);
-      bringTheRest(game, module, help, room).then(
+      bringTheRest(game, module, help, room, map).then(
         () => console.log(`[guns] page: everything is here after ${since()}`),
         error => console.error("[guns] page: flying on without the rest:", error));
     }

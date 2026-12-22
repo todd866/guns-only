@@ -2,7 +2,7 @@
 
 use crate::bindings::{COMPARE, DEPTH, PICTURE, ROWS, SMOOTH, layout};
 use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, Gpu, HDR_FORMAT};
-use crate::jets::ground::OUTLINE_FORMAT;
+use crate::jets::ground::{OUTLINE_FORMAT, ground_shadow_wgsl};
 use crate::jets::hangar::{LOOK, PLACE};
 use crate::models::material_constants;
 use crate::{FRAME_WGSL, LIGHT_WGSL};
@@ -28,7 +28,18 @@ pub struct Pipelines {
     pub caster: wgpu::RenderPipeline,
     pub canopy: wgpu::RenderPipeline,
     pub lamp: wgpu::RenderPipeline,
+    pub disc: wgpu::RenderPipeline,
+    /// The outside of a ship, on which aircraft throw shadows.
+    pub deck: wgpu::RenderPipeline,
     pub outline: wgpu::RenderPipeline,
+    pub vapour: wgpu::RenderPipeline,
+}
+
+/// Slices in one jet's vapour, on a small machine and on one with power to spare.
+const SLICES: [u32; 2] = [14, 24];
+
+pub fn slices(gpu: &Gpu) -> u32 {
+    SLICES[usize::from(gpu.quality.detail > 0)]
 }
 
 /// Adds light to what is there and leaves alpha alone.
@@ -93,7 +104,8 @@ fn pipeline_layout(gpu: &Gpu, label: &str, groups: &[Option<&wgpu::BindGroupLayo
 }
 
 impl Pipelines {
-    pub fn new(gpu: &Gpu, frame: &wgpu::BindGroupLayout) -> Pipelines {
+    /// `ground` is the layout of [`crate::jets::GroundShadows`].
+    pub fn new(gpu: &Gpu, frame: &wgpu::BindGroupLayout, ground: &wgpu::BindGroupLayout) -> Pipelines {
         let both = Stages::VERTEX_FRAGMENT;
         let scene_layout = layout(gpu, "jets", &[(both, ROWS), (Stages::VERTEX, ROWS), (Stages::FRAGMENT, DEPTH), (Stages::FRAGMENT, COMPARE), (Stages::FRAGMENT, PICTURE)]);
         let caster_layout = layout(gpu, "jets as the sun sees them", &[(Stages::VERTEX, ROWS), (Stages::VERTEX, ROWS)]);
@@ -106,6 +118,8 @@ impl Pipelines {
         let jets = gpu.shader("jets", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, include_str!("../shaders/glass.wgsl")]);
         let casters = gpu.shader("jet shadows", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, include_str!("../shaders/sun_map.wgsl"), include_str!("../shaders/outline.wgsl")]);
         let lamps = gpu.shader("lamps", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/lamp.wgsl")]);
+        let rotors = gpu.shader("rotors", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/rotor.wgsl")]);
+        let decks = gpu.shader("decks", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, &ground_shadow_wgsl(3), include_str!("../shaders/deck.wgsl")]);
         let flames = gpu.shader("flames", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/flame.wgsl")]);
         let smalls = gpu.shader("far jets", &[FRAME_WGSL, include_str!("../shaders/small.wgsl")]);
 
@@ -144,10 +158,27 @@ impl Pipelines {
         let small = without_model("far jets", &smalls, &small_layout, over, DEPTH_COMPARE, None, wgpu::PrimitiveTopology::TriangleStrip, &[]);
         let canopy = on_jets("canopy from inside", "fs_canopy", Some(over), None);
         let lamp = without_model("lamps", &lamps, &flame_layout, ADD, DEPTH_COMPARE, None, wgpu::PrimitiveTopology::TriangleStrip, &[]);
+        let disc = without_model("rotors", &rotors, &flame_layout, over, DEPTH_COMPARE, None, triangles, &[]);
+        let deck = Recipe {
+            label: "decks",
+            module: &decks,
+            groups: &[Some(frame), Some(&scene_layout), Some(&skin_layout), Some(ground)],
+            vertex: "vs",
+            buffers: &[Some(PLACE), Some(LOOK)],
+            fragment: "fs_deck",
+            blend: None,
+            depth: DEPTH_COMPARE,
+            cull: Some(wgpu::Face::Back),
+            topology: triangles,
+            constants: &jet_constants,
+        }
+        .build(gpu);
+        let mists = gpu.shader("vapour", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/vapour.wgsl")]);
+        let vapour = without_model("vapour", &mists, &flame_layout, over, DEPTH_COMPARE, None, wgpu::PrimitiveTopology::TriangleStrip, &[("SLICES", f64::from(slices(gpu)))]);
         let sun_groups = [Some(frame), Some(&caster_layout)];
         let outline = outline(gpu, &casters, &sun_groups);
         let caster = caster(gpu, &casters, &sun_groups);
-        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, solid, tint, glint, flame, flame_around, small, caster, canopy, lamp, outline }
+        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, solid, tint, glint, flame, flame_around, small, caster, canopy, lamp, disc, deck, outline, vapour }
     }
 }
 

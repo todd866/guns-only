@@ -2,7 +2,8 @@
 //! `--features bake`, because the packer takes a minute to compile.
 //!
 //! Every `X_color.png` that has an `X_detail.png`, or shares its family's, becomes `X_color.astc`,
-//! and the detail picture `X_detail.astc`, in the same folders under OUT.
+//! and the detail picture `X_detail.astc`, in the same folders under OUT. MODELS may have a folder for each
+//! aircraft, as the workshop has, or all of them together, as the game has.
 
 use ctt_astcenc::{Context, Flags, Preset, Profile, Swizzle, bindings, config_init};
 use guns_render::models::packed::{BLOCK, Level, size_of_blocks, write};
@@ -16,12 +17,17 @@ pub fn run(args: &[String]) {
     };
     let mut before = 0;
     let mut after = 0;
-    for folder in ["f22", "flanker", "cockpit"] {
+    for folder in ["", "f22", "flanker", "cockpit", "heron", "ship"] {
+        let from = Path::new(models).join(folder);
+        if !from.is_dir() {
+            continue;
+        }
         let into = Path::new(out).join(folder);
         std::fs::create_dir_all(&into).expect("the output folder should be writable");
-        for detail in files(&Path::new(models).join(folder), "_detail.png") {
-            let family = name(&detail).trim_end_matches("_detail.png").to_owned();
-            let levels = shrink_detail(read(&detail));
+        let details = files(&from, "_detail");
+        let families: Vec<String> = details.iter().map(|d| stem(d).trim_end_matches("_detail").to_owned()).collect();
+        for (detail, family) in details.iter().zip(&families) {
+            let levels = shrink_detail(read(detail));
             let mut keep = |file: String, pictures: &[Picture], in_color| {
                 let packed = pack(pictures, in_color);
                 before += pictures.iter().map(|p| p.texels.len() * 4).sum::<usize>();
@@ -29,10 +35,12 @@ pub fn run(args: &[String]) {
                 println!("{file}: {} KB", packed.len() / 1024);
                 std::fs::write(into.join(file), packed).expect("the output should be writable");
             };
-            for color in files(&Path::new(models).join(folder), "_color.png") {
-                if name(&color).starts_with(&family) {
+            for color in files(&from, "_color") {
+                // The longest name that fits: heron_cockpit has a detail picture of its own.
+                let own = families.iter().filter(|f| stem(&color).starts_with(*f)).max_by_key(|f| f.len());
+                if own == Some(family) {
                     let pictures = shrink_color(read(&color), &levels).unwrap_or_else(|e| panic!("{}: {e}", color.display()));
-                    keep(name(&color).replace(".png", ".astc"), &pictures, true);
+                    keep(format!("{}.astc", stem(&color)), &pictures, true);
                 }
             }
             keep(format!("{family}_detail.astc"), &levels, false);
@@ -43,13 +51,15 @@ pub fn run(args: &[String]) {
 
 fn files(folder: &Path, ending: &str) -> Vec<PathBuf> {
     let all = std::fs::read_dir(folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
-    let mut found: Vec<_> = all.flatten().map(|f| f.path()).filter(|p| name(p).ends_with(ending)).collect();
+    let mut found: Vec<_> = all.flatten().map(|f| f.path())
+        .filter(|p| stem(p).ends_with(ending) && p.extension().is_some_and(|e| e == "png" || e == "webp"))
+        .collect();
     found.sort();
     found
 }
 
-fn name(path: &Path) -> &str {
-    path.file_name().and_then(|n| n.to_str()).unwrap_or_default()
+fn stem(path: &Path) -> &str {
+    path.file_stem().and_then(|n| n.to_str()).unwrap_or_default()
 }
 
 fn read(path: &Path) -> Picture {

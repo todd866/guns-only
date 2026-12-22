@@ -1,0 +1,26 @@
+//! Missions: a start in the air, something somebody wants, what people say about it, and a plain record
+//! of what happened, for whatever comes next to use.
+//!
+//! [`list`] is the missions as data, words.txt is all the words, and [`Run`] is one going on.
+
+pub mod camera_work;
+pub mod judge;
+pub mod list;
+mod low;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod low_page;
+pub mod page;
+mod photographs;
+pub mod push;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod push_page;
+mod run;
+mod speech;
+pub mod words;
+
+pub use list::{Ask, Mission, Start, Task};
+pub use low::Low;
+pub use photographs::{Photo, Photographs};
+pub use push::Push;
+pub use run::{Cue, Record, Run, Stage};
+pub use speech::Speech;

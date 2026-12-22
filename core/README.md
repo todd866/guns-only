@@ -9,7 +9,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-life` | What moves on the land and over it: traffic, birds, farms, animals, boats, and how they take a low jet |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
-| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws |
+| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws. In `helo`, how the helicopter flies |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
 | `guns-audio` | The sound: real recordings and a synthesiser, and measures to judge it without hearing it |
 | `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
@@ -34,6 +34,40 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
   `c * (sun_light(p) * max(dot(n, frame.sun.xyz), 0.0) + sky_light(n))`. Multiply by `PI` where a
   formula wants light per area.
 
+## Missions
+
+`guns-app/src/mission` holds the flown parts of the story. Each has a start in the air going in, spoken lines while it is
+flown, and a plain `Record` of what happened coming out, for whatever comes next.
+
+| File | What it does |
+| --- | --- |
+| `list.rs` | The missions, as data: where, what aircraft, what is asked, medals, who stands on the ground. Places live here and nowhere else |
+| `words.txt`, `words.rs` | Every word anybody says, and choosing the one that fits. Change words without touching code |
+| `run.rs` | One mission going on: what every kind has in common, and which rules it goes by |
+| `photographs.rs`, `push.rs` | The rules of each kind: passes for a photographer, and being over a place at a second |
+| `camera_work.rs` | The photographer: when they see the jet, how they swing and zoom, the shutter and the lens |
+| `judge.rs` | What a photograph shows and what it is worth |
+| `page.rs`, `push_page.rs` | Everything a mission draws over the picture |
+
+- `App::begin_mission`, `App::record`, `App::take_cues` are the edges. `career.rs` keeps scores, the album, the callsign and
+  what people think of the player, as lines of text beside the settings. A damaged line costs only itself.
+- A photograph is about fifty ordinary pictures over one opening of the shutter, from all over the lens, averaged by
+  `guns_render::Darkroom`, one with each picture on the display. The album stores no pictures: it keeps where everything was
+  and takes them again.
+- A mission names its map. When that is not the land there now, `App::bound_for` says so and the shell brings it: in the apps
+  `Traveller`, on a thread of its own, and in a browser by loading the page again, which reads where to go from the line
+  `over` in the settings. The same happens for a place chosen in the menu: `Go` in menu.rs has a page of them for each map.
+- `Mission::when` is the day of the year and the hour. `Conditions` (when.rs) makes the sun, the leaves and the snow of it.
+- Words that are not public are built in from the folder named in `GUNS_STORY`: every `words-*.txt` there, in the form of
+  `words.txt`, replaces what is said at the same moments. Without it the missions play the same with other words.
+- In a push everybody's turn is worked out backwards from the picture at the time, in `list.rs`. `tests/push.rs` flies it on
+  every device; `guns mission push FOLDER 1280x720 keyboard first 1 60,0,-4` keeps pictures so many seconds before it.
+- `help.rs` is the help for the hands. It works the same stick and lever as anybody, and never changes how the jet flies.
+- `scripted.rs` has players of four skills for every device. `tests/topside.rs` flies them, and medals are set from their scores.
+- `guns mission FOLDER 1280x720 remote regular` keeps what such a player sees. `bad-belly`, `bad-high`, `bad-never`, `bad-close`
+  and `bad-gear` each do one thing wrong.
+- Tell `renderer.land.next` where the camera will jump to, and the trees there are grown beforehand.
+
 ## The sky
 
 | File | What it does |
@@ -47,7 +81,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 Group 0 is the same for every pass that draws the world, and is declared by `FRAME_WGSL` and
 `LIGHT_WGSL`: 0 frame, 1 air, 2 clouds (uniforms), 3 `smooth_clamp`, 4 `tiled` (samplers), 5 ambient
 (uniform), 6 transmittance, 7 sky view, 8 air volume, 9 cloud shade, 10 cloud layer, 11 cloud reach
-(textures). It takes 6 of the 16 textures a stage may use.
+(textures). With the hills' two and the land's own, the ground reads all 16 textures a stage may use.
 
 Clouds are drawn before anything solid. `through_air` looks up how much cloud stands in front of a
 point, so solid things, smoke and tracers all sit rightly in cloud, and no depth buffer is stored:
@@ -67,15 +101,56 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 `sun_light` holds the shadows of clouds and hills, not of jets or trees. Each lit solid pixel pays for
 6 texture reads: 3 in `sun_light` and 3 in `through_air`.
 
+## The helicopter
+
+- `guns_flight::helo` works the rotor out from its blades. `Helo` takes stick positions; `Hands` and `Spot` are the
+  help, and move the same sticks. `data.rs` names the sources and marks what is a surrogate.
+- `cargo test -p guns-flight --test helo -- --nocapture figures` prints it beside published figures.
+- `guns_app::helo` has the sorties: a clearing, a ship, a winch. One `Sortie` value says everything about a flight, so a
+  mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Trip` is what its menu offers.
+- Its files are fetched only when it is chosen: `Screen` reads them from the assets folder, and a web page is told by a
+  bit from `Game::frame`. Meanwhile the last flight stands still and the game says that it is getting it ready.
+- `App::set_the_scene` gives the renderer what differs from place to place at each cut. Over the sea the land is not drawn.
+- Lakes and rivers are water to it, from the map's own cover: it floats for `FLOATS` seconds, then fills.
+- `core/assets/models/pack.py` makes the small files from the workshop's. `guns helo app DIRECTORY` draws it through the
+  game: the menu, the wait and each trip.
+- `guns helo all DIRECTORY` draws it, `guns helo clearing DIRECTORY` flies a sortie and keeps pictures, and
+  `guns helo time` times them.
+- The ship's blocks are written twice: `helo/deck.rs` to stand on, and the model's `build.py` to look at.
+## Teaching
+
+`guns-app/src/teach` teaches somebody to fly while they are flying.
+
+- `mod.rs` asks for one skill at a time, watches the flying, says it more plainly, shows it, and moves on. `known.rs` is
+  what a player has shown they can do, kept in the save; help fades with it. `words.txt` is every line, and may be edited alone.
+- `tuesday.rs` is the first flight. `caption.rs` draws a line, and under it the control for whatever is in the player's hands.
+- `school.rs` is all that the rest of the game calls.
+- A mission that needs a skill calls `teacher.want(Want::new(Skill::Low))`. Nothing is said to somebody who has it. Hold your
+  own lines while `teacher.busy()`, and call `teacher.hush(true)` while somebody else is speaking.
+- Nothing is drawn on the display until it has been met: ask `teacher.shows(Item::Height)`.
+- `comfort.rs` fits the controls to a person: one hand, moved buttons, which way is up. Read controls after it, not before.
+- `tests/beginners.rs` plays people who saw at the stick, freeze, press everything or read nothing, on every device.
+  `guns learn FOLDER 1280x720 pad` keeps a picture of every line.
+
 ## The land
 
-- `assets/world/world.gwp` holds the terrain. Its credits are in `ATTRIBUTION.md` beside it and must
-  be shown in the game.
+- A mission chooses its map from `guns_world::maps`: `CANYON`, the first, or `ALASKA`, the real country round
+  Anchorage. Each names its files in `assets/world`, its runways, its snow line and where a flight usually begins. The
+  layouts are in `FORMAT.md` there; the credits are in `ATTRIBUTION.md` and must be shown in the game.
+- Alaska has roads as a graph (`guns_world::roads`), and buildings and paving (`guns_world::towns`). `land.roads()` and
+  `land.towns()` give the ones being drawn. `made.rs` lays roads on the ground as sheets with no depth of their own;
+  `towns.rs` draws every building as one box, of six triangles beyond 2.5 km.
+- `north.wgsl` is the ground of a northern map, chosen when the pipelines are made, so that neither map pays for
+  the other. Call `land.expect(map)` before the first picture to make them early.
+- Stand on `guns_app::Terrain`, not on the ground alone, wherever buildings matter: it knows their roofs.
+- A web page begins with a draft of the map: `Pack::is_draft`, and `draft` in apps/web/pack.py.
 - `assets/scenery/scenery.gws` holds trees and buildings. `pack.py` beside it makes it from the
   scenery kit.
 - Nothing on the land moves, so the motion of any pixel of it follows from its depth and the two
   cameras.
-- `guns land all DIRECTORY` draws every named view; `guns land cost -` times them.
+- `guns go DIRECTORY alaska-off-24` goes from the valley to a place in the menu as the apps do, and draws it.
+- `guns land all DIRECTORY` draws every named view; `guns land cost -` times the first map's and `guns land cost-alaska -`
+  Alaska's. With `GUNS_BARE` set there are no roads or buildings, which shows what those cost.
 - `guns world all DIRECTORY` draws the jet over the land. `guns world strip` keeps 48 frames of low
   flight, and `guns world steady` follows motion from frame to frame and reports what flickers.
 
@@ -134,6 +209,7 @@ words that anyone could make out.
 | --- | --- |
 | `bank.rs` | Opens the recordings, and makes a few seconds of one last for ever |
 | `cockpit.rs`, `outside.rs` | The F-22 from within and from beside it: recordings blended by how it flies, with what must answer the controls at once made on the spot |
+| `helo.rs` | The helicopter from within and from beside it, each scrap of recording laid so that its blade beats fall on the blades of the one being flown; the slap on the way down; and `many`, ninety jets at once |
 | `away.rs` | Distance: late, lower once past, dull, and cancelled in moving bands by the echo off the ground |
 | `ear.rs` | Plugs, headset, helmet and canopy, and the listener's own breath, heart and boots, which grow as the world goes |
 | `place.rs`, `room.rs`, `strike.rs` | The story's rooms, how they ring, and the things that happen in them |
@@ -144,11 +220,17 @@ story calls `app.set_sound_scene(Some(heard))` with a `Place`, a `Wearing`, and 
 canopy), `apu`, `stopped`, `stir` and `mains` it needs, and `None` to go back to the flight. The far room at
 `MassBrief` follows `stir` late, as over a slow link. An engine winds down when `stopped` goes back up.
 
+A recording with blades in it is cut with `"beat"` in `cut.py`, which stretches it so that every blow falls in the
+same place, and `Beating` then joins scraps of it on the beat. The slap follows `slap` in `guns-app/src/sound.rs`:
+it comes when the air through the disc nearly stops while the helicopter still moves along, which is a descent.
+Ninety jets are heard by themselves when enough of `Frame::others` are near with their power up.
+
 No boom is heard aboard or by a camera flying alongside. Tones are few and plain, as in a real headset.
 
 `cargo run --profile quick -p guns-audio --example hear -- FOLDER [PIECE]` writes a standard flight, every cue
 and each piece of the story to WAV files, and prints loudness, peaks, octave levels and what it costs. It
-needs no graphics card and plays nothing.
+needs no graphics card and plays nothing. `--heard FILE OUT.wav [outside]` makes the sound of a flight that was
+really flown: the test of the slap writes one where `GUNS_HEARD` says.
 
 ## Working without a graphics card
 
@@ -168,7 +250,7 @@ Named pictures of aircraft, from `assets/models` or `--models DIR`:
     ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --detail 0
 
 The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `flame`, `cockpit-ahead`, `cockpit-left`,
-`cockpit-back`, `cockpit-turn` and `engines`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
+`cockpit-back`, `cockpit-turn`, `vapour` and `engines`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
 wrong before. `steady` measures whether a far jet flickers or changes suddenly.
 
 Textures take a quarter of the memory once packed. Run this again whenever a model's PNG files change:

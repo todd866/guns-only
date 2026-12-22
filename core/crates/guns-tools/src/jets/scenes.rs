@@ -221,3 +221,39 @@ pub fn high() -> Shot {
     shot.camera.eye.y += 10_500.0;
     shot
 }
+
+/// A hard pull in damp air, through a long lens. `view` 0 the top and the pilot looking up at the camera,
+/// 1 from the side, 2 from behind, 3 from below.
+pub fn vapour(view: usize, how: f32) -> Shot {
+    let bank = [68.0, 20.0, 40.0, -60.0][view];
+    let mut player = raptor(v3(0.0, 700.0, 0.0), Quat::from_heading_pitch_bank(deg(150.0), deg(7.0), deg(bank)));
+    let along = player.att.rotate(V3::FORWARD * 0.985 - V3::UP * 0.17);
+    (player.vel, player.tas) = (along * 220.0, 220.0);
+    (player.vapour, player.vortex, player.power, player.burner) = (how, how, 2.0, 1.0);
+    player.surfaces = Surfaces { leading_flap: 0.4, tail: [-0.35, -0.35], head: [0.75, 0.45], ..Default::default() };
+    let from = [v3(-470.0, 75.0, -260.0), v3(-500.0, 40.0, -220.0), v3(-160.0, 60.0, 420.0), v3(-470.0, -60.0, -260.0)][view];
+    let eye = player.pos + from;
+    Shot {
+        frame: Frame { player, ..Default::default() },
+        camera: looking(eye, player.pos, 2.4),
+        seat: Seat::Outside,
+        sun: V3::from_heading(deg(245.0), deg(12.0)),
+        time: 3.0,
+    }
+}
+
+/// The big ones beside an F-22, with trails, from two sides.
+pub fn heavies(view: usize) -> Shot {
+    let att = Quat::from_heading_pitch_bank(deg(20.0), deg(2.0), 0.0);
+    let place = |x: f64, y: f64, z: f64| v3(0.0, 9_000.0, 0.0) + att.rotate(v3(x, y, z));
+    let big = |id: u32, kind: JetKind, at: V3| jet(id, kind, Livery::Raptor, at, att);
+    let others = vec![big(2, JetKind::Airlifter, place(-62.0, 0.0, 10.0)), big(3, JetKind::Tanker, place(0.0, -4.0, 62.0)), big(4, JetKind::Radar, place(60.0, 6.0, 5.0))];
+    let from = [v3(20.0, 38.0, -120.0), v3(110.0, -8.0, 90.0)][view];
+    Shot {
+        frame: Frame { player: raptor(place(0.0, 0.0, 0.0), att), others, ..Default::default() },
+        camera: looking(place(from.x, from.y, from.z), place(0.0, 0.0, 15.0), 58.0),
+        seat: Seat::Outside,
+        sun: V3::from_heading(deg(150.0), deg(38.0)),
+        time: 3.0,
+    }
+}

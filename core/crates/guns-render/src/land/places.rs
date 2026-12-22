@@ -1,7 +1,8 @@
-//! What people have built: the home airfield and a village on the rim of the canyon. Both invented.
+//! What people have built that stands as models: on the first map the home airfield and a village on the rim
+//! of the canyon, both invented. And the lights of every map's runways.
 
 use guns_core::{V3, math, units::deg, v3};
-use guns_world::{Ground, runway};
+use guns_world::{Ground, Map, Runway, maps, runway};
 
 use super::LandError;
 use super::bake::{chance, hash};
@@ -15,9 +16,23 @@ pub struct Standing {
     pub placed: Placed,
 }
 
-/// The village and the airfield, each with a point of its own from which its buildings are placed, so
-/// that they do not shake for want of digits.
-pub const ORIGINS: usize = 2;
+/// Somebody or something that a mission puts on the ground for a while.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Visitor {
+    /// The name of a model in the scenery file, or `sheep` or `spotter`. Empty for a clearing with nobody in
+    /// it.
+    pub name: &'static str,
+    /// East and north, metres, and the compass heading it faces, radians.
+    pub at: [f64; 2],
+    pub heading: f64,
+    /// No tree stands nearer than this.
+    pub room: f64,
+}
+
+/// The village, the airfield and the visitors, each with a point of its own from which its things are
+/// placed, so that they do not shake for want of digits.
+pub const ORIGINS: usize = 3;
+const VISITING: usize = 2;
 
 /// A strip or a round patch on the ground, metres, from one end to the other.
 pub struct Mark {
@@ -32,7 +47,10 @@ pub struct Lamp {
     pub color: [f32; 3],
 }
 
+const WHITE: [f32; 3] = [1.0, 0.86, 0.62];
+
 pub struct Places {
+    map: &'static Map,
     pub origins: [V3; ORIGINS],
     pub standing: Vec<Standing>,
     /// Worn earth.
@@ -40,6 +58,9 @@ pub struct Places {
     /// Short grass.
     pub lawns: Vec<Mark>,
     pub lamps: Vec<Lamp>,
+    /// How many of `standing` belong here for good.
+    settled: usize,
+    visitors: Vec<Visitor>,
 }
 
 pub const VILLAGE: [f64; 2] = [29_480.0, 30_930.0];
@@ -74,15 +95,40 @@ impl Mark {
 
 impl Places {
     pub fn new(kit: &Kit, ground: &Ground) -> Result<Places, LandError> {
-        let origins = [v3(VILLAGE[0], 0.0, VILLAGE[1]), v3(runway::THRESHOLD.x, 0.0, runway::THRESHOLD.z)];
-        let mut p = Places { origins, standing: Vec::new(), lanes: Vec::new(), lawns: Vec::new(), lamps: Vec::new() };
-        p.airfield(kit, ground)?;
-        p.village(kit, ground)?;
+        let origins = [v3(VILLAGE[0], 0.0, VILLAGE[1]), v3(runway::THRESHOLD.x, 0.0, runway::THRESHOLD.z), v3(1e9, 0.0, 1e9)];
+        let map = ground.map();
+        let mut p = Places { map, origins, standing: Vec::new(), lanes: Vec::new(), lawns: Vec::new(), lamps: Vec::new(), settled: 0, visitors: Vec::new() };
+        if *map == maps::CANYON {
+            p.airfield(kit, ground)?;
+            p.village(kit, ground)?;
+        }
+        map.runways.iter().filter(|r| r.lit).for_each(|r| p.light(r));
+        p.settled = p.standing.len();
         Ok(p)
+    }
+
+    /// Send the last visitors home and put these where they want to be.
+    pub fn receive(&mut self, kit: &Kit, ground: &Ground, visitors: &[Visitor]) -> Result<(), LandError> {
+        self.standing.truncate(self.settled);
+        self.visitors = visitors.to_vec();
+        if let Some(first) = visitors.first() {
+            self.origins[VISITING] = v3(first.at[0], 0.0, first.at[1]);
+        }
+        visitors.iter().filter(|v| !v.name.is_empty()).try_for_each(|v| self.stand(kit, ground, v.name, v.at, v.heading))
+    }
+
+    pub fn visitors(&self) -> &[Visitor] {
+        &self.visitors
     }
 
     /// Whether a tree of this half width may stand here.
     pub fn free(&self, p: [f64; 2], half_width: f64) -> bool {
+        if !self.visitors.iter().all(|v| (v.at[0] - p[0]).powi(2) + (v.at[1] - p[1]).powi(2) > v.room * v.room) {
+            return false;
+        }
+        if *self.map != maps::CANYON {
+            return true;
+        }
         !on_airfield(p[0], p[1])
             && (!near_village(p)
                 || self.lanes.iter().all(|l| l.away(p) > half_width * 0.5)
@@ -94,7 +140,7 @@ impl Places {
 
     /// Whether this is somebody's garden, where trees have been planted.
     pub fn is_garden(&self, p: [f64; 2]) -> bool {
-        near_village(p) && self.lawns.iter().any(|l| (0.0..22.0).contains(&l.away(p)))
+        *self.map == maps::CANYON && near_village(p) && self.lawns.iter().any(|l| (0.0..22.0).contains(&l.away(p)))
     }
 
     /// Set something down. On a slope it stands where the lowest part of it touches.
@@ -147,32 +193,49 @@ impl Places {
         self.lawns.push(Mark { from: beside_runway(220.0, 480.0), to: beside_runway(220.0, 1440.0), half_width: 110.0 });
         self.lanes.push(Mark { from: beside_runway(250.0, 690.0), to: beside_runway(700.0, 690.0), half_width: 4.0 });
 
-        let mut lamp = |across: f64, up: f64, above: f64, radius: f32, color: [f32; 3], gain: f32| {
-            let [east, north] = beside_runway(across, up);
-            self.lamps.push(Lamp { at: v3(east, runway::THRESHOLD.y + above, north), radius, color: color.map(|c| c * gain) });
-        };
-        let (white, red, green) = ([1.0, 0.86, 0.62], [1.0, 0.07, 0.05], [0.12, 1.0, 0.35]);
-        for k in 0..=46 {
+        Ok(())
+    }
+
+    fn light(&mut self, r: &Runway) {
+        const RED: [f32; 3] = [1.0, 0.07, 0.05];
+        let edge = r.width * 0.5 + 1.5;
+        // The last part is amber.
+        let last = (r.length * 0.5).min(600.0);
+        for k in 0..=(r.length / 60.0) as i32 {
             let up = k as f64 * 60.0;
-            // The last 600 m are amber.
-            let color = if runway::LENGTH - up < 600.0 { [1.0, 0.62, 0.18] } else { white };
-            lamp(-24.0, up, 0.8, 0.5, color, 1.0);
-            lamp(24.0, up, 0.8, 0.5, color, 1.0);
+            let color = if r.length - up < last { [1.0, 0.62, 0.18] } else { WHITE };
+            self.lamp(r, [-edge, up, 0.8], 0.5, color, 1.0);
+            self.lamp(r, [edge, up, 0.8], 0.5, color, 1.0);
         }
         for k in -7..=7 {
-            lamp(k as f64 * 3.2, -2.0, 0.6, 0.45, green, 1.1);
-            lamp(k as f64 * 3.2, runway::LENGTH + 2.0, 0.6, 0.45, red, 1.0);
+            let across = k as f64 * r.width / 14.0;
+            self.lamp(r, [across, -2.0, 0.6], 0.45, [0.12, 1.0, 0.35], 1.1);
+            self.lamp(r, [across, r.length + 2.0, 0.6], 0.45, RED, 1.0);
         }
+        if r.length < 2000.0 {
+            return;
+        }
+        self.light_way_in(r);
+        if self.map.northern {
+            self.light_way_in(&r.other_way());
+        }
+    }
+
+    /// The rows of lights before the threshold, and the four beside it that show the way down.
+    fn light_way_in(&mut self, r: &Runway) {
         for k in 1..=14 {
-            (-1..=1).for_each(|i| lamp(3.0 * i as f64, -60.0 * k as f64, 2.4, 0.5, white, 1.5));
-            if k % 5 == 0 {
-                (-5..=5).for_each(|i| lamp(3.0 * i as f64, -60.0 * k as f64, 2.4, 0.5, white, 1.5));
-            }
+            let half = if k % 5 == 0 { 5 } else { 1 };
+            (-half..=half).for_each(|i| self.lamp(r, [3.0 * i as f64, -60.0 * k as f64, 2.4], 0.5, WHITE, 1.5));
         }
         for k in 0..4 {
-            lamp(-37.0 - 9.0 * k as f64, 399.0, 0.7, 0.7, if k < 2 { red } else { [1.0, 0.95, 0.85] }, 2.6);
+            let across = -(r.width * 0.5 + 14.5) - 9.0 * k as f64;
+            self.lamp(r, [across, 399.0, 0.7], 0.7, if k < 2 { [1.0, 0.07, 0.05] } else { [1.0, 0.95, 0.85] }, 2.6);
         }
-        Ok(())
+    }
+
+    /// At metres across a runway, along it, and above it.
+    fn lamp(&mut self, r: &Runway, [across, along, above]: [f64; 3], radius: f32, color: [f32; 3], gain: f32) {
+        self.lamps.push(Lamp { at: r.point(along, across) + V3::UP * above, radius, color: color.map(|c| c * gain) });
     }
 
     /// One long lane with houses on both sides, a side lane up to the church, and barns behind.

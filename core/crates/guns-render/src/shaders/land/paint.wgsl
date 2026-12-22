@@ -13,12 +13,18 @@ const POINTED_TREE = 1u;
 const HOUSE = 2u;
 const LANE = 3u;
 const LAWN = 4u;
+const KEPT = 5u;
+const PAVED = 6u;
 
 // The first row of a texture is its top, and the first row of the map is its south.
 fn on_map(q: vec2f) -> vec4f { return vec4f(q.x, -q.y, 0.0, 1.0); }
 
 // Both ends are in half widths of the map from its centre. `size` holds half widths.
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) ends: vec4f, @location(1) size: vec4f, @location(2) kind: u32) -> V {
+  if (kind == PAVED) {
+    var three = array(ends.xy, ends.zw, size.xy);
+    return V(select(vec4f(2.0, 2.0, 0.0, 1.0), on_map(three[i % 3u]), i < 3u), vec2f(0.0), kind, size);
+  }
   let start = ends.xy;
   let along = ends.zw - ends.xy;
   let far = length(along);
@@ -73,6 +79,7 @@ fn on_map(q: vec2f) -> vec4f { return vec4f(q.x, -q.y, 0.0, 1.0); }
       let d = length(vec2f(max(max(-in.at.x, in.at.x - far), 0.0), in.at.y));
       return vec4f(0.0, 0.0, smoothstep(1.0, 0.6, d / half), 0.0);
     }
-    default: { return vec4f(0.85, 0.0, 0.0, 0.0); }
+    case KEPT, PAVED: { return vec4f(0.0, 0.0, 0.0, 1.0); }
+    default: { return vec4f(0.85, 0.0, 0.0, 1.0); }
   }
 }

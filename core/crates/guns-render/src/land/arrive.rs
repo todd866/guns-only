@@ -5,17 +5,21 @@
 //! or in small pieces over many pictures, and [`super::Land::settle`] then shows it.
 
 use super::hill_shadow::{self, HillShade};
-use super::bake::{self, Baked, FAR, OUTLOOK, PATTERN};
-use super::plants::Soil;
+use super::bake::{self, Baked, FAR, OUTLOOK, PATTERN, Sizes};
+use super::laid::{COLUMNS, Laid, Laying};
+use super::plants::{self, Soil};
 use super::{LandError, picture, write};
 use crate::gpu::Gpu;
 use guns_core::V3;
-use guns_world::{FAR_NODES, Ground, NEAR_NODES, Pack};
+use guns_world::roads::Roads;
+use guns_world::towns::Towns;
+use guns_world::{FAR_NODES, Ground, Map, NEAR_NODES, Pack};
 use half::f16;
 use std::sync::Arc;
 
 /// All that can be known about the land without a graphics card.
 pub struct Prepared {
+    sizes: Sizes,
     ground: Ground,
     baked: Baked,
     strokes: bake::Copies<[u8; 2]>,
@@ -30,6 +34,7 @@ enum Kept {
     FarHeights,
     Land,
     Cover,
+    Kinds,
     FarWater,
     Outlook,
     Highest,
@@ -47,24 +52,38 @@ struct Part {
     texel: usize,
 }
 
-/// Label, format, side and number of sizes. The order is that of the bindings in land.wgsl.
-const PICTURES: [(&str, wgpu::TextureFormat, usize, usize, usize); 7] = [
-    ("near heights", wgpu::TextureFormat::R16Uint, NEAR_NODES, 5, 2),
-    ("far heights", wgpu::TextureFormat::R16Uint, FAR_NODES, 5, 2),
-    ("near land", wgpu::TextureFormat::Rgba8Unorm, NEAR_NODES, NEAR_NODES.ilog2() as usize + 1, 4),
-    ("near cover", wgpu::TextureFormat::Rgba8Unorm, NEAR_NODES, NEAR_NODES.ilog2() as usize + 1, 4),
-    ("far land", wgpu::TextureFormat::Rgba8Unorm, FAR, FAR.ilog2() as usize + 1, 4),
-    ("strokes", wgpu::TextureFormat::Rg8Unorm, PATTERN, PATTERN.ilog2() as usize + 1, 2),
-    ("tops", wgpu::TextureFormat::Rgba8Unorm, PATTERN, PATTERN.ilog2() as usize + 1, 4),
-];
+const COUNT: usize = 8;
+
+/// Label, format, side, number of sizes and bytes to a texel. The order is that of the bindings in land.wgsl,
+/// but for the last, which is in north.wgsl.
+fn pictures(sizes: Sizes) -> [(&'static str, wgpu::TextureFormat, usize, usize, usize); COUNT] {
+    let Sizes { land, kinds } = sizes;
+    [
+        ("near heights", wgpu::TextureFormat::R16Uint, NEAR_NODES, 5, 2),
+        ("far heights", wgpu::TextureFormat::R16Uint, FAR_NODES, 5, 2),
+        ("near land", wgpu::TextureFormat::Rgba8Unorm, land, land.ilog2() as usize + 1, 4),
+        ("near cover", wgpu::TextureFormat::Rgba8Unorm, land, land.ilog2() as usize + 1, 4),
+        ("far land", wgpu::TextureFormat::Rgba8Unorm, FAR, FAR.ilog2() as usize + 1, 4),
+        ("strokes", wgpu::TextureFormat::Rg8Unorm, PATTERN, PATTERN.ilog2() as usize + 1, 2),
+        ("tops", wgpu::TextureFormat::Rgba8Unorm, PATTERN, PATTERN.ilog2() as usize + 1, 4),
+        ("kinds of ground", wgpu::TextureFormat::Rgba8Unorm, kinds, kinds.ilog2() as usize + 1, 4),
+    ]
+}
 
 /// Every part, in the order of [`Prepared::parts`].
-fn parts() -> Vec<Part> {
+fn parts(sizes: Sizes) -> Vec<Part> {
     let mut out = Vec::new();
-    for (k, (_, _, side, sizes, texel)) in PICTURES.into_iter().enumerate() {
+    for (k, (_, _, side, sizes, texel)) in pictures(sizes).into_iter().enumerate() {
         for level in 0..sizes {
-            let kept = [Some(Kept::NearHeights), Some(Kept::FarHeights), Some(Kept::Land), Some(Kept::Cover), None, None, None][k];
-            out.push(Part { picture: Some((k, level as u32)), kept: kept.filter(|_| level == 0), side: side >> level, texel });
+            let kept = [Some(Kept::NearHeights), Some(Kept::FarHeights), Some(Kept::Land), Some(Kept::Cover), None, None, None, Some(Kept::Kinds)][k];
+            // The planting makes do with half the detail, which is one of the smaller copies, but for where there is water.
+            let half = side >> level == plants::SIDE;
+            let keeps = match kept {
+                Some(Kept::Land) => half,
+                Some(Kept::Cover) => half || level == 0,
+                _ => level == 0,
+            };
+            out.push(Part { picture: Some((k, level as u32)), kept: kept.filter(|_| keeps), side: side >> level, texel });
         }
     }
     let alone = |kept, side, texel| Part { picture: None, kept: Some(kept), side, texel };
@@ -85,8 +104,13 @@ impl Prepared {
         let ground = Ground::read(&pack)?;
         let baked = Baked::new(&pack, &ground)?;
         let (strokes, tops) = bake::patterns();
-        let shade = HillShade::cast([&ground.near, &ground.far], sun, &baked.outlook, &baked.far_water);
-        Ok(Prepared { ground, baked, strokes, tops, shade })
+        let shade = HillShade::cast([&ground.near, &ground.far], pack.map().height_step, sun, &baked.outlook, &baked.far_water);
+        Ok(Prepared { sizes: Sizes::of(pack.map(), pack.is_draft()), ground, baked, strokes, tops, shade })
+    }
+
+    /// Put the map's roads and towns on it: the files `Map::roads` and `Map::towns`.
+    pub fn lay(&self, [roads, towns]: [&[u8]; 2]) -> Result<Laid, LandError> {
+        Ok(Laid::new(&self.ground, &Roads::read(roads)?, &Towns::read(towns)?))
     }
 
     /// Everything as plain bytes, for [`Arrival::give`].
@@ -109,16 +133,16 @@ impl Prepared {
             .chain(sizes(&b.far))
             .chain(sizes(&self.strokes))
             .chain(sizes(&self.tops))
+            .chain(sizes(&b.kinds))
             .chain(alone)
             .collect()
     }
 }
 
 /// The same as [`Prepared`], for somewhere short of memory: each part is given away with its number as soon as it
-/// is done, in no order, and is not kept. It never has more than about half of them at once.
-pub fn hand_over(world: &[u8], sun: V3, mut give: impl FnMut(usize, &[u8])) -> Result<(), LandError> {
-    // The number of a picture's largest size.
-    let first = |picture: usize| PICTURES[..picture].iter().map(|p| p.3).sum::<usize>();
+/// is done, in no order, and is not kept. It never has more than about half of them at once. `built` is the
+/// map's roads and towns; what [`Prepared::lay`] would make of them comes too, its columns numbered after all the parts.
+pub fn hand_over(world: &[u8], built: Option<[&[u8]; 2]>, sun: V3, mut give: impl FnMut(usize, &[u8])) -> Result<(), LandError> {
     fn all<T: bytemuck::Pod>(give: &mut impl FnMut(usize, &[u8]), from: usize, copies: bake::Copies<T>) {
         for (i, (_, texels)) in copies.into_iter().enumerate() {
             give(from + i, bytemuck::cast_slice(&texels));
@@ -126,13 +150,18 @@ pub fn hand_over(world: &[u8], sun: V3, mut give: impl FnMut(usize, &[u8])) -> R
     }
     let give = &mut give;
     let pack = Pack::open(world)?;
+    let pictures = pictures(Sizes::of(pack.map(), pack.is_draft()));
+    // The number of a picture's largest size.
+    let first = |picture: usize| pictures[..picture].iter().map(|p| p.3).sum::<usize>();
     // The largest first, while there is nothing else.
-    all(give, first(3), bake::cover_land(&pack)?);
+    let [cover, kinds] = bake::cover_land(&pack)?;
+    all(give, first(3), cover);
+    all(give, first(7), kinds);
     let ground = Ground::read(&pack)?;
-    all(give, first(2), bake::near_land(&pack, &ground)?);
-    give(first(0), bytemuck::cast_slice(&ground.near));
     let coarser = bake::coarser_near_heights(&pack)?;
-    let outlook = bake::outlook(&coarser[1].1);
+    all(give, first(2), bake::near_land(&pack, &ground, &coarser[0].1)?);
+    give(first(0), bytemuck::cast_slice(&ground.near));
+    let outlook = bake::outlook(&coarser[1].1, pack.map());
     all(give, first(0) + 1, coarser);
     all(give, first(1), bake::far_heights(&ground));
     let (far, far_water) = bake::far_land(&pack, &ground)?;
@@ -140,7 +169,7 @@ pub fn hand_over(world: &[u8], sun: V3, mut give: impl FnMut(usize, &[u8])) -> R
     let (strokes, tops) = bake::patterns();
     all(give, first(5), strokes);
     all(give, first(6), tops);
-    let shade = HillShade::cast([&ground.near, &ground.far], sun, &outlook, &far_water);
+    let shade = HillShade::cast([&ground.near, &ground.far], pack.map().height_step, sun, &outlook, &far_water);
     let alone: [&[u8]; 5] = [
         bytemuck::cast_slice(&far_water),
         bytemuck::cast_slice(&outlook),
@@ -148,14 +177,21 @@ pub fn hand_over(world: &[u8], sun: V3, mut give: impl FnMut(usize, &[u8])) -> R
         bytemuck::cast_slice(&shade.near),
         bytemuck::cast_slice(&shade.far),
     ];
-    alone.into_iter().enumerate().for_each(|(i, bytes)| give(first(PICTURES.len()) + i, bytes));
+    let count = first(pictures.len());
+    alone.iter().enumerate().for_each(|(i, bytes)| give(count + i, bytes));
+    if let Some([roads, towns]) = built {
+        drop((outlook, shade));
+        let laid = Laid::new(&ground, &Roads::read(roads)?, &Towns::read(towns)?);
+        laid.columns().iter().enumerate().for_each(|(i, bytes)| give(count + 5 + i, bytes));
+    }
     Ok(())
 }
 
 /// Land on its way in.
 pub struct Arrival {
+    map: &'static Map,
     parts: Vec<Part>,
-    pictures: [wgpu::Texture; 7],
+    pictures: [wgpu::Texture; COUNT],
     near: Vec<u16>,
     far: Vec<u16>,
     highest: Vec<u16>,
@@ -163,62 +199,99 @@ pub struct Arrival {
     outlook: Vec<[f32; 2]>,
     far_water: Vec<f32>,
     shade: HillShade,
+    /// Whether roads and buildings come with it, and those that have.
+    built: bool,
+    laid: Laying,
 }
 
 /// What [`super::Land`] keeps of it.
 pub(super) struct Arrived {
-    pub pictures: [wgpu::Texture; 7],
+    pub pictures: [wgpu::Texture; COUNT],
     pub ground: Arc<Ground>,
     pub soil: Soil,
     pub outlook: Vec<[f32; 2]>,
     pub far_water: Vec<f32>,
     pub shade: HillShade,
+    pub laid: Laying,
 }
 
 impl Arrival {
-    /// Room for everything, with nothing in it yet. `sun` is the one it was prepared for.
-    pub fn new(gpu: &Gpu, sun: V3) -> Arrival {
+    /// Room for everything, with nothing in it yet. `map` and `sun` are the ones it was prepared for, and
+    /// `draft` whether the pack was one. `built` says that roads and buildings come too.
+    pub fn new(gpu: &Gpu, map: &'static Map, draft: bool, built: bool, sun: V3) -> Arrival {
+        let sizes = Sizes::of(map, draft);
         let square = |n: usize| n * n;
         Arrival {
-            parts: parts(),
-            pictures: PICTURES.map(|(label, format, side, sizes, _)| picture(gpu, label, format, side, sizes)),
+            map,
+            parts: parts(sizes),
+            pictures: pictures(sizes).map(|(label, format, side, sizes, _)| picture(gpu, label, format, side, sizes)),
             near: vec![0; square(NEAR_NODES)],
             far: vec![0; square(FAR_NODES)],
             highest: vec![0; square(Ground::BLOCKS)],
-            soil: Soil { land: vec![[0; 4]; square(NEAR_NODES)], cover: vec![[0; 4]; square(NEAR_NODES)] },
+            soil: Soil { green: vec![0; square(plants::SIDE)], cover: vec![[0; 4]; square(plants::SIDE)], wet: vec![0; square(sizes.land) / 8], kinds: vec![[0; 4]; square(sizes.kinds)] },
             outlook: vec![[0.0; 2]; square(OUTLOOK)],
             far_water: vec![0.0; square(FAR / 2)],
             shade: HillShade { sun, near: vec![[f16::ZERO; 4]; square(hill_shadow::NEAR)], far: vec![[f16::ZERO; 4]; square(FAR_NODES)] },
+            built,
+            laid: Laying::default(),
         }
     }
 
     /// All of it at once, without keeping two copies of anything.
-    pub fn whole(gpu: &Gpu, prepared: Prepared) -> Arrival {
-        let pictures = PICTURES.map(|(label, format, side, sizes, _)| picture(gpu, label, format, side, sizes));
-        for (part, bytes) in parts().iter().zip(prepared.parts()) {
+    pub fn whole(gpu: &Gpu, prepared: Prepared, laid: Option<&Laid>) -> Arrival {
+        let map = prepared.ground.map();
+        let sizes = prepared.sizes;
+        let pictures = pictures(sizes).map(|(label, format, side, sizes, _)| picture(gpu, label, format, side, sizes));
+        for (part, bytes) in parts(sizes).iter().zip(prepared.parts()) {
             if let Some((k, level)) = part.picture {
                 write(gpu, &pictures[k], level, part.side, 0, bytes);
             }
         }
         let Prepared { ground, mut baked, shade, .. } = prepared;
         let (near, far, highest) = ground.into_parts();
-        // The planting reads only the full-size maps; the copies go.
-        let soil = Soil { land: baked.near.swap_remove(0).1, cover: baked.cover.swap_remove(0).1 };
-        Arrival { parts: Vec::new(), pictures, near, far, highest, soil, outlook: baked.outlook, far_water: baked.far_water, shade }
+        // The planting reads one size of each map; the others go.
+        let half = baked.near.iter().position(|(side, _)| *side == plants::SIDE).unwrap_or(0);
+        let green = baked.near.swap_remove(half).1.iter().map(|t| t[plants::GREEN]).collect();
+        let wet = plants::wet(&baked.cover[0].1).collect();
+        let soil = Soil { green, wet, cover: baked.cover.swap_remove(half).1, kinds: baked.kinds.swap_remove(0).1 };
+        let mut arrived = Laying::default();
+        for (i, bytes) in laid.iter().flat_map(|l| l.columns()).enumerate() {
+            arrived.begin(gpu, i, bytes.len());
+            arrived.give(gpu, i, 0, bytes);
+        }
+        let built = laid.is_some();
+        Arrival { map, parts: Vec::new(), pictures, near, far, highest, soil, outlook: baked.outlook, far_water: baked.far_water, shade, built, laid: arrived }
+    }
+
+    pub fn map(&self) -> &'static Map {
+        self.map
     }
 
     /// How many parts there are.
     pub fn count(&self) -> usize {
-        self.parts.len()
+        self.parts.len() + if self.built { COLUMNS.len() } else { 0 }
     }
 
     /// Bytes in one row of a part. Pieces must hold whole rows. `None` past the last part.
     pub fn row_bytes(&self, part: usize) -> Option<usize> {
-        self.parts.get(part).map(|p| p.side * p.texel)
+        match part.checked_sub(self.parts.len()) {
+            None => self.parts.get(part).map(|p| p.side * p.texel),
+            Some(column) => COLUMNS.get(column).copied().filter(|_| self.built),
+        }
+    }
+
+    /// Before the first piece of a part: how many bytes it will be in all.
+    pub fn begin(&mut self, gpu: &Gpu, part: usize, bytes: usize) {
+        if let Some(column) = part.checked_sub(self.parts.len()) {
+            self.laid.begin(gpu, column, bytes);
+        }
     }
 
     /// Some rows of one part, counted from its first.
     pub fn give(&mut self, gpu: &Gpu, part: usize, first_row: usize, rows: &[u8]) {
+        if let Some(column) = part.checked_sub(self.parts.len()) {
+            return self.laid.give(gpu, column, first_row * COLUMNS[column], rows);
+        }
         let p = self.parts[part];
         if let Some((k, level)) = p.picture {
             write(gpu, &self.pictures[k], level, p.side, first_row, rows);
@@ -227,8 +300,22 @@ impl Arrival {
             None => return,
             Some(Kept::NearHeights) => bytemuck::cast_slice_mut(&mut self.near),
             Some(Kept::FarHeights) => bytemuck::cast_slice_mut(&mut self.far),
-            Some(Kept::Land) => bytemuck::cast_slice_mut(&mut self.soil.land),
-            Some(Kept::Cover) => bytemuck::cast_slice_mut(&mut self.soil.cover),
+            Some(Kept::Land) => {
+                let texels = rows.as_chunks::<4>().0;
+                let kept = &mut self.soil.green[first_row * p.side..][..texels.len()];
+                return kept.iter_mut().zip(texels).for_each(|(green, t)| *green = t[plants::GREEN]);
+            }
+            Some(Kept::Cover) => {
+                if p.picture.is_some_and(|(_, level)| level == 0) {
+                    let wet = &mut self.soil.wet[first_row * p.side / 8..];
+                    wet.iter_mut().zip(plants::wet(rows.as_chunks::<4>().0)).for_each(|(kept, new)| *kept = new);
+                }
+                if p.side != plants::SIDE {
+                    return;
+                }
+                bytemuck::cast_slice_mut(&mut self.soil.cover)
+            }
+            Some(Kept::Kinds) => bytemuck::cast_slice_mut(&mut self.soil.kinds),
             Some(Kept::FarWater) => bytemuck::cast_slice_mut(&mut self.far_water),
             Some(Kept::Outlook) => bytemuck::cast_slice_mut(&mut self.outlook),
             Some(Kept::Highest) => bytemuck::cast_slice_mut(&mut self.highest),
@@ -240,8 +327,8 @@ impl Arrival {
     }
 
     pub(super) fn arrived(self) -> Arrived {
-        let ground = Arc::new(Ground::from_parts(self.near, self.far, self.highest));
-        Arrived { pictures: self.pictures, ground, soil: self.soil, outlook: self.outlook, far_water: self.far_water, shade: self.shade }
+        let ground = Arc::new(Ground::from_parts(self.map, self.near, self.far, self.highest));
+        Arrived { pictures: self.pictures, ground, soil: self.soil, outlook: self.outlook, far_water: self.far_water, shade: self.shade, laid: self.laid }
     }
 }
 
@@ -253,27 +340,36 @@ mod tests {
     /// a browser draws nonsense and nothing else notices.
     #[test]
     fn every_part_is_as_large_as_the_list_says() {
-        let world = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/world.gwp")).unwrap();
-        let prepared = Prepared::new(&world, V3::UP).unwrap();
-        let (listed, held) = (parts(), prepared.parts());
-        assert_eq!(listed.len(), held.len());
-        for (i, (p, bytes)) in listed.iter().zip(held).enumerate() {
-            assert_eq!(bytes.len(), p.side * p.side * p.texel, "part {i}");
+        for map in guns_world::maps::MAPS {
+            let world = std::fs::read(format!("{}/../../assets/world/{}", env!("CARGO_MANIFEST_DIR"), map.world)).unwrap();
+            let prepared = Prepared::new(&world, V3::UP).unwrap();
+            assert!(prepared.ground.map() == map);
+            let (listed, held) = (parts(prepared.sizes), prepared.parts());
+            assert_eq!(listed.len(), held.len());
+            for (i, (p, bytes)) in listed.iter().zip(held).enumerate() {
+                assert_eq!(bytes.len(), p.side * p.side * p.texel, "part {i} of {}", map.name);
+            }
         }
     }
 
     #[test]
     fn handed_over_a_part_at_a_time_it_is_the_same_land() {
-        let world = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/world.gwp")).unwrap();
-        let sun = V3::from_heading(4.0, 0.2);
-        let prepared = Prepared::new(&world, sun).unwrap();
-        let held = prepared.parts();
-        let mut seen = vec![false; held.len()];
-        hand_over(&world, sun, |i, bytes| {
-            assert!(held[i] == bytes, "part {i}");
-            assert!(!std::mem::replace(&mut seen[i], true), "part {i} came twice");
-        })
-        .unwrap();
-        assert!(seen.iter().all(|s| *s));
+        for map in guns_world::maps::MAPS {
+            let read = |name: &str| std::fs::read(format!("{}/../../assets/world/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let (world, sun) = (read(map.world), V3::from_heading(4.0, 0.2));
+            let built = map.roads.zip(map.towns).map(|(r, t)| [r, t].map(read));
+            let built = built.as_ref().map(|b| [&b[0][..], &b[1][..]]);
+            let prepared = Prepared::new(&world, sun).unwrap();
+            let laid = built.map(|b| prepared.lay(b).unwrap());
+            let mut held = prepared.parts();
+            held.extend(laid.iter().flat_map(|l| l.columns()));
+            let mut seen = vec![false; held.len()];
+            hand_over(&world, built, sun, |i, bytes| {
+                assert!(held[i] == bytes, "part {i} of {}", map.name);
+                assert!(!std::mem::replace(&mut seen[i], true), "part {i} came twice");
+            })
+            .unwrap();
+            assert!(seen.iter().all(|s| *s));
+        }
     }
 }

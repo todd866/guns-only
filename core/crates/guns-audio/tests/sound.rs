@@ -18,7 +18,7 @@ fn bank() -> Arc<Bank> {
     static BANK: OnceLock<Arc<Bank>> = OnceLock::new();
     let open = || {
         let bank = Bank::default();
-        for pack in ["flight", "ground"] {
+        for pack in ["flight", "helo", "ground"] {
             let path = format!("{}/../../assets/sound/{pack}.gsn", env!("CARGO_MANIFEST_DIR"));
             bank.open(&std::fs::read(path).unwrap()).unwrap();
         }
@@ -221,7 +221,8 @@ fn the_world_goes_away_as_more_is_put_on() {
         loud(&both)
     );
     let tilt = |s: &Sound| bands(s, 48_000.0)[3] - bands(s, 48_000.0)[7];
-    assert!(tilt(&both) > tilt(&bare) + 10.0, "{:.1} {:.1}", tilt(&both), tilt(&bare));
+    // Foam alone: under a helmet there is also a breath, which is bright.
+    assert!(tilt(&plugs) > tilt(&bare) + 10.0, "{:.1} {:.1}", tilt(&plugs), tilt(&bare));
 }
 
 /// The canopy comes down on a running flight line, and then it is quiet.
@@ -242,4 +243,73 @@ fn a_story_can_be_told_before_the_recordings_have_come() {
     synth.render(&cruise(), &mut left, &mut right);
     let level = loudness(&[left[24_000..].to_vec(), right[24_000..].to_vec()], 48_000.0);
     assert!((-50.0..-20.0).contains(&level), "{level}");
+}
+
+fn helicopter() -> Heard {
+    Heard { craft: 1.0, rotor: 1.0, lift: 1.0, torque: 0.7, outside: 1.0, q: 300.0, ..at(Place::Flight, Wearing::Nothing) }
+}
+
+/// How strongly a sound beats, and where in the beat it is loudest against its mean, at so many beats a second.
+fn beat(sound: &Sound, hz: f64) -> f64 {
+    let mut shape = [(0.0f64, 0usize); 24];
+    // The slope of the wave, which leaves the edge of a blow and not the push under it.
+    let edge = sound[0].windows(2).map(|w| w[1] - w[0]);
+    for (i, x) in edge.enumerate() {
+        let part = &mut shape[((i as f64 / 48_000.0 * hz).fract() * 24.0) as usize];
+        *part = (part.0 + x.abs() as f64, part.1 + 1);
+    }
+    let each = shape.map(|(sum, n)| sum / n as f64);
+    each.iter().fold(0.0f64, |m, x| m.max(*x)) / (each.iter().sum::<f64>() / 24.0)
+}
+
+/// The blades pass four times for each turn of the rotor, for as long as one cares to listen, whatever the scraps it is
+/// made of: this fails if a single join slips.
+#[test]
+fn the_rotor_keeps_its_beat() {
+    let blades = 4.0 * 27.0 / std::f64::consts::TAU;
+    for speed in [1.0, 0.94] {
+        let sound = after(&render(48_000.0, 41.0, 800, |_| Heard { rotor: speed, ..helicopter() }), 48_000.0, 1.0);
+        let (own, other) = (beat(&sound, blades * speed as f64), beat(&sound, blades * speed as f64 * 1.013));
+        assert!(own > 1.18 && other < 1.06, "at {speed}: {own:.2} on the beat, {other:.2} off it");
+    }
+}
+
+#[test]
+fn the_slap_is_sharp_and_only_there_when_asked_for() {
+    let blades = 4.0 * 27.0 / std::f64::consts::TAU;
+    let [calm, slapping] =
+        [0.0, 1.0].map(|slap| after(&render(48_000.0, 11.0, 800, |_| Heard { slap, ..helicopter() }), 48_000.0, 1.0));
+    assert!(beat(&slapping, blades) > beat(&calm, blades) + 0.5, "{:.2} {:.2}", beat(&slapping, blades), beat(&calm, blades));
+    assert!(loudness(&slapping, 48_000.0) > loudness(&calm, 48_000.0) + 2.0);
+}
+
+/// Ninety jets: the floor has them first, and foam in the ears keeps the roar out but not the floor.
+#[test]
+fn a_great_many_jets_are_felt_before_they_are_heard() {
+    let hear = |many: f32| {
+        let mut h = Heard { many, ..at(Place::InTheJet, Wearing::HelmetOverPlugs) };
+        h.volume = 1.0;
+        bands(&after(&render(48_000.0, 7.0, 800, |_| h), 48_000.0, 3.0), 48_000.0)
+    };
+    let [none, some, all] = [0.0, 0.3, 1.0].map(hear);
+    assert!(some[0] > none[0] + 15.0 && some[4] < none[4] + 3.0, "at first: {some:.0?} after {none:.0?}");
+    assert!(all[4] > none[4] + 3.0, "all of them: {all:.0?}");
+}
+
+/// The breath before the word needs no radio opened for it, and the radio shuts after it.
+#[test]
+fn a_breath_opens_the_radio_for_itself() {
+    let [without, with] = [0.0, 1.0].map(|breaths| {
+        render(48_000.0, 4.0, 800, |t| {
+            let mut h = at(Place::InTheJet, Wearing::Nothing);
+            h.counts[Cue::Breath as usize] = if t > 1.0 { breaths } else { 0.0 };
+            h
+        })
+    });
+    let level = |sound: &Sound, from: f64, to: f64| {
+        let part = &sound[0][(from * 48_000.0) as usize..(to * 48_000.0) as usize];
+        10.0 * (part.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>() / part.len() as f64 + 1e-12).log10()
+    };
+    let (quiet, breathing, after) = (level(&without, 1.0, 1.9), level(&with, 1.0, 1.9), level(&with, 2.6, 4.0));
+    assert!(breathing > quiet + 6.0 && breathing > after + 6.0, "{quiet:.0} {breathing:.0} {after:.0}");
 }

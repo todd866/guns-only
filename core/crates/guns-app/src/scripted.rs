@@ -1,0 +1,294 @@
+//! Players who are not there. They press the same buttons as anybody else, on any device, a little late,
+//! and are how it is known that a mission can be flown and what its medals should ask for.
+
+use crate::app::App;
+use crate::menu::Page;
+use crate::mission::{Low, Push, Stage};
+use guns_core::math::wrap_pi;
+use guns_core::units::{deg, to_deg};
+use guns_core::{Device, DeviceInput, JetFrame, V3, button, key, v3};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Skill {
+    /// Has just sat down: high, wide and late, and does one thing at a time.
+    First,
+    /// Has done it a few times.
+    Regular,
+    /// Knows what makes a photograph.
+    Expert,
+    /// Expert, and everything goes right.
+    Perfect,
+}
+
+struct Habits {
+    /// How long after something is asked it is done, seconds.
+    late: f64,
+    /// Metres above the camera to fly at, and how far off to pass it.
+    above: f64,
+    aside: f64,
+    pull: f64,
+    /// Does things nobody asked for because they look good.
+    keen: bool,
+    /// How far off course before it is put right, degrees.
+    sloppy: f64,
+}
+
+impl Skill {
+    pub const ALL: [Skill; 4] = [Skill::First, Skill::Regular, Skill::Expert, Skill::Perfect];
+
+    fn habits(self) -> Habits {
+        match self {
+            Skill::First => Habits { late: 0.9, above: 45.0, aside: 520.0, pull: 0.0, keen: false, sloppy: 5.0 },
+            Skill::Regular => Habits { late: 0.45, above: -10.0, aside: 420.0, pull: 0.25, keen: false, sloppy: 2.5 },
+            Skill::Expert => Habits { late: 0.2, above: -35.0, aside: 340.0, pull: 0.5, keen: true, sloppy: 1.2 },
+            Skill::Perfect => Habits { late: 0.05, above: -42.0, aside: 300.0, pull: 0.6, keen: true, sloppy: 0.6 },
+        }
+    }
+}
+
+/// The way down the valley to the photographer, east and north.
+const ROUTE: [[f64; 2]; 10] = [
+    [-43_787.0, -17_965.0],
+    [-43_251.0, -18_232.0],
+    [-42_784.0, -18_607.0],
+    [-42_274.0, -18_920.0],
+    [-41_752.0, -19_214.0],
+    [-41_242.0, -19_527.0],
+    [-40_698.0, -19_780.0],
+    [-40_242.0, -20_164.0],
+    [-39_922.0, -20_671.0],
+    [-39_622.0, -21_191.0],
+];
+/// The way it goes on after the last of them.
+const ONWARD: f64 = 150.0;
+
+pub struct Player {
+    device: Device,
+    skill: Skill,
+    time: f64,
+    thumb: [f64; 2],
+    resting: f64,
+    viewed: f64,
+    was: u32,
+    /// Seconds since what is being asked for was asked.
+    asked: f64,
+    /// Has turned away from where he is going.
+    leaving: bool,
+    /// Metres above the ground to keep on a low route, in place of what this skill would.
+    pub height: Option<f64>,
+}
+
+impl Player {
+    pub fn new(device: Device, skill: Skill) -> Player {
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None }
+    }
+
+    /// What this player's hands do for the next picture.
+    pub fn input(&mut self, app: &App, dt: f64) -> DeviceInput {
+        self.time += dt;
+        let mut out = DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
+        if app.page() != Page::Flying {
+            // Look at the picture, then on to the next.
+            self.viewed = if app.run().is_some_and(|r| r.stage == Stage::Print) { self.viewed + dt } else { 0.0 };
+            let press = self.viewed % 2.0 > 1.9;
+            out.touch = app.pressed_at(0).unwrap_or_default();
+            self.push(&mut out, if press { button::A | button::CLICK } else { 0 }, if press { key::ENTER } else { 0 });
+            return out;
+        }
+        self.viewed = 0.0;
+        let (Some(run), jet) = (app.run(), &app.frame().player) else { return out };
+        let h = self.skill.habits();
+        if let Some(push) = run.push() {
+            return self.meet(push, jet, app.ring(), out, dt);
+        }
+        if let Some(low) = run.low() {
+            return self.follow_down(low, jet, app.ring(), out, dt);
+        }
+        let Some(photographs) = run.photographs() else { return out };
+        let (soon, _) = photographs.meeting(jet);
+        self.asked = if photographs.calling().is_some() { self.asked + dt } else { 0.0 };
+
+        let eye = photographs.eye();
+        // Where to be in a few seconds.
+        let ahead = jet.pos + jet.vel * 3.2;
+        let aim = on_route(ahead, eye, h.aside);
+        let aside = to_deg(wrap_pi((aim - jet.pos).heading() - jet.vel.heading()));
+        let clear = jet.pos.y - jet.agl + 60.0;
+        let far = ((aim - eye).length() / 5_000.0).min(1.0);
+        let level = (eye.y + h.above + far * 90.0).max(clear);
+        let climb = to_deg(jet.vel.elevation());
+        let wanted_climb = ((level - jet.pos.y) / 6.0).clamp(-7.0, 9.0);
+
+        let showing = self.asked > h.late && soon > -0.55;
+        let asked = photographs.ask().word();
+        let burner = (showing || h.keen && (0.0..3.4).contains(&soon)) && (asked == "burner" || h.keen);
+        let look = (showing || h.keen && (0.0..1.8).contains(&soon)) && (asked == "look" || h.keen) && soon < 2.0;
+        // Banking too soon ends in the hillside: the last second and a half is enough.
+        let bank = showing && soon < 1.9;
+        let (mut right, mut pull) = (if aside.abs() > h.sloppy { (aside / 16.0).clamp(-1.0, 1.0) } else { 0.0 }, (wanted_climb - climb) / 14.0);
+        if pull.abs() < 0.05 + h.sloppy * 0.02 {
+            pull = 0.0;
+        }
+        if bank {
+            let side = if (eye - jet.pos).dot(V3::UP.cross(jet.vel)) > 0.0 { 1.0 } else { -1.0 };
+            (right, pull) = (side, h.pull);
+        }
+        self.work(&mut out, jet, [right, pull], [aside, wanted_climb - climb], bank, app.ring(), dt);
+        let mut buttons = 0;
+        let mut keys = 0;
+        if burner {
+            (buttons, keys, out.triggers[1]) = (button::UP, key::W, 1.0);
+        }
+        if look {
+            (buttons, keys) = (buttons | button::CLICK | button::A, keys | key::SPACE);
+        }
+        match self.device {
+            Device::Pad => buttons &= button::A,
+            // A second thumb looks, and a tap would be the menu.
+            Device::Touch => (buttons, out.right[0]) = (0, if look { 1.0 } else { 0.0 }),
+            _ => {}
+        }
+        let keys = keys | out.keys;
+        self.push(&mut out, buttons, keys);
+        out
+    }
+
+    /// Down the river at a height of his own choosing, round the hill, and a roll toward whoever is on it.
+    fn follow_down(&mut self, low: &Low, jet: &JetFrame, ring: Option<(f64, f64)>, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let h = self.skill.habits();
+        let to = low.goal().1 - jet.pos;
+        let aside = to_deg(wrap_pi(to.heading() - jet.vel.heading()));
+        let level = self.height.unwrap_or(match self.skill {
+            Skill::First => 230.0,
+            Skill::Regular => 170.0,
+            _ => 158.0,
+        });
+        let climb = to_deg(jet.vel.elevation());
+        let wanted = ((level - jet.agl) / 9.0).clamp(-9.0, 9.0);
+        let (soon, _) = low.photographs.meeting(jet);
+        self.asked = if low.photographs.calling().is_some() { self.asked + dt } else { 0.0 };
+        let rolling = self.asked > h.late && (-0.9..2.0).contains(&soon);
+        let (mut right, mut pull) = (if aside.abs() > h.sloppy { (aside / 16.0).clamp(-1.0, 1.0) } else { 0.0 }, (wanted - climb) / 14.0);
+        if pull.abs() < 0.05 + h.sloppy * 0.02 {
+            pull = 0.0;
+        }
+        if rolling {
+            let side = if (low.photographs.eye() - jet.pos).dot(V3::UP.cross(jet.vel)) > 0.0 { 1.0 } else { -1.0 };
+            (right, pull) = (side, h.pull * 0.6);
+        }
+        self.work(&mut out, jet, [right, pull], [aside, wanted - climb], rolling, ring, dt);
+        let look = self.asked > h.late && soon > -0.8 && self.skill != Skill::First;
+        let (buttons, keys) = if look { (button::CLICK | button::A, key::SPACE) } else { (0, 0) };
+        let buttons = if self.device == Device::Pad { buttons & button::A } else { buttons };
+        let keys = keys | out.keys;
+        self.push(&mut out, buttons, keys);
+        out
+    }
+
+    /// Be over the place on time. Somebody new goes straight at it until told; the others see it coming.
+    fn meet(&mut self, push: &Push, jet: &JetFrame, ring: Option<(f64, f64)>, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let h = self.skill.habits();
+        let to = (push.place() - jet.pos).flat();
+        let early = push.left() - push.at_this_speed(jet);
+        let told = push.is_told();
+        // How long it takes to come round again from here, and to notice that it is time to.
+        let aside = to_deg(wrap_pi(to.heading() - jet.vel.heading()));
+        let turning = 2.0 + aside.abs() / 3.4;
+        let away = match self.skill {
+            Skill::First => told.is_some_and(|back| !back),
+            Skill::Regular => told.map_or(self.time > 45.0 && early > 12.0, |back| !back),
+            Skill::Expert | Skill::Perfect => early > h.late * 3.0 + turning * 0.42 * (aside.abs() / 60.0).min(1.0),
+        };
+        self.asked = if away == self.leaving { 0.0 } else { self.asked + dt };
+        if self.asked > h.late {
+            self.leaving = away;
+        }
+        let wanted = to.heading() - if self.leaving { deg(75.0) } else { 0.0 };
+        let off = to_deg(wrap_pi(wanted - jet.vel.heading()));
+        let right = if off.abs() > h.sloppy * 0.5 { (off / 18.0).clamp(-1.0, 1.0) } else { 0.0 };
+        self.work(&mut out, jet, [right, 0.0], [off, 0.0], false, ring, dt);
+        out
+    }
+
+    fn push(&mut self, out: &mut DeviceInput, buttons: u32, keys: u32) {
+        match self.device {
+            Device::Keyboard => (out.keys, out.keys_pressed, self.was) = (keys, keys & !self.was, keys),
+            _ => (out.buttons, out.pressed, self.was) = (buttons, buttons & !self.was, buttons),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    /// Lean and pull, or for a thumb how many degrees across and up to send the jet.
+    fn work(&mut self, out: &mut DeviceInput, jet: &JetFrame, [right, pull]: [f64; 2], off: [f64; 2], bank: bool, ring: Option<(f64, f64)>, dt: f64) {
+        match self.device {
+            Device::Pad => out.left = [right as f32, -pull as f32],
+            // Up is up on glass.
+            Device::Touch => (out.left, out.touching) = ([right as f32, pull as f32], 1),
+            Device::Remote => {
+                // Slide the ring toward where it should be; at the edge of the pad lift, and slide again.
+                self.resting -= dt;
+                if self.resting > 0.0 {
+                    self.thumb = [0.0; 2];
+                    return;
+                }
+                let way = jet.vel;
+                let ring = ring.unwrap_or((way.heading(), way.elevation()));
+                let far = if bank { [right * 44.0, 6.0 * pull] } else { off };
+                let error = [
+                    to_deg(wrap_pi(way.heading() + deg(far[0]) - ring.0)) / 30.0,
+                    to_deg(way.elevation() + deg(far[1]) - ring.1) / 14.0,
+                ];
+                for (at, error) in self.thumb.iter_mut().zip(error) {
+                    *at += (error * 5.0).clamp(-3.0, 3.0) * dt;
+                }
+                if self.thumb.iter().any(|v| v.abs() > 0.95) {
+                    self.resting = 0.12;
+                    return;
+                }
+                (out.touching, out.touch) = (1, self.thumb.map(|v| v as f32));
+            }
+            _ => {
+                // A key is on or off, so a little is a tap.
+                let tapping = |amount: f64, period: f64| amount.abs() > 0.02 && (self.time % period) / period < amount.abs();
+                for (amount, more, less, period) in [(right, key::RIGHT, key::LEFT, 0.4), (pull, key::DOWN, key::UP, 0.5)] {
+                    if tapping(amount, period) {
+                        out.keys |= if amount > 0.0 { more } else { less };
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The nearest point on the way that is a little ahead of `at`.
+fn on_route(at: V3, eye: V3, aside: f64) -> V3 {
+    let along = V3::from_heading(deg(ONWARD), 0.0);
+    let abeam = eye + V3::UP.cross(along) * -aside;
+    let mut way: Vec<V3> = ROUTE.iter().map(|p| v3(p[0], 0.0, p[1])).collect();
+    way.extend([-250.0, 400.0, 2_500.0].map(|d| (abeam + along * d).flat()));
+    let at = at.flat();
+    way.windows(2)
+        .map(|w| {
+            let leg = w[1] - w[0];
+            let t = ((at - w[0]).dot(leg) / leg.length_sq()).clamp(0.0, 1.0);
+            w[0] + leg * t
+        })
+        .min_by(|a, b| (*a - at).length().total_cmp(&(*b - at).length()))
+        .map_or(at, |p| v3(p.x, 0.0, p.z))
+}
+
+/// Fly the whole of the mission the app has begun. False if it was not over in `minutes`.
+pub fn fly(app: &mut App, player: &mut Player, minutes: f64, mut each: impl FnMut(&App)) -> bool {
+    const DT: f64 = 1.0 / 60.0;
+    let mut time = 1.0;
+    for _ in 0..(minutes * 60.0 / DT) as u32 {
+        let input = player.input(app, DT);
+        time += DT;
+        app.advance(time, &input);
+        each(app);
+        if app.run().is_some_and(|r| r.stage == Stage::Done) {
+            return true;
+        }
+    }
+    false
+}

@@ -4,7 +4,9 @@
 //! flights recorded from it. [`Handling::Corrected`] is a second set of laws that puts right what a
 //! pilot would notice first. The player can change between the two in flight.
 //!
-//! Every aerodynamic number is a surrogate chosen to behave like the public aircraft. None is
+//! [`helo`] is a helicopter, built separately from its rotor blades up.
+//!
+//! Every aerodynamic number of the jet is a surrogate chosen to behave like the public aircraft. None is
 //! manufacturer data.
 #![forbid(unsafe_code)]
 
@@ -13,6 +15,7 @@ mod curves;
 pub mod f22;
 mod forces;
 mod gear;
+pub mod helo;
 mod jet;
 mod pilot;
 

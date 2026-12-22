@@ -1,7 +1,7 @@
 //! The two pictures wrapped round each aircraft, and their smaller copies.
 //!
 //! `NAME_color.png` holds base colour and, in alpha, roughness. `NAME_detail.png` holds the normal
-//! map's x and y, ambient occlusion, and how metallic the surface is.
+//! map's x and y, ambient occlusion, and how metallic the surface is. Either may be a WebP instead.
 
 use super::glb::{ModelError, fault};
 use crate::gpu::Gpu;
@@ -15,6 +15,9 @@ pub struct Picture {
 
 impl Picture {
     pub fn read(bytes: &[u8]) -> Result<Picture, ModelError> {
+        if bytes.starts_with(b"RIFF") {
+            return Picture::read_webp(bytes);
+        }
         let bad = |e: png::DecodingError| ModelError(format!("bad picture: {e}"));
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
         decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
@@ -26,6 +29,18 @@ impl Picture {
             return fault("a model texture should have colour and alpha");
         }
         Ok(Picture { width: info.width, height: info.height, texels: bytemuck::cast_slice(&data[..info.buffer_size()]).to_vec() })
+    }
+
+    fn read_webp(bytes: &[u8]) -> Result<Picture, ModelError> {
+        let bad = |e: image_webp::DecodingError| ModelError(format!("bad picture: {e}"));
+        let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(bad)?;
+        let (width, height) = decoder.dimensions();
+        let Some(size) = decoder.output_buffer_size() else { return fault("a picture too large to read") };
+        let mut data = vec![0; size];
+        decoder.read_image(&mut data).map_err(bad)?;
+        // One whose alpha is full everywhere is stored without it.
+        let texels = if decoder.has_alpha() { bytemuck::cast_slice(&data).to_vec() } else { data.as_chunks::<3>().0.iter().map(|&[r, g, b]| [r, g, b, 255]).collect() };
+        Ok(Picture { width, height, texels })
     }
 }
 

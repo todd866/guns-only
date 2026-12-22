@@ -372,6 +372,11 @@ pub fn feeding(at: [f64; 2], count: i32, seed: u32, land: &dyn Country) -> Flock
     Flock { shape, count, order: Order::Field(across), seed: hash(seed as i32, 7, 5), ahead: 0.0, path: Path::Resting(at), ears: Ears::new(420.0, STAY * 2.0 + BACK + 4.0).watching(5.0), tint }
 }
 
+/// Grey cranes resting on a sandbar.
+pub fn resting_cranes(at: [f64; 2], count: i32, seed: u32, land: &dyn Country) -> Flock {
+    Flock { shape: Shape::Crane, tint: [0.36, 0.335, 0.30], ..feeding(at, count, seed, land) }
+}
+
 /// An eagle by itself, hardly moving a wing.
 pub fn eagle(centre: [f64; 2], seed: u32, land: &dyn Country) -> Flock {
     let own = |what: i32, low: f64, high: f64| between(seed, 0, what, low, high);

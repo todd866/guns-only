@@ -4,13 +4,15 @@
 //! A phone's own unit is the point, about a sixth of a millimetre. Everything here is laid out in points
 //! and drawn in the overlay's units.
 
-use crate::flight::Begin;
+use crate::helo_play::HeloPlay;
 use crate::hud::{Shown, diamond, words};
-use crate::menu::Choice;
+use crate::menu::{Choice, Elsewhere};
 use crate::runway::{Landing, Touchdown};
 use guns_core::frame::Leg;
-use guns_core::math::wrap_tau;
-use guns_core::units::{KT, to_deg, to_ft, to_kt};
+use crate::teach::caption;
+use crate::teach::{Item, Toward};
+use guns_core::math::{TAU, remainder, wrap_tau};
+use guns_core::units::{FT, KT, to_deg, to_ft, to_kt};
 use guns_core::{Device, DeviceInput};
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
@@ -40,9 +42,6 @@ const CARD: Ink = [0.004, 0.010, 0.020, 0.80];
 const UNDER: Ink = [0.004, 0.010, 0.020, 0.55];
 const PRESSED: Ink = [0.06, 0.10, 0.16, 0.95];
 
-/// The places to begin, as a finger is offered them.
-pub const PLACES: [Begin; 4] = [Begin::Runway, Begin::Overhead, Begin::StraightIn, Begin::Air];
-
 /// What the page's two round buttons would do now. The page draws them, because only it can.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,6 +54,8 @@ pub enum Buttons {
     Power = 2,
     /// Only the first, to give up this landing and come round for another.
     GoAround = 3,
+    /// Up and down, in the helicopter.
+    Height = 4,
 }
 
 /// The card after a landing, and its two buttons, in points.
@@ -68,12 +69,12 @@ type Area = [f32; 4];
 
 impl Glass {
     /// Overlay units in a point.
-    fn unit(&self) -> f32 {
+    pub fn unit(&self) -> f32 {
         HEIGHT / self.tall.max(1.0)
     }
 
     /// Where words may go on a picture this many units wide.
-    fn clear(&self, wide: f32) -> Area {
+    pub fn clear(&self, wide: f32) -> Area {
         let (u, [left, top, right, bottom]) = (self.unit(), self.edges);
         [(left + MARGIN) * u, (top + MARGIN) * u, wide - (right + MARGIN) * u, HEIGHT - (bottom + MARGIN) * u]
     }
@@ -131,13 +132,19 @@ impl Glass {
         ]
     }
 
+    /// Whether a finger is on a message under the numbers: see [`note`].
+    pub fn on_note(&self, wide: f32, input: &DeviceInput) -> bool {
+        let (u, [left, top, right, _]) = (self.unit(), self.clear(wide));
+        under(&[left, top + 34.0 * u, right, top + 76.0 * u], wide, input)
+    }
+
     /// Whether a finger is on the button to land again.
     pub fn lands_again(&self, wide: f32, input: &DeviceInput) -> bool {
         under(&self.grade(wide)[1], wide, input)
     }
 }
 
-fn under([l, t, r, b]: &Area, wide: f32, input: &DeviceInput) -> bool {
+pub fn under([l, t, r, b]: &Area, wide: f32, input: &DeviceInput) -> bool {
     let (x, y) = ((input.touch[0] + 1.0) * 0.5 * wide, (1.0 - input.touch[1]) * 0.5 * HEIGHT);
     (*l..*r).contains(&x) && (*t..*b).contains(&y)
 }
@@ -154,11 +161,64 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
         o.text(words, [start, foot], Align::Left, big, ink);
         o.text(unit, [start + wide, foot], Align::Left, small, ink);
     };
-    number(o, &format!("{:.0}", to_kt(jet.cas)), "KT", left, Align::Left);
-    number(o, &format!("{:.0}", (to_ft(jet.pos.y) / 10.0).round() * 10.0), "FT", right, Align::Right);
-    let heading = to_deg(wrap_tau(jet.att.forward().heading())).round() as i32 % 360;
-    o.text(&format!("{heading:03}"), [(left + right) * 0.5, foot], Align::Middle, 14.0 * u, ink);
+    let teacher = s.learn.teacher;
+    let metric = s.settings.comfort.metric;
+    let high = |m: f64| if metric { ((m / 5.0).round() * 5.0, "M") } else { ((to_ft(m) / 10.0).round() * 10.0, "FT") };
+    // What each one is, the first time, with a box that closes in on it.
+    let first = |o: &mut Overlay, item: Item, x: [f32; 2], words: String| {
+        let Some(age) = teacher.lit(item) else { return };
+        caption::point_out(o, [x[0], foot - 14.0 * u, x[1], foot], age);
+        if teacher.explains(item) {
+            let size = (8.5 * u).min((right - left) / Overlay::text_width(&words, 1.0));
+            o.text(&words, [(left + right) * 0.5, foot + 32.0 * u], Align::Middle, size, WHITE);
+        }
+    };
+    if s.sees(Item::Speed) {
+        let (speed, unit) = if metric { (jet.cas * 3.6, "KM/H") } else { (to_kt(jet.cas), "KT") };
+        number(o, &format!("{speed:.0}"), unit, left, Align::Left);
+        first(o, Item::Speed, [left, left + 56.0 * u], format!("SPEED. {:.0} KNOTS = {:.0} KM/H", to_kt(jet.cas), jet.cas * 3.6));
+    }
+    if s.sees(Item::Height) {
+        let (height, unit) = high(jet.pos.y);
+        number(o, &format!("{height:.0}"), unit, right, Align::Right);
+        first(o, Item::Height, [right - 66.0 * u, right], format!("HEIGHT. {:.0} FEET = {:.0} METRES", to_ft(jet.pos.y), jet.pos.y));
+    }
+    // Under the height: the height asked for, or how far down the ground is.
+    let under = |o: &mut Overlay, words: &str, ink: Ink| o.text(words, [right, foot + 18.0 * u], Align::Right, 8.0 * u, ink);
+    match teacher.toward() {
+        Toward::Height(to) if teacher.busy() => {
+            let (wanted, unit) = high(to);
+            let way = if to > jet.pos.y { "UP" } else { "DOWN" };
+            under(o, &format!("{way} TO {wanted:.0} {unit}"), AMBER);
+        }
+        toward
+            if s.sees(Item::Ground)
+                && !jet.on_ground
+                && jet.surfaces.gear == 0.0
+                && (jet.agl < 1_500.0 * FT || matches!(toward, Toward::Ground(_))) =>
+        {
+            let (above, unit) = if metric { (jet.agl, "M") } else { (to_ft(jet.agl), "FT") };
+            under(o, &format!("GROUND {:.0} {unit}", ((above / 10.0).round() * 10.0).max(0.0)), ink);
+            first(o, Item::Ground, [right - 90.0 * u, right], "HOW FAR DOWN THE GROUND IS".into());
+        }
+        _ => {}
+    }
+    if s.sees(Item::Compass) {
+        let heading = to_deg(wrap_tau(jet.att.forward().heading())).round() as i32 % 360;
+        let middle = (left + right) * 0.5;
+        o.text(&format!("{heading:03}"), [middle, foot], Align::Middle, 14.0 * u, ink);
+        if let Toward::Heading(to) = teacher.toward()
+            && teacher.busy()
+        {
+            let round = to_deg(remainder(to - jet.att.forward().heading(), TAU)).clamp(-19.0, 19.0) as f32 / 19.0;
+            diamond(o, [middle + round * 56.0 * u, foot + 8.0 * u], 4.5 * u);
+        }
+        first(o, Item::Compass, [middle - 22.0 * u, middle + 22.0 * u], "COMPASS. NORTH IS 000, EAST 090".into());
+    }
 
+    if !s.sees(Item::Power) {
+        return;
+    }
     // Power, as a bar under the speed: past the notch is afterburner.
     let (y, long) = (foot + 10.0 * u, 60.0 * u);
     o.line([left, y], [left + long, y], u, [ink[0], ink[1], ink[2], 0.45]);
@@ -168,7 +228,7 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
 
     // Under the speed, the speed to fly. Under the height, the wheels.
     let (a, small, y) = (&s.frame.approach, 8.0 * u, foot + 26.0 * u);
-    if s.settings.help && a.leg != Leg::None && !jet.on_ground {
+    if s.settings.help && a.leg != Leg::None && !jet.on_ground && !s.learn.no_runway && s.learn.landing.is_none_or(|(_, speed)| speed) {
         let off = (jet.cas - a.speed).abs() > 15.0 * KT;
         o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y], Align::Left, small, if off { AMBER } else { ink });
     }
@@ -191,6 +251,41 @@ pub fn runway(o: &mut Overlay, g: &Glass, round: f32, away: &str, ink: Ink) {
 /// How much larger the marks that are flown by have to be than on a larger screen.
 pub fn marks(g: Option<&Glass>) -> f32 {
     g.map_or(1.0, |g| (0.7 * g.unit()).max(1.0))
+}
+
+/// A card in the middle: what happened, a number if there is one, and what a tap does.
+pub fn done(o: &mut Overlay, g: &Glass, words: &str, grade: Option<u32>, next: &str, ink: Ink) {
+    let u = g.unit();
+    let [left, top, right, bottom] = g.clear(o.width);
+    let more = if grade.is_some() { 48.0 } else { 0.0 };
+    let (centre, half, tall) = ((left + right) * 0.5, (150.0 * u).min((right - left) * 0.5), (72.0 + more) * u);
+    let head = (top + bottom - tall) * 0.5;
+    o.panel([centre - half, head], [2.0 * half, tall], 12.0 * u, CARD);
+    let mut line = |words: &str, foot: f32, most: f32, ink: Ink| {
+        let size = (most * u).min((2.0 * half - 24.0 * u) / Overlay::text_width(words, 1.0));
+        o.text(words, [centre, head + foot * u], Align::Middle, size, ink);
+    };
+    line(words, 28.0, 12.0, ink);
+    if let Some(grade) = grade {
+        line(&format!("{grade}"), 76.0, 34.0, WHITE);
+    }
+    line(next, 56.0 + more, 11.0, WHITE);
+}
+
+/// Speed and height of the helicopter along the top, with the torque under the speed.
+pub fn helicopter(o: &mut Overlay, s: &Shown, g: &Glass, helo: &HeloPlay) {
+    let (u, from) = (g.unit(), o.mark());
+    let [left, top, right, _] = g.clear(o.width);
+    let (aircraft, foot) = (&s.frame.player, top + 14.0 * u);
+    let speed = format!("{:.0} KT", to_kt(aircraft.vel.flat().length()));
+    let height = format!("{:.0} FT UP", to_ft(helo.flight.helo.height.max(0.0)));
+    o.text(&speed, [left, foot], Align::Left, 13.0 * u, WHITE);
+    o.text(&height, [right, foot], Align::Right, 13.0 * u, WHITE);
+    let (y, long) = (foot + 10.0 * u, 60.0 * u);
+    let torque = (aircraft.power / helo.flight.helo.torque_limit()) as f32;
+    o.line([left, y], [left + long, y], u, QUIET);
+    o.line([left, y], [left + long * torque.clamp(0.0, 1.1), y], 3.0 * u, if torque > 1.0 { AMBER } else { WHITE });
+    o.shade_since(from, EDGE);
 }
 
 /// A passing message, under the numbers.
@@ -234,10 +329,15 @@ pub fn pause(o: &mut Overlay, s: &Shown, g: &Glass) {
     }
 }
 
-/// Where to begin: a tap is enough.
-pub fn begin(o: &mut Overlay, s: &Shown, g: &Glass) {
-    let lit = PLACES.iter().position(|p| *p == s.begin);
-    list(o, g, &PLACES.map(|p| words::place(p).to_string()), lit);
+/// The page of help, text, units and buttons. A tap changes a line.
+pub fn desk(o: &mut Overlay, s: &Shown, g: &Glass, rows: &[(&str, &str)], lit: usize) {
+    let all: Vec<String> = rows.iter().map(|(name, value)| if value.is_empty() { name.to_string() } else { format!("{name}: {value}") }).collect();
+    list(o, g, &all, (s.device != Device::Touch).then_some(lit));
+}
+
+/// Everything there is to fly: a tap is enough.
+pub fn elsewhere(o: &mut Overlay, s: &Shown, g: &Glass, at: &Elsewhere) {
+    list(o, g, &at.names(s.learn.learner, s.settings.when), (s.device != Device::Touch).then_some(at.lit));
 }
 
 /// How the landing went, and what to do next.
@@ -272,7 +372,7 @@ fn list(o: &mut Overlay, g: &Glass, all: &[String], lit: Option<usize>) {
 pub fn controls(o: &mut Overlay, s: &Shown, g: &Glass) {
     let (u, wide) = (g.unit(), o.width);
     let [left, top, right, bottom] = g.clear(wide);
-    let rows = words::controls(s.device);
+    let rows = words::card(s);
     let centre = (left + right) * 0.5;
     // Side by side when the phone lies down, and one above the other when it stands.
     let stacked = wide < HEIGHT;

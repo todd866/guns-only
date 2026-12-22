@@ -6,15 +6,18 @@ mod sound;
 mod surface;
 
 use guns_app::guns_audio::{Bank, Board};
-use guns_app::{App, Assets, Outcome, Screen};
+use guns_app::{App, Assets, Outcome, Screen, Traveller};
 use guns_render::Quality;
 use std::sync::Arc;
 
 pub struct Engine {
     app: App,
     screen: Screen,
+    traveller: Traveller,
     /// Settings to keep, from the last change until the app asks for them.
     saved: String,
+    /// A photograph on its way to wherever the app keeps them.
+    picture: Option<Vec<u8>>,
     /// What there is to hear, for the audio thread.
     board: Arc<Board>,
     bank: Arc<Bank>,
@@ -63,12 +66,17 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     // SAFETY: promised by the caller.
     let folder = unsafe { std::ffi::CStr::from_ptr(config.assets) }.to_str().map_err(|e| e.to_string())?;
     let bank = open_sounds(folder);
-    let ground = screen.load(&Assets::read(folder.as_ref())?)?;
-    let mut app = App::new(Box::new(ground), saved, config.flags & abi::start::DEMO != 0);
+    let demo = config.flags & abi::start::DEMO != 0;
+    let ground = screen.load(&Assets::read_for(folder.as_ref(), if demo { &[] } else { saved })?)?;
+    screen.read_later(folder.as_ref());
+    let mut app = App::new(Box::new(ground), saved, demo);
     app.set_machine(&screen.machine());
+    if config.flags & abi::start::PICTURES != 0 {
+        app.offer_saving();
+    }
     app.bring_to_life(&screen.renderer().land);
     screen.rehearse(&mut app);
-    Ok(Engine { app, screen, saved: String::new(), board: Arc::default(), bank })
+    Ok(Engine { app, screen, traveller: Traveller::new(folder.as_ref()), saved: String::new(), picture: None, board: Arc::default(), bank })
 }
 
 /// The real recordings, opened behind the first pictures. Without them there is still what is made on the spot.
@@ -76,7 +84,7 @@ fn open_sounds(folder: &str) -> Arc<Bank> {
     let bank = Arc::<Bank>::default();
     let (filling, folder) = (bank.clone(), std::path::Path::new(folder).join("sound"));
     std::thread::spawn(move || {
-        for pack in ["flight.gsn", "ground.gsn"] {
+        for pack in ["flight.gsn", "helo.gsn", "ground.gsn"] {
             let opened = std::fs::read(folder.join(pack)).map_err(|e| e.to_string()).and_then(|bytes| filling.open(&bytes));
             match opened {
                 Ok(()) => log::info!("sound: {pack} is open"),
@@ -105,12 +113,17 @@ pub unsafe extern "C" fn guns_frame(engine: *mut Engine, frame: *const abi::Fram
     let (Some(engine), Some(frame), Some(feedback)) = (unsafe { (engine.as_mut(), frame.as_ref(), feedback.as_mut()) }) else {
         return -1;
     };
+    engine.traveller.go_on(&mut engine.app, engine.screen.renderer());
     let (outcome, wanted) = engine.screen.show(&mut engine.app, frame.shown_at, (frame.width, frame.height), &frame.input);
     engine.board.write(&engine.app.heard());
     let mut flags = 0;
     if let Some(saved) = engine.app.unsaved() {
         engine.saved = saved;
         flags |= abi::feedback::SAVE;
+    }
+    if let Some(picture) = engine.screen.take_saved() {
+        engine.picture = Some(picture);
+        flags |= abi::feedback::PICTURE;
     }
     for (on, flag) in [
         (wanted.system_back, abi::feedback::SYSTEM_BACK),
@@ -155,4 +168,27 @@ pub unsafe extern "C" fn guns_saved(engine: *const Engine, bytes: *mut u8, capac
     // SAFETY: there is room, checked above, and a fresh buffer cannot overlap our own.
     unsafe { std::ptr::copy_nonoverlapping(saved.as_ptr(), bytes, saved.len()) };
     saved.len() as u32
+}
+
+/// # Safety
+/// `engine` must be live and `bytes` must point to a pointer. What it is given is good until the next call
+/// about this engine.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guns_picture(engine: *const Engine, bytes: *mut *const u8) -> u32 {
+    // SAFETY: promised by the caller.
+    let (Some(engine), Some(bytes)) = (unsafe { (engine.as_ref(), bytes.as_mut()) }) else { return 0 };
+    let Some(picture) = &engine.picture else { return 0 };
+    *bytes = picture.as_ptr();
+    picture.len() as u32
+}
+
+/// # Safety
+/// `engine` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guns_picture_kept(engine: *mut Engine, kept: u32) {
+    // SAFETY: promised by the caller.
+    if let Some(engine) = unsafe { engine.as_mut() } {
+        engine.picture = None;
+        engine.app.picture_saved(kept != 0);
+    }
 }

@@ -6,11 +6,13 @@
 //! moves.
 
 use crate::flight::{Intent, throttle_rate};
+use crate::help::{Lean, Ring, Slide};
+use crate::taxi::Drive;
 use crate::thumb::{SPEED_RANGE, SPEED_START, SPEED_STEP, Thumb};
-use guns_core::frame::Leg;
+use guns_core::frame::{Leg, StartStep, WingPhase};
 use guns_core::math::{approach, sq};
 use guns_core::units::deg;
-use guns_core::{Controls, Device, DeviceInput, Frame, button, key};
+use guns_core::{Controls, Device, DeviceInput, Frame, JetFrame, button, key};
 
 /// Something asked for once, by a press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +26,11 @@ pub enum Order {
     Gear,
     Card,
     Timing,
+    /// The one button of a jet that is being started.
+    Press,
+    /// Nearer to the leader, and further from him.
+    Closer,
+    Looser,
 }
 
 /// Where the player is looking, from straight ahead: right and up, radians.
@@ -38,7 +45,7 @@ const LOOK_UP: f64 = 88.0;
 
 impl Look {
     /// Swing with the stick; swing back, faster, when it is let go.
-    fn turn(&mut self, (x, y): (f64, f64), dt: f64) {
+    pub(crate) fn turn(&mut self, (x, y): (f64, f64), dt: f64) {
         if x == 0.0 && y == 0.0 {
             self.right = approach(self.right, 0.0, deg(540.0) * dt);
             self.up = approach(self.up, 0.0, deg(420.0) * dt);
@@ -61,12 +68,29 @@ pub struct Hands {
     pub help: bool,
     /// A thumb has asked to take off.
     go: bool,
+    /// Power, or brakes when less than nothing, on the ground.
+    foot: f64,
     /// Speed the jet holds for a thumb.
     speed: f64,
     /// How long a finger has been on faster or slower.
     pushed: f64,
     thumb: ThumbStick,
+    slide: Slide,
+    /// Seconds of afterburner left from a click on the remote.
+    lit: f64,
 }
+
+/// What helped hands ask for.
+#[derive(Clone, Debug)]
+pub struct Eased {
+    pub intent: Intent,
+    /// The pilot looks round at whoever is watching.
+    pub look: bool,
+    pub orders: Vec<Order>,
+}
+
+/// How long one click on the top of the remote's ring lights the burners.
+const LIT: f64 = 3.0;
 
 /// Who has the power while landing. Off the approach and off the ground it is always the player.
 #[derive(Clone, Copy, Debug, Default)]
@@ -93,9 +117,12 @@ impl Default for Hands {
             power: Lever::default(),
             help: true,
             go: false,
+            foot: 0.0,
             speed: SPEED_START,
             pushed: 0.0,
             thumb: ThumbStick::default(),
+            slide: Slide::default(),
+            lit: 0.0,
         }
     }
 }
@@ -121,12 +148,129 @@ impl Hands {
             }
             self.device = device;
         }
+        if frame.taxi.on {
+            return self.drive(input, frame, dt);
+        }
         match device {
             Device::Remote => self.remote(input, frame, dt),
             Device::Pad => self.pad(input, frame, dt),
             Device::Touch => self.glass(input, frame, dt),
             Device::None | Device::Keyboard => self.keyboard(input, frame, dt),
         }
+    }
+
+    /// The same controls for somebody who would rather point than fly: see help.rs. The jet comes back to
+    /// `speed` whenever the power is left alone.
+    pub fn easy(&mut self, input: &DeviceInput, jet: &JetFrame, dt: f64, speed: f64) -> Eased {
+        self.device = Device::from_u32(input.device);
+        self.throttle = jet.throttle;
+        let held = |b: u32| input.buttons & b != 0;
+        let pair = |more: u32, less: u32| f64::from(u8::from(input.keys & more != 0)) - f64::from(u8::from(input.keys & less != 0));
+        match self.device {
+            Device::Remote => {
+                self.look.turn((0.0, 0.0), dt);
+                self.lit = if input.pressed & button::UP != 0 { LIT } else { (self.lit - dt).max(0.0) };
+                self.slide.still += dt;
+                let (heading, climb) = self.slide.ring((input.touching != 0).then_some(input.touch), jet.vel);
+                let power = if self.lit > 0.0 { 1.0 } else if held(button::DOWN) { -1.0 } else { 0.0 };
+                let orders = pressed(input.pressed, &[(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)]);
+                Eased { intent: Intent::Ring(Ring { heading, climb, power, speed, still: self.slide.still }), look: held(button::CLICK), orders }
+            }
+            Device::Pad => {
+                let (x, y) = round_dead_zone(input.left, 0.14);
+                self.look.turn(round_dead_zone(input.right, 0.18), dt);
+                let power = f64::from(input.triggers[1]) - f64::from(input.triggers[0]);
+                let orders = [
+                    (button::MENU, Order::Pause),
+                    (button::R3, Order::ChangeView),
+                    (button::DOWN, Order::Gear),
+                    (button::RIGHT, Order::Timing),
+                    (button::OPTIONS, Order::Card),
+                ];
+                let lean = Lean { right: soften(x), pull: -soften(y), power, speed };
+                Eased { intent: Intent::Lean(lean), look: held(button::A | button::Y), orders: pressed(input.pressed, &orders) }
+            }
+            Device::None | Device::Keyboard | Device::Touch => {
+                self.look.turn((pair(key::L, key::J), pair(key::I, key::K)), dt);
+                let orders = [
+                    (key::ESCAPE, Order::Pause),
+                    (key::R, Order::Restart),
+                    (key::C, Order::ChangeView),
+                    (key::G, Order::Gear),
+                    (key::P, Order::Timing),
+                    (key::H, Order::Card),
+                ];
+                let lean = Lean { right: pair(key::RIGHT, key::LEFT), pull: pair(key::DOWN, key::UP), power: pair(key::W, key::S), speed };
+                Eased { intent: Intent::Lean(lean), look: input.keys & (key::SPACE | key::ENTER) != 0, orders: pressed(input.keys_pressed, &orders) }
+            }
+        }
+    }
+
+    /// Somebody else has been flying: start again from where the jet is going.
+    pub fn let_go(&mut self) {
+        self.slide = Slide::default();
+    }
+
+    /// The jet is being kept in its place beside somebody, and the ring goes with it.
+    pub fn carried(&mut self) {
+        self.slide.carried();
+    }
+
+    /// Whether the pilot is asked to look round while the player flies unhelped.
+    pub fn wants_look(input: &DeviceInput) -> bool {
+        input.keys & key::ENTER != 0 || Device::from_u32(input.device) == Device::Pad && input.buttons & (button::A | button::Y) != 0
+    }
+
+    /// On the ground, where forward is go, back is brake and the rest is steering, whatever is in the hand.
+    fn drive(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
+        let device = Device::from_u32(input.device);
+        let held = |b: u32| f64::from(u8::from(input.buttons & b != 0));
+        let key = |k: u32| f64::from(u8::from(input.keys & k != 0));
+        let (push, steer) = match device {
+            Device::Pad => {
+                self.look.turn(round_dead_zone(input.right, 0.18), dt);
+                let (x, _) = round_dead_zone(input.left, 0.14);
+                (f64::from(input.triggers[1]) - f64::from(input.triggers[0]), soften(x) + held(button::RB) - held(button::LB))
+            }
+            Device::Remote | Device::Touch => {
+                self.look.turn((0.0, 0.0), dt);
+                let (x, y) = if device == Device::Touch {
+                    (f64::from(input.left[0]), f64::from(input.left[1]))
+                } else {
+                    self.thumb.update(input.touching != 0, input.touch)
+                };
+                (y, soften(x))
+            }
+            Device::None | Device::Keyboard => {
+                self.look.turn((key(key::L) - key(key::J), key(key::I) - key(key::K)), dt);
+                // A key is all or nothing and a foot on the brake is not, so it comes on over a second.
+                let wanted = key(key::W) + key(key::UP) - key(key::S) - key(key::DOWN) - key(key::SPACE);
+                (wanted.clamp(-1.0, 1.0) * 0.8, key(key::RIGHT) + key(key::D) - key(key::LEFT) - key(key::A))
+            }
+        };
+        let quick = if matches!(device, Device::None | Device::Keyboard) { 1.1 } else { 6.0 };
+        // Letting go is always at once.
+        let toward = if push.abs() < self.foot.abs() || push * self.foot < 0.0 { 8.0 } else { quick };
+        self.foot = approach(self.foot, push, toward * dt);
+        let drive = Drive { go: self.foot.max(0.0), brake: (-self.foot).max(0.0), steer: steer.clamp(-1.0, 1.0), help: self.help };
+        let starting = !matches!(frame.start.step, StartStep::None | StartStep::Running);
+        let mut orders = match device {
+            Device::Keyboard | Device::None => pressed(
+                input.keys_pressed,
+                &[(key::ESCAPE, Order::Pause), (key::C, Order::ChangeView), (key::R, Order::Restart), (key::H, Order::Card)],
+            ),
+            Device::Remote => pressed(input.pressed, &[(button::PLAY_PAUSE, Order::ChangeView), (button::MENU, Order::Pause)]),
+            _ => pressed(input.pressed, &[(button::R3, Order::ChangeView), (button::MENU, Order::Pause), (button::OPTIONS, Order::Card)]),
+        };
+        // On a phone it is the one on the glass, which says it is down for as long as it is.
+        let plus = device == Device::Touch && input.triggers[1] > 0.5;
+        let tapped = plus && !self.go;
+        self.go = plus;
+        let button = tapped || input.pressed & (button::A | button::CLICK) != 0 || input.keys_pressed & (key::ENTER | key::SPACE) != 0;
+        if starting && button {
+            orders.push(Order::Press);
+        }
+        (Intent::Drive(drive), orders)
     }
 
     fn pad(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
@@ -185,12 +329,17 @@ impl Hands {
     fn remote(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
         self.look.turn((0.0, 0.0), dt);
         let steps = (input.pressed & button::UP != 0) as i32 - (input.pressed & button::DOWN != 0) as i32;
-        self.speed = (self.speed + steps as f64 * SPEED_STEP).clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+        if !beside(frame) {
+            self.speed = (self.speed + steps as f64 * SPEED_STEP).clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+        }
         self.go = self.goes(frame, steps);
         let touching = input.touching != 0;
         let (x, y) = self.thumb.update(touching, input.touch);
         let intent = Thumb { touching, x: soften(x), y: soften(y), speed: self.speed, go: self.go };
-        let orders = [(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView), (button::CLICK, Order::Again)];
+        let mut orders = vec![(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView), (button::CLICK, Order::Again)];
+        if beside(frame) {
+            orders.extend([(button::UP, Order::Closer), (button::DOWN, Order::Looser)]);
+        }
         (Intent::Thumb(intent), pressed(input.pressed, &orders))
     }
 
@@ -239,6 +388,7 @@ impl Hands {
         // The parts of the circuit with a speed of their own to fly.
         let has_speed =
             matches!(frame.approach.leg, Leg::Home | Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base | Leg::Final);
+        let has_speed = has_speed || beside(frame);
         if !self.help || !has_speed && !jet.on_ground {
             self.power.free = false;
         } else if by != 0.0 {
@@ -255,12 +405,17 @@ impl Hands {
     }
 }
 
-fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {
+/// Near enough to a leader that the speed to fly is his.
+fn beside(frame: &Frame) -> bool {
+    matches!(frame.wing.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot)
+}
+
+pub(crate) fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {
     orders.iter().filter(|(b, _)| bits & b != 0).map(|(_, o)| *o).collect()
 }
 
 /// Nothing inside the dead zone, and the rest of the travel stretched back to full.
-fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
+pub(crate) fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
     let (x, y) = (stick[0] as f64, stick[1] as f64);
     let length = (sq(x) + sq(y)).sqrt();
     if length <= dead {
@@ -271,7 +426,7 @@ fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
 }
 
 /// Finer near the middle, full travel unchanged.
-fn soften(x: f64) -> f64 {
+pub(crate) fn soften(x: f64) -> f64 {
     0.65 * x + 0.35 * x * x * x
 }
 
@@ -345,14 +500,12 @@ impl Gate {
 mod tests {
     use super::*;
 
-    use guns_core::JetFrame;
-
     const FRAME: f64 = 1.0 / 60.0;
 
     fn controls(hands: &mut Hands, input: DeviceInput) -> Controls {
         match fly(hands, input, &flying()) {
             Intent::Hands(c) => c,
-            Intent::Thumb(t) => panic!("{t:?}"),
+            other => panic!("{other:?}"),
         }
     }
     fn flying() -> Frame {
@@ -389,7 +542,7 @@ mod tests {
         let mut free =
             |frame: &Frame, trigger: f32| match fly(&mut hands, DeviceInput { triggers: [0.0, trigger], ..pad() }, frame) {
                 Intent::Hands(c) => (c.power_free, c.throttle),
-                Intent::Thumb(t) => panic!("{t:?}"),
+                other => panic!("{other:?}"),
             };
         let mut frame = flying();
         frame.player.throttle = 0.3;
@@ -429,7 +582,7 @@ mod tests {
                 frame,
             ) {
                 Intent::Thumb(t) => t.go,
-                Intent::Hands(c) => panic!("{c:?}"),
+                other => panic!("{other:?}"),
             };
             let (mut frame, rest) = (flying(), DeviceInput::default());
             assert!(!go(faster, &frame), "in the open air it is only speed");

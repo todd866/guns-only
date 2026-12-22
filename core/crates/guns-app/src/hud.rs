@@ -2,18 +2,27 @@
 //! menus, and a card that says what the controls do.
 
 use crate::camera::View;
+use crate::career::Career;
 use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
-use crate::flight::Begin;
+use crate::mission::page;
 use crate::glass::{self, Glass};
-use crate::menu::{Choice, Menu, Page};
-use crate::runway::{Fault, GLIDE, Landing, Runway, Touchdown};
+use crate::ground_marks;
+use crate::helo_play::HeloPlay;
+use crate::helo_view::{self, Seen};
+use crate::land::Land;
+use crate::menu::{Choice, Elsewhere, Menu, Page};
+use crate::runway::{GLIDE, Landing, Runway, Touchdown};
 use crate::settings::Settings;
+use crate::teach::caption::{self, Hold};
+use crate::teach::{Caption, Item, Teacher, Toward};
+use crate::{comfort::Desk, desk};
 use crate::timing::Second;
-use guns_core::frame::Leg;
+use guns_core::frame::{Leg, Side};
 use guns_core::math::{TAU, cos, remainder, wrap_tau};
 use guns_core::units::{FT, KT, NM, deg, to_deg, to_ft, to_kt};
 use guns_core::{Device, Frame, V3};
 use guns_flight::Handling;
+use guns_flight::helo::Help;
 use guns_render::Camera;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
@@ -22,8 +31,6 @@ use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 pub enum Card {
     Controls,
     Credits,
-    /// Where to begin.
-    Begin,
 }
 
 pub struct Shown<'a> {
@@ -36,32 +43,76 @@ pub struct Shown<'a> {
     pub card: Option<Card>,
     pub note: Option<&'static str>,
     pub crashed: Option<f64>,
-    /// Why the touchdown broke the jet, if one did.
-    pub fault: Option<Fault>,
+    /// What broke it, in words, if there is something to learn.
+    pub fault: Option<&'static str>,
+    /// The helicopter, when it is flown and not the jet.
+    pub helo: Option<&'a HeloPlay>,
+    pub land: &'a dyn Land,
     pub runway: Option<Runway>,
     /// The last landing, once its grade is sure.
     pub landed: Option<(Landing, Touchdown)>,
+    /// And whether he can drive back to the ramp from there.
+    pub way_back: bool,
     /// Calibrated airspeed to raise the nose at, m/s.
     pub rotate: f64,
-    /// Where the next flight begins.
-    pub begin: Begin,
+    /// The mission being flown.
+    pub mission: Option<page::View<'a>>,
+    /// The photograph of the album that is open.
+    pub album: (&'a Career, usize),
+    /// Away from the valley, where the album is.
+    pub north: bool,
     /// How much of the picture is hidden in white, 0..1.
     pub veil: f32,
     pub timing: Option<&'a Second>,
     pub machine: &'a str,
+    pub learn: Learn<'a>,
     /// The phone it is drawn for, if it is one.
     pub glass: Option<Glass>,
 }
 
-const GREEN: Ink = [0.10, 1.0, 0.22, 0.95];
-const WHITE: Ink = [0.92, 0.95, 1.0, 1.0];
-const QUIET: Ink = [0.55, 0.62, 0.72, 1.0];
-const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
-const EDGE: Ink = [0.0, 0.02, 0.03, 0.55];
-const CARD: Ink = [0.004, 0.010, 0.020, 0.72];
+/// What is being taught, which decides how much of the display there is.
+pub struct Learn<'a> {
+    pub teacher: &'a Teacher,
+    pub caption: Caption,
+    pub desk: Option<Desk>,
+    /// The line lit on the page of things to fly, while it is open.
+    pub elsewhere: Option<Elsewhere>,
+    /// Where a thumb has put the ring the jet flies to.
+    pub ring: Option<V3>,
+    /// Too early to talk of runways.
+    pub no_runway: bool,
+    /// Has not yet landed by themselves.
+    pub learner: bool,
+    /// How to leave the lesson, for the first few seconds.
+    pub way_out: bool,
+    /// Learning to land: whether to show the way to fly, and the angle and speed to fly it at.
+    pub landing: Option<(bool, bool)>,
+    /// Seconds, for whatever moves.
+    pub time: f64,
+}
+
+impl Learn<'_> {
+    /// Something stands above the words: the way out, or what the compass is.
+    pub fn above(&self) -> bool {
+        self.way_out || self.teacher.lit(Item::Compass).is_some()
+    }
+}
+
+impl Shown<'_> {
+    pub fn sees(&self, item: Item) -> bool {
+        self.learn.teacher.shows(item)
+    }
+}
+
+pub const GREEN: Ink = [0.10, 1.0, 0.22, 0.95];
+pub const WHITE: Ink = [0.92, 0.95, 1.0, 1.0];
+pub const QUIET: Ink = [0.55, 0.62, 0.72, 1.0];
+pub const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
+pub const EDGE: Ink = [0.0, 0.02, 0.03, 0.55];
+pub const CARD: Ink = [0.004, 0.010, 0.020, 0.72];
 
 /// Televisions may cut off the edges of the picture. Nothing goes closer to a side than this.
-const SAFE: f32 = 90.0;
+pub const SAFE: f32 = 90.0;
 const MIDDLE: f32 = HEIGHT * 0.5;
 
 pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
@@ -70,35 +121,75 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let wide = o.width;
         o.panel([0.0, 0.0], [wide, HEIGHT], 0.0, [0.80, 0.74, 0.66, s.veil]);
     }
+    match (s.menu.page, &s.mission) {
+        (Page::Viewing, Some(m)) => page::viewing(&mut o, m, display),
+        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, display, s.device, s.glass.as_ref()),
+        _ => {}
+    }
     // A menu for fingers needs the whole of a phone.
-    if s.menu.page != Page::Title && !(s.menu.page == Page::Paused && s.glass.is_some()) {
+    let seen = s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none();
+    if let Some(helo) = s.helo.filter(|_| seen) {
+        let inside = s.view == View::Cockpit;
+        let (flight, small) = (&helo.flight, s.glass.is_some());
+        if helo.scene.is_none() { helo_view::write(&mut o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside, thumb: s.device == Device::Remote, small }); }
+        if let Some(g) = s.glass.as_ref().filter(|_| helo.scene.is_none()) {
+            glass::helicopter(&mut o, s, g, helo);
+        }
+    } else if seen {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
-        if s.view == View::Cockpit {
+        // With one thing to look at, nothing else is on the glass.
+        let bare = s.mission.as_ref().is_some_and(|m| (m.run.push().is_some() || m.run.low().is_some()) && m.easy);
+        if bare {
+        } else if s.view == View::Cockpit && s.sees(Item::Ladder) {
             attitude(&mut o, s, ink);
+        } else if s.sees(Item::Ring) && s.frame.approach.leg == Leg::None {
+            simple_attitude(&mut o, s, ink);
         }
         match &s.glass {
+            _ if bare => {}
             Some(g) => glass::numbers(&mut o, s, g, ink),
             None => numbers(&mut o, s, ink),
         }
-        runway(&mut o, s, ink);
+        let alone = s.frame.wing.lead.is_none() || s.frame.approach.leg != Leg::None;
+        if s.mission.is_none() && s.sees(Item::Runway) && !s.learn.no_runway && alone {
+            runway(&mut o, s, ink);
+        }
+        marks(&mut o, s);
+        crate::wing::marks::draw(&mut o, s, ink);
+        ground_marks::draw(&mut o, s, ink);
         o.shade_since(from, EDGE);
+        if let Some(m) = s.mission.as_ref().filter(|_| s.menu.page == Page::Flying) {
+            page::flying(&mut o, m);
+        }
     }
     let centre = o.width * 0.5;
     if s.menu.page != Page::Flying {
         // Messages from the air wait until the menu is out of the way.
     } else if s.frame.gcas.flying && s.crashed.is_none() {
         note(&mut o, s, "TERRAIN", 330.0, AMBER);
-    } else if let Some(words) = s.note {
+    } else if let Some((words, true)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
+        note(&mut o, s, words, 330.0, AMBER);
+    } else if let Some(words) = s.note.filter(|_| s.learn.caption.line.is_none()) {
         note(&mut o, s, words, 300.0, WHITE);
-    } else if let Some((words, ink)) = advice(s).filter(|_| s.settings.help && s.crashed.is_none()) {
+    } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
+        note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
+    } else if let Some((words, ink)) =
+        advice(s).filter(|_| s.mission.is_none() && s.learn.landing.is_none() && s.settings.help && s.crashed.is_none())
+    {
         note(&mut o, s, &words, 250.0, ink);
     }
     if let Some((landing, touchdown)) = s.landed.filter(|_| s.menu.page == Page::Flying && s.crashed.is_none()) {
         match &s.glass {
             Some(g) => glass::landed(&mut o, g, &landing, &touchdown),
-            None => landed(&mut o, s.device, &landing, &touchdown),
+            None => landed(&mut o, s.device, s.way_back, &landing, &touchdown),
         }
+    }
+    if let Some(scene) = s.helo.and_then(|h| h.scene.as_ref()).filter(|_| s.menu.page == Page::Flying) {
+        crate::scene::page::draw(&mut o, scene, s);
+    }
+    if let Some((words, grade)) = s.helo.and_then(HeloPlay::result).filter(|_| s.menu.page == Page::Flying) {
+        done(&mut o, s, words, grade);
     }
     if let Some(t) = s.crashed {
         // Fade out while the next flight is made ready.
@@ -106,30 +197,45 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let wide = o.width;
         o.panel([0.0, 0.0], [wide, HEIGHT], 0.0, [0.0, 0.0, 0.0, dark]);
         if let Some(fault) = s.fault.filter(|_| s.menu.page == Page::Flying) {
-            note(&mut o, s, fault.words(), 330.0, AMBER);
+            note(&mut o, s, fault, 330.0, AMBER);
         }
     }
     match (s.menu.page, &s.glass) {
         (Page::Title, Some(g)) => glass::title(&mut o, s, g),
+        (Page::Paused, Some(g)) if let Some(at) = &s.learn.elsewhere => glass::elsewhere(&mut o, s, g, at),
+        (Page::Paused, None) if let Some(at) = &s.learn.elsewhere => {
+            lines(&mut o, &at.names(s.learn.learner, s.settings.when), at.lit);
+        }
+        (Page::Paused, Some(g)) if let Some(d) = &s.learn.desk => {
+            let rows: Vec<_> = desk::lines(d, s.settings, &s.learn.teacher.known, s.device).iter().map(|(a, b, _)| (*a, *b)).collect();
+            glass::desk(&mut o, s, g, &rows, d.item);
+        }
         (Page::Paused, Some(g)) if s.card.is_none() => glass::pause(&mut o, s, g),
         (_, Some(g)) => match s.card {
             Some(Card::Controls) => glass::controls(&mut o, s, g),
             Some(Card::Credits) => glass::credits(&mut o, g),
-            Some(Card::Begin) => glass::begin(&mut o, s, g),
             None => {}
         },
         (Page::Title, None) => {
             title(&mut o, s);
-            controls(&mut o, s.device, centre, 560.0);
+            controls(&mut o, words::controls(s.device, s.settings.help), centre, 560.0);
+        }
+        (Page::Paused, None) if let Some(d) = &s.learn.desk => {
+            desk::draw(&mut o, d, s.settings, &s.learn.teacher.known, s.device);
         }
         (Page::Paused, None) if s.card.is_none() => pause(&mut o, s),
         _ => match s.card {
-            Some(Card::Controls) => controls(&mut o, s.device, centre, 300.0),
+            Some(Card::Controls) => controls(&mut o, words::card(s), centre, 300.0),
             Some(Card::Credits) => credits(&mut o, centre),
-            // Only a finger has a use for it. Others turn through the places in the menu.
-            Some(Card::Begin) => {}
             None => {}
         },
+    }
+    if s.menu.page == Page::Flying && s.crashed.is_none() && s.card.is_none() {
+        let hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.above());
+        caption::draw(&mut o, &s.learn.caption, &hold, s.view == View::Chase);
+        if s.learn.way_out {
+            note(&mut o, s, caption::way_out(s.device), 150.0, WHITE);
+        }
     }
     // A phone has no way to ask for it, and no room.
     if let Some(second) = s.timing.filter(|_| s.glass.is_none()) {
@@ -202,13 +308,13 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
 }
 
 /// Where a place in the world shows on the screen, if it is ahead.
-fn shows_at(s: &Shown, wide: f32, place: V3) -> Option<[f32; 2]> {
+pub(crate) fn shows_at(s: &Shown, wide: f32, place: V3) -> Option<[f32; 2]> {
     let (x, y) = s.camera.project(wide as f64 / HEIGHT as f64, place)?;
     Some([(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT])
 }
 
 /// Where the jet is going, whatever its nose is doing.
-fn path_marker(o: &mut Overlay, [x, y]: [f32; 2], k: f32, ink: Ink) {
+pub fn path_marker(o: &mut Overlay, [x, y]: [f32; 2], k: f32, ink: Ink) {
     let (r, wing, fin, thick) = (9.0 * k, 24.0 * k, 19.0 * k, 2.4 * k);
     o.ring([x, y], r, thick, ink);
     o.line([x - wing, y], [x - r, y], thick, ink);
@@ -221,35 +327,102 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     let centre = o.width * 0.5;
     // Beside the glass in the cockpit, out of the jet's way behind it.
     let (aside, y) = if s.view == View::Cockpit { (430.0, MIDDLE + 12.0) } else { (centre - SAFE - 130.0, HEIGHT - 120.0) };
-    let (left, right) = (centre - aside, centre + aside - 60.0);
-    o.text(&format!("{:.0}", to_kt(jet.cas)), [left, y], Align::Right, 34.0, ink);
-    o.text("KT", [left + 14.0, y], Align::Left, 15.0, ink);
-    let feet = (to_ft(jet.pos.y) / 10.0).round() * 10.0;
-    o.text(&format!("{feet:.0}"), [right + 60.0, y], Align::Right, 34.0, ink);
-    o.text("FT", [right + 74.0, y], Align::Left, 15.0, ink);
+    // They belong to the glass, and go with it when the pilot looks a little to one side.
+    let nose = shows_at(s, o.width, s.camera.eye + jet.att.forward() * 1_000.0).map_or(centre, |p| p[0]);
+    let glass = if s.view == View::Cockpit && (nose - centre).abs() < 700.0 { nose } else { centre };
+    let left = (glass - aside).max(SAFE + 130.0);
+    let right = (glass + aside).min(o.width - SAFE - 40.0) - 60.0;
+    let metric = s.settings.comfort.metric;
+    let small = 22.0;
+    // The first time a number is there it says what it counts, once, in both sorts of units.
+    let gloss = |item: Item| s.learn.teacher.lit(item);
+    if s.sees(Item::Speed) {
+        // On a taxiway the wind is no part of how fast it goes.
+        let speed = if s.frame.taxi.on { jet.vel.length() } else { jet.cas };
+        let (speed, unit) = if metric { (speed * 3.6, "KM/H") } else { (to_kt(speed), "KT") };
+        o.text(&format!("{speed:.0}"), [left, y], Align::Right, 34.0, ink);
+        o.text(unit, [left + 14.0, y], Align::Left, small, ink);
+        if let Some(age) = gloss(Item::Speed) {
+            caption::point_out(o, [left - 90.0, y - 36.0, left + 60.0, y + 4.0], age);
+            if s.learn.teacher.explains(Item::Speed) {
+                let words = format!("SPEED. {:.0} KNOTS = {:.0} KM/H", to_kt(jet.cas), jet.cas * 3.6);
+                o.text(&words, [SAFE, y - 76.0], Align::Left, small, ink);
+            }
+        }
+    }
+    if s.sees(Item::Height) {
+        let high = |m: f64| if metric { ((m / 5.0).round() * 5.0, "M") } else { ((to_ft(m) / 10.0).round() * 10.0, "FT") };
+        let (height, unit) = high(jet.pos.y);
+        o.text(&format!("{height:.0}"), [right + 60.0, y], Align::Right, 34.0, ink);
+        o.text(unit, [right + 74.0, y], Align::Left, small, ink);
+        if let Toward::Height(to) = s.learn.teacher.toward()
+            && s.learn.teacher.busy()
+        {
+            // The height asked for, and which way it lies.
+            let (wanted, unit) = high(to);
+            o.text(&format!("TO {wanted:.0} {unit}"), [right + 60.0, y + 46.0], Align::Right, small, AMBER);
+            if (to - jet.pos.y).abs() > 200.0 * FT {
+                let up = if to > jet.pos.y { -1.0 } else { 1.0 };
+                let (x, m) = (right + 86.0, y + 36.0);
+                o.line([x, m - 12.0 * up], [x, m + 12.0 * up], 3.5, AMBER);
+                for side in [-9.0, 9.0] {
+                    o.line([x, m + 12.0 * up], [x + side, m + 2.0 * up], 3.5, AMBER);
+                }
+            }
+        }
+        if let Some(age) = gloss(Item::Height) {
+            caption::point_out(o, [right - 60.0, y - 36.0, right + 112.0, y + 4.0], age);
+            if s.learn.teacher.explains(Item::Height) {
+                let words = format!("HEIGHT. {:.0} FEET = {:.0} METRES", to_ft(jet.pos.y).round(), jet.pos.y);
+                o.text(&words, [2.0 * centre - SAFE, y - 76.0], Align::Right, small, ink);
+            }
+        }
+    }
+    // Close to the ground, how close. The other number counts from the sea.
+    if s.sees(Item::Ground) && !jet.on_ground && jet.surfaces.gear == 0.0 && (jet.agl < 1_500.0 * FT || matches!(s.learn.teacher.toward(), Toward::Ground(_))) {
+        let (above, unit) = if metric { (jet.agl, "M") } else { (to_ft(jet.agl), "FT") };
+        let lift = 44.0;
+        let at = [right + 60.0, y + 44.0];
+        o.text(&format!("GROUND {:.0} {unit}", ((above / 10.0).round() * 10.0).max(0.0)), at, Align::Right, small, ink);
+        if let Some(age) = gloss(Item::Ground) {
+            let wide = Overlay::text_width("GROUND 3000 FT", small);
+            caption::point_out(o, [at[0] - wide, at[1] - small - 4.0, at[0], at[1] + 4.0], age);
+            o.text("HOW FAR DOWN THE GROUND IS", [2.0 * centre - SAFE, y - 32.0 - lift], Align::Right, small, ink);
+        }
+    }
+    // The load, while there is any to speak of.
+    if s.sees(Item::Load) && (jet.g > 2.0 || jet.g < 0.0) {
+        o.text(&format!("{:.0} G", jet.g), [left, y - if gloss(Item::Speed).is_some() { 120.0 } else { 54.0 }], Align::Right, 26.0, ink);
+    }
 
     // Power, as a bar under the speed: past the notch is afterburner.
-    let (bar, foot) = (110.0, y + 26.0);
-    let start = left - bar;
-    o.line([start, foot], [left, foot], 1.6, [ink[0], ink[1], ink[2], 0.45]);
-    let notch = start + bar * 0.5;
-    o.line([notch, foot - 6.0], [notch, foot + 6.0], 1.6, ink);
-    let power = start + bar * (jet.power as f32 * 0.5).clamp(0.0, 1.0);
-    o.line([start, foot], [power, foot], 5.0, if jet.power > 1.0 { AMBER } else { ink });
+    if s.sees(Item::Power) {
+        let (bar, foot) = (110.0, y + 26.0);
+        let start = left - bar;
+        o.line([start, foot], [left, foot], 1.6, [ink[0], ink[1], ink[2], 0.45]);
+        let notch = start + bar * 0.5;
+        o.line([notch, foot - 6.0], [notch, foot + 6.0], 1.6, ink);
+        let power = start + bar * (jet.power as f32 * 0.5).clamp(0.0, 1.0);
+        o.line([start, foot], [power, foot], if jet.power > 1.0 { 8.0 } else { 5.0 }, if jet.power > 1.0 { AMBER } else { ink });
+        o.text(if jet.power > 1.0 { "BURNER" } else { "POWER" }, [left + 14.0, foot + 9.0], Align::Left, 21.0, ink);
+    }
 
     // Under the speed, the speed to fly. Under the height, the wheels.
     let a = &s.frame.approach;
-    if s.settings.help && a.speed > 0.0 && !jet.on_ground {
+    if s.mission.is_none() && s.settings.help && s.learn.landing.is_none_or(|(_, speed)| speed) && a.speed > 0.0 && !jet.on_ground && s.sees(Item::Runway) && !s.learn.no_runway {
         let off = (jet.cas - a.speed).abs() > 15.0 * KT;
         o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y + 58.0], Align::Right, 17.0, if off { AMBER } else { ink });
     }
     let gear = jet.surfaces.gear;
-    if gear > 0.0 {
+    if gear > 0.0 && !s.frame.taxi.on {
         let (words, ink) = if gear < 1.0 { ("GEAR MOVING", AMBER) } else { ("GEAR DOWN", ink) };
         o.text(words, [right + 60.0, y + 34.0], Align::Right, 17.0, ink);
     }
 
     // Heading, on a strip that slides past a mark.
+    if !s.sees(Item::Compass) {
+        return;
+    }
     let heading = to_deg(wrap_tau(jet.att.forward().heading()));
     let (top, per_degree) = (118.0, 11.0);
     let first = ((heading - 17.0) / 5.0).ceil() as i32;
@@ -263,7 +436,90 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     }
     o.line([centre, top + 6.0], [centre - 7.0, top + 17.0], 2.0, ink);
     o.line([centre, top + 6.0], [centre + 7.0, top + 17.0], 2.0, ink);
-    o.text(&format!("{:03}", heading.round() as i32 % 360), [centre, top + 48.0], Align::Middle, 22.0, ink);
+    o.text(&format!("{:03}", heading.round() as i32 % 360), [centre, top + 48.0], Align::Middle, 26.0, ink);
+    if let Some(age) = gloss(Item::Compass) {
+        caption::point_out(o, [centre - 210.0, top - 44.0, centre + 210.0, top + 52.0], age);
+        o.text("COMPASS. NORTH IS 000, EAST 090", [centre, top + 100.0], Align::Middle, small, ink);
+    }
+    if let Toward::Heading(to) = s.learn.teacher.toward()
+        && s.learn.teacher.busy()
+    {
+        // Held at the end of the strip while it is further round.
+        let round = to_deg(remainder(to - jet.att.forward().heading(), TAU)).clamp(-19.0, 19.0) as f32;
+        diamond(o, [centre + round * per_degree, top + 16.0], 9.0);
+    }
+}
+
+/// For somebody who is learning: a line where level is, and a ring where the jet is going. From behind the
+/// jet as well as inside it.
+fn simple_attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
+    let wide = o.width;
+    let jet = &s.frame.player;
+    let along = jet.vel.unit_or(jet.att.forward());
+    // The whole marker clear of the edges, and of the notch.
+    let edge = 40.0 * glass::marks(s.glass.as_ref());
+    let [left, top, right, foot] = s.glass.as_ref().map_or([0.0, 0.0, wide, HEIGHT], |g| g.clear(wide));
+    let inside = |p: &[f32; 2]| (left + edge..right - edge).contains(&p[0]) && (top + edge..foot - edge).contains(&p[1]);
+    let toward = |dir: V3| shows_at(s, wide, s.camera.eye + dir * 5_000.0).filter(inside);
+    let level = |across: f64| toward(V3::from_heading(along.heading() + deg(across), 0.0));
+    for side in [1.0, -1.0] {
+        if let (Some(a), Some(b)) = (level(3.0 * side), level(12.0 * side)) {
+            o.line(a, b, 2.4, ink);
+        }
+    }
+    let Some([x, y]) = toward(along) else { return };
+    path_marker(o, [x, y], glass::marks(s.glass.as_ref()), ink);
+    if let Some(age) = s.learn.teacher.lit(Item::Ring) {
+        caption::point_out(o, [x - 26.0, y - 24.0, x + 26.0, y + 14.0], age);
+    }
+}
+
+/// The place somebody is being asked to go to, and the ring a thumb has put out.
+fn marks(o: &mut Overlay, s: &Shown) {
+    let wide = o.width;
+    if let Some(at) = s.learn.ring.and_then(|dir| shows_at(s, wide, s.camera.eye + dir * 5_000.0)).filter(|p| p[0].clamp(40.0, wide - 40.0) == p[0] && p[1].clamp(40.0, HEIGHT - 40.0) == p[1]) {
+        o.ring(at, 26.0, 3.0, WHITE);
+    }
+    // Whoever is being followed: a name over him, or an arrow to where he is.
+    if let Some(friend) = s.frame.others.iter().find(|j| j.side == Side::Friend).filter(|_| s.learn.teacher.follows()) {
+        match shows_at(s, wide, friend.pos).filter(|p| p[0] > wide * 0.1 && p[0] < wide * 0.9 && p[1] > 120.0 && p[1] < 800.0) {
+            Some([x, y]) => {
+                for side in [-10.0, 10.0] {
+                    o.line([x, y - 40.0], [x + side, y - 52.0], 2.5, WHITE);
+                }
+                o.text("HALO", [x, y - 62.0], Align::Middle, 20.0, WHITE);
+            }
+            None => aside(o, s, friend.pos, "HALO"),
+        }
+    }
+    let Toward::Place(place) = s.learn.teacher.toward() else { return };
+    if !s.learn.teacher.busy() {
+        return;
+    }
+    let edge = 330.0f32.min(wide * 0.12);
+    let on = shows_at(s, wide, place).filter(|p| (edge..wide - edge).contains(&p[0]) && (180.0..700.0).contains(&p[1]));
+    match on {
+        Some(at) => {
+            diamond(o, at, 20.0 + 5.0 * (s.learn.time * 4.0).sin() as f32);
+            o.text("HERE", [at[0], at[1] + 56.0], Align::Middle, 22.0, GREEN);
+        }
+        None => {
+            aside(o, s, place, "");
+        }
+    }
+}
+
+/// Something off to one side of the picture: an arrow says which.
+fn aside(o: &mut Overlay, s: &Shown, place: V3, name: &str) {
+    let (wide, edge) = (o.width, 330.0f32.min(o.width * 0.12));
+    let right = remainder((place - s.frame.player.pos).heading() - s.camera.att.forward().heading(), TAU) > 0.0;
+    let (x, d) = if right { (wide - edge, 1.0) } else { (edge, -1.0) };
+    // Above the numbers, which are level with the middle in the cockpit.
+    let y = MIDDLE - 150.0;
+    for side in [-24.0, 24.0] {
+        o.line([x, y], [x - 24.0 * d, y + side], 5.0, GREEN);
+    }
+    o.text(name, [x - 40.0 * d, y + 10.0], if right { Align::Right } else { Align::Left }, 22.0, WHITE);
 }
 
 /// Where the runway is, and near it, how to reach it.
@@ -301,7 +557,7 @@ fn runway(o: &mut Overlay, s: &Shown, ink: Ink) {
                 o.line(a, b, 2.0, ink);
             }
         }
-        if let Some(at) = marker {
+        if let Some(at) = marker.filter(|_| s.learn.landing.is_none_or(|(_, speed)| speed)) {
             angle_bracket(o, at, k, to_deg(jet.alpha - s.settings.handling.on_speed()) as f32, ink);
         }
     }
@@ -324,7 +580,7 @@ fn runway(o: &mut Overlay, s: &Shown, ink: Ink) {
     }
     // Where to put the marker. In a hard turn that is further round than the screen, so it waits at the edge
     // of a circle that keeps clear of the numbers.
-    if let (Some(m), true) = (marker, a.steer != V3::ZERO) {
+    if let (Some(m), true) = (marker, a.steer != V3::ZERO && s.learn.landing.is_none_or(|(way, _)| way)) {
         let mut at = toward(a.steer).unwrap_or_else(|| {
             let right = remainder(a.steer.heading() - jet.vel.heading(), TAU) > 0.0;
             [if right { wide } else { 0.0 }, MIDDLE]
@@ -379,8 +635,14 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
     if gear > 0.0 && !jet.on_ground && jet.cas > GEAR_LIMIT + 5.0 * KT && by_hand {
         return warn("TOO FAST FOR THE GEAR");
     }
+    if s.frame.taxi.on {
+        return ground_marks::advice(s);
+    }
+    if let Some(wait) = ground_marks::advice(s) {
+        return Some(wait);
+    }
     match a.leg {
-        Leg::None => None,
+        Leg::None => crate::wing::marks::advice(s),
         Leg::LineUp => say(per("HOLD RT FOR POWER", "CLICK THE TOP FOR POWER", "TAP + TO TAKE OFF", "HOLD W FOR POWER")),
         Leg::Roll => Some((format!("ROTATE AT {:.0}", to_kt(s.rotate)), GREEN)),
         Leg::Rotate => {
@@ -426,7 +688,7 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
     }
 }
 
-fn landed(o: &mut Overlay, device: Device, landing: &Landing, t: &Touchdown) {
+fn landed(o: &mut Overlay, device: Device, way_back: bool, landing: &Landing, t: &Touchdown) {
     let centre = o.width * 0.5;
     let top = 290.0;
     backdrop(o, centre, top, 620.0, 316.0);
@@ -441,7 +703,34 @@ fn landed(o: &mut Overlay, device: Device, landing: &Landing, t: &Touchdown) {
         Device::Remote => "CLICK: LAND AGAIN",
         _ => "ENTER: LAND AGAIN",
     };
-    o.text(again, [centre, top + 272.0], Align::Middle, 20.0, WHITE);
+    let ramp = match device {
+        Device::Pad => "D-PAD DOWN: TO THE RAMP",
+        Device::Keyboard => "G: TO THE RAMP",
+        // They have no button for it.
+        _ => "",
+    };
+    if way_back && !ramp.is_empty() {
+        o.text(again, [centre, top + 258.0], Align::Middle, 20.0, WHITE);
+        o.text(ramp, [centre, top + 290.0], Align::Middle, 20.0, WHITE);
+    } else {
+        o.text(again, [centre, top + 272.0], Align::Middle, 20.0, WHITE);
+    }
+}
+
+/// A job in the helicopter is done, and how well if there is a number for it.
+fn done(o: &mut Overlay, s: &Shown, words: &str, grade: Option<u32>) {
+    let again = words::another(s.device);
+    if let Some(g) = &s.glass {
+        return glass::done(o, g, words, grade, again, GREEN);
+    }
+    let centre = o.width * 0.5;
+    let (top, more) = (200.0, if grade.is_some() { 84.0 } else { 0.0 });
+    backdrop(o, centre, top, 560.0, 136.0 + more);
+    o.text(words, [centre, top + 52.0], Align::Middle, 26.0, GREEN);
+    if let Some(grade) = grade {
+        o.text(&format!("{grade}"), [centre, top + 126.0], Align::Middle, 56.0, WHITE);
+    }
+    o.text(again, [centre, top + 100.0 + more], Align::Middle, 20.0, WHITE);
 }
 
 fn title(o: &mut Overlay, s: &Shown) {
@@ -453,18 +742,55 @@ fn title(o: &mut Overlay, s: &Shown) {
 }
 
 fn pause(o: &mut Overlay, s: &Shown) {
+    let all: Vec<String> = s.menu.choices().iter().map(|c| words::choice(*c, s)).collect();
+    lines(o, &all, s.menu.item);
+}
+
+/// A list in the middle of the picture, with one line lit.
+fn lines(o: &mut Overlay, all: &[String], lit: usize) {
     let centre = o.width * 0.5;
     let (top, row) = (320.0, 66.0);
-    backdrop(o, centre, top - 70.0, 620.0, row * s.menu.choices().len() as f32 + 90.0);
-    for (i, choice) in s.menu.choices().iter().enumerate() {
-        let words = words::choice(*choice, s);
-        let (y, lit) = (top + 30.0 + i as f32 * row, i == s.menu.item);
+    backdrop(o, centre, top - 70.0, 640.0, row * all.len() as f32 + 90.0);
+    for (i, words) in all.iter().enumerate() {
+        let (y, lit) = (top + 30.0 + i as f32 * row, i == lit);
         if lit {
-            o.line([centre - 270.0, y - 24.0], [centre - 270.0, y + 2.0], 5.0, GREEN);
+            o.line([centre - 280.0, y - 24.0], [centre - 280.0, y + 2.0], 5.0, GREEN);
         }
-        o.text(&words, [centre - 240.0, y], Align::Left, 26.0, if lit { WHITE } else { QUIET });
+        o.text(words, [centre - 250.0, y], Align::Left, 26.0, if lit { WHITE } else { QUIET });
     }
 }
+
+/// What helped hands do. The control words are those of the drawings in teach/caption.rs.
+const HELPED: [&[(&str, &str)]; 3] = [
+    &[
+        ("LEFT STICK", "LEAN TO TURN, PULL BACK TO CLIMB"),
+        ("LET GO", "FLIES LEVEL BY ITSELF"),
+        ("RIGHT STICK", "LOOK ROUND"),
+        ("RT / LT", "FASTER / SLOWER"),
+        ("R3", "COCKPIT OR CHASE VIEW"),
+        ("D-PAD DOWN", "WHEELS"),
+        ("B", "SAY THAT AGAIN"),
+        ("MENU", "PAUSE"),
+    ],
+    &[
+        ("SLIDE A THUMB", "MOVES THE RING; THE JET FLIES TO IT"),
+        ("CLICK TOP / BOTTOM", "FASTER / SLOWER"),
+        ("CLICK THE MIDDLE", "SAY THAT AGAIN"),
+        ("PLAY / PAUSE", "COCKPIT OR CHASE VIEW"),
+        ("BACK", "PAUSE"),
+    ],
+    &[
+        ("LEFT / RIGHT", "LEAN TO TURN"),
+        ("DOWN / UP", "CLIMB / GO DOWN"),
+        ("LET GO", "FLIES LEVEL BY ITSELF"),
+        ("W / S", "FASTER / SLOWER"),
+        ("I J K L", "LOOK ROUND"),
+        ("C", "COCKPIT OR CHASE VIEW"),
+        ("G", "WHEELS"),
+        ("H", "SAY THAT AGAIN"),
+        ("ESC", "PAUSE"),
+    ],
+];
 
 /// What is said on a screen of any shape.
 pub mod words {
@@ -479,29 +805,41 @@ pub mod words {
         }
     }
 
+    /// The help in the helicopter, in the menu and by itself.
+    pub fn helicopter_help(help: Help) -> (&'static str, &'static str) {
+        match help {
+            Help::Easy => ("EASY", "HELP: EASY"),
+            Help::Steady => ("SOME", "HELP: SOME. IT ONLY HOLDS LEVEL"),
+            Help::None => ("NONE", "HELP: NONE"),
+        }
+    }
+
+    pub fn another(device: Device) -> &'static str {
+        match device {
+            Device::Pad => "A: DO IT AGAIN",
+            Device::Remote => "CLICK: DO IT AGAIN",
+            Device::Touch => "TAP: DO IT AGAIN",
+            _ => "ENTER: DO IT AGAIN",
+        }
+    }
+
     pub fn choice(choice: Choice, s: &Shown) -> String {
         match choice {
             Choice::Resume => "RESUME".into(),
             Choice::Restart => "RESTART".into(),
-            Choice::Begin => format!("BEGIN: {}", place(s.begin)),
-            Choice::Help => format!("RUNWAY HELP: {}", if s.settings.help { "ON" } else { "OFF" }),
-            Choice::Handling => format!("HANDLING: {}", handling(s.settings.handling)),
+            Choice::Else => "FLY SOMETHING ELSE".into(),
+            Choice::Album if s.north => "ALBUM: IN THE VALLEY".into(),
+            Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
+            Choice::HelicopterHelp => format!("HELP: {}", helicopter_help(s.settings.helicopter).0),
+            Choice::HelicopterControls => "CONTROLS".into(),
+            Choice::Comfort => "HELP AND BUTTONS".into(),
+            Choice::Skip => "SKIP THIS FLIGHT".into(),
             Choice::View => format!("VIEW: {}", if s.settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),
             Choice::Sound if s.settings.gain() == 0.0 => "SOUND: OFF".into(),
             Choice::Sound => format!("SOUND: {}%", s.settings.volume as u32 * 10),
-            Choice::Controls => "CONTROLS".into(),
             Choice::Credits => "CREDITS".into(),
             Choice::End => "END FLIGHT".into(),
             Choice::Classic => "CLASSIC GAME".into(),
-        }
-    }
-
-    pub fn place(begin: Begin) -> &'static str {
-        match begin {
-            Begin::Air => "IN THE AIR",
-            Begin::Runway => "ON THE RUNWAY",
-            Begin::Overhead => "OVERHEAD BREAK",
-            Begin::StraightIn => "STRAIGHT IN",
         }
     }
 
@@ -515,8 +853,16 @@ pub mod words {
         ]
     }
 
-    pub fn controls(device: Device) -> &'static [(&'static str, &'static str)] {
+    /// What the controls do in whatever is being flown.
+    pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
+        if s.helo.is_some() { in_helicopter(s.device) } else { controls(s.device, s.settings.help) }
+    }
+
+    pub fn controls(device: Device, help: bool) -> &'static [(&'static str, &'static str)] {
         match device {
+            Device::Pad if help => HELPED[0],
+            Device::Remote if help => HELPED[1],
+            Device::Keyboard | Device::None if help => HELPED[2],
             Device::Pad => &[
                 ("LEFT STICK", "FLY: PULL BACK TO CLIMB"),
                 ("RIGHT STICK", "LOOK ROUND"),
@@ -541,6 +887,7 @@ pub mod words {
                 ("LIFT YOUR THUMB", "LEVELS OFF BY ITSELF"),
                 ("+ / -", "FASTER / SLOWER"),
                 ("SLIDE A SECOND THUMB", "LOOK ROUND"),
+                ("TAP THE WORDS", "SAY THAT AGAIN"),
                 ("TAP", "THE MENU"),
             ],
             _ => &[
@@ -554,6 +901,45 @@ pub mod words {
                 ("T", "SWITCH HANDLING"),
                 ("R", "START AGAIN"),
                 ("H", "THIS CARD"),
+            ],
+        }
+    }
+
+    pub fn in_helicopter(device: Device) -> &'static [(&'static str, &'static str)] {
+        match device {
+            Device::Pad => &[
+                ("LEFT STICK", "GO THAT WAY. LET GO TO STOP"),
+                ("RT / LT", "UP / DOWN"),
+                ("RIGHT STICK", "TURN AND LOOK"),
+                ("D-PAD DOWN / UP", "HOOK DOWN / UP"),
+                ("A", "KEEP THIS SPEED"),
+                ("R3", "COCKPIT OR CHASE VIEW"),
+                ("D-PAD LEFT", "MORE OR LESS HELP"),
+            ],
+            Device::Remote => &[
+                ("SLIDE", "MOVE THE CIRCLE. IT FOLLOWS"),
+                ("CLICK", "LAND THERE, OR LOWER THE HOOK"),
+                ("PLAY / PAUSE", "COCKPIT OR CHASE VIEW"),
+                ("BACK", "PAUSE"),
+            ],
+            Device::Touch => &[
+                ("SLIDE A THUMB", "GO THAT WAY"),
+                ("LIFT YOUR THUMB", "IT STOPS"),
+                ("+ / -", "UP / DOWN"),
+                ("SLIDE A SECOND THUMB", "TURN"),
+                ("TAP OVER SOMEONE", "LOWER THE HOOK"),
+                ("TAP", "THE MENU"),
+            ],
+            _ => &[
+                ("ARROWS", "GO THAT WAY. LET GO TO STOP"),
+                ("W / S", "UP / DOWN"),
+                ("A / D", "TURN"),
+                ("G / H", "HOOK DOWN / UP"),
+                ("SPACE", "KEEP THIS SPEED"),
+                ("I J K L", "LOOK ROUND"),
+                ("C", "COCKPIT OR CHASE VIEW"),
+                ("T", "MORE OR LESS HELP"),
+                ("R", "START AGAIN"),
             ],
         }
     }
@@ -589,8 +975,7 @@ fn backdrop(o: &mut Overlay, centre: f32, top: f32, width: f32, height: f32) {
     o.panel([centre - width * 0.5, top], [width, height], 16.0, CARD);
 }
 
-fn controls(o: &mut Overlay, device: Device, centre: f32, top: f32) {
-    let rows = words::controls(device);
+fn controls(o: &mut Overlay, rows: &[(&str, &str)], centre: f32, top: f32) {
     let step = 40.0;
     backdrop(o, centre, top, 900.0, rows.len() as f32 * step + 44.0);
     for (i, (control, what)) in rows.iter().enumerate() {
@@ -601,7 +986,7 @@ fn controls(o: &mut Overlay, device: Device, centre: f32, top: f32) {
 }
 
 /// The notices that the landscape's licences ask for, word for word. See assets/world/ATTRIBUTION.md.
-const CREDITS: [&str; 6] = [
+const CREDITS: [&str; 7] = [
     "Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 \
      provided under COPERNICUS by the European Union and ESA; all rights reserved",
     "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of \
@@ -610,6 +995,8 @@ const CREDITS: [&str; 6] = [
      ESA WorldCover consortium",
     "Modified for this game: reprojected, smoothed and simplified; settlements, roads and airfields replaced with invented land \
      cover; a fictional runway added. Not for navigation.",
+    "Alaska: roads, railway, airfields, buildings, fields and water's edges © OpenStreetMap contributors, available under the Open \
+     Database License, openstreetmap.org/copyright. Building heights, colours and roofs invented.",
     "WorldCover: Creative Commons Attribution 4.0, creativecommons.org/licenses/by/4.0",
     "Sound: shaped from public-domain recordings by the United States military and the National Park Service, who do not \
      endorse this game",
@@ -645,6 +1032,19 @@ fn timing(o: &mut Overlay, s: &Shown, t: &Second, display: (u32, u32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::land::Plain;
+
+    /// Each card and none, in the jet and in the helicopter over a ship and with its job done.
+    fn cards() -> impl Iterator<Item = (Option<Card>, Option<HeloPlay>)> {
+        [None, Some(Card::Controls), Some(Card::Credits)].into_iter().flat_map(|card| {
+            let ship = HeloPlay::new(crate::helo::Sortie::deck(0.5), Help::Easy, &Plain);
+            let mut home = HeloPlay::new(crate::helo::Sortie::home(), Help::Easy, &Plain);
+            home.finish();
+            [None, Some(ship), Some(home)].map(|helo| (card, helo))
+        })
+    }
+
+    use guns_render::guns_world::maps;
     use crate::runway::Place;
     use guns_core::v3;
 
@@ -666,6 +1066,9 @@ mod tests {
     #[test]
     fn everything_stays_on_the_screen() {
         let mut frame = Frame::default();
+        let mut teacher = Teacher::default();
+        teacher.known.meet_all();
+        let career = Career::default();
         frame.player.surfaces.gear = 1.0;
         frame.player.pos = V3::UP * 300.0;
         (frame.approach.active, frame.approach.leg) = (true, Leg::Final);
@@ -673,11 +1076,11 @@ mod tests {
         let (runway, touchdown) = field();
         let camera = Camera { eye: V3::ZERO, att: Default::default(), fov_y: 1.0, near: 0.1 };
         for display in [(1920, 1080), (2560, 1664), (3840, 2160), (1280, 960)] {
-            for page in [Page::Title, Page::Flying, Page::Paused] {
+            for page in [Page::Title, Page::Flying, Page::Paused, Page::Album] {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
-                        for card in [None, Some(Card::Controls), Some(Card::Credits)] {
-                            let menu = Menu { page, item: 0, classic: true };
+                        for (card, helo) in cards() {
+                            let menu = Menu { page, item: 0, classic: true, first: false, helicopter: helo.is_some() };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
@@ -691,13 +1094,30 @@ mod tests {
                                 note: Some("CORRECTED HANDLING"),
                                 crashed: None,
                                 fault: None,
+                                helo: helo.as_ref(),
+                                land: &Plain,
                                 runway: Some(runway),
                                 landed: (view == View::Chase).then(|| (touchdown.landing(), touchdown)),
+                                way_back: false,
                                 rotate: 70.0,
-                                begin: Begin::Overhead,
+                                mission: None,
+                                album: (&career, 0),
+                                north: false,
                                 veil: 0.5,
                                 timing: Some(&second),
                                 machine,
+                                learn: Learn {
+                                    teacher: &teacher,
+                                    caption: Caption::default(),
+                                    desk: None,
+                                    elsewhere: None,
+                                    ring: None,
+                                    no_runway: false,
+                                    learner: true,
+                                    landing: (view == View::Chase).then_some((true, true)),
+                                    way_out: true,
+                                    time: 1.0,
+                                },
                                 glass: None,
                             };
                             let [left, top, right, bottom] = draw(&shown, display).bounds();
@@ -717,6 +1137,15 @@ mod tests {
     #[test]
     fn everything_stays_on_a_phone() {
         let mut frame = Frame::default();
+        let mut teacher = Teacher::default();
+        teacher.known.meet_all();
+        let career = Career::default();
+        let caption = Caption {
+            line: Some(crate::teach::Line { who: "HALO", text: "Down here. Bottom number's how far to the ground. 500.".into() }),
+            control: Some(crate::teach::Move::Fly([1.0, 1.0])),
+            urge: 1.0,
+            ..Default::default()
+        };
         frame.player.surfaces.gear = 0.5;
         frame.player.pos = V3::UP * 300.0;
         (frame.approach.active, frame.approach.leg, frame.approach.speed) = (true, Leg::Final, 70.0);
@@ -732,8 +1161,8 @@ mod tests {
             for page in [Page::Title, Page::Flying, Page::Paused] {
                 for device in [Device::Touch, Device::Pad, Device::Keyboard] {
                     for view in [View::Cockpit, View::Chase] {
-                        for card in [None, Some(Card::Controls), Some(Card::Credits), Some(Card::Begin)] {
-                            let menu = Menu { page, item: 0, classic: true };
+                        for (card, helo) in cards() {
+                            let menu = Menu { page, item: 0, classic: true, first: false, helicopter: helo.is_some() };
                             let shown = Shown {
                                 menu: &menu,
                                 frame: &frame,
@@ -745,13 +1174,31 @@ mod tests {
                                 note: Some(glass::NEXT_HINT),
                                 crashed: None,
                                 fault: None,
+                                helo: helo.as_ref(),
+                                land: &Plain,
                                 runway: Some(runway),
                                 landed: Some((touchdown.landing(), touchdown)),
+                                way_back: false,
                                 rotate: 70.0,
-                                begin: Begin::Overhead,
+                                mission: None,
+                                album: (&career, 0),
+                                north: false,
                                 veil: 0.0,
                                 timing: None,
                                 machine: "",
+                                learn: Learn {
+                                    teacher: &teacher,
+                                    caption: caption.clone(),
+                                    desk: (card.is_none() && view == View::Chase).then(Desk::default),
+                                    elsewhere: (card.is_none() && view == View::Cockpit)
+                                        .then_some(Elsewhere { helicopter: helo.is_some(), map: if device == Device::Touch { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
+                                    ring: None,
+                                    no_runway: false,
+                                    learner: true,
+                                    landing: (view == View::Chase).then_some((true, true)),
+                                    way_out: true,
+                                    time: 1.0,
+                                },
                                 glass: Some(Glass { tall, edges }),
                             };
                             let [left, top, right, bottom] = draw(&shown, display).bounds();

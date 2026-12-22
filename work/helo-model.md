@@ -2,14 +2,17 @@ title: The Army's helicopter, inside and out
 area: helicopters
 rank: 188
 size: 3h
-state: open
+state: underway
 needs:
 skills: models
 files: core/assets/models/
+branch: native-helo
 ---
 ## Why
 
 Whole parts of the game are flown from it.
+
+Built on branch native-helo: hull, rotors, doors, winch, cockpit and two liveries, 4 MB, and a ship of 1 MB. Mud is still to do.
 
 ## Good looks like
 

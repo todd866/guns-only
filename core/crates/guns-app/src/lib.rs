@@ -7,30 +7,59 @@
 mod app;
 mod assets;
 mod camera;
+pub mod career;
 pub mod circuit;
 mod clock;
+pub mod comfort;
 mod demo;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod desk;
 pub mod flight;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod glass;
+mod ground_marks;
 mod hands;
+pub mod helo;
+mod helo_assets;
+pub mod helo_guest;
+pub mod helo_hands;
+pub mod helo_play;
+#[allow(clippy::disallowed_methods)] // it only draws
+pub mod helo_view;
+pub mod help;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod hud;
-mod land;
+#[cfg(not(target_arch = "wasm32"))]
+mod journey;
+pub mod land;
 mod menu;
+pub mod mission;
 mod pace;
 pub mod runway;
 mod safety;
 mod screen;
+pub mod scene;
+pub mod scripted;
 mod settings;
+pub mod startup;
+pub mod taxi;
 mod sound;
+pub mod teach;
 pub mod thumb;
 mod timing;
+pub mod when;
+pub mod wing;
 
-pub use app::{App, Feedback, SKY, weather};
+pub use app::{App, Exposing, Feedback, SKY, weather};
 pub use guns_audio;
-pub use assets::{Assets, FILES, RUNWAY_LAMPS};
+pub use assets::{Assets, FILES, RUNWAY_LAMPS, World, load_heavies_from};
+#[cfg(not(target_arch = "wasm32"))]
+pub use assets::load_heavies;
 pub use glass::{Buttons, Glass};
-pub use land::{Floor, Land, Plain};
-pub use menu::Page;
-pub use screen::{Outcome, Screen};
+pub use helo_assets::{HELO_FILES, HeloAssets, SKINS};
+pub use land::{Floor, Land, Plain, Terrain, Watered, runways};
+#[cfg(not(target_arch = "wasm32"))]
+pub use journey::Traveller;
+pub use menu::{Go, Page};
+pub use settings::Settings;
+pub use screen::{Outcome, Screen, develop_one, png};

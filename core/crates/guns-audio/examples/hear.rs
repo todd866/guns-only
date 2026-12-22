@@ -2,6 +2,8 @@
 //!
 //!     cargo run --profile quick -p guns-audio --example hear -- FOLDER [PIECE]
 //!
+//! `--heard FILE OUT.wav [outside]` does the same for a flight that was really flown: see `replay`.
+//!
 //! With `MADE_ONLY=1` the recordings are left out, which shows how much of a sound is made on the spot.
 //!
 //! Renders each place, every moment of a standard flight in both views, a whole flight and every
@@ -27,7 +29,7 @@ fn bank() -> Arc<Bank> {
         if std::env::var_os("MADE_ONLY").is_some() {
             return Arc::new(bank);
         }
-        for pack in ["flight", "ground"] {
+        for pack in ["flight", "helo", "ground"] {
             let path = format!("{}/../../assets/sound/{pack}.gsn", env!("CARGO_MANIFEST_DIR"));
             bank.open(&std::fs::read(&path).expect("the sound packs")).expect("a sound pack that opens");
         }
@@ -206,6 +208,33 @@ fn story() -> Vec<Piece> {
                 &[(13.6, BagDown), (15.2, Buckle), (17.0, PowerOn), (31.0, Toaster)],
             ),
         ),
+        // Turning on the ground, up to a hover, away, and back down on to the wheels: beside it, and from the seat.
+        ("helo-outside", 40.0, |t| Heard { outside: 1.0, ..helicopter(t) }, vec![(36.0, Touchdown)]),
+        ("helo-inside", 40.0, |t| headset(helicopter(t)), vec![(36.0, Touchdown)]),
+        (
+            "helo-past",
+            26.0,
+            |t| {
+                // 45 m/s, 60 metres up and 40 to the side, sinking a little: heard long before it is over you.
+                let along = 45.0 * (t - 14.0);
+                let far = (along * along + 40.0 * 40.0 + 60.0 * 60.0f64).sqrt();
+                let slap = 0.75 * (1.0 - ramp(t, 13.0, 16.0)) + 0.1;
+                Heard { outside: 1.0, ahead: (-along / far) as f32, far: far as f32, up: 60.0, q: 1_200.0, slap, ..hovering() }
+            },
+            vec![],
+        ),
+        // Ninety jets, as the mission has them: a while among them in the turn, somebody breathes in, and they all
+        // go. The picture is outside by then.
+        (
+            "push",
+            18.0,
+            |t| {
+                let many = (ramp(t, 5.1, 5.6) - ramp(t, 9.6, 13.1)).max(0.15);
+                let wearing = if t < 4.0 { cruise().wearing } else { 0.0 };
+                Heard { many, burner: ramp(t, 5.1, 5.8), outside: if t < 4.0 { 0.0 } else { 1.0 }, wearing, ..cruise() }
+            },
+            vec![(4.0, Breath)],
+        ),
         // The same half minute twice: as a camera on the shelf hears it, and as the pilot does.
         ("cockpit-bare", 24.0, |t| Heard { wearing: 0.0, ..working(t) }, vec![]),
         ("cockpit-helmet", 24.0, working, vec![]),
@@ -219,7 +248,7 @@ fn story() -> Vec<Piece> {
                 .enumerate()
                 .flat_map(|(k, cue)| {
                     let (n, gap) = if k < 2 { (13, 0.54) } else { (4, 1.8) };
-                    (0..n).map(move |i| (8.0 * k as f64 + 0.3 + gap * i as f64, cue))
+                    (0..n).map(move |i| (8.0 * k as f64 + 0.3 + gap * i as f64 + 0.03 * ((i * 7 % 5) as f64 - 2.0), cue))
                 })
                 .collect(),
         ),
@@ -282,6 +311,29 @@ fn story() -> Vec<Piece> {
             vec![],
         ),
     ]
+}
+
+fn hovering() -> Heard {
+    Heard { craft: 1.0, rotor: 1.0, lift: 1.0, torque: 0.75, power: 0.0, q: 0.0, mach: 0.0, wearing: 0.0, ..cruise() }
+}
+
+fn headset(mut h: Heard) -> Heard {
+    h.wear(Wearing::Headset);
+    h
+}
+
+fn helicopter(t: f64) -> Heard {
+    let up = ramp(t, 4.0, 7.0) - ramp(t, 35.5, 36.5);
+    let fast = ramp(t, 11.0, 18.0) - ramp(t, 24.0, 33.0);
+    Heard {
+        lift: 0.12 + 0.88 * up,
+        torque: 0.28 + 0.45 * up - 0.20 * (ramp(t, 23.0, 25.0) - ramp(t, 31.0, 34.0)) + 0.1 * fast,
+        q: 1_500.0 * fast,
+        slap: 0.9 * (ramp(t, 24.0, 26.5) - ramp(t, 32.0, 34.0)),
+        stall: 0.25 * (ramp(t, 32.0, 33.5) - ramp(t, 34.5, 35.5)),
+        firmness: 0.3,
+        ..hovering()
+    }
 }
 
 /// Cruise, full power, burner, a hard pull, and ease off.
@@ -436,6 +488,9 @@ fn say(name: &str, sound: &Sound) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--heard") {
+        return replay(&args[1..]);
+    }
     let folder = args.first().expect("a folder to write");
     std::fs::create_dir_all(folder).expect("the folder should be writable");
     let only = args.get(1);
@@ -513,4 +568,20 @@ fn seen(mut h: Heard) -> Heard {
         h.wear(Wearing::Nothing);
     }
     h
+}
+
+/// `--heard FILE OUT.wav [outside]`: a real flight, as a test in guns-app wrote it down with `GUNS_HEARD=FILE`, sixty
+/// `Heard`s to the second.
+fn replay(args: &[String]) {
+    let [file, out, rest @ ..] = args else { panic!("a file to read and one to write") };
+    let numbers: Vec<f32> =
+        std::fs::read(file).expect("what was heard").as_chunks().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let all: Vec<Heard> = numbers.as_chunks().0.iter().map(Heard::from_array).collect();
+    let outside = !rest.is_empty();
+    let sound = render(all.len() as f64 / PICTURES, |t| {
+        let h = all[((t * PICTURES).round() as usize).min(all.len() - 1)];
+        if outside { seen(Heard { outside: 1.0, ahead: -1.0, ..h }) } else { h }
+    });
+    say(out, &sound);
+    save(&sound, out);
 }

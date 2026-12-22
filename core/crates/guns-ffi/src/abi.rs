@@ -9,6 +9,7 @@ pub mod start {
     pub const DEMO: u32 = 1 << 0;
     pub const MAC: u32 = 1 << 1;
     pub const METALFX: u32 = 1 << 2;
+    pub const PICTURES: u32 = 1 << 3;
 }
 
 pub mod feedback {
@@ -16,6 +17,7 @@ pub mod feedback {
     pub const KEEP_AWAKE: u32 = 1 << 1;
     pub const TIMING: u32 = 1 << 2;
     pub const SAVE: u32 = 1 << 3;
+    pub const PICTURE: u32 = 1 << 5;
     pub const QUIET: u32 = 1 << 4;
 }
 

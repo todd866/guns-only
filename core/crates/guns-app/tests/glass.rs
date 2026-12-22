@@ -1,13 +1,14 @@
 //! A thumb on a phone, with no display.
 
 use guns_app::runway::Runway;
-use guns_app::{App, Buttons, Glass, Land, Page, Plain};
+use guns_app::{App, Buttons, Glass, Land, Go, Page, Plain};
 use guns_core::frame::Leg;
 use guns_core::units::deg;
 use guns_core::{Device, DeviceInput, button, v3};
 
 const TALL: f32 = 390.0;
 const WIDE: f32 = 844.0;
+const GLASS: Glass = Glass { tall: TALL, edges: [47.0, 0.0, 47.0, 21.0] };
 
 struct Phone {
     app: App,
@@ -18,10 +19,17 @@ impl Phone {
     fn new() -> Phone {
         Phone::over(Box::new(Plain))
     }
+    /// Somebody who has had the first flight, and is flying about.
     fn over(land: Box<dyn Land>) -> Phone {
-        let mut app = App::new(land, b"", false);
+        Phone::with(land, b"begun yes\nlandings 5\nmet speed height ring compass power ground load runway ladder", true)
+    }
+    fn with(land: Box<dyn Land>, saved: &[u8], free: bool) -> Phone {
+        let mut app = App::new(land, saved, false);
+        if free {
+            app.fly_free();
+        }
         app.set_shape((WIDE as u32, TALL as u32));
-        app.set_glass(Some(Glass { tall: TALL, edges: [47.0, 0.0, 47.0, 21.0] }));
+        app.set_glass(Some(GLASS));
         Phone { app, time: 5.0 }
     }
     fn frames(&mut self, n: u32, input: DeviceInput) {
@@ -75,7 +83,7 @@ fn a_tap_opens_the_menu_chooses_a_line_and_beside_it_goes_back() {
     assert_eq!(p.app.page(), Page::Flying);
     // "End flight" is last in the second column.
     p.tap(400.0, 200.0);
-    p.tap(600.0, 296.0);
+    p.line(8, 9);
     assert_eq!(p.app.page(), Page::Title);
     p.tap(400.0, 200.0);
     assert_eq!(p.app.page(), Page::Flying);
@@ -97,12 +105,19 @@ impl Land for Field {
 }
 
 impl Phone {
-    /// Begin at one of the four places: the first column has the runway and the overhead, the second the other two.
-    fn begin(&mut self, x: f32, y: f32) {
+    /// Tap this line of a list of so many.
+    fn line(&mut self, i: usize, count: usize) {
+        let wide = 1080.0 * WIDE / TALL;
+        let [l, t, r, b] = GLASS.lines(wide, count)[i];
+        self.tap((l + r) * 0.5 * TALL / 1080.0, (t + b) * 0.5 * TALL / 1080.0);
+    }
+    /// Something else to fly: which, of the page of them.
+    fn begin(&mut self, go: Go) {
         self.tap(400.0, 200.0);
-        // "Begin" is third in the first column.
-        self.tap(250.0, 184.0);
-        self.tap(x, y);
+        self.line(2, 9);
+        let all = Go::over(&guns_render::guns_world::maps::CANYON);
+        let which = all.iter().position(|g| *g == go).expect("it is there");
+        self.line(which, all.len());
         assert_eq!(self.app.page(), Page::Flying);
     }
     fn leg(&self) -> Leg {
@@ -141,7 +156,7 @@ const SLIDE_UP: DeviceInput = DeviceInput { left: [0.0, 1.0], touching: 1, ..RES
 fn one_thumb_takes_off() {
     let mut p = Phone::over(Box::new(Field));
     p.frames(5, REST);
-    p.begin(250.0, 155.0);
+    p.begin(Go::TakeOff);
     p.until("it stands on the runway", 5, REST, |p| p.leg() == Leg::LineUp);
     assert_eq!(p.app.buttons(), Buttons::Power);
     p.faster();
@@ -155,7 +170,7 @@ fn one_thumb_takes_off() {
 fn one_thumb_flies_the_overhead_lands_and_lands_again() {
     let mut p = Phone::over(Box::new(Field));
     p.frames(5, REST);
-    p.begin(250.0, 210.0);
+    p.begin(Go::Land);
     assert_eq!((p.leg(), p.app.buttons()), (Leg::Initial, Buttons::None));
     p.until("round to final", 240, REST, |p| p.leg() == Leg::Final);
     assert!(p.app.frame().player.surfaces.gear == 1.0, "the wheels see to themselves");
@@ -178,7 +193,7 @@ fn going_round_again_climbs_away_and_comes_back_to_land() {
     for low in [false, true] {
         let mut p = Phone::over(Box::new(Field));
         p.frames(5, REST);
-        p.begin(600.0, 155.0);
+        p.begin(Go::StraightIn);
         p.until("on final", 5, REST, |p| p.leg() == Leg::Final);
         assert_eq!(p.app.buttons(), Buttons::GoAround);
         p.until("near the runway", 90, REST, |p| p.app.frame().player.agl < if low { 6.0 } else { 100.0 });
@@ -189,4 +204,53 @@ fn going_round_again_climbs_away_and_comes_back_to_land() {
         p.until("a grade", 180, REST, |p| p.app.frame().approach.grade.is_some());
         assert!(p.app.frame().approach.grade.unwrap() >= 60, "{:?}", p.app.frame().approach.grade);
     }
+}
+
+/// The first flight, by finger: past it in one tap, the words said again by touching them, and the menu by
+/// touching anything else.
+#[test]
+fn a_finger_knows_what_it_is_touching_in_the_first_flight() {
+    let first = || {
+        let mut p = Phone::with(Box::new(Plain), b"", false);
+        p.frames(60 * 9, REST);
+        p
+    };
+    let mut p = first();
+    assert!(p.app.first_flight() && p.app.caption().line.is_some());
+    // On the words, near the top.
+    p.tap(420.0, 105.0);
+    assert!(p.app.page() == Page::Flying && p.app.first_flight(), "{:?}", p.app.page());
+    p.tap(420.0, 230.0);
+    assert_eq!(p.app.page(), Page::Paused);
+
+    let mut p = first();
+    p.tap(420.0, 60.0);
+    assert!(!p.app.first_flight() && p.app.known().pilot);
+}
+
+#[test]
+fn faster_and_slower_come_with_the_lesson_about_speed() {
+    let mut p = Phone::with(Box::new(Plain), b"", false);
+    let mut seen = false;
+    for _ in 0..60 * 300 {
+        let c = p.app.caption();
+        let asked = p.app.lesson() == Some(guns_app::teach::Skill::Power);
+        if asked {
+            seen = true;
+            assert_eq!(p.app.buttons(), Buttons::Speed);
+        } else if !seen {
+            assert_eq!(p.app.buttons(), Buttons::None);
+        } else if !asked {
+            return;
+        }
+        use guns_app::teach::Move;
+        let input = match c.control.filter(|_| !c.showing) {
+            Some(Move::Fly(left)) => DeviceInput { left, touching: 1, ..REST },
+            Some(Move::Power(_)) => DeviceInput { triggers: [0.0, 1.0], ..REST },
+            Some(Move::Look(_)) => DeviceInput { right: [1.0, 0.0], ..REST },
+            _ => REST,
+        };
+        p.frames(1, input);
+    }
+    panic!("speed was never asked for");
 }
