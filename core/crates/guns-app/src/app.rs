@@ -1266,8 +1266,8 @@ impl App {
             Order::Again => {}
             Order::ChangeView => self.change_view(),
             Order::ChangeHandling => self.change_handling(),
-            // The wheels are holding it up.
-            Order::Gear if self.flight.rollout.is_some() => {}
+            // The wheels are holding it up, so the button is free for something else.
+            Order::Gear if self.flight.rollout.is_some() => self.flight.drive_off(self.land.as_ref()),
             Order::Gear => {
                 let down = !self.flight.jet.gear.down;
                 self.flight.jet.gear.down = down;
@@ -1784,6 +1784,7 @@ impl App {
                 land: self.land.as_ref(),
                 runway: self.flight.runway().or_else(|| self.land.runway()),
                 landed: self.flight.rollout.and_then(|on| on.touchdown).and_then(|t| Some((self.flight.landing()?, t))),
+                way_back: self.flight.can_drive_off(self.land.as_ref()),
                 rotate: rotate_speed(&self.flight.jet),
                 mission,
                 album: (&self.career, self.leaf),

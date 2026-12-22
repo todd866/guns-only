@@ -59,8 +59,8 @@ fn ways(map: &'static Map) -> Option<Ways> {
     [(&maps::CANYON, valley), (&maps::ALASKA, north)].into_iter().find(|(m, _)| *m == map).map(|(_, ways)| ways.clone())
 }
 
-/// Along the public map's taxiways, for runway 06: out from a ramp south of its beginning, and back from its far
-/// end across the closed runway and past the long apron.
+/// Along the public map's taxiways: out from a ramp south of the beginning of runway 06, and back from its far end
+/// across the closed runway and past the long apron, or straight in after a landing on 24.
 fn elmendorf_ways(runway: &Runway) -> Ways {
     let on_runway = |along: f64| {
         let p = runway.point(along, 0.0);
@@ -96,7 +96,12 @@ fn elmendorf_ways(runway: &Runway) -> Ways {
         [-36_479.0, -6_642.0],
         [-36_492.0, -6_800.0],
     ];
-    Ways { out: Arc::new(Path::new(&out, 0.0)), back: Arc::new(Path::new(&back, 2_860.0)) }
+    // Landed on 24, the way back is the way out, from the far end of a long landing.
+    let mut other_back = out.to_vec();
+    other_back.pop();
+    other_back.push(on_runway(2_900.0));
+    other_back.reverse();
+    Ways { out: Arc::new(Path::new(&out, 0.0)), back: Arc::new(Path::new(&back, 2_860.0)), other_back: Some(Arc::new(Path::new(&other_back, 2_790.0))) }
 }
 
 /// The yellow lines of the first airfield, which pavement.wgsl paints: a taxiway beside the runway, 120 m to
@@ -116,6 +121,7 @@ fn home_ways(runway: &Runway) -> Ways {
     Ways {
         out: line(&[(720.0, 215.0), (720.0, 120.0), (12.0, 120.0), (12.0, 0.0), (90.0, 0.0)], 0.0),
         back: line(&[(100.0, 0.0), (far, 0.0), (far, 120.0), (720.0, 120.0), (720.0, 215.0)], far - 100.0),
+        other_back: None,
     }
 }
 

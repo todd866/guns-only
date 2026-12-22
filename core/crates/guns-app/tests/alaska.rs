@@ -32,10 +32,15 @@ fn off(a: f64, b: f64) -> f64 {
     ((a - b + 540.0).rem_euclid(360.0) - 180.0).abs()
 }
 
-/// The one whose number is `heading`, near enough.
+/// The one whose number is `heading`, near enough, at Elmendorf or at Palmer.
 fn runway(land: &Terrain, heading: f64, elmendorf: bool) -> Runway {
-    let is = |r: &&Runway| off(to_deg(r.heading), heading) < 25.0 && (r.threshold.x < -20_000.0) == elmendorf;
-    *land.runways().iter().filter(is).max_by(|a, b| a.length.total_cmp(&b.length)).expect("a runway")
+    let field = if elmendorf { "Elmendorf" } else { "Palmer" };
+    let there = |r: &&Runway| {
+        let at = r.point(r.length * 0.5, 0.0);
+        maps::ALASKA.runways.iter().filter(|s| s.field == field && !s.closed).any(|s| (s.point(s.length * 0.5, 0.0) - at).length() < 200.0)
+    };
+    let is = |r: &&Runway| off(to_deg(r.heading), heading) < 25.0;
+    *land.runways().iter().filter(there).find(is).expect("a runway")
 }
 
 /// Off each runway, away, home over the top and down, with one thumb. Ground avoidance is on guard all the way,
@@ -88,7 +93,7 @@ fn it_taxies_out_at_elmendorf() {
     let read = |name: &str| std::fs::read(format!("{}/../../assets/world/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
     let (towns, roads) = (Towns::read(&read("alaska.gwt")).unwrap(), Roads::read(&read("alaska.gwr")).unwrap());
     let closed = maps::ALASKA.runways.iter().find(|r| r.closed).unwrap();
-    for path in [&ways.out, &ways.back] {
+    for path in [&ways.out, &ways.back, ways.other_back.as_ref().unwrap()] {
         for k in 0..(path.length() / 5.0) as u32 {
             let ([x, z], _) = path.at(f64::from(k) * 5.0);
             let on = |r: &Runway| r.place(v3(x, 0.0, z)).cross.abs() < r.width * 0.5 + 8.0;
@@ -124,6 +129,34 @@ fn it_taxies_out_at_elmendorf() {
         }
     }
     panic!("lined up {lined_up:?}, and now at {:?}", f.jet.pos);
+}
+
+/// Landed from either end, he can drive back to the ramp. From Palmer there is no way there.
+#[test]
+fn it_drives_back_to_the_ramp_from_either_end() {
+    let land = alaska();
+    for (heading, elmendorf) in [(80.0, true), (260.0, true), (0.0, false)] {
+        let runway = runway(&land, heading, elmendorf);
+        let mut f = Flight::from(Begin::StraightIn, Handling::Corrected, &runway, &maps::ALASKA);
+        let mut ticks = 0;
+        while !(f.landing().is_some() && f.jet.vel.length() < 25.0) {
+            let flare = f.frame(&land).approach.flare;
+            f.step(&Intent::Thumb(if flare { Thumb { touching: true, y: -1.0, ..THUMB } } else { THUMB }), &land);
+            ticks += 1;
+            assert!(ticks < 300 * 120 && f.crashed.is_none());
+        }
+        assert_eq!(f.can_drive_off(&land), elmendorf, "{heading}");
+        f.drive_off(&land);
+        if !elmendorf {
+            assert!(f.rollout.is_some());
+            continue;
+        }
+        for _ in 0..900 * 120 {
+            f.step(&Intent::Drive(Drive { go: 0.6, help: true, ..Default::default() }), &land);
+        }
+        let away = f.jet.pos - v3(-36_492.0, f.jet.pos.y, -6_800.0);
+        assert!(away.length() < 12.0 && f.crashed.is_none(), "{heading}: {:?}", f.jet.pos);
+    }
 }
 
 #[test]

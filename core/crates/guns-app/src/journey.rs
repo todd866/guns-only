@@ -97,8 +97,8 @@ fn pack(folder: &Path, to: &'static Map, sun: V3, grid: Grid) -> Result<Packed, 
 
 fn change(packed: Packed, app: &mut App, renderer: &mut Renderer) -> Result<(), String> {
     let Packed { world, scenery, land, laid, clouds } = packed;
-    let arrival = Arrival::whole(&renderer.gpu, land);
-    renderer.land.settle(&renderer.gpu, arrival, &scenery, world.built().zip(laid)).map_err(|e| e.to_string())?;
+    let arrival = Arrival::whole(&renderer.gpu, land, laid.as_ref());
+    renderer.land.settle(&renderer.gpu, arrival, &scenery, world.built()).map_err(|e| e.to_string())?;
     renderer.land.season.lamps = RUNWAY_LAMPS;
     renderer.give_clouds(&clouds);
     let ground = Terrain::of(&renderer.land).ok_or("the land has no ground")?;

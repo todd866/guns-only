@@ -289,6 +289,20 @@ pub fn follow(speed: f64, pace: f64, gap: Option<(f64, f64)>) -> f64 {
 pub struct Ways {
     pub out: Arc<Path>,
     pub back: Arc<Path>,
+    /// The same after a landing from the other end, where somebody has laid it out.
+    pub other_back: Option<Arc<Path>>,
+}
+
+impl Ways {
+    /// The way back for somebody on the runway here, facing this way, and how far along it he is. There is none
+    /// from another runway.
+    pub fn back_from(&self, at: V3, heading: f64) -> Option<(Arc<Path>, f64)> {
+        [Some(&self.back), self.other_back.as_ref()].into_iter().flatten().find_map(|path| {
+            let (along, aside) = path.nearest([at.x, at.z], None);
+            let turn = wrap_pi(heading - path.at(along).1).abs();
+            (aside.abs() < 60.0 && turn < deg(60.0)).then(|| (path.clone(), along))
+        })
+    }
 }
 
 /// Position on wheels, for something with nothing but a place on a line.
