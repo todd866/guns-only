@@ -93,7 +93,7 @@ try {
     return { broke, cruise: loud(1, 2), paused: loud(3, seconds), cost, clips: clips.length, bytes: FILES.sound.bytes, flight: FILES["sound-flight"].bytes, ground: FILES["sound-ground"].bytes };
   });
   console.log(`page: sound ${JSON.stringify(sound)}`);
-  assert(!sound.broke && sound.cruise > 0.01 && sound.cruise < 0.3 && sound.paused === 0 && sound.clips === 12, "the synthesiser in the browser");
+  assert(!sound.broke && sound.cruise > 0.01 && sound.cruise < 0.3 && sound.paused === 0 && sound.clips === 16, "the synthesiser in the browser");
   await without.close();
 
   if (only !== "desk") await flyWithAThumb(browser, address, out, watch);

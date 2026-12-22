@@ -269,10 +269,14 @@ impl App {
                 self.before = std::mem::replace(&mut self.now, next);
                 if let Some(life) = self.life.as_mut().filter(|_| !at_sea) {
                     life.step(&self.now.player, self.now.time);
+                    if self.helo.is_some() {
+                        self.sound.stirred(life.happenings(), self.now.player.pos);
+                    }
                 }
                 self.notice_events();
-                if self.helo.is_none() {
-                    self.sound.tick(&self.now);
+                match &self.helo {
+                    Some(play) => self.sound.tick_helo(&self.now, &play.flight.helo),
+                    None => self.sound.tick(&self.now),
                 }
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
@@ -335,9 +339,13 @@ impl App {
 
     fn listen(&mut self, playing: bool) {
         let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
-        // The helicopter has no sound of its own yet, and must not have the jet's.
-        let playing = playing && self.helo.is_none();
-        self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings);
+        match &self.helo {
+            Some(play) => {
+                let flight = &play.flight;
+                self.sound.listen_helo(self.seen_at, &self.shown, &flight.helo, flight.winch.running(), ear, playing, &self.settings);
+            }
+            None => self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings),
+        }
     }
 
     /// Seconds since the end of whatever is being flown.

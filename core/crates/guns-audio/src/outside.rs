@@ -117,6 +117,9 @@ impl Outside {
         let mut out = [[0.0; CHUNK]; 2];
         let root = libm::sqrtf;
         let (up, wet) = (soft((p - 0.12) / 0.60), soft(b * 1.6));
+        // The roar is made in the air behind, which the jet has already left, so going past bends it less than the
+        // whine of what flies along.
+        let plume = libm::powf(bend, 0.5);
         // An idling jet is a whine and a hiss; its pitch follows the fans until the roar covers it.
         let turning = now.turning;
         let idle = 0.20 * root(1.0 - up) * libm::powf(turning, 1.4) * (0.7 + 0.3 * front);
@@ -130,11 +133,11 @@ impl Outside {
             rate,
         );
         let dry = (0.18 + 0.28 * push) * root(up) * root(1.0 - 0.75 * wet) * behind;
-        self.dry.add(&mut out, bank, dry, bend * (0.90 + 0.12 * p), [25.0, 6_000.0 + 9_000.0 * p], 0.5, rate);
+        self.dry.add(&mut out, bank, dry, plume * (0.90 + 0.12 * p), [25.0, 6_000.0 + 9_000.0 * p], 0.5, rate);
         // The same burner twice, near and less near, so that neither is known again.
         let wet = (0.60 * wet + 0.40 * kick) * behind;
-        self.wet[0].add(&mut out, bank, 0.80 * wet, bend * 0.97, [22.0, 15_000.0], 0.5, rate);
-        self.wet[1].add(&mut out, bank, 0.75 * wet, bend * 1.03, [22.0, 15_000.0], 0.5, rate);
+        self.wet[0].add(&mut out, bank, 0.80 * wet, plume * 0.97, [22.0, 15_000.0], 0.5, rate);
+        self.wet[1].add(&mut out, bank, 0.75 * wet, plume * 1.03, [22.0, 15_000.0], 0.5, rate);
         for i in 0..CHUNK {
             if self.luck.chance() < often {
                 self.snap = 0.4 + 0.6 * self.luck.chance();

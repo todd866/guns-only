@@ -50,10 +50,13 @@ pub enum Cue {
     Phone,
     /// Whoever is in the bank as the voice, over the radio.
     Voice,
+    /// Birds put up close by: as near as [`Heard::near`] says.
+    Geese,
+    Cranes,
 }
 
 impl Cue {
-    pub const ALL: [Cue; 29] = [
+    pub const ALL: [Cue; 31] = [
         Cue::Move,
         Cue::Choose,
         Cue::Back,
@@ -83,6 +86,8 @@ impl Cue {
         Cue::Toaster,
         Cue::Phone,
         Cue::Voice,
+        Cue::Geese,
+        Cue::Cranes,
     ];
 }
 
@@ -184,6 +189,24 @@ heard! {
     stir: 0.0 .. 1.0,
     /// Power in the old jet, 0..1.
     mains: 0.0 .. 1.0,
+    /// What is flown: 0 the jet, 1 the helicopter.
+    craft: 0.0 .. 1.0,
+    /// The rotor's speed against its proper one, and what it carries against the helicopter's weight.
+    rotor: 0.0 .. 1.3,
+    lift: 0.0 .. 3.0,
+    /// How hard the blades run into their own wake, 0..1: the slap.
+    slap: 0.0 .. 1.0,
+    /// How much of the rotor is stalled or choking, 0..1: the shake.
+    stall: 0.0 .. 1.0,
+    torque: 0.0 .. 1.5,
+    /// The winch running, and water round the hull, 0..1.
+    winch: 0.0 .. 1.0,
+    afloat: 0.0 .. 1.0,
+    /// How near the birds of the last cue were, and how near a ship is, 0 out of earshot .. 1 beside it.
+    near: 0.0 .. 1.0,
+    ship: 0.0 .. 1.0,
+    /// A great many jets going over, from 0, not yet, to 1, all at once.
+    many: 0.0 .. 1.0,
     /// Somebody is sending on the radio, and how well he comes in; and one's own switch.
     radio: 0.0 .. 1.0,
     key: 0.0 .. 1.0,

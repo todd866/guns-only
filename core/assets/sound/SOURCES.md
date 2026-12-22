@@ -18,7 +18,19 @@ Service's at https://www.nps.gov/aboutus/disclaimer.htm. Each page names whoever
 | `moan-1` | an F-22 taxiing: a touch of power | US Air Force | [F-22 Raptor Taxi and Takeoff](https://www.dvidshub.net/video/481165), 106.9 to 109.3 s |
 | `moan-2` | the same | US Air Force | [F-22 Raptor Taxi and Takeoff](https://www.dvidshub.net/video/481165), 111 to 114 s |
 | `moan-3` | the same | US Air Force | [F-22 Raptor Taxi and Takeoff](https://www.dvidshub.net/video/481165), 121.7 to 125.4 s |
+| `breath-1` | a pilot breathing in through a mask | US Air Force | [9th PSPTS High Altitude Chamber Training](https://www.dvidshub.net/video/995799), 265.38 to 266.82 s |
+| `breath-2` | the same | US Air Force | [9th PSPTS High Altitude Chamber Training](https://www.dvidshub.net/video/995799), 262.02 to 263.05 s |
+| `breath-3` | the same | US Air Force | [9th PSPTS High Altitude Chamber Training](https://www.dvidshub.net/video/995799), 441.45 to 442.95 s |
+| `breath-4` | the same | US Air Force | [9th PSPTS High Altitude Chamber Training](https://www.dvidshub.net/video/995799), 281.2 to 282.2 s |
 | `apu` | an F-22's small turbine, running before the engines | US Marine Corps | [F-22 Raptors launch from MCAS Iwakuni (B-Roll)](https://www.dvidshub.net/video/789527), 42.6 to 51.9 s |
+| `helo-hover` | a Black Hawk hovering over snow | US National Guard | [Black Hawk landing and takeoff in the snow](https://www.dvidshub.net/video/641245), 12 to 24 s |
+| `helo-ground` | a Black Hawk turning on the ground | US Air Force | [UH-60 Black Hawk, CH-47 Chinook take off, land in Montana (B-Roll)](https://www.dvidshub.net/video/885529), 177 to 197 s |
+| `helo-slap` | a Black Hawk coming down to land: the slap | US military | [Blackhawk Helicopter Take-Off and Landing](https://www.dvidshub.net/video/11107), 85.2 to 91 s |
+| `helo-cabin` | inside an Alaskan rescue helicopter in the hover, door open | US National Guard | [B-Roll: Arctic Rescue Training Mission](https://www.dvidshub.net/video/384552), 100 to 118 s |
+| `geese` | Canada geese | National Park Service | [Canada geese](https://www.nps.gov/subjects/sound/sounds-canada-geese.htm), 0.2 to 3.1 s |
+| `cranes` | sandhill cranes, Denali | National Park Service | [Sandhill crane](https://www.nps.gov/subjects/sound/sounds-sandhill-crane.htm), 0.1 to 6 s |
+| `gulls` | a gull | National Park Service | [Western gull](https://www.nps.gov/subjects/sound/sounds-western-gull.htm), 0.1 to 4.6 s |
+| `helo-cruise` | inside a Black Hawk, cruising | US Army | [Helicopter Footage B-roll](https://www.dvidshub.net/video/132667), 104 to 122 s |
 | `dawn` | a varied thrush at dawn, Glacier Bay | National Park Service | [A varied thrush at Bartlett Cove](https://npgallery.nps.gov/AssetDetail/7ec91ef9-13c5-40d5-b657-3d0d657dec94), 33.5 to 53.5 s, 86.5 to 91 s |
 | `building` | the inside of an F-22 squadron's building | US Air Force | [1st Fighter Wing and 27th Fighter Squadron building and hangar B-Roll](https://www.dvidshub.net/video/590562), 482 to 494 s |
 | `crowd` | a hall full of soldiers and airmen | US Army | [B-Roll: National Guard Troops Enjoy a Meal Together While Preparing to Support Upcoming 60th Presidential Inauguration](https://www.dvidshub.net/video/949925), 11.9 to 22.6 s, 27.2 to 33.2 s |
@@ -27,6 +39,12 @@ Service's at https://www.nps.gov/aboutus/disclaimer.htm. Each page names whoever
 | `line` | the flight line at Elmendorf, engines running | US Air Force | [B-Roll: 3rd AMXS conduct preflight checks on F-22 Raptors during RED FLAG-Alaska 26-3](https://www.dvidshub.net/video/1020895), 52.5 to 58 s, 76 to 79 s |
 | `racks` | inside a KC-135, the E-3's sister, on ground power | US Air Force | [KC-135 Preflight](https://www.dvidshub.net/video/841087), 64 to 77 s |
 | `crew` | in the back of an E-3, flying | US Air Force | [AWACS Launch with Aerial Footage](https://www.dvidshub.net/video/348236), 240 to 256 s |
+| `grit-1` | boots on tarmac | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 338.05 to 338.17 s |
+| `grit-2` | the same | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 339.84 to 339.97 s |
+| `grit-3` | the same | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 342.29 to 342.42 s |
+| `grit-4` | the same | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 343.31 to 343.5 s |
+| `grit-5` | the same | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 343.61 to 343.76 s |
+| `grit-6` | boots on a road at dawn | US Air Force | [Norwegian Foot March B-roll at Maxwell Air Force Base](https://www.dvidshub.net/video/999538), 106.61 to 106.76 s |
 | `door-shut` | a door in a dormitory at Incirlik | US Air Force | [39ABW Airmen Dorm Leader Feature (BROLL)](https://www.dvidshub.net/video/819479), 71.76 to 72.45 s |
 | `door-bar` | the same place: a door pushed | US Air Force | [39ABW Airmen Dorm Leader Feature (BROLL)](https://www.dvidshub.net/video/819479), 105.42 to 105.85 s |
 | `latch` | the same place: a latch | US Air Force | [39ABW Airmen Dorm Leader Feature (BROLL)](https://www.dvidshub.net/video/819479), 75.85 to 76.12 s |

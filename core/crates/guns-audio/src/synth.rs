@@ -6,9 +6,10 @@ use crate::cockpit::Cockpit;
 use crate::dsp::{CHUNK, Chunk, Filter, Follow, Gain, Noise, Pink, Rate, Slide, Stereo, between, soft};
 use crate::ear::{Body, Ear};
 use crate::heard::{Cue, Heard};
+use crate::helo::{Helo, Many};
 use crate::limit::Limiter;
 use crate::outside::Outside;
-use crate::place::{Place, Places, Scene};
+use crate::place::{Floor, Place, Places, Scene};
 use crate::radio::Radio;
 use crate::room::Room;
 use crate::strike::Strikes;
@@ -55,6 +56,16 @@ pub struct Now {
     pub ahead: f32,
     /// How fast the engines turn, against idling.
     pub turning: f32,
+    /// The helicopter: see `Heard`.
+    pub q: f32,
+    pub rotor: f32,
+    pub lift: f32,
+    pub slap: f32,
+    pub stall: f32,
+    pub torque: f32,
+    pub winch: f32,
+    pub afloat: f32,
+    pub ship: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -78,6 +89,9 @@ struct Smooth {
     flying: Follow,
     share: [Follow; Place::ALL.len()],
     up: Follow,
+    craft: Follow,
+    many: Follow,
+    helo: [Follow; 8],
 }
 
 impl Smooth {
@@ -109,6 +123,15 @@ impl Smooth {
             rolling: libm::sqrtf(self.rolling.to((h.rolling / 75.0).min(1.3), 0.05, rate)),
             ahead: self.ahead.to(h.ahead, 0.05, rate),
             turning: self.turning.to(1.0 - h.stopped, 0.35, rate),
+            q,
+            rotor: self.helo[0].to(h.rotor, 0.10, rate),
+            lift: self.helo[1].to(h.lift, 0.08, rate),
+            slap: self.helo[2].to(h.slap, 0.12, rate),
+            stall: self.helo[3].to(h.stall, 0.10, rate),
+            torque: self.helo[4].to(h.torque, 0.15, rate),
+            winch: self.helo[5].to(h.winch, 0.08, rate),
+            afloat: self.helo[6].to(h.afloat, 0.30, rate),
+            ship: self.helo[7].to(h.ship, 0.40, rate),
         }
     }
 }
@@ -122,9 +145,11 @@ pub struct Synth {
     room: Room,
     away: Away,
     radio: Radio,
+    helo: Helo,
+    many: Many,
     voice: Option<Once>,
     /// Recordings being played through once, out of doors and in.
-    once: [Option<Once>; 8],
+    once: [Option<Once>; 16],
     /// How stirred up the near room was, a chunk at a time, for the far one.
     stirs: Vec<f32>,
     stirred: usize,
@@ -148,7 +173,7 @@ pub struct Synth {
     whole: Follow,
     place: Follow,
     volume: Follow,
-    gains: [Gain; 5],
+    gains: [Gain; 7],
     floor: [Filter; 2],
     limiter: Limiter,
     counts: Option<[f32; Cue::ALL.len()]>,
@@ -177,8 +202,10 @@ impl Synth {
             room: Room::new(rate),
             away: Away::new(rate),
             radio: Radio::new(rate),
+            helo: Helo::new(rate),
+            many: Many::new(rate),
             voice: None,
-            once: [None; 8],
+            once: [None; 16],
             stirs: vec![0.0; (LATE / rate.chunk) as usize],
             stirred: 0,
             moan: 0.0,
@@ -233,7 +260,8 @@ impl Synth {
                 self.tones.cue(cue);
                 self.strikes.cue(cue, heard.firmness, heard.place().floor(), &mut self.knock);
                 match cue {
-                    Cue::Step | Cue::StairStep => self.body.step(),
+                    Cue::Step => self.step(heard.place().floor()),
+                    Cue::StairStep => self.step(Floor::Metal),
                     Cue::Moan => self.moan(1.0),
                     Cue::DoorOpens => self.blow(Clip::DoorBar, 1.0, 0.9),
                     Cue::DoorShuts => self.blow(Clip::DoorShut, 0.92, 1.1),
@@ -251,6 +279,12 @@ impl Synth {
                         self.blow(Clip::Latch, 0.55, 0.9);
                     }
                     Cue::PowerOn => self.blow(Clip::Latch, 0.70, 1.3),
+                    // Under a rotor hardly anything else is heard at all. These are as loud as life lets them be.
+                    Cue::Geese | Cue::Cranes => {
+                        let clip = if cue == Cue::Geese { Clip::Geese } else { Clip::Cranes };
+                        let speed = 0.95 + 0.1 * self.knock.chance();
+                        self.begin(Once::new(clip, speed, 0.16 * heard.near * heard.outside));
+                    }
                     Cue::Voice => self.voice = Some(Once::new(Clip::Voice, 1.0, 1.0)),
                     _ => {}
                 }
@@ -267,7 +301,7 @@ impl Synth {
         if still {
             self.live.0 = 0.0;
             self.strikes.clear();
-            self.once = [None; 8];
+            self.once = [None; 16];
             self.voice = None;
         }
         let live = self.live.0;
@@ -311,20 +345,39 @@ impl Synth {
         let mut cabin = [[0.0; CHUNK]; 2];
 
         // The flight. Only the side of the glass that is heard is worked out.
-        if !here.is_silent() {
-            mix(&mut cabin, &self.cockpit.play(&bank, &now, &hiss, &joints, rate), here);
+        let craft = self.smooth.craft.to(h.craft, 0.05, rate);
+        let [jet_gain, helo_gain] = [self.gains[5].to(1.0 - craft), self.gains[6].to(craft)];
+        let up = self.smooth.up.to(h.up, 0.05, rate);
+        let far = h.far.max(ALONGSIDE);
+        let bend = self.away.hear(far, rate);
+        let mut beside = [[0.0; CHUNK]; 2];
+        if !jet_gain.is_silent() {
+            if !here.is_silent() {
+                let mut one = self.cockpit.play(&bank, &now, &hiss, &joints, rate);
+                scale(&mut one, jet_gain);
+                mix(&mut cabin, &one, here);
+            }
+            if !there.is_silent() {
+                let mut one = self.outside.play(&bank, &now, bend, &hiss, &joints, rate);
+                scale(&mut one, jet_gain);
+                mix_all(&mut beside, &one);
+            }
+        }
+        if !helo_gain.is_silent() {
+            let [mut within, mut without] =
+                self.helo.play(&bank, &now, [!here.is_silent(), !there.is_silent()], bend, &hiss, rate);
+            scale(&mut within, helo_gain);
+            scale(&mut without, helo_gain);
+            mix(&mut cabin, &within, here);
+            mix_all(&mut beside, &without);
         }
         if !there.is_silent() {
-            let up = self.smooth.up.to(h.up, 0.05, rate);
-            let far = h.far.max(ALONGSIDE);
-            let bend = self.away.hear(far, rate);
-            let jet = self.outside.play(&bank, &now, bend, &hiss, &joints, rate);
             if far > ALONGSIDE + 0.5 || h.up > 0.0 {
                 // From a distance it comes from one place.
-                let one: Chunk = std::array::from_fn(|i| 0.7 * (jet[0][i] + jet[1][i]));
+                let one: Chunk = std::array::from_fn(|i| 0.7 * (beside[0][i] + beside[1][i]));
                 mix(&mut world, &[self.away.play(&one, up, rate); 2], there);
             } else {
-                mix(&mut world, &jet, there);
+                mix(&mut world, &beside, there);
             }
         }
 
@@ -367,11 +420,22 @@ impl Synth {
         self.room.play(&mut world, h.place().walls(), rate);
         mix_all(&mut world, &cabin);
 
+        // A great many jets: the air of it through whatever is worn, and the floor of it past everything.
+        let many = self.smooth.many.to(h.many, 0.25, rate);
+        let mut floor = [0.0; CHUNK];
+        if many > 1e-4 {
+            let (through, air) = self.many.play(&bank, many, &hiss, rate);
+            floor = through;
+            mix_all(&mut world, &air);
+        }
         self.ear.pass(&mut world, h.wearing(), now.faint, rate);
+        for side in &mut world {
+            side.iter_mut().zip(&floor).for_each(|(x, y)| *x += y);
+        }
         let effort = soft(now.strain).max(if elsewhere { 0.35 } else { 0.12 });
         // In the air the breath is there to be noticed now and then, not to fly with for an hour.
         let near = 0.30 + 0.70 * (1.0 - flight).max(soft(now.strain * 1.5));
-        let body = self.body.play(&hiss.pink[1], h.wearing(), now.strain, effort, rate);
+        let body = self.body.play(&bank, &hiss.pink[1], h.wearing(), now.strain, effort, rate);
         // The radio is inside the helmet, so nothing comes between.
         let mut voice = [0.0; CHUNK];
         if self.voice.as_mut().is_some_and(|v| !v.play(&bank, &mut voice, rate)) {
@@ -389,6 +453,32 @@ impl Synth {
     fn begin(&mut self, once: Once) {
         if let Some(free) = self.once.iter_mut().find(|o| o.is_none()) {
             *free = Some(once);
+        }
+    }
+
+    /// A boot coming down: grit crushed under the heel, and a little more as the weight rolls over it.
+    fn step(&mut self, floor: Floor) {
+        self.body.step();
+        let (level, speed) = match floor {
+            Floor::Concrete => (0.55, 1.0),
+            Floor::Lino => (0.16, 0.70),
+            Floor::Metal => (0.30, 0.85),
+            Floor::Deck => (0.06, 0.55),
+            Floor::Grass => return,
+        };
+        let grains = [Clip::Grit1, Clip::Grit2, Clip::Grit3, Clip::Grit4, Clip::Grit5, Clip::Grit6];
+        let mut wait = 0.0;
+        let more = 2 + (self.knock.chance() * 2.99) as usize;
+        for k in 0..=more {
+            let clip = grains[(self.knock.chance() * 5.99) as usize];
+            let mut once = Once::blow(
+                clip,
+                speed * (0.8 + 0.5 * self.knock.chance()),
+                level * if k == 0 { 1.0 } else { 0.15 + 0.4 * self.knock.chance() },
+            );
+            once.wait = wait;
+            wait += 0.018 + 0.055 * self.knock.chance();
+            self.begin(once);
         }
     }
 
@@ -461,5 +551,11 @@ fn mix(out: &mut Stereo, from: &Stereo, gain: Slide) {
 fn mix_all(out: &mut Stereo, from: &Stereo) {
     for (x, y) in out.iter_mut().flatten().zip(from.iter().flatten()) {
         *x += y;
+    }
+}
+
+fn scale(out: &mut Stereo, gain: Slide) {
+    for side in out {
+        side.iter_mut().enumerate().for_each(|(i, x)| *x *= gain.at(i));
     }
 }
