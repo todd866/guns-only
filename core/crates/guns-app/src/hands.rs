@@ -244,7 +244,7 @@ mod tests {
     fn controls(hands: &mut Hands, input: DeviceInput) -> Controls {
         match hands.fly(&input, &JetFrame { cas: 200.0, ..Default::default() }, FRAME).0 {
             Intent::Hands(c) => c,
-            Intent::Thumb(t) => panic!("{t:?}"),
+            other => panic!("{other:?}"),
         }
     }
     fn pad() -> DeviceInput {

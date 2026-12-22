@@ -12,6 +12,7 @@ mod bindings;
 pub mod camera;
 pub mod cloud_field;
 pub mod clouds;
+pub mod darkroom;
 pub mod film;
 mod finish;
 pub mod gpu;
@@ -26,6 +27,7 @@ mod upscale;
 pub mod weather;
 mod wiring;
 
+pub use darkroom::Darkroom;
 pub use cloud_field::{CloudField, Grid};
 pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};

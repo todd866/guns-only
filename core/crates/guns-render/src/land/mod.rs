@@ -9,6 +9,7 @@ mod crowd;
 mod fields;
 mod hill_shadow;
 mod kit;
+mod made;
 mod paint;
 mod patches;
 mod places;
@@ -32,7 +33,7 @@ use places::Places;
 use plants::{Plants, Soil};
 
 pub use hill_shadow::Hills;
-pub use places::VILLAGE;
+pub use places::{VILLAGE, Visitor};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LandError(pub String);
@@ -247,6 +248,16 @@ impl Land {
     /// The ground the picture stands on, once it is loaded. Shared, so that the flight stands on it too.
     pub fn ground(&self) -> Option<&Arc<Ground>> {
         self.loaded.as_ref().map(|l| &l.ground)
+    }
+
+    /// Put these on the ground in place of the last visitors, and clear the trees from around them. Costs
+    /// a moment, so do it with a cut.
+    pub fn receive(&mut self, visitors: &[Visitor]) -> Result<(), LandError> {
+        let Some(l) = self.loaded.as_mut().filter(|l| l.places.visitors() != visitors) else { return Ok(()) };
+        l.places.receive(&l.kit, &l.ground, visitors)?;
+        l.plants.forget();
+        l.paint.forget();
+        Ok(())
     }
 
     /// Choose what to draw. Call it before the scene's own pass begins.

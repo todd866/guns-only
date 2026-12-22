@@ -1,6 +1,7 @@
 //! One flight: the jet, whoever is flying it, and the ground under it. It moves in steps of exactly
 //! 1/120 s and never asks what time it is.
 
+use crate::help::{Helper, Lean, Ring};
 use crate::land::Land;
 use crate::safety::Safety;
 use crate::thumb::{Thumb, ThumbPilot};
@@ -17,12 +18,17 @@ pub enum Intent {
     Hands(Controls),
     /// One thumb: the pilot points, the jet flies.
     Thumb(Thumb),
+    /// A stick or keys with help: how far to lean, and how hard to pull.
+    Lean(Lean),
+    /// One thumb: the jet flies to where it points.
+    Ring(Ring),
 }
 
 pub struct Flight {
     pub jet: Jet,
     pilot: Pilot,
     thumb: Option<ThumbPilot>,
+    helper: Option<Helper>,
     safety: Safety,
     command: Command,
     tick: u64,
@@ -31,11 +37,15 @@ pub struct Flight {
     events: Vec<Event>,
     /// Where the pilot is looking, for the picture only: see [`Surfaces::head`].
     pub head: [f32; 2],
+    /// How damp the air is, 0 an ordinary day .. 1 an autumn evening over a river, when a pull of a few G
+    /// brings cloud off the wings.
+    pub damp: f64,
 }
 
 /// Where a flight begins: east, height and north, metres, and the compass heading.
 const START: [f64; 3] = [18_000.0, 930.0, 42_000.0];
 const START_HEADING: f64 = 225.0;
+const START_SPEED: f64 = 400.0 * KT;
 
 /// Height of the jet's middle above the ground when its belly touches.
 const BELLY: f64 = 1.5;
@@ -43,27 +53,33 @@ const BELLY: f64 = 1.5;
 impl Flight {
     /// In the air over the canyon at about 3,000 feet, with the evening sun ahead.
     pub fn new(law: Handling) -> Flight {
-        let pos = v3(START[0], START[1], START[2]);
+        Flight::from(v3(START[0], START[1], START[2]), deg(START_HEADING), START_SPEED, law)
+    }
+
+    /// In the air at `pos`, level, along a compass heading in radians, at a calibrated airspeed in m/s.
+    pub fn from(pos: V3, heading: f64, cas: f64, law: Handling) -> Flight {
         let wind = steady_wind(pos);
         let air = Atmosphere::Temperate.at(pos.y);
-        // Find the true speed that reads 400 knots here.
-        let mut speed = 400.0 * KT;
+        // Find the true speed that reads that here.
+        let mut speed = cas;
         for _ in 0..30 {
-            speed *= 400.0 * KT / calibrated(speed, &air);
+            speed *= cas / calibrated(speed, &air);
         }
         // Moving with the air as well as through it, so that the nose starts straight into the flow.
-        let vel = V3::from_heading(deg(START_HEADING), 0.0) * speed + wind;
+        let vel = V3::from_heading(heading, 0.0) * speed + wind;
         let start = Start { pos, vel, bank: 0.0, mass: f22::FIGHTING_KG, lever: 0.8 };
         Flight {
             jet: Jet::new(start, wind, Atmosphere::Temperate, law),
             pilot: Pilot::default(),
             thumb: None,
+            helper: None,
             safety: Safety::default(),
             command: Command { g: 1.0, bank: 0.0, lever: 0.8, rudder: 0.0, roll: Roll::Stick(0.0), alpha: None },
             tick: 0,
             crashed: None,
             events: Vec::new(),
             head: [0.0; 2],
+            damp: 0.0,
         }
     }
 
@@ -73,6 +89,9 @@ impl Flight {
         if let Some(t) = &mut self.crashed {
             *t += DT;
             return;
+        }
+        if !matches!(intent, Intent::Lean(_) | Intent::Ring(_)) {
+            self.helper = None;
         }
         let mut stick = match intent {
             Intent::Hands(c) => {
@@ -87,6 +106,8 @@ impl Flight {
                 }
             }
             Intent::Thumb(t) => self.thumb.get_or_insert_with(|| ThumbPilot::new(&self.jet)).stick(t, &self.jet),
+            Intent::Lean(want) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet),
+            Intent::Ring(ring) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).follow(ring, &self.jet),
         };
         let was = self.safety.flying.is_some();
         self.safety.watch(&self.jet, land, stick.override_limit);
@@ -95,6 +116,7 @@ impl Flight {
             stick = Safety::stick(&self.jet);
             // Whatever the thumb wanted before, it starts again from the climb it is handed.
             self.thumb = None;
+            self.helper = None;
         }
         if is != was {
             self.tell(if is { EventKind::GcasOn } else { EventKind::GcasOff });
@@ -154,8 +176,8 @@ impl Flight {
             throttle: throttle(self.command.lever),
             power: throttle(jet.spool),
             burner: (throttle(jet.spool) - 1.0).clamp(0.0, 1.0) as f32,
-            vapour: (smoothstep(jet.lift_g, 5.0, 8.5) * smoothstep(density, 0.75, 1.1)) as f32,
-            vortex: (smoothstep(to_deg(alpha), 11.0, 22.0) * smoothstep(density, 0.5, 0.9)) as f32,
+            vapour: (smoothstep(jet.lift_g, 5.0 - 2.0 * self.damp, 8.5 - 2.5 * self.damp) * smoothstep(density, 0.75, 1.1)) as f32,
+            vortex: (smoothstep(to_deg(alpha), 11.0 - 5.0 * self.damp, 22.0 - 9.0 * self.damp) * smoothstep(density, 0.5, 0.9)) as f32,
             contrail: smoothstep(jet.pos.y, 8_500.0, 9_500.0) as f32,
             surfaces: Surfaces {
                 leading_flap: jet.leading_flap as f32,

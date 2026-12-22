@@ -11,6 +11,7 @@ mod clock;
 mod demo;
 pub mod flight;
 mod hands;
+pub mod help;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod hud;
 mod land;
