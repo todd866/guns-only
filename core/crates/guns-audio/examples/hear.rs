@@ -116,7 +116,7 @@ fn anthem(t: f64, near: bool) -> Heard {
     let cut = 2.0 + 102.0 + 11.5 + 2.0;
     let stand = if near || t > cut { 1.0 } else { 0.0 };
     let over = ramp(t, cut + 0.9, cut + 2.0) - ramp(t, cut + 5.0, cut + 9.0);
-    let mut h = Heard { song: song as f32, crowd: 1.0, stand, over: over as f32, outside: 1.0, wearing: 0.0, power: 0.5, ..cruise() };
+    let mut h = Heard { song: song as f32, crowd: 1.0, stand, over, outside: 1.0, wearing: 0.0, power: 0.5, ..cruise() };
     if stand > 0.0 {
         h.far = 4_000.0;
         h.up = 600.0;
