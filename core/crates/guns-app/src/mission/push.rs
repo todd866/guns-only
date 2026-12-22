@@ -630,6 +630,12 @@ pub fn said(clock: f64) -> String {
     out
 }
 
+/// So many seconds, as somebody says it.
+pub fn seconds(many: f64) -> String {
+    let n = many.clamp(0.0, 59.0).round() as u32;
+    format!("{} second{}", words(n), if n == 1 { "" } else { "s" })
+}
+
 /// A speed as it is said over the radio: "three fifty".
 pub fn knots(speed: f64) -> String {
     let all = speed.max(0.0).round() as u32;

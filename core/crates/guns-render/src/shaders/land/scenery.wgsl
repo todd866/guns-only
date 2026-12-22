@@ -19,6 +19,12 @@ const LEAVES = 0u;
 const LEAFY = 95.0;
 const METAL = 6u;
 const GLASS = 7u;
+// Keep in step with company.rs. Canvas and flags store how many metres they give where others store openness.
+const WOOL = 2u;
+const CLOTH = 8u;
+const FLYING = 9u;
+const TURNING = 10u;
+const HUB = 14.5;
 
 // Where each square of trees and group of buildings lies from the eye.
 @group(1) @binding(12) var<uniform> origins: array<vec4f, 1024>;
@@ -28,10 +34,41 @@ const DENSE = 0.3;
 const BAND = 0.15;
 
 @vertex fn vs(
-  @location(0) corner: vec3f, @location(1) normal: vec4f, @location(2) color: vec4f,
+  @location(0) corner_: vec3f, @location(1) normal_: vec4f, @location(2) color_: vec4f,
   @location(3) at: vec4f, @location(4) turn: vec2f, @location(5) tint: vec4f,
   @location(6) tall: f32, @location(7) origin: u32,
 ) -> V {
+  var corner = corner_;
+  var normal = normal_;
+  var color = color_;
+  var made_of = u32(normal.w * 127.0 + 0.5);
+  if (made_of >= CLOTH) {
+    let time = frame.sun.w;
+    if (made_of == TURNING) {
+      // Once round in fifty seconds.
+      let s = sin(time * 0.126);
+      let c = cos(time * 0.126);
+      let y = corner.y - HUB;
+      corner = vec3f(corner.x, HUB + y * c - corner.z * s, y * s + corner.z * c);
+      normal = vec4f(normal.x, normal.y * c - normal.z * s, normal.y * s + normal.z * c, normal.w);
+    } else {
+      // A light wind, and then the noise of two jets. Both sides of a sheet go the same way.
+      let noise = land.rotor.w;
+      let side = select(-1.0, 1.0, dot(normal.xyz, vec3f(1.0, 0.9, 0.7)) > 0.0);
+      let phase = dot(corner, vec3f(0.6, 0.5, 0.8));
+      let calm = select(0.05, 0.45, made_of == FLYING);
+      let slow = time * 2.6 - phase;
+      let fast = time * 21.0 - phase * 1.7;
+      let wave = calm * sin(slow) + noise * (0.5 * sin(fast) + 0.3 * sin(fast * 1.63 + 1.0) - 0.35);
+      let slope = calm * cos(slow) + noise * (0.8 * cos(fast) + 0.5 * cos(fast * 1.63 + 1.0));
+      // A flag is in strips that face a little apart, and must not come apart.
+      let out = select(normal.xyz * side, vec3f(1.0, 0.0, 0.0), made_of == FLYING);
+      corner += out * (wave * color.a);
+      normal = vec4f(normalize(normal.xyz + vec3f(0.6, 0.5, 0.8) * (side * slope * color.a * 0.7)), normal.w);
+      color.a = 0.92;
+    }
+    made_of = WOOL;
+  }
   var foot = at.xyz + origins[origin].xyz;
   var size = at.w;
   // How far off it is still drawn, in 120ths of the greatest distance; 127 is always, and 128 more
@@ -52,16 +89,15 @@ const BAND = 0.15;
     size *= wider;
   }
   // Bare in winter: see `gold` in plants.rs.
-  if (land.look.w > 0.0 && u32(normal.w * 127.0 + 0.5) == LEAVES && max(tint.r, max(tint.g, tint.b)) < 0.01) { return V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec4f(0.0), vec4f(0.0), 0u, 0.0); }
+  if (land.look.w > 0.0 && made_of == LEAVES && max(tint.r, max(tint.g, tint.b)) < 0.01) { return V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec4f(0.0), vec4f(0.0), 0u, 0.0); }
   let height = foot.y + frame.eye.y + corner.y * size;
   foot.y -= fallen(foot.xz);
   let turned = vec3f(corner.x * turn.y + corner.z * turn.x, corner.y, corner.z * turn.y - corner.x * turn.x);
   let n = vec3f(normal.x * turn.y + normal.z * turn.x, normal.y, normal.z * turn.y - normal.x * turn.x);
   var p = foot + turned * size;
   // Branches sway in a rotor's wash.
-  let push = blown(p.xz) * select(0.0, saturate(corner.y * 0.12), u32(normal.w * 127.0 + 0.5) == LEAVES);
+  let push = blown(p.xz) * select(0.0, saturate(corner.y * 0.12), made_of == LEAVES);
   p += vec3f(push.x, 0.0, push.y) * (0.45 + 0.35 * sin(frame.sun.w * 11.0 + corner.x * 3.0 + corner.y * 2.0 + corner.z * 4.0));
-  let made_of = u32(normal.w * 127.0 + 0.5);
   if (land.trees.w > 1.0 && away < 700.0 && code != 127u) {
     // The top of a tree goes farthest, and its leaves shake.
     let share = corner.y * size / max(tall, 0.5);

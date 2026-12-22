@@ -230,6 +230,7 @@ impl Screen {
         self.renderer.land.next_sun = app.next_sun();
         self.renderer.land.at_once = false;
         self.renderer.land.torch = app.torch();
+        self.renderer.land.noise = app.noise();
         self.renderer.trails.show(app.trails());
         self.save_picture(app);
         let (outcome, wait, draw) = self.draw(app, size);
