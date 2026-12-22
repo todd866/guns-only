@@ -10,10 +10,11 @@ use guns_core::V3;
 use crate::camera::Mat4;
 use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT, Target};
 use crate::jets::Jets;
+use crate::life::Life;
 use crate::wiring;
 use crate::{FRAME_WGSL, FrameUniforms, Gpu, LIGHT_WGSL, Scene};
 
-const MOTION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+pub(crate) const MOTION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// A longer wait or jump than this between pictures is a cut, and the scaler should start afresh.
 const CUT_SECONDS: f64 = 0.25;
 const CUT_METRES: f64 = 200.0;
@@ -62,7 +63,7 @@ struct Sized {
 }
 
 pub struct Upscaling {
-    before: wgpu::Buffer,
+    pub(crate) before: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
     motion: wgpu::RenderPipeline,
     plain_layout: wgpu::BindGroupLayout,
@@ -151,8 +152,8 @@ impl Upscaling {
         }
     }
 
-    /// Work out motion once the scene is drawn: first as if all of it stood still, then the jets.
-    pub fn draw(&mut self, encoder: &mut wgpu::CommandEncoder, frame_group: &wgpu::BindGroup, jets: &Jets, depth: &wgpu::TextureView) {
+    /// Work out motion once the scene is drawn: first as if all of it stood still, then what moves.
+    pub fn draw(&mut self, encoder: &mut wgpu::CommandEncoder, frame_group: &wgpu::BindGroup, jets: &Jets, life: &Life, depth: &wgpu::TextureView) {
         // wgpu clears a texture it has never seen written before it is first read, and it cannot see what
         // a scaler writes. So write it once ourselves.
         if !self.sized.begun {
@@ -172,6 +173,7 @@ impl Upscaling {
             ..Default::default()
         });
         pass.set_bind_group(0, frame_group, &[]);
+        life.draw_motion(&mut pass);
         jets.draw_motion(&mut pass);
     }
 
