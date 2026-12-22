@@ -5,7 +5,7 @@ use crate::jets::pipelines::SUN_MAP_FORMAT;
 use crate::jets::sunview::SunView;
 
 /// Corner and size of each map, as shares of the texture. The first is for the player's own jet or
-/// cockpit. Every jet gets some map, however small, so that none turns brighter as it flies away.
+/// cockpit. Jets beyond the last are drawn in an average shade.
 const SLOTS: [[f32; 4]; 6] = {
     const T: f32 = 1.0 / 3.0;
     [

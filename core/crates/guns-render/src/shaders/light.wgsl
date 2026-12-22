@@ -1,7 +1,7 @@
 // How light behaves, in one place, so that a jet, a tree and a hillside agree with each other and
 // with the sky behind them. Positions are relative to the eye. Everything is in scene light units.
 //
-// These four functions are the contract between the atmosphere and every other pass. The versions
+// These five functions are the contract between the atmosphere and every other pass. The versions
 // here are simple stand-ins with the right shape; the atmosphere module supplies the real ones.
 
 const SUN_COLOR = vec3f(5.6, 4.9, 4.0);
@@ -28,4 +28,10 @@ fn sky_mirror(d: vec3f, rough: f32) -> vec3f {
 fn through_air(color: vec3f, p: vec3f) -> vec3f {
   let haze = 1.0 - exp(-length(p) / 45000.0);
   return mix(color, vec3f(0.62, 0.74, 0.86), haze);
+}
+
+// The share of light from p that reaches the eye, without the light the air adds on the way. For
+// flames and glints, which are added to a picture that has that light already.
+fn air_lets_through(p: vec3f) -> vec3f {
+  return vec3f(exp(-length(p) / 45000.0));
 }

@@ -25,6 +25,10 @@ fn nozzle(kind: JetKind) -> (f64, f64, f32) {
     }
 }
 
+/// The box a flame is drawn in, in half widths and half heights of its nozzle. Keep in step with
+/// ROOM in shaders/flame.wgsl.
+const ROOM: (f32, f32) = (1.3, 1.8);
+
 /// How far a full flame reaches behind its nozzle, metres.
 pub const LENGTH: f64 = 6.5;
 
@@ -33,6 +37,18 @@ pub const LENGTH: f64 = 6.5;
 pub fn place(root: V3, angle: f64) -> Affine {
     let turn = Affine::about(V3::RIGHT, angle);
     Affine { x: -V3::RIGHT, y: turn.direction(V3::UP), z: turn.direction(-V3::FORWARD), origin: root }
+}
+
+impl FlameUniforms {
+    /// Whether the eye is in the box the flame is drawn in, or so near it that the front of the box
+    /// would be cut away. Then the back of the box has to be drawn instead.
+    pub fn holds_the_eye(&self, near: f64) -> bool {
+        // The nearest corner of the view stands out further than the nearest distance itself.
+        let room = 2.5 * near as f32;
+        let [x, y, z, _] = self.eye;
+        let [wide, high, long, _] = self.size;
+        x.abs() < wide * ROOM.0 + room && y.abs() < high * ROOM.1 + room && z > -room && z < long + room
+    }
 }
 
 /// `to_world` is relative to the eye, and `clip` takes the same to the picture.
@@ -62,6 +78,18 @@ mod tests {
         assert!((level.point(v3(0.0, 0.0, 2.0)) - v3(0.8, 0.0, -9.5)).length() < 1e-12);
         let tipped = place(V3::ZERO, 0.3).point(v3(0.0, 0.0, 1.0));
         assert!(tipped.y > 0.29 && tipped.z < -0.9);
+    }
+
+    #[test]
+    fn a_camera_in_the_exhaust_is_noticed() {
+        let jet = JetFrame { burner: 1.0, ..Default::default() };
+        let flame = place(v3(0.6, 0.0, -5.8), 0.0);
+        let held = |eye: V3| {
+            let to_world = Affine { origin: -eye, ..Affine::IDENTITY };
+            uniforms(&jet, 0, &flame, &to_world, &[[0.0; 4]; 4], 0.0).holds_the_eye(0.1)
+        };
+        assert!(held(v3(0.6, 0.0, -9.3)) && held(v3(0.6, 0.3, -5.7)));
+        assert!(!held(v3(0.6, 1.5, -9.3)) && !held(v3(0.6, 0.0, -16.0)) && !held(v3(0.6, 0.0, 5.0)));
     }
 
     #[test]

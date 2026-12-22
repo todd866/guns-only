@@ -54,6 +54,9 @@ impl Jets {
     /// Everything that hides what is behind it.
     pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.draw_cockpit(pass, &self.pipelines.solid, |s| s.model.solid.clone());
+        if let Some((_, canopy)) = &self.inside {
+            self.draw_shapes(pass, &self.pipelines.solid, core::slice::from_ref(canopy), |s| s.model.canopy.clone());
+        }
         self.draw_shapes(pass, &self.pipelines.solid, &self.near, |s| s.model.solid.clone());
     }
 
@@ -111,10 +114,12 @@ impl Jets {
 
     fn draw_flames(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[Draw]) {
         if draws.iter().any(|d| !d.flames.is_empty()) {
-            pass.set_pipeline(&self.pipelines.flame);
             pass.set_bind_group(1, &self.flame_group, &[]);
             for draw in draws {
-                pass.draw(0..36, draw.flames.clone());
+                for (flame, engulfed) in draw.flames.clone().zip(draw.engulfed) {
+                    pass.set_pipeline(if engulfed { &self.pipelines.flame_around } else { &self.pipelines.flame });
+                    pass.draw(0..36, flame..flame + 1);
+                }
             }
         }
     }

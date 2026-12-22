@@ -1,6 +1,6 @@
 // Every aircraft, and the cockpit around the pilot. One draw per aircraft: each corner names the
 // part it belongs to and the part supplies the movement.
-// Goes after frame, light and shine, and after the material numbers from models.rs.
+// Goes after frame, light, near_air and shine, and after the material numbers from models.rs.
 
 // Keep in step with JetUniforms in jets/mod.rs. The 3x4 matrices hold rows, for vector * matrix.
 struct Jet {
@@ -18,6 +18,8 @@ struct Jet {
   exhaust: vec4f,
   // rgb what canopy glass lets through, a how much it mirrors straight on.
   glass: vec4f,
+  // A shiny layer over the paint: rgb how much it mirrors straight on, a how rough it is.
+  coat: vec4f,
   // The jet's own up, in the world.
   up: vec4f,
   first_part: u32,
@@ -61,6 +63,9 @@ struct Lit {
   @location(5) @interpolate(flat) jet: u32,
   @location(6) @interpolate(flat) material: u32,
   @location(7) @interpolate(flat) screen: u32,
+  // Sunlight before the jet's own shadow. The shadow of a cloud is far wider than a triangle, so
+  // finding it once a corner is enough and saves two texture reads a pixel.
+  @location(8) sun: vec3f,
 }
 
 @vertex fn vs(c: Corner, @builtin(instance_index) i: u32) -> Lit {
@@ -80,11 +85,16 @@ struct Lit {
   out.jet = i;
   out.material = c.owner.y;
   out.screen = c.owner.z;
+  out.sun = sun_light(out.p);
   return out;
 }
 
+// Jets beyond the last shadow map get about the light one with a map would show on average.
+const NO_MAP = 0.75;
+
 // 1 where the sun reaches, 0 in the jet's own shadow.
 fn sun_reaches(at: vec3f, rect: vec4f) -> f32 {
+  if (rect.z == 0.0) { return NO_MAP; }
   let inside = all(abs(at.xy) < vec2f(1.0));
   let uv = rect.xy + rect.zw * (at.xy * vec2f(0.5, -0.5) + 0.5);
   let texel = 1.0 / vec2f(textureDimensions(sun_map));
@@ -104,7 +114,7 @@ fn sun_reaches(at: vec3f, rect: vec4f) -> f32 {
       lit += 0.25 * textureSampleCompareLevel(sun_map, sun_compare, uv + k * texel, at.z);
     }
   }
-  return select(1.0, lit, inside && rect.z > 0.0);
+  return select(1.0, lit, inside);
 }
 
 const FLAME_COLOR = vec3f(1.0, 0.42, 0.16);
@@ -151,13 +161,28 @@ fn hot_metal(heat: f32) -> vec3f {
   let matt = paint.rgb * (1.0 - metal);
 
   let lit = sun_reaches(in.sun_at, jets[in.jet].sun_rect);
-  let sun = sun_light(in.p) * lit;
+  let sun = in.sun * lit;
   var light = matt * (sun * saturate(dot(n, frame.sun.xyz)) + sky_light(n) * hollow);
   light += min(shine(n, v, frame.sun.xyz, rough, f0), vec3f(6.0)) * sun;
 
   // Creases hide the sky from reflections too, and more so from blurred ones.
   let open = saturate(pow(nv + hollow, exp2(-16.0 * rough - 1.0)) - 1.0 + hollow);
-  light += sky_mirror(reflect(-v, n), rough) * sheen(f0, rough, nv) * open;
+  let back = reflect(-v, n);
+  var around: vec3f;
+  if (in.material == SKIN) {
+    let coat = jets[in.jet].coat;
+    let smooth_layer = steady(max(coat.a, 0.6 * rough), dpdx(facing), dpdy(facing));
+    // One picture of the sky serves both layers: blurred a little for the coat, and further for the
+    // paint under it.
+    let glossy = sky_mirror(back, smooth_layer);
+    let over = sheen(coat.rgb, smooth_layer, nv);
+    // What the coat turns back never reaches the paint.
+    light = light * (1.0 - over) + min(shine(n, v, frame.sun.xyz, smooth_layer, coat.rgb), vec3f(4.0)) * sun;
+    around = mix(glossy, sky_light(back), rough) * sheen(f0, rough, nv) * (1.0 - over) + glossy * over;
+  } else {
+    around = sky_mirror(back, rough) * sheen(f0, rough, nv);
+  }
+  light += around * open;
 
   light *= jets[in.jet].outdoors;
 
@@ -170,5 +195,5 @@ fn hot_metal(heat: f32) -> vec3f {
     let rect = rects[min(in.screen, 5u)];
     light += textureSampleLevel(screens, skin, rect.xy + rect.zw * in.uv, 0.0).rgb * 1.4;
   }
-  return vec4f(through_air(light, in.p), 1.0);
+  return vec4f(through_near_air(light, in.p), 1.0);
 }

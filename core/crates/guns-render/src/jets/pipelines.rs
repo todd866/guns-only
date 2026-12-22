@@ -22,6 +22,8 @@ pub struct Pipelines {
     pub tint: wgpu::RenderPipeline,
     pub glint: wgpu::RenderPipeline,
     pub flame: wgpu::RenderPipeline,
+    /// The same flame when the eye is inside it.
+    pub flame_around: wgpu::RenderPipeline,
     pub small: wgpu::RenderPipeline,
     pub caster: wgpu::RenderPipeline,
     pub canopy: wgpu::RenderPipeline,
@@ -49,6 +51,8 @@ struct Recipe<'a> {
     fragment: &'a str,
     /// Set for things that let light through. They are hidden by what is in front but hide nothing.
     blend: Option<wgpu::BlendState>,
+    /// How its depth must compare with what is there.
+    depth: wgpu::CompareFunction,
     cull: Option<wgpu::Face>,
     topology: wgpu::PrimitiveTopology,
     constants: &'a [(&'a str, f64)],
@@ -67,7 +71,7 @@ impl Recipe<'_> {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(self.blend.is_none()),
-                depth_compare: Some(DEPTH_COMPARE),
+                depth_compare: Some(self.depth),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
@@ -98,11 +102,11 @@ impl Pipelines {
         let small_layout = layout(gpu, "far jets", &[(both, ROWS), (Stages::FRAGMENT, PICTURE), (Stages::FRAGMENT, SMOOTH)]);
 
         let materials = material_constants();
-        let (shine, jet) = (include_str!("../shaders/shine.wgsl"), include_str!("../shaders/jet.wgsl"));
-        let jets = gpu.shader("jets", &[FRAME_WGSL, LIGHT_WGSL, shine, &materials, jet, include_str!("../shaders/glass.wgsl")]);
-        let casters = gpu.shader("jet shadows", &[FRAME_WGSL, LIGHT_WGSL, shine, &materials, jet, include_str!("../shaders/sun_map.wgsl"), include_str!("../shaders/outline.wgsl")]);
-        let lamps = gpu.shader("lamps", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/lamp.wgsl")]);
-        let flames = gpu.shader("flames", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/flame.wgsl")]);
+        let (near_air, shine, jet) = (include_str!("../shaders/near_air.wgsl"), include_str!("../shaders/shine.wgsl"), include_str!("../shaders/jet.wgsl"));
+        let jets = gpu.shader("jets", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, include_str!("../shaders/glass.wgsl")]);
+        let casters = gpu.shader("jet shadows", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, include_str!("../shaders/sun_map.wgsl"), include_str!("../shaders/outline.wgsl")]);
+        let lamps = gpu.shader("lamps", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/lamp.wgsl")]);
+        let flames = gpu.shader("flames", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/flame.wgsl")]);
         let smalls = gpu.shader("far jets", &[FRAME_WGSL, include_str!("../shaders/small.wgsl")]);
 
         let rich = gpu.quality.detail > 0;
@@ -116,29 +120,34 @@ impl Pipelines {
                 buffers: &[Some(PLACE), Some(LOOK)],
                 fragment,
                 blend,
+                depth: DEPTH_COMPARE,
                 cull,
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 constants: &jet_constants,
             }
             .build(gpu)
         };
-        let without_model = |label, module, group, blend, cull, topology, constants| {
-            Recipe { label, module, groups: &[Some(frame), Some(group)], vertex: "vs", buffers: &[], fragment: "fs", blend: Some(blend), cull, topology, constants }.build(gpu)
+        let without_model = |label, module, group, blend, depth, cull, topology, constants| {
+            Recipe { label, module, groups: &[Some(frame), Some(group)], vertex: "vs", buffers: &[], fragment: "fs", blend: Some(blend), depth, cull, topology, constants }.build(gpu)
         };
         let solid = on_jets("jets", "fs_solid", None, Some(wgpu::Face::Back));
         let tint = on_jets("glass tint", "fs_tint", Some(FILTER), None);
         let glint = on_jets("glass glint", "fs_glint", Some(ADD), None);
         let flame_constants = [("STEPS", if rich { 20.0 } else { 10.0 })];
         let triangles = wgpu::PrimitiveTopology::TriangleList;
-        let flame = without_model("flames", &flames, &flame_layout, ADD, Some(wgpu::Face::Back), triangles, &flame_constants);
+        let flame = |depth, cull| without_model("flames", &flames, &flame_layout, ADD, depth, Some(cull), triangles, &flame_constants);
+        // From inside only the back of the flame's box is in view, and it may lie behind the jet. The
+        // flame itself is all nearer than the nozzle, so nothing can hide it.
+        let flame_around = flame(wgpu::CompareFunction::Always, wgpu::Face::Front);
+        let flame = flame(DEPTH_COMPARE, wgpu::Face::Back);
         let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-        let small = without_model("far jets", &smalls, &small_layout, over, None, wgpu::PrimitiveTopology::TriangleStrip, &[]);
+        let small = without_model("far jets", &smalls, &small_layout, over, DEPTH_COMPARE, None, wgpu::PrimitiveTopology::TriangleStrip, &[]);
         let canopy = on_jets("canopy from inside", "fs_canopy", Some(over), None);
-        let lamp = without_model("lamps", &lamps, &flame_layout, ADD, None, wgpu::PrimitiveTopology::TriangleStrip, &[]);
+        let lamp = without_model("lamps", &lamps, &flame_layout, ADD, DEPTH_COMPARE, None, wgpu::PrimitiveTopology::TriangleStrip, &[]);
         let sun_groups = [Some(frame), Some(&caster_layout)];
         let outline = outline(gpu, &casters, &sun_groups);
         let caster = caster(gpu, &casters, &sun_groups);
-        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, solid, tint, glint, flame, small, caster, canopy, lamp, outline }
+        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, solid, tint, glint, flame, flame_around, small, caster, canopy, lamp, outline }
     }
 }
 

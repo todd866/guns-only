@@ -8,7 +8,7 @@ use crate::affine::Affine;
 use crate::bindings::{PICTURE, SMOOTH, group, layout, picture, sampler};
 use crate::gpu::Gpu;
 use crate::jets::sunview::SunView;
-use guns_core::{V3, math};
+use guns_core::{JetFrame, V3, math};
 use wgpu::ShaderStages as Stages;
 
 pub const JETS: usize = 4;
@@ -42,9 +42,10 @@ pub struct GroundShadows {
     low: Vec<LowJet>,
 }
 
-/// Whether a jet this high throws a shadow worth drawing.
-pub fn is_low(agl: f64) -> bool {
-    agl < FADE.1
+/// How far from the eye a jet's shadow lands, if it throws one worth drawing. The ground is taken to
+/// be level, which is near enough for deciding whose shadows matter most.
+pub fn landing(jet: &JetFrame, sun: V3, eye: V3) -> Option<f64> {
+    (jet.agl < FADE.1 && sun.y > 0.02).then(|| (jet.pos - sun * (jet.agl / sun.y) - eye).length())
 }
 
 impl GroundShadows {
@@ -98,9 +99,9 @@ impl GroundShadows {
         self.low.clear();
     }
 
-    /// Give a jet a shadow if it is low enough and there is room. Returns its colour channel.
+    /// Give a jet a shadow if there is room. Returns its colour channel.
     pub fn add(&mut self, world: &Affine, view: &SunView, sun: V3, agl: f64) -> Option<u32> {
-        if self.low.len() == JETS || !is_low(agl) || sun.y <= 0.02 {
+        if self.low.len() == JETS {
             return None;
         }
         self.low.push(LowJet {
@@ -176,6 +177,18 @@ mod tests {
         let (q, expected) = (square.point(landed), view.square.point(nose));
         assert!((q.x - (expected.x * 0.5 + 0.5)).abs() < 1e-9 && (q.y - (0.5 - expected.y * 0.5)).abs() < 1e-9);
         assert!((q.z - 80.0 + (world.point(nose) - world.origin).dot(sun)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_nearest_shadow_may_belong_to_the_further_jet() {
+        let sun = V3::from_heading(0.0, 0.5);
+        let low = |z: f64, agl: f64| JetFrame { pos: v3(0.0, agl, z), agl, ..Default::default() };
+        let eye = v3(0.0, 100.0, 0.0);
+        // The sun is to the north, so this one throws its shadow back under the eye.
+        let (further, nearer) = (low(1100.0, 600.0), low(-300.0, 500.0));
+        assert!(landing(&further, sun, eye).unwrap() < landing(&nearer, sun, eye).unwrap());
+        assert!(landing(&low(0.0, 1300.0), sun, eye).is_none());
+        assert!(landing(&low(0.0, 100.0), V3::from_heading(0.0, -0.1), eye).is_none());
     }
 
     #[test]

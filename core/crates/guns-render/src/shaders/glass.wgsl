@@ -38,9 +38,8 @@ fn glass_mirror(nv: f32, straight_on: f32) -> f32 {
   var light = sky_mirror(reflect(-v, n), 0.04) * tone * mirror;
   let lit = sun_reaches(in.sun_at, jets[in.jet].sun_rect);
   let polish = steady(0.10, dpdx(n), dpdy(n));
-  light += min(shine(n, v, frame.sun.xyz, polish, vec3f(glass.a)), vec3f(4.0)) * sun_light(in.p) * lit;
-  // Only the part of the air's effect that dims: the haze itself was added to what is behind.
-  return vec4f(through_air(light, in.p) - through_air(vec3f(0.0), in.p), 0.0);
+  light += min(shine(n, v, frame.sun.xyz, polish, vec3f(glass.a)), vec3f(4.0)) * in.sun * lit;
+  return vec4f(light * past_near_air(in.p), 0.0);
 }
 
 // The pilot's own canopy from inside. It takes a little light from the world, throws back a faint

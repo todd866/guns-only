@@ -24,12 +24,16 @@ const SMALLEST: f64 = 1.5;
 /// How one jet looks from the eye.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seen {
+    /// Straight-line distance from the eye, metres.
+    pub away: f64,
     /// Distance from the eye along the view, metres.
     pub depth: f64,
     /// Where its middle is, in pixels from the top left.
     pub at: (f64, f64),
     /// Its greatest width, pixels.
     pub width: f64,
+    /// Side of the square that a square metre facing the eye covers, pixels.
+    pub per_metre: f64,
     /// Any of it may be on the screen.
     pub visible: bool,
 }
@@ -45,7 +49,17 @@ pub fn seen(camera: &Camera, size: (u32, u32), middle: V3, radius: f64) -> Seen 
     let visible = v.z > -radius && beyond(v.x, tx) < radius && beyond(v.y, ty) < radius;
     let depth = v.z.max(camera.near);
     let per_metre = 0.5 * h / (ty * depth);
-    Seen { depth, at: (0.5 * w + v.x * per_metre, 0.5 * h - v.y * per_metre), width: 2.0 * radius * per_metre, visible }
+    // A flat screen stretches things toward its edges, along the line from the middle: by a
+    // fifth at the side of an ordinary view, and more in the corners.
+    let stretch = (1.0 + (v.x * v.x + v.y * v.y) / (depth * depth)).sqrt();
+    Seen {
+        away: v.length(),
+        depth,
+        at: (0.5 * w + v.x * per_metre, 0.5 * h - v.y * per_metre),
+        width: 2.0 * radius * per_metre * stretch,
+        per_metre: per_metre * stretch.sqrt(),
+        visible,
+    }
 }
 
 /// Which level of detail, 0 the finest. The coarsest looks different enough to notice at twenty
@@ -72,9 +86,9 @@ pub struct Small {
 
 /// `shape` is the area the jet covers seen from ahead, from the side and from above, and `eye` the
 /// unit vector to the eye, in body axes.
-pub fn small(seen: &Seen, per_metre: f64, shape: V3, eye: V3) -> Small {
+pub fn small(seen: &Seen, shape: V3, eye: V3) -> Small {
     let area = shape.z * eye.z.abs() + shape.x * eye.x.abs() + shape.y * eye.y.abs();
-    let across = area.sqrt() * per_metre;
+    let across = area.sqrt() * seen.per_metre;
     let half = SPAN as f64 * 0.5;
     Small {
         // Whole pixels, so that each screen pixel is the average of the same square of fine ones.
@@ -131,6 +145,40 @@ mod tests {
     }
 
     #[test]
+    fn a_jet_in_the_corner_of_the_view_fits_its_little_picture() {
+        // The far points of a fighter, measured from its middle.
+        let points = [v3(0.0, 0.0, 9.5), v3(6.8, -0.5, -2.0), v3(-6.8, -0.5, -2.0), v3(4.4, -0.3, -9.4), v3(-4.4, -0.3, -9.4), v3(2.9, 2.4, -6.0), v3(-2.9, 2.4, -6.0)];
+        let radius = points.iter().map(|p| p.length()).fold(0.0, f64::max);
+        let c = camera();
+        for size in [SIZE, (960, 540), (2560, 1080)] {
+            let aspect = size.0 as f64 / size.1 as f64;
+            let clip = c.view_proj(aspect);
+            for (x, y) in [(0.0, 0.0), (0.9, 0.0), (0.97, 0.95), (-0.97, 0.95), (0.0, -1.0)] {
+                let ty = math::tan(c.fov_y * 0.5);
+                let ray = c.att.rotate(v3(x * ty * aspect, y * ty, 1.0));
+                // Come nearer until it is as large as it may be and still go into a little picture.
+                let mut away = 5000.0;
+                while seen(&c, size, c.eye + ray * (away * 0.99), radius).width < SMALL {
+                    away *= 0.99;
+                }
+                let middle = c.eye + ray * away;
+                let s = seen(&c, size, middle, radius);
+                let little = small(&s, v3(30.0, 110.0, 9.0), V3::FORWARD);
+                let near = narrowed(&clip, &s, &little, size);
+                for turn in 0..200 {
+                    let t = turn as f64;
+                    let att = Quat::from_heading_pitch_bank(t * 0.7, math::sin(t * 1.3) * 1.5, t * 2.1);
+                    for p in points {
+                        let (px, py) = pixel(&near, middle + att.rotate(p) - c.eye, SPAN as f64, SPAN as f64);
+                        let inside = |v: f64| (1.0..SPAN as f64 - 1.0).contains(&v);
+                        assert!(inside(px) && inside(py), "{size:?} {x} {y}: {px} {py}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn growing_keeps_the_middle_still() {
         let c = camera();
         let clip = c.view_proj(SIZE.0 as f64 / SIZE.1 as f64);
@@ -151,8 +199,8 @@ mod tests {
         let shape = v3(30.0, 110.0, 9.0);
         let at = |distance: f64| {
             let per_metre = 540.0 / (0.577 * distance);
-            let s = Seen { depth: distance, at: (900.0, 500.0), width: 20.0 * per_metre, visible: true };
-            small(&s, per_metre, shape, ahead).grown
+            let s = Seen { away: distance, depth: distance, at: (900.0, 500.0), width: 20.0 * per_metre, per_metre, visible: true };
+            small(&s, shape, ahead).grown
         };
         assert_eq!(at(600.0), 1.0);
         assert!(at(3000.0) > 1.3 && at(3000.0) < 2.0);

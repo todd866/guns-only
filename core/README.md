@@ -33,8 +33,9 @@ Named pictures of aircraft, from the models in `~/.local/state/guns-only/assets/
 
     ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --detail 0
 
-The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `cockpit-ahead`, `cockpit-left`,
-`cockpit-back` and `cockpit-turn`. `steady` measures whether a far jet flickers or changes suddenly.
+The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `flame`, `cockpit-ahead`, `cockpit-left`,
+`cockpit-back` and `cockpit-turn`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
+wrong before. `steady` measures whether a far jet flickers or changes suddenly.
 
 ## Aircraft in the renderer
 

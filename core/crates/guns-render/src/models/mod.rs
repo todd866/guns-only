@@ -20,8 +20,8 @@ pub use glb::ModelError;
 
 /// Surfaces the shader treats differently. Any other name is drawn from its textures alone.
 /// `material_constants` hands the same numbers to the shaders.
-const MATERIALS: [&str; 12] = [
-    "plain", "canopy_glass", "nozzle_hot", "nozzle_metal", "visor", "screen", "light_red", "light_green", "light_white", "tyre", "seat", "hud_glass",
+const MATERIALS: [&str; 13] = [
+    "plain", "canopy_glass", "nozzle_hot", "nozzle_metal", "visor", "screen", "light_red", "light_green", "light_white", "tyre", "seat", "hud_glass", "skin",
 ];
 
 const SCREEN: u8 = 5;
@@ -92,6 +92,8 @@ pub struct Model {
     pub looks: Vec<Look>,
     pub indices: Vec<u32>,
     pub solid: Range<u32>,
+    /// The part of `solid` that is the frame of the canopy.
+    pub canopy: Range<u32>,
     pub glass: Range<u32>,
     pub locators: HashMap<String, V3>,
     /// The outermost points in all directions, for fitting shadows and measuring size.
@@ -120,10 +122,10 @@ impl Model {
                 parts.get_mut(child).ok_or(ModelError("a missing part".into()))?.parent = Some(i);
             }
         }
-        let (mut corners, mut solid, mut glass) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut corners, mut solid, mut canopy, mut glass) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for (i, node) in nodes.iter().enumerate() {
             let Some(mesh) = node.mesh.and_then(|m| glb.scene.meshes.get(m)) else { continue };
-            let first = solid.len() + glass.len();
+            let first = corners.len();
             let screen = SCREENS.iter().position(|(name, _)| *name == node.name);
             for primitive in &mesh.primitives {
                 let material = match node.name.as_str() {
@@ -142,16 +144,22 @@ impl Model {
                     return fault(format!("{} has a triangle with a missing corner", node.name));
                 }
                 // Mirroring turned every triangle inside out; swapping two corners turns it back.
-                let into = if is_glass(material) { &mut glass } else { &mut solid };
+                let into = match node.name.as_str() {
+                    _ if is_glass(material) => &mut glass,
+                    "canopy" => &mut canopy,
+                    _ => &mut solid,
+                };
                 into.extend(list.as_chunks::<3>().0.iter().flat_map(|t| [start + t[0], start + t[2], start + t[1]]));
             }
-            if solid.len() + glass.len() > first {
+            if corners.len() > first {
                 parts[i].middle = middle(&corners, i as u8);
             }
         }
         hang_wheels(&mut parts);
-        let split = solid.len() as u32;
+        let frame = solid.len() as u32;
         let mut indices = solid;
+        indices.append(&mut canopy);
+        let split = indices.len() as u32;
         indices.append(&mut glass);
         if indices.is_empty() {
             return fault("no triangles in the file");
@@ -162,7 +170,7 @@ impl Model {
         let reach = reach(corners.iter().map(|c| rest[c.owner[0] as usize].point(c.pos)));
         let locators = parts.iter().zip(&rest).filter(|(p, _)| p.name.starts_with("loc_")).map(|(p, r)| (p.name.clone(), r.origin)).collect();
         let end = indices.len() as u32;
-        Ok(Model { parts, places, looks, indices, solid: 0..split, glass: split..end, locators, reach })
+        Ok(Model { parts, places, looks, indices, solid: 0..split, canopy: frame..split, glass: split..end, locators, reach })
     }
 
     pub fn locator(&self, name: &str) -> Option<V3> {
@@ -224,7 +232,11 @@ fn read_part(node: &Node) -> Part {
 fn material_of(glb: &Glb<'_>, index: Option<usize>) -> u8 {
     let name = index.and_then(|i| glb.scene.materials.get(i)).map_or("", |m| m.name.as_str());
     // Blender numbers repeated names: "visor.001" is still a visor.
-    let name = name.split('.').next().unwrap_or(name);
+    let name = match name.split('.').next().unwrap_or(name) {
+        // All of these are the outside of an aircraft, under the same coat of paint.
+        "skin_dark" | "radome" | "canopy_frame" => "skin",
+        name => name,
+    };
     MATERIALS.iter().position(|m| *m == name).unwrap_or(0) as u8
 }
 
