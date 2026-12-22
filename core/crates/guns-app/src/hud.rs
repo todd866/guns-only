@@ -167,7 +167,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     if s.menu.page != Page::Flying {
         // Messages from the air wait until the menu is out of the way.
     } else if s.frame.gcas.flying && s.crashed.is_none() {
-        note(&mut o, s, "TERRAIN", 330.0, AMBER);
+        note(&mut o, s, "FLYUP", 330.0, AMBER);
     } else if let Some((words, true)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 330.0, AMBER);
     } else if let Some(words) = s.note.filter(|_| s.learn.caption.line.is_none()) {
@@ -683,6 +683,9 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         Leg::Final if a.fast < -10.0 * KT => warn(if by_hand { "TOO SLOW: ADD POWER" } else { "TOO SLOW" }),
         Leg::Final => say("FINAL: MARKER ON THE NEAR END"),
         Leg::RollOut if by_hand && aerobrake(jet.cas, &s.runway?, jet.pos) => say("KEEP THE NOSE UP TO SLOW DOWN"),
+        // The lever stays where it was put, on the runway as well.
+        Leg::RollOut if jet.throttle > 0.12 && by_hand => say(per("POWER ALL THE WAY BACK: LT", "", "", "POWER ALL THE WAY BACK: S")),
+        Leg::RollOut if jet.throttle > 0.12 && !s.settings.easy && s.device == Device::Touch => say("POWER ALL THE WAY BACK: -"),
         Leg::RollOut if jet.vel.length() > 10.0 => say("NOSE DOWN, BRAKES ON"),
         Leg::RollOut => None,
     }
@@ -875,13 +878,12 @@ pub mod words {
             Device::Remote if help => HELPED[1],
             Device::Keyboard | Device::None if help => HELPED[2],
             Device::Pad => &[
-                ("LEFT STICK", "FLY: PULL BACK TO CLIMB"),
+                ("LEFT STICK", "ROLL, AND PULL OR PUSH"),
                 ("RIGHT STICK", "LOOK ROUND"),
-                ("RT / LT", "POWER UP / DOWN"),
+                ("RT / LT", "POWER UP / DOWN. IT STAYS"),
                 ("RB / LB", "RUDDER"),
                 ("HOLD X", "PULL PAST THE LIMIT"),
                 ("R3", "COCKPIT OR CHASE VIEW"),
-                ("D-PAD LEFT", "SWITCH HANDLING"),
                 ("D-PAD DOWN", "GEAR"),
             ],
             Device::Remote => &[
@@ -902,14 +904,14 @@ pub mod words {
                 ("TAP", "THE MENU"),
             ],
             _ => &[
-                ("ARROWS", "FLY: DOWN TO CLIMB"),
-                ("W / S", "POWER UP / DOWN"),
-                ("A / D", "RUDDER"),
+                ("LEFT / RIGHT", "ROLL. LET GO, AND IT STOPS ROLLING"),
+                ("DOWN / UP", "PULL / PUSH"),
+                ("W / S", "POWER UP / DOWN. IT STAYS"),
+                ("A / D OR Q / E", "RUDDER"),
                 ("I J K L", "LOOK ROUND"),
                 ("HOLD SPACE", "PULL PAST THE LIMIT"),
                 ("C", "COCKPIT OR CHASE VIEW"),
                 ("G", "GEAR"),
-                ("T", "SWITCH HANDLING"),
                 ("R", "START AGAIN"),
                 ("H", "THIS CARD"),
             ],

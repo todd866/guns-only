@@ -3,9 +3,10 @@
 
 use crate::app::App;
 use crate::menu::Page;
+use crate::teach::by_hand;
 use crate::mission::{Flypast, Lead, Low, Push, Stage};
 use guns_core::math::wrap_pi;
-use guns_core::units::{deg, to_deg};
+use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Device, DeviceInput, JetFrame, V3, button, key, v3};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,11 +79,20 @@ pub struct Player {
     pub height: Option<f64>,
     /// Has fallen for the biggest flag at the fair.
     pub other_tent: bool,
+    /// Has asked for easy flying, which has to be set in the app as well.
+    pub easy: bool,
+    /// Speed he likes, m/s: what he had when he began.
+    likes: Option<f64>,
+    /// Speed at his last look at it, and when; and what he is doing about it.
+    looked: (f64, f64),
+    power: f64,
+    /// Height he was at, metres.
+    began: Option<f64>,
 }
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, easy: false, likes: None, looked: (0.0, 0.0), power: 0.0, began: None }
     }
 
     /// What this player's hands do for the next picture.
@@ -119,7 +129,8 @@ impl Player {
         let eye = photographs.eye();
         // Where to be in a few seconds.
         let ahead = jet.pos + jet.vel * 3.2;
-        let aim = on_route(ahead, eye, h.aside);
+        // A roll by hand takes a moment more than one that is asked for, and wants the room.
+        let aim = on_route(ahead, eye, if self.stick() { h.aside.max(345.0) } else { h.aside });
         let aside = to_deg(wrap_pi((aim - jet.pos).heading() - jet.vel.heading()));
         let clear = jet.pos.y - jet.agl + 60.0;
         let far = ((aim - eye).length() / 5_000.0).min(1.0);
@@ -147,10 +158,14 @@ impl Player {
         let mut buttons = 0;
         let mut keys = 0;
         if burner {
-            (buttons, keys, out.triggers[1]) = (button::UP, key::W, 1.0);
+            // There is a stop before the burners, and another push takes the lever past it.
+            let again = self.stick() && (0.99..1.001).contains(&jet.throttle) && ((self.time * 30.0) as u32).is_multiple_of(2);
+            (buttons, keys, out.triggers[1]) = if again { (0, 0, 0.0) } else { (button::UP, key::W, 1.0) };
+        } else if self.stick() {
+            self.mind_the_speed(&mut out, jet);
         }
         if look {
-            (buttons, keys) = (buttons | button::CLICK | button::A, keys | key::SPACE);
+            (buttons, keys) = (buttons | button::CLICK | button::A, keys | key::ENTER);
         }
         match self.device {
             Device::Pad => buttons &= button::A,
@@ -187,8 +202,11 @@ impl Player {
             (right, pull) = (side, h.pull * 0.6);
         }
         self.work(&mut out, jet, [right, pull], [aside, wanted - climb], rolling, ring, dt);
+        if self.stick() {
+            self.mind_the_speed(&mut out, jet);
+        }
         let look = self.asked > h.late && soon > -0.8 && self.skill != Skill::First;
-        let (buttons, keys) = if look { (button::CLICK | button::A, key::SPACE) } else { (0, 0) };
+        let (buttons, keys) = if look { (button::CLICK | button::A, key::ENTER) } else { (0, 0) };
         let buttons = match self.device {
             Device::Pad => buttons & button::A,
             Device::Touch => {
@@ -214,8 +232,16 @@ impl Player {
         self.asked = if slow.abs() > 3.0 + h.sloppy { self.asked + dt } else { 0.0 };
         let power = if self.asked > h.late * 1.5 { slow.signum() } else { 0.0 };
         if fly.over.is_none() {
-            self.work(&mut out, jet, [right, 0.0], [aside, 0.0], false, ring, dt);
-            self.throttle(&mut out, power);
+            let began = *self.began.get_or_insert(jet.pos.y);
+            let up = self.keep(jet, Some(fly.level(jet.pos, began)));
+            self.work(&mut out, jet, [right, 0.0], [aside, up], false, ring, dt);
+            if self.stick() {
+                // Nearly the speed he was asked for is near enough for some.
+                self.likes = Some((fly.asked() + if self.skill == Skill::First { 4.0 } else { 0.0 }) * KT);
+                self.mind_the_speed(&mut out, jet);
+            } else {
+                self.throttle(&mut out, power);
+            }
         }
         out
     }
@@ -228,8 +254,69 @@ impl Player {
         let wanted = out_by.heading() - deg(90.0) - deg(((out_by.length() - 3_300.0) / 40.0).clamp(-50.0, 50.0));
         let aside = to_deg(wrap_pi(wanted - jet.vel.heading()));
         let right = if gentle { (aside / 30.0).clamp(-0.75, 0.75) } else if (self.time % 12.0) < 2.5 { 1.0 } else { -1.0 };
-        self.work(&mut out, jet, [right, 0.0], [aside.clamp(-20.0, 20.0), 0.0], false, ring, dt);
+        let up = self.keep(jet, None);
+        self.work(&mut out, jet, [right, 0.0], [if gentle { aside.clamp(-14.0, 14.0) } else { 25.0 * right }, up], false, ring, dt);
+        if self.stick() {
+            self.mind_the_speed(&mut out, jet);
+        }
         out
+    }
+
+    /// Degrees of climb to add to keep a height, which is his business with a stick.
+    fn keep(&mut self, jet: &JetFrame, height: Option<f64>) -> f64 {
+        let began = *self.began.get_or_insert(jet.pos.y);
+        if !self.stick() {
+            return 0.0;
+        }
+        ((height.unwrap_or(began) - jet.pos.y) / 11.0).clamp(-7.0, 7.0) - to_deg(jet.vel.elevation())
+    }
+
+    /// Whether he has the jet's own stick.
+    fn stick(&self) -> bool {
+        !self.easy && self.device != Device::Remote
+    }
+
+    /// Put the stick there, with whatever is in his hands.
+    fn hold(&mut self, out: &mut DeviceInput, roll: f64, pitch: f64) {
+        // The other way through hands.rs, which is finer near the middle and has a middle that does nothing.
+        let dead = if self.device == Device::Pad { 0.14 } else { 0.0 };
+        let place = |v: f64| {
+            let mut x = v.abs().min(1.0);
+            for _ in 0..8 {
+                x -= (0.65 * x + 0.35 * x * x * x - v.abs().min(1.0)) / (0.65 + 1.05 * x * x);
+            }
+            x.clamp(0.0, 1.0).copysign(v)
+        };
+        match self.device {
+            Device::Pad | Device::Touch => {
+                let (x, y) = (place(roll), -place(pitch));
+                let long = (x * x + y * y).sqrt();
+                let out_to = if long < 1e-3 { 0.0 } else { (long * (1.0 - dead) + dead) / long };
+                (out.left, out.touching) = ([(x * out_to) as f32, (y * out_to) as f32], 1);
+            }
+            _ => {
+                // A key is on or off, so a little is a tap.
+                for (amount, most, more, less, period) in [(roll, 0.40, key::RIGHT, key::LEFT, 0.30), (pitch, 0.50, key::DOWN, key::UP, 0.34)] {
+                    let share = (amount.abs() / most).min(1.0);
+                    if share > 0.07 && (self.time % period) / period < share {
+                        out.keys |= if amount > 0.0 { more } else { less };
+                    }
+                }
+            }
+        }
+    }
+
+    /// Keep the speed he had to begin with. The lever stays where it is put.
+    fn mind_the_speed(&mut self, out: &mut DeviceInput, jet: &JetFrame) {
+        let likes = *self.likes.get_or_insert(jet.cas);
+        // Where it will be in a few seconds, going by the last look at it.
+        if self.time - self.looked.1 > 0.25 {
+            let quicker = if self.looked.1 > 0.0 { (jet.cas - self.looked.0) / (self.time - self.looked.1) } else { 0.0 };
+            self.looked = (jet.cas, self.time);
+            let off = likes - jet.cas - 4.0 * quicker;
+            self.power = if off.abs() < 1.2 || off > 0.0 && jet.throttle > 0.97 { 0.0 } else { off.signum() };
+        }
+        self.throttle(out, self.power);
     }
 
     /// More power or less, with whatever is in his hands.
@@ -266,7 +353,11 @@ impl Player {
         let wanted = to.heading() - if self.leaving { deg(75.0) } else { 0.0 };
         let off = to_deg(wrap_pi(wanted - jet.vel.heading()));
         let right = if off.abs() > h.sloppy * 0.5 { (off / 18.0).clamp(-1.0, 1.0) } else { 0.0 };
-        self.work(&mut out, jet, [right, 0.0], [off, 0.0], false, ring, dt);
+        let up = self.keep(jet, Some(push.meeting.height));
+        self.work(&mut out, jet, [right, 0.0], [off, up], false, ring, dt);
+        if self.stick() {
+            self.mind_the_speed(&mut out, jet);
+        }
         out
     }
 
@@ -280,6 +371,16 @@ impl Player {
     #[allow(clippy::too_many_arguments)]
     /// Lean and pull, or for a thumb how many degrees across and up to send the jet.
     fn work(&mut self, out: &mut DeviceInput, jet: &JetFrame, [right, pull]: [f64; 2], off: [f64; 2], bank: bool, ring: Option<(f64, f64)>, dt: f64) {
+        if self.stick() {
+            // Roll to where it should lean, stop, and pull.
+            let to = if bank { right * deg(82.0) } else if right == 0.0 { 0.0 } else { deg((3.2 * off[0]).clamp(-64.0, 64.0)) };
+            let mut c = by_hand::fly(jet, to, jet.vel.elevation() + deg(if bank { 0.0 } else { off[1].clamp(-9.0, 9.0) }));
+            if bank {
+                c.roll = (1.6 * c.roll).clamp(-1.0, 1.0);
+                c.pitch = if wrap_pi(to - jet.att.heading_pitch_bank().2).abs() < deg(35.0) { 0.12 + 0.35 * pull } else { 0.0 };
+            }
+            return self.hold(out, c.roll, c.pitch);
+        }
         match self.device {
             Device::Pad => out.left = [right as f32, -pull as f32],
             // Up is up on glass.

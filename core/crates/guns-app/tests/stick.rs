@@ -67,7 +67,7 @@ fn across_is_how_fast_it_rolls_and_letting_go_keeps_the_bank() {
         }
         // About sixty degrees, and then hands off for ten seconds.
         let mut f = Flying::new(device);
-        while f.bank() < 45.0 {
+        while f.bank() < if device == Device::Keyboard { 54.0 } else { 57.0 } {
             f.hold(1.0 / 60.0, [0.6, 0.0], 0.0);
         }
         f.hold(0.5, [0.0; 2], 0.0);
@@ -79,7 +79,7 @@ fn across_is_how_fast_it_rolls_and_letting_go_keeps_the_bank() {
         }
         let p = &f.app.frame().player;
         println!("{device:?}: hands off at {bank:.0} degrees of bank for ten seconds: bank {least:.0} to {most:.0}, {:.2} G, path {climb:.1} to {:.1} degrees, {:.0} feet lost, turned {:.0} degrees", p.g, f.climb(), to_ft(height - p.pos.y), to_deg(guns_core::math::wrap_pi(p.vel.heading() - way)));
-        assert!(bank > 45.0 && most - least < 6.0, "{device:?} {least} {most}");
+        assert!((57.0..64.0).contains(&bank) && most - least < 6.0, "{device:?} {least} {most}");
         assert!((p.g - 1.0).abs() < 0.15, "{}", p.g);
     }
 }

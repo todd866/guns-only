@@ -41,6 +41,7 @@ mod screen;
 pub mod scene;
 pub mod scripted;
 mod settings;
+mod struggle;
 pub mod startup;
 pub mod taxi;
 mod sound;

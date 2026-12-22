@@ -233,7 +233,7 @@ fn speech(o: &mut Overlay, v: &View) {
         };
         format!("{hold} {}", if side > 0.0 { "RIGHT" } else { "LEFT" })
     });
-    let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet))).or(turn);
+    let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet, v.easy))).or(turn);
     let tall = 62.0 + lines.len() as f32 * 36.0 + if chip.is_some() { 44.0 } else { 0.0 };
     let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall - if v.run.flypast().is_some() { flypast_page::RIBBON } else { 0.0 });
     o.panel([centre - broad * 0.5 - 34.0, top], [broad + 68.0, tall], 10.0, faded(CARD, 0.92 * solid));
@@ -248,10 +248,12 @@ fn speech(o: &mut Overlay, v: &View) {
 }
 
 /// How to do what she asks, with what is in the player's hands.
-fn control(ask: Ask, device: Device, eye: V3, jet: &JetFrame) -> String {
+fn control(ask: Ask, device: Device, eye: V3, jet: &JetFrame, easy: bool) -> String {
     let right = (eye - jet.pos).dot(V3::UP.cross(jet.vel)) > 0.0;
     let side = if right { "RIGHT" } else { "LEFT" };
     let (bank, burner, look) = match device {
+        Device::Pad if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD RT", "HOLD A"),
+        Device::Keyboard | Device::None if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD W", "HOLD ENTER"),
         Device::Pad => (format!("STICK {side}, PULL BACK"), "HOLD RT", "HOLD A"),
         Device::Remote => (format!("SLIDE {side}"), "CLICK THE TOP", "PRESS THE MIDDLE"),
         _ => (format!("HOLD {side} AND DOWN"), "HOLD W", "HOLD SPACE"),

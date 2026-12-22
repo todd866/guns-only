@@ -583,7 +583,8 @@ fn land_may_come_at_any_moment_of_the_first_flight() {
             }
             let keys = as_drawn(&app);
             app.advance(time, &DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() });
-            assert!(app.frame().player.agl > 15.0, "at {time:.0}, with land at {draft:.0}");
+            // Ground avoidance takes the jet seven metres from the land, which somebody down a gorge may need.
+            assert!(app.frame().player.alive && app.frame().player.agl > 4.0, "at {time:.0}, with land at {draft:.0}");
         }
         assert!(!app.first_flight(), "with land at {draft:.0}: {:?}", app.caption());
     }
