@@ -9,6 +9,10 @@ and the u32 indices. A vertex is 20 bytes: position, 3 x f32, metres, in the gam
 y up, z forward); normal, 3 x i8; material, i8, numbered as in MATERIALS; colour, 3 x u8, the square
 root of linear light; and u8 openness to the sky.
 
+The kit's far broadleaf trees are a few large shards, made for shadows, and a wood of them looks
+jagged. Rounder ones from an earlier kit look like a canopy, so those stay as they are in the
+scenery.gws that is being replaced.
+
 Leaves hold only how light or dark each one is, half being average. Their colour is chosen in the
 game, because it changes with the season and from tree to tree.
 """
@@ -22,6 +26,10 @@ ITEMS = """spruce_tall_a spruce_tall_b spruce_young_a spruce_young_b beech_a bee
 poplar_a poplar_b willow_a willow_b bush_a bush_b dead_tree_a dead_tree_b house_a house_b house_c house_d barn_long
 church_wooden farm_ruin grain_silos water_tower hardened_shelter hangar_arched control_tower windsock papi_box
 approach_light_mast fuel_truck tug arresting_gear gate_chainlink horse horse_grazing hay_bale""".split()
+# Loose leaves show their shaded sides and the dark between them, so they are made lighter, and the round
+# crowns that take over from them farther off match.
+LOOSE = 1.35
+ROUND = ("beech", "oak", "birch", "poplar", "willow", "bush")
 
 
 def read(path):
@@ -51,7 +59,7 @@ def luma(c):
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
 
-def load(path):
+def load(path, lighter=1):
     """Every part in its resting place, as one list of vertices and one of indices."""
     doc, blob = read(path)
     corners, indices = [], []
@@ -82,27 +90,44 @@ def load(path):
     usual = sum(leaves) / len(leaves) if leaves else 1
     out = bytearray()
     for p, n, m, c in corners:
-        rgb = [luma(c) / usual * 0.25] * 3 if m == 0 else c[:3]
+        rgb = [luma(c) / usual * 0.25 * lighter] * 3 if m == 0 else c[:3]
         byte = lambda x: max(0, min(255, round(x * 255)))  # noqa: E731
         # glTF is right-handed and the game is left-handed, so x changes sign.
         out += struct.pack("<3f4b4B", -p[0], p[1], p[2], *(max(-127, min(127, round(x * 127))) for x in (-n[0], n[1], n[2])), m,
-                           *(byte(x ** 0.5) for x in rgb), byte(c[3]))
+                           *(byte(x ** 0.5) for x in rgb), byte(c[3] ** (1 / lighter ** 2) if m == 0 else c[3]))
     return out, len(corners), indices
+
+
+def far_versions(path):
+    """The far version of every item in a finished file, as `load` gives them."""
+    data = open(path, "rb").read()
+    items, corners, count = struct.unpack_from("<3I", data, 8)
+    vertices = 24 + items * 48
+    indices = struct.unpack_from(f"<{count}I", data, vertices + corners * 20)
+    found = {}
+    for i in range(items):
+        name, _, _, first, n = struct.unpack_from("<32s4I", data, 24 + i * 48)
+        used = indices[first:first + n]
+        low, high = min(used), max(used) + 1
+        found[name.rstrip(b"\0").decode()] = (data[vertices + low * 20:vertices + high * 20], high - low, [k - low for k in used])
+    return found
 
 
 def main():
     kit = os.path.join(sys.argv[1], "items")
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scenery.gws")
+    kept = far_versions(out)
     vertices, indices, table, count = bytearray(), [], b"", 0
     for name in ITEMS:
         spans = []
         for level in (0, 1):
-            block, n, ix = load(os.path.join(kit, f"{name}_lod{level}.glb"))
+            keep = level == 1 and name.startswith(ROUND)
+            block, n, ix = kept[name] if keep else load(os.path.join(kit, f"{name}_lod{level}.glb"), LOOSE if name.startswith(ROUND) else 1)
             spans += [len(indices), len(ix)]
             indices.extend(count + i for i in ix)
             vertices += block
             count += n
         table += struct.pack("<32s4I", name.encode(), *spans)
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scenery.gws")
     with open(out, "wb") as f:
         f.write(b"GWSCENE1" + struct.pack("<4I", len(ITEMS), count, len(indices), 0) + table + vertices + struct.pack(f"<{len(indices)}I", *indices))
     print(f"{out}: {len(ITEMS)} items, {count} vertices, {len(indices) // 3} triangles, {os.path.getsize(out)} bytes")

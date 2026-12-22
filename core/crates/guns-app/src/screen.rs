@@ -1,13 +1,13 @@
 //! A display to draw on: a layer in a native window, or a canvas in a page.
 
-use crate::app::{App, Feedback};
+use crate::app::{App, Feedback, weather};
 use crate::assets::Assets;
 use crate::pace::Pace;
 use crate::timing::Cost;
 use guns_core::DeviceInput;
 use guns_metalfx::Scaler;
 use guns_render::guns_world::Ground;
-use guns_render::{Gpu, GpuError, OverlayPass, Quality, Renderer, wgpu};
+use guns_render::{CloudField, Gpu, GpuError, OverlayPass, Quality, Renderer, wgpu};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use web_time::Instant;
@@ -95,17 +95,20 @@ impl Screen {
         })
     }
 
-    /// Bring in the world, the jet and the cockpit. Returns the ground.
+    /// Bring in the world, the jet, the cockpit and the clouds. Returns the ground.
     pub fn load(&mut self, assets: &Assets) -> Result<Arc<Ground>, String> {
         let start = Instant::now();
+        // The clouds take as long to grow as everything else does to load, and need nothing from it.
+        let grid = self.renderer.cloud_grid();
+        let growing = std::thread::spawn(move || CloudField::grow(&weather(), grid));
         let ground = assets.load(&mut self.renderer)?;
+        self.renderer.give_clouds(&growing.join().map_err(|_| "the clouds did not grow")?);
         log::info!("loaded in {:.0} ms", milliseconds(start));
         Ok(ground)
     }
 
     /// Draw every kind of picture once where nobody sees it. The first use of anything costs the graphics
-    /// card far more than the second, and growing the clouds takes a moment too: better now than in the
-    /// first seconds of a flight.
+    /// card far more than the second: better now than in the first seconds of a flight.
     pub fn rehearse(&mut self, app: &App) {
         let start = Instant::now();
         let display = (self.config.width, self.config.height);
@@ -142,7 +145,7 @@ impl Screen {
             let gap = self.last.map_or(0.0, |last| shown_at - last);
             app.count(gap, Cost { think, draw, wait });
             if let Some(share) = self.pace.count(gap) {
-                log::info!("too slow: drawing the scene at {:.0}% of its first size", share * 100.0);
+                log::info!("to keep up the pace, the scene is now drawn at {:.0}% of its first size", share * 100.0);
                 self.renderer.rescale(self.first_scale * share);
             }
         }

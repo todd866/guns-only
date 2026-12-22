@@ -370,6 +370,7 @@ dependencies = [
  "guns-core",
  "guns-world",
  "half",
+ "js-sys",
  "png",
  "serde",
  "serde_json",

@@ -24,7 +24,7 @@ const MOLECULE_HEIGHT: f32 = 8.0;
 const HAZE_HEIGHT: f32 = 1.2;
 /// Haze scatters nearly all it catches, and mostly onward.
 const HAZE_SCATTERED: f32 = 0.94;
-const HAZE_FORWARD: f32 = 0.78;
+const HAZE_FORWARD: f32 = 0.74;
 /// Absorption per kilometre in the heart of the ozone layer. It keeps a twilight sky blue.
 const OZONE: [f32; 3] = [0.650e-3, 1.881e-3, 0.085e-3];
 /// Sunlight above the air, as the brightness of a white card facing it. It is a little warmer than

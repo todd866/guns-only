@@ -1,8 +1,9 @@
 //! The slow work, for a thread that no picture is waiting for. See apps/web/worker.js.
 
 use crate::failed;
-use guns_app::SKY;
+use guns_app::{SKY, weather};
 use guns_render::land::arrive::Prepared;
+use guns_render::{CloudField, Grid};
 use guns_render::models::flat;
 use guns_render::models::textures::Picture;
 use js_sys::{Array, Uint8Array};
@@ -13,6 +14,14 @@ use wasm_bindgen::prelude::*;
 pub fn prepare_land(world: &[u8]) -> Result<Array, JsError> {
     let prepared = Prepared::new(world, SKY.light().sun).map_err(failed)?;
     Ok(prepared.parts().into_iter().map(Uint8Array::from).collect())
+}
+
+/// Grow the clouds, for `Game.clouds`: how far every point is from one, finely and then coarsely, and the
+/// height of the tallest.
+#[wasm_bindgen]
+pub fn prepare_clouds(large: bool) -> Array {
+    let field = CloudField::grow(&weather(), Grid::of(crate::quality(large)));
+    [&field.hull[..], &field.room, &field.top.to_le_bytes()].into_iter().map(Uint8Array::from).collect()
 }
 
 /// Unpack the two pictures of a skin and work out their smaller sizes. Returns colour, then detail.

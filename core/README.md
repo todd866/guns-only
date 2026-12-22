@@ -38,7 +38,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `weather.rs` | The three named times of day, with exact sun angles, and what the weather holds |
 | `atmosphere.rs` | Tables of scattered and absorbed light, after Hillaire 2020 |
 | `cloud_field.rs` | Where the cumulus stand and their shape, grown from a seed |
-| `clouds.rs` | Lighting, marching and settling them |
+| `clouds.rs` | Lighting, marching and settling them, and the cirrus above |
 | `finish.rs`, `film.rs` | Exposure, glow, the pilot's eyesight, film response, enlarging |
 
 Group 0 is the same for every pass that draws the world, and is declared by `FRAME_WGSL` and
@@ -52,8 +52,17 @@ the multisampled targets are memoryless and must be cleared at the start of the 
 
 `EYES_WGSL` is what load does to the pilot's sight. The HUD should be drawn through it too.
 
-`Scene::weather` and `Scene::light` may change at any time, but a change regrows and relights the
-clouds, which takes most of a second: do it behind a loading screen.
+Drawing never waits for clouds to grow. Grow them on another thread, or behind a loading screen in
+a browser, and hand them over:
+
+    let field = CloudField::grow(&weather, renderer.cloud_grid());
+    renderer.give_clouds(&field);
+
+Until the field in hand matches `Scene::weather` the sky has cirrus but no cumulus. `Scene::light`
+may change at any time; a new sun relights the clouds once, on the graphics card.
+
+`sun_light` holds the shadows of clouds and hills, not of jets or trees. Each lit solid pixel pays for
+6 texture reads: 3 in `sun_light` and 3 in `through_air`.
 
 ## The land
 
@@ -70,8 +79,8 @@ clouds, which takes most of a second: do it behind a loading screen.
 ## How fast it is
 
 `guns time` flies the jet over the land with no window and prints how long frames take, at the Mac's
-settings and the Apple TV's. `--metalfx` adds the Mac's smaller settings enlarged by MetalFX. It needs `assets/` and the aircraft models; give their places with
-`--assets` and `--models` when it runs somewhere else than where it was built.
+settings and the Apple TV's. `--metalfx` adds the Mac's smaller settings enlarged by MetalFX. It reads `assets/` where it was built; give another place with
+`--assets` and `--models`. It stops if the jet or its cockpit is missing.
 
 ## Enlarging the scene outside this crate
 
@@ -92,16 +101,16 @@ motion of what is behind them.
     ./gpu-env target/quick/guns sky evening-3000-sun /tmp 960x540
 
 `guns sky` alone lists the named views. `guns sky all DIR` draws them all, `guns sky strip DIR` flies
-through a cloud, and `guns sky cost DIR 3840x2160 0` times whole frames on a real graphics card.
+through a cloud, `guns sky leaving DIR` keeps every frame of coming out of it, and `guns sky cost DIR 3840x2160 0` times whole frames on a real graphics card.
 
 `guns fly DIR` flies the demo that the apps have with `--demo`, and keeps a picture of each part.
 
-Named pictures of aircraft, from the models in `~/.local/state/guns-only/assets/models` or `--models DIR`:
+Named pictures of aircraft, from `assets/models` or `--models DIR`:
 
     ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --detail 0
 
 The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `flame`, `cockpit-ahead`, `cockpit-left`,
-`cockpit-back` and `cockpit-turn`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
+`cockpit-back`, `cockpit-turn` and `engines`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
 wrong before. `steady` measures whether a far jet flickers or changes suddenly.
 
 Textures take a quarter of the memory once packed. Run this again whenever a model's PNG files change:

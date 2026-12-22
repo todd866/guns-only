@@ -1,0 +1,41 @@
+name: Mac timing
+
+# Runs the renderer's own timing and the MetalFX calibration on a Mac. The runner's graphics chip is
+# shared and virtual, so its times only compare one build with another.
+on:
+  workflow_dispatch:
+  push:
+    branches: [native-world]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build
+        working-directory: core
+        run: cargo build --locked --release -p guns-tools
+      - name: Calibrate MetalFX
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        working-directory: core
+        run: |
+          set -o pipefail
+          mkdir -p ../out/metalfx
+          target/release/guns metalfx ../out/metalfx 2>&1 | tee ../out/metalfx.log
+      - name: Time
+        if: ${{ !cancelled() }}
+        working-directory: core
+        run: |
+          set -o pipefail
+          target/release/guns time 2>&1 | tee ../out/time.log
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-timing
+          path: out
+          retention-days: 14

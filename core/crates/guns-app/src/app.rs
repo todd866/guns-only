@@ -13,10 +13,15 @@ use crate::thumb::{SPEED_START, Thumb};
 use crate::timing::{Cost, Timing};
 use guns_core::{Device, DeviceInput, EventKind, Frame, math};
 use guns_flight::Handling;
-use guns_render::{Camera, Overlay, Scene, Seat, TimeOfDay};
+use guns_render::{Camera, Overlay, Scene, Seat, TimeOfDay, Weather};
 
 /// The sky of every flight.
 pub const SKY: TimeOfDay = TimeOfDay::Evening;
+
+/// And its weather. It does not change, so the clouds are grown once, before the first picture.
+pub fn weather() -> Weather {
+    SKY.weather(1)
+}
 
 /// How long a crash is looked at before the next flight begins by itself.
 const CRASH_SECONDS: f64 = 1.4;
@@ -437,7 +442,7 @@ impl App {
     }
 
     fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Scene<'_> {
-        Scene { camera, seat, light: SKY.light(), weather: SKY.weather(1), time: self.seconds, exposure: 1.0, frame: &self.shown }
+        Scene { camera, seat, light: SKY.light(), weather: weather(), time: self.seconds, exposure: 1.0, frame: &self.shown }
     }
 
     pub fn overlay(&self, display: (u32, u32)) -> Overlay {

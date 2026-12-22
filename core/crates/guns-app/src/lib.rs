@@ -23,7 +23,7 @@ mod settings;
 pub mod thumb;
 mod timing;
 
-pub use app::{App, Feedback, SKY};
+pub use app::{App, Feedback, SKY, weather};
 pub use assets::{Assets, FILES, RUNWAY_LAMPS};
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;

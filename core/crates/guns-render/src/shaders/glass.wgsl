@@ -7,10 +7,27 @@ fn glass_facing(in: Lit) -> vec3f {
   return select(n, -n, dot(n, in.p) > 0.0);
 }
 
-// What the glass lets through, and how much it mirrors straight on. The flat glass of the head-up
-// display is nearly clear, with the faint green of the coating that shows its symbols.
-fn pane(in: Lit) -> vec4f {
-  return select(jets[in.jet].glass, vec4f(0.90, 0.97, 0.92, 0.05), in.material == HUD_GLASS);
+struct Pane {
+  // What it lets through, straight on, of light that is not turned back.
+  clear: vec3f,
+  // Colour of what it reflects, and how much of that straight on and at the shallowest angle.
+  tone: vec3f,
+  least: f32,
+  most: f32,
+}
+
+// The flat glass of the head-up display is nearly clear, with the faint green of the coating that
+// shows its symbols.
+fn pane(in: Lit) -> Pane {
+  if (in.material == HUD_GLASS) { return Pane(vec3f(0.83, 0.95, 0.85), vec3f(0.7, 1.0, 0.8), 0.05, 0.30); }
+  let glass = jets[in.jet].glass;
+  let gold = jets[in.jet].coat.w;
+  return Pane(glass.rgb, mix(vec3f(1.0), vec3f(1.0, 0.80, 0.46), gold), glass.a, mix(1.0, 0.85, gold));
+}
+
+// The film turns light back at steeper angles than bare glass does.
+fn pane_mirror(nv: f32, p: Pane) -> f32 {
+  return p.least + (p.most - p.least) * pow(1.0 - nv, 2.6);
 }
 
 // How much of the light the glass turns back at this angle.
@@ -21,24 +38,21 @@ fn glass_mirror(nv: f32, straight_on: f32) -> f32 {
 // Multiplies what is there by the colour. In the little picture of a far jet, alpha says how much
 // of the sky behind still shows, so it is reduced to match.
 @fragment fn fs_tint(in: Lit) -> @location(0) vec4f {
-  let glass = pane(in);
+  let p = pane(in);
   let nv = saturate(dot(glass_facing(in), normalize(-in.p)));
   // At a shallow angle light crosses more of the tinted layer.
-  let through = pow(glass.rgb, vec3f(1.0 / max(nv, 0.25))) * (1.0 - glass_mirror(nv, glass.a));
+  let through = pow(p.clear, vec3f(1.0 / max(nv, 0.25))) * (1.0 - pane_mirror(nv, p));
   return vec4f(through, 1.0 - dot(through, vec3f(0.3, 0.6, 0.1)));
 }
 
 @fragment fn fs_glint(in: Lit) -> @location(0) vec4f {
-  let glass = pane(in);
+  let p = pane(in);
   let n = glass_facing(in);
   let v = normalize(-in.p);
-  let mirror = glass_mirror(saturate(dot(n, v)), glass.a);
-  // The coating that tints the glass also colours its reflection.
-  let tone = mix(vec3f(1.0), glass.rgb * 1.3, 0.5);
-  var light = sky_mirror(reflect(-v, n), 0.04) * tone * mirror;
+  var light = sky_mirror(reflect(-v, n), 0.02) * p.tone * pane_mirror(saturate(dot(n, v)), p);
   let lit = sun_reaches(in.sun_at, jets[in.jet].sun_rect);
   let polish = steady(0.10, dpdx(n), dpdy(n));
-  light += min(shine(n, v, frame.sun.xyz, polish, vec3f(glass.a)), vec3f(4.0)) * in.sun * lit;
+  light += min(shine(n, v, frame.sun.xyz, polish, p.tone * p.least), vec3f(4.0)) * in.sun * lit;
   return vec4f(light * past_near_air(in.p), 0.0);
 }
 
