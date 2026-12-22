@@ -12,6 +12,8 @@ pub struct Engine {
     screen: Screen,
     /// Settings to keep, from the last change until the app asks for them.
     saved: String,
+    /// A photograph on its way to wherever the app keeps them.
+    picture: Option<Vec<u8>>,
 }
 
 /// # Safety
@@ -62,8 +64,11 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     if let Some(country) = screen.country() {
         app.bring_to_life(country);
     }
+    if config.flags & abi::start::PICTURES != 0 {
+        app.offer_saving();
+    }
     screen.rehearse(&mut app);
-    Ok(Engine { app, screen, saved: String::new() })
+    Ok(Engine { app, screen, saved: String::new(), picture: None })
 }
 
 /// # Safety
@@ -89,6 +94,10 @@ pub unsafe extern "C" fn guns_frame(engine: *mut Engine, frame: *const abi::Fram
     if let Some(saved) = engine.app.unsaved() {
         engine.saved = saved;
         flags |= abi::feedback::SAVE;
+    }
+    if let Some(picture) = engine.screen.take_saved() {
+        engine.picture = Some(picture);
+        flags |= abi::feedback::PICTURE;
     }
     for (on, flag) in [
         (wanted.system_back, abi::feedback::SYSTEM_BACK),
@@ -131,4 +140,27 @@ pub unsafe extern "C" fn guns_saved(engine: *const Engine, bytes: *mut u8, capac
     // SAFETY: there is room, checked above, and a fresh buffer cannot overlap our own.
     unsafe { std::ptr::copy_nonoverlapping(saved.as_ptr(), bytes, saved.len()) };
     saved.len() as u32
+}
+
+/// # Safety
+/// `engine` must be live and `bytes` must point to a pointer. What it is given is good until the next call
+/// about this engine.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guns_picture(engine: *const Engine, bytes: *mut *const u8) -> u32 {
+    // SAFETY: promised by the caller.
+    let (Some(engine), Some(bytes)) = (unsafe { (engine.as_ref(), bytes.as_mut()) }) else { return 0 };
+    let Some(picture) = &engine.picture else { return 0 };
+    *bytes = picture.as_ptr();
+    picture.len() as u32
+}
+
+/// # Safety
+/// `engine` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guns_picture_kept(engine: *mut Engine, kept: u32) {
+    // SAFETY: promised by the caller.
+    if let Some(engine) = unsafe { engine.as_mut() } {
+        engine.picture = None;
+        engine.app.picture_saved(kept != 0);
+    }
 }

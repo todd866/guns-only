@@ -2,8 +2,10 @@
 //! menus, and a card that says what the controls do.
 
 use crate::camera::View;
+use crate::career::Career;
 use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
 use crate::flight::Begin;
+use crate::mission::page;
 use crate::menu::{Choice, Menu, Page};
 use crate::runway::{Fault, GLIDE, Landing, Runway, Touchdown};
 use crate::settings::Settings;
@@ -42,21 +44,25 @@ pub struct Shown<'a> {
     pub rotate: f64,
     /// Where the next flight begins.
     pub begin: Begin,
+    /// The mission being flown.
+    pub mission: Option<page::View<'a>>,
+    /// The photograph of the album that is open.
+    pub album: (&'a Career, usize),
     /// How much of the picture is hidden in white, 0..1.
     pub veil: f32,
     pub timing: Option<&'a Second>,
     pub machine: &'a str,
 }
 
-const GREEN: Ink = [0.10, 1.0, 0.22, 0.95];
-const WHITE: Ink = [0.92, 0.95, 1.0, 1.0];
-const QUIET: Ink = [0.55, 0.62, 0.72, 1.0];
-const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
-const EDGE: Ink = [0.0, 0.02, 0.03, 0.55];
-const CARD: Ink = [0.004, 0.010, 0.020, 0.72];
+pub const GREEN: Ink = [0.10, 1.0, 0.22, 0.95];
+pub const WHITE: Ink = [0.92, 0.95, 1.0, 1.0];
+pub const QUIET: Ink = [0.55, 0.62, 0.72, 1.0];
+pub const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
+pub const EDGE: Ink = [0.0, 0.02, 0.03, 0.55];
+pub const CARD: Ink = [0.004, 0.010, 0.020, 0.72];
 
 /// Televisions may cut off the edges of the picture. Nothing goes closer to a side than this.
-const SAFE: f32 = 90.0;
+pub const SAFE: f32 = 90.0;
 const MIDDLE: f32 = HEIGHT * 0.5;
 
 pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
@@ -65,15 +71,25 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let wide = o.width;
         o.panel([0.0, 0.0], [wide, HEIGHT], 0.0, [0.80, 0.74, 0.66, s.veil]);
     }
-    if s.menu.page != Page::Title {
+    match (s.menu.page, &s.mission) {
+        (Page::Viewing, Some(m)) => page::viewing(&mut o, m, display),
+        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, display, s.device),
+        _ => {}
+    }
+    if matches!(s.menu.page, Page::Flying | Page::Paused) {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         if s.view == View::Cockpit {
             attitude(&mut o, s, ink);
         }
         numbers(&mut o, s, ink);
-        runway(&mut o, s, ink);
+        if s.mission.is_none() {
+            runway(&mut o, s, ink);
+        }
         o.shade_since(from, EDGE);
+        if let Some(m) = s.mission.as_ref().filter(|_| s.menu.page == Page::Flying) {
+            page::flying(&mut o, m);
+        }
     }
     let centre = o.width * 0.5;
     if s.menu.page != Page::Flying {
@@ -82,7 +98,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         note(&mut o, "TERRAIN", 330.0, AMBER);
     } else if let Some(words) = s.note {
         note(&mut o, words, 300.0, WHITE);
-    } else if let Some((words, ink)) = advice(s).filter(|_| s.settings.help && s.crashed.is_none()) {
+    } else if let Some((words, ink)) = advice(s).filter(|_| s.mission.is_none() && s.settings.help && s.crashed.is_none()) {
         note(&mut o, &words, 250.0, ink);
     }
     if let Some((landing, touchdown)) = s.landed.filter(|_| s.menu.page == Page::Flying && s.crashed.is_none()) {
@@ -180,7 +196,7 @@ fn shows_at(s: &Shown, wide: f32, place: V3) -> Option<[f32; 2]> {
 }
 
 /// Where the jet is going, whatever its nose is doing.
-fn path_marker(o: &mut Overlay, [x, y]: [f32; 2], ink: Ink) {
+pub fn path_marker(o: &mut Overlay, [x, y]: [f32; 2], ink: Ink) {
     o.ring([x, y], 9.0, 2.4, ink);
     o.line([x - 24.0, y], [x - 9.0, y], 2.4, ink);
     o.line([x + 9.0, y], [x + 24.0, y], 2.4, ink);
@@ -210,7 +226,7 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
 
     // Under the speed, the speed to fly. Under the height, the wheels.
     let a = &s.frame.approach;
-    if s.settings.help && a.speed > 0.0 && !jet.on_ground {
+    if s.mission.is_none() && s.settings.help && a.speed > 0.0 && !jet.on_ground {
         let off = (jet.cas - a.speed).abs() > 15.0 * KT;
         o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y + 58.0], Align::Right, 17.0, if off { AMBER } else { ink });
     }
@@ -423,12 +439,17 @@ fn title(o: &mut Overlay, s: &Shown) {
 
 fn pause(o: &mut Overlay, s: &Shown) {
     let centre = o.width * 0.5;
-    let (top, row) = (320.0, 66.0);
-    backdrop(o, centre, top - 70.0, 620.0, row * s.menu.choices().len() as f32 + 90.0);
+    let count = s.menu.choices().len() as f32;
+    let row = (800.0 / count).min(66.0);
+    let top = (HEIGHT - row * count) * 0.5 + 10.0;
+    backdrop(o, centre, top - 40.0, 620.0, row * count + 50.0);
     for (i, choice) in s.menu.choices().iter().enumerate() {
         let words = match choice {
             Choice::Resume => "RESUME".into(),
             Choice::Restart => "RESTART".into(),
+            Choice::Mission => format!("MISSION: {}", crate::mission::list::MISSIONS[0].title),
+            Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
+            Choice::Free => "FREE FLIGHT".into(),
             Choice::Begin => format!(
                 "BEGIN: {}",
                 match s.begin {
@@ -438,7 +459,7 @@ fn pause(o: &mut Overlay, s: &Shown) {
                     Begin::StraightIn => "STRAIGHT IN",
                 }
             ),
-            Choice::Help => format!("RUNWAY HELP: {}", if s.settings.help { "ON" } else { "OFF" }),
+            Choice::Help => format!("HELP: {}", if s.settings.help { "ON" } else { "OFF" }),
             Choice::Handling => format!("HANDLING: {}", handling(s.settings.handling)),
             Choice::View => format!("VIEW: {}", if s.settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),
             Choice::Controls => "CONTROLS".into(),
@@ -584,13 +605,14 @@ mod tests {
         };
         let touchdown =
             Touchdown { sink: 3.9, alpha: 0.2, slow: 0.0, place: Place { along: 1_500.0, cross: -20.0 }, fault: None };
+        let career = Career::default();
         let camera = Camera { eye: V3::ZERO, att: Default::default(), fov_y: 1.0, near: 0.1 };
         for display in [(1920, 1080), (2560, 1664), (3840, 2160), (1280, 960)] {
-            for page in [Page::Title, Page::Flying, Page::Paused] {
+            for page in [Page::Title, Page::Flying, Page::Paused, Page::Album] {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
                         for card in [None, Some(Card::Controls), Some(Card::Credits)] {
-                            let menu = Menu { page, item: 0, classic: true };
+                            let menu = Menu { page, item: 0, classic: true, mission: false };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
@@ -608,6 +630,8 @@ mod tests {
                                 landed: (view == View::Chase).then(|| (touchdown.landing(), touchdown)),
                                 rotate: 70.0,
                                 begin: Begin::Overhead,
+                                mission: None,
+                                album: (&career, 0),
                                 veil: 0.5,
                                 timing: Some(&second),
                                 machine,

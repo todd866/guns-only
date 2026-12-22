@@ -103,6 +103,7 @@ impl Game {
             app.begin_outside();
         }
         app.offer_classic();
+        app.offer_saving();
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
         load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
@@ -165,6 +166,15 @@ impl Game {
     /// Settings to keep, once after each change.
     pub fn unsaved(&mut self) -> Option<String> {
         self.app.unsaved()
+    }
+
+    /// A photograph the player wants to keep, as a PNG file, once.
+    pub fn picture(&mut self) -> Option<Vec<u8>> {
+        let picture = self.screen.take_saved();
+        if picture.is_some() {
+            self.app.picture_saved(true);
+        }
+        picture
     }
 
     /// The jet at its best. The pictures come from `prepare_skin`.

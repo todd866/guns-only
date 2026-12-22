@@ -10,8 +10,14 @@ struct Player {
 }
 
 impl Player {
+    /// Flying about over a plain.
     fn new(saved: &[u8]) -> Player {
-        Player { app: App::new(Box::new(Plain), saved, false), time: 5.0 }
+        Player::over(Box::new(Plain), saved)
+    }
+    fn over(land: Box<dyn Land>, saved: &[u8]) -> Player {
+        let mut app = App::new(land, saved, false);
+        app.fly_free();
+        Player { app, time: 5.0 }
     }
     fn frames(&mut self, n: u32, input: DeviceInput) {
         for _ in 0..n {
@@ -212,8 +218,7 @@ fn keys(frame: &Frame) -> u32 {
 
 #[test]
 fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
-    let mut p = Player::new(b"");
-    p.app = App::new(Box::new(Field), b"", false);
+    let mut p = Player::over(Box::new(Field), b"");
     let keyboard = |keys: u32| DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() };
     let press = |p: &mut Player, k: u32| {
         p.frames(1, DeviceInput { keys_pressed: k, ..keyboard(k) });
@@ -247,8 +252,7 @@ fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
 
 #[test]
 fn enter_does_nothing_in_the_air_and_the_menu_goes_back_to_free_flight() {
-    let mut p = Player::new(b"");
-    p.app = App::new(Box::new(Field), b"", false);
+    let mut p = Player::over(Box::new(Field), b"");
     p.frames(60, pad());
     let before = p.app.frame().player.pos;
     p.press(button::A);

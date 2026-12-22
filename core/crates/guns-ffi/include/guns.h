@@ -85,6 +85,7 @@ typedef struct GunsInput {
 // GunsConfig.flags
 #define GUNS_START_DEMO (1u << 0) // fly by itself, for pictures and for checking a machine
 #define GUNS_START_MAC (1u << 1)  // draw for a recent Mac rather than an Apple TV
+#define GUNS_START_PICTURES (1u << 3) // the app can put a photograph where the player will find it
 #define GUNS_START_METALFX (1u << 2) // enlarge with MetalFX, where there is one, in place of our own way
 
 // Level: 1 error, 2 warning, 3 information. The text is UTF-8, len bytes, with no zero at its end.
@@ -118,6 +119,7 @@ typedef struct GunsFrame {
 #define GUNS_FEEDBACK_KEEP_AWAKE (1u << 1)  // hold off the screen saver
 #define GUNS_FEEDBACK_TIMING (1u << 2)      // the timing display is up
 #define GUNS_FEEDBACK_SAVE (1u << 3)        // call guns_saved and keep what it gives
+#define GUNS_FEEDBACK_PICTURE (1u << 4)     // the player wants a photograph kept: call guns_picture
 
 typedef struct GunsFeedback {
     uint32_t flags;
@@ -133,5 +135,10 @@ void guns_suspend(GunsEngine *engine);
 
 // Copies the settings to keep into bytes and returns their length, or 0 if they do not fit.
 uint32_t guns_saved(const GunsEngine *engine, uint8_t *bytes, uint32_t capacity);
+
+// Points bytes at a PNG file and returns its length, or 0 when there is none. The file stays until
+// guns_picture_kept says what became of it: 1 kept, 0 lost.
+uint32_t guns_picture(const GunsEngine *engine, const uint8_t **bytes);
+void guns_picture_kept(GunsEngine *engine, uint32_t kept);
 
 #endif

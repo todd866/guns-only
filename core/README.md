@@ -110,7 +110,7 @@ Named pictures of aircraft, from `assets/models` or `--models DIR`:
     ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --detail 0
 
 The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `flame`, `cockpit-ahead`, `cockpit-left`,
-`cockpit-back`, `cockpit-turn` and `engines`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
+`cockpit-back`, `cockpit-turn`, `vapour` and `engines`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
 wrong before. `steady` measures whether a far jet flickers or changes suddenly.
 
 Textures take a quarter of the memory once packed. Run this again whenever a model's PNG files change:

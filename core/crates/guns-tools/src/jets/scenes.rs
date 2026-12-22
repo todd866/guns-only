@@ -221,3 +221,23 @@ pub fn high() -> Shot {
     shot.camera.eye.y += 10_500.0;
     shot
 }
+
+/// A hard pull in damp air, through a long lens. `view` 0 the top and the pilot looking up at the camera,
+/// 1 from the side, 2 from behind, 3 from below.
+pub fn vapour(view: usize, how: f32) -> Shot {
+    let bank = [68.0, 20.0, 40.0, -60.0][view];
+    let mut player = raptor(v3(0.0, 700.0, 0.0), Quat::from_heading_pitch_bank(deg(150.0), deg(7.0), deg(bank)));
+    let along = player.att.rotate(V3::FORWARD * 0.985 - V3::UP * 0.17);
+    (player.vel, player.tas) = (along * 220.0, 220.0);
+    (player.vapour, player.vortex, player.power, player.burner) = (how, how, 2.0, 1.0);
+    player.surfaces = Surfaces { leading_flap: 0.4, tail: [-0.35, -0.35], head: [0.75, 0.45], ..Default::default() };
+    let from = [v3(-470.0, 75.0, -260.0), v3(-500.0, 40.0, -220.0), v3(-160.0, 60.0, 420.0), v3(-470.0, -60.0, -260.0)][view];
+    let eye = player.pos + from;
+    Shot {
+        frame: Frame { player, ..Default::default() },
+        camera: looking(eye, player.pos, 2.4),
+        seat: Seat::Outside,
+        sun: V3::from_heading(deg(245.0), deg(12.0)),
+        time: 3.0,
+    }
+}

@@ -2,6 +2,7 @@
 //! 1/120 s and never asks what time it is.
 
 use crate::circuit::{self, Circuit};
+use crate::help::{Helper, Lean, Ring};
 use crate::land::Land;
 use crate::runway::{self, Fault, Landing, Rolling, Rollout, Runway, Touchdown};
 use crate::safety::Safety;
@@ -19,12 +20,17 @@ pub enum Intent {
     Hands(Controls),
     /// One thumb: the pilot points, the jet flies.
     Thumb(Thumb),
+    /// A stick or keys with help: how far to lean, and how hard to pull.
+    Lean(Lean),
+    /// One thumb: the jet flies to where it points.
+    Ring(Ring),
 }
 
 pub struct Flight {
     pub jet: Jet,
     pilot: Pilot,
     thumb: Option<ThumbPilot>,
+    helper: Option<Helper>,
     safety: Safety,
     command: Command,
     tick: u64,
@@ -38,6 +44,11 @@ pub struct Flight {
     circuit: Circuit,
     runway: Option<Runway>,
     events: Vec<Event>,
+    /// Where the pilot is looking, for the picture only: see [`Surfaces::head`].
+    pub head: [f32; 2],
+    /// How damp the air is, 0 an ordinary day .. 1 an autumn evening over a river, when a pull of a few G
+    /// brings cloud off the wings.
+    pub damp: f64,
 }
 
 /// Where a flight begins: east, height and north, metres, and the compass heading.
@@ -114,7 +125,7 @@ impl Flight {
     }
 
     /// In the air, following a path over the ground at a calibrated airspeed.
-    fn begin(law: Handling, pos: V3, path: V3, cas: f64) -> Flight {
+    pub fn begin(law: Handling, pos: V3, path: V3, cas: f64) -> Flight {
         let wind = steady_wind(pos);
         let air = Atmosphere::Temperate.at(pos.y);
         let mut speed = cas;
@@ -132,6 +143,7 @@ impl Flight {
             jet,
             pilot: Pilot::default(),
             thumb: None,
+            helper: None,
             safety: Safety::default(),
             command: Command { g: 1.0, bank: 0.0, lever: 0.8, rudder: 0.0, roll: Roll::Stick(0.0), alpha: None },
             tick: 0,
@@ -142,6 +154,8 @@ impl Flight {
             circuit: Circuit::default(),
             runway: None,
             events: Vec::new(),
+            head: [0.0; 2],
+            damp: 0.0,
         }
     }
 
@@ -151,6 +165,9 @@ impl Flight {
         if let Some(t) = &mut self.crashed {
             *t += DT;
             return;
+        }
+        if !matches!(intent, Intent::Lean(_) | Intent::Ring(_)) {
+            self.helper = None;
         }
         self.runway = land.runway();
         if let Some(runway) = self.runway {
@@ -198,6 +215,7 @@ impl Flight {
             stick = self.safety.stick(&self.jet);
             // Whatever the thumb wanted before, it starts again from the climb it is handed.
             self.thumb = None;
+            self.helper = None;
         }
         if is != was {
             self.tell(if is { EventKind::GcasOn } else { EventKind::GcasOff });
@@ -260,6 +278,8 @@ impl Flight {
                 let level = 1.0 / math::cos(self.jet.lift_bank()).max(0.6);
                 Stick { g: Some(level + if c.pitch > 0.0 { 2.0 } else { 1.0 } * c.pitch), roll: 0.4 * c.roll, ..stick }
             }
+            Intent::Lean(want) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet),
+            Intent::Ring(ring) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).follow(ring, &self.jet),
             // On the ground a thumb steers, and holds the nose up by sliding down the pad as in flight. After a
             // landing the jet holds it up by itself for as long as that slows it.
             Intent::Thumb(t) if self.rollout.is_some() => {
@@ -384,8 +404,8 @@ impl Flight {
             throttle: throttle(self.command.lever),
             power: throttle(jet.spool),
             burner: (throttle(jet.spool) - 1.0).clamp(0.0, 1.0) as f32,
-            vapour: (smoothstep(jet.lift_g, 5.0, 8.5) * smoothstep(density, 0.75, 1.1)) as f32,
-            vortex: (smoothstep(to_deg(alpha), 11.0, 22.0) * smoothstep(density, 0.5, 0.9)) as f32,
+            vapour: (smoothstep(jet.lift_g, 5.0 - 2.0 * self.damp, 8.5 - 2.5 * self.damp) * smoothstep(density, 0.75, 1.1)) as f32,
+            vortex: (smoothstep(to_deg(alpha), 11.0 - 5.0 * self.damp, 22.0 - 9.0 * self.damp) * smoothstep(density, 0.5, 0.9)) as f32,
             contrail: smoothstep(jet.pos.y, 8_500.0, 9_500.0) as f32,
             surfaces: Surfaces {
                 leading_flap: jet.leading_flap as f32,
@@ -398,6 +418,7 @@ impl Flight {
                 brake: jet.brake as f32,
                 gear: jet.gear.leg as f32,
                 gun_door: 0.0,
+                head: self.head,
             },
             alive: self.crashed.is_none(),
             on_ground: self.rollout.is_some(),

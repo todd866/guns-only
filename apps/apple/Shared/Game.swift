@@ -54,6 +54,7 @@ final class Game {
             fatalError("The graphics card is gone; see the log.")
         }
         if feedback.flags & GUNS_FEEDBACK_SAVE != 0 && !Self.isDemo { save() }
+        if feedback.flags & GUNS_FEEDBACK_PICTURE != 0 { keepPicture() }
         controls.feel(feedback)
         return feedback
     }
@@ -64,8 +65,33 @@ final class Game {
         controls.release()
     }
 
+    /// Puts a photograph in the Pictures folder. An Apple TV has nowhere to put one, and never asks.
+    private func keepPicture() {
+        var bytes: UnsafePointer<UInt8>?
+        let count = guns_picture(engine, &bytes)
+        var kept = false
+        #if os(macOS)
+            if let bytes, count > 0, let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first {
+                let folder = pictures.appending(path: "Guns Only", directoryHint: .isDirectory)
+                let clock = DateFormatter()
+                clock.locale = Locale(identifier: "en_US_POSIX")
+                clock.dateFormat = "yyyy-MM-dd HH.mm.ss"
+                let stamp = clock.string(from: Date())
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try Data(bytes: bytes, count: Int(count)).write(to: folder.appending(path: "Topside \(stamp).png"))
+                    kept = true
+                } catch {
+                    NSLog("could not keep a photograph: %@", error.localizedDescription)
+                }
+            }
+        #endif
+        guns_picture_kept(engine, kept ? 1 : 0)
+    }
+
     private func save() {
-        var bytes = [UInt8](repeating: 0, count: 4096)
+        // The album is in there too.
+        var bytes = [UInt8](repeating: 0, count: 65_536)
         let count = guns_saved(engine, &bytes, UInt32(bytes.count))
         if count > 0 { UserDefaults.standard.set(Data(bytes.prefix(Int(count))), forKey: Self.settings) }
     }

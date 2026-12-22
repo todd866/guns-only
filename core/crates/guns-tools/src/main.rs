@@ -7,6 +7,7 @@
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
 //! `guns life SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws what lives on the land; see life.rs.
+//! `guns mission FOLDER [WIDTHxHEIGHT] [device] [skill]` flies a mission as a scripted player; see mission.rs.
 //! `guns metalfx DIRECTORY` checks the scaler on a Mac; see metalfx.rs.
 //! `guns time` says how long the whole picture takes on this machine; see timing.rs.
 //! `guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the jet over the land; see world.rs.
@@ -20,6 +21,7 @@ mod jets;
 mod land;
 mod life;
 mod metalfx;
+mod mission;
 mod offscreen;
 mod picture;
 mod sky;
@@ -41,6 +43,7 @@ fn main() {
         Some("land") => land::run(&args[1..]),
         Some("life") => life::run(&args[1..]),
         Some("world") => world::run(&args[1..]),
+        Some("mission") => mission::run(&args[1..]),
         Some("metalfx") => metalfx::run(&args[1..]),
         Some("time") => timing::run(&args[1..]),
         Some("sky") => sky::run(&args[1..]),

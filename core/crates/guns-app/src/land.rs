@@ -9,6 +9,10 @@ pub trait Land {
     fn height(&self, east: f64, north: f64) -> f64;
     /// Nothing within `reach` metres is higher than this. Asked first, because it is cheap.
     fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64;
+    /// This is the land itself, and not a rough map to be going on with.
+    fn is_whole(&self) -> bool {
+        true
+    }
     /// Where to land, if there is anywhere.
     fn runway(&self) -> Option<Runway> {
         None
@@ -66,6 +70,9 @@ impl Floor {
 }
 
 impl Land for Floor {
+    fn is_whole(&self) -> bool {
+        false
+    }
     fn height(&self, east: f64, north: f64) -> f64 {
         let place = |v: f64| ((v + Self::HALF) / Self::SPACING).clamp(0.0, Self::SIDE as f64 - 1.001);
         let (x, y) = (place(east), place(north));

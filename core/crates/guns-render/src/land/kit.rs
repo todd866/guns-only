@@ -75,11 +75,21 @@ impl Kit {
             let (near, far) = ((word(at + 32)?, word(at + 36)?), (word(at + 40)?, word(at + 44)?));
             kit.add(name, near, far, rich).ok_or_else(bad)?;
         }
+        super::made::add(&mut kit);
         Ok(kit)
     }
 
     pub fn find(&self, name: &str) -> Result<usize, LandError> {
         self.items.iter().position(|i| i.name == name).ok_or_else(|| LandError(format!("the scenery file has no {name}")))
+    }
+
+    /// Name a model whose triangles are already here.
+    pub fn file(&mut self, name: &str, span: (u32, u32)) {
+        let used = &self.indices[span.0 as usize..(span.0 + span.1) as usize];
+        let (low, high) = used.iter().map(|i| self.corners[*i as usize].at).fold(([f32::MAX; 3], [f32::MIN; 3]), |(low, high), at| {
+            (core::array::from_fn(|k| low[k].min(at[k])), core::array::from_fn(|k| high[k].max(at[k])))
+        });
+        self.items.push(Item { name: name.into(), spans: [span; VERSIONS], low, high });
     }
 
     fn add(&mut self, name: String, near: (u32, u32), far: (u32, u32), rich: bool) -> Option<()> {

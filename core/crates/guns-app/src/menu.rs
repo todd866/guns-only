@@ -13,12 +13,21 @@ pub enum Page {
     #[default]
     Flying,
     Paused,
+    /// Looking at what a mission has made: a film, a photograph, or how it went.
+    Viewing,
+    /// The photographs that were kept.
+    Album,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
     Resume,
     Restart,
+    /// The first mission.
+    Mission,
+    Album,
+    /// Leave a mission for flying about.
+    Free,
     /// Where the next flight begins.
     Begin,
     Handling,
@@ -31,10 +40,25 @@ pub enum Choice {
     Classic,
 }
 
-const CHOICES: [Choice; 10] = [
+const FREE: [Choice; 12] = [
     Choice::Resume,
     Choice::Restart,
     Choice::Begin,
+    Choice::Mission,
+    Choice::Album,
+    Choice::Handling,
+    Choice::View,
+    Choice::Help,
+    Choice::Controls,
+    Choice::Credits,
+    Choice::End,
+    Choice::Classic,
+];
+const MISSION: [Choice; 11] = [
+    Choice::Resume,
+    Choice::Restart,
+    Choice::Free,
+    Choice::Album,
     Choice::Handling,
     Choice::View,
     Choice::Help,
@@ -49,6 +73,8 @@ const CHOICES: [Choice; 10] = [
 pub struct Presses {
     pub up: bool,
     pub down: bool,
+    pub left: bool,
+    pub right: bool,
     pub choose: bool,
     pub back: bool,
 }
@@ -56,9 +82,10 @@ pub struct Presses {
 /// Turns buttons, keys, a stick or a thumb into [`Presses`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Reader {
-    leaning: i8,
+    /// Which way the stick or the thumb leans: across, then up.
+    leaning: [i8; 2],
     /// Where the thumb landed on the remote's pad.
-    landed: Option<f32>,
+    landed: Option<[f32; 2]>,
 }
 
 impl Reader {
@@ -67,28 +94,34 @@ impl Reader {
             self.landed = None;
         }
         let slide = match Device::from_u32(input.device) {
-            Device::Pad => input.left[1],
+            Device::Pad => input.left,
             // Measured from where it landed: a thumb that comes down on the ring has not slid there.
-            Device::Remote if input.touching != 0 => input.touch[1] - *self.landed.get_or_insert(input.touch[1]),
-            _ => 0.0,
+            Device::Remote if input.touching != 0 => {
+                let landed = *self.landed.get_or_insert(input.touch);
+                [input.touch[0] - landed[0], input.touch[1] - landed[1]]
+            }
+            _ => [0.0; 2],
         };
-        // One step each time the stick leaves the middle.
-        let leaning = if slide > 0.6 {
-            1
-        } else if slide < -0.6 {
-            -1
-        } else if slide.abs() < 0.3 {
-            0
-        } else {
-            self.leaning
-        };
-        let step = if leaning != self.leaning { leaning } else { 0 };
-        self.leaning = leaning;
+        // One step each time the stick leaves the middle, in whichever direction it mostly goes.
+        let mut step = [0; 2];
+        for k in 0..2 {
+            let leaning = if slide[k].abs() > 0.6 && slide[k].abs() > slide[1 - k].abs() {
+                if slide[k] > 0.0 { 1 } else { -1 }
+            } else if slide[k].abs() < 0.3 {
+                0
+            } else {
+                self.leaning[k]
+            };
+            step[k] = if leaning != self.leaning[k] { leaning } else { 0 };
+            self.leaning[k] = leaning;
+        }
 
         let (b, k) = (input.pressed, input.keys_pressed);
         Presses {
-            up: b & button::UP != 0 || k & key::UP != 0 || step > 0,
-            down: b & button::DOWN != 0 || k & key::DOWN != 0 || step < 0,
+            up: b & button::UP != 0 || k & key::UP != 0 || step[1] > 0,
+            down: b & button::DOWN != 0 || k & key::DOWN != 0 || step[1] < 0,
+            left: b & button::LEFT != 0 || k & key::LEFT != 0 || step[0] < 0,
+            right: b & button::RIGHT != 0 || k & key::RIGHT != 0 || step[0] > 0,
             choose: b & (button::A | button::CLICK | button::PLAY_PAUSE) != 0 || k & (key::ENTER | key::SPACE) != 0,
             back: b & (button::MENU | button::B) != 0 || k & key::ESCAPE != 0,
         }
@@ -102,11 +135,14 @@ pub struct Menu {
     pub item: usize,
     /// The old game is there to go to.
     pub classic: bool,
+    /// Paused in a mission.
+    pub mission: bool,
 }
 
 impl Menu {
     pub fn choices(&self) -> &'static [Choice] {
-        if self.classic { &CHOICES } else { &CHOICES[..CHOICES.len() - 1] }
+        let all: &[Choice] = if self.mission { &MISSION } else { &FREE };
+        if self.classic { all } else { &all[..all.len() - 1] }
     }
 
     pub fn pause(&mut self) {
@@ -129,7 +165,7 @@ impl Menu {
         if p.back {
             return Some(Choice::Resume);
         }
-        p.choose.then_some(CHOICES[self.item])
+        p.choose.then_some(self.choices()[self.item])
     }
 }
 
@@ -157,7 +193,7 @@ mod tests {
 
     #[test]
     fn back_resumes_a_paused_flight() {
-        let mut menu = Menu { page: Page::Flying, item: 3, classic: false };
+        let mut menu = Menu { page: Page::Flying, item: 3, ..Default::default() };
         assert_eq!(menu.press(Presses { back: true, ..Default::default() }), None);
         menu.pause();
         assert_eq!((menu.page, menu.item), (Page::Paused, 0));
