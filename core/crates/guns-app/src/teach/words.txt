@@ -155,6 +155,36 @@ That's a landing. They noticed it in the tower.
 [down.self] HALO
 She did that by herself. You pull, next time.
 
+# ---- Behind somebody: out to the runway, and then up beside him. ----
+[taxi.go] HALO
+Behind me. Slower than you'd think.
+[taxi.stop] HALO
+That's close enough.
+[taxi.wait] HALO
+Now we queue. It's most of the job.
+[taxi.again] HALO
+Off we go. Not far.
+[taxi.line] HALO
+Let go of it. She knows where the line is.
+[taxi.runway] HALO
+I go. You count to fifteen. Then you go.
+[taxi.count] HALO
+Count slowly. Everybody counts fast.
+[join.far] HALO
+Come and sit on my right. No rush.
+[join.turn] HALO
+I'm over here.
+[join.fast] HALO
+Slower. I'm not going anywhere.
+[join.near] HALO
+Stop at the diamond. Then just sit there.
+[join.past] HALO
+That was me. Ease off, and stay out there.
+[join.lost] HALO
+Look for the small grey one.
+[join.got] HALO
+That's it. Now do nothing, very carefully.
+
 # ---- Any time ----
 [half] HALO
 Half that.

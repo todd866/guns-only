@@ -186,7 +186,10 @@ fn speech(o: &mut Overlay, v: &View) {
             Ask::Look => Move::Look(side),
         });
         let hold = Hold::new(v.device, v.comfort, v.glass, o.width, v.run.age, false);
+        let turn = v.run.push().and_then(|p| p.turning(v.jet));
+        let control = turn.map(|side| Move::Fly([side as f32, 0.0])).or(control);
         let label = match control {
+            _ if turn.is_some() => "",
             Some(Move::Fly(_)) if right => "BANK RIGHT",
             Some(Move::Fly(_)) => "BANK LEFT",
             _ => "",
@@ -194,10 +197,19 @@ fn speech(o: &mut Overlay, v: &View) {
         return caption::draw(o, &Caption { line: Some(said), control, label, ..Default::default() }, &hold, true);
     }
     let size = 23.0;
-    let wide = (o.width - 2.0 * SAFE - 560.0).clamp(520.0, 1_000.0);
+    // As wide as there is room for between the numbers, the height above the ground included.
+    let wide = (o.width - 2.0 * SAFE - 890.0).clamp(520.0, 1_000.0);
     let lines = wrapped(&text, size, wide);
     let broad = lines.iter().map(|l| Overlay::text_width(l, size)).fold(0.0, f32::max).max(Overlay::text_width(line.who, 16.0));
-    let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet)));
+    let turn = v.run.push().and_then(|p| p.turning(v.jet)).map(|side| {
+        let hold = match v.device {
+            Device::Pad => "STICK",
+            Device::Remote => "SLIDE",
+            _ => "HOLD",
+        };
+        format!("{hold} {}", if side > 0.0 { "RIGHT" } else { "LEFT" })
+    });
+    let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet))).or(turn);
     let tall = 62.0 + lines.len() as f32 * 36.0 + if chip.is_some() { 44.0 } else { 0.0 };
     let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall);
     o.panel([centre - broad * 0.5 - 34.0, top], [broad + 68.0, tall], 10.0, faded(CARD, 0.92 * solid));

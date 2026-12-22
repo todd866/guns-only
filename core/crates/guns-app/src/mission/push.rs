@@ -524,6 +524,15 @@ impl Push {
     pub fn is_told(&self) -> Option<bool> {
         self.told.early.then_some(self.told.back)
     }
+    /// Which way he has been told to turn, -1 left or 1 right, while he is still to do it.
+    pub fn turning(&self, jet: &JetFrame) -> Option<f64> {
+        let to = wrap_pi((self.place - jet.pos).heading() - jet.vel.heading());
+        match self.is_told()? {
+            false if !self.told.turned => Some(-1.0),
+            true if to.abs() > deg(8.0) && !self.told.there => Some(to.signum()),
+            _ => None,
+        }
+    }
     pub fn is_led(&self) -> bool {
         self.lead != Lead::Players
     }
