@@ -51,6 +51,8 @@ const BAND = 0.15;
     foot.y -= tall * ((wider - 1.0) * 0.9 + wider * (1.0 - grown));
     size *= wider;
   }
+  // Bare in winter: see `gold` in plants.rs.
+  if (land.look.w > 0.0 && u32(normal.w * 127.0 + 0.5) == LEAVES && max(tint.r, max(tint.g, tint.b)) < 0.01) { return V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec4f(0.0), vec4f(0.0), 0u, 0.0); }
   let height = foot.y + frame.eye.y + corner.y * size;
   foot.y -= fallen(foot.xz);
   let turned = vec3f(corner.x * turn.y + corner.z * turn.x, corner.y, corner.z * turn.y - corner.x * turn.x);
@@ -99,11 +101,14 @@ fn seen(in: V) -> vec4f {
     // Between the clumps one sees into the dark of the crown.
     let depth = mix(0.38, 1.18, clump.r) * mix(1.0, mix(0.55, 1.25, spray.r), near);
     albedo *= depth * mix(vec3f(0.90, 1.02, 0.86), vec3f(1.10, 0.98, 1.05), clump.g);
+    // Snow sits on top of the boughs, in clumps.
+    albedo = snowed(albedo, normalize(in.n).y + (clump.r - 0.5) * 0.9 + (spray.r - 0.5) * 0.7 * near - 0.22, 0.62);
     let open = in.color.a * mix(0.7, 1.0, clump.r);
     // Light that comes through leaves from behind is warmer than what they send back.
     let behind = max(-dot(n, frame.sun.xyz), 0.0) * 0.30 * mix(0.4, 1.0, in.color.a);
     color = shown(albedo, n, v, sun * mix(0.25, 1.0, open), 0.45, open) + albedo * vec3f(1.25, 1.05, 0.55) * sun * behind;
   } else {
+    albedo = snowed(albedo, n.y, 0.9);
     color = shown(albedo, n, v, sun * mix(0.6, 1.0, in.color.a), 0.0, in.color.a);
     if (in.made_of >= METAL) {
       if (dot(n, v) > 0.0) { n = -n; }

@@ -40,7 +40,7 @@ pub use upscale::Upscale;
 pub use weather::{TimeOfDay, Weather};
 pub use wgpu;
 
-use guns_core::Frame;
+use guns_core::{Frame, V3};
 
 use atmosphere::Atmosphere;
 use clouds::Clouds;
@@ -275,6 +275,13 @@ impl Renderer {
         let t = &self.targets;
         let mut u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
         (u.plume, u.plume_look) = self.jets.plume(scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
+        if self.sea.level.is_none() {
+            let (season, at) = (&self.land.season, scene.frame.player.pos);
+            let ground = self.land.ground().map_or(at.y - 2.0, |g| g.height(at.x, at.z));
+            let [x, y, z] = (V3 { y: ground, ..at } - scene.camera.eye).to_f32();
+            u.snow = [x, y, z, scene.frame.player.surfaces.rotors.snow * season.winter];
+            u.white = [season.white, season.frost, season.winter, 0.0];
+        }
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         if self.sea.level.is_none() {
             self.land.wash.clear();

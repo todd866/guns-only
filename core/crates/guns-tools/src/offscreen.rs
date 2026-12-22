@@ -120,6 +120,10 @@ impl Stage {
         self.renderer.land.receive(app.company()).expect("company that can come");
     }
 
+    pub fn torch(&mut self, torch: Option<(guns_core::V3, [f32; 3])>) {
+        self.renderer.land.torch = torch;
+    }
+
     /// Put what lives in view of the game's camera into the next picture.
     pub fn show_life(&mut self, app: &mut guns_app::App) {
         app.show_life(self.size, &mut self.renderer);

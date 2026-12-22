@@ -61,6 +61,13 @@ pub fn cockpit(aircraft: &JetFrame, look: Look) -> (Camera, Seat) {
     (Camera { eye: motion.eye(aircraft, EYE), att: aircraft.att * motion.applied(turned), fov_y: deg(COCKPIT_FOV), near: 0.05 }, Seat::Cockpit)
 }
 
+/// The same seat, by somebody who leans forward to see the ground over the panel.
+pub fn leaning(aircraft: &JetFrame, look: Look) -> (Camera, Seat) {
+    let (mut camera, seat) = cockpit(aircraft, Look { right: look.right + deg(4.0), up: look.up - deg(7.0) });
+    camera.eye += aircraft.att.rotate(v3(0.02, 0.17, 0.20));
+    (camera, seat)
+}
+
 const INK: Ink = [0.92, 0.95, 1.0, 1.0];
 const QUIET: Ink = [0.62, 0.70, 0.78, 0.95];
 const GO: Ink = [0.20, 1.0, 0.40, 0.95];

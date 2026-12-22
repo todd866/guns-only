@@ -128,8 +128,8 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     if let Some(helo) = s.helo.filter(|_| seen) {
         let inside = s.view == View::Cockpit;
         let (flight, small) = (&helo.flight, s.glass.is_some());
-        helo_view::write(&mut o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside, thumb: s.device == Device::Remote, small });
-        if let Some(g) = &s.glass {
+        if helo.scene.is_none() { helo_view::write(&mut o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside, thumb: s.device == Device::Remote, small }); }
+        if let Some(g) = s.glass.as_ref().filter(|_| helo.scene.is_none()) {
             glass::helicopter(&mut o, s, g, helo);
         }
     } else if seen {
@@ -174,6 +174,9 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             Some(g) => glass::landed(&mut o, g, &landing, &touchdown),
             None => landed(&mut o, s.device, &landing, &touchdown),
         }
+    }
+    if let Some(scene) = s.helo.and_then(|h| h.scene.as_ref()).filter(|_| s.menu.page == Page::Flying) {
+        crate::scene::page::draw(&mut o, scene, s);
     }
     if let Some((words, grade)) = s.helo.and_then(HeloPlay::result).filter(|_| s.menu.page == Page::Flying) {
         done(&mut o, s, words, grade);

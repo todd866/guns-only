@@ -5,6 +5,7 @@
 //! button is handed to the system.
 
 use crate::helo::Sortie;
+use crate::scene::{Kind, Scene};
 use crate::when::When;
 use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::{Map, maps};
@@ -99,6 +100,10 @@ pub enum Go {
     Ship,
     Rescue,
     Hover,
+    /// And the ones that somebody talks the player through.
+    Still,
+    Lift,
+    Dusk,
     /// The other country's page, and the helicopter's.
     ToAlaska,
     ToValley,
@@ -108,7 +113,7 @@ pub enum Go {
 impl Go {
     pub const VALLEY: [Go; 8] =
         [Go::Photographs, Go::About, Go::TakeOff, Go::Land, Go::StraightIn, Go::First, Go::ToHelicopter, Go::ToAlaska];
-    pub const HELICOPTER: [Go; 5] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::ToValley];
+    pub const HELICOPTER: [Go; 8] = [Go::Still, Go::Lift, Go::Dusk, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::ToValley];
     pub const ALASKA: [Go; 9] = [
         Go::KnikArm,
         Go::TakeOff24,
@@ -121,7 +126,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 16] = [
+    const WORDS: [(&str, Go); 19] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -132,6 +137,9 @@ impl Go {
         ("canyon-heli-ship", Go::Ship),
         ("canyon-heli-rescue", Go::Rescue),
         ("canyon-heli-free", Go::Hover),
+        ("alaska-heli-hover", Go::Still),
+        ("alaska-heli-winch", Go::Lift),
+        ("alaska-heli-dusk", Go::Dusk),
         ("alaska-knik", Go::KnikArm),
         ("alaska-off-24", Go::TakeOff24),
         ("alaska-off-06", Go::TakeOff06),
@@ -147,7 +155,7 @@ impl Go {
 
     /// Where it is flown.
     pub fn map(self) -> &'static Map {
-        if Go::ALASKA.contains(&self) { &maps::ALASKA } else { &maps::CANYON }
+        if Go::ALASKA.contains(&self) || self.scene().is_some() { &maps::ALASKA } else { &maps::CANYON }
     }
 
     /// What it is to do in the helicopter, if it is flown in that.
@@ -157,8 +165,18 @@ impl Go {
             Go::Ship => Sortie::deck(0.5),
             Go::Rescue => Sortie::winch(),
             Go::Hover => Sortie::home(),
+            Go::Still | Go::Lift | Go::Dusk => Scene::sortie(self.scene()?),
             _ => return None,
         })
+    }
+
+    pub fn scene(self) -> Option<Kind> {
+        match self {
+            Go::Still => Some(Kind::Hover),
+            Go::Lift => Some(Kind::Lift),
+            Go::Dusk => Some(Kind::Dusk),
+            _ => None,
+        }
     }
 
     pub fn word(self) -> Option<&'static str> {
@@ -199,6 +217,9 @@ impl Go {
             Go::Ship => "LAND ON A SHIP",
             Go::Rescue => "RESCUE A SWIMMER",
             Go::Hover => "FLY ABOUT",
+            Go::Still => "LEARN TO HOVER",
+            Go::Lift => "WINCH BY VOICE",
+            Go::Dusk => "WINCH IN THE DARK",
             Go::ToHelicopter => "THE HELICOPTER",
             Go::ToAlaska => "GO TO ALASKA",
             Go::ToValley => "GO TO THE VALLEY",

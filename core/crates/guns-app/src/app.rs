@@ -22,6 +22,7 @@ use crate::mission::list::{self, Mission, Task};
 use crate::mission::page::{self, Button};
 use crate::mission::{Cue as Moment, Record, Run, Stage};
 use crate::runway::Runway;
+use crate::scene::{Kind, Outcome, Scene};
 use crate::settings::{LOUDEST, Settings};
 use crate::when::Conditions;
 use crate::sound::Sound;
@@ -39,7 +40,7 @@ use guns_render::guns_life::{Ask, Country, Life, Picture, Sight};
 use guns_render::guns_world::{Map, maps};
 use guns_render::overlay::HEIGHT;
 use std::sync::Arc;
-use guns_render::{Camera, Overlay, Renderer, Scene, Seat, TimeOfDay, Weather};
+use guns_render::{Camera, Overlay, Renderer, Scene as Drawn, Seat, TimeOfDay, Weather};
 
 /// The sky of every flight.
 pub const SKY: TimeOfDay = TimeOfDay::Evening;
@@ -511,6 +512,9 @@ impl App {
                 self.restart();
             }
         }
+        if let Some(scene) = self.helo.as_ref().and_then(|h| h.scene.as_ref()) {
+            self.conditions = scene.conditions(self.land.map());
+        }
         self.follow_run(step.elapsed, &raw);
         self.veil.thick =
             (self.veil.thick + if self.veil.closing { step.elapsed / 0.4 } else { -step.elapsed / 0.9 }).clamp(0.0, 1.0);
@@ -537,6 +541,29 @@ impl App {
 
     pub fn helicopter(&self) -> Option<&HeloPlay> {
         self.helo.as_ref()
+    }
+
+    /// Fly a scene now, for a page that comes to it: with what came of the hover before, and the minutes of daylight
+    /// already gone. False when the helicopter or its land is not here.
+    pub fn begin_scene(&mut self, kind: Kind, before: Option<Outcome>, minutes: f64) -> bool {
+        if self.files != Files::Here || *self.land.map() != maps::ALASKA {
+            return false;
+        }
+        (self.run, self.waiting, self.runway) = (None, None, None);
+        self.school.dismiss();
+        self.fly_helicopter(HeloPlay::scene(kind, before, minutes, self.settings.helicopter, self.land.as_ref()));
+        true
+    }
+
+    /// What came of the scene, once it is over.
+    pub fn scene_outcome(&self) -> Option<Outcome> {
+        self.helo.as_ref()?.scene.as_ref()?.outcome()
+    }
+
+    /// A light left on the ground, and its colour.
+    pub fn torch(&self) -> Option<(V3, [f32; 3])> {
+        let (at, color) = self.helo.as_ref()?.scene.as_ref()?.torch()?;
+        Some((V3 { y: self.land.height(at.x, at.z) + at.y, ..at }, color))
     }
 
     /// The player waits for the helicopter's files. True once for each time they are asked for.
@@ -887,7 +914,11 @@ impl App {
         if let Some(sortie) = go.sortie() {
             (self.run, self.waiting, self.runway) = (None, None, None);
             self.school.dismiss();
-            self.fly_helicopter(HeloPlay::new(sortie, self.settings.helicopter, self.land.as_ref()));
+            let help = self.settings.helicopter;
+            self.fly_helicopter(match go.scene() {
+                Some(kind) => HeloPlay::scene(kind, None, 0.0, help, self.land.as_ref()),
+                None => HeloPlay::new(sortie, help, self.land.as_ref()),
+            });
             return true;
         }
         self.fly_free();
@@ -1419,6 +1450,10 @@ impl App {
     /// The first moment of a flight is in `now`.
     fn settle_in(&mut self) {
         self.menu.helicopter = self.helo.is_some();
+        self.conditions = match self.helo.as_ref().and_then(|h| h.scene.as_ref()) {
+            Some(scene) => scene.conditions(self.land.map()),
+            None => self.settings.when.conditions(self.land.map()),
+        };
         self.thump = 0.0;
         self.ring = None;
         self.before = self.now.clone();
@@ -1538,6 +1573,8 @@ impl App {
 
     fn camera_from(&self, view: View) -> (Camera, Seat) {
         match (&self.helo, view) {
+            // Nothing outside the aircraft can see what this pilot sees.
+            (Some(helo), _) if matches!(helo.scene, Some(Scene::Lift(_))) => helo_view::leaning(&self.shown.player, helo.hands.look),
             (Some(helo), View::Cockpit) => helo_view::cockpit(&self.shown.player, helo.hands.look),
             (Some(helo), View::Chase) => {
                 (helo.chase.camera(&self.shown.player, helo.hands.look, &|at| helo.floor(self.land.as_ref(), at)), Seat::Outside)
@@ -1547,7 +1584,7 @@ impl App {
     }
 
     /// One scene from each place the player can sit, to be drawn once while loading.
-    pub fn rehearsal(&self) -> [Scene<'_>; 2] {
+    pub fn rehearsal(&self) -> [Drawn<'_>; 2] {
         [View::Cockpit, View::Chase].map(|view| self.scene_from(self.camera_from(view)))
     }
 
@@ -1561,12 +1598,12 @@ impl App {
         std::mem::take(&mut self.cut)
     }
 
-    pub fn scene(&self) -> Scene<'_> {
+    pub fn scene(&self) -> Drawn<'_> {
         self.scene_from(self.camera())
     }
 
-    fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Scene<'_> {
-        Scene { camera, seat, light: self.conditions.light(), weather: self.conditions.weather, time: self.seconds, exposure: 1.0, frame: &self.shown }
+    fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Drawn<'_> {
+        Drawn { camera, seat, light: self.conditions.light(), weather: self.conditions.weather, time: self.seconds, exposure: 1.0, frame: &self.shown }
     }
 
     pub fn overlay(&self, display: (u32, u32)) -> Overlay {
@@ -1612,7 +1649,7 @@ impl App {
                 mission,
                 album: (&self.career, self.leaf),
                 north: self.land.map().northern,
-                veil: self.veil.thick as f32,
+                veil: self.veil.thick.max(self.helo.as_ref().and_then(|h| h.scene.as_ref()).map_or(0.0, Scene::veil)) as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,
                 learn: Learn { desk: self.desk, elsewhere: self.elsewhere, ..self.school.learn(&self.now) },

@@ -21,6 +21,7 @@ use guns_core::{Device, DeviceInput, button};
 use guns_core::{Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, units::deg, v3};
 use guns_render::jets::CockpitFiles;
 use guns_render::guns_world::maps;
+use guns_render::land::Season;
 use guns_render::overlay::Overlay;
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 use guns_flight::helo::jobs::Stage as Job;
@@ -58,6 +59,12 @@ fn heron(pos: V3, att: Quat, livery: Livery, rotors: Rotors) -> JetFrame {
 pub fn run(args: &[String]) {
     if args.first().is_some_and(|a| a == "app") {
         return app(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "scene") {
+        return scene(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "winter") {
+        return winter(&args[1..]);
     }
     if args.first().is_some_and(|a| a == "time") {
         return time(&args[1..]);
@@ -213,6 +220,94 @@ impl Film {
             println!("{dir}/{}-{}.png at {t:.1} s, {:.0} m up", self.name, next + 1, flight.helo.height);
             next += 1;
         });
+    }
+}
+
+/// `guns helo scene hover|lift|dusk DIRECTORY [WIDTHxHEIGHT] [detail] [phone]`: a scene that is flown by voice, by somebody
+/// who listens, with a picture whenever somebody says something new.
+fn scene(args: &[String]) {
+    let [name, dir, rest @ ..] = args else { panic!("a scene and a folder") };
+    let go = match name.as_str() {
+        "hover" => Go::Still,
+        "lift" => Go::Lift,
+        _ => Go::Dusk,
+    };
+    let size = crate::size(rest.first());
+    let quality = Quality { scale: 1.0, ..if rest.get(1).is_some_and(|d| d == "1") { Quality::MAC } else { Quality::TV } };
+    let phone = rest.get(2).is_some_and(|p| p == "phone");
+    let mut stage = Stage::open(size, quality);
+    let files = guns_app::Assets::read_for(&assets(), b"over alaska-knik").expect("the game's files");
+    let ground = stage.load_all(&files).expect("files that load");
+    let mut app = App::new(Box::new(ground), b"begun yes\nover alaska-knik", false);
+    if phone {
+        app.set_glass(Some(guns_app::Glass { tall: size.1 as f32, edges: [47.0, 0.0, 47.0, 21.0] }));
+        app.set_shape(size);
+    }
+    let device = if phone { Device::Touch } else { Device::Pad };
+    let helo = HeloAssets::read(&assets()).and_then(HeloAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+    let none = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
+    app.advance(0.0, &none);
+    app.fly_to(go, &none);
+    app.wants_helicopter();
+    stage.bring_helicopter(&mut app, &helo);
+    stage.clouds(&app.scene().weather);
+    let mut listener = guns_app::helo_guest::Listener::new(device, 0.55, 16);
+    let (mut said, mut next, mut kept) = (0, 0.0, 0);
+    for i in 1..60 * 300 {
+        let play = app.helicopter().expect("the helicopter");
+        let voice = play.scene.as_ref().expect("a scene").voice();
+        let time = i as f64 / 60.0;
+        let new = voice.log.len() > said;
+        // Half a second after a line, when it has settled, and never two pictures close together.
+        if new && next <= time - 7.0 {
+            (said, next) = (voice.log.len(), time + 0.5);
+        }
+        let input = listener.input(play);
+        app.advance(time, &input);
+        stage.cut(&mut app);
+        if time > next - 0.13 && time <= next + 0.01 {
+            stage.torch(app.torch());
+            stage.show_life(&mut app);
+            stage.draw(&app.scene());
+            if time > next - 0.01 {
+                kept += 1;
+                let path = format!("{dir}/{name}{}-{kept:02}.png", if phone { "-phone" } else { "" });
+                stage.picture_under(&app.scene(), &app.overlay(size)).save(&path);
+                println!("{path} at {time:.0} s: {}", app.helicopter().and_then(|p| p.scene.as_ref()?.voice().log.last().cloned()).unwrap_or_default());
+            }
+        }
+        if app.scene_outcome().is_some() {
+            break;
+        }
+    }
+}
+
+/// Hovering over the ice in December with more and more snow in the air, from outside and from the seat.
+fn winter(args: &[String]) {
+    let dir = args.first().expect("a folder to write");
+    let size = crate::size(args.get(1));
+    let quality = Quality { scale: 1.0, ..if args.get(2).is_some_and(|d| d == "1") { Quality::MAC } else { Quality::TV } };
+    let mut stage = Stage::open(size, quality);
+    load(&mut stage, &folder());
+    load_land(&mut stage, &assets(), &maps::ALASKA);
+    let ground = stage.land().ground().expect("the land").clone();
+    let at = v3(43_600.0, ground.height(43_600.0, 4_000.0), 4_000.0);
+    let light = Light { sun: maps::ALASKA.sun(355.0, 16.13) };
+    for (name, up, snow, white, frost) in [("high", 45.0, 0.0, 0.0, 0.3), ("coming", 22.0, 0.45, 0.002, 0.3), ("in", 14.0, 1.0, 0.006, 0.5), ("lost", 14.0, 0.7, 0.03, 0.6)] {
+        stage.land().season = Season { winter: 1.0, snow_line: 300.0, white, frost, ..Season::of(&maps::ALASKA) };
+        let att = Quat::from_heading_pitch_bank(deg(90.0), deg(3.0), deg(-2.0));
+        let mut player = heron(at + V3::UP * (up + 1.9), att, Livery::Army, Rotors { snow, ..turning(0.4) });
+        player.agl = up;
+        let frame = Frame { player: player.clone(), ..Default::default() };
+        let mut chase = HeloChase::default();
+        (0..400).for_each(|_| chase.follow(&player, 1.0 / 60.0));
+        let outside = (chase.camera(&player, Default::default(), &|p| ground.height(p.x, p.z)), Seat::Outside);
+        for (seat, (camera, sits)) in [("chase", outside), ("seat", cockpit(&player, Default::default()))] {
+            let scene = Scene { camera, seat: sits, light, weather: guns_app::when::weather_over(&maps::ALASKA), time: 40.0, exposure: 1.0, frame: &frame };
+            (0..10).for_each(|_| stage.draw(&scene));
+            stage.picture(&scene).save(&format!("{dir}/winter-{name}-{seat}.png"));
+            println!("{dir}/winter-{name}-{seat}.png");
+        }
     }
 }
 

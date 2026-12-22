@@ -35,6 +35,9 @@ struct V {
     if (has_lane(lot.border) && lot.away < 2.2) { return nowhere; }
   }
 
+  // A few dry stems stand out of the snow.
+  if (chance(h >> 9u) < land.look.w * 0.93) { return nowhere; }
+
   let lie = textureSampleLevel(near_land, blended, uv, 0.0);
   let kind = chance(mixed(cell, 503u));
   // Mostly low tussocks, some tall dry stems.

@@ -86,6 +86,8 @@ pub struct Rotors {
     pub rider: Option<[f32; 3]>,
     /// Speed of the air under the rotor, m/s, for what it does to grass and water.
     pub wash: f32,
+    /// Loose snow it has blown up, 0..1.
+    pub snow: f32,
 }
 
 /// Furthest the pilot's head turns, right and up, radians.

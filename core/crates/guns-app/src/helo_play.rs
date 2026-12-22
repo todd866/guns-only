@@ -6,7 +6,8 @@ use crate::helo::{Ask, HeloFlight, Job, Sortie};
 use crate::helo_hands::HeloHands;
 use crate::helo_view::HeloChase;
 use crate::land::Land;
-use guns_core::{Device, DeviceInput, Frame, JetFrame, V3};
+use crate::scene::{Kind, Outcome, Push, Scene};
+use guns_core::{Device, DeviceInput, Frame, JetFrame, V3, button, key};
 use guns_flight::helo::jobs::Stage;
 use guns_flight::helo::{Broken, Help};
 use guns_render::land::Visitor;
@@ -23,6 +24,9 @@ pub struct HeloPlay {
     /// Who waits on the ground.
     pub visitors: Vec<Visitor>,
     ask: Ask,
+    /// Somebody talks the player through it.
+    pub scene: Option<Scene>,
+    push: Push,
     /// Seconds since the job was done.
     done: Option<f64>,
     /// Seconds that the player has been moving it.
@@ -37,14 +41,25 @@ impl HeloPlay {
             hands: HeloHands::with(help),
             chase: HeloChase::default(),
             ask: Ask::default(),
+            scene: None,
+            push: Push::default(),
             done: None,
             moved: 0.0,
         }
     }
 
+    /// A scene, with what came of the hover before it and the minutes of daylight already gone.
+    pub fn scene(kind: Kind, before: Option<Outcome>, minutes: f64, help: Help, land: &dyn Land) -> HeloPlay {
+        let scene = Scene::new(kind, before, minutes);
+        HeloPlay { visitors: scene.company(), scene: Some(scene), flight: HeloFlight::settled(Scene::sortie(kind), land), ..HeloPlay::new(Scene::sortie(kind), help, land) }
+    }
+
     /// The same from its beginning.
     pub fn again(&self, help: Help, land: &dyn Land) -> HeloPlay {
-        HeloPlay::new(*self.flight.sortie(), help, land)
+        match &self.scene {
+            Some(scene) => HeloPlay::scene(scene.kind(), None, 0.0, help, land),
+            None => HeloPlay::new(*self.flight.sortie(), help, land),
+        }
     }
 
     pub fn follow(&mut self, shown: &JetFrame, dt: f64) {
@@ -53,6 +68,15 @@ impl HeloPlay {
 
     /// Read the controls, once for each picture.
     pub fn read(&mut self, input: &DeviceInput, dt: f64) -> Vec<Order> {
+        if self.scene.is_some() {
+            let (push, mut orders) = self.hands.push(input, dt);
+            self.push = push;
+            let press = input.pressed & (button::A | button::CLICK) != 0 || input.keys_pressed & key::ENTER != 0;
+            if press && self.offers_another() {
+                orders = vec![Order::Again];
+            }
+            return orders;
+        }
         let offered = self.offers_another();
         let (ask, orders) = self.hands.fly(input, &self.flight, offered, dt);
         if ask.moves() {
@@ -65,9 +89,18 @@ impl HeloPlay {
     /// Nobody is at the controls: it stays where it is.
     pub fn rest(&mut self) {
         self.ask = Ask::default();
+        self.push = Push::default();
     }
 
     pub fn step(&mut self, land: &dyn Land) {
+        if let Some(scene) = &mut self.scene {
+            scene.step(&self.push, &mut self.flight, land);
+            self.done = match self.done {
+                Some(t) => Some(t + guns_core::DT),
+                None => scene.outcome().map(|_| 0.0),
+            };
+            return;
+        }
         self.flight.step(&self.ask, land);
         HeloHands::after_first_tick(&mut self.ask);
         self.done = match self.done {
@@ -87,11 +120,17 @@ impl HeloPlay {
 
     /// The job is done, and a press begins it again.
     pub fn offers_another(&self) -> bool {
-        self.flight.crashed.is_none() && self.done.is_some_and(|t| t < OFFER || self.flight.helo.on_ground())
+        self.flight.crashed.is_none() && self.done.is_some_and(|t| self.scene.is_some() || t < OFFER || self.flight.helo.on_ground())
     }
 
     /// How it went, once it is done.
     pub fn result(&self) -> Option<(&'static str, Option<u32>)> {
+        if let Some(scene) = &self.scene {
+            return self.offers_another().then(|| match scene.kind() {
+                Kind::Hover => ("SECONDS INSIDE", scene.outcome().map(|o| o.inside.round() as u32)),
+                _ => ("ABOARD", None),
+            });
+        }
         self.offers_another().then(|| match self.flight.landing {
             Some(l) => ("DOWN AND SAFE", Some(l.grade(&self.flight.helo))),
             None => ("ABOARD", None),
@@ -127,7 +166,8 @@ impl HeloPlay {
             Device::Touch => touch,
             _ => keys,
         };
-        if f.crashed.is_some() {
+        // Somebody else is talking.
+        if f.crashed.is_some() || self.scene.is_some() {
             return None;
         }
         if f.helo.afloat > 0.0 {

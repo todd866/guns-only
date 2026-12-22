@@ -129,6 +129,8 @@ pub struct Plants {
     sun: V3,
     /// How far autumn has come, 0..1.
     autumn: f32,
+    /// Broadleaved trees have none left.
+    bare: bool,
     /// Origins not in use.
     spare: Vec<u32>,
 }
@@ -198,6 +200,7 @@ impl Plants {
             ready: None,
             sun: V3::UP,
             autumn: 1.0,
+            bare: false,
             spare: (super::places::ORIGINS as u32..ORIGINS as u32).collect(),
         })
     }
@@ -207,10 +210,11 @@ impl Plants {
     /// first, starting a square's width before they are needed. After a jump all are grown at once, unless
     /// the jump was foretold: `next` is where the camera will be, and how many squares to grow there
     /// with each frame until then.
-    pub fn tend(&mut self, eye: V3, next: Option<(V3, usize)>, sun: V3, autumn: f32, sight: f64, bed: &Bed<'_>) {
+    pub fn tend(&mut self, eye: V3, next: Option<(V3, usize)>, sun: V3, [autumn, winter]: [f32; 2], sight: f64, bed: &Bed<'_>) {
         let range = sight + SQUARE;
-        let turned = self.sun != sun || self.autumn != autumn;
-        (self.sun, self.autumn) = (sun, autumn);
+        let bare = winter > 0.5;
+        let turned = self.sun != sun || self.autumn != autumn || self.bare != bare;
+        (self.sun, self.autumn, self.bare) = (sun, autumn, bare);
         let still = |at: Option<V3>, now: V3| at.is_some_and(|at| (at - now).flat().length() < SQUARE * 0.25);
         // Squares come into range a second before they are needed, so there is no need to look each time.
         let here = !turned && still(self.settled, eye);
@@ -425,7 +429,8 @@ impl Garden<'_> {
         let kinds = &self.plants.kinds;
         let one = |pair: [u8; 2]| pair[(pick(12) < 0.5) as usize];
         let stand = |across: f64, seed: u32| chance(hash((p[0] / across).floor() as i32, (p[1] / across).floor() as i32, seed));
-        let gold = |x: f32| on(&NORTHERN_LEAVES, x * self.plants.autumn);
+        // A tree with no colour for its leaves is drawn without them: see scenery.wgsl.
+        let gold = |x: f32| if self.plants.bare { [0.0; 3] } else { on(&NORTHERN_LEAVES, x * self.plants.autumn) };
         let turned = 0.30 + 0.5 * pick(5) + 0.25 * stand(75.0, 5);
         let high = ((s.height as f32 - 350.0) / 350.0).clamp(0.0, 1.0);
         let spruce = ((s.green - 0.25) / 0.5).clamp(0.05, 0.97);

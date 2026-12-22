@@ -52,7 +52,7 @@ fn far_land(at: vec2f, size: f32) -> vec3f {
   let ground = to_ground(eye_height(), d.y);
   if (ground < 0.0) {
     let cloud = textureSampleLevel(cloud_layer, smooth_clamp, uv, 0.0);
-    return vec4f((sky + sun_disc(d)) * cloud.a + cloud.rgb, 1.0);
+    return vec4f(through_snow((sky + sun_disc(d)) * cloud.a + cloud.rgb, d * 60000.0), 1.0);
   }
   let away = ground * 1000.0;
   let p = d * away;
@@ -61,5 +61,5 @@ fn far_land(at: vec2f, size: f32) -> vec3f {
   // The sky's table already holds the air as far as the ground.
   let seen = sky + lit * air_between(p).through * (1.0 - smoothstep(100.0, 400.0, ground));
   let cloud = cloud_before(uv, kept, away);
-  return vec4f(seen * cloud.a + cloud.rgb, 1.0);
+  return vec4f(through_snow(seen * cloud.a + cloud.rgb, p), 1.0);
 }

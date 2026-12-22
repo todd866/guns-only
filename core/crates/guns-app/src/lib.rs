@@ -30,13 +30,14 @@ pub mod help;
 mod hud;
 #[cfg(not(target_arch = "wasm32"))]
 mod journey;
-mod land;
+pub mod land;
 mod menu;
 pub mod mission;
 mod pace;
 pub mod runway;
 mod safety;
 mod screen;
+pub mod scene;
 pub mod scripted;
 mod settings;
 mod sound;

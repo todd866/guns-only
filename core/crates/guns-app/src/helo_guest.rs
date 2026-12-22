@@ -2,9 +2,10 @@
 //! over it, and holds the trigger to go down. For demonstrations, pictures and tests.
 
 use crate::helo::{Ask, HeloFlight, Job};
+use crate::helo_play::HeloPlay;
 use crate::land::Land;
 use guns_core::math::wrap_pi;
-use guns_core::V3;
+use guns_core::{Device, DeviceInput, V3, key};
 use guns_flight::helo::jobs::Stage;
 use guns_flight::helo::winch::BOOM;
 use guns_flight::helo::{self, STANDS, hands};
@@ -48,5 +49,61 @@ impl Guest {
         let climb = if winching && working { 0.0 } else if !winching && (self.near || working) { -1.0 } else if up.abs() < 0.8 { 0.0 } else { (up * 0.12).clamp(-1.0, 1.0) };
         let run = if working { -1.0 } else if winching && away < 4.0 && h.vel.length() < 2.5 { 1.0 } else { 0.0 };
         Ask::Sticks(helo::Ask { pitch, roll, yaw: turn.clamp(-1.0, 1.0), climb, ..Default::default() }, run)
+    }
+}
+
+/// Somebody in a scene that is flown by voice. They do what they hear, a little late, and let go when it says stop. They know
+/// nothing else: not where it is, nor what comes next.
+#[derive(Clone, Debug)]
+pub struct Listener {
+    device: Device,
+    /// How hard they push, 0..1.
+    pub strength: f32,
+    /// What they heard a moment ago.
+    heard: std::collections::VecDeque<[f32; 2]>,
+    doing: [f32; 2],
+    pictures: u32,
+}
+
+impl Listener {
+    /// `late` in sixtieths of a second.
+    pub fn new(device: Device, strength: f32, late: usize) -> Listener {
+        Listener { device, strength, heard: std::collections::VecDeque::from(vec![[0.0; 2]; late]), doing: [0.0; 2], pictures: 0 }
+    }
+
+    pub fn input(&mut self, play: &HeloPlay) -> DeviceInput {
+        let said = play.scene.as_ref().and_then(|s| s.voice().hers.last()).filter(|p| p.age < 0.02);
+        if let Some(part) = said {
+            let says = |w: &str| part.text.contains(w);
+            if says("Stop") || says("Hold") {
+                self.doing = [0.0; 2];
+            }
+            for (word, way) in [("Forward ", [0.0, 1.0]), ("Back ", [0.0, -1.0]), ("Left ", [-1.0, 0.0]), ("Right ", [1.0, 0.0])] {
+                if says(word) {
+                    self.doing = way;
+                }
+            }
+        }
+        self.heard.push_back(self.doing);
+        let now = self.heard.pop_front().unwrap_or_default();
+        self.pictures += 1;
+        // The remote's thumb has to land before it can slide.
+        if now == [0.0; 2] || self.device == Device::Remote && self.pictures % 600 == 1 {
+            return DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
+        }
+        push(self.device, now.map(|v| v * self.strength))
+    }
+}
+
+/// What pushing right and ahead is on each device.
+pub fn push(device: Device, [right, ahead]: [f32; 2]) -> DeviceInput {
+    let base = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
+    match device {
+        Device::Keyboard => {
+            let one = |v: f32, more: u32, less: u32| if v > 0.2 { more } else if v < -0.2 { less } else { 0 };
+            DeviceInput { keys: one(right, key::RIGHT, key::LEFT) | one(ahead, key::UP, key::DOWN), ..base }
+        }
+        Device::Remote => DeviceInput { touching: 1, touch: [right * 0.7, ahead * 0.7], ..base },
+        _ => DeviceInput { left: [right, ahead], touching: 1, ..base },
     }
 }

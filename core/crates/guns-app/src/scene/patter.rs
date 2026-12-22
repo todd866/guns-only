@@ -1,0 +1,253 @@
+//! What the operator in the door says to move the aircraft: one direction at a time, counted down as the gap really
+//! closes, and ended aloud. Nothing here knows the words; those are in words.txt.
+//!
+//! The rules are those of public hoist manuals (docs/game/facts.md): every movement called is stopped, one correction
+//! is finished before the next begins, and each is given time to work.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Forward,
+    Back,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Call {
+    /// Go that way, this many metres.
+    Go(Way, u32),
+    /// So many left.
+    Count(u32),
+    Stop(Way),
+    /// It is over the place.
+    Hold,
+}
+
+/// Where the place is from the hook, by the aircraft's nose, metres; and how fast the aircraft goes that way.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Gap {
+    pub ahead: f64,
+    pub right: f64,
+    pub closing_ahead: f64,
+    pub closing_right: f64,
+}
+
+impl Gap {
+    fn along(&self, way: Way) -> (f64, f64) {
+        match way {
+            Way::Forward => (self.ahead, self.closing_ahead),
+            Way::Back => (-self.ahead, -self.closing_ahead),
+            Way::Right => (self.right, self.closing_right),
+            Way::Left => (-self.right, -self.closing_right),
+        }
+    }
+    pub fn away(&self) -> f64 {
+        guns_core::math::sq(self.ahead).max(0.0).sqrt().hypot(self.right)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Patter {
+    /// The movement being called, and the last number said of it.
+    now: Option<(Way, u32)>,
+    /// Seconds until the next call may be made, and since the last.
+    wait: f64,
+    since: f64,
+    held: bool,
+    /// Longest movement asked for at once. Less for somebody who overdoes them.
+    pub longest: u32,
+    /// How near is near enough, metres.
+    pub near: f64,
+}
+
+/// One breath: numbers never come faster than this.
+const BREATH: f64 = 0.55;
+/// After "stop" the aircraft is given this long to do it.
+const WORKS: f64 = 1.5;
+/// Said again to somebody who has not moved.
+const AGAIN: f64 = 5.5;
+/// How far ahead of the aircraft the voice is: it takes about this long to stop.
+const LEAD: f64 = 0.55;
+
+impl Default for Patter {
+    fn default() -> Patter {
+        Patter { now: None, wait: 0.0, since: 0.0, held: false, longest: 20, near: 1.1 }
+    }
+}
+
+impl Patter {
+    pub fn new(longest: u32) -> Patter {
+        Patter { longest, ..Default::default() }
+    }
+
+    /// Nothing is being called, and the last thing said was to hold.
+    pub fn is_holding(&self) -> bool {
+        self.held && self.now.is_none()
+    }
+    pub fn is_calling(&self) -> bool {
+        self.now.is_some()
+    }
+    /// Drop whatever was being said.
+    pub fn hush(&mut self, wait: f64) {
+        *self = Patter { wait, longest: self.longest, near: self.near, ..Default::default() };
+    }
+
+    pub fn step(&mut self, gap: &Gap, dt: f64) -> Option<Call> {
+        self.wait -= dt;
+        self.since += dt;
+        if self.wait > 0.0 {
+            return None;
+        }
+        let call = match self.now {
+            Some((way, told)) => self.count(way, told, gap)?,
+            None => self.begin(gap)?,
+        };
+        self.since = 0.0;
+        self.wait = match call {
+            Call::Stop(_) => WORKS,
+            Call::Hold => 0.8,
+            _ => BREATH,
+        };
+        Some(call)
+    }
+
+    fn begin(&mut self, gap: &Gap) -> Option<Call> {
+        // Once it is there a little drift is let go, or she would never be quiet.
+        let near = if self.held { self.near * 1.7 } else { self.near };
+        if gap.ahead.abs() <= near && gap.right.abs() <= near {
+            return (!std::mem::replace(&mut self.held, true)).then_some(Call::Hold);
+        }
+        self.held = false;
+        let way = match (gap.ahead.abs() >= gap.right.abs(), gap.ahead > 0.0, gap.right > 0.0) {
+            (true, true, _) => Way::Forward,
+            (true, false, _) => Way::Back,
+            (false, _, true) => Way::Right,
+            (false, _, false) => Way::Left,
+        };
+        let n = spoken(gap.along(way).0).min(self.longest).max(1);
+        self.now = Some((way, n));
+        Some(Call::Go(way, n))
+    }
+
+    fn count(&mut self, way: Way, told: u32, gap: &Gap) -> Option<Call> {
+        let (left, closing) = gap.along(way);
+        let soon = left - closing.max(0.0) * LEAD;
+        // A long way is called in parts: the count of one part runs out before the place is reached.
+        let done = if told == 1 && left > 2.5 { true } else { soon <= 0.45 };
+        if done {
+            self.now = None;
+            return Some(Call::Stop(way));
+        }
+        let next = below(told);
+        if next >= 1 && soon <= f64::from(next) + 0.2 {
+            // If it went fast, say where it is and not where it was.
+            let n = (soon.ceil().max(1.0) as u32).min(next);
+            let n = if n > 5 { spoken(f64::from(n)).min(next) } else { n };
+            self.now = Some((way, n));
+            return Some(Call::Count(n));
+        }
+        if left > f64::from(told) + 2.5 && told < self.longest || self.since > AGAIN {
+            let n = spoken(left).min(self.longest).max(1);
+            self.now = Some((way, n));
+            return Some(Call::Go(way, n));
+        }
+        None
+    }
+}
+
+/// The number somebody says for a distance.
+fn spoken(metres: f64) -> u32 {
+    if metres > 12.0 { (metres / 5.0).round() as u32 * 5 } else if metres > 7.5 { 10 } else { metres.round().max(1.0) as u32 }
+}
+
+/// And the next one down.
+fn below(n: u32) -> u32 {
+    if n > 5 { ((n - 1) / 5) * 5 } else { n - 1 }
+}
+
+/// Up to thirty, in words.
+pub fn number(n: u32) -> &'static str {
+    const ONES: [&str; 21] = [
+        "nothing", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+        "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    ];
+    ONES.get(n as usize).copied().unwrap_or(match n {
+        0..=27 => "twenty-five",
+        28..=34 => "thirty",
+        _ => "forty",
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Somebody who does as they are told, a third of a second late, at a walking pace.
+    fn listened(mut ahead: f64, mut right: f64, longest: u32) -> Vec<Call> {
+        let mut patter = Patter { longest, ..Default::default() };
+        let (mut out, mut doing, mut speed) = (Vec::new(), None, [0.0f64; 2]);
+        for _ in 0..120 * 90 {
+            let gap = Gap { ahead, right, closing_ahead: speed[0], closing_right: speed[1] };
+            if let Some(call) = patter.step(&gap, 1.0 / 120.0) {
+                match call {
+                    Call::Go(way, _) => doing = Some(way),
+                    Call::Stop(_) | Call::Hold => doing = None,
+                    Call::Count(_) => {}
+                }
+                out.push(call);
+            }
+            let want = match doing {
+                Some(Way::Forward) => [1.2, 0.0],
+                Some(Way::Back) => [-1.2, 0.0],
+                Some(Way::Right) => [0.0, 1.2],
+                Some(Way::Left) => [0.0, -1.2],
+                None => [0.0, 0.0],
+            };
+            for k in 0..2 {
+                speed[k] += (want[k] - speed[k]) * (1.0 / 120.0 / 0.4);
+            }
+            ahead -= speed[0] / 120.0;
+            right -= speed[1] / 120.0;
+        }
+        out
+    }
+
+    #[test]
+    fn it_is_counted_down_and_ended_aloud() {
+        let calls = listened(5.0, 0.0, 20);
+        assert_eq!(calls, [Call::Go(Way::Forward, 5), Call::Count(4), Call::Count(3), Call::Count(2), Call::Count(1), Call::Stop(Way::Forward), Call::Hold]);
+    }
+
+    #[test]
+    fn every_movement_is_stopped_before_the_next() {
+        for (ahead, right) in [(20.0, -6.0), (-3.0, 9.0), (14.0, 14.0), (0.4, -2.0)] {
+            for longest in [3, 5, 20] {
+                let calls = listened(ahead, right, longest);
+                let mut going = None;
+                for call in &calls {
+                    match call {
+                        Call::Go(way, n) => {
+                            assert!(going.is_none() || going == Some(*way), "{calls:?}");
+                            assert!(*n <= longest);
+                            going = Some(*way);
+                        }
+                        Call::Stop(way) => assert_eq!(going.take(), Some(*way), "{calls:?}"),
+                        Call::Count(_) => assert!(going.is_some()),
+                        Call::Hold => assert!(going.is_none()),
+                    }
+                }
+                assert_eq!(calls.last(), Some(&Call::Hold), "{ahead} {right} {longest}: {calls:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn numbers_only_go_down_and_one_who_does_nothing_is_told_again() {
+        let mut patter = Patter::default();
+        let gap = Gap { ahead: 8.0, ..Default::default() };
+        let calls: Vec<Call> = (0..120 * 14).filter_map(|_| patter.step(&gap, 1.0 / 120.0)).collect();
+        assert!(calls.len() >= 2 && calls.iter().all(|c| *c == Call::Go(Way::Forward, 10)), "{calls:?}");
+        let counted: Vec<u32> = listened(18.0, 0.0, 20).iter().filter_map(|c| if let Call::Count(n) | Call::Go(_, n) = c { Some(*n) } else { None }).collect();
+        assert!(counted.windows(2).all(|w| w[1] < w[0]), "{counted:?}");
+    }
+}

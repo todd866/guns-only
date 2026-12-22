@@ -34,7 +34,11 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   let forest = cut(m.forest, uneven, k);
   let level = 1.0 - between(0.06, 0.32, steep);
   let wet = half(m.water) - 0.45 * (1.0 - level) + (small.r - 0.5) * 0.16 * level * between(9.0, 2.0, wide);
-  let water = smoothstep(0.5 - kw, 0.5 + kw, wet);
+  var water = smoothstep(0.5 - kw, 0.5 + kw, wet);
+  let winter = half(land.look.w);
+  // Still water freezes. The tide keeps the inlet open.
+  let frozen = water * winter * (1.0 - half(smoothstep(0.35, 0.60, m.green)) * (1.0 - half(smoothstep(0.25, 0.50, m.bright))) * between(12.0, 4.0, height));
+  water -= frozen;
   let bare = cut(m.gravel, uneven * 0.6, k);
   let field = half(smoothstep(0.42, 0.58, farmed_share));
   let green = half(m.green);
@@ -183,8 +187,28 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   let snow = between(-70.0, 260.0, cold - steep * 230.0) * (1.0 - water);
   albedo = mix(albedo, half3(0.80, 0.83, 0.88), snow * (1.0 - forest * 0.75));
 
+  if (winter > 0.0) {
+    // The wind takes it off the ribs and lays it in the hollows, in long drifts that lie across the wind.
+    let along = vec2f(place.x * 0.80 + place.y * 0.60, place.y * 0.80 - place.x * 0.60);
+    var drift = half2(0.5);
+    var ripple = half4(0.5);
+    if (TIER >= 1) { drift = soft(along / vec2f(38.0, 130.0)); }
+    if (TIER >= 2) { ripple = rounds(along / vec2f(9.0, 31.0)); }
+    let lies = between(1.05, 0.50, steep + (f32(small.r) - 0.5) * 0.55 + (f32(patchy.r) - 0.5) * 0.45);
+    let deep = max(lies, frozen * smoothstep(half(0.30), half(0.52), drift.r * 0.6 + patchy.g * 0.4));
+    // Bare ice between the drifts on a lake: dark, and cracked white.
+    let crack = smoothstep(half(0.030), half(0.010), abs(small.g - 0.5)) * between(4.0, 0.8, wide);
+    albedo = mix(albedo, mix(half3(0.115, 0.165, 0.195), half3(0.50, 0.57, 0.62), crack * 0.7), frozen);
+    let white = half3(SNOW) * (0.90 + 0.12 * drift.g) * (0.97 + 0.06 * ripple.r);
+    // A wood keeps its dark: snow on the ground under it, and a dusting on the crowns.
+    let under = mix(half(0.62), half(0.30), between(250.0, 1400.0, away));
+    albedo = mix(albedo, white, winter * deep * mix(half(1.0), under, forest));
+    let near = between(900.0, 300.0, away) * deep * winter * (1.0 - forest);
+    bump = mix(bump, half2(0.0), deep * winter * 0.75);
+    bump += (half2(drift.r - 0.5, drift.g - 0.5) * 0.42 + slope(ripple) * 0.16 * between(0.6, 0.1, wide)) * near;
+  }
   bump += forest * (slope(crown) * 0.75 * between(8.0, 1.7, wide) + slope(group) * 0.55 * (1.0 - single) + slope(clumps) * 0.45);
-  let leafy = mix(half(0.55), half(0.40), forest) * (1.0 - rocky) * (1.0 - snow) * (1.0 - bare);
+  let leafy = mix(half(0.55), half(0.40), forest) * (1.0 - rocky) * (1.0 - snow) * (1.0 - bare) * (1.0 - winter * 0.8);
   // Silt from the glaciers: grey-brown in the inlet, turquoise in the lakes, and the deep sea clear.
   let silt = green * mix(half3(0.160, 0.160, 0.152), half3(0.085, 0.225, 0.250), smoothstep(half(0.10), half(0.75), bright));
   var depths = half3(0.012, 0.024, 0.026) + silt;

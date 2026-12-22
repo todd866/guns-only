@@ -81,6 +81,7 @@ const APART = 6.5;
   var c = mix(vec3f(0.150, 0.420, 0.620), vec3f(0.520, 0.690, 0.790), smoothstep(0.05, 0.75, up * 0.8 + (layer.r - 0.5) * 0.5));
   c = mix(c, vec3f(0.700, 0.760, 0.790), smoothstep(0.45, 0.95, n.y) * 0.7);
   c = mix(c, vec3f(0.185, 0.180, 0.175), smoothstep(0.55, 0.80, layer.g + in.dirty * 0.45) * mix(0.35, 0.85, in.dirty));
+  c = snowed(c, n.y, 0.9);
   let sun = open_sun_light(in.p) * past_hills(outlook(place), height) * jet_shadow(in.p);
   let facing = max(dot(n, frame.sun.xyz), 0.0);
   // Some of the light on the far side comes out on this one, blue.

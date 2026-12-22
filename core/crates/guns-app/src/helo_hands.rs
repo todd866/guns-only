@@ -6,6 +6,7 @@
 
 use crate::hands::{Look, Order, pressed, round_dead_zone, soften};
 use crate::helo::{Ask, HeloFlight, Job};
+use crate::scene::Push;
 use guns_core::math::smoothstep;
 use guns_core::{DT, Device, DeviceInput, button, key};
 use guns_flight::helo::jobs::Stage;
@@ -47,6 +48,45 @@ impl HeloHands {
             Device::Pad => self.pad(input, flight, dt),
             _ => self.keyboard(input, flight, dt),
         }
+    }
+
+    /// What the hands do and no more, for a scene that decides what it means. One thumb is enough: a slide on the
+    /// remote's pad or on glass is a stick whose middle is where the thumb came down, and lifting it lets go.
+    pub fn push(&mut self, input: &DeviceInput, dt: f64) -> (Push, Vec<Order>) {
+        let device = Device::from_u32(input.device);
+        let pair = |more: u32, less: u32| (input.keys & more != 0) as i32 as f64 - (input.keys & less != 0) as i32 as f64;
+        let climb = f64::from(input.triggers[1] - input.triggers[0]);
+        let (push, look, orders) = match device {
+            Device::Remote => {
+                let at = (input.touch[0] as f64, input.touch[1] as f64);
+                let from = if input.touching != 0 { Some(self.thumb.unwrap_or(at)) } else { None };
+                self.thumb = from;
+                let (x, y) = from.map_or((0.0, 0.0), |f| ((at.0 - f.0) / 0.7, (at.1 - f.1) / 0.7));
+                let (x, y) = round_dead_zone([x as f32, y as f32], 0.10);
+                let press = f64::from(u8::from(input.buttons & (button::CLICK | button::UP) != 0));
+                (Push { right: x, ahead: y, climb: press, turn: 0.0 }, (0.0, 0.0), vec![(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)])
+            }
+            Device::Touch => {
+                let (x, y) = round_dead_zone(input.left, 0.08);
+                (Push { right: x, ahead: y, climb, turn: 0.0 }, (0.0, 0.0), vec![(button::MENU | button::A, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)])
+            }
+            Device::Pad => {
+                let (x, y) = round_dead_zone(input.left, 0.14);
+                let (turn, up) = round_dead_zone(input.right, 0.18);
+                let bumper = (input.buttons & button::RB != 0) as i32 as f64 - (input.buttons & button::LB != 0) as i32 as f64;
+                (Push { right: x, ahead: y, climb, turn: bumper }, (turn, up), vec![(button::MENU, Order::Pause), (button::R3, Order::ChangeView), (button::OPTIONS, Order::Card)])
+            }
+            _ => {
+                let push = Push { right: pair(key::RIGHT, key::LEFT), ahead: pair(key::UP, key::DOWN), turn: pair(key::D, key::A), climb: pair(key::W, key::S) };
+                (push, (pair(key::L, key::J), pair(key::I, key::K)), vec![])
+            }
+        };
+        self.look.turn(look, dt);
+        let orders = match device {
+            Device::Keyboard | Device::None => pressed(input.keys_pressed, &[(key::ESCAPE, Order::Pause), (key::R, Order::Restart), (key::C, Order::ChangeView), (key::P, Order::Timing)]),
+            _ => pressed(input.pressed, &orders),
+        };
+        (push, orders)
     }
 
     fn pad(&mut self, input: &DeviceInput, flight: &HeloFlight, dt: f64) -> (Ask, Vec<Order>) {

@@ -149,6 +149,12 @@ fn dash(v: f32, long: f32, every: f32, soft: f32) -> f32 {
   }
   a *= in.fill;
 
+  if (land.look.w > 0.0) {
+    // Ploughed, and packed by whatever drives on it: bare in the wheel tracks, white between them and at the edges.
+    let driven = smoothstep(0.62, 0.30, grain.r * 0.5 + patchy.g * 0.5) * smoothstep(w, w * 0.55, ax);
+    let kept = select(0.94 - 0.50 * driven, 0.96, look == TRACK || look == GRASS_STRIP || look == GRAVEL_STRIP);
+    c = mix(c, SNOW * (0.80 + 0.14 * grain.g), land.look.w * kept);
+  }
   let n = normalize(vec3f(-in.climb.x, 1.0, -in.climb.y));
   let o = outlook(place);
   let height = in.p.y + frame.eye.y + fallen(in.p.xz);

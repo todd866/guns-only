@@ -17,6 +17,7 @@ struct Land {
   // Under a helicopter, relative to the eye: east, north, and how hard it blows, 0..1.
   rotor: vec4f,
   // x: metres in one step of a height. y: 1 on a northern map. z: blades of ice to a side of the square of them.
+  // w: how much of December it is, 0..1.
   look: vec4f,
   // The line under a jet that has just gone over very low, newest first: east and north from the eye,
   // seconds since, and strength.
@@ -52,6 +53,15 @@ fn undone(c: vec2f) -> vec2f {
 fn toward(c: f32, g: f32) -> f32 {
   let k = 1.0 + g * g - 2.0 * g * c;
   return (1.0 - g * g) / (4.0 * k * sqrt(k));
+}
+
+// Bluer than snow measures, as the eye sees it in the shade of a hill.
+const SNOW = vec3f(0.70, 0.80, 0.95);
+
+// Snow on something that is not the ground: most on what faces up. `kept` is how much of it stays there.
+fn snowed(albedo: vec3f, up: f32, kept: f32) -> vec3f {
+  if (land.look.w <= 0.0) { return albedo; }
+  return mix(albedo, SNOW * 0.92, land.look.w * kept * smoothstep(0.15, 0.75, up));
 }
 
 // Morning mist lying on the valley floors, between the eye and a lit surface.
