@@ -80,6 +80,13 @@ pub struct Learn<'a> {
     pub time: f64,
 }
 
+impl Learn<'_> {
+    /// Something stands above the words: the way out, or what the compass is.
+    pub fn above(&self) -> bool {
+        self.way_out || self.teacher.lit(Item::Compass).is_some()
+    }
+}
+
 impl Shown<'_> {
     pub fn sees(&self, item: Item) -> bool {
         self.learn.teacher.shows(item)
@@ -105,10 +112,11 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     match (s.menu.page, &s.mission) {
         (Page::Viewing, Some(m)) => page::viewing(&mut o, m, display),
-        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, display, s.device),
+        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, display, s.device, s.glass.as_ref()),
         _ => {}
     }
-    if matches!(s.menu.page, Page::Flying | Page::Paused) {
+    // A menu for fingers needs the whole of a phone.
+    if s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none() {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         // With one thing to look at, nothing else is on the glass.
@@ -141,7 +149,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         // Messages from the air wait until the menu is out of the way.
     } else if s.frame.gcas.flying && s.crashed.is_none() {
         note(&mut o, s, "TERRAIN", 330.0, AMBER);
-    } else if let Some(words) = s.note {
+    } else if let Some(words) = s.note.filter(|_| s.learn.caption.line.is_none()) {
         note(&mut o, s, words, 300.0, WHITE);
     } else if let Some((words, ink)) =
         advice(s).filter(|_| s.mission.is_none() && s.learn.landing.is_none() && s.settings.help && s.crashed.is_none())
@@ -195,7 +203,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         },
     }
     if s.menu.page == Page::Flying && s.crashed.is_none() && s.card.is_none() {
-        let hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.way_out);
+        let hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.above());
         caption::draw(&mut o, &s.learn.caption, &hold, s.view == View::Chase);
         if s.learn.way_out {
             note(&mut o, s, caption::way_out(s.device), 150.0, WHITE);
@@ -420,7 +428,10 @@ fn simple_attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
     let wide = o.width;
     let jet = &s.frame.player;
     let along = jet.vel.unit_or(jet.att.forward());
-    let inside = |p: &[f32; 2]| (40.0..wide - 40.0).contains(&p[0]) && (40.0..HEIGHT - 40.0).contains(&p[1]);
+    // The whole marker clear of the edges, and of the notch.
+    let edge = 40.0 * glass::marks(s.glass.as_ref());
+    let [left, top, right, foot] = s.glass.as_ref().map_or([0.0, 0.0, wide, HEIGHT], |g| g.clear(wide));
+    let inside = |p: &[f32; 2]| (left + edge..right - edge).contains(&p[0]) && (top + edge..foot - edge).contains(&p[1]);
     let toward = |dir: V3| shows_at(s, wide, s.camera.eye + dir * 5_000.0).filter(inside);
     let level = |across: f64| toward(V3::from_heading(along.heading() + deg(across), 0.0));
     for side in [1.0, -1.0] {

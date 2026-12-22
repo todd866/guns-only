@@ -12,6 +12,14 @@ struct Corner {
   return Corner(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
 }
 
+// A photograph is never taller than it is wide: of a tall picture the middle is kept. See `kept`.
+@fragment fn fs_middle(in: Corner) -> @location(0) vec4f {
+  let size = vec2f(textureDimensions(picture));
+  let share = select(1.0, floor(size.x / 1.5 + 0.5) / size.y, size.x < size.y);
+  let uv = vec2f(in.uv.x, 0.5 + (in.uv.y - 0.5) * share);
+  return vec4f(textureSampleLevel(picture, smooth_clamp, uv, 0.0).rgb, 1.0);
+}
+
 @fragment fn fs(in: Corner) -> @location(0) vec4f {
   return vec4f(textureSampleLevel(picture, smooth_clamp, in.uv, 0.0).rgb, 1.0);
 }

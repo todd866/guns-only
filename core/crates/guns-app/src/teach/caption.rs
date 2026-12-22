@@ -52,7 +52,7 @@ impl<'a> Hold<'a> {
                 comfort,
                 scale: large,
                 time,
-                top: 196.0,
+                top: if under { 240.0 } else { 196.0 },
                 foot: if wide > NARROW { HEIGHT - 52.0 } else { HEIGHT - 230.0 },
             },
         }

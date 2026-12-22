@@ -1,0 +1,223 @@
+// A stranger's first visit, from the first second to a photograph of their own. Part of test.mjs.
+//
+// The game says what somebody who does as they are told would do (`Game.wish`), and this does it with real keys
+// or real fingers. So it shows that everything joins up. It cannot show that a person would understand it.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { IPHONE, touching, lines } from "./test-phone.mjs";
+
+const AIR = 1, MENU = 2, PICTURE = 3;
+const FLYING = 0, PRINT = 2;
+const INITIAL = 6;
+// The menu, and the page of everything there is to fly.
+const CHOICES = 10, ELSE = 2, FLIGHTS = 6, ABOUT = 1, LAND = 3;
+const SAVED = "guns-only-flight";
+
+/** The visits: a computer, and a phone held both ways. */
+const VISITS = {
+  desk: { size: { width: 640, height: 360 }, photograph: [640, 360] },
+  upright: { size: { width: 390, height: 844 }, insets: { left: 0, right: 0, top: 47, bottom: 34 }, photograph: [390, 260] },
+  lying: { size: { width: 844, height: 390 }, insets: { left: 47, right: 47, top: 0, bottom: 21 }, photograph: [844, 390] },
+};
+
+export async function visitForTheFirstTime(browser, address, out, watch, kind) {
+  const { size, insets, photograph } = VISITS[kind], phone = !!insets;
+  const context = await browser.newContext({ viewport: size, acceptDownloads: true, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
+  const page = await context.newPage();
+  const { heard, well } = watch(page);
+  const hands = phone ? await fingers(context, page, size, insets) : keys(page);
+  const picture = name => page.screenshot({ path: join(out, `journey-${kind}-${name}.png`), timeout: 900_000 });
+  const hurry = tenths => page.evaluate(n => window.game.hurry(n), tenths);
+  const nextPicture = () => page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
+  const look = () => page.evaluate(() => {
+    const [right, up, power, round, wheels, part, stage, pass, album] = window.game.wish();
+    const [, , , , where, leg] = window.game.state();
+    return { right, up, power, round, wheels, part, stage, pass, album, where, leg, said: window.game.said() };
+  });
+  /** Do as the game says until something is so. `each` new line said is given to `hear`. */
+  const follow = async (what, is, seconds, hear = async () => {}) => {
+    let last = "", s;
+    for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+      s = await look();
+      if (is(s)) {
+        await hands.rest();
+        return s;
+      }
+      well();
+      if (s.said && s.said !== last) await hear(last = s.said);
+      await hands.does(s.where === AIR ? s : { right: 0, up: 0, power: 0, round: 0 });
+      await nextPicture();
+    }
+    assert.fail(`${what}: ${JSON.stringify(s)}`);
+  };
+  const until = async (what, is, seconds = 300) => {
+    let s;
+    for (const end = Date.now() + seconds * 1000; Date.now() < end; await nextPicture()) {
+      s = await look();
+      if (is(s)) return s;
+      well();
+    }
+    assert.fail(`${what}: ${JSON.stringify(s)}`);
+  };
+
+  // The land comes when the first flight is over, as it would for somebody a long way from the server.
+  let bringLand;
+  const wanted = new Promise(go => { bringLand = go; });
+  await page.route("**/data/world-*", async route => { await wanted; await route.continue(); });
+
+  await page.goto(`${address}/`);
+  await heard("page: flying", 400);
+  const first = await until("it opens in the first flight", s => s.part === 1 && s.where === AIR);
+  assert.equal(first.album, 0);
+  await hurry(3);
+  let said = 0;
+  await follow("the first flight", s => s.part !== 1, 2400, async words => {
+    console.log(`${kind}: "${words}"`);
+    if ([2, 5, 9].includes(++said)) await picture(`1-lesson-${said}`);
+  });
+  assert(said > 5, `${said} lines in the first flight`);
+  await hurry(0);
+  await nextPicture();
+  await picture("2-afterwards");
+  bringLand();
+  await heard("the land has arrived", 900);
+
+  // The photographer, with nothing pressed in between.
+  await until("on to the photographs", s => s.part === 2 && s.where === AIR);
+  await nextPicture();
+  await picture("3-mission");
+  await hurry(1);
+  await follow("the first pass", s => s.stage > FLYING, 2400);
+  await picture("4-film");
+  await hurry(3);
+  await until("a photograph", s => s.stage === PRINT && s.where === PICTURE);
+  await hurry(0);
+  await page.waitForTimeout(2000);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 900_000 }), hands.button(2)]);
+  const name = download.suggestedFilename(), kept = join(out, `journey-${kind}-photograph.png`);
+  assert.match(name, /^guns-only-[\d-]+T[\d-]+\.png$/);
+  await download.saveAs(kept);
+  await picture("5-photograph");
+  await isAPhotograph(page, await readFile(kept), photograph, kind);
+  well();
+
+  // One menu leads to everything else.
+  const go = async (which, name) => {
+    await (which === ABOUT ? hands.leave() : hands.menu());
+    await until("the menu", s => s.where === MENU);
+    await hands.choose(ELSE, CHOICES);
+    await nextPicture();
+    if (which === ABOUT) await picture("6-everything");
+    await hands.choose(which, FLIGHTS);
+    return until(name, s => s.where === AIR && s.part === 0);
+  };
+  const about = await go(ABOUT, "flying about");
+  assert.equal(about.leg, 0);
+  await nextPicture();
+  await picture("7-about");
+  const landing = await go(LAND, "learning to land");
+  assert.equal(landing.leg, INITIAL);
+  await nextPicture();
+  await picture("8-landing");
+  well();
+
+  // Next time nobody is taught to fly again, and the photograph is in the album.
+  const remembered = await page.evaluate(key => localStorage.getItem(key), SAVED);
+  assert.match(remembered, /^begun yes/m);
+  await page.close();
+  const again = await context.newPage();
+  const next = watch(again);
+  await again.goto(`${address}/`);
+  await next.heard("page: flying", 400);
+  const [part, , , album] = await again.evaluate(() => [...window.game.wish()].slice(5));
+  assert(part !== 1 && album === 1, `the second visit: ${part} ${album}`);
+  next.well();
+  await context.close();
+}
+
+/** Somebody who flies already is one press away from flying. */
+export async function visitByAPilot(browser, address, out, watch) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  const { heard, well } = watch(page);
+  await page.goto(`${address}/`);
+  await heard("page: flying", 400);
+  await page.screenshot({ path: join(out, "journey-pilot-1.png"), timeout: 180_000 });
+  await page.keyboard.press("KeyP");
+  await page.waitForFunction(() => window.game.wish()[5] !== 1, null, { timeout: 60_000 });
+  well();
+  await page.close();
+}
+
+/** It is a PNG file of the right size, a browser can open it, and there is something on it. */
+async function isAPhotograph(page, file, size, kind) {
+  assert.equal(file.subarray(1, 4).toString(), "PNG");
+  const seen = await page.evaluate(async bytes => {
+    const drawn = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], { type: "image/png" }));
+    const paper = new OffscreenCanvas(drawn.width, drawn.height).getContext("2d");
+    paper.drawImage(drawn, 0, 0);
+    const { data } = paper.getImageData(0, 0, drawn.width, drawn.height);
+    const greens = data.filter((_, i) => i % 4 === 1), mean = greens.reduce((sum, v) => sum + v, 0) / greens.length;
+    return { size: [drawn.width, drawn.height], mean, spread: Math.sqrt(greens.reduce((sum, v) => sum + (v - mean) ** 2, 0) / greens.length) };
+  }, file.toString("base64"));
+  console.log(`${kind}: saved ${file.length} bytes, ${JSON.stringify(seen)}`);
+  assert.deepEqual(seen.size, size);
+  assert(seen.mean > 20 && seen.mean < 235 && seen.spread > 8, "there is something to see on it");
+}
+
+function keys(page) {
+  const down = new Set();
+  const press = async key => { await page.keyboard.press(key); await page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go)))); };
+  const hold = async wanted => {
+    for (const key of [...down]) if (!wanted.has(key)) { down.delete(key); await page.keyboard.up(key); }
+    for (const key of wanted) if (!down.has(key)) { down.add(key); await page.keyboard.down(key); }
+  };
+  return {
+    does: ({ right, up, power, round }) => hold(new Set([
+      right > 0.3 && "ArrowRight", right < -0.3 && "ArrowLeft", up > 0.3 && "ArrowDown", up < -0.3 && "ArrowUp",
+      power > 0.3 && "KeyW", power < -0.3 && "KeyS", round && "KeyL"].filter(Boolean))),
+    rest: () => hold(new Set()),
+    menu: () => press("Escape"),
+    leave: () => press("Escape"),
+    choose: async which => { for (let i = 0; i < which; i++) await press("ArrowDown"); await press("Enter"); },
+    button: async which => { for (let i = 0; i < which; i++) await press("ArrowRight"); await press("Enter"); },
+  };
+}
+
+async function fingers(context, page, size, insets) {
+  const glass = await context.newCDPSession(page);
+  await glass.send("Emulation.setSafeAreaInsetsOverride", { insets });
+  const { touch, tap } = touching(glass);
+  const [x, y] = [size.width * 0.5, size.height * 0.62];
+  let down = 0;
+  /** One of the four buttons under a photograph, laid out as page.rs does. */
+  const button = which => {
+    const [left, right] = [insets.left + 12, size.width - insets.right - 12];
+    const across = Math.min((right - left - 24) / 4, 150), start = (left + right - across * 4 - 24) / 2;
+    return tap(start + which * (across + 8) + across / 2, size.height - insets.bottom - 12 - 23);
+  };
+  const lift = async () => { if (down) await touch("touchEnd", []); down = 0; };
+  return {
+    does: async ({ right, up, power, round }) => {
+      if (power) {
+        await lift();
+        const button = await page.getByRole("button", { name: power > 0 ? "Faster" : "Slower" }).boundingBox({ timeout: 5000 }).catch(() => null);
+        if (button) await tap(button.x + button.width / 2, button.y + button.height / 2);
+      }
+      const at = [[x, y]], to = [[x + 72 * right, y - 72 * up]];
+      if (round) { at.push([x - 90, y - 60]); to.push([x - 90 + 60 * round, y - 60]); }
+      if (!right && !up && !round) return lift();
+      if (down !== at.length) {
+        await lift();
+        await touch("touchStart", at);
+        down = at.length;
+      }
+      await touch("touchMove", to);
+    },
+    rest: lift,
+    menu: () => tap(x, y),
+    leave: () => button(3),
+    choose: (which, count) => tap(...lines(which, count, size, insets)),
+    button,
+  };
+}

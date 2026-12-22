@@ -1,6 +1,6 @@
 // Opens the built page in a real browser and watches it fly.
 //
-//   node test.mjs SITE OUT_FOLDER [desk|phone] [MAP...]
+//   node test.mjs SITE OUT_FOLDER [demo|phone|pilot|desk|upright|lying|maps] [MAP...]
 //
 // SITE is what build.sh made, and each MAP a name from main.js; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
 // real graphics card. Sound is measured and never played.
@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
+import { visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
 import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
 const [site, out] = process.argv.slice(2, 4).map(p => resolve(p));
@@ -97,11 +98,12 @@ try {
   assert(!sound.broke && sound.cruise > 0.01 && sound.cruise < 0.3 && sound.paused === 0 && sound.clips === 12, "the synthesiser in the browser");
   await without.close();
 
-  if (only !== "desk") await flyWithAThumb(browser, address, out, watch);
-  if (only !== "phone") {
-    await flyTheDemo();
-    for (const map of maps) await flyOver(map);
-  }
+  const wanted = part => !only || only === part;
+  if (wanted("pilot")) await visitByAPilot(browser, address, out, watch);
+  for (const kind of ["desk", "upright", "lying"]) if (wanted(kind)) await visitForTheFirstTime(browser, address, out, watch, kind);
+  if (wanted("phone")) await flyWithAThumb(browser, address, out, watch);
+  if (wanted("demo")) await flyTheDemo();
+  if (wanted("maps")) for (const map of maps) await flyOver(map);
 } finally {
   await browser.close();
   server.close();
@@ -132,7 +134,7 @@ async function flyTheDemo() {
   await page.goto(`${address}/?demo`);
   await heard("page: flying", 240);
   await page.waitForTimeout(3000);
-  await page.screenshot({ path: join(out, "1-first.png") });
+  await page.screenshot({ path: join(out, "1-first.png"), timeout: 180_000 });
   await heard("the land has arrived", 600);
   await heard("everything is here", 600);
   const all = sent;
@@ -144,7 +146,7 @@ async function flyTheDemo() {
   const level = await loudness(page);
   console.log(`page: sound is ${level}`);
   assert(level[0] === "running" && level[1] > 0.002, "the flight is heard");
-  await page.screenshot({ path: join(out, "2-later.png") });
+  await page.screenshot({ path: join(out, "2-later.png"), timeout: 180_000 });
   well();
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all`);
 }

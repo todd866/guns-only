@@ -42,18 +42,29 @@ function fit() {
   return { width, height };
 }
 
-/** Puts a photograph with the player's other downloads. */
-function keep(png) {
+/** Puts a photograph with the player's other downloads. A phone is asked first where it should go, because
+ *  there people look for photographs among their photographs. */
+async function keep(png, touched) {
+  const name = `guns-only-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.png`;
+  const file = new File([png], name, { type: "image/png" });
+  if (touched && navigator.canShare?.({ files: [file] })) {
+    try {
+      return await navigator.share({ files: [file] });
+    } catch (error) {
+      // They thought better of it. Anything else, such as a tap too long ago, leaves the downloads.
+      if (error.name === "AbortError") return;
+    }
+  }
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([png], { type: "image/png" }));
-  link.download = `guns-only-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.png`;
+  link.href = URL.createObjectURL(file);
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
 /** Load some files by name, with the bar if there is one to show. */
-async function load(names, came) {
-  const files = await Promise.all(names.map(name => fetchFile(base, FILES[name], came)));
+async function load(names, came, soon) {
+  const files = await Promise.all(names.map(name => fetchFile(base, FILES[name], came, soon)));
   return Object.fromEntries(names.map((name, i) => [name, files[i]]));
 }
 
@@ -104,7 +115,8 @@ async function bringTheRest(game, module, first, room) {
   };
   const none = () => new Uint8Array(0);
   // They go to the graphics card as they come, so that the whole of it is never here at once.
-  onPiece((which, bytes) => game.landPart(which, bytes));
+  const landPart = (which, bytes) => game.landPart(which, bytes);
+  onPiece(landPart);
   const scenery = load(["scenery"]);
   const settled = async () => { while (game.arriving()) await nextPicture(); };
   // First a draft: all of it blurred, but true near the start, so that one can fly low within seconds.
@@ -134,14 +146,20 @@ async function bringTheRest(game, module, first, room) {
   }
   if (room.deaths) console.log(`[guns] page: the last visit ran out of memory, so this one does without ${room.deaths > 1 ? "the land" : "the detail"}`);
   room.begin();
+  // A worker's memory never shrinks, so on a phone none of them does two large things.
+  const afresh = () => {
+    end();
+    ({ ask, end, onPiece } = helper(module));
+    onPiece(landPart);
+  };
   if (room.deaths < 2) {
     // No draft: for a moment there would be two lands.
+    afresh();
     await land();
-    // The worker's memory never shrinks, and the land took hundreds of megabytes of it.
     end();
     await settled();
     if (room.deaths < 1) {
-      ({ ask, end } = helper(module));
+      afresh();
       await jet();
       await cockpit();
     }
@@ -185,7 +203,7 @@ async function main() {
 
   if (room?.deaths) game.outside();
   const controls = new Controls(window, canvas, document.getElementById("slower"), document.getElementById("faster"));
-  const sound = new Sound(name => load([name]).then(f => f[name]));
+  const sound = new Sound(name => load([name], undefined, true).then(f => f[name]));
   canvas.focus();
   const rest = () => { controls.release(); game.pause(); sound.rest(game.heard()); };
   const lamp = new Lamp();
@@ -259,7 +277,7 @@ async function main() {
     const settings = game.unsaved();
     if (settings) remembered.write(settings);
     const photograph = game.picture();
-    if (photograph) keep(photograph);
+    if (photograph) keep(photograph, controls.touched);
     const elsewhere = Object.keys(MAPS).find(name => MAPS[name] === game.elsewhere());
     if (elsewhere) {
       here.set("map", elsewhere);

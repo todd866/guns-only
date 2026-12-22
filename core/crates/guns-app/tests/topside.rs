@@ -2,8 +2,8 @@
 
 use guns_app::mission::Stage;
 use guns_app::scripted::{Player, Skill, fly};
-use guns_app::{App, Page};
-use guns_core::{Device, DeviceInput, key};
+use guns_app::{App, Glass, Page};
+use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::{Ground, Pack};
 use std::sync::{Arc, OnceLock};
 
@@ -22,10 +22,13 @@ fn ground() -> Arc<Ground> {
 
 #[test]
 fn every_kind_of_player_finishes_on_every_device_and_better_ones_do_better() {
-    for device in [Device::Keyboard, Device::Pad, Device::Remote] {
+    for device in [Device::Keyboard, Device::Pad, Device::Remote, Device::Touch] {
         let mut scores = Vec::new();
         for skill in Skill::ALL {
             let mut app = App::new(Box::new(ground()), SEEN, false);
+            if device == Device::Touch {
+                hold(&mut app, PHONES[1]);
+            }
             let mut lowest = f64::MAX;
             let mut caught = 0;
             let done = fly(&mut app, &mut Player::new(device, skill), 6.0, |a| {
@@ -42,6 +45,21 @@ fn every_kind_of_player_finishes_on_every_device_and_better_ones_do_better() {
         }
         assert!(scores.windows(2).all(|w| w[1] >= w[0] - 4.0), "{device:?} {scores:?}");
     }
+}
+
+/// Across and down in points, and what the notch and the home bar take: left, top, right, bottom.
+type Phone = (f32, f32, [f32; 4]);
+const PHONES: [Phone; 5] = [
+    (390.0, 844.0, [0.0, 47.0, 0.0, 34.0]),
+    (844.0, 390.0, [47.0, 0.0, 47.0, 21.0]),
+    (375.0, 667.0, [0.0; 4]),
+    (667.0, 375.0, [0.0; 4]),
+    (320.0, 568.0, [0.0, 20.0, 0.0, 0.0]),
+];
+
+fn hold(app: &mut App, (wide, tall, edges): Phone) {
+    app.set_shape((wide as u32, tall as u32));
+    app.set_glass(Some(Glass { tall, edges }));
 }
 
 /// Somebody at the keyboard.
@@ -145,6 +163,34 @@ fn the_same_hands_give_the_same_photographs() {
     assert_eq!(once(), once());
 }
 
+/// She keeps only the fair ones. Anybody else may keep what they like.
+#[test]
+fn a_photograph_that_was_saved_is_in_the_album_however_bad() {
+    let mut app = App::new(Box::new(ground()), SEEN, false);
+    app.offer_saving();
+    let mut time = 1.0;
+    let mut step = |app: &mut App, keys: u32, touched: u32| {
+        time += 1.0 / 60.0;
+        app.advance(time, &DeviceInput { device: Device::Keyboard as u32, keys: keys | touched, keys_pressed: keys, ..Default::default() });
+    };
+    // Straight past her, high up.
+    for i in 0..60 * 120 {
+        step(&mut app, 0, if i < 240 { key::DOWN } else { 0 });
+        if app.run().unwrap().stage == Stage::Print {
+            break;
+        }
+    }
+    assert_eq!(app.run().unwrap().stage, Stage::Print);
+    assert!(app.run().unwrap().photographs().and_then(|p| p.photo(Stage::Print)).unwrap().score < 40.0 && app.career.album.is_empty());
+    (0..60).for_each(|_| step(&mut app, 0, 0));
+    for k in [key::RIGHT, key::RIGHT, key::ENTER] {
+        step(&mut app, k, 0);
+        step(&mut app, 0, 0);
+    }
+    assert!(app.take_save());
+    assert_eq!(App::new(Box::new(ground()), app.unsaved().unwrap().as_bytes(), false).career.album.len(), 1);
+}
+
 /// Every word and number of every page stays inside every window.
 #[test]
 fn every_page_fits_every_window() {
@@ -170,5 +216,52 @@ fn every_page_fits_every_window() {
             app.advance(1_000.0 + f64::from(i) / 60.0, &DeviceInput { device: device as u32, pads: 1, ..Default::default() });
             check(&app);
         });
+    }
+}
+
+/// And on a phone clear of the notch as well, whichever way it is held, all the way to the medals and the album.
+#[test]
+fn every_page_fits_every_phone() {
+    for phone in PHONES {
+        let (wide, tall, edges) = phone;
+        let mut app = App::new(Box::new(ground()), SEEN, false);
+        app.offer_saving();
+        hold(&mut app, phone);
+        let size = (3 * wide as u32, 3 * tall as u32);
+        let check = |app: &App| {
+            let b = app.overlay(size).bounds().map(|v| v / 3.0);
+            let run = app.run().unwrap();
+            // Darkness and the frame of a film cover the whole picture.
+            let inside = if run.stage == Stage::Film { [0.0; 4] } else { edges };
+            let fits = b[0] >= inside[0] - 0.5 && b[1] >= inside[1] - 0.5 && b[2] <= wide - inside[2] + 0.5 && b[3] <= tall - inside[3] + 0.5;
+            assert!(fits, "{wide}x{tall} {:?} {:?} {:?} {b:?}", app.page(), run.stage, run.speech.showing());
+        };
+        let mut count = 0;
+        assert!(fly(&mut app, &mut Player::new(Device::Touch, Skill::Regular), 6.0, |app| {
+            count += 1;
+            if count % 23 == 0 {
+                check(app);
+            }
+        }));
+        let mut time = 1_000.0;
+        let mut press = |app: &mut App, touch: Option<[f32; 2]>| {
+            for i in 0..60 {
+                time += 1.0 / 60.0;
+                let tap = if touch.is_some() && i == 0 { button::A } else { 0 };
+                app.advance(time, &DeviceInput { device: Device::Touch as u32, touch: touch.unwrap_or_default(), buttons: tap, pressed: tap, ..Default::default() });
+                check(app);
+            }
+        };
+        press(&mut app, None);
+        // Between the buttons is nothing, and the last of them is the album.
+        press(&mut app, Some([0.0, 0.9]));
+        assert_eq!(app.page(), Page::Viewing);
+        let last = app.pressed_at(3).unwrap();
+        press(&mut app, Some(last));
+        assert_eq!(app.page(), Page::Album);
+        press(&mut app, Some([0.8, 0.0]));
+        assert_eq!(app.page(), Page::Album);
+        press(&mut app, Some([0.0, 0.0]));
+        assert_eq!(app.page(), Page::Viewing);
     }
 }

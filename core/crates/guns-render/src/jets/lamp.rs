@@ -45,7 +45,7 @@ const MIRRORS: [(V3, f64); 7] = [
 pub fn lamps(jet: &JetFrame, craft: &Aircraft, world: &Affine, sun: V3, time: f64) -> [LampUniforms; LAMPS_EACH] {
     // Two quick flashes every second and a third, each jet in its own time.
     let beat = (time + jet.id.0 as f64 * 0.41).rem_euclid(1.33);
-    let flashing = beat < 0.06 || (0.18..0.24).contains(&beat);
+    let flashing = beat < 0.10 || (0.22..0.32).contains(&beat);
     let flash = if flashing { 7.0 } else { 0.5 };
     let [red, green, white] = LAMPS.map(|lamp| {
         let at = craft.levels[0].model.locator(lamp.locator);
@@ -80,9 +80,10 @@ fn lit(p: V3, color: [f64; 3], radius: f64) -> LampUniforms {
     LampUniforms { at: [p.x as f32, p.y as f32, p.z as f32, radius as f32], color: [r, g, b, 0.0] }
 }
 
-/// Radius a strong light seems to have from here, metres.
+/// Radius a strong light seems to have from here, metres: the eye makes a disc of it, about a twentieth of a
+/// degree across, until haze has the better of it some miles off.
 fn carries(p: V3) -> f64 {
-    (p.length() * 0.000_3).clamp(0.03, 0.9)
+    (p.length() * 0.000_8).clamp(0.03, 2.4)
 }
 
 /// How brightly some part of the jet throws the sun at the eye. The sun is half a degree wide and no wing is

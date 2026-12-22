@@ -1,6 +1,6 @@
 //! One mission going on: what every kind has in common, and which rules it goes by.
 
-use crate::career::Career;
+use crate::career::{Career, Kept};
 use crate::flight::{Flight, Intent};
 use crate::land::Land;
 use crate::mission::camera_work::Snap;
@@ -292,6 +292,12 @@ impl Run {
     pub fn caption(&mut self, career: &mut Career) {
         if let Rules::Photographs(p) = &mut self.rules {
             p.caption(&mut self.base, career);
+        }
+    }
+    /// Somebody wants this one, whatever she thought of it.
+    pub fn treasure(&self, career: &mut Career) {
+        if let (Some(photo), Some(snap)) = (self.photographs().and_then(|p| p.photo(self.base.stage)), self.snap()) {
+            career.keep(Kept { mission: self.base.mission.id.into(), score: photo.score, mark: career.words.mark_of(photo.caption), snap });
         }
     }
     /// Look at another picture of the same burst.
