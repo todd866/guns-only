@@ -148,3 +148,31 @@ fn every_page_fits_every_window() {
         });
     }
 }
+
+/// He comes out of his turn with them, and not beside an empty sky.
+#[test]
+fn the_player_is_in_the_middle_of_it() {
+    for (device, skill) in [(Device::Keyboard, Skill::First), (Device::Remote, Skill::First), (Device::Pad, Skill::Expert)] {
+        let mut app = app();
+        let mut looked = Vec::new();
+        fly(&mut app, &mut Player::new(device, skill), 5.0, |a| {
+            let left = a.run().unwrap().push().unwrap().left();
+            for (i, at) in [-3.0, -5.0, -8.0].into_iter().enumerate() {
+                if left > at || looked.len() != i {
+                    continue;
+                }
+                let me = &a.frame().player;
+                let ahead = V3::from_heading(deg(350.0), 0.0);
+                let mut seen = 0;
+                for o in a.frame().others.iter() {
+                    let to = o.pos - me.pos;
+                    let (right, up, on) = (to.dot(V3::UP.cross(ahead)), to.y, to.dot(ahead));
+                    seen += u32::from(on > 40.0 && on < 2_500.0 && right.abs() < on * 1.0 && up > -0.42 * on && up < 0.72 * on);
+                }
+                println!("{device:?} {skill:?} {at}: {seen} in the picture within 2,500 m");
+                looked.push(seen);
+            }
+        });
+        assert!(looked.len() == 3 && looked.iter().all(|n| *n >= 30), "{looked:?}");
+    }
+}

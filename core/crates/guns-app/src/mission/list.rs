@@ -232,7 +232,7 @@ pub const MISSIONS: [Mission; 2] = [Mission {
         height: 6_100.0,
         way_in: 270.0,
         heading: 350.0,
-        among: [-1_250.0, -490.0],
+        among: [-200.0, 420.0],
         others: &EVERYONE,
     }),
     // Doing as one is told is about 85, and silver. Gold is for having seen it coming.

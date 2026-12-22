@@ -282,7 +282,10 @@ impl Push {
         } else if self.nearest.1 < 900.0 {
             self.nearest.0 - self.meeting.wait
         } else {
-            self.arrival(pos, vel) - self.left()
+            // Close to it he may no longer be able to turn onto it, and pass a little to one side. That will do.
+            let aside = wrap_pi(to.heading() - vel.heading()).abs();
+            let there = if aside < deg(40.0) && to.length() < 5_000.0 { to.length() / vel.flat().length().max(50.0) } else { self.arrival(pos, vel) };
+            there - self.left()
         }
     }
 
