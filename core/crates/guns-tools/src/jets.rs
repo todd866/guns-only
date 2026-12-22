@@ -93,9 +93,8 @@ pub fn run(args: &[String]) {
         }
         "heavies" => {
             stage.load_heavies();
-            for shot in [heavies(0)] {
-                stage.trails(shot.frame.others.iter().flat_map(|j| (0..60).map(|i| guns_render::TrailPoint { at: j.pos - j.vel * (f64::from(i) * 0.8) - j.vel * 0.12, age: i as f32 * 0.8, thick: if i < 59 { 1.0 } else { 0.0 } })).collect());
-            }
+            let shot = heavies(0);
+            stage.trails(shot.frame.others.iter().flat_map(|j| (0..60).map(|i| guns_render::TrailPoint { at: j.pos - j.vel * (f64::from(i) * 0.8) - j.vel * 0.12, age: i as f32 * 0.8, thick: if i < 59 { 1.0 } else { 0.0 } })).collect());
             let frames = [0, 1].map(|view| heavies(view).draw(&mut stage));
             Picture::grid(&frames, 1).save(out);
         }

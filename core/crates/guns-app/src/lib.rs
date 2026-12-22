@@ -44,5 +44,5 @@ pub use guns_audio;
 pub use assets::{Assets, FILES, load_heavies, RUNWAY_LAMPS};
 pub use glass::{Buttons, Glass};
 pub use land::{Floor, Land, Plain};
-pub use menu::Page;
+pub use menu::{Go, Page};
 pub use screen::{Outcome, Screen, develop_one, png};

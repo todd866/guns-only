@@ -1,5 +1,6 @@
 //! What the display shows on the ground: the line to follow, who is ahead, and one thing to do next.
 
+use crate::camera::View;
 use crate::hud::{AMBER, GREEN, Shown, shows_at};
 use crate::taxi::ROOM;
 use guns_core::Device;
@@ -17,7 +18,9 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
         return;
     }
     let wide = o.width;
-    let on_screen = |p: V3| shows_at(s, wide, p).filter(|p| p[0] > 0.0 && p[0] < wide && p[1] > 0.0 && p[1] < HEIGHT);
+    // From the cockpit the nearest of it is hidden by the panel.
+    let lowest = if s.view == View::Cockpit { 0.74 * HEIGHT } else { HEIGHT };
+    let on_screen = |p: V3| shows_at(s, wide, p).filter(|p| p[0] > 0.0 && p[0] < wide && p[1] > 0.0 && p[1] < lowest);
     // Arrow heads on the tarmac, smaller further on, as the line itself is.
     for pair in t.line.windows(2) {
         let way = (pair[1] - pair[0]).unit_or(V3::ZERO);
@@ -33,7 +36,7 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
         let near = gap < ROOM + 8.0;
         // From nose to tail, which is what anybody would call the distance.
         let feet = (to_ft((gap - 19.0).max(0.0)) / 10.0).round() * 10.0;
-        o.text(&format!("{feet:.0} FT TO HIM"), [wide * 0.5, HEIGHT - 60.0], Align::Middle, 20.0, if near { AMBER } else { ink });
+        o.text(&format!("{feet:.0} FT TO HIM"), [wide * 0.5, 292.0], Align::Middle, 20.0, if near { AMBER } else { ink });
     }
 }
 

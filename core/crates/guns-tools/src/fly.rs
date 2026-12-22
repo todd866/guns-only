@@ -200,7 +200,7 @@ pub fn ramp(args: &[String]) {
     let (mut stage, mut app, size, folder) = begin(args, false);
     app.start(Begin::Ramp);
     let (mut time, mut taken) = (0.0, Vec::new());
-    for i in 0..260 * 60 {
+    for i in 0..340 * 60 {
         let f = app.frame();
         let (step, t) = (f.start.step, f.taxi);
         let click = matches!(step, StartStep::Cold | StartStep::Clear | StartStep::Dark) && i % 90 == 89;

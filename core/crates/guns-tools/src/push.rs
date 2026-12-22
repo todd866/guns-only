@@ -7,14 +7,85 @@ use crate::offscreen::Stage;
 use guns_app::scripted::{Player, Skill};
 use guns_app::{App, Assets};
 use guns_core::{Device, DeviceInput};
-use guns_render::Quality;
+use guns_render::{Quality, Scene};
 use guns_render::guns_world::maps::ALASKA;
+use std::time::Instant;
 
 const DT: f64 = 1.0 / 60.0;
 /// Pictures drawn before each that is kept, for the light and the clouds to settle.
 const LEAD: f64 = 0.35;
 
+/// What the moment costs: `guns mission push cost`. The eight seconds round everybody going, flown by the app,
+/// one frame at a time, with everybody and then with nobody. The difference is what they cost.
+fn cost() {
+    const AROUND: (f64, f64) = (2.0, -6.0);
+    let settings = [
+        ("mac-1.00", (2560, 1664), Quality::MAC),
+        ("mac-0.60", (2560, 1664), Quality { scale: 0.60, ..Quality::MAC }),
+        ("tv-0.50", (3840, 2160), Quality { scale: 0.50, ..Quality::TV }),
+    ];
+    println!("milliseconds a frame, middle and 99th in a hundred");
+    println!("{:9} {:9} {:>7} {:>15} {:>15} {:>15}", "setting", "with", "drawn", "flying", "handing over", "graphics card");
+    for (name, size, quality) in settings {
+        let mut stage = Stage::open(size, quality);
+        let assets = Assets::read_with(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref(), &ALASKA).expect("the game's files");
+        let ground = stage.load_all(&assets).expect("files that load");
+        if name == "mac-1.00" {
+            println!("on {}", stage.device_name());
+        }
+        stage.clouds(&guns_app::weather(&ALASKA));
+        for everybody in [true, false] {
+            let mut app = App::new(Box::new(ground.clone()), SAVED, false);
+            let mut player = Player::new(Device::Keyboard, Skill::Perfect);
+            let (mut time, mut spent) = (1.0, [Vec::new(), Vec::new(), Vec::new()]);
+            let mut others = 0;
+            while time < 260.0 {
+                let input = player.input(&app, DT);
+                time += DT;
+                let start = Instant::now();
+                app.advance(time, &input);
+                let flown = Instant::now();
+                let Some(left) = app.run().and_then(|r| r.push()).map(|p| p.left()) else { break };
+                if left < AROUND.1 {
+                    break;
+                }
+                // Some before the clock starts, for the clouds and the card to settle.
+                if left > AROUND.0 + 0.7 {
+                    continue;
+                }
+                let mut frame = app.scene().frame.clone();
+                if !everybody {
+                    frame.others.clear();
+                }
+                others = frame.others.len();
+                stage.receive(app.company());
+                stage.trails(if everybody { app.trails().collect() } else { Vec::new() });
+                stage.start(&Scene { frame: &frame, ..app.scene() });
+                let handed = Instant::now();
+                stage.wait_all();
+                if left <= AROUND.0 {
+                    for (to, d) in spent.iter_mut().zip([flown - start, handed - flown, handed.elapsed()]) {
+                        to.push(d.as_secs_f64() * 1e3);
+                    }
+                }
+            }
+            let [flying, handing, card] = spent.map(|mut ms| {
+                ms.sort_by(f64::total_cmp);
+                let at = |share: f64| ms.get(((ms.len().max(1) - 1) as f64 * share).round() as usize).copied().unwrap_or(f64::NAN);
+                format!("{:7.2} {:7.2}", at(0.5), at(0.99))
+            });
+            println!("{name:9} {:9} {others:7} {flying} {handing} {card}", if everybody { "everybody" } else { "nobody" });
+        }
+    }
+}
+
+/// Somebody who has done all this before, so that nothing is being taught.
+const SAVED: &[u8] = b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase";
+
 pub fn run(args: &[String]) {
+    if args.first().is_some_and(|a| a == "cost") {
+        return cost();
+    }
     let folder = args.first().expect("a folder to write");
     std::fs::create_dir_all(folder).expect("the folder should be writable");
     let size = crate::size(args.get(1));
@@ -36,7 +107,7 @@ pub fn run(args: &[String]) {
     let mut stage = Stage::open(size, quality);
     let assets = Assets::read_with(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref(), &ALASKA).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
-    let mut app = App::new(Box::new(ground), b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase", false);
+    let mut app = App::new(Box::new(ground), SAVED, false);
     stage.clouds(&app.scene().weather);
     let mut player = skill.map(|skill| Player::new(device, skill));
     let mut time = 1.0;

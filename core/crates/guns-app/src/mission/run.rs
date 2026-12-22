@@ -101,6 +101,7 @@ impl Base {
     }
 }
 
+#[allow(clippy::large_enum_variant)] // there is only ever one
 enum Rules {
     Photographs(Photographs),
     Push(Box<Push>),

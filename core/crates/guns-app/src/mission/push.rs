@@ -120,6 +120,9 @@ pub struct Push {
     jumped: bool,
 }
 
+/// How fast the word seems to run through the sky, metres a second.
+const RIPPLE: f64 = 7_000.0;
+
 impl Push {
     pub fn new(meeting: Rendezvous, land: &dyn Land) -> Push {
         let mut push = Push {
@@ -292,7 +295,9 @@ impl Push {
         for group in self.meeting.others {
             let last = first + group.many;
             let order = Order::Go { heading, height: self.meeting.height + group.high + 60.0, knots: group.speed / KT + if group.kind.is_heavy() { 25.0 } else { 130.0 } };
-            flight.wing.order_all(first..last, order);
+            // It runs out from the nearest, up through the layers, and the furthest have lit up within a second.
+            let me = flight.jet.pos;
+            flight.wing.order_ripple(first..last, order, |at| ((at - me).length() / RIPPLE).min(0.9));
             first = last;
         }
         if !b.record.notes.contains(&"led") {

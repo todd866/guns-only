@@ -378,7 +378,7 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
         o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y + 58.0], Align::Right, 17.0, if off { AMBER } else { ink });
     }
     let gear = jet.surfaces.gear;
-    if gear > 0.0 {
+    if gear > 0.0 && !s.frame.taxi.on {
         let (words, ink) = if gear < 1.0 { ("GEAR MOVING", AMBER) } else { ("GEAR DOWN", ink) };
         o.text(words, [right + 60.0, y + 34.0], Align::Right, 17.0, ink);
     }
