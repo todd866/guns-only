@@ -321,7 +321,7 @@ fn steady(stage: &mut Stage, out: &str, size: (u32, u32)) {
     Picture::grid(&close, 4).save(out);
     // Same jet a hair nearer and further than each change-over, found from its width in pixels.
     let per_metre = size.1 as f64 / (2.0 * (deg(30.0)).tan());
-    for width in [300.0, 60.0, 22.0] {
+    for width in [300.0, 60.0, 8.0] {
         let there = |w: f64| 2.0 * 11.6 * per_metre / w;
         let (a, b) = (look(stage, there(width * 1.02), 0.0), look(stage, there(width * 0.98), 0.0));
         let (c, d) = (look(stage, there(width * 1.10), 0.0), look(stage, there(width * 1.06), 0.0));

@@ -48,12 +48,12 @@ pub fn seen(camera: &Camera, size: (u32, u32), middle: V3, radius: f64) -> Seen 
     Seen { depth, at: (0.5 * w + v.x * per_metre, 0.5 * h - v.y * per_metre), width: 2.0 * radius * per_metre, visible }
 }
 
-/// Which level of detail, 0 the finest. Chosen so that the difference between neighbours is less
-/// than half a pixel where they change over.
+/// Which level of detail, 0 the finest. The coarsest looks different enough to notice at twenty
+/// pixels, and the middle one is cheap, so the change waits until the whole jet is a few pixels.
 pub fn level(width: f64) -> usize {
     match width {
         w if w > 300.0 => 0,
-        w if w > 22.0 => 1,
+        w if w > 8.0 => 1,
         _ => 2,
     }
 }
