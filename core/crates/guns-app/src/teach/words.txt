@@ -5,6 +5,8 @@
 #
 # Several lines under one moment take turns. At most twelve words or so, and one thing to do in each.
 # Nobody names a key or a button: the game draws it under the line. Nobody says well done.
+# An instructor says what to do and then stops: no jokes, no asides, nothing written to be liked. If a moment
+# needs no words, leave it out, and nothing is said.
 # An empty "who" is the narrator.
 #
 # Moments of a skill:
@@ -16,9 +18,9 @@
 
 # ---- Tuesday: the first flight ----
 [tuesday.open]
-On the Tuesday they let me out to see where everything was.
+Your first flight. Halo leads. You follow.
 [tuesday.end] HALO
-That's where everything is.
+That's the end of the lesson.
 
 [lean.ask] HALO
 Morning, Two. Go where I go.
@@ -27,14 +29,14 @@ I'm over here. Lean her this way.
 [lean.show] HALO
 Hands off a second. Watch.
 [lean.got] HALO
-Lean her, and she turns. That's most of it.
+Lean, and the jet turns.
 [lean.later] HALO
 We'll come back to that.
 
 [letgo.ask] HALO
-Now let go. Of all of it.
+Now let go of everything.
 [letgo.got] HALO
-Any time you're lost, do that.
+If you get lost, let go.
 
 [climb.ask] HALO
 Up a bit.
@@ -43,36 +45,34 @@ Higher. I'm up here.
 [climb.show] HALO
 Like this.
 [climb.later] HALO
-Fine. Stay there. It's a nice there.
+Fine. Stay there.
 
 [height.ask] HALO
 Number on the right is height. {height}, please.
 [height.again] HALO
 Watch the number. Stop at {height}.
 [height.show] HALO
-Watch the number, not me.
+Stop when it says {height}.
 [height.got] HALO
 Right. Leave it there.
 [height.later] HALO
-Close enough. I've had worse from colonels.
+Close enough.
 
 [look.ask] HALO
-Look right. That's the good side.
+Look right.
 [look.again] HALO
-Turn your head. She'll fly herself.
-[look.later] HALO
-It'll be there tomorrow.
+Turn your head. The jet flies itself.
 
 [power.ask] HALO
-Number on the left is speed. You'll want more.
+Number on the left is speed. Go faster.
 [power.again] HALO
-I'm the small one, getting smaller. Push it up.
+More power. Catch me up.
 [power.show] HALO
-That lever. All the way.
+Power, all the way.
 [power.got] HALO
-Let go and she'll keep what she's got.
+Let go, and the jet keeps that speed.
 [power.later] HALO
-All right. I'll wait.
+All right. We'll move on.
 
 [point.ask] HALO
 Little ring is where you're going. Put it on that gap.
@@ -81,30 +81,30 @@ Not the nose. The ring.
 [point.show] HALO
 Bring the ring to it. Then stop.
 [point.got] HALO
-Whatever that ring's on, you'll hit. So choose.
+The ring shows where you'll end up.
 [point.later] HALO
-It's a big gap. Just follow me.
+Follow me instead.
 
-# Marsh said this on the ground, before we went.
+# From the ground, before he goes low.
 [low.before] MARSH
-Something in her pulls you up before you hit. Don't make her use it.
+If you get too low, the jet pulls up by itself.
 [low.ask] HALO
-Down here. Bottom number's how far to the ground. {ground}.
+Come down. Bottom number is height above the ground. {ground}.
 [low.again] HALO
-Lower. It's allowed.
+Lower.
 [low.show] HALO
 Like that. Then hold it.
 [low.later] HALO
-You can see it from there too.
+Fine. Stay at that height.
 
 [compass.ask] HALO
-Strip on top is a compass. Home's {heading}.
+Strip at the top is the compass. Home is {heading}.
 [compass.again] HALO
 Turn until the top says {heading}.
 [compass.show] HALO
 Round to {heading}. There.
 [compass.later] HALO
-Just follow me home, then.
+Follow me home.
 
 [follow.ask] HALO
 Stay with me.
@@ -115,81 +115,77 @@ Here. On me.
 
 # ---- Learning to land. Halo is on the ground already, watching. ----
 [break.wait] HALO
-I'm down already. Straight along the runway. Then hard {side}.
+Straight along the runway. Then hard {side}.
 [break.ask] HALO
-Now. Tip her over.
+Now. Lean hard.
 [break.pull] HALO
 And pull. Keep it on.
 [break.show] HALO
-She'll do this one. You have the next.
+The jet will do this one. You do the next.
 [break.got] HALO
-Fast jet, no brakes. So you turn the speed off.
+That turn slows you down.
 [wheels.auto] HALO
-That's the wheels. She sees to them, for now.
+The wheels come down by themselves for now.
 [wheels.ask] HALO
 Slow enough. Wheels.
 [wheels.again] HALO
-There's something you'll want under you.
+Wheels down.
 [turn.auto] HALO
 Coming round now. Find the runway.
 [turn.ask] HALO
-Bring her round. Ring on the diamond.
+Turn to the runway. Ring on the diamond.
 [turn.again] HALO
-She'll help, but it's your turn. Diamond.
+You're flying this turn. Ring on the diamond.
 [line.ask] HALO
 Ring on the near end. Keep it there.
 [line.again] HALO
 Near end. Small corrections.
 [speed.ask] HALO
-Speed's yours too. {speed}, all the way down.
+Speed is yours now. Hold {speed}.
 [final.auto] HALO
-She'll bring us down. Be ready near the bottom.
+The jet flies this part. Be ready near the bottom.
 [flare.ask] HALO
 Now. Nose up a bit.
 [landing.again] HALO
-No. Round again. Nobody ever got told off for that.
-[down.soft] HALO
-Are we down?
-[down.firm] HALO
-That's a landing. They noticed it in the tower.
+Too far off. We'll go round again.
 [down.self] HALO
-She did that by herself. You pull, next time.
+The jet did that one. You pull next time.
 
 # ---- Behind somebody: out to the runway, and then up beside him. ----
 [taxi.go] HALO
-Behind me. Slower than you'd think.
+Follow me. Slowly.
 [taxi.stop] HALO
 That's close enough.
 [taxi.wait] HALO
-Now we queue. It's most of the job.
+Wait behind me.
 [taxi.again] HALO
-Off we go. Not far.
+Moving. Follow me.
 [taxi.line] HALO
-Let go of it. She knows where the line is.
+Let go. The jet follows the line.
 [taxi.runway] HALO
-I go. You count to fifteen. Then you go.
+I go first. Count to fifteen, then go.
 [taxi.count] HALO
-Count slowly. Everybody counts fast.
+Wait for fifteen.
 [join.far] HALO
-Come and sit on my right. No rush.
+Come up on my right. Slowly.
 [join.turn] HALO
 I'm over here.
 [join.fast] HALO
-Slower. I'm not going anywhere.
+Slower.
 [join.near] HALO
-Stop at the diamond. Then just sit there.
+Stop at the diamond and hold there.
 [join.past] HALO
-That was me. Ease off, and stay out there.
+You've gone past. Slow down and stay out there.
 [join.lost] HALO
-Look for the small grey one.
+I'm over here.
 [join.got] HALO
-That's it. Now do nothing, very carefully.
+That's it. Hold it there.
 
 # ---- Any time ----
 [half] HALO
 Half that.
-Smaller. She's listening.
+Smaller.
 [load] HALO
-That G is how heavy you are. At four, your head weighs a dog.
+G is how heavy you are. At four, you weigh four times as much.
 [caught] MARSH
-That was her, not you. She leaves it as late as she can.
+You were too low. The jet pulled up by itself.
