@@ -33,6 +33,31 @@ Lean, and the jet turns.
 [lean.later] HALO
 We'll come back to that.
 
+[roll.ask] HALO
+Roll right. Keep it on.
+[roll.again] HALO
+Roll right, until the wings are well over.
+[roll.show] HALO
+Hands off a second. Watch.
+[hold.ask] HALO
+Let go. The wings stay where you left them.
+[hold.again] HALO
+Let go of everything.
+[turning.ask] HALO
+Now pull. That's what turns it.
+[turning.again] HALO
+Wings over, then pull and keep pulling.
+[turning.show] HALO
+Roll. Then pull.
+[turning.got] HALO
+Roll, then pull. That's a turn.
+[level.ask] HALO
+Now roll back until the wings are level, and let go.
+[level.again] HALO
+Wings level with the horizon.
+[level.show] HALO
+Back to level. Then let go.
+
 [letgo.ask] HALO
 Now let go of everything.
 [letgo.got] HALO
@@ -73,6 +98,17 @@ Power, all the way.
 Let go, and the jet keeps that speed.
 [power.later] HALO
 All right. We'll move on.
+
+[lever.ask] HALO
+A turn costs speed. More power, then turn.
+[lever.again] HALO
+Power first. Then roll and pull.
+[lever.show] HALO
+Power. Roll. Pull.
+[lever.got] HALO
+The lever stays where you put it.
+[lever.later] HALO
+We'll come back to that.
 
 [point.ask] HALO
 Little ring is where you're going. Put it on that gap.
@@ -117,7 +153,7 @@ Here. On me.
 [break.wait] HALO
 Straight along the runway. Then hard {side}.
 [break.ask] HALO
-Now. Lean hard.
+Now. Hard over.
 [break.pull] HALO
 And pull. Keep it on.
 [break.show] HALO

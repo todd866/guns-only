@@ -231,6 +231,16 @@ impl Hands {
         }
     }
 
+    /// How much of what these hands can ask for near the ground a pull is, -1..1.
+    pub fn whole_pull(&self, pitch: f64) -> f64 {
+        if matches!(self.device, Device::Keyboard | Device::None) { (pitch / (KEY_MOST.1 * GENTLE_KEYS.0)).clamp(-1.0, 1.0) } else { pitch }
+    }
+
+    /// Somebody else has moved the lever, and leaves it here.
+    pub fn leave_lever(&mut self, throttle: f64) {
+        self.throttle = throttle;
+    }
+
     /// Which way the lever is being pushed.
     pub fn pushes(input: &DeviceInput) -> f64 {
         let key = |k: u32| f64::from(u8::from(input.keys & k != 0));

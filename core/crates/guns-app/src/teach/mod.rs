@@ -12,6 +12,7 @@
 //! and `hush` while somebody else is speaking. The plan behind it is spec/teaching.md.
 
 pub mod caption;
+pub(crate) mod by_hand;
 mod known;
 pub mod landing;
 pub mod leader;
@@ -182,6 +183,8 @@ struct Asked {
 #[derive(Debug, Default)]
 pub struct Teacher {
     pub known: Known,
+    /// The player has easy flying, or a remote. Otherwise it is the jet's own stick.
+    pub easy: bool,
     wants: VecDeque<Want>,
     asked: Option<Asked>,
     /// What the asking line says, and seconds it has left.
@@ -262,7 +265,7 @@ impl Teacher {
     }
     /// Whether it is a matter of keeping up with somebody.
     pub fn follows(&self) -> bool {
-        self.asked.is_some_and(|a| matches!(a.want.skill, Skill::Lean | Skill::Climb | Skill::Power | Skill::Follow | Skill::Low))
+        self.asked.is_some_and(|a| matches!(a.want.skill, Skill::Lean | Skill::Roll | Skill::Turn | Skill::Climb | Skill::Power | Skill::Follow | Skill::Low))
     }
     pub fn skill(&self) -> Option<Skill> {
         self.asked.map(|a| a.want.skill)
@@ -277,7 +280,7 @@ impl Teacher {
     }
     /// Forget what was being asked.
     pub fn clear(&mut self) {
-        *self = Teacher { known: std::mem::take(&mut self.known), unsaved: self.unsaved, clock: self.clock, seen: std::mem::take(&mut self.seen), ..Default::default() };
+        *self = Teacher { easy: self.easy, known: std::mem::take(&mut self.known), unsaved: self.unsaved, clock: self.clock, seen: std::mem::take(&mut self.seen), ..Default::default() };
     }
 
     /// Whether this may be on the display.
@@ -359,7 +362,9 @@ impl Teacher {
             Toward::Heading(h) => with.push(("heading", format!("{:03}", to_deg(h).rem_euclid(360.0).round() as i32 % 360))),
             _ => {}
         }
-        let line = words::line(&format!("{}.{part}", want.skill.name()), turn, &with);
+        // A lever that stays is taught in a turn, where it is wanted.
+        let name = if want.skill == Skill::Power && !self.easy { "lever" } else { want.skill.name() };
+        let line = words::line(&format!("{name}.{part}"), turn, &with);
         let found = line.is_some();
         self.asking = line.map(|l| {
             let long = reading(&l) + 2.5;
@@ -369,7 +374,7 @@ impl Teacher {
     }
 
     fn can_show(a: &Asked) -> bool {
-        !matches!(a.want.skill, Skill::LetGo | Skill::Look)
+        !matches!(a.want.skill, Skill::LetGo | Skill::Hold | Skill::Look)
     }
 
     fn begin_show(&mut self, a: &mut Asked) {
@@ -524,18 +529,19 @@ impl Teacher {
         let turned = wrap_pi(way - h.way);
         h.way = way;
         let count = |held: &mut f64, on: bool| *held = if on { *held + dt } else { 0.0 };
-        count(&mut h.climb, seen.pull > 0.12 && jet.vel.elevation() > deg(4.0));
+        count(&mut h.climb, (seen.pull > 0.12 || !self.easy && bank.abs() < deg(20.0)) && jet.vel.elevation() > deg(4.0));
         count(&mut h.free, seen.free && bank.abs() < deg(8.0));
         count(&mut h.low, jet.agl < 1_000.0 * FT && !seen.caught);
         count(&mut h.look, seen.look.abs() > deg(40.0));
-        h.turn = if seen.lean.abs() > 0.12 && turned.abs() < 0.2 { h.turn + turned } else { 0.0 };
+        let turns = if self.easy { seen.lean.abs() > 0.12 } else { bank.abs() > deg(20.0) };
+        h.turn = if turns && turned.abs() < 0.2 { h.turn + turned } else { 0.0 };
         if self.showing() {
             self.held = Held { way, ..Default::default() };
             self.sawing = 0;
             return;
         }
         let shown = [
-            (Skill::Lean, self.held.turn.abs() > deg(25.0)),
+            (if self.easy { Skill::Lean } else { Skill::Turn }, self.held.turn.abs() > deg(35.0)),
             (Skill::Climb, self.held.climb > 1.0),
             (Skill::Look, self.held.look > 0.6),
             (Skill::Low, self.held.low > 15.0),
@@ -582,6 +588,9 @@ impl Teacher {
         let a = self.asked?;
         let t = a.show?;
         let jet = seen.jet;
+        if !self.easy {
+            return Some(Intent::Hands(by_hand::shows(&a.want, seen, t)));
+        }
         let mut ring = Ring { heading: jet.vel.heading(), climb: 0.0, power: 0.0, speed, still: 0.0 };
         let to_height = |h: f64| ((h - jet.pos.y) / 500.0).clamp(-deg(14.0), deg(14.0));
         let at = |p: V3| (p - jet.pos).unit_or(V3::FORWARD);
@@ -605,7 +614,7 @@ impl Teacher {
     /// For somebody who is still learning: let go close to what was asked for, and that is what the jet
     /// settles on. `way` and `climb` are where it would settle by itself.
     pub fn settle(&self, jet: &JetFrame, way: f64, climb: f64) -> (f64, f64) {
-        let Some(a) = self.asked.filter(|a| a.help != Help::None) else { return (way, climb) };
+        let Some(a) = self.asked.filter(|a| a.help != Help::None && self.easy) else { return (way, climb) };
         let to_height = |h: f64| ((h - jet.pos.y) / 400.0).clamp(-deg(10.0), deg(10.0));
         match a.want.toward {
             Toward::Height(h) if (h - jet.pos.y).abs() < 600.0 * FT => (way, to_height(h)),
@@ -631,9 +640,9 @@ impl Teacher {
         let after = self.asked.is_none() && self.asking.is_some();
         let line = self.aside.front().filter(|_| !after).or(self.asking.as_ref()).map(|(l, _)| l.clone());
         let Some(a) = self.asked.filter(|a| a.help != Help::None) else { return Caption { line, ..Default::default() } };
-        let control = movement(&a, seen);
+        let (control, label) = if self.easy { (movement(&a, seen), "") } else { by_hand::next(&a.want, seen).map_or((None, ""), |(m, l)| (Some(m), l)) };
         let pulse = approach(0.0, 1.0, (a.idle - 4.0).max(0.0) / 4.0);
-        Caption { line, control, label: "", urge: if a.show.is_some() { 0.0 } else { pulse as f32 }, showing: a.show.is_some() }
+        Caption { line, control, label, urge: if a.show.is_some() { 0.0 } else { pulse as f32 }, showing: a.show.is_some() }
     }
 }
 
@@ -642,7 +651,7 @@ fn busy_with(skill: Skill, seen: &Seen) -> bool {
     match skill {
         Skill::Power => seen.power.abs() > 0.1,
         Skill::Look => seen.look.abs() > 0.1,
-        Skill::LetGo => seen.free,
+        Skill::LetGo | Skill::Hold => seen.free,
         _ => seen.lean.abs() > 0.12 || seen.pull.abs() > 0.12,
     }
 }
@@ -666,11 +675,17 @@ fn done(a: &mut Asked, seen: &Seen, held: &Held, dt: f64) -> bool {
             a.so_far > deg(14.0)
         }
         (Skill::Lean, _) => held.turn.abs() > deg(15.0),
+        (Skill::Roll, _) => bank(jet).abs() > deg(42.0),
+        (Skill::Hold, _) => hold(seen.free && jet.rates.x.abs() < deg(8.0), 1.6),
+        (Skill::Turn, _) => held.turn.abs() > deg(30.0),
+        (Skill::Level, _) => hold(seen.free && bank(jet).abs() < deg(9.0), 0.8),
         (Skill::LetGo, _) => held.free > 1.5,
         (Skill::Climb, _) => held.climb > 1.0,
         (Skill::Height, Toward::Height(h)) => hold((jet.pos.y - h).abs() < 200.0 * FT && level, 2.5),
         (Skill::Height, _) => hold(level && seen.free, 6.0),
         (Skill::Look, _) => held.look > 0.4,
+        // With a lever that stays it is part of a turn: power on, and round.
+        (Skill::Power, Toward::Lead) => jet.throttle > 0.93 && held.turn.abs() > deg(25.0),
         (Skill::Power, _) => jet.cas > a.speed + 40.0 * KT && seen.power >= 0.0,
         (Skill::Point, Toward::Place(p)) => hold(jet.vel.angle_to(p - jet.pos) < deg(3.0), 2.0),
         (Skill::Point, _) => hold(seen.lead.is_none_or(|l| jet.vel.angle_to(l.pos - jet.pos) < deg(4.0)), 2.0),
@@ -681,7 +696,12 @@ fn done(a: &mut Asked, seen: &Seen, held: &Held, dt: f64) -> bool {
     }
 }
 
-/// Which way the hands should go.
+/// Radians, right positive.
+fn bank(jet: &JetFrame) -> f64 {
+    jet.att.heading_pitch_bank().2
+}
+
+/// Which way the hands should go, with easy flying.
 fn movement(a: &Asked, seen: &Seen) -> Option<Move> {
     let jet = seen.jet;
     let going = seen.ring.unwrap_or(jet.vel);
@@ -739,7 +759,7 @@ mod tests {
 
     #[test]
     fn somebody_who_freezes_is_told_again_then_shown_then_left_in_peace() {
-        let (mut t, jet) = (Teacher::default(), jet());
+        let (mut t, jet) = (Teacher { easy: true, ..Default::default() }, jet());
         t.want(Want::new(Skill::Climb));
         wait(&mut t, &seen(&jet), 1.0);
         let first = t.caption(&seen(&jet));
@@ -755,7 +775,7 @@ mod tests {
 
     #[test]
     fn with_nobody_there_it_goes_on_showing() {
-        let (mut t, jet) = (Teacher::default(), jet());
+        let (mut t, jet) = (Teacher { easy: true, ..Default::default() }, jet());
         t.want(Want::new(Skill::Climb));
         wait(&mut t, &Seen { present: false, ..seen(&jet) }, 300.0);
         assert!(t.busy() && t.take_done().is_none());
@@ -763,7 +783,7 @@ mod tests {
 
     #[test]
     fn a_skill_shown_twice_is_not_asked_for_again() {
-        let (mut t, jet) = (Teacher::default(), jet());
+        let (mut t, jet) = (Teacher { easy: true, ..Default::default() }, jet());
         t.known.did(Skill::Climb);
         t.known.did(Skill::Climb);
         t.want(Want::new(Skill::Climb));
@@ -777,7 +797,7 @@ mod tests {
 
     #[test]
     fn a_pilot_hears_nothing_and_sees_everything() {
-        let (mut t, jet) = (Teacher::default(), jet());
+        let (mut t, jet) = (Teacher { easy: true, ..Default::default() }, jet());
         t.known.pilot = true;
         t.want(Want::new(Skill::Height).toward(Toward::Height(2_000.0)));
         for _ in 0..75 {
@@ -789,7 +809,7 @@ mod tests {
 
     #[test]
     fn an_instrument_shows_from_when_it_is_needed() {
-        let (mut t, jet) = (Teacher::default(), jet());
+        let (mut t, jet) = (Teacher { easy: true, ..Default::default() }, jet());
         assert!(!t.shows(Item::Height));
         t.want(Want::new(Skill::Height).toward(Toward::Height(1_219.2)));
         wait(&mut t, &seen(&jet), 0.1);
@@ -801,7 +821,7 @@ mod tests {
 
     #[test]
     fn sawing_makes_the_stick_gentler_for_a_while() {
-        let (mut t, jet) = (Teacher::default(), jet());
+        let (mut t, jet) = (Teacher { easy: true, ..Default::default() }, jet());
         t.want(Want::new(Skill::Climb));
         for i in 0..200 {
             t.watch(&Seen { lean: if i / 20 % 2 == 0 { 1.0 } else { -1.0 }, ..seen(&jet) }, 1.0 / 60.0);
@@ -814,7 +834,7 @@ mod tests {
 
     #[test]
     fn nothing_is_said_over_somebody_else() {
-        let (mut t, jet) = (Teacher::default(), jet());
+        let (mut t, jet) = (Teacher { easy: true, ..Default::default() }, jet());
         t.want(Want::new(Skill::Climb));
         t.hush(true);
         wait(&mut t, &seen(&jet), 3.0);

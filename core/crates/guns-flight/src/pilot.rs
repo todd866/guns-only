@@ -129,6 +129,11 @@ fn easy_limit(peak: f64, comfort: f64) -> f64 {
 }
 
 impl Jet {
+    /// Lever that keeps this speed in level flight.
+    pub fn cruise_lever(&self) -> f64 {
+        level_lever(self, 1.0).clamp(0.0, 1.0)
+    }
+
     /// Most G a pull can give now, without the override.
     pub fn pull_available(&self) -> f64 {
         let per_cl = self.dynamic_pressure() * WING_AREA / (self.mass * G0);
