@@ -42,6 +42,8 @@ pub struct Flight {
     pub rollout: Option<Rollout>,
     approach: ApproachFrame,
     circuit: Circuit,
+    /// A thumb has given up this approach: climb away, and come round for another.
+    round_again: bool,
     runway: Option<Runway>,
     events: Vec<Event>,
     /// Where the pilot is looking, for the picture only: see [`Surfaces::head`].
@@ -152,6 +154,7 @@ impl Flight {
             rollout: None,
             approach: ApproachFrame::default(),
             circuit: Circuit::default(),
+            round_again: false,
             runway: None,
             events: Vec::new(),
             head: [0.0; 2],
@@ -174,6 +177,11 @@ impl Flight {
             match &self.rollout {
                 Some(on) => self.circuit.leg = on.leg(&self.jet, self.command.lever),
                 None => self.circuit.watch(&self.jet, &runway),
+            }
+            if let Intent::Thumb(t) = intent {
+                self.go_round(t.go);
+            } else {
+                self.round_again = false;
             }
             self.approach = self.circuit.frame(&self.jet, &runway);
         }
@@ -236,6 +244,15 @@ impl Flight {
         self.meet_the_ground(land);
     }
 
+    /// One thumb cannot fly the climb, raise the wheels and find the way back, so asking to go round does it.
+    fn go_round(&mut self, asked: bool) {
+        match self.circuit.leg {
+            Leg::Final if asked => (self.circuit.leg, self.round_again) = (Leg::Away, true),
+            Leg::None if self.round_again => (self.circuit.leg, self.round_again) = (Leg::Home, false),
+            _ => {}
+        }
+    }
+
     /// One thumb has no finger for the gear, so the jet sees to it: up once it is climbing away, down abeam
     /// the place to land.
     fn work_the_gear(&mut self) {
@@ -287,14 +304,14 @@ impl Flight {
                     && self.runway.is_some_and(|r| circuit::aerobrake(self.jet.cas(), &r, self.jet.pos));
                 Stick {
                     yaw: if t.touching { t.x } else { 0.0 },
-                    pitch: if slowing {
+                    pitch: if slowing || self.round_again && self.circuit.leg == Leg::Rotate {
                         1.0
                     } else if t.touching {
                         (-1.6 * t.y).clamp(0.0, 1.0)
                     } else {
                         0.0
                     },
-                    power: Power::Lever(if t.go { 1.0 } else { 0.0 }),
+                    power: Power::Lever(if t.go || self.round_again { 1.0 } else { 0.0 }),
                     ..Default::default()
                 }
             }

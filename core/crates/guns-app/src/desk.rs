@@ -15,22 +15,13 @@ const CARD: Ink = [0.004, 0.010, 0.020, 0.82];
 const TOP: f32 = 160.0;
 const STEP: f32 = 58.0;
 
-/// Which line lies under a finger at this height, of 1080.
-pub fn row_at(y: f32, rows: usize) -> Option<usize> {
-    let i = (y - TOP + STEP * 0.5) / STEP;
-    (i >= 0.0 && (i as usize) < rows).then_some(i as usize)
-}
-
-pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, known: &Known, device: Device) {
+/// Every line: what it is called, what it is set to, and a word about it.
+pub fn lines(desk: &Desk, settings: &Settings, known: &Known, device: Device) -> Vec<(&'static str, &'static str, &'static str)> {
     let c = &settings.comfort;
-    let rows = Desk::rows(c, device, settings.help);
-    let centre = o.width * 0.5;
-    let wide = 1_060.0;
-    o.panel([centre - wide * 0.5, TOP - 70.0], [wide, STEP * rows.len() as f32 + 190.0], 16.0, CARD);
     let on = |b: bool, yes: &'static str, no: &'static str| if b { yes } else { no };
-    let mut hint = "";
-    for (i, row) in rows.iter().enumerate() {
-        let (name, value, about) = match row {
+    Desk::rows(c, device, settings.help)
+        .iter()
+        .map(|row| match row {
             Row::Done => ("BACK TO THE MENU", "", ""),
             Row::Lesson => ("FIRST FLIGHT", "FLY IT AGAIN", "FOUR MINUTES BEHIND HALO, FROM THE BEGINNING"),
             Row::Landing => ("LEARN TO LAND", "GO", "TWO MINUTES EACH TIME. ONE THING MORE EVERY TIME"),
@@ -70,7 +61,17 @@ pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, known: &Known, de
                 on(settings.handling == Handling::Corrected, "CORRECTED", "ORIGINAL"),
                 "ORIGINAL IS THE OLD GAME'S",
             ),
-        };
+        })
+        .collect()
+}
+
+pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, known: &Known, device: Device) {
+    let rows = lines(desk, settings, known, device);
+    let centre = o.width * 0.5;
+    let wide = 1_060.0;
+    o.panel([centre - wide * 0.5, TOP - 70.0], [wide, STEP * rows.len() as f32 + 190.0], 16.0, CARD);
+    let mut hint = "";
+    for (i, (name, value, about)) in rows.iter().enumerate() {
         let y = TOP + i as f32 * STEP + 12.0;
         let lit = i == desk.item;
         if lit {
@@ -93,7 +94,7 @@ mod tests {
     use crate::comfort::Comfort;
 
     #[test]
-    fn every_line_of_the_page_fits_and_can_be_touched() {
+    fn every_line_of_the_page_fits() {
         for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
             for reach in [Reach::Both, Reach::Left, Reach::Right] {
                 let mut comfort = Comfort { reach, metric: true, ..Default::default() };
@@ -105,9 +106,7 @@ mod tests {
                     draw(&mut o, &Desk { item, moving: Moving::Where(crate::comfort::Kind::Key, 1) }, &settings, &Known::default(), device);
                     let [l, t, r, b] = o.bounds();
                     assert!(l >= 0.0 && t >= 0.0 && r <= 1280.0 && b <= 960.0, "{:?}", o.bounds());
-                    assert_eq!(row_at(TOP + item as f32 * STEP, rows), Some(item));
                 }
-                assert_eq!(row_at(TOP + rows as f32 * STEP, rows), None);
             }
         }
     }

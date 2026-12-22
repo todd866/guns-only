@@ -15,6 +15,8 @@ mod demo;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod desk;
 pub mod flight;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod glass;
 mod hands;
 pub mod help;
 #[allow(clippy::disallowed_methods)] // it only draws
@@ -36,6 +38,7 @@ mod timing;
 pub use app::{App, Exposing, Feedback, SKY, weather};
 pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS};
+pub use glass::{Buttons, Glass};
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;
 pub use screen::{Outcome, Screen, develop_one, png};

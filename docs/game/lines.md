@@ -42,6 +42,7 @@ A photo caption must be true of the picture: which side of the jet, how much is 
 18. The back third of a very expensive aeroplane.
 19. Hedge, pin sharp.
 20. ★ Belly. Again. I know what the bottom looks like, love.
+    First time: Belly. I know what the bottom looks like, love.
 21. ★ Heat haze. It appears to have been painted by someone crying.
 22. Silhouette. Could be you. Could be a goose with ambitions.
 23. I was pouring tea.

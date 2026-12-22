@@ -40,6 +40,8 @@ const LINE_WAITS: f64 = 4.0;
 const WRONG: f64 = 5.0;
 /// How much of the turn over the runway comes of leaning, before any pull.
 const LAZY: f64 = 0.45;
+/// Metres from the runway at which the jet takes the line back, to have it straight for the flare.
+const HANDS_BACK: f64 = 620.0;
 /// How much of a wish gets through where the jet does the flying.
 const NUDGE: f64 = 0.35;
 
@@ -54,7 +56,7 @@ pub struct Doing {
 /// How far to turn to be on the runway's line well before the runway, by aiming a little to the far side of it.
 fn to_line(frame: &Frame) -> f64 {
     let a = &frame.approach;
-    let aside = (1.8 * a.lateral / a.distance.max(300.0)).clamp(-0.5, 0.5);
+    let aside = (1.8 * a.lateral / a.distance.max(700.0)).clamp(-0.5, 0.5);
     remainder(a.heading - aside - frame.player.vel.heading(), 2.0 * PI)
 }
 
@@ -163,6 +165,7 @@ impl Landing {
         let steer = remainder(a.steer.heading() - way, 2.0 * PI) / 2.75;
         // How far to one side this way leads by the time it is at the runway.
         let miss = a.lateral + a.distance.max(0.0) * remainder(way - a.heading, 2.0 * PI);
+        let across = remainder(way - a.heading, 2.0 * PI);
         let wheels_up = jet.surfaces.gear == 0.0;
 
         if jet.on_ground {
@@ -213,7 +216,7 @@ impl Landing {
                 let toward = if doing.lean * steer > 0.0 { (1.25 * steer.abs()).max(round(deg(25.0))) } else { round(deg(30.0)) };
                 (ring((doing.lean / 0.55).clamp(-1.0, 1.0) * toward, a.steer.elevation() + deg(4.0) * doing.pull, a.speed), None)
             }
-            Leg::Final if self.mine(Part::Line) && !a.flare && !self.taken && self.free < LINE_WAITS => {
+            Leg::Final if self.mine(Part::Line) && a.distance > HANDS_BACK && !a.flare && !self.taken && self.free < LINE_WAITS => {
                 if a.distance < 1_000.0 && (miss.abs() > 60.0 && a.lateral.abs() > 45.0 || a.vertical.abs() > 40.0) {
                     // She helps, and it does not count.
                     (self.taken, self.rescued) = (true, true);
@@ -243,11 +246,11 @@ impl Landing {
                     self.pulled += if doing.pull > 0.15 { dt } else { 0.0 };
                 }
                 // Too far out to be put right from here, however good the hands.
-                if self.mine(Part::Line) && (0.0..450.0).contains(&a.distance) && (miss.abs() > 22.0 && a.lateral.abs() > 12.0 || a.vertical > 30.0) {
+                if self.mine(Part::Line) && (0.0..250.0).contains(&a.distance) && (a.lateral.abs() > 19.0 || across.abs() > deg(4.5) || a.vertical > 30.0) {
                     self.wide = true;
                     return (leaning, Some(Order::Restart));
                 }
-                if !a.flare && a.lateral.abs() > 6.0 {
+                if !a.flare && a.lateral.abs() > 5.0 && a.distance > 330.0 {
                     // Back to the line sooner than the ordinary approach would be.
                     let aside = to_line(frame).clamp(-round(deg(30.0)), round(deg(30.0)));
                     return (ring(aside, a.steer.elevation(), a.speed), None);
