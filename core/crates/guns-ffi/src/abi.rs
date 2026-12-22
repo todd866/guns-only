@@ -17,7 +17,8 @@ pub mod feedback {
     pub const KEEP_AWAKE: u32 = 1 << 1;
     pub const TIMING: u32 = 1 << 2;
     pub const SAVE: u32 = 1 << 3;
-    pub const PICTURE: u32 = 1 << 4;
+    pub const PICTURE: u32 = 1 << 5;
+    pub const QUIET: u32 = 1 << 4;
 }
 
 pub type Log = Option<unsafe extern "C" fn(level: u32, text: *const c_char, len: u32)>;

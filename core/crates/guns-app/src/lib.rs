@@ -28,11 +28,13 @@ mod safety;
 mod screen;
 pub mod scripted;
 mod settings;
+mod sound;
 pub mod teach;
 pub mod thumb;
 mod timing;
 
 pub use app::{App, Exposing, Feedback, SKY, weather};
+pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS};
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;

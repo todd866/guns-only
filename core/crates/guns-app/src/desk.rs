@@ -4,6 +4,7 @@ use crate::comfort::{Desk, Moving, Reach, Row};
 use crate::settings::Settings;
 use crate::teach::Known;
 use guns_core::Device;
+use guns_flight::Handling;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
 const WHITE: Ink = [0.92, 0.95, 1.0, 1.0];
@@ -11,8 +12,8 @@ const QUIET: Ink = [0.62, 0.68, 0.78, 1.0];
 const LIT: Ink = [0.10, 1.0, 0.22, 0.95];
 const CARD: Ink = [0.004, 0.010, 0.020, 0.82];
 
-const TOP: f32 = 250.0;
-const STEP: f32 = 66.0;
+const TOP: f32 = 190.0;
+const STEP: f32 = 62.0;
 
 /// Which line lies under a finger at this height, of 1080.
 pub fn row_at(y: f32, rows: usize) -> Option<usize> {
@@ -22,7 +23,7 @@ pub fn row_at(y: f32, rows: usize) -> Option<usize> {
 
 pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, known: &Known, device: Device) {
     let c = &settings.comfort;
-    let rows = Desk::rows(c, device);
+    let rows = Desk::rows(c, device, settings.help);
     let centre = o.width * 0.5;
     let wide = 1_060.0;
     o.panel([centre - wide * 0.5, TOP - 70.0], [wide, STEP * rows.len() as f32 + 190.0], 16.0, CARD);
@@ -62,6 +63,12 @@ pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, known: &Known, de
                 "THE TWO CHANGE PLACES",
             ),
             Row::PutBack => ("BUTTONS", "PUT THEM ALL BACK", ""),
+            Row::Controls => ("WHAT EVERYTHING DOES", "", "THE CONTROLS, ON ONE CARD"),
+            Row::Handling => (
+                "FLIGHT MODEL",
+                on(settings.handling == Handling::Corrected, "CORRECTED", "ORIGINAL"),
+                "ORIGINAL IS THE OLD GAME'S",
+            ),
         };
         let y = TOP + i as f32 * STEP + 12.0;
         let lit = i == desk.item;
@@ -90,8 +97,8 @@ mod tests {
             for reach in [Reach::Both, Reach::Left, Reach::Right] {
                 let mut comfort = Comfort { reach, metric: true, ..Default::default() };
                 comfort.swap(crate::comfort::Kind::Key, 1, 2);
-                let settings = Settings { comfort, ..Default::default() };
-                let rows = Desk::rows(&comfort, device).len();
+                let settings = Settings { comfort, help: false, ..Default::default() };
+                let rows = Desk::rows(&comfort, device, settings.help).len();
                 for item in 0..rows {
                     let mut o = Overlay::new((1280, 960));
                     draw(&mut o, &Desk { item, moving: Moving::Where(crate::comfort::Kind::Key, 1) }, &settings, &Known::default(), device);
