@@ -192,23 +192,23 @@ export async function goToAlaska(browser, address, out, watch, kind) {
   await context.close();
 }
 
-/** The low route, chosen from the menu over Alaska and flown to its photograph with keys. */
-export async function flyTheLowRoute(browser, address, out, watch) {
+/** A page over Alaska with everything there, and the menu of what there is to fly open on it. */
+async function overAlaska(browser, address, out, watch, name) {
   const context = await browser.newContext({ viewport: { width: 480, height: 270 }, acceptDownloads: true, userAgent: IPHONE });
   const page = await context.newPage();
   const { heard, well } = watch(page);
-  await page.addInitScript(name => localStorage.getItem(name) ?? localStorage.setItem(name, "begun yes\nview chase"), SAVED);
+  await page.addInitScript(key => localStorage.getItem(key) ?? localStorage.setItem(key, "begun yes\nview chase"), SAVED);
   await page.goto(`${address}/?map=alaska`);
   await heard("page: flying", 400);
   await heard("the land has arrived", 900);
   await heard("everything is here", 900);
   const hands = keys(page);
-  const picture = name => page.screenshot({ path: join(out, `low-${name}.png`), timeout: 900_000 });
+  const picture = which => page.screenshot({ path: join(out, `${name}-${which}.png`), timeout: 900_000 });
   const nextPicture = () => page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
   const look = () => page.evaluate(() => {
-    const [right, up, , round, , part, stage, , album] = window.game.wish();
+    const [right, up, power, round, , part, stage, , album] = window.game.wish();
     const state = window.game.state();
-    return { right, up, power: 0, round: Math.abs(round) > 0.5, part, stage, album, where: state[4], heading: state[0] };
+    return { right, up, power, round: Math.abs(round) > 0.5, part, stage, album, where: state[4], heading: state[0] };
   });
   // The first press says that somebody is there.
   await page.keyboard.press("ArrowRight");
@@ -216,6 +216,12 @@ export async function flyTheLowRoute(browser, address, out, watch) {
   await hands.menu();
   await hands.choose(ELSE, CHOICES);
   await picture("0-menu");
+  return { context, page, well, hands, picture, nextPicture, look };
+}
+
+/** The low route, chosen from the menu over Alaska and flown to its photograph with keys. */
+export async function flyTheLowRoute(browser, address, out, watch) {
+  const { context, page, well, hands, picture, nextPicture, look } = await overAlaska(browser, address, out, watch, "low");
   await hands.choose(GO_ALASKA.indexOf("low"), GO_ALASKA.length);
   await nextPicture();
   assert.equal(await page.evaluate(() => window.game.goal()), "THE RIVER");
@@ -229,7 +235,7 @@ export async function flyTheLowRoute(browser, address, out, watch) {
     if (s.stage > FLYING) break;
     assert(Date.now() < end, `it does not end: ${JSON.stringify(s)}`);
     assert.equal(s.part, 2, JSON.stringify(s));
-    await hands.does(s);
+    await hands.does({ ...s, power: 0 });
     const place = await page.evaluate(() => window.game.goal());
     if (!taken.has(place)) {
       taken.add(place);
@@ -248,6 +254,43 @@ export async function flyTheLowRoute(browser, address, out, watch) {
   await download.saveAs(kept);
   await picture("3-photograph");
   await isAPhotograph(page, await readFile(kept), [480, 270], "low");
+  well();
+  await context.close();
+}
+
+/** The flypast, chosen from the same menu, flown over the right tent with keys, and seen from the crowd. */
+export async function flyTheFlypast(browser, address, out, watch) {
+  const { context, page, well, hands, picture, nextPicture, look } = await overAlaska(browser, address, out, watch, "flypast");
+  await hands.choose(GO_ALASKA.indexOf("flypast"), GO_ALASKA.length);
+  await nextPicture();
+  const over = () => page.evaluate(() => window.game.goal());
+  assert.equal(await over(), "the fair");
+  await picture("1-river");
+  await page.evaluate(() => window.game.hurry(1));
+  const began = Date.now();
+  let s, last = "";
+  for (; await over() === "the fair"; await nextPicture()) {
+    s = await look();
+    well();
+    assert(s.part === 2 && s.stage === FLYING && Date.now() < began + 2_400_000, `it does not end: ${JSON.stringify(s)}`);
+    await hands.does(s);
+    const said = await page.evaluate(() => window.game.said());
+    if (said && said !== last) console.log(`flypast: "${last = said}"`);
+  }
+  await hands.rest();
+  assert.equal(await over(), "right-tent");
+  await page.evaluate(() => window.game.hurry(0));
+  await picture("2-crowd");
+  await page.waitForTimeout(3000);
+  await picture("3-flag");
+  await page.evaluate(() => window.game.hurry(3));
+  while ((s = await look()).stage === FLYING) {
+    well();
+    assert(Date.now() < began + 2_700_000, `no results: ${JSON.stringify(s)}`);
+    await nextPicture();
+  }
+  await page.evaluate(() => window.game.hurry(0));
+  await picture("4-results");
   well();
   await context.close();
 }

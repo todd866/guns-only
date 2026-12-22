@@ -695,8 +695,9 @@ impl App {
             return;
         }
         let back = run.low().is_some_and(|l| l.is_looking_back());
+        let shot = run.flypast().map(|f| f.shot());
         run.pass_time(dt, &self.now, &mut self.career);
-        self.cut |= back != run.low().is_some_and(|l| l.is_looking_back());
+        self.cut |= back != run.low().is_some_and(|l| l.is_looking_back()) || shot != run.flypast().map(|f| f.shot());
         let cues = run.take_cues();
         for cue in &cues {
             match cue {
@@ -1839,6 +1840,11 @@ impl App {
     }
 
     /// Whether the picture about to be drawn is a cut from the last, once.
+    /// How hard canvas and flags on the ground are shaken by the noise, 0 to 1.
+    pub fn noise(&self) -> f32 {
+        self.run.as_ref().and_then(|r| r.flypast()).map_or(0.0, |f| f.rumble())
+    }
+
     pub fn take_cut(&mut self) -> bool {
         std::mem::take(&mut self.cut)
     }
