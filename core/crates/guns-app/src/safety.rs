@@ -30,8 +30,11 @@ const UPRIGHT: f64 = 1.05;
 const DELAY: f64 = 0.22;
 const LAG: f64 = 0.4;
 const SLOW_LAG: f64 = 0.5;
-/// Fastest it rolls, radians a second, and fastest a pull builds, g a second.
+/// Fastest it rolls, radians a second, at the speed where the ailerons do all they can, m/s; slower, it is less.
+/// How long a roll takes to begin or to turn round. And fastest a pull builds, g a second.
 const ROLL: f64 = 3.6;
+const ROLLS_BEST: f64 = 230.0;
+const ROLL_LAG: f64 = 0.12;
 const ONSET: f64 = 24.0;
 /// How far round a building to keep, metres: half a wing, and what a tenth of a second skips.
 const WALL: f64 = 16.0;
@@ -113,6 +116,7 @@ fn clearance(jet: &Jet, land: &dyn Land) -> f64 {
     let (mut pos, mut vel, mut up) = (jet.pos, jet.vel, jet.lift_up);
     // The wings and the pull start from what they are doing now, and take a moment to do as they are told.
     let (mut bank, mut pull) = (jet.lift_bank(), jet.lift_g);
+    let (mut rate, fastest) = (jet.rates.x, ROLL * (jet.cas() / ROLLS_BEST).min(1.0));
     let lag = if jet.cas() < 130.0 { SLOW_LAG } else { LAG };
     // What a pull gives falls with the square of the speed. Count on most of it.
     let pull_per_speed = 0.85 * jet.pull_available() / (speed * speed).max(1.0);
@@ -126,6 +130,10 @@ fn clearance(jet: &Jet, land: &dyn Land) -> f64 {
         let v = vel.length().max(1.0);
         let along = vel * (1.0 / v);
         up = up.reject(along).unit_or(up);
+        // Whatever roll there is goes on until the ailerons are over.
+        let wish = if t > DELAY { (-bank / lag).clamp(-fastest, fastest) } else { rate };
+        rate += (wish - rate) * (step / ROLL_LAG).min(1.0);
+        bank += rate * step;
         if t > DELAY {
             let most = (pull_per_speed * v * v).min(PULL);
             let wanted = if bank.abs() > UPRIGHT {
@@ -135,7 +143,6 @@ fn clearance(jet: &Jet, land: &dyn Land) -> f64 {
             } else {
                 (1.0 - along.y * along.y).sqrt()
             };
-            bank -= (bank * step / lag).clamp(-ROLL * step, ROLL * step);
             pull += ((wanted - pull) * step / lag).clamp(-ONSET * step, ONSET * step);
         }
         let lift = (up * cos(bank) + up.cross(along) * sin(bank)) * (G0 * pull);
