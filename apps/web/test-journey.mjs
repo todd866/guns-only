@@ -173,9 +173,17 @@ function keys(page) {
     for (const key of [...down]) if (!wanted.has(key)) { down.delete(key); await page.keyboard.up(key); }
     for (const key of wanted) if (!down.has(key)) { down.add(key); await page.keyboard.down(key); }
   };
+  // A key is on or off, so a little is a tap now and then.
+  const owed = [0, 0];
+  const tapped = amounts => amounts.map((amount, i) => {
+    owed[i] = amount ? owed[i] + amount : 0;
+    const now = Math.abs(owed[i]) >= 0.5 ? Math.sign(owed[i]) : 0;
+    owed[i] -= now;
+    return now;
+  });
+  const arrows = ([right, up]) => [right > 0 && "ArrowRight", right < 0 && "ArrowLeft", up > 0 && "ArrowDown", up < 0 && "ArrowUp"];
   return {
-    does: ({ right, up, power, round }) => hold(new Set([
-      right > 0.3 && "ArrowRight", right < -0.3 && "ArrowLeft", up > 0.3 && "ArrowDown", up < -0.3 && "ArrowUp",
+    does: ({ right, up, power, round }) => hold(new Set([...arrows(tapped([right, up])),
       power > 0.3 && "KeyW", power < -0.3 && "KeyS", round && "KeyL"].filter(Boolean))),
     rest: () => hold(new Set()),
     menu: () => press("Escape"),
