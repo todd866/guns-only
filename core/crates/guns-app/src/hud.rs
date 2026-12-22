@@ -369,7 +369,8 @@ fn simple_attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
     let wide = o.width;
     let jet = &s.frame.player;
     let along = jet.vel.unit_or(jet.att.forward());
-    let toward = |dir: V3| shows_at(s, wide, s.camera.eye + dir * 5_000.0);
+    let inside = |p: &[f32; 2]| (40.0..wide - 40.0).contains(&p[0]) && (40.0..HEIGHT - 40.0).contains(&p[1]);
+    let toward = |dir: V3| shows_at(s, wide, s.camera.eye + dir * 5_000.0).filter(inside);
     let level = |across: f64| toward(V3::from_heading(along.heading() + deg(across), 0.0));
     for side in [1.0, -1.0] {
         if let (Some(a), Some(b)) = (level(3.0 * side), level(12.0 * side)) {
@@ -386,7 +387,7 @@ fn simple_attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
 /// The place somebody is being asked to go to, and the ring a thumb has put out.
 fn marks(o: &mut Overlay, s: &Shown) {
     let wide = o.width;
-    if let Some(at) = s.learn.ring.and_then(|dir| shows_at(s, wide, s.camera.eye + dir * 5_000.0)) {
+    if let Some(at) = s.learn.ring.and_then(|dir| shows_at(s, wide, s.camera.eye + dir * 5_000.0)).filter(|p| p[0].clamp(40.0, wide - 40.0) == p[0] && p[1].clamp(40.0, HEIGHT - 40.0) == p[1]) {
         o.ring(at, 26.0, 3.0, WHITE);
     }
     // Whoever is being followed: a name over him, or an arrow to where he is.

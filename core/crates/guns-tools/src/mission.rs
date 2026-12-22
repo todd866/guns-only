@@ -75,6 +75,7 @@ pub fn run(args: &[String]) {
             kept.push(name);
         }
     };
+    let mut was = None;
     for _ in 0..(6.0 * 60.0 / DT) as u32 {
         let mut input = player.input(&app, DT);
         spoil(&bad, &app, &mut input);
@@ -83,6 +84,17 @@ pub fn run(args: &[String]) {
         let Some(run) = app.run() else { break };
         let (pass, age, part) = (run.pass, run.age, run.stage);
         let (soon, _) = run.meeting(&app.frame().player);
+        if was != Some((pass, part)) {
+            was = Some((pass, part));
+            stage.receive(app.company());
+            stage.land().next = app.next_eye();
+            let first = stage.choose_land(&app.scene());
+            println!("pass {} {part:?}: choosing the land after the jump {first:.1} ms, then {:.1} ms", pass + 1, stage.choose_land(&app.scene()));
+        }
+        // What the display would have drawn meanwhile.
+        if stage.land().next.is_some() {
+            stage.choose_land(&app.scene());
+        }
         // Each picture needs a few before it, for the light and the clouds to settle.
         let moment = |at: f64, t: f64| if t < at && t >= at - 0.2 { Some(false) } else if t >= at && t < at + 2.0 * DT { Some(true) } else { None };
         let wanted = match part {

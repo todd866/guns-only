@@ -33,6 +33,15 @@ function fit() {
   return { width, height };
 }
 
+/** Puts a photograph with the player's other downloads. */
+function keep(png) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+  link.download = `guns-only-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.png`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
 /** Load some files by name, with the bar if there is one to show. */
 async function load(names, came) {
   const files = await Promise.all(names.map(name => fetchFile(base, FILES[name], came)));
@@ -159,6 +168,8 @@ async function main() {
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     const settings = game.unsaved();
     if (settings) remembered.write(settings);
+    const photograph = game.picture();
+    if (photograph) keep(photograph);
     if (!shown) {
       shown = true;
       words.classList.add("gone");

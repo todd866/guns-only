@@ -150,13 +150,15 @@ fn in_sight(eye: V3, jet: V3, land: &dyn Land) -> bool {
 const SHUTTER: f64 = 1.0 / 250.0;
 /// Radius of the front of the lens, metres.
 const GLASS: f64 = 0.045;
+/// Nothing nearer than this is drawn: the photographer and the tripod are there too.
+const NEAR: f64 = 3.5;
 /// Exposures in one photograph.
 pub const EXPOSURES: u32 = 48;
 
 impl Snap {
     /// The camera for an ordinary picture of this moment.
     pub fn camera(&self, eye: V3) -> Camera {
-        Camera { eye, att: Quat::look(self.aim, V3::UP), fov_y: self.fov, near: 1.0 }
+        Camera { eye, att: Quat::look(self.aim, V3::UP), fov_y: self.fov, near: NEAR }
     }
 
     /// One of the many instants and places on the lens that a photograph is made of: the camera, the jet and
@@ -182,7 +184,7 @@ impl Snap {
         let glass = (level.right() * c + level.up() * s) * (out * GLASS);
         // Whatever is as far off as the jet stays where it is on the picture.
         let focus = if self.sharp_on_jet() { (jet.pos - eye).length() } else { 26.0 };
-        let camera = Camera { eye: eye + glass, att: Quat::look(aim * focus - glass, V3::UP), fov_y: self.fov, near: 1.0 };
+        let camera = Camera { eye: eye + glass, att: Quat::look(aim * focus - glass, V3::UP), fov_y: self.fov, near: NEAR };
         (camera, jet, self.time + after)
     }
 

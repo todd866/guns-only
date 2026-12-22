@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn the_closest_fit_is_said_and_not_twice_running() {
         let mut words = Words::default();
-        let facts = ["good", "top", "look", "ground"];
+        let facts = ["good", "top", "look", "near", "ground"];
         let first = words.say("photo", &facts).unwrap();
         assert!(first.text.contains("visor"), "{first:?}");
         assert_ne!(words.say("photo", &facts), Some(first));

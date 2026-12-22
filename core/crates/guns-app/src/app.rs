@@ -219,6 +219,13 @@ impl App {
         true
     }
 
+    /// Fly about with nothing to do.
+    pub fn fly_free(&mut self) {
+        (self.run, self.waiting) = (None, None);
+        self.menu.mission = false;
+        self.restart();
+    }
+
     /// Put the jet where the mission begins.
     fn begin_pass(&mut self) {
         let Some(run) = &self.run else { return };
@@ -256,6 +263,20 @@ impl App {
     }
     pub fn picture_saved(&mut self, well: bool) {
         self.say(if well { "SAVED" } else { "IT WOULD NOT SAVE" });
+    }
+
+    /// Where the camera will jump to next, as far as anybody can tell, and how hurriedly to get that place
+    /// ready: while flying, the photographer's hill, and while looking at a photograph the beginning of the
+    /// next pass.
+    pub fn next_eye(&self) -> Option<(V3, usize)> {
+        let run = self.run.as_ref()?;
+        match run.stage {
+            Stage::Fly => Some((run.eye(), 1)),
+            _ => {
+                let start = run.mission.start;
+                Some((v3(start.at[0], start.height, start.at[1]), 5))
+            }
+        }
     }
 
     /// Who and what should be standing on the ground.
@@ -454,9 +475,7 @@ impl App {
     }
 
     fn leave_mission(&mut self, raw: &DeviceInput) {
-        self.run = None;
-        self.menu.mission = false;
-        self.restart();
+        self.fly_free();
         self.go(Page::Flying, raw);
     }
 

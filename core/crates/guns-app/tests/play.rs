@@ -14,18 +14,14 @@ struct Player {
 }
 
 impl Player {
+    /// Flying about over a plain.
     fn new(saved: &[u8]) -> Player {
-        Player { app: App::new(Box::new(Plain), saved, false), time: 5.0 }
+        Player::over(Box::new(Plain), saved)
     }
-    /// Out of the mission that a visit begins with, and about the sky.
-    fn free(mut self) -> Player {
-        self.frames(5, pad());
-        self.press(button::MENU);
-        self.press(button::DOWN);
-        self.press(button::DOWN);
-        self.press(button::A);
-        assert_eq!(self.app.page(), Page::Flying);
-        self
+    fn over(land: Box<dyn Land>, saved: &[u8]) -> Player {
+        let mut app = App::new(land, saved, false);
+        app.fly_free();
+        Player { app, time: 5.0 }
     }
     fn frames(&mut self, n: u32, input: DeviceInput) {
         for _ in 0..n {
@@ -84,7 +80,7 @@ fn untouched_it_flies_itself() {
 
 #[test]
 fn a_new_camera_or_a_new_flight_is_a_cut_and_pausing_is_not() {
-    let mut p = Player::new(BEEN).free();
+    let mut p = Player::new(BEEN);
     assert!(p.app.take_cut());
     p.frames(10, pad());
     p.press(button::MENU);
@@ -129,7 +125,7 @@ fn losing_the_controller_in_the_air_pauses() {
 
 #[test]
 fn handling_changes_in_the_air_and_is_remembered() {
-    let mut p = Player::new(PLAIN).free();
+    let mut p = Player::new(PLAIN);
     p.frames(2, pad());
     assert_eq!(p.app.unsaved(), None);
     p.press(button::LEFT);
@@ -137,7 +133,7 @@ fn handling_changes_in_the_air_and_is_remembered() {
     assert!(saved.contains("laws original"));
     assert_eq!(p.app.unsaved(), None);
 
-    let mut again = Player::new(saved.as_bytes()).free();
+    let mut again = Player::new(saved.as_bytes());
     again.frames(2, pad());
     again.press(button::LEFT);
     assert!(again.app.unsaved().unwrap().contains("laws corrected"));
@@ -145,7 +141,7 @@ fn handling_changes_in_the_air_and_is_remembered() {
 
 #[test]
 fn a_crash_is_over_and_flying_again_in_under_two_seconds() {
-    let mut p = Player::new(PLAIN).free();
+    let mut p = Player::new(PLAIN);
     let begun_at = p.app.frame().player.pos;
     let keys = |keys: u32| DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() };
     p.frames(2, keys(0));
@@ -220,7 +216,7 @@ fn keys(frame: &Frame) -> u32 {
 
 #[test]
 fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
-    let mut p = Player { app: App::new(Box::new(Field), BEEN, false), time: 5.0 }.free();
+    let mut p = Player::over(Box::new(Field), BEEN);
     let keyboard = |keys: u32| DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() };
     let press = |p: &mut Player, k: u32| {
         p.frames(1, DeviceInput { keys_pressed: k, ..keyboard(k) });
@@ -228,7 +224,7 @@ fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
     };
     p.frames(5, keyboard(0));
     press(&mut p, key::ESCAPE);
-    (0..4).for_each(|_| press(&mut p, key::DOWN));
+    (0..2).for_each(|_| press(&mut p, key::DOWN));
     // On the runway, the overhead break, straight in. Closing the menu begins there.
     (0..3).for_each(|_| press(&mut p, key::ENTER));
     press(&mut p, key::ESCAPE);
@@ -253,14 +249,14 @@ fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
 
 #[test]
 fn enter_does_nothing_in_the_air_and_the_menu_goes_back_to_free_flight() {
-    let mut p = Player { app: App::new(Box::new(Field), BEEN, false), time: 5.0 }.free();
+    let mut p = Player::over(Box::new(Field), BEEN);
     p.frames(60, pad());
     let before = p.app.frame().player.pos;
     p.press(button::A);
     assert!((p.app.frame().player.pos - before).length() < 100.0);
     for (presses, active) in [(3, true), (1, false)] {
         p.press(button::MENU);
-        (0..4).for_each(|_| p.press(button::DOWN));
+        (0..2).for_each(|_| p.press(button::DOWN));
         (0..presses).for_each(|_| p.press(button::A));
         p.press(button::MENU);
         assert_eq!(p.app.frame().approach.active, active);

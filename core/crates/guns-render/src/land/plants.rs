@@ -86,6 +86,8 @@ pub struct Plants {
     squares: HashMap<(i32, i32), Square>,
     /// Where the eye was when nothing was left to grow.
     settled: Option<V3>,
+    /// The same for the place the camera will jump to.
+    ready: Option<V3>,
     /// Toward the sun the shadows were worked out for.
     sun: V3,
     /// Origins not in use.
@@ -117,7 +119,7 @@ impl Plants {
     /// Dig everything up, to be planted afresh where trees may stand now.
     pub fn forget(&mut self) {
         self.spare.extend(self.squares.drain().map(|(_, s)| s.origin));
-        self.settled = None;
+        (self.settled, self.ready) = (None, None);
     }
 
     pub fn new(kit: &Kit, snow_line: f64) -> Result<Plants, LandError> {
@@ -138,6 +140,7 @@ impl Plants {
             snow_line,
             squares: HashMap::new(),
             settled: None,
+            ready: None,
             sun: V3::UP,
             spare: (super::places::ORIGINS as u32..ORIGINS as u32).collect(),
         })
@@ -145,39 +148,67 @@ impl Plants {
 
     /// Keep every square within `sight` metres of the eye grown, and forget the ones well beyond it.
     /// In flight a few come into range each second; they are grown one or two to a frame, nearest
-    /// first, starting a square's width before they are needed. After a jump all are grown at once.
-    pub fn tend(&mut self, eye: V3, sun: V3, sight: f64, soil: &Soil, ground: &Ground, places: &Places) {
+    /// first, starting a square's width before they are needed. After a jump all are grown at once, unless
+    /// the jump was foretold: `next` is where the camera will be, and how many squares to grow there
+    /// with each frame until then.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tend(&mut self, eye: V3, next: Option<(V3, usize)>, sun: V3, sight: f64, soil: &Soil, ground: &Ground, places: &Places) {
         let range = sight + SQUARE;
         let turned = self.sun != sun;
         self.sun = sun;
+        let still = |at: Option<V3>, now: V3| at.is_some_and(|at| (at - now).flat().length() < SQUARE * 0.25);
         // Squares come into range a second before they are needed, so there is no need to look each time.
-        if !turned && self.settled.is_some_and(|at| (at - eye).flat().length() < SQUARE * 0.25) {
+        let here = !turned && still(self.settled, eye);
+        let there = next.is_none_or(|(at, _)| !turned && still(self.ready, at));
+        if here && there {
             return;
         }
-        self.settled = None;
         let spare = &mut self.spare;
         self.squares.retain(|(i, j), square| {
-            let keep = !turned && away(eye, *i, *j) < range + 2.0 * SQUARE;
+            let near = |at: V3| away(at, *i, *j) < range + 2.0 * SQUARE;
+            let keep = !turned && (near(eye) || next.is_some_and(|(at, _)| near(at)));
             if !keep {
                 spare.push(square.origin);
             }
             keep
         });
+        if !here {
+            self.settled = None;
+            let wanted = self.missing(eye, range);
+            let now = if wanted.first().is_some_and(|w| w.0 < sight - SQUARE) { wanted.len() } else { wanted.len().div_ceil(40) };
+            if self.grow_all(&wanted[..now], soil, ground, places) && now == wanted.len() {
+                self.settled = Some(eye);
+            }
+        }
+        if let Some((at, most)) = next.filter(|_| !there) {
+            self.ready = None;
+            let wanted = self.missing(at, range);
+            let now = wanted.len().min(most);
+            if self.grow_all(&wanted[..now], soil, ground, places) && now == wanted.len() {
+                self.ready = Some(at);
+            }
+        }
+    }
+
+    /// Squares within range that have not been grown, nearest first.
+    fn missing(&self, eye: V3, range: f64) -> Vec<(f64, i32, i32)> {
         let near = |v: f64| ((v - range) / SQUARE).floor() as i32..=((v + range) / SQUARE).floor() as i32;
         let mut wanted: Vec<(f64, i32, i32)> = near(eye.z)
             .flat_map(|j| near(eye.x).map(move |i| (away(eye, i, j), i, j)))
             .filter(|(d, i, j)| *d < range && !self.squares.contains_key(&(*i, *j)))
             .collect();
         wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let now = if wanted.first().is_some_and(|w| w.0 < sight - SQUARE) { wanted.len() } else { wanted.len().div_ceil(40) };
-        for (_, i, j) in &wanted[..now] {
-            let Some(origin) = self.spare.pop() else { return };
+        wanted
+    }
+
+    /// False when there is no room for more.
+    fn grow_all(&mut self, wanted: &[(f64, i32, i32)], soil: &Soil, ground: &Ground, places: &Places) -> bool {
+        for (_, i, j) in wanted {
+            let Some(origin) = self.spare.pop() else { return false };
             let grown = self.grow(*i, *j, origin, soil, ground, places);
             self.squares.insert((*i, *j), grown);
         }
-        if now == wanted.len() {
-            self.settled = Some(eye);
-        }
+        true
     }
 
     pub fn squares(&self) -> impl Iterator<Item = &Square> {

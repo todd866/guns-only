@@ -145,6 +145,9 @@ struct Pipelines {
 
 pub struct Land {
     pub season: Season,
+    /// Where the camera is about to jump to, and how many squares of trees to grow there with each picture
+    /// until it does. Then the jump costs no more than any other picture.
+    pub next: Option<(V3, usize)>,
     pub hills: Hills,
     layout: wgpu::BindGroupLayout,
     pipelines: Pipelines,
@@ -215,6 +218,7 @@ impl Land {
         };
         Land {
             season: Season::default(),
+            next: None,
             hills: Hills::new(gpu),
             pipelines: pipelines(gpu, [frame_layout, &layout, jet_shadows]),
             layout,
@@ -281,7 +285,7 @@ impl Land {
         let above_ground = eye.y - l.ground.height(eye.x, eye.z);
         let sight = budget.sight as f64;
         if eye.y - l.ground.ceiling(eye.x, eye.z, sight) < sight {
-            l.plants.tend(eye, light.sun, sight.max(paint::HALF + 300.0), &l.soil, &l.ground, &l.places);
+            l.plants.tend(eye, self.next, light.sun, sight.max(paint::HALF + 300.0), &l.soil, &l.ground, &l.places);
         }
         let ink = Ink { kit: &l.kit, ground: &l.ground, places: &l.places, plants: &l.plants, sun: light.sun };
         let middle = l.paint.follow(gpu, encoder, eye, &ink);
