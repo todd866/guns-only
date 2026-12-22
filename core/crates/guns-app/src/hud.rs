@@ -634,7 +634,7 @@ fn pause(o: &mut Overlay, s: &Shown) {
                     Begin::StraightIn => "STRAIGHT IN",
                 }
             ),
-            Choice::Comfort => "HELP, TEXT AND BUTTONS".into(),
+            Choice::Comfort => "HELP AND BUTTONS".into(),
             Choice::Skip => "SKIP THIS FLIGHT".into(),
             Choice::Handling => format!("HANDLING: {}", handling(s.settings.handling)),
             Choice::View => format!("VIEW: {}", if s.settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),

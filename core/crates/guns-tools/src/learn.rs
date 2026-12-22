@@ -1,6 +1,6 @@
 //! `guns learn FOLDER [WIDTHxHEIGHT] [keyboard|pad|remote|touch] [text large] ...`: somebody who does as the drawing
 //! says flies the first flight, and a picture is kept of every line and every new thing on the display. Whatever
-//! follows the device is given to the game as if it had been saved.
+//! follows the device is given to the game as if it had been saved. `menu` in place of a device draws only the menus.
 
 use crate::offscreen::Stage;
 use guns_app::teach::Move;
@@ -52,6 +52,9 @@ pub fn run(args: &[String]) {
     let mut stage = Stage::open(size, Quality { scale: 0.6, ..Quality::TV });
     let assets = Assets::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref()).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
+    if args.get(2).is_some_and(|a| a == "menu") {
+        return menus(&mut stage, folder, size, b"");
+    }
     let mut app = App::new(Box::new(ground), saved.as_bytes(), false);
     stage.clouds(&app.scene().weather);
     let mut thumb = [0.0; 2];
@@ -88,7 +91,6 @@ pub fn run(args: &[String]) {
             break;
         }
     }
-    menus(&mut stage, folder, size, saved.as_bytes());
 }
 
 /// The menu of the first flight, and the page of help, text and buttons.
