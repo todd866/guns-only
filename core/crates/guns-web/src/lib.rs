@@ -10,7 +10,7 @@ mod prepare;
 use guns_app::guns_audio::Place;
 use guns_app::scripted::{Player, Skill};
 use guns_app::teach::Move;
-use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, Terrain, load_heavies, when::weather_over};
+use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, Terrain, load_heavies_from, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
@@ -115,7 +115,6 @@ impl Game {
         saved: String,
         floor: Vec<u8>,
         near: Vec<u8>,
-        far: Vec<u8>,
         color: Vec<u8>,
         planes: Vec<u8>,
     ) -> Result<Game, JsError> {
@@ -133,8 +132,7 @@ impl Game {
         app.offer_saving();
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
-        load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
-        load_heavies(screen.renderer()).map_err(failed)?;
+        load_jet(&mut screen, [&near, &near, &near], &color, &detail)?;
         // Its shaders are made now, behind the title, and not when the land comes.
         let renderer = screen.renderer();
         renderer.land.expect(&renderer.gpu, map);
@@ -293,6 +291,11 @@ impl Game {
     /// The jet at its best. The pictures come from `prepare_skin`.
     pub fn jet(&mut self, near: &[u8], middle: &[u8], far: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
         load_jet(&mut self.screen, [near, middle, far], color, detail)
+    }
+
+    /// The big aircraft, which are nobody's to fly: three models, then their colour and detail.
+    pub fn heavies(&mut self, airlifter: &[u8], tanker: &[u8], radar: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
+        load_heavies_from(self.screen.renderer(), [airlifter, tanker, radar, color, detail]).map_err(failed)
     }
 
     pub fn cockpit(&mut self, model: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {

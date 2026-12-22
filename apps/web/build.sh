@@ -23,7 +23,7 @@ fi
 (cd "$core" && cargo build --locked --profile "$profile" --package guns-web --package guns-worklet --target wasm32-unknown-unknown)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-wasm-bindgen --target web --no-typescript --out-name guns --out-dir "$work/code" \
+wasm-bindgen --target web --no-typescript --remove-name-section --out-name guns --out-dir "$work/code" \
     "$core/target/wasm32-unknown-unknown/$profile/guns_web.wasm"
 
 rm -rf "${out:?}"/data "${out:?}"/code-*

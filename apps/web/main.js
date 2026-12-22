@@ -139,6 +139,12 @@ async function bringTheRest(game, module, first, room, map) {
     game.cockpit(f.cockpit, color, detail);
     console.log(`[guns] page: the cockpit is ready after ${since()}`);
   };
+  const heavies = async () => {
+    const names = ["airlifter", "tanker", "radar", "heavies_color", "heavies_detail"];
+    const f = await load(names);
+    await nextPicture();
+    game.heavies(...names.map(name => f[name]));
+  };
   const none = () => new Uint8Array(0);
   // They go to the graphics card as they come, so that the whole of it is never here at once.
   const landPart = (which, bytes) => game.landPart(which, bytes);
@@ -169,7 +175,7 @@ async function bringTheRest(game, module, first, room, map) {
   };
   if (!room) {
     await draft();
-    await Promise.all([land(), jet(), cockpit()]);
+    await Promise.all([land(), jet(), cockpit(), heavies()]);
     return end();
   }
   if (room.deaths) console.log(`[guns] page: the last visit ran out of memory, so this one does without ${room.deaths > 1 ? "the land" : "the detail"}`);
@@ -190,6 +196,7 @@ async function bringTheRest(game, module, first, room, map) {
       afresh();
       await jet();
       await cockpit();
+      await heavies();
     }
   }
   end();
@@ -223,7 +230,7 @@ async function main() {
   await start({ module_or_path: module });
 
   Object.assign(canvas, fit());
-  const game = await Game.open(canvas, large, map, here.has("demo"), saved, f[`floor-${map}`], f["jet-light"], f["jet-far"], f["jet-light-color"], f["jet-light-planes"]);
+  const game = await Game.open(canvas, large, map, here.has("demo"), saved, f[`floor-${map}`], f["jet-light"], f["jet-light-color"], f["jet-light-planes"]);
   console.log(`[guns] page: the graphics card is ready after ${since()}`);
   const grown = await clouds;
   if (grown) game.clouds(...grown);
