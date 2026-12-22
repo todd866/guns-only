@@ -16,8 +16,8 @@ const ROOT = path.resolve(
   "../../../../../",
 );
 
-test("README describes the current production door, controls and telemetry boundary", async () => {
-  const readme = await readFile(path.join(ROOT, "README.md"), "utf8");
+test("The classic game's readme describes its door, controls and telemetry boundary", async () => {
+  const readme = await readFile(path.join(ROOT, "docs/old-game/readme.md"), "utf8");
   assert.match(readme, /\[guns-only\.com\]\(https:\/\/guns-only\.com\)/);
   assert.doesNotMatch(readme, /guns-only\.vercel\.app/);
   assert.match(readme, /left stick for throttle\/yaw/i);
