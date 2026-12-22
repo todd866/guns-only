@@ -267,7 +267,10 @@ impl Screen {
         let view = picture.texture.create_view(&wgpu::TextureViewDescriptor { format, ..Default::default() });
         let display = (self.config.width, self.config.height);
         match app.exposing(display) {
-            Some(photo) => self.develop(app, &photo, &view),
+            Some(photo) => {
+                app.dress(&mut self.renderer);
+                self.develop(app, &photo, &view);
+            }
             None => {
                 self.developing.of = None;
                 app.show_life(display, &mut self.renderer);

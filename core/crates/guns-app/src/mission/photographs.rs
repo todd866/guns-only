@@ -211,13 +211,14 @@ impl Photographs {
     fn guide(&mut self, b: &mut Base, jet: &JetFrame, career: &mut Career) {
         let (soon, _) = self.meeting(jet);
         let word = self.ask().word();
+        let light = b.mission.light[1];
         let side = if (self.person.eye - jet.pos).dot(V3::UP.cross(jet.vel)) > 0.0 { "right" } else { "left" };
         if !self.told.ask && b.age > 0.4 {
             self.told.ask = true;
             if self.pass == 0 {
-                b.speech.say(career.words.say("arrive", &[]));
+                b.speech.say(career.words.say("arrive", &[light]));
             }
-            b.speech.say(career.words.say(&format!("ask.{word}"), &[]));
+            b.speech.say(career.words.say(&format!("ask.{word}"), &[light, side]));
         }
         if !self.told.call && (0.0..CALL).contains(&soon) && self.away(jet) < 1_300.0 {
             self.told.call = true;
@@ -226,7 +227,7 @@ impl Photographs {
         let above = jet.pos.y > self.person.eye.y + 60.0;
         if !self.told.low && (CALL + 1.5..9.0).contains(&soon) && (above || self.pass == 0 && b.speech.is_quiet()) {
             self.told.low = true;
-            b.speech.cut_in(career.words.say(if above { "do.higher" } else { "do.low" }, &[side]));
+            b.speech.cut_in(career.words.say(if above { "do.higher" } else { "do.low" }, &[side, light]));
         }
         if !self.told.lost && b.age > 12.0 && self.person.nearest > 2_500.0 && soon < 0.0 {
             self.told.lost = true;
@@ -265,7 +266,7 @@ impl Photographs {
         let again = self.pass > 0 && self.photos.get(self.pass - 1).is_some_and(|p| p.score < FAIR);
         let word = self.ask().word();
         let Some(photo) = self.photos.get_mut(self.pass).filter(|p| p.caption.text.is_empty()) else { return };
-        for (fact, is) in [("again", again), ("asked", photo.asked), ("pending", !career.is_named())] {
+        for (fact, is) in [("again", again), ("asked", photo.asked), ("pending", !career.is_named()), (b.mission.light[1], !b.mission.light[1].is_empty())] {
             if is && self.instead.is_none() {
                 photo.facts.push(fact);
             }

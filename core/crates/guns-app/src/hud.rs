@@ -56,7 +56,7 @@ pub struct Shown<'a> {
     /// The mission being flown.
     pub mission: Option<page::View<'a>>,
     /// The photograph of the album that is open.
-    pub album: (&'a Career, usize),
+    pub album: (&'a Career, usize, bool),
     /// Away from the valley, where the album is.
     pub north: bool,
     /// How much of the picture is hidden in white, 0..1.
@@ -121,7 +121,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     match (s.menu.page, &s.mission) {
         (Page::Viewing, Some(m)) => page::viewing(&mut o, m, display),
-        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, display, s.device, s.glass.as_ref()),
+        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, s.album.2, display, s.device, s.glass.as_ref()),
         _ => {}
     }
     // A menu for fingers needs the whole of a phone.
@@ -202,7 +202,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         (Page::Title, Some(g)) => glass::title(&mut o, s, g),
         (Page::Paused, Some(g)) if let Some(at) = &s.learn.elsewhere => glass::elsewhere(&mut o, s, g, at),
         (Page::Paused, None) if let Some(at) = &s.learn.elsewhere => {
-            lines(&mut o, &at.names(s.learn.learner, s.settings.when), at.lit);
+            lines(&mut o, &at.names(s.learn.learner, s.settings.when, s.album.0), at.lit);
         }
         (Page::Paused, Some(g)) if let Some(d) = &s.learn.desk => {
             let rows: Vec<_> = desk::lines(d, s.settings, &s.learn.teacher.known, s.device).iter().map(|(a, b, _)| (*a, *b)).collect();
@@ -1087,7 +1087,7 @@ mod tests {
                                 landed: (view == View::Chase).then(|| (touchdown.landing(), touchdown)),
                                 rotate: 70.0,
                                 mission: None,
-                                album: (&career, 0),
+                                album: (&career, 0, false),
                                 north: false,
                                 veil: 0.5,
                                 timing: Some(&second),
@@ -1166,7 +1166,7 @@ mod tests {
                                 landed: Some((touchdown.landing(), touchdown)),
                                 rotate: 70.0,
                                 mission: None,
-                                album: (&career, 0),
+                                album: (&career, 0, false),
                                 north: false,
                                 veil: 0.0,
                                 timing: None,

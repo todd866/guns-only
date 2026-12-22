@@ -9,6 +9,7 @@ use crate::career::{Career, UNNAMED};
 use crate::help::Ring;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
+use crate::mission::list;
 use crate::mission::run::{Run, Stage, TITLE};
 use crate::mission::{Ask, low_page, push, push_page};
 use guns_core::units::NM;
@@ -28,6 +29,8 @@ pub enum Button {
     Close,
     /// For a finger, which has no other way to it.
     Menu,
+    /// The same in the next light, by its name in the list.
+    Another(&'static str),
 }
 
 impl Button {
@@ -40,6 +43,7 @@ impl Button {
             Button::Free => "SOMETHING ELSE",
             Button::Close => "CLOSE",
             Button::Menu => "MENU",
+            Button::Another(id) => list::find(id).map_or("", |m| m.light[0]),
         }
     }
 }
@@ -565,6 +569,9 @@ fn results(o: &mut Overlay, v: &View, display: (u32, u32)) {
     let name = &v.career.callsign;
     let mention = if name == UNNAMED { "CALLSIGN PENDING".to_string() } else { format!("CALLSIGN {name}") };
     o.text(&mention, [x, y], Align::Left, 16.0, QUIET);
+    if let Some(shut) = list::opened_by(v.run.mission.id).filter(|m| !v.career.is_open(m)) {
+        o.text(&format!("BRONZE BRINGS {}", shut.light[0]), [x, y + 26.0], Align::Left, 16.0, QUIET);
+    }
     if let Some((line, solid)) = v.run.speech.showing() {
         let words = wrapped(line.text, 22.0, right - x);
         for (i, l) in words.iter().enumerate() {
@@ -575,13 +582,20 @@ fn results(o: &mut Overlay, v: &View, display: (u32, u32)) {
 }
 
 /// A photograph from the album.
-pub fn album(o: &mut Overlay, career: &Career, at: usize, display: (u32, u32), device: Device, glass: Option<&Glass>) {
+#[allow(clippy::too_many_arguments)]
+pub fn album(o: &mut Overlay, career: &Career, at: usize, here: bool, display: (u32, u32), device: Device, glass: Option<&Glass>) {
     let Some(kept) = career.album.get(at) else {
         o.text("NOTHING IN THE ALBUM YET", [o.width * 0.5, HEIGHT * 0.5], Align::Middle, 34.0, WHITE);
         o.text("DOT IS ON THE RIDGE BY EIGHT", [o.width * 0.5, HEIGHT * 0.5 + 54.0], Align::Middle, 20.0, QUIET);
         return;
     };
     let [l, t, w, h] = mount(o, display, print_place(display, false, glass));
+    if !here {
+        // It is printed again from the land itself.
+        let country = list::find(&kept.mission).map_or("", |m| m.map.name).to_uppercase();
+        o.panel([l, t], [w, h], 0.0, [0.03, 0.03, 0.035, 1.0]);
+        o.text(&format!("TAKEN IN {country}"), [l + w * 0.5, t + h * 0.5], Align::Middle, (w / 26.0).min(26.0), PAPER);
+    }
     if let Some(g) = glass {
         return phone_album(o, g, career, at, t + h);
     }

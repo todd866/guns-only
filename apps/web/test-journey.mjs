@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { GO, IPHONE, touching, lines } from "./test-phone.mjs";
+import { GO, GO_ALASKA, IPHONE, touching, lines } from "./test-phone.mjs";
 
 const AIR = 1, MENU = 2, PICTURE = 3;
 const FLYING = 0, PRINT = 2;
@@ -176,7 +176,7 @@ export async function goToAlaska(browser, address, out, watch, kind) {
   await page.screenshot({ path: join(out, `alaska-${kind}-1-menu.png`), timeout: 900_000 });
   // Take off, runway 24.
   // The page goes away under the last press.
-  await afresh(() => hands.choose(3, 10).catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
+  await afresh(() => hands.choose(GO_ALASKA.indexOf("take off 24"), GO_ALASKA.length).catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
   assert(over(2) && !over(1), "it goes to Alaska");
   assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^over alaska-off-24$/m);
   const leg = () => page.evaluate(() => window.game.state()[5]);
@@ -188,6 +188,66 @@ export async function goToAlaska(browser, address, out, watch, kind) {
   await page.screenshot({ path: join(out, `alaska-${kind}-2-runway.png`), timeout: 900_000 });
   await afresh(() => page.reload());
   assert(over(phone ? 1 : 2), "the next visit");
+  well();
+  await context.close();
+}
+
+/** The low route, chosen from the menu over Alaska and flown to its photograph with keys. */
+export async function flyTheLowRoute(browser, address, out, watch) {
+  const context = await browser.newContext({ viewport: { width: 480, height: 270 }, acceptDownloads: true, userAgent: IPHONE });
+  const page = await context.newPage();
+  const { heard, well } = watch(page);
+  await page.addInitScript(name => localStorage.getItem(name) ?? localStorage.setItem(name, "begun yes\nview chase"), SAVED);
+  await page.goto(`${address}/?map=alaska`);
+  await heard("page: flying", 400);
+  await heard("the land has arrived", 900);
+  await heard("everything is here", 900);
+  const hands = keys(page);
+  const picture = name => page.screenshot({ path: join(out, `low-${name}.png`), timeout: 900_000 });
+  const nextPicture = () => page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
+  const look = () => page.evaluate(() => {
+    const [right, up, , round, , part, stage, , album] = window.game.wish();
+    const state = window.game.state();
+    return { right, up, power: 0, round: Math.abs(round) > 0.5, part, stage, album, where: state[4], heading: state[0] };
+  });
+  // The first press says that somebody is there.
+  await page.keyboard.press("ArrowRight");
+  await nextPicture();
+  await hands.menu();
+  await hands.choose(ELSE, CHOICES);
+  await picture("0-menu");
+  await hands.choose(GO_ALASKA.indexOf("low"), GO_ALASKA.length);
+  await nextPicture();
+  assert.equal(await page.evaluate(() => window.game.goal()), "THE RIVER");
+  await picture("1-glacier");
+  await page.evaluate(() => window.game.hurry(1));
+  const taken = new Set();
+  let s;
+  for (const end = Date.now() + 2_400_000; ; await nextPicture()) {
+    s = await look();
+    well();
+    if (s.stage > FLYING) break;
+    assert(Date.now() < end, `it does not end: ${JSON.stringify(s)}`);
+    assert.equal(s.part, 2, JSON.stringify(s));
+    await hands.does(s);
+    const place = await page.evaluate(() => window.game.goal());
+    if (!taken.has(place)) {
+      taken.add(place);
+      console.log(`low: ${place}`);
+      await picture(`2-${place.toLowerCase().replaceAll(" ", "-")}`);
+    }
+  }
+  await hands.rest();
+  assert(["THE NARROWS", "ROUND BEHIND THE HILL", "THE HILL", "THE FLATS"].every(p => taken.has(p)), [...taken].join());
+  await page.evaluate(() => window.game.hurry(3));
+  while ((s = await look()).stage !== PRINT) { well(); await nextPicture(); }
+  await page.evaluate(() => window.game.hurry(0));
+  for (let i = 0; i < 6; i++) await nextPicture();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 900_000 }), hands.button(2)]);
+  const kept = join(out, "low-photograph.png");
+  await download.saveAs(kept);
+  await picture("3-photograph");
+  await isAPhotograph(page, await readFile(kept), [480, 270], "low");
   well();
   await context.close();
 }

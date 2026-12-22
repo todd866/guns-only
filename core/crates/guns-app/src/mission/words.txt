@@ -28,6 +28,8 @@
 # "{watch}" is the time by the player's own watch.
 # Where she is from the jet, when she says what to do:
 #   left, right
+# The light it is taken in:
+#   evening, dawn, late, snow
 # And at the end of a mission:
 #   top, gold, silver, bronze   the medal
 
@@ -48,6 +50,12 @@ good | Sharp nose, sharp tail. I shan't be telling Colin where I was standing.
 good | Four hours, two showers, one jet. Worth it. Don't tell the jet.
 good level | Level with me. I've had conversations further apart than that.
 good look | That wave was for me. I've decided.
+good dawn once | You came out of the mist as if somebody had just thought of you.
+good dawn top | Mist below, sun on your back. I walked round the whole valley for that.
+good late once | That was the last of it. The light went out about a second behind you.
+good late top | Everything else in it is already night. You aren't.
+good snow once | First snow, and you. The snow will still be here on Tuesday.
+good snow top | Grey jet, white hill. You could have worn a hat.
 fair | Usable.
 fair !look !top | Usable. You could have looked.
 fair side | Usable. A bit of a passport photograph.
@@ -72,12 +80,19 @@ small sky | Sky, with noise.
 small ground | Very nice hill. There's a jet on it somewhere.
 against | Silhouette. Could be you. Could be a goose with ambitions.
 dark | Dark jet, dark hill. It's a hole in the trees with a tail number.
+dark late | You were under the light. It was just above you. It was lovely up there.
 gear | Wheels down the whole way through. I'm not angry. I'm just going to post it.
 side | Side on. It's how you'd draw one if you'd had one described.
  | It's a picture of a jet. I'll say that for it.
 
 # ---- Before the first pass ----
 [arrive] DOT
+dawn once | I've moved to the other side. The sun's behind me here. So is a bull.
+dawn | Mist's lifting. Give it a minute. Give me a flask.
+late once | One hill's worth of sun left, and it's going up the wall as I watch.
+late | It'll be dark at the bottom. Don't be at the bottom.
+snow once | It snowed. I've got both gloves on and I can't feel the button.
+snow | The sheep have gone in. That's how you know who's clever.
 once | On the ridge by eight. Flask, stool, spare flask. No pressure.
  | Someone shouted "incoming". It was a gravel truck.
  | I've told the others you're coming. There are nine of us now. One's brought a child.
@@ -95,8 +110,9 @@ once | On the ridge by eight. Flask, stool, spare flask. No pressure.
 
 # ---- One thing to do at a time. Said by a person, never by the game. ----
 [do.low] DOT
-right | Down in the valley. I'm above you, on the right.
-left | Down in the valley. I'm above you, on the left.
+late | Stay up in the sun. The valley's gone dark already.
+right !late | Down in the valley. I'm above you, on the right.
+left !late | Down in the valley. I'm above you, on the left.
 [do.top] DOT
 right | Bank right. Now.
 left | Bank left. Now.

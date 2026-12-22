@@ -267,6 +267,11 @@ impl Game {
         self.app.caption().line.map(|l| l.text).unwrap_or_default()
     }
 
+    /// Where a low route goes next, for the page's test.
+    pub fn goal(&self) -> String {
+        self.app.run().and_then(|r| r.low()).map_or(String::new(), |l| l.goal().0.into())
+    }
+
     /// The page was hidden or lost the keyboard.
     pub fn pause(&mut self) {
         self.app.suspend();

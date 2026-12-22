@@ -4,9 +4,21 @@
 use crate::app::{SKY, weather};
 use guns_core::V3;
 use guns_core::math::smoothstep;
+use guns_core::units::deg;
 use guns_render::guns_world::Map;
 use guns_render::land::Season;
 use guns_render::{Light, Weather};
+
+/// What a mission may change over the first map, which has one season.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sky {
+    /// Compass heading and height of the sun, degrees.
+    pub sun: [f64; 2],
+    pub snow_line: f64,
+    /// Mist on the valley floors, and falling snow: see [`Conditions`].
+    pub mist: f64,
+    pub falling: f64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Conditions {
@@ -35,6 +47,12 @@ impl Conditions {
     /// The evening that every flight over the first map has.
     pub fn valley(map: &Map) -> Conditions {
         Conditions { sun: SKY.light().sun, weather: weather(), autumn: 1.0, snow_line: map.snow_line, mist: 0.0, winter: 0.0, white: 0.0, frost: 0.0 }
+    }
+
+    /// The same valley under another sky.
+    pub fn under(self, sky: &Sky) -> Conditions {
+        let [round, up] = sky.sun.map(deg);
+        Conditions { sun: V3::from_heading(round, up), snow_line: sky.snow_line, mist: sky.mist, white: sky.falling, ..self }
     }
 
     /// In the north on a day of the year, at an hour by the clocks there. The leaves turn in the first weeks of

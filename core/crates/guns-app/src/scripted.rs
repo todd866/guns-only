@@ -115,7 +115,9 @@ impl Player {
         let aside = to_deg(wrap_pi((aim - jet.pos).heading() - jet.vel.heading()));
         let clear = jet.pos.y - jet.agl + 60.0;
         let far = ((aim - eye).length() / 5_000.0).min(1.0);
-        let level = (eye.y + h.above + far * 90.0).max(clear);
+        // At the end of the day the light is only high up.
+        let above = if run.mission.light[1] == "late" { h.above.max(4.0) } else { h.above };
+        let level = (eye.y + above + far * 90.0).max(clear);
         let climb = to_deg(jet.vel.elevation());
         let wanted_climb = ((level - jet.pos.y) / 6.0).clamp(-7.0, 9.0);
 
@@ -179,7 +181,14 @@ impl Player {
         self.work(&mut out, jet, [right, pull], [aside, wanted - climb], rolling, ring, dt);
         let look = self.asked > h.late && soon > -0.8 && self.skill != Skill::First;
         let (buttons, keys) = if look { (button::CLICK | button::A, key::SPACE) } else { (0, 0) };
-        let buttons = if self.device == Device::Pad { buttons & button::A } else { buttons };
+        let buttons = match self.device {
+            Device::Pad => buttons & button::A,
+            Device::Touch => {
+                out.right[0] = if look { 1.0 } else { 0.0 };
+                0
+            }
+            _ => buttons,
+        };
         let keys = keys | out.keys;
         self.push(&mut out, buttons, keys);
         out
@@ -263,7 +272,10 @@ impl Player {
 /// The nearest point on the way that is a little ahead of `at`.
 fn on_route(at: V3, eye: V3, aside: f64) -> V3 {
     let along = V3::from_heading(deg(ONWARD), 0.0);
-    let abeam = eye + V3::UP.cross(along) * -aside;
+    // She may be on either side of the way.
+    let [east, north] = ROUTE[ROUTE.len() - 1];
+    let side = if (eye - v3(east, 0.0, north)).dot(V3::UP.cross(along)) > 0.0 { -aside } else { aside };
+    let abeam = eye + V3::UP.cross(along) * side;
     let mut way: Vec<V3> = ROUTE.iter().map(|p| v3(p[0], 0.0, p[1])).collect();
     way.extend([-250.0, 400.0, 2_500.0].map(|d| (abeam + along * d).flat()));
     let at = at.flat();

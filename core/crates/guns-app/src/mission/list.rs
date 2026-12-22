@@ -1,7 +1,7 @@
 //! The missions, as data. A new one is an entry here and some words in words.txt; places, runways and
 //! aircraft belong to the mission and never to the code that flies it.
 
-use crate::when::{AUGUST_14, Conditions, When, weather_over};
+use crate::when::{AUGUST_14, Conditions, When, weather_over, Sky};
 use crate::wing::join;
 use guns_core::JetKind;
 use guns_core::units::FT;
@@ -151,7 +151,10 @@ impl Mission {
     pub fn conditions(&self) -> Conditions {
         match self.when {
             Some((day, hour)) => Conditions::north(self.map, day, hour, weather_over(self.map)),
-            None => When::default().conditions(self.map),
+            None => {
+                let usual = When::default().conditions(self.map);
+                self.sky.as_ref().map_or(usual, |sky| usual.under(sky))
+            }
         }
     }
 }
@@ -166,6 +169,12 @@ pub struct Mission {
     pub map: &'static Map,
     /// The day of the year and the hour, over a map that has seasons.
     pub when: Option<(f64, f64)>,
+    /// Another sky over the first map, in place of its usual evening.
+    pub sky: Option<Sky>,
+    /// What the light is called, when the same thing can be done in several, and the word for it in words.txt.
+    pub light: [&'static str; 2],
+    /// The mission that has to have earned a medal before this one is offered.
+    pub opens_after: Option<&'static str>,
     pub start: Start,
     pub task: Task,
     /// For a controller or keys, and for the remote, which has its own.
@@ -314,12 +323,16 @@ const EVERYONE: [Group; 24] = [
 /// The lake where two valleys part, up in the mountains north of the head of the inlet.
 const LAKE: Place = [-30_184.0, 51_597.0];
 
-pub static MISSIONS: [Mission; 3] = [Mission {
+/// The photograph mission, in the evening of the first visit.
+const TOPSIDE: Mission = Mission {
     id: "topside",
     title: "TOPSIDE",
     craft: Craft::Raptor,
     map: &maps::CANYON,
     when: None,
+    sky: None,
+    light: ["EVENING", "evening"],
+    opens_after: None,
     start: Start { at: [-43_251.0, -18_232.0], height: 868.0, heading: 126.0, knots: 420.0, damp: 1.0 },
     task: Task::Photographs(Spotter { at: DOT, eye: 1.25, other: [-39_404.0, -22_292.0], asks: &[Ask::Top, Ask::Burner, Ask::Look] }),
     // From scripted players (tests/topside.rs). With keys or a controller somebody who has just sat down
@@ -344,12 +357,56 @@ pub static MISSIONS: [Mission; 3] = [Mission {
     ],
     after: &[],
     life: nobody,
-}, Mission {
+};
+
+/// The other side of the valley, with the morning behind it. She has walked round.
+const EAST_BANK: Place = [-38_766.0, -21_709.0];
+
+/// The same valley again for whoever did well enough to be asked back.
+const DAWN: Mission = Mission {
+    id: "topside-dawn",
+    sky: Some(Sky { sun: [114.0, 11.5], snow_line: 1_780.0, mist: 0.0065, falling: 0.0 }),
+    light: ["DAWN MIST", "dawn"],
+    opens_after: Some("topside"),
+    task: Task::Photographs(Spotter { at: EAST_BANK, eye: 1.25, other: [-38_742.0, -21_736.0], asks: &[Ask::Top, Ask::Look, Ask::Burner] }),
+    company: &[
+        Visitor { name: "spotter", at: EAST_BANK, heading: 4.2, room: 16.0 },
+        sheep(-38_742.0, -21_736.0, 0.4),
+        sheep(-38_735.0, -21_728.0, 2.9),
+        sheep(-38_748.0, -21_728.0, 5.3),
+        clearing(-38_820.0, -21_740.0, 75.0),
+        clearing(-38_880.0, -21_800.0, 95.0),
+        clearing(-38_900.0, -21_690.0, 95.0),
+        clearing(-38_830.0, -21_860.0, 90.0),
+        clearing(-38_900.0, -21_580.0, 90.0),
+    ],
+    ..TOPSIDE
+};
+const LAST_LIGHT: Mission = Mission {
+    id: "topside-late",
+    sky: Some(Sky { sun: [247.0, 9.9], snow_line: 1_780.0, mist: 0.0, falling: 0.0 }),
+    light: ["LAST LIGHT", "late"],
+    opens_after: Some("topside-dawn"),
+    ..TOPSIDE
+};
+const SNOW: Mission = Mission {
+    id: "topside-snow",
+    sky: Some(Sky { sun: [222.0, 23.0], snow_line: 700.0, mist: 0.0, falling: 0.000_12 }),
+    light: ["FIRST SNOW", "snow"],
+    opens_after: Some("topside-late"),
+    ..TOPSIDE
+};
+
+/// In the order they are offered.
+pub static MISSIONS: [Mission; 6] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     id: "push",
     title: "THE PUSH",
     craft: Craft::Raptor,
     map: &maps::ALASKA,
     when: Some((AUGUST_14, 11.0)),
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
     start: Start { at: [1_500.0, 52_000.0], height: 6_100.0, heading: 269.3, knots: 325.0, damp: 0.6 },
     task: Task::Push(Rendezvous {
         name: "THE LAKE",
@@ -374,6 +431,9 @@ pub static MISSIONS: [Mission; 3] = [Mission {
     craft: Craft::Raptor,
     map: &maps::ALASKA,
     when: Some((AUGUST_14, 12.2)),
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
     start: Start { at: [40_000.0, 9_800.0], height: 1_244.0, heading: 288.0, knots: 420.0, damp: 0.7 },
     task: Task::Low(LowRoute {
         way: &[
@@ -405,4 +465,16 @@ pub fn find(id: &str) -> Option<&'static Mission> {
 /// What to fly first over this map.
 pub fn first(map: &Map) -> &'static Mission {
     MISSIONS.iter().find(|m| m.map == map).unwrap_or(&MISSIONS[0])
+}
+
+/// The same thing to do in every light there is, in the order they open.
+pub fn lights(mission: &Mission) -> impl Iterator<Item = &'static Mission> {
+    let map = mission.map;
+    let lit = !mission.light[0].is_empty();
+    MISSIONS.iter().filter(move |m| lit && m.map == map && !m.light[0].is_empty())
+}
+
+/// What doing this well opens.
+pub fn opened_by(id: &str) -> Option<&'static Mission> {
+    MISSIONS.iter().find(|m| m.opens_after == Some(id))
 }

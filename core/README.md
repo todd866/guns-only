@@ -62,6 +62,9 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   `words.txt`, replaces what is said at the same moments. Without it the missions play the same with other words.
 - In a push everybody's turn is worked out backwards from the picture at the time, in `list.rs`. `tests/push.rs` flies it on
   every device; `guns mission push FOLDER 1280x720 keyboard first 1 60,0,-4` keeps pictures so many seconds before it.
+- The photograph mission has several lights, each a mission of its own in `list.rs`: `sky` is its sun, mist and snow, and
+  `opens_after` the one that has to have earned a medal. `Career::light` is the one last flown. `GUNS_LIGHT=topside-dawn guns
+  mission …` flies another. The hills' shadows are worked out again for a new sun, which takes about half a second.
 - On the low route `Record.lowest` is how low it went, and `notes` say `low`, `as-told` or `right`, with `saved` when ground
   avoidance had to fly, `town` and `hay`. A mission's `life` is who lives there for it; `after` is its ground once the hay has
   gone. `guns mission low FOLDER 1280x720 keyboard regular 1 5,96,176 160` keeps pictures by the second, at so many metres.
