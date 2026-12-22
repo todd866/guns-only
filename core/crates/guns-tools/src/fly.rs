@@ -80,7 +80,7 @@ pub fn fly(args: &[String]) {
 
 /// `guns go DIRECTORY WHAT [WIDTHxHEIGHT] [detail] [WHEN]`: from the valley to something there is to fly in the
 /// north, the way the apps go, by the words of `Go::read` and `When::ALL`. Then a picture from the cockpit and
-/// one from outside, on arrival and as it flies on with no hands.
+/// one from outside, on arrival and as it flies on by itself, off the ground if it stands on it.
 pub fn go(args: &[String]) {
     let word = |i: usize, usual: &str| args.get(i).cloned().unwrap_or_else(|| usual.into());
     let what = word(1, "alaska-knik");
@@ -101,11 +101,20 @@ pub fn go(args: &[String]) {
         longest = longest.max(began.elapsed().as_secs_f64());
     }
     println!("there after {:.1} s, {:.0} ms of it with nothing moving", set_off.elapsed().as_secs_f64(), longest * 1e3);
-    for (i, seconds) in [0.5, 12.0, 30.0].into_iter().enumerate() {
+    if let Some(life) = app.life() {
+        println!("about: {} on the roads, {} flocks, {} people", life.traffic().count(), life.flocks().count(), life.folk().count());
+    }
+    for (i, seconds) in [4.0, 16.0, 40.0].into_iter().enumerate() {
         for view in ["cockpit", "chase"] {
             for frame in 0..(seconds * 30.0) as u32 {
                 time += 1.0 / 60.0;
-                app.advance(time, &DeviceInput::default());
+                let input = match app.frame().approach.leg {
+                    Leg::LineUp if i > 0 => DeviceInput { pressed: button::UP, buttons: button::UP, ..slide(0.0) },
+                    Leg::Rotate => slide(-0.5),
+                    _ if app.frame().approach.flare => slide(-0.7),
+                    _ => slide(0.0),
+                };
+                app.advance(time, &DeviceInput { device: Device::Remote as u32, ..input });
                 if frame + 14 > (seconds * 30.0) as u32 {
                     stage.show_life(&mut app);
                     stage.draw(&app.scene());

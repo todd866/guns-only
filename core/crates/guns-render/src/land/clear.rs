@@ -46,6 +46,15 @@ impl Built {
         }
         Built { roads: roads.into(), towns: towns.into(), paving }
     }
+
+    /// The triangles of paving within `reach` metres of a place, east or west and north or south.
+    pub fn paved(&self, at: [f64; 2], reach: f64) -> impl Iterator<Item = &[[f64; 2]; 3]> {
+        let span = |k: usize| ((at[k] - reach) / SQUARE).floor() as i32..=((at[k] + reach) / SQUARE).floor() as i32;
+        let mut all: Vec<(u32, u32)> = span(1).flat_map(|j| span(0).filter_map(move |i| self.paving.get(&(i, j)))).flatten().copied().collect();
+        all.sort_unstable();
+        all.dedup();
+        all.into_iter().map(|(lot, k)| &self.towns.lots[lot as usize].corners.as_chunks::<3>().0[k as usize])
+    }
 }
 
 /// Some of the houses, for people to live in. Every house of a city would be more than anyone could look at, so in a

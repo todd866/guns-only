@@ -1485,6 +1485,10 @@ impl App {
 
 /// What a playtest may ask, which nobody who plays can see.
 impl App {
+    /// Who else is about.
+    pub fn life(&self) -> Option<&Life> {
+        self.life.as_ref()
+    }
     /// The first flight is still going on.
     pub fn first_flight(&self) -> bool {
         self.school.first()
