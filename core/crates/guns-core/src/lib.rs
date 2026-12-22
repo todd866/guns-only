@@ -9,7 +9,7 @@ pub mod rng;
 pub mod units;
 
 pub use frame::{Event, EventKind, Frame, JetFrame, JetId, JetKind, Livery, Side};
-pub use input::{Controls, Device, DeviceInput, button};
+pub use input::{Controls, Device, DeviceInput, button, key};
 pub use math::{Quat, V3, v3};
 pub use rng::Rng;
 

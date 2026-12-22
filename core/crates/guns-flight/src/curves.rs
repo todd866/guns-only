@@ -9,13 +9,13 @@ use guns_core::units::{deg, to_deg};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Handling {
     /// The browser game, exactly.
+    #[default]
     Original,
     /// The same jet with its faults put right. Hard turns cost speed, a straight pull stays straight,
     /// rolling while pulling keeps the G, and the pedals no longer throw the nose sideways at speed.
     /// Two smaller ones follow from those: a jet too slow to hold itself up lets its nose fall, and a
     /// push with the override respects the G limit. The drag is provisional: fitted to a formula, not
     /// to F-22 data.
-    #[default]
     Corrected,
 }
 

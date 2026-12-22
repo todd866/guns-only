@@ -8,9 +8,12 @@
 
 pub mod camera;
 pub mod gpu;
+mod lettering;
+pub mod overlay;
 
 pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
+pub use overlay::{Overlay, OverlayPass};
 pub use wgpu;
 
 use guns_core::Frame;

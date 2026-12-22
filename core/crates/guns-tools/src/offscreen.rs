@@ -1,11 +1,12 @@
 //! Draw into memory instead of onto a display.
 
-use guns_render::{Gpu, Quality, Renderer, Scene, wgpu};
+use guns_render::{Gpu, Overlay, OverlayPass, Quality, Renderer, Scene, wgpu};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 pub struct Stage {
     renderer: Renderer,
+    overlay: OverlayPass,
     target: guns_render::Target,
     buffer: wgpu::Buffer,
     size: (u32, u32),
@@ -28,7 +29,8 @@ impl Stage {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        Stage { renderer: Renderer::new(gpu, FORMAT, size), target, buffer, size, row }
+        let overlay = OverlayPass::new(&gpu, FORMAT);
+        Stage { renderer: Renderer::new(gpu, FORMAT, size), overlay, target, buffer, size, row }
     }
 
     pub fn device_name(&self) -> String {
@@ -36,8 +38,9 @@ impl Stage {
     }
 
     /// Tightly packed RGBA, top row first.
-    pub fn picture(&mut self, scene: &Scene<'_>) -> Vec<u8> {
+    pub fn picture(&mut self, scene: &Scene<'_>, overlay: &Overlay) -> Vec<u8> {
         self.renderer.draw(scene, &self.target.view);
+        self.overlay.draw(&self.renderer.gpu, overlay, self.size, &self.target.view);
         let gpu = &self.renderer.gpu;
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(

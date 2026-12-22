@@ -46,9 +46,34 @@ pub mod button {
     /// Start, or the remote's Back button. It pauses in flight and goes back in a menu.
     pub const MENU: u32 = 1 << 12;
     pub const OPTIONS: u32 = 1 << 13;
-    /// The remote's centre press.
+    /// The remote's pad pressed anywhere, its ring included.
     pub const CLICK: u32 = 1 << 14;
     pub const PLAY_PAUSE: u32 = 1 << 15;
+}
+
+/// Key bits in [`DeviceInput::keys`], named for what is printed on an American keyboard.
+pub mod key {
+    pub const UP: u32 = 1 << 0;
+    pub const DOWN: u32 = 1 << 1;
+    pub const LEFT: u32 = 1 << 2;
+    pub const RIGHT: u32 = 1 << 3;
+    pub const A: u32 = 1 << 4;
+    pub const D: u32 = 1 << 5;
+    pub const W: u32 = 1 << 6;
+    pub const S: u32 = 1 << 7;
+    pub const SPACE: u32 = 1 << 8;
+    pub const G: u32 = 1 << 9;
+    pub const H: u32 = 1 << 10;
+    pub const R: u32 = 1 << 11;
+    pub const T: u32 = 1 << 12;
+    pub const C: u32 = 1 << 13;
+    pub const P: u32 = 1 << 14;
+    pub const I: u32 = 1 << 15;
+    pub const J: u32 = 1 << 16;
+    pub const K: u32 = 1 << 17;
+    pub const L: u32 = 1 << 18;
+    pub const ENTER: u32 = 1 << 19;
+    pub const ESCAPE: u32 = 1 << 20;
 }
 
 /// Raw hardware state, sampled once per display frame. Plain data, so it can cross a C or
@@ -58,8 +83,14 @@ pub mod button {
 pub struct DeviceInput {
     /// A [`Device`] value.
     pub device: u32,
-    /// Buttons held now: [`button`] bits.
+    /// Buttons held now: [`button`] bits. On the remote, the four directions are its ring.
     pub buttons: u32,
+    /// Buttons that went down since the last sample, even if they are already up again: a click can be
+    /// shorter than a frame.
+    pub pressed: u32,
+    /// The same for the keyboard: [`key`] bits.
+    pub keys: u32,
+    pub keys_pressed: u32,
     /// Sticks, -1..1, x to the right and y up (stick pushed away from the player).
     pub left: [f32; 2],
     pub right: [f32; 2],

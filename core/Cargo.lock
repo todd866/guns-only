@@ -242,6 +242,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "guns-app"
+version = "0.1.0"
+dependencies = [
+ "guns-core",
+ "guns-flight",
+ "guns-render",
+ "log",
+ "web-time",
+]
+
+[[package]]
 name = "guns-core"
 version = "0.1.0"
 dependencies = [
@@ -270,8 +281,10 @@ dependencies = [
 name = "guns-tools"
 version = "0.1.0"
 dependencies = [
+ "guns-app",
  "guns-core",
  "guns-render",
+ "log",
  "png",
  "pollster",
 ]
@@ -927,6 +940,16 @@ name = "web-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d7d179596ff5ec0f6de4db64d54011bde6289cc49603d3a6e4ce3f329207ab88"
+dependencies = [
+ "js-sys",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "web-time"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",

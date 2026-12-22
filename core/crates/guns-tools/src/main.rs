@@ -1,25 +1,35 @@
-//! `guns shot OUT.png [WIDTHxHEIGHT]`: draw one picture with no display attached.
+//! Pictures with no display attached.
+//!
+//! `guns shot OUT.png [WIDTHxHEIGHT]` draws one fixed view.
+//! `guns fly FOLDER [WIDTHxHEIGHT]` flies the demo the apps have, and keeps a picture of each part.
 #![allow(clippy::disallowed_methods)]
 
+mod fly;
 mod offscreen;
 
 use guns_core::{Frame, Quat, units::deg, v3};
-use guns_render::{Camera, Light, Quality, Scene, Seat};
+use guns_render::{Camera, Light, Overlay, Quality, Scene, Seat};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("shot") => shot(&args[1..]),
+        Some("fly") => fly::fly(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT]");
             std::process::exit(2);
         }
     }
 }
 
+/// A size such as 1280x720, or that of a television when none is given.
+fn size(arg: Option<&String>) -> (u32, u32) {
+    arg.and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()))
+}
+
 fn shot(args: &[String]) {
     let out = args.first().expect("a file to write");
-    let size = args.get(1).and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
+    let size = size(args.get(1));
     let mut stage = offscreen::Stage::open(size, Quality { scale: 1.0, ..Quality::TV });
     let frame = Frame::default();
     let scene = Scene {
@@ -31,7 +41,7 @@ fn shot(args: &[String]) {
         exposure: 1.0,
     };
     let t = std::time::Instant::now();
-    let pixels = stage.picture(&scene);
+    let pixels = stage.picture(&scene, &Overlay::new(size));
     println!("{} on {} in {:.0} ms", out, stage.device_name(), t.elapsed().as_secs_f64() * 1e3);
     offscreen::save_png(out, size, &pixels);
 }

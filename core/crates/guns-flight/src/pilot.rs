@@ -12,6 +12,8 @@ use guns_core::{DT, V3};
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stick {
     pub pitch: f64,
+    /// Load factor asked for outright, in place of `pitch`. For anything but a hand that flies the jet.
+    pub g: Option<f64>,
     pub roll: f64,
     pub yaw: f64,
     pub power: Power,
@@ -63,12 +65,14 @@ impl Pilot {
         let peak = per_cl * jet.law.cl_max(flap);
         let comfort = per_cl * jet.law.cl_comfort(flap);
         let floor = (-0.75 * per_cl).max(if stick.override_limit { G_MIN } else { -1.0 });
-        let limit = if stick.override_limit { peak.min(G_OVERRIDE) } else { comfort.max(1.2).min(peak.min(G_LIMIT)) };
+        let limit = if stick.override_limit { peak.min(G_OVERRIDE) } else { easy_limit(peak, comfort) };
 
         self.watch_recovery(stick, jet, flap);
         let level = if stick.hold_level { level_turn_g(jet.bank) } else { 1.0 };
         let target = if self.recovering {
             1.0 + (1.0 - floor) * stick.pitch.min(0.0)
+        } else if let Some(g) = stick.g {
+            g.min(limit).max(floor)
         } else if stick.pitch >= 0.0 {
             level + (limit - level) * stick.pitch
         } else {
@@ -96,7 +100,7 @@ impl Pilot {
         };
         Command {
             g: self.g,
-            bank: lift_bank(jet),
+            bank: commanded_bank(jet),
             lever: lever.clamp(0.0, LEVER_MAX),
             rudder: stick.yaw * PEDAL,
             roll: Roll::Stick(stick.roll),
@@ -119,14 +123,32 @@ impl Pilot {
     }
 }
 
-/// The bank the wings already have, so that a pull goes where the canopy points.
-fn lift_bank(jet: &Jet) -> f64 {
-    let up = jet.att.up();
-    if jet.law == Handling::Corrected {
-        // Measured about the flight path, which is where it is applied. It never jumps.
-        let along = jet.along();
-        return atan2(up.dot(jet.lift_up.cross(along).unit()), up.dot(jet.lift_up));
+/// Load factor at full aft stick without the override.
+fn easy_limit(peak: f64, comfort: f64) -> f64 {
+    comfort.max(1.2).min(peak.min(G_LIMIT))
+}
+
+impl Jet {
+    /// Most G a pull can give now, without the override.
+    pub fn pull_available(&self) -> f64 {
+        let per_cl = self.dynamic_pressure() * WING_AREA / (self.mass * G0);
+        let flap = self.shape.flap;
+        easy_limit(per_cl * self.law.cl_max(flap), per_cl * self.law.cl_comfort(flap))
     }
+
+    /// Bank of the wings about the flight path, right positive. It never jumps, even straight up.
+    pub fn lift_bank(&self) -> f64 {
+        let (up, along) = (self.att.up(), self.along());
+        atan2(up.dot(self.lift_up.cross(along).unit()), up.dot(self.lift_up))
+    }
+}
+
+/// The bank the wings already have, so that a pull goes where the canopy points.
+fn commanded_bank(jet: &Jet) -> f64 {
+    if jet.law == Handling::Corrected {
+        return jet.lift_bank();
+    }
+    let up = jet.att.up();
     // The browser game measured it about the nose. In a pull through the vertical that turns over
     // before the flight path does, and the jet departs.
     let nose = jet.att.forward();

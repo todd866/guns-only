@@ -90,6 +90,7 @@ fn fly(case: &Value, rows: &[HashMap<String, f64>]) -> Worst {
             lever = now["lever01"].as_f64().map_or(lever, |x| x * f22::LEVER_MAX);
             let stick = Stick {
                 pitch: input("pitch"),
+                g: None,
                 roll: input("roll"),
                 yaw: input("yaw"),
                 power: if assisted && now["lever01"].is_null() { Power::Speed(corner_speed(&jet)) } else { Power::Lever(lever) },

@@ -112,6 +112,7 @@ fn wild_flying_never_breaks_the_numbers() {
             let moves: Vec<Stick> = (0..240)
                 .map(|_| Stick {
                     pitch: random.range(-1.0, 1.0),
+                    g: None,
                     roll: random.range(-1.0, 1.0),
                     yaw: random.range(-1.0, 1.0),
                     power: Power::Lever(random.range(0.0, 1.35)),

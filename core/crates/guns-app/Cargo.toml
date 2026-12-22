@@ -1,0 +1,18 @@
+[package]
+name = "guns-app"
+description = "The game as a player meets it: a flight, a camera, controls, instruments and settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+guns-core.workspace = true
+guns-flight.workspace = true
+guns-render.workspace = true
+log = { version = "0.4", features = ["std"] }
+# The system's clock natively and the page's in a browser, where std's panics.
+web-time = "1"
