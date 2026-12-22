@@ -24,6 +24,22 @@ pub const FILES: [&str; 9] = [
 /// The runway's lights, bright enough to find it by in the evening sun.
 pub const RUNWAY_LAMPS: f32 = 150.0;
 
+/// The big aircraft, which are small files: see assets/models/heavies.py.
+macro_rules! heavy {
+    ($name:literal) => {
+        include_bytes!(concat!("../../../assets/models/", $name))
+    };
+}
+const HEAVIES: [(JetKind, &[u8]); 3] =
+    [(JetKind::Airlifter, heavy!("airlifter.glb")), (JetKind::Tanker, heavy!("tanker.glb")), (JetKind::Radar, heavy!("radar.glb"))];
+
+/// Bring in the aircraft that are only ever company. Without them their places are empty.
+pub fn load_heavies(renderer: &mut Renderer) -> Result<(), String> {
+    let kinds = HEAVIES.map(|(kind, model)| (kind, [model; 3]));
+    let files = AircraftFiles { kinds: &kinds, detail: heavy!("heavies_detail.png"), colors: &[(Livery::Raptor, heavy!("heavies_color.png"))] };
+    renderer.jets.load(&renderer.gpu, &files).map_err(|e| format!("the big aircraft: {e}"))
+}
+
 /// A map's own files.
 pub struct World {
     pub map: &'static Map,
@@ -89,6 +105,8 @@ impl Assets {
         renderer.land.load(gpu, &LandFiles { world: &self.world.terrain, built: self.world.built(), scenery, sun: self.sun }).map_err(|e| format!("the land: {e}"))?;
         let jet = AircraftFiles { kinds: &[(JetKind::F22, [near, middle, far])], detail, colors: &[(Livery::Raptor, color)] };
         renderer.jets.load(gpu, &jet).map_err(|e| format!("the jet: {e}"))?;
+        load_heavies(renderer)?;
+        let gpu = &renderer.gpu;
         let inside = CockpitFiles { model: cockpit, color: cockpit_color, detail: cockpit_detail };
         renderer.jets.load_cockpit(gpu, &inside).map_err(|e| format!("the cockpit: {e}"))?;
         Terrain::of(&renderer.land).ok_or_else(|| "the land has no ground".into())

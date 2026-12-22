@@ -3,7 +3,7 @@
 
 // Keep in step with LampUniforms in jets/lamp.rs.
 struct Lamp {
-  // Relative to the eye.
+  // Relative to the eye, and the radius it seems to have, or 0 for an ordinary small one.
   at: vec4f,
   color: vec4f,
 }
@@ -27,11 +27,12 @@ const LAMP = 0.028;
   // The glow is light scattered in the eye, which daylight drowns.
   let daylight = dot(sky_light(vec3f(0.0, 1.0, 0.0)), vec3f(0.3, 0.6, 0.1));
   let dark = smoothstep(0.30, 0.02, daylight);
-  let glow = mix(0.10, 0.28, dark);
+  let glow = max(mix(0.10, 0.28, dark), 3.0 * lamps[i].at.w);
   // Neither gets smaller than about a pixel. They get fainter instead, so they never blink.
-  let lamp_seen = max(LAMP, 0.8 * pixel);
+  let radius = max(LAMP, lamps[i].at.w);
+  let lamp_seen = max(radius, 0.8 * pixel);
   let glow_seen = max(glow, 2.0 * pixel);
-  let thin = vec2f(LAMP / lamp_seen, glow / glow_seen);
+  let thin = vec2f(radius / lamp_seen, glow / glow_seen);
   let strength = thin * thin * vec2f(3.0, mix(0.05, 0.40, dark));
 
   let corner = (vec2f(f32(k & 1u), f32(k >> 1u)) * 2.0 - 1.0) * max(glow_seen, 2.2 * lamp_seen);

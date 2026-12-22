@@ -6,6 +6,7 @@ use crate::career::Career;
 use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
 use crate::mission::page;
 use crate::glass::{self, Glass};
+use crate::ground_marks;
 use crate::helo_play::HeloPlay;
 use crate::helo_view::{self, Seen};
 use crate::land::Land;
@@ -135,19 +136,26 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if seen {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
-        if s.view == View::Cockpit && s.sees(Item::Ladder) {
+        // With one thing to look at, nothing else is on the glass.
+        let bare = s.mission.as_ref().is_some_and(|m| m.run.push().is_some() && m.easy);
+        if bare {
+        } else if s.view == View::Cockpit && s.sees(Item::Ladder) {
             attitude(&mut o, s, ink);
         } else if s.sees(Item::Ring) && s.frame.approach.leg == Leg::None {
             simple_attitude(&mut o, s, ink);
         }
         match &s.glass {
+            _ if bare => {}
             Some(g) => glass::numbers(&mut o, s, g, ink),
             None => numbers(&mut o, s, ink),
         }
-        if s.mission.is_none() && s.sees(Item::Runway) && !s.learn.no_runway {
+        let alone = s.frame.wing.lead.is_none() || s.frame.approach.leg != Leg::None;
+        if s.mission.is_none() && s.sees(Item::Runway) && !s.learn.no_runway && alone {
             runway(&mut o, s, ink);
         }
         marks(&mut o, s);
+        crate::wing::marks::draw(&mut o, s, ink);
+        ground_marks::draw(&mut o, s, ink);
         o.shade_since(from, EDGE);
         if let Some(m) = s.mission.as_ref().filter(|_| s.menu.page == Page::Flying) {
             page::flying(&mut o, m);
@@ -298,7 +306,7 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
 }
 
 /// Where a place in the world shows on the screen, if it is ahead.
-fn shows_at(s: &Shown, wide: f32, place: V3) -> Option<[f32; 2]> {
+pub(crate) fn shows_at(s: &Shown, wide: f32, place: V3) -> Option<[f32; 2]> {
     let (x, y) = s.camera.project(wide as f64 / HEIGHT as f64, place)?;
     Some([(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT])
 }
@@ -317,13 +325,19 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     let centre = o.width * 0.5;
     // Beside the glass in the cockpit, out of the jet's way behind it.
     let (aside, y) = if s.view == View::Cockpit { (430.0, MIDDLE + 12.0) } else { (centre - SAFE - 130.0, HEIGHT - 120.0) };
-    let (left, right) = (centre - aside, centre + aside - 60.0);
+    // They belong to the glass, and go with it when the pilot looks a little to one side.
+    let nose = shows_at(s, o.width, s.camera.eye + jet.att.forward() * 1_000.0).map_or(centre, |p| p[0]);
+    let glass = if s.view == View::Cockpit && (nose - centre).abs() < 700.0 { nose } else { centre };
+    let left = (glass - aside).max(SAFE + 130.0);
+    let right = (glass + aside).min(o.width - SAFE - 40.0) - 60.0;
     let metric = s.settings.comfort.metric;
     let small = 22.0;
     // The first time a number is there it says what it counts, once, in both sorts of units.
     let gloss = |item: Item| s.learn.teacher.lit(item);
     if s.sees(Item::Speed) {
-        let (speed, unit) = if metric { (jet.cas * 3.6, "KM/H") } else { (to_kt(jet.cas), "KT") };
+        // On a taxiway the wind is no part of how fast it goes.
+        let speed = if s.frame.taxi.on { jet.vel.length() } else { jet.cas };
+        let (speed, unit) = if metric { (speed * 3.6, "KM/H") } else { (to_kt(speed), "KT") };
         o.text(&format!("{speed:.0}"), [left, y], Align::Right, 34.0, ink);
         o.text(unit, [left + 14.0, y], Align::Left, small, ink);
         if let Some(age) = gloss(Item::Speed) {
@@ -398,7 +412,7 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
         o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y + 58.0], Align::Right, 17.0, if off { AMBER } else { ink });
     }
     let gear = jet.surfaces.gear;
-    if gear > 0.0 {
+    if gear > 0.0 && !s.frame.taxi.on {
         let (words, ink) = if gear < 1.0 { ("GEAR MOVING", AMBER) } else { ("GEAR DOWN", ink) };
         o.text(words, [right + 60.0, y + 34.0], Align::Right, 17.0, ink);
     }
@@ -619,8 +633,14 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
     if gear > 0.0 && !jet.on_ground && jet.cas > GEAR_LIMIT + 5.0 * KT && by_hand {
         return warn("TOO FAST FOR THE GEAR");
     }
+    if s.frame.taxi.on {
+        return ground_marks::advice(s);
+    }
+    if let Some(wait) = ground_marks::advice(s) {
+        return Some(wait);
+    }
     match a.leg {
-        Leg::None => None,
+        Leg::None => crate::wing::marks::advice(s),
         Leg::LineUp => say(per("HOLD RT FOR POWER", "CLICK THE TOP FOR POWER", "TAP + TO TAKE OFF", "HOLD W FOR POWER")),
         Leg::Roll => Some((format!("ROTATE AT {:.0}", to_kt(s.rotate)), GREEN)),
         Leg::Rotate => {

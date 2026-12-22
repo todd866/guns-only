@@ -1,7 +1,7 @@
 //! A thumb on a phone, with no display.
 
 use guns_app::runway::Runway;
-use guns_app::{App, Buttons, Glass, Land, Page, Plain};
+use guns_app::{App, Buttons, Glass, Land, Go, Page, Plain};
 use guns_core::frame::Leg;
 use guns_core::units::deg;
 use guns_core::{Device, DeviceInput, button, v3};
@@ -112,10 +112,12 @@ impl Phone {
         self.tap((l + r) * 0.5 * TALL / 1080.0, (t + b) * 0.5 * TALL / 1080.0);
     }
     /// Something else to fly: which, of the page of them.
-    fn begin(&mut self, which: usize) {
+    fn begin(&mut self, go: Go) {
         self.tap(400.0, 200.0);
         self.line(2, 9);
-        self.line(which, 7);
+        let all = Go::over(&guns_render::guns_world::maps::CANYON);
+        let which = all.iter().position(|g| *g == go).expect("it is there");
+        self.line(which, all.len());
         assert_eq!(self.app.page(), Page::Flying);
     }
     fn leg(&self) -> Leg {
@@ -154,7 +156,7 @@ const SLIDE_UP: DeviceInput = DeviceInput { left: [0.0, 1.0], touching: 1, ..RES
 fn one_thumb_takes_off() {
     let mut p = Phone::over(Box::new(Field));
     p.frames(5, REST);
-    p.begin(2);
+    p.begin(Go::TakeOff);
     p.until("it stands on the runway", 5, REST, |p| p.leg() == Leg::LineUp);
     assert_eq!(p.app.buttons(), Buttons::Power);
     p.faster();
@@ -168,7 +170,7 @@ fn one_thumb_takes_off() {
 fn one_thumb_flies_the_overhead_lands_and_lands_again() {
     let mut p = Phone::over(Box::new(Field));
     p.frames(5, REST);
-    p.begin(3);
+    p.begin(Go::Land);
     assert_eq!((p.leg(), p.app.buttons()), (Leg::Initial, Buttons::None));
     p.until("round to final", 240, REST, |p| p.leg() == Leg::Final);
     assert!(p.app.frame().player.surfaces.gear == 1.0, "the wheels see to themselves");
@@ -191,7 +193,7 @@ fn going_round_again_climbs_away_and_comes_back_to_land() {
     for low in [false, true] {
         let mut p = Phone::over(Box::new(Field));
         p.frames(5, REST);
-        p.begin(4);
+        p.begin(Go::StraightIn);
         p.until("on final", 5, REST, |p| p.leg() == Leg::Final);
         assert_eq!(p.app.buttons(), Buttons::GoAround);
         p.until("near the runway", 90, REST, |p| p.app.frame().player.agl < if low { 6.0 } else { 100.0 });

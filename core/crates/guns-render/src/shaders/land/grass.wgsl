@@ -66,7 +66,9 @@ struct V {
   let ground = ground_height(place);
   let p = vec3f(at.x, ground - frame.eye.y, at.y) + q;
   let tip = select(0.0, 1.0, vi % 3u == 2u);
-  let color = field_color(lie.b, lie.a) * mix(vec3f(0.80, 0.92, 0.72), vec3f(1.12, 1.05, 0.92), chance(h >> 7u)) * mix(0.45, 0.80, tip);
+  var color = field_color(lie.b, lie.a) * mix(vec3f(0.80, 0.92, 0.72), vec3f(1.12, 1.05, 0.92), chance(h >> 7u)) * mix(0.45, 0.80, tip);
+  // In a northern summer it is all still green.
+  if (land.look.y > 0.0) { color = mix(color, vec3f(0.115, 0.165, 0.055) * (0.75 + 0.5 * chance(h >> 7u)) * mix(0.45, 0.80, tip), 0.8 * (1.0 - land.season.y)); }
   let climb = undone(lie.xy);
   let n = normalize(vec3f(-climb.x, 1.0, -climb.y) + vec3f(out.x, 0.0, out.y) * 0.35);
   let sun = open_sun_light(p) * past_hills(outlook(place), ground);

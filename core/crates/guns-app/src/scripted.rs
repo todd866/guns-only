@@ -3,7 +3,7 @@
 
 use crate::app::App;
 use crate::menu::Page;
-use crate::mission::Stage;
+use crate::mission::{Push, Stage};
 use guns_core::math::wrap_pi;
 use guns_core::units::{deg, to_deg};
 use guns_core::{Device, DeviceInput, JetFrame, V3, button, key, v3};
@@ -72,11 +72,13 @@ pub struct Player {
     was: u32,
     /// Seconds since what is being asked for was asked.
     asked: f64,
+    /// Has turned away from where he is going.
+    leaving: bool,
 }
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0 }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false }
     }
 
     /// What this player's hands do for the next picture.
@@ -94,10 +96,14 @@ impl Player {
         self.viewed = 0.0;
         let (Some(run), jet) = (app.run(), &app.frame().player) else { return out };
         let h = self.skill.habits();
-        let (soon, _) = run.meeting(jet);
-        self.asked = if run.calling().is_some() { self.asked + dt } else { 0.0 };
+        if let Some(push) = run.push() {
+            return self.meet(push, jet, app.ring(), out, dt);
+        }
+        let Some(photographs) = run.photographs() else { return out };
+        let (soon, _) = photographs.meeting(jet);
+        self.asked = if photographs.calling().is_some() { self.asked + dt } else { 0.0 };
 
-        let eye = run.eye();
+        let eye = photographs.eye();
         // Where to be in a few seconds.
         let ahead = jet.pos + jet.vel * 3.2;
         let aim = on_route(ahead, eye, h.aside);
@@ -109,7 +115,7 @@ impl Player {
         let wanted_climb = ((level - jet.pos.y) / 6.0).clamp(-7.0, 9.0);
 
         let showing = self.asked > h.late && soon > -0.55;
-        let asked = run.ask().word();
+        let asked = photographs.ask().word();
         let burner = (showing || h.keen && (0.0..3.4).contains(&soon)) && (asked == "burner" || h.keen);
         let look = (showing || h.keen && (0.0..1.8).contains(&soon)) && (asked == "look" || h.keen) && soon < 2.0;
         // Banking too soon ends in the hillside: the last second and a half is enough.
@@ -139,6 +145,31 @@ impl Player {
         }
         let keys = keys | out.keys;
         self.push(&mut out, buttons, keys);
+        out
+    }
+
+    /// Be over the place on time. Somebody new goes straight at it until told; the others see it coming.
+    fn meet(&mut self, push: &Push, jet: &JetFrame, ring: Option<(f64, f64)>, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let h = self.skill.habits();
+        let to = (push.place() - jet.pos).flat();
+        let early = push.left() - push.at_this_speed(jet);
+        let told = push.is_told();
+        // How long it takes to come round again from here, and to notice that it is time to.
+        let aside = to_deg(wrap_pi(to.heading() - jet.vel.heading()));
+        let turning = 2.0 + aside.abs() / 3.4;
+        let away = match self.skill {
+            Skill::First => told.is_some_and(|back| !back),
+            Skill::Regular => told.map_or(self.time > 45.0 && early > 12.0, |back| !back),
+            Skill::Expert | Skill::Perfect => early > h.late * 3.0 + turning * 0.42 * (aside.abs() / 60.0).min(1.0),
+        };
+        self.asked = if away == self.leaving { 0.0 } else { self.asked + dt };
+        if self.asked > h.late {
+            self.leaving = away;
+        }
+        let wanted = to.heading() - if self.leaving { deg(75.0) } else { 0.0 };
+        let off = to_deg(wrap_pi(wanted - jet.vel.heading()));
+        let right = if off.abs() > h.sloppy * 0.5 { (off / 18.0).clamp(-1.0, 1.0) } else { 0.0 };
+        self.work(&mut out, jet, [right, 0.0], [off, 0.0], false, ring, dt);
         out
     }
 

@@ -10,7 +10,7 @@ use crate::help::Ring;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
 use crate::mission::run::{Run, Stage, TITLE};
-use crate::mission::{Ask, Task};
+use crate::mission::{Ask, push, push_page};
 use guns_core::units::NM;
 use guns_core::{Device, JetFrame, V3};
 use guns_render::Camera;
@@ -64,7 +64,7 @@ pub struct View<'a> {
 }
 
 /// The warm yellow of a photographer's jacket, which nothing else on the screen has.
-const DOT: Ink = [1.0, 0.72, 0.22, 1.0];
+pub(super) const DOT: Ink = [1.0, 0.72, 0.22, 1.0];
 const PAPER: Ink = [0.86, 0.85, 0.81, 1.0];
 const INK: Ink = [0.018, 0.020, 0.028, 1.0];
 
@@ -106,7 +106,7 @@ pub fn wrapped(words: &str, size: f32, wide: f32) -> Vec<String> {
     lines
 }
 
-fn faded(ink: Ink, by: f32) -> Ink {
+pub(super) fn faded(ink: Ink, by: f32) -> Ink {
     [ink[0], ink[1], ink[2], ink[3] * by]
 }
 
@@ -118,18 +118,32 @@ pub fn flying(o: &mut Overlay, v: &View) {
         o.text(words, [o.width * 0.5, 510.0], Align::Middle, 26.0f32.min((o.width - 60.0) / Overlay::text_width(words, 1.0)), DOT);
         return o.shade_since(from, EDGE);
     }
-    watcher(o, v);
+    if let Some(p) = v.run.push() {
+        push_page::flying(o, v, p);
+        if v.easy && !p.is_moment() && !p.is_led() {
+            aim(o, v);
+        }
+        title(o, v);
+        return speech(o, v);
+    }
+    let Some(p) = v.run.photographs() else { return };
+    // A phone has no room for the title and for what is far off behind it.
+    if v.glass.is_none() || !titled(v) {
+        let away = (p.eye() - v.jet.pos).length();
+        let words = if away > 950.0 { format!("DOT {:.1} NM", away / NM) } else { "DOT".into() };
+        bearing(o, v, p.eye() + V3::UP * 6.0, &words);
+    }
     if v.easy {
         aim(o, v);
     }
     title(o, v);
     let from = o.mark();
-    let what = match v.run.ask() {
+    let what = match p.ask() {
         Ask::Top => "THE TOP",
         Ask::Burner => "BURNERS",
         Ask::Look => "A LOOK",
     };
-    let pass = format!("PASS {} OF {}", v.run.pass + 1, v.run.passes());
+    let pass = format!("PASS {} OF {}", p.pass + 1, p.passes());
     if let Some(g) = &v.glass {
         // Under the heading, where the runway would be on another day.
         let u = g.unit();
@@ -146,11 +160,17 @@ pub fn flying(o: &mut Overlay, v: &View) {
 /// Whoever is speaking, low in the middle where it hides nothing that matters.
 fn speech(o: &mut Overlay, v: &View) {
     let Some((line, solid)) = v.run.speech.showing() else { return };
+    // Somebody reads out a watch.
+    let text = match v.run.push() {
+        Some(p) if line.text.contains("{watch}") => line.text.replace("{watch}", &push::said(p.watch() - v.run.speech.age())),
+        _ => line.text.to_string(),
+    };
     if v.glass.is_some() {
-        let said = crate::teach::Line { who: line.who, text: line.text.into() };
-        let right = (v.run.eye() - v.jet.pos).dot(V3::UP.cross(v.jet.vel)) > 0.0;
+        let said = crate::teach::Line { who: line.who, text };
+        let shoot = v.run.photographs();
+        let right = shoot.is_some_and(|p| (p.eye() - v.jet.pos).dot(V3::UP.cross(v.jet.vel)) > 0.0);
         let side = if right { 1.0 } else { -1.0 };
-        let control = v.run.calling().map(|ask| match ask {
+        let control = shoot.and_then(|p| p.calling()).map(|ask| match ask {
             Ask::Top => Move::Fly([side, 1.0]),
             Ask::Burner => Move::Power(1.0),
             Ask::Look => Move::Look(side),
@@ -165,9 +185,9 @@ fn speech(o: &mut Overlay, v: &View) {
     }
     let size = 23.0;
     let wide = (o.width - 2.0 * SAFE - 560.0).clamp(520.0, 1_000.0);
-    let lines = wrapped(line.text, size, wide);
+    let lines = wrapped(&text, size, wide);
     let broad = lines.iter().map(|l| Overlay::text_width(l, size)).fold(0.0, f32::max).max(Overlay::text_width(line.who, 16.0));
-    let chip = v.run.calling().map(|ask| control(ask, v.device, v.run.eye(), v.jet));
+    let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet)));
     let tall = 62.0 + lines.len() as f32 * 36.0 + if chip.is_some() { 44.0 } else { 0.0 };
     let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall);
     o.panel([centre - broad * 0.5 - 34.0, top], [broad + 68.0, tall], 10.0, faded(CARD, 0.92 * solid));
@@ -197,16 +217,17 @@ fn control(ask: Ask, device: Device, eye: V3, jet: &JetFrame) -> String {
     }
 }
 
-/// Where somebody is watching from: a mark on the hill, or an arrow at the edge toward it.
-fn watcher(o: &mut Overlay, v: &View) {
-    let eye = v.run.eye() + V3::UP * 6.0;
+/// Where somewhere is: a mark over it, or an arrow at the edge toward it.
+pub(super) fn bearing(o: &mut Overlay, v: &View, eye: V3, words: &str) {
     let wide = o.width;
-    let away = (v.run.eye() - v.jet.pos).length();
-    let words = if away > 950.0 { format!("DOT {:.1} NM", away / NM) } else { "DOT".into() };
     let k = crate::glass::marks(v.glass.as_ref());
     // Clear of the numbers and of the notch.
     let clear = v.glass.as_ref().map_or([SAFE, 0.0, wide - SAFE, HEIGHT], |g| g.clear(wide));
     let size = 17.0 * k;
+    // The words stay on the glass even where the mark is close to its edge.
+    let half = Overlay::text_width(words, size) * 0.5;
+    let edges = if v.glass.is_some() { [clear[0], clear[2]] } else { [20.0, wide - 20.0] };
+    let kept = |x: f32| x.clamp(edges[0] + half, edges[1] - half);
     let from = o.mark();
     let seen = v.camera.project(f64::from(wide / HEIGHT), eye);
     let place = seen.map(|(x, y)| [(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT]);
@@ -216,8 +237,7 @@ fn watcher(o: &mut Overlay, v: &View) {
             for (a, b) in [([0.0, 0.0], [-r, -1.6 * r]), ([-r, -1.6 * r], [0.0, -3.2 * r]), ([0.0, -3.2 * r], [r, -1.6 * r]), ([r, -1.6 * r], [0.0, 0.0])] {
                 o.line([x + a[0], tip + a[1]], [x + b[0], tip + b[1]], 2.6 * k, DOT);
             }
-            let half = Overlay::text_width(&words, size) * 0.5;
-            o.text(&words, [x.clamp(clear[0] + half, clear[2] - half), tip - 38.0 * k - 10.0], Align::Middle, size, DOT);
+            o.text(words, [kept(x), tip - 38.0 * k - 10.0], Align::Middle, size, DOT);
         }
         None => {
             let side = v.camera.att.unrotate(eye - v.camera.eye);
@@ -231,11 +251,9 @@ fn watcher(o: &mut Overlay, v: &View) {
             for turn in [1.0, -1.0] {
                 o.line(tip, [at[0] - y * 15.0 * k * turn, at[1] + x * 15.0 * k * turn], 3.0 * k, DOT);
             }
-            let half = Overlay::text_width(&words, size) * 0.5;
-            let middle = (at[0] - x * 24.0 * k).clamp(clear[0] + half, clear[2] - half);
             // Where there is no room beside the arrow, under it.
             let aside = if v.glass.is_some() && y.abs() < 0.8 { 38.0 * k } else { -y * 30.0 * k + 8.0 };
-            o.text(&words, [middle, at[1] + aside], Align::Middle, size, DOT);
+            o.text(words, [kept(at[0] - x * 24.0 * k), at[1] + aside], Align::Middle, size, DOT);
         }
     }
     o.shade_since(from, EDGE);
@@ -256,7 +274,7 @@ fn aim(o: &mut Overlay, v: &View) {
     if let Some(p) = going {
         path_marker(o, p, crate::glass::marks(v.glass.as_ref()), faded(WHITE, 0.8));
     }
-    if let Some(p) = v.ring.and_then(|r| at(r.direction())) {
+    if let Some(p) = v.ring.and_then(|r| at(if v.run.push().is_some() { V3::from_heading(r.heading, 0.0) } else { r.direction() })) {
         o.ring(p, 30.0, 3.2, GREEN);
         if let Some(q) = going {
             let (dx, dy) = (p[0] - q[0], p[1] - q[1]);
@@ -269,9 +287,13 @@ fn aim(o: &mut Overlay, v: &View) {
     o.shade_since(from, EDGE);
 }
 
+fn titled(v: &View) -> bool {
+    v.run.photographs().is_none_or(|p| p.pass == 0) && v.run.age <= TITLE && v.run.is_first_go()
+}
+
 fn title(o: &mut Overlay, v: &View) {
     let age = v.run.age as f32;
-    if v.run.pass > 0 || f64::from(age) > TITLE || !v.run.is_first_go() {
+    if !titled(v) {
         return;
     }
     let solid = (age / 0.25).min((TITLE as f32 - age) / 0.5).clamp(0.0, 1.0);
@@ -300,6 +322,10 @@ pub fn viewing(o: &mut Overlay, v: &View, display: (u32, u32)) {
         Stage::Fly => {}
         Stage::Film => viewfinder(o, v),
         Stage::Print => print(o, v, display),
+        Stage::Done if v.run.push().is_some() => {
+            push_page::results(o, v);
+            speech(o, v);
+        }
         Stage::Done => results(o, v, display),
     }
 }
@@ -325,11 +351,11 @@ fn viewfinder(o: &mut Overlay, v: &View) {
         let foot = cy + half - 26.0;
         o.text(&format!("{:.0} MM", (long / 10.0).round() * 10.0), [cx - across + 28.0, foot], Align::Left, small, WHITE);
         o.text("1/250  F7.1", [cx, foot], Align::Middle, small, WHITE);
-        o.text(&format!("{}", v.run.clicked()), [cx + across - 28.0, foot], Align::Right, small, WHITE);
+        o.text(&format!("{}", v.run.photographs().map_or(0, |p| p.clicked())), [cx + across - 28.0, foot], Align::Right, small, WHITE);
     }
     o.shade_since(from, EDGE);
     // The mirror comes down between one picture and the next.
-    let blink = v.run.blink();
+    let blink = v.run.photographs().map_or(0.0, |p| p.blink());
     if blink > 0.0 {
         o.panel([0.0, 0.0], [wide, HEIGHT], 0.0, [0.0, 0.0, 0.0, 0.55 * blink]);
     }
@@ -414,8 +440,8 @@ fn phone_results(o: &mut Overlay, v: &View, g: &Glass, display: (u32, u32)) {
     let title = format!("{}: {medal}", v.run.mission.title);
     o.text(&title, [x, y], Align::Left, fit(&title, 15.0 * u), ink);
     y += 24.0 * u;
-    let Task::Photographs(spotter) = v.run.mission.task;
-    for (ask, photo) in spotter.asks.iter().zip(&v.run.photos) {
+    let Some(p) = v.run.photographs() else { return };
+    for (ask, photo) in p.asks().iter().zip(&p.photos) {
         let what = match ask {
             Ask::Top => "TOP",
             Ask::Burner => "BURNERS",
@@ -440,7 +466,8 @@ fn phone_results(o: &mut Overlay, v: &View, g: &Glass, display: (u32, u32)) {
 
 fn print(o: &mut Overlay, v: &View, display: (u32, u32)) {
     let [l, t, w, h] = mount(o, display, print_place(display, false, v.glass.as_ref()));
-    let Some(photo) = v.run.photo() else { return };
+    let Some(p) = v.run.photographs() else { return };
+    let Some(photo) = p.photo(v.run.stage) else { return };
     let foot = t + h + 14.0;
     // The caption comes a moment after the picture, like somebody clearing their throat.
     let solid = ((v.run.age as f32 - 0.7) / 0.3).clamp(0.0, 1.0);
@@ -460,7 +487,7 @@ fn print(o: &mut Overlay, v: &View, display: (u32, u32)) {
         }
         o.text(&score, [l + w, foot + 62.0], Align::Right, 46.0, faded(if photo.score >= GOOD { GREEN } else { WHITE }, solid));
     }
-    let (now, all) = v.run.leafed();
+    let (now, all) = p.leafed();
     if all > 1 {
         o.text(&format!("{now} OF {all}"), [l + w, HEIGHT - 44.0], Align::Right, 16.0, QUIET);
         let x = l + w - Overlay::text_width("88 OF 88", 16.0) - 26.0;
@@ -471,6 +498,10 @@ fn print(o: &mut Overlay, v: &View, display: (u32, u32)) {
         }
     }
     row(o, v, l, HEIGHT - 40.0);
+}
+
+pub(super) fn medal(medal: usize) -> (&'static str, Ink) {
+    MEDALS[medal.min(4)]
 }
 
 const MEDALS: [(&str, Ink); 5] = [
@@ -505,9 +536,9 @@ fn results(o: &mut Overlay, v: &View, display: (u32, u32)) {
     o.text(medal, [x + 122.0, t + 44.0], Align::Left, size, ink);
     let best = v.career.best(v.run.mission.id, usize::from(v.run.remote)).unwrap_or(r.score);
     o.text(&if r.new_best { "NEW BEST".into() } else { format!("BEST {best:.0}") }, [x + 122.0, t + 82.0], Align::Left, 18.0, if r.new_best { GREEN } else { QUIET });
-    let Task::Photographs(spotter) = v.run.mission.task;
     let mut y = t + 170.0;
-    for (ask, photo) in spotter.asks.iter().zip(&v.run.photos) {
+    let (asks, photos) = v.run.photographs().map_or((&[][..], &[][..]), |p| (p.asks(), &p.photos[..]));
+    for (ask, photo) in asks.iter().zip(photos) {
         let what = match ask {
             Ask::Top => "TOP",
             Ask::Burner => "BURNERS",
@@ -560,7 +591,7 @@ pub fn album(o: &mut Overlay, career: &Career, at: usize, display: (u32, u32), d
 }
 
 /// What can be done now, side by side.
-fn row(o: &mut Overlay, v: &View, left: f32, y: f32) {
+pub(super) fn row(o: &mut Overlay, v: &View, left: f32, y: f32) {
     let mut x = left;
     for (i, b) in v.buttons.iter().enumerate() {
         let words = b.words();

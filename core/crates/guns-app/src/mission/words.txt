@@ -21,6 +21,11 @@
 #   again                    the last picture was bad too
 #   asked                    she got the thing she asked for
 #   pending                  the squadron has not named the player yet
+# What is known about a push, at its end:
+#   alone, told, moved, led  on time by himself, after being told, somebody else was moved, his leader did it
+# "{watch}" is the time by the player's own watch.
+# Where she is from the jet, when she says what to do:
+#   left, right
 # And at the end of a mission:
 #   top, gold, silver, bronze   the medal
 
@@ -88,9 +93,11 @@ once | On the ridge by eight. Flask, stool, spare flask. No pressure.
 
 # ---- One thing to do at a time. Said by a person, never by the game. ----
 [do.low] DOT
- | Down in the valley. I'm above you, on the right.
+right | Down in the valley. I'm above you, on the right.
+left | Down in the valley. I'm above you, on the left.
 [do.top] DOT
- | Bank right. Now.
+right | Bank right. Now.
+left | Bank left. Now.
 [do.burner] DOT
  | Burner. Now. And bank.
 [do.look] DOT
@@ -128,3 +135,29 @@ bronze | One for the album. Not the front of it.
 once | A lady on a ridge wants a photograph. This is, on paper, a navigation exercise. Navigate past her.
  | Low level means low, not brave.
  | The lady on the ridge asked for you back. I'm as surprised as you are.
+
+# ---- A push: over a place at a second, with everybody ----
+[push.how] LEAD
+ | All right over there?
+[push.fine] YOU
+ | Fine. Loads of time.
+[push.early] RADAR
+ | Two, only you can hear this. At that rate you'll get there first. Go left, away from it.
+[push.back] RADAR
+ | It feels wrong. It isn't. Back toward the lake now.
+[push.there] RADAR
+ | That's it. Straight on.
+[push.watch] RADAR
+ | Two, read me your watch.
+[push.watch-says] YOU
+ | {watch}.
+[push.watch-so] RADAR
+ | Is it. Listen for me instead. You'll know.
+[push.moved] RADAR
+ | Buffalo, a little right, please. Nothing's wrong.
+[push.lead] LEAD
+ | I'll take it from here.
+[push.go] MISSION COMMANDER
+ | Everybody, push.
+[push.after] RADAR
+alone | Two, that was to the second. I'll say nothing if you won't.

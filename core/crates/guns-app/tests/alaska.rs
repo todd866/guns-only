@@ -44,7 +44,7 @@ fn every_way_home_is_clear() {
     for (name, heading, elmendorf, left) in [("06", 80.0, true, Some(true)), ("24", 260.0, true, Some(false)), ("Palmer 34", 0.0, false, None)] {
         let runway = runway(&land, heading, elmendorf);
         for law in [Handling::Original, Handling::Corrected] {
-            let mut flight = Flight::from(Begin::Runway, law, &runway);
+            let mut flight = Flight::from(Begin::Runway, law, &runway, &maps::ALASKA);
             let (mut lowest, mut side) = (f64::MAX, 0.0f64);
             for tick in 0..700 * 120 {
                 let a = flight.frame(&land).approach;
@@ -83,7 +83,7 @@ fn palmer_can_be_landed_at_straight_in_and_from_overhead() {
     let land = alaska();
     let runway = runway(&land, 0.0, false);
     for begin in [Begin::StraightIn, Begin::Overhead] {
-        let mut flight = Flight::from(begin, Handling::Corrected, &runway);
+        let mut flight = Flight::from(begin, Handling::Corrected, &runway, &maps::ALASKA);
         for _ in 0..300 * 120 {
             let flare = flight.frame(&land).approach.flare;
             flight.step(&Intent::Thumb(if flare { Thumb { touching: true, y: -1.0, ..THUMB } } else { THUMB }), &land);
@@ -184,12 +184,12 @@ impl Somebody {
 fn the_player_goes_there_and_back() {
     let mut p = Somebody { app: App::new(Box::new(Plain), b"begun yes", false), time: 5.0 };
     p.frames(5);
-    assert!(p.app.journey().is_none());
+    assert!(p.app.bound_for().is_none());
     // The page of the other country is only a page.
     p.choose(Go::ToAlaska);
-    assert!(p.app.journey().is_none());
+    assert!(p.app.bound_for().is_none());
     p.choose(Go::TakeOff24);
-    assert_eq!(p.app.journey(), Some(&maps::ALASKA));
+    assert_eq!(p.app.bound_for(), Some(&maps::ALASKA));
     assert_eq!(p.app.page(), Page::Flying);
     let kept = p.app.unsaved().expect("something to keep");
     assert_eq!(Settings::read(kept.as_bytes()).map(), &maps::ALASKA);
@@ -198,7 +198,7 @@ fn the_player_goes_there_and_back() {
     }
     p.app.land_arrives(Box::new(alaska()));
     p.frames(1);
-    assert!(p.app.journey().is_none() && p.app.run().is_none());
+    assert!(p.app.bound_for().is_none() && p.app.run().is_none());
     let jet = &p.app.frame().player;
     assert!(jet.on_ground && off(to_deg(jet.att.forward().heading()), 260.6) < 2.0, "{:?} {}", jet.pos, to_deg(jet.att.forward().heading()));
 
@@ -227,10 +227,10 @@ fn the_player_goes_there_and_back() {
 
     // And home for the photographs.
     p.choose(Go::Photographs);
-    assert_eq!(p.app.journey(), Some(&maps::CANYON));
+    assert_eq!(p.app.bound_for(), Some(&maps::CANYON));
     p.app.land_arrives(Box::new(Plain));
     p.frames(1);
-    assert!(p.app.run().is_some() && p.app.journey().is_none());
+    assert!(p.app.run().is_some() && p.app.bound_for().is_none());
     assert_eq!(p.app.conditions().sun, guns_app::SKY.light().sun);
     let kept = p.app.unsaved().expect("something to keep");
     assert_eq!(Settings::read(kept.as_bytes()).map(), &maps::CANYON);
@@ -240,9 +240,9 @@ fn the_player_goes_there_and_back() {
 fn land_that_will_not_load_is_not_waited_for() {
     let mut p = Somebody { app: App::new(Box::new(Plain), b"begun yes", false), time: 5.0 };
     p.choose(Go::KnikArm);
-    p.app.journey_failed();
+    p.app.stay();
     p.frames(30);
-    assert!(p.app.journey().is_none() && p.app.page() == Page::Flying);
+    assert!(p.app.bound_for().is_none() && p.app.page() == Page::Flying);
     assert_eq!(Settings::read(p.app.unsaved().unwrap().as_bytes()).map(), &maps::CANYON);
 }
 

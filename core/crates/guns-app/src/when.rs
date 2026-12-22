@@ -79,9 +79,9 @@ impl When {
 
     pub fn name(self) -> &'static str {
         match self {
-            When::September => "WHEN: SEPTEMBER EVENING",
-            When::Clear => "WHEN: CLEAR EVENING",
-            When::August => "WHEN: AUGUST MORNING",
+            When::September => "DAY: SEPT EVENING",
+            When::Clear => "DAY: CLEAR EVENING",
+            When::August => "DAY: AUG MORNING",
         }
     }
 

@@ -70,8 +70,9 @@ struct JetUniforms {
     channel: u32,
 }
 
-const MOST_JETS: usize = 32;
-const MOST_PARTS: usize = 1024;
+const MOST_JETS: usize = 112;
+/// An F-22 has some 45 moving parts, and one that finds no room for them is not drawn.
+const MOST_PARTS: usize = 48 * MOST_JETS;
 
 /// One jet as it will be drawn.
 #[derive(Clone, Debug)]
@@ -160,7 +161,7 @@ impl Jets {
         let caster_group = group(gpu, "jets as the sun sees them", &pipelines.caster_layout, &rows);
         let blank = gpu.target("displays switched off", (1, 1), wgpu::TextureFormat::Rgba8UnormSrgb, 1);
         let scene_group = scene_group(gpu, &pipelines, &jets, &parts, &sun_map, &edge, &blank.view);
-        let lamps = Table::new(gpu, "lamps", 3 * MOST_JETS);
+        let lamps = Table::new(gpu, "lamps", lamp::LAMPS_EACH * MOST_JETS);
         let lamp_group = group(gpu, "lamps", &pipelines.flame_layout, &[lamps.buffer.as_entire_binding()]);
         let discs = Table::new(gpu, "rotors", 2 * MOST_JETS);
         let disc_group = group(gpu, "rotors", &pipelines.flame_layout, &[discs.buffer.as_entire_binding()]);
@@ -374,7 +375,7 @@ impl Jets {
         if show.canopy && seen.width > 12.0 {
             self.vapours.add(vapour::uniforms(jet, &world, view.time).into_iter());
         }
-        self.lamps.add(lamp::lamps(jet, &self.hangar.aircraft[aircraft], &world, view.time).into_iter());
+        self.lamps.add(lamp::lamps(jet, &self.hangar.aircraft[aircraft], &world, view.sun, view.time).into_iter());
         if SunMap::rect(slot)[2] > 0.0 {
             self.casters.push((slot, draw.clone()));
         }
@@ -448,8 +449,8 @@ fn heat(jet: &JetFrame) -> f32 {
 fn glass(kind: JetKind) -> [f32; 4] {
     match kind {
         JetKind::F22 => [0.84, 0.82, 0.77, 0.05],
-        JetKind::Su27 | JetKind::Su35 => [0.80, 0.86, 0.84, 0.06],
         JetKind::Heron | JetKind::Ship => [0.84, 0.89, 0.87, 0.05],
+        _ => [0.80, 0.86, 0.84, 0.06],
     }
 }
 
@@ -460,8 +461,8 @@ fn glass(kind: JetKind) -> [f32; 4] {
 fn coat(kind: JetKind) -> [f32; 4] {
     match kind {
         JetKind::F22 => [0.06, 0.28, 0.55, 1.0],
-        JetKind::Su27 | JetKind::Su35 => [0.04, 0.36, 0.0, 0.0],
         JetKind::Heron => [0.03, 0.52, 0.0, 0.0],
         JetKind::Ship => [0.03, 0.46, 0.0, 0.0],
+        _ => [0.04, 0.36, 0.0, 0.0],
     }
 }

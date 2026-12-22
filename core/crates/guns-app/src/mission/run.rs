@@ -1,15 +1,17 @@
-//! One mission going on: passes flown, pictures taken, and what was made of them.
+//! One mission going on: what every kind has in common, and which rules it goes by.
 
-use crate::career::{Career, Kept, Person};
+use crate::career::{Career, Kept};
+use crate::flight::{Flight, Intent};
 use crate::land::Land;
-use crate::mission::camera_work::{Photographer, Snap};
-use crate::mission::judge::{self, FAIR, GOOD, Sight};
-use crate::mission::list::{Ask, Mission, Spotter, Task};
+use crate::mission::camera_work::Snap;
+use crate::mission::list::{Mission, Task};
+use crate::mission::photographs::Photographs;
+use crate::mission::push::Push;
 use crate::mission::speech::Speech;
 use crate::mission::words::Line;
-use guns_core::math::lerp;
-use guns_core::{Frame, JetFrame, V3, v3};
-use guns_render::Light;
+use guns_core::{Frame, JetFrame, V3};
+use guns_render::{Camera, Light, TrailPoint};
+use std::ops::{Deref, DerefMut};
 
 /// Something that happened, for sound, rumble and the pages between flights to pick up.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +28,10 @@ pub enum Cue {
     /// 0 none .. 4 the hard one.
     Medal(usize),
     NewBest,
+    /// On the open radio, somebody breathes in.
+    Breath,
+    /// Everybody goes.
+    Everyone,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,20 +40,8 @@ pub enum Stage {
     /// The pass again, through the photographer's lens.
     Film,
     Print,
-    /// All the passes are flown.
+    /// It is over.
     Done,
-}
-
-/// One photograph and what was made of it.
-#[derive(Clone, Debug)]
-pub struct Photo {
-    pub snap: Snap,
-    pub sight: Sight,
-    pub score: f64,
-    pub facts: Vec<&'static str>,
-    pub caption: Line,
-    /// It has what was asked for.
-    pub asked: bool,
 }
 
 /// What happened, plainly.
@@ -61,389 +55,266 @@ pub struct Record {
     pub new_best: bool,
     /// Score of the photograph of each pass.
     pub photos: Vec<f64>,
+    /// Seconds late at a place where there was a time to be, or early if less than nothing.
+    pub late: Option<f64>,
     pub crashes: u32,
     /// Lowest the jet flew, metres above the treetops.
     pub lowest: f64,
     /// Nearest it came to whoever was watching, metres.
     pub nearest: f64,
-    /// Things worth mentioning, as single words: `printed`, `belly`, `sheep`, `gear`.
+    /// Things worth mentioning, as single words: `printed`, `belly`, `sheep`, `gear`; `alone`, `told`, `moved`,
+    /// `led`.
     pub notes: Vec<&'static str>,
 }
 
-/// Seconds of a pass shown again before the picture.
-const FILM: f64 = 2.2;
-/// A pass that has not come by this time is not coming.
-const PATIENCE: f64 = 80.0;
-const LOST: f64 = 8_500.0;
-/// Seconds before she needs the picture that she says so.
-const CALL: f64 = 2.7;
-/// Extra weight, when choosing a picture, for one that shows what she asked for.
-const WISH: f64 = 14.0;
-/// How long a title stands over the first pass.
+impl Record {
+    pub fn note(&mut self, what: &'static str) {
+        if !self.notes.contains(&what) {
+            self.notes.push(what);
+        }
+    }
+}
+
+/// How long a title stands over the beginning.
 pub const TITLE: f64 = 3.2;
 
-pub struct Run {
+/// What every mission has.
+pub struct Base {
     pub mission: &'static Mission,
-    spotter: Spotter,
     pub stage: Stage,
-    pub pass: usize,
     /// Seconds in this stage.
     pub age: f64,
-    person: Photographer,
-    /// Best of each pass so far.
-    pub photos: Vec<Photo>,
-    /// Pictures of the latest pass, in order, and the one being looked at.
-    burst: Vec<Snap>,
-    shown: usize,
     pub speech: Speech,
     /// Flown with the remote throughout.
     pub remote: bool,
     pub record: Record,
-    /// Toward it.
-    sun: V3,
-    told: Told,
-    clicks: usize,
-    /// Seconds since the last of them.
-    clicked: f64,
     /// Nothing has gone wrong yet, and this is not a second try.
-    first_go: bool,
-    cues: Vec<Cue>,
+    pub(super) first_go: bool,
+    pub(super) cues: Vec<Cue>,
+    /// Toward it.
+    pub(super) sun: V3,
 }
 
-/// What has been said this pass, so that it is said once.
-#[derive(Clone, Copy, Debug, Default)]
-struct Told {
-    ask: bool,
-    low: bool,
-    call: bool,
-    lost: bool,
-    startled: bool,
+impl Base {
+    pub(super) fn to(&mut self, stage: Stage) {
+        (self.stage, self.age) = (stage, 0.0);
+    }
+}
+
+#[allow(clippy::large_enum_variant)] // there is only ever one
+enum Rules {
+    Photographs(Photographs),
+    Push(Box<Push>),
+}
+
+pub struct Run {
+    base: Base,
+    rules: Rules,
+}
+
+impl Deref for Run {
+    type Target = Base;
+    fn deref(&self) -> &Base {
+        &self.base
+    }
+}
+impl DerefMut for Run {
+    fn deref_mut(&mut self) -> &mut Base {
+        &mut self.base
+    }
 }
 
 impl Run {
     pub fn new(mission: &'static Mission, land: &dyn Land, light: Light, career: &mut Career) -> Run {
-        let Task::Photographs(spotter) = mission.task;
-        let up = |[east, north]: [f64; 2], above: f64| v3(east, land.height(east, north) + above, north);
-        let mut run = Run {
+        let rules = match mission.task {
+            Task::Photographs(spotter) => Rules::Photographs(Photographs::new(spotter, land)),
+            Task::Push(meeting) => Rules::Push(Box::new(Push::new(meeting, land))),
+        };
+        let base = Base {
             mission,
-            spotter,
             stage: Stage::Fly,
-            pass: 0,
             age: 0.0,
-            person: Photographer::new(up(spotter.at, spotter.eye), up(spotter.other, 0.75)),
-            photos: Vec::new(),
-            burst: Vec::new(),
-            shown: 0,
             speech: Speech::default(),
             remote: true,
             record: blank(mission),
-            sun: light.sun,
-            told: Told::default(),
-            clicks: 0,
-            clicked: 1.0,
             first_go: true,
             cues: Vec::new(),
+            sun: light.sun,
         };
-        run.begin_pass();
-        run.speech.say(career.words.say("brief", &[]));
+        let mut run = Run { base, rules };
+        if let Rules::Photographs(p) = &mut run.rules {
+            p.begin_pass(&mut run.base);
+            run.base.speech.say(career.words.say("brief", &[]));
+        }
         run
     }
 
-    pub fn eye(&self) -> V3 {
-        self.person.eye
+    pub fn photographs(&self) -> Option<&Photographs> {
+        if let Rules::Photographs(p) = &self.rules { Some(p) } else { None }
+    }
+    pub fn push(&self) -> Option<&Push> {
+        if let Rules::Push(p) = &self.rules { Some(p) } else { None }
     }
 
-    /// What she asked for this time.
-    pub fn ask(&self) -> Ask {
-        self.spotter.asks[self.pass.min(self.spotter.asks.len() - 1)]
-    }
-    pub fn passes(&self) -> usize {
-        self.spotter.asks.len()
-    }
-
-    fn begin_pass(&mut self) {
-        self.person.begin();
-        (self.stage, self.age, self.told, self.clicks) = (Stage::Fly, 0.0, Told::default(), 0);
-        self.burst.clear();
-        self.cues.push(Cue::Pass(self.pass));
+    /// The jet has been put where the mission begins: bring everybody else.
+    pub fn begin(&mut self, flight: &mut Flight) {
+        if let Rules::Push(p) = &mut self.rules {
+            p.begin(&mut self.base, flight);
+        }
     }
 
-    /// Fly this pass again.
+    /// The ground is not quite where it was: a finer map of it has come.
+    pub fn stand(&mut self, land: &dyn Land) {
+        match &mut self.rules {
+            Rules::Photographs(p) => p.stand(land),
+            Rules::Push(p) => p.stand(land),
+        }
+    }
+
+    /// Fly this part again.
     pub fn again(&mut self) {
-        self.photos.truncate(self.pass);
-        self.first_go = false;
-        self.speech.hush();
-        self.begin_pass();
-        // They have heard it all; only what to do is worth saying again.
-        self.told.ask = true;
+        self.base.first_go = false;
+        self.base.speech.hush();
+        match &mut self.rules {
+            Rules::Photographs(p) => p.again(&mut self.base),
+            Rules::Push(_) => self.base.to(Stage::Fly),
+        }
     }
 
-    /// The next pass, or the end of it.
+    /// What comes after this photograph, or the end of it.
     pub fn next(&mut self, career: &mut Career) {
-        self.speech.hush();
-        if self.pass + 1 < self.passes() {
-            self.pass += 1;
-            self.begin_pass();
-        } else {
-            self.finish(career);
+        self.base.speech.hush();
+        if let Rules::Photographs(p) = &mut self.rules {
+            p.next(&mut self.base, career);
         }
     }
 
     /// The whole mission again.
     pub fn restart(&mut self) {
-        self.photos.clear();
-        self.pass = 0;
-        self.remote = true;
-        self.record = blank(self.mission);
-        self.speech.hush();
-        self.begin_pass();
+        self.base.remote = true;
+        self.base.record = blank(self.base.mission);
+        self.base.speech.hush();
+        match &mut self.rules {
+            Rules::Photographs(p) => p.restart(&mut self.base),
+            Rules::Push(_) => self.base.to(Stage::Fly),
+        }
     }
 
     pub fn crashed(&mut self, career: &mut Career) {
-        self.record.crashes += 1;
+        self.base.record.crashes += 1;
         career.mistake("crashed");
-        self.speech.cut_in(career.words.say("crash", &[]));
-        self.cues.push(Cue::Crashed);
+        self.base.speech.cut_in(career.words.say("crash", &[]));
+        self.base.cues.push(Cue::Crashed);
     }
 
-    /// Back to the start of the pass after a crash, with the crash still being talked about.
+    /// Back to the start after a crash, with the crash still being talked about.
     pub fn retry(&mut self) {
-        let talking = std::mem::take(&mut self.speech);
+        let talking = std::mem::take(&mut self.base.speech);
         self.again();
-        self.speech = talking;
+        self.base.speech = talking;
     }
 
-    /// One tick of flying.
-    pub fn step(&mut self, frame: &Frame, land: &dyn Land) {
-        if self.stage != Stage::Fly || !frame.player.alive {
-            return;
-        }
-        let jet = &frame.player;
-        self.record.lowest = self.record.lowest.min(jet.agl);
-        self.person.step(jet, frame.time, land);
-        self.record.nearest = self.record.nearest.min(self.person.nearest);
-        if !self.told.startled && self.person.nearest < 420.0 && self.away(jet) > self.person.nearest + 20.0 {
-            self.told.startled = true;
-            self.cues.push(Cue::SheepStartled);
-        }
-        if frame.time > PATIENCE || self.away(jet) > LOST || self.person.has_been() {
-            self.develop(jet, frame.time, land);
+    /// One tick of flying, after the flight has moved.
+    pub fn step(&mut self, flight: &mut Flight, frame: &Frame, land: &dyn Land) {
+        match &mut self.rules {
+            Rules::Photographs(p) => p.step(&mut self.base, frame, land),
+            Rules::Push(p) => p.step(&mut self.base, flight, frame),
         }
     }
 
-    fn away(&self, jet: &JetFrame) -> f64 {
-        (jet.pos - self.person.eye).length()
+    /// Once a picture: talk, and move on whatever does not move with the flight.
+    pub fn pass_time(&mut self, dt: f64, frame: &Frame, career: &mut Career) {
+        self.base.age += dt;
+        self.base.speech.pass_time(dt);
+        for line in self.base.speech.take_begun() {
+            self.base.cues.push(Cue::Said(line));
+        }
+        match &mut self.rules {
+            Rules::Photographs(p) => p.pass_time(&mut self.base, dt, frame, career),
+            Rules::Push(p) => p.pass_time(&mut self.base, dt, frame, career),
+        }
     }
 
-    /// Seconds until the jet passes her, if it goes on as it is, and how near.
-    pub fn meeting(&self, jet: &JetFrame) -> (f64, f64) {
-        let to = self.person.eye - jet.pos;
-        let t = to.dot(jet.vel) / jet.vel.length_sq().max(1.0);
-        (t, (to - jet.vel * t).length())
+    /// What the player's hands mean here, or somebody else's in place of them.
+    pub fn hands(&mut self, intent: Intent, helped: bool, flight: &Flight, dt: f64) -> Intent {
+        match &mut self.rules {
+            Rules::Photographs(_) => intent,
+            Rules::Push(p) => p.hands(intent, helped, flight, dt),
+        }
+    }
+
+    /// The flight goes on behind the results.
+    pub fn is_live(&self) -> bool {
+        matches!(self.rules, Rules::Push(_))
+    }
+    /// The player has nothing to do for a moment but look.
+    pub fn is_watching(&self) -> bool {
+        self.push().is_some_and(|p| p.is_moment())
+    }
+    /// The jet is somewhere else than it was a moment ago, once.
+    pub fn take_jump(&mut self) -> bool {
+        if let Rules::Push(p) = &mut self.rules { p.take_jump() } else { false }
+    }
+    /// Something is about to be moved that nobody should see moving.
+    pub fn is_veiled(&self) -> bool {
+        self.push().is_some_and(|p| p.is_veiled())
+    }
+    /// Shaking of the whole aircraft that has nothing to do with how it flies, 0..1.
+    pub fn rumble(&self) -> f32 {
+        self.push().map_or(0.0, |p| p.rumble())
+    }
+
+    /// A picture of a moment that deserves its own.
+    pub fn camera(&self, jet: &JetFrame, usual: Camera) -> Camera {
+        self.push().map_or(usual, |p| p.camera(jet, usual))
+    }
+
+    /// Trails of those who fly high enough to leave them.
+    pub fn trails(&self) -> impl Iterator<Item = TrailPoint> {
+        self.push().into_iter().flat_map(|p| p.trails())
+    }
+
+    /// Where a camera on the ground is, if there is one.
+    pub fn eye(&self) -> Option<V3> {
+        self.photographs().map(|p| p.eye())
+    }
+    /// What to look at now, instead of the jet from behind it.
+    pub fn snap(&self) -> Option<Snap> {
+        self.photographs().and_then(|p| p.snap(self.base.stage, self.base.age))
+    }
+    /// Skip the film.
+    pub fn skip(&mut self) {
+        if self.base.stage == Stage::Film {
+            self.base.to(Stage::Print);
+        }
+    }
+    /// Write something under the new photograph and put it away. Does nothing the second time.
+    pub fn caption(&mut self, career: &mut Career) {
+        if let Rules::Photographs(p) = &mut self.rules {
+            p.caption(&mut self.base, career);
+        }
+    }
+    /// Somebody wants this one, whatever she thought of it.
+    pub fn treasure(&self, career: &mut Career) {
+        if let (Some(photo), Some(snap)) = (self.photographs().and_then(|p| p.photo(self.base.stage)), self.snap()) {
+            career.keep(Kept { mission: self.base.mission.id.into(), score: photo.score, mark: career.words.mark_of(photo.caption), snap });
+        }
+    }
+    /// Look at another picture of the same burst.
+    pub fn leaf(&mut self, by: i32) {
+        if let (Rules::Photographs(p), Stage::Print) = (&mut self.rules, self.base.stage) {
+            p.leaf(by);
+        }
     }
 
     pub fn is_first_go(&self) -> bool {
-        self.first_go
+        self.base.first_go
     }
-    /// She is saying what to do this moment.
-    pub fn calling(&self) -> Option<Ask> {
-        (self.stage == Stage::Fly && self.told.call).then(|| self.ask())
-    }
-    /// Pictures taken so far in the film, and how much the mirror hides now, 0..1.
-    pub fn clicked(&self) -> usize {
-        self.clicks
-    }
-    pub fn blink(&self) -> f32 {
-        (1.0 - self.clicked / 0.035).clamp(0.0, 1.0) as f32
-    }
-
-    /// Once a picture: talk, and move the film on.
-    pub fn pass_time(&mut self, dt: f64, frame: &Frame, career: &mut Career) {
-        self.age += dt;
-        self.clicked += dt;
-        self.speech.pass_time(dt);
-        for line in self.speech.take_begun() {
-            self.cues.push(Cue::Said(line));
-        }
-        match self.stage {
-            Stage::Fly if frame.player.alive => self.guide(&frame.player, career),
-            Stage::Film => {
-                let (from, to) = (self.film_time(0.0), self.film_time(self.age));
-                let gone = self.burst.iter().filter(|s| s.time > from && s.time <= to).count();
-                if gone > self.clicks {
-                    (self.clicks, self.clicked) = (gone, 0.0);
-                    self.cues.push(Cue::Shutter);
-                }
-                if self.age >= FILM {
-                    self.to(Stage::Print);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// One thing at a time, from somebody with a voice.
-    fn guide(&mut self, jet: &JetFrame, career: &mut Career) {
-        let (soon, _) = self.meeting(jet);
-        let word = self.ask().word();
-        if !self.told.ask && self.age > 0.4 {
-            self.told.ask = true;
-            if self.pass == 0 {
-                self.speech.say(career.words.say("arrive", &[]));
-            }
-            self.speech.say(career.words.say(&format!("ask.{word}"), &[]));
-        }
-        if !self.told.call && (0.0..CALL).contains(&soon) && self.away(jet) < 1_300.0 {
-            self.told.call = true;
-            self.speech.cut_in(career.words.say(&format!("do.{word}"), &[]));
-        }
-        let above = jet.pos.y > self.person.eye.y + 60.0;
-        if !self.told.low && (CALL + 1.5..9.0).contains(&soon) && (above || self.pass == 0 && self.speech.is_quiet()) {
-            self.told.low = true;
-            self.speech.cut_in(career.words.say(if above { "do.higher" } else { "do.low" }, &[]));
-        }
-        if !self.told.lost && self.age > 12.0 && self.person.nearest > 2_500.0 && soon < 0.0 {
-            self.told.lost = true;
-            self.speech.cut_in(career.words.say("do.back", &[]));
-        }
-    }
-
-    /// Look through what was taken and choose.
-    fn develop(&mut self, jet: &JetFrame, time: f64, land: &dyn Land) {
-        self.burst = self.person.tape.iter().filter(|s| s.taken).copied().collect();
-        let ask = self.ask();
-        let judged = |s: &Snap| judge::look_at(s, self.person.eye, self.sun, land);
-        let worth = |s: &Snap| {
-            let sight = judged(s);
-            sight.score() + if has(ask, &sight) && sight.whole > 0.9 { WISH } else { 0.0 }
-        };
-        let best = (0..self.burst.len()).map(|i| (i, worth(&self.burst[i]))).max_by(|a, b| a.1.total_cmp(&b.1)).filter(|b| b.1 > 0.0);
-        match best {
-            Some((i, _)) => self.shown = i,
-            None => (self.burst, self.shown) = (vec![self.person.instead(jet, time)], 0),
-        }
-        let snap = self.burst[self.shown];
-        let sight = judged(&snap);
-        let score = sight.score();
-        self.photos.truncate(self.pass);
-        self.photos.push(Photo { snap, sight, score, facts: sight.facts(score), caption: Line { who: "DOT", text: "" }, asked: has(ask, &sight) });
-        self.speech.hush();
-        self.to(if best.is_some() { Stage::Film } else { Stage::Print });
-        self.cues.push(Cue::Photo(score));
-    }
-
-    fn to(&mut self, stage: Stage) {
-        (self.stage, self.age) = (stage, 0.0);
-    }
-
-    /// Skip the film.
-    pub fn skip(&mut self) {
-        if self.stage == Stage::Film {
-            self.to(Stage::Print);
-        }
-    }
-
-    /// Write something under the new photograph and put it away. Does nothing the second time.
-    pub fn caption(&mut self, career: &mut Career) {
-        let again = self.pass > 0 && self.photos.get(self.pass - 1).is_some_and(|p| p.score < FAIR);
-        let word = self.ask().word();
-        let Some(photo) = self.photos.get_mut(self.pass).filter(|p| p.caption.text.is_empty()) else { return };
-        for (fact, is) in [("again", again), ("asked", photo.asked), ("pending", !career.is_named())] {
-            if is {
-                photo.facts.push(fact);
-            }
-        }
-        // A fair picture of the wrong thing gets the remark. A bad one has worse to answer for.
-        let missed = !photo.asked && (FAIR..GOOD).contains(&photo.score);
-        let moment = if missed { format!("missed.{word}") } else { "photo".into() };
-        let Some(line) = career.words.say(&moment, &photo.facts) else { return };
-        photo.caption = line;
-        let notes = [("printed", line.text == "Printed it."), ("belly", photo.facts.contains(&"belly")), ("sheep", photo.facts.contains(&"none")), ("gear", photo.sight.gear)];
-        for (note, is) in notes {
-            if is && !self.record.notes.contains(&note) {
-                self.record.notes.push(note);
-            }
-        }
-        if photo.sight.gear {
-            career.mistake("gear");
-        }
-        if photo.score >= FAIR {
-            career.keep(Kept { mission: self.mission.id.into(), score: photo.score, mark: career.words.mark_of(line), snap: photo.snap });
-        }
-    }
-
-    fn finish(&mut self, career: &mut Career) {
-        let r = &mut self.record;
-        r.photos = self.photos.iter().map(|p| p.score).collect();
-        r.score = r.photos.iter().sum::<f64>() / self.spotter.asks.len() as f64;
-        let hands = usize::from(self.remote);
-        r.medal = self.mission.medals[hands].iter().filter(|m| r.score >= **m).count();
-        r.new_best = career.better(self.mission.id, hands, r.score);
-        career.think(Person::Dot, r.medal as i32 - 1);
-        self.speech.say(career.words.say("done", &[["", "bronze", "silver", "gold", "top"][r.medal]]));
-        self.cues.push(Cue::Medal(r.medal));
-        if r.new_best {
-            self.cues.push(Cue::NewBest);
-        }
-        self.to(Stage::Done);
-    }
-
-    /// The photograph of this pass, or at the end the best of all.
-    pub fn photo(&self) -> Option<&Photo> {
-        match self.stage {
-            Stage::Fly => None,
-            Stage::Done => self.photos.iter().max_by(|a, b| a.score.total_cmp(&b.score)),
-            _ => self.photos.get(self.pass),
-        }
-    }
-
-    /// Look at another picture of the same burst. The one chosen first keeps its words.
-    pub fn leaf(&mut self, by: i32) {
-        if self.stage == Stage::Print {
-            self.shown = self.shown.saturating_add_signed(by as isize).min(self.burst.len().saturating_sub(1));
-        }
-    }
-
-    /// What to look at now, instead of the jet from behind it.
-    pub fn snap(&self) -> Option<Snap> {
-        match self.stage {
-            Stage::Fly => None,
-            Stage::Film => self.film(self.film_time(self.age)),
-            Stage::Print => self.burst.get(self.shown).copied(),
-            Stage::Done => self.photo().map(|p| p.snap),
-        }
-    }
-    /// Which picture of the burst is shown, from 1, and how many there are.
-    pub fn leafed(&self) -> (usize, usize) {
-        (self.shown + 1, self.burst.len())
-    }
-
-    fn film_time(&self, age: f64) -> f64 {
-        self.photo().map_or(0.0, |p| p.snap.time) - FILM + age.min(FILM)
-    }
-
-    fn film(&self, time: f64) -> Option<Snap> {
-        let tape = &self.person.tape;
-        let after = tape.partition_point(|s| s.time < time).clamp(1, tape.len().max(2) - 1);
-        let (a, b) = (tape.get(after - 1)?, tape.get(after)?);
-        let t = ((time - a.time) / (b.time - a.time).max(1e-6)).clamp(0.0, 1.0);
-        let jet = JetFrame { pos: a.jet.pos.lerp(b.jet.pos, t), vel: a.jet.vel.lerp(b.jet.vel, t), att: a.jet.att.nlerp(b.jet.att, t), ..b.jet };
-        Some(Snap { jet, time, aim: a.aim.lerp(b.aim, t).unit(), fov: lerp(a.fov, b.fov, t), ..*b })
-    }
-
     pub fn take_cues(&mut self) -> Vec<Cue> {
-        std::mem::take(&mut self.cues)
+        std::mem::take(&mut self.base.cues)
     }
 }
 
 fn blank(mission: &'static Mission) -> Record {
     Record { mission: mission.id, lowest: f64::MAX, nearest: f64::MAX, ..Default::default() }
-}
-
-fn has(ask: Ask, s: &Sight) -> bool {
-    match ask {
-        Ask::Top => s.top >= 0.40,
-        Ask::Burner => s.burner,
-        Ask::Look => s.look,
-    }
 }

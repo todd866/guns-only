@@ -227,6 +227,7 @@ impl Screen {
         }
         self.renderer.land.next = app.next_eye();
         self.renderer.land.torch = app.torch();
+        self.renderer.trails.show(app.trails());
         self.save_picture(app);
         let (outcome, wait, draw) = self.draw(app, size);
         if outcome == Outcome::Shown {

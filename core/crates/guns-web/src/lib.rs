@@ -10,7 +10,7 @@ mod prepare;
 use guns_app::guns_audio::Place;
 use guns_app::scripted::{Player, Skill};
 use guns_app::teach::Move;
-use guns_app::{App, Floor, Glass, HELO_FILES, HeloAssets, Outcome, Page, RUNWAY_LAMPS, SKINS, Screen, Terrain, when::weather_over};
+use guns_app::{App, Floor, Glass, HELO_FILES, HeloAssets, Outcome, Page, RUNWAY_LAMPS, SKINS, Screen, Terrain, load_heavies, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
@@ -136,6 +136,7 @@ impl Game {
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
         load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
+        load_heavies(screen.renderer()).map_err(failed)?;
         // Its shaders are made now, behind the title, and not when the land comes.
         let renderer = screen.renderer();
         renderer.land.expect(&renderer.gpu, map);
@@ -255,7 +256,7 @@ impl Game {
                 Some(Move::LetGo) | None => {}
             }
         } else if let Some(run) = self.app.run() {
-            place = [2.0, run.stage as u32 as f64, run.pass as f64, 0.0];
+            place = [2.0, run.stage as u32 as f64, run.photographs().map_or(0, |p| p.pass) as f64, 0.0];
             let does = self.player.input(&self.app, 0.1);
             hands = [does.left[0], does.left[1], does.triggers[1], does.right[0], 0.0].map(f64::from);
         }
@@ -340,7 +341,7 @@ impl Game {
 
     /// The player has chosen to fly in another country. The settings to keep say where, and the page begins again.
     pub fn journey(&self) -> bool {
-        self.app.journey().is_some()
+        self.app.bound_for().is_some()
     }
 
     /// Some of the land is still on its way.

@@ -37,7 +37,7 @@ fn every_kind_of_player_finishes_on_every_device_and_better_ones_do_better() {
             });
             let r = app.record().unwrap().clone();
             println!("{device:?} {skill:?}: {:.0} {:?} medal {} crashes {} lowest {lowest:.0} nearest {:.0} caught {:.1} s", r.score, r.photos.iter().map(|p| p.round()).collect::<Vec<_>>(), r.medal, r.crashes, r.nearest, caught as f64 / 60.0);
-            for p in &app.run().unwrap().photos {
+            for p in &app.run().unwrap().photographs().unwrap().photos {
                 println!("     {:5.1} {:4.0} m top {:.2} fill {:.2} whole {:.1} | {} {:?}", p.score, p.sight.away, p.sight.top, p.sight.fill, p.sight.whole, p.caption.text, p.facts);
             }
             assert!(done, "{device:?} {skill:?} never finished");
@@ -111,19 +111,19 @@ fn a_photograph_leads_on_to_the_next_pass_or_the_same_one_in_under_a_second() {
     let mut p = Hands::new(SEEN);
     p.frames(5, 0);
     p.until_viewing();
-    assert_eq!(p.app.run().unwrap().photos.len(), 1);
-    assert!(!p.app.run().unwrap().photo().unwrap().caption.text.is_empty());
+    assert_eq!(p.app.run().unwrap().photographs().unwrap().photos.len(), 1);
+    assert!(!p.app.run().unwrap().photographs().unwrap().photo(Stage::Print).unwrap().caption.text.is_empty());
     p.frames(60 * 4, 0);
     assert_eq!(p.app.run().unwrap().stage, Stage::Print);
     assert!(p.app.exposing((1920, 1080)).is_some());
     // "Again" is the second button, and R says the same.
     p.tap(key::RIGHT);
     p.tap(key::ENTER);
-    assert_eq!((p.app.page(), p.app.run().unwrap().pass, p.app.run().unwrap().photos.len()), (Page::Flying, 0, 0));
+    assert_eq!((p.app.page(), p.app.run().unwrap().photographs().unwrap().pass, p.app.run().unwrap().photographs().unwrap().photos.len()), (Page::Flying, 0, 0));
     p.until_viewing();
     p.frames(60 * 4, 0);
     p.tap(key::ENTER);
-    assert_eq!((p.app.page(), p.app.run().unwrap().pass), (Page::Flying, 1));
+    assert_eq!((p.app.page(), p.app.run().unwrap().photographs().unwrap().pass), (Page::Flying, 1));
     // The way out.
     p.tap(key::ESCAPE);
     assert_eq!(p.app.page(), Page::Paused);
@@ -158,9 +158,37 @@ fn the_same_hands_give_the_same_photographs() {
     let once = || {
         let mut app = App::new(Box::new(ground()), SEEN, false);
         fly(&mut app, &mut Player::new(Device::Remote, Skill::Regular), 6.0, |_| {});
-        app.run().unwrap().photos.iter().map(|p| p.snap).collect::<Vec<_>>()
+        app.run().unwrap().photographs().unwrap().photos.iter().map(|p| p.snap).collect::<Vec<_>>()
     };
     assert_eq!(once(), once());
+}
+
+/// She keeps only the fair ones. Anybody else may keep what they like.
+#[test]
+fn a_photograph_that_was_saved_is_in_the_album_however_bad() {
+    let mut app = App::new(Box::new(ground()), SEEN, false);
+    app.offer_saving();
+    let mut time = 1.0;
+    let mut step = |app: &mut App, keys: u32, touched: u32| {
+        time += 1.0 / 60.0;
+        app.advance(time, &DeviceInput { device: Device::Keyboard as u32, keys: keys | touched, keys_pressed: keys, ..Default::default() });
+    };
+    // Straight past her, high up.
+    for i in 0..60 * 120 {
+        step(&mut app, 0, if i < 240 { key::DOWN } else { 0 });
+        if app.run().unwrap().stage == Stage::Print {
+            break;
+        }
+    }
+    assert_eq!(app.run().unwrap().stage, Stage::Print);
+    assert!(app.run().unwrap().photographs().and_then(|p| p.photo(Stage::Print)).unwrap().score < 40.0 && app.career.album.is_empty());
+    (0..60).for_each(|_| step(&mut app, 0, 0));
+    for k in [key::RIGHT, key::RIGHT, key::ENTER] {
+        step(&mut app, k, 0);
+        step(&mut app, 0, 0);
+    }
+    assert!(app.take_save());
+    assert_eq!(App::new(Box::new(ground()), app.unsaved().unwrap().as_bytes(), false).career.album.len(), 1);
 }
 
 /// Every word and number of every page stays inside every window.

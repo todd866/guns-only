@@ -241,3 +241,19 @@ pub fn vapour(view: usize, how: f32) -> Shot {
         time: 3.0,
     }
 }
+
+/// The big ones beside an F-22, with trails, from two sides.
+pub fn heavies(view: usize) -> Shot {
+    let att = Quat::from_heading_pitch_bank(deg(20.0), deg(2.0), 0.0);
+    let place = |x: f64, y: f64, z: f64| v3(0.0, 9_000.0, 0.0) + att.rotate(v3(x, y, z));
+    let big = |id: u32, kind: JetKind, at: V3| jet(id, kind, Livery::Raptor, at, att);
+    let others = vec![big(2, JetKind::Airlifter, place(-62.0, 0.0, 10.0)), big(3, JetKind::Tanker, place(0.0, -4.0, 62.0)), big(4, JetKind::Radar, place(60.0, 6.0, 5.0))];
+    let from = [v3(20.0, 38.0, -120.0), v3(110.0, -8.0, 90.0)][view];
+    Shot {
+        frame: Frame { player: raptor(place(0.0, 0.0, 0.0), att), others, ..Default::default() },
+        camera: looking(place(from.x, from.y, from.z), place(0.0, 0.0, 15.0), 58.0),
+        seat: Seat::Outside,
+        sun: V3::from_heading(deg(150.0), deg(38.0)),
+        time: 3.0,
+    }
+}
