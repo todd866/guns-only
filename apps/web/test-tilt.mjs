@@ -192,14 +192,14 @@ export async function flyByTilting(browser, address, out, watch) {
 
     // The sensors fall silent, and a thumb flies.
     await v.tilt(0, 0, { speaks: false });
-    await v.page.locator("#tilting").waitFor({ state: "hidden", timeout: 60_000 });
+    await v.page.locator("#lever").waitFor({ state: "hidden", timeout: 60_000 });
     const still = (await v.state()).bank;
     await v.touch("touchStart", [[300, 200]]);
     await v.touch("touchMove", [[350, 200]]);
     await v.until("a thumb steers", s => ((s.bank - still + 540) % 360) - 180 > 10);
     await v.touch("touchEnd", []);
     await v.tilt(0, 0, { speaks: true });
-    await v.page.locator("#tilting").waitFor({ timeout: 60_000 });
+    await v.page.locator("#lever").waitFor({ timeout: 60_000 });
 
     // Off the runway with the lever and a tilt.
     v.bringLand();
@@ -231,7 +231,7 @@ export async function flyByTilting(browser, address, out, watch) {
     assert.match(await v.page.evaluate(key => localStorage.getItem(key), SAVED), /^steer thumb$/m);
     await choose(RESUME);
     await v.until("flying", s => s.where === AIR);
-    assert(await v.page.locator("#tilting").isHidden());
+    assert(await v.page.locator("#lever").isHidden());
     v.well();
     await v.page.close();
   }

@@ -632,6 +632,10 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         Device::Touch => touch,
         _ => keys,
     };
+    // A phone can be flown in three ways: with a thumb that says where to go, with one that is the stick, and tilted.
+    let touch = |points: &'static str, stick: &'static str, tilted: &'static str| {
+        if s.settings.comfort.tilted { tilted } else if s.settings.easy { points } else { stick }
+    };
     let say = |words: &str| Some((words.to_string(), GREEN));
     let warn = |words: &str| Some((words.to_string(), AMBER));
     let gear = jet.surfaces.gear;
@@ -648,10 +652,10 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
     }
     match a.leg {
         Leg::None => crate::wing::marks::advice(s),
-        Leg::LineUp => say(per("HOLD RT FOR POWER", "CLICK THE TOP FOR POWER", "TAP + TO TAKE OFF", "HOLD W FOR POWER")),
+        Leg::LineUp => say(per("HOLD RT FOR POWER", "CLICK THE TOP FOR POWER", touch("TAP + TO TAKE OFF", "HOLD + FOR POWER", "LEVER UP FOR POWER"), "HOLD W FOR POWER")),
         Leg::Roll => Some((format!("ROTATE AT {:.0}", to_kt(s.rotate)), GREEN)),
         Leg::Rotate => {
-            say(per("PULL BACK GENTLY", "SLIDE DOWN TO LIFT OFF", "SLIDE UP TO LIFT OFF", "HOLD DOWN TO LIFT OFF"))
+            say(per("PULL BACK GENTLY", "SLIDE DOWN TO LIFT OFF", touch("SLIDE UP TO LIFT OFF", "SLIDE DOWN TO LIFT OFF", "TILT IT NEARER TO LIFT OFF"), "HOLD DOWN TO LIFT OFF"))
         }
         Leg::Away if gear < 1.0 || !by_hand => None,
         Leg::Away if jet.vel.y > 1.0 && jet.agl > CLEAR => say(per("GEAR UP: D-PAD DOWN", "", "", "GEAR UP: G")),
@@ -676,7 +680,7 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         }),
         Leg::Downwind => say("DOWNWIND: HOLD 200 KNOTS"),
         Leg::Base => say("TURN DOWN TO THE RUNWAY"),
-        Leg::Final if a.flare => say(per("PULL GENTLY", "SLIDE DOWN GENTLY", "SLIDE UP GENTLY", "PULL GENTLY")),
+        Leg::Final if a.flare => say(per("PULL GENTLY", "SLIDE DOWN GENTLY", touch("SLIDE UP GENTLY", "SLIDE DOWN GENTLY", "TILT IT NEARER, GENTLY"), "PULL GENTLY")),
         // The rule is wings level and on the line by a mile out, or not at all.
         Leg::Final if a.distance < 1_600.0 && (a.lateral.abs() > 60.0 || a.vertical.abs() > 40.0) => warn(per(
             "NOT LINED UP: GO AROUND",

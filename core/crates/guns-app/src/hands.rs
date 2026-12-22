@@ -318,16 +318,21 @@ impl Hands {
                 input.keys_pressed,
                 &[(key::ESCAPE, Order::Pause), (key::C, Order::ChangeView), (key::R, Order::Restart), (key::H, Order::Card)],
             ),
-            Device::Remote => pressed(input.pressed, &[(button::PLAY_PAUSE, Order::ChangeView), (button::MENU, Order::Pause)]),
+            Device::Remote | Device::Touch => pressed(input.pressed, &[(button::PLAY_PAUSE, Order::ChangeView), (button::MENU, Order::Pause)]),
             _ => pressed(input.pressed, &[(button::R3, Order::ChangeView), (button::MENU, Order::Pause), (button::OPTIONS, Order::Card)]),
         };
         // On a phone it is the one on the glass, which says it is down for as long as it is.
         let plus = device == Device::Touch && input.triggers[1] > 0.5;
         let tapped = plus && !self.go;
         self.go = plus;
-        let button = tapped || input.pressed & (button::A | button::CLICK) != 0 || input.keys_pressed & (key::ENTER | key::SPACE) != 0;
+        let a = if device == Device::Touch && !self.tilted { 0 } else { button::A };
+        let button = tapped || input.pressed & (a | button::CLICK) != 0 || input.keys_pressed & (key::ENTER | key::SPACE) != 0;
         if starting && button {
             orders.push(Order::Press);
+        }
+        // Tilted, there is no + to start with and a tap does it. Any other tap is the menu, as in the air.
+        if device == Device::Touch && input.pressed & button::A != 0 && !(starting && self.tilted) {
+            orders.push(Order::Pause);
         }
         (Intent::Drive(drive), orders)
     }
@@ -737,6 +742,33 @@ mod tests {
             (frame.approach.leg, frame.player.on_ground) = (Leg::Final, false);
             assert!(!go(rest, &frame) && go(faster, &frame) && !go(rest, &frame));
         }
+    }
+
+    #[test]
+    fn on_the_ground_a_tilted_phone_steers_and_its_lever_goes_and_brakes() {
+        let mut frame = Frame::default();
+        frame.taxi.on = true;
+        let mut hands = Hands { tilted: true, ..Hands::holding(0.0, true, false) };
+        let mut drive = |lever: Option<f64>, left: [f32; 2], frame: &Frame, pressed: u32| {
+            hands.slider = lever;
+            let input = DeviceInput { device: Device::Touch as u32, left, pressed, ..Default::default() };
+            let mut last = None;
+            for i in 0..60 {
+                let (intent, orders) = hands.fly(&DeviceInput { pressed: if i == 0 { pressed } else { 0 }, ..input }, frame, FRAME);
+                last = Some((intent, if i == 0 { orders } else { last.map_or(vec![], |(_, o)| o) }));
+            }
+            match last {
+                Some((Intent::Drive(d), orders)) => (d, orders),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(drive(None, [0.0; 2], &frame, 0).0.brake > 0.5, "right down it brakes");
+        let (d, _) = drive(Some(0.4), [0.5, 0.0], &frame, 0);
+        assert!(d.go > 0.3 && d.brake == 0.0 && d.steer > 0.3, "{d:?}");
+        assert!(drive(None, [0.0; 2], &frame, 0).0.go > 0.3, "and it stays");
+        assert_eq!(drive(None, [0.0; 2], &frame, button::A).1, [Order::Pause]);
+        frame.start.step = StartStep::Cold;
+        assert_eq!(drive(None, [0.0; 2], &frame, button::A).1, [Order::Press]);
     }
 
     #[test]

@@ -2000,13 +2000,13 @@ impl App {
                 settings: &self.settings,
                 device: self.device,
                 card: self.card,
-                note: self.note.map(|(words, _)| match self.device {
-                    Device::Touch if words == WHERE_HELP_IS && self.wakes_tilt() => glass::WAKE_TILT,
+                // Before anything else, because until then a thumb is all there is.
+                note: if self.wakes_tilt() && self.menu.page == Page::Flying { Some(glass::WAKE_TILT) } else { self.note.map(|(words, _)| match self.device {
                     Device::Touch if words == WHERE_HELP_IS => glass::FIRST_HINT,
                     Device::Touch if words == glass::NEXT_HINT && self.is_tilted() => glass::TILT_HINT,
                     Device::Touch if words == glass::NEXT_HINT && !self.settings.easy => glass::STICK_HINT,
                     _ => words,
-                }),
+                }) },
                 crashed: self.crashed(),
                 fault: match &self.helo {
                     Some(helo) => helo.fault(),
