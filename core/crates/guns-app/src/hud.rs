@@ -104,7 +104,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     match (s.menu.page, &s.mission) {
         (Page::Viewing, Some(m)) => page::viewing(&mut o, m, display),
-        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, display, s.device),
+        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, display, s.device, s.glass.as_ref()),
         _ => {}
     }
     if matches!(s.menu.page, Page::Flying | Page::Paused) {
@@ -406,7 +406,10 @@ fn simple_attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
     let wide = o.width;
     let jet = &s.frame.player;
     let along = jet.vel.unit_or(jet.att.forward());
-    let inside = |p: &[f32; 2]| (40.0..wide - 40.0).contains(&p[0]) && (40.0..HEIGHT - 40.0).contains(&p[1]);
+    // The whole marker clear of the edges, and of the notch.
+    let edge = 40.0 * glass::marks(s.glass.as_ref());
+    let [left, top, right, foot] = s.glass.as_ref().map_or([0.0, 0.0, wide, HEIGHT], |g| g.clear(wide));
+    let inside = |p: &[f32; 2]| (left + edge..right - edge).contains(&p[0]) && (top + edge..foot - edge).contains(&p[1]);
     let toward = |dir: V3| shows_at(s, wide, s.camera.eye + dir * 5_000.0).filter(inside);
     let level = |across: f64| toward(V3::from_heading(along.heading() + deg(across), 0.0));
     for side in [1.0, -1.0] {

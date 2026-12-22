@@ -141,7 +141,7 @@ impl Glass {
     }
 }
 
-fn under([l, t, r, b]: &Area, wide: f32, input: &DeviceInput) -> bool {
+pub fn under([l, t, r, b]: &Area, wide: f32, input: &DeviceInput) -> bool {
     let (x, y) = ((input.touch[0] + 1.0) * 0.5 * wide, (1.0 - input.touch[1]) * 0.5 * HEIGHT);
     (*l..*r).contains(&x) && (*t..*b).contains(&y)
 }

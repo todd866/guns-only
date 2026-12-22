@@ -1,4 +1,4 @@
-//! `guns mission FOLDER [WIDTHxHEIGHT] [keyboard|pad|remote] [first|regular|expert|perfect|bad-NAME] [exposures] [detail] [only]`
+//! `guns mission FOLDER [WIDTHxHEIGHT] [keyboard|pad|remote|touch] [first|regular|expert|perfect|bad-NAME] [exposures] [detail] [only]`
 //!
 //! Flies the photograph mission through the app with a scripted player and keeps what the player sees: the
 //! title, the valley, the moment itself, the film, each photograph and the results. The `bad-` players do
@@ -42,6 +42,7 @@ pub fn run(args: &[String]) {
     let device = match word(2, "keyboard").as_str() {
         "pad" => Device::Pad,
         "remote" => Device::Remote,
+        "touch" => Device::Touch,
         _ => Device::Keyboard,
     };
     let how = word(3, "expert");
@@ -59,6 +60,7 @@ pub fn run(args: &[String]) {
     let ground = stage.load_all(&assets).expect("files that load");
     let mut app = App::new(Box::new(ground), b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase", false);
     app.offer_saving();
+    crate::phone(&mut app, device, size);
     stage.clouds(&app.scene().weather);
     let mut player = Player::new(device, skill);
     let mut time = 1.0;

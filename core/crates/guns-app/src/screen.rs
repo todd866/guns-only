@@ -2,13 +2,14 @@
 
 use crate::app::{App, Exposing, Feedback, weather};
 use crate::assets::Assets;
+use crate::camera::as_wide;
 use crate::mission::camera_work::EXPOSURES;
 use crate::pace::Pace;
 use crate::timing::Cost;
 use guns_core::{DeviceInput, Frame};
 use guns_metalfx::Scaler;
 use guns_render::guns_world::Ground;
-use guns_render::darkroom::{Copying, Print};
+use guns_render::darkroom::{Copying, Print, kept};
 use guns_render::{CloudField, Darkroom, Gpu, GpuError, OverlayPass, Quality, Renderer, Scene, Seat, wgpu};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -306,7 +307,8 @@ fn milliseconds(since: Instant) -> f32 {
 /// Draw one of the many instants that a photograph is made of, or while the light settles just one more
 /// picture of its middle.
 pub fn develop_one(renderer: &mut Renderer, scaler: &mut Scaler, app: &App, photo: &Exposing, room: &mut Darkroom, settling: &mut u32, size: (u32, u32)) {
-    let (camera, jet, time) = photo.snap.exposure(photo.eye, room.taken(), size);
+    let (camera, jet, time) = photo.snap.exposure(photo.eye, room.taken(), kept(size));
+    let camera = as_wide(camera, f64::from(size.0) / f64::from(size.1.max(1)));
     let frame = Frame { player: jet, ..Frame::default() };
     let scene = Scene { camera, seat: Seat::Outside, time, frame: &frame, ..app.scene() };
     guns_metalfx::draw(renderer, scaler, &scene, room.film());

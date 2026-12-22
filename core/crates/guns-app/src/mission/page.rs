@@ -1,6 +1,10 @@
 //! What a mission puts on the screen: the title, who is speaking, where to go, the view through the
 //! photographer's camera, and the photograph with what was written under it.
 
+use crate::comfort::Comfort;
+use crate::glass::Glass;
+use crate::teach::caption::{self, Hold};
+use crate::teach::{Caption, Move};
 use crate::career::{Career, UNNAMED};
 use crate::help::Ring;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
@@ -51,6 +55,9 @@ pub struct View<'a> {
     pub buttons: &'a [Button],
     pub lit: usize,
     pub note: Option<&'static str>,
+    /// The phone it is on, if it is on one.
+    pub glass: Option<Glass>,
+    pub comfort: &'a Comfort,
 }
 
 /// The warm yellow of a photographer's jacket, which nothing else on the screen has.
@@ -58,9 +65,24 @@ const DOT: Ink = [1.0, 0.72, 0.22, 1.0];
 const PAPER: Ink = [0.86, 0.85, 0.81, 1.0];
 const INK: Ink = [0.018, 0.020, 0.028, 1.0];
 
-/// Where the photograph goes, in pixels. `beside` leaves room for the results.
-pub fn print_place(display: (u32, u32), beside: bool) -> Rect {
+/// The white card round a photograph.
+const EDGING: f32 = 14.0;
+
+/// Where the photograph goes, in pixels. `beside` leaves room for the results. On a phone the words and the
+/// buttons need more of the picture.
+pub fn print_place(display: (u32, u32), beside: bool, glass: Option<&Glass>) -> Rect {
     let (w, h) = (display.0 as f32, display.1 as f32);
+    if let Some(g) = glass {
+        let [left, top, right, _] = g.clear(w / h * HEIGHT).map(|v| v * h / HEIGHT);
+        let edge = EDGING * h / HEIGHT;
+        if w < h {
+            let wide = right - left - 2.0 * edge;
+            return [(left + edge).round(), (top + edge).round(), wide.round(), (wide / 1.5).round()];
+        }
+        let share = if beside { 0.46 } else { 0.58 };
+        let left = if beside { left + edge } else { (left + right - w * share) * 0.5 };
+        return [left.round(), (top + edge).round(), (w * share).round(), (h * share).round()];
+    }
     let share = if beside { 0.56 } else { 0.76 };
     let left = if beside { 0.055 } else { (1.0 - share) * 0.5 };
     [(w * left).round(), (h * if beside { 0.17 } else { 0.055 }).round(), (w * share).round(), (h * share).round()]
@@ -89,7 +111,8 @@ pub fn flying(o: &mut Overlay, v: &View) {
     if v.waiting {
         card(o, v.run.mission.title, 1.0, 1.0);
         let from = o.mark();
-        o.text("PRESS ANYTHING TO FLY", [o.width * 0.5, 510.0], Align::Middle, 26.0, DOT);
+        let words = if v.glass.is_some() { "SLIDE A THUMB TO FLY" } else { "PRESS ANYTHING TO FLY" };
+        o.text(words, [o.width * 0.5, 510.0], Align::Middle, 26.0f32.min((o.width - 60.0) / Overlay::text_width(words, 1.0)), DOT);
         return o.shade_since(from, EDGE);
     }
     watcher(o, v);
@@ -103,8 +126,16 @@ pub fn flying(o: &mut Overlay, v: &View) {
         Ask::Burner => "BURNERS",
         Ask::Look => "A LOOK",
     };
-    o.text(&format!("PASS {} OF {}", v.run.pass + 1, v.run.passes()), [SAFE, 118.0], Align::Left, 16.0, QUIET);
-    o.text(what, [SAFE, 152.0], Align::Left, 24.0, DOT);
+    let pass = format!("PASS {} OF {}", v.run.pass + 1, v.run.passes());
+    if let Some(g) = &v.glass {
+        // Under the heading, where the runway would be on another day.
+        let u = g.unit();
+        let [left, top, right, _] = g.clear(o.width);
+        o.text(&format!("{pass}: {what}"), [(left + right) * 0.5, top + 30.0 * u], Align::Middle, 8.0 * u, DOT);
+    } else {
+        o.text(&pass, [SAFE, 118.0], Align::Left, 16.0, QUIET);
+        o.text(what, [SAFE, 152.0], Align::Left, 24.0, DOT);
+    }
     o.shade_since(from, EDGE);
     speech(o, v);
 }
@@ -112,6 +143,18 @@ pub fn flying(o: &mut Overlay, v: &View) {
 /// Whoever is speaking, low in the middle where it hides nothing that matters.
 fn speech(o: &mut Overlay, v: &View) {
     let Some((line, solid)) = v.run.speech.showing() else { return };
+    if v.glass.is_some() {
+        let said = crate::teach::Line { who: line.who, text: line.text.into() };
+        let right = (v.run.eye() - v.jet.pos).dot(V3::UP.cross(v.jet.vel)) > 0.0;
+        let side = if right { 1.0 } else { -1.0 };
+        let control = v.run.calling().map(|ask| match ask {
+            Ask::Top => Move::Fly([side, 1.0]),
+            Ask::Burner => Move::Power(1.0),
+            Ask::Look => Move::Look(side),
+        });
+        let hold = Hold::new(v.device, v.comfort, v.glass, o.width, v.run.age, false);
+        return caption::draw(o, &Caption { line: Some(said), control, ..Default::default() }, &hold, true);
+    }
     let size = 23.0;
     let wide = (o.width - 2.0 * SAFE - 560.0).clamp(520.0, 1_000.0);
     let lines = wrapped(line.text, size, wide);
@@ -152,16 +195,21 @@ fn watcher(o: &mut Overlay, v: &View) {
     let wide = o.width;
     let away = (v.run.eye() - v.jet.pos).length();
     let words = if away > 950.0 { format!("DOT {:.1} NM", away / NM) } else { "DOT".into() };
+    let k = crate::glass::marks(v.glass.as_ref());
+    // Clear of the numbers and of the notch.
+    let clear = v.glass.as_ref().map_or([SAFE, 0.0, wide - SAFE, HEIGHT], |g| g.clear(wide));
+    let size = 17.0 * k;
     let from = o.mark();
     let seen = v.camera.project(f64::from(wide / HEIGHT), eye);
     let place = seen.map(|(x, y)| [(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT]);
-    match place.filter(|p| p[0] > SAFE && p[0] < wide - SAFE && p[1] > 190.0 && p[1] < HEIGHT - 90.0) {
+    match place.filter(|p| p[0] > clear[0] + 20.0 * k && p[0] < clear[2] - 20.0 * k && p[1] > 190.0 && p[1] < HEIGHT - 90.0) {
         Some([x, y]) => {
-            let (tip, r) = (y - 10.0, 10.0);
+            let (tip, r) = (y - 10.0, 10.0 * k);
             for (a, b) in [([0.0, 0.0], [-r, -1.6 * r]), ([-r, -1.6 * r], [0.0, -3.2 * r]), ([0.0, -3.2 * r], [r, -1.6 * r]), ([r, -1.6 * r], [0.0, 0.0])] {
-                o.line([x + a[0], tip + a[1]], [x + b[0], tip + b[1]], 2.6, DOT);
+                o.line([x + a[0], tip + a[1]], [x + b[0], tip + b[1]], 2.6 * k, DOT);
             }
-            o.text(&words, [x, tip - 48.0], Align::Middle, 17.0, DOT);
+            let half = Overlay::text_width(&words, size) * 0.5;
+            o.text(&words, [x.clamp(clear[0] + half, clear[2] - half), tip - 38.0 * k - 10.0], Align::Middle, size, DOT);
         }
         None => {
             let side = v.camera.att.unrotate(eye - v.camera.eye);
@@ -169,13 +217,15 @@ fn watcher(o: &mut Overlay, v: &View) {
             let long = (x * x + y * y).sqrt().max(1e-3);
             let (x, y) = (x / long, y / long);
             // Round the edge of the picture, clear of the instruments.
-            let reach = ((wide * 0.5 - SAFE - 90.0) / x.abs().max(1e-3)).min((HEIGHT * 0.5 - 210.0) / y.abs().max(1e-3));
+            let reach = ((wide * 0.5 - clear[0].max(wide - clear[2]) - 90.0 * k.min(1.3)) / x.abs().max(1e-3)).min((HEIGHT * 0.5 - 210.0) / y.abs().max(1e-3));
             let at = [wide * 0.5 + x * reach, HEIGHT * 0.5 + y * reach];
-            let tip = [at[0] + x * 26.0, at[1] + y * 26.0];
+            let tip = [at[0] + x * 26.0 * k, at[1] + y * 26.0 * k];
             for turn in [1.0, -1.0] {
-                o.line(tip, [at[0] - y * 15.0 * turn, at[1] + x * 15.0 * turn], 3.0, DOT);
+                o.line(tip, [at[0] - y * 15.0 * k * turn, at[1] + x * 15.0 * k * turn], 3.0 * k, DOT);
             }
-            o.text(&words, [at[0] - x * 24.0, at[1] - y * 30.0 + 8.0], Align::Middle, 17.0, DOT);
+            let half = Overlay::text_width(&words, size) * 0.5;
+            let middle = (at[0] - x * 24.0 * k).clamp(clear[0] + half, clear[2] - half);
+            o.text(&words, [middle, at[1] - y * 30.0 * k + 8.0], Align::Middle, size, DOT);
         }
     }
     o.shade_since(from, EDGE);
@@ -184,15 +234,17 @@ fn watcher(o: &mut Overlay, v: &View) {
 /// Where the jet is going, and for a thumb where it has been asked to go.
 fn aim(o: &mut Overlay, v: &View) {
     let wide = o.width;
+    let [left, top, right, foot] = v.glass.as_ref().map_or([0.0, 0.0, wide, HEIGHT], |g| g.clear(wide));
+    let edge = 40.0 * crate::glass::marks(v.glass.as_ref());
     let at = |dir: V3| {
         let (x, y) = v.camera.project(f64::from(wide / HEIGHT), v.camera.eye + dir * 1000.0)?;
         let p = [(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT];
-        (p[0] > 40.0 && p[0] < wide - 40.0 && p[1] > 40.0 && p[1] < HEIGHT - 40.0).then_some(p)
+        (p[0] > left + edge && p[0] < right - edge && p[1] > top + edge && p[1] < foot - edge).then_some(p)
     };
     let from = o.mark();
     let going = at(v.jet.vel.unit_or(v.jet.att.forward()));
     if let Some(p) = going {
-        path_marker(o, p, 1.0, faded(WHITE, 0.8));
+        path_marker(o, p, crate::glass::marks(v.glass.as_ref()), faded(WHITE, 0.8));
     }
     if let Some(p) = v.ring.and_then(|r| at(r.direction())) {
         o.ring(p, 30.0, 3.2, GREEN);
@@ -219,13 +271,13 @@ fn title(o: &mut Overlay, v: &View) {
 
 fn card(o: &mut Overlay, words: &str, solid: f32, open: f32) {
     let centre = o.width * 0.5;
-    let size = 104.0;
+    let size = 104.0f32.min((o.width - 80.0) / Overlay::text_width(words, 1.0));
     let half = Overlay::text_width(words, size) * 0.5;
     let from = o.mark();
     for y in [250.0, 432.0] {
         o.line([centre - half * open, y], [centre + half * open, y], 3.0, faded(DOT, solid));
     }
-    o.text(words, [centre, 392.0], Align::Middle, size, faded(WHITE, solid));
+    o.text(words, [centre, 341.0 + size * 0.5], Align::Middle, size, faded(WHITE, solid));
     o.shade_since(from, faded(EDGE, solid));
 }
 
@@ -243,6 +295,8 @@ fn viewfinder(o: &mut Overlay, v: &View) {
     // The picture as she frames it: half as wide again as it is tall.
     let (wide, half) = (o.width, HEIGHT * 0.46);
     let across = (half * 1.5).min(wide * 0.5 - 40.0);
+    let half = if wide < HEIGHT { across / 1.5 } else { half };
+    let small = 20.0f32.min(wide / 60.0);
     let (cx, cy) = (wide * 0.5, HEIGHT * 0.5);
     let from = o.mark();
     for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -256,9 +310,9 @@ fn viewfinder(o: &mut Overlay, v: &View) {
     if let Some(snap) = v.run.snap() {
         let long = 12.0 / guns_core::math::tan(snap.fov * 0.5);
         let foot = cy + half - 26.0;
-        o.text(&format!("{:.0} MM", (long / 10.0).round() * 10.0), [cx - across + 28.0, foot], Align::Left, 20.0, WHITE);
-        o.text("1/250  F7.1", [cx, foot], Align::Middle, 20.0, WHITE);
-        o.text(&format!("{}", v.run.clicked()), [cx + across - 28.0, foot], Align::Right, 20.0, WHITE);
+        o.text(&format!("{:.0} MM", (long / 10.0).round() * 10.0), [cx - across + 28.0, foot], Align::Left, small, WHITE);
+        o.text("1/250  F7.1", [cx, foot], Align::Middle, small, WHITE);
+        o.text(&format!("{}", v.run.clicked()), [cx + across - 28.0, foot], Align::Right, small, WHITE);
     }
     o.shade_since(from, EDGE);
     // The mirror comes down between one picture and the next.
@@ -272,7 +326,7 @@ fn viewfinder(o: &mut Overlay, v: &View) {
 fn mount(o: &mut Overlay, display: (u32, u32), at: Rect) -> [f32; 4] {
     let scale = display.1 as f32 / HEIGHT;
     let [l, t, w, h] = at.map(|v| v / scale);
-    let edge = 14.0;
+    let edge = EDGING;
     for (corner, size) in [
         ([l - edge, t - edge], [w + 2.0 * edge, edge]),
         ([l - edge, t + h], [w + 2.0 * edge, edge]),
@@ -284,12 +338,103 @@ fn mount(o: &mut Overlay, display: (u32, u32), at: Rect) -> [f32; 4] {
     [l, t, w, h]
 }
 
+/// What a finger can press under a photograph: large, side by side along the bottom of a phone.
+pub fn pressed(g: &Glass, wide: f32, buttons: &[Button]) -> Vec<[f32; 4]> {
+    let u = g.unit();
+    let [left, _, right, bottom] = g.clear(wide);
+    let gap = 8.0 * u;
+    let count = buttons.len().max(1) as f32;
+    let across = ((right - left - gap * (count - 1.0)) / count).min(150.0 * u);
+    let start = (left + right - across * count - gap * (count - 1.0)) * 0.5;
+    (0..buttons.len()).map(|i| start + i as f32 * (across + gap)).map(|x| [x, bottom - 46.0 * u, x + across, bottom]).collect()
+}
+
+fn phone_row(o: &mut Overlay, g: &Glass, v: &View) {
+    let u = g.unit();
+    for (b, [l, t, r, foot]) in v.buttons.iter().zip(pressed(g, o.width, v.buttons)) {
+        o.panel([l, t], [r - l, foot - t], 10.0 * u, CARD);
+        let size = (11.0 * u).min((r - l - 12.0 * u) / Overlay::text_width(b.words(), 1.0));
+        o.text(b.words(), [(l + r) * 0.5, (t + foot + size) * 0.5], Align::Middle, size, WHITE);
+    }
+    if let Some(note) = v.note {
+        let [_, _, right, bottom] = g.clear(o.width);
+        o.text(note, [right, bottom - 54.0 * u], Align::Right, 9.0 * u, AMBER);
+    }
+}
+
+/// Her words and the score, under a photograph whose foot is at `foot`.
+fn phone_words(o: &mut Overlay, g: &Glass, words: &str, score: f64, foot: f32, solid: f32) {
+    let u = g.unit();
+    let [left, _, right, _] = g.clear(o.width);
+    let (left, right) = (left.max(o.width * 0.5 - 300.0 * u), right.min(o.width * 0.5 + 300.0 * u));
+    let mut size = 11.0 * u;
+    let wide = right - left - 44.0 * u;
+    while wrapped(words, size, wide).len() > 3 && size > 8.0 * u {
+        size *= 0.96;
+    }
+    for (i, line) in wrapped(words, size, wide).iter().enumerate() {
+        o.text(line, [left, foot + 22.0 * u + i as f32 * size * 1.5], Align::Left, size, faded(DOT, solid));
+    }
+    o.text(&format!("{score:.0}"), [right, foot + 28.0 * u], Align::Right, 17.0 * u, faded(if score >= GOOD { GREEN } else { WHITE }, solid));
+}
+
+fn phone_album(o: &mut Overlay, g: &Glass, career: &Career, at: usize, foot: f32) {
+    let Some(kept) = career.album.get(at) else { return };
+    let u = g.unit();
+    let [left, _, right, bottom] = g.clear(o.width);
+    let words = career.words.find(kept.mark).map_or("", |line| line.text);
+    phone_words(o, g, words, kept.score, foot, 1.0);
+    let many = format!("{} OF {}. SIDES TO LEAF, MIDDLE TO CLOSE", at + 1, career.album.len());
+    let size = (8.5 * u).min((right - left) / Overlay::text_width(&many, 1.0));
+    o.text(&many, [(left + right) * 0.5, bottom - 6.0 * u], Align::Middle, size, QUIET);
+}
+
+/// The results on a phone: the photograph, and the figures beside it or under it.
+fn phone_results(o: &mut Overlay, v: &View, g: &Glass, display: (u32, u32)) {
+    let [l, t, w, h] = mount(o, display, print_place(display, true, Some(g)));
+    let (u, r) = (g.unit(), &v.run.record);
+    let [left, top, right, _] = g.clear(o.width);
+    let lying = o.width > HEIGHT;
+    let (x, mut y) = if lying { (l + w + 26.0 * u, top + 18.0 * u) } else { (left, t + h + 34.0 * u) };
+    let (medal, ink) = MEDALS[r.medal.min(4)];
+    let fit = |words: &str, size: f32| size.min((right - x) / Overlay::text_width(words, 1.0));
+    let title = format!("{}: {medal}", v.run.mission.title);
+    o.text(&title, [x, y], Align::Left, fit(&title, 15.0 * u), ink);
+    y += 24.0 * u;
+    let Task::Photographs(spotter) = v.run.mission.task;
+    for (ask, photo) in spotter.asks.iter().zip(&v.run.photos) {
+        let what = match ask {
+            Ask::Top => "TOP",
+            Ask::Burner => "BURNERS",
+            Ask::Look => "LOOK",
+        };
+        o.text(what, [x, y], Align::Left, 10.0 * u, if photo.asked { WHITE } else { QUIET });
+        o.text(&format!("{:.0}", photo.score), [right, y], Align::Right, 11.0 * u, if photo.score >= GOOD { GREEN } else { WHITE });
+        y += 20.0 * u;
+    }
+    let best = v.career.best(v.run.mission.id, usize::from(v.run.remote)).unwrap_or(r.score);
+    let all = if r.new_best { "ALL TOLD, NEW BEST".to_string() } else { format!("ALL TOLD, BEST {best:.0}") };
+    o.text(&all, [x, y + 4.0 * u], Align::Left, fit(&all, 10.0 * u), if r.new_best { GREEN } else { WHITE });
+    o.text(&format!("{:.0}", r.score), [right, y + 6.0 * u], Align::Right, 16.0 * u, ink);
+    if let Some((line, solid)) = v.run.speech.showing() {
+        let size = 10.0 * u;
+        for (i, l) in wrapped(line.text, size, right - x).iter().take(3).enumerate() {
+            o.text(l, [x, y + 30.0 * u + i as f32 * size * 1.5], Align::Left, size, faded(DOT, solid));
+        }
+    }
+    phone_row(o, g, v);
+}
+
 fn print(o: &mut Overlay, v: &View, display: (u32, u32)) {
-    let [l, t, w, h] = mount(o, display, print_place(display, false));
+    let [l, t, w, h] = mount(o, display, print_place(display, false, v.glass.as_ref()));
     let Some(photo) = v.run.photo() else { return };
     let foot = t + h + 14.0;
     // The caption comes a moment after the picture, like somebody clearing their throat.
     let solid = ((v.run.age as f32 - 0.7) / 0.3).clamp(0.0, 1.0);
+    if let Some(g) = &v.glass {
+        phone_words(o, g, photo.caption.text, photo.score, t + h, solid);
+        return phone_row(o, g, v);
+    }
     if solid > 0.0 {
         let score = format!("{:.0}", photo.score);
         let aside = Overlay::text_width("100", 46.0) + 60.0;
@@ -324,7 +469,10 @@ const MEDALS: [(&str, Ink); 5] = [
 ];
 
 fn results(o: &mut Overlay, v: &View, display: (u32, u32)) {
-    let [l, t, w, _] = mount(o, display, print_place(display, true));
+    if let Some(g) = &v.glass {
+        return phone_results(o, v, g, display);
+    }
+    let [l, t, w, _] = mount(o, display, print_place(display, true, None));
     let r = &v.run.record;
     o.text(v.run.mission.title, [l, t - 62.0], Align::Left, 58.0, WHITE);
     let (x, right) = (l + w + 70.0, o.width - SAFE);
@@ -373,13 +521,16 @@ fn results(o: &mut Overlay, v: &View, display: (u32, u32)) {
 }
 
 /// A photograph from the album.
-pub fn album(o: &mut Overlay, career: &Career, at: usize, display: (u32, u32), device: Device) {
+pub fn album(o: &mut Overlay, career: &Career, at: usize, display: (u32, u32), device: Device, glass: Option<&Glass>) {
     let Some(kept) = career.album.get(at) else {
         o.text("NOTHING IN THE ALBUM YET", [o.width * 0.5, HEIGHT * 0.5], Align::Middle, 34.0, WHITE);
         o.text("DOT IS ON THE RIDGE BY EIGHT", [o.width * 0.5, HEIGHT * 0.5 + 54.0], Align::Middle, 20.0, QUIET);
         return;
     };
-    let [l, t, w, h] = mount(o, display, print_place(display, false));
+    let [l, t, w, h] = mount(o, display, print_place(display, false, glass));
+    if let Some(g) = glass {
+        return phone_album(o, g, career, at, t + h);
+    }
     let foot = t + h + 14.0;
     if let Some(line) = career.words.find(kept.mark) {
         for (i, words) in wrapped(line.text, 24.0, w - 150.0).iter().enumerate() {

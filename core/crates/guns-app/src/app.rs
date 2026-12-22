@@ -1,6 +1,6 @@
 //! Ties the pieces together, once for each picture.
 
-use crate::camera::{Chase, View, camera, no_narrower, showing};
+use crate::camera::{Chase, View, as_wide, camera, no_narrower, showing};
 use crate::circuit::rotate_speed;
 use crate::career::{ALBUM, Career};
 use crate::clock::Clock;
@@ -359,6 +359,7 @@ impl App {
         match self.now.approach.leg {
             // A lesson offers them when it asks for them.
             _ if self.school.speaking() => if self.school.wants_speed() { Buttons::Speed } else { Buttons::None },
+            _ if self.run.is_some() => Buttons::Speed,
             _ if self.now.player.on_ground => Buttons::Power,
             Leg::Final => Buttons::GoAround,
             Leg::None if self.slid > SPEED_AFTER => Buttons::Speed,
@@ -487,6 +488,13 @@ impl App {
         }
     }
 
+    /// Where a finger presses one of the buttons under a photograph, as in [`DeviceInput::touch`].
+    pub fn pressed_at(&self, which: usize) -> Option<[f32; 2]> {
+        let wide = self.wide();
+        let [l, t, r, b] = *page::pressed(&self.glass?, wide, &self.picture_buttons()).get(which)?;
+        Some([(l + r) / wide - 1.0, 1.0 - (t + b) / HEIGHT])
+    }
+
     fn look_at_run(&mut self, input: &DeviceInput, raw: &DeviceInput) {
         let p = self.reader.read(input);
         let buttons = self.picture_buttons();
@@ -515,6 +523,13 @@ impl App {
         }
         if p.back {
             return self.pause_from(raw);
+        }
+        if self.device == Device::Touch && p.choose {
+            // A finger presses the button that it is on, and between them nothing.
+            let wide = self.wide();
+            let on = self.glass.and_then(|g| page::pressed(&g, wide, &buttons).iter().position(|area| glass::under(area, wide, input)));
+            let Some(on) = on else { return };
+            self.lit = on;
         }
         if p.choose
             && let Some(button) = buttons.get(self.lit)
@@ -566,7 +581,11 @@ impl App {
     }
 
     fn leaf_through(&mut self, input: &DeviceInput, raw: &DeviceInput) {
-        let p = self.reader.read(input);
+        let mut p = self.reader.read(input);
+        if self.device == Device::Touch && p.choose {
+            (p.left, p.right) = (input.touch[0] < -0.4, input.touch[0] > 0.4);
+            p.choose = !p.left && !p.right;
+        }
         let last = self.career.album.len().min(ALBUM).saturating_sub(1);
         let leaf = if p.left || p.up { self.leaf.saturating_sub(1) } else if p.right || p.down { (self.leaf + 1).min(last) } else { self.leaf };
         self.cut |= leaf != self.leaf;
@@ -582,14 +601,14 @@ impl App {
     pub fn exposing(&self, display: (u32, u32)) -> Option<Exposing> {
         match (self.menu.page, &self.run) {
             (Page::Viewing, Some(run)) if matches!(run.stage, Stage::Print | Stage::Done) => {
-                Some(Exposing { snap: run.snap()?, eye: run.eye(), at: page::print_place(display, run.stage == Stage::Done) })
+                Some(Exposing { snap: run.snap()?, eye: run.eye(), at: page::print_place(display, run.stage == Stage::Done, self.glass.as_ref()) })
             }
             (Page::Album, _) => {
                 let kept = self.career.album.get(self.leaf)?;
                 let Task::Photographs(spotter) = list::find(&kept.mission)?.task;
                 let [east, north] = spotter.at;
                 let eye = v3(east, self.land.height(east, north) + spotter.eye, north);
-                Some(Exposing { snap: kept.snap, eye, at: page::print_place(display, false) })
+                Some(Exposing { snap: kept.snap, eye, at: page::print_place(display, false, self.glass.as_ref()) })
             }
             _ => None,
         }
@@ -835,10 +854,11 @@ impl App {
         // The remote has no other way to fly.
         let (intent, look, orders) = if self.settings.help || remote {
             let eased = self.hands.easy(input, &self.now.player, dt, knots * KT);
+            let glass = self.device == Device::Touch;
             // On glass a second thumb looks round, and any look at all is one at whoever is watching.
-            let look = eased.look || self.device == Device::Touch && self.hands.look.right.abs() > 0.2;
+            let look = eased.look || glass && raw.right.iter().any(|v| v.abs() > 0.2);
             let mut orders = eased.orders;
-            if self.device == Device::Touch && raw.pressed & button::A != 0 {
+            if glass && raw.pressed & button::A != 0 {
                 orders.push(Order::Pause);
             }
             (eased.intent, look, orders)
@@ -1231,8 +1251,7 @@ impl App {
         let (camera, seat) = match self.menu.page {
             Page::Title => showing(&self.shown.player, self.seconds),
             _ => match self.viewed() {
-                // A photograph is the shape of a photograph.
-                Some((eye, snap)) => return (snap.camera(eye), Seat::Outside),
+                Some((eye, snap)) => return (as_wide(snap.camera(eye), self.shape), Seat::Outside),
                 None => self.camera_from(self.settings.view),
             },
         };
@@ -1275,6 +1294,8 @@ impl App {
             buttons: &buttons,
             lit: self.lit,
             note: self.note.map(|(words, _)| words),
+            glass: self.glass,
+            comfort: &self.settings.comfort,
         });
         hud::draw(
             &Shown {

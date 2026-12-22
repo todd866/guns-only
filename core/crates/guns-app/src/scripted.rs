@@ -87,6 +87,7 @@ impl Player {
             // Look at the picture, then on to the next.
             self.viewed = if app.run().is_some_and(|r| r.stage == Stage::Print) { self.viewed + dt } else { 0.0 };
             let press = self.viewed % 2.0 > 1.9;
+            out.touch = app.pressed_at(0).unwrap_or_default();
             self.push(&mut out, if press { button::A | button::CLICK } else { 0 }, if press { key::ENTER } else { 0 });
             return out;
         }
@@ -130,8 +131,11 @@ impl Player {
         if look {
             (buttons, keys) = (buttons | button::CLICK | button::A, keys | key::SPACE);
         }
-        if self.device == Device::Pad {
-            buttons &= button::A;
+        match self.device {
+            Device::Pad => buttons &= button::A,
+            // A second thumb looks, and a tap would be the menu.
+            Device::Touch => (buttons, out.right[0]) = (0, if look { 1.0 } else { 0.0 }),
+            _ => {}
         }
         let keys = keys | out.keys;
         self.push(&mut out, buttons, keys);
@@ -150,6 +154,8 @@ impl Player {
     fn work(&mut self, out: &mut DeviceInput, jet: &JetFrame, [right, pull]: [f64; 2], off: [f64; 2], bank: bool, ring: Option<(f64, f64)>, dt: f64) {
         match self.device {
             Device::Pad => out.left = [right as f32, -pull as f32],
+            // Up is up on glass.
+            Device::Touch => (out.left, out.touching) = ([right as f32, pull as f32], 1),
             Device::Remote => {
                 // Slide the ring toward where it should be; at the edge of the pad lift, and slide again.
                 self.resting -= dt;

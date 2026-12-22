@@ -62,6 +62,16 @@ fn size(arg: Option<&String>) -> (u32, u32) {
     arg.and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()))
 }
 
+/// A phone held either way, for a game that is played on glass: 390 points across, with a notch.
+fn phone(app: &mut guns_app::App, device: guns_core::Device, (w, h): (u32, u32)) {
+    if device == guns_core::Device::Touch {
+        let points = |of: u32| 390.0 * of as f32 / w.min(h) as f32;
+        let edges = if w > h { [47.0, 0.0, 47.0, 21.0] } else { [0.0, 47.0, 0.0, 34.0] };
+        app.set_glass(Some(guns_app::Glass { tall: points(h), edges }));
+        app.set_shape((w, h));
+    }
+}
+
 fn shot(args: &[String]) {
     let out = args.first().expect("a file to write");
     let size = size(args.get(1));

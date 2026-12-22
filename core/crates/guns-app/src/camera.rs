@@ -83,6 +83,15 @@ pub fn no_narrower(camera: Camera, shape: f64) -> Camera {
     Camera { fov_y: camera.fov_y.max(2.0 * atan2(least, 1.0)), ..camera }
 }
 
+/// A photograph shows as much from side to side on a tall picture as on the paper it was meant for.
+pub fn as_wide(camera: Camera, shape: f64) -> Camera {
+    if shape >= 1.0 {
+        return camera;
+    }
+    let half = tan(camera.fov_y * 0.5) * crate::mission::camera_work::SHAPE / shape;
+    Camera { fov_y: 2.0 * atan2(half, 1.0), ..camera }
+}
+
 /// Around the title: slowly circling the jet.
 pub fn showing(jet: &JetFrame, seconds: f64) -> (Camera, Seat) {
     let from = jet.vel.heading() + 2.5 + 0.12 * seconds;
