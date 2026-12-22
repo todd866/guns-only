@@ -43,81 +43,70 @@
 # ---- Photographs: good ----
 [photo] DOT
 perfect once | Printed it.
-perfect burner look | Topside, burners, pilot looking straight at me. I have had to sit down.
-perfect vapour | Vapour off both shoulders and the sun came out. I don't believe in anything, but.
-perfect | This one's going in the hall. Derek's mother is coming down.
-good top look near | I could see your visor, your hand, and that you'd missed a bit shaving.
+perfect burner look | Topside, burners, and you looked. I've had to sit down.
+perfect vapour | Vapour off both shoulders, and the sun came out.
+perfect | This one's going in the hall.
+good top look near | I could see your visor.
 good top look | You looked. They don't always look.
 good top near pending once | You can read the name under the canopy. It says PENDING.
-good top vapour | Vapour off both shoulders and the sun came out. I don't believe in anything, but.
-good top burner ground | Both burners, valley in shade, every leaf orange. I forgot to breathe and then I forgot to stop shooting.
-good top ground | Knife-edge past the crag. The dog has asked to go home.
-good top | Shot down into the cockpit from above. That is the whole point of hills.
-good | Sharp nose, sharp tail. I shan't be telling Colin where I was standing.
-good | Four hours, two showers, one jet. Worth it. Don't tell the jet.
-good level | Level with me. I've had conversations further apart than that.
-good look | That wave was for me. I've decided.
-good dawn once | You came out of the mist as if somebody had just thought of you.
-good dawn top | Mist below, sun on your back. I walked round the whole valley for that.
-good late once | That was the last of it. The light went out about a second behind you.
-good late top | Everything else in it is already night. You aren't.
-good snow once | First snow, and you. The snow will still be here on Tuesday.
-good snow top | Grey jet, white hill. You could have worn a hat.
+good top vapour | Vapour off both shoulders, and the sun came out.
+good top burner ground | Both burners, valley in shade.
+good top ground | Knife-edge past the crag.
+good top | Down into the cockpit from above. That's the point of hills.
+good | Sharp nose, sharp tail.
+good | Four hours, two showers, one jet. Worth it.
+good level | Level with me. That doesn't happen often.
+good look | You waved. I've decided.
+good dawn top | Mist below, sun on your back.
+good late once | That was the last of the light.
+good late top | Everything else in it is already night.
+good snow | First snow, and you.
 fair | Usable.
 fair !look !top | Usable. You could have looked.
 fair side | Usable. A bit of a passport photograph.
 
 # ---- Photographs: dreadful ----
 none | Sheep, alarmed. Jet just out of frame, left.
-none | Nine hundred frames of where you'd just been.
 none | I was pouring tea.
-none again | That's the scenic side of the hill. You were on the other one.
-none again once | Colin got it. From the wrong ridge. With his eyes shut. Colin.
-none | Hedge, pin sharp. There's a sheep in it.
+none again | You were on the other side of the hill.
+none again once | Colin got it. From the wrong ridge. Colin.
+none | Hedge, pin sharp.
 belly | Belly. I know what the bottom looks like, love.
-belly again | Belly. Again. I know what the bottom looks like, love.
-part !tail | There's a lovely bit of wing here if anyone's collecting wings.
-part tail | The back third of a very expensive aeroplane.
-close | You were quieter than I expected, and then you weren't.
-tail | That's you leaving. They all leave.
-blur fast | Too fast for me, too fast for the camera, and I gather too fast for the greenhouse.
-blur | Heat haze. It appears to have been painted by someone crying.
+belly again | Belly. Again.
+part !tail | There's a lovely bit of wing here.
+part tail | The back third of an aeroplane.
+close | Too close. That's mostly panel.
+tail | That's you leaving.
+blur fast | Too fast for me, and too fast for the camera.
+blur | Heat haze.
 small high | You were so high I logged you as an airliner.
 small sky | Sky, with noise.
 small ground | Very nice hill. There's a jet on it somewhere.
-against | Silhouette. Could be you. Could be a goose with ambitions.
-dark | Dark jet, dark hill. It's a hole in the trees with a tail number.
-dark late | You were under the light. It was just above you. It was lovely up there.
-gear | Wheels down the whole way through. I'm not angry. I'm just going to post it.
-side | Side on. It's how you'd draw one if you'd had one described.
- | It's a picture of a jet. I'll say that for it.
+against | Silhouette. Could be a goose.
+dark | Dark jet, dark hill.
+dark late | You were under the light. It was just above you.
+gear | Wheels down the whole way through.
+side | Side on. It's how you'd draw one.
+ | It's a picture of a jet.
 
 # ---- Before the first pass ----
 [arrive] DOT
-dawn once | I've moved to the other side. The sun's behind me here. So is a bull.
-dawn | Mist's lifting. Give it a minute. Give me a flask.
-late once | One hill's worth of sun left, and it's going up the wall as I watch.
-late | It'll be dark at the bottom. Don't be at the bottom.
-snow once | It snowed. I've got both gloves on and I can't feel the button.
-snow | The sheep have gone in. That's how you know who's clever.
-once | On the ridge by eight. Flask, stool, spare flask. No pressure.
- | Someone shouted "incoming". It was a gravel truck.
- | I've told the others you're coming. There are nine of us now. One's brought a child.
- | Light's behind me till four. After that you're a bat.
- | Colin says you won't come. Colin has a carbon tripod.
- | Nothing all morning. Somebody has started a conversation about lenses. Please hurry.
+dawn | The mist's lifting. I'm on the ridge.
+late | The bottom's in shade. Stay up in the light.
+snow | It's snowed. I'm on the ridge.
+ | I'm on the ridge. Ready when you are.
 
 # ---- What she asks for ----
 [ask.top] DOT
- | If you bank toward me I get the top. If you bank away I get the plumbing.
+ | Bank toward me this time, so I get the top.
 [ask.burner] DOT
- | Again, please. Burners this time. It's hardly out of your way.
+ | Again, please. Burners this time.
 [ask.look] DOT
- | One more. I can see right in. It would be nice to be seen back.
+ | One more. Look up at me this time.
 
 # ---- One thing to do at a time. Said by a person, never by the game. ----
 [do.low] DOT
-late | Stay up in the sun. The valley's gone dark already.
+late | Stay up in the light.
 right !late | Down in the valley. I'm above you, on the right.
 left !late | Down in the valley. I'm above you, on the left.
 [do.top] DOT
@@ -128,48 +117,43 @@ left | Bank left. Now.
 [do.look] DOT
  | Bank. And look up here.
 [do.higher] DOT
- | You're higher than I am. That's my job.
+ | Lower. You're above me.
 [do.back] DOT
- | That's a different valley, love.
+ | Turn back. That's the wrong valley.
 
 # ---- After a picture that missed what she asked for ----
 [missed.top] DOT
- | I did ask for the top.
+ | I asked for the top.
 [missed.burner] DOT
- | I did mention the burners.
+ | No burners.
 [missed.look] DOT
- | You didn't look. I waved a flask.
+ | You didn't look.
 
 # ---- Hitting something ----
 [crash] THE BOSS
- | You flew into the scenery. It was there first.
- | Trees. Chief would like the jet back. All of it. Bags are provided.
- | Low level means low, not brave.
- | Own it, fix it, buy the crisps. Off you go again.
+ | You hit the ground. Go again.
 
 # ---- The end of it ----
 [done] DOT
-top once | A walker asked if it was a real one. I said I'd check.
 top | You can come back.
-gold | Same time tomorrow. I'll bring a third flask.
-silver | I've shown the others. There was a nod.
-bronze | One for the album. Not the front of it.
- | I got the sheep. The sheep was very good.
+gold | Same time tomorrow.
+silver | I've shown the others.
+bronze | One for the album.
+ | I got the sheep.
 
 [brief] THE BOSS
-once | A lady on a ridge wants a photograph. This is, on paper, a navigation exercise. Navigate past her.
- | Low level means low, not brave.
- | The lady on the ridge asked for you back. I'm as surprised as you are.
+once | There's a photographer on the ridge. Fly past her, low.
+ | The photographer has asked for you back.
 
 # ---- A push: over a place at a second, with everybody ----
 [push.how] LEAD
  | All right over there?
 [push.fine] YOU
- | Fine. Loads of time.
+ | Fine.
 [push.early] RADAR
- | Two, only you can hear this. At that rate you'll get there first. Go left, away from it.
+ | Two, you'll be early. Go left, away from it.
 [push.back] RADAR
- | It feels wrong. It isn't. Back toward the lake now.
+ | Back toward the lake now.
 [push.there] RADAR
  | That's it. Straight on.
 [push.watch] RADAR
@@ -177,117 +161,101 @@ once | A lady on a ridge wants a photograph. This is, on paper, a navigation exe
 [push.watch-says] YOU
  | {watch}.
 [push.watch-so] RADAR
- | Is it. Listen for me instead. You'll know.
+ | Don't use it. Listen for me.
 [push.moved] RADAR
- | Buffalo, a little right, please. Nothing's wrong.
+ | Buffalo, a little right, please.
 [push.lead] LEAD
  | I'll take it from here.
 [push.go] MISSION COMMANDER
  | Everybody, push.
 [push.after] RADAR
-alone | Two, that was to the second. I'll say nothing if you won't.
+alone | Two, that was to the second.
 
 # ---- The low route: down a river and round behind a hill ----
 [low.save] THE CHIEF
- | If the ground gets too close she'll pull up by herself.
+ | If the ground gets too close, the jet pulls up by itself.
 [low.save-late] THE CHIEF
- | She leaves it very late. Nobody's ever wanted to see it twice.
+ | It leaves it late.
 [low.roll] LEAD
- | Roll toward the hill, not away from it. Nobody ever framed an underside.
+ | Roll toward the hill, so she sees the top.
 [low.saved] LEAD
- | Two, you all right? Climb now, and take it home. That's all for today. It's the rule.
+ | Two, climb now and take it home. That's the rule.
 [low.photo] DOT
 top look | Usable. Somebody was at home.
 top | Usable. Nobody was looking out.
-side look | Side on, and a face in the window. It's a start.
-side | Side on. It's how you'd draw one if you'd had one described.
+side look | Side on, and a face in the window.
+side | Side on. It's how you'd draw one.
 belly | The underneath. It's very clean.
 high !top | A small aeroplane, going somewhere else.
-high top | Too far up to be mine, but the right way round.
-none | Hill, trees, sky. I was ready. You weren't here.
-none again | Hill, trees, sky. I am running out of flask.
-gear | Wheels down the whole way through. I'm not angry. I'm just going to post it.
-wrong | I heard a jet. It was on the other side of my hill.
-saved | Straight up and very loud. The whole hill sat down.
-part | There's a lovely bit of wing here if anyone's collecting wings.
- | It's a picture of a jet. I'll say that for it.
+high top | The right way round, and too far up.
+none | Hill, trees, sky.
+gear | Wheels down the whole way through.
+wrong | You went the other side of my hill.
+saved | Straight up, and very loud.
+part | There's a lovely bit of wing here.
+ | It's a picture of a jet.
 
 # ---- Going round with somebody on the wing ----
 [hold.how] WINGMAN
- | Turn whenever you like. I'm the long way round on the outside, so do it slowly and I'll look clever.
+ | Turn when you like. Gently.
 [hold.loose] WINGMAN
- | Whoa. Hang on. That's a lot of you all at once.
- | I'm still here. I'm just here over here.
- | Bit sudden. I've seen your tail from an angle I didn't expect.
+ | Easy. Less bank.
+ | Gently. I'm on the outside.
 [hold.lost] WINGMAN
- | I can't see you any more. I can see a very nice mountain. Straight and level, and I'll come and find you.
+ | I've lost sight of you. Fly straight and level.
 [hold.back] WINGMAN
- | Found you. Nobody needs to know.
+ | Found you.
 [hold.well] WINGMAN
- | That's really smooth. I've stopped sweating. It's unsettling.
+ | That's good. Keep it there.
 [hold.far] WINGMAN
- | We were meant to stay by the river. I can hardly see the river.
+ | Too far out. Back to the river.
 [hold.fair.if-read] GROUND
-| Hello, this is the fair. She's on her way to the microphone. She's gone back for something. A hat.
+ | Two, this is the fair. Hold there, please. She's on her way to the microphone.
 [hold.fair.if-signed] YOU
-| Fair, this is Two, waiting by the river.
+ | Fair, this is Two, holding by the river.
 [hold.fair-again.if-signed] YOU
-| Fair, this is Two. Anybody?
-[hold.page.if-signed] WINGMAN
-| Did you read the bit about the frequency?
+ | Fair, this is Two.
 [hold.found.if-signed] RADAR
-| Hello, Two. Nobody's on that one any more. I found you on this.
-[hold.who.if-signed] YOU
-| ... Are you working today?
-[hold.day-off.if-signed] RADAR
-| No. I'm eating something on a stick, and I've borrowed a radio from a lady with a truck.
+ | Two, the fair has changed frequency. I'll talk to you on this one.
 [hold.ready.if-read] GROUND
-| She's at the microphone. Turn in when you're ready.
+ | She's at the microphone. Turn in.
 [hold.ready.if-signed] RADAR
-| She's at the microphone. She's taken her gum out. Turn in when you're ready.
+ | She's at the microphone. Turn in.
 
 # ---- Over the right tent on the last note ----
 [fly.go.if-read] GROUND
-| That's the first note. Off you go.
+ | First note. Go.
 [fly.go.if-signed] RADAR
-| That's the first note. Off you go.
+ | First note. Go.
 [fly.speed.if-read] GROUND
-| {knots}, please.
+ | {knots}, please.
 [fly.speed.if-signed] RADAR
-| {knots}, please.
+ | {knots}, please.
 [fly.quick.if-read] GROUND
-| She's in a hurry now. I'm told it's nerves. {knots}.
+ | She's speeding up. {knots}.
 [fly.quick.if-signed] RADAR
-| She's in a hurry now. It's nerves. {knots}.
+ | She's speeding up. {knots}.
 [fly.slow.if-read] GROUND
-| She's taking her time over this bit. I'm told she's enjoying it. {knots}.
+ | She's slowing down. {knots}.
 [fly.slow.if-signed] RADAR
-| She's stopped for a look at everybody. Good for her. {knots}.
-[fly.how] WINGMAN
- | How can anybody tell that?
-[fly.shoulders.if-read] GROUND
-| I'm informed that it's in the shoulders.
-[fly.shoulders.if-signed] RADAR
-| You watch the shoulders.
+ | She's slowing down. {knots}.
 [fly.little.if-read] GROUND
-| Two tents. We are the small flag. I say again, the small flag.
+ | Two white tents. Yours has the small flag.
 [fly.little.if-signed] RADAR
-| Two white tents. You're after the one with the little flag. The other flag's enormous. Ignore it.
+ | Two white tents. Yours has the small flag.
 [fly.er] WINGMAN
- | Um. That's the big flag.
+ | That's the big flag.
 [fly.hold.if-read] GROUND
-| I'm told that she'll hang on to the last one. {knots}. Not early. Not early.
+ | She'll hold the last note. {knots}. Not early.
 [fly.hold.if-signed] RADAR
-| She'll hang on to the last one, you watch. {knots}. Don't rush her.
+ | She'll hold the last note. {knots}. Not early.
 [fly.up.if-read] GROUND
-| Up. Up. Up.
+ | Up.
 [fly.up.if-signed] RADAR
-| And up.
+ | Up.
 [fly.after] ANNOUNCER
-right-tent on-time | Ladies and gentlemen, that was ... I had a fact here. I've lost it.
-right-tent early | And there they go! And there she still is! Isn't she good?
-right-tent late | Give her a big hand! And ... oh. Give THEM a big hand!
-missed | They'll be along in a minute, folks. They're nearly always along in a minute.
-[fly.after.if-wrong-tent] JUDGE
-on-time | Nobody move. The needle's stopped. A hundred and nine pounds. I want that aeroplane measured as well.
-| Would whoever that was kindly come back and blow the roof off the quilts too. It's only fair.
+right-tent on-time | Two F-22s, ladies and gentlemen.
+right-tent early | There they go. A little early.
+right-tent late | And there they are.
+wrong-tent | That was the vegetable tent, folks.
+missed | We'll carry on, folks.
