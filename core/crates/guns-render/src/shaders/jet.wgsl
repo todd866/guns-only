@@ -18,7 +18,8 @@ struct Jet {
   exhaust: vec4f,
   // rgb what canopy glass lets through, a how much it mirrors straight on.
   glass: vec4f,
-  // A shiny layer over the paint: rgb how much it mirrors straight on, a how rough it is.
+  // The paint: how much its outer layer mirrors straight on, how rough that layer is, and the share
+  // of metal flakes under it.
   coat: vec4f,
   // The jet's own up, in the world.
   up: vec4f,
@@ -117,6 +118,7 @@ fn sun_reaches(at: vec3f, rect: vec4f) -> f32 {
   return select(1.0, lit, inside);
 }
 
+const FLAKE = vec3f(1.65, 1.48, 1.28);
 const FLAME_COLOR = vec3f(1.0, 0.42, 0.16);
 
 // Light from the two flames on the tail and the back of the wings.
@@ -157,32 +159,32 @@ fn hot_metal(heat: f32) -> vec3f {
 
   let v = normalize(-in.p);
   let nv = saturate(dot(n, v));
-  let f0 = mix(vec3f(0.04), paint.rgb, metal);
-  let matt = paint.rgb * (1.0 - metal);
+  let coat = jets[in.jet].coat;
+  let flakes = select(0.0, coat.z, in.material == SKIN);
+  // Flakes are brighter than the paint they lie in, and warm.
+  let f0 = mix(mix(vec3f(0.04), paint.rgb, metal), paint.rgb * FLAKE, flakes);
+  let matt = paint.rgb * (1.0 - metal) * (1.0 - flakes);
 
   let lit = sun_reaches(in.sun_at, jets[in.jet].sun_rect);
   let sun = in.sun * lit;
   var light = matt * (sun * saturate(dot(n, frame.sun.xyz)) + sky_light(n) * hollow);
-  light += min(shine(n, v, frame.sun.xyz, rough, f0), vec3f(6.0)) * sun;
+  light += min(shine(n, v, frame.sun.xyz, rough, f0), vec3f(4.0)) * sun;
 
+  let back = reflect(-v, n);
   // Creases hide the sky from reflections too, and more so from blurred ones.
   let open = saturate(pow(nv + hollow, exp2(-16.0 * rough - 1.0)) - 1.0 + hollow);
-  let back = reflect(-v, n);
-  var around: vec3f;
   if (in.material == SKIN) {
-    let coat = jets[in.jet].coat;
-    let smooth_layer = steady(max(coat.a, 0.6 * rough), dpdx(facing), dpdy(facing));
-    // One picture of the sky serves both layers: blurred a little for the coat, and further for the
-    // paint under it.
+    // One look at the sky serves both layers: blurred a little for the smooth outer one, and further
+    // for the paint under it.
+    let smooth_layer = steady(coat.y, dpdx(facing), dpdy(facing));
     let glossy = sky_mirror(back, smooth_layer);
-    let over = sheen(coat.rgb, smooth_layer, nv);
-    // What the coat turns back never reaches the paint.
-    light = light * (1.0 - over) + min(shine(n, v, frame.sun.xyz, smooth_layer, coat.rgb), vec3f(4.0)) * sun;
-    around = mix(glossy, sky_light(back), rough) * sheen(f0, rough, nv) * (1.0 - over) + glossy * over;
+    let over = sheen(vec3f(coat.x), smooth_layer, nv);
+    light += mix(glossy, sky_light(back), rough) * sheen(f0, rough, nv) * open;
+    // What the outer layer turns back never reaches the paint.
+    light = light * (1.0 - over) + glossy * over * open + min(shine(n, v, frame.sun.xyz, smooth_layer, vec3f(coat.x)), vec3f(4.0)) * sun;
   } else {
-    around = sky_mirror(back, rough) * sheen(f0, rough, nv);
+    light += sky_mirror(back, rough) * sheen(f0, rough, nv) * open;
   }
-  light += around * open;
 
   light *= jets[in.jet].outdoors;
 

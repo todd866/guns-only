@@ -42,10 +42,10 @@ pub struct GroundShadows {
     low: Vec<LowJet>,
 }
 
-/// How far from the eye a jet's shadow lands, if it throws one worth drawing. The ground is taken to
-/// be level, which is near enough for deciding whose shadows matter most.
-pub fn landing(jet: &JetFrame, sun: V3, eye: V3) -> Option<f64> {
-    (jet.agl < FADE.1 && sun.y > 0.02).then(|| (jet.pos - sun * (jet.agl / sun.y) - eye).length())
+/// Where a jet's shadow lands, if it throws one worth drawing. The ground is taken to be level,
+/// which is near enough for deciding whose shadows matter most.
+pub fn landing(jet: &JetFrame, sun: V3) -> Option<V3> {
+    (jet.agl < FADE.1 && sun.y > 0.02).then(|| jet.pos - sun * (jet.agl / sun.y))
 }
 
 impl GroundShadows {
@@ -185,10 +185,10 @@ mod tests {
         let low = |z: f64, agl: f64| JetFrame { pos: v3(0.0, agl, z), agl, ..Default::default() };
         let eye = v3(0.0, 100.0, 0.0);
         // The sun is to the north, so this one throws its shadow back under the eye.
-        let (further, nearer) = (low(1100.0, 600.0), low(-300.0, 500.0));
-        assert!(landing(&further, sun, eye).unwrap() < landing(&nearer, sun, eye).unwrap());
-        assert!(landing(&low(0.0, 1300.0), sun, eye).is_none());
-        assert!(landing(&low(0.0, 100.0), V3::from_heading(0.0, -0.1), eye).is_none());
+        let away = |jet: &JetFrame| (landing(jet, sun).unwrap() - eye).length();
+        assert!(away(&low(1100.0, 600.0)) < away(&low(-300.0, 500.0)));
+        assert!(landing(&low(0.0, 1300.0), sun).is_none());
+        assert!(landing(&low(0.0, 100.0), V3::from_heading(0.0, -0.1)).is_none());
     }
 
     #[test]

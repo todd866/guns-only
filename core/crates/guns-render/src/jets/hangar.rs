@@ -2,6 +2,7 @@
 
 use crate::bindings::{group, picture, sampler};
 use crate::gpu::Gpu;
+use crate::models::packed;
 use crate::models::textures::{Picture, shrink_color, shrink_detail, upload};
 use crate::models::{Look, Model, ModelError, Place};
 use crate::jets::pose::Rig;
@@ -12,6 +13,7 @@ use wgpu::util::DeviceExt;
 pub struct AircraftFiles<'a> {
     /// For each kind, three models from the most detailed to the least.
     pub kinds: &'a [(JetKind, [&'a [u8]; 3])],
+    /// The textures, all as PNG files or all packed by `guns bake`.
     pub detail: &'a [u8],
     pub colors: &'a [(Livery, &'a [u8])],
 }
@@ -116,22 +118,30 @@ impl Hangar {
 
 /// A detail picture that any number of colour pictures can share.
 pub struct Texture {
+    /// Every size of it, which PNG colour pictures need when they are shrunk. Packed ones do not.
     levels: Vec<Picture>,
     view: wgpu::TextureView,
     skip: usize,
 }
 
 impl Texture {
-    /// `skip` leaves out that many of the largest levels.
+    /// `skip` leaves out that many of the largest levels. The file may be a PNG or packed.
     pub fn new(gpu: &Gpu, detail: &[u8], skip: usize) -> Result<Texture, ModelError> {
+        if packed::is_packed(detail) {
+            return Ok(Texture { levels: Vec::new(), view: packed::upload(gpu, "skin detail", detail, false, skip)?, skip });
+        }
         let levels = shrink_detail(Picture::read(detail)?);
         let view = upload(gpu, "skin detail", &levels, wgpu::TextureFormat::Rgba8Unorm, skip);
         Ok(Texture { levels, view, skip })
     }
 
     pub fn skin(&self, gpu: &Gpu, layout: &wgpu::BindGroupLayout, sheen: &wgpu::Sampler, color: &[u8]) -> Result<wgpu::BindGroup, ModelError> {
-        let color = shrink_color(Picture::read(color)?, &self.levels)?;
-        let color = upload(gpu, "skin colour", &color, wgpu::TextureFormat::Rgba8UnormSrgb, self.skip);
+        let color = if packed::is_packed(color) {
+            packed::upload(gpu, "skin colour", color, true, self.skip)?
+        } else {
+            let color = shrink_color(Picture::read(color)?, &self.levels)?;
+            upload(gpu, "skin colour", &color, wgpu::TextureFormat::Rgba8UnormSrgb, self.skip)
+        };
         Ok(group(gpu, "skin", layout, &[picture(&color), picture(&self.view), sampler(sheen)]))
     }
 }

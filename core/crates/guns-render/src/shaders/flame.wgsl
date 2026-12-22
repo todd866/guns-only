@@ -57,24 +57,25 @@ struct Hull {
 // Light given off per metre at a point in the flame.
 fn glow(q: vec3f, size: vec4f, square: f32, time: f32) -> vec3f {
   let along = q.z / size.z;
-  // Rectangular at the nozzle, round further back, and thinner as it burns out.
-  let across = abs(q.xy) / size.xy;
-  let r = mix(length(across), max(across.x, across.y), square * exp(-3.0 * along)) / mix(1.0, 0.5, along);
+  // Rectangular at the nozzle, but round within a metre or two, and thinner as it burns out.
+  let even = sqrt(size.x * size.y);
+  let across = abs(q.xy) / (mix(size.xy, vec2f(1.12 * even), smoothstep(0.0, 4.0 * even, q.z)) * mix(1.0, 0.55, along));
+  let r = mix(length(across), max(across.x, across.y), square * exp(-1.5 * q.z));
   let fade = (1.0 - along) * (1.0 - along);
-  let ripple = 0.85 + 0.3 * wobble(q.z * 3.0 - time * 55.0);
+  let ripple = 0.92 + 0.16 * wobble(q.z * 1.6 - time * 40.0);
 
   // Shock cells: where the jet overshoots and is squeezed back it glows in a row of diamonds. Each
   // cell is a little shorter than the one before, and the turbulence around them soon wins.
-  let n = q.z / (2.3 * sqrt(size.x * size.y));
+  let n = q.z / (2.3 * even);
   let beat = fract(n * (1.0 + 0.05 * n) + 0.3);
   let waist = 1.0 - abs(beat * 2.0 - 1.0);
-  let cells = smoothstep(-0.35, 0.75, waist - r) * exp(-4.5 * along);
+  let cells = smoothstep(-0.35, 0.75, waist - r) * exp(-5.0 * along) * fade;
 
   let core = smoothstep(0.75, 0.0, r) * exp(-3.2 * along) * fade * mix(0.45, 1.0, waist);
   let body = smoothstep(1.0, 0.15, r) * exp(-1.6 * along) * fade * ripple;
   let shell = smoothstep(1.2, 0.8, r) * smoothstep(0.3, 0.9, r) * exp(-3.5 * along) * fade;
-  return vec3f(1.0, 0.36, 0.12) * body * 4.2 + vec3f(1.0, 0.52, 0.26) * core * 7.0
-    + vec3f(1.0, 0.66, 0.42) * cells * 6.0 + vec3f(0.34, 0.24, 0.85) * shell * 2.2;
+  return vec3f(1.0, 0.27, 0.06) * body * 3.6 + vec3f(1.0, 0.40, 0.12) * core * 3.4
+    + vec3f(1.0, 0.52, 0.22) * cells * 3.6 + vec3f(0.36, 0.22, 0.80) * shell * 0.8;
 }
 
 @fragment fn fs(in: Hull) -> @location(0) vec4f {

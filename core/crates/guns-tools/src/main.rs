@@ -1,10 +1,13 @@
 //! `guns shot OUT.png [WIDTHxHEIGHT]`: draw one picture with no display attached.
+//! `guns bake MODELS OUT`: pack textures for the graphics card; see bake.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]`: draw a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]`: draw named pictures of the land; see land.rs.
 //! `guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]`: draw the jet over the land; see world.rs.
 //! `guns sky NAME DIR [WIDTHxHEIGHT] [detail]`: draw named views of the sky.
 #![allow(clippy::disallowed_methods)]
 
+#[cfg(feature = "bake")]
+mod bake;
 mod jets;
 mod land;
 mod offscreen;
@@ -19,6 +22,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("shot") => shot(&args[1..]),
+        #[cfg(feature = "bake")]
+        Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
         Some("world") => world::run(&args[1..]),

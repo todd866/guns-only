@@ -54,7 +54,7 @@ pub fn chase() -> Shot {
         frame: Frame { player, ..Default::default() },
         camera: Camera { eye, att: view, fov_y: deg(60.0), near: 0.1 },
         seat: Seat::Outside,
-        sun: V3::from_heading(deg(118.0), deg(11.0)),
+        sun: V3::from_heading(deg(72.0), deg(11.0)),
         time: 3.0,
     }
 }
@@ -134,7 +134,8 @@ pub fn roll(turn: f64) -> Shot {
         frame: Frame { player, ..Default::default() },
         camera: Camera { eye: player.pos + view.rotate(v3(0.0, 3.0, -17.0)), att: view, fov_y: deg(52.0), near: 0.1 },
         seat: Seat::Outside,
-        sun: V3::from_heading(deg(118.0), deg(14.0)),
+        // Ahead and to the right, where a shiny surface throws it back at the camera.
+        sun: V3::from_heading(deg(72.0), deg(14.0)),
         time: turn * 2.0,
     }
 }

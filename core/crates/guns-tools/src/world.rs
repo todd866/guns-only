@@ -104,7 +104,7 @@ impl Shot {
 
 fn open(size: (u32, u32), quality: Quality) -> Stage {
     let mut stage = Stage::open(size, quality);
-    load(&mut stage, &models());
+    load(&mut stage, &models(), None);
     load_land(&mut stage);
     stage.land().season = Season { lamps: 150.0, ..Season::default() };
     stage

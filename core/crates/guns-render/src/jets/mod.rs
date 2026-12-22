@@ -68,6 +68,8 @@ struct JetUniforms {
 
 const MOST_JETS: usize = 24;
 const MOST_PARTS: usize = 1024;
+/// How far below the canopy frame its seal reaches, metres.
+const SEAL: f64 = 0.06;
 
 /// One jet as it will be drawn.
 #[derive(Clone, Debug)]
@@ -80,6 +82,16 @@ struct Draw {
     flames: Range<u32>,
     /// Which of them the eye is inside.
     engulfed: [bool; 2],
+}
+
+/// What surrounds the pilot when the camera is in his seat.
+struct Inside {
+    /// The cockpit's place in the table of [`JetUniforms`].
+    cockpit: u32,
+    canopy: Draw,
+    /// The canopy's frame again, a little lower. The frame and the cockpit's sill are different
+    /// models and leave a slot between them; this fills it, as the rubber seal does.
+    seal: Draw,
 }
 
 pub struct Jets {
@@ -107,8 +119,7 @@ pub struct Jets {
     casters: Vec<(usize, Draw)>,
     /// Jets that throw a shadow on the ground.
     low: Vec<Draw>,
-    /// The cockpit's place in the table of [`JetUniforms`], and the canopy over it.
-    inside: Option<(u32, Draw)>,
+    inside: Option<Inside>,
     ranks: Ranks,
     /// Kept only for a scaler that follows things from picture to picture.
     motion: Option<Motion>,
@@ -228,8 +239,15 @@ impl Jets {
                 Some((jet, aircraft, look(&view, jet, &self.hangar.aircraft[aircraft])))
             })
             .collect();
-        // A shadow can fall in view from a jet that is not, so these go by where the shadow lands.
-        let landings: Vec<_> = order.iter().map(|(jet, _, _)| ground::landing(jet, view.sun, camera.eye)).collect();
+        // A shadow can fall in view from a jet that is not, so these go by where the shadow lands, with
+        // a little room for sloping ground to move it.
+        let landings: Vec<_> = order
+            .iter()
+            .map(|(jet, _, _)| {
+                let seen = seen::seen(camera, size, ground::landing(jet, view.sun)?, 25.0);
+                seen.visible.then_some(seen.away)
+            })
+            .collect();
         let shading: Vec<JetId> = rank::nearest(&landings, ground::JETS).into_iter().map(|i| order[i].0.id).collect();
         order.retain(|(jet, _, seen)| seen.visible || shading.contains(&jet.id));
         // The player's jet first, whatever its distance, then the nearest that can be seen. So if any
@@ -348,7 +366,9 @@ impl Jets {
         let shell = |level: usize| craft.levels[level].rig.pose(&craft.levels[level].model, &jet.surfaces, &show);
         let mut add = |pose: Vec<Affine>| self.parts.add(pose.iter().map(Affine::rows));
         let (Some(cockpit_parts), Some(canopy_parts), Some(shade_parts)) = (add(cockpit.pose(jet)), add(shell(0)), add(shell(1))) else { return false };
-        let row = |place: &Affine, clip: Mat4, sun: &SunView, first_part: u32| JetUniforms {
+        // The glass comes within a hand of the pilot's head, so it is drawn like the cockpit.
+        let clip = cockpit::close_up(&view.clip);
+        let row = |place: &Affine, sun: &SunView, first_part: u32| JetUniforms {
             clip: place.projected(&clip),
             world: place.rows(),
             sun_view: sun.square.rows(),
@@ -364,18 +384,19 @@ impl Jets {
             channel: 0,
         };
         let rows = [
-            row(&seat, cockpit::close_up(&view.clip), &sun_view, cockpit_parts),
-            row(&body, view.clip, &around, canopy_parts),
-            row(&body, view.clip, &around, shade_parts),
+            row(&seat, &sun_view, cockpit_parts),
+            row(&body, &around, canopy_parts),
+            row(&Affine { origin: body.point(-V3::UP * SEAL), ..body }, &around, canopy_parts),
+            row(&body, &around, shade_parts),
         ];
         let Some(first) = self.jets.add(rows.into_iter()) else { return false };
         let canopy = Draw { aircraft, level: 0, livery: jet.livery, row: first + 1, flames: 0..0, engulfed: [false; 2] };
-        self.casters.push((0, Draw { level: 1, row: first + 2, ..canopy.clone() }));
+        self.casters.push((0, Draw { level: 1, row: first + 3, ..canopy.clone() }));
         if let Some(m) = &mut self.motion {
             let mover = |in_jet: Affine, clip: &Mat4, first_part, is_cockpit| Mover { draw: canopy.clone(), jet: jet.id, in_jet, drawn: body.of(&in_jet).projected(clip), first_part, swell: 1.0, is_cockpit };
             m.movers.push(mover(Affine { origin: eye, ..Affine::IDENTITY }, &cockpit::close_up(&view.clip), cockpit_parts, true));
         }
-        self.inside = Some((first, canopy));
+        self.inside = Some(Inside { cockpit: first, seal: Draw { row: first + 2, ..canopy.clone() }, canopy });
         true
     }
 
@@ -440,12 +461,12 @@ fn glass(kind: JetKind) -> [f32; 4] {
     }
 }
 
-/// A thin shiny layer over the paint: how much it mirrors straight on, in colour, and how rough it
-/// is. The F-22's radar coating is full of metal flakes and shines like brushed bronze when the sun
-/// is low. The Flankers wear ordinary semi-matt paint.
+/// What the paint is made of: how much its shiny outer layer mirrors straight on, how rough that
+/// layer is, and the share of metal flakes underneath. The F-22's radar coating is full of flakes and
+/// shines like brushed bronze when the sun is low. The Flankers wear ordinary semi-matt paint.
 fn coat(kind: JetKind) -> [f32; 4] {
     match kind {
-        JetKind::F22 => [0.20, 0.175, 0.145, 0.32],
-        JetKind::Su27 | JetKind::Su35 => [0.04, 0.04, 0.04, 0.36],
+        JetKind::F22 => [0.06, 0.28, 0.55, 0.0],
+        JetKind::Su27 | JetKind::Su35 => [0.04, 0.36, 0.0, 0.0],
     }
 }

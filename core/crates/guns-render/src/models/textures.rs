@@ -50,6 +50,9 @@ pub fn shrink_detail(detail: Picture) -> Vec<Picture> {
 /// would turn into a sparkling mirror in the distance. So whatever bumpiness each halving loses is
 /// added to the roughness instead (Toksvig, "Mipmapping Normal Maps").
 pub fn shrink_color(color: Picture, detail: &[Picture]) -> Result<Vec<Picture>, ModelError> {
+    if detail.is_empty() {
+        return fault("a PNG colour picture needs a PNG detail picture");
+    }
     if (color.width, color.height) != (detail[0].width, detail[0].height) || !color.width.is_power_of_two() || !color.height.is_power_of_two() {
         return fault("the colour and detail pictures should be the same size, with sides a power of two");
     }

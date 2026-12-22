@@ -79,9 +79,16 @@ The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `flame`, `c
 `cockpit-back` and `cockpit-turn`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
 wrong before. `steady` measures whether a far jet flickers or changes suddenly.
 
+Textures take a quarter of the memory once packed. Run this again whenever a model's PNG files change:
+
+    cargo build --profile quick -p guns-tools --features bake
+    target/quick/guns bake MODELS OUT
+    ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --baked OUT
+
 ## Aircraft in the renderer
 
-- Load with `renderer.jets.load` and `load_cockpit`. Until then the world is drawn without them.
+- Load with `renderer.jets.load` and `load_cockpit`. Until then the world is drawn without them. Give
+  them packed textures wherever the device has `TEXTURE_COMPRESSION_ASTC`, and the PNG files elsewhere.
 - In the cockpit seat, put the camera at `head::motion(jet).eye(jet, renderer.jets.eye(kind))`.
 - Displays: draw into one texture laid out as `models::SCREENS` and hand it to
   `jets.show_on_displays` once.
