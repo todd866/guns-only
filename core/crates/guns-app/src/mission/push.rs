@@ -33,8 +33,10 @@ const BESIDE: [Place; 3] =
 const LEAN: f64 = 52.0;
 /// And of the turn that the flight makes as everybody goes.
 const HARD: f64 = 70.0;
-/// Lever of a leader in a hurry: lit, with something in hand for those who have to stay with him.
-const LEADING: f64 = 1.14;
+/// Lever of a leader in a hurry: lit, with something in hand for those who have
+/// to stay with him. Seconds after everybody goes that he lights it: until then they go by.
+const LEADING: f64 = 1.16;
+const LIGHTS: f64 = 6.6;
 const PACE: (f64, f64) = (240.0, 390.0);
 /// How fast a held key moves the speed, knots a second.
 const QUICKER: f64 = 14.0;
@@ -52,8 +54,11 @@ const DECIDE: f64 = 17.0;
 const HIDDEN: f64 = 12.4;
 const PLACED: f64 = 11.4;
 /// How long everybody looks at it, and when it is over.
-const LOOK: f64 = 7.5;
-const OVER: f64 = 10.5;
+const LOOK: f64 = 9.5;
+const OVER: f64 = 12.5;
+/// When those behind him begin to come past, and how much quicker, knots.
+const PAST: f64 = 2.9;
+const PASSING: f64 = 260.0;
 
 /// Seconds between points on a trail, how many it has, and where behind the aircraft it begins.
 const APART: f64 = 0.8;
@@ -176,8 +181,11 @@ impl Push {
         self.trails.clear();
         let mut id = OTHERS;
         for (g, group) in self.meeting.others.iter().enumerate() {
-            for w in waiting(group, g, self.place, &self.meeting, &mut id) {
-                friends.push(self.friend(group, &w));
+            for (k, w) in waiting(group, g, self.place, &self.meeting, &mut id).into_iter().enumerate() {
+                friends.push(match group.follow {
+                    Some(first) => follower(&flight.jet, w.id, first, k as u32),
+                    None => self.friend(group, &w),
+                });
                 if group.trail {
                     let points = (0..POINTS).map(|i| i as f64 * APART).map(|t| (w.at(self.left() + t, group), -t)).collect();
                     self.trails.push(Trail { id: w.id, points });
@@ -293,10 +301,22 @@ impl Push {
         let late = if self.lead == Lead::Given { 0.0 } else { self.error(flight.jet.pos, flight.jet.vel) };
         self.late = Some(late);
         b.record.late = Some(late);
+        // His own three hold on to him harder than on the way in.
+        for (id, place) in FLIGHT.iter().zip(BESIDE) {
+            flight.wing.order(JetId(*id), Order::Find { place });
+        }
         let heading = self.meeting.heading;
         let mut first = OTHERS;
         for group in self.meeting.others {
             let last = first + group.many;
+            if let Some(place) = group.follow {
+                // They come round with him, and then past.
+                let order = Order::Go { heading, height: self.meeting.height + place.up, knots: flight.jet.vel.length() / KT + PASSING };
+                let when = PAST - 0.006 * place.ahead;
+                flight.wing.order_ripple(first..last, order, |_| when);
+                first = last;
+                continue;
+            }
             let order = Order::Go { heading, height: self.meeting.height + group.high + 60.0, knots: group.speed / KT + if group.kind.is_heavy() { 25.0 } else { 130.0 } };
             // It runs out from the nearest, up through the layers, and the furthest have lit up within a second.
             let me = flight.jet.pos;
@@ -324,6 +344,12 @@ impl Push {
         let crowd = flight.wing.friends.split_off(FLIGHT.len());
         flight.wing.friends = beside(&flight.jet);
         flight.wing.friends.extend(crowd);
+        for (group, first) in self.meeting.others.iter().zip(firsts(self.meeting.others)) {
+            let Some(place) = group.follow else { continue };
+            for f in flight.wing.friends.iter_mut().filter(|f| (first..first + group.many).contains(&f.id.0)) {
+                *f = follower(&flight.jet, f.id, place, f.id.0 - first);
+            }
+        }
     }
 
     pub fn pass_time(&mut self, b: &mut Base, dt: f64, frame: &Frame, career: &mut Career) {
@@ -452,7 +478,7 @@ impl Push {
             let up = cos(jet.lift_bank()).max(0.2);
             let climb = ((height - jet.pos.y) / 900.0).clamp(-0.05, 0.05) - jet.vel.elevation();
             let g = ((1.0 + climb * jet.tas() / G0 * 0.7) / up).clamp(0.5, 5.0);
-            return Intent::Stick(Stick { g: Some(g), roll: crate::safety::roll_to(jet, bank), power: Power::Lever(LEADING), ..Default::default() });
+            return Intent::Stick(Stick { g: Some(g), roll: crate::safety::roll_to(jet, bank), power: if -self.left() < LIGHTS { Power::Speed(self.pace * KT) } else { Power::Lever(LEADING) }, ..Default::default() });
         }
         if self.lead == Lead::Given {
             // Close to it, the way to it swings round, and there is nothing left to put right.
@@ -517,11 +543,13 @@ impl Push {
         // Round to the way everybody goes, sooner than the jet can, so that it is seen turning in among them.
         let (from, to) = (jet.vel.heading(), deg(self.meeting.heading));
         let heading = from + wrap_pi(to - from) * smoothstep(since, 0.0, 2.6);
-        let level = Quat::from_heading_pitch_bank(heading + deg(4.0) * t, deg(7.0), 0.0);
+        let level = Quat::from_heading_pitch_bank(heading + deg(1.5) * t, deg(5.0), 0.0);
         let shake = f64::from(self.rumble()) * 0.0022;
         let shaken = level * Quat::from_heading_pitch_bank(shake * sin(since * 61.0), shake * sin(since * 83.0 + 1.0), 0.0);
-        let eye = jet.pos + level.rotate(v3(-6.0, -4.5, -36.0 - 1.0 * since.min(5.0)));
-        Camera { eye: usual.eye.lerp(eye, t), att: usual.att.nlerp(shaken, t), fov_y: lerp(usual.fov_y, deg(62.0), t), near: usual.near }
+        // Through a longer lens from further back, which stands everybody close behind one another.
+        let back = smoothstep(since, 0.0, 3.4);
+        let eye = jet.pos + level.rotate(v3(-4.0, -5.0, lerp(-36.0, -98.0, back)));
+        Camera { eye: usual.eye.lerp(eye, t), att: usual.att.nlerp(shaken, t), fov_y: lerp(usual.fov_y, deg(lerp(60.0, 29.0, back)), t), near: usual.near }
     }
 
     pub fn trails(&self) -> impl Iterator<Item = TrailPoint> {
@@ -531,6 +559,20 @@ impl Push {
             t.points.iter().enumerate().map(move |(i, (at, when))| TrailPoint { at: *at, age: (now - when) as f32, thick: if i < last { 1.0 } else { 0.0 } })
         })
     }
+}
+
+/// The number of the first of each group.
+fn firsts(groups: &[Group]) -> impl Iterator<Item = u32> {
+    groups.iter().scan(OTHERS, |next, g| Some(std::mem::replace(next, *next + g.many)))
+}
+
+/// One of those who come in behind him.
+fn follower(jet: &Jet, id: JetId, first: Place, k: u32) -> Friend {
+    let way = jet.vel.flat().unit_or(V3::FORWARD);
+    let s = seat(k, false);
+    let place = Place { right: first.right + s.x, up: first.up + s.y, ahead: first.ahead + s.z };
+    let pos = jet.pos + V3::UP.cross(way) * place.right + V3::UP * place.up + way * place.ahead;
+    Friend::new(id, Body::Rail(Rail::new(pos, jet.vel)), vec![Order::With { lead: PLAYER, place }])
 }
 
 /// The three who fly with him.
@@ -623,7 +665,7 @@ mod tests {
     use super::*;
     use guns_core::JetKind;
 
-    const GROUP: Group = Group { kind: JetKind::F22, many: 4, right: -140.0, high: 6_000.0, ahead: 260.0, bank: 40.0, speed: 211.0, trail: false };
+    const GROUP: Group = Group { kind: JetKind::F22, many: 4, right: -140.0, high: 6_000.0, ahead: 260.0, bank: 40.0, speed: 211.0, trail: false, follow: None };
 
     #[test]
     fn they_come_out_of_the_turn_as_the_hand_gets_to_the_top() {

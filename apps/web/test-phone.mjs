@@ -78,6 +78,9 @@ export function touching(glass) {
   return { touch, tap };
 }
 
+/** Everything there is to fly, over the valley, in the order of `Go::VALLEY` in menu.rs. */
+export const GO = ["photographs", "about", "take off", "land", "straight in", "follow", "ramp", "first", "to alaska"];
+
 /** The middle of a line of a list, laid out as glass.rs does. */
 export function lines(i, count, { width: across, height: tall }, e) {
   const columns = across > tall ? 2 : 1;
@@ -262,7 +265,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await picture("phone-4-menu");
   const line = (i, count, way) => lines(i, count, way, EDGES.get(way));
   const CHOICES = 10, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 6;
-  const FLIGHTS = 9, TAKE_OFF = 2, OVERHEAD = 3, STRAIGHT_IN = 4;
+  const FLIGHTS = GO.length, [TAKE_OFF, OVERHEAD, STRAIGHT_IN] = ["take off", "land", "straight in"].map(go => GO.indexOf(go));
   const HELPS = 6, CONTROLS = 1;
   const choose = (i, way) => tap(...line(i, CHOICES, way));
   // Quieter with the - at the end of its line, off and on with the rest of it.
