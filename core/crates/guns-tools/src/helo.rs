@@ -1,6 +1,6 @@
 //! The helicopter, its ship and its missions.
 //!
-//! `guns helo time [ASSETS] [SETTING]` says how long pictures take on this machine, at the settings of `guns time`.
+//! `guns helo time [ASSETS] [SETTING]` says how long pictures take on this machine, at the sizes of `guns time`.
 //!
 //! `guns helo app DIRECTORY [WIDTHxHEIGHT] [detail]` goes through the game itself: the menu, the wait and the start of
 //! every trip.
@@ -263,12 +263,12 @@ fn app(args: &[String]) {
     crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-3-paused.png"));
 }
 
-/// The settings that `guns time` uses: the Mac's at three scales, the Apple TV's, and half of 4K each way.
+/// The Mac's detail at three scales and the Apple TV's at two. The apps begin at 0.60 and 0.50.
 const SETTINGS: [(&str, (u32, u32), Quality); 5] = [
-    ("mac-1.00", (2560, 1664), Quality::MAC),
+    ("mac-1.00", (2560, 1664), Quality { scale: 1.0, ..Quality::MAC }),
     ("mac-0.77", (2560, 1664), Quality { scale: 0.77, ..Quality::MAC }),
     ("mac-0.60", (2560, 1664), Quality { scale: 0.60, ..Quality::MAC }),
-    ("tv", (3840, 2160), Quality::TV),
+    ("tv-1.00", (3840, 2160), Quality { scale: 1.0, ..Quality::TV }),
     ("tv-0.50", (3840, 2160), Quality { scale: 0.50, ..Quality::TV }),
 ];
 
