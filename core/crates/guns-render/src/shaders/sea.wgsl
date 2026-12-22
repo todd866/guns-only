@@ -55,12 +55,20 @@ fn speckle(p: vec2f) -> f32 {
   return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y);
 }
 
-// Broken foam, torn by turned layers of ever smaller specks.
-fn lace(p: vec2f) -> f32 {
-  let a = speckle(p * 0.8);
-  let b = speckle(vec2f(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * 2.3 + 3.0);
-  let c = speckle(vec2f(p.x * 0.3 + p.y * 0.95, -p.x * 0.95 + p.y * 0.3) * 6.1);
-  return smoothstep(0.42, 0.72, a * 0.45 + b * 0.33 + c * 0.22);
+// The same, giving way to its average where a pixel covers more than half a square of it.
+fn soft_speckle(p: vec2f, squares: f32) -> f32 {
+  let kept = smoothstep(1.0, 0.35, squares);
+  if (kept <= 0.0) { return 0.5; }
+  return mix(0.5, speckle(p), kept);
+}
+
+// Broken foam, torn by turned layers of ever smaller specks. `coarse` is the long side of a pixel, metres.
+fn lace(p: vec2f, coarse: f32) -> f32 {
+  let a = soft_speckle(p * 0.8, coarse * 0.8);
+  let b = soft_speckle(vec2f(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * 2.3 + 3.0, coarse * 2.3);
+  let c = soft_speckle(vec2f(p.x * 0.3 + p.y * 0.95, -p.x * 0.95 + p.y * 0.3) * 6.1, coarse * 6.1);
+  let blur = 0.10 * saturate(coarse * 3.0);
+  return smoothstep(0.42 - blur, 0.72 + blur, a * 0.45 + b * 0.33 + c * 0.22);
 }
 
 @fragment fn fs(in: Water) -> @location(0) vec4f {
@@ -70,7 +78,8 @@ fn lace(p: vec2f) -> f32 {
   let t = sea.eye.w;
   let dx = dpdx(in.p.xz);
   let dy = dpdy(in.p.xz);
-  let wide = max(sqrt(length(dx) * length(dy)), 0.35 * max(length(dx), length(dy)));
+  let coarse = max(length(dx), length(dy));
+  let wide = max(sqrt(length(dx) * length(dy)), 0.35 * coarse);
 
   // Add up the waves large enough to be seen. The rest only make the surface look rougher.
   var slope = vec2f(0.0);
@@ -94,7 +103,7 @@ fn lace(p: vec2f) -> f32 {
       height += w.z * long * 0.16 * (s + 0.3 * s * s) * seen;
     }
   }
-  let near = smoothstep(0.35, 0.05, wide);
+  let near = smoothstep(0.30, 0.08, coarse);
   if (RICH && near > 0.0) {
     // Cat's paws: patches of fine ripple.
     let q = place * 2.7 + vec2f(-t * 1.1, t * 0.7);
@@ -112,12 +121,14 @@ fn lace(p: vec2f) -> f32 {
   if (blow > 0.0 && r < 46.0) {
     let belt = smoothstep(2.0, 9.0, r) * smoothstep(46.0, 16.0, r) * blow;
     let round = out_ / max(r, 0.5);
-    let ragged = speckle(place * 0.9 + round * (-t * 5.0));
+    // Round and outward, so that everything can run outward without being stretched.
+    let turn = atan2(out_.y, out_.x);
+    let ragged = soft_speckle(vec2f(turn * 13.0, r * 0.9 - t * 5.0), coarse * 0.9);
     let ring = sin(r * 2.6 - t * 17.0 + ragged * 5.0) + 0.6 * sin(r * 4.9 - t * 26.0 - ragged * 3.0);
-    slope = slope * (1.0 - 0.5 * belt) + round * ring * 0.15 * belt * smoothstep(0.7, 0.15, wide);
+    slope = slope * (1.0 - 0.5 * belt) + round * ring * 0.15 * belt * smoothstep(0.9, 0.25, coarse);
     hidden += 0.010 * belt;
-    let streaks = speckle(vec2f(atan2(out_.y, out_.x) * 14.0, r * 0.22 - t * 3.0));
-    foam += belt * (0.10 + 0.75 * smoothstep(0.45, 0.95, streaks * (0.5 + 0.7 * lace(place * 1.3 - round * t * 3.0))));
+    let streaks = soft_speckle(vec2f(turn * 14.0 + 3.0, r * 0.22 - t * 1.6), coarse * 14.0 / max(r, 4.0));
+    foam += belt * (0.10 + 0.75 * smoothstep(0.45, 0.95, streaks * (0.5 + 0.7 * lace(vec2f(turn * 16.0, r * 1.1 - t * 6.0), coarse * 1.3))));
   }
   // The ship's wake: churned water behind, and a line of foam along each side of it.
   let speed = length(sea.ship.zw);
@@ -127,7 +138,7 @@ fn lace(p: vec2f) -> f32 {
     let along = dot(rel, ahead);
     let side = abs(dot(rel, vec2f(ahead.y, -ahead.x)));
     let behind = -59.0 - along;
-    let lump = 0.5 * speckle(place * 0.35) + 0.6 * lace(place * 0.7);
+    let lump = 0.5 * speckle(place * 0.35) + 0.6 * lace(place * 0.7, coarse * 0.7);
     let run = saturate(speed / 6.0);
     if (behind > 0.0) {
       let width = 5.5 + 0.035 * behind;
@@ -143,7 +154,7 @@ fn lace(p: vec2f) -> f32 {
   // A few white horses.
   let gust = smoothstep(0.55, 0.9, speckle(place * 0.045 - t * 0.04));
   let cap = gust * smoothstep(0.75, 1.15, height * 1.1 + 0.35 * speckle(place * 0.33 - t * 0.2));
-  foam += 0.8 * cap * lace(place) * smoothstep(1.6, 0.3, wide);
+  foam += 0.8 * cap * lace(place, coarse) * smoothstep(1.6, 0.3, wide);
   foam = saturate(foam);
 
   let n = normalize(vec3f(-slope.x, 1.0, -slope.y));
