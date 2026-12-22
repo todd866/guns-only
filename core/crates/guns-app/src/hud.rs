@@ -562,7 +562,8 @@ mod tests {
         (frame.approach.active, frame.approach.leg) = (true, Leg::Final);
         frame.approach.steer = V3::from_heading(1.0, 0.0);
         let runway = Runway { threshold: v3(100.0, 0.0, 3_000.0), heading: 0.0, length: 2_800.0, width: 45.0, break_left: true };
-        let touchdown = Touchdown { sink: 3.9, alpha: 0.2, slow: 0.0, place: Place { along: 1_500.0, cross: -20.0 }, fault: None };
+        let touchdown =
+            Touchdown { sink: 3.9, alpha: 0.2, slow: 0.0, place: Place { along: 1_500.0, cross: -20.0 }, fault: None };
         let camera = Camera { eye: V3::ZERO, att: Default::default(), fov_y: 1.0, near: 0.1 };
         for display in [(1920, 1080), (2560, 1664), (3840, 2160), (1280, 960)] {
             for page in [Page::Title, Page::Flying, Page::Paused] {

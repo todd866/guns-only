@@ -259,7 +259,8 @@ impl Flight {
             // On the ground a thumb steers, and holds the nose up by sliding down the pad as in flight. After a
             // landing the jet holds it up by itself for as long as that slows it.
             Intent::Thumb(t) if self.rollout.is_some() => {
-                let slowing = self.circuit.leg == Leg::RollOut && self.runway.is_some_and(|r| circuit::aerobrake(self.jet.cas(), &r, self.jet.pos));
+                let slowing = self.circuit.leg == Leg::RollOut
+                    && self.runway.is_some_and(|r| circuit::aerobrake(self.jet.cas(), &r, self.jet.pos));
                 Stick {
                     yaw: if t.touching { t.x } else { 0.0 },
                     pitch: if slowing {

@@ -24,6 +24,8 @@ pub const INITIAL_FROM: f64 = 3.0 * NM;
 const BREAK_AT: f64 = 400.0;
 const BREAK_BANK: f64 = 72.0;
 const DOWNWIND_SPEED: f64 = 200.0 * KT;
+/// How far to the side the way home passes the runway: two turns' radius.
+const HOME_ASIDE: f64 = 4_000.0;
 /// How far to the side the downwind leg is flown.
 const ASIDE: f64 = 1_900.0;
 /// The wheels may not travel faster than this. The F-22's own limit is not public.
@@ -124,19 +126,21 @@ impl Circuit {
             Leg::None | Leg::LineUp | Leg::Roll | Leg::Rotate | Leg::RollOut => return None,
             Leg::Away => Guide { bank: toward(runway.heading, 20.0), climb: deg(CLIMB_OUT), speed: INITIAL_SPEED },
             Leg::Home => {
-                // First to a place well outside initial, then in along the runway's own line.
-                let outside = at.along < -INITIAL_FROM - 1_500.0;
-                let track = if outside {
-                    onto(runway.heading, at.cross)
+                // Out past the start of the circuit, well to one side, and then one turn onto the runway's line.
+                let off = runway.off_heading(heading);
+                let outside = at.along < -INITIAL_FROM - 3_500.0;
+                let closing = at.cross * sin(off) < 0.0;
+                let bank = if !outside && (at.cross.abs() > 600.0 || off.abs() > deg(40.0) || at.along > -INITIAL_FROM) {
+                    let aside = if at.cross < 0.0 { -HOME_ASIDE } else { HOME_ASIDE };
+                    toward((runway.point(-INITIAL_FROM - 6_000.0, aside) - jet.pos).heading(), 60.0)
+                } else if closing && off.abs() > deg(15.0) {
+                    let radius = at.cross.abs() / (1.0 - cos(off));
+                    let bank = atan2(speed_now * speed_now, G0 * radius);
+                    if bank > deg(38.0) { -off.signum() * bank.min(deg(60.0)) } else { 0.0 }
                 } else {
-                    let aside = if at.cross < 0.0 { -2_500.0 } else { 2_500.0 };
-                    (runway.point(-INITIAL_FROM - 5_000.0, aside) - jet.pos).heading()
+                    toward(onto(runway.heading, at.cross), 45.0)
                 };
-                Guide {
-                    bank: toward(track, 60.0),
-                    climb: level_at(CIRCUIT),
-                    speed: if outside { INITIAL_SPEED } else { 350.0 * KT },
-                }
+                Guide { bank, climb: level_at(CIRCUIT), speed: if outside { INITIAL_SPEED } else { 350.0 * KT } }
             }
             Leg::Initial => {
                 Guide { bank: toward(onto(runway.heading, at.cross), 30.0), climb: level_at(CIRCUIT), speed: INITIAL_SPEED }

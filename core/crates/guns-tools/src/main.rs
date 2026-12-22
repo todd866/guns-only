@@ -2,7 +2,7 @@
 //!
 //! `guns shot OUT.png [WIDTHxHEIGHT]` draws one fixed view.
 //! `guns fly FOLDER [WIDTHxHEIGHT] [detail]` flies the demo the apps have, and keeps a picture of each part.
-//! `guns landing FOLDER [WIDTHxHEIGHT] [detail]` lands on the runway twice, and does the same.
+//! `guns landing FOLDER [WIDTHxHEIGHT] [detail]` takes off, flies the overhead circuit to a landing, and keeps every leg.
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.

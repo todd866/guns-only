@@ -11,6 +11,8 @@ use guns_core::math::cos;
 use guns_core::units::{KT, LB};
 use guns_core::{Controls, EventKind, V3, v3};
 use guns_flight::{Gear, Handling, Jet, f22};
+use guns_render::guns_world::{Ground, Pack};
+use std::sync::Arc;
 
 const FIELD: f64 = 335.8;
 /// Level ground with the home runway on it.
@@ -270,6 +272,41 @@ fn the_overhead_break_ends_in_a_landing() {
                 }
             }
         }
+    }
+}
+
+/// The same over the real hills round the home runway, where the ground is not flat and comes closer.
+#[test]
+fn the_circuit_clears_the_land_round_home() {
+    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/world.gwp")).unwrap();
+    let land = Arc::new(Ground::read(&Pack::open(&bytes).unwrap()).unwrap());
+    let runway = land.runway().unwrap();
+    for law in LAWS {
+        let mut flight = Flight::lined_up(law, &runway);
+        let mut lowest = f64::MAX;
+        for tick in 0..700 * 120 {
+            let a = flight.frame(&land).approach;
+            let thumb = match a.leg {
+                Leg::LineUp | Leg::Roll => Thumb { go: true, ..THUMB },
+                Leg::Rotate => Thumb { go: true, touching: true, y: -0.6, ..THUMB },
+                Leg::Final if a.flare => Thumb { touching: true, y: -1.0, ..THUMB },
+                _ => THUMB,
+            };
+            flight.step(&Intent::Thumb(thumb), &land);
+            if tick == 60 * 120 {
+                flight.go_home();
+            }
+            let f = flight.frame(&land);
+            assert!(!f.gcas.flying, "{law:?}: avoidance took over in {:?}", a.leg);
+            if matches!(a.leg, Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base) {
+                lowest = lowest.min(f.player.agl);
+            }
+            if tick > 60 * 120 && flight.landing().is_some() {
+                break;
+            }
+        }
+        println!("{law:?}: {:?}, never under {lowest:.0} m", flight.landing());
+        assert!(flight.landing().unwrap().grade >= 80 && lowest > 90.0, "{law:?}");
     }
 }
 

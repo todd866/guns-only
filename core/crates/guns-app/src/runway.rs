@@ -257,7 +257,7 @@ impl Touchdown {
         let lost = parts.map(|(most, share, words)| (most * share.clamp(0.0, 1.0), words));
         let total: f64 = lost.iter().map(|l| l.0).sum();
         let worst = lost.iter().fold((0.0, ""), |a, b| if b.0 > a.0 { *b } else { a });
-        Landing { grade: (100.0 - total).round() as u32, reason: if worst.0 < 3.0 { "ON SPEED, ON THE LINE" } else { worst.1 } }
+        Landing { grade: (100.0 - total).round() as u32, reason: if worst.0 < 5.0 { "ON SPEED, ON THE LINE" } else { worst.1 } }
     }
 }
 
