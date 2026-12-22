@@ -161,8 +161,8 @@ const fn heavy(kind: JetKind, many: u32, right: f64, high: f64, ahead: f64, spee
 /// itself wherever its turn crosses another's. The first two are quicker than the rest and a little behind,
 /// so that as everybody goes they come past overhead.
 const EVERYONE: [Group; 24] = [
-    four(70.0, 100.0, -170.0, 43.0, 236.0),
-    four(-120.0, 130.0, -290.0, 43.0, 240.0),
+    four(70.0, 100.0, -50.0, 43.0, 236.0),
+    four(-120.0, 130.0, -170.0, 43.0, 240.0),
     four(190.0, 95.0, 260.0, 40.0, 211.0),
     four(-170.0, 120.0, 340.0, 41.0, 212.0),
     four(120.0, 190.0, 480.0, 42.0, 214.0),

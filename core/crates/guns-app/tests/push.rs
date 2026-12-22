@@ -176,3 +176,20 @@ fn the_player_is_in_the_middle_of_it() {
         assert!(looked.len() == 3 && looked.iter().all(|n| *n >= 30), "{looked:?}");
     }
 }
+
+/// Somebody in the other country asks for it: the shell is told which land to bring, and it begins there.
+#[test]
+fn it_waits_for_its_own_country() {
+    use guns_render::guns_world::maps::{ALASKA, CANYON};
+    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/world.gwp")).unwrap();
+    let mut app = App::new(Box::new(Arc::new(Ground::read(&Pack::open(&bytes).unwrap()).unwrap())), SEEN, false);
+    let keyboard = DeviceInput { device: Device::Keyboard as u32, ..Default::default() };
+    (0..5).for_each(|i| _ = app.advance(1.0 + f64::from(i) / 60.0, &keyboard));
+    assert!(app.bound_for().is_none() && app.run().unwrap().photographs().is_some());
+    assert!(app.begin_mission("push"));
+    assert!(app.bound_for() == Some(&ALASKA) && ALASKA != CANYON);
+    (0..90).for_each(|i| _ = app.advance(2.0 + f64::from(i) / 60.0, &keyboard));
+    app.land_arrives(Box::new(ground()));
+    assert!(app.bound_for().is_none() && app.run().unwrap().push().is_some());
+    assert_eq!(app.frame().others.len(), 89);
+}
