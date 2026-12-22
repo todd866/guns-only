@@ -167,7 +167,7 @@ fn strip(stage: &mut Stage, dir: &str, name: &str) {
     const KEPT: u32 = 12;
     const APART: u32 = 15;
     /// The frame in which the first blue shows.
-    const LEAVING: u32 = 120;
+    const LEAVING: u32 = 138;
     let time = TimeOfDay::Noon;
     let att = Quat::from_heading_pitch_bank(deg(60.0), 0.0, 0.0);
     // The middle of the cloud comes two thirds of the way through.

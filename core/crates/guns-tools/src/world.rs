@@ -20,7 +20,7 @@ use crate::picture::Picture;
 
 const FRAME_TIME: f64 = 1.0 / 60.0;
 const SPEED: f64 = 230.0;
-const NAMES: [&str; 8] = ["canyon", "forest", "final", "cockpit", "low", "shaded", "turning", "beneath"];
+const NAMES: [&str; 9] = ["high", "canyon", "forest", "final", "cockpit", "low", "shaded", "turning", "beneath"];
 
 pub struct Shot {
     player: JetFrame,
@@ -51,6 +51,8 @@ pub fn shot(stage: &mut Stage, name: &str, before: f64) -> Shot {
         "turning" => (Quat::from_heading_pitch_bank(deg(205.0), deg(6.0), deg(62.0)), v3(18_000.0, 1_140.0, 42_000.0), f64::NAN),
         // Just under the bases, looking along them.
         "beneath" => (Quat::from_heading_pitch_bank(deg(225.0), deg(4.0), 0.0), v3(18_000.0, 1_330.0, 42_000.0), f64::NAN),
+        // Above the cirrus.
+        "high" => (Quat::from_heading_pitch_bank(deg(225.0), deg(2.0), deg(8.0)), v3(18_000.0, 11_500.0, 42_000.0), f64::NAN),
         // Down the canyon, below its rim.
         _ => (Quat::from_heading_pitch_bank(deg(133.0), 0.0, deg(4.0)), v3(33_300.0, 0.0, 27_900.0), 85.0),
     };

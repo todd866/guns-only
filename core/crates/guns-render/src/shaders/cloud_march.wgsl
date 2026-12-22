@@ -201,8 +201,10 @@ fn march(d: vec3f, jitter: f32) -> Seen {
     // of it by. From outside, against the sun, only the dark face shows.
     let within = exp(-t / 130.0);
     let many = 1.75 / (4.0 * PI) / (1.0 + depth / 8.0)
-      * mix(1.0 - 0.6 * backlit, 1.25 + 0.5 * mu - 0.95 * here.uneven, within);
-    var glow = PI * sun * (once * exp(-depth) + 1.7 * few * exp(-(0.34 + 0.2 * backlit) * depth) + many);
+      * mix(1.0 - 0.6 * backlit, 2.1 + 0.7 * mu - 1.6 * here.uneven, within);
+    // Light that has wandered that long has been mixed with the sky's and lost most of its colour.
+    let mixed = mix(sun, vec3f(dot(sun, vec3f(0.2126, 0.7152, 0.0722))), 0.6 * within);
+    var glow = PI * (sun * (once * exp(-depth) + 1.7 * few * exp(-(0.34 + 0.2 * backlit) * depth)) + mixed * many);
     glow += 0.4 * (sky_above * around.g + sky_below * around.b);
 
     // Creases see less of the sky, the sun and each other.

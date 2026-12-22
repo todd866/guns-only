@@ -65,9 +65,9 @@ impl TimeOfDay {
 
     pub fn weather(self, seed: u64) -> Weather {
         let (visibility, cumulus, cirrus, wind) = match self {
-            TimeOfDay::Morning => (140e3, 0.12, 0.0, v3(4.0, 0.0, 2.0)),
-            TimeOfDay::Noon => (160e3, 0.30, 0.0, v3(6.0, 0.0, 3.0)),
-            TimeOfDay::Evening => (200e3, 0.22, 0.0, v3(5.0, 0.0, 2.0)),
+            TimeOfDay::Morning => (140e3, 0.12, 0.35, v3(4.0, 0.0, 2.0)),
+            TimeOfDay::Noon => (160e3, 0.30, 0.2, v3(6.0, 0.0, 3.0)),
+            TimeOfDay::Evening => (200e3, 0.22, 0.45, v3(5.0, 0.0, 2.0)),
         };
         Weather { seed, visibility, cumulus, cirrus, wind }
     }
