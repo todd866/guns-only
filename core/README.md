@@ -58,4 +58,4 @@ clouds, which takes most of a second: do it behind a loading screen.
     ./gpu-env target/quick/guns sky evening-3000-sun /tmp 960x540
 
 `guns sky` alone lists the named views. `guns sky all DIR` draws them all, `guns sky strip DIR` flies
-through a cloud, and `guns sky cost DIR 2560x1440` times whole frames on a real graphics card.
+through a cloud, and `guns sky cost DIR 3840x2160 0` times whole frames on a real graphics card.

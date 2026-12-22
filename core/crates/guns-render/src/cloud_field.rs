@@ -84,7 +84,7 @@ pub fn plant(weather: &Weather) -> Vec<Puff> {
         return puffs;
     }
     // Clouds stand closer together, and more of the weak ones survive, as the cover grows.
-    let gap = 3_600.0 * (0.3 / weather.cumulus.clamp(0.03, 0.6)).powf(0.6);
+    let gap = 2_700.0 * (0.3 / weather.cumulus.clamp(0.03, 0.6)).powf(0.6);
     for street in 0..STREETS {
         let wander = [rng.range(0.0, TAU) as f32, rng.range(0.0, TAU) as f32];
         let mut along = rng.range(0.0, gap as f64) as f32;
@@ -96,7 +96,7 @@ pub fn plant(weather: &Weather) -> Vec<Puff> {
             // Between nothing and one and a half, and above one only where the land is hottest.
             let vigour = swell.at(at) + 1.1 * (weather.cumulus - 0.3);
             if vigour > 0.25 {
-                let radius = 680.0 * (0.45 * rng.normal() as f32).exp() * (0.35 + 0.75 * vigour);
+                let radius = 720.0 * (0.45 * rng.normal() as f32).exp() * (0.35 + 0.75 * vigour);
                 cloud(&mut rng, &mut puffs, at, radius.clamp(260.0, 1_900.0), vigour);
             }
             along += gap * rng.range(0.55, 1.5) as f32;
@@ -321,7 +321,7 @@ mod tests {
         };
         let (few, many) = (cover(&Weather { cumulus: 0.12, ..noon() }), cover(&noon()));
         assert!((0.015..0.12).contains(&few), "{few}");
-        assert!((0.12..0.45).contains(&many), "{many}");
+        assert!((0.12..0.35).contains(&many), "{many}");
     }
 
     #[test]

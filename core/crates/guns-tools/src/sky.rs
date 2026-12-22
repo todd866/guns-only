@@ -1,6 +1,7 @@
 //! Named views of the sky, so that anyone can draw the same picture again.
 //!
-//! `guns sky NAME DIR [WIDTHxHEIGHT] [detail]` draws every view whose name contains NAME, or all of
+//! `guns sky NAME DIR [WIDTHxHEIGHT] [detail]`, with detail 0 for Apple TV (which draws the scene
+//! smaller and enlarges it) or 1 for a Mac, draws every view whose name contains NAME, or all of
 //! them. The name `strip` flies through a cloud instead and keeps twelve frames a quarter second
 //! apart, `flicker` keeps the first twelve of the same flight without a gap, and `cost` times the whole picture on a graphics card.
 
@@ -42,11 +43,16 @@ fn views() -> Vec<View> {
             }
         }
     }
+    // Among the clouds, turning hard to pass close by one.
+    let hard = Quat::from_heading_pitch_bank(deg(40.0), deg(2.0), deg(70.0));
+    let ahead = V3::from_heading(deg(40.0), 0.0);
+    let beside = way_through(&TimeOfDay::Noon.weather(1), ahead) - ahead * 1100.0 + V3::from_heading(deg(130.0), 0.0) * 420.0;
+    let among = v3(beside.x, 2500.0, beside.z);
     out.push(View {
         name: "banked".into(),
         time: TimeOfDay::Noon,
-        at: v3(0.0, 2500.0, 0.0),
-        att: Quat::from_heading_pitch_bank(deg(40.0), deg(2.0), deg(70.0)),
+        at: among,
+        att: hard,
         pilot: PilotFrame::default(),
     });
     out.push(View {
@@ -64,8 +70,7 @@ fn views() -> Vec<View> {
         ("eyes-red", PilotFrame { red: 0.8, ..awake }),
         ("eyes-going", PilotFrame { grey: 1.0, tunnel: 0.8, awake: 0.4, ..awake }),
     ] {
-        let att = Quat::from_heading_pitch_bank(deg(40.0), deg(2.0), deg(70.0));
-        out.push(View { name: name.into(), time: TimeOfDay::Noon, at: v3(0.0, 2500.0, 0.0), att, pilot });
+        out.push(View { name: name.into(), time: TimeOfDay::Noon, at: among, att: hard, pilot });
     }
     out
 }
@@ -98,7 +103,7 @@ pub fn run(args: &[String]) {
     };
     let size = rest.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let detail = rest.get(1).map_or(0, |d| d.parse().unwrap());
-    let mut stage = Stage::open(size, Quality { scale: 1.0, detail, ..Quality::TV });
+    let mut stage = Stage::open(size, if detail == 0 { Quality::TV } else { Quality::MAC });
     if name == "strip" || name == "flicker" {
         return strip(&mut stage, dir, size, name);
     }

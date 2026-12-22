@@ -140,10 +140,10 @@ fn march(d: vec3f, jitter: f32) -> Seen {
     let near_depth = 44.0 * density(q1, hull_at(q1), size * 2.0, t < 4000.0) + 62.0 * density(q2, hull_at(q2), size * 2.0 + 30.0, false);
     let kept = textureSampleLevel(cloud_shade, tiled, field_uvw(q + toward * 106.0), 0.0).rgb;
     let depth = CLOUD_LOSS * near_depth + shade_depth(kept.r);
-    let many = 2.0 / (4.0 * PI) * pow(1.0 + depth / 8.0, -1.1);
+    let many = 2.0 / (4.0 * PI) * pow(1.0 + depth / 8.0, -1.3);
     var glow = PI * sun * (once * exp(-depth) + 1.9 * few * exp(-0.3 * depth) + many);
     let open = textureSampleLevel(cloud_shade, tiled, uvw, 0.0).gb;
-    glow += 0.5 * (sky_above * open.x + sky_below * open.y);
+    glow += 0.4 * (sky_above * open.x + sky_below * open.y);
 
     let taken = seen.through * (1.0 - exp(-CLOUD_LOSS * here * stride));
     if (seen.through > 0.97 && seen.through - taken <= 0.97) { seen.near = t; }
