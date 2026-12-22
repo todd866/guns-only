@@ -166,6 +166,7 @@ impl Screen {
         if let Err(e) = self.renderer.land.receive(app.company()) {
             log::error!("nobody came: {e}");
         }
+        self.renderer.land.next = app.next_eye();
         self.save_picture(app);
         let (outcome, wait, draw) = self.draw(app, size);
         if outcome == Outcome::Shown {

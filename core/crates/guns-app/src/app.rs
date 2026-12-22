@@ -244,6 +244,20 @@ impl App {
         self.say(if well { "SAVED" } else { "IT WOULD NOT SAVE" });
     }
 
+    /// Where the camera will jump to next, as far as anybody can tell, and how hurriedly to get that place
+    /// ready: while flying, the photographer's hill, and while looking at a photograph the beginning of the
+    /// next pass.
+    pub fn next_eye(&self) -> Option<(V3, usize)> {
+        let run = self.run.as_ref()?;
+        match run.stage {
+            Stage::Fly => Some((run.eye(), 1)),
+            _ => {
+                let start = run.mission.start;
+                Some((v3(start.at[0], start.height, start.at[1]), 5))
+            }
+        }
+    }
+
     /// Who and what should be standing on the ground.
     pub fn company(&self) -> &'static [guns_render::land::Visitor] {
         match self.menu.page {
