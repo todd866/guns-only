@@ -1,6 +1,6 @@
 //! Named pictures of what lives on the land.
 //!
-//! `guns life NAME DIRECTORY [WIDTHxHEIGHT] [detail] [scale]` draws every scene whose name contains NAME,
+//! `guns life NAME DIRECTORY [WIDTHxHEIGHT] [detail] [scale] [scaler]` draws every scene whose name contains NAME,
 //! or `all`. A scene of several moments gives one numbered picture for each. `guns life look -` says what
 //! there is near each place.
 
@@ -27,6 +27,7 @@ struct Set<'a> {
     size: (u32, u32),
     dir: String,
     seat: Seat,
+    others: Vec<JetFrame>,
 }
 
 /// A jet out of the way, for scenes that have none.
@@ -60,7 +61,7 @@ impl Set<'_> {
     }
 
     fn expose(&mut self, shot: &Shot, time: f64, name: Option<&str>) {
-        let frame = Frame { player: shot.player.unwrap_or(JetFrame { alive: false, ..nobody(shot.camera.eye) }), ..Default::default() };
+        let frame = Frame { player: shot.player.unwrap_or(JetFrame { alive: false, ..nobody(shot.camera.eye) }), others: self.others.clone(), ..Default::default() };
         let scene = Scene { camera: shot.camera, seat: self.seat, light: TIME.light(), weather: TIME.weather(1), time, exposure: 1.0, frame: &frame };
         match name {
             None => self.stage.draw(&scene),
@@ -158,7 +159,7 @@ impl Set<'_> {
 /// Seconds before a jet meets the geese.
 const MEET: f64 = 8.0;
 
-const SCENES: [&str; 15] = ["models", "birds", "beasts", "liftoff", "farm", "bolt", "village", "boat", "wash", "dust-side", "dust-back", "dust-mile", "geese", "scatter", "pass"];
+const SCENES: [&str; 17] = ["airfield", "load", "models", "birds", "beasts", "liftoff", "farm", "bolt", "village", "boat", "wash", "dust-side", "dust-back", "dust-mile", "geese", "scatter", "pass"];
 
 fn scene(set: &mut Set<'_>, name: &str) {
     let sun = TIME.light().sun;
@@ -294,6 +295,23 @@ fn scene(set: &mut Set<'_>, name: &str) {
                 (jet, looking(eye, set.above(look, 3.0), 56.0), Seat::Outside)
             });
         }
+        // People and jets at work round the apron.
+        "airfield" => {
+            let home = guns_world::maps::CANYON.home();
+            let time = set.settle(home.point(720.0, 190.0), 200.0);
+            let point = |along: f64, across: f64| {
+                let p = home.point(along, across);
+                [p.x, p.z]
+            };
+            set.life.ask(&Ask::Airfield { taxiway: vec![point(560.0, 120.0), point(1_100.0, 120.0)], jets: 2, apron: point(720.0, 190.0), facing: home.heading() });
+            let eye = set.above(home.point(620.0, 80.0), 16.0);
+            let camera = looking(eye, set.above(home.point(720.0, 175.0), 1.0), 50.0);
+            for k in 0..3 {
+                set.others = set.life.taxiing(time + 6.0 * k as f64).collect();
+                set.still(&format!("{name}-{k}"), &Shot { camera, player: None }, time + 6.0 * k as f64);
+            }
+            set.others.clear();
+        }
         "village" => {
             let time = set.settle(PLACE, 200.0);
             let eye = set.above(PLACE + v3(-150.0, 0.0, -120.0), 42.0);
@@ -320,6 +338,43 @@ fn scene(set: &mut Set<'_>, name: &str) {
                 let eye = set.above(field + V3::from_heading(heading + deg(200.0), 0.0) * 46.0, 7.0);
                 (jet, looking(eye, set.above(field + V3::from_heading(heading, 0.0) * 25.0, 4.0), 60.0), Seat::Outside)
             });
+        }
+        // How long the card takes over the worst of it, with and without.
+        "load" => {
+            let field = set.open_field(PLACE);
+            let start = set.settle(field, 200.0);
+            for k in 0..720 {
+                let mut jet = flying(field + V3::from_heading(deg(60.0), 0.0) * ((k as f64 / 120.0 - 4.5) * 240.0), deg(60.0), 240.0, 0.0);
+                jet.pos.y = set.height(jet.pos) + 11.0;
+                set.life.step(&jet, start + k as f64 / 120.0);
+            }
+            let time = start + 6.0;
+            let village = set.above(PLACE + v3(-150.0, 0.0, -120.0), 42.0);
+            let beside = set.above(field + V3::from_heading(deg(260.0), 0.0) * 46.0, 7.0);
+            let along = set.above(field - V3::from_heading(deg(60.0), 0.0) * 30.0, 12.0);
+            for (place, camera) in [
+                ("the village", looking(village, village + (PLACE - village).flat() - V3::UP * 40.0, 50.0)),
+                ("beside a low pass", looking(beside, set.above(field + V3::from_heading(deg(60.0), 0.0) * 25.0, 4.0), 60.0)),
+                ("in the wash of it", looking(along, set.above(field + V3::from_heading(deg(60.0), 0.0) * 200.0, 6.0), 60.0)),
+            ] {
+                let shot = Shot { camera, player: None };
+                let mut took = [Vec::new(), Vec::new()];
+                for i in 0..160 {
+                    let with = i % 2;
+                    let sight = Sight::new(camera.eye, camera.att, camera.fov_y, set.size.0 as f64 / set.size.1 as f64);
+                    let none = Picture::default();
+                    set.stage.life().show(if with == 1 { set.life.picture(&sight, time) } else { &none });
+                    let begun = std::time::Instant::now();
+                    set.expose(&shot, time, None);
+                    took[with].push(begun.elapsed().as_secs_f64() * 1e3);
+                }
+                let [without, with] = took.map(|mut t| {
+                    t.sort_by(f64::total_cmp);
+                    t[t.len() / 2]
+                });
+                let p = set.life.last_picture();
+                println!("  {place}: {without:.2} ms without, {with:.2} ms with {} bodies and {} puffs", p.bodies.len(), p.puffs.len());
+            }
         }
         // Low across the country behind the jet, as a player sees it.
         _ => {
@@ -384,13 +439,13 @@ pub fn peopled(stage: &mut Stage) -> Life {
 
 pub fn run(args: &[String]) {
     let [name, dir, rest @ ..] = args else {
-        eprintln!("usage: guns life NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1] [scale]\nscenes: {}, or all; or look, or cost", SCENES.join(", "));
+        eprintln!("usage: guns life NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1] [scale] [scaler]\nscenes: {}, or all; or look, or cost", SCENES.join(", "));
         std::process::exit(2);
     };
     let size = rest.first().and_then(|s| s.split_once('x')).map_or((1280, 832), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let detail = rest.get(1).map_or(1, |d| d.parse().unwrap());
     let scale = rest.get(2).map_or(1.0, |s| s.parse().unwrap());
-    let quality = Quality { scale, ..if detail == 0 { Quality::TV } else { Quality::MAC } };
+    let quality = Quality { scale, upscaler: rest.get(3).is_some_and(|w| w == "scaler"), ..if detail == 0 { Quality::TV } else { Quality::MAC } };
     let mut stage = world::open(size, quality, &world::Files::default());
     let mut life = peopled(&mut stage);
     if name == "look" {
@@ -417,7 +472,7 @@ pub fn run(args: &[String]) {
     if name == "cost" {
         return cost(&mut life, stage.land().ground().expect("the land is loaded"));
     }
-    let mut set = Set { stage: &mut stage, life, size, dir: dir.clone(), seat: Seat::Outside };
+    let mut set = Set { stage: &mut stage, life, size, dir: dir.clone(), seat: Seat::Outside, others: Vec::new() };
     for s in SCENES.iter().filter(|s| name == "all" || s.contains(name.as_str())) {
         println!("{s}");
         scene(&mut set, s);

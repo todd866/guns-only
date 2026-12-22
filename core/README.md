@@ -7,6 +7,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | --- | --- |
 | `guns-core` | Deterministic maths, input types, and `Frame`: the one thing the presentation reads |
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
+| `guns-life` | What moves on the land and over it: traffic, birds, farms, animals, boats, and how they take a low jet |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
 | `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
@@ -75,6 +76,28 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `guns land all DIRECTORY` draws every named view; `guns land cost -` times them.
 - `guns world all DIRECTORY` draws the jet over the land. `guns world strip` keeps 48 frames of low
   flight, and `guns world steady` follows motion from frame to frame and reports what flickers.
+
+## What lives on the land
+
+`guns-life` says where everything is, and `guns-render/src/life` draws it. Its models are built from sums when the
+game starts, so they are nothing to download.
+
+- Where a thing is follows from a seed and the time of the flight alone. How it takes fright follows from the path
+  the jet flew: call `Life::step` for every tick. Two flights along one path meet the same life.
+- `Life::picture` works out what a camera sees. It takes no new memory, and puffs of dust have a fixed limit.
+- Sound takes its time. Creatures and people act when it reaches them; birds also see a jet coming.
+- Nothing can be hit. There is no bird strike and there is not to be one: flocks scatter well clear, and a test
+  flies through them to make sure. `Life::keep_birds_from` keeps them off runways, approaches and the paths of
+  heavy aircraft.
+- Traffic drives the lanes between old fields, or with `Life::use_roads` the real roads and railway of a map.
+- `Life::add_homes` gives some houses smoke, washing and somebody in the yard.
+- A mission calls `Life::ask` for things at places, keeps the number it gets, and finds what happened to them in
+  `Life::happenings` after each step: animals startled, people who waved, filmed, or shook a fist.
+  `Life::dismiss` sends them home.
+- `Life::taxiing` gives jets on the ground, to be added to `Frame::others`.
+
+`guns life all DIRECTORY` draws every scene, `guns life cost -` times the processor, `guns life load DIRECTORY`
+times the graphics card with and without, and `guns time --life` does so in flight.
 
 ## How fast it is
 
