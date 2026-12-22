@@ -533,6 +533,7 @@ fn results(o: &mut Overlay, v: &View, display: (u32, u32)) {
     let [l, t, w, _] = mount(o, display, print_place(display, true, None));
     let r = &v.run.record;
     o.text(v.run.mission.title, [l, t - 62.0], Align::Left, 58.0, WHITE);
+    o.text(v.run.mission.light[0], [l + w, t - 62.0], Align::Right, 26.0, DOT);
     let (x, right) = (l + w + 70.0, o.width - SAFE);
     let (medal, ink) = MEDALS[r.medal.min(4)];
     // A disc for the medal: rings close enough to run together.

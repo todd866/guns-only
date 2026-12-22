@@ -736,14 +736,17 @@ fn pause(o: &mut Overlay, s: &Shown) {
 /// A list in the middle of the picture, with one line lit.
 fn lines(o: &mut Overlay, all: &[String], lit: usize) {
     let centre = o.width * 0.5;
-    let (top, row) = (320.0, 66.0);
+    // Long lists stand closer together, and as near the middle.
+    let row = ((HEIGHT - 200.0) / all.len().max(1) as f32).min(66.0);
+    let top = ((HEIGHT - row * all.len() as f32) * 0.5 + 10.0).min(320.0);
     backdrop(o, centre, top - 70.0, 640.0, row * all.len() as f32 + 90.0);
     for (i, words) in all.iter().enumerate() {
         let (y, lit) = (top + 30.0 + i as f32 * row, i == lit);
         if lit {
             o.line([centre - 280.0, y - 24.0], [centre - 280.0, y + 2.0], 5.0, GREEN);
         }
-        o.text(words, [centre - 250.0, y], Align::Left, 26.0, if lit { WHITE } else { QUIET });
+        let size = 26.0 * (530.0 / Overlay::text_width(words, 26.0).max(1.0)).min(1.0);
+        o.text(words, [centre - 250.0, y], Align::Left, size, if lit { WHITE } else { QUIET });
     }
 }
 
@@ -1176,7 +1179,7 @@ mod tests {
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
                                     elsewhere: (card.is_none() && view == View::Cockpit)
-                                        .then_some(Elsewhere { helicopter: helo.is_some(), map: if device == Device::Touch { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
+                                        .then_some(Elsewhere { helicopter: helo.is_some(), map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,
