@@ -51,12 +51,17 @@ impl Turning {
         })
     }
 
+    /// These are outside and can be seen from the seat too.
+    pub fn hangs(self) -> bool {
+        matches!(self, Turning::Cable | Turning::Hook | Turning::Rider)
+    }
+
     pub fn shown(self, r: &Rotors) -> bool {
         match self {
             Turning::Blade(_) => r.spin[0] < BLUR,
             Turning::Tail => r.spin[1] < 4.0 * BLUR,
             Turning::Cable | Turning::Hook => r.hook.is_some(),
-            Turning::Rider => r.hook.is_some() && r.rider,
+            Turning::Rider => r.rider.is_some(),
             _ => true,
         }
     }
@@ -89,10 +94,11 @@ impl Turning {
                 let side = down.cross(V3::FORWARD).unit_or(V3::RIGHT);
                 Affine { x: side, y: -line, z: side.cross(down).unit_or(V3::FORWARD), origin: BOOM }
             }
-            Turning::Hook | Turning::Rider => {
-                let up = (BOOM - hook(r)).unit_or(V3::UP);
-                let side = up.cross(V3::FORWARD).unit_or(V3::RIGHT);
-                Affine { x: side, y: up, z: side.cross(up), origin: hook(r) }
+            Turning::Hook => hung(hook(r), BOOM - hook(r)),
+            Turning::Rider => {
+                let at = place(r.rider);
+                // Until they are on the hook they stand or float upright.
+                hung(at, if r.hook.is_some() && (at - hook(r)).length() < 0.3 { BOOM - at } else { V3::UP })
             }
         }
     }
@@ -101,9 +107,19 @@ impl Turning {
 /// Where the cable leaves the boom, as in guns_flight::helo::winch.
 const BOOM: V3 = V3 { x: 1.75, y: 0.98, z: 0.55 };
 
-fn hook(r: &Rotors) -> V3 {
-    let [x, y, z] = r.hook.unwrap_or_default().map(f64::from);
+fn place(at: Option<[f32; 3]>) -> V3 {
+    let [x, y, z] = at.unwrap_or_default().map(f64::from);
     V3 { x, y, z }
+}
+fn hook(r: &Rotors) -> V3 {
+    place(r.hook)
+}
+
+/// Something that hangs from a place, with this way up.
+fn hung(at: V3, up: V3) -> Affine {
+    let up = up.unit_or(V3::UP);
+    let side = up.cross(V3::FORWARD).unit_or(V3::RIGHT);
+    Affine { x: side, y: up, z: side.cross(up), origin: at }
 }
 
 /// How far up a blade points, `round` from over the tail.

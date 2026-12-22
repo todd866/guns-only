@@ -307,7 +307,11 @@ impl HeloFlight {
             rolled: h.rolled as f32,
             doors: self.doors.map(|d| d as f32),
             hook: (!self.winch.stowed() || self.winch.load > 0.0).then(|| hook.to_f32()),
-            rider: self.winch.load > 40.0,
+            rider: self.pickup.filter(|p| matches!(p.stage, Stage::Going | Stage::Working)).map(|p| {
+                // In the water they float to the shoulders, a metre and a bit below where the strop will pull.
+                let strop = if p.stage == Stage::Working { p.at } else { p.at + V3::UP * 1.0 };
+                h.att.unrotate(strop - h.pos).to_f32()
+            }),
             wash: (r.inflow * near) as f32,
         }
     }

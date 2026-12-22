@@ -78,9 +78,10 @@ pub struct Rotors {
     pub rolled: f32,
     /// Left and right cabin doors, 0 shut .. 1 slid back.
     pub doors: [f32; 2],
-    /// The winch's hook when it is out, body axes, and whether someone hangs from it.
+    /// The winch's hook when it is out, body axes.
     pub hook: Option<[f32; 3]>,
-    pub rider: bool,
+    /// Someone to be winched up: where the strop round them is, body axes, on the hook or not yet.
+    pub rider: Option<[f32; 3]>,
     /// Speed of the air under the rotor, m/s, for what it does to grass and water.
     pub wash: f32,
 }

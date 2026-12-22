@@ -39,11 +39,19 @@ const WAVES = array<vec3f, 9>(
   vec3f(520.0, 361.0, 0.060), vec3f(902.0, -240.0, 0.055), vec3f(707.0, 1220.0, 0.055), vec3f(2203.0, 610.0, 0.060),
 );
 
+// A number for each square of a grid, 0..1. Whole-number arithmetic: far out, sines lose their digits.
+fn cell(c: vec2i) -> f32 {
+  var h = u32(c.x) * 0x9E3779B1u ^ u32(c.y) * 0x85EBCA77u;
+  h = (h ^ (h >> 15u)) * 0xC2B2AE3Du;
+  return f32((h ^ (h >> 13u)) & 0xFFFFu) / 65535.0;
+}
+
 fn speckle(p: vec2f) -> f32 {
   let i = floor(p);
   let f = p - i;
   let u = f * f * (3.0 - 2.0 * f);
-  let h = fract(sin(vec4f(dot(i, vec2f(127.1, 311.7)), dot(i + vec2f(1.0, 0.0), vec2f(127.1, 311.7)), dot(i + vec2f(0.0, 1.0), vec2f(127.1, 311.7)), dot(i + vec2f(1.0, 1.0), vec2f(127.1, 311.7)))) * 43758.547);
+  let c = vec2i(i);
+  let h = vec4f(cell(c), cell(c + vec2i(1, 0)), cell(c + vec2i(0, 1)), cell(c + vec2i(1, 1)));
   return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y);
 }
 
@@ -108,7 +116,7 @@ fn lace(p: vec2f) -> f32 {
     let ring = sin(r * 2.6 - t * 17.0 + ragged * 5.0) + 0.6 * sin(r * 4.9 - t * 26.0 - ragged * 3.0);
     slope = slope * (1.0 - 0.5 * belt) + round * ring * 0.15 * belt * smoothstep(0.7, 0.15, wide);
     hidden += 0.010 * belt;
-    let streaks = speckle(vec2f(atan2(out_.y, out_.x) * 26.0, r * 0.35 - t * 5.0));
+    let streaks = speckle(vec2f(atan2(out_.y, out_.x) * 14.0, r * 0.22 - t * 3.0));
     foam += belt * (0.10 + 0.75 * smoothstep(0.45, 0.95, streaks * (0.5 + 0.7 * lace(place * 1.3 - round * t * 3.0))));
   }
   // The ship's wake: churned water behind, and a line of foam along each side of it.

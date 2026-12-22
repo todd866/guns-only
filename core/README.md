@@ -8,7 +8,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-core` | Deterministic maths, input types, and `Frame`: the one thing the presentation reads |
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
-| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws |
+| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws. In `helo`, how the helicopter flies |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
 | `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
 | `guns-web` | The same for a browser page; the page itself is in `../apps/web`, and `build.sh` there makes it |
@@ -63,6 +63,17 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 
 `sun_light` holds the shadows of clouds and hills, not of jets or trees. Each lit solid pixel pays for
 6 texture reads: 3 in `sun_light` and 3 in `through_air`.
+
+## The helicopter
+
+- `guns_flight::helo` works the rotor out from its blades. `Helo` takes stick positions; `Hands` and `Spot` are the
+  help, and move the same sticks. `data.rs` names the sources and marks what is a surrogate.
+- `cargo test -p guns-flight --test helo -- --nocapture figures` prints it beside published figures.
+- `guns_app::craft::Craft` holds either aircraft. `guns_app::helo` has the sorties: a clearing, a ship, a winch.
+- `HeloAssets` loads its models. Over the sea, set `renderer.sea.level` to `Craft::sea()`; the land is then not drawn.
+- `guns helo all DIRECTORY` draws it, `guns helo clearing DIRECTORY` flies a sortie and keeps pictures, and
+  `guns helo time` times them.
+- The ship's blocks are written twice: `helo/deck.rs` to stand on, and the model's `build.py` to look at.
 
 ## The land
 

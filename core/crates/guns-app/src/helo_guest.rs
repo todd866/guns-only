@@ -45,7 +45,7 @@ impl Guest {
         let up = ground + STANDS + high - h.pos.y;
         let working = flight.stage() == Stage::Working;
         let (pitch, roll) = if self.near || working { (0.0, 0.0) } else { (-push(ahead, if ahead > 0.0 { hands::EASY_AHEAD } else { 8.0 }), push(right, 11.0)) };
-        let climb = if !winching && (self.near || working) { -1.0 } else if up.abs() < 0.8 { 0.0 } else { (up * 0.12).clamp(-1.0, 1.0) };
+        let climb = if winching && working { 0.0 } else if !winching && (self.near || working) { -1.0 } else if up.abs() < 0.8 { 0.0 } else { (up * 0.12).clamp(-1.0, 1.0) };
         let run = if working { -1.0 } else if winching && away < 4.0 && h.vel.length() < 2.5 { 1.0 } else { 0.0 };
         Ask::Sticks(helo::Ask { pitch, roll, yaw: turn.clamp(-1.0, 1.0), climb, ..Default::default() }, run)
     }

@@ -82,7 +82,7 @@ impl Role {
             Role::Crew => show.crew,
             Role::Tub => show.tub,
             Role::Gear | Role::FoldedGear => s.gear > 0.0,
-            Role::Rotor(part) => show.body && part.shown(&s.rotors),
+            Role::Rotor(part) => (show.body || part.hangs()) && part.shown(&s.rotors),
             _ => show.body,
         }
     }

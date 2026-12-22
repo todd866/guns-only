@@ -90,7 +90,9 @@ pub fn overlay(flight: &HeloFlight, frame: &guns_core::Frame, camera: &Camera, l
     };
     let goal = flight.goal(land);
     let done = flight.stage() == Stage::Done;
-    if let Some(goal) = goal.filter(|_| !done) {
+    // Once someone is on the hook there is nowhere to go, only to stay.
+    let hoisting = flight.pickup.is_some_and(|p| p.stage == Stage::Working);
+    if let Some(goal) = goal.filter(|_| !done && !hoisting) {
         let away = (goal - aircraft.pos).length();
         let ink = if flight.stage() == Stage::Working { GO } else { AMBER };
         if away < 220.0 {
