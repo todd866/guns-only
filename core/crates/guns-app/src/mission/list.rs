@@ -2,6 +2,7 @@
 //! aircraft belong to the mission and never to the code that flies it.
 
 use crate::when::{SEPTEMBER_4, AUGUST_14, Conditions, When, weather_over, Sky};
+use crate::mission::figure::{Figure, Item, Standard};
 use crate::wing::join;
 use guns_core::JetKind;
 use guns_core::units::FT;
@@ -179,6 +180,8 @@ pub enum Task {
     Low(LowRoute),
     Flypast(Show),
     Lead(Hold),
+    /// Something flown for an instructor, who marks it.
+    Ride(Figure),
 }
 
 impl Task {
@@ -514,8 +517,28 @@ fn everybody_at_the_fair() -> Vec<Lively> {
     ]
 }
 
+/// Four G to the top and eased over it, as the public manuals for training jets have it; the speeds are those of
+/// the aircraft that flies it. How far off is good, and how far is fair, are ours. See docs/game/facts.md.
+const LOOP: Figure = Figure {
+    name: "THE LOOP",
+    word: "loop",
+    knots: 400.0,
+    g: 4.0,
+    corner: 290.0,
+    slowest: 120.0,
+    standards: &[
+        Standard { item: Item::Entry, within: [5.0, 15.0, 35.0] },
+        Standard { item: Item::Pull, within: [0.25, 0.7, 1.5] },
+        Standard { item: Item::Wings, within: [2.0, 7.0, 20.0] },
+        Standard { item: Item::Top, within: [10.0, 30.0, 60.0] },
+        Standard { item: Item::Speed, within: [20.0, 50.0, 110.0] },
+        Standard { item: Item::Height, within: [30.0, 100.0, 300.0] },
+        Standard { item: Item::Heading, within: [2.0, 7.0, 18.0] },
+    ],
+};
+
 /// In the order they are offered.
-pub static MISSIONS: [Mission; 8] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
+pub static MISSIONS: [Mission; 9] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     id: "push",
     title: "THE PUSH",
     craft: Craft::Raptor,
@@ -656,6 +679,21 @@ pub static MISSIONS: [Mission; 8] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     company: &FAIR,
     after: &[],
     life: everybody_at_the_fair,
+}, Mission {
+    id: "loop",
+    title: "THE LOOP",
+    craft: Craft::Raptor,
+    map: &maps::CANYON,
+    when: None,
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
+    start: Start { at: [-27_500.0, 12_500.0], height: 4_600.0, heading: 70.0, knots: 350.0, damp: 0.0 },
+    task: Task::Ride(LOOP),
+    medals: [[40.0, 60.0, 78.0, 95.0]; 2],
+    company: &[],
+    after: &[],
+    life: nobody,
 }];
 
 pub fn find(id: &str) -> Option<&'static Mission> {

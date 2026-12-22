@@ -10,6 +10,7 @@ use crate::mission::lead::Lead;
 use crate::mission::low::Low;
 use crate::mission::photographs::Photographs;
 use crate::mission::push::Push;
+use crate::mission::ride::Ride;
 use crate::mission::speech::Speech;
 use crate::mission::words::Line;
 use guns_core::{Frame, JetFrame, V3};
@@ -119,6 +120,7 @@ enum Rules {
     Low(Box<Low>),
     Flypast(Box<Flypast>),
     Lead(Box<Lead>),
+    Ride(Box<Ride>),
 }
 
 pub struct Run {
@@ -146,6 +148,7 @@ impl Run {
             Task::Low(route) => Rules::Low(Box::new(Low::new(route, land))),
             Task::Flypast(show) => Rules::Flypast(Box::new(Flypast::new(show, land))),
             Task::Lead(hold) => Rules::Lead(Box::new(Lead::new(hold, land))),
+            Task::Ride(figure) => Rules::Ride(Box::new(Ride::new(figure, mission.start))),
         };
         let base = Base {
             mission,
@@ -181,6 +184,9 @@ impl Run {
     pub fn lead(&self) -> Option<&Lead> {
         if let Rules::Lead(l) = &self.rules { Some(l) } else { None }
     }
+    pub fn ride(&self) -> Option<&Ride> {
+        if let Rules::Ride(r) = &self.rules { Some(r) } else { None }
+    }
     pub fn low(&self) -> Option<&Low> {
         if let Rules::Low(l) = &self.rules { Some(l) } else { None }
     }
@@ -197,6 +203,7 @@ impl Run {
             Rules::Low(l) => l.begin(&mut self.base, flight),
             Rules::Flypast(f) => f.begin(&mut self.base, flight),
             Rules::Lead(l) => l.begin(&mut self.base, flight),
+            Rules::Ride(r) => r.begin(&mut self.base, flight),
         }
     }
 
@@ -208,6 +215,7 @@ impl Run {
             Rules::Low(l) => l.photographs.stand(land),
             Rules::Flypast(f) => f.stand(land),
             Rules::Lead(l) => l.stand(land),
+            Rules::Ride(_) => {}
         }
     }
 
@@ -270,6 +278,7 @@ impl Run {
             Rules::Low(l) => l.step(&mut self.base, frame, land),
             Rules::Flypast(f) => f.step(&mut self.base, flight, frame),
             Rules::Lead(l) => l.step(&mut self.base, flight, frame),
+            Rules::Ride(r) => r.step(&mut self.base, flight, frame),
         }
     }
 
@@ -286,6 +295,7 @@ impl Run {
             Rules::Low(l) => l.pass_time(&mut self.base, dt, frame, career),
             Rules::Flypast(f) => f.pass_time(&mut self.base, frame, career),
             Rules::Lead(l) => l.pass_time(&mut self.base, frame, career),
+            Rules::Ride(r) => r.pass_time(&mut self.base, frame, career),
         }
     }
 
@@ -296,12 +306,13 @@ impl Run {
             Rules::Push(p) => p.hands(intent, helped, flight, dt),
             Rules::Flypast(f) => f.hands(intent, helped, flight, self.base.mission.start.height, dt),
             Rules::Lead(l) => l.hands(intent, helped, flight, self.base.mission.start.height, dt),
+            Rules::Ride(r) => r.hands(intent, helped, flight),
         }
     }
 
     /// The flight goes on behind the results.
     pub fn is_live(&self) -> bool {
-        matches!(self.rules, Rules::Push(_) | Rules::Flypast(_) | Rules::Lead(_))
+        matches!(self.rules, Rules::Push(_) | Rules::Flypast(_) | Rules::Lead(_) | Rules::Ride(_))
     }
     /// The player has nothing to do for a moment but look.
     pub fn is_watching(&self) -> bool {

@@ -3,7 +3,8 @@
 
 use crate::app::App;
 use crate::menu::Page;
-use crate::mission::{Flypast, Lead, Low, Push, Stage};
+use crate::mission::ride::{Part, Ride};
+use crate::mission::{Flypast, Lead, Low, Push, Stage, figure};
 use guns_core::math::wrap_pi;
 use guns_core::units::{deg, to_deg};
 use guns_core::{Device, DeviceInput, JetFrame, V3, button, key, v3};
@@ -78,11 +79,13 @@ pub struct Player {
     pub height: Option<f64>,
     /// Has fallen for the biggest flag at the fair.
     pub other_tent: bool,
+    /// Flies a manoeuvre with this one thing wrong: `slow`, `weak`, `hard`, `leaning` or `stops`.
+    pub wrong: &'static str,
 }
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "" }
     }
 
     /// What this player's hands do for the next picture.
@@ -108,6 +111,9 @@ impl Player {
         }
         if let Some(lead) = run.lead() {
             return self.go_round(lead, jet, app.ring(), out, dt);
+        }
+        if let Some(ride) = run.ride() {
+            return self.go_over(ride, run.mission.start.heading, jet, out, dt);
         }
         if let Some(low) = run.low() {
             return self.follow_down(low, jet, app.ring(), out, dt);
@@ -229,6 +235,53 @@ impl Player {
         let aside = to_deg(wrap_pi(wanted - jet.vel.heading()));
         let right = if gentle { (aside / 30.0).clamp(-0.75, 0.75) } else if (self.time % 12.0) < 2.5 { 1.0 } else { -1.0 };
         self.work(&mut out, jet, [right, 0.0], [aside.clamp(-20.0, 20.0), 0.0], false, ring, dt);
+        out
+    }
+
+    /// For an instructor: speed, then the pull, and the wings kept where they were.
+    fn go_over(&mut self, ride: &Ride, heading: f64, jet: &JetFrame, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let (h, f) = (self.skill.habits(), &ride.figure);
+        let knots = jet.cas / guns_core::units::KT;
+        let enough = f.knots - if self.wrong == "slow" { 45.0 } else { 3.0 };
+        self.asked = if ride.part == Part::In || ride.part == Part::Before && knots > enough { self.asked + dt } else { 0.0 };
+        if ride.part == Part::Hers {
+            self.thumb = [0.0; 2];
+            return out;
+        }
+        let (mut roll, mut pitch, mut wanted) = (0.0, 0.0, 1.0);
+        if self.asked > h.late {
+            let right = figure::pull(f, knots, jet.vel, ride.flown.turned, jet.pos.y - ride.height());
+            let up = ride.flown.turned < 1.6;
+            let g = match self.wrong {
+                "weak" if up => 2.3,
+                "hard" if up => 5.8,
+                "stops" if ride.flown.turned > 1.2 => 0.0,
+                _ => right * if self.skill == Skill::First { 0.85 } else { 1.0 },
+            };
+            // He feels for it, and never quite has it.
+            let g = g + 0.25 * h.late * guns_core::math::sin(self.time * 2.1);
+            // More until it is enough: nobody knows where the stick is, only what it does.
+            self.thumb[1] = (self.thumb[1] + (g - jet.g).clamp(-2.0, 2.0) * 0.35 * dt * if g < 1.0 { 3.0 } else { 1.0 }).clamp(0.0, 0.6);
+            pitch = ((g - 1.0) / (1.5 * f.g - 1.0) * 0.8 + self.thumb[1]).clamp(0.0, 1.0);
+            wanted = g;
+            let off = figure::out_of_plane(jet.vel, jet.att.up(), deg(heading));
+            roll = if self.wrong == "leaning" { if (0.15..0.175).contains(&ride.flown.turned) { 0.35 } else { 0.0 } } else if to_deg(off).abs() > h.sloppy { off.clamp(-0.4, 0.4) } else { 0.0 };
+        }
+        match self.device {
+            Device::Remote => (out.touching, out.touch) = (1, [roll as f32, -pitch as f32]),
+            // A key comes back over most of a second and is let go when there is too much of it.
+            Device::Keyboard | Device::None => {
+                if wanted > 1.1 && jet.g < wanted + 0.4 {
+                    out.keys |= key::DOWN;
+                }
+                if roll.abs() > 0.05 && self.time % 0.4 < roll.abs() {
+                    out.keys |= if roll > 0.0 { key::RIGHT } else { key::LEFT };
+                }
+            }
+            _ => (out.left, out.touching) = ([roll as f32, -pitch as f32], 1),
+        }
+        let power = if jet.throttle < 0.98 { 1.0 } else { 0.0 };
+        self.throttle(&mut out, power);
         out
     }
 

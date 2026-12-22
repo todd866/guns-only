@@ -51,6 +51,12 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - In an exercise it takes off before the fighters, checks them into the holding area, and hands them back to go home. Reported by a photography magazine that interviewed two of its pilots in 2015. (link wanted)
 - After it leaves, its ground crew line up and walk the empty parking space, looking for dropped things ([DVIDS](https://www.dvidshub.net/news/61360/crew-chiefs-specialists-keep-aging-awacs-air)).
 
+## Flight school
+
+- A loop: straight in at the right speed with the wings level, a smooth pull, and the pull kept on. As the speed goes the pull is eased to what the wing can give, over the top level and inverted, and on the way down it builds again, to come out at the height and on the heading it began. The Navy's T-45 begins at 380 knots with 4 G and is over the top at about 150 ([P-1235](https://navyflightmanuals.tpub.com/P-1235/Loop-P-12350117-117.htm)); the Air Force's T-38 at 500 knots with 4.5 to 5 G, from Air Force Manual 11-251, volume 1, 5.39. Ours is flown in the F-22 for now at 400 knots and 4 G, which is no school's number. (judgement)
+- The usual fault is letting go of the pull in the climb, which leaves too little speed to get over ([P-1261](https://navyflightmanuals.tpub.com/P-1261/Loop-P-12610070-70.htm)).
+- Four grades for each thing flown: unable or unsatisfactory, fair, good, excellent. Good is within the standard but for brief and minor misses ([CNATRAINST 1542.140C](https://navyflightmanuals.tpub.com/1542.140C_wch1/Grading-Procedures-Aircraft-And-Training-Devices-1542-140C_Wch10034-34.htm)). How far off is good, fair or not, and how the bottom line is made from the rest, are ours. (invented)
+
 ## Helicopters
 
 - Lift only when both sides have been called: "Clear up left." "Clear up right." Anyone aboard may say "go around", and that ends it ([DVIDS](https://www.dvidshub.net/news/72379/clear-up-left-clear-up-right-corsair-door-gunners-crew-chiefs-take-off-rockies)).

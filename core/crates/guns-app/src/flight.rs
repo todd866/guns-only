@@ -720,7 +720,7 @@ const LEADER: JetId = JetId(2);
 
 /// Power is 0 idle, 1 dry, 2 full afterburner for everyone but the engine, which keeps the browser
 /// game's scale.
-fn lever(throttle: f64) -> f64 {
+pub(crate) fn lever(throttle: f64) -> f64 {
     if throttle <= 1.0 { throttle } else { 1.0 + (throttle - 1.0) * (f22::LEVER_MAX - 1.0) }
 }
 fn throttle(lever: f64) -> f64 {
