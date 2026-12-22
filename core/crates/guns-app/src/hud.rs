@@ -218,7 +218,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         },
         (Page::Title, None) => {
             title(&mut o, s);
-            controls(&mut o, words::controls(s.device, s.settings.help), centre, 560.0);
+            controls(&mut o, words::controls(s.device, s.settings.easy), centre, 560.0);
         }
         (Page::Paused, None) if let Some(d) = &s.learn.desk => {
             desk::draw(&mut o, d, s.settings, &s.learn.teacher.known, s.device);
@@ -858,11 +858,19 @@ pub mod words {
 
     /// What the controls do in whatever is being flown.
     pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
-        if s.helo.is_some() { in_helicopter(s.device) } else { controls(s.device, s.settings.help) }
+        if s.helo.is_some() { in_helicopter(s.device) } else { controls(s.device, s.settings.easy) }
     }
 
     pub fn controls(device: Device, help: bool) -> &'static [(&'static str, &'static str)] {
         match device {
+            Device::Touch if !help => &[
+                ("SLIDE ACROSS", "ROLL. LIFT, AND IT STOPS ROLLING"),
+                ("SLIDE DOWN", "PULL: THE NOSE COMES UP"),
+                ("SLIDE UP", "PUSH"),
+                ("+ / -", "POWER. IT STAYS"),
+                ("A SECOND THUMB", "LOOK ROUND"),
+                ("TAP", "PAUSE"),
+            ],
             Device::Pad if help => HELPED[0],
             Device::Remote if help => HELPED[1],
             Device::Keyboard | Device::None if help => HELPED[2],

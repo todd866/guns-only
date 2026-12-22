@@ -76,6 +76,7 @@ pub mod key {
     pub const L: u32 = 1 << 18;
     pub const ENTER: u32 = 1 << 19;
     pub const ESCAPE: u32 = 1 << 20;
+    pub const X: u32 = 1 << 21;
 }
 
 /// Raw hardware state, sampled once per display frame. Plain data, so it can cross a C or
@@ -125,6 +126,8 @@ pub struct Controls {
     pub override_limit: bool,
     /// The pilot's hand is off the power, so the jet may set it where it knows best: on final approach.
     pub power_free: bool,
+    /// The wheels are looked after, because there is nothing in the hand to work them with.
+    pub wheels_free: bool,
     /// Bank the score and go home.
     pub go_home: bool,
     /// Change the padlocked target this tick.

@@ -15,7 +15,7 @@ use crate::thumb::Thumb;
 use crate::settings::Settings;
 use guns_core::math::{approach, ramp, wrap_pi};
 use guns_core::units::{KT, deg};
-use guns_core::{button, Device, DeviceInput, Frame, JetFrame, V3};
+use guns_core::{button, Controls, Device, DeviceInput, Frame, JetFrame, V3};
 use guns_flight::{Handling, Jet};
 
 /// What the jet holds until the player asks for another.
@@ -29,6 +29,9 @@ const EASE: f64 = 8.0;
 /// A beginner's hardest pull, and the steepest it takes them.
 const FIRST_PULL: f64 = 0.35;
 const STEEP: f64 = 16.0;
+/// How much of the stick's rolling and pulling a beginner has.
+const FIRST_ROLL: f64 = 0.45;
+const FIRST_BACK: f64 = 0.45;
 /// How far round the jet looks for the ring: less is a gentler turn.
 const FIRST_ASIDE: f64 = 6.0;
 /// How long the way out of the first flight is written up.
@@ -50,6 +53,7 @@ pub struct School {
     rested: f64,
     level: Option<(f64, f64)>,
     ring: Option<V3>,
+    pushing: f64,
     present: bool,
     can_look: bool,
     time: f64,
@@ -73,6 +77,7 @@ impl School {
             rested: 0.0,
             level: None,
             ring: None,
+            pushing: 0.0,
             present: false,
             can_look: true,
             time: 0.0,
@@ -187,13 +192,13 @@ impl School {
     /// Whether helped hands suit the jet as it is. On the ground and with the wheels down it is flown by hand.
     pub fn suits(&self, settings: &Settings, device: Device, jet: &JetFrame) -> bool {
         // A thumb on glass has a way of its own, which is as easy: see hands.rs.
-        self.listens() || settings.help && device != Device::Touch && !jet.on_ground && jet.surfaces.gear == 0.0
+        self.listens() || settings.easy && device != Device::Touch && !jet.on_ground && jet.surfaces.gear == 0.0
     }
 
     /// Turn the controls into what the jet is asked for, with whatever help is due.
     /// `tapped` is a finger on what is being said.
     #[allow(clippy::too_many_arguments)]
-    pub fn fly(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, tapped: bool) -> (Intent, Vec<Order>) {
+    pub fn fly(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, tapped: bool, easy: bool) -> (Intent, Vec<Order>) {
         let jet = &frame.player;
         let device = Device::from_u32(raw.device);
         self.present |= device != Device::None;
@@ -201,7 +206,11 @@ impl School {
         if self.landing.is_some() {
             return self.fly_landing(hands, raw, input, frame, dt, tapped);
         }
-        let (flown, mut orders) = if device == Device::Touch {
+        let easy = easy || device == Device::Remote;
+        let (flown, mut orders) = if !easy {
+            self.pushing = Hands::pushes(input);
+            hands.fly(input, frame, dt)
+        } else if device == Device::Touch {
             hands.fly(raw, frame, dt)
         } else {
             let eased = hands.easy(input, jet, dt, self.speed);
@@ -248,6 +257,14 @@ impl School {
                 self.ring = None;
                 self.speed = t.speed;
                 self.thumb(t, jet, gentle)
+            }
+            Intent::Hands(c) => {
+                (self.lean, self.pull, self.power) = (c.roll, c.pitch, self.pushing);
+                self.free = c.roll == 0.0 && c.pitch == 0.0;
+                (self.ring, self.level) = (None, None);
+                // Somebody who is finding out what a stick does has one that does less, and does the same.
+                let (across, back) = if self.tuesday.as_ref().is_some_and(Tuesday::easy_going) { (FIRST_ROLL, FIRST_BACK) } else { (1.0, 1.0) };
+                Intent::Hands(Controls { roll: c.roll * across * gentle, pitch: c.pitch * back * gentle, ..c })
             }
             other => other,
         };
