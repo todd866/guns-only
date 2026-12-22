@@ -216,6 +216,13 @@ impl Wing {
             self.cross = Some(Cross { step: 1, from: place, waited: 0.0 });
         }
     }
+    /// One button for somebody who has only one: in to his wing by the usual steps, and then across.
+    pub fn closer_or_across(&mut self) {
+        match self.with {
+            Some((_, p)) if p.right.abs() > FINGERTIP.right + 1.0 => self.close_up(true),
+            _ => self.cross_under(),
+        }
+    }
     pub fn crossing(&self) -> u8 {
         self.cross.map_or(0, |c| c.step)
     }
@@ -250,7 +257,7 @@ impl Wing {
     fn look(&mut self, player: &Jet, me: &Spot) -> Option<EventKind> {
         self.walk_the_place();
         let Some((lead, (id, place))) = self.lead().map(Friend::spot).zip(self.with) else {
-            self.facts = WingFrame::default();
+            self.facts = WingFrame { avoiding: self.facts.avoiding, ..Default::default() };
             return None;
         };
         let since = self.friend(id).and_then(|f| f.since);
@@ -285,8 +292,8 @@ impl Wing {
             WingPhase::Apart
         };
         let settled = if phase == WingPhase::Settled { was.settled + DT } else { 0.0 };
-        self.facts = WingFrame { lead: Some(id), place: there, off, distance, closing, phase, settled, arriving, since, cue: assist::cue(me, &lead, &place), broke, crossing: self.crossing(), ..self.facts };
-        if broke.is_some_and(|t| t < 1.5 * DT) {
+        self.facts = WingFrame { lead: Some(id), place: there, off, distance, closing, phase, settled, arriving, since, cue: assist::cue(me, &lead, &place), overtake: join::overtake(-off.z), broke, crossing: self.crossing(), ..self.facts };
+        if broke == Some(0.0) {
             return Some(EventKind::BrokeAway);
         }
         if phase == was.phase {
@@ -302,8 +309,8 @@ impl Wing {
     }
 
     /// What [`crate::flight`] knows and nobody else: whether the jet is keeping clear by itself, and how much help is left.
-    pub fn note(&mut self, avoiding: bool, help: f64) {
-        (self.facts.avoiding, self.facts.help) = (avoiding, help as f32);
+    pub fn note(&mut self, avoiding: bool, help: f64, power: f64) {
+        (self.facts.avoiding, self.facts.help, self.facts.power) = (avoiding, help as f32, power);
     }
 
     pub fn facts(&self) -> WingFrame {

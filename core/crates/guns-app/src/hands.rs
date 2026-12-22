@@ -31,6 +31,8 @@ pub enum Order {
     /// Nearer to the leader, and further from him.
     Closer,
     Looser,
+    /// Under the leader to his other side.
+    CrossUnder,
 }
 
 /// Where the player is looking, from straight ahead: right and up, radians.
@@ -316,6 +318,7 @@ impl Hands {
             (button::MENU, Order::Pause),
             (button::A, Order::Again),
             (button::R3, Order::ChangeView),
+            (button::UP, Order::CrossUnder),
             (button::DOWN, Order::Gear),
             (button::LEFT, Order::ChangeHandling),
             (button::RIGHT, Order::Timing),
@@ -354,6 +357,7 @@ impl Hands {
             (key::T, Order::ChangeHandling),
             (key::P, Order::Timing),
             (key::H, Order::Card),
+            (key::X, Order::CrossUnder),
         ];
         (Intent::Hands(intent), pressed(input.keys_pressed, &orders))
     }

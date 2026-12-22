@@ -25,6 +25,8 @@ pub struct Spot {
     pub vel: V3,
     pub acc: V3,
     pub bank: f64,
+    /// How fast he is rolling, right positive, radians a second.
+    pub rolling: f64,
     pub att: Quat,
     /// Calibrated airspeed, or near enough.
     pub cas: f64,
@@ -42,6 +44,7 @@ impl Spot {
             vel: jet.vel,
             acc: lift * (G0 * jet.lift_g) - up * (G0 * V3::UP.dot(up)),
             bank,
+            rolling: jet.rates.x,
             att: jet.att,
             cas: jet.cas(),
         }
@@ -181,6 +184,9 @@ pub struct Friend {
     pub fallen: bool,
 }
 
+/// How fast a leader rolls with somebody on his wing: thirty degrees of bank by the time he has turned thirty, as the
+/// Navy teaches it (T-34C formation, CNATRA), is about this at 300 knots.
+const SMOOTH: f64 = 0.078;
 /// How long a leader takes to believe that the one beside him is not going to stop, seconds; how far ahead he
 /// sees it coming; and how long he goes on breaking away.
 const BELIEVES: f64 = 0.7;
@@ -351,7 +357,7 @@ impl Friend {
                     _ => 0.0,
                 };
                 let wanted = if self.broke.is_some_and(|t| t < BREAKS) { self.lean } else { wanted };
-                self.lean = approach(self.lean, wanted, if matches!(order, Order::Find { .. }) { deg(30.0) } else { deg(9.0) } * DT);
+                self.lean = approach(self.lean, wanted, if matches!(order, Order::Find { .. }) { deg(30.0) } else { SMOOTH } * DT);
                 if self.look == 0 {
                     (self.floor, self.look) = (floor_ahead(&him, CLEAR, land), 30);
                 }

@@ -19,7 +19,7 @@ const SECONDS: f64 = 3.2;
 const STEP: f64 = 0.1;
 /// Room it means to leave, metres: a little, and more for every metre a second they are closing.
 const LEAST: f64 = 0.6;
-const PER_SPEED: f64 = 0.12;
+const PER_SPEED: f64 = 0.20;
 /// How the jet answers, seconds: nothing, and then most of the way in one of these.
 const DELAY: f64 = 0.15;
 const LAG: f64 = 0.35;
@@ -28,6 +28,8 @@ const ONSET: f64 = 16.0;
 /// It gives the jet back when they are this far apart and not closing, metres, or after so many seconds.
 const APART: f64 = 25.0;
 const LONGEST: f64 = 6.0;
+/// It thinks of levelling off after this long, seconds.
+const EASES: f64 = 1.0;
 /// Further apart than this there is no need to look, metres.
 const NEAR: f64 = 700.0;
 
@@ -58,6 +60,8 @@ pub struct Avoid {
     /// Ticks until it looks again.
     rest: u32,
     way: (f64, f64),
+    /// The worst is over: it is enough to level off.
+    easing: bool,
 }
 
 impl Avoid {
@@ -68,10 +72,29 @@ impl Avoid {
             *t += DT;
             let clear = others.iter().all(|o| {
                 let to = o.pos - me.pos;
-                to.length() > APART + 20.0 || to.length() > APART && (o.vel - me.vel).dot(to) >= 0.0
+                to.length() > APART && (o.vel - me.vel).dot(to) >= 0.0
             });
             if clear || *t > LONGEST {
                 self.flying = None;
+                return;
+            }
+            let t = &*t;
+            // He may be getting out of the way as well, and the same way. Look again.
+            self.rest = (self.rest + 1) % EVERY;
+            if self.rest == 0
+                && let Some(him) = others.iter().filter(|o| might_meet(&me, o)).min_by(|a, b| (a.pos - me.pos).length().total_cmp(&(b.pos - me.pos).length()))
+            {
+                let spare = LEAST + PER_SPEED * (him.vel - me.vel).length();
+                self.easing = *t > EASES && leaves(jet, him, self.eased()) > spare;
+                let now = leaves(jet, him, self.way);
+                if !self.easing && now < LEAST {
+                    let ways = ways_out(&me, him, jet);
+                    let room = ways.map(|w| leaves(jet, him, w));
+                    let best = (0..ways.len()).max_by(|a, b| room[*a].total_cmp(&room[*b])).unwrap_or(0);
+                    if room[best] > now + 2.0 {
+                        self.way = ways[best];
+                    }
+                }
             }
             return;
         }
@@ -87,9 +110,8 @@ impl Avoid {
             let closing = -(him.vel - me.vel).dot(to.unit_or(V3::UP));
             // Nobody who is where he belongs is in the way: being near is not the trouble, coming nearer is.
             let now = touch::room((me.pos, me.att), (him.pos, him.att));
-            let enough = (LEAST + PER_SPEED * closing.max(0.0)).min(0.7 * now.max(0.0));
-            let away = if me.att.unrotate(to).x > 0.0 { -1.0 } else { 1.0 };
-            let ways = WAYS.map(|w| (away * if w.across { -1.0 } else { 1.0 } * deg(w.bank), w.g.min(jet.pull_available())));
+            let enough = LEAST.min(0.7 * now.max(0.0)) + PER_SPEED * (closing - 1.0).max(0.0);
+            let ways = ways_out(&me, him, jet);
             // Nearly always the first will do, and then there is nothing to choose.
             if leaves(jet, him, ways[0]) >= enough {
                 continue;
@@ -98,19 +120,27 @@ impl Avoid {
             let best = room.iter().copied().fold(f64::MIN, f64::max);
             if best < enough {
                 let good = room.iter().position(|r| *r > best - 0.5).unwrap_or(0);
-                (self.flying, self.way) = (Some(0.0), ways[good]);
+                (self.flying, self.way, self.easing) = (Some(0.0), ways[good], false);
                 return;
             }
         }
     }
 
+    /// First out, and then level again, not on down.
+    fn eased(&self) -> (f64, f64) {
+        (self.way.0.clamp(-deg(30.0), deg(30.0)), 1.3)
+    }
+
     pub fn stick(&self, jet: &Jet) -> Stick {
-        let (bank, g) = self.way;
-        // First out, and then level again, not on down.
-        let bank = if self.flying.is_some_and(|t| t > 1.6) { bank.clamp(-deg(35.0), deg(35.0)) } else { bank };
-        let g = if self.flying.is_some_and(|t| t > 1.6) { g.clamp(0.8, 2.0) } else { g };
+        let (bank, g) = if self.easing { self.eased() } else { self.way };
         Stick { roll: roll_to(jet, bank), g: Some(g), power: Power::Speed(jet.cas() - 5.0), ..Default::default() }
     }
+}
+
+/// Every way out, as a bank and a pull.
+fn ways_out(me: &Spot, him: &Spot, jet: &Jet) -> [(f64, f64); 5] {
+    let away = if (him.pos - me.pos).dot(me.axes()[0]) > 0.0 { -1.0 } else { 1.0 };
+    WAYS.map(|w| (away * if w.across { -1.0 } else { 1.0 } * deg(w.bank), w.g.min(jet.pull_available())))
 }
 
 /// Whether they could be near each other within the time it looks, if nobody did more than he is doing now or

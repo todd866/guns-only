@@ -4,7 +4,7 @@
 use super::join::too_fast;
 use crate::camera::View;
 use crate::hud::{AMBER, GREEN, Shown, diamond, shows_at};
-use guns_core::Device;
+use guns_core::{Device, V3};
 use guns_core::frame::WingPhase;
 use guns_core::math::{TAU, remainder, sin};
 use guns_core::units::{NM, to_deg, to_ft, to_kt};
@@ -36,7 +36,9 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
     let speed = if knots.abs() < 2.0 {
         "HOLDING".to_string()
     } else if knots > 0.0 {
-        format!("CLOSING {knots:.0}")
+        // What it should be, for as long as that is something to aim at.
+        let should = to_kt(w.overtake).round();
+        if w.phase == WingPhase::Closing && should >= 5.0 { format!("CLOSING {knots:.0}, BEST {should:.0}") } else { format!("CLOSING {knots:.0}") }
     } else {
         format!("OPENING {:.0}", -knots)
     };
@@ -89,6 +91,16 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
         let away = (w.place - s.camera.eye).length().max(8.0);
         diamond(o, at, (1_600.0 / away).clamp(9.0, 46.0) as f32);
     }
+    // Where to put the flight-path marker, fading with the rest of the help.
+    let strong = if w.phase == WingPhase::Settled { w.help } else { w.help.max(0.35) };
+    if s.settings.help
+        && strong > 0.05
+        && w.distance < 6_000.0
+        && w.cue != V3::ZERO
+        && let Some(at) = shows_at(s, wide, me.pos + w.cue * 2_000.0).filter(|p| p[0] > 60.0 && p[0] < wide - 60.0 && p[1] > 60.0 && p[1] < HEIGHT - 60.0)
+    {
+        o.ring(at, 9.0, 2.0, [GREEN[0], GREEN[1], GREEN[2], GREEN[3] * strong]);
+    }
 }
 
 /// What to do next.
@@ -97,12 +109,30 @@ pub fn advice(s: &Shown) -> Option<(String, Ink)> {
     w.lead?;
     let say = |words: &str| Some((words.to_string(), GREEN));
     let warn = |words: &str| Some((words.to_string(), AMBER));
+    if w.avoiding {
+        return warn("TOO CLOSE: THE JET IS TURNING AWAY");
+    }
+    if w.broke.is_some_and(|t| t < 6.0) {
+        return warn("HE BROKE AWAY FROM YOU. JOIN AGAIN");
+    }
+    match w.crossing {
+        1 => return say("DOWN AND BACK, UNDER HIS TAIL"),
+        2 => return say("ACROSS, AT A WALK"),
+        3 => return say("UP INTO PLACE"),
+        _ => {}
+    }
+    let turning = s.frame.jet(w.lead?).is_some_and(|him| him.att.heading_pitch_bank().2.abs() > 0.25);
     match w.phase {
         WingPhase::Apart => say("TURN TOWARD HIM"),
         WingPhase::Closing if too_fast(w.distance, w.closing) => warn("SLOW DOWN: CLOSING TOO FAST"),
-        WingPhase::Closing if w.distance > 500.0 => say("KEEP HIM IN THE MIDDLE AND CATCH UP SLOWLY"),
+        WingPhase::Closing if w.power > 0.12 => say("MORE POWER"),
+        WingPhase::Closing if w.power < -0.12 => say("LESS POWER"),
+        WingPhase::Closing if w.distance > 500.0 && turning => say("CUT THE CORNER: FLY TO THE CIRCLE, INSIDE HIS TURN"),
+        WingPhase::Closing if w.distance > 500.0 => say("FLY TO THE CIRCLE. CATCH UP SLOWLY"),
+        WingPhase::Closing if w.distance < 90.0 => say("HIS WING TIP JUST UNDER HIS CANOPY"),
         WingPhase::Closing => say("EASE INTO THE DIAMOND"),
-        WingPhase::Overshot => warn("GONE PAST HIM: SLOW DOWN, STAY OUTSIDE"),
+        WingPhase::Overshot if turning => warn("TOO FAST: GO LOW, LEVEL THE WINGS, POWER BACK, PASS BEHIND HIM"),
+        WingPhase::Overshot => warn("GONE PAST HIM: GO LOW, POWER BACK, STAY OUT TO THE SIDE"),
         WingPhase::Lost => warn("LOST HIM"),
         WingPhase::Settled if w.settled < 5.0 => say("THAT IS IT. HOLD IT THERE"),
         WingPhase::Settled if s.device == Device::Remote && w.distance > 40.0 && w.settled < 20.0 => {

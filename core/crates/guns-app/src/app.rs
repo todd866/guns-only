@@ -535,7 +535,8 @@ impl App {
                         Some(run) => run.hands(intent, helped, &self.flight, guns_core::DT),
                         None => intent,
                     };
-                    self.flight.step(&intent, self.land.as_ref());
+                    self.flight.wing.help = if self.settings.help { wing::Help::All } else { wing::Help::None };
+                self.flight.step(&intent, self.land.as_ref());
                     self.school.step(&self.flight.jet, self.land.as_ref());
                     let mut next = self.flight.frame(self.land.as_ref());
                     self.school.join(&mut next, self.land.as_ref());
@@ -1339,6 +1340,8 @@ impl App {
             }
             Order::Press => self.flight.press(),
             Order::Closer | Order::Looser => self.flight.wing.close_up(order == Order::Closer),
+            // The first press brings him in close, where there is something to go under.
+            Order::CrossUnder => self.flight.wing.closer_or_across(),
             Order::Card => self.turn_card(Card::Controls),
             Order::Timing => {
                 self.settings.timing = !self.settings.timing;

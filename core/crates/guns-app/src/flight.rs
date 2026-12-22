@@ -157,6 +157,9 @@ impl Flight {
         let orders = vec![easy];
         flight.wing = Wing::of(vec![Friend::new(LEADER, Body::Flight(Box::new(him)), orders)]);
         flight.wing.join(LEADER, join::FOLLOW);
+        // The lever is where it holds the speed he begins at, so that somebody who leaves it alone stays about.
+        let lever = flight.jet.lever_for(Power::Speed(320.0 * KT), 1.0).clamp(0.0, 1.0);
+        (flight.command.lever, flight.jet.spool) = (lever, lever);
         flight
     }
 
@@ -266,7 +269,7 @@ impl Flight {
         if let Some(place) = &place {
             self.assist.practise(settled, place);
         }
-        self.wing.note(self.avoid.flying.is_some(), self.assist.left());
+        self.wing.note(self.avoid.flying.is_some(), self.assist.left(), self.assist.wants);
         match self.wing.step(&self.jet, flies, ground, land) {
             Some(EventKind::Collided) => self.collide(),
             Some(kind) => self.tell(kind),
@@ -536,6 +539,12 @@ impl Flight {
         let mut out = stick;
         if free && (self.wing.help == Help::All || self.wing.help == Help::Brake && passing) {
             out.power = self.assist.power(&self.jet, &lead, &place);
+            self.assist.wants = 0.0;
+        } else if let Power::Lever(lever) = stick.power {
+            // His own lever stays his. Help moves it a little way, never into the burners, and the display says the rest.
+            let helps = self.wing.help == Help::All && lever <= 1.0;
+            let to = self.assist.nudge(&self.jet, &lead, &place, lever, helps);
+            out.power = Power::Lever(if helps { to.min(1.0) } else { lever });
         }
         if self.wing.help == Help::All {
             out = self.assist.steady(&self.jet, &lead, &place, hand, out);

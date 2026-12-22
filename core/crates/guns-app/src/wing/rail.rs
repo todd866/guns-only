@@ -34,7 +34,7 @@ impl Rail {
     }
 
     pub fn spot(&self) -> Spot {
-        Spot { pos: self.pos, vel: self.vel, acc: self.acc, bank: self.bank, att: self.pose().2, cas: self.vel.length() }
+        Spot { pos: self.pos, vel: self.vel, acc: self.acc, bank: self.bank, rolling: 0.0, att: self.pose().2, cas: self.vel.length() }
     }
 
     /// Bank, climb and speed over the ground.

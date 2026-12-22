@@ -69,7 +69,10 @@ impl Place {
     /// The same, and how fast it is moving: in a turn it swings round with him.
     pub fn moving(&self, lead: &Spot) -> (V3, V3) {
         let there = self.at(lead);
-        (there, lead.vel + lead.swing().cross(there - lead.pos))
+        // Close in it goes up and down with his wing as he rolls.
+        let [right, up, _] = lead.axes_leaning(self.lean());
+        let rolled = (right * self.up - up * self.right) * (lead.rolling * self.lean());
+        (there, lead.vel + lead.swing().cross(there - lead.pos) + rolled)
     }
 
     /// Where to go first from a long way off. If he flies straight that is the place itself. If he is turning it is
@@ -94,7 +97,7 @@ impl Place {
 pub fn overtake(far: f64) -> f64 {
     const PER_METRE: f64 = 10.0 * KT / (0.1 * NM);
     let slow = (far / 12.0).clamp(-1.0, 1.0);
-    (far * PER_METRE + 1.6 * slow).clamp(-8.0, 50.0 * KT)
+    (far * PER_METRE + 1.6 * slow).clamp(-22.0, 50.0 * KT)
 }
 
 /// Closing speed asked for, as a share of the distance left, each second. A slow join, and a brisk one.
@@ -133,7 +136,7 @@ pub fn toward(me: &Spot, lead: &Spot, place: &Place, haste: f64) -> V3 {
     // In a turn the place swings round with him, faster on the outside than he goes himself.
     let swing = lead.swing();
     let arm = there - lead.pos;
-    let (vel, acc) = (lead.vel + swing.cross(arm), lead.acc + swing.cross(swing.cross(arm)));
+    let (vel, acc) = (place.moving(lead).1, lead.acc + swing.cross(swing.cross(arm)));
     let wish = (vel + closing - me.vel) * (0.9 + 0.5 * near);
     let push = ahead * wish.dot(ahead);
     push + wish.reject(ahead).clamp_length(HARDEST) + acc
@@ -179,4 +182,36 @@ impl Hold {
 /// Closing so fast that it will not stop in time without a fuss: half as much again as it should be, and a bit.
 pub fn too_fast(distance: f64, closing: f64) -> bool {
     closing > 5.0 + 1.5 * overtake((distance - 60.0 * FT).max(0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guns_core::Quat;
+    use guns_core::v3;
+
+    /// The words on the display say what lines up, so it has to: from the pilot's eye in either close place, the
+    /// leader's near wing tip is just under his canopy. Worked out from our own model of the jet.
+    #[test]
+    fn his_wing_tip_is_just_under_his_canopy_from_both_places() {
+        const EYE: V3 = v3(0.0, 1.35, 5.2);
+        const TIP: V3 = v3(6.78, 0.1, -1.7);
+        let lead = Spot { pos: V3::ZERO, vel: V3::FORWARD * 154.0, acc: V3::ZERO, bank: 0.0, rolling: 0.0, att: Quat::IDENTITY, cas: 154.0 };
+        for place in [FINGERTIP, ROUTE] {
+            let eye = place.at(&lead) + EYE;
+            let (tip, canopy) = ((TIP - eye).unit(), (EYE - eye).unit());
+            let (aside, under) = ((tip.heading() - canopy.heading()).to_degrees(), (canopy.elevation() - tip.elevation()).to_degrees());
+            println!("{place:?}: {aside:.1} aside, {under:.1} under");
+            assert!(aside.abs() < 6.0 && (0.0..6.0).contains(&under), "{place:?} {aside} {under}");
+        }
+    }
+
+    #[test]
+    fn ten_knots_for_each_tenth_of_a_mile() {
+        for tenths in 1..=4 {
+            let knots = overtake(f64::from(tenths) * 0.1 * NM) / KT;
+            assert!((knots - 10.0 * f64::from(tenths)).abs() < 3.5, "{tenths} {knots}");
+        }
+        assert!(overtake(0.0) == 0.0 && overtake(9_000.0) <= 50.0 * KT);
+    }
 }

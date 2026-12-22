@@ -16,6 +16,8 @@ use guns_flight::{Jet, Power, Stick};
 /// The most stick it adds: roll as a share of all there is, and pull in G.
 const ROLL: f64 = 0.20;
 const PULL: f64 = 0.35;
+/// The most it moves a lever that is in the player's own hand, of the lever's 0..1.
+const LEVER: f64 = 0.10;
 /// Within this of the leader the stick is helped, metres.
 const CLOSE: f64 = 140.0;
 /// Seconds in place after which it begins to fade, and is gone.
@@ -27,6 +29,8 @@ const SLOWER: f64 = 45.0 * KT;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Assist {
     hold: Hold,
+    /// How much more lever than there is the last look asked for.
+    pub wants: f64,
     /// Seconds he has kept a close place, less what he has forgotten.
     pub practised: f64,
 }
@@ -58,6 +62,13 @@ impl Assist {
             Power::Speed(cas) => Power::Speed(cas.clamp(lead.cas - SLOWER, lead.cas + FASTER)),
             other => other,
         }
+    }
+
+    /// The lever where he has put it, moved a little toward where it should be.
+    pub fn nudge(&mut self, jet: &Jet, lead: &Spot, place: &Place, lever: f64, now: bool) -> f64 {
+        let need = self.power(jet, lead, place);
+        self.wants = jet.lever_for(need, jet.lift_g).clamp(0.0, 1.35) - lever;
+        if now { (lever + self.wants.clamp(-LEVER, LEVER) * (0.4 + 0.6 * self.left())).max(0.0) } else { lever }
     }
 
     /// A little stick against drifting. `hand` is how far the player has moved his own, 0..1, which always wins.
