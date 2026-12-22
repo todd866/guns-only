@@ -151,6 +151,7 @@ words that anyone could make out.
 | --- | --- |
 | `bank.rs` | Opens the recordings, and makes a few seconds of one last for ever |
 | `cockpit.rs`, `outside.rs` | The F-22 from within and from beside it: recordings blended by how it flies, with what must answer the controls at once made on the spot |
+| `helo.rs` | The helicopter from within and from beside it, each scrap of recording laid so that its blade beats fall on the blades of the one being flown; the slap on the way down; and `many`, ninety jets at once |
 | `away.rs` | Distance: late, lower once past, dull, and cancelled in moving bands by the echo off the ground |
 | `ear.rs` | Plugs, headset, helmet and canopy, and the listener's own breath, heart and boots, which grow as the world goes |
 | `place.rs`, `room.rs`, `strike.rs` | The story's rooms, how they ring, and the things that happen in them |
@@ -161,11 +162,17 @@ story calls `app.set_sound_scene(Some(heard))` with a `Place`, a `Wearing`, and 
 canopy), `apu`, `stopped`, `stir` and `mains` it needs, and `None` to go back to the flight. The far room at
 `MassBrief` follows `stir` late, as over a slow link. An engine winds down when `stopped` goes back up.
 
+A recording with blades in it is cut with `"beat"` in `cut.py`, which stretches it so that every blow falls in the
+same place, and `Beating` then joins scraps of it on the beat. The slap follows `slap` in `guns-app/src/sound.rs`:
+it comes when the air through the disc nearly stops while the helicopter still moves along, which is a descent.
+Ninety jets are heard by themselves when enough of `Frame::others` are near with their power up.
+
 No boom is heard aboard or by a camera flying alongside. Tones are few and plain, as in a real headset.
 
 `cargo run --profile quick -p guns-audio --example hear -- FOLDER [PIECE]` writes a standard flight, every cue
 and each piece of the story to WAV files, and prints loudness, peaks, octave levels and what it costs. It
-needs no graphics card and plays nothing.
+needs no graphics card and plays nothing. `--heard FILE OUT.wav [outside]` makes the sound of a flight that was
+really flown: the test of the slap writes one where `GUNS_HEARD` says.
 
 ## Working without a graphics card
 

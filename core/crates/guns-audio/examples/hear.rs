@@ -238,7 +238,7 @@ fn story() -> Vec<Piece> {
                 .enumerate()
                 .flat_map(|(k, cue)| {
                     let (n, gap) = if k < 2 { (13, 0.54) } else { (4, 1.8) };
-                    (0..n).map(move |i| (8.0 * k as f64 + 0.3 + gap * i as f64, cue))
+                    (0..n).map(move |i| (8.0 * k as f64 + 0.3 + gap * i as f64 + 0.03 * ((i * 7 % 5) as f64 - 2.0), cue))
                 })
                 .collect(),
         ),
@@ -565,8 +565,8 @@ fn seen(mut h: Heard) -> Heard {
 fn replay(args: &[String]) {
     let [file, out, rest @ ..] = args else { panic!("a file to read and one to write") };
     let numbers: Vec<f32> =
-        std::fs::read(file).expect("what was heard").chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
-    let all: Vec<Heard> = numbers.chunks_exact(Heard::SIZE).map(|h| Heard::from_array(h.try_into().unwrap())).collect();
+        std::fs::read(file).expect("what was heard").as_chunks().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let all: Vec<Heard> = numbers.as_chunks().0.iter().map(Heard::from_array).collect();
     let outside = !rest.is_empty();
     let sound = render(all.len() as f64 / PICTURES, |t| {
         let h = all[((t * PICTURES).round() as usize).min(all.len() - 1)];

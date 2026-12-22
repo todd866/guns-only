@@ -39,12 +39,14 @@ Service's at https://www.nps.gov/aboutus/disclaimer.htm. Each page names whoever
 | `line` | the flight line at Elmendorf, engines running | US Air Force | [B-Roll: 3rd AMXS conduct preflight checks on F-22 Raptors during RED FLAG-Alaska 26-3](https://www.dvidshub.net/video/1020895), 52.5 to 58 s, 76 to 79 s |
 | `racks` | inside a KC-135, the E-3's sister, on ground power | US Air Force | [KC-135 Preflight](https://www.dvidshub.net/video/841087), 64 to 77 s |
 | `crew` | in the back of an E-3, flying | US Air Force | [AWACS Launch with Aerial Footage](https://www.dvidshub.net/video/348236), 240 to 256 s |
-| `grit-1` | boots on tarmac | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 338.05 to 338.17 s |
-| `grit-2` | the same | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 339.84 to 339.97 s |
-| `grit-3` | the same | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 342.29 to 342.42 s |
-| `grit-4` | the same | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 343.31 to 343.5 s |
-| `grit-5` | the same | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 343.61 to 343.76 s |
-| `grit-6` | boots on a road at dawn | US Air Force | [Norwegian Foot March B-roll at Maxwell Air Force Base](https://www.dvidshub.net/video/999538), 106.61 to 106.76 s |
+| `step-1` | boots on a road at dawn | US Air Force | [Norwegian Foot March B-roll at Maxwell Air Force Base](https://www.dvidshub.net/video/999538), 13.345 to 13.47 s |
+| `step-2` | the same | US Air Force | [Norwegian Foot March B-roll at Maxwell Air Force Base](https://www.dvidshub.net/video/999538), 22.03 to 22.13 s |
+| `step-3` | the same | US Air Force | [Norwegian Foot March B-roll at Maxwell Air Force Base](https://www.dvidshub.net/video/999538), 108.665 to 108.8 s |
+| `step-4` | the same | US Air Force | [Norwegian Foot March B-roll at Maxwell Air Force Base](https://www.dvidshub.net/video/999538), 13.635 to 13.83 s |
+| `step-5` | the same | US Air Force | [Norwegian Foot March B-roll at Maxwell Air Force Base](https://www.dvidshub.net/video/999538), 12.885 to 13.05 s |
+| `step-6` | the same | US Air Force | [Norwegian Foot March B-roll at Maxwell Air Force Base](https://www.dvidshub.net/video/999538), 14.125 to 14.26 s |
+| `grit-1` | boots on tarmac | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 343.31 to 343.5 s |
+| `grit-2` | the same | US Army | [2025 Boot Display Memorial (B-Roll)](https://www.dvidshub.net/video/962380), 343.61 to 343.76 s |
 | `door-shut` | a door in a dormitory at Incirlik | US Air Force | [39ABW Airmen Dorm Leader Feature (BROLL)](https://www.dvidshub.net/video/819479), 71.76 to 72.45 s |
 | `door-bar` | the same place: a door pushed | US Air Force | [39ABW Airmen Dorm Leader Feature (BROLL)](https://www.dvidshub.net/video/819479), 105.42 to 105.85 s |
 | `latch` | the same place: a latch | US Air Force | [39ABW Airmen Dorm Leader Feature (BROLL)](https://www.dvidshub.net/video/819479), 75.85 to 76.12 s |

@@ -278,7 +278,7 @@ impl Many {
         self.low[0].tune(38.0, 0.8, rate);
         self.low[1].tune(82.0, 1.0, rate);
         self.loose.tune(700.0, 2.0, rate);
-        let roll = 1.0 + 0.30 * self.sway[0].next();
+        let roll = 1.0 + 0.12 * self.sway[0].next();
         let low = self.low_gain.to(0.95 * felt * roll);
         let loose = self.loose_gain.to(0.030 * soft((near - 0.45) / 0.4) * roll);
         let through: Chunk = std::array::from_fn(|i| {
@@ -287,10 +287,10 @@ impl Many {
         });
         // Each a different way off, at its own pitch, and never in step.
         for (k, jet) in self.jets.iter_mut().enumerate() {
-            let sway = 1.0 + 0.45 * self.sway[k].next();
+            let sway = 1.0 + 0.16 * self.sway[k].next();
             let speed = [0.72, 0.81, 0.93, 0.88, 1.04][k];
             let mut one = [[0.0; CHUNK]; 2];
-            let top = 700.0 + 3_800.0 * heard;
+            let top = 700.0 + 8_000.0 * heard;
             jet.add(&mut one, bank, 0.42 * heard * sway.max(0.2), speed, [30.0, top], 0.9, rate);
             let lean = [0.2, 0.85, 0.5, 0.35, 0.7][k];
             for (side, share) in [1.0 - lean, lean].into_iter().enumerate() {

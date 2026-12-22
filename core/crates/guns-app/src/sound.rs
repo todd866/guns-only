@@ -2,6 +2,7 @@
 //!
 //! Whatever the game wants heard once goes through [`Sound::play`]: see [`Cue`] for what there is.
 
+use crate::helo::HeloFlight;
 use crate::settings::Settings;
 use guns_audio::{Cue, Heard, Wearing};
 use guns_core::math::{G0, exp, ramp};
@@ -96,6 +97,7 @@ impl Sound {
             alive: if player.alive { 1.0 } else { 0.0 },
             // A camera close by flies along; one far off hears it late.
             far: ear.map(|ear| (ear - player.pos).length()).filter(|far| *far > 60.0).unwrap_or(0.0) as f32,
+            many: crowd(frame),
             // Whatever the helicopter last said is over.
             craft: 0.0,
             winch: 0.0,
@@ -139,8 +141,9 @@ impl Sound {
         }
     }
 
-    /// The same for the helicopter. `winch` is how fast its cable runs, 0..1.
-    pub fn listen_helo(&mut self, seconds: f64, frame: &Frame, helo: &Helo, winch: f64, ear: Option<V3>, playing: bool, settings: &Settings) {
+    /// The same for the helicopter.
+    pub fn listen_helo(&mut self, seconds: f64, frame: &Frame, flight: &HeloFlight, ear: Option<V3>, playing: bool, settings: &Settings) {
+        let helo = &flight.helo;
         let player = &frame.player;
         let wind = helo.velocity_in_air;
         self.heard = Heard {
@@ -159,7 +162,7 @@ impl Sound {
             slap: slap(helo) as f32,
             stall: (1.6 * helo.rotor.stall).max(helo.rotor.ring).clamp(0.0, 1.0) as f32,
             torque: helo.torque() as f32,
-            winch: winch as f32,
+            winch: flight.winch.running() as f32,
             afloat: ramp(helo.afloat, 0.0, 1.5) as f32,
             near: self.heard.near,
             ship: frame.others.iter().find(|o| o.kind == JetKind::Ship).map_or(0.0, |s| 1.0 - ramp((s.pos - player.pos).length(), 30.0, 260.0)) as f32,
@@ -192,12 +195,24 @@ fn slap(helo: &Helo) -> f64 {
     sinking.max(turning).max(fast).max(choking) * carrying
 }
 
+/// How much of a great many jets going together there is, from 0 to 1. A flight of four is nothing out of the
+/// ordinary, and is not heard over one's own: it takes a dozen within a kilometre or so, and more with the power up.
+fn crowd(frame: &Frame) -> f32 {
+    let from = frame.player.pos;
+    let near = frame.others.iter().filter(|j| j.alive && !j.on_ground).map(|j| {
+        let far = (j.pos - from).length().max(900.0);
+        (900.0 / far) * (900.0 / far) * (0.35 + 0.65 * j.power.clamp(0.0, 1.0))
+    });
+    ramp(near.sum(), 3.0, 20.0) as f32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helo::{Ask, HeloFlight, Job, Sortie};
+    use crate::helo::{Ask, Job, Sortie};
     use crate::helo_guest::Guest;
     use crate::land::Plain;
+    use guns_core::JetFrame;
     use guns_flight::helo;
 
     /// Fly, and keep what was heard at each of sixty pictures a second.
@@ -210,7 +225,7 @@ mod tests {
             let frame = flight.frame(&Plain);
             sound.tick_helo(&frame, &flight.helo);
             if i % 2 == 0 {
-                sound.listen_helo(i as f64 / 120.0, &frame, &flight.helo, flight.winch.running(), None, true, &Settings::default());
+                sound.listen_helo(i as f64 / 120.0, &frame, &flight, None, true, &Settings::default());
                 out.push(sound.heard());
             }
         }
@@ -255,5 +270,16 @@ mod tests {
         let heard = hear(Sortie::winch(), 100, |flight, _| guest.ask(flight, &Plain));
         let running = heard.iter().filter(|h| h.winch > 0.5).count();
         assert!(running > 300 && heard[0].winch == 0.0, "{running}");
+    }
+
+    #[test]
+    fn a_flight_of_four_is_not_a_crowd_and_ninety_are() {
+        let with = |many: usize, power: f64| {
+            let place = |i: usize| V3::RIGHT * (40.0 + 60.0 * i as f64) + V3::UP * (100.0 * (i % 7) as f64);
+            let jet = |i| JetFrame { pos: place(i), power, alive: true, ..Default::default() };
+            crowd(&Frame { others: (0..many).map(jet).collect(), ..Default::default() })
+        };
+        assert_eq!(with(3, 1.0), 0.0);
+        assert!(with(89, 0.2) < with(89, 1.0) && with(89, 1.0) > 0.9);
     }
 }

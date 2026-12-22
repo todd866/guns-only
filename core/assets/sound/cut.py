@@ -71,13 +71,15 @@ GROUND = {
     "line": ("dvids-1020895", [(52.5, 58), (76, 79)], "the flight line at Elmendorf, engines running"),
     "racks": ("dvids-841087", [(64, 77)], "inside a KC-135, the E-3's sister, on ground power"),
     "crew": ("dvids-348236", [(240, 256)], "in the back of an E-3, flying"),
-    # A footstep is a few grains of grit under a boot.
-    "grit-1": ("dvids-962380", [(338.05, 338.17)], "boots on tarmac", "blow"),
-    "grit-2": ("dvids-962380", [(339.84, 339.97)], "the same", "blow"),
-    "grit-3": ("dvids-962380", [(342.29, 342.42)], "the same", "blow"),
-    "grit-4": ("dvids-962380", [(343.31, 343.50)], "the same", "blow"),
-    "grit-5": ("dvids-962380", [(343.61, 343.76)], "the same", "blow"),
-    "grit-6": ("dvids-999538", [(106.61, 106.76)], "boots on a road at dawn", "blow"),
+    # A footstep is a soft push with a few grains of grit in it, and hardly any thud.
+    "step-1": ("dvids-999538", [(13.345, 13.47)], "boots on a road at dawn", "blow"),
+    "step-2": ("dvids-999538", [(22.030, 22.13)], "the same", "blow"),
+    "step-3": ("dvids-999538", [(108.665, 108.80)], "the same", "blow"),
+    "step-4": ("dvids-999538", [(13.635, 13.83)], "the same", "blow"),
+    "step-5": ("dvids-999538", [(12.885, 13.05)], "the same", "blow"),
+    "step-6": ("dvids-999538", [(14.125, 14.26)], "the same", "blow"),
+    "grit-1": ("dvids-962380", [(343.31, 343.50)], "boots on tarmac", "blow"),
+    "grit-2": ("dvids-962380", [(343.61, 343.76)], "the same", "blow"),
     # Single sounds, each begun a hair before it starts.
     "door-shut": ("dvids-819479", [(71.76, 72.45)], "a door in a dormitory at Incirlik"),
     "door-bar": ("dvids-819479", [(105.42, 105.85)], "the same place: a door pushed"),
@@ -103,7 +105,7 @@ def fetch(source, folder):
             file = re.search(r"https?://[^\"' ]+\.mp4", text).group(0)
             title = re.search(r"This work, (.*?) , (?:by |identified by |must comply)", plain).group(1)
             # The second part of a VIRIN begins with a letter for the service.
-            # Older pages have none, and say only that it is the military's.
+            # Older pages have none, and say only that it is the military's. Any other letter is somebody else: refused.
             virin = re.search(r"VIRIN: \d+-(\w)", plain)
             service = SERVICES[virin.group(1)] if virin else "US military"
             note = {"page": page, "free": "PUBLIC DOMAIN" in plain, "title": title, "by": service}

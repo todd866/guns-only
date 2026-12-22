@@ -63,12 +63,14 @@ clips! {
     Buckle3 = "buckle-3",
     Clink = "clink",
     SetDown = "set-down",
+    Step1 = "step-1",
+    Step2 = "step-2",
+    Step3 = "step-3",
+    Step4 = "step-4",
+    Step5 = "step-5",
+    Step6 = "step-6",
     Grit1 = "grit-1",
     Grit2 = "grit-2",
-    Grit3 = "grit-3",
-    Grit4 = "grit-4",
-    Grit5 = "grit-5",
-    Grit6 = "grit-6",
     /// Somebody on the radio. No pack has one yet.
     Voice = "voice",
 }

@@ -466,18 +466,20 @@ impl Synth {
             Floor::Deck => (0.06, 0.55),
             Floor::Grass => return,
         };
-        let grains = [Clip::Grit1, Clip::Grit2, Clip::Grit3, Clip::Grit4, Clip::Grit5, Clip::Grit6];
-        let mut wait = 0.0;
-        let more = 2 + (self.knock.chance() * 2.99) as usize;
-        for k in 0..=more {
-            let clip = grains[(self.knock.chance() * 5.99) as usize];
-            let mut once = Once::blow(
-                clip,
-                speed * (0.8 + 0.5 * self.knock.chance()),
-                level * if k == 0 { 1.0 } else { 0.15 + 0.4 * self.knock.chance() },
-            );
-            once.wait = wait;
-            wait += 0.018 + 0.055 * self.knock.chance();
+        let steps = [Clip::Step1, Clip::Step2, Clip::Step3, Clip::Step4, Clip::Step5, Clip::Step6];
+        let heel = steps[(self.knock.chance() * 5.99) as usize];
+        let mut once = Once::blow(heel, speed * (0.88 + 0.24 * self.knock.chance()), level * (0.75 + 0.5 * self.knock.chance()));
+        once.edges = [0.004, 0.05];
+        self.begin(once);
+        // Then the weight rolls on to the toe, and sometimes finds a stone.
+        let toe = steps[(self.knock.chance() * 5.99) as usize];
+        let mut once = Once::new(toe, speed * (1.0 + 0.3 * self.knock.chance()), level * (0.25 + 0.30 * self.knock.chance()));
+        (once.edges, once.wait) = ([0.020, 0.06], 0.09 + 0.07 * self.knock.chance());
+        self.begin(once);
+        if self.knock.chance() < 0.4 {
+            let stone = if self.knock.chance() < 0.5 { Clip::Grit1 } else { Clip::Grit2 };
+            let mut once = Once::blow(stone, speed * (0.9 + 0.4 * self.knock.chance()), 0.30 * level);
+            once.wait = 0.05 + 0.12 * self.knock.chance();
             self.begin(once);
         }
     }

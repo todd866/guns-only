@@ -340,10 +340,7 @@ impl App {
     fn listen(&mut self, playing: bool) {
         let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
         match &self.helo {
-            Some(play) => {
-                let flight = &play.flight;
-                self.sound.listen_helo(self.seen_at, &self.shown, &flight.helo, flight.winch.running(), ear, playing, &self.settings);
-            }
+            Some(play) => self.sound.listen_helo(self.seen_at, &self.shown, &play.flight, ear, playing, &self.settings),
             None => self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings),
         }
     }
