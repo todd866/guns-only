@@ -11,6 +11,7 @@ use crate::mission::held::Held;
 use crate::mission::list::{Show, Take};
 use crate::mission::run::{Base, Cue, Stage};
 use crate::wing::{Body, Friend, Order, Place, Wing};
+use guns_audio::anthem::{HELD as STEADY, LENGTH};
 use guns_core::math::{G0, cos, smoothstep};
 use guns_core::units::{KT, deg};
 use guns_core::{DT, Frame, JetFrame, JetId, Quat, V3, v3};
@@ -411,10 +412,8 @@ fn beside(flight: &Flight) -> Friend {
     Friend::new(WING, Body::Flight(Box::new(his)), vec![Order::With { lead: PLAYER, place: BESIDE }])
 }
 
-/// Seconds of the recording: all of it, where the last note begins and where it is steady enough to hold.
-const LENGTH: f64 = 106.0;
+/// Where in the recording the last note begins, seconds.
 const LAST: f64 = 100.1;
-const STEADY: f64 = 102.0;
 /// How long she can hold it, seconds.
 const BREATH: f64 = 6.0;
 /// The best of it is this long after it begins: everybody has noticed, and nobody has breathed.

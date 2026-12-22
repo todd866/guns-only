@@ -101,6 +101,8 @@ const GROUND: u32 = 1 << 4;
 const BUTTONS: u32 = 5;
 /// The player waits for the helicopter: fetch its files and give them to [`Game::helicopter`]. Said once.
 const HELICOPTER: u32 = 1 << 8;
+/// There is somebody who sings: fetch her.
+const ANTHEM: u32 = 1 << 9;
 
 #[wasm_bindgen]
 impl Game {
@@ -166,7 +168,7 @@ impl Game {
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
     /// two triggers, then where a finger is or was, and 1 while it slides. On glass the first stick is a
     /// thumb and the second is another. Returns [`FLYING`], [`LOST`], [`CLASSIC`], [`QUIET`],
-    /// [`GROUND`], [`BUTTONS`] and [`HELICOPTER`].
+    /// [`GROUND`], [`BUTTONS`], [`HELICOPTER`] and [`ANTHEM`].
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -209,6 +211,7 @@ impl Game {
             (feedback.quiet, QUIET),
             (self.app.heard().place() != Place::Flight, GROUND),
             (self.app.wants_helicopter(), HELICOPTER),
+            (self.app.heard().crowd > 0.0, ANTHEM),
         ];
         Ok(said.iter().filter(|(is, _)| *is).fold((self.app.buttons() as u32) << BUTTONS, |all, (_, bit)| all | bit))
     }

@@ -141,6 +141,7 @@ def main(assets, out, code, sound):
     put("sound-flight", False, (assets / "sound/flight.gsn").read_bytes(), squeeze=False)
     put("sound-helo", False, (assets / "sound/helo.gsn").read_bytes(), squeeze=False)
     put("sound-ground", False, (assets / "sound/ground.gsn").read_bytes(), squeeze=False)
+    put("sound-anthem", False, (assets / "sound/anthem.gsn").read_bytes(), squeeze=False)
     color, planes = skin(*jet, 2048, 90)
     put("jet", False, (models / "f22_lod0.glb").read_bytes())
     put("jet-far", False, (models / "f22_lod2.glb").read_bytes())

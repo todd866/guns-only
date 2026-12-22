@@ -210,6 +210,13 @@ heard! {
     ship: 0.0 .. 1.0,
     /// A great many jets going over, from 0, not yet, to 1, all at once.
     many: 0.0 .. 1.0,
+    /// The anthem, in seconds of its recording: see [`crate::anthem`]. How much there is of the crowd it is sung to,
+    /// 0 for none; where it is heard, 0 over an open radio .. 1 standing in front of her; and how near two jets are
+    /// on top of whoever stands there, 0..1.
+    song: 0.0 .. 106.0,
+    crowd: 0.0 .. 1.0,
+    stand: 0.0 .. 1.0,
+    over: 0.0 .. 1.0,
     /// Somebody is sending on the radio, and how well he comes in; and one's own switch.
     radio: 0.0 .. 1.0,
     key: 0.0 .. 1.0,

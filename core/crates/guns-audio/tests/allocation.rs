@@ -27,7 +27,7 @@ static COUNTING: Counting = Counting;
 #[test]
 fn sound_is_made_without_asking_for_memory() {
     let bank = Bank::default();
-    for pack in ["flight", "helo", "ground"] {
+    for pack in ["flight", "helo", "ground", "anthem"] {
         bank.open(&std::fs::read(format!("{}/../../assets/sound/{pack}.gsn", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
     }
     let (board, mut synth) = (Board::default(), Synth::new(48_000.0, Arc::new(bank)));
@@ -39,6 +39,7 @@ fn sound_is_made_without_asking_for_memory() {
         heard.outside = (i / 50 % 2) as f32;
         (heard.craft, heard.rotor, heard.lift, heard.slap) = ((i / 70 % 2) as f32, 1.0, 1.0, 1.0);
         (heard.many, heard.ship, heard.winch, heard.near) = ((i / 110 % 2) as f32, 1.0, 1.0, 1.0);
+        (heard.song, heard.crowd, heard.stand, heard.over) = (i as f32 * 0.12, (i / 90 % 2) as f32, 0.5, (i / 60 % 2) as f32);
         heard.set_place(Place::ALL[i / 40 % Place::ALL.len()]);
         heard.wear(Wearing::ALL[i / 7 % Wearing::ALL.len()]);
         heard.far = (i % 90) as f32 * 9.0;
