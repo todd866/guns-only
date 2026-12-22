@@ -126,7 +126,7 @@ const STAYS: f64 = 0.35;
 
 /// How far a key moves the stick on the approach, for the nose and for the wings. A key is all or nothing,
 /// and a full pull near the ground is far too much.
-const GENTLE_KEYS: (f64, f64) = (0.2, 0.4);
+const GENTLE_KEYS: (f64, f64) = (0.28, 0.8);
 
 impl Default for Hands {
     fn default() -> Self {

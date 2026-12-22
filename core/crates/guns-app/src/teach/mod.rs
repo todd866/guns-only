@@ -185,6 +185,7 @@ pub struct Teacher {
     pub known: Known,
     /// The player has easy flying, or a remote. Otherwise it is the jet's own stick.
     pub easy: bool,
+    asking_for: by_hand::Asking,
     wants: VecDeque<Want>,
     asked: Option<Asked>,
     /// What the asking line says, and seconds it has left.
@@ -640,7 +641,7 @@ impl Teacher {
         let after = self.asked.is_none() && self.asking.is_some();
         let line = self.aside.front().filter(|_| !after).or(self.asking.as_ref()).map(|(l, _)| l.clone());
         let Some(a) = self.asked.filter(|a| a.help != Help::None) else { return Caption { line, ..Default::default() } };
-        let (control, label) = if self.easy { (movement(&a, seen), "") } else { by_hand::next(&a.want, seen).map_or((None, ""), |(m, l)| (Some(m), l)) };
+        let (control, label) = if self.easy { (movement(&a, seen), "") } else { by_hand::next(&self.asking_for, &a.want, seen).map_or((None, ""), |(m, l)| (Some(m), l)) };
         let pulse = approach(0.0, 1.0, (a.idle - 4.0).max(0.0) / 4.0);
         Caption { line, control, label, urge: if a.show.is_some() { 0.0 } else { pulse as f32 }, showing: a.show.is_some() }
     }

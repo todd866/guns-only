@@ -5,6 +5,7 @@ use super::{Move, Seen, Skill, Toward, Want, bank};
 use guns_core::math::{G0, cos, wrap_pi};
 use guns_core::units::{KT, deg};
 use guns_core::{Controls, JetFrame};
+use std::cell::Cell;
 
 /// Bank of an ordinary turn, and the most of a hard one, degrees.
 const TURN: f64 = 58.0;
@@ -52,8 +53,16 @@ fn lean(way: &Way) -> f64 {
     if way.aside.abs() < deg(3.5) { 0.0 } else { (2.4 * way.aside).clamp(-deg(TURN), deg(TURN)) }
 }
 
+/// What was asked for last. One thing is finished before the next is asked for, or the drawing would go from one
+/// to the other many times a second.
+#[derive(Clone, Debug, Default)]
+pub struct Asking {
+    rolling: Cell<bool>,
+    pulling: Cell<bool>,
+}
+
 /// The next movement, and what to call it. Nothing while there is nothing to do.
-pub fn next(want: &Want, seen: &Seen) -> Option<(Move, &'static str)> {
+pub fn next(asking: &Asking, want: &Want, seen: &Seen) -> Option<(Move, &'static str)> {
     let jet = seen.jet;
     let now = bank(jet);
     let roll = rolls;
@@ -69,27 +78,34 @@ pub fn next(want: &Want, seen: &Seen) -> Option<(Move, &'static str)> {
         _ => {}
     }
     let way = way(want, seen);
-    go(jet, way.aside, way.climb, false)
+    go(asking, jet, way.aside, way.climb, false)
 }
 
 /// The next movement on the way somewhere: how far round, right positive, and how steeply up, radians. `fine` is
 /// for a line to be kept, with little of everything.
-pub fn go(jet: &JetFrame, aside: f64, climb: f64, fine: bool) -> Option<(Move, &'static str)> {
+pub fn go(asking: &Asking, jet: &JetFrame, aside: f64, climb: f64, fine: bool) -> Option<(Move, &'static str)> {
     let now = bank(jet);
     let to = if fine { (2.0 * aside).clamp(-deg(22.0), deg(22.0)) } else { lean(&Way { aside, climb }) };
     let to = if fine && to.abs() < deg(2.5) { 0.0 } else { to };
     let off = wrap_pi(to - now);
-    let near = if fine { 5.0 } else { NEAR };
-    if off.abs() > deg(near) || to == 0.0 && now.abs() > deg(if fine { 4.0 } else { 7.0 }) {
+    let near = if fine { 5.0 } else { NEAR } * if asking.rolling.get() { 0.4 } else { 1.0 };
+    let upright = to == 0.0 && now.abs() > deg(if fine { 4.0 } else { 7.0 } * if asking.rolling.get() { 0.6 } else { 1.0 });
+    asking.rolling.set(off.abs() > deg(near) || upright);
+    if asking.rolling.get() {
         return rolls(off, to);
     }
     let pull = |up: f32| Some((Move::Fly([0.0, up]), if up > 0.0 { "PULL" } else { "PUSH" }));
     let short = climb - jet.vel.elevation();
-    if to.abs() > deg(24.0) {
+    let more = if asking.pulling.get() { 1.0 } else { 0.0 };
+    // With the wheels down a stick in the middle keeps the path in a turn, so a turn needs no pull.
+    if to.abs() > deg(24.0) && jet.surfaces.gear == 0.0 {
         // Round it goes while it is pulled, for as long as the nose is not too high.
-        return if short > -deg(6.0) { pull(1.0) } else { None };
+        let ask = if short > -deg(4.0 + 3.0 * more) { 1.0 } else if short < -deg(9.0 - 1.0 * more) { -1.0 } else { 0.0 };
+        asking.pulling.set(ask != 0.0);
+        return if ask == 0.0 { None } else { pull(ask) };
     }
-    if short.abs() < deg(if fine { 0.8 } else { 2.0 }) {
+    asking.pulling.set(short.abs() > deg(if fine { 0.8 } else { 2.0 } * (1.0 - 0.5 * more)));
+    if !asking.pulling.get() {
         None
     } else {
         pull(if fine { (short / deg(3.0)).clamp(-1.0, 1.0).abs().max(0.3).copysign(short) } else { short.signum() } as f32)

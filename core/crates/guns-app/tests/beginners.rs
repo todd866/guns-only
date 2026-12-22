@@ -101,7 +101,7 @@ impl Player {
             (Device::Keyboard, Some(Move::Fly([x, y]))) => {
                 // A key is all or nothing, so a little is a tap.
                 let taps = |v: f32| if self.app.landing_lesson() && f64::from(v.abs()) < (self.time * 2.0).fract() { 0.0 } else { v };
-                let (x, y) = (taps(x), taps(y));
+                let y = taps(y);
                 let least = if self.app.landing_lesson() { 0.05 } else { 0.3 };
                 for (on, k) in [
                     (x > least, key::RIGHT),
