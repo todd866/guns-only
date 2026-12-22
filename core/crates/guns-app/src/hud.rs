@@ -70,7 +70,8 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let wide = o.width;
         o.panel([0.0, 0.0], [wide, HEIGHT], 0.0, [0.80, 0.74, 0.66, s.veil]);
     }
-    if s.menu.page != Page::Title {
+    // A menu for fingers needs the whole of a phone.
+    if s.menu.page != Page::Title && !(s.menu.page == Page::Paused && s.glass.is_some()) {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         if s.view == View::Cockpit {
