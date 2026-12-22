@@ -199,7 +199,7 @@ mod tests {
         // Coming down somewhere else moves nothing.
         assert_eq!(s.ring(Some([-0.8, -0.8]), way), there);
         // And it cannot be lost off the side of the picture.
-        (0..40).for_each(|i| drop(s.ring(Some([if i % 2 == 0 { -1.0 } else { 1.0 }, 0.0]).filter(|a| a[0] > 0.0 || i % 4 == 0), way)));
+        (0..40).for_each(|i| _ = s.ring(Some([if i % 2 == 0 { -1.0 } else { 1.0 }, 0.0]).filter(|a| a[0] > 0.0 || i % 4 == 0), way));
         assert!(wrap_pi(s.ring(None, way).0 - 1.0).abs() <= deg(ASIDE) + 1e-9);
     }
 }

@@ -273,15 +273,45 @@ pub struct SortieFrame {
     pub fuel: f64,
 }
 
-/// Help for the flight home and the landing.
+/// The part of leaving a runway or coming back to it that the jet is on, in the order they are flown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Leg {
+    #[default]
+    None,
+    /// Standing on the runway with the power off.
+    LineUp,
+    Roll,
+    /// Fast enough to raise the nose.
+    Rotate,
+    /// Off the ground, and not yet clean and clear.
+    Away,
+    /// On the way back to the start of the circuit.
+    Home,
+    /// Along the runway's line, high above it.
+    Initial,
+    /// The hard level turn over the runway that ends going the other way.
+    Break,
+    Downwind,
+    /// The turn down onto the runway's line.
+    Base,
+    Final,
+    /// On its wheels after a landing.
+    RollOut,
+}
+
+/// Help for leaving a runway, the flight home and the landing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ApproachFrame {
+    pub leg: Leg,
+    /// On final with the wheels down.
     pub active: bool,
     pub threshold: V3,
     /// Landing direction, compass heading.
     pub heading: f64,
-    /// Where to fly next.
+    /// Where the flight path should point, or zero.
     pub steer: V3,
+    /// Calibrated airspeed for this leg, m/s.
+    pub speed: f64,
     pub distance: f64,
     /// Right of the centreline and above the glide path, metres.
     pub lateral: f64,
