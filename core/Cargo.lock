@@ -260,6 +260,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "guns-ffi"
+version = "0.1.0"
+dependencies = [
+ "guns-app",
+ "guns-core",
+ "guns-render",
+ "log",
+ "pollster",
+]
+
+[[package]]
 name = "guns-flight"
 version = "0.1.0"
 dependencies = [

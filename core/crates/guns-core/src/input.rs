@@ -46,7 +46,7 @@ pub mod button {
     /// Start, or the remote's Back button. It pauses in flight and goes back in a menu.
     pub const MENU: u32 = 1 << 12;
     pub const OPTIONS: u32 = 1 << 13;
-    /// The remote's pad pressed anywhere, its ring included.
+    /// The remote's pad pressed in the middle, or anywhere on a remote that has no ring.
     pub const CLICK: u32 = 1 << 14;
     pub const PLAY_PAUSE: u32 = 1 << 15;
 }

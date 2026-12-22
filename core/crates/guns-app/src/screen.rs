@@ -76,7 +76,7 @@ impl Screen {
     }
 
     /// Draw the game as it stands. Returns the milliseconds spent waiting and drawing too.
-    pub fn draw(&mut self, app: &App, size: (u32, u32)) -> (Outcome, f32, f32) {
+    fn draw(&mut self, app: &App, size: (u32, u32)) -> (Outcome, f32, f32) {
         self.resize(size);
         let start = Instant::now();
         let picture = match self.surface.get_current_texture() {
@@ -105,6 +105,11 @@ impl Screen {
         }
         self.shown += 1;
         (Outcome::Shown, wait, draw)
+    }
+
+    /// The same picture again, for the moment the app leaves the screen.
+    pub fn redraw(&mut self, app: &App) {
+        self.draw(app, (self.config.width, self.config.height));
     }
 
     fn resize(&mut self, size: (u32, u32)) {

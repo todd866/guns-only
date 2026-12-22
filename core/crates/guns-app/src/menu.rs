@@ -68,14 +68,10 @@ impl Reader {
         self.leaning = leaning;
 
         let (b, k) = (input.pressed, input.keys_pressed);
-        let ring = b & (button::UP | button::DOWN | button::LEFT | button::RIGHT) != 0;
         Presses {
             up: b & button::UP != 0 || k & key::UP != 0 || step > 0,
             down: b & button::DOWN != 0 || k & key::DOWN != 0 || step < 0,
-            // Every press of the remote's pad is a click; one on the ring moves instead of choosing.
-            choose: b & (button::A | button::PLAY_PAUSE) != 0
-                || (b & button::CLICK != 0 && !ring)
-                || k & (key::ENTER | key::SPACE) != 0,
+            choose: b & (button::A | button::CLICK | button::PLAY_PAUSE) != 0 || k & (key::ENTER | key::SPACE) != 0,
             back: b & (button::MENU | button::B) != 0 || k & key::ESCAPE != 0,
         }
     }
@@ -131,7 +127,7 @@ mod tests {
     fn a_ring_press_moves_and_a_centre_press_chooses() {
         let mut reader = Reader::default();
         let press = |b| DeviceInput { device: Device::Remote as u32, pressed: b, ..Default::default() };
-        assert_eq!(reader.read(&press(button::CLICK | button::DOWN)), Presses { down: true, ..Default::default() });
+        assert_eq!(reader.read(&press(button::DOWN)), Presses { down: true, ..Default::default() });
         assert_eq!(reader.read(&press(button::CLICK)), Presses { choose: true, ..Default::default() });
     }
 

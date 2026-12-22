@@ -71,7 +71,8 @@ impl Gpu {
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("guns"),
                 required_features: features,
-                required_limits: wgpu::Limits::default(),
+                // A simulated Apple TV offers a little less than the usual in one place.
+                required_limits: wgpu::Limits::default().or_worse_values_from(&adapter.limits()),
                 ..Default::default()
             })
             .await

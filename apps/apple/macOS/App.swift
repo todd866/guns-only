@@ -1,0 +1,64 @@
+import AppKit
+
+@main
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var window: NSWindow?
+    private let view = GameView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.setActivationPolicy(.regular)
+        app.delegate = delegate
+        // The application holds its delegate weakly, so it has to be kept here.
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = menu()
+        let window = NSWindow(
+            contentRect: view.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered, defer: false)
+        window.title = "Guns Only"
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.backgroundColor = .black
+        window.contentMinSize = NSSize(width: 640, height: 400)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(view)
+        NSApp.activate()
+        self.window = window
+        view.start()
+        if !Game.isDemo && !ProcessInfo.processInfo.arguments.contains("--window") {
+            window.toggleFullScreen(nil)
+        }
+    }
+
+    // Keys go elsewhere once another app is in front, so the flight waits.
+    func applicationDidResignActive(_ notification: Notification) {
+        if !Game.isDemo { view.leave() }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    private func menu() -> NSMenu {
+        let app = NSMenu()
+        app.addItem(withTitle: "Hide Guns Only", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit Guns Only", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        let full = window.addItem(
+            withTitle: "Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        full.keyEquivalentModifierMask = [.command, .control]
+        let bar = NSMenu()
+        for menu in [app, window] {
+            let item = NSMenuItem()
+            item.submenu = menu
+            bar.addItem(item)
+        }
+        return bar
+    }
+}
