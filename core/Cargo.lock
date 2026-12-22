@@ -254,6 +254,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "guns-core",
+ "js-sys",
  "wgpu",
 ]
 

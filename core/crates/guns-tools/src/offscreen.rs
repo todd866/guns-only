@@ -1,6 +1,6 @@
 //! Draw into memory instead of onto a display.
 
-use guns_render::{Gpu, Quality, Renderer, Scene, wgpu};
+use guns_render::{CloudField, Gpu, Quality, Renderer, Scene, Weather, wgpu};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -29,6 +29,12 @@ impl Stage {
             mapped_at_creation: false,
         });
         Stage { renderer: Renderer::new(gpu, FORMAT, size), target, buffer, size, row }
+    }
+
+    /// Grow the clouds of a scene to come. Without this the sky has only cirrus.
+    pub fn clouds(&mut self, weather: &Weather) {
+        let field = CloudField::grow(weather, self.renderer.cloud_grid());
+        self.renderer.give_clouds(&field);
     }
 
     pub fn device_name(&self) -> String {

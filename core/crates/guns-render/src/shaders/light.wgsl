@@ -26,11 +26,12 @@ fn cloud_shadow(p: vec3f) -> f32 {
   let climb = max(CLOUD_BASE + 60.0 - h, 0.0) / max(frame.sun.y, 0.03);
   let q = vec3f(clouds.eye.xy + to_field(clouds.turn, p.xz + frame.sun.xz * climb), h + frame.sun.y * climb);
   let kept = textureSampleLevel(cloud_shade, tiled, field_uvw(q), 0.0).r;
-  // Even a deep cloud passes a little on.
-  return mix(1.0, mix(0.07, 1.0, exp(-shade_depth(kept))), smoothstep(0.0, 0.05, frame.sun.y));
+  // Even a deep cloud passes some on, and its sunlit neighbours throw more into its shade.
+  return mix(1.0, mix(0.3, 1.0, exp(-shade_depth(kept))), smoothstep(0.0, 0.05, frame.sun.y));
 }
 
-// Sunlight arriving at a point, after air, clouds and high ground have taken their share.
+// Sunlight arriving at a point, after the air and the clouds have taken their share. It knows nothing
+// of solid things: hills and aircraft must cast their own shadows.
 fn sun_light(p: vec3f) -> vec3f {
   let h = clamp((frame.eye.w + p.y) * 0.001, 0.0, AIR_TOP);
   // Far round the curve of the world the sun stands a little higher or lower.
@@ -54,7 +55,7 @@ fn clear_sky(d: vec3f) -> vec3f {
 // The sky as seen in a reflection. rough 0 is a mirror, 1 is matt.
 fn sky_mirror(d: vec3f, rough: f32) -> vec3f {
   let dip = -horizon_dip(eye_height());
-  let sharp = clear_sky(d) + ambient[9].rgb * smoothstep(0.02, -0.06, d.y - dip);
+  let sharp = clear_sky(d) + ambient[9].rgb * (1.0 - smoothstep(-0.06, 0.02, d.y - dip));
   return mix(sharp, sky_light(d), sqrt(clamp(rough, 0.0, 1.0)));
 }
 
@@ -76,25 +77,23 @@ fn air_between(p: vec3f) -> Between {
 }
 
 // Cloud between here and something `away` metres off at a place on the screen: light added, and in a
-// the share let through.
-fn cloud_before(uv: vec2f, away: f32) -> vec4f {
+// the share let through. `kept` is what cloud_reach holds there.
+fn cloud_before(uv: vec2f, kept: vec4f, away: f32) -> vec4f {
   let layer = textureSampleLevel(cloud_layer, smooth_clamp, uv, 0.0);
   let hidden = 1.0 - layer.a;
   if (hidden < 0.002) { return vec4f(0.0, 0.0, 0.0, 1.0); }
-  let kept = textureSampleLevel(cloud_reach, smooth_clamp, uv, 0.0);
   let reach = kept.xy / max(kept.w, 1e-3) * 1000.0;
   // Cloud thickens smoothly from where it first shows, half of it by its average distance.
   let share = 1.0 - exp(-max(away - reach.x, 0.0) / max(reach.y - reach.x, 10.0));
   return vec4f(layer.rgb * share, 1.0 - hidden * share);
 }
 
-// Share of the haze's light that is left once clouds have shaded the air.
-fn sunlit_air(uv: vec2f) -> f32 { return 1.0 - textureSampleLevel(cloud_reach, smooth_clamp, uv, 0.0).z; }
-
 // What a colour at p looks like from here, through the air and cloud between.
 fn through_air(color: vec3f, p: vec3f) -> vec3f {
   let b = air_between(p);
   let uv = on_screen(p);
-  let cloud = cloud_before(uv, length(p));
-  return (color * b.through + b.light * sunlit_air(uv)) * cloud.a + cloud.rgb;
+  let kept = textureSampleLevel(cloud_reach, smooth_clamp, uv, 0.0);
+  let cloud = cloud_before(uv, kept, length(p));
+  // z is the share of the haze's light that is missing where clouds have shaded the air.
+  return (color * b.through + b.light * (1.0 - kept.z)) * cloud.a + cloud.rgb;
 }

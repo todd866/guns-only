@@ -1,7 +1,7 @@
 //! Clouds: real volumes that can be flown over, under, past and through.
 //!
-//! The layout is grown on the processor once ([`crate::cloud_field`]) and lit on the graphics card
-//! whenever the sun or the weather changes. Each frame then marches one pixel in four of a layer
+//! The layout is grown on the processor once ([`crate::cloud_field`]), handed over, and lit on the
+//! graphics card whenever the sun or the weather changes. Each frame then marches one pixel in four of a layer
 //! somewhat smaller than the scene, and settles it with the layers before.
 //!
 //! The layer is finished before anything solid is drawn. A surface asks it how much cloud stands in
@@ -10,7 +10,7 @@
 
 use guns_core::{V3, math};
 
-use crate::cloud_field::{CloudField, Grid, ROOM_ACROSS, ROOM_UP, TILE};
+use crate::cloud_field::{BASE, CloudField, Grid, ROOM_ACROSS, ROOM_UP, TILE};
 use crate::gpu::{Gpu, HDR_FORMAT, Target};
 use crate::weather::Weather;
 use crate::wiring::{self, Slot, seen};
@@ -92,14 +92,16 @@ pub struct Clouds {
     sized: Sized,
     last: Option<Last>,
     count: u32,
-    known: Option<(Weather, V3)>,
+    /// The weather the field in hand was grown for, and the sun it is lit by.
+    grown: Option<Weather>,
+    lit: Option<V3>,
 }
 
 impl Clouds {
     /// `frame_layout` is group 0 as every pass sees it.
     pub fn new(gpu: &Gpu, frame: &wgpu::Buffer, air: &wgpu::Buffer, frame_layout: &wgpu::BindGroupLayout, scene: (u32, u32)) -> Clouds {
         let device = &gpu.device;
-        let grid = if gpu.quality.detail > 0 { Grid::MAC } else { Grid::TV };
+        let grid = Grid::of(gpu.quality);
         let buffer = |label, size| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -173,7 +175,14 @@ impl Clouds {
         let march = wiring::full_screen(
             device,
             "cloud march",
-            &gpu.shader("cloud march", &[FRAME_WGSL, LIGHT_WGSL, include_str!("shaders/cloud_march.wgsl")]),
+            &gpu.shader("cloud march", &[
+                FRAME_WGSL,
+                LIGHT_WGSL,
+                if gpu.quality.detail > 0 { "const RICH = true;\n" } else { "const RICH = false;\n" },
+                include_str!("shaders/cloud_march.wgsl"),
+                include_str!("shaders/cloud_ice.wgsl"),
+                include_str!("shaders/cloud_shafts.wgsl"),
+            ]),
             "fs",
             &[frame_layout, &march_layout],
             &[HDR_FORMAT, HDR_FORMAT],
@@ -204,7 +213,7 @@ impl Clouds {
             grid,
             hull,
             room,
-            top: 0.0,
+            top: BASE,
             sun,
             shading,
             bare,
@@ -216,7 +225,8 @@ impl Clouds {
             sized,
             last: None,
             count: 0,
-            known: None,
+            grown: None,
+            lit: None,
         }
     }
 
@@ -235,11 +245,9 @@ impl Clouds {
     pub fn prepare(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, frame: &FrameUniforms, scene: &Scene<'_>) -> usize {
         let weather = &scene.weather;
         let turn = turn(weather.wind);
-        if self.known != Some((*weather, scene.light.sun)) {
-            if self.known.is_none_or(|(w, _)| w != *weather) {
-                self.plant(gpu, weather);
-            }
-            self.known = Some((*weather, scene.light.sun));
+        let any = weather.cumulus > 0.0 && self.grown == Some(*weather);
+        if any && self.lit != Some(scene.light.sun) {
+            self.lit = Some(scene.light.sun);
             self.last = None;
             self.light(gpu, encoder, scene.light.sun, turn);
         }
@@ -253,7 +261,7 @@ impl Clouds {
         let (w, h) = (self.sized.size.0 as f32, self.sized.size.1 as f32);
         let of = TURNS[(self.count % 4) as usize];
         let uniforms = CloudUniforms {
-            eye: [at[0].rem_euclid(tile) as f32, at[1].rem_euclid(tile) as f32, (weather.cumulus > 0.0) as u32 as f32, (self.count % 64) as f32],
+            eye: [at[0].rem_euclid(tile) as f32, at[1].rem_euclid(tile) as f32, any as u32 as f32, (self.count % 64) as f32],
             turn: [turn[0] as f32, turn[1] as f32, weather.cirrus, self.top],
             size: [w, h, 1.0 / w, 1.0 / h],
             moved: [moved.x as f32, moved.y as f32, moved.z as f32, 0.0],
@@ -271,10 +279,13 @@ impl Clouds {
         wiring::cover(encoder, "cloud settle", &self.settle, &[&self.bare, &self.sized.settle[which]], &self.sized.settled[which].views());
     }
 
-    /// Grow the field and hand it to the graphics card.
-    fn plant(&mut self, gpu: &Gpu, weather: &Weather) {
-        let field = CloudField::grow(weather, self.grid);
+    /// Pass a grown field on to the graphics card.
+    pub fn take(&mut self, gpu: &Gpu, field: &CloudField) {
+        assert_eq!(field.grid, self.grid, "clouds must be grown for this machine");
         self.top = field.top;
+        self.grown = Some(field.weather);
+        self.lit = None;
+        self.last = None;
         for (texture, bytes) in [(&self.hull, &field.hull), (&self.room, &field.room)] {
             let size = texture.size();
             let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.width), rows_per_image: Some(size.height) };
@@ -408,6 +419,31 @@ mod tests {
             let back = in_world(&Weather { wind, ..Default::default() }, 0.0, along);
             assert!((back - wind.unit()).length() < 1e-9);
             assert!((along[0] - 2.0 / 5f64.sqrt()).abs() < 1e-9 && (along[1] - 1.0 / 5f64.sqrt()).abs() < 1e-9, "{along:?}");
+        }
+    }
+
+    /// The value of a number written in one of the cloud shaders.
+    fn written(name: &str) -> f32 {
+        let all = [FIELD_WGSL, include_str!("shaders/cloud_ice.wgsl"), include_str!("shaders/cloud_march.wgsl")].concat();
+        let start = format!("const {name} = ");
+        all.lines().find_map(|l| l.strip_prefix(&start)?.strip_suffix(';')?.parse().ok()).expect(name)
+    }
+
+    #[test]
+    fn shaders_and_field_agree() {
+        use crate::cloud_field::{CEILING, FLOOR, REACH};
+        for (name, value) in [("CLOUD_TILE", TILE), ("CLOUD_FLOOR", FLOOR), ("CLOUD_CEILING", CEILING), ("CLOUD_BASE", BASE), ("CLOUD_REACH", REACH)] {
+            assert_eq!(written(name), value, "{name}");
+        }
+    }
+
+    /// The eye jumps back by a whole tile at its edge, and nothing in the sky may notice.
+    #[test]
+    fn every_pattern_fits_the_tile() {
+        let ice = written("ICE_TILE");
+        for period in [1228.8, 175.542_857, ice, ice / written("ICE_FINER"), ice / written("ICE_FINEST")] {
+            let times = TILE / period;
+            assert!((times - times.round()).abs() < 1e-3, "{period} fits {times} times");
         }
     }
 

@@ -53,7 +53,7 @@ impl TimeOfDay {
         match self {
             TimeOfDay::Morning => (105.0, 24.0),
             TimeOfDay::Noon => (195.0, 58.0),
-            TimeOfDay::Evening => (284.0, 7.5),
+            TimeOfDay::Evening => (284.0, 4.5),
         }
     }
 

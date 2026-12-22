@@ -2,8 +2,9 @@
 //!
 //! `guns sky NAME DIR [WIDTHxHEIGHT] [detail]`, with detail 0 for Apple TV (which draws the scene
 //! smaller and enlarges it) or 1 for a Mac, draws every view whose name contains NAME, or all of
-//! them. The name `strip` flies through a cloud instead and keeps twelve frames a quarter second
-//! apart, `flicker` keeps the first twelve of the same flight without a gap, and `cost` times the whole picture on a graphics card.
+//! them. Three names fly through a cloud instead and keep some of the frames: `strip` twelve of them a
+//! quarter second apart, `flicker` twelve in a row on the way in, and `leaving` twenty in a row on the
+//! way out. `cost` times the whole picture on a graphics card.
 
 use guns_core::{Frame, Quat, frame::PilotFrame, V3, units::deg, v3};
 use guns_render::{Camera, Quality, Scene, Seat, TimeOfDay, Weather, cloud_field, clouds};
@@ -62,6 +63,16 @@ fn views() -> Vec<View> {
         att: Quat::from_heading_pitch_bank(deg(262.0), deg(-4.0), 0.0),
         pilot: PilotFrame::default(),
     });
+    // Above everything, where a sight line that climbs never meets a cloud again.
+    for (name, time, metres, pitch) in [("high-11000", TimeOfDay::Evening, 11_000.0, -3.0), ("high-18000", TimeOfDay::Noon, 18_000.0, -8.0)] {
+        out.push(View {
+            name: name.into(),
+            time,
+            at: v3(0.0, metres, 0.0),
+            att: Quat::from_heading_pitch_bank(deg(time.sun_angles().0), deg(pitch), 0.0),
+            pilot: PilotFrame::default(),
+        });
+    }
     // What load does to sight, over the same hard turn.
     let awake = PilotFrame::default();
     for (name, pilot) in [
@@ -97,14 +108,14 @@ fn frame(stage: &mut Stage, view: &View, before: f64, keep: bool) -> Option<Vec<
 
 pub fn run(args: &[String]) {
     let [name, dir, rest @ ..] = args else {
-        eprintln!("usage: guns sky NAME DIR [WIDTHxHEIGHT] [detail 0 or 1]\nviews: strip, flicker, cost, all, or any part of these names");
+        eprintln!("usage: guns sky NAME DIR [WIDTHxHEIGHT] [detail 0 or 1]\nviews: strip, flicker, leaving, cost, all, or any part of these names");
         views().iter().for_each(|v| eprintln!("  {}", v.name));
         std::process::exit(2);
     };
     let size = rest.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let detail = rest.get(1).map_or(0, |d| d.parse().unwrap());
     let mut stage = Stage::open(size, if detail == 0 { Quality::TV } else { Quality::MAC });
-    if name == "strip" || name == "flicker" {
+    if ["strip", "flicker", "leaving"].contains(&name.as_str()) {
         return strip(&mut stage, dir, size, name);
     }
     if name == "cost" {
@@ -112,6 +123,7 @@ pub fn run(args: &[String]) {
     }
     for view in views().iter().filter(|v| name == "all" || v.name.contains(name.as_str())) {
         let start = std::time::Instant::now();
+        stage.clouds(&view.time.weather(1));
         let mut picture = None;
         for i in (0..FRAMES).rev() {
             picture = frame(&mut stage, view, i as f64 * FRAME_TIME, i == 0);
@@ -125,6 +137,7 @@ pub fn run(args: &[String]) {
 /// Average time of a frame, with nothing in it but the sky. Meaningless on a software device.
 fn cost(stage: &mut Stage) {
     const TIMED: u32 = 300;
+    stage.clouds(&TimeOfDay::Noon.weather(1));
     for view in views().iter().filter(|v| v.time == TimeOfDay::Noon && v.pilot == PilotFrame::default()) {
         frame(stage, view, 0.0, false);
         let start = std::time::Instant::now();
@@ -142,23 +155,31 @@ fn way_through(weather: &Weather, way: V3) -> V3 {
         .map(|p| (clouds::in_world(weather, 100.0, [p.at[0] as f64, p.at[1] as f64]) + V3::UP * p.at[2] as f64, p.radius as f64))
         .collect();
     let deep = |at: V3| puffs.iter().map(|(c, r)| r - (at - *c).length()).fold(f64::MIN, f64::max);
-    let clear = |at: V3| deep(at) < -60.0;
-    let through = |c: V3| deep(c) > 180.0 && clear(c - way * 330.0) && clear(c + way * 330.0) && clear(c - way * 700.0);
-    puffs.iter().map(|p| p.0).find(|c| c.y > 1900.0 && through(*c)).expect("some cloud is the right size")
+    let clear = |at: V3| deep(at) < -40.0;
+    let through = |c: V3| clear(c - way * 420.0) && clear(c + way * 420.0) && clear(c - way * 750.0);
+    let middles = puffs.iter().map(|p| p.0).filter(|c| c.y > 1900.0 && through(*c));
+    middles.max_by(|a, b| deep(*a).total_cmp(&deep(*b))).expect("some cloud is the right size")
 }
 
 /// Every frame is flown at the full rate, so a flicker or a smear has nowhere to hide.
 fn strip(stage: &mut Stage, dir: &str, size: (u32, u32), name: &str) {
     const KEPT: u32 = 12;
     const APART: u32 = 15;
+    /// The frame in which the first blue shows.
+    const LEAVING: u32 = 120;
     let time = TimeOfDay::Noon;
     let att = Quat::from_heading_pitch_bank(deg(60.0), 0.0, 0.0);
     // The middle of the cloud comes two thirds of the way through.
     let past = SPEED * (KEPT * APART) as f64 * FRAME_TIME * 0.33;
     let view = View { name: "strip".into(), time, at: way_through(&time.weather(1), att.forward()) + att.forward() * past, att, pilot: PilotFrame::default() };
+    stage.clouds(&time.weather(1));
     for i in 0..KEPT * APART {
         let before = (KEPT * APART - 1 - i) as f64 * FRAME_TIME;
-        let (keep, number) = if name == "strip" { (i % APART == APART - 1, i / APART) } else { ((APART..APART + KEPT).contains(&i), i.saturating_sub(APART)) };
+        let (keep, number) = match name {
+            "strip" => (i % APART == APART - 1, i / APART),
+            "flicker" => ((APART..APART + KEPT).contains(&i), i.saturating_sub(APART)),
+            _ => ((LEAVING..LEAVING + 20).contains(&i), i.saturating_sub(LEAVING)),
+        };
         if let Some(picture) = frame(stage, &view, before, keep) {
             save_png(&format!("{dir}/{name}-{:02}.png", number + 1), size, &picture);
         }

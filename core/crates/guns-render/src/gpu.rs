@@ -90,7 +90,7 @@ impl Gpu {
     /// Something to draw into. With several samples a pixel it never leaves the card's own tile memory:
     /// it must be cleared when a pass begins and thrown away, or resolved, when it ends.
     pub fn target(&self, label: &str, size: (u32, u32), format: wgpu::TextureFormat, samples: u32) -> Target {
-        let sampled = if samples == 1 { wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::TRANSIENT_ATTACHMENT };
+        let sampled = if samples == 1 { wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC } else { memoryless() };
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
@@ -122,6 +122,21 @@ impl Gpu {
         let view = texture.create_view(&Default::default());
         Target { texture, view }
     }
+}
+
+/// How to ask for a target that stays in tile memory. wgpu passes the request on to a browser as it
+/// is, and one that has not heard of it would refuse the texture.
+#[cfg(target_arch = "wasm32")]
+fn memoryless() -> wgpu::TextureUsages {
+    let look = |inside: &js_sys::Object, name: &str| js_sys::Reflect::get(inside, &name.into()).unwrap_or_default();
+    let usages = look(&js_sys::global(), "GPUTextureUsage");
+    let known = usages.is_object() && !look(&usages.into(), "TRANSIENT_ATTACHMENT").is_undefined();
+    if known { wgpu::TextureUsages::TRANSIENT_ATTACHMENT } else { wgpu::TextureUsages::empty() }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn memoryless() -> wgpu::TextureUsages {
+    wgpu::TextureUsages::TRANSIENT_ATTACHMENT
 }
 
 pub struct Target {

@@ -16,6 +16,7 @@ pub mod gpu;
 pub mod weather;
 mod wiring;
 
+pub use cloud_field::{CloudField, Grid};
 pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
 pub use weather::{TimeOfDay, Weather};
@@ -52,7 +53,7 @@ pub struct Scene<'a> {
     pub camera: Camera,
     pub seat: Seat,
     pub light: Light,
-    /// Changing this rebuilds the sky, so do it behind a loading screen.
+    /// The cumulus appear once [`Renderer::give_clouds`] has been handed the field for this weather.
     pub weather: Weather,
     /// Seconds, for motion that belongs to the picture only.
     pub time: f64,
@@ -153,7 +154,7 @@ impl Renderer {
             &[HDR_FORMAT],
             Some((behind_everything(), gpu.quality.samples)),
         );
-        let finish = Finish::new(&gpu, format, &finish_inputs(&uniforms, &air, &targets));
+        let finish = Finish::new(&gpu, format, &frame_layout, &finish_inputs(&uniforms, &targets));
         Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, sky, finish, targets }
     }
 
@@ -163,8 +164,19 @@ impl Renderer {
             self.clouds.resize(&self.gpu, self.targets.scene);
             self.frame_groups =
                 frame_groups(&self.gpu.device, &self.frame_layout, &self.uniforms, &self.smooth_clamp, &self.air, &self.clouds);
-            self.finish.resize(&self.gpu, &finish_inputs(&self.uniforms, &self.air, &self.targets));
+            self.finish.resize(&self.gpu, &finish_inputs(&self.uniforms, &self.targets));
         }
+    }
+
+    /// How finely this machine wants its clouds grown.
+    pub fn cloud_grid(&self) -> Grid {
+        Grid::of(self.gpu.quality)
+    }
+
+    /// Hand over a field grown with [`CloudField::grow`], on another thread if there is one. Until the
+    /// field matches the scene's weather the sky has no cumulus, and drawing never waits for it.
+    pub fn give_clouds(&mut self, field: &CloudField) {
+        self.clouds.take(&self.gpu, field);
     }
 
     /// Draw one picture into `output`, which must have the display size and format given earlier.
@@ -198,7 +210,7 @@ impl Renderer {
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
         }
-        self.finish.run(&self.gpu, &mut encoder, &scene.frame.pilot, scene.time, output);
+        self.finish.run(&self.gpu, &mut encoder, &self.frame_groups[layer], &scene.frame.pilot, scene.time, output);
         self.gpu.queue.submit([encoder.finish()]);
     }
 }
@@ -231,8 +243,8 @@ fn frame_groups(
     })
 }
 
-fn finish_inputs<'a>(frame: &'a wgpu::Buffer, air: &'a Atmosphere, targets: &'a Targets) -> finish::Inputs<'a> {
-    finish::Inputs { frame, ambient: &air.ambient, scene: targets.seen(), scene_size: targets.scene, display_size: targets.display }
+fn finish_inputs<'a>(frame: &'a wgpu::Buffer, targets: &'a Targets) -> finish::Inputs<'a> {
+    finish::Inputs { frame, scene: targets.seen(), scene_size: targets.scene, display_size: targets.display }
 }
 
 /// Fills only what no solid thing has covered.
