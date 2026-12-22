@@ -189,6 +189,9 @@ impl Flight {
         let speed = flight.jet.approach_speed();
         flight = Flight::begin(law, pos, slope, speed);
         flight.jet.gear = Gear { door: 0.0, leg: 1.0, down: true };
+        // Going down needs less than keeping level.
+        let lever = 0.55 * flight.jet.cruise_lever();
+        (flight.jet.spool, flight.command.lever) = (lever, lever);
         flight
     }
 

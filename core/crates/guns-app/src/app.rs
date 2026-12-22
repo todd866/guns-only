@@ -24,6 +24,7 @@ use crate::mission::{Cue as Moment, Record, Run, Stage};
 use crate::runway::Runway;
 use crate::scene::{Kind, Outcome, Scene};
 use crate::settings::{LOUDEST, Settings, Steer};
+use crate::struggle::Struggle;
 use crate::when::Conditions;
 use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
@@ -184,6 +185,7 @@ pub struct App {
     timing: Timing,
     machine: String,
     school: School,
+    struggle: Struggle,
     desk: Option<Desk>,
     /// The page of things to fly, while it is open.
     elsewhere: Option<Elsewhere>,
@@ -285,6 +287,7 @@ impl App {
             timing: Timing::default(),
             machine: String::new(),
             school,
+            struggle: Struggle::default(),
             desk: None,
             elsewhere: None,
             runway: None,
@@ -534,6 +537,7 @@ impl App {
 
         let input = self.gate.pass(&self.settings.comfort.settle(&raw), step.elapsed);
         let intent = self.obey(&input, &raw, step.elapsed);
+        self.offer_easy(&intent, step.elapsed);
         let at_sea = self.at_sea();
         let helped = self.settings.easy || self.device == Device::Remote;
         let live = self.run.as_ref().is_some_and(|r| r.is_live());
@@ -1398,6 +1402,20 @@ impl App {
                 }
                 rest
             }
+        }
+    }
+
+    /// Once, and in one line, to somebody for whom the stick is too much.
+    fn offer_easy(&mut self, intent: &Intent, dt: f64) {
+        let known = &mut self.school.teacher.known;
+        let Intent::Hands(c) = intent else { return };
+        if known.offered || known.pilot || self.settings.easy || self.menu.page != Page::Flying || self.helo.is_some() {
+            return;
+        }
+        if self.struggle.watch(c.roll, self.now.gcas.flying, self.flight.crashed.is_some(), dt) {
+            known.offered = true;
+            self.unsaved = true;
+            self.note = Some(("TOO MUCH? EASY FLYING IS IN THE MENU, UNDER HELP", 9.0));
         }
     }
 
