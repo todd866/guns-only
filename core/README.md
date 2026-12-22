@@ -56,8 +56,7 @@ Until the field in hand matches `Scene::weather` the sky has cirrus but no cumul
 may change at any time; a new sun relights the clouds once, on the graphics card.
 
 Nothing in group 0 knows about solid things: `sun_light` holds the shadows of clouds, not of hills.
-Each lit solid pixel pays for 7 texture reads: 2 in `sun_light`, 3 in `through_air` and 2 more where
-cloud is in front.
+Each lit solid pixel pays for 5 texture reads: 2 in `sun_light` and 3 in `through_air`.
 
 ## Working without a graphics card
 
