@@ -142,6 +142,7 @@ impl Screen {
     /// One picture: move the game on to the moment it will be seen, and draw that.
     pub fn show(&mut self, app: &mut App, shown_at: f64, size: (u32, u32), input: &DeviceInput) -> (Outcome, Feedback) {
         let start = Instant::now();
+        app.set_shape(size);
         let feedback = app.advance(shown_at, input);
         let think = milliseconds(start);
         if app.take_cut() {

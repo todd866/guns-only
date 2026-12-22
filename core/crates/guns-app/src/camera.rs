@@ -1,7 +1,7 @@
 //! Where the picture is taken from.
 
 use crate::hands::Look;
-use guns_core::math::{lag, lerp};
+use guns_core::math::{atan2, lag, lerp, tan};
 use guns_core::units::deg;
 use guns_core::{JetFrame, Quat, V3, v3};
 use guns_render::{Camera, Seat, head};
@@ -18,6 +18,8 @@ const EYE: V3 = v3(0.0, 1.057, 6.915);
 /// Up and down. About what fits on a screen across a room without bending the edges.
 const COCKPIT_FOV: f64 = 60.0;
 const CHASE_FOV: f64 = 52.0;
+/// The least from side to side, whatever the shape of the picture.
+const NARROWEST: f64 = 44.0;
 const CHASE_BACK: f64 = 27.0;
 const CHASE_UP: f64 = 5.5;
 
@@ -61,6 +63,12 @@ pub fn camera(view: View, jet: &JetFrame, chase: &Chase, look: Look) -> (Camera,
     }
 }
 
+/// A tall picture sees higher and lower, not narrower: a phone held upright still has the wing tips in it.
+pub fn no_narrower(camera: Camera, shape: f64) -> Camera {
+    let least = tan(deg(NARROWEST * 0.5)) / shape;
+    Camera { fov_y: camera.fov_y.max(2.0 * atan2(least, 1.0)), ..camera }
+}
+
 /// Around the title: slowly circling the jet.
 pub fn showing(jet: &JetFrame, seconds: f64) -> (Camera, Seat) {
     let from = jet.vel.heading() + 2.5 + 0.12 * seconds;
@@ -84,6 +92,14 @@ mod tests {
         assert!(c.att.forward().x > 0.4);
         let (c, _) = camera(View::Cockpit, &jet, &Chase::default(), Look { right: 0.0, up: 0.5 });
         assert!(c.att.forward().y > 0.4);
+    }
+
+    #[test]
+    fn only_a_tall_picture_is_widened() {
+        let c = Camera { eye: V3::ZERO, att: Quat::IDENTITY, fov_y: deg(CHASE_FOV), near: 0.5 };
+        assert_eq!(no_narrower(c, 4.0 / 3.0).fov_y, c.fov_y);
+        let (x, _) = no_narrower(c, 0.46).project(0.46, V3::from_heading(deg(22.0), 0.0)).expect("ahead");
+        assert!((x - 1.0).abs() < 1e-6, "{x}");
     }
 
     #[test]

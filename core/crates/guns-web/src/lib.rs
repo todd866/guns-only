@@ -7,7 +7,8 @@
 
 mod prepare;
 
-use guns_app::{App, Floor, Outcome, RUNWAY_LAMPS, SKY, Screen, weather};
+use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, SKY, Screen, weather};
+use guns_core::units::{to_deg, to_kt};
 use guns_core::{DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::arrive::Arrival;
@@ -76,6 +77,8 @@ pub struct Game {
 const FLYING: u32 = 1 << 0;
 const LOST: u32 = 1 << 1;
 const CLASSIC: u32 = 1 << 2;
+/// The buttons for faster and slower should be on the glass.
+const SPEED: u32 = 1 << 3;
 
 #[wasm_bindgen]
 impl Game {
@@ -123,8 +126,19 @@ impl Game {
         self.screen.rehearse(&mut self.app);
     }
 
+    /// Draw for a phone this many points high, with these edges kept clear, or for no phone when it is 0.
+    pub fn glass(&mut self, tall: f32, left: f32, top: f32, right: f32, bottom: f32) {
+        self.app.set_glass((tall > 0.0).then_some(Glass { tall, edges: [left, top, right, bottom] }));
+    }
+
+    /// Sit outside, where nothing is missing, because this visit will have no cockpit.
+    pub fn outside(&mut self) {
+        self.app.begin_outside();
+    }
+
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
-    /// two triggers. Returns [`FLYING`], [`LOST`] and [`CLASSIC`].
+    /// two triggers, then where a finger is or was, and 1 while it slides. On glass the first stick is a
+    /// thumb and the second is another. Returns [`FLYING`], [`LOST`], [`CLASSIC`] and [`SPEED`].
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -150,11 +164,31 @@ impl Game {
             left: [axis(0), axis(1)],
             right: [axis(2), axis(3)],
             triggers: [axis(4), axis(5)],
+            touch: [axis(6), axis(7)],
+            touching: u32::from(axis(8) > 0.0),
             pads,
-            ..Default::default()
         };
         let (outcome, feedback) = self.screen.show(&mut self.app, now, (width, height), &input);
-        Ok(if feedback.keep_awake { FLYING } else { 0 } | if outcome == Outcome::Lost { LOST } else { 0 } | if self.app.wants_classic() { CLASSIC } else { 0 })
+        let said = [
+            (feedback.keep_awake, FLYING),
+            (outcome == Outcome::Lost, LOST),
+            (self.app.wants_classic(), CLASSIC),
+            (self.app.wants_speed(), SPEED),
+        ];
+        Ok(said.iter().filter(|(is, _)| *is).fold(0, |all, (_, bit)| all | bit))
+    }
+
+    /// How it is flying, for the page's test: heading, bank and climb in degrees, knots, and 1 in the air, 2 in
+    /// the menu or 0 on the title.
+    pub fn state(&self) -> Vec<f64> {
+        let jet = &self.app.frame().player;
+        let page = match self.app.page() {
+            Page::Title => 0.0,
+            Page::Flying => 1.0,
+            Page::Paused => 2.0,
+        };
+        let (_, _, bank) = jet.att.heading_pitch_bank();
+        vec![to_deg(jet.vel.heading()), to_deg(bank), to_deg(jet.vel.elevation()), to_kt(jet.cas), page]
     }
 
     /// The page was hidden or lost the keyboard.
@@ -183,6 +217,11 @@ impl Game {
         self.coming = Some(Coming { arrival: Arrival::new(&self.screen.renderer().gpu, SKY.light().sun), parts, scenery, part: 0, row: 0 });
     }
 
+    /// Some of the land is still on its way.
+    pub fn arriving(&self) -> bool {
+        self.coming.is_some()
+    }
+
     fn bring_in_land(&mut self) -> Result<(), JsError> {
         let Some(c) = &mut self.coming else { return Ok(()) };
         let gpu = &self.screen.renderer().gpu;
@@ -199,6 +238,8 @@ impl Game {
             room -= piece.len();
             c.row += take;
             if c.row == rows {
+                // It is on the graphics card, or in the program, and the page can have the room back.
+                c.parts[c.part] = Uint8Array::new_with_length(0);
                 (c.part, c.row) = (c.part + 1, 0);
             }
         }

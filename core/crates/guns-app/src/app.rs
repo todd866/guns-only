@@ -1,10 +1,11 @@
 //! Ties the pieces together, once for each picture.
 
-use crate::camera::{Chase, View, camera, showing};
+use crate::camera::{Chase, View, camera, no_narrower, showing};
 use crate::circuit::rotate_speed;
 use crate::clock::Clock;
 use crate::demo::Demo;
 use crate::flight::{Begin, Flight, Intent};
+use crate::glass::{self, Glass};
 use crate::hands::{Gate, Hands, Order};
 use crate::hud::{self, Card, Shown};
 use crate::land::Land;
@@ -12,10 +13,11 @@ use crate::menu::{Choice, Menu, Page, Reader};
 use crate::settings::Settings;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::timing::{Cost, Timing};
-use guns_core::{Device, DeviceInput, EventKind, Frame, V3, math, units::deg};
+use guns_core::{Device, DeviceInput, EventKind, Frame, V3, button, math, units::deg};
 use guns_flight::{Handling, steady_wind};
 use guns_render::guns_life::{Country, Life, Sight};
 use guns_render::guns_world::runway;
+use guns_render::overlay::HEIGHT;
 use guns_render::{Camera, Overlay, Renderer, Scene, Seat, TimeOfDay, Weather};
 use std::sync::Arc;
 
@@ -41,6 +43,11 @@ struct Veil {
     /// 0 clear .. 1 nothing can be seen.
     thick: f64,
 }
+
+/// The first thing said, except on a phone.
+const WHERE_HELP_IS: &str = "CONTROLS ARE IN THE PAUSE MENU";
+/// How long a thumb flies before it is offered a second thing to do.
+const SPEED_AFTER: f64 = 6.0;
 
 /// The jet is lifted to at least this far above land that appears under it.
 const CLEAR_OF_NEW_LAND: f64 = 200.0;
@@ -83,6 +90,12 @@ pub struct App {
     seconds: f64,
 
     device: Device,
+    /// The phone it is on, if it is on one.
+    glass: Option<Glass>,
+    /// Width of the picture over its height.
+    shape: f64,
+    /// Seconds that a thumb on glass has flown.
+    slid: f64,
     card: Option<Card>,
     leaving: bool,
     /// Where a flight begins, and where this one did. They differ while the player is choosing.
@@ -121,12 +134,15 @@ impl App {
             veil: Veil::default(),
             seconds: 0.0,
             device: Device::None,
+            glass: None,
+            shape: 16.0 / 9.0,
+            slid: 0.0,
             card: None,
             leaving: false,
             begin: Begin::Air,
             begun: Begin::Air,
             thump: 0.0,
-            note: Some(("CONTROLS ARE IN THE PAUSE MENU", 3.5)),
+            note: Some((WHERE_HELP_IS, 3.5)),
             timing: Timing::default(),
             machine: String::new(),
         }
@@ -149,6 +165,21 @@ impl App {
     /// Name the graphics card, for the timing display.
     pub fn set_machine(&mut self, name: &str) {
         self.machine = name.to_owned();
+    }
+
+    /// It is played on glass, and this is how much there is.
+    pub fn set_glass(&mut self, glass: Option<Glass>) {
+        self.glass = glass;
+    }
+
+    /// The size of the picture, in anything.
+    pub fn set_shape(&mut self, (width, height): (u32, u32)) {
+        self.shape = f64::from(width.max(1)) / f64::from(height.max(1));
+    }
+
+    /// The buttons for faster and slower would be of use now. A page draws its own.
+    pub fn wants_speed(&self) -> bool {
+        self.device == Device::Touch && self.menu.page == Page::Flying && self.slid > SPEED_AFTER
     }
 
     pub fn page(&self) -> Page {
@@ -188,8 +219,21 @@ impl App {
         }
         self.veil.thick =
             (self.veil.thick + if self.veil.closing { step.elapsed / 0.4 } else { -step.elapsed / 0.9 }).clamp(0.0, 1.0);
-        self.note = self.note.map(|(words, left)| (words, left - step.elapsed)).filter(|(_, left)| *left > 0.0);
+        self.hint(&input, step.elapsed);
+        let waits = self.device == Device::Touch && self.slid == 0.0;
+        self.note = self.note.map(|(words, left)| (words, if waits { left } else { left - step.elapsed })).filter(|(_, left)| *left > 0.0);
         self.feedback()
+    }
+
+    /// On glass the first words wait for a thumb, and then say what to do with it next.
+    fn hint(&mut self, input: &DeviceInput, dt: f64) {
+        if self.device != Device::Touch || self.menu.page != Page::Flying || input.touching == 0 {
+            return;
+        }
+        if self.slid == 0.0 && self.note.is_some_and(|(words, _)| words == WHERE_HELP_IS) {
+            self.note = Some((glass::NEXT_HINT, 5.0));
+        }
+        self.slid += dt;
     }
 
     /// Hide the picture, for [`App::land_arrives`]. True once nothing can be seen.
@@ -265,6 +309,13 @@ impl App {
                     self.order(order, raw);
                 }
                 intent
+            }
+            Page::Paused if self.device == Device::Touch && self.card.is_none() && input.pressed & button::A != 0 => {
+                let choices = self.menu.choices();
+                let line = self.glass.and_then(|g| g.line_at(self.shape as f32 * HEIGHT, choices.len(), input));
+                // Beside the menu is the picture behind it, and a tap there goes back to it.
+                self.choose(line.map_or(Choice::Resume, |i| choices[i]), raw);
+                rest
             }
             Page::Paused => {
                 if input.keys_pressed & guns_core::key::R != 0 {
@@ -472,10 +523,11 @@ impl App {
     }
 
     fn camera(&self) -> (Camera, Seat) {
-        match self.menu.page {
+        let (camera, seat) = match self.menu.page {
             Page::Title => showing(&self.shown.player, self.seconds),
             _ => self.camera_from(self.settings.view),
-        }
+        };
+        (no_narrower(camera, self.shape), seat)
     }
 
     fn camera_from(&self, view: View) -> (Camera, Seat) {
@@ -510,7 +562,10 @@ impl App {
                 settings: &self.settings,
                 device: self.device,
                 card: self.card,
-                note: self.note.map(|(words, _)| words),
+                note: self.note.map(|(words, _)| match self.device {
+                    Device::Touch if words == WHERE_HELP_IS => glass::FIRST_HINT,
+                    _ => words,
+                }),
                 crashed: self.flight.crashed,
                 fault: self.flight.fault,
                 runway: self.land.runway(),
@@ -520,6 +575,7 @@ impl App {
                 veil: self.veil.thick as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,
+                glass: self.glass,
             },
             display,
         )

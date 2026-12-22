@@ -12,6 +12,8 @@ mod clock;
 pub mod craft;
 mod demo;
 pub mod flight;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod glass;
 mod hands;
 pub mod helo;
 mod helo_assets;
@@ -34,6 +36,7 @@ mod timing;
 pub use app::{App, Feedback, SKY, weather};
 pub use assets::{Assets, FILES, RUNWAY_LAMPS};
 pub use helo_assets::{HELO_FILES, HeloAssets};
+pub use glass::Glass;
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;
 pub use screen::{Outcome, Screen};

@@ -63,6 +63,8 @@ pub struct Hands {
     go: bool,
     /// Speed the jet holds for a thumb.
     speed: f64,
+    /// How long a finger has been on faster or slower.
+    pushed: f64,
     thumb: ThumbStick,
 }
 
@@ -92,6 +94,7 @@ impl Default for Hands {
             help: true,
             go: false,
             speed: SPEED_START,
+            pushed: 0.0,
             thumb: ThumbStick::default(),
         }
     }
@@ -109,10 +112,11 @@ impl Hands {
         let device = Device::from_u32(input.device);
         if device != self.device {
             // Pick up where the last device left off, so that changing hands never jolts the engine.
-            if self.device == Device::Remote {
+            let one_thumb = |d: Device| matches!(d, Device::Remote | Device::Touch);
+            if one_thumb(self.device) {
                 self.throttle = jet.throttle;
             }
-            if device == Device::Remote && self.device != Device::None {
+            if one_thumb(device) && self.device != Device::None {
                 self.speed = jet.cas.clamp(SPEED_RANGE.0, SPEED_RANGE.1);
             }
             self.device = device;
@@ -120,7 +124,8 @@ impl Hands {
         match device {
             Device::Remote => self.remote(input, frame, dt),
             Device::Pad => self.pad(input, frame, dt),
-            Device::None | Device::Keyboard | Device::Touch => self.keyboard(input, frame, dt),
+            Device::Touch => self.glass(input, frame, dt),
+            Device::None | Device::Keyboard => self.keyboard(input, frame, dt),
         }
     }
 
@@ -186,6 +191,35 @@ impl Hands {
         let (x, y) = self.thumb.update(touching, input.touch);
         let intent = Thumb { touching, x: soften(x), y: soften(y), speed: self.speed, go: self.go };
         let orders = [(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView), (button::CLICK, Order::Again)];
+        (Intent::Thumb(intent), pressed(input.pressed, &orders))
+    }
+
+    /// A thumb on a phone flies the remote's law. The shell measures the slide in points, so that it is as
+    /// long on every phone. Up is climb, because this thumb is on the picture and not beside it.
+    fn glass(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
+        self.look.turn(round_dead_zone(input.right, 0.1), dt);
+        let push = f64::from(input.triggers[1] - input.triggers[0]);
+        if push == 0.0 {
+            self.pushed = 0.0;
+        } else {
+            // A tap is one step, as on the remote. A finger that stays goes on changing it.
+            let by = if self.pushed == 0.0 {
+                SPEED_STEP
+            } else if self.pushed > 0.4 {
+                3.0 * SPEED_STEP * dt
+            } else {
+                0.0
+            };
+            self.speed = (self.speed + push * by).clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+            self.pushed += dt;
+        }
+        // On the ground, faster means take off.
+        self.go = frame.player.on_ground && (self.go && push >= 0.0 || push > 0.0);
+        let [x, y] = input.left.map(f64::from);
+        let intent = Thumb { touching: input.touching != 0, x: soften(x), y: -soften(y), speed: self.speed, go: self.go };
+        // After a landing a tap is for another. Its card says so.
+        let tap = if frame.approach.grade.is_some() { Order::Again } else { Order::Pause };
+        let orders = [(button::A, tap), (button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)];
         (Intent::Thumb(intent), pressed(input.pressed, &orders))
     }
 
@@ -377,6 +411,18 @@ mod tests {
         assert!((thumb.update(true, [0.9, 0.3]).0 - 1.0).abs() < 1e-6);
         assert!((thumb.update(true, [0.6, 0.3]).0 - 0.5).abs() < 1e-6);
         assert_eq!(thumb.update(false, [0.6, 0.3]), (0.0, 0.0));
+    }
+
+    #[test]
+    fn faster_is_one_step_then_a_run_and_a_tap_is_the_menu() {
+        let mut hands = Hands::default();
+        let mut fly = |input: DeviceInput| hands.fly(&DeviceInput { device: Device::Touch as u32, ..input }, &Frame::default(), FRAME);
+        let speed = |intent: Intent| if let Intent::Thumb(t) = intent { t.speed } else { panic!("{intent:?}") };
+        let faster = DeviceInput { triggers: [0.0, 1.0], ..Default::default() };
+        (0..10).for_each(|_| assert_eq!(speed(fly(faster).0), SPEED_START + SPEED_STEP));
+        (0..60).for_each(|_| drop(fly(faster)));
+        assert!(speed(fly(faster).0) > SPEED_START + 2.0 * SPEED_STEP);
+        assert_eq!(fly(DeviceInput { pressed: button::A, ..Default::default() }).1, [Order::Pause]);
     }
 
     #[test]
