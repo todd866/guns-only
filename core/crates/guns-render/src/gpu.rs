@@ -87,8 +87,10 @@ impl Gpu {
         })
     }
 
+    /// Something to draw into. With several samples a pixel it never leaves the card's own tile memory:
+    /// it must be cleared when a pass begins and thrown away, or resolved, when it ends.
     pub fn target(&self, label: &str, size: (u32, u32), format: wgpu::TextureFormat, samples: u32) -> Target {
-        let sampled = if samples == 1 { wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() };
+        let sampled = if samples == 1 { wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::TRANSIENT_ATTACHMENT };
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
@@ -97,6 +99,23 @@ impl Gpu {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | sampled,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = texture.create_view(&Default::default());
+        Target { texture, view }
+    }
+
+    /// A texture that compute shaders write and every later pass reads.
+    pub fn canvas(&self, label: &str, size: (u32, u32), format: wgpu::TextureFormat) -> Target {
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
