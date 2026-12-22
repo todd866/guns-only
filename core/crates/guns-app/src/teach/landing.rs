@@ -5,13 +5,13 @@
 //!
 //! Whatever the player leaves alone for too long the jet does for them. Then the next lesson is the same one.
 
-use super::{Move, Prompt};
+use super::{Move, Prompt, by_hand};
 use crate::circuit::{GEAR_LIMIT, INITIAL_SPEED};
 use crate::flight::Intent;
 use crate::hands::Order;
 use crate::help::Ring;
 use crate::thumb::Thumb;
-use guns_core::Frame;
+use guns_core::{Controls, Frame};
 use guns_core::frame::Leg;
 use guns_core::math::{G0, PI, lerp, ramp, remainder, tan};
 use guns_core::units::{KT, deg, to_kt};
@@ -51,6 +51,8 @@ pub struct Doing {
     pub lean: f64,
     pub pull: f64,
     pub power: f64,
+    /// The jet's own stick and lever, when that is what is in the hands.
+    pub own: Option<Controls>,
 }
 
 /// How far to turn to be on the runway's line well before the runway, by aiming a little to the far side of it.
@@ -168,6 +170,10 @@ impl Landing {
         let across = remainder(way - a.heading, 2.0 * PI);
         let wheels_up = jet.surfaces.gear == 0.0;
 
+        // What is the player's to fly is flown with the stick itself. The lever is, too, once that is.
+        let mine = |c: Controls| Intent::Hands(Controls { power_free: !self.mine(Part::Speed), wheels_free: false, ..c });
+        let by_hand = doing.own.map(mine);
+
         if jet.on_ground {
             // Steering on the ground is another day's lesson. She keeps to the middle.
             return (carried(0.0, 0.0), None);
@@ -175,7 +181,7 @@ impl Landing {
         match a.leg {
             Leg::Break if !self.taken => {
                 let toward = doing.lean * self.side;
-                if self.turning.is_none() && toward > 0.35 {
+                if self.turning.is_none() && toward > if doing.own.is_some() { 0.08 } else { 0.35 } {
                     self.turning = Some(0.0);
                 }
                 let Some(turning) = &mut self.turning else {
@@ -185,6 +191,14 @@ impl Landing {
                     return (Intent::Ring(Ring { heading: a.heading, climb: 0.0, power: 0.0, speed: INITIAL_SPEED, still: 0.0 }), None);
                 };
                 *turning += dt;
+                if let Some(by_hand) = by_hand {
+                    // Letting go keeps the bank, and only a pull turns it. Too high or too low, and she takes it.
+                    let bank = jet.att.heading_pitch_bank().2 * self.side;
+                    self.broke += if bank > deg(30.0) && doing.pull > 0.1 { dt } else { 0.0 };
+                    let lost = !(-deg(14.0)..deg(18.0)).contains(&jet.vel.elevation()) || !(-deg(20.0)..deg(100.0)).contains(&bank);
+                    self.taken = self.free > 3.0 || *turning > BREAK_LASTS || lost;
+                    return (by_hand, None);
+                }
                 if self.free > 1.0 || *turning > BREAK_LASTS {
                     self.taken = true;
                 } else if toward > 0.2 {
@@ -203,7 +217,7 @@ impl Landing {
                 self.rescued |= late;
                 (ring(steer, a.steer.elevation(), a.speed), (late && !self.lowered).then_some(Order::Gear))
             }
-            Leg::Base if self.mine(Part::Turn) && !self.taken && self.free < TURN_WAITS => {
+            Leg::Base if self.mine(Part::Turn) && !self.taken && (self.free < TURN_WAITS || by_hand.is_some() && self.free < 2.0 * TURN_WAITS) => {
                 if a.lateral * self.side < -80.0 {
                     // Gone through the line. The quickest way back is hers.
                     (self.taken, self.rescued) = (true, true);
@@ -212,14 +226,27 @@ impl Landing {
                 if self.wrong > WRONG {
                     (self.taken, self.rescued) = (true, true);
                 }
+                if let Some(by_hand) = by_hand {
+                    let far = jet.vel.elevation() - a.steer.elevation();
+                    if far.abs() > deg(9.0) || jet.att.heading_pitch_bank().2.abs() > deg(75.0) {
+                        (self.taken, self.rescued) = (true, true);
+                    }
+                    return (by_hand, None);
+                }
                 // All of a lean is a little more than the marks ask for, so that there is something in hand.
                 let toward = if doing.lean * steer > 0.0 { (1.25 * steer.abs()).max(round(deg(25.0))) } else { round(deg(30.0)) };
                 (ring((doing.lean / 0.55).clamp(-1.0, 1.0) * toward, a.steer.elevation() + deg(4.0) * doing.pull, a.speed), None)
             }
-            Leg::Final if self.mine(Part::Line) && a.distance > HANDS_BACK && !a.flare && !self.taken && self.free < LINE_WAITS => {
+            Leg::Final if self.mine(Part::Line) && a.distance > HANDS_BACK && !a.flare && !self.taken && (self.free < LINE_WAITS || by_hand.is_some() && miss.abs() < 40.0) => {
                 if a.distance < 1_000.0 && (miss.abs() > 60.0 && a.lateral.abs() > 45.0 || a.vertical.abs() > 40.0) {
                     // She helps, and it does not count.
                     (self.taken, self.rescued) = (true, true);
+                }
+                if let Some(by_hand) = by_hand {
+                    if a.vertical < -28.0 || a.vertical > 60.0 {
+                        (self.taken, self.rescued) = (true, true);
+                    }
+                    return (by_hand, None);
                 }
                 let climb = (self.climb.unwrap_or(jet.vel.elevation()) + deg(3.0) * doing.pull * dt).clamp(-deg(7.0), deg(6.0));
                 self.climb = Some(climb);
@@ -287,6 +314,10 @@ impl Landing {
         self.sink = -jet.vel.y;
         let (moment, control) = match a.leg {
             Leg::Break if self.taken => (if self.broke > 1.0 { "" } else { "break.show" }, None),
+            Leg::Break if doing.own.is_some() && self.turning.is_some() => {
+                let next = by_hand::go(jet, self.side * deg(70.0), 0.0, false);
+                ("break.pull", next)
+            }
             Leg::Break => match self.turning {
                 None => ("break.ask", lean(if side < 0.0 { "LEFT" } else { "RIGHT" })),
                 Some(t) if t < 0.5 && doing.pull < 0.3 => return false,
@@ -301,7 +332,7 @@ impl Landing {
             Leg::Base if self.taken => ("turn.auto", None),
             Leg::Base if self.mine(Part::Turn) => {
                 let off = remainder(a.steer.heading() - jet.vel.heading(), 2.0 * PI);
-                let want = if off.abs() < deg(1.5) { None } else { Some((Move::Fly([(off / deg(14.0)).clamp(-1.0, 1.0) as f32, 0.0]), "")) };
+                let want = if doing.own.is_some() { by_hand::go(jet, off, a.steer.elevation(), false) } else if off.abs() < deg(1.5) { None } else { Some((Move::Fly([(off / deg(14.0)).clamp(-1.0, 1.0) as f32, 0.0]), "")) };
                 (if self.free > TURN_WAITS { "turn.again" } else { "turn.ask" }, want)
             }
             Leg::Base => ("turn.auto", None),
@@ -322,7 +353,8 @@ impl Landing {
                 let (off, short) = (to_line(frame), a.steer.elevation() - jet.vel.elevation());
                 let gentle = |x: f64, full: f64| if x.abs() < full * 0.15 { 0.0 } else { (x / full).clamp(-1.0, 1.0) as f32 };
                 let way = [gentle(off, deg(10.0)), gentle(short, deg(3.0))];
-                (if self.free > LINE_WAITS { "line.again" } else { "line.ask" }, (way != [0.0; 2]).then_some((Move::Fly(way), "")))
+                let want = if doing.own.is_some() { by_hand::go(jet, off, a.steer.elevation(), true) } else { (way != [0.0; 2]).then_some((Move::Fly(way), "")) };
+                (if self.free > LINE_WAITS && want.is_some() { "line.again" } else { "line.ask" }, want)
             }
             Leg::Final => ("final.auto", None),
             Leg::Initial if self.again && self.time < 6.0 => ("landing.again", None),
