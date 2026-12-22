@@ -4,6 +4,7 @@ use crate::air::{Air, Atmosphere, KT_PER_MPS, SEA_LEVEL_DENSITY, calibrated};
 use crate::f22::*;
 use crate::forces::{Change, Command, Flow, Held, Motion, Shape, g_window};
 use crate::gear::LOCKED;
+use crate::wake::Outside;
 use crate::{Gear, Handling};
 use guns_core::math::{G0, approach, asin, atan2, lag, sin_cos, smoothstep, wrap_pi};
 use guns_core::units::{LB, to_deg};
@@ -58,6 +59,8 @@ pub struct Jet {
     /// Close enough to a limit to shake.
     pub buffet: bool,
     buffet_for: f64,
+    /// What the air behind somebody else is doing to it. Whoever knows who is near sets it before each tick.
+    pub outside: Outside,
 }
 
 /// Steeper than this the horizon no longer says which way is up.
@@ -100,6 +103,7 @@ impl Jet {
             lift_g: 1.0,
             buffet: false,
             buffet_for: 0.0,
+            outside: Outside::default(),
         };
         jet.thrust = law.thrust(jet.spool, jet.mach(), &jet.air());
         jet
@@ -199,6 +203,7 @@ impl Jet {
             shape: self.shape,
             nozzle: self.nozzle,
             mass: self.mass,
+            outside: self.outside,
         };
         let target = held.nozzle_target(&start, &Flow::new(&start, felt, &day.at(start.pos.y)));
         self.nozzle = approach(self.nozzle, target, NOZZLE_RATE * DT);

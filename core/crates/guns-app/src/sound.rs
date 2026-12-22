@@ -51,8 +51,8 @@ impl Sound {
                     self.heard.firmness = event.strength;
                     self.play(Cue::Touchdown);
                 }
-                EventKind::CrashedGround | EventKind::CrashedWater => self.play(Cue::Crash),
-                EventKind::GcasOn => self.play(Cue::FlyUp),
+                EventKind::CrashedGround | EventKind::CrashedWater | EventKind::Collided => self.play(Cue::Crash),
+                EventKind::GcasOn | EventKind::AvoidOn => self.play(Cue::FlyUp),
                 EventKind::NewBest => self.play(Cue::NewBest),
                 _ => {}
             }

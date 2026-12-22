@@ -24,7 +24,8 @@ pub fn lines(desk: &Desk, settings: &Settings, known: &Known, device: Device) ->
         .map(|row| match row {
             Row::Done => ("BACK TO THE MENU", "", ""),
             Row::Pilot => ("I ALREADY FLY", on(known.pilot, "YES", "NO"), "YES: EVERY INSTRUMENT, PLAIN CONTROLS, AND NOBODY EXPLAINS"),
-            Row::Help => ("THE JET HELPS", on(settings.help, "ON", "OFF"), "ON: LEAN TO TURN. LET GO AND IT FLIES LEVEL"),
+            Row::Easy => ("EASY FLYING", on(settings.easy, "ON", "OFF"), "ON: LEAN TO TURN. LET GO AND IT FLIES LEVEL"),
+            Row::Help => ("MARKS AND ADVICE", on(settings.help, "ON", "OFF"), ""),
             Row::Text => ("TEXT", on(c.large, "LARGE", "NORMAL"), ""),
             Row::Units => ("UNITS", on(c.metric, "KM/H AND METRES", "KNOTS AND FEET"), "PEOPLE IN THE STORY STILL SAY FEET"),
             Row::Climb => ("TO CLIMB", on(c.up, "PUSH UP", "PULL BACK"), "A REAL STICK IS PULLED BACK"),

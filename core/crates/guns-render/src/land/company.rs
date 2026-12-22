@@ -7,6 +7,13 @@ use super::kit::{Corner, Kit};
 /// What the scenery file calls these; see `MATERIALS` in assets/scenery/pack.py.
 const WOOL: i8 = 2;
 const METAL: i8 = 6;
+/// What moves: canvas and flags, whose openness says how many metres they give instead, and a big wheel.
+/// Keep in step with scenery.wgsl.
+const CLOTH: i8 = 8;
+const FLYING: i8 = 9;
+const TURNING: i8 = 10;
+/// Height of the middle of the big wheel, metres. Keep in step with scenery.wgsl.
+const HUB: f32 = 14.5;
 
 type Color = [f32; 3];
 const CREAM: Color = [0.62, 0.57, 0.47];
@@ -280,6 +287,22 @@ impl Making<'_> {
         }
     }
 
+    /// A sheet in small pieces, which can move. `gives` is how many metres, by how far along and how far up.
+    fn cloth(&mut self, at: [[f32; 3]; 4], [along, up]: [u32; 2], color: Color, made_of: i8, gives: impl Fn(f32, f32) -> f32) {
+        let mix = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] { core::array::from_fn(|k| a[k] + (b[k] - a[k]) * t) };
+        for j in 0..up {
+            for i in 0..along {
+                let ends = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)].map(|(i, j)| (i as f32 / along as f32, j as f32 / up as f32));
+                let first = self.kit.corners.len();
+                self.sheet(ends.map(|(u, v)| mix(mix(at[0], at[1], u), mix(at[3], at[2], u), v)), color, made_of);
+                for (k, c) in self.kit.corners[first..].iter_mut().enumerate() {
+                    let (u, v) = ends[k % 4];
+                    c.color[3] = (gives(u, v).clamp(0.0, 1.0) * 255.0) as u8;
+                }
+            }
+        }
+    }
+
     /// Walls and a roof with a ridge along z.
     fn house(&mut self, half: [f32; 2], eaves: f32, ridge: f32, walls: Color, roof: Color) {
         let [x, z] = half;
@@ -304,7 +327,8 @@ impl Making<'_> {
             for k in 0..6 {
                 let (a, b) = (k as f32 / 6.0, (k + 1) as f32 / 6.0);
                 let color = if i < 7 && b < 0.42 { BLUE } else if i % 2 == 0 { RED } else { WHITE };
-                self.sheet([[x + bow(a), lo, z + a * long], [x + bow(b), lo, z + b * long], [x + bow(b), hi, z + b * long], [x + bow(a), hi, z + a * long]], color, WOOL);
+                let free = (0.045 * long).min(1.0);
+                self.cloth([[x + bow(a), lo, z + a * long], [x + bow(b), lo, z + b * long], [x + bow(b), hi, z + b * long], [x + bow(a), hi, z + a * long]], [2, 1], color, FLYING, |u, _| free * (a + (b - a) * u));
             }
         }
     }
@@ -314,7 +338,16 @@ const WHITE: Color = [0.80, 0.80, 0.77];
 
 /// A big white tent, for whatever is inside it. The flags are what differs.
 fn marquee(m: &mut Making<'_>) {
-    m.house([11.0, 23.0], 3.2, 9.0, WHITE, WHITE);
+    let [x, z, eaves, ridge] = [11.0f32, 23.0f32, 3.2f32, 9.0f32];
+    let pi = core::f32::consts::PI;
+    // Held at the poles, and loose between them.
+    let bays = |many: f32, most: f32| move |u: f32, v: f32| most * (pi * many * u).sin().abs() * (pi * v).sin();
+    for s in [-1.0f32, 1.0] {
+        m.cloth([[s * x, 0.0, -z], [s * x, 0.0, z], [s * x, eaves, z], [s * x, eaves, -z]], [24, 2], WHITE, CLOTH, bays(6.0, 0.5));
+        m.cloth([[-x, 0.0, s * z], [x, 0.0, s * z], [x, eaves, s * z], [-x, eaves, s * z]], [12, 2], WHITE, CLOTH, bays(3.0, 0.5));
+        m.sheet([[-x, eaves, s * z], [x, eaves, s * z], [0.1, ridge, s * z], [-0.1, ridge, s * z]], WHITE, WOOL);
+        m.cloth([[s * (x + 0.35), eaves - 0.1, -z - 0.35], [s * (x + 0.35), eaves - 0.1, z + 0.35], [0.0, ridge, z + 0.35], [0.0, ridge, -z - 0.35]], [24, 4], WHITE, CLOTH, bays(6.0, 1.0));
+    }
     for z in [-15.0, 0.0, 15.0f32] {
         for x in [-14.5, 14.5f32] {
             m.stick([x * 0.76, 3.2, z], [x, 0.0, z * 1.05], [0.03, 0.03], DARK, WOOL);
@@ -334,15 +367,15 @@ fn great_flag(m: &mut Making<'_>) {
 /// A big wheel, standing across x.
 fn wheel(m: &mut Making<'_>) {
     const ROUND: usize = 16;
-    let (hub, r) = (14.5, 12.0);
+    let (hub, r) = (HUB, 12.0);
     let rim = |k: usize, r: f32, x: f32| {
         let (s, c) = (k as f32 / ROUND as f32 * core::f32::consts::TAU).sin_cos();
         [x, hub + r * c, r * s]
     };
     for x in [-1.1, 1.1f32] {
         for k in 0..ROUND {
-            m.stick(rim(k, r, x), rim(k + 1, r, x), [0.12, 0.12], WHITE, METAL);
-            m.stick([x, hub, 0.0], rim(k, r, x), [0.06, 0.06], WHITE, METAL);
+            m.stick(rim(k, r, x), rim(k + 1, r, x), [0.12, 0.12], WHITE, TURNING);
+            m.stick([x, hub, 0.0], rim(k, r, x), [0.06, 0.06], WHITE, TURNING);
         }
         for z in [-7.0, 7.0] {
             m.stick([x * 2.0, 0.0, z], [x * 1.5, hub, 0.0], [0.24, 0.2], [0.35, 0.03, 0.03], METAL);
@@ -351,7 +384,7 @@ fn wheel(m: &mut Making<'_>) {
     for k in 0..ROUND {
         let [_, y, z] = rim(k, r, 0.0);
         let color = [[0.50, 0.04, 0.03], [0.55, 0.42, 0.03], [0.03, 0.18, 0.42], [0.05, 0.32, 0.10]][k % 4];
-        m.ball([0.0, y - 1.2, z], [0.95, 0.75, 0.75], 0.0, color, 0.0, WOOL);
+        m.ball([0.0, y, z], [0.95, 0.75, 0.75], 0.0, color, 0.0, TURNING);
     }
 }
 

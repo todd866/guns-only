@@ -32,7 +32,7 @@
 #   early, on-time, late
 #   read, signed
 # "{knots}" is the speed that is asked for.
-# "{watch}" is the time by the player's own watch.
+# "{watch}" is the time by the player's own watch, and "{slow}" how far behind it is.
 # Where she is from the jet, when she says what to do:
 #   left, right
 # The light it is taken in:
@@ -161,7 +161,7 @@ once | There's a photographer on the ridge. Fly past her, low.
 [push.watch-says] YOU
  | {watch}.
 [push.watch-so] RADAR
- | Don't use it. Listen for me.
+ | You're {slow} slow. Go when she calls it.
 [push.moved] RADAR
  | Buffalo, a little right, please.
 [push.lead] LEAD

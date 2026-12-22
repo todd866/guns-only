@@ -31,6 +31,8 @@ const MARGIN: f32 = 12.0;
 const GAP: f32 = 12.0;
 
 pub const FIRST_HINT: &str = "SLIDE A THUMB ANYWHERE TO FLY";
+/// The same for whoever flies the jet itself.
+pub const STICK_HINT: &str = "DOWN RAISES THE NOSE. TAP FOR THE MENU";
 pub const NEXT_HINT: &str = "LIFT TO LEVEL. TAP FOR THE MENU";
 
 const WHITE: Ink = [0.92, 0.95, 1.0, 1.0];
@@ -56,6 +58,8 @@ pub enum Buttons {
     GoAround = 3,
     /// Up and down, in the helicopter.
     Height = 4,
+    /// The lever, which stays where it is put.
+    Lever = 5,
 }
 
 /// The card after a landing, and its two buttons, in points.

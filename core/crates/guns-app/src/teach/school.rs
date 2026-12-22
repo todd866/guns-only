@@ -15,7 +15,7 @@ use crate::thumb::Thumb;
 use crate::settings::Settings;
 use guns_core::math::{approach, ramp, wrap_pi};
 use guns_core::units::{KT, deg};
-use guns_core::{button, Device, DeviceInput, Frame, JetFrame, V3};
+use guns_core::{button, Controls, Device, DeviceInput, Frame, JetFrame, V3};
 use guns_flight::{Handling, Jet};
 
 /// What the jet holds until the player asks for another.
@@ -29,6 +29,9 @@ const EASE: f64 = 8.0;
 /// A beginner's hardest pull, and the steepest it takes them.
 const FIRST_PULL: f64 = 0.35;
 const STEEP: f64 = 16.0;
+/// How much of the stick's rolling and pulling a beginner has.
+const FIRST_ROLL: f64 = 0.45;
+const FIRST_BACK: f64 = 0.45;
 /// How far round the jet looks for the ring: less is a gentler turn.
 const FIRST_ASIDE: f64 = 6.0;
 /// How long the way out of the first flight is written up.
@@ -50,6 +53,7 @@ pub struct School {
     rested: f64,
     level: Option<(f64, f64)>,
     ring: Option<V3>,
+    pushing: f64,
     present: bool,
     can_look: bool,
     time: f64,
@@ -73,6 +77,7 @@ impl School {
             rested: 0.0,
             level: None,
             ring: None,
+            pushing: 0.0,
             present: false,
             can_look: true,
             time: 0.0,
@@ -187,21 +192,29 @@ impl School {
     /// Whether helped hands suit the jet as it is. On the ground and with the wheels down it is flown by hand.
     pub fn suits(&self, settings: &Settings, device: Device, jet: &JetFrame) -> bool {
         // A thumb on glass has a way of its own, which is as easy: see hands.rs.
-        self.listens() || settings.help && device != Device::Touch && !jet.on_ground && jet.surfaces.gear == 0.0
+        self.listens() || settings.easy && device != Device::Touch && !jet.on_ground && jet.surfaces.gear == 0.0
     }
 
     /// Turn the controls into what the jet is asked for, with whatever help is due.
     /// `tapped` is a finger on what is being said.
     #[allow(clippy::too_many_arguments)]
-    pub fn fly(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, tapped: bool) -> (Intent, Vec<Order>) {
+    pub fn fly(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, tapped: bool, easy: bool) -> (Intent, Vec<Order>) {
         let jet = &frame.player;
         let device = Device::from_u32(raw.device);
         self.present |= device != Device::None;
         self.can_look = device != Device::Remote;
         if self.landing.is_some() {
-            return self.fly_landing(hands, raw, input, frame, dt, tapped);
+            return self.fly_landing(hands, raw, input, frame, dt, tapped, easy);
         }
-        let (flown, mut orders) = if device == Device::Touch {
+        let easy = easy || device == Device::Remote;
+        self.teacher.easy = easy;
+        if let Some(t) = &mut self.tuesday {
+            t.teach(easy);
+        }
+        let (flown, mut orders) = if !easy {
+            self.pushing = Hands::pushes(input);
+            hands.fly(input, frame, dt)
+        } else if device == Device::Touch {
             hands.fly(raw, frame, dt)
         } else {
             let eased = hands.easy(input, jet, dt, self.speed);
@@ -249,6 +262,14 @@ impl School {
                 self.speed = t.speed;
                 self.thumb(t, jet, gentle)
             }
+            Intent::Hands(c) => {
+                (self.lean, self.pull, self.power) = (c.roll, c.pitch, self.pushing);
+                self.free = c.roll == 0.0 && c.pitch == 0.0;
+                (self.ring, self.level) = (None, None);
+                // Somebody who is finding out what a stick does has one that does less, and does the same.
+                let (across, back) = if self.tuesday.as_ref().is_some_and(Tuesday::easy_going) { (FIRST_ROLL, FIRST_BACK) } else { (1.0, 1.0) };
+                Intent::Hands(Controls { roll: c.roll * across * gentle, pitch: c.pitch * back * gentle, ..c })
+            }
             other => other,
         };
         self.look = hands.look.right;
@@ -262,6 +283,9 @@ impl School {
             if let Some(shown) = self.teacher.hands(&self.seen(frame), speed) {
                 hands.let_go();
                 self.level = None;
+                if let Intent::Hands(c) = &shown {
+                    hands.leave_lever(c.throttle);
+                }
                 if let Intent::Ring(r) = shown {
                     let shown = Intent::Ring(self.soft(r, jet));
                     self.ring = self.ring.map(|_| r.direction());
@@ -277,24 +301,34 @@ impl School {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn fly_landing(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, taps: bool) -> (Intent, Vec<Order>) {
+    fn fly_landing(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, taps: bool, easy: bool) -> (Intent, Vec<Order>) {
         let remote = Device::from_u32(raw.device) == Device::Remote;
         // Here a thumb on the remote is a stick, not a ring: up is still up.
-        let (doing, mut orders) = if Device::from_u32(raw.device) == Device::Touch {
+        let (doing, mut orders) = if !easy && !remote {
+            if !self.landing.as_ref().is_some_and(Landing::lever) {
+                // Until it is theirs the lever goes where the jet has it.
+                hands.leave_lever(frame.player.throttle);
+            }
+            let (intent, orders) = hands.fly(input, frame, dt);
+            let Intent::Hands(c) = intent else { return (intent, orders) };
+            // Near the ground a key is a small part of a pull, and still all that there is of a key.
+            let pull = if frame.approach.active { hands.whole_pull(c.pitch) } else { c.pitch };
+            (Doing { lean: c.roll, pull, power: Hands::pushes(input), own: Some(c) }, orders)
+        } else if Device::from_u32(raw.device) == Device::Touch {
             let (intent, orders) = hands.fly(raw, frame, dt);
             let Intent::Thumb(t) = intent else { return (intent, orders) };
-            (Doing { lean: t.x, pull: -t.y, power: f64::from(raw.triggers[1] - raw.triggers[0]) }, orders)
+            (Doing { lean: t.x, pull: -t.y, power: f64::from(raw.triggers[1] - raw.triggers[0]), own: None }, orders)
         } else if remote {
             let (intent, orders) = hands.fly(input, frame, dt);
             let Intent::Thumb(t) = intent else { return (intent, orders) };
             let clicks = |b: u32| input.pressed & b != 0;
             let power = f64::from(u8::from(clicks(button::UP))) - f64::from(u8::from(clicks(button::DOWN)));
             // One click is five knots.
-            (Doing { lean: t.x, pull: t.y, power: power * 0.25 / dt.max(1e-3) }, orders)
+            (Doing { lean: t.x, pull: t.y, power: power * 0.25 / dt.max(1e-3), own: None }, orders)
         } else {
             let eased = hands.easy(input, &frame.player, dt, self.speed);
             let Intent::Lean(l) = eased.intent else { return (eased.intent, eased.orders) };
-            (Doing { lean: l.right, pull: l.pull, power: l.power }, eased.orders)
+            (Doing { lean: l.right, pull: l.pull, power: l.power, own: None }, eased.orders)
         };
         let Some(landing) = &mut self.landing else { return (Intent::Lean(Lean::default()), orders) };
         self.look = hands.look.right;
@@ -322,7 +356,7 @@ impl School {
             let (heading, climb) = self.teacher.settle(jet, way, up);
             if (heading, climb) != (way, up) {
                 let climb = if climb == up { 0.0 } else { climb };
-                return Intent::Ring(self.soft(Ring { heading, climb, power: 0.0, speed: t.speed, still: 0.0 }, jet));
+                return Intent::Ring(self.soft(Ring { heading, climb, power: 0.0, speed: t.speed }, jet));
             }
             return Intent::Thumb(t);
         }
@@ -361,7 +395,7 @@ impl School {
         let Some((heading, now)) = &mut self.level else { return Intent::Lean(lean) };
         *now = approach(*now, 0.0, deg(EASE) * dt);
         let (heading, climb) = self.teacher.settle(jet, *heading, *now);
-        Intent::Ring(Ring { heading, climb, power: lean.power, speed: lean.speed, still: self.rested })
+        Intent::Ring(Ring { heading, climb, power: lean.power, speed: lean.speed })
     }
 
     fn seen<'a>(&self, frame: &'a Frame) -> Seen<'a> {

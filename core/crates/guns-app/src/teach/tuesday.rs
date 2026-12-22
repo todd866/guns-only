@@ -53,10 +53,16 @@ enum Part {
     Open,
     Lean,
     LetGo,
+    Roll,
+    Hold,
+    Turn,
+    Level,
     Climb,
     Height,
     Look,
     Power,
+    /// Wings level again after a turn.
+    Settle,
     Point,
     Low,
     /// Nobody speaks.
@@ -64,7 +70,25 @@ enum Part {
     Compass,
     Over,
 }
-const PARTS: [Part; 12] = [
+/// With the jet's own controls. A turn is a roll and then a pull, so that is what comes first.
+const BY_HAND: &[Part] = &[
+    Part::Open,
+    Part::Roll,
+    Part::Hold,
+    Part::Turn,
+    Part::Level,
+    Part::Climb,
+    Part::Height,
+    Part::Power,
+    Part::Settle,
+    Part::Point,
+    Part::Low,
+    Part::River,
+    Part::Compass,
+    Part::Over,
+];
+/// With easy flying, or a remote.
+const EASY: &[Part] = &[
     Part::Open,
     Part::Lean,
     Part::LetGo,
@@ -80,6 +104,7 @@ const PARTS: [Part; 12] = [
 ];
 
 pub struct Tuesday {
+    parts: &'static [Part],
     part: usize,
     /// Seconds into this part.
     time: f64,
@@ -110,12 +135,29 @@ impl Tuesday {
         let path = V3::from_heading(toward(START, GORGE[0]).heading(), 0.0);
         let right = V3::UP.cross(path);
         let halo = Flight::begin(law, START + path * 115.0 + right * 24.0 + V3::UP * 6.0, path, SPEED);
-        let tuesday = Tuesday { part: 0, time: 0.0, halo, lost: 0.0, next: 0, home: 0.0 };
+        let tuesday = Tuesday { parts: BY_HAND, part: 0, time: 0.0, halo, lost: 0.0, next: 0, home: 0.0 };
         (tuesday, Flight::begin(law, START, path, SPEED))
     }
 
     fn now(&self) -> Part {
-        PARTS[self.part]
+        self.parts[self.part]
+    }
+    /// Which controls are to be taught. It can be changed until the first of them has been.
+    pub fn teach(&mut self, easy: bool) {
+        if self.part <= 1 {
+            let parts = if easy { EASY } else { BY_HAND };
+            if self.part == 1 && !std::ptr::eq(parts, self.parts) {
+                self.time = 0.0;
+            }
+            self.parts = parts;
+        }
+    }
+    /// Before the good part.
+    fn is_early(&self) -> bool {
+        self.part < self.low()
+    }
+    fn low(&self) -> usize {
+        self.parts.iter().position(|p| *p == Part::Low).unwrap_or(0)
     }
     /// Nothing is left to teach. He goes on home.
     pub fn over(&self) -> bool {
@@ -166,10 +208,10 @@ impl Tuesday {
                 teacher.clear();
             }
             self.go(self.part + 1);
-        } else if self.now() != Part::Open && self.part < Part::Low as usize && left < NEAR && seen.present && !teacher.showing() {
+        } else if self.now() != Part::Open && self.is_early() && left < NEAR && seen.present && !teacher.showing() {
             // A quick jet or a slow start: the good part does not wait.
             teacher.clear();
-            self.go(Part::Low as usize);
+            self.go(self.low());
         }
     }
 
@@ -183,11 +225,17 @@ impl Tuesday {
         let want = |skill, to| Want::new(skill).toward(to).aloud();
         match self.now() {
             Part::Open => teacher.say("tuesday.open"),
+            Part::Roll => teacher.want(want(Skill::Roll, Toward::Nothing)),
+            Part::Hold => teacher.want(want(Skill::Hold, Toward::Nothing)),
+            Part::Turn => teacher.want(want(Skill::Turn, Toward::Nothing)),
+            Part::Level => teacher.want(want(Skill::Level, Toward::Nothing)),
+            Part::Settle => teacher.want(Want::new(Skill::Level)),
             Part::Lean => teacher.want(want(Skill::Lean, Toward::Lead)),
             Part::LetGo => teacher.want(want(Skill::LetGo, Toward::Nothing)),
             Part::Climb => teacher.want(want(Skill::Climb, Toward::Nothing)),
             Part::Height => teacher.want(want(Skill::Height, Toward::Height(HIGHER))),
             Part::Look => teacher.want(want(Skill::Look, Toward::Nothing)),
+            Part::Power if !teacher.easy => teacher.want(want(Skill::Power, Toward::Lead)),
             Part::Power => teacher.want(want(Skill::Power, Toward::Nothing)),
             Part::Point => teacher.want(want(Skill::Point, Toward::Place(Self::gap(land)))),
             Part::Low => {
@@ -219,7 +267,7 @@ impl Tuesday {
         let short = way.ahead - apart.dot(along);
         let speed = if self.over() { 440.0 * KT } else { (player.cas() + (0.10 * short).clamp(-45.0, 70.0)).clamp(170.0 * KT, 640.0 * KT) };
         let climb = ((way.height - jet.pos.y) / 900.0).clamp(-deg(9.0), deg(9.0));
-        let ring = Ring { heading: way.heading, climb, power: if way.fast && self.time < 7.0 { 1.0 } else { 0.0 }, speed, still: 0.0 };
+        let ring = Ring { heading: way.heading, climb, power: if way.fast && self.time < 7.0 { 1.0 } else { 0.0 }, speed };
         self.halo.step(&Intent::Ring(ring), land);
         // Lost him? He comes past again, from behind.
         let astray = apart.length() > 2_500.0 && !way.fast && !self.over() || self.halo.crashed.is_some();
@@ -239,10 +287,12 @@ impl Tuesday {
         let far = toward(at, GORGE[0]).length() > NEAR;
         // To one side for the first turn, and round in a circle when he is there before anybody is ready.
         let heading = match self.now() {
-            _ if !far && self.part < Part::Low as usize => direct - deg(100.0),
-            Part::Lean => direct + deg(42.0),
+            _ if !far && self.is_early() => direct - deg(100.0),
+            Part::Lean | Part::Turn => direct + deg(42.0),
+            // Away to the left, for them to come after.
+            Part::Power if std::ptr::eq(self.parts, BY_HAND) => direct - deg(70.0),
             // Where they can see him, wherever they have got to.
-            Part::LetGo | Part::Climb | Part::Height | Part::Look | Part::Power => {
+            Part::LetGo | Part::Roll | Part::Hold | Part::Level | Part::Settle | Part::Climb | Part::Height | Part::Look | Part::Power => {
                 let flat = V3::from_heading(player.vel.heading(), 0.0);
                 (player.pos + flat * 1_500.0 + V3::UP.cross(flat) * 24.0 - at).heading()
             }
@@ -250,9 +300,11 @@ impl Tuesday {
         };
         let plain = |height: f64| Way { heading, height, ahead: 120.0, fast: false };
         match self.now() {
-            Part::Open | Part::Lean | Part::LetGo => plain(START.y + 10.0),
+            Part::Open | Part::Lean | Part::LetGo | Part::Roll | Part::Hold | Part::Turn | Part::Level => plain(START.y + 10.0),
             Part::Climb => plain(at.y.max(START.y) + 130.0),
             Part::Height | Part::Look => plain(HIGHER),
+            Part::Power if std::ptr::eq(self.parts, BY_HAND) => Way { ahead: 260.0, ..plain(HIGHER) },
+            Part::Settle => plain(HIGHER),
             Part::Power => Way { ahead: 900.0, fast: true, ..plain(HIGHER) },
             Part::Point => Way { ahead: 180.0, ..plain(HIGHER) },
             Part::Low | Part::River => self.down_the_river(land),
@@ -295,7 +347,7 @@ impl Tuesday {
     /// While somebody is finding out what the controls do, they do less of it: a key held down would otherwise
     /// be seven times the weight of the pilot.
     pub fn easy_going(&self) -> bool {
-        self.part <= Part::Low as usize
+        self.part <= self.low()
     }
 
     /// Whether anything about the runway belongs on the display yet.

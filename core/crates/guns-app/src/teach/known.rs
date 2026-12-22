@@ -15,8 +15,13 @@ pub enum Skill {
     Compass,
     /// Stay with whoever is in front.
     Follow,
+    /// The same things with the jet's own controls: roll; let go, and it stays; pull, and it turns; wings level.
+    Roll,
+    Hold,
+    Turn,
+    Level,
 }
-const SKILLS: [(&str, Skill); 10] = [
+const SKILLS: [(&str, Skill); 14] = [
     ("lean", Skill::Lean),
     ("letgo", Skill::LetGo),
     ("climb", Skill::Climb),
@@ -27,6 +32,10 @@ const SKILLS: [(&str, Skill); 10] = [
     ("low", Skill::Low),
     ("compass", Skill::Compass),
     ("follow", Skill::Follow),
+    ("roll", Skill::Roll),
+    ("hold", Skill::Hold),
+    ("turning", Skill::Turn),
+    ("level", Skill::Level),
 ];
 
 impl Skill {

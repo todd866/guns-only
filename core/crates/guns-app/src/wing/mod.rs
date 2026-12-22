@@ -6,15 +6,19 @@
 //! a crowd is [`Rail`]s, which cost next to nothing. Everything goes by whole ticks and no chance, so the
 //! same start and the same hands give the same flight.
 //!
-//! Friends keep clear of the player and never the other way round: see [`keep`].
+//! Nobody is moved out of anybody's way. Whoever flies on somebody keeps clear of him with his own stick, the player
+//! included, and those who touch have collided: see [`avoid`] and [`touch`].
 
+pub mod assist;
+mod avoid;
 mod friend;
 pub mod join;
-mod keep;
 pub(crate) mod marks;
 mod rail;
 mod roll;
+pub mod touch;
 
+pub use avoid::Avoid;
 pub use friend::{Body, Friend, Ground, Known, Order, Spot, ahead_on, floor_ahead};
 pub use join::{FINGERTIP, FOLLOW, Place, ROUTE};
 pub use rail::Rail;
@@ -24,16 +28,16 @@ use crate::land::Land;
 use crate::taxi::Path;
 use guns_core::frame::{WingFrame, WingPhase};
 use guns_core::{DT, EventKind, JetFrame, JetId, V3};
-use guns_flight::Jet;
+use guns_flight::{Jet, Outside, Wake};
 use std::sync::Arc;
 
 /// What the jet does for a player who is to fly beside somebody, when help is on at all.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Help {
-    /// Looks after the power, and in a close place holds it whenever the hands are off.
+    /// Looks after the power, steadies the stick a little close in, and gets out of the way by itself in time.
     #[default]
     All,
-    /// Eases off if he is about to run past, and nothing else.
+    /// Eases off if he is about to run past, gets out of the way in time, and nothing else.
     Brake,
     None,
 }
@@ -47,9 +51,25 @@ pub struct Wing {
     pub help: Help,
     /// Everybody on a taxiway has been told to stand still.
     pub hold: bool,
+    /// On the way under the leader to his other side.
+    cross: Option<Cross>,
     facts: WingFrame,
     unseen: f64,
     overshot: bool,
+}
+
+/// Going under him: how much lower than in place, how far back so that his tail and the player's nose are never one above
+/// the other, metres, and how fast. The Navy teaches 20 ft down, 20 ft from nose to tail, and no faster than a walk
+/// (T-34C formation, CNATRA).
+const UNDER: f64 = 20.0 * guns_core::units::FT;
+const BEHIND: f64 = 18.9 + 20.0 * guns_core::units::FT;
+const WALK: f64 = 1.5;
+
+#[derive(Clone, Copy, Debug)]
+struct Cross {
+    step: u8,
+    from: Place,
+    waited: f64,
 }
 
 /// Near enough to be on the way to a place on his wing: more than the room left between two take-offs.
@@ -79,6 +99,7 @@ impl Wing {
         const STEPS: [Place; 3] = [FOLLOW, ROUTE, FINGERTIP];
         if let Some((_, place)) = &mut self.with {
             let now = STEPS.iter().rposition(|p| place.right.abs() <= p.right).unwrap_or(0);
+            self.cross = None;
             let next = STEPS[if closer { (now + 1).min(2) } else { now.saturating_sub(1) }];
             *place = if place.right < 0.0 { next.left() } else { next };
             self.facts.settled = 0.0;
@@ -131,19 +152,116 @@ impl Wing {
         let known: Vec<Known> = [Known::player(me)].into_iter().chain(self.friends.iter().map(Friend::known)).collect();
         for f in &mut self.friends {
             f.step(&known, &me, &ground, land);
-            if player_flies && !matches!(f.body, Body::Roll(_)) {
-                keep::clear(f, &me);
+        }
+        let hit = player_flies && self.touching(&Spot::of(player));
+        let happened = self.look(player, &me);
+        if hit { Some(EventKind::Collided) } else { happened }
+    }
+
+    /// Whether the player has run into somebody. Whoever it is goes down as well.
+    fn touching(&mut self, me: &Spot) -> bool {
+        let mut hit = false;
+        for f in self.friends.iter_mut().filter(|f| !f.fallen && !matches!(f.body, Body::Roll(_))) {
+            let him = f.spot();
+            if (him.pos - me.pos).length_sq() < 400.0 && touch::room((me.pos, me.att), (him.pos, him.att)) < 0.0 {
+                f.hit();
+                hit = true;
             }
         }
-        self.look(player, &me)
+        hit
+    }
+
+    /// What the air behind everybody does to the player, and to each other.
+    pub fn disturb(&mut self, player: &mut Jet, his: &Wake) {
+        const WITHIN: f64 = 1_500.0;
+        let mut on_him = Outside::default();
+        for f in &self.friends {
+            if let Body::Flight(f) = &f.body
+                && (f.jet.pos - player.pos).length() < WITHIN
+            {
+                on_him = on_him.and(f.wake().on(player));
+            }
+        }
+        let on: Vec<(usize, Outside)> = (self.friends.iter().enumerate())
+            .filter_map(|(i, f)| Some((i, if let Body::Flight(f) = &f.body { &f.jet } else { return None })))
+            .map(|(i, jet)| {
+                let near = |at: V3| (at - jet.pos).length() < WITHIN;
+                let mut all = if near(player.pos) { his.on(jet) } else { Outside::default() };
+                for (j, o) in self.friends.iter().enumerate() {
+                    if let Body::Flight(o) = &o.body
+                        && i != j
+                        && near(o.jet.pos)
+                    {
+                        all = all.and(o.wake().on(jet));
+                    }
+                }
+                (i, all)
+            })
+            .collect();
+        for (i, all) in on {
+            if let Body::Flight(f) = &mut self.friends[i].body {
+                f.jet.outside = all;
+            }
+        }
+        player.outside = on_him;
+    }
+
+    /// Go under the leader to his other side, in three moves: down and back until there is nothing of him above but his
+    /// tail, across, and up. The place to be goes first, at a walk, and waits at every corner.
+    pub fn cross_under(&mut self) {
+        if let Some((_, place)) = self.with
+            && self.cross.is_none()
+            && !place.loose()
+        {
+            self.cross = Some(Cross { step: 1, from: place, waited: 0.0 });
+        }
+    }
+    /// One button for somebody who has only one: in to his wing by the usual steps, and then across.
+    pub fn closer_or_across(&mut self) {
+        match self.with {
+            Some((_, p)) if p.right.abs() > FINGERTIP.right + 1.0 => self.close_up(true),
+            _ => self.cross_under(),
+        }
+    }
+    pub fn crossing(&self) -> u8 {
+        self.cross.map_or(0, |c| c.step)
+    }
+
+    fn walk_the_place(&mut self) {
+        let (Some(c), Some((_, place))) = (&mut self.cross, &mut self.with) else { return };
+        let (depth, back) = (c.from.up - UNDER, (c.from.ahead).min(-BEHIND));
+        let to = match c.step {
+            1 => Place { up: depth, ahead: back, ..c.from },
+            2 => Place { right: -c.from.right, up: depth, ahead: back },
+            _ => Place { right: -c.from.right, ..c.from },
+        };
+        let go = |now: &mut f64, to: f64| *now = guns_core::math::approach(*now, to, WALK * DT);
+        let (off, w) = (self.facts.off.length(), &self.facts);
+        // It does not run away from him.
+        if off < 9.0 {
+            go(&mut place.right, to.right);
+            go(&mut place.up, to.up);
+            go(&mut place.ahead, to.ahead);
+        }
+        let there = *place == to && off < 4.5 && w.closing.abs() < 2.5;
+        c.waited = if there { c.waited + DT } else { 0.0 };
+        if c.waited > 0.8 {
+            c.waited = 0.0;
+            c.step += 1;
+            if c.step > 3 {
+                self.cross = None;
+            }
+        }
     }
 
     fn look(&mut self, player: &Jet, me: &Spot) -> Option<EventKind> {
+        self.walk_the_place();
         let Some((lead, (id, place))) = self.lead().map(Friend::spot).zip(self.with) else {
-            self.facts = WingFrame::default();
+            self.facts = WingFrame { avoiding: self.facts.avoiding, ..Default::default() };
             return None;
         };
         let since = self.friend(id).and_then(|f| f.since);
+        let broke = self.friend(id).and_then(|f| f.broke);
         let to = lead.pos - me.pos;
         let distance = to.length();
         let closing = -(lead.vel - me.vel).dot(to.unit_or(V3::FORWARD));
@@ -174,7 +292,10 @@ impl Wing {
             WingPhase::Apart
         };
         let settled = if phase == WingPhase::Settled { was.settled + DT } else { 0.0 };
-        self.facts = WingFrame { lead: Some(id), place: there, off, distance, closing, phase, settled, arriving, since };
+        self.facts = WingFrame { lead: Some(id), place: there, off, distance, closing, phase, settled, arriving, since, cue: assist::cue(me, &lead, &place), overtake: join::overtake(-off.z), broke, crossing: self.crossing(), ..self.facts };
+        if broke == Some(0.0) {
+            return Some(EventKind::BrokeAway);
+        }
         if phase == was.phase {
             return None;
         }
@@ -185,6 +306,11 @@ impl Wing {
             _ if was.phase == WingPhase::Settled => Some(EventKind::Drifted),
             _ => None,
         }
+    }
+
+    /// What [`crate::flight`] knows and nobody else: whether the jet is keeping clear by itself, and how much help is left.
+    pub fn note(&mut self, avoiding: bool, help: f64, power: f64) {
+        (self.facts.avoiding, self.facts.help, self.facts.power) = (avoiding, help as f32, power);
     }
 
     pub fn facts(&self) -> WingFrame {

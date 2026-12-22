@@ -481,6 +481,19 @@ pub struct WingFrame {
     pub arriving: f64,
     /// Seconds since he began his take-off or his break: the next one leaves room.
     pub since: Option<f64>,
+    /// Where to point the flight path to get there and stay there.
+    pub cue: V3,
+    /// How fast to be closing from here, m/s, and how much more lever that needs than there is now, 0..1 of it.
+    pub overtake: f64,
+    pub power: f64,
+    /// The player's own jet is getting out of the way by itself.
+    pub avoiding: bool,
+    /// Seconds since the leader broke away because the player came at him.
+    pub broke: Option<f64>,
+    /// Going under him to his other side: 1 down and back, 2 across, 3 up. 0 is not.
+    pub crossing: u8,
+    /// How far help with the stick has faded: 1 all of it, 0 none.
+    pub help: f32,
 }
 
 /// Something that happened, for effects, sound, rumble and the score display.
@@ -531,6 +544,13 @@ pub enum EventKind {
     Overshot,
     Drifted,
     LostLeader,
+    /// The jet got out of somebody's way by itself, and gave itself back.
+    AvoidOn,
+    AvoidOff,
+    /// It touched another aircraft.
+    Collided,
+    /// The leader broke away from the player.
+    BrokeAway,
     OutOfAmmo,
     LowFuel,
 }

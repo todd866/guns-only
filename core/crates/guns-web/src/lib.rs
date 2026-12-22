@@ -257,7 +257,7 @@ impl Game {
         } else if let Some(run) = self.app.run() {
             place = [2.0, run.stage as u32 as f64, run.photographs().map_or(0, |p| p.pass) as f64, 0.0];
             let does = self.player.input(&self.app, 0.1);
-            hands = [does.left[0], does.left[1], does.triggers[1], does.right[0], 0.0].map(f64::from);
+            hands = [does.left[0], does.left[1], does.triggers[1] - does.triggers[0], does.right[0], 0.0].map(f64::from);
         }
         place[3] = self.app.career.album.len() as f64;
         [&hands[..], &place[..]].concat()
@@ -268,8 +268,11 @@ impl Game {
         self.app.caption().line.map(|l| l.text).unwrap_or_default()
     }
 
-    /// Where a low route goes next, for the page's test.
+    /// Where a low route goes next, or what a flypast has gone over, for the page's test.
     pub fn goal(&self) -> String {
+        if let Some(f) = self.app.run().and_then(|r| r.flypast()) {
+            return f.over.map_or("the fair", |(over, ..)| over.word()).into();
+        }
         self.app.run().and_then(|r| r.low()).map_or(String::new(), |l| l.goal().0.into())
     }
 
