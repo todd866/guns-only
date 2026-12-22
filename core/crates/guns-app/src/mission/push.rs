@@ -475,6 +475,7 @@ impl Push {
             return Intent::Stick(level(toward(way, 30.0), self.held.pace));
         }
         if !helped {
+            self.held.pace = jet.cas() / KT;
             return intent;
         }
         Intent::Stick(self.held.fly(&intent, jet, height, dt))

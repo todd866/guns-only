@@ -1277,7 +1277,11 @@ impl App {
         run.remote &= remote;
         let (eye, knots) = (run.eye(), run.mission.start.knots);
         // The remote has no other way to fly.
-        let (intent, look, orders) = if self.settings.easy || remote {
+        let (intent, look, orders) = if run.ride().is_some() {
+            // Nothing but the aircraft's own controls will take it over the top.
+            let (intent, orders) = self.hands.stick(input, &self.now, dt);
+            (intent, false, orders)
+        } else if self.settings.easy || remote {
             let eased = self.hands.easy(input, &self.now.player, dt, knots * KT);
             let glass = self.device == Device::Touch;
             // On glass a second thumb looks round, and any look at all is one at whoever is watching.

@@ -46,10 +46,11 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 | `run.rs` | One mission going on: what every kind has in common, and which rules it goes by |
 | `photographs.rs`, `push.rs`, `low.rs` | The rules of each kind: passes for a photographer, being over a place at a second, and a low way home past somebody with a camera |
 | `flypast.rs`, `lead.rs` | Being over the right tent on the last note of a song, and leading a wingman round behind a ridge until it starts |
+| `figure.rs`, `ride.rs` | Judging a manoeuvre from the aircraft's state alone, and an instructor who says it once, takes the aircraft when she must, gives it back and marks the sheet. A manoeuvre is a `Figure` in `list.rs`; what is asked for at the top and the line drawn beside the player's come from the same aircraft flown properly |
 | `held.rs` | Flying a pace, a height and a way to go with two controls, for everybody who is helped or flown for |
 | `camera_work.rs` | The photographer: when they see the jet, how they swing and zoom, the shutter and the lens |
 | `judge.rs` | What a photograph shows and what it is worth |
-| `page.rs`, `push_page.rs`, `low_page.rs`, `flypast_page.rs`, `lead_page.rs` | Everything a mission draws over the picture |
+| `page.rs`, `push_page.rs`, `low_page.rs`, `flypast_page.rs`, `lead_page.rs`, `ride_page.rs` | Everything a mission draws over the picture |
 
 - `App::begin_mission`, `App::record`, `App::take_cues` are the edges. `career.rs` keeps scores, the album, the callsign and
   what people think of the player, as lines of text beside the settings. A damaged line costs only itself.
@@ -74,6 +75,8 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 - In the flypast the song sets the time. `Flypast::song` is how far through it is, for the sound. `notes` say `right-tent`,
   `wrong-tent` or `missed`, and `Record.late` is seconds after the last note. A story's facts, in `Base.facts`, choose the
   words. `guns mission flypast FOLDER 1280x720 keyboard regular 1 60,121 wrong` flies to the other tent; `hold` is the ridge.
+- `guns mission loop FOLDER 1280x720 pad expert 1 30,58 weak` flies the loop with one thing wrong: `slow`, `weak`, `hard`,
+  `leaning` or `stops`. A ride is always flown with the aircraft's own stick, whatever the settings say.
 - `help.rs` is the help for the hands. It works the same stick and lever as anybody, and never changes how the jet flies.
 - `scripted.rs` has players of four skills for every device. `tests/topside.rs` flies them, and medals are set from their scores.
 - `guns mission FOLDER 1280x720 remote regular` keeps what such a player sees. `bad-belly`, `bad-high`, `bad-never`, `bad-close`

@@ -11,7 +11,7 @@ use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
 use crate::mission::list;
 use crate::mission::run::{Run, Stage, TITLE};
-use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page};
+use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page, ride_page};
 use guns_core::units::NM;
 use guns_core::{Device, JetFrame, V3};
 use guns_render::Camera;
@@ -71,8 +71,8 @@ pub struct View<'a> {
 
 /// The warm yellow of a photographer's jacket, which nothing else on the screen has.
 pub(super) const DOT: Ink = [1.0, 0.72, 0.22, 1.0];
-const PAPER: Ink = [0.86, 0.85, 0.81, 1.0];
-const INK: Ink = [0.018, 0.020, 0.028, 1.0];
+pub(super) const PAPER: Ink = [0.86, 0.85, 0.81, 1.0];
+pub(super) const INK: Ink = [0.018, 0.020, 0.028, 1.0];
 
 /// The white card round a photograph.
 const EDGING: f32 = 14.0;
@@ -145,6 +145,11 @@ pub fn flying(o: &mut Overlay, v: &View) {
         if v.easy {
             aim(o, v);
         }
+        title(o, v);
+        return speech(o, v);
+    }
+    if let Some(r) = v.run.ride() {
+        ride_page::flying(o, v, r);
         title(o, v);
         return speech(o, v);
     }
@@ -233,7 +238,7 @@ fn speech(o: &mut Overlay, v: &View) {
         };
         format!("{hold} {}", if side > 0.0 { "RIGHT" } else { "LEFT" })
     });
-    let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet))).or(turn);
+    let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet, v.easy))).or(turn);
     let tall = 62.0 + lines.len() as f32 * 36.0 + if chip.is_some() { 44.0 } else { 0.0 };
     let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall - if v.run.flypast().is_some() { flypast_page::RIBBON } else { 0.0 });
     o.panel([centre - broad * 0.5 - 34.0, top], [broad + 68.0, tall], 10.0, faded(CARD, 0.92 * solid));
@@ -248,10 +253,12 @@ fn speech(o: &mut Overlay, v: &View) {
 }
 
 /// How to do what she asks, with what is in the player's hands.
-fn control(ask: Ask, device: Device, eye: V3, jet: &JetFrame) -> String {
+fn control(ask: Ask, device: Device, eye: V3, jet: &JetFrame, easy: bool) -> String {
     let right = (eye - jet.pos).dot(V3::UP.cross(jet.vel)) > 0.0;
     let side = if right { "RIGHT" } else { "LEFT" };
     let (bank, burner, look) = match device {
+        Device::Pad if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD RT", "HOLD A"),
+        Device::Keyboard | Device::None if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD W", "HOLD ENTER"),
         Device::Pad => (format!("STICK {side}, PULL BACK"), "HOLD RT", "HOLD A"),
         Device::Remote => (format!("SLIDE {side}"), "CLICK THE TOP", "PRESS THE MIDDLE"),
         _ => (format!("HOLD {side} AND DOWN"), "HOLD W", "HOLD SPACE"),
@@ -377,6 +384,11 @@ pub fn viewing(o: &mut Overlay, v: &View, display: (u32, u32)) {
         Stage::Done if v.run.lead().is_some() => {
             if let Some(l) = v.run.lead() {
                 lead_page::results(o, v, l);
+            }
+        }
+        Stage::Done if v.run.ride().is_some() => {
+            if let Some(r) = v.run.ride() {
+                ride_page::sheet(o, v, r);
             }
         }
         Stage::Done if v.run.push().is_some() => {
@@ -660,6 +672,9 @@ pub fn album(o: &mut Overlay, career: &Career, at: usize, here: bool, display: (
 
 /// What can be done now, side by side.
 pub(super) fn row(o: &mut Overlay, v: &View, left: f32, y: f32) {
+    if let Some(g) = &v.glass {
+        return phone_row(o, g, v);
+    }
     let mut x = left;
     for (i, b) in v.buttons.iter().enumerate() {
         let words = b.words();

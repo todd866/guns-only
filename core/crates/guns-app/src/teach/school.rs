@@ -29,6 +29,8 @@ const EASE: f64 = 8.0;
 /// A beginner's hardest pull, and the steepest it takes them.
 const FIRST_PULL: f64 = 0.35;
 const STEEP: f64 = 16.0;
+/// About where the lever is on the way down to land, so that it is not handed over in the middle of a push.
+const AN_APPROACH: f64 = 0.35;
 /// How much of the stick's rolling and pulling a beginner has.
 const FIRST_ROLL: f64 = 0.45;
 const FIRST_BACK: f64 = 0.45;
@@ -307,7 +309,7 @@ impl School {
         let (doing, mut orders) = if !easy && !remote {
             if !self.landing.as_ref().is_some_and(Landing::lever) {
                 // Until it is theirs the lever goes where the jet has it.
-                hands.leave_lever(frame.player.throttle);
+                hands.leave_lever(frame.player.throttle.min(AN_APPROACH));
             }
             let (intent, orders) = hands.fly(input, frame, dt);
             let Intent::Hands(c) = intent else { return (intent, orders) };

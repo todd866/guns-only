@@ -102,6 +102,8 @@ pub enum Go {
     Land,
     StraightIn,
     First,
+    /// Flown for an instructor, who fills in a sheet.
+    Loop,
     KnikArm,
     /// The same as [`Go::Ramp`], for runway 06.
     Ramp06,
@@ -129,7 +131,7 @@ pub enum Go {
 
 impl Go {
     /// The one a newcomer sees, so the easy things come first and the other country last.
-    pub const VALLEY: [Go; 11] = [
+    pub const VALLEY: [Go; 12] = [
         Go::Photographs,
         Go::Light,
         Go::About,
@@ -139,6 +141,7 @@ impl Go {
         Go::Follow,
         Go::Ramp,
         Go::First,
+        Go::Loop,
         Go::ToHelicopter,
         Go::ToAlaska,
     ];
@@ -161,7 +164,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 26] = [
+    const WORDS: [(&str, Go); 27] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -170,6 +173,7 @@ impl Go {
         ("canyon-follow", Go::Follow),
         ("canyon-ramp", Go::Ramp),
         ("canyon-first", Go::First),
+        ("canyon-school-loop", Go::Loop),
         ("canyon-heli-clearing", Go::Clearing),
         ("canyon-heli-ship", Go::Ship),
         ("canyon-heli-rescue", Go::Rescue),
@@ -229,6 +233,7 @@ impl Go {
             Go::Low => Some("low"),
             Go::Flypast => Some("flypast"),
             Go::Lead => Some("hold"),
+            Go::Loop => Some("loop"),
             _ => None,
         }
     }
@@ -273,6 +278,7 @@ impl Go {
             Go::Land => "THE OVERHEAD AND LAND",
             Go::StraightIn => "LAND, STRAIGHT IN",
             Go::First => "THE FIRST FLIGHT AGAIN",
+            Go::Loop => "FLIGHT SCHOOL: THE LOOP",
             Go::KnikArm => "OVER THE KNIK ARM",
             Go::Ramp06 => "FROM THE RAMP",
             Go::TakeOff24 => "TAKE OFF, RUNWAY 24",

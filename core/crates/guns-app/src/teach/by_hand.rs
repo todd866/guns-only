@@ -122,16 +122,19 @@ fn rolls(by: f64, to: f64) -> Option<(Move, &'static str)> {
 pub fn shows(want: &Want, seen: &Seen, time: f64) -> Controls {
     let jet = seen.jet;
     let way = way(want, seen);
+    // And then back to level, so that whoever only watches is not left in a turn.
+    let over = time > 3.4;
     let to = match want.skill {
+        _ if over => 0.0,
         Skill::Roll => deg(TURN),
         Skill::Level => 0.0,
         _ => lean(&way),
     };
     // Roll first, and then pull.
     let there = want.skill != Skill::Roll && wrap_pi(to - bank(jet)).abs() < deg(15.0);
-    let climb = if want.skill == Skill::Climb && time > 3.0 { 0.0 } else { way.climb };
+    let climb = if over { 0.0 } else { way.climb };
     let throttle = if want.skill == Skill::Power { (jet.throttle + 0.02).min(1.0) } else { jet.throttle };
-    Controls { throttle, wheels_free: true, ..fly(jet, to, if there { climb } else { jet.vel.elevation() }) }
+    Controls { throttle, wheels_free: true, ..fly(jet, to, if there || over { climb } else { jet.vel.elevation() }) }
 }
 
 /// The stick that holds a bank and a climb.

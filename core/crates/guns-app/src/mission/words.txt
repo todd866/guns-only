@@ -27,6 +27,12 @@
 #   alone, told, moved, led  on time by himself, after being told, somebody else was moved, his leader did it
 # About a photograph taken on the low route:
 #   saved, wrong             the jet had to pull itself up; it went the other side of the hill
+# About a manoeuvre flown for an instructor: which it was, and then which thing on the sheet and to which side:
+#   loop
+#   slow, leaning, stopped, low
+#   entry, pull, wings, top, speed, height, heading
+#   over, under
+#   excellent, good
 # About a flypast: over what, and when. And in chapter 3 whether he read what he put his name to:
 #   right-tent, wrong-tent, missed
 #   early, on-time, late
@@ -151,13 +157,13 @@ once | There's a photographer on the ridge. Fly past her, low.
 [push.fine] YOU
  | Fine.
 [push.early] RADAR
- | Two, you'll be early. Go left, away from it.
+ | Badger One Two, you'll be early. Go left, away from it.
 [push.back] RADAR
  | Back toward the lake now.
 [push.there] RADAR
  | That's it. Straight on.
 [push.watch] RADAR
- | Two, read me your watch.
+ | Badger One Two, read me your watch.
 [push.watch-says] YOU
  | {watch}.
 [push.watch-so] RADAR
@@ -169,11 +175,11 @@ once | There's a photographer on the ridge. Fly past her, low.
 [push.go] MISSION COMMANDER
  | Everybody, push.
 [push.after] RADAR
-alone | Two, that was to the second.
+alone | Badger One Two, that was to the second.
 
 # ---- The low route: down a river and round behind a hill ----
 [low.save] THE CHIEF
- | If the ground gets too close, the jet pulls up by itself.
+ | If the ground gets too close, this one pulls up by itself.
 [low.save-late] THE CHIEF
  | It leaves it late.
 [low.roll] LEAD
@@ -202,21 +208,21 @@ part | There's a lovely bit of wing here.
  | Easy. Less bank.
  | Gently. I'm on the outside.
 [hold.lost] WINGMAN
- | I've lost sight of you. Fly straight and level.
+ | Blind. I've lost sight of you, and I'm turning away. Fly straight.
 [hold.back] WINGMAN
- | Found you.
+ | Visual. I have you again.
 [hold.well] WINGMAN
  | That's good. Keep it there.
 [hold.far] WINGMAN
  | Too far out. Back to the river.
 [hold.fair.if-read] GROUND
- | Two, this is the fair. Hold there, please. She's on her way to the microphone.
+ | Hello, this is the fair. Hold there, please. She's on her way to the microphone.
 [hold.fair.if-signed] YOU
- | Fair, this is Two, holding by the river.
+ | Fair, this is Badger One Two, holding by the river.
 [hold.fair-again.if-signed] YOU
- | Fair, this is Two.
+ | Fair, this is Badger One Two.
 [hold.found.if-signed] RADAR
- | Two, the fair has changed frequency. I'll talk to you on this one.
+ | Badger One Two, the fair has changed frequency. I'll talk to you on this one.
 [hold.ready.if-read] GROUND
  | She's at the microphone. Turn in.
 [hold.ready.if-signed] RADAR
@@ -259,3 +265,49 @@ right-tent early | There they go. A little early.
 right-tent late | And there they are.
 wrong-tent | That was the vegetable tent, folks.
 missed | We'll carry on, folks.
+
+# ---- Flight school ----
+[ride.brief] INSTRUCTOR
+loop | This is a loop. In this jet, four hundred knots and four G. Keep pulling all the way round.
+ | When you're ready.
+[ride.pull] INSTRUCTOR
+loop | Four hundred. Pull.
+ | Go ahead.
+[ride.fast] INSTRUCTOR
+ | A little fast. Power back.
+[ride.more] INSTRUCTOR
+ | Pull harder.
+[ride.less] INSTRUCTOR
+ | Ease off. Four G.
+[ride.top] INSTRUCTOR
+ | Look back and find the horizon. Keep pulling.
+[ride.down] INSTRUCTOR
+ | Watch the height. Be level where you started.
+[ride.wings] INSTRUCTOR
+right | You're drifting right. Roll left a little.
+left | You're drifting left. Roll right a little.
+[ride.mine] INSTRUCTOR
+ | I have the aircraft.
+[ride.why] INSTRUCTOR
+slow | We were too slow to get over the top.
+leaning | The wings weren't level, so it went off to the side.
+stopped | You stopped pulling. It has to be all the way round.
+low | We were getting low.
+[ride.yours] INSTRUCTOR
+ | You have the aircraft. Fly it again.
+[ride.fix] INSTRUCTOR
+entry under | You started slow. Wait for four hundred before you pull.
+entry over | You started fast. Power back sooner.
+pull under | You need a harder pull at the start. Four G, and hold it.
+pull over | You pulled too hard. Four G is enough. The rest is speed you lose.
+wings | The wings weren't level. Look out to both sides before you pull.
+top under | Too slow over the top. Ease off as the speed goes.
+top over | Fast over the top. Keep the pull on in the climb.
+speed under | You came out slow. Don't drag it round the last half.
+speed over | You came out fast. The loop was too wide. Keep the pull on.
+height under | You came out low. Pull a little more on the way down.
+height over | You came out high. Let it come down before you level off.
+heading | You came out pointing somewhere else. Pick a road and stay on it.
+[ride.fine] INSTRUCTOR
+excellent | That was very good.
+ | Good. That's how it goes.
