@@ -91,6 +91,11 @@ export function lines(i, count, { width: across, height: tall }, e) {
   return [columns === 1 ? across / 2 : across / 2 + (i < down ? -160 : 160), middle + (i % down - down / 2 + 0.5) * step];
 }
 
+/** The middle of an answer to how to steer, laid out as glass.rs does. */
+export function steering(which, { width, height }, e) {
+  return [(width + e.left - e.right) / 2, (height + e.top - e.bottom) / 2 - 72 + 20 + 36 + which * 82];
+}
+
 export async function flyWithAThumb(browser, address, out, watch) {
   const context = await browser.newContext({ viewport: LANDSCAPE, deviceScaleFactor: SHARP, isMobile: true, hasTouch: true, userAgent: IPHONE });
   const page = await context.newPage();
@@ -266,7 +271,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   assert(await faster.isHidden(), "the buttons go away with the flight");
   await picture("phone-4-menu");
   const line = (i, count, way) => lines(i, count, way, EDGES.get(way));
-  const CHOICES = 10, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 6;
+  const CHOICES = 11, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 7;
   const FLIGHTS = GO.length, [TAKE_OFF, OVERHEAD, STRAIGHT_IN, HELICOPTER] = ["take off", "land", "straight in", "helicopter"].map(go => GO.indexOf(go));
   const HELPS = 6, CONTROLS = 1;
   const choose = (i, way) => tap(...line(i, CHOICES, way));

@@ -450,3 +450,41 @@ fn there_is_a_speed_to_fly_in_the_circuit_and_none_in_ordinary_flight() {
         assert!(a.leg != Leg::None && a.speed > 60.0, "{a:?}");
     }
 }
+
+/// The same hands on a phone that is tilted, with the shake that hands have, through the sensors' angles.
+#[test]
+fn a_tilted_phone_flies_the_overhead_and_lands() {
+    use guns_app::tilt::{DEAD, FULL, Reading, Tilt};
+    for law in LAWS {
+        let mut flight = Flight::on_initial(law, &RUNWAY);
+        let (mut tilt, mut time) = (Tilt::default(), 0.0);
+        let mut feel = |tilt: &mut Tilt, right: f64, back: f64| {
+            time += 1.0 / 60.0;
+            let shake = 0.25 * guns_core::math::sin(56.5 * time);
+            tilt.feel(&Reading { time, alpha: 0.0, beta: 40.0 + back + shake, gamma: right - shake, turned: 0.0 });
+        };
+        (0..30).for_each(|_| feel(&mut tilt, 0.0, 0.0));
+        // How far to tilt for so much of the jet's stick, which is finer near its middle.
+        let far = |c: f64| {
+            let mut x = c;
+            (0..8).for_each(|_| x -= (0.65 * x + 0.35 * x * x * x - c) / (0.65 + 1.05 * x * x));
+            if x.abs() < 0.01 { 0.0 } else { x.signum() * (DEAD + x.abs() * (FULL - DEAD)) }
+        };
+        let mut wish = Controls::default();
+        for tick in 0..300 * 120 {
+            if tick % 2 == 0 {
+                let Intent::Hands(c) = follow(&mut flight, 0.0) else { unreachable!() };
+                wish = c;
+                feel(&mut tilt, far(c.roll), far(c.pitch));
+            }
+            let [x, y] = tilt.stick().map(|v| 0.65 * f64::from(v) + 0.35 * f64::from(v).powi(3));
+            flight.step(&Intent::Hands(Controls { roll: x, pitch: -y, ..wish }), &Field);
+            if flight.landing().is_some() {
+                break;
+            }
+        }
+        let l = flight.landing().expect("down");
+        println!("{law:?} by tilting: {l:?}");
+        assert!(l.grade >= 75, "{law:?} {l:?}");
+    }
+}

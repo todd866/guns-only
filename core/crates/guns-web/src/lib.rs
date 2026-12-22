@@ -10,6 +10,7 @@ mod prepare;
 use guns_app::guns_audio::Place;
 use guns_app::scripted::{Player, Skill};
 use guns_app::teach::Move;
+use guns_app::tilt::Reading;
 use guns_app::{App, Floor, Glass, HELO_FILES, HeloAssets, Outcome, Page, RUNWAY_LAMPS, SKINS, Screen, Terrain, load_heavies_from, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, JetKind, Livery};
@@ -160,6 +161,42 @@ impl Game {
         self.app.set_glass((tall > 0.0).then_some(Glass { tall, edges: [left, top, right, bottom] }));
     }
 
+    /// This phone may be able to say how it is held.
+    pub fn can_tilt(&mut self) {
+        self.app.can_tilt();
+    }
+
+    /// How it is held, from a `deviceorientation` event: seconds, its three angles, and how far the picture is turned.
+    pub fn feel(&mut self, time: f64, alpha: f64, beta: f64, gamma: f64, turned: f64) {
+        self.app.feel(&Reading { time, alpha, beta, gamma, turned });
+    }
+    pub fn stop_feeling(&mut self) {
+        self.app.stop_feeling();
+    }
+
+    /// Whether to ask for the sensors, now that a finger has been lifted here, -1..1. `tap` when it had not slid.
+    pub fn needs_the_sensors(&self, x: f32, y: f32, tap: bool) -> bool {
+        self.app.needs_the_sensors([x, y], tap)
+    }
+    pub fn no_sensors(&mut self) {
+        self.app.no_sensors();
+    }
+
+    /// However the phone is held now is the middle.
+    pub fn centre(&mut self) {
+        self.app.centre();
+    }
+
+    /// Where a finger has the lever at the edge of the glass, 0..1, or less than nothing.
+    pub fn slide(&mut self, lever: f64) {
+        self.app.slide((lever >= 0.0).then_some(lever));
+    }
+
+    /// Where that lever is.
+    pub fn lever(&self) -> f64 {
+        self.app.lever()
+    }
+
     /// Sit outside, where nothing is missing, because this visit will have no cockpit.
     pub fn outside(&mut self) {
         self.app.begin_outside();
@@ -276,6 +313,11 @@ impl Game {
     /// The page was hidden or lost the keyboard.
     pub fn pause(&mut self) {
         self.app.suspend();
+    }
+
+    /// Fly on, if that is what was going on when the page was paused.
+    pub fn resume(&mut self) {
+        self.app.resume();
     }
 
     /// What there is to hear, for the worklet. Ask after every picture, and after [`Game::pause`].

@@ -38,6 +38,8 @@ pub struct Comfort {
     pub(crate) swaps: [Option<Swap>; SWAPS],
     /// The one hand is looking, not flying: from a press of the stick until it comes back to the middle.
     pub(crate) looking: bool,
+    /// The phone itself is the stick now.
+    pub(crate) tilted: bool,
 }
 
 const REACH: [(&str, Reach); 3] = [("both", Reach::Both), ("left", Reach::Left), ("right", Reach::Right)];
@@ -138,8 +140,10 @@ impl Comfort {
         match Device::from_u32(input.device) {
             Device::Touch if helped => {
                 out.device = Device::Pad as u32;
-                // It points where to go, so up is up whatever a stick would do.
-                out.left[1] = -out.left[1];
+                // It points where to go, so up is up whatever a stick would do. A phone that is tilted is the stick.
+                if !self.tilted {
+                    out.left[1] = -out.left[1];
+                }
                 // A finger that rests before it moves is about to fly, not to press.
                 out.buttons &= !button::A;
                 out.pressed &= !button::A;
@@ -149,7 +153,7 @@ impl Comfort {
             _ => {}
         }
         // Easy flying on glass points already.
-        let points = helped && Device::from_u32(input.device) == Device::Touch;
+        let points = helped && !self.tilted && Device::from_u32(input.device) == Device::Touch;
         if self.up && !points {
             out.left[1] = -out.left[1];
             out.keys = swapped(out.keys, key::UP, key::DOWN);

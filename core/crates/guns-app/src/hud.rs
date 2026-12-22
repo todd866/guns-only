@@ -12,7 +12,7 @@ use crate::helo_view::{self, Seen};
 use crate::land::Land;
 use crate::menu::{Choice, Elsewhere, Menu, Page};
 use crate::runway::{GLIDE, Landing, Runway, Touchdown};
-use crate::settings::Settings;
+use crate::settings::{Settings, Steer};
 use crate::teach::caption::{self, Hold};
 use crate::teach::{Caption, Item, Teacher, Toward};
 use crate::{comfort::Desk, desk};
@@ -31,6 +31,8 @@ use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 pub enum Card {
     Controls,
     Credits,
+    /// How a phone is to be steered, asked once.
+    Steer,
 }
 
 pub struct Shown<'a> {
@@ -214,6 +216,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         (_, Some(g)) => match s.card {
             Some(Card::Controls) => glass::controls(&mut o, s, g),
             Some(Card::Credits) => glass::credits(&mut o, g),
+            Some(Card::Steer) => glass::steer(&mut o, g),
             None => {}
         },
         (Page::Title, None) => {
@@ -227,6 +230,8 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         _ => match s.card {
             Some(Card::Controls) => controls(&mut o, words::card(s), centre, 300.0),
             Some(Card::Credits) => credits(&mut o, centre),
+            // Only a phone is asked.
+            Some(Card::Steer) => {}
             None => {}
         },
     }
@@ -795,6 +800,26 @@ const HELPED: [&[(&str, &str)]; 3] = [
     ],
 ];
 
+/// What a phone that is tilted does, in the jet and in the helicopter.
+const TILTED: [&[(&str, &str)]; 2] = [
+    &[
+        ("TILT SIDEWAYS", "ROLL. LEVEL THE PHONE TO STOP"),
+        ("TILT NEARER / AWAY", "NOSE UP / DOWN"),
+        ("THE LEVER", "POWER. PAST THE NOTCH IT BURNS"),
+        ("SLIDE A THUMB", "LOOK ROUND"),
+        ("CENTRE", "HOW YOU HOLD IT NOW IS LEVEL"),
+        ("TAP", "THE MENU"),
+    ],
+    &[
+        ("TILT THE PHONE", "THE HELICOPTER TILTS WITH IT"),
+        ("LEVEL THE PHONE", "IT LEVELS, AND DRIFTS ON"),
+        ("THE LEVER", "UP / DOWN"),
+        ("SLIDE A THUMB", "TURN"),
+        ("TAP OVER SOMEONE", "LOWER THE HOOK"),
+        ("TAP", "THE MENU"),
+    ],
+];
+
 /// What is said on a screen of any shape.
 pub mod words {
     use super::*;
@@ -838,6 +863,7 @@ pub mod words {
             Choice::Comfort => "HELP AND BUTTONS".into(),
             Choice::Skip => "SKIP THIS FLIGHT".into(),
             Choice::View => format!("VIEW: {}", if s.settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),
+            Choice::Steer => format!("STEER: {}", if s.settings.steer == Some(Steer::Tilt) { "TILT" } else { "THUMB" }),
             Choice::Sound if s.settings.gain() == 0.0 => "SOUND: OFF".into(),
             Choice::Sound => format!("SOUND: {}%", s.settings.volume as u32 * 10),
             Choice::Credits => "CREDITS".into(),
@@ -858,7 +884,12 @@ pub mod words {
 
     /// What the controls do in whatever is being flown.
     pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
-        if s.helo.is_some() { in_helicopter(s.device) } else { controls(s.device, s.settings.easy) }
+        match (s.settings.comfort.tilted, s.helo.is_some()) {
+            (true, true) => TILTED[1],
+            (true, false) => TILTED[0],
+            (_, true) => in_helicopter(s.device),
+            _ => controls(s.device, s.settings.easy),
+        }
     }
 
     pub fn controls(device: Device, help: bool) -> &'static [(&'static str, &'static str)] {
@@ -1047,7 +1078,7 @@ mod tests {
 
     /// Each card and none, in the jet and in the helicopter over a ship and with its job done.
     fn cards() -> impl Iterator<Item = (Option<Card>, Option<HeloPlay>)> {
-        [None, Some(Card::Controls), Some(Card::Credits)].into_iter().flat_map(|card| {
+        [None, Some(Card::Controls), Some(Card::Credits), Some(Card::Steer)].into_iter().flat_map(|card| {
             let ship = HeloPlay::new(crate::helo::Sortie::deck(0.5), Help::Easy, &Plain);
             let mut home = HeloPlay::new(crate::helo::Sortie::home(), Help::Easy, &Plain);
             home.finish();
@@ -1091,7 +1122,7 @@ mod tests {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
                         for (card, helo) in cards() {
-                            let menu = Menu { page, item: 0, classic: true, first: false, helicopter: helo.is_some() };
+                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, helicopter: helo.is_some() };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
@@ -1173,13 +1204,15 @@ mod tests {
                 for device in [Device::Touch, Device::Pad, Device::Keyboard] {
                     for view in [View::Cockpit, View::Chase] {
                         for (card, helo) in cards() {
-                            let menu = Menu { page, item: 0, classic: true, first: false, helicopter: helo.is_some() };
+                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, helicopter: helo.is_some() };
+                            let mut settings = Settings::default();
+                            settings.comfort.tilted = view == View::Cockpit;
                             let shown = Shown {
                                 menu: &menu,
                                 frame: &frame,
                                 camera,
                                 view,
-                                settings: &Settings::default(),
+                                settings: &settings,
                                 device,
                                 card,
                                 note: Some(glass::NEXT_HINT),
