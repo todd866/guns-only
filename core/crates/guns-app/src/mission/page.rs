@@ -112,7 +112,7 @@ fn faded(ink: Ink, by: f32) -> Ink {
 
 pub fn flying(o: &mut Overlay, v: &View) {
     if v.waiting {
-        card(o, v.run.mission.title, 1.0, 1.0);
+        card(o, v, 1.0, 1.0);
         let from = o.mark();
         let words = if v.glass.is_some() { "SLIDE A THUMB TO FLY" } else { "PRESS ANYTHING TO FLY" };
         o.text(words, [o.width * 0.5, 510.0], Align::Middle, 26.0f32.min((o.width - 60.0) / Overlay::text_width(words, 1.0)), DOT);
@@ -156,7 +156,12 @@ fn speech(o: &mut Overlay, v: &View) {
             Ask::Look => Move::Look(side),
         });
         let hold = Hold::new(v.device, v.comfort, v.glass, o.width, v.run.age, false);
-        return caption::draw(o, &Caption { line: Some(said), control, ..Default::default() }, &hold, true);
+        let label = match control {
+            Some(Move::Fly(_)) if right => "BANK RIGHT",
+            Some(Move::Fly(_)) => "BANK LEFT",
+            _ => "",
+        };
+        return caption::draw(o, &Caption { line: Some(said), control, label, ..Default::default() }, &hold, true);
     }
     let size = 23.0;
     let wide = (o.width - 2.0 * SAFE - 560.0).clamp(520.0, 1_000.0);
@@ -228,7 +233,9 @@ fn watcher(o: &mut Overlay, v: &View) {
             }
             let half = Overlay::text_width(&words, size) * 0.5;
             let middle = (at[0] - x * 24.0 * k).clamp(clear[0] + half, clear[2] - half);
-            o.text(&words, [middle, at[1] - y * 30.0 * k + 8.0], Align::Middle, size, DOT);
+            // Where there is no room beside the arrow, under it.
+            let aside = if v.glass.is_some() && y.abs() < 0.8 { 38.0 * k } else { -y * 30.0 * k + 8.0 };
+            o.text(&words, [middle, at[1] + aside], Align::Middle, size, DOT);
         }
     }
     o.shade_since(from, EDGE);
@@ -269,18 +276,21 @@ fn title(o: &mut Overlay, v: &View) {
     }
     let solid = (age / 0.25).min((TITLE as f32 - age) / 0.5).clamp(0.0, 1.0);
     // It opens like a shutter.
-    card(o, v.run.mission.title, solid, (age / 0.35).min(1.0));
+    card(o, v, solid, (age / 0.35).min(1.0));
 }
 
-fn card(o: &mut Overlay, words: &str, solid: f32, open: f32) {
+fn card(o: &mut Overlay, v: &View, solid: f32, open: f32) {
+    let words = v.run.mission.title;
+    // On a phone what is said hangs from the top.
+    let down = if v.glass.is_some() && !v.waiting { 190.0 } else { 0.0 };
     let centre = o.width * 0.5;
     let size = 104.0f32.min((o.width - 80.0) / Overlay::text_width(words, 1.0));
     let half = Overlay::text_width(words, size) * 0.5;
     let from = o.mark();
-    for y in [250.0, 432.0] {
+    for y in [250.0 + down, 432.0 + down] {
         o.line([centre - half * open, y], [centre + half * open, y], 3.0, faded(DOT, solid));
     }
-    o.text(words, [centre, 341.0 + size * 0.5], Align::Middle, size, faded(WHITE, solid));
+    o.text(words, [centre, 341.0 + down + size * 0.5], Align::Middle, size, faded(WHITE, solid));
     o.shade_since(from, faded(EDGE, solid));
 }
 
@@ -376,9 +386,9 @@ fn phone_words(o: &mut Overlay, g: &Glass, words: &str, score: f64, foot: f32, s
         size *= 0.96;
     }
     for (i, line) in wrapped(words, size, wide).iter().enumerate() {
-        o.text(line, [left, foot + 22.0 * u + i as f32 * size * 1.5], Align::Left, size, faded(DOT, solid));
+        o.text(line, [left, foot + EDGING + 20.0 * u + i as f32 * size * 1.5], Align::Left, size, faded(DOT, solid));
     }
-    o.text(&format!("{score:.0}"), [right, foot + 28.0 * u], Align::Right, 17.0 * u, faded(if score >= GOOD { GREEN } else { WHITE }, solid));
+    o.text(&format!("{score:.0}"), [right, foot + EDGING + 26.0 * u], Align::Right, 17.0 * u, faded(if score >= GOOD { GREEN } else { WHITE }, solid));
 }
 
 fn phone_album(o: &mut Overlay, g: &Glass, career: &Career, at: usize, foot: f32) {

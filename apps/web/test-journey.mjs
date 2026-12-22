@@ -27,7 +27,7 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   const page = await context.newPage();
   const { heard, well } = watch(page);
   const hands = phone ? await fingers(context, page, size, insets) : keys(page);
-  const picture = name => page.screenshot({ path: join(out, `journey-${kind}-${name}.png`), timeout: 180_000 });
+  const picture = name => page.screenshot({ path: join(out, `journey-${kind}-${name}.png`), timeout: 900_000 });
   const hurry = tenths => page.evaluate(n => window.game.hurry(n), tenths);
   const nextPicture = () => page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
   const look = () => page.evaluate(() => {

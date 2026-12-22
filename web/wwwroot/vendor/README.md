@@ -33,7 +33,11 @@ Checksums of the repository's patched files:
 | --- | --- |
 | `three/addons/exporters/GLTFExporter.js` | `904a8a89c6fdbe6c37a0340b644e16ef586b014bc44c63f616652f6d812d2179` |
 | `three/addons/utils/TextureUtils.js` | `be53baee7d9f2b12cc64aa638e82ad8f7602b711078a6c686e674fc9270abbc6` |
-| `three.module.js` | `76dea8151bc9352aef3528b4262e249b2604f62543828328db978d060d61a495` |
+| `three.module.js` | `ee4b0902559c4a9a0646bb49d31825bd1472297345fc8d5db1e395a0048d1d40` |
+
+## Local fix in the core
+
+`three.module.js` is r160 (`76dea8151bc9352aef3528b4262e249b2604f62543828328db978d060d61a495`) with one change: `compileAsync` no longer waits for a material that was disposed of while it compiled, which threw and left the promise waiting for ever. Drop it when moving to a release that has the fix.
 
 ## Local import patch
 

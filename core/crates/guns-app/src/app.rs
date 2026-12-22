@@ -234,7 +234,7 @@ impl App {
         let Some(mission) = list::find(id) else { return false };
         if !self.land.is_whole() {
             self.waiting = Some(mission);
-            self.note = Some(("THE VALLEY IS ON ITS WAY", 6.0));
+            self.note = Some(("THE VALLEY IS ON ITS WAY", 20.0));
             return true;
         }
         self.waiting = None;
@@ -713,7 +713,7 @@ impl App {
             return false;
         }
         let learn = self.school.learn(&self.now);
-        let hold = Hold::new(self.device, &self.settings.comfort, self.glass, self.wide(), 0.0, learn.way_out);
+        let hold = Hold::new(self.device, &self.settings.comfort, self.glass, self.wide(), 0.0, learn.above());
         hold.touched(&learn.caption, self.wide(), self.settings.view == View::Chase, input.touch)
     }
 

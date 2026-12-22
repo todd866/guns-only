@@ -60,8 +60,8 @@ async function keep(png, touched) {
 }
 
 /** Load some files by name, with the bar if there is one to show. */
-async function load(names, came) {
-  const files = await Promise.all(names.map(name => fetchFile(base, FILES[name], came)));
+async function load(names, came, soon) {
+  const files = await Promise.all(names.map(name => fetchFile(base, FILES[name], came, soon)));
   return Object.fromEntries(names.map((name, i) => [name, files[i]]));
 }
 
@@ -125,13 +125,18 @@ async function bringTheRest(game, module, first, room) {
   }
   if (room.deaths) console.log(`[guns] page: the last visit ran out of memory, so this one does without ${room.deaths > 1 ? "the land" : "the detail"}`);
   room.begin();
+  // A worker's memory never shrinks, so on a phone none of them does two large things.
+  const afresh = () => {
+    end();
+    ({ ask, end, onPiece } = helper(module));
+  };
   if (room.deaths < 2) {
+    afresh();
     await land();
-    // The worker's memory never shrinks, and the land took hundreds of megabytes of it.
     end();
     while (game.arriving()) await nextPicture();
     if (room.deaths < 1) {
-      ({ ask, end } = helper(module));
+      afresh();
       await jet();
       await cockpit();
     }
@@ -175,7 +180,7 @@ async function main() {
 
   if (room?.deaths) game.outside();
   const controls = new Controls(window, canvas, document.getElementById("slower"), document.getElementById("faster"));
-  const sound = new Sound(name => load([name]).then(f => f[name]));
+  const sound = new Sound(name => load([name], undefined, true).then(f => f[name]));
   canvas.focus();
   const rest = () => { controls.release(); game.pause(); sound.rest(game.heard()); };
   const lamp = new Lamp();

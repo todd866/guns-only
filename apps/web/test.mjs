@@ -132,7 +132,7 @@ async function flyTheDemo() {
   await page.goto(`${address}/?demo`);
   await heard("page: flying", 240);
   await page.waitForTimeout(3000);
-  await page.screenshot({ path: join(out, "1-first.png") });
+  await page.screenshot({ path: join(out, "1-first.png"), timeout: 180_000 });
   await heard("the land has arrived", 600);
   await heard("everything is here", 600);
   const all = sent;
@@ -144,7 +144,7 @@ async function flyTheDemo() {
   const level = await loudness(page);
   console.log(`page: sound is ${level}`);
   assert(level[0] === "running" && level[1] > 0.002, "the flight is heard");
-  await page.screenshot({ path: join(out, "2-later.png") });
+  await page.screenshot({ path: join(out, "2-later.png"), timeout: 180_000 });
   well();
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all`);
 }

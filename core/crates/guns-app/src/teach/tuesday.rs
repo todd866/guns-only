@@ -133,12 +133,13 @@ impl Tuesday {
     /// Once for each picture: ask for the next thing when the last is finished with. `can_look` is whether the
     /// thing in the player's hands can turn the pilot's head.
     pub fn direct(&mut self, teacher: &mut Teacher, seen: &Seen, land: &dyn Land, can_look: bool, dt: f64) {
-        if self.over() && self.time > 0.0 {
+        if self.over() && self.time > 0.0 || dt <= 0.0 {
             return;
         }
+        let begins = self.time == 0.0;
         self.time += dt;
         let skipped = self.now() == Part::Look && !can_look;
-        if self.time <= dt * 1.5 && !skipped {
+        if begins && !skipped {
             self.ask(teacher, seen, land);
         }
         if self.now() == Part::River

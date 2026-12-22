@@ -102,22 +102,25 @@ impl<'a> Pack<'a> {
         read: impl Fn(&Tile, Vec<u8>) -> Option<Vec<T>> + Sync,
     ) -> Result<Vec<T>, PackError> {
         let tiles: Vec<Tile> = self.tiles.iter().filter(|t| t.layer == layer as u8 && t.level == level).copied().collect();
-        let mut read_tiles: Vec<Option<Vec<T>>> = vec![None; tiles.len()];
-        work::rows(&mut read_tiles, 1, |i, out| {
-            out[0] = unpack(&self.bytes[tiles[i].start..tiles[i].end]).and_then(|raw| read(&tiles[i], raw));
-        });
         let mut grid = vec![T::default(); side * side];
         let mut filled = 0;
-        for (t, values) in tiles.iter().zip(read_tiles) {
-            let values = values.ok_or(PackError::Damaged)?;
-            if (t.column + 1) * t.side > side || (t.row + 1) * t.side > side {
-                return Err(PackError::Damaged);
+        // Some at a time, so that the whole grid is never there twice. A phone's browser has little to spare.
+        for some in tiles.chunks(64) {
+            let mut read_tiles: Vec<Option<Vec<T>>> = vec![None; some.len()];
+            work::rows(&mut read_tiles, 1, |i, out| {
+                out[0] = unpack(&self.bytes[some[i].start..some[i].end]).and_then(|raw| read(&some[i], raw));
+            });
+            for (t, values) in some.iter().zip(read_tiles) {
+                let values = values.ok_or(PackError::Damaged)?;
+                if (t.column + 1) * t.side > side || (t.row + 1) * t.side > side {
+                    return Err(PackError::Damaged);
+                }
+                for (j, row) in values.chunks_exact(t.side).enumerate() {
+                    let at = (t.row * t.side + j) * side + t.column * t.side;
+                    grid[at..at + t.side].copy_from_slice(row);
+                }
+                filled += values.len();
             }
-            for (j, row) in values.chunks_exact(t.side).enumerate() {
-                let at = (t.row * t.side + j) * side + t.column * t.side;
-                grid[at..at + t.side].copy_from_slice(row);
-            }
-            filled += values.len();
         }
         if filled == grid.len() { Ok(grid) } else { Err(PackError::Damaged) }
     }
