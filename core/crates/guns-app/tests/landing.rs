@@ -477,7 +477,7 @@ fn a_tilted_phone_flies_the_overhead_and_lands() {
                 wish = c;
                 feel(&mut tilt, far(c.roll), far(c.pitch));
             }
-            let [x, y] = tilt.stick().map(|v| 0.65 * f64::from(v) + 0.35 * f64::from(v).powi(3));
+            let [x, y] = tilt.stick().map(f64::from).map(|v| 0.65 * v + 0.35 * v * v * v);
             flight.step(&Intent::Hands(Controls { roll: x, pitch: -y, ..wish }), &Field);
             if flight.landing().is_some() {
                 break;
