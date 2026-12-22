@@ -1,0 +1,17 @@
+[package]
+name = "guns-flight"
+description = "How the jet flies: air, engine, aerodynamics, control laws and the pilot's stick"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+guns-core.workspace = true
+
+[dev-dependencies]
+flate2 = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }

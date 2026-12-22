@@ -30,6 +30,7 @@ via_libm! {
     ln(x) => libm::log;
     pow(x, y) => libm::pow;
     tanh(x) => libm::tanh;
+    remainder(x, y) => libm::remainder;
 }
 
 #[inline]
