@@ -2,6 +2,7 @@
 //! aircraft belong to the mission and never to the code that flies it.
 
 use crate::when::{AUGUST_14, Conditions, When, weather_over};
+use crate::wing::join;
 use guns_core::JetKind;
 use guns_render::guns_world::{Map, maps};
 use guns_render::land::Visitor;
@@ -79,6 +80,9 @@ pub struct Group {
     pub speed: f64,
     /// High enough to leave a trail.
     pub trail: bool,
+    /// These do not wait in a turn of their own. They follow the player in, unseen, with their first in this place
+    /// from him, and come past him when he has turned.
+    pub follow: Option<join::Place>,
 }
 
 /// A place to be over at a second, with everybody else.
@@ -161,43 +165,47 @@ const DOT: Place = [-39_428.0, -22_322.0];
 
 /// Four fighters, as they mostly come.
 const fn four(right: f64, high: f64, ahead: f64, bank: f64, speed: f64) -> Group {
-    Group { kind: JetKind::F22, many: 4, right, high, ahead, bank, speed, trail: false }
+    Group { kind: JetKind::F22, many: 4, right, high, ahead, bank, speed, trail: false, follow: None }
+}
+/// Four who come in behind the player: right, up and ahead of him, metres.
+const fn behind(right: f64, up: f64, ahead: f64) -> Group {
+    Group { follow: Some(join::Place { right, up, ahead }), ..four(right, up, ahead, 43.0, 230.0) }
 }
 const fn trailing(right: f64, high: f64, ahead: f64, bank: f64, speed: f64) -> Group {
     Group { trail: true, ..four(right, high, ahead, bank, speed) }
 }
 const fn heavy(kind: JetKind, many: u32, right: f64, high: f64, ahead: f64, speed: f64) -> Group {
-    Group { kind, many, right, high, ahead, bank: 24.0, speed, trail: false }
+    Group { kind, many, right, high, ahead, bank: 24.0, speed, trail: false, follow: None }
 }
 
 /// Eighty-six, who with the player and the three beside him are ninety. Each group has a block of height to
-/// itself wherever its turn crosses another's. The first two are quicker than the rest and a little behind,
-/// so that as everybody goes they come past overhead.
+/// itself wherever its turn crosses another's. The first twelve follow the player in, and come past close
+/// overhead and below as everybody goes.
 const EVERYONE: [Group; 24] = [
-    four(70.0, 100.0, -50.0, 43.0, 236.0),
-    four(-120.0, 130.0, -170.0, 43.0, 240.0),
-    four(190.0, 95.0, 260.0, 40.0, 211.0),
-    four(-170.0, 120.0, 340.0, 41.0, 212.0),
-    four(120.0, 190.0, 480.0, 42.0, 214.0),
-    four(-420.0, -95.0, 560.0, 40.0, 211.0),
-    four(480.0, 140.0, 700.0, 43.0, 215.0),
-    four(180.0, -140.0, 800.0, 39.0, 210.0),
-    four(1_350.0, -90.0, 1_600.0, 41.0, 213.0),
-    four(-1_250.0, 280.0, 1_500.0, 42.0, 214.0),
-    four(120.0, 400.0, 1_900.0, 44.0, 216.0),
-    four(-900.0, -250.0, 2_300.0, 40.0, 211.0),
-    four(2_200.0, 300.0, 2_500.0, 42.0, 213.0),
-    four(-2_400.0, 120.0, 2_800.0, 41.0, 212.0),
-    trailing(600.0, 2_500.0, 1_800.0, 36.0, 238.0),
-    trailing(-900.0, 2_750.0, 2_900.0, 38.0, 240.0),
-    trailing(2_600.0, 3_000.0, 3_600.0, 35.0, 239.0),
-    trailing(-3_000.0, 3_250.0, 4_700.0, 37.0, 241.0),
-    trailing(700.0, 3_500.0, 6_200.0, 36.0, 240.0),
-    trailing(-5_200.0, 2_600.0, 6_800.0, 38.0, 239.0),
-    heavy(JetKind::Tanker, 2, 900.0, 560.0, 2_100.0, 206.0),
-    heavy(JetKind::Airlifter, 2, 380.0, -520.0, 1_500.0, 196.0),
-    heavy(JetKind::Airlifter, 1, -1_300.0, -640.0, 2_300.0, 198.0),
-    heavy(JetKind::Radar, 1, 1_900.0, 900.0, 3_300.0, 205.0),
+    behind(48.0, 33.0, -70.0),
+    behind(-72.0, 40.0, -125.0),
+    behind(82.0, -24.0, -100.0),
+    four(70.0, 85.0, 170.0, 40.0, 211.0),
+    four(-170.0, 112.0, 250.0, 41.0, 212.0),
+    four(10.0, 165.0, 340.0, 42.0, 214.0),
+    four(-250.0, -75.0, 400.0, 40.0, 211.0),
+    four(260.0, 135.0, 520.0, 43.0, 215.0),
+    four(470.0, -105.0, 900.0, 41.0, 213.0),
+    four(-450.0, 205.0, 860.0, 42.0, 214.0),
+    four(120.0, 320.0, 1_250.0, 44.0, 216.0),
+    four(-600.0, -140.0, 1_450.0, 40.0, 211.0),
+    four(880.0, 280.0, 1_700.0, 42.0, 213.0),
+    four(-900.0, 240.0, 1_950.0, 41.0, 212.0),
+    trailing(300.0, 2_500.0, 5_200.0, 36.0, 238.0),
+    trailing(-1_100.0, 2_750.0, 6_100.0, 38.0, 240.0),
+    trailing(2_600.0, 3_000.0, 7_600.0, 35.0, 239.0),
+    trailing(-3_000.0, 3_250.0, 8_700.0, 37.0, 241.0),
+    trailing(700.0, 3_500.0, 10_200.0, 36.0, 240.0),
+    trailing(-5_200.0, 2_600.0, 9_800.0, 38.0, 239.0),
+    heavy(JetKind::Tanker, 2, 330.0, 430.0, 1_500.0, 206.0),
+    heavy(JetKind::Airlifter, 2, 330.0, -290.0, 1_000.0, 196.0),
+    heavy(JetKind::Airlifter, 1, -480.0, -330.0, 1_400.0, 198.0),
+    heavy(JetKind::Radar, 1, 760.0, 560.0, 1_900.0, 205.0),
 ];
 
 /// The lake where two valleys part, up in the mountains north of the head of the inlet.
