@@ -44,10 +44,10 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 | `list.rs` | The missions, as data: where, what aircraft, what is asked, medals, who stands on the ground. Places live here and nowhere else |
 | `words.txt`, `words.rs` | Every word anybody says, and choosing the one that fits. Change words without touching code |
 | `run.rs` | One mission going on: what every kind has in common, and which rules it goes by |
-| `photographs.rs`, `push.rs` | The rules of each kind: passes for a photographer, and being over a place at a second |
+| `photographs.rs`, `push.rs`, `low.rs` | The rules of each kind: passes for a photographer, being over a place at a second, and a low way home past somebody with a camera |
 | `camera_work.rs` | The photographer: when they see the jet, how they swing and zoom, the shutter and the lens |
 | `judge.rs` | What a photograph shows and what it is worth |
-| `page.rs`, `push_page.rs` | Everything a mission draws over the picture |
+| `page.rs`, `push_page.rs`, `low_page.rs` | Everything a mission draws over the picture |
 
 - `App::begin_mission`, `App::record`, `App::take_cues` are the edges. `career.rs` keeps scores, the album, the callsign and
   what people think of the player, as lines of text beside the settings. A damaged line costs only itself.
@@ -62,6 +62,9 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   `words.txt`, replaces what is said at the same moments. Without it the missions play the same with other words.
 - In a push everybody's turn is worked out backwards from the picture at the time, in `list.rs`. `tests/push.rs` flies it on
   every device; `guns mission push FOLDER 1280x720 keyboard first 1 60,0,-4` keeps pictures so many seconds before it.
+- On the low route `Record.lowest` is how low it went, and `notes` say `low`, `as-told` or `right`, with `saved` when ground
+  avoidance had to fly, `town` and `hay`. A mission's `life` is who lives there for it; `after` is its ground once the hay has
+  gone. `guns mission low FOLDER 1280x720 keyboard regular 1 5,96,176 160` keeps pictures by the second, at so many metres.
 - `help.rs` is the help for the hands. It works the same stick and lever as anybody, and never changes how the jet flies.
 - `scripted.rs` has players of four skills for every device. `tests/topside.rs` flies them, and medals are set from their scores.
 - `guns mission FOLDER 1280x720 remote regular` keeps what such a player sees. `bad-belly`, `bad-high`, `bad-never`, `bad-close`

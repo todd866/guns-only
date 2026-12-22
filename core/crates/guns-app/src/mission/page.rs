@@ -130,7 +130,7 @@ pub fn flying(o: &mut Overlay, v: &View) {
     }
     if let Some(l) = v.run.low() {
         low_page::flying(o, v, l);
-        if v.easy && l.saved().is_none() {
+        if v.easy && l.saved().is_none() && !l.is_looking_back() {
             aim(o, v);
         }
         title(o, v);

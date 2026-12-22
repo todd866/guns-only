@@ -20,6 +20,9 @@ pub(super) fn flying(o: &mut Overlay, v: &View, l: &Low) {
         o.panel([0.0, 0.0], [wide, HEIGHT], 0.0, [0.30, 0.31, 0.32, 0.62 * grey]);
         return;
     }
+    if l.is_looking_back() {
+        return;
+    }
     let (name, place) = l.goal();
     let away = (place - v.jet.pos).flat().length();
     if away > 500.0 {
