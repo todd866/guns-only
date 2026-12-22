@@ -85,12 +85,15 @@ fn air_between(p: vec3f) -> Between {
 // the share let through. `kept` is what cloud_reach holds there.
 fn cloud_before(uv: vec2f, kept: vec4f, away: f32) -> vec4f {
   let layer = textureSampleLevel(cloud_layer, smooth_clamp, uv, 0.0);
-  let hidden = 1.0 - layer.a;
+  // The light of a cloud spreads a little past the edge of what is known of its distance. Out there nothing
+  // says that it is in front of anything, so on solid things it fades to none: otherwise the outlines of
+  // clouds behind a hill show through it.
+  let hidden = (1.0 - layer.a) * smoothstep(0.0, 0.03, kept.w);
   if (hidden < 0.002) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   let reach = kept.xy / max(kept.w, 1e-3) * 1000.0;
   // Cloud thickens smoothly from where it first shows, half of it by its average distance.
   let share = 1.0 - exp(-max(away - reach.x, 0.0) / max(reach.y - reach.x, 10.0));
-  return vec4f(layer.rgb * share, 1.0 - hidden * share);
+  return vec4f(layer.rgb * smoothstep(0.0, 0.03, kept.w) * share, 1.0 - hidden * share);
 }
 
 // What a colour at p looks like from here, through the air and cloud between.

@@ -62,7 +62,8 @@ pub fn look_at(s: &Snap, eye: V3, sun: V3, land: &dyn Land) -> Sight {
         burner: jet.burner > 0.35,
         vapour: jet.vapour > 0.22,
         look: looking(jet, to_eye),
-        gear: jet.surfaces.gear > 0.4,
+        // From above the wing hides them.
+        gear: jet.surfaces.gear > 0.4 && jet.att.up().dot(to_eye) < 0.35,
     }
 }
 
@@ -204,6 +205,15 @@ mod tests {
         away.aim = V3::FORWARD;
         let (none, facts) = score(&away);
         assert!(none < 1e-9 && facts.contains(&"none") && !facts.contains(&"side"), "{none} {facts:?}");
+    }
+
+    #[test]
+    fn wheels_are_held_against_the_pilot_only_where_they_show() {
+        for (bank, seen) in [(-75.0, false), (30.0, true)] {
+            let mut s = snap(bank);
+            s.jet.surfaces.gear = 1.0;
+            assert_eq!(score(&s).1 == ["gear"], seen, "{bank}");
+        }
     }
 
     #[test]
