@@ -14,6 +14,7 @@
 pub mod caption;
 mod known;
 pub mod landing;
+pub mod leader;
 pub mod school;
 pub mod tuesday;
 mod words;
@@ -109,6 +110,9 @@ impl Prompt {
     /// "" says nothing more.
     pub fn show(&mut self, moment: &'static str, control: Option<(Move, &'static str)>) {
         (self.moment, self.control) = (moment, control);
+    }
+    pub fn is_empty(&self) -> bool {
+        self.moment.is_empty()
     }
     pub fn fill(&mut self, name: &'static str, value: String) {
         self.with.retain(|(n, _)| *n != name);

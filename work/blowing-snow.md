@@ -2,14 +2,17 @@ title: Blowing snow under the rotor
 area: helicopters
 rank: 62
 size: 3h
-state: open
+state: underway
 needs: helicopter-flight
 skills: graphics, wgsl
 files: core/crates/guns-render/src/
+branch: native-helo-2
 ---
 ## Why
 
 It is what makes holding still frightening: the ground starts to slide when you have not moved.
+
+Built on branch native-helo-2 for snow. River silt by another colour is still to do. Cost: see hover-by-voice.
 
 ## Good looks like
 

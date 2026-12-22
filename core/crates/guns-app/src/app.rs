@@ -468,7 +468,7 @@ impl App {
         }
         match self.now.approach.leg {
             // A lesson offers them when it asks for them.
-            _ if self.school.speaking() => if self.school.wants_speed() { Buttons::Speed } else { Buttons::None },
+            _ if self.school.listens() => if self.school.wants_speed() { Buttons::Speed } else { Buttons::None },
             _ if self.run.is_some() => Buttons::Speed,
             _ if self.now.player.on_ground => Buttons::Power,
             Leg::Final => Buttons::GoAround,
@@ -567,7 +567,7 @@ impl App {
             self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() && self.helo.is_none() {
-                self.school.think(&self.now, self.land.as_ref(), step.elapsed);
+                self.school.think(&self.now, self.land.as_ref(), self.device, step.elapsed);
                 self.unsaved |= self.school.teacher.unsaved();
                 if self.school.finished() {
                     self.begin_mission(list::first(self.land.map()).id);
@@ -672,7 +672,9 @@ impl App {
         if !self.touched {
             return;
         }
+        let back = run.low().is_some_and(|l| l.is_looking_back());
         run.pass_time(dt, &self.now, &mut self.career);
+        self.cut |= back != run.low().is_some_and(|l| l.is_looking_back());
         let cues = run.take_cues();
         for cue in &cues {
             match cue {
@@ -980,8 +982,9 @@ impl App {
             self.note = Some(("THE RUNWAY IS STILL ON ITS WAY", 20.0));
             return false;
         }
-        if go.sortie().is_some() && self.files != Files::Here {
-            // The jet flies on until it comes.
+        // The jet flies on until it comes. It works so near the ground that it waits for the land too, all of it: on the
+        // web page a map of it is there first, and that can be a house too high or too low.
+        if go.sortie().is_some() && (self.files != Files::Here || self.land.runway().is_none()) {
             if self.files == Files::Away {
                 self.files = Files::Wanted;
             }
@@ -1549,6 +1552,8 @@ impl App {
         self.fly_on(flight);
         if let (Begin::Overhead, Some(runway)) = (self.begin, runway) {
             self.school.begin_landing(&self.settings, &runway);
+        } else if matches!(self.begin, Begin::Join | Begin::Ramp) {
+            self.school.begin_behind(&self.settings);
         } else if self.begin != Begin::Air {
             self.school.dismiss();
         }
@@ -1697,8 +1702,11 @@ impl App {
                     Some(run) => (run.camera(&self.shown.player, self.camera_from(View::Chase).0), Seat::Outside),
                     None => {
                         let (camera, seat) = self.camera_from(self.settings.view);
-                        let low = self.run.as_ref().and_then(|r| r.low()).filter(|_| self.settings.view == View::Chase);
-                        (low.map_or(camera, |l| l.camera(&self.shown.player, camera)), seat)
+                        match self.run.as_ref().and_then(|r| r.low()) {
+                            Some(low) if low.is_looking_back() => (low.camera(&self.shown.player, camera), Seat::Outside),
+                            Some(low) if self.settings.view == View::Chase => (low.camera(&self.shown.player, camera), seat),
+                            _ => (camera, seat),
+                        }
                     }
                 },
             },
@@ -1741,7 +1749,8 @@ impl App {
     }
 
     fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Drawn<'_> {
-        Drawn { camera, seat, light: self.conditions.light(), weather: self.conditions.weather, time: self.seconds, exposure: 1.0, frame: &self.shown }
+        let exposure = self.helo.as_ref().and_then(|h| h.scene.as_ref()).map_or(1.0, |s| s.exposure());
+        Drawn { camera, seat, light: self.conditions.light(), weather: self.conditions.weather, time: self.seconds, exposure, frame: &self.shown }
     }
 
     pub fn overlay(&self, display: (u32, u32)) -> Overlay {

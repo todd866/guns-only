@@ -2,14 +2,17 @@ title: December light and snow on the land
 area: world
 rank: 64
 size: 3h
-state: open
+state: underway
 needs: alaska-map
 skills: graphics, wgsl
 files: core/crates/guns-render/src/
+branch: native-helo-2
 ---
 ## Why
 
 Four hours of daylight, blue-black with orange lamps.
+
+Built on branch native-helo-2 for the northern map: snow, bare trees, the low sun. The orange lamps are still to do.
 
 ## Good looks like
 
