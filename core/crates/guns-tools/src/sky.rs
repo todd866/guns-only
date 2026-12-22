@@ -47,7 +47,7 @@ fn views() -> Vec<View> {
     // Among the clouds, turning hard to pass close by one.
     let hard = Quat::from_heading_pitch_bank(deg(40.0), deg(2.0), deg(70.0));
     let ahead = V3::from_heading(deg(40.0), 0.0);
-    let beside = way_through(&TimeOfDay::Noon.weather(1), ahead) - ahead * 1100.0 + V3::from_heading(deg(130.0), 0.0) * 420.0;
+    let beside = way_through(&TimeOfDay::Noon.weather(1), ahead) - ahead * 1500.0 + V3::from_heading(deg(130.0), 0.0) * 950.0;
     let among = v3(beside.x, 2500.0, beside.z);
     out.push(View {
         name: "banked".into(),
