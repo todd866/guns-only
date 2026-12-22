@@ -1008,7 +1008,12 @@ impl App {
         // Whoever was waiting for the valley, or was flying over a map of it, starts again over the real one.
         let over_a_map = self.run.as_ref().map(|r| r.mission).filter(|_| !had_land);
         if let Some(id) = self.waiting.or(over_a_map).map(|m| m.id) {
+            let menu = self.menu;
             self.begin_mission(id);
+            // Whoever is reading the menu goes on reading it.
+            if menu.page == Page::Paused {
+                self.menu = menu;
+            }
         } else if let Some(run) = &mut self.run {
             run.stand(self.land.as_ref());
         }
