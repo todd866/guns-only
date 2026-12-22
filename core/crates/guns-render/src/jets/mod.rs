@@ -468,6 +468,8 @@ fn coat(kind: JetKind) -> [f32; 4] {
         JetKind::F22 => [0.06, 0.28, 0.55, 1.0],
         JetKind::Heron => [0.03, 0.52, 0.0, 0.0],
         JetKind::Ship => [0.03, 0.46, 0.0, 0.0],
+        // Gloss paint, polished by students.
+        JetKind::Swift => [0.045, 0.16, 0.0, 0.0],
         _ => [0.04, 0.36, 0.0, 0.0],
     }
 }

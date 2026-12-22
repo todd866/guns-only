@@ -148,6 +148,8 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `Hands` are a pilot's: how hard the stick is pulled, not how many G are wanted. A spring and a weight on the stick settle
   where the tail goes. `Help` is a pitch damper and a trim that follows, and works through the same tail.
 - `Trainer::gauge` is the angle-of-attack gauge (0.6 approach, 1.0 stall) and `buffet` how hard the wing shakes.
+- It looks as `JetKind::Swift` in `Livery::School`. `JetFrame::dials` is what its round dials show, `dials.rs` in the renderer
+  turns the needles, and `guns trainer all DIRECTORY` draws it.
 - `cargo test -p guns-flight --test trainer -- --nocapture figures` prints it beside published figures, and `flying` in place
   of `figures` flies a loop, a stall, one engine out and the rest, as the manual says to.
 
