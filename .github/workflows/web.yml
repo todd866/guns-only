@@ -1,6 +1,8 @@
 name: Web page
 
-# Builds the game's web page and flies it in a browser. Leaves the page as the artifact "web".
+# Builds the game's web page and leaves it as the artifact "web". Then flies it in a browser, each visit on a
+# machine of its own: drawn in software they take a long time one after another. A page that is about to be
+# published was flown before it was merged, so then it is only opened and flown over one map.
 on:
   workflow_call:
 
@@ -9,9 +11,9 @@ permissions:
 
 jobs:
   page:
-    name: Build and fly the page
+    name: Build the page and open it
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
@@ -42,9 +44,10 @@ jobs:
           npx --prefix apps/web playwright install --with-deps chromium
       - name: Build
         run: apps/web/build.sh "$RUNNER_TEMP/web"
-      - name: Fly it in a browser
+      - name: Fly the demo
         run: |
-          node apps/web/test.mjs "$RUNNER_TEMP/web" "$RUNNER_TEMP/web-pictures" |
+          set -o pipefail
+          node apps/web/test.mjs "$RUNNER_TEMP/web" "$RUNNER_TEMP/web-pictures" demo canyon |
             tee "$RUNNER_TEMP/flight.log"
           { echo '```'; grep -E 'page:|MB' "$RUNNER_TEMP/flight.log"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
       - name: Upload the pictures
@@ -61,4 +64,45 @@ jobs:
           name: web
           path: ${{ runner.temp }}/web
           if-no-files-found: error
+          retention-days: 14
+
+  fly:
+    name: Fly ${{ matrix.visit }}
+    needs: page
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        visit: [pilot, desk, upright, lying, phone, travel, demo alaska]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v7
+        with:
+          name: web
+          path: ${{ runner.temp }}/web
+      - name: Get a browser
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --prefix apps/web playwright@1.66.1
+          npx --prefix apps/web playwright install --with-deps chromium
+      - name: Fly it
+        env:
+          VISIT: ${{ matrix.visit }}
+        run: |
+          set -o pipefail
+          node apps/web/test.mjs "$RUNNER_TEMP/web" "$RUNNER_TEMP/web-pictures" $VISIT |
+            tee "$RUNNER_TEMP/flight.log"
+      - name: Upload the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-pictures-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/web-pictures
+          if-no-files-found: ignore
           retention-days: 14
