@@ -118,7 +118,7 @@ fn sun_reaches(at: vec3f, rect: vec4f) -> f32 {
   return select(1.0, lit, inside);
 }
 
-const FLAKE = vec3f(1.65, 1.48, 1.28);
+const FLAKE = vec3f(1.15, 1.02, 0.88);
 const FLAME_COLOR = vec3f(1.0, 0.42, 0.16);
 
 // Light from the two flames on the tail and the back of the wings.
@@ -161,13 +161,15 @@ fn hot_metal(heat: f32) -> vec3f {
   let nv = saturate(dot(n, v));
   let coat = jets[in.jet].coat;
   let flakes = select(0.0, coat.z, in.material == SKIN);
-  // Flakes are brighter than the paint they lie in, and warm.
+  // Flakes are warmer than the paint they lie in.
   let f0 = mix(mix(vec3f(0.04), paint.rgb, metal), paint.rgb * FLAKE, flakes);
-  let matt = paint.rgb * (1.0 - metal) * (1.0 - flakes);
+  let matt = paint.rgb * (1.0 - metal);
 
   let lit = sun_reaches(in.sun_at, jets[in.jet].sun_rect);
   let sun = in.sun * lit;
-  var light = matt * (sun * saturate(dot(n, frame.sun.xyz)) + sky_light(n) * hollow);
+  // Flakes lie at many angles, so light from all round finds some that send it on, as matt paint
+  // would. Sunlight comes one way only, and they mirror it.
+  var light = matt * (sun * saturate(dot(n, frame.sun.xyz)) * (1.0 - flakes) + sky_light(n) * hollow);
   light += min(shine(n, v, frame.sun.xyz, rough, f0), vec3f(4.0)) * sun;
 
   let back = reflect(-v, n);

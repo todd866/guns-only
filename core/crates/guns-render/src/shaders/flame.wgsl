@@ -74,8 +74,8 @@ fn glow(q: vec3f, size: vec4f, square: f32, time: f32) -> vec3f {
   let core = smoothstep(0.75, 0.0, r) * exp(-3.2 * along) * fade * mix(0.45, 1.0, waist);
   let body = smoothstep(1.0, 0.15, r) * exp(-1.6 * along) * fade * ripple;
   let shell = smoothstep(1.2, 0.8, r) * smoothstep(0.3, 0.9, r) * exp(-3.5 * along) * fade;
-  return vec3f(1.0, 0.27, 0.06) * body * 3.6 + vec3f(1.0, 0.40, 0.12) * core * 3.4
-    + vec3f(1.0, 0.52, 0.22) * cells * 3.6 + vec3f(0.36, 0.22, 0.80) * shell * 0.8;
+  return vec3f(1.0, 0.27, 0.06) * body * 4.4 + vec3f(1.0, 0.40, 0.12) * core * 3.8
+    + vec3f(1.0, 0.52, 0.22) * cells * 6.0 + vec3f(0.36, 0.22, 0.80) * shell * 0.8;
 }
 
 @fragment fn fs(in: Hull) -> @location(0) vec4f {
