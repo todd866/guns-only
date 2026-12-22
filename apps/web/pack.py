@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Makes the files that the web page downloads, much smaller than the ones the apps carry.
 
-    pack.py ASSETS OUT CODE
+    pack.py ASSETS OUT CODE SOUND
 
-ASSETS is core/assets and CODE the compiled program. Writes files named after their contents into OUT/data, and OUT/files.json, which
+ASSETS is core/assets, CODE the compiled program and SOUND the synthesiser. Writes files named after their contents into OUT/data, and OUT/files.json, which
 says what each is called, how large it is and whether it is squeezed.
 
 The page flies as soon as the "first" files are there and fetches the rest behind the flight.
@@ -76,7 +76,7 @@ def skin(color, detail, side, quality):
     return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), quality)
 
 
-def main(assets, out, code):
+def main(assets, out, code, sound):
     models = assets / "models"
     data = out / "data"
     data.mkdir(parents=True, exist_ok=True)
@@ -99,6 +99,10 @@ def main(assets, out, code):
     put("jet-light-color", True, color, squeeze=False)
     put("jet-light-planes", True, planes, squeeze=False)
 
+    put("sound", False, sound.read_bytes())
+    # Squeezed already. The ground is fetched only when the story goes there.
+    put("sound-flight", False, (assets / "sound/flight.gsn").read_bytes(), squeeze=False)
+    put("sound-ground", False, (assets / "sound/ground.gsn").read_bytes(), squeeze=False)
     color, planes = skin(*jet, 2048, 90)
     put("jet", False, (models / "f22_lod0.glb").read_bytes())
     put("jet-color", False, color, squeeze=False)
@@ -116,4 +120,4 @@ def main(assets, out, code):
 
 
 if __name__ == "__main__":
-    main(*map(Path, sys.argv[1:4]))
+    main(*map(Path, sys.argv[1:5]))
