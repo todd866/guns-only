@@ -13,7 +13,7 @@ use guns_core::{Frame, JetFrame, JetId, JetKind, Quat, V3, units::deg, v3};
 use guns_render::land::Season;
 use guns_render::{Camera, Quality, Scene, Seat, TimeOfDay, head};
 
-use crate::jets::{load, models};
+use crate::jets::{load_ours, models};
 use crate::land::{assets, load_land};
 use crate::offscreen::Stage;
 use crate::picture::Picture;
@@ -98,11 +98,12 @@ fn out_of_the_sun(stage: &mut Stage) -> V3 {
     spots.max_by(|a, b| depth(up(*a)).total_cmp(&depth(up(*b)))).expect("some spots")
 }
 
+const TIME: TimeOfDay = TimeOfDay::Evening;
+
 impl Shot {
     pub fn with<T>(&self, use_it: impl FnOnce(&Scene<'_>) -> T) -> T {
         let frame = Frame { player: self.player, ..Default::default() };
-        let time = TimeOfDay::Evening;
-        use_it(&Scene { camera: self.camera, seat: self.seat, light: time.light(), weather: time.weather(1), time: self.time, exposure: 1.0, frame: &frame })
+        use_it(&Scene { camera: self.camera, seat: self.seat, light: TIME.light(), weather: TIME.weather(1), time: self.time, exposure: 1.0, frame: &frame })
     }
 }
 
@@ -121,11 +122,16 @@ impl Default for Files {
     }
 }
 
+/// Ends the program if anything is missing: a picture or a time without the jet would mislead.
 pub fn open(size: (u32, u32), quality: Quality, files: &Files) -> Stage {
     let mut stage = Stage::open(size, quality);
-    load(&mut stage, &files.models, files.baked.as_deref());
+    load_ours(&mut stage, &files.models, files.baked.as_deref()).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1);
+    });
     load_land(&mut stage, &files.assets);
     stage.land().season = Season { lamps: 150.0, ..Season::default() };
+    stage.clouds(&TIME.weather(1));
     stage
 }
 

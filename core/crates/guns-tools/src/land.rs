@@ -139,6 +139,7 @@ pub fn run(args: &[String]) {
     for view in VIEWS.iter().filter(|v| name == "all" || v.name.contains(name.as_str())) {
         let start = std::time::Instant::now();
         stage.land().season = view.time.season(view.lamps);
+        stage.clouds(&view.time.sky().weather(1));
         let camera = view.camera(&mut stage);
         // The clouds settle over a few frames.
         (0..12).for_each(|_| stage.draw(&scene(view, camera, &frame)));
@@ -158,6 +159,7 @@ fn cost(stage: &mut Stage) {
     println!("{:24} {:>8} {:>12} {:>8}", "", "frame ms", "choosing ms", "at worst");
     for view in VIEWS {
         stage.land().season = view.time.season(view.lamps);
+        stage.clouds(&view.time.sky().weather(1));
         let mut camera = view.camera(stage);
         let step = camera.att.forward().flat() * (230.0 / 60.0);
         (0..30).for_each(|_| stage.draw(&scene(view, camera, &frame)));

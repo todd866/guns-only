@@ -5,7 +5,7 @@ use guns_metalfx::Scaler;
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::{Land, LandError, LandFiles};
 use guns_render::models::ModelError;
-use guns_render::{Gpu, Quality, Renderer, Scene, wgpu};
+use guns_render::{CloudField, Gpu, GpuError, Quality, Renderer, Scene, Weather, wgpu};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -14,18 +14,31 @@ pub struct Stage {
     /// Used when the stage was opened for a scaler and this is a Mac that has one.
     pub scaler: Scaler,
     target: guns_render::Target,
+    /// What the clouds in hand were grown for.
+    weather: Option<Weather>,
     size: (u32, u32),
 }
 
 impl Stage {
     pub fn open(size: (u32, u32), quality: Quality) -> Stage {
-        let instance = wgpu::Instance::default();
-        let gpu = pollster::block_on(Gpu::open(&instance, None, quality)).unwrap_or_else(|e| {
+        Stage::try_open(size, quality).unwrap_or_else(|e| {
             eprintln!("{e}");
             std::process::exit(1);
-        });
+        })
+    }
+
+    pub fn try_open(size: (u32, u32), quality: Quality) -> Result<Stage, GpuError> {
+        let gpu = pollster::block_on(Gpu::open(&wgpu::Instance::default(), None, quality))?;
         let target = gpu.target("picture", size, FORMAT, 1);
-        Stage { renderer: Renderer::new(gpu, FORMAT, size), scaler: Scaler::default(), target, size }
+        Ok(Stage { renderer: Renderer::new(gpu, FORMAT, size), scaler: Scaler::default(), target, weather: None, size })
+    }
+
+    /// Grow the clouds of a scene to come. Without this the sky has only cirrus.
+    pub fn clouds(&mut self, weather: &Weather) {
+        if self.weather.replace(*weather) != Some(*weather) {
+            let field = CloudField::grow(weather, self.renderer.cloud_grid());
+            self.renderer.give_clouds(&field);
+        }
     }
 
     pub fn device_name(&self) -> String {
