@@ -27,12 +27,17 @@ pub struct Words {
 }
 
 const SCRIPT: &str = include_str!("words.txt");
+include!(concat!(env!("OUT_DIR"), "/private_words.rs"));
 /// Lines remembered from one visit to the next.
 const MEMORY: usize = 40;
 
 impl Default for Words {
     fn default() -> Self {
-        Words { entries: read(SCRIPT), said: Vec::new() }
+        let private: Vec<Entry> = PRIVATE.iter().flat_map(|s| read(s)).collect();
+        let mut entries = read(SCRIPT);
+        entries.retain(|e| !private.iter().any(|p| p.moment == e.moment));
+        entries.extend(private);
+        Words { entries, said: Vec::new() }
     }
 }
 

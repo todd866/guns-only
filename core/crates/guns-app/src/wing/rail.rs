@@ -12,15 +12,20 @@ pub struct Rail {
     pub vel: V3,
     acc: V3,
     bank: f64,
+    /// How far the burners are lit, 0..1. They are, for whoever is asked for a lot more speed.
+    lit: f64,
 }
 
 /// How briskly it changes its bank and speed: a second to believe it, and what engines and brakes can do.
 const ROLL: f64 = 0.9;
 const PUSH: f64 = 3.5;
+/// More speed than this, m/s, is worth the burners, which push harder.
+const HURRY: f64 = 22.0;
+const BURNING: f64 = 6.5;
 
 impl Rail {
     pub fn new(pos: V3, vel: V3) -> Rail {
-        Rail { pos, vel, acc: V3::ZERO, bank: 0.0 }
+        Rail { pos, vel, acc: V3::ZERO, bank: 0.0, lit: 0.0 }
     }
 
     /// One who is already in his turn.
@@ -36,7 +41,8 @@ impl Rail {
     pub fn steer(&mut self, bank: f64, climb: f64, speed: f64) {
         self.bank += (bank - self.bank).clamp(-ROLL, ROLL) * lag(DT, 0.6);
         let (now, was) = (self.vel.length(), self.vel);
-        let speed = approach(now, speed, PUSH * DT);
+        self.lit = approach(self.lit, f64::from(u8::from(speed - now > HURRY)), DT / 0.35);
+        let speed = approach(now, speed, (PUSH + (BURNING - PUSH) * self.lit) * DT);
         let turn = G0 * tan(self.bank) / now.max(40.0);
         let climb = self.vel.elevation() + (climb - self.vel.elevation()).clamp(-0.12, 0.12) * lag(DT, 1.2);
         self.vel = V3::from_heading(self.vel.heading() + turn * DT, climb) * speed;
@@ -82,8 +88,9 @@ impl Rail {
             g,
             tas: speed,
             cas: speed,
-            throttle: 0.6,
-            power: 0.6,
+            throttle: 0.6 + 0.4 * self.lit,
+            power: 0.6 + 0.4 * self.lit,
+            burner: self.lit as f32,
             health: 1.0,
             ..Default::default()
         }

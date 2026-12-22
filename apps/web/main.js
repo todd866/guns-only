@@ -95,7 +95,7 @@ async function bringTheRest(game, { ask, end }) {
   // First a draft: all of it blurred, but true near the start, so that one can fly low within seconds.
   const draft = async () => {
     const f = await load([`draft-${map}`]);
-    const parts = await ask("land", f[`draft-${map}`], none(), none());
+    const parts = await ask("land", map, f[`draft-${map}`], none(), none());
     await nextPicture();
     game.land(parts, true, (await scenery).scenery, none(), none());
     console.log(`[guns] page: a draft of the land is ready after ${since()}`);
@@ -107,7 +107,7 @@ async function bringTheRest(game, { ask, end }) {
     console.log(`[guns] page: the land is here after ${since()}`);
     const [roads, towns] = built.map(name => f[name] ?? none());
     // Handing them to the other thread takes them from this one.
-    const parts = await ask("land", f[`world-${map}`], roads.slice(), towns.slice());
+    const parts = await ask("land", map, f[`world-${map}`], roads.slice(), towns.slice());
     await nextPicture();
     game.land(parts, false, (await scenery).scenery, roads, towns);
     console.log(`[guns] page: the land is prepared after ${since()}`);
@@ -136,7 +136,7 @@ async function main() {
   const large = !/Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
   const help = helper(module);
   // They grow while the graphics card is made ready. The sky does without them if they do not come.
-  const clouds = help.ask("clouds", large).catch(error => console.error("[guns] page: no clouds:", error));
+  const clouds = help.ask("clouds", large, map).catch(error => console.error("[guns] page: no clouds:", error));
   await start({ module_or_path: module });
 
   Object.assign(canvas, fit());
@@ -193,6 +193,12 @@ async function main() {
     if (settings) remembered.write(settings);
     const photograph = game.picture();
     if (photograph) keep(photograph);
+    const elsewhere = Object.keys(MAPS).find(name => MAPS[name] === game.elsewhere());
+    if (elsewhere) {
+      here.set("map", elsewhere);
+      location.search = here;
+      return;
+    }
     if (!shown) {
       shown = true;
       words.classList.add("gone");

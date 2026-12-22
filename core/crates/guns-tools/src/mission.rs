@@ -17,14 +17,15 @@ const DT: f64 = 1.0 / 60.0;
 fn spoil(how: &str, app: &App, input: &mut DeviceInput) {
     let Some(run) = app.run().filter(|_| app.page() == Page::Flying) else { return };
     let jet = &app.frame().player;
-    let (soon, _) = run.meeting(jet);
+    let Some(p) = run.photographs() else { return };
+    let (soon, _) = p.meeting(jet);
     match how {
         "belly" if (-1.0..2.6).contains(&soon) => input.keys = key::LEFT,
         "high" => input.keys = input.keys & !key::DOWN & !key::UP | if jet.pos.y < 1_500.0 && jet.vel.elevation() < 0.25 { key::DOWN } else if jet.pos.y > 1_550.0 { key::UP } else { 0 },
         "never" if run.age > 9.0 => input.keys = if run.age < 13.0 { key::LEFT | key::DOWN } else { 0 },
         // Straight at her.
         "close" if (0.0..9.0).contains(&soon) => {
-            let to = run.eye() + guns_core::V3::UP * 12.0 - jet.pos;
+            let to = p.eye() + guns_core::V3::UP * 12.0 - jet.pos;
             let aside = guns_core::math::wrap_pi(to.heading() - jet.vel.heading());
             let up = to.elevation() - jet.vel.elevation();
             input.keys = if aside > 0.01 { key::RIGHT } else if aside < -0.01 { key::LEFT } else { 0 } | if up > 0.012 { key::DOWN } else if up < -0.012 { key::UP } else { 0 };
@@ -35,6 +36,9 @@ fn spoil(how: &str, app: &App, input: &mut DeviceInput) {
 }
 
 pub fn run(args: &[String]) {
+    if args.first().is_some_and(|a| a == "push") {
+        return crate::push::run(&args[1..]);
+    }
     let folder = args.first().expect("a folder to write");
     std::fs::create_dir_all(folder).expect("the folder should be writable");
     let size = crate::size(args.get(1));
@@ -82,8 +86,8 @@ pub fn run(args: &[String]) {
         time += DT;
         app.advance(time, &input);
         let Some(run) = app.run() else { break };
-        let (pass, age, part) = (run.pass, run.age, run.stage);
-        let (soon, _) = run.meeting(&app.frame().player);
+        let (pass, age, part) = (run.photographs().map_or(0, |p| p.pass), run.age, run.stage);
+        let (soon, _) = run.photographs().map_or((0.0, 0.0), |p| p.meeting(&app.frame().player));
         if was != Some((pass, part)) {
             was = Some((pass, part));
             stage.receive(app.company());
@@ -112,7 +116,7 @@ pub fn run(args: &[String]) {
         match wanted.filter(|(_, name)| name.contains(&only)) {
             Some((true, name)) => {
                 if part == Part::Print && !kept.contains(&name) {
-                    let p = app.run().and_then(|r| r.photo().cloned()).expect("a photograph");
+                    let p = app.run().and_then(|r| r.photographs()?.photo(Part::Print).cloned()).expect("a photograph");
                     println!("{:.0}  {}  {:?}\n    {:?}", p.score, p.caption.text, p.facts, p.sight);
                 }
                 save(&mut stage, &mut app, &mut kept, name);

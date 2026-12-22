@@ -109,12 +109,17 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     if matches!(s.menu.page, Page::Flying | Page::Paused) {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
-        if s.view == View::Cockpit && s.sees(Item::Ladder) {
+        // With one thing to look at, nothing else is on the glass.
+        let bare = s.mission.as_ref().is_some_and(|m| m.run.push().is_some() && m.easy);
+        if bare {
+        } else if s.view == View::Cockpit && s.sees(Item::Ladder) {
             attitude(&mut o, s, ink);
         } else if s.sees(Item::Ring) && s.frame.approach.leg == Leg::None {
             simple_attitude(&mut o, s, ink);
         }
-        numbers(&mut o, s, ink);
+        if !bare {
+            numbers(&mut o, s, ink);
+        }
         if s.mission.is_none() && s.sees(Item::Runway) && !s.learn.no_runway && (s.frame.wing.lead.is_none() || s.frame.approach.leg != Leg::None) {
             runway(&mut o, s, ink);
         }
@@ -645,7 +650,7 @@ fn pause(o: &mut Overlay, s: &Shown) {
         let words = match choice {
             Choice::Resume => "RESUME".into(),
             Choice::Restart => "RESTART".into(),
-            Choice::Mission => format!("MISSION: {}", crate::mission::list::MISSIONS[0].title),
+            Choice::Mission(id) => format!("MISSION: {}", crate::mission::list::find(id).map_or("", |m| m.title)),
             Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
             Choice::Free => "FREE FLIGHT".into(),
             Choice::Begin => format!(

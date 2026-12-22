@@ -8,7 +8,7 @@
 mod prepare;
 
 use guns_app::guns_audio::Place;
-use guns_app::{App, Floor, Outcome, RUNWAY_LAMPS, SKY, Screen, weather};
+use guns_app::{App, Floor, Outcome, RUNWAY_LAMPS, Screen, load_heavies, sky, weather};
 use guns_core::{DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::guns_world::Map;
@@ -118,6 +118,7 @@ impl Game {
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
         load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
+        load_heavies(screen.renderer()).map_err(failed)?;
         // Its shaders are made now, behind the title, and not when the land comes.
         let renderer = screen.renderer();
         renderer.land.expect(&renderer.gpu, map);
@@ -128,7 +129,7 @@ impl Game {
     pub fn clouds(&mut self, hull: Vec<u8>, room: Vec<u8>, top: &[u8]) -> Result<(), JsError> {
         let top = f32::from_le_bytes(top.try_into().map_err(failed)?);
         let renderer = self.screen.renderer();
-        let field = CloudField { weather: weather(), grid: renderer.cloud_grid(), hull, room, top };
+        let field = CloudField { weather: weather(self.map), grid: renderer.cloud_grid(), hull, room, top };
         renderer.give_clouds(&field);
         Ok(())
     }
@@ -179,6 +180,11 @@ impl Game {
         Ok(bits.into_iter().filter(|(on, _)| *on).map(|(_, bit)| bit).sum())
     }
 
+    /// The number of the map that a mission is waiting for, when it is not this one: the page goes there.
+    pub fn elsewhere(&self) -> Option<u32> {
+        self.app.elsewhere().map(|m| m.number)
+    }
+
     /// The page was hidden or lost the keyboard.
     pub fn pause(&mut self) {
         self.app.suspend();
@@ -219,7 +225,7 @@ impl Game {
         let mut parts: Vec<Uint8Array> = parts.iter().map(|p| p.unchecked_into()).collect();
         let laid = parts.pop();
         let built = laid.filter(|_| !roads.is_empty()).map(|laid| ([roads, towns], laid));
-        let arrival = Arrival::new(&self.screen.renderer().gpu, self.map, draft, SKY.light().sun);
+        let arrival = Arrival::new(&self.screen.renderer().gpu, self.map, draft, sky(self.map).light().sun);
         self.coming = Some(Coming { arrival, parts, scenery, built, part: 0, row: 0 });
     }
 

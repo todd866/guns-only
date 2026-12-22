@@ -23,8 +23,8 @@ pub enum Page {
 pub enum Choice {
     Resume,
     Restart,
-    /// The first mission.
-    Mission,
+    /// A mission, by its name in the list.
+    Mission(&'static str),
     Album,
     /// Leave a mission for flying about.
     Free,
@@ -47,11 +47,12 @@ pub enum Choice {
 const FIRST: [Choice; 7] =
     [Choice::Resume, Choice::Skip, Choice::Comfort, Choice::View, Choice::Sound, Choice::End, Choice::Classic];
 
-const FREE: [Choice; 11] = [
+const FREE: [Choice; 12] = [
     Choice::Resume,
     Choice::Restart,
     Choice::Begin,
-    Choice::Mission,
+    Choice::Mission("topside"),
+    Choice::Mission("push"),
     Choice::Album,
     Choice::View,
     Choice::Sound,
