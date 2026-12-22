@@ -121,7 +121,8 @@ const PATCH_ROOM: usize = 512;
 
 struct Pipelines {
     ground: [wgpu::RenderPipeline; 3],
-    scenery: wgpu::RenderPipeline,
+    /// Whole, going and coming: see `crowd::Fade`.
+    scenery: [wgpu::RenderPipeline; 3],
     grass: wgpu::RenderPipeline,
     lamps: wgpu::RenderPipeline,
 }
@@ -286,7 +287,7 @@ impl Land {
             runway: [(runway::THRESHOLD.x - eye.x) as f32, (runway::THRESHOLD.z - eye.z) as f32, sin as f32, cos as f32],
             grass: [(east * cell as f64 - eye.x) as f32, (north * cell as f64 - eye.z) as f32, cell, side as f32],
             grass_cell: [east as f32, north as f32, 0.0, above_ground as f32],
-            trees: [1.0 / budget.sight, 0.0, 0.0, 0.0],
+            trees: [1.0 / budget.sight, budget.full, budget.simple, 0.0],
         };
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
     }
@@ -297,12 +298,16 @@ impl Land {
         pass.set_bind_group(1, &l.group, &[]);
         pass.set_bind_group(2, jet_shadows, &[]);
         if !l.crowd.draws.is_empty() {
-            pass.set_pipeline(&self.pipelines.scenery);
             pass.set_vertex_buffer(0, l.corners.slice(..));
             pass.set_vertex_buffer(1, self.placed.slice(..));
             pass.set_index_buffer(l.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for (indices, placed) in &l.crowd.draws {
-                pass.draw_indexed(indices.clone(), 0, placed.clone());
+            let mut set = None;
+            for batch in &l.crowd.draws {
+                if set != Some(batch.fade) {
+                    set = Some(batch.fade);
+                    pass.set_pipeline(&self.pipelines.scenery[batch.fade as usize]);
+                }
+                pass.draw_indexed(batch.indices.clone(), 0, batch.rows.clone());
             }
         }
         pass.set_vertex_buffer(0, self.patches.slice(..));
@@ -437,7 +442,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3]) -> Pipelines {
     let pavement = include_str!("../shaders/land/pavement.wgsl");
     let jet_shadow = ground_shadow_wgsl(2);
     let shader = |label, parts: &[&str]| gpu.shader(label, &[&[gpu.halves_wgsl(), FRAME_WGSL, LIGHT_WGSL, common], parts].concat());
-    let pipeline = |label, module: &wgpu::ShaderModule, constants: &[(&str, f64)], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], glow: bool| {
+    let pipeline = |label, (module, entry): (&wgpu::ShaderModule, &str), constants: &[(&str, f64)], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], glow: bool| {
         let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
         let compilation_options = wgpu::PipelineCompilationOptions { constants, ..Default::default() };
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -455,7 +460,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3]) -> Pipelines {
             multisample: wgpu::MultisampleState { count: gpu.quality.samples, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some("fs"),
+                entry_point: Some(entry),
                 compilation_options,
                 targets: &[Some(wgpu::ColorTargetState {
                     format: HDR_FORMAT,
@@ -477,10 +482,12 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3]) -> Pipelines {
     let grass = shader("grass", &[&jet_shadow, parcels, pavement, include_str!("../shaders/land/grass.wgsl")]);
     let lamps = shader("lamps", &[include_str!("../shaders/land/lamps.wgsl")]);
     Pipelines {
-        ground: [2.0, 1.0, 0.0].map(|tier| pipeline("ground", &ground, &[("TIER", tier)], &[rows(size_of::<Patch>(), each_one, &two)], false)),
-        scenery: pipeline("scenery", &scenery, &[], &[rows(size_of::<Corner>(), each_corner, &corner), rows(size_of::<Placed>(), each_one, &placed)], false),
-        grass: pipeline("grass", &grass, &[], &[], false),
-        lamps: pipeline("lamps", &lamps, &[], &[rows(size_of::<Glow>(), each_one, &two)], true),
+        ground: [2.0, 1.0, 0.0].map(|tier| pipeline("ground", (&ground, "fs"), &[("TIER", tier)], &[rows(size_of::<Patch>(), each_one, &two)], false)),
+        scenery: [("fs", 0.0), ("fs_changing", 0.0), ("fs_changing", 1.0)].map(|(entry, coming)| {
+            pipeline("scenery", (&scenery, entry), &[("COMING", coming)], &[rows(size_of::<Corner>(), each_corner, &corner), rows(size_of::<Placed>(), each_one, &placed)], false)
+        }),
+        grass: pipeline("grass", (&grass, "fs"), &[], &[], false),
+        lamps: pipeline("lamps", (&lamps, "fs"), &[], &[rows(size_of::<Glow>(), each_one, &two)], true),
     }
 }
 

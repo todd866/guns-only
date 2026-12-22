@@ -10,6 +10,8 @@ struct V {
   // Sunlight that reaches it, and w the share the hills let past.
   @location(3) sun: vec4f,
   @location(4) @interpolate(flat) made_of: u32,
+  // How far a tree has changed from one model to the next, 0..1.
+  @location(5) @interpolate(flat) changed: f32,
 }
 
 const LEAVES = 0u;
@@ -19,8 +21,9 @@ const GLASS = 7u;
 // Where each square of trees and group of buildings lies from the eye.
 @group(1) @binding(12) var<uniform> origins: array<vec4f, 1024>;
 
-// Keep in step with plants.rs.
+// Keep in step with plants.rs, and BAND with crowd.rs.
 const DENSE = 0.3;
+const BAND = 0.15;
 
 @vertex fn vs(
   @location(0) corner: vec3f, @location(1) normal: vec4f, @location(2) color: vec4f,
@@ -31,15 +34,18 @@ const DENSE = 0.3;
   var size = at.w;
   // How far off it is still drawn, in 120ths of the greatest distance; 127 is always, and 128 more
   // marks part of a wood.
+  let away = length(foot);
+  let ends = select(land.trees.z, land.trees.y, away <= land.trees.y);
+  let changed = saturate((away / ends - 1.0 + BAND) / BAND);
   let code = u32(tint.a * 255.0 + 0.5);
   if (code != 127u) {
     let far = f32(code & 127u) / 120.0;
-    let share = length(foot) * land.trees.x;
+    let share = away * land.trees.x;
     // A wood thins out with distance while its trees grow wider and their tops keep their height.
     let wider = select(1.0, 1.0 + 0.95 * saturate((share - DENSE) / (1.0 - DENSE)), code > 127u);
     // Each tree sinks into the ground over the last tenth of its range.
     let grown = saturate((far - share) / (0.1 * far));
-    if (grown <= 0.0) { return V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec4f(0.0), vec4f(0.0), 0u); }
+    if (grown <= 0.0) { return V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec4f(0.0), vec4f(0.0), 0u, 0.0); }
     foot.y -= tall * ((wider - 1.0) * 0.9 + wider * (1.0 - grown));
     size *= wider;
   }
@@ -53,10 +59,10 @@ const DENSE = 0.3;
   // Leaves store only how light each one is; the tree brings the colour.
   if (made_of == LEAVES) { own = own.r * 4.0 * tint.rgb * tint.rgb; }
   let lit = past_hills(outlook(place_of(foot)), height);
-  return V(frame.view_proj * vec4f(p, 1.0), p, n, vec4f(own, color.a), vec4f(open_sun_light(p) * lit, lit), made_of);
+  return V(frame.view_proj * vec4f(p, 1.0), p, n, vec4f(own, color.a), vec4f(open_sun_light(p) * lit, lit), made_of, changed);
 }
 
-@fragment fn fs(in: V, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+fn seen(in: V) -> vec4f {
   let v = normalize(in.p);
   let sun = in.sun.rgb * jet_shadow(in.p);
   var n = normalize(in.n);
@@ -99,4 +105,27 @@ const DENSE = 0.3;
   let o = outlook(place);
   color = misty(color, in.p, place, height, o, sun, in.sun.w);
   return vec4f(through_air(color, in.p), 1.0);
+}
+
+@fragment fn fs(in: V) -> @location(0) vec4f { return seen(in); }
+
+// Set for the simpler of the two models a changing tree is drawn with.
+override COMING: bool = false;
+
+struct Some {
+  @location(0) color: vec4f,
+  @builtin(sample_mask) mask: u32,
+}
+
+// Part of a pixel's samples, in a pattern that differs from pixel to pixel. The other model takes
+// exactly the rest, so that the two together leave no holes.
+@fragment fn fs_changing(in: V) -> Some {
+  let start = fract(52.9829189 * fract(dot(in.clip.xy, vec2f(0.06711056, 0.00583715))));
+  var mask = 0u;
+  for (var i = 0u; i < 4u; i++) {
+    let comes = fract(start + f32(i) * 0.25) < in.changed;
+    if (comes == COMING) { mask |= 1u << i; }
+  }
+  if (mask == 0u) { discard; }
+  return Some(seen(in), mask);
 }

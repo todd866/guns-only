@@ -11,7 +11,8 @@ struct Land {
   grass: vec4f,
   // The grass corner's cell, counted from the middle of the map, and the eye's place on the ground.
   grass_cell: vec4f,
-  // x: one over the greatest distance at which trees are drawn.
+  // x: one over the greatest distance at which trees are drawn. y and z: where the full model and the
+  // simple one have given way to the next.
   trees: vec4f,
 }
 @group(1) @binding(0) var<uniform> land: Land;
