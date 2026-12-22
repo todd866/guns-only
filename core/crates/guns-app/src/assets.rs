@@ -32,6 +32,22 @@ pub struct Assets {
     pub built: Option<[Vec<u8>; 2]>,
 }
 
+/// The big aircraft, which are small files: see assets/models/heavies.py.
+macro_rules! heavy {
+    ($name:literal) => {
+        include_bytes!(concat!("../../../assets/models/", $name))
+    };
+}
+const HEAVIES: [(JetKind, &[u8]); 3] =
+    [(JetKind::Airlifter, heavy!("airlifter.glb")), (JetKind::Tanker, heavy!("tanker.glb")), (JetKind::Radar, heavy!("radar.glb"))];
+
+/// Bring in the aircraft that are only ever company. Without them their places are empty.
+pub fn load_heavies(renderer: &mut Renderer) -> Result<(), String> {
+    let kinds = HEAVIES.map(|(kind, model)| (kind, [model; 3]));
+    let files = AircraftFiles { kinds: &kinds, detail: heavy!("heavies_detail.png"), colors: &[(Livery::Raptor, heavy!("heavies_color.png"))] };
+    renderer.jets.load(&renderer.gpu, &files).map_err(|e| format!("the big aircraft: {e}"))
+}
+
 impl Assets {
     /// Read them all from a folder on disk, with the first map.
     pub fn read(folder: &std::path::Path) -> Result<Assets, String> {
@@ -61,6 +77,8 @@ impl Assets {
         renderer.land.load(gpu, &LandFiles { world: &self.world, built: self.built.as_ref().map(|[r, t]| [&r[..], &t[..]]), scenery, sun: SKY.light().sun }).map_err(|e| format!("the land: {e}"))?;
         let jet = AircraftFiles { kinds: &[(JetKind::F22, [near, middle, far])], detail, colors: &[(Livery::Raptor, color)] };
         renderer.jets.load(gpu, &jet).map_err(|e| format!("the jet: {e}"))?;
+        load_heavies(renderer)?;
+        let gpu = &renderer.gpu;
         let inside = CockpitFiles { model: cockpit, color: cockpit_color, detail: cockpit_detail };
         renderer.jets.load_cockpit(gpu, &inside).map_err(|e| format!("the cockpit: {e}"))?;
         renderer.land.ground().cloned().ok_or_else(|| "the land has no ground".into())

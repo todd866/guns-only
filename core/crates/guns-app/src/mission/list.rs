@@ -107,8 +107,9 @@ pub const MISSIONS: [Mission; 1] = [Mission {
     task: Task::Photographs(Spotter { at: DOT, eye: 1.25, other: [-39_404.0, -22_292.0], asks: &[Ask::Top, Ask::Burner, Ask::Look] }),
     // From scripted players (tests/topside.rs). With keys or a controller somebody who has just sat down
     // scores about 68, one who has done it before 71, one who knows what makes a photograph 87, and a
-    // faultless one 98. The ring does more of the flying, so with the remote it is 89, 90 and 100.
-    medals: [[48.0, 64.0, 80.0, 92.0], [48.0, 72.0, 88.0, 97.0]],
+    // faultless one 98. The ring does more of the flying, so with the remote it is 89, 90 and 100, and its
+    // gold is for doing in every pass what was asked in only one.
+    medals: [[48.0, 64.0, 80.0, 92.0], [60.0, 82.0, 95.0, 99.0]],
     company: &[
         Visitor { name: "spotter", at: DOT, heading: 1.15, room: 16.0 },
         sheep(-39_404.0, -22_292.0, 3.7),

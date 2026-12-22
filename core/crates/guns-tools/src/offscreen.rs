@@ -163,6 +163,14 @@ impl Stage {
         Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
     }
 
+    pub fn load_heavies(&mut self) {
+        guns_app::load_heavies(&mut self.renderer).expect("the big aircraft");
+    }
+
+    pub fn trails(&mut self, points: Vec<guns_render::TrailPoint>) {
+        self.renderer.trails.show(points.into_iter());
+    }
+
     /// Who and what stands on the ground.
     pub fn receive(&mut self, visitors: &[guns_render::land::Visitor]) {
         self.renderer.land.receive(visitors).expect("visitors that exist");

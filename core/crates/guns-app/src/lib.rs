@@ -36,7 +36,7 @@ pub mod wing;
 
 pub use app::{App, Exposing, Feedback, SKY, weather};
 pub use guns_audio;
-pub use assets::{Assets, FILES, RUNWAY_LAMPS};
+pub use assets::{Assets, FILES, load_heavies, RUNWAY_LAMPS};
 pub use land::{Floor, Land, Plain};
 pub use menu::Page;
 pub use screen::{Outcome, Screen, develop_one, png};
