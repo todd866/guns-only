@@ -50,13 +50,15 @@ pub enum Cue {
     Phone,
     /// Whoever is in the bank as the voice, over the radio.
     Voice,
+    /// Somebody on the open radio draws breath, once, and says nothing yet.
+    Breath,
     /// Birds put up close by: as near as [`Heard::near`] says.
     Geese,
     Cranes,
 }
 
 impl Cue {
-    pub const ALL: [Cue; 31] = [
+    pub const ALL: [Cue; 32] = [
         Cue::Move,
         Cue::Choose,
         Cue::Back,
@@ -86,6 +88,7 @@ impl Cue {
         Cue::Toaster,
         Cue::Phone,
         Cue::Voice,
+        Cue::Breath,
         Cue::Geese,
         Cue::Cranes,
     ];

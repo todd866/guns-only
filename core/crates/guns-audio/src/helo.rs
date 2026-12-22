@@ -12,7 +12,7 @@
 //! Inside, the gearbox overhead sings at a thousand hertz and the blades are more felt than heard.
 
 use crate::bank::{Bank, Beating, Clip, ROAR, Weave};
-use crate::dsp::{CHUNK, Chunk, Filter, Gain, Noise, Rate, Stereo, Turn, soft};
+use crate::dsp::{CHUNK, Chunk, Filter, Follow, Gain, Noise, Rate, Stereo, Turn, soft};
 use crate::place::Bed;
 use crate::synth::{Hiss, Now};
 
@@ -253,6 +253,8 @@ pub struct Many {
     sway: [crate::dsp::Drift; 5],
     loose: Filter,
     loose_gain: Gain,
+    /// The air is behind the floor, however suddenly they go.
+    late: Follow,
 }
 
 impl Many {
@@ -265,6 +267,7 @@ impl Many {
             sway: std::array::from_fn(|i| crate::dsp::Drift::new(0x6161_1111 + 97 * i as u32, 0.11 + 0.05 * i as f32, rate)),
             loose: Filter::default(),
             loose_gain: Gain::default(),
+            late: Follow(0.0),
         }
     }
 
@@ -274,7 +277,7 @@ impl Many {
         let mut air = [[0.0; CHUNK]; 2];
         // The floor has it from the start; the ears only from about half way.
         let felt = libm::powf(near, 0.7);
-        let heard = soft((near - 0.30) / 0.70);
+        let heard = soft((self.late.to(near, 0.9, rate) - 0.30) / 0.70);
         self.low[0].tune(38.0, 0.8, rate);
         self.low[1].tune(82.0, 1.0, rate);
         // A floor carries little above this.

@@ -295,3 +295,21 @@ fn a_great_many_jets_are_felt_before_they_are_heard() {
     assert!(some[0] > none[0] + 15.0 && some[4] < none[4] + 3.0, "at first: {some:.0?} after {none:.0?}");
     assert!(all[4] > none[4] + 3.0, "all of them: {all:.0?}");
 }
+
+/// The breath before the word needs no radio opened for it, and the radio shuts after it.
+#[test]
+fn a_breath_opens_the_radio_for_itself() {
+    let [without, with] = [0.0, 1.0].map(|breaths| {
+        render(48_000.0, 4.0, 800, |t| {
+            let mut h = at(Place::InTheJet, Wearing::Nothing);
+            h.counts[Cue::Breath as usize] = if t > 1.0 { breaths } else { 0.0 };
+            h
+        })
+    });
+    let level = |sound: &Sound, from: f64, to: f64| {
+        let part = &sound[0][(from * 48_000.0) as usize..(to * 48_000.0) as usize];
+        10.0 * (part.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>() / part.len() as f64 + 1e-12).log10()
+    };
+    let (quiet, breathing, after) = (level(&without, 1.0, 1.9), level(&with, 1.0, 1.9), level(&with, 2.6, 4.0));
+    assert!(breathing > quiet + 6.0 && breathing > after + 6.0, "{quiet:.0} {breathing:.0} {after:.0}");
+}

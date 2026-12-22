@@ -201,7 +201,7 @@ fn crowd(frame: &Frame) -> f32 {
     let from = frame.player.pos;
     let near = frame.others.iter().filter(|j| j.alive && !j.on_ground).map(|j| {
         let far = (j.pos - from).length().max(900.0);
-        (900.0 / far) * (900.0 / far) * (0.35 + 0.65 * j.power.clamp(0.0, 1.0))
+        (900.0 / far) * (900.0 / far) * (0.25 * j.power.clamp(0.0, 1.0) + 0.75 * f64::from(j.burner))
     });
     ramp(near.sum(), 3.0, 20.0) as f32
 }
@@ -276,7 +276,7 @@ mod tests {
     fn a_flight_of_four_is_not_a_crowd_and_ninety_are() {
         let with = |many: usize, power: f64| {
             let place = |i: usize| V3::RIGHT * (40.0 + 60.0 * i as f64) + V3::UP * (100.0 * (i % 7) as f64);
-            let jet = |i| JetFrame { pos: place(i), power, alive: true, ..Default::default() };
+            let jet = |i| JetFrame { pos: place(i), power, burner: power as f32, alive: true, ..Default::default() };
             crowd(&Frame { others: (0..many).map(jet).collect(), ..Default::default() })
         };
         assert_eq!(with(3, 1.0), 0.0);

@@ -148,6 +148,8 @@ pub struct Synth {
     helo: Helo,
     many: Many,
     voice: Option<Once>,
+    /// Seconds for which somebody has the radio open to breathe.
+    sending: f32,
     /// Recordings being played through once, out of doors and in.
     once: [Option<Once>; 16],
     /// How stirred up the near room was, a chunk at a time, for the far one.
@@ -205,6 +207,7 @@ impl Synth {
             helo: Helo::new(rate),
             many: Many::new(rate),
             voice: None,
+            sending: 0.0,
             once: [None; 16],
             stirs: vec![0.0; (LATE / rate.chunk) as usize],
             stirred: 0,
@@ -286,6 +289,11 @@ impl Synth {
                         self.begin(Once::new(clip, speed, 0.16 * heard.near * heard.outside));
                     }
                     Cue::Voice => self.voice = Some(Once::new(Clip::Voice, 1.0, 1.0)),
+                    // Nobody else is sending, so it opens the radio for itself.
+                    Cue::Breath => {
+                        self.sending = 0.9;
+                        self.voice = Some(Once::new(Clip::Breath1, 1.15, 0.35));
+                    }
                     _ => {}
                 }
             }
@@ -441,7 +449,9 @@ impl Synth {
         if self.voice.as_mut().is_some_and(|v| !v.play(&bank, &mut voice, rate)) {
             self.voice = None;
         }
-        let radio = self.radio.play(&voice, h.radio, h.key, &body, &mut self.knock, rate);
+        self.sending = (self.sending - rate.chunk).max(0.0);
+        let coming_in = if self.sending > 0.0 { h.radio.max(0.9) } else { h.radio };
+        let radio = self.radio.play(&voice, coming_in, h.key, &body, &mut self.knock, rate);
         for side in &mut world {
             for (i, x) in side.iter_mut().enumerate() {
                 *x = (*x + body[i] * near) * whole + radio[i];

@@ -223,8 +223,18 @@ fn story() -> Vec<Piece> {
             },
             vec![],
         ),
-        // Ninety jets, from the seat of one of them.
-        ("push", 24.0, |t| Heard { many: ramp(t, 2.0, 15.0) - 0.75 * ramp(t, 17.0, 24.0), ..cruise() }, vec![]),
+        // Ninety jets, as the mission has them: a while among them in the turn, somebody breathes in, and they all
+        // go. The picture is outside by then.
+        (
+            "push",
+            18.0,
+            |t| {
+                let many = (ramp(t, 5.1, 5.6) - ramp(t, 9.6, 13.1)).max(0.15);
+                let wearing = if t < 4.0 { cruise().wearing } else { 0.0 };
+                Heard { many, burner: ramp(t, 5.1, 5.8), outside: if t < 4.0 { 0.0 } else { 1.0 }, wearing, ..cruise() }
+            },
+            vec![(4.0, Breath)],
+        ),
         // The same half minute twice: as a camera on the shelf hears it, and as the pilot does.
         ("cockpit-bare", 24.0, |t| Heard { wearing: 0.0, ..working(t) }, vec![]),
         ("cockpit-helmet", 24.0, working, vec![]),
