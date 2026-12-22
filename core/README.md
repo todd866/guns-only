@@ -11,6 +11,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
 | `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
+| `guns-web` | The same for a browser page; the page itself is in `../apps/web`, and `build.sh` there makes it |
 | `guns-tools` | Pictures, film and playtests with no display |
 
 ## Conventions

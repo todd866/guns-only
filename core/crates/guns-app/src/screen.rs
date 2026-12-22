@@ -8,6 +8,7 @@ use guns_core::DeviceInput;
 use guns_render::guns_world::Ground;
 use guns_render::{Gpu, GpuError, OverlayPass, Quality, Renderer, wgpu};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use web_time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +29,8 @@ pub struct Screen {
     pace: Pace,
     /// Share of the display's size that the scene was first drawn at.
     first_scale: f32,
+    /// The graphics card has stopped, and nothing drawn is seen any more.
+    gone: Arc<AtomicBool>,
     shown: u64,
 }
 
@@ -40,6 +43,15 @@ impl Screen {
     ) -> Result<Screen, GpuError> {
         let gpu = Gpu::open(instance, Some(&surface), quality).await?;
         gpu.device.on_uncaptured_error(std::sync::Arc::new(|e| log::error!("graphics: {e}")));
+        let gone = Arc::new(AtomicBool::new(false));
+        let tell = gone.clone();
+        gpu.device.set_device_lost_callback(move |why, words| {
+            // Closing the game ends the device too, and is no surprise.
+            if why != wgpu::DeviceLostReason::Destroyed {
+                log::error!("the graphics card stopped: {words}");
+                tell.store(true, Ordering::Relaxed);
+            }
+        });
         let able = surface.get_capabilities(&gpu.adapter);
         // The finished picture is written as linear light and stored as sRGB. A browser's canvas cannot
         // store sRGB itself, so there the texture is seen through a view that can.
@@ -61,7 +73,17 @@ impl Screen {
         log::info!("graphics: {}, {} x {}, {stored:?}", gpu.adapter.get_info().name, config.width, config.height);
         let overlay = OverlayPass::new(&gpu, seen);
         let renderer = Renderer::new(gpu, seen, (config.width, config.height));
-        Ok(Screen { surface, config, renderer, overlay, last: None, pace: Pace::default(), first_scale: quality.scale, shown: 0 })
+        Ok(Screen {
+            surface,
+            config,
+            renderer,
+            overlay,
+            last: None,
+            pace: Pace::default(),
+            first_scale: quality.scale,
+            gone,
+            shown: 0,
+        })
     }
 
     /// Bring in the world, the jet and the cockpit. Returns the ground.
@@ -121,6 +143,9 @@ impl Screen {
 
     /// Draw the game as it stands. Returns the milliseconds spent waiting and drawing too.
     fn draw(&mut self, app: &App, size: (u32, u32)) -> (Outcome, f32, f32) {
+        if self.gone.load(Ordering::Relaxed) {
+            return (Outcome::Lost, 0.0, 0.0);
+        }
         self.resize(size);
         let start = Instant::now();
         let picture = match self.surface.get_current_texture() {
@@ -168,6 +193,10 @@ impl Screen {
     /// Wait until the graphics card has nothing left to do. An app that draws while it is off the
     /// screen is stopped by the system.
     pub fn finish(&self) {
+        // A page may not wait for the graphics card, and never has to: the browser sees to it.
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         if let Err(e) = self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()) {
             log::warn!("the graphics card did not finish: {e}");
         }

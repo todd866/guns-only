@@ -35,6 +35,12 @@ codegen-units = 1
 panic = "abort"
 debug = "line-tables-only"
 
+# For the web page, where every byte is waited for.
+[profile.web]
+inherits = "release"
+debug = false
+strip = "debuginfo"
+
 [profile.dev]
 opt-level = 1
 

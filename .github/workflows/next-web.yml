@@ -1,0 +1,65 @@
+name: New game, web page
+
+# Builds the page that is served at /next/, and flies it in a browser with the current game's service
+# worker installed, as a returning player has it. Leaves the page as the artifact "next-web".
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  page:
+    name: Build and fly the page
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Restore Rust build
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/wasm-bindgen
+            core/target
+          key: web-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}
+      - name: Get the tools
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/version = "\(.*\)"/\1/p;}' core/Cargo.lock)
+          [ "$(wasm-bindgen --version || true)" = "wasm-bindgen $version" ] ||
+            cargo install wasm-bindgen-cli --locked --version "$version"
+          python -m pip install --quiet numpy==2.3.5 pillow==12.0.0 zstandard==0.25.0
+          npm install --no-save --no-package-lock --ignore-scripts --prefix apps/web playwright@1.66.1
+          npx --prefix apps/web playwright install --with-deps chromium
+      - name: Build
+        run: apps/web/build.sh "$RUNNER_TEMP/next"
+      - name: Fly it in a browser
+        run: |
+          node apps/web/test.mjs "$RUNNER_TEMP/next" "$RUNNER_TEMP/web-pictures" web/wwwroot/service-worker.js |
+            tee "$RUNNER_TEMP/flight.log"
+          { echo '```'; grep -E 'page:|MB|store' "$RUNNER_TEMP/flight.log"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-pictures
+          path: ${{ runner.temp }}/web-pictures
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload the page
+        uses: actions/upload-artifact@v6
+        with:
+          name: next-web
+          path: ${{ runner.temp }}/next
+          if-no-files-found: error
+          retention-days: 14

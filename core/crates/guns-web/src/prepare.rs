@@ -1,0 +1,50 @@
+//! The slow work, for a thread that no picture is waiting for. See apps/web/worker.js.
+
+use crate::failed;
+use guns_app::SKY;
+use guns_render::land::arrive::Prepared;
+use guns_render::models::flat;
+use guns_render::models::textures::Picture;
+use js_sys::{Array, Uint8Array};
+use wasm_bindgen::prelude::*;
+
+/// Work the land out from world.gwp. Returns arrays for `Game.land`.
+#[wasm_bindgen]
+pub fn prepare_land(world: &[u8]) -> Result<Array, JsError> {
+    let prepared = Prepared::new(world, SKY.light().sun).map_err(failed)?;
+    Ok(prepared.parts().into_iter().map(Uint8Array::from).collect())
+}
+
+/// Unpack the two pictures of a skin and work out their smaller sizes. Returns colour, then detail.
+#[wasm_bindgen]
+pub fn prepare_skin(color: &[u8], planes: &[u8]) -> Result<Array, JsError> {
+    Ok(skin(color, planes)?.iter().map(|b| Uint8Array::from(&b[..])).collect())
+}
+
+/// `color` is an ordinary picture. `planes` holds the five other values of each texel as five grey
+/// pictures, one above another: roughness, the bumps' two slopes, hollows and metal. Kept apart, none
+/// of them is blurred into the next, as it would be if they were packed as colours.
+pub fn skin(color: &[u8], planes: &[u8]) -> Result<[Vec<u8>; 2], JsError> {
+    let (width, height, color) = unpack(color)?;
+    let (across, down, planes) = unpack(planes)?;
+    if (across, down) != (width, 5 * height) {
+        return Err(failed("the two pictures of a skin do not match"));
+    }
+    let texels = (width * height) as usize;
+    let plane = |k: usize, i: usize| planes[k * texels + i][0];
+    let color = (0..texels).map(|i| [color[i][0], color[i][1], color[i][2], plane(0, i)]).collect();
+    let detail = (0..texels).map(|i| [plane(1, i), plane(2, i), plane(3, i), plane(4, i)]).collect();
+    flat::flatten(Picture { width, height, texels: color }, Picture { width, height, texels: detail }).map_err(failed)
+}
+
+/// Width, height and red, green, blue.
+fn unpack(file: &[u8]) -> Result<(u32, u32, Vec<[u8; 3]>), JsError> {
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(file)).map_err(failed)?;
+    let (width, height) = decoder.dimensions();
+    if decoder.has_alpha() {
+        return Err(failed("a picture with an alpha channel, which none should have"));
+    }
+    let mut data = vec![0; decoder.output_buffer_size().ok_or_else(|| failed("a picture too large to read"))?];
+    decoder.read_image(&mut data).map_err(failed)?;
+    Ok((width, height, data.as_chunks::<3>().0.to_vec()))
+}

@@ -359,7 +359,7 @@ mod tests {
                                 card,
                                 note: Some("CORRECTED HANDLING"),
                                 crashed: None,
-                            veil: 0.5,
+                                veil: 0.5,
                                 timing: Some(&second),
                                 machine,
                             };

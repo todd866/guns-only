@@ -1,0 +1,205 @@
+//! The game in a browser page. The page loads files and reports controls; see apps/web/main.js.
+//!
+//! A page has one thread to draw on, so everything slow is done by the functions in [`prepare`] on
+//! another, and brought in a little with each picture.
+#![cfg(target_arch = "wasm32")]
+#![forbid(unsafe_code)]
+
+mod prepare;
+
+use guns_app::{App, Floor, Outcome, SKY, Screen};
+use guns_core::{DeviceInput, JetKind, Livery};
+use guns_render::jets::{AircraftFiles, CockpitFiles};
+use guns_render::land::arrive::Arrival;
+use guns_render::{Quality, wgpu};
+use js_sys::{Array, Uint8Array};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = log)]
+    fn console_log(text: &str);
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(text: &str);
+}
+
+struct Console;
+impl log::Log for Console {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Warn || m.target().starts_with("guns")
+    }
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            let line = format!("[guns] {}", r.args());
+            if r.level() <= log::Level::Error { console_error(&line) } else { console_log(&line) }
+        }
+    }
+    fn flush(&self) {}
+}
+
+#[wasm_bindgen(start)]
+fn start() {
+    if log::set_logger(&Console).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+    std::panic::set_hook(Box::new(|info| console_error(&format!("[guns] {info}"))));
+}
+
+fn failed(why: impl core::fmt::Display) -> JsError {
+    JsError::new(&why.to_string())
+}
+
+/// Bytes of the land brought in with one picture. A few milliseconds' work.
+const BITE: usize = 4 << 20;
+
+/// Land that has been prepared and is on its way to the graphics card.
+struct Coming {
+    arrival: Arrival,
+    parts: Vec<Uint8Array>,
+    scenery: Vec<u8>,
+    part: usize,
+    row: usize,
+}
+
+#[wasm_bindgen]
+pub struct Game {
+    app: App,
+    screen: Screen,
+    coming: Option<Coming>,
+}
+
+/// Bits in what [`Game::frame`] returns.
+const FLYING: u32 = 1 << 0;
+const LOST: u32 = 1 << 1;
+
+#[wasm_bindgen]
+impl Game {
+    /// Begin with the little that a first flight needs: the floor map, and a light copy of the jet.
+    #[wasm_bindgen(js_name = open)]
+    #[allow(clippy::too_many_arguments)]
+    pub async fn open(
+        canvas: web_sys::HtmlCanvasElement,
+        large: bool,
+        demo: bool,
+        saved: String,
+        floor: Vec<u8>,
+        near: Vec<u8>,
+        far: Vec<u8>,
+        color: Vec<u8>,
+        planes: Vec<u8>,
+    ) -> Result<Game, JsError> {
+        let size = (canvas.width(), canvas.height());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(failed)?;
+        let quality = if large { Quality::MAC } else { Quality::TV };
+        let mut screen = Screen::open(&instance, surface, size, quality).await.map_err(failed)?;
+        let floor = Floor::read(floor).ok_or_else(|| failed("the floor map is damaged"))?;
+        let mut app = App::new(Box::new(floor), saved.as_bytes(), demo);
+        if saved.is_empty() {
+            app.begin_outside();
+        }
+        app.set_machine(&screen.machine());
+        let [color, detail] = prepare::skin(&color, &planes)?;
+        load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
+        screen.rehearse(&app);
+        Ok(Game { app, screen, coming: None })
+    }
+
+    /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
+    /// two triggers. Returns [`FLYING`] and [`LOST`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn frame(
+        &mut self,
+        now: f64,
+        width: u32,
+        height: u32,
+        device: u32,
+        buttons: u32,
+        pressed: u32,
+        keys: u32,
+        keys_pressed: u32,
+        axes: &[f32],
+        pads: u32,
+    ) -> Result<u32, JsError> {
+        self.bring_in_land()?;
+        let axis = |i: usize| axes.get(i).copied().unwrap_or(0.0);
+        let input = DeviceInput {
+            device,
+            buttons,
+            pressed,
+            keys,
+            keys_pressed,
+            left: [axis(0), axis(1)],
+            right: [axis(2), axis(3)],
+            triggers: [axis(4), axis(5)],
+            pads,
+            ..Default::default()
+        };
+        let (outcome, feedback) = self.screen.show(&mut self.app, now, (width, height), &input);
+        Ok(if feedback.keep_awake { FLYING } else { 0 } | if outcome == Outcome::Lost { LOST } else { 0 })
+    }
+
+    /// The page was hidden or lost the keyboard.
+    pub fn pause(&mut self) {
+        self.app.suspend();
+    }
+
+    /// Settings to keep, once after each change.
+    pub fn unsaved(&mut self) -> Option<String> {
+        self.app.unsaved()
+    }
+
+    /// The jet at its best. The pictures come from `prepare_skin`.
+    pub fn jet(&mut self, near: &[u8], middle: &[u8], far: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
+        load_jet(&mut self.screen, [near, middle, far], color, detail)
+    }
+
+    pub fn cockpit(&mut self, model: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
+        let renderer = self.screen.renderer();
+        renderer.jets.load_cockpit(&renderer.gpu, &CockpitFiles { model, color, detail }).map_err(failed)
+    }
+
+    /// Land from `prepare_land`. It is shown some seconds later, when all of it is on the graphics card.
+    pub fn land(&mut self, parts: &Array, scenery: Vec<u8>) {
+        let parts = parts.iter().map(|p| p.unchecked_into()).collect();
+        self.coming = Some(Coming { arrival: Arrival::new(&self.screen.renderer().gpu, SKY.light().sun), parts, scenery, part: 0, row: 0 });
+    }
+
+    fn bring_in_land(&mut self) -> Result<(), JsError> {
+        let Some(c) = &mut self.coming else { return Ok(()) };
+        let gpu = &self.screen.renderer().gpu;
+        let mut room = BITE;
+        while let Some(row_bytes) = c.arrival.row_bytes(c.part) {
+            let part = c.parts.get(c.part).ok_or_else(|| failed("the land is missing a part"))?;
+            let rows = part.length() as usize / row_bytes;
+            let take = (room / row_bytes).min(rows - c.row);
+            if take == 0 {
+                return Ok(());
+            }
+            let piece = part.subarray((c.row * row_bytes) as u32, ((c.row + take) * row_bytes) as u32).to_vec();
+            c.arrival.give(gpu, c.part, c.row, &piece);
+            room -= piece.len();
+            c.row += take;
+            if c.row == rows {
+                (c.part, c.row) = (c.part + 1, 0);
+            }
+        }
+        // It is all there. Wait for the picture to be hidden, and change over behind that.
+        if self.app.veil()
+            && let Some(c) = self.coming.take()
+        {
+            let renderer = self.screen.renderer();
+            renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery).map_err(failed)?;
+            let ground = renderer.land.ground().cloned().ok_or_else(|| failed("the land has no ground"))?;
+            self.app.land_arrives(Box::new(ground));
+            log::info!("the land has arrived");
+        }
+        Ok(())
+    }
+}
+
+fn load_jet(screen: &mut Screen, models: [&[u8]; 3], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
+    let renderer = screen.renderer();
+    let files = AircraftFiles { kinds: &[(JetKind::F22, models)], detail, colors: &[(Livery::Raptor, color)] };
+    renderer.jets.load(&renderer.gpu, &files).map_err(failed)
+}

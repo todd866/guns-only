@@ -148,7 +148,8 @@ impl App {
                 self.restart();
             }
         }
-        self.veil.thick = (self.veil.thick + if self.veil.closing { step.elapsed / 0.4 } else { -step.elapsed / 0.9 }).clamp(0.0, 1.0);
+        self.veil.thick =
+            (self.veil.thick + if self.veil.closing { step.elapsed / 0.4 } else { -step.elapsed / 0.9 }).clamp(0.0, 1.0);
         self.note = self.note.map(|(words, left)| (words, left - step.elapsed)).filter(|(_, left)| *left > 0.0);
         self.feedback()
     }
@@ -374,15 +375,7 @@ impl App {
     }
 
     fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Scene<'_> {
-        Scene {
-            camera,
-            seat,
-            light: SKY.light(),
-            weather: SKY.weather(1),
-            time: self.seconds,
-            exposure: 1.0,
-            frame: &self.shown,
-        }
+        Scene { camera, seat, light: SKY.light(), weather: SKY.weather(1), time: self.seconds, exposure: 1.0, frame: &self.shown }
     }
 
     pub fn overlay(&self, display: (u32, u32)) -> Overlay {

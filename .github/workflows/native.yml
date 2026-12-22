@@ -39,7 +39,14 @@ jobs:
         run: cargo test --locked --workspace --profile quick
       - name: Lint
         working-directory: core
-        run: cargo clippy --locked --workspace --all-targets -- --deny warnings
+        run: |
+          cargo clippy --locked --workspace --all-targets -- --deny warnings
+          rustup target add wasm32-unknown-unknown
+          cargo clippy --locked --package guns-web --target wasm32-unknown-unknown -- --deny warnings
+
+  web:
+    name: Web
+    uses: ./.github/workflows/next-web.yml
 
   mac:
     name: Mac

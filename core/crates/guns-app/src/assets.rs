@@ -1,7 +1,7 @@
 //! The files the game is made of. A shell knows where they are; this knows what they are for.
 
-use guns_core::{JetKind, Livery};
 use crate::app::SKY;
+use guns_core::{JetKind, Livery};
 use guns_render::Renderer;
 use guns_render::guns_world::Ground;
 use guns_render::jets::{AircraftFiles, CockpitFiles};
