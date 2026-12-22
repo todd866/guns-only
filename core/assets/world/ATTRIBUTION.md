@@ -1,4 +1,6 @@
-# Required credits for world.gwp and world.json
+# Required credits for the maps
+
+`world.gwp` is the first map, `alaska.*` the second. Both owe the first three credits; Alaska owes OpenStreetMap as well.
 
 Show these in the game's credits screen, and keep them beside the files wherever they are distributed.
 
@@ -23,3 +25,21 @@ Citation: Zanaga, D., Van De Kerchove, R., Daems, D., De Keersmaecker, W., Brock
 > Modified for this game: reprojected, smoothed and simplified; settlements, roads and airfields replaced with invented land cover; a fictional runway added. Not for navigation.
 
 **AgX tone curve** in look/shaders/post.wgsl: constants from three.js (MIT licence), as vendored at web/wwwroot/vendor/three.module.js:14032.
+
+## Alaska: `alaska.gwp`, `alaska.gwr`, `alaska.gwt`
+
+**Roads, railway, runways, taxiways, buildings, power lines, water's edges, fields, towns: OpenStreetMap, Open Database License 1.0** (https://opendatacommons.org/licenses/odbl/1-0/). Extract of Alaska from Geofabrik, December 2026. The credit, which must be readable in the game:
+
+> © OpenStreetMap contributors. Data available under the Open Database License: openstreetmap.org/copyright
+
+What share-alike means here:
+
+- `alaska.gwr` (roads) and `alaska.gwt` (towns) are databases derived from OpenStreetMap. They are offered to anyone under the ODbL, whatever licence the rest of the game has. Whoever changes and passes them on must do so under the ODbL too. Their layout is in FORMAT.md, so they can be read without the game.
+- `alaska.gwp` (heights and land cover) also holds shapes from OpenStreetMap: lakes, river beds, farmland, glaciers and graded roads. It is offered under the ODbL in the same way. The notices for Copernicus and WorldCover above still apply to what came from them.
+- The pictures the game draws, and the game's own code, are not databases and are not bound by it. They only have to carry the credit.
+
+**Elevation, land cover and the photograph the tints come from:** the same three credits as above (Copernicus DEM GLO-30 and GLO-90, ESA WorldCover 2021, and its Sentinel-2 composite). Changes made:
+
+> Modified for this game: reprojected, smoothed and simplified; roads graded and airfields made level; building heights, colours and roofs invented; no names of businesses. Not for navigation.
+
+None of these bodies endorses the game.

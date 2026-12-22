@@ -7,11 +7,14 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | --- | --- |
 | `guns-core` | Deterministic maths, input types, and `Frame`: the one thing the presentation reads |
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
+| `guns-life` | What moves on the land and over it: traffic, birds, farms, animals, boats, and how they take a low jet |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
 | `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
+| `guns-audio` | The sound: real recordings and a synthesiser, and measures to judge it without hearing it |
 | `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
 | `guns-web` | The same for a browser page; the page itself is in `../apps/web`, and `build.sh` there makes it |
+| `guns-worklet` | The synthesiser alone, for a browser's audio thread |
 | `guns-metalfx` | Enlarges the scene with MetalFX on a Mac, and does nothing elsewhere |
 | `guns-tools` | Pictures, film and playtests with no display |
 
@@ -76,6 +79,28 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `guns world all DIRECTORY` draws the jet over the land. `guns world strip` keeps 48 frames of low
   flight, and `guns world steady` follows motion from frame to frame and reports what flickers.
 
+## What lives on the land
+
+`guns-life` says where everything is, and `guns-render/src/life` draws it. Its models are built from sums when the
+game starts, so they are nothing to download.
+
+- Where a thing is follows from a seed and the time of the flight alone. How it takes fright follows from the path
+  the jet flew: call `Life::step` for every tick. Two flights along one path meet the same life.
+- `Life::picture` works out what a camera sees. It takes no new memory, and puffs of dust have a fixed limit.
+- Sound takes its time. Creatures and people act when it reaches them; birds also see a jet coming.
+- Nothing can be hit. There is no bird strike and there is not to be one: flocks scatter well clear, and a test
+  flies through them to make sure. `Life::keep_birds_from` keeps them off runways, approaches and the paths of
+  heavy aircraft.
+- Traffic drives the lanes between old fields, or with `Life::use_roads` the real roads and railway of a map.
+- `Life::add_homes` gives some houses smoke, washing and somebody in the yard.
+- A mission calls `Life::ask` for things at places, keeps the number it gets, and finds what happened to them in
+  `Life::happenings` after each step: animals startled, people who waved, filmed, or shook a fist.
+  `Life::dismiss` sends them home.
+- `Life::taxiing` gives jets on the ground, to be added to `Frame::others`.
+
+`guns life all DIRECTORY` draws every scene, `guns life cost -` times the processor, `guns life load DIRECTORY`
+times the graphics card with and without, and `guns time --life` does so in flight.
+
 ## How fast it is
 
 `guns time` flies the jet over the land with no window and prints how long frames take, at the Mac's
@@ -91,6 +116,39 @@ For another scaler, with `Quality { upscaler: true, scale, .. }` call `draw_scen
 (for MetalFX: depth is reversed, motion is in scene pixels toward the picture before), then call
 `finish`. `draw` still works, and stretches the picture plainly. Flames, lamps and glass have the
 motion of what is behind them.
+
+## The sound
+
+The game puts one `Heard` on a `Board` for each picture, and `Synth::render` turns it into samples on the
+audio thread. It never allocates, locks or waits, takes any number of samples at a time, and gives the same
+samples everywhere. In a browser the same numbers go to an `AudioWorklet` that runs `guns-worklet`.
+
+**Judge it against the real thing, never against our own numbers.** The first version met every loudness
+target it was given, and a sound-recognition model heard it as static. What it hears now is real: a few
+seconds each from public US military and Park Service recordings, in `assets/sound`, played as overlapping
+scraps in random order so that no loop is ever heard. `SOURCES.md` there credits every clip, and `cut.py`
+makes both. Only works of the US government marked as public domain may be added, and no clip may hold
+words that anyone could make out.
+
+| File | What it does |
+| --- | --- |
+| `bank.rs` | Opens the recordings, and makes a few seconds of one last for ever |
+| `cockpit.rs`, `outside.rs` | The F-22 from within and from beside it: recordings blended by how it flies, with what must answer the controls at once made on the spot |
+| `away.rs` | Distance: late, lower once past, dull, and cancelled in moving bands by the echo off the ground |
+| `ear.rs` | Plugs, headset, helmet and canopy, and the listener's own breath, heart and boots, which grow as the world goes |
+| `place.rs`, `room.rs`, `strike.rs` | The story's rooms, how they ring, and the things that happen in them |
+| `radio.rs` | What a set does to a voice. There are no voices yet |
+
+From the game: `app.play(Cue::GatePassed)` for anything heard once; `Cue` lists what there is. A page of the
+story calls `app.set_sound_scene(Some(heard))` with a `Place`, a `Wearing`, and whichever of `open` (the
+canopy), `apu`, `stopped`, `stir` and `mains` it needs, and `None` to go back to the flight. The far room at
+`MassBrief` follows `stir` late, as over a slow link. An engine winds down when `stopped` goes back up.
+
+No boom is heard aboard or by a camera flying alongside. Tones are few and plain, as in a real headset.
+
+`cargo run --profile quick -p guns-audio --example hear -- FOLDER [PIECE]` writes a standard flight, every cue
+and each piece of the story to WAV files, and prints loudness, peaks, octave levels and what it costs. It
+needs no graphics card and plays nothing.
 
 ## Working without a graphics card
 

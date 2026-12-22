@@ -1,5 +1,8 @@
 # Docs index
 
+**The game being built now is described in [game/](game/README.md).** Everything else here belongs to the old browser
+game; its working rules are in [old-game/](old-game/working-rules.md).
+
 One line per file in `docs/`. **Superseded** marks a design the live product no longer follows.
 The current ledger is [STATUS.md](STATUS.md).
 

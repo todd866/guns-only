@@ -33,12 +33,13 @@ async function piece(url, from, to) {
   }
 }
 
-/** One file whole, as bytes. `came` is told of every piece as it arrives. */
-export async function fetchFile(base, { path, bytes, squeezed }, came = () => {}) {
+/** One file whole, as bytes. `came` is told of every piece as it arrives. One that is wanted `soon` does not wait its
+ *  turn, which on a slow connection may be minutes behind the land. */
+export async function fetchFile(base, { path, bytes, squeezed }, came = () => {}, soon = false) {
   const url = new URL(path, base).href;
   const all = new Uint8Array(bytes);
   const starts = Array.from({ length: Math.ceil(bytes / PIECE) }, (_, i) => i * PIECE);
-  await Promise.all(starts.map(from => turn(async () => {
+  await Promise.all(starts.map(from => (soon ? work => work() : turn)(async () => {
     const part = await piece(url, from, Math.min(from + PIECE, bytes));
     all.set(part, from);
     came(part.length);

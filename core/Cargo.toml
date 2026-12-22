@@ -21,6 +21,7 @@ unused_must_use = "deny"
 disallowed_methods = "deny"
 
 [workspace.dependencies]
+guns-audio = { path = "crates/guns-audio" }
 guns-core = { path = "crates/guns-core" }
 guns-flight = { path = "crates/guns-flight" }
 guns-metalfx = { path = "crates/guns-metalfx" }
