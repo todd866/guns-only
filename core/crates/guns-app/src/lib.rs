@@ -30,10 +30,12 @@ pub mod runway;
 mod safety;
 mod screen;
 mod settings;
+mod sound;
 pub mod thumb;
 mod timing;
 
 pub use app::{App, Feedback, SKY, weather};
+pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS};
 pub use helo_assets::{HELO_FILES, HeloAssets, SKINS};
 pub use glass::Glass;

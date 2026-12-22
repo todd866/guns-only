@@ -68,9 +68,8 @@ pub enum Fade {
     In,
 }
 const FADES: [Fade; 4] = [Fade::Whole, Fade::Near, Fade::Out, Fade::In];
-/// Closer than this the leaves are cut out, metres. Farther off they are smaller than a pixel. Keep in step with
-/// scenery.wgsl.
-const LEAFY: f32 = 60.0;
+/// Closer than this the leaves are cut out, metres. Keep in step with scenery.wgsl.
+const LEAFY: f32 = 95.0;
 /// The share of a model's range over which it changes to the next. Keep in step with scenery.wgsl.
 const BAND: f32 = 0.15;
 

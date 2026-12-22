@@ -9,6 +9,7 @@ mod prepare;
 
 use guns_app::{App, Floor, Glass, HELO_FILES, HeloAssets, Outcome, Page, RUNWAY_LAMPS, SKINS, SKY, Screen, weather};
 use guns_core::units::{to_deg, to_kt};
+use guns_app::guns_audio::Place;
 use guns_core::{DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::arrive::Arrival;
@@ -77,12 +78,15 @@ pub struct Game {
 const FLYING: u32 = 1 << 0;
 const LOST: u32 = 1 << 1;
 const CLASSIC: u32 = 1 << 2;
+const QUIET: u32 = 1 << 3;
+/// The story is on the ground, and wants the sounds of it.
+const GROUND: u32 = 1 << 4;
 /// The buttons for faster and slower should be on the glass.
-const SPEED: u32 = 1 << 3;
+const SPEED: u32 = 1 << 5;
 /// In the helicopter they are up and down.
-const HEIGHT: u32 = 1 << 4;
+const HEIGHT: u32 = 1 << 6;
 /// The player waits for the helicopter: fetch its files and give them to [`Game::helicopter`]. Said once.
-const HELICOPTER: u32 = 1 << 5;
+const HELICOPTER: u32 = 1 << 7;
 
 #[wasm_bindgen]
 impl Game {
@@ -142,8 +146,8 @@ impl Game {
 
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
     /// two triggers, then where a finger is or was, and 1 while it slides. On glass the first stick is a
-    /// thumb and the second is another. Returns [`FLYING`], [`LOST`], [`CLASSIC`], [`SPEED`],
-    /// [`HEIGHT`] and [`HELICOPTER`].
+    /// thumb and the second is another. Returns [`FLYING`], [`LOST`], [`CLASSIC`], [`QUIET`],
+    /// [`GROUND`], [`SPEED`], [`HEIGHT`] and [`HELICOPTER`].
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -178,6 +182,8 @@ impl Game {
             (feedback.keep_awake, FLYING),
             (outcome == Outcome::Lost, LOST),
             (self.app.wants_classic(), CLASSIC),
+            (feedback.quiet, QUIET),
+            (self.app.heard().place() != Place::Flight, GROUND),
             (self.app.wants_speed(), SPEED),
             (self.app.in_helicopter(), HEIGHT),
             (self.app.wants_helicopter(), HELICOPTER),
@@ -201,6 +207,11 @@ impl Game {
     /// The page was hidden or lost the keyboard.
     pub fn pause(&mut self) {
         self.app.suspend();
+    }
+
+    /// What there is to hear, for the worklet. Ask after every picture, and after [`Game::pause`].
+    pub fn heard(&self) -> Vec<f32> {
+        self.app.heard().to_array().to_vec()
     }
 
     /// Settings to keep, once after each change.
@@ -270,9 +281,7 @@ impl Game {
             renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery).map_err(failed)?;
             let ground = renderer.land.ground().cloned().ok_or_else(|| failed("the land has no ground"))?;
             self.app.land_arrives(Box::new(ground));
-            if let Some(country) = self.screen.country() {
-                self.app.bring_to_life(country);
-            }
+            self.app.bring_to_life(&self.screen.renderer().land);
             log::info!("the land has arrived");
         }
         Ok(())

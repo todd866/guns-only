@@ -6,8 +6,8 @@ mod models;
 mod shape;
 
 use guns_core::V3;
-use guns_life::picture::{BODIES, PUFFS};
-use guns_life::{Body, Picture, Puff, Shape, Sight};
+use guns_life::picture::{BODIES, PUFFS, WAKES, WASH};
+use guns_life::{Body, Picture, Puff, Shape, Sight, Wake};
 
 use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
 use crate::upscale::MOTION_FORMAT;
@@ -80,11 +80,13 @@ pub struct Life {
     shades: wgpu::Buffer,
     balls: wgpu::Buffer,
     glows: wgpu::Buffer,
+    wakes: wgpu::Buffer,
     body: wgpu::RenderPipeline,
     shade: wgpu::RenderPipeline,
     puff: wgpu::RenderPipeline,
     blot: wgpu::RenderPipeline,
     glow: wgpu::RenderPipeline,
+    wake: wgpu::RenderPipeline,
     folds: wgpu::BindGroup,
     motion_layout: wgpu::BindGroupLayout,
     motion: Option<(wgpu::RenderPipeline, wgpu::BindGroup)>,
@@ -92,6 +94,8 @@ pub struct Life {
     /// What to draw next, as it was given.
     bodies: Vec<Body>,
     puffs: Vec<Puff>,
+    churned: Vec<Wake>,
+    wash: Vec<(V3, f32, f32)>,
     /// Which model each body is drawn with, or none.
     chosen: Vec<u16>,
     /// Rows of each model in `ones`.
@@ -100,6 +104,7 @@ pub struct Life {
     shade_rows: Vec<Shade>,
     ball_rows: Vec<Ball>,
     glow_rows: Vec<Glow>,
+    wake_rows: Vec<Glow>,
     last_time: f64,
 }
 
@@ -147,22 +152,27 @@ impl Life {
             shades: room("life shadows", SHADES * size_of::<Shade>()),
             balls: room("dust", PUFFS * size_of::<Ball>()),
             glows: room("headlamps", GLOWS * size_of::<Glow>()),
+            wakes: room("wakes", WAKES * size_of::<Glow>()),
             body: pipes.body(),
             shade: pipes.shade(),
             puff: pipes.puff(&folds_layout, false),
             blot: pipes.puff(&folds_layout, true),
             glow: pipes.glow(),
+            wake: pipes.wake(&folds_layout),
             folds,
             motion_layout: wiring::layout(&gpu.device, "motion of life", wgpu::ShaderStages::VERTEX, &[Slot::Uniform]),
             motion: None,
             bodies: Vec::with_capacity(BODIES),
             puffs: Vec::with_capacity(PUFFS),
+            churned: Vec::with_capacity(WAKES),
+            wash: Vec::with_capacity(WASH),
             chosen: Vec::with_capacity(BODIES),
             batches: [(0, 0); KINDS * 2],
             rows: Vec::with_capacity(BODIES),
             shade_rows: Vec::with_capacity(SHADES),
             ball_rows: Vec::with_capacity(PUFFS),
             glow_rows: Vec::with_capacity(GLOWS),
+            wake_rows: Vec::with_capacity(WAKES),
             last_time: f64::MIN,
         }
     }
@@ -173,12 +183,21 @@ impl Life {
         self.bodies.extend_from_slice(&picture.bodies);
         self.puffs.clear();
         self.puffs.extend_from_slice(&picture.puffs);
+        self.churned.clear();
+        self.churned.extend_from_slice(&picture.wakes);
+        self.wash.clear();
+        self.wash.extend_from_slice(&picture.wash);
     }
 
     /// Be able to say how it all moves, for a scaler. `before` is [`crate::upscale`]'s account of the last camera.
     pub(crate) fn follow(&mut self, gpu: &Gpu, frame: &wgpu::BindGroupLayout, before: &wgpu::Buffer) {
         let group = wiring::group(&gpu.device, "motion of life", &self.motion_layout, &[before.as_entire_binding()]);
         self.motion = Some((Pipes { gpu, frame }.motion(&self.motion_layout), group));
+    }
+
+    /// For the land, which bends with it.
+    pub(crate) fn wash(&self) -> &[(V3, f32, f32)] {
+        &self.wash
     }
 
     pub fn prepare(&mut self, gpu: &Gpu, scene: &Scene<'_>, aspect: f64) {
@@ -226,12 +245,12 @@ impl Life {
                 };
                 batch.1 += 1;
             }
-            let on_ground = kind.reach > 1.2;
+            let on_ground = !b.shape.is_bird();
             // A shadow can be in view when what throws it is not.
             if on_ground && self.shade_rows.len() < SHADES && from_eye.length_sq() < SHADE_SIGHT * SHADE_SIGHT && sight.holds(b.at, 5.0 * (kind.reach * b.scale) as f64) {
                 self.shade_rows.push(Shade { at: [x, y, z, b.scale], turn, blocks: kind.shade.map(|[w, h, l, up, ahead, thick]| [w, h, l, up, ahead, thick, 0.0, 0.0]) });
             }
-            if b.pose[3] > 0.0 && self.glow_rows.len() < GLOWS {
+            if b.shape.has_lamps() && b.pose[3] > 0.0 && self.glow_rows.len() < GLOWS {
                 self.glow_rows.extend(lamps(b, from_eye, kind.reach));
             }
         }
@@ -240,6 +259,12 @@ impl Life {
             let [x, y, z] = (p.at - eye).to_f32();
             Ball { at: [x, y, z, p.radius], color: [p.color[0], p.color[1], p.color[2], p.thick], more: [p.above, p.seed, p.age, p.lies] }
         }));
+        self.wake_rows.clear();
+        self.wake_rows.extend(self.churned.iter().map(|w| {
+            let [x, y, z] = (w.at - eye).to_f32();
+            Glow { at: [x, y, z, w.long], light: [w.heading, w.strength, 0.0, 0.0] }
+        }));
+        gpu.queue.write_buffer(&self.wakes, 0, bytemuck::cast_slice(&self.wake_rows));
         gpu.queue.write_buffer(&self.ones, 0, bytemuck::cast_slice(&self.rows));
         gpu.queue.write_buffer(&self.shades, 0, bytemuck::cast_slice(&self.shade_rows));
         gpu.queue.write_buffer(&self.balls, 0, bytemuck::cast_slice(&self.ball_rows));
@@ -267,6 +292,12 @@ impl Life {
 
     /// Shadows, dust and lamps, once the land and the sky are there.
     pub fn draw_clear(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if !self.wake_rows.is_empty() {
+            pass.set_pipeline(&self.wake);
+            pass.set_bind_group(1, &self.folds, &[]);
+            pass.set_vertex_buffer(0, self.wakes.slice(..));
+            pass.draw(0..4, 0..self.wake_rows.len() as u32);
+        }
         if !self.shade_rows.is_empty() {
             pass.set_pipeline(&self.shade);
             pass.set_vertex_buffer(0, self.shades.slice(..));
@@ -387,6 +418,12 @@ impl Pipes<'_> {
         let module = self.gpu.shader("dust", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/life/puff.wgsl")]);
         let (entries, blend) = if blot { (["vs_blot", "fs_blot"], DARKEN) } else { (["vs", "fs"], wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING) };
         self.make(&Plan { label: "dust", module, entries, group: Some(folds), buffers: &[each::<Ball>(&ROW)], blend: Some(blend), strip: true, motion: false })
+    }
+
+    fn wake(&self, folds: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+        const ROW: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
+        let module = self.gpu.shader("wakes", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/life/wake.wgsl")]);
+        self.make(&Plan { label: "wakes", module, entries: BOTH, group: Some(folds), buffers: &[each::<Glow>(&ROW)], blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), strip: true, motion: false })
     }
 
     fn glow(&self) -> wgpu::RenderPipeline {

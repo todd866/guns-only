@@ -13,15 +13,17 @@ use crate::helo_view;
 use crate::hud::{self, Card, Shown, Wait};
 use crate::land::{Land, Watered};
 use crate::menu::{Choice, Menu, Page, Reader};
-use crate::settings::Settings;
+use crate::settings::{LOUDEST, Settings};
+use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::timing::{Cost, Timing};
-use guns_core::{Device, DeviceInput, EventKind, Frame, V3, button, math, units::deg};
+use guns_audio::{Cue, Heard};
+use guns_core::{Device, DeviceInput, EventKind, Frame, V3, button, math};
 use guns_flight::{Handling, steady_wind};
-use guns_render::guns_life::{Country, Life, Picture, Sight};
-use guns_render::guns_world::runway;
-use guns_render::overlay::HEIGHT;
+use guns_render::guns_life::{Ask, Country, Life, Picture, Sight};
+use guns_render::guns_world::maps::CANYON;
 use guns_render::land::Visitor;
+use guns_render::overlay::HEIGHT;
 use guns_render::{Camera, Overlay, Renderer, Scene, Seat, TimeOfDay, Weather};
 use std::sync::Arc;
 
@@ -65,6 +67,8 @@ pub struct Feedback {
     pub keep_awake: bool,
     /// The timing display is up, and the system's own may join it.
     pub timing: bool,
+    /// Paused: nothing to hear but the menu.
+    pub quiet: bool,
     /// Heavy and light motor, 0..1.
     pub rumble: [f32; 2],
 }
@@ -104,6 +108,7 @@ pub struct App {
     cut: bool,
     veil: Veil,
     seconds: f64,
+    seen_at: f64,
 
     device: Device,
     /// The phone it is on, if it is on one.
@@ -114,6 +119,7 @@ pub struct App {
     slid: f64,
     card: Option<Card>,
     leaving: bool,
+    sound: Sound,
     /// Where a flight begins, and where this one did. They differ while the player is choosing.
     begin: Begin,
     begun: Begin,
@@ -156,12 +162,14 @@ impl App {
             cut: true,
             veil: Veil::default(),
             seconds: 0.0,
+            seen_at: 0.0,
             device: Device::None,
             glass: None,
             shape: 16.0 / 9.0,
             slid: 0.0,
             card: None,
             leaving: false,
+            sound: Sound::default(),
             begin: Begin::Air,
             begun: Begin::Air,
             trip: None,
@@ -232,6 +240,7 @@ impl App {
         self.see_device(&raw);
         let input = self.gate.pass(&raw, step.elapsed);
         let intent = self.obey(&input, &raw, step.elapsed);
+        let at_sea = self.helo.as_ref().is_some_and(|h| h.sea().is_some());
         if self.menu.page != Page::Paused {
             for _ in 0..step.steps {
                 let land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
@@ -246,15 +255,21 @@ impl App {
                     }
                 };
                 self.before = std::mem::replace(&mut self.now, next);
-                if let Some(life) = self.life.as_mut().filter(|_| self.helo.as_ref().is_none_or(|h| h.sea().is_none())) {
+                if let Some(life) = self.life.as_mut().filter(|_| !at_sea) {
                     life.step(&self.now.player, self.now.time);
                 }
                 self.notice_events();
+                if self.helo.is_none() {
+                    self.sound.tick(&self.now);
+                }
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
             match &mut self.helo {
                 Some(helo) => helo.chase.follow(&self.shown.player, step.elapsed),
                 None => self.chase.follow(&self.shown.player, step.elapsed),
+            }
+            if let Some(life) = self.life.as_ref().filter(|_| !at_sea) {
+                self.shown.others.extend(life.taxiing(self.shown.time));
             }
             self.seconds += step.elapsed;
             let look = if self.flight.fault.is_some() || self.helo.is_some() { FAULT_SECONDS } else { CRASH_SECONDS };
@@ -268,7 +283,31 @@ impl App {
         self.hint(&input, step.elapsed);
         let waits = self.device == Device::Touch && self.slid == 0.0;
         self.note = self.note.map(|(words, left)| (words, if waits { left } else { left - step.elapsed })).filter(|(_, left)| *left > 0.0);
+        self.seen_at = shown_at;
+        self.listen(self.menu.page != Page::Paused);
         self.feedback()
+    }
+
+    /// What there is to hear now, for the synthesiser. Ask after every picture, and after [`App::suspend`].
+    pub fn heard(&self) -> Heard {
+        self.sound.heard()
+    }
+
+    /// Have something heard once.
+    pub fn play(&mut self, cue: Cue) {
+        self.sound.play(cue);
+    }
+
+    /// For a page of the story: be heard to be there, and not in the flight. See `guns_audio::Heard`.
+    pub fn set_sound_scene(&mut self, scene: Option<Heard>) {
+        self.sound.set_scene(scene);
+    }
+
+    fn listen(&mut self, playing: bool) {
+        let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
+        // The helicopter has no sound of its own yet, and must not have the jet's.
+        let playing = playing && self.helo.is_none();
+        self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings);
     }
 
     /// Seconds since the end of whatever is being flown.
@@ -349,16 +388,23 @@ impl App {
     }
 
     /// Let there be traffic, birds and the rest on the land that is there now.
-    pub fn bring_to_life(&mut self, country: Arc<dyn Country>) {
+    pub fn bring_to_life(&mut self, land: &guns_render::land::Land) {
+        let Some(country) = land.country() else { return };
         let jet = self.now.player.pos;
         let near_ground = steady_wind(V3 { y: country.height(jet.x, jet.z) + 10.0, ..jet }) * 0.6;
         let mut life = Life::new(1, country.clone(), near_ground);
         // Some have their lamps on in the evening. Nobody needs them at noon.
         life.lamps = (1.6 - 5.0 * SKY.light().sun.y).clamp(0.0, 1.0) as f32;
         // No bird comes near anything that is landing or taking off.
-        let along = V3::from_heading(deg(runway::HEADING_DEG), 0.0);
-        let [from, to] = [-9_000.0, runway::LENGTH + 6_000.0].map(|d| runway::THRESHOLD + along * d);
+        let [from, to] = [-9_000.0, CANYON.home().length + 6_000.0].map(|d| CANYON.home().point(d, 0.0));
         life.keep_birds_from([from.x, from.z], [to.x, to.z], 1_500.0);
+        life.add_homes(land.homes());
+        let home = CANYON.home();
+        let point = |along: f64, across: f64| {
+            let p = home.point(along, across);
+            [p.x, p.z]
+        };
+        life.ask(&Ask::Airfield { taxiway: vec![point(760.0, 120.0), point(2_650.0, 120.0)], jets: 2, apron: point(720.0, 190.0), facing: home.heading() });
         life.people_round(jet);
         self.life = Some(life);
         self.country = Some(country);
@@ -442,9 +488,19 @@ impl App {
                     let p = self.reader.read(input);
                     if p.choose || p.back {
                         self.card = None;
+                        self.play(Cue::Back);
                     }
-                } else if let Some(choice) = self.menu.press(self.reader.read(input)) {
-                    self.choose(choice, raw);
+                } else {
+                    let p = self.reader.read(input);
+                    let lit = self.menu.item;
+                    if self.menu.lit() == Choice::Sound && p.left != p.right {
+                        self.turn_volume(p.right);
+                    } else if let Some(choice) = self.menu.press(p) {
+                        self.play(if p.back { Cue::Back } else { Cue::Choose });
+                        self.choose(choice, raw);
+                    } else if self.menu.item != lit {
+                        self.play(Cue::Move);
+                    }
                 }
                 rest
             }
@@ -455,6 +511,7 @@ impl App {
         match order {
             Order::Pause => {
                 self.pause();
+                self.play(Cue::Back);
                 self.gate.close(raw);
             }
             Order::Restart => self.restart(),
@@ -518,6 +575,12 @@ impl App {
             }
             Choice::Handling => self.change_handling(),
             Choice::View => self.change_view(),
+            Choice::Sound => {
+                // Turned right down and then switched on again, it has to be heard.
+                self.settings.sound = self.settings.gain() == 0.0;
+                self.settings.volume = self.settings.volume.max(1);
+                self.unsaved = true;
+            }
             Choice::Controls => self.turn_card(Card::Controls),
             Choice::Credits => self.turn_card(Card::Credits),
             Choice::Classic => self.leaving = true,
@@ -560,6 +623,7 @@ impl App {
     pub fn suspend(&mut self) {
         self.pause();
         self.clock.forget();
+        self.listen(false);
     }
 
     /// Begin what the player has chosen, or wait for it with the last flight standing still behind.
@@ -588,6 +652,16 @@ impl App {
         self.hands = Hands::holding(self.now.player.throttle, self.settings.help);
         self.chase = Chase::default();
         self.cut = true;
+    }
+
+    fn turn_volume(&mut self, up: bool) {
+        let s = &mut self.settings;
+        let now = if s.sound { s.volume } else { 0 };
+        s.volume = if up { (now + 1).min(LOUDEST) } else { now.saturating_sub(1) };
+        s.sound = true;
+        self.unsaved = true;
+        // As loud as the new volume.
+        self.play(Cue::Move);
     }
 
     fn change_view(&mut self) {
@@ -662,7 +736,7 @@ impl App {
             None if self.thump > 0.0 => [self.thump.min(1.0) as f32; 2],
             None => [0.12 * jet.burner, shake * math::ramp(jet.g.abs(), 3.0, 8.0) as f32],
         };
-        Feedback { system_back: self.menu.page == Page::Title, keep_awake: flying, timing: self.settings.timing, rumble }
+        Feedback { system_back: self.menu.page == Page::Title, keep_awake: flying, timing: self.settings.timing, quiet: self.menu.page == Page::Paused, rumble }
     }
 
     /// Settings to keep, once after each change.

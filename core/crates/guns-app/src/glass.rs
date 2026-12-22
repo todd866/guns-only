@@ -20,8 +20,9 @@ pub struct Glass {
     pub edges: [f32; 4],
 }
 
-/// The most height a line of a menu takes. The least a finger can hit without care is 44.
+/// The most height a line of a menu takes, and the least that a finger can hit without care.
 const LINE: f32 = 56.0;
+const LEAST: f32 = 44.0;
 const MARGIN: f32 = 14.0;
 /// Between the two halves of a wide menu.
 const GAP: f32 = 12.0;
@@ -51,10 +52,11 @@ impl Glass {
         [(left + MARGIN) * u, (top + MARGIN) * u, wide - (right + MARGIN) * u, HEIGHT - (bottom + MARGIN) * u]
     }
 
-    /// The lines of a menu, down one column, or two when the phone lies on its side.
+    /// The lines of a menu, down one column, or two when the phone lies on its side or is a small one.
     pub fn lines(&self, wide: f32, count: usize) -> Vec<Area> {
         let [left, top, right, bottom] = self.clear(wide);
-        let columns = if wide > HEIGHT { 2 } else { 1 };
+        // Side by side as well when one column would leave too little for a finger.
+        let columns = if wide > HEIGHT || (bottom - top) / (count as f32) < LEAST * self.unit() { 2 } else { 1 };
         let (down, gaps) = (count.div_ceil(columns), (columns - 1) as f32);
         let u = self.unit();
         let tall = (LINE * u).min((bottom - top) / down as f32);
@@ -250,7 +252,7 @@ mod tests {
         for (across, tall, edges) in PHONES {
             let g = Glass { tall, edges };
             let u = g.unit();
-            for count in [4, 8, 11] {
+            for count in [4, 8, 12] {
                 for [l, t, r, b] in g.lines(across * u, count) {
                     assert!((b - t) / u >= 44.0 && (r - l) / u > 150.0, "{across} x {tall}, {count}: {}", (b - t) / u);
                     assert!(l / u >= edges[0] && t / u >= edges[1] && r / u <= across - edges[2] && b / u <= tall - edges[3]);

@@ -12,10 +12,13 @@ struct Land {
   // The grass corner's cell, counted from the middle of the map, and the eye's place on the ground.
   grass_cell: vec4f,
   // x: one over the greatest distance at which trees are drawn. y and z: where the full model and the
-  // simple one have given way to the next.
+  // simple one have given way to the next. w: how many points of `wash` there are.
   trees: vec4f,
   // Under a helicopter, relative to the eye: east, north, and how hard it blows, 0..1.
-  wash: vec4f,
+  rotor: vec4f,
+  // The line under a jet that has just gone over very low, newest first: east and north from the eye,
+  // seconds since, and strength.
+  wash: array<vec4f, 8>,
 }
 @group(1) @binding(0) var<uniform> land: Land;
 @group(1) @binding(1) var spread: sampler;    // stops at the edge, sharp at a slant
@@ -86,8 +89,29 @@ fn field_color(green: f32, bright: f32) -> vec3f {
 // Which way the air under a helicopter pushes at a place, and how hard, 0..1. It comes down, turns and runs
 // outward along the ground, hardest a little beyond the tips of the blades.
 fn blown(at: vec2f) -> vec2f {
-  let out_ = at - land.wash.xy;
+  let out_ = at - land.rotor.xy;
   let r = length(out_);
-  if (land.wash.z <= 0.0 || r > 45.0) { return vec2f(0.0); }
-  return out_ / max(r, 1.0) * (land.wash.z * smoothstep(1.0, 8.0, r) * smoothstep(45.0, 14.0, r));
+  if (land.rotor.z <= 0.0 || r > 45.0) { return vec2f(0.0); }
+  return out_ / max(r, 1.0) * (land.rotor.z * smoothstep(1.0, 8.0, r) * smoothstep(45.0, 14.0, r));
+}
+
+// How far the wash of a low jet pushes something a metre tall at p, east and north, in metres.
+fn washed(p: vec2f) -> vec2f {
+  var push = vec2f(0.0);
+  let count = i32(land.trees.w);
+  for (var i = 0; i + 1 < count; i++) {
+    let a = land.wash[i];
+    let b = land.wash[i + 1];
+    let way = a.xy - b.xy;
+    let long = dot(way, way);
+    let t = dot(p - b.xy, way) / max(long, 1.0);
+    if (t < 0.0 || t >= 1.0 || long > 40000.0) { continue; }
+    let off = p - (b.xy + way * t);
+    let age = mix(b.z, a.z, t);
+    let away = length(off);
+    // It arrives as a blow, and what it bends swings back.
+    let blow = mix(b.w, a.w, t) * exp(-away * away / 620.0) * smoothstep(0.04, 0.22, age - away * 0.012) * exp(-age * 0.9) * (1.0 + 0.45 * sin(age * 10.0 - away * 0.3));
+    push += (off / max(away, 1.0) + normalize(way) * 0.55) * blow;
+  }
+  return push;
 }

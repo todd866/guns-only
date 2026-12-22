@@ -64,6 +64,10 @@ fn ground_height(place: vec2f) -> f32 {
     let shiver = sin(frame.sun.w * (19.0 + 9.0 * kind) + blade * 2.0 + dot(place, vec2f(1.7, 2.3))) * 0.22;
     q = vec3f(q.x + push.x * tall * (1.1 + shiver), q.y * (1.0 - 0.72 * hard * (1.0 + shiver)), q.z + push.y * tall * (1.1 + shiver));
   }
+  if (vi % 3u == 2u && land.trees.w > 1.0) {
+    let push = clamp(washed(at) * 1.6, vec2f(-1.0), vec2f(1.0)) * tall;
+    q = vec3f(q.x + push.x, q.y * (1.0 - 0.55 * min(length(push) / tall, 1.0)), q.z + push.y);
+  }
   let ground = ground_height(place);
   let p = vec3f(at.x, ground - frame.eye.y, at.y) + q;
   let tip = select(0.0, 1.0, vi % 3u == 2u);

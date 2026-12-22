@@ -296,7 +296,7 @@ fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.
       up = normalize(vec3f(r.x, 1.0, r.y));
       let push = blown(in.p.xz);
       if (any(push != vec2f(0.0)) && wide < 0.8) {
-        let out = length(in.p.xz - land.wash.xy);
+        let out = length(in.p.xz - land.rotor.xy);
         up = normalize(up + vec3f(push.x, 0.0, push.y) * (sin(out * 2.6 - moving * 17.0 + r.x * 60.0) + 0.6 * sin(out * 4.9 - moving * 26.0)) * 0.16 * smoothstep(0.8, 0.2, wide));
       }
     }

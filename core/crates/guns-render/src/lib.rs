@@ -275,6 +275,8 @@ impl Renderer {
         (u.plume, u.plume_look) = self.jets.plume(scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         if self.sea.level.is_none() {
+            self.land.wash.clear();
+            self.land.wash.extend_from_slice(self.life.wash());
             self.land.blown = land::Blown::under(&scene.frame.player);
             self.land.prepare(&self.gpu, &mut encoder, &scene.camera, &scene.light, t.scene);
         }

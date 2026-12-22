@@ -15,6 +15,8 @@ struct V {
 }
 
 const LEAVES = 0u;
+// Keep in step with crowd.rs.
+const LEAFY = 95.0;
 const METAL = 6u;
 const GLASS = 7u;
 
@@ -58,6 +60,12 @@ const BAND = 0.15;
   let push = blown(p.xz) * select(0.0, saturate(corner.y * 0.12), u32(normal.w * 127.0 + 0.5) == LEAVES);
   p += vec3f(push.x, 0.0, push.y) * (0.45 + 0.35 * sin(frame.sun.w * 11.0 + corner.x * 3.0 + corner.y * 2.0 + corner.z * 4.0));
   let made_of = u32(normal.w * 127.0 + 0.5);
+  if (land.trees.w > 1.0 && away < 700.0 && code != 127u) {
+    // The top of a tree goes farthest, and its leaves shake.
+    let share = corner.y * size / max(tall, 0.5);
+    let push = washed(foot.xz) * share * share * min(tall, 14.0) * 0.16;
+    p += vec3f(push.x, 0.0, push.y) * (1.0 + 0.5 * sin(frame.sun.w * 31.0 + corner.x * 9.0 + corner.z * 7.0));
+  }
   var own = color.rgb * color.rgb;
   // Leaves store only how light each one is; the tree brings the colour.
   if (made_of == LEAVES) { own = own.r * 4.0 * tint.rgb * tint.rgb; }
@@ -131,9 +139,20 @@ fn hashed(v: vec3i) -> u32 {
   return h ^ (h >> 15u);
 }
 
+// How much of a pixel the leaves of one size cover, and which leaf it is. `size` is in leaves to a metre, and
+// `wide` the metres in a pixel.
+fn leaves(uv: vec2f, size: f32, wide: f32, room: f32) -> vec3f {
+  let low = leaf(uv * size, 1);
+  let high = leaf(uv.yx * size * 1.15 + 0.37, 2);
+  let nearest = select(low, high, high.x < low.x);
+  // One pixel's step across the leaf, so that its edge is smooth.
+  let edge = max(wide * size / 0.27, 0.001);
+  return vec3f(saturate((room - nearest.x) / edge + 0.5), nearest);
+}
+
 // Close to, the models' sprays of leaves are flat shards a metre long. Leaves are cut out of them here, so that
-// their outlines break up. They fill in with distance, before a leaf is as small as a pixel, and thin out right
-// in front of the eye, where they would only be in the way.
+// their outlines break up. With distance the leaves double in size, again and again, so that one is never as small
+// as a pixel; then they fill in. Right in front of the eye they thin out, where they would only be in the way.
 @fragment fn fs_near(in: V) -> Some {
   let away = length(in.p);
   let wide = max(length(dpdx(in.p)), length(dpdy(in.p)));
@@ -141,22 +160,21 @@ fn hashed(v: vec3i) -> u32 {
   let side = abs(normalize(in.n));
   var uv = place.xz;
   if (side.x > side.y && side.x >= side.z) { uv = place.zy; } else if (side.z > side.y) { uv = place.xy; }
-  let low = leaf(uv * 4.6, 1);
-  let high = leaf(uv.yx * 5.3 + 0.37, 2);
-  var color = seen(in);
-  if (in.made_of != LEAVES) { return Some(color, 15u); }
-  let nearest = select(low, high, high.x < low.x);
-  let filled = smoothstep(0.018, 0.055, wide) + smoothstep(40.0, 58.0, away);
+  let coarse = clamp(log2(wide / 0.016), 0.0, 2.0);
+  let filled = smoothstep(LEAFY * 0.75, LEAFY * 0.98, away);
   let room = mix(0.25, 1.0, smoothstep(3.0, 11.0, away)) + 3.0 * filled;
-  // As many of the pixel's four samples as the leaf covers, so that its edge is smooth.
-  let edge = max(wide * 5.0 / 0.27, 0.001);
-  let share = saturate((room - nearest.x) / edge + 0.5);
-  let mask = u32(share * 4.0 + 0.5);
+  let size = 4.6 * exp2(-floor(coarse));
+  let fine = leaves(uv, size, wide, room);
+  let next = leaves(uv, size * 0.5, wide, room);
+  let made = mix(fine, next, fract(coarse));
+  let color = seen(in);
+  if (in.made_of != LEAVES) { return Some(color, 15u); }
+  // As many of the pixel's four samples as the leaves cover.
+  let mask = u32(made.x * 4.0 + 0.5);
   if (mask == 0u) { discard; }
-  let shade = mix(0.72 + 0.56 * nearest.y, 1.0, saturate(filled));
-  // The rib and the curl of the leaf.
-  let curl = mix(1.12 - 0.30 * nearest.x, 1.0, saturate(filled));
-  return Some(vec4f(color.rgb * shade * curl, color.a), (1u << mask) - 1u);
+  // Each leaf has its own shade, and curls from the rib down to its edge.
+  let shade = (0.74 + 0.52 * made.z) * (1.12 - 0.30 * min(made.y, 1.0));
+  return Some(vec4f(color.rgb * mix(shade, 1.0, filled), color.a), (1u << mask) - 1u);
 }
 
 // Set for the simpler of the two models a changing tree is drawn with.

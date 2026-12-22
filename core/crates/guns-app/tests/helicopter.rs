@@ -60,8 +60,8 @@ impl Player {
             Device::Touch => {
                 self.tap([0.0, 0.0]);
                 assert_eq!(self.app.page(), Page::Paused);
-                // The fourth of ten lines in two columns, and then beside the menu.
-                (0..presses).for_each(|_| self.tap([-0.4, -0.25]));
+                // The fourth of twelve lines in two columns, and then beside the menu.
+                (0..presses).for_each(|_| self.tap([-0.4, -0.09]));
                 self.tap([-0.99, 0.99]);
             }
             _ => {

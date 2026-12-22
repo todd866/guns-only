@@ -507,8 +507,9 @@ fn title(o: &mut Overlay, s: &Shown) {
 fn pause(o: &mut Overlay, s: &Shown) {
     let centre = o.width * 0.5;
     let count = s.menu.choices().len();
-    // One line more than fits at the usual distance on a television.
-    let (top, row) = if count > 10 { (290.0, 62.0) } else { (320.0, 66.0) };
+    // Closer together when there are more than fit at the usual distance on a television.
+    let row = (760.0 / count as f32).min(66.0);
+    let top = if count > 10 { 250.0 } else { 320.0 };
     backdrop(o, centre, top - 70.0, 620.0, row * count as f32 + 90.0);
     for (i, choice) in s.menu.choices().iter().enumerate() {
         let words = words::choice(*choice, s);
@@ -589,6 +590,8 @@ pub mod words {
             Choice::Help => format!("RUNWAY HELP: {}", if settings.help { "ON" } else { "OFF" }),
             Choice::Handling => format!("HANDLING: {}", handling(settings.handling)),
             Choice::View => format!("VIEW: {}", if settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),
+            Choice::Sound if settings.gain() == 0.0 => "SOUND: OFF".into(),
+            Choice::Sound => format!("SOUND: {}%", settings.volume as u32 * 10),
             Choice::Controls => "CONTROLS".into(),
             Choice::Credits => "CREDITS".into(),
             Choice::End => "END FLIGHT".into(),
@@ -724,7 +727,7 @@ fn controls(o: &mut Overlay, rows: &[(&str, &str)], centre: f32, top: f32) {
 }
 
 /// The notices that the landscape's licences ask for, word for word. See assets/world/ATTRIBUTION.md.
-const CREDITS: [&str; 5] = [
+const CREDITS: [&str; 6] = [
     "Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 \
      provided under COPERNICUS by the European Union and ESA; all rights reserved",
     "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of \
@@ -734,6 +737,8 @@ const CREDITS: [&str; 5] = [
     "Modified for this game: reprojected, smoothed and simplified; settlements, roads and airfields replaced with invented land \
      cover; a fictional runway added. Not for navigation.",
     "WorldCover: Creative Commons Attribution 4.0, creativecommons.org/licenses/by/4.0",
+    "Sound: shaped from public-domain recordings by the United States military and the National Park Service, who do not \
+     endorse this game",
 ];
 
 fn credits(o: &mut Overlay, centre: f32) {
