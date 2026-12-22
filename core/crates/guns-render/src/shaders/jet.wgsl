@@ -126,7 +126,7 @@ fn flame_light(p: vec3f, n: vec3f, jet: u32) -> vec3f {
 // orange once the afterburner is lit.
 fn hot_metal(heat: f32) -> vec3f {
   let h = heat * heat;
-  return vec3f(7.5, 2.3, 0.5) * h * h + vec3f(0.35, 0.05, 0.01) * h;
+  return vec3f(5.0, 1.45, 0.28) * h * h + vec3f(0.30, 0.04, 0.01) * h;
 }
 
 @fragment fn fs_solid(in: Lit) -> @location(0) vec4f {

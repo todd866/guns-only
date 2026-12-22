@@ -137,12 +137,13 @@ impl Model {
                 }
                 // Mirroring turned every triangle inside out; swapping two corners turns it back.
                 let into = if is_glass(material) { &mut glass } else { &mut solid };
-                into.extend(list.chunks_exact(3).flat_map(|t| [start + t[0], start + t[2], start + t[1]]));
+                into.extend(list.as_chunks::<3>().0.iter().flat_map(|t| [start + t[0], start + t[2], start + t[1]]));
             }
             if solid.len() + glass.len() > first {
                 parts[i].middle = middle(&corners, i as u8);
             }
         }
+        hang_wheels(&mut parts);
         let split = solid.len() as u32;
         let mut indices = solid;
         indices.append(&mut glass);
@@ -181,6 +182,18 @@ pub fn compose(parts: &[Part], motion: impl Fn(usize) -> Affine) -> Vec<Affine> 
             place
         })
         .collect()
+}
+
+/// Wheels come as parts of their own, beside the leg that carries them. Hang each on its leg, so
+/// that it follows when the leg folds.
+fn hang_wheels(parts: &mut [Part]) {
+    for i in 0..parts.len() {
+        let leg = parts[i].name.strip_prefix("wheel_").map(|which| format!("gear_{which}"));
+        if let Some(leg) = leg.and_then(|name| parts.iter().position(|p| p.name == name)) {
+            parts[i].rest = parts[leg].rest.undone().of(&parts[i].rest);
+            parts[i].parent = Some(leg);
+        }
+    }
 }
 
 fn read_part(node: &Node) -> Part {

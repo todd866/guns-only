@@ -38,6 +38,11 @@ impl Affine {
     pub fn of(&self, inner: &Affine) -> Affine {
         Affine { x: self.direction(inner.x), y: self.direction(inner.y), z: self.direction(inner.z), origin: self.point(inner.origin) }
     }
+    /// Back again, for a placement that neither stretches nor squeezes.
+    pub fn undone(&self) -> Affine {
+        let back = |v: V3| V3 { x: self.x.dot(v), y: self.y.dot(v), z: self.z.dot(v) };
+        Affine { x: back(V3::RIGHT), y: back(V3::UP), z: back(V3::FORWARD), origin: -back(self.origin) }
+    }
     /// The same placement seen in a mirror that swaps left and right.
     pub fn mirrored(&self) -> Affine {
         let flip = |v: V3| V3 { x: -v.x, ..v };
@@ -76,6 +81,13 @@ mod tests {
         let inner = Affine { origin: v3(0.0, 0.0, 3.0), ..Affine::about(V3::UP, 0.7) };
         let p = v3(0.3, -0.2, 1.5);
         close(outer.of(&inner).point(p), outer.point(inner.point(p)));
+    }
+
+    #[test]
+    fn undoing_a_placement_brings_a_point_back() {
+        let a = Affine::new(Quat::from_heading_pitch_bank(0.4, 0.2, -0.9), v3(5.0, 1.0, 2.0));
+        let p = v3(0.3, -0.2, 1.5);
+        close(a.undone().point(a.point(p)), p);
     }
 
     #[test]

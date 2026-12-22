@@ -9,7 +9,7 @@ use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::{Camera, Light, Quality, Scene, Seat, head};
 use std::path::{Path, PathBuf};
 
-const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn"];
+const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn"];
 
 /// One picture to draw: everything `Scene` needs, owned.
 struct Shot {
@@ -60,6 +60,7 @@ pub fn run(args: &[String]) {
             let frames: Vec<Picture> = (0..6).map(|i| cockpit(&stage, 0.0, -24.0, i as f64 * 60.0).draw(&mut stage)).collect();
             Picture::grid(&frames, 3).save(out);
         }
+        "steady" => steady(&mut stage, out, size),
         "far" => far(&mut stage, out, size),
         "roll" => {
             let frames: Vec<Picture> = (0..12).map(|i| roll(i as f64 / 12.0).draw(&mut stage)).collect();
@@ -187,7 +188,7 @@ fn chase() -> Shot {
     player.power = 2.0;
     player.burner = 1.0;
     player.surfaces = Surfaces { leading_flap: 0.25, tail: [-0.25, -0.1], flaperon: [0.1, -0.1], nozzle: [0.35, 0.35], ..Default::default() };
-    let view = Quat::from_heading_pitch_bank(deg(20.0), deg(2.0), deg(12.0));
+    let view = Quat::from_heading_pitch_bank(deg(20.0), deg(-5.0), deg(12.0));
     let eye = player.pos + view.rotate(v3(0.0, 3.5, -16.0));
     Shot {
         frame: Frame { player, ..Default::default() },
@@ -202,10 +203,10 @@ fn chase() -> Shot {
 fn pass() -> Shot {
     let mut player = raptor(v3(0.0, 20.0, 0.0), Quat::from_heading_pitch_bank(deg(90.0), deg(17.0), deg(-4.0)));
     player.agl = 20.0;
-    player.surfaces = Surfaces { leading_flap: 0.8, tail: [-0.45, -0.45], flaperon: [0.6, 0.6], ..Default::default() };
+    player.surfaces = Surfaces { leading_flap: 0.8, tail: [-0.45, -0.45], flaperon: [0.6, 0.6], gear: 1.0, ..Default::default() };
     Shot {
         frame: Frame { player, ..Default::default() },
-        camera: looking(v3(13.0, 9.0, -27.0), v3(-0.5, 15.5, 0.0), 50.0),
+        camera: looking(v3(12.0, 15.0, -30.0), v3(1.0, 13.0, 0.0), 58.0),
         seat: Seat::Outside,
         sun: V3::from_heading(deg(215.0), deg(24.0)),
         time: 1.0,
@@ -232,15 +233,15 @@ fn formation() -> Shot {
     let att = Quat::from_heading_pitch_bank(deg(20.0), deg(4.0), deg(8.0));
     let lead = v3(0.0, 2500.0, 0.0);
     let line = [
-        (JetKind::Su27, Livery::Regular, v3(-21.0, 2.0, -6.0)),
-        (JetKind::Su27, Livery::Veteran, v3(-41.0, 5.0, -14.0)),
-        (JetKind::Su35, Livery::Duellist, v3(21.0, -2.0, -6.0)),
-        (JetKind::Su35, Livery::Ace, v3(41.0, -4.0, -14.0)),
+        (JetKind::Su27, Livery::Regular, v3(-17.0, 2.0, -9.0)),
+        (JetKind::Su27, Livery::Veteran, v3(-33.0, 5.0, -20.0)),
+        (JetKind::Su35, Livery::Duellist, v3(17.0, -2.0, -9.0)),
+        (JetKind::Su35, Livery::Ace, v3(33.0, -4.0, -20.0)),
     ];
     let others = line.iter().enumerate().map(|(i, (kind, livery, at))| jet(i as u32 + 2, *kind, *livery, lead + att.rotate(*at), att)).collect();
     Shot {
         frame: Frame { player: raptor(lead, att), others, ..Default::default() },
-        camera: looking(lead + att.rotate(v3(-14.0, 15.0, 42.0)), lead + att.rotate(v3(1.0, -1.5, -8.0)), 52.0),
+        camera: looking(lead + att.rotate(v3(-9.0, 9.0, 29.0)), lead + att.rotate(v3(1.0, -1.0, -10.0)), 50.0),
         seat: Seat::Outside,
         sun: V3::from_heading(deg(-62.0), deg(15.0)),
         time: 4.0,
@@ -279,6 +280,55 @@ fn far(stage: &mut Stage, out: &str, size: (u32, u32)) {
         })
         .collect();
     Picture::grid(&close, 4).save(out);
+}
+
+/// Whether a far jet holds still to the eye. Prints how much light it takes from the sky, and how
+/// dark its darkest pixel is, as it creeps across one pixel in eighths, nose-on where the wings are
+/// thinnest. Then how much the picture changes where one way of drawing takes over from another.
+fn steady(stage: &mut Stage, out: &str, size: (u32, u32)) {
+    let look = |stage: &mut Stage, distance: f64, creep: f64| {
+        let eye = v3(0.0, 2000.0, 0.0);
+        let pixel = 2.0 * (deg(30.0)).tan() / size.1 as f64;
+        let to = V3::from_heading(0.0, deg(6.0));
+        let att = Quat::look(-to, V3::UP) * Quat::from_heading_pitch_bank(deg(6.0), 0.0, deg(20.0));
+        let other = jet(2, JetKind::Su27, Livery::Veteran, eye + to * distance + V3::RIGHT * (creep * pixel * distance), att);
+        let shot = Shot {
+            frame: Frame { player: raptor(eye, Quat::IDENTITY), others: vec![other], ..Default::default() },
+            camera: looking(eye, eye + to, 60.0),
+            seat: Seat::Cockpit,
+            sun: V3::from_heading(deg(200.0), deg(35.0)),
+            time: 0.0,
+        };
+        shot.draw(stage).close_up((size.0 as f64 * 0.5, size.1 as f64 * 0.5), (100, 100), 1)
+    };
+    let dark = |p: &Picture| {
+        let brightness = |t: &[u8]| (t[0] as f64 + t[1] as f64 + t[2] as f64) / 3.0;
+        let sky = brightness(&p.rgba[..4]);
+        let below = p.rgba.as_chunks::<4>().0.iter().map(|t| (sky - brightness(t)).max(0.0) - 2.0).filter(|d| *d > 0.0);
+        below.fold((0.0, 0.0f64), |(sum, most), d| (sum + d, most.max(d)))
+    };
+    let mut close = Vec::new();
+    for distance in [1500.0, 3000.0, 6000.0] {
+        println!("{distance:.0} m: total and deepest darkening at each eighth of a pixel");
+        for i in 0..8 {
+            let p = look(stage, distance, i as f64 / 8.0);
+            let (sum, most) = dark(&p);
+            println!("  {i}/8  {sum:7.0} {most:5.0}");
+            if i % 2 == 0 {
+                close.push(p.close_up((50.0, 50.0), (24, 24), 16));
+            }
+        }
+    }
+    Picture::grid(&close, 4).save(out);
+    // Same jet a hair nearer and further than each change-over, found from its width in pixels.
+    let per_metre = size.1 as f64 / (2.0 * (deg(30.0)).tan());
+    for width in [300.0, 60.0, 36.0] {
+        let there = |w: f64| 2.0 * 11.6 * per_metre / w;
+        let (a, b) = (look(stage, there(width * 1.02), 0.0), look(stage, there(width * 0.98), 0.0));
+        let (c, d) = (look(stage, there(width * 1.10), 0.0), look(stage, there(width * 1.06), 0.0));
+        let differ = |a: &Picture, b: &Picture| a.rgba.iter().zip(&b.rgba).map(|(x, y)| x.abs_diff(*y) as f64).sum::<f64>() / dark(a).0.max(1.0);
+        println!("{width:3.0} pixels wide: change across the change-over {:.3}, for the same step beside it {:.3}", differ(&a, &b), differ(&c, &d));
+    }
 }
 
 /// One twelfth of a turn each, seen from the chase position with the camera level.

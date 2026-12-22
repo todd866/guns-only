@@ -12,10 +12,10 @@ pub struct LampUniforms {
 }
 
 /// Radius of the glow, metres.
-const GLOW: f32 = 0.35;
+const GLOW: f32 = 0.26;
 /// Real lamps are lost in daylight. These are bright enough to notice.
 const LAMPS: [(&str, [f32; 3]); 3] =
-    [("loc_light_red", [5.0, 0.35, 0.2]), ("loc_light_green", [0.3, 3.6, 1.3]), ("loc_light_white", [2.6, 2.6, 2.4])];
+    [("loc_light_red", [5.0, 0.35, 0.2]), ("loc_light_green", [0.3, 3.6, 1.3]), ("loc_light_white", [1.6, 1.6, 1.5])];
 
 /// `world` is relative to the eye.
 pub fn lamps(jet: &JetFrame, craft: &Aircraft, world: &Affine, time: f64) -> [LampUniforms; 3] {

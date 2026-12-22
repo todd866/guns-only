@@ -11,8 +11,8 @@ pub(super) fn looks(corners: &mut Vec<Corner>, indices: &mut [u32]) -> Vec<Look>
     // For each corner, the direction of increasing u, summed separately for the two senses.
     let mut along = vec![[V3::ZERO; 2]; before];
     let mut sense = Vec::with_capacity(indices.len() / 3);
-    for t in indices.chunks_exact(3) {
-        let [a, b, c] = [t[0], t[1], t[2]].map(|i| corners[i as usize]);
+    for t in indices.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(|i| corners[i as usize]);
         let (e1, e2) = (b.pos - a.pos, c.pos - a.pos);
         let [du1, dv1] = [b.uv[0] - a.uv[0], b.uv[1] - a.uv[1]].map(f64::from);
         let [du2, dv2] = [c.uv[0] - a.uv[0], c.uv[1] - a.uv[1]].map(f64::from);
@@ -27,7 +27,7 @@ pub(super) fn looks(corners: &mut Vec<Corner>, indices: &mut [u32]) -> Vec<Look>
         }
     }
     let mut twin = vec![u32::MAX; before];
-    for (t, &turned) in indices.chunks_exact_mut(3).zip(&sense) {
+    for (t, &turned) in indices.as_chunks_mut::<3>().0.iter_mut().zip(&sense) {
         for i in t {
             let k = *i as usize;
             let both = along[k][0].length_sq() > 0.0 && along[k][1].length_sq() > 0.0;

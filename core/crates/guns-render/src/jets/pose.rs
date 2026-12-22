@@ -36,7 +36,11 @@ enum Role {
     Nozzle(usize),
     Brake,
     GunDoor,
+    /// A leg modelled down, and one modelled folded away. Wheels go with their legs.
     Gear,
+    FoldedGear,
+    /// Closed as modelled.
+    GearDoor,
 }
 
 impl Role {
@@ -58,16 +62,18 @@ impl Role {
             "nozzle" | "nozzle_up" | "nozzle_lo" => Role::Nozzle(side),
             "airbrake" => Role::Brake,
             "gun_door" => Role::GunDoor,
+            _ if name.starts_with("door_") || name.starts_with("gear_door") => Role::GearDoor,
             _ if name.starts_with("gear_") => Role::Gear,
             _ => Role::Fixed,
         }
     }
 
-    fn shown(self, show: &Show) -> bool {
+    fn shown(self, show: &Show, s: &Surfaces) -> bool {
         match self {
             Role::Canopy => show.canopy,
             Role::Crew => show.crew,
             Role::Tub => show.tub,
+            Role::Gear | Role::FoldedGear => s.gear > 0.0,
             _ => true,
         }
     }
@@ -84,7 +90,9 @@ impl Role {
             Role::Nozzle(k) => s.nozzle[k],
             Role::Brake => s.brake,
             Role::GunDoor => s.gun_door,
-            // The gear is modelled down, so its travel is the way up.
+            // The doors are open before a leg moves far.
+            Role::GearDoor => s.gear * 4.0,
+            Role::FoldedGear => s.gear,
             Role::Gear => 1.0 - s.gear,
         };
         v.clamp(-1.0, 1.0) as f64
@@ -114,7 +122,12 @@ struct Drive {
 
 impl Drive {
     fn new(part: &Part, place: &Affine) -> Drive {
-        let role = Role::of(&part.name);
+        let mut role = Role::of(&part.name);
+        // A leg that hangs from its hinge was modelled down.
+        let hang = place.direction(part.middle);
+        if role == Role::Gear && -hang.y < 0.6 * hang.length() {
+            role = Role::FoldedGear;
+        }
         let Some(hinge) = part.hinge else { return Drive { role, positive: 0.0, negative: 0.0 } };
         let (positive, negative) = match role.sense() {
             // The model says how far a part turns about its axis, but not which way that takes it.
@@ -145,7 +158,7 @@ impl Rig {
     /// Every part in body axes.
     pub fn pose(&self, model: &Model, surfaces: &Surfaces, show: &Show) -> Vec<Affine> {
         compose(&model.parts, |i| match (&self.drives[i], model.parts[i].hinge) {
-            (d, _) if !d.role.shown(show) => Affine::HIDDEN,
+            (d, _) if !d.role.shown(show, surfaces) => Affine::HIDDEN,
             (d, Some(hinge)) => Affine::about(hinge.axis, d.angle(surfaces)),
             _ => Affine::IDENTITY,
         })
@@ -206,5 +219,10 @@ mod tests {
         let d = Drive::new(&p, &p.rest);
         assert_eq!(d.angle(&Surfaces { gear: 1.0, ..Default::default() }), 0.0);
         assert_eq!(d.angle(&Surfaces { gear: 0.0, ..Default::default() }), 1.5);
+        // The same for a leg that was modelled folded sideways.
+        let p = part("gear_main_l", V3::FORWARD, v3(-1.0, 0.0, 0.0), 0.0, 1.5);
+        let d = Drive::new(&p, &p.rest);
+        assert_eq!(d.angle(&Surfaces { gear: 1.0, ..Default::default() }), 1.5);
+        assert_eq!(d.angle(&Surfaces { gear: 0.0, ..Default::default() }), 0.0);
     }
 }
