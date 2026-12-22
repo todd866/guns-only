@@ -7,6 +7,7 @@
 mod app;
 mod assets;
 mod camera;
+pub mod career;
 mod clock;
 mod demo;
 pub mod flight;
@@ -16,6 +17,7 @@ pub mod help;
 mod hud;
 mod land;
 mod menu;
+pub mod mission;
 mod pace;
 mod safety;
 mod screen;

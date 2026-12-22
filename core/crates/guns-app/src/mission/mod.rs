@@ -1,0 +1,15 @@
+//! Missions: a start in the air, something somebody wants, what people say about it, and a plain record
+//! of what happened, for whatever comes next to use.
+//!
+//! [`list`] is the missions as data, words.txt is all the words, and [`Run`] is one going on.
+
+pub mod camera_work;
+pub mod judge;
+pub mod list;
+mod run;
+mod speech;
+pub mod words;
+
+pub use list::{Ask, Mission, Start, Task};
+pub use run::{Cue, Photo, Record, Run, Stage};
+pub use speech::Speech;

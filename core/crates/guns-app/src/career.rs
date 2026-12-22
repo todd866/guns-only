@@ -1,0 +1,348 @@
+//! What a player has done and what people think of them, kept from one visit to the next beside the
+//! settings, in the same few lines of text. A line that makes no sense is skipped, so a damaged record
+//! costs only what was damaged.
+
+use crate::mission::camera_work::Snap;
+use crate::mission::words::Words;
+use guns_core::frame::Surfaces;
+use guns_core::{JetFrame, JetId, Quat, V3, v3};
+
+/// People whose opinion counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Person {
+    Boss,
+    Chief,
+    Tower,
+    Halo,
+    Dot,
+}
+const PEOPLE: [(&str, Person); 5] =
+    [("boss", Person::Boss), ("chief", Person::Chief), ("tower", Person::Tower), ("halo", Person::Halo), ("dot", Person::Dot)];
+/// Nobody thinks better or worse of anybody than this.
+const REGARD: i32 = 5;
+
+/// Until the squadron thinks of something.
+pub const UNNAMED: &str = "PENDING";
+/// Longer than this does not fit under a canopy.
+const LONGEST_NAME: usize = 12;
+
+/// A photograph in the album: everything it takes to print it again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+    pub mission: String,
+    pub score: f64,
+    /// Which of the words the photographer wrote under it: see [`Words::find`].
+    pub mark: u32,
+    pub snap: Snap,
+}
+
+/// Photographs an album holds. The best stay.
+pub const ALBUM: usize = 12;
+const MOST_LINES: usize = 64;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Best {
+    mission: String,
+    /// 0 with a controller or keys, 1 with the remote.
+    hands: usize,
+    score: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Career {
+    pub callsign: String,
+    regard: [i32; PEOPLE.len()],
+    bests: Vec<Best>,
+    /// Things done wrong, and how often. A name comes from one of these.
+    mistakes: Vec<(String, u32)>,
+    pub album: Vec<Kept>,
+    pub words: Words,
+}
+
+impl Default for Career {
+    fn default() -> Career {
+        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default() }
+    }
+}
+
+fn is_plain(word: &str) -> bool {
+    !word.is_empty() && word.len() <= 24 && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+impl Career {
+    pub fn read(bytes: &[u8]) -> Career {
+        let mut out = Career::default();
+        for line in String::from_utf8_lossy(bytes).lines() {
+            let _ = out.read_line(line);
+        }
+        out.sort_album();
+        out
+    }
+
+    fn read_line(&mut self, line: &str) -> Option<()> {
+        let mut words = line.split_ascii_whitespace();
+        match words.next()? {
+            "callsign" => {
+                let name = words.next()?;
+                if is_plain(name) && name.len() <= LONGEST_NAME {
+                    self.callsign = name.to_ascii_uppercase();
+                }
+            }
+            "regard" => {
+                let who = words.next()?;
+                let i = PEOPLE.iter().position(|(w, _)| *w == who)?;
+                self.regard[i] = words.next()?.parse::<i32>().ok()?.clamp(-REGARD, REGARD);
+            }
+            "best" => {
+                let (mission, hands) = (words.next()?, words.next()?.parse::<usize>().ok()?);
+                let score = words.next()?.parse::<f64>().ok().filter(|s| (0.0..=100.0).contains(s))?;
+                if is_plain(mission) && hands < 2 && self.bests.len() < MOST_LINES {
+                    self.better(mission, hands, score);
+                }
+            }
+            "mistake" => {
+                let (what, times) = (words.next()?, words.next()?.parse().ok()?);
+                if is_plain(what) && self.mistakes.len() < MOST_LINES && !self.mistakes.iter().any(|(w, _)| w == what) {
+                    self.mistakes.push((what.into(), times));
+                }
+            }
+            "said" => words.filter_map(|w| u32::from_str_radix(w, 36).ok()).for_each(|m| self.words.remember(m)),
+            "photo" => {
+                let mission = words.next()?;
+                let score = words.next()?.parse::<f64>().ok().filter(|s| (0.0..=100.0).contains(s))?;
+                let mark = u32::from_str_radix(words.next()?, 36).ok()?;
+                let snap = unpack(words.next()?)?;
+                if is_plain(mission) && self.album.len() < ALBUM {
+                    self.album.push(Kept { mission: mission.into(), score, mark, snap });
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+
+    pub fn write(&self) -> String {
+        let mut out = format!("callsign {}\n", self.callsign);
+        for ((who, _), regard) in PEOPLE.iter().zip(self.regard).filter(|(_, r)| *r != 0) {
+            out += &format!("regard {who} {regard}\n");
+        }
+        for b in &self.bests {
+            out += &format!("best {} {} {:.1}\n", b.mission, b.hands, b.score);
+        }
+        for (what, times) in &self.mistakes {
+            out += &format!("mistake {what} {times}\n");
+        }
+        let said: Vec<String> = self.words.said().iter().map(|m| base36(*m)).collect();
+        if !said.is_empty() {
+            out += &format!("said {}\n", said.join(" "));
+        }
+        for k in &self.album {
+            out += &format!("photo {} {:.1} {} {}\n", k.mission, k.score, base36(k.mark), pack(&k.snap));
+        }
+        out
+    }
+
+    pub fn is_named(&self) -> bool {
+        self.callsign != UNNAMED
+    }
+
+    pub fn regard(&self, who: Person) -> i32 {
+        PEOPLE.iter().position(|(_, p)| *p == who).map_or(0, |i| self.regard[i])
+    }
+    pub fn think(&mut self, who: Person, by: i32) {
+        if let Some(i) = PEOPLE.iter().position(|(_, p)| *p == who) {
+            self.regard[i] = (self.regard[i] + by).clamp(-REGARD, REGARD);
+        }
+    }
+
+    pub fn best(&self, mission: &str, hands: usize) -> Option<f64> {
+        self.bests.iter().find(|b| b.mission == mission && b.hands == hands).map(|b| b.score)
+    }
+    /// Note a score. True when it beats one that was there before.
+    pub fn better(&mut self, mission: &str, hands: usize, score: f64) -> bool {
+        match self.bests.iter_mut().find(|b| b.mission == mission && b.hands == hands) {
+            Some(b) if score > b.score => {
+                b.score = score;
+                true
+            }
+            Some(_) => false,
+            None => {
+                self.bests.push(Best { mission: mission.into(), hands, score });
+                false
+            }
+        }
+    }
+
+    pub fn mistake(&mut self, what: &str) {
+        if let Some((_, times)) = self.mistakes.iter_mut().find(|(w, _)| w == what) {
+            *times = times.saturating_add(1);
+        } else if self.mistakes.len() < MOST_LINES {
+            self.mistakes.push((what.into(), 1));
+        }
+    }
+    pub fn mistakes(&self) -> &[(String, u32)] {
+        &self.mistakes
+    }
+
+    /// Put a photograph in the album if it is among the best.
+    pub fn keep(&mut self, photo: Kept) {
+        if !self.album.iter().any(|k| k.snap == photo.snap) {
+            self.album.push(photo);
+            self.sort_album();
+        }
+    }
+    fn sort_album(&mut self) {
+        self.album.sort_by(|a, b| b.score.total_cmp(&a.score));
+        self.album.truncate(ALBUM);
+    }
+}
+
+fn base36(mut n: u32) -> String {
+    let mut out = Vec::new();
+    loop {
+        out.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(n % 36) as usize]);
+        n /= 36;
+        if n == 0 {
+            out.reverse();
+            return out.into_iter().map(char::from).collect();
+        }
+    }
+}
+
+/// Numbers in a packed photograph.
+const NUMBERS: usize = 43;
+
+fn numbers(s: &Snap) -> [f64; NUMBERS] {
+    let (j, p) = (&s.jet, &s.jet.surfaces);
+    let f = f64::from;
+    [
+        j.pos.x, j.pos.y, j.pos.z, j.vel.x, j.vel.y, j.vel.z, j.att.w, j.att.x, j.att.y, j.att.z, j.rates.x, j.rates.y, j.rates.z,
+        j.g, j.alpha, j.power, f(j.burner), f(j.vapour), f(j.vortex), j.agl,
+        f(p.leading_flap), f(p.flaperon[0]), f(p.flaperon[1]), f(p.aileron[0]), f(p.aileron[1]), f(p.tail[0]), f(p.tail[1]),
+        f(p.rudder[0]), f(p.rudder[1]), f(p.nozzle[0]), f(p.gear), f(p.head[0]), f(p.head[1]), f(p.brake),
+        s.aim.x, s.aim.y, s.aim.z, s.spin.x, s.spin.y, s.spin.z, s.fov, s.time, j.tas,
+    ]
+}
+
+/// Letters and digits that need no care anywhere.
+const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+fn pack(s: &Snap) -> String {
+    let bytes: Vec<u8> = numbers(s).iter().flat_map(|n| (*n as f32).to_le_bytes()).collect();
+    let mut out = String::with_capacity(bytes.len() * 4 / 3 + 4);
+    for three in bytes.chunks(3) {
+        let n = three.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        (0..=three.len()).for_each(|i| out.push(char::from(LETTERS[(n >> (18 - 6 * i)) as usize & 63])));
+    }
+    out
+}
+
+fn unpack(text: &str) -> Option<Snap> {
+    let mut bytes = Vec::with_capacity(NUMBERS * 4);
+    for four in text.as_bytes().chunks(4) {
+        let mut n = 0u32;
+        for (i, c) in four.iter().enumerate() {
+            n |= (LETTERS.iter().position(|l| l == c)? as u32) << (18 - 6 * i);
+        }
+        (0..four.len().saturating_sub(1)).for_each(|i| bytes.push((n >> (16 - 8 * i)) as u8));
+    }
+    if bytes.len() != NUMBERS * 4 {
+        return None;
+    }
+    let n: Vec<f64> = bytes.as_chunks::<4>().0.iter().map(|b| f64::from(f32::from_le_bytes(*b))).collect();
+    let at = |i: usize| v3(n[i], n[i + 1], n[i + 2]);
+    let f = |i: usize| (n[i] as f32).clamp(-2.0, 2.0);
+    let whole = n.iter().all(|v| v.is_finite() && v.abs() < 1e6);
+    let (aim, fov) = (at(34), n[40]);
+    if !whole || (aim.length() - 1.0).abs() > 0.01 || !(0.01..0.6).contains(&fov) {
+        return None;
+    }
+    let jet = JetFrame {
+        id: JetId(1),
+        pos: at(0),
+        vel: at(3),
+        att: Quat::new(n[6], n[7], n[8], n[9]).normalized(),
+        rates: at(10),
+        g: n[13],
+        alpha: n[14],
+        power: n[15],
+        throttle: n[15],
+        burner: f(16),
+        vapour: f(17),
+        vortex: f(18),
+        agl: n[19],
+        tas: n[42],
+        surfaces: Surfaces {
+            leading_flap: f(20),
+            flaperon: [f(21), f(22)],
+            aileron: [f(23), f(24)],
+            tail: [f(25), f(26)],
+            rudder: [f(27), f(28)],
+            nozzle: [f(29); 2],
+            gear: f(30),
+            head: [f(31), f(32)],
+            brake: f(33),
+            gun_door: 0.0,
+        },
+        ..Default::default()
+    };
+    let spin: V3 = at(37);
+    Some(Snap { jet, time: n[41], aim: aim.unit(), spin: spin.clamp_length(5.0), fov, taken: true })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn photo(score: f64) -> Kept {
+        let jet = JetFrame { pos: v3(-39_000.123, 712.5, -22_000.7 + score), vel: v3(80.0, 3.0, -200.0), att: Quat::from_heading_pitch_bank(2.5, 0.1, 1.2), burner: 1.0, ..Default::default() };
+        Kept { mission: "topside".into(), score, mark: 77, snap: Snap { jet, time: 31.25, aim: v3(0.6, -0.05, 0.8).unit(), spin: v3(0.0, 0.5, 0.0), fov: 0.05, taken: true } }
+    }
+
+    #[test]
+    fn what_is_written_is_read_back() {
+        let mut c = Career { callsign: "MARGE".into(), ..Default::default() };
+        c.better("topside", 1, 71.3);
+        c.think(Person::Chief, -2);
+        c.think(Person::Dot, 99);
+        c.mistake("crashed");
+        c.mistake("crashed");
+        c.words.say("crash", &[]);
+        c.keep(photo(80.0));
+        let back = Career::read(c.write().as_bytes());
+        assert_eq!(back.write(), c.write());
+        assert_eq!((back.callsign.as_str(), back.best("topside", 1), back.best("topside", 0)), ("MARGE", Some(71.3), None));
+        assert_eq!((back.regard(Person::Chief), back.regard(Person::Dot)), (-2, REGARD));
+        assert_eq!(back.mistakes(), [("crashed".to_string(), 2)]);
+        let (a, b) = (&back.album[0].snap, &c.album[0].snap);
+        assert!((a.jet.pos - b.jet.pos).length() < 0.01 && a.jet.att.dot(b.jet.att).abs() > 0.99999 && (a.fov - b.fov).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_damaged_record_costs_only_what_is_damaged() {
+        let mut c = Career::default();
+        c.better("topside", 0, 55.0);
+        c.keep(photo(80.0));
+        let good = c.write();
+        // Every way of cutting it short, and every byte turned into another.
+        for at in 0..good.len() {
+            Career::read(&good.as_bytes()[..at]);
+            let mut bytes = good.clone().into_bytes();
+            bytes[at] ^= 0x15;
+            Career::read(&bytes);
+        }
+        let hurt = format!("best topside 0 900\nbest topside nan\ncallsign \nphoto topside 50 1 AAAA\nregard boss 9999999999\nregard boss 40\n{good}");
+        let back = Career::read(hurt.as_bytes());
+        assert_eq!((back.best("topside", 0), back.album.len(), back.callsign.as_str()), (Some(55.0), 1, UNNAMED));
+        assert_eq!(back.regard(Person::Boss), REGARD);
+    }
+
+    #[test]
+    fn the_album_keeps_the_best_and_stays_small() {
+        let mut c = Career::default();
+        (0..40).for_each(|i| c.keep(photo(f64::from(i * 7 % 40) + 50.0)));
+        assert_eq!(c.album.len(), ALBUM);
+        assert!(c.album.iter().all(|k| k.score >= 78.0));
+        assert!(c.write().len() < 6_000, "{}", c.write().len());
+    }
+}
