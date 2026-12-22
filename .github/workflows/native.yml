@@ -58,6 +58,7 @@ jobs:
           sw_vers
           xcodebuild -version
           rustc --version
+          command -v cargo
           xcodebuild -project "$PROJECT" -list
           system_profiler SPDisplaysDataType
       - name: Restore Rust build
