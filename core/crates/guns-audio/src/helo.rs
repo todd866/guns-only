@@ -247,7 +247,7 @@ impl Helo {
 /// Many jets going the same way at once, a long way up or off: felt through whatever one is sitting on well before
 /// it is heard, then a roar with no front or back to it, that goes on after they have gone.
 pub struct Many {
-    low: [Filter; 2],
+    low: [Filter; 3],
     low_gain: Gain,
     jets: [Bed; 5],
     sway: [crate::dsp::Drift; 5],
@@ -277,13 +277,16 @@ impl Many {
         let heard = soft((near - 0.30) / 0.70);
         self.low[0].tune(38.0, 0.8, rate);
         self.low[1].tune(82.0, 1.0, rate);
+        // A floor carries little above this.
+        self.low[2].tune(130.0, 0.7, rate);
         self.loose.tune(700.0, 2.0, rate);
         let roll = 1.0 + 0.12 * self.sway[0].next();
         let low = self.low_gain.to(0.95 * felt * roll);
         let loose = self.loose_gain.to(0.030 * soft((near - 0.45) / 0.4) * roll);
         let through: Chunk = std::array::from_fn(|i| {
             let pink = hiss.pink[2][i];
-            (self.low[0].low(pink) + 0.55 * self.low[1].band(pink)) * low.at(i) + self.loose.band(hiss.white[2][i]) * loose.at(i)
+            let floor = self.low[0].low(pink) + 0.55 * self.low[1].band(pink);
+            self.low[2].low(floor) * low.at(i) + self.loose.band(hiss.white[2][i]) * loose.at(i)
         });
         // Each a different way off, at its own pitch, and never in step.
         for (k, jet) in self.jets.iter_mut().enumerate() {

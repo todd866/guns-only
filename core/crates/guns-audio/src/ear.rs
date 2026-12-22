@@ -235,7 +235,7 @@ impl Body {
         let drawn_gain = self.drawn_gain.to((0.17 * mask + 0.10 * stopped * (1.0 - mask)) * (1.0 + 0.8 * strain));
         let made = if real { 0.0 } else { 1.0 };
         let air = self.air.to(made * inward * near * (0.030 * mask + 0.016 * stopped) * (1.0 + strain));
-        let rush = self.rush.to((outward * near * (0.065 * mask + 0.050 * stopped)) * (1.0 + strain));
+        let rush = self.rush.to((0.45 * outward * near * (0.065 * mask + 0.050 * stopped)) * (1.0 + strain));
 
         // A heart is only heard in a stopped ear: two soft knocks, felt as much as heard.
         self.heart = (self.heart + rate.chunk * (1.15 + 0.75 * effort.max(strain))).fract();

@@ -27,7 +27,7 @@ HERE = Path(__file__).parent
 SERVICES = {"F": "US Air Force", "A": "US Army", "Z": "US National Guard", "M": "US Marine Corps", "N": "US Navy"}
 # Sounds from the Park Service's own gallery, which says of all of them: "The files are in the public domain".
 GALLERY = "https://www.nps.gov/subjects/sound/gallery.htm"
-AGENT = {"User-Agent": "Mozilla/5.0 (guns-only sound cutter)"}
+AGENT = {"User-Agent": "Mozilla/5.0"}
 
 # name: source, stretches in seconds, what it is, and how to treat it:
 #   "beat"   move time a little so that every blade passes on the beat, BEAT to the second, the first at 0
