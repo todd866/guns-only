@@ -94,7 +94,8 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   await hurry(3);
   await until("a photograph", s => s.stage === PRINT && s.where === PICTURE);
   await hurry(0);
-  await page.waitForTimeout(2000);
+  // For half a second of its time the game takes no press, which may have been meant for the jet.
+  for (let i = 0; i < 6; i++) await nextPicture();
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 900_000 }), hands.button(2)]);
   const name = download.suggestedFilename(), kept = join(out, `journey-${kind}-photograph.png`);
   assert.match(name, /^guns-only-[\d-]+T[\d-]+\.png$/);
