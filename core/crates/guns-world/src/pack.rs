@@ -2,7 +2,7 @@
 
 use std::io::Read;
 
-use crate::{HEIGHT_STEP, work};
+use crate::{Map, work};
 
 /// What a tile holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,11 @@ pub mod cover {
     pub const BARE: u8 = 4;
     pub const WATER: u8 = 5;
     pub const WETLAND: u8 = 6;
+    /// From here on, only on northern maps.
+    pub const ICE: u8 = 7;
+    /// Bare at low tide.
+    pub const MUD: u8 = 8;
+    pub const TOWN: u8 = 9;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +74,7 @@ struct Tile {
 pub struct Pack<'a> {
     bytes: &'a [u8],
     tiles: Vec<Tile>,
+    map: &'static Map,
 }
 
 const HEADER: usize = 32;
@@ -76,12 +82,23 @@ const ENTRY: usize = 40;
 
 impl<'a> Pack<'a> {
     pub fn open(bytes: &'a [u8]) -> Result<Pack<'a>, PackError> {
-        if bytes.len() < HEADER || &bytes[..8] != b"GOWORLD1" || word(bytes, 8) != 1 {
+        if bytes.len() < HEADER || &bytes[..8] != b"GOWORLD1" {
             return Err(PackError::Foreign);
         }
+        // Version 1 had one map. Version 2 names its own in the high half.
+        let map = match (word(bytes, 8) & 0xffff, word(bytes, 8) >> 16) {
+            (1, 0) => Map::numbered(1),
+            (2, number) => Map::numbered(number),
+            _ => None,
+        }
+        .ok_or(PackError::Foreign)?;
         let directory = bytes.get(HEADER..HEADER + ENTRY * word(bytes, 12) as usize).ok_or(PackError::CutShort)?;
         let tiles = directory.as_chunks::<ENTRY>().0.iter().map(|e| tile(e, bytes.len())).collect::<Result<_, _>>()?;
-        Ok(Pack { bytes, tiles })
+        Ok(Pack { bytes, tiles, map })
+    }
+
+    pub fn map(&self) -> &'static Map {
+        self.map
     }
 
     /// One layer at one level as a square grid of `side`, south row first.
@@ -89,9 +106,9 @@ impl<'a> Pack<'a> {
         self.grid(layer, level, side, |tile, raw| (raw.len() == tile.side * tile.side).then_some(raw))
     }
 
-    /// Heights in steps of `HEIGHT_STEP`.
+    /// Heights in the map's own steps.
     pub fn heights(&self, layer: Layer, level: u8, side: usize) -> Result<Vec<u16>, PackError> {
-        self.grid(layer, level, side, heights)
+        self.grid(layer, level, side, |tile, raw| heights(tile, raw, self.map.height_step))
     }
 
     fn grid<T: Copy + Default + Send>(
@@ -157,7 +174,7 @@ fn unpack(mut body: &[u8]) -> Option<Vec<u8>> {
 
 /// Each height is stored as its difference from what the west, south and south-west neighbours
 /// suggest, low bytes first and then high bytes.
-fn heights(tile: &Tile, raw: Vec<u8>) -> Option<Vec<u16>> {
+fn heights(tile: &Tile, raw: Vec<u8>, height_step: f64) -> Option<Vec<u16>> {
     let (n, count) = (tile.side, tile.side * tile.side);
     if raw.len() != 2 * count || !tile.heights {
         return None;
@@ -175,7 +192,7 @@ fn heights(tile: &Tile, raw: Vec<u8>) -> Option<Vec<u16>> {
             };
     }
     let whole = |q: i32| {
-        let h = (tile.base as f64 + q as f64 * tile.step as f64) / HEIGHT_STEP;
+        let h = (tile.base as f64 + q as f64 * tile.step as f64) / height_step;
         (0.0..=65535.0).contains(&h).then_some((h + 0.5) as u16)
     };
     steps.into_iter().map(whole).collect()
