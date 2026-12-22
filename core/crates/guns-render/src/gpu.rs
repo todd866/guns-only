@@ -24,8 +24,9 @@ pub struct Quality {
 }
 
 impl Quality {
-    pub const TV: Quality = Quality { samples: 4, scale: 0.6, detail: 0, upscaler: false };
-    pub const MAC: Quality = Quality { samples: 4, scale: 1.0, detail: 1, upscaler: false };
+    /// Half of 4K is 1920 by 1080. More may fit, once a real Apple TV has been timed.
+    pub const TV: Quality = Quality { samples: 4, scale: 0.5, detail: 0, upscaler: false };
+    pub const MAC: Quality = Quality { samples: 4, scale: 0.6, detail: 1, upscaler: false };
 }
 
 pub struct Gpu {
@@ -86,9 +87,18 @@ impl Gpu {
             .await
             .map_err(|e| GpuError::NoDevice(e.to_string()))?;
         let timing = features.contains(wgpu::Features::TIMESTAMP_QUERY);
-        let quality = Quality { samples: if quality.upscaler { 1 } else { quality.samples }, ..quality };
         let halves = features.contains(wgpu::Features::SHADER_F16);
-        Ok(Gpu { adapter, device, queue, quality, timing, halves })
+        let mut gpu = Gpu { adapter, device, queue, quality, timing, halves };
+        if quality.upscaler {
+            gpu.expect_scaler();
+        }
+        Ok(gpu)
+    }
+
+    /// Something outside this crate will enlarge the scene: see upscale.rs. It smooths edges itself, so
+    /// each pixel is drawn once. Call this before the renderer is made.
+    pub fn expect_scaler(&mut self) {
+        self.quality = Quality { samples: 1, upscaler: true, ..self.quality };
     }
 
     /// The first part of a shader that uses `half` and its vectors: 16 bits where the card has them,

@@ -29,7 +29,9 @@ final class GameView: NSView {
 
     func start() {
         let size = pixels
-        guard let game = Game(layer: metal, width: size.width, height: size.height, flags: GUNS_START_MAC) else {
+        // Off until it has been checked on a real Mac.
+        let scaler = ProcessInfo.processInfo.arguments.contains("--metalfx") ? GUNS_START_METALFX : 0
+        guard let game = Game(layer: metal, width: size.width, height: size.height, flags: GUNS_START_MAC | scaler) else {
             let alert = NSAlert()
             alert.messageText = "Guns Only could not start"
             alert.informativeText = "The graphics card could not be opened. The system log says why."

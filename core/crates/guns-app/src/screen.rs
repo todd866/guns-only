@@ -5,6 +5,7 @@ use crate::assets::Assets;
 use crate::pace::Pace;
 use crate::timing::Cost;
 use guns_core::DeviceInput;
+use guns_metalfx::Scaler;
 use guns_render::guns_world::Ground;
 use guns_render::{Gpu, GpuError, OverlayPass, Quality, Renderer, wgpu};
 use std::sync::Arc;
@@ -24,6 +25,7 @@ pub struct Screen {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     renderer: Renderer,
+    scaler: Scaler,
     overlay: OverlayPass,
     last: Option<f64>,
     pace: Pace,
@@ -35,13 +37,15 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// `metalfx` enlarges the scene with MetalFX where there is one, in place of our own way.
     pub async fn open(
         instance: &wgpu::Instance,
         surface: wgpu::Surface<'static>,
         size: (u32, u32),
         quality: Quality,
+        metalfx: bool,
     ) -> Result<Screen, GpuError> {
-        let gpu = Gpu::open(instance, Some(&surface), quality).await?;
+        let mut gpu = Gpu::open(instance, Some(&surface), quality).await?;
         gpu.device.on_uncaptured_error(std::sync::Arc::new(|e| log::error!("graphics: {e}")));
         let gone = Arc::new(AtomicBool::new(false));
         let tell = gone.clone();
@@ -70,6 +74,10 @@ impl Screen {
             view_formats: if seen == stored { Vec::new() } else { vec![seen] },
         };
         surface.configure(&gpu.device, &config);
+        if metalfx && guns_metalfx::supported(&gpu) {
+            gpu.expect_scaler();
+            log::info!("enlarging with MetalFX");
+        }
         log::info!("graphics: {}, {} x {}, {stored:?}", gpu.adapter.get_info().name, config.width, config.height);
         let overlay = OverlayPass::new(&gpu, seen);
         let renderer = Renderer::new(gpu, seen, (config.width, config.height));
@@ -77,6 +85,7 @@ impl Screen {
             surface,
             config,
             renderer,
+            scaler: Scaler::default(),
             overlay,
             last: None,
             pace: Pace::default(),
@@ -103,7 +112,7 @@ impl Screen {
         let format = self.config.view_formats.first().copied().unwrap_or(self.config.format);
         let aside = self.renderer.gpu.target("rehearsal", display, format, 1);
         for scene in app.rehearsal() {
-            self.renderer.draw(&scene, &aside.view);
+            guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &scene, &aside.view);
         }
         self.overlay.draw(&self.renderer.gpu, &app.overlay(display), display, &aside.view);
         self.renderer.cut();
@@ -165,7 +174,7 @@ impl Screen {
         let format = self.config.view_formats.first().copied();
         let view = picture.texture.create_view(&wgpu::TextureViewDescriptor { format, ..Default::default() });
         let display = (self.config.width, self.config.height);
-        self.renderer.draw(&app.scene(), &view);
+        guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), &view);
         self.overlay.draw(&self.renderer.gpu, &app.overlay(display), display, &view);
         self.renderer.gpu.queue.present(picture);
         let draw = milliseconds(start);

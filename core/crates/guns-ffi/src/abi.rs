@@ -8,6 +8,7 @@ pub const VERSION: u32 = 1;
 pub mod start {
     pub const DEMO: u32 = 1 << 0;
     pub const MAC: u32 = 1 << 1;
+    pub const METALFX: u32 = 1 << 2;
 }
 
 pub mod feedback {

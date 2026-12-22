@@ -92,7 +92,7 @@ impl Game {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(failed)?;
         let quality = if large { Quality::MAC } else { Quality::TV };
-        let mut screen = Screen::open(&instance, surface, size, quality).await.map_err(failed)?;
+        let mut screen = Screen::open(&instance, surface, size, quality, false).await.map_err(failed)?;
         let floor = Floor::read(floor).ok_or_else(|| failed("the floor map is damaged"))?;
         let mut app = App::new(Box::new(floor), saved.as_bytes(), demo);
         if saved.is_empty() {

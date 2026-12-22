@@ -85,6 +85,7 @@ typedef struct GunsInput {
 // GunsConfig.flags
 #define GUNS_START_DEMO (1u << 0) // fly by itself, for pictures and for checking a machine
 #define GUNS_START_MAC (1u << 1)  // draw for a recent Mac rather than an Apple TV
+#define GUNS_START_METALFX (1u << 2) // enlarge with MetalFX, where there is one, in place of our own way
 
 // Level: 1 error, 2 warning, 3 information. The text is UTF-8, len bytes, with no zero at its end.
 typedef void (*GunsLog)(uint32_t level, const char *text, uint32_t len);

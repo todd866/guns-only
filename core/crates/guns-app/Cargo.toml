@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 guns-core.workspace = true
 guns-flight.workspace = true
+guns-metalfx.workspace = true
 guns-render.workspace = true
 log = { version = "0.4", features = ["std"] }
 # The system's clock natively and the page's in a browser, where std's panics.

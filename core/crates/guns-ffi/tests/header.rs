@@ -96,6 +96,7 @@ fn both_sides_agree() {
         GUNS_KEY_ESCAPE = key::ESCAPE,
         GUNS_START_DEMO = start::DEMO,
         GUNS_START_MAC = start::MAC,
+        GUNS_START_METALFX = start::METALFX,
         GUNS_FEEDBACK_SYSTEM_BACK = feedback::SYSTEM_BACK,
         GUNS_FEEDBACK_KEEP_AWAKE = feedback::KEEP_AWAKE,
         GUNS_FEEDBACK_TIMING = feedback::TIMING,

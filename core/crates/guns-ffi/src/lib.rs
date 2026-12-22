@@ -42,8 +42,9 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     // SAFETY: promised by the caller.
     let (instance, surface) = unsafe { surface::for_layer(config.layer) }?;
     let quality = if config.flags & abi::start::MAC != 0 { Quality::MAC } else { Quality::TV };
+    let metalfx = config.flags & abi::start::METALFX != 0;
     let size = (config.width, config.height);
-    let mut screen = pollster::block_on(Screen::open(&instance, surface, size, quality)).map_err(|e| e.to_string())?;
+    let mut screen = pollster::block_on(Screen::open(&instance, surface, size, quality, metalfx)).map_err(|e| e.to_string())?;
     let saved = if config.saved.is_null() {
         &[]
     } else {

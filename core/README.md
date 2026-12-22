@@ -12,6 +12,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
 | `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
 | `guns-web` | The same for a browser page; the page itself is in `../apps/web`, and `build.sh` there makes it |
+| `guns-metalfx` | Enlarges the scene with MetalFX on a Mac, and does nothing elsewhere |
 | `guns-tools` | Pictures, film and playtests with no display |
 
 ## Conventions
@@ -63,6 +64,24 @@ clouds, which takes most of a second: do it behind a loading screen.
 - Nothing on the land moves, so the motion of any pixel of it follows from its depth and the two
   cameras.
 - `guns land all DIRECTORY` draws every named view; `guns land cost -` times them.
+- `guns world all DIRECTORY` draws the jet over the land. `guns world strip` keeps 48 frames of low
+  flight, and `guns world steady` follows motion from frame to frame and reports what flickers.
+
+## How fast it is
+
+`guns time` flies the jet over the land with no window and prints how long frames take, at the Mac's
+settings and the Apple TV's. `--metalfx` adds the Mac's smaller settings enlarged by MetalFX. It needs `assets/` and the aircraft models; give their places with
+`--assets` and `--models` when it runs somewhere else than where it was built.
+
+## Enlarging the scene outside this crate
+
+On a Mac use `guns-metalfx`, whose first page shows how. It has never run on one: run `guns metalfx
+DIRECTORY` first, which finds out which way MetalFX counts and says so.
+
+For another scaler, with `Quality { upscaler: true, scale, .. }` call `draw_scene`, give what it returns to the scaler
+(for MetalFX: depth is reversed, motion is in scene pixels toward the picture before), then call
+`finish`. `draw` still works, and stretches the picture plainly. Flames, lamps and glass have the
+motion of what is behind them.
 
 ## Working without a graphics card
 

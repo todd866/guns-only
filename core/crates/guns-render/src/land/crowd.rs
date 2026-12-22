@@ -56,13 +56,32 @@ pub fn turned(heading: f64) -> [i16; 2] {
     [s, c].map(|v| (v * 32767.0) as i16)
 }
 
+/// Whether a tree stands whole or is changing from one model to the next, when both are drawn, each in
+/// the samples the other leaves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fade {
+    Whole,
+    /// The finer model on its way out, and the simpler one on its way in.
+    Out,
+    In,
+}
+const FADES: [Fade; 3] = [Fade::Whole, Fade::Out, Fade::In];
+/// The share of a model's range over which it changes to the next. Keep in step with scenery.wgsl.
+const BAND: f32 = 0.15;
+
+/// Indices of a model, and which of the rows are drawn with it.
+pub struct Batch {
+    pub fade: Fade,
+    pub indices: Range<u32>,
+    pub rows: Range<u32>,
+}
+
 #[derive(Default)]
 pub struct Crowd {
-    /// Indices of a model, and which of the rows are drawn with it.
-    pub draws: Vec<(Range<u32>, Range<u32>)>,
+    pub draws: Vec<Batch>,
     /// Where each origin lies from the eye.
     pub origins: Vec<[f32; 4]>,
-    /// Chosen one by one, by model and version.
+    /// Chosen one by one: by fade, then model, then version.
     piles: Vec<Vec<Placed>>,
 }
 
@@ -73,7 +92,7 @@ impl Crowd {
     /// Choose, and write the rows into `placed`.
     #[allow(clippy::too_many_arguments)]
     pub fn gather(&mut self, gpu: &Gpu, placed: &wgpu::Buffer, view: &View, budget: &Budget, kit: &Kit, plants: &Plants, places: &Places) {
-        self.piles.resize_with(kit.items.len() * VERSIONS, Vec::new);
+        self.piles.resize_with(FADES.len() * kit.items.len() * VERSIONS, Vec::new);
         self.piles.iter_mut().for_each(Vec::clear);
         self.origins.clear();
         self.origins.resize(ORIGINS, [0.0; 4]);
@@ -95,24 +114,26 @@ impl Crowd {
         self.write(gpu, placed, kit, &runs);
     }
 
-    /// Finest first, which is also nearest first. Whatever there is no room for is far away.
+    /// Finest first, which is also nearest first, and those that are changing last, because the card
+    /// cannot tell early what they hide. Whatever there is no room for is far away.
     fn write(&mut self, gpu: &Gpu, placed: &wgpu::Buffer, kit: &Kit, runs: &Runs<'_>) {
         self.draws.clear();
         let mut parts: Vec<&[Placed]> = Vec::new();
         let mut used = 0;
-        for version in 0..VERSIONS {
-            for (item, model) in kit.items.iter().enumerate() {
+        let kinds = kit.items.len() * VERSIONS;
+        for (k, fade) in FADES.into_iter().enumerate() {
+            for (version, item) in (0..kinds).map(|i| (i / kit.items.len(), i % kit.items.len())) {
                 let first = used;
-                let pile = self.piles[item * VERSIONS + version].as_slice();
-                let far: &[&[Placed]] = if version == VERSIONS - 1 { &runs[item] } else { &[] };
+                let pile = self.piles[k * kinds + item * VERSIONS + version].as_slice();
+                let far: &[&[Placed]] = if fade == Fade::Whole && version == VERSIONS - 1 { &runs[item] } else { &[] };
                 for part in core::iter::once(pile).chain(far.iter().copied()) {
                     let part = &part[..part.len().min(ROOM - used)];
                     parts.push(part);
                     used += part.len();
                 }
                 if used > first {
-                    let (start, count) = model.spans[version];
-                    self.draws.push((start..start + count, first as u32..used as u32));
+                    let (start, count) = kit.items[item].spans[version];
+                    self.draws.push(Batch { fade, indices: start..start + count, rows: first as u32..used as u32 });
                 }
             }
         }
@@ -141,7 +162,9 @@ impl Crowd {
         }
         // One square is small enough for 32-bit sums.
         let (corner, sides) = (to.to_f32(), view.sides.map(V3::to_f32));
-        let (full, simple) = (budget.full * budget.full, budget.simple * budget.simple);
+        let kinds = kit.items.len() * VERSIONS;
+        // Squared distances at which each of the first two models begins to go, and has gone.
+        let ends = [budget.full, budget.simple].map(|end| [(end * (1.0 - BAND)).powi(2), end * end]);
         for (item, range) in &square.groups {
             let all = &square.placed[range.clone()];
             // The rest are seen only from nearer than any part of this square is.
@@ -158,9 +181,16 @@ impl Crowd {
                 if sides.iter().any(|n| n[0] * middle[0] + n[1] * middle[1] + n[2] * middle[2] < -radius) {
                     continue;
                 }
-                let away = middle[0] * middle[0] + middle[1] * middle[1] + middle[2] * middle[2];
-                let version = (away > full) as usize + (away > simple) as usize;
-                self.piles[pile + version].push(*p);
+                // Measured to the foot, as the shader does.
+                let foot = middle[1] - p.tall * 0.5;
+                let away = middle[0] * middle[0] + foot * foot + middle[2] * middle[2];
+                let version = (away > ends[0][1]) as usize + (away > ends[1][1]) as usize;
+                if version < 2 && away > ends[version][0] {
+                    self.piles[kinds + pile + version].push(*p);
+                    self.piles[2 * kinds + pile + version + 1].push(*p);
+                } else {
+                    self.piles[pile + version].push(*p);
+                }
             }
         }
     }

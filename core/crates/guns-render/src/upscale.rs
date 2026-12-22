@@ -20,6 +20,7 @@ const CUT_METRES: f64 = 200.0;
 
 /// One picture, ready to be enlarged. All but the last are the size of the scene.
 pub struct Upscale<'a> {
+    pub gpu: &'a Gpu,
     /// Scene light, before any exposure.
     pub color: &'a wgpu::Texture,
     /// 32-bit, 1 at the nearest and 0 at infinity.
@@ -56,6 +57,8 @@ struct Sized {
     /// Depth, for working out motion, and the scene, for enlarging it plainly.
     group: wgpu::BindGroup,
     plain_group: wgpu::BindGroup,
+    /// Whether anything has been drawn into `enlarged`.
+    begun: bool,
 }
 
 pub struct Upscaling {
@@ -149,7 +152,13 @@ impl Upscaling {
     }
 
     /// Work out motion once the scene is drawn: first as if all of it stood still, then the jets.
-    pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, frame_group: &wgpu::BindGroup, jets: &Jets, depth: &wgpu::TextureView) {
+    pub fn draw(&mut self, encoder: &mut wgpu::CommandEncoder, frame_group: &wgpu::BindGroup, jets: &Jets, depth: &wgpu::TextureView) {
+        // wgpu clears a texture it has never seen written before it is first read, and it cannot see what
+        // a scaler writes. So write it once ourselves.
+        if !self.sized.begun {
+            self.sized.begun = true;
+            self.enlarge_plainly(encoder);
+        }
         wiring::cover(encoder, "motion", &self.motion, &[frame_group, &self.sized.group], &[&self.sized.motion.view]);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("motion of jets"),
@@ -166,8 +175,8 @@ impl Upscaling {
         jets.draw_motion(&mut pass);
     }
 
-    pub fn ready<'a>(&'a self, color: &'a wgpu::Texture, depth: &'a wgpu::Texture) -> Upscale<'a> {
-        Upscale { color, depth, motion: &self.sized.motion.texture, enlarged: &self.sized.enlarged.texture, shift: self.shift, fresh: self.fresh }
+    pub fn ready<'a>(&'a self, gpu: &'a Gpu, color: &'a wgpu::Texture, depth: &'a wgpu::Texture) -> Upscale<'a> {
+        Upscale { gpu, color, depth, motion: &self.sized.motion.texture, enlarged: &self.sized.enlarged.texture, shift: self.shift, fresh: self.fresh }
     }
 
     pub fn enlarged(&self) -> &wgpu::TextureView {
@@ -199,6 +208,7 @@ fn sized(gpu: &Gpu, layouts: [&wgpu::BindGroupLayout; 2], before: &wgpu::Buffer,
         enlarged: Target { view: enlarged.create_view(&Default::default()), texture: enlarged },
         group: wiring::group(device, "motion", layouts[0], &[before.as_entire_binding(), wiring::seen(inputs.depth)]),
         plain_group: wiring::group(device, "enlarge plainly", layouts[1], &[wiring::seen(inputs.light), wgpu::BindingResource::Sampler(smooth)]),
+        begun: false,
     }
 }
 

@@ -319,6 +319,7 @@ version = "0.1.0"
 dependencies = [
  "guns-core",
  "guns-flight",
+ "guns-metalfx",
  "guns-render",
  "log",
  "web-time",
@@ -352,6 +353,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "guns-metalfx"
+version = "0.1.0"
+dependencies = [
+ "guns-render",
+ "objc2",
+ "objc2-metal",
+ "objc2-metal-fx",
+]
+
+[[package]]
 name = "guns-render"
 version = "0.1.0"
 dependencies = [
@@ -373,6 +384,7 @@ dependencies = [
  "ctt-astcenc",
  "guns-app",
  "guns-core",
+ "guns-metalfx",
  "guns-render",
  "guns-world",
  "half",
@@ -687,6 +699,17 @@ dependencies = [
  "block2",
  "objc2",
  "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-metal-fx"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2db6f3a9d3b07481d9e5884f592aff6fd3f99e155423d1d1af3977e77a90ea0e"
+dependencies = [
+ "objc2",
+ "objc2-foundation",
+ "objc2-metal",
 ]
 
 [[package]]

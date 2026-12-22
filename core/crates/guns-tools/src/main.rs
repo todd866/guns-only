@@ -5,6 +5,8 @@
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
+//! `guns metalfx DIRECTORY` checks the scaler on a Mac; see metalfx.rs.
+//! `guns time` says how long the whole picture takes on this machine; see timing.rs.
 //! `guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the jet over the land; see world.rs.
 //! `guns sky NAME DIR [WIDTHxHEIGHT] [detail]` draws named views of the sky.
 #![allow(clippy::disallowed_methods)]
@@ -14,9 +16,11 @@ mod bake;
 mod fly;
 mod jets;
 mod land;
+mod metalfx;
 mod offscreen;
 mod picture;
 mod sky;
+mod timing;
 mod world;
 
 use guns_core::{Frame, Quat, units::deg, v3};
@@ -32,9 +36,11 @@ fn main() {
         Some("jets") => jets::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
         Some("world") => world::run(&args[1..]),
+        Some("metalfx") => metalfx::run(&args[1..]),
+        Some("time") => timing::run(&args[1..]),
         Some("sky") => sky::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);
         }
     }

@@ -3,6 +3,7 @@
 use crate::picture::Picture;
 use guns_app::Assets;
 use guns_render::guns_world::Ground;
+use guns_metalfx::Scaler;
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::{Land, LandError, LandFiles};
 use guns_render::models::ModelError;
@@ -14,6 +15,8 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 pub struct Stage {
     renderer: Renderer,
     overlay: OverlayPass,
+    /// Used when the stage was opened for a scaler and this is a Mac that has one.
+    pub scaler: Scaler,
     target: guns_render::Target,
     size: (u32, u32),
 }
@@ -27,7 +30,7 @@ impl Stage {
         });
         let target = gpu.target("picture", size, FORMAT, 1);
         let overlay = OverlayPass::new(&gpu, FORMAT);
-        Stage { renderer: Renderer::new(gpu, FORMAT, size), overlay, target, size }
+        Stage { renderer: Renderer::new(gpu, FORMAT, size), scaler: Scaler::default(), overlay, target, size }
     }
 
     pub fn device_name(&self) -> String {
@@ -81,6 +84,34 @@ impl Stage {
         &mut self.renderer.land
     }
 
+    /// Draw without waiting for the card to finish.
+    pub fn start(&mut self, scene: &Scene<'_>) {
+        guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
+    }
+
+    /// A name for everything handed over so far, to wait for later.
+    pub fn mark(&self) -> Option<wgpu::SubmissionIndex> {
+        self.renderer.gpu.queue.submit([])
+    }
+
+    pub fn wait(&self, mark: Option<wgpu::SubmissionIndex>) {
+        let until = wgpu::PollType::Wait { submission_index: mark, timeout: None };
+        self.renderer.gpu.device.poll(until).expect("the device should finish");
+    }
+
+    pub fn wait_all(&self) {
+        self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
+    }
+
+    pub fn has_metalfx(&self) -> bool {
+        guns_metalfx::supported(&self.renderer.gpu)
+    }
+
+    /// Size the scene is drawn at, before it is enlarged.
+    pub fn scene_size(&self) -> (u32, u32) {
+        self.renderer.scene_size()
+    }
+
     /// Milliseconds the processor takes to choose what of the land to draw.
     pub fn choose_land(&mut self, scene: &Scene<'_>) -> f64 {
         let r = &mut self.renderer;
@@ -94,7 +125,7 @@ impl Stage {
 
     /// Draw without looking at the result, for timing and for frames that only lead up to a picture.
     pub fn draw(&mut self, scene: &Scene<'_>) {
-        self.renderer.draw(scene, &self.target.view);
+        guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
         self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
     }
 
@@ -104,7 +135,7 @@ impl Stage {
 
     /// The scene with the instruments over it.
     pub fn picture_under(&mut self, scene: &Scene<'_>, overlay: &Overlay) -> Picture {
-        self.renderer.draw(scene, &self.target.view);
+        guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
         self.overlay.draw(&self.renderer.gpu, overlay, self.size, &self.target.view);
         Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
     }
