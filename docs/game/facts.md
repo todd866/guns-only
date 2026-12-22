@@ -51,6 +51,13 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - In an exercise it takes off before the fighters, checks them into the holding area, and hands them back to go home. Reported by a photography magazine that interviewed two of its pilots in 2015. (link wanted)
 - After it leaves, its ground crew line up and walk the empty parking space, looking for dropped things ([DVIDS](https://www.dvidshub.net/news/61360/crew-chiefs-specialists-keep-aging-awacs-air)).
 
+## The trainer
+
+- Ours flies like the small twin-jet trainer that Western air forces have used since the 1960s. How it rolls and yaws, its weights and its ceilings are from a NASA report of 1969, *Aircraft Stability and Control Data* ([CR-96008](https://jsbsim.sourceforge.net/NASA_CR-96008.pdf)), and how it pitches from the same report's pages on the fighter with the same wing. Thrust and drag are from a Test Pilot School textbook of 1991 ([USAF Test Pilot School](https://eaa.org/-/media/Files/EAA/EducationResources/SportAviation/ADA320211.ashx)).
+- Final approach is 155 knots with 1,000 lb of fuel and one knot more for each further 100 lb. The nose comes up at about 145 knots on the take-off and it flies at about 165. From the Air Force's own manual of 2008, *T-38C Flying Fundamentals* (link wanted).
+- A gauge shows how near the wing is to its limit: 0.6 on the approach, a clear jump in the shaking at 0.8, the stall at 1.0. Held right back on the stick it does not drop its nose. It rocks, and sinks at about 6,000 ft a minute. From the same manual (link wanted).
+- How hard the stick has to be pulled, and how fast the tail moves, are guesses. (judgement)
+
 ## Helicopters
 
 - Lift only when both sides have been called: "Clear up left." "Clear up right." Anyone aboard may say "go around", and that ends it ([DVIDS](https://www.dvidshub.net/news/72379/clear-up-left-clear-up-right-corsair-door-gunners-crew-chiefs-take-off-rockies)).

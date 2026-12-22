@@ -4,7 +4,8 @@
 //! flights recorded from it. [`Handling::Corrected`] is a second set of laws that puts right what a
 //! pilot would notice first. The player can change between the two in flight.
 //!
-//! [`helo`] is a helicopter, built separately from its rotor blades up.
+//! [`helo`] is a helicopter, built separately from its rotor blades up. [`trainer`] is a small two-seat jet from the
+//! years before computers flew, built from published wind-tunnel tests: its stick moves its tail, and nothing else does.
 //!
 //! Every aerodynamic number of the jet is a surrogate chosen to behave like the public aircraft. None is
 //! manufacturer data.
@@ -18,6 +19,7 @@ mod gear;
 pub mod helo;
 mod jet;
 mod pilot;
+pub mod trainer;
 
 pub use air::{Air, Atmosphere, calibrated, steady_wind};
 pub use curves::Handling;

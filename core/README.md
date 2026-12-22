@@ -9,7 +9,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-life` | What moves on the land and over it: traffic, birds, farms, animals, boats, and how they take a low jet |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
-| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws. In `helo`, how the helicopter flies |
+| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws. In `helo`, how the helicopter flies, and in `trainer` a small two-seat jet with no computer |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
 | `guns-audio` | The sound: real recordings and a synthesiser, and measures to judge it without hearing it |
 | `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
@@ -140,6 +140,16 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `guns helo time-scenes` times the scenes in the thick of the snow.
 - `Season` in the renderer is the time of year as numbers: snow on the ground, snow in the air, frost on the glass. Snow
   blown up by a rotor is in `light.wgsl`, for everything that is seen through it, and the cold windscreen in `windscreen.wgsl`.
+
+## The trainer
+
+- `guns_flight::trainer` is a small twin-jet of about 1960, worked out from wind-tunnel derivatives. `data.rs` names the
+  sources by number and marks what is a surrogate. The stick moves the tail and nothing else does.
+- `Hands` are a pilot's: how hard the stick is pulled, not how many G are wanted. A spring and a weight on the stick settle
+  where the tail goes. `Help` is a pitch damper and a trim that follows, and works through the same tail.
+- `Trainer::gauge` is the angle-of-attack gauge (0.6 approach, 1.0 stall) and `buffet` how hard the wing shakes.
+- `cargo test -p guns-flight --test trainer -- --nocapture figures` prints it beside published figures, and `flying` in place
+  of `figures` flies a loop, a stall, one engine out and the rest, as the manual says to.
 
 ## Teaching
 
