@@ -90,9 +90,9 @@ pub enum Go {
 }
 
 impl Go {
-    pub const VALLEY: [Go; 10] = [
+    /// The one a newcomer sees, so the easy things come first and the other country last.
+    pub const VALLEY: [Go; 9] = [
         Go::Photographs,
-        Go::Push,
         Go::About,
         Go::TakeOff,
         Go::Land,
