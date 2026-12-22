@@ -15,6 +15,7 @@ use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::arrive::Arrival;
 use guns_render::{CloudField, Quality, wgpu};
 use js_sys::{Array, Uint8Array};
+use std::collections::VecDeque;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -61,9 +62,12 @@ const BITE: usize = 4 << 20;
 /// Land that has been prepared and is on its way to the graphics card.
 struct Coming {
     arrival: Arrival,
-    parts: Vec<Uint8Array>,
+    /// Parts that are here and not yet on the graphics card, each with its place in the land.
+    parts: VecDeque<(usize, Uint8Array)>,
+    /// How many are still to come after those.
+    missing: usize,
     scenery: Vec<u8>,
-    part: usize,
+    /// Rows of the first part that have gone.
     row: usize,
 }
 
@@ -72,6 +76,9 @@ pub struct Game {
     app: App,
     screen: Screen,
     coming: Option<Coming>,
+    /// Tenths of a second flown unseen before each picture, and how far that has brought it.
+    hurry: u32,
+    ahead: f64,
 }
 
 /// Bits in what [`Game::frame`] returns.
@@ -81,12 +88,10 @@ const CLASSIC: u32 = 1 << 2;
 const QUIET: u32 = 1 << 3;
 /// The story is on the ground, and wants the sounds of it.
 const GROUND: u32 = 1 << 4;
-/// The buttons for faster and slower should be on the glass.
-const SPEED: u32 = 1 << 5;
-/// In the helicopter they are up and down.
-const HEIGHT: u32 = 1 << 6;
+/// Three bits from here say what the page's two round buttons are for: a [`guns_app::Buttons`].
+const BUTTONS: u32 = 5;
 /// The player waits for the helicopter: fetch its files and give them to [`Game::helicopter`]. Said once.
-const HELICOPTER: u32 = 1 << 7;
+const HELICOPTER: u32 = 1 << 8;
 
 #[wasm_bindgen]
 impl Game {
@@ -117,7 +122,7 @@ impl Game {
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
         load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
-        Ok(Game { app, screen, coming: None })
+        Ok(Game { app, screen, coming: None, hurry: 0, ahead: 0.0 })
     }
 
     /// Clouds from `prepare_clouds`, grown for the same size of machine.
@@ -147,7 +152,7 @@ impl Game {
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
     /// two triggers, then where a finger is or was, and 1 while it slides. On glass the first stick is a
     /// thumb and the second is another. Returns [`FLYING`], [`LOST`], [`CLASSIC`], [`QUIET`],
-    /// [`GROUND`], [`SPEED`], [`HEIGHT`] and [`HELICOPTER`].
+    /// [`GROUND`], [`BUTTONS`] and [`HELICOPTER`].
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -177,31 +182,43 @@ impl Game {
             touching: u32::from(axis(8) > 0.0),
             pads,
         };
-        let (outcome, feedback) = self.screen.show(&mut self.app, now, (width, height), &input);
+        for _ in 0..self.hurry {
+            // The longest step the game's clock takes at once.
+            self.ahead += 0.1;
+            self.app.advance(now + self.ahead, &DeviceInput { pressed: 0, keys_pressed: 0, ..input });
+        }
+        let (outcome, feedback) = self.screen.show(&mut self.app, now + self.ahead, (width, height), &input);
         let said = [
             (feedback.keep_awake, FLYING),
             (outcome == Outcome::Lost, LOST),
             (self.app.wants_classic(), CLASSIC),
             (feedback.quiet, QUIET),
             (self.app.heard().place() != Place::Flight, GROUND),
-            (self.app.wants_speed(), SPEED),
-            (self.app.in_helicopter(), HEIGHT),
             (self.app.wants_helicopter(), HELICOPTER),
         ];
-        Ok(said.iter().filter(|(is, _)| *is).fold(0, |all, (_, bit)| all | bit))
+        Ok(said.iter().filter(|(is, _)| *is).fold((self.app.buttons() as u32) << BUTTONS, |all, (_, bit)| all | bit))
     }
 
-    /// How it is flying, for the page's test: heading, bank and climb in degrees, knots, and 1 in the air, 2 in
-    /// the menu or 0 on the title.
+    /// For the page's test, where a picture can take seconds: fly on this many tenths of a second between them.
+    pub fn hurry(&mut self, tenths: u32) {
+        self.hurry = tenths;
+    }
+
+    /// How it is flying, for the page's test: heading, bank and climb in degrees, knots; 1 in the air, 2 in the menu
+    /// or 0 on the title; the leg of the circuit, the grade of the landing or -1, how far the wheels are down, and
+    /// 1 when it is time to raise the nose to land.
     pub fn state(&self) -> Vec<f64> {
-        let jet = &self.app.frame().player;
+        let (jet, approach) = (&self.app.frame().player, &self.app.frame().approach);
         let page = match self.app.page() {
             Page::Title => 0.0,
             Page::Flying => 1.0,
             Page::Paused => 2.0,
         };
         let (_, _, bank) = jet.att.heading_pitch_bank();
-        vec![to_deg(jet.vel.heading()), to_deg(bank), to_deg(jet.vel.elevation()), to_kt(jet.cas), page]
+        let ways = [to_deg(jet.vel.heading()), to_deg(bank), to_deg(jet.vel.elevation()), to_kt(jet.cas), page];
+        let grade = approach.grade.map_or(-1.0, f64::from);
+        let landing = [approach.leg as u32 as f64, grade, jet.surfaces.gear as f64, f64::from(u8::from(approach.flare))];
+        [&ways[..], &landing[..]].concat()
     }
 
     /// The page was hidden or lost the keyboard.
@@ -240,10 +257,20 @@ impl Game {
         self.screen.give_helicopter(if came { Ok(all) } else { Err("its files did not come".into()) });
     }
 
-    /// Land from `prepare_land`. It is shown some seconds later, when all of it is on the graphics card.
-    pub fn land(&mut self, parts: &Array, scenery: Vec<u8>) {
-        let parts = parts.iter().map(|p| p.unchecked_into()).collect();
-        self.coming = Some(Coming { arrival: Arrival::new(&self.screen.renderer().gpu, SKY.light().sun), parts, scenery, part: 0, row: 0 });
+    /// Make room for the land. It is shown some seconds after the last of its parts, when all of it is on the
+    /// graphics card.
+    pub fn land(&mut self, scenery: Vec<u8>) {
+        let arrival = Arrival::new(&self.screen.renderer().gpu, SKY.light().sun);
+        self.coming = Some(Coming { missing: arrival.count(), arrival, parts: VecDeque::new(), scenery, row: 0 });
+    }
+
+    /// One part of the land from `prepare_land`, in any order.
+    #[wasm_bindgen(js_name = landPart)]
+    pub fn land_part(&mut self, which: usize, bytes: Uint8Array) {
+        if let Some(c) = &mut self.coming {
+            c.missing -= 1;
+            c.parts.push_back((which, bytes));
+        }
     }
 
     /// Some of the land is still on its way.
@@ -255,22 +282,25 @@ impl Game {
         let Some(c) = &mut self.coming else { return Ok(()) };
         let gpu = &self.screen.renderer().gpu;
         let mut room = BITE;
-        while let Some(row_bytes) = c.arrival.row_bytes(c.part) {
-            let part = c.parts.get(c.part).ok_or_else(|| failed("the land is missing a part"))?;
+        while let Some((which, part)) = c.parts.front() {
+            let row_bytes = c.arrival.row_bytes(*which).ok_or_else(|| failed("the land has a part too many"))?;
             let rows = part.length() as usize / row_bytes;
             let take = (room / row_bytes).min(rows - c.row);
             if take == 0 {
                 return Ok(());
             }
             let piece = part.subarray((c.row * row_bytes) as u32, ((c.row + take) * row_bytes) as u32).to_vec();
-            c.arrival.give(gpu, c.part, c.row, &piece);
+            c.arrival.give(gpu, *which, c.row, &piece);
             room -= piece.len();
             c.row += take;
             if c.row == rows {
-                // It is on the graphics card, or in the program, and the page can have the room back.
-                c.parts[c.part] = Uint8Array::new_with_length(0);
-                (c.part, c.row) = (c.part + 1, 0);
+                // On the graphics card, or in the program, and the page can have the room back.
+                c.parts.pop_front();
+                c.row = 0;
             }
+        }
+        if c.missing > 0 {
+            return Ok(());
         }
         // It is all there. Wait for the picture to be hidden, and change over behind that.
         if self.app.veil()

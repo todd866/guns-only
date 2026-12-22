@@ -38,7 +38,7 @@ pub use app::{App, Feedback, SKY, weather};
 pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS};
 pub use helo_assets::{HELO_FILES, HeloAssets, SKINS};
-pub use glass::Glass;
+pub use glass::{Buttons, Glass};
 pub use land::{Floor, Land, Plain, Watered};
 pub use menu::Page;
 pub use screen::{Outcome, Screen};

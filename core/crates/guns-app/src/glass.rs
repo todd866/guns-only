@@ -5,10 +5,13 @@
 //! and drawn in the overlay's units.
 
 use crate::helo_play::HeloPlay;
-use crate::hud::{Shown, words};
-use crate::runway::Landing;
+use crate::flight::Begin;
+use crate::hud::{Shown, diamond, words};
+use crate::menu::Choice;
+use crate::runway::{Landing, Touchdown};
+use guns_core::frame::Leg;
 use guns_core::math::wrap_tau;
-use guns_core::units::{to_deg, to_ft, to_kt};
+use guns_core::units::{KT, to_deg, to_ft, to_kt};
 use guns_core::{Device, DeviceInput};
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
@@ -20,10 +23,9 @@ pub struct Glass {
     pub edges: [f32; 4],
 }
 
-/// The most height a line of a menu takes, and the least that a finger can hit without care.
+/// The most height a line of a menu takes. The least a finger can hit without care is 44.
 const LINE: f32 = 56.0;
-const LEAST: f32 = 44.0;
-const MARGIN: f32 = 14.0;
+const MARGIN: f32 = 12.0;
 /// Between the two halves of a wide menu.
 const GAP: f32 = 12.0;
 
@@ -36,6 +38,33 @@ const GREEN: Ink = [0.10, 1.0, 0.22, 0.95];
 const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
 const EDGE: Ink = [0.0, 0.02, 0.03, 0.8];
 const CARD: Ink = [0.004, 0.010, 0.020, 0.80];
+const UNDER: Ink = [0.004, 0.010, 0.020, 0.55];
+const PRESSED: Ink = [0.06, 0.10, 0.16, 0.95];
+
+/// The places to begin, as a finger is offered them.
+pub const PLACES: [Begin; 4] = [Begin::Runway, Begin::Overhead, Begin::StraightIn, Begin::Air];
+
+/// What the page's two round buttons would do now. The page draws them, because only it can.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Buttons {
+    /// Nothing, so they are away.
+    #[default]
+    None = 0,
+    Speed = 1,
+    /// Take off, or stop.
+    Power = 2,
+    /// Only the first, to give up this landing and come round for another.
+    GoAround = 3,
+    /// Up and down, in the helicopter.
+    Height = 4,
+}
+
+/// The card after a landing, and its two buttons, in points.
+const GRADE: [f32; 2] = [320.0, 184.0];
+const PRESS: f32 = 50.0;
+/// The + and - at the end of a line, across.
+const END: f32 = 52.0;
 
 /// A box in overlay units: left, top, right, bottom.
 type Area = [f32; 4];
@@ -52,11 +81,10 @@ impl Glass {
         [(left + MARGIN) * u, (top + MARGIN) * u, wide - (right + MARGIN) * u, HEIGHT - (bottom + MARGIN) * u]
     }
 
-    /// The lines of a menu, down one column, or two when the phone lies on its side or is a small one.
+    /// The lines of a menu, down one column, or two when the phone lies on its side.
     pub fn lines(&self, wide: f32, count: usize) -> Vec<Area> {
         let [left, top, right, bottom] = self.clear(wide);
-        // Side by side as well when one column would leave too little for a finger.
-        let columns = if wide > HEIGHT || (bottom - top) / (count as f32) < LEAST * self.unit() { 2 } else { 1 };
+        let columns = if wide > HEIGHT { 2 } else { 1 };
         let (down, gaps) = (count.div_ceil(columns), (columns - 1) as f32);
         let u = self.unit();
         let tall = (LINE * u).min((bottom - top) / down as f32);
@@ -73,9 +101,48 @@ impl Glass {
 
     /// The line of a menu that a finger is on.
     pub fn line_at(&self, wide: f32, count: usize, input: &DeviceInput) -> Option<usize> {
-        let (x, y) = ((input.touch[0] + 1.0) * 0.5 * wide, (1.0 - input.touch[1]) * 0.5 * HEIGHT);
-        self.lines(wide, count).iter().position(|[l, t, r, b]| (*l..*r).contains(&x) && (*t..*b).contains(&y))
+        self.lines(wide, count).iter().position(|line| under(line, wide, input))
     }
+
+    /// Which end of the volume's line a finger is on: -1 quieter, 1 louder, 0 neither.
+    pub fn volume(&self, line: &Area, wide: f32, input: &DeviceInput) -> i32 {
+        let [quieter, louder] = self.ends(line);
+        under(&louder, wide, input) as i32 - under(&quieter, wide, input) as i32
+    }
+
+    /// The last two finger's widths of a line.
+    fn ends(&self, [_, t, r, b]: &Area) -> [Area; 2] {
+        let w = END * self.unit();
+        [[r - 2.0 * w, *t, r - w, *b], [r - w, *t, *r, *b]]
+    }
+
+    /// The card after a landing, then its two buttons: land again, and the menu. On a phone held upright it
+    /// is high enough to be clear of the page's round ones.
+    fn grade(&self, wide: f32) -> [Area; 3] {
+        let u = self.unit();
+        let [left, top, right, bottom] = self.clear(wide);
+        let (across, tall) = ((GRADE[0] * u).min(right - left), GRADE[1] * u);
+        let x = (left + right - across) * 0.5;
+        // Under the numbers and the line of advice.
+        let y = if wide > HEIGHT { (bottom - tall).min(top + 76.0 * u) } else { top + 76.0 * u };
+        let (foot, pad) = (y + tall - 10.0 * u, 10.0 * u);
+        let middle = x + across * 0.62;
+        [
+            [x, y, x + across, y + tall],
+            [x + pad, foot - PRESS * u, middle, foot],
+            [middle + pad, foot - PRESS * u, x + across - pad, foot],
+        ]
+    }
+
+    /// Whether a finger is on the button to land again.
+    pub fn lands_again(&self, wide: f32, input: &DeviceInput) -> bool {
+        under(&self.grade(wide)[1], wide, input)
+    }
+}
+
+fn under([l, t, r, b]: &Area, wide: f32, input: &DeviceInput) -> bool {
+    let (x, y) = ((input.touch[0] + 1.0) * 0.5 * wide, (1.0 - input.touch[1]) * 0.5 * HEIGHT);
+    (*l..*r).contains(&x) && (*t..*b).contains(&y)
 }
 
 /// Speed, heading and height along the top, out of the way of the thumbs and of the land ahead.
@@ -101,18 +168,32 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
     o.line([left + long * 0.5, y - 3.0 * u], [left + long * 0.5, y + 3.0 * u], u, ink);
     let power = left + long * (jet.power as f32 * 0.5).clamp(0.0, 1.0);
     o.line([left, y], [power, y], 3.0 * u, if jet.power > 1.0 { AMBER } else { ink });
+
+    // Under the speed, the speed to fly. Under the height, the wheels.
+    let (a, small, y) = (&s.frame.approach, 8.0 * u, foot + 26.0 * u);
+    if s.settings.help && a.leg != Leg::None && !jet.on_ground {
+        let off = (jet.cas - a.speed).abs() > 15.0 * KT;
+        o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y], Align::Left, small, if off { AMBER } else { ink });
+    }
+    let gear = jet.surfaces.gear;
+    if gear > 0.0 {
+        let (words, ink) = if gear < 1.0 { ("GEAR MOVING", AMBER) } else { ("GEAR DOWN", ink) };
+        o.text(words, [right, foot + 18.0 * u], Align::Right, small, ink);
+    }
 }
 
-/// A few small words under the heading.
-pub fn under_heading(o: &mut Overlay, g: &Glass, words: &str, ink: Ink) {
+/// Which way the runway is, -1..1 to the right, and how far, under the heading.
+pub fn runway(o: &mut Overlay, g: &Glass, round: f32, away: &str, ink: Ink) {
     let u = g.unit();
     let [left, top, right, _] = g.clear(o.width);
-    o.text(words, [(left + right) * 0.5, top + 30.0 * u], Align::Middle, 8.0 * u, ink);
+    let centre = (left + right) * 0.5;
+    diamond(o, [centre + round * 56.0 * u, top + 22.0 * u], 4.5 * u);
+    o.text(away, [centre, top + 37.0 * u], Align::Middle, 7.5 * u, ink);
 }
 
-/// How a landing went, and that a tap is for another.
-pub fn landed(o: &mut Overlay, g: &Glass, device: Device, landing: &Landing, bad: bool) {
-    done(o, g, landing.reason, Some(landing.grade), words::again(device), if bad { AMBER } else { GREEN });
+/// How much larger the marks that are flown by have to be than on a larger screen.
+pub fn marks(g: Option<&Glass>) -> f32 {
+    g.map_or(1.0, |g| (0.7 * g.unit()).max(1.0))
 }
 
 /// A card in the middle: what happened, a number if there is one, and what a tap does.
@@ -152,11 +233,14 @@ pub fn helicopter(o: &mut Overlay, s: &Shown, g: &Glass, helo: &HeloPlay) {
 
 /// A passing message, under the numbers.
 pub fn note(o: &mut Overlay, g: &Glass, words: &str, ink: Ink) {
-    let (u, from) = (g.unit(), o.mark());
+    let u = g.unit();
     let [left, top, right, _] = g.clear(o.width);
-    let size = (12.0 * u).min((right - left) / Overlay::text_width(words, 1.0));
-    o.text(words, [(left + right) * 0.5, top + 58.0 * u], Align::Middle, size, ink);
-    o.shade_since(from, EDGE);
+    let (centre, foot, pad) = ((left + right) * 0.5, top + 60.0 * u, 10.0 * u);
+    let size = (11.0 * u).min((right - left - 2.0 * pad) / Overlay::text_width(words, 1.0));
+    let half = Overlay::text_width(words, size) * 0.5 + pad;
+    // The sky behind it may be white, and there is sun on the glass as well.
+    o.panel([centre - half, foot - size - 7.0 * u], [2.0 * half, size + 14.0 * u], 8.0 * u, UNDER);
+    o.text(words, [centre, foot], Align::Middle, size, ink);
 }
 
 pub fn title(o: &mut Overlay, s: &Shown, g: &Glass) {
@@ -171,16 +255,55 @@ pub fn title(o: &mut Overlay, s: &Shown, g: &Glass) {
 }
 
 pub fn pause(o: &mut Overlay, s: &Shown, g: &Glass) {
+    let all: Vec<String> = s.menu.choices().iter().map(|c| words::choice(*c, s)).collect();
+    // A finger needs no place in the menu. A controller does.
+    list(o, g, &all, (s.device != Device::Touch).then_some(s.menu.item));
+    let sound = s.menu.choices().iter().position(|c| *c == Choice::Sound);
+    if let Some(i) = sound.filter(|_| s.device == Device::Touch) {
+        let (u, line) = (g.unit(), g.lines(o.width, all.len())[i]);
+        for ([l, t, r, b], plus) in g.ends(&line).into_iter().zip([false, true]) {
+            let (x, y, arm) = ((l + r) * 0.5, (t + b) * 0.5, 7.0 * u);
+            o.line([l, y - 14.0 * u], [l, y + 14.0 * u], u, QUIET);
+            o.line([x - arm, y], [x + arm, y], 1.8 * u, WHITE);
+            if plus {
+                o.line([x, y - arm], [x, y + arm], 1.8 * u, WHITE);
+            }
+        }
+    }
+}
+
+/// Where to begin: a tap is enough.
+pub fn begin(o: &mut Overlay, s: &Shown, g: &Glass) {
+    let lit = PLACES.iter().position(|p| *p == s.begin);
+    list(o, g, &PLACES.map(|p| words::place(p).to_string()), lit);
+}
+
+/// How the landing went, and what to do next.
+pub fn landed(o: &mut Overlay, g: &Glass, landing: &Landing, t: &Touchdown) {
     let u = g.unit();
-    let choices = s.menu.choices();
+    let [[l, top, r, b], again, menu] = g.grade(o.width);
+    let centre = (l + r) * 0.5;
+    o.panel([l, top], [r - l, b - top], 12.0 * u, CARD);
+    let fit = |words: &str, size: f32| size.min((r - l - 24.0 * u) / Overlay::text_width(words, 1.0));
+    let ink = if t.fault.is_some() { AMBER } else { GREEN };
+    o.text(landing.reason, [centre, top + 25.0 * u], Align::Middle, fit(landing.reason, 11.5 * u), ink);
+    o.text(&format!("{}", landing.grade), [centre, top + 65.0 * u], Align::Middle, 30.0 * u, WHITE);
+    for (i, fact) in words::touchdown(t).iter().enumerate() {
+        o.text(fact, [centre, top + (86.0 + i as f32 * 17.0) * u], Align::Middle, fit(fact, 8.5 * u), QUIET);
+    }
+    for ([l, t, r, b], words) in [(again, "LAND AGAIN"), (menu, "MENU")] {
+        o.panel([l, t], [r - l, b - t], 10.0 * u, PRESSED);
+        o.text(words, [(l + r) * 0.5, (t + b + 11.0 * u) * 0.5], Align::Middle, 11.0 * u, WHITE);
+    }
+}
+
+fn list(o: &mut Overlay, g: &Glass, all: &[String], lit: Option<usize>) {
+    let u = g.unit();
     let gap = 3.0 * u;
-    for (i, (choice, [l, t, r, b])) in choices.iter().zip(g.lines(o.width, choices.len())).enumerate() {
+    for (i, (words, [l, t, r, b])) in all.iter().zip(g.lines(o.width, all.len())).enumerate() {
         o.panel([l, t + gap], [r - l, b - t - 2.0 * gap], 10.0 * u, CARD);
-        // A finger needs no place in the menu. A controller does.
-        let lit = i == s.menu.item && s.device != Device::Touch;
-        let words = words::choice(*choice, s);
-        let size = (11.5 * u).min((r - l - 32.0 * u) / Overlay::text_width(&words, 1.0));
-        o.text(&words, [l + 16.0 * u, (t + b + size) * 0.5], Align::Left, size, if lit { GREEN } else { WHITE });
+        let size = (11.5 * u).min((r - l - 32.0 * u) / Overlay::text_width(words, 1.0));
+        o.text(words, [l + 16.0 * u, (t + b + size) * 0.5], Align::Left, size, if lit == Some(i) { GREEN } else { WHITE });
     }
 }
 
@@ -252,12 +375,30 @@ mod tests {
         for (across, tall, edges) in PHONES {
             let g = Glass { tall, edges };
             let u = g.unit();
-            for count in [4, 8, 12] {
+            for count in [4, 10, 12] {
                 for [l, t, r, b] in g.lines(across * u, count) {
                     assert!((b - t) / u >= 44.0 && (r - l) / u > 150.0, "{across} x {tall}, {count}: {}", (b - t) / u);
-                    assert!(l / u >= edges[0] && t / u >= edges[1] && r / u <= across - edges[2] && b / u <= tall - edges[3]);
+                    assert!(
+                        l / u >= edges[0] && t / u >= edges[1] && r / u <= across - edges[2] && b / u <= tall - edges[3]
+                    );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_card_after_a_landing_fits_and_is_clear_of_the_advice_and_the_round_buttons() {
+        for (across, tall, edges) in PHONES {
+            let g = Glass { tall, edges };
+            let u = g.unit();
+            let [card, again, menu] = g.grade(across * u).map(|a| a.map(|v| v / u));
+            assert!(card[1] >= edges[1] + MARGIN + 60.0 && card[3] <= tall - edges[3], "{across} x {tall}: {card:?}");
+            for [l, t, r, b] in [again, menu] {
+                assert!(b - t >= 44.0 && r - l >= 60.0 && l >= card[0] && r <= card[2] && b <= card[3], "{l} {t} {r} {b}");
+            }
+            // See #speed in apps/web/index.html: at the right, half way down or two thirds, 66 points either way.
+            let beside = card[2] <= across - edges[2] - 70.0;
+            assert!(beside || card[3] <= tall * 0.66 - 66.0, "{across} x {tall}: {card:?}");
         }
     }
 

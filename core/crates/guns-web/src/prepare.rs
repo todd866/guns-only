@@ -2,18 +2,23 @@
 
 use crate::failed;
 use guns_app::{SKY, weather};
-use guns_render::land::arrive::Prepared;
+use guns_render::land::arrive::hand_over;
 use guns_render::{CloudField, Grid};
 use guns_render::models::flat;
 use guns_render::models::textures::Picture;
-use js_sys::{Array, Uint8Array};
+use js_sys::{Array, Function, Uint8Array};
 use wasm_bindgen::prelude::*;
 
-/// Work the land out from world.gwp. Returns arrays for `Game.land`.
+/// Work the land out from world.gwp. Every part is given to `ready` with its number, for `Game.landPart`, as soon
+/// as it is done, and is not kept: whole, the land is some 300 MB, and here it would be there twice.
 #[wasm_bindgen]
-pub fn prepare_land(world: &[u8]) -> Result<Array, JsError> {
-    let prepared = Prepared::new(world, SKY.light().sun).map_err(failed)?;
-    Ok(prepared.parts().into_iter().map(Uint8Array::from).collect())
+pub fn prepare_land(world: &[u8], ready: &Function) -> Result<(), JsError> {
+    let mut deaf = false;
+    hand_over(world, SKY.light().sun, |which, bytes| {
+        deaf |= ready.call2(&JsValue::NULL, &(which as u32).into(), &Uint8Array::from(bytes)).is_err();
+    })
+    .map_err(failed)?;
+    if deaf { Err(failed("nobody took the land")) } else { Ok(()) }
 }
 
 /// Grow the clouds, for `Game.clouds`: how far every point is from one, finely and then coarsely, and the

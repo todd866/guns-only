@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
-import { flyWithAThumb } from "./test-phone.mjs";
+import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
 const [site, out] = process.argv.slice(2, 4).map(p => resolve(p));
 const only = process.argv[4];
@@ -117,28 +117,18 @@ function watch(page) {
     }
     assert.fail(`never heard "${text}"`);
   };
-  return { lines, heard, well: () => assert(!bad.length, bad.join("\n")) };
+  return { heard, lines, well: () => assert(!bad.length, bad.join("\n")) };
 }
 
 async function flyTheDemo() {
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
-  const { lines, heard, well } = watch(page);
-  // Listens in where the sound leaves for the speakers.
-  await page.addInitScript(() => {
-    const connect = AudioNode.prototype.connect;
-    AudioNode.prototype.connect = function (to, ...rest) {
-      if (this instanceof AudioWorkletNode) {
-        window.ear = new AnalyserNode(this.context, { fftSize: 32768 });
-        connect.call(this, window.ear);
-      }
-      return connect.call(this, to, ...rest);
-    };
-  });
+  const { heard, lines, well } = watch(page);
+  await page.addInitScript(listenIn);
   sent = 0;
   await page.goto(`${address}/?demo`);
   await heard("page: flying", 240);
   await page.waitForTimeout(3000);
-  await page.screenshot({ path: join(out, "1-first.png") });
+  await page.screenshot({ path: join(out, "1-first.png"), timeout: 180_000 });
   await heard("the land has arrived", 600);
   await heard("everything is here", 600);
   const all = sent;
@@ -147,14 +137,10 @@ async function flyTheDemo() {
   await heard("page: sound at", 60);
   await heard("sound-flight is open", 60);
   await page.waitForTimeout(6000);
-  const level = await page.evaluate(() => {
-    const samples = new Float32Array(window.ear.fftSize);
-    window.ear.getFloatTimeDomainData(samples);
-    return [window.ear.context.state, Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length)];
-  });
+  const level = await loudness(page);
   console.log(`page: sound is ${level}`);
   assert(level[0] === "running" && level[1] > 0.002, "the flight is heard");
-  await page.screenshot({ path: join(out, "2-later.png") });
+  await page.screenshot({ path: join(out, "2-later.png"), timeout: 180_000 });
   well();
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all`);
 }

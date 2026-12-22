@@ -114,6 +114,44 @@ impl Prepared {
     }
 }
 
+/// The same as [`Prepared`], for somewhere short of memory: each part is given away with its number as soon as it
+/// is done, in no order, and is not kept. It never has more than about half of them at once.
+pub fn hand_over(world: &[u8], sun: V3, mut give: impl FnMut(usize, &[u8])) -> Result<(), LandError> {
+    // The number of a picture's largest size.
+    let first = |picture: usize| PICTURES[..picture].iter().map(|p| p.3).sum::<usize>();
+    fn all<T: bytemuck::Pod>(give: &mut impl FnMut(usize, &[u8]), from: usize, copies: bake::Copies<T>) {
+        for (i, (_, texels)) in copies.into_iter().enumerate() {
+            give(from + i, bytemuck::cast_slice(&texels));
+        }
+    }
+    let give = &mut give;
+    let pack = Pack::open(world)?;
+    // The largest first, while there is nothing else.
+    all(give, first(3), bake::cover_land(&pack)?);
+    let ground = Ground::read(&pack)?;
+    all(give, first(2), bake::near_land(&pack, &ground)?);
+    give(first(0), bytemuck::cast_slice(&ground.near));
+    let coarser = bake::coarser_near_heights(&pack)?;
+    let outlook = bake::outlook(&coarser[1].1);
+    all(give, first(0) + 1, coarser);
+    all(give, first(1), bake::far_heights(&ground));
+    let (far, far_water) = bake::far_land(&pack, &ground)?;
+    all(give, first(4), far);
+    let (strokes, tops) = bake::patterns();
+    all(give, first(5), strokes);
+    all(give, first(6), tops);
+    let shade = HillShade::cast([&ground.near, &ground.far], sun, &outlook, &far_water);
+    let alone: [&[u8]; 5] = [
+        bytemuck::cast_slice(&far_water),
+        bytemuck::cast_slice(&outlook),
+        bytemuck::cast_slice(ground.highest()),
+        bytemuck::cast_slice(&shade.near),
+        bytemuck::cast_slice(&shade.far),
+    ];
+    alone.into_iter().enumerate().for_each(|(i, bytes)| give(first(PICTURES.len()) + i, bytes));
+    Ok(())
+}
+
 /// Land on its way in.
 pub struct Arrival {
     parts: Vec<Part>,
@@ -169,6 +207,11 @@ impl Arrival {
         Arrival { parts: Vec::new(), pictures, near, far, highest, soil, outlook: baked.outlook, far_water: baked.far_water, shade }
     }
 
+    /// How many parts there are.
+    pub fn count(&self) -> usize {
+        self.parts.len()
+    }
+
     /// Bytes in one row of a part. Pieces must hold whole rows. `None` past the last part.
     pub fn row_bytes(&self, part: usize) -> Option<usize> {
         self.parts.get(part).map(|p| p.side * p.texel)
@@ -217,5 +260,20 @@ mod tests {
         for (i, (p, bytes)) in listed.iter().zip(held).enumerate() {
             assert_eq!(bytes.len(), p.side * p.side * p.texel, "part {i}");
         }
+    }
+
+    #[test]
+    fn handed_over_a_part_at_a_time_it_is_the_same_land() {
+        let world = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/world.gwp")).unwrap();
+        let sun = V3::from_heading(4.0, 0.2);
+        let prepared = Prepared::new(&world, sun).unwrap();
+        let held = prepared.parts();
+        let mut seen = vec![false; held.len()];
+        hand_over(&world, sun, |i, bytes| {
+            assert!(held[i] == bytes, "part {i}");
+            assert!(!std::mem::replace(&mut seen[i], true), "part {i} came twice");
+        })
+        .unwrap();
+        assert!(seen.iter().all(|s| *s));
     }
 }

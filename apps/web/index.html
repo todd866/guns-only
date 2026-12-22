@@ -39,6 +39,8 @@
       gap: 10px; justify-items: center; font-size: 10px; letter-spacing: .1em; color: #fffc; text-shadow: 0 0 3px #000; animation: come .6s; }
     #speed button { width: 48px; height: 48px; padding: 0; border-radius: 50%; border: 1.5px solid #fff8; background: #0004; color: #fffd;
       font: 300 28px/1 ui-sans-serif, system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+    @media (orientation: portrait) { #speed { top: 66%; } }
+    #speed span { text-transform: uppercase; }
     #speed button.down { background: #fff6; }
     @keyframes come { from { opacity: 0; } }
     [hidden] { display: none !important; }
