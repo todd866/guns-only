@@ -1,0 +1,22 @@
+# A small complete words file, to copy from. The format is described in docs/game/content.md and read by
+# core/crates/guns-app/src/mission/words.rs. This copy is an example: the game does not read it.
+#
+# What is known:
+#   joker            fuel is down to the amount at which you stop and do the next thing
+#   near             fuel is within 500 lb of the leader's
+#   again            this was asked a moment ago
+
+[radio.ops-check.1] HALO
+again | Lodger, ops check. Again. One's eight eight.
+ | Lodger, ops check. One's nine two.
+[radio.ops-check.2] YOU
+joker | Two's joker.
+near !joker | Two's same.
+ | Two's eight one.
+[radio.ops-check.3] HALO
+joker | Copy joker. That's us done.
+ | Copy.
+
+[done] MARSH
+joker once | You brought her back thirsty.
+ | She's back. Good.
