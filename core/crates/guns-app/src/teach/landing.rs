@@ -247,8 +247,8 @@ impl Landing {
                 (ring((doing.lean / 0.55).clamp(-1.0, 1.0) * toward, a.steer.elevation() + deg(4.0) * doing.pull, a.speed), None)
             }
             Leg::Final if self.mine(Part::Line) && a.distance > HANDS_BACK && !a.flare && !self.taken && (self.free < LINE_WAITS || by_hand.is_some() && miss.abs() < 40.0) => {
-                let wide = if by_hand.is_some() { 105.0 } else { 60.0 };
-                if a.distance < 1_000.0 && (miss.abs() > wide && a.lateral.abs() > 0.75 * wide || a.vertical.abs() > 40.0) {
+                let (wide, late) = if by_hand.is_some() { (105.0, 800.0) } else { (60.0, 1_000.0) };
+                if a.distance < late && (miss.abs() > wide && a.lateral.abs() > 0.75 * wide || a.vertical.abs() > 40.0) {
                     // She helps, and it does not count.
                     (self.taken, self.rescued) = (true, true);
                 }
@@ -352,7 +352,7 @@ impl Landing {
             Leg::Base => ("turn.auto", None),
             Leg::Final if a.flare => ("flare.ask", Some((Move::Fly([0.0, 1.0]), "NOSE UP"))),
             // One thing at a time, and the line comes first.
-            Leg::Final if self.mine(Part::Speed) && to_line(frame).abs() < deg(4.0) && self.pushed(a.fast) => {
+            Leg::Final if self.mine(Part::Speed) && (to_line(frame).abs() < deg(4.0) || a.fast.abs() > 22.0 * KT) && self.pushed(a.fast) => {
                 let push = if a.fast > 6.0 * KT {
                     Some((Move::Power(-1.0), "SLOWER"))
                 } else if a.fast < -6.0 * KT {
