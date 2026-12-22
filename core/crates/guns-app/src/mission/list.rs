@@ -220,7 +220,7 @@ const fn farm(hay: &'static str) -> [Visitor; ROWS * LONG + FENCES + HILL] {
         all[n + k] = if k < 16 {
             Visitor { name: "fence", at: [FIELD[0] + side * (ACROSS[1] + 6.0), FIELD[1] - ACROSS[0] + 24.0 + 48.0 * i], heading: 0.0, room: 5.0 }
         } else {
-            Visitor { name: "fence", at: [FIELD[0] - ACROSS[1] + 21.0 + 48.0 * (i - 8.0), FIELD[1] + side * (ACROSS[0] + 5.0)], heading: 1.570_796, room: 5.0 }
+            Visitor { name: "fence", at: [FIELD[0] - ACROSS[1] + 21.0 + 48.0 * (i - 8.0), FIELD[1] + side * (ACROSS[0] + 5.0)], heading: core::f64::consts::FRAC_PI_2, room: 5.0 }
         };
         k += 1;
     }
@@ -253,7 +253,7 @@ fn river() -> Vec<Lively> {
         Lively::Pickup { near: [20_900.0, 20_000.0] },
         Lively::Pickup { near: [5_490.0, 27_450.0] },
         Lively::Hay { at: FIELD, facing: 0.0, half: ACROSS },
-        Lively::Person { at: [4_314.0, 27_075.0], facing: 3.14, temper: Temper::ShakesFist },
+        Lively::Person { at: [4_314.0, 27_075.0], facing: core::f64::consts::PI, temper: Temper::ShakesFist },
     ]
 }
 

@@ -144,12 +144,12 @@ async function bringTheRest(game, module, first, room, map) {
   const landPart = (which, bytes) => game.landPart(which, bytes);
   onPiece(landPart);
   const scenery = load(["scenery"]);
-  /** Works out some land and hands it over. It goes to the graphics card as it comes, so that the whole of it is never here at once. */
+  const settled = async () => { while (game.arriving()) await nextPicture(); };
+  /** Works out some land and hands it over. */
   const settle = async (draft, world, roads, towns) => {
     // What came before has to be on the card first.
-    while (game.arriving()) await nextPicture();
+    await settled();
     const sun = game.land(draft, (await scenery).scenery, roads, towns);
-    onPiece((which, bytes) => game.landPart(which, bytes));
     // Handing them to the other thread takes them from this one.
     await ask("land", world, roads.slice(), towns.slice(), sun);
   };

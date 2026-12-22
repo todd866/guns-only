@@ -5,10 +5,12 @@ use guns_app::runway::Runway;
 use guns_app::thumb::{SPEED_START, Thumb};
 use guns_app::when::When;
 use guns_app::{App, Go, Land, Page, Plain, Settings, Terrain};
-use guns_core::frame::Leg;
+use guns_core::frame::{Leg, StartStep, WingPhase};
 use guns_core::units::{FT, KT, to_deg};
 use guns_core::{Controls, Device, DeviceInput, Rng, V3, v3};
 use guns_flight::Handling;
+use guns_app::taxi::Drive;
+use guns_render::guns_world::roads::{Kind, Roads};
 use guns_render::guns_world::towns::Towns;
 use guns_render::guns_world::{Ground, Pack, maps};
 use std::sync::{Arc, OnceLock};
@@ -76,6 +78,52 @@ fn every_way_home_is_clear() {
             assert!(left.is_none_or(|left| left == (side < 0.0)), "{name}: the wrong way round");
         }
     }
+}
+
+/// From cold, along the real taxiways behind a leader, up after him; and the way back is paving all the way.
+#[test]
+fn it_taxies_out_at_elmendorf() {
+    let land = alaska();
+    let (runway, ways) = (land.runway().unwrap(), land.ways().unwrap());
+    let read = |name: &str| std::fs::read(format!("{}/../../assets/world/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let (towns, roads) = (Towns::read(&read("alaska.gwt")).unwrap(), Roads::read(&read("alaska.gwr")).unwrap());
+    let closed = maps::ALASKA.runways.iter().find(|r| r.closed).unwrap();
+    for path in [&ways.out, &ways.back] {
+        for k in 0..(path.length() / 5.0) as u32 {
+            let ([x, z], _) = path.at(f64::from(k) * 5.0);
+            let on = |r: &Runway| r.place(v3(x, 0.0, z)).cross.abs() < r.width * 0.5 + 8.0;
+            let line = roads.near([x, z], 9.0).iter().any(|w| roads.ways[*w].kind == Kind::Taxiway);
+            let paved = on(&runway) || on(&closed.into()) || line || towns.lots.iter().any(|l| l.apron && l.covers([x, z]));
+            assert!(paved, "grass at {x:.0} {z:.0}");
+            assert!(land.roof(x, z, 14.0) < land.height(x, z), "a building at {x:.0} {z:.0}");
+        }
+    }
+    let mut f = Flight::on_the_ramp(Handling::Corrected, &runway, &ways, &land, false);
+    let mut lined_up = None;
+    for tick in 0..900 * 120 {
+        let frame = f.frame(&land);
+        if matches!(frame.start.step, StartStep::Cold | StartStep::Clear | StartStep::Dark) && tick % 120 == 0 {
+            f.press();
+        }
+        let intent = if frame.taxi.on {
+            Intent::Drive(Drive { go: 0.6, help: true, ..Default::default() })
+        } else {
+            let lift = frame.approach.leg == Leg::Rotate;
+            let go = frame.wing.since.is_some_and(|t| t >= 15.0);
+            Intent::Thumb(Thumb { go, touching: lift, y: if lift { -0.6 } else { 0.0 }, speed: 300.0 * KT, ..THUMB })
+        };
+        f.step(&intent, &land);
+        assert!(f.crashed.is_none());
+        if !f.frame(&land).taxi.on && lined_up.is_none() {
+            lined_up = Some((tick / 120, runway.place(f.jet.pos)));
+        }
+        if f.frame(&land).wing.phase == WingPhase::Settled {
+            let (when, at) = lined_up.expect("a take-off");
+            println!("lined up after {when} s, {at:?}; following after {} s", tick / 120);
+            return assert!(at.cross.abs() < 6.0 && at.along < 400.0);
+        }
+    }
+    panic!("lined up {lined_up:?}, and now at {:?}", f.jet.pos);
 }
 
 #[test]

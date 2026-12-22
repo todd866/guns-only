@@ -89,7 +89,7 @@ impl Low {
         if jet.agl < self.route.floors[0] {
             self.under += DT;
         }
-        let far = |p: [f64; 2], q: [f64; 2]| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
+        let far = |p: [f64; 2], q: [f64; 2]| v3(p[0] - q[0], 0.0, p[1] - q[1]).length();
         let here = [jet.pos.x, jet.pos.z];
         if let [(_, now), (_, then), ..] = self.route.way[self.next.min(self.route.way.len() - 1)..]
             && (far(here, now) < if self.next == self.route.beside { ROUND } else { THERE } || far(here, then) < far(now, then))
@@ -120,7 +120,7 @@ impl Low {
                 "right"
             };
             b.record.note(height);
-            let instead = if self.saved.is_some() { Some("saved") } else { Some("wrong").filter(|_| self.wrong && self.passed.is_some()) };
+            let instead = if self.saved.is_some() { Some("saved") } else { (self.wrong && self.passed.is_some()).then_some("wrong") };
             self.photographs.finish_pass(b, jet, time, land, instead);
         }
     }

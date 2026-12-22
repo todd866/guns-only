@@ -77,6 +77,8 @@ pub enum Go {
     StraightIn,
     First,
     KnikArm,
+    /// The same as [`Go::Ramp`], for runway 06.
+    Ramp06,
     TakeOff24,
     TakeOff06,
     Break06,
@@ -90,10 +92,9 @@ pub enum Go {
 }
 
 impl Go {
-    pub const VALLEY: [Go; 11] = [
+    /// The one a newcomer sees, so the easy things come first and the other country last.
+    pub const VALLEY: [Go; 9] = [
         Go::Photographs,
-        Go::Push,
-        Go::Low,
         Go::About,
         Go::TakeOff,
         Go::Land,
@@ -103,10 +104,10 @@ impl Go {
         Go::First,
         Go::ToAlaska,
     ];
-    pub const ALASKA: [Go; 10] =
-        [Go::Push, Go::Low, Go::KnikArm, Go::TakeOff24, Go::TakeOff06, Go::Break06, Go::Break24, Go::Palmer, Go::When, Go::ToValley];
+    pub const ALASKA: [Go; 11] =
+        [Go::Push, Go::Low, Go::KnikArm, Go::Ramp06, Go::TakeOff24, Go::TakeOff06, Go::Break06, Go::Break24, Go::Palmer, Go::When, Go::ToValley];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 16] = [
+    const WORDS: [(&str, Go); 17] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -118,6 +119,7 @@ impl Go {
         ("alaska-push", Go::Push),
         ("alaska-low", Go::Low),
         ("alaska-knik", Go::KnikArm),
+        ("alaska-ramp-06", Go::Ramp06),
         ("alaska-off-24", Go::TakeOff24),
         ("alaska-off-06", Go::TakeOff06),
         ("alaska-break-06", Go::Break06),
@@ -159,7 +161,7 @@ impl Go {
     pub fn runway(self) -> Option<[&'static str; 2]> {
         match self {
             Go::TakeOff24 | Go::Break24 => Some(["Elmendorf", "24"]),
-            Go::TakeOff06 | Go::Break06 => Some(["Elmendorf", "06"]),
+            Go::Ramp06 | Go::TakeOff06 | Go::Break06 => Some(["Elmendorf", "06"]),
             Go::Palmer => Some(["Palmer", "34"]),
             _ => None,
         }
@@ -180,6 +182,7 @@ impl Go {
             Go::StraightIn => "LAND, STRAIGHT IN",
             Go::First => "THE FIRST FLIGHT AGAIN",
             Go::KnikArm => "OVER THE KNIK ARM",
+            Go::Ramp06 => "FROM THE RAMP",
             Go::TakeOff24 => "TAKE OFF, RUNWAY 24",
             Go::TakeOff06 => "TAKE OFF, RUNWAY 06",
             Go::Break06 => "OVERHEAD, RUNWAY 06",
