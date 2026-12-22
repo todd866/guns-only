@@ -24,6 +24,18 @@ pub enum JetKind {
     F22,
     Su27,
     Su35,
+    /// Big ones that fly in company: something that carries, something that gives fuel, and the old white
+    /// jet with the dish.
+    Airlifter,
+    Tanker,
+    Radar,
+}
+
+impl JetKind {
+    /// Flown by people who sit still for ten hours.
+    pub fn is_heavy(self) -> bool {
+        matches!(self, JetKind::Airlifter | JetKind::Tanker | JetKind::Radar)
+    }
 }
 
 /// Paint. On a bandit it tells the player who is flying it.
@@ -84,6 +96,8 @@ pub struct JetFrame {
     pub throttle: f64,
     /// What the engine is giving, same scale, after its lag.
     pub power: f64,
+    /// Whether the engines are running at all: 0 cold, 1 yes, and between them while they start.
+    pub running: f32,
     /// Afterburner flame, 0..1.
     pub burner: f32,
     /// Cloud torn out of the air over the wing by a hard pull, 0..1.
@@ -125,6 +139,7 @@ impl Default for JetFrame {
             agl: 0.0,
             throttle: 0.0,
             power: 0.0,
+            running: 1.0,
             burner: 0.0,
             vapour: 0.0,
             vortex: 0.0,
@@ -323,6 +338,94 @@ pub struct ApproachFrame {
     pub grade: Option<u32>,
 }
 
+/// On a taxiway, following its line.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TaxiFrame {
+    pub on: bool,
+    /// Metres to the end of the line, and right of it.
+    pub left: f64,
+    pub off_line: f64,
+    /// Metres to whoever is ahead, middle to middle.
+    pub gap: Option<f64>,
+    /// Everybody has been told to stand still.
+    pub held: bool,
+    /// How far the nose is down on its leg, radians, and the furthest it has been.
+    pub nose_down: f64,
+    pub hardest: f64,
+    pub on_grass: bool,
+    /// Times somebody has had to come with a tractor.
+    pub pulled_out: u32,
+    /// Places on the line ahead, on the ground, some metres apart. At its end they are all the same.
+    pub line: [V3; 9],
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StartStep {
+    /// Nothing to do with starting: the engines have been running all along.
+    #[default]
+    None,
+    Cold,
+    /// The pilot has made the sign, and waits for it to come back.
+    Signed,
+    /// It has. Now he may press.
+    Clear,
+    Turning,
+    /// It died, and every screen with it.
+    Dark,
+    /// Switched off, for a count of ten.
+    Counting,
+    Running,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StartFrame {
+    pub step: StartStep,
+    /// 0 cold .. 1 idling.
+    pub turning: f32,
+    /// Share of the warning lights still lit.
+    pub warnings: f32,
+    pub count: u32,
+    /// Times it was pressed before it was safe.
+    pub refused: u32,
+}
+
+/// How it goes with the aircraft the player is to fly beside.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WingPhase {
+    /// Nobody to fly with, or too far off to matter yet.
+    #[default]
+    Apart,
+    /// Near him and not in place.
+    Closing,
+    /// In place and holding still.
+    Settled,
+    /// Gone past him.
+    Overshot,
+    /// He has been out of sight too long for anybody to say where he is.
+    Lost,
+}
+
+/// Flying with somebody: where he is, and where the player's place beside him is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WingFrame {
+    pub lead: Option<JetId>,
+    /// The place to be.
+    pub place: V3,
+    /// How far the player is from it: right, up and ahead, metres.
+    pub off: V3,
+    /// To the leader himself.
+    pub distance: f64,
+    /// How fast that is shrinking, m/s.
+    pub closing: f64,
+    pub phase: WingPhase,
+    /// Seconds in place without a break.
+    pub settled: f64,
+    /// Seconds of being nearly so.
+    pub arriving: f64,
+    /// Seconds since he began his take-off or his break: the next one leaves room.
+    pub since: Option<f64>,
+}
+
 /// Something that happened, for effects, sound, rumble and the score display.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Event {
@@ -366,6 +469,11 @@ pub enum EventKind {
     GearMoved,
     Touchdown,
     Stopped,
+    /// In place beside the leader, gone past him, out of place again, and nowhere to be seen.
+    Joined,
+    Overshot,
+    Drifted,
+    LostLeader,
     OutOfAmmo,
     LowFuel,
 }
@@ -389,6 +497,9 @@ pub struct Frame {
     pub gcas: GcasFrame,
     pub sortie: SortieFrame,
     pub approach: ApproachFrame,
+    pub wing: WingFrame,
+    pub taxi: TaxiFrame,
+    pub start: StartFrame,
     /// Events since the previous tick.
     pub events: Vec<Event>,
 }
@@ -407,8 +518,10 @@ impl Frame {
         let mut out = b.clone();
         out.time = lerp(a.time, b.time, t);
         out.player = blend_jet(&a.player, &b.player, t);
-        for j in &mut out.others {
-            if let Some(before) = a.others.iter().find(|p| p.id == j.id) {
+        for (i, j) in out.others.iter_mut().enumerate() {
+            // Almost always in the same order. Looking for each of ninety among ninety is worth avoiding.
+            let before = a.others.get(i).filter(|p| p.id == j.id);
+            if let Some(before) = before.or_else(|| a.others.iter().find(|p| p.id == j.id)) {
                 *j = blend_jet(before, j, t);
             }
         }

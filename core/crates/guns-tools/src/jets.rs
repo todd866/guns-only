@@ -9,10 +9,10 @@ use crate::picture::Picture;
 use guns_core::{Frame, JetKind, Livery, V3};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
-use scenes::{below, chase, cockpit, crowd, edge, engines, exhaust, flame, formation, high, pass, roll, vapour};
+use scenes::{below, chase, cockpit, crowd, edge, engines, exhaust, flame, formation, high, pass, roll, vapour, heavies};
 use std::path::{Path, PathBuf};
 
-const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "engines", "edge", "crowd", "high", "vapour"];
+const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "engines", "edge", "crowd", "high", "vapour", "heavies"];
 
 /// One picture to draw: everything `Scene` needs, owned.
 struct Shot {
@@ -90,6 +90,13 @@ pub fn run(args: &[String]) {
             // Alone and with seven jets out of sight behind the camera. The two should match.
             let frames = [0, 7].map(|behind| crowd(behind).draw(&mut stage));
             Picture::grid(&frames, 2).save(out);
+        }
+        "heavies" => {
+            stage.load_heavies();
+            let shot = heavies(0);
+            stage.trails(shot.frame.others.iter().flat_map(|j| (0..60).map(|i| guns_render::TrailPoint { at: j.pos - j.vel * (f64::from(i) * 0.8) - j.vel * 0.12, age: i as f32 * 0.8, thick: if i < 59 { 1.0 } else { 0.0 } })).collect());
+            let frames = [0, 1].map(|view| heavies(view).draw(&mut stage));
+            Picture::grid(&frames, 1).save(out);
         }
         "vapour" => {
             let frames: Vec<Picture> = [(0, 0.9), (1, 0.9), (2, 0.9), (3, 0.9), (0, 0.35), (1, 0.35)].map(|(view, how)| vapour(view, how).draw(&mut stage)).into();

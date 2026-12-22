@@ -1,6 +1,7 @@
 //! The ground as the flight sees it.
 
 use crate::runway::Runway;
+use crate::taxi::{Path, Ways};
 use guns_render::guns_world::{Ground, Map, Paving, Runway as Strip, maps};
 use guns_render::guns_world::towns::Towns;
 use std::sync::{Arc, OnceLock};
@@ -17,6 +18,10 @@ pub trait Land {
     /// Which country it is.
     fn map(&self) -> &'static Map {
         &maps::CANYON
+    }
+    /// How to drive from the ramp to the runway and back.
+    fn ways(&self) -> Option<Ways> {
+        None
     }
     /// This is the land itself, and not a rough map to be going on with.
     fn is_whole(&self) -> bool {
@@ -40,6 +45,32 @@ pub fn runways(map: &'static Map) -> &'static [Runway] {
         let open = map.runways.iter().filter(|r| !r.closed && r.paving == Paving::Paved && r.length > 1_000.0);
         open.flat_map(|r| if map.northern { vec![*r, r.other_way()] } else { vec![*r] }).map(|r| Runway::from(&r)).collect()
     })
+}
+
+/// The lines of the second country's field have yet to be laid out.
+fn ways(map: &'static Map) -> Option<Ways> {
+    static WAYS: OnceLock<Ways> = OnceLock::new();
+    (*map == maps::CANYON).then(|| WAYS.get_or_init(|| home_ways(&map.home().into())).clone())
+}
+
+/// The yellow lines of the first airfield, which pavement.wgsl paints: a taxiway beside the runway, 120 m to
+/// the right of it, with a way across at each end, and the ramp half way along.
+fn home_ways(runway: &Runway) -> Ways {
+    let line = |places: &[(f64, f64)], on_runway: f64| {
+        let corners: Vec<[f64; 2]> = places
+            .iter()
+            .map(|(along, right)| {
+                let p = runway.point(*along, *right);
+                [p.x, p.z]
+            })
+            .collect();
+        Arc::new(Path::new(&corners, on_runway))
+    };
+    let far = runway.length - 12.0;
+    Ways {
+        out: line(&[(720.0, 215.0), (720.0, 120.0), (12.0, 120.0), (12.0, 0.0), (90.0, 0.0)], 0.0),
+        back: line(&[(100.0, 0.0), (far, 0.0), (far, 120.0), (720.0, 120.0), (720.0, 215.0)], far - 100.0),
+    }
 }
 
 impl From<&Strip> for Runway {
@@ -81,9 +112,13 @@ impl Land for Arc<Ground> {
     fn runways(&self) -> &[Runway] {
         runways(self.as_ref().map())
     }
+    fn ways(&self) -> Option<Ways> {
+        ways(self.map())
+    }
 }
 
 /// The ground with whatever has been built on it.
+#[derive(Clone)]
 pub struct Terrain {
     ground: Arc<Ground>,
     towns: Option<Arc<Towns>>,
@@ -116,6 +151,9 @@ impl Land for Terrain {
     fn runways(&self) -> &[Runway] {
         // A draft of a map has no paving yet.
         if self.ground.map().towns.is_some() && self.towns.is_none() { &[] } else { runways(self.ground.map()) }
+    }
+    fn ways(&self) -> Option<Ways> {
+        ways(self.map())
     }
 }
 

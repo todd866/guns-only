@@ -63,7 +63,13 @@ const CHOICES: [Choice; 10] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Go {
     Photographs,
+    /// Over a lake at eleven, with ninety others.
+    Push,
     About,
+    /// Behind somebody who flies to be caught.
+    Follow,
+    /// From cold on the ramp: start, taxi out behind a leader, and follow him up.
+    Ramp,
     TakeOff,
     Land,
     StraightIn,
@@ -82,17 +88,31 @@ pub enum Go {
 }
 
 impl Go {
-    pub const VALLEY: [Go; 7] = [Go::Photographs, Go::About, Go::TakeOff, Go::Land, Go::StraightIn, Go::First, Go::ToAlaska];
-    pub const ALASKA: [Go; 8] =
-        [Go::KnikArm, Go::TakeOff24, Go::TakeOff06, Go::Break06, Go::Break24, Go::Palmer, Go::When, Go::ToValley];
+    pub const VALLEY: [Go; 10] = [
+        Go::Photographs,
+        Go::Push,
+        Go::About,
+        Go::TakeOff,
+        Go::Land,
+        Go::StraightIn,
+        Go::Follow,
+        Go::Ramp,
+        Go::First,
+        Go::ToAlaska,
+    ];
+    pub const ALASKA: [Go; 9] =
+        [Go::Push, Go::KnikArm, Go::TakeOff24, Go::TakeOff06, Go::Break06, Go::Break24, Go::Palmer, Go::When, Go::ToValley];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 12] = [
+    const WORDS: [(&str, Go); 15] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
         ("canyon-overhead", Go::Land),
         ("canyon-straight-in", Go::StraightIn),
+        ("canyon-follow", Go::Follow),
+        ("canyon-ramp", Go::Ramp),
         ("canyon-first", Go::First),
+        ("alaska-push", Go::Push),
         ("alaska-knik", Go::KnikArm),
         ("alaska-off-24", Go::TakeOff24),
         ("alaska-off-06", Go::TakeOff06),
@@ -109,6 +129,18 @@ impl Go {
     /// Where it is flown.
     pub fn map(self) -> &'static Map {
         if Go::ALASKA.contains(&self) { &maps::ALASKA } else { &maps::CANYON }
+    }
+
+    /// The mission it is, if it is one, by its name in `mission::list`.
+    pub fn mission(self) -> Option<&'static str> {
+        match self {
+            Go::Photographs => Some("topside"),
+            Go::Push => Some("push"),
+            _ => None,
+        }
+    }
+    pub fn of_mission(id: &str) -> Option<Go> {
+        Go::WORDS.iter().map(|(_, go)| *go).find(|go| go.mission() == Some(id))
     }
 
     pub fn word(self) -> Option<&'static str> {
@@ -132,7 +164,10 @@ impl Go {
     pub fn name(self, learner: bool, when: When) -> &'static str {
         match self {
             Go::Photographs => "PHOTOGRAPHS FOR DOT",
+            Go::Push => "THE PUSH",
             Go::About => "FLY ABOUT",
+            Go::Follow => "FOLLOW A FRIEND",
+            Go::Ramp => "FROM THE RAMP",
             Go::TakeOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
             Go::Land => "THE OVERHEAD AND LAND",

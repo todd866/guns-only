@@ -53,6 +53,11 @@ impl Speech {
         }
     }
 
+    /// Seconds since the line now said was begun.
+    pub fn age(&self) -> f64 {
+        self.age
+    }
+
     pub fn is_quiet(&self) -> bool {
         self.now.is_none() && self.next.is_empty()
     }

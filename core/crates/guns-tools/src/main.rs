@@ -3,6 +3,9 @@
 //! `guns shot OUT.png [WIDTHxHEIGHT]` draws one fixed view.
 //! `guns fly FOLDER [WIDTHxHEIGHT] [detail]` flies the demo the apps have, and keeps a picture of each part.
 //! `guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]` goes from the valley to Alaska and keeps what is there: alaska-off-24, for one.
+//! `guns wing FOLDER [WIDTHxHEIGHT] [detail]` catches up a leader and flies on his wing.
+//! `guns ramp FOLDER [WIDTHxHEIGHT] [detail]` starts the engines and drives out to the runway.
+//! `guns crowd FOLDER [WIDTHxHEIGHT] [detail]` puts ninety aircraft in the sky and looks at them.
 //! `guns landing FOLDER [WIDTHxHEIGHT] [detail]` takes off, flies the overhead circuit to a landing, and keeps every leg.
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
@@ -25,6 +28,7 @@ mod learn;
 mod life;
 mod metalfx;
 mod mission;
+mod push;
 mod offscreen;
 mod picture;
 mod sky;
@@ -41,6 +45,9 @@ fn main() {
         Some("fly") => fly::fly(&args[1..]),
         Some("go") => fly::go(&args[1..]),
         Some("landing") => fly::landing(&args[1..]),
+        Some("wing") => fly::wing(&args[1..]),
+        Some("ramp") => fly::ramp(&args[1..]),
+        Some("crowd") => fly::crowd(&args[1..]),
         #[cfg(feature = "bake")]
         Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
@@ -53,7 +60,7 @@ fn main() {
         Some("time") => timing::run(&args[1..]),
         Some("sky") => sky::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns landing FOLDER [WIDTHxHEIGHT] [detail]\n       guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns landing FOLDER [WIDTHxHEIGHT] [detail]\n       guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]\n       guns wing FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);
         }
     }

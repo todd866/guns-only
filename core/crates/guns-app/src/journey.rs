@@ -42,14 +42,14 @@ impl Traveller {
 
     /// Once before every picture.
     pub fn go_on(&mut self, app: &mut App, renderer: &mut Renderer) {
-        let Some(to) = app.journey() else {
+        let Some(to) = app.bound_for() else {
             // Never started, or they thought better of it.
             self.going = None;
             return;
         };
         let going = match &mut self.going {
             Some(going) if going.to == to => going,
-            going => going.insert(set_off(&self.folder, to, app.conditions_over(to).sun, renderer.cloud_grid())),
+            going => going.insert(set_off(&self.folder, to, app.sun_over(to), renderer.cloud_grid())),
         };
         if going.here.is_none() {
             match going.coming.try_recv() {
@@ -72,7 +72,7 @@ impl Traveller {
     fn fail(&mut self, app: &mut App, why: &str) {
         log::error!("the journey ended: {why}");
         self.going = None;
-        app.journey_failed();
+        app.stay();
     }
 }
 

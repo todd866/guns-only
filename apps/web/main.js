@@ -140,6 +140,9 @@ async function bringTheRest(game, module, first, room, map) {
     console.log(`[guns] page: the cockpit is ready after ${since()}`);
   };
   const none = () => new Uint8Array(0);
+  // They go to the graphics card as they come, so that the whole of it is never here at once.
+  const landPart = (which, bytes) => game.landPart(which, bytes);
+  onPiece(landPart);
   const scenery = load(["scenery"]);
   /** Works out some land and hands it over. It goes to the graphics card as it comes, so that the whole of it is never here at once. */
   const settle = async (draft, world, roads, towns) => {
@@ -155,6 +158,7 @@ async function bringTheRest(game, module, first, room, map) {
     const f = await load([`draft-${map}`]);
     await settle(true, f[`draft-${map}`], none(), none());
     console.log(`[guns] page: a draft of the land is ready after ${since()}`);
+    await settled();
   };
   const land = async () => {
     const built = [`roads-${map}`, `towns-${map}`].filter(name => FILES[name]);
@@ -174,12 +178,14 @@ async function bringTheRest(game, module, first, room, map) {
   const afresh = () => {
     end();
     ({ ask, end, onPiece } = helper(module));
+    onPiece(landPart);
   };
   if (room.deaths < 2) {
+    // No draft: for a moment there would be two lands.
     afresh();
     await land();
     end();
-    while (game.arriving()) await nextPicture();
+    await settled();
     if (room.deaths < 1) {
       afresh();
       await jet();

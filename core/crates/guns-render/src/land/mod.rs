@@ -5,8 +5,8 @@
 
 pub mod arrive;
 mod bake;
-mod clear;
 mod company;
+mod clear;
 mod crowd;
 mod fields;
 mod grid;

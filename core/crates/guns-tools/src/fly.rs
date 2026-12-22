@@ -1,8 +1,9 @@
 //! The apps' own demo and a landing, flown without a display and faster or slower than life.
 
 use crate::offscreen::Stage;
+use guns_app::flight::Begin;
 use guns_app::{App, Assets, Go, Traveller};
-use guns_core::frame::Leg;
+use guns_core::frame::{Leg, StartStep};
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, button};
 use guns_render::Quality;
@@ -92,7 +93,7 @@ pub fn go(args: &[String]) {
     let set_off = std::time::Instant::now();
     let mut time = 0.0;
     let mut longest = 0.0f64;
-    while app.journey().is_some() {
+    while app.bound_for().is_some() {
         std::thread::sleep(std::time::Duration::from_millis(5));
         time += 1.0 / 60.0;
         app.advance(time, &DeviceInput::default());
@@ -167,7 +168,7 @@ pub fn landing(args: &[String]) {
             };
             if since == look_at {
                 taken += 1;
-                for view in ["cockpit", "chase"] {
+                for view in ["chase", "cockpit"] {
                     for _ in 0..(LEAD * 60.0) as u32 {
                         frames(&mut app, 1, input);
                         stage.draw(&app.scene());
@@ -183,6 +184,123 @@ pub fn landing(args: &[String]) {
             }
         }
     }
+}
+
+/// Catch up a leader and sit on his wing, by remote with the thumb hardly used: far, near, in place, close
+/// in, and round a turn.
+pub fn wing(args: &[String]) {
+    let (mut stage, mut app, size, folder) = begin(args, false, b"");
+    let mut time = 0.0;
+    let mut frames = |app: &mut App, n: u32, input: DeviceInput| {
+        for _ in 0..n {
+            time += 1.0 / 60.0;
+            app.advance(time, &DeviceInput { device: Device::Remote as u32, ..input });
+        }
+    };
+    let press = |b: u32| DeviceInput { pressed: b, buttons: b, ..slide(0.0) };
+    frames(&mut app, 5, slide(0.0));
+    app.start(Begin::Join);
+    frames(&mut app, 30, slide(0.0));
+    let mut shoot = |app: &mut App, frames: &mut dyn FnMut(&mut App, u32, DeviceInput), name: &str| {
+        for view in ["chase", "cockpit"] {
+            for _ in 0..(LEAD * 60.0) as u32 {
+                frames(app, 1, slide(0.0));
+                stage.draw(&app.scene());
+            }
+            keep(&mut stage, app, size, format!("{folder}/{name}-{view}.png"));
+            frames(app, 1, press(button::PLAY_PAUSE));
+        }
+    };
+    shoot(&mut app, &mut frames, "1-far");
+    for (name, distance) in [("2-nearer", 700.0), ("3-near", 220.0)] {
+        while app.frame().wing.distance > distance {
+            frames(&mut app, 1, slide(0.0));
+        }
+        shoot(&mut app, &mut frames, name);
+    }
+    let settled = |app: &mut App, frames: &mut dyn FnMut(&mut App, u32, DeviceInput), seconds: f64| {
+        for _ in 0..120 * 60 {
+            if app.frame().wing.settled > seconds {
+                break;
+            }
+            frames(app, 1, slide(0.0));
+        }
+        println!("{:?}", app.frame().wing);
+    };
+    settled(&mut app, &mut frames, 3.0);
+    shoot(&mut app, &mut frames, "4-following");
+    for name in ["5-beside", "6-close"] {
+        frames(&mut app, 1, press(button::UP));
+        settled(&mut app, &mut frames, 6.0);
+        shoot(&mut app, &mut frames, name);
+    }
+    app.lead_turns(-25.0);
+    frames(&mut app, 12 * 60, slide(0.0));
+    shoot(&mut app, &mut frames, "7-turning");
+}
+
+/// From cold on the ramp out to the runway behind a leader, by remote, with a picture of each part.
+pub fn ramp(args: &[String]) {
+    let (mut stage, mut app, size, folder) = begin(args, false, b"");
+    app.start(Begin::Ramp);
+    let (mut time, mut taken) = (0.0, Vec::new());
+    for i in 0..340 * 60 {
+        let f = app.frame();
+        let (step, t) = (f.start.step, f.taxi);
+        let click = matches!(step, StartStep::Cold | StartStep::Clear | StartStep::Dark) && i % 90 == 89;
+        let y = if t.on { 0.62 } else { 0.0 };
+        // The first touch is the middle, so the thumb lands there and then slides.
+        let thumb = slide(if i % 600 < 2 { 0.0 } else { y });
+        let input = if click { DeviceInput { pressed: button::CLICK, buttons: button::CLICK, ..thumb } } else { thumb };
+        let name = match step {
+            StartStep::Cold => "1-cold",
+            StartStep::Dark => "2-dark",
+            StartStep::Counting if f.start.count == 5 => "3-counting",
+            StartStep::Turning if f.start.turning > 0.8 => "4-waking",
+            StartStep::Running if t.on && t.left < 830.0 => "5-out",
+            _ => "",
+        };
+        let name = match name {
+            "5-out" if t.left < 60.0 => "8-onto-the-runway",
+            "5-out" if t.left < 230.0 => "7-near-the-end",
+            "5-out" if t.left < 520.0 => "6-along",
+            _ if !t.on && f.approach.leg == Leg::LineUp && f.wing.since.is_some_and(|s| s > 6.0) => "9-he-goes",
+            other => other,
+        };
+        time += 1.0 / 60.0;
+        app.advance(time, &DeviceInput { device: Device::Remote as u32, ..input });
+        if !name.is_empty() && !taken.contains(&name) {
+            taken.push(name);
+            for _ in 0..(LEAD * 60.0) as u32 {
+                time += 1.0 / 60.0;
+                app.advance(time, &DeviceInput { device: Device::Remote as u32, ..thumb });
+                stage.draw(&app.scene());
+            }
+            keep(&mut stage, &app, size, format!("{folder}/{name}.png"));
+            // Every other one from the cockpit.
+            time += 1.0 / 60.0;
+            app.advance(time, &DeviceInput { device: Device::Remote as u32, pressed: button::PLAY_PAUSE, buttons: button::PLAY_PAUSE, ..thumb });
+        }
+        if taken.contains(&"9-he-goes") {
+            break;
+        }
+    }
+}
+
+/// Ninety aircraft waiting in layers, all turning the same way, seen by somebody among them.
+pub fn crowd(args: &[String]) {
+    let (mut stage, mut app, size, folder) = begin(args, false, b"");
+    app.start(Begin::Join);
+    app.fill_the_sky(90);
+    let mut time = 0.0;
+    for i in 0..15 * 60 {
+        time += 1.0 / 60.0;
+        app.advance(time, &DeviceInput { device: Device::Remote as u32, ..slide(0.0) });
+        if i >= 15 * 60 - 12 {
+            stage.draw(&app.scene());
+        }
+    }
+    keep(&mut stage, &app, size, format!("{folder}/crowd.png"));
 }
 
 /// A thumb slid up or down the pad.
