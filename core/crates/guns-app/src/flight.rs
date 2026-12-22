@@ -14,6 +14,7 @@ use guns_core::math::{self, smoothstep};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, Quat, V3, v3};
 use guns_flight::{Atmosphere, Command, Gear, Handling, Jet, Pilot, Power, Roll, Start, Stick, calibrated, f22, steady_wind};
+use guns_render::guns_world::{Map, maps};
 
 /// What the player asks for this tick. Enough, with the start, to fly the same flight again.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,9 +63,6 @@ pub struct Flight {
     pub damp: f64,
 }
 
-/// Where a flight begins: east, height and north, metres, and the compass heading.
-const START: [f64; 3] = [18_000.0, 930.0, 42_000.0];
-const START_HEADING: f64 = 225.0;
 
 /// Height of the jet's middle above the ground when its belly touches.
 const BELLY: f64 = 1.2;
@@ -88,27 +86,32 @@ pub enum Begin {
 }
 
 impl Flight {
-    /// In the air over the canyon at about 3,000 feet, with the evening sun ahead.
+    /// In the air where flights over the first map begin.
     pub fn new(law: Handling) -> Flight {
-        Flight::begin(law, v3(START[0], START[1], START[2]), V3::from_heading(deg(START_HEADING), 0.0), 400.0 * KT)
+        Flight::over(&maps::CANYON, law)
     }
 
-    pub fn from(begin: Begin, law: Handling, runway: &Runway) -> Flight {
+    /// In the air where flights over this map begin.
+    pub fn over(map: &Map, law: Handling) -> Flight {
+        Flight::begin(law, v3(map.start[0], map.start[1], map.start[2]), V3::from_heading(deg(map.start_heading_deg), 0.0), 400.0 * KT)
+    }
+
+    pub fn from(begin: Begin, law: Handling, runway: &Runway, map: &Map) -> Flight {
         match begin {
-            Begin::Air => Flight::new(law),
+            Begin::Air => Flight::over(map, law),
             Begin::Runway => Flight::lined_up(law, runway),
             Begin::Overhead => Flight::on_initial(law, runway),
             Begin::StraightIn => Flight::on_final(law, runway),
-            Begin::Join => Flight::behind_a_leader(law),
+            Begin::Join => Flight::behind_a_leader(map, law),
         }
     }
 
     /// A mile behind a leader and a little to one side, who flies to be caught.
-    pub fn behind_a_leader(law: Handling) -> Flight {
-        let (pos, ahead) = (v3(START[0], START[1] + 250.0, START[2]), V3::from_heading(deg(START_HEADING), 0.0));
+    pub fn behind_a_leader(map: &Map, law: Handling) -> Flight {
+        let (pos, ahead) = (v3(map.start[0], map.start[1] + 250.0, map.start[2]), V3::from_heading(deg(map.start_heading_deg), 0.0));
         let him = Flight::begin(law, pos + ahead * 1_500.0 + V3::UP.cross(ahead) * -180.0, ahead, 300.0 * KT);
         let mut flight = Flight::begin(law, pos, ahead, 330.0 * KT);
-        let easy = Order::LetCatch { heading: START_HEADING, height: him.jet.pos.y };
+        let easy = Order::LetCatch { heading: map.start_heading_deg, height: him.jet.pos.y };
         let orders = vec![easy];
         flight.wing = Wing::of(vec![Friend::new(LEADER, Body::Flight(Box::new(him)), orders)]);
         flight.wing.join(LEADER, join::FOLLOW);

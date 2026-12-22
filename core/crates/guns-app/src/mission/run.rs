@@ -149,6 +149,12 @@ impl Run {
         run
     }
 
+    /// The ground is not quite where it was: a finer map of it has come.
+    pub fn stand(&mut self, land: &dyn Land) {
+        let up = |[east, north]: [f64; 2], above: f64| v3(east, land.height(east, north) + above, north);
+        self.person.stand(up(self.spotter.at, self.spotter.eye), up(self.spotter.other, 0.75));
+    }
+
     pub fn eye(&self) -> V3 {
         self.person.eye
     }

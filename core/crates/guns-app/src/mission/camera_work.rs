@@ -82,6 +82,10 @@ impl Photographer {
         }
     }
 
+    pub fn stand(&mut self, eye: V3, other: V3) {
+        (self.eye, self.other) = (eye, other);
+    }
+
     /// Ready for the next pass, in the same place.
     pub fn begin(&mut self) {
         *self = Photographer::new(self.eye, self.other);

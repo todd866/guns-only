@@ -1,8 +1,8 @@
 // Opens the built page in a real browser and watches it fly.
 //
-//   node test.mjs SITE OUT_FOLDER
+//   node test.mjs SITE OUT_FOLDER [MAP...]
 //
-// SITE is what build.sh made. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
+// SITE is what build.sh made, and each MAP a name from main.js; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
 // real graphics card. Sound is measured and never played.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -11,6 +11,7 @@ import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
 
 const [site, out] = process.argv.slice(2).map(p => resolve(p));
+const maps = process.argv.length > 4 ? process.argv.slice(4) : ["canyon", "alaska"];
 await mkdir(out, { recursive: true });
 const TYPES = { ".html": "text/html", ".js": "text/javascript" };
 
@@ -158,6 +159,37 @@ try {
   await page.keyboard.up("Space");
   assert(!bad.length, bad.join("\n"));
 
+  for (const map of maps) {
+    const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+    const lines = [], bad = [];
+    page.on("console", m => { lines.push(m.text()); console.log(m.text()); if (m.type() === "error") bad.push(m.text()); });
+    page.on("pageerror", e => bad.push(String(e)));
+    const heard = async (text, seconds) => {
+      for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+        const line = lines.find(l => l.includes(text));
+        if (line) return line;
+        assert(!bad.length, bad.join("\n"));
+        await new Promise(later => setTimeout(later, 100));
+      }
+      assert.fail(`never heard "${text}"`);
+    };
+
+    sent = 0;
+    await page.goto(`${address}/?demo&map=${map}`);
+    await heard("page: flying", 240);
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: join(out, `${map}-1-first.png`) });
+    // First a draft of the land, soon, and later all of it.
+    await heard("the land has arrived", 600);
+    await page.screenshot({ path: join(out, `${map}-2-draft.png`) });
+    await heard("everything is here", 600);
+    const all = sent;
+    await page.waitForTimeout(6000);
+    await page.screenshot({ path: join(out, `${map}-3-later.png`) });
+    assert(!bad.length, bad.join("\n"));
+    console.log(`${(all / 1e6).toFixed(1)} MB sent in all for ${map}`);
+    await page.close();
+  }
 } finally {
   await browser.close();
   server.close();

@@ -72,7 +72,7 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 Group 0 is the same for every pass that draws the world, and is declared by `FRAME_WGSL` and
 `LIGHT_WGSL`: 0 frame, 1 air, 2 clouds (uniforms), 3 `smooth_clamp`, 4 `tiled` (samplers), 5 ambient
 (uniform), 6 transmittance, 7 sky view, 8 air volume, 9 cloud shade, 10 cloud layer, 11 cloud reach
-(textures). It takes 6 of the 16 textures a stage may use.
+(textures). With the hills' two and the land's own, the ground reads all 16 textures a stage may use.
 
 Clouds are drawn before anything solid. `through_air` looks up how much cloud stands in front of a
 point, so solid things, smoke and tracers all sit rightly in cloud, and no depth buffer is stored:
@@ -109,13 +109,21 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 
 ## The land
 
-- `assets/world/world.gwp` holds the terrain. Its credits are in `ATTRIBUTION.md` beside it and must
-  be shown in the game.
+- A mission chooses its map from `guns_world::maps`: `CANYON`, the first, or `ALASKA`, the real country round
+  Anchorage. Each names its files in `assets/world`, its runways, its snow line and where a flight usually begins. The
+  layouts are in `FORMAT.md` there; the credits are in `ATTRIBUTION.md` and must be shown in the game.
+- Alaska has roads as a graph (`guns_world::roads`), and buildings and paving (`guns_world::towns`). `land.roads()` and
+  `land.towns()` give the ones being drawn. `made.rs` lays roads on the ground as sheets with no depth of their own;
+  `towns.rs` draws every building as one box, of six triangles beyond 2.5 km.
+- `north.wgsl` is the ground of a northern map, chosen when the pipelines are made, so that neither map pays for
+  the other. Call `land.expect(map)` before the first picture to make them early.
+- A web page begins with a draft of the map: `Pack::is_draft`, and `draft` in apps/web/pack.py.
 - `assets/scenery/scenery.gws` holds trees and buildings. `pack.py` beside it makes it from the
   scenery kit.
 - Nothing on the land moves, so the motion of any pixel of it follows from its depth and the two
   cameras.
-- `guns land all DIRECTORY` draws every named view; `guns land cost -` times them.
+- `guns land all DIRECTORY` draws every named view; `guns land cost -` times the first map's and `guns land cost-alaska -`
+  Alaska's. With `GUNS_BARE` set there are no roads or buildings, which shows what those cost.
 - `guns world all DIRECTORY` draws the jet over the land. `guns world strip` keeps 48 frames of low
   flight, and `guns world steady` follows motion from frame to frame and reports what flickers.
 

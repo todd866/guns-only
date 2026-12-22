@@ -24,7 +24,14 @@ from PIL import Image
 
 NEAR = 4096
 CELL = 16  # near nodes to one node of the floor map: 480 m
-STEP = 9.0  # metres in one step of the floor map; keep in step with Floor in guns-app/src/land.rs
+TILE = 256 * 30.0  # metres to a side of one tile of anything near
+# What core/crates/guns-world/src/maps.rs says of each map: its files, metres in one step of the floor map, and
+# where a flight begins, east and north.
+MAPS = {
+    1: {"world": "world.gwp", "step": 9.0, "start": (18_000.0, 42_000.0)},
+    2: {"world": "alaska.gwp", "roads": "alaska.gwr", "towns": "alaska.gwt", "step": 12.0, "start": (-1_000.0, 42_000.0)},
+}
+HEADER, ENTRY = 32, 40
 
 
 def near_heights(world):
@@ -49,7 +56,32 @@ def near_heights(world):
     return out
 
 
-def floor_map(world):
+def draft(world, start):
+    """A pack of the same format with enough to begin on: everything coarsely, and round the start finely.
+    `Pack::is_draft` tells it from a whole one."""
+    count = struct.unpack_from("<I", world, 12)[0]
+    kept = []
+    for i in range(count):
+        entry = list(struct.unpack_from("<BBHHHQIIffII", world, HEADER + ENTRY * i))
+        layer, level, column, row = entry[:4]
+        near = layer in (0, 2, 3)
+        size = TILE * 2**level
+        away = max(max(corner * size - 61_440 - at, at - (corner + 1) * size + 61_440) for corner, at in zip((column, row), start))
+        reach = {0: 9_000.0, 1: 16_000.0}.get(level if layer == 0 else 0, 1e9)
+        # Of the far heights only the finest are ever read.
+        if away < reach if near else level == 0:
+            kept.append(entry)
+    at = HEADER + ENTRY * len(kept)
+    directory, bodies = b"", b""
+    for entry in kept:
+        body = world[entry[5] : entry[5] + entry[6]]
+        entry[5] = at + len(bodies)
+        directory += struct.pack("<BBHHHQIIffII", *entry)
+        bodies += body
+    return world[:12] + struct.pack("<IQQ", len(kept), at, at + len(bodies)) + directory + bodies
+
+
+def floor_map(world, step):
     """The highest land within one cell of each node, rounded up, so that it is never below the land."""
     heights = near_heights(world)
     padded = np.pad(heights, ((0, 1), (0, 1)), "edge")
@@ -57,7 +89,7 @@ def floor_map(world):
     block = np.array([[padded[j * CELL : j * CELL + CELL + 1, i * CELL : i * CELL + CELL + 1].max() for i in range(nodes)] for j in range(nodes)])
     around = np.pad(block, ((1, 0), (1, 0)), "edge")
     highest = np.maximum.reduce([around[1:, 1:], around[:-1, 1:], around[1:, :-1], around[:-1, :-1]])
-    steps = np.ceil(highest / STEP)
+    steps = np.ceil(highest / step)
     assert steps.max() <= 255
     return steps.astype(np.uint8).tobytes()
 
@@ -89,11 +121,12 @@ def main(assets, out, code, sound):
         (out / path).write_bytes(sent)
         files[name] = {"path": path, "bytes": len(sent), "squeezed": squeeze, "first": first}
 
-    world = (assets / "world/world.gwp").read_bytes()
     jet = (models / "f22_color.png", models / "f22_detail.png")
     color, planes = skin(*jet, 1024, 80)
     put("code", True, code.read_bytes())
-    put("floor", True, floor_map(world))
+    worlds = {number: (assets / "world" / m["world"]).read_bytes() for number, m in MAPS.items()}
+    for number, m in MAPS.items():
+        put(f"floor-{number}", True, floor_map(worlds[number], m["step"]))
     put("jet-light", True, (models / "f22_lod1.glb").read_bytes())
     put("jet-far", True, (models / "f22_lod2.glb").read_bytes())
     put("jet-light-color", True, color, squeeze=False)
@@ -112,7 +145,12 @@ def main(assets, out, code, sound):
     put("cockpit-color", False, color, squeeze=False)
     put("cockpit-planes", False, planes, squeeze=False)
     put("scenery", False, (assets / "scenery/scenery.gws").read_bytes())
-    put("world", False, world, squeeze=False)
+    for number, m in MAPS.items():
+        put(f"draft-{number}", False, draft(worlds[number], m["start"]), squeeze=False)
+        put(f"world-{number}", False, worlds[number], squeeze=False)
+        for kind in ("roads", "towns"):
+            if kind in m:
+                put(f"{kind}-{number}", False, (assets / "world" / m[kind]).read_bytes(), squeeze=False)
 
     (out / "files.json").write_text(json.dumps(files, indent=1) + "\n")
     for name, f in files.items():

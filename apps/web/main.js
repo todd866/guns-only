@@ -6,6 +6,8 @@ import { Sound } from "./sound.js";
 
 const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16;
 const SETTINGS = "guns-only-flight";
+/** The countries there are, by the names they have in the address, with their numbers in guns_world::maps. */
+const MAPS = { canyon: 1, alaska: 2 };
 
 const canvas = document.getElementById("game");
 const words = document.getElementById("words");
@@ -13,6 +15,7 @@ const say = document.getElementById("say");
 const bar = document.querySelector("#bar i");
 const base = new URL("../", import.meta.url);
 const here = new URLSearchParams(location.search);
+const map = MAPS[here.get("map")] ?? MAPS.canyon;
 const began = performance.now();
 const since = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
 
@@ -87,15 +90,30 @@ async function bringTheRest(game, { ask, end }) {
     game.cockpit(f.cockpit, color, detail);
     console.log(`[guns] page: the cockpit is ready after ${since()}`);
   };
-  const land = async () => {
-    const f = await load(["world", "scenery"]);
-    console.log(`[guns] page: the land is here after ${since()}`);
-    const parts = await ask("land", f.world);
+  const none = () => new Uint8Array(0);
+  const scenery = load(["scenery"]);
+  // First a draft: all of it blurred, but true near the start, so that one can fly low within seconds.
+  const draft = async () => {
+    const f = await load([`draft-${map}`]);
+    const parts = await ask("land", f[`draft-${map}`], none(), none());
     await nextPicture();
-    game.land(parts, f.scenery);
+    game.land(parts, true, (await scenery).scenery, none(), none());
+    console.log(`[guns] page: a draft of the land is ready after ${since()}`);
+  };
+  const land = async () => {
+    const built = [`roads-${map}`, `towns-${map}`];
+    const has = built.every(name => FILES[name]);
+    const f = await load([`world-${map}`, ...has ? built : []]);
+    console.log(`[guns] page: the land is here after ${since()}`);
+    const [roads, towns] = built.map(name => f[name] ?? none());
+    // Handing them to the other thread takes them from this one.
+    const parts = await ask("land", f[`world-${map}`], roads.slice(), towns.slice());
+    await nextPicture();
+    game.land(parts, false, (await scenery).scenery, roads, towns);
     console.log(`[guns] page: the land is prepared after ${since()}`);
   };
-  await Promise.all([jet(), cockpit(), land()]);
+  await draft();
+  await Promise.all([land(), jet(), cockpit()]);
   end();
 }
 
@@ -110,7 +128,7 @@ async function main() {
   }
 
   say.textContent = "Getting the jet ready…";
-  const first = Object.keys(FILES).filter(name => FILES[name].first);
+  const first = Object.keys(FILES).filter(name => FILES[name].first && (!name.startsWith("floor-") || name === `floor-${map}`));
   const all = first.reduce((sum, name) => sum + FILES[name].bytes, 0);
   let here_now = 0;
   const f = await load(first, bytes => { bar.style.width = `${100 * (here_now += bytes) / all}%`; });
@@ -122,7 +140,7 @@ async function main() {
   await start({ module_or_path: module });
 
   Object.assign(canvas, fit());
-  const game = await Game.open(canvas, large, here.has("demo"), remembered.read(), f.floor, f["jet-light"], f["jet-far"], f["jet-light-color"], f["jet-light-planes"]);
+  const game = await Game.open(canvas, large, map, here.has("demo"), remembered.read(), f[`floor-${map}`], f["jet-light"], f["jet-far"], f["jet-light-color"], f["jet-light-planes"]);
   console.log(`[guns] page: the graphics card is ready after ${since()}`);
   const grown = await clouds;
   if (grown) game.clouds(...grown);

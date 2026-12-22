@@ -60,6 +60,8 @@ struct Veil {
 
 /// The jet is lifted to at least this far above land that appears under it.
 const CLEAR_OF_NEW_LAND: f64 = 200.0;
+/// Unless it is within this of the height of the land that was there before.
+const SAME_LAND: f64 = 5.0;
 
 /// What the shell should do in return for a picture's worth of controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -162,7 +164,7 @@ impl App {
         // The demo shows an ordinary flight.
         let first = if demo { None } else { school.begin(settings.handling, None, land.as_ref()) };
         let learning = first.is_some();
-        let flight = first.unwrap_or_else(|| Flight::new(settings.handling));
+        let flight = first.unwrap_or_else(|| Flight::over(land.map(), settings.handling));
         if demo {
             school.teacher.known.pilot = true;
         }
@@ -582,18 +584,26 @@ impl App {
 
     /// The land has come, and is drawn from now on. The flight goes on over it.
     pub fn land_arrives(&mut self, land: Box<dyn Land>) {
+        let jet = &mut self.flight.jet;
+        let height = |land: &dyn Land| land.height(jet.pos.x, jet.pos.z);
+        // Finer land in place of a draft of it is the same land here, and a low flight may go on.
+        let risen = height(land.as_ref()) - height(self.land.as_ref());
+        let clear = if risen.abs() < SAME_LAND { jet.pos.y - height(self.land.as_ref()) } else { CLEAR_OF_NEW_LAND };
+        jet.pos.y = jet.pos.y.max(height(land.as_ref()) + clear);
+        // A draft of the land, or a rough map before it.
+        let was_whole = self.land.is_whole();
         self.land = land;
         self.veil.closing = false;
-        let jet = &mut self.flight.jet;
-        jet.pos.y = jet.pos.y.max(self.land.height(jet.pos.x, jet.pos.z) + CLEAR_OF_NEW_LAND);
         self.school.lift(self.land.as_ref(), CLEAR_OF_NEW_LAND);
         self.now = self.flight.frame(self.land.as_ref());
         self.school.join(&mut self.now, self.land.as_ref());
         self.before = self.now.clone();
         self.cut = true;
         // Whoever was waiting for the valley, or was flying over a map of it, starts again over the real one.
-        if let Some(id) = self.waiting.or(self.run.as_ref().map(|r| r.mission)).map(|m| m.id) {
+        if let Some(id) = self.waiting.or(self.run.as_ref().filter(|_| !was_whole).map(|r| r.mission)).map(|m| m.id) {
             self.begin_mission(id);
+        } else if let Some(run) = &mut self.run {
+            run.stand(self.land.as_ref());
         }
     }
 
@@ -606,15 +616,19 @@ impl App {
         // Some have their lamps on in the evening. Nobody needs them at noon.
         life.lamps = (1.6 - 5.0 * SKY.light().sun.y).clamp(0.0, 1.0) as f32;
         // No bird comes near anything that is landing or taking off.
-        let [from, to] = [-9_000.0, CANYON.home().length + 6_000.0].map(|d| CANYON.home().point(d, 0.0));
+        let map = self.land.map();
+        let home = map.home();
+        let [from, to] = [-9_000.0, home.length + 6_000.0].map(|d| home.point(d, 0.0));
         life.keep_birds_from([from.x, from.z], [to.x, to.z], 1_500.0);
         life.add_homes(land.homes());
-        let home = CANYON.home();
         let point = |along: f64, across: f64| {
             let p = home.point(along, across);
             [p.x, p.z]
         };
-        life.ask(&Ask::Airfield { taxiway: vec![point(760.0, 120.0), point(2_650.0, 120.0)], jets: 2, apron: point(720.0, 190.0), facing: home.heading() });
+        // Where they taxi and park has only been laid out there.
+        if *map == CANYON {
+            life.ask(&Ask::Airfield { taxiway: vec![point(760.0, 120.0), point(2_650.0, 120.0)], jets: 2, apron: point(720.0, 190.0), facing: home.heading() });
+        }
         life.people_round(jet);
         self.life = Some(life);
     }
@@ -1015,9 +1029,9 @@ impl App {
         let fallen = self.flight.crashed.is_some().then_some(&self.flight.jet);
         let first = if self.begin == Begin::Air { self.school.begin(self.settings.handling, fallen, self.land.as_ref()) } else { None };
         let flight = match self.land.runway() {
-            _ if first.is_some() => first.unwrap_or_else(|| Flight::new(self.settings.handling)),
-            Some(runway) => Flight::from(self.begin, self.settings.handling, &runway),
-            None => Flight::new(self.settings.handling),
+            _ if first.is_some() => first.unwrap_or_else(|| Flight::over(self.land.map(), self.settings.handling)),
+            Some(runway) => Flight::from(self.begin, self.settings.handling, &runway, self.land.map()),
+            None => Flight::over(self.land.map(), self.settings.handling),
         };
         self.begun = self.begin;
         self.fly_on(flight);

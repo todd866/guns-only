@@ -9,11 +9,13 @@ use guns_render::models::textures::Picture;
 use js_sys::{Array, Uint8Array};
 use wasm_bindgen::prelude::*;
 
-/// Work the land out from world.gwp. Returns arrays for `Game.land`.
+/// Work the land out from a map's terrain, or a draft of it, and its roads and towns, which may be empty.
+/// Returns arrays for `Game.land`; the last holds what was built, and is empty where nothing is.
 #[wasm_bindgen]
-pub fn prepare_land(world: &[u8]) -> Result<Array, JsError> {
+pub fn prepare_land(world: &[u8], roads: &[u8], towns: &[u8]) -> Result<Array, JsError> {
     let prepared = Prepared::new(world, SKY.light().sun).map_err(failed)?;
-    Ok(prepared.parts().into_iter().map(Uint8Array::from).collect())
+    let laid = if roads.is_empty() { Vec::new() } else { prepared.lay([roads, towns]).map_err(failed)?.to_bytes() };
+    Ok(prepared.parts().into_iter().chain([&laid[..]]).map(Uint8Array::from).collect())
 }
 
 /// Grow the clouds, for `Game.clouds`: how far every point is from one, finely and then coarsely, and the
