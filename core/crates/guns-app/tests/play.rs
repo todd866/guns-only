@@ -119,13 +119,13 @@ fn handling_changes_in_the_air_and_is_remembered() {
     assert_eq!(p.app.unsaved(), None);
     p.press(button::LEFT);
     let saved = p.app.unsaved().expect("a change to keep");
-    assert!(saved.contains("handling corrected"));
+    assert!(saved.contains("laws original"));
     assert_eq!(p.app.unsaved(), None);
 
     let mut again = Player::new(saved.as_bytes());
     again.frames(2, pad());
     again.press(button::LEFT);
-    assert!(again.app.unsaved().unwrap().contains("handling original"));
+    assert!(again.app.unsaved().unwrap().contains("laws corrected"));
 }
 
 #[test]

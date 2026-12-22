@@ -18,7 +18,7 @@ pub const LOUDEST: u8 = 10;
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { handling: Handling::default(), view: View::default(), timing: false, volume: LOUDEST, sound: true }
+        Settings { handling: Handling::Corrected, view: View::default(), timing: false, volume: LOUDEST, sound: true }
     }
 }
 
@@ -31,7 +31,9 @@ impl Settings {
         let mut out = Settings::default();
         for line in String::from_utf8_lossy(bytes).lines() {
             match line.split_once(' ') {
-                Some(("handling", word)) => pick(&HANDLING, word, &mut out.handling),
+                // Called "handling" while the browser game's laws were what everyone began with; those records say
+                // nothing about what the player wants.
+                Some(("laws", word)) => pick(&HANDLING, word, &mut out.handling),
                 Some(("view", word)) => pick(&VIEW, word, &mut out.view),
                 Some(("timing", word)) => pick(&SWITCH, word, &mut out.timing),
                 Some(("sound", word)) => pick(&SWITCH, word, &mut out.sound),
@@ -44,7 +46,7 @@ impl Settings {
 
     pub fn write(&self) -> String {
         format!(
-            "handling {}\nview {}\ntiming {}\nsound {}\nvolume {}\n",
+            "laws {}\nview {}\ntiming {}\nsound {}\nvolume {}\n",
             word(&HANDLING, self.handling),
             word(&VIEW, self.view),
             word(&SWITCH, self.timing),
@@ -88,7 +90,7 @@ mod tests {
     #[test]
     fn nonsense_leaves_the_defaults() {
         assert_eq!(Settings::read(&[0xff, 0x00, b'\n', b'v']), Settings::default());
-        assert_eq!(Settings::read(b"view sideways\nhandling corrected").handling, Handling::Corrected);
+        assert_eq!(Settings::read(b"view sideways\nlaws original").handling, Handling::Original);
         assert_eq!(Settings::read(b"volume 200\nsound loud"), Settings::default());
     }
 }
