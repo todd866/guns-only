@@ -92,5 +92,5 @@ impl Rail {
 
 /// Bank that brings a course round.
 pub fn bank_for(off: f64) -> f64 {
-    (1.2 * off).clamp(-deg(40.0), deg(40.0))
+    (3.0 * off).clamp(-deg(40.0), deg(40.0))
 }

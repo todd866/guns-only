@@ -1,6 +1,6 @@
 //! Flying with others: joining, staying, never touching, and a sky full of them.
 
-use guns_app::flight::{Flight, Intent};
+use guns_app::flight::{Flight, Intent, PLAYER};
 use guns_app::help::{Lean, Ring};
 use guns_app::runway::Runway;
 use guns_app::thumb::Thumb;
@@ -392,5 +392,46 @@ fn a_beginner_who_does_nothing_at_all_is_brought_in_behind_him() {
         );
         let took = settle(&mut f, intent, 100.0);
         println!("doing nothing: following after {took:.0} s");
+    }
+}
+
+/// The player leads: three friends keep their places on him through a turn, and leave together when told.
+#[test]
+fn others_can_fly_on_the_player_and_leave_all_at_once() {
+    let mut f = pair(Handling::Corrected, v3(0.0, 0.0, 0.0), 0.0, 300.0, STEADY, FINGERTIP);
+    let places = [FINGERTIP, FINGERTIP.left(), Place { right: 32.0, up: -2.4, ahead: -26.0 }];
+    f.wing.friends.clear();
+    f.wing.with = None;
+    for (i, place) in places.iter().enumerate() {
+        let at = f.jet.pos + v3(place.right * 1.5, 0.0, place.ahead - 30.0);
+        let body = if i == 0 {
+            Body::Flight(Box::new(Flight::begin(Handling::Corrected, at, V3::FORWARD, 300.0 * KT)))
+        } else {
+            Body::Rail(Rail::new(at, f.jet.vel))
+        };
+        f.wing.friends.push(Friend::new(JetId(10 + i as u32), body, vec![Order::With { lead: PLAYER, place: *place }]));
+    }
+    let lean = |right: f64| Intent::Lean(Lean { right, speed: 300.0 * KT, ..Default::default() });
+    let mut worst = 0.0f64;
+    for tick in 0..70 * 120 {
+        f.step(&lean(if (30..50).contains(&(tick / 120)) { 0.4 } else { 0.0 }), &Plain);
+        assert!(!touching(&f.frame(&Plain)), "{tick}");
+        if tick > 25 * 120 {
+            let me = guns_app::wing::Spot::of(&f.jet);
+            for (friend, place) in f.wing.friends.iter().zip(&places) {
+                worst = worst.max((friend.spot().pos - place.at(&me)).length());
+            }
+        }
+    }
+    println!("in their places within {worst:.1} m");
+    assert!(worst < 14.0, "{worst}");
+    f.wing.order_all(10..13, Order::Go { heading: 90.0, height: 3_000.0, knots: 400.0 });
+    for _ in 0..40 * 120 {
+        f.step(&lean(0.0), &Plain);
+    }
+    for w in &f.wing.friends {
+        let at = w.spot();
+        println!("{:?}: heading {:.0}, {:.0} m up", w.id, at.vel.heading().to_degrees(), at.pos.y);
+        assert!((at.vel.heading() - deg(90.0)).abs() < deg(6.0), "{:?} {}", w.id, at.vel.heading());
     }
 }

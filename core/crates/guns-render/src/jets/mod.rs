@@ -68,7 +68,8 @@ struct JetUniforms {
 }
 
 const MOST_JETS: usize = 112;
-const MOST_PARTS: usize = 1024;
+/// An F-22 has some 45 moving parts, and one that finds no room for them is not drawn.
+const MOST_PARTS: usize = 48 * MOST_JETS;
 
 /// One jet as it will be drawn.
 #[derive(Clone, Debug)]

@@ -553,7 +553,8 @@ impl Flight {
     }
 }
 
-const PLAYER: JetId = JetId(1);
+/// The player's own number, for anybody who is to fly beside him.
+pub const PLAYER: JetId = JetId(1);
 const LEADER: JetId = JetId(2);
 
 /// Power is 0 idle, 1 dry, 2 full afterburner for everyone but the engine, which keeps the browser

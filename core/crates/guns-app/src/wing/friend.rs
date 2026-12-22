@@ -4,7 +4,7 @@ use super::join::{self, Hold, Place};
 use super::keep;
 use super::rail::{Rail, bank_for};
 use crate::circuit;
-use crate::flight::{Flight, Intent};
+use crate::flight::{Flight, Intent, PLAYER};
 use crate::land::Land;
 use crate::thumb::Thumb;
 use guns_core::frame::Leg;
@@ -71,6 +71,11 @@ pub struct Known {
 }
 
 impl Known {
+    /// The player, for those who fly beside him.
+    pub fn player(spot: Spot) -> Known {
+        Known { id: PLAYER, spot, leg: Leg::None, since: None }
+    }
+
     /// Whether he broke this many seconds ago or more, and is still on his way round.
     pub fn breaking(&self, after: f64) -> bool {
         matches!(self.leg, Leg::Break | Leg::Downwind) && self.since.is_some_and(|t| t >= after)
@@ -237,7 +242,7 @@ impl Friend {
                 let wanted = match order {
                     Order::Turn { bank, .. } => deg(bank),
                     Order::Go { heading, .. } | Order::LetCatch { heading, .. } => {
-                        (1.4 * wrap_pi(deg(heading) - him.vel.heading())).clamp(-deg(45.0), deg(45.0))
+                        (3.0 * wrap_pi(deg(heading) - him.vel.heading())).clamp(-deg(45.0), deg(45.0))
                     }
                     _ => 0.0,
                 };

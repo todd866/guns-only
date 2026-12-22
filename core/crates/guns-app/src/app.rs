@@ -1013,7 +1013,7 @@ impl App {
     pub fn fill_the_sky(&mut self, many: u32) {
         let jet = &self.flight.jet;
         let ahead = jet.vel.flat().unit_or(V3::FORWARD);
-        self.flight.wing.friends.extend(wing::stack(many, jet.pos + ahead * 5_000.0, 100));
+        self.flight.wing.friends.extend(wing::stack(many, jet.pos + ahead * 3_600.0 - V3::UP * 300.0, 100));
     }
 
     fn restart(&mut self) {
