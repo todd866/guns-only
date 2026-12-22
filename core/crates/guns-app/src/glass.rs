@@ -7,6 +7,7 @@
 use crate::flight::Begin;
 use crate::hud::{Shown, diamond, words};
 use crate::runway::{Landing, Touchdown};
+use guns_core::frame::Leg;
 use guns_core::math::wrap_tau;
 use guns_core::units::{KT, to_deg, to_ft, to_kt};
 use guns_core::{Device, DeviceInput};
@@ -35,6 +36,7 @@ const GREEN: Ink = [0.10, 1.0, 0.22, 0.95];
 const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
 const EDGE: Ink = [0.0, 0.02, 0.03, 0.8];
 const CARD: Ink = [0.004, 0.010, 0.020, 0.80];
+const UNDER: Ink = [0.004, 0.010, 0.020, 0.55];
 const PRESSED: Ink = [0.06, 0.10, 0.16, 0.95];
 
 /// The places to begin, as a finger is offered them.
@@ -151,7 +153,7 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
 
     // Under the speed, the speed to fly. Under the height, the wheels.
     let (a, small, y) = (&s.frame.approach, 8.0 * u, foot + 26.0 * u);
-    if s.settings.help && a.speed > 0.0 && !jet.on_ground {
+    if s.settings.help && a.leg != Leg::None && !jet.on_ground {
         let off = (jet.cas - a.speed).abs() > 15.0 * KT;
         o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y], Align::Left, small, if off { AMBER } else { ink });
     }
@@ -178,11 +180,14 @@ pub fn marks(g: Option<&Glass>) -> f32 {
 
 /// A passing message, under the numbers.
 pub fn note(o: &mut Overlay, g: &Glass, words: &str, ink: Ink) {
-    let (u, from) = (g.unit(), o.mark());
+    let u = g.unit();
     let [left, top, right, _] = g.clear(o.width);
-    let size = (12.0 * u).min((right - left) / Overlay::text_width(words, 1.0));
-    o.text(words, [(left + right) * 0.5, top + 58.0 * u], Align::Middle, size, ink);
-    o.shade_since(from, EDGE);
+    let (centre, foot, pad) = ((left + right) * 0.5, top + 60.0 * u, 10.0 * u);
+    let size = (11.0 * u).min((right - left - 2.0 * pad) / Overlay::text_width(words, 1.0));
+    let half = Overlay::text_width(words, size) * 0.5 + pad;
+    // The sky behind it may be white, and there is sun on the glass as well.
+    o.panel([centre - half, foot - size - 7.0 * u], [2.0 * half, size + 14.0 * u], 8.0 * u, UNDER);
+    o.text(words, [centre, foot], Align::Middle, size, ink);
 }
 
 pub fn title(o: &mut Overlay, s: &Shown, g: &Glass) {
