@@ -128,6 +128,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   };
   /** Tenths of a second flown unseen between two pictures. Drawn in software, a circuit would take an hour. */
   const hurry = tenths => page.evaluate(n => window.game.hurry(n), tenths);
+  const nextPictures = async n => { for (let i = 0; i < n; i++) await page.evaluate(() => new Promise(requestAnimationFrame)); };
   const picture = name => page.screenshot({ path: join(out, `${name}.png`), timeout: 180_000 });
 
   // The land waits until the thumb has been tried: drawn in software, it leaves less than a picture a second.
@@ -225,46 +226,56 @@ export async function flyWithAThumb(browser, address, out, watch) {
   const [running, level] = await loudness(page);
   assert(running === "running" && level > 0.002, `the flight is heard: ${running} ${level}`);
 
-  // The first few pixels lean it, more leans it more, and it turns that way.
-  const before = await until("level to begin with", s => s.where === AIR && Math.abs(s.bank) < 1);
+  // The thumb is the stick. A few pixels roll it slowly and more roll it faster, and lifting lets go.
+  await until("level to begin with", s => s.where === AIR && Math.abs(s.bank) < 1);
   await fingers("touchStart", [200, 250]);
-  await fingers("touchMove", [210, 250]);
-  await until("ten pixels lean the jet", s => s.bank > 3);
+  await fingers("touchMove", [212, 250]);
+  await until("twelve pixels roll the jet", s => s.bank > 3);
   await fingers("touchMove", [250, 250]);
-  await until("fifty pixels lean it further", s => s.bank > 25);
-  await until("a slide right turns right", s => (s.heading - before.heading + 540) % 360 - 180 > 5);
-  await picture("phone-2-lean");
-  await fingers("touchMove", [150, 250]);
-  await until("and back the other way", s => s.bank < -25);
+  await until("fifty roll it further", s => s.bank > 35);
   await lift();
-  await until("lifting levels it", s => Math.abs(s.bank) < 2);
+  await nextPictures(8);
+  await picture("phone-2-lean");
+  const banked = await state();
+  await nextPictures(15);
+  const stays = await state();
+  assert(banked.bank > 30 && Math.abs(stays.bank - banked.bank) < 6, `lifted, it keeps its bank: ${banked.bank} ${stays.bank}`);
+  await fingers("touchStart", [300, 250]);
+  await fingers("touchMove", [255, 250]);
+  await until("and back the other way", s => s.bank < 4);
+  await lift();
 
-  await fingers("touchStart", [600, 300]);
-  await fingers("touchMove", [600, 250]);
-  await until("a slide up climbs", s => s.climb > 4);
-  await fingers("touchMove", [600, 345]);
-  await until("a slide down dives", s => s.climb < -2);
+  await fingers("touchStart", [600, 250]);
+  await fingers("touchMove", [600, 290]);
+  await until("down the glass is back, and it climbs", s => s.climb > 5);
+  await fingers("touchMove", [600, 205]);
+  await until("up the glass is forward", s => s.climb < 0);
   // A second thumb looks round, and neither of them opens the menu.
-  await fingers("touchStart", [600, 345], [300, 200]);
-  await fingers("touchMove", [600, 330], [360, 200]);
+  await fingers("touchStart", [600, 205], [300, 200]);
+  await fingers("touchMove", [600, 250], [360, 200]);
   await page.waitForTimeout(700);
   await picture("phone-3-look");
   await lift();
-  await until("letting go levels it", s => s.where === AIR && Math.abs(s.climb) < 1.5);
+  await until("flying still", s => s.where === AIR);
 
-  // By now it has offered to change the speed.
-  const faster = page.getByRole("button", { name: "Faster" });
+  // The lever, in steps, and it stays.
+  const faster = page.getByRole("button", { name: "More power" });
   await faster.waitFor({ timeout: 60_000 });
-  for (const name of ["Faster", "Slower"]) {
+  for (const name of ["More power", "Less power"]) {
     const box = await page.getByRole("button", { name }).boundingBox();
     assert(box.width >= 44 && box.height >= 44, `${name} is ${box.width} by ${box.height}`);
     assert(box.x + box.width <= LANDSCAPE.width - 47, `${name} is under the notch`);
   }
-  const slow = (await state()).knots;
+  const lever = () => page.evaluate(() => window.game.lever());
+  const was = await lever();
   const { x, y } = await faster.boundingBox();
   await tap(x + 24, y + 24);
+  await nextPictures(3);
   await tap(x + 24, y + 24);
-  await until("two taps make it faster", s => s.where === AIR && s.knots > slow + 25);
+  await nextPictures(3);
+  const put = await lever();
+  await nextPictures(10);
+  assert(put > was + 0.08 && await lever() === put, `two taps move the lever, and it stays: ${was} ${put} ${await lever()}`);
 
   await tap(400, 200);
   await until("a tap is the menu", s => s.where === MENU);
@@ -273,7 +284,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   const line = (i, count, way) => lines(i, count, way, EDGES.get(way));
   const CHOICES = 11, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 7;
   const FLIGHTS = GO.length, [TAKE_OFF, OVERHEAD, STRAIGHT_IN, HELICOPTER] = ["take off", "land", "straight in", "helicopter"].map(go => GO.indexOf(go));
-  const HELPS = 6, CONTROLS = 1;
+  const HELPS = 8, CONTROLS = 1, EASY = 3;
   const choose = (i, way) => tap(...line(i, CHOICES, way));
   // Quieter with the - at the end of its line, off and on with the rest of it.
   const kept = () => page.evaluate(() => localStorage.getItem("guns-only-flight"));
@@ -328,10 +339,11 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await picture("phone-6-upright-menu");
   await choose(RESUME, PORTRAIT);
   await until("resume upright", s => s.where === AIR);
-  await until("and nobody is leaning on it", s => Math.abs(s.bank) < 2);
+  await nextPictures(10);
+  const upright = (await state()).bank;
   await fingers("touchStart", [200, 600]);
-  await fingers("touchMove", [160, 590]);
-  await until("a slide left leans left", s => s.bank < -15);
+  await fingers("touchMove", [160, 600]);
+  await until("a slide left rolls left", s => (s.bank - upright + 540) % 360 - 180 < -15);
   await picture("phone-7-upright");
   await lift();
 
@@ -358,6 +370,13 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await picture("phone-10-cockpit");
   await tap(400, 200);
   await choose(VIEW, LANDSCAPE);
+  // For the circuit, somebody who would rather say where to go.
+  await choose(HELP, LANDSCAPE);
+  await nextPictures(2);
+  await tap(...line(EASY, HELPS, LANDSCAPE));
+  await says("easy flying", "flying easy");
+  await tap(...line(0, HELPS, LANDSCAPE));
+  await nextPictures(2);
   await flyTheCircuit();
 
   // The helicopter, whose files come only now, and not before the wait has been seen. Its buttons go up and down.

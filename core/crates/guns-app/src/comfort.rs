@@ -38,6 +38,8 @@ pub struct Comfort {
     pub(crate) swaps: [Option<Swap>; SWAPS],
     /// The one hand is looking, not flying: from a press of the stick until it comes back to the middle.
     pub(crate) looking: bool,
+    /// A thumb on glass is the stick now, and does not point.
+    pub(crate) pulls: bool,
     /// The phone itself is the stick now.
     pub(crate) tilted: bool,
 }

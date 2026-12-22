@@ -322,10 +322,11 @@ async function fingers(context, page, size, insets) {
     does: async ({ right, up, power, round }) => {
       if (power) {
         await lift();
-        const button = await page.getByRole("button", { name: power > 0 ? "Faster" : "Slower" }).boundingBox({ timeout: 5000 }).catch(() => null);
+        const button = await page.getByRole("button", { name: power > 0 ? "More power" : "Less power" }).boundingBox({ timeout: 5000 }).catch(() => null);
         if (button) await tap(button.x + button.width / 2, button.y + button.height / 2);
       }
-      const at = [[x, y]], to = [[x + 72 * right, y - 72 * up]];
+      // The thumb is the stick, so to climb is to pull it down the glass.
+      const at = [[x, y]], to = [[x + 72 * right, y + 72 * up]];
       if (round) { at.push([x - 90, y - 60]); to.push([x - 90 + 60 * round, y - 60]); }
       if (!right && !up && !round) return lift();
       if (down !== at.length) {

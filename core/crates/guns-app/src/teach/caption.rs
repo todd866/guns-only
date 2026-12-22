@@ -211,7 +211,7 @@ fn draw_hands(o: &mut Overlay, control: Move, hold: &Hold, at: [f32; 2], tall: f
     }
 }
 
-/// Up is climb on glass. On a stick or keys it is back, unless the player has asked for the other.
+/// On a stick or keys climbing is back, unless the player has asked for the other.
 fn stick_way([x, y]: [f32; 2], hold: &Hold) -> [f32; 2] {
     [x, if hold.comfort.up { -y } else { y }]
 }
@@ -287,7 +287,7 @@ fn remote(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
 
 fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) {
     let s = sway(hold.time);
-    if hold.comfort.tilted && phone(o, control, s, [x, y], tall) {
+    if hold.comfort.tilted && phone(o, control, hold, [x, y], tall) {
         return;
     }
     if let Move::Power(p) = control {
@@ -304,7 +304,8 @@ fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
         knob(o, to, tall * 0.1, LIVE);
     };
     match control {
-        Move::Fly(way) => slide(o, [x, y], way),
+        // Up is climb where a thumb points. Where it is the stick it is down, unless the player has asked for the other.
+        Move::Fly([right, up]) => slide(o, [x, y], [right, if hold.comfort.pulls && !hold.comfort.up { -up } else { up }]),
         Move::Look(side) => {
             // A second finger, while the first may stay.
             knob(o, [x - tall * 0.28, y], tall * 0.08, QUIET);
@@ -316,9 +317,10 @@ fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
 
 /// What to do with a phone that is tilted to steer, and with the lever at its edge. False when it is something that a
 /// finger does as ever.
-fn phone(o: &mut Overlay, control: Move, s: f32, [x, y]: [f32; 2], tall: f32) -> bool {
+fn phone(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) -> bool {
+    let s = sway(hold.time);
     let way = match control {
-        Move::Fly(way) => way,
+        Move::Fly([right, up]) => [right, if hold.comfort.up { -up } else { up }],
         Move::LetGo => [0.0; 2],
         Move::Power(p) => {
             let (long, end) = (tall * 0.36, if p > 0.0 { -1.0 } else { 1.0 });

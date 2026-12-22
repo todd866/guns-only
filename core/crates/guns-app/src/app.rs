@@ -716,7 +716,7 @@ impl App {
     /// A phone that is tilted is the stick, and the fingers on its glass look round.
     fn tilted(&mut self, raw: DeviceInput) -> DeviceInput {
         let tilted = self.is_tilted();
-        self.settings.comfort.tilted = tilted;
+        (self.settings.comfort.tilted, self.settings.comfort.pulls) = (tilted, !self.settings.easy);
         let slider = self.slider.filter(|_| tilted);
         let at = slider.map(|(at, _)| at);
         (self.hands.tilted, self.hands.slider) = (tilted, at);
