@@ -648,6 +648,7 @@ impl App {
                 self.flight.jet.gear.down = down;
                 self.say(if down { "GEAR DOWN" } else { "GEAR UP" });
             }
+            Order::Closer | Order::Looser => self.flight.wing.close_up(order == Order::Closer),
             Order::Card => self.turn_card(Card::Controls),
             Order::Timing => {
                 self.settings.timing = !self.settings.timing;

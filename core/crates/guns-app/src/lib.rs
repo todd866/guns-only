@@ -27,6 +27,7 @@ pub mod scripted;
 mod settings;
 pub mod thumb;
 mod timing;
+pub mod wing;
 
 pub use app::{App, Exposing, Feedback, SKY, weather};
 pub use assets::{Assets, FILES, RUNWAY_LAMPS};

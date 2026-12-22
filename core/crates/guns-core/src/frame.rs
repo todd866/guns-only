@@ -323,6 +323,43 @@ pub struct ApproachFrame {
     pub grade: Option<u32>,
 }
 
+/// How it goes with the aircraft the player is to fly beside.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WingPhase {
+    /// Nobody to fly with, or too far off to matter yet.
+    #[default]
+    Apart,
+    /// Near him and not in place.
+    Closing,
+    /// In place and holding still.
+    Settled,
+    /// Gone past him.
+    Overshot,
+    /// He has been out of sight too long for anybody to say where he is.
+    Lost,
+}
+
+/// Flying with somebody: where he is, and where the player's place beside him is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WingFrame {
+    pub lead: Option<JetId>,
+    /// The place to be.
+    pub place: V3,
+    /// How far the player is from it: right, up and ahead, metres.
+    pub off: V3,
+    /// To the leader himself.
+    pub distance: f64,
+    /// How fast that is shrinking, m/s.
+    pub closing: f64,
+    pub phase: WingPhase,
+    /// Seconds in place without a break.
+    pub settled: f64,
+    /// Seconds of being nearly so.
+    pub arriving: f64,
+    /// Seconds since he began his take-off or his break: the next one leaves room.
+    pub since: Option<f64>,
+}
+
 /// Something that happened, for effects, sound, rumble and the score display.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Event {
@@ -366,6 +403,11 @@ pub enum EventKind {
     GearMoved,
     Touchdown,
     Stopped,
+    /// In place beside the leader, gone past him, out of place again, and nowhere to be seen.
+    Joined,
+    Overshot,
+    Drifted,
+    LostLeader,
     OutOfAmmo,
     LowFuel,
 }
@@ -389,6 +431,7 @@ pub struct Frame {
     pub gcas: GcasFrame,
     pub sortie: SortieFrame,
     pub approach: ApproachFrame,
+    pub wing: WingFrame,
     /// Events since the previous tick.
     pub events: Vec<Event>,
 }
