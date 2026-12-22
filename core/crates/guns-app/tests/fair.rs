@@ -106,7 +106,7 @@ fn the_jets_go_up_over_a_flag() {
             // Up the picture, from -1 at the bottom to 1.
             let up = |at: guns_core::V3| {
                 let to = scene.camera.att.unrotate(at - scene.camera.eye);
-                to.y / to.z / (scene.camera.fov_y * 0.5).tan()
+                to.y / to.z / guns_core::math::tan(scene.camera.fov_y * 0.5)
             };
             let (flag, jet) = (up(top), up(app.frame().player.pos));
             assert!((-0.95..-0.15).contains(&flag) && (0.0..0.8).contains(&jet), "{i}: flag {flag:.2} jet {jet:.2}");
