@@ -301,6 +301,9 @@ impl Garden<'_> {
     fn tree(&self, x: i32, y: i32) -> Option<Plant> {
         let pick = |seed: u32| chance(hash(x, y, 900 + seed));
         let p = [(x as f64 + 0.1 + 0.8 * pick(0) as f64) * APART, (y as f64 + 0.1 + 0.8 * pick(1) as f64) * APART];
+        if !self.clear.is(p) {
+            return None;
+        }
         let s = self.look(p);
         if s.water > 0.35 || s.height > self.plants.snow_line + 100.0 {
             return None;
@@ -363,9 +366,6 @@ impl Garden<'_> {
 
     /// Spruce and birch, poplar by the rivers, alder and willow thinning out up the slopes.
     fn northern_tree(&self, p: [f64; 2], s: &Spot, pick: &dyn Fn(u32) -> f32) -> Option<Plant> {
-        if !self.clear.is(p) {
-            return None;
-        }
         let kinds = &self.plants.kinds;
         let one = |pair: [u8; 2]| pair[(pick(12) < 0.5) as usize];
         let stand = |across: f64, seed: u32| chance(hash((p[0] / across).floor() as i32, (p[1] / across).floor() as i32, seed));

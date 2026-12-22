@@ -463,7 +463,7 @@ impl places::Lamp {
 
 impl Standing {
     fn new(gpu: &Gpu, [roads, towns]: [&[u8]; 2], laid: &Laid, ground: &Ground) -> Result<Standing, LandError> {
-        let what = Built { roads: Roads::read(roads)?, towns: Towns::read(towns)? };
+        let what = Built::new(Roads::read(roads)?, Towns::read(towns)?);
         let made = Made::new(gpu, laid, ground.map());
         Ok(Standing {
             buildings: Buildings::new(gpu, laid),
