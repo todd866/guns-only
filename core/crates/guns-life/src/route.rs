@@ -270,7 +270,11 @@ impl Back<'_> {
             }
             self.k -= 1;
         }
-        self.route.on_mark(self.k, t)
+        // The way it points need not turn smoothly for dust, which saves most of the work.
+        let (a, b) = (&self.route.marks[self.k], &self.route.marks[self.k + 1]);
+        let gap = (b.time - a.time).max(1e-6);
+        let u = ((t - a.time) / gap).clamp(0.0, 1.0);
+        Spot { at: a.at + (b.at - a.at) * u, vel: (b.at - a.at) * (1.0 / gap), along: a.along + (b.along - a.along) * u }
     }
 }
 

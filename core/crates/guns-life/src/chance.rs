@@ -13,6 +13,14 @@ pub fn chance(h: u32) -> f64 {
     ((h & 0xff_ffff) as f32 / 16_777_215.0) as f64
 }
 
+/// Sixty-four unrelated bits.
+pub fn many(x: u64) -> u64 {
+    let mut z = x.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
 /// 0..1 for one member of something.
 pub fn pick(seed: u32, member: i32, what: i32) -> f64 {
     chance(hash(member, what, seed))

@@ -100,6 +100,11 @@ impl Sight {
         Sight { eye, sides: [(f * tx - r).unit(), (f * tx + r).unit(), (f * ty - u).unit(), (f * ty + u).unit()] }
     }
 
+    /// Everything there is, from one place.
+    pub fn all_round(eye: V3) -> Sight {
+        Sight { eye, sides: [V3::ZERO; 4] }
+    }
+
     pub fn holds(&self, centre: V3, radius: f64) -> bool {
         self.sides.iter().all(|n| n.dot(centre - self.eye) > -radius)
     }

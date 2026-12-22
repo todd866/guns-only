@@ -4,7 +4,7 @@
 use crate::birds::{self, Flock};
 use crate::chance::{hash, pick};
 use crate::country::Country;
-use crate::dust;
+use crate::dust::{self, Ageing};
 use crate::ears::{EARSHOT, EVERY, Noise};
 use crate::fields::{Cell, PARCEL, place};
 use crate::picture::{Moment, PUFFS, Picture, Shape, Sight};
@@ -58,6 +58,7 @@ pub struct Life {
     listened: f64,
     happened: Vec<Happening>,
     trails: Vec<Trail>,
+    ageing: Ageing,
     picture: Picture,
 }
 
@@ -76,6 +77,7 @@ impl Life {
             listened: f64::MIN,
             happened: Vec::with_capacity(64),
             trails: Vec::with_capacity(96),
+            ageing: Ageing::default(),
             picture: Picture::roomy(),
         }
     }
@@ -217,7 +219,7 @@ impl Life {
         let fit = fit.count();
         for t in self.trails[..fit].iter().rev() {
             if let Some(road) = nth_road(&self.squares, t.road) {
-                dust::raise(&road.plume(t.vehicle, time), sight.eye, self.wind, land, &mut self.picture.puffs);
+                dust::raise(&road.plume(t.vehicle, time), sight, self.wind, land, &self.ageing, &mut self.picture.puffs);
             }
         }
         &self.picture

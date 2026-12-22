@@ -226,6 +226,32 @@ fn scene(set: &mut Set<'_>, name: &str) {
     }
 }
 
+/// Milliseconds the processor takes over a low flight across the busiest country.
+fn cost(life: &mut Life, ground: &guns_world::Ground) {
+    let start = v3(26_500.0, 0.0, 27_500.0);
+    let way = V3::from_heading(deg(42.0), 0.0);
+    life.people_round(start);
+    let (mut steps, mut pictures) = (Vec::new(), Vec::new());
+    let (mut bodies, mut puffs) = (0, 0);
+    for frame in 0..1200 {
+        let t = 200.0 + frame as f64 / 60.0;
+        let mut jet = flying(start + way * ((t - 200.0) * 220.0), deg(42.0), 220.0, 0.0);
+        jet.pos.y = ground.height(jet.pos.x, jet.pos.z) + 60.0;
+        let begun = std::time::Instant::now();
+        (0..2).for_each(|k| life.step(&jet, t + k as f64 / 120.0));
+        let stepped = std::time::Instant::now();
+        let p = life.picture(&Sight::new(jet.pos + V3::UP * 6.0, Quat::from_heading_pitch_bank(deg(42.0), deg(-5.0), 0.0), deg(60.0), 1.54), t);
+        (bodies, puffs) = (bodies.max(p.bodies.len()), puffs.max(p.puffs.len()));
+        pictures.push(stepped.elapsed().as_secs_f64() * 1e3);
+        steps.push((stepped - begun).as_secs_f64() * 1e3);
+    }
+    for (name, mut ms) in [("moving on", steps), ("the picture", pictures)] {
+        ms.sort_by(f64::total_cmp);
+        println!("{name}: middle {:.3} ms, 99th in a hundred {:.3}, worst {:.3}", ms[ms.len() / 2], ms[ms.len() * 99 / 100], ms[ms.len() - 1]);
+    }
+    println!("at most {bodies} bodies and {puffs} puffs");
+}
+
 /// The life of the loaded land, with nobody in it yet.
 pub fn peopled(stage: &mut Stage) -> Life {
     let mut life = Life::new(1, stage.land().country().expect("the land is loaded"), WIND);
@@ -235,7 +261,7 @@ pub fn peopled(stage: &mut Stage) -> Life {
 
 pub fn run(args: &[String]) {
     let [name, dir, rest @ ..] = args else {
-        eprintln!("usage: guns life NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1] [scale]\nscenes: {}, or all; or look", SCENES.join(", "));
+        eprintln!("usage: guns life NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1] [scale]\nscenes: {}, or all; or look, or cost", SCENES.join(", "));
         std::process::exit(2);
     };
     let size = rest.first().and_then(|s| s.split_once('x')).map_or((1280, 832), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
@@ -258,6 +284,9 @@ pub fn run(args: &[String]) {
             }
         }
         return;
+    }
+    if name == "cost" {
+        return cost(&mut life, stage.land().ground().expect("the land is loaded"));
     }
     let mut set = Set { stage: &mut stage, life, size, dir: dir.clone() };
     for s in SCENES.iter().filter(|s| name == "all" || s.contains(name.as_str())) {
