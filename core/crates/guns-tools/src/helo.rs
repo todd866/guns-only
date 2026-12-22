@@ -28,15 +28,15 @@ pub fn folder() -> PathBuf {
 
 pub fn load(stage: &mut Stage) {
     let dir = folder();
-    let paint = [(Livery::Army, "heron_army_color.png".into()), (Livery::Navy, "heron_navy_color.png".into())];
+    let paint = [(Livery::Army, "heron_army_color.webp".into()), (Livery::Navy, "heron_navy_color.webp".into())];
     load_aircraft(stage, JetKind::Heron, "heron", |file| read(&dir, None, "heron", file), &paint).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1);
     });
     let ship = |file: &str| read(&dir, None, "ship", file).or_else(|_| read(&crate::jets::workshop(), None, "ship", file));
-    load_aircraft(stage, JetKind::Ship, "ship", ship, &[(Livery::Navy, "ship_color.png".into())]).unwrap_or_else(|e| eprintln!("drawing without the ship: {e}"));
+    load_aircraft(stage, JetKind::Ship, "ship", ship, &[(Livery::Navy, "ship_color.webp".into())]).unwrap_or_else(|e| eprintln!("drawing without the ship: {e}"));
     let part = |name: &str| read(&dir, None, "heron", name).unwrap_or_else(|e| panic!("{e}"));
-    let (model, color, detail) = (part("heron_cockpit.glb"), part("heron_cockpit_color.png"), part("heron_cockpit_detail.png"));
+    let (model, color, detail) = (part("heron_cockpit.glb"), part("heron_cockpit_color.webp"), part("heron_cockpit_detail.webp"));
     stage.load_cockpit_of(JetKind::Heron, &CockpitFiles { model: &model, color: &color, detail: &detail }).expect("the helicopter's cockpit");
 }
 

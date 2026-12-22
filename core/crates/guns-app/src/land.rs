@@ -2,6 +2,7 @@
 
 use crate::runway::Runway;
 use guns_core::units::{FT, deg};
+use guns_render::guns_life::Country;
 use guns_render::guns_world::runway as home;
 
 /// Whatever lies below: heights in metres above sea level, at a place given east and north.
@@ -9,9 +10,34 @@ pub trait Land {
     fn height(&self, east: f64, north: f64) -> f64;
     /// Nothing within `reach` metres is higher than this. Asked first, because it is cheap.
     fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64;
+    /// A lake or a river.
+    fn wet(&self, _east: f64, _north: f64) -> bool {
+        false
+    }
     /// Where to land, if there is anywhere.
     fn runway(&self) -> Option<Runway> {
         None
+    }
+}
+
+/// Land that knows its lakes and rivers, from the same map that colours them.
+pub struct Watered<'a> {
+    pub land: &'a dyn Land,
+    pub country: Option<&'a dyn Country>,
+}
+
+impl Land for Watered<'_> {
+    fn height(&self, east: f64, north: f64) -> f64 {
+        self.land.height(east, north)
+    }
+    fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64 {
+        self.land.ceiling(east, north, reach)
+    }
+    fn wet(&self, east: f64, north: f64) -> bool {
+        self.country.is_some_and(|c| c.cover(east, north).water > 0.5)
+    }
+    fn runway(&self) -> Option<Runway> {
+        self.land.runway()
     }
 }
 

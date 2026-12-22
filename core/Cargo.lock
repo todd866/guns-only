@@ -378,6 +378,7 @@ dependencies = [
  "guns-life",
  "guns-world",
  "half",
+ "image-webp",
  "js-sys",
  "png",
  "serde",

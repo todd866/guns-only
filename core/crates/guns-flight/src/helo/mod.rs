@@ -114,9 +114,19 @@ pub struct Helo {
     /// Height of the wheels above what is below.
     pub height: f64,
     pub touched: Option<Touch>,
+    /// Seconds since its belly came into the water. It floats for [`FLOATS`], lower all the time.
+    pub afloat: f64,
     pub broken: Option<Broken>,
     ticks: u64,
 }
+
+/// How long it stays up on water before it fills and rolls over. The real one has no floats and goes in
+/// moments; this is long enough to understand what happened and lift off again. (invented)
+pub const FLOATS: f64 = 9.0;
+/// Coming down on water faster than this breaks it, m/s. (judgement)
+const SPLASH: f64 = 6.0;
+/// Where the hull holds water away: under the cabin's four corners, body axes.
+const HULL: [V3; 4] = [v3(-1.0, -1.15, 3.4), v3(1.0, -1.15, 3.4), v3(-1.0, -1.15, -2.6), v3(1.0, -1.15, -2.6)];
 
 /// The rotor needs smaller steps than a jet does.
 const PARTS: usize = 2;
@@ -158,6 +168,7 @@ impl Helo {
             // Not known until the first tick, which works it out.
             height: if start.parked { 0.0 } else { 100.0 },
             touched: None,
+            afloat: 0.0,
             broken: None,
             ticks: 0,
         }
@@ -302,6 +313,11 @@ impl Helo {
             add(at, self.att.unrotate(f));
         }
 
+        for at in HULL {
+            let f = self.buoyed(at, below);
+            add(at, self.att.unrotate(f));
+        }
+
         moment += turn;
 
         self.engine(dt, air);
@@ -310,6 +326,22 @@ impl Helo {
         self.turn(moment, dt);
         let ground = below.under(self.pos);
         self.rolled += (self.vel - ground.velocity).dot(self.att.forward()) * if self.on_ground() { dt } else { 0.0 };
+    }
+
+    /// Water pushes the hull up, less and less as it fills, and drags at it.
+    fn buoyed(&self, at: V3, below: &dyn Below) -> V3 {
+        let place = self.place(at);
+        let under = below.under(place);
+        let depth = under.height - place.y;
+        if !under.wet || depth <= 0.0 {
+            return V3::ZERO;
+        }
+        let corner = self.mass() / HULL.len() as f64;
+        let slip = self.moves(at) - under.velocity;
+        // It lies half a metre deep when it is dry inside, and at the sills when it is nearly full.
+        let up = corner * G0 * depth.min(1.4) / (0.45 + 0.07 * self.afloat);
+        let wetted = depth.min(1.0);
+        V3::UP * (up - 2.6 * corner * wetted * slip.y) - slip.flat() * (1.1 * corner * wetted)
     }
 
     fn swash(&self) -> Swash {
@@ -384,12 +416,22 @@ impl Helo {
         if self.touched.is_some_and(|t| t.sink > 2.0 * hardest_landing(self.mass()).max(1.9)) {
             self.broken = Some(Broken::Landing);
         }
-        if under.wet && self.pos.y - STANDS * 0.4 < under.height {
+        let in_water = HULL.iter().any(|h| { let p = self.place(*h); let u = below.under(p); u.wet && p.y < u.height });
+        if in_water && self.afloat == 0.0 && under.velocity.y - self.vel.y > SPLASH {
+            self.broken = Some(Broken::Water);
+        }
+        self.afloat = if in_water { self.afloat + DT } else { 0.0 };
+        if self.afloat > FLOATS {
             self.broken = Some(Broken::Water);
         }
         const NOSE: [V3; 4] = [v3(0.0, -1.2, 5.0), v3(0.0, -1.3, 0.0), v3(0.0, -0.2, -9.0), v3(0.0, 1.2, 1.5)];
-        if NOSE.iter().any(|p| { let at = self.place(*p); at.y < below.under(at).height }) {
-            self.broken.get_or_insert(if under.wet { Broken::Water } else { Broken::Body });
+        for (i, p) in NOSE.iter().enumerate() {
+            let at = self.place(*p);
+            let under = below.under(at);
+            // The belly may lie in water; the tail and the roof may not.
+            if at.y < under.height && (!under.wet || i >= 2) {
+                self.broken.get_or_insert(if under.wet { Broken::Water } else { Broken::Body });
+            }
         }
         if self.height < 25.0 && self.rotor_speed() > 0.2 {
             let hub = self.place(main::HUB);
@@ -415,7 +457,11 @@ impl Helo {
         self.vel = (self.vel - under.velocity) * (1.0 - lag(DT, 0.25)) + under.velocity;
         self.vel.y -= G0 * DT;
         self.pos += self.vel * DT;
-        let rest = under.height + if under.wet { 0.2 } else { 1.3 };
+        let rest = under.height + if under.wet { -3.5 } else { 1.3 };
+        if under.wet && self.pos.y < under.height + 0.8 {
+            // It goes down slowly.
+            self.vel.y = self.vel.y.max(-0.9);
+        }
         if self.pos.y < rest {
             self.pos.y = rest;
             self.vel.y = under.velocity.y;

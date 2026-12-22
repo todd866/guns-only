@@ -134,6 +134,10 @@ impl Below for Beneath<'_> {
         // The slope that a wheel stands on.
         let d = 1.5;
         let (e, n) = (self.land.height(at.x + d, at.z) - height, self.land.height(at.x, at.z + d) - height);
+        // Only asked for near the surface, where it makes a difference.
+        if at.y < height + 3.0 && self.land.wet(at.x, at.z) {
+            return Under { wet: true, ..Under::level(height) };
+        }
         Under { normal: v3(-e / d, 1.0, -n / d).unit(), ..Under::level(height) }
     }
 }

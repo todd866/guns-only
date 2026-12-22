@@ -236,3 +236,30 @@ fn one_thumb_takes_off_goes_somewhere_and_lands() {
     println!("one thumb: {time:.0} s, {:.1} m/s, {:.1} m off", landing.hardest.sink, landing.miss);
     assert!(landing.hardest.sink < 1.6);
 }
+
+/// Settled on a lake it stays up for a while, can be flown off again, and otherwise fills and goes down.
+#[test]
+fn water_holds_it_up_for_a_few_seconds() {
+    let lake = |_: V3| Under { wet: true, ..Under::level(0.0) };
+    let mut helo = Helo::new(start(17_000.0, 9.0, 0.0), V3::ZERO, Atmosphere::Standard);
+    let mut hands = Hands::default();
+    let mut fly = |helo: &mut Helo, climb: f64, seconds: f64| {
+        for _ in 0..(seconds / DT) as u32 {
+            let sticks = hands.sticks(&Ask { climb, ..Default::default() }, helo, &lake);
+            helo.step(&sticks, |_| V3::ZERO, &lake, None);
+        }
+    };
+    for _ in 0..30 {
+        if helo.afloat == 0.0 { fly(&mut helo, -1.0, 1.0); }
+    }
+    fly(&mut helo, -1.0, 3.0);
+    println!("afloat for {:.1} s, {:.2} m up, {:.0} degrees over", helo.afloat, helo.pos.y, helo.att.up().angle_to(V3::UP).to_degrees());
+    assert!(helo.broken.is_none() && helo.afloat > 2.0 && helo.pos.y > 0.2);
+    fly(&mut helo, 1.0, 6.0);
+    assert!(helo.broken.is_none() && helo.afloat == 0.0 && helo.height > 3.0, "{:?} {}", helo.broken, helo.height);
+    for _ in 0..60 {
+        fly(&mut helo, -1.0, 1.0);
+    }
+    assert_eq!(helo.broken, Some(Broken::Water));
+    assert!(helo.pos.y < 0.0, "it went down: {}", helo.pos.y);
+}
