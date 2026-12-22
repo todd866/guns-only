@@ -2,7 +2,7 @@ title: Fly with a thumb on a phone
 area: web
 rank: 10
 size: 3h
-state: open
+state: done
 needs:
 skills: javascript, rust
 files: apps/web/controls.js apps/web/index.html core/crates/guns-web/src/lib.rs
@@ -18,3 +18,7 @@ One thumb anywhere on the glass flies as the television remote's pad does: slide
 ## Prove it
 
 `node apps/web/test.mjs` with a touch context: a slide right turns right. Pictures at 844x390 and 390x844.
+
+## Done
+
+node apps/web/test.mjs in Chromium with a touch context: 10 pixels lean the jet, a slide right turns right, up climbs, lifting levels, a tap is the menu, Back and a hidden page pause, 844x390 and 390x844, 48-point buttons. tools/gate --full passes. The page asks for 523 MB of graphics memory and 264 MB for the program with all the land; 1.17 MB before flying. Not tried on a real phone.
