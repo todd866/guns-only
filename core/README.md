@@ -59,6 +59,15 @@ clouds, which takes most of a second: do it behind a loading screen.
 - Nothing on the land moves, so the motion of any pixel of it follows from its depth and the two
   cameras.
 - `guns land all DIRECTORY` draws every named view; `guns land cost -` times them.
+- `guns world all DIRECTORY` draws the jet over the land. `guns world strip` keeps 48 frames of low
+  flight, and `guns world steady` follows motion from frame to frame and reports what flickers.
+
+## Enlarging the scene outside this crate
+
+With `Quality { upscaler: true, scale, .. }` call `draw_scene`, give what it returns to the scaler
+(for MetalFX: depth is reversed, motion is in scene pixels toward the picture before), then call
+`finish`. `draw` still works, and stretches the picture plainly. Flames, lamps and glass have the
+motion of what is behind them.
 
 ## Working without a graphics card
 

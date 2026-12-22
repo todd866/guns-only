@@ -119,13 +119,13 @@ pub fn load_land(stage: &mut Stage) {
 
 pub fn run(args: &[String]) {
     let [name, dir, rest @ ..] = args else {
-        eprintln!("usage: guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\nscenes: all, cost, or any part of these names");
+        eprintln!("usage: guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1] [scale]\nscenes: all, cost, or any part of these names");
         VIEWS.iter().for_each(|v| eprintln!("  {}", v.name));
         std::process::exit(2);
     };
     let size = rest.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let detail = rest.get(1).map_or(1, |d| d.parse().unwrap());
-    let mut stage = Stage::open(size, Quality { scale: 1.0, detail, ..Quality::MAC });
+    let mut stage = Stage::open(size, Quality { scale: rest.get(2).map_or(1.0, |s| s.parse().unwrap()), detail, ..Quality::MAC });
     load_land(&mut stage);
     if name == "cost" {
         return cost(&mut stage);

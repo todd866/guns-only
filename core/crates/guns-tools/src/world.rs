@@ -1,6 +1,8 @@
 //! The whole world with the player's jet in it.
 //!
-//! `guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws one of the named pictures, or `all`.
+//! `guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail] [scale] [scaler]` draws one of the named pictures,
+//! or `all`. `scale` is the size of the scene against the picture, and the word `scaler` prepares it
+//! for a scaler, then stretches it plainly.
 //! `strip` flies low along the canyon and keeps 48 frames at 60 to the second. `steady` flies the
 //! same way for five seconds and measures what changes from frame to frame that should not.
 
@@ -112,12 +114,13 @@ fn open(size: (u32, u32), quality: Quality) -> Stage {
 
 pub fn run(args: &[String]) {
     let [name, dir, rest @ ..] = args else {
-        eprintln!("usage: guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\npictures: {}, strip, steady or all", NAMES.join(", "));
+        eprintln!("usage: guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1] [scale] [scaler]\npictures: {}, strip, steady or all", NAMES.join(", "));
         std::process::exit(2);
     };
     let size = rest.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let detail = rest.get(1).map_or(1, |d| d.parse().unwrap());
-    let quality = Quality { scale: 1.0, ..if detail == 0 { Quality::TV } else { Quality::MAC } };
+    let scale = rest.get(2).map_or(1.0, |s| s.parse().unwrap());
+    let quality = Quality { scale, upscaler: rest.get(3).is_some_and(|w| w == "scaler"), ..if detail == 0 { Quality::TV } else { Quality::MAC } };
     if name == "steady" {
         return steady(dir, size, quality);
     }
