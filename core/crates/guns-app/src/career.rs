@@ -282,7 +282,7 @@ fn unpack(text: &str) -> Option<Snap> {
             gear: f(30),
             head: [f(31), f(32)],
             brake: f(33),
-            gun_door: 0.0,
+            ..Default::default()
         },
         ..Default::default()
     };

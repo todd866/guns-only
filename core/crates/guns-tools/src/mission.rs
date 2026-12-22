@@ -96,11 +96,13 @@ pub fn run(args: &[String]) {
             stage.choose_land(&app.scene());
         }
         // Each picture needs a few before it, for the light and the clouds to settle.
-        let moment = |at: f64, t: f64| if t < at && t >= at - 0.2 { Some(false) } else if t >= at && t < at + 2.0 * DT { Some(true) } else { None };
+        let lead = if part == Part::Fly && pass == 0 && age < 2.0 { 1.2 } else { 0.2 };
+        let moment = |at: f64, t: f64| if t < at && t >= at - lead { Some(false) } else if t >= at && t < at + 2.0 * DT { Some(true) } else { None };
         let wanted = match part {
             Part::Fly if pass == 0 => moment(1.6, age).map(|now| (now, "1-title".to_string()))
                 .or(moment(11.0, age).map(|now| (now, "2-valley".into())))
                 .or(moment(-3.0, -soon).map(|now| (now, "3-before".into())))
+                .or(moment(-1.7, -soon).map(|now| (now, "3b-call".into())))
                 .or(moment(-0.5, -soon).map(|now| (now, "4-moment".into()))),
             Part::Fly => moment(-0.8, -soon).map(|now| (now, format!("5-pass-{}", pass + 1))),
             Part::Film => moment(1.7, age).map(|now| (now, format!("6-film-{}", pass + 1))),

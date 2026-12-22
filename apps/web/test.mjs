@@ -81,6 +81,21 @@ try {
   assert(!bad.length, bad.join("\n"));
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all`);
 
+  // A visitor who has never been here: flying at once, and in the first mission as soon as its valley comes.
+  lines.length = 0;
+  await page.goto(`${address}/`);
+  await heard("page: flying", 240);
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: join(out, "3-visitor.png") });
+  await heard("the land has arrived", 900);
+  await page.waitForTimeout(8000);
+  await page.keyboard.down("Space");
+  await page.waitForTimeout(4000);
+  await page.screenshot({ path: join(out, "4-mission.png") });
+  await page.keyboard.up("Space");
+  assert(!bad.length, bad.join("\n"));
+
 } finally {
   await browser.close();
   server.close();

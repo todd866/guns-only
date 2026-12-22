@@ -31,6 +31,31 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
   `c * (sun_light(p) * max(dot(n, frame.sun.xyz), 0.0) + sky_light(n))`. Multiply by `PI` where a
   formula wants light per area.
 
+## Missions
+
+`guns-app/src/mission` holds the flown parts of the story. Each has a start in the air going in, spoken lines while it is
+flown, and a plain `Record` of what happened coming out, for whatever comes next.
+
+| File | What it does |
+| --- | --- |
+| `list.rs` | The missions, as data: where, what aircraft, what is asked, medals, who stands on the ground. Places live here and nowhere else |
+| `words.txt`, `words.rs` | Every word anybody says, and choosing the one that fits. Change words without touching code |
+| `run.rs` | One mission going on: stages, what is said when, the record, and `Cue`s for sound and the pages |
+| `camera_work.rs` | The photographer: when they see the jet, how they swing and zoom, the shutter and the lens |
+| `judge.rs` | What a photograph shows and what it is worth |
+| `page.rs` | Everything a mission draws over the picture |
+
+- `App::begin_mission`, `App::record`, `App::take_cues` are the edges. `career.rs` keeps scores, the album, the callsign and
+  what people think of the player, as lines of text beside the settings. A damaged line costs only itself.
+- A photograph is about fifty ordinary pictures over one opening of the shutter, from all over the lens, averaged by
+  `guns_render::Darkroom`, one with each picture on the display. The album stores no pictures: it keeps where everything was
+  and takes them again.
+- `help.rs` is the help for the hands. It works the same stick and lever as anybody, and never changes how the jet flies.
+- `scripted.rs` has players of four skills for every device. `tests/topside.rs` flies them, and medals are set from their scores.
+- `guns mission FOLDER 1280x720 remote regular` keeps what such a player sees. `bad-belly`, `bad-high`, `bad-never`, `bad-close`
+  and `bad-gear` each do one thing wrong.
+- Tell `renderer.land.next` where the camera will jump to, and the trees there are grown beforehand.
+
 ## The sky
 
 | File | What it does |
