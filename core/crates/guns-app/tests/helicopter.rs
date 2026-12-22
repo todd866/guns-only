@@ -232,3 +232,32 @@ fn a_crash_begins_the_same_trip_again() {
     let craft = &p.app.frame().player;
     assert!(craft.alive && craft.kind == JetKind::Heron && (craft.pos - from).length() < 2.0, "{:?}", craft.pos);
 }
+
+/// On the web page a rough map of the land is there first, without a runway, and here it is forty metres out.
+struct Rough;
+impl Land for Rough {
+    fn height(&self, _: f64, _: f64) -> f64 {
+        40.0
+    }
+    fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
+        40.0
+    }
+    fn is_whole(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn it_waits_for_all_of_the_land_as_well() {
+    let mut p = Player::new(Device::Pad);
+    p.app.land_arrives(Box::new(Rough));
+    p.app.fly_to(Go::Hover, &idle());
+    assert!(p.app.wants_helicopter());
+    p.app.helicopter_arrives(true);
+    p.frames(60, idle());
+    assert_eq!(p.kind(), JetKind::F22);
+    p.app.land_arrives(Box::new(Field));
+    p.frames(2, idle());
+    assert_eq!(p.kind(), JetKind::Heron);
+    assert!(p.agl() < 3.0, "it stands on the ground: {} m", p.agl());
+}

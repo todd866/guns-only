@@ -44,10 +44,10 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 | `list.rs` | The missions, as data: where, what aircraft, what is asked, medals, who stands on the ground. Places live here and nowhere else |
 | `words.txt`, `words.rs` | Every word anybody says, and choosing the one that fits. Change words without touching code |
 | `run.rs` | One mission going on: what every kind has in common, and which rules it goes by |
-| `photographs.rs`, `push.rs` | The rules of each kind: passes for a photographer, and being over a place at a second |
+| `photographs.rs`, `push.rs`, `low.rs` | The rules of each kind: passes for a photographer, being over a place at a second, and a low way home past somebody with a camera |
 | `camera_work.rs` | The photographer: when they see the jet, how they swing and zoom, the shutter and the lens |
 | `judge.rs` | What a photograph shows and what it is worth |
-| `page.rs`, `push_page.rs` | Everything a mission draws over the picture |
+| `page.rs`, `push_page.rs`, `low_page.rs` | Everything a mission draws over the picture |
 
 - `App::begin_mission`, `App::record`, `App::take_cues` are the edges. `career.rs` keeps scores, the album, the callsign and
   what people think of the player, as lines of text beside the settings. A damaged line costs only itself.
@@ -62,6 +62,9 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   `words.txt`, replaces what is said at the same moments. Without it the missions play the same with other words.
 - In a push everybody's turn is worked out backwards from the picture at the time, in `list.rs`. `tests/push.rs` flies it on
   every device; `guns mission push FOLDER 1280x720 keyboard first 1 60,0,-4` keeps pictures so many seconds before it.
+- On the low route `Record.lowest` is how low it went, and `notes` say `low`, `as-told` or `right`, with `saved` when ground
+  avoidance had to fly, `town` and `hay`. A mission's `life` is who lives there for it; `after` is its ground once the hay has
+  gone. `guns mission low FOLDER 1280x720 keyboard regular 1 5,96,176 160` keeps pictures by the second, at so many metres.
 - `help.rs` is the help for the hands. It works the same stick and lever as anybody, and never changes how the jet flies.
 - `scripted.rs` has players of four skills for every device. `tests/topside.rs` flies them, and medals are set from their scores.
 - `guns mission FOLDER 1280x720 remote regular` keeps what such a player sees. `bad-belly`, `bad-high`, `bad-never`, `bad-close`
@@ -107,16 +110,28 @@ may change at any time; a new sun relights the clouds once, on the graphics card
   help, and move the same sticks. `data.rs` names the sources and marks what is a surrogate.
 - `cargo test -p guns-flight --test helo -- --nocapture figures` prints it beside published figures.
 - `guns_app::helo` has the sorties: a clearing, a ship, a winch. One `Sortie` value says everything about a flight, so a
-  mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Trip` is what its menu offers.
+  mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Go::HELICOPTER` is what its menu offers.
 - Its files are fetched only when it is chosen: `Screen` reads them from the assets folder, and a web page is told by a
-  bit from `Game::frame`. Meanwhile the last flight stands still and the game says that it is getting it ready.
-- `App::set_the_scene` gives the renderer what differs from place to place at each cut. Over the sea the land is not drawn.
+  bit from `Game::frame`. Meanwhile the jet flies on and the game says that it is on its way.
+- `App::sea`, `App::company` and `App::torch` tell the renderer what differs from place to place. Over the sea the land is not drawn.
 - Lakes and rivers are water to it, from the map's own cover: it floats for `FLOATS` seconds, then fills.
 - `core/assets/models/pack.py` makes the small files from the workshop's. `guns helo app DIRECTORY` draws it through the
   game: the menu, the wait and each trip.
 - `guns helo all DIRECTORY` draws it, `guns helo clearing DIRECTORY` flies a sortie and keeps pictures, and
   `guns helo time` times them.
 - The ship's blocks are written twice: `helo/deck.rs` to stand on, and the model's `build.py` to look at.
+- `guns-app/src/scene` has what is flown on somebody's voice: `hover.rs`, a square to stay over, and `lift.rs`, a winch whose
+  hook the pilot cannot see. `patter.rs` makes the operator's calls from the true gap, `voice.rs` says them one at a time,
+  and `words.txt` is every word. The help is `Push`, one direction and one lever, the same on every device.
+- `App::begin_scene(kind, before, minutes)` starts one, and `App::scene_outcome()` says how it went once it is over. Give the
+  outcome and the minutes of light it cost to the next.
+- With `GUNS_STORY` set, a moment in any `flown-*.txt` of that folder replaces ours whole. The form is in `scene/words.rs`.
+- `tests/scenes.rs` has a player for every device who knows only the words he hears, and others who are heavy-handed, do
+  nothing or go the wrong way. `guns helo scene lift|dusk|hover FOLDER 960x540 0 [phone|desk] [FROM HOW_MANY]` keeps pictures.
+- `guns helo time-scenes` times the scenes in the thick of the snow.
+- `Season` in the renderer is the time of year as numbers: snow on the ground, snow in the air, frost on the glass. Snow
+  blown up by a rotor is in `light.wgsl`, for everything that is seen through it, and the cold windscreen in `windscreen.wgsl`.
+
 ## Teaching
 
 `guns-app/src/teach` teaches somebody to fly while they are flying.

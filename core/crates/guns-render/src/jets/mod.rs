@@ -347,7 +347,7 @@ impl Jets {
             exhaust: [exhaust.x as f32, exhaust.y as f32, exhaust.z as f32, heat(jet)],
             glass: glass(jet.kind),
             coat: coat(jet.kind),
-            up: vec4(world.y),
+            up: [world.y.x as f32, world.y.y as f32, world.y.z as f32, mud(jet)],
             first_part,
             lift: self.sun_map.lift(slot, &sun_view),
             outdoors: 1.0,
@@ -452,6 +452,11 @@ fn glass(kind: JetKind) -> [f32; 4] {
         JetKind::Heron | JetKind::Ship => [0.84, 0.89, 0.87, 0.05],
         _ => [0.80, 0.86, 0.84, 0.06],
     }
+}
+
+/// How muddy it is, 0..1. The Army lands in fields. The Navy hoses the salt off every night.
+fn mud(jet: &JetFrame) -> f32 {
+    if jet.kind == JetKind::Heron && jet.livery == guns_core::Livery::Army { 0.9 } else { 0.0 }
 }
 
 /// What the paint is made of: how much its shiny outer layer mirrors straight on, how rough that

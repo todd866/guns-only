@@ -51,6 +51,8 @@ pub struct FrameUniforms {
     pub snow: [f32; 4],
     /// x: what each metre of falling snow or cloud hides. y: frost on the cockpit's glass, 0..1. z: December, 0..1.
     pub white: [f32; 4],
+    /// Which way the player's aircraft is turned: x, y, z, w.
+    pub craft: [f32; 4],
 }
 
 impl Camera {
@@ -97,6 +99,7 @@ impl Camera {
             shift: [0.0; 4],
             snow: [0.0; 4],
             white: [0.0; 4],
+            craft: [0.0, 0.0, 0.0, 1.0],
         }
     }
 }

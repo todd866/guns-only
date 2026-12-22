@@ -106,6 +106,14 @@ impl Scene {
         }
     }
 
+    /// How much brighter than usual it is shown. Eyes get used to blue light sooner than the picture does.
+    pub fn exposure(&self) -> f32 {
+        match self {
+            Scene::Hover(_) => 1.2,
+            Scene::Lift(l) => l.exposure(),
+        }
+    }
+
     /// The day and the weather of it, which change as it goes on.
     pub fn conditions(&self, map: &Map) -> Conditions {
         match self {

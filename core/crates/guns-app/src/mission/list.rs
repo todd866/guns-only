@@ -74,6 +74,8 @@ pub struct LowRoute {
     pub beside: usize,
     /// The heights somebody has said not to go below, metres: what his leader told him, and what the rule is.
     pub floors: [f64; 2],
+    /// The field of cut hay he is bound to pass.
+    pub hay: Place,
     /// A town that does not want him: its middle, and how far round.
     pub town: (Place, f64),
 }
@@ -195,32 +197,39 @@ const DOT: Place = [-39_428.0, -22_322.0];
 /// Near the top of a lone hill above the farms, on its north side, with the noon sun behind.
 const BUTTE: Place = [5_150.0, 26_432.0];
 /// The bottom field: its middle, and half its length and width.
-const FIELD: Place = [4_314.0, 26_865.0];
-const ACROSS: [f64; 2] = [192.0, 165.0];
+const FIELD: Place = [4_314.0, 26_776.0];
+const ACROSS: [f64; 2] = [144.0, 165.0];
 const ROWS: usize = 22;
-const LONG: usize = 8;
-const FENCES: usize = 30;
+const LONG: usize = 6;
+const FENCES: usize = 2 * LONG + 14;
 const HILL: usize = 9;
 
 /// Hay in rows from south to north, a fence round it, and somebody on the hill with a few trees gone from in
 /// front of her.
-const fn farm(hay: &'static str) -> [Visitor; ROWS * LONG + FENCES + HILL] {
+const fn farm(blown: bool) -> [Visitor; ROWS * LONG + FENCES + HILL] {
     let mut all = [clearing(5_150.0, 26_500.0, 60.0); ROWS * LONG + FENCES + HILL];
     let mut n = 0;
     while n < ROWS * LONG {
         let (row, along) = ((n / LONG) as f64, (n % LONG) as f64);
-        all[n] = Visitor { name: hay, at: [FIELD[0] - ACROSS[1] + 7.5 + 15.0 * row, FIELD[1] - ACROSS[0] + 24.0 + 48.0 * along], heading: 0.0, room: 4.0 };
+        let at = [FIELD[0] - ACROSS[1] + 7.5 + 15.0 * row, FIELD[1] - ACROSS[0] + 24.0 + 48.0 * along];
+        all[n] = if blown {
+            // The same mess never lies twice the same way.
+            let (aside, on) = (((n * 37) % 11) as f64 - 5.0, ((n * 53) % 17) as f64 - 8.0);
+            Visitor { name: "windrow_blown", at: [at[0] + 0.8 * aside, at[1] + on], heading: 0.12 * aside + if n % 3 == 0 { std::f64::consts::PI } else { 0.0 }, room: 4.0 }
+        } else {
+            Visitor { name: "windrow", at, heading: 0.0, room: 4.0 }
+        };
         n += 1;
     }
-    // Eight stretches up each side, and seven along the top and the bottom.
+    // One stretch beside each piece of row up each side, and seven along the top and the bottom.
     let mut k = 0;
     while k < FENCES {
         let side = if k % 2 == 0 { -1.0 } else { 1.0 };
         let i = (k / 2) as f64;
-        all[n + k] = if k < 16 {
+        all[n + k] = if k < 2 * LONG {
             Visitor { name: "fence", at: [FIELD[0] + side * (ACROSS[1] + 6.0), FIELD[1] - ACROSS[0] + 24.0 + 48.0 * i], heading: 0.0, room: 5.0 }
         } else {
-            Visitor { name: "fence", at: [FIELD[0] - ACROSS[1] + 21.0 + 48.0 * (i - 8.0), FIELD[1] + side * (ACROSS[0] + 5.0)], heading: std::f64::consts::FRAC_PI_2, room: 5.0 }
+            Visitor { name: "fence", at: [FIELD[0] - ACROSS[1] + 21.0 + 48.0 * (i - LONG as f64), FIELD[1] + side * (ACROSS[0] + 5.0)], heading: std::f64::consts::FRAC_PI_2, room: 5.0 }
         };
         k += 1;
     }
@@ -242,8 +251,8 @@ const fn farm(hay: &'static str) -> [Visitor; ROWS * LONG + FENCES + HILL] {
     }
     all
 }
-static RAKED: [Visitor; ROWS * LONG + FENCES + HILL] = farm("windrow");
-static BLOWN: [Visitor; ROWS * LONG + FENCES + HILL] = farm("windrow_blown");
+static RAKED: [Visitor; ROWS * LONG + FENCES + HILL] = farm(false);
+static BLOWN: [Visitor; ROWS * LONG + FENCES + HILL] = farm(true);
 
 /// Along the river and at the farm.
 fn river() -> Vec<Lively> {
@@ -253,7 +262,7 @@ fn river() -> Vec<Lively> {
         Lively::Pickup { near: [20_900.0, 20_000.0] },
         Lively::Pickup { near: [5_490.0, 27_450.0] },
         Lively::Hay { at: FIELD, facing: 0.0, half: ACROSS },
-        Lively::Person { at: [4_314.0, 27_075.0], facing: std::f64::consts::PI, temper: Temper::ShakesFist },
+        Lively::Person { at: [4_314.0, 26_622.0], facing: std::f64::consts::PI, temper: Temper::ShakesFist },
     ]
 }
 
@@ -379,6 +388,7 @@ pub static MISSIONS: [Mission; 3] = [Mission {
         spotter: Spotter { at: BUTTE, eye: 1.25, other: [5_128.0, 26_452.0], asks: &[Ask::Look] },
         beside: 5,
         floors: [500.0 * FT, 1_000.0 * FT],
+        hay: FIELD,
         town: ([3_000.0, 31_300.0], 1_900.0),
     }),
     // From scripted players (tests/low.rs). Nobody prints anything here: the story keeps that for later.
