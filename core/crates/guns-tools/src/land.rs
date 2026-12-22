@@ -5,9 +5,9 @@
 
 use guns_core::{Frame, Quat, V3, units::deg, v3};
 use guns_render::land::{LandFiles, Season, VILLAGE};
-use guns_render::{Camera, Light, Quality, Scene, Seat};
+use guns_render::{Camera, Light, Quality, Scene, Seat, TimeOfDay};
 
-use crate::offscreen::{Stage, save_png};
+use crate::offscreen::Stage;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Time {
@@ -27,6 +27,14 @@ impl Time {
             Time::Noon => (199.0, 33.0),
         };
         Light { sun: V3::from_heading(deg(heading), deg(height)) }
+    }
+
+    fn sky(self) -> TimeOfDay {
+        match self {
+            Time::Gold => TimeOfDay::Evening,
+            Time::Dawn => TimeOfDay::Morning,
+            Time::Noon => TimeOfDay::Noon,
+        }
     }
 
     fn season(self, lamps: f32) -> Season {
@@ -97,7 +105,7 @@ impl View {
 }
 
 fn scene<'a>(view: &View, camera: Camera, frame: &'a Frame) -> Scene<'a> {
-    Scene { seat: Seat::Outside, frame, camera, light: view.time.light(), time: 0.0, exposure: 0.55 }
+    Scene { seat: Seat::Outside, frame, camera, light: view.time.light(), weather: view.time.sky().weather(1), time: 100.0, exposure: 1.0 }
 }
 
 pub fn run(args: &[String]) {
@@ -122,9 +130,11 @@ pub fn run(args: &[String]) {
         let start = std::time::Instant::now();
         stage.land().season = view.time.season(view.lamps);
         let camera = view.camera(&mut stage);
+        // The clouds settle over a few frames.
+        (0..12).for_each(|_| stage.draw(&scene(view, camera, &frame)));
         let picture = stage.picture(&scene(view, camera, &frame));
         let path = format!("{dir}/{}.png", view.name);
-        save_png(&path, size, &picture);
+        picture.save(&path);
         println!("{path} in {:.1} s", start.elapsed().as_secs_f64());
     }
 }

@@ -30,7 +30,7 @@ impl Default for Weather {
 pub enum TimeOfDay {
     /// Clean air after a cold night, with a few young clouds.
     Morning,
-    /// High summer sun over a full field of cumulus.
+    /// The highest an October sun gets, over a full field of cumulus.
     #[default]
     Noon,
     /// Low gold light, long shadows, and cloud lit from the side.
@@ -48,12 +48,13 @@ impl TimeOfDay {
         }
     }
 
-    /// Compass heading and height of the sun, degrees.
+    /// Compass heading and height of the sun, degrees. Real for 48.5 N in the second week of October,
+    /// when the land is drawn.
     pub fn sun_angles(self) -> (f64, f64) {
         match self {
-            TimeOfDay::Morning => (105.0, 24.0),
-            TimeOfDay::Noon => (195.0, 58.0),
-            TimeOfDay::Evening => (284.0, 7.5),
+            TimeOfDay::Morning => (111.6, 9.5),
+            TimeOfDay::Noon => (199.0, 33.0),
+            TimeOfDay::Evening => (245.0, 12.0),
         }
     }
 
@@ -64,9 +65,9 @@ impl TimeOfDay {
 
     pub fn weather(self, seed: u64) -> Weather {
         let (visibility, cumulus, cirrus, wind) = match self {
-            TimeOfDay::Morning => (140e3, 0.12, 0.35, v3(4.0, 0.0, 2.0)),
-            TimeOfDay::Noon => (110e3, 0.30, 0.2, v3(6.0, 0.0, 3.0)),
-            TimeOfDay::Evening => (80e3, 0.22, 0.45, v3(5.0, 0.0, 2.0)),
+            TimeOfDay::Morning => (140e3, 0.12, 0.0, v3(4.0, 0.0, 2.0)),
+            TimeOfDay::Noon => (160e3, 0.30, 0.0, v3(6.0, 0.0, 3.0)),
+            TimeOfDay::Evening => (200e3, 0.22, 0.0, v3(5.0, 0.0, 2.0)),
         };
         Weather { seed, visibility, cumulus, cirrus, wind }
     }

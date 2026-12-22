@@ -70,3 +70,21 @@ clouds, which takes most of a second: do it behind a loading screen.
 
 `guns sky` alone lists the named views. `guns sky all DIR` draws them all, `guns sky strip DIR` flies
 through a cloud, and `guns sky cost DIR 3840x2160 0` times whole frames on a real graphics card.
+
+Named pictures of aircraft, from the models in `~/.local/state/guns-only/assets/models` or `--models DIR`:
+
+    ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --detail 0
+
+The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `flame`, `cockpit-ahead`, `cockpit-left`,
+`cockpit-back` and `cockpit-turn`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
+wrong before. `steady` measures whether a far jet flickers or changes suddenly.
+
+## Aircraft in the renderer
+
+- Load with `renderer.jets.load` and `load_cockpit`. Until then the world is drawn without them.
+- In the cockpit seat, put the camera at `head::motion(jet).eye(jet, renderer.jets.eye(kind))`.
+- Displays: draw into one texture laid out as `models::SCREENS` and hand it to
+  `jets.show_on_displays` once.
+- A pass that draws the ground adds `jets::ground_shadow_wgsl(group)` to its source, binds
+  `jets.ground.group`, and multiplies sunlight by `jet_shadow(p)`.
+- The pass that reads the finished scene looks it up at `shimmered(ndc)` from `SHIMMER_WGSL`.

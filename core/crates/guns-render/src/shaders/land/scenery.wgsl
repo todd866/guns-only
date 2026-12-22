@@ -34,6 +34,7 @@ const GLASS = 7u;
 
 @fragment fn fs(in: V, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let v = normalize(in.p);
+  let sun = in.sun.rgb * jet_shadow(in.p);
   var n = normalize(in.n);
   let place = place_of(in.p);
   let height = in.p.y + frame.eye.y;
@@ -60,18 +61,18 @@ const GLASS = 7u;
     let open = in.color.a * mix(0.7, 1.0, clump.r);
     // Light that comes through leaves from behind is warmer than what they send back.
     let behind = max(-dot(n, frame.sun.xyz), 0.0) * 0.30 * mix(0.4, 1.0, in.color.a);
-    color = shown(albedo, n, v, in.sun.rgb * mix(0.25, 1.0, open), 0.45, open) + albedo * vec3f(1.25, 1.05, 0.55) * in.sun.rgb * behind;
+    color = shown(albedo, n, v, sun * mix(0.25, 1.0, open), 0.45, open) + albedo * vec3f(1.25, 1.05, 0.55) * sun * behind;
   } else {
-    color = shown(albedo, n, v, in.sun.rgb * mix(0.6, 1.0, in.color.a), 0.0, in.color.a);
+    color = shown(albedo, n, v, sun * mix(0.6, 1.0, in.color.a), 0.0, in.color.a);
     if (in.made_of >= METAL) {
       if (dot(n, v) > 0.0) { n = -n; }
       let sharp = select(0.45, 0.08, in.made_of == GLASS);
       let glancing = select(0.25, 0.04, in.made_of == GLASS) + 0.6 * pow(1.0 - max(-dot(n, v), 0.0), 5.0);
       let h = max(dot(n, normalize(frame.sun.xyz - v)), 0.0);
-      color += sky_mirror(reflect(v, n), sharp) * glancing * in.color.a + in.sun.rgb * pow(h, 2.0 / (sharp * sharp)) * glancing;
+      color += sky_mirror(reflect(v, n), sharp) * glancing * in.color.a + sun * pow(h, 2.0 / (sharp * sharp)) * glancing;
     }
   }
   let o = outlook(place);
-  color = misty(color, in.p, place, height, o, in.sun.rgb, in.sun.w);
+  color = misty(color, in.p, place, height, o, sun, in.sun.w);
   return vec4f(through_air(color, in.p), 1.0);
 }

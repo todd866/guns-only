@@ -8,7 +8,8 @@
 use guns_core::{Frame, Quat, frame::PilotFrame, V3, units::deg, v3};
 use guns_render::{Camera, Quality, Scene, Seat, TimeOfDay, Weather, cloud_field, clouds};
 
-use crate::offscreen::{Stage, save_png};
+use crate::offscreen::Stage;
+use crate::picture::Picture;
 
 /// Every picture is taken in flight, because that is the only way the clouds are ever seen: this
 /// many frames of it, at this speed, so that anything carried over from earlier frames shows.
@@ -76,7 +77,7 @@ fn views() -> Vec<View> {
 }
 
 /// One frame of level flight along the camera's own nose, `before` seconds short of `at`.
-fn frame(stage: &mut Stage, view: &View, before: f64, keep: bool) -> Option<Vec<u8>> {
+fn frame(stage: &mut Stage, view: &View, before: f64, keep: bool) -> Option<Picture> {
     let frame = Frame { pilot: view.pilot, ..Frame::default() };
     let eye = view.at - view.att.forward() * (SPEED * before);
     let scene = Scene {
@@ -105,7 +106,7 @@ pub fn run(args: &[String]) {
     let detail = rest.get(1).map_or(0, |d| d.parse().unwrap());
     let mut stage = Stage::open(size, if detail == 0 { Quality::TV } else { Quality::MAC });
     if name == "strip" || name == "flicker" {
-        return strip(&mut stage, dir, size, name);
+        return strip(&mut stage, dir, name);
     }
     if name == "cost" {
         return cost(&mut stage);
@@ -117,7 +118,7 @@ pub fn run(args: &[String]) {
             picture = frame(&mut stage, view, i as f64 * FRAME_TIME, i == 0);
         }
         let path = format!("{dir}/{}.png", view.name);
-        save_png(&path, size, &picture.expect("at least one frame"));
+        picture.expect("at least one frame").save(&path);
         println!("{path} in {:.1} s", start.elapsed().as_secs_f64());
     }
 }
@@ -148,7 +149,7 @@ fn way_through(weather: &Weather, way: V3) -> V3 {
 }
 
 /// Every frame is flown at the full rate, so a flicker or a smear has nowhere to hide.
-fn strip(stage: &mut Stage, dir: &str, size: (u32, u32), name: &str) {
+fn strip(stage: &mut Stage, dir: &str, name: &str) {
     const KEPT: u32 = 12;
     const APART: u32 = 15;
     let time = TimeOfDay::Noon;
@@ -160,7 +161,7 @@ fn strip(stage: &mut Stage, dir: &str, size: (u32, u32), name: &str) {
         let before = (KEPT * APART - 1 - i) as f64 * FRAME_TIME;
         let (keep, number) = if name == "strip" { (i % APART == APART - 1, i / APART) } else { ((APART..APART + KEPT).contains(&i), i.saturating_sub(APART)) };
         if let Some(picture) = frame(stage, &view, before, keep) {
-            save_png(&format!("{dir}/{name}-{:02}.png", number + 1), size, &picture);
+            picture.save(&format!("{dir}/{name}-{:02}.png", number + 1));
         }
     }
 }

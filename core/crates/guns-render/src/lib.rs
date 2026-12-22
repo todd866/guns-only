@@ -6,14 +6,20 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::disallowed_methods)] // nothing here feeds back into the simulation
 
+pub mod affine;
 pub mod atmosphere;
+mod bindings;
 pub mod camera;
-pub mod film;
 pub mod cloud_field;
 pub mod clouds;
+pub mod film;
 mod finish;
 pub mod gpu;
+pub mod head;
+pub mod jets;
 pub mod land;
+pub mod models;
+mod table;
 pub mod weather;
 mod wiring;
 
@@ -28,6 +34,7 @@ use guns_core::Frame;
 use atmosphere::Atmosphere;
 use clouds::Clouds;
 use finish::Finish;
+use jets::Jets;
 use land::Land;
 use wiring::{Slot, seen};
 use gpu::{DEPTH_CLEAR, DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
@@ -39,10 +46,13 @@ pub const LIGHT_WGSL: &str =
 /// What load on the pilot does to sight. Stands alone.
 pub const EYES_WGSL: &str = include_str!("shaders/eyes.wgsl");
 
+/// Bends the picture behind the player's nozzles. For the pass that reads the finished scene.
+pub const SHIMMER_WGSL: &str = include_str!("shaders/shimmer.wgsl");
+
 /// Where the camera sits, which decides what to draw of the player's own jet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Seat {
-    /// In the cockpit: draw the cockpit, not the jet around it.
+    /// In the cockpit: draw the cockpit, and of the jet around it only what the pilot can see.
     Cockpit,
     /// Outside: draw the whole jet.
     #[default]
@@ -107,6 +117,7 @@ pub struct Renderer {
     finish: Finish,
     targets: Targets,
     pub land: Land,
+    pub jets: Jets,
 }
 
 impl Renderer {
@@ -146,7 +157,8 @@ impl Renderer {
             ],
         );
         let targets = Targets::new(&gpu, display);
-        let land = Land::new(&gpu, &frame_layout);
+        let jets = Jets::new(&gpu, &frame_layout);
+        let land = Land::new(&gpu, &frame_layout, &jets.ground.layout);
         let clouds = Clouds::new(&gpu, &uniforms, &air.uniforms, &frame_layout, targets.scene);
         let frame_groups = frame_groups(device, &frame_layout, &uniforms, &smooth_clamp, &air, &clouds);
         let sky = wiring::full_screen(
@@ -159,7 +171,7 @@ impl Renderer {
             Some((behind_everything(), gpu.quality.samples)),
         );
         let finish = Finish::new(&gpu, format, &finish_inputs(&uniforms, &air, &targets));
-        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, sky, finish, targets, land }
+        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, sky, finish, targets, land, jets }
     }
 
     pub fn resize(&mut self, display: (u32, u32)) {
@@ -175,13 +187,16 @@ impl Renderer {
     /// Draw one picture into `output`, which must have the display size and format given earlier.
     pub fn draw(&mut self, scene: &Scene<'_>, output: &wgpu::TextureView) {
         let t = &self.targets;
-        let u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
+        let mut u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
+        (u.plume, u.plume_look) = self.jets.plume(scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
         self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
+        self.jets.prepare(&self.gpu, scene, t.scene);
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         self.land.prepare(&self.gpu, &mut encoder, &scene.camera, &scene.light, t.scene);
         self.air.prepare(&self.gpu, &mut encoder, &u, &scene.weather);
         let layer = self.clouds.prepare(&self.gpu, &mut encoder, &u, scene);
         self.clouds.draw(&mut encoder, &self.frame_groups[1 - layer], layer);
+        self.jets.before_scene(&mut encoder, &self.frame_groups[layer]);
         {
             let store = if t.resolved.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -201,10 +216,13 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.frame_groups[layer], &[]);
             // Solid things go here, nearest first; the sky fills whatever they leave.
-            self.land.draw_solid(&mut pass);
+            self.jets.draw_solid(&mut pass);
+            self.land.draw_solid(&mut pass, &self.jets.ground.group);
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
-            self.land.draw_clear(&mut pass);
+            // Things that let light through, once all that can show through them is there.
+            self.land.draw_clear(&mut pass, &self.jets.ground.group);
+            self.jets.draw_clear(&mut pass);
         }
         self.finish.run(&self.gpu, &mut encoder, &scene.frame.pilot, scene.time, output);
         self.gpu.queue.submit([encoder.finish()]);

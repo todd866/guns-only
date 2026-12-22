@@ -1,10 +1,13 @@
 //! `guns shot OUT.png [WIDTHxHEIGHT]`: draw one picture with no display attached.
+//! `guns jets SCENE OUT.png [WIDTHxHEIGHT]`: draw a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]`: draw named pictures of the land; see land.rs.
 //! `guns sky NAME DIR [WIDTHxHEIGHT] [detail]`: draw named views of the sky.
 #![allow(clippy::disallowed_methods)]
 
+mod jets;
 mod land;
 mod offscreen;
+mod picture;
 mod sky;
 
 use guns_core::{Frame, Quat, units::deg, v3};
@@ -14,10 +17,11 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("shot") => shot(&args[1..]),
+        Some("jets") => jets::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
         Some("sky") => sky::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT] | guns sky NAME DIR [WIDTHxHEIGHT] [detail]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);
         }
     }
@@ -38,7 +42,7 @@ fn shot(args: &[String]) {
         exposure: 1.0,
     };
     let t = std::time::Instant::now();
-    let pixels = stage.picture(&scene);
+    let picture = stage.picture(&scene);
     println!("{} on {} in {:.0} ms", out, stage.device_name(), t.elapsed().as_secs_f64() * 1e3);
-    offscreen::save_png(out, size, &pixels);
+    picture.save(out);
 }

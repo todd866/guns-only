@@ -6,7 +6,7 @@ use guns_core::frame::PilotFrame;
 use crate::film;
 use crate::gpu::{Gpu, HDR_FORMAT, Target};
 use crate::wiring::{self, Slot, seen};
-use crate::{EYES_WGSL, FRAME_WGSL};
+use crate::{EYES_WGSL, FRAME_WGSL, SHIMMER_WGSL};
 
 const DISPLAY_WGSL: &str = include_str!("shaders/display.wgsl");
 /// Holds square roots of display light between the two last passes. Ten bits, so stretching and
@@ -110,7 +110,7 @@ impl Finish {
 
         let metering = gpu.shader("meter", &[FRAME_WGSL, include_str!("shaders/meter.wgsl")]);
         let blooming = gpu.shader("bloom", &[include_str!("shaders/bloom.wgsl")]);
-        let develop = gpu.shader("develop", &[FRAME_WGSL, EYES_WGSL, DISPLAY_WGSL, include_str!("shaders/develop.wgsl")]);
+        let develop = gpu.shader("develop", &[FRAME_WGSL, SHIMMER_WGSL, EYES_WGSL, DISPLAY_WGSL, include_str!("shaders/develop.wgsl")]);
         let enlarge = gpu.shader("enlarge", &[FRAME_WGSL, DISPLAY_WGSL, include_str!("shaders/enlarge.wgsl")]);
         let pipelines = [
             wiring::compute(device, "look", &metering, "look", &[&meter_layout]),

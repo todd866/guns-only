@@ -84,7 +84,7 @@ pub fn plant(weather: &Weather) -> Vec<Puff> {
         return puffs;
     }
     // Clouds stand closer together, and more of the weak ones survive, as the cover grows.
-    let gap = 2_700.0 * (0.3 / weather.cumulus.clamp(0.03, 0.6)).powf(0.6);
+    let gap = 3_300.0 * (0.3 / weather.cumulus.clamp(0.03, 0.6)).powf(0.6);
     for street in 0..STREETS {
         let wander = [rng.range(0.0, TAU) as f32, rng.range(0.0, TAU) as f32];
         let mut along = rng.range(0.0, gap as f64) as f32;
@@ -96,8 +96,8 @@ pub fn plant(weather: &Weather) -> Vec<Puff> {
             // Between nothing and one and a half, and above one only where the land is hottest.
             let vigour = swell.at(at) + 1.1 * (weather.cumulus - 0.3);
             if vigour > 0.25 {
-                let radius = 720.0 * (0.45 * rng.normal() as f32).exp() * (0.35 + 0.75 * vigour);
-                cloud(&mut rng, &mut puffs, at, radius.clamp(260.0, 1_900.0), vigour);
+                let radius = 960.0 * (0.45 * rng.normal() as f32).exp() * (0.35 + 0.75 * vigour);
+                cloud(&mut rng, &mut puffs, at, radius.clamp(380.0, 2_300.0), vigour);
             }
             along += gap * rng.range(0.55, 1.5) as f32;
         }
@@ -125,8 +125,9 @@ impl Swell {
 fn cloud(rng: &mut Rng, puffs: &mut Vec<Puff>, at: [f32; 2], radius: f32, vigour: f32) {
     // A few on the hottest ground keep climbing. Most run into warmer air and spread instead.
     let eager = radius * rng.range(0.75, 1.3) as f32;
-    let tower = vigour > 0.95 && radius > 750.0 && rng.chance(0.4);
-    let height = if tower { eager * 1.7 } else { 1_900.0 * (1.0 - (-eager / 1_500.0).exp()) * 1.2 };
+    let tower = vigour > 0.95 && radius > 750.0 && rng.chance(0.15);
+    // Fair-weather cloud is broader than it is tall.
+    let height = if tower { eager * 1.45 } else { (1_750.0 * (1.0 - (-eager / 1_500.0).exp())).min(0.8 * radius) };
     let height = height.clamp(240.0, CEILING - BASE - 180.0);
     // Out from the middle on an even spiral, stretched along the wind.
     let place = |rng: &mut Rng, i: usize, of: usize, reach: f32| {
@@ -143,10 +144,10 @@ fn cloud(rng: &mut Rng, puffs: &mut Vec<Puff>, at: [f32; 2], radius: f32, vigour
     }
     // The top leans downwind.
     let lean = [ALONG[0] * 0.25, ALONG[1] * 0.25];
-    let turrets = 1 + (radius / 170.0).min(11.0) as usize;
+    let turrets = 2 + (radius / 170.0).min(12.0) as usize;
     for i in 0..turrets {
-        let (out, foot) = place(rng, i, turrets, 0.8);
-        let top = height * (1.0 - 0.7 * out.powf(1.3)) * if i == 0 { 1.0 } else { rng.range(0.55, 1.0) as f32 };
+        let (out, foot) = place(rng, i, turrets, 0.95);
+        let top = height * (1.0 - 0.6 * out.powf(1.6)) * if i == 0 { 1.0 } else { rng.range(0.55, 1.0) as f32 };
         let width = (radius * (0.46 - 0.18 * out) * rng.range(0.75, 1.25) as f32).max(125.0);
         turret(rng, puffs, foot, top.max(width * 0.7), width, lean);
     }

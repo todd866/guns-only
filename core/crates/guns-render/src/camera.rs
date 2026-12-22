@@ -41,6 +41,10 @@ pub struct FrameUniforms {
     pub size: [f32; 4],
     /// x tan(half width), y tan(half height), z near distance, w exposure.
     pub lens: [f32; 4],
+    /// Hot air behind the player's nozzles, on the screen with y up: from xy to zw.
+    pub plume: [f32; 4],
+    /// Half its width at each end, as a share of the screen's half height, then its strength.
+    pub plume_look: [f32; 4],
 }
 
 impl Camera {
@@ -82,6 +86,8 @@ impl Camera {
             sun: v4(light.sun, time),
             size: [size.0 as f32, size.1 as f32, 1.0 / size.0.max(1) as f32, 1.0 / size.1.max(1) as f32],
             lens: [(ty * aspect) as f32, ty as f32, self.near as f32, exposure],
+            plume: [0.0; 4],
+            plume_look: [0.0; 4],
         }
     }
 }

@@ -230,7 +230,7 @@ fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.
   let n = normalize(vec3f(-s.climb.x * smooth_ground, 1.0, -s.climb.y * smooth_ground));
 
   let o = outlook(place);
-  let lit = past_hills(o, in.height) * shade;
+  let lit = past_hills(o, in.height) * shade * jet_shadow(in.p);
   let sun = sun_light(in.p);
   let wrap = 0.33 * s.leafy * smooth_ground;
   let facing = max(0.0, (dot(n, frame.sun.xyz) + wrap) / ((1.0 + wrap) * (1.0 + wrap)));

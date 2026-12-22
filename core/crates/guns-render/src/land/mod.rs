@@ -17,6 +17,7 @@ use guns_world::{Ground, NEAR_NODES, Pack, PackError, runway};
 use half::f16;
 
 use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
+use crate::jets::ground_shadow_wgsl;
 use crate::{Camera, FRAME_WGSL, Gpu, LIGHT_WGSL, Light};
 use bake::{Baked, Copies, OUTLOOK};
 use kit::{Corner, Kit, VERSIONS};
@@ -180,7 +181,7 @@ struct Loaded {
 }
 
 impl Land {
-    pub fn new(gpu: &Gpu, frame_layout: &wgpu::BindGroupLayout) -> Land {
+    pub fn new(gpu: &Gpu, frame_layout: &wgpu::BindGroupLayout, jet_shadows: &wgpu::BindGroupLayout) -> Land {
         let device = &gpu.device;
         let layout = layout(device);
         let sampler = |label, address, slanting| {
@@ -207,7 +208,7 @@ impl Land {
         };
         Land {
             season: Season::default(),
-            pipelines: pipelines(gpu, frame_layout, &layout),
+            pipelines: pipelines(gpu, [frame_layout, &layout, jet_shadows]),
             layout,
             uniforms: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("land"),
@@ -293,10 +294,11 @@ impl Land {
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
     }
 
-    /// Everything that hides what is behind it, nearest first.
-    pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Everything that hides what is behind it, nearest first. `jet_shadows` is what falls on it.
+    pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>, jet_shadows: &wgpu::BindGroup) {
         let Some(l) = &self.loaded else { return };
         pass.set_bind_group(1, &l.group, &[]);
+        pass.set_bind_group(2, jet_shadows, &[]);
         if !self.frame.models.is_empty() {
             pass.set_pipeline(&self.pipelines.scenery);
             pass.set_vertex_buffer(0, l.corners.slice(..));
@@ -322,9 +324,10 @@ impl Land {
     }
 
     /// Lights, once everything they shine over is there.
-    pub fn draw_clear(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub fn draw_clear(&self, pass: &mut wgpu::RenderPass<'_>, jet_shadows: &wgpu::BindGroup) {
         let Some(l) = self.loaded.as_ref().filter(|_| self.frame.lamps > 0) else { return };
         pass.set_bind_group(1, &l.group, &[]);
+        pass.set_bind_group(2, jet_shadows, &[]);
         pass.set_pipeline(&self.pipelines.lamps);
         pass.set_vertex_buffer(0, l.lamps.slice(..));
         pass.draw(0..3, 0..self.frame.lamps);
@@ -523,16 +526,17 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("land"), entries: &entries })
 }
 
-fn pipelines(gpu: &Gpu, frame: &wgpu::BindGroupLayout, land: &wgpu::BindGroupLayout) -> Pipelines {
+fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3]) -> Pipelines {
     let device = &gpu.device;
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("land"),
-        bind_group_layouts: &[Some(frame), Some(land)],
+        bind_group_layouts: &groups.map(Some),
         immediate_size: 0,
     });
     let common = include_str!("../shaders/land/land.wgsl");
     let parcels = include_str!("../shaders/land/parcels.wgsl");
     let pavement = include_str!("../shaders/land/pavement.wgsl");
+    let jet_shadow = ground_shadow_wgsl(2);
     let shader = |label, parts: &[&str]| gpu.shader(label, &[&[FRAME_WGSL, LIGHT_WGSL, common], parts].concat());
     let pipeline = |label, module: &wgpu::ShaderModule, constants: &[(&str, f64)], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], glow: bool| {
         let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
@@ -569,9 +573,9 @@ fn pipelines(gpu: &Gpu, frame: &wgpu::BindGroupLayout, land: &wgpu::BindGroupLay
     let two = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
     let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4];
     let placed = wgpu::vertex_attr_array![3 => Float32x4, 4 => Snorm16x2, 5 => Unorm8x4];
-    let ground = shader("ground", &[parcels, pavement, include_str!("../shaders/land/ground.wgsl")]);
-    let scenery = shader("scenery", &[include_str!("../shaders/land/scenery.wgsl")]);
-    let grass = shader("grass", &[parcels, pavement, include_str!("../shaders/land/grass.wgsl")]);
+    let ground = shader("ground", &[&jet_shadow, parcels, pavement, include_str!("../shaders/land/ground.wgsl")]);
+    let scenery = shader("scenery", &[&jet_shadow, include_str!("../shaders/land/scenery.wgsl")]);
+    let grass = shader("grass", &[&jet_shadow, parcels, pavement, include_str!("../shaders/land/grass.wgsl")]);
     let lamps = shader("lamps", &[include_str!("../shaders/land/lamps.wgsl")]);
     Pipelines {
         ground: [2.0, 1.0, 0.0].map(|tier| pipeline("ground", &ground, &[("TIER", tier)], &[rows(size_of::<Patch>(), each_one, &two)], false)),

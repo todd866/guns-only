@@ -70,5 +70,6 @@ fn ground_height(place: vec2f) -> f32 {
 
 @fragment fn fs(in: V) -> @location(0) vec4f {
   let shade = textureSampleLevel(paint, blended, (in.p.xz - land.paint.xy) * land.paint.z + 0.5, 0.0).r;
-  return vec4f(through_air(mix(in.color, in.shaded, shade), in.p), 1.0);
+  let lit = (1.0 - shade) * jet_shadow(in.p);
+  return vec4f(through_air(mix(in.shaded, in.color, lit), in.p), 1.0);
 }

@@ -1,6 +1,9 @@
 //! Draw into memory instead of onto a display.
 
+use crate::picture::Picture;
+use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::{Land, LandError, LandFiles};
+use guns_render::models::ModelError;
 use guns_render::{Gpu, Quality, Renderer, Scene, wgpu};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -36,6 +39,39 @@ impl Stage {
         self.renderer.gpu.adapter.get_info().name
     }
 
+    pub fn load(&mut self, files: &AircraftFiles<'_>) -> Result<(), ModelError> {
+        self.renderer.jets.load(&self.renderer.gpu, files)
+    }
+
+    pub fn load_cockpit(&mut self, files: &CockpitFiles<'_>) -> Result<(), ModelError> {
+        self.renderer.jets.load_cockpit(&self.renderer.gpu, files)
+    }
+
+    /// Where the pilot's eye is, in body axes, once the jet is loaded.
+    pub fn eye(&self, kind: guns_core::JetKind) -> Option<guns_core::V3> {
+        self.renderer.jets.eye(kind)
+    }
+
+    /// Put a picture on the cockpit displays.
+    pub fn show_on_displays(&mut self, picture: &Picture) {
+        let gpu = &self.renderer.gpu;
+        let size = wgpu::Extent3d { width: picture.size.0, height: picture.size.1, depth_or_array_layers: 1 };
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("displays"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(picture.size.0 * 4), rows_per_image: None };
+        gpu.queue.write_texture(texture.as_image_copy(), &picture.rgba, layout, size);
+        self.renderer.jets.show_on_displays(gpu, &texture.create_view(&Default::default()));
+    }
+
     /// Bring in the landscape. Without it there is only sky.
     pub fn load_land(&mut self, files: &LandFiles<'_>) -> Result<(), LandError> {
         self.renderer.land.load(&self.renderer.gpu, files)
@@ -45,14 +81,13 @@ impl Stage {
         &mut self.renderer.land
     }
 
-    /// Draw without looking at the result, for frames that only lead up to a picture.
+    /// Draw without looking at the result, for timing and for frames that only lead up to a picture.
     pub fn draw(&mut self, scene: &Scene<'_>) {
         self.renderer.draw(scene, &self.target.view);
         self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
     }
 
-    /// Tightly packed RGBA, top row first.
-    pub fn picture(&mut self, scene: &Scene<'_>) -> Vec<u8> {
+    pub fn picture(&mut self, scene: &Scene<'_>) -> Picture {
         self.renderer.draw(scene, &self.target.view);
         let gpu = &self.renderer.gpu;
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -70,10 +105,10 @@ impl Stage {
         gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
         let mapped = slice.get_mapped_range().expect("mapped");
         let line = self.size.0 as usize * 4;
-        let out = mapped.chunks(self.row as usize).flat_map(|r| &r[..line]).copied().collect();
+        let rgba = mapped.chunks(self.row as usize).flat_map(|r| &r[..line]).copied().collect();
         drop(mapped);
         self.buffer.unmap();
-        out
+        Picture { size: self.size, rgba }
     }
 }
 

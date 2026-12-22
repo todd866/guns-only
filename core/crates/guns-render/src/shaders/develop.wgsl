@@ -20,8 +20,11 @@ const BRIGHTEST = 6.0;
 // Square root of display light, which is roughly even to the eye.
 fn developed(in: FullScreen) -> vec3f {
   let uv = vec2f(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
-  // Same size as the target, so no filtering is wanted.
-  var light = textureLoad(scene, vec2i(in.clip.xy), 0).rgb * meter.z;
+  // Same size as the target, so no filtering is wanted, except where hot air bends the view.
+  let bent = shimmered(in.ndc);
+  var light = textureLoad(scene, vec2i(in.clip.xy), 0).rgb;
+  if (any(bent != in.ndc)) { light = textureSampleLevel(scene, smooth_clamp, bent * vec2f(0.5, -0.5) + 0.5, 0.0).rgb; }
+  light *= meter.z;
   light += textureSampleLevel(glow, smooth_clamp, uv, 0.0).rgb * GLOW;
   light = eyesight(light, in.ndc, finish.pilot);
   let size = f32(textureDimensions(film).x);

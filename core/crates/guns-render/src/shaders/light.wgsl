@@ -98,3 +98,9 @@ fn through_air(color: vec3f, p: vec3f) -> vec3f {
   let cloud = cloud_before(uv, length(p));
   return (color * b.through + b.light * sunlit_air(uv)) * cloud.a + cloud.rgb;
 }
+
+// The share of light from p that reaches the eye, without the light the air adds on the way. For
+// flames and glints, which are added to a picture that has that light already.
+fn air_lets_through(p: vec3f) -> vec3f {
+  return air_between(p).through * cloud_before(on_screen(p), length(p)).a;
+}
