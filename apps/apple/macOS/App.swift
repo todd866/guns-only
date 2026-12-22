@@ -1,9 +1,11 @@
 import AppKit
 
 @main
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow?
-    private let view = GameView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
+    // Lazy, because NSObject's initialiser may run on any thread and a view may not.
+    private lazy var view = GameView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
 
     static func main() {
         let app = NSApplication.shared
