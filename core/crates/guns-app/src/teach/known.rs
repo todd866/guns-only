@@ -104,6 +104,8 @@ pub struct Known {
     skills: [Shown; SKILLS.len()],
     items: [bool; ITEMS.len()],
     pub flights: u32,
+    /// Good landings with help: see landing.rs.
+    pub landings: u32,
     /// Says that they already fly.
     pub pilot: bool,
     /// The first flight is over, or was not wanted.
@@ -130,6 +132,7 @@ impl Known {
                     }
                 }),
                 Some("flights") => out.flights = words.next().and_then(|w| w.parse().ok()).unwrap_or(0),
+                Some("landings") => out.landings = words.next().and_then(|w| w.parse().ok()).unwrap_or(0),
                 Some("pilot") => out.pilot = words.next() == Some("yes"),
                 Some("begun") => out.begun = words.next() == Some("yes"),
                 _ => {}
@@ -141,6 +144,9 @@ impl Known {
     pub fn write(&self) -> String {
         let yes = |b| if b { "yes" } else { "no" };
         let mut out = format!("pilot {}\nbegun {}\nflights {}\n", yes(self.pilot), yes(self.begun), self.flights);
+        if self.landings > 0 {
+            out += &format!("landings {}\n", self.landings);
+        }
         for ((name, _), s) in SKILLS.iter().zip(&self.skills).filter(|(_, s)| s.times > 0) {
             out += &format!("learned {name} {} {}\n", s.times, s.flight);
         }
@@ -197,7 +203,7 @@ mod tests {
 
     #[test]
     fn what_is_written_is_read_back_and_nonsense_is_skipped() {
-        let mut k = Known { flights: 7, begun: true, ..Default::default() };
+        let mut k = Known { flights: 7, landings: 2, begun: true, ..Default::default() };
         k.did(Skill::Lean);
         k.did(Skill::Lean);
         k.did(Skill::Low);

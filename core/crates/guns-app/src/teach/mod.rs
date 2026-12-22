@@ -13,6 +13,7 @@
 
 pub mod caption;
 mod known;
+pub mod landing;
 pub mod school;
 pub mod tuesday;
 mod words;
@@ -93,6 +94,26 @@ pub enum Move {
     Power(f32),
     Look(f32),
     LetGo,
+    Wheels,
+}
+
+/// What a lesson with a clock of its own wants said and drawn: see landing.rs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Prompt {
+    moment: &'static str,
+    control: Option<(Move, &'static str)>,
+    with: Vec<(&'static str, String)>,
+}
+
+impl Prompt {
+    /// "" says nothing more.
+    pub fn show(&mut self, moment: &'static str, control: Option<(Move, &'static str)>) {
+        (self.moment, self.control) = (moment, control);
+    }
+    pub fn fill(&mut self, name: &'static str, value: String) {
+        self.with.retain(|(n, _)| *n != name);
+        self.with.push((name, value));
+    }
 }
 
 /// What to put on the screen.
@@ -100,6 +121,8 @@ pub enum Move {
 pub struct Caption {
     pub line: Option<Line>,
     pub control: Option<Move>,
+    /// What to call it, when it is not the usual word.
+    pub label: &'static str,
     /// 0 quiet .. 1 insisting.
     pub urge: f32,
     /// The jet is doing it itself.
@@ -177,6 +200,8 @@ pub struct Teacher {
     halves: usize,
     caught: bool,
     told: u32,
+    /// From a lesson with a clock of its own: what it wants, and what is still to be read of it.
+    prompt: Option<(Prompt, Option<(Line, f64)>)>,
 }
 
 /// How long some things have gone on, whoever asked.
@@ -255,6 +280,27 @@ impl Teacher {
     pub fn shows(&self, item: Item) -> bool {
         self.known.met(item)
     }
+    /// Say and draw this until something else is given. The words go when they have been read; the control stays.
+    pub fn prompt(&mut self, prompt: Option<&Prompt>, dt: f64) {
+        let Some(p) = prompt else {
+            self.prompt = None;
+            return;
+        };
+        match &mut self.prompt {
+            Some((now, line)) if now.moment == p.moment => {
+                now.control = p.control;
+                *line = line.take().map(|(l, left)| (l, left - dt)).filter(|(_, left)| *left > 0.0);
+            }
+            other => {
+                let line = words::line(p.moment, 0, &p.with).map(|l| {
+                    let long = reading(&l) + 1.5;
+                    (l, long)
+                });
+                *other = Some((p.clone(), line));
+            }
+        }
+    }
+
     /// How long ago this was pointed at, 0 just now .. 1 no longer.
     pub fn lit(&self, item: Item) -> Option<f32> {
         self.lit.iter().find(|(i, _)| *i == item).map(|(_, t)| (t / LIT) as f32)
@@ -573,12 +619,17 @@ impl Teacher {
         if self.hushed {
             return Caption::default();
         }
+        if let Some((p, line)) = &self.prompt {
+            let line = line.as_ref().map(|(l, _)| l.clone());
+            let (control, label) = p.control.map_or((None, ""), |(m, l)| (Some(m), l));
+            return Caption { line, control, label, ..Default::default() };
+        }
         let after = self.asked.is_none() && self.asking.is_some();
         let line = self.aside.front().filter(|_| !after).or(self.asking.as_ref()).map(|(l, _)| l.clone());
         let Some(a) = self.asked.filter(|a| a.help != Help::None) else { return Caption { line, ..Default::default() } };
         let control = movement(&a, seen);
         let pulse = approach(0.0, 1.0, (a.idle - 4.0).max(0.0) / 4.0);
-        Caption { line, control, urge: if a.show.is_some() { 0.0 } else { pulse as f32 }, showing: a.show.is_some() }
+        Caption { line, control, label: "", urge: if a.show.is_some() { 0.0 } else { pulse as f32 }, showing: a.show.is_some() }
     }
 }
 

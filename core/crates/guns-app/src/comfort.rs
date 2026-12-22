@@ -166,22 +166,27 @@ impl Comfort {
         let trigger = out.triggers[slower];
         out.triggers = [trigger, if out.buttons & faster != 0 { 1.0 } else { 0.0 }];
         (out.left, out.right) = if self.looking { ([0.0; 2], stick) } else { (stick, [0.0; 2]) };
+        if self.reach == Reach::Right && out.pressed & button::Y != 0 {
+            // The cross is under the other thumb.
+            out.pressed |= button::DOWN;
+        }
         out.buttons &= !(button::L3 | button::R3 | button::LB | button::RB);
         out.pressed &= !(button::L3 | button::R3 | button::LB | button::RB);
     }
 
-    /// All of flying under one hand. Left: W A S D fly, T and G are power, and space held turns them to
-    /// looking. Right: the arrows fly, P and L are power, and Enter held looks.
+    /// All of flying under one hand. Left: W A S D fly, T and G are power, R is the
+    /// wheels, and space held turns them to
+    /// looking. Right: the arrows fly, P and L are power, K is the wheels, and Enter held looks.
     fn half_a_keyboard(&self, out: &mut DeviceInput) {
-        let (from, look, power) = match self.reach {
+        let (from, look, power, wheels) = match self.reach {
             Reach::Both => return,
-            Reach::Left => ([key::W, key::S, key::A, key::D], key::SPACE, [key::T, key::G]),
-            Reach::Right => ([key::UP, key::DOWN, key::LEFT, key::RIGHT], key::ENTER, [key::P, key::L]),
+            Reach::Left => ([key::W, key::S, key::A, key::D], key::SPACE, [key::T, key::G], key::R),
+            Reach::Right => ([key::UP, key::DOWN, key::LEFT, key::RIGHT], key::ENTER, [key::P, key::L], key::K),
         };
         let to = if out.keys & look != 0 { [key::I, key::K, key::J, key::L] } else { [key::UP, key::DOWN, key::LEFT, key::RIGHT] };
-        let spare = key::ESCAPE | key::C | key::H | key::R;
+        let spare = key::ESCAPE | key::C | key::H;
         let turn = |bits: u32| {
-            let pairs = from.iter().zip(to).chain(power.iter().zip([key::W, key::S]));
+            let pairs = from.iter().zip(to).chain(power.iter().zip([key::W, key::S])).chain([(&wheels, key::G)]);
             pairs.filter(|(f, _)| bits & **f != 0).fold(bits & spare, |b, (_, t)| b | t)
         };
         (out.keys, out.keys_pressed) = (turn(out.keys), turn(out.keys_pressed));
@@ -198,6 +203,7 @@ fn swapped(bits: u32, a: u32, b: u32) -> u32 {
 pub enum Row {
     Done,
     Lesson,
+    Landing,
     Pilot,
     Help,
     Text,
@@ -231,7 +237,7 @@ pub enum Moving {
 
 impl Desk {
     pub fn rows(comfort: &Comfort, device: Device, helped: bool) -> Vec<Row> {
-        let mut rows = vec![Row::Done, Row::Controls, Row::Lesson, Row::Pilot, Row::Help, Row::Text, Row::Units];
+        let mut rows = vec![Row::Done, Row::Controls, Row::Lesson, Row::Landing, Row::Pilot, Row::Help, Row::Text, Row::Units];
         // On the remote and a phone the thumb points, one hand is enough, and there is nothing to move.
         if !matches!(device, Device::Remote | Device::Touch) {
             rows.extend([Row::Climb, Row::Hands, Row::Move]);

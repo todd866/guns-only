@@ -14,8 +14,11 @@ struct V {
   let least = 2.6 * frame.size.w;
   let real = at.w / max(c.w, 1.0) / frame.lens.y;
   let r = max(real, least);
-  // A light too small to draw keeps its brightness by being drawn larger and dimmer, down to a floor.
-  let dim = max(real * real / (r * r), 0.12);
+  // A light too small to draw keeps its brightness by being drawn larger and dimmer, down to a floor. Far off,
+  // the whole runway's lights fall on the same few pixels and add up, so there the floor falls away faster than
+  // they crowd together: a spark in the haze at ten miles, and nothing at twenty.
+  let crowded = min(4000.0 / max(c.w, 1.0), 1.0);
+  let dim = max(real * real / (r * r), 0.12 * crowded * crowded * crowded * smoothstep(34000.0, 18000.0, c.w));
   let clip = vec4f(c.x + q.x * r * c.w * frame.size.y * frame.size.z, c.y + q.y * r * c.w, c.z * 1.002, c.w);
   let clear = through_air(vec3f(1.0), p) - through_air(vec3f(0.0), p);
   return V(clip, q, light.rgb * light.a * dim * max(clear, vec3f(0.0)));

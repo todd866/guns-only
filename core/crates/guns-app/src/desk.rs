@@ -12,8 +12,8 @@ const QUIET: Ink = [0.62, 0.68, 0.78, 1.0];
 const LIT: Ink = [0.10, 1.0, 0.22, 0.95];
 const CARD: Ink = [0.004, 0.010, 0.020, 0.82];
 
-const TOP: f32 = 190.0;
-const STEP: f32 = 62.0;
+const TOP: f32 = 160.0;
+const STEP: f32 = 58.0;
 
 /// Which line lies under a finger at this height, of 1080.
 pub fn row_at(y: f32, rows: usize) -> Option<usize> {
@@ -33,6 +33,7 @@ pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, known: &Known, de
         let (name, value, about) = match row {
             Row::Done => ("BACK TO THE MENU", "", ""),
             Row::Lesson => ("FIRST FLIGHT", "FLY IT AGAIN", "FOUR MINUTES BEHIND HALO, FROM THE BEGINNING"),
+            Row::Landing => ("LEARN TO LAND", "GO", "TWO MINUTES EACH TIME. ONE THING MORE EVERY TIME"),
             Row::Pilot => ("I ALREADY FLY", on(known.pilot, "YES", "NO"), "YES: EVERY INSTRUMENT, PLAIN CONTROLS, AND NOBODY EXPLAINS"),
             Row::Help => ("THE JET HELPS", on(settings.help, "ON", "OFF"), "ON: LEAN TO TURN. LET GO AND IT FLIES LEVEL"),
             Row::Text => ("TEXT", on(c.large, "LARGE", "NORMAL"), ""),
@@ -48,9 +49,9 @@ pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, known: &Known, de
                 match (device, c.reach) {
                     (_, Reach::Both) => "ONE HAND CAN DO ALL OF IT, IF YOU LIKE",
                     (Device::Pad, Reach::Left) => "STICK FLIES, CLICK IT TO LOOK. LB FASTER, LT SLOWER",
-                    (Device::Pad, Reach::Right) => "STICK FLIES, CLICK IT TO LOOK. RB FASTER, RT SLOWER",
-                    (_, Reach::Left) => "W A S D FLY. T FASTER, G SLOWER. HOLD SPACE TO LOOK",
-                    (_, Reach::Right) => "ARROWS FLY. P FASTER, L SLOWER. HOLD ENTER TO LOOK",
+                    (Device::Pad, Reach::Right) => "STICK FLIES, CLICK IT TO LOOK. RB FASTER, RT SLOWER, Y WHEELS",
+                    (_, Reach::Left) => "W A S D FLY. T, G: SPEED. R: WHEELS. HOLD SPACE TO LOOK",
+                    (_, Reach::Right) => "ARROWS FLY. P, L: SPEED. K: WHEELS. HOLD ENTER TO LOOK",
                 },
             ),
             Row::Move => (

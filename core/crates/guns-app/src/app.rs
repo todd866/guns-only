@@ -232,6 +232,15 @@ impl App {
         true
     }
 
+    /// Three miles out, with somebody to say what to do. Whoever has learned it all begins again.
+    pub fn learn_to_land(&mut self) {
+        let known = &mut self.school.teacher.known;
+        (known.pilot, known.landings) = (false, known.landings % crate::teach::landing::LESSONS);
+        self.settings.help = true;
+        self.begin = Begin::Overhead;
+        self.fly_free();
+    }
+
     /// Fly about with nothing to do.
     pub fn fly_free(&mut self) {
         (self.run, self.waiting) = (None, None);
@@ -654,6 +663,17 @@ impl App {
                 let fitted = self.settings.comfort.for_flying(input, self.settings.help);
                 self.fly_mission(&fitted, raw, dt)
             }
+            Page::Flying if self.school.declares(input) => {
+                self.settings.help = false;
+                self.hands.help = false;
+                self.school.skip();
+                self.school.teacher.known.pilot = true;
+                self.unsaved = true;
+                self.gate.close(raw);
+                self.begin_mission(list::MISSIONS[0].id);
+                self.note = Some(("ALL YOURS. HELP IS IN THE MENU", 5.0));
+                rest
+            }
             Page::Flying => {
                 let helped = self.school.suits(&self.settings, &self.now.player);
                 let fitted = self.settings.comfort.for_flying(input, helped);
@@ -895,6 +915,14 @@ impl App {
                 self.restart();
                 self.go(Page::Flying, raw);
             }
+            Row::Landing if self.land.runway().is_some() => {
+                self.learn_to_land();
+                self.go(Page::Flying, raw);
+            }
+            Row::Landing => {
+                self.say("THE RUNWAY IS STILL ON ITS WAY");
+                self.go(Page::Flying, raw);
+            }
             Row::Pilot => {
                 let known = &mut self.school.teacher.known;
                 known.pilot = !known.pilot;
@@ -962,6 +990,11 @@ impl App {
         };
         self.begun = self.begin;
         self.fly_on(flight);
+        if let (Begin::Overhead, Some(runway)) = (self.begin, self.land.runway()) {
+            self.school.begin_landing(&self.settings, &runway);
+        } else if self.begin != Begin::Air {
+            self.school.dismiss();
+        }
     }
 
     fn fly_on(&mut self, flight: Flight) {
@@ -1170,6 +1203,10 @@ impl App {
     /// What is said and drawn on the screen now.
     pub fn caption(&self) -> Caption {
         self.school.learn(&self.now).caption
+    }
+    /// Hang nothing on this: what a landing lesson marks now, if there is one.
+    pub fn landing_lesson(&self) -> bool {
+        self.school.landing().is_some()
     }
     pub fn known(&self) -> &Known {
         &self.school.teacher.known

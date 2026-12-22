@@ -43,13 +43,13 @@ pub fn draw(o: &mut Overlay, caption: &Caption, hold: &Hold, outside: bool) {
             speech(o, line, 196.0 + speech_size(o, line, hold.scale).1, hold.scale);
         }
         if let Some(control) = caption.control {
-            draw_control(o, control, hold, [o.width * 0.5, foot - tall * 0.5], tall, caption.urge, caption.showing);
+            draw_control(o, control, hold, [o.width * 0.5, foot - tall * 0.5], tall, caption);
         }
         return;
     }
     let above = match caption.control {
         Some(control) => {
-            draw_control(o, control, hold, [o.width * 0.5, foot - tall * 0.5], tall, caption.urge, caption.showing);
+            draw_control(o, control, hold, [o.width * 0.5, foot - tall * 0.5], tall, caption);
             foot - tall - 18.0
         }
         None => foot,
@@ -116,11 +116,17 @@ fn effect(control: Move) -> &'static str {
         Move::Power(_) => "FASTER",
         Move::Look(_) => "LOOK",
         Move::LetGo => "LET GO",
+        Move::Wheels => "WHEELS",
     }
 }
 
-fn draw_control(o: &mut Overlay, control: Move, hold: &Hold, middle: [f32; 2], tall: f32, urge: f32, showing: bool) {
-    let words = if showing { "WATCH" } else { effect(control) };
+fn draw_control(o: &mut Overlay, control: Move, hold: &Hold, middle: [f32; 2], tall: f32, caption: &Caption) {
+    let urge = caption.urge;
+    let words = match caption.label {
+        _ if caption.showing => "WATCH",
+        "" => effect(control),
+        label => label,
+    };
     let size = 24.0 * hold.scale.min(1.4);
     let picture = picture_width(control, hold, tall);
     let gap = 24.0;
@@ -140,13 +146,13 @@ fn draw_control(o: &mut Overlay, control: Move, hold: &Hold, middle: [f32; 2], t
 
 fn picture_width(control: Move, hold: &Hold, tall: f32) -> f32 {
     match (hold.device, control) {
-        (Device::Pad, Move::Power(_)) => tall * 0.8,
+        (Device::Pad, Move::Power(_) | Move::Wheels) => tall * 0.8,
         // The name of the stick is written under it.
         (Device::Pad, _) => Overlay::text_width("RIGHT STICK", tall * 0.17),
         (Device::Remote, _) => tall * 0.74,
-        (Device::Touch, Move::Power(_)) => tall * 0.74,
+        (Device::Touch, Move::Power(_) | Move::Wheels) => tall * 0.74,
         (Device::Touch, _) => tall * 1.1,
-        (_, Move::Power(_)) => tall * 0.55,
+        (_, Move::Power(_) | Move::Wheels) => tall * 0.55,
         _ => tall * 1.3,
     }
 }
@@ -195,6 +201,15 @@ fn pad(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32)
             knob(o, [x, y - tall * 0.08], tall * 0.13, QUIET);
             o.text(fly, [x, y + tall * 0.42], Align::Middle, letters, QUIET);
         }
+        Move::Wheels if right => key_cap(o, [x, y], [tall * 0.6; 2], "Y", true, sway(hold.time)),
+        Move::Wheels => {
+            // The cross, pressed at the bottom.
+            let (arm, s) = (tall * 0.17, sway(hold.time));
+            for [dx, dy] in [[0.0, -1.0], [-1.0, 0.0], [1.0, 0.0]] {
+                frame(o, [x + dx * arm * 2.0 - arm, y + dy * arm * 2.0 - arm], [2.0 * arm; 2], 2.0, QUIET);
+            }
+            key_cap(o, [x, y + arm * 2.0], [2.0 * arm; 2], "", true, s);
+        }
         Move::Power(p) => {
             let name = match (hold.comfort.reach, p > 0.0) {
                 (Reach::Both, true) => "RT",
@@ -226,7 +241,8 @@ fn remote(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
             knob(o, tip, r * (0.16 + 0.12 * s), LIVE);
         }
         Move::LetGo => {}
-        Move::Look(_) => knob(o, [x, y], r * (0.2 + 0.15 * s), LIVE),
+        // A click in the middle.
+        Move::Look(_) | Move::Wheels => knob(o, [x, y], r * (0.2 + 0.15 * s), LIVE),
     }
 }
 
@@ -234,6 +250,10 @@ fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
     let s = sway(hold.time);
     if let Move::Power(p) = control {
         return key_cap(o, [x, y], [tall * 0.62; 2], if p > 0.0 { "+" } else { "-" }, true, s);
+    }
+    if control == Move::Wheels {
+        // This very box is the button.
+        return key_cap(o, [x, y], [tall * 0.72, tall * 0.5], "TAP", true, s);
     }
     frame(o, [x - tall * 0.52, y - tall * 0.34], [tall * 1.04, tall * 0.68], 2.5, QUIET);
     let slide = |o: &mut Overlay, from: [f32; 2], way: [f32; 2]| {
@@ -257,6 +277,16 @@ fn printed(bit: u8) -> &'static str {
     const NAMES: [&str; 21] =
         ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC"];
     NAMES.get(bit as usize).copied().unwrap_or("")
+}
+
+/// The wheels move over when one hand has G for something else: see comfort.rs.
+fn gear_key(hold: &Hold) -> u8 {
+    let key = match hold.comfort.reach {
+        Reach::Both => key::G,
+        Reach::Left => key::R,
+        Reach::Right => key::K,
+    };
+    hold.comfort.place(Kind::Key, key.trailing_zeros() as u8)
 }
 
 /// Which key does this now, in whichever arrangement.
@@ -310,6 +340,7 @@ fn keys(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32
                 cap(o, [x + tall * 0.45, y], [tall * 0.38; 2], key_for(if side > 0.0 { key::RIGHT } else { key::LEFT }, hold), true, s);
             }
         },
+        Move::Wheels => cap(o, [x, y], [tall * 0.52; 2], gear_key(hold), true, s),
         Move::Power(p) => cap(o, [x, y], [tall * 0.52; 2], key_for(if p > 0.0 { key::W } else { key::S }, hold), true, s),
     }
 }
@@ -376,13 +407,25 @@ pub fn again_button(device: Device) -> &'static str {
     }
 }
 
-/// How to leave the first flight, or to change anything.
+/// The way past the first flight for those who fly, in one press.
 pub fn way_out(device: Device) -> &'static str {
     match device {
-        Device::Pad => "FLOWN BEFORE? PRESS MENU",
-        Device::Remote => "FLOWN BEFORE? PRESS BACK",
-        Device::Touch => "FLOWN BEFORE? TAP FOR THE MENU",
-        _ => "FLOWN BEFORE? PRESS ESC",
+        Device::Pad => "I ALREADY FLY: PRESS Y",
+        Device::Remote => "I ALREADY FLY: PRESS PLAY",
+        Device::Touch => "I ALREADY FLY: TAP HERE",
+        _ => "I ALREADY FLY: PRESS P",
+    }
+}
+
+/// Whether the player has just said so. None of these is what somebody new tries first.
+pub fn already_flies(input: &guns_core::DeviceInput) -> bool {
+    let press = |b: u32| input.pressed & b != 0;
+    match Device::from_u32(input.device) {
+        Device::Pad => press(button::Y),
+        Device::Remote => press(button::PLAY_PAUSE),
+        // On the words, at the top.
+        Device::Touch => press(button::A) && input.touch[0].abs() < 0.6 && input.touch[1] > 0.66,
+        _ => input.keys_pressed & key::P != 0,
     }
 }
 
@@ -410,10 +453,10 @@ mod tests {
                 for reach in [Reach::Both, Reach::Left, Reach::Right] {
                     for large in [false, true] {
                         let comfort = Comfort { large, reach, ..Default::default() };
-                        for control in [Move::Fly([1.0, 0.0]), Move::Fly([0.0, -1.0]), Move::Power(1.0), Move::Look(1.0), Move::LetGo] {
+                        for control in [Move::Fly([1.0, 0.0]), Move::Fly([0.0, -1.0]), Move::Power(1.0), Move::Look(1.0), Move::LetGo, Move::Wheels] {
                             let mut o = Overlay::new(display);
                             let hold = Hold { device, comfort: &comfort, scale: scale(&comfort, device, o.width), time: 1.2 };
-                            draw(&mut o, &Caption { line: Some(line.clone()), control: Some(control), urge: 1.0, showing: false }, &hold, false);
+                            draw(&mut o, &Caption { line: Some(line.clone()), control: Some(control), urge: 1.0, ..Default::default() }, &hold, false);
                             let [l, t, r, b] = o.bounds();
                             let k = display.1 as f32 / HEIGHT;
                             let room = if o.width > NARROW { 210.0 * k } else { 0.0 };

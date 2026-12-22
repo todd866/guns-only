@@ -90,22 +90,36 @@ impl Player {
         };
         match (self.device, wish) {
             (Device::Keyboard, Some(Move::Fly([x, y]))) => {
+                // A key is all or nothing, so a little is a tap.
+                let taps = |v: f32| if self.app.landing_lesson() && f64::from(v.abs()) < (self.time * 2.0).fract() { 0.0 } else { v };
+                let (x, y) = (taps(x), taps(y));
+                let least = if self.app.landing_lesson() { 0.05 } else { 0.3 };
                 for (on, k) in [
-                    (x > 0.3, key::RIGHT),
-                    (x < -0.3, key::LEFT),
-                    (y > 0.3, key::DOWN),
-                    (y < -0.3, key::UP),
+                    (x > least, key::RIGHT),
+                    (x < -least, key::LEFT),
+                    (y > least, key::DOWN),
+                    (y < -least, key::UP),
                 ] {
                     i.keys |= if on { k } else { 0 };
                 }
             }
-            (Device::Keyboard, Some(Move::Power(_))) => i.keys = key::W,
+            (Device::Keyboard, Some(Move::Power(p))) => i.keys = if p > 0.0 { key::W } else { key::S },
+            (Device::Keyboard, Some(Move::Wheels)) => (i.keys, i.keys_pressed) = (key::G, key::G),
+            (Device::Pad, Some(Move::Wheels)) => (i.buttons, i.pressed) = (button::DOWN, button::DOWN),
+            (Device::Touch, Some(Move::Wheels)) => (i.buttons, i.pressed, i.touch) = (button::A, button::A, [0.0, -0.8]),
+            (Device::Remote, Some(Move::Wheels)) => (i.buttons, i.pressed) = (button::CLICK, button::CLICK),
             (Device::Keyboard, Some(Move::Look(_))) => i.keys = key::L,
             (Device::Pad, Some(Move::Fly([x, y]))) => i.left = [x, -y],
             // On glass, up is up.
             (Device::Touch, Some(Move::Fly([x, y]))) => (i.left, i.touching) = ([x, y], 1),
-            (Device::Pad | Device::Touch, Some(Move::Power(_))) => i.triggers[1] = 1.0,
+            (Device::Pad | Device::Touch, Some(Move::Power(p))) => i.triggers[if p > 0.0 { 1 } else { 0 }] = 1.0,
             (Device::Pad | Device::Touch, Some(Move::Look(_))) => i.right = [1.0, 0.0],
+            (Device::Remote, Some(Move::Fly([x, y]))) if self.app.landing_lesson() => {
+                // Put down, slid to where it should be, and kept there.
+                i.touching = 1;
+                self.thumb = [self.thumb[0] + (0.6 * x - self.thumb[0]) * 0.2, self.thumb[1] + (0.6 * y - self.thumb[1]) * 0.2];
+                i.touch = self.thumb;
+            }
             (Device::Remote, Some(Move::Fly([x, y]))) => {
                 // A stroke across the pad, then lift and begin again.
                 i.touching = 1;
@@ -115,9 +129,10 @@ impl Player {
                 }
                 i.touch = self.thumb;
             }
-            (Device::Remote, Some(Move::Power(_))) => {
+            (Device::Remote, Some(Move::Power(p))) => {
+                self.thumb = [0.0; 2];
                 let on = (self.time * 1.0).fract() < 0.1;
-                i.pressed = click(on, button::UP, &mut self.pressed);
+                i.pressed = click(on, if p > 0.0 { button::UP } else { button::DOWN }, &mut self.pressed);
                 i.buttons = self.pressed;
             }
             _ => self.thumb = [0.0; 2],
@@ -185,10 +200,11 @@ impl Player {
                     ]))
                 });
                 if self.device == Device::Keyboard {
-                    // Everything but Escape, which would stop the test.
-                    (i.keys_pressed, i.keys) = (1 << (dice % 20), i.keys | 1 << (dice % 20));
+                    // Everything but Escape, which would stop the test, and P, which says that they fly already.
+                    let any = (1 << (dice % 20)) & !key::P;
+                    (i.keys_pressed, i.keys) = (any, i.keys | any);
                 } else {
-                    let bit = (1 << (dice % 16)) & !(button::MENU);
+                    let bit = (1 << (dice % 16)) & !(button::MENU | button::Y | button::PLAY_PAUSE);
                     (i.pressed, i.buttons) = (bit, i.buttons | bit);
                 }
                 i
@@ -383,4 +399,80 @@ fn it_can_be_left_out_and_is_not_offered_twice() {
     );
     let saved = p.app.unsaved().expect("worth remembering");
     assert!(!App::new(Box::new(LAND.clone()), saved.as_bytes(), false).first_flight());
+}
+
+/// One landing by somebody who does this about it. Returns whether the next thing was handed over.
+fn land(p: &mut Player) -> bool {
+    let lesson = p.app.known().landings;
+    p.app.learn_to_land();
+    p.time += 1.0 / 60.0;
+    let (began, mut parts) = (p.time, Vec::new());
+    loop {
+        let input = p.decide();
+        p.time += 1.0 / 60.0;
+        p.app.advance(p.time, &input);
+        let frame = p.app.frame();
+        assert!(frame.player.alive, "{:?} on {:?}, lesson {lesson}: lost it on {:?} {:?}", p.who, p.device, frame.approach, parts);
+        let leg = format!("{:?}", frame.approach.leg);
+        if parts.last() != Some(&leg) {
+            parts.push(leg);
+        }
+        if let Some(grade) = frame.approach.grade {
+            println!("{:?} on {:?}, lesson {lesson}: {grade} after {:.0} s, next {}", p.who, p.device, p.time - began, p.app.known().landings);
+            assert!(grade >= 40, "{grade}");
+            return p.app.known().landings > lesson;
+        }
+        assert!(p.time - began < 700.0, "{:?} on {:?}, lesson {lesson}: {parts:?}", p.who, p.device);
+    }
+}
+
+fn been(who: Who, device: Device) -> Player {
+    let mut p = Player::new(who, device);
+    p.app = App::new(Box::new(LAND.clone()), b"begun yes\nview chase", false);
+    p
+}
+
+#[test]
+fn each_good_landing_hands_over_one_thing_more_until_it_is_all_theirs() {
+    for device in DEVICES {
+        let mut p = been(Who::Quick, device);
+        for lesson in 0..5 {
+            assert!(land(&mut p), "{device:?}, lesson {lesson}");
+        }
+        assert_eq!(p.app.known().landings, 5);
+    }
+}
+
+#[test]
+fn whoever_does_nothing_is_landed_and_learns_the_same_again() {
+    for who in [Who::Frozen, Who::Deaf, Who::Sawing] {
+        for device in DEVICES {
+            for lesson in 0..5 {
+                let mut p = been(who, device);
+                p.app = App::new(Box::new(LAND.clone()), format!("begun yes\nlandings {lesson}").as_bytes(), false);
+                p.time = 20.0;
+                let more = land(&mut p);
+                assert!(who != Who::Frozen || !more, "nothing was done");
+            }
+        }
+    }
+}
+
+#[test]
+fn whoever_flies_already_says_so_in_one_press() {
+    for (device, pressed, keys, touch) in [
+        (Device::Keyboard, 0, key::P, [0.0; 2]),
+        (Device::Pad, button::Y, 0, [0.0; 2]),
+        (Device::Remote, button::PLAY_PAUSE, 0, [0.0; 2]),
+        (Device::Touch, button::A, 0, [0.1, 0.75]),
+    ] {
+        let mut p = Player::new(Who::Frozen, device);
+        let still = DeviceInput { device: device as u32, ..Default::default() };
+        p.app.advance(5.0, &still);
+        p.app.advance(5.02, &DeviceInput { pressed, buttons: pressed, keys, keys_pressed: keys, touch, ..still });
+        assert!(!p.app.first_flight() && p.app.known().pilot && p.app.page() == Page::Flying, "{device:?}");
+        assert!(p.app.known().met(Item::Ladder));
+        let saved = p.app.unsaved().expect("worth remembering");
+        assert!(saved.contains("pilot yes") && saved.contains("help off"));
+    }
 }

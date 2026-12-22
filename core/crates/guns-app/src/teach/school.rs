@@ -1,6 +1,7 @@
 //! Joins the teacher, the first flight and the player's hands to the game, so that the game itself needs only a
 //! line in each place.
 
+use super::landing::{Doing, LESSONS, Landing};
 use super::tuesday::Tuesday;
 use super::{Caption, Item, Seen, Skill, Teacher, caption};
 use crate::flight::{Flight, Intent};
@@ -8,10 +9,11 @@ use crate::hands::{Hands, Order};
 use crate::help::{Lean, Ring};
 use crate::hud::Learn;
 use crate::land::Land;
+use crate::runway::Runway;
 use crate::settings::Settings;
 use guns_core::math::{approach, ramp, wrap_pi};
 use guns_core::units::{KT, deg};
-use guns_core::{Device, DeviceInput, Frame, JetFrame, V3};
+use guns_core::{button, Device, DeviceInput, Frame, JetFrame, V3};
 use guns_flight::{Handling, Jet};
 
 /// What the jet holds until the player asks for another.
@@ -28,11 +30,12 @@ const STEEP: f64 = 16.0;
 /// How far round the jet looks for the ring: less is a gentler turn.
 const FIRST_ASIDE: f64 = 6.0;
 /// How long the way out of the first flight is written up.
-const WAY_OUT: f64 = 14.0;
+const WAY_OUT: f64 = 20.0;
 
 pub struct School {
     pub teacher: Teacher,
     tuesday: Option<Tuesday>,
+    landing: Option<Landing>,
     speed: f64,
     /// What the hands are doing: right, pull, power, and how far the head is turned.
     lean: f64,
@@ -50,6 +53,7 @@ pub struct School {
     pub outside: bool,
     time: f64,
     in_flight: f64,
+    doing: Doing,
 }
 
 impl School {
@@ -57,6 +61,7 @@ impl School {
         School {
             teacher: Teacher::read(saved),
             tuesday: None,
+            landing: None,
             speed: SPEED,
             lean: 0.0,
             pull: 0.0,
@@ -71,6 +76,7 @@ impl School {
             outside: false,
             time: 0.0,
             in_flight: 0.0,
+            doing: Doing::default(),
         }
     }
 
@@ -89,9 +95,8 @@ impl School {
             at.y = land.height(at.x, at.z) + 450.0;
             return Some(Flight::begin(law, at, V3::from_heading(jet.vel.heading(), 0.0), SPEED));
         }
-        self.teacher.clear();
+        self.dismiss();
         self.teacher.known.flights += 1;
-        self.tuesday = None;
         if self.teacher.known.begun || self.teacher.known.pilot {
             return None;
         }
@@ -103,17 +108,41 @@ impl School {
 
     /// The player would rather not. Everything is on the display from now on.
     pub fn skip(&mut self) {
-        self.tuesday = None;
-        self.teacher.clear();
+        self.dismiss();
         self.teacher.known.meet_all();
         self.teacher.known.begun = true;
     }
 
     /// Something else begins, with words of its own.
     pub fn dismiss(&mut self) {
-        self.tuesday = None;
+        (self.tuesday, self.landing) = (None, None);
         self.ring = None;
+        self.teacher.prompt(None, 0.0);
         self.teacher.clear();
+    }
+
+    /// A flight that begins three miles out, to be landed. It is a lesson until they have done it all.
+    pub fn begin_landing(&mut self, settings: &Settings, runway: &Runway) {
+        let again = self.landing.as_ref().is_some_and(|l| l.wide);
+        self.dismiss();
+        let known = &mut self.teacher.known;
+        if settings.help && !known.pilot && known.landings < LESSONS {
+            known.meet_all();
+            self.landing = Some(Landing::new(known.landings, runway.break_left, again));
+        }
+    }
+    /// Landing is still being learned.
+    pub fn learns_to_land(&self, settings: &Settings) -> bool {
+        settings.help && !self.teacher.known.pilot && self.teacher.known.landings < LESSONS
+    }
+    /// Show the marks to fly along, and the angle to land at.
+    pub fn landing(&self) -> Option<&Landing> {
+        self.landing.as_ref()
+    }
+
+    /// Somebody who flies says so in the first moments, with one press. See caption.rs for which.
+    pub fn declares(&mut self, input: &DeviceInput) -> bool {
+        self.first() && self.in_flight < WAY_OUT && caption::already_flies(input)
     }
     /// The first flight has ended and its last words have been read.
     pub fn finished(&self) -> bool {
@@ -130,13 +159,18 @@ impl School {
 
     /// A tap on what is being said asks for it again. True when that is what this tap was.
     pub fn takes_tap(&self, input: &DeviceInput) -> bool {
-        let tap = Device::from_u32(input.device) == Device::Touch && input.pressed & guns_core::button::A != 0;
-        tap && self.teacher.asking_something() && input.touch[0].abs() < 0.6 && if self.outside { (0.1..0.66).contains(&input.touch[1]) } else { input.touch[1] < -0.35 }
+        let tap = Device::from_u32(input.device) == Device::Touch && input.pressed & button::A != 0;
+        tap && (self.teacher.asking_something() || self.landing.as_ref().is_some_and(Landing::wants_wheels)) && {
+            // The words, or the drawing under them. See caption.rs for where they are.
+            let [x, y] = [input.touch[0].abs(), input.touch[1]];
+            let words = x < 0.6 && if self.outside { (0.1..0.66).contains(&y) } else { y < -0.35 };
+            words || x < 0.35 && y < -0.65
+        }
     }
 
     /// Whether helped hands suit the jet as it is. On the ground and with the wheels down it is flown by hand.
     pub fn suits(&self, settings: &Settings, jet: &JetFrame) -> bool {
-        self.tuesday.is_some() || settings.help && !jet.on_ground && jet.surfaces.gear == 0.0
+        self.tuesday.is_some() || self.landing.is_some() || settings.help && !jet.on_ground && jet.surfaces.gear == 0.0
     }
 
     /// Turn the controls into what the jet is asked for, with whatever help is due.
@@ -145,6 +179,9 @@ impl School {
         let device = Device::from_u32(raw.device);
         self.present |= device != Device::None;
         self.can_look = device != Device::Remote;
+        if self.landing.is_some() {
+            return self.fly_landing(hands, raw, input, frame, dt);
+        }
         let eased = hands.easy(input, jet, dt, self.speed);
         let mut orders = eased.orders;
         if self.first() {
@@ -201,6 +238,36 @@ impl School {
                 }
                 return (shown, orders);
             }
+        }
+        (intent, orders)
+    }
+
+    fn fly_landing(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
+        let taps = self.takes_tap(raw);
+        let remote = Device::from_u32(raw.device) == Device::Remote;
+        // Here a thumb on the remote is a stick, not a ring: up is still up.
+        let (doing, mut orders) = if remote {
+            let (intent, orders) = hands.fly(input, frame, dt);
+            let Intent::Thumb(t) = intent else { return (intent, orders) };
+            let clicks = |b: u32| input.pressed & b != 0;
+            let power = f64::from(u8::from(clicks(button::UP))) - f64::from(u8::from(clicks(button::DOWN)));
+            // One click is five knots.
+            (Doing { lean: t.x, pull: t.y, power: power * 0.25 / dt.max(1e-3) }, orders)
+        } else {
+            let eased = hands.easy(input, &frame.player, dt, self.speed);
+            let Intent::Lean(l) = eased.intent else { return (eased.intent, eased.orders) };
+            (Doing { lean: l.right, pull: l.pull, power: l.power }, eased.orders)
+        };
+        let Some(landing) = &mut self.landing else { return (Intent::Lean(Lean::default()), orders) };
+        self.look = hands.look.right;
+        self.ring = None;
+        self.doing = doing;
+        let (intent, wheels) = landing.fly(doing, frame, dt);
+        let asked = landing.wants_wheels() && (taps || remote && raw.pressed & button::CLICK != 0);
+        orders.extend(wheels.or(asked.then_some(Order::Gear)));
+        orders.retain(|o| landing.allows(*o));
+        if frame.approach.grade.is_some() && raw.pressed & (button::A | button::CLICK) != 0 && !orders.contains(&Order::Again) {
+            orders.push(Order::Again);
         }
         (intent, orders)
     }
@@ -266,6 +333,15 @@ impl School {
     pub fn think(&mut self, frame: &Frame, land: &dyn Land, dt: f64) {
         self.time += dt;
         self.in_flight += dt;
+        if let Some(landing) = &mut self.landing {
+            if landing.think(self.doing, frame) {
+                self.teacher.known.landings += 1;
+                self.teacher.unsaved = true;
+            }
+            let prompt = landing.prompt().clone();
+            self.teacher.prompt(Some(&prompt), dt);
+            return;
+        }
         let seen = self.seen(frame);
         self.teacher.watch(&seen, dt);
         if let Some(mut t) = self.tuesday.take() {
@@ -287,7 +363,9 @@ impl School {
             desk: None,
             ring: self.ring,
             no_runway: self.tuesday.as_ref().is_some_and(|t| t.hides(Item::Runway)),
+            learner: self.teacher.known.landings < LESSONS && !self.teacher.known.pilot,
             way_out: self.first() && self.in_flight < WAY_OUT,
+            landing: self.landing.as_ref().map(|l| (l.marks(), l.speeds())),
             time: self.time,
         }
     }

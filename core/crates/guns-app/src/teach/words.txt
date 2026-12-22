@@ -113,6 +113,48 @@ I'm over here.
 [follow.show] HALO
 Here. On me.
 
+# ---- Learning to land. Halo is on the ground already, watching. ----
+[break.wait] HALO
+I'm down already. Straight along the runway. Then hard {side}.
+[break.ask] HALO
+Now. Tip her over.
+[break.pull] HALO
+And pull. Keep it on.
+[break.show] HALO
+She'll do this one. You have the next.
+[break.got] HALO
+Fast jet, no brakes. So you turn the speed off.
+[wheels.auto] HALO
+That's the wheels. She sees to them, for now.
+[wheels.ask] HALO
+Slow enough. Wheels.
+[wheels.again] HALO
+There's something you'll want under you.
+[turn.auto] HALO
+Coming round now. Find the runway.
+[turn.ask] HALO
+Bring her round. Ring on the diamond.
+[turn.again] HALO
+She'll help, but it's your turn. Diamond.
+[line.ask] HALO
+Ring on the near end. Keep it there.
+[line.again] HALO
+Near end. Small corrections.
+[speed.ask] HALO
+Speed's yours too. {speed}, all the way down.
+[final.auto] HALO
+She'll bring us down. Be ready near the bottom.
+[flare.ask] HALO
+Now. Nose up a bit.
+[landing.again] HALO
+No. Round again. Nobody ever got told off for that.
+[down.soft] HALO
+Are we down?
+[down.firm] HALO
+That's a landing. They noticed it in the tower.
+[down.self] HALO
+She did that by herself. You pull, next time.
+
 # ---- Any time ----
 [half] HALO
 Half that.

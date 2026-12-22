@@ -67,8 +67,12 @@ pub struct Learn<'a> {
     pub ring: Option<V3>,
     /// Too early to talk of runways.
     pub no_runway: bool,
+    /// Has not yet landed by themselves.
+    pub learner: bool,
     /// How to leave the lesson, for the first few seconds.
     pub way_out: bool,
+    /// Learning to land: whether to show the way to fly, and the angle and speed to fly it at.
+    pub landing: Option<(bool, bool)>,
     /// Seconds, for whatever moves.
     pub time: f64,
 }
@@ -126,7 +130,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         note(&mut o, "TERRAIN", 330.0, AMBER);
     } else if let Some(words) = s.note {
         note(&mut o, words, 300.0, WHITE);
-    } else if let Some((words, ink)) = advice(s).filter(|_| s.mission.is_none() && s.settings.help && s.crashed.is_none()) {
+    } else if let Some((words, ink)) = advice(s).filter(|_| s.mission.is_none() && s.learn.landing.is_none() && s.settings.help && s.crashed.is_none()) {
         note(&mut o, &words, 250.0, ink);
     }
     if let Some((landing, touchdown)) = s.landed.filter(|_| s.menu.page == Page::Flying && s.crashed.is_none()) {
@@ -325,7 +329,7 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
 
     // Under the speed, the speed to fly. Under the height, the wheels.
     let a = &s.frame.approach;
-    if s.mission.is_none() && s.settings.help && a.speed > 0.0 && !jet.on_ground && s.sees(Item::Runway) && !s.learn.no_runway {
+    if s.mission.is_none() && s.settings.help && s.learn.landing.is_none_or(|(_, speed)| speed) && a.speed > 0.0 && !jet.on_ground && s.sees(Item::Runway) && !s.learn.no_runway {
         let off = (jet.cas - a.speed).abs() > 15.0 * KT;
         o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y + 58.0], Align::Right, 17.0, if off { AMBER } else { ink });
     }
@@ -464,7 +468,7 @@ fn runway(o: &mut Overlay, s: &Shown, ink: Ink) {
                 o.line(a, b, 2.0, ink);
             }
         }
-        if let Some(at) = marker {
+        if let Some(at) = marker.filter(|_| s.learn.landing.is_none_or(|(_, speed)| speed)) {
             angle_bracket(o, at, to_deg(jet.alpha - s.settings.handling.on_speed()) as f32, ink);
         }
     }
@@ -486,7 +490,7 @@ fn runway(o: &mut Overlay, s: &Shown, ink: Ink) {
     }
     // Where to put the marker. In a hard turn that is further round than the screen, so it waits at the edge
     // of a circle that keeps clear of the numbers.
-    if let (Some(m), true) = (marker, a.steer != V3::ZERO) {
+    if let (Some(m), true) = (marker, a.steer != V3::ZERO && s.learn.landing.is_none_or(|(way, _)| way)) {
         let mut at = toward(a.steer).unwrap_or_else(|| {
             let right = remainder(a.steer.heading() - jet.vel.heading(), TAU) > 0.0;
             [if right { wide } else { 0.0 }, MIDDLE]
@@ -643,6 +647,7 @@ fn pause(o: &mut Overlay, s: &Shown) {
                 match s.begin {
                     Begin::Air => "IN THE AIR",
                     Begin::Runway => "ON THE RUNWAY",
+                    Begin::Overhead if s.learn.learner => "LEARNING TO LAND",
                     Begin::Overhead => "OVERHEAD BREAK",
                     Begin::StraightIn => "STRAIGHT IN",
                 }
@@ -878,6 +883,8 @@ mod tests {
                                     desk: None,
                                     ring: None,
                                     no_runway: false,
+                                    learner: true,
+                                    landing: (view == View::Chase).then_some((true, true)),
                                     way_out: true,
                                     time: 1.0,
                                 },

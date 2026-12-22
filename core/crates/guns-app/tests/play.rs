@@ -175,7 +175,7 @@ fn a_long_sleep_does_not_race_to_catch_up() {
 
 #[test]
 fn a_flight_is_heard_from_where_it_is_seen_and_a_pause_is_not() {
-    let mut p = Player::new(b"");
+    let mut p = Player::new(BEEN);
     p.frames(30, pad());
     let heard = p.app.heard();
     assert!(heard.playing == 1.0 && heard.outside == 0.0 && heard.volume == 1.0);
@@ -203,10 +203,10 @@ fn a_flight_is_heard_from_where_it_is_seen_and_a_pause_is_not() {
 
 #[test]
 fn the_volume_is_in_the_menu_and_is_remembered() {
-    let mut p = Player::new(b"");
+    let mut p = Player::new(BEEN);
     p.frames(2, pad());
     p.press(button::MENU);
-    (0..5).for_each(|_| p.press(button::DOWN));
+    (0..6).for_each(|_| p.press(button::DOWN));
     p.press(button::LEFT);
     p.press(button::LEFT);
     assert!((p.app.heard().volume - 0.64).abs() < 1e-6);
@@ -226,7 +226,7 @@ fn the_volume_is_in_the_menu_and_is_remembered() {
 #[test]
 fn the_wheels_are_heard_to_let_go_and_to_lock() {
     use guns_app::guns_audio::Cue;
-    let mut p = Player::new(b"");
+    let mut p = Player::new(BEEN);
     p.frames(2, pad());
     let count = |p: &Player, cue: Cue| p.app.heard().counts[cue as usize];
     p.press(button::DOWN);
