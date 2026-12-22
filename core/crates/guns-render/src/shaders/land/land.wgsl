@@ -108,7 +108,7 @@ fn chance(h: u32) -> f32 { return f32(h & 0xffffffu) / 16777215.0; }
 // What a field of old farmland looks like before any pattern: straw, sage, green, russet or pale.
 fn field_color(green: f32, bright: f32) -> vec3f {
   var c = mix(vec3f(0.44, 0.335, 0.150), vec3f(0.235, 0.245, 0.125), smoothstep(0.30, 0.55, green));
-  c = mix(c, vec3f(0.105, 0.185, 0.062), smoothstep(0.55, 0.85, green));
+  c = mix(c, vec3f(0.108, 0.160, 0.064), smoothstep(0.55, 0.85, green));
   c = mix(c, vec3f(0.215, 0.135, 0.085), smoothstep(0.42, 0.12, bright) * 0.75);
   return mix(c, vec3f(0.46, 0.39, 0.24), smoothstep(0.62, 0.95, bright) * 0.65);
 }

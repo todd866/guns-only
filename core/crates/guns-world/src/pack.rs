@@ -80,7 +80,7 @@ impl<'a> Pack<'a> {
             return Err(PackError::Foreign);
         }
         let directory = bytes.get(HEADER..HEADER + ENTRY * word(bytes, 12) as usize).ok_or(PackError::CutShort)?;
-        let tiles = directory.chunks_exact(ENTRY).map(|e| tile(e, bytes.len())).collect::<Result<_, _>>()?;
+        let tiles = directory.as_chunks::<ENTRY>().0.iter().map(|e| tile(e, bytes.len())).collect::<Result<_, _>>()?;
         Ok(Pack { bytes, tiles })
     }
 

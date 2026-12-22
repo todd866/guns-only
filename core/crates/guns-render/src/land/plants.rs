@@ -68,11 +68,25 @@ pub struct Plants {
 }
 
 type Color = [f32; 3];
-const NEEDLES: Color = [0.030, 0.052, 0.032];
-const GREEN: Color = [0.092, 0.108, 0.042];
-const GOLD: Color = [0.235, 0.160, 0.046];
-const COPPER: Color = [0.190, 0.086, 0.036];
+const NEEDLES: Color = [0.028, 0.050, 0.030];
 const GREY: Color = [0.150, 0.130, 0.100];
+/// Leaves through the autumn, from the last green to the brown that stays on oaks.
+const LEAVES: [Color; 7] = [
+    [0.044, 0.068, 0.025],
+    [0.068, 0.086, 0.032],
+    [0.105, 0.101, 0.036],
+    [0.158, 0.114, 0.040],
+    [0.160, 0.088, 0.032],
+    [0.132, 0.058, 0.029],
+    [0.092, 0.060, 0.034],
+];
+
+/// 0 is green and 1 is brown.
+fn leaf(turned: f32) -> Color {
+    let t = turned.clamp(0.0, 1.0) * (LEAVES.len() - 1) as f32;
+    let i = (t as usize).min(LEAVES.len() - 2);
+    mix(LEAVES[i], LEAVES[i + 1], t - i as f32)
+}
 
 impl Plants {
     pub fn new(kit: &Kit, snow_line: f64) -> Result<Plants, LandError> {
@@ -204,43 +218,45 @@ impl Garden<'_> {
         let kinds = &self.plants.kinds;
         let one = |pair: [u8; 2]| pair[(pick(12) < 0.5) as usize];
         let stand = |across: f64, seed: u32| chance(hash((p[0] / across).floor() as i32, (p[1] / across).floor() as i32, seed));
-        let turning = pick(5) * 0.6 + stand(60.0, 5) * 0.4;
-        let leaf = if turning < 0.40 { GREEN } else if turning < 0.72 { GOLD } else { COPPER };
+        // Trees of one stand turn about together, and each a little on its own.
+        let turned = 0.62 * pick(5) + 0.38 * stand(75.0, 5);
         if s.forest + (pick(3) - 0.5) * 0.35 > 0.5 {
             let by_height = ((s.height as f32 - 700.0) / 400.0).clamp(0.0, 1.0);
             let conifer = by_height * 0.4 + 0.75 * ((s.green - 0.45) / 0.35).clamp(0.0, 1.0);
             let kind = pick(9);
             let (item, scale, color) = if pick(4) < conifer {
-                if kind < 0.85 { (one(kinds.spruce), 0.62 + 0.40 * pick(6), NEEDLES) } else { (one(kinds.young_spruce), 1.0 + 0.6 * pick(6), NEEDLES) }
+                if kind < 0.85 { (one(kinds.spruce), 0.62 + 0.46 * pick(6), NEEDLES) } else { (one(kinds.young_spruce), 1.0 + 0.6 * pick(6), NEEDLES) }
             } else if kind < 0.02 {
                 (one(kinds.dead), 0.9 + 0.3 * pick(6), GREY)
             } else if stand(140.0, 6) < 0.22 {
-                (one(kinds.birch), 0.75 + 0.45 * pick(6), if turning < 0.25 { GREEN } else { GOLD })
+                (one(kinds.birch), 0.65 + 0.55 * pick(6), leaf(0.10 + 0.48 * turned))
             } else if kind < 0.65 {
-                (one(kinds.beech), 0.58 + 0.28 * pick(6), leaf)
+                (one(kinds.beech), 0.52 + 0.42 * pick(6), leaf(0.90 * turned))
             } else {
-                (one(kinds.oak), 0.58 + 0.30 * pick(6), leaf)
+                (one(kinds.oak), 0.48 + 0.48 * pick(6), leaf(0.10 + 0.90 * turned))
             };
+            let conical = item == kinds.spruce[0] || item == kinds.spruce[1];
             // The land's heights already include the canopy. Inside a wood the stem starts far below
-            // them; at its edge the canopy ramps down to the ground, and so does this.
+            // them; at its edge the canopy ramps down to the ground, and so does this. A
+            // spruce is narrow at the top, so more of it has to show to close the canopy.
             let inside = ((s.forest - 0.45) / 0.4).clamp(0.0, 1.0);
             let late = ((pick(10) - FINAL_SHARE) / (1.0 - FINAL_SHARE)).max(0.0);
             let reach = 1.0 - (1.0 - DENSE) * late;
-            return self.plant(p, item, scale, color, 0.70 * inside, reach, true);
+            return self.plant(p, item, scale, color, if conical { 0.42 } else { 0.68 } * inside, reach, true);
         }
         // Open ground. Seedlings come in clumps, and thickest where a wood is near.
         let clump = (stand(95.0, 77) - 0.70).max(0.0);
-        let likely = 0.020 + 0.36 * clump + 0.5 * (s.forest - 0.15).max(0.0) + if s.field < 0.5 { 0.03 } else { 0.0 };
+        let likely = 0.020 + 0.36 * clump + 0.5 * (s.forest - 0.15).max(0.0) + if s.field < 0.5 { 0.03 } else { 0.0 } + if self.places.is_garden(p) { 0.20 } else { 0.0 };
         if pick(2) > likely * (1.0 - s.gravel) || s.steep > 1.0 {
             return None;
         }
         let kind = pick(9);
         let (item, scale, color, reach) = match kind {
-            _ if s.water > 0.05 && kind < 0.5 => (one(kinds.willow), 0.7 + 0.5 * pick(6), mix(GREEN, GOLD, 0.45), 1.0),
-            k if k < 0.70 => (one(kinds.bush), 0.45 + 1.0 * pick(6) * pick(7), if pick(8) < 0.6 { leaf } else { GREEN }, 0.55 + 0.25 * pick(6)),
+            _ if s.water > 0.05 && kind < 0.5 => (one(kinds.willow), 0.7 + 0.5 * pick(6), leaf(0.15 + 0.3 * turned), 1.0),
+            k if k < 0.70 => (one(kinds.bush), 0.45 + 1.0 * pick(6) * pick(7), leaf(turned * pick(8) * 1.3), 0.55 + 0.25 * pick(6)),
             k if k < 0.80 => (one(kinds.young_spruce), 0.45 + 0.6 * pick(6), NEEDLES, 0.75),
-            k if k < 0.93 => (one(kinds.birch), 0.35 + 0.55 * pick(6), if turning < 0.3 { GREEN } else { GOLD }, 1.0),
-            k if k < 0.985 => (one(kinds.oak), 0.50 + 0.45 * pick(6), leaf, 1.0),
+            k if k < 0.93 => (one(kinds.birch), 0.35 + 0.65 * pick(6), leaf(0.10 + 0.50 * turned), 1.0),
+            k if k < 0.985 => (one(kinds.oak), 0.40 + 0.65 * pick(6), leaf(0.15 + 0.85 * turned), 1.0),
             _ => (one(kinds.dead), 0.8 + 0.4 * pick(6), GREY, 0.9),
         };
         self.plant(p, item, scale, color, 0.0, reach, false)
@@ -269,16 +285,12 @@ impl Garden<'_> {
         let kinds = &self.plants.kinds;
         let one = |pair: [u8; 2]| pair[(pick(2) < 0.5) as usize];
         if poplars {
-            return if gap < 0.15 || pick(3) < 0.25 { None } else { self.plant(p, one(kinds.poplar), 0.70 + 0.35 * pick(4), mix(GREEN, GOLD, 0.35 + 0.5 * pick(5)), 0.0, 1.0, false) };
+            return if gap < 0.15 || pick(3) < 0.25 { None } else { self.plant(p, one(kinds.poplar), 0.70 + 0.35 * pick(4), leaf(0.12 + 0.40 * pick(5)), 0.0, 1.0, false) };
         }
         if gap < 0.30 {
             return None;
         }
-        let color = match pick(5) {
-            c if c < 0.45 => GREEN,
-            c if c < 0.75 => GOLD,
-            _ => COPPER,
-        };
+        let color = leaf(pick(5) * 0.8);
         if pick(6) < 0.07 {
             return self.plant(p, one(kinds.oak), 0.45 + 0.3 * pick(4), color, 0.0, 1.0, false);
         }
@@ -292,7 +304,7 @@ impl Garden<'_> {
             return None;
         }
         let bits = hash(p[0] as i32, p[1] as i32, 960);
-        let shade = 0.70 + 0.6 * chance(bits);
+        let shade = 0.62 + 0.62 * chance(bits);
         let (s, c) = (chance(bits.rotate_left(9)) * core::f32::consts::TAU).sin_cos();
         let ground = self.ground.height(p[0], p[1]) as f32;
         Some(Plant {
@@ -303,7 +315,7 @@ impl Garden<'_> {
             item,
             reach,
             in_wood,
-            stands: if sunk > 0.45 { 0.0 } else { tall * (1.0 - sunk) },
+            stands: if sunk > 0.35 { 0.0 } else { tall * (1.0 - sunk) },
         })
     }
 }

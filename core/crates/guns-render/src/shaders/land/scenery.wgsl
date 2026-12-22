@@ -40,12 +40,27 @@ const GLASS = 7u;
   var albedo = in.color.rgb;
   var color = vec3f(0.0);
   if (in.made_of == LEAVES) {
-    // Light and dark sprays of leaves, finer than the model has.
-    let spray = textureSample(strokes, repeats, place / 9.0 + height / 13.0).r;
-    n = normalize(n + (spray - 0.5) * 0.7);
-    // The inside of a crown is shaded by the rest of it.
-    let deep = mix(0.45, 1.0, in.color.a);
-    color = shown(albedo * (0.65 + 0.7 * spray), n, v, in.sun.rgb * deep, 0.55, in.color.a);
+    // Clumps and sprays of leaves, finer than the model has. They are laid on from whichever side the
+    // surface faces most, so that they never stretch.
+    let side = abs(n);
+    var uv = in.p.xz + frame.eye.xz;
+    if (side.x > side.y && side.x >= side.z) { uv = vec2f(place.y, height); }
+    else if (side.z > side.y) { uv = vec2f(place.x, height); }
+    let dx = dpdx(in.p);
+    let dy = dpdy(in.p);
+    let wide = max(length(dx), length(dy));
+    let clump = textureSampleLevel(tops, repeats, uv / 58.0, log2(max(wide * 8.8, 1.0)));
+    let spray = textureSampleLevel(tops, repeats, uv.yx / 17.0 + 0.4, log2(max(wide * 30.0, 1.0)));
+    let near = smoothstep(0.45, 0.08, wide);
+    let lean = (clump.ba - 0.5) * 1.5 + (spray.ba - 0.5) * 1.2 * near;
+    n = normalize(n + vec3f(lean.x, lean.y, lean.y - lean.x) * 0.75);
+    // Between the clumps one sees into the dark of the crown.
+    let depth = mix(0.38, 1.18, clump.r) * mix(1.0, mix(0.55, 1.25, spray.r), near);
+    albedo *= depth * mix(vec3f(0.90, 1.02, 0.86), vec3f(1.10, 0.98, 1.05), clump.g);
+    let open = in.color.a * mix(0.7, 1.0, clump.r);
+    // Light that comes through leaves from behind is warmer than what they send back.
+    let behind = max(-dot(n, frame.sun.xyz), 0.0) * 0.30 * mix(0.4, 1.0, in.color.a);
+    color = shown(albedo, n, v, in.sun.rgb * mix(0.25, 1.0, open), 0.45, open) + albedo * vec3f(1.25, 1.05, 0.55) * in.sun.rgb * behind;
   } else {
     color = shown(albedo, n, v, in.sun.rgb * mix(0.6, 1.0, in.color.a), 0.0, in.color.a);
     if (in.made_of >= METAL) {

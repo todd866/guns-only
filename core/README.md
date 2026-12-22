@@ -6,6 +6,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | Crate | What it owns |
 | --- | --- |
 | `guns-core` | Deterministic maths, input types, and `Frame`: the one thing the presentation reads |
+| `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
 | `guns-tools` | Pictures, film and playtests with no display |
 
@@ -21,6 +22,16 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 - Shaders: put `FRAME_WGSL`, then `LIGHT_WGSL`, in front of your own source. Positions are relative
   to the eye. Lit surfaces use `sun_light`, `sky_light`, `sky_mirror` and `through_air`, so that all
   of them match the sky.
+
+## The land
+
+- `assets/world/world.gwp` holds the terrain. Its credits are in `ATTRIBUTION.md` beside it and must
+  be shown in the game.
+- `assets/scenery/scenery.gws` holds trees and buildings. `pack.py` beside it makes it from the
+  scenery kit.
+- Nothing on the land moves, so the motion of any pixel of it follows from its depth and the two
+  cameras.
+- `guns land all DIRECTORY` draws every named view; `guns land cost -` times them.
 
 ## Working without a graphics card
 

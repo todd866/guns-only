@@ -62,7 +62,8 @@ pub struct Season {
     /// Mist on the valley floors: thickness per metre, 0 for none, and depth in metres.
     pub mist: f32,
     pub mist_depth: f32,
-    /// Brightness of the runway lights, 0 for off.
+    /// Brightness of the runway lights in scene light, where white paper in the sun is about 6. 0 for off,
+    /// about 5 by night, 150 to show by day.
     pub lamps: f32,
 }
 
@@ -106,12 +107,18 @@ struct Budget {
     /// Full models, then simple ones, then crowns of a few triangles.
     full: f32,
     simple: f32,
+    /// Passed to `Squares`: the land's triangles halve in size each time this doubles.
+    fineness: f64,
     /// Side of the square of grass, cells, and metres to a cell.
     grass: (u32, f32),
 }
 
-const TV: Budget = Budget { sight: 1_500.0, full: 60.0, simple: 260.0, grass: (110, 2.1) };
-const MAC: Budget = Budget { sight: 2_000.0, full: 130.0, simple: 420.0, grass: (180, 1.7) };
+const TV: Budget = Budget { sight: 1_600.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1) };
+const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7) };
+
+fn budget(gpu: &Gpu) -> &'static Budget {
+    if gpu.quality.detail > 0 { &MAC } else { &TV }
+}
 
 /// Grass is drawn below this height above the ground.
 const GRASS_CEILING: f64 = 200.0;
@@ -168,6 +175,8 @@ struct Loaded {
     corners: wgpu::Buffer,
     indices: wgpu::Buffer,
     lamps: wgpu::Buffer,
+    /// Room kept from frame to frame for gathering what is in view, by model and version.
+    piles: Vec<Vec<Placed>>,
 }
 
 impl Land {
@@ -233,7 +242,7 @@ impl Land {
     /// Choose what to draw. Call it before the scene's own pass begins.
     pub fn prepare(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, camera: &Camera, light: &Light, size: (u32, u32)) {
         let Some(l) = &mut self.loaded else { return };
-        let budget = if gpu.quality.detail > 0 { MAC } else { TV };
+        let budget = budget(gpu);
         let aspect = size.0 as f64 / size.1.max(1) as f64;
         let eye = camera.eye;
         l.shade_hills(gpu, light.sun);
@@ -256,7 +265,7 @@ impl Land {
         gpu.queue.write_buffer(&self.patches, 0, bytemuck::cast_slice(&rows));
 
         let view = View::new(camera, aspect);
-        let (rows, models) = l.in_view(&view, &budget);
+        let (rows, models) = l.in_view(&view, budget);
         gpu.queue.write_buffer(&self.placed, 0, bytemuck::cast_slice(&rows));
         self.frame.models = models;
 
@@ -308,7 +317,7 @@ impl Land {
         }
         if self.frame.grass > 0 {
             pass.set_pipeline(&self.pipelines.grass);
-            pass.draw(0..15, 0..self.frame.grass);
+            pass.draw(0..21, 0..self.frame.grass);
         }
     }
 
@@ -365,7 +374,7 @@ impl Loaded {
         let soil = Soil { land: baked.near.swap_remove(0).1, cover: baked.cover.swap_remove(0).1 };
         let most_lamps = places.lamps.len().max(1) * size_of::<Glow>();
         Ok(Loaded {
-            squares: Squares::new(&ground),
+            squares: Squares::new(&ground, budget(gpu).fineness),
             corners: filled::<Corner>(gpu, "scenery corners", wgpu::BufferUsages::VERTEX, &kit.corners),
             indices: filled(gpu, "scenery indices", wgpu::BufferUsages::INDEX, &kit.indices),
             lamps: gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -377,6 +386,7 @@ impl Loaded {
             outlook: baked.outlook,
             far_water: baked.far_water,
             sun: None,
+            piles: vec![Vec::new(); kit.items.len() * VERSIONS],
             ground,
             soil,
             kit,
@@ -422,8 +432,9 @@ impl Loaded {
 
     /// Trees and buildings in view, gathered by model, and the draws that show them.
     #[allow(clippy::type_complexity)]
-    fn in_view(&self, view: &View, budget: &Budget) -> (Vec<Placed>, Vec<(core::ops::Range<u32>, core::ops::Range<u32>)>) {
-        let mut piles: Vec<Vec<Placed>> = vec![Vec::new(); self.kit.items.len() * VERSIONS];
+    fn in_view(&mut self, view: &View, budget: &Budget) -> (Vec<Placed>, Vec<(core::ops::Range<u32>, core::ops::Range<u32>)>) {
+        let piles = &mut self.piles;
+        piles.iter_mut().for_each(Vec::clear);
         let snorm = |v: f32| (v * 32767.0) as i16;
         let eye = view.eye;
         for (corner, plants) in self.plants.squares() {

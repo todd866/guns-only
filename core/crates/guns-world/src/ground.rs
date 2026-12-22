@@ -37,7 +37,7 @@ impl Ground {
         let mut far = pack.heights(Layer::FarHeight, 0, FAR_NODES)?;
         // The middle of the far grid continues the fourth copy of the near one exactly.
         let coarse = pack.heights(Layer::NearHeight, 4, NEAR_NODES / 16)?;
-        for (row, values) in coarse.chunks_exact(NEAR_NODES / 16).enumerate() {
+        for (row, values) in coarse.as_chunks::<{ NEAR_NODES / 16 }>().0.iter().enumerate() {
             let at = (384 + row) * FAR_NODES + 384;
             far[at..at + values.len()].copy_from_slice(values);
         }

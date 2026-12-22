@@ -52,6 +52,10 @@ fn on_airfield(east: f64, north: f64) -> bool {
     along > -900.0 && along < runway::LENGTH + 700.0 && (across.abs() < 170.0 || (-20.0..360.0).contains(&across) && (380.0..1540.0).contains(&along))
 }
 
+fn near_village(p: [f64; 2]) -> bool {
+    (p[0] - VILLAGE[0]).abs().max((p[1] - VILLAGE[1]).abs()) < 1500.0
+}
+
 impl Mark {
     fn away(&self, p: [f64; 2]) -> f64 {
         let (d, q) = ([self.to[0] - self.from[0], self.to[1] - self.from[1]], [p[0] - self.from[0], p[1] - self.from[1]]);
@@ -72,14 +76,18 @@ impl Places {
 
     /// Whether a tree of this half width may stand here.
     pub fn free(&self, p: [f64; 2], half_width: f64) -> bool {
-        let far_from_village = (p[0] - VILLAGE[0]).abs().max((p[1] - VILLAGE[1]).abs()) > 1500.0;
         !on_airfield(p[0], p[1])
-            && (far_from_village
+            && (!near_village(p)
                 || self.lanes.iter().all(|l| l.away(p) > half_width * 0.5)
                     && self.standing.iter().all(|s| {
                         let (x, z) = (s.at.x - p[0], s.at.z - p[1]);
                         x * x + z * z > (half_width + 9.0) * (half_width + 9.0)
                     }))
+    }
+
+    /// Whether this is somebody's garden, where trees have been planted.
+    pub fn is_garden(&self, p: [f64; 2]) -> bool {
+        near_village(p) && self.lawns.iter().any(|l| (0.0..22.0).contains(&l.away(p)))
     }
 
     /// Set something down. On a slope it stands where the lowest part of it touches.
@@ -189,8 +197,9 @@ impl Places {
                     self.lawns.push(Mark { from: at, to: [at[0] - faces.x * 14.0, at[1] - faces.z * 14.0], half_width: 17.0 });
                     let gate = [w[0][0] + dx * t, w[0][1] + dy * t];
                     self.lanes.push(Mark { from: gate, to: [at[0] + faces.x * 5.0, at[1] + faces.z * 5.0], half_width: 1.3 });
-                    if n % 4 == 1 {
-                        let yard = [at[0] - faces.x * 34.0, at[1] - faces.z * 34.0];
+                    let yard = [at[0] - faces.x * 34.0, at[1] - faces.z * 34.0];
+                    let room = self.standing.iter().all(|s| (s.at.x - yard[0]).powi(2) + (s.at.z - yard[1]).powi(2) > 27.0 * 27.0);
+                    if n % 4 == 1 && room {
                         self.stand(kit, ground, "barn_long", yard, heading + deg(90.0))?;
                         self.lanes.push(Mark { from: at, to: yard, half_width: 5.0 });
                     }

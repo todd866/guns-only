@@ -24,7 +24,6 @@ pub struct Item {
     /// Lowest and highest corner.
     pub low: [f32; 3],
     pub high: [f32; 3],
-    pub is_tree: bool,
 }
 
 impl Item {
@@ -94,9 +93,68 @@ impl Kit {
         let (low, high) = bounds(false);
         let (crown_low, crown_high) = bounds(true);
         let is_tree = crown_low[0] <= crown_high[0] && !name.starts_with("house") && !name.starts_with("farm");
-        let farthest = if is_tree { self.simple_crown(crown_low, crown_high, name.starts_with("spruce")) } else { far };
-        self.items.push(Item { name, spans: [near, far, farthest], low, high, is_tree });
+        let pointed = name.starts_with("spruce");
+        let spans = if is_tree {
+            // The simpler models are smooth, and a smooth crown looks like clay. Loose sprays of
+            // leaves give them the broken outline of the full one.
+            let farthest = self.simple_crown(crown_low, crown_high, pointed);
+            let size = (crown_high[0] - crown_low[0]) * if pointed { 0.13 } else { 0.10 };
+            [near, self.with_sprays(far, 64, size), self.with_sprays(farthest, 16, size * 1.7)]
+        } else {
+            [near, far, far]
+        };
+        self.items.push(Item { name, spans, low, high });
         Some(())
+    }
+
+    /// A copy of a model with triangles of leaves standing out of its crown.
+    fn with_sprays(&mut self, (first, count): (u32, u32), sprays: u32, size: f32) -> (u32, u32) {
+        let start = self.indices.len() as u32;
+        self.indices.extend_from_within(first as usize..(first + count) as usize);
+        let corner = |kit: &Kit, face: u32, k: u32| kit.corners[kit.indices[(first + face * 3 + k) as usize] as usize];
+        let leafy: Vec<(u32, f32)> = (0..count / 3)
+            .filter(|f| corner(self, *f, 0).normal[3] == 0)
+            .scan(0.0, |sum, f| {
+                let [a, b, c] = [0, 1, 2].map(|k| corner(self, f, k).at);
+                let (u, v): ([f32; 3], [f32; 3]) = (core::array::from_fn(|k| b[k] - a[k]), core::array::from_fn(|k| c[k] - a[k]));
+                let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                *sum += (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                Some((f, *sum))
+            })
+            .collect();
+        let Some(all) = leafy.last().map(|l| l.1) else { return (first, count) };
+        for i in 0..sprays {
+            let pick = |seed| chance(hash(i as i32, count as i32, 60 + seed));
+            // Spread evenly over the surface: a share of the whole area picks the face.
+            let want = (i as f32 + pick(0)) / sprays as f32 * all;
+            let face = leafy[leafy.partition_point(|l| l.1 < want).min(leafy.len() - 1)].0;
+            let [a, b, c] = [0, 1, 2].map(|k| corner(self, face, k));
+            let (mut u, mut v) = (pick(1), pick(2));
+            if u + v > 1.0 {
+                (u, v) = (1.0 - u, 1.0 - v);
+            }
+            let blend = |f: &dyn Fn(&Corner) -> f32| f(&a) * (1.0 - u - v) + f(&b) * u + f(&c) * v;
+            let at: [f32; 3] = core::array::from_fn(|k| blend(&|c| c.at[k]));
+            let n: [f32; 3] = core::array::from_fn(|k| blend(&|c| c.normal[k] as f32 / 127.0));
+            // Two directions across the surface, turned by chance.
+            let level = (n[0] * n[0] + n[2] * n[2]).sqrt().max(0.05);
+            let (e, w) = ([n[2] / level, 0.0, -n[0] / level], [-n[0] * n[1] / level, level, -n[2] * n[1] / level]);
+            let turn = pick(3) * core::f32::consts::TAU;
+            let base = self.corners.len() as u32;
+            let light = 0.40 + 0.22 * pick(4);
+            for k in 0..3 {
+                let (s, c) = (turn + k as f32 * 2.094).sin_cos();
+                let long = size * (0.7 + 0.8 * pick(5 + k));
+                // One point lifts off the crown, the others tuck in.
+                let out = if k == 0 { 0.55 } else { -0.10 } * size;
+                let place = core::array::from_fn(|j| at[j] + (e[j] * s + w[j] * c) * long + n[j] * out);
+                let byte = |x: f32| (x * 255.0) as u8;
+                let open = (a.color[3] as f32 / 255.0 * if k == 0 { 1.0 } else { 0.7 }).min(1.0);
+                self.corners.push(Corner { at: place, normal: a.normal, color: [byte(light), byte(light), byte(light), byte(open)] });
+                self.indices.push(base + k);
+            }
+        }
+        (start, self.indices.len() as u32 - start)
     }
 
     /// A crown of twenty triangles, or for a conifer a cone, that fills the same space as the real one.
@@ -124,7 +182,7 @@ impl Kit {
             self.indices.extend((0..SIDES).flat_map(|k| [k, (k + 1) % SIDES, SIDES].map(|i| base + i)));
         } else {
             // Twelve points of a ball, pushed in and out a little.
-            let g = 1.618_034f32;
+            let g = core::f32::consts::GOLDEN_RATIO;
             for (i, (a, b)) in [(-1.0, g), (1.0, g), (-1.0, -g), (1.0, -g)].into_iter().enumerate() {
                 for (turn, p) in [[a, b, 0.0], [0.0, a, b], [b, 0.0, a]].into_iter().enumerate() {
                     let n = p.map(|x| x / (1.0 + g * g).sqrt());
@@ -156,9 +214,9 @@ mod tests {
     fn everything_stands_on_the_ground_at_its_own_size() {
         let kit = kit();
         let oak = &kit.items[kit.find("oak_a").unwrap()];
-        assert!(oak.is_tree && (oak.height() - 18.5).abs() < 0.6, "{}", oak.height());
+        assert!(oak.spans[2] != oak.spans[1] && (oak.height() - 18.5).abs() < 0.6, "{}", oak.height());
         let tower = &kit.items[kit.find("control_tower").unwrap()];
-        assert!(!tower.is_tree && tower.height() > 25.0 && tower.low[1].abs() < 0.5);
+        assert!(tower.spans[2] == tower.spans[1] && tower.height() > 25.0 && tower.low[1].abs() < 0.5);
         assert!(kit.find("castle").is_err());
         assert!(Kit::read(b"GWSCENE1").is_err());
     }
@@ -166,11 +224,11 @@ mod tests {
     #[test]
     fn a_simple_crown_fills_the_place_of_the_real_one() {
         let kit = kit();
-        for tree in kit.items.iter().filter(|i| i.is_tree) {
+        for tree in kit.items.iter().filter(|i| i.spans[2] != i.spans[1]) {
             let (first, count) = tree.spans[2];
-            assert!((21..=60).contains(&count));
+            assert!((21..=120).contains(&count));
             let top = kit.indices[first as usize..(first + count) as usize].iter().map(|i| kit.corners[*i as usize].at[1]).fold(f32::MIN, f32::max);
-            assert!((top / tree.height() - 1.0).abs() < 0.15, "{}: {top} against {}", tree.name, tree.height());
+            assert!((top / tree.height() - 1.0).abs() < 0.2, "{}: {top} against {}", tree.name, tree.height());
         }
     }
 }

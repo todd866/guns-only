@@ -27,7 +27,7 @@ pub enum Tier {
 /// Metres from the eye at which the near and the middle tier's own details have faded out. Keep in
 /// step with ground.wgsl.
 pub const NEAR_ENDS: f64 = 1_100.0;
-pub const MIDDLE_ENDS: f64 = 14_000.0;
+pub const MIDDLE_ENDS: f64 = 9_000.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -50,10 +50,12 @@ struct Box3 {
 /// The lowest and highest ground in every square of the tree.
 pub struct Squares {
     levels: Vec<Vec<[f32; 2]>>,
+    /// Each level is fine enough out to this many times the distance between its points.
+    fineness: f64,
 }
 
 impl Squares {
-    pub fn new(ground: &Ground) -> Squares {
+    pub fn new(ground: &Ground, fineness: f64) -> Squares {
         let mut first = vec![[0f32; 2]; BLOCKS * BLOCKS];
         guns_world::work::rows(&mut first, BLOCKS, |row, out| {
             for (column, o) in out.iter_mut().enumerate() {
@@ -76,7 +78,7 @@ impl Squares {
                 .collect();
             levels.push(next);
         }
-        Squares { levels }
+        Squares { levels, fineness }
     }
 
     /// Patches in view, sorted so that each tier is together and the nearest come first.
@@ -92,6 +94,11 @@ impl Squares {
         walk.out.into_iter().map(|(d, p)| (tier(d), p)).collect()
     }
 
+    /// Metres from the eye within which a level is fine enough.
+    fn reach(&self, level: usize) -> f64 {
+        self.fineness * NEAR_SPACING * (1u32 << level) as f64
+    }
+
     fn bounds(&self, level: usize, column: usize, row: usize) -> Box3 {
         let size = node_size(level);
         let [low, high] = self.levels[level][row * (BLOCKS >> level) + column];
@@ -102,11 +109,6 @@ impl Squares {
 
 fn node_size(level: usize) -> f64 {
     2.0 * FAR_HALF / (BLOCKS >> level) as f64
-}
-
-/// Metres from the eye within which a level is fine enough.
-fn reach(level: usize) -> f64 {
-    128.0 * NEAR_SPACING * (1u32 << level) as f64
 }
 
 /// What the camera can see, for whole boxes and for round things.
@@ -158,7 +160,7 @@ impl Walk<'_> {
     fn visit(&mut self, level: usize, column: usize, row: usize) -> bool {
         let b = self.squares.bounds(level, column, row);
         let away = self.view.distance(&b);
-        if away > reach(level) && level < LEVELS - 1 {
+        if away > self.squares.reach(level) && level < LEVELS - 1 {
             return false;
         }
         if !self.view.sees(&b) {
@@ -166,7 +168,7 @@ impl Walk<'_> {
         }
         // Fine heights exist only in the near square.
         let fine = b.low.x >= -NEAR_HALF && b.high.x <= NEAR_HALF && b.low.z >= -NEAR_HALF && b.high.z <= NEAR_HALF;
-        if level == 0 || (level <= 4 && !fine) || away > reach(level - 1) {
+        if level == 0 || (level <= 4 && !fine) || away > self.squares.reach(level - 1) {
             (0..4).for_each(|q| self.draw(level, column, row, q));
             return true;
         }
@@ -190,8 +192,8 @@ impl Walk<'_> {
         }
         // Levels below 4 count from the near square's corner, the others from the map's.
         let first = if level < 4 { ((FAR_HALF - NEAR_HALF) / spacing) as usize } else { 0 };
-        let inner = if level == 0 { 0.0 } else { reach(level - 1) };
-        let settle = if level == LEVELS - 1 { [1e9, 2e9] } else { [0.70, 0.97].map(|k| (inner + (reach(level) - inner) * k) as f32) };
+        let inner = if level == 0 { 0.0 } else { self.squares.reach(level - 1) };
+        let settle = if level == LEVELS - 1 { [1e9, 2e9] } else { [0.70, 0.97].map(|k| (inner + (self.squares.reach(level) - inner) * k) as f32) };
         self.out.push((
             self.view.distance(&b),
             Patch {
@@ -236,16 +238,16 @@ mod tests {
     use super::*;
     use guns_core::{Quat, units::deg, v3};
 
-    fn flat() -> Squares {
-        Squares { levels: (0..LEVELS).map(|l| vec![[100.0, 300.0]; (BLOCKS >> l) * (BLOCKS >> l)]).collect() }
+    fn flat(fineness: f64) -> Squares {
+        Squares { fineness, levels: (0..LEVELS).map(|l| vec![[100.0, 300.0]; (BLOCKS >> l) * (BLOCKS >> l)]).collect() }
     }
 
     /// Every bit of ground in front of the camera is covered once.
     #[test]
     fn patches_tile_the_view() {
-        for (height, pitch) in [(400.0, -3.0), (3000.0, -10.0), (9000.0, -40.0)] {
+        for (height, pitch, fineness) in [(400.0, -3.0, 128.0), (3000.0, -10.0, 90.0), (9000.0, -40.0, 128.0)] {
             let camera = Camera { eye: v3(18_000.0, height, 46_000.0), att: Quat::from_heading_pitch_bank(deg(215.0), deg(pitch), 0.3), fov_y: deg(60.0), near: 0.1 };
-            let patches = flat().in_view(&camera, 16.0 / 9.0);
+            let patches = flat(fineness).in_view(&camera, 16.0 / 9.0);
             assert!((20..400).contains(&patches.len()), "{}", patches.len());
             let view = View::new(&camera, 16.0 / 9.0);
             for i in 0..4000 {

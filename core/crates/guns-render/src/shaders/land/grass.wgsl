@@ -1,12 +1,12 @@
 // Tufts of grass on open ground close to the eye. There is no list of them: each corner works out
 // which tuft it belongs to from its number.
 
-const BLADES = 5u;
-
 struct V {
   @builtin(position) clip: vec4f,
   @location(0) p: vec3f,
   @location(1) color: vec3f,
+  // What the open sky alone would show.
+  @location(2) shaded: vec3f,
 }
 
 // Height of the ground on the triangle that is drawn there.
@@ -24,7 +24,7 @@ fn ground_height(place: vec2f) -> f32 {
 }
 
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) i: u32) -> V {
-  let nowhere = V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0));
+  let nowhere = V(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec3f(0.0));
   let side = u32(land.grass.w);
   let offset = vec2i(i32(i % side), i32(i / side));
   let cell = vec2i(land.grass_cell.xy) + offset;
@@ -46,25 +46,29 @@ fn ground_height(place: vec2f) -> f32 {
   let lie = textureSampleLevel(near_land, blended, uv, 0.0);
   let kind = chance(mixed(cell, 503u));
   // Mostly low tussocks, some tall dry stems.
-  let tall = (0.35 + 0.45 * kind + 0.9 * step(0.90, kind)) * grown;
+  let tall = (0.28 + 0.34 * kind + 0.45 * step(0.93, kind)) * grown;
   let blade = f32(vi / 3u);
-  let turn = blade * 2.513 + kind * 6.283;
+  let turn = blade * 2.399 + kind * 6.283;
   let out = vec2f(cos(turn), sin(turn));
-  let wide = 0.16 + 0.10 * kind;
+  let wide = 0.055 + 0.04 * kind;
   var q = vec3f(0.0);
   switch (vi % 3u) {
     case 0u: { q = vec3f(out.x * 0.10 - out.y * wide, -0.05, out.y * 0.10 + out.x * wide); }
     case 1u: { q = vec3f(out.x * 0.10 + out.y * wide, -0.05, out.y * 0.10 - out.x * wide); }
-    default: { q = vec3f(out.x * tall * 0.7, tall, out.y * tall * 0.7); }
+    default: { q = vec3f(out.x * tall * 0.55, tall * (0.75 + 0.25 * cos(blade * 1.7)), out.y * tall * 0.55); }
   }
   let ground = ground_height(place);
   let p = vec3f(at.x, ground - frame.eye.y, at.y) + q;
   let tip = select(0.0, 1.0, vi % 3u == 2u);
-  let color = field_color(lie.b, lie.a) * mix(vec3f(0.80, 0.95, 0.70), vec3f(1.35, 1.2, 0.95), chance(h >> 7u)) * mix(0.55, 1.15, tip);
+  let color = field_color(lie.b, lie.a) * mix(vec3f(0.80, 0.92, 0.72), vec3f(1.12, 1.05, 0.92), chance(h >> 7u)) * mix(0.45, 0.80, tip);
   let climb = undone(lie.xy);
   let n = normalize(vec3f(-climb.x, 1.0, -climb.y) + vec3f(out.x, 0.0, out.y) * 0.35);
   let sun = sun_light(p) * past_hills(outlook(place), ground);
-  return V(frame.view_proj * vec4f(p, 1.0), p, shown(color, n, normalize(p), sun, 0.55, mix(0.6, 1.0, tip)));
+  let open = mix(0.6, 1.0, tip);
+  return V(frame.view_proj * vec4f(p, 1.0), p, shown(color, n, normalize(p), sun, 0.55, open), color * sky_light(n) * open);
 }
 
-@fragment fn fs(in: V) -> @location(0) vec4f { return vec4f(through_air(in.color, in.p), 1.0); }
+@fragment fn fs(in: V) -> @location(0) vec4f {
+  let shade = textureSampleLevel(paint, blended, (in.p.xz - land.paint.xy) * land.paint.z + 0.5, 0.0).r;
+  return vec4f(through_air(mix(in.color, in.shaded, shade), in.p), 1.0);
+}

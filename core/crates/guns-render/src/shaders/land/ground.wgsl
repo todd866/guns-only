@@ -1,6 +1,6 @@
 // The land: a grid of points lifted to the height of the ground, and what grows on it.
 
-// 2 near the eye, 1 out to 14 km, 0 beyond. Each tier leaves out what would be too small to see, and
+// 2 near the eye, 1 out to 9 km, 0 beyond. Each tier leaves out what would be too small to see, and
 // its own detail has faded away by the distance at which the next takes over (patches.rs).
 override TIER: i32 = 2;
 
@@ -92,12 +92,15 @@ fn soft(uv: vec2f) -> vec2f { return textureSample(strokes, repeats, uv).rg; }
 
 fn surface(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -> Surface {
   let m = maps(place, dx, dy);
-  let wide_patch = soft(place / 9200.0).r;
   let mid_patch = soft(place / 1900.0 + vec2f(0.37, 0.11));
-  let patchy = soft(vec2f(place.x * 0.83 + place.y * 0.56, place.y * 0.83 - place.x * 0.56) / 420.0);
+  var wide_patch = 0.5;
+  var patchy = vec2f(0.5, mid_patch.g);
   var small = vec2f(0.5);
   var stand = vec4f(0.35, 0.5, 0.5, 0.5);   // bushes, when seen from above
   if (TIER >= 1) {
+    let share = smoothstep(9000.0, 5500.0, length(p));
+    wide_patch = mix(0.5, soft(place / 9200.0).r, share);
+    patchy = mix(patchy, soft(vec2f(place.x * 0.83 + place.y * 0.56, place.y * 0.83 - place.x * 0.56) / 420.0), share);
     let turned = vec2f(place.x * 0.31 - place.y * 0.95, place.y * 0.31 + place.x * 0.95);
     small = soft(turned / 96.0);
     stand = textureSample(tops, repeats, turned / 96.0 * 0.5);
@@ -117,7 +120,7 @@ fn surface(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32)
 
   // Open ground: old fields in different stages of going wild, and meadow between them.
   var open = field_color(m.green, m.bright) * (0.86 + 0.28 * wide_patch) * (0.80 + 0.40 * mix(patchy.g, mid_patch.g, 0.4));
-  var meadow = mix(vec3f(0.150, 0.190, 0.070), vec3f(0.300, 0.255, 0.115), smoothstep(0.35, 0.75, mid_patch.r + (0.5 - m.green) * 0.6));
+  var meadow = mix(vec3f(0.150, 0.172, 0.076), vec3f(0.300, 0.255, 0.115), smoothstep(0.35, 0.75, mid_patch.r + (0.5 - m.green) * 0.6));
   meadow *= 0.80 + 0.40 * patchy.g;
   let high = smoothstep(1250.0, 1550.0, height + (mid_patch.r - 0.5) * 220.0);
   meadow = mix(meadow, vec3f(0.285, 0.205, 0.095) * (0.8 + 0.4 * patchy.g), high);
@@ -152,17 +155,17 @@ fn surface(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32)
     if (TIER >= 2) {
       // Tussocks and trodden streaks. Each tussock has its own colour and catches the light on one side.
       let near = smoothstep(1100.0, 650.0, length(p)) * bare_of_trees;
-      let grain = near * smoothstep(1.5, 0.35, wide);
-      let tussock = textureSample(tops, repeats, place / 61.0);
+      let grain = near * smoothstep(0.9, 0.2, wide);
+      let tussock = mix(textureSample(tops, repeats, place / 61.0), textureSample(tops, repeats, vec2f(place.x * 0.8 - place.y * 0.6, place.y * 0.8 + place.x * 0.6) / 97.0), smoothstep(0.4, 0.6, small.r));
       let tuft = textureSample(tops, repeats, vec2f(place.y, -place.x) / 19.0 + 0.3);
       let streak = soft(vec2f(place.x * 0.6 + place.y * 0.8, place.y * 0.6 - place.x * 0.8) / 57.0);
       let furrow = sin(across * (6.2832 / 3.4)) * farmed * smoothstep(1.4, 0.5, wide) * near;
       albedo *= mix(1.0, 0.72 + 0.50 * streak.g, near * smoothstep(3.0, 0.8, wide));
-      albedo *= mix(1.0, 0.60 + 0.62 * tussock.r, grain) * mix(1.0, 0.70 + 0.5 * tuft.r, grain * smoothstep(0.5, 0.15, wide));
-      albedo = mix(albedo, albedo * mix(vec3f(0.72, 0.86, 0.62), vec3f(1.32, 1.18, 0.98), tussock.g), grain * 0.7);
-      albedo *= 1.0 + 0.10 * furrow;
-      bump += (tussock.ba * 2.0 - 1.0) * 0.55 * grain + (tuft.ba * 2.0 - 1.0) * 0.35 * grain * smoothstep(0.5, 0.15, wide);
-      bump += vec2f(cos(turn), sin(turn)) * furrow * 0.10;
+      albedo *= mix(1.0, 0.74 + 0.40 * tussock.r, grain) * mix(1.0, 0.70 + 0.5 * tuft.r, grain * smoothstep(0.5, 0.15, wide));
+      albedo = mix(albedo, albedo * mix(vec3f(0.74, 0.84, 0.66), vec3f(1.28, 1.16, 1.02), tussock.g), grain * mix(0.25, 0.75, streak.g));
+      albedo *= 1.0 + 0.05 * furrow;
+      bump += (tussock.ba * 2.0 - 1.0) * 0.27 * grain * mix(0.4, 1.3, small.g) + (tuft.ba * 2.0 - 1.0) * 0.35 * grain * smoothstep(0.5, 0.15, wide);
+      bump += vec2f(cos(turn), sin(turn)) * furrow * 0.05;
     }
   }
 
@@ -183,8 +186,8 @@ fn surface(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32)
   leaf = mix(leaf, vec3f(0.195, 0.095, 0.040), smoothstep(0.70, 0.97, turned_leaf) * land.season.y);
   let needle = vec3f(0.036, 0.064, 0.042) * (0.85 + 0.5 * crown.g);
   var wood = mix(leaf, needle, conifer) * (0.75 + 0.5 * patchy.r);
-  // Under real trees the floor is in deep shade.
-  if (TIER >= 2) { wood *= mix(0.42, 1.0, smoothstep(350.0, 1500.0, length(p))); }
+  // Under real trees one looks down between the crowns at shaded leaf litter.
+  if (TIER >= 2) { wood = mix(mix(vec3f(0.040, 0.034, 0.018), wood * 0.45, 0.5 + 0.5 * conifer) * (0.6 + 0.8 * small.r), wood, smoothstep(350.0, 1500.0, length(p)) * 0.75); }
   albedo = mix(albedo, wood, forest);
 
   let snow = smoothstep(-60.0, 90.0, height - land.season.x + (mid_patch.r - 0.5) * 320.0 + (patchy.r - 0.5) * 170.0 - steep * 170.0 + m.climb.y * 160.0);
@@ -205,7 +208,8 @@ fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.
   let place = place_of(in.p);
   let dx = dpdx(in.p.xz);
   let dy = dpdy(in.p.xz);
-  let wide = max(length(dx), length(dy));
+  // The footprint of a pixel is long and thin at a slant; judge detail by its middling size.
+  let wide = sqrt(max(length(dx), length(dy)) * max(min(length(dx), length(dy)), 1e-4));
   var s = surface(in.p, place, in.height, dx, dy, wide);
   let runway_at = on_runway(in.p);
   let turned = mat2x2f(land.runway.w, land.runway.z, -land.runway.z, land.runway.w);
@@ -217,7 +221,7 @@ fn ripples(uv: vec2f) -> vec2f { return textureSample(tops, repeats, uv).ba * 2.
     let there = textureSampleGrad(paint, spread, uv + 0.5, dx * land.paint.z, dy * land.paint.z);
     let inside = smoothstep(0.5, 0.42, max(abs(uv.x), abs(uv.y)));
     let ragged = textureSample(strokes, repeats, place / 23.0).r;
-    s.albedo = mix(s.albedo, vec3f(0.155, 0.185, 0.066) * (0.8 + 0.4 * ragged), there.b * inside * 0.8 * (1.0 - s.canopy));
+    s.albedo = mix(s.albedo, vec3f(0.150, 0.165, 0.072) * (0.8 + 0.4 * ragged), there.b * inside * 0.8 * (1.0 - s.canopy));
     s.albedo = mix(s.albedo, vec3f(0.30, 0.235, 0.155) * (0.75 + 0.5 * ragged), smoothstep(0.25, 0.75, there.g + (ragged - 0.5) * 0.35) * inside);
     shade = 1.0 - there.r * inside * (1.0 - s.canopy * 0.6);
   }
