@@ -327,6 +327,7 @@ async function main() {
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     sound.tell(game.heard(), !!(state & QUIET));
     if (state & GROUND) sound.bring("sound-ground");
+    if (state & HELICOPTER) sound.bring("sound-helo");
     const settings = game.unsaved();
     if (settings) remembered.write(settings);
     if (game.journey()) return journey.begin();

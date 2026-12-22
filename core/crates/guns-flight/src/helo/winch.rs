@@ -40,6 +40,10 @@ impl Winch {
     pub fn stowed(&self) -> bool {
         self.out <= HOME + 0.02
     }
+    /// How fast the reel turns, either way, 0..1: for its sound.
+    pub fn running(&self) -> f64 {
+        (self.reel / REEL).abs().min(1.0)
+    }
     /// How far the cable leans from straight down, radians.
     pub fn swing(&self, helo: &Helo) -> f64 {
         (helo.place(BOOM) - self.hook).angle_to(V3::UP)

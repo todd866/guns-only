@@ -513,13 +513,17 @@ impl App {
                 self.before = std::mem::replace(&mut self.now, next);
                 if let Some(life) = self.life.as_mut().filter(|_| !at_sea) {
                     life.step(&self.now.player, self.now.time);
+                    if self.helo.is_some() {
+                        self.sound.stirred(life.happenings(), self.now.player.pos);
+                    }
                 }
                 self.notice_events();
                 if let Some(run) = self.run.as_mut().filter(|_| self.touched) {
                     run.step(&mut self.flight, &self.now, self.land.as_ref());
                 }
-                if self.helo.is_none() {
-                    self.sound.tick(&self.now);
+                match &self.helo {
+                    Some(play) => self.sound.tick_helo(&self.now, &play.flight.helo),
+                    None => self.sound.tick(&self.now),
                 }
             }
             if self.run.as_mut().is_some_and(|r| r.take_jump()) {
@@ -655,7 +659,10 @@ impl App {
                 Moment::Medal(medal) if *medal > 0 => self.sound.play(Cue::Medal),
                 Moment::NewBest => self.sound.play(Cue::NewBest),
                 // Whoever sits inside is taken outside to see it.
-                Moment::Breath => self.cut |= self.settings.view == View::Cockpit,
+                Moment::Breath => {
+                    self.sound.play(Cue::Breath);
+                    self.cut |= self.settings.view == View::Cockpit;
+                }
                 _ => {}
             }
         }
@@ -854,10 +861,11 @@ impl App {
 
     fn listen(&mut self, playing: bool) {
         let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
-        // The helicopter has no sound of its own yet, and must not have the jet's.
-        let playing = playing && self.helo.is_none();
-        self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings);
-        self.sound.shake(0.7 * self.run.as_ref().map_or(0.0, |r| r.rumble()));
+        match &self.helo {
+            Some(play) => self.sound.listen_helo(self.seen_at, &self.shown, &play.flight, ear, playing, &self.settings),
+            None => self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings),
+        }
+        self.sound.shake(self.run.as_ref().map_or(0.0, |r| r.rumble()));
     }
 
     /// Hide the picture, for [`App::land_arrives`]. True once nothing can be seen.

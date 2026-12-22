@@ -121,7 +121,7 @@ impl Hover {
     /// It goes the way it is leaned, faster and faster, and stops when it is leaned back.
     fn blow(&mut self, push: &Push, nose: V3, right: V3, off: V3) {
         if !self.begun || self.outcome.is_some() {
-            self.drift = self.drift * (1.0 - lag(DT, 1.5));
+            self.drift *= 1.0 - lag(DT, 1.5);
             return;
         }
         // The first half minute it is as slippery as the real one; then a little of the usual help comes in.

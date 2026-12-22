@@ -298,7 +298,7 @@ fn winter(args: &[String]) {
         let att = Quat::from_heading_pitch_bank(deg(90.0), deg(3.0), deg(-2.0));
         let mut player = heron(at + V3::UP * (up + 1.9), att, Livery::Army, Rotors { snow, ..turning(0.4) });
         player.agl = up;
-        let frame = Frame { player: player.clone(), ..Default::default() };
+        let frame = Frame { player, ..Default::default() };
         let mut chase = HeloChase::default();
         (0..400).for_each(|_| chase.follow(&player, 1.0 / 60.0));
         let outside = (chase.camera(&player, Default::default(), &|p| ground.height(p.x, p.z)), Seat::Outside);

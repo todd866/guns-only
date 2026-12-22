@@ -84,7 +84,7 @@ fn open_sounds(folder: &str) -> Arc<Bank> {
     let bank = Arc::<Bank>::default();
     let (filling, folder) = (bank.clone(), std::path::Path::new(folder).join("sound"));
     std::thread::spawn(move || {
-        for pack in ["flight.gsn", "ground.gsn"] {
+        for pack in ["flight.gsn", "helo.gsn", "ground.gsn"] {
             let opened = std::fs::read(folder.join(pack)).map_err(|e| e.to_string()).and_then(|bytes| filling.open(&bytes));
             match opened {
                 Ok(()) => log::info!("sound: {pack} is open"),

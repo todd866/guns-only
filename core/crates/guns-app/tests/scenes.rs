@@ -128,7 +128,7 @@ fn two_minutes_over_a_square() {
             let before = *seen.back().unwrap();
             seen.push_back([off[0], off[1], (off[0] - before[0]) * 60.0, (off[1] - before[1]) * 60.0]);
             let at = seen.pop_front().unwrap();
-            far = far.max(off[0].hypot(off[1]));
+            far = far.max((off[0] * off[0] + off[1] * off[1]).sqrt());
             let want = |p: f64, v: f64| (-(p * 0.45 + v * if late > 20 { 0.35 } else { 1.1 }) * gain).clamp(-1.0, 1.0) as f32;
             play.read(&push(Device::Pad, [want(at[1], at[3]), want(at[0], at[2])]), 1.0 / 60.0);
             (0..2).for_each(|_| play.step(land));

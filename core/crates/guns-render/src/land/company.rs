@@ -201,7 +201,8 @@ fn tent(m: &mut Making<'_>) {
 
 pub fn add(kit: &mut Kit) {
     let waving = |m: &mut Making<'_>| standing(m, [0.0, 0.0], ORANGE, CREAM, true);
-    let all: [(&str, &dyn Fn(&mut Making<'_>)); 8] = [
+    type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
+    let all: [Maker<'_>; 8] = [
         ("sheep", &sheep),
         ("spotter", &spotter),
         ("red marker", &marker),

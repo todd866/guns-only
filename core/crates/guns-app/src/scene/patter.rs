@@ -42,7 +42,7 @@ impl Gap {
         }
     }
     pub fn away(&self) -> f64 {
-        guns_core::math::sq(self.ahead).max(0.0).sqrt().hypot(self.right)
+        guns_core::v3(self.ahead, 0.0, self.right).length()
     }
 }
 

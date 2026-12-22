@@ -120,13 +120,12 @@ impl Voice {
             }
         }
         // They wait for her to finish a count, but not for ever.
-        if self.other.is_none() && !self.counting && self.next.is_empty() && self.left < 0.4 {
-            if let Some(said) = self.others.pop_front() {
-                self.log.push(format!("{}: {}", said.who, said.text));
-                self.quiet = 0.0;
-                let long = takes(&said.text);
-                self.other = Some((said, 0.0, long));
-            }
+        let clear = self.other.is_none() && !self.counting && self.next.is_empty() && self.left < 0.4;
+        if let Some(said) = clear.then(|| self.others.pop_front()).flatten() {
+            self.log.push(format!("{}: {}", said.who, said.text));
+            self.quiet = 0.0;
+            let long = takes(&said.text);
+            self.other = Some((said, 0.0, long));
         }
     }
 }

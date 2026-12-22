@@ -2,8 +2,10 @@
 //! keeps its own outside this repository: name its folder in `GUNS_STORY` when building, and every `flown-*.txt` in it is
 //! read after ours. A moment that is there replaces ours whole.
 //!
-//!     [moment] WHO
-//!     conditions | words
+//! ```text
+//! [moment] WHO
+//! conditions | words
+//! ```
 //!
 //! Every line of a moment whose conditions hold is said, one after another. A `*` after the name marks the operator, whose
 //! words share a line with her numbers. `{n}` is a number.

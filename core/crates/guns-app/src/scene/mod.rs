@@ -13,7 +13,7 @@ pub mod words;
 use crate::helo::{HeloFlight, Sortie};
 use crate::land::Land;
 use crate::when::Conditions;
-use guns_core::V3;
+use guns_core::{V3, v3};
 use guns_render::guns_world::Map;
 use guns_render::land::Visitor;
 use hover::Hover;
@@ -31,7 +31,7 @@ pub struct Push {
 
 impl Push {
     pub fn length(&self) -> f64 {
-        self.right.hypot(self.ahead)
+        v3(self.right, 0.0, self.ahead).length()
     }
 }
 
