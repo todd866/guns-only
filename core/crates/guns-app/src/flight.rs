@@ -286,7 +286,7 @@ impl Flight {
             }
             self.approach = self.circuit.frame(&self.jet, &runway);
         }
-        if let Intent::Thumb(_) = intent {
+        if matches!(intent, Intent::Thumb(_)) || matches!(intent, Intent::Hands(c) if c.wheels_free) {
             self.work_the_gear();
         }
         let mut stick = self.wish(intent);

@@ -6,6 +6,7 @@ const A = 0;
 const KEYS = {
   ArrowUp: 0, ArrowDown: 1, ArrowLeft: 2, ArrowRight: 3, KeyA: 4, KeyD: 5, KeyW: 6, KeyS: 7, Space: 8,
   KeyG: 9, KeyH: 10, KeyR: 11, KeyT: 12, KeyC: 13, KeyP: 14, KeyI: 15, KeyJ: 16, KeyK: 17, KeyL: 18,
+  KeyQ: 4, KeyE: 5, KeyX: 21,
   Enter: 19, NumpadEnter: 19, Escape: 20,
 };
 // The browser's standard controller, button by button. The triggers, 6 and 7, are axes to the game.
