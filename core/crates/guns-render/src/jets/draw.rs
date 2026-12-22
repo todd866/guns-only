@@ -18,10 +18,10 @@ impl Jets {
                 shape.bind(&mut pass);
                 pass.draw_indexed(shape.model.solid.clone(), 0, draw.row..draw.row + 1);
             }
-            if let (Some((row, _)), Some(cockpit)) = (&self.inside, &self.cockpit) {
+            if let (Some(inside), Some(cockpit)) = (&self.inside, &self.cockpit) {
                 self.sun_map.aim(&mut pass, 0);
                 cockpit.shape.bind(&mut pass);
-                pass.draw_indexed(cockpit.shape.model.solid.clone(), 0, *row..*row + 1);
+                pass.draw_indexed(cockpit.shape.model.solid.clone(), 0, inside.cockpit..inside.cockpit + 1);
             }
         }
         if !self.low.is_empty() {
@@ -54,8 +54,10 @@ impl Jets {
     /// Everything that hides what is behind it.
     pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.draw_cockpit(pass, &self.pipelines.solid, |s| s.model.solid.clone());
-        if let Some((_, canopy)) = &self.inside {
-            self.draw_shapes(pass, &self.pipelines.solid, core::slice::from_ref(canopy), |s| s.model.canopy.clone());
+        if let Some(inside) = &self.inside {
+            for frame in [&inside.canopy, &inside.seal] {
+                self.draw_shapes(pass, &self.pipelines.solid, core::slice::from_ref(frame), |s| s.model.canopy.clone());
+            }
         }
         self.draw_shapes(pass, &self.pipelines.solid, &self.near, |s| s.model.solid.clone());
     }
@@ -71,24 +73,24 @@ impl Jets {
             pass.set_bind_group(1, &self.lamp_group, &[]);
             pass.draw(0..4, 0..self.lamps.len());
         }
-        if let Some((_, canopy)) = &self.inside {
-            self.draw_shapes(pass, &self.pipelines.canopy, core::slice::from_ref(canopy), |s| s.model.glass.clone());
+        if let Some(inside) = &self.inside {
+            self.draw_shapes(pass, &self.pipelines.canopy, core::slice::from_ref(&inside.canopy), |s| s.model.glass.clone());
         }
         self.draw_cockpit(pass, &self.pipelines.tint, |s| s.model.glass.clone());
         self.draw_cockpit(pass, &self.pipelines.glint, |s| s.model.glass.clone());
     }
 
     fn draw_cockpit(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, range: impl Fn(&Shape) -> Range<u32>) {
-        if let (Some((row, _)), Some(cockpit)) = (&self.inside, &self.cockpit) {
+        if let (Some(inside), Some(cockpit)) = (&self.inside, &self.cockpit) {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &self.scene_group, &[]);
             pass.set_bind_group(2, &cockpit.skin, &[]);
             cockpit.shape.bind(pass);
-            pass.draw_indexed(range(&cockpit.shape), 0, *row..*row + 1);
+            pass.draw_indexed(range(&cockpit.shape), 0, inside.cockpit..inside.cockpit + 1);
         }
     }
 
-    fn shape(&self, draw: &Draw) -> &Shape {
+    pub(super) fn shape(&self, draw: &Draw) -> &Shape {
         &self.hangar.aircraft[draw.aircraft].levels[draw.level]
     }
 

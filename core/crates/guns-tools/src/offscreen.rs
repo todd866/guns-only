@@ -15,9 +15,7 @@ pub struct Stage {
     renderer: Renderer,
     overlay: OverlayPass,
     target: guns_render::Target,
-    buffer: wgpu::Buffer,
     size: (u32, u32),
-    row: u32,
 }
 
 impl Stage {
@@ -28,16 +26,8 @@ impl Stage {
             std::process::exit(1);
         });
         let target = gpu.target("picture", size, FORMAT, 1);
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let row = (size.0 * 4).div_ceil(align) * align;
-        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("picture"),
-            size: row as u64 * size.1 as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
         let overlay = OverlayPass::new(&gpu, FORMAT);
-        Stage { renderer: Renderer::new(gpu, FORMAT, size), overlay, target, buffer, size, row }
+        Stage { renderer: Renderer::new(gpu, FORMAT, size), overlay, target, size }
     }
 
     pub fn device_name(&self) -> String {
@@ -91,6 +81,17 @@ impl Stage {
         &mut self.renderer.land
     }
 
+    /// Milliseconds the processor takes to choose what of the land to draw.
+    pub fn choose_land(&mut self, scene: &Scene<'_>) -> f64 {
+        let r = &mut self.renderer;
+        let mut encoder = r.gpu.device.create_command_encoder(&Default::default());
+        let start = std::time::Instant::now();
+        r.land.prepare(&r.gpu, &mut encoder, &scene.camera, &scene.light, self.size);
+        let took = start.elapsed().as_secs_f64() * 1e3;
+        r.gpu.queue.submit([encoder.finish()]);
+        took
+    }
+
     /// Draw without looking at the result, for timing and for frames that only lead up to a picture.
     pub fn draw(&mut self, scene: &Scene<'_>) {
         self.renderer.draw(scene, &self.target.view);
@@ -105,27 +106,38 @@ impl Stage {
     pub fn picture_under(&mut self, scene: &Scene<'_>, overlay: &Overlay) -> Picture {
         self.renderer.draw(scene, &self.target.view);
         self.overlay.draw(&self.renderer.gpu, overlay, self.size, &self.target.view);
-        let gpu = &self.renderer.gpu;
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            self.target.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &self.buffer,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.row), rows_per_image: None },
-            },
-            self.target.texture.size(),
-        );
-        gpu.queue.submit([encoder.finish()]);
-        let slice = self.buffer.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.expect("the picture should be readable"));
-        gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
-        let mapped = slice.get_mapped_range().expect("mapped");
-        let line = self.size.0 as usize * 4;
-        let rgba = mapped.chunks(self.row as usize).flat_map(|r| &r[..line]).copied().collect();
-        drop(mapped);
-        self.buffer.unmap();
-        Picture { size: self.size, rgba }
+        Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
     }
+
+    /// How far each pixel's subject has to go to get back to where it was one picture ago, in pixels
+    /// right and down. The stage must have been opened for a scaler.
+    pub fn motion(&mut self, scene: &Scene<'_>) -> Vec<[f32; 2]> {
+        let texture = self.renderer.draw_scene(scene).expect("a stage with a scaler").motion.clone();
+        let halves: Vec<[half::f16; 2]> = bytemuck::pod_collect_to_vec(&read_back(&self.renderer.gpu, &texture));
+        halves.iter().map(|m| m.map(half::f16::to_f32)).collect()
+    }
+}
+
+/// The contents of a texture of four bytes to a texel, tightly packed, top row first.
+fn read_back(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
+    let size = texture.size();
+    let line = size.width * 4;
+    let row = line.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("picture"),
+        size: row as u64 * size.height as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
+    encoder.copy_texture_to_buffer(texture.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, size);
+    gpu.queue.submit([encoder.finish()]);
+    let slice = buffer.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |r| r.expect("the picture should be readable"));
+    gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
+    let mapped = slice.get_mapped_range().expect("mapped");
+    mapped.chunks(row as usize).flat_map(|r| &r[..line as usize]).copied().collect()
 }
 
 pub fn save_png(path: &str, size: (u32, u32), rgba: &[u8]) {

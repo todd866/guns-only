@@ -6,6 +6,7 @@
 //! parts is then still a single draw.
 
 mod glb;
+pub mod packed;
 mod tangents;
 pub mod textures;
 

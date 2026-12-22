@@ -1,4 +1,4 @@
-//! `guns jets SCENE OUT.png [WIDTHxHEIGHT] [--detail 0|1] [--models DIR]`: named pictures of
+//! `guns jets SCENE OUT.png [WIDTHxHEIGHT] [--detail 0|1] [--models DIR] [--baked DIR]`: named pictures of
 //! aircraft, so that anyone can draw the same one again.
 
 mod far;
@@ -32,23 +32,25 @@ impl Shot {
 pub fn run(args: &[String]) {
     let mut words = Vec::new();
     let mut detail = 0;
-    let mut models = home().join(".local/state/guns-only/assets/models");
+    let mut models = models();
+    let mut baked: Option<PathBuf> = None;
     let mut rest = args.iter();
     while let Some(a) = rest.next() {
         match a.as_str() {
             "--detail" => detail = rest.next().and_then(|n| n.parse().ok()).expect("--detail 0 or 1"),
             "--models" => models = rest.next().expect("--models DIR").into(),
+            "--baked" => baked = Some(rest.next().expect("--baked DIR").into()),
             _ => words.push(a.as_str()),
         }
     }
     let [scene, out, size @ ..] = words.as_slice() else {
-        eprintln!("usage: guns jets SCENE OUT.png [WIDTHxHEIGHT] [--detail 0|1] [--models DIR]\nscenes: {}", SCENES.join(", "));
+        eprintln!("usage: guns jets SCENE OUT.png [WIDTHxHEIGHT] [--detail 0|1] [--models DIR] [--baked DIR]\nscenes: {}", SCENES.join(", "));
         std::process::exit(2);
     };
     let size = size.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let quality = if detail == 0 { Quality::TV } else { Quality::MAC };
     let mut stage = Stage::open(size, Quality { scale: 1.0, ..quality });
-    load(&mut stage, &models);
+    load(&mut stage, &models, baked.as_deref());
     let started = std::time::Instant::now();
     match *scene {
         "chase" => chase().draw(&mut stage).save(out),
@@ -90,13 +92,16 @@ pub fn run(args: &[String]) {
     println!("{out} on {} in {:.1} s", stage.device_name(), started.elapsed().as_secs_f64());
 }
 
-fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+pub fn models() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/state/guns-only/assets/models")
 }
 
-/// Load whichever models are there, and say which are not.
-fn load(stage: &mut Stage, dir: &Path) {
-    let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| eprintln!("no {name}: {e}")).ok();
+/// Load whichever models are there, and say which are not. `baked` has their textures packed.
+pub fn load(stage: &mut Stage, dir: &Path, baked: Option<&Path>) {
+    let read = |name: &str| {
+        let packed = baked.map(|b| b.join(name.replace(".png", ".astc"))).filter(|p| p.extension().is_some_and(|e| e == "astc"));
+        std::fs::read(packed.unwrap_or(dir.join(name))).map_err(|e| eprintln!("no {name}: {e}")).ok()
+    };
     let family = |stem: &str| Some([read(&format!("{stem}_lod0.glb"))?, read(&format!("{stem}_lod1.glb"))?, read(&format!("{stem}_lod2.glb"))?]);
     let mut put = |kinds: &[(JetKind, &[Vec<u8>; 3])], detail: &str, colors: &[(Livery, String)]| {
         let Some(detail) = read(detail) else { return };

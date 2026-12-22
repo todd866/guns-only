@@ -2,7 +2,55 @@
 //! sweep across the map answers for every height at once: anything lower than the answer is in shade.
 
 use guns_core::V3;
+use half::f16;
+
+use super::{Gpu, bake::OUTLOOK, picture, write};
 use guns_world::{FAR_HALF, FAR_NODES, FAR_SPACING, HEIGHT_STEP, NEAR_NODES, NEAR_SPACING};
+
+/// Maps that every shader of the world reads, in the air or on the ground. Empty until the land is
+/// loaded, which leaves everything in the sun.
+pub struct Hills {
+    near: wgpu::Texture,
+    far: wgpu::Texture,
+    pub near_view: wgpu::TextureView,
+    pub far_view: wgpu::TextureView,
+}
+
+impl Hills {
+    pub fn new(gpu: &Gpu) -> Hills {
+        let map = |label, side| picture(gpu, label, wgpu::TextureFormat::Rgba16Float, side, 1);
+        let (near, far) = (map("near shade", NEAR), map("far shade", FAR_NODES));
+        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        Hills { near_view: view(&near), far_view: view(&far), near, far }
+    }
+
+    /// Work the shade out for a new sun. `seen` is the share of sky in view and the valley floor,
+    /// every 120 m, and `far_water` the share of water at each far node.
+    pub fn cast(&self, gpu: &Gpu, heights: [&[u16]; 2], sun: V3, seen: &[[f32; 2]], far_water: &[f32]) {
+        let side = NEAR;
+        let every_other: Vec<u16> = (0..side * side).map(|k| heights[0][(k / side * NEAR_NODES + k % side) * 2]).collect();
+        let (near, far) = sweep(&every_other, heights[1], sun);
+        let four = |a: f32, b: f32, c: f32, d: f32| [a, b, c, d].map(f16::from_f32);
+        let between = |k: usize| {
+            let along = |v: usize| (v / 2, (v / 2 + 1).min(OUTLOOK - 1), (v % 2) as f32 * 0.5);
+            let ((i, i1, u), (j, j1, v)) = (along(k % side), along(k / side));
+            let at = |i: usize, j: usize| seen[j * OUTLOOK + i];
+            let mix = |c: usize| (at(i, j)[c] * (1.0 - u) + at(i1, j)[c] * u) * (1.0 - v) + (at(i, j1)[c] * (1.0 - u) + at(i1, j1)[c] * u) * v;
+            [mix(0), mix(1)]
+        };
+        let mut rows = vec![[f16::ZERO; 4]; side * side];
+        guns_world::work::rows(&mut rows, side, |j, row| {
+            for (i, o) in row.iter_mut().enumerate() {
+                let k = j * side + i;
+                let [open, floor] = between(k);
+                *o = four(near[k][0], near[k][1], open, floor);
+            }
+        });
+        write(gpu, &self.near, 0, side, &rows);
+        let rows: Vec<_> = far.iter().zip(far_water).map(|(s, water)| four(s[0], s[1], *water, 0.0)).collect();
+        write(gpu, &self.far, 0, FAR_NODES, &rows);
+    }
+}
 
 /// Height below which the sun is hidden, metres, and how far off the hill that hides it is, kilometres.
 type Shade = [f32; 2];
@@ -10,10 +58,10 @@ type Shade = [f32; 2];
 /// Lower than any land, but within reach of the 16-bit numbers this ends up in.
 const OPEN: f32 = -9000.0;
 
-pub const NEAR: usize = NEAR_NODES / 2;
+const NEAR: usize = NEAR_NODES / 2;
 
 /// For the near square every 60 m, and the far one every 480 m.
-pub fn sweep(near: &[u16], far: &[u16], sun: V3) -> (Vec<Shade>, Vec<Shade>) {
+fn sweep(near: &[u16], far: &[u16], sun: V3) -> (Vec<Shade>, Vec<Shade>) {
     let far = one(far, FAR_NODES, FAR_SPACING as f32, sun, |_, _| [OPEN, 0.0]);
     let near = one(near, NEAR, 2.0 * NEAR_SPACING as f32, sun, |east, north| {
         let cell = |v: f32| (((v as f64 + FAR_HALF) / FAR_SPACING).max(0.0) as usize).min(FAR_NODES - 1);

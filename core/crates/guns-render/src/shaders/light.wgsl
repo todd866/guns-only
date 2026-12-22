@@ -30,13 +30,19 @@ fn cloud_shadow(p: vec3f) -> f32 {
   return mix(1.0, mix(0.07, 1.0, exp(-shade_depth(kept))), smoothstep(0.0, 0.05, frame.sun.y));
 }
 
-// Sunlight arriving at a point, after air, clouds and high ground have taken their share.
-fn sun_light(p: vec3f) -> vec3f {
+// Sunlight arriving at a point if there were no hills. For passes that look the hills up themselves.
+fn open_sun_light(p: vec3f) -> vec3f {
   let h = clamp((frame.eye.w + p.y) * 0.001, 0.0, AIR_TOP);
   // Far round the curve of the world the sun stands a little higher or lower.
   let mu = frame.sun.y + dot(p.xz, frame.sun.xz) / (PLANET * 1000.0);
   return air.sun.rgb * sun_through_air(transmittance, smooth_clamp, h, mu) * cloud_shadow(p);
 }
+
+// Share of the sun that the hills let past to p.
+fn hill_shadow(p: vec3f) -> f32 { return past_hills(outlook(place_of(p)), frame.eye.w + p.y + fallen(p.xz)); }
+
+// Sunlight arriving at a point, after air, clouds and high ground have taken their share.
+fn sun_light(p: vec3f) -> vec3f { return open_sun_light(p) * hill_shadow(p); }
 
 // Light from the whole sky and the ground falling on a surface that faces n.
 fn sky_light(n: vec3f) -> vec3f {

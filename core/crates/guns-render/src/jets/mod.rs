@@ -11,6 +11,7 @@ mod flame;
 mod ground;
 mod hangar;
 mod lamp;
+mod motion;
 mod pipelines;
 mod plume;
 mod pose;
@@ -36,6 +37,7 @@ use flame::FlameUniforms;
 use guns_core::{JetFrame, JetId, JetKind, V3, v3};
 use hangar::{Aircraft, Hangar};
 use lamp::LampUniforms;
+use motion::{Motion, Mover};
 use pipelines::Pipelines;
 use pose::Show;
 use rank::Ranks;
@@ -66,6 +68,8 @@ struct JetUniforms {
 
 const MOST_JETS: usize = 24;
 const MOST_PARTS: usize = 1024;
+/// How far below the canopy frame its seal reaches, metres.
+const SEAL: f64 = 0.06;
 
 /// One jet as it will be drawn.
 #[derive(Clone, Debug)]
@@ -78,6 +82,16 @@ struct Draw {
     flames: Range<u32>,
     /// Which of them the eye is inside.
     engulfed: [bool; 2],
+}
+
+/// What surrounds the pilot when the camera is in his seat.
+struct Inside {
+    /// The cockpit's place in the table of [`JetUniforms`].
+    cockpit: u32,
+    canopy: Draw,
+    /// The canopy's frame again, a little lower. The frame and the cockpit's sill are different
+    /// models and leave a slot between them; this fills it, as the rubber seal does.
+    seal: Draw,
 }
 
 pub struct Jets {
@@ -105,9 +119,10 @@ pub struct Jets {
     casters: Vec<(usize, Draw)>,
     /// Jets that throw a shadow on the ground.
     low: Vec<Draw>,
-    /// The cockpit's place in the table of [`JetUniforms`], and the canopy over it.
-    inside: Option<(u32, Draw)>,
+    inside: Option<Inside>,
     ranks: Ranks,
+    /// Kept only for a scaler that follows things from picture to picture.
+    motion: Option<Motion>,
 }
 
 /// What stays the same for every jet in one picture.
@@ -147,6 +162,7 @@ impl Jets {
         let lamps = Table::new(gpu, "lamps", 3 * MOST_JETS);
         let lamp_group = group(gpu, "lamps", &pipelines.flame_layout, &[lamps.buffer.as_entire_binding()]);
         let ground = GroundShadows::new(gpu, &smooth("ground shadow", 1, None));
+        let motion = gpu.quality.upscaler.then(|| Motion::new(gpu, frame, &parts.buffer));
         let flame_group = group(gpu, "flames", &pipelines.flame_layout, &[flames.buffer.as_entire_binding()]);
         Jets {
             pipelines,
@@ -171,6 +187,7 @@ impl Jets {
             low: Vec::new(),
             inside: None,
             ranks: Ranks::default(),
+            motion,
         }
     }
 
@@ -194,8 +211,9 @@ impl Jets {
         self.hangar.find(kind).and_then(|a| self.hangar.aircraft[a].levels[0].model.locator("loc_eye"))
     }
 
-    /// Decide how to draw every jet, and send the numbers to the graphics card.
-    pub fn prepare(&mut self, gpu: &Gpu, scene: &Scene<'_>, size: (u32, u32)) {
+    /// Decide how to draw every jet, and send the numbers to the graphics card. `clip` is the
+    /// projection of this picture.
+    pub fn prepare(&mut self, gpu: &Gpu, scene: &Scene<'_>, size: (u32, u32), clip: Mat4) {
         self.jets.clear();
         self.parts.clear();
         self.flames.clear();
@@ -207,8 +225,11 @@ impl Jets {
         self.ground.clear();
         self.low.clear();
         self.inside = None;
+        if let Some(m) = &mut self.motion {
+            m.movers.clear();
+        }
         let camera = &scene.camera;
-        let view = View { camera, clip: camera.view_proj(size.0 as f64 / size.1.max(1) as f64), size, sun: scene.light.sun, time: scene.time };
+        let view = View { camera, clip, size, sun: scene.light.sun, time: scene.time };
 
         let player = &scene.frame.player;
         let mut order: Vec<(&JetFrame, usize, Seen)> = core::iter::once(player)
@@ -218,8 +239,15 @@ impl Jets {
                 Some((jet, aircraft, look(&view, jet, &self.hangar.aircraft[aircraft])))
             })
             .collect();
-        // A shadow can fall in view from a jet that is not, so these go by where the shadow lands.
-        let landings: Vec<_> = order.iter().map(|(jet, _, _)| ground::landing(jet, view.sun, camera.eye)).collect();
+        // A shadow can fall in view from a jet that is not, so these go by where the shadow lands, with
+        // a little room for sloping ground to move it.
+        let landings: Vec<_> = order
+            .iter()
+            .map(|(jet, _, _)| {
+                let seen = seen::seen(camera, size, ground::landing(jet, view.sun)?, 25.0);
+                seen.visible.then_some(seen.away)
+            })
+            .collect();
         let shading: Vec<JetId> = rank::nearest(&landings, ground::JETS).into_iter().map(|i| order[i].0.id).collect();
         order.retain(|(jet, _, seen)| seen.visible || shading.contains(&jet.id));
         // The player's jet first, whatever its distance, then the nearest that can be seen. So if any
@@ -240,6 +268,11 @@ impl Jets {
             // Seen from its own cockpit a jet is all edges and no nose: the finest model would be wasted.
             let level = if own { 1 - gpu.quality.detail.min(1) as usize } else { seen::level(seen.width) };
             self.place(&view, jet, *aircraft, seen, level, &show, slot, shading.contains(&jet.id));
+        }
+        if let Some(m) = &mut self.motion {
+            let steady = camera.view_proj(size.0 as f64 / size.1.max(1) as f64);
+            let places = core::iter::once(player).chain(&scene.frame.others).map(|j| (j.id, j.att, j.pos)).collect();
+            m.send(gpu, steady, camera.eye, places);
         }
         self.jets.send(gpu);
         self.parts.send(gpu);
@@ -305,6 +338,12 @@ impl Jets {
         if SunMap::rect(slot)[2] > 0.0 {
             self.casters.push((slot, draw.clone()));
         }
+        if let Some(m) = &mut self.motion {
+            // Room for two pixels all round.
+            let swell = if tile.is_some() { 1.0 + 2.0 / (seen.per_metre * self.hangar.aircraft[aircraft].radius) } else { 1.0 };
+            let mover = Mover { draw: draw.clone(), jet: jet.id, in_jet: Affine::IDENTITY, drawn: world.projected(&view.clip), first_part, swell: swell as f32, is_cockpit: false };
+            m.movers.push(mover);
+        }
         match tile {
             Some(tile) => self.far.push((tile, draw)),
             None => self.near.push(draw),
@@ -327,7 +366,9 @@ impl Jets {
         let shell = |level: usize| craft.levels[level].rig.pose(&craft.levels[level].model, &jet.surfaces, &show);
         let mut add = |pose: Vec<Affine>| self.parts.add(pose.iter().map(Affine::rows));
         let (Some(cockpit_parts), Some(canopy_parts), Some(shade_parts)) = (add(cockpit.pose(jet)), add(shell(0)), add(shell(1))) else { return false };
-        let row = |place: &Affine, clip: Mat4, sun: &SunView, first_part: u32| JetUniforms {
+        // The glass comes within a hand of the pilot's head, so it is drawn like the cockpit.
+        let clip = cockpit::close_up(&view.clip);
+        let row = |place: &Affine, sun: &SunView, first_part: u32| JetUniforms {
             clip: place.projected(&clip),
             world: place.rows(),
             sun_view: sun.square.rows(),
@@ -343,14 +384,19 @@ impl Jets {
             channel: 0,
         };
         let rows = [
-            row(&seat, cockpit::close_up(&view.clip), &sun_view, cockpit_parts),
-            row(&body, view.clip, &around, canopy_parts),
-            row(&body, view.clip, &around, shade_parts),
+            row(&seat, &sun_view, cockpit_parts),
+            row(&body, &around, canopy_parts),
+            row(&Affine { origin: body.point(-V3::UP * SEAL), ..body }, &around, canopy_parts),
+            row(&body, &around, shade_parts),
         ];
         let Some(first) = self.jets.add(rows.into_iter()) else { return false };
         let canopy = Draw { aircraft, level: 0, livery: jet.livery, row: first + 1, flames: 0..0, engulfed: [false; 2] };
-        self.casters.push((0, Draw { level: 1, row: first + 2, ..canopy.clone() }));
-        self.inside = Some((first, canopy));
+        self.casters.push((0, Draw { level: 1, row: first + 3, ..canopy.clone() }));
+        if let Some(m) = &mut self.motion {
+            let mover = |in_jet: Affine, clip: &Mat4, first_part, is_cockpit| Mover { draw: canopy.clone(), jet: jet.id, in_jet, drawn: body.of(&in_jet).projected(clip), first_part, swell: 1.0, is_cockpit };
+            m.movers.push(mover(Affine { origin: eye, ..Affine::IDENTITY }, &cockpit::close_up(&view.clip), cockpit_parts, true));
+        }
+        self.inside = Some(Inside { cockpit: first, seal: Draw { row: first + 2, ..canopy.clone() }, canopy });
         true
     }
 
@@ -415,12 +461,12 @@ fn glass(kind: JetKind) -> [f32; 4] {
     }
 }
 
-/// A thin shiny layer over the paint: how much it mirrors straight on, in colour, and how rough it
-/// is. The F-22's radar coating is full of metal flakes and shines like brushed bronze when the sun
-/// is low. The Flankers wear ordinary semi-matt paint.
+/// What the paint is made of: how much its shiny outer layer mirrors straight on, how rough that
+/// layer is, and the share of metal flakes underneath. The F-22's radar coating is full of flakes and
+/// shines like brushed bronze when the sun is low. The Flankers wear ordinary semi-matt paint.
 fn coat(kind: JetKind) -> [f32; 4] {
     match kind {
-        JetKind::F22 => [0.20, 0.175, 0.145, 0.32],
-        JetKind::Su27 | JetKind::Su35 => [0.04, 0.04, 0.04, 0.36],
+        JetKind::F22 => [0.06, 0.28, 0.55, 0.0],
+        JetKind::Su27 | JetKind::Su35 => [0.04, 0.36, 0.0, 0.0],
     }
 }

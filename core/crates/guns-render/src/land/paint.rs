@@ -166,19 +166,21 @@ fn into<'a>(encoder: &'a mut wgpu::CommandEncoder, view: &wgpu::TextureView) -> 
     })
 }
 
+/// Where the shadow of something `tall` metres high ends. Land that rises away from the sun catches it
+/// sooner.
+pub fn shadow_end(ground: &Ground, sun: V3, p: [f64; 2], tall: f64) -> [f64; 2] {
+    let flat = sun.flat().length().max(1e-6);
+    let away = [-sun.x / flat, -sun.z / flat];
+    let n = ground.normal(p[0], p[1]);
+    let rise = -(n.x * away[0] + n.z * away[1]) / n.y;
+    let long = tall / (sun.y.max(0.02) / flat + rise).max(1.0 / LONGEST);
+    [p[0] + away[0] * long, p[1] + away[1] * long]
+}
+
 fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
     let on_map = |p: [f64; 2]| [((p[0] - middle.x) / HALF) as f32, ((p[1] - middle.z) / HALF) as f32];
     let near = |p: [f64; 2], margin: f64| (p[0] - middle.x).abs().max((p[1] - middle.z).abs()) < HALF + margin;
     let scaled = |v: f64| (v / HALF) as f32;
-    let flat = ink.sun.flat().length().max(1e-6);
-    let away_from_sun = [-ink.sun.x / flat, -ink.sun.z / flat];
-    // Land that rises away from the sun catches a shadow sooner.
-    let shade = |p: [f64; 2], tall: f64| {
-        let n = ink.ground.normal(p[0], p[1]);
-        let rise = -(n.x * away_from_sun[0] + n.z * away_from_sun[1]) / n.y;
-        let long = tall / (ink.sun.y.max(0.02) / flat + rise).max(1.0 / LONGEST);
-        [p[0] + away_from_sun[0] * long, p[1] + away_from_sun[1] * long]
-    };
     let ends = |from: [f64; 2], to: [f64; 2]| {
         let (a, b) = (on_map(from), on_map(to));
         [a[0], a[1], b[0], b[1]]
@@ -196,15 +198,13 @@ fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
         let (sin, cos) = s.heading.sin_cos();
         let half = |k: usize| scaled((item.high[k] - item.low[k]) as f64 * 0.44);
         let p = [s.at.x, s.at.z];
-        out.push(Stroke { ends: ends(p, shade(p, item.height() as f64 * 0.8)), size: [half(0), half(2), sin as f32, cos as f32], kind: HOUSE });
+        out.push(Stroke { ends: ends(p, shadow_end(ink.ground, ink.sun, p, item.height() as f64 * 0.8)), size: [half(0), half(2), sin as f32, cos as f32], kind: HOUSE });
     }
-    for (corner, plants) in ink.plants.squares().filter(|(c, _)| near([c[0] + SQUARE * 0.5, c[1] + SQUARE * 0.5], SQUARE)) {
-        for plant in plants.iter().filter(|p| p.stands > 0.8) {
-            let p = [corner[0] + plant.at[0] as f64, corner[1] + plant.at[2] as f64];
-            let item = &ink.kit.items[plant.item as usize];
-            let kind = if item.name.starts_with("spruce") { POINTED_TREE } else { ROUND_TREE };
-            let half_width = scaled((item.spread() * plant.scale) as f64);
-            out.push(Stroke { ends: ends(p, shade(p, plant.stands as f64)), size: [half_width, 0.8, 0.0, 0.0], kind });
+    for square in ink.plants.squares().filter(|q| near([q.corner.x + SQUARE * 0.5, q.corner.z + SQUARE * 0.5], SQUARE)) {
+        for s in &square.shades {
+            let at = |v: [f32; 2]| [square.corner.x + v[0] as f64, square.corner.z + v[1] as f64];
+            let kind = if s.pointed { POINTED_TREE } else { ROUND_TREE };
+            out.push(Stroke { ends: ends(at(s.from), at(s.to)), size: [scaled(s.half_width as f64), 0.8, 0.0, 0.0], kind });
         }
     }
     out

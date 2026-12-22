@@ -63,7 +63,7 @@ fn ground_height(place: vec2f) -> f32 {
   let color = field_color(lie.b, lie.a) * mix(vec3f(0.80, 0.92, 0.72), vec3f(1.12, 1.05, 0.92), chance(h >> 7u)) * mix(0.45, 0.80, tip);
   let climb = undone(lie.xy);
   let n = normalize(vec3f(-climb.x, 1.0, -climb.y) + vec3f(out.x, 0.0, out.y) * 0.35);
-  let sun = sun_light(p) * past_hills(outlook(place), ground);
+  let sun = open_sun_light(p) * past_hills(outlook(place), ground);
   let open = mix(0.6, 1.0, tip);
   return V(frame.view_proj * vec4f(p, 1.0), p, shown(color, n, normalize(p), sun, 0.55, open), color * sky_light(n) * open);
 }

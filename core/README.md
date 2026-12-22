@@ -8,6 +8,9 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-core` | Deterministic maths, input types, and `Frame`: the one thing the presentation reads |
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
+| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws |
+| `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
+| `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
 | `guns-tools` | Pictures, film and playtests with no display |
 
 ## Conventions
@@ -71,6 +74,8 @@ clouds, which takes most of a second: do it behind a loading screen.
 `guns sky` alone lists the named views. `guns sky all DIR` draws them all, `guns sky strip DIR` flies
 through a cloud, and `guns sky cost DIR 3840x2160 0` times whole frames on a real graphics card.
 
+`guns fly DIR` flies the demo that the apps have with `--demo`, and keeps a picture of each part.
+
 Named pictures of aircraft, from the models in `~/.local/state/guns-only/assets/models` or `--models DIR`:
 
     ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --detail 0
@@ -79,9 +84,16 @@ The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `flame`, `c
 `cockpit-back` and `cockpit-turn`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
 wrong before. `steady` measures whether a far jet flickers or changes suddenly.
 
+Textures take a quarter of the memory once packed. Run this again whenever a model's PNG files change:
+
+    cargo build --profile quick -p guns-tools --features bake
+    target/quick/guns bake MODELS OUT
+    ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --baked OUT
+
 ## Aircraft in the renderer
 
-- Load with `renderer.jets.load` and `load_cockpit`. Until then the world is drawn without them.
+- Load with `renderer.jets.load` and `load_cockpit`. Until then the world is drawn without them. Give
+  them packed textures wherever the device has `TEXTURE_COMPRESSION_ASTC`, and the PNG files elsewhere.
 - In the cockpit seat, put the camera at `head::motion(jet).eye(jet, renderer.jets.eye(kind))`.
 - Displays: draw into one texture laid out as `models::SCREENS` and hand it to
   `jets.show_on_displays` once.

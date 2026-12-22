@@ -4,6 +4,7 @@
 //! squares of land and which plants are in view, and draws them nearest first.
 
 mod bake;
+mod crowd;
 mod fields;
 mod hill_shadow;
 mod kit;
@@ -15,19 +16,20 @@ mod plants;
 use std::sync::Arc;
 
 use guns_core::V3;
-use guns_world::{Ground, NEAR_NODES, Pack, PackError, runway};
-use half::f16;
+use guns_world::{Ground, Pack, PackError, runway};
 
 use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
 use crate::jets::ground_shadow_wgsl;
 use crate::{Camera, FRAME_WGSL, Gpu, LIGHT_WGSL, Light};
-use bake::{Baked, Copies, OUTLOOK};
-use kit::{Corner, Kit, VERSIONS};
+use bake::{Baked, Copies};
+use crowd::{Crowd, ORIGINS, Placed, ROOM};
+use kit::{Corner, Kit};
 use paint::{Ink, Paint};
 use patches::{Patch, Squares, Tier, View};
 use places::Places;
-use plants::{Plants, Soil, swell};
+use plants::{Plants, Soil};
 
+pub use hill_shadow::Hills;
 pub use places::VILLAGE;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,15 +87,7 @@ struct LandUniforms {
     runway: [f32; 4],
     grass: [f32; 4],
     grass_cell: [f32; 4],
-}
-
-/// One tree or building.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Placed {
-    at: [f32; 4],
-    turn: [i16; 2],
-    tint: [u8; 4],
+    trees: [f32; 4],
 }
 
 #[repr(C)]
@@ -116,7 +110,7 @@ struct Budget {
     grass: (u32, f32),
 }
 
-const TV: Budget = Budget { sight: 1_600.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1) };
+const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1) };
 const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7) };
 
 fn budget(gpu: &Gpu) -> &'static Budget {
@@ -125,7 +119,6 @@ fn budget(gpu: &Gpu) -> &'static Budget {
 
 /// Grass is drawn below this height above the ground.
 const GRASS_CEILING: f64 = 200.0;
-const ROOM: usize = 60_000;
 const PATCH_ROOM: usize = 512;
 
 struct Pipelines {
@@ -137,6 +130,7 @@ struct Pipelines {
 
 pub struct Land {
     pub season: Season,
+    pub hills: Hills,
     layout: wgpu::BindGroupLayout,
     pipelines: Pipelines,
     uniforms: wgpu::Buffer,
@@ -145,6 +139,7 @@ pub struct Land {
     patch_indices: wgpu::Buffer,
     patches: wgpu::Buffer,
     placed: wgpu::Buffer,
+    origins: wgpu::Buffer,
     loaded: Option<Loaded>,
     frame: Drawn,
 }
@@ -154,8 +149,6 @@ pub struct Land {
 struct Drawn {
     /// Patches in each tier, as they lie in the buffer.
     tiers: [core::ops::Range<u32>; 3],
-    /// First index, index count, and instances.
-    models: Vec<(core::ops::Range<u32>, core::ops::Range<u32>)>,
     grass: u32,
     lamps: u32,
 }
@@ -170,16 +163,13 @@ struct Loaded {
     places: Places,
     plants: Plants,
     paint: Paint,
-    near_shade: wgpu::Texture,
-    far_shade: wgpu::Texture,
     /// The sun the hills' shadows were worked out for.
     sun: Option<V3>,
     group: wgpu::BindGroup,
     corners: wgpu::Buffer,
     indices: wgpu::Buffer,
     lamps: wgpu::Buffer,
-    /// Room kept from frame to frame for gathering what is in view, by model and version.
-    piles: Vec<Vec<Placed>>,
+    crowd: Crowd,
 }
 
 impl Land {
@@ -210,6 +200,7 @@ impl Land {
         };
         Land {
             season: Season::default(),
+            hills: Hills::new(gpu),
             pipelines: pipelines(gpu, [frame_layout, &layout, jet_shadows]),
             layout,
             uniforms: device.create_buffer(&wgpu::BufferDescriptor {
@@ -226,6 +217,12 @@ impl Land {
             patch_indices: filled(gpu, "patch indices", wgpu::BufferUsages::INDEX, &patches::indices()),
             patches: buffer("patches", PATCH_ROOM * size_of::<Patch>()),
             placed: buffer("trees and buildings", ROOM * size_of::<Placed>()),
+            origins: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("origins"),
+                size: (ORIGINS * 16) as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
             loaded: None,
             frame: Drawn::default(),
         }
@@ -248,13 +245,13 @@ impl Land {
         let budget = budget(gpu);
         let aspect = size.0 as f64 / size.1.max(1) as f64;
         let eye = camera.eye;
-        l.shade_hills(gpu, light.sun);
+        l.shade_hills(gpu, &self.hills, light.sun);
 
         // Trees are drawn only from within their range, so high up there are none to tend.
         let above_ground = eye.y - l.ground.height(eye.x, eye.z);
         let sight = budget.sight as f64;
         if eye.y - l.ground.ceiling(eye.x, eye.z, sight) < sight {
-            l.plants.tend(eye, sight.max(paint::HALF + 300.0), &l.soil, &l.ground, &l.places);
+            l.plants.tend(eye, light.sun, sight.max(paint::HALF + 300.0), &l.soil, &l.ground, &l.places);
         }
         let ink = Ink { kit: &l.kit, ground: &l.ground, places: &l.places, plants: &l.plants, sun: light.sun };
         let middle = l.paint.follow(gpu, encoder, eye, &ink);
@@ -268,9 +265,8 @@ impl Land {
         gpu.queue.write_buffer(&self.patches, 0, bytemuck::cast_slice(&rows));
 
         let view = View::new(camera, aspect);
-        let (rows, models) = l.in_view(&view, budget);
-        gpu.queue.write_buffer(&self.placed, 0, bytemuck::cast_slice(&rows));
-        self.frame.models = models;
+        l.crowd.gather(gpu, &self.placed, &view, budget, &l.kit, &l.plants, &l.places);
+        gpu.queue.write_buffer(&self.origins, 0, bytemuck::cast_slice(&l.crowd.origins));
 
         let glows: Vec<Glow> = if self.season.lamps > 0.0 { l.places.lamps.iter().map(|lamp| lamp.seen_from(eye, self.season.lamps)).collect() } else { Vec::new() };
         gpu.queue.write_buffer(&l.lamps, 0, bytemuck::cast_slice(&glows));
@@ -292,6 +288,7 @@ impl Land {
             runway: [(runway::THRESHOLD.x - eye.x) as f32, (runway::THRESHOLD.z - eye.z) as f32, sin as f32, cos as f32],
             grass: [(east * cell as f64 - eye.x) as f32, (north * cell as f64 - eye.z) as f32, cell, side as f32],
             grass_cell: [east as f32, north as f32, 0.0, above_ground as f32],
+            trees: [1.0 / budget.sight, 0.0, 0.0, 0.0],
         };
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
     }
@@ -301,12 +298,12 @@ impl Land {
         let Some(l) = &self.loaded else { return };
         pass.set_bind_group(1, &l.group, &[]);
         pass.set_bind_group(2, jet_shadows, &[]);
-        if !self.frame.models.is_empty() {
+        if !l.crowd.draws.is_empty() {
             pass.set_pipeline(&self.pipelines.scenery);
             pass.set_vertex_buffer(0, l.corners.slice(..));
             pass.set_vertex_buffer(1, self.placed.slice(..));
             pass.set_index_buffer(l.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for (indices, placed) in &self.frame.models {
+            for (indices, placed) in &l.crowd.draws {
                 pass.draw_indexed(indices.clone(), 0, placed.clone());
             }
         }
@@ -348,15 +345,13 @@ impl Loaded {
         let pack = Pack::open(files.world)?;
         let ground = Arc::new(Ground::read(&pack)?);
         let mut baked = Baked::new(&pack, &ground)?;
-        let kit = Kit::read(files.scenery)?;
+        let kit = Kit::read(files.scenery, gpu.quality.detail > 0)?;
         let places = Places::new(&kit, &ground)?;
         let plants = Plants::new(&kit, land.season.snow_line as f64)?;
         let paint = Paint::new(gpu, &land.samplers[2]);
         let (strokes, tops) = bake::patterns();
 
         use wgpu::TextureFormat as F;
-        let shade = |label, side| picture(gpu, label, F::Rgba16Float, side, 1);
-        let (near_shade, far_shade) = (shade("near shade", hill_shadow::NEAR), shade("far shade", guns_world::FAR_NODES));
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let views = [
             view(&copies(gpu, "near heights", F::R16Uint, &baked.near_heights)),
@@ -364,8 +359,6 @@ impl Loaded {
             view(&copies(gpu, "near land", F::Rgba8Unorm, &baked.near)),
             view(&copies(gpu, "near cover", F::Rgba8Unorm, &baked.cover)),
             view(&copies(gpu, "far land", F::Rgba8Unorm, &baked.far)),
-            view(&near_shade),
-            view(&far_shade),
             view(&copies(gpu, "strokes", F::Rg8Unorm, &strokes)),
             view(&copies(gpu, "tops", F::Rgba8Unorm, &tops)),
             paint.view.clone(),
@@ -373,6 +366,7 @@ impl Loaded {
         let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: land.uniforms.as_entire_binding() }];
         entries.extend((1..).zip(&land.samplers).map(|(binding, s)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::Sampler(s) }));
         entries.extend((4..).zip(&views).map(|(binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
+        entries.push(wgpu::BindGroupEntry { binding: 12, resource: land.origins.as_entire_binding() });
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("land"), layout: &land.layout, entries: &entries });
 
         // The planting reads only the full-size maps; let the copies go.
@@ -391,120 +385,23 @@ impl Loaded {
             outlook: baked.outlook,
             far_water: baked.far_water,
             sun: None,
-            piles: vec![Vec::new(); kit.items.len() * VERSIONS],
+            crowd: Crowd::default(),
             ground,
             soil,
             kit,
             places,
             plants,
             paint,
-            near_shade,
-            far_shade,
             group,
         })
     }
 
-    fn shade_hills(&mut self, gpu: &Gpu, sun: V3) {
-        if self.sun == Some(sun) {
-            return;
+    fn shade_hills(&mut self, gpu: &Gpu, hills: &Hills, sun: V3) {
+        if self.sun != Some(sun) {
+            self.sun = Some(sun);
+            self.paint.forget();
+            hills.cast(gpu, [&self.ground.near, &self.ground.far], sun, &self.outlook, &self.far_water);
         }
-        self.sun = Some(sun);
-        self.paint.forget();
-        let side = hill_shadow::NEAR;
-        let every_other: Vec<u16> = (0..side * side).map(|k| self.ground.near[(k / side * NEAR_NODES + k % side) * 2]).collect();
-        let (near, far) = hill_shadow::sweep(&every_other, &self.ground.far, sun);
-        let four = |a: f32, b: f32, c: f32, d: f32| [a, b, c, d].map(f16::from_f32);
-        // The outlook is kept at half the shade's detail.
-        let seen = |k: usize| {
-            let along = |v: usize| (v / 2, (v / 2 + 1).min(OUTLOOK - 1), (v % 2) as f32 * 0.5);
-            let ((i, i1, u), (j, j1, v)) = (along(k % side), along(k / side));
-            let at = |i: usize, j: usize| self.outlook[j * OUTLOOK + i];
-            let mix = |c: usize| (at(i, j)[c] * (1.0 - u) + at(i1, j)[c] * u) * (1.0 - v) + (at(i, j1)[c] * (1.0 - u) + at(i1, j1)[c] * u) * v;
-            [mix(0), mix(1)]
-        };
-        let mut rows = vec![[f16::ZERO; 4]; side * side];
-        guns_world::work::rows(&mut rows, side, |j, row| {
-            for (i, o) in row.iter_mut().enumerate() {
-                let k = j * side + i;
-                let [open, floor] = seen(k);
-                *o = four(near[k][0], near[k][1], open, floor);
-            }
-        });
-        write(gpu, &self.near_shade, 0, side, &rows);
-        let rows: Vec<_> = far.iter().zip(&self.far_water).map(|(s, water)| four(s[0], s[1], *water, 0.0)).collect();
-        write(gpu, &self.far_shade, 0, guns_world::FAR_NODES, &rows);
-    }
-
-    /// Trees and buildings in view, gathered by model, and the draws that show them.
-    #[allow(clippy::type_complexity)]
-    fn in_view(&mut self, view: &View, budget: &Budget) -> (Vec<Placed>, Vec<(core::ops::Range<u32>, core::ops::Range<u32>)>) {
-        let piles = &mut self.piles;
-        piles.iter_mut().for_each(Vec::clear);
-        let snorm = |v: f32| (v * 32767.0) as i16;
-        let eye = view.eye;
-        for (corner, plants) in self.plants.squares() {
-            // Where the eye is in the square's own numbers, which are small enough for 32 bits.
-            let (ex, ey, ez) = ((eye.x - corner[0]) as f32, eye.y as f32, (eye.z - corner[1]) as f32);
-            let Some(first) = plants.first() else { continue };
-            let half = plants::SQUARE * 0.5;
-            let middle = V3 { x: corner[0] + half, y: first.at[1] as f64, z: corner[1] + half };
-            if !view.holds(middle, 260.0) {
-                continue;
-            }
-            let gap = |e: f32| (-e).max(e - plants::SQUARE as f32).max(0.0);
-            let nearest = (gap(ex).powi(2) + gap(ez).powi(2)).sqrt() / budget.sight;
-            for p in plants.iter().take_while(|p| p.reach > nearest) {
-                let (x, mut y, z) = (p.at[0] - ex, p.at[1] - ey, p.at[2] - ez);
-                let away = (x * x + y * y + z * z).sqrt();
-                let share = away / budget.sight;
-                if share >= p.reach {
-                    continue;
-                }
-                let item = &self.kit.items[p.item as usize];
-                // Grown out of the ground over the last tenth of its range.
-                let grown = ((p.reach - share) / (0.1 * p.reach)).min(1.0);
-                let mut scale = p.scale;
-                if p.in_wood {
-                    let larger = swell(share);
-                    // The canopy keeps its height; only its trees grow wider.
-                    y -= item.height() * scale * (larger - 1.0) * 0.9;
-                    scale *= larger;
-                }
-                y -= item.height() * scale * (1.0 - grown);
-                let middle = V3 { x: eye.x + x as f64, y: eye.y + (y + item.height() * scale * 0.5) as f64, z: eye.z + z as f64 };
-                if !view.holds(middle, (item.reach() * scale * 0.75) as f64) {
-                    continue;
-                }
-                let version = if away < budget.full { 0 } else if away < budget.simple { 1 } else { 2 };
-                let tint = [p.tint[0], p.tint[1], p.tint[2], 255];
-                piles[p.item as usize * VERSIONS + version].push(Placed { at: [x, y, z, scale], turn: p.turn.map(snorm), tint });
-            }
-        }
-        for s in &self.places.standing {
-            let item = &self.kit.items[s.item];
-            let away = (s.at - eye).length() as f32;
-            // Dropped when smaller than about a pixel.
-            if away > item.reach() * 1_600.0 || !view.holds(s.at, (item.reach() * s.scale) as f64) {
-                continue;
-            }
-            let [x, y, z] = (s.at - eye - V3::UP * fallen(away as f64)).to_f32();
-            let version = (away > (15.0 + 7.5 * item.reach()) * budget.full / MAC.full * 1.6) as usize;
-            let (sin, cos) = s.heading.sin_cos();
-            piles[s.item * VERSIONS + version].push(Placed { at: [x, y, z, s.scale], turn: [snorm(sin as f32), snorm(cos as f32)], tint: [103, 109, 66, 255] });
-        }
-        let (mut rows, mut draws) = (Vec::with_capacity(ROOM), Vec::new());
-        for version in 0..VERSIONS {
-            for (item, model) in self.kit.items.iter().enumerate() {
-                let pile = &piles[item * VERSIONS + version];
-                let from = rows.len() as u32;
-                rows.extend(pile.iter().take(ROOM - rows.len()));
-                if rows.len() as u32 > from {
-                    let (first, count) = model.spans[version];
-                    draws.push((first..first + count, from..rows.len() as u32));
-                }
-            }
-        }
-        (rows, draws)
     }
 }
 
@@ -519,12 +416,14 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let picture = |sample_type| B::Texture { sample_type, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
     let (soft, whole) = (T::Float { filterable: true }, T::Uint);
     let sampler = B::Sampler(wgpu::SamplerBindingType::Filtering);
-    let mut entries = vec![entry(0, S::VERTEX_FRAGMENT, B::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None })];
+    let uniform = B::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
+    let mut entries = vec![entry(0, S::VERTEX_FRAGMENT, uniform)];
     entries.extend((1..4).map(|i| entry(i, S::VERTEX_FRAGMENT, sampler)));
     // Each stage may read sixteen textures, and light.wgsl has some of them.
     entries.extend((4..6).map(|i| entry(i, S::VERTEX, picture(whole))));
-    entries.extend((6..13).map(|i| entry(i, S::VERTEX_FRAGMENT, picture(soft))));
-    entries.push(entry(13, S::FRAGMENT, picture(soft)));
+    entries.extend((6..11).map(|i| entry(i, S::VERTEX_FRAGMENT, picture(soft))));
+    entries.push(entry(11, S::FRAGMENT, picture(soft)));
+    entries.push(entry(12, S::VERTEX, uniform));
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("land"), entries: &entries })
 }
 
@@ -539,7 +438,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3]) -> Pipelines {
     let parcels = include_str!("../shaders/land/parcels.wgsl");
     let pavement = include_str!("../shaders/land/pavement.wgsl");
     let jet_shadow = ground_shadow_wgsl(2);
-    let shader = |label, parts: &[&str]| gpu.shader(label, &[&[FRAME_WGSL, LIGHT_WGSL, common], parts].concat());
+    let shader = |label, parts: &[&str]| gpu.shader(label, &[&[gpu.halves_wgsl(), FRAME_WGSL, LIGHT_WGSL, common], parts].concat());
     let pipeline = |label, module: &wgpu::ShaderModule, constants: &[(&str, f64)], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], glow: bool| {
         let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
         let compilation_options = wgpu::PipelineCompilationOptions { constants, ..Default::default() };
@@ -574,7 +473,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3]) -> Pipelines {
     let (each_corner, each_one) = (wgpu::VertexStepMode::Vertex, wgpu::VertexStepMode::Instance);
     let two = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
     let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4];
-    let placed = wgpu::vertex_attr_array![3 => Float32x4, 4 => Snorm16x2, 5 => Unorm8x4];
+    let placed = wgpu::vertex_attr_array![3 => Float32x4, 4 => Snorm16x2, 5 => Unorm8x4, 6 => Float32, 7 => Uint32];
     let ground = shader("ground", &[&jet_shadow, parcels, pavement, include_str!("../shaders/land/ground.wgsl")]);
     let scenery = shader("scenery", &[&jet_shadow, include_str!("../shaders/land/scenery.wgsl")]);
     let grass = shader("grass", &[&jet_shadow, parcels, pavement, include_str!("../shaders/land/grass.wgsl")]);

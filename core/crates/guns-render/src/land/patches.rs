@@ -115,7 +115,7 @@ fn node_size(level: usize) -> f64 {
 pub struct View {
     pub eye: V3,
     /// Inward normals of the four sides.
-    sides: [V3; 4],
+    pub sides: [V3; 4],
 }
 
 impl View {

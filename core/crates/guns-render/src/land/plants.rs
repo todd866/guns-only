@@ -2,12 +2,15 @@
 //! from the same numbers each time, so a wood is the same wood whenever you come back to it.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use guns_core::V3;
 use guns_world::{Ground, NEAR_HALF, NEAR_NODES, NEAR_SPACING};
 
 use super::LandError;
 use super::bake::{chance, hash};
+use super::paint::shadow_end;
+use super::crowd::{ORIGINS, Placed, seen_from, turned};
 use super::fields::{Border, nearest_border};
 use super::kit::Kit;
 use super::places::Places;
@@ -17,26 +20,41 @@ pub const SQUARE: f64 = 240.0;
 /// Metres between trees in a wood.
 const APART: f64 = 7.5;
 /// Share of the greatest distance up to which a wood stands at full density. From there on it thins
-/// out, down to the second number, while its trees grow wider to close the gaps.
+/// out, down to the second number, while its trees grow wider to close the gaps. Keep in step with
+/// scenery.wgsl.
 const DENSE: f32 = 0.3;
 const FINAL_SHARE: f32 = 0.2;
 
+/// What the shadows on the ground need to know of a plant.
 #[derive(Clone, Copy, Debug)]
-pub struct Plant {
-    /// East and north of the square's corner, and height above the sea. The foot of the stem.
-    pub at: [f32; 3],
-    pub scale: f32,
-    /// Sine and cosine of the way it is turned.
-    pub turn: [f32; 2],
-    /// Square root of linear light.
-    pub tint: [u8; 3],
-    pub item: u8,
-    /// Share of the greatest distance at which it is still drawn.
-    pub reach: f32,
-    /// Part of a wood that closes its gaps, rather than a tree on its own.
-    pub in_wood: bool,
-    /// Height of the visible part, metres, for its shadow. 0 throws none.
-    pub stands: f32,
+pub struct Shade {
+    /// The foot of the plant and the far end of its shadow, from the square's corner.
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    pub half_width: f32,
+    pub pointed: bool,
+}
+
+/// One square of the land and all that grows there.
+pub struct Square {
+    /// South-west corner at sea level. The plants are placed from here.
+    pub corner: V3,
+    /// Its number among the origins of [`super::crowd`].
+    pub origin: u32,
+    /// Lowest and highest foot of a plant.
+    pub low: f64,
+    pub high: f64,
+    /// Sorted by kind, and within a kind those seen from farthest come first.
+    pub placed: Vec<Placed>,
+    pub groups: Vec<(usize, Range<usize>)>,
+    pub shades: Vec<Shade>,
+}
+
+/// A plant before it is filed under its kind.
+struct Plant {
+    placed: Placed,
+    item: usize,
+    shade: Option<Shade>,
 }
 
 /// What the planting reads. Each is the full-size map, south row first.
@@ -62,9 +80,16 @@ struct Kinds {
 
 pub struct Plants {
     kinds: Kinds,
-    heights: Vec<f32>,
+    /// Height and half width of each model, and whether it is a conifer.
+    sizes: Vec<(f32, f32, bool)>,
     snow_line: f64,
-    squares: HashMap<(i32, i32), Vec<Plant>>,
+    squares: HashMap<(i32, i32), Square>,
+    /// Where the eye was when nothing was left to grow.
+    settled: Option<V3>,
+    /// Toward the sun the shadows were worked out for.
+    sun: V3,
+    /// Origins not in use.
+    spare: Vec<u32>,
 }
 
 type Color = [f32; 3];
@@ -103,54 +128,95 @@ impl Plants {
                 bush: pair("bush")?,
                 dead: pair("dead_tree")?,
             },
-            heights: kit.items.iter().map(|i| i.height()).collect(),
+            sizes: kit.items.iter().map(|i| (i.height(), i.spread(), i.name.starts_with("spruce"))).collect(),
             snow_line,
             squares: HashMap::new(),
+            settled: None,
+            sun: V3::UP,
+            spare: (super::places::ORIGINS as u32..ORIGINS as u32).collect(),
         })
     }
 
-    /// Grow every square within `sight` metres of the eye and forget the ones well beyond it.
-    pub fn tend(&mut self, eye: V3, sight: f64, soil: &Soil, ground: &Ground, places: &Places) {
-        let near = |v: f64| (((v - sight) / SQUARE).floor() as i32, ((v + sight) / SQUARE).floor() as i32);
-        self.squares.retain(|(i, j), _| away(eye, *i, *j) < sight + 2.0 * SQUARE);
-        let ((west, east), (south, north)) = (near(eye.x), near(eye.z));
-        for j in south..=north {
-            for i in west..=east {
-                if away(eye, i, j) < sight && !self.squares.contains_key(&(i, j)) {
-                    let grown = self.grow(i, j, soil, ground, places);
-                    self.squares.insert((i, j), grown);
+    /// Keep every square within `sight` metres of the eye grown, and forget the ones well beyond it.
+    /// In flight a few come into range each second; they are grown one or two to a frame, nearest
+    /// first, starting a square's width before they are needed. After a jump all are grown at once.
+    pub fn tend(&mut self, eye: V3, sun: V3, sight: f64, soil: &Soil, ground: &Ground, places: &Places) {
+        let range = sight + SQUARE;
+        let turned = self.sun != sun;
+        self.sun = sun;
+        // Squares come into range a second before they are needed, so there is no need to look each time.
+        if !turned && self.settled.is_some_and(|at| (at - eye).flat().length() < SQUARE * 0.25) {
+            return;
+        }
+        self.settled = None;
+        let spare = &mut self.spare;
+        self.squares.retain(|(i, j), square| {
+            let keep = !turned && away(eye, *i, *j) < range + 2.0 * SQUARE;
+            if !keep {
+                spare.push(square.origin);
+            }
+            keep
+        });
+        let near = |v: f64| ((v - range) / SQUARE).floor() as i32..=((v + range) / SQUARE).floor() as i32;
+        let mut wanted: Vec<(f64, i32, i32)> = near(eye.z)
+            .flat_map(|j| near(eye.x).map(move |i| (away(eye, i, j), i, j)))
+            .filter(|(d, i, j)| *d < range && !self.squares.contains_key(&(*i, *j)))
+            .collect();
+        wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let now = if wanted.first().is_some_and(|w| w.0 < sight - SQUARE) { wanted.len() } else { wanted.len().div_ceil(40) };
+        for (_, i, j) in &wanted[..now] {
+            let Some(origin) = self.spare.pop() else { return };
+            let grown = self.grow(*i, *j, origin, soil, ground, places);
+            self.squares.insert((*i, *j), grown);
+        }
+        if now == wanted.len() {
+            self.settled = Some(eye);
+        }
+    }
+
+    pub fn squares(&self) -> impl Iterator<Item = &Square> {
+        self.squares.values()
+    }
+
+    fn grow(&self, i: i32, j: i32, origin: u32, soil: &Soil, ground: &Ground, places: &Places) -> Square {
+        let corner = [i as f64 * SQUARE, j as f64 * SQUARE];
+        let mut plants = Vec::new();
+        if corner.iter().all(|v| (-NEAR_HALF + 60.0..NEAR_HALF - SQUARE - 60.0).contains(v)) {
+            let garden = Garden { plants: self, soil, ground, places, corner, origin };
+            let across = (SQUARE / APART) as i32;
+            for (x, y) in (0..across * across).map(|k| (k % across, k / across)) {
+                plants.extend(garden.tree(i * across + x, j * across + y));
+            }
+            // Along the borders, at a finer step.
+            let across = (SQUARE / 5.0) as i32;
+            for (x, y) in (0..across * across).map(|k| (k % across, k / across)) {
+                // Most ground is nowhere near a border, and one look tells for sixteen steps.
+                if x % 4 == 0 && y % 4 == 0 && garden.near_border(i * across + x, j * across + y) {
+                    for (dx, dy) in (0..16).map(|k| (k % 4, k / 4)) {
+                        plants.extend(garden.row(i * across + x + dx, j * across + y + dy));
+                    }
                 }
             }
         }
-    }
-
-    /// Each square's south-west corner and plants, those seen from farthest first.
-    pub fn squares(&self) -> impl Iterator<Item = ([f64; 2], &[Plant])> {
-        self.squares.iter().map(|((i, j), plants)| ([*i as f64 * SQUARE, *j as f64 * SQUARE], plants.as_slice()))
-    }
-
-    fn grow(&self, i: i32, j: i32, soil: &Soil, ground: &Ground, places: &Places) -> Vec<Plant> {
-        let corner = [i as f64 * SQUARE, j as f64 * SQUARE];
-        let mut out = Vec::new();
-        if corner.iter().any(|v| *v < -NEAR_HALF + 60.0 || *v > NEAR_HALF - SQUARE - 60.0) {
-            return out;
-        }
-        let garden = Garden { plants: self, soil, ground, places, corner };
-        let across = (SQUARE / APART) as i32;
-        for y in 0..across {
-            for x in 0..across {
-                out.extend(garden.tree(i * across + x, j * across + y));
+        let reach = |p: &Plant| p.placed.tint[3] & 127;
+        plants.sort_by_key(|p| (p.item, core::cmp::Reverse(reach(p))));
+        let mut groups: Vec<(usize, Range<usize>)> = Vec::new();
+        for (k, p) in plants.iter().enumerate() {
+            match groups.last_mut().filter(|g| g.0 == p.item) {
+                Some(group) => group.1.end = k + 1,
+                None => groups.push((p.item, k..k + 1)),
             }
         }
-        // Along the borders, at a finer step.
-        let across = (SQUARE / 5.0) as i32;
-        for y in 0..across {
-            for x in 0..across {
-                out.extend(garden.row(i * across + x, j * across + y));
-            }
+        let feet = || plants.iter().map(|p| p.placed.at[1] as f64);
+        Square {
+            corner: V3 { x: corner[0], y: 0.0, z: corner[1] },
+            origin,
+            low: feet().fold(f64::MAX, f64::min).min(9000.0),
+            high: feet().fold(f64::MIN, f64::max).max(-9000.0),
+            shades: plants.iter().filter_map(|p| p.shade).collect(),
+            placed: plants.into_iter().map(|p| p.placed).collect(),
+            groups,
         }
-        out.sort_by(|a, b| b.reach.total_cmp(&a.reach));
-        out
     }
 }
 
@@ -161,17 +227,13 @@ fn away(eye: V3, i: i32, j: i32) -> f64 {
     (x * x + z * z).sqrt()
 }
 
-/// How much larger than life a tree in a wood is drawn, at a share of the greatest distance.
-pub fn swell(share: f32) -> f32 {
-    1.0 + 0.95 * ((share - DENSE) / (1.0 - DENSE)).clamp(0.0, 1.0)
-}
-
 struct Garden<'a> {
     plants: &'a Plants,
     soil: &'a Soil,
     ground: &'a Ground,
     places: &'a Places,
     corner: [f64; 2],
+    origin: u32,
 }
 
 /// What the maps say about one spot.
@@ -262,6 +324,11 @@ impl Garden<'_> {
         self.plant(p, item, scale, color, 0.0, reach, false)
     }
 
+    /// Whether a border passes near the four by four steps that begin here.
+    fn near_border(&self, x: i32, y: i32) -> bool {
+        nearest_border((x as f64 + 2.0) * 5.0, (y as f64 + 2.0) * 5.0).away < 20.0
+    }
+
     /// Hedges and rows of poplars on the borders of fields.
     fn row(&self, x: i32, y: i32) -> Option<Plant> {
         let pick = |seed: u32| chance(hash(x, y, 940 + seed));
@@ -299,24 +366,31 @@ impl Garden<'_> {
 
     #[allow(clippy::too_many_arguments)]
     fn plant(&self, p: [f64; 2], item: u8, scale: f32, color: Color, sunk: f32, reach: f32, in_wood: bool) -> Option<Plant> {
-        let tall = self.plants.heights[item as usize] * scale;
+        let (height, spread, pointed) = self.plants.sizes[item as usize];
+        let tall = height * scale;
         if !self.places.free(p, (tall as f64 * 0.25).min(5.0)) {
             return None;
         }
         let bits = hash(p[0] as i32, p[1] as i32, 960);
-        let shade = 0.62 + 0.62 * chance(bits);
-        let (s, c) = (chance(bits.rotate_left(9)) * core::f32::consts::TAU).sin_cos();
+        let light = 0.62 + 0.62 * chance(bits);
         let ground = self.ground.height(p[0], p[1]) as f32;
-        Some(Plant {
-            at: [(p[0] - self.corner[0]) as f32, ground - tall * sunk - 0.05, (p[1] - self.corner[1]) as f32],
+        let [r, g, b] = color.map(|v| ((v * light).sqrt() * 255.0) as u8);
+        let (east, north) = ((p[0] - self.corner[0]) as f32, (p[1] - self.corner[1]) as f32);
+        // A tree that stands deep in a wood throws its shade on its neighbours, not on the ground.
+        let shown = tall * (1.0 - sunk);
+        let shade = (sunk <= 0.35 && shown > 0.8).then(|| {
+            let [e, n] = shadow_end(self.ground, self.plants.sun, p, shown as f64);
+            Shade { from: [east, north], to: [(e - self.corner[0]) as f32, (n - self.corner[1]) as f32], half_width: spread * scale, pointed }
+        });
+        let placed = Placed {
+            at: [east, ground - tall * sunk - 0.05, north],
             scale,
-            turn: [s, c],
-            tint: color.map(|v| ((v * shade).sqrt() * 255.0) as u8),
-            item,
-            reach,
-            in_wood,
-            stands: if sunk > 0.35 { 0.0 } else { tall * (1.0 - sunk) },
-        })
+            turn: turned((chance(bits.rotate_left(9)) * core::f32::consts::TAU) as f64),
+            tint: [r, g, b, seen_from(reach, in_wood)],
+            tall,
+            origin: self.origin,
+        };
+        Some(Plant { placed, item: item as usize, shade })
     }
 }
 

@@ -10,6 +10,8 @@ struct Frame {
   lens: vec4f,
   plume: vec4f,
   plume_look: vec4f,
+  // xy: how far the whole picture is shifted for the scaler, in halves of the screen with y up.
+  shift: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
