@@ -13,8 +13,13 @@ workspace = true
 name = "guns"
 path = "src/main.rs"
 
+[features]
+# Adds `guns bake`, which needs a C++ compiler.
+bake = ["dep:ctt-astcenc"]
+
 [dependencies]
 guns-core.workspace = true
 guns-render.workspace = true
 pollster = "0.4"
 png = "0.18"
+ctt-astcenc = { version = "0.7", features = ["rayon"], optional = true }

@@ -1,7 +1,10 @@
 //! `guns shot OUT.png [WIDTHxHEIGHT]`: draw one picture with no display attached.
+//! `guns bake MODELS OUT`: pack textures for the graphics card; see bake.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]`: draw a named picture of aircraft; see jets.rs.
 #![allow(clippy::disallowed_methods)]
 
+#[cfg(feature = "bake")]
+mod bake;
 mod jets;
 mod offscreen;
 mod picture;
@@ -13,6 +16,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("shot") => shot(&args[1..]),
+        #[cfg(feature = "bake")]
+        Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
         _ => {
             eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]");
