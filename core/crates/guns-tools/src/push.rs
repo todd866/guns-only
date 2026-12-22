@@ -11,6 +11,72 @@ use guns_render::{Quality, Scene};
 use guns_render::guns_world::maps::ALASKA;
 use std::time::Instant;
 
+/// `guns mission low FOLDER [WIDTHxHEIGHT] [keyboard|pad|remote] [first|...] [detail] [SECONDS,...] [HEIGHT]`
+///
+/// The same for the low route, by seconds from its beginning, and then the photograph.
+pub fn low(args: &[String]) {
+    let folder = args.first().expect("a folder to write");
+    std::fs::create_dir_all(folder).expect("the folder should be writable");
+    let size = crate::size(args.get(1));
+    let word = |i: usize, usual: &str| args.get(i).map_or(usual.to_string(), Clone::clone);
+    let device = match word(2, "keyboard").as_str() {
+        "pad" => Device::Pad,
+        "remote" => Device::Remote,
+        _ => Device::Keyboard,
+    };
+    let skill = Skill::ALL[["first", "regular", "expert", "perfect"].iter().position(|w| *w == word(3, "regular")).expect("a skill")];
+    let quality = if word(4, "1") == "1" { Quality::MAC } else { Quality::TV };
+    let moments: Vec<f64> = word(5, "5,40,88,120,150,172,176,180,184").split(',').map(|t| t.parse().expect("seconds")).collect();
+    let mut stage = Stage::open(size, quality);
+    let assets = Assets::read_with(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref(), &ALASKA).expect("the game's files");
+    let ground = stage.load_all(&assets).expect("files that load");
+    let mut app = App::new(Box::new(ground), b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase", false);
+    app.begin_mission("low");
+    app.bring_to_life(stage.land());
+    stage.clouds(&app.scene().weather);
+    let mut player = Player::new(device, skill);
+    player.height = args.get(6).and_then(|h| h.parse().ok());
+    let mut time = 1.0;
+    let mut left = moments;
+    loop {
+        let input = player.input(&app, DT);
+        time += DT;
+        app.advance(time, &input);
+        let Some(run) = app.run() else { break };
+        let (now, part, age) = (app.frame().time, run.stage, run.age);
+        if part == guns_app::mission::Stage::Print {
+            if age > 1.5 {
+                stage.play(&mut app, 48).save(&format!("{folder}/low-photo.png"));
+                break;
+            }
+            continue;
+        }
+        let Some(at) = left.first().copied() else {
+            if args.get(7).is_some() { break } else { continue }
+        };
+        if now >= at {
+            stage.show_life(&mut app);
+            // From anywhere: GUNS_EYE is east, height, north, compass heading and climb.
+            if let Ok(eye) = std::env::var("GUNS_EYE") {
+                let v: Vec<f64> = eye.split(',').map(|v| v.parse().expect("a number")).collect();
+                let camera = guns_render::Camera { eye: guns_core::v3(v[0], v[1], v[2]), att: guns_core::Quat::from_heading_pitch_bank(v[3].to_radians(), v[4].to_radians(), 0.0), ..app.scene().camera };
+                stage.receive(app.company());
+                let scene = guns_render::Scene { camera, ..app.scene() };
+                (0..8).for_each(|_| stage.draw(&scene));
+                stage.picture(&scene).save(&format!("{folder}/eye-{at:05.1}.png"));
+            }
+            stage.play(&mut app, 1).save(&format!("{folder}/low-{at:05.1}.png"));
+            println!("{at} s, {:.0} m up", app.frame().player.agl);
+            left.remove(0);
+        } else if now > at - LEAD {
+            stage.receive(app.company());
+            stage.show_life(&mut app);
+            stage.draw(&app.scene());
+        }
+    }
+    println!("{:?}", app.record());
+}
+
 const DT: f64 = 1.0 / 60.0;
 /// Pictures drawn before each that is kept, for the light and the clouds to settle.
 const LEAD: f64 = 0.35;

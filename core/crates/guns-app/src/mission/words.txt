@@ -23,6 +23,8 @@
 #   pending                  the squadron has not named the player yet
 # What is known about a push, at its end:
 #   alone, told, moved, led  on time by himself, after being told, somebody else was moved, his leader did it
+# About a photograph taken on the low route:
+#   saved, wrong             the jet had to pull itself up; it went the other side of the hill
 # "{watch}" is the time by the player's own watch.
 # Where she is from the jet, when she says what to do:
 #   left, right
@@ -161,3 +163,28 @@ once | A lady on a ridge wants a photograph. This is, on paper, a navigation exe
  | Everybody, push.
 [push.after] RADAR
 alone | Two, that was to the second. I'll say nothing if you won't.
+
+# ---- The low route: down a river and round behind a hill ----
+[low.save] THE CHIEF
+ | If the ground gets too close she'll pull up by herself.
+[low.save-late] THE CHIEF
+ | She leaves it very late. Nobody's ever wanted to see it twice.
+[low.roll] LEAD
+ | Roll toward the hill, not away from it. Nobody ever framed an underside.
+[low.saved] LEAD
+ | Two, you all right? Climb now, and take it home. That's all for today. It's the rule.
+[low.photo] DOT
+top look | Usable. Somebody was at home.
+top | Usable. Nobody was looking out.
+side look | Side on, and a face in the window. It's a start.
+side | Side on. It's how you'd draw one if you'd had one described.
+belly | The underneath. It's very clean.
+high !top | A small aeroplane, going somewhere else.
+high top | Too far up to be mine, but the right way round.
+none | Hill, trees, sky. I was ready. You weren't here.
+none again | Hill, trees, sky. I am running out of flask.
+gear | Wheels down the whole way through. I'm not angry. I'm just going to post it.
+wrong | I heard a jet. It was on the other side of my hill.
+saved | Straight up and very loud. The whole hill sat down.
+part | There's a lovely bit of wing here if anyone's collecting wings.
+ | It's a picture of a jet. I'll say that for it.

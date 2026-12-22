@@ -4,6 +4,7 @@ use crate::birds;
 use crate::chance::{between, hash, pick};
 use crate::country::Country;
 use crate::folk::{Person, Temper};
+use crate::hay::Hay;
 use crate::herds::Herd;
 use crate::life::{Cast, Fixture};
 use crate::picture::{Body, Shape};
@@ -27,6 +28,14 @@ pub enum Ask {
     Audience { cars: i32, at: [f64; 2], facing: f64 },
     /// A tractor working back and forth between two ends of a strip, gulls behind it and a farmer who minds.
     Tractor { from: [f64; 2], to: [f64; 2] },
+    /// Cranes on a sandbar, that all go up at once.
+    Cranes { count: i32, at: [f64; 2] },
+    /// A fast flat boat going there and back along a line of water.
+    Boat { along: Vec<[f64; 2]> },
+    /// A pickup on whichever unpaved road is nearest, on a map that has roads.
+    Pickup { near: [f64; 2] },
+    /// Cut hay lying in rows that head this way: half its length along them and across. See [`crate::hay`].
+    Hay { at: [f64; 2], facing: f64, half: [f64; 2] },
     /// A car, or several close together, going there and back along a line.
     Convoy { along: Vec<[f64; 2]>, cars: i32, surface: Surface },
     Bonfire { at: [f64; 2] },
@@ -94,11 +103,27 @@ fn home_ground(at: [f64; 2], land: &dyn Country) -> V3 {
     v3(at[0], land.height(at[0], at[1]) + 0.3, at[1])
 }
 
-pub fn cast(ask: &Ask, seed: u32, land: &dyn Country, _roads: Option<&Roads>) -> Cast {
+pub fn cast(ask: &Ask, seed: u32, land: &dyn Country, roads: Option<&Roads>) -> Cast {
     let mut out = Cast::default();
     match ask {
         Ask::Animals { shape, count, at, spread } => out.herds.push(Herd::new(*shape, *count, *at, *spread, seed, land)),
         Ask::Feeding { count, at } => out.flocks.push(birds::feeding(*at, *count, seed, land)),
+        Ask::Cranes { count, at } => out.flocks.push(birds::resting_cranes(*at, *count, seed, land)),
+        Ask::Boat { along } => {
+            let route = Route::there_and_back(along, &Manner { side: 0.0, ..Manner::road(Surface::Water, 15.0) }, land);
+            out.roads.push(Road { route: route.into(), vehicles: vec![Vehicle::new(Shape::Boat, 0.0, seed)], train: None });
+        }
+        Ask::Pickup { near } => {
+            let Some(roads) = roads else { return out };
+            let long = |w: usize| roads.walked(w).last().is_some_and(|l| *l > 250.0);
+            let dusty = roads.near(*near, 1_500.0).into_iter().filter(|w| roads.ways[*w].surface.dusty() && long(*w));
+            if let Some(way) = dusty.min_by(|a, b| roads.away(*a, *near).total_cmp(&roads.away(*b, *near))) {
+                let line: Vec<[f64; 2]> = roads.line(way).iter().map(|p| p.map(f64::from)).collect();
+                let route = Route::there_and_back(&line, &Manner::road(Surface::Dirt, 15.0), land);
+                out.roads.push(Road { route: route.into(), vehicles: vec![Vehicle::new(Shape::Pickup, 0.0, seed)], train: None });
+            }
+        }
+        Ask::Hay { at, facing, half } => out.hay = Some(Hay::new(*at, *facing, *half, land)),
         Ask::Geese { at } => out.flocks.push(birds::geese(*at, seed, land)),
         Ask::Person { at, facing, temper } => out.folk.push(Person::new(*at, *facing, *temper, seed, land)),
         Ask::Bonfire { at } => out.smokes.push(Smoke::bonfire(home_ground(*at, land), seed)),

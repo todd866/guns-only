@@ -9,6 +9,7 @@ use crate::dust::{self, Ageing};
 use crate::ears::{EARSHOT, EVERY, Ears, Noise};
 use crate::fields::{Cell, PARCEL, place};
 use crate::folk::{Person, Temper};
+use crate::hay::{self, Hay};
 use crate::herds::{self, Herd};
 use crate::picture::{Body, Moment, PUFFS, Picture, Shape, Sight, WASH};
 use crate::smoke::{self, GUST_LASTS, Gust, Smoke};
@@ -57,6 +58,8 @@ pub enum What {
     Annoyed,
     Filmed,
     CoveredEars,
+    /// A field of cut hay is not in rows any more.
+    HayBlown,
 }
 
 /// Something that stands where it is.
@@ -77,6 +80,7 @@ pub struct Cast {
     pub folk: Vec<Person>,
     pub smokes: Vec<Smoke>,
     pub fixtures: Vec<Fixture>,
+    pub hay: Option<Hay>,
 }
 
 struct Square {
@@ -180,6 +184,11 @@ impl Life {
         self.asked
     }
 
+    /// Send home some of what was asked for.
+    pub fn send_home(&mut self, who: &[u32]) {
+        self.squares.retain(|s| s.who.is_none_or(|w| !who.contains(&w)));
+    }
+
     /// Send home everything that was asked for.
     pub fn dismiss(&mut self) {
         self.squares.retain(|s| s.cell[0] != ASKED);
@@ -191,6 +200,7 @@ impl Life {
             c.flocks.iter_mut().for_each(|f| f.ears.forget());
             c.herds.iter_mut().for_each(|h| h.ears.forget());
             c.folk.iter_mut().for_each(|p| p.ears.forget());
+            c.hay.iter_mut().for_each(|h| h.blown = None);
         }
         self.gusts.clear();
         self.listened = f64::MIN;
@@ -229,6 +239,11 @@ impl Life {
         };
         for Square { who, cast, .. } in &mut self.squares {
             let mut tell = |what, at, loud| self.happened.push(Happening { time, who: *who, what, at, loud });
+            if let Some(hay) = cast.hay.as_mut().filter(|_| jet.alive)
+                && hay.feel(time, jet.pos, jet.vel)
+            {
+                tell(What::HayBlown, hay.at, 1.0);
+            }
             for flock in &mut cast.flocks {
                 // Working out where they are takes longest, so only when it is needed.
                 let at = if noise.is_some() { flock.centre(time) } else { V3::ZERO };
@@ -378,7 +393,8 @@ impl Life {
         }
         // The nearest have first call on the room there is, and are drawn last.
         self.trails.sort_unstable_by(|a, b| a.away.total_cmp(&b.away));
-        let mut room = PUFFS - 6 * self.gusts.len();
+        let blowing = self.squares.iter().filter(|s| s.cast.hay.is_some_and(|h| h.blown.is_some())).count();
+        let mut room = PUFFS - 6 * self.gusts.len() - hay::COST * blowing;
         let fit = self.trails.iter().take_while(|t| {
             let cost = if t.road == SMOKE { smoke::COST } else { dust::cost(t.away) };
             let fits = cost <= room;
@@ -394,6 +410,9 @@ impl Life {
             } else if let Some(road) = nth_road(&self.squares, t.road) {
                 dust::raise(&road.plume(t.vehicle, time), sight, self.wind, land, &self.ageing, &mut self.picture.puffs);
             }
+        }
+        for hay in self.squares.iter().filter_map(|s| s.cast.hay.as_ref()) {
+            hay.raise(time, self.wind, land, sight, &mut self.picture.puffs);
         }
         // Trees and grass bend for a few seconds, and need to know only every third of a second of it.
         self.picture.wash.clear();

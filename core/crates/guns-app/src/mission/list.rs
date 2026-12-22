@@ -4,7 +4,9 @@
 use crate::when::{AUGUST_14, Conditions, When, weather_over};
 use crate::wing::join;
 use guns_core::JetKind;
+use guns_core::units::FT;
 use guns_render::guns_world::{Map, maps};
+use guns_render::guns_life::{Ask as Lively, Temper};
 use guns_render::land::Visitor;
 
 /// What flies it. Others come with their own flight models.
@@ -62,6 +64,20 @@ pub struct Spotter {
     pub asks: &'static [Ask],
 }
 
+/// A low way through real country, with somebody watching from beside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LowRoute {
+    /// Where to go next, in order, and what each is called on the glass.
+    pub way: &'static [(&'static str, Place)],
+    pub spotter: Spotter,
+    /// Which of `way` is beside her.
+    pub beside: usize,
+    /// The heights somebody has said not to go below, metres: what his leader told him, and what the rule is.
+    pub floors: [f64; 2],
+    /// A town that does not want him: its middle, and how far round.
+    pub town: (Place, f64),
+}
+
 /// Scores for bronze, silver, gold and the hard one above it.
 pub type Medals = [f64; 4];
 
@@ -112,11 +128,16 @@ pub struct Rendezvous {
 pub enum Task {
     Photographs(Spotter),
     Push(Rendezvous),
+    Low(LowRoute),
 }
 
 impl Task {
     pub fn spotter(&self) -> Option<&Spotter> {
-        if let Task::Photographs(s) = self { Some(s) } else { None }
+        match self {
+            Task::Photographs(s) => Some(s),
+            Task::Low(l) => Some(&l.spotter),
+            Task::Push(_) => None,
+        }
     }
     pub fn meeting(&self) -> Option<&Rendezvous> {
         if let Task::Push(m) = self { Some(m) } else { None }
@@ -149,6 +170,14 @@ pub struct Mission {
     pub medals: [Medals; 2],
     /// Who and what stands on the ground for it.
     pub company: &'static [Visitor],
+    /// The same after the jet has blown the hay about, if there is hay.
+    pub after: &'static [Visitor],
+    /// Who and what lives there for it, beyond those who always do.
+    pub life: fn() -> Vec<Lively>,
+}
+
+fn nobody() -> Vec<Lively> {
+    Vec::new()
 }
 
 const fn sheep(east: f64, north: f64, heading: f64) -> Visitor {
@@ -162,6 +191,71 @@ const fn clearing(east: f64, north: f64, room: f64) -> Visitor {
 
 /// On the lip of the meadow, where the valley bends round the hill. The evening sun is behind it.
 const DOT: Place = [-39_428.0, -22_322.0];
+
+/// Near the top of a lone hill above the farms, on its north side, with the noon sun behind.
+const BUTTE: Place = [5_150.0, 26_432.0];
+/// The bottom field: its middle, and half its length and width.
+const FIELD: Place = [4_314.0, 26_865.0];
+const ACROSS: [f64; 2] = [192.0, 165.0];
+const ROWS: usize = 22;
+const LONG: usize = 8;
+const FENCES: usize = 30;
+const HILL: usize = 9;
+
+/// Hay in rows from south to north, a fence round it, and somebody on the hill with a few trees gone from in
+/// front of her.
+const fn farm(hay: &'static str) -> [Visitor; ROWS * LONG + FENCES + HILL] {
+    let mut all = [clearing(5_150.0, 26_500.0, 60.0); ROWS * LONG + FENCES + HILL];
+    let mut n = 0;
+    while n < ROWS * LONG {
+        let (row, along) = ((n / LONG) as f64, (n % LONG) as f64);
+        all[n] = Visitor { name: hay, at: [FIELD[0] - ACROSS[1] + 7.5 + 15.0 * row, FIELD[1] - ACROSS[0] + 24.0 + 48.0 * along], heading: 0.0, room: 4.0 };
+        n += 1;
+    }
+    // Eight stretches up each side, and seven along the top and the bottom.
+    let mut k = 0;
+    while k < FENCES {
+        let side = if k % 2 == 0 { -1.0 } else { 1.0 };
+        let i = (k / 2) as f64;
+        all[n + k] = if k < 16 {
+            Visitor { name: "fence", at: [FIELD[0] + side * (ACROSS[1] + 6.0), FIELD[1] - ACROSS[0] + 24.0 + 48.0 * i], heading: 0.0, room: 5.0 }
+        } else {
+            Visitor { name: "fence", at: [FIELD[0] - ACROSS[1] + 21.0 + 48.0 * (i - 8.0), FIELD[1] + side * (ACROSS[0] + 5.0)], heading: std::f64::consts::FRAC_PI_2, room: 5.0 }
+        };
+        k += 1;
+    }
+    let hill = [
+        Visitor { name: "spotter", at: BUTTE, heading: 0.3, room: 14.0 },
+        clearing(5_150.0, 26_470.0, 45.0),
+        clearing(5_100.0, 26_500.0, 60.0),
+        clearing(5_200.0, 26_500.0, 60.0),
+        clearing(5_260.0, 26_540.0, 70.0),
+        clearing(5_040.0, 26_540.0, 70.0),
+        clearing(5_150.0, 26_570.0, 80.0),
+        clearing(4_960.0, 26_500.0, 70.0),
+        clearing(5_340.0, 26_500.0, 70.0),
+    ];
+    let mut k = 0;
+    while k < HILL {
+        all[n + FENCES + k] = hill[k];
+        k += 1;
+    }
+    all
+}
+static RAKED: [Visitor; ROWS * LONG + FENCES + HILL] = farm("windrow");
+static BLOWN: [Visitor; ROWS * LONG + FENCES + HILL] = farm("windrow_blown");
+
+/// Along the river and at the farm.
+fn river() -> Vec<Lively> {
+    vec![
+        Lively::Boat { along: vec![[20_650.0, 19_190.0], [19_700.0, 19_230.0], [18_860.0, 19_250.0]] },
+        Lively::Cranes { count: 70, at: [20_250.0, 18_700.0] },
+        Lively::Pickup { near: [20_900.0, 20_000.0] },
+        Lively::Pickup { near: [5_490.0, 27_450.0] },
+        Lively::Hay { at: FIELD, facing: 0.0, half: ACROSS },
+        Lively::Person { at: [4_314.0, 27_075.0], facing: std::f64::consts::PI, temper: Temper::ShakesFist },
+    ]
+}
 
 /// Four fighters, as they mostly come.
 const fn four(right: f64, high: f64, ahead: f64, bank: f64, speed: f64) -> Group {
@@ -211,7 +305,7 @@ const EVERYONE: [Group; 24] = [
 /// The lake where two valleys part, up in the mountains north of the head of the inlet.
 const LAKE: Place = [-30_184.0, 51_597.0];
 
-pub const MISSIONS: [Mission; 2] = [Mission {
+pub static MISSIONS: [Mission; 3] = [Mission {
     id: "topside",
     title: "TOPSIDE",
     craft: Craft::Raptor,
@@ -239,6 +333,8 @@ pub const MISSIONS: [Mission; 2] = [Mission {
         clearing(-39_390.0, -22_140.0, 90.0),
         clearing(-39_260.0, -22_400.0, 90.0),
     ],
+    after: &[],
+    life: nobody,
 }, Mission {
     id: "push",
     title: "THE PUSH",
@@ -261,6 +357,35 @@ pub const MISSIONS: [Mission; 2] = [Mission {
     // Doing as one is told is about 85, and silver. Gold is for having seen it coming.
     medals: [[40.0, 65.0, 90.0, 97.0]; 2],
     company: &[],
+    after: &[],
+    life: nobody,
+}, Mission {
+    id: "low",
+    title: "THE LOW ROUTE",
+    craft: Craft::Raptor,
+    map: &maps::ALASKA,
+    when: Some((AUGUST_14, 12.2)),
+    start: Start { at: [40_000.0, 9_800.0], height: 1_244.0, heading: 288.0, knots: 420.0, damp: 0.7 },
+    task: Task::Low(LowRoute {
+        way: &[
+            ("THE RIVER", [31_500.0, 12_500.0]),
+            ("THE RIVER", [27_800.0, 13_300.0]),
+            ("THE RIVER", [20_300.0, 18_900.0]),
+            ("THE NARROWS", [10_300.0, 21_900.0]),
+            ("ROUND BEHIND THE HILL", [7_900.0, 25_300.0]),
+            ("THE HILL", [5_250.0, 26_930.0]),
+            ("THE FLATS", [-9_000.0, 22_500.0]),
+        ],
+        spotter: Spotter { at: BUTTE, eye: 1.25, other: [5_128.0, 26_452.0], asks: &[Ask::Look] },
+        beside: 5,
+        floors: [500.0 * FT, 1_000.0 * FT],
+        town: ([3_000.0, 31_300.0], 1_900.0),
+    }),
+    // From scripted players (tests/low.rs). Nobody prints anything here: the story keeps that for later.
+    medals: [[40.0, 57.0, 73.0, 101.0], [60.0, 76.0, 93.0, 101.0]],
+    company: &RAKED,
+    after: &BLOWN,
+    life: river,
 }];
 
 pub fn find(id: &str) -> Option<&'static Mission> {

@@ -13,6 +13,7 @@ mod dust;
 mod ears;
 pub mod fields;
 mod folk;
+mod hay;
 mod herds;
 mod life;
 pub mod picture;
