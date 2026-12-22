@@ -13,18 +13,35 @@ pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
 pub use wgpu;
 
+use guns_core::Frame;
+
 use gpu::{DEPTH_CLEAR, DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
 
+/// Prepend these to a shader, in this order.
 pub const FRAME_WGSL: &str = include_str!("shaders/frame.wgsl");
+pub const LIGHT_WGSL: &str = include_str!("shaders/light.wgsl");
+
+/// Where the camera sits, which decides what to draw of the player's own jet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Seat {
+    /// In the cockpit: draw the cockpit, not the jet around it.
+    Cockpit,
+    /// Outside: draw the whole jet.
+    #[default]
+    Outside,
+}
 
 /// Everything that decides one picture.
 #[derive(Clone, Copy, Debug)]
-pub struct Scene {
+pub struct Scene<'a> {
     pub camera: Camera,
+    pub seat: Seat,
     pub light: Light,
     /// Seconds, for motion that belongs to the picture only.
     pub time: f64,
     pub exposure: f32,
+    /// The world as the simulation left it, already blended to the moment of this picture.
+    pub frame: &'a Frame,
 }
 
 struct Targets {
@@ -126,7 +143,7 @@ impl Renderer {
     }
 
     /// Draw one picture into `output`, which must have the display size and format given earlier.
-    pub fn draw(&mut self, scene: &Scene, output: &wgpu::TextureView) {
+    pub fn draw(&mut self, scene: &Scene<'_>, output: &wgpu::TextureView) {
         let t = &self.targets;
         let u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
         self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));

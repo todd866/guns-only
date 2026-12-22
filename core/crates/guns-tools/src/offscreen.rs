@@ -36,7 +36,7 @@ impl Stage {
     }
 
     /// Tightly packed RGBA, top row first.
-    pub fn picture(&mut self, scene: &Scene) -> Vec<u8> {
+    pub fn picture(&mut self, scene: &Scene<'_>) -> Vec<u8> {
         self.renderer.draw(scene, &self.target.view);
         let gpu = &self.renderer.gpu;
         let mut encoder = gpu.device.create_command_encoder(&Default::default());

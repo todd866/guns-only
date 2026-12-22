@@ -3,8 +3,8 @@
 
 mod offscreen;
 
-use guns_core::{Quat, units::deg, v3};
-use guns_render::{Camera, Light, Quality, Scene};
+use guns_core::{Frame, Quat, units::deg, v3};
+use guns_render::{Camera, Light, Quality, Scene, Seat};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -21,7 +21,10 @@ fn shot(args: &[String]) {
     let out = args.first().expect("a file to write");
     let size = args.get(1).and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let mut stage = offscreen::Stage::open(size, Quality { scale: 1.0, ..Quality::TV });
+    let frame = Frame::default();
     let scene = Scene {
+        seat: Seat::Outside,
+        frame: &frame,
         camera: Camera { eye: v3(0.0, 3000.0, 0.0), att: Quat::from_heading_pitch_bank(0.6, deg(-6.0), deg(25.0)), fov_y: deg(60.0), near: 0.1 },
         light: Light { sun: guns_core::V3::from_heading(deg(70.0), deg(14.0)) },
         time: 0.0,
