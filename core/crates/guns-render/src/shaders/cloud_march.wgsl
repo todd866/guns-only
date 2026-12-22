@@ -86,6 +86,8 @@ struct Matter {
   uneven: f32,
   // Below 0 in the creases between billows, above on their heads.
   proud: f32,
+  // How dark the underside is here: 0 well above the base, up to 1 in the hollows of it.
+  under: f32,
 }
 
 // The cloud at q, once billows have been carved out of the hull. `away` is the distance to the hull,
@@ -105,14 +107,19 @@ fn matter(q: vec3f, away: f32, size: f32, worn: f32, fine: f32) -> Matter {
     bits = mix(bits, mix(34.0 * (1.0 - f.g), 34.0 * (1.0 - f.r) + 17.0 * (1.0 - f.a), round), fine);
     wisps = (f.g - 0.51) * fine;
   }
-  let depth = 34.0 - away - carved - bits * (1.0 + 1.5 * worn) - 45.0 * worn;
+  // Air reaches its dew point higher in some places than others, so the base is hollowed between
+  // hanging shreds, and its rim is torn deeper than the rest.
+  let low = 1.0 - smoothstep(60.0, 380.0, up);
+  let hollow = smoothstep(0.36, 0.68, n.b);
+  let shred = 0.5 - n.g;
+  let depth = 34.0 - away - carved * (1.0 + 0.5 * low) - bits * (1.0 + 1.5 * worn) - 45.0 * worn;
   let edge = mix(65.0, 14.0, round) + 90.0 * worn;
-  // The base is flat, a little ragged, and fades in over a wingspan or two.
-  let base = smoothstep(0.0, 70.0, up + 34.0 * n.b);
+  // It fades in over a wingspan or two.
+  let base = smoothstep(0.0, 70.0, up + 30.0 - 130.0 * hollow - 90.0 * shred - (bits - 16.0) * 1.5);
   let body = clamp(depth / edge, 0.0, 1.0) * base;
   // Even the heart of a cloud is lumpy.
   let uneven = clamp((n.b - 0.5) * 2.6 + wisps * 2.6, -1.0, 1.0);
-  return Matter(body * (0.6 + 0.4 * uneven) * (1.0 - 0.45 * worn), uneven, (n.a - 0.7) * 2.2 + (n.r - 0.7) * 1.2 + (16.0 - bits) * 0.035);
+  return Matter(body * (0.6 + 0.4 * uneven) * (1.0 - 0.45 * worn), uneven, (n.a - 0.7) * 2.2 + (n.r - 0.7) * 1.2 + (16.0 - bits) * 0.035, low * clamp(0.4 + 0.6 * hollow + 1.1 * shred, 0.0, 1.0));
 }
 
 fn hull_at(q: vec3f) -> f32 {
@@ -200,6 +207,9 @@ fn march(d: vec3f, jitter: f32) -> Seen {
 
     // Creases see less of the sky, the sun and each other.
     glow *= 1.0 + 0.42 * clamp(here.proud, -1.0, 0.5) * (1.0 - within);
+    // The more cloud stands above, the darker the underside, and its hollows most of all. What is lost
+    // is the sun's warmth before the sky's blue.
+    glow *= 1.0 - vec3f(0.86, 0.82, 0.74) * here.under * smoothstep(0.0, 0.6, 1.0 - around.g) * (1.0 - within);
 
     let taken = through * (1.0 - exp(-CLOUD_LOSS * here.thick * stride));
     if (through > 0.97 && through - taken <= 0.97) { near = t; }

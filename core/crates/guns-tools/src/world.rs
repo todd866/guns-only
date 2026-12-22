@@ -20,7 +20,7 @@ use crate::picture::Picture;
 
 const FRAME_TIME: f64 = 1.0 / 60.0;
 const SPEED: f64 = 230.0;
-const NAMES: [&str; 6] = ["canyon", "forest", "final", "cockpit", "low", "shaded"];
+const NAMES: [&str; 8] = ["canyon", "forest", "final", "cockpit", "low", "shaded", "turning", "beneath"];
 
 pub struct Shot {
     player: JetFrame,
@@ -47,6 +47,10 @@ pub fn shot(stage: &mut Stage, name: &str, before: f64) -> Shot {
         "low" => (Quat::from_heading_pitch_bank(deg(62.0), 0.0, 0.0), v3(21_600.0, 0.0, 12_300.0), 16.0),
         // Among the mountains, where one of them stands before the sun.
         "shaded" => (Quat::from_heading_pitch_bank(deg(150.0), 0.0, deg(4.0)), out_of_the_sun(stage), 60.0),
+        // The first hard turn of a flight, a little below the clouds. Their bases stand on edge.
+        "turning" => (Quat::from_heading_pitch_bank(deg(205.0), deg(6.0), deg(62.0)), v3(18_000.0, 1_140.0, 42_000.0), f64::NAN),
+        // Just under the bases, looking along them.
+        "beneath" => (Quat::from_heading_pitch_bank(deg(225.0), deg(4.0), 0.0), v3(18_000.0, 1_330.0, 42_000.0), f64::NAN),
         // Down the canyon, below its rim.
         _ => (Quat::from_heading_pitch_bank(deg(133.0), 0.0, deg(4.0)), v3(33_300.0, 0.0, 27_900.0), 85.0),
     };
@@ -75,6 +79,9 @@ pub fn shot(stage: &mut Stage, name: &str, before: f64) -> Shot {
     let (camera, seat) = match name {
         "canyon" => behind(1.0, 3.2, 21.0, -7.0, 14.0),
         "forest" => behind(-1.0, 4.0, 24.0, -5.0, -6.0),
+        // As the game's own camera does, this one rolls with the jet.
+        "turning" => (Camera { eye: player.pos + att.rotate(v3(0.0, 5.5, -27.0)), att, fov_y: deg(52.0), near: 0.5 }, Seat::Outside),
+        "beneath" => (Camera { eye: player.pos + att.rotate(v3(0.0, 4.0, -27.0)), att: Quat::from_heading_pitch_bank(heading, deg(12.0), 0.0), fov_y: deg(60.0), near: 0.5 }, Seat::Outside),
         "low" => behind(3.0, 7.0, 26.0, -8.0, 4.0),
         "final" => behind(2.0, 4.5, 27.0, -5.0, -7.0),
         "cockpit" => {
