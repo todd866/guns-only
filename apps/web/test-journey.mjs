@@ -16,14 +16,15 @@ const SAVED = "guns-only-flight";
 
 /** The visits: a computer, and a phone held both ways. */
 const VISITS = {
-  desk: { size: { width: 640, height: 360 }, photograph: [640, 360] },
+  // Keys and a wide window, drawn at a phone's detail: a computer's takes twenty seconds a picture in software.
+  desk: { size: { width: 480, height: 270 }, photograph: [480, 270], light: true },
   upright: { size: { width: 390, height: 844 }, insets: { left: 0, right: 0, top: 47, bottom: 34 }, photograph: [390, 260] },
   lying: { size: { width: 844, height: 390 }, insets: { left: 47, right: 47, top: 0, bottom: 21 }, photograph: [844, 390] },
 };
 
 export async function visitForTheFirstTime(browser, address, out, watch, kind) {
-  const { size, insets, photograph } = VISITS[kind], phone = !!insets;
-  const context = await browser.newContext({ viewport: size, acceptDownloads: true, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
+  const { size, insets, photograph, light } = VISITS[kind], phone = !!insets;
+  const context = await browser.newContext({ viewport: size, acceptDownloads: true, ...light && { userAgent: IPHONE }, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
   const page = await context.newPage();
   const { heard, well } = watch(page);
   const hands = phone ? await fingers(context, page, size, insets) : keys(page);
