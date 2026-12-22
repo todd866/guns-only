@@ -8,9 +8,12 @@
 
 pub mod camera;
 pub mod gpu;
+pub mod land;
 
 pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
+pub use guns_world;
+use land::Land;
 pub use wgpu;
 
 use guns_core::Frame;
@@ -63,6 +66,7 @@ pub struct Renderer {
     finish_layout: wgpu::BindGroupLayout,
     smooth_clamp: wgpu::Sampler,
     targets: Targets,
+    pub land: Land,
 }
 
 impl Renderer {
@@ -133,7 +137,8 @@ impl Renderer {
             None,
         );
         let targets = make_targets(&gpu, &finish_layout, &smooth_clamp, display);
-        Renderer { gpu, uniforms, frame_group, sky, finish, finish_layout, smooth_clamp, targets }
+        let land = Land::new(&gpu, &frame_layout);
+        Renderer { gpu, uniforms, frame_group, sky, finish, finish_layout, smooth_clamp, targets, land }
     }
 
     pub fn resize(&mut self, display: (u32, u32)) {
@@ -148,6 +153,7 @@ impl Renderer {
         let u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
         self.gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        self.land.prepare(&self.gpu, &mut encoder, &scene.camera, &scene.light, t.scene);
         {
             let store = if t.resolved.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -167,8 +173,10 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.frame_group, &[]);
             // Solid things go here, nearest first; the sky fills whatever they leave.
+            self.land.draw_solid(&mut pass);
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
+            self.land.draw_clear(&mut pass);
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

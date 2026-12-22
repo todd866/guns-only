@@ -1,5 +1,6 @@
 //! Draw into memory instead of onto a display.
 
+use guns_render::land::{Land, LandError, LandFiles};
 use guns_render::{Gpu, Quality, Renderer, Scene, wgpu};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -33,6 +34,22 @@ impl Stage {
 
     pub fn device_name(&self) -> String {
         self.renderer.gpu.adapter.get_info().name
+    }
+
+    /// Bring in the landscape. Without it there is only sky.
+    pub fn load_land(&mut self, files: &LandFiles<'_>) -> Result<&mut Land, LandError> {
+        self.renderer.land.load(&self.renderer.gpu, files)?;
+        Ok(&mut self.renderer.land)
+    }
+
+    pub fn land(&mut self) -> &mut Land {
+        &mut self.renderer.land
+    }
+
+    /// Draw without looking at the result, for timing.
+    pub fn draw(&mut self, scene: &Scene<'_>) {
+        self.renderer.draw(scene, &self.target.view);
+        self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
     }
 
     /// Tightly packed RGBA, top row first.

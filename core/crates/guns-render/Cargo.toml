@@ -11,7 +11,9 @@ workspace = true
 
 [dependencies]
 guns-core.workspace = true
+guns-world.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
+half = { version = "2", features = ["bytemuck"] }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]

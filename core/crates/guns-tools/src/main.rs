@@ -1,6 +1,8 @@
 //! `guns shot OUT.png [WIDTHxHEIGHT]`: draw one picture with no display attached.
+//! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]`: draw named pictures of the land; see land.rs.
 #![allow(clippy::disallowed_methods)]
 
+mod land;
 mod offscreen;
 
 use guns_core::{Frame, Quat, units::deg, v3};
@@ -10,8 +12,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("shot") => shot(&args[1..]),
+        Some("land") => land::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);
         }
     }
