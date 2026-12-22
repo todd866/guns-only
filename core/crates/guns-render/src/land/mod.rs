@@ -139,7 +139,7 @@ const PATCH_ROOM: usize = 512;
 struct Pipelines {
     ground: [wgpu::RenderPipeline; 3],
     /// Whole, going and coming: see `crowd::Fade`.
-    scenery: [wgpu::RenderPipeline; 3],
+    scenery: [wgpu::RenderPipeline; 4],
     grass: wgpu::RenderPipeline,
     lamps: wgpu::RenderPipeline,
 }
@@ -537,7 +537,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3]) -> Pipelines {
     let lamps = shader("lamps", &[include_str!("../shaders/land/lamps.wgsl")]);
     Pipelines {
         ground: [2.0, 1.0, 0.0].map(|tier| pipeline("ground", (&ground, "fs"), &[("TIER", tier)], &[rows(size_of::<Patch>(), each_one, &two)], false)),
-        scenery: [("fs", 0.0), ("fs_changing", 0.0), ("fs_changing", 1.0)].map(|(entry, coming)| {
+        scenery: [("fs", 0.0), ("fs_near", 0.0), ("fs_changing", 0.0), ("fs_changing", 1.0)].map(|(entry, coming)| {
             pipeline("scenery", (&scenery, entry), &[("COMING", coming)], &[rows(size_of::<Corner>(), each_corner, &corner), rows(size_of::<Placed>(), each_one, &placed)], false)
         }),
         grass: pipeline("grass", (&grass, "fs"), &[], &[], false),

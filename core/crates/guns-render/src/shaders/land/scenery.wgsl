@@ -1,5 +1,5 @@
-// Trees and buildings: whole models, never cut out with transparency, so that a tiled graphics card
-// can throw away what is hidden before shading it.
+// Trees and buildings: whole models, not cut out with transparency, so that a tiled graphics card can throw
+// away what is hidden before shading it. Only the few trees closest to the eye are, by fs_near.
 
 struct V {
   @builtin(position) clip: vec4f,
@@ -111,6 +111,53 @@ fn seen(in: V) -> vec4f {
 }
 
 @fragment fn fs(in: V) -> @location(0) vec4f { return seen(in); }
+
+// A leaf in each square of a grid, a long oval lying any way round. Below 1 is inside it. The second number is
+// the leaf's own, 0..1.
+fn leaf(uv: vec2f, salt: i32) -> vec2f {
+  let cell = floor(uv);
+  let own = hashed(vec3i(vec2i(cell), salt));
+  let off = uv - cell - 0.5 - (vec2f(f32(own & 255u), f32((own >> 8u) & 255u)) / 255.0 - 0.5) * 0.24;
+  let turn = f32((own >> 16u) & 255u) / 255.0 * 6.2832;
+  let along = vec2f(cos(turn), sin(turn));
+  let across = dot(off, vec2f(-along.y, along.x)) / 0.27;
+  return vec2f(length(vec2f(dot(off, along) / 0.52, across)), f32(own >> 24u) / 255.0);
+}
+
+fn hashed(v: vec3i) -> u32 {
+  var h = u32(v.x) * 0x9E3779B1u ^ u32(v.y) * 0x85EBCA77u ^ u32(v.z) * 0xC2B2AE3Du;
+  h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+  h = (h ^ (h >> 12u)) * 0x297A2D39u;
+  return h ^ (h >> 15u);
+}
+
+// Close to, the models' sprays of leaves are flat shards a metre long. Leaves are cut out of them here, so that
+// their outlines break up. They fill in with distance, before a leaf is as small as a pixel, and thin out right
+// in front of the eye, where they would only be in the way.
+@fragment fn fs_near(in: V) -> Some {
+  let away = length(in.p);
+  let wide = max(length(dpdx(in.p)), length(dpdy(in.p)));
+  let place = vec3f(place_of(in.p).x, in.p.y + frame.eye.y, place_of(in.p).y);
+  let side = abs(normalize(in.n));
+  var uv = place.xz;
+  if (side.x > side.y && side.x >= side.z) { uv = place.zy; } else if (side.z > side.y) { uv = place.xy; }
+  let low = leaf(uv * 4.6, 1);
+  let high = leaf(uv.yx * 5.3 + 0.37, 2);
+  var color = seen(in);
+  if (in.made_of != LEAVES) { return Some(color, 15u); }
+  let nearest = select(low, high, high.x < low.x);
+  let filled = smoothstep(0.018, 0.055, wide) + smoothstep(40.0, 58.0, away);
+  let room = mix(0.25, 1.0, smoothstep(3.0, 11.0, away)) + 3.0 * filled;
+  // As many of the pixel's four samples as the leaf covers, so that its edge is smooth.
+  let edge = max(wide * 5.0 / 0.27, 0.001);
+  let share = saturate((room - nearest.x) / edge + 0.5);
+  let mask = u32(share * 4.0 + 0.5);
+  if (mask == 0u) { discard; }
+  let shade = mix(0.72 + 0.56 * nearest.y, 1.0, saturate(filled));
+  // The rib and the curl of the leaf.
+  let curl = mix(1.12 - 0.30 * nearest.x, 1.0, saturate(filled));
+  return Some(vec4f(color.rgb * shade * curl, color.a), (1u << mask) - 1u);
+}
 
 // Set for the simpler of the two models a changing tree is drawn with.
 override COMING: bool = false;

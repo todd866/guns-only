@@ -61,11 +61,16 @@ pub fn turned(heading: f64) -> [i16; 2] {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fade {
     Whole,
+    /// So close that its leaves are cut out one by one.
+    Near,
     /// The finer model on its way out, and the simpler one on its way in.
     Out,
     In,
 }
-const FADES: [Fade; 3] = [Fade::Whole, Fade::Out, Fade::In];
+const FADES: [Fade; 4] = [Fade::Whole, Fade::Near, Fade::Out, Fade::In];
+/// Closer than this the leaves are cut out, metres. Farther off they are smaller than a pixel. Keep in step with
+/// scenery.wgsl.
+const LEAFY: f32 = 60.0;
 /// The share of a model's range over which it changes to the next. Keep in step with scenery.wgsl.
 const BAND: f32 = 0.15;
 
@@ -114,8 +119,8 @@ impl Crowd {
         self.write(gpu, placed, kit, &runs);
     }
 
-    /// Finest first, which is also nearest first, and those that are changing last, because the card
-    /// cannot tell early what they hide. Whatever there is no room for is far away.
+    /// Finest first, which is also nearest first, and those that are changing or cut out last, because the
+    /// card cannot tell early what they hide. Whatever there is no room for is far away.
     fn write(&mut self, gpu: &Gpu, placed: &wgpu::Buffer, kit: &Kit, runs: &Runs<'_>) {
         self.draws.clear();
         let mut parts: Vec<&[Placed]> = Vec::new();
@@ -185,9 +190,11 @@ impl Crowd {
                 let foot = middle[1] - p.tall * 0.5;
                 let away = middle[0] * middle[0] + foot * foot + middle[2] * middle[2];
                 let version = (away > ends[0][1]) as usize + (away > ends[1][1]) as usize;
-                if version < 2 && away > ends[version][0] {
-                    self.piles[kinds + pile + version].push(*p);
-                    self.piles[2 * kinds + pile + version + 1].push(*p);
+                if away < LEAFY * LEAFY && version == 0 {
+                    self.piles[Fade::Near as usize * kinds + pile].push(*p);
+                } else if version < 2 && away > ends[version][0] {
+                    self.piles[Fade::Out as usize * kinds + pile + version].push(*p);
+                    self.piles[Fade::In as usize * kinds + pile + version + 1].push(*p);
                 } else {
                     self.piles[pile + version].push(*p);
                 }
