@@ -2,7 +2,7 @@ title: Take off, and come back round the circuit to land
 area: missions
 rank: 0
 size: 3h
-state: underway
+state: done
 needs:
 skills: rust, flight
 files: core/crates/guns-app/src/circuit.rs core/crates/guns-app/src/runway.rs core/crates/guns-app/src/flight.rs core/crates/guns-app/src/hands.rs core/crates/guns-app/src/hud.rs

@@ -7,7 +7,6 @@ use crate::pace::Pace;
 use crate::timing::Cost;
 use guns_core::{DeviceInput, Frame};
 use guns_metalfx::Scaler;
-use guns_render::guns_life::Country;
 use guns_render::guns_world::Ground;
 use guns_render::darkroom::{Copying, Print};
 use guns_render::{CloudField, Darkroom, Gpu, GpuError, OverlayPass, Quality, Renderer, Scene, Seat, wgpu};
@@ -131,11 +130,6 @@ impl Screen {
         Ok(ground)
     }
 
-    /// The land as those who live on it know it, once it is loaded.
-    pub fn country(&self) -> Option<Arc<dyn Country>> {
-        self.renderer.land.country().map(|c| c as Arc<dyn Country>)
-    }
-
     /// Draw every kind of picture once where nobody sees it. The first use of anything costs the graphics
     /// card far more than the second: better now than in the first seconds of a flight.
     pub fn rehearse(&mut self, app: &mut App) {
@@ -165,6 +159,7 @@ impl Screen {
     /// One picture: move the game on to the moment it will be seen, and draw that.
     pub fn show(&mut self, app: &mut App, shown_at: f64, size: (u32, u32), input: &DeviceInput) -> (Outcome, Feedback) {
         let start = Instant::now();
+        app.set_shape(size);
         let feedback = app.advance(shown_at, input);
         let think = milliseconds(start);
         if app.take_cut() {

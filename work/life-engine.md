@@ -2,7 +2,7 @@ title: Cars with dust, birds and farms
 area: world
 rank: 0
 size: 3h
-state: underway
+state: done
 needs:
 skills: rust, graphics
 files: core/crates/guns-life/ core/crates/guns-render/src/life/

@@ -31,7 +31,7 @@ impl Button {
             Button::Again => "AGAIN",
             Button::Save => "SAVE",
             Button::Album => "ALBUM",
-            Button::Free => "FREE FLIGHT",
+            Button::Free => "SOMETHING ELSE",
             Button::Close => "CLOSE",
         }
     }
@@ -113,7 +113,7 @@ pub fn flying(o: &mut Overlay, v: &View) {
 fn speech(o: &mut Overlay, v: &View) {
     let Some((line, solid)) = v.run.speech.showing() else { return };
     let size = 23.0;
-    let wide = (o.width - 2.0 * SAFE - 420.0).clamp(520.0, 1_020.0);
+    let wide = (o.width - 2.0 * SAFE - 560.0).clamp(520.0, 1_000.0);
     let lines = wrapped(line.text, size, wide);
     let broad = lines.iter().map(|l| Overlay::text_width(l, size)).fold(0.0, f32::max).max(Overlay::text_width(line.who, 16.0));
     let chip = v.run.calling().map(|ask| control(ask, v.device, v.run.eye(), v.jet));
@@ -192,7 +192,7 @@ fn aim(o: &mut Overlay, v: &View) {
     let from = o.mark();
     let going = at(v.jet.vel.unit_or(v.jet.att.forward()));
     if let Some(p) = going {
-        path_marker(o, p, faded(WHITE, 0.8));
+        path_marker(o, p, 1.0, faded(WHITE, 0.8));
     }
     if let Some(p) = v.ring.and_then(|r| at(r.direction())) {
         o.ring(p, 30.0, 3.2, GREEN);

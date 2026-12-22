@@ -18,6 +18,7 @@ mod plants;
 use std::sync::Arc;
 
 use guns_core::V3;
+use guns_life::picture::WASH;
 use guns_world::{Ground, PackError, runway};
 
 use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
@@ -93,6 +94,7 @@ struct LandUniforms {
     grass: [f32; 4],
     grass_cell: [f32; 4],
     trees: [f32; 4],
+    wash: [[f32; 4]; WASH],
 }
 
 #[repr(C)]
@@ -148,6 +150,8 @@ pub struct Land {
     /// Where the camera is about to jump to, and how many squares of trees to grow there with each picture
     /// until it does. Then the jump costs no more than any other picture.
     pub next: Option<(V3, usize)>,
+    /// Where a low jet has just gone over: see [`guns_life::Picture::wash`].
+    pub(crate) wash: Vec<(V3, f32, f32)>,
     pub hills: Hills,
     layout: wgpu::BindGroupLayout,
     pipelines: Pipelines,
@@ -219,6 +223,7 @@ impl Land {
         Land {
             season: Season::default(),
             next: None,
+            wash: Vec::with_capacity(WASH),
             hills: Hills::new(gpu),
             pipelines: pipelines(gpu, [frame_layout, &layout, jet_shadows]),
             layout,
@@ -263,10 +268,6 @@ impl Land {
         self.loaded.as_ref().map(|l| &l.ground)
     }
 
-    /// The same with what covers it, for whatever is to live there.
-    pub fn country(&self) -> Option<Arc<Countryside>> {
-        self.loaded.as_ref().map(|l| Arc::new(Countryside { ground: l.ground.clone(), soil: l.soil.clone() }))
-    }
     /// Put these on the ground in place of the last visitors, and clear the trees from around them. Costs
     /// a moment, so do it with a cut.
     pub fn receive(&mut self, visitors: &[Visitor]) -> Result<(), LandError> {
@@ -275,6 +276,16 @@ impl Land {
         l.plants.forget();
         l.paint.forget();
         Ok(())
+    }
+
+    /// The same with what covers it, for whatever is to live there.
+    pub fn country(&self) -> Option<Arc<Countryside>> {
+        self.loaded.as_ref().map(|l| Arc::new(Countryside { ground: l.ground.clone(), soil: l.soil.clone() }))
+    }
+
+    /// The houses, for whoever lives in them.
+    pub fn homes(&self) -> impl Iterator<Item = guns_life::Home> {
+        self.loaded.iter().flat_map(|l| l.places.standing.iter().filter(|s| l.kit.items[s.item].name.starts_with("house")).map(|s| guns_life::Home { at: s.at, heading: s.heading, tall: l.kit.items[s.item].height() as f64 }))
     }
 
     /// Choose what to draw. Call it before the scene's own pass begins.
@@ -326,7 +337,8 @@ impl Land {
             runway: [(runway::THRESHOLD.x - eye.x) as f32, (runway::THRESHOLD.z - eye.z) as f32, sin as f32, cos as f32],
             grass: [(east * cell as f64 - eye.x) as f32, (north * cell as f64 - eye.z) as f32, cell, side as f32],
             grass_cell: [east as f32, north as f32, 0.0, above_ground as f32],
-            trees: [1.0 / budget.sight, budget.full, budget.simple, 0.0],
+            trees: [1.0 / budget.sight, budget.full, budget.simple, self.wash.len() as f32],
+            wash: core::array::from_fn(|k| self.wash.get(k).map_or([0.0; 4], |(at, age, strength)| [(at.x - eye.x) as f32, (at.z - eye.z) as f32, *age, *strength])),
         };
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
     }
