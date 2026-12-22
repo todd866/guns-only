@@ -1,0 +1,96 @@
+//! Input, in two stages. A shell reports the raw hardware as [`DeviceInput`]. The core turns that
+//! into [`Controls`], the pilot's intent, which is all the simulation ever sees and all a replay
+//! needs to store.
+
+/// Which kind of hardware the player last touched. The game has a different set of rules for each
+/// of the first two, not just a different button map.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Device {
+    #[default]
+    None = 0,
+    /// Any controller with two sticks and triggers.
+    Pad = 1,
+    /// Apple's Siri Remote: one thumb on a small touch pad, a click, and two spare buttons.
+    Remote = 2,
+    Keyboard = 3,
+    Touch = 4,
+}
+
+impl Device {
+    pub fn from_u32(v: u32) -> Device {
+        match v {
+            1 => Device::Pad,
+            2 => Device::Remote,
+            3 => Device::Keyboard,
+            4 => Device::Touch,
+            _ => Device::None,
+        }
+    }
+}
+
+/// Button bits in [`DeviceInput::buttons`].
+pub mod button {
+    pub const A: u32 = 1 << 0;
+    pub const B: u32 = 1 << 1;
+    pub const X: u32 = 1 << 2;
+    pub const Y: u32 = 1 << 3;
+    pub const LB: u32 = 1 << 4;
+    pub const RB: u32 = 1 << 5;
+    pub const L3: u32 = 1 << 6;
+    pub const R3: u32 = 1 << 7;
+    pub const UP: u32 = 1 << 8;
+    pub const DOWN: u32 = 1 << 9;
+    pub const LEFT: u32 = 1 << 10;
+    pub const RIGHT: u32 = 1 << 11;
+    /// Start, or the remote's Back button. It pauses in flight and goes back in a menu.
+    pub const MENU: u32 = 1 << 12;
+    pub const OPTIONS: u32 = 1 << 13;
+    /// The remote's centre press.
+    pub const CLICK: u32 = 1 << 14;
+    pub const PLAY_PAUSE: u32 = 1 << 15;
+}
+
+/// Raw hardware state, sampled once per display frame. Plain data, so it can cross a C or
+/// WebAssembly boundary unchanged.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DeviceInput {
+    /// A [`Device`] value.
+    pub device: u32,
+    /// Buttons held now: [`button`] bits.
+    pub buttons: u32,
+    /// Sticks, -1..1, x to the right and y up (stick pushed away from the player).
+    pub left: [f32; 2],
+    pub right: [f32; 2],
+    /// Left and right triggers, 0..1.
+    pub triggers: [f32; 2],
+    /// Thumb position on the remote's pad, -1..1, x right and y up. Holds its last value when the
+    /// thumb lifts; read [`DeviceInput::touching`] first.
+    pub touch: [f32; 2],
+    /// 1 while a thumb rests on the pad.
+    pub touching: u32,
+    /// How many controllers are connected, so menus can offer the right mode.
+    pub pads: u32,
+}
+
+/// What the pilot asks the jet to do this tick. Normalised, already filtered and shaped.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Controls {
+    /// -1 full push .. +1 full pull.
+    pub pitch: f64,
+    /// -1 left .. +1 right.
+    pub roll: f64,
+    /// -1 left pedal .. +1 right pedal.
+    pub yaw: f64,
+    /// 0 idle .. 1 military power .. 2 full afterburner.
+    pub throttle: f64,
+    pub trigger: bool,
+    pub speed_brake: bool,
+    /// Ask the flight controls for more than the comfortable limit, at the cost of energy.
+    pub override_limit: bool,
+    /// Bank the score and go home.
+    pub go_home: bool,
+    /// Change the padlocked target this tick.
+    pub next_target: bool,
+}

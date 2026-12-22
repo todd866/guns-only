@@ -1,0 +1,20 @@
+[package]
+name = "guns-tools"
+description = "Command-line tools: pictures, film and playtests without a display"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "guns"
+path = "src/main.rs"
+
+[dependencies]
+guns-core.workspace = true
+guns-render.workspace = true
+pollster = "0.4"
+png = "0.18"

@@ -1,0 +1,46 @@
+# Guns Only core: everything that is not a platform shell.
+# One simulation, one renderer, one synthesiser. The shells in ../apps only pass input in and
+# hand a surface and an audio buffer over.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+# See clippy.toml: platform maths functions differ in the last bit between Apple, Linux and the
+# browser, and one bit is enough to make a replay diverge.
+disallowed_methods = "deny"
+
+[workspace.dependencies]
+guns-core = { path = "crates/guns-core" }
+guns-render = { path = "crates/guns-render" }
+libm = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"
+
+[profile.dev]
+opt-level = 1
+
+# Dependencies are always optimised: the renderer is unusable otherwise.
+[profile.dev.package."*"]
+opt-level = 3
+
+# Fast optimised build for test runs and screenshots on a busy machine.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
