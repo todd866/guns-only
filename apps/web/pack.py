@@ -127,7 +127,7 @@ def main(assets, out, code, sound):
 
     jet = (models / "f22_color.png", models / "f22_detail.png")
     # Seen for the first seconds only.
-    color, planes = skin(*jet, 768, 65)
+    color, planes = skin(*jet, 1024, 50)
     put("code", True, code.read_bytes())
     worlds = {number: (assets / "world" / m["world"]).read_bytes() for number, m in MAPS.items()}
     for number, m in MAPS.items():
