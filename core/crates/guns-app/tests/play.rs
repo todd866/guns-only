@@ -165,7 +165,7 @@ fn a_long_sleep_does_not_race_to_catch_up() {
 
 /// Level ground with a runway on it, a long way from the canyon.
 struct Field;
-const RUNWAY: Runway = Runway { threshold: v3(33_000.0, 335.8, 29_700.0), heading: 5.934, length: 2_800.0, width: 45.0 };
+const RUNWAY: Runway = Runway { threshold: v3(33_000.0, 335.8, 29_700.0), heading: 5.934, length: 2_800.0, width: 45.0, break_left: true };
 impl Land for Field {
     fn height(&self, _: f64, _: f64) -> f64 {
         RUNWAY.threshold.y

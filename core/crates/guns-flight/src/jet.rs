@@ -138,11 +138,16 @@ impl Jet {
         self.gear.down && self.gear.leg >= 1.0 - LOCKED
     }
 
-    /// Calibrated airspeed for a landing, m/s: slow enough to stop, with the nose no higher than the pilot
-    /// can see over. It falls with the jet's weight.
+    /// Calibrated airspeed, m/s, at which the wing carries the jet at the angle of attack it lands at. It
+    /// falls with the jet's weight, which is why the angle is what a pilot flies.
     pub fn approach_speed(&self) -> f64 {
-        const NOSE_UP: f64 = 0.24;
-        (2.0 * self.mass * G0 / (SEA_LEVEL_DENSITY * WING_AREA * self.law.cl(NOSE_UP, 0.0))).sqrt()
+        (2.0 * self.mass * G0 / (SEA_LEVEL_DENSITY * WING_AREA * self.law.cl(ON_SPEED, 0.0))).sqrt()
+    }
+
+    /// Lift and drag of the jet with its nose raised by `pitch` and rolling along level ground, newtons.
+    pub fn lift_and_drag_on_wheels(&self, pitch: f64) -> (f64, f64) {
+        let force = self.dynamic_pressure() * WING_AREA;
+        (force * self.law.cl(pitch, 0.0), force * (self.law.cd(pitch, self.mach(), 0.0) + self.shape.drag))
     }
 
     /// The engines, brake and flaps alone, for a jet whose wheels carry it.

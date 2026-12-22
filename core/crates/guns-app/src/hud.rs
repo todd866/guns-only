@@ -3,13 +3,17 @@
 
 use crate::camera::View;
 use crate::menu::{Choice, Menu, Page};
-use crate::runway::{Fault, Runway, Touchdown};
+use crate::circuit::{CLEAR, GEAR_LIMIT, NOSE_DOWN};
+use crate::flight::Begin;
+use crate::runway::{Fault, GLIDE, Landing, Runway, Touchdown};
 use crate::settings::Settings;
 use crate::timing::Second;
 use guns_core::math::{TAU, cos, remainder, wrap_tau};
 use guns_core::units::{FT, KT, NM, deg, to_deg, to_ft, to_kt};
+use guns_core::frame::Leg;
 use guns_core::{Device, Frame, V3};
 use guns_flight::Handling;
+use guns_flight::f22::ON_SPEED;
 use guns_render::Camera;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
@@ -33,12 +37,12 @@ pub struct Shown<'a> {
     /// Why the touchdown broke the jet, if one did.
     pub fault: Option<Fault>,
     pub runway: Option<Runway>,
-    /// The last landing and its grade, once the grade is sure.
-    pub landed: Option<(u32, Touchdown)>,
-    /// Calibrated airspeed to land at, m/s.
-    pub land_at: f64,
-    /// Every flight begins on the way in to land.
-    pub practice: bool,
+    /// The last landing, once its grade is sure.
+    pub landed: Option<(Landing, Touchdown)>,
+    /// Calibrated airspeed to raise the nose at, m/s.
+    pub rotate: f64,
+    /// Where the next flight begins.
+    pub begin: Begin,
     /// How much of the picture is hidden in white, 0..1.
     pub veil: f32,
     pub timing: Option<&'a Second>,
@@ -69,7 +73,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             attitude(&mut o, s, ink);
         }
         numbers(&mut o, s, ink);
-        landing(&mut o, s, ink);
+        runway(&mut o, s, ink);
         o.shade_since(from, EDGE);
     }
     let centre = o.width * 0.5;
@@ -77,12 +81,13 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         // Messages from the air wait until the menu is out of the way.
     } else if s.frame.gcas.flying && s.crashed.is_none() {
         note(&mut o, "TERRAIN", 330.0, AMBER);
-    } else if let Some((grade, touchdown)) = s.landed {
-        landed(&mut o, s.device, grade, &touchdown);
-    } else if s.frame.approach.flare && s.frame.approach.active {
-        note(&mut o, "PULL GENTLY", 300.0, GREEN);
     } else if let Some(words) = s.note {
         note(&mut o, words, 300.0, WHITE);
+    } else if let Some((words, ink)) = advice(s).filter(|_| s.settings.help && s.crashed.is_none()) {
+        note(&mut o, &words, 250.0, ink);
+    }
+    if let Some((landing, touchdown)) = s.landed.filter(|_| s.menu.page == Page::Flying && s.crashed.is_none()) {
+        landed(&mut o, s.device, &landing, &touchdown);
     }
     if let Some(t) = s.crashed {
         // Fade out while the next flight is made ready.
@@ -122,10 +127,7 @@ fn note(o: &mut Overlay, words: &str, y: f32, ink: Ink) {
 fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
     let (jet, eye) = (&s.frame.player, s.camera.eye);
     let wide = o.width;
-    let on_screen = |dir: V3| {
-        let (x, y) = s.camera.project(wide as f64 / HEIGHT as f64, eye + dir * 1000.0)?;
-        Some([(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT])
-    };
+    let on_screen = |dir: V3| shows_at(s, wide, eye + dir * 1000.0);
     let Some(nose) = on_screen(jet.att.forward()) else { return };
     // The glass is only so big. Keep to a circle round the nose.
     let on_glass = |p: [f32; 2]| ((p[0] - nose[0]).powi(2) + (p[1] - nose[1]).powi(2)).sqrt() < 235.0;
@@ -164,12 +166,23 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
             }
         }
     }
-    if let Some([x, y]) = on_screen(along).filter(|p| on_glass(*p)) {
-        o.ring([x, y], 9.0, 2.4, ink);
-        o.line([x - 24.0, y], [x - 9.0, y], 2.4, ink);
-        o.line([x + 9.0, y], [x + 24.0, y], 2.4, ink);
-        o.line([x, y - 9.0], [x, y - 19.0], 2.4, ink);
+    if let Some(at) = on_screen(along).filter(|p| on_glass(*p)) {
+        path_marker(o, at, ink);
     }
+}
+
+/// Where a place in the world shows on the screen, if it is ahead.
+fn shows_at(s: &Shown, wide: f32, place: V3) -> Option<[f32; 2]> {
+    let (x, y) = s.camera.project(wide as f64 / HEIGHT as f64, place)?;
+    Some([(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT])
+}
+
+/// Where the jet is going, whatever its nose is doing.
+fn path_marker(o: &mut Overlay, [x, y]: [f32; 2], ink: Ink) {
+    o.ring([x, y], 9.0, 2.4, ink);
+    o.line([x - 24.0, y], [x - 9.0, y], 2.4, ink);
+    o.line([x + 9.0, y], [x + 24.0, y], 2.4, ink);
+    o.line([x, y - 9.0], [x, y - 19.0], 2.4, ink);
 }
 
 fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
@@ -193,6 +206,18 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     let power = start + bar * (jet.power as f32 * 0.5).clamp(0.0, 1.0);
     o.line([start, foot], [power, foot], 5.0, if jet.power > 1.0 { AMBER } else { ink });
 
+    // Under the speed, the speed to fly. Under the height, the wheels.
+    let a = &s.frame.approach;
+    if s.settings.help && a.speed > 0.0 && !jet.on_ground {
+        let off = (jet.cas - a.speed).abs() > 15.0 * KT;
+        o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y + 58.0], Align::Right, 17.0, if off { AMBER } else { ink });
+    }
+    let gear = jet.surfaces.gear;
+    if gear > 0.0 {
+        let (words, ink) = if gear < 1.0 { ("GEAR MOVING", AMBER) } else { ("GEAR DOWN", ink) };
+        o.text(words, [right + 60.0, y + 34.0], Align::Right, 17.0, ink);
+    }
+
     // Heading, on a strip that slides past a mark.
     let heading = to_deg(wrap_tau(jet.att.forward().heading()));
     let (top, per_degree) = (118.0, 11.0);
@@ -210,99 +235,158 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     o.text(&format!("{:03}", heading.round() as i32 % 360), [centre, top + 48.0], Align::Middle, 22.0, ink);
 }
 
-/// Where the runway is, and with the wheels down, how to reach it.
-fn landing(o: &mut Overlay, s: &Shown, ink: Ink) {
+/// Where the runway is, and near it, how to reach it.
+fn runway(o: &mut Overlay, s: &Shown, ink: Ink) {
     let (jet, a) = (&s.frame.player, &s.frame.approach);
-    let centre = o.width * 0.5;
-    if jet.surfaces.gear > 0.0 {
-        let words = if jet.surfaces.gear < 1.0 { "GEAR MOVING" } else { "GEAR DOWN" };
-        o.text(words, [centre, HEIGHT - 94.0], Align::Middle, 17.0, if jet.surfaces.gear < 1.0 { AMBER } else { ink });
-    }
+    let (wide, centre) = (o.width, o.width * 0.5);
     let Some(runway) = s.runway.filter(|_| !jet.on_ground) else { return };
     let to = runway.threshold - jet.pos;
     // A diamond on the heading strip, held at its end when the runway is further round.
     let round = to_deg(remainder(to.heading() - jet.att.forward().heading(), TAU));
-    let (x, y) = (centre + round.clamp(-19.0, 19.0) as f32 * 11.0, 134.0);
-    for [a, b] in [[[-7.0, 0.0], [0.0, -8.0]], [[0.0, -8.0], [7.0, 0.0]], [[7.0, 0.0], [0.0, 8.0]], [[0.0, 8.0], [-7.0, 0.0]]] {
-        o.line([x + a[0], y + a[1]], [x + b[0], y + b[1]], 2.0, GREEN);
-    }
+    diamond(o, [centre + round.clamp(-19.0, 19.0) as f32 * 11.0, 134.0], 8.0);
     o.text(&format!("RUNWAY {:.1} NM", to.flat().length() / NM), [centre, 194.0], Align::Middle, 15.0, ink);
-    if !a.active {
+    if a.leg == Leg::None {
         return;
     }
-    o.text(
-        &format!("LAND AT {:.0} KT", to_kt(s.land_at)),
-        [centre, HEIGHT - 124.0],
-        Align::Middle,
-        17.0,
-        if a.fast.abs() > 10.0 * KT { AMBER } else { ink },
-    );
 
-    // Its outline, which shows long before the tarmac does.
-    let wide = o.width;
-    let half = runway.width * 0.5;
-    let corner = |along: f64, cross: f64| {
-        let (x, y) = s.camera.project(wide as f64 / HEIGHT as f64, runway.point(along, cross))?;
-        let p = [(x as f32 + 1.0) * 0.5 * wide, (1.0 - y as f32) * 0.5 * HEIGHT];
-        (p[0] > 0.0 && p[0] < wide && p[1] > 0.0 && p[1] < HEIGHT).then_some(p)
-    };
-    let corners = [corner(0.0, -half), corner(runway.length, -half), corner(runway.length, half), corner(0.0, half)];
-    for i in 0..4 {
-        if let (Some(a), Some(b)) = (corners[i], corners[(i + 1) % 4]) {
-            o.line(a, b, 1.6, GREEN);
+    // Everything here is flown by the path marker, so it shows from behind the jet too.
+    let eye = s.camera.eye;
+    let toward = |dir: V3| shows_at(s, wide, eye + dir * 1000.0);
+    let marker = toward(jet.vel.unit_or(jet.att.forward()));
+    if let Some(at) = marker.filter(|_| s.view == View::Chase) {
+        path_marker(o, at, ink);
+    }
+    if a.leg == Leg::Final {
+        // Put this dashed line and the marker on the near end of the runway, and that is the glide path.
+        for i in [-3.5, -2.5, -1.5, 1.5, 2.5, 3.5] {
+            let at = |across: f64| toward(V3::from_heading(runway.heading + deg(across), -deg(GLIDE)));
+            if let (Some(a), Some(b)) = (at(i - 0.3), at(i + 0.3)) {
+                o.line(a, b, 2.0, ink);
+            }
+        }
+        if let Some(at) = marker {
+            angle_bracket(o, at, jet.alpha, ink);
         }
     }
-
-    // Two scales, as on an airliner: the mark is where the right path is, so fly toward it. They grow finer
-    // as the runway nears.
-    let full = (a.distance.max(0.0) * 0.03).max(15.0);
-    let at = |off: f64| (-off / full).clamp(-1.0, 1.0) as f32 * 90.0;
-    let (across, up) = (HEIGHT - 170.0, centre + 330.0);
-    for i in -2..=2 {
-        let step = i as f32 * 45.0;
-        let r = if i == 0 { 5.0 } else { 3.0 };
-        o.ring([centre + step, across], r, 1.6, ink);
-        if !a.flare {
-            o.ring([up, MIDDLE + step], r, 1.6, ink);
+    if !s.settings.help {
+        return;
+    }
+    if a.active {
+        // The runway's outline, which shows long before the tarmac does.
+        let half = runway.width * 0.5;
+        let corner = |along: f64, cross: f64| {
+            shows_at(s, wide, runway.point(along, cross)).filter(|p| p[0] > 0.0 && p[0] < wide && p[1] > 0.0 && p[1] < HEIGHT)
+        };
+        let corners = [corner(0.0, -half), corner(runway.length, -half), corner(runway.length, half), corner(0.0, half)];
+        for i in 0..4 {
+            if let (Some(a), Some(b)) = (corners[i], corners[(i + 1) % 4]) {
+                o.line(a, b, 1.6, GREEN);
+            }
         }
     }
-    let x = centre + at(a.lateral);
-    o.line([x, across - 15.0], [x, across + 15.0], 5.0, GREEN);
-    // Near the ground there is no path left to follow, only a gentle pull.
-    if !a.flare {
-        let y = MIDDLE - at(a.vertical);
-        o.line([up - 15.0, y], [up + 15.0, y], 5.0, GREEN);
+    // Where to put the marker. In a hard turn that is further round than the screen, so it waits at the edge
+    // of a circle that keeps clear of the numbers.
+    if let (Some(m), true) = (marker, a.steer != V3::ZERO) {
+        let mut at = toward(a.steer).unwrap_or_else(|| {
+            let right = remainder(a.steer.heading() - jet.vel.heading(), TAU) > 0.0;
+            [if right { wide } else { 0.0 }, MIDDLE]
+        });
+        let (dx, dy) = (at[0] - m[0], at[1] - m[1]);
+        let far = (dx * dx + dy * dy).sqrt();
+        if far > CUE_REACH {
+            at = [m[0] + dx * CUE_REACH / far, m[1] + dy * CUE_REACH / far];
+            o.line([m[0] + dx * 34.0 / far, m[1] + dy * 34.0 / far], [m[0] + dx * 80.0 / far, m[1] + dy * 80.0 / far], 2.4, GREEN);
+        }
+        diamond(o, at, 15.0);
     }
 }
 
-fn landed(o: &mut Overlay, device: Device, grade: u32, t: &Touchdown) {
-    let centre = o.width * 0.5;
-    let top = 230.0;
-    backdrop(o, centre, top, 620.0, 290.0);
-    let verdict = match grade {
-        _ if t.fault.is_some() => "HEAVY LANDING",
-        95.. => "PERFECT",
-        85.. => "SMOOTH",
-        65.. => "GOOD",
-        _ => "SAFE",
+const CUE_REACH: f32 = 220.0;
+
+fn diamond(o: &mut Overlay, [x, y]: [f32; 2], r: f32) {
+    let points = [[x - r, y], [x, y - r], [x + r, y], [x, y + r]];
+    for i in 0..4 {
+        o.line(points[i], points[(i + 1) % 4], 2.2, GREEN);
+    }
+}
+
+/// Beside the marker, which sits in the middle of it at the right angle of attack: high in the bracket is
+/// slow, and low is fast.
+fn angle_bracket(o: &mut Overlay, [x, y]: [f32; 2], alpha: f64, ink: Ink) {
+    const DEGREE: f32 = 12.0;
+    let middle = y + (to_deg(alpha - ON_SPEED) as f32 * DEGREE).clamp(-60.0, 60.0);
+    let (left, right) = (x - 46.0, x - 34.0);
+    for off in [-2.0, 0.0, 2.0] {
+        o.line([left, middle + off * DEGREE], [right, middle + off * DEGREE], 2.0, ink);
+    }
+    o.line([left, middle - 2.0 * DEGREE], [left, middle + 2.0 * DEGREE], 2.0, ink);
+}
+
+/// The one thing to do next, on the ground and round the circuit.
+fn advice(s: &Shown) -> Option<(String, Ink)> {
+    let (jet, a) = (&s.frame.player, &s.frame.approach);
+    let per = |pad: &'static str, remote: &'static str, keys: &'static str| match s.device {
+        Device::Pad => pad,
+        Device::Remote => remote,
+        _ => keys,
     };
-    o.text(verdict, [centre, top + 56.0], Align::Middle, 24.0, if t.fault.is_some() { AMBER } else { GREEN });
-    o.text(&format!("{grade}"), [centre, top + 138.0], Align::Middle, 64.0, WHITE);
+    let say = |words: &str| Some((words.to_string(), GREEN));
+    let warn = |words: &str| Some((words.to_string(), AMBER));
+    let gear = jet.surfaces.gear;
+    // The jet works the gear for a single thumb.
+    let by_hand = s.device != Device::Remote;
+    if gear > 0.0 && !jet.on_ground && jet.cas > GEAR_LIMIT + 5.0 * KT && by_hand {
+        return warn("TOO FAST FOR THE GEAR");
+    }
+    match a.leg {
+        Leg::None => None,
+        Leg::LineUp => say(per("HOLD RT FOR POWER", "CLICK THE TOP FOR POWER", "HOLD W FOR POWER")),
+        Leg::Roll => Some((format!("ROTATE AT {:.0}", to_kt(s.rotate)), GREEN)),
+        Leg::Rotate => say(per("PULL BACK GENTLY", "SLIDE DOWN TO LIFT OFF", "HOLD DOWN TO LIFT OFF")),
+        Leg::Away if gear < 1.0 || !by_hand => None,
+        Leg::Away if jet.vel.y > 1.0 && jet.agl > CLEAR => say(per("GEAR UP: D-PAD DOWN", "", "GEAR UP: G")),
+        Leg::Away => say("LET IT CLIMB"),
+        Leg::Home => say("FOLLOW THE DIAMOND HOME"),
+        Leg::Initial => say("INITIAL: 300 KNOTS, 1500 FEET ABOVE"),
+        Leg::Break if s.runway?.break_left => say("BREAK LEFT: 3 G, HOLD YOUR HEIGHT"),
+        Leg::Break => say("BREAK RIGHT: 3 G, HOLD YOUR HEIGHT"),
+        Leg::Downwind | Leg::Base | Leg::Final if gear == 0.0 && by_hand => {
+            say(if jet.cas < GEAR_LIMIT { per("GEAR DOWN: D-PAD DOWN", "", "GEAR DOWN: G") } else { "SLOW BELOW 250 FOR THE GEAR" })
+        }
+        Leg::Downwind => say("DOWNWIND: HOLD 200 KNOTS"),
+        Leg::Base => say("TURN DOWN TO THE RUNWAY"),
+        Leg::Final if a.flare => say("PULL GENTLY"),
+        Leg::Final if a.fast > 12.0 * KT => warn("TOO FAST"),
+        Leg::Final if a.fast < -10.0 * KT => warn("TOO SLOW: ADD POWER"),
+        Leg::Final => say("FINAL: MARKER ON THE NEAR END"),
+        Leg::RollOut if jet.cas > NOSE_DOWN && by_hand => say("KEEP THE NOSE UP TO SLOW DOWN"),
+        Leg::RollOut if jet.vel.length() > 10.0 => say("NOSE DOWN, BRAKES ON"),
+        Leg::RollOut => None,
+    }
+}
+
+fn landed(o: &mut Overlay, device: Device, landing: &Landing, t: &Touchdown) {
+    let centre = o.width * 0.5;
+    let top = 290.0;
+    backdrop(o, centre, top, 620.0, 316.0);
+    let bad = t.fault.is_some();
+    o.text(landing.reason, [centre, top + 56.0], Align::Middle, 24.0, if bad { AMBER } else { GREEN });
+    o.text(&format!("{}", landing.grade), [centre, top + 138.0], Align::Middle, 64.0, WHITE);
     let feet = |m: f64| (m / FT).abs();
     let side = if t.place.cross < 0.0 { "LEFT" } else { "RIGHT" };
-    let facts = format!(
-        "SINK {:.0} FT/MIN   {:.0} FT {side}   {:.0} FT ALONG",
-        feet(t.sink) * 60.0,
-        feet(t.place.cross),
-        feet(t.place.along)
-    );
-    o.text(&facts, [centre, top + 190.0], Align::Middle, 17.0, QUIET);
+    let facts = [
+        format!("SINK {:.0} FT/MIN AT {:.0} DEGREES", feet(t.sink) * 60.0, to_deg(t.alpha)),
+        format!("{:.0} FT {side}, {:.0} FT ALONG", feet(t.place.cross), feet(t.place.along)),
+    ];
+    for (i, fact) in facts.iter().enumerate() {
+        o.text(fact, [centre, top + 184.0 + i as f32 * 28.0], Align::Middle, 17.0, QUIET);
+    }
     let again = match device {
         Device::Pad => "A: LAND AGAIN",
         Device::Remote => "CLICK: LAND AGAIN",
         _ => "ENTER: LAND AGAIN",
     };
-    o.text(again, [centre, top + 246.0], Align::Middle, 20.0, WHITE);
+    o.text(again, [centre, top + 272.0], Align::Middle, 20.0, WHITE);
 }
 
 fn title(o: &mut Overlay, s: &Shown) {
@@ -326,7 +410,16 @@ fn pause(o: &mut Overlay, s: &Shown) {
         let words = match choice {
             Choice::Resume => "RESUME".into(),
             Choice::Restart => "RESTART".into(),
-            Choice::Landing => if s.practice { "FREE FLIGHT" } else { "LANDING PRACTICE" }.into(),
+            Choice::Begin => format!(
+                "BEGIN: {}",
+                match s.begin {
+                    Begin::Air => "IN THE AIR",
+                    Begin::Runway => "ON THE RUNWAY",
+                    Begin::Overhead => "OVERHEAD BREAK",
+                    Begin::StraightIn => "STRAIGHT IN",
+                }
+            ),
+            Choice::Help => format!("RUNWAY HELP: {}", if s.settings.help { "ON" } else { "OFF" }),
             Choice::Handling => format!("HANDLING: {}", handling(s.settings.handling)),
             Choice::View => format!("VIEW: {}", if s.settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),
             Choice::Controls => "CONTROLS".into(),
@@ -363,14 +456,13 @@ fn controls(o: &mut Overlay, device: Device, centre: f32, top: f32) {
             ("HOLD X", "PULL PAST THE LIMIT"),
             ("R3", "COCKPIT OR CHASE VIEW"),
             ("D-PAD LEFT", "SWITCH HANDLING"),
-            ("D-PAD DOWN", "GEAR, AND WITH IT THE WAY IN"),
+            ("D-PAD DOWN", "GEAR"),
         ],
         Device::Remote => &[
             ("REST A THUMB AND SLIDE", "LEAN AND TURN"),
             ("SLIDE DOWN / UP", "CLIMB / DIVE"),
             ("LIFT YOUR THUMB", "LEVELS OFF BY ITSELF"),
             ("CLICK TOP / BOTTOM", "FASTER / SLOWER"),
-            ("CLICK RIGHT", "GEAR, THEN IT LANDS ITSELF"),
             ("PLAY / PAUSE", "COCKPIT OR CHASE VIEW"),
             ("BACK", "PAUSE"),
         ],
@@ -381,7 +473,7 @@ fn controls(o: &mut Overlay, device: Device, centre: f32, top: f32) {
             ("I J K L", "LOOK ROUND"),
             ("HOLD SPACE", "PULL PAST THE LIMIT"),
             ("C", "COCKPIT OR CHASE VIEW"),
-            ("G", "GEAR, AND WITH IT THE WAY IN"),
+            ("G", "GEAR"),
             ("T", "SWITCH HANDLING"),
             ("R", "START AGAIN"),
             ("H", "THIS CARD"),
@@ -461,9 +553,10 @@ mod tests {
         let mut frame = Frame::default();
         frame.player.surfaces.gear = 1.0;
         frame.player.pos = V3::UP * 300.0;
-        frame.approach.active = true;
-        let runway = Runway { threshold: v3(100.0, 0.0, 3_000.0), heading: 0.0, length: 2_800.0, width: 45.0 };
-        let touchdown = Touchdown { sink: 3.9, place: Place { along: 1_500.0, cross: -20.0 }, fault: None };
+        (frame.approach.active, frame.approach.leg) = (true, Leg::Final);
+        frame.approach.steer = V3::from_heading(1.0, 0.0);
+        let runway = Runway { threshold: v3(100.0, 0.0, 3_000.0), heading: 0.0, length: 2_800.0, width: 45.0, break_left: true };
+        let touchdown = Touchdown { sink: 3.9, alpha: 0.2, place: Place { along: 1_500.0, cross: -20.0 }, fault: None };
         let camera = Camera { eye: V3::ZERO, att: Default::default(), fov_y: 1.0, near: 0.1 };
         for display in [(1920, 1080), (2560, 1664), (3840, 2160), (1280, 960)] {
             for page in [Page::Title, Page::Flying, Page::Paused] {
@@ -485,9 +578,9 @@ mod tests {
                                 crashed: None,
                                 fault: None,
                                 runway: Some(runway),
-                                landed: (view == View::Chase).then_some((62, touchdown)),
-                                land_at: 65.0,
-                                practice: false,
+                                landed: (view == View::Chase).then(|| (touchdown.landing(), touchdown)),
+                                rotate: 70.0,
+                                begin: Begin::Overhead,
                                 veil: 0.5,
                                 timing: Some(&second),
                                 machine,

@@ -1,0 +1,172 @@
+//! Leaving the runway and coming back to it as a crew would: which leg of the circuit the jet is on, and
+//! where it should be going on that leg.
+//!
+//! The take-off speeds are those on the line-up card printed in the US Air Force's report on an F-22 that
+//! settled back onto the runway at Fallon in 2018: rotate at 136 knots, fly at 163, on full dry power. The
+//! overhead break is the ordinary one for a fighter: 1,500 feet and 300 knots at initial, a level 3 G turn
+//! over the runway, wheels below 250 knots, and a descending turn to final from where the runway lies 45
+//! degrees behind the shoulder.
+//!
+//! Nothing here touches the jet. It says what to do; hands, or the pilot who helps a single thumb, do it.
+
+use crate::runway::{self, AIM, Runway};
+use guns_core::frame::{ApproachFrame, Leg};
+use guns_core::math::{G0, PI, TAU, atan2, cos, remainder, sin, tan};
+use guns_core::units::{FT, KT, NM, deg};
+use guns_core::V3;
+use guns_flight::{Jet, Power, Stick};
+
+/// Height of the circuit above the runway.
+pub const CIRCUIT: f64 = 1_500.0 * FT;
+pub const INITIAL_SPEED: f64 = 300.0 * KT;
+pub const INITIAL_FROM: f64 = 3.0 * NM;
+/// Metres past the threshold where the break begins.
+const BREAK_AT: f64 = 400.0;
+const BREAK_BANK: f64 = 70.0;
+const DOWNWIND_SPEED: f64 = 200.0 * KT;
+/// How far to the side the downwind leg is flown.
+const ASIDE: f64 = 1_800.0;
+/// The wheels may not travel faster than this. The F-22's own limit is not public.
+pub const GEAR_LIMIT: f64 = 250.0 * KT;
+/// Height at which a climbing jet will not settle back, and the wheels may come up.
+pub const CLEAR: f64 = 15.0;
+/// How steeply it climbs away.
+const CLIMB_OUT: f64 = 10.0;
+/// The nose is lowered to the runway at this speed after landing.
+pub const NOSE_DOWN: f64 = 90.0 * KT;
+
+/// Calibrated airspeed to raise the nose at. For a jet with 12,000 lb of fuel it is the card's 136 knots,
+/// and like the card's it changes with weight.
+pub fn rotate_speed(jet: &Jet) -> f64 {
+    0.985 * jet.approach_speed()
+}
+
+/// Where the jet should be going now.
+#[derive(Clone, Copy, Debug)]
+pub struct Guide {
+    pub bank: f64,
+    pub climb: f64,
+    /// Calibrated airspeed.
+    pub speed: f64,
+}
+
+impl Guide {
+    /// A point in the sky for the flight-path marker: where the jet will be going in a moment, if it is
+    /// flown as asked.
+    pub fn cue(&self, jet: &Jet) -> V3 {
+        const AHEAD: f64 = 2.5;
+        let turn = G0 * tan(self.bank) / jet.tas().max(50.0) * AHEAD;
+        V3::from_heading(jet.vel.heading() + turn, self.climb)
+    }
+
+    /// Fly it. `lean` and `climb` are the player's own wishes on top, -1..1.
+    pub fn stick(&self, jet: &Jet, lean: f64, climb: f64) -> Stick {
+        let bank = self.bank + lean * deg(25.0);
+        let now = jet.vel.elevation();
+        let g = (cos(now) + jet.tas() / G0 * 0.9 * (self.climb + climb * deg(4.0) - now)) / cos(jet.lift_bank()).max(0.3);
+        Stick {
+            g: Some(g.clamp(0.2, 3.5)),
+            roll: crate::safety::roll_to(jet, bank).clamp(-0.6, 0.6),
+            power: Power::Speed(self.speed),
+            ..Default::default()
+        }
+    }
+}
+
+/// Follows the jet round the circuit.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Circuit {
+    pub leg: Leg,
+}
+
+impl Circuit {
+    /// Move on to the next leg when this one is done. Not for a jet on its wheels.
+    pub fn watch(&mut self, jet: &Jet, runway: &Runway) {
+        let at = runway.place(jet.pos);
+        let height = runway::wheels_over(jet, runway.threshold.y);
+        let off = runway.off_heading(jet.vel.heading());
+        let far = at.along.abs().max(at.cross.abs()) > 25_000.0;
+        self.leg = match self.leg {
+            Leg::Away if jet.gear.leg <= 0.0 || height > 500.0 || far => Leg::None,
+            Leg::Home | Leg::Away => self.leg,
+            leg if leg != Leg::None && (far || height > 1_500.0) => Leg::None,
+            Leg::Initial if at.along > BREAK_AT => Leg::Break,
+            Leg::Break if off.abs() > deg(150.0) => Leg::Downwind,
+            Leg::Downwind if AIM - at.along >= 0.95 * at.cross.abs() => Leg::Base,
+            Leg::Base if off.abs() < deg(20.0) && at.cross.abs() < 150.0 => Leg::Final,
+            // Past the runway: it did not land.
+            Leg::Final if at.along > AIM + 1_500.0 => Leg::None,
+            Leg::None if runway::approach(jet, runway).active => Leg::Final,
+            leg => leg,
+        };
+        if self.leg == Leg::Home && at.along.abs() < INITIAL_FROM + 1_500.0 && at.along < -INITIAL_FROM + 500.0 {
+            let lined_up = at.cross.abs() < 500.0 && off.abs() < deg(25.0);
+            self.leg = if lined_up { Leg::Initial } else { Leg::Home };
+        }
+    }
+
+    pub fn guide(&self, jet: &Jet, runway: &Runway) -> Option<Guide> {
+        let at = runway.place(jet.pos);
+        let height = runway::wheels_over(jet, runway.threshold.y);
+        let speed_now = jet.vel.length().max(50.0);
+        let heading = jet.vel.heading();
+        // Bank that turns to a track, and climb that comes to a height.
+        let toward = |track: f64, most: f64| (1.6 * remainder(track - heading, TAU)).clamp(-deg(most), deg(most));
+        let level_at = |h: f64| ((h - height) / (6.0 * speed_now)).clamp(-deg(8.0), deg(10.0));
+        // Toward a line beside the runway's, flown at an angle that closes as the line does.
+        let onto = |track: f64, right_of_it: f64| track - (right_of_it / 2_000.0).clamp(-1.0, 1.0) * deg(50.0);
+        let side = if runway.break_left { -1.0 } else { 1.0 };
+        Some(match self.leg {
+            Leg::None | Leg::LineUp | Leg::Roll | Leg::Rotate | Leg::RollOut => return None,
+            Leg::Away => Guide { bank: toward(runway.heading, 20.0), climb: deg(CLIMB_OUT), speed: INITIAL_SPEED },
+            Leg::Home => {
+                // First to a place well outside initial, then in along the runway's own line.
+                let outside = at.along < -INITIAL_FROM - 1_500.0;
+                let track = if outside {
+                    onto(runway.heading, at.cross)
+                } else {
+                    let aside = if at.cross < 0.0 { -2_500.0 } else { 2_500.0 };
+                    (runway.point(-INITIAL_FROM - 5_000.0, aside) - jet.pos).heading()
+                };
+                Guide { bank: toward(track, 60.0), climb: level_at(CIRCUIT), speed: if outside { INITIAL_SPEED } else { 350.0 * KT } }
+            }
+            Leg::Initial => {
+                Guide { bank: toward(onto(runway.heading, at.cross), 30.0), climb: level_at(CIRCUIT), speed: INITIAL_SPEED }
+            }
+            Leg::Break => Guide { bank: side * deg(BREAK_BANK), climb: level_at(CIRCUIT), speed: DOWNWIND_SPEED },
+            Leg::Downwind => {
+                let back = runway.heading + PI;
+                // Right of the runway's line is left of the way it is now going.
+                let track = onto(back, side * ASIDE - at.cross);
+                let slow = DOWNWIND_SPEED.min(1.35 * jet.approach_speed());
+                let speed = if jet.gear.down { slow } else { DOWNWIND_SPEED };
+                Guide { bank: toward(track, 45.0), climb: level_at(CIRCUIT), speed }
+            }
+            Leg::Base => {
+                // The circle that meets the runway's line exactly, turning the way it is already going.
+                let off = runway.off_heading(heading);
+                let left_to_turn = if off * side > 0.0 && off.abs() > deg(90.0) { TAU - off.abs() } else { off.abs() };
+                let radius = (at.cross.abs() / (1.0 - cos(left_to_turn)).max(0.02)).clamp(500.0, 6_000.0);
+                let bank = atan2(speed_now * speed_now, G0 * radius).min(deg(52.0));
+                // Down to the glide path by the time it gets there.
+                let met = at.along + radius * sin(left_to_turn);
+                let there = (AIM - met).max(600.0) * tan(deg(runway::GLIDE));
+                let climb = -((height - there) / (radius * left_to_turn).max(300.0)).clamp(0.0, 0.17);
+                Guide { bank: side * bank, climb, speed: jet.approach_speed() * (1.0 / cos(bank)).sqrt() }
+            }
+            Leg::Final => runway::final_guide(jet, &runway::along_final(jet, runway)),
+        })
+    }
+
+    /// For the picture and the pilot: the leg, the marks to fly toward, and how far off they are.
+    pub fn frame(&self, jet: &Jet, runway: &Runway) -> ApproachFrame {
+        let mut out = runway::approach(jet, runway);
+        out.active &= self.leg == Leg::Final;
+        out.leg = self.leg;
+        if let Some(guide) = self.guide(jet, runway) {
+            out.steer = guide.cue(jet);
+            out.speed = guide.speed;
+        }
+        out
+    }
+}

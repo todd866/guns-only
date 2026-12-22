@@ -3,7 +3,8 @@
 use crate::camera::{Chase, View, camera, showing};
 use crate::clock::Clock;
 use crate::demo::Demo;
-use crate::flight::{Flight, Intent};
+use crate::circuit::rotate_speed;
+use crate::flight::{Begin, Flight, Intent};
 use crate::hands::{Gate, Hands, Order};
 use crate::hud::{self, Card, Shown};
 use crate::land::Land;
@@ -79,8 +80,9 @@ pub struct App {
     device: Device,
     card: Option<Card>,
     leaving: bool,
-    /// Every flight begins on the way in to land.
-    practice: bool,
+    /// Where a flight begins, and where this one did. They differ while the player is choosing.
+    begin: Begin,
+    begun: Begin,
     /// Shake of the last touchdown, dying away: 1 is a firm one.
     thump: f64,
     note: Option<(&'static str, f64)>,
@@ -101,7 +103,7 @@ impl App {
             menu: Menu::default(),
             reader: Reader::default(),
             gate: Gate::default(),
-            hands: Hands::default(),
+            hands: Hands::holding(now.player.throttle, settings.help),
             clock: Clock::default(),
             demo: demo.then(Demo::default),
             flight,
@@ -115,7 +117,8 @@ impl App {
             device: Device::None,
             card: None,
             leaving: false,
-            practice: false,
+            begin: Begin::Air,
+            begun: Begin::Air,
             thump: 0.0,
             note: Some(("CONTROLS ARE IN THE PAUSE MENU", 3.5)),
             timing: Timing::default(),
@@ -255,7 +258,7 @@ impl App {
             }
             Order::Restart => self.restart(),
             Order::Again if self.now.approach.grade.is_some() => {
-                self.practice = true;
+                self.begin = if self.begin == Begin::Overhead { Begin::Overhead } else { Begin::StraightIn };
                 self.restart();
             }
             Order::Again => {}
@@ -278,20 +281,34 @@ impl App {
 
     fn choose(&mut self, choice: Choice, raw: &DeviceInput) {
         match choice {
-            Choice::Resume => self.go(Page::Flying, raw),
+            Choice::Resume => {
+                // Choosing another place to begin and closing the menu is asking to begin there.
+                if self.begin != self.begun {
+                    self.restart();
+                }
+                self.go(Page::Flying, raw);
+            }
             Choice::Restart => {
                 self.restart();
                 self.go(Page::Flying, raw);
             }
-            Choice::Landing => {
-                if self.practice || self.land.runway().is_some() {
-                    self.practice = !self.practice;
-                    self.restart();
-                } else {
-                    // On a first visit to the web page the land comes after the flight has begun.
-                    self.say("THE RUNWAY IS STILL ON ITS WAY");
+            Choice::Begin if self.land.runway().is_some() => {
+                self.begin = match self.begin {
+                    Begin::Air => Begin::Runway,
+                    Begin::Runway => Begin::Overhead,
+                    Begin::Overhead => Begin::StraightIn,
+                    Begin::StraightIn => Begin::Air,
                 }
+            }
+            Choice::Begin => {
+                // On a first visit to the web page the land comes after the flight has begun.
+                self.say("THE RUNWAY IS STILL ON ITS WAY");
                 self.go(Page::Flying, raw);
+            }
+            Choice::Help => {
+                self.settings.help = !self.settings.help;
+                self.hands.help = self.settings.help;
+                self.unsaved = true;
             }
             Choice::Handling => self.change_handling(),
             Choice::View => self.change_view(),
@@ -299,7 +316,7 @@ impl App {
             Choice::Credits => self.turn_card(Card::Credits),
             Choice::Classic => self.leaving = true,
             Choice::End => {
-                self.practice = false;
+                self.begin = Begin::Air;
                 self.restart();
                 self.go(Page::Title, raw);
             }
@@ -333,15 +350,16 @@ impl App {
     }
 
     fn restart(&mut self) {
-        self.flight = match self.land.runway().filter(|_| self.practice) {
-            Some(runway) => Flight::on_final(self.settings.handling, &runway),
+        self.flight = match self.land.runway() {
+            Some(runway) => Flight::from(self.begin, self.settings.handling, &runway),
             None => Flight::new(self.settings.handling),
         };
+        self.begun = self.begin;
         self.thump = 0.0;
         self.now = self.flight.frame(self.land.as_ref());
         self.before = self.now.clone();
         self.shown = self.now.clone();
-        self.hands = Hands::default();
+        self.hands = Hands::holding(self.now.player.throttle, self.settings.help);
         self.chase = Chase::default();
         self.cut = true;
     }
@@ -380,14 +398,15 @@ impl App {
                 },
                 EventKind::Touchdown => {
                     self.thump = event.strength as f64;
-                    if let Some(on) = &self.flight.rollout {
-                        let t = &on.touchdown;
+                    if let Some(t) = self.flight.rollout.and_then(|on| on.touchdown) {
+                        let l = t.landing();
                         log::info!(
-                            "down at {:.1} m/s, {:.0} m along, {:.0} m off the middle: {}",
+                            "down at {:.1} m/s, {:.0} m along, {:.0} m off the middle: {}, {}",
                             t.sink,
                             t.place.along,
                             t.place.cross,
-                            t.grade()
+                            l.grade,
+                            l.reason
                         );
                     }
                 }
@@ -459,9 +478,9 @@ impl App {
                 crashed: self.flight.crashed,
                 fault: self.flight.fault,
                 runway: self.land.runway(),
-                landed: self.shown.approach.grade.zip(self.flight.rollout.map(|on| on.touchdown)),
-                land_at: self.flight.jet.approach_speed(),
-                practice: self.practice,
+                landed: self.flight.rollout.and_then(|on| on.touchdown).and_then(|t| Some((self.flight.landing()?, t))),
+                rotate: rotate_speed(&self.flight.jet),
+                begin: self.begin,
                 veil: self.veil.thick as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,

@@ -4,16 +4,24 @@
 use crate::camera::View;
 use guns_flight::Handling;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub handling: Handling,
     pub view: View,
     pub timing: bool,
+    /// Marks to fly toward, a line of advice, and the power looked after near the runway.
+    pub help: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { handling: Handling::default(), view: View::default(), timing: false, help: true }
+    }
 }
 
 const HANDLING: [(&str, Handling); 2] = [("original", Handling::Original), ("corrected", Handling::Corrected)];
 const VIEW: [(&str, View); 2] = [("cockpit", View::Cockpit), ("chase", View::Chase)];
-const TIMING: [(&str, bool); 2] = [("off", false), ("on", true)];
+const SWITCH: [(&str, bool); 2] = [("off", false), ("on", true)];
 
 impl Settings {
     pub fn read(bytes: &[u8]) -> Settings {
@@ -22,7 +30,8 @@ impl Settings {
             match line.split_once(' ') {
                 Some(("handling", word)) => pick(&HANDLING, word, &mut out.handling),
                 Some(("view", word)) => pick(&VIEW, word, &mut out.view),
-                Some(("timing", word)) => pick(&TIMING, word, &mut out.timing),
+                Some(("timing", word)) => pick(&SWITCH, word, &mut out.timing),
+                Some(("help", word)) => pick(&SWITCH, word, &mut out.help),
                 _ => {}
             }
         }
@@ -31,10 +40,11 @@ impl Settings {
 
     pub fn write(&self) -> String {
         format!(
-            "handling {}\nview {}\ntiming {}\n",
+            "handling {}\nview {}\ntiming {}\nhelp {}\n",
             word(&HANDLING, self.handling),
             word(&VIEW, self.view),
-            word(&TIMING, self.timing)
+            word(&SWITCH, self.timing),
+            word(&SWITCH, self.help)
         )
     }
 }
@@ -57,7 +67,7 @@ mod tests {
     fn what_is_written_is_read_back() {
         for handling in [Handling::Original, Handling::Corrected] {
             for view in [View::Cockpit, View::Chase] {
-                let s = Settings { handling, view, timing: view == View::Chase };
+                let s = Settings { handling, view, timing: view == View::Chase, help: view == View::Chase };
                 assert_eq!(Settings::read(s.write().as_bytes()), s);
             }
         }

@@ -1,12 +1,14 @@
-//! The runway: finding it, following the glide path down to it, judging the touchdown, and rolling out.
+//! The runway: following the glide path down to it, judging the touchdown, and rolling along it.
 //!
-//! The limits and the braking come from the browser game, with one fault put right. There a light jet was
-//! destroyed for touching down at exactly the speed its own guidance asked for. Here speed is judged
-//! against the jet's own approach speed.
+//! The limits come from the browser game, with one fault put right. There a jet with 5,000 lb of fuel or
+//! less was destroyed for touching down at exactly the speed its own guidance asked for. Here speed is
+//! judged against what the jet weighs, and slow is never fatal: a jet too slow to fly sinks, and it is the
+//! sink that breaks it.
 
-use guns_core::frame::ApproachFrame;
-use guns_core::math::{G0, TAU, asin, cos, exp, remainder, sin, sq, tan};
-use guns_core::units::deg;
+use guns_core::frame::{ApproachFrame, Leg};
+use crate::circuit::Guide;
+use guns_core::math::{G0, TAU, asin, atan2, cos, exp, remainder, sin, tan};
+use guns_core::units::{deg, to_deg};
 use guns_core::{DT, Quat, V3};
 use guns_flight::{Jet, Power, Stick, f22, steady_wind};
 
@@ -17,6 +19,8 @@ pub struct Runway {
     pub heading: f64,
     pub length: f64,
     pub width: f64,
+    /// Which way the circuit turns.
+    pub break_left: bool,
 }
 
 /// A place in runway terms: metres past the threshold and right of the centre line.
@@ -43,6 +47,10 @@ impl Runway {
     fn paved(&self, at: Place) -> bool {
         (0.0..=self.length).contains(&at.along) && at.cross.abs() <= self.width * 0.5
     }
+    /// Close enough that the jet must have been meant for it.
+    pub fn beside(&self, at: Place) -> bool {
+        (-1_500.0..self.length + 500.0).contains(&at.along) && at.cross.abs() < 300.0
+    }
     /// How far a heading lies right of the runway's, -PI..PI.
     pub fn off_heading(&self, heading: f64) -> f64 {
         remainder(heading - self.heading, TAU)
@@ -51,7 +59,7 @@ impl Runway {
 
 /// Metres past the threshold where the wheels should touch.
 pub const AIM: f64 = 300.0;
-const GLIDE: f64 = 3.0;
+pub const GLIDE: f64 = 3.0;
 
 /// From the middle of the jet to its wheels, from the model: down, and back to the main ones.
 const WHEELS_DOWN: f64 = 1.98;
@@ -71,25 +79,33 @@ pub fn wheels_over(jet: &Jet, ground: f64) -> f64 {
     jet.pos.y - ground - standing(pitch_of(jet))
 }
 
-/// What to fly to reach the runway. Nothing unless the jet is coming in to land with its wheels down.
+/// How to reach the runway, for a jet that is coming in to land with its wheels down.
 pub fn approach(jet: &Jet, runway: &Runway) -> ApproachFrame {
+    let at = runway.place(jet.pos);
+    let mut out = along_final(jet, runway);
+    let coming = runway.off_heading(jet.vel.heading()).abs() < deg(60.0);
+    let near = (-1_500.0..14_000.0).contains(&out.distance)
+        && at.cross.abs() < 400.0 + 0.4 * out.distance.max(0.0)
+        && wheels_over(jet, runway.threshold.y) < 1_500.0;
+    out.active = jet.gear.down && coming && near;
+    out
+}
+
+/// Where the jet is from the glide path and the runway's line, whatever it is doing.
+pub fn along_final(jet: &Jet, runway: &Runway) -> ApproachFrame {
     let at = runway.place(jet.pos);
     let to_go = AIM - at.along;
     let height = wheels_over(jet, runway.threshold.y);
-    let coming = runway.off_heading(jet.vel.heading()).abs() < deg(60.0);
-    let near = (-1_500.0..14_000.0).contains(&to_go) && at.cross.abs() < 400.0 + 0.4 * to_go.max(0.0) && height < 1_500.0;
-    let aim = runway.point(AIM.max(at.along + 650.0), 0.0);
     ApproachFrame {
-        active: jet.gear.down && coming && near,
         threshold: runway.threshold,
         heading: runway.heading,
-        steer: (aim - jet.pos).flat().unit(),
         distance: to_go,
         lateral: at.cross,
         vertical: height - to_go.max(0.0) * tan(deg(GLIDE)),
+        speed: jet.approach_speed(),
         fast: jet.cas() - jet.approach_speed(),
         flare: to_go < FLARE_FROM * jet.tas() || height < FLARE_BELOW,
-        grade: None,
+        ..Default::default()
     }
 }
 
@@ -102,25 +118,39 @@ const SOFT: f64 = 1.0;
 /// How much faster it may sink for each metre of height, 1/s.
 const EASE: f64 = 0.32;
 
+/// Climb to hold on final, and the extra G it takes for the sink to die away as the ground comes up. `climb`
+/// is the player's own wish on top, -1..1.
+fn final_path(jet: &Jet, a: &ApproachFrame, climb: f64) -> (f64, f64) {
+    if !a.flare {
+        return (-deg(GLIDE) - (a.vertical / 250.0).clamp(-0.08, 0.08) + climb * deg(4.0), 0.0);
+    }
+    // Sink more slowly the nearer the ground is, and never quite stop. In metres a second, not degrees, so
+    // that a heavy jet, which has to come in faster, lands no harder. Left to itself this is safe and firm; a
+    // pull makes it soft.
+    let height = a.vertical + a.distance.max(0.0) * tan(deg(GLIDE));
+    let sink = (FIRM - (FIRM - SOFT) * climb.max(0.0) + EASE * height.max(0.0)).min(jet.tas() * sin(deg(GLIDE + 0.5)));
+    (-asin(sink / jet.tas()), EASE * (-jet.vel.y).max(0.0) / G0)
+}
+
+/// Bank to come onto the runway's line and stay there. Close to the ground the wings stay nearly level.
+fn final_bank(jet: &Jet, a: &ApproachFrame) -> f64 {
+    let most = if a.flare { deg(5.0) } else { deg(30.0) };
+    // Aim at the line some way ahead: 9 seconds, and never nearer than the runway itself is short.
+    let ahead = (9.0 * jet.tas()).clamp(500.0, a.distance.max(650.0));
+    let track = a.heading - atan2(a.lateral, ahead);
+    (1.6 * remainder(track - jet.vel.heading(), TAU)).clamp(-most, most)
+}
+
+pub fn final_guide(jet: &Jet, a: &ApproachFrame) -> Guide {
+    Guide { bank: final_bank(jet, a), climb: final_path(jet, a, 0.0).0, speed: jet.approach_speed() }
+}
+
 /// Fly the approach: down the glide path, along the centre line, and gently onto the wheels. `lean` and
 /// `climb` are the player's own wishes on top, -1..1.
 pub fn fly_approach(jet: &Jet, a: &ApproachFrame, lean: f64, climb: f64) -> Stick {
-    let height = a.vertical + a.distance.max(0.0) * tan(deg(GLIDE));
-    // `round_out` is the extra G it takes for the sink to die away as the ground comes up.
-    let (path, round_out) = if a.flare {
-        // Sink more slowly the nearer the ground is, and never quite stop. In metres a second, not degrees,
-        // so that a heavy jet, which has to come in faster, lands no harder. Left to itself this is safe and
-        // firm; a pull makes it soft.
-        let sink = (FIRM - (FIRM - SOFT) * climb.max(0.0) + EASE * height.max(0.0)).min(jet.tas() * sin(deg(GLIDE + 0.5)));
-        (-asin(sink / jet.tas()), EASE * (-jet.vel.y).max(0.0) / G0)
-    } else {
-        (-deg(GLIDE) - (a.vertical / 250.0).clamp(-0.08, 0.08) + climb * deg(4.0), 0.0)
-    };
+    let (path, round_out) = final_path(jet, a, climb);
     let now = jet.vel.elevation();
-    let turn = remainder(a.steer.heading() - jet.vel.heading(), TAU);
-    // Close to the ground the wings stay nearly level.
-    let most = if a.flare { deg(5.0) } else { deg(30.0) };
-    let bank = (1.6 * turn).clamp(-most, most) + lean * deg(if a.flare { 5.0 } else { 25.0 });
+    let bank = final_bank(jet, a) + lean * deg(if a.flare { 5.0 } else { 25.0 });
     let g = (cos(now) + round_out + jet.tas() / G0 * 0.9 * (path - now)) / cos(jet.lift_bank()).max(0.3);
     Stick {
         g: Some(g.clamp(0.2, 2.5)),
@@ -130,9 +160,10 @@ pub fn fly_approach(jet: &Jet, a: &ApproachFrame, lean: f64, climb: f64) -> Stic
     }
 }
 
-/// Hold the approach speed, and let it go in the flare.
+/// Hold the angle of attack to land at, and let the speed go in the flare. In a turn the wing has more to
+/// carry, and the same angle needs more speed.
 pub fn approach_power(jet: &Jet, a: &ApproachFrame) -> Power {
-    if a.flare { Power::Lever(0.0) } else { Power::Speed(jet.approach_speed()) }
+    if a.flare { Power::Lever(0.0) } else { Power::Speed(jet.approach_speed() / cos(jet.lift_bank()).max(0.5).sqrt()) }
 }
 
 /// What was wrong with a landing. All but the last lose the jet.
@@ -145,6 +176,7 @@ pub enum Fault {
     NoseWrong,
     /// Beside it, short of it, or off the end.
     OffTheRunway,
+    WheelsUp,
     /// Between a firm landing and a broken one: the jet lives, and scores nothing.
     Heavy,
 }
@@ -161,6 +193,7 @@ impl Fault {
             Fault::NotLevel => "WINGS NOT LEVEL",
             Fault::NoseWrong => "NOSE TOO HIGH OR LOW",
             Fault::OffTheRunway => "OFF THE RUNWAY",
+            Fault::WheelsUp => "WHEELS NOT DOWN",
             Fault::Heavy => "HEAVY LANDING",
         }
     }
@@ -171,6 +204,8 @@ impl Fault {
 pub struct Touchdown {
     /// Metres a second, downward.
     pub sink: f64,
+    /// Angle of attack.
+    pub alpha: f64,
     pub place: Place,
     pub fault: Option<Fault>,
 }
@@ -196,30 +231,47 @@ impl Touchdown {
         } else {
             (sink > 4.0).then_some(Fault::Heavy)
         };
-        Some(Touchdown { sink, place, fault })
+        Some(Touchdown { sink, alpha: jet.alpha(), place, fault })
     }
 
-    pub fn grade(&self) -> u32 {
-        if self.fault.is_some() {
-            return 0;
+    /// What the landing was worth, and the one thing about it most worth knowing.
+    pub fn landing(&self) -> Landing {
+        if let Some(fault) = self.fault {
+            return Landing { grade: 0, reason: fault.words() };
         }
-        let whole = |x: f64| x.max(0.0) as u32;
-        let outside = (250.0 - self.place.along).max(self.place.along - 600.0);
-        grade(whole(self.sink * 100.0), whole(self.place.cross.abs() * 100.0), whole(outside))
+        // Points out of each, and what losing them means. An arrival is judged by where it was and how hard,
+        // and the angle says whether the speed was right for the weight.
+        let wide = (self.place.cross.abs() - 2.0) / 16.0;
+        let long = (250.0 - self.place.along).max(self.place.along - 600.0) / 300.0;
+        let off = to_deg(self.alpha - f22::ON_SPEED);
+        let parts = [
+            (40.0, (self.sink - 1.5) / 2.5, "FIRM"),
+            (20.0, wide, if self.place.cross < 0.0 { "LEFT OF THE LINE" } else { "RIGHT OF THE LINE" }),
+            (20.0, long, if self.place.along < 250.0 { "SHORT" } else { "LONG" }),
+            // The flare itself adds a degree or two.
+            (20.0, (-1.0 - off).max(off - 3.0) / 5.0, if off < 0.0 { "FAST" } else { "SLOW" }),
+        ];
+        let lost = parts.map(|(most, share, words)| (most * share.clamp(0.0, 1.0), words));
+        let total: f64 = lost.iter().map(|l| l.0).sum();
+        let worst = lost.iter().fold((0.0, ""), |a, b| if b.0 > a.0 { *b } else { a });
+        Landing { grade: (100.0 - total).round() as u32, reason: if worst.0 < 3.0 { "ON SPEED, ON THE LINE" } else { worst.1 } }
     }
 }
 
-/// 0..100 from the sink in cm/s, centimetres off the centre line, and metres outside the touchdown zone.
-/// `spec/sortie-rules/SortieRules.lean` proves that it stays in range, that a softer, straighter or better
-/// placed landing never scores less, and that full marks can be had.
-fn grade(sink: u32, cross: u32, wide: u32) -> u32 {
-    60 * 400u32.saturating_sub(sink).min(250) / 250 + (20 - cross.saturating_sub(200).min(1600) / 80) + (20 - wide.min(300) / 15)
+/// How a flight ended, for whoever set it going.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Landing {
+    /// 0..100. Nothing for a landing that broke the jet, or very nearly did.
+    pub grade: u32,
+    /// The worst thing about it, or that there was none, in words for the screen.
+    pub reason: &'static str,
 }
 
 /// The jet on its wheels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rollout {
-    pub touchdown: Touchdown,
+    /// Nothing for a jet that has yet to take off.
+    pub touchdown: Option<Touchdown>,
     /// Along the nose, over the ground, and to the right of it.
     speed: f64,
     sideways: f64,
@@ -241,31 +293,54 @@ pub enum Rolling {
 
 /// Power above this is for leaving, not for slowing down.
 const GO: f64 = 0.6;
+/// Shares of the weight on the wheels that they hold back: rolling free, and with the brakes on.
+const FREE: f64 = 0.02;
+const BRAKES: f64 = 0.36;
+/// Highest the nose is held while rolling. Higher, and the tail would touch.
+const NOSE_UP: f64 = 13.0;
 
 impl Rollout {
-    pub fn new(jet: &Jet, touchdown: Touchdown) -> Rollout {
+    pub fn new(jet: &Jet, touchdown: Option<Touchdown>) -> Rollout {
         let (heading, pitch, bank) = jet.att.heading_pitch_bank();
         let nose = V3::from_heading(heading, 0.0);
         let (speed, sideways) = (jet.vel.dot(nose), jet.vel.dot(V3::UP.cross(nose)));
-        Rollout { touchdown, speed, sideways, heading, pitch, bank, seconds: 0.0, stopped: false }
+        Rollout { touchdown, speed, sideways, heading, pitch, bank, seconds: 0.0, stopped: speed < 1.0 }
     }
 
-    /// The grade, once it is sure. From a touchdown in the first part of the runway the jet always stops
+    pub fn leg(&self, jet: &Jet, lever: f64) -> Leg {
+        if self.touchdown.is_some() && lever < GO {
+            Leg::RollOut
+        } else if lever < GO && self.speed < 10.0 {
+            Leg::LineUp
+        } else if jet.cas() < crate::circuit::rotate_speed(jet) {
+            Leg::Roll
+        } else {
+            Leg::Rotate
+        }
+    }
+
+    /// The landing, once it is sure. From a touchdown in the first part of the runway the jet always stops
     /// with the power off, so nobody has to wait for it to.
-    pub fn grade(&self, runway: &Runway, lever: f64) -> Option<u32> {
-        let sure = self.seconds > 3.0 && lever < 0.1 && self.touchdown.place.along < 0.58 * runway.length;
-        (self.stopped || sure).then(|| self.touchdown.grade())
+    pub fn landing(&self, runway: &Runway, lever: f64) -> Option<Landing> {
+        let touchdown = self.touchdown?;
+        let sure = self.seconds > 3.0 && lever < 0.1 && touchdown.place.along < 0.5 * runway.length;
+        (self.stopped || sure).then(|| touchdown.landing())
     }
 
     /// `ground` is the height under the wheels.
     pub fn step(&mut self, jet: &mut Jet, stick: &Stick, lever: f64, runway: &Runway, ground: f64) -> Rolling {
         self.seconds += DT;
         jet.run_engines(lever);
-        // Brakes come on by themselves at idle, as in the browser game.
-        let brakes = ((0.22 - lever) / 0.22).clamp(0.0, 1.0);
+        let weight = jet.mass * G0;
+        let (lift, drag) = jet.lift_and_drag_on_wheels(self.pitch);
+        let lift = lift + jet.thrust * sin(self.pitch);
+        let on_wheels = (weight - lift).max(0.0);
+        // At idle the brakes come on by themselves once the nose is down. Before that the raised wing does
+        // the slowing, and there is little weight on the wheels to brake with.
+        let brakes = ((0.22 - lever) / 0.22).clamp(0.0, 1.0) * (1.0 - self.pitch / deg(4.0)).clamp(0.0, 1.0);
+        let held_back = (drag + on_wheels * (FREE + BRAKES * brakes)) / jet.mass;
         let push = jet.thrust * cos(self.pitch) / jet.mass;
-        let drag = 0.22 + 0.00022 * sq(self.speed) + 3.4 * brakes;
-        self.speed = (self.speed + (push - drag) * DT).max(0.0);
+        self.speed = (self.speed + (push - held_back) * DT).max(0.0);
         self.sideways *= exp(-1.8 * DT);
 
         let was_stopped = self.stopped;
@@ -289,10 +364,10 @@ impl Rollout {
             self.heading += turn * DT;
         }
 
-        // The nose comes down by itself, or up with the stick once there is air enough to lift it.
-        let flying_speed = jet.cas() > 0.8 * jet.approach_speed();
-        let nose = if flying_speed && lever > GO { stick.pitch.max(0.0) * deg(14.0) } else { 0.0 };
-        self.pitch += (nose - self.pitch).clamp(-deg(4.0) * DT, deg(7.0) * DT);
+        // The tail holds the nose up while there is air enough over it, and then the nose comes down.
+        let authority = ((jet.cas() / jet.approach_speed() - 0.45) / 0.2).clamp(0.0, 1.0);
+        let nose = stick.pitch.max(0.0) * deg(NOSE_UP) * authority;
+        self.pitch += (nose - self.pitch).clamp(-deg(4.0) * DT, deg(4.5) * DT);
         self.bank *= exp(-6.0 * DT);
 
         let along = V3::from_heading(self.heading, 0.0);
@@ -306,8 +381,7 @@ impl Rollout {
         if !runway.paved(at) && self.speed > 0.0 {
             return Rolling::OffTheRunway;
         }
-        let lift = jet.dynamic_pressure() * f22::WING_AREA * jet.law.cl(self.pitch, 0.0) + jet.thrust * sin(self.pitch);
-        if lever > GO && stick.pitch > 0.05 && lift > jet.mass * G0 {
+        if lever > GO && lift > weight {
             return Rolling::Airborne;
         }
         if self.stopped && !was_stopped { Rolling::Stopped } else { Rolling::On }
@@ -318,22 +392,31 @@ impl Rollout {
 mod tests {
     use super::*;
 
+    fn touch(sink: f64, along: f64, cross: f64, off_angle: f64) -> Landing {
+        Touchdown { sink, alpha: f22::ON_SPEED + deg(off_angle), place: Place { along, cross }, fault: None }.landing()
+    }
+
     #[test]
-    fn full_marks_are_for_a_soft_straight_landing_in_the_zone() {
-        assert_eq!(grade(150, 200, 0), 100);
-        assert_eq!(grade(400, 0, 0), 40);
-        assert_eq!(grade(600, 3000, 900), 0);
-        // Softer, straighter and nearer never cost anything.
-        for s in (0..700).step_by(7) {
-            for c in (0..2500).step_by(50) {
-                assert!(grade(s, c, 40) >= grade(s + 7, c, 40) && grade(s, c, 40) >= grade(s, c + 50, 40));
-            }
+    fn full_marks_are_for_a_soft_straight_landing_in_the_zone_at_the_right_angle() {
+        assert_eq!(touch(1.4, 400.0, 1.0, 1.0), Landing { grade: 100, reason: "ON SPEED, ON THE LINE" });
+        assert_eq!(touch(4.0, 400.0, 1.0, 1.0), Landing { grade: 60, reason: "FIRM" });
+        assert_eq!(touch(1.0, 900.0, 0.0, 1.0), Landing { grade: 80, reason: "LONG" });
+        assert_eq!(touch(1.0, 400.0, -10.0, 1.0), Landing { grade: 90, reason: "LEFT OF THE LINE" });
+        assert_eq!(touch(1.0, 400.0, 0.0, -6.0), Landing { grade: 80, reason: "FAST" });
+        assert_eq!(touch(6.0, 2_000.0, 30.0, 9.0).grade, 0);
+        // Softer, straighter, nearer and closer to the angle never cost anything.
+        for i in 0..50 {
+            let (a, b) = (i as f64, i as f64 + 1.0);
+            assert!(touch(a * 0.1, 700.0, 5.0, 0.0).grade >= touch(b * 0.1, 700.0, 5.0, 0.0).grade);
+            assert!(touch(2.0, 600.0 + a * 9.0, 5.0, 0.0).grade >= touch(2.0, 600.0 + b * 9.0, 5.0, 0.0).grade);
+            assert!(touch(2.0, 700.0, a * 0.5, 0.0).grade >= touch(2.0, 700.0, b * 0.5, 0.0).grade);
+            assert!(touch(2.0, 700.0, 5.0, 3.0 + a * 0.2).grade >= touch(2.0, 700.0, 5.0, 3.0 + b * 0.2).grade);
         }
     }
 
     #[test]
     fn right_of_the_runway_is_right() {
-        let r = Runway { threshold: V3::ZERO, heading: deg(340.0), length: 2800.0, width: 45.0 };
+        let r = Runway { threshold: V3::ZERO, heading: deg(340.0), length: 2800.0, width: 45.0, break_left: true };
         let p = r.place(r.point(500.0, 12.0));
         assert!((p.along - 500.0).abs() < 1e-9 && (p.cross - 12.0).abs() < 1e-9);
         // Landing a little west of north, right is east.

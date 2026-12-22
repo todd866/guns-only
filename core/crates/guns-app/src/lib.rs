@@ -7,6 +7,7 @@
 mod app;
 mod assets;
 mod camera;
+pub mod circuit;
 mod clock;
 mod demo;
 pub mod flight;

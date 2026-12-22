@@ -19,10 +19,11 @@ pub enum Page {
 pub enum Choice {
     Resume,
     Restart,
-    /// Between landing practice and free flight.
-    Landing,
+    /// Where the next flight begins.
+    Begin,
     Handling,
     View,
+    Help,
     Controls,
     Credits,
     End,
@@ -30,12 +31,13 @@ pub enum Choice {
     Classic,
 }
 
-const CHOICES: [Choice; 9] = [
+const CHOICES: [Choice; 10] = [
     Choice::Resume,
     Choice::Restart,
-    Choice::Landing,
+    Choice::Begin,
     Choice::Handling,
     Choice::View,
+    Choice::Help,
     Choice::Controls,
     Choice::Credits,
     Choice::End,

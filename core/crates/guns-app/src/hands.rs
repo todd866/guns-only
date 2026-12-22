@@ -7,6 +7,7 @@
 
 use crate::flight::{Intent, throttle_rate};
 use crate::thumb::{SPEED_RANGE, SPEED_START, SPEED_STEP, Thumb};
+use guns_core::frame::Leg;
 use guns_core::math::{approach, sq};
 use guns_core::units::deg;
 use guns_core::{Controls, Device, DeviceInput, Frame, button, key};
@@ -56,6 +57,10 @@ pub struct Hands {
     /// 0 idle, 1 dry, 2 full afterburner.
     throttle: f64,
     power: Lever,
+    /// The jet may look after the power near the runway.
+    pub help: bool,
+    /// A thumb has asked to take off.
+    go: bool,
     /// Speed the jet holds for a thumb.
     speed: f64,
     thumb: ThumbStick,
@@ -84,6 +89,8 @@ impl Default for Hands {
             device: Device::None,
             throttle: 0.8,
             power: Lever::default(),
+            help: true,
+            go: false,
             speed: SPEED_START,
             thumb: ThumbStick::default(),
         }
@@ -91,6 +98,11 @@ impl Default for Hands {
 }
 
 impl Hands {
+    /// For a flight that begins with the power somewhere else.
+    pub fn holding(throttle: f64, help: bool) -> Hands {
+        Hands { throttle, help, ..Default::default() }
+    }
+
     /// The intent until the next picture, and anything asked for by a press.
     pub fn fly(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
         let jet = &frame.player;
@@ -106,7 +118,7 @@ impl Hands {
             self.device = device;
         }
         match device {
-            Device::Remote => self.remote(input, dt),
+            Device::Remote => self.remote(input, frame, dt),
             Device::Pad => self.pad(input, frame, dt),
             Device::None | Device::Keyboard | Device::Touch => self.keyboard(input, frame, dt),
         }
@@ -165,17 +177,17 @@ impl Hands {
         (Intent::Hands(intent), pressed(input.keys_pressed, &orders))
     }
 
-    fn remote(&mut self, input: &DeviceInput, dt: f64) -> (Intent, Vec<Order>) {
+    fn remote(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
         self.look.turn((0.0, 0.0), dt);
         let steps = (input.pressed & button::UP != 0) as i32 - (input.pressed & button::DOWN != 0) as i32;
         self.speed = (self.speed + steps as f64 * SPEED_STEP).clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+        self.go = frame.player.on_ground && (self.go && steps >= 0 || steps > 0);
         let touching = input.touching != 0;
         let (x, y) = self.thumb.update(touching, input.touch);
-        let intent = Thumb { touching, x: soften(x), y: soften(y), speed: self.speed };
+        let intent = Thumb { touching, x: soften(x), y: soften(y), speed: self.speed, go: self.go };
         let orders = [
             (button::MENU, Order::Pause),
             (button::PLAY_PAUSE, Order::ChangeView),
-            (button::RIGHT, Order::Gear),
             (button::CLICK, Order::Again),
         ];
         (Intent::Thumb(intent), pressed(input.pressed, &orders))
@@ -184,7 +196,9 @@ impl Hands {
     fn push_lever(&mut self, by: f64, frame: &Frame, dt: f64) {
         let jet = &frame.player;
         self.power.rested = if by == 0.0 { self.power.rested + dt } else { 0.0 };
-        if !frame.approach.active && !jet.on_ground {
+        // The parts of the circuit with a speed of their own to fly.
+        let has_speed = matches!(frame.approach.leg, Leg::Home | Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base | Leg::Final);
+        if !self.help || !has_speed && !jet.on_ground {
             self.power.free = false;
         } else if by != 0.0 {
             if self.power.free {
@@ -192,7 +206,7 @@ impl Hands {
                 self.throttle = jet.throttle;
             }
             self.power.free = false;
-        } else if frame.approach.active && self.power.rested > POWER_FREE {
+        } else if has_speed && self.power.rested > POWER_FREE {
             // Not on the ground: a lever pushed there is for taking off, and stays.
             self.power.free = true;
         }
@@ -338,7 +352,7 @@ mod tests {
             };
         let mut frame = flying();
         frame.player.throttle = 0.3;
-        frame.approach.active = true;
+        frame.approach.leg = Leg::Final;
         assert!(!free(&frame, 0.5).0);
         (0..100).for_each(|_| _ = free(&frame, 0.0));
         assert!(free(&frame, 0.0).0);
@@ -347,7 +361,7 @@ mod tests {
         assert!(!is_free && (throttle - 0.3).abs() < 0.05, "{throttle}");
         (0..100).for_each(|_| _ = free(&frame, 0.0));
         // Down, it stays with the jet until the player pushes to leave, and then with the player.
-        (frame.approach.active, frame.player.on_ground) = (false, true);
+        (frame.approach.leg, frame.player.on_ground) = (Leg::RollOut, true);
         assert!(free(&frame, 0.0).0);
         free(&frame, 1.0);
         (0..200).for_each(|_| assert!(!free(&frame, 0.0).0));

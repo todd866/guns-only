@@ -1,14 +1,15 @@
 //! One flight: the jet, whoever is flying it, and the ground under it. It moves in steps of exactly
 //! 1/120 s and never asks what time it is.
 
+use crate::circuit::{self, Circuit};
 use crate::land::Land;
-use crate::runway::{self, Fault, Rolling, Rollout, Runway, Touchdown};
+use crate::runway::{self, Fault, Landing, Rolling, Rollout, Runway, Touchdown};
 use crate::safety::Safety;
 use crate::thumb::{Thumb, ThumbPilot};
-use guns_core::frame::{ApproachFrame, GcasFrame, Phase, PilotFrame, SortieFrame, Surfaces};
+use guns_core::frame::{ApproachFrame, GcasFrame, Leg, Phase, PilotFrame, SortieFrame, Surfaces};
 use guns_core::math::{self, smoothstep};
 use guns_core::units::{KT, deg, to_deg};
-use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, V3, v3};
+use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, Quat, V3, v3};
 use guns_flight::{Atmosphere, Command, Gear, Handling, Jet, Pilot, Power, Roll, Start, Stick, calibrated, f22, steady_wind};
 
 /// What the player asks for this tick. Enough, with the start, to fly the same flight again.
@@ -34,6 +35,8 @@ pub struct Flight {
     /// On its wheels.
     pub rollout: Option<Rollout>,
     approach: ApproachFrame,
+    circuit: Circuit,
+    runway: Option<Runway>,
     events: Vec<Event>,
 }
 
@@ -50,13 +53,55 @@ const FINAL: f64 = 4_200.0;
 const OFF_LINE: f64 = 55.0;
 const OFF_PATH: f64 = 12.0;
 
+/// Where a flight can begin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Begin {
+    #[default]
+    Air,
+    Runway,
+    Overhead,
+    StraightIn,
+}
+
 impl Flight {
     /// In the air over the canyon at about 3,000 feet, with the evening sun ahead.
     pub fn new(law: Handling) -> Flight {
         Flight::begin(law, v3(START[0], START[1], START[2]), V3::from_heading(deg(START_HEADING), 0.0), 400.0 * KT)
     }
 
-    /// Coming in to land, wheels down, a little off the line.
+    pub fn from(begin: Begin, law: Handling, runway: &Runway) -> Flight {
+        match begin {
+            Begin::Air => Flight::new(law),
+            Begin::Runway => Flight::lined_up(law, runway),
+            Begin::Overhead => Flight::on_initial(law, runway),
+            Begin::StraightIn => Flight::on_final(law, runway),
+        }
+    }
+
+    /// Standing at the beginning of the runway with the engines idling.
+    pub fn lined_up(law: Handling, runway: &Runway) -> Flight {
+        let mut flight = Flight::begin(law, runway.point(60.0, 0.0), V3::from_heading(runway.heading, 0.0), 100.0);
+        let jet = &mut flight.jet;
+        jet.gear = Gear { door: 0.0, leg: 1.0, down: true };
+        jet.pos.y = runway.threshold.y + runway::standing(0.0);
+        jet.att = Quat::from_heading_pitch_bank(runway.heading, 0.0, 0.0);
+        (jet.vel, jet.spool) = (V3::ZERO, 0.0);
+        jet.settle(steady_wind(jet.pos));
+        flight.command.lever = 0.0;
+        flight.rollout = Some(Rollout::new(&flight.jet, None));
+        flight
+    }
+
+    /// Three miles out at 1,500 feet and 300 knots, along the runway's line, for the overhead break.
+    pub fn on_initial(law: Handling, runway: &Runway) -> Flight {
+        let mut pos = runway.point(-circuit::INITIAL_FROM, OFF_LINE);
+        pos.y = runway.threshold.y + circuit::CIRCUIT;
+        let mut flight = Flight::begin(law, pos, V3::from_heading(runway.heading, 0.0), circuit::INITIAL_SPEED);
+        flight.circuit.leg = Leg::Initial;
+        flight
+    }
+
+    /// Coming straight in to land, wheels down, a little off the line.
     pub fn on_final(law: Handling, runway: &Runway) -> Flight {
         let slope = V3::from_heading(runway.heading, deg(-3.0));
         let mut pos = runway.point(runway::AIM - FINAL, OFF_LINE);
@@ -94,6 +139,8 @@ impl Flight {
             fault: None,
             rollout: None,
             approach: ApproachFrame::default(),
+            circuit: Circuit::default(),
+            runway: None,
             events: Vec::new(),
         }
     }
@@ -105,15 +152,22 @@ impl Flight {
             *t += DT;
             return;
         }
-        let runway = land.runway();
-        self.approach =
-            runway.filter(|_| self.rollout.is_none()).map_or(ApproachFrame::default(), |r| runway::approach(&self.jet, &r));
+        self.runway = land.runway();
+        if let Some(runway) = self.runway {
+            match &self.rollout {
+                Some(on) => self.circuit.leg = on.leg(&self.jet, self.command.lever),
+                None => self.circuit.watch(&self.jet, &runway),
+            }
+            self.approach = self.circuit.frame(&self.jet, &runway);
+        }
+        if let Intent::Thumb(_) = intent {
+            self.work_the_gear();
+        }
         let mut stick = self.wish(intent);
-        if let (Some(rollout), Some(runway)) = (&mut self.rollout, &runway) {
-            // One thumb never asks to leave, so its jet stays down.
-            let lever = match (stick.power, intent) {
-                (Power::Lever(x), Intent::Hands(_)) => x,
-                _ => 0.0,
+        if let (Some(rollout), Some(runway)) = (&mut self.rollout, &self.runway) {
+            let lever = match stick.power {
+                Power::Lever(x) => x,
+                Power::Speed(_) => 0.0,
             };
             let ground = land.height(self.jet.pos.x, self.jet.pos.z);
             self.command.lever = lever;
@@ -122,6 +176,7 @@ impl Flight {
                 Rolling::Stopped => self.tell(EventKind::Stopped),
                 Rolling::Airborne => {
                     self.rollout = None;
+                    self.circuit.leg = Leg::Away;
                     self.pilot = Pilot::default();
                 }
                 Rolling::OffTheRunway => self.crash(Some(Fault::OffTheRunway)),
@@ -130,9 +185,13 @@ impl Flight {
         }
 
         let was = self.safety.flying.is_some();
-        // Coming down to a runway looks just like flying into the ground.
-        let landing = self.approach.active && self.approach.vertical > -80.0;
-        self.safety.watch(&self.jet, land, stick.override_limit || landing);
+        // Low, slow and coming down is what a circuit is, and looks just like flying into the ground.
+        let at_the_field = match self.circuit.leg {
+            Leg::None | Leg::Home => false,
+            Leg::Final => self.approach.vertical > -80.0,
+            _ => true,
+        };
+        self.safety.watch(&self.jet, land, stick.override_limit || at_the_field);
         let is = self.safety.flying.is_some();
         if is {
             stick = Safety::stick(&self.jet);
@@ -144,18 +203,34 @@ impl Flight {
         }
         self.command = self.pilot.command(&stick, &self.jet);
         self.jet.step(&self.command, steady_wind);
-        self.meet_the_ground(land, runway.as_ref());
+        self.meet_the_ground(land);
+    }
+
+    /// One thumb has no finger for the gear, so the jet sees to it: up once it is climbing away, down abeam
+    /// the place to land.
+    fn work_the_gear(&mut self) {
+        let Some(runway) = &self.runway else { return };
+        let height = runway::wheels_over(&self.jet, runway.threshold.y);
+        match self.circuit.leg {
+            Leg::Away if height > circuit::CLEAR && self.jet.vel.y > 1.0 => self.jet.gear.down = false,
+            Leg::Downwind if runway.place(self.jet.pos).along < runway::AIM && self.jet.cas() < circuit::GEAR_LIMIT => {
+                self.jet.gear.down = true;
+            }
+            _ => {}
+        }
     }
 
     /// Turn what the player asks into a stick.
     fn wish(&mut self, intent: &Intent) -> Stick {
-        let landing = self.approach.active;
+        let guide = self.runway.and_then(|r| self.circuit.guide(&self.jet, &r));
+        let on_final = self.approach.active;
         match intent {
             Intent::Hands(c) => {
                 self.thumb = None;
-                let power = match c.power_free {
-                    true if landing => runway::approach_power(&self.jet, &self.approach),
-                    true if self.rollout.is_some() => Power::Lever(0.0),
+                let power = match (c.power_free, guide) {
+                    (true, _) if self.rollout.is_some() => Power::Lever(0.0),
+                    (true, _) if on_final => runway::approach_power(&self.jet, &self.approach),
+                    (true, Some(guide)) => Power::Speed(guide.speed),
                     _ => Power::Lever(lever(c.throttle)),
                 };
                 let stick = Stick {
@@ -173,41 +248,70 @@ impl Flight {
                 let level = 1.0 / math::cos(self.jet.lift_bank()).max(0.6);
                 Stick { g: Some(level + if c.pitch > 0.0 { 2.0 } else { 1.0 } * c.pitch), roll: 0.4 * c.roll, ..stick }
             }
-            // On the ground a thumb steers.
-            Intent::Thumb(t) if self.rollout.is_some() => Stick { yaw: if t.touching { t.x } else { 0.0 }, ..Default::default() },
-            Intent::Thumb(t) if landing => {
+            // On the ground a thumb steers, and holds the nose up by sliding down the pad as in flight. After a
+            // landing the jet holds it up by itself for as long as that slows it.
+            Intent::Thumb(t) if self.rollout.is_some() => {
+                let slowing = self.circuit.leg == Leg::RollOut && self.jet.cas() > circuit::NOSE_DOWN;
+                Stick {
+                    yaw: if t.touching { t.x } else { 0.0 },
+                    pitch: if slowing { 1.0 } else if t.touching { (-1.6 * t.y).clamp(0.0, 1.0) } else { 0.0 },
+                    power: Power::Lever(if t.go { 1.0 } else { 0.0 }),
+                    ..Default::default()
+                }
+            }
+            Intent::Thumb(t) if on_final => {
                 self.thumb = None;
-                // Down the pad is pulling back, as in flight.
                 runway::fly_approach(&self.jet, &self.approach, t.x, -t.y)
             }
-            Intent::Thumb(t) => {
-                let speed = if self.jet.gear.down { t.speed.min(1.3 * self.jet.approach_speed()) } else { t.speed };
-                self.thumb.get_or_insert_with(|| ThumbPilot::new(&self.jet)).stick(&Thumb { speed, ..*t }, &self.jet)
-            }
+            Intent::Thumb(t) => match guide {
+                Some(guide) => {
+                    self.thumb = None;
+                    guide.stick(&self.jet, t.x, -t.y)
+                }
+                None => self.thumb.get_or_insert_with(|| ThumbPilot::new(&self.jet)).stick(t, &self.jet),
+            },
         }
     }
 
-    fn meet_the_ground(&mut self, land: &dyn Land, runway: Option<&Runway>) {
+    fn meet_the_ground(&mut self, land: &dyn Land) {
         let ground = land.height(self.jet.pos.x, self.jet.pos.z);
         let wheels = self.jet.gear_locked();
         let touching = if wheels { runway::wheels_over(&self.jet, ground) <= 0.0 } else { self.jet.pos.y < ground + BELLY };
         if !touching || self.jet.vel.y >= 0.0 && wheels {
             return;
         }
-        match runway.and_then(|r| Touchdown::judge(&self.jet, r)) {
+        let near = self.runway.is_some_and(|r| r.beside(r.place(self.jet.pos)));
+        match self.runway.and_then(|r| Touchdown::judge(&self.jet, &r)) {
             Some(t) if !t.fault.is_some_and(Fault::fatal) => {
-                self.rollout = Some(Rollout::new(&self.jet, t));
-                self.tell(EventKind::Touchdown);
-                if let Some(e) = self.events.last_mut() {
-                    e.strength = (t.sink / 3.0) as f32;
+                // A jet that settles back in the first moments of a take-off has not landed.
+                let landed = self.circuit.leg != Leg::Away;
+                self.rollout = Some(Rollout::new(&self.jet, landed.then_some(t)));
+                if landed {
+                    self.tell(EventKind::Touchdown);
+                    if let Some(e) = self.events.last_mut() {
+                        e.strength = (t.sink / 3.0) as f32;
+                    }
                 }
             }
             judged => {
                 self.jet.pos.y = self.jet.pos.y.max(ground + BELLY);
-                let missed = (wheels && self.approach.active).then_some(Fault::OffTheRunway);
+                let missed = near.then_some(if wheels { Fault::OffTheRunway } else { Fault::WheelsUp });
                 self.crash(judged.and_then(|t| t.fault).or(missed));
             }
         }
+    }
+
+    /// Head for the start of the circuit, from anywhere. The player still flies, along the marks.
+    pub fn go_home(&mut self) {
+        self.circuit.leg = Leg::Home;
+    }
+
+    /// How it ended: nothing until the jet is safely down, or lost.
+    pub fn landing(&self) -> Option<Landing> {
+        if self.crashed.is_some() {
+            return Some(Landing { grade: 0, reason: self.fault.map_or("HIT THE GROUND", Fault::words) });
+        }
+        self.rollout.and_then(|on| on.landing(&self.runway?, self.command.lever))
     }
 
     fn crash(&mut self, fault: Option<Fault>) {
@@ -228,7 +332,7 @@ impl Flight {
             player: self.jet_frame(land),
             pilot: PilotFrame { strain: smoothstep(self.jet.g, 4.0, 8.5) as f32, ..Default::default() },
             approach: ApproachFrame {
-                grade: land.runway().zip(self.rollout).and_then(|(r, on)| on.grade(&r, self.command.lever)),
+                grade: self.rollout.and_then(|_| self.landing()).map(|l| l.grade),
                 ..self.approach
             },
             gcas: GcasFrame { time_to_go: None, flying: self.safety.flying.is_some() },
