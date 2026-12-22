@@ -81,3 +81,26 @@ body unpacked, u32 zero. Then one zstd frame holding these columns, one after an
 | point east, point north | P x i16 each | quarter metres on from the point before, starting at the `from` node |
 
 No step between two points is longer than 2 km. Points are within 0.4 m of the survey's line.
+
+# alaska.gwt, format GOTOWNS1
+
+Buildings, paved lots and small airstrips. Reader: `guns_world::towns`. Little endian. Header, 36 bytes: `GOTOWNS1`, u32 version 1,
+u32 buildings B, u32 lots L, u32 corners C, u32 airstrips S, u32 bytes of the body unpacked, u32 zero. Then one zstd frame of columns.
+"Halves" are u16 values written as all the low bytes and then all the high ones.
+
+| Column | Type | Meaning |
+|---|---|---|
+| buildings in each square | 1024 x u32 | 32 x 32 squares of 3.84 km, south-west first, a row at a time |
+| east, north | B halves each | sixteenths of a metre from the square's south-west corner |
+| heading | B halves | of the long side, 65536ths of half a turn |
+| length, width | B halves each | quarter metres |
+| height | B x u8 | half metres |
+| build | B x u8 | 0 house, 1 block, 2 shed, 3 hangar, 4 tower, 5 barn, 6 tank, 7 trailer, 8 mast, 9 glasshouse, 10 pylon, 11 silo |
+| lot kind | L x u8 | 0 car park, 1 apron |
+| triangles in each lot | L x u16 | |
+| lot origin east, north | L x i32 each | quarter metres |
+| corner east, north | C halves each | signed quarter metres from the lot's origin; three to a triangle |
+| airstrip ends | S x i32, four times | east and north of one end, then the other, quarter metres |
+| airstrip width, surface | S x u8 each | half metres; 0 grass, 1 gravel |
+
+A building with a crooked plan is several boxes. Footprints are surveyed; heights, except where the survey has them, are invented.

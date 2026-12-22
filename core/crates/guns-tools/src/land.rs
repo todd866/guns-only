@@ -2,7 +2,8 @@
 //!
 //! `guns land NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws every scene whose name contains NAME, or
 //! all of them. `guns land cost -` and
-//! `guns land cost-alaska -` time each scene, which means something only on a graphics card.
+//! `guns land cost-alaska -` time each scene, and with GUNS_BARE set do so
+//! without roads and buildings, which means something only on a graphics card.
 
 use std::path::{Path, PathBuf};
 
@@ -40,7 +41,6 @@ impl Time {
             Time::Noon => TimeOfDay::Noon,
         }
     }
-
 }
 
 /// Runway lights bright enough to be found by day.
@@ -157,7 +157,9 @@ pub fn assets() -> PathBuf {
 pub fn load_land(stage: &mut Stage, assets: &Path, map: &'static Map) {
     let read = |file: &str| std::fs::read(assets.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
     let start = std::time::Instant::now();
-    let built = map.roads.zip(map.towns).map(|(r, t)| [r, t].map(|f| read(&format!("world/{f}"))));
+    // Without them, to see what they cost.
+    let bare = std::env::var_os("GUNS_BARE").is_some();
+    let built = map.roads.zip(map.towns).filter(|_| !bare).map(|(r, t)| [r, t].map(|f| read(&format!("world/{f}"))));
     let built = built.as_ref().map(|b| [&b[0][..], &b[1][..]]);
     stage.load_land(&LandFiles { built, world: &read(&format!("world/{}", map.world)), scenery: &read("scenery/scenery.gws"), sun: Time::Gold.light().sun }).unwrap_or_else(|e| panic!("{e}"));
     println!("land loaded in {:.1} s on {}", start.elapsed().as_secs_f64(), stage.device_name());
