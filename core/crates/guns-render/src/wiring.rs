@@ -97,7 +97,22 @@ pub fn full_screen(
     formats: &[TextureFormat],
     scene: Option<(wgpu::DepthStencilState, u32)>,
 ) -> wgpu::RenderPipeline {
-    let targets: Vec<_> = formats.iter().map(|f| Some((*f).into())).collect();
+    full_screen_over(device, label, module, entry, groups, formats, scene, None)
+}
+
+/// The same, mixed with what is there already.
+#[allow(clippy::too_many_arguments)]
+pub fn full_screen_over(
+    device: &Device,
+    label: &str,
+    module: &wgpu::ShaderModule,
+    entry: &str,
+    groups: &[&BindGroupLayout],
+    formats: &[TextureFormat],
+    scene: Option<(wgpu::DepthStencilState, u32)>,
+    blend: Option<wgpu::BlendState>,
+) -> wgpu::RenderPipeline {
+    let targets: Vec<_> = formats.iter().map(|f| Some(wgpu::ColorTargetState { blend, ..(*f).into() })).collect();
     let (depth_stencil, count) = scene.map_or((None, 1), |(d, n)| (Some(d), n));
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),

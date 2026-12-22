@@ -15,7 +15,7 @@ pub(crate) mod marks;
 mod rail;
 mod roll;
 
-pub use friend::{Body, Friend, Ground, Known, Order, Spot, ahead_on};
+pub use friend::{Body, Friend, Ground, Known, Order, Spot, ahead_on, floor_ahead};
 pub use join::{FINGERTIP, FOLLOW, Place, ROUTE};
 pub use rail::Rail;
 pub use roll::Roll;

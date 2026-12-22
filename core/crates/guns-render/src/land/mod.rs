@@ -34,7 +34,7 @@ use crate::{Camera, FRAME_WGSL, Gpu, LIGHT_WGSL, Light};
 use arrive::{Arrival, Arrived, Prepared};
 use clear::Built;
 use crowd::{Crowd, ORIGINS, Placed, ROOM};
-use hill_shadow::HillShade;
+use hill_shadow::Casting;
 use kit::{Corner, Kit};
 use made::{Made, Point, Strip};
 use paint::{Ink, Paint};
@@ -45,6 +45,7 @@ use towns::{Block, Buildings};
 
 pub use hill_shadow::Hills;
 pub use laid::Laid;
+use laid::Laying;
 pub use places::{VILLAGE, Visitor};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -213,6 +214,11 @@ pub struct Land {
     /// Where a low jet has just gone over: see [`guns_life::Picture::wash`].
     pub(crate) wash: Vec<(V3, f32, f32)>,
     pub hills: Hills,
+    /// Where the sun may soon jump to, when that is known.
+    pub next_sun: Option<V3>,
+    /// Work out the hills' shadows whole as soon as the sun moves, for pictures that have to be right the first
+    /// time. Otherwise it takes a dozen pictures, and none of them waits.
+    pub at_once: bool,
     /// What the pipelines were made for.
     map: &'static Map,
     outer_layouts: [wgpu::BindGroupLayout; 2],
@@ -252,6 +258,8 @@ struct Loaded {
     places: Places,
     plants: Plants,
     paint: Paint,
+    /// Shadows for another sun being worked out, and whether they are ready.
+    casting: Option<(Casting, bool)>,
     /// The sun the hills' shadows were worked out for.
     sun: Option<V3>,
     group: wgpu::BindGroup,
@@ -304,6 +312,8 @@ impl Land {
             torch: None,
             wash: Vec::with_capacity(WASH),
             hills: Hills::new(gpu),
+            next_sun: None,
+            at_once: true,
             map: &maps::CANYON,
             pipelines: pipelines(gpu, [frame_layout, &layout, jet_shadows], &maps::CANYON),
             outer_layouts: [frame_layout.clone(), jet_shadows.clone()],
@@ -354,12 +364,12 @@ impl Land {
     pub fn load(&mut self, gpu: &Gpu, files: &LandFiles<'_>) -> Result<(), LandError> {
         let prepared = Prepared::new(files.world, files.sun)?;
         let laid = files.built.map(|b| prepared.lay(b)).transpose()?;
-        self.settle(gpu, Arrival::whole(gpu, prepared), files.scenery, files.built.zip(laid))
+        self.settle(gpu, Arrival::whole(gpu, prepared, laid.as_ref()), files.scenery, files.built)
     }
 
     /// Show land that has arrived. `scenery` is the file scenery/scenery.gws, and `built` the map's roads and
-    /// towns with what [`Prepared::lay`] made of them.
-    pub fn settle(&mut self, gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<([&[u8]; 2], Laid)>) -> Result<(), LandError> {
+    /// towns, if what was laid of them is in the arrival.
+    pub fn settle(&mut self, gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>) -> Result<(), LandError> {
         self.expect(gpu, arrival.map());
         self.loaded = Some(Loaded::new(gpu, arrival, scenery, built, self)?);
         Ok(())
@@ -414,7 +424,7 @@ impl Land {
         let budget = &budget(gpu).through(camera);
         let aspect = size.0 as f64 / size.1.max(1) as f64;
         let eye = camera.eye;
-        l.shade_hills(gpu, &self.hills, light.sun);
+        l.shade_hills(gpu, &self.hills, light.sun, self.next_sun, self.at_once);
 
         let built = l.built.as_ref().map(|b| b.what.clone());
         // Trees are drawn only from within their range, so high up there are none to tend.
@@ -448,7 +458,8 @@ impl Land {
         }
 
         let glows: Vec<Glow> = if self.season.lamps > 0.0 { l.places.lamps.iter().map(|lamp| lamp.seen_from(eye, self.season.lamps)).collect() } else { Vec::new() };
-        let torch = self.torch.map(|(at, color)| places::Lamp { at, radius: 0.35, color }.seen_from(eye, 9.0));
+        // The lamp itself, and the snow it lights round it.
+        let torch = self.torch.iter().flat_map(|&(at, color)| [(0.35, 9.0), (2.4, 0.16)].map(|(radius, gain)| places::Lamp { at, radius, color }.seen_from(eye, gain)));
         let glows: Vec<Glow> = glows.into_iter().chain(torch).collect();
         gpu.queue.write_buffer(&l.lamps, 0, bytemuck::cast_slice(&glows));
         self.frame.lamps = glows.len() as u32;
@@ -567,11 +578,12 @@ impl places::Lamp {
 }
 
 impl Standing {
-    fn new(gpu: &Gpu, [roads, towns]: [&[u8]; 2], laid: &Laid, ground: &Ground) -> Result<Standing, LandError> {
+    fn new(gpu: &Gpu, [roads, towns]: [&[u8]; 2], mut laid: Laying, ground: &Ground) -> Result<Standing, LandError> {
         let what = Built::new(Roads::read(roads)?, Towns::read(towns)?);
-        let made = Made::new(gpu, laid, ground.map());
+        let missing = || LandError("the roads and buildings have not all come".into());
+        let made = Made::new(&mut laid, ground.map()).ok_or_else(missing)?;
         Ok(Standing {
-            buildings: Buildings::new(gpu, laid),
+            buildings: Buildings::new(gpu, &mut laid).ok_or_else(missing)?,
             strips: filled(gpu, "runways", wgpu::BufferUsages::VERTEX, &made.strips(V3::ZERO)),
             made,
             middles: grid::middles(ground),
@@ -581,10 +593,10 @@ impl Standing {
 }
 
 impl Loaded {
-    fn new(gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<([&[u8]; 2], Laid)>, land: &Land) -> Result<Loaded, LandError> {
-        let Arrived { pictures, ground, soil, outlook, far_water, shade } = arrival.arrived();
+    fn new(gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>, land: &Land) -> Result<Loaded, LandError> {
+        let Arrived { pictures, ground, soil, outlook, far_water, shade, laid } = arrival.arrived();
         land.hills.show(gpu, &shade);
-        let built = built.map(|(files, laid)| Standing::new(gpu, files, &laid, &ground)).transpose()?;
+        let built = built.map(|files| Standing::new(gpu, files, laid, &ground)).transpose()?;
         let kit = Kit::read(scenery, gpu.quality.detail > 0)?;
         let places = Places::new(&kit, &ground)?;
         let plants = Plants::new(&kit, land.season.snow_line as f64)?;
@@ -601,7 +613,7 @@ impl Loaded {
         entries.push(wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&kinds) });
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("land"), layout: &land.layout, entries: &entries });
 
-        let most_lamps = (places.lamps.len() + 1) * size_of::<Glow>();
+        let most_lamps = (places.lamps.len() + 2) * size_of::<Glow>();
         Ok(Loaded {
             squares: Squares::new(&ground, budget(gpu).fineness),
             corners: filled::<Corner>(gpu, "scenery corners", wgpu::BufferUsages::VERTEX, &kit.corners),
@@ -615,6 +627,7 @@ impl Loaded {
             outlook,
             far_water,
             sun: Some(shade.sun),
+            casting: None,
             crowd: Crowd::default(),
             built,
             ground,
@@ -627,14 +640,32 @@ impl Loaded {
         })
     }
 
-    fn shade_hills(&mut self, gpu: &Gpu, hills: &Hills, sun: V3) {
-        if self.sun != Some(sun) {
+    /// Have the hills' shadows right for this sun, or on the way to it, and with nothing better to do get ready
+    /// for the next.
+    fn shade_hills(&mut self, gpu: &Gpu, hills: &Hills, sun: V3, next: Option<V3>, at_once: bool) {
+        let wanted = if self.sun == Some(sun) { next.filter(|n| *n != sun) } else { Some(sun) };
+        let Some(wanted) = wanted else { return };
+        let now = wanted == sun;
+        let casting = match &mut self.casting {
+            Some((c, _)) if c.sun == wanted => self.casting.as_mut(),
+            casting => Some(casting.insert((Casting::new(self.ground.map().height_step, wanted), false))),
+        };
+        let Some((casting, ready)) = casting else { return };
+        if !*ready {
+            let rows = if at_once { usize::MAX } else if now { ROWS_NOW } else { ROWS_AHEAD };
+            *ready = casting.go([&self.ground.near, &self.ground.far], &self.outlook, rows);
+        }
+        if now && *ready && let Some((casting, _)) = self.casting.take() {
             self.sun = Some(sun);
             self.paint.forget();
-            hills.show(gpu, &HillShade::cast([&self.ground.near, &self.ground.far], self.ground.map().height_step, sun, &self.outlook, &self.far_water));
+            hills.show(gpu, &casting.done(&self.far_water));
         }
     }
 }
+
+/// Rows of the hills' shadows worked out with each picture while somebody waits for them, and while nobody does.
+const ROWS_NOW: usize = 260;
+const ROWS_AHEAD: usize = 40;
 
 /// Keep in step with `fallen` in land.wgsl.
 fn fallen(away: f64) -> f64 {

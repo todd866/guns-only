@@ -3,7 +3,8 @@
 //! device, over the real land, through the whole app. What this cannot show is in spec/teaching.md.
 
 use guns_app::teach::{Item, Move, Skill};
-use guns_app::{App, Glass, Page, Plain};
+use guns_app::{App, Glass, Go, Page, Plain};
+use guns_core::frame::{Leg, StartStep};
 use guns_core::units::{to_deg, to_ft, to_kt};
 use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::{Ground, Pack};
@@ -554,5 +555,119 @@ fn land_may_come_at_any_moment_of_the_first_flight() {
             assert!(app.frame().player.agl > 15.0, "at {time:.0}, with land at {draft:.0}");
         }
         assert!(!app.first_flight(), "with land at {draft:.0}: {:?}", app.caption());
+    }
+}
+
+/// What somebody does who follows the drawing with these hands, and starts and takes off when it is time.
+fn behind_somebody(app: &App, device: Device, thumb: &mut [f32; 2], i: u32) -> DeviceInput {
+    let mut out = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
+    let f = app.frame();
+    let starting = !matches!(f.start.step, StartStep::None | StartStep::Running);
+    let leg = f.approach.leg;
+    // The display says what to hold for a take-off.
+    let away = leg == Leg::LineUp && f.wing.since.is_some_and(|s| s > 16.0) || leg == Leg::Roll;
+    let wish = match app.caption().control {
+        _ if away => Some(Move::Power(1.0)),
+        // On the remote's pad a stick is pulled back to lift off.
+        _ if leg == Leg::Rotate => Some(Move::Fly([0.0, if device == Device::Remote { -1.0 } else { 1.0 }])),
+        wish => wish,
+    };
+    if starting && i.is_multiple_of(30) {
+        match device {
+            Device::Keyboard => out.keys_pressed = key::ENTER,
+            Device::Touch => out.triggers[1] = 1.0,
+            _ => out.pressed = button::A | button::CLICK,
+        }
+        return out;
+    }
+    if app.frame().taxi.on && wish.is_none() && !starting && app.frame().player.vel.length() < 8.0 && app.frame().taxi.gap.is_none_or(|g| g > 45.0) {
+        // Keep it rolling.
+        match device {
+            Device::Keyboard => out.keys = key::W,
+            Device::Pad => out.triggers[1] = 0.6,
+            Device::Touch => (out.left, out.touching) = ([0.0, 0.6], 1),
+            _ => {
+                *thumb = [0.0, (thumb[1] + 0.05).min(0.7)];
+                (out.touch, out.touching) = (*thumb, 1);
+            }
+        }
+        return out;
+    }
+    if device == Device::Keyboard {
+        out.keys = as_drawn(app);
+        if let Some(Move::Power(p)) = wish {
+            out.keys = if p > 0.0 { key::W } else { key::S };
+        } else if leg == Leg::Rotate {
+            out.keys = key::DOWN;
+        }
+        if leg == Leg::Away && f.player.vel.y > 2.0 && f.player.agl > 40.0 && f.player.surfaces.gear == 1.0 && i.is_multiple_of(60) {
+            out.keys_pressed = key::G;
+        }
+        return out;
+    }
+    match wish {
+        Some(Move::Fly([x, y])) if device == Device::Pad => out.left = [x, -y],
+        Some(Move::Fly(to)) if device == Device::Touch => (out.left, out.touching) = (to, 1),
+        Some(Move::Fly([x, y])) => {
+            *thumb = [(thumb[0] + 0.02 * x).clamp(-0.9, 0.9), (thumb[1] + 0.02 * y).clamp(-0.9, 0.9)];
+            (out.touch, out.touching) = (*thumb, 1);
+        }
+        Some(Move::Power(p)) if device == Device::Remote => out.pressed = if i.is_multiple_of(30) { if p > 0.0 { button::UP } else { button::DOWN } } else { 0 },
+        Some(Move::Power(p)) => out.triggers[usize::from(p > 0.0)] = 1.0,
+        _ => *thumb = [0.0; 2],
+    }
+    if device == Device::Pad && leg == Leg::Away && f.player.vel.y > 2.0 && f.player.agl > 40.0 && f.player.surfaces.gear == 1.0 && i.is_multiple_of(60) {
+        out.pressed = button::DOWN;
+    }
+    out
+}
+
+const HAD_THE_FIRST: &[u8] = b"begun yes";
+
+#[test]
+fn a_beginner_catches_somebody_up_and_is_told_how() {
+    for device in DEVICES {
+        let mut app = on(device, App::new(Box::new(LAND.clone()), HAD_THE_FIRST, false));
+        app.fly_to(Go::Follow, &DeviceInput::default());
+        let (mut said, mut last, mut thumb, mut there) = (Vec::new(), String::new(), [0.0; 2], None);
+        for i in 0..60 * 150 {
+            app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, &mut thumb, i));
+            let now = app.caption().line.map(|l| l.text).unwrap_or_default();
+            if now != last && !now.is_empty() {
+                said.push(format!("{:.0} {now}", f64::from(i) / 60.0));
+            }
+            last = now;
+            assert!(app.frame().player.alive, "{device:?} {said:?}");
+            if there.is_none() && app.unsaved().is_some_and(|s| s.contains("joined 1")) {
+                there = Some(i / 60);
+            }
+        }
+        println!("{device:?} there after {there:?} s: {said:?}");
+        assert!(there.is_some_and(|t| t < 120), "{device:?} {said:?}");
+        assert!(said.len() < 12, "{device:?} says too much: {said:?}");
+    }
+}
+
+#[test]
+fn a_beginner_goes_from_the_ramp_to_his_side() {
+    for device in DEVICES {
+        let mut app = on(device, App::new(Box::new(LAND.clone()), HAD_THE_FIRST, false));
+        app.fly_to(Go::Ramp, &DeviceInput::default());
+        let (mut said, mut last, mut thumb, mut kept) = (Vec::new(), String::new(), [0.0; 2], String::new());
+        for i in 0..60 * 600 {
+            app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, &mut thumb, i));
+            let now = app.caption().line.map(|l| l.text).unwrap_or_default();
+            if now != last && !now.is_empty() {
+                said.push(format!("{:.0} {now}", f64::from(i) / 60.0));
+            }
+            last = now;
+            kept = app.unsaved().unwrap_or(kept);
+            if kept.contains("joined 1") {
+                break;
+            }
+        }
+        let f = app.frame();
+        println!("{device:?}: {said:?}");
+        assert!(kept.contains("taxied 1") && kept.contains("joined 1"), "{device:?} {:?} {:?} {said:?}", f.approach.leg, f.wing);
     }
 }

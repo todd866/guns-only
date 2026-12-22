@@ -226,6 +226,9 @@ impl Screen {
             log::error!("nobody came: {e}");
         }
         self.renderer.land.next = app.next_eye();
+        // Somebody is watching from here on.
+        self.renderer.land.next_sun = app.next_sun();
+        self.renderer.land.at_once = false;
         self.renderer.land.torch = app.torch();
         self.renderer.trails.show(app.trails());
         self.save_picture(app);

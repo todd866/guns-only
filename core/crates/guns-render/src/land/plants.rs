@@ -58,12 +58,25 @@ struct Plant {
     shade: Option<Shade>,
 }
 
-/// What the planting reads. Each is the full-size map, south row first.
+/// Texels to a side of what the planting reads: every 60 m, half the detail of what is drawn. Whole, they would
+/// be 128 MB, which a phone cannot spare.
+pub const SIDE: usize = guns_world::NEAR_NODES / 2;
+/// Which value of a texel of the land is its greenness.
+pub const GREEN: usize = 2;
+
+/// A bit for each texel of the cover: more water than not. Rows are of whole bytes.
+pub fn wet(cover: &[[u8; 4]]) -> impl Iterator<Item = u8> {
+    cover.as_chunks::<8>().0.iter().map(|eight| eight.iter().enumerate().fold(0, |bits, (k, t)| bits | u8::from(t[2] > 126) << k))
+}
+
+/// What the planting reads, south row first.
 pub struct Soil {
-    /// Climb east, climb north, greenness, brightness.
-    pub land: Vec<[u8; 4]>,
+    /// Greenness.
+    pub green: Vec<u8>,
     /// Forest, field, water, bare ground.
     pub cover: Vec<[u8; 4]>,
+    /// Water in full detail: see [`wet`]. The banks of a stream are narrower than a texel of the rest.
+    pub wet: Vec<u8>,
     /// Ice, tidal mud, town, bog, every 60 m; next to nothing where a map has none.
     pub kinds: Vec<[u8; 4]>,
 }
@@ -71,7 +84,6 @@ pub struct Soil {
 impl Soil {
     /// Shares of forest, field, water and bare ground, 0..1. Beyond the fine map there are none.
     pub fn cover_at(&self, east: f64, north: f64) -> [f32; 4] {
-        // A draft of a map has fewer texels to a side.
         let side = self.cover.len().isqrt();
         let place = |v: f64| (v + NEAR_HALF) / (2.0 * NEAR_HALF) * side as f64 - 0.5;
         let (u, v) = (place(east), place(north));
@@ -91,12 +103,19 @@ impl Soil {
         texel(&self.kinds, east, north).map(|v| v as f32 / 255.0)
     }
 
+    fn is_wet(&self, east: f64, north: f64) -> bool {
+        let side = (self.wet.len() * 8).isqrt();
+        let at = |v: f64| (((v + NEAR_HALF) / (2.0 * NEAR_HALF) * side as f64) as usize).min(side - 1);
+        let k = at(north) * side + at(east);
+        self.wet[k / 8] >> (k % 8) & 1 == 1
+    }
+
     fn green_at(&self, east: f64, north: f64) -> f32 {
-        texel(&self.land, east, north)[2] as f32 / 255.0
+        texel(&self.green, east, north) as f32 / 255.0
     }
 }
 
-fn texel(map: &[[u8; 4]], east: f64, north: f64) -> [u8; 4] {
+fn texel<T: Copy>(map: &[T], east: f64, north: f64) -> T {
     let side = map.len().isqrt();
     let at = |v: f64| (((v + NEAR_HALF) / (2.0 * NEAR_HALF) * side as f64) as usize).min(side - 1);
     map[at(north) * side + at(east)]
@@ -371,7 +390,7 @@ impl Garden<'_> {
             return None;
         }
         let s = self.look(p);
-        if s.water > 0.35 || s.height > self.plants.snow_line + 100.0 {
+        if s.water > 0.35 || self.soil.is_wet(p[0], p[1]) || s.height > self.plants.snow_line + 100.0 {
             return None;
         }
         if self.ground.map().northern {
@@ -547,4 +566,64 @@ impl Garden<'_> {
 
 fn mix(a: Color, b: Color, t: f32) -> Color {
     core::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::land::bake;
+    use guns_world::{Pack, maps, roads::Roads, towns::Towns};
+
+    /// The planting reads the land at half its detail. It has to keep the woods where they are drawn, and out of the
+    /// water; roads, runways and houses are kept clear of by other means. See `clear`.
+    #[test]
+    fn half_the_detail_grows_nearly_the_same_woods() {
+        let read = |name: &str| std::fs::read(format!("{}/../../assets/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let kit = Kit::read(&read("scenery/scenery.gws"), false).unwrap();
+        // Where people fly low: the photographs, the canyon and the runway; then the base, the city, the river, Palmer and the glacier.
+        let valley = [[-39_428.0, -22_322.0], [-42_300.0, -18_900.0], [14_000.0, 36_000.0], [33_000.0, 29_700.0], [-20_000.0, -22_000.0]];
+        let north = [[-35_700.0, -6_400.0], [-39_700.0, -10_600.0], [9_200.0, 22_700.0], [3_300.0, 31_800.0], [31_500.0, 12_500.0], [-22_000.0, 30_000.0]];
+        for (map, places_flown) in [(&maps::CANYON, &valley[..]), (&maps::ALASKA, &north[..])] {
+            let world = read(&format!("world/{}", map.world));
+            let pack = Pack::open(&world).unwrap();
+            let ground = Ground::read(&pack).unwrap();
+            let coarser = bake::coarser_near_heights(&pack).unwrap();
+            let mut land = bake::near_land(&pack, &ground, &coarser[0].1).unwrap();
+            let [mut cover, mut kinds] = bake::cover_land(&pack).unwrap();
+            let kinds = kinds.swap_remove(0).1;
+            let bits: Vec<u8> = wet(&cover[0].1).collect();
+            let mut soil = |k: usize| Soil { wet: if k == 0 { vec![0; 8] } else { bits.clone() }, green: land[k].1.iter().map(|t| t[GREEN]).collect(), cover: std::mem::take(&mut cover[k].1), kinds: kinds.clone() };
+            let (whole, half) = (soil(0), soil(1));
+            land.clear();
+            assert_eq!((half.cover.len(), half.green.len()), (SIDE * SIDE, SIDE * SIDE));
+            let places = Places::new(&kit, &ground).unwrap();
+            let plants = Plants::new(&kit, map.snow_line).unwrap();
+            let built = map.roads.zip(map.towns).map(|(r, t)| Built::new(Roads::read(&read(&format!("world/{r}"))).unwrap(), Towns::read(&read(&format!("world/{t}"))).unwrap()));
+            let grown = |soil: &Soil, at: &[f64; 2]| {
+                let bed = Bed { soil, ground: &ground, places: &places, built: built.as_ref() };
+                let first = at.map(|v| (v / SQUARE).floor() as i32);
+                let mut all = std::collections::HashMap::new();
+                for (i, j) in (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))) {
+                    let square = plants.grow(first[0] + i, first[1] + j, 0, &bed);
+                    for (item, range) in &square.groups {
+                        for p in &square.placed[range.clone()] {
+                            let at = [square.corner.x + p.at[0] as f64, square.corner.z + p.at[2] as f64];
+                            all.insert(at.map(|v| (v * 10.0) as i64), (*item, at));
+                        }
+                    }
+                }
+                all
+            };
+            for at in places_flown {
+                let (a, b) = (grown(&whole, at), grown(&half, at));
+                let same = a.iter().filter(|(k, v)| b.get(*k).is_some_and(|w| w.0 == v.0)).count();
+                let gone = a.keys().filter(|k| !b.contains_key(*k)).count();
+                let new = b.keys().filter(|k| !a.contains_key(*k)).count();
+                let swims = |trees: &std::collections::HashMap<_, (usize, [f64; 2])>| trees.values().filter(|(_, p)| whole.cover_at(p[0], p[1])[2] > 0.6).count();
+                println!("{} {at:?}: {} plants, {same} the same, {gone} gone, {new} new, {} others; in water {} before and {} now", map.name, a.len(), a.len() - same - gone, swims(&a), swims(&b));
+                assert!(same * 10 > a.len() * 7 && gone.abs_diff(new) * 20 < a.len().max(200), "{at:?}");
+                assert_eq!(swims(&b), 0, "{at:?}");
+            }
+        }
+    }
 }

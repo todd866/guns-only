@@ -106,6 +106,9 @@ pub struct Known {
     pub flights: u32,
     /// Good landings with help: see landing.rs.
     pub landings: u32,
+    /// Times out from the ramp behind somebody, and times flown up beside him: see leader.rs.
+    pub taxied: u32,
+    pub joined: u32,
     /// Says that they already fly.
     pub pilot: bool,
     /// The first flight is over, or was not wanted.
@@ -133,6 +136,8 @@ impl Known {
                 }),
                 Some("flights") => out.flights = words.next().and_then(|w| w.parse().ok()).unwrap_or(0),
                 Some("landings") => out.landings = words.next().and_then(|w| w.parse().ok()).unwrap_or(0),
+                Some("taxied") => out.taxied = words.next().and_then(|w| w.parse().ok()).unwrap_or(0),
+                Some("joined") => out.joined = words.next().and_then(|w| w.parse().ok()).unwrap_or(0),
                 Some("pilot") => out.pilot = words.next() == Some("yes"),
                 Some("begun") => out.begun = words.next() == Some("yes"),
                 _ => {}
@@ -144,8 +149,10 @@ impl Known {
     pub fn write(&self) -> String {
         let yes = |b| if b { "yes" } else { "no" };
         let mut out = format!("pilot {}\nbegun {}\nflights {}\n", yes(self.pilot), yes(self.begun), self.flights);
-        if self.landings > 0 {
-            out += &format!("landings {}\n", self.landings);
+        for (name, times) in [("landings", self.landings), ("taxied", self.taxied), ("joined", self.joined)] {
+            if times > 0 {
+                out += &format!("{name} {times}\n");
+            }
         }
         for ((name, _), s) in SKILLS.iter().zip(&self.skills).filter(|(_, s)| s.times > 0) {
             out += &format!("learned {name} {} {}\n", s.times, s.flight);

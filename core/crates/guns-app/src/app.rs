@@ -416,6 +416,17 @@ impl App {
         }
     }
 
+    /// Where the sun will stand if the player goes on to what is offered: under a photograph or in the menu there
+    /// is time to get the hills' shadows ready for it.
+    pub fn next_sun(&self) -> Option<V3> {
+        let next = match self.menu.page {
+            Page::Viewing => self.next_light(),
+            Page::Paused if self.elsewhere.is_some() => self.mission_of(Go::Photographs).and_then(list::find),
+            _ => None,
+        };
+        next.filter(|m| m.map == self.land.map()).map(|m| m.conditions().sun)
+    }
+
     /// Trails high up, for the renderer.
     pub fn trails(&self) -> impl Iterator<Item = guns_render::TrailPoint> {
         self.run.as_ref().into_iter().flat_map(|r| r.trails())
@@ -471,7 +482,7 @@ impl App {
         }
         match self.now.approach.leg {
             // A lesson offers them when it asks for them.
-            _ if self.school.speaking() => if self.school.wants_speed() { Buttons::Speed } else { Buttons::None },
+            _ if self.school.listens() => if self.school.wants_speed() { Buttons::Speed } else { Buttons::None },
             _ if self.run.is_some() => Buttons::Speed,
             _ if self.now.player.on_ground => Buttons::Power,
             Leg::Final => Buttons::GoAround,
@@ -570,7 +581,7 @@ impl App {
             self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() && self.helo.is_none() {
-                self.school.think(&self.now, self.land.as_ref(), step.elapsed);
+                self.school.think(&self.now, self.land.as_ref(), self.device, step.elapsed);
                 self.unsaved |= self.school.teacher.unsaved();
                 if self.school.finished() {
                     self.begin_mission(self.first_here());
@@ -1021,8 +1032,9 @@ impl App {
             self.note = Some(("THE RUNWAY IS STILL ON ITS WAY", 20.0));
             return false;
         }
-        if go.sortie().is_some() && self.files != Files::Here {
-            // The jet flies on until it comes.
+        // The jet flies on until it comes. It works so near the ground that it waits for the land too, all of it: on the
+        // web page a map of it is there first, and that can be a house too high or too low.
+        if go.sortie().is_some() && (self.files != Files::Here || self.land.runway().is_none()) {
             if self.files == Files::Away {
                 self.files = Files::Wanted;
             }
@@ -1312,8 +1324,8 @@ impl App {
             Order::Again => {}
             Order::ChangeView => self.change_view(),
             Order::ChangeHandling => self.change_handling(),
-            // The wheels are holding it up.
-            Order::Gear if self.flight.rollout.is_some() => {}
+            // The wheels are holding it up, so the button is free for something else.
+            Order::Gear if self.flight.rollout.is_some() => self.flight.drive_off(self.land.as_ref()),
             Order::Gear => {
                 let down = !self.flight.jet.gear.down;
                 self.flight.jet.gear.down = down;
@@ -1600,6 +1612,8 @@ impl App {
         self.fly_on(flight);
         if let (Begin::Overhead, Some(runway)) = (self.begin, runway) {
             self.school.begin_landing(&self.settings, &runway);
+        } else if matches!(self.begin, Begin::Join | Begin::Ramp) {
+            self.school.begin_behind(&self.settings);
         } else if self.begin != Begin::Air {
             self.school.dismiss();
         }
@@ -1796,7 +1810,8 @@ impl App {
 
     fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Drawn<'_> {
         let conditions = self.light_now();
-        Drawn { camera, seat, light: conditions.light(), weather: conditions.weather, time: self.seconds, exposure: 1.0, frame: &self.shown }
+        let exposure = self.helo.as_ref().and_then(|h| h.scene.as_ref()).map_or(1.0, |s| s.exposure());
+        Drawn { camera, seat, light: conditions.light(), weather: conditions.weather, time: self.seconds, exposure, frame: &self.shown }
     }
 
     pub fn overlay(&self, display: (u32, u32)) -> Overlay {
@@ -1839,6 +1854,7 @@ impl App {
                 land: self.land.as_ref(),
                 runway: self.flight.runway().or_else(|| self.land.runway()),
                 landed: self.flight.rollout.and_then(|on| on.touchdown).and_then(|t| Some((self.flight.landing()?, t))),
+                way_back: self.flight.can_drive_off(self.land.as_ref()),
                 rotate: rotate_speed(&self.flight.jet),
                 mission,
                 album: (&self.career, self.leaf, self.kept_here()),

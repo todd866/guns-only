@@ -12,7 +12,7 @@ branch: native-helo
 
 Whole parts of the game are flown from it.
 
-Built on branch native-helo: hull, rotors, doors, winch, cockpit and two liveries, 4 MB, and a ship of 1 MB. Mud is still to do.
+Built on branch native-helo: hull, rotors, doors, winch, cockpit and two liveries, 4 MB, and a ship of 1 MB. Mud came with branch native-helo-2.
 
 ## Good looks like
 

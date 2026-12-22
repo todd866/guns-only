@@ -113,16 +113,28 @@ may change at any time; a new sun relights the clouds once, on the graphics card
   help, and move the same sticks. `data.rs` names the sources and marks what is a surrogate.
 - `cargo test -p guns-flight --test helo -- --nocapture figures` prints it beside published figures.
 - `guns_app::helo` has the sorties: a clearing, a ship, a winch. One `Sortie` value says everything about a flight, so a
-  mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Trip` is what its menu offers.
+  mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Go::HELICOPTER` is what its menu offers.
 - Its files are fetched only when it is chosen: `Screen` reads them from the assets folder, and a web page is told by a
-  bit from `Game::frame`. Meanwhile the last flight stands still and the game says that it is getting it ready.
-- `App::set_the_scene` gives the renderer what differs from place to place at each cut. Over the sea the land is not drawn.
+  bit from `Game::frame`. Meanwhile the jet flies on and the game says that it is on its way.
+- `App::sea`, `App::company` and `App::torch` tell the renderer what differs from place to place. Over the sea the land is not drawn.
 - Lakes and rivers are water to it, from the map's own cover: it floats for `FLOATS` seconds, then fills.
 - `core/assets/models/pack.py` makes the small files from the workshop's. `guns helo app DIRECTORY` draws it through the
   game: the menu, the wait and each trip.
 - `guns helo all DIRECTORY` draws it, `guns helo clearing DIRECTORY` flies a sortie and keeps pictures, and
   `guns helo time` times them.
 - The ship's blocks are written twice: `helo/deck.rs` to stand on, and the model's `build.py` to look at.
+- `guns-app/src/scene` has what is flown on somebody's voice: `hover.rs`, a square to stay over, and `lift.rs`, a winch whose
+  hook the pilot cannot see. `patter.rs` makes the operator's calls from the true gap, `voice.rs` says them one at a time,
+  and `words.txt` is every word. The help is `Push`, one direction and one lever, the same on every device.
+- `App::begin_scene(kind, before, minutes)` starts one, and `App::scene_outcome()` says how it went once it is over. Give the
+  outcome and the minutes of light it cost to the next.
+- With `GUNS_STORY` set, a moment in any `flown-*.txt` of that folder replaces ours whole. The form is in `scene/words.rs`.
+- `tests/scenes.rs` has a player for every device who knows only the words he hears, and others who are heavy-handed, do
+  nothing or go the wrong way. `guns helo scene lift|dusk|hover FOLDER 960x540 0 [phone|desk] [FROM HOW_MANY]` keeps pictures.
+- `guns helo time-scenes` times the scenes in the thick of the snow.
+- `Season` in the renderer is the time of year as numbers: snow on the ground, snow in the air, frost on the glass. Snow
+  blown up by a rotor is in `light.wgsl`, for everything that is seen through it, and the cold windscreen in `windscreen.wgsl`.
+
 ## Teaching
 
 `guns-app/src/teach` teaches somebody to fly while they are flying.

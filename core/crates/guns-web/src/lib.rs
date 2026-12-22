@@ -15,7 +15,6 @@ use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::guns_world::Map;
-use guns_render::land::Laid;
 use guns_render::land::arrive::Arrival;
 use guns_render::{CloudField, Quality, wgpu};
 use js_sys::{Array, Uint8Array};
@@ -71,9 +70,8 @@ struct Coming {
     /// How many are still to come after those.
     missing: usize,
     scenery: Vec<u8>,
-    /// The map's roads and towns, if it has them, and what was made of them once that has come.
+    /// The files of the map's roads and towns, if it has them.
     built: Option<[Vec<u8>; 2]>,
-    laid: Option<Uint8Array>,
     draft: bool,
     /// Rows of the first part that have gone.
     row: usize,
@@ -327,10 +325,10 @@ impl Game {
     /// empty. Returns where the sun is, for `prepare_land`.
     pub fn land(&mut self, draft: bool, scenery: Vec<u8>, roads: Vec<u8>, towns: Vec<u8>) -> Vec<f64> {
         let sun = self.app.conditions().sun;
-        let arrival = Arrival::new(&self.screen.renderer().gpu, self.map, draft, sun);
+        let arrival = Arrival::new(&self.screen.renderer().gpu, self.map, draft, !roads.is_empty(), sun);
         let built = (!roads.is_empty()).then_some([roads, towns]);
-        let missing = arrival.count() + built.is_some() as usize;
-        self.coming = Some(Coming { missing, arrival, parts: VecDeque::new(), scenery, built, laid: None, row: 0, draft });
+        let missing = arrival.count();
+        self.coming = Some(Coming { missing, arrival, parts: VecDeque::new(), scenery, built, row: 0, draft });
         vec![sun.x, sun.y, sun.z]
     }
 
@@ -339,11 +337,7 @@ impl Game {
     pub fn land_part(&mut self, which: usize, bytes: Uint8Array) {
         if let Some(c) = &mut self.coming {
             c.missing -= 1;
-            if which == c.arrival.count() {
-                c.laid = Some(bytes);
-            } else {
-                c.parts.push_back((which, bytes));
-            }
+            c.parts.push_back((which, bytes));
         }
     }
 
@@ -365,8 +359,11 @@ impl Game {
             let row_bytes = c.arrival.row_bytes(*which).ok_or_else(|| failed("the land has a part too many"))?;
             let rows = part.length() as usize / row_bytes;
             let take = (room / row_bytes).min(rows - c.row);
-            if take == 0 {
+            if take == 0 && rows > 0 {
                 return Ok(());
+            }
+            if c.row == 0 {
+                c.arrival.begin(gpu, *which, part.length() as usize);
             }
             let piece = part.subarray((c.row * row_bytes) as u32, ((c.row + take) * row_bytes) as u32).to_vec();
             c.arrival.give(gpu, *which, c.row, &piece);
@@ -386,10 +383,7 @@ impl Game {
             && let Some(c) = self.coming.take()
         {
             let renderer = self.screen.renderer();
-            let built = match (&c.built, &c.laid) {
-                (Some([roads, towns]), Some(laid)) => Some(([&roads[..], &towns[..]], Laid::from_bytes(&laid.to_vec()).map_err(failed)?)),
-                _ => None,
-            };
+            let built = c.built.as_ref().map(|[roads, towns]| [&roads[..], &towns[..]]);
             renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery, built).map_err(failed)?;
             renderer.land.season.lamps = RUNWAY_LAMPS;
             let ground = Terrain::of(&renderer.land).ok_or_else(|| failed("the land has no ground"))?;
