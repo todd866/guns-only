@@ -372,4 +372,27 @@ mod tests {
             assert!(seen.iter().all(|s| *s));
         }
     }
+
+    /// And how long the longest of the slices takes, which is what a player would feel.
+    #[test]
+    fn the_hills_shadows_come_out_the_same_in_slices() {
+        let map = guns_world::maps::MAPS[0];
+        let world = std::fs::read(format!("{}/../../assets/world/{}", env!("CARGO_MANIFEST_DIR"), map.world)).unwrap();
+        let evening = V3::from_heading(4.3, 0.2);
+        let p = Prepared::new(&world, evening).unwrap();
+        let mut casting = hill_shadow::Casting::new(map.height_step, evening);
+        let (mut slices, mut longest) = (0, 0.0f64);
+        loop {
+            let began = std::time::Instant::now();
+            let ready = casting.go([&p.ground.near, &p.ground.far], &p.baked.outlook, 260);
+            longest = longest.max(began.elapsed().as_secs_f64() * 1e3);
+            slices += 1;
+            if ready {
+                break;
+            }
+        }
+        println!("{slices} slices, the longest {longest:.1} ms");
+        let done = casting.done(&p.baked.far_water);
+        assert!(done.near == p.shade.near && done.far == p.shade.far && slices > 10);
+    }
 }

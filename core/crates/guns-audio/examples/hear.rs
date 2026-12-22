@@ -29,7 +29,7 @@ fn bank() -> Arc<Bank> {
         if std::env::var_os("MADE_ONLY").is_some() {
             return Arc::new(bank);
         }
-        for pack in ["flight", "helo", "ground"] {
+        for pack in ["flight", "helo", "ground", "anthem"] {
             let path = format!("{}/../../assets/sound/{pack}.gsn", env!("CARGO_MANIFEST_DIR"));
             bank.open(&std::fs::read(&path).expect("the sound packs")).expect("a sound pack that opens");
         }
@@ -97,6 +97,31 @@ type Piece = (&'static str, f64, fn(f64) -> Heard, Vec<(f64, Cue)>);
 
 fn ramp(t: f64, from: f64, to: f64) -> f32 {
     ((t - from) / (to - from)).clamp(0.0, 1.0) as f32
+}
+
+fn anthem(t: f64, near: bool) -> Heard {
+    // How long she waits, and where.
+    let waits: [(f64, f64); 5] = [(2.5, 2.0), (24.3, 3.0), (49.3, 4.0), (93.8, 2.5), (guns_audio::anthem::HELD, 6.5)];
+    let (mut song, mut left) = (0.0, (t - 2.0).max(0.0));
+    for (at, long) in waits {
+        let go = (at - song).min(left);
+        (song, left) = (song + go, left - go);
+        if song < at {
+            break;
+        }
+        left -= long.min(left);
+    }
+    let song = (song + left).min(guns_audio::anthem::LENGTH);
+    // The noses go up in the middle of the last note.
+    let cut = 2.0 + 102.0 + 11.5 + 2.0;
+    let stand = if near || t > cut { 1.0 } else { 0.0 };
+    let over = ramp(t, cut + 0.9, cut + 2.0) - ramp(t, cut + 5.0, cut + 9.0);
+    let mut h = Heard { song: song as f32, crowd: 1.0, stand, over, outside: 1.0, wearing: 0.0, power: 0.5, ..cruise() };
+    if stand > 0.0 {
+        h.far = 4_000.0;
+        h.up = 600.0;
+    }
+    h
 }
 
 fn walk(from: f64, steps: usize, pace: f64) -> impl Iterator<Item = (f64, Cue)> {
@@ -235,6 +260,10 @@ fn story() -> Vec<Piece> {
             },
             vec![(4.0, Breath)],
         ),
+        // The anthem as the flypast has it: on the radio from behind the jet, waiting where she waits, and then among the
+        // crowd for the last note and two jets.
+        ("anthem", 134.0, |t| anthem(t, false), vec![]),
+        ("anthem-stand", 134.0, |t| anthem(t, true), vec![]),
         // The same half minute twice: as a camera on the shelf hears it, and as the pilot does.
         ("cockpit-bare", 24.0, |t| Heard { wearing: 0.0, ..working(t) }, vec![]),
         ("cockpit-helmet", 24.0, working, vec![]),

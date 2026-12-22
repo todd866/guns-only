@@ -226,6 +226,9 @@ impl Screen {
             log::error!("nobody came: {e}");
         }
         self.renderer.land.next = app.next_eye();
+        // Somebody is watching from here on.
+        self.renderer.land.next_sun = app.next_sun();
+        self.renderer.land.at_once = false;
         self.renderer.land.torch = app.torch();
         self.renderer.trails.show(app.trails());
         self.save_picture(app);
@@ -267,7 +270,10 @@ impl Screen {
         let view = picture.texture.create_view(&wgpu::TextureViewDescriptor { format, ..Default::default() });
         let display = (self.config.width, self.config.height);
         match app.exposing(display) {
-            Some(photo) => self.develop(app, &photo, &view),
+            Some(photo) => {
+                app.dress(&mut self.renderer);
+                self.develop(app, &photo, &view);
+            }
             None => {
                 self.developing.of = None;
                 app.show_life(display, &mut self.renderer);

@@ -11,10 +11,11 @@ use guns_render::{Quality, Scene};
 use guns_render::guns_world::maps::ALASKA;
 use std::time::Instant;
 
-/// `guns mission low FOLDER [WIDTHxHEIGHT] [keyboard|pad|remote] [first|...] [detail] [SECONDS,...] [HEIGHT]`
+/// `guns mission low|flypast|hold FOLDER [WIDTHxHEIGHT] [keyboard|pad|remote] [first|...] [detail] [SECONDS,...] [HEIGHT]`
 ///
-/// The same for the low route, by seconds from its beginning, and then the photograph.
-pub fn low(args: &[String]) {
+/// The same for those, by seconds from the beginning, and then the photograph if there is one. HEIGHT is for the
+/// low route; `wrong` in its place sends the flypast over the other tent.
+pub fn timed(id: &str, args: &[String]) {
     let folder = args.first().expect("a folder to write");
     std::fs::create_dir_all(folder).expect("the folder should be writable");
     let size = crate::size(args.get(1));
@@ -31,11 +32,12 @@ pub fn low(args: &[String]) {
     let assets = Assets::read_with(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref(), &ALASKA).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
     let mut app = App::new(Box::new(ground), b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase", false);
-    app.begin_mission("low");
+    assert!(app.begin_mission(id));
     app.bring_to_life(stage.land());
     stage.clouds(&app.scene().weather);
     let mut player = Player::new(device, skill);
     player.height = args.get(6).and_then(|h| h.parse().ok());
+    player.other_tent = args.get(6).is_some_and(|w| w == "wrong");
     let mut time = 1.0;
     let mut left = moments;
     loop {
@@ -46,13 +48,13 @@ pub fn low(args: &[String]) {
         let (now, part, age) = (app.frame().time, run.stage, run.age);
         if part == guns_app::mission::Stage::Print {
             if age > 1.5 {
-                stage.play(&mut app, 48).save(&format!("{folder}/low-photo.png"));
+                stage.play(&mut app, 48).save(&format!("{folder}/{id}-photo.png"));
                 break;
             }
             continue;
         }
         let Some(at) = left.first().copied() else {
-            if args.get(7).is_some() { break } else { continue }
+            if args.get(7).is_some() || id != "low" { break } else { continue }
         };
         if now >= at {
             stage.show_life(&mut app);
@@ -65,7 +67,7 @@ pub fn low(args: &[String]) {
                 (0..8).for_each(|_| stage.draw(&scene));
                 stage.picture(&scene).save(&format!("{folder}/eye-{at:05.1}.png"));
             }
-            stage.play(&mut app, 1).save(&format!("{folder}/low-{at:05.1}.png"));
+            stage.play(&mut app, 1).save(&format!("{folder}/{id}-{at:05.1}.png"));
             println!("{at} s, {:.0} m up", app.frame().player.agl);
             left.remove(0);
         } else if now > at - LEAD {

@@ -9,8 +9,9 @@ use crate::career::{Career, UNNAMED};
 use crate::help::Ring;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
+use crate::mission::list;
 use crate::mission::run::{Run, Stage, TITLE};
-use crate::mission::{Ask, low_page, push, push_page};
+use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page};
 use guns_core::units::NM;
 use guns_core::{Device, JetFrame, V3};
 use guns_render::Camera;
@@ -28,6 +29,8 @@ pub enum Button {
     Close,
     /// For a finger, which has no other way to it.
     Menu,
+    /// The same in the next light, by its name in the list.
+    Another(&'static str),
 }
 
 impl Button {
@@ -40,6 +43,7 @@ impl Button {
             Button::Free => "SOMETHING ELSE",
             Button::Close => "CLOSE",
             Button::Menu => "MENU",
+            Button::Another(id) => list::find(id).map_or("", |m| m.light[0]),
         }
     }
 }
@@ -128,6 +132,22 @@ pub fn flying(o: &mut Overlay, v: &View) {
         title(o, v);
         return speech(o, v);
     }
+    if let Some(f) = v.run.flypast() {
+        flypast_page::flying(o, v, f);
+        if v.easy && f.over.is_none() {
+            aim(o, v);
+        }
+        title(o, v);
+        return speech(o, v);
+    }
+    if let Some(l) = v.run.lead() {
+        lead_page::flying(o, v, l);
+        if v.easy {
+            aim(o, v);
+        }
+        title(o, v);
+        return speech(o, v);
+    }
     if let Some(l) = v.run.low() {
         low_page::flying(o, v, l);
         if v.easy && l.saved().is_none() && !l.is_looking_back() {
@@ -173,7 +193,10 @@ fn speech(o: &mut Overlay, v: &View) {
     // Somebody reads out a watch.
     let text = match v.run.push() {
         Some(p) if line.text.contains("{watch}") => line.text.replace("{watch}", &push::said(p.watch() - v.run.speech.age())),
-        _ => line.text.to_string(),
+        _ => match v.run.flypast() {
+            Some(f) if line.text.contains("{knots}") => line.text.replace("{knots}", &push::knots(f.asked())),
+            _ => line.text.to_string(),
+        },
     };
     if v.glass.is_some() {
         let said = crate::teach::Line { who: line.who, text };
@@ -211,7 +234,7 @@ fn speech(o: &mut Overlay, v: &View) {
     });
     let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet))).or(turn);
     let tall = 62.0 + lines.len() as f32 * 36.0 + if chip.is_some() { 44.0 } else { 0.0 };
-    let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall);
+    let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall - if v.run.flypast().is_some() { flypast_page::RIBBON } else { 0.0 });
     o.panel([centre - broad * 0.5 - 34.0, top], [broad + 68.0, tall], 10.0, faded(CARD, 0.92 * solid));
     let left = centre - broad * 0.5;
     o.text(line.who, [left, top + 34.0], Align::Left, 15.0, faded(DOT, solid));
@@ -296,7 +319,7 @@ fn aim(o: &mut Overlay, v: &View) {
     if let Some(p) = going {
         path_marker(o, p, crate::glass::marks(v.glass.as_ref()), faded(WHITE, 0.8));
     }
-    if let Some(p) = v.ring.and_then(|r| at(if v.run.push().is_some() { V3::from_heading(r.heading, 0.0) } else { r.direction() })) {
+    if let Some(p) = v.ring.and_then(|r| at(if v.run.is_live() { V3::from_heading(r.heading, 0.0) } else { r.direction() })) {
         o.ring(p, 30.0, 3.2, GREEN);
         if let Some(q) = going {
             let (dx, dy) = (p[0] - q[0], p[1] - q[1]);
@@ -344,6 +367,17 @@ pub fn viewing(o: &mut Overlay, v: &View, display: (u32, u32)) {
         Stage::Fly => {}
         Stage::Film => viewfinder(o, v),
         Stage::Print => print(o, v, display),
+        Stage::Done if v.run.flypast().is_some() => {
+            if let Some(f) = v.run.flypast() {
+                flypast_page::results(o, v, f);
+            }
+            speech(o, v);
+        }
+        Stage::Done if v.run.lead().is_some() => {
+            if let Some(l) = v.run.lead() {
+                lead_page::results(o, v, l);
+            }
+        }
         Stage::Done if v.run.push().is_some() => {
             push_page::results(o, v);
             speech(o, v);
@@ -541,6 +575,7 @@ fn results(o: &mut Overlay, v: &View, display: (u32, u32)) {
     let [l, t, w, _] = mount(o, display, print_place(display, true, None));
     let r = &v.run.record;
     o.text(v.run.mission.title, [l, t - 62.0], Align::Left, 58.0, WHITE);
+    o.text(v.run.mission.light[0], [l + w, t - 62.0], Align::Right, 26.0, DOT);
     let (x, right) = (l + w + 70.0, o.width - SAFE);
     let (medal, ink) = MEDALS[r.medal.min(4)];
     // A disc for the medal: rings close enough to run together.
@@ -577,6 +612,9 @@ fn results(o: &mut Overlay, v: &View, display: (u32, u32)) {
     let name = &v.career.callsign;
     let mention = if name == UNNAMED { "CALLSIGN PENDING".to_string() } else { format!("CALLSIGN {name}") };
     o.text(&mention, [x, y], Align::Left, 16.0, QUIET);
+    if let Some(shut) = list::opened_by(v.run.mission.id).filter(|m| !v.career.is_open(m)) {
+        o.text(&format!("BRONZE BRINGS {}", shut.light[0]), [x, y + 26.0], Align::Left, 16.0, QUIET);
+    }
     if let Some((line, solid)) = v.run.speech.showing() {
         let words = wrapped(line.text, 22.0, right - x);
         for (i, l) in words.iter().enumerate() {
@@ -587,13 +625,20 @@ fn results(o: &mut Overlay, v: &View, display: (u32, u32)) {
 }
 
 /// A photograph from the album.
-pub fn album(o: &mut Overlay, career: &Career, at: usize, display: (u32, u32), device: Device, glass: Option<&Glass>) {
+#[allow(clippy::too_many_arguments)]
+pub fn album(o: &mut Overlay, career: &Career, at: usize, here: bool, display: (u32, u32), device: Device, glass: Option<&Glass>) {
     let Some(kept) = career.album.get(at) else {
         o.text("NOTHING IN THE ALBUM YET", [o.width * 0.5, HEIGHT * 0.5], Align::Middle, 34.0, WHITE);
         o.text("DOT IS ON THE RIDGE BY EIGHT", [o.width * 0.5, HEIGHT * 0.5 + 54.0], Align::Middle, 20.0, QUIET);
         return;
     };
     let [l, t, w, h] = mount(o, display, print_place(display, false, glass));
+    if !here {
+        // It is printed again from the land itself.
+        let country = list::find(&kept.mission).map_or("", |m| m.map.name).to_uppercase();
+        o.panel([l, t], [w, h], 0.0, [0.03, 0.03, 0.035, 1.0]);
+        o.text(&format!("TAKEN IN {country}"), [l + w * 0.5, t + h * 0.5], Align::Middle, (w / 26.0).min(26.0), PAPER);
+    }
     if let Some(g) = glass {
         return phone_album(o, g, career, at, t + h);
     }

@@ -15,6 +15,7 @@
 //! published.
 #![forbid(unsafe_code)]
 
+pub mod anthem;
 mod away;
 pub mod bank;
 mod cockpit;

@@ -3,7 +3,7 @@
 
 use crate::app::App;
 use crate::menu::Page;
-use crate::mission::{Low, Push, Stage};
+use crate::mission::{Flypast, Lead, Low, Push, Stage};
 use guns_core::math::wrap_pi;
 use guns_core::units::{deg, to_deg};
 use guns_core::{Device, DeviceInput, JetFrame, V3, button, key, v3};
@@ -76,11 +76,13 @@ pub struct Player {
     leaving: bool,
     /// Metres above the ground to keep on a low route, in place of what this skill would.
     pub height: Option<f64>,
+    /// Has fallen for the biggest flag at the fair.
+    pub other_tent: bool,
 }
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false }
     }
 
     /// What this player's hands do for the next picture.
@@ -101,6 +103,12 @@ impl Player {
         if let Some(push) = run.push() {
             return self.meet(push, jet, app.ring(), out, dt);
         }
+        if let Some(fly) = run.flypast() {
+            return self.fly_over(fly, jet, app.ring(), out, dt);
+        }
+        if let Some(lead) = run.lead() {
+            return self.go_round(lead, jet, app.ring(), out, dt);
+        }
         if let Some(low) = run.low() {
             return self.follow_down(low, jet, app.ring(), out, dt);
         }
@@ -115,7 +123,9 @@ impl Player {
         let aside = to_deg(wrap_pi((aim - jet.pos).heading() - jet.vel.heading()));
         let clear = jet.pos.y - jet.agl + 60.0;
         let far = ((aim - eye).length() / 5_000.0).min(1.0);
-        let level = (eye.y + h.above + far * 90.0).max(clear);
+        // At the end of the day the light is only high up.
+        let above = if run.mission.light[1] == "late" { h.above.max(4.0) } else { h.above };
+        let level = (eye.y + above + far * 90.0).max(clear);
         let climb = to_deg(jet.vel.elevation());
         let wanted_climb = ((level - jet.pos.y) / 6.0).clamp(-7.0, 9.0);
 
@@ -179,10 +189,60 @@ impl Player {
         self.work(&mut out, jet, [right, pull], [aside, wanted - climb], rolling, ring, dt);
         let look = self.asked > h.late && soon > -0.8 && self.skill != Skill::First;
         let (buttons, keys) = if look { (button::CLICK | button::A, key::SPACE) } else { (0, 0) };
-        let buttons = if self.device == Device::Pad { buttons & button::A } else { buttons };
+        let buttons = match self.device {
+            Device::Pad => buttons & button::A,
+            Device::Touch => {
+                out.right[0] = if look { 1.0 } else { 0.0 };
+                0
+            }
+            _ => buttons,
+        };
         let keys = keys | out.keys;
         self.push(&mut out, buttons, keys);
         out
+    }
+
+    /// At the fair, at the speed that was asked for, and over the tent that was asked for if he was listening.
+    fn fly_over(&mut self, fly: &Flypast, jet: &JetFrame, ring: Option<(f64, f64)>, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let h = self.skill.habits();
+        let far = (fly.fair() - jet.pos).flat().length();
+        let aim = if far > 5_000.0 { fly.fair() } else { fly.tents()[usize::from(self.other_tent)] };
+        let aside = to_deg(wrap_pi((aim - jet.pos).heading() - jet.vel.heading()));
+        let right = if aside.abs() > h.sloppy * 0.4 { (aside / 14.0).clamp(-1.0, 1.0) } else { 0.0 };
+        // He looks at the numbers now and then.
+        let slow = fly.asked() - fly.pace();
+        self.asked = if slow.abs() > 3.0 + h.sloppy { self.asked + dt } else { 0.0 };
+        let power = if self.asked > h.late * 1.5 { slow.signum() } else { 0.0 };
+        if fly.over.is_none() {
+            self.work(&mut out, jet, [right, 0.0], [aside, 0.0], false, ring, dt);
+            self.throttle(&mut out, power);
+        }
+        out
+    }
+
+    /// Round and round by the river: gently, or as somebody who has forgotten that he is not alone.
+    fn go_round(&mut self, lead: &Lead, jet: &JetFrame, ring: Option<(f64, f64)>, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let gentle = self.skill != Skill::First;
+        let out_by = (jet.pos - lead.middle()).flat();
+        // To the left about the middle, a mile and a half out.
+        let wanted = out_by.heading() - deg(90.0) - deg(((out_by.length() - 3_300.0) / 40.0).clamp(-50.0, 50.0));
+        let aside = to_deg(wrap_pi(wanted - jet.vel.heading()));
+        let right = if gentle { (aside / 30.0).clamp(-0.75, 0.75) } else if (self.time % 12.0) < 2.5 { 1.0 } else { -1.0 };
+        self.work(&mut out, jet, [right, 0.0], [aside.clamp(-20.0, 20.0), 0.0], false, ring, dt);
+        out
+    }
+
+    /// More power or less, with whatever is in his hands.
+    fn throttle(&mut self, out: &mut DeviceInput, power: f64) {
+        match self.device {
+            Device::Pad | Device::Touch => (out.triggers[1], out.triggers[0]) = (power.max(0.0) as f32, (-power).max(0.0) as f32),
+            Device::Remote => {
+                let button = if power > 0.0 { button::UP } else if power < 0.0 { button::DOWN } else { 0 };
+                (out.buttons, out.pressed) = (button, button & !self.was);
+                self.was = button;
+            }
+            _ => out.keys |= if power > 0.0 { key::W } else if power < 0.0 { key::S } else { 0 },
+        }
     }
 
     /// Be over the place on time. Somebody new goes straight at it until told; the others see it coming.
@@ -263,7 +323,10 @@ impl Player {
 /// The nearest point on the way that is a little ahead of `at`.
 fn on_route(at: V3, eye: V3, aside: f64) -> V3 {
     let along = V3::from_heading(deg(ONWARD), 0.0);
-    let abeam = eye + V3::UP.cross(along) * -aside;
+    // She may be on either side of the way.
+    let [east, north] = ROUTE[ROUTE.len() - 1];
+    let side = if (eye - v3(east, 0.0, north)).dot(V3::UP.cross(along)) > 0.0 { -aside } else { aside };
+    let abeam = eye + V3::UP.cross(along) * side;
     let mut way: Vec<V3> = ROUTE.iter().map(|p| v3(p[0], 0.0, p[1])).collect();
     way.extend([-250.0, 400.0, 2_500.0].map(|d| (abeam + along * d).flat()));
     let at = at.flat();

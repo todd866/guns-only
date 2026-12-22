@@ -58,7 +58,7 @@ pub struct Shown<'a> {
     /// The mission being flown.
     pub mission: Option<page::View<'a>>,
     /// The photograph of the album that is open.
-    pub album: (&'a Career, usize),
+    pub album: (&'a Career, usize, bool),
     /// Away from the valley, where the album is.
     pub north: bool,
     /// How much of the picture is hidden in white, 0..1.
@@ -123,7 +123,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     match (s.menu.page, &s.mission) {
         (Page::Viewing, Some(m)) => page::viewing(&mut o, m, display),
-        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, display, s.device, s.glass.as_ref()),
+        (Page::Album, _) => page::album(&mut o, s.album.0, s.album.1, s.album.2, display, s.device, s.glass.as_ref()),
         _ => {}
     }
     // A menu for fingers needs the whole of a phone.
@@ -139,7 +139,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         // With one thing to look at, nothing else is on the glass.
-        let bare = s.mission.as_ref().is_some_and(|m| (m.run.push().is_some() || m.run.low().is_some()) && m.easy);
+        let bare = s.mission.as_ref().is_some_and(|m| (m.run.is_live() || m.run.low().is_some()) && m.easy);
         if bare {
         } else if s.view == View::Cockpit && s.sees(Item::Ladder) {
             attitude(&mut o, s, ink);
@@ -204,7 +204,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         (Page::Title, Some(g)) => glass::title(&mut o, s, g),
         (Page::Paused, Some(g)) if let Some(at) = &s.learn.elsewhere => glass::elsewhere(&mut o, s, g, at),
         (Page::Paused, None) if let Some(at) = &s.learn.elsewhere => {
-            lines(&mut o, &at.names(s.learn.learner, s.settings.when), at.lit);
+            lines(&mut o, &at.names(s.learn.learner, s.settings.when, s.album.0), at.lit);
         }
         (Page::Paused, Some(g)) if let Some(d) = &s.learn.desk => {
             let rows: Vec<_> = desk::lines(d, s.settings, &s.learn.teacher.known, s.device).iter().map(|(a, b, _)| (*a, *b)).collect();
@@ -749,14 +749,17 @@ fn pause(o: &mut Overlay, s: &Shown) {
 /// A list in the middle of the picture, with one line lit.
 fn lines(o: &mut Overlay, all: &[String], lit: usize) {
     let centre = o.width * 0.5;
-    let (top, row) = (320.0, 66.0);
+    // Long lists stand closer together, and as near the middle.
+    let row = ((HEIGHT - 200.0) / all.len().max(1) as f32).min(66.0);
+    let top = ((HEIGHT - row * all.len() as f32) * 0.5 + 10.0).min(320.0);
     backdrop(o, centre, top - 70.0, 640.0, row * all.len() as f32 + 90.0);
     for (i, words) in all.iter().enumerate() {
         let (y, lit) = (top + 30.0 + i as f32 * row, i == lit);
         if lit {
             o.line([centre - 280.0, y - 24.0], [centre - 280.0, y + 2.0], 5.0, GREEN);
         }
-        o.text(words, [centre - 250.0, y], Align::Left, 26.0, if lit { WHITE } else { QUIET });
+        let size = 26.0 * (530.0 / Overlay::text_width(words, 26.0).max(1.0)).min(1.0);
+        o.text(words, [centre - 250.0, y], Align::Left, size, if lit { WHITE } else { QUIET });
     }
 }
 
@@ -1101,7 +1104,7 @@ mod tests {
                                 way_back: false,
                                 rotate: 70.0,
                                 mission: None,
-                                album: (&career, 0),
+                                album: (&career, 0, false),
                                 north: false,
                                 veil: 0.5,
                                 timing: Some(&second),
@@ -1181,7 +1184,7 @@ mod tests {
                                 way_back: false,
                                 rotate: 70.0,
                                 mission: None,
-                                album: (&career, 0),
+                                album: (&career, 0, false),
                                 north: false,
                                 veil: 0.0,
                                 timing: None,
@@ -1191,7 +1194,7 @@ mod tests {
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
                                     elsewhere: (card.is_none() && view == View::Cockpit)
-                                        .then_some(Elsewhere { helicopter: helo.is_some(), map: if device == Device::Touch { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
+                                        .then_some(Elsewhere { helicopter: helo.is_some(), map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,

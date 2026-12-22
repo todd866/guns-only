@@ -43,17 +43,18 @@ impl Default for Words {
 
 fn read(script: &'static str) -> Vec<Entry> {
     let mut entries = Vec::new();
-    let (mut moment, mut who) = ("", "");
+    let (mut moment, mut who, mut given) = ("", "", None);
     for line in script.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
         if let Some((name, speaker)) = line.strip_prefix('[').and_then(|l| l.split_once(']')) {
-            (moment, who) = (name, speaker.trim());
+            who = speaker.trim();
+            (moment, given) = name.split_once(".if-").map_or((name, None), |(name, fact)| (name, Some(fact)));
         } else if let Some((conditions, text)) = line.split_once('|') {
             let words = || conditions.split_ascii_whitespace();
             let text = text.trim();
             entries.push(Entry {
                 moment,
                 line: Line { who, text },
-                needs: words().filter(|w| !w.starts_with('!') && *w != "once").collect(),
+                needs: given.into_iter().chain(words().filter(|w| !w.starts_with('!') && *w != "once")).collect(),
                 not: words().filter_map(|w| w.strip_prefix('!')).collect(),
                 once: words().any(|w| w == "once"),
                 mark: mark(moment, text),

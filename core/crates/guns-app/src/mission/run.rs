@@ -5,6 +5,8 @@ use crate::flight::{Flight, Intent};
 use crate::land::Land;
 use crate::mission::camera_work::Snap;
 use crate::mission::list::{Mission, Task};
+use crate::mission::flypast::Flypast;
+use crate::mission::lead::Lead;
 use crate::mission::low::Low;
 use crate::mission::photographs::Photographs;
 use crate::mission::push::Push;
@@ -34,6 +36,8 @@ pub enum Cue {
     Breath,
     /// Everybody goes.
     Everyone,
+    /// They are over the crowd, and the view is from there.
+    Overhead,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,7 +69,8 @@ pub struct Record {
     /// Nearest it came to whoever was watching, metres.
     pub nearest: f64,
     /// Things worth mentioning, as single words: `printed`, `belly`, `sheep`, `gear`; `alone`, `told`, `moved`,
-    /// `led`; `saved`, `town`, `hay`, and `low`, `as-told` or `right` for the height he kept.
+    /// `led`; `saved`, `town`, `hay`, and `low`, `as-told` or `right` for the height he kept;
+    /// `right-tent`, `wrong-tent` or `missed`, and `letter`; `well` and `lost` for a wing man.
     pub notes: Vec<&'static str>,
 }
 
@@ -97,6 +102,8 @@ pub struct Base {
     pub(super) sun: V3,
     /// The hay is not in rows any more.
     pub(super) blown: bool,
+    /// What the story has decided by now, as words that lines in words.txt may ask for: `read` or `signed`.
+    pub facts: Vec<&'static str>,
 }
 
 impl Base {
@@ -110,6 +117,8 @@ enum Rules {
     Photographs(Photographs),
     Push(Box<Push>),
     Low(Box<Low>),
+    Flypast(Box<Flypast>),
+    Lead(Box<Lead>),
 }
 
 pub struct Run {
@@ -135,6 +144,8 @@ impl Run {
             Task::Photographs(spotter) => Rules::Photographs(Photographs::new(spotter, land)),
             Task::Push(meeting) => Rules::Push(Box::new(Push::new(meeting, land))),
             Task::Low(route) => Rules::Low(Box::new(Low::new(route, land))),
+            Task::Flypast(show) => Rules::Flypast(Box::new(Flypast::new(show, land))),
+            Task::Lead(hold) => Rules::Lead(Box::new(Lead::new(hold, land))),
         };
         let base = Base {
             mission,
@@ -147,6 +158,7 @@ impl Run {
             cues: Vec::new(),
             sun: light.sun,
             blown: false,
+            facts: vec!["signed"],
         };
         let mut run = Run { base, rules };
         if let Rules::Photographs(p) = &mut run.rules {
@@ -160,8 +172,14 @@ impl Run {
         match &self.rules {
             Rules::Photographs(p) => Some(p),
             Rules::Low(l) => Some(&l.photographs),
-            Rules::Push(_) => None,
+            _ => None,
         }
+    }
+    pub fn flypast(&self) -> Option<&Flypast> {
+        if let Rules::Flypast(f) = &self.rules { Some(f) } else { None }
+    }
+    pub fn lead(&self) -> Option<&Lead> {
+        if let Rules::Lead(l) = &self.rules { Some(l) } else { None }
     }
     pub fn low(&self) -> Option<&Low> {
         if let Rules::Low(l) = &self.rules { Some(l) } else { None }
@@ -177,6 +195,8 @@ impl Run {
             Rules::Photographs(_) => {}
             Rules::Push(p) => p.begin(&mut self.base, flight),
             Rules::Low(l) => l.begin(&mut self.base, flight),
+            Rules::Flypast(f) => f.begin(&mut self.base, flight),
+            Rules::Lead(l) => l.begin(&mut self.base, flight),
         }
     }
 
@@ -186,6 +206,8 @@ impl Run {
             Rules::Photographs(p) => p.stand(land),
             Rules::Push(p) => p.stand(land),
             Rules::Low(l) => l.photographs.stand(land),
+            Rules::Flypast(f) => f.stand(land),
+            Rules::Lead(l) => l.stand(land),
         }
     }
 
@@ -196,7 +218,7 @@ impl Run {
         match &mut self.rules {
             Rules::Photographs(p) => p.again(&mut self.base),
             Rules::Low(l) => l.photographs.again(&mut self.base),
-            Rules::Push(_) => self.base.to(Stage::Fly),
+            _ => self.base.to(Stage::Fly),
         }
     }
 
@@ -206,7 +228,7 @@ impl Run {
         match &mut self.rules {
             Rules::Photographs(p) => p.next(&mut self.base, career),
             Rules::Low(l) => l.photographs.next(&mut self.base, career),
-            Rules::Push(_) => {}
+            _ => {}
         }
     }
 
@@ -218,7 +240,11 @@ impl Run {
         match &mut self.rules {
             Rules::Photographs(p) => p.restart(&mut self.base),
             Rules::Low(l) => l.photographs.restart(&mut self.base),
-            Rules::Push(_) => self.base.to(Stage::Fly),
+            Rules::Flypast(f) => {
+                f.another_take();
+                self.base.to(Stage::Fly);
+            }
+            _ => self.base.to(Stage::Fly),
         }
     }
 
@@ -242,6 +268,8 @@ impl Run {
             Rules::Photographs(p) => p.step(&mut self.base, frame, land),
             Rules::Push(p) => p.step(&mut self.base, flight, frame),
             Rules::Low(l) => l.step(&mut self.base, frame, land),
+            Rules::Flypast(f) => f.step(&mut self.base, flight, frame),
+            Rules::Lead(l) => l.step(&mut self.base, flight, frame),
         }
     }
 
@@ -256,6 +284,8 @@ impl Run {
             Rules::Photographs(p) => p.pass_time(&mut self.base, dt, frame, career),
             Rules::Push(p) => p.pass_time(&mut self.base, dt, frame, career),
             Rules::Low(l) => l.pass_time(&mut self.base, dt, frame, career),
+            Rules::Flypast(f) => f.pass_time(&mut self.base, frame, career),
+            Rules::Lead(l) => l.pass_time(&mut self.base, frame, career),
         }
     }
 
@@ -264,16 +294,18 @@ impl Run {
         match &mut self.rules {
             Rules::Photographs(_) | Rules::Low(_) => intent,
             Rules::Push(p) => p.hands(intent, helped, flight, dt),
+            Rules::Flypast(f) => f.hands(intent, helped, flight, self.base.mission.start.height, dt),
+            Rules::Lead(l) => l.hands(intent, helped, flight, self.base.mission.start.height, dt),
         }
     }
 
     /// The flight goes on behind the results.
     pub fn is_live(&self) -> bool {
-        matches!(self.rules, Rules::Push(_))
+        matches!(self.rules, Rules::Push(_) | Rules::Flypast(_) | Rules::Lead(_))
     }
     /// The player has nothing to do for a moment but look.
     pub fn is_watching(&self) -> bool {
-        self.push().is_some_and(|p| p.is_moment())
+        self.push().is_some_and(|p| p.is_moment()) || self.flypast().is_some_and(|f| f.is_watched())
     }
     /// The jet is somewhere else than it was a moment ago, once.
     pub fn take_jump(&mut self) -> bool {
@@ -285,12 +317,26 @@ impl Run {
     }
     /// Shaking of the whole aircraft that has nothing to do with how it flies, 0..1.
     pub fn rumble(&self) -> f32 {
-        self.push().map_or(0.0, |p| p.rumble())
+        self.push().map_or(0.0, |p| p.rumble()) + self.flypast().map_or(0.0, |f| f.rumble())
+    }
+
+    /// The view from behind the jet, where a mission needs more of the ground in it.
+    pub fn chase(&self, jet: &JetFrame, usual: Camera) -> Camera {
+        match &self.rules {
+            Rules::Low(l) => l.camera(jet, usual),
+            Rules::Flypast(f) => f.chase(jet, usual),
+            Rules::Lead(l) => l.chase(jet, usual),
+            _ => usual,
+        }
     }
 
     /// A picture of a moment that deserves its own.
     pub fn camera(&self, jet: &JetFrame, usual: Camera) -> Camera {
-        self.push().map_or(usual, |p| p.camera(jet, usual))
+        match &self.rules {
+            Rules::Push(p) => p.camera(jet, usual),
+            Rules::Flypast(f) => f.camera(jet, usual),
+            _ => usual,
+        }
     }
 
     /// Trails of those who fly high enough to leave them.
@@ -301,6 +347,10 @@ impl Run {
     /// Where a camera on the ground is, if there is one.
     pub fn eye(&self) -> Option<V3> {
         self.photographs().map(|p| p.eye())
+    }
+    /// Where the view will be from in a while, on a mission that has no photographer.
+    pub fn next_stand(&self) -> Option<V3> {
+        self.flypast().map(|f| f.stand_at(crate::mission::flypast::Over::Right, V3::from_heading(guns_core::units::deg(self.base.mission.start.heading), 0.0)))
     }
     /// What to look at now, instead of the jet from behind it.
     pub fn snap(&self) -> Option<Snap> {
@@ -317,7 +367,7 @@ impl Run {
         match &mut self.rules {
             Rules::Photographs(p) => p.caption(&mut self.base, career),
             Rules::Low(l) => l.photographs.caption(&mut self.base, career),
-            Rules::Push(_) => {}
+            _ => {}
         }
     }
     /// Somebody wants this one, whatever she thought of it.

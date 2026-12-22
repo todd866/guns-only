@@ -39,8 +39,8 @@ pub fn run(args: &[String]) {
     if args.first().is_some_and(|a| a == "push") {
         return crate::push::run(&args[1..]);
     }
-    if args.first().is_some_and(|a| a == "low") {
-        return crate::push::low(&args[1..]);
+    if let Some(id) = args.first().filter(|a| ["low", "flypast", "hold"].contains(&a.as_str())) {
+        return crate::push::timed(id, &args[1..]);
     }
     let folder = args.first().expect("a folder to write");
     std::fs::create_dir_all(folder).expect("the folder should be writable");
@@ -66,6 +66,11 @@ pub fn run(args: &[String]) {
     let assets = Assets::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref()).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
     let mut app = App::new(Box::new(ground), b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase", false);
+    app.bring_to_life(stage.land());
+    // Which light: a mission's name in the list.
+    if let Ok(light) = std::env::var("GUNS_LIGHT") {
+        assert!(app.begin_mission(&light), "no mission is called {light}");
+    }
     app.offer_saving();
     crate::phone(&mut app, device, size);
     stage.clouds(&app.scene().weather);
@@ -126,7 +131,10 @@ pub fn run(args: &[String]) {
                 }
                 save(&mut stage, &mut app, &mut kept, name);
             }
-            Some((false, _)) => stage.draw(&app.scene()),
+            Some((false, _)) => {
+                stage.show_life(&mut app);
+                stage.draw(&app.scene());
+            }
             None => {}
         }
         if part == Part::Done && age > 1.2 {

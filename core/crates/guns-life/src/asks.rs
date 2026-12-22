@@ -39,6 +39,9 @@ pub enum Ask {
     /// A car, or several close together, going there and back along a line.
     Convoy { along: Vec<[f64; 2]>, cars: i32, surface: Surface },
     Bonfire { at: [f64; 2] },
+    /// A great many people standing about, this far to each side of a place and in front of and behind it, most of
+    /// them facing one way.
+    Crowd { count: i32, at: [f64; 2], half: [f64; 2], facing: f64 },
     /// Jets taxiing there and back along a line, and people, a tug and a fuel truck at work round an apron.
     Airfield { taxiway: Vec<[f64; 2]>, jets: i32, apron: [f64; 2], facing: f64 },
 }
@@ -126,6 +129,18 @@ pub fn cast(ask: &Ask, seed: u32, land: &dyn Country, roads: Option<&Roads>) -> 
         Ask::Hay { at, facing, half } => out.hay = Some(Hay::new(*at, *facing, *half, land)),
         Ask::Geese { at } => out.flocks.push(birds::geese(*at, seed, land)),
         Ask::Person { at, facing, temper } => out.folk.push(Person::new(*at, *facing, *temper, seed, land)),
+        Ask::Crowd { count, at, half, facing } => {
+            for k in 0..*count {
+                let mine = hash(k, 27, seed);
+                let spot = beside(*at, *facing, between(mine, 0, 1, -half[0], half[0]), between(mine, 0, 2, -half[1], half[1]));
+                let temper = match pick(mine, 0, 3) {
+                    p if p < 0.42 => Temper::Films,
+                    p if p < 0.80 => Temper::Waves,
+                    _ => Temper::CoversEars,
+                };
+                out.folk.push(Person::new(spot, facing + 0.9 * (pick(mine, 0, 4) - 0.5), temper, mine, land));
+            }
+        }
         Ask::Bonfire { at } => out.smokes.push(Smoke::bonfire(home_ground(*at, land), seed)),
         Ask::Audience { cars, at, facing } => {
             for k in 0..*cars {

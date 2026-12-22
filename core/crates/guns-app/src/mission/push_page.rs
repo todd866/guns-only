@@ -12,7 +12,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, p: &Push) {
     if p.is_moment() {
         return;
     }
-    watch(o, p);
+    watch(o, p.watch());
     let over = p.place();
     let away = (over - v.jet.pos).flat().length();
     let far = format!("{} {:.0} NM", p.meeting.name, (away / NM).max(0.0));
@@ -31,8 +31,8 @@ pub(super) fn flying(o: &mut Overlay, v: &View, p: &Push) {
 }
 
 /// A plain watch with a big second hand. It says what the player's own says, right or wrong.
-fn watch(o: &mut Overlay, p: &Push) {
-    let time = p.watch().max(0.0);
+pub(super) fn watch(o: &mut Overlay, time: f64) {
+    let time = time.max(0.0);
     let (r, x, y) = (104.0f32, SAFE + 104.0, 92.0 + 104.0);
     let from = o.mark();
     let at = |turn: f64, out: f32| [x + sin(turn * TAU) as f32 * out, y - cos(turn * TAU) as f32 * out];

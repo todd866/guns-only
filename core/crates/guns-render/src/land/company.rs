@@ -263,10 +263,121 @@ fn tent(m: &mut Making<'_>) {
     m.ball([1.2, 3.75, 2.0], [0.20, 0.06, 0.20], 0.0, LENS, 0.0, METAL);
 }
 
+impl Making<'_> {
+    /// A flat four-cornered sheet, seen from both sides.
+    fn sheet(&mut self, at: [[f32; 3]; 4], color: Color, made_of: i8) {
+        let (u, v): ([f32; 3], [f32; 3]) = (core::array::from_fn(|k| at[1][k] - at[0][k]), core::array::from_fn(|k| at[3][k] - at[0][k]));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        let long = n.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+        let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0) as u8;
+        for side in [1.0, -1.0] {
+            let base = self.kit.corners.len() as u32;
+            for p in at {
+                let normal = n.map(|x| (x / long * 127.0 * side) as i8);
+                self.kit.corners.push(Corner { at: p, normal: [normal[0], normal[1], normal[2], made_of], color: [byte(color[0].sqrt()), byte(color[1].sqrt()), byte(color[2].sqrt()), 235] });
+            }
+            self.kit.indices.extend(if side > 0.0 { [0, 1, 2, 0, 2, 3] } else { [0, 2, 1, 0, 3, 2] }.map(|i| base + i));
+        }
+    }
+
+    /// Walls and a roof with a ridge along z.
+    fn house(&mut self, half: [f32; 2], eaves: f32, ridge: f32, walls: Color, roof: Color) {
+        let [x, z] = half;
+        let rz = z + 0.35;
+        for s in [-1.0f32, 1.0] {
+            self.sheet([[s * x, 0.0, -z], [s * x, 0.0, z], [s * x, eaves, z], [s * x, eaves, -z]], walls, WOOL);
+            self.sheet([[-x, 0.0, s * z], [x, 0.0, s * z], [x, eaves, s * z], [-x, eaves, s * z]], walls, WOOL);
+            self.sheet([[-x, eaves, s * z], [x, eaves, s * z], [0.1, ridge, s * z], [-0.1, ridge, s * z]], walls, WOOL);
+            self.sheet([[s * (x + 0.35), eaves - 0.1, -rz], [s * (x + 0.35), eaves - 0.1, rz], [0.0, ridge, rz], [0.0, ridge, -rz]], roof, WOOL);
+        }
+    }
+
+    /// Thirteen stripes and a blue corner, on a pole.
+    fn flag(&mut self, at: [f32; 2], pole: f32, long: f32, tall: f32) {
+        let [x, z] = at;
+        self.stick([x, 0.0, z], [x, pole, z], [0.004 * pole + 0.03, 0.003 * pole + 0.02], LENS, METAL);
+        const RED: Color = [0.42, 0.02, 0.03];
+        const BLUE: Color = [0.02, 0.03, 0.14];
+        let bow = |t: f32| 0.05 * long * (t * 7.0).sin() * t;
+        for i in 0..13 {
+            let (hi, lo) = (pole - 0.2 - tall * i as f32 / 13.0, pole - 0.2 - tall * (i + 1) as f32 / 13.0);
+            for k in 0..6 {
+                let (a, b) = (k as f32 / 6.0, (k + 1) as f32 / 6.0);
+                let color = if i < 7 && b < 0.42 { BLUE } else if i % 2 == 0 { RED } else { WHITE };
+                self.sheet([[x + bow(a), lo, z + a * long], [x + bow(b), lo, z + b * long], [x + bow(b), hi, z + b * long], [x + bow(a), hi, z + a * long]], color, WOOL);
+            }
+        }
+    }
+}
+
+const WHITE: Color = [0.80, 0.80, 0.77];
+
+/// A big white tent, for whatever is inside it. The flags are what differs.
+fn marquee(m: &mut Making<'_>) {
+    m.house([11.0, 23.0], 3.2, 9.0, WHITE, WHITE);
+    for z in [-15.0, 0.0, 15.0f32] {
+        for x in [-14.5, 14.5f32] {
+            m.stick([x * 0.76, 3.2, z], [x, 0.0, z * 1.05], [0.03, 0.03], DARK, WOOL);
+        }
+    }
+}
+fn little_flag(m: &mut Making<'_>) {
+    marquee(m);
+    m.flag([0.0, 24.5], 9.5, 2.6, 1.4);
+}
+/// Far too big for its tent.
+fn great_flag(m: &mut Making<'_>) {
+    marquee(m);
+    m.flag([-4.0, 25.0], 34.0, 23.8, 11.0);
+}
+
+/// A big wheel, standing across x.
+fn wheel(m: &mut Making<'_>) {
+    const ROUND: usize = 16;
+    let (hub, r) = (14.5, 12.0);
+    let rim = |k: usize, r: f32, x: f32| {
+        let (s, c) = (k as f32 / ROUND as f32 * core::f32::consts::TAU).sin_cos();
+        [x, hub + r * c, r * s]
+    };
+    for x in [-1.1, 1.1f32] {
+        for k in 0..ROUND {
+            m.stick(rim(k, r, x), rim(k + 1, r, x), [0.12, 0.12], WHITE, METAL);
+            m.stick([x, hub, 0.0], rim(k, r, x), [0.06, 0.06], WHITE, METAL);
+        }
+        for z in [-7.0, 7.0] {
+            m.stick([x * 2.0, 0.0, z], [x * 1.5, hub, 0.0], [0.24, 0.2], [0.35, 0.03, 0.03], METAL);
+        }
+    }
+    for k in 0..ROUND {
+        let [_, y, z] = rim(k, r, 0.0);
+        let color = [[0.50, 0.04, 0.03], [0.55, 0.42, 0.03], [0.03, 0.18, 0.42], [0.05, 0.32, 0.10]][k % 4];
+        m.ball([0.0, y - 1.2, z], [0.95, 0.75, 0.75], 0.0, color, 0.0, WOOL);
+    }
+}
+
+/// Fudge, or quilts, or hot tubs.
+fn stall(m: &mut Making<'_>, roof: Color) {
+    m.house([2.6, 1.9], 2.4, 3.5, WHITE, roof);
+}
+
+/// Six long benches going up, open to the front along z.
+fn grandstand(m: &mut Making<'_>) {
+    for i in 0..6 {
+        let (y, z) = (0.5 + 0.55 * i as f32, -0.85 * i as f32);
+        m.sheet([[-15.0, y, z], [15.0, y, z], [15.0, y, z - 0.6], [-15.0, y, z - 0.6]], POST, WOOL);
+        for x in [-14.5, -5.0, 5.0, 14.5] {
+            m.stick([x, 0.0, z - 0.5], [x, y, z - 0.5], [0.06, 0.06], LENS, METAL);
+        }
+    }
+}
+
 pub fn add(kit: &mut Kit) {
+    let red = |m: &mut Making<'_>| stall(m, [0.46, 0.05, 0.04]);
+    let blue = |m: &mut Making<'_>| stall(m, [0.04, 0.16, 0.38]);
+    let yellow = |m: &mut Making<'_>| stall(m, [0.60, 0.44, 0.05]);
     let waving = |m: &mut Making<'_>| standing(m, [0.0, 0.0], ORANGE, CREAM, true);
     type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
-    let all: [Maker<'_>; 11] = [
+    let all: [Maker<'_>; 18] = [
         ("sheep", &sheep),
         ("spotter", &spotter),
         ("windrow", &windrow),
@@ -278,6 +389,13 @@ pub fn add(kit: &mut Kit) {
         ("square", &square),
         ("watchers", &watchers),
         ("tent", &tent),
+        ("tent little flag", &little_flag),
+        ("tent great flag", &great_flag),
+        ("big wheel", &wheel),
+        ("red stall", &red),
+        ("blue stall", &blue),
+        ("yellow stall", &yellow),
+        ("grandstand", &grandstand),
     ];
     for (name, make) in all {
         if kit.find(name).is_err() {

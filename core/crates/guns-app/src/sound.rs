@@ -76,6 +76,15 @@ impl Sound {
         self.heard.many = self.heard.many.max(much);
     }
 
+    /// The anthem at a flypast: how far through its recording, 0..1, how near the listener stands to her, and how near the
+    /// jets are on top of him. After [`Sound::listen`]. The recording is fetched when this is first given.
+    pub fn anthem(&mut self, sung: Option<(f64, f32, f32)>) {
+        let (song, stand, over) = sung.unwrap_or_default();
+        self.heard.song = (song * guns_audio::anthem::LENGTH) as f32;
+        (self.heard.stand, self.heard.over) = (stand, over);
+        self.heard.crowd = if sung.is_some() { 1.0 } else { 0.0 };
+    }
+
     /// Before every picture, paused or not. `ear` is where the picture is taken from when that is outside.
     pub fn listen(&mut self, seconds: f64, frame: &Frame, jet: &Jet, ear: Option<V3>, playing: bool, settings: &Settings) {
         let player = &frame.player;

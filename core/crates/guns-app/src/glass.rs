@@ -337,7 +337,7 @@ pub fn desk(o: &mut Overlay, s: &Shown, g: &Glass, rows: &[(&str, &str)], lit: u
 
 /// Everything there is to fly: a tap is enough.
 pub fn elsewhere(o: &mut Overlay, s: &Shown, g: &Glass, at: &Elsewhere) {
-    list(o, g, &at.names(s.learn.learner, s.settings.when), (s.device != Device::Touch).then_some(at.lit));
+    list(o, g, &at.names(s.learn.learner, s.settings.when, s.album.0), (s.device != Device::Touch).then_some(at.lit));
 }
 
 /// How the landing went, and what to do next.

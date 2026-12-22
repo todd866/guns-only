@@ -34,7 +34,7 @@ use crate::{Camera, FRAME_WGSL, Gpu, LIGHT_WGSL, Light};
 use arrive::{Arrival, Arrived, Prepared};
 use clear::Built;
 use crowd::{Crowd, ORIGINS, Placed, ROOM};
-use hill_shadow::HillShade;
+use hill_shadow::Casting;
 use kit::{Corner, Kit};
 use made::{Made, Point, Strip};
 use paint::{Ink, Paint};
@@ -214,6 +214,11 @@ pub struct Land {
     /// Where a low jet has just gone over: see [`guns_life::Picture::wash`].
     pub(crate) wash: Vec<(V3, f32, f32)>,
     pub hills: Hills,
+    /// Where the sun may soon jump to, when that is known.
+    pub next_sun: Option<V3>,
+    /// Work out the hills' shadows whole as soon as the sun moves, for pictures that have to be right the first
+    /// time. Otherwise it takes a dozen pictures, and none of them waits.
+    pub at_once: bool,
     /// What the pipelines were made for.
     map: &'static Map,
     outer_layouts: [wgpu::BindGroupLayout; 2],
@@ -253,6 +258,8 @@ struct Loaded {
     places: Places,
     plants: Plants,
     paint: Paint,
+    /// Shadows for another sun being worked out, and whether they are ready.
+    casting: Option<(Casting, bool)>,
     /// The sun the hills' shadows were worked out for.
     sun: Option<V3>,
     group: wgpu::BindGroup,
@@ -305,6 +312,8 @@ impl Land {
             torch: None,
             wash: Vec::with_capacity(WASH),
             hills: Hills::new(gpu),
+            next_sun: None,
+            at_once: true,
             map: &maps::CANYON,
             pipelines: pipelines(gpu, [frame_layout, &layout, jet_shadows], &maps::CANYON),
             outer_layouts: [frame_layout.clone(), jet_shadows.clone()],
@@ -415,7 +424,7 @@ impl Land {
         let budget = &budget(gpu).through(camera);
         let aspect = size.0 as f64 / size.1.max(1) as f64;
         let eye = camera.eye;
-        l.shade_hills(gpu, &self.hills, light.sun);
+        l.shade_hills(gpu, &self.hills, light.sun, self.next_sun, self.at_once);
 
         let built = l.built.as_ref().map(|b| b.what.clone());
         // Trees are drawn only from within their range, so high up there are none to tend.
@@ -618,6 +627,7 @@ impl Loaded {
             outlook,
             far_water,
             sun: Some(shade.sun),
+            casting: None,
             crowd: Crowd::default(),
             built,
             ground,
@@ -630,14 +640,32 @@ impl Loaded {
         })
     }
 
-    fn shade_hills(&mut self, gpu: &Gpu, hills: &Hills, sun: V3) {
-        if self.sun != Some(sun) {
+    /// Have the hills' shadows right for this sun, or on the way to it, and with nothing better to do get ready
+    /// for the next.
+    fn shade_hills(&mut self, gpu: &Gpu, hills: &Hills, sun: V3, next: Option<V3>, at_once: bool) {
+        let wanted = if self.sun == Some(sun) { next.filter(|n| *n != sun) } else { Some(sun) };
+        let Some(wanted) = wanted else { return };
+        let now = wanted == sun;
+        let casting = match &mut self.casting {
+            Some((c, _)) if c.sun == wanted => self.casting.as_mut(),
+            casting => Some(casting.insert((Casting::new(self.ground.map().height_step, wanted), false))),
+        };
+        let Some((casting, ready)) = casting else { return };
+        if !*ready {
+            let rows = if at_once { usize::MAX } else if now { ROWS_NOW } else { ROWS_AHEAD };
+            *ready = casting.go([&self.ground.near, &self.ground.far], &self.outlook, rows);
+        }
+        if now && *ready && let Some((casting, _)) = self.casting.take() {
             self.sun = Some(sun);
             self.paint.forget();
-            hills.show(gpu, &HillShade::cast([&self.ground.near, &self.ground.far], self.ground.map().height_step, sun, &self.outlook, &self.far_water));
+            hills.show(gpu, &casting.done(&self.far_water));
         }
     }
 }
+
+/// Rows of the hills' shadows worked out with each picture while somebody waits for them, and while nobody does.
+const ROWS_NOW: usize = 260;
+const ROWS_AHEAD: usize = 40;
 
 /// Keep in step with `fallen` in land.wgsl.
 fn fallen(away: f64) -> f64 {

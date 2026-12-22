@@ -5,7 +5,7 @@
 
 Needs numpy, soundfile and ffmpeg with libvorbis. Each source is fetched once, from the page named in SOURCES.md. Everything here is a
 work of the United States government, marked as public domain where it is published. Nothing else may be
-added. No words are kept: see "Voices" in SOURCES.md.
+added. No words are kept but those of one song: see "Voices" in SOURCES.md.
 """
 
 import html
@@ -90,6 +90,14 @@ GROUND = {
     "clink": ("dvids-453125", [(155.12, 155.5)], "a clink in a life support shop"),
     "set-down": ("dvids-453125", [(220.85, 221.2)], "something put down in a life support shop"),
     "old-jet": ("dvids-846416", [(4, 18)], "an E-3 taxiing past"),
+}
+
+
+# Only for the flypast. The song is kept whole and from the first second of the film, because the game knows its
+# phrases by the time: guns-audio/src/anthem.rs. A smaller rate is enough for loudspeakers.
+ANTHEM = {
+    "anthem": ("dvids-943685", [(0, 105.6)], "an airman, a tanker's crew chief, sings The Star-Spangled Banner"),
+    "stand": ("dvids-824432", [(40.2, 47.4)], "a stadium's crowd at Pittsburgh"),
 }
 
 
@@ -186,7 +194,7 @@ def cut(wave, stretches, how=""):
     return out * min(0.12 / np.sqrt((out**2).mean()), 0.89 / np.abs(out).max())
 
 
-def pack(name, cuts, folder, quality):
+def pack(name, cuts, folder, quality, rate=RATE):
     clips, seconds = [], 0
     for clip, (source, stretches, _, *how) in cuts.items():
         wave, _ = fetch(source, folder)
@@ -194,7 +202,7 @@ def pack(name, cuts, folder, quality):
         seconds += len(sound) / 48_000
         plain = folder / "cut.wav"
         sf.write(plain, sound, 48_000, subtype="PCM_24")
-        ogg = subprocess.run([FFMPEG, "-v", "error", "-i", str(plain), "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-ar", str(RATE), "-ac", "1", "-c:a", "libvorbis",
+        ogg = subprocess.run([FFMPEG, "-v", "error", "-i", str(plain), "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-ar", str(rate), "-ac", "1", "-c:a", "libvorbis",
                               "-q:a", str(quality), "-f", "ogg", "-"], capture_output=True, check=True).stdout
         clips.append((clip.encode(), ogg))
     at = 8 + 24 * len(clips)
@@ -216,7 +224,7 @@ def credits(folder):
         "| Clip | What it is | Made by | Page |",
         "| --- | --- | --- | --- |",
     ]
-    for clip, (source, stretches, what, *_) in {**FLIGHT, **HELO, **GROUND}.items():
+    for clip, (source, stretches, what, *_) in {**FLIGHT, **HELO, **GROUND, **ANTHEM}.items():
         _, note = fetch(source, folder)
         when = ", ".join(f"{a:g} to {b:g} s" for a, b in stretches)
         lines.append(f"| `{clip}` | {what} | {note['by']} | [{note['title'].replace('|', '/')}]({note['page']}), {when} |")
@@ -224,7 +232,9 @@ def credits(folder):
         "\n## Voices\n",
         "No clip may hold words that anyone could make out: the people in these films did not agree to be in a game.",
         "`crowd` is a hall of about a hundred people a long way from the microphone, and is only ever played as short,",
-        "overlapping scraps in random order.\n",
+        "overlapping scraps in random order. So is `stand`.\n",
+        "`anthem` is the one exception: a performance in public, in uniform, of a song everybody knows, by one airman",
+        "for an official film. She is not named in the game.\n",
     ]
     (HERE / "SOURCES.md").write_text("\n".join(lines))
 
@@ -235,4 +245,5 @@ if __name__ == "__main__":
     pack("flight", FLIGHT, sources, 4)
     pack("helo", HELO, sources, 4)
     pack("ground", GROUND, sources, 2)
+    pack("anthem", ANTHEM, sources, 1, 16_000)
     credits(sources)

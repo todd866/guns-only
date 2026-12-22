@@ -4,6 +4,8 @@
 //! the top level does Back leave for the Home Screen. No app can send itself there, so on the title the
 //! button is handed to the system.
 
+use crate::career::Career;
+use crate::mission::list;
 use crate::helo::Sortie;
 use crate::scene::{Kind, Scene};
 use crate::when::When;
@@ -82,10 +84,15 @@ const IN_HELICOPTER: [Choice; 10] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Go {
     Photographs,
+    /// Which light they are taken in.
+    Light,
     /// Over a lake at eleven, with ninety others.
     Push,
     /// Home along the river, as low as one dares.
     Low,
+    /// Over the fair on the last note, and before that round and round with somebody on the wing.
+    Flypast,
+    Lead,
     About,
     /// Behind somebody who flies to be caught.
     Follow,
@@ -122,8 +129,9 @@ pub enum Go {
 
 impl Go {
     /// The one a newcomer sees, so the easy things come first and the other country last.
-    pub const VALLEY: [Go; 10] = [
+    pub const VALLEY: [Go; 11] = [
         Go::Photographs,
+        Go::Light,
         Go::About,
         Go::TakeOff,
         Go::Land,
@@ -136,9 +144,11 @@ impl Go {
     ];
     /// The winter flights come last: they are in Alaska, which takes a while to fetch.
     pub const HELICOPTER: [Go; 8] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
-    pub const ALASKA: [Go; 12] = [
+    pub const ALASKA: [Go; 14] = [
         Go::Push,
         Go::Low,
+        Go::Flypast,
+        Go::Lead,
         Go::KnikArm,
         Go::Ramp06,
         Go::TakeOff24,
@@ -151,7 +161,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 24] = [
+    const WORDS: [(&str, Go); 26] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -169,6 +179,8 @@ impl Go {
         ("alaska-heli-dusk", Go::Dusk),
         ("alaska-push", Go::Push),
         ("alaska-low", Go::Low),
+        ("alaska-flypast", Go::Flypast),
+        ("alaska-lead", Go::Lead),
         ("alaska-knik", Go::KnikArm),
         ("alaska-ramp-06", Go::Ramp06),
         ("alaska-off-24", Go::TakeOff24),
@@ -215,10 +227,15 @@ impl Go {
             Go::Photographs => Some("topside"),
             Go::Push => Some("push"),
             Go::Low => Some("low"),
+            Go::Flypast => Some("flypast"),
+            Go::Lead => Some("hold"),
             _ => None,
         }
     }
     pub fn of_mission(id: &str) -> Option<Go> {
+        if list::find(id).is_some_and(|m| !m.light[0].is_empty()) {
+            return Some(Go::Photographs);
+        }
         Go::WORDS.iter().map(|(_, go)| *go).find(|go| go.mission() == Some(id))
     }
 
@@ -243,8 +260,11 @@ impl Go {
     pub fn name(self, learner: bool, when: When) -> &'static str {
         match self {
             Go::Photographs => "PHOTOGRAPHS FOR DOT",
+            Go::Light => "LIGHT",
             Go::Push => "THE PUSH",
             Go::Low => "THE LOW ROUTE",
+            Go::Flypast => "SIX SECONDS AT THE FAIR",
+            Go::Lead => "LEAD SOMEBODY",
             Go::About => "FLY ABOUT",
             Go::Follow => "FOLLOW A FRIEND",
             Go::Ramp => "FROM THE RAMP",
@@ -289,8 +309,9 @@ impl Elsewhere {
         if self.helicopter { &Go::HELICOPTER } else { Go::over(self.map) }
     }
 
-    pub fn names(&self, learner: bool, when: When) -> Vec<String> {
-        self.all().iter().map(|go| go.name(learner, when).to_string()).collect()
+    pub fn names(&self, learner: bool, when: When, career: &Career) -> Vec<String> {
+        let name = |go: &Go| if *go == Go::Light { career.light_line() } else { go.name(learner, when).to_string() };
+        self.all().iter().map(name).collect()
     }
 }
 

@@ -7,14 +7,14 @@
 //! The player has a heading and a throttle. Time is distance: whoever is early has to go a longer way.
 
 use crate::career::Career;
-use crate::circuit::Guide;
 use crate::flight::{Flight, Intent, PLAYER};
 use crate::help::Lean;
 use crate::land::Land;
+use crate::mission::held::{self, Held, LEAN};
 use crate::mission::list::{Group, Rendezvous};
 use crate::mission::run::{Base, Cue, Stage};
 use crate::wing::{Body, Friend, Order, Place, Rail, Wing};
-use guns_core::math::{G0, acos, approach, atan2, cos, lerp, ramp, sin, smoothstep, tan, wrap_pi, wrap_tau};
+use guns_core::math::{G0, acos, atan2, cos, lerp, ramp, sin, smoothstep, tan, wrap_pi, wrap_tau};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{DT, Frame, JetFrame, JetId, Quat, V3, v3};
 use guns_flight::{Jet, Power, Stick};
@@ -29,17 +29,14 @@ const OTHERS: u32 = 10;
 const BESIDE: [Place; 3] =
     [Place { right: 20.0, up: -1.2, ahead: -10.0 }, Place { right: -20.0, up: -1.2, ahead: -10.0 }, Place { right: 40.0, up: -2.4, ahead: -20.0 }];
 
-/// Bank of a turn made by somebody with two controls, degrees, and what the throttle spans, knots.
-const LEAN: f64 = 52.0;
-/// And of the turn that the flight makes as everybody goes.
+/// What the throttle spans, knots.
+const PACE: (f64, f64) = (240.0, 390.0);
+/// Bank of the turn that the flight makes as everybody goes.
 const HARD: f64 = 70.0;
 /// Lever of a leader in a hurry: lit, with something in hand for those who have
 /// to stay with him. Seconds after everybody goes that he lights it: until then they go by.
 const LEADING: f64 = 1.16;
 const LIGHTS: f64 = 6.6;
-const PACE: (f64, f64) = (240.0, 390.0);
-/// How fast a held key moves the speed, knots a second.
-const QUICKER: f64 = 14.0;
 
 /// Seconds after the beginning that anybody speaks, and that the player is told he is early.
 const HOW: f64 = 7.0;
@@ -109,9 +106,7 @@ pub struct Push {
     pub watch_error: f64,
     /// Seconds since the beginning.
     now: f64,
-    /// Calibrated airspeed the player has asked for, knots, and the lean that a key has got to.
-    pace: f64,
-    lean: f64,
+    held: Held,
     told: Told,
     lead: Lead,
     /// When the player was nearest to the place, and how near.
@@ -134,8 +129,7 @@ impl Push {
             place: V3::ZERO,
             watch_error: meeting.watch_error,
             now: 0.0,
-            pace: 300.0,
-            lean: 0.0,
+            held: Held::new(300.0, PACE),
             told: Told::default(),
             lead: Lead::Players,
             nearest: (0.0, f64::MAX),
@@ -175,8 +169,8 @@ impl Push {
 
     pub fn begin(&mut self, b: &mut Base, flight: &mut Flight) {
         (self.now, self.lead, self.late, self.camera) = (0.0, Lead::Players, None, 0.0);
-        (self.told, self.nearest, self.lean) = (Told::default(), (0.0, f64::MAX), 0.0);
-        self.pace = b.mission.start.knots;
+        (self.told, self.nearest) = (Told::default(), (0.0, f64::MAX));
+        self.held = Held::new(b.mission.start.knots, PACE);
         let mut friends = beside(&flight.jet);
         self.trails.clear();
         let mut id = OTHERS;
@@ -340,7 +334,7 @@ impl Push {
         let pos = self.place - way * (speed * left);
         let pos = v3(pos.x, self.meeting.height, pos.z);
         let law = flight.jet.law;
-        flight.jet = Flight::begin(law, pos, way, self.pace * KT).jet;
+        flight.jet = Flight::begin(law, pos, way, self.held.pace * KT).jet;
         let crowd = flight.wing.friends.split_off(FLIGHT.len());
         flight.wing.friends = beside(&flight.jet);
         flight.wing.friends.extend(crowd);
@@ -388,7 +382,7 @@ impl Push {
         if t.turned && !t.back && aside > deg(25.0) && back > self.meeting.wait - 1.2 && left > 12.0 {
             t.back = true;
             // He needs telling only if he has not begun.
-            if self.lean.abs() < 0.3 {
+            if self.held.lean.abs() < 0.3 {
                 t.early = true;
                 b.speech.cut_in(words.say("push.back", &[]));
             }
@@ -456,59 +450,39 @@ impl Push {
     pub fn hands(&mut self, intent: Intent, helped: bool, flight: &Flight, dt: f64) -> Intent {
         let jet = &flight.jet;
         let height = self.meeting.height;
-        let level = |bank: f64, speed: f64| {
-            let climb = ((height - jet.pos.y) / (7.0 * jet.vel.length().max(50.0))).clamp(-deg(7.0), deg(7.0));
-            Stick { roll: crate::safety::roll_to(jet, bank), ..Guide { bank, climb, speed: speed * KT }.stick(jet, 0.0, 0.0) }
-        };
-        let toward = |heading: f64, most: f64| {
-            let aside = wrap_pi(heading - jet.vel.heading());
-            atan2(jet.tas() * 0.9 * aside, G0).clamp(-deg(most), deg(most))
-        };
+        let level = |bank: f64, knots: f64| held::level(jet, height, bank, knots);
+        let toward = |heading: f64, most: f64| held::toward(jet, heading, most);
         if self.lead == Lead::Taken {
             // Not a turn anybody would call gentle.
             let aside = wrap_pi((self.place - jet.pos).heading() - jet.vel.heading());
-            return Intent::Lean(Lean { right: (4.0 * aside).clamp(-1.0, 1.0), pull: 0.55 * (4.0 * aside.abs()).min(1.0), power: 1.0, speed: self.pace * KT });
+            return Intent::Lean(Lean { right: (4.0 * aside).clamp(-1.0, 1.0), pull: 0.55 * (4.0 * aside.abs()).min(1.0), power: 1.0, speed: self.held.pace * KT });
         }
         if self.is_moment() {
             // Steady until the word, and then round with everybody, as hard as it takes to be one of them.
             if self.left() > 0.0 {
-                return Intent::Stick(level(0.0, self.pace));
+                return Intent::Stick(level(0.0, self.held.pace));
             }
             let bank = toward(deg(self.meeting.heading), HARD);
             let up = cos(jet.lift_bank()).max(0.2);
             let climb = ((height - jet.pos.y) / 900.0).clamp(-0.05, 0.05) - jet.vel.elevation();
             let g = ((1.0 + climb * jet.tas() / G0 * 0.7) / up).clamp(0.5, 5.0);
-            return Intent::Stick(Stick { g: Some(g), roll: crate::safety::roll_to(jet, bank), power: if -self.left() < LIGHTS { Power::Speed(self.pace * KT) } else { Power::Lever(LEADING) }, ..Default::default() });
+            return Intent::Stick(Stick { g: Some(g), roll: crate::safety::roll_to(jet, bank), power: if -self.left() < LIGHTS { Power::Speed(self.held.pace * KT) } else { Power::Lever(LEADING) }, ..Default::default() });
         }
         if self.lead == Lead::Given {
             // Close to it, the way to it swings round, and there is nothing left to put right.
             let to = self.place - jet.pos;
             let way = if to.flat().length() < 1_500.0 { deg(self.meeting.way_in) } else { to.heading() };
-            return Intent::Stick(level(toward(way, 30.0), self.pace));
+            return Intent::Stick(level(toward(way, 30.0), self.held.pace));
         }
         if !helped {
             return intent;
         }
-        let (bank, power) = match intent {
-            Intent::Lean(l) => {
-                self.lean = approach(self.lean, l.right.clamp(-1.0, 1.0), dt / 0.45);
-                (deg(LEAN) * self.lean, l.power)
-            }
-            Intent::Ring(r) => {
-                let bank = toward(r.heading, LEAN);
-                self.lean = bank / deg(LEAN);
-                (bank, r.power * 0.6)
-            }
-            // Nobody there.
-            _ => (0.0, 0.0),
-        };
-        self.pace = (self.pace + power.clamp(-1.0, 1.0) * QUICKER * dt).clamp(PACE.0, PACE.1);
-        Intent::Stick(level(bank, self.pace))
+        Intent::Stick(self.held.fly(&intent, jet, height, dt))
     }
 
     /// Speed asked for, knots.
     pub fn pace(&self) -> f64 {
-        self.pace
+        self.held.pace
     }
     pub fn is_moment(&self) -> bool {
         self.left() < 1.4
@@ -652,6 +626,15 @@ pub fn said(clock: f64) -> String {
         _ => format!("{hour} {}", words(m)),
     };
     let mut out = if s == 0 { first } else { format!("{first} and {} second{}", words(s), if s == 1 { "" } else { "s" }) };
+    out[..1].make_ascii_uppercase();
+    out
+}
+
+/// A speed as it is said over the radio: "three fifty".
+pub fn knots(speed: f64) -> String {
+    let all = speed.max(0.0).round() as u32;
+    let (hundreds, rest) = (all / 100, all % 100);
+    let mut out = if rest == 0 { format!("{} hundred", words(hundreds)) } else { format!("{} {}", words(hundreds), words(rest)) };
     out[..1].make_ascii_uppercase();
     out
 }
