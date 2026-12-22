@@ -192,6 +192,7 @@ fn speech(o: &mut Overlay, v: &View) {
     let Some((line, solid)) = v.run.speech.showing() else { return };
     // Somebody reads out a watch.
     let text = match v.run.push() {
+        Some(p) if line.text.contains("{slow}") => line.text.replace("{slow}", &push::seconds(-p.watch_error)),
         Some(p) if line.text.contains("{watch}") => line.text.replace("{watch}", &push::said(p.watch() - v.run.speech.age())),
         _ => match v.run.flypast() {
             Some(f) if line.text.contains("{knots}") => line.text.replace("{knots}", &push::knots(f.asked())),

@@ -81,6 +81,42 @@ fn press(app: &mut App, keys: u32) {
     }
 }
 
+/// Something to be low over: the flag is at the bottom of the picture for as long as the jets are in the sky.
+#[test]
+fn the_jets_go_up_over_a_flag() {
+    for other_tent in [false, true] {
+        let mut app = app("flypast");
+        let mut player = Player::new(Device::Keyboard, Skill::Regular);
+        player.other_tent = other_tent;
+        let mut seen = 0;
+        for i in 0..60 * 200 {
+            let input = player.input(&app, 1.0 / 60.0);
+            app.advance(1.0 + f64::from(i) / 60.0, &input);
+            let f = app.run().unwrap().flypast().unwrap();
+            if f.shot() == 3 {
+                break;
+            }
+            if f.shot() != 2 {
+                continue;
+            }
+            let which = usize::from(other_tent);
+            let [east, north, high] = f.show.flags[which];
+            let top = f.tents()[which] + guns_core::v3(east, high, north);
+            let scene = app.scene();
+            // Up the picture, from -1 at the bottom to 1.
+            let up = |at: guns_core::V3| {
+                let to = scene.camera.att.unrotate(at - scene.camera.eye);
+                to.y / to.z / (scene.camera.fov_y * 0.5).tan()
+            };
+            let (flag, jet) = (up(top), up(app.frame().player.pos));
+            assert!((-0.95..-0.15).contains(&flag) && (0.0..0.8).contains(&jet), "{i}: flag {flag:.2} jet {jet:.2}");
+            assert!(scene.camera.eye.y > f.tents()[which].y + 1.0);
+            seen += 1;
+        }
+        assert!(seen > 300, "{seen}");
+    }
+}
+
 #[test]
 fn the_other_tent_and_no_tent_end_as_happily() {
     let mut app = app("flypast");

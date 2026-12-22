@@ -206,6 +206,8 @@ impl Blown {
 pub struct Land {
     pub season: Season,
     pub blown: Blown,
+    /// How hard the noise of jets shakes canvas and flags, 0 to 1.
+    pub noise: f32,
     /// Where the camera is about to jump to, and how many squares of trees to grow there with each picture
     /// until it does. Then the jump costs no more than any other picture.
     pub next: Option<(V3, usize)>,
@@ -308,6 +310,7 @@ impl Land {
         Land {
             season: Season::default(),
             blown: Blown::default(),
+            noise: 0.0,
             next: None,
             torch: None,
             wash: Vec::with_capacity(WASH),
@@ -486,7 +489,7 @@ impl Land {
             grass: [(east * cell as f64 - eye.x) as f32, (north * cell as f64 - eye.z) as f32, cell, side as f32],
             grass_cell: [east as f32, north as f32, 0.0, above_ground as f32],
             trees: [1.0 / budget.sight, budget.full, budget.simple, self.wash.len() as f32],
-            rotor: [(self.blown.at.x - eye.x) as f32, (self.blown.at.z - eye.z) as f32, (self.blown.speed / 12.0).clamp(0.0, 1.0), 0.0],
+            rotor: [(self.blown.at.x - eye.x) as f32, (self.blown.at.z - eye.z) as f32, (self.blown.speed / 12.0).clamp(0.0, 1.0), self.noise.clamp(0.0, 1.0)],
             look: [l.ground.map().height_step as f32, l.ground.map().northern as u32 as f32, budget.seracs as f32, self.season.winter],
             wash: core::array::from_fn(|k| self.wash.get(k).map_or([0.0; 4], |(at, age, strength)| [(at.x - eye.x) as f32, (at.z - eye.z) as f32, *age, *strength])),
         };

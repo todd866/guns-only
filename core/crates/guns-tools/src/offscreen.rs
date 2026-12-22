@@ -210,6 +210,7 @@ impl Stage {
     /// photograph.
     pub fn play(&mut self, app: &mut guns_app::App, exposures: u32) -> Picture {
         self.receive(app.company());
+        self.renderer.land.noise = app.noise();
         self.trails(app.trails().collect());
         app.show_life(self.size, &mut self.renderer);
         if app.take_cut() {
