@@ -202,8 +202,6 @@ fn swapped(bits: u32, a: u32, b: u32) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Done,
-    Lesson,
-    Landing,
     Pilot,
     Help,
     Text,
@@ -237,7 +235,7 @@ pub enum Moving {
 
 impl Desk {
     pub fn rows(comfort: &Comfort, device: Device, helped: bool) -> Vec<Row> {
-        let mut rows = vec![Row::Done, Row::Controls, Row::Lesson, Row::Landing, Row::Pilot, Row::Help, Row::Text, Row::Units];
+        let mut rows = vec![Row::Done, Row::Controls, Row::Pilot, Row::Help, Row::Text, Row::Units];
         // On the remote and a phone the thumb points, one hand is enough, and there is nothing to move.
         if !matches!(device, Device::Remote | Device::Touch) {
             rows.extend([Row::Climb, Row::Hands, Row::Move]);

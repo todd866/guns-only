@@ -8,11 +8,14 @@ use crate::runway::{self, Fault, Landing, Rolling, Rollout, Runway, Touchdown};
 use crate::safety::Safety;
 use crate::thumb::{Thumb, ThumbPilot};
 use crate::wing::join;
-use crate::wing::{Body, Friend, Help, Order, Place, Spot, Wing};
+use crate::startup::Startup;
+use crate::taxi::{Drive, Path, Taxi, Ways};
+use crate::wing::{self, Body, Friend, Ground, Help, Order, Place, Spot, Wing};
 use guns_core::frame::{ApproachFrame, GcasFrame, Leg, Phase, PilotFrame, SortieFrame, Surfaces, WingPhase};
 use guns_core::math::{self, smoothstep};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, Quat, V3, v3};
+use std::sync::Arc;
 use guns_flight::{Atmosphere, Command, Gear, Handling, Jet, Pilot, Power, Roll, Start, Stick, calibrated, f22, steady_wind};
 use guns_render::guns_world::{Map, maps};
 
@@ -27,6 +30,8 @@ pub enum Intent {
     Lean(Lean),
     /// One thumb: the jet flies to where it points.
     Ring(Ring),
+    /// Hands and feet on the ground.
+    Drive(Drive),
     /// Nobody's hands: a friend, flown by [`crate::wing`].
     Stick(Stick),
 }
@@ -47,10 +52,15 @@ pub struct Flight {
     pub rollout: Option<Rollout>,
     approach: ApproachFrame,
     circuit: Circuit,
+    /// A thumb has given up this approach: climb away, and come round for another.
+    round_again: bool,
     runway: Option<Runway>,
     events: Vec<Event>,
     /// Everyone else in the air.
     pub wing: Wing,
+    /// On a taxiway, and starting the engines, when the flight begins as early as that.
+    pub taxi: Option<Taxi>,
+    pub startup: Option<Startup>,
     /// How far help has taken over from hands that have let go, beside a leader: 0..1.
     settling: f64,
     /// Seconds after the leader to break for the runway, when that is what the flight is doing.
@@ -83,6 +93,8 @@ pub enum Begin {
     StraightIn,
     /// In the air, with somebody ahead to catch up and fly beside.
     Join,
+    /// Cold on the ramp, with everything still to do.
+    Ramp,
 }
 
 impl Flight {
@@ -102,8 +114,31 @@ impl Flight {
             Begin::Runway => Flight::lined_up(law, runway),
             Begin::Overhead => Flight::on_initial(law, runway),
             Begin::StraightIn => Flight::on_final(law, runway),
-            Begin::Join => Flight::behind_a_leader(map, law),
+            Begin::Join | Begin::Ramp => Flight::behind_a_leader(map, law),
         }
+    }
+
+    /// Cold on the ramp, with a leader to follow out and up. `fails` is whether the first start goes dark.
+    pub fn on_the_ramp(law: Handling, runway: &Runway, ways: &Ways, land: &dyn Land, fails: bool) -> Flight {
+        let mut flight = Flight::lined_up(law, runway);
+        let ([east, north], heading) = ways.out.at(0.0);
+        flight.jet.pos = v3(east, land.height(east, north) + runway::standing(0.0), north);
+        flight.jet.att = Quat::from_heading_pitch_bank(heading, 0.0, 0.0);
+        flight.rollout = None;
+        flight.taxi = Some(Taxi::standing(ways.out.clone(), 0.0));
+        flight.startup = Some(Startup::new(fails, false));
+        // Two who were first in the queue, the leader, and room for the player behind him.
+        let queued = |along: f64| Body::Roll(wing::Roll::new(ways.out.clone(), along, 0.0, land));
+        let away = |heading: f64| Order::Go { heading, height: runway.threshold.y + 1_200.0, knots: 300.0 };
+        let north = to_deg(runway.heading);
+        let gone = |after: f64, turn: f64| vec![Order::WaitForPlayer, Order::Taxi, Order::Wait(after), Order::TakeOff, away(north + turn)];
+        let easy = Order::LetCatch { heading: north, height: runway.threshold.y + 900.0 };
+        flight.wing = Wing::of(vec![
+            Friend::new(JetId(LEADER.0 + 1), queued(185.0), gone(6.0, 70.0)),
+            Friend::new(LEADER, queued(70.0), vec![Order::WaitForPlayer, Order::Taxi, Order::Wait(20.0), Order::TakeOff, easy]),
+        ]);
+        flight.wing.join(LEADER, join::FOLLOW);
+        flight
     }
 
     /// A mile behind a leader and a little to one side, who flies to be caught.
@@ -181,11 +216,14 @@ impl Flight {
             rollout: None,
             approach: ApproachFrame::default(),
             circuit: Circuit::default(),
+            round_again: false,
             runway: None,
             events: Vec::new(),
             head: [0.0; 2],
             damp: 0.0,
             wing: Wing::default(),
+            taxi: None,
+            startup: None,
             settling: 0.0,
             break_after: None,
             hold: join::Hold::default(),
@@ -200,9 +238,19 @@ impl Flight {
             self.break_after = None;
             self.break_now();
         }
-        self.advance(intent, land);
+        let ways = land.ways();
+        let rolling = self.wing.rolling();
+        if self.taxi.is_some() && self.crashed.is_none() {
+            self.drive(intent, &rolling, land);
+        } else {
+            self.advance(intent, land);
+        }
         let flies = self.crashed.is_none() && self.rollout.is_none();
-        if let Some(kind) = self.wing.step(&self.jet, flies, land) {
+        let mut rolling = rolling;
+        rolling.extend(self.taxi.as_ref().map(|t| (t.path.clone(), t.along, self.jet.vel.length())));
+        let player_ready = self.startup.is_none_or(|s| s.running());
+        let ground = Ground { rolling, held: self.wing.hold, player_ready, ways, runway: land.runway() };
+        if let Some(kind) = self.wing.step(&self.jet, flies, ground, land) {
             self.tell(kind);
         }
     }
@@ -222,6 +270,11 @@ impl Flight {
             match &self.rollout {
                 Some(on) => self.circuit.leg = on.leg(&self.jet, self.command.lever),
                 None => self.circuit.watch(&self.jet, &runway),
+            }
+            if let Intent::Thumb(t) = intent {
+                self.go_round(t.go);
+            } else {
+                self.round_again = false;
             }
             self.approach = self.circuit.frame(&self.jet, &runway);
         }
@@ -287,6 +340,15 @@ impl Flight {
         self.meet_the_ground(land);
     }
 
+    /// One thumb cannot fly the climb, raise the wheels and find the way back, so asking to go round does it.
+    fn go_round(&mut self, asked: bool) {
+        match self.circuit.leg {
+            Leg::Final if asked => (self.circuit.leg, self.round_again) = (Leg::Away, true),
+            Leg::None if self.round_again => (self.circuit.leg, self.round_again) = (Leg::Home, false),
+            _ => {}
+        }
+    }
+
     /// One thumb has no finger for the gear, so the jet sees to it: up once it is climbing away, down abeam
     /// the place to land.
     fn work_the_gear(&mut self) {
@@ -334,6 +396,7 @@ impl Flight {
                 Stick { g: Some(level + if c.pitch > 0.0 { 2.0 } else { 1.0 } * c.pitch), roll: 0.4 * c.roll, ..stick }
             }
             Intent::Stick(stick) => *stick,
+            Intent::Drive(_) => Stick::default(),
             Intent::Lean(want) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet),
             Intent::Ring(ring) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).follow(ring, &self.jet),
             // On the ground a thumb steers, and holds the nose up by sliding down the pad as in flight. After a
@@ -343,14 +406,14 @@ impl Flight {
                     && self.runway.is_some_and(|r| circuit::aerobrake(self.jet.cas(), &r, self.jet.pos));
                 Stick {
                     yaw: if t.touching { t.x } else { 0.0 },
-                    pitch: if slowing {
+                    pitch: if slowing || self.round_again && self.circuit.leg == Leg::Rotate {
                         1.0
                     } else if t.touching {
                         (-1.6 * t.y).clamp(0.0, 1.0)
                     } else {
                         0.0
                     },
-                    power: Power::Lever(if t.go { 1.0 } else { 0.0 }),
+                    power: Power::Lever(if t.go || self.round_again { 1.0 } else { 0.0 }),
                     ..Default::default()
                 }
             }
@@ -365,6 +428,32 @@ impl Flight {
                 }
                 None => self.thumb.get_or_insert_with(|| ThumbPilot::new(&self.jet)).stick(t, &self.jet),
             },
+        }
+    }
+
+    /// One tick on a taxiway. At the end of the line, lined up, the flight goes on from the runway.
+    fn drive(&mut self, intent: &Intent, rolling: &[(Arc<Path>, f64, f64)], land: &dyn Land) {
+        self.events.clear();
+        self.tick += 1;
+        self.runway = land.runway();
+        let Some(taxi) = &mut self.taxi else { return };
+        if let Some(start) = &mut self.startup {
+            start.step();
+        }
+        let running = self.startup.is_none_or(|s| s.running());
+        let mut drive = if let Intent::Drive(d) = intent { *d } else { Drive { help: true, ..Default::default() } };
+        if !running {
+            drive.go = 0.0;
+        }
+        self.command.lever = drive.go;
+        let gap = wing::ahead_on(rolling, &taxi.path, taxi.along).map(|g| g.0);
+        let ground = land.height(self.jet.pos.x, self.jet.pos.z);
+        taxi.step(&mut self.jet, &drive, gap, self.wing.hold, ground);
+        let on_runway = self.runway.is_some_and(|r| r.place(self.jet.pos).cross.abs() < 0.4 * r.width);
+        if taxi.arrived() && on_runway {
+            self.taxi = None;
+            self.command.lever = 0.0;
+            self.rollout = Some(Rollout::new(&self.jet, None));
         }
     }
 
@@ -392,7 +481,7 @@ impl Flight {
             // A ring says where to go, and is taken at its word unless the place is too close for that.
             Intent::Ring(_) => (true, true, join::GENTLE, place),
             Intent::Thumb(_) => (true, true, join::BRISK, place),
-            Intent::Stick(_) => return stick,
+            Intent::Stick(_) | Intent::Drive(_) => return stick,
         };
         if !helped {
             self.settling = 0.0;
@@ -469,6 +558,21 @@ impl Flight {
         self.circuit.leg = Leg::Home;
     }
 
+    /// After a landing, slow enough: off the runway by the way back to the ramp.
+    pub fn drive_off(&mut self, land: &dyn Land) {
+        let Some(ways) = land.ways().filter(|_| self.rollout.is_some()) else { return };
+        let along = ways.back.nearest([self.jet.pos.x, self.jet.pos.z], None).0;
+        self.taxi = Some(Taxi::rolling(ways.back, along, &self.jet));
+        self.rollout = None;
+    }
+
+    /// The one button there is while nothing flies: see [`Startup::press`].
+    pub fn press(&mut self) {
+        if let Some(start) = &mut self.startup {
+            start.press();
+        }
+    }
+
     /// How it ended: nothing until the jet is safely down, or lost.
     pub fn landing(&self) -> Option<Landing> {
         if self.crashed.is_some() {
@@ -498,7 +602,9 @@ impl Flight {
             gcas: GcasFrame { time_to_go: None, flying: self.safety.flying.is_some() },
             sortie: SortieFrame { phase: Phase::Between, elapsed: self.tick as f64 * DT, ..Default::default() },
             others: self.wing.frames(land),
-            wing: self.wing.facts(),
+                        wing: self.wing.facts(),
+            taxi: self.taxi.as_ref().map(|t| t.frame(self.jet.pos.y - runway::standing(0.0))).unwrap_or_default(),
+            start: self.startup.map(|s| s.frame()).unwrap_or_default(),
             events: self.events.clone(),
             ..Default::default()
         }
@@ -547,7 +653,8 @@ impl Flight {
                 head: self.head,
             },
             alive: self.crashed.is_none(),
-            on_ground: self.rollout.is_some(),
+            on_ground: self.rollout.is_some() || self.taxi.is_some(),
+            running: self.startup.map_or(1.0, |s| s.frame().turning),
             ..Default::default()
         }
     }

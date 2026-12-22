@@ -3,20 +3,26 @@
 use crate::failed;
 use guns_app::{sky, weather};
 use guns_render::guns_world::Map;
-use guns_render::land::arrive::Prepared;
+use guns_render::land::arrive::hand_over;
 use guns_render::{CloudField, Grid};
 use guns_render::models::flat;
 use guns_render::models::textures::Picture;
-use js_sys::{Array, Uint8Array};
+use js_sys::{Array, Function, Uint8Array};
 use wasm_bindgen::prelude::*;
 
-/// Work the land out from a map's number, its terrain, or a draft of it, and its roads and towns, which may be empty.
-/// Returns arrays for `Game.land`; the last holds what was built, and is empty where nothing is.
+/// Work the land out from a map's number, its terrain, or a draft of it, and its roads and towns, which may be
+/// empty. Every part is given to `ready` with its number, for `Game.landPart`, as soon as it is done, and is not
+/// kept: whole, the land is some 300 MB, and here it would be there twice. Returns what was built, for
+/// `Game.landLaid`, which is empty where nothing is.
 #[wasm_bindgen]
-pub fn prepare_land(map: u32, world: &[u8], roads: &[u8], towns: &[u8]) -> Result<Array, JsError> {
-    let prepared = Prepared::new(world, sky(numbered(map)?).light().sun).map_err(failed)?;
-    let laid = if roads.is_empty() { Vec::new() } else { prepared.lay([roads, towns]).map_err(failed)?.to_bytes() };
-    Ok(prepared.parts().into_iter().chain([&laid[..]]).map(Uint8Array::from).collect())
+pub fn prepare_land(map: u32, world: &[u8], roads: &[u8], towns: &[u8], ready: &Function) -> Result<Uint8Array, JsError> {
+    let mut deaf = false;
+    let built = (!roads.is_empty()).then_some([roads, towns]);
+    let laid = hand_over(world, built, sky(numbered(map)?).light().sun, |which, bytes| {
+        deaf |= ready.call2(&JsValue::NULL, &(which as u32).into(), &Uint8Array::from(bytes)).is_err();
+    })
+    .map_err(failed)?;
+    if deaf { Err(failed("nobody took the land")) } else { Ok(Uint8Array::from(&laid.map_or(Vec::new(), |l| l.to_bytes())[..])) }
 }
 
 /// Grow the clouds, for `Game.clouds`: how far every point is from one, finely and then coarsely, and the

@@ -2,9 +2,12 @@ import start, { Game } from "./guns.js";
 import { Controls } from "./controls.js";
 import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
+import { Lamp, Room, backPauses, edges } from "./phone.js";
 import { Sound } from "./sound.js";
 
 const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16;
+/** What the round buttons are for, by the number the game gives, and what each is then called. */
+const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null]];
 const SETTINGS = "guns-only-flight";
 /** The countries there are, by the names they have in the address, with their numbers in guns_world::maps. */
 const MAPS = { canyon: 1, alaska: 2 };
@@ -13,6 +16,7 @@ const canvas = document.getElementById("game");
 const words = document.getElementById("words");
 const say = document.getElementById("say");
 const bar = document.querySelector("#bar i");
+const speed = document.getElementById("speed");
 const base = new URL("../", import.meta.url);
 const here = new URLSearchParams(location.search);
 const map = MAPS[here.get("map")] ?? MAPS.canyon;
@@ -21,7 +25,7 @@ const since = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
 
 function stop(message) {
   words.classList.remove("gone");
-  bar.parentElement.hidden = true;
+  bar.parentElement.hidden = speed.hidden = true;
   say.innerHTML = message;
 }
 
@@ -33,7 +37,8 @@ const remembered = {
 
 function fit() {
   const ratio = Math.min(devicePixelRatio || 1, 2);
-  const [width, height] = [innerWidth, innerHeight].map(n => Math.max(1, Math.round(n * ratio)));
+  // As it is laid out, not as the window is: a phone's browser moves its bars over the page and back.
+  const [width, height] = [canvas.clientWidth, canvas.clientHeight].map(n => Math.max(1, Math.round(n * ratio)));
   return { width, height };
 }
 
@@ -52,12 +57,14 @@ async function load(names, came) {
   return Object.fromEntries(names.map((name, i) => [name, files[i]]));
 }
 
-/** A thread for slow work: ask("land", bytes) answers with arrays. */
+/** A thread for slow work: ask("skin", bytes) answers with arrays. Work that comes in pieces gives them to `took`. */
 function helper(module) {
   const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   const asked = new Map();
   let last = 0;
-  worker.onmessage = ({ data: { id, parts, error } }) => {
+  let took;
+  worker.onmessage = ({ data: { id, parts, error, piece } }) => {
+    if (piece) return took(...piece);
     const { resolve, reject } = asked.get(id);
     asked.delete(id);
     if (error) reject(new Error(error)); else resolve(parts);
@@ -69,14 +76,19 @@ function helper(module) {
       asked.set(++last, { resolve, reject });
       worker.postMessage({ id: last, work, given }, given.filter(ArrayBuffer.isView).map(g => g.buffer));
     }),
+    onPiece(take) { took = take; },
     end: () => worker.terminate(),
   };
 }
 
 const nextPicture = () => new Promise(requestAnimationFrame);
 
-/** Everything the first flight did without, brought in behind it. */
-async function bringTheRest(game, { ask, end }) {
+/**
+ * Everything the first flight did without, brought in behind it. All at once is soonest. With a `room` to keep
+ * within it comes one thing after another, the land first, so that their working copies are never there together.
+ */
+async function bringTheRest(game, module, first, room) {
+  let { ask, end, onPiece } = first;
   const jet = async () => {
     const f = await load(["jet", "jet-color", "jet-planes", "jet-far", "jet-light"]);
     const [color, detail] = await ask("skin", f["jet-color"], f["jet-planes"]);
@@ -91,14 +103,17 @@ async function bringTheRest(game, { ask, end }) {
     console.log(`[guns] page: the cockpit is ready after ${since()}`);
   };
   const none = () => new Uint8Array(0);
+  // They go to the graphics card as they come, so that the whole of it is never here at once.
+  onPiece((which, bytes) => game.landPart(which, bytes));
   const scenery = load(["scenery"]);
+  const settled = async () => { while (game.arriving()) await nextPicture(); };
   // First a draft: all of it blurred, but true near the start, so that one can fly low within seconds.
   const draft = async () => {
     const f = await load([`draft-${map}`]);
-    const parts = await ask("land", map, f[`draft-${map}`], none(), none());
-    await nextPicture();
-    game.land(parts, true, (await scenery).scenery, none(), none());
+    game.land(true, (await scenery).scenery, none(), none());
+    await ask("land", map, f[`draft-${map}`], none(), none());
     console.log(`[guns] page: a draft of the land is ready after ${since()}`);
+    await settled();
   };
   const land = async () => {
     const built = [`roads-${map}`, `towns-${map}`];
@@ -106,15 +121,34 @@ async function bringTheRest(game, { ask, end }) {
     const f = await load([`world-${map}`, ...has ? built : []]);
     console.log(`[guns] page: the land is here after ${since()}`);
     const [roads, towns] = built.map(name => f[name] ?? none());
+    game.land(false, (await scenery).scenery, roads, towns);
     // Handing them to the other thread takes them from this one.
-    const parts = await ask("land", map, f[`world-${map}`], roads.slice(), towns.slice());
-    await nextPicture();
-    game.land(parts, false, (await scenery).scenery, roads, towns);
+    const [laid] = await ask("land", map, f[`world-${map}`], roads.slice(), towns.slice());
+    game.landLaid(laid);
     console.log(`[guns] page: the land is prepared after ${since()}`);
   };
-  await draft();
-  await Promise.all([land(), jet(), cockpit()]);
+  if (!room) {
+    await draft();
+    await Promise.all([jet(), cockpit(), land()]);
+    return end();
+  }
+  if (room.deaths) console.log(`[guns] page: the last visit ran out of memory, so this one does without ${room.deaths > 1 ? "the land" : "the detail"}`);
+  room.begin();
+  if (room.deaths < 2) {
+    // No draft: for a moment there would be two lands.
+    await land();
+    // The worker's memory never shrinks, and the land took hundreds of megabytes of it.
+    end();
+    await settled();
+    if (room.deaths < 1) {
+      ({ ask, end } = helper(module));
+      await jet();
+      await cockpit();
+    }
+  }
   end();
+  // What dies of it does so within a few seconds.
+  setTimeout(() => room.end(), 10_000);
 }
 
 async function main() {
@@ -133,7 +167,9 @@ async function main() {
   let here_now = 0;
   const f = await load(first, bytes => { bar.style.width = `${100 * (here_now += bytes) / all}%`; });
   const module = await WebAssembly.compile(f.code);
-  const large = !/Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
+  // An iPad says that it is a Mac. No Mac has a screen to touch.
+  const large = !/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const room = large ? null : new Room();
   const help = helper(module);
   // They grow while the graphics card is made ready. The sky does without them if they do not come.
   const clouds = help.ask("clouds", large, map).catch(error => console.error("[guns] page: no clouds:", error));
@@ -147,14 +183,19 @@ async function main() {
   console.log(`[guns] page: the clouds are ready after ${since()}`);
   game.rehearse();
 
-  const controls = new Controls(window);
+  if (room?.deaths) game.outside();
+  const controls = new Controls(window, canvas, document.getElementById("slower"), document.getElementById("faster"));
   const sound = new Sound(name => load([name]).then(f => f[name]));
   canvas.focus();
   const rest = () => { controls.release(); game.pause(); sound.rest(game.heard()); };
+  const lamp = new Lamp();
+  let flying = false, away = false;
   // The demo is flown by nobody, so nobody has to be watching.
   if (!here.has("demo")) {
     addEventListener("blur", rest);
-    document.addEventListener("visibilitychange", () => { if (document.hidden) rest(); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) { away = true; rest(); } });
+    const guard = backPauses(rest);
+    canvas.addEventListener("touchend", () => { if (flying) guard(); });
   }
 
   const full = document.getElementById("full");
@@ -171,11 +212,18 @@ async function main() {
     still = setTimeout(() => full.classList.remove("wanted"), 2500);
   });
 
-  let shown = false;
+  // For the tests, and for anybody curious.
+  window.game = game;
+  let shown = false, laid = "", pictures = 0, used = null;
   const picture = now => {
     const { width, height } = fit();
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
     const c = controls.read();
+    // The browser may say what the notch needs a moment after the phone has turned.
+    if (`${controls.touched} ${width} ${height}` !== laid || pictures++ % 30 === 0) {
+      laid = `${controls.touched} ${width} ${height}`;
+      game.glass(controls.touched ? canvas.clientHeight : 0, ...edges());
+    }
     if (c.pressed) sound.wake();
     let state;
     try {
@@ -184,8 +232,27 @@ async function main() {
       console.error(error);
       return stop("Something went wrong while drawing. Reload the page to try again.");
     }
-    if (state & LOST) return stop("The graphics card went away. Reload the page to fly again.");
+    if (state & LOST) {
+      // A phone may take it while it is showing something else. Nobody should come back to an apology.
+      if (away && controls.touched) return location.reload();
+      return stop('The graphics card went away. <a href="">Fly again</a>');
+    }
     if (state & CLASSIC) return location.assign("/classic.html");
+    flying = !!(state & FLYING);
+    if (flying) away = false;
+    if (controls.touched) lamp.keep(flying);
+    const use = BUTTONS[state >> 5 & 7];
+    if (use !== used) {
+      used = use;
+      speed.hidden = !use;
+      if (use) {
+        const [title, faster, slower] = use;
+        speed.querySelector("span").textContent = title;
+        document.getElementById("faster").ariaLabel = faster;
+        document.getElementById("slower").ariaLabel = slower;
+        document.getElementById("slower").hidden = !slower;
+      }
+    }
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     sound.tell(game.heard(), !!(state & QUIET));
     if (state & GROUND) sound.bring("sound-ground");
@@ -203,7 +270,7 @@ async function main() {
       shown = true;
       words.classList.add("gone");
       console.log(`[guns] page: flying after ${since()}, ${all} bytes`);
-      bringTheRest(game, help).then(
+      bringTheRest(game, module, help, room).then(
         () => console.log(`[guns] page: everything is here after ${since()}`),
         error => console.error("[guns] page: flying on without the rest:", error));
     }

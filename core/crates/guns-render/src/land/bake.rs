@@ -46,51 +46,72 @@ impl Sizes {
 impl Baked {
     pub fn new(pack: &Pack<'_>, ground: &Ground) -> Result<Baked, PackError> {
         let step = pack.map().height_step as f32;
-        let near_heights = {
-            let mut v = vec![(NEAR_NODES, ground.near.clone())];
-            for level in 1..5 {
-                let side = NEAR_NODES >> level;
-                v.push((side, pack.heights(Layer::NearHeight, level as u8, side)?));
-            }
-            v
-        };
-        let far_heights = coarser(ground.far.clone(), guns_world::FAR_NODES, 5);
-        let shares = pack.plain(Layer::FarCover, 0, FAR)?;
-        let water = pack.plain(Layer::FarWater, 0, FAR)?;
-        let sizes = Sizes::of(pack.map(), pack.is_draft());
+        let mut near_heights = vec![(NEAR_NODES, ground.near.clone())];
+        near_heights.extend(coarser_near_heights(pack)?);
+        let far_heights = far_heights(ground);
         let (near, cover, kinds) = if pack.is_draft() {
-            draft(pack, &near_heights[1].1, step, sizes, &shares, &water)?
+            let shares = pack.plain(Layer::FarCover, 0, FAR)?;
+            let water = pack.plain(Layer::FarWater, 0, FAR)?;
+            draft(pack, &near_heights[1].1, step, Sizes::of(pack.map(), true), &shares, &water)?
         } else {
-            let tint = pack.plain(Layer::Tint, 0, NEAR_NODES)?;
-            let near = shrink(
-                grid(NEAR_NODES, |i, j| {
-                    let [e, n] = climb(&ground.near, NEAR_NODES, guns_world::NEAR_SPACING as f32 / step, i, j);
-                    let t = tint[j * NEAR_NODES + i];
-                    [coded(e, dither(i, j, 0)), coded(n, dither(i, j, 1)), (t & 15) * 17, (t >> 4) * 17]
-                }),
-                NEAR_NODES,
-                average_with_slopes,
-            );
-            let classes = pack.plain(Layer::Cover, 0, 2 * NEAR_NODES)?;
-            let cover = shrink(cover_shares(&classes), NEAR_NODES, average);
-            let kinds = shrink(kind_shares(&classes, sizes.kinds), sizes.kinds, average);
-            (near, cover, kinds)
+            let (cover, kinds) = cover_land(pack)?;
+            (near_land(pack, ground)?, cover, kinds)
         };
-        let far = shrink(
-            grid(FAR, |i, j| {
-                let [e, n] = climb(&ground.far, guns_world::FAR_NODES, guns_world::FAR_SPACING as f32 / step, i / 2, j / 2);
-                let s = shares[j * FAR + i];
-                [coded(e, dither(i, j, 0)), coded(n, dither(i, j, 1)), (s & 15) * 17, (s >> 4) * 17]
-            }),
-            FAR,
-            average_with_slopes,
-        );
-        let far_water = grid(FAR / 2, |i, j| {
-            [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|(a, b)| water[(2 * j + b) * FAR + 2 * i + a] as f32).sum::<f32>() / 1020.0
-        });
+        let (far, far_water) = far_land(pack, ground)?;
         let outlook = outlook(&near_heights[2].1, step);
         Ok(Baked { near_heights, far_heights, near, cover, kinds, far, far_water, outlook })
     }
+}
+
+/// All the sizes of the near grid but the first, which the ground has.
+pub fn coarser_near_heights(pack: &Pack<'_>) -> Result<Copies<u16>, PackError> {
+    (1..5)
+        .map(|level| {
+            let side = NEAR_NODES >> level;
+            Ok((side, pack.heights(Layer::NearHeight, level as u8, side)?))
+        })
+        .collect()
+}
+
+pub fn far_heights(ground: &Ground) -> Copies<u16> {
+    coarser(ground.far.clone(), guns_world::FAR_NODES, 5)
+}
+
+/// Of a whole pack, not of a draft.
+pub fn near_land(pack: &Pack<'_>, ground: &Ground) -> Result<Copies<[u8; 4]>, PackError> {
+    let tint = pack.plain(Layer::Tint, 0, NEAR_NODES)?;
+    let step = pack.map().height_step as f32;
+    let whole = grid(NEAR_NODES, |i, j| {
+        let [e, n] = climb(&ground.near, NEAR_NODES, guns_world::NEAR_SPACING as f32 / step, i, j);
+        let t = tint[j * NEAR_NODES + i];
+        [coded(e, dither(i, j, 0)), coded(n, dither(i, j, 1)), (t & 15) * 17, (t >> 4) * 17]
+    });
+    Ok(shrink(whole, NEAR_NODES, average_with_slopes))
+}
+
+/// What grows and lies there, and of which kind. Of a whole pack, not of a draft.
+#[allow(clippy::type_complexity)]
+pub fn cover_land(pack: &Pack<'_>) -> Result<(Copies<[u8; 4]>, Copies<[u8; 4]>), PackError> {
+    let classes = pack.plain(Layer::Cover, 0, 2 * NEAR_NODES)?;
+    let side = Sizes::of(pack.map(), false).kinds;
+    let kinds = shrink(kind_shares(&classes, side), side, average);
+    Ok((shrink(cover_shares(classes), NEAR_NODES, average), kinds))
+}
+
+/// The horizon ring, and the water in it.
+pub fn far_land(pack: &Pack<'_>, ground: &Ground) -> Result<(Copies<[u8; 4]>, Vec<f32>), PackError> {
+    let shares = pack.plain(Layer::FarCover, 0, FAR)?;
+    let step = pack.map().height_step as f32;
+    let whole = grid(FAR, |i, j| {
+        let [e, n] = climb(&ground.far, guns_world::FAR_NODES, guns_world::FAR_SPACING as f32 / step, i / 2, j / 2);
+        let s = shares[j * FAR + i];
+        [coded(e, dither(i, j, 0)), coded(n, dither(i, j, 1)), (s & 15) * 17, (s >> 4) * 17]
+    });
+    let water = pack.plain(Layer::FarWater, 0, FAR)?;
+    let far_water = grid(FAR / 2, |i, j| {
+        [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|(a, b)| water[(2 * j + b) * FAR + 2 * i + a] as f32).sum::<f32>() / 1020.0
+    });
+    Ok((shrink(whole, FAR, average_with_slopes), far_water))
 }
 
 type Maps = (Copies<[u8; 4]>, Copies<[u8; 4]>, Copies<[u8; 4]>);
@@ -245,7 +266,7 @@ pub fn shrink<T: Copy + Default + Send + Sync>(first: Vec<T>, side: usize, mix: 
 
 /// Four 15 m squares into one 30 m texel, then a light blur, so that the line where a share passes
 /// one half is a smooth curve and not a staircase.
-fn cover_shares(classes: &[u8]) -> Vec<[u8; 4]> {
+fn cover_shares(classes: Vec<u8>) -> Vec<[u8; 4]> {
     let n = NEAR_NODES;
     let raw = grid(n, |i, j| {
         let mut c = [0u8; 4];
@@ -260,6 +281,8 @@ fn cover_shares(classes: &[u8]) -> Vec<[u8; 4]> {
         }
         c
     });
+    // As large as what is made from it.
+    drop(classes);
     grid(n, |i, j| {
         let mut sum = [0u32; 4];
         for (dj, wj) in [(-1isize, 1), (0, 2), (1, 1)] {
@@ -295,7 +318,7 @@ fn kind_shares(classes: &[u8], side: usize) -> Vec<[u8; 4]> {
 }
 
 /// How much sky a place sees, from twelve bearings, and how low the land near it goes.
-fn outlook(h: &[u16], step: f32) -> Vec<[f32; 2]> {
+pub fn outlook(h: &[u16], step: f32) -> Vec<[f32; 2]> {
     let n = OUTLOOK;
     let at = |i: usize, j: usize| h[j * n + i] as f32 * step;
     let near = |v: usize, d: isize| v.saturating_add_signed(d).min(n - 1);

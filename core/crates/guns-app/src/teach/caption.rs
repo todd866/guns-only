@@ -4,6 +4,7 @@
 
 use super::{Caption, Line, Move};
 use crate::comfort::{Comfort, Kind, Reach};
+use crate::glass::Glass;
 use guns_core::{Device, button, key};
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
@@ -14,15 +15,6 @@ const EDGE: Ink = [0.0, 0.02, 0.03, 0.55];
 /// The control to move. Bright and thick as well as this colour.
 const LIVE: Ink = [1.0, 0.62, 0.10, 1.0];
 
-/// Capitals of this height read from across a room, and on a phone at arm's length.
-/// `wide` is the picture's width, of 1080 high: a phone held upright has more height than it needs.
-pub fn scale(comfort: &Comfort, device: Device, wide: f32) -> f32 {
-    let phone = if device == Device::Touch && wide > 1_100.0 { 1.45 } else { 1.0 };
-    (phone * if comfort.large { 1.3 } else { 1.0f32 }).min(1.7)
-}
-
-const NARROW: f32 = 1_100.0;
-
 /// How everything about a control is drawn: what is held, how it has been arranged, and how big.
 pub struct Hold<'a> {
     pub device: Device,
@@ -30,39 +22,86 @@ pub struct Hold<'a> {
     pub scale: f32,
     /// Seconds, for whatever moves.
     pub time: f64,
+    /// Where the words may begin, when they hang from the top, and where the lot must end.
+    top: f32,
+    foot: f32,
 }
 
-/// Both together, standing on the bottom of the picture between the numbers.
-/// `outside`, the jet itself is there, and the words hang from the top instead, and the control stays under it.
+/// Capitals of the words, at an ordinary size.
+const WORDS: f32 = 27.0;
+/// The same on a phone, in points.
+const WORDS_ON_GLASS: f32 = 12.5;
+
+/// A picture narrower than this, of 1080 high, is a phone or a window held upright.
+const NARROW: f32 = 1_100.0;
+
+impl<'a> Hold<'a> {
+    /// `wide` is the picture's width, of 1080 high. `under` leaves room for a line above the words.
+    pub fn new(device: Device, comfort: &'a Comfort, glass: Option<Glass>, wide: f32, time: f64, under: bool) -> Hold<'a> {
+        let large = if comfort.large { 1.25 } else { 1.0 };
+        match glass {
+            Some(g) => {
+                let u = g.unit();
+                let [_, top, _, bottom] = g.clear(wide);
+                let top = top + if under { 76.0 } else { 50.0 } * u;
+                Hold { device, comfort, scale: WORDS_ON_GLASS * u / WORDS * large, time, top, foot: bottom }
+            }
+            // Between the numbers in the corners, or above them where there is no between.
+            None => Hold {
+                device,
+                comfort,
+                scale: large,
+                time,
+                top: 196.0,
+                foot: if wide > NARROW { HEIGHT - 52.0 } else { HEIGHT - 230.0 },
+            },
+        }
+    }
+
+    fn tall(&self) -> f32 {
+        104.0 * self.scale.min(1.4)
+    }
+
+    /// Where the lower edge of the words goes, and the middle of the control.
+    fn places(&self, caption: &Caption, wide: f32, outside: bool) -> (f32, f32) {
+        let control = self.foot - self.tall() * 0.5;
+        let words = match &caption.line {
+            Some(line) if outside => self.top + speech_size(wide, line, self.scale).1,
+            _ if caption.control.is_some() => self.foot - self.tall() - 18.0 * self.scale,
+            _ => self.foot,
+        };
+        (words, control)
+    }
+
+    /// Whether a finger here, -1..1 right and up, is on the words or on the control.
+    pub fn touched(&self, caption: &Caption, wide: f32, outside: bool, at: [f32; 2]) -> bool {
+        let (x, y) = ((at[0] + 1.0) * 0.5 * wide - wide * 0.5, (1.0 - at[1]) * 0.5 * HEIGHT);
+        let (foot, middle) = self.places(caption, wide, outside);
+        let on_words = caption.line.as_ref().is_some_and(|line| {
+            let ([across, _], tall, _) = speech_size(wide, line, self.scale);
+            x.abs() < across * 0.5 && (foot - tall..foot).contains(&y)
+        });
+        let tall = self.tall();
+        on_words || caption.control.is_some() && x.abs() < 1.8 * tall && (y - middle).abs() < 0.6 * tall
+    }
+}
+
+/// Both together. They stand on the bottom of the picture between the numbers. `outside`, where the jet itself
+/// is, the words hang from the top instead, and the control stays below it.
 pub fn draw(o: &mut Overlay, caption: &Caption, hold: &Hold, outside: bool) {
-    // Between the numbers in the corners, or above them where there is no between.
-    let foot = if o.width > NARROW { HEIGHT - 52.0 } else { HEIGHT - 230.0 };
-    let tall = 104.0 * hold.scale.min(1.4);
-    if outside {
-        if let Some(line) = &caption.line {
-            speech(o, line, 196.0 + speech_size(o, line, hold.scale).1, hold.scale);
-        }
-        if let Some(control) = caption.control {
-            draw_control(o, control, hold, [o.width * 0.5, foot - tall * 0.5], tall, caption);
-        }
-        return;
-    }
-    let above = match caption.control {
-        Some(control) => {
-            draw_control(o, control, hold, [o.width * 0.5, foot - tall * 0.5], tall, caption);
-            foot - tall - 18.0
-        }
-        None => foot,
-    };
+    let (foot, middle) = hold.places(caption, o.width, outside);
     if let Some(line) = &caption.line {
-        speech(o, line, above, hold.scale);
+        speech(o, line, foot, hold.scale);
+    }
+    if let Some(control) = caption.control {
+        draw_control(o, control, hold, [o.width * 0.5, middle], hold.tall(), caption);
     }
 }
 
-/// What a line needs: its rows, and how wide and tall the box is.
-fn speech_size(o: &Overlay, line: &Line, scale: f32) -> ([f32; 2], f32, Vec<String>) {
-    let (size, name, gap) = (27.0 * scale, 20.0 * scale, 20.0 * scale);
-    let wide = if o.width > NARROW { (o.width - 480.0).min(1_150.0) } else { o.width - 40.0 };
+/// What a line needs on a picture this wide: how wide and tall the box is, and its rows.
+fn speech_size(wide: f32, line: &Line, scale: f32) -> ([f32; 2], f32, Vec<String>) {
+    let (size, name, gap) = (WORDS * scale, 20.0 * scale, 20.0 * scale);
+    let wide = if wide > NARROW { (wide - 480.0).min(1_150.0 * scale.max(1.0)) } else { wide - 40.0 };
     let rows = wrap(&line.text, size, wide - 2.0 * gap);
     let across = rows.iter().map(|r| Overlay::text_width(r, size)).fold(0.0, f32::max).max(Overlay::text_width(line.who, name)) + 2.0 * gap;
     let head = if line.who.is_empty() { 0.0 } else { name + gap * 0.7 };
@@ -72,8 +111,8 @@ fn speech_size(o: &Overlay, line: &Line, scale: f32) -> ([f32; 2], f32, Vec<Stri
 
 /// A line of speech with its lower edge at `foot`.
 pub fn speech(o: &mut Overlay, line: &Line, foot: f32, scale: f32) {
-    let (size, name, gap) = (27.0 * scale, 20.0 * scale, 20.0 * scale);
-    let ([across, head], tall, rows) = speech_size(o, line, scale);
+    let (size, name, gap) = (WORDS * scale, 20.0 * scale, 20.0 * scale);
+    let ([across, head], tall, rows) = speech_size(o.width, line, scale);
     let (left, top) = (o.width * 0.5 - across * 0.5, foot - tall);
     // The narrator is on a plain strip; people have rounded balloons.
     o.panel([left, top], [across, tall], if line.who.is_empty() { 0.0 } else { 14.0 * scale }, BACK);
@@ -423,8 +462,8 @@ pub fn already_flies(input: &guns_core::DeviceInput) -> bool {
     match Device::from_u32(input.device) {
         Device::Pad => press(button::Y),
         Device::Remote => press(button::PLAY_PAUSE),
-        // On the words, at the top.
-        Device::Touch => press(button::A) && input.touch[0].abs() < 0.6 && input.touch[1] > 0.66,
+        // On those words themselves: see glass.rs.
+        Device::Touch => false,
         _ => input.keys_pressed & key::P != 0,
     }
 }
@@ -448,14 +487,22 @@ mod tests {
     #[test]
     fn captions_fit_between_the_numbers() {
         let line = Line { who: "HALO", text: "Something in her pulls you up before you hit. Don't make her use it.".into() };
-        for display in [(1920, 1080), (2560, 1664), (1280, 960), (740, 360), (390, 844)] {
+        let upright = Glass { tall: 844.0, edges: [0.0, 47.0, 0.0, 34.0] };
+        let lying = Glass { tall: 390.0, edges: [47.0, 0.0, 47.0, 21.0] };
+        for (display, glass) in [
+            ((1920, 1080), None),
+            ((2560, 1664), None),
+            ((1280, 960), None),
+            ((844, 390), Some(lying)),
+            ((390, 844), Some(upright)),
+        ] {
             for device in [Device::Pad, Device::Remote, Device::Keyboard, Device::Touch] {
                 for reach in [Reach::Both, Reach::Left, Reach::Right] {
                     for large in [false, true] {
                         let comfort = Comfort { large, reach, ..Default::default() };
                         for control in [Move::Fly([1.0, 0.0]), Move::Fly([0.0, -1.0]), Move::Power(1.0), Move::Look(1.0), Move::LetGo, Move::Wheels] {
                             let mut o = Overlay::new(display);
-                            let hold = Hold { device, comfort: &comfort, scale: scale(&comfort, device, o.width), time: 1.2 };
+                            let hold = Hold::new(device, &comfort, glass, o.width, 1.2, false);
                             draw(&mut o, &Caption { line: Some(line.clone()), control: Some(control), urge: 1.0, ..Default::default() }, &hold, false);
                             let [l, t, r, b] = o.bounds();
                             let k = display.1 as f32 / HEIGHT;

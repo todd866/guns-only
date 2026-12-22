@@ -3,7 +3,7 @@
 //! device, over the real land, through the whole app. What this cannot show is in spec/teaching.md.
 
 use guns_app::teach::{Item, Move, Skill};
-use guns_app::{App, Page};
+use guns_app::{App, Glass, Page};
 use guns_core::units::{to_deg, to_ft, to_kt};
 use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::{Ground, Pack};
@@ -35,6 +35,15 @@ enum Who {
     Quick,
 }
 
+/// A phone, for those who hold one.
+fn on(device: Device, mut app: App) -> App {
+    if device == Device::Touch {
+        app.set_shape((844, 390));
+        app.set_glass(Some(Glass { tall: 390.0, edges: [47.0, 0.0, 47.0, 21.0] }));
+    }
+    app
+}
+
 struct Player {
     app: App,
     who: Who,
@@ -53,6 +62,7 @@ struct Player {
 impl Player {
     fn new(who: Who, device: Device) -> Player {
         let app = App::new(Box::new(LAND.clone()), b"", false);
+        let app = on(device, app);
         Player {
             app,
             who,
@@ -204,7 +214,11 @@ impl Player {
                     let any = (1 << (dice % 20)) & !key::P;
                     (i.keys_pressed, i.keys) = (any, i.keys | any);
                 } else {
-                    let bit = (1 << (dice % 16)) & !(button::MENU | button::Y | button::PLAY_PAUSE);
+                    let mut bit = (1 << (dice % 16)) & !(button::MENU | button::Y | button::PLAY_PAUSE);
+                    if self.device == Device::Touch {
+                        // There is nothing to press but the menu.
+                        bit = 0;
+                    }
                     (i.pressed, i.buttons) = (bit, i.buttons | bit);
                 }
                 i
@@ -349,9 +363,12 @@ fn letting_go_is_always_safe() {
             if rested > 60 * 6 {
                 assert!(
                     to_deg(bank).abs() < 12.0 && to_deg(jet.vel.elevation()).abs() < 14.0,
-                    "{device:?} bank {:.0} climb {:.0}",
+                    "{device:?} bank {:.0} climb {:.0} {:?} {:.0} ft, {:.0} above, round {round}",
                     to_deg(bank),
-                    to_deg(jet.vel.elevation())
+                    to_deg(jet.vel.elevation()),
+                    p.app.lesson(),
+                    to_ft(jet.pos.y),
+                    to_ft(jet.agl)
                 );
             }
             assert!(
@@ -428,7 +445,7 @@ fn land(p: &mut Player) -> bool {
 
 fn been(who: Who, device: Device) -> Player {
     let mut p = Player::new(who, device);
-    p.app = App::new(Box::new(LAND.clone()), b"begun yes\nview chase", false);
+    p.app = on(device, App::new(Box::new(LAND.clone()), b"begun yes\nview chase", false));
     p
 }
 
@@ -449,7 +466,7 @@ fn whoever_does_nothing_is_landed_and_learns_the_same_again() {
         for device in DEVICES {
             for lesson in 0..5 {
                 let mut p = been(who, device);
-                p.app = App::new(Box::new(LAND.clone()), format!("begun yes\nlandings {lesson}").as_bytes(), false);
+                p.app = on(device, App::new(Box::new(LAND.clone()), format!("begun yes\nlandings {lesson}").as_bytes(), false));
                 p.time = 20.0;
                 let more = land(&mut p);
                 assert!(who != Who::Frozen || !more, "nothing was done");
@@ -464,7 +481,7 @@ fn whoever_flies_already_says_so_in_one_press() {
         (Device::Keyboard, 0, key::P, [0.0; 2]),
         (Device::Pad, button::Y, 0, [0.0; 2]),
         (Device::Remote, button::PLAY_PAUSE, 0, [0.0; 2]),
-        (Device::Touch, button::A, 0, [0.1, 0.75]),
+        (Device::Touch, button::A, 0, [0.1, 0.69]),
     ] {
         let mut p = Player::new(Who::Frozen, device);
         let still = DeviceInput { device: device as u32, ..Default::default() };

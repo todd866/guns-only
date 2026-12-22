@@ -1,8 +1,9 @@
-//! Navigation lights: steady red, green and white, and a white flash at the tail.
+//! What makes a jet easy to find: steady red, green and white navigation lights, a white flash that carries
+//! for miles, a lamp on the nose leg to land and taxi by, and the sun caught by a wing or the canopy.
 
 use crate::affine::Affine;
 use crate::jets::hangar::Aircraft;
-use guns_core::{JetFrame, V3, math, v3};
+use guns_core::{JetFrame, Side, V3, math, v3};
 
 /// Keep in step with `Lamp` in shaders/lamp.wgsl.
 #[repr(C)]
@@ -25,12 +26,28 @@ const LAMPS: [Lamp; 3] = [
     Lamp { locator: "loc_light_white", color: [1.6, 1.6, 1.5], toward: V3::ZERO },
 ];
 
-/// `world` is relative to the eye.
-pub fn lamps(jet: &JetFrame, craft: &Aircraft, world: &Affine, time: f64) -> [LampUniforms; 3] {
+pub const LAMPS_EACH: usize = LAMPS.len() + 3;
+
+/// Flat enough places to throw the sun like a mirror: the way each faces, body axes, and how much it throws.
+const MIRRORS: [(V3, f64); 7] = [
+    (v3(0.05, 0.998, 0.03), 1.0),
+    (v3(-0.05, 0.998, 0.03), 1.0),
+    (v3(0.0, -0.999, 0.02), 0.5),
+    // The canopy's two sides and its bow.
+    (v3(0.62, 0.78, 0.05), 0.9),
+    (v3(-0.62, 0.78, 0.05), 0.9),
+    // The tails, which lean out.
+    (v3(0.88, -0.47, 0.03), 0.6),
+    (v3(-0.88, -0.47, 0.03), 0.6),
+];
+
+/// `world` is relative to the eye, and `sun` points at the sun.
+pub fn lamps(jet: &JetFrame, craft: &Aircraft, world: &Affine, sun: V3, time: f64) -> [LampUniforms; LAMPS_EACH] {
     // Two quick flashes every second and a third, each jet in its own time.
     let beat = (time + jet.id.0 as f64 * 0.41).rem_euclid(1.33);
-    let flash = if beat < 0.06 || (0.18..0.24).contains(&beat) { 7.0 } else { 0.5 };
-    LAMPS.map(|lamp| {
+    let flashing = beat < 0.06 || (0.18..0.24).contains(&beat);
+    let flash = if flashing { 7.0 } else { 0.5 };
+    let [red, green, white] = LAMPS.map(|lamp| {
         let at = craft.levels[0].model.locator(lamp.locator);
         let p = world.point(at.unwrap_or(V3::ZERO));
         let on = if at.is_none() || !jet.alive {
@@ -40,9 +57,44 @@ pub fn lamps(jet: &JetFrame, craft: &Aircraft, world: &Affine, time: f64) -> [La
         } else {
             facing(world.direction(lamp.toward), -p.unit())
         };
-        let [r, g, b] = lamp.color.map(|c| (c * on) as f32);
-        LampUniforms { at: [p.x as f32, p.y as f32, p.z as f32, 0.0], color: [r, g, b, 0.0] }
-    })
+        lit(p, lamp.color.map(|c| c * on), 0.0)
+    });
+    // On top of the back, where the real one is. Close by it is a small lamp and a flash; what carries is its
+    // strength, so with distance it is let grow to what the eye makes of it.
+    let back = world.point(v3(0.0, 1.0, -2.5));
+    let strobe = if flashing && jet.alive && jet.side != Side::Player { STROBE } else { 0.0 };
+    let nose = world.point(v3(0.0, -1.1, 5.4));
+    let ahead = math::smoothstep(world.direction(V3::FORWARD).dot(-nose.unit_or(V3::UP)), 0.80, 0.995);
+    let landing = if jet.surfaces.gear > 0.98 && jet.running > 0.9 && jet.alive { LANDING * ahead } else { 0.0 };
+    let glint = lit(world.point(V3::ZERO), [1.0, 0.93, 0.80].map(|c| c * glint(world, sun)), carries(world.point(V3::ZERO)));
+    [red, green, white, lit(back, [strobe; 3], carries(back)), lit(nose, [landing, landing, 0.92 * landing], carries(nose)), glint]
+}
+
+/// Light of the flash and of the landing lamp, scene units.
+const STROBE: f64 = 34.0;
+const LANDING: f64 = 26.0;
+const GLINT: f64 = 90.0;
+
+fn lit(p: V3, color: [f64; 3], radius: f64) -> LampUniforms {
+    let [r, g, b] = color.map(|c| c as f32);
+    LampUniforms { at: [p.x as f32, p.y as f32, p.z as f32, radius as f32], color: [r, g, b, 0.0] }
+}
+
+/// Radius a strong light seems to have from here, metres.
+fn carries(p: V3) -> f64 {
+    (p.length() * 0.000_3).clamp(0.03, 0.9)
+}
+
+/// How brightly some part of the jet throws the sun at the eye. The sun is half a degree wide and no wing is
+/// quite flat, so it is a flash of a few degrees as the jet turns through it.
+fn glint(world: &Affine, sun: V3) -> f64 {
+    let to_eye = -world.point(V3::ZERO).unit_or(V3::UP);
+    let half = (sun + to_eye).unit_or(V3::UP);
+    let thrown = MIRRORS.iter().map(|(way, share)| {
+        let n = world.direction(*way);
+        if n.dot(sun) <= 0.0 || n.dot(to_eye) <= 0.0 { 0.0 } else { share * math::exp(-(1.0 - n.dot(half)) / 0.0011) }
+    });
+    GLINT * thrown.fold(0.0, f64::max)
 }
 
 /// A coloured lamp shines ahead and out to its own side. From elsewhere only its glass glows.
@@ -53,6 +105,22 @@ fn facing(toward: V3, eye: V3) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A jet with the sun ahead of it, looked at from behind and below, flashes as it rolls through one angle.
+    #[test]
+    fn a_turn_catches_the_sun_for_a_moment() {
+        let sun = V3::from_heading(0.0, 0.3);
+        let eye = V3::from_heading(0.0, -0.1) * -900.0;
+        let seen: Vec<f64> = (0..360)
+            .map(|i| {
+                let att = guns_core::Quat::from_heading_pitch_bank(0.0, 0.1, f64::from(i - 180) * 0.01745);
+                glint(&Affine::new(att, -eye), sun)
+            })
+            .collect();
+        let bright = seen.iter().filter(|g| **g > 0.3 * GLINT).count();
+        let most = seen.iter().fold(0.0, |a: f64, b| a.max(*b));
+        assert!(most > 0.2 * GLINT && (1..40).contains(&bright), "{most} {bright}");
+    }
 
     #[test]
     fn a_wingtip_light_is_bright_ahead_and_to_its_side_only() {

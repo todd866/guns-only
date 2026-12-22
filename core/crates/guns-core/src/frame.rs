@@ -96,6 +96,8 @@ pub struct JetFrame {
     pub throttle: f64,
     /// What the engine is giving, same scale, after its lag.
     pub power: f64,
+    /// Whether the engines are running at all: 0 cold, 1 yes, and between them while they start.
+    pub running: f32,
     /// Afterburner flame, 0..1.
     pub burner: f32,
     /// Cloud torn out of the air over the wing by a hard pull, 0..1.
@@ -137,6 +139,7 @@ impl Default for JetFrame {
             agl: 0.0,
             throttle: 0.0,
             power: 0.0,
+            running: 1.0,
             burner: 0.0,
             vapour: 0.0,
             vortex: 0.0,
@@ -335,6 +338,57 @@ pub struct ApproachFrame {
     pub grade: Option<u32>,
 }
 
+/// On a taxiway, following its line.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TaxiFrame {
+    pub on: bool,
+    /// Metres to the end of the line, and right of it.
+    pub left: f64,
+    pub off_line: f64,
+    /// Metres to whoever is ahead, middle to middle.
+    pub gap: Option<f64>,
+    /// Everybody has been told to stand still.
+    pub held: bool,
+    /// How far the nose is down on its leg, radians, and the furthest it has been.
+    pub nose_down: f64,
+    pub hardest: f64,
+    pub on_grass: bool,
+    /// Times somebody has had to come with a tractor.
+    pub pulled_out: u32,
+    /// Places on the line ahead, on the ground, some metres apart. At its end they are all the same.
+    pub line: [V3; 9],
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StartStep {
+    /// Nothing to do with starting: the engines have been running all along.
+    #[default]
+    None,
+    Cold,
+    /// The pilot has made the sign, and waits for it to come back.
+    Signed,
+    /// It has. Now he may press.
+    Clear,
+    Turning,
+    /// It died, and every screen with it.
+    Dark,
+    /// Switched off, for a count of ten.
+    Counting,
+    Running,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StartFrame {
+    pub step: StartStep,
+    /// 0 cold .. 1 idling.
+    pub turning: f32,
+    /// Share of the warning lights still lit.
+    pub warnings: f32,
+    pub count: u32,
+    /// Times it was pressed before it was safe.
+    pub refused: u32,
+}
+
 /// How it goes with the aircraft the player is to fly beside.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WingPhase {
@@ -444,6 +498,8 @@ pub struct Frame {
     pub sortie: SortieFrame,
     pub approach: ApproachFrame,
     pub wing: WingFrame,
+    pub taxi: TaxiFrame,
+    pub start: StartFrame,
     /// Events since the previous tick.
     pub events: Vec<Event>,
 }

@@ -10,6 +10,7 @@ use crate::help::{Lean, Ring};
 use crate::hud::Learn;
 use crate::land::Land;
 use crate::runway::Runway;
+use crate::thumb::Thumb;
 use crate::settings::Settings;
 use guns_core::math::{approach, ramp, wrap_pi};
 use guns_core::units::{KT, deg};
@@ -49,8 +50,6 @@ pub struct School {
     ring: Option<V3>,
     present: bool,
     can_look: bool,
-    /// Seen from behind the jet, which moves the words.
-    pub outside: bool,
     time: f64,
     in_flight: f64,
     doing: Doing,
@@ -73,7 +72,6 @@ impl School {
             ring: None,
             present: false,
             can_look: true,
-            outside: false,
             time: 0.0,
             in_flight: 0.0,
             doing: Doing::default(),
@@ -141,8 +139,9 @@ impl School {
     }
 
     /// Somebody who flies says so in the first moments, with one press. See caption.rs for which.
-    pub fn declares(&mut self, input: &DeviceInput) -> bool {
-        self.first() && self.in_flight < WAY_OUT && caption::already_flies(input)
+    /// `tapped` is a finger on the offer itself.
+    pub fn declares(&self, input: &DeviceInput, tapped: bool) -> bool {
+        self.first() && self.in_flight < WAY_OUT && (tapped || caption::already_flies(input))
     }
     /// The first flight has ended and its last words have been read.
     pub fn finished(&self) -> bool {
@@ -157,43 +156,58 @@ impl School {
         known.flights = flights;
     }
 
-    /// A tap on what is being said asks for it again. True when that is what this tap was.
-    pub fn takes_tap(&self, input: &DeviceInput) -> bool {
-        let tap = Device::from_u32(input.device) == Device::Touch && input.pressed & button::A != 0;
-        tap && (self.teacher.asking_something() || self.landing.as_ref().is_some_and(Landing::wants_wheels)) && {
-            // The words, or the drawing under them. See caption.rs for where they are.
-            let [x, y] = [input.touch[0].abs(), input.touch[1]];
-            let words = x < 0.6 && if self.outside { (0.1..0.66).contains(&y) } else { y < -0.35 };
-            words || x < 0.35 && y < -0.65
+    /// Whether a tap on the words, or on what is drawn with them, means anything.
+    pub fn listens(&self) -> bool {
+        self.tuesday.is_some() || self.landing.is_some()
+    }
+    /// Faster and slower are wanted, or have been learned.
+    pub fn wants_speed(&self) -> bool {
+        match &self.landing {
+            Some(l) => l.speeds(),
+            None => self.teacher.shows(Item::Speed),
         }
+    }
+    /// Somebody is teaching, and says all there is to say.
+    pub fn speaking(&self) -> bool {
+        self.listens()
     }
 
     /// Whether helped hands suit the jet as it is. On the ground and with the wheels down it is flown by hand.
-    pub fn suits(&self, settings: &Settings, jet: &JetFrame) -> bool {
-        self.tuesday.is_some() || self.landing.is_some() || settings.help && !jet.on_ground && jet.surfaces.gear == 0.0
+    pub fn suits(&self, settings: &Settings, device: Device, jet: &JetFrame) -> bool {
+        // A thumb on glass has a way of its own, which is as easy: see hands.rs.
+        self.listens() || settings.help && device != Device::Touch && !jet.on_ground && jet.surfaces.gear == 0.0
     }
 
     /// Turn the controls into what the jet is asked for, with whatever help is due.
-    pub fn fly(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
+    /// `tapped` is a finger on what is being said.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fly(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, tapped: bool) -> (Intent, Vec<Order>) {
         let jet = &frame.player;
         let device = Device::from_u32(raw.device);
         self.present |= device != Device::None;
         self.can_look = device != Device::Remote;
         if self.landing.is_some() {
-            return self.fly_landing(hands, raw, input, frame, dt);
+            return self.fly_landing(hands, raw, input, frame, dt, tapped);
         }
-        let eased = hands.easy(input, jet, dt, self.speed);
-        let mut orders = eased.orders;
+        let (flown, mut orders) = if device == Device::Touch {
+            hands.fly(raw, frame, dt)
+        } else {
+            let eased = hands.easy(input, jet, dt, self.speed);
+            (eased.intent, eased.orders)
+        };
+        if tapped {
+            orders.retain(|o| *o != Order::Pause);
+        }
         if self.first() {
             // Nothing that has not been introduced can go wrong.
             orders.retain(|o| matches!(o, Order::Pause | Order::ChangeView));
         }
-        if (caption::asks_again(raw) || self.takes_tap(raw)) && self.teacher.asking_something() {
+        if (caption::asks_again(raw) || tapped) && self.teacher.asking_something() {
             orders.retain(|o| *o != Order::Card);
             self.teacher.again(&self.seen(frame));
         }
         let gentle = self.teacher.gentle();
-        let intent = match eased.intent {
+        let intent = match flown {
             Intent::Lean(l) => {
                 (self.lean, self.pull, self.power) = (l.right, l.pull, l.power);
                 self.free = l.right == 0.0 && l.pull == 0.0;
@@ -215,10 +229,18 @@ impl School {
                 let (heading, climb) = if touching { (r.heading, r.climb) } else { self.teacher.settle(jet, r.heading, r.climb) };
                 Intent::Ring(self.soft(Ring { heading, climb, ..r }, jet))
             }
+            Intent::Thumb(t) => {
+                (self.lean, self.pull) = (t.x, -t.y);
+                self.power = f64::from(raw.triggers[1] - raw.triggers[0]);
+                self.free = !t.touching;
+                self.ring = None;
+                self.speed = t.speed;
+                self.thumb(t, jet, gentle)
+            }
             other => other,
         };
         self.look = hands.look.right;
-        if self.power != 0.0 {
+        if self.power != 0.0 && device != Device::Touch {
             // Whatever speed there is when the lever is let go is the speed that stays.
             self.speed = jet.cas.clamp(SLOWEST, FASTEST);
         }
@@ -242,11 +264,15 @@ impl School {
         (intent, orders)
     }
 
-    fn fly_landing(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
-        let taps = self.takes_tap(raw);
+    #[allow(clippy::too_many_arguments)]
+    fn fly_landing(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, taps: bool) -> (Intent, Vec<Order>) {
         let remote = Device::from_u32(raw.device) == Device::Remote;
         // Here a thumb on the remote is a stick, not a ring: up is still up.
-        let (doing, mut orders) = if remote {
+        let (doing, mut orders) = if Device::from_u32(raw.device) == Device::Touch {
+            let (intent, orders) = hands.fly(raw, frame, dt);
+            let Intent::Thumb(t) = intent else { return (intent, orders) };
+            (Doing { lean: t.x, pull: -t.y, power: f64::from(raw.triggers[1] - raw.triggers[0]) }, orders)
+        } else if remote {
             let (intent, orders) = hands.fly(input, frame, dt);
             let Intent::Thumb(t) = intent else { return (intent, orders) };
             let clicks = |b: u32| input.pressed & b != 0;
@@ -264,12 +290,37 @@ impl School {
         self.doing = doing;
         let (intent, wheels) = landing.fly(doing, frame, dt);
         let asked = landing.wants_wheels() && (taps || remote && raw.pressed & button::CLICK != 0);
+        if taps {
+            orders.retain(|o| *o != Order::Pause);
+        }
         orders.extend(wheels.or(asked.then_some(Order::Gear)));
         orders.retain(|o| landing.allows(*o));
         if frame.approach.grade.is_some() && raw.pressed & (button::A | button::CLICK) != 0 && !orders.contains(&Order::Again) {
             orders.push(Order::Again);
         }
         (intent, orders)
+    }
+
+    /// A thumb on glass leans and climbs, and lifting it levels off. A beginner's leans less, and is not taken as
+    /// steeply up or down.
+    fn thumb(&self, mut t: Thumb, jet: &JetFrame, gentle: f64) -> Intent {
+        let climb = jet.vel.elevation();
+        if !t.touching {
+            let (way, up) = (jet.vel.heading(), 9.0);
+            let (heading, climb) = self.teacher.settle(jet, way, up);
+            if (heading, climb) != (way, up) {
+                let climb = if climb == up { 0.0 } else { climb };
+                return Intent::Ring(self.soft(Ring { heading, climb, power: 0.0, speed: t.speed }, jet));
+            }
+            return Intent::Thumb(t);
+        }
+        (t.x, t.y) = (t.x * gentle, t.y * gentle);
+        if let Some(tuesday) = &self.tuesday {
+            let (lean, steep) = if tuesday.easy_going() { (0.8, STEEP) } else { (1.0, 1.6 * STEEP) };
+            t.x *= lean;
+            t.y *= ramp(-climb * t.y.signum(), deg(steep), deg(steep - 6.0));
+        }
+        Intent::Thumb(t)
     }
 
     /// Turn toward the ring at a couple of G and no more, while somebody is finding out what it does.
@@ -361,6 +412,7 @@ impl School {
             teacher: &self.teacher,
             caption: if frame.player.alive { self.teacher.caption(&self.seen(frame)) } else { Caption::default() },
             desk: None,
+            elsewhere: None,
             ring: self.ring,
             no_runway: self.tuesday.as_ref().is_some_and(|t| t.hides(Item::Runway)),
             learner: self.teacher.known.landings < LESSONS && !self.teacher.known.pilot,

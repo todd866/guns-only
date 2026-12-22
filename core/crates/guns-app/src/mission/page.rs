@@ -31,7 +31,7 @@ impl Button {
             Button::Again => "AGAIN",
             Button::Save => "SAVE",
             Button::Album => "ALBUM",
-            Button::Free => "FREE FLIGHT",
+            Button::Free => "SOMETHING ELSE",
             Button::Close => "CLOSE",
         }
     }
@@ -208,7 +208,7 @@ fn aim(o: &mut Overlay, v: &View) {
     let from = o.mark();
     let going = at(v.jet.vel.unit_or(v.jet.att.forward()));
     if let Some(p) = going {
-        path_marker(o, p, faded(WHITE, 0.8));
+        path_marker(o, p, 1.0, faded(WHITE, 0.8));
     }
     if let Some(p) = v.ring.and_then(|r| at(if v.run.push().is_some() { V3::from_heading(r.heading, 0.0) } else { r.direction() })) {
         o.ring(p, 30.0, 3.2, GREEN);

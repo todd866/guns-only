@@ -11,7 +11,11 @@ onmessage = async ({ data }) => {
   const { id, work, given } = data;
   try {
     await ready;
-    const parts = { clouds: prepare_clouds, land: prepare_land, skin: prepare_skin }[work](...given);
+    if (work === "land") {
+      const laid = prepare_land(...given, (which, bytes) => postMessage({ piece: [which, bytes] }, [bytes.buffer]));
+      return postMessage({ id, parts: [laid] }, [laid.buffer]);
+    }
+    const parts = { clouds: prepare_clouds, skin: prepare_skin }[work](...given);
     postMessage({ id, parts }, parts.map(p => p.buffer));
   } catch (error) {
     postMessage({ id, error: String(error?.message ?? error) });

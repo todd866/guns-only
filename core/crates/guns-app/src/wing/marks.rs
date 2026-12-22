@@ -2,6 +2,7 @@
 //! and one line about what to do.
 
 use super::join::too_fast;
+use crate::camera::View;
 use crate::hud::{AMBER, GREEN, Shown, diamond, shows_at};
 use guns_core::Device;
 use guns_core::frame::WingPhase;
@@ -51,6 +52,10 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
                 }
             }
             let below = at[1] + size.max(3_000.0 / w.distance.max(20.0) as f32) + 26.0;
+            // In the cockpit the speed and the height hang beside the glass at the height of the horizon. Words
+            // about him go under them, not through them.
+            let numbers = s.view == View::Cockpit && (middle[1] - 40.0..middle[1] + 84.0).contains(&below);
+            let below = if numbers { middle[1] + 108.0 } else { below };
             if w.settled < SAID {
                 o.text(&far, [at[0], below], Align::Middle, 19.0, ink_now);
                 o.text(&speed, [at[0], below + 24.0], Align::Middle, 15.0, ink_now);

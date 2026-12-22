@@ -89,7 +89,7 @@ impl Sound {
             gear: player.surfaces.gear,
             brake: player.surfaces.brake,
             rolling: if player.on_ground { player.vel.length() as f32 } else { 0.0 },
-            alive: if player.alive { 1.0 } else { 0.0 },
+            alive: if player.alive { player.running } else { 0.0 },
             // A camera close by flies along; one far off hears it late.
             far: ear.map(|ear| (ear - player.pos).length()).filter(|far| *far > 60.0).unwrap_or(0.0) as f32,
             ..self.heard
