@@ -8,9 +8,11 @@
 mod prepare;
 
 use guns_app::guns_audio::Place;
-use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, SKY, Screen, weather};
+use guns_app::scripted::{Player, Skill};
+use guns_app::teach::Move;
+use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, Terrain, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
-use guns_core::{DeviceInput, JetKind, Livery};
+use guns_core::{Device, DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::guns_world::Map;
 use guns_render::land::Laid;
@@ -86,6 +88,8 @@ pub struct Game {
     /// Tenths of a second flown unseen before each picture, and how far that has brought it.
     hurry: u32,
     ahead: f64,
+    /// Who shows the page's test how a mission is flown.
+    player: Player,
 }
 
 /// Bits in what [`Game::frame`] returns.
@@ -126,20 +130,21 @@ impl Game {
             app.begin_outside();
         }
         app.offer_classic();
+        app.offer_saving();
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
         load_jet(&mut screen, [&near, &near, &far], &color, &detail)?;
         // Its shaders are made now, behind the title, and not when the land comes.
         let renderer = screen.renderer();
         renderer.land.expect(&renderer.gpu, map);
-        Ok(Game { map, app, screen, coming: None, hurry: 0, ahead: 0.0 })
+        Ok(Game { map, app, screen, coming: None, hurry: 0, ahead: 0.0, player: Player::new(Device::Touch, Skill::Expert) })
     }
 
     /// Clouds from `prepare_clouds`, grown for the same size of machine.
     pub fn clouds(&mut self, hull: Vec<u8>, room: Vec<u8>, top: &[u8]) -> Result<(), JsError> {
         let top = f32::from_le_bytes(top.try_into().map_err(failed)?);
         let renderer = self.screen.renderer();
-        let field = CloudField { weather: weather(), grid: renderer.cloud_grid(), hull, room, top };
+        let field = CloudField { weather: weather_over(self.map), grid: renderer.cloud_grid(), hull, room, top };
         renderer.give_clouds(&field);
         Ok(())
     }
@@ -213,8 +218,8 @@ impl Game {
         self.hurry = tenths;
     }
 
-    /// How it is flying, for the page's test: heading, bank and climb in degrees, knots; 1 in the air, 2 in the menu
-    /// or 0 on the title; the leg of the circuit, the grade of the landing or -1, how far the wheels are down, and
+    /// How it is flying, for the page's test: heading, bank and climb in degrees, knots; 1 in the air, 2 in the menu,
+    /// 3 at a photograph, 4 in the album or 0 on the title; the leg of the circuit, the grade of the landing or -1, how far the wheels are down, and
     /// 1 when it is time to raise the nose to land.
     pub fn state(&self) -> Vec<f64> {
         let (jet, approach) = (&self.app.frame().player, &self.app.frame().approach);
@@ -222,12 +227,42 @@ impl Game {
             Page::Title => 0.0,
             Page::Flying => 1.0,
             Page::Paused => 2.0,
+            Page::Viewing => 3.0,
+            Page::Album => 4.0,
         };
         let (_, _, bank) = jet.att.heading_pitch_bank();
         let ways = [to_deg(jet.vel.heading()), to_deg(bank), to_deg(jet.vel.elevation()), to_kt(jet.cas), page];
         let grade = approach.grade.map_or(-1.0, f64::from);
         let landing = [approach.leg as u32 as f64, grade, jet.surfaces.gear as f64, f64::from(u8::from(approach.flare))];
         [&ways[..], &landing[..]].concat()
+    }
+
+    /// What a player who does as they are told would do now, for the page's test: right, up, power, a look round and
+    /// the wheels, each -1 to 1. Then 1 in the first flight or 2 in a mission, how far through a mission it is
+    /// (0 flying, 1 the film, 2 a photograph, 3 the results), the pass, and photographs in the album.
+    pub fn wish(&mut self) -> Vec<f64> {
+        let (mut hands, mut place) = ([0.0; 5], [0.0, -1.0, 0.0, 0.0]);
+        if self.app.first_flight() {
+            place[0] = 1.0;
+            match self.app.caption().control {
+                Some(Move::Fly([x, y])) => (hands[0], hands[1]) = (x.into(), y.into()),
+                Some(Move::Power(p)) => hands[2] = p.into(),
+                Some(Move::Look(x)) => hands[3] = x.into(),
+                Some(Move::Wheels) => hands[4] = 1.0,
+                Some(Move::LetGo) | None => {}
+            }
+        } else if let Some(run) = self.app.run() {
+            place = [2.0, run.stage as u32 as f64, run.pass as f64, 0.0];
+            let does = self.player.input(&self.app, 0.1);
+            hands = [does.left[0], does.left[1], does.triggers[1], does.right[0], 0.0].map(f64::from);
+        }
+        place[3] = self.app.career.album.len() as f64;
+        [&hands[..], &place[..]].concat()
+    }
+
+    /// What is being said, for the page's test.
+    pub fn said(&self) -> String {
+        self.app.caption().line.map(|l| l.text).unwrap_or_default()
     }
 
     /// The page was hidden or lost the keyboard.
@@ -245,6 +280,15 @@ impl Game {
         self.app.unsaved()
     }
 
+    /// A photograph the player wants to keep, as a PNG file, once.
+    pub fn picture(&mut self) -> Option<Vec<u8>> {
+        let picture = self.screen.take_saved();
+        if picture.is_some() {
+            self.app.picture_saved(true);
+        }
+        picture
+    }
+
     /// The jet at its best. The pictures come from `prepare_skin`.
     pub fn jet(&mut self, near: &[u8], middle: &[u8], far: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
         load_jet(&mut self.screen, [near, middle, far], color, detail)
@@ -257,12 +301,14 @@ impl Game {
 
     /// Make room for the land, a `draft` of the map or all of it. It is shown some seconds after the last of its
     /// parts, when all of it is on the graphics card, in place of any that came before. `roads` and `towns` may be
-    /// empty.
-    pub fn land(&mut self, draft: bool, scenery: Vec<u8>, roads: Vec<u8>, towns: Vec<u8>) {
-        let arrival = Arrival::new(&self.screen.renderer().gpu, self.map, draft, SKY.light().sun);
+    /// empty. Returns where the sun is, for `prepare_land`.
+    pub fn land(&mut self, draft: bool, scenery: Vec<u8>, roads: Vec<u8>, towns: Vec<u8>) -> Vec<f64> {
+        let sun = self.app.conditions().sun;
+        let arrival = Arrival::new(&self.screen.renderer().gpu, self.map, draft, sun);
         let built = (!roads.is_empty()).then_some([roads, towns]);
         let missing = arrival.count() + built.is_some() as usize;
         self.coming = Some(Coming { missing, arrival, parts: VecDeque::new(), scenery, built, laid: None, row: 0, draft });
+        vec![sun.x, sun.y, sun.z]
     }
 
     /// One part of the land from `prepare_land`, in any order.
@@ -276,6 +322,11 @@ impl Game {
                 c.parts.push_back((which, bytes));
             }
         }
+    }
+
+    /// The player has chosen to fly in another country. The settings to keep say where, and the page begins again.
+    pub fn journey(&self) -> bool {
+        self.app.journey().is_some()
     }
 
     /// Some of the land is still on its way.
@@ -318,7 +369,7 @@ impl Game {
             };
             renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery, built).map_err(failed)?;
             renderer.land.season.lamps = RUNWAY_LAMPS;
-            let ground = renderer.land.ground().cloned().ok_or_else(|| failed("the land has no ground"))?;
+            let ground = Terrain::of(&renderer.land).ok_or_else(|| failed("the land has no ground"))?;
             self.app.land_arrives(Box::new(ground));
             // Nobody lives on a draft.
             if !c.draft {

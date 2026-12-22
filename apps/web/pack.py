@@ -26,10 +26,14 @@ NEAR = 4096
 CELL = 16  # near nodes to one node of the floor map: 480 m
 TILE = 256 * 30.0  # metres to a side of one tile of anything near
 # What core/crates/guns-world/src/maps.rs says of each map: its files, metres in one step of the floor map, and
-# where a flight begins, east and north.
+# the places, east and north, that somebody may fly low over in the first seconds.
 MAPS = {
-    1: {"world": "world.gwp", "step": 9.0, "start": (18_000.0, 42_000.0)},
-    2: {"world": "alaska.gwp", "roads": "alaska.gwr", "towns": "alaska.gwt", "step": 12.0, "start": (-1_000.0, 42_000.0)},
+    1: {"world": "world.gwp", "step": 9.0,
+        # Where a flight begins, the photographs, and the runway.
+        "early": [(18_000.0, 42_000.0), (-41_000.0, -20_500.0), (32_700.0, 30_500.0)]},
+    2: {"world": "alaska.gwp", "roads": "alaska.gwr", "towns": "alaska.gwt", "step": 12.0,
+        # Over the Knik Arm.
+        "early": [(-27_500.0, 12_500.0)]},
 }
 HEADER, ENTRY = 32, 40
 
@@ -56,8 +60,8 @@ def near_heights(world):
     return out
 
 
-def draft(world, start):
-    """A pack of the same format with enough to begin on: everything coarsely, and round the start finely.
+def draft(world, early):
+    """A pack of the same format with enough to begin on: everything coarsely, and round those places finely.
     `Pack::is_draft` tells it from a whole one."""
     count = struct.unpack_from("<I", world, 12)[0]
     kept = []
@@ -66,7 +70,7 @@ def draft(world, start):
         layer, level, column, row = entry[:4]
         near = layer in (0, 2, 3)
         size = TILE * 2**level
-        away = max(max(corner * size - 61_440 - at, at - (corner + 1) * size + 61_440) for corner, at in zip((column, row), start))
+        away = min(max(max(corner * size - 61_440 - at, at - (corner + 1) * size + 61_440) for corner, at in zip((column, row), place)) for place in early)
         reach = {0: 9_000.0, 1: 16_000.0}.get(level if layer == 0 else 0, 1e9)
         # Of the far heights only the finest are ever read.
         if away < reach if near else level == 0:
@@ -146,7 +150,7 @@ def main(assets, out, code, sound):
     put("cockpit-planes", False, planes, squeeze=False)
     put("scenery", False, (assets / "scenery/scenery.gws").read_bytes())
     for number, m in MAPS.items():
-        put(f"draft-{number}", False, draft(worlds[number], m["start"]), squeeze=False)
+        put(f"draft-{number}", False, draft(worlds[number], m["early"]), squeeze=False)
         put(f"world-{number}", False, worlds[number], squeeze=False)
         for kind in ("roads", "towns"):
             if kind in m:

@@ -1,14 +1,12 @@
 //! Draw into memory instead of onto a display.
 
 use crate::picture::Picture;
-use guns_app::Assets;
-use guns_render::guns_world::Ground;
+use guns_app::{Assets, Terrain};
 use guns_metalfx::Scaler;
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::{Land, LandError, LandFiles};
 use guns_render::models::ModelError;
-use guns_render::{CloudField, Gpu, GpuError, Overlay, OverlayPass, Quality, Renderer, Scene, Weather, wgpu};
-use std::sync::Arc;
+use guns_render::{CloudField, Darkroom, Gpu, GpuError, Overlay, OverlayPass, Quality, Renderer, Scene, Weather, wgpu};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -21,6 +19,7 @@ pub struct Stage {
     /// What the clouds in hand were grown for.
     weather: Option<Weather>,
     size: (u32, u32),
+    room: Option<Darkroom>,
 }
 
 impl Stage {
@@ -35,7 +34,7 @@ impl Stage {
         let gpu = pollster::block_on(Gpu::open(&wgpu::Instance::default(), None, quality))?;
         let target = gpu.target("picture", size, FORMAT, 1);
         let overlay = OverlayPass::new(&gpu, FORMAT);
-        Ok(Stage { renderer: Renderer::new(gpu, FORMAT, size), scaler: Scaler::default(), overlay, target, weather: None, size })
+        Ok(Stage { renderer: Renderer::new(gpu, FORMAT, size), scaler: Scaler::default(), overlay, target, weather: None, size, room: None })
     }
 
     /// Grow the clouds of a scene to come. Without this the sky has only cirrus.
@@ -58,8 +57,8 @@ impl Stage {
         self.renderer.jets.load_cockpit(&self.renderer.gpu, files)
     }
 
-    /// Everything the apps load. Returns the ground.
-    pub fn load_all(&mut self, assets: &Assets) -> Result<Arc<Ground>, String> {
+    /// Everything the apps load. Returns the land.
+    pub fn load_all(&mut self, assets: &Assets) -> Result<Terrain, String> {
         assets.load(&mut self.renderer)
     }
 
@@ -100,6 +99,10 @@ impl Stage {
     /// Put what lives in view of the game's camera into the next picture.
     pub fn show_life(&mut self, app: &mut guns_app::App) {
         app.show_life(self.size, &mut self.renderer);
+    }
+
+    pub fn travel(&mut self, traveller: &mut guns_app::Traveller, app: &mut guns_app::App) {
+        traveller.go_on(app, &mut self.renderer);
     }
 
     pub fn life(&mut self) -> &mut guns_render::life::Life {
@@ -160,6 +163,40 @@ impl Stage {
         guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
         self.overlay.draw(&self.renderer.gpu, overlay, self.size, &self.target.view);
         Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
+    }
+
+    /// Who and what stands on the ground.
+    pub fn receive(&mut self, visitors: &[guns_render::land::Visitor]) {
+        self.renderer.land.receive(visitors).expect("visitors that exist");
+    }
+
+    /// One picture of the app as a player sees it, photographs included. `exposures` is how many to give a
+    /// photograph.
+    pub fn play(&mut self, app: &mut guns_app::App, exposures: u32) -> Picture {
+        self.receive(app.company());
+        if app.take_cut() {
+            self.renderer.cut();
+        }
+        let Some(photo) = app.exposing(self.size) else { return self.picture_under(&app.scene(), &app.overlay(self.size)) };
+        let room = self.room.get_or_insert_with(|| Darkroom::new(&self.renderer.gpu, FORMAT, self.size));
+        room.clear();
+        self.renderer.cut();
+        let mut settling = 6;
+        while room.taken() < exposures {
+            guns_app::develop_one(&mut self.renderer, &mut self.scaler, app, &photo, room, &mut settling, self.size);
+            self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
+        }
+        room.show(&self.renderer.gpu, photo.at, &self.target.view);
+        self.overlay.draw(&self.renderer.gpu, &app.overlay(self.size), self.size, &self.target.view);
+        Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
+    }
+
+    /// The photograph last made, by itself, as a PNG file: what the player saves.
+    pub fn saved(&self) -> Option<Vec<u8>> {
+        let copying = self.room.as_ref()?.copy(&self.renderer.gpu);
+        self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+        let print = copying.take(&self.renderer.gpu)?.ok()?;
+        guns_app::png(&print).ok()
     }
 
     /// How far each pixel's subject has to go to get back to where it was one picture ago, in pixels

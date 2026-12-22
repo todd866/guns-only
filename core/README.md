@@ -34,6 +34,31 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
   `c * (sun_light(p) * max(dot(n, frame.sun.xyz), 0.0) + sky_light(n))`. Multiply by `PI` where a
   formula wants light per area.
 
+## Missions
+
+`guns-app/src/mission` holds the flown parts of the story. Each has a start in the air going in, spoken lines while it is
+flown, and a plain `Record` of what happened coming out, for whatever comes next.
+
+| File | What it does |
+| --- | --- |
+| `list.rs` | The missions, as data: where, what aircraft, what is asked, medals, who stands on the ground. Places live here and nowhere else |
+| `words.txt`, `words.rs` | Every word anybody says, and choosing the one that fits. Change words without touching code |
+| `run.rs` | One mission going on: stages, what is said when, the record, and `Cue`s for sound and the pages |
+| `camera_work.rs` | The photographer: when they see the jet, how they swing and zoom, the shutter and the lens |
+| `judge.rs` | What a photograph shows and what it is worth |
+| `page.rs` | Everything a mission draws over the picture |
+
+- `App::begin_mission`, `App::record`, `App::take_cues` are the edges. `career.rs` keeps scores, the album, the callsign and
+  what people think of the player, as lines of text beside the settings. A damaged line costs only itself.
+- A photograph is about fifty ordinary pictures over one opening of the shutter, from all over the lens, averaged by
+  `guns_render::Darkroom`, one with each picture on the display. The album stores no pictures: it keeps where everything was
+  and takes them again.
+- `help.rs` is the help for the hands. It works the same stick and lever as anybody, and never changes how the jet flies.
+- `scripted.rs` has players of four skills for every device. `tests/topside.rs` flies them, and medals are set from their scores.
+- `guns mission FOLDER 1280x720 remote regular` keeps what such a player sees. `bad-belly`, `bad-high`, `bad-never`, `bad-close`
+  and `bad-gear` each do one thing wrong.
+- Tell `renderer.land.next` where the camera will jump to, and the trees there are grown beforehand.
+
 ## The sky
 
 | File | What it does |
@@ -66,6 +91,21 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 
 `sun_light` holds the shadows of clouds and hills, not of jets or trees. Each lit solid pixel pays for
 6 texture reads: 3 in `sun_light` and 3 in `through_air`.
+
+## Teaching
+
+`guns-app/src/teach` teaches somebody to fly while they are flying.
+
+- `mod.rs` asks for one skill at a time, watches the flying, says it more plainly, shows it, and moves on. `known.rs` is
+  what a player has shown they can do, kept in the save; help fades with it. `words.txt` is every line, and may be edited alone.
+- `tuesday.rs` is the first flight. `caption.rs` draws a line, and under it the control for whatever is in the player's hands.
+- `school.rs` is all that the rest of the game calls.
+- A mission that needs a skill calls `teacher.want(Want::new(Skill::Low))`. Nothing is said to somebody who has it. Hold your
+  own lines while `teacher.busy()`, and call `teacher.hush(true)` while somebody else is speaking.
+- Nothing is drawn on the display until it has been met: ask `teacher.shows(Item::Height)`.
+- `comfort.rs` fits the controls to a person: one hand, moved buttons, which way is up. Read controls after it, not before.
+- `tests/beginners.rs` plays people who saw at the stick, freeze, press everything or read nothing, on every device.
+  `guns learn FOLDER 1280x720 pad` keeps a picture of every line.
 
 ## The land
 
@@ -176,7 +216,7 @@ Named pictures of aircraft, from `assets/models` or `--models DIR`:
     ./gpu-env target/quick/guns jets chase /tmp/chase.png 1280x720 --detail 0
 
 The scenes are `chase`, `pass`, `below`, `formation`, `far`, `roll`, `flame`, `cockpit-ahead`, `cockpit-left`,
-`cockpit-back`, `cockpit-turn` and `engines`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
+`cockpit-back`, `cockpit-turn`, `vapour` and `engines`. `exhaust`, `edge`, `crowd` and `high` are places where drawing has gone
 wrong before. `steady` measures whether a far jet flickers or changes suddenly.
 
 Textures take a quarter of the memory once packed. Run this again whenever a model's PNG files change:

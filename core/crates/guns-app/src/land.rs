@@ -18,6 +18,10 @@ pub trait Land {
     fn map(&self) -> &'static Map {
         &maps::CANYON
     }
+    /// This is the land itself, and not a rough map to be going on with.
+    fn is_whole(&self) -> bool {
+        true
+    }
     /// Where to land, if there is anywhere: home.
     fn runway(&self) -> Option<Runway> {
         self.runways().first().copied()
@@ -86,9 +90,13 @@ pub struct Terrain {
 }
 
 impl Terrain {
+    pub fn new(ground: Arc<Ground>, towns: Option<Arc<Towns>>) -> Terrain {
+        Terrain { ground, towns }
+    }
+
     /// The land that is being drawn, if any is.
     pub fn of(land: &guns_render::land::Land) -> Option<Terrain> {
-        Some(Terrain { ground: land.ground()?.clone(), towns: land.towns().cloned() })
+        Some(Terrain::new(land.ground()?.clone(), land.towns().cloned()))
     }
 }
 
@@ -106,7 +114,8 @@ impl Land for Terrain {
         self.ground.map()
     }
     fn runways(&self) -> &[Runway] {
-        runways(self.ground.map())
+        // A draft of a map has no paving yet.
+        if self.ground.map().towns.is_some() && self.towns.is_none() { &[] } else { runways(self.ground.map()) }
     }
 }
 
@@ -129,6 +138,9 @@ impl Floor {
 }
 
 impl Land for Floor {
+    fn is_whole(&self) -> bool {
+        false
+    }
     fn height(&self, east: f64, north: f64) -> f64 {
         let place = |v: f64| ((v + Self::HALF) / Self::SPACING).clamp(0.0, Self::SIDE as f64 - 1.001);
         let (x, y) = (place(east), place(north));

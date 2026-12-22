@@ -2,10 +2,13 @@
 //!
 //! `guns shot OUT.png [WIDTHxHEIGHT]` draws one fixed view.
 //! `guns fly FOLDER [WIDTHxHEIGHT] [detail]` flies the demo the apps have, and keeps a picture of each part.
+//! `guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]` goes from the valley to Alaska and keeps what is there: alaska-off-24, for one.
 //! `guns landing FOLDER [WIDTHxHEIGHT] [detail]` takes off, flies the overhead circuit to a landing, and keeps every leg.
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
+//! `guns learn FOLDER [WIDTHxHEIGHT] [DEVICE]` flies the first flight as a learner; see learn.rs.
+//! `guns mission FOLDER [WIDTHxHEIGHT] [device] [skill]` flies a mission as a scripted player; see mission.rs.
 //! `guns life SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws what lives on the land; see life.rs.
 //! `guns metalfx DIRECTORY` checks the scaler on a Mac; see metalfx.rs.
 //! `guns time` says how long the whole picture takes on this machine; see timing.rs.
@@ -18,8 +21,10 @@ mod bake;
 mod fly;
 mod jets;
 mod land;
+mod learn;
 mod life;
 mod metalfx;
+mod mission;
 mod offscreen;
 mod picture;
 mod sky;
@@ -34,18 +39,21 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("shot") => shot(&args[1..]),
         Some("fly") => fly::fly(&args[1..]),
+        Some("go") => fly::go(&args[1..]),
         Some("landing") => fly::landing(&args[1..]),
         #[cfg(feature = "bake")]
         Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
+        Some("learn") => learn::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
         Some("life") => life::run(&args[1..]),
         Some("world") => world::run(&args[1..]),
+        Some("mission") => mission::run(&args[1..]),
         Some("metalfx") => metalfx::run(&args[1..]),
         Some("time") => timing::run(&args[1..]),
         Some("sky") => sky::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns landing FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns landing FOLDER [WIDTHxHEIGHT] [detail]\n       guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);
         }
     }
@@ -54,6 +62,16 @@ fn main() {
 /// A size such as 1280x720, or that of a television when none is given.
 fn size(arg: Option<&String>) -> (u32, u32) {
     arg.and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()))
+}
+
+/// A phone held either way, for a game that is played on glass: 390 points across, with a notch.
+fn phone(app: &mut guns_app::App, device: guns_core::Device, (w, h): (u32, u32)) {
+    if device == guns_core::Device::Touch {
+        let points = |of: u32| 390.0 * of as f32 / w.min(h) as f32;
+        let edges = if w > h { [47.0, 0.0, 47.0, 21.0] } else { [0.0, 47.0, 0.0, 34.0] };
+        app.set_glass(Some(guns_app::Glass { tall: points(h), edges }));
+        app.set_shape((w, h));
+    }
 }
 
 fn shot(args: &[String]) {

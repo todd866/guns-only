@@ -1,13 +1,17 @@
 //! A display to draw on: a layer in a native window, or a canvas in a page.
 
-use crate::app::{App, Feedback, weather};
+use crate::app::{App, Exposing, Feedback};
 use crate::assets::Assets;
+use crate::camera::as_wide;
+use crate::mission::camera_work::EXPOSURES;
+use crate::land::Terrain;
 use crate::pace::Pace;
 use crate::timing::Cost;
-use guns_core::DeviceInput;
+use crate::when::weather_over;
+use guns_core::{DeviceInput, Frame};
 use guns_metalfx::Scaler;
-use guns_render::guns_world::Ground;
-use guns_render::{CloudField, Gpu, GpuError, OverlayPass, Quality, Renderer, wgpu};
+use guns_render::darkroom::{Copying, Print, kept};
+use guns_render::{CloudField, Darkroom, Gpu, GpuError, OverlayPass, Quality, Renderer, Scene, Seat, wgpu};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use web_time::Instant;
@@ -21,12 +25,31 @@ pub enum Outcome {
     Lost,
 }
 
+/// A photograph being made, one exposure to a picture on the display.
+#[derive(Default)]
+struct Developing {
+    /// Made when the first photograph is.
+    room: Option<Darkroom>,
+    of: Option<Exposing>,
+    /// Pictures still to be drawn before the light and the clouds have settled for a new camera.
+    settling: u32,
+    /// The player wants to keep this one.
+    wanted: bool,
+    copying: Option<Copying>,
+}
+
+/// Pictures drawn after a jump of the camera before one is worth keeping.
+const SETTLE: u32 = 6;
+
 pub struct Screen {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     renderer: Renderer,
     scaler: Scaler,
     overlay: OverlayPass,
+    developing: Developing,
+    /// A finished picture as a PNG file, for the shell to put somewhere.
+    saved: Option<Vec<u8>>,
     last: Option<f64>,
     pace: Pace,
     /// Share of the display's size that the scene was first drawn at.
@@ -87,6 +110,8 @@ impl Screen {
             renderer,
             scaler: Scaler::default(),
             overlay,
+            developing: Developing::default(),
+            saved: None,
             last: None,
             pace: Pace::default(),
             first_scale: quality.scale,
@@ -95,12 +120,13 @@ impl Screen {
         })
     }
 
-    /// Bring in the world, the jet, the cockpit and the clouds. Returns the ground.
-    pub fn load(&mut self, assets: &Assets) -> Result<Arc<Ground>, String> {
+    /// Bring in the world, the jet, the cockpit and the clouds. Returns the land.
+    pub fn load(&mut self, assets: &Assets) -> Result<Terrain, String> {
         let start = Instant::now();
         // The clouds take as long to grow as everything else does to load, and need nothing from it.
         let grid = self.renderer.cloud_grid();
-        let growing = std::thread::spawn(move || CloudField::grow(&weather(), grid));
+        let weather = weather_over(assets.world.map);
+        let growing = std::thread::spawn(move || CloudField::grow(&weather, grid));
         let ground = assets.load(&mut self.renderer)?;
         self.renderer.give_clouds(&growing.join().map_err(|_| "the clouds did not grow")?);
         log::info!("loaded in {:.0} ms", milliseconds(start));
@@ -142,6 +168,11 @@ impl Screen {
         if app.take_cut() {
             self.renderer.cut();
         }
+        if let Err(e) = self.renderer.land.receive(app.company()) {
+            log::error!("nobody came: {e}");
+        }
+        self.renderer.land.next = app.next_eye();
+        self.save_picture(app);
         let (outcome, wait, draw) = self.draw(app, size);
         if outcome == Outcome::Shown {
             let gap = self.last.map_or(0.0, |last| shown_at - last);
@@ -179,8 +210,14 @@ impl Screen {
         let format = self.config.view_formats.first().copied();
         let view = picture.texture.create_view(&wgpu::TextureViewDescriptor { format, ..Default::default() });
         let display = (self.config.width, self.config.height);
-        app.show_life(display, &mut self.renderer);
-        guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), &view);
+        match app.exposing(display) {
+            Some(photo) => self.develop(app, &photo, &view),
+            None => {
+                self.developing.of = None;
+                app.show_life(display, &mut self.renderer);
+                guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), &view);
+            }
+        }
         self.overlay.draw(&self.renderer.gpu, &app.overlay(display), display, &view);
         self.renderer.gpu.queue.present(picture);
         let draw = milliseconds(start);
@@ -189,6 +226,53 @@ impl Screen {
         }
         self.shown += 1;
         (Outcome::Shown, wait, draw)
+    }
+
+    /// Add one exposure to the photograph and show what there is of it.
+    fn develop(&mut self, app: &App, photo: &Exposing, view: &wgpu::TextureView) {
+        let display = (self.config.width, self.config.height);
+        let format = self.config.view_formats.first().copied().unwrap_or(self.config.format);
+        let d = &mut self.developing;
+        let room = d.room.get_or_insert_with(|| Darkroom::new(&self.renderer.gpu, format, display));
+        room.resize(&self.renderer.gpu, format, display);
+        // Moved to another place on the display it is still the same photograph.
+        if d.of.as_ref().is_none_or(|of| of.snap != photo.snap) {
+            room.clear();
+            d.settling = SETTLE;
+            self.renderer.cut();
+        }
+        d.of = Some(*photo);
+        if room.taken() < EXPOSURES {
+            develop_one(&mut self.renderer, &mut self.scaler, app, photo, room, &mut d.settling, display);
+        }
+        if room.taken() == 0 { room.show_film(&self.renderer.gpu, photo.at, view) } else { room.show(&self.renderer.gpu, photo.at, view) }
+    }
+
+    /// Carry a photograph the player wants out of the graphics card, a step with each picture.
+    fn save_picture(&mut self, app: &mut App) {
+        let d = &mut self.developing;
+        d.wanted |= app.take_save();
+        if d.wanted
+            && d.copying.is_none()
+            && let Some(room) = d.room.as_ref().filter(|r| r.taken() >= EXPOSURES)
+        {
+            d.wanted = false;
+            d.copying = Some(room.copy(&self.renderer.gpu));
+        }
+        let Some(done) = d.copying.as_ref().and_then(|c| c.take(&self.renderer.gpu)) else { return };
+        d.copying = None;
+        match done.and_then(|print| png(&print)) {
+            Ok(file) => self.saved = Some(file),
+            Err(why) => {
+                log::error!("a photograph was lost: {why}");
+                app.picture_saved(false);
+            }
+        }
+    }
+
+    /// A photograph the player asked for, as a PNG file, once.
+    pub fn take_saved(&mut self) -> Option<Vec<u8>> {
+        self.saved.take()
     }
 
     /// The same picture again, for the moment the app leaves the screen.
@@ -220,4 +304,30 @@ impl Screen {
 
 fn milliseconds(since: Instant) -> f32 {
     since.elapsed().as_secs_f32() * 1e3
+}
+
+/// Draw one of the many instants that a photograph is made of, or while the light settles just one more
+/// picture of its middle.
+pub fn develop_one(renderer: &mut Renderer, scaler: &mut Scaler, app: &App, photo: &Exposing, room: &mut Darkroom, settling: &mut u32, size: (u32, u32)) {
+    let (camera, jet, time) = photo.snap.exposure(photo.eye, room.taken(), kept(size));
+    let camera = as_wide(camera, f64::from(size.0) / f64::from(size.1.max(1)));
+    let frame = Frame { player: jet, ..Frame::default() };
+    let scene = Scene { camera, seat: Seat::Outside, time, frame: &frame, ..app.scene() };
+    guns_metalfx::draw(renderer, scaler, &scene, room.film());
+    if *settling > 0 {
+        *settling -= 1;
+    } else {
+        room.keep(&renderer.gpu);
+    }
+}
+
+pub fn png((width, height, rgba): &Print) -> Result<Vec<u8>, String> {
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, *width, *height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let rgb: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
+    encoder.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())?;
+    Ok(file)
 }

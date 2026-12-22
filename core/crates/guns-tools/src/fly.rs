@@ -1,7 +1,7 @@
 //! The apps' own demo and a landing, flown without a display and faster or slower than life.
 
 use crate::offscreen::Stage;
-use guns_app::{App, Assets};
+use guns_app::{App, Assets, Go, Traveller};
 use guns_core::frame::Leg;
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, button};
@@ -21,6 +21,8 @@ const PICTURES: [(f64, &str); 7] = [
 /// Exposure, clouds and eyesight carry over from one frame to the next, so a picture needs a few before it.
 const LEAD: f64 = 12.0 / 60.0;
 
+const FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
+
 struct Print;
 impl log::Log for Print {
     fn enabled(&self, m: &log::Metadata) -> bool {
@@ -35,7 +37,7 @@ impl log::Log for Print {
 }
 
 /// The game's files, loaded, and somewhere to draw. `args` are a folder to write, a size and the detail.
-fn begin(args: &[String], demo: bool) -> (Stage, App, (u32, u32), &str) {
+fn begin<'a>(args: &'a [String], demo: bool, saved: &[u8]) -> (Stage, App, (u32, u32), &'a str) {
     log::set_logger(&Print).expect("the only logger");
     log::set_max_level(log::LevelFilter::Info);
     let folder = args.first().expect("a folder to write");
@@ -43,11 +45,10 @@ fn begin(args: &[String], demo: bool) -> (Stage, App, (u32, u32), &str) {
     let size = crate::size(args.get(1));
     let mut stage = Stage::open(size, if args.get(2).is_some_and(|d| d == "1") { Quality::MAC } else { Quality::TV });
     let started = std::time::Instant::now();
-    let folder_of_files = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
-    let assets = Assets::read(folder_of_files.as_ref()).expect("the game's files");
+    let assets = Assets::read_for(FILES.as_ref(), saved).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
     println!("loaded in {:.1} s on {}", started.elapsed().as_secs_f64(), stage.device_name());
-    let mut app = App::new(Box::new(ground), b"", demo);
+    let mut app = App::new(Box::new(ground), saved, demo);
     app.bring_to_life(stage.land());
     stage.clouds(&app.scene().weather);
     app.set_machine(&stage.device_name());
@@ -61,7 +62,7 @@ fn keep(stage: &mut Stage, app: &App, size: (u32, u32), file: String) {
 }
 
 pub fn fly(args: &[String]) {
-    let (mut stage, mut app, size, folder) = begin(args, true);
+    let (mut stage, mut app, size, folder) = begin(args, true, b"");
     let mut left = PICTURES.iter().peekable();
     for i in 0.. {
         let t = i as f64 / 60.0;
@@ -77,10 +78,49 @@ pub fn fly(args: &[String]) {
     }
 }
 
+/// `guns go DIRECTORY WHAT [WIDTHxHEIGHT] [detail] [WHEN]`: from the valley to something there is to fly in the
+/// north, the way the apps go, by the words of `Go::read` and `When::ALL`. Then a picture from the cockpit and
+/// one from outside, on arrival and as it flies on with no hands.
+pub fn go(args: &[String]) {
+    let word = |i: usize, usual: &str| args.get(i).cloned().unwrap_or_else(|| usual.into());
+    let what = word(1, "alaska-knik");
+    let when = word(4, "september");
+    let args = [word(0, ""), word(2, "1280x720"), word(3, "1")];
+    let (mut stage, mut app, size, folder) = begin(&args, false, format!("begun yes\nmet speed height ring compass power ground load runway ladder\nwhen {when}").as_bytes());
+    let mut traveller = Traveller::new(FILES.as_ref());
+    app.fly_to(Go::read(&what).expect("something to fly"), &DeviceInput::default());
+    let set_off = std::time::Instant::now();
+    let mut time = 0.0;
+    let mut longest = 0.0f64;
+    while app.journey().is_some() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        time += 1.0 / 60.0;
+        app.advance(time, &DeviceInput::default());
+        let began = std::time::Instant::now();
+        stage.travel(&mut traveller, &mut app);
+        longest = longest.max(began.elapsed().as_secs_f64());
+    }
+    println!("there after {:.1} s, {:.0} ms of it with nothing moving", set_off.elapsed().as_secs_f64(), longest * 1e3);
+    for (i, seconds) in [0.5, 12.0, 30.0].into_iter().enumerate() {
+        for view in ["cockpit", "chase"] {
+            for frame in 0..(seconds * 30.0) as u32 {
+                time += 1.0 / 60.0;
+                app.advance(time, &DeviceInput::default());
+                if frame + 14 > (seconds * 30.0) as u32 {
+                    stage.show_life(&mut app);
+                    stage.draw(&app.scene());
+                }
+            }
+            keep(&mut stage, &app, size, format!("{folder}/{what}-{when}-{}-{view}.png", i + 1));
+            app.advance(time, &DeviceInput { device: Device::Remote as u32, pressed: button::PLAY_PAUSE, buttons: button::PLAY_PAUSE, ..Default::default() });
+        }
+    }
+}
+
 /// A take-off, and then the overhead break to a landing, both by remote: a picture of every leg from the
 /// cockpit and from behind.
 pub fn landing(args: &[String]) {
-    let (mut stage, mut app, size, folder) = begin(args, false);
+    let (mut stage, mut app, size, folder) = begin(args, false, b"");
     let mut time = 0.0;
     let mut frames = |app: &mut App, n: u32, input: DeviceInput| {
         for _ in 0..n {
@@ -88,16 +128,11 @@ pub fn landing(args: &[String]) {
             app.advance(time, &DeviceInput { device: Device::Remote as u32, ..input });
         }
     };
-    let press = |b: u32| DeviceInput { pressed: b, buttons: b, ..Default::default() };
     frames(&mut app, 5, DeviceInput::default());
     let (mut leg, mut since) = (Leg::None, 0);
     let mut taken = 0;
-    for flight in ["1-take-off", "2-overhead"] {
-        // Each press of "begin" moves on to the next place, and closing the menu starts there.
-        for b in [button::MENU, button::DOWN, button::DOWN, button::CLICK, button::MENU] {
-            frames(&mut app, 1, press(b));
-            frames(&mut app, 20, DeviceInput::default());
-        }
+    for (flight, go) in [("1-take-off", Go::TakeOff), ("2-overhead", Go::Land)] {
+        app.fly_to(go, &DeviceInput::default());
         for _ in 0..240 * 60 {
             let a = app.frame().approach;
             let now = if a.flare { Leg::RollOut } else { a.leg };

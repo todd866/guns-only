@@ -1,14 +1,15 @@
 // Opens the built page in a real browser and watches it fly.
 //
-//   node test.mjs SITE OUT_FOLDER [desk|phone] [MAP...]
+//   node test.mjs SITE OUT_FOLDER [demo|phone|pilot|desk|upright|lying] [MAP...]
 //
-// SITE is what build.sh made, and each MAP a name from main.js, for the desk; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
+// SITE is what build.sh made, and each MAP a name from main.js, for the demo; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
 // real graphics card. Sound is measured and never played.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
+import { visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
 import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
 const [site, out] = process.argv.slice(2, 4).map(p => resolve(p));
@@ -97,8 +98,11 @@ try {
   assert(!sound.broke && sound.cruise > 0.01 && sound.cruise < 0.3 && sound.paused === 0 && sound.clips === 12, "the synthesiser in the browser");
   await without.close();
 
-  if (only !== "desk") await flyWithAThumb(browser, address, out, watch);
-  if (only !== "phone") for (const map of maps) await flyTheDemo(map);
+  const wanted = part => !only || only === part;
+  if (wanted("pilot")) await visitByAPilot(browser, address, out, watch);
+  for (const kind of ["desk", "upright", "lying"]) if (wanted(kind)) await visitForTheFirstTime(browser, address, out, watch, kind);
+  if (wanted("phone")) await flyWithAThumb(browser, address, out, watch);
+  if (wanted("demo")) for (const map of maps) await flyTheDemo(map);
 } finally {
   await browser.close();
   server.close();

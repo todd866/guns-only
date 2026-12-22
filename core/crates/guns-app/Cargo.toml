@@ -18,3 +18,4 @@ guns-render.workspace = true
 log = { version = "0.4", features = ["std"] }
 # The system's clock natively and the page's in a browser, where std's panics.
 web-time = "1"
+png = "0.18"

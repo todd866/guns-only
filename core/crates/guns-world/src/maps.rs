@@ -190,9 +190,10 @@ pub static ALASKA: Map = Map {
     floor_step: 12.0,
     northern: true,
     snow_line: 1150.0,
-    // At about 3,000 feet, the farms of Palmer ahead, then the river and the wall of the Chugach.
-    start: [-1_000.0, 930.0, 42_000.0],
-    start_heading_deg: 188.0,
+    // At about 2,500 feet down the Knik Arm, the base on the left and the city ahead, with the sun going down
+    // over the inlet.
+    start: [-27_500.0, 780.0, 12_500.0],
+    start_heading_deg: 218.0,
     // From the public survey and the published airport directory, each on land made level at its middle height.
     runways: &[
         // Circuits at 1,700 ft on the altimeter, all on the north side.
