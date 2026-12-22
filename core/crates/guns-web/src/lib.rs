@@ -7,7 +7,7 @@
 
 mod prepare;
 
-use guns_app::{App, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, SKY, Screen, weather};
+use guns_app::{App, Floor, Glass, HELO_FILES, HeloAssets, Outcome, Page, RUNWAY_LAMPS, SKINS, SKY, Screen, weather};
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
@@ -79,6 +79,10 @@ const LOST: u32 = 1 << 1;
 const CLASSIC: u32 = 1 << 2;
 /// The buttons for faster and slower should be on the glass.
 const SPEED: u32 = 1 << 3;
+/// In the helicopter they are up and down.
+const HEIGHT: u32 = 1 << 4;
+/// The player waits for the helicopter: fetch its files and give them to [`Game::helicopter`]. Said once.
+const HELICOPTER: u32 = 1 << 5;
 
 #[wasm_bindgen]
 impl Game {
@@ -138,7 +142,8 @@ impl Game {
 
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
     /// two triggers, then where a finger is or was, and 1 while it slides. On glass the first stick is a
-    /// thumb and the second is another. Returns [`FLYING`], [`LOST`], [`CLASSIC`] and [`SPEED`].
+    /// thumb and the second is another. Returns [`FLYING`], [`LOST`], [`CLASSIC`], [`SPEED`],
+    /// [`HEIGHT`] and [`HELICOPTER`].
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -174,6 +179,8 @@ impl Game {
             (outcome == Outcome::Lost, LOST),
             (self.app.wants_classic(), CLASSIC),
             (self.app.wants_speed(), SPEED),
+            (self.app.in_helicopter(), HEIGHT),
+            (self.app.wants_helicopter(), HELICOPTER),
         ];
         Ok(said.iter().filter(|(is, _)| *is).fold(0, |all, (_, bit)| all | bit))
     }
@@ -209,6 +216,17 @@ impl Game {
     pub fn cockpit(&mut self, model: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
         let renderer = self.screen.renderer();
         renderer.jets.load_cockpit(&renderer.gpu, &CockpitFiles { model, color, detail }).map_err(failed)
+    }
+
+    /// The helicopter's files in the order of `helicopter_files`, its pictures from `prepare_pair`; or an empty list
+    /// when they could not be fetched.
+    pub fn helicopter(&mut self, files: &Array) {
+        let mut all = HeloAssets(Default::default());
+        for (to, file) in all.0.iter_mut().zip(files.iter()) {
+            *to = file.unchecked_into::<Uint8Array>().to_vec();
+        }
+        let came = files.length() as usize == HELO_FILES.len();
+        self.screen.give_helicopter(if came { Ok(all) } else { Err("its files did not come".into()) });
     }
 
     /// Land from `prepare_land`. It is shown some seconds later, when all of it is on the graphics card.
@@ -259,6 +277,15 @@ impl Game {
         }
         Ok(())
     }
+}
+
+/// The files that [`Game::helicopter`] takes, by their names in the assets folder, and which of them are the
+/// pictures of one skin: colour, detail, colour, detail.
+#[wasm_bindgen]
+pub fn helicopter_files() -> Array {
+    let names: Array = HELO_FILES.iter().map(|f| JsValue::from_str(f.trim_start_matches("models/"))).collect();
+    let skins: Array = SKINS.iter().flat_map(|(c, d)| [*c, *d]).map(|i| JsValue::from(i as u32)).collect();
+    [names, skins].iter().collect()
 }
 
 fn load_jet(screen: &mut Screen, models: [&[u8]; 3], color: &[u8], detail: &[u8]) -> Result<(), JsError> {

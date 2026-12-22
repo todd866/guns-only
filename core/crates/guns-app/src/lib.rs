@@ -9,7 +9,6 @@ mod assets;
 mod camera;
 pub mod circuit;
 mod clock;
-pub mod craft;
 mod demo;
 pub mod flight;
 #[allow(clippy::disallowed_methods)] // it only draws
@@ -19,6 +18,7 @@ pub mod helo;
 mod helo_assets;
 pub mod helo_guest;
 pub mod helo_hands;
+pub mod helo_play;
 #[allow(clippy::disallowed_methods)] // it only draws
 pub mod helo_view;
 #[allow(clippy::disallowed_methods)] // it only draws
@@ -35,8 +35,8 @@ mod timing;
 
 pub use app::{App, Feedback, SKY, weather};
 pub use assets::{Assets, FILES, RUNWAY_LAMPS};
-pub use helo_assets::{HELO_FILES, HeloAssets};
+pub use helo_assets::{HELO_FILES, HeloAssets, SKINS};
 pub use glass::Glass;
-pub use land::{Floor, Land, Plain};
+pub use land::{Floor, Land, Plain, Watered};
 pub use menu::Page;
 pub use screen::{Outcome, Screen};

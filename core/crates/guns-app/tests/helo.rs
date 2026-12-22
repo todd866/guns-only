@@ -1,11 +1,11 @@
 //! The helicopter's sorties, flown through the same controls a person has, over the game's own land.
 
-use guns_app::craft::{Choice, Craft, Wish};
 use guns_app::helo::{Ask, CLEARING, HeloFlight, Job, SEA, Sortie};
 use guns_app::helo_guest::Guest;
-use guns_app::helo_hands::HeloHands;
+use guns_app::helo_play::HeloPlay;
 use guns_app::{Land, Plain};
 use guns_core::{Device, DeviceInput, JetKind, V3, button};
+use guns_flight::helo::Help;
 use guns_flight::helo::jobs::Stage;
 use guns_render::guns_world::{Ground, Pack};
 use std::sync::{Arc, OnceLock};
@@ -82,12 +82,12 @@ fn standing_at_home_is_level_and_still() {
 /// late, runs out of pad and lifts, and starts again somewhere else on the pad.
 #[test]
 fn the_remote_alone_flies_and_lands_on_the_ship() {
-    let mut craft = Craft::new(Choice::Helo(Sortie::deck(0.5)), &Plain);
+    let mut play = HeloPlay::new(Sortie::deck(0.5), Help::Easy, &Plain);
     let dt = 1.0 / 60.0;
     let mut seen = std::collections::VecDeque::from([V3::ZERO; 12]);
     let (mut thumb, mut rest, mut strokes, mut sliding) = ([0.0f64; 2], 0u32, 0, false);
     for i in 0..60 * 200 {
-        let Craft::Helo(flight, _) = &craft else { unreachable!() };
+        let flight = &play.flight;
         if flight.stage() == Stage::Done {
             println!("remote, onto the deck: {:.0} s, {strokes} strokes, {:?}", i as f64 * dt, flight.landing);
             return;
@@ -119,29 +119,23 @@ fn the_remote_alone_flies_and_lands_on_the_ship() {
                 (input.pressed, input.buttons, rest) = (button::CLICK, button::CLICK, 40);
             }
         }
-        let (mut wish, orders) = craft.read(&input, dt).unwrap();
-        assert!(!orders.pause);
-        for _ in 0..2 {
-            craft.step(&wish, &Plain);
-            if let Wish::Helo(ask) = &mut wish {
-                HeloHands::after_first_tick(ask);
-            }
-        }
-        assert!(craft.crashed().is_none(), "lost it after {:.0} s", i as f64 * dt);
+        assert!(play.read(&input, dt).is_empty());
+        (0..2).for_each(|_| play.step(&Plain));
+        assert!(play.flight.crashed.is_none(), "lost it after {:.0} s", i as f64 * dt);
     }
-    let Craft::Helo(flight, _) = &craft else { unreachable!() };
+    let flight = &play.flight;
     panic!("never landed: {:?}, place {:?}, landing {} {:?}", flight.helo.pos, flight.spot.place(&flight.helo), flight.spot.landing, flight.landing);
 }
 
 #[test]
 fn letting_go_of_the_controller_is_a_hover() {
-    let mut craft = Craft::new(Choice::Helo(Sortie { from: (SEA.x, SEA.z), height: 20.0, speed: 0.0, job: Job::None, ..Sortie::home() }), &Plain);
+    let mut play = HeloPlay::new(Sortie { from: (SEA.x, SEA.z), height: 20.0, speed: 0.0, job: Job::None, ..Sortie::home() }, Help::Easy, &Plain);
     let input = |left: [f32; 2]| DeviceInput { device: Device::Pad as u32, left, ..Default::default() };
     for i in 0..60 * 45 {
         // Push forward for five seconds, then nothing at all.
-        let wish = craft.read(&input([0.0, if i < 300 { 0.8 } else { 0.0 }]), 1.0 / 60.0).unwrap().0;
-        (0..2).for_each(|_| craft.step(&wish, &Plain));
+        play.read(&input([0.0, if i < 300 { 0.8 } else { 0.0 }]), 1.0 / 60.0);
+        (0..2).for_each(|_| play.step(&Plain));
     }
-    let frame = craft.frame(&Plain);
+    let frame = play.frame(&Plain);
     assert!(frame.player.vel.length() < 0.6 && (15.0..30.0).contains(&(frame.player.agl - 1.9)), "{:?} {}", frame.player.vel, frame.player.agl);
 }

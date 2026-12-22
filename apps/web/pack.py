@@ -107,6 +107,9 @@ def main(assets, out, code):
     put("cockpit", False, (models / "cockpit.glb").read_bytes())
     put("cockpit-color", False, color, squeeze=False)
     put("cockpit-planes", False, planes, squeeze=False)
+    # Only fetched by somebody who chooses to fly the helicopter.
+    for path in sorted([*models.glob("heron_*"), *models.glob("ship_*")]):
+        put(path.name, False, path.read_bytes(), squeeze=path.suffix == ".glb")
     put("scenery", False, (assets / "scenery/scenery.gws").read_bytes())
     put("world", False, world, squeeze=False)
 

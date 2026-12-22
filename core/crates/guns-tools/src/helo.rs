@@ -11,10 +11,11 @@ use crate::land::{assets, load_land};
 use crate::offscreen::Stage;
 use guns_app::helo::{HeloFlight, Sortie};
 use guns_app::helo_guest::Guest;
-use guns_app::helo_view::{HeloChase, cockpit, overlay};
+use guns_app::helo_view::{HeloChase, Seen as Written, cockpit, write};
 use guns_core::frame::{Rotors, Surfaces};
 use guns_core::{Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, units::deg, v3};
 use guns_render::jets::CockpitFiles;
+use guns_render::overlay::Overlay;
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 use guns_flight::helo::jobs::Stage as Job;
 use std::path::PathBuf;
@@ -197,7 +198,8 @@ impl Film {
             if t < moments[next] {
                 return stage.draw(&scene);
             }
-            let words = overlay(flight, &frame, &camera, &ground, false, size);
+            let mut words = Overlay::new(size);
+            write(&mut words, &Written { flight, frame: &frame, camera: &camera, land: &ground, inside: self.from == Seen::Cockpit, thumb: false, small: false });
             stage.picture_under(&scene, &words).save(&format!("{dir}/{}-{}.png", self.name, next + 1));
             println!("{dir}/{}-{}.png at {t:.1} s, {:.0} m up", self.name, next + 1, flight.helo.height);
             next += 1;

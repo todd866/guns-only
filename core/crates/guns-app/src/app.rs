@@ -7,17 +7,21 @@ use crate::demo::Demo;
 use crate::flight::{Begin, Flight, Intent};
 use crate::glass::{self, Glass};
 use crate::hands::{Gate, Hands, Order};
-use crate::hud::{self, Card, Shown};
-use crate::land::Land;
+use crate::helo_hands;
+use crate::helo_play::{HeloPlay, Trip};
+use crate::helo_view;
+use crate::hud::{self, Card, Shown, Wait};
+use crate::land::{Land, Watered};
 use crate::menu::{Choice, Menu, Page, Reader};
 use crate::settings::Settings;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::timing::{Cost, Timing};
 use guns_core::{Device, DeviceInput, EventKind, Frame, V3, button, math, units::deg};
 use guns_flight::{Handling, steady_wind};
-use guns_render::guns_life::{Country, Life, Sight};
+use guns_render::guns_life::{Country, Life, Picture, Sight};
 use guns_render::guns_world::runway;
 use guns_render::overlay::HEIGHT;
+use guns_render::land::Visitor;
 use guns_render::{Camera, Overlay, Renderer, Scene, Seat, TimeOfDay, Weather};
 use std::sync::Arc;
 
@@ -65,9 +69,19 @@ pub struct Feedback {
     pub rumble: [f32; 2],
 }
 
+/// The helicopter's own files, which nobody waits for who does not fly it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Files {
+    Away,
+    Wanted,
+    Coming,
+    Here,
+}
+
 pub struct App {
     land: Box<dyn Land>,
-    /// Once there is land to live on.
+    /// The same with its lakes and rivers, once there is land to live on.
+    country: Option<Arc<dyn Country>>,
     life: Option<Life>,
     settings: Settings,
     unsaved: bool,
@@ -79,6 +93,8 @@ pub struct App {
     demo: Option<Demo>,
 
     flight: Flight,
+    /// While it is the helicopter that is flown. The jet waits.
+    helo: Option<HeloPlay>,
     before: Frame,
     now: Frame,
     /// Blended to the moment of the picture.
@@ -101,6 +117,11 @@ pub struct App {
     /// Where a flight begins, and where this one did. They differ while the player is choosing.
     begin: Begin,
     begun: Begin,
+    /// The same for the helicopter. Nothing is the jet.
+    trip: Option<Trip>,
+    tripped: Option<Trip>,
+    files: Files,
+    wait: Option<Wait>,
     /// Shake of the last touchdown, dying away: 1 is a firm one.
     thump: f64,
     note: Option<(&'static str, f64)>,
@@ -116,6 +137,7 @@ impl App {
         let now = flight.frame(land.as_ref());
         App {
             land,
+            country: None,
             life: None,
             settings,
             unsaved: false,
@@ -126,6 +148,7 @@ impl App {
             clock: Clock::default(),
             demo: demo.then(Demo::default),
             flight,
+            helo: None,
             before: now.clone(),
             shown: now.clone(),
             now,
@@ -141,6 +164,10 @@ impl App {
             leaving: false,
             begin: Begin::Air,
             begun: Begin::Air,
+            trip: None,
+            tripped: None,
+            files: Files::Away,
+            wait: None,
             thump: 0.0,
             note: Some((WHERE_HELP_IS, 3.5)),
             timing: Timing::default(),
@@ -179,7 +206,13 @@ impl App {
 
     /// The buttons for faster and slower would be of use now. A page draws its own.
     pub fn wants_speed(&self) -> bool {
-        self.device == Device::Touch && self.menu.page == Page::Flying && self.slid > SPEED_AFTER
+        // Nothing leaves the ground without them.
+        let needed = self.helo.is_some() || self.now.player.on_ground;
+        self.device == Device::Touch && self.menu.page == Page::Flying && (needed || self.slid > SPEED_AFTER)
+    }
+
+    pub fn in_helicopter(&self) -> bool {
+        self.helo.is_some()
     }
 
     pub fn page(&self) -> Page {
@@ -201,19 +234,32 @@ impl App {
         let intent = self.obey(&input, &raw, step.elapsed);
         if self.menu.page != Page::Paused {
             for _ in 0..step.steps {
-                self.flight.step(&intent, self.land.as_ref());
-                self.before = std::mem::replace(&mut self.now, self.flight.frame(self.land.as_ref()));
-                if let Some(life) = &mut self.life {
+                let land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
+                let next = match &mut self.helo {
+                    Some(helo) => {
+                        helo.step(&land);
+                        helo.frame(&land)
+                    }
+                    None => {
+                        self.flight.step(&intent, self.land.as_ref());
+                        self.flight.frame(self.land.as_ref())
+                    }
+                };
+                self.before = std::mem::replace(&mut self.now, next);
+                if let Some(life) = self.life.as_mut().filter(|_| self.helo.as_ref().is_none_or(|h| h.sea().is_none())) {
                     life.step(&self.now.player, self.now.time);
                 }
                 self.notice_events();
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
-            self.chase.follow(&self.shown.player, step.elapsed);
+            match &mut self.helo {
+                Some(helo) => helo.chase.follow(&self.shown.player, step.elapsed),
+                None => self.chase.follow(&self.shown.player, step.elapsed),
+            }
             self.seconds += step.elapsed;
-            let look = if self.flight.fault.is_some() { FAULT_SECONDS } else { CRASH_SECONDS };
+            let look = if self.flight.fault.is_some() || self.helo.is_some() { FAULT_SECONDS } else { CRASH_SECONDS };
             self.thump = (self.thump - 3.0 * step.elapsed).max(0.0);
-            if self.flight.crashed.is_some_and(|t| t > look) {
+            if self.crashed().is_some_and(|t| t > look) {
                 self.restart();
             }
         }
@@ -223,6 +269,55 @@ impl App {
         let waits = self.device == Device::Touch && self.slid == 0.0;
         self.note = self.note.map(|(words, left)| (words, if waits { left } else { left - step.elapsed })).filter(|(_, left)| *left > 0.0);
         self.feedback()
+    }
+
+    /// Seconds since the end of whatever is being flown.
+    fn crashed(&self) -> Option<f64> {
+        self.helo.as_ref().map_or(self.flight.crashed, |h| h.flight.crashed)
+    }
+
+    fn picture_now(&self) -> Frame {
+        match &self.helo {
+            Some(helo) => helo.frame(self.land.as_ref()),
+            None => self.flight.frame(self.land.as_ref()),
+        }
+    }
+
+    /// The player waits for the helicopter's files. True once for each time they are asked for.
+    pub fn wants_helicopter(&mut self) -> bool {
+        let wanted = self.files == Files::Wanted;
+        if wanted {
+            self.files = Files::Coming;
+        }
+        wanted
+    }
+
+    /// The words that say so are on the screen, and a pause would not be noticed.
+    pub fn waits_for_helicopter(&self) -> bool {
+        self.wait == Some(Wait::Coming)
+    }
+
+    /// They are on the graphics card, or could not be had.
+    pub fn helicopter_arrives(&mut self, came: bool) {
+        self.files = if came { Files::Here } else { Files::Away };
+        if self.wait.is_none() {
+            return;
+        }
+        self.wait = (!came).then_some(Wait::Failed);
+        if came {
+            self.restart();
+            self.go(Page::Flying, &DeviceInput::default());
+        }
+    }
+
+    /// What is different about the place this flight is in. Give it to the renderer at each cut.
+    pub fn set_the_scene(&self, renderer: &mut Renderer) {
+        let helo = self.helo.as_ref();
+        renderer.sea.level = helo.and_then(HeloPlay::sea);
+        let visitors: Vec<Visitor> = helo.map(|h| h.flight.sortie().visitors()).unwrap_or_default();
+        if let Err(e) = renderer.land.receive(&visitors) {
+            log::error!("nobody waits on the ground: {e}");
+        }
     }
 
     /// On glass the first words wait for a thumb, and then say what to do with it next.
@@ -248,7 +343,7 @@ impl App {
         self.veil.closing = false;
         let jet = &mut self.flight.jet;
         jet.pos.y = jet.pos.y.max(self.land.height(jet.pos.x, jet.pos.z) + CLEAR_OF_NEW_LAND);
-        self.now = self.flight.frame(self.land.as_ref());
+        self.now = self.picture_now();
         self.before = self.now.clone();
         self.cut = true;
     }
@@ -257,7 +352,7 @@ impl App {
     pub fn bring_to_life(&mut self, country: Arc<dyn Country>) {
         let jet = self.now.player.pos;
         let near_ground = steady_wind(V3 { y: country.height(jet.x, jet.z) + 10.0, ..jet }) * 0.6;
-        let mut life = Life::new(1, country, near_ground);
+        let mut life = Life::new(1, country.clone(), near_ground);
         // Some have their lamps on in the evening. Nobody needs them at noon.
         life.lamps = (1.6 - 5.0 * SKY.light().sun.y).clamp(0.0, 1.0) as f32;
         // No bird comes near anything that is landing or taking off.
@@ -266,11 +361,15 @@ impl App {
         life.keep_birds_from([from.x, from.z], [to.x, to.z], 1_500.0);
         life.people_round(jet);
         self.life = Some(life);
+        self.country = Some(country);
     }
 
     /// Hand the renderer what lives in view of a display of this size.
     pub fn show_life(&mut self, display: (u32, u32), renderer: &mut Renderer) {
         let camera = self.camera().0;
+        if self.helo.as_ref().is_some_and(|h| h.sea().is_some()) {
+            return renderer.life.show(&Picture::default());
+        }
         if let Some(life) = &mut self.life {
             let sight = Sight::new(camera.eye, camera.att, camera.fov_y, display.0 as f64 / display.1.max(1) as f64);
             renderer.life.show(life.picture(&sight, self.shown.time));
@@ -293,6 +392,9 @@ impl App {
 
     fn obey(&mut self, input: &DeviceInput, raw: &DeviceInput, dt: f64) -> Intent {
         let rest = Intent::Thumb(Thumb { speed: SPEED_START, ..Default::default() });
+        if let Some(helo) = &mut self.helo {
+            helo.rest();
+        }
         match self.menu.page {
             Page::Title => {
                 if self.reader.read(input).choose {
@@ -303,12 +405,27 @@ impl App {
             }
             // Nobody has touched anything yet: the jet flies itself.
             Page::Flying if self.device == Device::None => rest,
+            Page::Flying if let Some(helo) = &mut self.helo => {
+                for order in helo.read(input, dt) {
+                    self.order(order, raw);
+                }
+                rest
+            }
             Page::Flying => {
                 let (intent, orders) = self.hands.fly(input, &self.now, dt);
                 for order in orders {
                     self.order(order, raw);
                 }
                 intent
+            }
+            Page::Paused if self.wait.is_some() => {
+                let p = self.reader.read(input);
+                // Back returns to the menu. So does a tap, or any press once there is nothing to wait for.
+                if p.back || p.choose && (self.wait == Some(Wait::Failed) || self.device == Device::Touch) {
+                    self.wait = None;
+                    self.trip = self.tripped;
+                }
+                rest
             }
             Page::Paused if self.device == Device::Touch && self.card.is_none() && input.pressed & button::A != 0 => {
                 let choices = self.menu.choices();
@@ -341,6 +458,7 @@ impl App {
                 self.gate.close(raw);
             }
             Order::Restart => self.restart(),
+            Order::Again if self.helo.is_some() => self.restart(),
             Order::Again if self.now.approach.grade.is_some() => {
                 self.begin = if self.begin == Begin::Overhead { Begin::Overhead } else { Begin::StraightIn };
                 self.restart();
@@ -367,15 +485,18 @@ impl App {
         match choice {
             Choice::Resume => {
                 // Choosing another place to begin and closing the menu is asking to begin there.
-                if self.begin != self.begun {
+                if (self.begin, self.trip) != (self.begun, self.tripped) {
                     self.restart();
                 }
-                self.go(Page::Flying, raw);
+                self.fly_on(raw);
             }
             Choice::Restart => {
                 self.restart();
-                self.go(Page::Flying, raw);
+                self.fly_on(raw);
             }
+            // From the helicopter it leads back to the jet, where it was left.
+            Choice::Begin if self.trip.is_some() => self.trip = None,
+            Choice::Helicopter if self.land.runway().is_some() => self.trip = Trip::after(self.trip),
             Choice::Begin if self.land.runway().is_some() => {
                 self.begin = match self.begin {
                     Begin::Air => Begin::Runway,
@@ -384,11 +505,12 @@ impl App {
                     Begin::StraightIn => Begin::Air,
                 }
             }
-            Choice::Begin => {
+            Choice::Begin | Choice::Helicopter => {
                 // On a first visit to the web page the land comes after the flight has begun.
-                self.say("THE RUNWAY IS STILL ON ITS WAY");
+                self.say("THE LAND IS STILL ON ITS WAY");
                 self.go(Page::Flying, raw);
             }
+            Choice::Help if self.helo.is_some() => self.change_handling(),
             Choice::Help => {
                 self.settings.help = !self.settings.help;
                 self.hands.help = self.settings.help;
@@ -400,10 +522,17 @@ impl App {
             Choice::Credits => self.turn_card(Card::Credits),
             Choice::Classic => self.leaving = true,
             Choice::End => {
-                self.begin = Begin::Air;
+                (self.begin, self.trip) = (Begin::Air, None);
                 self.restart();
                 self.go(Page::Title, raw);
             }
+        }
+    }
+
+    /// Into the air, unless there is something to wait for first.
+    fn fly_on(&mut self, raw: &DeviceInput) {
+        if self.wait.is_none() {
+            self.go(Page::Flying, raw);
         }
     }
 
@@ -433,7 +562,15 @@ impl App {
         self.clock.forget();
     }
 
+    /// Begin what the player has chosen, or wait for it with the last flight standing still behind.
     fn restart(&mut self) {
+        if self.trip.is_some() && self.files != Files::Here {
+            self.wait = Some(Wait::Coming);
+            if self.files == Files::Away {
+                self.files = Files::Wanted;
+            }
+            return;
+        }
         if let Some(life) = &mut self.life {
             life.restart();
         }
@@ -441,9 +578,11 @@ impl App {
             Some(runway) => Flight::from(self.begin, self.settings.handling, &runway),
             None => Flight::new(self.settings.handling),
         };
-        self.begun = self.begin;
+        self.helo = self.trip.map(|trip| HeloPlay::new(trip.sortie(), self.settings.helicopter, self.land.as_ref()));
+        self.menu.helicopter = self.helo.is_some();
+        (self.begun, self.tripped) = (self.begin, self.trip);
         self.thump = 0.0;
-        self.now = self.flight.frame(self.land.as_ref());
+        self.now = self.picture_now();
         self.before = self.now.clone();
         self.shown = self.now.clone();
         self.hands = Hands::holding(self.now.player.throttle, self.settings.help);
@@ -461,6 +600,12 @@ impl App {
     }
 
     fn change_handling(&mut self) {
+        if let Some(helo) = &mut self.helo {
+            helo.hands.help = helo_hands::next(helo.hands.help);
+            self.settings.helicopter = helo.hands.help;
+            self.unsaved = true;
+            return self.say(hud::words::helicopter_help(self.settings.helicopter).1);
+        }
         let (law, words) = match self.settings.handling {
             Handling::Original => (Handling::Corrected, "CORRECTED HANDLING"),
             Handling::Corrected => (Handling::Original, "ORIGINAL HANDLING"),
@@ -479,6 +624,9 @@ impl App {
     fn notice_events(&mut self) {
         for event in &self.now.events {
             match event.kind {
+                EventKind::CrashedGround | EventKind::CrashedWater if let Some(helo) = &self.helo => {
+                    log::info!("the helicopter: {}", helo.fault().unwrap_or("lost"));
+                }
                 EventKind::CrashedGround => match self.flight.fault {
                     Some(fault) => log::info!("broke up on the runway: {}", fault.words()),
                     None => log::info!("hit the ground"),
@@ -507,8 +655,8 @@ impl App {
     fn feedback(&self) -> Feedback {
         let flying = self.menu.page == Page::Flying;
         let jet = &self.shown.player;
-        let shake = if self.flight.jet.buffet { 0.35 } else { 0.0 };
-        let rumble = match self.flight.crashed {
+        let shake = if self.helo.is_none() && self.flight.jet.buffet { 0.35 } else { 0.0 };
+        let rumble = match self.crashed() {
             _ if !flying => [0.0; 2],
             Some(t) => [(1.0 - 2.0 * t).max(0.0) as f32; 2],
             None if self.thump > 0.0 => [self.thump.min(1.0) as f32; 2],
@@ -531,7 +679,13 @@ impl App {
     }
 
     fn camera_from(&self, view: View) -> (Camera, Seat) {
-        camera(view, &self.shown.player, &self.chase, self.hands.look)
+        match (&self.helo, view) {
+            (Some(helo), View::Cockpit) => helo_view::cockpit(&self.shown.player, helo.hands.look),
+            (Some(helo), View::Chase) => {
+                (helo.chase.camera(&self.shown.player, helo.hands.look, &|at| helo.floor(self.land.as_ref(), at)), Seat::Outside)
+            }
+            (None, _) => camera(view, &self.shown.player, &self.chase, self.hands.look),
+        }
     }
 
     /// One scene from each place the player can sit, to be drawn once while loading.
@@ -566,8 +720,15 @@ impl App {
                     Device::Touch if words == WHERE_HELP_IS => glass::FIRST_HINT,
                     _ => words,
                 }),
-                crashed: self.flight.crashed,
-                fault: self.flight.fault,
+                crashed: self.crashed(),
+                fault: match &self.helo {
+                    Some(helo) => helo.fault(),
+                    None => self.flight.fault.map(|f| f.words()),
+                },
+                helo: self.helo.as_ref(),
+                land: self.land.as_ref(),
+                trip: self.trip,
+                wait: self.wait,
                 runway: self.land.runway(),
                 landed: self.flight.rollout.and_then(|on| on.touchdown).and_then(|t| Some((self.flight.landing()?, t))),
                 rotate: rotate_speed(&self.flight.jet),

@@ -2,6 +2,7 @@
 
 use crate::app::{App, Feedback, weather};
 use crate::assets::Assets;
+use crate::helo_assets::HeloAssets;
 use crate::pace::Pace;
 use crate::timing::Cost;
 use guns_core::DeviceInput;
@@ -9,8 +10,10 @@ use guns_metalfx::Scaler;
 use guns_render::guns_life::Country;
 use guns_render::guns_world::Ground;
 use guns_render::{CloudField, Gpu, GpuError, OverlayPass, Quality, Renderer, wgpu};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
 use web_time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +38,10 @@ pub struct Screen {
     /// The graphics card has stopped, and nothing drawn is seen any more.
     gone: Arc<AtomicBool>,
     shown: u64,
+    /// Where the files are, if they are on a disk, for those that are read only when they are wanted.
+    folder: Option<PathBuf>,
+    reading: Option<JoinHandle<Result<HeloAssets, String>>>,
+    helicopter: Option<Result<HeloAssets, String>>,
 }
 
 impl Screen {
@@ -93,6 +100,9 @@ impl Screen {
             first_scale: quality.scale,
             gone,
             shown: 0,
+            folder: None,
+            reading: None,
+            helicopter: None,
         })
     }
 
@@ -106,6 +116,48 @@ impl Screen {
         self.renderer.give_clouds(&growing.join().map_err(|_| "the clouds did not grow")?);
         log::info!("loaded in {:.0} ms", milliseconds(start));
         Ok(ground)
+    }
+
+    /// The rest of the files are here too, and are read when the player asks for what they show.
+    pub fn read_later(&mut self, folder: &Path) {
+        self.folder = Some(folder.to_owned());
+    }
+
+    /// The helicopter's files, read on another thread when they are asked for.
+    fn fetch_helicopter(&mut self, app: &mut App) {
+        if let Some(folder) = self.folder.as_ref().filter(|_| app.wants_helicopter()) {
+            let folder = folder.clone();
+            self.reading = Some(std::thread::spawn(move || HeloAssets::read(&folder)?.prepared()));
+        }
+        if let Some(reading) = self.reading.take_if(|r| r.is_finished()) {
+            self.helicopter = Some(reading.join().unwrap_or_else(|_| Err("reading them failed".into())));
+        }
+        if let Some(files) = self.helicopter.take_if(|_| app.waits_for_helicopter()) {
+            self.bring_helicopter(app, files);
+        }
+    }
+
+    /// The files have come, prepared, or could not be had. They wait until the player does: somebody who has gone
+    /// back to the jet should not see it stop for a moment.
+    pub fn give_helicopter(&mut self, files: Result<HeloAssets, String>) {
+        self.helicopter = Some(files);
+    }
+
+    /// Put the helicopter on the graphics card, draw it once where nobody sees it, and tell the game.
+    fn bring_helicopter(&mut self, app: &mut App, files: Result<HeloAssets, String>) {
+        let start = Instant::now();
+        let came = files.and_then(|f| f.load(&mut self.renderer));
+        app.helicopter_arrives(came.is_ok());
+        match came {
+            Ok(()) => {
+                app.set_the_scene(&mut self.renderer);
+                self.rehearse(app);
+                log::info!("the helicopter is ready after {:.0} ms", milliseconds(start));
+            }
+            Err(why) => log::error!("no helicopter: {why}"),
+        }
+        // The time this took says nothing about how long a picture takes.
+        self.last = None;
     }
 
     /// The land as those who live on it know it, once it is loaded.
@@ -141,11 +193,13 @@ impl Screen {
 
     /// One picture: move the game on to the moment it will be seen, and draw that.
     pub fn show(&mut self, app: &mut App, shown_at: f64, size: (u32, u32), input: &DeviceInput) -> (Outcome, Feedback) {
+        self.fetch_helicopter(app);
         let start = Instant::now();
         app.set_shape(size);
         let feedback = app.advance(shown_at, input);
         let think = milliseconds(start);
         if app.take_cut() {
+            app.set_the_scene(&mut self.renderer);
             self.renderer.cut();
         }
         let (outcome, wait, draw) = self.draw(app, size);

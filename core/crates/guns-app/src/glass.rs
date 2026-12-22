@@ -4,6 +4,7 @@
 //! A phone's own unit is the point, about a sixth of a millimetre. Everything here is laid out in points
 //! and drawn in the overlay's units.
 
+use crate::helo_play::HeloPlay;
 use crate::hud::{Shown, words};
 use crate::runway::Landing;
 use guns_core::math::wrap_tau;
@@ -109,19 +110,42 @@ pub fn under_heading(o: &mut Overlay, g: &Glass, words: &str, ink: Ink) {
 
 /// How a landing went, and that a tap is for another.
 pub fn landed(o: &mut Overlay, g: &Glass, device: Device, landing: &Landing, bad: bool) {
+    done(o, g, landing.reason, Some(landing.grade), words::again(device), if bad { AMBER } else { GREEN });
+}
+
+/// A card in the middle: what happened, a number if there is one, and what a tap does.
+pub fn done(o: &mut Overlay, g: &Glass, words: &str, grade: Option<u32>, next: &str, ink: Ink) {
     let u = g.unit();
     let [left, top, right, bottom] = g.clear(o.width);
-    let (centre, half, tall) = ((left + right) * 0.5, (150.0 * u).min((right - left) * 0.5), 120.0 * u);
+    let more = if grade.is_some() { 48.0 } else { 0.0 };
+    let (centre, half, tall) = ((left + right) * 0.5, (150.0 * u).min((right - left) * 0.5), (72.0 + more) * u);
     let head = (top + bottom - tall) * 0.5;
     o.panel([centre - half, head], [2.0 * half, tall], 12.0 * u, CARD);
-    for (words, foot, most, ink) in [
-        (landing.reason, 28.0, 12.0, if bad { AMBER } else { GREEN }),
-        (&format!("{}", landing.grade) as &str, 76.0, 34.0, WHITE),
-        (words::again(device), 104.0, 11.0, WHITE),
-    ] {
+    let mut line = |words: &str, foot: f32, most: f32, ink: Ink| {
         let size = (most * u).min((2.0 * half - 24.0 * u) / Overlay::text_width(words, 1.0));
         o.text(words, [centre, head + foot * u], Align::Middle, size, ink);
+    };
+    line(words, 28.0, 12.0, ink);
+    if let Some(grade) = grade {
+        line(&format!("{grade}"), 76.0, 34.0, WHITE);
     }
+    line(next, 56.0 + more, 11.0, WHITE);
+}
+
+/// Speed and height of the helicopter along the top, with the torque under the speed.
+pub fn helicopter(o: &mut Overlay, s: &Shown, g: &Glass, helo: &HeloPlay) {
+    let (u, from) = (g.unit(), o.mark());
+    let [left, top, right, _] = g.clear(o.width);
+    let (aircraft, foot) = (&s.frame.player, top + 14.0 * u);
+    let speed = format!("{:.0} KT", to_kt(aircraft.vel.flat().length()));
+    let height = format!("{:.0} FT UP", to_ft(helo.flight.helo.height.max(0.0)));
+    o.text(&speed, [left, foot], Align::Left, 13.0 * u, WHITE);
+    o.text(&height, [right, foot], Align::Right, 13.0 * u, WHITE);
+    let (y, long) = (foot + 10.0 * u, 60.0 * u);
+    let torque = (aircraft.power / helo.flight.helo.torque_limit()) as f32;
+    o.line([left, y], [left + long, y], u, QUIET);
+    o.line([left, y], [left + long * torque.clamp(0.0, 1.1), y], 3.0 * u, if torque > 1.0 { AMBER } else { WHITE });
+    o.shade_since(from, EDGE);
 }
 
 /// A passing message, under the numbers.
@@ -161,7 +185,7 @@ pub fn pause(o: &mut Overlay, s: &Shown, g: &Glass) {
 pub fn controls(o: &mut Overlay, s: &Shown, g: &Glass) {
     let (u, wide) = (g.unit(), o.width);
     let [left, top, right, bottom] = g.clear(wide);
-    let rows = words::controls(s.device);
+    let rows = words::controls(s.device, s.helo.is_some());
     let centre = (left + right) * 0.5;
     // Side by side when the phone lies down, and one above the other when it stands.
     let stacked = wide < HEIGHT;

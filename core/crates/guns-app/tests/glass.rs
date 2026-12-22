@@ -68,9 +68,9 @@ fn a_tap_opens_the_menu_chooses_a_line_and_beside_it_goes_back() {
     assert_eq!(p.app.page(), Page::Paused);
     p.tap(20.0, 20.0);
     assert_eq!(p.app.page(), Page::Flying);
-    // "End flight" is third in the second column.
+    // "End flight" is last in the second column.
     p.tap(400.0, 200.0);
-    p.tap(600.0, 215.0);
+    p.tap(600.0, 296.0);
     assert_eq!(p.app.page(), Page::Title);
     p.tap(400.0, 200.0);
     assert_eq!(p.app.page(), Page::Flying);

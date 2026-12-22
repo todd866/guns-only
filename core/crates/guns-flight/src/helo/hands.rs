@@ -215,7 +215,7 @@ impl Hands {
             self.height = None;
             return rate;
         }
-        let height = *self.height.get_or_insert(helo.pos.y + 0.8 * helo.vel.y);
+        let height = *self.height.get_or_insert(helo.pos.y + 1.5 * helo.vel.y);
         // Hold the height above sea level, but not into rising ground.
         let clear = highest_ahead(helo, below) + STANDS + lerp(1.5, 25.0, smoothstep(helo.vel.flat().length(), 5.0, 40.0));
         (0.7 * (height.max(clear) - helo.pos.y)).clamp(-3.0, 6.0)
@@ -470,6 +470,10 @@ impl Spot {
         }
         let to = (self.place(helo) - helo.pos).flat();
         let away = to.length();
+        // Standing, or lying in water, with the place somewhere else means leaving.
+        if (helo.on_ground() || helo.afloat > 0.0) && away > 6.0 {
+            self.landing = false;
+        }
         let speed = if self.fixed.is_none() { lerp(16.0, EASY_AHEAD, smoothstep(away, CRUISING, FURTHEST)) } else { (0.45 * away).min((3.2 * away).sqrt()).min(20.0) };
         // Something tall in the way is climbed over before it is reached.
         let short = highest_round(helo, below) + STANDS + 5.0 - helo.pos.y;

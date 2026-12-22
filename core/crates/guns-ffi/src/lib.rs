@@ -57,6 +57,7 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     // SAFETY: promised by the caller.
     let folder = unsafe { std::ffi::CStr::from_ptr(config.assets) }.to_str().map_err(|e| e.to_string())?;
     let ground = screen.load(&Assets::read(folder.as_ref())?)?;
+    screen.read_later(folder.as_ref());
     let mut app = App::new(Box::new(ground), saved, config.flags & abi::start::DEMO != 0);
     app.set_machine(&screen.machine());
     if let Some(country) = screen.country() {

@@ -5,7 +5,7 @@ use crate::helo::{HeloFlight, Job};
 use crate::land::Land;
 use guns_core::math::{lag, lerp, smoothstep, wrap_pi};
 use guns_core::units::{FT, KT, deg};
-use guns_core::{JetFrame, Quat, V3, v3};
+use guns_core::{Frame, JetFrame, Quat, V3, v3};
 use guns_flight::helo::jobs::Stage;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 use guns_render::{Camera, Seat, head};
@@ -41,7 +41,6 @@ impl HeloChase {
     }
 
     pub fn camera(&self, aircraft: &JetFrame, look: Look, land: &dyn Fn(V3) -> f64) -> Camera {
-        
         let hook = aircraft.surfaces.rotors.hook.map_or(0.0, |h| -h[1] as f64);
         let low = 1.0 - smoothstep(aircraft.agl, 3.0, 30.0);
         // Low down, look from a little to one side, past the tail at where the wheels will go.
@@ -68,10 +67,26 @@ const GO: Ink = [0.20, 1.0, 0.40, 0.95];
 const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
 const EDGE: Ink = [0.0, 0.02, 0.03, 0.55];
 const SAFE: f32 = 90.0;
+/// Just above the instrument panel, from the seat, looking ahead.
+const GLARESHIELD: f32 = 720.0;
+
+/// What it takes to write over the picture.
+pub struct Seen<'a> {
+    pub flight: &'a HeloFlight,
+    pub frame: &'a Frame,
+    pub camera: &'a Camera,
+    pub land: &'a dyn Land,
+    /// From the seat, where the dials say most of it and must not be written over.
+    pub inside: bool,
+    /// Flown with one thumb, which moves a circle on the ground.
+    pub thumb: bool,
+    /// Something else writes speed and height: a phone has no room for these.
+    pub small: bool,
+}
 
 /// Speed, height and torque; the place to go; the thumb's spot; and, low down, how it drifts.
-pub fn overlay(flight: &HeloFlight, frame: &guns_core::Frame, camera: &Camera, land: &dyn Land, thumb: bool, display: (u32, u32)) -> Overlay {
-    let mut o = Overlay::new(display);
+pub fn write(o: &mut Overlay, s: &Seen) {
+    let Seen { flight, frame, camera, land, .. } = *s;
     let aircraft = &frame.player;
     let wide = o.width;
     let from = o.mark();
@@ -81,7 +96,8 @@ pub fn overlay(flight: &HeloFlight, frame: &guns_core::Frame, camera: &Camera, l
     };
     // A ring lying on the ground or deck.
     let lying = |o: &mut Overlay, middle: V3, radius: f64, width: f32, ink: Ink| {
-        let at = |i: usize| on_screen(middle + V3::from_heading(i as f64 / 24.0 * guns_core::math::TAU, 0.0) * radius);
+        let inside = |p: &[f32; 2]| (4.0..wide - 4.0).contains(&p[0]) && (4.0..HEIGHT - 4.0).contains(&p[1]);
+        let at = |i: usize| on_screen(middle + V3::from_heading(i as f64 / 24.0 * guns_core::math::TAU, 0.0) * radius).filter(inside);
         for i in 0..24 {
             if let (Some(a), Some(b)) = (at(i), at(i + 1)) {
                 o.line(a, b, width, ink);
@@ -96,10 +112,12 @@ pub fn overlay(flight: &HeloFlight, frame: &guns_core::Frame, camera: &Camera, l
         let away = (goal - aircraft.pos).length();
         let ink = if flight.stage() == Stage::Working { GO } else { AMBER };
         if away < 220.0 {
-            lying(&mut o, goal + V3::UP * 0.15, if matches!(flight.sortie().job, Job::Winch { .. }) { 1.8 } else { 4.0 }, 3.0, ink);
+            lying(o, goal + V3::UP * 0.15, if matches!(flight.sortie().job, Job::Winch { .. }) { 1.8 } else { 4.0 }, 3.0, ink);
         }
         if let Some([x, y]) = on_screen(goal + V3::UP * (2.0 + 0.02 * away)) {
-            let (x, y) = (x.clamp(SAFE, wide - SAFE), y.clamp(SAFE, HEIGHT - 2.0 * SAFE));
+            // Never over the instrument panel.
+            let foot = if s.inside { GLARESHIELD } else { HEIGHT - 2.0 * SAFE };
+            let (x, y) = (x.clamp(SAFE, wide - SAFE), y.clamp(SAFE + 40.0, foot));
             for side in [-9.0, 9.0] {
                 o.line([x + side, y - 14.0], [x, y], 3.0, ink);
             }
@@ -107,30 +125,17 @@ pub fn overlay(flight: &HeloFlight, frame: &guns_core::Frame, camera: &Camera, l
             o.text(&far, [x, y - 38.0], Align::Middle, 17.0, ink);
         }
     }
-    if thumb && aircraft.alive {
+    if s.thumb && aircraft.alive {
         let place = flight.spot.place(&flight.helo);
         let ground = if let Some(ship) = flight.sortie().ship { ship.from.y } else { land.height(place.x, place.z) };
         let shown = V3 { y: ground + 0.2, ..place };
-        lying(&mut o, shown, 3.0 + 0.012 * (shown - camera.eye).length(), 3.5, if flight.spot.landing { GO } else { INK });
+        lying(o, shown, 3.0 + 0.012 * (shown - camera.eye).length(), 3.5, if flight.spot.landing { GO } else { INK });
     }
 
-    // Numbers, where a crew says them: speed left, height right, torque in the middle.
-    let y = HEIGHT - SAFE;
-    let number = |o: &mut Overlay, x: f32, align: Align, value: String, name: &str, ink: Ink| {
-        o.text(&value, [x, y - 30.0], align, 30.0, ink);
-        o.text(name, [x, y + 8.0], align, 13.0, QUIET);
-    };
-    let ground_speed = aircraft.vel.flat().length() / KT;
-    number(&mut o, SAFE, Align::Left, format!("{ground_speed:.0}"), "KNOTS", INK);
-    let feet = (flight.helo.height.max(0.0) / FT).round();
-    let climb = aircraft.vel.y / FT * 60.0;
-    number(&mut o, wide - SAFE, Align::Right, format!("{feet:.0}"), "FEET UP", if climb < -900.0 && feet < 300.0 { AMBER } else { INK });
-    let torque = aircraft.power / flight.helo.torque_limit();
-    let ink = if torque > 1.0 { AMBER } else { INK };
-    let (middle, half) = (wide * 0.5, 90.0);
-    o.line([middle - half, y - 14.0], [middle + half, y - 14.0], 2.0, QUIET);
-    o.line([middle - half, y - 14.0], [middle - half + 2.0 * half * (torque as f32).clamp(0.0, 1.1), y - 14.0], 7.0, ink);
-    o.text("TORQUE", [middle, y + 8.0], Align::Middle, 13.0, QUIET);
+    let middle = wide * 0.5;
+    if !s.small {
+        numbers(o, s);
+    }
     // Close to the ground: a dot that moves as the aircraft drifts, against a ring that stands for still.
     if flight.helo.height < 25.0 && !aircraft.on_ground {
         let (heading, _, _) = aircraft.att.heading_pitch_bank();
@@ -138,18 +143,34 @@ pub fn overlay(flight: &HeloFlight, frame: &guns_core::Frame, camera: &Camera, l
         let v = aircraft.vel.flat() - if flight.sortie().job == Job::Deck { still } else { V3::ZERO };
         let nose = V3::from_heading(heading, 0.0);
         let (across, ahead) = (v.dot(V3::UP.cross(nose)) as f32, v.dot(nose) as f32);
-        let at = [middle, y - 78.0];
+        let at = [middle, if s.inside { GLARESHIELD - 20.0 } else { HEIGHT - SAFE - 40.0 }];
         o.ring(at, 26.0, 2.0, QUIET);
         let p = [at[0] + (across * 9.0).clamp(-26.0, 26.0), at[1] - (ahead * 9.0).clamp(-26.0, 26.0)];
         o.ring(p, 3.5, 5.0, if v.length() < 0.8 { GO } else { INK });
     }
-    if done {
-        let words = match flight.landing {
-            Some(l) => format!("DOWN AND SAFE   {}", l.grade(&flight.helo)),
-            None => "ABOARD".into(),
-        };
-        o.text(&words, [middle, 250.0], Align::Middle, 28.0, GO);
-    }
     o.shade_since(from, EDGE);
-    o
+}
+
+/// Speed on the left with the torque under it, as the jet's power is, and height on the right. From outside they
+/// stand along the foot of the picture. From the seat that is the instrument panel, so there they stand on
+/// either side of the view ahead, where the jet has them.
+fn numbers(o: &mut Overlay, s: &Seen) {
+    let (aircraft, middle) = (&s.frame.player, o.width * 0.5);
+    let (left, right, y) = if s.inside { (middle - 480.0, middle + 480.0, HEIGHT * 0.5) } else { (SAFE, o.width - SAFE, HEIGHT - SAFE - 44.0) };
+    let feet = (s.flight.helo.height.max(0.0) / FT).round();
+    let sinking = aircraft.vel.y / FT * 60.0 < -900.0 && feet < 300.0;
+    let speed = format!("{:.0}", aircraft.vel.flat().length() / KT);
+    for (x, align, value, name, ink) in [
+        (left, Align::Left, speed, "KNOTS", INK),
+        (right, Align::Right, format!("{feet:.0}"), "FEET UP", if sinking { AMBER } else { INK }),
+    ] {
+        o.text(&value, [x, y - 24.0], align, 32.0, ink);
+        o.text(name, [x, y], align, 14.0, QUIET);
+    }
+    let torque = aircraft.power / s.flight.helo.torque_limit();
+    let ink = if torque > 1.0 { AMBER } else { INK };
+    let (long, foot) = (130.0, y + 18.0);
+    o.line([left, foot], [left + long, foot], 2.0, QUIET);
+    o.line([left, foot], [left + long * (torque as f32).clamp(0.0, 1.1), foot], 7.0, ink);
+    o.text("TORQUE", [left, foot + 26.0], Align::Left, 14.0, QUIET);
 }

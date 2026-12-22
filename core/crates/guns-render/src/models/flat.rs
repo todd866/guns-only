@@ -14,9 +14,15 @@ pub fn is_flat(file: &[u8]) -> bool {
 
 /// The two pictures of one skin, each with its smaller sizes. Takes a good part of a second.
 pub fn flatten(color: Picture, detail: Picture) -> Result<[Vec<u8>; 2], ModelError> {
+    flatten_without(color, detail, 0)
+}
+
+/// The same without the largest sizes, for a machine with little memory.
+pub fn flatten_without(color: Picture, detail: Picture, largest: usize) -> Result<[Vec<u8>; 2], ModelError> {
     let detail = shrink_detail(detail);
     let color = shrink_color(color, &detail)?;
-    Ok([write(&color), write(&detail)])
+    let from = largest.min(detail.len() - 1);
+    Ok([write(&color[from..]), write(&detail[from..])])
 }
 
 fn write(levels: &[Picture]) -> Vec<u8> {

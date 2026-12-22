@@ -21,6 +21,8 @@ pub enum Choice {
     Restart,
     /// Where the next flight begins.
     Begin,
+    /// What to do in the helicopter, or the jet instead.
+    Helicopter,
     Handling,
     View,
     Help,
@@ -31,13 +33,28 @@ pub enum Choice {
     Classic,
 }
 
-const CHOICES: [Choice; 10] = [
+const CHOICES: [Choice; 11] = [
     Choice::Resume,
     Choice::Restart,
     Choice::Begin,
+    Choice::Helicopter,
     Choice::Handling,
     Choice::View,
     Choice::Help,
+    Choice::Controls,
+    Choice::Credits,
+    Choice::End,
+    Choice::Classic,
+];
+
+/// The same in the helicopter, which has one way of handling.
+const IN_HELICOPTER: [Choice; 10] = [
+    Choice::Resume,
+    Choice::Restart,
+    Choice::Begin,
+    Choice::Helicopter,
+    Choice::Help,
+    Choice::View,
     Choice::Controls,
     Choice::Credits,
     Choice::End,
@@ -102,11 +119,14 @@ pub struct Menu {
     pub item: usize,
     /// The old game is there to go to.
     pub classic: bool,
+    /// It is the helicopter that is being flown.
+    pub helicopter: bool,
 }
 
 impl Menu {
     pub fn choices(&self) -> &'static [Choice] {
-        if self.classic { &CHOICES } else { &CHOICES[..CHOICES.len() - 1] }
+        let all: &[Choice] = if self.helicopter { &IN_HELICOPTER } else { &CHOICES };
+        if self.classic { all } else { &all[..all.len() - 1] }
     }
 
     pub fn pause(&mut self) {
@@ -129,7 +149,7 @@ impl Menu {
         if p.back {
             return Some(Choice::Resume);
         }
-        p.choose.then_some(CHOICES[self.item])
+        p.choose.then_some(self.choices()[self.item])
     }
 }
 
@@ -157,7 +177,7 @@ mod tests {
 
     #[test]
     fn back_resumes_a_paused_flight() {
-        let mut menu = Menu { page: Page::Flying, item: 3, classic: false };
+        let mut menu = Menu { page: Page::Flying, item: 3, ..Default::default() };
         assert_eq!(menu.press(Presses { back: true, ..Default::default() }), None);
         menu.pause();
         assert_eq!((menu.page, menu.item), (Page::Paused, 0));

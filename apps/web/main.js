@@ -1,10 +1,10 @@
-import start, { Game } from "./guns.js";
+import start, { Game, helicopter_files } from "./guns.js";
 import { Controls } from "./controls.js";
 import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4, SPEED = 8;
+const FLYING = 1, LOST = 2, CLASSIC = 4, SPEED = 8, HEIGHT = 16, HELICOPTER = 32;
 const SETTINGS = "guns-only-flight";
 
 const canvas = document.getElementById("game");
@@ -12,6 +12,7 @@ const words = document.getElementById("words");
 const say = document.getElementById("say");
 const bar = document.querySelector("#bar i");
 const speed = document.getElementById("speed");
+const label = speed.querySelector("span");
 const base = new URL("../", import.meta.url);
 const here = new URLSearchParams(location.search);
 const began = performance.now();
@@ -114,6 +115,29 @@ async function bringTheRest(game, module, first, room) {
   setTimeout(() => room.end(), 10_000);
 }
 
+/** The helicopter, for somebody who has chosen to fly it. The game says that it is on its way. */
+async function bringTheHelicopter(game, module, little) {
+  const { ask, end } = helper(module);
+  try {
+    const [names, skins] = helicopter_files();
+    const got = await load(names);
+    const files = names.map(name => got[name]);
+    // One skin after another, so that their working copies are never there together. Two may share a detail picture.
+    const given = [...files];
+    for (let i = 0; i < skins.length; i += 2) {
+      const [color, detail] = [skins[i], skins[i + 1]];
+      [files[color], files[detail]] = await ask("pair", given[color].slice(), given[detail].slice(), little);
+    }
+    game.helicopter(files);
+    console.log(`[guns] page: the helicopter is here after ${since()}, ${names.reduce((sum, name) => sum + FILES[name].bytes, 0)} bytes`);
+  } catch (error) {
+    console.warn("[guns] page: no helicopter:", error);
+    game.helicopter([]);
+  } finally {
+    end();
+  }
+}
+
 async function main() {
   if (!navigator.gpu) {
     return stop(`This page draws with WebGPU, which this browser does not have.<br>
@@ -203,6 +227,13 @@ async function main() {
     if (flying) away = false;
     if (controls.touched) lamp.keep(flying);
     speed.hidden = !(state & SPEED);
+    if (!speed.hidden && label.textContent !== (state & HEIGHT ? "HEIGHT" : "SPEED")) {
+      const [what, more, less] = state & HEIGHT ? ["HEIGHT", "Up", "Down"] : ["SPEED", "Faster", "Slower"];
+      label.textContent = what;
+      document.getElementById("faster").ariaLabel = more;
+      document.getElementById("slower").ariaLabel = less;
+    }
+    if (state & HELICOPTER) bringTheHelicopter(game, module, !large);
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     const settings = game.unsaved();
     if (settings) remembered.write(settings);

@@ -245,7 +245,7 @@ impl Hands {
     }
 }
 
-fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {
+pub(crate) fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {
     orders.iter().filter(|(b, _)| bits & b != 0).map(|(_, o)| *o).collect()
 }
 

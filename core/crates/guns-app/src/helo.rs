@@ -23,6 +23,16 @@ pub enum Ask {
     Thumb(Slide),
 }
 
+impl Ask {
+    /// Somebody is doing something.
+    pub fn moves(&self) -> bool {
+        match self {
+            Ask::Sticks(a, _) => a.pitch != 0.0 || a.roll != 0.0 || a.climb != 0.0,
+            Ask::Thumb(slide) => slide.x != 0.0 || slide.y != 0.0,
+        }
+    }
+}
+
 impl Default for Ask {
     fn default() -> Self {
         Ask::Sticks(Default::default(), 0.0)
