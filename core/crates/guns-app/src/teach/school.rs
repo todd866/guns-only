@@ -192,7 +192,7 @@ impl School {
     /// Whether helped hands suit the jet as it is. On the ground and with the wheels down it is flown by hand.
     pub fn suits(&self, settings: &Settings, device: Device, jet: &JetFrame) -> bool {
         // A thumb on glass has a way of its own, which is as easy: see hands.rs.
-        self.listens() || settings.easy && device != Device::Touch && !jet.on_ground && jet.surfaces.gear == 0.0
+        self.listens() || (settings.easy || device == Device::Remote) && device != Device::Touch && !jet.on_ground && jet.surfaces.gear == 0.0
     }
 
     /// Turn the controls into what the jet is asked for, with whatever help is due.
@@ -441,7 +441,7 @@ impl School {
         }
         if let Some(leader) = &mut self.leader {
             let known = &mut self.teacher.known;
-            match leader.think(frame, device, dt) {
+            match leader.think(frame, device, self.teacher.easy || device == Device::Remote, self.ring, dt) {
                 Some(Learned::Taxied) => known.taxied += 1,
                 Some(Learned::Joined) => known.joined += 1,
                 None => {

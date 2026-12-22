@@ -37,8 +37,6 @@ pub enum Help {
     /// Looks after the power, steadies the stick a little close in, and gets out of the way by itself in time.
     #[default]
     All,
-    /// Eases off if he is about to run past, gets out of the way in time, and nothing else.
-    Brake,
     None,
 }
 
@@ -173,11 +171,22 @@ impl Wing {
 
     /// What the air behind everybody does to the player, and to each other.
     pub fn disturb(&mut self, player: &mut Jet, his: &Wake) {
-        const WITHIN: f64 = 1_500.0;
+        // It is only felt behind somebody or beside him, and only a few hundred metres back is it strong.
+        let feels = |jet: &Jet, of: &Jet| {
+            // Coming in to land, everybody stays above and upwind of the one before. Neither the friends nor the help know
+            // how to yet, and would be blown off the runway, so for now there are no wakes with the wheels down.
+            if jet.gear.leg > 0.0 {
+                return false;
+            }
+            let from = jet.pos - of.pos;
+            let ahead = of.vel.unit_or(V3::FORWARD);
+            let along = from.dot(ahead);
+            (-900.0..25.0).contains(&along) && from.reject(ahead).length() < 50.0 + 0.3 * along.abs()
+        };
         let mut on_him = Outside::default();
         for f in &self.friends {
             if let Body::Flight(f) = &f.body
-                && (f.jet.pos - player.pos).length() < WITHIN
+                && feels(player, &f.jet)
             {
                 on_him = on_him.and(f.wake().on(player));
             }
@@ -185,12 +194,11 @@ impl Wing {
         let on: Vec<(usize, Outside)> = (self.friends.iter().enumerate())
             .filter_map(|(i, f)| Some((i, if let Body::Flight(f) = &f.body { &f.jet } else { return None })))
             .map(|(i, jet)| {
-                let near = |at: V3| (at - jet.pos).length() < WITHIN;
-                let mut all = if near(player.pos) { his.on(jet) } else { Outside::default() };
+                let mut all = if feels(jet, player) { his.on(jet) } else { Outside::default() };
                 for (j, o) in self.friends.iter().enumerate() {
                     if let Body::Flight(o) = &o.body
                         && i != j
-                        && near(o.jet.pos)
+                        && feels(jet, &o.jet)
                     {
                         all = all.and(o.wake().on(jet));
                     }

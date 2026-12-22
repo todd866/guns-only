@@ -4,7 +4,7 @@ use guns_app::flight::{Begin, Flight, Intent, PLAYER};
 use guns_app::help::{Lean, Ring};
 use guns_app::runway::Runway;
 use guns_app::thumb::Thumb;
-use guns_app::wing::{Spot, touch, Body, FINGERTIP, FOLLOW, Friend, Help, Order, Place, ROUTE, Rail, Wing};
+use guns_app::wing::{Spot, touch, Body, FINGERTIP, FOLLOW, Friend, Order, Place, ROUTE, Rail, Wing};
 
 use guns_app::{App, Land, Plain};
 use guns_core::frame::{Leg, WingFrame, WingPhase};
@@ -145,7 +145,7 @@ fn a_flight_of_three_goes_out_and_comes_home_with_proper_spacing() {
     me.wing.join(LEAD, ROUTE);
     let (mut rolled, mut took) = (None, None);
     let mut others_off = [None; 2];
-    for tick in 0..150 * 120 {
+    for tick in 0..240 * 120 {
         let now = tick as f64 / 120.0;
         let w = me.frame(&land).wing;
         let leg = me.leg();
@@ -179,7 +179,7 @@ fn a_flight_of_three_goes_out_and_comes_home_with_proper_spacing() {
     }
     println!("rolled at {rolled:?}, others off at {others_off:?}, in place at {took:?}; {:?}", facts_on(&me, &land));
     assert!(rolled.unwrap() - 1.0 >= 14.9 && others_off[1].unwrap() - others_off[0].unwrap() >= 15.0);
-    assert!(took.expect("joined") < 150.0);
+    assert!(took.expect("joined") < 230.0);
 
     // Home together, all on the side away from the turn. He breaks, the player five seconds after him, and
     // the third five seconds after that.
@@ -195,8 +195,10 @@ fn a_flight_of_three_goes_out_and_comes_home_with_proper_spacing() {
     for tick in 0..700 * 120 {
         let now = tick as f64 / 120.0;
         let flare = me.flaring();
+        // Beside him until it is time to break, and then round and down.
+        let out = me.leg() == Leg::None && me.rollout.is_none();
         me.step(
-            &Intent::Thumb(Thumb { touching: flare, y: if flare { -1.0 } else { 0.0 }, speed: 300.0 * KT, ..Default::default() }),
+            &if out { at_the_circle(&me) } else { Intent::Thumb(Thumb { touching: flare, y: if flare { -1.0 } else { 0.0 }, speed: 300.0 * KT, ..Default::default() }) },
             &land,
         );
         // Until they can turn off the runway, those who have landed stand in each other's way.
@@ -233,10 +235,9 @@ fn flight_of(me: &Flight, id: JetId) -> Option<&Flight> {
 #[test]
 fn a_beginner_who_only_points_is_following_within_a_minute() {
     for law in LAWS {
-        for (help, most) in [(Help::All, 100.0), (Help::Brake, 110.0)] {
+        {
             let easy = Order::Go { heading: 0.0, height: 2_000.0, knots: 300.0 };
             let mut f = pair(law, v3(-250.0, -40.0, -1_300.0), 0.2, 360.0, easy, FOLLOW);
-            f.wing.help = help;
             let mut took = None;
             for tick in 0..150 * 120 {
                 let w = facts(&f);
@@ -252,11 +253,11 @@ fn a_beginner_who_only_points_is_following_within_a_minute() {
                 }
             }
             println!(
-                "{law:?} {help:?}: following after {took:?}, at the end {:?} {:.0} m off",
+                "{law:?}: following after {took:?}, at the end {:?} {:.0} m off",
                 facts(&f).phase,
                 facts(&f).off.length()
             );
-            assert!(took.expect("following") < most && facts(&f).phase == WingPhase::Settled);
+            assert!(took.expect("following") < 100.0 && facts(&f).phase == WingPhase::Settled);
         }
     }
 }

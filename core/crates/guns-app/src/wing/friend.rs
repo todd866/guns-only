@@ -259,6 +259,11 @@ impl Friend {
         }
     }
 
+    /// He flies on the player, or is on his way to, and it is for him to keep clear and not for the player.
+    pub fn follows_the_player(&self) -> bool {
+        matches!(self.doing(), Order::With { lead: PLAYER, .. } | Order::Find { .. } | Order::Follow { lead: PLAYER, .. })
+    }
+
     /// Near enough to somebody to be worth keeping clear of, without working out anything else about him.
     pub fn is_near(&self, pos: V3) -> bool {
         let at = match &self.body {
@@ -372,7 +377,7 @@ impl Friend {
                 }
                 let mut intent = fly(f, &mut self.hold, order, acc, (self.lean, self.level, self.knots), self.floor);
                 if follows && !busy {
-                    self.avoid.watch(&f.jet, std::slice::from_ref(player));
+                    self.avoid.watch(&f.jet, std::slice::from_ref(player), 3.0);
                     if self.avoid.flying.is_some() {
                         intent = Intent::Stick(self.avoid.stick(&f.jet));
                     }

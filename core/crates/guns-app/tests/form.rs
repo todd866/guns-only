@@ -45,7 +45,7 @@ impl Hand {
         if self.seen.len() > 30 {
             self.seen.pop_front();
         }
-        if tick % 12 == 0 {
+        if tick.is_multiple_of(12) {
             let (w, his_bank, [aside, climb]) = self.seen[0];
             // He sees him rolling, too, and rolls with him.
             let his_bank = his_bank + (his_bank - self.last_bank).clamp(-0.02, 0.02) * 3.5;
@@ -73,9 +73,9 @@ impl Hand {
                 (pitch + shake(&mut self.random, 0.006)).clamp(-0.4, 0.7),
             ];
             // The speed he closes at is on the display, and so is what it should be.
-            let along = -w.off.z;
+
             let closing = w.closing * if w.distance > 200.0 { 1.0 } else { 0.0 } + if w.distance > 200.0 { 0.0 } else { along_speed(f) };
-            let want = if along > 0.0 { w.overtake } else { w.overtake };
+            let want = w.overtake;
             let short = want - closing;
             self.trim = (self.trim + 0.0035 * short.clamp(-6.0, 6.0)).clamp(0.0, 1.0);
             let lever = (self.trim + 0.05 * short).clamp(0.0, 1.0);
@@ -115,7 +115,7 @@ impl Trace {
         Trace { name: name.into(), rows: "seconds,feet_to_leader,feet_right,feet_up,feet_ahead,closing_kt,roll_stick,pitch_stick,throttle,g,leader_bank,room_ft\n".into() }
     }
     fn note(&mut self, tick: u32, f: &Flight, c: &Controls) {
-        if tick % 12 != 0 {
+        if !tick.is_multiple_of(12) {
             return;
         }
         let (w, him) = (f.wing.facts(), f.wing.friends[0].spot());

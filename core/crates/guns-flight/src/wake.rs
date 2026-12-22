@@ -86,7 +86,7 @@ impl Wake {
         let right = jet.att.right().reject(along).unit_or(jet.att.right());
         let now = Shed { middle: jet.pos, right, strength: strength(jet), tick: self.tick };
         self.now = Some(now);
-        if self.tick % u64::from(EVERY) == 0 {
+        if self.tick.is_multiple_of(u64::from(EVERY)) {
             self.shed.push_front(now);
             self.shed.truncate(KEPT);
         }

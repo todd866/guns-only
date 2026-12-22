@@ -361,8 +361,8 @@ impl Flight {
         }
         if !is && self.wing.help != Help::None && !self.wing.friends.is_empty() && !stick.override_limit {
             let was = self.avoid.flying.is_some();
-            let near: Vec<Spot> = self.wing.friends.iter().filter(|f| !f.fallen && f.is_near(self.jet.pos)).map(Friend::spot).collect();
-            self.avoid.watch(&self.jet, &near);
+            let near: Vec<Spot> = self.wing.friends.iter().filter(|f| !f.fallen && !f.follows_the_player() && f.is_near(self.jet.pos)).map(Friend::spot).collect();
+            self.avoid.watch(&self.jet, &near, 0.0);
             let is = self.avoid.flying.is_some();
             if is {
                 stick = self.avoid.stick(&self.jet);
@@ -538,9 +538,8 @@ impl Flight {
             Intent::Ring(r) => (r.power.abs() < 0.5, 0.0),
             Intent::Stick(_) | Intent::Drive(_) => return stick,
         };
-        let passing = facts.phase == WingPhase::Overshot || join::too_fast(facts.distance, facts.closing);
         let mut out = stick;
-        if free && (self.wing.help == Help::All || self.wing.help == Help::Brake && passing) {
+        if free && self.wing.help == Help::All {
             out.power = self.assist.power(&self.jet, &lead, &place);
             self.assist.wants = 0.0;
         } else if let Power::Lever(lever) = stick.power {
