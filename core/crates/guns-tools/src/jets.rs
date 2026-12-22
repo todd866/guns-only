@@ -82,7 +82,7 @@ fn home() -> PathBuf {
 fn load(stage: &mut Stage, dir: &Path) {
     let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| eprintln!("no {name}: {e}")).ok();
     let family = |stem: &str| Some([read(&format!("{stem}_lod0.glb"))?, read(&format!("{stem}_lod1.glb"))?, read(&format!("{stem}_lod2.glb"))?]);
-    let mut put = |kinds: &[(JetKind, &[Vec<u8>; 3])], detail: &str, colors: &[(Livery, &str)]| {
+    let mut put = |kinds: &[(JetKind, &[Vec<u8>; 3])], detail: &str, colors: &[(Livery, String)]| {
         let Some(detail) = read(detail) else { return };
         let colors: Vec<(Livery, Vec<u8>)> = colors.iter().filter_map(|(l, name)| Some((*l, read(name)?))).collect();
         let files = AircraftFiles {
@@ -95,18 +95,13 @@ fn load(stage: &mut Stage, dir: &Path) {
         }
     };
     if let Some(f22) = family("f22/f22") {
-        put(&[(JetKind::F22, &f22)], "f22/f22_detail.png", &[(Livery::Raptor, "f22/f22_color.png")]);
+        put(&[(JetKind::F22, &f22)], "f22/f22_detail.png", &[(Livery::Raptor, "f22/f22_color.png".into())]);
     }
-    let flankers = [(JetKind::Su27, family("flanker/flanker_su27")), (JetKind::Su35, family("flanker/flanker_su35"))];
-    let flankers: Vec<_> = flankers.iter().filter_map(|(k, f)| Some((*k, f.as_ref()?))).collect();
-    if !flankers.is_empty() {
-        let paint = [
-            (Livery::Regular, "flanker/flanker_regular_color.png"),
-            (Livery::Veteran, "flanker/flanker_veteran_color.png"),
-            (Livery::Duellist, "flanker/flanker_duellist_color.png"),
-            (Livery::Ace, "flanker/flanker_ace_color.png"),
-        ];
-        put(&flankers, "flanker/flanker_detail.png", &paint);
+    for (kind, name) in [(JetKind::Su27, "flanker/flanker_su27"), (JetKind::Su35, "flanker/flanker_su35")] {
+        let Some(flanker) = family(name) else { continue };
+        let paint = [(Livery::Regular, "regular"), (Livery::Veteran, "veteran"), (Livery::Duellist, "duellist"), (Livery::Ace, "ace")];
+        let paint = paint.map(|(livery, pilot)| (livery, format!("{name}_{pilot}_color.png")));
+        put(&[(kind, &flanker)], &format!("{name}_detail.png"), &paint);
     }
     if let (Some(model), Some(color), Some(detail)) = (read("cockpit/cockpit.glb"), read("cockpit/cockpit_color.png"), read("cockpit/cockpit_detail.png")) {
         if let Err(e) = stage.load_cockpit(&CockpitFiles { model: &model, color: &color, detail: &detail }) {
@@ -194,7 +189,7 @@ fn chase() -> Shot {
         frame: Frame { player, ..Default::default() },
         camera: Camera { eye, att: view, fov_y: deg(60.0), near: 0.1 },
         seat: Seat::Outside,
-        sun: V3::from_heading(deg(-62.0), deg(9.0)),
+        sun: V3::from_heading(deg(118.0), deg(11.0)),
         time: 3.0,
     }
 }
@@ -341,7 +336,7 @@ fn roll(turn: f64) -> Shot {
         frame: Frame { player, ..Default::default() },
         camera: Camera { eye: player.pos + view.rotate(v3(0.0, 3.0, -17.0)), att: view, fov_y: deg(52.0), near: 0.1 },
         seat: Seat::Outside,
-        sun: V3::from_heading(deg(-62.0), deg(14.0)),
+        sun: V3::from_heading(deg(118.0), deg(14.0)),
         time: turn * 2.0,
     }
 }

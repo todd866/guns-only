@@ -74,9 +74,12 @@ mod tests {
         for i in 0..720 {
             let bank = i as f64 * math::PI / 360.0;
             let sun = guns_core::Quat::from_heading_pitch_bank(0.7, 0.0, bank).unrotate(V3::from_heading(1.9, 0.2));
-            let tip = fit(sun, &jet(), 0.0).square.point(v3(6.8, 0.0, -2.0));
+            let view = fit(sun, &jet(), 0.0);
+            let tip = view.square.point(v3(6.8, 0.0, -2.0));
+            let tip = v3(tip.x * view.half.0, tip.y * view.half.1, 0.0);
             if let Some(b) = before {
-                assert!((tip - b as V3).length() < 0.03, "jumped at {i}");
+                // Half a degree moves a wingtip about six centimetres.
+                assert!((tip - b as V3).length() < 0.12, "jumped at {i}");
             }
             before = Some(tip);
         }

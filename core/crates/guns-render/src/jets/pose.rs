@@ -197,7 +197,7 @@ mod tests {
             let behind = v3(0.0, 0.0, -0.5);
             assert!(moved(&part("flaperon_l", along, behind, -0.3, 0.6), &s).y < -0.1);
             assert!(moved(&part("nozzle_up_r", along, behind, -0.3, 0.3), &s).y > 0.1);
-            assert!(moved(&part("flap_le_l", along, -behind, -0.1, 0.5), &s).y < -0.1);
+            assert!(moved(&part("flap_le_l", along, -behind, -0.4, 0.5), &s).y < -0.1);
             assert!(moved(&part("rudder_r", v3(0.0, flip, 0.0), behind, -0.5, 0.5), &s).x < -0.1);
         }
     }
