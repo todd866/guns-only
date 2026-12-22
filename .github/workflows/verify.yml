@@ -75,7 +75,7 @@ jobs:
   browser-smoke:
     name: Published browser and HUD smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 55
 
     steps:
       - name: Check out repository
@@ -121,6 +121,12 @@ jobs:
             /nodeReuse:false
           python3 tools/terrain/hydrate_rapier_atlas.py verify \
             --atlas-dir "${{ runner.temp }}/guns-only-publish/wwwroot/content/packs/ukraine-modern/environment/terrain-atlas"
+
+      - name: Restore the test browsers
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/smoke/package-lock.json') }}
 
       - name: Install locked browser toolchain
         id: smoke_deps
