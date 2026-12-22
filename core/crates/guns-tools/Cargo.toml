@@ -19,7 +19,6 @@ bake = ["dep:ctt-astcenc"]
 
 [dependencies]
 guns-app.workspace = true
-guns-audio.workspace = true
 guns-core.workspace = true
 guns-metalfx.workspace = true
 guns-render.workspace = true

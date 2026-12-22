@@ -2,8 +2,8 @@
 
 use crate::dsp::{CHUNK, Rate, Stereo};
 
-/// -1.5 dB, which leaves room for what a converter draws between the samples.
-pub const CEILING: f32 = 0.841;
+/// -2 dB, which leaves room for what a converter draws between the samples.
+pub const CEILING: f32 = 0.79;
 const RELEASE: f32 = 0.12;
 
 #[derive(Clone, Copy, Debug)]

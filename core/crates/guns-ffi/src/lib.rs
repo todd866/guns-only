@@ -5,7 +5,7 @@ mod logging;
 mod sound;
 mod surface;
 
-use guns_app::guns_audio::Board;
+use guns_app::guns_audio::{Bank, Board};
 use guns_app::{App, Assets, Outcome, Screen};
 use guns_render::Quality;
 use std::sync::Arc;
@@ -17,6 +17,7 @@ pub struct Engine {
     saved: String,
     /// What there is to hear, for the audio thread.
     board: Arc<Board>,
+    bank: Arc<Bank>,
 }
 
 /// # Safety
@@ -61,11 +62,28 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     }
     // SAFETY: promised by the caller.
     let folder = unsafe { std::ffi::CStr::from_ptr(config.assets) }.to_str().map_err(|e| e.to_string())?;
+    let bank = open_sounds(folder);
     let ground = screen.load(&Assets::read(folder.as_ref())?)?;
     let mut app = App::new(Box::new(ground), saved, config.flags & abi::start::DEMO != 0);
     app.set_machine(&screen.machine());
     screen.rehearse(&app);
-    Ok(Engine { app, screen, saved: String::new(), board: Arc::default() })
+    Ok(Engine { app, screen, saved: String::new(), board: Arc::default(), bank })
+}
+
+/// The real recordings, opened behind the first pictures. Without them there is still what is made on the spot.
+fn open_sounds(folder: &str) -> Arc<Bank> {
+    let bank = Arc::<Bank>::default();
+    let (filling, folder) = (bank.clone(), std::path::Path::new(folder).join("sound"));
+    std::thread::spawn(move || {
+        for pack in ["flight.gsn", "ground.gsn"] {
+            let opened = std::fs::read(folder.join(pack)).map_err(|e| e.to_string()).and_then(|bytes| filling.open(&bytes));
+            match opened {
+                Ok(()) => log::info!("sound: {pack} is open"),
+                Err(why) => log::error!("sound: {pack}: {why}"),
+            }
+        }
+    });
+    bank
 }
 
 /// # Safety

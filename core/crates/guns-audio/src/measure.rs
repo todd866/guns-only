@@ -109,6 +109,11 @@ pub fn true_peak(sound: &Sound) -> f64 {
     for side in sound {
         for i in 0..side.len() as isize {
             most = most.max(side[i as usize].abs() as f64);
+            // A wave rises little between samples: only near the top is it worth a look.
+            let near = |k: isize| side.get((i + k).max(0) as usize).map_or(0.0, |x| x.abs() as f64);
+            if near(0).max(near(1)) < 0.6 * most {
+                continue;
+            }
             for quarter in 1..4 {
                 let t = quarter as f64 / 4.0;
                 let sum: f64 = (1 - REACH..=REACH)

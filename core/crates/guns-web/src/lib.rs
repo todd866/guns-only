@@ -7,6 +7,7 @@
 
 mod prepare;
 
+use guns_app::guns_audio::Place;
 use guns_app::{App, Floor, Outcome, SKY, Screen, weather};
 use guns_core::{DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
@@ -77,6 +78,8 @@ const FLYING: u32 = 1 << 0;
 const LOST: u32 = 1 << 1;
 const CLASSIC: u32 = 1 << 2;
 const QUIET: u32 = 1 << 3;
+/// The story is on the ground, and wants the sounds of it.
+const GROUND: u32 = 1 << 4;
 
 #[wasm_bindgen]
 impl Game {
@@ -125,7 +128,7 @@ impl Game {
     }
 
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
-    /// two triggers. Returns [`FLYING`], [`LOST`], [`CLASSIC`] and [`QUIET`].
+    /// two triggers. Returns [`FLYING`], [`LOST`], [`CLASSIC`], [`QUIET`] and [`GROUND`].
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -160,6 +163,7 @@ impl Game {
             (outcome == Outcome::Lost, LOST),
             (self.app.wants_classic(), CLASSIC),
             (feedback.quiet, QUIET),
+            (self.app.heard().place() != Place::Flight, GROUND),
         ];
         Ok(bits.into_iter().filter(|(on, _)| *on).map(|(_, bit)| bit).sum())
     }

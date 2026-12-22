@@ -191,6 +191,11 @@ impl App {
         self.sound.play(cue);
     }
 
+    /// For a page of the story: be heard to be there, and not in the flight. See `guns_audio::Heard`.
+    pub fn set_sound_scene(&mut self, scene: Option<Heard>) {
+        self.sound.set_scene(scene);
+    }
+
     fn listen(&mut self, playing: bool) {
         let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
         self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings);

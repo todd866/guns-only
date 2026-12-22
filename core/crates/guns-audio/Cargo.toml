@@ -1,6 +1,6 @@
 [package]
 name = "guns-audio"
-description = "What the jet sounds like, made from nothing but numbers: no recordings"
+description = "What there is to hear: real recordings, woven and shaped, and a synthesiser over them"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,4 +10,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+lewton = { version = "0.10.2", default-features = false, features = ["ogg"] }
 libm.workspace = true

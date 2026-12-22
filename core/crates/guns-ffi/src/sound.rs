@@ -16,7 +16,7 @@ pub unsafe extern "C" fn guns_sound_create(engine: *const Engine, rate: f64) -> 
     // SAFETY: promised by the caller.
     let Some(engine) = (unsafe { engine.as_ref() }) else { return std::ptr::null_mut() };
     log::info!("sound at {rate} samples a second");
-    Box::into_raw(Box::new(Sound { board: engine.board.clone(), synth: Synth::new(rate as f32) }))
+    Box::into_raw(Box::new(Sound { board: engine.board.clone(), synth: Synth::new(rate as f32, engine.bank.clone()) }))
 }
 
 /// # Safety

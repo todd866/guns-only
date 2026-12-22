@@ -1,13 +1,28 @@
-//! What the pilot hears, under a helmet and a canopy.
+//! What there is to hear in the cockpit, before a helmet takes its share.
+//!
+//! Most of it is recorded inside real F-22s: four stretches of one steady roar on a drone of about 100 hertz,
+//! calm, brisk, hard and pulling, blended by how the jet is flown. What has to answer the pilot at once is made
+//! on the spot and laid over that: the rush of speed, the engines' shafts, the burner's shove, buffet, wheels.
 
-use crate::dsp::{CHUNK, Chunk, Drift, Filter, Follow, Gain, Rate, Stereo, Turn, soft};
+use crate::bank::{Bank, Clip, ROAR, Weave};
+use crate::dsp::{CHUNK, Chunk, Drift, Filter, Gain, Rate, Stereo, Turn, soft};
+use crate::place::Bed;
 use crate::synth::{Hiss, Now};
 
 /// Turns of the fan's shaft a second at idle, and how many more at full power. An estimate.
 pub const SHAFT: [f32; 2] = [104.0, 62.0];
 
+/// The pull is a short recording, so it is cut up finer.
+const PULL: Weave = Weave { scrap: [0.9, 1.8], overlap: 0.35 };
+/// What is made on the spot, against the recordings.
+const MADE: f32 = 0.10;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Cockpit {
+    calm: Bed,
+    brisk: Bed,
+    hard: Bed,
+    pull: Bed,
     rush: [[Filter; 2]; 2],
     rush_gain: [Gain; 2],
     torn: Filter,
@@ -28,17 +43,12 @@ pub struct Cockpit {
     shake_gain: Gain,
     creak: Filter,
     creak_gain: Gain,
-    breath: [Filter; 2],
-    breath_gain: Gain,
-    breath_at: f32,
-    straining: Follow,
     legs: [Filter; 2],
     legs_gain: Gain,
     pump: Turn,
     pump_gain: Gain,
     wheels: [Filter; 2],
     wheels_gain: Gain,
-    helmet: [[Filter; 2]; 2],
     wander: Drift,
     flutter: Drift,
     throb: Drift,
@@ -46,7 +56,12 @@ pub struct Cockpit {
 
 impl Cockpit {
     pub fn new(rate: Rate) -> Cockpit {
+        let bed = |clip, weave, seed| Bed::new(clip, weave, seed, rate);
         Cockpit {
+            calm: bed(Clip::CabinCalm, ROAR, 1),
+            brisk: bed(Clip::Cabin, ROAR, 2),
+            hard: bed(Clip::CabinHard, ROAR, 3),
+            pull: bed(Clip::CabinPull, PULL, 4),
             rush: Default::default(),
             rush_gain: Default::default(),
             torn: Default::default(),
@@ -67,24 +82,19 @@ impl Cockpit {
             shake_gain: Default::default(),
             creak: Default::default(),
             creak_gain: Default::default(),
-            breath: Default::default(),
-            breath_gain: Default::default(),
-            breath_at: 0.0,
-            straining: Default::default(),
             legs: Default::default(),
             legs_gain: Default::default(),
             pump: Default::default(),
             pump_gain: Default::default(),
             wheels: Default::default(),
             wheels_gain: Default::default(),
-            helmet: Default::default(),
             wander: Drift::new(0x1234_5671, 0.7, rate),
             flutter: Drift::new(0x2345_6713, 9.0, rate),
             throb: Drift::new(0x3456_7123, 11.0, rate),
         }
     }
 
-    pub fn play(&mut self, now: &Now, hiss: &Hiss, joints: &Chunk, rate: Rate) -> Stereo {
+    pub fn play(&mut self, bank: &Bank, now: &Now, hiss: &Hiss, joints: &Chunk, rate: Rate) -> Stereo {
         let Now { power: p, burner: b, kick, wind, fast, torn, shake, .. } = *now;
         let (wander, flutter, throb) = (self.wander.next(), self.flutter.next(), self.throb.next());
 
@@ -131,7 +141,6 @@ impl Cockpit {
 
         self.creak.tune(210.0 + 60.0 * now.load, 3.0, rate);
         let creak = self.creak_gain.to(0.10 * now.load * (0.5 + 0.5 * flutter.abs()).min(1.5));
-        let breath = self.breathe(now.strain, rate);
 
         // Legs and doors in the wind, and the pump that moves them.
         self.legs[0].tune(150.0, 0.7, rate);
@@ -144,12 +153,22 @@ impl Cockpit {
         self.wheels[1].tune(380.0, 0.9, rate);
         let wheels = self.wheels_gain.to(0.30 * now.rolling * (1.0 + 0.25 * throb));
 
-        // Muffs and foam take the top off. As the pilot goes, so does the rest.
-        for filter in self.helmet.iter_mut().flatten() {
-            filter.tune(2_600.0 - 2_000.0 * now.faint, 0.6, rate);
-        }
-
+        // Everything the jet does pushes the recordings from calm towards hard.
+        let work = (0.80 * wind.min(1.6) + 0.70 * b + 0.25 * p * p - 0.10 * (1.0 - p)).clamp(0.0, 2.0);
+        let up = soft((work - 0.45) / 0.45);
+        let over = soft((work - 1.05) / 0.55);
+        let loud = 0.34 + 0.62 * work;
         let mut out = [[0.0; CHUNK]; 2];
+        let root = libm::sqrtf;
+        // A jet with its engines stopped has none of this.
+        let loud = loud * soft(now.turning * 1.3);
+        let wide = 0.45;
+        let top = [22.0, 5_500.0 + 6_000.0 * fast];
+        self.calm.add(&mut out, bank, 0.80 * loud * root(1.0 - up), 1.0, top, wide, rate);
+        self.brisk.add(&mut out, bank, 0.90 * loud * root(up * (1.0 - over)), 1.0, top, wide, rate);
+        self.hard.add(&mut out, bank, 0.95 * loud * root(up * over), 1.0, top, wide, rate);
+        self.pull.add(&mut out, bank, 1.10 * loud * now.load * (0.75 + 0.25 * lumps), 1.0, top, wide, rate);
+
         for i in 0..CHUNK {
             let (white, pink) = (hiss.white[2][i], hiss.pink[2][i]);
             let shaft: f32 = self
@@ -177,32 +196,12 @@ impl Cockpit {
                 + self.pump.sine(212.0, rate) * (1.0 + 0.5 * white) * pump.at(i)
                 + (self.wheels[0].low(pink) + 0.7 * self.wheels[1].band(pink)) * wheels.at(i)
                 + 0.8 * joints[i];
-            // His own breath is inside the mask, not behind the helmet.
-            let own = (self.breath[0].band(white) + 0.5 * self.breath[1].band(white)) * breath.at(i);
             for (side, out) in out.iter_mut().enumerate() {
                 let rush = self.rush[side][0].band(hiss.pink[side][i]) * rush[0].at(i)
                     + self.rush[side][1].band(hiss.pink[side][i]) * rush[1].at(i);
-                let [first, second] = &mut self.helmet[side];
-                out[i] = second.low(first.low(middle + rush)) + own;
+                out[i] += MADE * (middle + rush);
             }
         }
         out
-    }
-
-    /// Straining against load: hold hard, and every three seconds let it go and snatch another. Quiet
-    /// otherwise.
-    fn breathe(&mut self, strain: f32, rate: Rate) -> crate::dsp::Slide {
-        let strain = self.straining.to(strain, 0.15, rate);
-        // The hold starts as the load comes on.
-        self.breath_at = if strain < 0.03 { 0.35 } else { (self.breath_at + rate.chunk / 3.0).fract() };
-        let t = self.breath_at * 3.0;
-        let (level, hz) = match t {
-            t if t < 0.22 => (soft(t / 0.05) * (1.0 - soft((t - 0.05) / 0.17)), 700.0),
-            t if t < 0.75 => (0.75 * soft((t - 0.22) / 0.15) * (1.0 - soft((t - 0.55) / 0.20)), 1_350.0),
-            _ => (0.0, 1_350.0),
-        };
-        self.breath[0].tune(hz, 1.5, rate);
-        self.breath[1].tune(hz * 2.3, 2.0, rate);
-        self.breath_gain.to(0.16 * level * soft(strain * 1.5))
     }
 }

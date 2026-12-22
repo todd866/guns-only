@@ -65,8 +65,18 @@ try {
     let broke = false;
     node.onprocessorerror = () => { broke = true; };
     node.connect(context.destination);
+    // The recordings, opened on a thread of their own as the page does.
+    const pack = await fetchFile(new URL("../", code), FILES["sound-flight"]);
+    const clips = await new Promise((resolve, reject) => {
+      const opener = new Worker(new URL("opener.js", code), { type: "module" }), clips = [];
+      opener.onerror = reject;
+      opener.onmessage = ({ data }) => data ? clips.push(data) : resolve(clips);
+      opener.postMessage({ program, pack });
+    });
+    for (const clip of clips) node.port.postMessage(clip);
     // In the order of `Heard` in guns-audio.
-    const cruise = new Float32Array(31);
+    const { exports: run } = await WebAssembly.instantiate(await WebAssembly.compile(program));
+    const cruise = new Float32Array(run.guns_sound_size());
     Object.assign(cruise, { 1: 1, 2: 1, 5: 0.6, 7: 26000, 8: 0.62, 9: 2, 17: 1 });
     const say = heard => { node.port.postMessage(heard); return new Promise(later => setTimeout(later, 200)); };
     context.suspend(0).then(() => say(cruise)).then(() => context.resume());
@@ -78,10 +88,10 @@ try {
       const part = made.getChannelData(side).subarray(from * 48000, to * 48000);
       return Math.sqrt(part.reduce((sum, x) => sum + x * x, 0) / part.length);
     }));
-    return { broke, cruise: loud(1, 2), paused: loud(3, seconds), cost, bytes: FILES.sound.bytes };
+    return { broke, cruise: loud(1, 2), paused: loud(3, seconds), cost, clips: clips.length, bytes: FILES.sound.bytes, flight: FILES["sound-flight"].bytes, ground: FILES["sound-ground"].bytes };
   });
   console.log(`page: sound ${JSON.stringify(sound)}`);
-  assert(!sound.broke && sound.cruise > 0.01 && sound.cruise < 0.3 && sound.paused === 0, "the synthesiser in the browser");
+  assert(!sound.broke && sound.cruise > 0.01 && sound.cruise < 0.3 && sound.paused === 0 && sound.clips === 12, "the synthesiser in the browser");
   await without.close();
 
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
@@ -120,6 +130,7 @@ try {
   assert(!lines.some(l => l.includes("page: sound at")), "nothing plays before anybody has pressed anything");
   await page.keyboard.press("KeyI");
   await heard("page: sound at", 60);
+  await heard("sound-flight is open", 60);
   await page.waitForTimeout(6000);
   const level = await page.evaluate(() => {
     const samples = new Float32Array(window.ear.fftSize);

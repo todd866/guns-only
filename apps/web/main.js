@@ -4,7 +4,7 @@ import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Sound } from "./sound.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8;
+const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16;
 const SETTINGS = "guns-only-flight";
 
 const canvas = document.getElementById("game");
@@ -121,7 +121,7 @@ async function main() {
   game.rehearse();
 
   const controls = new Controls(window);
-  const sound = new Sound(load(["sound"]).then(f => f.sound));
+  const sound = new Sound(name => load([name]).then(f => f[name]));
   canvas.focus();
   const rest = () => { controls.release(); game.pause(); sound.rest(game.heard()); };
   // The demo is flown by nobody, so nobody has to be watching.
@@ -161,6 +161,7 @@ async function main() {
     if (state & CLASSIC) return location.assign("/classic.html");
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     sound.tell(game.heard(), !!(state & QUIET));
+    if (state & GROUND) sound.bring("sound-ground");
     const settings = game.unsaved();
     if (settings) remembered.write(settings);
     if (!shown) {

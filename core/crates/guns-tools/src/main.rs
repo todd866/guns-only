@@ -8,7 +8,6 @@
 //! `guns metalfx DIRECTORY` checks the scaler on a Mac; see metalfx.rs.
 //! `guns time` says how long the whole picture takes on this machine; see timing.rs.
 //! `guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the jet over the land; see world.rs.
-//! `guns sound FOLDER` writes a flight's sound to files and measures it; see sound.rs.
 //! `guns sky NAME DIR [WIDTHxHEIGHT] [detail]` draws named views of the sky.
 #![allow(clippy::disallowed_methods)]
 
@@ -21,7 +20,6 @@ mod metalfx;
 mod offscreen;
 mod picture;
 mod sky;
-mod sound;
 mod timing;
 mod world;
 
@@ -40,10 +38,9 @@ fn main() {
         Some("world") => world::run(&args[1..]),
         Some("metalfx") => metalfx::run(&args[1..]),
         Some("time") => timing::run(&args[1..]),
-        Some("sound") => sound::run(&args[1..]),
         Some("sky") => sky::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sound FOLDER\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);
         }
     }

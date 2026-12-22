@@ -10,10 +10,13 @@ export class Sound {
   #node;
   #silent = 0;
   #resting;
+  #load;
+  #packs = new Set();
 
-  /** `program` promises the bytes of the synthesiser. */
-  constructor(program) {
-    this.#program = program;
+  /** `load` fetches a file by name. */
+  constructor(load) {
+    this.#load = load;
+    const program = this.#program = load("sound");
     program.catch(error => console.error("[guns] page: no sound:", error));
     // The first may come before a browser counts it as a press, so each one tries until it plays.
     const press = () => this.wake();
@@ -47,7 +50,28 @@ export class Sound {
     node.onprocessorerror = () => console.error("[guns] page: the sound broke down");
     node.connect(context.destination);
     this.#node = node;
+    this.bring("sound-flight");
     console.log(`[guns] page: sound at ${context.sampleRate} samples a second`);
+  }
+
+  /** Recordings, once somebody can hear them. What there is without them goes on meanwhile. */
+  bring(name) {
+    if (!this.#node || this.#packs.has(name)) return;
+    this.#packs.add(name);
+    Promise.all([this.#program, this.#load(name)]).then(([program, pack]) => {
+      const opener = new Worker(new URL("./opener.js", import.meta.url), { type: "module" });
+      opener.onerror = event => console.error("[guns] page: no recordings:", event.message);
+      opener.onmessage = ({ data }) => {
+        if (data) return this.#node.port.postMessage(data, [data.samples.buffer]);
+        opener.terminate();
+        console.log(`[guns] page: ${name} is open`);
+      };
+      opener.postMessage({ program, pack }, [pack.buffer]);
+    }).catch(error => {
+      // Try again the next time it is wanted.
+      this.#packs.delete(name);
+      console.warn("[guns] page: no recordings yet:", error);
+    });
   }
 
   /** After every picture: what there is to hear, and whether that is only the menu. */

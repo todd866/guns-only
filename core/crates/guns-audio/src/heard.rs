@@ -1,5 +1,7 @@
 //! What the game tells the synthesiser.
 
+use crate::ear::Wearing;
+use crate::place::Place;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Something heard once.
@@ -22,10 +24,36 @@ pub enum Cue {
     GateMissed,
     Medal,
     NewBest,
+    /// The jet asks for a look at something: one soft bing.
+    Bing,
+    // The story. A step falls on whatever floor the place has.
+    Step,
+    /// On metal, wherever: a ladder, or the stairs up to the old jet.
+    StairStep,
+    /// The bar of an outside door pushed, and the same door falling shut.
+    DoorOpens,
+    DoorShuts,
+    Cup,
+    Chair,
+    BagDown,
+    Buckle,
+    HelmetOn,
+    Visor,
+    /// Latches home, the seal fills, and the world goes away.
+    CanopySealed,
+    /// The F-22 taxiing with a touch of power. Also heard by itself when it does that.
+    Moan,
+    /// Ground power comes on in the old jet.
+    PowerOn,
+    Toaster,
+    /// A telephone on a table.
+    Phone,
+    /// Whoever is in the bank as the voice, over the radio.
+    Voice,
 }
 
 impl Cue {
-    pub const ALL: [Cue; 12] = [
+    pub const ALL: [Cue; 29] = [
         Cue::Move,
         Cue::Choose,
         Cue::Back,
@@ -38,6 +66,23 @@ impl Cue {
         Cue::GateMissed,
         Cue::Medal,
         Cue::NewBest,
+        Cue::Bing,
+        Cue::Step,
+        Cue::StairStep,
+        Cue::DoorOpens,
+        Cue::DoorShuts,
+        Cue::Cup,
+        Cue::Chair,
+        Cue::BagDown,
+        Cue::Buckle,
+        Cue::HelmetOn,
+        Cue::Visor,
+        Cue::CanopySealed,
+        Cue::Moan,
+        Cue::PowerOn,
+        Cue::Toaster,
+        Cue::Phone,
+        Cue::Voice,
     ];
 }
 
@@ -121,6 +166,42 @@ heard! {
     alive: 0.0 .. 1.0,
     /// How hard it last touched down: 1 is firm.
     firmness: 0.0 .. 3.0,
+
+    /// Metres from the jet to a listener outside. 0 is a camera flying along with it.
+    far: 0.0 .. 20_000.0,
+    /// How high the jet is above the ground a listener stands on, metres. 0 if he does not stand on any.
+    up: 0.0 .. 10_000.0,
+    /// The engines: 0 turning .. 1 stopped.
+    stopped: 0.0 .. 1.0,
+    /// The small turbine that starts them, 0..1.
+    apu: 0.0 .. 1.0,
+    /// The canopy: 0 down and sealed .. 1 up.
+    open: 0.0 .. 1.0,
+    /// Which [`Place`] this is, and what the listener has on his head: a [`Wearing`].
+    place: 0.0 .. 10.0,
+    wearing: 0.0 .. 4.0,
+    /// How lively the people in the room are, 0..1. A far room on a slow link follows later.
+    stir: 0.0 .. 1.0,
+    /// Power in the old jet, 0..1.
+    mains: 0.0 .. 1.0,
+    /// Somebody is sending on the radio, and how well he comes in; and one's own switch.
+    radio: 0.0 .. 1.0,
+    key: 0.0 .. 1.0,
+}
+
+impl Heard {
+    pub fn set_place(&mut self, place: Place) {
+        self.place = place as u32 as f32;
+    }
+    pub fn place(&self) -> Place {
+        Place::ALL.get(self.place as usize).copied().unwrap_or_default()
+    }
+    pub fn wear(&mut self, wearing: Wearing) {
+        self.wearing = wearing as u32 as f32;
+    }
+    pub fn wearing(&self) -> Wearing {
+        Wearing::ALL.get(self.wearing as usize).copied().unwrap_or_default()
+    }
 }
 
 impl Heard {
@@ -174,6 +255,8 @@ mod tests {
         board.write(&heard);
         assert_eq!(board.read(), heard);
         assert_eq!(heard.counts[Cue::Move as usize], 2.0);
+        assert!(Place::ALL.iter().enumerate().all(|(i, p)| *p as usize == i));
+        assert!(Wearing::ALL.iter().enumerate().all(|(i, w)| *w as usize == i));
         assert!(Cue::ALL.iter().enumerate().all(|(i, c)| *c as usize == i));
     }
 }

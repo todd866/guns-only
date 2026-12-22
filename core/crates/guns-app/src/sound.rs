@@ -3,7 +3,7 @@
 //! Whatever the game wants heard once goes through [`Sound::play`]: see [`Cue`] for what there is.
 
 use crate::settings::Settings;
-use guns_audio::{Cue, Heard};
+use guns_audio::{Cue, Heard, Wearing};
 use guns_core::math::ramp;
 use guns_core::units::to_deg;
 use guns_core::{EventKind, Frame, V3};
@@ -13,6 +13,8 @@ use guns_flight::Jet;
 pub struct Sound {
     heard: Heard,
     leg: f32,
+    /// What a page of the story says instead of the flight.
+    scene: Option<Heard>,
 }
 
 /// From one tick to the next no leg travels this far. If it has, this is a new flight.
@@ -24,7 +26,16 @@ impl Sound {
     }
 
     pub fn heard(&self) -> Heard {
-        self.heard
+        let flight = self.heard;
+        let Some(s) = self.scene else { return flight };
+        let Heard { clock, playing, volume, counts, firmness, .. } = flight;
+        Heard { clock, playing, volume, counts, firmness, alive: 1.0, ..s }
+    }
+
+    /// Be somewhere else than in the flight: a place, what is worn, and the rest of what a [`Heard`] says of
+    /// it. `None` goes back to the flight. Cues are played as ever.
+    pub fn set_scene(&mut self, scene: Option<Heard>) {
+        self.scene = scene;
     }
 
     /// After every tick of the flight.
@@ -79,7 +90,10 @@ impl Sound {
             brake: player.surfaces.brake,
             rolling: if player.on_ground { player.vel.length() as f32 } else { 0.0 },
             alive: if player.alive { 1.0 } else { 0.0 },
+            // A camera close by flies along; one far off hears it late.
+            far: ear.map(|ear| (ear - player.pos).length()).filter(|far| *far > 60.0).unwrap_or(0.0) as f32,
             ..self.heard
         };
+        self.heard.wear(if ear.is_some() { Wearing::Nothing } else { Wearing::Helmet });
     }
 }

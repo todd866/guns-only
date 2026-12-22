@@ -100,6 +100,9 @@ def main(assets, out, code, sound):
     put("jet-light-planes", True, planes, squeeze=False)
 
     put("sound", False, sound.read_bytes())
+    # Squeezed already. The ground is fetched only when the story goes there.
+    put("sound-flight", False, (assets / "sound/flight.gsn").read_bytes(), squeeze=False)
+    put("sound-ground", False, (assets / "sound/ground.gsn").read_bytes(), squeeze=False)
     color, planes = skin(*jet, 2048, 90)
     put("jet", False, (models / "f22_lod0.glb").read_bytes())
     put("jet-color", False, color, squeeze=False)
