@@ -468,7 +468,7 @@ impl App {
         }
         match self.now.approach.leg {
             // A lesson offers them when it asks for them.
-            _ if self.school.speaking() => if self.school.wants_speed() { Buttons::Speed } else { Buttons::None },
+            _ if self.school.listens() => if self.school.wants_speed() { Buttons::Speed } else { Buttons::None },
             _ if self.run.is_some() => Buttons::Speed,
             _ if self.now.player.on_ground => Buttons::Power,
             Leg::Final => Buttons::GoAround,
@@ -567,7 +567,7 @@ impl App {
             self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() && self.helo.is_none() {
-                self.school.think(&self.now, self.land.as_ref(), step.elapsed);
+                self.school.think(&self.now, self.land.as_ref(), self.device, step.elapsed);
                 self.unsaved |= self.school.teacher.unsaved();
                 if self.school.finished() {
                     self.begin_mission(list::first(self.land.map()).id);
@@ -1549,6 +1549,8 @@ impl App {
         self.fly_on(flight);
         if let (Begin::Overhead, Some(runway)) = (self.begin, runway) {
             self.school.begin_landing(&self.settings, &runway);
+        } else if matches!(self.begin, Begin::Join | Begin::Ramp) {
+            self.school.begin_behind(&self.settings);
         } else if self.begin != Begin::Air {
             self.school.dismiss();
         }

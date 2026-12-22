@@ -2,6 +2,7 @@
 //! line in each place.
 
 use super::landing::{Doing, LESSONS, Landing};
+use super::leader::{Leader, Learned};
 use super::tuesday::Tuesday;
 use super::{Caption, Item, Seen, Skill, Teacher, caption};
 use crate::flight::{Flight, Intent};
@@ -37,6 +38,7 @@ pub struct School {
     pub teacher: Teacher,
     tuesday: Option<Tuesday>,
     landing: Option<Landing>,
+    leader: Option<Leader>,
     speed: f64,
     /// What the hands are doing: right, pull, power, and how far the head is turned.
     lean: f64,
@@ -61,6 +63,7 @@ impl School {
             teacher: Teacher::read(saved),
             tuesday: None,
             landing: None,
+            leader: None,
             speed: SPEED,
             lean: 0.0,
             pull: 0.0,
@@ -113,7 +116,7 @@ impl School {
 
     /// Something else begins, with words of its own.
     pub fn dismiss(&mut self) {
-        (self.tuesday, self.landing) = (None, None);
+        (self.tuesday, self.landing, self.leader) = (None, None, None);
         self.ring = None;
         self.teacher.prompt(None, 0.0);
         self.teacher.clear();
@@ -127,6 +130,15 @@ impl School {
         if settings.help && !known.pilot && known.landings < LESSONS {
             known.meet_all();
             self.landing = Some(Landing::new(known.landings, runway.break_left, again));
+        }
+    }
+    /// A flight behind somebody. It is a lesson until they have done it twice.
+    pub fn begin_behind(&mut self, settings: &Settings) {
+        self.dismiss();
+        let known = &mut self.teacher.known;
+        if settings.help && !known.pilot {
+            known.meet_all();
+            self.leader = Leader::new(known.taxied, known.joined);
         }
     }
     /// Landing is still being learned.
@@ -169,7 +181,7 @@ impl School {
     }
     /// Somebody is teaching, and says all there is to say.
     pub fn speaking(&self) -> bool {
-        self.listens()
+        self.listens() || self.leader.as_ref().is_some_and(Leader::is_speaking)
     }
 
     /// Whether helped hands suit the jet as it is. On the ground and with the wheels down it is flown by hand.
@@ -381,7 +393,7 @@ impl School {
     }
 
     /// Once for each picture that is flown.
-    pub fn think(&mut self, frame: &Frame, land: &dyn Land, dt: f64) {
+    pub fn think(&mut self, frame: &Frame, land: &dyn Land, device: Device, dt: f64) {
         self.time += dt;
         self.in_flight += dt;
         if let Some(landing) = &mut self.landing {
@@ -391,6 +403,19 @@ impl School {
             }
             let prompt = landing.prompt().clone();
             self.teacher.prompt(Some(&prompt), dt);
+            return;
+        }
+        if let Some(leader) = &mut self.leader {
+            let known = &mut self.teacher.known;
+            match leader.think(frame, device, dt) {
+                Some(Learned::Taxied) => known.taxied += 1,
+                Some(Learned::Joined) => known.joined += 1,
+                None => {
+                    let prompt = leader.prompt().clone();
+                    return self.teacher.prompt(Some(&prompt), dt);
+                }
+            }
+            self.teacher.unsaved = true;
             return;
         }
         let seen = self.seen(frame);
