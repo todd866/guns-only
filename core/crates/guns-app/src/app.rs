@@ -31,6 +31,7 @@ use crate::when::Conditions;
 use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::tilt::{Reading, Tilt};
+use crate::tower::{self, Tower, Waiting};
 use crate::teach::caption::Hold;
 use crate::teach::school::School;
 use crate::teach::{Caption, Known, Skill};
@@ -38,8 +39,8 @@ use crate::timing::{Cost, Timing};
 use crate::wing;
 use guns_audio::{Cue, Heard};
 use guns_core::frame::{HEAD, Leg};
-use guns_core::units::{KT, deg};
-use guns_core::{Device, DeviceInput, EventKind, Frame, JetKind, V3, button, math, v3};
+use guns_core::units::{KT, deg, to_deg};
+use guns_core::{Device, DeviceInput, EventKind, Frame, JetKind, V3, button, key, math, v3};
 use guns_flight::{Handling, steady_wind};
 use guns_render::guns_life::{Ask, Country, Life, Picture, Sight, What};
 use guns_render::guns_world::{Map, maps};
@@ -73,6 +74,9 @@ struct Veil {
 }
 
 /// The first thing said, except on a phone.
+/// Pounds. Ours, for flying near home: a real pair comes with each day's briefing.
+const JOKER: f64 = 5_000.0;
+const BINGO: f64 = 3_000.0;
 const WHERE_HELP_IS: &str = "CONTROLS ARE IN THE PAUSE MENU";
 /// How long a thumb flies before it is offered a second thing to do.
 const SPEED_AFTER: f64 = 6.0;
@@ -193,9 +197,14 @@ pub struct App {
     machine: String,
     school: School,
     struggle: Struggle,
+    /// How low the fuel was when anybody last said so: nothing, joker, bingo.
+    told_fuel: u8,
     desk: Option<Desk>,
     /// The page of things to fly, while it is open.
     elsewhere: Option<Elsewhere>,
+    /// Whoever is in the tower of the runway he is coming to, and a press of the button to talk to them.
+    tower: Option<Tower>,
+    talk: bool,
     /// The runway chosen to begin from, where that is not home.
     runway: Option<Runway>,
     /// What is to be flown as soon as there is land for it, which may be another country's.
@@ -219,6 +228,19 @@ fn airfield(map: &Map) -> Ask {
         [p.x, p.z]
     };
     Ask::Airfield { taxiway: vec![point(760.0, 120.0), point(2_650.0, 120.0)], jets: 2, apron: point(720.0, 190.0), facing: home.heading() }
+}
+
+/// Degrees that a compass is off the map's north round Anchorage.
+const COMPASS_OFF: f64 = 15.0;
+
+/// The tower of this runway. Most small fields have nobody in one, Palmer among them.
+fn tower_of(map: &Map, runway: &Runway) -> Option<Tower> {
+    let strips = map.runways.iter().flat_map(|r| [*r, r.other_way()]);
+    let strip = strips.into_iter().find(|r| ["Home", "Elmendorf"].contains(&r.field) && Runway::from(r) == *runway)?;
+    let wind = steady_wind(runway.threshold);
+    let from = to_deg(wind.heading()) + 180.0 - if map.northern { COMPASS_OFF } else { 0.0 };
+    let from = (from / 10.0).round().rem_euclid(36.0) as u32 * 10;
+    Some(Tower::new("Lodger One Two", strip.field, strip.names[0], tower::wind(from, (wind.length() / KT).round() as u32)))
 }
 
 impl App {
@@ -297,8 +319,11 @@ impl App {
             machine: String::new(),
             school,
             struggle: Struggle::default(),
+            told_fuel: 0,
             desk: None,
             elsewhere: None,
+            tower: None,
+            talk: false,
             runway: None,
             bound: None,
             conditions,
@@ -566,6 +591,8 @@ impl App {
         self.offer_easy(&intent, step.elapsed);
         let jet = &self.now.player;
         self.steady = if (0.7..1.4).contains(&jet.g) && jet.rates.length() < deg(6.0) { self.steady + step.elapsed } else { 0.0 };
+        self.mind_the_fuel();
+        self.speak_to_tower(step.elapsed);
         let at_sea = self.at_sea();
         let helped = self.settings.easy || self.device == Device::Remote;
         let live = self.run.as_ref().is_some_and(|r| r.is_live());
@@ -1335,6 +1362,7 @@ impl App {
         if let Some(helo) = &mut self.helo {
             helo.rest();
         }
+        self.talk |= self.tower.is_some() && self.menu.page == Page::Flying && (input.keys_pressed & key::T != 0 || input.pressed & button::LEFT != 0);
         match self.menu.page {
             Page::Title => {
                 if self.reader.read(input).choose {
@@ -1458,6 +1486,43 @@ impl App {
         }
     }
 
+    /// Enough left to think about going home, and then enough only to go home.
+    fn mind_the_fuel(&mut self) {
+        let left = self.now.sortie.fuel;
+        let low = if self.helo.is_some() || self.now.player.on_ground || self.flight.jet.fuel.is_none() { 0 } else if left < BINGO { 2 } else { u8::from(left < JOKER) };
+        if low > self.told_fuel {
+            self.told_fuel = low;
+            self.note = Some((if low > 1 { "BINGO FUEL: GO HOME AND LAND" } else { "JOKER FUEL: TIME TO THINK OF HOME" }, 8.0));
+        }
+    }
+
+    /// The tower at a field that has one, for somebody who has come to land and is on nobody else's business.
+    fn speak_to_tower(&mut self, dt: f64) {
+        let ours = self.run.is_none() && self.demo.is_none() && self.helo.is_none() && !self.school.first() && self.flight.crashed.is_none();
+        if !ours || self.menu.page != Page::Flying {
+            return;
+        }
+        if self.tower.is_none() && matches!(self.now.approach.leg, Leg::Initial | Leg::Break | Leg::Final) {
+            self.tower = self.flight.runway().and_then(|r| tower_of(self.land.map(), &r));
+        }
+        let heard = self.told_to_tower();
+        self.talk = false;
+        // Whoever teaches is not talked over.
+        let teaching = self.school.learn(&self.now).caption.line.is_some();
+        if let Some(tower) = &mut self.tower
+            && (!teaching || tower.said().is_some())
+        {
+            tower.step(&heard, dt);
+        }
+    }
+    fn told_to_tower(&self) -> tower::Heard {
+        tower::Heard { leg: self.now.approach.leg, wheels: self.flight.jet.gear_locked(), on_ground: self.now.player.on_ground, talk: self.talk }
+    }
+    /// What is being said on the radio, and whether it is the player's turn.
+    pub fn on_the_radio(&self) -> (Option<&tower::Said>, bool) {
+        self.tower.as_ref().map_or((None, false), |t| (t.said(), t.waiting(&self.told_to_tower()) != Waiting::Nothing))
+    }
+
     /// Once, and in one line, to somebody for whom the stick is too much.
     fn offer_easy(&mut self, intent: &Intent, dt: f64) {
         let known = &mut self.school.teacher.known;
@@ -1550,6 +1615,8 @@ impl App {
             }
             Order::Again => {}
             Order::ChangeView => self.change_view(),
+            // That button is for talking now.
+            Order::ChangeHandling if self.tower.is_some() => {}
             Order::ChangeHandling => self.change_handling(),
             // The wheels are holding it up, so the button is free for something else.
             Order::Gear if self.flight.rollout.is_some() => self.flight.drive_off(self.land.as_ref()),
@@ -1774,6 +1841,10 @@ impl App {
             }
             Row::Text => comfort.large = !comfort.large,
             Row::Units => comfort.metric = !comfort.metric,
+            Row::Sight => {
+                self.settings.sight = !self.settings.sight;
+                self.flight.body.on = self.settings.sight;
+            }
             Row::Climb => comfort.up = !comfort.up,
             Row::Hands => {
                 comfort.reach = match comfort.reach {
@@ -1894,6 +1965,12 @@ impl App {
 
     fn fly_on(&mut self, flight: Flight) {
         self.flight = flight;
+        if self.demo.is_none() {
+            self.flight.fill(guns_flight::f22::FUEL_LB);
+            self.flight.body.on = self.settings.sight;
+        }
+        self.told_fuel = 0;
+        self.tower = None;
         self.helo = None;
         self.now = self.flight.frame(self.land.as_ref());
         self.school.join(&mut self.now, self.land.as_ref());
@@ -2150,7 +2227,7 @@ impl App {
                 veil: self.veil.thick.max(self.helo.as_ref().and_then(|h| h.scene.as_ref()).map_or(0.0, Scene::veil)) as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,
-                learn: Learn { desk: self.desk, elsewhere: self.elsewhere, ..self.school.learn(&self.now) },
+                learn: Learn { desk: self.desk, elsewhere: self.elsewhere, radio: self.on_the_radio(), ..self.school.learn(&self.now) },
                 glass: self.glass,
             },
             display,

@@ -44,6 +44,8 @@ pub struct Jet {
     pub spool: f64,
     pub nozzle: f64,
     pub brake: f64,
+    /// The pilot has the speed brake, out or in. Otherwise it comes out by itself at idle.
+    pub brake_out: Option<bool>,
     pub leading_flap: f64,
     /// The wind as the jet feels it, with gusts shorter than itself averaged away.
     wind: Option<V3>,
@@ -111,6 +113,7 @@ impl Jet {
             spool: lever.clamp(0.0, LEVER_MAX),
             nozzle: 0.0,
             brake: 0.0,
+            brake_out: None,
             leading_flap: 0.0,
             wind: None,
             velocity_in_air: vel - wind,
@@ -276,9 +279,9 @@ impl Jet {
         self.thrust = self.law.thrust(self.spool, self.mach(), &self.air());
     }
 
-    /// The speed brake comes out by itself at idle, and the leading edge droops when slow and nose-high.
+    /// The speed brake comes out when it is asked for, or by itself at idle for somebody with no hand for it. And the leading edge droops when slow and nose-high.
     fn automatic_surfaces(&mut self, lever: f64) {
-        let out = lever < 0.08 && self.gear.leg <= LOCKED;
+        let out = self.brake_out.unwrap_or(lever < 0.08) && self.gear.leg <= LOCKED;
         let (target, tau) = if out { (1.0, 0.50) } else { (0.0, 0.30) };
         self.brake = (self.brake + (target - self.brake) * lag(DT, tau)).clamp(0.0, 1.0);
         let slow = 1.0 - smoothstep(self.cas() * KT_PER_MPS, 250.0, 300.0);
@@ -324,9 +327,14 @@ impl Jet {
     fn burn(&mut self) {
         let Some(lb) = &mut self.fuel else { return };
         if *lb > 0.0 {
-            let [idle, dry, wet] = FUEL_FLOW;
             let burner = ((self.spool - 1.0) / (LEVER_MAX - 1.0)).clamp(0.0, 1.0);
-            let per_minute = idle + (dry - idle) * self.spool.clamp(0.0, 1.0) + (wet - dry) * burner;
+            let per_minute = match self.law {
+                Handling::Original => {
+                    let [idle, dry, wet] = FUEL_FLOW;
+                    idle + (dry - idle) * self.spool.clamp(0.0, 1.0) + (wet - dry) * burner
+                }
+                Handling::Corrected => BURN_IDLE.max((BURN_DRY + (BURN_WET - BURN_DRY) * burner) * self.thrust),
+            };
             *lb = (*lb - per_minute * DT / 60.0).max(0.0);
         }
         self.mass = EMPTY_KG + *lb * LB;

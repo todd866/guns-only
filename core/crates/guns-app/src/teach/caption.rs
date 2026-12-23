@@ -106,6 +106,25 @@ pub fn draw(o: &mut Overlay, caption: &Caption, hold: &Hold, outside: bool) {
     }
 }
 
+/// Words on the radio. They keep out of the way of whoever is teaching, at the other end of the picture. When it is the
+/// player's turn, what to press.
+pub fn radio(o: &mut Overlay, (said, turn): (Option<&crate::tower::Said>, bool), hold: &Hold, outside: bool, control: bool) {
+    let button = match hold.device {
+        Device::Pad if hold.comfort.reach == Reach::Both => "D-PAD LEFT: TALK",
+        Device::Keyboard if hold.comfort.reach == Reach::Both => "T: TALK",
+        // He is spoken for before anybody could find a button that is not there.
+        _ => "",
+    };
+    let line = match said {
+        Some(said) => Line { who: said.who, text: said.text.clone() },
+        None if turn && !button.is_empty() => Line { who: "", text: button.into() },
+        None => return,
+    };
+    let tall = speech_size(o.width, &line, hold.scale).1;
+    let foot = hold.foot - if control { hold.tall() + 18.0 * hold.scale } else { 0.0 };
+    speech(o, &line, if outside { foot } else { hold.top + tall }, hold.scale);
+}
+
 /// What a line needs on a picture this wide: how wide and tall the box is, and its rows.
 fn speech_size(wide: f32, line: &Line, scale: f32) -> ([f32; 2], f32, Vec<String>) {
     let (size, name, gap) = (WORDS * scale, 20.0 * scale, 20.0 * scale);
@@ -356,8 +375,8 @@ fn phone(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f3
 
 /// What is printed on a key.
 fn printed(bit: u8) -> &'static str {
-    const NAMES: [&str; 21] =
-        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC"];
+    const NAMES: [&str; 23] =
+        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC", "X", "B"];
     NAMES.get(bit as usize).copied().unwrap_or("")
 }
 

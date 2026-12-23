@@ -22,6 +22,8 @@ pub struct Settings {
     /// Lean to turn, let go to fly level, and the power looked after, in place of the jet's own controls. Nobody
     /// begins with it: they ask for it.
     pub easy: bool,
+    /// Load on the body dims sight, and enough of it puts the pilot out.
+    pub sight: bool,
     /// How much of the flying is done for the player in the helicopter.
     pub helicopter: Help,
     pub comfort: Comfort,
@@ -52,6 +54,7 @@ impl Default for Settings {
             sound: true,
             help: true,
             easy: false,
+            sight: true,
             helicopter: Help::Easy,
             comfort: Comfort::default(),
             steer: None,
@@ -88,6 +91,7 @@ impl Settings {
                 Some(("help", word)) => pick(&SWITCH, word, &mut out.help),
                 // "help on" once meant this too. Nobody had asked for it, so everybody meets the stick.
                 Some(("flying", word)) => pick(&FLYING, word, &mut out.easy),
+                Some(("blackout", word)) => pick(&SWITCH, word, &mut out.sight),
                 Some(("helicopter", word)) => pick(&HELICOPTER, word, &mut out.helicopter),
                 Some(("steer", word)) => out.steer = STEER.iter().find(|(w, _)| *w == word).map(|(_, s)| *s),
                 Some(("over", word)) => out.over = Go::read(word),
@@ -101,7 +105,7 @@ impl Settings {
 
     pub fn write(&self) -> String {
         format!(
-            "laws {}\nview {}\ntiming {}\nsound {}\nvolume {}\nhelp {}\nflying {}\nhelicopter {}\n{}",
+            "laws {}\nview {}\ntiming {}\nsound {}\nvolume {}\nhelp {}\nflying {}\nblackout {}\nhelicopter {}\n{}",
             word(&HANDLING, self.handling),
             word(&VIEW, self.view),
             word(&SWITCH, self.timing),
@@ -109,6 +113,7 @@ impl Settings {
             self.volume,
             word(&SWITCH, self.help),
             word(&FLYING, self.easy),
+            word(&SWITCH, self.sight),
             word(&HELICOPTER, self.helicopter),
             self.comfort.write()
         ) + &self.steer.map_or(String::new(), |s| format!("steer {}\n", word(&STEER, s)))
@@ -143,7 +148,7 @@ mod tests {
                 let steer = if view == View::Chase { Some(Steer::Tilt) } else { None };
                 let on = view == View::Chase;
                 for helicopter in [Help::Easy, Help::Steady, Help::None] {
-                    let s = Settings { handling, view, timing: on, volume: 3, sound: on, help: on, easy: !on, helicopter, steer, ..Default::default() };
+                    let s = Settings { handling, view, timing: on, volume: 3, sound: on, help: on, easy: !on, sight: on, helicopter, steer, ..Default::default() };
                     assert_eq!(Settings::read(s.write().as_bytes()), s);
                 }
             }

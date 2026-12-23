@@ -14,6 +14,8 @@ const NEAR: f64 = 13.0;
 /// Too fast to follow anybody down a river.
 const FAST: f64 = 445.0 * KT;
 const SLOW: f64 = 330.0 * KT;
+/// The same with the lever right back, where it is only slowing down.
+const IDLING: f64 = 400.0 * KT;
 /// Steepest that anybody is asked to climb or go down, degrees.
 const STEEP: f64 = 11.0;
 
@@ -82,7 +84,7 @@ pub fn next(asking: &Asking, want: &Want, seen: &Seen) -> Option<(Move, &'static
         }
         Skill::Power if want.toward == Toward::Nothing || jet.throttle < 0.95 => return Some((Move::Power(1.0), "MORE POWER")),
         Skill::Low | Skill::Follow | Skill::Point | Skill::Compass if jet.cas > FAST && jet.throttle > 0.35 => return Some((Move::Power(-1.0), "LESS POWER")),
-        Skill::Low | Skill::Follow | Skill::Point | Skill::Compass if jet.cas < SLOW && jet.throttle < 0.4 => return Some((Move::Power(1.0), "MORE POWER")),
+        Skill::Low | Skill::Follow | Skill::Point | Skill::Compass if jet.cas < SLOW && jet.throttle < 0.4 || jet.cas < IDLING && jet.throttle < 0.1 => return Some((Move::Power(1.0), "MORE POWER")),
         _ => {}
     }
     let way = way(want, seen);

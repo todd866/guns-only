@@ -79,6 +79,8 @@ pub struct Learn<'a> {
     pub desk: Option<Desk>,
     /// The line lit on the page of things to fly, while it is open.
     pub elsewhere: Option<Elsewhere>,
+    /// Words on the radio, and whether the player may say the next ones.
+    pub radio: (Option<&'a crate::tower::Said>, bool),
     /// Where a thumb has put the ring the jet flies to.
     pub ring: Option<V3>,
     /// Too early to talk of runways.
@@ -245,6 +247,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.above());
         let hold = if s.glass.is_none() && has_dials(s.view, &s.frame.player) { hold.beside(o.width) } else { hold };
         caption::draw(&mut o, &s.learn.caption, &hold, words_go_up(s.view, &s.frame.player));
+        caption::radio(&mut o, s.learn.radio, &hold, words_go_up(s.view, &s.frame.player), s.learn.caption.control.is_some());
         if s.learn.way_out {
             note(&mut o, s, caption::way_out(s.device), 150.0, WHITE);
         }
@@ -436,7 +439,13 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
         o.line([notch, foot - 6.0], [notch, foot + 6.0], 1.6, ink);
         let power = start + bar * (jet.power as f32 * 0.5).clamp(0.0, 1.0);
         o.line([start, foot], [power, foot], if jet.power > 1.0 { 8.0 } else { 5.0 }, if jet.power > 1.0 { AMBER } else { ink });
-        o.text(if jet.power > 1.0 { "BURNER" } else { "POWER" }, [left + 14.0, foot + 9.0], Align::Left, 21.0, ink);
+        let doing = if jet.power > 1.0 { "BURNER" } else if jet.surfaces.brake > 0.3 { "SPEED BRAKE" } else { "POWER" };
+        o.text(doing, [left + 14.0, foot + 9.0], Align::Left, 21.0, ink);
+        // Thousands of pounds, as anybody would say it. One thing at a time: not on the first flight.
+        let fuel = s.frame.sortie.fuel;
+        if fuel > 0.0 && !s.learn.no_runway {
+            o.text(&format!("FUEL {:.1}", fuel / 1000.0), [start, foot + 62.0], Align::Left, 21.0, if fuel < 3_000.0 { AMBER } else { ink });
+        }
     }
 
     // Under the speed, the speed to fly. Under the height, the wheels.
@@ -933,7 +942,7 @@ pub mod words {
                 ("SLIDE ACROSS", "ROLL. LIFT, AND IT STOPS ROLLING"),
                 ("SLIDE DOWN", "PULL: THE NOSE COMES UP"),
                 ("SLIDE UP", "PUSH"),
-                ("+ / -", "POWER. IT STAYS"),
+                ("+ / -", "POWER, AND IT STAYS. - BRAKES TOO"),
                 ("A SECOND THUMB", "LOOK ROUND"),
                 ("TAP", "PAUSE"),
             ],
@@ -943,8 +952,9 @@ pub mod words {
             Device::Pad => &[
                 ("LEFT STICK", "ROLL, AND PULL OR PUSH"),
                 ("RIGHT STICK", "LOOK ROUND"),
-                ("RT / LT", "POWER UP / DOWN. IT STAYS"),
+                ("RT / LT", "POWER, AND IT STAYS. LT BRAKES TOO"),
                 ("RB / LB", "RUDDER"),
+                ("CLICK LEFT STICK", "SPEED BRAKE OUT OR IN"),
                 ("HOLD X", "PULL PAST THE LIMIT"),
                 ("R3", "COCKPIT OR CHASE VIEW"),
                 ("D-PAD DOWN", "GEAR"),
@@ -969,8 +979,9 @@ pub mod words {
             _ => &[
                 ("LEFT / RIGHT", "ROLL. LET GO, AND IT STOPS ROLLING"),
                 ("DOWN / UP", "PULL / PUSH"),
-                ("W / S", "POWER UP / DOWN. IT STAYS"),
+                ("W / S", "POWER, AND IT STAYS. S BRAKES TOO"),
                 ("A / D OR Q / E", "RUDDER"),
+                ("B", "SPEED BRAKE OUT OR IN"),
                 ("I J K L", "LOOK ROUND"),
                 ("HOLD SPACE", "PULL PAST THE LIMIT"),
                 ("C", "COCKPIT OR CHASE VIEW"),
@@ -1141,6 +1152,7 @@ mod tests {
     /// Every screen, on every shape of display, with every device: nothing may leave the picture.
     #[test]
     fn everything_stays_on_the_screen() {
+        let radio = crate::tower::Said { who: "TOWER", text: "A long line from a tower, as long as any that it has, with a number and a wind in it, to see that it fits on this.".into() };
         let mut frame = Frame::default();
         let mut teacher = Teacher::default();
         teacher.known.meet_all();
@@ -1187,6 +1199,7 @@ mod tests {
                                     caption: Caption::default(),
                                     desk: None,
                                     elsewhere: None,
+                                    radio: (Some(&radio), true),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,
@@ -1212,6 +1225,7 @@ mod tests {
     /// The same on phones held either way, whatever is in the player's hands.
     #[test]
     fn everything_stays_on_a_phone() {
+        let radio = crate::tower::Said { who: "TOWER", text: "A long line from a tower, as long as any that it has, with a number and a wind in it, to see that it fits on this.".into() };
         let mut frame = Frame::default();
         let mut teacher = Teacher::default();
         teacher.known.meet_all();
@@ -1268,6 +1282,7 @@ mod tests {
                                     teacher: &teacher,
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
+                                    radio: (Some(&radio), true),
                                     elsewhere: (card.is_none() && view == View::Cockpit)
                                         .then_some(Elsewhere { craft: if helo.is_some() { crate::Craft::Heron } else { crate::Craft::Raptor }, map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
                                     ring: None,
