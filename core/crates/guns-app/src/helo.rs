@@ -4,7 +4,8 @@
 
 use crate::land::Land;
 use guns_core::frame::{PilotFrame, Rotors, SortieFrame, Surfaces};
-use guns_core::units::deg;
+use guns_core::math::{lerp, smoothstep};
+use guns_core::units::{KT, deg};
 use guns_core::{DT, Event, EventKind, Frame, JetFrame, JetId, JetKind, Livery, V3, v3};
 use guns_flight::helo::data;
 use guns_flight::helo::deck::{Afloat, CIRCLE, CIRCLE_RADIUS, Ship};
@@ -68,8 +69,9 @@ pub struct Sortie {
     pub cargo: f64,
     pub ship: Option<Ship>,
     pub job: Job,
-    /// Loose snow lies on the ground.
+    /// Loose snow lies on the ground, and it is deep and light enough to hide everything.
     pub snow: bool,
+    pub deep: bool,
 }
 
 /// A natural clearing among trees, 6 km from the runway: east and north.
@@ -78,7 +80,7 @@ pub const CLEARING: (f64, f64) = (34_958.0, 32_378.0);
 impl Sortie {
     /// Beside the home runway with the rotor turning.
     pub fn home() -> Sortie {
-        Sortie { livery: Livery::Army, from: (32_860.0, 30_300.0), height: 0.0, heading: deg(20.0), speed: 0.0, cargo: 400.0, ship: None, job: Job::None, snow: false }
+        Sortie { livery: Livery::Army, from: (32_860.0, 30_300.0), height: 0.0, heading: deg(20.0), speed: 0.0, cargo: 400.0, ship: None, job: Job::None, snow: false, deep: false }
     }
     /// Half a mile short of the clearing.
     pub fn clearing() -> Sortie {
@@ -90,7 +92,7 @@ impl Sortie {
     pub fn deck(sea: f64) -> Sortie {
         let ship = Ship { from: SEA, heading: deg(75.0), speed: 6.0, sea };
         let from = ship.at(0.0).place(v3(-60.0, 0.0, -700.0));
-        Sortie { livery: Livery::Navy, from: (from.x, from.z), height: 45.0, heading: deg(80.0), speed: 30.0, cargo: 300.0, ship: Some(ship), job: Job::Deck, snow: false }
+        Sortie { livery: Livery::Navy, from: (from.x, from.z), height: 45.0, heading: deg(80.0), speed: 30.0, cargo: 300.0, ship: Some(ship), job: Job::Deck, snow: false, deep: false }
     }
     /// Someone in the water, a little way from the ship.
     pub fn winch() -> Sortie {
@@ -127,6 +129,9 @@ pub struct HeloFlight {
     /// Snow in the air round it, and how much is left to blow up here, 0..1.
     pub snow: f64,
     loose: f64,
+    /// How far its front is ahead of the mast along the way it flies, metres, and which way that is.
+    front: f64,
+    way: V3,
     tick: u64,
     /// Seconds since it was broken.
     pub crashed: Option<f64>,
@@ -157,6 +162,10 @@ impl Below for Beneath<'_> {
     }
 }
 
+/// Where the front of its own snow is, metres ahead of the mast: well behind the tail, and level with the cabin door.
+const BEHIND: f64 = -16.0;
+const AT_THE_DOOR: f64 = 0.0;
+
 const PLAYER: JetId = JetId(1);
 const SHIP: JetId = JetId(900);
 
@@ -184,7 +193,7 @@ impl HeloFlight {
             Job::Winch { at, mass, .. } => Some(Pickup::of(V3 { y: beneath.under(at + V3::UP * 500.0).height + 0.2, ..at }, mass)),
             _ => None,
         };
-        HeloFlight { winch: Winch::new(&helo), helo, spot: Spot::default(), hands: Hands::default(), sortie, landing, pickup, doors: [0.0; 2], snow: 0.0, loose: 1.0, tick: 0, crashed: None, events: Vec::new() }
+        HeloFlight { winch: Winch::new(&helo), helo, spot: Spot::default(), hands: Hands::default(), sortie, landing, pickup, doors: [0.0; 2], snow: 0.0, loose: 1.0, front: BEHIND, way: V3::from_heading(sortie.heading, 0.0), tick: 0, crashed: None, events: Vec::new() }
     }
 
     /// The same, already hovering steadily when it is first seen.
@@ -281,11 +290,31 @@ impl HeloFlight {
             return;
         }
         let h = &self.helo;
-        let low = 1.0 - guns_core::math::smoothstep(h.height, 7.0, 27.0);
+        let low = 1.0 - smoothstep(h.height, 7.0, 27.0);
         let wanted = low * (h.rotor.inflow / 11.0).clamp(0.0, 1.0) * self.loose;
-        self.snow = guns_core::math::approach(self.snow, wanted, if wanted > self.snow { 0.13 } else { 0.10 } * DT);
-        let moving = guns_core::math::smoothstep(h.vel.flat().length(), 1.5, 8.0);
+        self.snow = guns_core::math::approach(self.snow, wanted, if wanted > self.snow { if self.sortie.deep { 0.20 } else { 0.13 } } else { 0.10 } * DT);
+        let moving = smoothstep(h.vel.flat().length(), 1.5, 8.0);
         self.loose = guns_core::math::approach(self.loose, if moving > 0.3 { 1.0 } else { 0.62 }, (0.010 * self.snow + 0.2 * moving) * DT);
+
+        // It is made under the rotor and stays where it was made. Flown fast it is left behind the tail; as the
+        // helicopter slows it comes forward past the door, and round one that stands still it closes in seconds.
+        let flat = h.vel.flat();
+        let knots = flat.length() / KT;
+        let nose = V3::from_heading(h.att.heading_pitch_bank().0, 0.0);
+        let way = if knots > 4.0 { flat.unit_or(nose) } else { nose };
+        self.way = (self.way + (way - self.way) * guns_core::math::lag(DT, 0.6)).unit_or(nose);
+        let to = if knots > 10.0 { lerp(AT_THE_DOOR, BEHIND, smoothstep(knots, 10.0, 22.0)) } else { lerp(self.round(), AT_THE_DOOR, smoothstep(knots, 4.0, 10.0)) };
+        let quick = if to > self.front { 7.0 * self.snow.max(0.25).sqrt() } else { flat.length().max(3.0) };
+        self.front = guns_core::math::approach(self.front, to, quick * DT);
+    }
+
+    /// How far out it reaches from its own middle, as the picture has it.
+    fn round(&self) -> f64 {
+        0.9 * (16.0 + 34.0 * self.snow)
+    }
+    /// How far the front of the blown snow is ahead of the mast, metres. The tail is ten behind and the pilot three ahead.
+    pub fn front(&self) -> f64 {
+        self.front
     }
 
     fn watch(&mut self, land: &dyn Land) {
@@ -323,7 +352,7 @@ impl HeloFlight {
     fn aircraft(&self, land: &dyn Land) -> JetFrame {
         let h = &self.helo;
         let beneath = self.beneath(land);
-        let near = 1.0 - guns_core::math::smoothstep(h.height, 4.0, 28.0);
+        let near = 1.0 - smoothstep(h.height, 4.0, 28.0);
         JetFrame {
             id: PLAYER,
             kind: JetKind::Heron,
@@ -377,6 +406,12 @@ impl HeloFlight {
             }),
             wash: (r.inflow * near) as f32,
             snow: self.snow as f32,
+            snow_at: {
+                let back = self.way * -(self.round() - self.front).max(0.0);
+                [back.x as f32, back.z as f32]
+            },
+            snow_deep: f32::from(u8::from(self.sortie.deep)),
+            snow_in: smoothstep(self.front, 1.0, 9.0) as f32,
         }
     }
 }

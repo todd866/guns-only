@@ -23,13 +23,15 @@ pub fn timed(id: &str, args: &[String]) {
     let device = match word(2, "keyboard").as_str() {
         "pad" => Device::Pad,
         "remote" => Device::Remote,
+        "touch" => Device::Touch,
         _ => Device::Keyboard,
     };
     let skill = Skill::ALL[["first", "regular", "expert", "perfect"].iter().position(|w| *w == word(3, "regular")).expect("a skill")];
     let quality = if word(4, "1") == "1" { Quality::MAC } else { Quality::TV };
     let moments: Vec<f64> = word(5, "5,40,88,120,150,172,176,180,184").split(',').map(|t| t.parse().expect("seconds")).collect();
     let mut stage = Stage::open(size, quality);
-    let assets = Assets::read_with(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref(), &ALASKA).expect("the game's files");
+    let map = guns_app::mission::list::find(id).expect("a mission").map;
+    let assets = Assets::read_with(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref(), map).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
     let mut app = App::new(Box::new(ground), b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase", false);
     assert!(app.begin_mission(id));
@@ -38,6 +40,8 @@ pub fn timed(id: &str, args: &[String]) {
     let mut player = Player::new(device, skill);
     player.height = args.get(6).and_then(|h| h.parse().ok());
     player.other_tent = args.get(6).is_some_and(|w| w == "wrong");
+    player.wrong = ["slow", "weak", "hard", "leaning", "stops", "early", "fast", "silent"].into_iter().find(|w| args.get(6).is_some_and(|a| a == w)).unwrap_or("");
+    crate::phone(&mut app, device, size);
     let mut time = 1.0;
     let mut left = moments;
     loop {

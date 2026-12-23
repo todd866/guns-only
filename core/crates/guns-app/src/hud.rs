@@ -18,9 +18,9 @@ use crate::teach::{Caption, Item, Teacher, Toward};
 use crate::{comfort::Desk, desk};
 use crate::timing::Second;
 use guns_core::frame::{Leg, Side};
-use guns_core::math::{TAU, cos, remainder, wrap_tau};
+use guns_core::math::{TAU, cos, remainder};
 use guns_core::units::{FT, KT, NM, deg, to_deg, to_ft, to_kt};
-use guns_core::{Device, Frame, V3};
+use guns_core::{Device, Frame, JetFrame, JetKind, V3};
 use guns_flight::Handling;
 use guns_flight::helo::Help;
 use guns_render::Camera;
@@ -102,7 +102,11 @@ impl Learn<'_> {
 
 impl Shown<'_> {
     pub fn sees(&self, item: Item) -> bool {
-        self.learn.teacher.shows(item)
+        // A rejoin is about speed, whoever has been told about it or not.
+        let needed = matches!(item, Item::Speed | Item::Power) && self.mission.as_ref().is_some_and(|m| m.run.rejoin().is_some());
+        // The trail departure is flown on the numbers, and the calls in it are read off them.
+        let numbers = matches!(item, Item::Speed | Item::Power | Item::Height | Item::Compass) && self.mission.as_ref().is_some_and(|m| m.run.trail().is_some());
+        needed || numbers || self.learn.teacher.shows(item)
     }
 }
 
@@ -141,8 +145,9 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         // With one thing to look at, nothing else is on the glass.
-        let bare = s.mission.as_ref().is_some_and(|m| (m.run.is_live() || m.run.low().is_some()) && m.easy);
-        if bare {
+        let bare = s.mission.as_ref().is_some_and(|m| (m.run.is_live() || m.run.low().is_some()) && m.easy && m.run.rejoin().is_none());
+        let dials = has_dials(s.view, &s.frame.player);
+        if bare || dials {
         } else if s.view == View::Cockpit && s.sees(Item::Ladder) {
             attitude(&mut o, s, ink);
         } else if s.sees(Item::Ring) && s.frame.approach.leg == Leg::None {
@@ -151,6 +156,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         match &s.glass {
             _ if bare => {}
             Some(g) => glass::numbers(&mut o, s, g, ink),
+            None if dials => {}
             None => numbers(&mut o, s, ink),
         }
         let alone = s.frame.wing.lead.is_none() || s.frame.approach.leg != Leg::None;
@@ -237,7 +243,8 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     if s.menu.page == Page::Flying && s.crashed.is_none() && s.card.is_none() {
         let hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.above());
-        caption::draw(&mut o, &s.learn.caption, &hold, s.view == View::Chase);
+        let hold = if s.glass.is_none() && has_dials(s.view, &s.frame.player) { hold.beside(o.width) } else { hold };
+        caption::draw(&mut o, &s.learn.caption, &hold, words_go_up(s.view, &s.frame.player));
         if s.learn.way_out {
             note(&mut o, s, caption::way_out(s.device), 150.0, WHITE);
         }
@@ -247,6 +254,16 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         timing(&mut o, s, second, display);
     }
     o
+}
+
+/// The trainer has round dials and no glass to read. On a phone, where they are too small, the numbers are there too.
+pub(crate) fn has_dials(view: View, jet: &JetFrame) -> bool {
+    view == View::Cockpit && jet.kind == JetKind::Swift
+}
+
+/// What is said goes above the middle: from behind it would be on the jet, and in the trainer on the dials.
+pub(crate) fn words_go_up(view: View, jet: &JetFrame) -> bool {
+    view == View::Chase || has_dials(view, jet)
 }
 
 fn note(o: &mut Overlay, s: &Shown, words: &str, y: f32, ink: Ink) {
@@ -327,6 +344,9 @@ pub fn path_marker(o: &mut Overlay, [x, y]: [f32; 2], k: f32, ink: Ink) {
     o.line([x, y - r], [x, y - fin], thick, ink);
 }
 
+/// Behind words and numbers that have to be read over white cloud.
+pub const BACKING: Ink = [0.02, 0.03, 0.05, 0.34];
+
 fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     let jet = &s.frame.player;
     let centre = o.width * 0.5;
@@ -339,6 +359,13 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     let right = (glass + aside).min(o.width - SAFE - 40.0) - 60.0;
     let metric = s.settings.comfort.metric;
     let small = 22.0;
+    // Over white cloud white numbers need something behind them.
+    if s.mission.as_ref().is_some_and(|m| m.run.trail().is_some()) {
+        for x in [left - 118.0, right - 122.0] {
+            o.panel([x, y - 46.0], [252.0, 96.0], 10.0, BACKING);
+        }
+        o.panel([centre - 205.0, 74.0], [410.0, 100.0], 10.0, BACKING);
+    }
     // The first time a number is there it says what it counts, once, in both sorts of units.
     let gloss = |item: Item| s.learn.teacher.lit(item);
     if s.sees(Item::Speed) {
@@ -428,7 +455,7 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     if !s.sees(Item::Compass) {
         return;
     }
-    let heading = to_deg(wrap_tau(jet.att.forward().heading()));
+    let heading = (to_deg(jet.att.forward().heading()) - s.land.map().variation).rem_euclid(360.0);
     let (top, per_degree) = (118.0, 11.0);
     let first = ((heading - 17.0) / 5.0).ceil() as i32;
     for i in first..=((heading + 17.0) / 5.0).floor() as i32 {
@@ -678,6 +705,7 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         } else {
             "SLOW BELOW 250 FOR THE GEAR"
         }),
+        Leg::Downwind if a.wait => say("KEEP GOING: LEAVE A MILE BEHIND HIM"),
         Leg::Downwind => say("DOWNWIND: HOLD 200 KNOTS"),
         Leg::Base => say("TURN DOWN TO THE RUNWAY"),
         Leg::Final if a.flare => say(per("PULL GENTLY", "SLIDE DOWN GENTLY", touch("SLIDE UP GENTLY", "SLIDE DOWN GENTLY", "TILT IT NEARER, GENTLY"), "PULL GENTLY")),
@@ -1241,7 +1269,7 @@ mod tests {
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
                                     elsewhere: (card.is_none() && view == View::Cockpit)
-                                        .then_some(Elsewhere { helicopter: helo.is_some(), map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
+                                        .then_some(Elsewhere { craft: if helo.is_some() { crate::Craft::Heron } else { crate::Craft::Raptor }, map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,

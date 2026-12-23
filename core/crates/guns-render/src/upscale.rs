@@ -145,7 +145,7 @@ impl Upscaling {
         };
         gpu.queue.write_buffer(&self.before, 0, bytemuck::bytes_of(&before));
         self.last = Some(Last { view_proj: u.view_proj, eye, time: scene.time });
-        u.shift = [shift[0], shift[1], 0.0, 0.0];
+        u.shift = [shift[0], shift[1], u.shift[2], 0.0];
         for column in &mut u.view_proj {
             column[0] += shift[0] * column[3];
             column[1] += shift[1] * column[3];

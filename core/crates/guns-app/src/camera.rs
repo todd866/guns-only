@@ -3,7 +3,7 @@
 use crate::hands::Look;
 use guns_core::math::{atan2, lag, lerp, ramp, sin, tan};
 use guns_core::units::deg;
-use guns_core::{JetFrame, Quat, V3, v3};
+use guns_core::{JetFrame, JetKind, Quat, V3, v3};
 use guns_render::{Camera, Seat, head};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13,15 +13,28 @@ pub enum View {
     Chase,
 }
 
-/// The pilot's eye from the jet's middle, in body axes. The aircraft model has it at the same place.
-const EYE: V3 = v3(0.0, 1.057, 6.915);
-/// Up and down. About what fits on a screen across a room without bending the edges.
-const COCKPIT_FOV: f64 = 60.0;
+/// Where one looks from in one kind of jet.
+struct Fit {
+    /// The pilot's eye from the jet's middle, in body axes. The aircraft model has it at the same place.
+    eye: V3,
+    /// Up and down, degrees. About what fits on a screen across a room without bending the edges.
+    fov: f64,
+    /// How far below straight ahead he looks, degrees: where there is no glass to read, the dials are down there.
+    down: f64,
+    /// The camera outside: metres behind and above.
+    back: f64,
+    up: f64,
+}
+
+const RAPTOR: Fit = Fit { eye: v3(0.0, 1.057, 6.915), fov: 60.0, down: 0.0, back: 27.0, up: 5.5 };
+const SWIFT: Fit = Fit { eye: v3(0.0, 0.93, 3.62), fov: 66.0, down: 7.0, back: 19.5, up: 3.9 };
+
+fn fit(jet: &JetFrame) -> &'static Fit {
+    if jet.kind == JetKind::Swift { &SWIFT } else { &RAPTOR }
+}
 const CHASE_FOV: f64 = 52.0;
 /// The least from side to side, whatever the shape of the picture.
 const NARROWEST: f64 = 44.0;
-const CHASE_BACK: f64 = 27.0;
-const CHASE_UP: f64 = 5.5;
 
 /// The camera behind the jet follows late, so that the jet is seen to move.
 #[derive(Clone, Copy, Debug, Default)]
@@ -37,6 +50,8 @@ pub struct Chase {
 const WIDER: (f64, f64) = (6.0, 7.0);
 /// The most the picture shakes, radians.
 const SHAKE: f64 = 0.0032;
+/// The most a wing that is letting go shakes it, radians, and moves the head, metres.
+const BUFFET: (f64, f64) = (0.0055, 0.004);
 
 impl Chase {
     pub fn follow(&mut self, jet: &JetFrame, dt: f64) {
@@ -51,14 +66,22 @@ impl Chase {
         self.pull = lerp(self.pull, (jet.burner as f64) * 2.0 + (jet.g - 1.0).clamp(0.0, 8.0) * 0.35, lag(dt, 0.5));
     }
 
+    /// What the airframe does to whoever sits in it: up and down mostly, and never twice the same.
+    fn buffet(&self, jet: &JetFrame) -> (V3, Look) {
+        let much = f64::from(jet.dials.shake);
+        let note = |a: f64, b: f64| much * (sin(self.time * a) * 0.55 + sin(self.time * b) * 0.45);
+        (v3(0.3 * note(61.0, 97.0), note(73.0, 113.0), 0.0) * BUFFET.1, Look { right: 0.4 * BUFFET.0 * note(67.0, 103.0), up: BUFFET.0 * note(79.0, 109.0) })
+    }
+
     fn camera(&self, jet: &JetFrame, look: Look) -> Camera {
         let base = self.att.unwrap_or(jet.att);
         // Two notes that never agree sound like a rough road.
         let rattle = |a: f64, b: f64| SHAKE * self.rush * self.rush * (sin(self.time * a) * 0.6 + sin(self.time * b) * 0.4);
-        let look = Look { right: look.right + rattle(43.0, 71.0), up: look.up + rattle(57.0, 89.0) };
+        let (_, buffet) = self.buffet(jet);
+        let look = Look { right: look.right + rattle(43.0, 71.0) + 0.5 * buffet.right, up: look.up + rattle(57.0, 89.0) + 0.5 * buffet.up };
         let att = base * turned(look);
         Camera {
-            eye: jet.pos - att.forward() * (CHASE_BACK + self.pull) + att.up() * CHASE_UP,
+            eye: jet.pos - att.forward() * (fit(jet).back + self.pull) + att.up() * fit(jet).up,
             att,
             fov_y: deg(CHASE_FOV + WIDER.0 * ramp(jet.tas, 170.0, 320.0) + WIDER.1 * self.rush),
             near: 0.5,
@@ -70,8 +93,10 @@ pub fn camera(view: View, jet: &JetFrame, chase: &Chase, look: Look) -> (Camera,
     match view {
         View::Cockpit => {
             let motion = head::motion(jet);
+            let (fit, (moved, shaken)) = (fit(jet), chase.buffet(jet));
+            let look = Look { right: look.right + shaken.right, up: look.up + shaken.up - deg(fit.down) };
             let att = jet.att * motion.applied(turned(look));
-            (Camera { eye: motion.eye(jet, EYE), att, fov_y: deg(COCKPIT_FOV), near: 0.05 }, Seat::Cockpit)
+            (Camera { eye: motion.eye(jet, fit.eye + moved), att, fov_y: deg(fit.fov), near: 0.05 }, Seat::Cockpit)
         }
         View::Chase => (chase.camera(jet, look), Seat::Outside),
     }

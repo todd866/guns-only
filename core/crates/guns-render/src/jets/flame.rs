@@ -21,6 +21,7 @@ pub struct FlameUniforms {
 fn nozzle(kind: JetKind) -> (f64, f64, f32) {
     match kind {
         JetKind::F22 => (0.54, 0.26, 1.0),
+        JetKind::Swift => (0.23, 0.23, 0.0),
         _ => (0.46, 0.46, 0.0),
     }
 }
@@ -54,6 +55,8 @@ impl FlameUniforms {
 /// `to_world` is relative to the eye, and `clip` takes the same to the picture.
 pub fn uniforms(jet: &JetFrame, engine: usize, flame: &Affine, to_world: &Affine, clip: &Mat4, time: f64) -> FlameUniforms {
     let (wide, high, square) = nozzle(jet.kind);
+    // A small engine has a short flame.
+    let long = if jet.kind == JetKind::Swift { 0.42 } else { 1.0 };
     let world = to_world.of(flame);
     // The axes are unit vectors at right angles, so going back is three dot products.
     let back = -world.origin;
@@ -62,7 +65,7 @@ pub fn uniforms(jet: &JetFrame, engine: usize, flame: &Affine, to_world: &Affine
         clip: world.projected(clip),
         world: world.rows(),
         eye: [back.dot(world.x) as f32, back.dot(world.y) as f32, back.dot(world.z) as f32, (time % 600.0) as f32],
-        size: [wide as f32, high as f32, (LENGTH * math::lerp(0.45, 1.0, burner as f64)) as f32, burner],
+        size: [wide as f32, high as f32, (LENGTH * long * math::lerp(0.45, 1.0, burner as f64)) as f32, burner],
         shape: [square, (jet.id.0 * 2 + engine as u32) as f32 * 0.37, 0.0, 0.0],
     }
 }

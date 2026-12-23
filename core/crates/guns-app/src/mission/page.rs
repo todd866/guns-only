@@ -11,7 +11,7 @@ use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
 use crate::mission::list;
 use crate::mission::run::{Run, Stage, TITLE};
-use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page};
+use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page, rejoin_page, ride_page, trail_page};
 use guns_core::units::NM;
 use guns_core::{Device, JetFrame, V3};
 use guns_render::Camera;
@@ -27,6 +27,9 @@ pub enum Button {
     Album,
     Free,
     Close,
+    /// A departure again: from just before the turn, or from the beginning.
+    FromTheTurn,
+    FromTheRunway,
     /// For a finger, which has no other way to it.
     Menu,
     /// The same in the next light, by its name in the list.
@@ -42,6 +45,8 @@ impl Button {
             Button::Album => "ALBUM",
             Button::Free => "SOMETHING ELSE",
             Button::Close => "CLOSE",
+            Button::FromTheTurn => "AGAIN, FROM HIS TURN",
+            Button::FromTheRunway => "FROM THE RUNWAY",
             Button::Menu => "MENU",
             Button::Another(id) => list::find(id).map_or("", |m| m.light[0]),
         }
@@ -67,12 +72,17 @@ pub struct View<'a> {
     /// The phone it is on, if it is on one.
     pub glass: Option<Glass>,
     pub comfort: &'a Comfort,
+    /// Seen from a seat whose dials are where the words would be.
+    pub dials: bool,
+    /// Whoever he flies beside, and whether he wants to be told what to do.
+    pub wing: &'a guns_core::frame::WingFrame,
+    pub helped: bool,
 }
 
 /// The warm yellow of a photographer's jacket, which nothing else on the screen has.
 pub(super) const DOT: Ink = [1.0, 0.72, 0.22, 1.0];
-const PAPER: Ink = [0.86, 0.85, 0.81, 1.0];
-const INK: Ink = [0.018, 0.020, 0.028, 1.0];
+pub(super) const PAPER: Ink = [0.86, 0.85, 0.81, 1.0];
+pub(super) const INK: Ink = [0.018, 0.020, 0.028, 1.0];
 
 /// The white card round a photograph.
 const EDGING: f32 = 14.0;
@@ -140,11 +150,25 @@ pub fn flying(o: &mut Overlay, v: &View) {
         title(o, v);
         return speech(o, v);
     }
+    if let Some(r) = v.run.rejoin() {
+        rejoin_page::flying(o, v, r);
+        title(o, v);
+        return speech(o, v);
+    }
     if let Some(l) = v.run.lead() {
         lead_page::flying(o, v, l);
         if v.easy {
             aim(o, v);
         }
+        title(o, v);
+        return speech(o, v);
+    }
+    if let Some(t) = v.run.trail() {
+        trail_page::flying(o, v, t);
+        return speech(o, v);
+    }
+    if let Some(r) = v.run.ride() {
+        ride_page::flying(o, v, r);
         title(o, v);
         return speech(o, v);
     }
@@ -196,7 +220,7 @@ fn speech(o: &mut Overlay, v: &View) {
         Some(p) if line.text.contains("{watch}") => line.text.replace("{watch}", &push::said(p.watch() - v.run.speech.age())),
         _ => match v.run.flypast() {
             Some(f) if line.text.contains("{knots}") => line.text.replace("{knots}", &push::knots(f.asked())),
-            _ => line.text.to_string(),
+            _ => v.run.trail().map_or_else(|| line.text.to_string(), |t| t.filled(line.text)),
         },
     };
     if v.glass.is_some() {
@@ -236,6 +260,7 @@ fn speech(o: &mut Overlay, v: &View) {
     let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet, v.easy))).or(turn);
     let tall = 62.0 + lines.len() as f32 * 36.0 + if chip.is_some() { 44.0 } else { 0.0 };
     let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall - if v.run.flypast().is_some() { flypast_page::RIBBON } else { 0.0 });
+    let top = if v.dials { 258.0 } else { top };
     o.panel([centre - broad * 0.5 - 34.0, top], [broad + 68.0, tall], 10.0, faded(CARD, 0.92 * solid));
     let left = centre - broad * 0.5;
     o.text(line.who, [left, top + 34.0], Align::Left, 15.0, faded(DOT, solid));
@@ -376,9 +401,24 @@ pub fn viewing(o: &mut Overlay, v: &View, display: (u32, u32)) {
             }
             speech(o, v);
         }
+        Stage::Done if v.run.rejoin().is_some() => {
+            if let Some(r) = v.run.rejoin() {
+                rejoin_page::results(o, v, r);
+            }
+        }
         Stage::Done if v.run.lead().is_some() => {
             if let Some(l) = v.run.lead() {
                 lead_page::results(o, v, l);
+            }
+        }
+        Stage::Done if v.run.trail().is_some() => {
+            if let Some(t) = v.run.trail() {
+                trail_page::sheet(o, v, t);
+            }
+        }
+        Stage::Done if v.run.ride().is_some() => {
+            if let Some(r) = v.run.ride() {
+                ride_page::sheet(o, v, r);
             }
         }
         Stage::Done if v.run.push().is_some() => {
@@ -447,7 +487,7 @@ pub fn pressed(g: &Glass, wide: f32, buttons: &[Button]) -> Vec<[f32; 4]> {
     (0..buttons.len()).map(|i| start + i as f32 * (across + gap)).map(|x| [x, bottom - 46.0 * u, x + across, bottom]).collect()
 }
 
-fn phone_row(o: &mut Overlay, g: &Glass, v: &View) {
+pub(super) fn phone_row(o: &mut Overlay, g: &Glass, v: &View) {
     let u = g.unit();
     for (b, [l, t, r, foot]) in v.buttons.iter().zip(pressed(g, o.width, v.buttons)) {
         o.panel([l, t], [r - l, foot - t], 10.0 * u, CARD);
@@ -662,6 +702,9 @@ pub fn album(o: &mut Overlay, career: &Career, at: usize, here: bool, display: (
 
 /// What can be done now, side by side.
 pub(super) fn row(o: &mut Overlay, v: &View, left: f32, y: f32) {
+    if let Some(g) = &v.glass {
+        return phone_row(o, g, v);
+    }
     let mut x = left;
     for (i, b) in v.buttons.iter().enumerate() {
         let words = b.words();

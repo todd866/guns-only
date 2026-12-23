@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Makes the small files of the helicopter and its ship from the ones the workshop builds.
+"""Makes the small files of the helicopter, its ship and the trainer from the ones the workshop builds.
 
     pack.py WORKSHOP
 
-WORKSHOP holds the folders heron and ship. Pictures become WebP: colour with a little loss, and the
+WORKSHOP holds the folders heron, ship and swift. Pictures become WebP: colour with a little loss, and the
 detail pictures without any, because a wrong slope shows in every highlight. Triangle lists take two
 bytes a corner where that is enough. Needs numpy and pillow.
 """
@@ -59,7 +59,7 @@ def model(path):
 
 
 def main(workshop):
-    for path in sorted([*workshop.glob("heron/heron_*"), *workshop.glob("ship/ship_*")]):
+    for path in sorted([*workshop.glob("heron/heron_*"), *workshop.glob("ship/ship_*"), *workshop.glob("swift/swift_*")]):
         if path.suffix == ".glb":
             body, name = model(path), path.name
         elif path.suffix == ".png":

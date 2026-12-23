@@ -25,12 +25,19 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 ## Flying
 
 - F-22s never take off or land in formation ([V3](https://www.e-publishing.af.mil/) 3.6.8, 3.26.2). They go one at a time, at least 15 seconds apart, 20 with burner (3.6.4), and join in the air.
-- To join, the leader levels off and slows to 300 knots ([V3](https://www.e-publishing.af.mil/) 3.7.2). Too fast is cured by saying "overshooting" and sliding outside. (judgement)
+- To join, the leader levels off and slows to 300 knots ([V3](https://www.e-publishing.af.mil/) 3.7.2).
+- To join in a turn the leader holds 300 knots and 30 degrees of bank. You come about 30 knots faster, about 50 ft below him, on the inside, some 45 degrees off his tail. Within 3,000 ft the most is 50 knots faster from nearly behind him, 30 from the middle and 10 from well out to the side ([T-38C Flying Fundamentals](https://static.e-publishing.af.mil/production/1/aetc/publication/aetcman11-251/aetcman11-251.pdf), AETCMAN 11-251 of 10 September 2024, 6.20). That is a trainer's book, and we fly it in an F-22. How the limit goes between those three is ours. (judgement)
+- Too fast? Go past, early: two lengths behind his tail, about 50 ft below, to the outside, with him in sight, and come back in. The book calls that the right answer and says not to "save" it ([T-38C Flying Fundamentals](https://static.e-publishing.af.mil/production/1/aetc/publication/aetcman11-251/aetcman11-251.pdf), AETCMAN 11-251 of 10 September 2024, 6.21). So the game counts it as well done.
+- Going under to his other side is three moves in straight lines: down 20 ft, across no faster than a walk and 20 ft behind his tail, and up. A leader rolls slowly, thirty degrees by the time he has turned thirty ([US Navy primary formation notes](https://www.cnatra.navy.mil/tw4/fitu/assets/docs/syllabus-primary/Form.docx), for a T-34C). Our leader rolls at 4.5 degrees a second.
+- How far apart F-22s fly in close and loose formation is not public. Ours: five feet between wing tips close, about 125 ft out in route. "His wing tip just under his canopy" is what lines up on our own model from both. (judgement)
+- The air behind a wing rolls whoever flies close beside it away from it, most with the wing tips overlapping by an eighth of a span, and the other way with a quarter. It takes less than 15% of the stick to hold ([NASA, two F/A-18s](https://ntrs.nasa.gov/citations/20030005803)). There the wing man has about a fifth less drag ([NASA](https://ntrs.nasa.gov/citations/20030005804), [and later](https://ntrs.nasa.gov/citations/20080009703)). Ours is worked out from the lift and comes within 3% of a span of those places. The size of the core and how it dies away are chosen. (judgement)
+- With help on, the jet turns away by itself when it is about to hit somebody. The US and Sweden flew such a thing on F-16s in 2003: it worked out six seconds ahead the best way out for each aircraft, and flew it at the last moment ([Lockheed Martin](https://news.lockheedmartin.com/2003-07-16-Lockheed-Martin-F-16-Tests-Mid-Air-Collision-Prevention-System)). An F-22 is not known to have it, and when and how hard ours acts is made for play. (invented)
+- Whoever loses sight of his leader says "blind" and turns away from where he was. The leader says "visual" and where he is ([V3](https://www.e-publishing.af.mil/) 3.8.6.4).
 - On an "ops check" a wingman within 500 lb of the leader's fuel may say "same" ([V3](https://www.e-publishing.af.mil/) 3.13.3.1). Joker is the fuel at which you stop and do the next thing; bingo gets you home with normal reserves (3.19).
 - The lowest height with the basic low-level qualification is 500 ft above the ground ([V3](https://www.e-publishing.af.mil/) 3.15.10), at 300 knots or more (3.15.8). When there is too much to do, climb (3.15.11).
 - After the jet has pulled itself up to miss the ground, let it finish, call "knock it off", climb, go home and report it: no second pass ([V3](https://www.e-publishing.af.mil/) 7.10).
 - Break over the touchdown point, the next jet at least 5 seconds later ([V3](https://www.e-publishing.af.mil/) 3.21). Say "gear down" on base (3.14.3). Wings level by a mile out and 250 ft (3.21.4).
-- Touch down in the first 1,500 ft ([V3](https://www.e-publishing.af.mil/) 3.20.1), then move to the side you will turn off, so that the next jet has room (3.20.4).
+- Touch down in the first 1,500 ft ([V3](https://www.e-publishing.af.mil/) 3.20.1), then move to the side you will turn off, so that the next jet has room (3.20.4). Behind another F-22 leave 3,000 ft at the least and 6,000 for choice, or 9,000 on a still day because of the air behind him (3.20.2). Ours go on downwind until there is a mile.
 - The pilot hands the jet back with a code: 1, nothing wrong; 2, something small, and it still flies; 3, not until it is mended ([V3](https://www.e-publishing.af.mil/) 3.29, [glossary](https://www.christianfighterpilot.com/fighterpilotspeak.htm)).
 - Rotate at 136 knots and fly at 163 on full dry power: the line-up card printed in the US Air Force's report on an F-22 that settled back onto a runway in 2018. Used by the take-off on branch `native-landing`. (link wanted)
 - How our F-22 flies is fitted to public figures, not to manufacturer's data. Each number in `guns-flight` is labelled. (judgement)
@@ -51,6 +58,32 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - In an exercise it takes off before the fighters, checks them into the holding area, and hands them back to go home. Reported by a photography magazine that interviewed two of its pilots in 2015. (link wanted)
 - After it leaves, its ground crew line up and walk the empty parking space, looking for dropped things ([DVIDS](https://www.dvidshub.net/news/61360/crew-chiefs-specialists-keep-aging-awacs-air)).
 
+## The trainer
+
+- Ours flies like the small twin-jet trainer that Western air forces have used since the 1960s. How it rolls and yaws, its weights and its ceilings are from a NASA report of 1969, *Aircraft Stability and Control Data* ([CR-96008](https://jsbsim.sourceforge.net/NASA_CR-96008.pdf)), and how it pitches from the same report's pages on the fighter with the same wing. Thrust and drag are from a Test Pilot School textbook of 1991 ([USAF Test Pilot School](https://eaa.org/-/media/Files/EAA/EducationResources/SportAviation/ADA320211.ashx)).
+- Final approach is 155 knots with 1,000 lb of fuel and one knot more for each further 100 lb. The nose comes up at about 145 knots on the take-off and it flies at about 165. From the Air Force's own manual of 2008, *T-38C Flying Fundamentals* (link wanted).
+- A gauge shows how near the wing is to its limit: 0.6 on the approach, a clear jump in the shaking at 0.8, the stall at 1.0. Held right back on the stick it does not drop its nose. It rocks, and sinks at about 6,000 ft a minute. From the same manual (link wanted).
+- Close beside each other two of them leave three feet between the wing tips, and the wingman looks down the front edge of the leader's wing. How far back that puts him was measured on our own model. From the same manual (link wanted).
+- The instructor in the back takes it before it hits the ground or the leader. When he does is ours. (invented)
+- How hard the stick has to be pulled, and how fast the tail moves, are guesses. (judgement)
+
+## Departing in trail
+
+- Twenty seconds apart on the runway, then full power to 350 knots and hold it, and no more than 30 degrees of bank. V3 3.6.4 and 4.3.4. (link wanted)
+- With no contact on the leader, he says when he turns and the one behind delays his turn to keep his distance: V3 4.3.2.1. He waits as many seconds as he waited on the runway: AETC Manual 11-248, 9.32.3.3.7. (link wanted)
+- 1.5 to 2.5 miles apart, never less than 9,000 feet, and 1,000 feet apart in height until one can see the other or has him on his sensors. Each calls height and heading every 5,000 feet; once "tied", nobody speaks. V3 4.3.1 to 4.3.3. (link wanted)
+- No manual that we have says what to do when the one behind has come out in front. Ours keeps the heights apart, says so, and his leader arranges the rest. (judgement)
+- "Press" is a real word on the radio, a leader's approval to carry on. No rule uses it here. (judgement)
+- The first turn at two and a half miles, the heights of the cloud, and that his sensors find his leader only once both have turned are ours. (invented)
+
+## Flight school
+
+- The loop is the Air Force's, for the T-38: 500 knots, full power without the burner, 4.5 to 5 G in a straight pull, then just into the light shake, no slower than 150 knots over the top, wings level as the nose comes down through the horizon, 4 to 5 G again at the bottom, and level where it began. It uses 8,000 to 10,000 feet and costs about 500 feet of height or speed. AETC Manual 11-251, [*T-38C Flying Fundamentals*](https://static.e-publishing.af.mil/production/1/aetc/publication/aetcman11-251/aetcman11-251.pdf), 10 September 2024, 5.33 and 5.37. The edition of 2004 has nearly the same numbers, 4.33 and 4.37 ([copy](https://www.vitaf.it/AMVI_Sito/Resource/Manuals/AFMAN11-250V1.pdf)).
+- Aerobatics stay 5,000 feet above the ground: [AFMAN 11-2T-38 volume 3](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.10.2.
+- The aircraft changes hands in set words, said back each time: "I have the aircraft." "You have the aircraft." [The same volume](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.14.
+- None of these manuals says how far off a number is too far, so the sheet gives no grade. It marks a line only where one of them sets a limit and it was broken. (judgement)
+- When she takes the aircraft for leaning over or for stopping, how far and how long are ours. (invented)
+
 ## Helicopters
 
 - Lift only when both sides have been called: "Clear up left." "Clear up right." Anyone aboard may say "go around", and that ends it ([DVIDS](https://www.dvidshub.net/news/72379/clear-up-left-clear-up-right-corsair-door-gunners-crew-chiefs-take-off-rockies)).
@@ -62,3 +95,9 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - A hovering helicopter blows loose snow into a cloud that hides the ground, and snow going past can look like the aircraft sliding. The pilot picks something fixed to look at. How high ours begins, how thick it gets and that it thins as the snow blows away are guesses. (judgement)
 - The ship's circle, its speed and how far it moves in a sea are ours. (judgement)
 - On a moving deck: a green light means land or take off. Look at the middle of the ship, which moves least, and land at the top of the swell, never as it is coming up. After that, chocks and chains before anything else. From a public joint manual of 1997, old enough to be used for shape only. (link wanted)
+- Landing in loose snow: crews keep moving so that their own snow stays behind them, and slow down only as they reach the ground. One flight of the Alaska Army Guard with a reporter aboard went into six clearings ([Alaska's News Source](https://www.alaskasnewssource.com/2024/02/08/black-hawk-training-operations-with-alaska-army-natl-guard/?outputType=amp)).
+- Before a landing away from an airfield it is looked at from no lower than 150 feet and no slower than 50 knots. Turning in is at 300 feet and 80 knots, and there has to be power for a high hover and 5 percent more. From Air Force Manual 11-2HH-60G, volume 3, 24 August 2023, 4.12, 4.13 and 4.17 (link wanted).
+- The crew chief in the back reports the cloud as it forms at the tail and comes forward, here of dust ([Army](https://www.army.mil/article/20869/aviators_master_dust_landings_before_heading_to_iraq)). No published source gives the words, so ours are ours. (invented)
+- How fast the helicopter must go to keep ahead of its snow is not published. In the game it stays behind the tail above about 20 knots, is at the cabin door at 10, and is past the pilot within a few seconds below 5. (invented)
+- The way down in the game begins at 200 feet and 60 knots, comes down about one metre in six, and touches at about 5 to 10 knots. It is taken round after three seconds without the ground, or when it is too fast to stop before the trees. (invented)
+- The way up is height first and then forward, and nobody is thought less of for going round. The first is custom, reported of a civil leaflet that we could not open. (link wanted)

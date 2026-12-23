@@ -2,6 +2,7 @@
 //! one who freezes; one who presses everything; one who never reads; and one who flies already. Each on every
 //! device, over the real land, through the whole app. What this cannot show is in spec/teaching.md.
 
+use guns_app::flight::Begin;
 use guns_app::teach::{Item, Move, Skill};
 use guns_app::{App, Glass, Go, Page, Plain};
 use guns_core::frame::{Leg, StartStep};
@@ -661,7 +662,7 @@ const HAD_THE_FIRST: &[u8] = b"begun yes";
 fn a_beginner_catches_somebody_up_and_is_told_how() {
     for device in DEVICES {
         let mut app = on(device, App::new(Box::new(LAND.clone()), HAD_THE_FIRST, false));
-        app.fly_to(Go::Follow, &DeviceInput::default());
+        app.start(Begin::Join);
         let (mut said, mut last, mut thumb, mut there) = (Vec::new(), String::new(), [0.0; 2], None);
         for i in 0..60 * 150 {
             app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, &mut thumb, i));

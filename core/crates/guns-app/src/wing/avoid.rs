@@ -3,11 +3,11 @@
 //! It works as ground avoidance does, and as the automatic air collision avoidance that the US Air Force and
 //! Sweden flew on F-16s does: every tick it imagines letting go now and flying away. While that still misses
 //! there is nothing to do, however close he is. When it would only just miss, the way out is flown, and then the
-//! jet is given back. The real one chooses among nine ways out; this one among five. How late it acts and how
-//! hard it pulls are made for play.
+//! jet is given back. The real one looked six seconds ahead and chose the best way out; this one looks three, and has
+//! five to choose from. How late it acts and how hard it pulls are made for play.
 
 use super::friend::Spot;
-use super::touch;
+use super::touch::{self, Build};
 use crate::safety::roll_to;
 use guns_core::math::{G0, cos, sin};
 use guns_core::units::deg;
@@ -19,6 +19,8 @@ const SECONDS: f64 = 3.2;
 const STEP: f64 = 0.1;
 /// Room it means to leave, metres: a little, and more for every metre a second they are closing.
 const LEAST: f64 = 0.6;
+/// The trainers fly nearer to each other than that would allow.
+const TRAINERS: f64 = 0.35;
 const PER_SPEED: f64 = 0.20;
 /// How the jet answers, seconds: nothing, and then most of the way in one of these.
 const DELAY: f64 = 0.15;
@@ -110,8 +112,9 @@ impl Avoid {
             let to = him.pos - me.pos;
             let closing = -(him.vel - me.vel).dot(to.unit_or(V3::UP));
             // Nobody who is where he belongs is in the way: being near is not the trouble, coming nearer is.
-            let now = touch::room((me.pos, me.att), (him.pos, him.att));
-            let enough = spare.min(0.5 * now.max(0.0)) + LEAST.min(0.7 * now.max(0.0)) + PER_SPEED * (closing - 1.0).max(0.0);
+            let now = touch::between_two((me.build, me.pos, me.att), (him.build, him.pos, him.att));
+            let least = if me.build == Build::Swift && him.build == Build::Swift { TRAINERS } else { LEAST };
+            let enough = spare.min(0.5 * now.max(0.0)) + least.min(0.7 * now.max(0.0)) + PER_SPEED * (closing - 1.0).max(0.0);
             let ways = ways_out(&me, him, jet);
             // Nearly always the first will do, and then there is nothing to choose.
             if leaves(jet, him, ways[0]) >= enough {
@@ -169,6 +172,7 @@ fn leaves(jet: &Jet, him: &Spot, (to, g): (f64, f64)) -> f64 {
     let acc = lift * c + on.cross(lift) * -s - (V3::UP * G0).reject(on);
     let swing = him.vel.cross(acc) * (1.0 / him.vel.length_sq().max(1.0));
     let alpha = jet.alpha();
+    let build = Spot::of(jet).build;
     let mut least = f64::MAX;
     let mut t = 0.0;
     while t < SECONDS {
@@ -187,7 +191,7 @@ fn leaves(jet: &Jet, him: &Spot, (to, g): (f64, f64)) -> f64 {
         t += step;
         let nose = (vel.unit_or(along) * cos(alpha) + lift * sin(alpha)).unit();
         let att = Quat::look(nose, lift);
-        let room = touch::room((pos, att), (his, him.att));
+        let room = touch::between_two((build, pos, att), (him.build, his, him.att));
         least = least.min(room);
         if room > 30.0 && (his - pos).dot(going - vel) > 0.0 {
             break;

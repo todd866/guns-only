@@ -1,0 +1,158 @@
+//! What there is to fly. The jet comes with the game. The others have files of their own, apart from the jet's, so
+//! that a page that never flies one need not fetch them.
+
+use guns_core::{JetKind, Livery};
+use guns_render::Renderer;
+use guns_render::jets::{AircraftFiles, CockpitFiles};
+use guns_render::models::flat;
+use guns_render::models::textures::Picture;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Craft {
+    #[default]
+    Raptor,
+    /// The helicopter, and the ship it lands on.
+    Heron,
+    /// The trainer.
+    Swift,
+}
+
+const HERON: [&str; 14] = [
+    "models/heron_lod0.glb",
+    "models/heron_lod1.glb",
+    "models/heron_lod2.glb",
+    "models/heron_detail.webp",
+    "models/heron_army_color.webp",
+    "models/heron_navy_color.webp",
+    "models/heron_cockpit.glb",
+    "models/heron_cockpit_color.webp",
+    "models/heron_cockpit_detail.webp",
+    "models/ship_lod0.glb",
+    "models/ship_lod1.glb",
+    "models/ship_lod2.glb",
+    "models/ship_detail.webp",
+    "models/ship_color.webp",
+];
+
+const SWIFT: [&str; 8] = [
+    "models/swift_lod0.glb",
+    "models/swift_lod1.glb",
+    "models/swift_lod2.glb",
+    "models/swift_detail.webp",
+    "models/swift_color.webp",
+    "models/swift_cockpit.glb",
+    "models/swift_cockpit_color.webp",
+    "models/swift_cockpit_detail.webp",
+];
+
+impl Craft {
+    /// Those with files of their own.
+    pub const LATER: [Craft; 2] = [Craft::Heron, Craft::Swift];
+
+    /// Every file, by its place in the assets folder.
+    pub fn files(self) -> &'static [&'static str] {
+        match self {
+            Craft::Raptor => &[],
+            Craft::Heron => &HERON,
+            Craft::Swift => &SWIFT,
+        }
+    }
+
+    /// Where the pictures of each skin are in [`Craft::files`]: colour, then detail. Two liveries share one detail.
+    pub fn skins(self) -> &'static [(usize, usize)] {
+        match self {
+            Craft::Raptor => &[],
+            Craft::Heron => &[(4, 3), (5, 3), (7, 8), (13, 12)],
+            Craft::Swift => &[(4, 3), (6, 7)],
+        }
+    }
+
+    pub(crate) fn on_its_way(self) -> &'static str {
+        if self == Craft::Heron { "THE HELICOPTER IS ON ITS WAY" } else { "THE TRAINER IS ON ITS WAY" }
+    }
+    pub(crate) fn did_not_come(self) -> &'static str {
+        if self == Craft::Heron { "THE HELICOPTER DID NOT COME" } else { "THE TRAINER DID NOT COME" }
+    }
+}
+
+/// What the files of one aircraft hold, in the order of [`Craft::files`].
+pub struct CraftAssets {
+    pub of: Craft,
+    pub files: Vec<Vec<u8>>,
+}
+
+impl CraftAssets {
+    pub fn read(of: Craft, folder: &std::path::Path) -> Result<CraftAssets, String> {
+        let read = |name: &&str| std::fs::read(folder.join(name)).map_err(|e| format!("{name}: {e}"));
+        Ok(CraftAssets { of, files: of.files().iter().map(read).collect::<Result<_, _>>()? })
+    }
+
+    /// The slow half of the work, for a thread that no picture waits for: unpack the skins and work out their
+    /// smaller sizes.
+    pub fn prepared(mut self) -> Result<CraftAssets, String> {
+        let (names, skins) = (self.of.files(), self.of.skins());
+        for &(color, detail) in skins {
+            let [c, d] = [color, detail].map(|i| Picture::read(&self.files[i]).map_err(|e| format!("{}: {e}", names[i])));
+            let [c, d] = flat::flatten(c?, d?).map_err(|e| format!("{}: {e}", names[color]))?;
+            // The last skin to use a detail picture is the one that may put it away.
+            self.files[color] = c;
+            if !skins.iter().any(|(other, same)| *same == detail && *other > color) {
+                self.files[detail] = d;
+            }
+        }
+        Ok(self)
+    }
+
+    /// Hand them to the renderer, beside the jet and its cockpit. Takes a moment: do it behind a cut.
+    pub fn load(&self, renderer: &mut Renderer) -> Result<(), String> {
+        let gpu = &renderer.gpu;
+        match (self.of, self.files.as_slice()) {
+            (Craft::Raptor, _) => Ok(()),
+            (
+                Craft::Heron,
+                [near, middle, far, detail, army, navy, inside, inside_color, inside_detail, ship0, ship1, ship2, ship_detail, ship_color],
+            ) => {
+                let heron = AircraftFiles { kinds: &[(JetKind::Heron, [near, middle, far])], detail, colors: &[(Livery::Army, army), (Livery::Navy, navy)] };
+                renderer.jets.load(gpu, &heron).map_err(|e| format!("the helicopter: {e}"))?;
+                let cockpit = CockpitFiles { model: inside, color: inside_color, detail: inside_detail };
+                renderer.jets.load_cockpit_of(gpu, JetKind::Heron, &cockpit).map_err(|e| format!("the helicopter's cockpit: {e}"))?;
+                let ship = AircraftFiles { kinds: &[(JetKind::Ship, [ship0, ship1, ship2])], detail: ship_detail, colors: &[(Livery::Navy, ship_color)] };
+                renderer.jets.load(gpu, &ship).map_err(|e| format!("the ship: {e}"))
+            }
+            (Craft::Swift, [near, middle, far, detail, color, inside, inside_color, inside_detail]) => {
+                let swift = AircraftFiles { kinds: &[(JetKind::Swift, [near, middle, far])], detail, colors: &[(Livery::School, color)] };
+                renderer.jets.load(gpu, &swift).map_err(|e| format!("the trainer: {e}"))?;
+                let cockpit = CockpitFiles { model: inside, color: inside_color, detail: inside_detail };
+                renderer.jets.load_cockpit_of(gpu, JetKind::Swift, &cockpit).map_err(|e| format!("the trainer's cockpit: {e}"))
+            }
+            (of, files) => Err(format!("{} files for the {of:?}", files.len())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_skin_is_a_colour_and_its_own_detail() {
+        for of in Craft::LATER {
+            let names = of.files();
+            for &(color, detail) in of.skins() {
+                let family = names[detail].trim_end_matches("_detail.webp");
+                assert!(names[color].starts_with(family) && names[color].ends_with("_color.webp"));
+            }
+        }
+    }
+
+    #[test]
+    fn they_can_all_be_read_and_prepared() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
+        for of in Craft::LATER {
+            let all = CraftAssets::read(of, folder.as_ref()).unwrap().prepared().unwrap();
+            for &(color, detail) in of.skins() {
+                assert!(flat::is_flat(&all.files[color]) && flat::is_flat(&all.files[detail]));
+            }
+        }
+    }
+}

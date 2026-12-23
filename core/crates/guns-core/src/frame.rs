@@ -33,6 +33,8 @@ pub enum JetKind {
     Airlifter,
     Tanker,
     Radar,
+    /// The small two-seat jet that people learn in.
+    Swift,
 }
 
 impl JetKind {
@@ -53,6 +55,7 @@ pub enum Livery {
     Ace,
     Army,
     Navy,
+    School,
 }
 
 /// Moving parts, for drawing. -1..1 of full travel, or 0..1 where the part moves one way only.
@@ -98,8 +101,32 @@ pub struct Rotors {
     pub rider: Option<[f32; 3]>,
     /// Speed of the air under the rotor, m/s, for what it does to grass and water.
     pub wash: f32,
-    /// Loose snow it has blown up, 0..1.
+    /// Loose snow it has blown up, 0..1; where the middle of that is from the aircraft, east and north, metres; and how
+    /// far the pilot is inside it, 0..1.
     pub snow: f32,
+    pub snow_at: [f32; 2],
+    pub snow_in: f32,
+    /// It is deep and light, and hides everything: 0..1.
+    pub snow_deep: f32,
+}
+
+/// What the round dials of a cockpit show that nothing else in a [`JetFrame`] says.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dials {
+    /// Angle of attack as its gauge has it: 0.6 on the approach, 1.0 at the stall.
+    pub gauge: f32,
+    /// Engine speeds, left and right, 1 for all of it.
+    pub rpm: [f32; 2],
+    /// Pounds.
+    pub fuel: f32,
+    /// 0 up .. 1 all the way down.
+    pub flaps: f32,
+    /// Both throttle levers, as [`crate::input::Controls::throttle`].
+    pub levers: [f32; 2],
+    /// Where the stick is, right and back, -1..1.
+    pub stick: [f32; 2],
+    /// How hard the wing shakes, 0..1.
+    pub shake: f32,
 }
 
 /// Furthest the pilot's head turns, right and up, radians.
@@ -142,6 +169,7 @@ pub struct JetFrame {
     /// Condensation trail at height, 0..1.
     pub contrail: f32,
     pub surfaces: Surfaces,
+    pub dials: Dials,
     /// 1 untouched .. 0 lost.
     pub health: f64,
     /// Smoke 0..1 and fire 0..1 from battle damage.
@@ -180,6 +208,7 @@ impl Default for JetFrame {
             vortex: 0.0,
             contrail: 0.0,
             surfaces: Surfaces::default(),
+            dials: Dials::default(),
             health: 1.0,
             smoke: 0.0,
             fire: 0.0,
@@ -353,6 +382,8 @@ pub enum Leg {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ApproachFrame {
     pub leg: Leg,
+    /// Whoever is ahead is too near to turn in behind him yet.
+    pub wait: bool,
     /// On final with the wheels down.
     pub active: bool,
     pub threshold: V3,
@@ -461,6 +492,8 @@ pub struct WingFrame {
     pub since: Option<f64>,
     /// Where to point the flight path to get there and stay there.
     pub cue: V3,
+    /// The cue leads round by another way, and not to the place yet.
+    pub detour: bool,
     /// How fast to be closing from here, m/s, and how much more lever that needs than there is now, 0..1 of it.
     pub overtake: f64,
     pub power: f64,
@@ -468,6 +501,8 @@ pub struct WingFrame {
     pub avoiding: bool,
     /// Seconds since the leader broke away because the player came at him.
     pub broke: Option<f64>,
+    /// Seconds since he was lost sight of, while he is.
+    pub blind: Option<f64>,
     /// Going under him to his other side: 1 down and back, 2 across, 3 up. 0 is not.
     pub crossing: u8,
     /// How far help with the stick has faded: 1 all of it, 0 none.

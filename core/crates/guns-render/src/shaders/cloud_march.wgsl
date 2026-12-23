@@ -235,6 +235,87 @@ fn march(d: vec3f, jitter: f32) -> Seen {
   return Seen((light * b.through + b.light * hidden) * fade, 1.0 - hidden * fade, min(near, mean), mean, follow);
 }
 
+// The blanket: rolling tops, a torn base and a clear room in the middle, thick and thin by turns so that
+// something goes past whoever flies through it.
+struct Wool { thick: f32, over: f32 }
+
+fn wool(q: vec3f, size: f32) -> Wool {
+  let low = clouds.blanket.x;
+  let high = clouds.blanket.y;
+  let broad = textureSampleLevel(noise, endless, vec3f(q.xy / 4915.2, 0.31), 0.0);
+  let n = textureSampleLevel(noise, endless, q / 1228.8, log2(max(size / 9.6, 1.0)));
+  let top = high - 330.0 * (1.0 - broad.b) - 330.0 * (1.0 - n.r) * smoothstep(0.35, 0.65, broad.r) - 90.0 * (1.0 - n.a);
+  let over = top - q.z;
+  if (over <= 0.0) { return Wool(0.0, over); }
+  let under = q.z - low - 170.0 * (0.6 - n.g) - 120.0 * (broad.g - 0.5);
+  // Two layers, with a clear room between them that takes a climbing jet five or six seconds.
+  let middle = mix(low, high, 0.56) + 200.0 * (broad.r - 0.6);
+  let gap = smoothstep(105.0, 185.0, abs(q.z - middle) + 90.0 * (n.r - 0.6) + 50.0 * (n.b - 0.5));
+  var lumps = n.b * 0.62 + n.g * 0.38;
+  if (size < 6.0) {
+    let f = textureSampleLevel(noise, endless, q / 175.542857, log2(max(size / 1.37, 1.0)));
+    lumps += 1.5 * (f.g - 0.51) + 0.4 * (f.r - 0.7);
+  }
+  let body = smoothstep(0.0, 55.0, over) * smoothstep(0.0, 90.0, under) * gap;
+  return Wool(body * mix(0.02, 1.9, smoothstep(0.40, 0.66, lumps)), over);
+}
+
+fn blanket(d: vec3f, jitter: f32) -> Seen {
+  const STEPS = select(56, 84, RICH);
+  if (clouds.blanket.z == 0.0) { return nothing(); }
+  let span = inside_layer(clouds.blanket.x - 140.0, clouds.blanket.y, d.y);
+  let end = min(span.y, FARTHEST);
+  var t = max(span.x, NEAREST);
+  if (t >= end) { return nothing(); }
+  let along = vec3f(to_field(clouds.turn, d.xz), d.y);
+  let toward = vec3f(to_field(clouds.turn, frame.sun.xz), frame.sun.y);
+  let bend = (1.0 - d.y * d.y) / (2000.0 * PLANET);
+  let mu = dot(d, frame.sun.xyz);
+  let once = mix(lobe(mu, 0.88), lobe(mu, -0.25), 0.22);
+  let few = mix(lobe(mu, 0.45), lobe(mu, -0.15), 0.35);
+  let sky_above = open_sky_light(vec3f(0.0, 1.0, 0.0));
+  let pixel = frame.lens.y * 2.0 * clouds.size.w;
+  let sun = air.sun.rgb * sun_through_air(transmittance, smooth_clamp, clouds.blanket.y * 0.001, frame.sun.y);
+  let grey = vec3f(dot(sun, vec3f(0.2126, 0.7152, 0.0722)));
+  var light = vec3f(0.0);
+  var through = 1.0;
+  var near = FARTHEST;
+  var weighed = 0.0;
+  var first = true;
+  for (var i = 0; i < STEPS && t < end; i++) {
+    let q = vec3f(clouds.eye.xy + along.xy * t, frame.eye.w + t * (d.y + t * bend));
+    let size = t * pixel;
+    // Close by, short steps, or what is near enough to go past shows as grain.
+    let stride = max(5.0 + t * 0.05, size * 2.0) * (1.0 + 0.02 * f32(i));
+    if (first) { first = false; t += stride * jitter; continue; }
+    let here = wool(q, size);
+    if (here.thick <= 0.004) { t += max(stride, -here.over * 0.8); continue; }
+    // Toward the sun: the heads near by, and then as much as lies over it.
+    let q1 = q + toward * 55.0;
+    let near_depth = 80.0 * wool(q1, size * 2.0 + 20.0).thick;
+    let over = max(here.over, 0.0) * 0.6;
+    let depth = BLANKET_LOSS * (near_depth + max(over - 40.0, 0.0) / max(frame.sun.y, 0.12));
+    let sky = 1.0 / (1.0 + BLANKET_LOSS * over * 0.30);
+    let within = exp(-t / 200.0);
+    let many = 1.75 / (4.0 * PI) / (1.0 + depth / 8.0) * mix(1.0, 1.7 + 0.5 * mu, within);
+    let glow = PI * (sun * (once * exp(-depth) + 1.7 * few * exp(-0.34 * depth)) + mix(sun, grey, 0.4 + 0.6 * (1.0 - sky)) * many) + 0.75 * sky_above * sky;
+    let taken = through * (1.0 - exp(-BLANKET_LOSS * here.thick * stride));
+    if (through > 0.97 && through - taken <= 0.97) { near = t; }
+    // From the inside the thick of it is dark beside the thin, which is how anything is seen to go past.
+    light += glow * taken * mix(1.0, 1.05 - 0.42 * here.thick, within);
+    weighed += t * taken;
+    through -= taken;
+    if (through < 0.015) { through = 0.0; break; }
+    t += stride;
+  }
+  let hidden = 1.0 - through;
+  if (hidden < 1e-3) { return nothing(); }
+  let mean = weighed / hidden;
+  let b = air_between(d * mean);
+  let fade = 1.0 - smoothstep(FARTHEST * 0.6, FARTHEST, mean);
+  return Seen((light * b.through + b.light * hidden) * fade, 1.0 - hidden * fade, min(near, mean), mean, select(mean, SKY_AWAY, hidden < 0.05));
+}
+
 // The nearer of two clouds in front of the farther.
 fn layered(a: Seen, b: Seen) -> Seen {
   let through = a.through * b.through;
@@ -257,7 +338,8 @@ struct Traced {
   let pixel = floor(in.clip.xy) * 2.0 + clouds.turn_of.xy + 0.5;
   let uv = pixel * clouds.size.zw;
   let d = normalize(view_ray(vec2f(uv.x, 1.0 - uv.y) * 2.0 - 1.0));
-  let low = march(d, stagger(floor(in.clip.xy)));
+  var low = march(d, stagger(floor(in.clip.xy)));
+  if (clouds.blanket.z > 0.0) { low = layered(blanket(d, stagger(floor(in.clip.xy))), low); }
   let high = high_cloud(d);
   var seen: Seen;
   if (frame.eye.w < ICE_LOW) { seen = layered(low, high); } else { seen = layered(high, low); }

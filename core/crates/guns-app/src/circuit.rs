@@ -13,7 +13,7 @@ use crate::runway::{self, AIM, Runway};
 use guns_core::V3;
 use guns_core::frame::{ApproachFrame, Leg};
 use guns_core::math::{G0, PI, TAU, atan2, cos, remainder, sin, tan};
-use guns_core::units::{KT, NM, deg};
+use guns_core::units::{FT, KT, NM, deg};
 use guns_flight::{Jet, Power, Stick, f22};
 
 pub const INITIAL_SPEED: f64 = 300.0 * KT;
@@ -37,6 +37,9 @@ const NOSE_DOWN: f64 = 90.0 * KT;
 
 /// Calibrated airspeed to raise the nose at: the card's, for this weight.
 pub fn rotate_speed(jet: &Jet) -> f64 {
+    if let Some(w) = &jet.worn {
+        return w.rotate;
+    }
     136.0 * KT * (jet.mass / f22::FIGHTING_KG).sqrt()
 }
 
@@ -83,6 +86,43 @@ pub struct Circuit {
     pub leg: Leg,
     /// On the way home, the lowest to be now and still go over the hills ahead, metres above the sea.
     pub floor: f64,
+    /// Somebody is still too near ahead to turn in behind him.
+    pub wait: bool,
+}
+
+/// Room to leave behind another F-22 that lands first, metres: 6,000 ft is what AFMAN 11-2F-22A volume 3 (3.20) asks
+/// for, 3,000 the least there may be, and 9,000 on a still day, for the air he leaves behind him.
+const BEHIND_HIM: f64 = 6_000.0 * FT;
+
+/// How far somebody has to fly to the place where he touches down, metres. Whoever is still going downwind is
+/// reckoned as if he turned in now, and whoever has landed has less than nothing left.
+pub fn left_to_run(pos: V3, vel: V3, leg: Leg, runway: &Runway) -> Option<f64> {
+    let at = runway.place(pos);
+    let round = 0.5 * PI * at.cross.abs();
+    match leg {
+        Leg::Downwind => Some(round + (AIM - at.along).max(0.0)),
+        Leg::Base => {
+            let off = runway.off_heading(vel.heading()).abs();
+            let radius = (at.cross.abs() / (1.0 - cos(off)).max(0.02)).min(3_000.0);
+            Some(radius * off + AIM - at.along - radius * sin(off))
+        }
+        Leg::Final | Leg::RollOut => Some(AIM - at.along),
+        _ => None,
+    }
+}
+
+/// Whether somebody going downwind has to go on for a while, given everybody else in the circuit: where he is, how he
+/// moves, his leg, and seconds since he broke.
+pub fn has_to_wait(me: (V3, V3, Option<f64>), others: impl Iterator<Item = (V3, V3, Leg, Option<f64>)>, runway: &Runway) -> bool {
+    let Some(mine) = left_to_run(me.0, me.1, Leg::Downwind, runway) else { return false };
+    others.filter_map(|(pos, vel, leg, since)| Some((left_to_run(pos, vel, leg, runway)?, leg, since))).any(|(his, leg, since)| {
+        // Whoever broke first lands first. Somebody who came straight in is ahead if he is nearer.
+        let first = match (since, me.2) {
+            (Some(his), Some(mine)) => his > mine,
+            _ => his < mine,
+        };
+        first && his > -1.2 * runway.length && (leg == Leg::Downwind || mine - his < BEHIND_HIM)
+    })
 }
 
 impl Circuit {
@@ -98,7 +138,8 @@ impl Circuit {
             leg if leg != Leg::None && (far || height > 1_500.0) => Leg::None,
             Leg::Initial if at.along > BREAK_AT => Leg::Break,
             Leg::Break if off.abs() > deg(150.0) => Leg::Downwind,
-            Leg::Downwind if AIM - at.along >= 0.95 * at.cross.abs() => Leg::Base,
+            // As far as a man can wait and still see the runway.
+            Leg::Downwind if AIM - at.along >= 0.95 * at.cross.abs() && (!self.wait || at.along < -9_000.0) => Leg::Base,
             Leg::Base if off.abs() < deg(20.0) && at.cross.abs() < 150.0 => Leg::Final,
             // Past the runway: it did not land.
             Leg::Final if at.along > AIM + 1_500.0 => Leg::None,
@@ -178,7 +219,9 @@ impl Circuit {
                 let met = at.along + radius * sin(left_to_turn);
                 let there = (AIM - met).max(600.0) * tan(deg(runway::GLIDE));
                 let climb = -((height - there) / (radius * left_to_turn).max(300.0)).clamp(0.0, 0.17);
-                Guide { bank: side * bank, climb, speed: jet.approach_speed() * (1.0 / cos(bank)).sqrt() }
+                // The trainer's card says twenty knots over the final speed.
+                let more = if jet.worn.is_some() { 1.12 } else { (1.0 / cos(bank)).sqrt() };
+                Guide { bank: side * bank, climb, speed: jet.approach_speed() * more }
             }
             Leg::Final => runway::final_guide(jet, &runway::along_final(jet, runway)),
         })
@@ -190,6 +233,7 @@ impl Circuit {
         out.active &= self.leg == Leg::Final;
         out.flare &= self.leg == Leg::Final;
         out.leg = self.leg;
+        out.wait = self.leg == Leg::Downwind && self.wait;
         // Away from the runway there is no speed to fly.
         out.speed = 0.0;
         if let Some(guide) = self.guide(jet, runway) {

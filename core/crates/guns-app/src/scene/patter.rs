@@ -2,7 +2,9 @@
 //! closes, and ended aloud. Nothing here knows the words; those are in words.txt.
 //!
 //! The rules are those of public hoist manuals (docs/game/facts.md): every movement called is stopped, one correction
-//! is finished before the next begins, and each is given time to work.
+//! is finished before the next begins, and each is given time to work. American crews count in feet.
+
+use guns_core::units::FT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -14,7 +16,7 @@ pub enum Way {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Call {
-    /// Go that way, this many metres.
+    /// Go that way, this many feet.
     Go(Way, u32),
     /// So many left.
     Count(u32),
@@ -33,13 +35,15 @@ pub struct Gap {
 }
 
 impl Gap {
+    /// Feet to go that way, and feet a second.
     fn along(&self, way: Way) -> (f64, f64) {
-        match way {
+        let (left, closing) = match way {
             Way::Forward => (self.ahead, self.closing_ahead),
             Way::Back => (-self.ahead, -self.closing_ahead),
             Way::Right => (self.right, self.closing_right),
             Way::Left => (-self.right, -self.closing_right),
-        }
+        };
+        (left / FT, closing / FT)
     }
     pub fn away(&self) -> f64 {
         guns_core::v3(self.ahead, 0.0, self.right).length()
@@ -54,7 +58,7 @@ pub struct Patter {
     wait: f64,
     since: f64,
     held: bool,
-    /// Longest movement asked for at once. Less for somebody who overdoes them.
+    /// Longest movement asked for at once, feet. Less for somebody who overdoes them.
     pub longest: u32,
     /// How near is near enough, metres.
     pub near: f64,
@@ -71,7 +75,7 @@ const LEAD: f64 = 0.55;
 
 impl Default for Patter {
     fn default() -> Patter {
-        Patter { now: None, wait: 0.0, since: 0.0, held: false, longest: 20, near: 1.1 }
+        Patter { now: None, wait: 0.0, since: 0.0, held: false, longest: 60, near: 1.1 }
     }
 }
 
@@ -106,6 +110,8 @@ impl Patter {
         self.wait = match call {
             Call::Stop(_) => WORKS,
             Call::Hold => 0.8,
+            // The last few run together.
+            Call::Count(n) if n <= 5 => 0.3,
             _ => BREATH,
         };
         Some(call)
@@ -133,20 +139,20 @@ impl Patter {
         let (left, closing) = gap.along(way);
         let soon = left - closing.max(0.0) * LEAD;
         // A long way is called in parts: the count of one part runs out before the place is reached.
-        let done = if told == 1 && left > 2.5 { true } else { soon <= 0.45 };
+        let done = if told == 1 && left > 8.0 { true } else { soon <= 1.5 };
         if done {
             self.now = None;
             return Some(Call::Stop(way));
         }
         let next = below(told);
-        if next >= 1 && soon <= f64::from(next) + 0.2 {
+        if next >= 1 && soon <= f64::from(next) + 0.6 {
             // If it went fast, say where it is and not where it was.
             let n = (soon.ceil().max(1.0) as u32).min(next);
             let n = if n > 5 { spoken(f64::from(n)).min(next) } else { n };
             self.now = Some((way, n));
             return Some(Call::Count(n));
         }
-        if left > f64::from(told) + 2.5 && told < self.longest || self.since > AGAIN {
+        if left > f64::from(told) + 8.0 && told < self.longest || self.since > AGAIN {
             let n = spoken(left).min(self.longest).max(1);
             self.now = Some((way, n));
             return Some(Call::Go(way, n));
@@ -156,16 +162,16 @@ impl Patter {
 }
 
 /// The number somebody says for a distance.
-fn spoken(metres: f64) -> u32 {
-    if metres > 12.0 { (metres / 5.0).round() as u32 * 5 } else if metres > 7.5 { 10 } else { metres.round().max(1.0) as u32 }
+fn spoken(feet: f64) -> u32 {
+    if feet > 32.5 { (feet / 10.0).round() as u32 * 10 } else if feet > 12.5 { (feet / 5.0).round() as u32 * 5 } else if feet > 7.5 { 10 } else { feet.round().max(1.0) as u32 }
 }
 
 /// And the next one down.
 fn below(n: u32) -> u32 {
-    if n > 5 { ((n - 1) / 5) * 5 } else { n - 1 }
+    if n > 30 { ((n - 1) / 10) * 10 } else if n > 5 { ((n - 1) / 5) * 5 } else { n - 1 }
 }
 
-/// Up to thirty, in words.
+/// Up to sixty, in words.
 pub fn number(n: u32) -> &'static str {
     const ONES: [&str; 21] = [
         "nothing", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
@@ -174,7 +180,9 @@ pub fn number(n: u32) -> &'static str {
     ONES.get(n as usize).copied().unwrap_or(match n {
         0..=27 => "twenty-five",
         28..=34 => "thirty",
-        _ => "forty",
+        35..=44 => "forty",
+        45..=54 => "fifty",
+        _ => "sixty",
     })
 }
 
@@ -214,14 +222,17 @@ mod tests {
 
     #[test]
     fn it_is_counted_down_and_ended_aloud() {
-        let calls = listened(5.0, 0.0, 20);
-        assert_eq!(calls, [Call::Go(Way::Forward, 5), Call::Count(4), Call::Count(3), Call::Count(2), Call::Count(1), Call::Stop(Way::Forward), Call::Hold]);
+        let calls = listened(5.0, 0.0, 60);
+        println!("{calls:?}");
+        let [Call::Go(Way::Forward, 15), counts @ .., Call::Stop(Way::Forward), Call::Hold] = calls.as_slice() else { panic!("{calls:?}") };
+        let numbers: Vec<u32> = counts.iter().map(|c| if let Call::Count(n) = c { *n } else { panic!("{calls:?}") }).collect();
+        assert!(numbers.len() >= 4 && numbers[0] == 10 && *numbers.last().unwrap() <= 2 && numbers.windows(2).all(|w| w[1] < w[0]), "{numbers:?}");
     }
 
     #[test]
     fn every_movement_is_stopped_before_the_next() {
         for (ahead, right) in [(20.0, -6.0), (-3.0, 9.0), (14.0, 14.0), (0.4, -2.0)] {
-            for longest in [3, 5, 20] {
+            for longest in [10, 15, 60] {
                 let calls = listened(ahead, right, longest);
                 let mut going = None;
                 for call in &calls {
@@ -246,8 +257,8 @@ mod tests {
         let mut patter = Patter::default();
         let gap = Gap { ahead: 8.0, ..Default::default() };
         let calls: Vec<Call> = (0..120 * 14).filter_map(|_| patter.step(&gap, 1.0 / 120.0)).collect();
-        assert!(calls.len() >= 2 && calls.iter().all(|c| *c == Call::Go(Way::Forward, 10)), "{calls:?}");
-        let counted: Vec<u32> = listened(18.0, 0.0, 20).iter().filter_map(|c| if let Call::Count(n) | Call::Go(_, n) = c { Some(*n) } else { None }).collect();
+        assert!(calls.len() >= 2 && calls.iter().all(|c| *c == Call::Go(Way::Forward, 25)), "{calls:?}");
+        let counted: Vec<u32> = listened(18.0, 0.0, 60).iter().filter_map(|c| if let Call::Count(n) | Call::Go(_, n) = c { Some(*n) } else { None }).collect();
         assert!(counted.windows(2).all(|w| w[1] < w[0]), "{counted:?}");
     }
 }

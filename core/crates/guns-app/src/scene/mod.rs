@@ -7,6 +7,7 @@ pub mod lift;
 #[allow(clippy::disallowed_methods)] // it only draws
 pub mod page;
 pub mod patter;
+pub mod snow;
 pub mod voice;
 pub mod words;
 
@@ -18,6 +19,7 @@ use guns_render::guns_world::Map;
 use guns_render::land::Visitor;
 use hover::Hover;
 use lift::Lift;
+use snow::Snow;
 use voice::Voice;
 
 /// What the player's hands do, on whatever they hold: each -1..1.
@@ -42,6 +44,8 @@ pub enum Kind {
     /// Winch somebody in without seeing them, and then again with less light.
     Lift,
     Dusk,
+    /// Down into three clearings, ahead of the snow that the rotor blows up.
+    Snow,
 }
 
 /// What came of it, for whatever is next.
@@ -57,6 +61,7 @@ pub struct Outcome {
 pub enum Scene {
     Hover(Hover),
     Lift(Lift),
+    Snow(Snow),
 }
 
 impl Scene {
@@ -64,6 +69,7 @@ impl Scene {
         match kind {
             Kind::Hover => hover::sortie(),
             Kind::Lift | Kind::Dusk => lift::sortie(),
+            Kind::Snow => snow::first(),
         }
     }
 
@@ -73,6 +79,7 @@ impl Scene {
             Kind::Hover => Scene::Hover(Hover::new()),
             Kind::Lift => Scene::Lift(Lift::new(false, before, minutes)),
             Kind::Dusk => Scene::Lift(Lift::new(true, before, minutes)),
+            Kind::Snow => Scene::Snow(Snow::new()),
         }
     }
 
@@ -81,6 +88,7 @@ impl Scene {
             Scene::Hover(_) => Kind::Hover,
             Scene::Lift(l) if l.dusk => Kind::Dusk,
             Scene::Lift(_) => Kind::Lift,
+            Scene::Snow(_) => Kind::Snow,
         }
     }
 
@@ -89,6 +97,7 @@ impl Scene {
         match self {
             Scene::Hover(h) => h.step(push, flight, land),
             Scene::Lift(l) => l.step(push, flight, land),
+            Scene::Snow(s) => s.step(push, flight, land),
         }
     }
 
@@ -96,6 +105,7 @@ impl Scene {
         match self {
             Scene::Hover(h) => &h.voice,
             Scene::Lift(l) => &l.voice,
+            Scene::Snow(s) => &s.voice,
         }
     }
 
@@ -103,6 +113,7 @@ impl Scene {
         match self {
             Scene::Hover(h) => h.outcome,
             Scene::Lift(l) => l.outcome,
+            Scene::Snow(s) => s.outcome,
         }
     }
 
@@ -111,6 +122,7 @@ impl Scene {
         match self {
             Scene::Hover(_) => 1.2,
             Scene::Lift(l) => l.exposure(),
+            Scene::Snow(_) => 1.15,
         }
     }
 
@@ -119,6 +131,7 @@ impl Scene {
         match self {
             Scene::Hover(_) => Conditions::december(map, 10.33 + 1.0),
             Scene::Lift(l) => l.conditions(map),
+            Scene::Snow(s) => s.conditions(map),
         }
     }
 
@@ -127,6 +140,7 @@ impl Scene {
         match self {
             Scene::Hover(_) => hover::company(),
             Scene::Lift(_) => lift::company(),
+            Scene::Snow(_) => snow::company(),
         }
     }
 
@@ -142,6 +156,7 @@ impl Scene {
     pub fn veil(&self) -> f64 {
         match self {
             Scene::Lift(l) => l.veil,
+            Scene::Snow(s) => s.veil,
             _ => 0.0,
         }
     }

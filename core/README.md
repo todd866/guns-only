@@ -9,7 +9,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-life` | What moves on the land and over it: traffic, birds, farms, animals, boats, and how they take a low jet |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
-| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws. In `helo`, how the helicopter flies |
+| `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws. In `helo`, how the helicopter flies, and in `trainer` a small two-seat jet with no computer |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
 | `guns-audio` | The sound: real recordings and a synthesiser, and measures to judge it without hearing it |
 | `guns-ffi` | The C interface that the Swift apps in `../apps/apple` call |
@@ -46,10 +46,12 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 | `run.rs` | One mission going on: what every kind has in common, and which rules it goes by |
 | `photographs.rs`, `push.rs`, `low.rs` | The rules of each kind: passes for a photographer, being over a place at a second, and a low way home past somebody with a camera |
 | `flypast.rs`, `lead.rs` | Being over the right tent on the last note of a song, and leading a wingman round behind a ridge until it starts |
+| `figure.rs`, `ride.rs` | Measuring a manoeuvre from the aircraft's state alone, and an instructor who says it once, takes the aircraft when she must and gives it back. A manoeuvre is a `Figure` in `list.rs`, and every rule in it is a manual's, with its paragraph; nobody gives a grade. The line drawn beside the player's is hers, in the same aircraft from the same place |
+| `trail.rs` | Two jets into cloud one behind the other. The rules are numbers in `list.rs` with their paragraphs. Turning too soon is allowed, and the ways of both are drawn from above at the end |
 | `held.rs` | Flying a pace, a height and a way to go with two controls, for everybody who is helped or flown for |
 | `camera_work.rs` | The photographer: when they see the jet, how they swing and zoom, the shutter and the lens |
 | `judge.rs` | What a photograph shows and what it is worth |
-| `page.rs`, `push_page.rs`, `low_page.rs`, `flypast_page.rs`, `lead_page.rs` | Everything a mission draws over the picture |
+| `page.rs`, `push_page.rs`, `low_page.rs`, `flypast_page.rs`, `lead_page.rs`, `ride_page.rs`, `trail_page.rs` | Everything a mission draws over the picture |
 
 - `App::begin_mission`, `App::record`, `App::take_cues` are the edges. `career.rs` keeps scores, the album, the callsign and
   what people think of the player, as lines of text beside the settings. A damaged line costs only itself.
@@ -74,6 +76,10 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 - In the flypast the song sets the time. `Flypast::song` is how far through it is, for the sound. `notes` say `right-tent`,
   `wrong-tent` or `missed`, and `Record.late` is seconds after the last note. A story's facts, in `Base.facts`, choose the
   words. `guns mission flypast FOLDER 1280x720 keyboard regular 1 60,121 wrong` flies to the other tent; `hold` is the ridge.
+- `guns mission loop FOLDER 1280x720 pad expert 1 30,58 weak` flies the loop with one thing wrong: `slow`, `weak`, `hard`,
+  `leaning` or `stops`. A ride is always flown with the aircraft's own stick, whatever the settings say.
+- `guns mission trail FOLDER 1280x720 pad expert 1 70,118,165 fast` turns when the leader says he is turning, and hurries;
+  `early` only turns, and `silent` says nothing. `Weather::blanket` is a layer of cloud over the whole map.
 - `help.rs` is the help for the hands. It works the same stick and lever as anybody, and never changes how the jet flies.
 - `scripted.rs` has players of four skills for every device. `tests/topside.rs` flies them, and medals are set from their scores.
 - `guns mission FOLDER 1280x720 remote regular` keeps what such a player sees. `bad-belly`, `bad-high`, `bad-never`, `bad-close`
@@ -120,8 +126,8 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `cargo test -p guns-flight --test helo -- --nocapture figures` prints it beside published figures.
 - `guns_app::helo` has the sorties: a clearing, a ship, a winch. One `Sortie` value says everything about a flight, so a
   mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Go::HELICOPTER` is what its menu offers.
-- Its files are fetched only when it is chosen: `Screen` reads them from the assets folder, and a web page is told by a
-  bit from `Game::frame`. Meanwhile the jet flies on and the game says that it is on its way.
+- Its files are fetched only when it is chosen (`craft.rs`): `Screen` reads them from the assets folder, and a web page is told by
+  a bit from `Game::frame`. Meanwhile the jet flies on and the game says that it is on its way.
 - `App::sea`, `App::company` and `App::torch` tell the renderer what differs from place to place. Over the sea the land is not drawn.
 - Lakes and rivers are water to it, from the map's own cover: it floats for `FLOATS` seconds, then fills.
 - `core/assets/models/pack.py` makes the small files from the workshop's. `guns helo app DIRECTORY` draws it through the
@@ -137,9 +143,34 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - With `GUNS_STORY` set, a moment in any `flown-*.txt` of that folder replaces ours whole. The form is in `scene/words.rs`.
 - `tests/scenes.rs` has a player for every device who knows only the words he hears, and others who are heavy-handed, do
   nothing or go the wrong way. `guns helo scene lift|dusk|hover FOLDER 960x540 0 [phone|desk] [FROM HOW_MANY]` keeps pictures.
+- Blown snow has a place: `HeloFlight::front` is how far it has come along the helicopter, and `Rotors::snow_at` where its
+  middle is. It is left behind at speed and comes forward from the tail as the helicopter slows.
+- `scene/snow.rs` is a landing that is all about that: three clearings, each looked at once and flown into without a hover.
+  The stick has the speed and the drift, and any climb is a go-around. `helo_guest::Arriver` flies it for tests and pictures;
+  `GUNS_PACE=0.3` makes him slow down too soon, and `GUNS_VIEW=chase` looks from beside it.
 - `guns helo time-scenes` times the scenes in the thick of the snow.
 - `Season` in the renderer is the time of year as numbers: snow on the ground, snow in the air, frost on the glass. Snow
   blown up by a rotor is in `light.wgsl`, for everything that is seen through it, and the cold windscreen in `windscreen.wgsl`.
+
+## The trainer
+
+- `guns_flight::trainer` is a small twin-jet of about 1960, worked out from wind-tunnel derivatives. `data.rs` names the
+  sources by number and marks what is a surrogate. The stick moves the tail and nothing else does.
+- `Hands` are a pilot's: how hard the stick is pulled, not how many G are wanted. A spring and a weight on the stick settle
+  where the tail goes. `Help` is a pitch damper and a trim that follows, and works through the same tail.
+- `Trainer::gauge` is the angle-of-attack gauge (0.6 approach, 1.0 stall) and `buffet` how hard the wing shakes.
+- It looks as `JetKind::Swift` in `Livery::School`. `JetFrame::dials` is what its round dials show, `dials.rs` in the renderer
+  turns the needles, and `guns trainer all DIRECTORY` draws it.
+- `cargo test -p guns-flight --test trainer -- --nocapture figures` prints it beside published figures, and `flying` in place
+  of `figures` flies a loop, a stall, one engine out and the rest, as the manual says to.
+- In the game it flies inside `Flight`: `Flight::in_the_trainer()` puts the same beginning in its seat, and
+  `flight/trainer.rs` turns what the runway, a leader or an instructor asks into what an arm would do. `Jet` is then only
+  its picture, with `Jet::worn` for its speeds, so whatever knows the jet knows this too. A player's own stick goes
+  straight through. It has nothing that saves it: the instructor takes it before the ground or somebody else does.
+- `Go::SCHOOL` is its page. `craft.rs` has the files of every aircraft that comes only when it is chosen; `App::wants` says
+  which one the shell should fetch. A mission's `craft` says what flies it.
+- `guns trainer app DIRECTORY 1920x1080 1 [about,off,overhead,straight-in,follow,loop]` draws it in the game, and
+  `guns trainer time` times it beside the jet.
 
 ## Teaching
 
