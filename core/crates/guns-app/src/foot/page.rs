@@ -63,14 +63,17 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     let metres = f.left();
     let far = if metres > 950.0 { format!("{:.1} KM", metres / 1_000.0) } else { format!("{:.0} M", (metres / 5.0).round() * 5.0) };
     let head = if f.slipped_by().is_some() { "BACK TO THE GATE. HE WANTS TO SEE YOUR ID".into() } else if new { f.errand.asks.clone() } else { format!("{called}  {far}") };
-    let size = 27.0 * k;
+    // A phone held upright has the control in the corner, and less room.
+    let upright = o.width < HEIGHT;
+    let size = if upright { 19.0 } else { 27.0 } * k;
+    let title = if upright { 18.0 } else { 22.0 } * k;
     let room = (o.width - 2.0 * SAFE.min(0.08 * o.width)).min(860.0 * k);
     let says = if new { wrapped(&f.errand.says, size, room - 40.0) } else { Vec::new() };
-    let broad = says.iter().map(|l| Overlay::text_width(l, size)).fold(Overlay::text_width(&head, 22.0 * k), f32::max) + 44.0 * k;
-    let top = v.glass.map_or(44.0, |g| (g.edges[1] + 52.0) * HEIGHT / g.tall.max(1.0));
+    let broad = says.iter().map(|l| Overlay::text_width(l, size)).fold(Overlay::text_width(&head, title), f32::max) + 44.0 * k;
+    let top = v.glass.map_or(44.0, |g| (g.edges[1] + if upright { 116.0 } else { 52.0 }) * HEIGHT / g.tall.max(1.0));
     let middle = 0.5 * o.width;
     o.panel([middle - 0.5 * broad, top], [broad, 44.0 * k + says.len() as f32 * size * 1.45], 12.0, faded(CARD, 0.80));
-    o.text(&head, [middle, top + 30.0 * k], Align::Middle, 22.0 * k, if new { QUIET } else { WHITE });
+    o.text(&head, [middle, top + 30.0 * k], Align::Middle, title, if new { QUIET } else { WHITE });
     for (i, line) in says.iter().enumerate() {
         o.text(line, [middle, top + 34.0 * k + (i as f32 + 0.85) * size * 1.45], Align::Middle, size, WHITE);
     }
@@ -101,13 +104,12 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     let holding = f.hands.holding() as f32;
     let words = if touch { ends.to_string() } else { format!("HOLD {button}: {ends}") };
     let small = 17.0 * k;
-    let from = o.mark();
-    o.text(&words, [skip[2], skip[1] + 0.62 * (skip[3] - skip[1])], Align::Right, small, if holding > 0.0 { GREEN } else { QUIET });
+    let long = Overlay::text_width(&words, small) + 24.0 * k;
+    o.panel([skip[2] - long, skip[1]], [long, skip[3] - skip[1]], 10.0, faded(CARD, 0.62));
+    o.text(&words, [skip[2] - 12.0 * k, skip[1] + 0.64 * (skip[3] - skip[1])], Align::Right, small, if holding > 0.0 { GREEN } else { WHITE });
     if holding > 0.0 {
-        let wide = Overlay::text_width(&words, small);
-        o.line([skip[2] - wide, skip[3] - 6.0], [skip[2] - wide * (1.0 - holding), skip[3] - 6.0], 4.0 * k, GREEN);
+        o.line([skip[2] - long + 8.0, skip[3] - 4.0], [skip[2] - 8.0 - (long - 16.0) * (1.0 - holding), skip[3] - 4.0], 4.0 * k, GREEN);
     }
-    o.shade_since(from, EDGE);
 }
 
 /// A mark over the next bit of the way, or at the edge of the picture on the side that it is on.

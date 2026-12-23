@@ -2670,8 +2670,10 @@ impl App {
             Gives::Flight(Go::Ramp06) => self.land.ways().zip(self.land.runway()).map(|(ways, runway)| {
                 let flight = Flight::on_the_ramp(self.settings.handling, &runway, &ways, self.land.as_ref(), true).frame(self.land.as_ref());
                 let mut all = flight.others;
-                // His own has another number than he has himself.
-                all.push(guns_core::JetFrame { id: guns_core::JetId(8_900), running: 0.0, ..flight.player });
+                // His own has another number than he has himself, and nobody in it yet.
+                let mut own = guns_core::JetFrame { id: guns_core::JetId(8_900), running: 0.0, ..flight.player };
+                own.surfaces.signs.apart = true;
+                all.push(own);
                 all
             }),
             _ => None,

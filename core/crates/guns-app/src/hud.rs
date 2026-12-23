@@ -348,7 +348,7 @@ pub(crate) fn words_go_up(view: View, jet: &JetFrame) -> bool {
 
 /// Whether the live drawing of the controls is in the corner.
 fn draws_hands(s: &Shown) -> bool {
-    s.learn.hands && s.settings.help && s.back.is_none() && s.nordo.is_none() && s.bush.is_none() && s.pair.is_none() && s.tow.is_none() && s.helo.is_none_or(|h| h.crew.is_none())
+    s.learn.hands && s.settings.help && s.back.is_none() && s.foot.as_ref().is_none_or(|f| f.0.drives) && s.nordo.is_none() && s.bush.is_none() && s.pair.is_none() && s.tow.is_none() && s.helo.is_none_or(|h| h.crew.is_none())
 }
 
 fn note(o: &mut Overlay, s: &Shown, words: &str, y: f32, ink: Ink) {

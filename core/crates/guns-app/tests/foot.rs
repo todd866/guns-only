@@ -185,3 +185,23 @@ fn what_cannot_be_done_is_found() {
     e.legs[0].0 = By::Foot;
     assert!(check::errand(&e, &*LAND, None).0.join("; ").contains("no way on foot"));
 }
+
+/// What a tick costs, walking among buildings and at the wheel. Read it; it depends on the machine.
+#[test]
+fn how_long_a_tick_takes() {
+    let mut f = Foot::new(errand::find("to-the-jet").unwrap(), Vec::new(), &*LAND);
+    let input = DeviceInput { left: [0.0, 1.0], ..none(Device::Pad) };
+    for (what, leg) in [("driving", 0), ("walking", 1)] {
+        if leg == 1 {
+            let mut e = f.errand.clone();
+            (e.from, e.legs) = (e.legs[0].1.clone(), vec![e.legs[1].clone()]);
+            f = Foot::new(e, Vec::new(), &*LAND);
+        }
+        f.read(&input, 1_920.0, None, &*LAND, 1.0 / 60.0);
+        let start = std::time::Instant::now();
+        (0..2_400).for_each(|_| f.tick(&*LAND, None, &[]));
+        let each = start.elapsed().as_secs_f64() * 1e6 / 2_400.0;
+        println!("{what}: {each:.0} microseconds a tick");
+        assert!(each < 2_000.0);
+    }
+}
