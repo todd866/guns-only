@@ -9,6 +9,8 @@ from dataclasses import dataclass
 import numpy as np
 import zstandard
 from scipy.spatial import cKDTree
+from shapely.geometry import LineString
+from shapely.strtree import STRtree
 
 from frame import HALF, load, save
 from place import NAME
@@ -254,6 +256,63 @@ for n in list(ends_at):
 roads = [r for k, r in enumerate(roads) if k not in gone]
 for road in roads:
     road.line = fewer_points(road.line)
+
+# --- longer bridges over other roads ------------------------------------------------------------------------------
+# The ground is known every 30 m and cannot be low under a bridge and high at its ends if those are near. So where a
+# bridge crosses a road or a railway, the way on to it is made part of it, until its ends stand far enough back.
+STAND_BACK = 60.0
+
+
+def crossings(roads):
+    """Bridges and the roads they cross: (bridge, road below, how far along the bridge)."""
+    lines = [LineString(r.line) for r in roads]
+    tree = STRtree(lines)
+    for k, bridge in enumerate(roads):
+        if not bridge.flags & BRIDGE or bridge.flags & TUNNEL:
+            continue
+        for m in tree.query(lines[k], "crosses"):
+            below = roads[m]
+            if not below.flags & (BRIDGE | TUNNEL) and not {below.start, below.end} & {bridge.start, bridge.end}:
+                where = lines[k].intersection(lines[m])
+                for at in getattr(where, "geoms", [where]):
+                    if at.geom_type == "Point":
+                        yield k, int(m), lines[k].project(at)
+
+
+def split_at(line, metres):
+    walked = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
+    at = np.array([np.interp(metres, walked, line[:, i]) for i in (0, 1)])
+    return np.concatenate([line[walked < metres - 0.01], [at]]), np.concatenate([[at], line[walked > metres + 0.01]])
+
+
+touching = collections.defaultdict(list)
+for k, road in enumerate(roads):
+    touching[road.start].append(k)
+    touching[road.end].append(k)
+need = collections.defaultdict(float)
+for k, _, along in crossings(roads):
+    long = LineString(roads[k].line).length
+    need[k, True] = max(need[k, True], STAND_BACK - along)
+    need[k, False] = max(need[k, False], STAND_BACK - (long - along))
+longer = 0
+for (k, at_start), more in need.items():
+    bridge = roads[k]
+    n = bridge.start if at_start else bridge.end
+    here = [m for m in touching[n] if m != k]
+    if more <= 1 or len(here) != 1 or roads[here[0]].flags & (BRIDGE | TUNNEL) or roads[here[0]].start == roads[here[0]].end:
+        continue
+    road = roads[here[0]]
+    long = LineString(road.line).length
+    more = min(more, long - 12.0)
+    if more < 2:
+        continue
+    from_bridge = road.line if road.start == n else road.line[::-1]
+    taken, left = split_at(from_bridge, more)
+    road.line = left if road.start == n else left[::-1]
+    bridge.line = np.concatenate([taken[::-1], bridge.line[1:]]) if at_start else np.concatenate([bridge.line, taken[1:]])
+    places[n] = left[0]
+    longer += 1
+print("bridges made longer at", longer, "ends")
 
 # --- write, in quarter metres, near ones together -----------------------------------------------------------------
 used = sorted({n for r in roads for n in (r.start, r.end)})

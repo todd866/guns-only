@@ -8,7 +8,7 @@ These scripts make the three files of the Alaska map in `core/assets/world/` fro
 
 `FOLDER` is for what is fetched and made; keep it outside the repository. It needs Python 3.12 or later, 6 GB of disk and 12 GB of memory. It has been run on Linux only, with Python 3.15; elsewhere the files may differ in their last digits. It fetches 4.1 GB, and the whole took ten minutes on 14 fast cores with a fast connection. The last step compares what was made with the files in the repository, and says so if they differ.
 
-To use what you made, copy `FOLDER/out/alaska.gw?` into `core/assets/world/`, then run `cargo test --locked -p guns-world --profile quick` in `core/`.
+To use what you made, copy `FOLDER/out/alaska.gw?` into `core/assets/world/`, then run `cargo test --locked -p guns-world --profile quick` in `core/`. The test `smooth_roads` drives along the main roads and over every other; with `-- --nocapture` it lists what a car would still feel.
 
 | Step | Makes | From |
 |---|---|---|
@@ -17,7 +17,7 @@ To use what you made, copy `FOLDER/out/alaska.gw?` into `core/assets/world/`, th
 | `warp.py` | heights, land cover and photograph, on the map's own grids | Copernicus, WorldCover, Sentinel-2 |
 | `roads.py` | **`alaska.gwr`** | OpenStreetMap |
 | `cover.py` | what covers the ground, and its tint; `cover.png` and `tint.png` to look at | all of them |
-| `ground.py` | the ground, with airfields level, roads graded and rivers running downhill | Copernicus, OpenStreetMap |
+| `ground.py` | the ground, with airfields level, roads laid smoothly and rivers running downhill | Copernicus, OpenStreetMap |
 | `pack_ground.py` | **`alaska.gwp`** | the two before |
 | `towns.py`, `standing.py` | **`alaska.gwt`** | OpenStreetMap, and invention |
 | `runways.py` | rows for `guns_world::maps`, to compare by hand | OpenStreetMap |
@@ -47,7 +47,10 @@ The credits are conditions of the licences. They must stay with the files and be
 
 **Changed on purpose**
 
-- Airfields are level. Roads and railways are no steeper than such things are built, and the ground follows them. Rivers never climb: their beds are cut by up to 8 m.
+- Airfields are level. Roads and railways are no steeper than such things are built, unless the hill they climb is, and lie smoothly: the ground, which is triangles 30 m wide, is bent to carry them. Rivers are kept from climbing: their beds are cut by up to 8 m.
+- A bridge over a road or a railway is made up to 60 m longer at each end, and lifted for traffic to pass under. The survey is too coarse to see how high it really is.
+- Where a road by the sea needs more room than the shore has, it stands on rocks.
+- The airfield's fence has a gap and an open gate wherever a road crosses it. The map has some gates and not others.
 - Four gravel bars are made level to land on.
 - Hidden or sensitive things on the military base are left out, though they are on the public map: bunkers, ammunition stores and fuel tanks.
 

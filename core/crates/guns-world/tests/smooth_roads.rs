@@ -190,7 +190,35 @@ fn few_roads_anywhere_are_rough() {
     felt.tell("all roads but tracks");
     let steep = felt.steep.len() as f64 * 0.0025 / felt.km;
     println!("{:.2} % of their length is steeper than 12 %", 100.0 * steep);
-    assert!(felt.steps.len() < 200 && felt.steps.iter().all(|s| s.0.abs() < 0.25) && steep < 0.006);
+    assert!(felt.steps.len() < 120 && felt.steps.iter().all(|s| s.0.abs() < 0.15) && steep < 0.006);
+}
+
+/// Where a road goes over another there is room to pass under it.
+#[test]
+fn there_is_room_under_most_bridges() {
+    let (p, mut rooms) = (&*ALASKA, Vec::new());
+    let r = &p.roads;
+    for (b, bridge) in r.ways.iter().enumerate().filter(|(_, w)| w.bridge && !w.tunnel) {
+        let mut on = 0.0;
+        while on < bridge.length {
+            let at = r.along(b, on).0;
+            on += 1.0;
+            for w in r.near(at, 0.6) {
+                let below = &r.ways[w];
+                let apart = [below.from, below.to].iter().all(|n| ![bridge.from, bridge.to].contains(n));
+                if !below.bridge && !below.tunnel && apart && rooms.iter().all(|(_, a, c, _): &(f64, usize, usize, [f64; 2])| (*a, *c) != (b, w)) {
+                    rooms.push((r.deck(b, on, &p.ground) - p.ground.height(at[0], at[1]), b, w, at.map(f64::round)));
+                }
+            }
+        }
+    }
+    rooms.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let low = |m: f64| rooms.iter().filter(|r| r.0 < m).count();
+    println!("{} crossings; {} with less than 1 m, {} than 3, {} than 4.5", rooms.len(), low(1.0), low(3.0), low(4.5));
+    assert!(rooms.len() > 200 && low(1.0) < 5 && low(4.5) * 4 < rooms.len());
+    for (room, b, w, at) in rooms.iter().take(20) {
+        println!("    {room:.1} m at {at:?}: {:?} over {:?}, {:.0} m long", r.ways[*b].kind, r.ways[*w].kind, r.ways[*b].length);
+    }
 }
 
 #[test]
