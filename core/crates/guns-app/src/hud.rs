@@ -52,6 +52,8 @@ pub struct Shown<'a> {
     pub helo: Option<&'a HeloPlay>,
     /// The C-17 on the ground, when it is that.
     pub back: Option<(&'a crate::back::Back, crate::back::page::View<'a>)>,
+    /// What each of several people has to try.
+    pub sofa: &'a crate::teach::sofa::Sofa,
     /// Whoever last did something in the menu: a place on the couch.
     pub chooser: usize,
     pub land: &'a dyn Land,
@@ -279,7 +281,10 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             let easy = s.settings.easy || s.device == Device::Remote;
             grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), easy);
         }
-        grip::way_to_controls(&mut o, &hold, grip::reach(drawn, small));
+        // Two people have their own headings there, and the way is in the menu.
+        if s.helo.is_none_or(|h| h.crew.is_none()) {
+            grip::way_to_controls(&mut o, &hold, grip::reach(drawn, small));
+        }
         caption::radio(&mut o, s.learn.radio, &hold, words_go_up(s.view, &s.frame.player), s.learn.caption.control.is_some());
         if s.learn.way_out {
             note(&mut o, s, caption::way_out(s.device), 150.0, WHITE);
@@ -1254,6 +1259,7 @@ mod tests {
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
                                 back: None,
+                                sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,
                                 camera,
@@ -1344,6 +1350,7 @@ mod tests {
                             settings.comfort.tilted = view == View::Cockpit;
                             let shown = Shown {
                                 back: None,
+                                sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,
                                 camera,

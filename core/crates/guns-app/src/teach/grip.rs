@@ -137,12 +137,33 @@ pub fn reach(drawn: bool, waits: bool) -> f32 {
 
 /// What is asked for, large in the middle at the bottom: the control, a word, and a mark for each thing there is.
 pub fn asks(o: &mut Overlay, play: &Play, control: Option<(Move, &'static str)>, hold: &Hold) {
+    let shown = control.map(|(control, words)| {
+        let easy = words != play.now().map_or("", |d| d.word(false));
+        let note = match (play.now(), control) {
+            (Some(Deed::Round | Deed::Low | Deed::Over), Move::Power(_)) => "SPEED FIRST",
+            (deed, _) => deed.map_or("", |d| d.note(easy)),
+        };
+        (control, [words, note])
+    });
     let (tall, middle) = hold.large(o.width);
-    if let Some((deed, t)) = play.ticked() {
+    let most = o.width - 40.0;
+    asks_at(o, play, shown, play.ticked().map_or("", |(d, _)| d.word(false)), hold, Place { tall, middle, most });
+}
+
+/// How tall it is, where its middle is, and the most that it may be across.
+pub(super) struct Place {
+    pub tall: f32,
+    pub middle: [f32; 2],
+    pub most: f32,
+}
+
+/// The same in another place, for people who share a screen, and with other words for what has just been ticked.
+pub(super) fn asks_at(o: &mut Overlay, play: &Play, shown: Option<(Move, [&str; 2])>, ticked: &str, hold: &Hold, Place { tall, middle, most }: Place) {
+    if let Some((_, t)) = play.ticked() {
         // It flashes, and is ticked.
-        let words = deed.word(false);
+        let words = ticked;
         let size = tall * 0.30;
-        let size = size.min(size * (o.width * 0.6) / Overlay::text_width(words, size));
+        let size = size.min(size * (0.6 * (most + 40.0)).min(most - 2.1 * tall) / Overlay::text_width(words, size).max(1.0));
         let wide = Overlay::text_width(words, size) + 2.1 * tall;
         let grow = 1.0 + 0.10 * (1.0 - t);
         let (w, h) = (wide * grow, tall * grow);
@@ -152,14 +173,9 @@ pub fn asks(o: &mut Overlay, play: &Play, control: Option<(Move, &'static str)>,
         o.line([at[0] - d, at[1]], [at[0] - 0.25 * d, at[1] + 0.75 * d], 8.0, WHITE);
         o.line([at[0] - 0.25 * d, at[1] + 0.75 * d], [at[0] + 1.2 * d, at[1] - 0.9 * d], 8.0, WHITE);
         o.text(words, [at[0] + 0.55 * tall, middle[1] + size * 0.5], Align::Left, size, WHITE);
-    } else if let Some((control, words)) = control {
+    } else if let Some((control, words)) = shown {
         let both = play.now().is_some_and(Deed::both_ways);
-        let easy = words != play.now().map_or("", |d| d.word(false));
-        let note = match (play.now(), control) {
-            (Some(Deed::Round | Deed::Low | Deed::Over), Move::Power(_)) => "SPEED FIRST",
-            (deed, _) => deed.map_or("", |d| d.note(easy)),
-        };
-        caption::large(o, control, [words, note], both, hold, middle, tall);
+        caption::large(o, control, words, both, hold, middle, tall, most);
     }
     let n = play.marks().len() as f32;
     let step = 24.0 * hold.scale.min(1.4);

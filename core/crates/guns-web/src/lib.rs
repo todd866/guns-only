@@ -330,7 +330,7 @@ impl Game {
                 Some(Move::Power(p)) => hands[2] = p.into(),
                 Some(Move::Look(x)) => hands[3] = x.into(),
                 Some(Move::Wheels) => hands[4] = 1.0,
-                Some(Move::LetGo) | None => {}
+                Some(Move::LetGo | Move::Turn(_) | Move::Press) | None => {}
             }
         } else if let Some(run) = self.app.run() {
             place = [2.0, run.stage as u32 as f64, run.photographs().map_or(0, |p| p.pass) as f64, 0.0];

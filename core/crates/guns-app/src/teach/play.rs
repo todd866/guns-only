@@ -6,7 +6,7 @@
 //! [`Seat`], and somebody to call [`Play::step`] with what the hands and the aircraft [`Did`].
 
 use super::{Move, Seen};
-use guns_core::math::wrap_pi;
+use guns_core::math::{sq, wrap_pi};
 use guns_core::units::{FT, KT, deg, to_deg};
 use guns_core::{JetFrame, V3};
 
@@ -29,6 +29,14 @@ pub enum Deed {
     Stop,
     Lift,
     Turn,
+    // Two people and two jobs: see sofa.rs, which knows when each of these is done.
+    /// Make the next call.
+    Say,
+    /// Tell the pilot which way.
+    Tell,
+    Cable,
+    /// A hand on the cable.
+    Steady,
 }
 
 /// Where somebody sits for the first time. Kept with what they know.
@@ -37,10 +45,12 @@ pub enum Seat {
     Jet,
     Trainer,
     Helicopter,
-    Crew,
+    /// The two seats of the hoist for two.
+    Pilot,
+    Hoist,
     Back,
 }
-pub const SEATS: [(&str, Seat); 5] = [("jet", Seat::Jet), ("trainer", Seat::Trainer), ("helicopter", Seat::Helicopter), ("crew", Seat::Crew), ("back", Seat::Back)];
+pub const SEATS: [(&str, Seat); 6] = [("jet", Seat::Jet), ("trainer", Seat::Trainer), ("helicopter", Seat::Helicopter), ("pilot", Seat::Pilot), ("hoist", Seat::Hoist), ("back", Seat::Back)];
 
 pub const JET: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake, Deed::Round, Deed::Low, Deed::Over];
 /// With easy flying, or a remote.
@@ -125,16 +135,31 @@ impl Play {
         std::mem::take(&mut self.news)
     }
 
-    /// Once for each picture that is flown.
-    pub fn step(&mut self, did: &Did, dt: f64) {
+    /// Time goes by. For whoever calls [`Play::also`]; [`Play::step`] does it as well.
+    pub fn pass(&mut self, dt: f64) {
         self.tick = self.tick.map(|(i, t)| (i, t + dt)).filter(|(_, t)| *t < TICK);
         self.quiet += dt;
+    }
+
+    /// Once for each picture that is flown.
+    pub fn step(&mut self, did: &Did, dt: f64) {
+        self.pass(dt);
         let turned = wrap_pi(did.jet.vel.heading() - std::mem::replace(&mut self.way, did.jet.vel.heading()));
         for (i, deed) in self.deeds.iter().enumerate() {
             if !self.done[i] && done(*deed, did, turned, &mut self.so_far[i], dt) {
                 self.done[i] = true;
                 (self.tick, self.quiet, self.news) = (Some((i, 0.0)), 0.0, true);
             }
+        }
+    }
+
+    /// Somebody else knows whether this is being done now, and it is done after so many seconds of it.
+    pub fn also(&mut self, deed: Deed, on: bool, seconds: f64, dt: f64) {
+        let Some(i) = self.deeds.iter().position(|d| *d == deed).filter(|i| !self.done[*i]) else { return };
+        self.so_far[i] += if on { dt } else { 0.0 };
+        if self.so_far[i] > seconds {
+            self.done[i] = true;
+            (self.tick, self.quiet, self.news) = (Some((i, 0.0)), 0.0, true);
         }
     }
 
@@ -177,6 +202,7 @@ impl Play {
             // With the wings level, or it is only a turn.
             Deed::Over if climb.abs() < deg(35.0) && (deg(20.0)..deg(120.0)).contains(&bank.abs()) => Some(level()),
             Deed::Over => Some(Move::Fly([0.0, 1.0])),
+            Deed::Say | Deed::Tell | Deed::Cable | Deed::Steady => None,
         };
         control.map(|m| (m, deed.word(easy)))
     }
@@ -217,14 +243,15 @@ fn done(deed: Deed, did: &Did, turned: f64, so_far: &mut f64, dt: f64) -> bool {
         // Upside down at the top.
         Deed::Over => hold(up < -0.6 && jet.vel.elevation().abs() < deg(40.0) && jet.g > 0.8, 0.1),
         Deed::Up => hold(did.pull > 0.12 && jet.vel.elevation() > deg(9.0), 0.8),
-        Deed::Go => hold(did.right.hypot(did.pull) > 0.25 && jet.vel.flat().length() > 4.0, 0.6),
-        Deed::Stop => hold(did.right.hypot(did.pull) < 0.05 && jet.vel.flat().length() < 3.0, 0.8),
+        Deed::Go => hold(sq(did.right) + sq(did.pull) > sq(0.25) && jet.vel.flat().length() > 4.0, 0.6),
+        Deed::Stop => hold(sq(did.right) + sq(did.pull) < sq(0.05) && jet.vel.flat().length() < 3.0, 0.8),
         Deed::Lift => hold(did.push.abs() > 0.2 && jet.vel.y.abs() > 1.0, 0.5),
         Deed::Turn => {
             let nose = jet.rates.z;
             *so_far += if did.turn.abs() > 0.2 { nose.abs() * dt } else { 0.0 };
             *so_far > deg(20.0)
         }
+        Deed::Say | Deed::Tell | Deed::Cable | Deed::Steady => false,
     }
 }
 
@@ -245,6 +272,10 @@ impl Deed {
             Deed::Stop => "LET GO",
             Deed::Lift => "UP",
             Deed::Turn => "TURN",
+            Deed::Say => "CALL IT",
+            Deed::Tell => "TELL THE PILOT",
+            Deed::Cable => "HOOK DOWN OR UP",
+            Deed::Steady => "PUSH THE CABLE",
         }
     }
     /// What is worth knowing about it, small and under the word.
@@ -264,6 +295,6 @@ impl Deed {
     }
     /// Either way will do, so both are drawn.
     pub fn both_ways(self) -> bool {
-        matches!(self, Deed::Roll | Deed::Go | Deed::Turn)
+        matches!(self, Deed::Roll | Deed::Go | Deed::Turn | Deed::Tell | Deed::Cable | Deed::Steady)
     }
 }
