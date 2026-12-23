@@ -20,6 +20,7 @@ mod rank;
 mod rotors;
 mod seen;
 mod sheet;
+mod signs;
 mod sunmap;
 mod sunview;
 mod vapour;
@@ -266,7 +267,7 @@ impl Jets {
             .iter()
             .map(|(jet, _, _)| {
                 // The outline is of the whole thing, so a ship would seem to stand in its own shadow.
-                if jet.kind == JetKind::Ship {
+                if matches!(jet.kind, JetKind::Ship | JetKind::Signer) {
                     return None;
                 }
                 let seen = seen::seen(camera, size, ground::landing(jet, view.sun)?, 25.0);
@@ -289,7 +290,7 @@ impl Jets {
             // The first shadow map is the player's even when he is out of the picture. From his seat
             // the cockpit has it, and what he sees of his jet takes the next.
             let slot = usize::from(inside) + if jet.id == player.id { 0 } else { self.ranks.of(jet.id).saturating_add(1) };
-            let show = if own && jet.kind == JetKind::Heron { Show::NOTHING } else if own { Show::FROM_INSIDE } else if jet.ejected { Show::EJECTED } else { Show::ALL };
+            let show = if own && jet.kind == JetKind::Heron { Show::NOTHING } else if own { Show::FROM_INSIDE } else if jet.ejected { Show::EJECTED } else if jet.surfaces.signs.apart { Show { crew: false, ..Show::ALL } } else { Show::ALL };
             // Seen from its own cockpit a jet is all edges and no nose: the finest model would be wasted.
             let level = if own { 1 - gpu.quality.detail.min(1) as usize } else { seen::level(seen.width) };
             self.place(&view, jet, *aircraft, seen, level, &show, slot, shading.contains(&jet.id));

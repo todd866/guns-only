@@ -35,6 +35,8 @@ pub enum JetKind {
     Radar,
     /// The small two-seat jet that people learn in.
     Swift,
+    /// Somebody in its front seat who talks with his hands. His middle is his eye.
+    Signer,
 }
 
 impl JetKind {
@@ -75,6 +77,28 @@ pub struct Surfaces {
     /// Where the pilot is looking: right and up, as shares of [`HEAD`].
     pub head: [f32; 2],
     pub rotors: Rotors,
+    pub signs: Signs,
+}
+
+/// How somebody who talks with his hands holds himself, in his own axes: right, up and ahead from his eye.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Signs {
+    /// On the jet he sits in: its own pilot and his seat are left out, because he brings both.
+    pub apart: bool,
+    /// Which hand is up, 0 left or 1 right, or neither.
+    pub hand: Option<u8>,
+    /// Where the wrist is, metres; which way the fingers go from it, and which way the palm faces.
+    pub wrist: [f32; 3],
+    pub fingers: [f32; 3],
+    pub palm: [f32; 3],
+    /// How far each finger is shut, the thumb first: 0 straight .. 1 in the fist.
+    pub curl: [f32; 5],
+    /// The thumb, radians: out to the side, and round in front of the palm.
+    pub thumb: [f32; 2],
+    /// How far apart the fingers are, radians between neighbours.
+    pub fan: f32,
+    /// Which way he looks, right and up, radians.
+    pub look: [f32; 2],
 }
 
 /// The moving parts of a helicopter, for drawing. Angles in radians. All zero on anything else.
