@@ -64,6 +64,7 @@ pub struct Now {
     pub slap: f32,
     pub stall: f32,
     pub torque: f32,
+    pub free: f32,
     pub winch: f32,
     pub afloat: f32,
     pub ship: f32,
@@ -92,7 +93,7 @@ struct Smooth {
     up: Follow,
     craft: Follow,
     many: Follow,
-    helo: [Follow; 8],
+    helo: [Follow; 9],
 }
 
 impl Smooth {
@@ -133,6 +134,7 @@ impl Smooth {
             winch: self.helo[5].to(h.winch, 0.08, rate),
             afloat: self.helo[6].to(h.afloat, 0.30, rate),
             ship: self.helo[7].to(h.ship, 0.40, rate),
+            free: self.helo[8].to(h.free, 0.25, rate),
         }
     }
 }

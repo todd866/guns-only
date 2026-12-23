@@ -195,6 +195,7 @@ impl Sound {
             slap: slap(helo) as f32,
             stall: (1.6 * helo.rotor.stall).max(helo.rotor.ring).clamp(0.0, 1.0) as f32,
             torque: helo.torque() as f32,
+            free: if helo.on_ground() { 0.0 } else { 1.0 - ramp(helo.torque(), 0.02, 0.10) } as f32,
             winch: flight.winch.running() as f32,
             afloat: ramp(helo.afloat, 0.0, 1.5) as f32,
             near: self.heard.near,

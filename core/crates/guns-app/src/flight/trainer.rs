@@ -65,7 +65,8 @@ impl Seat {
         let t = &self.trainer;
         let shown = |e: &guns_flight::trainer::Engine| (e.lever() as f32).clamp(0.0, 2.0);
         Dials {
-            gauge: t.gauge() as f32,
+            // Its needle goes no further.
+            gauge: t.gauge().min(1.1) as f32,
             rpm: [t.engines[0].speed as f32, t.engines[1].speed as f32],
             fuel: t.fuel_lb as f32,
             flaps: t.surfaces.flaps as f32,

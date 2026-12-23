@@ -173,7 +173,7 @@ impl Crew {
         let ship = Ship { from: SEA, heading: deg(75.0), speed: 2.0, sea: 0.5 };
         let Job::Winch { at, .. } = RESCUER else { unreachable!() };
         let from = at - V3::from_heading(deg(75.0), 0.0) * 330.0;
-        Sortie { livery: Livery::Navy, from: (from.x, from.z), height: 32.0, heading: deg(75.0), speed: 22.0, cargo: 300.0, deep: false, ship: Some(ship), job: RESCUER, snow: false }
+        Sortie { livery: Livery::Navy, from: (from.x, from.z), height: 32.0, heading: deg(75.0), speed: 22.0, cargo: 300.0, deep: false, calm: false, ship: Some(ship), job: RESCUER, snow: false }
     }
 
     /// `help` is how much the first person has chosen.

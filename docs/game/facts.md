@@ -62,7 +62,7 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 
 - Ours flies like the small twin-jet trainer that Western air forces have used since the 1960s. How it rolls and yaws, its weights and its ceilings are from a NASA report of 1969, *Aircraft Stability and Control Data* ([CR-96008](https://jsbsim.sourceforge.net/NASA_CR-96008.pdf)), and how it pitches from the same report's pages on the fighter with the same wing. Thrust and drag are from a Test Pilot School textbook of 1991 ([USAF Test Pilot School](https://eaa.org/-/media/Files/EAA/EducationResources/SportAviation/ADA320211.ashx)).
 - Final approach is 155 knots with 1,000 lb of fuel and one knot more for each further 100 lb. The nose comes up at about 145 knots on the take-off and it flies at about 165. From the Air Force's own manual of 2008, *T-38C Flying Fundamentals* (link wanted).
-- A gauge shows how near the wing is to its limit: 0.6 on the approach, a clear jump in the shaking at 0.8, the stall at 1.0. Held right back on the stick it does not drop its nose. It rocks, and sinks at about 6,000 ft a minute. From the same manual (link wanted).
+- A gauge shows how near the wing is to its limit: 0.6 on the approach, a clear jump in the shaking at 0.8, the stall at 1.0. Held right back on the stick it does not drop its nose. It rocks, and sinks: at about 6,000 ft a minute with wheels and flaps down, and clean at 10,000 or more. From the same manual, and its edition of 2024 (link wanted).
 - Close beside each other two of them leave three feet between the wing tips, and the wingman looks down the front edge of the leader's wing. How far back that puts him was measured on our own model. From the same manual (link wanted).
 - The instructor in the back takes it before it hits the ground or the leader. When he does is ours. (invented)
 - How hard the stick has to be pulled, and how fast the tail moves, are guesses. (judgement)
@@ -102,6 +102,11 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - How fast the helicopter must go to keep ahead of its snow is not published. In the game it stays behind the tail above about 20 knots, is at the cabin door at 10, and is past the pilot within a few seconds below 5. (invented)
 - The way down in the game begins at 200 feet and 60 knots, comes down about one metre in six, and touches at about 5 to 10 knots. It is taken round after three seconds without the ground, or when it is too fast to stop before the trees. (invented)
 - The way up is height first and then forward, and nobody is thought less of for going round. The first is custom, reported of a civil leaflet that we could not open. (link wanted)
+- Coming down without engines is practised with the engines running: the lever goes down and they have nothing to do. Switching one off in flight for it is forbidden. At 150 feet the wings must be level, the speed 80 knots or more, the rotor's speed right and the nose toward the spot, or the power goes back on. It ends no lower than 15 feet and no faster than 30 knots. A start straight ahead is from 500 feet or higher, and one with more than a quarter turn from 800. From Air Force Manual 11-2HH-60G, volume 3, 24 August 2023, 4.16 and 4.19 (link wanted).
+- The air coming up through the rotor keeps it turning, and a flare speeds it up ([FAA Helicopter Flying Handbook](https://www.faa.gov/regulations_policies/handbooks_manuals/aviation/helicopter_flying_handbook), chapter 11).
+- In our flight model the flare winds the rotor from 102 to about 115 percent, and it is about half way back when the lever has to come up. That was found by trying it, not from a book. (judgement)
+- The rotor's note goes three times as far up and down as a real one would, so that anybody can hear it. (invented)
+- The gauge's green band, 95 to 105 percent, and all that the instructor says are ours. (invented)
 
 ## The lever
 

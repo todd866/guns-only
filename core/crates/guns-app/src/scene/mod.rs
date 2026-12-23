@@ -2,6 +2,7 @@
 //! push of the controls means just then, moves it by the same sticks as ever, and says what happens. Same player, same
 //! ticks, same flight.
 
+pub mod auto;
 pub mod hover;
 pub mod lift;
 #[allow(clippy::disallowed_methods)] // it only draws
@@ -17,6 +18,7 @@ use crate::when::Conditions;
 use guns_core::{V3, v3};
 use guns_render::guns_world::Map;
 use guns_render::land::Visitor;
+use auto::Auto;
 use hover::Hover;
 use lift::Lift;
 use snow::Snow;
@@ -46,6 +48,8 @@ pub enum Kind {
     Dusk,
     /// Down into three clearings, ahead of the snow that the rotor blows up.
     Snow,
+    /// Without the engines, five times.
+    Auto,
 }
 
 /// What came of it, for whatever is next.
@@ -62,6 +66,7 @@ pub enum Scene {
     Hover(Hover),
     Lift(Lift),
     Snow(Snow),
+    Auto(Auto),
 }
 
 impl Scene {
@@ -70,6 +75,7 @@ impl Scene {
             Kind::Hover => hover::sortie(),
             Kind::Lift | Kind::Dusk => lift::sortie(),
             Kind::Snow => snow::first(),
+            Kind::Auto => auto::first(),
         }
     }
 
@@ -80,6 +86,7 @@ impl Scene {
             Kind::Lift => Scene::Lift(Lift::new(false, before, minutes)),
             Kind::Dusk => Scene::Lift(Lift::new(true, before, minutes)),
             Kind::Snow => Scene::Snow(Snow::new()),
+            Kind::Auto => Scene::Auto(Auto::new()),
         }
     }
 
@@ -89,6 +96,7 @@ impl Scene {
             Scene::Lift(l) if l.dusk => Kind::Dusk,
             Scene::Lift(_) => Kind::Lift,
             Scene::Snow(_) => Kind::Snow,
+            Scene::Auto(_) => Kind::Auto,
         }
     }
 
@@ -98,6 +106,7 @@ impl Scene {
             Scene::Hover(h) => h.step(push, flight, land),
             Scene::Lift(l) => l.step(push, flight, land),
             Scene::Snow(s) => s.step(push, flight, land),
+            Scene::Auto(s) => s.step(push, flight, land),
         }
     }
 
@@ -106,6 +115,7 @@ impl Scene {
             Scene::Hover(h) => &h.voice,
             Scene::Lift(l) => &l.voice,
             Scene::Snow(s) => &s.voice,
+            Scene::Auto(s) => &s.voice,
         }
     }
 
@@ -114,6 +124,7 @@ impl Scene {
             Scene::Hover(h) => h.outcome,
             Scene::Lift(l) => l.outcome,
             Scene::Snow(s) => s.outcome,
+            Scene::Auto(s) => s.outcome,
         }
     }
 
@@ -123,6 +134,7 @@ impl Scene {
             Scene::Hover(_) => 1.2,
             Scene::Lift(l) => l.exposure(),
             Scene::Snow(_) => 1.15,
+            Scene::Auto(_) => 1.0,
         }
     }
 
@@ -132,6 +144,7 @@ impl Scene {
             Scene::Hover(_) => Conditions::december(map, 10.33 + 1.0),
             Scene::Lift(l) => l.conditions(map),
             Scene::Snow(s) => s.conditions(map),
+            Scene::Auto(s) => s.conditions(map),
         }
     }
 
@@ -141,6 +154,7 @@ impl Scene {
             Scene::Hover(_) => hover::company(),
             Scene::Lift(_) => lift::company(),
             Scene::Snow(_) => snow::company(),
+            Scene::Auto(_) => auto::company(),
         }
     }
 
@@ -157,6 +171,7 @@ impl Scene {
         match self {
             Scene::Lift(l) => l.veil,
             Scene::Snow(s) => s.veil,
+            Scene::Auto(s) => s.veil,
             _ => 0.0,
         }
     }
