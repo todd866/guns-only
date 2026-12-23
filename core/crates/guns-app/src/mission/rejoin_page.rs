@@ -5,8 +5,6 @@ use crate::glass::marks;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE};
 use crate::mission::page::{DOT, View, faded, phone_row, row};
 use crate::mission::rejoin::{Rejoin, Verdict};
-use crate::comfort::Reach;
-use guns_core::Device;
 use guns_core::units::{to_ft, to_kt};
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
@@ -27,16 +25,10 @@ pub(super) fn flying(o: &mut Overlay, v: &View, r: &Rejoin) {
     o.shade_since(from, EDGE);
 }
 
-/// With the lever right back there is only the speed brake, and it stays where it is put.
+/// Idle is not enough, and there is more at the end of the lever.
 fn brake(v: &View) -> Option<(&'static str, bool)> {
-    let out = v.jet.surfaces.brake > 0.5;
-    let [on, off] = match v.device {
-        _ if v.easy || v.comfort.reach != Reach::Both || v.wing.avoiding => return None,
-        Device::Keyboard => ["STILL TOO FAST: SPEED BRAKE, B", "SPEED BRAKE IN: B"],
-        Device::Pad => ["STILL TOO FAST: SPEED BRAKE, CLICK LEFT STICK", "SPEED BRAKE IN: CLICK LEFT STICK"],
-        _ => return None,
-    };
-    if !out && v.jet.throttle < 0.05 && v.wing.power < -0.2 { Some((on, true)) } else if out && v.wing.power > 0.1 { Some((off, true)) } else { None }
+    let slow = !v.easy && !v.wing.avoiding && (0.001..0.12).contains(&v.jet.throttle) && v.wing.power < -0.2;
+    slow.then_some(("POWER ALL THE WAY BACK", true))
 }
 
 /// The two of them from above, with the leader at the top and the way he flies straight up: the line at 45 degrees, the

@@ -3,6 +3,7 @@
 
 use crate::body::Body as Person;
 use crate::circuit::{self, Circuit};
+use crate::hands::SHORT;
 use crate::help::{Helper, Lean, Ring};
 use crate::land::Land;
 use crate::runway::{self, Fault, Landing, Rolling, Rollout, Runway, Touchdown};
@@ -324,7 +325,7 @@ impl Flight {
         }
         self.body.step(self.jet.g, self.rollout.is_none());
         // Nobody is flying. The stick is let go, and the lever is where it was.
-        let limp = Intent::Hands(Controls { throttle: throttle(self.command.lever), brake_free: true, ..Default::default() });
+        let limp = Intent::Hands(Controls { throttle: throttle(self.command.lever), ..Default::default() });
         let intent = if self.body.is_out() { &limp } else { intent };
         self.runway = self.which_runway(land);
         if let Some(runway) = self.runway {
@@ -357,7 +358,9 @@ impl Flight {
         if matches!(intent, Intent::Thumb(_)) || matches!(intent, Intent::Hands(c) if c.wheels_free) {
             self.work_the_gear();
         }
-        self.jet.brake_out = if let Intent::Hands(c) = intent { (!c.brake_free && !c.power_free).then_some(c.speed_brake) } else { None };
+        // All the way back is the brake, for whoever has the lever.
+        let back = if let Intent::Hands(c) = intent { (!c.power_free).then_some(c.throttle <= 0.0) } else { None };
+        self.jet.brake_out = back;
         let mut stick = self.wish(intent);
         if self.rollout.is_none() && self.circuit.leg == Leg::None {
             stick = self.beside_somebody(intent, stick);
@@ -372,8 +375,8 @@ impl Flight {
             };
             let ground = land.height(self.jet.pos.x, self.jet.pos.z);
             self.command.lever = lever;
-            let feet = if let Intent::Hands(c) = intent { c.unhelped.then_some(c.feet) } else { None };
-            match rollout.step(&mut self.jet, &stick, lever, feet, runway, ground) {
+            let alone = back.filter(|_| matches!(intent, Intent::Hands(c) if c.unhelped));
+            match rollout.step(&mut self.jet, &stick, lever, alone, runway, ground) {
                 Rolling::On => {}
                 Rolling::Stopped => self.tell(EventKind::Stopped),
                 Rolling::Airborne => {
@@ -816,9 +819,9 @@ impl Flight {
             cas: jet.cas(),
             mach: jet.mach(),
             agl: jet.pos.y - land.height(jet.pos.x, jet.pos.z),
-            throttle: throttle(self.own_lever.unwrap_or(self.command.lever)),
-            power: throttle(jet.spool),
-            burner: (throttle(jet.spool) - 1.0).clamp(0.0, 1.0) as f32,
+            throttle: if jet.brake_out == Some(true) { 0.0 } else { throttle(self.own_lever.unwrap_or(self.command.lever)) },
+            power: share(jet.spool),
+            burner: (share(jet.spool) - 1.0).clamp(0.0, 1.0) as f32,
             vapour: (smoothstep(jet.lift_g, 5.0 - 2.0 * self.damp, 8.5 - 2.5 * self.damp) * smoothstep(density, 0.75, 1.1)) as f32,
             vortex: (smoothstep(to_deg(alpha), 11.0 - 5.0 * self.damp, 22.0 - 9.0 * self.damp) * smoothstep(density, 0.5, 0.9)) as f32,
             contrail: smoothstep(jet.pos.y, 8_500.0, 9_500.0) as f32,
@@ -856,7 +859,12 @@ const LEADER: JetId = JetId(2);
 pub(crate) fn lever(throttle: f64) -> f64 {
     if throttle <= 1.0 { throttle } else { 1.0 + (throttle - 1.0) * (f22::LEVER_MAX - 1.0) }
 }
+/// Where the lever in the hand is for that. Whoever else has it leaves it just short of the brake.
 fn throttle(lever: f64) -> f64 {
+    share(lever).max(SHORT)
+}
+/// How hard the engines work, 0 idle, 1 dry and 2 with everything lit.
+fn share(lever: f64) -> f64 {
     if lever <= 1.0 { lever } else { 1.0 + (lever - 1.0) / (f22::LEVER_MAX - 1.0) }
 }
 pub fn throttle_rate(cas: f64, now: f64) -> f64 {

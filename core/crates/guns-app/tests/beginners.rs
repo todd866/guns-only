@@ -462,7 +462,7 @@ fn land(p: &mut Player) -> bool {
         let leg = format!("{:?}", frame.approach.leg);
         if std::env::var("LAND").is_ok() && ((p.time * 1.0).fract() < 1.0 / 60.0) && p.who == Who::Quick {
             let j = &frame.player;
-            println!("   {leg} {:.0} bank {:.0} climb {:.1} {:.0} kt {:.1} g lateral {:.0} vertical {:.0} distance {:.0} {:?} {:?}", p.time - began, to_deg(j.att.heading_pitch_bank().2), to_deg(j.vel.elevation()), to_kt(j.cas), j.g, frame.approach.lateral, frame.approach.vertical, frame.approach.distance, p.app.caption().line.map(|l| l.text), p.app.caption().control);
+            println!("   {leg} {:.0} bank {:.0} climb {:.1} {:.0} kt lever {:.2} {:.1} g lateral {:.0} vertical {:.0} distance {:.0} {:?} {:?}", p.time - began, to_deg(j.att.heading_pitch_bank().2), to_deg(j.vel.elevation()), to_kt(j.cas), j.throttle, j.g, frame.approach.lateral, frame.approach.vertical, frame.approach.distance, p.app.caption().line.map(|l| l.text), p.app.caption().control);
         }
         if parts.last() != Some(&leg) {
             parts.push(leg);

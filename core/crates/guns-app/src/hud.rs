@@ -370,6 +370,11 @@ pub fn path_marker(o: &mut Overlay, [x, y]: [f32; 2], k: f32, ink: Ink) {
 /// Behind words and numbers that have to be read over white cloud.
 pub const BACKING: Ink = [0.02, 0.03, 0.05, 0.34];
 
+/// The lever is all the way back, and the brake is out: in the air the speed brake, on the ground the wheels'.
+pub fn braking(jet: &JetFrame) -> bool {
+    jet.surfaces.brake > 0.3 || jet.on_ground && jet.throttle <= 0.0
+}
+
 fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     let jet = &s.frame.player;
     let centre = o.width * 0.5;
@@ -459,7 +464,12 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
         o.line([notch, foot - 6.0], [notch, foot + 6.0], 1.6, ink);
         let power = start + bar * (jet.power as f32 * 0.5).clamp(0.0, 1.0);
         o.line([start, foot], [power, foot], if jet.power > 1.0 { 8.0 } else { 5.0 }, if jet.power > 1.0 { AMBER } else { ink });
-        let doing = if jet.power > 1.0 { "BURNER" } else if jet.surfaces.brake > 0.3 { "SPEED BRAKE" } else { "POWER" };
+        // All the way back the end of the bar is the brake.
+        let brake = braking(jet);
+        if brake {
+            o.line([start, foot], [start + 14.0, foot], 12.0, AMBER);
+        }
+        let doing = if jet.power > 1.0 { "BURNER" } else if brake { "BRAKE" } else { "POWER" };
         o.text(doing, [left + 14.0, foot + 9.0], Align::Left, 21.0, ink);
         // Thousands of pounds, as anybody would say it. One thing at a time: not on the first flight.
         let fuel = s.frame.sortie.fuel;
@@ -752,7 +762,7 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         // The lever stays where it was put, on the runway as well.
         Leg::RollOut if jet.throttle > 0.12 && by_hand => say(per("POWER ALL THE WAY BACK: LT", "", "", "POWER ALL THE WAY BACK: S")),
         Leg::RollOut if jet.throttle > 0.12 && !s.settings.easy && s.device == Device::Touch => say(touch("", "POWER ALL THE WAY BACK: -", "LEVER ALL THE WAY DOWN")),
-        Leg::RollOut if jet.vel.length() > 10.0 => say("NOSE DOWN, BRAKES ON"),
+        Leg::RollOut if jet.vel.length() > 10.0 => say("NOSE DOWN, POWER ALL THE WAY BACK"),
         Leg::RollOut => None,
     }
 }
@@ -970,7 +980,7 @@ pub mod words {
                 ("SLIDE ACROSS", "ROLL. LIFT, AND IT STOPS ROLLING"),
                 ("SLIDE DOWN", "PULL: THE NOSE COMES UP"),
                 ("SLIDE UP", "PUSH"),
-                ("+ / -", "POWER, AND IT STAYS. - BRAKES TOO"),
+                ("+ / -", "POWER. IT STAYS. RIGHT BACK: BRAKE"),
                 ("A SECOND THUMB", "LOOK ROUND"),
                 ("TAP", "PAUSE"),
             ],
@@ -980,9 +990,8 @@ pub mod words {
             Device::Pad => &[
                 ("LEFT STICK", "ROLL, AND PULL OR PUSH"),
                 ("RIGHT STICK", "LOOK ROUND"),
-                ("RT / LT", "POWER, AND IT STAYS. LT BRAKES TOO"),
+                ("RT / LT", "POWER. IT STAYS. RIGHT BACK: BRAKE"),
                 ("RB / LB", "RUDDER"),
-                ("CLICK LEFT STICK", "SPEED BRAKE OUT OR IN"),
                 ("HOLD X", "PULL PAST THE LIMIT"),
                 ("R3", "COCKPIT OR CHASE VIEW"),
                 ("D-PAD DOWN", "GEAR"),
@@ -1007,9 +1016,8 @@ pub mod words {
             _ => &[
                 ("LEFT / RIGHT", "ROLL. LET GO, AND IT STOPS ROLLING"),
                 ("DOWN / UP", "PULL / PUSH"),
-                ("W / S", "POWER, AND IT STAYS. S BRAKES TOO"),
+                ("W / S", "POWER. IT STAYS. RIGHT BACK: BRAKE"),
                 ("A / D OR Q / E", "RUDDER"),
-                ("B", "SPEED BRAKE OUT OR IN"),
                 ("I J K L", "LOOK ROUND"),
                 ("HOLD SPACE", "PULL PAST THE LIMIT"),
                 ("C", "COCKPIT OR CHASE VIEW"),

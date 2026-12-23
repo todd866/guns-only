@@ -4,6 +4,7 @@
 use guns_app::Land;
 use guns_app::circuit::aerobrake;
 use guns_app::flight::{Flight, Intent};
+use guns_app::hands::SHORT;
 use guns_app::runway::{Fault, Landing, Runway, Touchdown};
 use guns_app::thumb::{SPEED_START, Thumb};
 use guns_core::frame::Leg;
@@ -348,26 +349,26 @@ fn a_straight_in_can_be_flown_by_hand() {
 /// With help the brakes come on and the nose finds the middle. Without it neither happens until somebody does it.
 #[test]
 fn without_help_nothing_brakes_or_steers_after_landing_but_the_pilot() {
-    let rolled = |unhelped: bool, feet: f64, roll: f64| {
+    let rolled = |unhelped: bool, throttle: f64, roll: f64| {
         let mut flight = Flight::on_final(Handling::Corrected, &RUNWAY);
         until(&mut flight, 120.0, |f| follow(f, 0.0), down);
-        let hands = Intent::Hands(Controls { unhelped, feet, roll, ..Default::default() });
+        let hands = Intent::Hands(Controls { unhelped, throttle, roll, ..Default::default() });
         // The nose comes down.
-        let settle = Intent::Hands(Controls { unhelped, feet, ..Default::default() });
+        let settle = Intent::Hands(Controls { unhelped, throttle, ..Default::default() });
         (0..4 * 120).for_each(|_| flight.step(&settle, &Field));
         let (speed, heading) = (flight.jet.vel.length() / KT, flight.jet.vel.heading());
         (0..2 * 120).for_each(|_| flight.step(&hands, &Field));
-        println!("{unhelped} {feet} {roll}: {:?} heading {:.2}", RUNWAY.place(flight.jet.pos), heading.to_degrees());
-        assert!(flight.crashed.is_none(), "{unhelped} {feet} {roll}");
+        println!("{unhelped} {throttle} {roll}: {:?} heading {:.2}", RUNWAY.place(flight.jet.pos), heading.to_degrees());
+        assert!(flight.crashed.is_none(), "{unhelped} {throttle} {roll}");
         (speed - flight.jet.vel.length() / KT, (flight.jet.vel.heading() - heading).abs(), flight.landing().is_some())
     };
     let (helped, ..) = rolled(false, 0.0, 0.0);
-    let (alone, turned, graded) = rolled(true, 0.0, 0.0);
-    let (braked, _, done) = rolled(true, 1.0, 0.0);
+    let (alone, turned, graded) = rolled(true, SHORT, 0.0);
+    let (braked, _, done) = rolled(true, 0.0, 0.0);
     println!("in two seconds: helped {helped:.0} knots, alone {alone:.0}, on the brakes {braked:.0}");
     assert!(helped > 10.0 && braked > 10.0 && alone < 6.0, "{helped} {alone} {braked}");
     assert!(turned < 1e-6 && !graded && done, "{turned} {graded} {done}");
-    assert!(rolled(true, 0.0, 0.2).1 > 0.01, "and he can steer it");
+    assert!(rolled(true, SHORT, 0.2).1 > 0.01, "and he can steer it");
 }
 
 /// Two engines: about 45 pounds a minute standing, and more than two thousand with everything lit low down.
@@ -387,17 +388,16 @@ fn fuel_burns_by_how_hard_the_engines_push_and_the_jet_gets_lighter() {
     assert!((40.0..90.0).contains(&idle) && (400.0..750.0).contains(&dry) && (1_600.0..2_700.0).contains(&lit), "{idle} {dry} {lit}");
 }
 
-/// The speed brake is his. At idle nothing comes out until he asks.
+/// One lever: just short of all the way back is idle, and all the way back puts the speed brake out.
 #[test]
-fn the_speed_brake_comes_out_when_it_is_asked_for() {
-    let after = |speed_brake: bool, brake_free: bool| {
+fn the_speed_brake_comes_out_when_the_lever_is_all_the_way_back() {
+    let after = |throttle: f64| {
         let mut flight = Flight::begin(Handling::Corrected, v3(0.0, 3_000.0, 0.0), V3::FORWARD, 400.0 * KT);
-        let hands = Intent::Hands(Controls { speed_brake, brake_free, ..Default::default() });
-        (0..5 * 120).for_each(|_| flight.step(&hands, &Field));
+        (0..5 * 120).for_each(|_| flight.step(&Intent::Hands(Controls { throttle, ..Default::default() }), &Field));
         (flight.jet.brake, flight.jet.cas() / KT)
     };
-    let ((shut, fast), (out, slow), (by_itself, _)) = (after(false, false), after(true, false), after(false, true));
-    assert!(shut < 0.01 && out > 0.9 && by_itself > 0.9, "{shut} {out} {by_itself}");
+    let ((shut, fast), (out, slow)) = (after(SHORT), after(0.0));
+    assert!(shut < 0.01 && out > 0.9, "{shut} {out}");
     assert!(slow < fast - 10.0, "{slow} against {fast}");
 }
 

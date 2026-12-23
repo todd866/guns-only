@@ -379,9 +379,9 @@ impl Rollout {
         (self.stopped || sure).then(|| touchdown.landing())
     }
 
-    /// `ground` is the height under the wheels, and `feet` how hard the brakes are pressed by somebody who wants
-    /// no help with them.
-    pub fn step(&mut self, jet: &mut Jet, stick: &Stick, lever: f64, feet: Option<f64>, runway: &Runway, ground: f64) -> Rolling {
+    /// `ground` is the height under the wheels, `back` whether his own lever is all the way
+    /// back, which is the brakes, and `alone` that nobody steers for him.
+    pub fn step(&mut self, jet: &mut Jet, stick: &Stick, lever: f64, alone: Option<bool>, runway: &Runway, ground: f64) -> Rolling {
         self.seconds += DT;
         jet.run_engines(lever);
         let weight = jet.mass * G0;
@@ -390,7 +390,7 @@ impl Rollout {
         let on_wheels = (weight - lift).max(0.0);
         // At idle the brakes come on by themselves once the nose is down. Before that the raised wing does
         // the slowing, and there is little weight on the wheels to brake with.
-        let pressed = feet.unwrap_or(((0.22 - lever) / 0.22).clamp(0.0, 1.0));
+        let pressed = alone.map_or(((0.22 - lever) / 0.22).clamp(0.0, 1.0), |b| f64::from(u8::from(b)));
         self.braking = pressed > 0.1;
         let brakes = pressed * (1.0 - self.pitch / deg(4.0)).clamp(0.0, 1.0);
         let held_back = (drag + on_wheels * (FREE + BRAKES * brakes)) / jet.mass;
@@ -401,7 +401,7 @@ impl Rollout {
         self.sideways *= exp(-1.8 * DT);
 
         let was_stopped = self.stopped;
-        self.stopped = self.speed < 1.0 && lever < GO && (brakes > 0.0 || push < held_back || was_stopped && lever < 0.05);
+        self.stopped = self.speed < 1.0 && lever < GO && (brakes > 0.0 || push < held_back || was_stopped && lever < 0.06);
         if self.stopped {
             (self.speed, self.sideways) = (0.0, 0.0);
         }
@@ -412,8 +412,8 @@ impl Rollout {
         // The tyres hold about a third of a G.
         let most = (3.5 / self.speed.max(5.0)).min(0.35);
         let turn = if wish.abs() > 0.02 {
-            0.7 * wish * most + if feet.is_some() { caster } else { 0.0 }
-        } else if feet.is_some() {
+            0.7 * wish * most + if alone.is_some() { caster } else { 0.0 }
+        } else if alone.is_some() {
             caster
         } else {
             let wanted = (-0.008 * at.cross).clamp(-0.05, 0.05);
