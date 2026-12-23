@@ -142,6 +142,20 @@ impl Stage {
         guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
     }
 
+    /// Cut the picture into so many, for as many cameras.
+    pub fn split(&mut self, many: usize) {
+        self.renderer.split(&guns_render::panes::cut(self.size, many));
+    }
+    /// One scene in each, handed over and not waited for. `show` puts in what only that one sees.
+    pub fn start_panes(&mut self, scenes: &[Scene<'_>], show: impl FnMut(&mut Renderer, usize)) {
+        self.renderer.draw_panes(scenes, &self.target.view, show);
+    }
+    pub fn panes_under(&mut self, scenes: &[Scene<'_>], overlay: &Overlay) -> Picture {
+        self.renderer.draw_panes(scenes, &self.target.view, |_, _| {});
+        self.overlay.draw(&self.renderer.gpu, overlay, self.size, &self.target.view);
+        Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
+    }
+
     /// A name for everything handed over so far, to wait for later.
     pub fn mark(&self) -> Option<wgpu::SubmissionIndex> {
         self.renderer.gpu.queue.submit([])
