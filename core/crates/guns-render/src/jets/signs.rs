@@ -1,7 +1,8 @@
-//! A pilot who talks with his hands, as somebody sees him from the next aircraft: where each part of assets/models/signer.py
-//! goes. His own middle is his eye. The numbers here are the joints of that model.
+//! A pilot who talks with his hands, as somebody sees him from the next aircraft: where each part of models/signer.rs goes.
+//! His own middle is his eye.
 
 use crate::affine::Affine;
+use crate::models::signer::FINGERS;
 use guns_core::frame::Signs;
 use guns_core::math::{sq, wrap_pi};
 use guns_core::{V3, v3};
@@ -18,14 +19,6 @@ pub enum Limb {
     Finger(usize, usize, usize),
 }
 
-/// Where each finger starts, and how long its first two pieces are.
-const FINGERS: [([f64; 3], [f64; 2]); 5] = [
-    ([-0.034, 0.030, 0.006], [0.050, 0.036]),
-    ([-0.036, 0.104, 0.0], [0.044, 0.028]),
-    ([-0.0125, 0.109, 0.0], [0.049, 0.032]),
-    ([0.0125, 0.106, 0.0], [0.045, 0.030]),
-    ([0.036, 0.097, 0.0], [0.035, 0.023]),
-];
 /// How far each piece of a finger turns when it is shut, radians.
 const SHUT: [f64; 3] = [1.50, 1.75, 1.05];
 /// Side by side, each leans a little away from the middle one.
@@ -84,7 +77,7 @@ impl Limb {
             }
             Limb::Palm(_) => palm(s),
             Limb::Finger(_, k, piece) => {
-                let ([x, y, z], long) = FINGERS[k];
+                let ([x, y, z], long, _) = FINGERS[k];
                 let mut at = palm(s).of(&Affine { origin: v3(x * out, y, z), ..root(s, k, out) });
                 let curl = f64::from(s.curl[k]);
                 for (j, step) in long.iter().take(piece).enumerate() {

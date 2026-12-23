@@ -6,7 +6,6 @@ use crate::picture::Picture;
 use guns_app::nordo::signs::{Sign, held};
 use guns_core::units::deg;
 use guns_core::{Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, v3};
-use guns_render::jets::AircraftFiles;
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 
 const EYE: V3 = v3(0.0, 0.93, 3.62);
@@ -17,9 +16,7 @@ pub fn run(args: &[String]) {
     let quality = Quality { scale: 1.0, ..if rest.get(1).is_some_and(|d| d == "1") { Quality::MAC } else { Quality::TV } };
     let mut stage = Stage::open(size, quality);
     crate::trainer::load(&mut stage, &models());
-    let file = |name: &str| std::fs::read(models().join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let (model, color, detail) = (file("signer.glb"), file("signer_color.png"), file("signer_detail.png"));
-    stage.load(&AircraftFiles { kinds: &[(JetKind::Signer, [&model; 3])], detail: &detail, colors: &[(Livery::School, &color)] }).expect("the signer");
+    stage.signer();
     stage.clouds(&Weather::default());
     let att = Quat::from_heading_pitch_bank(deg(80.0), deg(2.0), 0.0);
     let pos = v3(0.0, 2_400.0, 0.0);
@@ -35,7 +32,10 @@ pub fn run(args: &[String]) {
             }
             let eye = pos + att.rotate(EYE);
             let to = att.unrotate(from - eye).unit();
-            let times: &[f64] = if matches!(sign, Sign::Digit(_)) { &[0.0] } else { &[0.17, 0.62, if *sign == Sign::Cleared { 1.9 } else { 1.05 }] };
+            // One by itself is a film: twelve moments of a second and a half.
+            let film: Vec<f64> = (0..12).map(|k| f64::from(k) * 0.125).collect();
+            let still: &[f64] = if matches!(sign, Sign::Digit(_)) { &[0.0] } else { &[0.17, 0.62, if *sign == Sign::Cleared { 1.9 } else { 1.05 }] };
+            let times = if rest.get(2).is_some() { &film } else { still };
             for t in times {
                 let mut signer = JetFrame { id: JetId(3), kind: JetKind::Signer, livery: Livery::School, pos: eye, att, ..Default::default() };
                 signer.surfaces.signs = held(*sign, *t, 1.0, [guns_core::math::atan2(to.x, to.z), guns_core::math::asin(to.y)], 0.0);

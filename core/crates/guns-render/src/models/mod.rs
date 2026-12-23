@@ -8,6 +8,7 @@
 pub mod flat;
 mod glb;
 pub mod packed;
+pub mod signer;
 mod tangents;
 pub mod textures;
 
@@ -157,6 +158,11 @@ impl Model {
                 parts[i].middle = middle(&corners, i as u8);
             }
         }
+        Model::finish(parts, corners, solid, canopy, glass)
+    }
+
+    /// The part that is the same for a model from a file and one made here.
+    fn finish(mut parts: Vec<Part>, mut corners: Vec<Corner>, solid: Vec<u32>, mut canopy: Vec<u32>, mut glass: Vec<u32>) -> Result<Model, ModelError> {
         part_the_head(&mut parts, &mut corners);
         hang_wheels(&mut parts);
         let frame = solid.len() as u32;

@@ -208,6 +208,11 @@ impl Jets {
         self.hangar.load(gpu, &self.pipelines.skin_layout, &self.sheen, files)
     }
 
+    /// Make the pilot who talks with his hands ready to be drawn.
+    pub fn make_signer(&mut self, gpu: &Gpu) -> Result<(), ModelError> {
+        self.hangar.make_signer(gpu, &self.pipelines.skin_layout, &self.sheen)
+    }
+
     pub fn load_cockpit(&mut self, gpu: &Gpu, files: &CockpitFiles<'_>) -> Result<(), ModelError> {
         self.load_cockpit_of(gpu, JetKind::F22, files)
     }

@@ -3,7 +3,7 @@
 use crate::bindings::{group, picture, sampler};
 use crate::gpu::Gpu;
 use crate::models::textures::{Picture, shrink_color, shrink_detail, sizes, upload};
-use crate::models::{flat, packed};
+use crate::models::{flat, packed, signer};
 use crate::models::{Look, Model, ModelError, Place};
 use crate::jets::pose::Rig;
 use guns_core::{JetKind, Livery, V3};
@@ -40,14 +40,17 @@ pub struct Shape {
 
 impl Shape {
     pub fn load(gpu: &Gpu, label: &str, file: &[u8]) -> Result<Shape, ModelError> {
-        let mut model = Model::read(file)?;
+        Ok(Shape::of(gpu, label, Model::read(file)?))
+    }
+
+    fn of(gpu: &Gpu, label: &str, mut model: Model) -> Shape {
         let buffer = |contents: &[u8], usage| gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
         let places = buffer(bytemuck::cast_slice(&model.places), wgpu::BufferUsages::VERTEX);
         let looks = buffer(bytemuck::cast_slice(&model.looks), wgpu::BufferUsages::VERTEX);
         let indices = buffer(bytemuck::cast_slice(&model.indices), wgpu::BufferUsages::INDEX);
         // The graphics card has them now.
         (model.places, model.looks, model.indices) = Default::default();
-        Ok(Shape { rig: Rig::new(&model), model, places, looks, indices })
+        Shape { rig: Rig::new(&model), model, places, looks, indices }
     }
 
     pub fn bind(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -70,7 +73,10 @@ pub const LOOK: wgpu::VertexBufferLayout<'_> = wgpu::VertexBufferLayout {
 
 impl Aircraft {
     fn load(gpu: &Gpu, kind: JetKind, files: &[&[u8]; 3], family: usize) -> Result<Aircraft, ModelError> {
-        let levels = files.iter().map(|f| Shape::load(gpu, "aircraft", f)).collect::<Result<Vec<_>, _>>()?;
+        Ok(Aircraft::of(kind, files.iter().map(|f| Shape::load(gpu, "aircraft", f)).collect::<Result<Vec<_>, _>>()?, family))
+    }
+
+    fn of(kind: JetKind, levels: Vec<Shape>, family: usize) -> Aircraft {
         let reach = &levels[0].model.reach;
         let along = |axis: V3| reach.iter().map(|p| p.dot(axis)).fold((f64::MAX, f64::MIN), |(lo, hi), d| (lo.min(d), hi.max(d)));
         let (x, y, z) = (along(V3::RIGHT), along(V3::UP), along(V3::FORWARD));
@@ -79,7 +85,7 @@ impl Aircraft {
         let radius = reach.iter().map(|p| (*p - middle).length()).fold(0.0, f64::max);
         // A fighter fills about this much of the box around it from each side.
         let outline = V3 { x: high * long * 0.45, y: wide * long * 0.43, z: wide * high * 0.20 };
-        Ok(Aircraft { kind, levels, family, outline, middle, radius })
+        Aircraft { kind, levels, family, outline, middle, radius }
     }
 }
 
@@ -110,6 +116,20 @@ impl Hangar {
         });
         self.aircraft.extend(aircraft);
         self.skins.push(skins);
+        Ok(())
+    }
+
+    /// Somebody who talks with his hands. He is made here, and there is nothing to fetch.
+    pub fn make_signer(&mut self, gpu: &Gpu, layout: &wgpu::BindGroupLayout, sheen: &wgpu::Sampler) -> Result<(), ModelError> {
+        if self.find(JetKind::Signer).is_some() {
+            return Ok(());
+        }
+        let level = || signer::model().map(|m| Shape::of(gpu, "signer", m));
+        let levels = vec![level()?, level()?, level()?];
+        let [color, detail] = signer::skin()?;
+        let skin = Texture::new(gpu, &detail, 0)?.skin(gpu, layout, sheen, &color)?;
+        self.aircraft.push(Aircraft::of(JetKind::Signer, levels, self.skins.len()));
+        self.skins.push(vec![(Livery::School, skin)]);
         Ok(())
     }
 
