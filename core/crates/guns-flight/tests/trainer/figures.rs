@@ -328,18 +328,19 @@ fn figures_climb() {
     assert!(reached[0] > 45.0 && reached[0] < 110.0);
 }
 
-/// The warm-up before the hard turns: dry power, and how steep a dive just holds each load at 435 knots.
+/// The warm-up before the hard turns, and two exercises in turning: dry power, and how steep a dive just holds each load
+/// and speed. The book gives a range for each, and what is here is its middle.
 #[test]
 fn figures_dive_that_holds_a_load() {
-    println!("\ndive that holds the speed in a turn, dry power, 435 kt, 10,000 lb at 12,000 ft [4]");
+    println!("\ndive that holds the speed in a turn, dry power, 10,000 lb at 12,000 ft [4]");
     let air = Atmosphere::Standard.at(12_000.0 * FT);
-    let mut tas = 435.0 * KT;
-    for _ in 0..30 {
-        tas *= 435.0 * KT / guns_flight::calibrated(tas, &air);
-    }
-    for (g, theirs) in [(4.0, 7.0), (5.0, 16.0)] {
+    for (kt, g, theirs) in [(435.0, 4.0, 7.0), (435.0, 5.0, 16.0), (400.0, 4.5, 10.0), (362.0, 4.25, 12.5)] {
+        let mut tas = kt * KT;
+        for _ in 0..30 {
+            tas *= kt * KT / guns_flight::calibrated(tas, &air);
+        }
         let (drag, _) = measured(10_000.0 * g, 12_000.0, tas, 1.0);
         let (_, push) = measured(10_000.0, 12_000.0, tas, 1.0);
-        close(&format!("{g} G, degrees down"), to_deg(guns_core::math::asin(((drag - push) / 10_000.0).clamp(-1.0, 1.0))), theirs, 4.0);
+        close(&format!("{kt} kt, {g} G, degrees down"), to_deg(guns_core::math::asin(((drag - push) / 10_000.0).clamp(-1.0, 1.0))), theirs, 4.0);
     }
 }
