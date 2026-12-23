@@ -345,6 +345,62 @@ fn a_straight_in_can_be_flown_by_hand() {
     }
 }
 
+/// With help the brakes come on and the nose finds the middle. Without it neither happens until somebody does it.
+#[test]
+fn without_help_nothing_brakes_or_steers_after_landing_but_the_pilot() {
+    let rolled = |unhelped: bool, feet: f64, roll: f64| {
+        let mut flight = Flight::on_final(Handling::Corrected, &RUNWAY);
+        until(&mut flight, 120.0, |f| follow(f, 0.0), down);
+        let hands = Intent::Hands(Controls { unhelped, feet, roll, ..Default::default() });
+        // The nose comes down.
+        let settle = Intent::Hands(Controls { unhelped, feet, ..Default::default() });
+        (0..4 * 120).for_each(|_| flight.step(&settle, &Field));
+        let (speed, heading) = (flight.jet.vel.length() / KT, flight.jet.vel.heading());
+        (0..2 * 120).for_each(|_| flight.step(&hands, &Field));
+        println!("{unhelped} {feet} {roll}: {:?} heading {:.2}", RUNWAY.place(flight.jet.pos), heading.to_degrees());
+        assert!(flight.crashed.is_none(), "{unhelped} {feet} {roll}");
+        (speed - flight.jet.vel.length() / KT, (flight.jet.vel.heading() - heading).abs(), flight.landing().is_some())
+    };
+    let (helped, ..) = rolled(false, 0.0, 0.0);
+    let (alone, turned, graded) = rolled(true, 0.0, 0.0);
+    let (braked, _, done) = rolled(true, 1.0, 0.0);
+    println!("in two seconds: helped {helped:.0} knots, alone {alone:.0}, on the brakes {braked:.0}");
+    assert!(helped > 10.0 && braked > 10.0 && alone < 6.0, "{helped} {alone} {braked}");
+    assert!(turned < 1e-6 && !graded && done, "{turned} {graded} {done}");
+    assert!(rolled(true, 0.0, 0.2).1 > 0.01, "and he can steer it");
+}
+
+/// Two engines: about 45 pounds a minute standing, and more than two thousand with everything lit low down.
+#[test]
+fn fuel_burns_by_how_hard_the_engines_push_and_the_jet_gets_lighter() {
+    let minute = |throttle: f64| {
+        let mut flight = Flight::begin(Handling::Corrected, v3(0.0, 600.0, 0.0), V3::FORWARD, 400.0 * KT);
+        flight.fill(f22::FULL_LB);
+        let hands = Intent::Hands(Controls { throttle, ..Default::default() });
+        (0..15 * 120).for_each(|_| flight.step(&hands, &Field));
+        let left = flight.frame(&Field).sortie.fuel;
+        assert!((flight.jet.mass - f22::EMPTY_KG - left * LB).abs() < 0.1);
+        (f22::FULL_LB - left) * 4.0
+    };
+    let [idle, dry, lit] = [0.0, 1.0, 2.0].map(minute);
+    println!("a minute: idle {idle:.0} lb, dry {dry:.0}, burner {lit:.0}");
+    assert!((40.0..90.0).contains(&idle) && (400.0..750.0).contains(&dry) && (1_600.0..2_700.0).contains(&lit), "{idle} {dry} {lit}");
+}
+
+/// The speed brake is his. At idle nothing comes out until he asks.
+#[test]
+fn the_speed_brake_comes_out_when_it_is_asked_for() {
+    let after = |speed_brake: bool, brake_free: bool| {
+        let mut flight = Flight::begin(Handling::Corrected, v3(0.0, 3_000.0, 0.0), V3::FORWARD, 400.0 * KT);
+        let hands = Intent::Hands(Controls { speed_brake, brake_free, ..Default::default() });
+        (0..5 * 120).for_each(|_| flight.step(&hands, &Field));
+        (flight.jet.brake, flight.jet.cas() / KT)
+    };
+    let ((shut, fast), (out, slow), (by_itself, _)) = (after(false, false), after(true, false), after(false, true));
+    assert!(shut < 0.01 && out > 0.9 && by_itself > 0.9, "{shut} {out} {by_itself}");
+    assert!(slow < fast - 10.0, "{slow} against {fast}");
+}
+
 /// With 15 m trees as the ground, as near to the runway as an airfield lets them grow.
 struct Wood;
 impl Land for Wood {

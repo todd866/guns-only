@@ -252,6 +252,11 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
     let power = left + long * (jet.power as f32 * 0.5).clamp(0.0, 1.0);
     o.line([left, y], [power, y], 3.0 * u, if jet.power > 1.0 { AMBER } else { ink });
 
+    let fuel = s.frame.sortie.fuel;
+    if fuel > 0.0 && !s.learn.no_runway && !jet.on_ground {
+        o.text(&format!("FUEL {:.1}", fuel / 1000.0), [left + long + 5.0 * u, y + 3.0 * u], Align::Left, 7.5 * u, if fuel < 3_000.0 { AMBER } else { ink });
+    }
+
     // Under the speed, the speed to fly. Under the height, the wheels.
     let (a, small, y) = (&s.frame.approach, 8.0 * u, foot + 26.0 * u);
     if s.settings.help && a.leg != Leg::None && !jet.on_ground && !s.learn.no_runway && s.learn.landing.is_none_or(|(_, speed)| speed) {

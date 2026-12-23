@@ -78,6 +78,29 @@ fn it_is_heavy_and_late_and_a_stamp_puts_the_nose_down() {
     assert!(gentle < 1.2 && stamp > 2.5);
 }
 
+/// Without help the engines push as they idle, and it has to be held with the brakes.
+#[test]
+fn idling_is_enough_to_roll_and_has_to_be_braked() {
+    let mut f = alone(true);
+    let speed = |f: &Flight| f.jet.vel.length() / KT;
+    let feet = |brake: f64| Drive { brake, ..Default::default() };
+    (0..5 * 120).for_each(|_| step(&mut f, feet(0.0)));
+    assert_eq!(speed(&f), 0.0, "nobody has let the parking brake off");
+    (0..60).for_each(|_| step(&mut f, feet(1.0)));
+    (0..15 * 120).for_each(|_| step(&mut f, feet(0.0)));
+    let rolling = speed(&f);
+    assert!((4.0..12.0).contains(&rolling), "{rolling} knots after fifteen seconds");
+    (0..4 * 120).for_each(|_| step(&mut f, feet(0.6)));
+    assert_eq!(speed(&f), 0.0);
+    (0..5 * 120).for_each(|_| step(&mut f, feet(0.0)));
+    assert!(speed(&f) > 1.0, "and off it goes again");
+
+    // With help it stands still until it is asked to go.
+    let mut f = alone(true);
+    (0..10 * 120).for_each(|_| step(&mut f, Drive { help: true, ..Default::default() }));
+    assert_eq!(speed(&f), 0.0);
+}
+
 #[test]
 fn hands_off_the_steering_it_keeps_to_the_line_and_comes_out_on_the_runway() {
     let mut f = alone(true);

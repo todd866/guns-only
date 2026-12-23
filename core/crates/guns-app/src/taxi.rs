@@ -134,6 +134,8 @@ pub struct Taxi {
     deepest: f64,
     gap: Option<f64>,
     held: bool,
+    /// The parking brake is on.
+    parked: bool,
     /// Seconds on the grass.
     grass: f64,
     /// How often he has been pulled out of it.
@@ -165,6 +167,7 @@ impl Taxi {
             deepest: 0.0,
             gap: None,
             held: false,
+            parked: true,
             grass: 0.0,
             pulled_out: 0,
         }
@@ -173,7 +176,7 @@ impl Taxi {
     /// Already moving, off a runway.
     pub fn rolling(path: Arc<Path>, along: f64, jet: &Jet) -> Taxi {
         let (heading, speed) = (jet.att.forward().heading(), jet.vel.length());
-        Taxi { heading, speed, ..Taxi::standing(path, along) }
+        Taxi { heading, speed, parked: false, ..Taxi::standing(path, along) }
     }
 
     /// At the end of the line and facing down it.
@@ -193,7 +196,14 @@ impl Taxi {
         let left = gap.map_or(f64::MAX, |g| g - ROOM).min(self.path.length() - self.along);
         let room = left.max(0.1);
         let must = if room < 1e6 { sq(self.speed) / (2.0 * room) } else { 0.0 };
-        let mut brake = drive.brake.clamp(0.0, 1.0);
+        // Idling engines are enough to roll. The parking brake comes off with the first push or the first tap on the
+        // brakes, and with help it goes on again whenever he has stopped.
+        if drive.go > 0.05 || drive.brake > 0.5 && !drive.help {
+            self.parked = false;
+        } else if drive.help && self.speed == 0.0 {
+            self.parked = true;
+        }
+        let mut brake = if self.parked { 1.0 } else { drive.brake.clamp(0.0, 1.0) };
         if left < 1.0 {
             brake = 1.0;
         } else if must > 0.9 {

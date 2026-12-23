@@ -242,7 +242,7 @@ impl Player {
         );
         if std::env::var("TRACE").is_ok_and(|w| before.is_some_and(|b| b.name() == w)) && (self.time * 2.0).fract() < 1.0 / 30.0 {
             let j = &self.app.frame().player;
-            println!("   {:.1} bank {:.0} climb {:.1} heading {:.0} lever {:.2} {:.0} kt {:.1} g {:?}", self.time - 5.0, to_deg(j.att.heading_pitch_bank().2), to_deg(j.vel.elevation()), to_deg(j.vel.heading()), j.throttle, to_kt(j.cas), j.g, self.app.caption().control);
+            println!("   {:.1} bank {:.0} climb {:.1} heading {:.0} lever {:.2} {:.0} kt {:.1} g agl {:.0} {:?}", self.time - 5.0, to_deg(j.att.heading_pitch_bank().2), to_deg(j.vel.elevation()), to_deg(j.vel.heading()), j.throttle, to_kt(j.cas), j.g, to_ft(j.agl), self.app.caption().control);
         }
         if let Some(skill) = before.filter(|s| self.app.lesson() != Some(*s)) {
             self.left.push((skill, self.time - 5.0));

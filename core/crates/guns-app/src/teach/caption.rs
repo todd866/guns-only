@@ -348,8 +348,8 @@ fn phone(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f3
 
 /// What is printed on a key.
 fn printed(bit: u8) -> &'static str {
-    const NAMES: [&str; 21] =
-        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC"];
+    const NAMES: [&str; 23] =
+        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC", "X", "B"];
     NAMES.get(bit as usize).copied().unwrap_or("")
 }
 

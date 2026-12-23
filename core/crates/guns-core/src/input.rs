@@ -77,6 +77,7 @@ pub mod key {
     pub const ENTER: u32 = 1 << 19;
     pub const ESCAPE: u32 = 1 << 20;
     pub const X: u32 = 1 << 21;
+    pub const B: u32 = 1 << 22;
 }
 
 /// Raw hardware state, sampled once per display frame. Plain data, so it can cross a C or
@@ -122,6 +123,12 @@ pub struct Controls {
     pub throttle: f64,
     pub trigger: bool,
     pub speed_brake: bool,
+    /// The jet works the speed brake: there is nothing in the hand for it, or it was asked to.
+    pub brake_free: bool,
+    /// Feet on the wheel brakes, 0..1.
+    pub feet: f64,
+    /// On the runway nothing is done that was not asked for: no braking and no steering.
+    pub unhelped: bool,
     /// Ask the flight controls for more than the comfortable limit, at the cost of energy.
     pub override_limit: bool,
     /// The pilot's hand is off the power, so the jet may set it where it knows best: on final approach.

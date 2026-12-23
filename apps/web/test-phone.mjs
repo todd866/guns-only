@@ -284,7 +284,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   const line = (i, count, way) => lines(i, count, way, EDGES.get(way));
   const CHOICES = 11, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 7;
   const FLIGHTS = GO.length, [TAKE_OFF, OVERHEAD, STRAIGHT_IN, HELICOPTER] = ["take off", "land", "straight in", "helicopter"].map(go => GO.indexOf(go));
-  const HELPS = 8, CONTROLS = 1, EASY = 3;
+  const HELPS = 9, CONTROLS = 1, EASY = 3;
   const choose = (i, way) => tap(...line(i, CHOICES, way));
   // Quieter with the - at the end of its line, off and on with the rest of it.
   const kept = () => page.evaluate(() => localStorage.getItem("guns-only-flight"));

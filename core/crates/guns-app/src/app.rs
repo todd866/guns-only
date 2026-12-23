@@ -71,6 +71,9 @@ struct Veil {
 }
 
 /// The first thing said, except on a phone.
+/// Pounds. Ours, for flying near home: a real pair comes with each day's briefing.
+const JOKER: f64 = 5_000.0;
+const BINGO: f64 = 3_000.0;
 const WHERE_HELP_IS: &str = "CONTROLS ARE IN THE PAUSE MENU";
 /// How long a thumb flies before it is offered a second thing to do.
 const SPEED_AFTER: f64 = 6.0;
@@ -186,6 +189,8 @@ pub struct App {
     machine: String,
     school: School,
     struggle: Struggle,
+    /// How low the fuel was when anybody last said so: nothing, joker, bingo.
+    told_fuel: u8,
     desk: Option<Desk>,
     /// The page of things to fly, while it is open.
     elsewhere: Option<Elsewhere>,
@@ -288,6 +293,7 @@ impl App {
             machine: String::new(),
             school,
             struggle: Struggle::default(),
+            told_fuel: 0,
             desk: None,
             elsewhere: None,
             runway: None,
@@ -538,6 +544,7 @@ impl App {
         let input = self.gate.pass(&self.settings.comfort.settle(&raw), step.elapsed);
         let intent = self.obey(&input, &raw, step.elapsed);
         self.offer_easy(&intent, step.elapsed);
+        self.mind_the_fuel();
         let at_sea = self.at_sea();
         let helped = self.settings.easy || self.device == Device::Remote;
         let live = self.run.as_ref().is_some_and(|r| r.is_live());
@@ -1409,6 +1416,16 @@ impl App {
         }
     }
 
+    /// Enough left to think about going home, and then enough only to go home.
+    fn mind_the_fuel(&mut self) {
+        let left = self.now.sortie.fuel;
+        let low = if self.helo.is_some() || self.now.player.on_ground || self.flight.jet.fuel.is_none() { 0 } else if left < BINGO { 2 } else { u8::from(left < JOKER) };
+        if low > self.told_fuel {
+            self.told_fuel = low;
+            self.note = Some((if low > 1 { "BINGO FUEL: GO HOME AND LAND" } else { "JOKER FUEL: TIME TO THINK OF HOME" }, 8.0));
+        }
+    }
+
     /// Once, and in one line, to somebody for whom the stick is too much.
     fn offer_easy(&mut self, intent: &Intent, dt: f64) {
         let known = &mut self.school.teacher.known;
@@ -1701,6 +1718,10 @@ impl App {
             }
             Row::Text => comfort.large = !comfort.large,
             Row::Units => comfort.metric = !comfort.metric,
+            Row::Sight => {
+                self.settings.sight = !self.settings.sight;
+                self.flight.body.on = self.settings.sight;
+            }
             Row::Climb => comfort.up = !comfort.up,
             Row::Hands => {
                 comfort.reach = match comfort.reach {
@@ -1806,6 +1827,11 @@ impl App {
 
     fn fly_on(&mut self, flight: Flight) {
         self.flight = flight;
+        if self.demo.is_none() {
+            self.flight.fill(guns_flight::f22::FUEL_LB);
+            self.flight.body.on = self.settings.sight;
+        }
+        self.told_fuel = 0;
         self.helo = None;
         self.now = self.flight.frame(self.land.as_ref());
         self.school.join(&mut self.now, self.land.as_ref());
