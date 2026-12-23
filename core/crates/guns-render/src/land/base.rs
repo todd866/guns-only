@@ -37,13 +37,13 @@ pub const MODELS: [Maker<'static>; 7] = [
 
 impl Making<'_> {
     /// Six sides, from one corner to the other.
-    fn slab(&mut self, low: [f32; 3], high: [f32; 3], color: Color, made_of: i8) {
+    pub(super) fn slab(&mut self, low: [f32; 3], high: [f32; 3], color: Color, made_of: i8) {
         self.frustum([low[0], low[2]], [high[0], high[2]], low[1], [low[0], low[2]], [high[0], high[2]], high[1], color, made_of);
     }
 
     /// The same with a top of another size.
     #[allow(clippy::too_many_arguments)]
-    fn frustum(&mut self, a: [f32; 2], b: [f32; 2], foot: f32, c: [f32; 2], d: [f32; 2], top: f32, color: Color, made_of: i8) {
+    pub(super) fn frustum(&mut self, a: [f32; 2], b: [f32; 2], foot: f32, c: [f32; 2], d: [f32; 2], top: f32, color: Color, made_of: i8) {
         let low = [[a[0], foot, a[1]], [b[0], foot, a[1]], [b[0], foot, b[1]], [a[0], foot, b[1]]];
         let high = [[c[0], top, c[1]], [d[0], top, c[1]], [d[0], top, d[1]], [c[0], top, d[1]]];
         for i in 0..4 {

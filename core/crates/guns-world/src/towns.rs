@@ -29,6 +29,27 @@ pub enum Build {
     Silo = 11,
     /// As long as it is and with no width to speak of.
     Fence = 12,
+    /// The deck of a dock, over water.
+    Pier = 13,
+    /// Aircraft that belong to somebody and are tied down: light ones on wheels and on floats, then an airliner
+    /// and a large freighter. Not boxes: the picture has models of them.
+    LightPlane = 14,
+    FloatPlane = 15,
+    Airliner = 16,
+    Freighter = 17,
+    /// Shipping containers, one on another.
+    Containers = 18,
+}
+
+impl Build {
+    pub fn is_aircraft(self) -> bool {
+        matches!(self, Build::LightPlane | Build::FloatPlane | Build::Airliner | Build::Freighter)
+    }
+
+    /// Whether it counts when somebody asks how high the roofs are.
+    fn is_roof(self) -> bool {
+        self != Build::Fence && !self.is_aircraft()
+    }
 }
 
 /// A box on the ground. A building with a crooked plan is several.
@@ -168,6 +189,11 @@ impl Towns {
                     height: height[i] as f32 * 0.5,
                     build: build_of(build[i])?,
                 });
+                // A box looks the same from both ends and an aircraft does not: 100 metres too tall means the other way.
+                if let Some(b) = towns.buildings.last_mut().filter(|b| b.build.is_aircraft() && b.height >= 100.0) {
+                    b.height -= 100.0;
+                    b.heading += core::f32::consts::PI;
+                }
             }
             towns.squares.push(first..end);
             first = end;
@@ -243,7 +269,7 @@ impl Roofs {
         let mut first = vec![0u32; CELLS * CELLS + 2];
         let side = CELLS / BLOCK;
         let mut tallest = vec![0.0f32; side * side];
-        for b in buildings.iter().filter(|b| b.build != Build::Fence) {
+        for b in buildings.iter().filter(|b| b.build.is_roof()) {
             for k in cells(b) {
                 first[k + 2] += 1;
                 let block = &mut tallest[k / CELLS / BLOCK * side + k % CELLS / BLOCK];
@@ -254,7 +280,7 @@ impl Roofs {
             first[k] += first[k - 1];
         }
         let mut which = vec![0u32; first[first.len() - 1] as usize];
-        for (i, b) in buildings.iter().enumerate().filter(|(_, b)| b.build != Build::Fence) {
+        for (i, b) in buildings.iter().enumerate().filter(|(_, b)| b.build.is_roof()) {
             for k in cells(b) {
                 which[first[k + 1] as usize] = i as u32;
                 first[k + 1] += 1;
@@ -276,7 +302,7 @@ impl Building {
 
 fn build_of(b: u8) -> Result<Build, PackError> {
     use Build::*;
-    [House, Block, Shed, Hangar, Tower, Barn, Tank, Trailer, Mast, Glasshouse, Pylon, Silo, Fence].get(b as usize).copied().ok_or(PackError::Damaged)
+    [House, Block, Shed, Hangar, Tower, Barn, Tank, Trailer, Mast, Glasshouse, Pylon, Silo, Fence, Pier, LightPlane, FloatPlane, Airliner, Freighter, Containers].get(b as usize).copied().ok_or(PackError::Damaged)
 }
 
 #[cfg(test)]
@@ -295,8 +321,8 @@ mod tests {
         let b = towns.buildings.iter().find(|b| b.build == Build::Hangar).unwrap();
         assert!(b.covers(b.at.map(|v| v as f64), 0.0) && !b.covers([b.at[0] as f64 + 400.0, b.at[1] as f64], 0.0));
         // Asked quickly or slowly, the same building stands over a place.
-        // A fence is not a roof, so nothing asks how high it is.
-        let roof = |b: &&Building| b.build != Build::Fence;
+        // A fence is not a roof, nor is a parked aircraft, so nothing asks how high it is.
+        let roof = |b: &&Building| b.build.is_roof();
         assert!(towns.buildings.iter().any(|b| !roof(&b)) && towns.roofs.which.iter().all(|i| roof(&&towns.buildings[*i as usize])));
         for b in towns.buildings.iter().step_by(487).filter(roof) {
             let at = b.at.map(f64::from);
