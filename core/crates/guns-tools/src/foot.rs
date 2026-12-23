@@ -7,7 +7,7 @@
 use crate::offscreen::Stage;
 use guns_app::foot::errand::{self, Errand};
 use guns_app::foot::{Outcome, check, guest::Guest};
-use guns_app::{App, Glass, Go, Terrain};
+use guns_app::{App, Go, Terrain};
 use guns_core::{Device, DeviceInput, button};
 use guns_render::Quality;
 
@@ -56,9 +56,7 @@ pub fn run(args: &[String]) {
     let view = if word(3) == "eyes" { "cockpit" } else { "chase" };
     let mut app = App::new(Box::new(land.clone()), format!("begun yes\nover alaska-knik\nview {view}").as_bytes(), false);
     app.set_shape(size);
-    if device == Device::Touch {
-        app.set_glass(Some(Glass { tall: size.1 as f32, edges: if size.0 > size.1 { [47.0, 0.0, 47.0, 21.0] } else { [0.0, 47.0, 0.0, 34.0] } }));
-    }
+    crate::phone(&mut app, device, size);
     let none = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
     app.advance(0.0, &none);
     app.fly_to(Go::Errand, &none);

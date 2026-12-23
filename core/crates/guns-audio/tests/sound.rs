@@ -409,3 +409,17 @@ fn the_propeller_sounds_like_one() {
     println!("door shut {shut:.0?}\ndoor open {wide:.0?}");
     assert!(wide[5] > shut[5] + 3.0);
 }
+
+/// A radio with nobody talking is there when the truck stands, and gone when it goes; between two stations it hisses, and no more
+/// than an engine makes.
+#[test]
+fn a_radio_hums_and_never_shouts() {
+    let shut = Heard { shut: 1.0, ..truck() };
+    let fast = Heard { revs: 48.0, work: 1.0, rolling: 20.0, ..shut };
+    // Heard without the truck round it.
+    let bare = |dial: f32| steady(Heard { revs: 0.0, dial, ..shut });
+    let [none, on, lost] = [0.0, 1.0, 2.0].map(bare);
+    println!("no radio, a station, between two; idle, fast: {none:.1} {on:.1} {lost:.1}; {:.1} {:.1}", steady(shut), steady(fast));
+    assert!(none < on - 15.0 && (-58.0..-38.0).contains(&on) && lost > on + 6.0);
+    assert!(on < steady(shut) - 3.0 && lost < steady(fast));
+}

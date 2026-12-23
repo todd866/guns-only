@@ -182,7 +182,7 @@ impl Game {
         Ok(())
     }
 
-    /// The days of a campaign, if the page has any.
+    /// The days of a campaign and its stations, or the sample of them.
     pub fn mail(&mut self, pack: &[u8]) {
         self.app.give_mail(&String::from_utf8_lossy(pack));
     }

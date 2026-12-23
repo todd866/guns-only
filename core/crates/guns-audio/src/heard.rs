@@ -231,6 +231,8 @@ heard! {
     skid: 0.0 .. 1.0,
     loose: 0.0 .. 1.0,
     horn: 0.0 .. 1.0,
+    /// A radio in there: 0 for none, 1 for a station with nobody talking, 2 for between two of them.
+    dial: 0.0 .. 2.0,
 }
 
 impl Heard {

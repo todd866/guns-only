@@ -267,7 +267,7 @@ async function main() {
   game.rehearse();
 
   if (room?.deaths) game.outside();
-  if (FILES.mail) load(["mail"]).then(f => game.mail(f.mail)).catch(error => console.warn("[guns] page: no mail:", error));
+  load(["mail"]).then(f => game.mail(f.mail)).catch(error => console.warn("[guns] page: no mail:", error));
   // Before the controls see it: while somebody looks for something, letters are letters.
   addEventListener("keydown", event => {
     const letter = event.key === "Backspace" ? "\b" : event.key;

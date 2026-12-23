@@ -27,7 +27,7 @@ class PrivateMail(unittest.TestCase):
         self.assertTrue(self.passes()[0])
 
     def test_other_days_need_the_flag(self):
-        for name in ["day-001.txt", "day-014.txt"]:
+        for name in ["day-001.txt", "day-014.txt", "radio-harbor.txt", "radio-far.txt", "tv-office.txt"]:
             self.put(name)
             self.assertFalse(self.passes()[0])
             self.assertFalse(self.passes("yes")[0])
@@ -35,7 +35,7 @@ class PrivateMail(unittest.TestCase):
             (self.assets / "inbox" / name).unlink()
 
     def test_the_answers_never_pass(self):
-        for name in ["questions.tsv", "pieces.tsv", "README.md", "old/day-001.txt"]:
+        for name in ["questions.tsv", "pieces.tsv", "timeline.tsv", "README.md", "old/day-001.txt"]:
             self.put(name)
             self.assertFalse(self.passes("1")[0], name)
             (self.assets / "inbox" / name).unlink()
@@ -45,7 +45,7 @@ class PrivateMail(unittest.TestCase):
         self.put("day-014.txt")
         ok, why = self.passes(command=[sys.executable, ROOT / "apps/web/pack.py", self.assets, self.assets / "out", "code", "sound"])
         self.assertFalse(ok)
-        self.assertIn("not one of the sample days", why)
+        self.assertIn("not one of the sample's", why)
         self.assertFalse((self.assets / "out").exists())
         script = (ROOT / "apps/apple/scripts/build-core.sh").read_text()
         self.assertLess(script.index("../tools/private-mail assets"), script.index("cargo build"))

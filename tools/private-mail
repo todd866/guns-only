@@ -3,10 +3,10 @@
 
   tools/private-mail core/assets
 
-The game has two sample days built in and needs no folder. Whoever leads can put a campaign's days in core/assets/inbox
-(docs/game/inbox.md), and everybody who gets that build can then read them, so this stops a build that has them unless
-GUNS_PRIVATE_DAYS=1 is set. Copies of the sample are nobody's secret. The lists of questions and pieces hold the answers,
-and nothing but days goes out, whatever is set.
+The game has a sample, two days and two stations, and needs no folder. Whoever leads can put a campaign's in core/assets/inbox
+(docs/game/inbox.md, docs/game/radio.md), and everybody who gets that build can then read them, so this stops a build that has them unless
+GUNS_PRIVATE_DAYS=1 is set. Copies of the sample are nobody's secret. The lists of questions, pieces and events hold the
+answers, and nothing but days and stations goes out, whatever is set.
 """
 import os, re, sys
 from pathlib import Path
@@ -23,12 +23,12 @@ def refused(assets, allowed):
         yield f"{folder} is not a folder"
         return
     for path in sorted(p for p in folder.rglob("*") if not p.is_dir()):
-        if path.parent != folder or not re.fullmatch(r"day-\d+\.txt", path.name):
-            yield f"{path} is not a day, and never goes into a build"
+        if path.parent != folder or not re.fullmatch(r"(day-\d+|(radio|tv)-[A-Za-z0-9-]+)\.txt", path.name):
+            yield f"{path} is not a day or a station, and never goes into a build"
         elif not allowed:
             known = SAMPLE / path.name
             if not known.is_file() or known.read_bytes() != path.read_bytes():
-                yield f"{path} is not one of the sample days. Take it away, or set GUNS_PRIVATE_DAYS=1 if everybody may read it"
+                yield f"{path} is not one of the sample's. Take it away, or set GUNS_PRIVATE_DAYS=1 if everybody may read it"
 
 
 if __name__ == "__main__":

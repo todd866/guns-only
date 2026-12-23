@@ -28,6 +28,7 @@ pub fn lines(desk: &Desk, settings: &Settings, known: &Known, device: Device) ->
             Row::Help => ("MARKS AND ADVICE", on(settings.help, "ON", "OFF"), ""),
             Row::Text => ("TEXT", on(c.large, "LARGE", "NORMAL"), ""),
             Row::Sight => ("G DIMS YOUR SIGHT", on(settings.sight, "ON", "OFF"), "TOO MUCH FOR TOO LONG AND YOU PASS OUT"),
+            Row::Radio => ("TRUCK RADIO, IN WORDS", on(settings.captions, "ON", "OFF"), "WHAT IT SAYS, WRITTEN SMALL"),
             Row::Units => ("UNITS", on(c.metric, "KM/H AND METRES", "KNOTS AND FEET"), "PEOPLE IN THE STORY STILL SAY FEET"),
             Row::Climb => ("TO CLIMB", on(c.up, "PUSH UP", "PULL BACK"), "A REAL STICK IS PULLED BACK"),
             Row::Hands => (
@@ -69,10 +70,11 @@ pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, known: &Known, de
     let rows = lines(desk, settings, known, device);
     let centre = o.width * 0.5;
     let wide = 1_060.0;
-    o.panel([centre - wide * 0.5, TOP - 70.0], [wide, STEP * rows.len() as f32 + 190.0], 16.0, CARD);
+    let step = STEP.min((HEIGHT - TOP - 140.0) / rows.len() as f32);
+    o.panel([centre - wide * 0.5, TOP - 70.0], [wide, step * rows.len() as f32 + 190.0], 16.0, CARD);
     let mut hint = "";
     for (i, (name, value, about)) in rows.iter().enumerate() {
-        let y = TOP + i as f32 * STEP + 12.0;
+        let y = TOP + i as f32 * step + 12.0;
         let lit = i == desk.item;
         if lit {
             hint = about;
@@ -82,7 +84,7 @@ pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, known: &Known, de
         o.text(name, [centre - 462.0, y], Align::Left, 26.0, ink);
         o.text(value, [centre + 490.0, y], Align::Right, 26.0, ink);
     }
-    let foot = TOP + rows.len() as f32 * STEP + 40.0;
+    let foot = TOP + rows.len() as f32 * step + 40.0;
     // On its own line under the list, whatever the length of it.
     let size = 22.0f32.min((wide - 80.0) / Overlay::text_width(hint, 1.0).max(1.0));
     o.text(hint, [centre, foot.min(HEIGHT - 60.0)], Align::Middle, size, WHITE);

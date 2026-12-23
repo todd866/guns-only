@@ -620,7 +620,7 @@ mod tests {
     }
     fn begin(without_chore: bool) -> (Inbox, Office) {
         let text = if without_chore { SAMPLE.replace("must: yes\n", "") } else { SAMPLE.into() };
-        let mut inbox = Inbox { days: pack(&text).expect("it is sound"), ..Default::default() };
+        let mut inbox = Inbox { days: pack(&text).expect("it is sound").days, ..Default::default() };
         let office = Office::new(&mut inbox);
         (inbox, office)
     }
@@ -665,7 +665,7 @@ mod tests {
     #[test]
     fn a_chore_with_nothing_to_answer_is_one_more_too() {
         let text = SAMPLE.replace("replies: Complete > trained-ladder\n", "");
-        let mut inbox = Inbox { days: pack(&text).expect("it is sound"), ..Default::default() };
+        let mut inbox = Inbox { days: pack(&text).expect("it is sound").days, ..Default::default() };
         let mut office = Office::new(&mut inbox);
         assert_eq!(press(&mut office, &mut inbox, "x"), Did::Chose);
         assert_eq!(press(&mut office, &mut inbox, "x"), Did::Fly(Go::Low));
@@ -753,10 +753,10 @@ mod tests {
 
     #[test]
     fn a_year_of_mail_is_turned_over() {
-        let one = SAMPLE.split("== day 2").next().expect("a day").trim_start_matches("== day 1").replace("must: yes\n", "");
+        let one = SAMPLE.split("== day 2").next().expect("a day").trim_start_matches("== sample\n== day 1").replace("must: yes\n", "");
         let text: String = (1..=60).map(|d| format!("== day {d}{one}\n")).collect();
         for room in [SOFA_ROOM, upright(), lying()] {
-            let mut inbox = Inbox { days: pack(&text).expect("sound"), day: 60, ..Default::default() };
+            let mut inbox = Inbox { days: pack(&text).expect("sound").days, day: 60, ..Default::default() };
             let mut office = Office::new(&mut inbox);
             assert_eq!(office.list.len(), 240);
             let mut seen = std::collections::BTreeSet::new();

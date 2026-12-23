@@ -1,0 +1,9 @@
+name: HARBOR RADIO
+
+[morning]
+
+DEE: Good morning. It is forty one degrees at the small boat harbor, with light wind from the north and some cloud by tonight.
+... 2
+DEE: Somebody has lost a dog. He is brown, he is called Biscuit, and he was last seen by the fuel dock with a sandwich. If you see him, call the harbor office.
+... 1
+DEE: He does not need another sandwich.

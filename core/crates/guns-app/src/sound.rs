@@ -165,6 +165,11 @@ impl Sound {
         self.heard.wear(Wearing::Nothing);
     }
 
+    /// The radio in there: see `Radio::sound`. After [`Sound::listen_drive`].
+    pub fn dial(&mut self, dial: f32) {
+        self.heard.dial = dial;
+    }
+
     /// Out of doors on one's own feet.
     pub fn listen_walk(&mut self, seconds: f64, playing: bool, settings: &Settings) {
         self.heard = Heard {

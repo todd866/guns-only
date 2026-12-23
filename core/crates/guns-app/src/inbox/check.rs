@@ -1,18 +1,21 @@
 //! Reads a whole campaign's mail over, for whoever writes it. What each line of it is about is in `docs/game/inbox.md`.
 
-use super::mail::Day;
+use super::mail::{Day, Pack};
 use super::office::{Room, too_long};
 use super::{Inbox, Key};
 use crate::glass::Glass;
 use crate::menu::Go;
 use guns_render::overlay::Overlay;
-use std::collections::BTreeSet;
+use crate::radio::programme::{Set, Station};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Days of a campaign that may put a chore in front of the flight.
 const CHORES: usize = 3;
 /// Pieces that a question needs, and kinds of them.
 const PIECES: usize = 3;
 const KINDS: usize = 2;
+/// The longest that anybody on the radio goes on for, seconds.
+const LONGEST: f64 = 60.0;
 /// Marks that one day's flights may hang on. Every mixture of them is tried.
 const TANGLE: usize = 10;
 
@@ -63,12 +66,46 @@ pub fn pieces(text: &str) -> Result<Vec<Piece>, Vec<String>> {
     if wrong.is_empty() { Ok(out) } else { Err(wrong) }
 }
 
+/// What this day can give, round and round until nothing more comes of it. `first` is told the first day on which each bulletin can
+/// be heard.
+fn give(day: &Day, stations: &[Station], had: &mut BTreeSet<String>, first: &mut BTreeMap<String, u32>) {
+    loop {
+        let size = had.len();
+        for m in day.mail.iter().filter(|m| m.needs.iter().all(|n| n.not || had.contains(&n.what))).collect::<Vec<_>>() {
+            had.extend(m.gives.iter().cloned());
+            had.extend(m.replies.iter().filter(|r| !r.mark.is_empty()).map(|r| r.mark.clone()));
+            had.insert(format!("opened:{}/{}", day.number, m.id));
+            if !m.replies.is_empty() {
+                had.insert(format!("answered:{}/{}", day.number, m.id));
+            }
+            had.insert(format!("deleted:{}/{}", day.number, m.id));
+        }
+        for (s, b) in stations.iter().flat_map(|s| s.bulletins.iter().map(move |b| (s, b))) {
+            if (b.days[0]..=b.days[1]).contains(&day.number) && b.needs.iter().all(|n| n.not || had.contains(&n.what)) {
+                had.extend(b.gives.iter().cloned());
+                had.insert(format!("heard:{}/{}", s.id, b.id));
+                first.entry(format!("{}/{}", s.id, b.id)).or_insert(day.number);
+            }
+        }
+        if had.len() == size {
+            return;
+        }
+    }
+}
+
 /// Everything that is wrong with these days, in the order of the days, then with the questions. `beyond` is what there is outside the mail.
-pub fn check(days: &[Day], questions: Option<&[(String, String)]>, beyond: &[Piece]) -> Vec<String> {
+pub fn check(pack: &Pack, questions: Option<&[(String, String)]>, beyond: &[Piece]) -> Vec<String> {
+    let days = &pack.days;
+    let mut first = BTreeMap::new();
     let mut wrong = Vec::new();
     let mut had: BTreeSet<String> = BTreeSet::new();
     let mut chores = Vec::new();
-    let mut pieces: Vec<(&str, &str)> = beyond.iter().map(|p| (p.question.as_str(), p.kind)).collect();
+    let mut pieces: Vec<(&str, &str)> = Vec::new();
+    // A programme says for itself what it is about, so a list of those is only for as long as there are none.
+    let written = |kind: &str| pack.stations.iter().any(|s| of_set(s.set) == kind);
+    let (twice, beyond): (Vec<&Piece>, Vec<&Piece>) = beyond.iter().partition(|p| written(p.kind));
+    pieces.extend(beyond.iter().map(|p| (p.question.as_str(), p.kind)));
+    wrong.extend(twice.iter().map(|p| format!("pieces: {} has a line for the {}, which is counted from its programmes", p.question, p.kind)));
     let inbox = Inbox { days: days.to_vec(), ..Default::default() };
     if days.is_empty() {
         wrong.push("there are no days".into());
@@ -79,22 +116,7 @@ pub fn check(days: &[Day], questions: Option<&[(String, String)]>, beyond: &[Pie
             say("there are two of it".into());
         }
         let before = had.clone();
-        // What this day can give, round and round until nothing more comes of it.
-        loop {
-            let size = had.len();
-            for m in day.mail.iter().filter(|m| m.needs.iter().all(|n| n.not || had.contains(&n.what))).collect::<Vec<_>>() {
-                had.extend(m.gives.iter().cloned());
-                had.extend(m.replies.iter().filter(|r| !r.mark.is_empty()).map(|r| r.mark.clone()));
-                had.insert(format!("opened:{}/{}", day.number, m.id));
-                if !m.replies.is_empty() {
-                    had.insert(format!("answered:{}/{}", day.number, m.id));
-                }
-                had.insert(format!("deleted:{}/{}", day.number, m.id));
-            }
-            if had.len() == size {
-                break;
-            }
-        }
+        give(day, &pack.stations, &mut had, &mut first);
         for (i, m) in day.mail.iter().enumerate() {
             for need in &m.needs {
                 if !had.contains(&need.what) {
@@ -107,16 +129,8 @@ pub fn check(days: &[Day], questions: Option<&[(String, String)]>, beyond: &[Pie
                 say(format!("{} gives a flight called {to}, and there is none", m.id));
             }
             let parts = || m.attachments.iter().map(|a| (&a.name, &a.body, &a.about));
-            let undrawn: BTreeSet<char> = [&m.from, &m.to, &m.subject, &m.body]
-                .into_iter()
-                .chain(m.replies.iter().map(|r| &r.word))
-                .chain(parts().flat_map(|(n, b, _)| [n, b]))
-                .flat_map(|t| t.chars())
-                .filter(|c| !c.is_whitespace() && !Overlay::draws(*c))
-                .collect();
-            if !undrawn.is_empty() {
-                say(format!("{} has letters the game cannot draw: {}", m.id, undrawn.iter().collect::<String>()));
-            }
+            let all = [&m.from, &m.to, &m.subject, &m.body].into_iter().chain(m.replies.iter().map(|r| &r.word)).chain(parts().flat_map(|(n, b, _)| [n, b]));
+            undrawn(all).into_iter().for_each(|c| say(format!("{} has letters the game cannot draw: {c}", m.id)));
             for (screen, room) in rooms() {
                 let key: Key = (d, i);
                 if let Some(which) = too_long(&inbox, key, &room) {
@@ -138,6 +152,24 @@ pub fn check(days: &[Day], questions: Option<&[(String, String)]>, beyond: &[Pie
             say(why);
         }
     }
+    for s in &pack.stations {
+        let mut say = |what: String| wrong.push(format!("{} {}: {what}", of_set(s.set), s.id));
+        undrawn([&s.name]).into_iter().for_each(|c| say(format!("its name has letters the game cannot draw: {c}")));
+        for b in &s.bulletins {
+            if !first.contains_key(&format!("{}/{}", s.id, b.id)) {
+                match b.needs.iter().find(|n| !n.not && !had.contains(&n.what)) {
+                    Some(n) => say(format!("{} needs {}, and nothing gives that", b.id, n.what)),
+                    None => say(format!("{} is never sent: no day is one of its days once it has what it needs", b.id)),
+                }
+            }
+            b.needs.iter().filter(|n| n.not && !had.contains(&n.what)).for_each(|n| say(format!("{} is for somebody without {}, and nothing gives that", b.id, n.what)));
+            if b.long() > LONGEST {
+                say(format!("{} goes on for {:.0} seconds, and {LONGEST:.0} is the most", b.id, b.long()));
+            }
+            undrawn(b.said.iter().map(|s| &s.words)).into_iter().for_each(|c| say(format!("{} has letters the game cannot draw: {c}", b.id)));
+            pieces.extend(b.about.iter().map(|q| (q.as_str(), of_set(s.set))));
+        }
+    }
     if chores.len() > CHORES {
         wrong.push(format!("{} days have a chore before the flight, and {CHORES} may: {}", chores.len(), chores.join(", ")));
     }
@@ -152,6 +184,68 @@ pub fn check(days: &[Day], questions: Option<&[(String, String)]>, beyond: &[Pie
         for q in pieces.iter().map(|(q, _)| *q).collect::<BTreeSet<_>>() {
             if questions.iter().all(|(id, _)| id != q) {
                 wrong.push(format!("something is about {q}, which is not in the list of questions"));
+            }
+        }
+    }
+    wrong
+}
+
+fn of_set(set: Set) -> &'static str {
+    if set == Set::Tv { "tv" } else { "radio" }
+}
+
+/// The letters of these that the game has no lines for, if there are any.
+fn undrawn<'a>(texts: impl IntoIterator<Item = &'a String>) -> Option<String> {
+    let all: BTreeSet<char> = texts.into_iter().flat_map(|t| t.chars()).filter(|c| !c.is_whitespace() && !Overlay::draws(*c)).collect();
+    (!all.is_empty()).then(|| all.into_iter().collect())
+}
+
+/// What is wrong with the list of events: a line of headings, then for each its day, its name, what is true, and the channels that show
+/// it, with tabs between. A channel is `mail:14/fridge`, `mail:14/van/log`, `radio:harbor/morning`, `tv:office/news`, or
+/// `sight:20/the mast` and `board:20/the hall` with the day it is first there.
+pub fn timeline(pack: &Pack, text: &str) -> Vec<String> {
+    let (mut had, mut first) = (BTreeSet::new(), BTreeMap::new());
+    pack.days.iter().for_each(|d| give(d, &pack.stations, &mut had, &mut first));
+    // The first day on which this channel says anything, or why it never does.
+    let speaks = |channel: &str| -> Result<u32, String> {
+        let (kind, what) = channel.split_once(':').ok_or_else(|| format!("cannot read the channel \"{channel}\""))?;
+        let (place, id) = what.split_once('/').ok_or_else(|| format!("cannot read the channel \"{channel}\""))?;
+        let missing = || format!("there is no {channel}");
+        match kind {
+            "mail" => {
+                let day = pack.days.iter().find(|d| place.parse() == Ok(d.number)).ok_or_else(missing)?;
+                let (id, part) = id.split_once('/').map_or((id, None), |(a, b)| (a, Some(b)));
+                let mail = day.mail.iter().find(|m| m.id == id).ok_or_else(missing)?;
+                part.is_none_or(|p| mail.attachments.iter().any(|a| a.id == p)).then_some(day.number).ok_or_else(missing)
+            }
+            "radio" | "tv" => {
+                pack.stations.iter().find(|s| s.id == place && of_set(s.set) == kind).and_then(|s| s.bulletins.iter().find(|b| b.id == id)).ok_or_else(missing)?;
+                first.get(what).copied().ok_or_else(|| format!("{channel} is never sent"))
+            }
+            "sight" | "board" => place.parse().map_err(|_| format!("{channel} does not begin with the day it is there from")),
+            _ => Err(format!("{channel} is none of mail, radio, tv, sight and board")),
+        }
+    };
+    let (mut wrong, mut names) = (Vec::new(), BTreeSet::new());
+    for (i, line) in text.lines().enumerate().skip(1).filter(|(_, l)| !l.trim().is_empty()) {
+        let columns: Vec<&str> = line.split('\t').map(str::trim).collect();
+        let mut say = |what: String| wrong.push(format!("timeline, line {}: {what}", i + 1));
+        let (Some(Ok(day)), Some(event)) = (columns.first().map(|d| d.parse::<u32>()), columns.get(1).filter(|_| columns.len() >= 3)) else {
+            say("it needs a day, a name, what is true, and channels".into());
+            continue;
+        };
+        if !names.insert(*event) {
+            say(format!("there are two events called {event}"));
+        }
+        let channels: Vec<&str> = columns.get(3).map_or("", |c| c).split(',').map(str::trim).filter(|c| !c.is_empty() && *c != "-").collect();
+        if channels.is_empty() {
+            say(format!("{event} is shown nowhere"));
+        }
+        for channel in channels {
+            match speaks(channel) {
+                Ok(on) if on < day => say(format!("{channel} speaks of {event} on day {on}, and it happens on day {day}")),
+                Ok(_) => {}
+                Err(why) => say(why),
             }
         }
     }
@@ -239,6 +333,36 @@ mod tests {
         let long = told(&format!("== day 1\n{FLY}[a]\n{HEAD}\n{}\n[a/p]\n\nshort\n", "word ".repeat(400)), None);
         assert!(long.contains("a is too long for a phone held upright") && long.contains("a phone on its side"), "{long}");
         assert!(told(&format!("== day 1\n{FLY}[a]\n{HEAD}\nñ\n"), None).contains("cannot draw: ñ"));
+    }
+
+    #[test]
+    fn stations_are_read_over_too() {
+        let on = |more: &str| format!("== day 1\n{FLY}== day 2\n{FLY}[a]\n{HEAD}needs: heard:s/one\n\nx\n== radio s\nname: S\n[one]\nabout: why\ngives: told\n\nDEE: Hm.\n{more}");
+        assert_eq!(told(&on(""), None), "");
+        assert_eq!(told(&on("[two]\ndays: 2\nneeds: told, opened:2/a\n\nDEE: Hm.\n"), None), "");
+        assert!(told(&on("[two]\nneeds: lost\n\nDEE: Hm.\n"), None).contains("radio s: two needs lost"));
+        assert!(told(&on("[two]\ndays: 1\nneeds: opened:2/a\n\nDEE: Hm.\n"), None).contains("two is never sent"));
+        assert!(told(&on(&format!("[two]\n\nDEE: {}\n", "word ".repeat(250))), None).contains("60 is the most"));
+        assert!(told(&on("[two]\n\nDEE: ñ\n"), None).contains("cannot draw: ñ"));
+        let list = [("why".to_string(), "Why?".to_string())];
+        assert!(told(&on(""), Some(&list)).contains("has 1 of 3 pieces"), "a programme counts itself");
+        let twice = [Piece { question: "why".into(), kind: "radio" }];
+        assert!(check(&pack(&on("")).expect("it reads"), Some(&list), &twice)[0].contains("counted from its programmes"));
+    }
+
+    #[test]
+    fn events_are_shown_and_not_too_soon() {
+        let p = pack(&format!("== day 1\n{FLY}== day 3\n{FLY}[a]\n{HEAD}\nx\n[a/log]\n\nx\n== radio s\nname: S\n[one]\ndays: 2-\n\nDEE: Hm.\n== tv t\nname: T\n[n]\nneeds: opened:3/a\n\nDEE: Hm.\n")).expect("it reads");
+        let of = |rows: &str| timeline(&p, &format!("day\tevent\twhat\tchannels\n{rows}")).join("\n");
+        assert_eq!(of("3\tstorm\tThere is a storm\tmail:3/a, mail:3/a/log, radio:s/one, tv:t/n, sight:4/a mast\n"), "");
+        assert!(of("3\tstorm\tThere is one\t-\n").contains("line 2: storm is shown nowhere"));
+        assert!(of("3\tstorm\tThere is one\n").contains("shown nowhere"));
+        assert!(of("4\tstorm\tThere is one\tradio:s/one, sight:3/a mast\n").contains("radio:s/one speaks of storm on day 3, and it happens on day 4"));
+        for (bad, why) in [("mail:2/a", "there is no mail:2/a"), ("mail:3/a/b", "there is no"), ("tv:s/one", "there is no"), ("radio:one", "cannot read"), ("sight:mast/x", "does not begin"), ("web:1/a", "none of mail")] {
+            assert!(of(&format!("1\tstorm\tThere is one\t{bad}\n")).contains(why), "{bad}");
+        }
+        assert!(of("x\tstorm\n").contains("it needs a day") && of("3\ts\ta\tmail:3/a\n3\ts\ta\tmail:3/a\n").contains("two events"));
+        assert_eq!(timeline(&pack(SAMPLE).expect("it reads"), include_str!("../../tests/inbox/timeline.tsv")), Vec::<String>::new());
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crate::ear::{Body, Ear};
 use crate::heard::{Cue, Heard};
 use crate::helo::{Helo, Many};
 use crate::limit::Limiter;
+use crate::dial::Dial;
 use crate::motor::Motor;
 use crate::outside::Outside;
 use crate::prop::Prop;
@@ -155,6 +156,7 @@ pub struct Synth {
     many: Many,
     anthem: Anthem,
     motor: Motor,
+    dial: Dial,
     stand: Follow,
     voice: Option<Once>,
     /// Seconds for which somebody has the radio open to breathe.
@@ -218,6 +220,7 @@ impl Synth {
             many: Many::new(rate),
             anthem: Anthem::new(rate),
             motor: Motor::new(rate),
+            dial: Dial::new(rate),
             stand: Follow(0.0),
             voice: None,
             sending: 0.0,
@@ -459,6 +462,9 @@ impl Synth {
         }
         if !self.motor.is_silent(h) {
             mix_all(&mut world, &self.motor.play(h, &hiss, rate));
+        }
+        if let Some(set) = self.dial.play(h.dial, h.shut, rate) {
+            mix_all(&mut world, &[set; 2]);
         }
         // The anthem: all round whoever stands there, and on the radio of whoever does not.
         let ([there, sent], open) = self.sung(h, &hiss);
