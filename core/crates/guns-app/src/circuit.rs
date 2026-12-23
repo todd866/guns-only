@@ -207,7 +207,9 @@ impl Circuit {
         Some(match self.leg {
             // Low and level until it is fast enough, and then up and round.
             Leg::Away if self.closed => {
-                Guide { bank: toward(onto(runway.heading, at.cross), 52.0), climb: ((LOW - height) / (4.0 * speed_now)).clamp(deg(0.3), deg(6.0)), speed: PULL_UP + 10.0 * KT }
+                // Whoever gave up half way round is over the woods, and stays 500 feet under the others.
+                let low = if at.along < 0.0 { runway.circuit - 700.0 * FT } else { LOW };
+                Guide { bank: toward(onto(runway.heading, at.cross), 52.0), climb: ((low - height) / (4.0 * speed_now)).clamp(deg(0.3), deg(6.0)), speed: PULL_UP + 10.0 * KT }
             }
             Leg::Break if self.closed => {
                 let bank = atan2(speed_now * speed_now, G0 * 0.5 * aside);

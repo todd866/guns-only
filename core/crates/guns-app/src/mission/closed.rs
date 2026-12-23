@@ -400,7 +400,8 @@ impl Closed {
         }
         let words = &mut career.words;
         for moment in std::mem::take(&mut self.says) {
-            b.speech.say(words.say(moment, &[]));
+            let line = words.say(moment, &[]);
+            if moment == "closed.around" { b.speech.cut_in(line) } else { b.speech.say(line) }
         }
         let (last, left) = (self.is_last(), self.to_the_perch());
         let once = |told: &mut bool, is: bool| is && !std::mem::replace(told, true);
@@ -426,11 +427,7 @@ impl Closed {
                     b.speech.say(words.say(if last { "closed.land-back" } else { "closed.cleared-back" }, &[]));
                 }
             }
-            Leg::Downwind => {
-                if once(&mut t.late, left < -900.0) {
-                    b.speech.say(words.say("closed.late", &[]));
-                }
-            }
+            Leg::Downwind if once(&mut t.late, left < -900.0) => b.speech.say(words.say("closed.late", &[])),
             _ => {}
         }
     }
@@ -461,6 +458,9 @@ impl Closed {
             _ => "G",
         };
         let sinking = -jet.vel.y / FT * 60.0;
+        // The height to fly round at, as the dial has it, which counts from the sea; and feet above that.
+        let level = self.runway.map_or(0.0, |r| ((r.threshold.y + r.circuit) / FT / 100.0).round() * 100.0);
+        let high = jet.pos.y / FT - level;
         let less = match device {
             Device::Pad => "HOLD LT",
             Device::Remote => "PRESS THE BOTTOM",
@@ -471,6 +471,8 @@ impl Closed {
             _ if jet.on_ground && !helped && !self.is_down() && jet.throttle < 0.9 => (format!("FULL POWER: {power}"), false),
             _ if jet.on_ground && !helped && self.is_down() && jet.throttle > 0.1 => (format!("POWER OFF: {less}"), false),
             Leg::Away if self.may_pull(jet.cas) => (format!("PULL UP AND ROUND: {lean}"), false),
+            Leg::Break if !helped && (-800.0..-60.0).contains(&high) => (format!("LEVEL OFF AT {level:.0} FEET"), false),
+            Leg::Downwind if !helped && high.abs() > 250.0 => (format!("{} TO {level:.0} FEET", if high > 0.0 { "DOWN" } else { "UP" }), true),
             Leg::Downwind if !helped && jet.surfaces.gear == 0.0 && device != Device::Touch => (format!("WHEELS DOWN: {wheels}"), false),
             Leg::Downwind if self.is_at_the_perch() => (format!("TURN IN: {turn}"), false),
             Leg::Base if sinking > SINKS => (format!("SINKING TOO FAST. WINGS LEVEL, {power}"), true),

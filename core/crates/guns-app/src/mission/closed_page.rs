@@ -16,7 +16,7 @@ const SHOWN: f64 = 9.0;
 pub(super) fn flying(o: &mut Overlay, v: &View, c: &Closed) {
     let from = o.mark();
     let u = v.glass.as_ref().map_or(1.0, |g| g.unit() / 1.9);
-    let (x, y) = (o.width * 0.5, if v.glass.is_some() { HEIGHT * 0.27 } else { 120.0 });
+    let (x, y) = (o.width * 0.5, if v.glass.is_some() { HEIGHT * 0.36 } else { 120.0 });
     let aside = if v.glass.is_some() { 130.0 * u } else { 340.0 };
     let knots = v.jet.cas / KT;
     let (what, now, book, well) = match c.leg {
@@ -24,7 +24,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, c: &Closed) {
         Leg::Break if v.jet.cas < SLOWEST => ("KNOTS", format!("{knots:.0}"), format!("{:.0} OR MORE", SLOWEST / KT), false),
         Leg::Break => {
             let out = (c.coming / NM).min(3.0);
-            ("MILES OUT, IF HELD", format!("{out:.1}"), format!("{} TO {}", GAP[0], GAP[1]), inside(out, GAP, 0.05))
+            ("MILES, IF HELD", format!("{out:.1}"), format!("{} TO {}", GAP[0], GAP[1]), inside(out, GAP, 0.05))
         }
         Leg::Downwind => {
             let out = c.at[1] / NM;
@@ -63,12 +63,13 @@ pub(super) fn flying(o: &mut Overlay, v: &View, c: &Closed) {
         line(o, &format!("{how}  TO SAY  GEAR DOWN"), [x, at], 24.0 * u, AMBER);
     }
     let [left, top, right, _] = v.glass.as_ref().map_or([SAFE, 60.0, o.width - SAFE, HEIGHT], |g| g.clear(o.width));
-    let size = if v.glass.is_some() { [150.0 * u, 190.0 * u] } else { [190.0, 250.0] };
-    let at = [right - size[0], if v.glass.is_some() { top + 150.0 * u } else { 190.0 }];
+    let size = if v.glass.is_some() { [150.0 * u, 210.0 * u] } else { [230.0, 320.0] };
+    let at = [right - size[0] - 14.0, if v.glass.is_some() { top + 150.0 * u } else { 190.0 }];
     if o.width > HEIGHT {
+        o.panel([at[0] - 14.0, at[1] - 14.0], [size[0] + 28.0, size[1] + 28.0 + 34.0 * u], 12.0, BACKING);
         from_above(o, c.laps.last().into_iter().chain([&c.now]), at, size, 1.0);
         let words = if c.is_last() { "FULL STOP".into() } else { format!("LAP {} OF {LAPS}", c.laps.len() + 1) };
-        o.text(&words, [at[0] + size[0] * 0.5, at[1] + size[1] + 30.0 * u], Align::Middle, 17.0 * u, WHITE);
+        o.text(&words, [at[0] + size[0] * 0.5, at[1] + size[1] + 32.0 * u], Align::Middle, 17.0 * u, WHITE);
     }
     if let Some(lap) = c.laps.last().filter(|_| c.now.took < SHOWN && matches!(c.leg, Leg::Roll | Leg::Rotate | Leg::RollOut | Leg::LineUp | Leg::Away)) {
         let solid = (c.now.took / 0.3).min((SHOWN - c.now.took) / 0.5).clamp(0.0, 1.0) as f32;
@@ -127,8 +128,8 @@ fn last(o: &mut Overlay, lap: &Lap, [left, top]: [f32; 2], u: f32, solid: f32) {
 /// The runway and the way round it from above, with the runway up the picture, the older laps thin.
 fn from_above<'a>(o: &mut Overlay, laps: impl Iterator<Item = &'a Lap>, [left, top]: [f32; 2], [wide, high]: [f32; 2], solid: f32) {
     let laps: Vec<&Lap> = laps.collect();
-    // Four miles by three, and more when somebody goes further.
-    let mut reach = [-4_200.0f32, 5_000.0, 0.0, 2_800.0];
+    // Under four miles by a mile and a half, and more when somebody goes further.
+    let mut reach = [-3_300.0f32, 3_600.0, 0.0, 2_700.0];
     for p in laps.iter().flat_map(|l| &l.way) {
         reach = [reach[0].min(p[0]), reach[1].max(p[0]), reach[2].min(p[1]), reach[3].max(p[1])];
     }

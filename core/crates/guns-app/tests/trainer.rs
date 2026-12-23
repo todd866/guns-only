@@ -256,7 +256,7 @@ fn everything_on_its_page_is_flown_in_it() {
         let jet = &app.frame().player;
         assert!(jet.kind == JetKind::Swift && jet.alive, "{go:?}");
         assert_eq!(jet.on_ground, go == Go::SchoolOff);
-        assert_eq!(app.run().is_some(), matches!(go, Go::Loop | Go::SchoolFollow));
+        assert_eq!(app.run().is_some(), matches!(go, Go::Loop | Go::SchoolFollow | Go::Closed));
         // R begins it again.
         frames(&mut app, 1, key::R);
         frames(&mut app, 30, 0);
