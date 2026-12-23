@@ -20,7 +20,8 @@ into pieces until a job really needs it.
 5. **Photographs.** One flies the jet, one stands on the hill with the long lens. (next)
 6. **The trainer.** Student and instructor, and the controls really change hands. (when there is one)
 
-Fighting each other is not designed here: that waits for the owner.
+Flying against each other is not built. The training fight with Halo is for one, but its rules take any two:
+see `core/crates/guns-app/src/duel/OPPONENTS.md`.
 
 ## The rejoin for two
 

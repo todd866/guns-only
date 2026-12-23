@@ -11,7 +11,7 @@ use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
 use crate::mission::list;
 use crate::mission::run::{Run, Stage, TITLE};
-use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page, closed_page, rejoin_page, ride_page, trail_page};
+use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page, closed_page, duel_page, rejoin_page, ride_page, trail_page};
 use guns_core::units::NM;
 use guns_core::{Device, JetFrame, V3};
 use guns_render::Camera;
@@ -159,6 +159,9 @@ pub fn flying(o: &mut Overlay, v: &View) {
         closed_page::flying(o, v, c);
         title(o, v);
         return speech(o, v);
+    }
+    if let Some(d) = v.run.duel() {
+        return duel_page::flying(o, v, d);
     }
     if let Some(l) = v.run.lead() {
         lead_page::flying(o, v, l);
@@ -414,6 +417,11 @@ pub fn viewing(o: &mut Overlay, v: &View, display: (u32, u32)) {
         Stage::Done if v.run.closed().is_some() => {
             if let Some(c) = v.run.closed() {
                 closed_page::sheet(o, v, c);
+            }
+        }
+        Stage::Done if v.run.duel().is_some() => {
+            if let Some(d) = v.run.duel() {
+                duel_page::results(o, v, d);
             }
         }
         Stage::Done if v.run.lead().is_some() => {

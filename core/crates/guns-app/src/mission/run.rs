@@ -5,6 +5,7 @@ use crate::flight::{Flight, Intent};
 use crate::land::Land;
 use crate::mission::camera_work::Snap;
 use crate::mission::list::{Mission, Task};
+use crate::mission::duel::Duel;
 use crate::mission::flypast::Flypast;
 use crate::mission::lead::Lead;
 use crate::mission::low::Low;
@@ -128,6 +129,7 @@ enum Rules {
     Trail(Box<Trail>),
     Rejoin(Box<Rejoin>),
     Closed(Box<Closed>),
+    Duel(Box<Duel>),
 }
 
 pub struct Run {
@@ -159,6 +161,7 @@ impl Run {
             Task::Ride(figure) => Rules::Ride(Box::new(Ride::new(figure, mission.start))),
             Task::Rejoin => Rules::Rejoin(Box::default()),
             Task::Closed => Rules::Closed(Box::new(Closed::new(mission))),
+            Task::Duel(setup) => Rules::Duel(Box::new(Duel::new(setup, mission, career))),
         };
         let base = Base {
             mission,
@@ -212,6 +215,9 @@ impl Run {
     pub fn closed(&self) -> Option<&Closed> {
         if let Rules::Closed(c) = &self.rules { Some(c) } else { None }
     }
+    pub fn duel(&self) -> Option<&Duel> {
+        if let Rules::Duel(d) = &self.rules { Some(d) } else { None }
+    }
     /// The player gives up this landing.
     pub fn go_around(&mut self) {
         if let Rules::Closed(c) = &mut self.rules {
@@ -251,6 +257,7 @@ impl Run {
             Rules::Trail(t) => t.begin(&mut self.base, flight),
             Rules::Rejoin(r) => r.begin(&mut self.base, flight),
             Rules::Closed(c) => c.begin(&mut self.base, flight),
+            Rules::Duel(d) => d.begin(flight),
         }
     }
 
@@ -263,7 +270,7 @@ impl Run {
             Rules::Flypast(f) => f.stand(land),
             Rules::Lead(l) => l.stand(land),
             Rules::Ride(_) | Rules::Trail(_) => {}
-            Rules::Rejoin(_) | Rules::Closed(_) => {}
+            Rules::Rejoin(_) | Rules::Closed(_) | Rules::Duel(_) => {}
         }
     }
 
@@ -350,6 +357,7 @@ impl Run {
             Rules::Trail(t) => t.step(&mut self.base, flight, frame),
             Rules::Rejoin(r) => r.step(&mut self.base, flight, frame),
             Rules::Closed(c) => c.step(&mut self.base, flight, frame),
+            Rules::Duel(d) => d.step(&mut self.base, flight, frame, land),
         }
     }
 
@@ -370,6 +378,7 @@ impl Run {
             Rules::Trail(t) => t.pass_time(&mut self.base, career),
             Rules::Rejoin(r) => r.pass_time(&mut self.base, career),
             Rules::Closed(c) => c.pass_time(&mut self.base, career),
+            Rules::Duel(d) => d.pass_time(&mut self.base, dt, frame, career),
         }
     }
 
@@ -384,12 +393,13 @@ impl Run {
             Rules::Trail(t) => t.hands(intent, flight),
             Rules::Rejoin(r) => r.hands(intent, helped, flight, dt),
             Rules::Closed(c) => c.hands(intent, helped, flight, dt),
+            Rules::Duel(d) => d.hands(intent, helped, flight, dt),
         }
     }
 
     /// The flight goes on behind the results.
     pub fn is_live(&self) -> bool {
-        matches!(self.rules, Rules::Push(_) | Rules::Flypast(_) | Rules::Lead(_) | Rules::Ride(_) | Rules::Trail(_) | Rules::Rejoin(_) | Rules::Closed(_))
+        matches!(self.rules, Rules::Push(_) | Rules::Flypast(_) | Rules::Lead(_) | Rules::Ride(_) | Rules::Trail(_) | Rules::Rejoin(_) | Rules::Closed(_) | Rules::Duel(_))
     }
     /// The player has nothing to do for a moment but look.
     pub fn is_watching(&self) -> bool {
@@ -414,6 +424,7 @@ impl Run {
             Rules::Low(l) => l.camera(jet, usual),
             Rules::Flypast(f) => f.chase(jet, usual),
             Rules::Lead(l) => l.chase(jet, usual),
+            Rules::Duel(d) => d.chase(usual),
             _ => usual,
         }
     }

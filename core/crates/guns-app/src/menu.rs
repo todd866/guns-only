@@ -215,6 +215,8 @@ pub enum Go {
     Tow,
     /// Laps of the runway.
     Closed,
+    /// Against Halo, with a camera.
+    Duel,
     /// One radio between two of them.
     NoRadio,
     /// The other country's page, the helicopter's and the trainer's.
@@ -262,8 +264,9 @@ impl Go {
     pub const HELICOPTER_FOR_TWO: [Go; 11] = [Go::Crew, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Auto, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     pub const SCHOOL: [Go; 9] =
         [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::Closed, Go::SchoolFollow, Go::Loop, Go::NoRadio, Go::ToValley];
-    pub const ALASKA: [Go; 19] = [
+    pub const ALASKA: [Go; 20] = [
         Go::Push,
+        Go::Duel,
         Go::Low,
         Go::Flypast,
         Go::Lead,
@@ -284,7 +287,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 43] = [
+    const WORDS: [(&str, Go); 44] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -313,6 +316,7 @@ impl Go {
         ("canyon-heli-auto", Go::Auto),
         ("alaska-heli-snow", Go::Snow),
         ("alaska-push", Go::Push),
+        ("alaska-halo", Go::Duel),
         ("alaska-low", Go::Low),
         ("alaska-flypast", Go::Flypast),
         ("alaska-lead", Go::Lead),
@@ -382,6 +386,7 @@ impl Go {
         match self {
             Go::Photographs => Some("topside"),
             Go::Push => Some("push"),
+            Go::Duel => Some("halo"),
             Go::Low => Some("low"),
             Go::Flypast => Some("flypast"),
             Go::Lead => Some("hold"),
@@ -423,6 +428,7 @@ impl Go {
             Go::Photographs => "PHOTOGRAPHS FOR DOT",
             Go::Light => "LIGHT",
             Go::Push => "THE PUSH",
+            Go::Duel => "DOGFIGHT WITH HALO",
             Go::Low => "THE LOW ROUTE",
             Go::Flypast => "SIX SECONDS AT THE FAIR",
             Go::Lead => "LEAD SOMEBODY",
