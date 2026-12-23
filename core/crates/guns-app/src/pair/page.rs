@@ -95,7 +95,7 @@ fn now(p: &Pair, ship: usize) -> (String, Ink) {
         let facts = p.ships[WING].shown.wing;
         return match r.advice(&facts) {
             Some((words, urgent)) => say(&ours(words), if urgent { AMBER } else { GREEN }),
-            None => say("LEAD TURNS IN A MOMENT", WHITE),
+            None => say(if p.is_turning() { "LEAD IS TURNING" } else { "LEAD TURNS IN A MOMENT" }, WHITE),
         };
     }
     let him = p.ships[LEAD].player();
