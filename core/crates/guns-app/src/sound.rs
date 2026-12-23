@@ -2,6 +2,7 @@
 //!
 //! Whatever the game wants heard once goes through [`Sound::play`]: see [`Cue`] for what there is.
 
+use crate::bush::Bush;
 use crate::helo::HeloFlight;
 use crate::settings::Settings;
 use guns_audio::{Cue, Heard, Wearing};
@@ -138,6 +139,48 @@ impl Sound {
             ..Default::default()
         };
         self.heard.wear(Wearing::Headset);
+    }
+
+    /// After every tick of the small aeroplane's flight.
+    pub fn tick_bush(&mut self, frame: &Frame, bush: &Bush) {
+        for event in &frame.events {
+            match event.kind {
+                EventKind::Touchdown if (frame.time - self.down_at).abs() > 0.6 => {
+                    self.heard.firmness = bush.cub.touched.map_or(0.2, |t| (t.sink / 2.0) as f32);
+                    self.play(Cue::Touchdown);
+                }
+                EventKind::CrashedGround | EventKind::CrashedWater => self.play(Cue::Crash),
+                _ => {}
+            }
+        }
+        if bush.cub.on_ground() {
+            self.down_at = frame.time;
+        }
+    }
+
+    /// The same for its engine, its propeller and the gravel.
+    pub fn listen_bush(&mut self, seconds: f64, frame: &Frame, bush: &Bush, ear: Option<V3>, playing: bool, settings: &Settings) {
+        let (player, cub) = (&frame.player, &bush.cub);
+        self.heard = Heard {
+            clock: (seconds % 4_096.0) as f32,
+            playing: if playing { 1.0 } else { 0.0 },
+            volume: settings.gain(),
+            outside: if ear.is_some() { 1.0 } else { 0.0 },
+            ahead: ear.map_or(0.0, |ear| (ear - player.pos).unit_or(V3::UP).dot(player.att.forward()) as f32),
+            q: (0.5 * cub.air().density * cub.velocity_in_air.length_sq()) as f32,
+            rolling: if player.on_ground { player.vel.length() as f32 } else { 0.0 },
+            alive: if cub.broken.is_none() { 1.0 } else { 0.0 },
+            craft: 2.0,
+            rotor: (cub.spin / guns_flight::cub::data::prop::FULL) as f32,
+            torque: cub.throttle as f32,
+            stall: (0.5 * (cub.stalled[0] + cub.stalled[1])) as f32,
+            winch: cub.surfaces.door as f32,
+            near: self.heard.near,
+            counts: self.heard.counts,
+            firmness: self.heard.firmness,
+            ..Default::default()
+        };
+        self.heard.wear(if ear.is_some() { Wearing::Nothing } else { Wearing::Headset });
     }
 
     /// What a helicopter put up. From a jet they are gone before anyone could hear them.

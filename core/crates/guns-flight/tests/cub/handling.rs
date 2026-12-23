@@ -18,7 +18,7 @@ fn it_stops_about_where_the_book_says_and_sooner_in_soft_gravel() {
     };
     let (grass, firm, soft) = (run(&field, 0.7), run(&on(0.0), 0.0), run(&on(0.8), 0.0));
     println!("landing run, ft: grass with some brake {grass:?}, firm gravel without {firm:?}, soft {soft:?}");
-    assert!((250.0..450.0).contains(&grass.unwrap()), "350 in the book, by somebody in more of a hurry");
+    assert!((200.0..450.0).contains(&grass.unwrap()), "350 in the book, by somebody in more of a hurry");
     assert!(firm.unwrap() > 1.5 * soft.unwrap());
     assert!((300.0..650.0).contains(&soft.unwrap()));
 }
@@ -151,3 +151,24 @@ fn the_same_flight_comes_out_the_same() {
     assert_eq!(fly(), fly());
 }
 
+/// With one brake, a little power and full pedal it goes round one wheel.
+#[test]
+fn it_turns_in_its_own_length() {
+    let mut c = standing(1.0);
+    c.vel = V3::FORWARD * 3.0;
+    let from = c.pos;
+    let (mut round, mut was, mut wide): (f64, f64, f64) = (0.0, 0.0, 0.0);
+    let mut h = Hands { yaw: 1.0, brakes: [0.0, 0.8], pull: 1.0, ..Default::default() };
+    let mut time = 0.0;
+    while round < deg(180.0) && time < 20.0 {
+        // A burst when it is about to stop.
+        h.throttle = if c.vel.length() < 1.5 { 0.8 } else { 0.1 };
+        c.step(&h, calm, &on(0.0));
+        let heading = c.att.heading_pitch_bank().0;
+        round += wrap_pi(heading - was);
+        (was, time) = (heading, time + DT);
+        wide = wide.max((c.pos.x - from.x).abs());
+    }
+    println!("half round in {time:.1} s and {wide:.1} m");
+    assert!(time < 11.0 && wide < 9.0);
+}

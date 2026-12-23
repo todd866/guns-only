@@ -313,3 +313,30 @@ fn a_breath_opens_the_radio_for_itself() {
     let (quiet, breathing, after) = (level(&without, 1.0, 1.9), level(&with, 1.0, 1.9), level(&with, 2.6, 4.0));
     assert!(breathing > quiet + 6.0 && breathing > after + 6.0, "{quiet:.0} {breathing:.0} {after:.0}");
 }
+
+/// The small aeroplane: as loud as the helicopter to within a little, a knock for each cylinder, brighter with the door
+/// open, and the gravel is heard over the engine at idle.
+#[test]
+fn the_propeller_sounds_like_one() {
+    let seat = |h: Heard| Heard { craft: 2.0, q: 450.0, ..Heard { wearing: at(Place::Flight, Wearing::Headset).wearing, ..h } };
+    let quiet = at(Place::Flight, Wearing::Headset);
+    let cruising = seat(Heard { rotor: 0.75, torque: 0.5, ..quiet });
+    let helicopter = steady(Heard { craft: 1.0, rotor: 1.0, lift: 1.0, torque: 0.7, q: 900.0, ..quiet });
+    let level = steady(cruising);
+    let full = steady(Heard { rotor: 0.93, torque: 1.0, ..cruising });
+    let beside = steady(Heard { outside: 1.0, ..Heard { craft: 2.0, rotor: 0.9, torque: 1.0, q: 300.0, ..at(Place::Flight, Wearing::Nothing) } });
+    let idle = Heard { rotor: 0.27, torque: 0.0, q: 20.0, ..cruising };
+    let rolling = steady(Heard { rolling: 14.0, ..idle });
+    println!("LUFS: helicopter {helicopter:.1}, cruising {level:.1}, full {full:.1}, beside it {beside:.1}, idle {:.1}, rolling {rolling:.1}", steady(idle));
+    assert!((level - helicopter).abs() < 5.0);
+    assert!(full > level + 1.0 && beside < -12.0 && rolling > steady(idle) + 2.0);
+    let sound = after(&render(48_000.0, 11.0, 800, |_| idle), 48_000.0, 1.0);
+    let knocks = 90.0 * 0.27;
+    let (own, other) = (beat(&sound, knocks), beat(&sound, knocks * 1.013));
+    println!("idle: {own:.2} on the knock, {other:.2} off it");
+    assert!(own > 1.2 && other < 1.1);
+    let open = |winch: f32| bands(&after(&render(48_000.0, 4.0, 800, |_| Heard { winch, ..cruising }), 48_000.0, 1.0), 48_000.0);
+    let [shut, wide] = [open(0.0), open(1.0)];
+    println!("door shut {shut:.0?}\ndoor open {wide:.0?}");
+    assert!(wide[5] > shut[5] + 3.0);
+}

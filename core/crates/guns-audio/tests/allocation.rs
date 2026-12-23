@@ -37,7 +37,7 @@ fn sound_is_made_without_asking_for_memory() {
     for i in 0..900 {
         heard.clock = i as f32 * 0.01;
         heard.outside = (i / 50 % 2) as f32;
-        (heard.craft, heard.rotor, heard.lift, heard.slap) = ((i / 70 % 2) as f32, 1.0, 1.0, 1.0);
+        (heard.craft, heard.rotor, heard.lift, heard.slap) = ((i / 70 % 3) as f32, 1.0, 1.0, 1.0);
         (heard.many, heard.ship, heard.winch, heard.near) = ((i / 110 % 2) as f32, 1.0, 1.0, 1.0);
         (heard.song, heard.crowd, heard.stand, heard.over) = (i as f32 * 0.12, (i / 90 % 2) as f32, 0.5, (i / 60 % 2) as f32);
         heard.set_place(Place::ALL[i / 40 % Place::ALL.len()]);

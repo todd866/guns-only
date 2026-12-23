@@ -10,6 +10,7 @@ use crate::heard::{Cue, Heard};
 use crate::helo::{Helo, Many};
 use crate::limit::Limiter;
 use crate::outside::Outside;
+use crate::prop::Prop;
 use crate::place::{Floor, Place, Places, Scene};
 use crate::radio::Radio;
 use crate::room::Room;
@@ -147,6 +148,7 @@ pub struct Synth {
     away: Away,
     radio: Radio,
     helo: Helo,
+    prop: Prop,
     many: Many,
     anthem: Anthem,
     stand: Follow,
@@ -178,7 +180,7 @@ pub struct Synth {
     whole: Follow,
     place: Follow,
     volume: Follow,
-    gains: [Gain; 7],
+    gains: [Gain; 8],
     floor: [Filter; 2],
     limiter: Limiter,
     counts: Option<[f32; Cue::ALL.len()]>,
@@ -208,6 +210,7 @@ impl Synth {
             away: Away::new(rate),
             radio: Radio::new(rate),
             helo: Helo::new(rate),
+            prop: Prop::new(rate),
             many: Many::new(rate),
             anthem: Anthem::new(rate),
             stand: Follow(0.0),
@@ -359,7 +362,9 @@ impl Synth {
 
         // The flight. Only the side of the glass that is heard is worked out.
         let craft = self.smooth.craft.to(h.craft, 0.05, rate);
-        let [jet_gain, helo_gain] = [self.gains[5].to(1.0 - craft), self.gains[6].to(craft)];
+        // From one to another there is a moment of neither.
+        let [jet_gain, helo_gain] = [self.gains[5].to((1.0 - craft).max(0.0)), self.gains[6].to(1.0 - (craft - 1.0).abs())];
+        let prop_gain = self.gains[7].to((craft - 1.0).max(0.0));
         let up = self.smooth.up.to(h.up, 0.05, rate);
         let far = h.far.max(ALONGSIDE);
         let bend = self.away.hear(far, rate);
@@ -383,6 +388,12 @@ impl Synth {
             scale(&mut without, helo_gain);
             mix(&mut cabin, &within, here);
             mix_all(&mut beside, &without);
+        }
+        if !prop_gain.is_silent() {
+            let mut one = self.prop.play(&now, outside, bend, h.rolling, &hiss, rate);
+            scale(&mut one, prop_gain);
+            mix(&mut cabin, &one, here);
+            mix_all(&mut beside, &one);
         }
         if !there.is_silent() {
             if far > ALONGSIDE + 0.5 || h.up > 0.0 {

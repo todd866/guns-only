@@ -31,7 +31,7 @@ CELL = 64
 DIALS = {name: (i * 170 + 2, 2, 166, 166) for i, name in enumerate(["speed", "height", "rpm", "climb", "oil", "slip"])}
 TOP, UNDER, SIDE = (0, 176, 640, 250), (0, 430, 640, 180), (0, 614, 1024, 214)
 # The pilot's eye, in the front seat.
-EYE = (0.0, 0.40, -0.06)
+EYE = (0.0, 0.445, 0.07)
 SILL = 0.02
 FIRE = 1.10
 # Places are stored in two bytes, as shares of this.
@@ -441,7 +441,7 @@ def needle(name, x, y, r, back=.25, wide=.045, paint="needle", up=.008):
     return p
 
 
-PANEL = .70
+PANEL = .74
 
 
 def cockpit():
@@ -456,7 +456,7 @@ def cockpit():
         s.tube((side * .37, SILL - .02, 1.0), (side * .37, -.55, .40), .013, "tube")
         s.tube((side * .37, -.55, .40), (side * .37, SILL - .02, -.50), .013, "tube")
     # The panel, with a lip of padding, and the firewall under it.
-    outline = [(-.375, -.12), (-.375, .20), (-.27, .295), (0, .325), (.27, .295), (.375, .20), (.375, -.12)]
+    outline = [(-.375, -.12), (-.375, .17), (-.27, .262), (0, .29), (.27, .262), (.375, .17), (.375, -.12)]
     s.quad([(x, y, PANEL) for x, y in outline], "panel", (0, 0, -1))
     for (x0, y0), (x1, y1) in zip(outline[1:], outline[2:-1]):
         s.quad([(x0, y0 + .012, PANEL - .03), (x1, y1 + .012, PANEL - .03), (x1, y1 + .02, 1.07), (x0, y0 + .02, 1.07)], "black", (0, 1, 0))
@@ -465,7 +465,7 @@ def cockpit():
     s.quad([(-.375, -.55, 1.04), (.375, -.55, 1.04), (.375, -.10, 1.04), (-.375, -.10, 1.04)], "lining", (0, 0, -1))
     parts = [s]
     big, small = .062, .044
-    for name, x, y, r in (("height", -.15, .195, big), ("speed", .0, .215, big), ("rpm", .15, .195, big), ("climb", -.255, .075, small), ("oil", .255, .075, small), ("slip", 0, .075, small)):
+    for name, x, y, r in (("height", -.15, .165, big), ("speed", .0, .182, big), ("rpm", .15, .165, big), ("climb", -.255, .055, small), ("oil", .255, .055, small), ("slip", 0, .050, small)):
         dial(s, name, x, y, r)
         if name == "slip":
             ball = Part("live_ball", (x, y - .012, PANEL - .012))
@@ -473,7 +473,7 @@ def cockpit():
             parts.append(ball)
         else:
             parts.append(needle(name, x, y, r))
-    parts.append(needle("thousands", -.15, .195, big * .62, wide=.09, up=.005))
+    parts.append(needle("thousands", -.15, .165, big * .62, wide=.09, up=.005))
     # Knobs and a compass on top.
     for x, paint in ((-.12, "knob"), (-.05, "black"), (.10, "metal"), (.17, "black")):
         s.tube((x, -.02, PANEL), (x, -.02, PANEL - .05), .012, paint, 8)

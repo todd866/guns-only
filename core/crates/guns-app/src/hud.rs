@@ -52,6 +52,8 @@ pub struct Shown<'a> {
     pub helo: Option<&'a HeloPlay>,
     /// The C-17 on the ground, when it is that.
     pub back: Option<(&'a crate::back::Back, crate::back::page::View<'a>)>,
+    /// The small aeroplane on the river.
+    pub bush: Option<(&'a crate::bush::Bush, crate::bush::page::View<'a>)>,
     /// What each of several people has to try.
     pub sofa: &'a crate::teach::sofa::Sofa,
     /// Whoever last did something in the menu: a place on the couch.
@@ -151,6 +153,10 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         if s.menu.page == Page::Flying {
             crate::back::page::draw(&mut o, back, view);
         }
+    } else if let Some((bush, view)) = &s.bush {
+        if s.menu.page == Page::Flying {
+            crate::bush::page::draw(&mut o, bush, view);
+        }
     } else if let Some(helo) = s.helo.filter(|_| seen) {
         let inside = s.view == View::Cockpit;
         let (flight, small) = (&helo.flight, s.glass.is_some());
@@ -200,7 +206,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
     } else if let Some((words, ink)) =
-        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
+        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.bush.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
     {
         note(&mut o, s, &words, 250.0, ink);
     }
@@ -276,7 +282,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         } else {
             caption::draw(&mut o, &learn.caption, &hold, words_go_up(s.view, &s.frame.player));
         }
-        let drawn = learn.hands && s.settings.help && s.back.is_none() && s.helo.is_none_or(|h| h.crew.is_none());
+        let drawn = learn.hands && s.settings.help && s.back.is_none() && s.bush.is_none() && s.helo.is_none_or(|h| h.crew.is_none());
         if drawn {
             let easy = s.settings.easy || s.device == Device::Remote;
             grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), easy);
@@ -1319,6 +1325,7 @@ mod tests {
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
                                 back: None,
+                                bush: None,
                                 sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,
@@ -1410,6 +1417,7 @@ mod tests {
                             settings.comfort.tilted = view == View::Cockpit;
                             let shown = Shown {
                                 back: None,
+                                bush: None,
                                 sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,

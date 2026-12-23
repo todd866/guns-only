@@ -1,10 +1,12 @@
 //! `guns cub NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]` draws the small aeroplane by itself against the sky.
 
 use crate::offscreen::Stage;
-use guns_app::{Craft, CraftAssets};
+use guns_app::bush::Stage as Bar;
+use guns_app::bush::guest::Guest;
+use guns_app::{App, Craft, CraftAssets, Go};
 use guns_core::frame::{Dials, Rotors, Surfaces};
 use guns_core::units::deg;
-use guns_core::{Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, v3};
+use guns_core::{Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, v3};
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 
 const STUDIO: [&str; 10] = ["three-quarter", "side", "behind", "above", "below", "nose", "door", "seat", "seat-left", "seat-right"];
@@ -26,7 +28,80 @@ fn cub(att: Quat) -> JetFrame {
     }
 }
 
+/// `guns cub bar DIRECTORY [WIDTHxHEIGHT] [detail] [which] [pad, keyboard, remote or phone]`: a gravel bar from the first look to
+/// the sheet, through the game, with a picture whenever something is worth one. GUNS_VIEW is cockpit or chase.
+fn bar(args: &[String]) {
+    let [dir, rest @ ..] = args else { panic!("a folder") };
+    let word = |i: usize, usual: &str| rest.get(i).map_or(usual.to_string(), Clone::clone);
+    let size = crate::size(rest.first());
+    let quality = Quality { scale: 1.0, ..if word(1, "1") == "0" { Quality::TV } else { Quality::MAC } };
+    let (which, by) = (word(2, "0").parse().expect("a bar"), word(3, "pad"));
+    let device = match by.as_str() {
+        "keyboard" => Device::Keyboard,
+        "remote" => Device::Remote,
+        "phone" => Device::Touch,
+        _ => Device::Pad,
+    };
+    let mut stage = Stage::open(size, quality);
+    let folder = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets"));
+    let files = guns_app::Assets::read_for(folder, b"over alaska-knik").expect("the game's files");
+    let ground = stage.load_all(&files).expect("files that load");
+    let view = std::env::var("GUNS_VIEW").unwrap_or("cockpit".into());
+    let mut app = App::new(Box::new(ground), format!("begun yes\nover alaska-knik\nview {view}").as_bytes(), false);
+    app.bring_to_life(stage.land());
+    app.set_shape(size);
+    if by == "phone" {
+        app.set_glass(Some(guns_app::Glass { tall: size.1 as f32, edges: if size.0 > size.1 { [47.0, 0.0, 47.0, 21.0] } else { [0.0, 47.0, 0.0, 34.0] } }));
+    }
+    let none = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
+    let craft = CraftAssets::read(Craft::Cub, folder).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+    app.advance(0.0, &none);
+    app.fly_to(Go::Gravel, &none);
+    app.wants();
+    stage.bring(&mut app, &craft);
+    app.begin_bar(which);
+    stage.clouds(&app.scene().weather);
+    let mut guest = Guest::new(device);
+    // Where in each stage, metres past the edge, and a word for the picture.
+    let mut wanted = vec![
+        (Bar::High, -40.0, "1-high"), (Bar::High, 90.0, "1-high-beside"), (Bar::Middle, 60.0, "2-middle"), (Bar::Low, 40.0, "3-low"), (Bar::Wheel, 60.0, "4-wheel"),
+        (Bar::Final, -220.0, "5-final"), (Bar::Final, -40.0, "5-short"), (Bar::Down, 30.0, "6-down"), (Bar::Away, 90.0, "7-away"), (Bar::Away, 160.0, "7-away-up"),
+    ];
+    let mut cards = vec![(Bar::Decide, "4-card"), (Bar::Over, "8-sheet")];
+    for i in 1..60 * 300 {
+        let Some(b) = app.bushed() else { panic!("not at the river") };
+        let up = app.bar_height();
+        let input = guest.input(b, up);
+        app.advance(f64::from(i) / 60.0, &input);
+        stage.cut(&mut app);
+        let b = app.bushed().expect("still there");
+        let (at, past, age) = (b.stage, b.place()[0], b.age);
+        let mut name = None;
+        let near = wanted.iter().any(|w| w.0 == at && (w.1 - 9.0..w.1).contains(&past)) || cards.iter().any(|c| c.0 == at) && age < 1.0;
+        if let Some(k) = wanted.iter().position(|w| w.0 == at && past >= w.1) {
+            name = Some(wanted.remove(k).2);
+        } else if let Some(k) = cards.iter().position(|c| c.0 == at && age > 0.6 || b.stage == Bar::Over && c.0 == Bar::Over) {
+            name = Some(cards.remove(k).1);
+        }
+        if near || name.is_some() {
+            stage.show_life(&mut app);
+            stage.draw(&app.scene());
+        }
+        if let Some(name) = name {
+            let path = format!("{dir}/{name}.png");
+            stage.picture_under(&app.scene(), &app.overlay(size)).save(&path);
+            println!("{path}");
+        }
+        if cards.is_empty() {
+            break;
+        }
+    }
+}
+
 pub fn run(args: &[String]) {
+    if args.first().is_some_and(|a| a == "bar") {
+        return bar(&args[1..]);
+    }
     let [name, dir, rest @ ..] = args else {
         eprintln!("usage: guns cub NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\npictures: {} or all", STUDIO.join(", "));
         std::process::exit(2);

@@ -117,6 +117,7 @@ const HELICOPTER: u32 = 1 << 8;
 /// There is somebody who sings: fetch her.
 const ANTHEM: u32 = 1 << 9;
 const TRAINER: u32 = 1 << 10;
+const AEROPLANE: u32 = 1 << 11;
 
 #[wasm_bindgen]
 impl Game {
@@ -274,6 +275,7 @@ impl Game {
             (self.app.heard().place() != Place::Flight, GROUND),
             (wanted == Some(Craft::Heron), HELICOPTER),
             (wanted == Some(Craft::Swift), TRAINER),
+            (wanted == Some(Craft::Cub), AEROPLANE),
             (self.app.heard().crowd > 0.0, ANTHEM),
         ];
         Ok(said.iter().filter(|(is, _)| *is).fold((self.app.buttons() as u32) << BUTTONS, |all, (_, bit)| all | bit))
@@ -527,7 +529,7 @@ impl Game {
     }
 }
 
-/// The files that [`Game::craft`] takes for the helicopter, 0, or the trainer, 1, by their names in the assets folder,
+/// The files that [`Game::craft`] takes for the helicopter, 0, the trainer, 1, or the small aeroplane, 2, by their names in the assets folder,
 /// and which of them are the pictures of one skin: colour, detail, colour, detail.
 #[wasm_bindgen]
 pub fn craft_files(which: usize) -> Array {

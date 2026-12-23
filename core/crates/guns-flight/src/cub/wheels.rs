@@ -85,10 +85,11 @@ impl Wheel {
             let (sin, cos) = sin_cos(-STEERS * pedal * (1.0 - 0.6 * smoothstep(speed, 4.0, 18.0)));
             ahead = ahead * cos + normal.cross(ahead) * sin;
             let slip = foot.moves.dot(normal.cross(ahead));
-            if slip.abs() > 0.75 * foot.moves.dot(ahead).abs() + 0.8 {
+            // Full pedal lets it go too, at a walk: that is how one is turned in its own length.
+            if slip.abs() > 0.75 * foot.moves.dot(ahead).abs() + 0.8 || pedal.abs() > 0.95 && speed < 5.0 {
                 self.free = 0.6;
             }
-            hold = if self.free > 0.0 { 0.08 } else { 1.0 };
+            hold = if self.free > 0.0 { 0.01 } else { 1.0 };
         }
         let across = normal.cross(ahead);
         let v = v3(foot.moves.dot(across), 0.0, foot.moves.dot(ahead));
