@@ -47,7 +47,7 @@ use guns_core::frame::{HEAD, Leg};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Device, DeviceInput, EventKind, Frame, Held, JetKind, V3, button, key, math, v3};
 use guns_flight::{Handling, steady_wind};
-use guns_render::guns_life::{Ask, Country, Life, Picture, Sight, What};
+use guns_render::guns_life::{Ask, Country, Life, Picture, Sight, Sky, What};
 use guns_render::guns_world::{Map, maps};
 use guns_render::overlay::HEIGHT;
 use std::sync::Arc;
@@ -411,6 +411,9 @@ impl App {
     fn settle_in(&mut self) {
         let Some(life) = &mut self.life else { return };
         life.send_home(&std::mem::take(&mut self.lodgers));
+        if let Some(sky) = &mut life.sky {
+            sky.closed = self.run.as_ref().map_or_else(Vec::new, |r| r.mission.quiet());
+        }
         if let Some(run) = &self.run {
             self.lodgers = (run.mission.life)().iter().map(|ask| life.ask(ask)).collect();
         }
@@ -1453,6 +1456,8 @@ impl App {
             life.keep_birds_from([from.x, from.z], [to.x, to.z], 1_500.0);
         }
         life.add_homes(land.homes());
+        // Only one of the maps has anybody else in the air.
+        life.sky = self.land.map().northern.then(|| Sky::alaska(self.country.as_deref().expect("it has just come"), 5));
         life.ask(&airfield(self.land.map()));
         life.people_round(jet);
         self.life = Some(life);
@@ -1472,6 +1477,11 @@ impl App {
             renderer.life.show(&Picture::default());
         } else if let Some(life) = &mut self.life {
             let sight = Sight::new(camera.eye, camera.att, camera.fov_y, display.0 as f64 / display.1.max(1) as f64);
+            if let Some(sky) = &mut life.sky {
+                let c = &self.conditions;
+                (sky.winter, sky.dark) = (c.winter > 0.5, c.sun.y < -0.10);
+                sky.ceiling = c.weather.blanket.map_or(f64::MAX, |b| f64::from(b[0]));
+            }
             renderer.life.show(life.picture(&sight, self.shown.time));
         }
         self.dress(renderer);

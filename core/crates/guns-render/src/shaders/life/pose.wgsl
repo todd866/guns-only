@@ -70,6 +70,9 @@ fn posed(corner: vec3f, normal: vec3f, pivot: vec3f, joint: vec4u, one: One, bef
     n = normalize(vec3f(0.25 * cos(one.pose.x + corner.x * 2.1), one.pose.y * 0.8, 1.0));
   } else if (kind == 8u) {
     p = vec3f(pivot.xy + swung(corner.xy - pivot.xy, fract(frame.sun.w * 7.3) * 6.2832), corner.z);
+  } else if (kind == 9u) {
+    let q = pivot.xz + swung(corner.xz - pivot.xz, fract(frame.sun.w * 5.7) * 6.2832);
+    p = vec3f(q.x, corner.y, q.y);
   }
   return Placed(one.at.xyz - one.moved.xyz * before + turned(one.turn, p * one.at.w), turned(one.turn, n));
 }

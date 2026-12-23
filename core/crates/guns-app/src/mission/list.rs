@@ -217,6 +217,17 @@ impl Task {
 }
 
 impl Mission {
+    /// Where nobody else may fly by eye while it is on, and how far round, metres. An air show has the sky to itself, and a
+    /// low route is no place to meet anybody.
+    pub fn quiet(&self) -> Vec<(Place, f64)> {
+        match self.task {
+            Task::Low(route) => route.way.iter().map(|(_, at)| (*at, 7_000.0)).collect(),
+            Task::Lead(hold) => vec![(hold.over, 14_000.0)],
+            Task::Flypast(_) => vec![([1_794.0, 30_282.0], 15_000.0), ([20_300.0, 19_200.0], 14_000.0)],
+            _ => Vec::new(),
+        }
+    }
+
     /// Where the sun stands, what grows and what the weather does.
     pub fn conditions(&self) -> Conditions {
         match self.when {

@@ -1,6 +1,7 @@
 //! Draws what [`guns_life`] says is there: vehicles, birds, animals and people, their shadows, and
 //! dust, smoke and spray.
 
+mod aircraft;
 mod folds;
 mod models;
 mod shape;
@@ -245,9 +246,11 @@ impl Life {
                 };
                 batch.1 += 1;
             }
-            let on_ground = !b.shape.is_bird();
+            // A bird is never on the ground, and an aircraft says when it is not.
+            let on_ground = !b.shape.is_bird() && !(b.shape.is_aircraft() && b.pose[2] > 0.5);
+            let shade_sight = SHADE_SIGHT * f64::from(kind.reach * b.scale / 6.0).max(1.0);
             // A shadow can be in view when what throws it is not.
-            if on_ground && self.shade_rows.len() < SHADES && from_eye.length_sq() < SHADE_SIGHT * SHADE_SIGHT && sight.holds(b.at, 5.0 * (kind.reach * b.scale) as f64) {
+            if on_ground && self.shade_rows.len() < SHADES && from_eye.length_sq() < shade_sight * shade_sight && sight.holds(b.at, 5.0 * (kind.reach * b.scale) as f64) {
                 self.shade_rows.push(Shade { at: [x, y, z, b.scale], turn, blocks: kind.shade.map(|[w, h, l, up, ahead, thick]| [w, h, l, up, ahead, thick, 0.0, 0.0]) });
             }
             if b.shape.has_lamps() && b.pose[3] > 0.0 && self.glow_rows.len() < GLOWS {
@@ -331,6 +334,12 @@ impl Life {
 fn lamps(b: &Body, from_eye: V3, reach: f32) -> Option<Glow> {
     let ahead = b.turn.forward();
     let facing = -ahead.dot(from_eye) / from_eye.length().max(1.0);
+    if b.shape.is_aircraft() {
+        // Landing lights, in the wings and as bright as anything there is. From behind there is nothing to see.
+        let share = ((facing - 0.35) / 0.65).max(0.0) as f32;
+        let [x, y, z] = (from_eye + ahead * (0.15 * reach) as f64 + b.turn.up() * (0.09 * reach) as f64).to_f32();
+        return (share > 0.0).then_some(Glow { at: [x, y, z, 0.20 + 0.025 * reach], light: [1.0, 0.95, 0.86, b.pose[3] * (20.0 + 6.0 * reach) * share * share] });
+    }
     if facing.abs() < 0.25 {
         return None;
     }
