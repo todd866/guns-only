@@ -3,6 +3,7 @@
 use guns_core::units::{FT, KT};
 use guns_core::{JetFrame, V3, v3};
 use guns_life::{Country, Cover, Shape, Sky};
+use guns_world::towns::{Build, Towns};
 use guns_world::{Ground, Pack};
 use std::sync::OnceLock;
 
@@ -64,6 +65,30 @@ fn nobody_flies_into_the_ground_or_each_other() {
     }
     println!("{most} up at once, nearest {:.0} m: {}", nearest.0, nearest.1);
     assert!((20..40).contains(&most) && nearest.0 > 250.0, "{nearest:?}");
+}
+
+/// The map says who is tied down and where. Whoever moves on the ground or the water keeps clear of them, and of every roof.
+#[test]
+fn nobody_taxis_through_anybody() {
+    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/alaska.gwt")).unwrap();
+    let towns = Towns::read(&bytes).unwrap();
+    let mut sky = Sky::alaska(land(), 5);
+    let mut hits = std::collections::BTreeMap::new();
+    for half in 0..7_200 {
+        let time = f64::from(half) * 0.5;
+        sky.step(&far_away(), time, land());
+        for (shape, at, _) in sky.airborne(time).filter(|a| over(&a.1) < 40.0) {
+            for b in towns.near([at.x, at.z], 90.0).filter(|b| !matches!(b.build, Build::Fence | Build::Pier) && f64::from(b.height).max(4.0) + 2.0 > over(&at)) {
+                let gap = (f64::from(b.at[0]) - at.x).hypot(f64::from(b.at[1]) - at.z);
+                let room = shape.reach() + 0.5 * f64::from(if b.build.is_aircraft() { b.length.max(b.width) } else { b.length.min(b.width) });
+                if gap < room {
+                    let worst = hits.entry((format!("{shape:?} {:?}", b.build), b.at.map(|v| v as i32))).or_insert(f64::MAX);
+                    *worst = worst.min(gap - room);
+                }
+            }
+        }
+    }
+    assert!(hits.is_empty(), "{hits:#?}");
 }
 
 /// There is always a big one on the way down to Anchorage, and they keep their distance.

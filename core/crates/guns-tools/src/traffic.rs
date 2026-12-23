@@ -210,7 +210,7 @@ pub fn run(args: &[String]) {
     }
     let start = std::time::Instant::now();
     life.sky = Some(Sky::alaska(country.as_ref(), 5));
-    println!("made in {:.1} ms, {} standing about", start.elapsed().as_secs_f64() * 1e3, life.sky.as_ref().map_or(0, |s| s.standing().len()));
+    println!("made in {:.1} ms", start.elapsed().as_secs_f64() * 1e3);
     let sky = life.sky.as_mut().expect("just made");
     if name == "bars" {
         // Level gravel by the river, long enough for a Cub, with nothing growing on it.

@@ -4,7 +4,7 @@
 //!
 //! Where each of them is follows from the time alone. What the player does moves them a little: they see him, and give
 //! way as the rules of the air say, to the right when they meet nose to nose. None of them can be hit, none of them
-//! speaks, and nobody but the eye knows that they are there.
+//! speaks, and nobody but the eye knows that they are there. Those that are tied down are in the map: see towns.rs in guns-world.
 
 use crate::airway::{Airway, Fix, circles, fix};
 use crate::chance::{hash, pick};
@@ -79,8 +79,6 @@ const BIRTH: f64 = 3_000.0;
 
 pub struct Sky {
     craft: Vec<Craft>,
-    /// Aircraft that stand about on the airfields and float at the docks.
-    parked: Vec<Body>,
     /// Places where nobody flies while a mission is on, and how far round. The big ones are too high to mind.
     pub closed: Vec<([f64; 2], f64)>,
     /// No lakes to land on, and nobody up for fun.
@@ -187,7 +185,7 @@ impl Sky {
             Plan::round(Fleet::Glider, Airway::new(&soaring, true, land), 1),
         ];
         let craft = timetable(plans, seed);
-        Sky { craft, parked: parked(land, seed), closed: Vec::new(), winter: false, dark: false, ceiling: f64::MAX, looked: f64::MIN, from: None }
+        Sky { craft, closed: Vec::new(), winter: false, dark: false, ceiling: f64::MAX, looked: f64::MIN, from: None }
     }
 
     /// Another flight begins.
@@ -280,12 +278,6 @@ impl Sky {
                 out.wakes.push(Wake { at: at + V3::UP * 0.05, heading: s.heading as f32, long: (14.0 + 5.0 * speed) as f32, strength: (speed / 7.0).min(1.0) as f32 });
             }
         }
-        for b in &self.parked {
-            if (self.winter && b.shape == Shape::FloatPlane) || !sight.shows(b.at, b.shape.reach()) {
-                continue;
-            }
-            out.add(*b);
-        }
     }
 
     /// Who is up, where, and how he moves.
@@ -294,10 +286,6 @@ impl Sky {
             let (s, aside) = c.spot(time)?;
             (!self.is_closed(c.fleet, s.at)).then(|| (c.shape().0, s.at + aside, s.vel))
         })
-    }
-
-    pub fn standing(&self) -> &[Body] {
-        &self.parked
     }
 }
 
@@ -505,8 +493,8 @@ const SEVEN_LEFT: [Fix; 9] = [
     fix(-44_560.0, -15_342.0, ANC, 16.0, 0.0),
     fix(-44_030.0, -15_348.0, ANC, 9.0, 30.0),
     fix(-44_030.0, -15_198.0, ANC, 8.0, 30.0),
-    fix(-43_905.0, -15_199.0, ANC, 7.0, 30.0),
-    fix(-43_900.0, -15_065.0, ANC, 1.0, 0.0),
+    fix(-43_790.0, -15_201.0, ANC, 7.0, 30.0),
+    fix(-43_760.0, -15_120.0, ANC, 1.0, 0.0),
 ];
 /// Off runway 33, over the water, and away to the west.
 const THREE_THREE: [Fix; 8] = [
@@ -530,18 +518,18 @@ const THREE_THREE_SHORT: [Fix; 7] = [
 ];
 /// To the north of the lake at 673 ft, which is lower than anybody else.
 const HOOD_CIRCUIT: [Fix; 8] = [
-    fix(-43_680.0, -14_169.0, LAKE, 23.0, 0.0),
+    fix(-43_780.0, -14_161.0, LAKE, 23.0, 0.0),
     fix(-43_880.0, -14_153.0, LAKE, 20.0, 0.0),
     fix(-44_330.0, -14_119.0, LAKE, 29.0, 0.0),
     fix(-45_250.0, -14_048.0, 110.0, 34.0, 260.0),
     fix(-45_150.0, -12_750.0, 673.0 * FT, 40.0, 260.0),
     fix(-41_700.0, -13_015.0, 673.0 * FT, 42.0, 260.0),
     fix(-41_800.0, -14_314.0, 130.0, 34.0, 260.0),
-    fix(-43_580.0, -14_177.0, LAKE, 26.0, 0.0),
+    fix(-43_700.0, -14_167.0, LAKE, 26.0, 0.0),
 ];
 /// Out along Tudor Road below 900 ft, up the highway, up the Knik to the glacier and the lake behind it, and home at 1,500.
 const HOOD_EAST: [Fix; 34] = [
-    fix(-44_420.0, -14_112.0, LAKE, 0.0, 0.0).waits(70.0),
+    fix(-44_420.0, -14_112.0, LAKE, 0.0, 0.0).waits(90.0),
     fix(-43_650.0, -14_171.0, LAKE, 29.0, 0.0),
     fix(-41_900.0, -14_330.0, 160.0, 40.0, 900.0),
     fix(-38_400.0, -14_880.0, 265.0, 50.0, 700.0),
@@ -573,7 +561,7 @@ const HOOD_EAST: [Fix; 34] = [
     fix(-32_000.0, -15_300.0, 457.0, 52.0, 900.0),
     fix(-39_800.0, -15_100.0, 300.0, 46.0, 700.0),
     fix(-41_700.0, -14_322.0, 150.0, 36.0, 900.0),
-    fix(-43_580.0, -14_177.0, LAKE, 26.0, 0.0),
+    fix(-43_700.0, -14_167.0, LAKE, 26.0, 0.0),
     fix(-44_250.0, -14_125.0, LAKE, 4.0, 0.0),
 ];
 /// North across the water at 600 ft, over the farms at Point MacKenzie to Big Lake, and back.
@@ -593,11 +581,12 @@ const HOOD_NORTH: [Fix; 20] = [
     fix(-42_900.0, -11_500.0, 200.0, 46.0, 700.0),
     fix(-41_000.0, -13_500.0, 190.0, 42.0, 500.0),
     fix(-41_300.0, -14_352.0, 140.0, 34.0, 420.0),
-    fix(-43_580.0, -14_177.0, LAKE, 26.0, 0.0),
+    fix(-43_700.0, -14_167.0, LAKE, 26.0, 0.0),
     fix(-43_980.0, -14_146.0, LAKE, 6.0, 0.0),
+    // Back along the south side: the north is where they are tied up.
     fix(-44_060.0, -14_140.0, LAKE, 5.0, 14.0),
-    fix(-44_055.0, -14_085.0, LAKE, 5.0, 14.0),
-    fix(-43_700.0, -14_112.0, LAKE, 5.0, 14.0),
+    fix(-44_064.0, -14_174.0, LAKE, 5.0, 14.0),
+    fix(-43_700.0, -14_202.0, LAKE, 5.0, 14.0),
 ];
 /// Round to the south of Merrill, where the city is. The jets have the air to the north.
 const MERRILL: f64 = 39.6;
@@ -689,80 +678,3 @@ const GLACIER: [Fix; 10] = [
     fix(29_000.0, 14_000.0, 140.0, 54.0, 700.0).over(),
     fix(21_300.0, 14_500.0, 60.0, 30.0, 300.0).over(),
 ];
-
-/// A piece of an apron with aircraft standing on it in rows: two corners, which way they face, how far apart they stand
-/// along a row and from one row to the next, how many of the places are taken, and by whom.
-struct Lot {
-    from: [f64; 2],
-    to: [f64; 2],
-    faces: f64,
-    apart: [f64; 2],
-    full: f64,
-    of: &'static [Shape],
-}
-
-const LOTS: [Lot; 12] = [
-    // Merrill: the big aprons to the south of the long runway, and the strip along the short one.
-    Lot { from: [-37_590.0, -10_640.0], to: [-37_150.0, -10_790.0], faces: 0.0, apart: [15.0, 24.0], full: 0.62, of: &[Shape::Lightplane] },
-    Lot { from: [-37_040.0, -10_520.0], to: [-36_520.0, -10_630.0], faces: 0.0, apart: [15.0, 24.0], full: 0.62, of: &[Shape::Lightplane] },
-    Lot { from: [-37_690.0, -10_780.0], to: [-37_650.0, -11_080.0], faces: 90.0, apart: [15.0, 24.0], full: 0.5, of: &[Shape::Lightplane, Shape::Lightplane, Shape::Cub] },
-    // Palmer.
-    Lot { from: [3_080.0, 31_100.0], to: [3_130.0, 31_390.0], faces: 90.0, apart: [15.0, 24.0], full: 0.5, of: &[Shape::Lightplane, Shape::Lightplane, Shape::Cub] },
-    Lot { from: [3_070.0, 31_960.0], to: [3_120.0, 32_280.0], faces: 90.0, apart: [15.0, 24.0], full: 0.4, of: &[Shape::Lightplane, Shape::Cub] },
-    // Anchorage: freighters to the north and to the south, and what comes from the other towns.
-    Lot { from: [-46_100.0, -12_250.0], to: [-46_000.0, -12_370.0], faces: 255.0, apart: [82.0, 95.0], full: 0.75, of: &[Shape::Jumbo, Shape::Widebody] },
-    Lot { from: [-46_030.0, -12_670.0], to: [-45_930.0, -12_840.0], faces: 255.0, apart: [82.0, 95.0], full: 0.75, of: &[Shape::Jumbo, Shape::Widebody] },
-    Lot { from: [-45_800.0, -13_010.0], to: [-45_790.0, -13_270.0], faces: 255.0, apart: [82.0, 95.0], full: 0.9, of: &[Shape::Widebody, Shape::Jumbo] },
-    Lot { from: [-44_560.0, -15_850.0], to: [-44_460.0, -16_030.0], faces: 270.0, apart: [82.0, 95.0], full: 0.8, of: &[Shape::Jumbo, Shape::Widebody] },
-    Lot { from: [-44_540.0, -15_066.0], to: [-44_080.0, -15_062.0], faces: 180.0, apart: [52.0, 95.0], full: 0.6, of: &[Shape::Airliner, Shape::Airliner, Shape::Commuter] },
-    Lot { from: [-43_480.0, -15_066.0], to: [-43_370.0, -15_062.0], faces: 180.0, apart: [52.0, 95.0], full: 0.8, of: &[Shape::Airliner, Shape::Commuter] },
-    // Beside the gravel strip at the lake.
-    Lot { from: [-43_960.0, -13_560.0], to: [-43_880.0, -13_760.0], faces: 90.0, apart: [15.0, 24.0], full: 0.5, of: &[Shape::Lightplane, Shape::Cub] },
-];
-
-fn parked(land: &dyn Country, seed: u32) -> Vec<Body> {
-    let mut out: Vec<Body> = Vec::new();
-    for (n, lot) in LOTS.iter().enumerate() {
-        let own = hash(n as i32, 41, seed);
-        let faces = deg(lot.faces);
-        // Side by side across the way they face.
-        let sideways = (lot.faces / 90.0).round() as i64 % 2 == 0;
-        let step = if sideways { lot.apart } else { [lot.apart[1], lot.apart[0]] };
-        let parts = [0, 1].map(|k| ((lot.to[k] - lot.from[k]).abs() / step[k]).floor() as i32);
-        for (i, j) in (0..=parts[1]).flat_map(|j| (0..=parts[0]).map(move |i| (i, j))) {
-            let k = j * 64 + i;
-            if pick(own, k, 1) > lot.full {
-                continue;
-            }
-            let at = [(0, i), (1, j)].map(|(a, n)| lot.from[a] + (lot.to[a] - lot.from[a]).signum() * step[a] * f64::from(n));
-            let shape = lot.of[(pick(own, k, 2) * lot.of.len() as f64) as usize % lot.of.len()];
-            let turn = Quat::from_heading_pitch_bank(faces + 0.10 * (pick(own, k, 3) - 0.5), 0.0, 0.0);
-            out.push(body(shape, paint(shape, pick(own, k, 4)), V3 { x: at[0], y: land.height(at[0], at[1]), z: at[1] }, turn));
-        }
-    }
-    // Along the shores of the lake, nose out, wherever there is water in front and land behind.
-    let wet = |e: f64, n: f64| land.cover(e, n).water > 0.6;
-    let mut docks: Vec<[f64; 2]> = Vec::new();
-    for k in 0..90 * 70 {
-        let at = [-44_750.0 + 24.0 * f64::from(k % 90), -14_800.0 + 24.0 * f64::from(k / 90)];
-        if !wet(at[0], at[1]) || pick(seed, k, 51) > 0.8 || docks.iter().any(|d| (d[0] - at[0]).abs().max((d[1] - at[1]).abs()) < 20.0) {
-            continue;
-        }
-        let toward = |h: i32, far: f64| {
-            let way = V3::from_heading(deg(45.0 * f64::from(h)), 0.0) * far;
-            wet(at[0] + way.x, at[1] + way.z)
-        };
-        let Some(out_to) = (0..8).find(|h| toward(*h, 14.0) && toward(*h, 60.0) && !toward(*h + 4, 14.0)) else { continue };
-        // Nobody ties up in the way of those who land.
-        let along = [HOOD[1][0] - HOOD[0][0], HOOD[1][1] - HOOD[0][1]];
-        let long = (along[0] * along[0] + along[1] * along[1]).sqrt();
-        let off = ((at[0] - HOOD[0][0]) * along[1] - (at[1] - HOOD[0][1]) * along[0]) / long;
-        if off.abs() < 45.0 {
-            continue;
-        }
-        docks.push(at);
-        let turn = Quat::from_heading_pitch_bank(deg(45.0 * f64::from(out_to)), 0.0, 0.0);
-        out.push(body(Shape::FloatPlane, paint(Shape::FloatPlane, pick(seed, k, 52)), V3 { x: at[0], y: land.height(at[0], at[1]), z: at[1] }, turn));
-    }
-    out
-}
