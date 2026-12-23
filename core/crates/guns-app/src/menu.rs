@@ -209,6 +209,8 @@ pub enum Go {
     Drive,
     /// An errand: by truck and on foot.
     Errand,
+    /// A small one with four propellers, round a hangar.
+    Drone,
     /// A jet behind it.
     Tow,
     /// Laps of the runway.
@@ -221,7 +223,7 @@ pub enum Go {
 
 impl Go {
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 45] = [
+    const WORDS: [(&str, Go); 46] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -258,6 +260,7 @@ impl Go {
         ("alaska-back", Go::Back),
         ("alaska-drive", Go::Drive),
         ("alaska-errand", Go::Errand),
+        ("alaska-drone", Go::Drone),
         ("alaska-tow", Go::Tow),
         ("alaska-bar", Go::Gravel),
         ("alaska-knik", Go::KnikArm),
@@ -373,6 +376,7 @@ impl Go {
             Go::Back => "BACK UP A C-17",
             Go::Drive => "DRIVE ABOUT",
             Go::Errand => "THROUGH THE GATE TO THE JET",
+            Go::Drone => "RACE A SMALL DRONE",
             Go::Tow => "TOW A JET",
             Go::Gravel => "LAND ON A GRAVEL BAR",
             Go::Ramp => "FROM THE RAMP",
@@ -424,6 +428,7 @@ impl Go {
             Go::Crew => "ONE FLIES AND ONE WORKS THE HOIST",
             Go::Back => "ONE BACKS A C-17 UP, ONE TELLS IT WHEN TO STOP",
             Go::Errand => "ON FOOT AND BY TRUCK: SHOW YOUR CARD AT THE GATE",
+            Go::Drone => "ROUND A HANGAR, AGAINST ONE THAT FLIES ITSELF",
             Go::Drive => "DRIVE A TUG OR A TRUCK, AS FAR AS ANCHORAGE",
             Go::Tow => "TOW A JET INTO LINE WITHOUT HITTING ANYTHING",
             Go::Pair => "ONE LEADS THE TURN AND ONE JOINS UP",

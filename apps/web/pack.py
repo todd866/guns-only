@@ -112,11 +112,27 @@ def webp(picture, quality):
     return out.getvalue()
 
 
+def spread(plane, used):
+    """What lies on the model, carried on over the rest of the picture, which nobody sees. An edge between something and
+    nothing costs more to send than all that is on the jet."""
+    steps = [(plane * used, used)]
+    while len(used := steps[-1][1]) > 1:
+        total, share = (a[::2, ::2] + a[1::2, ::2] + a[::2, 1::2] + a[1::2, 1::2] for a in (steps[-1][0], used))
+        steps.append((total / np.maximum(share, 1), (share > 0) * 1.0))
+    out = steps.pop()[0]
+    for total, used in reversed(steps):
+        out = np.where(used > 0, total, out.repeat(2, 0).repeat(2, 1))
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8)
+
+
 def skin(color, detail, side, quality, rough=None):
     """A colour picture, and the other five values of each texel as grey pictures one above another,
     of a quality of their own if `rough` says so.
     See `skin` in guns-web/src/prepare.rs."""
     color, detail = (np.asarray(Image.open(p).convert("RGBA").resize((side, side), Image.BOX)) for p in (color, detail))
+    # A slope of nothing and nothing is steeper than any there is: that is where no part of the model lies.
+    used = (detail[..., :2].max(2) > 8) * 1.0
+    color, detail = (np.stack([spread(p[..., k], used) for k in range(4)], 2) for p in (color, detail))
     planes = np.concatenate([color[..., 3], *(detail[..., k] for k in range(4))])
     return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), rough or quality)
 

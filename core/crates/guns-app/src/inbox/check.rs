@@ -222,7 +222,10 @@ pub fn timeline(pack: &Pack, text: &str) -> Vec<String> {
                 pack.stations.iter().find(|s| s.id == place && of_set(s.set) == kind).and_then(|s| s.bulletins.iter().find(|b| b.id == id)).ok_or_else(missing)?;
                 first.get(what).copied().ok_or_else(|| format!("{channel} is never sent"))
             }
-            "sight" | "board" => place.parse().map_err(|_| format!("{channel} does not begin with the day it is there from")),
+            "sight" | "board" => {
+                let day = place.parse().map_err(|_| format!("{channel} does not begin with the day it is there from"))?;
+                pack.days.iter().any(|d| d.number == day).then_some(day).ok_or_else(|| format!("{channel} is there from day {day}, and no file has that day"))
+            }
             _ => Err(format!("{channel} is none of mail, radio, tv, sight and board")),
         }
     };
@@ -354,11 +357,11 @@ mod tests {
     fn events_are_shown_and_not_too_soon() {
         let p = pack(&format!("== day 1\n{FLY}== day 3\n{FLY}[a]\n{HEAD}\nx\n[a/log]\n\nx\n== radio s\nname: S\n[one]\ndays: 2-\n\nDEE: Hm.\n== tv t\nname: T\n[n]\nneeds: opened:3/a\n\nDEE: Hm.\n")).expect("it reads");
         let of = |rows: &str| timeline(&p, &format!("day\tevent\twhat\tchannels\n{rows}")).join("\n");
-        assert_eq!(of("3\tstorm\tThere is a storm\tmail:3/a, mail:3/a/log, radio:s/one, tv:t/n, sight:4/a mast\n"), "");
+        assert_eq!(of("3\tstorm\tThere is a storm\tmail:3/a, mail:3/a/log, radio:s/one, tv:t/n, sight:3/a mast\n"), "");
         assert!(of("3\tstorm\tThere is one\t-\n").contains("line 2: storm is shown nowhere"));
         assert!(of("3\tstorm\tThere is one\n").contains("shown nowhere"));
         assert!(of("4\tstorm\tThere is one\tradio:s/one, sight:3/a mast\n").contains("radio:s/one speaks of storm on day 3, and it happens on day 4"));
-        for (bad, why) in [("mail:2/a", "there is no mail:2/a"), ("mail:3/a/b", "there is no"), ("tv:s/one", "there is no"), ("radio:one", "cannot read"), ("sight:mast/x", "does not begin"), ("web:1/a", "none of mail")] {
+        for (bad, why) in [("mail:2/a", "there is no mail:2/a"), ("mail:3/a/b", "there is no"), ("tv:s/one", "there is no"), ("radio:one", "cannot read"), ("sight:mast/x", "does not begin"), ("sight:2/a mast", "no file has that day"), ("board:9/a note", "no file has that day"), ("web:1/a", "none of mail")] {
             assert!(of(&format!("1\tstorm\tThere is one\t{bad}\n")).contains(why), "{bad}");
         }
         assert!(of("x\tstorm\n").contains("it needs a day") && of("3\ts\ta\tmail:3/a\n3\ts\ta\tmail:3/a\n").contains("two events"));

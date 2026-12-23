@@ -8,6 +8,7 @@
 mod prepare;
 
 use guns_app::guns_audio::Place;
+use guns_app::quad::{course::Part, guest::Guest};
 use guns_app::scripted::{Player, Skill};
 use guns_app::teach::Move;
 use guns_app::tilt::Reading;
@@ -101,6 +102,8 @@ pub struct Game {
     player: Player,
     /// And who flies the middle of one, that the test has no time to watch.
     pilot: Player,
+    /// Who flies the drone round.
+    lent: Guest,
 }
 
 /// Bits in what [`Game::frame`] returns.
@@ -170,7 +173,7 @@ impl Game {
         // Its shaders are made now, behind the title, and not when the land comes.
         let renderer = screen.renderer();
         renderer.land.expect(&renderer.gpu, map);
-        Ok(Game { map, app, screen, coming: None, ready: None, empty: false, hurry: 0, ahead: 0.0, shown_at: 0.0, player: Player::new(Device::Touch, Skill::Expert), pilot: Player::new(Device::Keyboard, Skill::Expert) })
+        Ok(Game { map, app, screen, coming: None, ready: None, empty: false, hurry: 0, ahead: 0.0, shown_at: 0.0, player: Player::new(Device::Touch, Skill::Expert), pilot: Player::new(Device::Keyboard, Skill::Expert), lent: Guest::new(Device::Keyboard) })
     }
 
     /// Clouds from `prepare_clouds`, grown for the same size of machine.
@@ -323,6 +326,12 @@ impl Game {
         for _ in 0..(seconds / STEP) as u32 {
             let input = match self.app.on_foot() {
                 Some(f) => along(f),
+                // The last of it, down on the toolbox, is left for real keys.
+                None if let Some(p) = self.app.drone() => match p.own.part() {
+                    None => break,
+                    Some(Part::Land) if p.toward().flat().length() < 2.0 => break,
+                    _ => self.lent.input(p),
+                },
                 None if self.app.run().is_none_or(|r| r.stage != guns_app::mission::Stage::Fly) => break,
                 None => self.pilot.input(&self.app, STEP),
             };
@@ -385,8 +394,11 @@ impl Game {
         format!("[{}]", self.app.told().iter().map(line).collect::<Vec<_>>().join(","))
     }
 
-    /// What is being said, or asked for in the first mission, for the page's test.
+    /// What is being said, or asked for in the first mission, for the page's test. In a truck it is the radio.
     pub fn said(&self) -> String {
+        if let Some(said) = self.app.overheard() {
+            return said.words.clone();
+        }
         let caption = self.app.caption();
         caption.line.map(|l| l.text).unwrap_or_else(|| if self.app.tries().is_some() { caption.label.into() } else { String::new() })
     }
@@ -403,6 +415,12 @@ impl Game {
         if let Some(f) = self.app.on_foot() {
             let line = f.line_ahead().unwrap_or(-1.0);
             return format!("{}|{}|{:.1}|{line:.1}|{:.2}|{:.1}", f.leg, f.offered().map_or("", |p| p.prompt), f.left(), f.aside(), if f.drives { f.truck.car.speed() } else { f.person.vel.length() });
+        }
+        // The drone: how many parts are done, how often it broke, metres over the floor, seconds on its clock, and metres to the
+        // right, ahead and up to where it goes next.
+        if let Some(p) = self.app.drone() {
+            let to = p.toward();
+            return format!("{}|{}|{:.2}|{:.1}|{:.2}|{:.2}|{:.2}", p.own.next, p.own.broke, p.own.quad.pos.y - p.room.at.y, p.own.clock, to.x, to.z, to.y);
         }
         if let Some(t) = self.app.run().and_then(|r| r.trail()) {
             return t.due().map_or("", |call| call.name()).into();

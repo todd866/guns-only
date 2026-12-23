@@ -55,6 +55,8 @@ pub struct Career {
     pub callsign: String,
     regard: [i32; PEOPLE.len()],
     bests: Vec<Best>,
+    /// The shortest that something has taken, seconds.
+    quickest: Vec<(Go, f64)>,
     /// Things done wrong, and how often. A name comes from one of these.
     mistakes: Vec<(String, u32)>,
     pub album: Vec<Kept>,
@@ -67,7 +69,7 @@ pub struct Career {
 
 impl Default for Career {
     fn default() -> Career {
-        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id, tried: Vec::new() }
+        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), quickest: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id, tried: Vec::new() }
     }
 }
 
@@ -107,6 +109,10 @@ impl Career {
                     self.better(mission, hands, score);
                 }
             }
+            "quickest" => {
+                let go = Go::read(words.next()?)?;
+                self.quicker(go, words.next()?.parse::<f64>().ok().filter(|s| (1.0..=3_600.0).contains(s))?);
+            }
             "tried" => words.filter_map(Go::read).for_each(|go| {
                 self.tries(go);
             }),
@@ -141,6 +147,9 @@ impl Career {
         }
         for b in &self.bests {
             out += &format!("best {} {} {:.1}\n", b.mission, b.hands, b.score);
+        }
+        for (go, seconds) in &self.quickest {
+            out += &format!("quickest {} {seconds:.2}\n", go.word().unwrap_or_default());
         }
         if !self.tried.is_empty() {
             let words: Vec<_> = self.tried.iter().filter_map(|go| go.word()).collect();
@@ -222,6 +231,20 @@ impl Career {
                 false
             }
         }
+    }
+
+    /// The shortest that this has taken, seconds.
+    pub fn quickest(&self, go: Go) -> Option<f64> {
+        self.quickest.iter().find(|(g, _)| *g == go).map(|(_, s)| *s)
+    }
+    /// Note how long it took. True when nothing was quicker.
+    pub fn quicker(&mut self, go: Go, seconds: f64) -> bool {
+        let is = self.quickest(go).is_none_or(|best| seconds < best);
+        if is {
+            self.quickest.retain(|(g, _)| *g != go);
+            self.quickest.push((go, seconds));
+        }
+        is
     }
 
     pub fn mistake(&mut self, what: &str) {
@@ -344,6 +367,14 @@ fn unpack(text: &str) -> Option<Snap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_quickest_is_kept_and_nothing_slower() {
+        let mut c = Career::default();
+        assert!(c.quicker(Go::Drone, 31.25) && !c.quicker(Go::Drone, 40.0) && c.quicker(Go::Drone, 22.5));
+        assert_eq!(Career::read(c.write().as_bytes()).quickest(Go::Drone), Some(22.5));
+        assert_eq!(Career::read(b"quickest alaska-drone nan\nquickest alaska-moon 3\nquickest alaska-drone -4").quickest(Go::Drone), None);
+    }
 
     fn photo(score: f64) -> Kept {
         let jet = JetFrame { pos: v3(-39_000.123, 712.5, -22_000.7 + score), vel: v3(80.0, 3.0, -200.0), att: Quat::from_heading_pitch_bank(2.5, 0.1, 1.2), burner: 1.0, ..Default::default() };

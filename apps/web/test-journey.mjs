@@ -501,7 +501,11 @@ export async function driveAbout(browser, address, out, watch) {
   await page.evaluate(() => window.game.hurry(1));
   for (const end = Date.now() + 120_000; !/^dial road$/m.test(await page.evaluate(name => localStorage.getItem(name), SAVED)); await nextPicture()) assert(Date.now() < end, "the dial turns");
   await page.keyboard.up("KeyC");
+  let line = "";
+  for (const end = Date.now() + 240_000; !(line = await page.evaluate(() => window.game.said())); await nextPicture()) assert(Date.now() < end, "somebody speaks");
   await page.evaluate(() => window.game.hurry(0));
+  console.log(`radio: "${line}"`);
+  assert.match(line, /road report|highway|bridge|Lake Hood|van/);
   await nextPicture();
   await picture("2-radio");
   await hands.menu();
@@ -601,6 +605,71 @@ export async function goOnFoot(browser, address, out, watch) {
   await nextPicture();
   await picture("5-jet");
   assert.deepEqual(done, ["SHOW YOUR ID", "GET OUT", "CLIMB IN"]);
+  well();
+  await context.close();
+}
+
+/** The small drone with real keys: up, in through the gap, into the roof, back where it came in, and down on the toolbox. The
+ *  way round between those is flown unseen. Nothing is fetched for it. */
+export async function flyTheDrone(browser, address, out, watch) {
+  const { context, page, well, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "quad");
+  const now = async () => {
+    const [part, broke, high, clock, right, ahead, up] = (await page.evaluate(() => window.game.goal())).split("|").map(Number);
+    return { part, broke, high, clock, right, ahead, up };
+  };
+  const down = new Set();
+  const hold = async keys => {
+    for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyS"]) {
+      if (keys.includes(key) === down.has(key)) continue;
+      await page.keyboard[down.has(key) ? "up" : "down"](key);
+      down.has(key) ? down.delete(key) : down.add(key);
+    }
+  };
+  /** These keys, as `keys` picks them for each picture, until something is so. */
+  const until = async (what, is, keys) => {
+    await page.evaluate(() => window.game.hurry(1));
+    let s, pictures = 0;
+    for (const end = Date.now() + 400_000; !is(s = await now()); await nextPicture(), pictures++) {
+      well();
+      assert(Date.now() < end, `${what}: ${JSON.stringify(s)}`);
+      await hold(keys(s, pictures).filter(Boolean));
+    }
+    await hold([]);
+    await page.evaluate(() => window.game.hurry(0));
+    console.log(`quad: ${what}, ${pictures} pictures`);
+    return s;
+  };
+  // Taps where it is near, because a key is all or nothing: every other picture lets go.
+  const toward = (s, i) => {
+    const push = (by, more, less) => Math.abs(by) > 1.5 || Math.abs(by) > 0.12 && i % 2 ? (by > 0 ? more : less) : null;
+    return [push(s.right, "ArrowRight", "ArrowLeft"), push(s.ahead, "ArrowUp", "ArrowDown")];
+  };
+  await hands.menus.pick("alaska-drone");
+  await nextPicture();
+  const first = await now();
+  assert(first.high > 1 && first.high < 1.1 && first.clock === 0, JSON.stringify(first));
+  await picture("1-toolbox");
+  await until("up", s => s.high > 1.7, () => ["KeyW"]);
+  await picture("2-up");
+  const inside = await until("through the gap", s => s.part === 1, toward);
+  assert.equal(inside.broke, 0);
+  await picture("3-inside");
+  const again = await until("broken", s => s.broke === 1, () => ["KeyW"]);
+  assert(again.part === 1 && again.clock < inside.clock + 1.5, `it is not back where it came in: ${JSON.stringify(again)}`);
+  await picture("4-another");
+  for (let i = 0; i < 40 && (await now()).part < 3; i++) {
+    await page.evaluate(() => window.game.fly_on(4));
+    await nextPicture();
+    well();
+  }
+  await page.evaluate(() => window.game.fly_on(30));
+  await picture("5-back");
+  const over = await until("down", s => s.part === 4, (s, i) => [...toward(s, i), Math.hypot(s.right, s.ahead) < 0.3 && "KeyS"]);
+  await nextPicture();
+  await picture("6-down");
+  assert(over.clock > 10, JSON.stringify(over));
+  const kept = await page.evaluate(key => localStorage.getItem(key), SAVED);
+  assert(kept.includes("quickest alaska-drone"), kept);
   well();
   await context.close();
 }

@@ -72,4 +72,4 @@ day	event	what	channels
 1	van-out	Van 3 is at Lake Hood	radio:road/roads, mail:1/van, mail:1/van/log, sight:2/the boat ramp
 ```
 
-A channel is `mail:DAY/message` or `mail:DAY/message/attachment`, `radio:station/bulletin` or `tv:station/bulletin`, and `sight:DAY/where` or `board:DAY/where` with the day it is there from. The checker reports an event that is shown nowhere, a channel that does not exist or is never sent, and one that speaks before the event.
+A channel is `mail:DAY/message` or `mail:DAY/message/attachment`, `radio:station/bulletin` or `tv:station/bulletin`, and `sight:DAY/where` or `board:DAY/where` with the day it is there from, which has to be a day with a file. The checker reports an event that is shown nowhere, a channel that does not exist or is never sent, and one that speaks before the event.

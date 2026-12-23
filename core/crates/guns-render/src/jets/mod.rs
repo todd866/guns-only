@@ -361,7 +361,7 @@ impl Jets {
             up: [world.y.x as f32, world.y.y as f32, world.y.z as f32, mud(jet)],
             first_part,
             lift: self.sun_map.lift(slot, &sun_view),
-            outdoors: 1.0,
+            outdoors: 1.0 - jet.indoors,
             channel: channel.unwrap_or(0),
         };
         let Some(row) = self.jets.add([uniforms].into_iter()) else { return };
