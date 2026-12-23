@@ -200,7 +200,7 @@ impl Office {
         let first = self.row / per * per;
         let areas = (0..per.min(self.list.len() - first.min(self.list.len()))).map(|i| [l, t + i as f32 * ROW * u, r, t + (i + 1) as f32 * ROW * u]).collect();
         let middle = (l + r) * 0.5;
-        (first, areas, more.then(|| [[l, b - PRESS * u, middle, b], [middle, b - PRESS * u, r, b]]))
+        (first, areas, more.then_some([[l, b - PRESS * u, middle, b], [middle, b - PRESS * u, r, b]]))
     }
     fn per(&self, room: &Room) -> usize {
         // As many as fit, whatever is on this page of it.

@@ -16,9 +16,10 @@ const KINDS: usize = 2;
 /// Marks that one day's flights may hang on. Every mixture of them is tried.
 const TANGLE: usize = 10;
 
+type Held = (&'static str, [f32; 2], Option<[f32; 4]>);
 /// What it is read on: two phones held both ways, a television and an old square screen. A name, points or pixels, and
 /// for a phone what its edges need.
-const SCREENS: [(&str, [f32; 2], Option<[f32; 4]>); 6] = [
+const SCREENS: [Held; 6] = [
     ("a phone held upright", [390.0, 844.0], Some([0.0, 47.0, 0.0, 34.0])),
     ("a phone on its side", [844.0, 390.0], Some([47.0, 0.0, 47.0, 21.0])),
     ("a small phone held upright", [375.0, 553.0], Some([0.0; 4])),
