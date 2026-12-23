@@ -101,7 +101,7 @@ final class GameView: NSView {
     /// Codes name a place on the keyboard, so the layout stays under the same fingers in any language.
     private static let keys: [UInt16: UInt32] = [
         126: GUNS_KEY_UP, 125: GUNS_KEY_DOWN, 123: GUNS_KEY_LEFT, 124: GUNS_KEY_RIGHT,
-        12: GUNS_KEY_A, 14: GUNS_KEY_D, 7: GUNS_KEY_X,
+        12: GUNS_KEY_A, 14: GUNS_KEY_D, 7: GUNS_KEY_X, 48: GUNS_KEY_TAB,
         0: GUNS_KEY_A, 2: GUNS_KEY_D, 13: GUNS_KEY_W, 1: GUNS_KEY_S,
         49: GUNS_KEY_SPACE, 5: GUNS_KEY_G, 4: GUNS_KEY_H, 15: GUNS_KEY_R, 17: GUNS_KEY_T,
         8: GUNS_KEY_C, 35: GUNS_KEY_P, 34: GUNS_KEY_I, 38: GUNS_KEY_J, 40: GUNS_KEY_K, 37: GUNS_KEY_L,

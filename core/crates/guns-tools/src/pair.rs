@@ -1,5 +1,5 @@
-//! `guns pair DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]`: the rejoin for two on one display, with a scripted person on
-//! each of two controllers, and a picture at each part of it. Then they change about, and one of them loses a controller.
+//! `guns pair DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...|all] [remote|keys]`: the rejoin for two on one display, with a scripted person on
+//! each of two controllers, or the second on a remote or the keyboard, and a picture at each part of it. Then they change about, and one of them loses a controller.
 
 use crate::land::assets;
 use crate::offscreen::Stage;
@@ -19,6 +19,7 @@ struct Show<'a> {
     pressing: [u32; 2],
     dir: &'a str,
     only: Option<&'a String>,
+    second: Device,
 }
 
 impl Show<'_> {
@@ -29,7 +30,7 @@ impl Show<'_> {
             let mut held = Vec::new();
             for who in (0..2).filter(|w| self.connected[*w]) {
                 let id = 1 + who as u32;
-                let mut input = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
+                let mut input = DeviceInput { device: if who == 1 { self.second } else { Device::Pad } as u32, pads: 1, ..Default::default() };
                 if let (Some(pair), Some(place), Page::Flying) = (self.app.pair(), self.app.place_of(id), self.app.page())
                     && let Some(ship) = pair.ship_of(place)
                     && !pair.is_done()
@@ -66,13 +67,13 @@ impl Show<'_> {
     }
     fn fresh(&mut self) {
         // Whoever leads now has done it before, and says what he sees.
-        self.people = hands([Skill::Expert; 2]);
+        self.people = hands([Skill::Expert; 2], self.second);
     }
 }
 
-fn hands(skills: [Skill; 2]) -> [Player; 2] {
-    skills.map(|s| {
-        let mut p = Player::new(Device::Pad, s);
+fn hands(skills: [Skill; 2], second: Device) -> [Player; 2] {
+    [(skills[0], Device::Pad), (skills[1], second)].map(|(s, device)| {
+        let mut p = Player::new(device, s);
         p.easy = true;
         p
     })
@@ -85,16 +86,21 @@ pub fn run(args: &[String]) {
     let mut stage = Stage::open(size, quality);
     let files = guns_app::Assets::read_for(&assets(), b"").expect("the game's files");
     let ground = stage.load_all(&files).expect("files that load");
+    let second = match rest.get(3).map(String::as_str) {
+        Some("remote") => Device::Remote,
+        Some("keys") => Device::Keyboard,
+        _ => Device::Pad,
+    };
     let app = App::new(Box::new(ground), b"begun yes\nflying easy\nview chase", false);
     std::fs::create_dir_all(dir).expect("a folder to write in");
-    let mut s = Show { stage, app, time: 0.0, people: hands([Skill::Expert, Skill::First]), connected: [true; 2], pressing: [0; 2], dir, only: rest.get(2) };
+    let mut s = Show { stage, app, time: 0.0, people: hands([Skill::Expert, Skill::First], second), connected: [true; 2], pressing: [0; 2], dir, only: rest.get(2).filter(|o| *o != "all"), second };
     s.app.fly_free();
     s.frames(5, None);
     s.press(0, button::UP);
     s.app.fly_to(Go::Pair, &DeviceInput::default());
     s.stage.clouds(&s.app.scene().weather);
     s.frames(60, Some("01-alone"));
-    s.press(1, button::A);
+    s.press(1, button::A | button::CLICK);
     s.frames(40, Some("02-joined"));
     s.until(|p| p.is_turning());
     s.frames(120, Some("03-turning"));

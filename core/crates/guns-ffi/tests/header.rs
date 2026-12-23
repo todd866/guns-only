@@ -98,6 +98,7 @@ fn both_sides_agree() {
         GUNS_KEY_ENTER = key::ENTER,
         GUNS_KEY_ESCAPE = key::ESCAPE,
         GUNS_KEY_X = key::X,
+        GUNS_KEY_TAB = key::TAB,
         GUNS_START_DEMO = start::DEMO,
         GUNS_START_MAC = start::MAC,
         GUNS_START_METALFX = start::METALFX,

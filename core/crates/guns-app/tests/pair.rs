@@ -5,7 +5,7 @@ use guns_app::mission::rejoin::{Part, Verdict};
 use guns_app::scripted::{Player, Skill};
 use guns_app::{App, Go, Page};
 use guns_core::units::to_kt;
-use guns_core::{Device, DeviceInput, Held, button};
+use guns_core::{Device, DeviceInput, Held, button, key};
 use guns_render::guns_world::{Ground, Pack};
 use std::sync::{Arc, OnceLock};
 
@@ -20,11 +20,12 @@ struct Person {
     contrary: bool,
     idle: bool,
     holding: u32,
+    enters: bool,
 }
 
 impl Person {
     fn new(id: u32, device: Device, skill: Skill, easy: bool) -> Person {
-        Person { id, device, skill, easy, player: hands(device, skill, easy), connected: true, pressing: 0, contrary: false, idle: false, holding: 0 }
+        Person { id, device, skill, easy, player: hands(device, skill, easy), connected: true, pressing: 0, contrary: false, idle: false, holding: 0, enters: false }
     }
 }
 fn hands(device: Device, skill: Skill, easy: bool) -> Player {
@@ -78,6 +79,9 @@ impl Sofa {
                 }
                 let b = std::mem::take(&mut p.pressing);
                 input.buttons |= p.holding;
+                if p.enters {
+                    (input.keys, input.keys_pressed) = (input.keys | key::ENTER, key::ENTER);
+                }
                 (input.pressed, input.buttons) = (input.pressed | b, input.buttons | b);
                 held.push(Held { id: p.id, model: 3, input });
             }
@@ -260,4 +264,43 @@ fn a_leader_says_when_to_begin_and_when_to_go_past() {
     s.pictures(3);
     let r = s.app.pair().unwrap().rules();
     assert!(r.part == Part::Past && r.caller.unwrap().told.is_some());
+}
+
+/// Each has three or four things to try, one at a time, with whatever they hold. Doing them is what ends it, and nobody is
+/// asked twice for the same seat.
+#[test]
+fn each_seat_has_a_few_things_to_try_once() {
+    for (a, b) in [(Device::Pad, Device::Remote), (Device::Keyboard, Device::Pad)] {
+        let mut s = Sofa::new(vec![Person::new(1, a, Skill::Expert, true), Person::new(2, b, Skill::Expert, true)]);
+        s.pictures(1);
+        for place in 0..2 {
+            assert!((3..=4).contains(&s.app.tries_together(place).unwrap().marks().len()));
+        }
+        for round in 0..4 {
+            // The scripted two never look round, so each of them does it once by hand.
+            for p in &mut s.people {
+                (p.idle, p.holding) = (true, button::A | button::CLICK);
+                p.enters = p.device == Device::Keyboard;
+            }
+            s.pictures(45);
+            for p in &mut s.people {
+                (p.idle, p.holding, p.enters) = (false, 0, false);
+            }
+            s.round();
+            for place in 0..2 {
+                assert!(s.app.tries_together(place).is_none_or(|p| p.now().is_none()), "{a:?} {b:?} {round} {place}: {:?}", s.app.tries_together(place));
+            }
+            s.pictures(80);
+            s.people[0].pressing = button::A | button::CLICK;
+            s.people[0].enters = a == Device::Keyboard;
+            s.pictures(2);
+            s.people[0].enters = false;
+            if round > 0 {
+                assert!((0..2).all(|i| s.app.tries_together(i).is_none()), "nobody is asked twice");
+            }
+        }
+        // What the first person has done is kept for the next time.
+        let kept = s.app.unsaved().unwrap();
+        assert!(kept.contains("lead") && kept.contains("two"), "{kept}");
+    }
 }

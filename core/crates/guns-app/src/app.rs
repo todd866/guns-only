@@ -17,6 +17,7 @@ use crate::helo_hands;
 use crate::helo_play::HeloPlay;
 use crate::helo_view;
 use crate::help::Ring;
+use crate::teach::grip;
 use crate::hud::{self, Card, Learn, Shown};
 use crate::land::{Land, Watered};
 use crate::menu::{Choice, Elsewhere, Go, Menu, Page, Reader};
@@ -37,8 +38,10 @@ use crate::thumb::{SPEED_START, Thumb};
 use crate::tilt::{Reading, Tilt};
 use crate::tower::{self, Tower, Waiting};
 use crate::teach::caption::Hold;
+use crate::teach::sofa::{self, Sofa};
+use crate::teach::play::{self, Did, Seat as Sits};
 use crate::teach::school::School;
-use crate::teach::{Caption, Known, Skill};
+use crate::teach::{Caption, Grip, Known};
 use crate::timing::{Cost, Timing};
 use crate::wing;
 use guns_audio::{Cue, Heard};
@@ -147,6 +150,8 @@ pub struct App {
     helo: Option<HeloPlay>,
     /// While two people fly a jet each. The one jet waits.
     pair: Option<Pair>,
+    /// What each of them has to try.
+    sofa: Sofa,
     /// The same for the C-17, which never leaves the ground.
     back: Option<Box<Back>>,
     /// By [`Craft`]. The jet's are always here.
@@ -185,6 +190,8 @@ pub struct App {
     /// Where a finger has the lever at the edge of the glass, 0..1, while it has it, and where it took it.
     slider: Option<(f64, f64)>,
     card: Option<Card>,
+    /// The page of controls was asked for in the air, and the flight goes on when it is put away.
+    peeking: bool,
     leaving: bool,
     pub career: Career,
     /// The mission going on. Without one the player just flies about.
@@ -269,6 +276,8 @@ impl App {
             settings.view = View::Chase;
         }
         let mut school = School::read(saved);
+        let since = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH);
+        school.teacher.known.plays_on(since.map_or(0, |t| (t.as_secs() / 86_400) as u32));
         // The demo shows an ordinary flight.
         // Lessons and missions are all over the first map.
         let north = land.map().northern;
@@ -297,6 +306,7 @@ impl App {
             flight,
             helo: None,
             pair: None,
+            sofa: Sofa::default(),
             back: None,
             files: [Files::Here, Files::Away, Files::Away],
             craft: Craft::Raptor,
@@ -321,6 +331,7 @@ impl App {
             tilt: Tilt::default(),
             slider: None,
             card: None,
+            peeking: false,
             leaving: false,
             career: Career::read(saved),
             run: None,
@@ -721,7 +732,8 @@ impl App {
         }
 
         let input = self.gate.pass(&self.settings.comfort.settle(&raw), step.elapsed);
-        let intent = self.obey(&input, &raw, step.elapsed);
+        self.watch_hands(&input, step.elapsed);
+        let intent = if self.asks_for_controls(&raw) { self.show_controls(&raw); Intent::Thumb(Thumb { speed: SPEED_START, ..Default::default() }) } else { self.obey(&input, &raw, step.elapsed) };
         self.offer_easy(&intent, step.elapsed);
         let jet = &self.now.player;
         self.steady = if (0.7..1.4).contains(&jet.g) && jet.rates.length() < deg(6.0) { self.steady + step.elapsed } else { 0.0 };
@@ -806,12 +818,13 @@ impl App {
             self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() && self.helo.is_none() && self.back.is_none() && self.pair.is_none() {
-                self.school.think(&self.now, self.land.as_ref(), self.device, step.elapsed);
+                self.school.think(&self.now, self.device, step.elapsed);
                 self.unsaved |= self.school.teacher.unsaved();
                 if self.school.finished() {
                     self.begin_mission(self.first_here());
                 }
             }
+            self.try_things(step.elapsed);
             let look = if self.run.is_some() { RETRY_SECONDS } else if self.flight.fault.is_some() || self.helo.is_some() { FAULT_SECONDS } else { CRASH_SECONDS };
             self.thump = (self.thump - 3.0 * step.elapsed).max(0.0);
             if self.crashed().is_some_and(|t| t > look) {
@@ -1551,7 +1564,7 @@ impl App {
                 rest
             }
             // Nobody has touched anything yet: the jet flies itself.
-            Page::Flying if self.device == Device::None && !self.school.first() => rest,
+            Page::Flying if self.device == Device::None => rest,
             Page::Viewing => {
                 self.look_at_run(input, raw);
                 rest
@@ -1663,9 +1676,13 @@ impl App {
                 } else if self.card.is_some() {
                     // Any press puts the card away.
                     let p = self.reader.read(input);
-                    if p.choose || p.back {
+                    let again = input.keys_pressed & (key::TAB | key::H) != 0 || input.pressed & button::OPTIONS != 0;
+                    if p.choose || p.back || again {
                         self.card = None;
                         self.play(Cue::Back);
+                        if std::mem::take(&mut self.peeking) {
+                            self.go(Page::Flying, raw);
+                        }
                     }
                 } else {
                     let p = self.reader.read(input);
@@ -1681,6 +1698,104 @@ impl App {
                 }
                 rest
             }
+        }
+    }
+
+    /// The one press that brings the controls up, whatever is flown and whatever is in the hands.
+    fn asks_for_controls(&self, raw: &DeviceInput) -> bool {
+        if self.menu.page != Page::Flying || self.demo.is_some() {
+            return false;
+        }
+        let finger = self.device == Device::Touch && raw.pressed & button::A != 0 && self.glass.is_some_and(|g| {
+            let hold = Hold::new(self.device, &self.settings.comfort, Some(g), self.wide(), 0.0, false);
+            grip::on_controls(&hold, self.wide(), self.hands_reach(), raw.touch)
+        });
+        finger || raw.keys_pressed & key::TAB != 0 || self.device == Device::Pad && raw.pressed & button::OPTIONS != 0
+    }
+    fn show_controls(&mut self, raw: &DeviceInput) {
+        self.go(Page::Paused, raw);
+        (self.card, self.peeking) = (Some(Card::Controls), true);
+        self.play(Cue::Back);
+    }
+    /// How far down the live drawing of the hands reaches: see grip.rs.
+    fn hands_reach(&self) -> f32 {
+        let crewed = self.back.is_some() || self.pair.is_some() || self.helo.as_ref().is_some_and(|h| h.crew.is_some());
+        grip::reach(self.school.draws_hands() && self.settings.help && !crewed, self.school.play().is_some_and(|p| p.waits()))
+    }
+
+    /// What the hands are doing, for the drawing of it and to know who still needs one.
+    fn watch_hands(&mut self, input: &DeviceInput, dt: f64) {
+        if self.menu.page != Page::Flying || self.demo.is_some() {
+            return;
+        }
+        let jet = &self.now.player;
+        let flies = self.helo.is_none() && self.back.is_none() && self.pair.is_none();
+        let grip = Grip { lever: flies.then_some(0.5 * jet.throttle), brake: flies && hud::braking(jet), ..Grip::of(input) };
+        self.school.hold(grip, dt);
+    }
+
+    /// The seat that somebody is in now, if there is a list of things to try in it.
+    fn seat(&self) -> Option<(Sits, &'static [play::Deed])> {
+        if self.run.is_some() || self.demo.is_some() || self.back.is_some() || self.pair.is_some() {
+            return None;
+        }
+        match &self.helo {
+            Some(helo) if helo.scene.is_none() && helo.crew.is_none() => Some((Sits::Helicopter, if self.device == Device::Remote { play::HELICOPTER_BY_THUMB } else { play::HELICOPTER })),
+            Some(_) => None,
+            None if self.now.player.kind == JetKind::Swift && !self.school.speaking() && !self.now.player.on_ground => Some((Sits::Trainer, play::TRAINER)),
+            None => Some((Sits::Jet, self.school.deeds())),
+        }
+    }
+    /// The same for each of two people who share the screen.
+    fn try_together(&mut self, dt: f64) {
+        let crew = self.helo.as_ref().and_then(|h| h.crew.as_ref());
+        if crew.is_none() && self.pair.is_none() {
+            if self.couch.people() < 2 {
+                self.sofa.leave();
+            }
+            return;
+        }
+        let mut news = false;
+        for place in 0..PLACES {
+            let first = place == 0 && self.couch.people() == 0;
+            let grip = self.party[place].as_ref().map(Grip::of).or(first.then_some(self.school.grip));
+            let grip = if place == 0 && grip.is_some() { Some(self.school.grip) } else { grip };
+            let doing = grip.filter(|_| place > 0 || self.settings.help).and_then(|grip| match (&self.pair, crew) {
+                (Some(pair), _) => sofa::paired(pair, place, &grip),
+                (_, Some(crew)) => sofa::crewed(crew, place),
+                _ => None,
+            });
+            let known = &mut self.school.teacher.known;
+            let was = known.clone();
+            news |= self.sofa.step(place, doing, known, dt);
+            self.unsaved |= was != *known;
+        }
+        if news {
+            self.play(Cue::GatePassed);
+        }
+    }
+    /// What somebody at a place on the couch has still to try.
+    pub fn tries_together(&self, place: usize) -> Option<&play::Play> {
+        self.sofa.play(place)
+    }
+    /// Tick whatever has just been done of it.
+    fn try_things(&mut self, dt: f64) {
+        if self.menu.page != Page::Flying || self.crashed().is_some() {
+            return;
+        }
+        let seat = self.seat();
+        if self.school.play().is_some_and(|p| seat.is_none_or(|(s, _)| s != p.seat)) {
+            self.school.sit_out();
+        }
+        self.try_together(dt);
+        let Some((seat, deeds)) = seat else { return };
+        if self.school.play().is_none() && seat != Sits::Jet && self.settings.help && self.device != Device::None {
+            self.school.sit(seat, deeds);
+        }
+        let grip = self.school.grip;
+        let did = if seat == Sits::Helicopter { Did { right: grip.right, pull: grip.pull, push: grip.push, turn: grip.turn, jet: &self.now.player } } else { self.school.did(&self.now) };
+        if self.school.practise(&did, Some(deeds), dt) {
+            self.play(Cue::GatePassed);
         }
     }
 
@@ -1861,7 +1976,7 @@ impl App {
             Order::Closer | Order::Looser => self.flight.wing.close_up(order == Order::Closer),
             // The first press brings him in close, where there is something to go under.
             Order::CrossUnder => self.flight.wing.closer_or_across(),
-            Order::Card => self.turn_card(Card::Controls),
+            Order::Card => self.show_controls(raw),
             Order::Timing => {
                 self.settings.timing = !self.settings.timing;
                 self.unsaved = true;
@@ -2567,6 +2682,7 @@ impl App {
                 back: self.back.as_deref().map(|back| (back, BackView { camera: &camera, glass: self.glass, floor: self.shown.player.pos.y - back::body::STANDS })),
                 helo: self.helo.as_ref(),
                 pair: self.pair.as_ref(),
+                sofa: &self.sofa,
                 chooser: self.chooser,
                 land: self.land.as_ref(),
                 runway: self.flight.runway().or_else(|| self.land.runway()),
@@ -2614,9 +2730,13 @@ impl App {
     pub fn first_flight(&self) -> bool {
         self.school.first()
     }
-    /// The skill being asked for.
-    pub fn lesson(&self) -> Option<Skill> {
-        self.school.lesson()
+    /// What is asked for in the first mission, or in a new seat.
+    pub fn lesson(&self) -> Option<play::Deed> {
+        self.school.play().and_then(|p| p.now())
+    }
+    /// The list of things to try, while there is one.
+    pub fn tries(&self) -> Option<&play::Play> {
+        self.school.play()
     }
     /// What is said and drawn on the screen now.
     pub fn caption(&self) -> Caption {

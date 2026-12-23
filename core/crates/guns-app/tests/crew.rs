@@ -304,3 +304,20 @@ fn the_same_presses_give_the_same_flight() {
     };
     assert_eq!(fly(), fly());
 }
+
+/// Each seat has two to four things to try, by what is in the hands, and they are ticked by flying the hoist.
+#[test]
+fn each_seat_has_a_few_things_to_try() {
+    for (a, b) in [(Device::Pad, Device::Pad), (Device::Remote, Device::Pad), (Device::Pad, Device::Remote), (Device::Keyboard, Device::Pad)] {
+        let mut s = two((a, Skill::Careful), (b, Skill::Careful));
+        s.pictures(3);
+        let many = |s: &Sofa, i: usize| s.app.tries_together(i).map_or(0, |p| p.marks().len());
+        assert!((2..=4).contains(&many(&s, 0)) && (3..=4).contains(&many(&s, 1)), "{a:?} {b:?}");
+        s.pictures(60 * 60);
+        let left = [0, 1].map(|i| s.app.tries_together(i).map(|p| (p.now(), p.marks().to_vec())));
+        println!("{a:?} {b:?}: {left:?}");
+        for marks in left.iter().flatten() {
+            assert!(marks.1.iter().filter(|d| !**d).count() <= 1, "all but what this one never needed: {marks:?}");
+        }
+    }
+}

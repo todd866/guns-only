@@ -3,7 +3,8 @@
 //! device, over the real land, through the whole app. What this cannot show is in spec/teaching.md.
 
 use guns_app::flight::Begin;
-use guns_app::teach::{Item, Move, Skill};
+use guns_app::teach::play::{Deed, Seat};
+use guns_app::teach::{Item, Move};
 use guns_app::{App, Glass, Go, Page, Plain};
 use guns_core::frame::{Leg, StartStep};
 use guns_core::units::{to_deg, to_ft, to_kt};
@@ -56,7 +57,7 @@ struct Player {
     pressed: u32,
     thumb: [f32; 2],
     dice: u32,
-    left: Vec<(Skill, f64)>,
+    left: Vec<(Deed, f64)>,
     lowest: f64,
 }
 
@@ -141,7 +142,8 @@ impl Player {
             }
             (Device::Remote, Some(Move::Power(p))) => {
                 self.thumb = [0.0; 2];
-                let on = (self.time * 1.0).fract() < 0.1;
+                // The top is clicked, and the bottom is held.
+                let on = p < 0.0 && !self.app.landing_lesson() || self.time.fract() < 0.1;
                 i.pressed = click(on, if p > 0.0 { button::UP } else { button::DOWN }, &mut self.pressed);
                 i.buttons = self.pressed;
             }
@@ -206,11 +208,11 @@ impl Player {
                     ]))
                 });
                 if self.device == Device::Keyboard {
-                    // Everything but Escape, which would stop the test, and P, which says that they fly already.
-                    let any = (1 << (dice % 20)) & !key::P;
+                    // Everything but Escape and H, which would stop the flight, and P, which says that they fly already.
+                    let any = (1 << (dice % 20)) & !(key::P | key::H);
                     (i.keys_pressed, i.keys) = (any, i.keys | any);
                 } else {
-                    let mut bit = (1 << (dice % 16)) & !(button::MENU | button::Y | button::PLAY_PAUSE);
+                    let mut bit = (1 << (dice % 16)) & !(button::MENU | button::Y | button::PLAY_PAUSE | button::OPTIONS);
                     if self.device == Device::Touch {
                         // There is nothing to press but the menu.
                         bit = 0;
@@ -241,9 +243,9 @@ impl Player {
             self.device,
             self.time - 5.0
         );
-        if std::env::var("TRACE").is_ok_and(|w| before.is_some_and(|b| b.name() == w)) && (self.time * 2.0).fract() < 1.0 / 30.0 {
+        if std::env::var("TRACE").is_ok_and(|w| before.is_some_and(|b| format!("{b:?}").to_lowercase() == w)) && (self.time * 2.0).fract() < 1.0 / 30.0 {
             let j = &self.app.frame().player;
-            println!("   {:.1} bank {:.0} climb {:.1} heading {:.0} lever {:.2} {:.0} kt {:.1} g agl {:.0} {:?}", self.time - 5.0, to_deg(j.att.heading_pitch_bank().2), to_deg(j.vel.elevation()), to_deg(j.vel.heading()), j.throttle, to_kt(j.cas), j.g, to_ft(j.agl), self.app.caption().control);
+            println!("   {:.1} far {:.0} bank {:.0} climb {:.1} heading {:.0} lever {:.2} {:.0} kt {:.1} g agl {:.0} {:?}", self.time - 5.0, self.app.frame().others.first().map_or(0.0, |o| (o.pos - j.pos).length()), to_deg(j.att.heading_pitch_bank().2), to_deg(j.vel.elevation()), to_deg(j.vel.heading()), j.throttle, to_kt(j.cas), j.g, to_ft(j.agl), self.app.caption().control);
         }
         if let Some(skill) = before.filter(|s| self.app.lesson() != Some(*s)) {
             self.left.push((skill, self.time - 5.0));
@@ -273,9 +275,8 @@ fn story(p: &Player, took: f64) -> String {
         .iter()
         .map(|(s, t)| {
             format!(
-                "{} {t:.0}{}",
-                s.name(),
-                if p.app.known().times(*s) > 0 { "" } else { "-" }
+                "{} {t:.0}",
+                format!("{s:?}").to_lowercase()
             )
         })
         .collect();
@@ -302,40 +303,89 @@ fn all(who: Who) -> Vec<(Player, f64)> {
         .collect()
 }
 
+/// Everybody who does what is drawn has done all of it in well under three minutes, and most of it while still laughing.
 #[test]
-fn somebody_willing_learns_to_fly_in_about_five_minutes() {
-    for (p, took) in all(Who::Willing) {
-        for skill in [
-            if p.device == Device::Remote { Skill::Lean } else { Skill::Turn },
-            Skill::Climb,
-            Skill::Height,
-            Skill::Power,
-            Skill::Low,
-        ] {
-            assert!(
-                p.app.known().times(skill) > 0,
-                "{:?} never did {skill:?}",
-                p.device
-            );
+fn whoever_does_as_the_drawing_says_is_through_the_first_mission_soon() {
+    for (who, most) in [(Who::Quick, 110.0), (Who::Willing, 150.0)] {
+        for (p, took) in all(who) {
+            assert!(took < most, "{who:?} {:?} {took}", p.device);
+            // The four things that hands do come first and take no time.
+            let hands = p.left.iter().filter(|(d, _)| matches!(d, Deed::Roll | Deed::Pull | Deed::Faster | Deed::Brake)).map(|(_, t)| *t).fold(0.0, f64::max);
+            assert!(hands < 30.0, "{who:?} {:?} {hands}", p.device);
+            assert!(p.app.known().begun && p.app.known().sat_in(Seat::Jet) && p.app.known().met(Item::Compass));
         }
-        assert!((150.0..420.0).contains(&took), "{took}");
-        assert!(p.app.known().met(Item::Height) && p.app.known().met(Item::Compass));
     }
 }
 
+/// Whoever does something else is left to it. The jet stays theirs, nothing is said again and again, and what is still to
+/// be tried waits in the corner until they feel like it.
 #[test]
-fn a_quick_player_is_not_held_up() {
-    for (_, took) in all(Who::Quick) {
-        assert!(took < 330.0, "{took}");
+fn whoever_flies_about_is_left_alone_and_can_go_on_whenever_they_like() {
+    for who in [Who::Sawing, Who::Masher, Who::Deaf, Who::Frozen] {
+        for device in DEVICES {
+            let mut p = Player::new(who, device);
+            let (mut waited, mut said, mut last) = (0.0, 0, None);
+            while p.time < 5.0 + 150.0 && p.app.first_flight() {
+                p.picture();
+                assert!(!p.app.caption().showing, "nobody else has the jet");
+                waited += if p.app.tries().is_some_and(|t| t.waits()) { 1.0 / 60.0 } else { 0.0 };
+                let line = p.app.caption().line;
+                said += u32::from(line.is_some() && line != last);
+                last = line;
+            }
+            let done = p.app.tries().map_or(7, |t| t.marks().iter().filter(|m| **m).count());
+            println!("{who:?} on {device:?}: {done} done in {:.0} s, {waited:.0} s of it waiting, {said} lines", p.time - 5.0);
+            assert!(said <= 5, "{said}");
+            assert!(waited > 40.0 || !p.app.first_flight(), "{waited}");
+            // And then they feel like it.
+            p.who = Who::Quick;
+            let from = p.time;
+            while p.app.first_flight() {
+                p.picture();
+                assert!(p.time - from < 180.0, "{who:?} {device:?} {:?} {:?}", p.app.lesson(), p.app.caption());
+            }
+        }
     }
 }
 
+/// What has been done already is ticked, whatever was being asked for.
 #[test]
-fn nobody_is_stuck_or_lost_whatever_they_do() {
-    for who in [Who::Sawing, Who::Frozen, Who::Masher, Who::Deaf] {
-        for (_, took) in all(who) {
-            assert!(took < 720.0, "{who:?} {took}");
+fn anything_done_before_it_is_asked_for_is_ticked() {
+    let mut p = Player::new(Who::Quick, Device::Keyboard);
+    let hold = |p: &mut Player, keys: u32, seconds: f64| {
+        for _ in 0..(seconds * 60.0) as u32 {
+            p.time += 1.0 / 60.0;
+            p.app.advance(p.time, &DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() });
         }
+    };
+    hold(&mut p, 0, 0.5);
+    assert_eq!(p.app.lesson(), Some(Deed::Roll));
+    hold(&mut p, key::DOWN, 1.2);
+    hold(&mut p, key::W, 2.0);
+    assert_eq!(p.app.lesson(), Some(Deed::Roll), "it is still the first that has not been done");
+    hold(&mut p, key::LEFT, 0.8);
+    assert_eq!(p.app.lesson(), Some(Deed::Brake), "pull and power are ticked");
+}
+
+/// One press brings the controls up over a flight that has stopped, and any press puts them away.
+#[test]
+fn the_controls_are_one_press_away() {
+    for (device, keys, buttons, touch) in [(Device::Keyboard, key::TAB, 0, [0.0; 2]), (Device::Pad, 0, button::OPTIONS, [0.0; 2]), (Device::Touch, 0, button::A, [-0.80, 0.27])] {
+        let mut p = Player::new(Who::Frozen, device);
+        let still = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
+        let press = DeviceInput { keys, keys_pressed: keys, buttons, pressed: buttons, touch, ..still };
+        let step = |p: &mut Player, i: &DeviceInput| {
+            p.time += 1.0 / 60.0;
+            p.app.advance(p.time, i);
+        };
+        (0..30).for_each(|_| step(&mut p, &still));
+        step(&mut p, &press);
+        assert_eq!(p.app.page(), Page::Paused, "{device:?}");
+        let at = p.app.frame().player.pos;
+        (0..60).for_each(|_| step(&mut p, &still));
+        assert_eq!(p.app.frame().player.pos, at, "it waits");
+        step(&mut p, &press);
+        assert_eq!(p.app.page(), Page::Flying, "{device:?}");
     }
 }
 
@@ -416,7 +466,7 @@ fn left_alone_it_shows_the_first_lesson_for_ever() {
     for _ in 0..60 * 240 {
         p.picture();
     }
-    assert!(p.app.first_flight() && p.app.lesson().is_some());
+    assert!(p.app.first_flight() && p.app.lesson() == Some(Deed::Roll) && p.app.frame().player.agl > 300.0);
 }
 
 #[test]
@@ -533,7 +583,7 @@ fn as_drawn(app: &App) -> u32 {
         Some(Move::Fly([x, y])) => {
             [(x > 0.3, key::RIGHT), (x < -0.3, key::LEFT), (y > 0.3, key::DOWN), (y < -0.3, key::UP)].iter().filter(|k| k.0).fold(0, |all, k| all | k.1)
         }
-        Some(Move::Power(_)) => key::W,
+        Some(Move::Power(p)) => if p > 0.0 { key::W } else { key::S },
         Some(Move::Look(_)) => key::L,
         _ => 0,
     }
@@ -553,11 +603,11 @@ fn uneven_pictures_ask_for_each_thing_once() {
             said.push(now.clone());
         }
         last = now;
-        if app.lesson() == Some(Skill::Point) {
+        if !app.first_flight() {
             break;
         }
     }
-    assert_eq!(app.lesson(), Some(Skill::Point), "{said:?}");
+    assert!(!app.first_flight() && said.len() >= 4, "{said:?} {:?}", app.lesson());
     let mut once = said.clone();
     once.sort();
     once.dedup();
@@ -568,9 +618,9 @@ fn uneven_pictures_ask_for_each_thing_once() {
 /// lesson goes on from where it was, and is flown to its end.
 #[test]
 fn land_may_come_at_any_moment_of_the_first_flight() {
-    for draft in [2.0, 20.0, 50.0, 80.0, 110.0, 150.0] {
+    for draft in [2.0, 8.0, 15.0, 25.0, 40.0, 55.0] {
         // By the time of the gorge there is at least a draft of it.
-        let first: Box<dyn guns_app::Land> = if draft > 90.0 { Box::new(LAND.clone()) } else { Box::new(Plain) };
+        let first: Box<dyn guns_app::Land> = if draft > 30.0 { Box::new(LAND.clone()) } else { Box::new(Plain) };
         let mut app = App::new(first, b"", false);
         let (mut time, mut came) = (0.0, 0);
         while app.first_flight() && time < 600.0 {

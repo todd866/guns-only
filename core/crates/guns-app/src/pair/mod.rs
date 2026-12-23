@@ -40,8 +40,6 @@ const MEANS_IT: f64 = 1.0;
 const SETTLES: f64 = 5.0;
 /// How wide each half looks from side to side, degrees. It is three and a half times as wide as it is high.
 const WIDE: f64 = 96.0;
-/// The names of the controls stay up this long.
-const READ: f64 = 14.0;
 /// How long a crash is looked at.
 const LOOK: f64 = 1.6;
 /// Down for less than this, seconds, is a tap.
@@ -393,9 +391,9 @@ impl Pair {
         if let Intent::Ring(r) = &self.ships[ship].intent { Some((r.heading, r.climb)) } else { None }
     }
 
-    /// The names of the controls are still up.
-    pub fn is_new(&self) -> bool {
-        self.time < READ
+    /// Whoever is in this ship looks round at the other.
+    pub fn watches(&self, ship: usize) -> bool {
+        self.ships[ship].watches
     }
     pub fn is_turning(&self) -> bool {
         self.turning

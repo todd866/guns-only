@@ -77,6 +77,7 @@ pub mod key {
     pub const ENTER: u32 = 1 << 19;
     pub const ESCAPE: u32 = 1 << 20;
     pub const X: u32 = 1 << 21;
+    pub const TAB: u32 = 1 << 22;
 }
 
 /// Raw hardware state, sampled once per display frame. Plain data, so it can cross a C or

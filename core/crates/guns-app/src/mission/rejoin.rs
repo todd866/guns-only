@@ -278,7 +278,7 @@ impl Rejoin {
             _ if self.took.is_some() => None,
             Part::Coming if !caller.begun => Some(if self.turns_right() { "TWO, REJOIN RIGHT" } else { "TWO, REJOIN LEFT" }),
             Part::Coming if self.is_there() => Some("SLIDE IN"),
-            Part::Coming if caller.told.is_none() && self.now > CALLS && self.trail.last().is_some_and(|p| p[0].hypot(p[1]) > 110.0) => Some("TOO FAST. GO PAST ME"),
+            Part::Coming if caller.told.is_none() && self.now > CALLS && self.trail.last().is_some_and(|p| p[0] * p[0] + p[1] * p[1] > 110.0 * 110.0) => Some("TOO FAST. GO PAST ME"),
             Part::Past if self.past.is_some() => Some("COME BACK IN"),
             _ => None,
         }

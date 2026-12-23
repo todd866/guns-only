@@ -2,9 +2,10 @@
 
 use super::{LEAD, Pair, WING};
 use crate::crew::page::COLOURS;
-use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, WHITE};
+use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, Shown, WHITE};
 use crate::mission::rejoin::{BANK, KNOTS, Part, most};
 use crate::mission::rejoin_page::{chart, headline, rows};
+use crate::teach::sofa::{self, Who};
 use guns_core::units::{to_deg, to_ft, to_kt};
 use guns_core::{Device, V3};
 use guns_render::Camera;
@@ -33,7 +34,7 @@ impl Half {
     }
 }
 
-pub fn draw(o: &mut Overlay, p: &Pair, panes: &[Rect], cameras: &[Camera], display: (u32, u32)) {
+pub fn draw(o: &mut Overlay, p: &Pair, panes: &[Rect], cameras: &[Camera], s: &Shown, display: (u32, u32)) {
     if p.is_done() {
         return result(o, p);
     }
@@ -46,7 +47,7 @@ pub fn draw(o: &mut Overlay, p: &Pair, panes: &[Rect], cameras: &[Camera], displ
         other(o, p, *ship, &half, camera);
         numbers(o, p, *ship, &half);
         o.shade_since(from, EDGE);
-        name(o, p, *ship, &half);
+        name(o, p, *ship, &half, s);
         said(o, p, *ship, &half);
     }
 }
@@ -60,7 +61,7 @@ fn badge(o: &mut Overlay, [x, y]: [f32; 2], place: Option<usize>, size: f32) {
 }
 
 /// Who this is, what he does, and the one thing to do now.
-fn name(o: &mut Overlay, p: &Pair, ship: usize, h: &Half) {
+fn name(o: &mut Overlay, p: &Pair, ship: usize, h: &Half, s: &Shown) {
     let place = p.flown_by(ship);
     let (words, ink) = now(p, ship);
     let title = if ship == LEAD { "LEAD" } else { "TWO" };
@@ -70,24 +71,9 @@ fn name(o: &mut Overlay, p: &Pair, ship: usize, h: &Half) {
     badge(o, [left + 46.0, top + 42.0], place, 54.0);
     o.text(title, [left + 90.0, top + 32.0], Align::Left, 21.0, QUIET);
     o.text(&words, [left + 90.0, top + 67.0], Align::Left, 25.0, ink);
-    let rows = controls(ship, place.map_or(Device::Pad, |i| p.devices[i]));
-    if p.is_new() {
-        for (i, (control, does)) in rows.iter().enumerate() {
-            let y = top + 122.0 + 32.0 * i as f32;
-            let from = o.mark();
-            o.text(control, [left + 6.0, y], Align::Left, 19.0, WHITE);
-            o.text(does, [left + 218.0, y], Align::Left, 19.0, QUIET);
-            o.shade_since(from, EDGE);
-        }
-    }
-}
-
-fn controls(ship: usize, device: Device) -> [(&'static str, &'static str); 3] {
-    let look = if ship == LEAD { "LOOK AT TWO" } else { "LOOK AT LEAD" };
-    match device {
-        Device::Remote => [("SLIDE", "WHERE TO GO"), ("TOP / BOTTOM", "FASTER / SLOWER"), ("HOLD CLICK", look)],
-        Device::Keyboard | Device::None => [("ARROWS", "TURN, PULL"), ("W / S", "FASTER / SLOWER"), ("HOLD ENTER", look)],
-        _ => [("LEFT STICK", "TURN, PULL"), ("RT / LT", "FASTER / SLOWER"), ("HOLD A", look)],
+    if let Some(i) = place {
+        let easy = p.easy[i] || p.devices[i] == Device::Remote;
+        sofa::draw(o, s.sofa, &Who { place: i, device: p.devices[i], plain: easy, comfort: &s.settings.comfort }, s.learn.time, [left + 270.0, top + 84.0]);
     }
 }
 
@@ -133,7 +119,7 @@ fn now(p: &Pair, ship: usize) -> (String, Ink) {
         let device = p.lead.map_or(Device::Pad, |i| p.devices[i]);
         let words = match r.part {
             Part::Past => "TWO IS GOING PAST. STAY SMOOTH".into(),
-            Part::Beside | Part::In => format!("TWO IS BESIDE YOU. {} TO LOOK", controls(ship, device)[2].0),
+            Part::Beside | Part::In => format!("TWO IS BESIDE YOU. HOLD {} TO LOOK", taps(device)),
             _ if r.caller.is_some_and(|c| c.told.is_some()) => "GOOD. STAY SMOOTH".into(),
             _ => "GOOD. TELL TWO HOW FAST IT LOOKS".into(),
         };
@@ -176,7 +162,7 @@ fn numbers(o: &mut Overlay, p: &Pair, ship: usize, h: &Half) {
             let what = if faster < -1.0 { "TWO IS SLOWER".into() } else { format!("TWO IS FASTER. BOOK: {most:.0} AT MOST") };
             big(o, x, Align::Right, &format!("{:.0}", faster.abs()), &what, if faster > most + 2.0 { AMBER } else { WHITE });
             if let Some(words) = r.call().filter(|_| r.part == Part::Coming && r.call() != Some("SLIDE IN")) {
-                o.text(&format!("{}: \"{words}\"", taps(p.lead.map_or(Device::Pad, |i| p.devices[i]))), [x, foot - 78.0], Align::Right, 22.0, WHITE);
+                o.text(&format!("{}: \"{words}\"", taps(p.lead.map_or(Device::Pad, |i| p.devices[i]))), [x, foot - 78.0], Align::Right, 22.0, if faster > most + 2.0 { WHITE } else { QUIET });
             }
         }
         return;
@@ -216,7 +202,7 @@ fn other(o: &mut Overlay, p: &Pair, ship: usize, h: &Half, camera: &Camera) {
         // Which way to look for him.
         let round = guns_core::math::wrap_pi((him.pos - s.player().pos).heading() - camera.att.forward().heading());
         let right = round > 0.0;
-        let (x, y) = (if right { h.left + h.wide - SIDE } else { h.left + SIDE }, h.top + h.high * 0.5);
+        let (x, y) = (if right { h.left + h.wide - SIDE } else { h.left + SIDE }, h.top + h.high * if right { 0.5 } else { 0.62 });
         let d = if right { 1.0 } else { -1.0 };
         for side in [-1.0, 1.0f32] {
             o.line([x - d * 20.0, y + side * 20.0], [x, y], 5.0, ink);
