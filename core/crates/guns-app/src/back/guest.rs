@@ -2,6 +2,8 @@
 
 use super::crew::{Caller, Seen};
 use super::spots::GOES;
+use crate::glass::Glass;
+use guns_render::overlay::HEIGHT;
 use super::{Ask, Back, Look, Part, Stage, Word};
 use guns_core::{Device, DeviceInput, button, key};
 
@@ -26,6 +28,8 @@ pub struct Guest {
     place: usize,
     device: Device,
     manner: Manner,
+    /// The picture's width in the overlay's units, and the glass, for whoever has only fingers.
+    pub touches: Option<(f32, Glass)>,
     heard: Vec<(f64, f64)>,
     caller: Caller,
     go: Option<usize>,
@@ -36,7 +40,7 @@ pub struct Guest {
 
 impl Guest {
     pub fn new(place: usize, device: Device, manner: Manner) -> Guest {
-        Guest { place, device, manner, heard: Vec::new(), caller: Caller::default(), go: None, late: if manner == Manner::Lazy { 2.0 } else { 0.5 }, waits: 0.0 }
+        Guest { place, device, manner, touches: None, heard: Vec::new(), caller: Caller::default(), go: None, late: if manner == Manner::Lazy { 2.0 } else { 0.5 }, waits: 0.0 }
     }
 
     /// What is in the hands for one picture of a sixtieth of a second.
@@ -114,11 +118,19 @@ impl Guest {
             Some(Word::Straight) => (button::Y, key::I),
             Some(_) => (if self.device == Device::Remote { button::DOWN } else { button::RB }, key::H),
         };
-        if keys {
+        if let Some((wide, glass)) = self.touches.filter(|_| b != 0) {
+            let order = [button::X, button::Y, button::RB, button::A, button::B];
+            let at = order.iter().position(|o| *o == b).unwrap_or(0);
+            let [l, t, r, f] = super::page::pads(wide, Some(glass))[at];
+            input.touch = [(l + r) / wide - 1.0, 1.0 - (t + f) / HEIGHT];
+            input.pressed |= button::A;
+        } else if keys {
             input.keys_pressed |= k;
             input.keys |= match ask.look { Look::Left => key::D, Look::Right => key::A, Look::Back => 0 };
         } else {
             input.pressed |= b;
+        }
+        if !keys {
             let lean = match ask.look { Look::Left => 0.9, Look::Right => -0.9, Look::Back => 0.0 };
             if self.device == Device::Remote { (input.touch, input.touching) = ([lean, 0.0], 1) } else { input.left[0] = lean }
         }

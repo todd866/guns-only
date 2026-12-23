@@ -79,6 +79,12 @@ pub fn pads(wide: f32, glass: Option<Glass>) -> [[f32; 4]; 5] {
 
 pub fn draw(o: &mut Overlay, b: &Back, v: &View) {
     let k = scale(v.glass);
+    if let Some(g) = v.glass {
+        let point = HEIGHT / g.tall.max(1.0);
+        let from = o.mark();
+        o.text("MENU", [(g.edges[0] + 20.0) * point, (g.edges[1] + 34.0) * point], Align::Left, 14.0 * point, WHITE);
+        o.shade_since(from, EDGE);
+    }
     match b.stage {
         Stage::Choosing => return choosing(o, b, v, k),
         Stage::Over => return b.last().into_iter().for_each(|w| over(o, b, w, k)),
