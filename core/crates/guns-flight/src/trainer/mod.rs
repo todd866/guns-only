@@ -327,7 +327,9 @@ impl Trainer {
         let x = (alpha - pitch::NO_LIFT) * table(&pitch::SLOPE, mach) / most;
         let clean = if x >= 0.0 { table(&pitch::LIFT, x) } else { -0.85 * table(&pitch::LIFT, -x) };
         let (near, far) = pitch::FLAPS;
-        clean * most + self.surfaces.flaps * lerp(near, far, smoothstep(alpha, 7.0, 15.0)) * smoothstep(alpha, -20.0, -4.0) * smoothstep(60.0 - alpha, 0.0, 30.0)
+        clean * most + self.surfaces.flaps * lerp(near, far, smoothstep(alpha, 7.0, 15.0)) * smoothstep(alpha, -20.0, -4.0)
+            // Past the stall they have nothing left to work with.
+            * (1.0 - smoothstep(alpha, 13.0, 17.0))
     }
 
     fn drag_at(&self, lift: f64, mach: f64) -> f64 {
@@ -447,7 +449,7 @@ impl Trainer {
         let high = (self.pos.y - STANDS - below.under(self.pos).height).max(0.0) / SPAN;
         let near = 1.0 - smoothstep(high, 0.0, 0.9);
         let lift = self.lift_at(alpha, mach) * (1.0 + 0.10 * near) + pitch::FROM_Q * q * over_c - pitch::FROM_TAIL * tail;
-        let drag = self.drag_at(lift, mach) - 0.45 * near * pitch::INDUCED * lift * lift + 0.10 * b.abs() + pitch::STALLED.2 * smoothstep(alpha, pitch::STALLED.0, pitch::STALLED.1) + smoothstep(alpha.abs(), 18.0, 70.0) * 0.9;
+        let drag = self.drag_at(lift, mach) - 0.45 * near * pitch::INDUCED * lift * lift + 0.10 * b.abs() + lerp(pitch::STALLED.3, pitch::STALLED.2, self.surfaces.flaps) * smoothstep(alpha, pitch::STALLED.0, pitch::STALLED.1) + smoothstep(alpha.abs(), 18.0, 70.0) * 0.9;
         let side = roll::SIDE * b - roll::SIDE_RUDDER * rudder;
         (self.lift, self.drag) = (lift * press * AREA, drag * press * AREA);
 
