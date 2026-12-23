@@ -13,7 +13,7 @@ use guns_render::{Camera, Quality, Scene};
 
 use crate::offscreen::Stage;
 
-const SCENES: [&str; 15] = ["above", "lineup", "final", "terminal", "freight", "hood", "docks", "merrill", "palmer", "cub", "bar", "glacier", "glider", "highway", "beside"];
+const SCENES: [&str; 16] = ["jet", "above", "lineup", "final", "terminal", "freight", "hood", "docks", "merrill", "palmer", "cub", "bar", "glacier", "glider", "highway", "beside"];
 
 struct Set {
     stage: Stage,
@@ -21,6 +21,8 @@ struct Set {
     life: Life,
     dir: String,
     size: (u32, u32),
+    /// The player, where a picture has him in it.
+    player: Option<JetFrame>,
 }
 
 fn nobody() -> JetFrame {
@@ -39,7 +41,11 @@ impl Set {
             self.life.step(&nobody(), t);
             let sight = Sight::new(camera.eye, camera.att, camera.fov_y, f64::from(self.size.0) / f64::from(self.size.1));
             self.stage.life().show(self.life.picture(&sight, t));
-            let scene = Scene { camera, time: t, ..self.app.scene() };
+            let mut frame = self.app.scene().frame.clone();
+            if let Some(jet) = self.player {
+                frame.player = JetFrame { pos: jet.pos - jet.vel * (f64::from(i) / 60.0), ..jet };
+            }
+            let scene = Scene { camera, time: t, frame: &frame, ..self.app.scene() };
             if i > 0 {
                 self.stage.draw(&scene);
             } else {
@@ -107,6 +113,24 @@ fn scene(set: &mut Set, name: &str) {
             set.draw("final-2", looking(v3(-49_100.0, 24.0, -15_250.0), him.1, 50.0), him.0);
             // And from a jet over the city, twelve kilometres off.
             set.draw("final-3", looking(v3(-40_500.0, 900.0, -11_800.0), v3(-52_000.0, 200.0, -15_500.0), 50.0), him.0);
+        }
+        // What the player sees: from behind his own jet, a freighter on the way down, and a light one on the highway.
+        "jet" => {
+            for (n, (shape, right, up, back, tall)) in [(Shape::Jumbo, 210.0, 70.0, 420.0, 55.0), (Shape::Lightplane, 52.0, 16.0, 95.0, 55.0), (Shape::Cub, 52.0, 24.0, 90.0, 55.0)].into_iter().enumerate() {
+                let (time, at, vel) = set.when(shape, 90.0, |at, v| match n {
+                    0 => (-53_000.0..-51_000.0).contains(&at.x) && at.y < 500.0,
+                    1 => (-24_000.0..-5_000.0).contains(&at.x) && v.x > 0.0 && at.y > 900.0,
+                    _ => (19_000.0..28_000.0).contains(&at.x) && v.length() > 35.0 && v.x > 0.0,
+                });
+                let way = vel.flat().unit();
+                let pos = at - way * back + V3::UP.cross(way) * right + V3::UP * up;
+                let heading = way.heading() - deg(4.0);
+                let att = Quat::from_heading_pitch_bank(heading, deg(3.0), deg(-14.0));
+                set.player = Some(JetFrame { id: JetId(1), kind: guns_core::JetKind::F22, pos, att, vel: V3::from_heading(heading, 0.0) * 160.0, tas: 160.0, g: 1.1, power: 0.7, throttle: 0.7, alive: true, ..Default::default() });
+                let view = Quat::from_heading_pitch_bank(heading - deg(9.0), deg(-5.0), deg(-5.0));
+                set.draw(&format!("jet-{n}"), Camera { eye: pos + view.rotate(v3(5.0, 6.0, -34.0)), att: view, fov_y: deg(tall), near: 0.5 }, time);
+            }
+            set.player = None;
         }
         // Straight down on each apron, to see whether anybody stands in a building.
         "above" => {
@@ -236,7 +260,7 @@ pub fn run(args: &[String]) {
         }
         return;
     }
-    let mut set = Set { stage, app, life, dir: dir.clone(), size };
+    let mut set = Set { stage, app, life, dir: dir.clone(), size, player: None };
     std::fs::create_dir_all(dir).expect("the folder should be writable");
     for s in SCENES.iter().filter(|s| name == "all" || s.contains(name.as_str())) {
         println!("{s}");
