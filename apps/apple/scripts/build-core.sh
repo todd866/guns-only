@@ -4,6 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../../core"
 
+# Xcode copies core/assets into the app whole.
+/usr/bin/env python3 ../tools/private-mail assets
+
 case "${PLATFORM_NAME:-}" in
 appletvos) target=aarch64-apple-tvos ;;
 appletvsimulator) target=aarch64-apple-tvos-sim ;;

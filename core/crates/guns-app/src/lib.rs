@@ -10,6 +10,8 @@ pub mod back;
 pub mod bush;
 mod body;
 mod camera;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod choose;
 pub mod career;
 pub mod circuit;
 mod clock;
@@ -63,7 +65,8 @@ pub mod when;
 pub mod tower;
 pub mod wing;
 
-pub use app::{App, Exposing, Feedback, SKY, weather};
+pub use app::{App, Exposing, Feedback, SKY, Told, weather};
+pub use choose::Group;
 pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS, World, load_heavies_from};
 #[cfg(not(target_arch = "wasm32"))]

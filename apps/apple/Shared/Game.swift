@@ -95,7 +95,7 @@ final class Game {
 
     private func save() {
         // The album is in there too.
-        var bytes = [UInt8](repeating: 0, count: 65_536)
+        var bytes = [UInt8](repeating: 0, count: 1 << 18)
         let count = guns_saved(engine, &bytes, UInt32(bytes.count))
         if count > 0 { UserDefaults.standard.set(Data(bytes.prefix(Int(count))), forKey: Self.settings) }
     }

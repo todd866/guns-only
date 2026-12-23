@@ -1,12 +1,15 @@
 //! Playing through the whole app with no display.
 
 use guns_app::runway::Runway;
-use guns_app::{App, Land, Go, Page, Plain};
+use guns_app::{App, Land, Go, Page, Plain, Told};
 use guns_core::{Device, DeviceInput, Frame, button, key, v3};
 
 /// Somebody who has had the first flight, and somebody who wants no help either.
 const BEEN: &[u8] = b"begun yes";
 const PLAIN: &[u8] = b"begun yes\nhelp off";
+
+mod by_name;
+use by_name::Menus;
 
 struct Player {
     app: App,
@@ -149,9 +152,7 @@ fn land_that_arrives_leaves_the_menu_open() {
     p.frames(10, pad());
     assert!(p.app.run().is_none(), "it waits for the land");
     p.press(button::MENU);
-    p.press(button::DOWN);
-    p.press(button::DOWN);
-    p.press(button::A);
+    AtMenu(&mut p, false).line("else");
     assert_eq!(p.app.page(), Page::Paused);
     p.app.land_arrives(Box::new(Field(true)));
     p.frames(2, pad());
@@ -180,8 +181,7 @@ fn handling_changes_in_the_air_and_is_remembered() {
     // The menu, the page of help, marks off, and then there is a line for it at the foot.
     let change = |p: &mut Player, marks_off: bool| {
         p.press(button::MENU);
-        (0..6).for_each(|_| p.press(button::DOWN));
-        p.press(button::A);
+        AtMenu(p, false).line("comfort");
         if marks_off {
             (0..5).for_each(|_| p.press(button::DOWN));
             p.press(button::A);
@@ -267,7 +267,7 @@ fn the_volume_is_in_the_menu_and_is_remembered() {
     let mut p = Player::new(BEEN);
     p.frames(2, pad());
     p.press(button::MENU);
-    (0..5).for_each(|_| p.press(button::DOWN));
+    (0..Told::down_to(&p.app.told(), "sound")).for_each(|_| p.press(button::DOWN));
     p.press(button::LEFT);
     p.press(button::LEFT);
     assert!((p.app.heard().volume - 0.64).abs() < 1e-6);
@@ -348,9 +348,29 @@ fn keys(frame: &Frame) -> u32 {
     }
 }
 
-/// Which line of the list of things to fly this is.
-fn line(go: Go) -> usize {
-    Go::VALLEY.iter().position(|g| *g == go).expect("it is there")
+/// Somebody at a menu, with buttons or with keys.
+struct AtMenu<'a>(&'a mut Player, bool);
+impl Menus for AtMenu<'_> {
+    fn app(&self) -> &App {
+        &self.0.app
+    }
+    fn line(&mut self, name: &str) {
+        let down = Told::down_to(&self.0.app.told(), name);
+        for _ in 0..down.abs() {
+            self.push(if down > 0 { (key::DOWN, button::DOWN) } else { (key::UP, button::UP) });
+        }
+        self.push((key::ENTER, button::A));
+    }
+}
+impl AtMenu<'_> {
+    fn push(&mut self, (k, b): (u32, u32)) {
+        if !self.1 {
+            return self.0.press(b);
+        }
+        let keyboard = |keys: u32| DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() };
+        self.0.frames(1, DeviceInput { keys_pressed: k, ..keyboard(k) });
+        self.0.frames(3, keyboard(0));
+    }
 }
 
 #[test]
@@ -363,11 +383,7 @@ fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
     };
     p.frames(5, keyboard(0));
     press(&mut p, key::ESCAPE);
-    (0..2).for_each(|_| press(&mut p, key::DOWN));
-    // Something else to fly, and of those straight in.
-    press(&mut p, key::ENTER);
-    (0..line(Go::StraightIn)).for_each(|_| press(&mut p, key::DOWN));
-    press(&mut p, key::ENTER);
+    AtMenu(&mut p, true).choose(Go::StraightIn);
     assert!(p.app.page() == Page::Flying && p.app.frame().approach.active);
 
     let down = guns_app::guns_audio::Cue::Touchdown as usize;
@@ -401,10 +417,7 @@ fn enter_does_nothing_in_the_air_and_the_menu_goes_back_to_free_flight() {
     assert!((p.app.frame().player.pos - before).length() < 100.0);
     for (go, active) in [(Go::StraightIn, true), (Go::About, false)] {
         p.press(button::MENU);
-        (0..2).for_each(|_| p.press(button::DOWN));
-        p.press(button::A);
-        (0..line(go)).for_each(|_| p.press(button::DOWN));
-        p.press(button::A);
+        AtMenu(&mut p, false).choose(go);
         assert_eq!((p.app.page(), p.app.frame().approach.active), (Page::Flying, active));
     }
 }

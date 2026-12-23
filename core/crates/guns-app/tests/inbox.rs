@@ -10,12 +10,9 @@ struct Player {
 }
 
 impl Player {
-    fn new(saved: &[u8], mail: bool) -> Player {
+    fn new(saved: &[u8]) -> Player {
         let mut app = App::new(Box::new(Plain), saved, false);
         app.set_shape((1920, 1080));
-        if mail {
-            app.give_mail(SAMPLE);
-        }
         let mut p = Player { app, clock: 0.0 };
         p.press(0);
         p
@@ -30,42 +27,82 @@ impl Player {
 
 const SAVED: &[u8] = b"begun yes\nlaws original\n";
 
-#[test]
-fn the_menu_has_mail_only_when_there_is_some() {
-    for mail in [false, true] {
-        let mut p = Player::new(SAVED, mail);
-        p.press(button::MENU);
-        assert_eq!(p.app.page(), Page::Paused);
-        p.press(button::DOWN);
-        p.press(button::A);
-        // The second line is the mail, or else it begins the flight again.
-        assert_eq!(p.app.page(), if mail { Page::Paused } else { Page::Flying });
-    }
+/// Sits down at the desk, and says which day it is.
+fn day(p: &mut Player) -> String {
+    // Two presses of the same button too soon after one another are one.
+    (0..5).for_each(|_| p.press(0));
+    p.press(button::MENU);
+    p.press(button::DOWN);
+    p.press(button::A);
+    let saved = p.app.unsaved().expect("something to save");
+    saved.lines().filter(|l| l.starts_with("inbox ") || l.starts_with("sample ")).collect::<Vec<_>>().join(" | ")
 }
 
 #[test]
-fn a_day_is_begun_and_saved() {
-    let mut p = Player::new(SAVED, true);
-    for b in [button::MENU, button::DOWN, button::A, button::A] {
-        p.press(b);
-    }
+fn a_game_with_no_days_of_its_own_has_the_sample() {
+    let mut p = Player::new(SAVED);
+    p.press(button::MENU);
+    assert_eq!(p.app.told()[1].name, "mail");
+    (0..5).for_each(|_| p.press(0));
+    p.press(button::MENU);
+    assert_eq!(day(&mut p), "sample 1");
+}
+
+#[test]
+fn a_campaign_takes_its_place_and_has_its_own_record() {
+    let mut p = Player::new(b"begun yes\nsample 2\nsample-did 1 flew:1\n");
+    p.app.give_mail(&SAMPLE.replace("== day 1", "== day 14").replace("== day 2", "== day 15"));
+    assert_eq!(day(&mut p), "sample 2 | inbox 14");
+    // A broken pack, or an empty one, changes nothing.
+    p.app.give_mail("== day 1\nhello\n");
+    p.app.give_mail("");
+    (0..5).for_each(|_| p.press(0));
+    p.press(button::MENU);
+    assert_eq!(day(&mut p), "sample 2 | inbox 14");
+}
+
+#[test]
+fn a_day_is_over_once_its_flight_is_under_way() {
+    let mut p = Player::new(SAVED);
+    day(&mut p);
+    p.press(button::A);
     assert_eq!(p.app.page(), Page::Paused, "there is a chore");
     p.press(button::A);
     assert_eq!(p.app.page(), Page::Flying);
     let saved = p.app.unsaved().expect("something to save");
-    assert!(saved.contains("over alaska-low"), "{saved}");
-    assert!(saved.contains("inbox 1\ninbox-did 1 opened:1/training answered:1/training trained-ladder flew:1\n"), "{saved}");
-    // With the days gone for a visit, what was done stays.
-    let mut p = Player::new(saved.as_bytes(), false);
+    assert!(saved.contains("over alaska-low") && saved.contains("sample 1 away\nsample-did 1 opened:1/training answered:1/training trained-ladder\n"), "{saved}");
+    // On the web the page begins again over the other map, and goes on from what was saved. This map is not that one, so
+    // no time passes here.
+    for _ in 0..200 {
+        p.press(0);
+    }
+    assert!(p.app.unsaved().is_none_or(|s| !s.contains("flew:1")), "it has not begun");
+}
+
+#[test]
+fn a_minute_of_it_is_enough() {
+    let saved = b"begun yes\nsample 1 away\n";
+    let fly = |p: &mut Player, seconds: usize| {
+        for _ in 0..seconds * 10 {
+            p.clock += 0.1;
+            p.app.advance(p.clock, &DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() });
+        }
+    };
+    let mut p = Player::new(saved);
+    fly(&mut p, 40);
     p.app.fly_to(guns_app::Go::About, &DeviceInput::default());
-    let again = p.app.unsaved().expect("something to save");
-    assert!(again.contains("answered:1/training"), "{again}");
+    fly(&mut p, 80);
+    assert_eq!(day(&mut p), "sample 1", "he turned back for something else");
+    let mut p = Player::new(saved);
+    fly(&mut p, 80);
+    assert_eq!(day(&mut p), "sample 2");
 }
 
 #[test]
 fn a_free_flight_has_nothing_to_do_with_it() {
-    let mut p = Player::new(SAVED, true);
+    let mut p = Player::new(SAVED);
     p.app.fly_to(guns_app::Go::TakeOff, &DeviceInput::default());
     assert_eq!(p.app.page(), Page::Flying);
-    assert!(!p.app.unsaved().expect("something to save").contains("inbox"));
+    let saved = p.app.unsaved().expect("something to save");
+    assert!(!saved.contains("inbox") && !saved.contains("sample"));
 }

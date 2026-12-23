@@ -11,7 +11,8 @@ use crate::helo_play::HeloPlay;
 use crate::helo_view::{self, Seen};
 use crate::pair::Pair;
 use crate::land::Land;
-use crate::menu::{Choice, Elsewhere, Menu, Page};
+use crate::choose::{self, Chooser};
+use crate::menu::{Choice, Menu, Page};
 use crate::runway::{GLIDE, Landing, Runway, Touchdown};
 use crate::settings::{Settings, Steer};
 use crate::teach::caption::{self, Hold};
@@ -102,7 +103,7 @@ pub struct Learn<'a> {
     /// The mail, while somebody is at it.
     pub office: Option<(&'a crate::inbox::office::Office, &'a crate::inbox::Inbox)>,
     /// The line lit on the page of things to fly, while it is open.
-    pub elsewhere: Option<Elsewhere>,
+    pub elsewhere: Option<Chooser>,
     /// Words on the radio, and whether the player may say the next ones.
     pub radio: (Option<&'a crate::tower::Said>, bool),
     /// Where a thumb has put the ring the jet flies to.
@@ -269,9 +270,9 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             office.draw(&mut o, inbox, &room, s.device == Device::Touch);
         }
         (Page::Title, Some(g)) => glass::title(&mut o, s, g),
-        (Page::Paused, Some(g)) if let Some(at) = &s.learn.elsewhere => glass::elsewhere(&mut o, s, g, at),
+        (Page::Paused, Some(g)) if let Some(at) = &s.learn.elsewhere => choose::draw_on_glass(&mut o, s, g, at),
         (Page::Paused, None) if let Some(at) = &s.learn.elsewhere => {
-            lines(&mut o, &at.names(s.learn.learner, s.settings.when, s.album.0), at.lit);
+            choose::draw(&mut o, s, at);
         }
         (Page::Paused, Some(g)) if let Some(d) = &s.learn.desk => {
             let rows: Vec<_> = desk::lines(d, s.settings, &s.learn.teacher.known, s.device).iter().map(|(a, b, _)| (*a, *b)).collect();
@@ -1616,7 +1617,7 @@ mod tests {
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
                                     radio: (Some(&radio), true),
                                     elsewhere: (card.is_none() && view == View::Cockpit)
-                                        .then_some(Elsewhere { phone: true, craft: if helo.is_some() { crate::Craft::Heron } else { crate::Craft::Raptor }, map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
+                                        .then(|| Chooser::new(if helo.is_some() { Some(crate::Go::Still) } else { None }, if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, true, 1)),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,

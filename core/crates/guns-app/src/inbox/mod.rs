@@ -18,19 +18,32 @@ pub type Key = (usize, usize);
 #[derive(Clone, Debug, Default)]
 pub struct Inbox {
     pub days: Vec<Day>,
+    /// They are the two that the game has built in, which have a record of their own.
+    sample: bool,
     day: u32,
     did: Vec<(u32, String)>,
+    /// Seconds since its flight began. Somebody who turns back in the first of them has the day still to come.
+    away: Option<f64>,
+    /// The record of the other set of days, as it was read.
+    other: String,
 }
+
+/// Seconds after which a flight has been flown.
+const FLOWN: f64 = 60.0;
 
 impl Inbox {
     /// `bytes` is the save. A line that makes no sense is skipped.
-    pub fn read(bytes: &[u8]) -> Inbox {
-        let mut out = Inbox::default();
+    pub fn read(bytes: &[u8], days: Vec<Day>, sample: bool) -> Inbox {
+        let mut out = Inbox { days, sample, ..Default::default() };
         for line in String::from_utf8_lossy(bytes).lines() {
             let mut words = line.split_ascii_whitespace();
-            let (Some(kind @ ("inbox" | "inbox-did")), Some(Ok(day))) = (words.next(), words.next().map(str::parse)) else { continue };
-            if kind == "inbox" {
+            let (Some(kind @ ("inbox" | "inbox-did" | "sample" | "sample-did")), Some(Ok(day))) = (words.next(), words.next().map(str::parse)) else { continue };
+            if kind.starts_with("sample") != sample {
+                out.other += line;
+                out.other += "\n";
+            } else if !kind.ends_with("-did") {
                 out.day = day;
+                out.away = words.next().map(|_| 0.0);
             } else {
                 words.for_each(|w| out.did.push((day, w.into())));
             }
@@ -41,13 +54,17 @@ impl Inbox {
     /// It is kept even while there are no days to show, for when there are again.
     pub fn write(&self) -> String {
         if self.day == 0 {
-            return String::new();
+            return self.other.clone();
         }
-        let mut out = format!("inbox {}", self.day);
+        let name = if self.sample { "sample" } else { "inbox" };
+        let mut out = format!("{}{name} {}", self.other, self.day);
+        if self.away.is_some() {
+            out += " away";
+        }
         let mut last = 0;
         for (day, what) in &self.did {
             if *day != last {
-                out += &format!("\ninbox-did {day}");
+                out += &format!("\n{name}-did {day}");
                 last = *day;
             }
             out += " ";
@@ -135,13 +152,27 @@ impl Inbox {
         })
     }
 
-    pub fn fly(&mut self) {
+    /// The day's flight begins, and somebody turns back from it.
+    pub fn set_off(&mut self) {
+        self.away = Some(0.0);
+    }
+    pub fn turn_back(&mut self) {
+        self.away = None;
+    }
+    /// So much of it has been flown. True once, when that is enough for the day to be over.
+    pub fn passes(&mut self, seconds: f64) -> bool {
+        let Some(away) = &mut self.away else { return false };
+        *away += seconds;
+        if *away < FLOWN {
+            return false;
+        }
+        self.away = None;
         self.mark(format!("flew:{}", self.day));
+        true
     }
 }
 
-/// The neutral day that the tests use, and `guns inbox` when it is given no folder.
-#[cfg(not(target_arch = "wasm32"))]
+/// Two neutral days, for a game that has been given no others.
 pub const SAMPLE: &str = concat!("== day 1\n", include_str!("../../tests/inbox/day-001.txt"), "\n== day 2\n", include_str!("../../tests/inbox/day-002.txt"));
 
 #[cfg(test)]
@@ -152,6 +183,10 @@ mod tests {
         let mut inbox = Inbox { days: mail::pack(SAMPLE).expect("the sample is sound"), ..Default::default() };
         inbox.sit_down();
         inbox
+    }
+    fn fly(inbox: &mut Inbox) {
+        inbox.set_off();
+        assert!(!inbox.passes(59.0) && inbox.passes(2.0));
     }
     fn find(inbox: &Inbox, id: &str) -> Option<Key> {
         inbox.list(None).into_iter().find(|k| inbox.mail(*k).id == id)
@@ -164,10 +199,10 @@ mod tests {
         inbox.sit_down();
         assert_eq!(inbox.day(), 1, "sitting down again changes nothing");
         assert!(inbox.flight().is_some());
-        inbox.fly();
+        fly(&mut inbox);
         inbox.sit_down();
         assert_eq!(inbox.day(), 2);
-        inbox.fly();
+        fly(&mut inbox);
         inbox.sit_down();
         assert_eq!(inbox.day(), 2, "after the last day it stays");
     }
@@ -181,7 +216,7 @@ mod tests {
                 inbox.act("answered", fridge);
                 inbox.mark("claimed".into());
             }
-            inbox.fly();
+            fly(&mut inbox);
             inbox.sit_down();
             assert_eq!(find(&inbox, "box-kept").is_some(), claims);
             assert_eq!(find(&inbox, "box-gone").is_some(), !claims);
@@ -192,7 +227,7 @@ mod tests {
     #[test]
     fn old_mail_stays_as_it_was() {
         let mut inbox = begin();
-        inbox.fly();
+        fly(&mut inbox);
         inbox.sit_down();
         let before = inbox.list(None);
         inbox.mark("claimed".into());
@@ -215,13 +250,26 @@ mod tests {
     fn it_is_saved() {
         let mut inbox = begin();
         inbox.mark("claimed".into());
-        inbox.fly();
+        fly(&mut inbox);
         inbox.sit_down();
         inbox.act("opened", (1, 0));
         let text = inbox.write();
-        let again = Inbox::read(format!("begun yes\ninbox what\ninbox-did\n{text}").as_bytes());
+        let again = Inbox::read(format!("begun yes\ninbox what\ninbox-did\nsample 2 away\nsample-did 1 flew:1\n{text}").as_bytes(), Vec::new(), false);
         assert_eq!((again.day, &again.did), (inbox.day, &inbox.did));
-        assert_eq!(again.write(), text);
-        assert_eq!(Inbox::read(b"begun yes\nover alaska-knik\n").write(), "", "an old save has none and gets none");
+        assert_eq!(again.write(), format!("sample 2 away\nsample-did 1 flew:1\n{text}"), "the other days keep theirs");
+        let other = Inbox::read(again.write().as_bytes(), Vec::new(), true);
+        assert_eq!((other.day, other.away, other.did.len()), (2, Some(0.0), 1));
+        assert_eq!(Inbox::read(b"begun yes\nover alaska-knik\n", Vec::new(), false).write(), "", "an old save has none and gets none");
+    }
+
+    #[test]
+    fn somebody_who_turns_back_has_the_day_to_come() {
+        let mut inbox = begin();
+        inbox.set_off();
+        assert!(!inbox.passes(30.0));
+        inbox.turn_back();
+        assert!(!inbox.passes(90.0));
+        inbox.sit_down();
+        assert_eq!(inbox.day(), 1);
     }
 }

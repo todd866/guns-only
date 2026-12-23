@@ -23,7 +23,8 @@ use crate::hud::{self, Card, Learn, Shown};
 use crate::land::{Land, Watered};
 use crate::inbox::Inbox;
 use crate::inbox::office::{Did as Mailed, Office, Room};
-use crate::menu::{Choice, Elsewhere, Go, Menu, Page, Reader};
+use crate::choose::{Chooser, Line, Press};
+use crate::menu::{Choice, Go, Menu, Page, Reader};
 use crate::mission::camera_work::Snap;
 use crate::mission::judge::head_toward;
 use crate::mission::list::{self, Mission};
@@ -138,6 +139,33 @@ pub struct Exposing {
     pub at: guns_render::darkroom::Rect,
 }
 
+/// A line of a menu, for a test: see [`App::told`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    pub name: String,
+    /// What it stands at, if it is one that is turned.
+    pub says: String,
+    /// Where a finger finds it: left, top, right and bottom, on a picture 1080 high.
+    pub area: Option<[f32; 4]>,
+    pub lit: bool,
+    /// The groups are 0 and what is in them 1.
+    pub column: usize,
+}
+
+impl Told {
+    /// How many lines down from the one that is lit, for keys and buttons.
+    pub fn down_to(all: &[Told], name: &str) -> i32 {
+        let to = all.iter().position(|t| t.name == name).unwrap_or_else(|| panic!("{name} is not there: {all:?}"));
+        let from = all.iter().position(|t| t.lit && t.column == all[to].column).unwrap_or(to);
+        to as i32 - from as i32
+    }
+    /// The middle of a line, on glass: across and up, -1..1.
+    pub fn middle(all: &[Told], name: &str, wide: f32) -> [f32; 2] {
+        let [l, t, r, b] = all.iter().find(|t| t.name == name).and_then(|t| t.area).unwrap_or_else(|| panic!("{name} is not there: {all:?}"));
+        [(l + r) / wide - 1.0, 1.0 - (t + b) / guns_render::overlay::HEIGHT]
+    }
+}
+
 pub struct App {
     land: Box<dyn Land>,
     /// Once there is land to live on.
@@ -241,10 +269,12 @@ pub struct App {
     told_more: bool,
     desk: Option<Desk>,
     /// The page of things to fly, while it is open.
-    elsewhere: Option<Elsewhere>,
     /// The mail of a campaign, and the page it is read on while that is open.
     inbox: Inbox,
     office: Option<Office>,
+    elsewhere: Option<Chooser>,
+    /// What was last flown, for that page to open at.
+    flown: Option<Go>,
     /// Whoever is in the tower of the runway he is coming to, and a press of the button to talk to them.
     tower: Option<Tower>,
     talk: bool,
@@ -384,14 +414,16 @@ impl App {
             told_more: false,
             desk: None,
             elsewhere: None,
-            inbox: Inbox::read(saved),
+            inbox: Inbox::read(saved, Vec::new(), true),
             office: None,
+            flown: None,
             tower: None,
             talk: false,
             runway: None,
             bound: None,
             conditions,
         };
+        app.set_mail(crate::inbox::SAMPLE, true);
         if bound.is_some() {
             app.school.dismiss();
             app.bound = bound;
@@ -430,6 +462,9 @@ impl App {
         self.craft = mission.craft;
         self.school.dismiss();
         self.bound = None;
+        if let Some(go) = Go::of_mission(id) {
+            self.is_flown(go);
+        }
         self.conditions = mission.conditions();
         if !mission.light[0].is_empty() {
             self.career.light = mission.id;
@@ -650,7 +685,7 @@ impl App {
     }
 
     /// Width of the picture in the overlay's units.
-    fn wide(&self) -> f32 {
+    pub fn wide(&self) -> f32 {
         self.shape as f32 * HEIGHT
     }
 
@@ -680,7 +715,7 @@ impl App {
     /// What is being flown, or waited for, has something for a second person to do. A scene for two says so here; what each
     /// person does is then in `party`, by place, for as long as their controller works.
     fn takes_two(&self) -> bool {
-        self.helo.as_ref().is_some_and(HeloPlay::takes_two) || self.is_shared() || self.pair.is_some() || matches!(self.bound, Some(Go::Back | Go::NoRadio | Go::Tow)) || self.waits_for_a_crew()
+        self.helo.as_ref().is_some_and(HeloPlay::takes_two) || self.is_shared() || self.pair.is_some() || self.bound.is_some_and(Go::takes_two)
     }
     /// One picture for two people, beside the jet, which waits.
     fn is_shared(&self) -> bool {
@@ -693,9 +728,6 @@ impl App {
     fn nothing_beside(&mut self) {
         (self.back, self.nordo, self.bush, self.pair, self.wheels, self.tow) = (None, None, None, None, None, None);
     }
-    fn waits_for_a_crew(&self) -> bool {
-        self.bound == Some(Go::Crew)
-    }
 
     /// Let the others in, and work out what the first person does. In a menu that is what anybody does.
     fn meet(&mut self, party: Party) -> DeviceInput {
@@ -703,7 +735,7 @@ impl App {
             log::info!("{news:?}");
             if let News::Joined(_) = news {
                 self.play(Cue::Choose);
-                let waits = self.waits_for_a_crew() || self.is_shared() || self.pair.is_some() || matches!(self.bound, Some(Go::Back | Go::NoRadio | Go::Tow));
+                let waits = self.is_shared() || self.pair.is_some() || self.bound.is_some_and(Go::takes_two);
                 match &mut self.helo {
                     Some(helo) if helo.takes_two() => {
                         helo.becomes_a_crew();
@@ -814,6 +846,9 @@ impl App {
         self.speak_to_tower(step.elapsed);
         let at_sea = self.at_sea();
         let helped = self.settings.easy || self.device == Device::Remote;
+        if matches!(self.menu.page, Page::Flying | Page::Viewing) && self.settings.over.is_none_or(|go| go.map() == self.land.map()) {
+            self.unsaved |= self.inbox.passes(step.elapsed);
+        }
         let live = self.run.as_ref().is_some_and(|r| r.is_live());
         if self.menu.page == Page::Viewing && !live {
             self.seconds += step.elapsed;
@@ -1308,7 +1343,7 @@ impl App {
             Button::Album => self.open_album(raw),
             Button::Free => {
                 self.pause_from(raw);
-                self.elsewhere = Some(Elsewhere { map: self.land.map(), craft: Craft::Raptor, phone: self.glass.is_some(), lit: 0 });
+                self.open_chooser();
             }
             Button::Close => {}
             Button::Menu => self.pause_from(raw),
@@ -1537,6 +1572,7 @@ impl App {
         }
         self.bound = None;
         self.note = None;
+        self.is_flown(go);
         // The game opens over the first map unless they left it over the other.
         self.settings.over = self.settings.over.filter(|go| go.map().northern);
         self.unsaved = true;
@@ -2258,7 +2294,7 @@ impl App {
                 self.go(Page::Flying, raw);
             }
             Choice::Else => {
-                self.elsewhere = Some(Elsewhere { map: self.land.map(), craft: if self.helo.is_some() { Craft::Heron } else { self.craft }, phone: self.glass.is_some(), lit: 0 });
+                self.open_chooser();
                 self.reader = Reader::default();
             }
             Choice::Mail => {
@@ -2319,6 +2355,7 @@ impl App {
             }
             Choice::Classic => self.leaving = true,
             Choice::End => {
+                self.inbox.turn_back();
                 (self.run, self.runway, self.helo, self.craft) = (None, None, None, Craft::Raptor);
                 self.nothing_beside();
                 self.begin = Begin::Air;
@@ -2348,15 +2385,20 @@ impl App {
         self.card = if self.card == Some(card) { None } else { Some(card) };
     }
 
-    /// The days of a campaign, as a pack: see inbox/mail.rs. Without any, the menu says nothing about mail.
+    /// The days of a campaign, as a pack: see inbox/mail.rs. They take the place of the sample the game has built in, each with a record of its own.
     pub fn give_mail(&mut self, pack: &str) {
+        self.set_mail(pack, false);
+    }
+    fn set_mail(&mut self, pack: &str, sample: bool) {
         match crate::inbox::mail::pack(pack) {
-            Ok(days) => self.inbox.days = days,
+            Ok(days) if days.is_empty() => {}
+            Ok(days) => self.inbox = Inbox::read(self.inbox.write().as_bytes(), days, sample),
             Err(faults) => faults.iter().for_each(|f| log::error!("mail: line {}: {}", f.line, f.what)),
         }
+        // It can come while somebody is in the menu, and what is lit stays lit.
+        self.office = None;
         let had = self.menu.choices().get(self.menu.item).copied();
         self.menu.mail = !self.inbox.days.is_empty();
-        // It can come while somebody is in the menu, and what is lit stays lit.
         self.menu.item = self.menu.choices().iter().position(|c| Some(*c) == had).unwrap_or(0);
     }
 
@@ -2379,6 +2421,7 @@ impl App {
             Mailed::Fly(go) => {
                 self.play(Cue::Choose);
                 self.fly_to(go, raw);
+                self.inbox.set_off();
             }
         }
     }
@@ -2392,63 +2435,84 @@ impl App {
         }
     }
 
-    /// The page of things to fly. One press goes there.
+    fn open_chooser(&mut self) {
+        self.elsewhere = Some(Chooser::new(self.flown, self.land.map(), self.glass.is_some(), self.couch.people()));
+        self.reader = Reader::default();
+    }
+
+    /// The page of things to fly.
     fn choose_a_flight(&mut self, input: &DeviceInput, raw: &DeviceInput) {
         let Some(mut at) = self.elsewhere else { return };
-        let all = at.all();
-        let mut p = self.reader.read(input);
-        if self.device == Device::Touch && p.choose {
-            match self.glass.and_then(|g| g.line_at(self.wide(), all.len(), input)) {
-                Some(i) => at.lit = i,
-                None => (p.choose, p.back) = (false, true),
+        let p = self.reader.read(input);
+        let did = match self.glass {
+            Some(g) if self.device == Device::Touch && p.choose => at.touch(&g, self.wide(), input),
+            _ => at.press(p),
+        };
+        self.elsewhere = (did != Press::Close).then_some(at);
+        match did {
+            Press::Nothing => {}
+            Press::Close => self.play(Cue::Back),
+            Press::Moved => self.play(Cue::Move),
+            Press::Did(line) => {
+                self.play(Cue::Choose);
+                match (at.flies(line), line) {
+                    (Some(go), _) => self.fly_to(go, raw),
+                    (_, Line::Light) => {
+                        self.career.turn_light();
+                        self.unsaved = true;
+                    }
+                    (_, Line::Day) => self.turn_day(),
+                    _ => {}
+                }
             }
-        }
-        let was = at.lit;
-        if p.up {
-            at.lit = at.lit.saturating_sub(1);
-        }
-        if p.down {
-            at.lit = (at.lit + 1).min(all.len() - 1);
-        }
-        self.elsewhere = (!p.back).then_some(at);
-        if p.back {
-            self.play(Cue::Back);
-        } else if p.choose {
-            self.play(Cue::Choose);
-            self.fly_to(all[at.lit], raw);
-        } else if at.lit != was {
-            self.play(Cue::Move);
         }
     }
 
-    /// Fly something else, from its beginning, or turn to the page that has it.
-    pub fn fly_to(&mut self, what: Go, raw: &DeviceInput) {
-        match what {
-            Go::ToAlaska | Go::ToValley | Go::ToHelicopter | Go::ToSchool => {
-                let map = if what == Go::ToAlaska { &maps::ALASKA } else { &maps::CANYON };
-                let craft = match what {
-                    Go::ToHelicopter => Craft::Heron,
-                    Go::ToSchool => Craft::Swift,
-                    _ => Craft::Raptor,
-                };
-                return self.elsewhere = Some(Elsewhere { map, craft, phone: self.glass.is_some(), lit: 0 });
-            }
-            Go::Light => {
-                self.career.turn_light();
-                self.unsaved = true;
-                return;
-            }
-            Go::When => {
-                self.settings.when = self.settings.when.next();
-                self.unsaved |= self.settings.over.is_some();
-                // A mission has its own.
-                if self.run.is_none() {
-                    self.conditions = self.settings.when.conditions(self.land.map());
-                }
-                return;
-            }
-            _ => {}
+    /// Another day over Alaska, or another hour of it.
+    pub fn turn_day(&mut self) {
+        self.settings.when = self.settings.when.next();
+        self.unsaved |= self.settings.over.is_some();
+        // A mission has its own.
+        if self.run.is_none() {
+            self.conditions = self.settings.when.conditions(self.land.map());
         }
+    }
+
+    /// Something has begun: it is not new any more, and the page opens there next time.
+    fn is_flown(&mut self, go: Go) {
+        self.flown = Some(go);
+        // What the game opens with is nobody's choice, and nothing to write down by itself.
+        self.unsaved |= self.career.tries(go) && self.touched;
+    }
+
+    /// Every line of the menu that is open, by a plain name: for whoever tests the game by pressing on it.
+    pub fn told(&self) -> Vec<Told> {
+        if self.menu.page != Page::Paused || self.card.is_some() {
+            return Vec::new();
+        }
+        let (glass, wide) = (self.glass.as_ref(), self.wide());
+        let column = |names: Vec<(String, String)>, lit: usize| -> Vec<Told> {
+            let areas = glass.map(|g| g.lines(wide, names.len()));
+            let area = |i: usize| areas.as_ref().map(|a| a[i]);
+            names.into_iter().enumerate().map(|(i, (name, says))| Told { name, says, area: area(i), lit: i == lit, column: 0 }).collect()
+        };
+        if let Some(office) = &self.office {
+            let lines = office.told(&self.inbox, &Room { glass: self.glass, wide });
+            return lines.into_iter().map(|(name, area)| Told { name, says: String::new(), area: Some(area), lit: false, column: 0 }).collect();
+        }
+        if let Some(at) = &self.elsewhere {
+            return at.told(glass, wide, self.school.learn(&self.now).learner, self.settings.when, &self.career);
+        }
+        if let Some(d) = &self.desk {
+            let rows = crate::desk::lines(d, &self.settings, &self.school.teacher.known, self.device);
+            return column(rows.iter().map(|(name, value, _)| (name.to_lowercase(), value.to_string())).collect(), d.item);
+        }
+        column(self.menu.choices().iter().map(|c| (format!("{c:?}").to_lowercase(), String::new())).collect(), self.menu.item)
+    }
+
+    /// Fly something else, from its beginning.
+    pub fn fly_to(&mut self, what: Go, raw: &DeviceInput) {
+        self.inbox.turn_back();
         self.bound = Some(what);
         self.settings.over = Some(what);
         self.unsaved = true;

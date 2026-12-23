@@ -1,5 +1,5 @@
 //! `guns inbox [FOLDER] [QUESTIONS.tsv]` reads a campaign's mail over and says everything that is wrong with it. Without a folder it
-//! reads the sample. A list of questions in the folder is read as well.
+//! reads the sample. A list of questions beside the days, and `pieces.tsv` beside that, are read as well.
 //! `guns inbox pictures OUT [WIDTHxHEIGHT] [DEVICE] [FOLDER]` keeps a picture of each page of it.
 
 use crate::offscreen::Stage;
@@ -23,7 +23,10 @@ pub fn run(args: &[String]) {
     });
     let list = args.get(1).map(Into::into).or_else(|| Some(folder?.join("questions.tsv")).filter(|p| p.exists()));
     let questions = list.map(|p| check::questions(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))));
-    let wrong = check::check(&days, questions.as_deref());
+    let beyond = folder.map(|f| f.join("pieces.tsv")).filter(|p| p.exists()).map(|p| check::pieces(&std::fs::read_to_string(p).expect("pieces.tsv")));
+    let (beyond, unread) = beyond.map_or_else(Default::default, |read| read.map_or_else(|why| (Vec::new(), why), |p| (p, Vec::new())));
+    let mut wrong = unread;
+    wrong.extend(check::check(&days, questions.as_deref(), &beyond));
     wrong.iter().for_each(|w| println!("{w}"));
     println!("{} days, {} messages, {} to put right", days.len(), days.iter().map(|d| d.mail.len()).sum::<usize>(), wrong.len());
     if !wrong.is_empty() {

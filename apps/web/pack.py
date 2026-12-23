@@ -17,8 +17,14 @@ import json
 import lzma
 import re
 import struct
+import subprocess
 import sys
 from pathlib import Path
+
+if __name__ == "__main__":
+    # Before anything else: it stops here if there is mail that is not for everybody.
+    if subprocess.run([sys.executable, Path(__file__).resolve().parents[2] / "tools/private-mail", sys.argv[1]]).returncode:
+        sys.exit(1)
 
 import numpy as np
 import zstandard

@@ -208,6 +208,22 @@ impl Office {
         probe.rows(room).1.len().max(1)
     }
 
+    /// Everything there is to press, by name and where it is: for whoever tests the page. A message is called by its own name.
+    pub fn told(&self, inbox: &Inbox, room: &Room) -> Vec<(String, Area)> {
+        let mut all: Vec<(String, Area)> = BAR.iter().map(|b| b.to_lowercase()).zip(room.bar()).collect();
+        let (first, rows, _) = self.rows(room);
+        if room.two() || self.at != At::Page {
+            all.extend(rows.into_iter().enumerate().map(|(i, area)| (inbox.mail(self.list[first + i]).id.clone(), area)));
+        }
+        if self.at == At::Keys {
+            all.extend(LETTERS.iter().map(|b| char::from(*b).to_lowercase().to_string()).chain(WIDE_KEYS.map(str::to_lowercase)).zip(room.keys().1));
+        } else if room.two() || self.at == At::Page {
+            let acts = self.acts(inbox);
+            all.extend(acts.iter().map(|(words, _)| words.to_lowercase()).zip(Office::flow(&acts, room)));
+        }
+        all
+    }
+
     /// `tap` is where a finger came down, in overlay units.
     pub fn obey(&mut self, inbox: &mut Inbox, mut p: Presses, tap: Option<[f32; 2]>, room: &Room) -> Did {
         if let Some(at) = tap {
@@ -339,7 +355,6 @@ impl Office {
             self.row = self.list.iter().position(|k| *k == chore).unwrap_or(self.row);
             return Did::Chose;
         }
-        inbox.fly();
         Did::Fly(go)
     }
 
@@ -627,6 +642,8 @@ mod tests {
         let (mut inbox, mut office) = begin(true);
         assert_eq!(press(&mut office, &mut inbox, "x"), Did::Fly(Go::Low));
         assert!(inbox.list(None).iter().all(|k| !inbox.has("opened", *k)));
+        inbox.set_off();
+        inbox.passes(61.0);
         Office::new(&mut inbox);
         assert_eq!(inbox.day(), 2);
     }
@@ -640,6 +657,8 @@ mod tests {
         press(&mut office, &mut inbox, "bb");
         assert_eq!(press(&mut office, &mut inbox, "x"), Did::Chose);
         assert_eq!(press(&mut office, &mut inbox, "x"), Did::Fly(Go::Low));
+        inbox.set_off();
+        inbox.passes(61.0);
         assert_eq!(press(&mut Office::new(&mut inbox), &mut inbox, "x"), Did::Fly(Go::Gravel));
     }
 

@@ -1,14 +1,16 @@
 # The mail
 
-A day of a campaign can begin at a desk. MAIL is in the pause menu when the game has been given some days, and is not there otherwise. Free flights have nothing to do with it.
+A day of a campaign can begin at a desk. MAIL is in the pause menu once the first flight is done. Free flights have nothing to do with it.
 
 FLY is lit when the page opens: one press and the day's flight begins, whatever has or has not been read. Mail is never thrown away. What was deleted leaves the list, and SEARCH still finds it. There are no scores, and nothing says that one message matters more than another.
 
 ## Where the days are
 
-`core/assets/inbox/day-001.txt`, `day-002.txt` and so on. That folder is not in this repository. The apps read it if it is among their files. The web build sends it as one file, `mail`, which is fetched after the game has begun. **Anybody can read what the web build sends.** Two neutral days for the tests are in `core/crates/guns-app/tests/inbox/`.
+Two neutral days are built in, from `core/crates/guns-app/tests/inbox/`. A campaign's own are `core/assets/inbox/day-001.txt`, `day-002.txt` and so on, which take the place of those and have a record of their own in the save. That folder is not in this repository. The apps read it if it is among their files, and the web build sends it as one file, `mail`, fetched after the game has begun.
 
-A day is over once its flight has begun. The next time somebody opens the mail it is the next day there is a file for.
+**Anybody can read what is in a build.** So `tools/private-mail` stops the web, Mac and TV builds when that folder has anything but the sample in it. Set `GUNS_PRIVATE_DAYS=1` to let days through. Questions and pieces never go through.
+
+A day is over once its flight has gone on for a minute. Somebody who goes to something else before that has the day still to come. The next time somebody opens the mail it is the next day there is a file for.
 
 ## A day
 
@@ -50,6 +52,13 @@ Marks are kept for good, each with the day it was given, so old mail stays as it
 - A day on which somebody could be left with nothing to fly. Every mixture of marks is tried, even some that nobody could have.
 - Anything too long for one page of a phone, either way up.
 - More than three days with a chore, more than one chore in a day, or a chore that is about a question.
-- With `questions.tsv` in the folder (a line of headings, then a name, a tab and the question): a question with fewer than three pieces, or all of one kind. Mail and attachments are the kinds it knows.
+- With `questions.tsv` in the folder (a line of headings, then a name, a tab and the question): a question with fewer than three pieces, or all of one kind. Mail and attachments count, and so do the lines of `pieces.tsv`, if there is one.
+
+`pieces.tsv` lists what there is outside the mail: a line of headings, then the question's name, the kind of place, where it is and what is there, with tabs between. The kinds are `radio`, `tv`, `board` (a noticeboard) and `sight` (seen from the air or the road).
+
+```
+question	kind	where	what
+van-3	sight	Lake Hood, by the float planes	a van with a 3 on its door
+```
 
 `guns inbox pictures OUT 1920x1080 pad FOLDER` draws it. A phone is `780x1688 touch`.

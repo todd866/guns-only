@@ -37,12 +37,38 @@ pub fn questions(text: &str) -> Vec<(String, String)> {
     text.lines().skip(1).filter_map(|l| l.split_once('\t')).map(|(id, rest)| (id.trim().into(), rest.split('\t').next().unwrap_or("").trim().into())).collect()
 }
 
-/// Everything that is wrong with these days, in the order of the days, then with the questions.
-pub fn check(days: &[Day], questions: Option<&[(String, String)]>) -> Vec<String> {
+/// Places outside the mail where somebody can find a piece of an answer.
+const PLACES: [&str; 4] = ["radio", "tv", "board", "sight"];
+
+/// One of those: the question, the kind of place, where, and what is there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub question: String,
+    pub kind: &'static str,
+}
+
+/// The pieces of a list, one to a line under a line of headings, with tabs between its four columns. What is wrong with it is
+/// said with the line.
+pub fn pieces(text: &str) -> Result<Vec<Piece>, Vec<String>> {
+    let (mut out, mut wrong) = (Vec::new(), Vec::new());
+    for (i, line) in text.lines().enumerate().skip(1).filter(|(_, l)| !l.trim().is_empty()) {
+        let columns: Vec<&str> = line.split('\t').map(str::trim).collect();
+        let kind = columns.get(1).and_then(|k| PLACES.iter().find(|p| *p == k));
+        match kind {
+            _ if columns.len() != 4 || columns.iter().any(|c| c.is_empty()) => wrong.push(format!("pieces, line {}: it needs a question, a kind, where and what", i + 1)),
+            None => wrong.push(format!("pieces, line {}: {} is none of {}", i + 1, columns[1], PLACES.join(", "))),
+            Some(kind) => out.push(Piece { question: columns[0].into(), kind }),
+        }
+    }
+    if wrong.is_empty() { Ok(out) } else { Err(wrong) }
+}
+
+/// Everything that is wrong with these days, in the order of the days, then with the questions. `beyond` is what there is outside the mail.
+pub fn check(days: &[Day], questions: Option<&[(String, String)]>, beyond: &[Piece]) -> Vec<String> {
     let mut wrong = Vec::new();
     let mut had: BTreeSet<String> = BTreeSet::new();
     let mut chores = Vec::new();
-    let mut pieces: Vec<(&str, &str)> = Vec::new();
+    let mut pieces: Vec<(&str, &str)> = beyond.iter().map(|p| (p.question.as_str(), p.kind)).collect();
     let inbox = Inbox { days: days.to_vec(), ..Default::default() };
     if days.is_empty() {
         wrong.push("there are no days".into());
@@ -160,7 +186,7 @@ mod tests {
     const FLY: &str = "[fly]\nfrom: A\nto: B\nsubject: C\nat: 06:00\ngives: flight alaska-low\n\nGo.\n";
 
     fn told(text: &str, questions: Option<&[(String, String)]>) -> String {
-        check(&pack(text).expect("it reads"), questions).join("\n")
+        check(&pack(text).expect("it reads"), questions, &[]).join("\n")
     }
 
     #[test]
@@ -221,5 +247,19 @@ mod tests {
         let text = format!("== day 1\n{FLY}[a]\n{HEAD}about: why\n\nx\n[b]\n{HEAD}about: why, who\n\nx\n[c]\n{HEAD}about: why\n\nx\n");
         let said = told(&text, Some(&list));
         assert!(said.contains("why (Why?) has 3 of 3 pieces, of 1 of 2 kinds") && said.contains("how (How?) has 0 of 3") && said.contains("about who"), "{said}");
+    }
+
+    #[test]
+    fn pieces_outside_the_mail_count() {
+        let list = [("why".to_string(), "Why?".to_string())];
+        let days = pack(&format!("== day 1\n{FLY}")).expect("it reads");
+        let read = |rows: &str| pieces(&format!("question\tkind\twhere\twhat\n{rows}"));
+        let three = read("why\tradio\tthe van\ta song\nwhy\ttv\tthe bar\tthe news\n\nwhy\tsight\tthe lake\ta boat\n").expect("it reads");
+        assert_eq!(check(&days, Some(&list), &three), Vec::<String>::new());
+        assert!(check(&days, Some(&list), &three[..2])[0].contains("2 of 3 pieces, of 2 of 2 kinds"));
+        let stray = read("who\tboard\tthe hall\ta note\n").expect("it reads");
+        assert!(check(&days, Some(&list), &stray).iter().any(|w| w.contains("about who")));
+        assert_eq!(read("why\tradio\tx\ty\nwhy\tpaper\tx\ty\nwhy\ttv\tx\n").expect_err("two are wrong").len(), 2);
+        assert!(read("why\tpaper\tx\ty\n").expect_err("it is wrong")[0].contains("line 2: paper"));
     }
 }
