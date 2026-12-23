@@ -2,7 +2,7 @@
 
 use super::body::{BEHIND, Body, Thing};
 use crate::land::Land;
-use guns_core::math::sin_cos;
+use guns_core::math::{exp, sin, sin_cos};
 use guns_core::units::deg;
 use guns_core::{JetFrame, JetId, JetKind, Quat, Side, V3, v3};
 use guns_render::land::Visitor;
@@ -26,7 +26,7 @@ pub struct Go {
 }
 
 pub const GOES: [Go; 3] = [
-    Go { name: "SPOT TWO", mark: [-28.0, -70.0], from: [54.0, 5.0], off: 0.0, cart: false },
+    Go { name: "SPOT TWO", mark: [-28.0, -70.0], from: [50.0, 5.0], off: 0.0, cart: false },
     Go { name: "SPOT FOUR", mark: [-28.0, 45.0], from: [62.0, 9.0], off: -4.0, cart: false },
     Go { name: "SPOT TWO AGAIN", mark: [-28.0, -70.0], from: [64.0, 6.0], off: 2.0, cart: true },
 ];
@@ -36,11 +36,15 @@ const PARKED: [(JetKind, [f64; 2]); 4] = [
     (JetKind::OpenAirlifter, [-28.0, 114.0]),
     (JetKind::F22, [-33.0, 2.6]),
     (JetKind::F22, [-33.0, -15.5]),
-    (JetKind::F22, [-33.0, -125.0]),
+    (JetKind::F22, [-33.0, -111.9]),
 ];
 /// The light cart, from the mark: out to one side, where the outer engine on the left has to pass. Whoever looks straight
 /// back sees it slide out of the picture.
 const CART: [f64; 2] = [6.0, -22.5];
+/// Three cones across the line behind the mark. With the wheels on it the end of the ramp is this far short of them, metres,
+/// and whoever stands there can only just see their tops.
+pub const SHORT: f64 = 3.6;
+const CONES: [[f64; 2]; 3] = [[-15.9 - SHORT, -1.7], [-15.9 - SHORT, 0.0], [-15.9 - SHORT, 1.7]];
 
 fn on_the_apron([ahead, right]: [f64; 2]) -> [f64; 2] {
     let (s, c) = sin_cos(deg(FACES));
@@ -80,25 +84,32 @@ impl Go {
             }
         }).collect();
         if self.cart {
-            all.push(Thing { name: "the light cart", lines: vec![([self.place(CART); 2], 1.5)] });
+            all.push(Thing { name: "the light cart", lines: vec![([self.place(CART); 2], 0.9)] });
         }
         all
     }
 
     /// The aircraft that stand about, for the picture.
-    pub fn others(&self, land: &dyn Land) -> Vec<JetFrame> {
+    /// One that has just been touched, by name and so many seconds ago, rocks on its wheels.
+    pub fn others(&self, land: &dyn Land, touched: Option<(&str, f64)>) -> Vec<JetFrame> {
+        let right = self.mark[1];
         PARKED.iter().enumerate().map(|(i, (kind, at))| {
             let [x, z] = on_the_apron(*at);
             let high = if *kind == JetKind::F22 { crate::runway::standing(0.0) } else { super::body::STANDS };
-            let mut jet = JetFrame { id: JetId(70 + i as u32), side: Side::Friend, kind: *kind, pos: v3(x, land.height(x, z) + high, z), att: Quat::from_heading_pitch_bank(deg(FACES), 0.0, 0.0), on_ground: true, running: 0.0, ..Default::default() };
+            // The one beside the wing that is nearest.
+            let mine = touched.filter(|(name, _)| (*name == "the parked jet") == (*kind == JetKind::F22) && *name != "the light cart" && (at[1] - right).abs() < 80.0);
+            let lean = mine.map_or(0.0, |(_, t)| deg(3.0) * exp(-1.3 * t) * sin(4.4 * t));
+            let mut jet = JetFrame { id: JetId(70 + i as u32), side: Side::Friend, kind: *kind, pos: v3(x, land.height(x, z) + high, z), att: Quat::from_heading_pitch_bank(deg(FACES), 0.0, lean), on_ground: true, running: 0.0, ..Default::default() };
             jet.surfaces.gear = 1.0;
             jet
         }).collect()
     }
 
-    pub fn visitors(&self) -> Vec<Visitor> {
-        let cart = Visitor { name: "light cart", at: self.place(CART), heading: deg(FACES + 40.0), room: 4.0 };
-        if self.cart { vec![cart] } else { Vec::new() }
+    /// The cones, and the cart, whose mast is not what it was once it has been hit.
+    pub fn visitors(&self, hit: bool) -> Vec<Visitor> {
+        let cart = Visitor { name: if hit { "light cart leaning" } else { "light cart" }, at: self.place(CART), heading: deg(FACES + 40.0), room: 4.0 };
+        let cones = CONES.map(|at| Visitor { name: "cone", at: self.place(at), heading: 0.0, room: 1.0 });
+        cones.into_iter().chain(self.cart.then_some(cart)).collect()
     }
 }
 

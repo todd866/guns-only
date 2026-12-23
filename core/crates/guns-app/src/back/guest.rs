@@ -10,6 +10,8 @@ pub enum Manner {
     Good,
     /// Turns the wheel the way the tail should go on the picture, which is the wrong way.
     WrongWay,
+    /// Does what he is told a second and a half after everybody else.
+    Lazy,
     /// Drives, and never touches the brake.
     NoBrake,
     /// Says that it is clear to back, and then nothing.
@@ -34,7 +36,7 @@ pub struct Guest {
 
 impl Guest {
     pub fn new(place: usize, device: Device, manner: Manner) -> Guest {
-        Guest { place, device, manner, heard: Vec::new(), caller: Caller::default(), go: None, late: 0.5, waits: 0.0 }
+        Guest { place, device, manner, heard: Vec::new(), caller: Caller::default(), go: None, late: if manner == Manner::Lazy { 2.0 } else { 0.5 }, waits: 0.0 }
     }
 
     /// What is in the hands for one picture of a sixtieth of a second.

@@ -404,8 +404,17 @@ fn grandstand(m: &mut Making<'_>) {
     }
 }
 
+fn cone(m: &mut Making<'_>) {
+    m.ball([0.0, 0.03, 0.0], [0.24, 0.03, 0.24], 0.0, DARK, 0.0, WOOL);
+    for (low, high, wide, narrow, color) in [(0.03, 0.42, 0.17, 0.115, ORANGE), (0.42, 0.62, 0.115, 0.08, WHITE), (0.62, 0.92, 0.08, 0.03, ORANGE)] {
+        m.stick([0.0, low, 0.0], [0.0, high, 0.0], [wide, narrow], color, WOOL);
+    }
+}
+
 /// Four lamps on a mast, on two wheels, and a generator to run them. Somebody has left it here.
-fn light_cart(m: &mut Making<'_>) {
+fn light_cart(m: &mut Making<'_>, leans: f32) {
+    // How far over the top of the mast is, metres, from where something ran into it.
+    let over = |y: f32| leans * ((y - 1.3) / 6.1).max(0.0);
     const YELLOW: Color = [0.62, 0.40, 0.03];
     m.ball([0.0, 0.95, 0.0], [0.72, 0.55, 1.15], 0.0, YELLOW, 0.0, METAL);
     m.sheet([[-0.66, 0.45, -1.1], [0.66, 0.45, -1.1], [0.66, 1.35, -1.1], [-0.66, 1.35, -1.1]], YELLOW, METAL);
@@ -418,9 +427,10 @@ fn light_cart(m: &mut Making<'_>) {
     }
     m.sheet([[-0.66, 1.35, -1.1], [0.66, 1.35, -1.1], [0.66, 1.35, 1.1], [-0.66, 1.35, 1.1]], YELLOW, METAL);
     m.stick([0.0, 0.5, 1.1], [0.0, 0.35, 2.4], [0.06, 0.05], DARK, METAL);
-    m.stick([0.0, 1.3, -0.5], [0.0, 7.4, -0.5], [0.11, 0.06], LENS, METAL);
-    m.stick([-1.0, 7.3, -0.5], [1.0, 7.3, -0.5], [0.05, 0.05], LENS, METAL);
+    m.stick([0.0, 1.3, -0.5], [over(7.4), 7.4 - 0.12 * leans, -0.5], [0.11, 0.06], LENS, METAL);
+    m.stick([over(7.3) - 1.0, 7.3 + 0.18 * leans, -0.5], [over(7.3) + 1.0, 7.3 - 0.45 * leans, -0.5], [0.05, 0.05], LENS, METAL);
     for (x, y) in [(-0.8, 7.62), (0.8, 7.62), (-0.8, 6.95), (0.8, 6.95)] {
+        let (x, y) = (x + over(y), y - (x * 0.31 + 0.13) * leans);
         m.ball([x, y, -0.42], [0.34, 0.25, 0.14], 0.25, WHITE, 0.0, METAL);
         m.ball([x, y, -0.56], [0.36, 0.27, 0.10], 0.25, DARK, 0.0, METAL);
     }
@@ -432,7 +442,7 @@ pub fn add(kit: &mut Kit) {
     let yellow = |m: &mut Making<'_>| stall(m, [0.60, 0.44, 0.05]);
     let waving = |m: &mut Making<'_>| standing(m, [0.0, 0.0], ORANGE, CREAM, true);
     type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
-    let all: [Maker<'_>; 19] = [
+    let all: [Maker<'_>; 21] = [
         ("sheep", &sheep),
         ("spotter", &spotter),
         ("windrow", &windrow),
@@ -451,7 +461,9 @@ pub fn add(kit: &mut Kit) {
         ("blue stall", &blue),
         ("yellow stall", &yellow),
         ("grandstand", &grandstand),
-        ("light cart", &light_cart),
+        ("light cart", &|m: &mut Making<'_>| light_cart(m, 0.0)),
+        ("light cart leaning", &|m: &mut Making<'_>| light_cart(m, 1.9)),
+        ("cone", &cone),
     ];
     for (name, make) in all {
         if kit.find(name).is_err() {

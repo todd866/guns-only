@@ -64,3 +64,13 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - A hovering helicopter blows loose snow into a cloud that hides the ground, and snow going past can look like the aircraft sliding. The pilot picks something fixed to look at. How high ours begins, how thick it gets and that it thins as the snow blows away are guesses. (judgement)
 - The ship's circle, its speed and how far it moves in a sea are ours. (judgement)
 - On a moving deck: a green light means land or take off. Look at the middle of the ship, which moves least, and land at the top of the swell, never as it is coming up. After that, chocks and chains before anything else. From a public joint manual of 1997, old enough to be used for shape only. (link wanted)
+
+## Backing a C-17
+
+- From its operating manual, Air Force Manual 11-2C-17 Volume 3 of 19 August 2024, open to the public: a loadmaster on the ramp talks without a break, about turns, about the distance left and about where to stop; "stop" is obeyed at once, whatever was said before; if they cannot hear each other the pilot stops; and backwards nothing comes within 25 ft of anything ([AFMAN 11-2C-17V3](https://www.e-publishing.af.mil/) 5.12). It gives no script.
+- "Number one", "more turn", "less turn" and the count from five to "stop" are from a loadmaster's reference card that we have only seen in extracts. So is the pace, 3 to 4 knots. (link wanted)
+- "Clear to back", "backing", "straight back" and the ways of saying that a wing is good. (invented)
+- 174 ft long and 169 ft 10 in across: the Air Force's fact sheet. (link wanted)
+- Four seconds of silence before it stops, how hard it pushes and brakes, how much it rocks, where the wheels stand, and that a hard stop can put the ramp on the ground. (judgement)
+- The cones, the numbers of the spots, who is parked there, and that people change places after each go. (invented)
+- A light cart left since last time: another kind of transport, backing out of a spot in Australia that its crew had used for weeks, hit one that somebody had put there meanwhile. (link wanted)

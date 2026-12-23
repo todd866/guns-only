@@ -80,6 +80,16 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   and `bad-gear` each do one thing wrong.
 - Tell `renderer.land.next` where the camera will jump to, and the trees there are grown beforehand.
 
+## On the ground
+
+- `guns-app/src/back` is backing a C-17 up. `body.rs` rolls it, `spots.rs` is the three goes as data, `crew.rs` is the loadmaster
+  and the pilot when the game is either, `mod.rs` holds everybody to the rules, `words.txt` is what they say.
+- `App::back_up(Back)` starts it. `Back::pilot` and `Back::master` are places on the couch; nobody is the game.
+- `guns back FOLDER 960x540 ramp|drives|both pad|keyboard|remote|touch 5 good|wrong|silent|useless` keeps a picture every five
+  seconds. Two more numbers begin at one go and at a second of it.
+- `tests/back.rs` has players for every device who are good, slow, silent, wrong or asleep.
+- `airlifter_open.glb` is the same airlifter on its wheels with its ramp down, made by `heavies.py`. It is seen close only from the ramp.
+
 ## The sky
 
 | File | What it does |

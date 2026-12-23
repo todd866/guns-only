@@ -88,7 +88,7 @@ pub enum Crew {
 }
 
 impl Crew {
-    pub const ALL: [Crew; 3] = [Crew::Drives, Crew::OnTheRamp, Crew::Both];
+    pub const ALL: [Crew; 3] = [Crew::OnTheRamp, Crew::Drives, Crew::Both];
 }
 
 /// How one go went.
@@ -109,6 +109,8 @@ pub struct Went {
     /// It was given up, a long way off the line, or with its wheels on the grass.
     pub lost: bool,
     pub grass: bool,
+    /// It went on past the mark, over a cone.
+    pub cone: bool,
 }
 
 impl Went {
@@ -116,7 +118,7 @@ impl Went {
         self.nearest.0 <= 0.0
     }
     pub fn kept_the_rule(&self) -> bool {
-        self.nearest.0 >= RULE && !self.sat && !self.lost && !self.grass
+        self.nearest.0 >= RULE && !self.sat && !self.lost && !self.grass && !self.cone
     }
 }
 
@@ -160,7 +162,8 @@ pub struct Back {
     pub nobody: bool,
     stop: Option<(f64, f64)>,
     now: Went,
-    still: f64,
+    /// Seconds that it has stood with the brakes on.
+    pub still: f64,
     /// Seconds since it touched something, while the picture still shakes.
     pub bump: Option<f64>,
     things: Vec<Thing>,
@@ -172,11 +175,11 @@ pub struct Back {
     orders: Orders,
     readers: [Reader; PLACES],
     /// How far it has been this time.
-    ran: f64,
+    pub ran: f64,
 }
 
 fn fresh(go: usize) -> Went {
-    Went { go, nearest: (f64::MAX, "", Part::Tail), off: [0.0; 2], ran_on: 0.0, silences: 0, sat: false, cart: false, lost: false, grass: false }
+    Went { go, nearest: (f64::MAX, "", Part::Tail), off: [0.0; 2], ran_on: 0.0, silences: 0, sat: false, cart: false, lost: false, grass: false, cone: false }
 }
 
 impl Default for Back {
@@ -229,7 +232,7 @@ impl Back {
         self.go = go;
         self.body = GOES[go].begin();
         self.things = GOES[go].things();
-        self.visitors = GOES[go].visitors();
+        self.visitors = GOES[go].visitors(false);
         (self.cleared, self.braked, self.nobody) = (false, true, false);
         (self.told, self.silent, self.talks_for, self.still, self.ran) = (0.0, 0.0, 0.0, 0.0, 0.0);
         (self.look, self.stop, self.bump, self.now) = (Look::Back, None, None, fresh(go));
@@ -280,6 +283,26 @@ impl Back {
     }
     pub fn talks(&self) -> bool {
         self.master.is_some_and(|i| self.here[i])
+    }
+
+    /// The same go from its beginning, by the same people.
+    pub fn again(mut self) -> Back {
+        if self.stage == Stage::Over {
+            self.went.pop();
+        }
+        if self.stage == Stage::Done {
+            (self.go, self.went) = (0, Vec::new());
+        }
+        if self.stage != Stage::Choosing {
+            self.stage = Stage::Backing;
+        }
+        self.begin(self.go);
+        self
+    }
+
+    /// The other way round, because somebody asked for it. Alone, it is the game that takes the other job.
+    pub fn swap(&mut self) {
+        (self.pilot, self.master) = (self.master, self.pilot);
     }
 
     /// Whoever talked drives, and whoever has waited longest talks.
@@ -516,6 +539,15 @@ impl Back {
             self.body.step(self.body.wheel, 0.0, 1.0);
             return;
         }
+        if let Some(t) = self.bump {
+            // Time to see what it did, before the numbers.
+            self.body.step(self.body.wheel, 0.0, 1.0);
+            if t > 2.8 {
+                self.went.push(self.now);
+                self.stage = Stage::Over;
+            }
+            return;
+        }
         self.silent += DT;
         let rooms = [Part::Left, Part::Tail, Part::Right].map(|p| room(&self.body, p, &self.things));
         let off = GOES[self.go].off(&self.body);
@@ -587,15 +619,23 @@ impl Back {
             (self.now.grass, self.cleared) = (true, false);
             self.brakes();
         }
-        let touched = self.now.touched() && self.bump.is_none();
-        if touched {
+        if self.now.touched() && self.bump.is_none() {
             self.body.jolt();
             self.bump = Some(0.0);
+            self.voice.hush();
+            // Everybody looks at it.
+            self.look = match self.now.nearest.2 {
+                Part::Left => Look::Left,
+                Part::Tail => Look::Back,
+                Part::Right => Look::Right,
+            };
+            self.visitors = GOES[self.go].visitors(self.now.nearest.1 == "the light cart");
         }
+        self.now.cone |= off.0[0] < -spots::SHORT && off.0[1].abs() < 4.0;
         self.still = if self.body.stopped() && self.braked { self.still + DT } else { 0.0 };
         // Stopped because somebody said so, where there is nothing more to be done.
         let there = off.0[0] < THERE || self.now.cart || self.now.lost || self.now.grass;
-        if touched || self.still > 1.8 && there && !self.cleared && self.ran > 1.0 || self.now.sat && self.body.stopped() && self.still > 1.2 {
+        if self.still > 1.8 && there && !self.cleared && self.ran > 1.0 || self.now.sat && self.body.stopped() && self.still > 1.2 {
             self.went.push(self.now);
             self.stage = Stage::Over;
         }
@@ -623,7 +663,7 @@ impl Back {
             ..Default::default()
         };
         player.surfaces.gear = 1.0;
-        Frame { time: self.time, player, others: GOES[self.go].others(land), ..Default::default() }
+        Frame { time: self.time, player, others: GOES[self.go].others(land, self.bump.map(|t| (self.now.nearest.1, t))), ..Default::default() }
     }
 
     /// The eye goes over in its own time, once for each picture.

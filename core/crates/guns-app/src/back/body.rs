@@ -29,7 +29,7 @@ const TIPS: f64 = 1.45;
 const ROCKS: f64 = 2.6;
 const DIES: f64 = 0.34;
 /// Tipped back this far, the end of the ramp is on the ground.
-pub const TOUCHES: f64 = 4.3;
+pub const TOUCHES: f64 = 4.0;
 
 /// What the hands and feet ask for. Steering is -1 left to 1 right, as the wheel itself is turned.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -210,7 +210,7 @@ mod tests {
         assert!((left - 10.0).abs() < 0.1, "{left}");
         let tail = room(&b, Part::Tail, &post(0.0, -40.0)).unwrap().0;
         assert!((12.5..13.5).contains(&tail), "{tail}");
-        assert_eq!(room(&b, Part::Right, &post(12.0, 0.0)).unwrap().0, 0.0);
+        assert_eq!(room(&b, Part::Right, &post(12.0, 3.5)).unwrap().0, 0.0);
         assert!(room(&b, Part::Right, &[]).is_none());
     }
 }

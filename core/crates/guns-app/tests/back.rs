@@ -109,6 +109,29 @@ fn a_loadmaster_who_says_nothing_stops_it() {
     }
 }
 
+/// It is meant to be tight: the same words to somebody slow, and it comes too near.
+#[test]
+fn a_lazy_pilot_breaks_the_rule_somewhere() {
+    let mut c = Couch::new(Crew::Drives, &[(Device::Pad, Manner::Lazy)]);
+    let kept: Vec<bool> = (0..3).map(|_| {
+        let went = c.go(120.0).expect("it ends");
+        c.back.go_on(false);
+        went.kept_the_rule()
+    }).collect();
+    assert!(kept.contains(&false), "{kept:?}");
+}
+
+/// On the line and never told to stop, it goes over the cones and on to the grass.
+#[test]
+fn past_the_mark_there_are_cones_and_then_grass() {
+    let mut c = Couch::new(Crew::OnTheRamp, &[(Device::Pad, Manner::Useless)]);
+    let right = GOES[0].off(&c.back.body).0[1];
+    let (s, k) = c.back.body.heading.sin_cos();
+    c.back.body.at = [c.back.body.at[0] - k * right, c.back.body.at[1] + s * right];
+    let w = c.go(120.0).expect("it ends");
+    assert!(w.cone && w.grass && !w.touched() && !w.kept_the_rule(), "{w:?}");
+}
+
 /// "Stop" is obeyed even by somebody who does not.
 #[test]
 fn stop_means_now() {

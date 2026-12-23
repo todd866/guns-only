@@ -25,7 +25,7 @@ pub fn draw(o: &mut Overlay, scene: &Scene, s: &Shown) {
 }
 
 /// As few lines as fit, and about as long as each other: no word is left alone on the last.
-pub(crate) fn balanced(words: &str, size: f32, wide: f32) -> Vec<String> {
+fn balanced(words: &str, size: f32, wide: f32) -> Vec<String> {
     let mut best = wrapped(words, size, wide);
     let most = best.len();
     for step in 1..=9 {

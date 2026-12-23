@@ -1703,6 +1703,10 @@ impl App {
                 self.reader = Reader::default();
             }
             Choice::HelicopterHelp => self.change_handling(),
+            Choice::Seats if let Some(back) = &mut self.back => {
+                back.swap();
+                self.go(Page::Flying, raw);
+            }
             Choice::Seats => {
                 if let Some(crew) = self.helo.as_mut().and_then(|h| h.crew.as_mut()) {
                     crew.change_seats();
@@ -1956,8 +1960,8 @@ impl App {
             }
             return self.begin_pass();
         }
-        if self.back.is_some() {
-            return self.back_up(Back::default());
+        if let Some(back) = self.back.take() {
+            return self.back_up(back.again());
         }
         if let Some(helo) = &self.helo {
             let again = helo.again(self.settings.helicopter, self.land.as_ref());
@@ -2022,6 +2026,7 @@ impl App {
     /// The first moment of a flight is in `now`.
     fn first_moment(&mut self) {
         self.menu.helicopter = self.helo.is_some();
+        self.menu.backs = self.back.is_some();
         self.menu.crew = self.helo.as_ref().is_some_and(|h| h.crew.is_some());
         // A mission has its own.
         if self.run.is_none() {

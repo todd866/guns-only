@@ -113,6 +113,21 @@ const IN_CREW_ALONE: [Choice; 10] = [
     Choice::Classic,
 ];
 
+/// Backing up a C-17, by two people and by one.
+const ON_THE_RAMP: [Choice; 9] = [
+    Choice::Resume,
+    Choice::Restart,
+    Choice::Else,
+    Choice::Seats,
+    Choice::Leave,
+    Choice::Sound,
+    Choice::Credits,
+    Choice::End,
+    Choice::Classic,
+];
+const ON_THE_RAMP_ALONE: [Choice; 8] =
+    [Choice::Resume, Choice::Restart, Choice::Else, Choice::Seats, Choice::Sound, Choice::Credits, Choice::End, Choice::Classic];
+
 /// The same three with [`Choice::Steer`] after the sound.
 const FIRST_TILTS: [Choice; 8] = with_steer(&FIRST);
 const CHOICES_TILTS: [Choice; 11] = with_steer(&CHOICES);
@@ -453,12 +468,18 @@ pub struct Menu {
     /// By a crew of two; and more than one person is playing.
     pub crew: bool,
     pub several: bool,
+    /// It is the C-17 on the ground.
+    pub backs: bool,
     /// The phone can feel how it is held.
     pub tilts: bool,
 }
 
 impl Menu {
     pub fn choices(&self) -> &'static [Choice] {
+        if self.backs {
+            let all: &[Choice] = if self.several { &ON_THE_RAMP } else { &ON_THE_RAMP_ALONE };
+            return if self.classic { all } else { &all[..all.len() - 1] };
+        }
         if self.crew {
             // One person cannot leave it to nobody.
             let all: &[Choice] = if self.several { &IN_CREW } else { &IN_CREW_ALONE };
