@@ -31,8 +31,9 @@ struct Strip {
     b: [f64; 2],
     half: f64,
     surface: Surface,
-    /// Heights of its two ends if it is on a bridge.
+    /// Heights of its two ends if it is on a bridge, and whether the bridge itself ends there.
     deck: Option<[f64; 2]>,
+    ends: [bool; 2],
 }
 
 /// A box on the ground that is not driven through: its middle, the way its long side runs, and half its sides.
@@ -114,7 +115,7 @@ impl Near {
                     continue;
                 }
                 let deck = w.bridge.then(|| land.ground()).flatten().map(|g| [k, k + 1].map(|i| net.deck(way, walked[i].into(), g)));
-                self.strips.push(Strip { way, a, b, half: 0.5 * w.width, surface: w.surface, deck });
+                self.strips.push(Strip { way, a, b, half: 0.5 * w.width, surface: w.surface, deck, ends: [k == 0, k + 2 == walked.len()] });
             }
         }
         for lot in &towns.lots {
@@ -168,7 +169,13 @@ impl Near {
         for s in &self.strips {
             let (d, q) = ([s.b[0] - s.a[0], s.b[1] - s.a[1]], [x - s.a[0], z - s.a[1]]);
             let long = (sq(d[0]) + sq(d[1])).max(1e-6);
-            let t = ((q[0] * d[0] + q[1] * d[1]) / long).clamp(0.0, 1.0);
+            let along = (q[0] * d[0] + q[1] * d[1]) / long;
+            // A deck stops where the bridge does.
+            let past = (along.max(1.0) - 1.0).max(-along) * long.sqrt();
+            if s.deck.is_some() && past > 0.6 && s.ends[usize::from(along > 0.5)] {
+                continue;
+            }
+            let t = along.clamp(0.0, 1.0);
             let off = (sq(q[0] - d[0] * t) + sq(q[1] - d[1] * t)).sqrt();
             // Its edge is a slope of half a metre and not a kerb.
             let edge = ((s.half + 0.5 - off) / 0.5).clamp(0.0, 1.0);
