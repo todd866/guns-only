@@ -21,6 +21,7 @@ use crate::mission::camera_work::Snap;
 use crate::mission::judge::head_toward;
 use crate::mission::list::{self, Mission};
 use crate::mission::page::{self, Button};
+use crate::mission::trail::From;
 use crate::mission::{Cue as Moment, Record, Run, Stage};
 use crate::runway::Runway;
 use crate::scene::{Kind, Outcome, Scene};
@@ -885,6 +886,7 @@ impl App {
                 let menu = (self.device == Device::Touch).then_some(Button::Menu);
                 [Button::Next, Button::Again].into_iter().chain(save).chain(menu).collect()
             }
+            Some(Stage::Done) if self.run.as_ref().is_some_and(|r| r.trail().is_some()) => vec![Button::FromTheTurn, Button::FromTheRunway, Button::Free],
             Some(Stage::Done) if self.run.as_ref().is_some_and(|r| r.is_live()) => vec![Button::Again, Button::Free],
             Some(Stage::Done) => [Button::Again].into_iter().chain(self.next_light().map(|m| Button::Another(m.id))).chain([Button::Free]).chain(save).chain([Button::Album]).collect(),
             _ => Vec::new(),
@@ -968,8 +970,10 @@ impl App {
     fn press(&mut self, button: Button, raw: &DeviceInput) {
         let Some(run) = &mut self.run else { return };
         match button {
-            Button::Next | Button::Again => {
+            Button::Next | Button::Again | Button::FromTheTurn | Button::FromTheRunway => {
                 match button {
+                    Button::FromTheTurn => run.restart_from(From::HisTurn),
+                    Button::FromTheRunway => run.restart_from(From::Runway),
                     Button::Next => run.next(&mut self.career),
                     _ if run.stage == Stage::Done => run.restart(),
                     _ => run.again(),

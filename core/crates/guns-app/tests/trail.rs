@@ -5,7 +5,7 @@ use guns_app::App;
 use guns_app::mission::{Stage, Trail};
 use guns_app::scripted::{Player, Skill, fly};
 use guns_core::units::NM;
-use guns_core::{Device, DeviceInput};
+use guns_core::{Device, DeviceInput, key};
 use guns_render::guns_world::{Ground, Pack};
 use std::sync::{Arc, OnceLock};
 
@@ -28,10 +28,15 @@ fn trail(app: &App) -> &Trail {
 
 fn flown(device: Device, skill: Skill, wrong: &'static str) -> (App, Vec<String>) {
     let mut app = app();
+    let said = to_the_end(&mut app, device, skill, wrong);
+    (app, said)
+}
+
+fn to_the_end(app: &mut App, device: Device, skill: Skill, wrong: &'static str) -> Vec<String> {
     let mut player = Player::new(device, skill);
     player.wrong = wrong;
     let (mut said, mut n): (Vec<String>, _) = (Vec::new(), 0);
-    let over = fly(&mut app, &mut player, 6.0, |a| {
+    let over = fly(app, &mut player, 6.0, |a| {
         n += 1;
         if n % 180 == 0 && std::env::var("TRACE").is_ok() {
             let (j, o) = (&a.frame().player, &a.frame().others[0]);
@@ -40,13 +45,21 @@ fn flown(device: Device, skill: Skill, wrong: &'static str) -> (App, Vec<String>
         if let Some((line, _)) = a.run().unwrap().speech.showing() {
             let line = format!("{}: {}", line.who, trail(a).filled(line.text));
             if said.last().is_none_or(|s| !s.ends_with(&line)) {
+                // What he reads out is what is on the glass before him, to the nearest ten degrees.
+                if line.starts_with("YOU") && line.contains("thousand") {
+                    let nose = trail(a).compass(a.frame().player.att.forward().heading());
+                    let ten = (nose / 10.0).round() as usize % 36;
+                    let words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+                    let near = [ten + 35, ten, ten + 1].map(|t| if t % 36 == 0 { 36 } else { t % 36 }).map(|t| format!("{} {} zero", words[t / 10], words[t % 10]));
+                    assert!(line.contains(&near[1]) || (nose / 10.0).fract() > 0.35 && (nose / 10.0).fract() < 0.65 && near.iter().any(|n| line.contains(n)), "{line} at {nose:.1}");
+                }
                 said.push(format!("{:5.1} {line}", a.frame().time));
             }
         }
     });
-    println!("{device:?} {skill:?} {wrong}: {:?} crashes {}\n   {}", trail(&app).flown, app.record().unwrap().crashes, said.join("\n   "));
+    println!("{device:?} {skill:?} {wrong}: {:?} crashes {}\n   {}", trail(app).flown, app.record().unwrap().crashes, said.join("\n   "));
     assert!(over && app.record().unwrap().crashes == 0);
-    (app, said)
+    said
 }
 
 #[test]
@@ -59,9 +72,12 @@ fn who_waits_before_he_turns_is_where_the_rules_put_him() {
         assert!((r.miles[0]..r.miles[1] + 0.2).contains(&(behind / NM)) && left.abs() < 0.4 * NM, "{f:?}");
         assert!(f.bank < 31.0 && f.apart.unwrap() > 304.0, "{f:?}");
         assert_eq!(f.calls.0, f.calls.1);
-        for words in ["negative contact", "tied", "visual"] {
+        for words in ["negative contact", "visual"] {
             assert!(said.iter().any(|s| s.contains(words)), "{words}");
         }
+        // His sensors have him first, or not at all.
+        let at = |words: &str| said.iter().position(|s| s.contains(words));
+        assert!(at("tied").is_none_or(|tied| Some(tied) < at("visual")));
         // Once he has him nobody has anything to say until they see each other.
         assert!(!said.iter().any(|s| s.contains("ahead of you")));
     }
@@ -91,4 +107,37 @@ fn whoever_says_nothing_or_does_nothing_comes_to_no_harm() {
         app.advance(1.0 + f64::from(i) / 60.0, &DeviceInput { device: Device::Keyboard as u32, ..Default::default() });
     }
     assert_eq!((app.run().unwrap().stage, app.record().unwrap().crashes), (Stage::Done, 0));
+}
+
+/// Once the turn has been seen, it is what is worth trying again, and it is only seconds away.
+#[test]
+fn again_begins_just_before_he_turns() {
+    let (mut app, _) = flown(Device::Keyboard, Skill::Regular, "early");
+    let none = DeviceInput { device: Device::Keyboard as u32, ..Default::default() };
+    let mut time = 1_000.0;
+    let mut press = |app: &mut App, keys: u32| {
+        for keys_pressed in [keys, 0, 0] {
+            time += 1.0 / 60.0;
+            app.advance(time, &DeviceInput { keys: keys_pressed, keys_pressed, ..none });
+        }
+    };
+    (0..60).for_each(|_| press(&mut app, 0));
+    press(&mut app, key::ENTER);
+    assert_eq!(app.run().unwrap().stage, Stage::Fly);
+    assert!(!app.frame().player.on_ground && trail(&app).since_lead_turned().is_none());
+    let mut waited = 0;
+    while trail(&app).since_lead_turned().is_none() {
+        press(&mut app, 0);
+        waited += 1;
+    }
+    assert!((3 * 20..10 * 20).contains(&waited), "{} s", f64::from(waited) / 20.0);
+    // And from there it comes out as it does from the runway.
+    let mut again = self::app();
+    let _ = to_the_end(&mut again, Device::Pad, Skill::Regular, "early");
+    (0..60).for_each(|_| press(&mut again, 0));
+    press(&mut again, key::ENTER);
+    to_the_end(&mut again, Device::Pad, Skill::Regular, "");
+    let (f, r) = (&trail(&again).flown, trail(&again).rules);
+    let (behind, left) = f.behind.unwrap();
+    assert!((r.miles[0]..r.miles[1] + 0.2).contains(&(behind / NM)) && left.abs() < 0.5 * NM, "{f:?}");
 }

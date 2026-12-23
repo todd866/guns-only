@@ -235,7 +235,7 @@ fn march(d: vec3f, jitter: f32) -> Seen {
   return Seen((light * b.through + b.light * hidden) * fade, 1.0 - hidden * fade, min(near, mean), mean, follow);
 }
 
-// The blanket: a layer with rolling tops, a torn base and a thin place in the middle, thick and thin by turns so that
+// The blanket: rolling tops, a torn base and a clear room in the middle, thick and thin by turns so that
 // something goes past whoever flies through it.
 struct Wool { thick: f32, over: f32 }
 
@@ -248,8 +248,9 @@ fn wool(q: vec3f, size: f32) -> Wool {
   let over = top - q.z;
   if (over <= 0.0) { return Wool(0.0, over); }
   let under = q.z - low - 170.0 * (0.6 - n.g) - 120.0 * (broad.g - 0.5);
-  let middle = mix(low, high, 0.56) + 260.0 * (broad.r - 0.6);
-  let gap = mix(0.02, 1.0, smoothstep(25.0, 130.0, abs(q.z - middle) - 40.0 * (n.b - 0.5)));
+  // Two layers, with a clear room between them that takes a climbing jet five or six seconds.
+  let middle = mix(low, high, 0.56) + 200.0 * (broad.r - 0.6);
+  let gap = smoothstep(105.0, 185.0, abs(q.z - middle) + 90.0 * (n.r - 0.6) + 50.0 * (n.b - 0.5));
   var lumps = n.b * 0.62 + n.g * 0.38;
   if (size < 6.0) {
     let f = textureSampleLevel(noise, endless, q / 175.542857, log2(max(size / 1.37, 1.0)));

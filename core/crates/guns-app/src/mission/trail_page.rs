@@ -44,7 +44,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
         pair(o, "SINCE HE TURNED", format!("{since:.0}"), format!("{:.0}", r.interval), (since - r.interval).abs() < 2.0);
     } else if t.has_turned() && !t.is_out(v.jet.vel.heading()) {
         pair(o, "BANK, THE MOST", format!("{:.0}", bank.abs()), format!("{:.0}", r.bank), bank.abs() <= r.bank + 0.5);
-        o.panel([x - 100.0 * u, y + 74.0 * u], [200.0 * u, 42.0 * u], 10.0 * u, BACKING);
+        o.panel([x - 126.0 * u, y + 74.0 * u], [252.0 * u, 42.0 * u], 10.0 * u, BACKING);
         o.text(&format!("TURN TO {:03.0}", r.radial), [x, y + 104.0 * u], Align::Middle, 22.0 * u, WHITE);
     } else {
         pair(o, "KNOTS", format!("{knots:.0}"), format!("{:.0}", r.knots), (knots - r.knots).abs() < 10.0);

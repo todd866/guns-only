@@ -10,7 +10,7 @@ use crate::flight::{Begin, Flight, Intent};
 use crate::mission::list::{Mission, Trail as Rules};
 use crate::mission::push::words;
 use crate::mission::run::{Base, Cue, Stage};
-use crate::runway::Runway;
+use crate::runway::{Rollout, Runway};
 use crate::wing::{Body, Friend, Order, Wing};
 use guns_core::math::wrap_pi;
 use guns_core::units::{FT, KT, NM, deg, to_deg};
@@ -20,8 +20,14 @@ const LEAD: JetId = JetId(2);
 /// Metres between them on the runway, and to one side: 500 feet, as they stand.
 const APART: f64 = 152.0;
 const ASIDE: f64 = 9.0;
-/// Seconds after the clearance that he goes.
-const GOES: f64 = 7.0;
+/// He is already on his way when it begins: seconds since he let the brakes off, how fast he is going by then, m/s, and
+/// how far he has got.
+const GONE: (f64, f64, f64) = (8.0, 62.0, 255.0);
+/// Begun again from just before his turn: how far short of it he is, metres, and how high, metres above the runway.
+const SHORT: f64 = 1_100.0;
+const CLIMBED: f64 = 1_250.0;
+/// How steeply they climb out, metres up for each along.
+const CLIMB: f64 = 0.19;
 /// Height and distance from the field at which he turns: the rule is above a thousand feet, and here the departure asks
 /// for no more than a left turn. Metres above the runway, and miles.
 const TURNS: (f64, f64) = (1_000.0 * FT, 2.5);
@@ -83,6 +89,15 @@ struct Numbers {
     other: u32,
 }
 
+/// Where it begins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum From {
+    #[default]
+    Runway,
+    /// Behind him in the climb, a few seconds before he turns.
+    HisTurn,
+}
+
 /// What the player did, to be put beside the rules.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Flown {
@@ -118,6 +133,7 @@ struct Done {
 
 pub struct Trail {
     pub rules: Rules,
+    pub from: From,
     runway: Option<Runway>,
     /// How far east the compass points here, degrees.
     pub variation: f64,
@@ -141,6 +157,9 @@ pub struct Trail {
     /// Their heights in feet and miles from the field now: the player's, and his leader's.
     now_at: [(f64, f64); 2],
     pointing: [f64; 2],
+    /// Which moment each line belongs to, and the one being said.
+    asked: Vec<(&'static str, &'static str)>,
+    speaking: Option<&'static str>,
     /// What the numbers in each line were when it was said.
     spoken: Vec<(&'static str, Numbers)>,
     written: f64,
@@ -161,6 +180,7 @@ impl Trail {
         let runway = mission.map.runways.iter().flat_map(|r| [*r, r.other_way()]).find(|r| r.field == rules.runway[0] && r.names[0] == rules.runway[1]).map(|r| Runway::from(&r));
         Trail {
             rules,
+            from: From::default(),
             runway,
             variation: mission.map.variation,
             now: 0.0,
@@ -178,6 +198,8 @@ impl Trail {
             says: Vec::new(),
             now_at: [(0.0, 0.0); 2],
             pointing: [0.0; 2],
+            asked: Vec::new(),
+            speaking: None,
             spoken: Vec::new(),
             written: 0.0,
             levels: None,
@@ -192,44 +214,87 @@ impl Trail {
     pub fn begin(&mut self, b: &mut Base, flight: &mut Flight) {
         let Some(runway) = self.runway else { return };
         let (law, map) = (flight.jet.law, b.mission.map);
-        *self = Trail::new(self.rules, b.mission);
+        *self = Trail { from: self.from, ..Trail::new(self.rules, b.mission) };
+        b.speech.hush();
+        b.cues.push(Cue::Pass(0));
+        if self.from == From::HisTurn {
+            return self.begin_in_the_climb(flight, &runway);
+        }
         let stand = |along: f64, cross: f64| {
             let mut f = Flight::from(Begin::Runway, law, &runway, map);
             let to = runway.point(60.0 + along, cross);
             (f.jet.pos.x, f.jet.pos.z) = (to.x, to.z);
             f
         };
-        let him = stand(APART, -ASIDE);
+        let mut him = stand(APART + GONE.2, -ASIDE);
+        him.jet.vel = runway.forward() * GONE.1;
+        him.rollout = Some(Rollout::new(&him.jet, None));
+        self.lead_rolls = Some(-GONE.0);
         let out = Order::Depart { heading: to_deg(runway.heading), height: 20_000.0 * FT, knots: self.rules.knots };
         *flight = stand(0.0, ASIDE);
         flight.damp = b.mission.start.damp;
-        flight.wing = Wing::of(vec![Friend::new(LEAD, Body::Flight(Box::new(him)), vec![Order::Wait(GOES), Order::TakeOff, out])]);
-        b.speech.hush();
-        b.cues.push(Cue::Pass(0));
+        flight.wing = Wing::of(vec![Friend::new(LEAD, Body::Flight(Box::new(him)), vec![Order::TakeOff, out])]);
+    }
+
+    /// The leader is about to turn, and the player is where he would be if he had gone when he should have.
+    fn begin_in_the_climb(&mut self, flight: &mut Flight, runway: &Runway) {
+        let (law, way) = (flight.jet.law, V3::from_heading(runway.heading, guns_core::math::atan2(CLIMB, 1.0)));
+        let along = 0.5 * runway.length + TURNS.1 * NM - SHORT;
+        let apart = self.rules.interval * self.rules.knots * KT * 1.05;
+        let put = |along: f64, up: f64| Flight::begin(law, runway.point(along, 0.0) + V3::UP * up, way, self.rules.knots * KT);
+        let him = put(along, CLIMBED);
+        let damp = flight.damp;
+        *flight = put(along - apart, CLIMBED - apart * CLIMB);
+        flight.damp = damp;
+        let on = Order::Depart { heading: to_deg(runway.heading), height: 20_000.0 * FT, knots: self.rules.knots };
+        flight.wing = Wing::of(vec![Friend::new(LEAD, Body::Flight(Box::new(him)), vec![on])]);
+        (self.lead_rolls, self.rolls) = (Some(-60.0), Some(-60.0 + self.rules.interval));
+        // He has been cleared, and it was a while ago.
+        self.done.cleared = true;
+    }
+
+    /// Again, from as near as makes sense: before the turn, once that has been seen.
+    pub fn again(&mut self) {
+        self.from = if self.lead_turns.is_some() { From::HisTurn } else { self.from };
     }
 
     /// Once a picture: say what there is to say.
     pub fn pass_time(&mut self, b: &mut Base, career: &mut Career) {
+        // The numbers are read off as the line begins, which may be a while after it was asked for.
+        let begun = b.speech.showing().map(|(line, _)| line.text);
+        if begun != self.speaking {
+            self.speaking = begun;
+            if let Some((moment, text)) = begun.and_then(|text| self.asked.iter().find(|(_, t)| *t == text)).copied() {
+                self.read_off(moment, text);
+            }
+        }
         for moment in std::mem::take(&mut self.says) {
             let Some(line) = career.words.say(moment, &[]) else { continue };
-            let theirs = moment.starts_with("trail.lead");
-            let (height, miles) = self.now_at[usize::from(theirs)];
-            let (level, other) = self.levels.unwrap_or_default();
-            // Whoever is turning says what he is turning to.
-            let turning = matches!(moment, "trail.lead-turning" | "trail.turning");
-            let heading = if turning { self.rules.radial } else { self.compass(self.pointing[usize::from(theirs)]) };
-            let heading = (heading / 10.0).round() as u32 * 10;
-            let numbers = Numbers { heading: if heading == 0 { 360 } else { heading }, height: (height / 1_000.0).round() as u32, miles: miles.round() as u32, level, other };
-            if matches!(moment, "trail.lead-turning" | "trail.lead-height") {
-                self.lead_said = Some(numbers.miles);
-            }
-            self.spoken.retain(|(text, _)| *text != line.text);
-            self.spoken.push((line.text, numbers));
+            self.asked.retain(|(m, _)| *m != moment);
+            self.asked.push((moment, line.text));
             b.speech.say(Some(line));
         }
         if b.stage == Stage::Fly && self.over.is_some_and(|t| self.now - t > AFTER) && b.speech.is_quiet() {
             b.to(Stage::Done);
         }
+    }
+
+    fn read_off(&mut self, moment: &'static str, text: &'static str) {
+        let theirs = moment.starts_with("trail.lead");
+        let (height, miles) = self.now_at[usize::from(theirs)];
+        let (level, other) = self.levels.unwrap_or_default();
+        // Whoever is turning says what he is turning to.
+        let turning = matches!(moment, "trail.lead-turning" | "trail.turning");
+        let heading = if turning { self.rules.radial } else { self.compass(self.pointing[usize::from(theirs)]) };
+        let heading = (heading / 10.0).round() as u32 * 10;
+        // The five thousand that he has just gone through.
+        let height = (height / 5_000.0).floor() as u32 * 5;
+        let numbers = Numbers { heading: if heading == 0 { 360 } else { heading }, height, miles: miles.round() as u32, level, other };
+        if matches!(moment, "trail.lead-turning" | "trail.lead-height") {
+            self.lead_said = Some(numbers.miles);
+        }
+        self.spoken.retain(|(t, _)| *t != text);
+        self.spoken.push((text, numbers));
     }
 
     /// A line with its numbers in it, as they were when it was said.
@@ -336,6 +401,8 @@ impl Trail {
         let Some(runway) = self.runway else { return };
         let me = &flight.jet;
         let (my_pos, my_vel, my_bank, knots) = (me.pos, me.vel, me.lift_bank(), me.cas() / KT);
+        // What the compass says, which in a wind is not quite the way he goes.
+        let me_nose = me.att.forward().heading();
         let on_wheels = flight.rollout.is_some();
         let Some(him) = flight.wing.friends.iter_mut().find(|f| f.id == LEAD) else { return };
         let lead = him.spot();
@@ -438,11 +505,11 @@ impl Trail {
         if first(&mut d.five, feet(my_pos.y) > 5_000.0) {
             call = Some(if ahead { Call::Ahead } else { Call::Five });
         }
-        if first(&mut d.ten, feet(my_pos.y) > 9_900.0) && self.levels.is_none() {
+        if first(&mut d.ten, feet(my_pos.y) > 10_000.0) && self.levels.is_none() {
             call = Some(if ahead { Call::Ahead } else { Call::Ten });
         }
         call = call.filter(|_| !quiet);
-        if first(&mut d.tied, self.seen > 4.0 && self.due.is_none() && call.is_none() && self.levels.is_none()) {
+        if first(&mut d.tied, self.seen > 4.0 && !quiet && self.due.is_none() && call.is_none() && self.levels.is_none()) {
             call = Some(Call::Tied);
         }
         if first(&mut d.visual, in_sight && self.due.is_none() && call.is_none()) {
@@ -452,7 +519,7 @@ impl Trail {
             self.ask(call);
         }
         self.lead = lead.pos;
-        self.pointing = [my_vel.heading(), lead.vel.heading()];
+        self.pointing = [me_nose, lead.att.forward().heading()];
         self.now_at = [my_pos, lead.pos].map(|at| (feet(at.y), self.miles(at)));
         if self.now - self.written > EVERY {
             self.written = self.now;

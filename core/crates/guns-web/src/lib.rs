@@ -309,8 +309,15 @@ impl Game {
         self.app.caption().line.map(|l| l.text).unwrap_or_default()
     }
 
-    /// Where a low route goes next, or what a flypast has gone over, for the page's test.
+    /// Where a low route goes next, what a flypast has gone over, who has the aircraft in a lesson, or what there is to say
+    /// in a departure, for the page's test.
     pub fn goal(&self) -> String {
+        if let Some(t) = self.app.run().and_then(|r| r.trail()) {
+            return t.due().map_or("", |call| call.name()).into();
+        }
+        if let Some(r) = self.app.run().and_then(|r| r.ride()) {
+            return format!("{:?} {}", r.part, r.marks.len());
+        }
         if let Some(f) = self.app.run().and_then(|r| r.flypast()) {
             return f.over.map_or("the fair", |(over, ..)| over.word()).into();
         }

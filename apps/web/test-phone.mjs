@@ -80,6 +80,8 @@ export function touching(glass) {
 
 /** Everything there is to fly, over the valley, in the order of `Go::VALLEY` in menu.rs. */
 export const GO = ["photographs", "light", "about", "take off", "land", "straight in", "follow", "ramp", "first", "school", "helicopter", "to alaska"];
+/** Flight school's own page, in the order of `Go::SCHOOL`. */
+export const SCHOOL = ["about", "take off", "overhead", "straight in", "follow", "loop", "to valley"];
 /** And over Alaska, in the order of `Go::ALASKA`. */
 export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
 
@@ -429,7 +431,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await page.waitForTimeout(500);
   assert.equal(trainers, 0, "nobody has chosen it yet");
   await picture("phone-15-school-menu");
-  await tap(...line(3, 7, LANDSCAPE));
+  await tap(...line(SCHOOL.indexOf("straight in"), SCHOOL.length, LANDSCAPE));
   await heard("the trainer is here", 300);
   await until("on final in the trainer", s => s.where === AIR && s.leg === FINAL && s.knots > 140, 300);
   await picture("phone-16-trainer");

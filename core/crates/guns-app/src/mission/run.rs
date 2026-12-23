@@ -239,6 +239,10 @@ impl Run {
         match &mut self.rules {
             Rules::Photographs(p) => p.again(&mut self.base),
             Rules::Low(l) => l.photographs.again(&mut self.base),
+            Rules::Trail(t) => {
+                t.again();
+                self.base.to(Stage::Fly);
+            }
             _ => self.base.to(Stage::Fly),
         }
     }
@@ -266,6 +270,14 @@ impl Run {
                 self.base.to(Stage::Fly);
             }
             _ => self.base.to(Stage::Fly),
+        }
+    }
+
+    /// A departure in trail again, from the runway or from just before his leader turns.
+    pub fn restart_from(&mut self, from: crate::mission::trail::From) {
+        self.restart();
+        if let Rules::Trail(t) = &mut self.rules {
+            t.from = from;
         }
     }
 

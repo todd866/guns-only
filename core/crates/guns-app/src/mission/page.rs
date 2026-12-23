@@ -27,6 +27,9 @@ pub enum Button {
     Album,
     Free,
     Close,
+    /// A departure again: from just before the turn, or from the beginning.
+    FromTheTurn,
+    FromTheRunway,
     /// For a finger, which has no other way to it.
     Menu,
     /// The same in the next light, by its name in the list.
@@ -42,6 +45,8 @@ impl Button {
             Button::Album => "ALBUM",
             Button::Free => "SOMETHING ELSE",
             Button::Close => "CLOSE",
+            Button::FromTheTurn => "AGAIN, FROM HIS TURN",
+            Button::FromTheRunway => "FROM THE RUNWAY",
             Button::Menu => "MENU",
             Button::Another(id) => list::find(id).map_or("", |m| m.light[0]),
         }
