@@ -5,6 +5,7 @@
 //! `guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]` goes from the valley to Alaska and keeps what is there: alaska-off-24, for one.
 //! `guns wing FOLDER [WIDTHxHEIGHT] [detail]` catches up a leader and flies on his wing.
 //! `guns ramp FOLDER [WIDTHxHEIGHT] [detail]` starts the engines and drives out to the runway.
+//! `guns back FOLDER [WIDTHxHEIGHT] [CREW] [DEVICE] [EVERY] [bad]` backs a C-17 up; see back.rs.
 //! `guns crowd FOLDER [WIDTHxHEIGHT] [detail]` puts ninety aircraft in the sky and looks at them.
 //! `guns landing FOLDER [WIDTHxHEIGHT] [detail]` takes off, flies the overhead circuit to a landing, and keeps every leg.
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
@@ -23,6 +24,7 @@
 
 #[cfg(feature = "bake")]
 mod bake;
+mod back;
 mod fly;
 mod helo;
 mod jets;
@@ -53,6 +55,7 @@ fn main() {
         Some("wing") => fly::wing(&args[1..]),
         Some("rejoin") => fly::rejoin(&args[1..]),
         Some("nordo") => nordo::run(&args[1..]),
+        Some("back") => back::run(&args[1..]),
         Some("ramp") => fly::ramp(&args[1..]),
         Some("crowd") => fly::crowd(&args[1..]),
         #[cfg(feature = "bake")]

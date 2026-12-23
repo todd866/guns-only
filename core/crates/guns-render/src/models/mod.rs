@@ -75,7 +75,7 @@ pub struct Hinge {
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Place {
     pub pos: [f32; 3],
-    /// Part, material, which screen, and one spare.
+    /// Part, material, which screen, and how much of the sky is hidden from it: 0 none .. 255 all.
     pub owner: [u8; 4],
 }
 

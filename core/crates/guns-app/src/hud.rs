@@ -49,6 +49,8 @@ pub struct Shown<'a> {
     pub fault: Option<&'static str>,
     /// The helicopter, when it is flown and not the jet.
     pub helo: Option<&'a HeloPlay>,
+    /// The C-17 on the ground, when it is that.
+    pub back: Option<(&'a crate::back::Back, crate::back::page::View<'a>)>,
     /// Whoever last did something in the menu: a place on the couch.
     pub chooser: usize,
     pub land: &'a dyn Land,
@@ -138,7 +140,11 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     // A menu for fingers needs the whole of a phone.
     let seen = s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none();
-    if let Some(helo) = s.helo.filter(|_| seen) {
+    if let Some((back, view)) = &s.back {
+        if s.menu.page == Page::Flying {
+            crate::back::page::draw(&mut o, back, view);
+        }
+    } else if let Some(helo) = s.helo.filter(|_| seen) {
         let inside = s.view == View::Cockpit;
         let (flight, small) = (&helo.flight, s.glass.is_some());
         if helo.scene.is_none() && helo.crew.is_none() { helo_view::write(&mut o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside, thumb: s.device == Device::Remote, feet: false, small }); }
@@ -187,7 +193,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
     } else if let Some((words, ink)) =
-        advice(s).filter(|_| s.mission.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
+        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
     {
         note(&mut o, s, &words, 250.0, ink);
     }
@@ -1213,10 +1219,11 @@ mod tests {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
                         for (card, helo) in cards() {
-                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
+                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, backs: false, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
+                                back: None,
                                 menu: &menu,
                                 frame: &frame,
                                 camera,
@@ -1299,10 +1306,11 @@ mod tests {
                     for view in [View::Cockpit, View::Chase] {
                         // The hoist for two is not offered there.
                         for (card, helo) in cards().filter(|(_, h)| h.as_ref().is_none_or(|h| h.crew.is_none())) {
-                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
+                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, backs: false, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
                             let mut settings = Settings::default();
                             settings.comfort.tilted = view == View::Cockpit;
                             let shown = Shown {
+                                back: None,
                                 menu: &menu,
                                 frame: &frame,
                                 camera,

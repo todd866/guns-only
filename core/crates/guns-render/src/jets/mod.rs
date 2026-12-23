@@ -456,6 +456,8 @@ fn glass(kind: JetKind) -> [f32; 4] {
     match kind {
         JetKind::F22 => [0.84, 0.82, 0.77, 0.05],
         JetKind::Heron | JetKind::Ship => [0.84, 0.89, 0.87, 0.05],
+        // Clear, and scratched by ten thousand students.
+        JetKind::Swift => [0.90, 0.92, 0.91, 0.045],
         _ => [0.80, 0.86, 0.84, 0.06],
     }
 }

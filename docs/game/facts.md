@@ -109,3 +109,13 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - The signs, that many of them are a sign and then a nod on which both act, that fingers upright are one to five and on their side six to nine, that a fist is nought, and that a hand goes down out of sight between two figures: from the Air Force's pamphlet of cockpit signals, AFPAM 11-205 of 9 August 2018, open to the public ([AFPAM 11-205](https://www.e-publishing.af.mil/)).
 - "Wheels down" and "I must land now" are the same fist, and the pamphlet itself warns of it ([AFPAM 11-205](https://www.e-publishing.af.mil/)).
 - How fast is "pumped fast", the choice of four answers, that the one who signs makes up his own fuel and his own runway, and the sign for "you are cleared off". (invented)
+
+## Backing a C-17
+
+- From its operating manual, Air Force Manual 11-2C-17 Volume 3 of 19 August 2024, open to the public: a loadmaster on the ramp talks without a break, about turns, about the distance left and about where to stop; "stop" is obeyed at once, whatever was said before; if they cannot hear each other the pilot stops; and backwards nothing comes within 25 ft of anything ([AFMAN 11-2C-17V3](https://www.e-publishing.af.mil/) 5.12). It gives no script.
+- "Number one", "more turn", "less turn" and the count from five to "stop" are from a loadmaster's reference card that we have only seen in extracts. So is the pace, 3 to 4 knots. (link wanted)
+- "Clear to back", "backing", "straight back" and the ways of saying that a wing is good. (invented)
+- 174 ft long and 169 ft 10 in across: the Air Force's fact sheet. (link wanted)
+- Four seconds of silence before it stops, how hard it pushes and brakes, how much it rocks, where the wheels stand, and that a hard stop can put the ramp on the ground. (judgement)
+- The cones, the numbers of the spots, who is parked there, and that people change places after each go. (invented)
+- A light cart left since last time: another kind of transport, backing out of a spot in Australia that its crew had used for weeks, hit one that somebody had put there meanwhile. (link wanted)

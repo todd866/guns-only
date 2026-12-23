@@ -1,5 +1,6 @@
 //! Ties the pieces together, once for each picture.
 
+use crate::back::{self, Back, page::View as BackView};
 use crate::camera::{Chase, View, as_wide, camera, no_narrower, showing};
 use crate::circuit::rotate_speed;
 use crate::career::{ALBUM, Career};
@@ -29,7 +30,7 @@ use crate::runway::Runway;
 use crate::scene::{Kind, Outcome, Scene};
 use crate::settings::{LOUDEST, Settings, Steer};
 use crate::struggle::Struggle;
-use crate::when::Conditions;
+use crate::when::{Conditions, SEPTEMBER_4, weather_over};
 use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::tilt::{Reading, Tilt};
@@ -143,6 +144,8 @@ pub struct App {
     flight: Flight,
     /// While it is the helicopter that is flown. The jet waits.
     helo: Option<HeloPlay>,
+    /// The same for the C-17, which never leaves the ground.
+    back: Option<Box<Back>>,
     /// By [`Craft`]. The jet's are always here.
     files: [Files; 3],
     /// What is flown when it is not the helicopter.
@@ -290,6 +293,7 @@ impl App {
             demo: demo.then(Demo::default),
             flight,
             helo: None,
+            back: None,
             files: [Files::Here, Files::Away, Files::Away],
             craft: Craft::Raptor,
             country: None,
@@ -417,7 +421,7 @@ impl App {
     }
 
     fn fly_about(&mut self) {
-        (self.run, self.waiting, self.runway, self.helo) = (None, None, None, None);
+        (self.run, self.waiting, self.runway, self.helo, self.back) = (None, None, None, None, None);
         self.conditions = self.settings.when.conditions(self.land.map());
         self.restart();
     }
@@ -512,6 +516,9 @@ impl App {
         if let Some(helo) = &self.helo {
             return &helo.visitors;
         }
+        if let Some(back) = &self.back {
+            return &back.visitors;
+        }
         match self.menu.page {
             Page::Album => self.career.album.get(self.leaf).and_then(|k| list::find(&k.mission)).map_or(&[], |m| m.company),
             _ => self.run.as_ref().map_or(&[], |r| r.company()),
@@ -551,6 +558,9 @@ impl App {
     pub fn buttons(&self) -> Buttons {
         if self.device != Device::Touch || self.menu.page != Page::Flying || self.crashed().is_some() {
             return Buttons::None;
+        }
+        if let Some(back) = &self.back {
+            return if back.drives() && back.stage == back::Stage::Backing { Buttons::Speed } else { Buttons::None };
         }
         if self.is_tilted() {
             return if self.helo.is_some() { Buttons::TiltedHelicopter } else { Buttons::Tilted };
@@ -605,7 +615,7 @@ impl App {
     /// What is being flown, or waited for, has something for a second person to do. A scene for two says so here; what each
     /// person does is then in `party`, by place, for as long as their controller works.
     fn takes_two(&self) -> bool {
-        self.helo.as_ref().is_some_and(HeloPlay::takes_two) || self.waits_for_a_crew()
+        self.helo.as_ref().is_some_and(HeloPlay::takes_two) || self.back.is_some() || self.bound == Some(Go::Back) || self.waits_for_a_crew()
     }
     fn waits_for_a_crew(&self) -> bool {
         self.bound == Some(Go::Crew)
@@ -623,7 +633,7 @@ impl App {
                         helo.becomes_a_crew();
                         self.menu.crew = true;
                     }
-                    _ if waits => {}
+                    _ if waits || self.back.is_some() || self.bound == Some(Go::Back) => {}
                     _ => self.note = Some((TOGETHER, 9.0)),
                 }
             }
@@ -639,8 +649,11 @@ impl App {
                 }
             }
         }
+        if let Some(back) = &mut self.back {
+            back.meet(people, party.hands.map(|h| h.is_some()));
+        }
         self.menu.several = self.couch.people() > 1;
-        let crewed = self.helo.as_ref().is_some_and(|h| h.crew.is_some());
+        let crewed = self.helo.as_ref().is_some_and(|h| h.crew.is_some()) || self.back.is_some();
         let anybody = party.hands.iter().any(Option::is_some);
         let mut first = match party.hands[0] {
             Some(input) => input,
@@ -650,6 +663,9 @@ impl App {
         };
         if self.menu.page == Page::Flying {
             if party.menu {
+                // What it says about a person is about whoever opened it.
+                let opened = |i: &DeviceInput| i.pressed & button::MENU != 0 || i.keys_pressed & guns_core::key::ESCAPE != 0;
+                self.chooser = party.hands.iter().position(|h| h.as_ref().is_some_and(opened)).unwrap_or(0);
                 self.pause();
                 self.play(Cue::Back);
             } else if self.note.is_some_and(|(words, _)| words == TOGETHER) && party.hands[1..].iter().flatten().any(|i| i.pressed & (button::A | button::CLICK) != 0 || i.keys_pressed & guns_core::key::ENTER != 0) {
@@ -709,6 +725,9 @@ impl App {
                     let land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
                     helo.step(&land);
                     helo.frame(&land)
+                } else if let Some(back) = &mut self.back {
+                    back.tick();
+                    back.frame(self.land.as_ref())
                 } else {
                     let intent = match self.run.as_mut().filter(|_| self.touched) {
                         Some(run) => run.hands(intent, helped, &self.flight, guns_core::DT),
@@ -738,6 +757,7 @@ impl App {
                 }
                 match &self.helo {
                     Some(play) => self.sound.tick_helo(&self.now, &play.flight.helo),
+                    None if self.back.is_some() => {}
                     None => self.sound.tick(&self.now),
                 }
             }
@@ -749,20 +769,23 @@ impl App {
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
             if let Some(life) = self.life.as_ref().filter(|_| !at_sea) {
                 // They drive along the same line as anybody who starts from the ramp.
-                if self.flight.wing.friends.is_empty() {
+                if self.flight.wing.friends.is_empty() && self.back.is_none() {
                     self.shown.others.extend(life.taxiing(self.shown.time));
                 }
+            }
+            if let Some(back) = &mut self.back {
+                back.follow(step.elapsed);
             }
             self.cut |= self.helo.as_mut().and_then(|h| h.crew.as_mut()).is_some_and(Crew::take_cut);
             match &mut self.helo {
                 Some(helo) => helo.follow(&self.shown.player, step.elapsed),
                 None => self.chase.follow(&self.shown.player, step.elapsed),
             }
-            let glances = self.settings.help && self.helo.is_none() && self.hands.look == Look::default();
+            let glances = self.settings.help && self.helo.is_none() && self.back.is_none() && self.hands.look == Look::default();
             let glance = if glances { wing::glance(&self.shown, self.shape < 1.0) } else { 0.0 };
             self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
-            if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() && self.helo.is_none() {
+            if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() && self.helo.is_none() && self.back.is_none() {
                 self.school.think(&self.now, self.land.as_ref(), self.device, step.elapsed);
                 self.unsaved |= self.school.teacher.unsaved();
                 if self.school.finished() {
@@ -899,6 +922,9 @@ impl App {
 
     /// Seconds since the end of whatever is being flown.
     fn crashed(&self) -> Option<f64> {
+        if self.back.is_some() {
+            return None;
+        }
         self.helo.as_ref().map_or(self.flight.crashed, |h| h.flight.crashed)
     }
 
@@ -1237,6 +1263,7 @@ impl App {
         let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
         match &self.helo {
             Some(play) => self.sound.listen_helo(self.seen_at, &self.shown, &play.flight, ear, playing, &self.settings),
+            None if self.back.is_some() => self.sound.listen_back(self.seen_at, &self.shown, playing, &self.settings),
             None => self.sound.listen(self.seen_at, &self.shown, &self.flight.jet, ear, playing, &self.settings),
         }
         let run = self.run.as_ref();
@@ -1368,6 +1395,12 @@ impl App {
             self.school.enrol();
             self.settings.help = true;
         }
+        if go == Go::Back {
+            (self.run, self.waiting, self.runway, self.helo) = (None, None, None, None);
+            self.school.dismiss();
+            self.back_up(Back::default());
+            return true;
+        }
         if let Some(sortie) = go.sortie() {
             (self.run, self.waiting, self.runway) = (None, None, None);
             self.school.dismiss();
@@ -1470,6 +1503,9 @@ impl App {
             helo.rest();
         }
         self.talk |= self.tower.is_some() && self.menu.page == Page::Flying && (input.keys_pressed & key::T != 0 || input.pressed & button::LEFT != 0);
+        if let Some(back) = &mut self.back {
+            back.rest();
+        }
         match self.menu.page {
             Page::Title => {
                 if self.reader.read(input).choose {
@@ -1494,6 +1530,17 @@ impl App {
             }
             Page::Flying if let Some(helo) = &mut self.helo => {
                 for order in helo.read(input, dt) {
+                    self.order(order, raw);
+                }
+                rest
+            }
+            Page::Flying if let Some(back) = &mut self.back => {
+                let wide = self.shape as f32 * HEIGHT;
+                let mut all = self.party;
+                if all[0].is_some() || self.couch.people() == 0 {
+                    all[0] = Some(*input);
+                }
+                for order in back.read(&all, wide, self.glass) {
                     self.order(order, raw);
                 }
                 rest
@@ -1659,7 +1706,7 @@ impl App {
     fn offer_easy(&mut self, intent: &Intent, dt: f64) {
         let known = &mut self.school.teacher.known;
         let Intent::Hands(c) = intent else { return };
-        if known.offered || known.pilot || self.settings.easy || self.menu.page != Page::Flying || self.helo.is_some() {
+        if known.offered || known.pilot || self.settings.easy || self.menu.page != Page::Flying || self.helo.is_some() || self.back.is_some() {
             return;
         }
         if self.struggle.watch(c.roll, self.now.gcas.flying, self.flight.crashed.is_some(), dt) {
@@ -1794,6 +1841,10 @@ impl App {
                 self.reader = Reader::default();
             }
             Choice::HelicopterHelp => self.change_handling(),
+            Choice::Seats if let Some(back) = &mut self.back => {
+                back.swap();
+                self.go(Page::Flying, raw);
+            }
             Choice::Seats => {
                 if let Some(crew) = self.helo.as_mut().and_then(|h| h.crew.as_mut()) {
                     crew.change_seats();
@@ -1829,7 +1880,7 @@ impl App {
             }
             Choice::Classic => self.leaving = true,
             Choice::End => {
-                (self.run, self.runway, self.helo, self.craft) = (None, None, None, Craft::Raptor);
+                (self.run, self.runway, self.helo, self.back, self.craft) = (None, None, None, None, Craft::Raptor);
                 self.begin = Begin::Air;
                 self.restart();
                 self.go(Page::Title, raw);
@@ -2069,6 +2120,9 @@ impl App {
             }
             return self.begin_pass();
         }
+        if let Some(back) = self.back.take() {
+            return self.back_up(back.again());
+        }
         if let Some(helo) = &self.helo {
             let again = helo.again(self.settings.helicopter, self.land.as_ref());
             return self.fly_helicopter(again);
@@ -2099,7 +2153,25 @@ impl App {
         }
     }
 
+    /// Back a C-17 up. It is beside the jet in the game as the helicopter is.
+    pub fn back_up(&mut self, back: Back) {
+        self.now = back.frame(self.land.as_ref());
+        self.back = Some(Box::new(back));
+        self.first_moment();
+        self.conditions = Conditions::north(self.land.map(), SEPTEMBER_4, 17.0, weather_over(self.land.map()));
+    }
+    /// On from the numbers at the end of a go, as a press does.
+    pub fn back_on(&mut self) {
+        if let Some(back) = &mut self.back {
+            back.go_on(false);
+        }
+    }
+    pub fn backing(&self) -> Option<&Back> {
+        self.back.as_deref()
+    }
+
     fn fly_helicopter(&mut self, helo: HeloPlay) {
+        self.back = None;
         self.now = helo.frame(self.land.as_ref());
         self.helo = Some(helo);
         self.first_moment();
@@ -2113,7 +2185,7 @@ impl App {
         }
         self.told_fuel = 0;
         self.tower = None;
-        self.helo = None;
+        (self.helo, self.back) = (None, None);
         self.now = self.flight.frame(self.land.as_ref());
         self.school.join(&mut self.now, self.land.as_ref());
         self.first_moment();
@@ -2122,6 +2194,7 @@ impl App {
     /// The first moment of a flight is in `now`.
     fn first_moment(&mut self) {
         self.menu.helicopter = self.helo.is_some();
+        self.menu.backs = self.back.is_some();
         self.menu.crew = self.helo.as_ref().is_some_and(|h| h.crew.is_some());
         // A mission has its own.
         if self.run.is_none() {
@@ -2234,10 +2307,11 @@ impl App {
         let flying = self.menu.page == Page::Flying;
         let busy = flying || self.menu.page == Page::Viewing;
         let jet = &self.shown.player;
-        let shake = if self.helo.is_none() && self.flight.jet.buffet { 0.35 } else { 0.0 };
+        let shake = if self.helo.is_none() && self.back.is_none() && self.flight.jet.buffet { 0.35 } else { 0.0 };
         let rumble = match self.crashed() {
             _ if !flying => [0.0; 2],
             Some(t) => [(1.0 - 2.0 * t).max(0.0) as f32; 2],
+            None if self.back.is_some() => self.back.as_ref().and_then(|b| b.bump).map_or([0.0; 2], |t| [(1.0 - 2.0 * t).max(0.0) as f32; 2]),
             None if self.thump > 0.0 => [self.thump.min(1.0) as f32; 2],
             None => {
                 let everyone = self.run.as_ref().map_or(0.0, |r| r.rumble());
@@ -2248,6 +2322,7 @@ impl App {
         };
         let crew = self.helo.as_ref().and_then(|h| Some((h.crew.as_ref()?, &h.flight))).filter(|_| flying && self.crashed().is_none());
         let others = std::array::from_fn(|i| crew.map_or([0.0; 2], |(c, flight)| c.rumble(i + 1, flight)));
+        let others = if self.back.is_some() { [rumble; PLACES - 1] } else { others };
         let rumble = crew.map_or(rumble, |(c, flight)| std::array::from_fn(|k| rumble[k].max(c.rumble(0, flight)[k])));
         Feedback { system_back: self.menu.page == Page::Title, keep_awake: busy, timing: self.settings.timing, quiet: self.menu.page == Page::Paused, rumble, others }
     }
@@ -2284,6 +2359,9 @@ impl App {
     }
 
     fn camera_from(&self, view: View) -> (Camera, Seat) {
+        if let Some(back) = &self.back {
+            return (back.camera(&self.shown.player), Seat::Outside);
+        }
         match (&self.helo, view) {
             // Nothing outside the aircraft can see what this pilot sees.
             (Some(helo), _) if matches!(helo.scene, Some(Scene::Lift(_))) => helo_view::leaning(&self.shown.player, helo.hands.look),
@@ -2336,6 +2414,7 @@ impl App {
 
     pub fn overlay(&self, display: (u32, u32)) -> Overlay {
         let buttons = self.picture_buttons();
+        let camera = self.camera().0;
         let mission = self.run.as_ref().map(|run| page::View {
             run,
             career: &self.career,
@@ -2376,6 +2455,7 @@ impl App {
                     Some(helo) => helo.fault(),
                     None => self.flight.fault.map(|f| f.words()),
                 },
+                back: self.back.as_deref().map(|back| (back, BackView { camera: &camera, glass: self.glass, floor: self.shown.player.pos.y - back::body::STANDS })),
                 helo: self.helo.as_ref(),
                 chooser: self.chooser,
                 land: self.land.as_ref(),
