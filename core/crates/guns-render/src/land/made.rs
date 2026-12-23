@@ -9,7 +9,7 @@
 use core::ops::Range;
 
 use guns_core::V3;
-use guns_world::roads::{Kind, Roads, Surface, Way};
+use guns_world::roads::{Kind, Roads, Surface, Way, to_line};
 use guns_world::towns::{Lot, Towns};
 use guns_world::{Ground, Map, Paving, Runway};
 
@@ -38,6 +38,8 @@ enum Look {
     GrassStrip = 11,
     /// A taxiway where it crosses an apron: only its yellow line.
     Line = 12,
+    /// Where a jet waits before the runway: two lines, then two broken ones on the far side.
+    Hold = 13,
 }
 
 /// Added to a look where nothing is painted, as at a junction.
@@ -162,6 +164,13 @@ pub fn lay(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, town
     for r in ground.map().runways.iter().filter(|r| r.paving != Paving::Paved) {
         let [a, b] = [r.threshold, r.point(r.length, 0.0)].map(|p| [p.x, p.z]);
         lay_strip(&mut sheets, ground, a, b, r.width * 0.5, if r.paving == Paving::Gravel { Look::GravelStrip } else { Look::GrassStrip });
+    }
+    if *ground.map() == guns_world::maps::ALASKA {
+        for (at, ahead, width) in holds(roads, ground.map()) {
+            let side = |d: f64| [at[0] + ahead[1] * d, at[1] - ahead[0] * d];
+            // Its right is ahead of whoever comes to it.
+            lay_strip_on(&mut sheets, ground, side(width * 0.5 - 0.6), side(-width * 0.5 + 0.6), 0.95, Look::Hold, 2);
+        }
     }
     for lot in &towns.lots {
         lay_lot(&mut sheets, ground, &lot.corners, if lot.apron { Look::Apron } else { Look::CarPark });
@@ -308,7 +317,15 @@ fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &
     let (start, end) = (clear(way.from), way.length - clear(way.to));
     let mut cuts = cuts(&line, way.length, start, end);
     if look == Look::Taxiway {
-        cuts.iter_mut().for_each(|c| c.on_apron = aprons.iter().any(|a| a.covers(c.at)));
+        // No edge is painted, and there is no shoulder, where the paving goes on beyond it.
+        for c in &mut cuts {
+            c.on_apron = aprons.iter().any(|a| a.covers(c.at));
+            let open = |hand: f64| {
+                let p = [c.at[0] + c.side[0] * half * 0.92 * hand, c.at[1] + c.side[1] * half * 0.92 * hand];
+                aprons.iter().any(|a| a.covers(p)) || roads.near(p, 9.0).iter().any(|o| *o != w && roads.ways[*o].kind == Kind::Taxiway)
+            };
+            c.plain = open(1.0) || open(-1.0);
+        }
     }
     let height = |c: &Cut, hand: f64| {
         let p = [c.at[0] + c.side[0] * half * hand, c.at[1] + c.side[1] * half * hand];
@@ -387,10 +404,32 @@ fn ribbon(sheets: &mut Sheets, cuts: &[Cut], height: impl Fn(&Cut, f64) -> f64, 
     }
 }
 
+/// The holding points of the base: where, the way a jet comes to it, and how wide the taxiway is there.
+pub fn holds(roads: &Roads, map: &Map) -> Vec<([f64; 2], [f64; 2], f64)> {
+    let home = map.home();
+    let found = guns_world::base::HOLDS.iter().filter_map(|at| {
+        let near = roads.near(*at, 25.0).into_iter().filter(|w| roads.ways[*w].kind == Kind::Taxiway);
+        let w = near.min_by(|a, b| roads.away(*a, *at).total_cmp(&roads.away(*b, *at)))?;
+        let segment = roads.line(w).windows(2).map(|p| [p[0], p[1]].map(|q| q.map(|v| v as f64))).min_by(|a, b| to_line(*at, a[0], a[1]).total_cmp(&to_line(*at, b[0], b[1])))?;
+        let along = unit([segment[1][0] - segment[0][0], segment[1][1] - segment[0][1]]);
+        // Toward the runway.
+        let start = home.threshold;
+        let (s, c) = home.heading().sin_cos();
+        let right = (at[0] - start.x) * c - (at[1] - start.z) * s;
+        let gains = (along[0] * c - along[1] * s) * right;
+        Some((*at, if gains < 0.0 { along } else { along.map(|v| -v) }, roads.ways[w].width))
+    });
+    found.collect()
+}
+
 fn lay_strip(sheets: &mut Sheets, ground: &Ground, from: [f64; 2], to: [f64; 2], half: f64, look: Look) {
+    lay_strip_on(sheets, ground, from, to, half, look, 0);
+}
+
+fn lay_strip_on(sheets: &mut Sheets, ground: &Ground, from: [f64; 2], to: [f64; 2], half: f64, look: Look, layer: usize) {
     let length = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
     let cuts = cuts(&[from, to], length, 0.0, length);
-    ribbon(sheets, &cuts, |c, hand| ground.height(c.at[0] + c.side[0] * half * hand, c.at[1] + c.side[1] * half * hand), half, look, 0);
+    ribbon(sheets, &cuts, |c, hand| ground.height(c.at[0] + c.side[0] * half * hand, c.at[1] + c.side[1] * half * hand), half, look, layer);
 }
 
 /// Triangles already cut where the ground bends.

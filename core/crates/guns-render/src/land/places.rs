@@ -2,10 +2,11 @@
 //! of the canyon, both invented. And the lights of every map's runways.
 
 use guns_core::{V3, math, units::deg, v3};
-use guns_world::{Ground, Map, Runway, maps, runway};
+use guns_world::{Ground, Map, Runway, base, maps, runway};
 
 use super::LandError;
 use super::bake::{chance, hash};
+use super::clear::Built;
 use super::crowd::{ALWAYS, Placed, turned};
 use super::kit::Kit;
 use super::plants::Soil;
@@ -30,9 +31,9 @@ pub struct Visitor {
     pub room: f64,
 }
 
-/// The village, the airfield, the visitors and the ice in the lakes, each with a point of its own from which its things are
+/// The village, the airfield, the visitors, the ice in the lakes and the real airfield, each with a point of its own from which its things are
 /// placed, so that they do not shake for want of digits.
-pub const ORIGINS: usize = 4;
+pub const ORIGINS: usize = 5;
 const VISITING: usize = 2;
 const AFLOAT: usize = 3;
 
@@ -99,9 +100,9 @@ impl Mark {
 }
 
 impl Places {
-    /// `soil` says where there is ice for some to float.
-    pub fn new(kit: &Kit, ground: &Ground, soil: Option<&Soil>) -> Result<Places, LandError> {
-        let origins = [v3(VILLAGE[0], 0.0, VILLAGE[1]), v3(runway::THRESHOLD.x, 0.0, runway::THRESHOLD.z), v3(1e9, 0.0, 1e9), v3(LAKES[0][0], 0.0, LAKES[0][1])];
+    /// `soil` says where there is ice for some to float, and `built` where the taxiways are.
+    pub fn new(kit: &Kit, ground: &Ground, soil: Option<&Soil>, built: Option<&Built>) -> Result<Places, LandError> {
+        let origins = [v3(VILLAGE[0], 0.0, VILLAGE[1]), v3(runway::THRESHOLD.x, 0.0, runway::THRESHOLD.z), v3(1e9, 0.0, 1e9), v3(LAKES[0][0], 0.0, LAKES[0][1]), v3(base::MIDDLE[0], 0.0, base::MIDDLE[1])];
         let map = ground.map();
         let mut p = Places { map, origins, standing: Vec::new(), lanes: Vec::new(), lawns: Vec::new(), lamps: Vec::new(), settled: 0, visitors: Vec::new() };
         if *map == maps::CANYON {
@@ -110,6 +111,9 @@ impl Places {
         }
         if let Some(soil) = soil.filter(|_| *map == maps::ALASKA) {
             p.float_ice(kit, ground, soil)?;
+        }
+        if let Some(built) = built {
+            super::base::furnish(&mut p, kit, ground, built)?;
         }
         map.runways.iter().filter(|r| r.lit).for_each(|r| p.light(r));
         p.settled = p.standing.len();
@@ -181,7 +185,7 @@ impl Places {
     }
 
     /// Set something down. On a slope it stands where the lowest part of it touches.
-    fn stand(&mut self, kit: &Kit, ground: &Ground, name: &str, at: [f64; 2], heading: f64) -> Result<(), LandError> {
+    pub(super) fn stand(&mut self, kit: &Kit, ground: &Ground, name: &str, at: [f64; 2], heading: f64) -> Result<(), LandError> {
         let item = kit.find(name)?;
         let r = kit.items[item].spread() as f64 * 0.7;
         let low = [(0.0, 0.0), (r, r), (-r, r), (r, -r), (-r, -r)].iter().map(|(e, n)| ground.height(at[0] + e, at[1] + n)).fold(f64::MAX, f64::min);

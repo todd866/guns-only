@@ -22,7 +22,9 @@ struct V {
 
 const HOUSE = 0u; const BLOCK = 1u; const SHED = 2u; const HANGAR = 3u; const TOWER = 4u; const BARN = 5u; const TANK = 6u;
 const TRAILER = 7u; const MAST = 8u; const GLASSHOUSE = 9u; const SILO = 11u; const CONCRETE = 12u; const TIMBER = 13u;
+const STEEL = 14u; const CAR = 15u; const CABIN = 16u;
 
+fn car_sort(b: f32) -> u32 { return min(u32(fract(b * 7.0) * 3.0), 2u); }
 // Seven sorts of tower: pale concrete, buff stone, brown brick, white panels, and three kinds of glass.
 fn tower_sort(a: f32) -> u32 { return min(u32(a * 7.0), 6u); }
 fn tower_wall(a: f32) -> vec3f {
@@ -49,7 +51,7 @@ fn wall_color(build: u32, a: f32, b: f32) -> vec3f {
       return c;
     }
     case SHED: { return mix(vec3f(0.42, 0.42, 0.40), select(vec3f(0.17, 0.22, 0.27), vec3f(0.36, 0.31, 0.23), a > 0.5), b * 0.8); }
-    case HANGAR: { return mix(vec3f(0.36, 0.35, 0.32), vec3f(0.245, 0.250, 0.250), b); }
+    case HANGAR: { return mix(vec3f(0.50, 0.475, 0.415), vec3f(0.36, 0.365, 0.355), b); }
     case TOWER: { return tower_wall(a) * (0.85 + 0.3 * b); }
     case BARN: { return select(vec3f(0.250, 0.052, 0.036), vec3f(0.38, 0.37, 0.34), a > 0.6); }
     case TANK: { return mix(vec3f(0.56, 0.56, 0.53), vec3f(0.44, 0.42, 0.36), a); }
@@ -59,6 +61,14 @@ fn wall_color(build: u32, a: f32, b: f32) -> vec3f {
     case GLASSHOUSE: { return vec3f(0.40, 0.44, 0.43); }
     case CONCRETE: { return vec3f(0.285, 0.278, 0.258); }
     case TIMBER: { return vec3f(0.120, 0.098, 0.078); }
+    case STEEL: { return vec3f(0.30, 0.31, 0.31); }
+    case CAR: {
+      if (a < 0.16) { return vec3f(0.055, 0.10, 0.20); }
+      if (a < 0.24) { return vec3f(0.24, 0.045, 0.035); }
+      if (a < 0.52) { return mix(vec3f(0.045, 0.05, 0.055), vec3f(0.13, 0.135, 0.14), b); }
+      return mix(vec3f(0.36, 0.37, 0.38), vec3f(0.66, 0.66, 0.64), b);
+    }
+    case CABIN: { return vec3f(0.018, 0.022, 0.026); }
     default: { return mix(vec3f(0.335, 0.300, 0.250), vec3f(0.270, 0.275, 0.280), a) * (0.72 + 0.5 * b); }
   }
 }
@@ -70,7 +80,8 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
     case BARN: { return mix(vec3f(0.36, 0.36, 0.35), vec3f(0.215, 0.145, 0.105), a); }
     case TRAILER: { return vec3f(0.40, 0.40, 0.385); }
     case BLOCK, TOWER: { return mix(vec3f(0.215, 0.212, 0.205), vec3f(0.460, 0.455, 0.440), b * b); }
-    default: { return wall_color(build, a, b); }
+    case CABIN: { return wall_color(CAR, b, a); }
+    default: { return wall_color(build, b, a); }
   }
 }
 
@@ -83,7 +94,8 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
   let s = sin(turn); let c = cos(turn);
   let place = at.xyz * 32767.0 / 16.0 + squares[square].xyz;
   let half = vec2f(size) / 32.0;       // along x: the long side; y: the short one
-  let tall = f32(kind.x) * 0.5;
+  var tall = f32(kind.x) * 0.5;
+  if (build == STEEL && half.x > 0.1) { tall = 0.07; }
   // How far the ridge stands above the eaves.
   var rise = 0.0;
   switch (build) {
@@ -158,13 +170,21 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
     uv = vec2f(x + half.x, select(half.y, 0.0, top));
     wall = vec4f(2.0 * half.x, half.y, 1.0, a);
   }
+  if (build == CABIN) {
+    // A car, a tall one, or a truck with a bed behind.
+    // How much of the box, how far forward of the middle, and how tall.
+    var shape = vec3f(0.80, -0.15, 0.92);
+    switch (car_sort(b)) { case 1u: { shape = vec3f(1.0, -0.45, 1.3); } case 2u: { shape = vec3f(0.56, 0.30, 1.2); } default: {} }
+    let drawn_in = vec2f(select(select(0.80, 0.95, car_sort(b) == 1u && q.x < 0.0), 1.0, q.y == 0.0), select(0.86, 1.0, q.y == 0.0));
+    q = vec3f(q.x * shape.x * drawn_in.x + shape.y, q.y * shape.z, q.z * drawn_in.y);
+  }
   if (build == MAST) {
     // Drawn in to a point, so that it reads as a lattice from afar.
     let thin = 1.0 - 0.8 * q.y / tall;
     q = vec3f(q.x * thin, q.y, q.z * thin);
   }
   // Sunk a little, so that no gap shows on uneven ground.
-  if (q.y == 0.0 && build != CONCRETE) { q.y = -0.8; }
+  if (q.y == 0.0 && build != CONCRETE && build < STEEL) { q.y = -0.8; }
   // Along is the heading; across is to its left, which keeps every face the right way round.
   var p = place + vec3f(q.x * s - q.z * c, q.y, q.x * c + q.z * s);
   let facing = vec3f(n.x * s - n.z * c, n.y, n.x * c + n.z * s);
@@ -229,6 +249,16 @@ fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half -
         glass = band(up, 1.75, 0.85, wide) * band(fract(u / 3.4) * 3.4, 1.7, 1.22, wide) * top;
       }
       if (in.build == BLOCK && in.wall.w < 0.35 && floor(y / floors) > 0.5) { glass = 0.0; }
+    } else if (in.build == CAR) {
+      // Wheels, and the dark under it between them.
+      albedo = mix(albedo, vec3f(0.012), band(y, 0.0, 0.30, wide));
+      if (in.wall.x > 3.0) {
+        let hub = vec2f(min(abs(u - 0.95), abs(u - 3.75)), y - 0.33);
+        albedo = mix(albedo, vec3f(0.012), clamp((0.40 - length(hub)) / wide + 0.5, 0.0, 1.0));
+        albedo = mix(albedo, vec3f(0.22), clamp((0.20 - length(hub)) / wide + 0.5, 0.0, 1.0));
+      } else {
+        albedo = mix(albedo, vec3f(0.20, 0.03, 0.025), band(y, 0.72, 0.08, wide) * band(abs(u - 0.92), 0.72, 0.18, wide));
+      }
     } else if (in.build == HOUSE || in.build == TRAILER) {
       let up = fract(y / 2.8) * 2.8;
       let cell = floor(u / 3.3);
@@ -241,12 +271,29 @@ fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half -
       albedo *= 1.0 - 0.10 * band(fract(y / 0.25) * 0.25, 0.02, 0.03, wide) * smoothstep(0.12, 0.03, wide);
     } else if (in.build == SHED || in.build == HANGAR || in.build == BARN) {
       albedo *= 1.0 - 0.16 * band(fract(u / 1.0), 0.5, 0.12, wide) * smoothstep(0.8, 0.2, wide);
+      if (in.build == HANGAR) {
+        // A dark foot, a coloured band under the eaves, and windows high in the long walls.
+        albedo *= mix(0.72, 1.0, smoothstep(0.9, 1.1, y));
+        albedo = mix(albedo, vec3f(0.060, 0.085, 0.135), band(y, in.wall.y - 0.9, 0.5, wide));
+        if (in.wall.x > 45.0) { glass = 0.8 * band(y, in.wall.y * 0.62, 0.8, wide) * band(fract(u / 6.0) * 6.0, 3.0, 1.9, wide); }
+        // A door for people, and a lamp's worth of light over it.
+        albedo = mix(albedo, vec3f(0.055, 0.075, 0.105), band(y, 1.05, 1.05, wide) * band(fract(u / 24.0) * 24.0, 4.0, 0.5, wide));
+      }
       // Doors in the ends.
       let short = in.wall.x < 90.0;
       let door = select(4.2, min(in.wall.y - 0.8, 14.0), in.build == HANGAR);
       let middle = abs(u - in.wall.x * 0.5);
       let gap = select(2.2, in.wall.x * 0.42, in.build == HANGAR);
-      if (short) { albedo = mix(albedo, albedo * select(vec3f(0.45), vec3f(0.60, 0.62, 0.65), in.build == HANGAR), band(middle, 0.0, gap, wide) * band(y, 0.0, door, wide)); }
+      if (short && in.build == HANGAR) {
+        // Leaves that slide past one another, each with a small window, and the rail they hang from.
+        let leaf = fract((u - in.wall.x * 0.5) / 5.4 + 0.5) * 5.4;
+        let inside = band(middle, 0.0, gap, wide) * band(y, 0.0, door, wide);
+        let n_leaf = floor((u - in.wall.x * 0.5) / 5.4 + 0.5);
+        let panel = mix(vec3f(0.43, 0.435, 0.42), vec3f(0.36, 0.365, 0.36), fract(n_leaf * 0.5) * 2.0) * (1.0 - 0.45 * band(leaf, 0.0, 0.12, wide)) * (1.0 - 0.12 * band(fract(y / 2.2) * 2.2, 0.0, 0.08, wide));
+        albedo = mix(albedo, panel, inside);
+        albedo = mix(albedo, vec3f(0.05), band(y, door, 0.18, wide) * band(middle, 0.0, gap + 1.0, wide));
+        glass = max(glass, inside * band(leaf, 2.7, 0.9, wide) * band(y, 3.1, 0.55, wide));
+      } else if (short) { albedo = mix(albedo, albedo * select(vec3f(0.45), vec3f(0.60, 0.62, 0.65), in.build == HANGAR), band(middle, 0.0, gap, wide) * band(y, 0.0, door, wide)); }
     }
     glass *= fade;
     // Windows too small to draw are still dark, and still shine.

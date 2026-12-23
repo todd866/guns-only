@@ -27,6 +27,8 @@ pub enum Build {
     /// Carries a power line.
     Pylon = 10,
     Silo = 11,
+    /// As long as it is and with no width to speak of.
+    Fence = 12,
 }
 
 /// A box on the ground. A building with a crooked plan is several.
@@ -241,7 +243,7 @@ impl Roofs {
         let mut first = vec![0u32; CELLS * CELLS + 2];
         let side = CELLS / BLOCK;
         let mut tallest = vec![0.0f32; side * side];
-        for b in buildings {
+        for b in buildings.iter().filter(|b| b.build != Build::Fence) {
             for k in cells(b) {
                 first[k + 2] += 1;
                 let block = &mut tallest[k / CELLS / BLOCK * side + k % CELLS / BLOCK];
@@ -252,7 +254,7 @@ impl Roofs {
             first[k] += first[k - 1];
         }
         let mut which = vec![0u32; first[first.len() - 1] as usize];
-        for (i, b) in buildings.iter().enumerate() {
+        for (i, b) in buildings.iter().enumerate().filter(|(_, b)| b.build != Build::Fence) {
             for k in cells(b) {
                 which[first[k + 1] as usize] = i as u32;
                 first[k + 1] += 1;
@@ -274,7 +276,7 @@ impl Building {
 
 fn build_of(b: u8) -> Result<Build, PackError> {
     use Build::*;
-    [House, Block, Shed, Hangar, Tower, Barn, Tank, Trailer, Mast, Glasshouse, Pylon, Silo].get(b as usize).copied().ok_or(PackError::Damaged)
+    [House, Block, Shed, Hangar, Tower, Barn, Tank, Trailer, Mast, Glasshouse, Pylon, Silo, Fence].get(b as usize).copied().ok_or(PackError::Damaged)
 }
 
 #[cfg(test)]
@@ -293,9 +295,12 @@ mod tests {
         let b = towns.buildings.iter().find(|b| b.build == Build::Hangar).unwrap();
         assert!(b.covers(b.at.map(|v| v as f64), 0.0) && !b.covers([b.at[0] as f64 + 400.0, b.at[1] as f64], 0.0));
         // Asked quickly or slowly, the same building stands over a place.
-        for b in towns.buildings.iter().step_by(487) {
+        // A fence is not a roof, so nothing asks how high it is.
+        let roof = |b: &&Building| b.build != Build::Fence;
+        assert!(towns.buildings.iter().any(|b| !roof(&b)) && towns.roofs.which.iter().all(|i| roof(&&towns.buildings[*i as usize])));
+        for b in towns.buildings.iter().step_by(487).filter(roof) {
             let at = b.at.map(f64::from);
-            let slowly = towns.near(at, 250.0).filter(|b| b.covers(at, 5.0)).map(|b| b.height as f64).fold(0.0, f64::max);
+            let slowly = towns.near(at, 250.0).filter(roof).filter(|b| b.covers(at, 5.0)).map(|b| b.height as f64).fold(0.0, f64::max);
             let k = cell(at[1]) * CELLS + cell(at[0]);
             let mine = &towns.roofs.which[towns.roofs.first[k] as usize..towns.roofs.first[k + 1] as usize];
             let quickly = mine.iter().map(|i| &towns.buildings[*i as usize]).filter(|b| b.covers(at, 5.0)).map(|b| b.height as f64).fold(0.0, f64::max);

@@ -13,7 +13,7 @@ struct V {
 }
 
 const TWO_WAY = 0u; const ONE_WAY = 1u; const STREET = 2u; const TAXIWAY = 3u; const GRAVEL = 4u; const TRACK = 5u;
-const RAIL = 6u; const CAR_PARK = 7u; const APRON = 8u; const DRIVE = 9u; const GRAVEL_STRIP = 10u; const GRASS_STRIP = 11u; const LINE = 12u;
+const RAIL = 6u; const CAR_PARK = 7u; const APRON = 8u; const DRIVE = 9u; const GRAVEL_STRIP = 10u; const GRASS_STRIP = 11u; const LINE = 12u; const HOLD = 13u;
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4i, @location(1) side: vec2f, @location(2) kept: vec2u, @location(3) origin: vec4f) -> V {
   var p = vec3f(at.xyz) / 16.0 + origin.xyz;
@@ -87,11 +87,14 @@ fn dash(v: f32, long: f32, every: f32, soft: f32) -> f32 {
       c = vec3f(0.265, 0.256, 0.235) * (0.80 + 0.22 * grain.r + 0.12 * patchy.g + 0.10 * slab) * (1.0 - 0.40 * joint * smoothstep(3.5, 1.2, wide));
       if (look == TAXIWAY) {
         // Edge stripes, and the paved shoulder beyond them darker.
-        c = mix(c, vec3f(0.115, 0.113, 0.108), clamp((ax - (w - 3.2)) / max(sx, 0.1) + 0.5, 0.0, 1.0));
+        var yellow = stripe(x, 0.0, 0.10, sx);
         if (painted) {
-          let yellow = max(stripe(x, 0.0, 0.10, sx), max(stripe(ax, w - 3.4, 0.08, sx), stripe(ax, w - 3.1, 0.08, sx)));
-          c = mix(c, vec3f(0.55, 0.36, 0.05), yellow * 0.85);
+          c = mix(c, vec3f(0.115, 0.113, 0.108), clamp((ax - (w - 3.2)) / max(sx, 0.1) + 0.5, 0.0, 1.0));
+          yellow = max(yellow, max(stripe(ax, w - 3.4, 0.08, sx), stripe(ax, w - 3.1, 0.08, sx)));
         }
+        // Black beside it, so that it shows on pale concrete.
+        c = mix(c, vec3f(0.035), stripe(x, 0.0, 0.26, sx) * 0.7 * smoothstep(1.0, 0.3, sx));
+        c = mix(c, vec3f(0.60, 0.40, 0.05), yellow * 0.88);
         a = clamp((w - ax) / max(sx, 0.2) + 0.5, 0.0, 1.0);
       } else {
         // Oil where aircraft stand.
@@ -99,8 +102,17 @@ fn dash(v: f32, long: f32, every: f32, soft: f32) -> f32 {
       }
     }
     case LINE: {
-      c = vec3f(0.55, 0.36, 0.05);
-      a = select(0.0, stripe(x, 0.0, 0.10, sx) * 0.85, painted);
+      let yellow = stripe(x, 0.0, 0.10, sx) * 0.88;
+      let black = stripe(x, 0.0, 0.26, sx) * 0.7 * smoothstep(1.0, 0.3, sx);
+      a = max(yellow, black);
+      c = mix(vec3f(0.035), vec3f(0.60, 0.40, 0.05), yellow / max(a, 0.01));
+    }
+    case HOLD: {
+      // Solid on the side one waits on.
+      let broken = dash(in.at.y, 0.9, 1.8, sy);
+      let yellow = max(max(stripe(x, -0.68, 0.15, sx), stripe(x, -0.23, 0.15, sx)), max(stripe(x, 0.23, 0.15, sx), stripe(x, 0.68, 0.15, sx)) * broken);
+      c = mix(vec3f(0.030), vec3f(0.62, 0.42, 0.05), yellow);
+      a = 0.92 * clamp((w - ax) / max(sx, 0.05) + 0.5, 0.0, 1.0);
     }
     case GRAVEL, GRAVEL_STRIP: {
       let rut = smoothstep(0.55, 0.0, abs(ax - select(w * 0.45, 2.2, look == GRAVEL_STRIP)));

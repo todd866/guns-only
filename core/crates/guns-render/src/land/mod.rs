@@ -4,6 +4,7 @@
 //! squares of land and which plants are in view, and draws them nearest first.
 
 pub mod arrive;
+mod base;
 mod bake;
 mod company;
 mod clear;
@@ -631,7 +632,7 @@ impl Loaded {
         let Arrived { pictures, ground, soil, outlook, far_water, shade, laid } = arrival.arrived();
         let built = built.map(|files| Standing::new(gpu, files, laid, &ground)).transpose()?;
         let kit = Kit::read(scenery, gpu.quality.detail > 0)?;
-        let places = Places::new(&kit, &ground, Some(&soil))?;
+        let places = Places::new(&kit, &ground, Some(&soil), built.as_ref().map(|b| &*b.what))?;
         let plants = Plants::new(&kit, land.season.snow_line as f64)?;
         let paint = Paint::new(gpu, &land.samplers[2]);
         let mut views: Vec<wgpu::TextureView> = pictures.iter().map(|t| t.create_view(&Default::default())).collect();

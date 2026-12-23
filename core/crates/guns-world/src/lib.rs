@@ -6,6 +6,7 @@
 
 mod ground;
 pub mod bars;
+pub mod base;
 pub mod maps;
 pub mod pack;
 pub mod roads;

@@ -621,6 +621,9 @@ impl App {
                     self.shown.others.extend(life.taxiing(self.shown.time));
                 }
             }
+            if !at_sea {
+                self.shown.others.extend(crate::land::parked(self.land.map(), self.shown.player.pos));
+            }
             match &mut self.helo {
                 Some(helo) => helo.follow(&self.shown.player, step.elapsed),
                 None => self.chase.follow(&self.shown.player, step.elapsed),
