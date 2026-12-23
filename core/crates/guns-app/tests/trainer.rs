@@ -267,3 +267,33 @@ fn everything_on_its_page_is_flown_in_it() {
     frames(&mut app, 5, 0);
     assert_eq!(app.frame().player.kind, JetKind::F22);
 }
+
+/// The first time in it there are four things to try, and nobody has to.
+#[test]
+fn its_own_controls_are_tried_once() {
+    use guns_app::teach::Move;
+    let mut app = App::new(Box::new(guns_app::Plain), b"begun yes", false);
+    let mut time = 5.0;
+    app.fly_to(Go::SchoolAbout, &DeviceInput::default());
+    app.arrives(Craft::Swift, true);
+    let mut step = |app: &mut App, keys: u32| {
+        time += 1.0 / 60.0;
+        app.advance(time, &DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() });
+        time
+    };
+    let from = step(&mut app, 0);
+    assert_eq!(app.frame().player.kind, JetKind::Swift);
+    let mut now = step(&mut app, 0);
+    while app.tries().is_some() {
+        let keys = match app.caption().control {
+            Some(Move::Fly([x, _])) if x != 0.0 => key::RIGHT,
+            Some(Move::Fly(_)) => key::DOWN,
+            Some(Move::Power(p)) => if p > 0.0 { key::W } else { key::S },
+            _ => 0,
+        };
+        now = step(&mut app, keys);
+        assert!(now - from < 40.0 && app.frame().player.alive, "{:?}", app.lesson());
+    }
+    println!("{:.0} s", now - from);
+    assert!(now - from > 2.0);
+}

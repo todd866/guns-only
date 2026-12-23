@@ -46,7 +46,8 @@ impl<'a> Hold<'a> {
             Some(g) => {
                 let u = g.unit();
                 let [left, top, _, bottom] = g.clear(wide);
-                let corner = [left + 6.0 * u, top + 6.0 * u];
+                // Under the speed, which a phone has in that corner.
+                let corner = [left + 4.0 * u, top + 34.0 * u];
                 let top = top + if under { 76.0 } else { 50.0 } * u;
                 Hold { device, comfort, scale: WORDS_ON_GLASS * u / WORDS * large, time, top, foot: bottom, across: 0.5, corner }
             }

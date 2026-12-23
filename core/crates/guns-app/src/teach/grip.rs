@@ -155,7 +155,10 @@ pub fn asks(o: &mut Overlay, play: &Play, control: Option<(Move, &'static str)>,
     } else if let Some((control, words)) = control {
         let both = play.now().is_some_and(Deed::both_ways);
         let easy = words != play.now().map_or("", |d| d.word(false));
-        let note = play.now().map_or("", |d| d.note(easy));
+        let note = match (play.now(), control) {
+            (Some(Deed::Round | Deed::Low | Deed::Over), Move::Power(_)) => "SPEED FIRST",
+            (deed, _) => deed.map_or("", |d| d.note(easy)),
+        };
         caption::large(o, control, [words, note], both, hold, middle, tall);
     }
     let n = play.marks().len() as f32;
