@@ -35,11 +35,38 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   let level = 1.0 - between(0.06, 0.32, steep);
   let wet = half(m.water) - 0.45 * (1.0 - level) + (small.r - 0.5) * 0.16 * level * between(9.0, 2.0, wide);
   var water = smoothstep(0.5 - kw, 0.5 + kw, wet);
+  // A river of silt spreads over its bed in many strands that part and join again. The survey sees only the widest,
+  // so the rest are drawn along the way the valley runs.
+  let gravel_bed = saturate(m.gravel - kind.x - kind.y - kind.z);
+  var river = half(saturate((m.water + gravel_bed) * 3.0 - 1.2)) * level * half(smoothstep(3.0, 6.0, height)) * between(420.0, 300.0, height) * half(near_map);
+  var bar = half(0.0);
+  var damp = half(0.0);
+  if (river > 0.0) {
+    // A lake has no gravel about it.
+    let round_it = textureSampleLevel(near_cover, blended, place / (2.0 * NEAR_HALF) + 0.5, 3.0);
+    let about = round_it.b;
+    river *= half(smoothstep(0.03, 0.14, round_it.a - textureSampleLevel(kinds, blended, place / (2.0 * NEAR_HALF) + 0.5, 2.0).r * 1.5));
+    let south = place.y > 21500.0 + 1200.0 * f32(mid_patch.r) && place.x < 14000.0;
+    let ahead = select(vec2f(-0.87, 0.49), vec2f(-0.36, -0.93), south);
+    let q = vec2f(dot(place, ahead), dot(place, vec2f(ahead.y, -ahead.x)));
+    let wander = f32(mid_patch.r - 0.5) * 260.0;
+    let broad = soft(vec2f(q.x / 5200.0, (q.y + wander) / 1150.0));
+    var fine = half2(0.5);
+    if (TIER >= 1) { fine = soft(vec2f(q.x / 1700.0, (q.y + wander * 0.4) / 330.0) + 0.37); }
+    // Lines of equal height in a drawn-out cloud part and join just as the strands do.
+    let line = half(0.030 + wide * 0.0016);
+    let first = smoothstep(line, line * 0.45, abs(broad.r - 0.5));
+    let second = smoothstep(line * 0.9, line * 0.35, abs(fine.r - 0.5)) * smoothstep(half(0.35), half(0.6), broad.g) * between(16.0, 5.0, wide);
+    let runs = max(first, second) * half(smoothstep(0.015, 0.20, about) * 0.75 + 0.25 * smoothstep(0.42, 0.60, f32(broad.g)));
+    bar = river * water * smoothstep(half(0.50), half(0.60), broad.g * 0.6 + fine.g * 0.4) * (1.0 - max(first, second)) * half(smoothstep(0.98, 0.70, about) * 0.6 + 0.4);
+    damp = river * smoothstep(line * 4.5, line * 0.8, min(abs(broad.r - 0.5), abs(fine.r - 0.5) * 1.6));
+    water = max(water * (1.0 - bar), river * runs * (1.0 - water));
+  }
   let winter = half(land.look.w);
   // Still water freezes. The tide keeps the inlet open.
   let frozen = water * winter * (1.0 - half(smoothstep(0.35, 0.60, m.green)) * (1.0 - half(smoothstep(0.25, 0.50, m.bright))) * between(12.0, 4.0, height));
   water -= frozen;
-  let bare = cut(m.gravel, uneven * 0.6, k);
+  let bare = max(cut(m.gravel, uneven * 0.6, k), bar);
   let field = half(smoothstep(0.42, 0.58, farmed_share));
   let green = half(m.green);
   let bright = half(m.bright);
@@ -109,6 +136,8 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       let stones = rounds(place / 27.0);
       ground *= mix(1.0, 0.62 + 0.75 * stones.r, between(1.1, 0.3, wide) * between(1100.0, 650.0, away));
     }
+    // Where a strand ran last week it is darker.
+    ground *= 1.0 - 0.48 * damp;
     let whole = max(m.gravel, 0.05);
     let ice = cut(f32(kind.x) / whole, uneven * 0.7, k);
     let mud = cut(f32(kind.y) / whole, uneven, k);
@@ -131,21 +160,30 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       let clean = smoothstep(half(0.20), half(0.60), bright + (patchy.r - 0.5) * 0.25);
       let blue = smoothstep(half(0.35), half(0.85), green * 0.6 + mid_patch.r * 0.5);
       var white = mix(half3(0.205, 0.198, 0.190), mix(half3(0.53, 0.65, 0.74), half3(0.32, 0.56, 0.72), blue), clean);
+      let flow = on_ice(place);
+      // Rock that fell on it higher up is carried down in long dark lines.
+      let load = soft(vec2f(flow.y / 5200.0, flow.x / 60000.0) + 0.13).g;
+      let moraine = smoothstep(half(0.71), half(0.76), load + (patchy.r - 0.5) * 0.06) * between(700.0, 450.0, height);
       if (TIER >= 1) {
-        let broken = smoothstep(half(0.36), half(0.60), mid_patch.g * 0.7 + patchy.g * 0.3 + half(clamp(steep, 0.0, 0.4)));
-        let one = soft(vec2f(place.x * 0.80 + place.y * 0.60, place.y * 0.80 - place.x * 0.60) / 120.0).g;
-        let other = soft(vec2f(place.y * 0.93 + place.x * 0.36, place.y * 0.36 - place.x * 0.93) / 87.0 + 0.4).g;
-        let gap = smoothstep(half(0.36), half(0.20), mix(one, other, smoothstep(half(0.40), half(0.60), mid_patch.r))) * broken;
-        white *= 0.86 + 0.26 * small.g;
-        // Broken ice stands in blades, with old dust along their backs.
-        let dust = smoothstep(half(0.55), half(0.78), other) * broken * between(5.0, 1.2, wide);
-        white = mix(white, half3(0.30, 0.31, 0.31), dust * 0.55);
-        white = mix(white, half3(0.200, 0.460, 0.620), gap * between(9.0, 2.0, wide) * 0.85);
-        // Seen from afar the cracks are only a blue-grey cast, in long streams.
-        let stream = soft(vec2f(place.x * 0.36 - place.y * 0.93, (place.x * 0.93 + place.y * 0.36) * 0.22) / 1500.0).g;
-        white = mix(white, white * half3(0.62, 0.74, 0.80), broken * smoothstep(half(0.62), half(0.36), stream) * 0.8);
-        bump += half2(one - 0.5, other - 0.5) * broken * ice * 1.7;
+        let broken = smoothstep(half(0.30), half(0.56), mid_patch.g * 0.7 + patchy.g * 0.3 + half(clamp(steep, 0.0, 0.4))) * between(1100.0, 800.0, height);
+        // Cracks lie across the flow, one behind another, each as long as a street.
+        let cracks = soft(vec2f(flow.x / 150.0, flow.y / 760.0));
+        let fine = soft(vec2f(flow.x / 61.0, flow.y / 290.0) + 0.41);
+        let blend = between(5.0, 1.6, wide);
+        let crest = mix(cracks.r, fine.r, blend * 0.5);
+        let gap = smoothstep(half(0.52), half(0.36), crest) * broken;
+        white *= 0.90 + 0.20 * small.g;
+        // Old dust along the backs of the ridges.
+        white = mix(white, half3(0.36, 0.37, 0.37), smoothstep(half(0.56), half(0.72), fine.g) * broken * 0.40 * blend);
+        // Deep in a crack only blue is left of the light.
+        let deep = mix(half3(0.075, 0.245, 0.385), half3(0.190, 0.420, 0.560), between(3.0, 14.0, wide));
+        white = mix(white, deep, gap * mix(half(0.45), half(0.92), between(16.0, 4.0, wide)));
+        // Among the real blades one looks down between them.
+        let among = half(smoothstep(1.0, 0.75, length(p.xz) / (0.5 * land.look.z * BLADES_APART)) * smoothstep(900.0, 500.0, land.grass_cell.w)) * broken;
+        white = mix(white, deep * (0.8 + 0.5 * fine.g), among * 0.8);
+        bump += half2(normalize(place - ICE_FROM)) * (crest - 0.5) * broken * ice * 2.4 * between(12.0, 3.0, wide);
       }
+      white = mix(white, half3(0.150, 0.142, 0.132) * (0.8 + 0.4 * small.r), moraine * 0.85);
       ground = mix(ground, white, ice);
     }
     albedo = mix(albedo, ground, bare);
@@ -207,11 +245,28 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
     bump = mix(bump, half2(0.0), deep * winter * 0.75);
     bump += (half2(drift.r - 0.5, drift.g - 0.5) * 0.42 + slope(ripple) * 0.16 * between(0.6, 0.1, wide)) * near;
   }
+  // Ice that has broken off a glacier lies in the water before it.
+  if (near_map && water > 0.5 && height > 3.0) {
+    let ice_about = textureSampleLevel(kinds, blended, place / (2.0 * NEAR_HALF) + 0.5, 4.0).r;
+    if (ice_about > 0.02) {
+      let thick = half(smoothstep(0.02, 0.35, ice_about));
+      let far = log2(max(wide * 0.57, 1.0));
+      let large = half4(textureSampleLevel(tops, repeats, place / 900.0 + 0.2, far));
+      // Smaller pieces close to.
+      let brash = mix(half4(textureSampleLevel(tops, repeats, place / 97.0, far + 3.2)), half4(textureSampleLevel(tops, repeats, place / 230.0, far + 2.0)), step(half(0.5), between(260.0, 520.0, away + 160.0 * f32(patchy.g))));
+      let bergs = smoothstep(half(0.45), half(0.60), large.r) * step(half(0.93) - thick * 0.30, large.g) * between(900.0, 1500.0, away);
+      let bits = smoothstep(half(0.44), half(0.58), brash.r + (small.r - 0.5) * 0.2) * step(half(1.02) - thick * 0.36 - (patchy.r - 0.5) * 0.9, brash.g) * between(9.0, 3.0, wide);
+      let floats = max(bergs, bits * 0.9);
+      albedo = mix(albedo, mix(half3(0.24, 0.50, 0.63), half3(0.70, 0.78, 0.83), saturate((max(brash.r, large.r * bergs) - 0.42) * 3.2) * (0.6 + 0.4 * brash.g)), floats);
+      bump = mix(bump, slope(large) * 0.8 + slope(brash) * 0.5, floats);
+      water *= 1.0 - floats;
+    }
+  }
   bump += forest * (slope(crown) * 0.75 * between(8.0, 1.7, wide) + slope(group) * 0.55 * (1.0 - single) + slope(clumps) * 0.45);
   let leafy = mix(half(0.55), half(0.40), forest) * (1.0 - rocky) * (1.0 - snow) * (1.0 - bare) * (1.0 - winter * 0.8);
   // Silt from the glaciers: grey-brown in the inlet, turquoise in the lakes, and the deep sea clear.
   let silt = green * mix(half3(0.160, 0.160, 0.152), half3(0.085, 0.225, 0.250), smoothstep(half(0.10), half(0.75), bright));
-  var depths = half3(0.012, 0.024, 0.026) + silt;
+  var depths = mix(half3(0.012, 0.024, 0.026) + silt, half3(0.205, 0.215, 0.205), river * 0.9);
   var slick = half(0.0);
   var scum = half(0.0);
   // The inlet and its two arms: thirty feet of tide run through them twice a day, brown with rock flour. It runs
