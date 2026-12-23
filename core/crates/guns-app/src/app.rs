@@ -931,7 +931,7 @@ impl App {
     }
 
     fn pause_from(&mut self, raw: &DeviceInput) {
-        self.menu = Menu { page: Page::Paused, item: 0, ..self.menu };
+        self.menu = Menu { page: Page::Paused, item: 0, first: self.school.first(), ..self.menu };
         self.gate.close(raw);
         self.reader = Reader::default();
     }
