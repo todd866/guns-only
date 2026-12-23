@@ -1056,7 +1056,7 @@ pub mod words {
             Device::Remote => &[
                 ("DRIVING: CLICK", "LET IT ROLL, AND STOP"),
                 ("SLIDE", "STEER"),
-                ("ON THE RAMP: CLICK THE TOP", "STRAIGHT BACK"),
+                ("ON THE RAMP: CLICK TOP", "STRAIGHT BACK"),
                 ("CLICK A SIDE", "TURN TOWARDS THAT SIDE"),
                 ("CLICK THE MIDDLE", "STOP"),
                 ("CLICK BELOW", "HOW FAR"),
