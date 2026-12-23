@@ -31,15 +31,12 @@
 #   loop
 #   slow, leaning, stopped, low
 #   top, floor
-# About coming up beside a leader who turns, left or right:
-#   joined, past             well done; too fast, and went past him and came back, which is well done too
-#   saved, under             too fast and came in all the same; went under the leader, or in front of him
 # About a flypast: over what, and when. And in chapter 3 whether he read what he put his name to:
 #   right-tent, wrong-tent, missed
 #   early, on-time, late
 #   read, signed
 # "{knots}" is the speed that is asked for.
-# "{height}", "{heading}", "{miles}", "{level}", "{other}", "{low}" and "{high}" are heights and distances read out in a trail departure.
+# "{height}", "{heading}", "{miles}", "{level}" are heights and distances read out in a trail departure.
 # "{watch}" is the time by the player's own watch, and "{slow}" how far behind it is.
 # Where she is from the jet, when she says what to do:
 #   left, right
@@ -205,11 +202,9 @@ part | I only got part of you.
  | Easy. Less bank.
  | Gently. I'm on the outside.
 [hold.lost] WINGMAN
- | Blind. I've lost sight of you, and I'm turning away. Fly straight.
+ | Blind.
 [hold.back] WINGMAN
- | Visual. I have you again.
-[hold.well] WINGMAN
- | That's good. Keep it there.
+ | Visual.
 [hold.far] WINGMAN
  | Too far out. Back to the river.
 [hold.fair.if-read] GROUND
@@ -246,8 +241,6 @@ part | I only got part of you.
  | Two white tents. Yours has the small flag.
 [fly.little.if-signed] RADAR
  | Two white tents. Yours has the small flag.
-[fly.er] WINGMAN
- | That's the big flag.
 [fly.hold.if-read] GROUND
  | She'll hold the last note. {knots}. Not early.
 [fly.hold.if-signed] RADAR
@@ -279,15 +272,9 @@ missed | We'll carry on, folks.
 [trail.tied] YOU
  | Badger Two, tied.
 [trail.ahead] YOU
- | Badger Two, negative contact, levelling {level}, {heading}, {miles} miles. I'm ahead of you.
-[trail.lead-ahead] LEAD
- | Badger Two, maintain {level}. One's levelling {other}.
-[trail.block] LEAD
- | Departure, Badger One One, request block {low} to {high}.
+ | Badger Two, negative contact, levelling {level}, {heading}, {miles} miles.
 [trail.visual] YOU
  | Badger Two, visual.
-[trail.press] LEAD
- | Two, press.
 [trail.rejoin] LEAD
  | Badger Two, rejoin.
 

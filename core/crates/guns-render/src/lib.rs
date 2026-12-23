@@ -53,7 +53,7 @@ use land::{Hills, Land};
 use life::Life;
 use upscale::Upscaling;
 use wiring::{Slot, seen};
-use gpu::{DEPTH_CLEAR, DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
+use gpu::{DEPTH_CLEAR, DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT, InAir};
 
 /// Prepend these to a shader, in this order.
 pub const FRAME_WGSL: &str = include_str!("shaders/frame.wgsl");
@@ -135,7 +135,9 @@ pub struct Renderer {
     frame_groups: [wgpu::BindGroup; 2],
     /// Which of them the latest scene was drawn with.
     layer: usize,
-    sky: wgpu::RenderPipeline,
+    sky: InAir<wgpu::RenderPipeline>,
+    /// The air has once been thick, so what draws in it is there: see [`InAir`].
+    been_thick: bool,
     windscreen: wgpu::RenderPipeline,
     finish: Finish,
     targets: Targets,
@@ -193,15 +195,7 @@ impl Renderer {
         let trails = Trails::new(&gpu, &frame_layout);
         let clouds = Clouds::new(&gpu, &uniforms, &air.uniforms, &frame_layout, targets.scene);
         let frame_groups = frame_groups(device, &frame_layout, &uniforms, &smooth_clamp, &air, &clouds, clouds.layers(), &land.hills);
-        let sky = wiring::full_screen(
-            device,
-            "sky",
-            &gpu.shader("sky", &[FRAME_WGSL, LIGHT_WGSL, include_str!("shaders/sky.wgsl")]),
-            "fs",
-            &[&frame_layout],
-            &[HDR_FORMAT],
-            Some((behind_everything(), gpu.quality.samples)),
-        );
+        let sky = InAir::open(|thick| sky(&gpu, &frame_layout, thick));
         let windscreen = wiring::full_screen_over(
             device,
             "cold windscreen",
@@ -218,7 +212,7 @@ impl Renderer {
             life.follow(&gpu, &frame_layout, &up.before);
         }
         let finish = Finish::new(&gpu, format, &frame_layout, &finish_inputs(&uniforms, &targets, &upscaling));
-        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, windscreen, finish, targets, land, sea, jets, trails, life, upscaling, panes: panes::Panes::default() }
+        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, been_thick: false, windscreen, finish, targets, land, sea, jets, trails, life, upscaling, panes: panes::Panes::default() }
     }
 
     /// Size the scene is drawn at, before it is enlarged.
@@ -260,6 +254,28 @@ impl Renderer {
         }
     }
 
+    /// Whether this scene needs what has not been made yet, which takes a moment. [`Renderer::draw_scene`] makes it in
+    /// any case; a caller that asks first can do that where nobody waits for the next picture.
+    pub fn must_make_ready(&self, scene: &Scene<'_>) -> bool {
+        self.in_thick_air(scene) && !self.been_thick
+    }
+
+    fn in_thick_air(&self, scene: &Scene<'_>) -> bool {
+        scene.weather.blanket.is_some() || (self.sea.level.is_none() && scene.frame.player.surfaces.rotors.snow_deep > 0.0)
+    }
+
+    /// Draw from now on with what this scene's air calls for: see [`InAir`].
+    fn suit(&mut self, scene: &Scene<'_>) {
+        let thick = self.in_thick_air(scene);
+        let (gpu, frame) = (&self.gpu, &self.frame_layout);
+        self.been_thick |= thick;
+        self.sky.suit(thick, |thick| sky(gpu, frame, thick));
+        self.clouds.suit(gpu, frame, thick);
+        self.jets.suit(gpu, frame, thick);
+        // One of these is not drawn, and need not be made.
+        if self.sea.level.is_some() { self.sea.suit(gpu, frame, &self.jets.ground.layout, thick) } else { self.land.suit(gpu, thick) }
+    }
+
     /// How finely this machine wants its clouds grown.
     pub fn cloud_grid(&self) -> Grid {
         Grid::of(self.gpu.quality)
@@ -291,6 +307,7 @@ impl Renderer {
     /// Draw everything but the last steps. With [`Quality::upscaler`] this returns what the scaler
     /// needs. Run it, then call [`Renderer::finish`].
     pub fn draw_scene(&mut self, scene: &Scene<'_>) -> Option<Upscale<'_>> {
+        self.suit(scene);
         let t = &self.targets;
         let mut u = scene.camera.uniforms(&scene.light, t.scene, scene.time, scene.exposure);
         (u.plume, u.plume_look) = self.jets.plume(scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
@@ -385,6 +402,11 @@ impl Renderer {
         self.finish.run(&self.gpu, &mut encoder, &self.frame_groups[self.layer], &scene.frame.pilot, scene.time, output, at);
         self.gpu.queue.submit([encoder.finish()]);
     }
+}
+
+fn sky(gpu: &Gpu, frame: &wgpu::BindGroupLayout, thick: bool) -> wgpu::RenderPipeline {
+    let module = gpu.shader_in(thick, "sky", &[FRAME_WGSL, LIGHT_WGSL, include_str!("shaders/sky.wgsl")]);
+    wiring::full_screen(&gpu.device, "sky", &module, "fs", &[frame], &[HDR_FORMAT], Some((behind_everything(), gpu.quality.samples)))
 }
 
 /// Group 0: what light.wgsl needs, with either of the two cloud layers.

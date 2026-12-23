@@ -28,7 +28,7 @@ use guns_world::roads::Roads;
 use guns_world::towns::Towns;
 use guns_world::{Ground, Map, PackError, maps};
 
-use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
+use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT, InAir};
 use crate::jets::ground_shadow_wgsl;
 use crate::{Camera, FRAME_WGSL, Gpu, LIGHT_WGSL, Light};
 use arrive::{Arrival, Arrived, Prepared};
@@ -227,7 +227,7 @@ pub struct Land {
     map: &'static Map,
     outer_layouts: [wgpu::BindGroupLayout; 2],
     layout: wgpu::BindGroupLayout,
-    pipelines: Pipelines,
+    pipelines: InAir<Pipelines>,
     uniforms: wgpu::Buffer,
     /// Clamped and slanting, repeating and slanting, clamped and plain.
     samplers: [wgpu::Sampler; 3],
@@ -323,7 +323,7 @@ impl Land {
             next_sun: None,
             at_once: true,
             map: &maps::CANYON,
-            pipelines: pipelines(gpu, [frame_layout, &layout, jet_shadows], &maps::CANYON),
+            pipelines: InAir::open(|thick| pipelines(gpu, [frame_layout, &layout, jet_shadows], &maps::CANYON, thick)),
             outer_layouts: [frame_layout.clone(), jet_shadows.clone()],
             layout,
             uniforms: device.create_buffer(&wgpu::BufferDescriptor {
@@ -363,10 +363,16 @@ impl Land {
     pub fn expect(&mut self, gpu: &Gpu, map: &'static Map) {
         if self.map != map {
             let [frame, jets] = &self.outer_layouts;
-            self.pipelines = pipelines(gpu, [frame, &self.layout, jets], map);
+            self.pipelines = InAir::open(|thick| pipelines(gpu, [frame, &self.layout, jets], map, thick));
             self.map = map;
             self.season.snow_line = map.snow_line as f32;
         }
+    }
+
+    /// See [`InAir`].
+    pub(crate) fn suit(&mut self, gpu: &Gpu, thick: bool) {
+        let ([frame, jets], layout, map) = (&self.outer_layouts, &self.layout, self.map);
+        self.pipelines.suit(thick, |thick| pipelines(gpu, [frame, layout, jets], map, thick));
     }
 
     /// Takes a second or two, so do it behind a loading screen. Until then nothing is drawn.
@@ -739,7 +745,7 @@ enum Goes {
     Glow,
 }
 
-fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map) -> Pipelines {
+fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: bool) -> Pipelines {
     let device = &gpu.device;
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("land"),
@@ -751,7 +757,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map) -> Pipel
     let pavement = include_str!("../shaders/land/pavement.wgsl");
     let foot = include_str!("../shaders/land/foot.wgsl");
     let jet_shadow = ground_shadow_wgsl(2);
-    let shader = |label, parts: &[&str]| gpu.shader(label, &[&[gpu.halves_wgsl(), FRAME_WGSL, LIGHT_WGSL, common], parts].concat());
+    let shader = |label, parts: &[&str]| gpu.shader_in(thick, label, &[&[gpu.halves_wgsl(), FRAME_WGSL, LIGHT_WGSL, common], parts].concat());
     let pipeline = |label, (module, entry): (&wgpu::ShaderModule, &str), constants: &[(&str, f64)], buffers: &[Option<wgpu::VertexBufferLayout<'_>>], goes: Goes| {
         let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
         let compilation_options = wgpu::PipelineCompilationOptions { constants, ..Default::default() };

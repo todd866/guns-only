@@ -270,6 +270,10 @@ fn tower_of(map: &Map, runway: &Runway) -> Option<Tower> {
     Some(Tower::new("Lodger One Two", strip.field, strip.names[0], tower::wind(from, (wind.length() / KT).round() as u32)))
 }
 
+fn asks_for_controls(input: &DeviceInput, device: Device) -> bool {
+    input.keys_pressed & key::TAB != 0 || device == Device::Pad && input.pressed & button::OPTIONS != 0
+}
+
 impl App {
     /// `saved` is what [`App::unsaved`] last gave, or nothing.
     pub fn new(land: Box<dyn Land>, saved: &[u8], demo: bool) -> App {
@@ -716,6 +720,12 @@ impl App {
             }
         }
         self.party = party.hands;
+        for news in &party.news {
+            // The press that sits somebody down does nothing else.
+            if let News::Joined(i) = *news && let Some(input) = &mut self.party[i] {
+                input.pressed &= !button::OPTIONS;
+            }
+        }
         first
     }
 
@@ -1715,9 +1725,14 @@ impl App {
             let hold = Hold::new(self.device, &self.settings.comfort, Some(g), self.wide(), 0.0, false);
             grip::on_controls(&hold, self.wide(), self.hands_reach(), raw.touch)
         });
-        finger || raw.keys_pressed & key::TAB != 0 || self.device == Device::Pad && raw.pressed & button::OPTIONS != 0
+        finger || asks_for_controls(raw, self.device) || self.another_asks().is_some()
+    }
+    /// Somebody else on the couch has pressed it.
+    fn another_asks(&self) -> Option<usize> {
+        (1..PLACES).find(|i| self.party[*i].is_some_and(|p| asks_for_controls(&p, Device::from_u32(p.device))))
     }
     fn show_controls(&mut self, raw: &DeviceInput) {
+        self.chooser = self.another_asks().unwrap_or(0);
         self.go(Page::Paused, raw);
         (self.card, self.peeking) = (Some(Card::Controls), true);
         self.play(Cue::Back);
@@ -1754,27 +1769,37 @@ impl App {
     /// The same for each of two people who share the screen.
     fn try_together(&mut self, dt: f64) {
         let crew = self.helo.as_ref().and_then(|h| h.crew.as_ref());
-        if crew.is_none() && self.pair.is_none() {
+        let back = self.back.as_deref();
+        if crew.is_none() && back.is_none() && self.pair.is_none() {
             if self.couch.people() < 2 {
                 self.sofa.leave();
             }
             return;
         }
         let mut news = false;
+        let first = self.school.grip;
+        let known = &mut self.school.teacher.known;
+        let was = known.clone();
         for place in 0..PLACES {
-            let first = place == 0 && self.couch.people() == 0;
-            let grip = self.party[place].as_ref().map(Grip::of).or(first.then_some(self.school.grip));
-            let grip = if place == 0 && grip.is_some() { Some(self.school.grip) } else { grip };
-            let doing = grip.filter(|_| place > 0 || self.settings.help).and_then(|grip| match (&self.pair, crew) {
-                (Some(pair), _) => sofa::paired(pair, place, &grip),
-                (_, Some(crew)) => sofa::crewed(crew, place),
+            // Whoever has no controller that works has nothing to try it with.
+            let here = self.party[place].is_some() || place == 0 && self.couch.people() == 0;
+            let doing = match (crew, back, &self.pair) {
+                _ if !here || place == 0 && !self.settings.help => None,
+                (Some(crew), ..) => sofa::crewed(crew, place),
+                (_, Some(back), _) => sofa::backed(back, &self.sofa, known, place),
+                (.., Some(pair)) => {
+                    let grip = self.party[place].as_ref().filter(|_| place > 0).map_or(first, Grip::of);
+                    sofa::paired(pair, place, &grip)
+                }
                 _ => None,
-            });
-            let known = &mut self.school.teacher.known;
-            let was = known.clone();
+            };
             news |= self.sofa.step(place, doing, known, dt);
-            self.unsaved |= was != *known;
+            // A go that went well needed nothing more.
+            if back.is_some_and(|b| b.stage == back::Stage::Over && b.last().is_some_and(back::Went::kept_the_rule)) {
+                self.sofa.enough(place, known);
+            }
         }
+        self.unsaved |= was != *known;
         if news {
             self.play(Cue::GatePassed);
         }
@@ -1799,7 +1824,7 @@ impl App {
         }
         let grip = self.school.grip;
         // In the first mission the ring of a thumb and easy hands are told apart from a stick: see school.rs.
-        let did = if seat != Sits::Jet { Did { right: grip.right, pull: grip.pull, push: grip.push, turn: grip.turn, jet: &self.now.player } } else { self.school.did(&self.now) };
+        let did = if seat != Sits::Jet { Did { right: grip.right, pull: grip.pull, push: grip.push, turn: grip.turn, jet: &self.now.player, lead: None } } else { self.school.did(&self.now) };
         if self.school.practise(&did, Some(deeds), dt) {
             self.play(Cue::GatePassed);
         }
@@ -1884,6 +1909,8 @@ impl App {
             return;
         }
         if self.struggle.watch(c.roll, self.now.gcas.flying, self.flight.crashed.is_some(), dt) {
+            // And the drawing of the controls is there again for a while.
+            known.forgets();
             known.offered = true;
             self.unsaved = true;
             self.note = Some(("TOO MUCH? EASY FLYING IS IN THE MENU, UNDER HELP", 9.0));
@@ -2685,7 +2712,7 @@ impl App {
                     Some(helo) => helo.fault(),
                     None => self.flight.fault.map(|f| f.words()),
                 },
-                back: self.back.as_deref().map(|back| (back, BackView { camera: &camera, glass: self.glass, floor: self.shown.player.pos.y - back::body::STANDS })),
+                back: self.back.as_deref().map(|back| (back, BackView { camera: &camera, glass: self.glass, sofa: &self.sofa, time: self.seconds, floor: self.shown.player.pos.y - back::body::STANDS })),
                 helo: self.helo.as_ref(),
                 pair: self.pair.as_ref(),
                 sofa: &self.sofa,

@@ -72,7 +72,7 @@ fn name(o: &mut Overlay, p: &Pair, ship: usize, h: &Half, s: &Shown) {
     o.text(&words, [left + 90.0, top + 67.0], Align::Left, 25.0, ink);
     if let Some(i) = place {
         let easy = p.easy[i] || p.devices[i] == Device::Remote;
-        sofa::draw(o, s.sofa, &Who { place: i, device: p.devices[i], plain: easy, comfort: &s.settings.comfort }, s.learn.time, [left + 270.0, top + 84.0]);
+        sofa::draw(o, s.sofa, &Who { place: i, device: p.devices[i], plain: easy, comfort: &s.settings.comfort, scale: 1.0 }, s.learn.time, [left + 270.0, top + 84.0]);
     }
 }
 

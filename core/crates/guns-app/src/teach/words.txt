@@ -16,18 +16,6 @@
 #   .got    what it was called or why it matters, now that they have done it. Leave out where nothing is needed
 #   .later  moving on without it
 
-# ---- The first mission: see play.rs. What to press is drawn, so nobody says it. ----
-[play.open] HALO
-You have the jet. Try things.
-[play.round] HALO
-Come round with me.
-[play.low] HALO
-Down into the valley.
-[play.over] HALO
-Now up, and over the top.
-[play.end] HALO
-That's all of it. Go where you like.
-
 [lean.ask] HALO
 Morning, Two. Go where I go.
 [lean.again] HALO

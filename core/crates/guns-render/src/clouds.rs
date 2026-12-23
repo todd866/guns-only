@@ -11,7 +11,7 @@
 use guns_core::{V3, math};
 
 use crate::cloud_field::{BASE, CloudField, Grid, ROOM_ACROSS, ROOM_UP, TILE};
-use crate::gpu::{Gpu, HDR_FORMAT, Target};
+use crate::gpu::{Gpu, HDR_FORMAT, InAir, Target};
 use crate::weather::Weather;
 use crate::wiring::{self, Slot, seen};
 use crate::{FRAME_WGSL, FrameUniforms, LIGHT_WGSL, Scene};
@@ -98,7 +98,8 @@ pub struct Clouds {
     sun: wgpu::Buffer,
     shading: (wgpu::ComputePipeline, wgpu::BindGroup),
     bare: wgpu::BindGroup,
-    march: wgpu::RenderPipeline,
+    march: InAir<wgpu::RenderPipeline>,
+    march_layout: wgpu::BindGroupLayout,
     march_group: wgpu::BindGroup,
     settle: wgpu::RenderPipeline,
     settle_layout: wgpu::BindGroupLayout,
@@ -184,22 +185,7 @@ impl Clouds {
             &march_layout,
             &[wgpu::BindingResource::Sampler(&endless), seen(&hull_view), seen(&room_view), seen(&noise), seen(&cirrus)],
         );
-        let march = wiring::full_screen(
-            device,
-            "cloud march",
-            &gpu.shader("cloud march", &[
-                FRAME_WGSL,
-                LIGHT_WGSL,
-                if gpu.quality.detail > 0 { "const RICH = true;\n" } else { "const RICH = false;\n" },
-                include_str!("shaders/cloud_march.wgsl"),
-                include_str!("shaders/cloud_ice.wgsl"),
-                include_str!("shaders/cloud_shafts.wgsl"),
-            ]),
-            "fs",
-            &[frame_layout, &march_layout],
-            &[HDR_FORMAT, HDR_FORMAT],
-            None,
-        );
+        let march = InAir::open(|thick| march(gpu, frame_layout, &march_layout, thick));
         let bare_layout = wiring::layout(device, "bare", drawn, &[Slot::Uniform; 3]);
         let bare = wiring::group(
             device,
@@ -230,6 +216,7 @@ impl Clouds {
             shading,
             bare,
             march,
+            march_layout,
             march_group,
             settle,
             settle_layout,
@@ -255,6 +242,12 @@ impl Clouds {
     /// The two settled layers, as light and reach. They take turns.
     pub fn layers(&self) -> [[&wgpu::TextureView; 2]; 2] {
         self.seen.layers()
+    }
+
+    /// See [`InAir`].
+    pub fn suit(&mut self, gpu: &Gpu, frame: &wgpu::BindGroupLayout, thick: bool) {
+        let layout = &self.march_layout;
+        self.march.suit(thick, |thick| march(gpu, frame, layout, thick));
     }
 
     /// The next picture has nothing to do with the last.
@@ -326,6 +319,25 @@ impl Clouds {
         let groups = |n: usize| (n as u32 / 2).div_ceil(4);
         pass.dispatch_workgroups(groups(self.grid.across), groups(self.grid.across), groups(self.grid.up));
     }
+}
+
+fn march(gpu: &Gpu, frame: &wgpu::BindGroupLayout, layout: &wgpu::BindGroupLayout, thick: bool) -> wgpu::RenderPipeline {
+    wiring::full_screen(
+        &gpu.device,
+        "cloud march",
+        &gpu.shader_in(thick, "cloud march", &[
+            FRAME_WGSL,
+            LIGHT_WGSL,
+            if gpu.quality.detail > 0 { "const RICH = true;\n" } else { "const RICH = false;\n" },
+            include_str!("shaders/cloud_march.wgsl"),
+            include_str!("shaders/cloud_ice.wgsl"),
+            include_str!("shaders/cloud_shafts.wgsl"),
+        ]),
+        "fs",
+        &[frame, layout],
+        &[HDR_FORMAT, HDR_FORMAT],
+        None,
+    )
 }
 
 /// Cosine and sine of the turn from world axes to the field's, which lays its streets along the wind.

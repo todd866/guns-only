@@ -17,11 +17,7 @@
 [break] TOWER
 {call}, break approved.
 
-# For whoever comes straight in, with no break.
-[straight] YOU
-{call}, straight in, full stop.
-[straight.back] TOWER
-{call}, report gear down.
+# For whoever comes straight in, with no break: nothing until the wheels.
 [down] YOU
 {call}, gear down.
 

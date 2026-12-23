@@ -243,9 +243,14 @@ impl Player {
             self.device,
             self.time - 5.0
         );
-        if std::env::var("TRACE").is_ok_and(|w| before.is_some_and(|b| format!("{b:?}").to_lowercase() == w)) && (self.time * 2.0).fract() < 1.0 / 30.0 {
+        if std::env::var("TRACE").is_ok_and(|w| before.is_some_and(|b| w.contains(&format!("{b:?}").to_lowercase()))) && (self.time * 2.0).fract() < 1.0 / 30.0 {
             let j = &self.app.frame().player;
-            println!("   {:.1} far {:.0} bank {:.0} climb {:.1} heading {:.0} lever {:.2} {:.0} kt {:.1} g agl {:.0} {:?}", self.time - 5.0, self.app.frame().others.first().map_or(0.0, |o| (o.pos - j.pos).length()), to_deg(j.att.heading_pitch_bank().2), to_deg(j.vel.elevation()), to_deg(j.vel.heading()), j.throttle, to_kt(j.cas), j.g, to_ft(j.agl), self.app.caption().control);
+            println!("   {:.1} far {:.0} halo {:?} bank {:.0} climb {:.1} heading {:.0} lever {:.2} {:.0} kt {:.1} g agl {:.0} {:?}", self.time - 5.0, self.app.frame().others.first().map_or(0.0, |o| (o.pos - j.pos).length()), self.app.frame().others.first().map(|o| [o.pos.y - j.pos.y, to_deg(o.vel.elevation()), to_deg(o.att.heading_pitch_bank().2), to_deg(o.vel.heading()), to_kt(o.cas)].map(|v| v as i32)), to_deg(j.att.heading_pitch_bank().2), to_deg(j.vel.elevation()), to_deg(j.vel.heading()), j.throttle, to_kt(j.cas), j.g, to_ft(j.agl), self.app.caption().control);
+        }
+        if self.app.lesson() != before && self.app.lesson().is_some_and(|d| matches!(d, Deed::Round | Deed::Low | Deed::Over)) {
+            let (j, halo) = (&self.app.frame().player, &self.app.frame().others[0]);
+            let to = halo.pos - j.pos;
+            println!("      {:?} {:?} {:?} at {:.0}: Halo {:.0} m off, {:.0} degrees from the nose", self.who, self.device, self.app.lesson(), self.time - 5.0, to.length(), to_deg(to.angle_to(j.vel)));
         }
         if let Some(skill) = before.filter(|s| self.app.lesson() != Some(*s)) {
             self.left.push((skill, self.time - 5.0));
@@ -360,7 +365,7 @@ fn anything_done_before_it_is_asked_for_is_ticked() {
     };
     hold(&mut p, 0, 0.5);
     assert_eq!(p.app.lesson(), Some(Deed::Roll));
-    hold(&mut p, key::DOWN, 1.2);
+    hold(&mut p, key::DOWN, 2.0);
     hold(&mut p, key::W, 2.0);
     assert_eq!(p.app.lesson(), Some(Deed::Roll), "it is still the first that has not been done");
     hold(&mut p, key::LEFT, 0.8);
@@ -593,25 +598,18 @@ fn as_drawn(app: &App) -> u32 {
 #[test]
 fn uneven_pictures_ask_for_each_thing_once() {
     let mut app = App::new(Box::new(Plain), b"", false);
-    let (mut time, mut last, mut said) = (0.0, String::new(), Vec::new());
+    let (mut time, mut asked) = (0.0, Vec::new());
     for i in 0..12_000 {
         time += if i % 2 == 0 { 0.004 } else { 0.05 };
         let keys = as_drawn(&app);
         app.advance(time, &DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() });
-        let now = app.caption().line.map(|l| l.text).unwrap_or_default();
-        if now != last && !now.is_empty() {
-            said.push(now.clone());
-        }
-        last = now;
         if !app.first_flight() {
             break;
         }
+        asked.extend(app.lesson().filter(|now| asked.last() != Some(now)));
     }
-    assert!(!app.first_flight() && said.len() >= 4, "{said:?} {:?}", app.lesson());
-    let mut once = said.clone();
-    once.sort();
-    once.dedup();
-    assert_eq!(once.len(), said.len(), "{said:?}");
+    assert!(!app.first_flight() && asked.len() >= 5, "{asked:?} at {time:.0} s, {:.0} m up", app.frame().player.agl);
+    assert!((1..asked.len()).all(|i| !asked[..i].contains(&asked[i])), "{asked:?}");
 }
 
 /// On the web page a draft of the land comes under the first flight, and then all of it. Whenever they come the

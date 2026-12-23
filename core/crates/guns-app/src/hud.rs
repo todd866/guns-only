@@ -285,7 +285,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         } else {
             caption::draw(&mut o, &learn.caption, &hold, words_go_up(s.view, &s.frame.player));
         }
-        let drawn = learn.hands && s.settings.help && s.back.is_none() && s.pair.is_none() && s.helo.is_none_or(|h| h.crew.is_none());
+        let drawn = draws_hands(s);
         if drawn {
             let easy = s.settings.easy || s.device == Device::Remote;
             grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), easy);
@@ -316,9 +316,14 @@ pub(crate) fn words_go_up(view: View, jet: &JetFrame) -> bool {
     view == View::Chase || has_dials(view, jet)
 }
 
+/// Whether the live drawing of the controls is in the corner.
+fn draws_hands(s: &Shown) -> bool {
+    s.learn.hands && s.settings.help && s.back.is_none() && s.pair.is_none() && s.helo.is_none_or(|h| h.crew.is_none())
+}
+
 fn note(o: &mut Overlay, s: &Shown, words: &str, y: f32, ink: Ink) {
     if let Some(g) = &s.glass {
-        return glass::note(o, g, words, ink);
+        return glass::note(o, g, words, ink, s.menu.page == Page::Flying && draws_hands(s));
     }
     let from = o.mark();
     let centre = o.width * 0.5;
@@ -992,6 +997,11 @@ pub mod words {
 
     /// What the controls do in whatever is being flown.
     pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
+        if let Some((back, _)) = &s.back {
+            // Whoever asked may hold something else than the first person.
+            let theirs = back.devices[s.chooser];
+            return behind(if s.chooser == 0 || theirs == Device::None { s.device } else { theirs });
+        }
         match (s.settings.comfort.tilted, s.helo.is_some()) {
             (true, true) => TILTED[1],
             (true, false) => TILTED[0],
@@ -1051,6 +1061,48 @@ pub mod words {
                 ("G", "GEAR"),
                 ("R", "START AGAIN"),
                 ("H", "THIS CARD"),
+            ],
+        }
+    }
+
+    /// Backing up a C-17: the one who drives, and the one on the ramp.
+    pub fn behind(device: Device) -> &'static [(&'static str, &'static str)] {
+        match device {
+            Device::Remote => &[
+                ("DRIVING: CLICK", "LET IT ROLL, AND STOP"),
+                ("SLIDE", "STEER"),
+                ("ON THE RAMP: CLICK TOP", "STRAIGHT BACK"),
+                ("CLICK A SIDE", "TURN TOWARDS THAT SIDE"),
+                ("CLICK THE MIDDLE", "STOP"),
+                ("CLICK BELOW", "HOW FAR"),
+                ("SLIDE", "LOOK AT A WING"),
+            ],
+            Device::Touch => &[
+                ("DRIVING: TAP", "LET IT ROLL, AND STOP"),
+                ("SLIDE", "STEER"),
+                ("+ / -", "FASTER / SLOWER"),
+                ("ON THE RAMP: TAP A WORD", "SAY IT"),
+                ("SLIDE", "LOOK AT A WING"),
+            ],
+            Device::Pad => &[
+                ("DRIVING: A", "LET IT ROLL, AND STOP"),
+                ("LEFT STICK", "STEER"),
+                ("RT / LT", "FASTER / BRAKE"),
+                ("ON THE RAMP: Y", "STRAIGHT BACK"),
+                ("X / B", "TURN TOWARDS FOUR / ONE"),
+                ("A", "STOP"),
+                ("RB", "HOW FAR"),
+                ("LEFT STICK", "LOOK AT A WING"),
+            ],
+            _ => &[
+                ("DRIVING: SPACE", "LET IT ROLL, AND STOP"),
+                ("LEFT / RIGHT", "STEER"),
+                ("DOWN / UP", "FASTER / BRAKE"),
+                ("ON THE RAMP: I", "STRAIGHT BACK"),
+                ("J / L", "TURN TOWARDS FOUR / ONE"),
+                ("K", "STOP"),
+                ("H", "HOW FAR"),
+                ("A / D", "LOOK AT A WING"),
             ],
         }
     }
@@ -1225,6 +1277,19 @@ mod tests {
             let crew = HeloPlay::crew(Help::Easy, &Plain);
             [None, Some(ship), Some(home), Some(crew)].map(|helo| (card, helo))
         })
+    }
+
+    /// Either side of the middle of the page, on a television and on a phone held upright.
+    #[test]
+    fn the_controls_of_a_c17_fit_on_the_page() {
+        for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
+            for (control, what) in words::behind(device) {
+                for words in [control, what] {
+                    assert!(Overlay::text_width(words, 19.0) < 420.0, "{words}");
+                    assert!(Overlay::text_width(words, 10.0) < 290.0, "{words}");
+                }
+            }
+        }
     }
 
     use guns_render::guns_world::maps;

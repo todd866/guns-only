@@ -246,6 +246,11 @@ impl Screen {
         if app.take_cut() {
             self.renderer.sea.level = app.sea();
             self.renderer.cut();
+            // Behind the cut, and not in the first seconds of what follows it.
+            if self.renderer.must_make_ready(&app.scene()) {
+                self.rehearse(app);
+                self.last = None;
+            }
         }
         if let Err(e) = self.renderer.land.receive(app.company()) {
             log::error!("nobody came: {e}");

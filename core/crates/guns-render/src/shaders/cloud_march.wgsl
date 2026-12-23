@@ -339,7 +339,7 @@ struct Traced {
   let uv = pixel * clouds.size.zw;
   let d = normalize(view_ray(vec2f(uv.x, 1.0 - uv.y) * 2.0 - 1.0));
   var low = march(d, stagger(floor(in.clip.xy)));
-  if (clouds.blanket.z > 0.0) { low = layered(blanket(d, stagger(floor(in.clip.xy))), low); }
+  if (THICK) { low = layered(blanket(d, stagger(floor(in.clip.xy))), low); }
   let high = high_cloud(d);
   var seen: Seen;
   if (frame.eye.w < ICE_LOW) { seen = layered(low, high); } else { seen = layered(high, low); }
