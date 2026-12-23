@@ -59,7 +59,8 @@ impl Player {
     }
     /// The page of things to fly, from the pause menu, and this line of the helicopter's page.
     fn choose_trip(&mut self, trip: Go) {
-        let line = Go::HELICOPTER.iter().position(|go| *go == trip).unwrap();
+        let trips: &[Go] = if self.device == Device::Touch { &Go::HELICOPTER } else { &Go::HELICOPTER_FOR_TWO };
+        let line = trips.iter().position(|go| *go == trip).unwrap();
         let page = Go::VALLEY.iter().position(|go| *go == Go::ToHelicopter).unwrap();
         let (menu, down, yes) = match self.device {
             Device::Keyboard => ((0, key::ESCAPE), (0, key::DOWN), (0, key::ENTER)),
@@ -260,4 +261,37 @@ fn it_waits_for_all_of_the_land_as_well() {
     p.frames(2, idle());
     assert_eq!(p.kind(), JetKind::Heron);
     assert!(p.agl() < 3.0, "it stands on the ground: {} m", p.agl());
+}
+
+/// The first time there are a few things to try, drawn for what is in the hands, and never again.
+#[test]
+fn the_first_time_there_is_a_short_list_of_things_to_try() {
+    use guns_app::teach::Move;
+    for device in [Device::Keyboard, Device::Pad, Device::Touch, Device::Remote] {
+        let mut p = Player::new(device);
+        p.app.fly_to(Go::Hover, &idle());
+        p.app.arrives(Craft::Heron, true);
+        p.frames(2, idle());
+        assert_eq!(p.app.frame().player.kind, JetKind::Heron);
+        let from = p.time;
+        while p.app.tries().is_some() || p.time - from < 1.0 {
+            let input = match (device, p.app.caption().control) {
+                (Device::Keyboard, Some(Move::Fly(_))) => DeviceInput { keys: key::RIGHT, ..idle() },
+                (Device::Keyboard, Some(Move::Power(_))) => DeviceInput { keys: key::W, ..idle() },
+                (Device::Keyboard, Some(Move::Turn(_))) => DeviceInput { keys: key::D, ..idle() },
+                (Device::Remote, Some(Move::Fly(_))) => DeviceInput { touching: 1, touch: [((p.time - from) as f32 * 0.4).min(0.9), 0.0], ..idle() },
+                (Device::Pad | Device::Touch, Some(Move::Fly(_))) => DeviceInput { left: [1.0, 0.0], touching: 1, ..idle() },
+                (_, Some(Move::Power(_))) => DeviceInput { triggers: [0.0, 1.0], ..idle() },
+                (_, Some(Move::Turn(_))) => DeviceInput { right: [1.0, 0.0], ..idle() },
+                _ => idle(),
+            };
+            p.frames(1, input);
+            let jet = &p.app.frame().player;
+            assert!(jet.alive && p.time - from < 60.0, "{device:?} {:?} {:?} at {:.1} m/s", p.app.lesson(), p.app.tries().map(|t| t.marks().to_vec()), jet.vel.length());
+        }
+        println!("{device:?}: {:.0} s", p.time - from);
+        p.app.fly_to(Go::Hover, &idle());
+        p.frames(30, idle());
+        assert!(p.app.tries().is_none(), "once is enough");
+    }
 }

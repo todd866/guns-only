@@ -31,6 +31,8 @@ pub enum JetKind {
     /// Big ones that fly in company: something that carries, something that gives fuel, and the old white
     /// jet with the dish.
     Airlifter,
+    /// The first of them on its wheels with its ramp down.
+    OpenAirlifter,
     Tanker,
     Radar,
     /// The small two-seat jet that people learn in.
@@ -40,7 +42,7 @@ pub enum JetKind {
 impl JetKind {
     /// Flown by people who sit still for ten hours.
     pub fn is_heavy(self) -> bool {
-        matches!(self, JetKind::Airlifter | JetKind::Tanker | JetKind::Radar)
+        matches!(self, JetKind::Airlifter | JetKind::OpenAirlifter | JetKind::Tanker | JetKind::Radar)
     }
 }
 
@@ -644,6 +646,11 @@ fn blend_jet(a: &JetFrame, b: &JetFrame, t: f64) -> JetFrame {
     if let (Some(hook), Some(was)) = (&mut rotors.hook, a.surfaces.rotors.hook) {
         for (h, w) in hook.iter_mut().zip(was) {
             *h = w + (*h - w) * t as f32;
+        }
+    }
+    if let (Some(rider), Some(was)) = (&mut rotors.rider, a.surfaces.rotors.rider) {
+        for (r, w) in rider.iter_mut().zip(was) {
+            *r = w + (*r - w) * t as f32;
         }
     }
     out

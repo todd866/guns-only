@@ -352,7 +352,7 @@ impl Landing {
             Leg::Base => ("turn.auto", None),
             Leg::Final if a.flare => ("flare.ask", Some((Move::Fly([0.0, 1.0]), "NOSE UP"))),
             // One thing at a time, and the line comes first.
-            Leg::Final if self.mine(Part::Speed) && (to_line(frame).abs() < deg(4.0) || a.fast.abs() > 22.0 * KT) && self.pushed(a.fast) => {
+            Leg::Final if self.mine(Part::Speed) && (to_line(frame).abs() < deg(4.0) || a.fast.abs() > 22.0 * KT && (doing.own.is_none() || super::bank(jet).abs() < deg(20.0))) && self.pushed(a.fast) => {
                 let push = if a.fast > 6.0 * KT {
                     Some((Move::Power(-1.0), "SLOWER"))
                 } else if a.fast < -6.0 * KT {

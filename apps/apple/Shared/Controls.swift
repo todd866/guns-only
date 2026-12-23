@@ -1,29 +1,59 @@
 import GameController
 import GunsCore
 
-/// Reports what the player's hands are doing. What any of it means is decided in the game.
+/// Reports what everybody's hands are doing. What any of it means, and whose it is, is decided in the game.
 ///
 /// Buttons come from handlers, not polling: tvOS delivers Back as a pulse that can be over before the
 /// next picture. Sticks and the remote's pad are read once for each picture.
 @MainActor
 final class Controls {
-    private var active: GCController?
-    private var buttons: UInt32 = 0
-    private var pressed: UInt32 = 0
+    /// One controller, from when it connects until it goes. Its number is never used again.
+    private final class Hand {
+        let controller: GCController
+        let id: UInt32
+        let model: UInt32
+        let rumble: Rumble?
+        var buttons: UInt32 = 0
+        var pressed: UInt32 = 0
+
+        @MainActor
+        init(_ controller: GCController, id: UInt32) {
+            self.controller = controller
+            self.id = id
+            model = Self.model(of: controller)
+            rumble = controller.haptics.flatMap { Rumble($0) }
+        }
+
+        /// The same for two of one kind, every time.
+        private static func model(of controller: GCController) -> UInt32 {
+            let name = (controller.vendorName ?? "") + "/" + controller.productCategory
+            let hash = name.utf8.reduce(2_166_136_261 as UInt32) { ($0 ^ UInt32($1)) &* 16_777_619 }
+            return max(hash, 1)
+        }
+
+        func press(_ button: UInt32, down: Bool) {
+            if down {
+                if buttons & button == 0 { pressed |= button }
+                buttons |= button
+            } else {
+                buttons &= ~button
+            }
+        }
+    }
+
+    /// The keyboard is always there on a Mac, and is number 1. Controllers begin at 2.
+    private static let keyboard: UInt32 = 1
+    private var next: UInt32 = 2
+    private var hands: [Hand] = []
     private var keys: UInt32 = 0
     private var keysPressed: UInt32 = 0
-    private var pads: UInt32 = 0
-    /// The keyboard was touched more recently than any controller.
-    private var typing = false
-    private var dropped = false
-    private var rumble: Rumble?
+    /// What the last frame reported, in order, for the answer.
+    private var reported: [UInt32] = []
 
-    var backIsDown: Bool { buttons & GUNS_BUTTON_MENU != 0 }
+    var backIsDown: Bool { hands.contains { $0.buttons & GUNS_BUTTON_MENU != 0 } }
 
     func start() {
-        for name: Notification.Name in [
-            .GCControllerDidConnect, .GCControllerDidDisconnect, .GCControllerDidBecomeCurrent,
-        ] {
+        for name: Notification.Name in [.GCControllerDidConnect, .GCControllerDidDisconnect] {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(somethingChanged), name: name, object: nil)
         }
@@ -37,22 +67,21 @@ final class Controls {
 
     private func refresh() {
         let connected = GCController.controllers()
-        for controller in connected { listen(to: controller) }
-        pads = UInt32(connected.filter { $0.extendedGamepad != nil }.count)
-        if let active, !connected.contains(where: { $0 === active }) {
-            dropped = true
-            release()
+        hands.removeAll { hand in !connected.contains { $0 === hand.controller } }
+        for controller in connected where !hands.contains(where: { $0.controller === controller }) {
+            guard controller.extendedGamepad != nil || controller.microGamepad != nil else { continue }
+            let hand = Hand(controller, id: next)
+            next += 1
+            hands.append(hand)
+            listen(to: hand)
         }
-        // The one used last; before any has been touched, a gamepad in preference to the remote.
-        let current = connected.first { $0 === GCController.current }
-            ?? connected.first { $0.extendedGamepad != nil } ?? connected.first
-        guard current !== active else { return }
-        rumble?.set(low: 0, high: 0)
-        active = current
-        if let haptics = current?.haptics { rumble = Rumble(haptics) } else { rumble = nil }
     }
 
-    private func listen(to controller: GCController) {
+    private func listen(to hand: Hand) {
+        let controller = hand.controller
+        func watch(_ button: GCControllerButtonInput?, _ bit: UInt32) {
+            button?.pressedChangedHandler = { [weak hand] _, _, down in hand?.press(bit, down: down) }
+        }
         if let pad = controller.extendedGamepad {
             watch(pad.buttonA, GUNS_BUTTON_A)
             watch(pad.buttonB, GUNS_BUTTON_B)
@@ -89,22 +118,13 @@ final class Controls {
         #endif
     }
 
-    private func watch(_ button: GCControllerButtonInput?, _ bit: UInt32) {
-        button?.pressedChangedHandler = { [weak self] _, _, down in self?.press(bit, down: down) }
-    }
-
+    /// A press that came through the system, which does not say from what: the one used last.
     func press(_ button: UInt32, down: Bool) {
-        typing = false
-        if down {
-            if buttons & button == 0 { pressed |= button }
-            buttons |= button
-        } else {
-            buttons &= ~button
-        }
+        let hand = hands.first { $0.controller === GCController.current } ?? hands.first
+        hand?.press(button, down: down)
     }
 
     func key(_ key: UInt32, down: Bool) {
-        typing = true
         if down {
             if keys & key == 0 { keysPressed |= key }
             keys |= key
@@ -113,60 +133,77 @@ final class Controls {
         }
     }
 
-    /// Lets go of everything, for when the app or the controller goes away in the middle of a press.
+    /// Lets go of everything, for when the app goes away in the middle of a press.
     func release() {
-        (buttons, pressed, keys, keysPressed) = (0, 0, 0, 0)
-        rumble?.set(low: 0, high: 0)
+        (keys, keysPressed) = (0, 0)
+        for hand in hands {
+            (hand.buttons, hand.pressed) = (0, 0)
+            hand.rumble?.set(low: 0, high: 0)
+        }
     }
 
-    /// The input for this picture. A press is reported once.
-    func read() -> GunsInput {
-        var input = GunsInput()
-        // One picture with no device tells the game that the one in use has gone.
-        if dropped {
-            dropped = false
-            return input
-        }
-        input.pads = pads
-        input.buttons = buttons
-        input.pressed = pressed
-        input.keys = keys
-        input.keys_pressed = keysPressed
-        (pressed, keysPressed) = (0, 0)
-
-        if let pad = active?.extendedGamepad {
-            input.left_x = pad.leftThumbstick.xAxis.value
-            input.left_y = pad.leftThumbstick.yAxis.value
-            input.right_x = pad.rightThumbstick.xAxis.value
-            input.right_y = pad.rightThumbstick.yAxis.value
-            input.left_trigger = pad.leftTrigger.value
-            input.right_trigger = pad.rightTrigger.value
-            let moved = [
-                input.left_x, input.left_y, input.right_x, input.right_y, input.left_trigger, input.right_trigger,
-            ].contains { abs($0) > 0.3 }
-            if moved { typing = false }
-            if !typing {
-                input.device = GUNS_DEVICE_PAD
-                return input
-            }
-        }
-        #if os(tvOS)
-            if !typing, let remote = active?.microGamepad {
-                input.device = GUNS_DEVICE_REMOTE
-                input.touch_x = remote.dpad.xAxis.value
-                input.touch_y = remote.dpad.yAxis.value
-                // Nothing says that a thumb is resting on the pad, but an untouched pad reads exactly zero.
-                input.touching = input.touch_x != 0 || input.touch_y != 0 ? 1 : 0
-                return input
-            }
-        #else
-            // A Mac always has a keyboard to fall back on.
-            input.device = GUNS_DEVICE_KEYBOARD
+    /// Everything that is held, for this picture. A press is reported once.
+    func read(into frame: inout GunsFrame) {
+        let pads = UInt32(hands.filter { $0.controller.extendedGamepad != nil }.count)
+        var all: [GunsHeld] = []
+        #if os(macOS)
+            var board = GunsHeld()
+            board.id = Self.keyboard
+            board.model = Self.keyboard
+            board.input.device = GUNS_DEVICE_KEYBOARD
+            board.input.keys = keys
+            board.input.keys_pressed = keysPressed
+            board.input.pads = pads
+            all.append(board)
         #endif
-        return input
+        keysPressed = 0
+        for hand in hands {
+            var held = GunsHeld()
+            held.id = hand.id
+            held.model = hand.model
+            held.input.pads = pads
+            held.input.buttons = hand.buttons
+            held.input.pressed = hand.pressed
+            hand.pressed = 0
+            if let pad = hand.controller.extendedGamepad {
+                held.input.device = GUNS_DEVICE_PAD
+                held.input.left_x = pad.leftThumbstick.xAxis.value
+                held.input.left_y = pad.leftThumbstick.yAxis.value
+                held.input.right_x = pad.rightThumbstick.xAxis.value
+                held.input.right_y = pad.rightThumbstick.yAxis.value
+                held.input.left_trigger = pad.leftTrigger.value
+                held.input.right_trigger = pad.rightTrigger.value
+            } else {
+                #if os(tvOS)
+                    guard let remote = hand.controller.microGamepad else { continue }
+                    held.input.device = GUNS_DEVICE_REMOTE
+                    held.input.touch_x = remote.dpad.xAxis.value
+                    held.input.touch_y = remote.dpad.yAxis.value
+                    // Nothing says that a thumb is resting on the pad, but an untouched pad reads exactly zero.
+                    held.input.touching = held.input.touch_x != 0 || held.input.touch_y != 0 ? 1 : 0
+                #else
+                    continue
+                #endif
+            }
+            all.append(held)
+        }
+        all = Array(all.prefix(Int(GUNS_HANDS)))
+        reported = all.map(\.id)
+        frame.count = UInt32(all.count)
+        withUnsafeMutableBytes(of: &frame.held) { room in
+            all.withUnsafeBytes { room.copyMemory(from: $0) }
+        }
     }
 
+    /// Lights each controller's lamp for its player, and turns its motors.
     func feel(_ feedback: GunsFeedback) {
-        rumble?.set(low: feedback.rumble_low, high: feedback.rumble_high)
+        withUnsafeBytes(of: feedback.hands) { bytes in
+            for (answer, id) in zip(bytes.bindMemory(to: GunsHand.self), reported) {
+                guard let hand = hands.first(where: { $0.id == id }) else { continue }
+                hand.rumble?.set(low: answer.rumble_low, high: answer.rumble_high)
+                let lamp = GCControllerPlayerIndex(rawValue: Int(answer.player) - 1) ?? .indexUnset
+                if hand.controller.playerIndex != lamp { hand.controller.playerIndex = lamp }
+            }
+        }
     }
 }

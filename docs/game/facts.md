@@ -72,8 +72,7 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - Twenty seconds apart on the runway, then full power to 350 knots and hold it, and no more than 30 degrees of bank. V3 3.6.4 and 4.3.4. (link wanted)
 - With no contact on the leader, he says when he turns and the one behind delays his turn to keep his distance: V3 4.3.2.1. He waits as many seconds as he waited on the runway: AETC Manual 11-248, 9.32.3.3.7. (link wanted)
 - 1.5 to 2.5 miles apart, never less than 9,000 feet, and 1,000 feet apart in height until one can see the other or has him on his sensors. Each calls height and heading every 5,000 feet; once "tied", nobody speaks. V3 4.3.1 to 4.3.3. (link wanted)
-- No manual that we have says what to do when the one behind has come out in front. Ours keeps the heights apart, says so, and his leader arranges the rest. (judgement)
-- "Press" is a real word on the radio, a leader's approval to carry on. No rule uses it here. (judgement)
+- No manual that we have says what to do when the one behind has come out in front. In ours he says what height he stops at, as the rule asks for any change, his leader stops at another, and nobody has words for the rest. (judgement)
 - The first turn at two and a half miles, the heights of the cloud, and that his sensors find his leader only once both have turned are ours. (invented)
 
 ## Flight school
@@ -87,7 +86,9 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 ## Helicopters
 
 - Lift only when both sides have been called: "Clear up left." "Clear up right." Anyone aboard may say "go around", and that ends it ([DVIDS](https://www.dvidshub.net/news/72379/clear-up-left-clear-up-right-corsair-door-gunners-crew-chiefs-take-off-rockies)).
-- The operator in the door talks almost without stopping, counts each movement down, and ends it: "Forward three, two, one. Stop forward." Silence means something is wrong. From a public sheriff's hoist manual of 2019. (link wanted)
+- The operator in the door talks almost without stopping, counts each movement down, and ends it: "Forward three, two, one. Stop forward." Silence means something is wrong. From a public hoist manual of 2019 ([Orange County Sheriff](https://www.ocsheriff.gov/sites/ocsd/files/2021-02/ASB%20Search%20and%20Rescue%20Training%20Manual%202019-12-19.pdf), page 44).
+- In the hoist for two, what is said, by whom and in which order is out of a sheriff's manual of 2019: the count in feet that ends in "stop your forward", the stop within ten feet of lifting off, "You have the load. How's your power?", "Power is good", the second signal before going on, and stopping the winch and pushing the cable against a swing, which can do damage past ten degrees ([Orange County Sheriff](https://www.ocsheriff.gov/sites/ocsd/files/2021-02/ASB%20Search%20and%20Rescue%20Training%20Manual%202019-12-19.pdf), pages 43 to 49 and 62). The Air Force's own manual says to hover as low as does the job (AFMAN 11-2HH-60G volume 3, 6.12.5) and leaves the words to books that are not public. "At the door" and "the load is swinging" are ours, because our helicopter has no skids.
+- It counts what is really left, in feet, but the operator says stop before he is there, because the aircraft takes time. How much before is ours. (judgement)
 - The running commentary has a name in Australia, patter, and a list of what it must include ([ACT Rural Fire Service](https://esa.act.gov.au/sites/default/files/2024-07/ACTRFS-Helicopter-Winching-Standards_Modified.pdf)).
 - Ours flies like a medium twin of the Army's and Navy's kind. Size, weight, blades and control travel are from a NASA report of 1981, *UH-60A Black Hawk Engineering Simulation Program*, CR-166309, and its power in level flight is set against a paper of 2004 in the *Journal of the American Helicopter Society*, 49(3). It comes within about 8% of the measured power, tops out near 160 knots, and with both engines out glides best at 110 and comes down slowest at about 65. (link wanted)
 - It floats for nine seconds on a lake before it fills. The real one has no floats and goes over in moments. (invented)
@@ -101,3 +102,18 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - How fast the helicopter must go to keep ahead of its snow is not published. In the game it stays behind the tail above about 20 knots, is at the cabin door at 10, and is past the pilot within a few seconds below 5. (invented)
 - The way down in the game begins at 200 feet and 60 knots, comes down about one metre in six, and touches at about 5 to 10 knots. It is taken round after three seconds without the ground, or when it is too fast to stop before the trees. (invented)
 - The way up is height first and then forward, and nobody is thought less of for going round. The first is custom, reported of a civil leaflet that we could not open. (link wanted)
+
+## The lever
+
+- In the real jet the speed brake has a switch of its own, and the wheel brakes are under the feet. Here both are the last of the lever: all the way back. The notch just short of it is idle. (invented)
+- There is no speed brake panel on an F-22: the ailerons go up, the flaperons down and the rudders out. (link wanted)
+
+## Backing a C-17
+
+- From its operating manual, Air Force Manual 11-2C-17 Volume 3 of 19 August 2024, open to the public: a loadmaster on the ramp talks without a break, about turns, about the distance left and about where to stop; "stop" is obeyed at once, whatever was said before; if they cannot hear each other the pilot stops; and backwards nothing comes within 25 ft of anything ([AFMAN 11-2C-17V3](https://www.e-publishing.af.mil/) 5.12). It gives no script.
+- "Number one", "more turn", "less turn" and the count from five to "stop" are from a loadmaster's reference card that we have only seen in extracts. So is the pace, 3 to 4 knots. (link wanted)
+- "Clear to back", "backing", "straight back" and the ways of saying that a wing is good. (invented)
+- 174 ft long and 169 ft 10 in across: the Air Force's fact sheet. (link wanted)
+- Four seconds of silence before it stops, how hard it pushes and brakes, how much it rocks, where the wheels stand, and that a hard stop can put the ramp on the ground. (judgement)
+- The cones, the numbers of the spots, who is parked there, and that people change places after each go. (invented)
+- A light cart left since last time: another kind of transport, backing out of a spot in Australia that its crew had used for weeks, hit one that somebody had put there meanwhile. (link wanted)

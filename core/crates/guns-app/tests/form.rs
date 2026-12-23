@@ -85,7 +85,9 @@ impl Hand {
         for (now, aim) in [&mut self.controls.roll, &mut self.controls.pitch].into_iter().zip(self.aim) {
             *now += (aim - *now) * (DT / 0.08);
         }
-        Intent::Hands(self.controls)
+        // Nearly right back is the brake, or idle.
+        let throttle = if self.controls.throttle < 0.08 { 0.0 } else { self.controls.throttle };
+        Intent::Hands(Controls { throttle, ..self.controls })
     }
 }
 fn along_speed(f: &Flight) -> f64 {

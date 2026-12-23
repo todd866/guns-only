@@ -83,7 +83,7 @@ export const GO = ["photographs", "light", "about", "take off", "land", "straigh
 /** Flight school's own page, in the order of `Go::SCHOOL`. */
 export const SCHOOL = ["about", "take off", "overhead", "straight in", "follow", "loop", "to valley"];
 /** And over Alaska, in the order of `Go::ALASKA`. */
-export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
+export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "back", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
 
 /** The middle of a line of a list, laid out as glass.rs does. */
 export function lines(i, count, { width: across, height: tall }, e) {
@@ -286,7 +286,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   const line = (i, count, way) => lines(i, count, way, EDGES.get(way));
   const CHOICES = 11, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 7;
   const FLIGHTS = GO.length, [TAKE_OFF, OVERHEAD, STRAIGHT_IN, HELICOPTER] = ["take off", "land", "straight in", "helicopter"].map(go => GO.indexOf(go));
-  const HELPS = 8, CONTROLS = 1, EASY = 3;
+  const HELPS = 9, CONTROLS = 1, EASY = 3;
   const choose = (i, way) => tap(...line(i, CHOICES, way));
   // Quieter with the - at the end of its line, off and on with the rest of it.
   const kept = () => page.evaluate(() => localStorage.getItem("guns-only-flight"));

@@ -147,7 +147,7 @@ impl Glass {
     /// Whether a finger is on a message under the numbers: see [`note`].
     pub fn on_note(&self, wide: f32, input: &DeviceInput) -> bool {
         let (u, [left, top, right, _]) = (self.unit(), self.clear(wide));
-        under(&[left, top + 34.0 * u, right, top + 76.0 * u], wide, input)
+        under(&[left + HANDS * u, top + 34.0 * u, right, top + 76.0 * u], wide, input)
     }
 
     /// The question of how to steer: a line of words over two large answers.
@@ -252,6 +252,14 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
     let power = left + long * (jet.power as f32 * 0.5).clamp(0.0, 1.0);
     o.line([left, y], [power, y], 3.0 * u, if jet.power > 1.0 { AMBER } else { ink });
 
+    let fuel = s.frame.sortie.fuel;
+    if crate::hud::braking(jet) {
+        o.line([left, y], [left + 8.0 * u, y], 5.0 * u, AMBER);
+        o.text("BRAKE", [left + long + 5.0 * u, y + 3.0 * u], Align::Left, 7.5 * u, AMBER);
+    } else if fuel > 0.0 && !s.learn.no_runway && !jet.on_ground {
+        o.text(&format!("FUEL {:.1}", fuel / 1000.0), [left + long + 5.0 * u, y + 3.0 * u], Align::Left, 7.5 * u, if fuel < 3_000.0 { AMBER } else { ink });
+    }
+
     // Under the speed, the speed to fly. Under the height, the wheels.
     let (a, small, y) = (&s.frame.approach, 8.0 * u, foot + 26.0 * u);
     if s.settings.help && a.leg != Leg::None && !jet.on_ground && !s.learn.no_runway && s.learn.landing.is_none_or(|(_, speed)| speed) {
@@ -284,7 +292,7 @@ pub fn steer(o: &mut Overlay, g: &Glass) {
     let u = g.unit();
     let answers = g.answers(o.width);
     let [l, t, r, _] = answers[0];
-    note_at(o, g, "HOW DO YOU WANT TO STEER?", (l + r) * 0.5, t - 24.0 * u, WHITE);
+    note_at(o, g, "HOW DO YOU WANT TO STEER?", (l + r) * 0.5, t - 24.0 * u, (r - l) * 0.5, WHITE);
     for ([l, t, r, b], [name, how]) in answers.into_iter().zip([
         ["WITH A THUMB", "SLIDE IT ON THE GLASS"],
         ["BY TILTING THE PHONE", "ALLOW MOTION WHEN YOUR PHONE ASKS"],
@@ -331,18 +339,24 @@ pub fn helicopter(o: &mut Overlay, s: &Shown, g: &Glass, helo: &HeloPlay) {
     o.shade_since(from, EDGE);
 }
 
-/// A passing message, under the numbers.
-pub fn note(o: &mut Overlay, g: &Glass, words: &str, ink: Ink) {
+/// How far the live drawing of the controls reaches from the left, with a little to spare: see grip.rs.
+const HANDS: f32 = 120.0;
+
+/// A passing message, under the numbers. With the live drawing there, a phone held upright has room only beside it.
+pub fn note(o: &mut Overlay, g: &Glass, words: &str, ink: Ink, hands: bool) {
     let u = g.unit();
     let [left, top, right, _] = g.clear(o.width);
-    note_at(o, g, words, (left + right) * 0.5, top + 60.0 * u, ink);
+    let middle = (left + right) * 0.5;
+    let left = if hands { left + HANDS * u } else { left };
+    let half = (Overlay::text_width(words, 11.0 * u) * 0.5 + 10.0 * u).min((right - left) * 0.5);
+    note_at(o, g, words, middle.max(left + half), top + 60.0 * u, half, ink);
 }
 
-fn note_at(o: &mut Overlay, g: &Glass, words: &str, centre: f32, foot: f32, ink: Ink) {
+/// `half` is the most it may reach to either side.
+fn note_at(o: &mut Overlay, g: &Glass, words: &str, centre: f32, foot: f32, half: f32, ink: Ink) {
     let u = g.unit();
-    let [left, _, right, _] = g.clear(o.width);
     let pad = 10.0 * u;
-    let size = (11.0 * u).min((right - left - 2.0 * pad) / Overlay::text_width(words, 1.0));
+    let size = (11.0 * u).min(2.0 * (half - pad) / Overlay::text_width(words, 1.0));
     let half = Overlay::text_width(words, size) * 0.5 + pad;
     // The sky behind it may be white, and there is sun on the glass as well.
     o.panel([centre - half, foot - size - 7.0 * u], [2.0 * half, size + 14.0 * u], 8.0 * u, UNDER);
@@ -480,6 +494,20 @@ mod tests {
         (667.0, 331.0, [0.0; 4]),
         (375.0, 553.0, [0.0; 4]),
     ];
+
+    /// On an upright phone the two were on top of each other.
+    #[test]
+    fn a_message_keeps_clear_of_the_drawing_of_the_controls() {
+        for (across, tall, edges) in PHONES {
+            let g = Glass { tall, edges };
+            for words in ["I ALREADY FLY: TAP HERE", "MORE TO FLY IS IN THE MENU"] {
+                let mut o = Overlay::new(((across * 2.0) as u32, (tall * 2.0) as u32));
+                note(&mut o, &g, words, WHITE, true);
+                let [left, _, right, _] = o.bounds().map(|x| x * 0.5);
+                assert!(left >= edges[0] + 114.0 && right <= across - edges[2], "{across} {words}: {left} {right}");
+            }
+        }
+    }
 
     #[test]
     fn every_line_is_large_enough_for_a_finger_and_clear_of_the_notch() {

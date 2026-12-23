@@ -18,12 +18,12 @@ const LAWS: [Handling; 2] = [Handling::Original, Handling::Corrected];
 const LEAD: JetId = JetId(2);
 const HANDS_OFF: Intent = Intent::Hands(Controls {
     wheels_free: false,
+    unhelped: false,
     pitch: 0.0,
     roll: 0.0,
     yaw: 0.0,
     throttle: 0.6,
     trigger: false,
-    speed_brake: false,
     override_limit: false,
     power_free: true,
     go_home: false,

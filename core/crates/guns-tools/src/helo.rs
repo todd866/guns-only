@@ -60,6 +60,9 @@ pub fn run(args: &[String]) {
     if args.first().is_some_and(|a| a == "app") {
         return app(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "crew") {
+        return crew(&args[1..]);
+    }
     if args.first().is_some_and(|a| a == "scene") {
         return scene(&args[1..]);
     }
@@ -218,12 +221,81 @@ impl Film {
                 return stage.draw(&scene);
             }
             let mut words = Overlay::new(size);
-            write(&mut words, &Written { flight, frame: &frame, camera: &camera, land: &ground, inside: self.from == Seen::Cockpit, thumb: false, small: false });
+            write(&mut words, &Written { flight, frame: &frame, camera: &camera, land: &ground, feet: false, inside: self.from == Seen::Cockpit, thumb: false, small: false });
             stage.picture_under(&scene, &words).save(&format!("{dir}/{}-{}.png", self.name, next + 1));
             println!("{dir}/{}-{}.png at {t:.1} s, {:.0} m up", self.name, next + 1, flight.helo.height);
             next += 1;
         });
     }
+}
+
+/// `guns helo crew DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]`: the hoist for two, with a scripted person on each of two controllers. A
+/// picture at each step of it, and of people joining, changing seats and losing a controller.
+fn crew(args: &[String]) {
+    use guns_app::crew::Step;
+    use guns_app::crew::guests::{Person, Skill};
+    let [dir, rest @ ..] = args else { panic!("a folder") };
+    let size = crate::size(rest.first());
+    let quality = Quality { scale: 1.0, ..if rest.get(1).is_some_and(|d| d == "1") { Quality::MAC } else { Quality::TV } };
+    let mut stage = Stage::open(size, quality);
+    let files = guns_app::Assets::read_for(&assets(), b"").expect("the game's files");
+    let ground = stage.load_all(&files).expect("files that load");
+    let mut app = App::new(Box::new(ground), b"begun yes", false);
+    let helo = CraftAssets::read(Craft::Heron, &assets()).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+    let mut people = [Person::new(1, Device::Pad, Skill::Careful), Person::new(2, Device::Pad, Skill::Careful)];
+    let mut time = 0.0;
+    let only = rest.get(2);
+    let mut frames = |stage: &mut Stage, app: &mut App, people: &mut [Person; 2], n: u32, keep: Option<&str>| {
+        let keep = keep.filter(|name| only.is_none_or(|o| o.split(',').any(|k| name.starts_with(k))));
+        for i in 0..n {
+            time += 1.0 / 60.0;
+            let held: Vec<_> = people.iter_mut().filter(|p| p.connected).map(|p| p.held(app)).collect();
+            app.advance_all(time, &held);
+            stage.cut(app);
+            if keep.is_some() && i + 9 >= n {
+                stage.show_life(app);
+                stage.draw(&app.scene());
+            }
+        }
+        if let Some(name) = keep {
+            let path = format!("{dir}/{name}.png");
+            stage.picture_under(&app.scene(), &app.overlay(size)).save(&path);
+            let said = app.helicopter().and_then(|p| p.crew.as_ref()?.voice.log.last().cloned());
+            println!("{path} at {time:.0} s: {}", said.unwrap_or_default());
+        }
+    };
+    app.fly_free();
+    frames(&mut stage, &mut app, &mut people, 5, None);
+    people[0].pressing = button::UP;
+    frames(&mut stage, &mut app, &mut people, 5, None);
+    app.fly_to(Go::Crew, &DeviceInput::default());
+    app.wants();
+    stage.bring(&mut app, &helo);
+    stage.clouds(&app.scene().weather);
+    frames(&mut stage, &mut app, &mut people, 90, Some("01-alone"));
+    people[1].pressing = button::A;
+    frames(&mut stage, &mut app, &mut people, 50, Some("02-joined"));
+    let step = |app: &App| app.helicopter().and_then(|p| p.crew.as_ref()).map_or(Step::Done, |c| c.step);
+    let parts = [(Step::Copy, 20, "03-copy"), (Step::Steer, 200, "04-called-in"), (Step::Hook, 30, "05-hook-down"), (Step::Hook, 200, "06-last-feet"), (Step::Hand, 60, "07-in-his-hand"),
+        (Step::Signal, 20, "08-signal"), (Step::Lift, 60, "09-lift"), (Step::Asked, 15, "10-power"), (Step::Second, 90, "11-second"), (Step::Up, 330, "12-up"), (Step::Door, 20, "13-door"), (Step::Done, 100, "14-done")];
+    for (part, after, name) in parts {
+        let mut left = 60 * 200;
+        while step(&app) < part && left > 0 {
+            frames(&mut stage, &mut app, &mut people, 1, None);
+            left -= 1;
+        }
+        frames(&mut stage, &mut app, &mut people, after, Some(name));
+    }
+    people[1].pressing = button::A;
+    frames(&mut stage, &mut app, &mut people, 60, Some("15-again"));
+    people[0].pressing = button::Y;
+    frames(&mut stage, &mut app, &mut people, 40, Some("16-change-seats"));
+    people[1].connected = false;
+    frames(&mut stage, &mut app, &mut people, 60, Some("17-lost"));
+    people[1].connected = true;
+    frames(&mut stage, &mut app, &mut people, 5, None);
+    people[1].pressing = button::MENU;
+    frames(&mut stage, &mut app, &mut people, 20, Some("18-menu"));
 }
 
 /// `guns helo scene hover|lift|dusk|snow DIRECTORY [WIDTHxHEIGHT] [detail] [phone]`: a scene that is flown by voice, by somebody

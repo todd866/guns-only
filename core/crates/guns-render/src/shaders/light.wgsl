@@ -1,6 +1,9 @@
 // How light behaves, in one place, so that a jet, a tree and a hillside agree with each other and
 // with the sky behind them. Positions are relative to the eye, in metres.
 //
+// THICK is put after every source by `Gpu::shader_in`. It is false in what draws a scene with neither a blanket of
+// cloud nor deep snow, which is nearly all of them, and there none of the work for those is even compiled.
+//
 // Light is counted as the brightness of matt white in it, so a surface of colour c that faces n shows
 //   c * (sun_light(p) * max(dot(n, frame.sun.xyz), 0.0) + sky_light(n))
 // and a formula that wants light per area multiplies by PI.
@@ -26,7 +29,9 @@ fn blanket_above(h: f32) -> f32 {
 // Share of the sun's light that clouds let through to p.
 fn cloud_shadow(p: vec3f) -> f32 {
   let h = frame.eye.w + p.y;
-  if (clouds.blanket.z > 0.0 && h < clouds.blanket.y) { return exp(-BLANKET_LOSS * blanket_above(h) / max(frame.sun.y, 0.12)); }
+  if (THICK) {
+    if (clouds.blanket.z > 0.0 && h < clouds.blanket.y) { return exp(-BLANKET_LOSS * blanket_above(h) / max(frame.sun.y, 0.12)); }
+  }
   if (clouds.eye.z == 0.0 || h > clouds.turn.w) { return 1.0; }
   // Below the clouds, look where the way to the sun goes in under them.
   let climb = max(CLOUD_BASE + 60.0 - h, 0.0) / max(frame.sun.y, 0.03);
@@ -52,6 +57,11 @@ fn sun_light(p: vec3f) -> vec3f { return open_sun_light(p) * hill_shadow(p); }
 
 // Light from the whole sky and the ground falling on a surface that faces n.
 fn sky_light(n: vec3f) -> vec3f {
+  if (THICK) { return sky_light_under(n); }
+  return open_sky_light(n);
+}
+
+fn sky_light_under(n: vec3f) -> vec3f {
   let sky = open_sky_light(n);
   if (clouds.blanket.z == 0.0) { return sky; }
   // Under a blanket of cloud there is one grey light, more of it from above, and less the more cloud there is.
@@ -131,22 +141,26 @@ fn through_snow(color: vec3f, p: vec3f) -> vec3f {
   let away = length(p);
   let d = p / max(away, 0.01);
   var depth = frame.white.x * min(away, 4000.0);
-  let deep = frame.shift.z * frame.snow.w;
   if (frame.snow.w > 0.0) {
+    let blown = blown_snow(d, away);
+    depth += blown;
     // Deep, light snow is several times as thick, and round a pilot who is in it there is nothing else.
-    depth += blown_snow(d, away) * (1.0 + 4.0 * frame.shift.z) + 0.075 * deep * in_the_snow() * min(away, 80.0);
+    if (THICK) { depth += frame.shift.z * (4.0 * blown + 0.075 * frame.snow.w * in_the_snow() * min(away, 80.0)); }
   }
   let share = 1.0 - exp(-depth);
   // Light goes round and round in it, and comes out alike on every side.
   var glow = sky_light(vec3f(0.0, 1.0, 0.0)) * 0.80 + sky_light(d) * 0.16;
-  // And the sun is in it, most of all toward the sun.
-  // It has been round so often that little of its colour is left.
-  if (deep > 0.0) {
-    let sun = open_sun_light(p);
-    let pale = mix(sun, vec3f(dot(sun, vec3f(0.30, 0.50, 0.20))) * vec3f(0.97, 1.0, 1.06), 0.78);
-    glow += pale * frame.shift.z * (0.17 + 0.25 * pow(max(dot(d, frame.sun.xyz), 0.0), 6.0));
-  }
+  if (THICK) { glow += sun_in_snow(d, p); }
   return mix(color, glow, share);
+}
+
+// In deep snow the sun is in it too, most of all toward the sun. It has been round so often that little of its colour
+// is left.
+fn sun_in_snow(d: vec3f, p: vec3f) -> vec3f {
+  if (frame.shift.z * frame.snow.w <= 0.0) { return vec3f(0.0); }
+  let sun = open_sun_light(p);
+  let pale = mix(sun, vec3f(dot(sun, vec3f(0.30, 0.50, 0.20))) * vec3f(0.97, 1.0, 1.06), 0.78);
+  return pale * frame.shift.z * (0.17 + 0.25 * pow(max(dot(d, frame.sun.xyz), 0.0), 6.0));
 }
 
 // Whether the eye is in what the rotor has blown up, 0..1.

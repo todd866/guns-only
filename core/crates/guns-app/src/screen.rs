@@ -10,7 +10,7 @@ use crate::pace::Pace;
 use crate::timing::Cost;
 use crate::when::weather_over;
 use guns_core::math::smoothstep;
-use guns_core::{DeviceInput, Frame};
+use guns_core::{Frame, Held};
 use guns_metalfx::Scaler;
 use guns_render::darkroom::{Copying, Dissolve, Print, kept};
 use guns_render::{CloudField, Darkroom, Gpu, GpuError, OverlayPass, Quality, Renderer, Scene, Seat, wgpu};
@@ -234,15 +234,20 @@ impl Screen {
     }
 
     /// One picture: move the game on to the moment it will be seen, and draw that.
-    pub fn show(&mut self, app: &mut App, shown_at: f64, size: (u32, u32), input: &DeviceInput) -> (Outcome, Feedback) {
+    pub fn show(&mut self, app: &mut App, shown_at: f64, size: (u32, u32), held: &[Held]) -> (Outcome, Feedback) {
         self.fetch(app);
         let start = Instant::now();
         app.set_shape(size);
-        let feedback = app.advance(shown_at, input);
+        let feedback = app.advance_all(shown_at, held);
         let think = milliseconds(start);
         if app.take_cut() {
             self.renderer.sea.level = app.sea();
             self.renderer.cut();
+            // Behind the cut, and not in the first seconds of what follows it.
+            if self.renderer.must_make_ready(&app.scene()) {
+                self.rehearse(app);
+                self.last = None;
+            }
         }
         if let Err(e) = self.renderer.land.receive(app.company()) {
             log::error!("nobody came: {e}");

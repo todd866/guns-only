@@ -8,12 +8,14 @@ use guns_core::{Controls, JetFrame};
 use std::cell::Cell;
 
 /// Bank of an ordinary turn, and the most of a hard one, degrees.
-const TURN: f64 = 58.0;
+const TURN: f64 = 60.0;
 /// Wings within this of where they should be are near enough, degrees.
 const NEAR: f64 = 13.0;
 /// Too fast to follow anybody down a river.
 const FAST: f64 = 445.0 * KT;
 const SLOW: f64 = 330.0 * KT;
+/// The same with the lever right back, where it is only slowing down.
+const IDLING: f64 = 400.0 * KT;
 /// Steepest that anybody is asked to climb or go down, degrees.
 const STEEP: f64 = 11.0;
 
@@ -82,7 +84,7 @@ pub fn next(asking: &Asking, want: &Want, seen: &Seen) -> Option<(Move, &'static
         }
         Skill::Power if want.toward == Toward::Nothing || jet.throttle < 0.95 => return Some((Move::Power(1.0), "MORE POWER")),
         Skill::Low | Skill::Follow | Skill::Point | Skill::Compass if jet.cas > FAST && jet.throttle > 0.35 => return Some((Move::Power(-1.0), "LESS POWER")),
-        Skill::Low | Skill::Follow | Skill::Point | Skill::Compass if jet.cas < SLOW && jet.throttle < 0.4 => return Some((Move::Power(1.0), "MORE POWER")),
+        Skill::Low | Skill::Follow | Skill::Point | Skill::Compass if jet.cas < SLOW && jet.throttle < 0.4 || jet.cas < IDLING && jet.throttle < 0.1 => return Some((Move::Power(1.0), "MORE POWER")),
         _ => {}
     }
     let way = way(want, seen);
@@ -96,7 +98,8 @@ pub fn go(asking: &Asking, jet: &JetFrame, aside: f64, climb: f64, fine: bool) -
     let to = if fine { (2.0 * aside).clamp(-deg(22.0), deg(22.0)) } else { lean(&Way { aside, climb }) };
     let to = if fine && to.abs() < deg(2.5) { 0.0 } else { to };
     let off = wrap_pi(to - now);
-    let near = if fine { 5.0 } else { NEAR } * if asking.rolling.get() { 0.4 } else { 1.0 };
+    // With the wheels down the bank alone is the turn, and there is a runway to come out on.
+    let near = if fine { 5.0 } else if jet.surfaces.gear > 0.0 { 7.0 } else { NEAR } * if asking.rolling.get() { 0.4 } else { 1.0 };
     let upright = to == 0.0 && now.abs() > deg(if fine { 4.0 } else { 7.0 } * if asking.rolling.get() { 0.6 } else { 1.0 });
     asking.rolling.set(off.abs() > deg(near) || upright);
     if asking.rolling.get() {

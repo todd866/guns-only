@@ -14,12 +14,16 @@
 pub mod caption;
 pub(crate) mod by_hand;
 mod known;
+pub(crate) mod grip;
 pub mod landing;
 pub mod leader;
+pub mod play;
 pub mod school;
+pub mod sofa;
 pub mod tuesday;
 mod words;
 
+pub use grip::Grip;
 pub use known::{Help, Item, Known, Skill};
 pub use words::Line;
 
@@ -97,6 +101,14 @@ pub enum Move {
     Look(f32),
     LetGo,
     Wheels,
+    /// The nose round, with the pedals or whatever does for them.
+    Turn(f32),
+    /// The button that means yes: A, a click, Enter.
+    Press,
+    /// Buttons or keys by what is printed on them. Any one of them will do.
+    Named(&'static [&'static str]),
+    /// Clicks on the ring of a remote, each right and up, -1..1.
+    Clicks(&'static [[f32; 2]]),
 }
 
 /// What a lesson with a clock of its own wants said and drawn: see landing.rs.
@@ -325,6 +337,14 @@ impl Teacher {
     /// What they are being asked to reach, for a mark on the display.
     pub fn toward(&self) -> Toward {
         self.asked.map_or(Toward::Nothing, |a| a.want.toward)
+    }
+
+    /// Put this on the display, if it is not there yet, without a word about it.
+    pub fn show(&mut self, item: Item) {
+        if self.known.meet(item) {
+            self.unsaved = true;
+            self.lit.push((item, 0.0));
+        }
     }
 
     fn meet(&mut self, item: Item) {

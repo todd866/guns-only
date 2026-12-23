@@ -6,7 +6,7 @@ const A = 0;
 const KEYS = {
   ArrowUp: 0, ArrowDown: 1, ArrowLeft: 2, ArrowRight: 3, KeyA: 4, KeyD: 5, KeyW: 6, KeyS: 7, Space: 8,
   KeyG: 9, KeyH: 10, KeyR: 11, KeyT: 12, KeyC: 13, KeyP: 14, KeyI: 15, KeyJ: 16, KeyK: 17, KeyL: 18,
-  KeyQ: 4, KeyE: 5, KeyX: 21,
+  KeyQ: 4, KeyE: 5, KeyX: 21, Tab: 22,
   Enter: 19, NumpadEnter: 19, Escape: 20,
 };
 // The browser's standard controller, button by button. The triggers, 6 and 7, are axes to the game.
@@ -24,6 +24,8 @@ export class Controls {
   #keys = 0;
   #keysPressed = 0;
   #buttons = 0;
+  /** Buttons held on every controller after the first, by its place in the browser's list. */
+  #others = new Map();
   #device = 0;
   #axes = new Float32Array(9);
   #glass;
@@ -206,6 +208,14 @@ export class Controls {
     } else if (this.#device === 0 && this.#buttons) {
       this.#device = KEYBOARD;
     }
+    // Anybody else's: which one, buttons held and gone down, sticks and triggers.
+    const more = pads.slice(1, 4).flatMap(p => {
+      let held = 0;
+      BUTTONS.forEach((bit, i) => { if (bit !== null && p.buttons[i]?.pressed) held |= 1 << bit; });
+      const down = held & ~(this.#others.get(p.index) ?? 0);
+      this.#others.set(p.index, held);
+      return [p.index, held, down, p.axes[0], -p.axes[1], p.axes[2], -p.axes[3], p.buttons[6].value, p.buttons[7].value];
+    });
     let pressed = buttons & ~this.#buttons;
     if (this.#device === TOUCH) {
       pressed |= this.#taps;
@@ -215,6 +225,6 @@ export class Controls {
     const keysPressed = this.#keysPressed;
     this.#buttons = buttons;
     this.#keysPressed = 0;
-    return { device: this.#device, buttons, pressed, keys: this.#keys, keysPressed, axes, pads: pads.length };
+    return { device: this.#device, buttons, pressed, keys: this.#keys, keysPressed, axes, pads: pads.length, more: new Float32Array(more) };
   }
 }

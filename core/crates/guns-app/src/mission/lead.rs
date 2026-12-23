@@ -124,7 +124,7 @@ impl Lead {
             } else if self.turning > WELL && !self.praised {
                 self.praised = true;
                 b.record.note("well");
-                "hold.well"
+                return;
             } else {
                 return;
             };

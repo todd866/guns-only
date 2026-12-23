@@ -239,20 +239,16 @@ fn going_round_again_climbs_away_and_comes_back_to_land() {
     }
 }
 
-/// The first flight, by finger: past it in one tap, the words said again by touching them, and the menu by
-/// touching anything else.
+/// The first flight, by finger: past it in one tap, and the menu by touching anything else.
 #[test]
 fn a_finger_knows_what_it_is_touching_in_the_first_flight() {
     let first = || {
         let mut p = Phone::with(Box::new(Plain), b"", false);
-        p.frames(60 * 9, REST);
+        p.frames(60 * 2, REST);
         p
     };
     let mut p = first();
-    assert!(p.app.first_flight() && p.app.caption().line.is_some());
-    // On the words, near the top.
-    p.tap(420.0, 105.0);
-    assert!(p.app.page() == Page::Flying && p.app.first_flight(), "{:?}", p.app.page());
+    assert!(p.app.first_flight() && p.app.tries().is_some());
     p.tap(420.0, 230.0);
     assert_eq!(p.app.page(), Page::Paused);
 
@@ -261,30 +257,10 @@ fn a_finger_knows_what_it_is_touching_in_the_first_flight() {
     assert!(!p.app.first_flight() && p.app.known().pilot);
 }
 
+/// The lever is one of the first things there is to try, so it is there from the start.
 #[test]
-fn faster_and_slower_come_with_the_lesson_about_speed() {
+fn the_lever_is_there_from_the_start() {
     let mut p = Phone::with(Box::new(Plain), b"", false);
-    let mut seen = false;
-    for _ in 0..60 * 300 {
-        let c = p.app.caption();
-        let asked = p.app.lesson() == Some(guns_app::teach::Skill::Power);
-        if asked {
-            seen = true;
-            assert_eq!(p.app.buttons(), Buttons::Lever);
-        } else if !seen {
-            assert_eq!(p.app.buttons(), Buttons::None);
-        } else if !asked {
-            return;
-        }
-        use guns_app::teach::Move;
-        let input = match c.control.filter(|_| !c.showing) {
-            // To climb is to pull, and that is down the glass.
-            Some(Move::Fly([right, up])) => DeviceInput { left: [right, -up], touching: 1, ..REST },
-            Some(Move::Power(_)) => DeviceInput { triggers: [0.0, 1.0], ..REST },
-            Some(Move::Look(_)) => DeviceInput { right: [1.0, 0.0], ..REST },
-            _ => REST,
-        };
-        p.frames(1, input);
-    }
-    panic!("speed was never asked for");
+    p.frames(5, REST);
+    assert!(p.app.first_flight() && p.app.buttons() == Buttons::Lever);
 }

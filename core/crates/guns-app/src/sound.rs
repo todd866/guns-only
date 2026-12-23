@@ -121,6 +121,25 @@ impl Sound {
         self.heard.wear(if ear.is_some() { Wearing::Nothing } else { Wearing::Helmet });
     }
 
+    /// On the open ramp of something with four engines, going at a walk.
+    pub fn listen_back(&mut self, seconds: f64, frame: &Frame, playing: bool, settings: &Settings) {
+        let player = &frame.player;
+        self.heard = Heard {
+            clock: (seconds % 4_096.0) as f32,
+            playing: if playing { 1.0 } else { 0.0 },
+            volume: settings.gain(),
+            outside: 1.0,
+            ahead: -0.4,
+            power: player.power as f32,
+            rolling: player.vel.length() as f32,
+            alive: 1.0,
+            counts: self.heard.counts,
+            firmness: self.heard.firmness,
+            ..Default::default()
+        };
+        self.heard.wear(Wearing::Headset);
+    }
+
     /// What a helicopter put up. From a jet they are gone before anyone could hear them.
     pub fn stirred(&mut self, happenings: &[Happening], from: V3) {
         for h in happenings {

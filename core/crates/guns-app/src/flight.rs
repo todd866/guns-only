@@ -1,7 +1,9 @@
 //! One flight: the jet, whoever is flying it, and the ground under it. It moves in steps of exactly
 //! 1/120 s and never asks what time it is.
 
+use crate::body::Body as Person;
 use crate::circuit::{self, Circuit};
+use crate::hands::SHORT;
 use crate::help::{Helper, Lean, Ring};
 use crate::land::Land;
 use crate::runway::{self, Fault, Landing, Rolling, Rollout, Runway, Touchdown};
@@ -12,7 +14,7 @@ use crate::wing::join;
 use crate::startup::Startup;
 use crate::taxi::{Drive, Path, Taxi, Ways};
 use crate::wing::{self, Avoid, Body, Friend, Ground, Help, Order, Spot, Wing};
-use guns_core::frame::{ApproachFrame, GcasFrame, Leg, Phase, PilotFrame, SortieFrame, Surfaces, WingPhase};
+use guns_core::frame::{ApproachFrame, GcasFrame, Leg, Phase, SortieFrame, Surfaces, WingPhase};
 use guns_core::math::{self, smoothstep};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, Quat, V3, v3};
@@ -85,6 +87,8 @@ pub struct Flight {
     /// How damp the air is, 0 an ordinary day .. 1 an autumn evening over a river, when a pull of a few G
     /// brings cloud off the wings.
     pub damp: f64,
+    /// Whoever is in the seat.
+    pub body: Person,
 }
 
 
@@ -254,6 +258,7 @@ impl Flight {
             events: Vec::new(),
             head: [0.0; 2],
             damp: 0.0,
+            body: Person::default(),
             wing: Wing::default(),
             taxi: None,
             startup: None,
@@ -318,6 +323,10 @@ impl Flight {
         if !matches!(intent, Intent::Lean(_) | Intent::Ring(_)) {
             self.helper = None;
         }
+        self.body.step(self.jet.g, self.rollout.is_none());
+        // Nobody is flying. The stick is let go, and the lever is where it was.
+        let limp = Intent::Hands(Controls { throttle: throttle(self.command.lever), ..Default::default() });
+        let intent = if self.body.is_out() { &limp } else { intent };
         self.runway = self.which_runway(land);
         if let Some(runway) = self.runway {
             match &self.rollout {
@@ -349,6 +358,9 @@ impl Flight {
         if matches!(intent, Intent::Thumb(_)) || matches!(intent, Intent::Hands(c) if c.wheels_free) {
             self.work_the_gear();
         }
+        // All the way back is the brake, for whoever has the lever.
+        let back = if let Intent::Hands(c) = intent { (!c.power_free).then_some(c.throttle <= 0.0) } else { None };
+        self.jet.brake_out = back;
         let mut stick = self.wish(intent);
         if self.rollout.is_none() && self.circuit.leg == Leg::None {
             stick = self.beside_somebody(intent, stick);
@@ -363,7 +375,8 @@ impl Flight {
             };
             let ground = land.height(self.jet.pos.x, self.jet.pos.z);
             self.command.lever = lever;
-            match rollout.step(&mut self.jet, &stick, lever, runway, ground) {
+            let alone = back.filter(|_| matches!(intent, Intent::Hands(c) if c.unhelped));
+            match rollout.step(&mut self.jet, &stick, lever, alone, runway, ground) {
                 Rolling::On => {}
                 Rolling::Stopped => self.tell(EventKind::Stopped),
                 Rolling::Airborne => {
@@ -598,6 +611,10 @@ impl Flight {
             // His own lever stays his. Help moves it a little way, never into the burners, and the display says the rest.
             let helps = self.wing.keeps_the_power() && lever <= 1.0;
             self.own_lever = Some(lever);
+            if helps && !self.jet.brake_out.unwrap_or(false) {
+                // Help that has the lever has what goes with it.
+                self.jet.brake_out = None;
+            }
             let to = self.assist.nudge(&self.jet, &lead, &place, lever, helps);
             out.power = Power::Lever(if helps { to.min(1.0) } else { lever });
         }
@@ -727,6 +744,14 @@ impl Flight {
         jet.att = (jet.att * Quat::from_axis_angle(v3(0.25, 0.1, 0.96).unit(), 2.4 * DT)).normalized();
     }
 
+    /// Begin with this much fuel, pounds, and burn it. The old laws have a clock of their own for that, and the trainer
+    /// has fuel of its own.
+    pub fn fill(&mut self, pounds: f64) {
+        if self.jet.law == Handling::Corrected && self.seat.is_none() {
+            self.jet.fuel = Some(pounds);
+        }
+    }
+
     pub fn wake(&self) -> &Wake {
         &self.wake
     }
@@ -747,10 +772,10 @@ impl Flight {
             time: self.tick as f64 * DT,
             time_scale: 1.0,
             player: self.jet_frame(land),
-            pilot: PilotFrame { strain: smoothstep(self.jet.g, 4.0, 8.5) as f32, ..Default::default() },
+            pilot: self.body.frame(self.jet.g),
             approach: ApproachFrame { grade: self.rollout.and_then(|_| self.landing()).map(|l| l.grade), ..self.approach },
             gcas: GcasFrame { time_to_go: None, flying: self.safety.flying.is_some() },
-            sortie: SortieFrame { phase: Phase::Between, elapsed: self.tick as f64 * DT, ..Default::default() },
+            sortie: SortieFrame { fuel: self.jet.fuel.unwrap_or(0.0), phase: Phase::Between, elapsed: self.tick as f64 * DT, ..Default::default() },
             others: self.wing.frames(land),
                         wing: self.wing.facts(),
             taxi: self.taxi.as_ref().map(|t| t.frame(self.jet.pos.y - runway::standing(0.0))).unwrap_or_default(),
@@ -783,9 +808,9 @@ impl Flight {
             cas: jet.cas(),
             mach: jet.mach(),
             agl: jet.pos.y - land.height(jet.pos.x, jet.pos.z),
-            throttle: throttle(self.own_lever.unwrap_or(self.command.lever)),
-            power: throttle(jet.spool),
-            burner: (throttle(jet.spool) - 1.0).clamp(0.0, 1.0) as f32,
+            throttle: if jet.brake_out == Some(true) { 0.0 } else { throttle(self.own_lever.unwrap_or(self.command.lever)) },
+            power: share(jet.spool),
+            burner: (share(jet.spool) - 1.0).clamp(0.0, 1.0) as f32,
             vapour: (smoothstep(jet.lift_g, 5.0 - 2.0 * self.damp, 8.5 - 2.5 * self.damp) * smoothstep(density, 0.75, 1.1)) as f32,
             vortex: (smoothstep(to_deg(alpha), 11.0 - 5.0 * self.damp, 22.0 - 9.0 * self.damp) * smoothstep(density, 0.5, 0.9)) as f32,
             contrail: smoothstep(jet.pos.y, 8_500.0, 9_500.0) as f32,
@@ -823,7 +848,12 @@ const LEADER: JetId = JetId(2);
 pub(crate) fn lever(throttle: f64) -> f64 {
     if throttle <= 1.0 { throttle } else { 1.0 + (throttle - 1.0) * (f22::LEVER_MAX - 1.0) }
 }
+/// Where the lever in the hand is for that. Whoever else has it leaves it just short of the brake.
 fn throttle(lever: f64) -> f64 {
+    share(lever).max(SHORT)
+}
+/// How hard the engines work, 0 idle, 1 dry and 2 with everything lit.
+fn share(lever: f64) -> f64 {
     if lever <= 1.0 { lever } else { 1.0 + (lever - 1.0) / (f22::LEVER_MAX - 1.0) }
 }
 pub fn throttle_rate(cas: f64, now: f64) -> f64 {

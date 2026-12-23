@@ -42,7 +42,6 @@ struct Told {
     go: bool,
     first: bool,
     little: bool,
-    er: bool,
     up: bool,
     after: bool,
     lost: bool,
@@ -310,10 +309,6 @@ impl Flypast {
         }
         if first(&mut t.little, far < 6_800.0) {
             b.speech.say(words.say("fly.little", &who));
-        }
-        let off = |tent: V3| (tent - jet.pos).flat().unit_or(V3::FORWARD).angle_to(jet.vel.flat().unit_or(V3::FORWARD));
-        if first(&mut t.er, far < 3_600.0 && off(self.tents[1]) < off(self.tents[0]) * 0.8) {
-            b.speech.cut_in(words.say("fly.er", &who));
         }
     }
 

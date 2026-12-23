@@ -115,9 +115,14 @@ impl Gpu {
     /// such a place may be a step off, which nobody sees, but browsers refuse the whole shader unless told
     /// that it is meant.
     pub fn shader(&self, label: &str, parts: &[&str]) -> wgpu::ShaderModule {
+        self.shader_in(true, label, parts)
+    }
+
+    /// A shader for thick air, which looks whether it is in any, or one for open air, which cannot: see [`InAir`].
+    pub fn shader_in(&self, thick: bool, label: &str, parts: &[&str]) -> wgpu::ShaderModule {
         self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(format!("diagnostic(off, derivative_uniformity);\n{}", parts.concat()).into()),
+            source: wgpu::ShaderSource::Wgsl(format!("diagnostic(off, derivative_uniformity);\n{}\nconst THICK = {thick};\n", parts.concat()).into()),
         })
     }
 
@@ -174,7 +179,57 @@ fn memoryless() -> wgpu::TextureUsages {
     if cfg!(target_abi = "sim") { wgpu::TextureUsages::empty() } else { wgpu::TextureUsages::TRANSIENT_ATTACHMENT }
 }
 
+/// Pipelines that fill much of the picture, for open air and for thick: a scene with a blanket of cloud or with deep
+/// snow. The second kind is made when a scene first needs it, and both are kept from then on.
+pub struct InAir<T> {
+    now: T,
+    other: Option<T>,
+    thick: bool,
+}
+
+impl<T> InAir<T> {
+    /// `make` is told whether the air is thick.
+    pub fn open(make: impl FnOnce(bool) -> T) -> InAir<T> {
+        InAir { now: make(false), other: None, thick: false }
+    }
+
+    pub fn suit(&mut self, thick: bool, make: impl FnOnce(bool) -> T) {
+        if self.thick != thick {
+            let next = self.other.take().unwrap_or_else(|| make(thick));
+            self.other = Some(std::mem::replace(&mut self.now, next));
+            self.thick = thick;
+        }
+    }
+}
+
+impl<T> std::ops::Deref for InAir<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.now
+    }
+}
+
 pub struct Target {
     pub texture: wgpu::Texture,
     pub view: wgpu::TextureView,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_kind_of_air_is_made_once_and_only_when_it_comes() {
+        let made = std::cell::RefCell::new(Vec::new());
+        let make = |thick: bool| {
+            made.borrow_mut().push(thick);
+            thick
+        };
+        let mut drawn = InAir::open(make);
+        for thick in [false, true, true, false, true, false] {
+            drawn.suit(thick, make);
+            assert_eq!(*drawn, thick);
+        }
+        assert_eq!(*made.borrow(), [false, true]);
+    }
 }

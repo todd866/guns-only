@@ -14,7 +14,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, r: &Rejoin) {
     let from = o.mark();
     let size = if o.width < HEIGHT { 76.0 } else { 92.0 };
     chart(o, r, [right - size - 6.0, top + if v.glass.is_some() { 78.0 * k } else { 118.0 }], size, 1.0);
-    if let Some((words, urgent)) = r.advice(v.wing).filter(|_| v.helped && v.run.age > 0.2) {
+    if let Some((words, urgent)) = r.advice(v.wing).map(|a| brake(v).unwrap_or(a)).filter(|_| v.helped && v.run.age > 0.2) {
         let most = right - left - 2.0 * size - 40.0;
         let wide = |s: f32| Overlay::text_width(words, s);
         // Upright there is no room beside the chart, so the words go under it.
@@ -23,6 +23,12 @@ pub(super) fn flying(o: &mut Overlay, v: &View, r: &Rejoin) {
         o.text(words, [o.width * 0.5, y], Align::Middle, s, if urgent { AMBER } else { GREEN });
     }
     o.shade_since(from, EDGE);
+}
+
+/// Idle is not enough, and there is more at the end of the lever.
+fn brake(v: &View) -> Option<(&'static str, bool)> {
+    let slow = !v.easy && !v.wing.avoiding && (0.001..0.12).contains(&v.jet.throttle) && v.wing.power < -0.2;
+    slow.then_some(("POWER ALL THE WAY BACK", true))
 }
 
 /// The two of them from above, with the leader at the top and the way he flies straight up: the line at 45 degrees, the
