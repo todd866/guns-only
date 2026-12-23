@@ -21,6 +21,7 @@ use guns_render::{CloudField, Quality, wgpu};
 use js_sys::{Array, Uint8Array};
 use std::collections::VecDeque;
 use wasm_bindgen::prelude::*;
+use web_time::Instant;
 
 #[wasm_bindgen]
 extern "C" {
@@ -63,6 +64,9 @@ fn quality(large: bool) -> Quality {
 /// Bytes of the land brought in with one picture. A few milliseconds' work.
 const BITE: usize = 4 << 20;
 
+/// Seconds of each picture that go to growing trees on land that waits.
+const GROWING: f64 = 0.005;
+
 /// Land that has been prepared and is on its way to the graphics card.
 struct Coming {
     arrival: Arrival,
@@ -84,6 +88,10 @@ pub struct Game {
     app: App,
     screen: Screen,
     coming: Option<Coming>,
+    /// Land that is here and grows its trees before it is shown, whether it is a draft, and since when it has had enough of them.
+    ready: Option<(bool, Option<Instant>)>,
+    /// New land has yet to have anybody live on it.
+    empty: bool,
     /// Tenths of a second flown unseen before each picture, and how far that has brought it.
     hurry: u32,
     ahead: f64,
@@ -139,7 +147,7 @@ impl Game {
         // Its shaders are made now, behind the title, and not when the land comes.
         let renderer = screen.renderer();
         renderer.land.expect(&renderer.gpu, map);
-        Ok(Game { map, app, screen, coming: None, hurry: 0, ahead: 0.0, player: Player::new(Device::Touch, Skill::Expert) })
+        Ok(Game { map, app, screen, coming: None, ready: None, empty: false, hurry: 0, ahead: 0.0, player: Player::new(Device::Touch, Skill::Expert) })
     }
 
     /// Clouds from `prepare_clouds`, grown for the same size of machine.
@@ -397,10 +405,16 @@ impl Game {
 
     /// Some of the land is still on its way.
     pub fn arriving(&self) -> bool {
-        self.coming.is_some()
+        self.coming.is_some() || self.ready.is_some()
     }
 
     fn bring_in_land(&mut self) -> Result<(), JsError> {
+        if std::mem::take(&mut self.empty) {
+            self.app.bring_to_life(&self.screen.renderer().land);
+        }
+        if let Some((draft, grown)) = self.ready {
+            return self.show_land(draft, grown);
+        }
         let Some(c) = &mut self.coming else { return Ok(()) };
         let gpu = &self.screen.renderer().gpu;
         let mut room = BITE;
@@ -427,22 +441,46 @@ impl Game {
         if c.missing > 0 {
             return Ok(());
         }
-        // It is all there. Wait for the picture to be hidden, and change over behind that.
-        if self.app.veil()
-            && let Some(c) = self.coming.take()
-        {
+        // It is all there.
+        if let Some(c) = self.coming.take() {
             let renderer = self.screen.renderer();
             let built = c.built.as_ref().map(|[roads, towns]| [&roads[..], &towns[..]]);
-            renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery, built).map_err(failed)?;
-            renderer.land.season.lamps = RUNWAY_LAMPS;
-            let ground = Terrain::of(&renderer.land).ok_or_else(|| failed("the land has no ground"))?;
-            self.app.land_arrives(Box::new(ground));
-            // Nobody lives on a draft.
-            if !c.draft {
-                self.app.bring_to_life(&self.screen.renderer().land);
-            }
-            log::info!("the land has arrived");
+            renderer.land.wait(&renderer.gpu, c.arrival, &c.scenery, built).map_err(failed)?;
+            self.ready = Some((c.draft, None));
+            log::info!("the land is all here");
         }
+        Ok(())
+    }
+
+    /// Grow its trees where nobody sees it, a few with each picture, and then change over at a quiet moment: the last
+    /// picture of what was there gives way to it.
+    fn show_land(&mut self, draft: bool, grown: Option<Instant>) -> Result<(), JsError> {
+        let (start, scene) = (Instant::now(), self.app.scene());
+        let (eye, sun) = (scene.camera.eye, scene.light.sun);
+        let renderer = self.screen.renderer();
+        while renderer.land.grow(&renderer.gpu, eye, sun) {
+            if start.elapsed().as_secs_f64() > GROWING {
+                return Ok(());
+            }
+        }
+        let grown = grown.unwrap_or(start);
+        if self.ready == Some((draft, None)) {
+            log::info!("the land has its trees");
+        }
+        self.ready = Some((draft, Some(grown)));
+        if !self.app.calm(grown.elapsed().as_secs_f64()) {
+            return Ok(());
+        }
+        self.ready = None;
+        self.screen.hold(&mut self.app);
+        let renderer = self.screen.renderer();
+        renderer.land.change(&renderer.gpu);
+        renderer.land.season.lamps = RUNWAY_LAMPS;
+        let ground = Terrain::of(&renderer.land).ok_or_else(|| failed("the land has no ground"))?;
+        self.app.land_arrives(Box::new(ground));
+        // Nobody lives on a draft.
+        self.empty = !draft;
+        log::info!("the land has arrived");
         Ok(())
     }
 }

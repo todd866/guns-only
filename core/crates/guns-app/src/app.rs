@@ -143,6 +143,8 @@ pub struct App {
     /// The camera has jumped since the last picture was drawn.
     cut: bool,
     veil: Veil,
+    /// Seconds that the jet has flown on without a pull or a roll.
+    steady: f64,
     seconds: f64,
     seen_at: f64,
 
@@ -258,6 +260,7 @@ impl App {
             chase: Chase::default(),
             cut: true,
             veil: Veil::default(),
+            steady: 0.0,
             seconds: 0.0,
             seen_at: 0.0,
             device: Device::None,
@@ -538,6 +541,8 @@ impl App {
         let input = self.gate.pass(&self.settings.comfort.settle(&raw), step.elapsed);
         let intent = self.obey(&input, &raw, step.elapsed);
         self.offer_easy(&intent, step.elapsed);
+        let jet = &self.now.player;
+        self.steady = if (0.7..1.4).contains(&jet.g) && jet.rates.length() < deg(6.0) { self.steady + step.elapsed } else { 0.0 };
         let at_sea = self.at_sea();
         let helped = self.settings.easy || self.device == Device::Remote;
         let live = self.run.as_ref().is_some_and(|r| r.is_live());
@@ -1073,6 +1078,15 @@ impl App {
     pub fn veil(&mut self) -> bool {
         self.veil.closing = true;
         self.veil.thick >= 1.0
+    }
+
+    /// Whether this is a moment to change the same country for a finer copy of it, or for the first of it: not in the
+    /// middle of a roll or a pull. Somebody who is waiting for it, or not flying, has it at once. Once it has been `waited` for some seconds a
+    /// gentle turn will do.
+    pub fn calm(&self, waited: f64) -> bool {
+        let jet = &self.now.player;
+        let gentle = jet.g < 1.8 && jet.rates.length() < deg(20.0);
+        self.steady > 0.4 || waited > 6.0 && gentle || self.menu.page != Page::Flying || self.helo.is_some() || self.bound.is_some() || self.waiting.is_some() || self.flight.crashed.is_some()
     }
 
     /// The shell could not get the land it was asked for.

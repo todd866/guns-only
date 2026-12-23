@@ -171,7 +171,6 @@ async function bringTheRest(game, module, first, room, map) {
     const f = await load([`draft-${map}`]);
     await settle(true, f[`draft-${map}`], none(), none());
     console.log(`[guns] page: a draft of the land is ready after ${since()}`);
-    await settled();
   };
   const land = async () => {
     const built = [`roads-${map}`, `towns-${map}`].filter(name => FILES[name]);

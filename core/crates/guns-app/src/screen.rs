@@ -9,9 +9,10 @@ use crate::land::Terrain;
 use crate::pace::Pace;
 use crate::timing::Cost;
 use crate::when::weather_over;
+use guns_core::math::smoothstep;
 use guns_core::{DeviceInput, Frame};
 use guns_metalfx::Scaler;
-use guns_render::darkroom::{Copying, Print, kept};
+use guns_render::darkroom::{Copying, Dissolve, Print, kept};
 use guns_render::{CloudField, Darkroom, Gpu, GpuError, OverlayPass, Quality, Renderer, Scene, Seat, wgpu};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,6 +45,9 @@ struct Developing {
 /// Pictures drawn after a jump of the camera before one is worth keeping.
 const SETTLE: u32 = 6;
 
+/// Seconds that one picture takes to give way to another.
+const DISSOLVE: f64 = 0.6;
+
 pub struct Screen {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -51,6 +55,8 @@ pub struct Screen {
     scaler: Scaler,
     overlay: OverlayPass,
     developing: Developing,
+    /// The last picture of what is no longer there, and how much of it has gone: see [`Screen::hold`].
+    held: Option<(Dissolve, f64)>,
     /// A finished picture as a PNG file, for the shell to put somewhere.
     saved: Option<Vec<u8>>,
     last: Option<f64>,
@@ -118,6 +124,7 @@ impl Screen {
             scaler: Scaler::default(),
             overlay,
             developing: Developing::default(),
+            held: None,
             saved: None,
             last: None,
             pace: Pace::default(),
@@ -202,6 +209,18 @@ impl Screen {
         log::info!("rehearsed in {:.0} ms", milliseconds(start));
     }
 
+    /// Keep the picture as it is now, and let whatever comes next show through it little by little. Then change what
+    /// there is to be seen.
+    pub fn hold(&mut self, app: &mut App) {
+        let display = (self.config.width, self.config.height);
+        let format = self.config.view_formats.first().copied().unwrap_or(self.config.format);
+        let held = Dissolve::new(&self.renderer.gpu, format, display);
+        if app.exposing(display).is_none() && self.shown > 0 {
+            guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), held.still());
+            self.held = Some((held, 0.0));
+        }
+    }
+
     /// For a shell that brings the world in piece by piece.
     pub fn renderer(&mut self) -> &mut Renderer {
         &mut self.renderer
@@ -233,9 +252,9 @@ impl Screen {
         self.renderer.land.noise = app.noise();
         self.renderer.trails.show(app.trails());
         self.save_picture(app);
-        let (outcome, wait, draw) = self.draw(app, size);
+        let gap = self.last.map_or(0.0, |last| shown_at - last);
+        let (outcome, wait, draw) = self.draw(app, size, gap);
         if outcome == Outcome::Shown {
-            let gap = self.last.map_or(0.0, |last| shown_at - last);
             app.count(gap, Cost { think, draw, wait });
             if let Some(share) = self.pace.count(gap) {
                 log::info!("to keep up the pace, the scene is now drawn at {:.0}% of its first size", share * 100.0);
@@ -247,7 +266,7 @@ impl Screen {
     }
 
     /// Draw the game as it stands. Returns the milliseconds spent waiting and drawing too.
-    fn draw(&mut self, app: &mut App, size: (u32, u32)) -> (Outcome, f32, f32) {
+    fn draw(&mut self, app: &mut App, size: (u32, u32), gap: f64) -> (Outcome, f32, f32) {
         if self.gone.load(Ordering::Relaxed) {
             return (Outcome::Lost, 0.0, 0.0);
         }
@@ -279,6 +298,12 @@ impl Screen {
                 self.developing.of = None;
                 app.show_life(display, &mut self.renderer);
                 guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), &view);
+                if let Some((held, gone)) = &mut self.held {
+                    held.over(&self.renderer.gpu, &view, 1.0 - smoothstep(*gone, 0.0, 1.0));
+                    // The first pictures of something new may be late, and are not to be jumped over.
+                    *gone += gap.clamp(0.0, 1.0 / 30.0) / DISSOLVE;
+                }
+                self.held.take_if(|(_, gone)| *gone >= 1.0);
             }
         }
         self.overlay.draw(&self.renderer.gpu, &app.overlay(display), display, &view);
@@ -340,13 +365,14 @@ impl Screen {
 
     /// The same picture again, for the moment the app leaves the screen.
     pub fn redraw(&mut self, app: &mut App) {
-        self.draw(app, (self.config.width, self.config.height));
+        self.draw(app, (self.config.width, self.config.height), 0.0);
     }
 
     fn resize(&mut self, size: (u32, u32)) {
         if size != (self.config.width, self.config.height) && size.0 > 0 && size.1 > 0 {
             log::info!("the display is now {} x {}", size.0, size.1);
             (self.config.width, self.config.height) = size;
+            self.held = None;
             self.surface.configure(&self.renderer.gpu.device, &self.config);
             self.renderer.resize(size);
         }

@@ -115,6 +115,20 @@ fn land_that_arrives_lifts_the_jet_clear_of_it() {
     assert!(jet.alive && jet.pos.y > 1_600.0 && jet.agl > 100.0, "{}", jet.pos.y);
 }
 
+/// A finer copy of the land is changed for the old one while the jet flies straight, and never in a roll or a pull.
+#[test]
+fn land_changes_at_a_quiet_moment() {
+    let mut p = Player::new(b"begun yes");
+    p.frames(60, pad());
+    assert!(p.app.calm(0.0));
+    p.frames(20, DeviceInput { left: [1.0, 0.0], ..pad() });
+    assert!(!p.app.calm(60.0), "rolling");
+    p.frames(60, DeviceInput { left: [0.0, -1.0], ..pad() });
+    assert!(!p.app.calm(60.0) && p.app.frame().player.g > 2.0, "pulling");
+    p.press(button::MENU);
+    assert!(p.app.calm(0.0), "in the menu nobody minds");
+}
+
 /// Whoever opened the menu before the land came is still in it afterwards, and the mission waits behind it.
 #[test]
 fn land_that_arrives_leaves_the_menu_open() {
