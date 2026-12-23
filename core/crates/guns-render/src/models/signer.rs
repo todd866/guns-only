@@ -140,11 +140,14 @@ impl Making {
             };
             let end = i == 0 || i == line.len() - 1;
             if i == 0 {
-                (rows.push(ring(0.0)), inner.push(*at + way * 0.01));
+                rows.push(ring(0.0));
+                inner.push(*at + way * 0.01);
             }
-            (rows.push(ring(1.0)), inner.push(if end { *at + way * if i == 0 { 0.004 } else { -0.004 } } else { *at }));
+            rows.push(ring(1.0));
+            inner.push(if end { *at + way * if i == 0 { 0.004 } else { -0.004 } } else { *at });
             if end && i > 0 {
-                (rows.push(ring(0.0)), inner.push(*at - way * 0.01));
+                rows.push(ring(0.0));
+                inner.push(*at - way * 0.01);
             }
         }
         self.sheet(&rows, &inner, look);
@@ -535,7 +538,7 @@ impl Making {
             let rings = [[a[0], 0.001, 0.001, a[1] + off], [a[0], half - 0.01, deep - 0.008, a[1] + off], [a[0] + 0.012, half, deep, a[1] + off], [b[0] - 0.014, half, deep, b[1] + off], [b[0] - 0.003, half - 0.006, deep - 0.006, b[1] + off], [b[0], half - 0.016, deep - 0.014, b[1] + off], [b[0], 0.001, 0.001, b[1] + off]];
             self.block(V3::ZERO, &rings, 7.0, stuff, 0.9);
         }
-        self.boxed(v3(0.0, 0.005, -0.318), [0.150, 0.118, 0.036], Stuff::Mask, 0.95);
+        self.boxed(v3(0.0, 0.005, -0.319), [0.150, 0.118, 0.036], Stuff::Mask, 0.95);
         self.boxed(v3(0.0, 0.010, -0.282), [0.112, 0.085, 0.030], Stuff::Cushion, 0.9);
     }
 }
