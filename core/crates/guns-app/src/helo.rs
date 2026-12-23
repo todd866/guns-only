@@ -273,6 +273,11 @@ impl HeloFlight {
         if self.helo.touched.is_some_and(|t| t.sink > 0.25) {
             self.tell(EventKind::Touchdown);
         }
+        // A mast or a train is as hard for the blades as for the body.
+        let hub = self.helo.place(data::main::HUB);
+        if land.struck(hub - V3::UP * 0.3, data::main::RADIUS) || land.struck(self.helo.place(V3::UP * -1.2), 1.5) {
+            self.helo.broken.get_or_insert(Broken::Rotor);
+        }
         self.watch(land);
         // The right door is open for the winch, and both while it stands somewhere to load.
         let open = [self.helo.standing(), self.helo.standing() || !self.winch.stowed() || self.pickup.is_some_and(|p| p.stage == Stage::Going)];

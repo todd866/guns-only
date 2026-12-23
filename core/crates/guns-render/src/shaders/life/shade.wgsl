@@ -45,7 +45,7 @@ fn unturned(q: vec4f, v: vec3f) -> vec3f { return v - 2.0 * cross(q.xyz, q.w * v
   return V(clip, local, sun, one, one_more, two, two_more, left);
 }
 
-// How much of the sun a box hides from g. `more`: how far forward its middle is, and how solid it is.
+// How much of the sun a box hides from g. `more`: how far forward its middle is, how solid it is, and whether it is a pole.
 fn hidden(g: vec3f, sun: vec3f, box: vec4f, more: vec4f) -> f32 {
   let to = vec3f(0.0, box.w, more.x) - g;
   let s = select(sun, vec3f(1e-4), abs(sun) < vec3f(1e-4));
@@ -53,7 +53,8 @@ fn hidden(g: vec3f, sun: vec3f, box: vec4f, more: vec4f) -> f32 {
   let b = (to + box.xyz) / s;
   let enter = max(max(min(a.x, b.x), min(a.y, b.y)), min(a.z, b.z));
   let leave = min(min(max(a.x, b.x), max(a.y, b.y)), max(a.z, b.z));
-  let soft = 0.10 + 0.05 * max(leave, 0.0);
+  // A pole would be lost in an edge as soft as a car's, so its own is about what the sun makes it.
+  let soft = 0.10 + select(0.05, 0.010, more.z > 0.0) * max(leave, 0.0);
   return smoothstep(-0.3 * soft, soft, leave - max(enter, 0.0)) * more.y;
 }
 

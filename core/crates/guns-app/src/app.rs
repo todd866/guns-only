@@ -855,6 +855,7 @@ impl App {
     /// Put out what stands about today, if the day or what has been done in it is another than it was.
     fn lay_out(&mut self) {
         if *self.land.map() == maps::ALASKA && self.props.lay_out(&self.inbox, self.land.as_ref()) {
+            self.land.stand(self.props.tall());
             self.stand_among();
         }
     }

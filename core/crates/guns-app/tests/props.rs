@@ -124,3 +124,44 @@ fn two_hundred_cost_little() {
     println!("200 props: {bodies} bodies, {} solids, {:.1} ms to put out, {:.0} us a picture", props.solids().len(), laid.as_secs_f64() * 1e3, each * 1e6);
     assert!(each < 200e-6);
 }
+
+/// Straight at the tallest mast, with nobody pulling up, and past it on the day before it is so tall.
+#[test]
+fn whatever_flies_crashes_into_a_mast() {
+    use guns_app::bush::Bush;
+    use guns_app::helo::{HeloFlight, Sortie};
+    use guns_flight::helo::Broken;
+    let with = |day: u32| { let mut land = LAND.clone(); land.stand(on_day(day).0.tall()); land };
+    let [short, tall] = [1, 3].map(with);
+    let foot = v3(-36_876.0, LAND.height(-36_876.0, -7_327.0), -7_327.0);
+    let at = foot + V3::UP * 40.0;
+    // The first is twelve metres high, and the last fifty-four.
+    assert!(tall.roof(at.x + 2.0, at.z, 3.0) > foot.y + 53.0 && short.roof(at.x, at.z, 3.0) < foot.y + 13.0 && tall.roof(at.x + 6.0, at.z, 3.0) < foot.y + 20.0);
+    assert!(tall.ceiling(at.x + 300.0, at.z, 400.0) >= foot.y + 54.0);
+    assert!(tall.struck(at + V3::RIGHT * 3.0, 4.0) && !tall.struck(at + V3::RIGHT * 6.0, 4.0) && !short.struck(at, 4.0) && !tall.struck(at + V3::UP * 20.0, 4.0));
+
+    for (land, hits) in [(&tall, true), (&short, false)] {
+        let begins = Sortie { from: (at.x - 40.0, at.z), height: 40.0, heading: std::f64::consts::FRAC_PI_2, speed: 20.0, ..Sortie::home() };
+        let mut helo = HeloFlight::new(begins, land);
+        let mut bush = Bush::new(0, true, land);
+        let mut first = None;
+        for i in 0..360 {
+            // Carried along the line, because this is about what they meet and not about who flies.
+            if helo.helo.broken.is_none() {
+                helo.helo.pos = at + V3::RIGHT * (f64::from(i) * 20.0 / 120.0 - 40.0);
+                helo.helo.vel = V3::RIGHT * 20.0;
+            }
+            helo.step(&Default::default(), land);
+            if first.is_none() && helo.helo.broken.is_some() {
+                first = helo.helo.broken.map(|b| (b, (helo.helo.pos - at).x));
+            }
+            if bush.cub.broken.is_none() {
+                bush.cub.pos = at + V3::RIGHT * (f64::from(i) * 20.0 / 120.0 - 40.0);
+                bush.cub.vel = V3::RIGHT * 20.0;
+            }
+            bush.step(land);
+        }
+        assert!(first.is_some() == hits && first.is_none_or(|(how, off)| how == Broken::Rotor && (-10.0..-5.0).contains(&off)), "{first:?}");
+        assert_eq!(bush.cub.broken.is_some(), hits, "{:?}", bush.cub.broken);
+    }
+}
