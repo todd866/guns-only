@@ -506,6 +506,8 @@ impl Player {
         let pitch = if g > 1.0 { (g - 1.0) / 7.0 } else { (g - 1.0) / 2.0 } + self.trim[1] - 0.6 * jet.rates.y;
         // Near the runway a key moves the stick less, so it is held for longer.
         let longer = if self.device == Device::Keyboard && a.active { 2.5 } else { 1.0 };
+        // However tight, he feels the wing letting go and eases off.
+        let pitch = if c.leg == Leg::Break { pitch.min(0.10 * (13.0 - to_deg(jet.alpha))) } else { pitch };
         self.hold(&mut out, roll.clamp(-0.6, 0.6), longer * pitch);
         out
     }

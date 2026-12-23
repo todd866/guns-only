@@ -1476,7 +1476,7 @@ impl App {
             self.conditions = mission.conditions();
             let pair = Pair::new(self.land.as_ref(), self.conditions.light(), &mut self.career, self.settings.easy, self.settings.view);
             self.now = pair.first().frame().clone();
-            (self.pair, self.helo, self.back, self.craft) = (Some(pair), None, None, craft);
+            (self.pair, self.helo, self.back, self.bush, self.craft) = (Some(pair), None, None, None, craft);
             self.first_moment();
             return true;
         }
