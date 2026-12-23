@@ -90,7 +90,9 @@ impl Hand {
 }
 fn along_speed(f: &Flight) -> f64 {
     let him = f.wing.friend(LEAD).unwrap().spot();
-    (f.jet.vel - him.vel).dot(him.vel.unit())
+    // Against his place, which in a turn goes slower than the leader on the inside, and faster outside.
+    let place = f.wing.with.map_or(him.vel, |(_, p)| p.moving(&him).1);
+    (f.jet.vel - place).dot(him.vel.unit())
 }
 
 fn behind(from: V3, order: Order, place: Place, help: Help) -> Flight {
@@ -159,6 +161,8 @@ fn join(f: &mut Flight, hand: &mut Hand, trace: &mut Trace, tick: &mut u32, most
 
 #[test]
 fn he_joins_from_a_mile_and_stays_through_two_minutes_of_turns() {
+    // How often he comes at the leader so that the leader breaks away from him.
+    let mut frightened = 0;
     for (help, name) in helps() {
         for seed in 0..3 {
             let mut f = behind(v3(150.0, -40.0, -1_500.0), STRAIGHT, ROUTE, help);
@@ -167,6 +171,7 @@ fn he_joins_from_a_mile_and_stays_through_two_minutes_of_turns() {
             f.wing.close_up(true);
             let close = join(&mut f, &mut hand, &mut trace, &mut tick, 90.0);
             trace.keep();
+            let mut flown = 120 * TICKS;
             // Thirty degrees toward him, thirty away, and forty-five each way, with a straight piece before each.
             let mut trace = Trace::new(&format!("fingertip-{name}-{seed}"));
             let (mut worst, mut sum, mut nearest, mut inside, mut hardest) = (0.0f64, 0.0, f64::MAX, 0, 0.0f64);
@@ -181,6 +186,12 @@ fn he_joins_from_a_mile_and_stays_through_two_minutes_of_turns() {
                 tick += 1;
                 let (w, him) = (f.wing.facts(), f.wing.friends[0].spot());
                 assert!(f.crashed.is_none(), "{name} {seed}: touched at {} s", t / TICKS);
+                if w.broke.is_some() {
+                    assert!(help == Help::None, "{name} {seed}: with help on nobody comes at him like that");
+                    frightened += 1;
+                    flown = t;
+                    break;
+                }
                 worst = worst.max(w.off.length());
                 sum += w.off.length();
                 inside += u32::from(w.off.length() < 5.0);
@@ -188,10 +199,10 @@ fn he_joins_from_a_mile_and_stays_through_two_minutes_of_turns() {
                 hardest = hardest.max(f.jet.g);
             }
             trace.keep();
-            let share = f64::from(inside) / f64::from(120 * TICKS);
+            let share = f64::from(inside) / f64::from(flown);
             println!(
                 "{name} {seed}: in route after {route:.0} s, close after {close:.0} more; then {:.1} m off on average, {worst:.1} at most, {:.0}% within 5 m, never less than {nearest:.1} m between them, {hardest:.1} G",
-                sum / f64::from(120 * TICKS),
+                sum / f64::from(flown),
                 100.0 * share
             );
             // Help makes a steady hand of him. Without it he wanders, and nobody puts him back but himself.
@@ -199,6 +210,7 @@ fn he_joins_from_a_mile_and_stays_through_two_minutes_of_turns() {
             assert!(share > least && worst < most, "{name} {seed} {share} {worst}");
         }
     }
+    assert!(frightened <= 1, "{frightened}");
 }
 
 /// The leader goes round and he cuts the corner, inside the turn and up the line at 45 degrees.

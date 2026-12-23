@@ -31,6 +31,9 @@
 #   loop
 #   slow, leaning, stopped, low
 #   top, floor
+# About coming up beside a leader who turns, left or right:
+#   joined, past             well done; too fast, and went past him and came back, which is well done too
+#   saved, under             too fast and came in all the same; went under the leader, or in front of him
 # About a flypast: over what, and when. And in chapter 3 whether he read what he put his name to:
 #   right-tent, wrong-tent, missed
 #   early, on-time, late
@@ -324,3 +327,23 @@ low | We were getting low.
 [ride.fix] INSTRUCTOR
 top | Slow going up. Get the G on sooner.
 floor | That went under five thousand feet. Start higher.
+
+# ---- Coming up beside a leader who is turning ----
+[rejoin.call] HALO
+left | Two, rejoin left.
+right | Two, rejoin right.
+[rejoin.two] YOU
+ | Two.
+[rejoin.hot] HALO
+ | You're too fast, Two. Go past me.
+[rejoin.past] YOU
+ | Two's overshooting.
+[rejoin.back] HALO
+ | Okay, come back in when you're ready.
+[rejoin.close] HALO
+ | Good. Slide in.
+[rejoin.end] HALO
+joined | That's fine. Stay there.
+past | That's the way to do it. Stay there.
+saved | You were too fast for that. Next time go past me and come back.
+under | Don't go where I can't see you, Two.

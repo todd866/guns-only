@@ -199,6 +199,8 @@ pub enum Task {
     Trail(Trail),
     /// Something flown for an instructor, who marks it.
     Ride(Figure),
+    /// Up beside a leader who is going round.
+    Rejoin,
 }
 
 impl Task {
@@ -580,7 +582,7 @@ const TRAIL: Trail = Trail {
 };
 
 /// In the order they are offered.
-pub static MISSIONS: [Mission; 10] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
+pub static MISSIONS: [Mission; 12] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     id: "push",
     title: "THE PUSH",
     craft: Craft::Raptor,
@@ -748,6 +750,40 @@ pub static MISSIONS: [Mission; 10] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     start: Start { at: [-37_000.0, -6_600.0], height: 400.0, heading: 80.6, knots: 300.0, damp: 0.6 },
     task: Task::Trail(TRAIL),
     medals: [[f64::MAX; 4]; 2],
+    company: &[],
+    after: &[],
+    life: nobody,
+}, Mission {
+    id: "rejoin",
+    title: "REJOIN",
+    craft: Craft::Raptor,
+    map: &maps::CANYON,
+    when: None,
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
+    // The leader begins here, in the sun over the clouds, with room for his circle whichever way he turns.
+    start: Start { at: [14_000.0, 38_000.0], height: 3_300.0, heading: 225.0, knots: 330.0, damp: 0.35 },
+    task: Task::Rejoin,
+    // Nobody gives a medal for coming home.
+    medals: [[1_000.0; 4]; 2],
+    company: &[],
+    after: &[],
+    life: nobody,
+}, Mission {
+    id: "rejoin-school",
+    title: "REJOIN",
+    craft: Craft::Swift,
+    map: &maps::CANYON,
+    when: None,
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
+    // The leader begins here, in the sun over the clouds, with room for his circle whichever way he turns.
+    start: Start { at: [14_000.0, 38_000.0], height: 3_300.0, heading: 225.0, knots: 330.0, damp: 0.35 },
+    task: Task::Rejoin,
+    // Nobody gives a medal for coming home.
+    medals: [[1_000.0; 4]; 2],
     company: &[],
     after: &[],
     life: nobody,

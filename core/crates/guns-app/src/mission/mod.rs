@@ -14,6 +14,8 @@ mod held;
 mod lead;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod lead_page;
+pub mod rejoin;
+mod rejoin_page;
 mod low;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod low_page;

@@ -113,6 +113,7 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
     if s.settings.help
         && w.phase != WingPhase::Settled
         && w.distance < 1_500.0
+        && !w.detour
         && let Some(at) = shows_at(s, wide, w.place).filter(|p| p[0] > 0.0 && p[0] < wide && p[1] > 0.0 && p[1] < HEIGHT)
     {
         // The place itself, growing as you come to it.

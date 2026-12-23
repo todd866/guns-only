@@ -87,8 +87,12 @@ pub struct Game {
     /// Tenths of a second flown unseen before each picture, and how far that has brought it.
     hurry: u32,
     ahead: f64,
+    /// When the last picture was seen, seconds.
+    shown_at: f64,
     /// Who shows the page's test how a mission is flown.
     player: Player,
+    /// And who flies the middle of one, that the test has no time to watch.
+    pilot: Player,
 }
 
 /// Bits in what [`Game::frame`] returns.
@@ -140,7 +144,7 @@ impl Game {
         // Its shaders are made now, behind the title, and not when the land comes.
         let renderer = screen.renderer();
         renderer.land.expect(&renderer.gpu, map);
-        Ok(Game { map, app, screen, coming: None, hurry: 0, ahead: 0.0, player: Player::new(Device::Touch, Skill::Expert) })
+        Ok(Game { map, app, screen, coming: None, hurry: 0, ahead: 0.0, shown_at: 0.0, player: Player::new(Device::Touch, Skill::Expert), pilot: Player::new(Device::Keyboard, Skill::Expert) })
     }
 
     /// Clouds from `prepare_clouds`, grown for the same size of machine.
@@ -241,6 +245,7 @@ impl Game {
             self.ahead += 0.1;
             self.app.advance(now + self.ahead, &DeviceInput { pressed: 0, keys_pressed: 0, ..input });
         }
+        self.shown_at = now;
         let (outcome, feedback) = self.screen.show(&mut self.app, now + self.ahead, (width, height), &input);
         let wanted = self.app.wants();
         let said = [
@@ -259,6 +264,21 @@ impl Game {
     /// For the page's test, where a picture can take seconds: fly on this many tenths of a second between them.
     pub fn hurry(&mut self, tenths: u32) {
         self.hurry = tenths;
+    }
+
+    /// For the page's test: so many seconds flown unseen by somebody with keys who does as he is told, or as many as it
+    /// takes to the results.
+    pub fn fly_on(&mut self, seconds: f64) {
+        const STEP: f64 = 1.0 / 60.0;
+        let clock = self.shown_at;
+        for _ in 0..(seconds / STEP) as u32 {
+            if self.app.run().is_none_or(|r| r.stage != guns_app::mission::Stage::Fly) {
+                break;
+            }
+            let input = self.pilot.input(&self.app, STEP);
+            self.ahead += STEP;
+            self.app.advance(clock + self.ahead, &input);
+        }
     }
 
     /// How it is flying, for the page's test: heading, bank and climb in degrees, knots; 1 in the air, 2 in the menu,
@@ -309,11 +329,14 @@ impl Game {
         self.app.caption().line.map(|l| l.text).unwrap_or_default()
     }
 
-    /// Where a low route goes next, what a flypast has gone over, who has the aircraft in a lesson, or what there is to say
+    /// Where a low route goes next, what a flypast has gone over, who has the aircraft in a lesson, how far a rejoin has got, or what there is to say
     /// in a departure, for the page's test.
     pub fn goal(&self) -> String {
         if let Some(t) = self.app.run().and_then(|r| r.trail()) {
             return t.due().map_or("", |call| call.name()).into();
+        }
+        if let Some(r) = self.app.run().and_then(|r| r.rejoin()) {
+            return format!("{:?}", r.part);
         }
         if let Some(r) = self.app.run().and_then(|r| r.ride()) {
             return format!("{:?} {}", r.part, r.marks.len());

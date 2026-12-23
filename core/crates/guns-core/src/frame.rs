@@ -487,6 +487,8 @@ pub struct WingFrame {
     pub since: Option<f64>,
     /// Where to point the flight path to get there and stay there.
     pub cue: V3,
+    /// The cue leads round by another way, and not to the place yet.
+    pub detour: bool,
     /// How fast to be closing from here, m/s, and how much more lever that needs than there is now, 0..1 of it.
     pub overtake: f64,
     pub power: f64,

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { GO, GO_ALASKA, IPHONE, SCHOOL, touching, lines, steering } from "./test-phone.mjs";
 
 const AIR = 1, MENU = 2, PICTURE = 3;
-const FLYING = 0, PRINT = 2;
+const FLYING = 0, PRINT = 2, RESULTS = 3;
 const INITIAL = 6, LINE_UP = 1;
 // The menu, and the page of everything there is to fly.
 // A phone has one more, for steering by tilt.
@@ -269,49 +269,40 @@ export async function flyTheLowRoute(browser, address, out, watch) {
 
 /** The flypast, chosen from the same menu, flown over the right tent with keys, and seen from the crowd. */
 export async function flyTheFlypast(browser, address, out, watch) {
-  const { context, page, well, hands, picture, nextPicture, look } = await overAlaska(browser, address, out, watch, "flypast");
+  const visit = await overAlaska(browser, address, out, watch, "flypast");
+  const { context, page, well, hands, picture, nextPicture } = visit;
   await hands.choose(GO_ALASKA.indexOf("flypast"), GO_ALASKA.length);
   await nextPicture();
   const over = () => page.evaluate(() => window.game.goal());
   assert.equal(await over(), "the fair");
   await picture("1-river");
-  await page.evaluate(() => window.game.hurry(1));
-  const began = Date.now();
-  let s, last = "";
-  for (; await over() === "the fair"; await nextPicture()) {
-    s = await look();
-    well();
-    assert(s.part === 2 && s.stage === FLYING && Date.now() < began + 2_400_000, `it does not end: ${JSON.stringify(s)}`);
-    await hands.does(s);
-    const said = await page.evaluate(() => window.game.said());
-    if (said && said !== last) console.log(`flypast: "${last = said}"`);
-  }
-  await hands.rest();
+  await flyUntil(visit, "flypast", 1, pictures(12));
+  // The last note comes about two minutes after the first.
+  await flyUnseen(visit, 98);
+  assert.equal(await over(), "the fair", "it is not over it yet");
+  await picture("2-near");
+  await flyUntil(visit, "flypast", 1, async () => await over() !== "the fair");
   assert.equal(await over(), "right-tent");
-  await page.evaluate(() => window.game.hurry(0));
-  await picture("2-crowd");
+  await picture("3-crowd");
   await page.waitForTimeout(3000);
-  await picture("3-flag");
-  await page.evaluate(() => window.game.hurry(3));
-  while ((s = await look()).stage === FLYING) {
-    well();
-    assert(Date.now() < began + 2_700_000, `no results: ${JSON.stringify(s)}`);
-    await nextPicture();
-  }
-  await page.evaluate(() => window.game.hurry(0));
-  await picture("4-results");
+  await picture("4-flag");
+  await flyUntil(visit, "flypast", 3, never);
+  await picture("5-results");
   well();
   await context.close();
 }
 
-/** Fly a mission as the game says, `hurried` tenths of a second at a time, until its results. `each` is given every look. */
-async function toTheResults({ page, well, hands, nextPicture, look }, name, hurried, minutes, each = async () => {}) {
+// A machine without a graphics card draws a picture every second or two. So the beginning and the end of each mission are
+// flown and watched here, with real keys, and the middle is flown unseen by the game's own scripted pilot.
+
+/** Fly with keys as the game says, `hurried` tenths of a second at a time, until `done` or the results. */
+async function flyUntil({ page, well, hands, nextPicture, look }, name, hurried, done, each = async () => {}) {
   await page.evaluate(n => window.game.hurry(n), hurried);
-  let last = "", pictures = 0;
+  let last = "", pictures = 0, s;
   const began = Date.now();
-  for (let s = await look(); s.stage === FLYING; s = await look()) {
+  for (s = await look(); s.stage === FLYING && !await done(s, pictures); s = await look()) {
     well();
-    assert(Date.now() < began + minutes * 60_000, `${name} does not end: ${JSON.stringify(s)}`);
+    assert(Date.now() < began + 15 * 60_000, `${name} does not end: ${JSON.stringify(s)}`);
     await each(s);
     await hands.does(s);
     const said = await page.evaluate(() => window.game.said());
@@ -322,6 +313,18 @@ async function toTheResults({ page, well, hands, nextPicture, look }, name, hurr
   await hands.rest();
   await page.evaluate(() => window.game.hurry(0));
   console.log(`${name}: ${pictures} pictures in ${((Date.now() - began) / 1000).toFixed(0)} s`);
+  return s;
+}
+const never = async () => false;
+const pictures = many => async (_, n) => n >= many;
+
+/** And let the scripted pilot fly, `seconds` at most, until `done`. */
+async function flyUnseen({ page, well, nextPicture }, seconds, done = never) {
+  for (let t = 0; t < seconds && !await done(); t += 5) {
+    await page.evaluate(n => window.game.fly_on(n), Math.min(5, seconds - t));
+    well();
+  }
+  await nextPicture();
 }
 
 /** Flight school: the trainer is fetched when something of its own is chosen, and a loop is flown in it for an instructor. */
@@ -339,15 +342,43 @@ export async function flyTheLoop(browser, address, out, watch) {
   assert(fetched > 0, "the trainer came from somewhere");
   await nextPicture();
   await picture("2-trainer");
-  let over = false;
-  await toTheResults(visit, "loop", 1, 40, async () => {
-    if (over || await page.evaluate(() => window.game.state()[2]) > -30) return;
-    over = true;
-    await picture("3-going-down");
-  });
+  await flyUntil(visit, "loop", 1, pictures(12));
+  const climb = () => page.evaluate(() => window.game.state()[2]);
+  await flyUnseen(visit, 60, async () => await climb() > 40);
+  assert(await climb() > 20, "it is on the way up");
+  await picture("3-going-up");
+  await flyUnseen(visit, 40, async () => await climb() < -40);
+  await picture("4-going-down");
+  await flyUntil(visit, "loop", 1, never);
   assert.match(await page.evaluate(() => window.game.goal()), /^After 9$/, "every line of the sheet has something on it");
   await page.waitForTimeout(1500);
-  await picture("4-sheet");
+  await picture("5-sheet");
+  well();
+  await context.close();
+}
+
+/** Up beside a leader who is turning, in the trainer. */
+export async function flyTheRejoin(browser, address, out, watch) {
+  const visit = await overMap("canyon", browser, address, out, watch, "rejoin");
+  const { context, page, well, heard, hands, picture, nextPicture } = visit;
+  await hands.choose(GO.indexOf("school"), GO.length);
+  await nextPicture();
+  await hands.choose(SCHOOL.indexOf("follow"), SCHOOL.length);
+  await heard("the trainer is here", 600);
+  await nextPicture();
+  await picture("1-behind");
+  const part = () => page.evaluate(() => window.game.goal());
+  await flyUntil(visit, "rejoin", 1, pictures(30));
+  assert.equal(await part(), "Coming");
+  await picture("2-coming");
+  await flyUnseen(visit, 200, async () => await part() === "Beside");
+  assert.equal(await part(), "Beside");
+  await picture("3-beside");
+  await flyUntil(visit, "rejoin", 1, pictures(12));
+  await flyUnseen(visit, 90);
+  assert.equal((await visit.look()).stage, RESULTS);
+  await page.waitForTimeout(1500);
+  await picture("4-end");
   well();
   await context.close();
 }
@@ -360,13 +391,18 @@ export async function flyTheTrail(browser, address, out, watch) {
   await nextPicture();
   await picture("1-runway");
   const spoken = [];
-  await toTheResults(visit, "trail", 2, 40, async () => {
+  const talk = async () => {
     const say = await page.evaluate(() => window.game.goal());
     if (!say) return;
     spoken.push(say);
     await page.keyboard.press("Space");
     if (["TURNING", "VISUAL"].includes(say)) await picture(`2-${say.toLowerCase()}`);
-  });
+  };
+  // Down the runway and off it; then with keys into the cloud, until he has turned after his leader; and then out on top.
+  await flyUnseen(visit, 30);
+  await flyUntil(visit, "trail", 2, async () => spoken.includes("TURNING"), talk);
+  await flyUnseen(visit, 90, async () => await page.evaluate(() => window.game.goal()) === "VISUAL");
+  await flyUntil(visit, "trail", 2, never, talk);
   console.log(`trail: ${spoken.join(", ")}`);
   assert(["NEGATIVE CONTACT", "TURNING", "VISUAL"].every(what => spoken.includes(what)), spoken.join());
   await page.waitForTimeout(1500);

@@ -115,7 +115,7 @@ pub enum Go {
     /// Into cloud behind somebody, by the rules for it.
     Trail,
     About,
-    /// Behind somebody who flies to be caught.
+    /// Up beside somebody who is going round.
     Follow,
     /// From cold on the ramp: start, taxi out behind a leader, and follow him up.
     Ramp,
@@ -283,6 +283,8 @@ impl Go {
             Go::Lead => Some("hold"),
             Go::Trail => Some("trail"),
             Go::Loop => Some("loop"),
+            Go::Follow => Some("rejoin"),
+            Go::SchoolFollow => Some("rejoin-school"),
             _ => None,
         }
     }
@@ -321,7 +323,7 @@ impl Go {
             Go::Lead => "LEAD SOMEBODY",
             Go::Trail => "TRAIL DEPARTURE",
             Go::About | Go::SchoolAbout => "FLY ABOUT",
-            Go::Follow | Go::SchoolFollow => "FOLLOW A FRIEND",
+            Go::Follow | Go::SchoolFollow => "JOIN A FRIEND IN A TURN",
             Go::Ramp => "FROM THE RAMP",
             Go::TakeOff | Go::SchoolOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",

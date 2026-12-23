@@ -6,9 +6,10 @@ use crate::menu::Page;
 use crate::mission::ride::{Part, Ride};
 use crate::mission::{Flypast, Lead, Low, Push, Stage, Trail, figure};
 use crate::teach::by_hand;
-use guns_core::math::wrap_pi;
+use crate::mission::rejoin;
+use guns_core::math::{G0, atan2, cos, wrap_pi};
 use guns_core::units::{KT, deg, to_deg};
-use guns_core::{Device, DeviceInput, JetFrame, V3, button, key, v3};
+use guns_core::{Device, DeviceInput, JetFrame, JetKind, V3, button, key, v3};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Skill {
@@ -87,6 +88,10 @@ pub struct Player {
     pub easy: bool,
     /// Speed he likes, m/s: what he had when he began.
     likes: Option<f64>,
+    /// Metres left to his place beside a leader at the last look, and where that was.
+    left_was: (f64, V3),
+    /// Stick he has learnt to hold beside somebody: across, and back.
+    trim: [f64; 2],
     /// Speed at his last look at it, and when; and what he is doing about it.
     looked: (f64, f64),
     power: f64,
@@ -96,7 +101,7 @@ pub struct Player {
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", easy: false, likes: None, looked: (0.0, 0.0), power: 0.0, began: None }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", easy: false, likes: None, left_was: (0.0, V3::ZERO), trim: [0.0; 2], looked: (0.0, 0.0), power: 0.0, began: None }
     }
 
     /// What this player's hands do for the next picture.
@@ -131,6 +136,9 @@ impl Player {
         }
         if let Some(low) = run.low() {
             return self.follow_down(low, jet, app.ring(), out, dt);
+        }
+        if run.rejoin().is_some() {
+            return self.come_up_beside(app, out, dt);
         }
         let Some(photographs) = run.photographs() else { return out };
         let (soon, _) = photographs.meeting(jet);
@@ -373,6 +381,63 @@ impl Player {
         }
         let power = if jet.throttle < 0.98 { 1.0 } else { 0.0 };
         self.throttle(&mut out, power);
+        out
+    }
+
+    /// To the circle, and slower or faster as the display says. A beginner is late with the power, and somebody who will
+    /// not be told never goes past.
+    fn come_up_beside(&mut self, app: &App, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let f = app.frame();
+        let (jet, w) = (&f.player, &f.wing);
+        let Some(lead) = w.lead.and_then(|id| f.jet(id)) else { return out };
+        let far = w.distance;
+        let aside = to_deg(wrap_pi(w.cue.heading() - jet.vel.heading()));
+        let climb = to_deg(w.cue.elevation() - jet.vel.elevation());
+        // Knots on the dial against his, as anybody would.
+        let faster = jet.cas - lead.cas;
+        let past = app.run().and_then(|r| r.rejoin()).is_some_and(|r| r.part == rejoin::Part::Past);
+        // Metres a second he would like to be faster than the leader.
+        let left = -w.off.z;
+        // Somebody new comes in at whatever speed he has until he is told.
+        let eager = self.skill == Skill::First && far > 300.0 && left > 0.0 && faster > 0.0;
+        let want = if past { -9.0 } else if eager { faster } else if far > 300.0 && left > 0.0 { 15.0 } else if left > 0.0 { w.overtake } else { (0.06 * left).max(-6.0) };
+        // Near him it is the place that counts, which goes slower than he does on the inside of his turn.
+        let shrinks = if self.left_was.1 == w.place { 0.0 } else { (self.left_was.0 - left) / dt.max(1e-3) };
+        self.left_was = (left, w.place);
+        let going = if far > 300.0 || past { faster } else { shrinks.clamp(-60.0, 60.0) };
+        let short = want - going;
+        if self.stick() {
+            let close = far < 160.0;
+            let his = if far < 700.0 { to_deg(lead.att.heading_pitch_bank().2) } else { 0.0 };
+            let lean = to_deg(atan2(jet.tas * if close { 0.65 } else { 0.5 } * deg(aside), G0));
+            let bank = if close { his + lean.clamp(-12.0, 12.0) } else { (his + lean).clamp(-62.0, 62.0) };
+            let (_, _, now) = jet.att.heading_pitch_bank();
+            let roll = 0.55 * wrap_pi(deg(bank) - now) - 0.1 * jet.rates.x;
+            let g = (1.0 + jet.tas / G0 * 0.5 * deg(climb)) / cos(now).max(0.4);
+            // What a turn needs and the leader's air takes, learnt after a while.
+            let rates = [if close { 0.12 * wrap_pi(deg(bank) - now) } else { -0.5 * self.trim[0] }, 0.9 * deg(climb)];
+            // Without a computer to help, a hand has to find more of it.
+            let most = if jet.kind == JetKind::Swift { [0.10, 0.45] } else { [0.10; 2] };
+            self.trim = [0, 1].map(|i| (self.trim[i] + rates[i] * dt).clamp(-most[i], most[i]));
+            let pitch = if g > 1.0 { (g - 1.0) / 7.0 } else { (g - 1.0) / 2.0 };
+            self.hold(&mut out, roll + self.trim[0], pitch + self.trim[1]);
+            if self.power == 0.0 {
+                // The lever as he found it.
+                self.power = jet.throttle;
+            }
+            self.power = (self.power + 0.02 * short * dt).clamp(0.05, 0.9);
+            let lever = (self.power + 0.055 * short).clamp(0.0, 1.0);
+            let push = (lever - jet.throttle) * 8.0;
+            let push = if self.device == Device::Keyboard { if push.abs() < 0.2 { 0.0 } else { push.signum() } } else { push.clamp(-1.0, 1.0) };
+            self.throttle(&mut out, push);
+            return out;
+        }
+        // A circle to point, or a lean: and slower and faster for as long as it is held.
+        let push = if short.abs() < 1.2 || w.distance < 170.0 && short.abs() < 5.0 { 0.0 } else { short.signum() };
+        self.work(&mut out, jet, [(aside / 12.0).clamp(-1.0, 1.0), (climb / 6.0).clamp(-1.0, 1.0)], [aside, climb], false, app.ring(), dt);
+        // On the remote faster is a click at a time, and slower is held.
+        let rests = self.device == Device::Remote && push > 0.0 && self.time % 0.5 < 0.25;
+        self.throttle(&mut out, if rests { 0.0 } else { push });
         out
     }
 

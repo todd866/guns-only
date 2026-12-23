@@ -145,7 +145,7 @@ fn a_flight_of_three_goes_out_and_comes_home_with_proper_spacing() {
     me.wing.join(LEAD, ROUTE);
     let (mut rolled, mut took) = (None, None);
     let mut others_off = [None; 2];
-    for tick in 0..240 * 120 {
+    for tick in 0..270 * 120 {
         let now = tick as f64 / 120.0;
         let w = me.frame(&land).wing;
         let leg = me.leg();
@@ -179,7 +179,7 @@ fn a_flight_of_three_goes_out_and_comes_home_with_proper_spacing() {
     }
     println!("rolled at {rolled:?}, others off at {others_off:?}, in place at {took:?}; {:?}", facts_on(&me, &land));
     assert!(rolled.unwrap() - 1.0 >= 14.9 && others_off[1].unwrap() - others_off[0].unwrap() >= 15.0);
-    assert!(took.expect("joined") < 230.0);
+    assert!(took.expect("joined") < 260.0);
 
     // Home together, all on the side away from the turn. He breaks, the player five seconds after him, and
     // the third five seconds after that.

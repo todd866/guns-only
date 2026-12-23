@@ -1,6 +1,6 @@
 // Opens the built page in a real browser and watches it fly.
 //
-//   node test.mjs SITE OUT_FOLDER [demo|phone|tilt|pilot|travel|low|flypast|loop|trail|desk|upright|lying] [MAP...]
+//   node test.mjs SITE OUT_FOLDER [demo|phone|tilt|pilot|travel|low|flypast|loop|trail|rejoin|desk|upright|lying] [MAP...]
 //
 // SITE is what build.sh made, and each MAP a name from main.js, for the demo; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
 // real graphics card. Sound is measured and never played.
@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
-import { flyTheFlypast, flyTheLoop, flyTheLowRoute, flyTheTrail, goToAlaska, visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
+import { flyTheFlypast, flyTheLoop, flyTheLowRoute, flyTheRejoin, flyTheTrail, goToAlaska, visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
 import { flyByTilting } from "./test-tilt.mjs";
 import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
@@ -108,6 +108,7 @@ try {
   if (wanted("low")) await flyTheLowRoute(browser, address, out, watch);
   if (wanted("flypast")) await flyTheFlypast(browser, address, out, watch);
   if (wanted("loop")) await flyTheLoop(browser, address, out, watch);
+  if (wanted("rejoin")) await flyTheRejoin(browser, address, out, watch);
   if (wanted("trail")) await flyTheTrail(browser, address, out, watch);
   if (wanted("demo")) for (const map of maps) await flyTheDemo(map);
 } finally {

@@ -102,7 +102,7 @@ pub struct Eased {
 }
 
 /// How long one click on the top of the remote's ring lights the burners.
-const LIT: f64 = 3.0;
+pub const LIT: f64 = 3.0;
 
 /// Who has the power while landing. Off the approach and off the ground it is always the player.
 #[derive(Clone, Copy, Debug, Default)]

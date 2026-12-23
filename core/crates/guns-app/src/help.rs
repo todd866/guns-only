@@ -77,10 +77,13 @@ impl Helper {
     }
 
     /// Turn and climb toward the ring, hard when it is far and gently when it is near.
-    pub fn follow(&mut self, ring: &Ring, jet: &Jet) -> Stick {
+    ///
+    /// `turning` is how fast somebody he flies beside is going round, radians a second: to stay with him the jet goes
+    /// round as well, or it would trail behind the ring for as long as he turns.
+    pub fn follow(&mut self, ring: &Ring, jet: &Jet, turning: f64) -> Stick {
         let aside = wrap_pi(ring.heading - jet.vel.heading());
         // Slowly enough into the last few degrees to arrive with the wings level.
-        let turn = 1.1 * aside;
+        let turn = 1.1 * aside + turning;
         let bank = atan2(jet.tas() * turn * cos(ring.climb), G0).clamp(-deg(HARD), deg(HARD));
         self.climb = ring.climb.clamp(-deg(STEEPEST), deg(STEEPEST));
         Stick { g: Some(holding(jet, self.climb).min(MOST)), roll: roll_to(jet, bank), power: power(ring.power, ring.speed), ..Default::default() }

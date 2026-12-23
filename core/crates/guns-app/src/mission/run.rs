@@ -12,6 +12,7 @@ use crate::mission::photographs::Photographs;
 use crate::mission::push::Push;
 use crate::mission::ride::Ride;
 use crate::mission::trail::Trail;
+use crate::mission::rejoin::Rejoin;
 use crate::mission::speech::Speech;
 use crate::mission::words::Line;
 use guns_core::{Frame, JetFrame, V3};
@@ -72,7 +73,8 @@ pub struct Record {
     pub nearest: f64,
     /// Things worth mentioning, as single words: `printed`, `belly`, `sheep`, `gear`; `alone`, `told`, `moved`,
     /// `led`; `saved`, `town`, `hay`, and `low`, `as-told` or `right` for the height he kept;
-    /// `right-tent`, `wrong-tent` or `missed`, and `letter`; `well` and `lost` for a wing man.
+    /// `right-tent`, `wrong-tent` or `missed`, and `letter`; `well` and `lost` for a wing man; `joined`, `went-past`,
+    /// `saved-it`, `under` or `in-front` for a rejoin, and `turned-away`.
     pub notes: Vec<&'static str>,
 }
 
@@ -123,6 +125,7 @@ enum Rules {
     Lead(Box<Lead>),
     Ride(Box<Ride>),
     Trail(Box<Trail>),
+    Rejoin(Box<Rejoin>),
 }
 
 pub struct Run {
@@ -152,6 +155,7 @@ impl Run {
             Task::Lead(hold) => Rules::Lead(Box::new(Lead::new(hold, land))),
             Task::Trail(rules) => Rules::Trail(Box::new(Trail::new(rules, mission))),
             Task::Ride(figure) => Rules::Ride(Box::new(Ride::new(figure, mission.start))),
+            Task::Rejoin => Rules::Rejoin(Box::default()),
         };
         let base = Base {
             mission,
@@ -199,6 +203,9 @@ impl Run {
     pub fn ride(&self) -> Option<&Ride> {
         if let Rules::Ride(r) = &self.rules { Some(r) } else { None }
     }
+    pub fn rejoin(&self) -> Option<&Rejoin> {
+        if let Rules::Rejoin(r) = &self.rules { Some(r) } else { None }
+    }
     pub fn low(&self) -> Option<&Low> {
         if let Rules::Low(l) = &self.rules { Some(l) } else { None }
     }
@@ -217,6 +224,7 @@ impl Run {
             Rules::Lead(l) => l.begin(&mut self.base, flight),
             Rules::Ride(r) => r.begin(&mut self.base, flight),
             Rules::Trail(t) => t.begin(&mut self.base, flight),
+            Rules::Rejoin(r) => r.begin(&mut self.base, flight),
         }
     }
 
@@ -229,6 +237,7 @@ impl Run {
             Rules::Flypast(f) => f.stand(land),
             Rules::Lead(l) => l.stand(land),
             Rules::Ride(_) | Rules::Trail(_) => {}
+            Rules::Rejoin(_) => {}
         }
     }
 
@@ -259,7 +268,7 @@ impl Run {
 
     /// The whole mission again.
     pub fn restart(&mut self) {
-        self.base.remote = true;
+        let remote = std::mem::replace(&mut self.base.remote, true);
         self.base.record = blank(self.base.mission);
         self.base.speech.hush();
         match &mut self.rules {
@@ -267,6 +276,10 @@ impl Run {
             Rules::Low(l) => l.photographs.restart(&mut self.base),
             Rules::Flypast(f) => {
                 f.another_take();
+                self.base.to(Stage::Fly);
+            }
+            Rules::Rejoin(r) => {
+                r.another(remote);
                 self.base.to(Stage::Fly);
             }
             _ => self.base.to(Stage::Fly),
@@ -305,6 +318,7 @@ impl Run {
             Rules::Lead(l) => l.step(&mut self.base, flight, frame),
             Rules::Ride(r) => r.step(&mut self.base, flight, frame),
             Rules::Trail(t) => t.step(&mut self.base, flight, frame),
+            Rules::Rejoin(r) => r.step(&mut self.base, flight, frame),
         }
     }
 
@@ -323,6 +337,7 @@ impl Run {
             Rules::Lead(l) => l.pass_time(&mut self.base, frame, career),
             Rules::Ride(r) => r.pass_time(&mut self.base, frame, career),
             Rules::Trail(t) => t.pass_time(&mut self.base, career),
+            Rules::Rejoin(r) => r.pass_time(&mut self.base, career),
         }
     }
 
@@ -335,12 +350,13 @@ impl Run {
             Rules::Lead(l) => l.hands(intent, helped, flight, self.base.mission.start.height, dt),
             Rules::Ride(r) => r.hands(intent, helped, flight),
             Rules::Trail(t) => t.hands(intent, flight),
+            Rules::Rejoin(r) => r.hands(intent, helped, flight, dt),
         }
     }
 
     /// The flight goes on behind the results.
     pub fn is_live(&self) -> bool {
-        matches!(self.rules, Rules::Push(_) | Rules::Flypast(_) | Rules::Lead(_) | Rules::Ride(_) | Rules::Trail(_))
+        matches!(self.rules, Rules::Push(_) | Rules::Flypast(_) | Rules::Lead(_) | Rules::Ride(_) | Rules::Trail(_) | Rules::Rejoin(_))
     }
     /// The player has nothing to do for a moment but look.
     pub fn is_watching(&self) -> bool {

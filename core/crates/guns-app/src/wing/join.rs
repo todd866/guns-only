@@ -7,7 +7,7 @@
 use super::friend::Spot;
 use super::touch::Build;
 use guns_core::math::{G0, atan2, smoothstep};
-use guns_core::units::{FT, KT, NM, deg};
+use guns_core::units::{FT, KT, deg};
 use guns_core::{DT, V3};
 use guns_flight::{Jet, Power, Stick};
 
@@ -104,13 +104,16 @@ impl Place {
     }
 }
 
-/// Closing speed for a distance left to go, m/s: ten knots for every tenth of a mile, which is the most that a US Navy
-/// school allows (T-44C formation procedures, squadron VT-35), and at the very end a slow walk. Backward, gently: whoever is
-/// ahead slows down and lets him come.
+/// Closing speed for a distance left to go, m/s: about thirty knots, as the US Air Force teaches for a T-38 (AETCMAN
+/// 11-251, 6.20.3.1), up to fifty from more than a mile, and taken off again in time to arrive at a walk. How hard it
+/// is taken off is chosen. Backward, gently: whoever is ahead slows down and lets him come.
 pub fn overtake(far: f64) -> f64 {
-    const PER_METRE: f64 = 10.0 * KT / (0.1 * NM);
-    let slow = (far / 12.0).clamp(-1.0, 1.0);
-    (far * PER_METRE + 1.6 * slow).clamp(-22.0, 50.0 * KT)
+    const SLOWING: f64 = 1.0;
+    if far < 0.0 {
+        return (0.028 * far + 1.6 * (far / 12.0).max(-1.0)).max(-22.0);
+    }
+    let most = 30.0 + 20.0 * smoothstep(far, 1_400.0, 2_600.0);
+    ((SLOWING * far + 16.0).sqrt() - 4.0).min(most * KT)
 }
 
 /// Closing speed asked for, as a share of the distance left, each second. A slow join, and a brisk one.
@@ -220,11 +223,9 @@ mod tests {
     }
 
     #[test]
-    fn ten_knots_for_each_tenth_of_a_mile() {
-        for tenths in 1..=4 {
-            let knots = overtake(f64::from(tenths) * 0.1 * NM) / KT;
-            assert!((knots - 10.0 * f64::from(tenths)).abs() < 3.5, "{tenths} {knots}");
-        }
-        assert!(overtake(0.0) == 0.0 && overtake(9_000.0) <= 50.0 * KT);
+    fn thirty_knots_until_it_is_time_to_slow_down() {
+        assert!((overtake(900.0) / KT - 30.0).abs() < 0.1 && overtake(9_000.0) <= 50.0 * KT);
+        assert!(overtake(0.0).abs() < 1e-9 && overtake(30.0) < 9.0 * KT && overtake(-100.0) < 0.0);
+        assert!((0..400).all(|i| overtake(f64::from(i) * 10.0) <= overtake(f64::from(i + 1) * 10.0)));
     }
 }

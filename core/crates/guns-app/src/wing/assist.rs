@@ -94,9 +94,8 @@ impl Assist {
     }
 }
 
-/// Where to point the jet, as a direction for its flight path: at the place, allowing for where it is going.
-pub fn cue(me: &Spot, lead: &Spot, place: &Place) -> V3 {
-    let (there, moving) = place.on_the_way(me, lead);
+/// Where to point the jet, as a direction for its flight path: at a place that moves, so as to be there in a while.
+pub fn cue(me: &Spot, lead: &Spot, there: V3, moving: V3) -> V3 {
     let to_go = there - me.pos;
     let far = to_go.length();
     // Far off, enough to be there in a while. Close in, no faster than can be stopped.
