@@ -18,7 +18,7 @@ fn bank() -> Arc<Bank> {
     static BANK: OnceLock<Arc<Bank>> = OnceLock::new();
     let open = || {
         let bank = Bank::default();
-        for pack in ["flight", "helo", "ground"] {
+        for pack in ["flight", "helo", "ground", "anthem"] {
             let path = format!("{}/../../assets/sound/{pack}.gsn", env!("CARGO_MANIFEST_DIR"));
             bank.open(&std::fs::read(path).unwrap()).unwrap();
         }

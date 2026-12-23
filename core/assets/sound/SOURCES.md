@@ -56,9 +56,14 @@ Service's at https://www.nps.gov/aboutus/disclaimer.htm. Each page names whoever
 | `clink` | a clink in a life support shop | US Air Force | [Aircrew Flight Equipment](https://www.dvidshub.net/video/453125), 155.12 to 155.5 s |
 | `set-down` | something put down in a life support shop | US Air Force | [Aircrew Flight Equipment](https://www.dvidshub.net/video/453125), 220.85 to 221.2 s |
 | `old-jet` | an E-3 taxiing past | US Air Force | [E-3 Stringer](https://www.dvidshub.net/video/846416), 4 to 18 s |
+| `anthem` | an airman, a tanker's crew chief, sings The Star-Spangled Banner | US National Guard | [Airman performs national anthem](https://www.dvidshub.net/video/943685), 0 to 105.6 s |
+| `stand` | a stadium's crowd at Pittsburgh | US Navy | [OS1 Giavanni Walker sings National Anthem](https://www.dvidshub.net/video/824432), 40.2 to 47.4 s |
 
 ## Voices
 
 No clip may hold words that anyone could make out: the people in these films did not agree to be in a game.
 `crowd` is a hall of about a hundred people a long way from the microphone, and is only ever played as short,
-overlapping scraps in random order.
+overlapping scraps in random order. So is `stand`.
+
+`anthem` is the one exception: a performance in public, in uniform, of a song everybody knows, by one airman
+for an official film. She is not named in the game.

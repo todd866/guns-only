@@ -71,6 +71,9 @@ clips! {
     Step6 = "step-6",
     Grit1 = "grit-1",
     Grit2 = "grit-2",
+    /// An airman sings, from beginning to end: see [`crate::anthem`]. And a stadium full of people.
+    Anthem = "anthem",
+    Stand = "stand",
     /// Somebody on the radio. No pack has one yet.
     Voice = "voice",
 }

@@ -115,6 +115,41 @@ fn land_that_arrives_lifts_the_jet_clear_of_it() {
     assert!(jet.alive && jet.pos.y > 1_600.0 && jet.agl > 100.0, "{}", jet.pos.y);
 }
 
+/// Whoever opened the menu before the land came is still in it afterwards, and the mission waits behind it.
+#[test]
+fn land_that_arrives_leaves_the_menu_open() {
+    struct Field(bool);
+    impl guns_app::Land for Field {
+        fn height(&self, _: f64, _: f64) -> f64 {
+            0.0
+        }
+        fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
+            0.0
+        }
+        fn is_whole(&self) -> bool {
+            self.0
+        }
+    }
+    let mut p = Player::new(b"begun yes");
+    p.app = App::new(Box::new(Field(false)), b"begun yes", false);
+    p.frames(10, pad());
+    assert!(p.app.run().is_none(), "it waits for the land");
+    p.press(button::MENU);
+    p.press(button::DOWN);
+    p.press(button::DOWN);
+    p.press(button::A);
+    assert_eq!(p.app.page(), Page::Paused);
+    p.app.land_arrives(Box::new(Field(true)));
+    p.frames(2, pad());
+    assert_eq!(p.app.page(), Page::Paused);
+    assert!(p.app.run().is_some());
+    // Out of the page of things to fly, out of the menu, and the mission has begun.
+    p.press(button::MENU);
+    assert_eq!(p.app.page(), Page::Paused);
+    p.press(button::MENU);
+    assert!(p.app.page() == Page::Flying && p.app.run().is_some());
+}
+
 #[test]
 fn losing_the_controller_in_the_air_pauses() {
     let mut p = Player::new(b"");

@@ -3,6 +3,7 @@
 //! costs only what was damaged.
 
 use crate::mission::camera_work::Snap;
+use crate::mission::list::{self, Mission};
 use crate::mission::words::Words;
 use guns_core::frame::Surfaces;
 use guns_core::{JetFrame, JetId, Quat, V3, v3};
@@ -57,11 +58,13 @@ pub struct Career {
     mistakes: Vec<(String, u32)>,
     pub album: Vec<Kept>,
     pub words: Words,
+    /// The photograph mission as it was last flown: which light, by its name in the list.
+    pub light: &'static str,
 }
 
 impl Default for Career {
     fn default() -> Career {
-        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default() }
+        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id }
     }
 }
 
@@ -93,6 +96,7 @@ impl Career {
                 let i = PEOPLE.iter().position(|(w, _)| *w == who)?;
                 self.regard[i] = words.next()?.parse::<i32>().ok()?.clamp(-REGARD, REGARD);
             }
+            "light" => self.light = list::find(words.next()?).filter(|m| !m.light[0].is_empty())?.id,
             "best" => {
                 let (mission, hands) = (words.next()?, words.next()?.parse::<usize>().ok()?);
                 let score = words.next()?.parse::<f64>().ok().filter(|s| (0.0..=100.0).contains(s))?;
@@ -126,6 +130,9 @@ impl Career {
         for ((who, _), regard) in PEOPLE.iter().zip(self.regard).filter(|(_, r)| *r != 0) {
             out += &format!("regard {who} {regard}\n");
         }
+        if self.light != list::MISSIONS[0].id {
+            out += &format!("light {}\n", self.light);
+        }
         for b in &self.bests {
             out += &format!("best {} {} {:.1}\n", b.mission, b.hands, b.score);
         }
@@ -153,6 +160,27 @@ impl Career {
         if let Some(i) = PEOPLE.iter().position(|(_, p)| *p == who) {
             self.regard[i] = (self.regard[i] + by).clamp(-REGARD, REGARD);
         }
+    }
+
+    /// The best medal earned in a mission, whatever was held: 0 for none.
+    pub fn medal(&self, mission: &Mission) -> usize {
+        let of = |hands: usize| self.best(mission.id, hands).map_or(0, |score| mission.medals[hands].iter().filter(|m| score >= **m).count());
+        of(0).max(of(1))
+    }
+    pub fn is_open(&self, mission: &Mission) -> bool {
+        mission.opens_after.and_then(list::find).is_none_or(|before| self.medal(before) > 0)
+    }
+    /// The next light that is open, after the one last flown.
+    pub fn turn_light(&mut self) {
+        let open: Vec<_> = list::lights(&list::MISSIONS[0]).filter(|m| self.is_open(m)).map(|m| m.id).collect();
+        let now = open.iter().position(|id| *id == self.light).unwrap_or(0);
+        self.light = open.get((now + 1) % open.len().max(1)).copied().unwrap_or(self.light);
+    }
+    /// The line of the menu that says which light it is, and how to come by another.
+    pub fn light_line(&self) -> String {
+        let name = list::find(self.light).map_or("", |m| m.light[0]);
+        let shut = list::lights(&list::MISSIONS[0]).find(|m| !self.is_open(m));
+        shut.map_or_else(|| format!("LIGHT: {name}"), |m| format!("LIGHT: {name}. BRONZE BRINGS {}", m.light[0]))
     }
 
     pub fn best(&self, mission: &str, hands: usize) -> Option<f64> {

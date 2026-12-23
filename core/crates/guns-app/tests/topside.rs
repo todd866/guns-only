@@ -256,7 +256,7 @@ fn every_page_fits_every_phone() {
         // Between the buttons is nothing, and the last of them is the album.
         press(&mut app, Some([0.0, 0.9]));
         assert_eq!(app.page(), Page::Viewing);
-        let last = app.pressed_at(3).unwrap();
+        let last = (0..9).filter_map(|i| app.pressed_at(i)).next_back().unwrap();
         press(&mut app, Some(last));
         assert_eq!(app.page(), Page::Album);
         press(&mut app, Some([0.8, 0.0]));
@@ -264,4 +264,49 @@ fn every_page_fits_every_phone() {
         press(&mut app, Some([0.0, 0.0]));
         assert_eq!(app.page(), Page::Viewing);
     }
+}
+
+/// Every light can be flown well, each is offered when the one before has earned a medal, and what they
+/// should ask for their medals.
+#[test]
+fn every_light_is_worth_coming_back_for() {
+    use guns_app::mission::list;
+    for m in list::lights(&list::MISSIONS[0]) {
+        for device in [Device::Keyboard, Device::Pad, Device::Remote] {
+            let mut scores = Vec::new();
+            for skill in Skill::ALL {
+                let mut app = App::new(Box::new(ground()), SEEN, false);
+                assert!(app.begin_mission(m.id));
+                assert!(fly(&mut app, &mut Player::new(device, skill), 6.0, |_| {}));
+                let r = app.record().unwrap();
+                scores.push(r.score);
+                println!("{} {device:?} {skill:?}: {:.0} {:?} medal {} crashes {}", m.id, r.score, r.photos.iter().map(|p| p.round()).collect::<Vec<_>>(), r.medal, r.crashes);
+                for p in &app.run().unwrap().photographs().unwrap().photos {
+                    println!("     {:4.0} m top {:.2} lit {} behind {:.2} | {} {:?}", p.sight.away, p.sight.top, p.sight.sunlit, p.sight.sun_behind, p.caption.text, p.facts);
+                }
+            }
+            assert!(scores[3] > 80.0, "{} {device:?} {scores:?}", m.id);
+        }
+    }
+}
+
+#[test]
+fn a_medal_opens_the_next_light_and_it_is_there_next_time() {
+    let mut app = App::new(Box::new(ground()), SEEN, false);
+    let dawn = guns_app::mission::list::find("topside-dawn").unwrap();
+    assert!(!app.career.is_open(dawn));
+    assert!(app.career.light_line().contains("BRONZE BRINGS DAWN MIST"));
+    app.career.turn_light();
+    assert_eq!(app.career.light, "topside");
+    assert!(fly(&mut app, &mut Player::new(Device::Pad, Skill::Expert), 6.0, |_| {}));
+    assert!(app.career.is_open(dawn));
+    // The second button under the results.
+    let mut p = Hands { app, time: 5_000.0 };
+    p.frames(60, 0);
+    p.tap(key::RIGHT);
+    p.tap(key::ENTER);
+    assert_eq!(p.app.run().unwrap().mission.id, "topside-dawn");
+    let saved = p.app.unsaved().expect("something to keep");
+    let again = App::new(Box::new(ground()), saved.as_bytes(), false);
+    assert!(again.career.is_open(dawn) && again.career.light == "topside-dawn");
 }

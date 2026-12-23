@@ -1,5 +1,6 @@
 //! Puts the voices together.
 
+use crate::anthem::Anthem;
 use crate::away::{ALONGSIDE, Away};
 use crate::bank::{Bank, Clip, Once, Shared};
 use crate::cockpit::Cockpit;
@@ -147,6 +148,8 @@ pub struct Synth {
     radio: Radio,
     helo: Helo,
     many: Many,
+    anthem: Anthem,
+    stand: Follow,
     voice: Option<Once>,
     /// Seconds for which somebody has the radio open to breathe.
     sending: f32,
@@ -206,6 +209,8 @@ impl Synth {
             radio: Radio::new(rate),
             helo: Helo::new(rate),
             many: Many::new(rate),
+            anthem: Anthem::new(rate),
+            stand: Follow(0.0),
             voice: None,
             sending: 0.0,
             once: [None; 16],
@@ -436,6 +441,9 @@ impl Synth {
             floor = through;
             mix_all(&mut world, &air);
         }
+        // The anthem: all round whoever stands there, and on the radio of whoever does not.
+        let ([there, sent], open) = self.sung(h, &hiss);
+        mix_all(&mut world, &there);
         self.ear.pass(&mut world, h.wearing(), now.faint, rate);
         for side in &mut world {
             side.iter_mut().zip(&floor).for_each(|(x, y)| *x += y);
@@ -450,7 +458,8 @@ impl Synth {
             self.voice = None;
         }
         self.sending = (self.sending - rate.chunk).max(0.0);
-        let coming_in = if self.sending > 0.0 { h.radio.max(0.9) } else { h.radio };
+        let coming_in = if self.sending > 0.0 { h.radio.max(0.9) } else { h.radio }.max(open);
+        voice.iter_mut().zip(&sent[0]).for_each(|(x, y)| *x += y);
         let radio = self.radio.play(&voice, coming_in, h.key, &body, &mut self.knock, rate);
         for side in &mut world {
             for (i, x) in side.iter_mut().enumerate() {
@@ -458,6 +467,16 @@ impl Synth {
             }
         }
         world
+    }
+
+    /// The anthem where it is sung, what an open microphone there sends, and how well that comes in.
+    fn sung(&mut self, h: &Heard, hiss: &Hiss) -> ([Stereo; 2], f32) {
+        let stand = self.stand.to(h.stand, 0.05, self.rate);
+        let (there, sent) =
+            self.anthem.play(&self.bank, [h.song, h.crowd, stand, h.over], h.playing > 0.0, &hiss.pink, self.rate);
+        // Nobody who stands there listens to it on a radio.
+        let off = 1.0 - soft(4.0 * stand);
+        ([there, [sent.map(|x| 0.34 * off * x); 2]], if h.crowd > 0.0 { 0.62 * off } else { 0.0 })
     }
 
     fn begin(&mut self, once: Once) {
