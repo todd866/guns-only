@@ -192,8 +192,8 @@ heard! {
     stir: 0.0 .. 1.0,
     /// Power in the old jet, 0..1.
     mains: 0.0 .. 1.0,
-    /// What is flown: 0 the jet, 1 the helicopter.
-    craft: 0.0 .. 1.0,
+    /// What is flown: 0 the jet, 1 the helicopter, 2 the small aeroplane: see [`crate::prop`].
+    craft: 0.0 .. 2.0,
     /// The rotor's speed against its proper one, and what it carries against the helicopter's weight.
     rotor: 0.0 .. 1.3,
     lift: 0.0 .. 3.0,

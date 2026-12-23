@@ -362,6 +362,53 @@ impl Making<'_> {
 
 const WHITE: Color = [0.80, 0.80, 0.77];
 
+/// Ice that has broken off a glacier, afloat: about sixteen metres long and five high. White where the sun has rotted it,
+/// blue where it turned over lately and at the waterline.
+fn berg(m: &mut Making<'_>, seed: u32) {
+    let pick = |k: u32| ((seed.wrapping_mul(2_654_435_761).wrapping_add(k.wrapping_mul(40_503)) >> 9) % 1_024) as f32 / 1_023.0;
+    const ROUND: usize = 9;
+    let ring = |level: usize| -> [[f32; 3]; ROUND] {
+        core::array::from_fn(|i| {
+            let k = (level * 16 + i) as u32;
+            let (s, c) = ((i as f32 + 0.5 * pick(k)) / ROUND as f32 * core::f32::consts::TAU).sin_cos();
+            let out = [1.0, 0.86, 0.42][level] * (0.75 + 0.4 * pick(k + 400));
+            let up = [-0.6, 1.0 + 1.6 * pick(k + 800), 2.6 + 2.9 * pick(k + 1_200) * pick(k + 1_300)][level];
+            [8.0 * out * s, up, 5.0 * out * c]
+        })
+    };
+    let rings = [ring(0), ring(1), ring(2)];
+    let top = [1.5 * (pick(7) - 0.5), 2.8 + 1.5 * pick(9), 0.0];
+    let mut face = |a: [f32; 3], b: [f32; 3], c: [f32; 3]| {
+        let (u, v): ([f32; 3], [f32; 3]) = (core::array::from_fn(|k| b[k] - a[k]), core::array::from_fn(|k| c[k] - a[k]));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        // Outward.
+        let hand = if n[0] * a[0] + n[1] * a[1].max(0.1) + n[2] * a[2] < 0.0 { -1.0 } else { 1.0 };
+        let n = n.map(|x| x * hand);
+        let long = n.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+        let base = m.kit.corners.len() as u32;
+        for p in [a, b, c] {
+            let clean = (p[1] / 3.0).clamp(0.0, 1.0) * (0.4 + 0.6 * (n[1] / long).max(0.0));
+            let color: Color = core::array::from_fn(|k| [0.17, 0.42, 0.57][k] + ([0.72, 0.80, 0.85][k] - [0.17, 0.42, 0.57][k]) * clean);
+            let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0) as u8;
+            m.kit.corners.push(Corner {
+                at: p,
+                normal: [(n[0] / long * 127.0) as i8, (n[1] / long * 127.0) as i8, (n[2] / long * 127.0) as i8, WOOL],
+                color: [byte(color[0].sqrt()), byte(color[1].sqrt()), byte(color[2].sqrt()), byte(0.75 + 0.05 * p[1])],
+            });
+        }
+        m.kit.indices.extend([base, base + 1, base + 2]);
+    };
+    for i in 0..ROUND {
+        let j = (i + 1) % ROUND;
+        for level in 0..2 {
+            let [low, high] = [&rings[level], &rings[level + 1]];
+            face(low[i], low[j], high[j]);
+            face(low[i], high[j], high[i]);
+        }
+        face(rings[2][i], rings[2][j], top);
+    }
+}
+
 /// A big white tent, for whatever is inside it. The flags are what differs.
 fn marquee(m: &mut Making<'_>) {
     let [x, z, eaves, ridge] = [11.0f32, 23.0f32, 3.2f32, 9.0f32];
@@ -466,9 +513,10 @@ pub fn add(kit: &mut Kit) {
     let red = |m: &mut Making<'_>| stall(m, [0.46, 0.05, 0.04]);
     let blue = |m: &mut Making<'_>| stall(m, [0.04, 0.16, 0.38]);
     let yellow = |m: &mut Making<'_>| stall(m, [0.60, 0.44, 0.05]);
+    let bergs = [11u32, 29, 53].map(|seed| move |m: &mut Making<'_>| berg(m, seed));
     let waving = |m: &mut Making<'_>| standing(m, [0.0, 0.0], ORANGE, CREAM, true);
     type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
-    let all: [Maker<'_>; 23] = [
+    let all: [Maker<'_>; 26] = [
         ("sheep", &sheep),
         ("spotter", &spotter),
         ("windrow", &windrow),
@@ -492,6 +540,9 @@ pub fn add(kit: &mut Kit) {
         ("light cart", &|m: &mut Making<'_>| light_cart(m, 0.0)),
         ("light cart leaning", &|m: &mut Making<'_>| light_cart(m, 1.9)),
         ("cone", &cone),
+        ("berg a", &bergs[0]),
+        ("berg b", &bergs[1]),
+        ("berg c", &bergs[2]),
     ];
     for (name, make) in all {
         if kit.find(name).is_err() {

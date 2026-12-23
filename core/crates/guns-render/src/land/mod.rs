@@ -155,7 +155,7 @@ struct Budget {
     least: f32,
 }
 
-const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1), seracs: 90, big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022 };
+const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1), seracs: 88, big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022 };
 const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7), seracs: 150, big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016 };
 
 impl Budget {
@@ -569,7 +569,7 @@ impl Land {
         }
         if self.frame.seracs > 0 {
             pass.set_pipeline(&self.pipelines.seracs);
-            pass.draw(0..24, 0..self.frame.seracs);
+            pass.draw(0..42, 0..self.frame.seracs);
         }
         // Over the finished ground, and hidden by all that stands on it.
         if let Some(b) = &l.built {
@@ -637,7 +637,7 @@ impl Loaded {
         let Arrived { pictures, ground, soil, outlook, far_water, shade, laid } = arrival.arrived();
         let built = built.map(|files| Standing::new(gpu, files, laid, &ground)).transpose()?;
         let kit = Kit::read(scenery, gpu.quality.detail > 0)?;
-        let places = Places::new(&kit, &ground)?;
+        let places = Places::new(&kit, &ground, Some(&soil))?;
         let plants = Plants::new(&kit, land.season.snow_line as f64)?;
         let paint = Paint::new(gpu, &land.samplers[2]);
         let mut views: Vec<wgpu::TextureView> = pictures.iter().map(|t| t.create_view(&Default::default())).collect();
@@ -794,7 +794,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
     let two = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
     let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4];
     let placed = wgpu::vertex_attr_array![3 => Float32x4, 4 => Snorm16x2, 5 => Unorm8x4, 6 => Float32, 7 => Uint32];
-    let ground = shader("ground", &[&jet_shadow, parcels, pavement, include_str!("../shaders/land/north.wgsl"), include_str!("../shaders/land/ground.wgsl")]);
+    let ground = shader("ground", &[&jet_shadow, parcels, pavement, &guns_world::bars::wgsl(), include_str!("../shaders/land/north.wgsl"), include_str!("../shaders/land/ground.wgsl")]);
     let scenery = shader("scenery", &[&jet_shadow, include_str!("../shaders/land/scenery.wgsl")]);
     let grass = shader("grass", &[&jet_shadow, parcels, pavement, foot, include_str!("../shaders/land/grass.wgsl")]);
     let seracs = shader("seracs", &[&jet_shadow, foot, include_str!("../shaders/land/seracs.wgsl")]);

@@ -204,11 +204,12 @@ impl Crowd {
     fn add_standing(&mut self, view: &View, budget: &Budget, kit: &Kit, s: &Standing) {
         let item = &kit.items[s.item];
         let away = (s.at - view.eye).length();
+        let reach = item.reach() * s.placed.scale;
         // Dropped when smaller than about a pixel.
-        if away as f32 > item.reach() * 1_600.0 || !view.holds(s.at - V3::UP * fallen(away), item.reach() as f64) {
+        if away as f32 > reach * 1_600.0 || !view.holds(s.at - V3::UP * fallen(away), reach as f64) {
             return;
         }
-        let version = (away as f32 > (15.0 + 7.5 * item.reach()) * budget.full / MAC.full * 1.6) as usize;
+        let version = (away as f32 > (15.0 + 7.5 * reach) * budget.full / MAC.full * 1.6) as usize;
         self.piles[s.item * VERSIONS + version].push(s.placed);
     }
 }

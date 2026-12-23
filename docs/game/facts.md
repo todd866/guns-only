@@ -138,3 +138,12 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - Four seconds of silence before it stops, how hard it pushes and brakes, how much it rocks, where the wheels stand, and that a hard stop can put the ramp on the ground. (judgement)
 - The cones, the numbers of the spots, who is parked there, and that people change places after each go. (invented)
 - A light cart left since last time: another kind of transport, backing out of a spot in Australia that its crew had used for weeks, hit one that somebody had put there meanwhile. (link wanted)
+
+## A gravel bar
+
+- Look it over at least three times, at different heights, then once more with a wheel on the ground; put it down within an aeroplane's length of the place you chose or go around; brake early or not at all, and never in the last few yards, where it slows faster and sinks; turn while it still rolls, because power from a stop picks up stones: the FAA Alaskan Region's *Off Airport Ops Guide* of 2024, pages 3 and 6. (link wanted) How high each pass is it does not say; ours are 74, 34 and 10 m. (judgement)
+- What the take-off needs and half as much again, and seventy per cent of lift-off speed by half way or stop: the same guide, pages 7 and 11. (link wanted)
+- Time it both ways, because of the wind ([FAA, techniques at off-airport sites](https://www.faa.gov/media/28686)). At 60 miles an hour a second is 88 feet: arithmetic.
+- The aeroplane is a Piper PA-18-150 at 1,750 lb by its maker's *Super Cub 150 Information Manual*: stall 43 mph with full flap and about 47 without, take-off run 200 ft and 500 ft to clear 50 ft, best climb 960 ft a minute at 75, one in five at 45 with full flap, top speed 130. (link wanted) Ours: 45 and 48, 210 and 554, 987 at 75, 763 ft a minute at 45, 127. How it lifts, drags, pulls and turns between those was not found: fitted to them. (judgement)
+- Its big tyres, how gravel drags and grips, and the 92 m it needs on ours with a breeze behind it. (judgement) A real one on such tyres is slower and climbs less well; how much was not found.
+- The four bars lie on gravel in the survey, in the main channel. Which strip of each is fit to land on, how long it is, the soft end of one, and their names are invented. (invented)

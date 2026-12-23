@@ -163,6 +163,8 @@ pub enum Go {
     Trail,
     /// A C-17, backwards, with somebody on its ramp.
     Back,
+    /// A small aeroplane, and a gravel bar in the river.
+    Gravel,
     About,
     /// Up beside somebody who is going round.
     Follow,
@@ -236,13 +238,14 @@ impl Go {
     pub const HELICOPTER_FOR_TWO: [Go; 11] = [Go::Crew, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Auto, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     pub const SCHOOL: [Go; 8] =
         [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::Closed, Go::SchoolFollow, Go::Loop, Go::ToValley];
-    pub const ALASKA: [Go; 16] = [
+    pub const ALASKA: [Go; 17] = [
         Go::Push,
         Go::Low,
         Go::Flypast,
         Go::Lead,
         Go::Trail,
         Go::Back,
+        Go::Gravel,
         Go::KnikArm,
         Go::Ramp06,
         Go::TakeOff24,
@@ -255,7 +258,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 38] = [
+    const WORDS: [(&str, Go); 39] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -287,6 +290,7 @@ impl Go {
         ("alaska-lead", Go::Lead),
         ("alaska-trail", Go::Trail),
         ("alaska-back", Go::Back),
+        ("alaska-bar", Go::Gravel),
         ("alaska-knik", Go::KnikArm),
         ("alaska-ramp-06", Go::Ramp06),
         ("alaska-off-24", Go::TakeOff24),
@@ -323,6 +327,8 @@ impl Go {
     pub fn craft(self) -> Craft {
         if self.sortie().is_some() {
             Craft::Heron
+        } else if self == Go::Gravel {
+            Craft::Cub
         } else if Go::SCHOOL.contains(&self) && self != Go::ToValley {
             Craft::Swift
         } else {
@@ -394,6 +400,7 @@ impl Go {
             Go::About | Go::SchoolAbout => "FLY ABOUT",
             Go::Follow | Go::SchoolFollow => "JOIN A FRIEND IN A TURN",
             Go::Back => "BACK UP A C-17",
+            Go::Gravel => "LAND ON A GRAVEL BAR",
             Go::Ramp => "FROM THE RAMP",
             Go::TakeOff | Go::SchoolOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
@@ -446,6 +453,7 @@ impl Elsewhere {
             Craft::Heron if self.phone => &Go::HELICOPTER,
             Craft::Heron => &Go::HELICOPTER_FOR_TWO,
             Craft::Swift => &Go::SCHOOL,
+            Craft::Cub => &Go::ALASKA,
         }
     }
 

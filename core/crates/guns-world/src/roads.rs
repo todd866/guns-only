@@ -230,6 +230,22 @@ impl Roads {
         ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], math::atan2(b[0] - a[0], b[1] - a[1]))
     }
 
+    /// Height of the end of a bridge. A long one is several ways, and where they join there is no bank: there it lies
+    /// on the line between the banks further on.
+    fn bank(&self, node: usize, from: usize, ground: &Ground, hops: u32) -> f64 {
+        let here = ground.height(self.nodes[node].at[0], self.nodes[node].at[1]);
+        let others = self.at(node).iter().map(|o| *o as usize).filter(|o| *o != from);
+        if hops == 0 || !self.at(node).iter().all(|o| self.ways[*o as usize].bridge) {
+            return here;
+        }
+        // The nearer bank counts for more.
+        let far = |o: usize| self.ways[o].length.max(1.0);
+        let end = |o: usize| if self.ways[o].from == node { self.ways[o].to } else { self.ways[o].from };
+        let mine = self.bank(end(from), from, ground, hops - 1);
+        let (sum, weight) = others.fold((mine / far(from), 1.0 / far(from)), |(s, w), o| (s + self.bank(end(o), o, ground, hops - 1) / far(o), w + 1.0 / far(o)));
+        (sum / weight).max(here)
+    }
+
     /// Height of what a wheel stands on `metres` along a way: the ground, or the deck of a bridge, which runs
     /// straight from one bank to the other and never dips into the ground between.
     pub fn deck(&self, way: usize, metres: f64, ground: &Ground) -> f64 {
@@ -239,7 +255,7 @@ impl Roads {
         if !w.bridge {
             return here;
         }
-        let [a, b] = [w.from, w.to].map(|n| ground.height(self.nodes[n].at[0], self.nodes[n].at[1]));
+        let [a, b] = [w.from, w.to].map(|n| self.bank(n, way, ground, 6));
         let t = (metres / w.length.max(1e-3)).clamp(0.0, 1.0);
         (a + (b - a) * t).max(here)
     }
@@ -304,6 +320,30 @@ mod tests {
             assert!(r.near(middle, 1.0).contains(&i));
             assert!(r.at(w.from).contains(&(i as u32)));
         }
+    }
+
+    /// Bridges made of several ways do not dip to the water where they join, and both ways agree how high that is.
+    #[test]
+    fn a_long_bridge_runs_level() {
+        let r = &*ROADS;
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/alaska.gwp")).unwrap();
+        let ground = Ground::read(&crate::Pack::open(&bytes).unwrap()).unwrap();
+        let mut joints = 0;
+        for n in 0..r.nodes.len() {
+            let ways: Vec<usize> = r.at(n).iter().map(|w| *w as usize).collect();
+            if ways.len() < 2 || !ways.iter().all(|w| r.ways[*w].bridge && !r.ways[*w].tunnel) {
+                continue;
+            }
+            joints += 1;
+            let heights: Vec<f64> = ways.iter().map(|w| r.deck(*w, if r.ways[*w].from == n { 0.0 } else { r.ways[*w].length }, &ground)).collect();
+            assert!(heights.iter().all(|h| (h - heights[0]).abs() < 0.3), "{n}: {heights:?}");
+        }
+        assert!(joints > 10, "{joints}");
+        // The way down from the city to the port, over the creek.
+        let (over, _) = (0..r.nodes.len()).filter(|n| r.at(*n).iter().all(|w| r.ways[*w as usize].bridge)).map(|n| (n, distance(r.nodes[n].at, [-39_487.0, -9_366.0]))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        let w = r.at(over)[0] as usize;
+        let deck = r.deck(w, if r.ways[w].from == over { 0.0 } else { r.ways[w].length }, &ground);
+        assert!(deck - ground.height(r.nodes[over].at[0], r.nodes[over].at[1]) > 4.0, "{deck}");
     }
 
     /// Someone can drive from the airfield's gate to the farms at Palmer.

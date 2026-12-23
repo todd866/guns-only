@@ -78,7 +78,7 @@ impl Jets {
         let around = SunView { square: sun_view.square.of(&Affine { origin: -eye, ..Affine::IDENTITY }), ..sun_view };
         let show = Show { canopy: true, ..Show::FROM_INSIDE };
         // The canopy and its frame are near enough for the finest model. Their shadows are not.
-        let has_shell = jet.kind != JetKind::Heron;
+        let has_shell = !matches!(jet.kind, JetKind::Heron | JetKind::Cub);
         // The trainer's cockpit has rails of its own, and needs nothing in between.
         let seal = if jet.kind == JetKind::Swift { 0.0 } else { SEAL };
         let shell = |level: usize| craft.levels[level].rig.pose(&craft.levels[level].model, &jet.surfaces, &show);
@@ -133,6 +133,9 @@ fn moved(part: &Part, jet: &JetFrame) -> Affine {
     }
     if jet.kind == JetKind::Swift {
         return dials::in_the_trainer(&part.name, jet).unwrap_or(Affine::IDENTITY);
+    }
+    if jet.kind == JetKind::Cub {
+        return dials::in_the_cub(&part.name, jet).unwrap_or(Affine::IDENTITY);
     }
     let s = &jet.surfaces;
     match part.name.as_str() {
