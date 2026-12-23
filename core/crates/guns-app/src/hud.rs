@@ -12,7 +12,7 @@ use crate::helo_view::{self, Seen};
 use crate::land::Land;
 use crate::menu::{Choice, Elsewhere, Menu, Page};
 use crate::runway::{GLIDE, Landing, Runway, Touchdown};
-use crate::settings::Settings;
+use crate::settings::{Settings, Steer};
 use crate::teach::caption::{self, Hold};
 use crate::teach::{Caption, Item, Teacher, Toward};
 use crate::{comfort::Desk, desk};
@@ -31,6 +31,8 @@ use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 pub enum Card {
     Controls,
     Credits,
+    /// How a phone is to be steered, asked once.
+    Steer,
 }
 
 pub struct Shown<'a> {
@@ -167,7 +169,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     if s.menu.page != Page::Flying {
         // Messages from the air wait until the menu is out of the way.
     } else if s.frame.gcas.flying && s.crashed.is_none() {
-        note(&mut o, s, "TERRAIN", 330.0, AMBER);
+        note(&mut o, s, "FLYUP", 330.0, AMBER);
     } else if let Some((words, true)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 330.0, AMBER);
     } else if let Some(words) = s.note.filter(|_| s.learn.caption.line.is_none()) {
@@ -214,11 +216,12 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         (_, Some(g)) => match s.card {
             Some(Card::Controls) => glass::controls(&mut o, s, g),
             Some(Card::Credits) => glass::credits(&mut o, g),
+            Some(Card::Steer) => glass::steer(&mut o, g),
             None => {}
         },
         (Page::Title, None) => {
             title(&mut o, s);
-            controls(&mut o, words::controls(s.device, s.settings.help), centre, 560.0);
+            controls(&mut o, words::controls(s.device, s.settings.easy), centre, 560.0);
         }
         (Page::Paused, None) if let Some(d) = &s.learn.desk => {
             desk::draw(&mut o, d, s.settings, &s.learn.teacher.known, s.device);
@@ -227,6 +230,8 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         _ => match s.card {
             Some(Card::Controls) => controls(&mut o, words::card(s), centre, 300.0),
             Some(Card::Credits) => credits(&mut o, centre),
+            // Only a phone is asked.
+            Some(Card::Steer) => {}
             None => {}
         },
     }
@@ -627,6 +632,10 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         Device::Touch => touch,
         _ => keys,
     };
+    // A phone can be flown in three ways: with a thumb that says where to go, with one that is the stick, and tilted.
+    let touch = |points: &'static str, stick: &'static str, tilted: &'static str| {
+        if s.settings.comfort.tilted { tilted } else if s.settings.easy { points } else { stick }
+    };
     let say = |words: &str| Some((words.to_string(), GREEN));
     let warn = |words: &str| Some((words.to_string(), AMBER));
     let gear = jet.surfaces.gear;
@@ -643,10 +652,10 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
     }
     match a.leg {
         Leg::None => crate::wing::marks::advice(s),
-        Leg::LineUp => say(per("HOLD RT FOR POWER", "CLICK THE TOP FOR POWER", "TAP + TO TAKE OFF", "HOLD W FOR POWER")),
+        Leg::LineUp => say(per("HOLD RT FOR POWER", "CLICK THE TOP FOR POWER", touch("TAP + TO TAKE OFF", "HOLD + FOR POWER", "LEVER UP FOR POWER"), "HOLD W FOR POWER")),
         Leg::Roll => Some((format!("ROTATE AT {:.0}", to_kt(s.rotate)), GREEN)),
         Leg::Rotate => {
-            say(per("PULL BACK GENTLY", "SLIDE DOWN TO LIFT OFF", "SLIDE UP TO LIFT OFF", "HOLD DOWN TO LIFT OFF"))
+            say(per("PULL BACK GENTLY", "SLIDE DOWN TO LIFT OFF", touch("SLIDE UP TO LIFT OFF", "SLIDE DOWN TO LIFT OFF", "TILT IT NEARER TO LIFT OFF"), "HOLD DOWN TO LIFT OFF"))
         }
         Leg::Away if gear < 1.0 || !by_hand => None,
         Leg::Away if jet.vel.y > 1.0 && jet.agl > CLEAR => say(per("GEAR UP: D-PAD DOWN", "", "", "GEAR UP: G")),
@@ -671,7 +680,7 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         }),
         Leg::Downwind => say("DOWNWIND: HOLD 200 KNOTS"),
         Leg::Base => say("TURN DOWN TO THE RUNWAY"),
-        Leg::Final if a.flare => say(per("PULL GENTLY", "SLIDE DOWN GENTLY", "SLIDE UP GENTLY", "PULL GENTLY")),
+        Leg::Final if a.flare => say(per("PULL GENTLY", "SLIDE DOWN GENTLY", touch("SLIDE UP GENTLY", "SLIDE DOWN GENTLY", "TILT IT NEARER, GENTLY"), "PULL GENTLY")),
         // The rule is wings level and on the line by a mile out, or not at all.
         Leg::Final if a.distance < 1_600.0 && (a.lateral.abs() > 60.0 || a.vertical.abs() > 40.0) => warn(per(
             "NOT LINED UP: GO AROUND",
@@ -683,6 +692,9 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         Leg::Final if a.fast < -10.0 * KT => warn(if by_hand { "TOO SLOW: ADD POWER" } else { "TOO SLOW" }),
         Leg::Final => say("FINAL: MARKER ON THE NEAR END"),
         Leg::RollOut if by_hand && aerobrake(jet.cas, &s.runway?, jet.pos) => say("KEEP THE NOSE UP TO SLOW DOWN"),
+        // The lever stays where it was put, on the runway as well.
+        Leg::RollOut if jet.throttle > 0.12 && by_hand => say(per("POWER ALL THE WAY BACK: LT", "", "", "POWER ALL THE WAY BACK: S")),
+        Leg::RollOut if jet.throttle > 0.12 && !s.settings.easy && s.device == Device::Touch => say(touch("", "POWER ALL THE WAY BACK: -", "LEVER ALL THE WAY DOWN")),
         Leg::RollOut if jet.vel.length() > 10.0 => say("NOSE DOWN, BRAKES ON"),
         Leg::RollOut => None,
     }
@@ -795,6 +807,26 @@ const HELPED: [&[(&str, &str)]; 3] = [
     ],
 ];
 
+/// What a phone that is tilted does, in the jet and in the helicopter.
+const TILTED: [&[(&str, &str)]; 2] = [
+    &[
+        ("TILT SIDEWAYS", "ROLL. LEVEL THE PHONE TO STOP"),
+        ("TILT NEARER / AWAY", "NOSE UP / DOWN"),
+        ("THE LEVER", "POWER. PAST THE NOTCH IT BURNS"),
+        ("SLIDE A THUMB", "LOOK ROUND"),
+        ("CENTRE", "HOW YOU HOLD IT NOW IS LEVEL"),
+        ("TAP", "THE MENU"),
+    ],
+    &[
+        ("TILT THE PHONE", "THE HELICOPTER TILTS WITH IT"),
+        ("LEVEL THE PHONE", "IT LEVELS, AND DRIFTS ON"),
+        ("THE LEVER", "UP / DOWN"),
+        ("SLIDE A THUMB", "TURN"),
+        ("TAP OVER SOMEONE", "LOWER THE HOOK"),
+        ("TAP", "THE MENU"),
+    ],
+];
+
 /// What is said on a screen of any shape.
 pub mod words {
     use super::*;
@@ -838,6 +870,7 @@ pub mod words {
             Choice::Comfort => "HELP AND BUTTONS".into(),
             Choice::Skip => "SKIP THIS FLIGHT".into(),
             Choice::View => format!("VIEW: {}", if s.settings.view == View::Cockpit { "COCKPIT" } else { "CHASE" }),
+            Choice::Steer => format!("STEER: {}", if s.settings.steer == Some(Steer::Tilt) { "TILT" } else { "THUMB" }),
             Choice::Sound if s.settings.gain() == 0.0 => "SOUND: OFF".into(),
             Choice::Sound => format!("SOUND: {}%", s.settings.volume as u32 * 10),
             Choice::Credits => "CREDITS".into(),
@@ -858,22 +891,34 @@ pub mod words {
 
     /// What the controls do in whatever is being flown.
     pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
-        if s.helo.is_some() { in_helicopter(s.device) } else { controls(s.device, s.settings.help) }
+        match (s.settings.comfort.tilted, s.helo.is_some()) {
+            (true, true) => TILTED[1],
+            (true, false) => TILTED[0],
+            (_, true) => in_helicopter(s.device),
+            _ => controls(s.device, s.settings.easy),
+        }
     }
 
     pub fn controls(device: Device, help: bool) -> &'static [(&'static str, &'static str)] {
         match device {
+            Device::Touch if !help => &[
+                ("SLIDE ACROSS", "ROLL. LIFT, AND IT STOPS ROLLING"),
+                ("SLIDE DOWN", "PULL: THE NOSE COMES UP"),
+                ("SLIDE UP", "PUSH"),
+                ("+ / -", "POWER. IT STAYS"),
+                ("A SECOND THUMB", "LOOK ROUND"),
+                ("TAP", "PAUSE"),
+            ],
             Device::Pad if help => HELPED[0],
             Device::Remote if help => HELPED[1],
             Device::Keyboard | Device::None if help => HELPED[2],
             Device::Pad => &[
-                ("LEFT STICK", "FLY: PULL BACK TO CLIMB"),
+                ("LEFT STICK", "ROLL, AND PULL OR PUSH"),
                 ("RIGHT STICK", "LOOK ROUND"),
-                ("RT / LT", "POWER UP / DOWN"),
+                ("RT / LT", "POWER UP / DOWN. IT STAYS"),
                 ("RB / LB", "RUDDER"),
                 ("HOLD X", "PULL PAST THE LIMIT"),
                 ("R3", "COCKPIT OR CHASE VIEW"),
-                ("D-PAD LEFT", "SWITCH HANDLING"),
                 ("D-PAD DOWN", "GEAR"),
             ],
             Device::Remote => &[
@@ -894,14 +939,14 @@ pub mod words {
                 ("TAP", "THE MENU"),
             ],
             _ => &[
-                ("ARROWS", "FLY: DOWN TO CLIMB"),
-                ("W / S", "POWER UP / DOWN"),
-                ("A / D", "RUDDER"),
+                ("LEFT / RIGHT", "ROLL. LET GO, AND IT STOPS ROLLING"),
+                ("DOWN / UP", "PULL / PUSH"),
+                ("W / S", "POWER UP / DOWN. IT STAYS"),
+                ("A / D OR Q / E", "RUDDER"),
                 ("I J K L", "LOOK ROUND"),
                 ("HOLD SPACE", "PULL PAST THE LIMIT"),
                 ("C", "COCKPIT OR CHASE VIEW"),
                 ("G", "GEAR"),
-                ("T", "SWITCH HANDLING"),
                 ("R", "START AGAIN"),
                 ("H", "THIS CARD"),
             ],
@@ -1039,7 +1084,7 @@ mod tests {
 
     /// Each card and none, in the jet and in the helicopter over a ship and with its job done.
     fn cards() -> impl Iterator<Item = (Option<Card>, Option<HeloPlay>)> {
-        [None, Some(Card::Controls), Some(Card::Credits)].into_iter().flat_map(|card| {
+        [None, Some(Card::Controls), Some(Card::Credits), Some(Card::Steer)].into_iter().flat_map(|card| {
             let ship = HeloPlay::new(crate::helo::Sortie::deck(0.5), Help::Easy, &Plain);
             let mut home = HeloPlay::new(crate::helo::Sortie::home(), Help::Easy, &Plain);
             home.finish();
@@ -1083,7 +1128,7 @@ mod tests {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
                         for (card, helo) in cards() {
-                            let menu = Menu { page, item: 0, classic: true, first: false, helicopter: helo.is_some() };
+                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, helicopter: helo.is_some() };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
@@ -1165,13 +1210,15 @@ mod tests {
                 for device in [Device::Touch, Device::Pad, Device::Keyboard] {
                     for view in [View::Cockpit, View::Chase] {
                         for (card, helo) in cards() {
-                            let menu = Menu { page, item: 0, classic: true, first: false, helicopter: helo.is_some() };
+                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, helicopter: helo.is_some() };
+                            let mut settings = Settings::default();
+                            settings.comfort.tilted = view == View::Cockpit;
                             let shown = Shown {
                                 menu: &menu,
                                 frame: &frame,
                                 camera,
                                 view,
-                                settings: &Settings::default(),
+                                settings: &settings,
                                 device,
                                 card,
                                 note: Some(glass::NEXT_HINT),

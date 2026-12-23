@@ -14,7 +14,8 @@ struct Land {
   // x: one over the greatest distance at which trees are drawn. y and z: where the full model and the
   // simple one have given way to the next. w: how many points of `wash` there are.
   trees: vec4f,
-  // Under a helicopter, relative to the eye: east, north, and how hard it blows, 0..1.
+  // Under a helicopter, relative to the eye: east, north, and how hard it blows, 0..1. w: how loud it is for
+  // canvas and flags, 0..1.
   rotor: vec4f,
   // x: metres in one step of a height. y: 1 on a northern map. z: blades of ice to a side of the square of them.
   // w: how much of December it is, 0..1.

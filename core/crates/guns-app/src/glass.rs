@@ -9,6 +9,7 @@ use crate::hud::{Shown, diamond, words};
 use crate::menu::{Choice, Elsewhere};
 use crate::runway::{Landing, Touchdown};
 use guns_core::frame::Leg;
+use crate::settings::Steer;
 use crate::teach::caption;
 use crate::teach::{Item, Toward};
 use guns_core::math::{TAU, remainder, wrap_tau};
@@ -31,6 +32,11 @@ const MARGIN: f32 = 12.0;
 const GAP: f32 = 12.0;
 
 pub const FIRST_HINT: &str = "SLIDE A THUMB ANYWHERE TO FLY";
+/// The same for whoever flies the jet itself.
+pub const STICK_HINT: &str = "DOWN RAISES THE NOSE. TAP FOR THE MENU";
+pub const TILT_HINT: &str = "TILT TO STEER. TAP FOR THE MENU";
+pub const WAKE_TILT: &str = "TAP TO STEER BY TILTING";
+pub const NO_TILT: &str = "THE PHONE WILL NOT SAY HOW IT IS HELD. USE A THUMB";
 pub const NEXT_HINT: &str = "LIFT TO LEVEL. TAP FOR THE MENU";
 
 const WHITE: Ink = [0.92, 0.95, 1.0, 1.0];
@@ -56,6 +62,12 @@ pub enum Buttons {
     GoAround = 3,
     /// Up and down, in the helicopter.
     Height = 4,
+    /// The lever, which stays where it is put.
+    Lever = 5,
+    /// None of these: the phone steers by being tilted, so there is a lever for one thumb, and the view, the wheels
+    /// and the middle for the other. In the helicopter there are no wheels to raise.
+    Tilted = 6,
+    TiltedHelicopter = 7,
 }
 
 /// The card after a landing, and its two buttons, in points.
@@ -136,6 +148,20 @@ impl Glass {
     pub fn on_note(&self, wide: f32, input: &DeviceInput) -> bool {
         let (u, [left, top, right, _]) = (self.unit(), self.clear(wide));
         under(&[left, top + 34.0 * u, right, top + 76.0 * u], wide, input)
+    }
+
+    /// The question of how to steer: a line of words over two large answers.
+    fn answers(&self, wide: f32) -> [Area; 2] {
+        let (u, [left, top, right, bottom]) = (self.unit(), self.clear(wide));
+        let (across, tall, centre) = ((320.0 * u).min(right - left), 72.0 * u, (left + right) * 0.5);
+        let y = (top + bottom) * 0.5 - tall + 20.0 * u;
+        [0.0, tall + 10.0 * u].map(|down| [centre - across * 0.5, y + down, centre + across * 0.5, y + down + tall])
+    }
+
+    /// The answer that a finger is on.
+    pub fn steer_at(&self, wide: f32, input: &DeviceInput) -> Option<Steer> {
+        let [thumb, tilt] = self.answers(wide);
+        if under(&thumb, wide, input) { Some(Steer::Thumb) } else { under(&tilt, wide, input).then_some(Steer::Tilt) }
     }
 
     /// Whether a finger is on the button to land again.
@@ -253,6 +279,23 @@ pub fn marks(g: Option<&Glass>) -> f32 {
     g.map_or(1.0, |g| (0.7 * g.unit()).max(1.0))
 }
 
+/// How to steer, asked once.
+pub fn steer(o: &mut Overlay, g: &Glass) {
+    let u = g.unit();
+    let answers = g.answers(o.width);
+    let [l, t, r, _] = answers[0];
+    note_at(o, g, "HOW DO YOU WANT TO STEER?", (l + r) * 0.5, t - 24.0 * u, WHITE);
+    for ([l, t, r, b], [name, how]) in answers.into_iter().zip([
+        ["WITH A THUMB", "SLIDE IT ON THE GLASS"],
+        ["BY TILTING THE PHONE", "ALLOW MOTION WHEN YOUR PHONE ASKS"],
+    ]) {
+        o.panel([l, t], [r - l, b - t], 10.0 * u, CARD);
+        let fit = |words: &str, size: f32| (size * u).min((r - l - 32.0 * u) / Overlay::text_width(words, 1.0));
+        o.text(name, [l + 16.0 * u, t + 32.0 * u], Align::Left, fit(name, 13.0), WHITE);
+        o.text(how, [l + 16.0 * u, t + 54.0 * u], Align::Left, fit(how, 8.5), QUIET);
+    }
+}
+
 /// A card in the middle: what happened, a number if there is one, and what a tap does.
 pub fn done(o: &mut Overlay, g: &Glass, words: &str, grade: Option<u32>, next: &str, ink: Ink) {
     let u = g.unit();
@@ -292,7 +335,13 @@ pub fn helicopter(o: &mut Overlay, s: &Shown, g: &Glass, helo: &HeloPlay) {
 pub fn note(o: &mut Overlay, g: &Glass, words: &str, ink: Ink) {
     let u = g.unit();
     let [left, top, right, _] = g.clear(o.width);
-    let (centre, foot, pad) = ((left + right) * 0.5, top + 60.0 * u, 10.0 * u);
+    note_at(o, g, words, (left + right) * 0.5, top + 60.0 * u, ink);
+}
+
+fn note_at(o: &mut Overlay, g: &Glass, words: &str, centre: f32, foot: f32, ink: Ink) {
+    let u = g.unit();
+    let [left, _, right, _] = g.clear(o.width);
+    let pad = 10.0 * u;
     let size = (11.0 * u).min((right - left - 2.0 * pad) / Overlay::text_width(words, 1.0));
     let half = Overlay::text_width(words, size) * 0.5 + pad;
     // The sky behind it may be white, and there is sun on the glass as well.

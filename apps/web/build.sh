@@ -29,7 +29,7 @@ wasm-bindgen --target web --no-typescript --remove-name-section --out-name guns 
 rm -rf "${out:?}"/data "${out:?}"/code-*
 "$python" "$here/pack.py" "$core/assets" "$out" "$work/code/guns_bg.wasm" "$core/target/wasm32-unknown-unknown/$profile/guns_worklet.wasm"
 rm "$work/code/guns_bg.wasm"
-cp "$here"/{main,files,controls,opener,phone,sound,worker,worklet}.js "$work/code/"
+cp "$here"/{main,files,controls,opener,phone,sound,tilt,worker,worklet}.js "$work/code/"
 { printf 'export const FILES = '; cat "$out/files.json"; } >"$work/code/manifest.js"
 rm "$out/files.json"
 

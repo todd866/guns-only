@@ -12,7 +12,7 @@ use crate::mission::list::{Show, Take};
 use crate::mission::run::{Base, Cue, Stage};
 use crate::wing::{Body, Friend, Order, Place, Wing};
 use guns_audio::anthem::{HELD as STEADY, LENGTH};
-use guns_core::math::{G0, cos, smoothstep};
+use guns_core::math::{G0, atan2, cos, sin, smoothstep};
 use guns_core::units::{KT, deg};
 use guns_core::{DT, Frame, JetFrame, JetId, Quat, V3, v3};
 use guns_flight::{Power, Stick, f22};
@@ -41,7 +41,6 @@ impl Over {
 struct Told {
     go: bool,
     first: bool,
-    how: bool,
     little: bool,
     er: bool,
     up: bool,
@@ -94,6 +93,9 @@ const DOWN: (f64, f64) = (2_600.0, 7_500.0);
 /// Seconds after that somebody finds words for it, and that it is over.
 const WORDS: f64 = 3.4;
 const OVER: f64 = 9.0;
+/// Seconds after that between which the picture is of the flag, and how high eyes are, metres.
+const FLAG: (f64, f64) = (1.7, 7.4);
+const EYE: f64 = 1.7;
 /// How long after the last note anybody waits.
 const WAITS: f64 = 40.0;
 
@@ -304,10 +306,6 @@ impl Flypast {
             t.lost = self.changed % 2 == 1;
             let change = self.take().changes[self.changed];
             b.speech.cut_in(career.words.say(change.says, &who));
-            if first(&mut self.told.how, change.says == "fly.slow") {
-                b.speech.say(career.words.say("fly.how", &who));
-                b.speech.say(career.words.say("fly.shoulders", &who));
-            }
             return;
         }
         if first(&mut t.little, far < 6_800.0) {
@@ -338,12 +336,19 @@ impl Flypast {
         b.to(Stage::Done);
     }
 
+    /// Metres above the sea to be at here, on the way down from `height` to the fair.
+    pub fn level(&self, at: V3, height: f64) -> f64 {
+        let far = (self.fair() - at).flat().length();
+        self.fair().y + HEIGHT + (height - self.fair().y - HEIGHT) * smoothstep(far, DOWN.0, DOWN.1)
+    }
+
     pub fn hands(&mut self, intent: Intent, helped: bool, flight: &Flight, height: f64, dt: f64) -> Intent {
         let jet = &flight.jet;
         let Some((over, when, _)) = self.over else {
             let far = (self.fair() - jet.pos).flat().length();
-            let height = self.fair().y + HEIGHT + (height - self.fair().y - HEIGHT) * smoothstep(far, DOWN.0, DOWN.1);
+            let height = self.level(jet.pos, height);
             if !helped {
+                self.held.pace = jet.cas() / guns_core::units::KT;
                 return intent;
             }
             let stick = self.held.fly(&intent, jet, height, dt);
@@ -382,23 +387,48 @@ impl Flypast {
         Camera { eye: usual.eye + V3::UP * (6.5 * near) - level * (3.0 * near), att: (tilt * usual.att).normalized(), ..usual }
     }
 
+    /// Three pictures: the tent and the people; the flag, with the two of them going up over it; the people again.
+    pub fn shot(&self) -> usize {
+        self.over.filter(|_| self.is_watched()).map_or(0, |(_, when, _)| match self.now - when {
+            since if since < FLAG.0 => 1,
+            since if since < FLAG.1 => 2,
+            _ => 3,
+        })
+    }
+
     pub fn camera(&self, jet: &JetFrame, usual: Camera) -> Camera {
         let Some((over, when, way)) = self.over.filter(|_| self.is_watched()) else { return usual };
-        let eye = self.stand_at(over, way);
-        // First the tent and the people. Then everybody looks up, and finds them, and leans in; and at the end
-        // there are only the people again.
         let since = self.now - when;
-        let low = (way - V3::UP.cross(way) * 0.10 + V3::UP * 0.20).unit();
-        let to = jet.pos - eye;
-        let follows = smoothstep(since, 1.1, 2.3) * (1.0 - smoothstep(since, 7.0, 8.8));
-        let look = low.lerp(to.unit_or(low), follows).unit_or(low);
-        let shake = 0.0016 * f64::from(self.rumble());
-        let look = (look + V3::UP.cross(way) * (shake * guns_core::math::sin(since * 57.0)) + V3::UP * (shake * guns_core::math::sin(since * 71.0))).unit();
-        // Both of them, with room.
-        let close = 2.0 * guns_core::math::atan2(52.0, to.length().max(60.0));
-        let wide = deg(60.0);
-        let fov_y = wide + (close.min(wide) - wide) * smoothstep(since, 2.4, 4.0) * (1.0 - smoothstep(since, 6.6, 8.2));
+        let (eye, look, fov_y) = if self.shot() == 2 {
+            self.under_the_flag(over, way, jet.pos)
+        } else {
+            (self.stand_at(over, way), (way - V3::UP.cross(way) * 0.10 + V3::UP * 0.20).unit(), deg(60.0))
+        };
+        let shake = 0.0016 * f64::from(self.rumble()) * (fov_y / deg(60.0));
+        let look = (look + V3::UP.cross(way) * (shake * sin(since * 57.0)) + V3::UP * (shake * sin(since * 71.0))).unit();
         Camera { eye, att: Quat::look(look, V3::UP), fov_y, ..usual }
+    }
+
+    /// Somebody at the foot of the pole, looking up past the flag, with a lens long enough for both jets. They
+    /// step back or forward to keep the flag under them.
+    fn under_the_flag(&self, over: Over, way: V3, jet: V3) -> (V3, V3, f64) {
+        let which = usize::from(over == Over::Wrong);
+        let [east, north, high] = self.show.flags[which];
+        let flag = self.tents[which] + v3(east, high, north);
+        let drop = high - EYE;
+        let mut eye = flag - way * drop - V3::UP * drop;
+        let mut fov_y = deg(30.0);
+        // Where they stand depends on where the jets are seen from there. It settles at once.
+        for _ in 0..4 {
+            let to = jet - eye;
+            fov_y = (2.0 * atan2(56.0, to.length().max(60.0))).clamp(deg(13.0), deg(40.0));
+            let up = (to.elevation() - 0.42 * fov_y).clamp(deg(20.0), deg(80.0));
+            let toward = to.flat().unit_or(way);
+            eye = flag - V3::UP * drop - toward * (drop * cos(up) / sin(up));
+        }
+        let to = (jet - eye).unit_or(way);
+        let right = V3::UP.cross(to).unit_or(V3::UP.cross(way));
+        (eye, (to - to.cross(right) * (0.14 * fov_y)).unit(), fov_y)
     }
 
     pub fn rumble(&self) -> f32 {

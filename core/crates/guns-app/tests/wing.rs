@@ -4,12 +4,12 @@ use guns_app::flight::{Begin, Flight, Intent, PLAYER};
 use guns_app::help::{Lean, Ring};
 use guns_app::runway::Runway;
 use guns_app::thumb::Thumb;
-use guns_app::wing::{Body, FINGERTIP, FOLLOW, Friend, Help, Order, Place, ROUTE, Rail, Wing};
+use guns_app::wing::{Spot, touch, Body, FINGERTIP, FOLLOW, Friend, Order, Place, ROUTE, Rail, Wing};
 
 use guns_app::{App, Land, Plain};
 use guns_core::frame::{Leg, WingFrame, WingPhase};
 use guns_core::units::{KT, deg};
-use guns_core::{Controls, Device, DeviceInput, EventKind, Frame, JetId, Quat, Rng, V3, v3};
+use guns_core::{Controls, Device, DeviceInput, EventKind, Frame, JetId, V3, v3};
 use guns_flight::Handling;
 use guns_render::guns_world::{Ground, Pack, maps};
 use std::sync::Arc;
@@ -17,6 +17,7 @@ use std::sync::Arc;
 const LAWS: [Handling; 2] = [Handling::Original, Handling::Corrected];
 const LEAD: JetId = JetId(2);
 const HANDS_OFF: Intent = Intent::Hands(Controls {
+    wheels_free: false,
     pitch: 0.0,
     roll: 0.0,
     yaw: 0.0,
@@ -43,119 +44,15 @@ fn facts(f: &Flight) -> WingFrame {
 }
 const STEADY: Order = Order::Turn { bank: 0.0, knots: 300.0 };
 
-/// Whether two airframes overlap, as two boxes at any angle to each other: they do not if there is any
-/// direction from which daylight shows between them.
 fn touching(a: &Frame) -> bool {
-    let half = [6.7, 1.9, 9.4];
-    let axes = |q: Quat| [q.right(), q.up(), q.forward()];
-    let me = axes(a.player.att);
-    a.others.iter().any(|o| {
-        let him = axes(o.att);
-        let d = o.pos - a.player.pos;
-        let reach = |of: &[V3; 3], n: V3| (0..3).map(|i| of[i].dot(n).abs() * half[i]).sum::<f64>();
-        let edges = me.iter().flat_map(|m| him.iter().map(move |h| m.cross(*h))).filter(|n| n.length() > 1e-3);
-        !me.iter().chain(&him).copied().chain(edges).any(|n| d.dot(n).abs() > reach(&me, n) + reach(&him, n))
-    })
+    let me = (a.player.pos, a.player.att);
+    a.others.iter().any(|o| touch::room(me, (o.pos, o.att)) < 0.0)
 }
-
-fn settle(f: &mut Flight, intent: Intent, most: f64) -> f64 {
-    for tick in 0..(most * 120.0) as u32 {
-        f.step(&intent, &Plain);
-        assert!(!touching(&f.frame(&Plain)));
-        if facts(f).phase == WingPhase::Settled {
-            return tick as f64 / 120.0;
-        }
-    }
-    panic!("not settled in {most} s: {:?}", facts(f));
-}
-
-#[test]
-fn hands_off_it_joins_by_itself_from_anywhere_behind_and_stays() {
-    for law in LAWS {
-        for place in [ROUTE, FINGERTIP, FINGERTIP.left()] {
-            for from in [v3(120.0, -30.0, -700.0), v3(-400.0, 40.0, -600.0), v3(0.0, 0.0, -250.0), v3(300.0, 0.0, 50.0)] {
-                for intent in
-                    [HANDS_OFF, Intent::Thumb(Thumb::default()), Intent::Lean(Lean { speed: 150.0, ..Default::default() })]
-                {
-                    let mut f = pair(law, from, 0.0, 330.0, STEADY, place);
-                    let took = settle(&mut f, intent, 120.0);
-                    let mut worst = 0.0f64;
-                    for tick in 0..40 * 120 {
-                        f.step(&intent, &Plain);
-                        if tick > 8 * 120 {
-                            worst = worst.max(facts(&f).off.length());
-                        }
-                    }
-                    println!("{law:?} {place:?} from {from:?}: {took:.0} s, then within {worst:.1} m");
-                    assert!(worst < 2.5, "{law:?} {place:?} {from:?}: {worst}");
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn it_stays_in_place_while_the_leader_turns() {
-    for law in LAWS {
-        for bank in [25.0, -40.0] {
-            for place in [ROUTE, FINGERTIP, FINGERTIP.left()] {
-                let mut f = pair(law, v3(place.right * 1.2, 0.0, -80.0), 0.0, 300.0, STEADY, place);
-                settle(&mut f, HANDS_OFF, 60.0);
-                f.wing.order(LEAD, Order::Turn { bank, knots: 300.0 });
-                let mut worst = 0.0f64;
-                for _ in 0..40 * 120 {
-                    f.step(&HANDS_OFF, &Plain);
-                    assert!(!touching(&f.frame(&Plain)));
-                    worst = worst.max(facts(&f).off.length());
-                }
-                println!("{law:?} bank {bank} {place:?}: within {worst:.1} m, at the end {:.1}", facts(&f).off.length());
-                assert!(worst < 14.0 && facts(&f).off.length() < 2.5, "{law:?} {bank} {place:?} {worst} {:?}", facts(&f).off);
-            }
-        }
-    }
-}
-
-/// Somebody who does his best to hit everybody. Nobody is ever touched, and nobody is thrown about.
-#[test]
-fn nobody_can_be_hit_however_hard_the_player_tries() {
-    let mut nearest = f64::MAX;
-    let mut jump = 0.0f64;
-    for law in LAWS {
-        for seed in 0..40 {
-            for on_rails in [false, true] {
-                let mut random = Rng::stream(seed, "ram", 0);
-                let from = v3(random.range(-200.0, 200.0), random.range(-80.0, 80.0), random.range(-400.0, 400.0));
-                let mut f = pair(law, from, random.range(-3.1, 3.1), random.range(250.0, 500.0), STEADY, FINGERTIP);
-                if on_rails {
-                    let rail = Rail::new(v3(0.0, 2_000.0, 0.0), V3::FORWARD * 170.0);
-                    f.wing.friends = vec![Friend::new(LEAD, Body::Rail(rail), vec![STEADY])];
-                }
-                let mut was: Option<V3> = None;
-                for _ in 0..60 * 120 {
-                    let him = f.wing.friends[0].spot();
-                    let to = him.pos + him.vel * 0.3 - f.jet.pos;
-                    let ring = guns_app::help::Ring {
-                        heading: to.heading(),
-                        climb: to.elevation(),
-                        power: 0.0,
-                        speed: him.vel.length() + 25.0,
-                        still: 0.0,
-                    };
-                    f.wing.with = None;
-                    f.step(&Intent::Ring(ring), &Plain);
-                    let frame = f.frame(&Plain);
-                    assert!(!touching(&frame), "{law:?} seed {seed} rails {on_rails}: {:?}", frame.others[0].pos - f.jet.pos);
-                    nearest = nearest.min((frame.others[0].pos - f.jet.pos).length());
-                    if let Some(was) = was {
-                        jump = jump.max((him.pos - was).length() - him.vel.length() / 120.0);
-                    }
-                    was = Some(him.pos);
-                }
-            }
-        }
-    }
-    println!("nearest {nearest:.1} m, furthest moved out of the way in one tick {jump:.2} m");
-    assert!(nearest < 40.0, "nobody came close, so nothing was tested");
+/// Pointing at the circle, and nothing more.
+fn at_the_circle(f: &Flight) -> Intent {
+    let cue = facts(f).cue;
+    let to = if cue == V3::ZERO { f.jet.vel } else { cue };
+    Intent::Ring(Ring { heading: to.heading(), climb: to.elevation(), power: 0.0, speed: 330.0 * KT })
 }
 
 #[test]
@@ -174,7 +71,7 @@ fn going_past_him_is_noticed_and_losing_him_too_and_he_comes_to_find_you() {
     let away = Intent::Lean(Lean { speed: 300.0 * KT, ..Default::default() });
     f.wing.order(LEAD, Order::Find { place: Place { right: -60.0, up: 0.0, ahead: 40.0 } });
     f.wing.with = None;
-    run(&mut f, 200, away);
+    run(&mut f, 420, away);
     let frame = f.frame(&Plain);
     let from_me = frame.others[0].pos - frame.player.pos;
     assert!(from_me.dot(frame.player.att.right()) < -20.0 && from_me.length() < 200.0, "{from_me:?}");
@@ -248,7 +145,7 @@ fn a_flight_of_three_goes_out_and_comes_home_with_proper_spacing() {
     me.wing.join(LEAD, ROUTE);
     let (mut rolled, mut took) = (None, None);
     let mut others_off = [None; 2];
-    for tick in 0..150 * 120 {
+    for tick in 0..240 * 120 {
         let now = tick as f64 / 120.0;
         let w = me.frame(&land).wing;
         let leg = me.leg();
@@ -258,14 +155,15 @@ fn a_flight_of_three_goes_out_and_comes_home_with_proper_spacing() {
             rolled = Some(now);
         }
         let lift = leg == Leg::Rotate;
+        let up = leg == Leg::None && me.rollout.is_none() && w.distance < 4_000.0;
         me.step(
-            &Intent::Thumb(Thumb {
+            &if up { at_the_circle(&me) } else { Intent::Thumb(Thumb {
                 go,
                 touching: lift,
                 y: if lift { -0.6 } else { 0.0 },
                 speed: 300.0 * KT,
                 ..Default::default()
-            }),
+            }) },
             &land,
         );
         let f = me.frame(&land);
@@ -281,14 +179,14 @@ fn a_flight_of_three_goes_out_and_comes_home_with_proper_spacing() {
     }
     println!("rolled at {rolled:?}, others off at {others_off:?}, in place at {took:?}; {:?}", facts_on(&me, &land));
     assert!(rolled.unwrap() - 1.0 >= 14.9 && others_off[1].unwrap() - others_off[0].unwrap() >= 15.0);
-    assert!(took.expect("joined") < 120.0);
+    assert!(took.expect("joined") < 230.0);
 
     // Home together, all on the side away from the turn. He breaks, the player five seconds after him, and
     // the third five seconds after that.
     let outside = Place { right: 100.0, up: -6.0, ahead: -80.0 };
     me.wing.order(third, Order::Follow { lead: LEAD, place: outside, after: 10.0 });
     for _ in 0..40 * 120 {
-        me.step(&Intent::Thumb(Thumb { speed: 300.0 * KT, ..Default::default() }), &land);
+        me.step(&at_the_circle(&me), &land);
         assert!(!touching(&me.frame(&land)));
     }
     me.wing.order(LEAD, Order::Overhead);
@@ -297,8 +195,10 @@ fn a_flight_of_three_goes_out_and_comes_home_with_proper_spacing() {
     for tick in 0..700 * 120 {
         let now = tick as f64 / 120.0;
         let flare = me.flaring();
+        // Beside him until it is time to break, and then round and down.
+        let out = me.leg() == Leg::None && me.rollout.is_none();
         me.step(
-            &Intent::Thumb(Thumb { touching: flare, y: if flare { -1.0 } else { 0.0 }, speed: 300.0 * KT, ..Default::default() }),
+            &if out { at_the_circle(&me) } else { Intent::Thumb(Thumb { touching: flare, y: if flare { -1.0 } else { 0.0 }, speed: 300.0 * KT, ..Default::default() }) },
             &land,
         );
         // Until they can turn off the runway, those who have landed stand in each other's way.
@@ -335,10 +235,9 @@ fn flight_of(me: &Flight, id: JetId) -> Option<&Flight> {
 #[test]
 fn a_beginner_who_only_points_is_following_within_a_minute() {
     for law in LAWS {
-        for (help, most) in [(Help::All, 60.0), (Help::Brake, 75.0)] {
-            let easy = Order::LetCatch { heading: 0.0, height: 2_000.0 };
+        {
+            let easy = Order::Go { heading: 0.0, height: 2_000.0, knots: 300.0 };
             let mut f = pair(law, v3(-250.0, -40.0, -1_300.0), 0.2, 360.0, easy, FOLLOW);
-            f.wing.help = help;
             let mut took = None;
             for tick in 0..150 * 120 {
                 let w = facts(&f);
@@ -346,7 +245,7 @@ fn a_beginner_who_only_points_is_following_within_a_minute() {
                 // He keeps the leader in the middle, and once he is near, the place, looking on past it.
                 let on = f.wing.friends[0].spot().vel.unit() * 350.0;
                 let to = if w.distance > 500.0 { him } else { w.place + on } - f.jet.pos;
-                let ring = Ring { heading: to.heading(), climb: to.elevation(), power: 0.0, speed: 360.0 * KT, still: 0.0 };
+                let ring = Ring { heading: to.heading(), climb: to.elevation(), power: 0.0, speed: 360.0 * KT };
                 f.step(&Intent::Ring(ring), &Plain);
                 assert!(!touching(&f.frame(&Plain)));
                 if took.is_none() && facts(&f).phase == WingPhase::Settled {
@@ -354,48 +253,12 @@ fn a_beginner_who_only_points_is_following_within_a_minute() {
                 }
             }
             println!(
-                "{law:?} {help:?}: following after {took:?}, at the end {:?} {:.0} m off",
+                "{law:?}: following after {took:?}, at the end {:?} {:.0} m off",
                 facts(&f).phase,
                 facts(&f).off.length()
             );
-            assert!(took.expect("following") < most && facts(&f).phase == WingPhase::Settled);
+            assert!(took.expect("following") < 100.0 && facts(&f).phase == WingPhase::Settled);
         }
-    }
-}
-
-#[test]
-fn whoever_comes_looking_comes_from_behind() {
-    let mut f = pair(Handling::Corrected, v3(0.0, 0.0, -9_000.0), 1.0, 300.0, STEADY, ROUTE);
-    f.wing.order(LEAD, Order::Find { place: Place { right: 60.0, up: 0.0, ahead: 45.0 } });
-    let on = Intent::Lean(Lean { speed: 300.0 * KT, ..Default::default() });
-    f.wing.with = None;
-    let mut first_seen = None;
-    for tick in 0..90 * 120 {
-        f.step(&on, &Plain);
-        let a = f.frame(&Plain);
-        let to = a.others[0].pos - a.player.pos;
-        if first_seen.is_none() && to.unit().dot(a.player.vel.unit()) > 0.3 {
-            first_seen = Some((tick as f64 / 120.0, to.length()));
-        }
-    }
-    let (when, away) = first_seen.expect("he came by");
-    println!("in the window after {when:.0} s, {away:.0} m off");
-    assert!(when > 3.0 && away < 220.0);
-}
-
-#[test]
-fn a_beginner_who_does_nothing_at_all_is_brought_in_behind_him() {
-    for intent in [HANDS_OFF, Intent::Thumb(Thumb::default()), Intent::Lean(Lean { speed: 330.0 * KT, ..Default::default() })] {
-        let mut f = pair(
-            Handling::Corrected,
-            v3(180.0, -40.0, -1_500.0),
-            0.0,
-            330.0,
-            Order::LetCatch { heading: 0.0, height: 2_000.0 },
-            FOLLOW,
-        );
-        let took = settle(&mut f, intent, 100.0);
-        println!("doing nothing: following after {took:.0} s");
     }
 }
 
@@ -456,11 +319,11 @@ fn a_leader_goes_over_the_hills_with_room_for_who_follows() {
             2_600.0
         }
     }
-    for order in [Order::LetCatch { heading: 0.0, height: 2_000.0 }, STEADY] {
+    for order in [Order::Go { heading: 0.0, height: 2_000.0, knots: 300.0 }, STEADY] {
         let mut f = pair(Handling::Corrected, v3(180.0, -40.0, -1_500.0), 0.0, 330.0, order, FOLLOW);
         let mut nearest = [f64::MAX; 2];
         for _ in 0..150 * 120 {
-            f.step(&HANDS_OFF, &Ridges);
+            f.step(&at_the_circle(&f), &Ridges);
             for (least, at) in nearest.iter_mut().zip([f.wing.friends[0].spot().pos, f.jet.pos]) {
                 *least = least.min(at.y - Ridges.height(at.x, at.z));
             }
@@ -478,12 +341,11 @@ fn following_a_friend_from_the_menu_never_meets_a_mountain() {
     for map in [&maps::CANYON, &maps::ALASKA] {
         let bytes = std::fs::read(format!("{}/../../assets/world/{}", env!("CARGO_MANIFEST_DIR"), map.world)).unwrap();
         let land = Arc::new(Ground::read(&Pack::open(&bytes).unwrap()).unwrap());
-        for intent in [HANDS_OFF, Intent::Thumb(Thumb::default()), Intent::Lean(Lean { speed: 330.0 * KT, ..Default::default() })]
         {
             let mut f = Flight::behind_a_leader(map, Handling::Corrected);
             let (mut lowest, mut took) = (f64::MAX, None);
             for tick in 0..240 * 120 {
-                f.step(&intent, &land);
+                f.step(&at_the_circle(&f), &land);
                 let a = f.frame(&land);
                 assert!(!a.events.iter().any(|e| matches!(e.kind, EventKind::GcasOn)), "{} after {} s", map.name, tick / 120);
                 lowest = lowest.min(a.player.agl);
@@ -492,43 +354,53 @@ fn following_a_friend_from_the_menu_never_meets_a_mountain() {
                 }
             }
             println!("{}: following after {took:?} s, never under {lowest:.0} m", map.name);
-            assert!(took.is_some_and(|t| t < 90) && lowest > 120.0);
+            assert!(took.is_some_and(|t| t < 150) && lowest > 120.0);
         }
     }
 }
 
-/// The whole game as somebody new has it, help and all, with each thing he may hold: he begins behind a friend
-/// and touches nothing, or rests a thumb and no more. Then the thumb moves, and he is free to go.
+
+/// Whoever goes to find somebody flies all the way there, turns round if he has to, and arrives beside him.
 #[test]
-fn somebody_new_who_rests_his_hands_is_brought_in_whatever_he_holds() {
+fn whoever_comes_looking_really_flies_there() {
+    for (from, heading) in [(v3(0.0, 0.0, -9_000.0), 1.0), (v3(6_000.0, 500.0, 2_000.0), 3.0)] {
+        let mut f = pair(Handling::Corrected, from, heading, 300.0, STEADY, ROUTE);
+        let place = Place { right: 60.0, up: 0.0, ahead: 20.0 };
+        f.wing.with = None;
+        f.wing.order(LEAD, Order::Find { place });
+        let on = Intent::Lean(Lean { speed: 300.0 * KT, ..Default::default() });
+        let (mut was, mut there) = (f.wing.friends[0].spot(), None);
+        for tick in 0..300 * 120 {
+            f.step(&on, &Plain);
+            let now = f.wing.friends[0].spot();
+            assert!((now.pos - was.pos).length() < was.vel.length() / 120.0 * 1.05 + 0.02, "he was moved");
+            assert!(!touching(&f.frame(&Plain)));
+            was = now;
+            if there.is_none() && (place.at(&Spot::of(&f.jet)) - now.pos).length() < 15.0 {
+                there = Some(tick / 120);
+            }
+        }
+        println!("from {from:?} he was there after {there:?} s");
+        assert!(there.is_some_and(|t| t > 40));
+    }
+}
+
+/// The whole game as somebody new has it, with each thing he may hold, easy flying or not. He who follows the circle
+/// is behind his friend in two minutes; he who touches nothing is not put there.
+#[test]
+fn nobody_is_carried_into_place() {
     let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/world.gwp")).unwrap();
     let land = Arc::new(Ground::read(&Pack::open(&bytes).unwrap()).unwrap());
-    for (device, touching) in
-        [(Device::Remote, 1), (Device::Remote, 0), (Device::Keyboard, 0), (Device::Pad, 0), (Device::Touch, 0)]
-    {
-        let mut app = App::new(Box::new(land.clone()), b"", false);
-        let mut time = 0.0;
-        let mut fly = |app: &mut App, touching: u32, touch: [f32; 2]| {
-            time += 1.0 / 60.0;
-            app.advance(time, &DeviceInput { device: device as u32, touching, touch, ..Default::default() });
-        };
-        (0..5).for_each(|_| fly(&mut app, touching, [0.0; 2]));
+    for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+        let mut app = App::new(Box::new(land.clone()), b"begun yes", false);
         app.start(Begin::Join);
-        let took = (0..90 * 60).find(|_| {
-            fly(&mut app, touching, [0.0; 2]);
-            app.frame().wing.phase == WingPhase::Settled
-        });
-        let w = app.frame().wing;
-        println!("{device:?}, touching {touching}: {took:?} pictures, {:.0} m off", w.off.length());
-        assert!(took.is_some(), "{device:?} touching {touching}: {w:?}");
-        (0..30 * 60).for_each(|_| fly(&mut app, touching, [0.0; 2]));
-        assert!(app.frame().wing.phase == WingPhase::Settled, "{device:?} {:?}", app.frame().wing);
-        if touching == 1 {
-            let way = app.frame().player.vel.heading();
-            (0..30).for_each(|i| fly(&mut app, 1, [i as f32 / 30.0, 0.0]));
-            (0..8 * 60).for_each(|_| fly(&mut app, 1, [1.0, 0.0]));
-            let turned = guns_core::math::wrap_pi(app.frame().player.vel.heading() - way);
-            assert!(turned > deg(18.0), "he may leave: {turned}");
+        let mut time = 0.0;
+        for _ in 0..90 * 60 {
+            time += 1.0 / 60.0;
+            app.advance(time, &DeviceInput { device: device as u32, ..Default::default() });
         }
+        let w = app.frame().wing;
+        println!("{device:?}: {:?}, {:.0} m off", w.phase, w.off.length());
+        assert!(w.phase != WingPhase::Settled, "{device:?}");
     }
 }

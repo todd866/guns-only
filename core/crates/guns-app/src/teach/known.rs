@@ -15,8 +15,13 @@ pub enum Skill {
     Compass,
     /// Stay with whoever is in front.
     Follow,
+    /// The same things with the jet's own controls: roll; let go, and it stays; pull, and it turns; wings level.
+    Roll,
+    Hold,
+    Turn,
+    Level,
 }
-const SKILLS: [(&str, Skill); 10] = [
+const SKILLS: [(&str, Skill); 14] = [
     ("lean", Skill::Lean),
     ("letgo", Skill::LetGo),
     ("climb", Skill::Climb),
@@ -27,6 +32,10 @@ const SKILLS: [(&str, Skill); 10] = [
     ("low", Skill::Low),
     ("compass", Skill::Compass),
     ("follow", Skill::Follow),
+    ("roll", Skill::Roll),
+    ("hold", Skill::Hold),
+    ("turning", Skill::Turn),
+    ("level", Skill::Level),
 ];
 
 impl Skill {
@@ -111,6 +120,8 @@ pub struct Known {
     pub joined: u32,
     /// Says that they already fly.
     pub pilot: bool,
+    /// Easy flying has been offered.
+    pub offered: bool,
     /// The first flight is over, or was not wanted.
     pub begun: bool,
 }
@@ -139,6 +150,7 @@ impl Known {
                 Some("taxied") => out.taxied = words.next().and_then(|w| w.parse().ok()).unwrap_or(0),
                 Some("joined") => out.joined = words.next().and_then(|w| w.parse().ok()).unwrap_or(0),
                 Some("pilot") => out.pilot = words.next() == Some("yes"),
+                Some("offered") => out.offered = words.next() == Some("yes"),
                 Some("begun") => out.begun = words.next() == Some("yes"),
                 _ => {}
             }
@@ -153,6 +165,9 @@ impl Known {
             if times > 0 {
                 out += &format!("{name} {times}\n");
             }
+        }
+        if self.offered {
+            out += "offered yes\n";
         }
         for ((name, _), s) in SKILLS.iter().zip(&self.skills).filter(|(_, s)| s.times > 0) {
             out += &format!("learned {name} {} {}\n", s.times, s.flight);

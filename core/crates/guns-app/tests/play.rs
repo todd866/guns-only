@@ -163,14 +163,26 @@ fn handling_changes_in_the_air_and_is_remembered() {
     let mut p = Player::new(PLAIN);
     p.frames(2, pad());
     assert_eq!(p.app.unsaved(), None);
-    p.press(button::LEFT);
+    // The menu, the page of help, marks off, and then there is a line for it at the foot.
+    let change = |p: &mut Player, marks_off: bool| {
+        p.press(button::MENU);
+        (0..6).for_each(|_| p.press(button::DOWN));
+        p.press(button::A);
+        if marks_off {
+            (0..5).for_each(|_| p.press(button::DOWN));
+            p.press(button::A);
+        }
+        (0..12).for_each(|_| p.press(button::DOWN));
+        p.press(button::A);
+    };
+    change(&mut p, true);
     let saved = p.app.unsaved().expect("a change to keep");
-    assert!(saved.contains("laws original"));
+    assert!(saved.contains("laws original"), "{saved}");
     assert_eq!(p.app.unsaved(), None);
 
     let mut again = Player::new(saved.as_bytes());
     again.frames(2, pad());
-    again.press(button::LEFT);
+    change(&mut again, false);
     assert!(again.app.unsaved().unwrap().contains("laws corrected"));
 }
 
@@ -311,6 +323,8 @@ fn keys(frame: &Frame) -> u32 {
     } else {
         0
     };
+    // The lever stays where it is put, so it is his to move.
+    held |= if a.flare || a.fast > 3.0 && jet.throttle > 0.05 { key::S } else if a.fast < -1.5 && jet.throttle < 0.7 { key::W } else { 0 };
     held | if bank > 0.05 {
         key::RIGHT
     } else if bank < -0.05 {
@@ -346,7 +360,7 @@ fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
     assert_eq!(p.app.heard().counts[down], 0.0);
     let mut looks = 0;
     while p.app.frame().approach.grade.is_none() {
-        let held = if p.app.frame().player.on_ground { 0 } else { keys(p.app.frame()) };
+        let held = if p.app.frame().player.on_ground { key::S } else { keys(p.app.frame()) };
         p.frames(15, keyboard(held));
         looks += 1;
         assert!(looks < 4 * 120, "{:?}", p.app.frame().approach);
@@ -356,7 +370,7 @@ fn landing_practice_can_be_flown_from_the_keyboard_and_again() {
     assert!(grade >= 70, "{grade}");
     // It was heard to touch down once, and the wheels are heard while they roll.
     assert!(p.app.heard().counts[down] == 1.0 && p.app.heard().firmness > 0.0 && p.app.heard().rolling > 0.0);
-    // Nobody touched the power: it slows down and stays down.
+    // The power is off: it slows down and stays down.
     p.frames(60 * 40, keyboard(0));
     assert!(p.app.frame().player.on_ground && p.app.frame().player.vel.length() < 0.1);
     assert!(p.app.heard().rolling < 0.1);

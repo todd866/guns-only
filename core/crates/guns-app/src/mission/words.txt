@@ -32,7 +32,7 @@
 #   early, on-time, late
 #   read, signed
 # "{knots}" is the speed that is asked for.
-# "{watch}" is the time by the player's own watch.
+# "{watch}" is the time by the player's own watch, and "{slow}" how far behind it is.
 # Where she is from the jet, when she says what to do:
 #   left, right
 # The light it is taken in:
@@ -43,51 +43,46 @@
 # ---- Photographs: good ----
 [photo] DOT
 perfect once | Printed it.
-perfect burner look | Topside, burners, and you looked. I've had to sit down.
-perfect vapour | Vapour off both shoulders, and the sun came out.
-perfect | This one's going in the hall.
+perfect burner look | Burners, and you looked up.
+perfect vapour | There's vapour coming off the wings.
+perfect | That's a really good one.
 good top look near | I could see your visor.
-good top look | You looked. They don't always look.
-good top near pending once | You can read the name under the canopy. It says PENDING.
-good top vapour | Vapour off both shoulders, and the sun came out.
-good top burner ground | Both burners, valley in shade.
-good top ground | Knife-edge past the crag.
-good top | Down into the cockpit from above. That's the point of hills.
-good | Sharp nose, sharp tail.
-good | Four hours, two showers, one jet. Worth it.
-good level | Level with me. That doesn't happen often.
-good look | You waved. I've decided.
-good dawn top | Mist below, sun on your back.
-good late once | That was the last of the light.
-good late top | Everything else in it is already night.
-good snow | First snow, and you.
+good top look | You looked up.
+good top near pending once | You can read the name on that one.
+good top vapour | There's vapour coming off the wings.
+good top burner ground | Got both burners.
+good top ground | I got the whole top of it.
+good top | You can see into the cockpit.
+good | That one's sharp.
+good | That's a good one.
+good level | You're level with me in that one.
+good dawn top | There's mist under you.
+good late once | The light's nearly gone.
 fair | Usable.
-fair !look !top | Usable. You could have looked.
-fair side | Usable. A bit of a passport photograph.
+fair !look !top | Usable. You didn't look up.
+fair side | Usable. It's side on.
 
 # ---- Photographs: dreadful ----
-none | Sheep, alarmed. Jet just out of frame, left.
-none | I was pouring tea.
+none | You're not in it.
+none | I missed you.
 none again | You were on the other side of the hill.
-none again once | Colin got it. From the wrong ridge. Colin.
-none | Hedge, pin sharp.
-belly | Belly. I know what the bottom looks like, love.
-belly again | Belly. Again.
-part !tail | There's a lovely bit of wing here.
-part tail | The back third of an aeroplane.
-close | Too close. That's mostly panel.
-tail | That's you leaving.
-blur fast | Too fast for me, and too fast for the camera.
-blur | Heat haze.
-small high | You were so high I logged you as an airliner.
-small sky | Sky, with noise.
-small ground | Very nice hill. There's a jet on it somewhere.
-against | Silhouette. Could be a goose.
-dark | Dark jet, dark hill.
-dark late | You were under the light. It was just above you.
-gear | Wheels down the whole way through.
-side | Side on. It's how you'd draw one.
- | It's a picture of a jet.
+belly | That's just the underneath.
+belly again | It's the underneath again.
+part !tail | I only got part of you.
+part tail | I only got the tail.
+close | Too close. You don't fit in the picture.
+tail | You'd gone past by then.
+blur fast | It's blurred. You were too fast for me.
+blur | That one's blurred.
+small high | You were too high.
+small sky | You're too far away in that one.
+small ground | You're a long way off in that one.
+against | I was shooting into the sun. It's just an outline.
+dark | It's too dark. I can't really see you.
+dark late | You were in the shade. Go a bit higher.
+gear | Your wheels are down.
+side | It's side on.
+ | Okay.
 
 # ---- Before the first pass ----
 [arrive] DOT
@@ -135,11 +130,11 @@ left | Bank left. Now.
 
 # ---- The end of it ----
 [done] DOT
-top | You can come back.
-gold | Same time tomorrow.
-silver | I've shown the others.
-bronze | One for the album.
- | I got the sheep.
+top | Those are really good, thank you.
+gold | I got some good ones.
+silver | A couple of those are good.
+bronze | I got one or two.
+ | I didn't really get anything.
 
 [brief] THE BOSS
 once | There's a photographer on the ridge. Fly past her, low.
@@ -161,7 +156,7 @@ once | There's a photographer on the ridge. Fly past her, low.
 [push.watch-says] YOU
  | {watch}.
 [push.watch-so] RADAR
- | Don't use it. Listen for me.
+ | You're {slow} slow. Go when she calls it.
 [push.moved] RADAR
  | Buffalo, a little right, please.
 [push.lead] LEAD
@@ -175,25 +170,25 @@ alone | Two, that was to the second.
 [low.save] THE CHIEF
  | If the ground gets too close, the jet pulls up by itself.
 [low.save-late] THE CHIEF
- | It leaves it late.
+ | It pulls up very late.
 [low.roll] LEAD
  | Roll toward the hill, so she sees the top.
 [low.saved] LEAD
  | Two, climb now and take it home. That's the rule.
 [low.photo] DOT
-top look | Usable. Somebody was at home.
-top | Usable. Nobody was looking out.
-side look | Side on, and a face in the window.
-side | Side on. It's how you'd draw one.
-belly | The underneath. It's very clean.
-high !top | A small aeroplane, going somewhere else.
-high top | The right way round, and too far up.
-none | Hill, trees, sky.
-gear | Wheels down the whole way through.
-wrong | You went the other side of my hill.
-saved | Straight up, and very loud.
-part | There's a lovely bit of wing here.
- | It's a picture of a jet.
+top look | You looked up.
+top | I got the top. You didn't look up.
+side look | It's side on, but you looked.
+side | It's side on.
+belly | That's just the underneath.
+high !top | You were too high.
+high top | I got the top, but you were too high.
+none | You're not in it.
+gear | Your wheels are down.
+wrong | You went round the other side. I couldn't see you.
+saved | You're going straight up in that one.
+part | I only got part of you.
+ | Okay.
 
 # ---- Going round with somebody on the wing ----
 [hold.how] WINGMAN
@@ -257,5 +252,5 @@ part | There's a lovely bit of wing here.
 right-tent on-time | Two F-22s, ladies and gentlemen.
 right-tent early | There they go. A little early.
 right-tent late | And there they are.
-wrong-tent | That was the vegetable tent, folks.
+wrong-tent | I think that was the other tent, folks.
 missed | We'll carry on, folks.

@@ -33,21 +33,33 @@ const MEMORY: usize = 40;
 
 impl Default for Words {
     fn default() -> Self {
-        let private: Vec<Entry> = PRIVATE.iter().flat_map(|s| read(s)).collect();
-        let mut entries = read(SCRIPT);
-        entries.retain(|e| !private.iter().any(|p| p.moment == e.moment));
-        entries.extend(private);
-        Words { entries, said: Vec::new() }
+        Words { entries: with(SCRIPT, PRIVATE), said: Vec::new() }
     }
+}
+
+/// The script, with what others say instead at the moments that theirs have.
+fn with(script: &'static str, theirs: &[&'static str]) -> Vec<Entry> {
+    // A moment with nothing under it is one at which nobody speaks.
+    let moments: Vec<&str> = theirs.iter().flat_map(|s| s.lines()).filter_map(heading).map(|(name, ..)| name).collect();
+    let mut entries = read(script);
+    entries.retain(|e| !moments.contains(&e.moment));
+    entries.extend(theirs.iter().flat_map(|s| read(s)));
+    entries
+}
+
+/// The moment, the fact that every line under it needs, and who speaks.
+fn heading(line: &'static str) -> Option<(&'static str, Option<&'static str>, &'static str)> {
+    let (name, who) = line.strip_prefix('[')?.split_once(']')?;
+    let (name, given) = name.split_once(".if-").map_or((name, None), |(name, fact)| (name, Some(fact)));
+    Some((name, given, who.trim()))
 }
 
 fn read(script: &'static str) -> Vec<Entry> {
     let mut entries = Vec::new();
     let (mut moment, mut who, mut given) = ("", "", None);
     for line in script.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
-        if let Some((name, speaker)) = line.strip_prefix('[').and_then(|l| l.split_once(']')) {
-            who = speaker.trim();
-            (moment, given) = name.split_once(".if-").map_or((name, None), |(name, fact)| (name, Some(fact)));
+        if let Some(at) = heading(line) {
+            (moment, given, who) = at;
         } else if let Some((conditions, text)) = line.split_once('|') {
             let words = || conditions.split_ascii_whitespace();
             let text = text.trim();
@@ -137,9 +149,19 @@ mod tests {
         let first = words.say("photo", &facts).unwrap();
         assert!(first.text.contains("visor"), "{first:?}");
         assert_ne!(words.say("photo", &facts), Some(first));
-        assert!(words.say("photo", &["none"]).unwrap().text.contains("Sheep"));
+        assert!(words.say("photo", &["none"]).unwrap().text.contains("You're not in it."));
         assert!(words.say("photo", &[]).is_some(), "there is always something to say");
         assert!(words.say("no such moment", &[]).is_none());
+    }
+
+    #[test]
+    fn words_from_outside_take_a_moment_over_or_keep_it_quiet() {
+        let ours = "[a] ONE\n | first\n[b] ONE\n | second\n[c.if-late] ONE\n | third\n[c.if-early] TWO\n | fourth\n";
+        let mut words = Words { entries: with(ours, &["[a] THREE\n | instead\n[b] THREE\n"]), said: Vec::new() };
+        assert_eq!(words.say("a", &[]), Some(Line { who: "THREE", text: "instead" }));
+        assert_eq!(words.say("b", &[]), None);
+        assert_eq!(words.say("c", &["early"]), Some(Line { who: "TWO", text: "fourth" }));
+        assert_eq!(words.say("c", &[]), None);
     }
 
     /// A joke that contradicts the picture kills the trick.

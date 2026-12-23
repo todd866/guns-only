@@ -150,6 +150,8 @@ pub struct Show {
     pub name: &'static str,
     /// The tent with the little flag, which is the right one, and the other.
     pub tents: [Place; 2],
+    /// The middle of the top of each one's flag: east and north of the tent, and up, metres.
+    pub flags: [[f64; 3]; 2],
     /// When she begins, in seconds after midnight.
     pub begins: f64,
     pub takes: &'static [Take],
@@ -340,9 +342,9 @@ const fn heavy(kind: JetKind, many: u32, right: f64, high: f64, ahead: f64, spee
 /// itself wherever its turn crosses another's. The first twelve follow the player in, and come past close
 /// overhead and below as everybody goes.
 const EVERYONE: [Group; 24] = [
-    behind(48.0, 33.0, -70.0),
+    behind(48.0, 36.0, -70.0),
     behind(-72.0, 40.0, -125.0),
-    behind(82.0, -24.0, -100.0),
+    behind(82.0, -32.0, -100.0),
     four(70.0, 85.0, 170.0, 40.0, 211.0),
     four(-170.0, 112.0, 250.0, 41.0, 212.0),
     four(10.0, 165.0, 340.0, 42.0, 214.0),
@@ -591,10 +593,10 @@ pub static MISSIONS: [Mission; 8] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
             (3.0, "hold.how"),
             (44.0, "hold.fair"),
             (58.0, "hold.fair-again"),
-            (68.0, "hold.page"),
+            (70.0, "hold.page"),
             (80.0, "hold.found"),
-            (90.0, "hold.who"),
-            (96.0, "hold.day-off"),
+            (86.0, "hold.offer"),
+            (92.0, "hold.yes"),
             (118.0, "hold.ready"),
         ],
     }),
@@ -615,6 +617,7 @@ pub static MISSIONS: [Mission; 8] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     task: Task::Flypast(Show {
         name: "THE FAIR",
         tents: [LITTLE_FLAG, GREAT_FLAG],
+        flags: [[13.1, 22.2, 9.3], [15.4, 33.9, 33.8]],
         begins: 17.0 * 3_600.0 + 58.0 * 60.0 + 10.0,
         // The last note begins 100.1 seconds into the recording, and all the waiting later.
         takes: &[
@@ -649,7 +652,7 @@ pub static MISSIONS: [Mission; 8] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
         ],
     }),
     // The right tent is worth sixty whenever one gets there, and the last note forty.
-    medals: [[40.0, 60.0, 86.0, 97.0]; 2],
+    medals: [[40.0, 60.0, 85.0, 97.0]; 2],
     company: &FAIR,
     after: &[],
     life: everybody_at_the_fair,

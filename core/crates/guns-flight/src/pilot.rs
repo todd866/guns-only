@@ -94,10 +94,7 @@ impl Pilot {
         } else {
             Some(0.70 * ALPHA_OVERRIDE * stick.pitch)
         };
-        let lever = match stick.power {
-            Power::Lever(x) => x,
-            Power::Speed(cas) => level_lever(jet, self.g) + 0.026 * (cas - jet.cas()),
-        };
+        let lever = jet.lever_for(stick.power, self.g);
         Command {
             g: self.g,
             bank: commanded_bank(jet),
@@ -129,11 +126,24 @@ fn easy_limit(peak: f64, comfort: f64) -> f64 {
 }
 
 impl Jet {
+    /// Lever that keeps this speed in level flight.
+    pub fn cruise_lever(&self) -> f64 {
+        level_lever(self, 1.0).clamp(0.0, 1.0)
+    }
+
     /// Most G a pull can give now, without the override.
     pub fn pull_available(&self) -> f64 {
         let per_cl = self.dynamic_pressure() * WING_AREA / (self.mass * G0);
         let flap = self.shape.flap;
         easy_limit(per_cl * self.law.cl_max(flap), per_cl * self.law.cl_comfort(flap))
+    }
+
+    /// Where the lever has to be for this, at so many G.
+    pub fn lever_for(&self, power: Power, g: f64) -> f64 {
+        match power {
+            Power::Lever(x) => x,
+            Power::Speed(cas) => level_lever(self, g) + 0.026 * (cas - self.cas()),
+        }
     }
 
     /// Bank of the wings about the flight path, right positive. It never jumps, even straight up.

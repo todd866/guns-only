@@ -6,6 +6,7 @@ const A = 0;
 const KEYS = {
   ArrowUp: 0, ArrowDown: 1, ArrowLeft: 2, ArrowRight: 3, KeyA: 4, KeyD: 5, KeyW: 6, KeyS: 7, Space: 8,
   KeyG: 9, KeyH: 10, KeyR: 11, KeyT: 12, KeyC: 13, KeyP: 14, KeyI: 15, KeyJ: 16, KeyK: 17, KeyL: 18,
+  KeyQ: 4, KeyE: 5, KeyX: 21,
   Enter: 19, NumpadEnter: 19, Escape: 20,
 };
 // The browser's standard controller, button by button. The triggers, 6 and 7, are axes to the game.
@@ -34,6 +35,9 @@ export class Controls {
   #speedTaps = [0, 0];
   /** Where a finger was last, -1..1 to the right and up. */
   #last = [0, 0];
+  /** The lever at the edge of the glass, 0..1, while a finger has it, and where it was when that came down. */
+  #lever = null;
+  #leverWas = 0;
 
   /** `glass` is what fingers fly on, and the two buttons change the speed. */
   constructor(target, glass, slower, faster) {
@@ -106,6 +110,55 @@ export class Controls {
     button.addEventListener("touchcancel", letGo);
   }
 
+  /** A lever that a finger moves up and down, from wherever it is. `where` says where that is, 0..1. */
+  slider(element, where) {
+    const track = element.querySelector("i");
+    let from = 0, finger = null;
+    element.addEventListener("touchstart", event => {
+      event.preventDefault();
+      if (finger !== null) return;
+      this.#device = TOUCH;
+      const [touch] = event.changedTouches;
+      [finger, from] = [touch.identifier, touch.clientY];
+      this.#lever = this.#leverWas = where();
+      this.#fingers.forEach(f => { f.tap = false; });
+    }, { passive: false });
+    element.addEventListener("touchmove", event => {
+      event.preventDefault();
+      const touch = [...event.changedTouches].find(t => t.identifier === finger);
+      if (touch) this.#lever = Math.min(1, Math.max(0, this.#leverWas + (from - touch.clientY) / track.clientHeight));
+    }, { passive: false });
+    const letGo = event => {
+      if (![...event.changedTouches].some(t => t.identifier === finger)) return;
+      finger = null;
+      this.#lever = null;
+    };
+    element.addEventListener("touchend", letGo);
+    element.addEventListener("touchcancel", letGo);
+  }
+
+  /** Where a finger has that lever, or nothing. */
+  get lever() {
+    return this.#lever;
+  }
+
+  /** A button of the page that is one of a controller's, by its bit. */
+  press(element, bit) {
+    element.addEventListener("touchstart", event => {
+      event.preventDefault();
+      this.#device = TOUCH;
+      this.#taps |= 1 << bit;
+      element.classList.add("down");
+      this.#fingers.forEach(f => { f.tap = false; });
+    }, { passive: false });
+    for (const end of ["touchend", "touchcancel"]) element.addEventListener(end, () => element.classList.remove("down"));
+  }
+
+  /** Where a finger was last, and whether that was a tap which nobody has read yet. */
+  get lifted() {
+    return { at: this.#last, tap: !!(this.#taps & 1 << A) };
+  }
+
   /** Whether the game is played with fingers now. */
   get touched() {
     return this.#device === TOUCH;
@@ -132,6 +185,7 @@ export class Controls {
     this.#keys = this.#keysPressed = this.#taps = 0;
     this.#speed = [0, 0];
     this.#speedTaps = [0, 0];
+    this.#lever = null;
     this.#fingers.clear();
   }
 

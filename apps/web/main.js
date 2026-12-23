@@ -4,10 +4,16 @@ import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
 import { Sound } from "./sound.js";
+import { Tilt } from "./tilt.js";
 
 const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512;
 /** What the round buttons are for, by the number the game gives, and what each is then called. */
-const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"]];
+const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"],
+  ["Power", "More power", "Less power"]];
+/** And two that are not of that kind: steering by tilt has a lever and small buttons. The second is the helicopter's. */
+const TILTED = 6, TILTED_HELICOPTER = 7;
+/** What two of those are on a controller. */
+const VIEW_BIT = 15, GEAR_BIT = 9;
 const SETTINGS = "guns-only-flight";
 /** The countries there are, by the names they have in the address, with their numbers in guns_world::maps. */
 const MAPS = { canyon: 1, alaska: 2 };
@@ -17,6 +23,7 @@ const words = document.getElementById("words");
 const say = document.getElementById("say");
 const bar = document.querySelector("#bar i");
 const speed = document.getElementById("speed");
+const tilting = document.getElementById("tilting");
 const base = new URL("../", import.meta.url);
 const here = new URLSearchParams(location.search);
 const began = performance.now();
@@ -24,7 +31,7 @@ const since = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
 
 function stop(message) {
   words.classList.remove("gone");
-  bar.parentElement.hidden = speed.hidden = true;
+  bar.parentElement.hidden = speed.hidden = tilting.hidden = true;
   say.innerHTML = message;
 }
 
@@ -262,14 +269,29 @@ async function main() {
 
   if (room?.deaths) game.outside();
   const controls = new Controls(window, canvas, document.getElementById("slower"), document.getElementById("faster"));
+  const tilt = new Tilt(game);
+  const lever = document.getElementById("lever"), gear = document.getElementById("gear");
+  controls.slider(lever, () => game.lever());
+  controls.press(document.getElementById("view"), VIEW_BIT);
+  controls.press(gear, GEAR_BIT);
+  document.getElementById("centre").addEventListener("touchstart", event => { event.preventDefault(); game.centre(); }, { passive: false });
+  // After the controls have seen it. The game says whether this is the moment to ask.
+  addEventListener("touchend", () => {
+    const { at, tap } = controls.lifted;
+    if (game.needs_the_sensors(...at, tap)) tilt.ask();
+  });
   const sound = new Sound(name => load([name], undefined, true).then(f => f[name]));
   canvas.focus();
+  // The browser's question about the sensors takes the page's attention, and gives it back. The flight waits for the
+  // answer: see where a picture is drawn.
+  let interrupted = false;
+  tilt.answered = () => { if (interrupted) game.resume(); interrupted = false; };
   const rest = () => { controls.release(); game.pause(); sound.rest(game.heard()); };
   const lamp = new Lamp();
   let flying = false, away = false;
   // The demo is flown by nobody, so nobody has to be watching.
   if (!here.has("demo")) {
-    addEventListener("blur", rest);
+    addEventListener("blur", () => { if (!tilt.asking) rest(); });
     document.addEventListener("visibilitychange", () => { if (document.hidden) { away = true; rest(); } });
     const guard = backPauses(rest);
     canvas.addEventListener("touchend", () => { if (flying) guard(); });
@@ -302,6 +324,8 @@ async function main() {
       game.glass(controls.touched ? canvas.clientHeight : 0, ...edges());
     }
     if (c.pressed) sound.wake();
+    tilt.watch();
+    game.slide(controls.lever ?? -1);
     let state;
     try {
       state = game.frame(now / 1000, width, height, c.device, c.buttons, c.pressed, c.keys, c.keysPressed, c.axes, c.pads);
@@ -317,8 +341,17 @@ async function main() {
     if (state & CLASSIC) return location.assign("/classic.html");
     flying = !!(state & FLYING);
     if (flying) away = false;
+    if (flying && tilt.asking) {
+      interrupted = true;
+      game.pause();
+    }
     if (controls.touched) lamp.keep(flying);
-    const use = BUTTONS[state >> 5 & 7];
+    const kind = state >> 5 & 7, use = BUTTONS[kind];
+    tilting.hidden = kind < TILTED;
+    if (!tilting.hidden) {
+      gear.hidden = kind === TILTED_HELICOPTER;
+      lever.style.setProperty("--at", game.lever().toFixed(3));
+    }
     if (use !== used) {
       used = use;
       speed.hidden = !use;

@@ -31,6 +31,8 @@ pub enum Order {
     /// Nearer to the leader, and further from him.
     Closer,
     Looser,
+    /// Under the leader to his other side.
+    CrossUnder,
 }
 
 /// Where the player is looking, from straight ahead: right and up, radians.
@@ -64,8 +66,14 @@ pub struct Hands {
     /// 0 idle, 1 dry, 2 full afterburner.
     throttle: f64,
     power: Lever,
-    /// The jet may look after the power near the runway.
+    /// The nose wheel follows the line on the ground.
     pub help: bool,
+    /// The jet looks after the power near the runway, and a thumb on glass says where to go.
+    pub easy: bool,
+    /// How far a held key has got to, right and back, -1..1.
+    keyed: [f64; 2],
+    /// The lever has come up against the stop before the burners.
+    stopped: bool,
     /// A thumb has asked to take off.
     go: bool,
     /// Power, or brakes when less than nothing, on the ground.
@@ -78,6 +86,10 @@ pub struct Hands {
     slide: Slide,
     /// Seconds of afterburner left from a click on the remote.
     lit: f64,
+    /// The phone itself is the stick: see tilt.rs.
+    pub tilted: bool,
+    /// Where a finger has the lever at the edge of the glass, 0..1, while it has it.
+    pub slider: Option<f64>,
 }
 
 /// What helped hands ask for.
@@ -104,9 +116,27 @@ struct Lever {
 /// On the approach the jet takes the power when it has been left alone this long.
 const POWER_FREE: f64 = 1.5;
 
+/// Seconds for a held key to bring the stick to where a key takes it: across, and back or forward. A key let go
+/// is a stick let go.
+const KEY_ACROSS: f64 = 0.33;
+const KEY_BACK: f64 = 0.60;
+const KEY_GONE: f64 = 0.02;
+/// How much of that comes at once, so that a tap is felt.
+const KEY_AT_ONCE: f64 = 0.25;
+/// Where a key takes the stick: a useful roll of about a hundred degrees a second and not two hundred, and
+/// most of a pull.
+const KEY_MOST: (f64, f64) = (0.50, 0.72);
+/// How far one tap on + or - moves the lever, 0..2, and seconds before a finger that stays goes on moving it.
+const TAP: f64 = 0.10;
+const STAYS: f64 = 0.35;
+
+/// Lower than this the lever at the edge of the glass is right down, and this near the middle it is in the notch.
+const IDLE: f64 = 0.06;
+const NOTCH: f64 = 0.03;
+
 /// How far a key moves the stick on the approach, for the nose and for the wings. A key is all or nothing,
 /// and a full pull near the ground is far too much.
-const GENTLE_KEYS: (f64, f64) = (0.2, 0.4);
+const GENTLE_KEYS: (f64, f64) = (0.28, 0.8);
 
 impl Default for Hands {
     fn default() -> Self {
@@ -116,6 +146,9 @@ impl Default for Hands {
             throttle: 0.8,
             power: Lever::default(),
             help: true,
+            easy: false,
+            keyed: [0.0; 2],
+            stopped: false,
             go: false,
             foot: 0.0,
             speed: SPEED_START,
@@ -123,14 +156,16 @@ impl Default for Hands {
             thumb: ThumbStick::default(),
             slide: Slide::default(),
             lit: 0.0,
+            tilted: false,
+            slider: None,
         }
     }
 }
 
 impl Hands {
     /// For a flight that begins with the power somewhere else.
-    pub fn holding(throttle: f64, help: bool) -> Hands {
-        Hands { throttle, help, ..Default::default() }
+    pub fn holding(throttle: f64, help: bool, easy: bool) -> Hands {
+        Hands { throttle, help, easy, ..Default::default() }
     }
 
     /// The intent until the next picture, and anything asked for by a press.
@@ -139,7 +174,8 @@ impl Hands {
         let device = Device::from_u32(input.device);
         if device != self.device {
             // Pick up where the last device left off, so that changing hands never jolts the engine.
-            let one_thumb = |d: Device| matches!(d, Device::Remote | Device::Touch);
+            let easy = self.easy;
+            let one_thumb = |d: Device| d == Device::Remote || d == Device::Touch && easy;
             if one_thumb(self.device) {
                 self.throttle = jet.throttle;
             }
@@ -154,7 +190,9 @@ impl Hands {
         match device {
             Device::Remote => self.remote(input, frame, dt),
             Device::Pad => self.pad(input, frame, dt),
-            Device::Touch => self.glass(input, frame, dt),
+            Device::Touch if self.tilted => self.tilt(input, frame, dt),
+            Device::Touch if self.easy => self.glass(input, frame, dt),
+            Device::Touch => self.stick_on_glass(input, frame, dt),
             Device::None | Device::Keyboard => self.keyboard(input, frame, dt),
         }
     }
@@ -170,16 +208,15 @@ impl Hands {
             Device::Remote => {
                 self.look.turn((0.0, 0.0), dt);
                 self.lit = if input.pressed & button::UP != 0 { LIT } else { (self.lit - dt).max(0.0) };
-                self.slide.still += dt;
                 let (heading, climb) = self.slide.ring((input.touching != 0).then_some(input.touch), jet.vel);
                 let power = if self.lit > 0.0 { 1.0 } else if held(button::DOWN) { -1.0 } else { 0.0 };
                 let orders = pressed(input.pressed, &[(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)]);
-                Eased { intent: Intent::Ring(Ring { heading, climb, power, speed, still: self.slide.still }), look: held(button::CLICK), orders }
+                Eased { intent: Intent::Ring(Ring { heading, climb, power, speed }), look: held(button::CLICK), orders }
             }
             Device::Pad => {
                 let (x, y) = round_dead_zone(input.left, 0.14);
                 self.look.turn(round_dead_zone(input.right, 0.18), dt);
-                let power = f64::from(input.triggers[1]) - f64::from(input.triggers[0]);
+                let power = self.pushed_to(jet).unwrap_or(f64::from(input.triggers[1]) - f64::from(input.triggers[0]));
                 let orders = [
                     (button::MENU, Order::Pause),
                     (button::R3, Order::ChangeView),
@@ -206,14 +243,25 @@ impl Hands {
         }
     }
 
-    /// Somebody else has been flying: start again from where the jet is going.
-    pub fn let_go(&mut self) {
-        self.slide = Slide::default();
+    /// How much of what these hands can ask for near the ground a pull is, -1..1.
+    pub fn whole_pull(&self, pitch: f64) -> f64 {
+        if matches!(self.device, Device::Keyboard | Device::None) { (pitch / (KEY_MOST.1 * GENTLE_KEYS.0)).clamp(-1.0, 1.0) } else { pitch }
     }
 
-    /// The jet is being kept in its place beside somebody, and the ring goes with it.
-    pub fn carried(&mut self) {
-        self.slide.carried();
+    /// Somebody else has moved the lever, and leaves it here.
+    pub fn leave_lever(&mut self, throttle: f64) {
+        self.throttle = throttle;
+    }
+
+    /// Which way the lever is being pushed.
+    pub fn pushes(input: &DeviceInput) -> f64 {
+        let key = |k: u32| f64::from(u8::from(input.keys & k != 0));
+        f64::from(input.triggers[1] - input.triggers[0]) + key(key::W) - key(key::S)
+    }
+
+    /// Somebody else has been flying: start again from where the jet is going.
+    pub fn let_go(&mut self) {
+        (self.slide, self.keyed) = (Slide::default(), [0.0; 2]);
     }
 
     /// Whether the pilot is asked to look round while the player flies unhelped.
@@ -231,6 +279,13 @@ impl Hands {
                 self.look.turn(round_dead_zone(input.right, 0.18), dt);
                 let (x, _) = round_dead_zone(input.left, 0.14);
                 (f64::from(input.triggers[1]) - f64::from(input.triggers[0]), soften(x) + held(button::RB) - held(button::LB))
+            }
+            Device::Touch if self.tilted => {
+                self.look.turn(round_dead_zone(input.right, 0.1), dt);
+                self.slide_lever();
+                // Pulled right down it is the brakes.
+                let go = self.throttle * 0.5;
+                (if go < IDLE { -0.6 } else { go }, soften(f64::from(input.left[0])))
             }
             Device::Remote | Device::Touch => {
                 self.look.turn((0.0, 0.0), dt);
@@ -259,16 +314,21 @@ impl Hands {
                 input.keys_pressed,
                 &[(key::ESCAPE, Order::Pause), (key::C, Order::ChangeView), (key::R, Order::Restart), (key::H, Order::Card)],
             ),
-            Device::Remote => pressed(input.pressed, &[(button::PLAY_PAUSE, Order::ChangeView), (button::MENU, Order::Pause)]),
+            Device::Remote | Device::Touch => pressed(input.pressed, &[(button::PLAY_PAUSE, Order::ChangeView), (button::MENU, Order::Pause)]),
             _ => pressed(input.pressed, &[(button::R3, Order::ChangeView), (button::MENU, Order::Pause), (button::OPTIONS, Order::Card)]),
         };
         // On a phone it is the one on the glass, which says it is down for as long as it is.
         let plus = device == Device::Touch && input.triggers[1] > 0.5;
         let tapped = plus && !self.go;
         self.go = plus;
-        let button = tapped || input.pressed & (button::A | button::CLICK) != 0 || input.keys_pressed & (key::ENTER | key::SPACE) != 0;
+        let a = if device == Device::Touch && !self.tilted { 0 } else { button::A };
+        let button = tapped || input.pressed & (a | button::CLICK) != 0 || input.keys_pressed & (key::ENTER | key::SPACE) != 0;
         if starting && button {
             orders.push(Order::Press);
+        }
+        // Tilted, there is no + to start with and a tap does it. Any other tap is the menu, as in the air.
+        if device == Device::Touch && input.pressed & button::A != 0 && !(starting && self.tilted) {
+            orders.push(Order::Pause);
         }
         (Intent::Drive(drive), orders)
     }
@@ -291,8 +351,8 @@ impl Hands {
             (button::MENU, Order::Pause),
             (button::A, Order::Again),
             (button::R3, Order::ChangeView),
+            (button::UP, Order::CrossUnder),
             (button::DOWN, Order::Gear),
-            (button::LEFT, Order::ChangeHandling),
             (button::RIGHT, Order::Timing),
             (button::OPTIONS, Order::Card),
         ];
@@ -304,9 +364,16 @@ impl Hands {
         self.look.turn((pair(key::L, key::J), pair(key::I, key::K)), dt);
         self.push_lever(pair(key::W, key::S), frame, dt);
         let (nose, wings) = if frame.approach.active { GENTLE_KEYS } else { (1.0, 1.0) };
+        let wanted = [pair(key::RIGHT, key::LEFT), pair(key::DOWN, key::UP)];
+        for ((now, wanted), all) in self.keyed.iter_mut().zip(wanted).zip([KEY_ACROSS, KEY_BACK]) {
+            // Let go or turned about, the stick is in the middle at once.
+            let there = if wanted * *now < 0.0 { 0.0 } else { wanted };
+            *now = approach(*now, there, dt / if there == 0.0 { KEY_GONE } else { all });
+        }
+        let [across, back] = self.keyed.map(|k| if k == 0.0 { 0.0 } else { k.signum() * (KEY_AT_ONCE + (1.0 - KEY_AT_ONCE) * k.abs()) });
         let intent = Controls {
-            pitch: nose * pair(key::DOWN, key::UP),
-            roll: wings * pair(key::RIGHT, key::LEFT),
+            pitch: nose * KEY_MOST.1 * back,
+            roll: wings * KEY_MOST.0 * across,
             yaw: pair(key::D, key::A),
             throttle: self.throttle,
             power_free: self.power.free,
@@ -319,9 +386,9 @@ impl Hands {
             (key::ENTER, Order::Again),
             (key::C, Order::ChangeView),
             (key::G, Order::Gear),
-            (key::T, Order::ChangeHandling),
             (key::P, Order::Timing),
             (key::H, Order::Card),
+            (key::X, Order::CrossUnder),
         ];
         (Intent::Hands(intent), pressed(input.keys_pressed, &orders))
     }
@@ -382,6 +449,68 @@ impl Hands {
         (Intent::Thumb(intent), pressed(input.pressed, &orders))
     }
 
+    /// A thumb on a phone is the stick: across is how fast it rolls, down the glass is back, and lifting lets go.
+    /// The two round buttons move the lever, which stays where it is put.
+    fn stick_on_glass(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
+        self.look.turn(round_dead_zone(input.right, 0.1), dt);
+        let push = f64::from(input.triggers[1] - input.triggers[0]);
+        let tap = push != 0.0 && self.pushed == 0.0;
+        self.pushed = if push == 0.0 { 0.0 } else { self.pushed + dt };
+        self.push_lever(if self.pushed > STAYS { push } else { 0.0 }, frame, dt);
+        if tap {
+            let to = (self.throttle + TAP * push).clamp(0.0, 2.0);
+            self.throttle = if self.throttle < 1.0 { to.min(1.0) } else { to };
+        }
+        let [x, y] = input.left.map(|v| soften(f64::from(v)));
+        let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, power_free: self.power.free, wheels_free: true, ..Default::default() };
+        let orders = [(button::A | button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)];
+        (Intent::Hands(intent), pressed(input.pressed, &orders))
+    }
+
+    /// The phone is the stick, and the lever is at the edge of the glass, where it stays as it was put. Any thumb
+    /// elsewhere looks round.
+    fn tilt(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
+        self.look.turn(round_dead_zone(input.right, 0.1), dt);
+        let jet = &frame.player;
+        let orders = [
+            (button::A | button::MENU, Order::Pause),
+            (button::PLAY_PAUSE, Order::ChangeView),
+            (button::DOWN, Order::Gear),
+        ];
+        let orders = pressed(input.pressed, &orders);
+        let [x, y] = input.left.map(|v| soften(f64::from(v)));
+        if self.easy && !jet.on_ground && jet.surfaces.gear == 0.0 && frame.approach.leg == Leg::None {
+            let power = self.pushed_to(jet).unwrap_or(0.0);
+            self.throttle = jet.throttle;
+            if power != 0.0 {
+                // Whatever speed there is when the lever is let go is the speed that stays.
+                self.speed = jet.cas.clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+            }
+            return (Intent::Lean(Lean { right: x, pull: -y, power, speed: self.speed }), orders);
+        }
+        self.push_lever(0.0, frame, dt);
+        self.slide_lever();
+        let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, power_free: self.power.free, wheels_free: true, ..Default::default() };
+        (Intent::Hands(intent), orders)
+    }
+
+    fn slide_lever(&mut self) {
+        let Some(at) = self.slider else { return };
+        // There is a notch at dry power, half way.
+        self.throttle = if (at - 0.5).abs() < NOTCH { 1.0 } else { 2.0 * at };
+        self.power = Lever::default();
+    }
+
+    /// For hands that hold a speed and not a lever: which way the finger on it wants the power to go.
+    fn pushed_to(&self, jet: &JetFrame) -> Option<f64> {
+        self.slider.filter(|_| self.tilted).map(|at| (4.0 * (at - 0.5 * jet.throttle)).clamp(-1.0, 1.0))
+    }
+
+    /// Where the lever is, 0..1, for whoever draws it.
+    pub fn lever(&self, jet: &JetFrame) -> f64 {
+        self.slider.unwrap_or(0.5 * if self.power.free { jet.throttle } else { self.throttle })
+    }
+
     fn push_lever(&mut self, by: f64, frame: &Frame, dt: f64) {
         let jet = &frame.player;
         self.power.rested = if by == 0.0 { self.power.rested + dt } else { 0.0 };
@@ -389,7 +518,7 @@ impl Hands {
         let has_speed =
             matches!(frame.approach.leg, Leg::Home | Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base | Leg::Final);
         let has_speed = has_speed || beside(frame);
-        if !self.help || !has_speed && !jet.on_ground {
+        if !self.easy || !has_speed && !jet.on_ground {
             self.power.free = false;
         } else if by != 0.0 {
             if self.power.free {
@@ -401,13 +530,17 @@ impl Hands {
             // Not on the ground: a lever pushed there is for taking off, and stays.
             self.power.free = true;
         }
-        self.throttle = (self.throttle + by * throttle_rate(jet.cas, self.throttle) * dt).clamp(0.0, 2.0);
+        let to = (self.throttle + by * throttle_rate(jet.cas, self.throttle) * dt).clamp(0.0, 2.0);
+        // There is a stop before the burners. The lever goes past it on another push.
+        self.stopped = by > 0.0 && (self.stopped || self.throttle < 1.0 && to >= 1.0);
+        self.throttle = if self.stopped { to.min(1.0) } else { to };
     }
 }
 
 /// Near enough to a leader that the speed to fly is his.
 fn beside(frame: &Frame) -> bool {
-    matches!(frame.wing.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot)
+    // On the runway and round the circuit the same press means something else.
+    !frame.player.on_ground && frame.approach.leg == Leg::None && matches!(frame.wing.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot)
 }
 
 pub(crate) fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {
@@ -523,7 +656,22 @@ mod tests {
         let mut hands = Hands::default();
         assert_eq!(controls(&mut hands, DeviceInput { left: [0.0, -1.0], ..pad() }).pitch, 1.0);
         let keys = DeviceInput { device: Device::Keyboard as u32, keys: key::DOWN, ..Default::default() };
-        assert_eq!(controls(&mut hands, keys).pitch, 1.0);
+        // A key brings it back over a moment, and lets go at once.
+        let first = controls(&mut hands, keys).pitch;
+        (0..60).for_each(|_| _ = controls(&mut hands, keys));
+        assert!(first > 0.1 && controls(&mut hands, keys).pitch > 1.5 * first);
+        (0..3).for_each(|_| _ = controls(&mut hands, DeviceInput { keys: 0, ..keys }));
+        assert_eq!(controls(&mut hands, DeviceInput { keys: 0, ..keys }).pitch, 0.0);
+    }
+
+    #[test]
+    fn the_lever_stops_before_the_burners_until_it_is_pushed_again() {
+        let mut hands = Hands::default();
+        let push = |hands: &mut Hands, n: u32, by: f32| (0..n).map(|_| controls(hands, DeviceInput { triggers: [0.0, by], ..pad() }).throttle).last().unwrap();
+        assert_eq!(push(&mut hands, 200, 1.0), 1.0);
+        push(&mut hands, 1, 0.0);
+        assert!(push(&mut hands, 200, 1.0) > 1.5);
+        assert!(push(&mut hands, 200, 0.0) > 1.5);
     }
 
     #[test]
@@ -538,7 +686,7 @@ mod tests {
 
     #[test]
     fn the_jet_takes_the_power_on_the_approach_and_gives_it_back_at_a_touch() {
-        let mut hands = Hands::default();
+        let mut hands = Hands { easy: true, ..Default::default() };
         let mut free =
             |frame: &Frame, trigger: f32| match fly(&mut hands, DeviceInput { triggers: [0.0, trigger], ..pad() }, frame) {
                 Intent::Hands(c) => (c.power_free, c.throttle),
@@ -575,7 +723,7 @@ mod tests {
                 DeviceInput { pressed: button::DOWN, ..Default::default() },
             ),
         ] {
-            let mut hands = Hands::default();
+            let mut hands = Hands { easy: true, ..Default::default() };
             let mut go = |input: DeviceInput, frame: &Frame| match fly(
                 &mut hands,
                 DeviceInput { device: device as u32, ..input },
@@ -591,6 +739,33 @@ mod tests {
             (frame.approach.leg, frame.player.on_ground) = (Leg::Final, false);
             assert!(!go(rest, &frame) && go(faster, &frame) && !go(rest, &frame));
         }
+    }
+
+    #[test]
+    fn on_the_ground_a_tilted_phone_steers_and_its_lever_goes_and_brakes() {
+        let mut frame = Frame::default();
+        frame.taxi.on = true;
+        let mut hands = Hands { tilted: true, ..Hands::holding(0.0, true, false) };
+        let mut drive = |lever: Option<f64>, left: [f32; 2], frame: &Frame, pressed: u32| {
+            hands.slider = lever;
+            let input = DeviceInput { device: Device::Touch as u32, left, pressed, ..Default::default() };
+            let mut last = None;
+            for i in 0..60 {
+                let (intent, orders) = hands.fly(&DeviceInput { pressed: if i == 0 { pressed } else { 0 }, ..input }, frame, FRAME);
+                last = Some((intent, if i == 0 { orders } else { last.map_or(vec![], |(_, o)| o) }));
+            }
+            match last {
+                Some((Intent::Drive(d), orders)) => (d, orders),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(drive(None, [0.0; 2], &frame, 0).0.brake > 0.5, "right down it brakes");
+        let (d, _) = drive(Some(0.4), [0.5, 0.0], &frame, 0);
+        assert!(d.go > 0.3 && d.brake == 0.0 && d.steer > 0.3, "{d:?}");
+        assert!(drive(None, [0.0; 2], &frame, 0).0.go > 0.3, "and it stays");
+        assert_eq!(drive(None, [0.0; 2], &frame, button::A).1, [Order::Pause]);
+        frame.start.step = StartStep::Cold;
+        assert_eq!(drive(None, [0.0; 2], &frame, button::A).1, [Order::Press]);
     }
 
     #[test]
@@ -610,7 +785,7 @@ mod tests {
 
     #[test]
     fn faster_is_one_step_then_a_run_and_a_tap_is_the_menu() {
-        let mut hands = Hands::default();
+        let mut hands = Hands { easy: true, ..Default::default() };
         let mut fly =
             |input: DeviceInput| hands.fly(&DeviceInput { device: Device::Touch as u32, ..input }, &flying(), FRAME);
         let speed = |intent: Intent| if let Intent::Thumb(t) = intent { t.speed } else { panic!("{intent:?}") };

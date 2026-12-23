@@ -1,7 +1,8 @@
 //! One friend: what flies him, and what he has been told to do.
 
 use super::join::{self, Hold, Place};
-use super::keep;
+use super::avoid::{self, Avoid};
+use super::touch;
 use super::rail::{Rail, bank_for};
 use super::roll::Roll;
 use crate::circuit;
@@ -14,7 +15,7 @@ use guns_core::frame::Leg;
 use guns_core::math::{G0, approach, cos, sin, tan, wrap_pi};
 use guns_core::units::{KT, deg};
 use guns_core::{DT, JetFrame, JetId, JetKind, Livery, Quat, Side, V3};
-use guns_flight::{Handling, Jet, Power, Stick};
+use guns_flight::{Handling, Jet, Stick};
 use std::sync::Arc;
 
 /// Where somebody is and how he is moving: all that anybody else needs of him.
@@ -24,6 +25,8 @@ pub struct Spot {
     pub vel: V3,
     pub acc: V3,
     pub bank: f64,
+    /// How fast he is rolling, right positive, radians a second.
+    pub rolling: f64,
     pub att: Quat,
     /// Calibrated airspeed, or near enough.
     pub cas: f64,
@@ -41,14 +44,15 @@ impl Spot {
             vel: jet.vel,
             acc: lift * (G0 * jet.lift_g) - up * (G0 * V3::UP.dot(up)),
             bank,
+            rolling: jet.rates.x,
             att: jet.att,
             cas: jet.cas(),
         }
     }
 
-    /// Right, up and ahead of the airframe itself.
-    pub fn wings(&self) -> [V3; 3] {
-        [self.att.right(), self.att.up(), self.att.forward()]
+    /// How fast the way he is going swings round, radians a second about each axis.
+    pub fn swing(&self) -> V3 {
+        self.vel.cross(self.acc) * (1.0 / self.vel.length_sq().max(1.0))
     }
 
     /// Right, up and ahead along the way he is going, with the wings level.
@@ -103,10 +107,7 @@ pub enum Order {
     Turn { bank: f64, knots: f64 },
     /// To a place beside somebody, and stay there.
     With { lead: JetId, place: Place },
-    /// Straight on at this height, slower than the player until he is near and then steady, so that
-    /// somebody new to it catches him without knowing why it was easy. Degrees and metres.
-    LetCatch { heading: f64, height: f64 },
-    /// To the player, from behind him and past the window if he is nowhere to be seen, and settle on that side of him. Done when he is there.
+    /// To the player from wherever he is, as fast as is sensible, and settle beside him. Done when he is there.
     Find { place: Place },
     /// Bring the flight home: up the runway, break, and land.
     Overhead,
@@ -174,7 +175,27 @@ pub struct Friend {
     /// many ticks until he looks again.
     floor: f64,
     look: u32,
+    /// He keeps clear of the player himself, while he flies on him.
+    avoid: Avoid,
+    /// Seconds that somebody has been about to run into him, and seconds since he broke away because of it.
+    alarm: f64,
+    pub broke: Option<f64>,
+    /// He has been hit.
+    pub fallen: bool,
 }
+
+/// How fast a leader rolls with somebody on his wing: thirty degrees of bank by the time he has turned thirty, as the
+/// Navy teaches it (T-34C formation, CNATRA), is about this at 300 knots.
+const SMOOTH: f64 = 0.078;
+/// How long a leader takes to believe that the one beside him is not going to stop, seconds; how far ahead he
+/// sees it coming; and how long he goes on breaking away.
+const BELIEVES: f64 = 0.7;
+const SEES: f64 = 2.2;
+const BREAKS: f64 = 4.0;
+/// Going to find somebody, he goes this much faster than him, but no faster than this in all, knots, until he is this
+/// near, metres.
+const HURRIES: (f64, f64) = (90.0, 480.0);
+const THERE: f64 = 2_500.0;
 
 /// Height over the ground that somebody leading keeps, how far ahead he looks, and the climb he plans on.
 const CLEAR: f64 = 350.0;
@@ -216,6 +237,10 @@ impl Friend {
             knots: 350.0,
             floor: f64::MIN,
             look: 0,
+            avoid: Avoid::default(),
+            alarm: 0.0,
+            broke: None,
+            fallen: false,
         };
         f.level = f.spot().pos.y;
         if let Body::Flight(flight) = &f.body
@@ -232,6 +257,21 @@ impl Friend {
             Body::Rail(r) => r.spot(),
             Body::Roll(r) => r.spot(),
         }
+    }
+
+    /// He flies on the player, or is on his way to, and it is for him to keep clear and not for the player.
+    pub fn follows_the_player(&self) -> bool {
+        matches!(self.doing(), Order::With { lead: PLAYER, .. } | Order::Find { .. } | Order::Follow { lead: PLAYER, .. })
+    }
+
+    /// Near enough to somebody to be worth keeping clear of, without working out anything else about him.
+    pub fn is_near(&self, pos: V3) -> bool {
+        let at = match &self.body {
+            Body::Flight(f) => f.jet.pos,
+            Body::Rail(r) => r.pos,
+            Body::Roll(_) => return false,
+        };
+        (at - pos).length_sq() < 800.0 * 800.0
     }
 
     pub fn known(&self) -> Known {
@@ -254,40 +294,30 @@ impl Friend {
         self.age += DT;
         self.since = self.since.map(|t| t + DT);
         let order = self.doing();
-        if matches!(order, Order::Find { .. }) && self.age <= DT * 1.5 {
-            self.come_from_behind(player);
+        if self.fallen {
+            match &mut self.body {
+                Body::Rail(r) => r.fall(),
+                Body::Flight(f) => f.step(&Intent::Stick(Stick::default()), land),
+                Body::Roll(_) => {}
+            }
+            return;
         }
         let him = self.spot();
-        match order {
-            Order::Go { knots, .. } | Order::Turn { knots, .. } => self.knots = knots,
-            Order::LetCatch { .. } => {
-                // Forty knots slower than whoever is coming until he is close. Then steady, so that there is
-                // something to match, and quicker only if he would otherwise go sailing past.
-                let me = self.spot();
-                let (away, faster) = (player.pos - me.pos, player.vel - me.vel);
-                let (far, closing) = (away.length(), -away.unit_or(V3::ZERO).dot(faster));
-                let wanted = if far > 420.0 {
-                    // Never quicker: the player's own speed may be set by his.
-                    self.knots.min(player.cas / KT - 40.0)
-                } else if closing > 5.0 + 0.05 * far {
-                    player.cas / KT
-                } else {
-                    self.knots
-                };
-                self.knots = approach(self.knots, wanted.clamp(250.0, 480.0), 12.0 * DT);
-            }
-            _ => {}
+        if let Order::Go { knots, .. } | Order::Turn { knots, .. } = order {
+            self.knots = knots;
         }
         // On the ground, on final and in his own turn onto it he has his hands full, and is out of the way.
         let busy = matches!(self.leg, Leg::LineUp | Leg::Roll | Leg::Rotate | Leg::RollOut | Leg::Final);
-        let dodge = if busy { V3::ZERO } else { keep::dodge(&him, player) };
+        let follows = matches!(order, Order::With { lead: PLAYER, .. } | Order::Find { .. });
+        self.watch_the_player(&him, player, busy || follows);
         let beside = |lead: JetId, place: &Place| {
             others.iter().find(|o| o.id == lead).map(|o| join::toward(&him, &o.spot, place, join::GENTLE))
         };
         let acc = match order {
             Order::With { lead, place } => beside(lead, &place),
             Order::Follow { lead, place, .. } if self.leg == Leg::None => beside(lead, &place),
-            Order::Find { place } => Some(join::toward(&him, player, &place, join::BRISK)),
+            // From far off he goes and gets there first, and joins when he can see what he is joining.
+            Order::Find { place } if !on_the_way(&him, player) => Some(join::toward(&him, player, &place, join::BRISK)),
             _ => None,
         };
         let done = match &mut self.body {
@@ -302,34 +332,37 @@ impl Friend {
             }
             Body::Rail(r) => {
                 match (acc, order) {
-                    (Some(acc), _) => r.push(acc + dodge),
+                    (Some(acc), _) => r.push(acc),
                     (None, Order::Go { heading, height, knots }) => {
                         let climb = ((height - him.pos.y) / 1_200.0).clamp(-0.12, 0.16);
                         r.steer(bank_for(wrap_pi(deg(heading) - him.vel.heading())), climb, knots * KT);
                     }
-                    (None, Order::LetCatch { heading, height }) => {
-                        let climb = ((height - him.pos.y) / 1_200.0).clamp(-0.12, 0.16);
-                        r.steer(bank_for(wrap_pi(deg(heading) - him.vel.heading())), climb, self.knots * KT);
+                    (None, Order::Find { .. }) => {
+                        let (bank, height, knots) = to_find(&him, player);
+                        r.steer(bank, ((height - him.pos.y) / 1_200.0).clamp(-0.12, 0.16), knots * KT);
                     }
                     (None, Order::Turn { bank, knots }) => {
                         r.steer(deg(bank), ((self.level - him.pos.y) / 1_500.0).clamp(-0.1, 0.1), knots * KT);
                     }
                     _ => r.steer(0.0, 0.0, him.vel.length()),
                 }
-                if acc.is_none() && dodge != V3::ZERO {
-                    r.push(dodge);
-                }
                 None
             }
             Body::Flight(f) => {
                 let wanted = match order {
                     Order::Turn { bank, .. } => deg(bank),
-                    Order::Go { heading, .. } | Order::LetCatch { heading, .. } => {
+                    Order::Go { heading, .. } => {
                         (3.0 * wrap_pi(deg(heading) - him.vel.heading())).clamp(-deg(45.0), deg(45.0))
+                    }
+                    Order::Find { .. } => {
+                        let (bank, height, knots) = to_find(&him, player);
+                        (self.level, self.knots) = (height, knots);
+                        bank
                     }
                     _ => 0.0,
                 };
-                self.lean = approach(self.lean, wanted, deg(9.0) * DT);
+                let wanted = if self.broke.is_some_and(|t| t < BREAKS) { self.lean } else { wanted };
+                self.lean = approach(self.lean, wanted, if matches!(order, Order::Find { .. }) { deg(30.0) } else { SMOOTH } * DT);
                 if self.look == 0 {
                     (self.floor, self.look) = (floor_ahead(&him, CLEAR, land), 30);
                 }
@@ -342,7 +375,17 @@ impl Friend {
                     // From here he is on his own, and if he has to go round he goes round by himself.
                     self.orders = vec![Order::Overhead];
                 }
-                let intent = fly(f, &mut self.hold, order, acc, dodge, (self.lean, self.level, self.knots), self.floor);
+                let mut intent = fly(f, &mut self.hold, order, acc, (self.lean, self.level, self.knots), self.floor);
+                if follows && !busy {
+                    self.avoid.watch(&f.jet, std::slice::from_ref(player), 3.0);
+                    if self.avoid.flying.is_some() {
+                        intent = Intent::Stick(self.avoid.stick(&f.jet));
+                    }
+                } else if self.broke.is_some_and(|t| t < BREAKS) {
+                    // Away and up, which is the way the one underneath is not going.
+                    let stick = Stick { roll: crate::safety::roll_to(&f.jet, self.lean), g: Some(4.0), ..Default::default() };
+                    intent = Intent::Stick(Stick { power: guns_flight::Power::Lever(1.0), ..stick });
+                }
                 f.step(&intent, land);
                 let leg = f.leg();
                 let began = leg != self.leg && matches!(leg, Leg::Roll | Leg::Break);
@@ -395,33 +438,31 @@ impl Friend {
         }
     }
 
-    /// Somebody who comes looking does it from where nobody was looking. If the player can see him now he
-    /// flies from where he is.
-    fn come_from_behind(&mut self, player: &Spot) {
-        let to = self.spot().pos - player.pos;
-        let [right, _, ahead] = player.axes();
-        let seen = to.length() < 4_500.0 && to.unit_or(V3::FORWARD).dot(ahead) > -0.2;
-        if seen || to.length() < 600.0 {
+    /// A leader flies on as if he were alone, and expects the one beside him to keep clear. If he sees that he will not,
+    /// he takes a moment to believe it, and then breaks away as hard as is needed. It may be too late.
+    fn watch_the_player(&mut self, him: &Spot, player: &Spot, busy: bool) {
+        self.broke = self.broke.map(|t| t + DT);
+        let (from, drift) = (player.pos - him.pos, player.vel - him.vel);
+        let closing = -from.unit_or(V3::ZERO).dot(drift);
+        if busy || self.broke.is_some_and(|t| t < BREAKS) || closing < 4.0 || from.length() > 60.0 + SEES * closing {
+            self.alarm = 0.0;
             return;
         }
-        let pos = player.pos - ahead * 900.0 + right * 160.0 + V3::UP * 25.0;
-        match &mut self.body {
-            Body::Flight(f) => {
-                let knots = f.jet.cas().max(player.cas) + 15.0;
-                **f = Flight::begin(f.jet.law, pos, player.vel.unit_or(ahead), knots);
-            }
-            Body::Rail(r) => *r = Rail::new(pos, player.vel * 1.1),
-            Body::Roll(_) => {}
+        let will_hit = (1..=8).map(|i| f64::from(i) * SEES / 8.0).any(|t| {
+            touch::room((him.pos, him.att), (player.pos + drift * t, player.att)) < 0.5
+        });
+        self.alarm = if will_hit { self.alarm + DT } else { 0.0 };
+        if self.alarm > BELIEVES {
+            (self.alarm, self.broke) = (0.0, Some(0.0));
+            self.lean = avoid::away_from(him, player);
         }
     }
 
-    /// Move him and change his speed, for [`keep::clear`].
-    pub fn shift(&mut self, by: V3, faster: V3) {
-        match &mut self.body {
-            Body::Flight(f) => (f.jet.pos, f.jet.vel) = (f.jet.pos + by, f.jet.vel + faster),
-            Body::Rail(r) => (r.pos, r.vel) = (r.pos + by, r.vel + faster),
-            // On the ground there is nowhere to go but along the line, and [`crate::taxi::follow`] sees to that.
-            Body::Roll(_) => {}
+    /// He has been hit, and goes down.
+    pub fn hit(&mut self) {
+        self.fallen = true;
+        if let Body::Flight(f) = &mut self.body {
+            f.collide();
         }
     }
 
@@ -431,7 +472,7 @@ impl Friend {
             Body::Rail(r) => JetFrame { agl: r.pos.y, ..r.frame() },
             Body::Roll(r) => r.frame(),
         };
-        JetFrame { id: self.id, side: Side::Friend, kind: self.kind, livery: self.livery, ..frame }
+        JetFrame { id: self.id, side: Side::Friend, kind: self.kind, livery: self.livery, alive: frame.alive && !self.fallen, ..frame }
     }
 }
 
@@ -441,7 +482,6 @@ fn fly(
     hold: &mut Hold,
     order: Order,
     acc: Option<V3>,
-    dodge: V3,
     (bank, level, knots): (f64, f64, f64),
     floor: f64,
 ) -> Intent {
@@ -449,11 +489,10 @@ fn fly(
     let jet = &f.jet;
     let steer = |bank: f64, height: f64, knots: f64| {
         let climb = ((height.max(floor) - jet.pos.y) / (7.0 * jet.vel.length())).clamp(-deg(8.0), deg(14.0));
-        let stick = circuit::Guide { bank, climb, speed: knots * KT }.stick(jet, 0.0, 0.0);
-        if dodge == V3::ZERO { stick } else { give_way(jet, bank, dodge, stick.power) }
+        circuit::Guide { bank, climb, speed: knots * KT }.stick(jet, 0.0, 0.0)
     };
     match (acc, order) {
-        (Some(acc), _) => Intent::Stick(hold.stick(jet, acc + dodge, 6.0)),
+        (Some(acc), _) => Intent::Stick(hold.stick(jet, acc, 6.0)),
         (None, Order::TakeOff) => {
             let lift = f.leg() == Leg::Rotate;
             Intent::Thumb(Thumb { go: true, touching: lift, y: if lift { -0.6 } else { 0.0 }, ..rest })
@@ -467,15 +506,25 @@ fn fly(
             Intent::Thumb(Thumb { touching: flare, y: if flare { -1.0 } else { 0.0 }, ..rest })
         }
         (None, _) if f.rollout.is_some() => Intent::Thumb(rest),
-        (None, Order::Go { height, .. } | Order::LetCatch { height, .. }) => Intent::Stick(steer(bank, height, knots)),
+        (None, Order::Go { height, .. }) => Intent::Stick(steer(bank, height, knots)),
         (None, _) => Intent::Stick(steer(bank, level, knots)),
     }
 }
 
-/// The turn he was in, and out of the way as well.
-fn give_way(jet: &Jet, bank: f64, dodge: V3, power: Power) -> Stick {
-    let along = jet.vel.unit_or(jet.att.forward());
-    let up = V3::UP.reject(along).unit_or(V3::UP);
-    let turning = up.cross(along) * (G0 * tan(bank.clamp(-1.2, 1.2)));
-    Stick { power, ..Hold::default().stick(jet, turning + dodge, 5.0) }
+/// Whether he is still too far off, or going too much another way, to think of joining.
+fn on_the_way(him: &Spot, player: &Spot) -> bool {
+    let to = player.pos - him.pos;
+    let far = to.length();
+    far > THERE || far > 500.0 && wrap_pi(him.vel.heading() - player.vel.heading()).abs() > deg(60.0)
+}
+
+/// Bank, height and airspeed, knots, to get to where the player will be by then.
+fn to_find(him: &Spot, player: &Spot) -> (f64, f64, f64) {
+    let to = player.pos - him.pos;
+    let speed = him.vel.length().max(100.0);
+    // Twice round is near enough: where he will be depends on how long it takes to get there.
+    let when = (0..2).fold(to.length() / speed, |t, _| (to + player.vel * t).length() / speed);
+    let aim = to + player.vel * when.min(60.0);
+    let off = wrap_pi(aim.heading() - him.vel.heading());
+    ((2.2 * off).clamp(-deg(60.0), deg(60.0)), player.pos.y + 60.0, (player.cas / KT + HURRIES.0).min(HURRIES.1))
 }
