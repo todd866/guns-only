@@ -46,8 +46,8 @@ debug = false
 strip = "debuginfo"
 
 # What is decided and written on the page is little of a picture's time and most of the program. What lives on the land takes
-# a third longer to put into a picture like this, which is an eighth of a millisecond. The renderer like this is 14 kB less to wait for, and what it does itself in a picture, about
-# a millisecond drawn in software, came out no different.
+# a third longer to put into a picture like this, which is an eighth of a millisecond. The renderer is 14 kB
+# smaller like this, and what it does itself in a picture, about a millisecond, came out no different.
 [profile.web.package]
 guns-app = { opt-level = "z" }
 guns-life = { opt-level = "z" }
