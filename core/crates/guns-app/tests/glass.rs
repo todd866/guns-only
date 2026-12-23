@@ -1,7 +1,7 @@
 //! A thumb on a phone, with no display.
 
 use guns_app::runway::Runway;
-use guns_app::{App, Buttons, Glass, Land, Go, Page, Plain};
+use guns_app::{App, Buttons, Glass, Land, Go, Page, Plain, Told};
 use guns_core::frame::Leg;
 use guns_core::units::deg;
 use guns_core::{Device, DeviceInput, button, v3};
@@ -9,6 +9,9 @@ use guns_core::{Device, DeviceInput, button, v3};
 const TALL: f32 = 390.0;
 const WIDE: f32 = 844.0;
 const GLASS: Glass = Glass { tall: TALL, edges: [47.0, 0.0, 47.0, 21.0] };
+
+mod by_name;
+use by_name::Menus;
 
 struct Phone {
     app: App,
@@ -114,9 +117,8 @@ fn a_tap_opens_the_menu_chooses_a_line_and_beside_it_goes_back() {
     assert_eq!(p.app.page(), Page::Paused);
     p.tap(20.0, 20.0);
     assert_eq!(p.app.page(), Page::Flying);
-    // "End flight" is last in the second column.
     p.tap(400.0, 200.0);
-    p.line(8, 9);
+    p.line("end");
     assert_eq!(p.app.page(), Page::Title);
     p.tap(400.0, 200.0);
     assert_eq!(p.app.page(), Page::Flying);
@@ -137,20 +139,20 @@ impl Land for Field {
     }
 }
 
-impl Phone {
-    /// Tap this line of a list of so many.
-    fn line(&mut self, i: usize, count: usize) {
-        let wide = 1080.0 * WIDE / TALL;
-        let [l, t, r, b] = GLASS.lines(wide, count)[i];
-        self.tap((l + r) * 0.5 * TALL / 1080.0, (t + b) * 0.5 * TALL / 1080.0);
+impl Menus for Phone {
+    fn app(&self) -> &App {
+        &self.app
     }
-    /// Something else to fly: which, of the page of them.
+    fn line(&mut self, name: &str) {
+        let [x, y] = Told::middle(&self.app.told(), name, 1080.0 * WIDE / TALL);
+        self.tap((x + 1.0) * 0.5 * WIDE, (1.0 - y) * 0.5 * TALL);
+    }
+}
+
+impl Phone {
     fn begin(&mut self, go: Go) {
         self.tap(400.0, 200.0);
-        self.line(2, 9);
-        let all = Go::over(&guns_render::guns_world::maps::CANYON);
-        let which = all.iter().position(|g| *g == go).expect("it is there");
-        self.line(which, all.len());
+        self.choose(go);
         assert_eq!(self.app.page(), Page::Flying);
     }
     fn leg(&self) -> Leg {

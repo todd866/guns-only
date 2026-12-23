@@ -107,3 +107,6 @@ analysis/owner-pilot-rows.jsonl
 # A node_modules SYMLINK (agents link the main checkout's install into a worktree) is a file,
 # which the **/node_modules/ directory rule above does not match.
 node_modules
+
+# The days of the campaign's mail (docs/game/inbox.md). They are kept elsewhere; two for the tests are in the repository.
+core/assets/inbox/

@@ -8,6 +8,7 @@ What can be added today, what is agreed but not built, and how each is checked. 
 | A radio exchange | the same file, moments called `radio.` | format agreed; nothing plays a sequence yet: job radio-exchanges |
 | A mission | an entry in `core/crates/guns-app/src/mission/list.rs`, and its words | built on `native-game` |
 | A place | a constant beside the mission that uses it | built on `native-game` |
+| An errand | one text file in `core/crates/guns-app/src/foot/errands`, and its places in `places.txt` there | built |
 | A page of the story | one text file a chapter | direction agreed; not built: job pages-engine |
 
 `tools/gate --words FILE` checks a words file. [examples/words.txt](examples/words.txt) is a small complete one.
@@ -64,6 +65,24 @@ East and north in metres from the middle of the map; heights come from the groun
     const DOT: Place = [-39_428.0, -22_322.0];
 
 Check it by drawing it. Real places move when the real map of Alaska lands (branch `native-alaska`), so write down what must be true of the place (which side of the river, what it can see) and not only the numbers.
+
+## An errand
+
+**Built.** From somewhere to somewhere else, by truck and on foot, for somebody. One text file each:
+
+    title: TO THE JET
+    asks: THE DUTY DESK
+    says: The truck's wanted at the ramp. Leave it by the road, and walk out to your jet.
+    from: gate-road
+    by: truck
+    to: ramp-road
+    by: foot
+    to: own-jet
+    gives: flight alaska-ramp-06
+
+There may be any number of `by` and `to`. `gives` is `nothing`, or a flight by the word the address bar uses for it. Places are in `places.txt`, which says how to write one. Give the file its line in `ERRANDS`, in `errand.rs`, and run `guns errands`: it finds the way as a player would have to, and says what cannot be reached.
+
+A gate stands wherever the way passes a place of the kind `gate`. **Nothing about a gate, a building or a routine may be taken from how a real base is run.**
 
 ## A page
 

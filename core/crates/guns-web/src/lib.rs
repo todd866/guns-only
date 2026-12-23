@@ -13,7 +13,7 @@ use guns_app::teach::Move;
 use guns_app::tilt::Reading;
 use guns_app::{App, Craft, CraftAssets, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, Terrain, load_heavies_from, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
-use guns_core::{Device, DeviceInput, Held, JetKind, Livery};
+use guns_core::{Device, DeviceInput, Held, JetKind, Livery, key};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::guns_world::Map;
 use guns_render::land::arrive::Arrival;
@@ -119,6 +119,23 @@ const ANTHEM: u32 = 1 << 9;
 const TRAINER: u32 = 1 << 10;
 const AEROPLANE: u32 = 1 << 11;
 
+/// Along the way of an errand with the arrows, for the page's test. It stops short of a line and of the end of a drive.
+fn along(f: &guns_app::foot::Foot) -> DeviceInput {
+    // Past the nose of the truck before he turns: it may be in between.
+    let beside = f.offered().is_some_and(|p| p.outcome == guns_app::foot::Outcome::GetIn);
+    let aside = if beside { 0.0 } else { f.aside() };
+    let (turns, fast, speed) = if f.drives {
+        let left = f.line_ahead().unwrap_or(f.left()) - 16.0;
+        (0.05, (0.3 * left).clamp(0.0, if aside.abs() > 0.25 { 6.0 } else { 12.0 }), f.truck.car.speed())
+    } else {
+        (0.3, if f.left() > 10.0 { 99.0 } else { 0.0 }, 0.0)
+    };
+    let turn = if aside > turns { key::RIGHT } else if aside < -turns { key::LEFT } else { 0 };
+    // On foot the arrows point where he goes, as he sees it.
+    let go = if !f.drives && speed < fast && aside.abs() > 1.2 { if aside.abs() > 2.0 { key::DOWN } else { 0 } } else if speed < fast { key::UP } else if f.drives && speed > fast + 0.5 && speed > 0.3 { key::DOWN } else { 0 };
+    DeviceInput { device: Device::Keyboard as u32, keys: turn | go, ..Default::default() }
+}
+
 #[wasm_bindgen]
 impl Game {
     /// Begin with the little that a first flight needs: the floor map, and a light copy of the jet.
@@ -163,6 +180,18 @@ impl Game {
         let field = CloudField { weather: weather_over(self.map), grid: renderer.cloud_grid(), hull, room, top };
         renderer.give_clouds(&field);
         Ok(())
+    }
+
+    /// The days of a campaign, if the page has any.
+    pub fn mail(&mut self, pack: &[u8]) {
+        self.app.give_mail(&String::from_utf8_lossy(pack));
+    }
+    /// Whether letters from a keyboard are words to look for, and one of them.
+    pub fn writes(&self) -> bool {
+        self.app.writes()
+    }
+    pub fn write(&mut self, letter: char) {
+        self.app.write(letter);
     }
 
     /// Once, before the first picture.
@@ -287,15 +316,16 @@ impl Game {
     }
 
     /// For the page's test: so many seconds flown unseen by somebody with keys who does as he is told, or as many as it
-    /// takes to the results.
+    /// takes to the results. On an errand, along the way and no farther than where something is to be done.
     pub fn fly_on(&mut self, seconds: f64) {
         const STEP: f64 = 1.0 / 60.0;
         let clock = self.shown_at;
         for _ in 0..(seconds / STEP) as u32 {
-            if self.app.run().is_none_or(|r| r.stage != guns_app::mission::Stage::Fly) {
-                break;
-            }
-            let input = self.pilot.input(&self.app, STEP);
+            let input = match self.app.on_foot() {
+                Some(f) => along(f),
+                None if self.app.run().is_none_or(|r| r.stage != guns_app::mission::Stage::Fly) => break,
+                None => self.pilot.input(&self.app, STEP),
+            };
             self.ahead += STEP;
             self.app.advance(clock + self.ahead, &input);
         }
@@ -344,6 +374,17 @@ impl Game {
         [&hands[..], &place[..]].concat()
     }
 
+    /// Every line of the menu that is open, for the page's test, as JSON: its name, what it says, whether it is lit, which column
+    /// it is in, and on a phone the middle of it, as shares of the picture across and down.
+    pub fn menu(&self) -> String {
+        let wide = self.app.wide() as f64;
+        let line = |t: &guns_app::Told| {
+            let at = t.area.map_or("null".into(), |[l, top, r, b]| format!("[{:.5},{:.5}]", f64::from(l + r) * 0.5 / wide, f64::from(top + b) * 0.5 / 1080.0));
+            format!("{{\"name\":{:?},\"says\":{:?},\"lit\":{},\"column\":{},\"at\":{at}}}", t.name, t.says, t.lit, t.column)
+        };
+        format!("[{}]", self.app.told().iter().map(line).collect::<Vec<_>>().join(","))
+    }
+
     /// What is being said, or asked for in the first mission, for the page's test.
     pub fn said(&self) -> String {
         let caption = self.app.caption();
@@ -357,11 +398,20 @@ impl Game {
         if let Some(w) = self.app.driving().or(self.app.towing().map(|t| &t.wheels)) {
             return format!("{:.1} m", w.gone);
         }
+        // On an errand: which leg, what the button does, metres to the end of the leg and to where he is to stop, how far to the
+        // right the way goes, and how fast he is.
+        if let Some(f) = self.app.on_foot() {
+            let line = f.line_ahead().unwrap_or(-1.0);
+            return format!("{}|{}|{:.1}|{line:.1}|{:.2}|{:.1}", f.leg, f.offered().map_or("", |p| p.prompt), f.left(), f.aside(), if f.drives { f.truck.car.speed() } else { f.person.vel.length() });
+        }
         if let Some(t) = self.app.run().and_then(|r| r.trail()) {
             return t.due().map_or("", |call| call.name()).into();
         }
         if let Some(r) = self.app.run().and_then(|r| r.rejoin()) {
             return format!("{:?}", r.part);
+        }
+        if let Some(d) = self.app.run().and_then(|r| r.duel()) {
+            return d.round.ended.map_or(format!("fight {}", d.won), |end| format!("{end:?}"));
         }
         if let Some(c) = self.app.run().and_then(|r| r.closed()) {
             return format!("{:?} {}", c.leg, c.laps.len());

@@ -33,7 +33,11 @@ pub fn timed(id: &str, args: &[String]) {
     let map = guns_app::mission::list::find(id).expect("a mission").map;
     let assets = Assets::read_with(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref(), map).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
-    let mut app = App::new(Box::new(ground), b"begun yes\nmet speed height ring compass power ground load runway ladder\nview chase", false);
+    let view = std::env::var("GUNS_VIEW").unwrap_or("chase".into());
+    // How many rounds against somebody have been won already: `GUNS_WON=2`.
+    let won = std::env::var("GUNS_WON").map_or(String::new(), |n| format!("\nbest {id} 0 {n}"));
+    let saved = format!("begun yes\nmet speed height ring compass power ground load runway ladder\nview {view}{won}");
+    let mut app = App::new(Box::new(ground), saved.as_bytes(), false);
     assert!(app.begin_mission(id));
     app.bring_to_life(stage.land());
     stage.clouds(&app.scene().weather);

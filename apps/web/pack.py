@@ -17,8 +17,14 @@ import json
 import lzma
 import re
 import struct
+import subprocess
 import sys
 from pathlib import Path
+
+if __name__ == "__main__":
+    # Before anything else: it stops here if there is mail that is not for everybody.
+    if subprocess.run([sys.executable, Path(__file__).resolve().parents[2] / "tools/private-mail", sys.argv[1]]).returncode:
+        sys.exit(1)
 
 import numpy as np
 import zstandard
@@ -115,6 +121,25 @@ def skin(color, detail, side, quality, rough=None):
     return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), rough or quality)
 
 
+def plainer(model):
+    """A model to the nearest half millimetre, with its faces to the nearest half degree: what goes beyond that cannot be seen
+    in the few seconds that it is, and does not squeeze. The file is laid out as before."""
+    long = struct.unpack_from("<I", model, 12)[0]
+    layout, start = json.loads(model[20 : 20 + long]), 28 + long
+    body = bytearray(model)
+    steps = {"POSITION": 2048, "NORMAL": 128, "TEXCOORD_0": 8192}
+    for mesh in layout["meshes"]:
+        for part in mesh["primitives"]:
+            for name, which in part["attributes"].items():
+                values = layout["accessors"][which]
+                view = layout["bufferViews"][values["bufferView"]]
+                assert values["componentType"] == 5126 and "byteStride" not in view, name
+                at, count = start + view.get("byteOffset", 0), view["byteLength"] // 4
+                exact = np.frombuffer(model, "<f4", count, at)
+                body[at : at + 4 * count] = (np.round(exact * steps[name]) / steps[name] + 0.0).astype("<f4").tobytes()
+    return bytes(body)
+
+
 def squeezed_hard(body):
     """As a .lzma file, which unsqueeze.js opens: a quarter smaller than gzip, and slower to open. For what is waited for."""
     tries = []
@@ -163,7 +188,7 @@ def main(assets, out, code, sound):
     worlds = {number: (assets / "world" / m["world"]).read_bytes() for number, m in MAPS.items()}
     for number, m in MAPS.items():
         put(f"floor-{number}", True, floor_map(worlds[number], m["step"]))
-    put("jet-light", True, (models / "f22_lod1.glb").read_bytes())
+    put("jet-light", True, plainer((models / "f22_lod1.glb").read_bytes()))
     put("jet-light-color", True, color, squeeze=False)
     put("jet-light-planes", True, planes, squeeze=False)
 
@@ -195,6 +220,11 @@ def main(assets, out, code, sound):
         for kind in ("roads", "towns"):
             if kind in m:
                 put(f"{kind}-{number}", False, (assets / "world" / m[kind]).read_bytes(), squeeze=False)
+
+    # The days of a campaign, which this repository does not have.
+    days = sorted((assets / "inbox").glob("day-*.txt"))
+    if days:
+        put("mail", False, "\n".join(f"== day {int(d.stem[4:])}\n{d.read_text()}" for d in days).encode())
 
     (out / "files.json").write_text(json.dumps(files, indent=1) + "\n")
     for name, f in files.items():

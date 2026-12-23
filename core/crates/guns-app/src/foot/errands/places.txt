@@ -1,0 +1,15 @@
+# Places that errands go to, on the map of Alaska. One a line:
+#
+#   name | east north | heading | how | what it is called on the screen
+#
+# East and north are metres from the middle of the map. The heading is the way one faces there, degrees; at a gate it is the way in.
+# How: road, where something on wheels can stand; foot; jet, which is climbed into; gate, a barrier across a road.
+# `guns errands` checks every one of them: that it is dry, clear of buildings, and can be reached.
+#
+# The gate is invented, and so is where it stands: where the drive wanted one, without a look at where any real one is. Nothing
+# about it is how a real one is run.
+
+gate-road  | -36931 -7363.4 | 81.5 | road | THE ROAD IN
+gate       | -36820.7 -7343.9 | 80.6 | gate | THE GATE
+ramp-road  | -36538 -6900   | 16   | road | THE RAMP
+own-jet    | -36492 -6800 | 5   | jet  | YOUR JET

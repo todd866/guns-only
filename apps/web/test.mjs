@@ -1,6 +1,6 @@
 // Opens the built page in a real browser and watches it fly.
 //
-//   node test.mjs SITE OUT_FOLDER [demo|phone|tilt|pilot|travel|low|flypast|loop|closed|gravel|drive|trail|rejoin|desk|upright|lying] [MAP...]
+//   node test.mjs SITE OUT_FOLDER [demo|phone|tilt|pilot|mail|travel|low|flypast|loop|closed|gravel|drive|duel|foot|trail|rejoin|desk|upright|lying] [MAP...]
 //
 // SITE is what build.sh made, and each MAP a name from main.js, for the demo; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
 // real graphics card. Sound is measured and never played.
@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
-import { driveAbout, flyTheFlypast, flyTheLaps, flyToTheBar, flyTheLoop, flyTheLowRoute, flyTheRejoin, flyTheTrail, goToAlaska, visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
+import { driveAbout, flyTheDuel, flyTheFlypast, flyTheLaps, flyToTheBar, flyTheLoop, flyTheLowRoute, flyTheRejoin, flyTheTrail, goOnFoot, goToAlaska, readTheMail, visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
 import { flyByTilting } from "./test-tilt.mjs";
 import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
@@ -104,6 +104,7 @@ try {
   for (const kind of ["desk", "upright", "lying"]) if (wanted(kind)) await visitForTheFirstTime(browser, address, out, watch, kind);
   if (wanted("phone")) await flyWithAThumb(browser, address, out, watch);
   if (wanted("tilt")) await flyByTilting(browser, address, out, watch);
+  if (wanted("mail")) for (const kind of ["desk", "upright"]) await readTheMail(browser, address, out, watch, kind);
   if (wanted("travel")) for (const kind of ["desk", "upright"]) await goToAlaska(browser, address, out, watch, kind);
   if (wanted("low")) await flyTheLowRoute(browser, address, out, watch);
   if (wanted("flypast")) await flyTheFlypast(browser, address, out, watch);
@@ -111,6 +112,8 @@ try {
   if (wanted("rejoin")) await flyTheRejoin(browser, address, out, watch);
   if (wanted("closed")) await flyTheLaps(browser, address, out, watch);
   if (wanted("drive")) await driveAbout(browser, address, out, watch);
+  if (wanted("duel")) await flyTheDuel(browser, address, out, watch);
+  if (wanted("foot")) await goOnFoot(browser, address, out, watch);
   if (wanted("gravel")) await flyToTheBar(browser, address, out, watch);
   if (wanted("trail")) await flyTheTrail(browser, address, out, watch);
   if (wanted("demo")) for (const map of maps) await flyTheDemo(map);

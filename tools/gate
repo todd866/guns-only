@@ -182,6 +182,9 @@ def budgets():
 
 
 def tests():
+    r = run(sys.executable, "-m", "unittest", "discover", "-s", "tools", "-p", "test_private_mail.py")
+    if r.returncode:
+        yield r.stderr
     yield from cargo("test", "--locked", "--workspace", "--profile", "quick")
 
 

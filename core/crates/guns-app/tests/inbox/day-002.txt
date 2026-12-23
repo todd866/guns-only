@@ -1,0 +1,37 @@
+[fly]
+from: Scheduling
+to: All pilots
+subject: Today's schedule (corrected)
+at: 06:30
+gives: flight alaska-bar
+
+1000 Small aeroplane to the gravel bar and back.
+
+The simulator is closed for repairs.
+
+[box-kept]
+from: Squadron bar
+to: You
+subject: Your blue box
+at: 07:15
+needs: claimed
+
+It is on the top shelf with your name on it. Please take it home by Friday.
+
+[box-gone]
+from: Squadron bar
+to: All pilots
+subject: Blue box
+at: 07:15
+needs: not claimed
+
+Nobody asked for the blue box, so it has gone.
+
+[key]
+from: Front desk
+to: All drivers
+subject: Van key found
+at: 09:20
+about: van-3
+
+A van key was handed in by somebody from the float plane base at Lake Hood. It is at the front desk.

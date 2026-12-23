@@ -134,6 +134,6 @@ fn menus(stage: &mut Stage, folder: &str, size: (u32, u32), saved: &[u8]) {
     press(&mut app, 0);
     press(&mut app, key::ESCAPE);
     stage.picture_under(&app.scene(), &app.overlay(size)).save(&format!("{folder}/90-menu.png"));
-    [key::DOWN, key::DOWN, key::ENTER, key::DOWN, key::DOWN].into_iter().for_each(|k| press(&mut app, k));
+    [key::DOWN, key::DOWN, key::DOWN, key::ENTER, key::DOWN, key::DOWN].into_iter().for_each(|k| press(&mut app, k));
     stage.picture_under(&app.scene(), &app.overlay(size)).save(&format!("{folder}/91-help.png"));
 }
