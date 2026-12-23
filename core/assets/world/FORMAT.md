@@ -1,5 +1,7 @@
 # The maps' files
 
+`tools/world/alaska/` makes the three files of the Alaska map from open data: see its README.md.
+
 # world.gwp and alaska.gwp, format GOWORLD1
 
 Little endian. Reader: `guns_world::Pack`. It decodes the whole file in 1.1 s on one thread of a Colab CPU; tiles are independent, so decode in parallel.

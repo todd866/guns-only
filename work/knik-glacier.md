@@ -2,7 +2,7 @@ title: The Knik glacier
 area: world
 rank: 88
 size: 3h
-state: open
+state: done
 needs: alaska-map
 skills: wgsl, graphics
 files: core/crates/guns-render/src/
