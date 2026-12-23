@@ -111,9 +111,11 @@ fn liner(l: &Liner, near: bool) -> Solid {
         }
         let r = 0.30 * (l.rides - l.high);
         for (x, z) in [(1.05 * w, -0.4), (-1.05 * w, -0.4), (0.0, nose - 0.12 * l.long)] {
+            s.moves(Joint::Folds { into: [0.5 * x, y - 0.5 * h, z] });
             s.limb([x, r, z], [x, y - 0.8 * h, z], [0.16, 0.22], &METAL);
             s.block([x - 1.2 * r, 0.0, z - 1.3 * r], [x + 1.2 * r, 2.0 * r, z + 1.3 * r], &DARK);
         }
+        s.moves(Joint::Fixed);
     }
     s
 }
@@ -158,8 +160,10 @@ pub(super) fn commuter() -> Made {
             s.shift = [3.95 * hand, 0.0, 0.0];
             s.tube(&[[-2.6, 3.4, 0.2, 0.2], [-0.6, 3.25, 0.48, 0.62], [2.6, 3.3, 0.42, 0.52], [3.6, 3.3, 0.15, 0.15]], if near { 8 } else { 5 }, |_, _| WHITE);
             if near {
+                s.moves(Joint::Folds { into: [0.0, 3.3, -0.2] });
                 s.limb([0.0, 0.5, 0.0], [0.0, 2.9, -0.2], [0.10, 0.12], &METAL);
                 s.block([-0.35, 0.0, -0.45], [0.35, 0.9, 0.45], &DARK);
+                s.moves(Joint::Fixed);
             }
             propeller(&mut s, [0.0, 3.3, 3.5], 1.98, 2);
             s.shift = [0.0; 3];
@@ -167,7 +171,9 @@ pub(super) fn commuter() -> Made {
         fin(&mut s, [3.2, -6.8, -11.4], [7.5, -10.0, -12.4], 0.35, &TINT);
         wing(&mut s, [0.0, 7.4, -10.2, -12.3], [4.0, 7.45, -10.7, -12.2], 0.2, &WHITE, &METAL.open(0.8));
         if near {
+            s.moves(Joint::Folds { into: [0.0, 1.6, 7.9] });
             s.block([-0.25, 0.0, 7.6], [0.25, 0.65, 8.2], &DARK);
+            s.moves(Joint::Fixed);
         }
         s
     };
@@ -269,4 +275,37 @@ pub(super) fn rotorcraft() -> Made {
         s
     };
     (make(true), make(false), [[0.68, 0.7, 1.7, 1.2, 0.1, 1.0], [0.12, 0.12, 2.6, 1.85, -4.0, 0.9]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As big as the real ones, and cheap: a hundred of them may stand on one airfield.
+    #[test]
+    fn they_are_the_right_size_and_cost_little() {
+        // Across, long and high, metres.
+        for (name, (near, far, _), size, most) in [
+            ("jumbo", jumbo(), [64.4, 70.7, 19.4], [1_200, 420]),
+            ("widebody", widebody(), [60.9, 64.0, 18.5], [1_200, 420]),
+            ("airliner", airliner(), [35.8, 39.5, 12.5], [1_200, 420]),
+            ("commuter", commuter(), [27.4, 23.0, 7.5], [700, 260]),
+            ("lightplane", lightplane(), [11.0, 8.3, 2.7], [420, 330]),
+            ("cub", cub(), [10.8, 6.9, 2.2], [420, 330]),
+            ("glider", glider(), [15.0, 7.6, 2.3], [300, 220]),
+            ("rotorcraft", rotorcraft(), [10.0, 9.0, 3.1], [420, 300]),
+        ] {
+            let span = |k: usize| {
+                let of = near.corners.iter().map(|c| c.at[k]);
+                of.clone().fold(f32::MIN, f32::max) - of.fold(f32::MAX, f32::min)
+            };
+            let found = [span(0), span(2), span(1)];
+            let count = [near.indices.len() / 3, far.indices.len() / 3];
+            println!("{name}: {found:.1?} m, {count:?} triangles");
+            assert!((0..3).all(|k| (found[k] - size[k]).abs() < 0.08 * size[k] + 0.2), "{name}: {found:?}");
+            assert!(count[0] <= most[0] && count[1] <= most[1], "{name}: {count:?}");
+            let lowest = near.corners.iter().map(|c| c.at[1]).fold(f32::MAX, f32::min);
+            assert!((-0.1..0.1).contains(&lowest) || name == "glider", "{name}: {lowest}");
+        }
+    }
 }

@@ -73,6 +73,8 @@ fn posed(corner: vec3f, normal: vec3f, pivot: vec3f, joint: vec4u, one: One, bef
   } else if (kind == 9u) {
     let q = pivot.xz + swung(corner.xz - pivot.xz, fract(frame.sun.w * 5.7) * 6.2832);
     p = vec3f(q.x, corner.y, q.y);
+  } else if (kind == 10u) {
+    p = mix(corner, pivot, one.pose.y);
   }
   return Placed(one.at.xyz - one.moved.xyz * before + turned(one.turn, p * one.at.w), turned(one.turn, n));
 }

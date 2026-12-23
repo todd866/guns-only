@@ -10,7 +10,7 @@ use crate::airway::{Airway, Fix, circles, fix};
 use crate::chance::{hash, pick};
 use crate::country::Country;
 use crate::picture::{Body, Moment, Picture, Shape, Wake};
-use guns_core::math::{G0, atan2};
+use guns_core::math::{G0, atan2, smoothstep};
 use guns_core::units::{FT, deg};
 use guns_core::{JetFrame, Quat, V3};
 use std::sync::Arc;
@@ -156,8 +156,8 @@ fn paint(shape: Shape, chance: f64) -> [f32; 3] {
 }
 
 /// How each looks before it is lit: `lamp` is the landing lights, 0..1.
-fn body(shape: Shape, tint: [f32; 3], at: V3, turn: Quat, vel: V3, flies: bool, lamp: f32) -> Body {
-    Body { shape, at, turn, scale: 1.0, tint, pose: [0.0, 0.0, if flies { 1.0 } else { 0.0 }, lamp], vel }
+fn body(shape: Shape, tint: [f32; 3], at: V3, turn: Quat, vel: V3, flies: bool, wheels_up: f32, lamp: f32) -> Body {
+    Body { shape, at, turn, scale: 1.0, tint, pose: [0.0, wheels_up, if flies { 1.0 } else { 0.0 }, lamp], vel }
 }
 
 impl Sky {
@@ -264,14 +264,17 @@ impl Sky {
                 continue;
             }
             let speed = s.vel.length();
-            let flies = at.y - ground(land, at) > 1.0 && speed > 12.0;
+            let over = at.y - ground(land, at);
+            let flies = over > 1.0 && speed > 12.0;
+            // Up soon after he has left the ground, and down a few miles out.
+            let wheels_up = if s.vel.y > 1.0 { smoothstep(over, 50.0, 130.0) } else { smoothstep(over, 520.0, 600.0) };
             let afloat = shape == Shape::FloatPlane && !flies;
             // The nose is a little higher than the way he goes, and more so the slower he is.
             let nose = if flies && shape != Shape::Rotorcraft { atan2(s.vel.y, speed) + deg(if is_heavy(c.fleet) { 3.5 } else { 2.0 }) } else if shape == Shape::Rotorcraft && speed > 5.0 { -deg(4.0) } else { 0.0 };
             let lean = if flies { s.bank + c.now.leans } else { 0.0 };
             // The big ones show their landing lights the whole way down. The rest when it is getting dark.
             let lamp = if speed < 0.5 { 0.0 } else if is_heavy(c.fleet) { if at.y < 3_000.0 { 1.0 } else { 0.0 } } else { lamps };
-            out.add(body(shape, tint, at, Quat::from_heading_pitch_bank(s.heading, nose, lean), s.vel + c.now.moves, flies, lamp));
+            out.add(body(shape, tint, at, Quat::from_heading_pitch_bank(s.heading, nose, lean), s.vel + c.now.moves, flies, wheels_up as f32, lamp));
             if afloat && speed > 0.8 && out.wakes.len() < out.wakes.capacity() {
                 out.wakes.push(Wake { at: at + V3::UP * 0.05, heading: s.heading as f32, long: (14.0 + 5.0 * speed) as f32, strength: (speed / 7.0).min(1.0) as f32 });
             }
@@ -496,10 +499,10 @@ const SEVEN_LEFT: [Fix; 9] = [
     fix(-62_000.0, -15_149.0, ANC + 806.0, 74.0, 0.0),
     fix(-45_800.0, -15_328.0, ANC, 64.0, 0.0),
     fix(-44_560.0, -15_342.0, ANC, 16.0, 0.0),
-    fix(-44_330.0, -15_345.0, ANC, 9.0, 30.0),
-    fix(-44_330.0, -15_143.0, ANC, 8.0, 30.0),
-    fix(-43_900.0, -15_146.0, ANC, 7.0, 30.0),
-    fix(-43_890.0, -15_040.0, ANC, 1.0, 0.0),
+    fix(-44_030.0, -15_348.0, ANC, 9.0, 30.0),
+    fix(-44_030.0, -15_198.0, ANC, 8.0, 30.0),
+    fix(-43_905.0, -15_199.0, ANC, 7.0, 30.0),
+    fix(-43_900.0, -15_065.0, ANC, 1.0, 0.0),
 ];
 /// Off runway 33, over the water, and away to the west.
 const THREE_THREE: [Fix; 8] = [
@@ -660,14 +663,14 @@ const KNIK: [Fix; 14] = [
 ];
 /// And one that lands on a gravel bar, stops to look at it, and goes round to do it again.
 const KNIK_BAR: [Fix; 8] = [
-    fix(17_300.0, 19_900.0, 0.0, 21.0, 0.0).over(),
-    fix(17_390.0, 19_870.0, 0.0, 2.0, 0.0).over().waits(75.0),
-    fix(17_520.0, 19_826.0, 0.0, 22.0, 0.0).over(),
-    fix(18_600.0, 19_460.0, 70.0, 30.0, 240.0).over(),
-    fix(18_250.0, 18_420.0, 110.0, 33.0, 240.0).over(),
-    fix(15_500.0, 19_350.0, 110.0, 33.0, 240.0).over(),
-    fix(15_860.0, 20_390.0, 80.0, 27.0, 240.0).over(),
-    fix(17_100.0, 19_968.0, 6.0, 23.0, 0.0).over(),
+    fix(25_060.0, 14_800.0, 0.0, 21.0, 0.0).over(),
+    fix(25_150.0, 14_800.0, 0.0, 2.0, 0.0).over().waits(75.0),
+    fix(25_290.0, 14_800.0, 0.0, 22.0, 0.0).over(),
+    fix(26_350.0, 14_800.0, 70.0, 30.0, 240.0).over(),
+    fix(26_350.0, 16_000.0, 105.0, 33.0, 240.0).over(),
+    fix(23_900.0, 16_000.0, 105.0, 33.0, 240.0).over(),
+    fix(23_900.0, 14_800.0, 85.0, 27.0, 240.0).over(),
+    fix(24_850.0, 14_800.0, 6.0, 23.0, 0.0).over(),
 ];
 /// From the lodge up the river to the ice, twenty minutes there, and back.
 const GLACIER: [Fix; 10] = [
@@ -694,22 +697,23 @@ struct Lot {
     of: &'static [Shape],
 }
 
-const LOTS: [Lot; 11] = [
+const LOTS: [Lot; 12] = [
     // Merrill: the big aprons to the south of the long runway, and the strip along the short one.
     Lot { from: [-37_590.0, -10_640.0], to: [-37_150.0, -10_790.0], faces: 0.0, apart: [15.0, 24.0], full: 0.62, of: &[Shape::Lightplane] },
     Lot { from: [-37_040.0, -10_520.0], to: [-36_520.0, -10_630.0], faces: 0.0, apart: [15.0, 24.0], full: 0.62, of: &[Shape::Lightplane] },
     Lot { from: [-37_690.0, -10_780.0], to: [-37_650.0, -11_080.0], faces: 90.0, apart: [15.0, 24.0], full: 0.5, of: &[Shape::Lightplane, Shape::Lightplane, Shape::Cub] },
     // Palmer.
-    Lot { from: [3_080.0, 31_180.0], to: [3_130.0, 31_440.0], faces: 90.0, apart: [15.0, 24.0], full: 0.5, of: &[Shape::Lightplane, Shape::Lightplane, Shape::Cub] },
-    Lot { from: [2_990.0, 32_090.0], to: [3_050.0, 32_300.0], faces: 90.0, apart: [15.0, 24.0], full: 0.4, of: &[Shape::Lightplane, Shape::Cub] },
-    // Anchorage: freighters to the north and to the south, and the terminal's side.
-    Lot { from: [-45_900.0, -12_330.0], to: [-45_650.0, -12_560.0], faces: 255.0, apart: [82.0, 95.0], full: 0.75, of: &[Shape::Jumbo, Shape::Widebody] },
-    Lot { from: [-45_640.0, -13_020.0], to: [-45_480.0, -13_260.0], faces: 255.0, apart: [82.0, 95.0], full: 0.75, of: &[Shape::Jumbo, Shape::Widebody] },
-    Lot { from: [-45_180.0, -15_930.0], to: [-45_160.0, -16_260.0], faces: 90.0, apart: [82.0, 95.0], full: 0.8, of: &[Shape::Widebody, Shape::Jumbo] },
-    Lot { from: [-44_640.0, -15_880.0], to: [-44_620.0, -16_200.0], faces: 270.0, apart: [82.0, 95.0], full: 0.7, of: &[Shape::Jumbo] },
-    Lot { from: [-44_350.0, -15_015.0], to: [-43_200.0, -15_020.0], faces: 180.0, apart: [70.0, 95.0], full: 0.5, of: &[Shape::Airliner, Shape::Airliner, Shape::Commuter] },
-    // The gravel strip beside the lake.
-    Lot { from: [-44_060.0, -13_330.0], to: [-43_760.0, -13_390.0], faces: 200.0, apart: [15.0, 24.0], full: 0.5, of: &[Shape::Lightplane, Shape::Cub] },
+    Lot { from: [3_080.0, 31_100.0], to: [3_130.0, 31_390.0], faces: 90.0, apart: [15.0, 24.0], full: 0.5, of: &[Shape::Lightplane, Shape::Lightplane, Shape::Cub] },
+    Lot { from: [3_070.0, 31_960.0], to: [3_120.0, 32_280.0], faces: 90.0, apart: [15.0, 24.0], full: 0.4, of: &[Shape::Lightplane, Shape::Cub] },
+    // Anchorage: freighters to the north and to the south, and what comes from the other towns.
+    Lot { from: [-46_100.0, -12_250.0], to: [-46_000.0, -12_370.0], faces: 255.0, apart: [82.0, 95.0], full: 0.75, of: &[Shape::Jumbo, Shape::Widebody] },
+    Lot { from: [-46_030.0, -12_670.0], to: [-45_930.0, -12_840.0], faces: 255.0, apart: [82.0, 95.0], full: 0.75, of: &[Shape::Jumbo, Shape::Widebody] },
+    Lot { from: [-45_800.0, -13_010.0], to: [-45_790.0, -13_270.0], faces: 255.0, apart: [82.0, 95.0], full: 0.9, of: &[Shape::Widebody, Shape::Jumbo] },
+    Lot { from: [-44_560.0, -15_850.0], to: [-44_460.0, -16_030.0], faces: 270.0, apart: [82.0, 95.0], full: 0.8, of: &[Shape::Jumbo, Shape::Widebody] },
+    Lot { from: [-44_540.0, -15_066.0], to: [-44_080.0, -15_062.0], faces: 180.0, apart: [52.0, 95.0], full: 0.6, of: &[Shape::Airliner, Shape::Airliner, Shape::Commuter] },
+    Lot { from: [-43_480.0, -15_066.0], to: [-43_370.0, -15_062.0], faces: 180.0, apart: [52.0, 95.0], full: 0.8, of: &[Shape::Airliner, Shape::Commuter] },
+    // Beside the gravel strip at the lake.
+    Lot { from: [-43_960.0, -13_560.0], to: [-43_880.0, -13_760.0], faces: 90.0, apart: [15.0, 24.0], full: 0.5, of: &[Shape::Lightplane, Shape::Cub] },
 ];
 
 fn parked(land: &dyn Country, seed: u32) -> Vec<Body> {
@@ -729,7 +733,7 @@ fn parked(land: &dyn Country, seed: u32) -> Vec<Body> {
             let at = [(0, i), (1, j)].map(|(a, n)| lot.from[a] + (lot.to[a] - lot.from[a]).signum() * step[a] * f64::from(n));
             let shape = lot.of[(pick(own, k, 2) * lot.of.len() as f64) as usize % lot.of.len()];
             let turn = Quat::from_heading_pitch_bank(faces + 0.10 * (pick(own, k, 3) - 0.5), 0.0, 0.0);
-            out.push(body(shape, paint(shape, pick(own, k, 4)), V3 { x: at[0], y: land.height(at[0], at[1]), z: at[1] }, turn, V3::ZERO, false, 0.0));
+            out.push(body(shape, paint(shape, pick(own, k, 4)), V3 { x: at[0], y: land.height(at[0], at[1]), z: at[1] }, turn, V3::ZERO, false, 0.0, 0.0));
         }
     }
     // Along the shores of the lake, nose out, wherever there is water in front and land behind.
@@ -754,7 +758,7 @@ fn parked(land: &dyn Country, seed: u32) -> Vec<Body> {
         }
         docks.push(at);
         let turn = Quat::from_heading_pitch_bank(deg(45.0 * f64::from(out_to)), 0.0, 0.0);
-        out.push(body(Shape::FloatPlane, paint(Shape::FloatPlane, pick(seed, k, 52)), V3 { x: at[0], y: land.height(at[0], at[1]), z: at[1] }, turn, V3::ZERO, false, 0.0));
+        out.push(body(Shape::FloatPlane, paint(Shape::FloatPlane, pick(seed, k, 52)), V3 { x: at[0], y: land.height(at[0], at[1]), z: at[1] }, turn, V3::ZERO, false, 0.0, 0.0));
     }
     out
 }

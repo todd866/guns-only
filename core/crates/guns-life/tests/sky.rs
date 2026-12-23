@@ -181,3 +181,34 @@ fn the_same_flight_meets_the_same_people() {
     };
     assert_eq!(fly(), fly());
 }
+
+/// A mission may have a piece of the sky to itself, and nobody flies by eye in cloud, in the dark or off a frozen lake.
+#[test]
+fn some_stay_at_home() {
+    let mut sky = Sky::alaska(land(), 5);
+    let count = |sky: &mut Sky| {
+        let mut most = std::collections::BTreeMap::new();
+        for minute in 0..60 {
+            let time = f64::from(minute) * 60.0;
+            sky.step(&far_away(), time, land());
+            for (shape, at, _) in sky.airborne(time) {
+                assert!(!sky.closed.iter().any(|([e, n], reach)| (at - v3(*e, at.y, *n)).length() < *reach) || at.y > 200.0 && matches!(shape, Shape::Jumbo | Shape::Widebody | Shape::Airliner | Shape::Commuter), "{shape:?}");
+                *most.entry(format!("{shape:?}")).or_insert(0) += 1;
+            }
+        }
+        most
+    };
+    let usual = count(&mut sky);
+    assert!(["Jumbo", "Widebody", "Airliner", "Commuter", "FloatPlane", "Lightplane", "Cub", "Glider", "Rotorcraft"].iter().all(|s| usual.contains_key(*s)), "{usual:?}");
+    // An air show at Palmer.
+    sky.closed = vec![([1_794.0, 30_282.0], 15_000.0)];
+    assert!(!count(&mut sky).contains_key("Glider"));
+    sky.closed.clear();
+    sky.winter = true;
+    let winter = count(&mut sky);
+    assert!(!winter.contains_key("FloatPlane") && winter.contains_key("Lightplane"));
+    (sky.winter, sky.dark) = (false, true);
+    assert!(count(&mut sky).keys().all(|s| ["Jumbo", "Widebody", "Airliner", "Commuter"].contains(&s.as_str())));
+    (sky.dark, sky.ceiling) = (false, 500.0);
+    assert!(sky.airborne(600.0).all(|(s, at, _)| at.y < 500.0 || matches!(s, Shape::Jumbo | Shape::Widebody | Shape::Airliner | Shape::Commuter)));
+}

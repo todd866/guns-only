@@ -98,7 +98,7 @@ pub struct Body {
     /// held between beats, and 0. Animals: where the stride is, how wide it is, and how far the head is down.
     /// People: the stride, or a waving hand when they stand, how wide it is, then how far the right and left
     /// arms are raised. Vehicles: 0, 0, 0 and how bright the lamps are, and
-    /// aircraft the same, with 1 in the third place while they fly. Washing: the flapping, and how much.
+    /// aircraft the same, with how far the wheels are up in the second place, and 1 in the third while they fly. Washing: the flapping, and how much.
     pub pose: [f32; 4],
     /// Metres a second, so that a picture can be followed from the one before.
     pub vel: V3,

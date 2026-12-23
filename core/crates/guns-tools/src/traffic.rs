@@ -13,7 +13,7 @@ use guns_render::{Camera, Quality, Scene};
 
 use crate::offscreen::Stage;
 
-const SCENES: [&str; 14] = ["lineup", "final", "terminal", "freight", "hood", "docks", "merrill", "palmer", "cub", "bar", "glacier", "glider", "highway", "beside"];
+const SCENES: [&str; 15] = ["above", "lineup", "final", "terminal", "freight", "hood", "docks", "merrill", "palmer", "cub", "bar", "glacier", "glider", "highway", "beside"];
 
 struct Set {
     stage: Stage,
@@ -108,6 +108,13 @@ fn scene(set: &mut Set, name: &str) {
             // And from a jet over the city, twelve kilometres off.
             set.draw("final-3", looking(v3(-40_500.0, 900.0, -11_800.0), v3(-52_000.0, 200.0, -15_500.0), 50.0), him.0);
         }
+        // Straight down on each apron, to see whether anybody stands in a building.
+        "above" => {
+            for (n, [east, north, up]) in [[-45_700.0, -12_800.0, 1_100.0], [-44_850.0, -16_050.0, 700.0], [-43_800.0, -15_000.0, 1_100.0], [-37_150.0, -10_700.0, 950.0], [3_050.0, 31_750.0, 1_300.0], [-43_950.0, -13_700.0, 1_300.0]].into_iter().enumerate() {
+                let camera = Camera { eye: v3(east, up, north), att: Quat::from_heading_pitch_bank(0.0, deg(-89.5), 0.0), fov_y: deg(60.0), near: 0.5 };
+                set.draw(&format!("above-{n}"), camera, 400.0);
+            }
+        }
         "terminal" => set.draw(name, looking(v3(-42_700.0, 260.0, -15_900.0), v3(-44_100.0, 32.0, -15_000.0), 50.0), 400.0),
         "freight" => {
             set.draw("freight-south", looking(v3(-44_300.0, 190.0, -16_600.0), v3(-44_950.0, 32.0, -16_000.0), 55.0), 400.0);
@@ -133,7 +140,7 @@ fn scene(set: &mut Set, name: &str) {
             set.beside("cub-2", him, [250.0, 130.0, -420.0], 40.0);
         }
         "bar" => {
-            let him = set.when(Shape::Cub, 30.0, |at, vel| (17_000.0..17_800.0).contains(&at.x) && vel.length() < 3.0);
+            let him = set.when(Shape::Cub, 30.0, |at, vel| (25_000.0..25_300.0).contains(&at.x) && vel.length() < 3.0);
             set.beside(name, him, [40.0, 9.0, 30.0], 45.0);
             set.beside("bar-wide", him, [-420.0, 260.0, -500.0], 50.0);
         }
@@ -181,11 +188,18 @@ pub fn run(args: &[String]) {
     life.sky = Some(Sky::alaska(country.as_ref(), 5));
     println!("made in {:.1} ms, {} standing about", start.elapsed().as_secs_f64() * 1e3, life.sky.as_ref().map_or(0, |s| s.standing().len()));
     let sky = life.sky.as_mut().expect("just made");
-    if name == "water" {
-        for j in (0..46).rev() {
-            let n = -14_900.0 + 40.0 * f64::from(j);
-            let row: String = (0..90).map(|i| { let e = -45_000.0 + 25.0 * f64::from(i); if country.cover(e, n).water > 0.6 { if (country.height(e, n) - 21.0).abs() < 1.0 { '#' } else { '?' } } else { '.' } }).collect();
-            println!("{n:7.0} {row}");
+    if name == "bars" {
+        // Level gravel by the river, long enough for a Cub, with nothing growing on it.
+        for k in 0..160 * 90 {
+            let (e, n) = (12_000.0 + 100.0 * f64::from(k % 160), 12_000.0 + 100.0 * f64::from(k / 160));
+            for turn in 0..8 {
+                let way = V3::from_heading(deg(22.5 * f64::from(turn)), 0.0);
+                let along: Vec<_> = (0..19).map(|i| { let p = v3(e, 0.0, n) + way * (20.0 * f64::from(i) - 180.0); (country.cover(p.x, p.z), country.height(p.x, p.z)) }).collect();
+                let (low, high) = along.iter().fold((f64::MAX, f64::MIN), |(l, h), a| (l.min(a.1), h.max(a.1)));
+                if high - low < 1.5 && along.iter().all(|(c, _)| c.gravel > 0.8 && c.water < 0.02 && c.forest < 0.02) {
+                    println!("  {e:.0} {n:.0} heading {:.0}, {low:.1} to {high:.1}", 22.5 * f64::from(turn));
+                }
+            }
         }
         return;
     }
