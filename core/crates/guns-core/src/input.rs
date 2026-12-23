@@ -77,7 +77,6 @@ pub mod key {
     pub const ENTER: u32 = 1 << 19;
     pub const ESCAPE: u32 = 1 << 20;
     pub const X: u32 = 1 << 21;
-    pub const B: u32 = 1 << 22;
 }
 
 /// Raw hardware state, sampled once per display frame. Plain data, so it can cross a C or
@@ -134,14 +133,11 @@ pub struct Controls {
     /// -1 left pedal .. +1 right pedal.
     pub yaw: f64,
     /// 0 idle .. 1 military power .. 2 full afterburner.
+    /// 0 is all the way back, and puts out the speed brake, or on the ground the wheel brakes. 1 is dry, 2 full
+    /// afterburner. Idle without the brake is a little more than nothing: see `hands::SHORT`.
     pub throttle: f64,
     pub trigger: bool,
-    pub speed_brake: bool,
-    /// The jet works the speed brake: there is nothing in the hand for it, or it was asked to.
-    pub brake_free: bool,
-    /// Feet on the wheel brakes, 0..1.
-    pub feet: f64,
-    /// On the runway nothing is done that was not asked for: no braking and no steering.
+    /// On the runway nobody steers for him.
     pub unhelped: bool,
     /// Ask the flight controls for more than the comfortable limit, at the cost of energy.
     pub override_limit: bool,

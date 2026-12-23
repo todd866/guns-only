@@ -81,13 +81,13 @@ impl Hand {
             let lever = (self.trim + 0.05 * short).clamp(0.0, 1.0);
             // A hand on a throttle moves it so far in a tenth of a second and no further.
             self.controls.throttle += (lever - self.controls.throttle).clamp(-0.06, 0.06);
-            // Right back and still too fast, he puts the speed brake out.
-            self.controls.speed_brake = self.controls.throttle < 0.08;
         }
         for (now, aim) in [&mut self.controls.roll, &mut self.controls.pitch].into_iter().zip(self.aim) {
             *now += (aim - *now) * (DT / 0.08);
         }
-        Intent::Hands(self.controls)
+        // Nearly right back is the brake, or idle.
+        let throttle = if self.controls.throttle < 0.08 { 0.0 } else { self.controls.throttle };
+        Intent::Hands(Controls { throttle, ..self.controls })
     }
 }
 fn along_speed(f: &Flight) -> f64 {

@@ -253,7 +253,10 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
     o.line([left, y], [power, y], 3.0 * u, if jet.power > 1.0 { AMBER } else { ink });
 
     let fuel = s.frame.sortie.fuel;
-    if fuel > 0.0 && !s.learn.no_runway && !jet.on_ground {
+    if crate::hud::braking(jet) {
+        o.line([left, y], [left + 8.0 * u, y], 5.0 * u, AMBER);
+        o.text("BRAKE", [left + long + 5.0 * u, y + 3.0 * u], Align::Left, 7.5 * u, AMBER);
+    } else if fuel > 0.0 && !s.learn.no_runway && !jet.on_ground {
         o.text(&format!("FUEL {:.1}", fuel / 1000.0), [left + long + 5.0 * u, y + 3.0 * u], Align::Left, 7.5 * u, if fuel < 3_000.0 { AMBER } else { ink });
     }
 

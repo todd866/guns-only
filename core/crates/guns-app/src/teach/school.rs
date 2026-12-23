@@ -30,7 +30,7 @@ const EASE: f64 = 8.0;
 const FIRST_PULL: f64 = 0.35;
 const STEEP: f64 = 16.0;
 /// About where the lever is on the way down to land, so that it is not handed over in the middle of a push.
-const AN_APPROACH: f64 = 0.35;
+const AN_APPROACH: f64 = 0.22;
 /// How much of the stick's rolling and pulling a beginner has.
 const FIRST_ROLL: f64 = 0.45;
 const FIRST_BACK: f64 = 0.45;

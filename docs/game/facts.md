@@ -104,6 +104,11 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - The way down in the game begins at 200 feet and 60 knots, comes down about one metre in six, and touches at about 5 to 10 knots. It is taken round after three seconds without the ground, or when it is too fast to stop before the trees. (invented)
 - The way up is height first and then forward, and nobody is thought less of for going round. The first is custom, reported of a civil leaflet that we could not open. (link wanted)
 
+## The lever
+
+- In the real jet the speed brake has a switch of its own, and the wheel brakes are under the feet. Here both are the last of the lever: all the way back. The notch just short of it is idle. (invented)
+- There is no speed brake panel on an F-22: the ailerons go up, the flaperons down and the rudders out. (link wanted)
+
 ## Backing a C-17
 
 - From its operating manual, Air Force Manual 11-2C-17 Volume 3 of 19 August 2024, open to the public: a loadmaster on the ramp talks without a break, about turns, about the distance left and about where to stop; "stop" is obeyed at once, whatever was said before; if they cannot hear each other the pilot stops; and backwards nothing comes within 25 ft of anything ([AFMAN 11-2C-17V3](https://www.e-publishing.af.mil/) 5.12). It gives no script.
