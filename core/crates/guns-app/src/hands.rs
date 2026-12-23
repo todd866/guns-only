@@ -472,7 +472,8 @@ impl Hands {
 
 /// Near enough to a leader that the speed to fly is his.
 fn beside(frame: &Frame) -> bool {
-    matches!(frame.wing.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot)
+    // On the runway and round the circuit the same press means something else.
+    !frame.player.on_ground && frame.approach.leg == Leg::None && matches!(frame.wing.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot)
 }
 
 pub(crate) fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {

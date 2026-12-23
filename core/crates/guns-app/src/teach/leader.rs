@@ -143,10 +143,10 @@ impl Leader {
             WingPhase::Settled => ("join.got", None),
             WingPhase::Overshot => ("join.past", slower),
             WingPhase::Lost => ("join.lost", toward),
-            _ if self.astray => ("join.turn", toward),
+            _ if off.abs().max(up.abs()) > deg(20.0) => ("join.turn", toward),
             WingPhase::Closing if too_fast(w.distance, w.closing) => ("join.fast", slower),
-            WingPhase::Closing if w.distance < 500.0 => ("join.near", None),
-            WingPhase::Apart | WingPhase::Closing => ("join.far", None),
+            WingPhase::Closing if w.distance < 500.0 => ("join.near", toward),
+            WingPhase::Apart | WingPhase::Closing => ("join.far", toward),
         }
     }
 
