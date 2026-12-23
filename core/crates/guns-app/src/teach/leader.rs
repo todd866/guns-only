@@ -118,7 +118,9 @@ impl Leader {
 
     fn in_the_air(&mut self, frame: &Frame, easy: bool, ring: Option<V3>) -> (&'static str, Option<(Move, &'static str)>) {
         let (w, jet) = (&frame.wing, &frame.player);
-        let Some(him) = w.lead.and_then(|id| frame.jet(id)) else { return ("", None) };
+        if w.lead.is_none() {
+            return ("", None);
+        }
         // Toward the circle, which is where to point to come up beside him. A few degrees off it is on it.
         let going = ring.unwrap_or(jet.vel);
         let off = remainder(w.cue.heading() - going.heading(), TAU);
