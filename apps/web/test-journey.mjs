@@ -461,6 +461,68 @@ export async function driveAbout(browser, address, out, watch) {
   await context.close();
 }
 
+/** An errand: by truck through a gate where a card is shown, out at the ramp, and on foot to the jet and into it. */
+export async function goOnFoot(browser, address, out, watch) {
+  const { context, page, well, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "foot");
+  const now = () => page.evaluate(() => {
+    const [leg, offer, left, line, aside, speed] = window.game.goal().split("|");
+    return { leg: Number(leg), offer, left: Number(left), line: Number(line), aside: Number(aside), speed: Number(speed) };
+  });
+  const down = new Set();
+  const hold = async keys => {
+    for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
+      if (keys.includes(key) === down.has(key)) continue;
+      await page.keyboard[down.has(key) ? "up" : "down"](key);
+      down.has(key) ? down.delete(key) : down.add(key);
+    }
+  };
+  await hands.choose(GO_ALASKA.indexOf("errand"), GO_ALASKA.length);
+  await nextPicture();
+  await picture("1-road");
+  const hurry = tenths => page.evaluate(n => window.game.hurry(n), tenths);
+  const done = [], began = Date.now();
+  let pictures = 0, since = 0;
+  let s;
+  for (const end = Date.now() + 900_000; (s = await now()).offer !== undefined; await nextPicture(), pictures++) {
+    well();
+    assert(Date.now() < end, `still at it: ${JSON.stringify(s)}`);
+    const wanted = s.leg === 0 ? (s.line >= 0 ? "SHOW YOUR ID" : s.left < 14 ? "GET OUT" : null) : "CLIMB IN";
+    if (s.offer && s.offer === wanted) {
+      await hold([]);
+      await hurry(1);
+      console.log(`foot: ${s.offer}, ${pictures} pictures, ${((Date.now() - began) / 1000).toFixed()} s`);
+      await picture(`${done.push(s.offer) + 1}-${s.offer.toLowerCase().replaceAll(" ", "-")}`);
+      await page.keyboard.press("Space");
+      for (let i = 0; i < 3; i++) await nextPicture();
+      since = pictures;
+      continue;
+    }
+    // Past the nose of the truck before he turns: it may be in between.
+    const turn = s.offer !== "GET IN" && Math.abs(s.aside) > (s.leg === 0 ? 0.06 : 0.3) && (s.aside > 0 ? "ArrowRight" : "ArrowLeft");
+    // Off the pedal in good time: a picture is a long way at this speed.
+    const stop = s.line >= 0 ? s.line - 3 : s.leg === 0 ? s.left - 6 : Infinity;
+    const fast = s.leg === 0 ? Math.min(11, 0.32 * Math.max(stop, 0) + 0.8, Math.abs(s.aside) > 0.25 ? 6 : 11) : Infinity;
+    // On foot the arrows point where he goes, as he sees it.
+    const off = s.leg > 0 && s.offer !== "GET IN" ? Math.abs(s.aside) : 0;
+    const go = off > 2 ? "ArrowDown" : off > 1.2 ? null : s.speed < fast ? "ArrowUp" : s.speed > fast + 1 ? "ArrowDown" : null;
+    await hold([go, turn].filter(Boolean));
+    // The first of each way with real keys, and the end of it. What is between goes by unseen, a few seconds between pictures:
+    // all of it would take most of an hour drawn in software.
+    if (pictures - since > 6 && (s.leg === 0 ? stop > 25 : s.left > 20)) {
+      await hold([]);
+      await page.evaluate(() => window.game.fly_on(3));
+    }
+    await hurry(2);
+  }
+  await hold([]);
+  await hurry(0);
+  await nextPicture();
+  await picture("5-jet");
+  assert.deepEqual(done, ["SHOW YOUR ID", "GET OUT", "CLIMB IN"]);
+  well();
+  await context.close();
+}
+
 /** To the gravel bar in the small aeroplane, which nobody has fetched before. */
 export async function flyToTheBar(browser, address, out, watch) {
   const { context, page, well, heard, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "gravel");
