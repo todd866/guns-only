@@ -21,6 +21,7 @@ pub mod touch;
 pub use avoid::Avoid;
 pub use friend::{Body, Friend, Ground, Known, Order, Spot, ahead_on, floor_ahead};
 pub use join::{FINGERTIP, FOLLOW, Place, ROUTE};
+pub use marks::where_he_is;
 pub use rail::Rail;
 pub use roll::Roll;
 
@@ -55,6 +56,8 @@ pub struct Wing {
     cross: Option<Cross>,
     facts: WingFrame,
     unseen: f64,
+    /// Which way to turn from where he was last.
+    away: V3,
     overshot: bool,
 }
 
@@ -80,6 +83,9 @@ const BESIDE: f64 = 900.0;
 /// only over your shoulder.
 const SPECK: f64 = 4_500.0;
 const LOST_AFTER: f64 = 8.0;
+/// How long the leader takes to answer "blind" with where he is, seconds, and how far to turn away meanwhile, radians.
+pub const ANSWERED: f64 = 5.0;
+const AWAY: f64 = 0.6;
 
 impl Wing {
     pub fn of(friends: Vec<Friend>) -> Wing {
@@ -98,7 +104,9 @@ impl Wing {
     pub fn close_up(&mut self, closer: bool) {
         let steps = [FOLLOW, ROUTE, FINGERTIP.of(self.build)];
         if let Some((_, place)) = &mut self.with {
-            let now = steps.iter().rposition(|p| place.right.abs() <= p.right).unwrap_or(0);
+            // Whichever of them he is in, by how far out it is.
+            let out = |p: &Place| (p.right * p.right + p.ahead * p.ahead).sqrt();
+            let now = (0..steps.len()).min_by(|a, b| (out(&steps[*a]) - out(place)).abs().total_cmp(&(out(&steps[*b]) - out(place)).abs())).unwrap_or(0);
             self.cross = None;
             let next = steps[if closer { (now + 1).min(2) } else { now.saturating_sub(1) }];
             *place = if place.right < 0.0 { next.left() } else { next };
@@ -149,7 +157,7 @@ impl Wing {
     pub fn step(&mut self, player: &Jet, player_flies: bool, ground: Ground, land: &dyn Land) -> Option<EventKind> {
         // Those who fly on somebody need where he was at the start of the tick, whatever the order in the list.
         let me = Spot::of(player);
-        let known: Vec<Known> = [Known::player(me)].into_iter().chain(self.friends.iter().map(Friend::known)).collect();
+        let known: Vec<Known> = [Known::player(me, ground.player.0, ground.player.1)].into_iter().chain(self.friends.iter().map(Friend::known)).collect();
         for f in &mut self.friends {
             f.step(&known, &me, &ground, land);
         }
@@ -175,11 +183,6 @@ impl Wing {
     pub fn disturb(&mut self, player: &mut Jet, his: &Wake) {
         // It is only felt behind somebody or beside him, and only a few hundred metres back is it strong.
         let feels = |jet: &Jet, of: &Jet| {
-            // Coming in to land, everybody stays above and upwind of the one before. Neither the friends nor the help know
-            // how to yet, and would be blown off the runway, so for now there are no wakes with the wheels down.
-            if jet.gear.leg > 0.0 {
-                return false;
-            }
             let from = jet.pos - of.pos;
             let ahead = of.vel.unit_or(V3::FORWARD);
             let along = from.dot(ahead);
@@ -302,7 +305,10 @@ impl Wing {
             WingPhase::Apart
         };
         let settled = if phase == WingPhase::Settled { was.settled + DT } else { 0.0 };
-        self.facts = WingFrame { lead: Some(id), place: there, off, distance, closing, phase, settled, arriving, since, cue: assist::cue(me, &lead, &place), overtake: join::overtake(-off.z), broke, crossing: self.crossing(), ..self.facts };
+        let blind = (phase == WingPhase::Lost).then(|| was.blind.map_or(0.0, |t| t + DT));
+        // Whoever has lost him turns away from where he was, says so, and hears where he is.
+        let cue = if blind.is_some_and(|t| t < ANSWERED) { self.away_from(player, to, blind == Some(0.0)) } else { assist::cue(me, &lead, &place) };
+        self.facts = WingFrame { lead: Some(id), place: there, off, distance, closing, phase, settled, arriving, since, cue, blind, overtake: join::overtake(-off.z), broke, crossing: self.crossing(), ..self.facts };
         if broke == Some(0.0) {
             return Some(EventKind::BrokeAway);
         }
@@ -323,6 +329,16 @@ impl Wing {
         (self.facts.avoiding, self.facts.help, self.facts.power) = (avoiding, help as f32, power);
     }
 
+    /// The way that is safest when nobody knows where he is: off to the other side, and held.
+    fn away_from(&mut self, player: &Jet, to: V3, now: bool) -> V3 {
+        if now {
+            let side = to.dot(V3::UP.cross(player.vel.flat().unit_or(V3::FORWARD)));
+            let way = player.vel.heading() - side.signum() * AWAY;
+            self.away = V3::from_heading(way, 0.0);
+        }
+        self.away
+    }
+
     pub fn facts(&self) -> WingFrame {
         self.facts
     }
@@ -335,7 +351,8 @@ impl Wing {
 
 /// How far round a pilot looks by himself, right of ahead, to keep the one beside him in the window. Only
 /// close in: further off he is ahead anyway.
-pub fn glance(frame: &guns_core::Frame) -> f64 {
+/// `tall` is a picture taller than it is wide, which has no room for him at the side: there the head goes all the way.
+pub fn glance(frame: &guns_core::Frame, tall: bool) -> f64 {
     let w = &frame.wing;
     let Some(lead) = w.lead.and_then(|id| frame.jet(id)).filter(|_| w.distance < 220.0 && w.phase != WingPhase::Lost) else {
         return 0.0;
@@ -347,8 +364,11 @@ pub fn glance(frame: &guns_core::Frame) -> f64 {
     }
     let round = guns_core::math::wrap_pi((lead.pos - me.pos).heading() - me.vel.heading());
     let near = 1.0 - guns_core::math::smoothstep(w.distance, 60.0, 220.0);
+    // Somebody who has fallen behind is not looked for over the shoulder.
+    let beside = 1.0 - guns_core::math::smoothstep(round.abs(), 1.4, 1.9);
     // Half way: the way ahead stays in the picture too.
-    (0.6 * round).clamp(-0.6, 0.6) * near
+    let share = if tall { 0.85 } else { 0.6 };
+    (share * round).clamp(-share, share) * near * beside
 }
 
 /// Many aircraft waiting for something: rings of them, ten to a layer and layers a thousand feet apart,

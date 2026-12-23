@@ -11,7 +11,7 @@ use crate::helo::{Ask, HeloFlight, Job, Sortie};
 use crate::land::Land;
 use crate::when::Conditions;
 use guns_core::math::{TAU, approach, lerp, sin, smoothstep, wrap_pi};
-use guns_core::units::deg;
+use guns_core::units::{FT, deg};
 use guns_core::{DT, Livery, V3, v3};
 use guns_flight::helo::winch::{BOOM, HOME};
 use guns_flight::helo::{self, Help, STANDS, hands};
@@ -109,7 +109,7 @@ impl Lift {
         Lift {
             dusk,
             part: Part::In,
-            patter: Patter::new(if unsteady { 5 } else { 20 }),
+            patter: Patter::new(if unsteady { 15 } else { 60 }),
             voice: Voice::default(),
             outcome: None,
             veil: 0.0,
@@ -323,7 +323,7 @@ impl Lift {
                 if out > 0.5 * flight.helo.height {
                     self.once(1, "lift.halfway.down");
                 }
-                if out > flight.helo.height - 3.0 {
+                if out > flight.helo.height - 10.0 * FT {
                     self.once(2, "lift.low");
                 }
                 if flight.winch.down {

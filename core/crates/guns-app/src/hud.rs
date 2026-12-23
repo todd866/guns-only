@@ -701,6 +701,7 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         } else {
             "SLOW BELOW 250 FOR THE GEAR"
         }),
+        Leg::Downwind if a.wait => say("KEEP GOING: LEAVE A MILE BEHIND HIM"),
         Leg::Downwind => say("DOWNWIND: HOLD 200 KNOTS"),
         Leg::Base => say("TURN DOWN TO THE RUNWAY"),
         Leg::Final if a.flare => say(per("PULL GENTLY", "SLIDE DOWN GENTLY", touch("SLIDE UP GENTLY", "SLIDE DOWN GENTLY", "TILT IT NEARER, GENTLY"), "PULL GENTLY")),

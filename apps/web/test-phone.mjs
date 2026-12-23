@@ -79,7 +79,7 @@ export function touching(glass) {
 }
 
 /** Everything there is to fly, over the valley, in the order of `Go::VALLEY` in menu.rs. */
-export const GO = ["photographs", "light", "about", "take off", "land", "straight in", "follow", "ramp", "first", "loop", "helicopter", "to alaska"];
+export const GO = ["photographs", "light", "about", "take off", "land", "straight in", "follow", "ramp", "first", "school", "helicopter", "to alaska"];
 /** And over Alaska, in the order of `Go::ALASKA`. */
 export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
 
@@ -414,6 +414,25 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await lift();
   await until("letting go stops it", s => s.knots < 8, 400);
   await picture("phone-14-helicopter-stopped");
+  well();
+
+  // The trainer, whose files come only when flight school is opened and something on its page is chosen.
+  let trainers = 0;
+  await page.route(/\/data\/swift_/, async route => { trainers++; await route.continue(); });
+  await tap(400, 200);
+  await until("the menu in the helicopter", s => s.where === MENU);
+  await choose(ELSE, LANDSCAPE);
+  await page.waitForTimeout(500);
+  await tap(...line(7, 8, LANDSCAPE));
+  await page.waitForTimeout(500);
+  await tap(...line(GO.indexOf("school"), FLIGHTS, LANDSCAPE));
+  await page.waitForTimeout(500);
+  assert.equal(trainers, 0, "nobody has chosen it yet");
+  await picture("phone-15-school-menu");
+  await tap(...line(3, 7, LANDSCAPE));
+  await heard("the trainer is here", 300);
+  await until("on final in the trainer", s => s.where === AIR && s.leg === FINAL && s.knots > 140, 300);
+  await picture("phone-16-trainer");
   well();
 
   const { graphics, most, program } = await page.evaluate(() => ({ ...window.held, program: window.held.program?.buffer.byteLength ?? 0 }));

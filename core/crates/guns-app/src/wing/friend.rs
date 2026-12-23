@@ -81,9 +81,14 @@ pub struct Known {
 }
 
 impl Known {
-    /// The player, for those who fly beside him.
-    pub fn player(spot: Spot) -> Known {
-        Known { id: PLAYER, spot, leg: Leg::None, since: None }
+    /// The player, for those who fly beside him or come in behind him.
+    pub fn player(spot: Spot, leg: Leg, since: Option<f64>) -> Known {
+        Known { id: PLAYER, spot, leg, since }
+    }
+
+    /// What somebody in the circuit has to know of him.
+    pub fn in_the_circuit(&self) -> (V3, V3, Leg, Option<f64>) {
+        (self.spot.pos, self.spot.vel, self.leg, self.since)
     }
 
     /// Whether he broke this many seconds ago or more, and is still on his way round.
@@ -133,6 +138,8 @@ pub struct Ground {
     pub player_ready: bool,
     pub ways: Option<Ways>,
     pub runway: Option<Runway>,
+    /// The player's leg of the circuit, and seconds since he broke.
+    pub player: (Leg, Option<f64>),
 }
 
 impl Ground {
@@ -353,6 +360,12 @@ impl Friend {
                 None
             }
             Body::Flight(f) => {
+                if self.leg == Leg::Downwind
+                    && let Some(runway) = f.runway().or(ground.runway)
+                {
+                    let rest = others.iter().filter(|o| o.id != self.id).map(Known::in_the_circuit);
+                    f.wait(circuit::has_to_wait((him.pos, him.vel, self.since), rest, &runway));
+                }
                 let wanted = match order {
                     Order::Turn { bank, .. } => deg(bank),
                     Order::Go { heading, .. } => {

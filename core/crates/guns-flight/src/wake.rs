@@ -40,6 +40,8 @@ const CORE: f64 = 0.05 * SPAN;
 /// How fast its square grows, m2/s, and how long until it has lost most of its strength, seconds. (surrogates)
 const SPREADS: f64 = 0.02;
 const LASTS: f64 = 45.0;
+/// On the ground it is rubbed out sooner, seconds. (surrogate)
+const GROUND_LASTS: f64 = 12.0;
 /// Ticks between places remembered, and how many.
 const EVERY: u32 = 8;
 const KEPT: usize = 450;
@@ -61,7 +63,20 @@ struct Shed {
     middle: V3,
     right: V3,
     strength: f64,
+    /// The ground under it, metres above the sea.
+    ground: f64,
     tick: u64,
+}
+
+impl Shed {
+    /// How fast the two of them carry each other down.
+    fn sinks(&self) -> f64 {
+        self.strength / (TAU * APART)
+    }
+    /// How far down they can go before they are as near to the ground as to each other.
+    fn room(&self) -> f64 {
+        (self.middle.y - self.ground - 0.5 * APART).max(0.0)
+    }
 }
 
 /// What one jet has left behind it.
@@ -79,12 +94,12 @@ fn strength(jet: &Jet) -> f64 {
 }
 
 impl Wake {
-    /// One tick of flying through still air.
-    pub fn leave(&mut self, jet: &Jet) {
+    /// One tick of flying, over ground of this height.
+    pub fn leave(&mut self, jet: &Jet, ground: f64) {
         self.tick += 1;
         let along = jet.along();
         let right = jet.att.right().reject(along).unit_or(jet.att.right());
-        let now = Shed { middle: jet.pos, right, strength: strength(jet), tick: self.tick };
+        let now = Shed { middle: jet.pos, right, strength: strength(jet), ground, tick: self.tick };
         self.now = Some(now);
         if self.tick.is_multiple_of(u64::from(EVERY)) {
             self.shed.push_front(now);
@@ -95,7 +110,15 @@ impl Wake {
     /// Where a piece of it has got to: blown along by the wind, and carried down by itself.
     fn place(&self, s: &Shed) -> V3 {
         let age = (self.tick - s.tick) as f64 * DT;
-        s.middle + steady_wind(s.middle) * age - V3::UP * (s.strength / (TAU * APART) * age)
+        let at = s.middle + steady_wind(s.middle) * age;
+        at - V3::UP * (s.sinks() * age).min(s.room())
+    }
+
+    /// Half the distance between the two of them, and how long ago they met the ground, seconds. There they stop
+    /// sinking and run out to the sides, each carried along by its own reflection.
+    fn spread(&self, s: &Shed) -> (f64, f64) {
+        let down = ((self.tick - s.tick) as f64 * DT - s.room() / s.sinks().max(0.1)).max(0.0);
+        (0.5 * APART + s.sinks() * down, down)
     }
 
     /// What it does to somebody else.
@@ -106,7 +129,8 @@ impl Wake {
         let line = (at - to).unit_or(V3::FORWARD);
         let now = self.now.expect("something has been left");
         let age = (self.tick - near.tick) as f64 * DT;
-        let (core, left) = (CORE * CORE + SPREADS * age, near.strength * exp(-age / LASTS));
+        let (half, down) = self.spread(&near);
+        let (core, left) = (CORE * CORE + SPREADS * age, near.strength * exp(-age / LASTS - down / GROUND_LASTS));
         let along = me.along();
         let speed = me.tas().max(40.0);
         let up = me.att.up().reject(along).unit_or(V3::UP);
@@ -117,7 +141,7 @@ impl Wake {
         let flow = |point: V3| {
             let mut air = across(&now, point, core);
             for side in [1.0, -1.0] {
-                let from = (point - (at + near.right * (side * 0.5 * APART))).reject(line);
+                let from = (point - (at + near.right * (side * half))).reject(line);
                 // Beside the wing that makes it there is half of it, and further back all.
                 let behind = (now.middle - point).dot(line);
                 let begun = 0.5 * (1.0 + behind / (behind * behind + from.length_sq() + core).sqrt());
@@ -161,7 +185,7 @@ impl Wake {
         let (newer, older) = if best == 0 { (now, self.shed[0]) } else { (self.shed[best - 1], self.shed[best]) };
         let (newer, older) = if newer.tick == older.tick { (newer, *self.shed.get(1)?) } else { (newer, older) };
         let line = (self.place(&newer) - self.place(&older)).unit_or(V3::FORWARD);
-        ((pos - self.place(&newer)).reject(line).length() < REACH && (pos - self.place(&newer)).length() < 3.0 * REACH)
+        ((pos - self.place(&newer)).reject(line).length() < REACH + self.spread(&newer).0 && (pos - self.place(&newer)).length() < 3.0 * REACH)
             .then_some((newer, older))
     }
 }
