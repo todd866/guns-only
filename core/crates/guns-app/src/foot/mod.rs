@@ -545,7 +545,8 @@ impl Foot {
         let mut all: Vec<Body> = self.truck.bodies().into_iter().filter(|b| self.drives || b.shape != Shape::Driver).collect();
         let here = self.here();
         all.extend(self.gates.iter().filter(|g| (g.guard() - here).length() < 900.0).flat_map(Gate::bodies));
-        if !self.drives && !self.inside {
+        // With a wall at his back the eye is nearly in his head.
+        if !self.drives && !self.inside && self.view.room > 1.3 {
             all.push(Body { at: self.view.at, ..self.person.body() });
         }
         all

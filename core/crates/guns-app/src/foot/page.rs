@@ -49,7 +49,8 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     pointer(o, f, v, k);
     if f.drives && !f.inside {
         let speed = (f.truck.car.vel.length() * 2.236_936).round();
-        let at = [o.width - SAFE - 62.0 * k, HEIGHT - 70.0 * k];
+        // On a phone the radio is under it.
+        let at = [o.width - SAFE - 62.0 * k, HEIGHT - 70.0 * k - v.glass.map_or(0.0, |g| (g.edges[3] + 30.0) * HEIGHT / g.tall.max(1.0))];
         if !touch {
             o.text(&format!("{speed:.0}"), at, Align::Right, 46.0 * k, WHITE);
             o.text(if f.truck.hands.back { "MPH  R" } else { "MPH" }, [at[0] + 10.0 * k, at[1]], Align::Left, 17.0 * k, QUIET);
