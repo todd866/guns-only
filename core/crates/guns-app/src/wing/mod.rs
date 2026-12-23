@@ -21,6 +21,7 @@ pub mod touch;
 pub use avoid::Avoid;
 pub use friend::{Body, Friend, Ground, Known, Order, Spot, ahead_on, floor_ahead};
 pub use join::{FINGERTIP, FOLLOW, Place, ROUTE};
+pub use marks::where_he_is;
 pub use rail::Rail;
 pub use roll::Roll;
 
@@ -53,6 +54,8 @@ pub struct Wing {
     cross: Option<Cross>,
     facts: WingFrame,
     unseen: f64,
+    /// Which way to turn from where he was last.
+    away: V3,
     overshot: bool,
 }
 
@@ -78,6 +81,9 @@ const BESIDE: f64 = 900.0;
 /// only over your shoulder.
 const SPECK: f64 = 4_500.0;
 const LOST_AFTER: f64 = 8.0;
+/// How long the leader takes to answer "blind" with where he is, seconds, and how far to turn away meanwhile, radians.
+pub const ANSWERED: f64 = 5.0;
+const AWAY: f64 = 0.6;
 
 impl Wing {
     pub fn of(friends: Vec<Friend>) -> Wing {
@@ -96,7 +102,9 @@ impl Wing {
     pub fn close_up(&mut self, closer: bool) {
         const STEPS: [Place; 3] = [FOLLOW, ROUTE, FINGERTIP];
         if let Some((_, place)) = &mut self.with {
-            let now = STEPS.iter().rposition(|p| place.right.abs() <= p.right).unwrap_or(0);
+            // Whichever of them he is in, by how far out it is.
+            let out = |p: &Place| (p.right * p.right + p.ahead * p.ahead).sqrt();
+            let now = (0..STEPS.len()).min_by(|a, b| (out(&STEPS[*a]) - out(place)).abs().total_cmp(&(out(&STEPS[*b]) - out(place)).abs())).unwrap_or(0);
             self.cross = None;
             let next = STEPS[if closer { (now + 1).min(2) } else { now.saturating_sub(1) }];
             *place = if place.right < 0.0 { next.left() } else { next };
@@ -295,7 +303,10 @@ impl Wing {
             WingPhase::Apart
         };
         let settled = if phase == WingPhase::Settled { was.settled + DT } else { 0.0 };
-        self.facts = WingFrame { lead: Some(id), place: there, off, distance, closing, phase, settled, arriving, since, cue: assist::cue(me, &lead, &place), overtake: join::overtake(-off.z), broke, crossing: self.crossing(), ..self.facts };
+        let blind = (phase == WingPhase::Lost).then(|| was.blind.map_or(0.0, |t| t + DT));
+        // Whoever has lost him turns away from where he was, says so, and hears where he is.
+        let cue = if blind.is_some_and(|t| t < ANSWERED) { self.away_from(player, to, blind == Some(0.0)) } else { assist::cue(me, &lead, &place) };
+        self.facts = WingFrame { lead: Some(id), place: there, off, distance, closing, phase, settled, arriving, since, cue, blind, overtake: join::overtake(-off.z), broke, crossing: self.crossing(), ..self.facts };
         if broke == Some(0.0) {
             return Some(EventKind::BrokeAway);
         }
@@ -314,6 +325,16 @@ impl Wing {
     /// What [`crate::flight`] knows and nobody else: whether the jet is keeping clear by itself, and how much help is left.
     pub fn note(&mut self, avoiding: bool, help: f64, power: f64) {
         (self.facts.avoiding, self.facts.help, self.facts.power) = (avoiding, help as f32, power);
+    }
+
+    /// The way that is safest when nobody knows where he is: off to the other side, and held.
+    fn away_from(&mut self, player: &Jet, to: V3, now: bool) -> V3 {
+        if now {
+            let side = to.dot(V3::UP.cross(player.vel.flat().unit_or(V3::FORWARD)));
+            let way = player.vel.heading() - side.signum() * AWAY;
+            self.away = V3::from_heading(way, 0.0);
+        }
+        self.away
     }
 
     pub fn facts(&self) -> WingFrame {

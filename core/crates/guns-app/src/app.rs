@@ -1745,6 +1745,11 @@ impl App {
         self.fly_free();
     }
 
+    /// In to his wing, and from there under him: what X does.
+    pub fn closer(&mut self) {
+        self.flight.wing.closer_or_across();
+    }
+
     /// Have whoever the player is flying beside go round in a turn, at this bank in degrees.
     pub fn lead_turns(&mut self, bank: f64) {
         if let Some((id, _)) = self.flight.wing.with {

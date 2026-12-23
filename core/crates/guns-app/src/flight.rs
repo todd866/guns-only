@@ -543,7 +543,9 @@ impl Flight {
     /// adds to what he does and never takes over: see [`Assist`].
     fn beside_somebody(&mut self, intent: &Intent, stick: Stick) -> Stick {
         let facts = self.wing.facts();
-        let near = matches!(facts.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot);
+        // Once he has said where he is there is somewhere to go again.
+        let found = facts.blind.is_some_and(|t| t > wing::ANSWERED) && facts.distance < 15_000.0;
+        let near = found || matches!(facts.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot);
         let Some((lead, (_, place))) = self.wing.lead().map(Friend::spot).zip(self.wing.with).filter(|_| near) else {
             return stick;
         };
