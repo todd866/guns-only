@@ -32,6 +32,8 @@ pub const STANDS: ([f64; 2], f64) = ([-35_230.0, -6_501.0], 270.0);
 
 /// It breaks when it meets something faster than this, m/s. Slower, its rings take it.
 const BREAKS: f64 = 3.4;
+/// Seconds that a new one waits.
+const FRESH: f64 = 0.35;
 /// What is still the ground, on a slope.
 const LEVEL: f64 = 0.8;
 
@@ -77,7 +79,7 @@ pub struct Flown {
 impl Flown {
     /// On its chest, facing the doors.
     pub fn new(room: &Room) -> Flown {
-        let quad = Quad::new(room.out(CHEST + V3::UP * (f64::from(TOOLBOX[1][1]) + FEET)), room.att.forward().heading() + deg(200.0));
+        let quad = Quad::new(room.out(CHEST + V3::UP * (f64::from(TOOLBOX[1][1]) + FEET)), room.att.forward().heading() + deg(218.0));
         Flown { quad, before: quad, hands: Hands::default(), by_hand: false, stands: true, rises: None, next: 0, clock: 0.0, kept: (quad, 0.0), broke: 0, since: 99.0, down: 0.0, over: 0.0, events: Vec::new(), blades: [0.0; 4] }
     }
     /// The same again, with the same hands.
@@ -94,10 +96,11 @@ impl Flown {
 
     /// What the hands come to.
     fn ask(&mut self, room: &Room) -> Ask {
-        let w = self.hands.wish;
+        // A stick that is still held over from the last one does not send this one after it.
+        let w = if self.since < FRESH { hands::Wish { thrust: if self.stands { 0.0 } else { 0.5 }, ..Default::default() } } else { self.hands.wish };
         if self.stands {
             // Any push is meant to fly, and one that only holds it down is not.
-            let up = if self.by_hand { w.thrust > 0.15 } else { w.climb > 0.05 || w.climb == 0.0 && !self.hands.idle() };
+            let up = if self.by_hand { w.thrust > 0.15 } else { w.climb > 0.05 || w.climb == 0.0 && w.right.abs() + w.ahead.abs() + w.turn.abs() > 0.0 };
             if !up {
                 return Ask::Off;
             }

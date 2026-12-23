@@ -159,6 +159,13 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - The gate, where it stands, the hut, the guard and the card shown there are made up. Nothing about them is how a real one is run, and it stands where the length of the drive wanted it, without a look at where any real one is. (invented)
 - A walk is 1.7 m/s and a run 5.2: brisk for both. (judgement)
 
+## A drone
+
+- It is a small camera drone with rings round its propellers, and of no make. What it weighs, how hard it pulls, how fast it goes and how it slows are ours. (judgement) It carries nothing else.
+- Close to the ground it is held up a little, and sinking fast straight down it falls into its own wash and shakes, as anything with propellers does. How much is ours. (judgement)
+- The hangar, what stands in it and where it is are made up. No real one was measured or looked for. (invented)
+- Flying a drone about a hangar with a jet in it is not a thing anybody allows. (invented)
+
 ## A gravel bar
 
 - Look it over at least three times, at different heights, then once more with a wheel on the ground; put it down within an aeroplane's length of the place you chose or go around; brake early or not at all, and never in the last few yards, where it slows faster and sinks; turn while it still rolls, because power from a stop picks up stones: the FAA Alaskan Region's *Off Airport Ops Guide* of 2024, pages 3 and 6. (link wanted) How high each pass is it does not say; ours are 74, 34 and 10 m. (judgement)

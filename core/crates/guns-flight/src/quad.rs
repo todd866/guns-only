@@ -140,7 +140,7 @@ impl Quad {
         let turned = v3(-ARM * sum(1) + shake * s, TWIST * sum(2), -ARM * sum(0) + shake * c);
         self.spin += v3(turned.x / HEFT.x, turned.y / HEFT.y, turned.z / HEFT.z) * DT;
         // The rings and the air in them slow it.
-        self.spin = self.spin * (1.0 - 0.6 * DT);
+        self.spin *= 1.0 - 0.6 * DT;
         let turn = self.att.rotate(self.spin);
         let rate = turn.length();
         if rate > 1e-9 {
@@ -191,7 +191,7 @@ impl Quad {
     pub fn settle(&mut self) {
         let level = Quat::from_heading_pitch_bank(self.heading(), 0.0, 0.0);
         self.att = self.att.nlerp(level, 0.2);
-        self.spin = self.spin * 0.8;
+        self.spin *= 0.8;
         self.vel = v3(self.vel.x * 0.85, self.vel.y, self.vel.z * 0.85);
         self.keeps = None;
     }

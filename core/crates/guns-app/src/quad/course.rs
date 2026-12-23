@@ -18,8 +18,8 @@ impl Part {
     pub fn words(self) -> &'static str {
         match self {
             Part::Gap => "THROUGH THE GAP IN THE DOORS",
-            Part::Tail => "ROUND BEHIND THE TAIL",
-            Part::Door => "OUT BY THE SIDE DOOR",
+            Part::Tail => "ROUND THE TAIL",
+            Part::Door => "OUT THE SIDE DOOR",
             Part::Land => "DOWN ON THE TOOLBOX",
         }
     }

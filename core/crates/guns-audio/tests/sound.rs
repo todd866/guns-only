@@ -409,3 +409,24 @@ fn the_propeller_sounds_like_one() {
     println!("door shut {shut:.0?}\ndoor open {wide:.0?}");
     assert!(wide[5] > shut[5] + 3.0);
 }
+
+/// The drone: its note is that of its blades, it snarls when it is thrown about, a roof sends it back, and it is no louder
+/// than a truck.
+#[test]
+fn four_small_propellers_part_and_come_together() {
+    let hover = Heard { playing: 1.0, volume: 1.0, alive: 1.0, outside: 1.0, stopped: 1.0, whirr: 0.5, ..Default::default() };
+    let [climbs, turns, inside, fast, slow] =
+        [Heard { whirr: 0.8, ..hover }, Heard { uneven: 1.0, ..hover }, Heard { roof: 1.0, ..hover }, Heard { rush: 1.0, whirr: 0.6, ..hover }, Heard { whirr: 0.1, ..hover }];
+    let all = [hover, climbs, turns, inside, fast, slow, Heard { revs: 48.0, work: 1.0, rolling: 15.0, ..truck() }].map(steady);
+    println!("LUFS: hovers, climbs, thrown, under a roof, fast, slow; the truck: {all:.1?}");
+    let [level, up, thrown, under, _, idle, truck] = all;
+    assert!((-36.0..-20.0).contains(&level) && up > level + 3.0 && thrown > level && under > level + 0.5 && idle < level - 6.0 && up < truck + 4.0);
+    let part = |h: Heard| after(&render(48_000.0, 3.0, 800, |_| h), 48_000.0, 1.0)[0].clone();
+    // Six hundred blades a second.
+    let near = |sound: &[f32], hz: f64| (-12..=12).map(|k| pitch(sound, hz * (1.0 + 0.002 * f64::from(k)))).fold(0.0, f64::max);
+    let sound = part(hover);
+    let (own, other) = (near(&sound, 600.0), near(&sound, 830.0));
+    println!("{own:.5} at its blades, {other:.5} beside them");
+    assert!(own > 6.0 * other);
+    println!("octaves: hovers {:.0?}\n         climbs {:.0?}", bands(&after(&render(48_000.0, 3.0, 800, |_| hover), 48_000.0, 1.0), 48_000.0), bands(&after(&render(48_000.0, 3.0, 800, |_| climbs), 48_000.0, 1.0), 48_000.0));
+}

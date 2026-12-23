@@ -116,6 +116,11 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   is the first of them. `errand.rs` reads an errand from a text file: see [content.md](../docs/game/content.md).
 - `guns errands [FILE...]` checks that every place in an errand is there, dry and clear, and can be reached the way it says.
   `guns foot FOLDER 1280x720 pad|keyboard|remote|phone behind|eyes [FROM TO EVERY]` plays one and keeps pictures.
+- `guns-flight/src/quad.rs` is a drone with four motors and the computer that keeps it upright. It takes one `Ask` a tick, from a
+  hand, a script or another computer. `guns-app/src/quad` flies it: `room.rs` is what there is to hit, as boxes at any angle, and
+  tells what stands between two places; `course.rs` is where to go; a `Flown` is one drone with whoever flies it, so a second would
+  be a second `Flown`. The hangar is `guns-models/src/living/hangar.rs`: its walls are drawn from the boxes that are hit.
+- `guns quad FOLDER 1280x720 pad|keyboard|remote|phone behind|eye [FROM TO EVERY]` flies it round and keeps pictures.
 - `guns-app/src/nordo`: `signs.rs` is what a hand can look like, `hand.rs` turns held and tapped buttons into signs, `talk.rs` is who
   says what and who takes it for what, `home.rs` is the flying, `guest.rs` is the game when it is one of them, and people for tests.
 - `App::talk_with_hands(round, seats)` starts it. The same round and the same buttons give the same misunderstandings.

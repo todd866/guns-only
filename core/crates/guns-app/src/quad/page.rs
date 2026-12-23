@@ -15,7 +15,7 @@ pub struct View<'a> {
     pub glass: Option<Glass>,
 }
 
-const SAYS: &str = "Have a go. In through the gap, round behind the jet, out by the side door and back here. You can't hurt it.";
+const SAYS: &str = "Have a go. In through the gap, round the tail, out the side door, back here. There are plenty of them.";
 
 pub fn draw(o: &mut Overlay, p: &Practice, v: &View) {
     let k = v.glass.map_or(1.0, |g| (HEIGHT / g.tall.max(1.0) * 0.52).clamp(1.0, 1.75));
@@ -71,7 +71,7 @@ pub fn draw(o: &mut Overlay, p: &Practice, v: &View) {
     let foot = HEIGHT - v.glass.map_or(110.0, |g| (g.edges[3] + 40.0) * HEIGHT / g.tall.max(1.0));
     let fresh = 1.0 - (own.since as f32 / 0.9).clamp(0.0, 1.0);
     if fresh > 0.0 {
-        o.text("ANOTHER ONE", [middle, foot - 60.0 * k], Align::Middle, 34.0 * k, faded(AMBER, 2.0 * fresh));
+        o.text("ANOTHER ONE", [middle, foot - 130.0 * k], Align::Middle, 34.0 * k, faded(AMBER, 2.0 * fresh));
     }
     let hints: &[&str] = match p.device {
         _ if own.next > 0 || own.clock > 6.0 => &[],

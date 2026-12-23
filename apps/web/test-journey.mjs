@@ -523,6 +523,34 @@ export async function goOnFoot(browser, address, out, watch) {
   await context.close();
 }
 
+/** The small drone: up off its toolbox, forward until it meets something, and there it is again. Nothing is fetched for it. */
+export async function flyTheDrone(browser, address, out, watch) {
+  const { context, page, well, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "drone");
+  const now = () => page.evaluate(() => window.game.goal().split("|").map(Number));
+  const hold = async (key, what, is) => {
+    await page.evaluate(() => window.game.hurry(1));
+    await page.keyboard.down(key);
+    for (const end = Date.now() + 300_000; !is(await now()); await nextPicture()) {
+      well();
+      assert(Date.now() < end, `${what}: ${await now()}`);
+    }
+    await page.keyboard.up(key);
+    await page.evaluate(() => window.game.hurry(0));
+  };
+  await hands.choose(GO_ALASKA.indexOf("drone"), GO_ALASKA.length);
+  await nextPicture();
+  const [, , stood, clock] = await now();
+  assert(stood > 1 && stood < 1.1 && clock === 0, `it stands at ${stood}`);
+  await picture("1-toolbox");
+  await hold("KeyW", "it does not go up", ([, , high]) => high > 2);
+  await picture("2-up");
+  await hold("ArrowUp", "it meets nothing", ([, broke]) => broke > 0);
+  await nextPicture();
+  await picture("3-again");
+  well();
+  await context.close();
+}
+
 /** To the gravel bar in the small aeroplane, which nobody has fetched before. */
 export async function flyToTheBar(browser, address, out, watch) {
   const { context, page, well, heard, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "gravel");

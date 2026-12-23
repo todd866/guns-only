@@ -324,7 +324,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let drawn = draws_hands(s);
         if drawn {
             let easy = s.settings.easy || s.device == Device::Remote;
-            grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), s.wheels.is_some() || s.foot.is_some(), easy);
+            grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some() || s.quad.is_some(), s.wheels.is_some() || s.foot.is_some(), easy);
         }
         // Two people have their own headings there, and the way is in the menu.
         if s.pair.is_none() && s.helo.is_none_or(|h| h.crew.is_none()) {

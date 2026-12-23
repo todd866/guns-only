@@ -70,15 +70,15 @@ impl Quad {
         let [whirr, uneven, rush, roof] = now;
         let steps = EACH.map(|[own, thrown, _]| FULL * whirr * (own + 0.8 * thrown * uneven) * rate.sample);
         // The tips are louder far faster than they turn.
-        let loud = self.loud.to(soft(whirr * 3.0) * (0.05 + 0.24 * whirr * whirr + 0.05 * uneven));
-        let air = self.air_gain.to(0.30 * whirr * whirr * whirr + 0.05 * whirr);
+        let loud = self.loud.to(soft(whirr * 3.0) * 0.32 * (0.05 + 0.24 * whirr * whirr + 0.05 * uneven));
+        let air = self.air_gain.to(0.14 * whirr * whirr * whirr + 0.02 * whirr);
         let wind = self.rush_gain.to(0.16 * rush * rush);
         self.air[0].tune(2_600.0 + 2_400.0 * whirr, 0.9, rate);
         self.air[1].tune(6_800.0, 0.8, rate);
         self.rush.iter_mut().for_each(|f| f.tune(420.0 + 700.0 * rush, 0.7, rate));
         self.body.tune(1_350.0, 1.1, rate);
         self.dull.tune(2_300.0, 0.7, rate);
-        let roof = self.roof.to(0.34 * roof);
+        let roof = self.roof.to(0.62 * roof);
         let late = WALLS.map(|side| side.map(|s| ((s / rate.sample) as usize).clamp(1, LONGEST - 1)));
         let mut out: Stereo = [[0.0; crate::dsp::CHUNK]; 2];
         let torn: Chunk = std::array::from_fn(|i| {

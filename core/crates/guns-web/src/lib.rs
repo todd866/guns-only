@@ -381,6 +381,10 @@ impl Game {
             let line = f.line_ahead().unwrap_or(-1.0);
             return format!("{}|{}|{:.1}|{line:.1}|{:.2}|{:.1}", f.leg, f.offered().map_or("", |p| p.prompt), f.left(), f.aside(), if f.drives { f.truck.car.speed() } else { f.person.vel.length() });
         }
+        // The drone: how many parts are done, how often it broke, metres over the floor, and seconds on its clock.
+        if let Some(p) = self.app.drone() {
+            return format!("{}|{}|{:.2}|{:.1}", p.own.next, p.own.broke, p.own.quad.pos.y - p.room.at.y, p.own.clock);
+        }
         if let Some(t) = self.app.run().and_then(|r| r.trail()) {
             return t.due().map_or("", |call| call.name()).into();
         }

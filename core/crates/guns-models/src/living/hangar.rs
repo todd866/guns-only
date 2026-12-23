@@ -120,10 +120,6 @@ pub fn shell() -> Solid {
         }
         z += 2.0;
     }
-    for k in 0..15 {
-        let x = -HALF + 2.0 * k as f32;
-        s.block([x - 0.10, 0.0, BACK - THICK - 0.11], [x + 0.10, HIGH, BACK - THICK], &RIB);
-    }
     for side in [-1.0f32, 1.0] {
         for k in 0..6 {
             let x = side * (GAP[0] + 0.30 + 2.5 * k as f32);
