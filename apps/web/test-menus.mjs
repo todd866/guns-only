@@ -5,6 +5,15 @@ import assert from "node:assert/strict";
 
 const read = page => page.evaluate(() => JSON.parse(window.game.menu()));
 const nextPicture = page => page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
+/** The lines of the page once `is` finds what it looks for among them. A picture may take seconds, and a page comes with one. */
+async function once(page, what, is) {
+  let all;
+  for (const end = Date.now() + 120_000; Date.now() < end; await nextPicture(page)) {
+    all = await read(page);
+    if (all.some(is)) return all;
+  }
+  assert.fail(`${what} is not there: ${JSON.stringify(all)}`);
+}
 /** What flies it, by its word. */
 const craft = word => ["-heli-", "-school-"].find(part => word.includes(part)) ?? "jet";
 
@@ -13,16 +22,16 @@ function menus(page, { show, choose, inside }) {
   const line = async name => { await choose(name); await nextPicture(page); };
   /** From the page of things to fly, by the word that the game keeps each of them by, such as "alaska-low". */
   const pick = async word => {
-    for (const group of (await read(page)).filter(l => l.column === 0)) {
+    for (const group of (await once(page, "what there is to fly", l => l.column === 1)).filter(l => l.column === 0)) {
       await show(group.name);
-      if ((await read(page)).some(l => l.column === 1 && l.name === word)) {
+      if ((await once(page, `${group.name}, lit`, l => l.column === 0 && l.lit && l.name === group.name)).some(l => l.column === 1 && l.name === word)) {
         await inside();
         return choose(word);
       }
     }
     await show("fly about");
     await inside();
-    const here = async () => (await read(page)).find(l => l.name === "here").says;
+    const here = async () => (await once(page, "here", l => l.name === "here")).find(l => l.name === "here").says;
     for (let i = 0; i < 4 && craft(await here()) !== craft(word); i++) await line("in");
     for (let i = 1; i < 25; i++) {
       if (await here() === word) return choose("here");
@@ -35,8 +44,7 @@ function menus(page, { show, choose, inside }) {
 
 export function menusByKeys(page, press) {
   const show = async name => {
-    const all = await read(page), to = all.findIndex(l => l.name === name);
-    assert(to >= 0, `${name} is not there: ${JSON.stringify(all)}`);
+    const all = await once(page, name, l => l.name === name), to = all.findIndex(l => l.name === name);
     const from = all.findIndex(l => l.lit && l.column === all[to].column);
     for (let i = 0; i < Math.abs(to - from); i++) await press(to > from ? "ArrowDown" : "ArrowUp");
   };
@@ -46,7 +54,7 @@ export function menusByKeys(page, press) {
 /** `size` says how large the phone is just now. */
 export function menusByFinger(page, tap, size) {
   const at = async name => {
-    const all = await read(page), [x, y] = all.find(l => l.name === name)?.at ?? assert.fail(`${name} is not there: ${JSON.stringify(all)}`);
+    const [x, y] = (await once(page, name, l => l.name === name && l.at)).find(l => l.name === name).at;
     const { width, height } = size();
     return [x * width, y * height];
   };
