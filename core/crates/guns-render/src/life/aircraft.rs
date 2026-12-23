@@ -243,7 +243,8 @@ pub(super) fn cub() -> Made {
 
 pub(super) fn glider() -> Made {
     let make = |near: bool| {
-        let mut s = Solid::default();
+        // It sits on its belly, with one wheel in it.
+        let mut s = Solid::at([0.0, -0.22, 0.0]);
         s.tube(&[[-4.4, 1.15, 0.06, 0.08], [-1.0, 0.95, 0.16, 0.18], [0.5, 0.80, 0.32, 0.45], [2.0, 0.72, 0.30, 0.40], [2.9, 0.62, 0.05, 0.06]], if near { 8 } else { 5 }, |_, _| TINT);
         s.tube(&[[0.6, 1.05, 0.20, 0.10], [1.3, 1.06, 0.24, 0.18], [2.2, 0.92, 0.10, 0.08]], 6, |_, _| PANE);
         wing(&mut s, [0.0, 1.18, 0.75, -0.15], [7.5, 1.55, 0.35, 0.0], 0.12, &TINT, &TINT.open(0.75));
@@ -305,7 +306,7 @@ mod tests {
             assert!((0..3).all(|k| (found[k] - size[k]).abs() < 0.08 * size[k] + 0.2), "{name}: {found:?}");
             assert!(count[0] <= most[0] && count[1] <= most[1], "{name}: {count:?}");
             let lowest = near.corners.iter().map(|c| c.at[1]).fold(f32::MAX, f32::min);
-            assert!((-0.1..0.1).contains(&lowest) || name == "glider", "{name}: {lowest}");
+            assert!((-0.1..0.2).contains(&lowest), "{name}: {lowest}");
         }
     }
 }
