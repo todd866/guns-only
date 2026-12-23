@@ -11,7 +11,7 @@ use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, Shown, WHITE};
 use crate::mission::page::wrapped;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
-fn faded(ink: Ink, by: f32) -> Ink {
+pub(crate) fn faded(ink: Ink, by: f32) -> Ink {
     [ink[0], ink[1], ink[2], ink[3] * by.clamp(0.0, 1.0)]
 }
 

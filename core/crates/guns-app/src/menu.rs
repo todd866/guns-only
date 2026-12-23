@@ -114,6 +114,21 @@ const IN_CREW_ALONE: [Choice; 10] = [
     Choice::Classic,
 ];
 
+/// Backing up a C-17, by two people and by one.
+const ON_THE_RAMP: [Choice; 9] = [
+    Choice::Resume,
+    Choice::Restart,
+    Choice::Else,
+    Choice::Seats,
+    Choice::Leave,
+    Choice::Sound,
+    Choice::Credits,
+    Choice::End,
+    Choice::Classic,
+];
+const ON_THE_RAMP_ALONE: [Choice; 8] =
+    [Choice::Resume, Choice::Restart, Choice::Else, Choice::Seats, Choice::Sound, Choice::Credits, Choice::End, Choice::Classic];
+
 /// The same three with [`Choice::Steer`] after the sound.
 const FIRST_TILTS: [Choice; 8] = with_steer(&FIRST);
 const CHOICES_TILTS: [Choice; 11] = with_steer(&CHOICES);
@@ -146,6 +161,8 @@ pub enum Go {
     Lead,
     /// Into cloud behind somebody, by the rules for it.
     Trail,
+    /// A C-17, backwards, with somebody on its ramp.
+    Back,
     About,
     /// Up beside somebody who is going round.
     Follow,
@@ -215,12 +232,13 @@ impl Go {
     pub const HELICOPTER_FOR_TWO: [Go; 10] = [Go::Crew, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     pub const SCHOOL: [Go; 7] =
         [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::SchoolFollow, Go::Loop, Go::ToValley];
-    pub const ALASKA: [Go; 15] = [
+    pub const ALASKA: [Go; 16] = [
         Go::Push,
         Go::Low,
         Go::Flypast,
         Go::Lead,
         Go::Trail,
+        Go::Back,
         Go::KnikArm,
         Go::Ramp06,
         Go::TakeOff24,
@@ -233,7 +251,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 35] = [
+    const WORDS: [(&str, Go); 36] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -262,6 +280,7 @@ impl Go {
         ("alaska-flypast", Go::Flypast),
         ("alaska-lead", Go::Lead),
         ("alaska-trail", Go::Trail),
+        ("alaska-back", Go::Back),
         ("alaska-knik", Go::KnikArm),
         ("alaska-ramp-06", Go::Ramp06),
         ("alaska-off-24", Go::TakeOff24),
@@ -366,6 +385,7 @@ impl Go {
             Go::Trail => "TRAIL DEPARTURE",
             Go::About | Go::SchoolAbout => "FLY ABOUT",
             Go::Follow | Go::SchoolFollow => "JOIN A FRIEND IN A TURN",
+            Go::Back => "BACK UP A C-17",
             Go::Ramp => "FROM THE RAMP",
             Go::TakeOff | Go::SchoolOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
@@ -499,12 +519,18 @@ pub struct Menu {
     /// By a crew of two; and more than one person is playing.
     pub crew: bool,
     pub several: bool,
+    /// It is the C-17 on the ground.
+    pub backs: bool,
     /// The phone can feel how it is held.
     pub tilts: bool,
 }
 
 impl Menu {
     pub fn choices(&self) -> &'static [Choice] {
+        if self.backs {
+            let all: &[Choice] = if self.several { &ON_THE_RAMP } else { &ON_THE_RAMP_ALONE };
+            return if self.classic { all } else { &all[..all.len() - 1] };
+        }
         if self.crew {
             // One person cannot leave it to nobody.
             let all: &[Choice] = if self.several { &IN_CREW } else { &IN_CREW_ALONE };
