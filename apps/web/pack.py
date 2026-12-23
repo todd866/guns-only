@@ -14,6 +14,7 @@ import gzip
 import hashlib
 import io
 import json
+import lzma
 import struct
 import sys
 from pathlib import Path
@@ -112,6 +113,18 @@ def skin(color, detail, side, quality):
     return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), quality)
 
 
+def squeezed_hard(body):
+    """As a .lzma file, which unsqueeze.js opens: a quarter smaller than gzip, and slower to open. For what is waited for."""
+    tries = []
+    # What suits a program, a model and a map.
+    for lc, lp, pb in ((4, 0, 0), (1, 2, 2), (3, 0, 0)):
+        how = {"id": lzma.FILTER_LZMA1, "preset": 9 | lzma.PRESET_EXTREME, "dict_size": 1 << 24, "lc": lc, "lp": lp, "pb": pb}
+        tries.append(lzma.compress(body, format=lzma.FORMAT_ALONE, filters=[how]))
+    best = min(tries, key=len)
+    # Python leaves the length out.
+    return best[:5] + struct.pack("<Q", len(body)) + best[13:]
+
+
 def main(assets, out, code, sound):
     models = assets / "models"
     data = out / "data"
@@ -120,10 +133,11 @@ def main(assets, out, code, sound):
 
     def put(name, first, body, squeeze=True):
         """Squeezed files are given a plain ending, or some servers would unsqueeze them on the way."""
-        sent = gzip.compress(body, 9, mtime=0) if squeeze else body
+        how = ("lzma" if first else "gzip") if squeeze else None
+        sent = {"lzma": squeezed_hard, "gzip": lambda b: gzip.compress(b, 9, mtime=0), None: bytes}[how](body)
         path = f"data/{name}-{hashlib.sha256(sent).hexdigest()[:12]}.bin"
         (out / path).write_bytes(sent)
-        files[name] = {"path": path, "bytes": len(sent), "squeezed": squeeze, "first": first}
+        files[name] = {"path": path, "bytes": len(sent), "squeezed": how, "first": first}
 
     jet = (models / "f22_color.png", models / "f22_detail.png")
     # Seen for the first seconds only.
