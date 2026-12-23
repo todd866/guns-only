@@ -15,11 +15,11 @@
 #include <stdint.h>
 
 // Raised whenever a struct or the meaning of a field changes. guns_create refuses a mismatch.
-#define GUNS_VERSION 1u
+#define GUNS_VERSION 2u
 
 typedef struct GunsEngine GunsEngine;
 
-// GunsInput.device: the kind of device touched last.
+// GunsInput.device: what kind of thing it is.
 #define GUNS_DEVICE_NONE 0u
 #define GUNS_DEVICE_PAD 1u
 #define GUNS_DEVICE_REMOTE 2u
@@ -68,6 +68,7 @@ typedef struct GunsEngine GunsEngine;
 #define GUNS_KEY_ENTER (1u << 19)
 #define GUNS_KEY_ESCAPE (1u << 20)
 #define GUNS_KEY_X (1u << 21)
+#define GUNS_KEY_B (1u << 22)
 
 typedef struct GunsInput {
     uint32_t device;
@@ -83,6 +84,17 @@ typedef struct GunsInput {
     uint32_t touching; // 1 while a thumb rests on the pad
     uint32_t pads;     // controllers connected
 } GunsInput;
+
+// The most that can be reported at once.
+#define GUNS_HANDS 8u
+
+// One thing that somebody holds. The app gives each a number when it first sees it and never uses a number
+// twice. The game decides who it belongs to.
+typedef struct GunsHeld {
+    uint32_t id;
+    uint32_t model; // the same for two of one kind, so that one that comes back is known again; 0 if unknown
+    GunsInput input;
+} GunsHeld;
 
 // GunsConfig.flags
 #define GUNS_START_DEMO (1u << 0) // fly by itself, for pictures and for checking a machine
@@ -112,7 +124,8 @@ void guns_destroy(GunsEngine *engine);
 typedef struct GunsFrame {
     double shown_at; // seconds from any start: when this picture will reach the display
     uint32_t width, height;
-    GunsInput input;
+    GunsHeld held[GUNS_HANDS]; // only what is connected now
+    uint32_t count;
     uint32_t reserved;
 } GunsFrame;
 
@@ -124,9 +137,14 @@ typedef struct GunsFrame {
 #define GUNS_FEEDBACK_PICTURE (1u << 5)     // the player wants a photograph kept: call guns_picture
 #define GUNS_FEEDBACK_QUIET (1u << 4)       // paused: nothing to hear but the menu
 
+typedef struct GunsHand {
+    uint32_t player; // 1 to 4, for the controller's lamp, or 0 when it is nobody's
+    float rumble_low, rumble_high; // 0..1, the heavy and the light motor
+} GunsHand;
+
 typedef struct GunsFeedback {
     uint32_t flags;
-    float rumble_low, rumble_high; // 0..1, the heavy and the light motor
+    GunsHand hands[GUNS_HANDS]; // in the order of GunsFrame.held
 } GunsFeedback;
 
 // Moves the game on to shown_at and draws it. 1 if a picture was shown, 0 if the display had nothing

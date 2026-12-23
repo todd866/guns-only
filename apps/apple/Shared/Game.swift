@@ -50,7 +50,7 @@ final class Game {
         frame.shown_at = time
         frame.width = width
         frame.height = height
-        frame.input = controls.read()
+        controls.read(into: &frame)
         var feedback = GunsFeedback()
         guard guns_frame(engine, &frame, &feedback) >= 0 else {
             fatalError("The graphics card is gone; see the log.")

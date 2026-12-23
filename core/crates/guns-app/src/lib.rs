@@ -6,12 +6,15 @@
 
 mod app;
 mod assets;
+mod body;
 mod camera;
 pub mod career;
 pub mod circuit;
 mod clock;
 pub mod comfort;
+pub mod couch;
 mod craft;
+pub mod crew;
 mod demo;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod desk;
@@ -51,6 +54,7 @@ pub mod thumb;
 pub mod tilt;
 mod timing;
 pub mod when;
+pub mod tower;
 pub mod wing;
 
 pub use app::{App, Exposing, Feedback, SKY, weather};

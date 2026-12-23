@@ -172,6 +172,16 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `guns trainer app DIRECTORY 1920x1080 1 [about,off,overhead,straight-in,follow,loop]` draws it in the game, and
   `guns trainer time` times it beside the jet.
 
+## Several people on one couch
+
+- `guns-app/src/couch.rs` gives each controller a place, 1 to 4, that outlives a flat battery: [docs/game/couch.md](../docs/game/couch.md).
+  A shell reports everything that is held as `Held`; `App::advance_all` takes it, and `App::advance` is one person.
+- A scene for two says so in `App::takes_two`, and finds what each person does in `App::party`. Nobody there is `None`: play that
+  part by computer, and never pause for one of them.
+- `crew/` is the hoist for two. `CALLS` in it are the calls of a real manual, in order. `crew/guests.rs` has people who are careful,
+  rough, asleep, or fly by the words alone, on every device; `tests/crew.rs` sits them down in pairs.
+- `guns helo crew FOLDER 1920x1080` keeps a picture of each step.
+
 ## Teaching
 
 `guns-app/src/teach` teaches somebody to fly while they are flying.
