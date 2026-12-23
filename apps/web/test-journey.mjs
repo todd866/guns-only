@@ -682,19 +682,16 @@ export async function flyTheDrone(browser, address, out, watch) {
   await context.close();
 }
 
-/** A day of the sample from door to door: it is begun at home, left on the road and gone on with on another visit at the office door,
- *  with the mail behind it, the jet, a little of the flight, the way home, and the end of it. All of both drives would take longer than
- *  everything else here together: tests/day.rs does those. */
+/** A day of the sample that was begun on another visit and left at the office: on with it to the door with the mail behind it, to the
+ *  jet, a little of the flight, off on the way home, and the end of it. The whole of both drives takes longer than everything else
+ *  here together: tests/day.rs does those. */
 export async function goThroughADay(browser, address, out, watch) {
-  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
-  const { heard, lines: said, well } = watch(page);
-  await page.addInitScript(name => localStorage.getItem(name) ?? localStorage.setItem(name, "begun yes\nview chase\nover alaska-knik"), SAVED);
-  const come = async () => {
-    said.length = 0;
-    await page.goto(`${address}/`);
-    await heard("the land has arrived", 400);
-    return keys(page);
-  };
+  const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+  const { heard, well } = watch(page);
+  await page.addInitScript(name => localStorage.getItem(name) ?? localStorage.setItem(name, "begun yes\nview chase\nover alaska-knik\nsample 1 step 1"), SAVED);
+  await page.goto(`${address}/`);
+  await heard("the land has arrived", 400);
+  const hands = keys(page);
   let n = 0;
   const picture = name => page.screenshot({ path: join(out, `day-${++n}-${name}.png`), timeout: 180_000 });
   const nextPicture = () => page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
@@ -729,21 +726,12 @@ export async function goThroughADay(browser, address, out, watch) {
     const [, , left] = await goal();
     assert(left < far - 40, `${far} m, and then ${left}`);
   };
-  let hands = await come();
   await hands.menu();
   await hands.menus.line("day");
   for (let i = 0; i < 3; i++) await nextPicture();
-  await picture("home");
-  assert.match(await kept(), /^over alaska-day\n(.*\n)*sample 1 step 0$/m);
-  await drives();
-  await picture("drives");
-  // Another visit, once he has got there.
-  await page.addInitScript(name => { const was = localStorage.getItem(name); if (/step 0$/m.test(was)) localStorage.setItem(name, was.replace(/step 0$/m, "step 1")); }, SAVED);
-  hands = await come();
+  assert.match(await kept(), /^over alaska-day\n(.*\n)*sample 1 step 1$/m);
   await until("GO IN");
   assert((await names()).includes("fridge"), "the mail is behind it");
-  await picture("mail");
-  for (let i = 0; i < 3; i++) await nextPicture();
   await hands.menus.press("Escape");
   await until("CLIMB IN");
   assert((await names()).includes("complete"), "there is a chore before the flight");

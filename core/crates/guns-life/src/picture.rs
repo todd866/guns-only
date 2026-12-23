@@ -38,6 +38,7 @@ pub enum Shape {
     /// On a line between two posts.
     Washing,
     // What stands about on some days and not on others: see guns-models/src/living/props.rs.
+    /// The lowest one has the height of the whole mast, metres, in the first place of its pose, for its shadow.
     MastPiece,
     MastLamp,
     Sandbags,

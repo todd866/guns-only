@@ -93,6 +93,8 @@ pub struct Piece {
 }
 
 const PAINTS: [[f32; 3]; 5] = [[0.62, 0.62, 0.60], [0.30, 0.31, 0.32], [0.34, 0.025, 0.020], [0.035, 0.085, 0.21], [0.42, 0.43, 0.45]];
+/// Higher than any car, metres.
+const TALL: f64 = 3.5;
 /// From one wagon to the next.
 const WAGON: f64 = 17.5;
 
@@ -254,6 +256,10 @@ impl Props {
     pub fn solids(&self) -> Vec<Solid> {
         self.here.iter().filter_map(Piece::solid).collect()
     }
+    /// Those that are as tall as a building: masts, trains, tanks and trailers. Nothing that flies gets through them.
+    pub fn tall(&self) -> Vec<Solid> {
+        self.here.iter().filter(|p| p.solid.is_some_and(|[.., tall]| tall > TALL)).filter_map(Piece::solid).collect()
+    }
     /// The same for something that flies, no farther than this from it.
     pub fn blocks(&self, round: V3, reach: f64) -> impl Iterator<Item = Block> {
         self.here.iter().filter(move |p| (p.at - round).length() < reach).filter_map(Piece::block)
@@ -267,6 +273,6 @@ impl Props {
     pub fn bodies(&self, eye: V3) -> impl Iterator<Item = Body> {
         // Smaller than half a pixel or so of a television's picture it is not there.
         let seen = move |p: &&Piece| { let across = p.solid.map_or(3.0, |s| s[0].max(s[1]).max(0.5 * s[2]).min(6.0)); (p.at - eye).length_sq() < (1_300.0 * across) * (1_300.0 * across) };
-        self.here.iter().filter(seen).map(|p| Body { shape: p.shape, at: p.at, turn: p.turn, scale: p.scale, tint: p.tint, pose: [0.0; 4], vel: V3::ZERO })
+        self.here.iter().filter(seen).map(|p| Body { shape: p.shape, at: p.at, turn: p.turn, scale: p.scale, tint: p.tint, pose: [if p.shape == Shape::MastPiece { p.solid.map_or(0.0, |s| s[2] as f32) } else { 0.0 }, 0.0, 0.0, 0.0], vel: V3::ZERO })
     }
 }

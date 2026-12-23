@@ -253,10 +253,13 @@ impl Life {
             }
             // A bird is never on the ground, and an aircraft says when it is not.
             let on_ground = !b.shape.is_bird() && !(b.shape.is_aircraft() && b.pose[2] > 0.5);
-            let shade_sight = SHADE_SIGHT * f64::from(kind.reach * b.scale / 6.0).max(1.0);
+            // However many pieces a mast is in, its shadow is one, from its foot.
+            let mast = b.shape == Shape::MastPiece;
+            let (shade, reach, on_ground) = if mast { ([[0.42, 0.5 * b.pose[0], 0.42, 0.5 * b.pose[0], 0.0, 0.5], [0.0; 6]], b.pose[0], b.pose[0] > 0.0) } else { (kind.shade, kind.reach, on_ground) };
+            let shade_sight = SHADE_SIGHT * f64::from(reach * b.scale / 6.0).max(1.0);
             // A shadow can be in view when what throws it is not.
-            if on_ground && self.shade_rows.len() < SHADES && from_eye.length_sq() < shade_sight * shade_sight && sight.holds(b.at, 5.0 * (kind.reach * b.scale) as f64) {
-                self.shade_rows.push(Shade { at: [x, y, z, b.scale], turn, blocks: kind.shade.map(|[w, h, l, up, ahead, thick]| [w, h, l, up, ahead, thick, 0.0, 0.0]) });
+            if on_ground && self.shade_rows.len() < SHADES && from_eye.length_sq() < shade_sight * shade_sight && sight.holds(b.at, 5.0 * (reach * b.scale) as f64) {
+                self.shade_rows.push(Shade { at: [x, y, z, b.scale], turn, blocks: shade.map(|[w, h, l, up, ahead, thick]| [w, h, l, up, ahead, thick, f32::from(u8::from(mast)), 0.0]) });
             }
             if b.shape.has_lamps() && b.pose[3] > 0.0 && self.glow_rows.len() < GLOWS {
                 self.glow_rows.extend(lamps(b, from_eye, kind.reach));

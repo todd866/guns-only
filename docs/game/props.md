@@ -48,7 +48,7 @@ A stage is a thing of its own, with its own name and days.
 | `train` | an engine and tank wagons, standing on the track that is there | wagons: 8, 40 |
 | `missing-aircraft` | nothing, where an aircraft is parked on other days. `at` is within 15 m of it | |
 
-Trucks, people and the small drone run into all of it. Jets and helicopters do not. The day is the one that the mail is on, in free flights too.
+Trucks, people and the small drone run into all of it. Whatever flies crashes into what is as tall as a building: a mast, a train, a netted tank or a trailer. The day is the one that the mail is on, in free flights too.
 
 ## Reading it over
 
