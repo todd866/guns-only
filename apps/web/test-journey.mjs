@@ -505,7 +505,13 @@ export async function driveAbout(browser, address, out, watch) {
   for (const end = Date.now() + 240_000; !(line = await page.evaluate(() => window.game.said())); await nextPicture()) assert(Date.now() < end, "somebody speaks");
   await page.evaluate(() => window.game.hurry(0));
   console.log(`radio: "${line}"`);
-  assert.match(line, /road report|highway|bridge|Lake Hood|van/);
+  // It is one of the station's own, out of the file that the page fetched.
+  const wrote = await page.evaluate(async () => {
+    const code = document.querySelector("script[type=module][src]").src;
+    const [{ fetchFile }, { FILES }] = await Promise.all(["files.js", "manifest.js"].map(f => import(new URL(f, code))));
+    return new TextDecoder().decode(await fetchFile(new URL("../", code), FILES.mail));
+  });
+  assert(wrote.split("== radio road")[1].includes(line), line);
   await nextPicture();
   await picture("2-radio");
   await hands.menu();
