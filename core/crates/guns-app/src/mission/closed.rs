@@ -194,8 +194,8 @@ impl Closed {
         self.round = matches!(self.leg, Leg::Base | Leg::Final);
     }
 
-    /// Fast enough to pull up. The tower has cleared him to do that before the end of the runway, or he would have to
-    /// go on that far: volume 3, 3.28.
+    /// Fast enough to pull up. The local procedure here lets him do that before the end of the runway, or he would have
+    /// to go on that far: volume 3, 3.28.
     pub fn may_pull(&self, cas: f64) -> bool {
         self.leg == Leg::Away && cas >= PULL_UP && self.is_along_the_runway()
     }

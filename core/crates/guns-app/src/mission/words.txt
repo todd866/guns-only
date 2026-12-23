@@ -331,9 +331,9 @@ floor | That went under five thousand feet. Start higher.
 # ---- Laps of the runway ----
 # "Left closed traffic approved", "check wheels down" and "cleared touch-and-go" are the controllers' own words.
 [closed.ask] YOU
- | Swift One One, request closed, present position.
+ | Swift One One, request closed.
 [closed.approved] TOWER
- | Swift One One, left closed traffic approved, present position.
+ | Swift One One, left closed traffic approved.
 [closed.slow] INSTRUCTOR
  | Speed.
 [closed.late] INSTRUCTOR
