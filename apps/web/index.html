@@ -42,6 +42,20 @@
     @media (orientation: portrait) { #speed { top: 66%; } }
     #speed span { text-transform: uppercase; }
     #speed button.down { background: #fff6; }
+    /* Steering by tilt: the lever under the left thumb, and three buttons under the right. */
+    #tilting { touch-action: none; -webkit-user-select: none; user-select: none; animation: come .6s; }
+    #lever, #small { position: fixed; top: 58%; transform: translateY(-50%); touch-action: none; }
+    #lever { left: calc(4px + env(safe-area-inset-left)); width: 60px; height: 208px; display: grid; justify-items: center;
+      font-size: 10px; letter-spacing: .1em; color: #fffc; text-shadow: 0 0 3px #000; }
+    #lever i { position: relative; width: 4px; height: 168px; border-radius: 2px; background: #fff6; box-shadow: 0 0 3px #0008; }
+    #lever i::before { content: ""; position: absolute; left: -9px; width: 22px; top: 50%; height: 2px; background: #fffa; }
+    #lever b { position: absolute; left: 50%; bottom: calc(var(--at, 0) * 100%); width: 44px; height: 26px; margin: 0 0 -13px -22px; border-radius: 8px;
+      background: #0b1420cc; border: 1.5px solid #fffc; }
+    #small { right: calc(10px + env(safe-area-inset-right)); display: grid; gap: 8px; }
+    #small button { width: 64px; height: 46px; padding: 0; border-radius: 12px; border: 1.5px solid #fff8; background: #0004; color: #fffd;
+      font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .06em; touch-action: none; }
+    #small button.down { background: #fff6; }
+    @media (orientation: portrait) { #lever, #small { top: 66%; } }
     @keyframes come { from { opacity: 0; } }
     [hidden] { display: none !important; }
   </style>
@@ -57,6 +71,14 @@
     <button id="faster" aria-label="Faster">+</button>
     <span aria-hidden="true">SPEED</span>
     <button id="slower" aria-label="Slower">&minus;</button>
+  </div>
+  <div id="tilting" hidden>
+    <div id="lever" role="slider" aria-label="Lever"><i><b></b></i><span aria-hidden="true">POWER</span></div>
+    <div id="small">
+      <button id="view">VIEW</button>
+      <button id="gear">WHEELS</button>
+      <button id="centre">CENTRE</button>
+    </div>
   </div>
   <div id="edges"></div>
   <button id="full" hidden>Full screen</button>

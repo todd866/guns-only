@@ -25,10 +25,19 @@ pub struct Settings {
     /// How much of the flying is done for the player in the helicopter.
     pub helicopter: Help,
     pub comfort: Comfort,
+    /// How a phone is steered. Nothing until the player has been asked.
+    pub steer: Option<Steer>,
     /// What to begin with: what they last flew, if it was not over the first map, or what they are on their way
     /// to there. And what day it is in the north.
     pub over: Option<Go>,
     pub when: When,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Steer {
+    Thumb,
+    /// By tilting the phone: see tilt.rs.
+    Tilt,
 }
 
 pub const LOUDEST: u8 = 10;
@@ -45,6 +54,7 @@ impl Default for Settings {
             easy: false,
             helicopter: Help::Easy,
             comfort: Comfort::default(),
+            steer: None,
             over: None,
             when: When::default(),
         }
@@ -55,6 +65,7 @@ const HANDLING: [(&str, Handling); 2] = [("original", Handling::Original), ("cor
 const VIEW: [(&str, View); 2] = [("cockpit", View::Cockpit), ("chase", View::Chase)];
 const HELICOPTER: [(&str, Help); 3] = [("easy", Help::Easy), ("steady", Help::Steady), ("none", Help::None)];
 const FLYING: [(&str, bool); 2] = [("stick", false), ("easy", true)];
+const STEER: [(&str, Steer); 2] = [("thumb", Steer::Thumb), ("tilt", Steer::Tilt)];
 const SWITCH: [(&str, bool); 2] = [("off", false), ("on", true)];
 
 impl Settings {
@@ -78,6 +89,7 @@ impl Settings {
                 // "help on" once meant this too. Nobody had asked for it, so everybody meets the stick.
                 Some(("flying", word)) => pick(&FLYING, word, &mut out.easy),
                 Some(("helicopter", word)) => pick(&HELICOPTER, word, &mut out.helicopter),
+                Some(("steer", word)) => out.steer = STEER.iter().find(|(w, _)| *w == word).map(|(_, s)| *s),
                 Some(("over", word)) => out.over = Go::read(word),
                 Some(("when", word)) => pick(&When::ALL, word, &mut out.when),
                 Some((name, rest)) => out.comfort.read_line(name, rest),
@@ -99,7 +111,8 @@ impl Settings {
             word(&FLYING, self.easy),
             word(&HELICOPTER, self.helicopter),
             self.comfort.write()
-        ) + &self.over.and_then(Go::word).map_or(String::new(), |w| format!("over {w}\nwhen {}\n", word(&When::ALL, self.when)))
+        ) + &self.steer.map_or(String::new(), |s| format!("steer {}\n", word(&STEER, s)))
+            + &self.over.and_then(Go::word).map_or(String::new(), |w| format!("over {w}\nwhen {}\n", word(&When::ALL, self.when)))
     }
 
     /// The volume as a gain. Its steps sound even.
@@ -127,9 +140,10 @@ mod tests {
     fn what_is_written_is_read_back() {
         for handling in [Handling::Original, Handling::Corrected] {
             for view in [View::Cockpit, View::Chase] {
+                let steer = if view == View::Chase { Some(Steer::Tilt) } else { None };
                 let on = view == View::Chase;
                 for helicopter in [Help::Easy, Help::Steady, Help::None] {
-                    let s = Settings { handling, view, timing: on, volume: 3, sound: on, help: on, easy: !on, helicopter, ..Default::default() };
+                    let s = Settings { handling, view, timing: on, volume: 3, sound: on, help: on, easy: !on, helicopter, steer, ..Default::default() };
                     assert_eq!(Settings::read(s.write().as_bytes()), s);
                 }
             }

@@ -1,6 +1,7 @@
 //! From cold on the ramp to the air: starting, driving, queueing, and clearing the runway for whoever is next.
 
 use guns_app::Land;
+use guns_app::help::Ring;
 use guns_app::flight::{Flight, Intent, PLAYER};
 use guns_app::runway::Runway;
 use guns_app::taxi::{Drive, Path, Ways};
@@ -8,7 +9,7 @@ use guns_app::thumb::Thumb;
 use guns_app::wing::{Body, Friend, Order, Roll, Wing};
 use guns_core::frame::{Leg, StartStep, WingPhase};
 use guns_core::units::{KT, deg, to_deg};
-use guns_core::{EventKind, JetId, v3};
+use guns_core::{EventKind, JetId, V3, v3};
 use guns_flight::Handling;
 use std::sync::Arc;
 
@@ -168,6 +169,10 @@ fn from_cold_to_following_him_into_the_sky() {
         }
         let intent = if frame.taxi.on {
             Intent::Drive(OUT)
+        } else if !frame.player.on_ground && frame.approach.leg == Leg::None && frame.wing.cue != V3::ZERO {
+            // Up, and with the wheels in: at the circle, which is all there is to it.
+            let cue = frame.wing.cue;
+            Intent::Ring(Ring { heading: cue.heading(), climb: cue.elevation(), power: 0.0, speed: 330.0 * KT })
         } else {
             let go = frame.wing.since.is_some_and(|t| t >= 15.0);
             let lift = frame.approach.leg == Leg::Rotate;

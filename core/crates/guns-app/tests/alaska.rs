@@ -1,6 +1,7 @@
 //! Flying over the real country: its runways, its hills and its houses, and going there from the valley.
 
 use guns_app::flight::{Begin, Flight, Intent};
+use guns_app::help::Ring;
 use guns_app::runway::Runway;
 use guns_app::thumb::{SPEED_START, Thumb};
 use guns_app::when::When;
@@ -112,6 +113,9 @@ fn it_taxies_out_at_elmendorf() {
         }
         let intent = if frame.taxi.on {
             Intent::Drive(Drive { go: 0.6, help: true, ..Default::default() })
+        } else if !frame.player.on_ground && frame.approach.leg == Leg::None && frame.wing.cue != V3::ZERO {
+            let cue = frame.wing.cue;
+            Intent::Ring(Ring { heading: cue.heading(), climb: cue.elevation(), power: 0.0, speed: 330.0 * KT })
         } else {
             let lift = frame.approach.leg == Leg::Rotate;
             let go = frame.wing.since.is_some_and(|t| t >= 15.0);

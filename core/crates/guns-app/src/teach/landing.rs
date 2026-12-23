@@ -169,7 +169,7 @@ impl Landing {
         let way = jet.vel.heading();
         // How far round to aim for a level turn at a bank: see help.rs.
         let round = |bank: f64| tan(bank) * G0 / (1.1 * jet.tas.max(60.0));
-        let ring = |aside: f64, climb: f64, speed: f64| Intent::Ring(Ring { heading: way + aside, climb, power: 0.0, speed, still: 0.0 });
+        let ring = |aside: f64, climb: f64, speed: f64| Intent::Ring(Ring { heading: way + aside, climb, power: 0.0, speed });
         // The turn that the marks ask for, as somewhere for the ring: see Guide::cue.
         let steer = remainder(a.steer.heading() - way, 2.0 * PI) / 2.75;
         // How far to one side this way leads by the time it is at the runway.
@@ -195,7 +195,7 @@ impl Landing {
                     if self.time > BREAK_WAITS {
                         (self.taken, self.rescued) = (true, true);
                     }
-                    return (Intent::Ring(Ring { heading: a.heading, climb: 0.0, power: 0.0, speed: INITIAL_SPEED, still: 0.0 }), None);
+                    return (Intent::Ring(Ring { heading: a.heading, climb: 0.0, power: 0.0, speed: INITIAL_SPEED }), None);
                 };
                 *turning += dt;
                 if let Some(by_hand) = by_hand {

@@ -7,7 +7,7 @@ use crate::mission::ride::{Part, Ride};
 use crate::mission::{Flypast, Lead, Low, Push, Stage, figure};
 use crate::teach::by_hand;
 use guns_core::math::wrap_pi;
-use guns_core::units::{deg, to_deg};
+use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Device, DeviceInput, JetFrame, V3, button, key, v3};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,13 +86,16 @@ pub struct Player {
     pub easy: bool,
     /// Speed he likes, m/s: what he had when he began.
     likes: Option<f64>,
+    /// Speed at his last look at it, and when; and what he is doing about it.
+    looked: (f64, f64),
+    power: f64,
     /// Height he was at, metres.
     began: Option<f64>,
 }
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", easy: false, likes: None, began: None }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", easy: false, likes: None, looked: (0.0, 0.0), power: 0.0, began: None }
     }
 
     /// What this player's hands do for the next picture.
@@ -162,7 +165,7 @@ impl Player {
         let mut keys = 0;
         if burner {
             // There is a stop before the burners, and another push takes the lever past it.
-            let again = self.stick() && (0.99..1.001).contains(&jet.throttle) && (self.time * 30.0) as u32 % 2 == 0;
+            let again = self.stick() && (0.99..1.001).contains(&jet.throttle) && ((self.time * 30.0) as u32).is_multiple_of(2);
             (buttons, keys, out.triggers[1]) = if again { (0, 0, 0.0) } else { (button::UP, key::W, 1.0) };
         } else if self.stick() {
             self.mind_the_speed(&mut out, jet);
@@ -238,7 +241,13 @@ impl Player {
             let began = *self.began.get_or_insert(jet.pos.y);
             let up = self.keep(jet, Some(fly.level(jet.pos, began)));
             self.work(&mut out, jet, [right, 0.0], [aside, up], false, ring, dt);
-            self.throttle(&mut out, power);
+            if self.stick() {
+                // Nearly the speed he was asked for is near enough for some.
+                self.likes = Some((fly.asked() + if self.skill == Skill::First { 4.0 } else { 0.0 }) * KT);
+                self.mind_the_speed(&mut out, jet);
+            } else {
+                self.throttle(&mut out, power);
+            }
         }
         out
     }
@@ -252,7 +261,7 @@ impl Player {
         let aside = to_deg(wrap_pi(wanted - jet.vel.heading()));
         let right = if gentle { (aside / 30.0).clamp(-0.75, 0.75) } else if (self.time % 12.0) < 2.5 { 1.0 } else { -1.0 };
         let up = self.keep(jet, None);
-        self.work(&mut out, jet, [right, 0.0], [aside.clamp(-20.0, 20.0), up], false, ring, dt);
+        self.work(&mut out, jet, [right, 0.0], [if gentle { aside.clamp(-14.0, 14.0) } else { 25.0 * right }, up], false, ring, dt);
         if self.stick() {
             self.mind_the_speed(&mut out, jet);
         }
@@ -353,10 +362,14 @@ impl Player {
     /// Keep the speed he had to begin with. The lever stays where it is put.
     fn mind_the_speed(&mut self, out: &mut DeviceInput, jet: &JetFrame) {
         let likes = *self.likes.get_or_insert(jet.cas);
-        // Where the lever ought to be for it, near enough.
-        let ought = (0.32 + (likes - jet.cas) / 40.0).clamp(0.0, 0.95);
-        let off = ought - jet.throttle;
-        self.throttle(out, if off.abs() > 0.06 { off.signum() } else { 0.0 });
+        // Where it will be in a few seconds, going by the last look at it.
+        if self.time - self.looked.1 > 0.25 {
+            let quicker = if self.looked.1 > 0.0 { (jet.cas - self.looked.0) / (self.time - self.looked.1) } else { 0.0 };
+            self.looked = (jet.cas, self.time);
+            let off = likes - jet.cas - 4.0 * quicker;
+            self.power = if off.abs() < 1.2 || off > 0.0 && jet.throttle > 0.97 { 0.0 } else { off.signum() };
+        }
+        self.throttle(out, self.power);
     }
 
     /// More power or less, with whatever is in his hands.
@@ -392,6 +405,8 @@ impl Player {
         }
         let wanted = to.heading() - if self.leaving { deg(75.0) } else { 0.0 };
         let off = to_deg(wrap_pi(wanted - jet.vel.heading()));
+        // Over it, the way to it swings round, and nobody chases that with a stick.
+        let off = if self.stick() && to.length() < 1_200.0 { 0.0 } else { off };
         let right = if off.abs() > h.sloppy * 0.5 { (off / 18.0).clamp(-1.0, 1.0) } else { 0.0 };
         let up = self.keep(jet, Some(push.meeting.height));
         self.work(&mut out, jet, [right, 0.0], [off, up], false, ring, dt);

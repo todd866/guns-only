@@ -14,7 +14,7 @@ Real callsigns come from the worst thing you did, so ours should too.
 
 ## Good looks like
 
-The career already counts mistakes. Choose the name they earn, from `lines.md`, and keep it in the save. When and whether it is told is the story's business: no screen shows it. The canopy goes on saying PENDING.
+The career already counts mistakes. Choose the name they earn, and keep it in the save. When and whether it is told is the story's business: no screen shows it. The canopy goes on saying PENDING.
 
 ## Prove it
 

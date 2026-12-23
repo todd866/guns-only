@@ -4,6 +4,7 @@ use crate::Handling;
 use crate::air::Air;
 use crate::curves::{aileron_effect, body_force, pitch_power, rudder_effect, rudder_with_roll, yaw_power};
 use crate::f22::*;
+use crate::wake::Outside;
 use guns_core::math::{FRAC_PI_2, G0, TAU, asin, atan2, cos, remainder, sin, sin_cos, sq, tan};
 use guns_core::{Quat, V3};
 
@@ -56,6 +57,8 @@ pub struct Held<'a> {
     pub shape: Shape,
     pub nozzle: f64,
     pub mass: f64,
+    /// The air behind somebody else, and nothing else so far.
+    pub outside: Outside,
 }
 
 /// The state that is integrated.
@@ -163,7 +166,7 @@ impl Held<'_> {
         } else {
             lift_dir * (per_c * cl) - f.along * (per_c * (law.cd(f.alpha, f.mach, flap) + extra_drag))
         };
-        Forces { acceleration: thrust + air + side_dir * side - V3::UP * G0, lift_g: per_c * cl / G0 }
+        Forces { acceleration: thrust + air + side_dir * side - V3::UP * G0 + self.outside.force * (1.0 / self.mass), lift_g: per_c * cl / G0 }
     }
 
     /// The load factor being asked for, within what the jet can do.
@@ -263,9 +266,9 @@ impl Held<'_> {
             bank: (bank_error / BANK_REPORT_TAU).clamp(-BANK_REPORT_RATE, BANK_REPORT_RATE),
             att: (m.att.normalized() * Quat::new(0.0, -w.y, w.z, -w.x)).scale(0.5),
             rates: V3 {
-                x: (roll + (IYY - IZZ) * w.y * w.z) / IXX,
-                y: (pitch + (IZZ - IXX) * w.z * w.x) / IYY,
-                z: (yaw + (IXX - IYY) * w.x * w.y) / IZZ,
+                x: (roll + self.outside.moment.x + (IYY - IZZ) * w.y * w.z) / IXX,
+                y: (pitch + self.outside.moment.y + (IZZ - IXX) * w.z * w.x) / IYY,
+                z: (yaw + self.outside.moment.z + (IXX - IYY) * w.x * w.y) / IZZ,
             },
         }
     }
@@ -355,6 +358,7 @@ mod tests {
                 shape: Shape { drag: g("cfg_dcd"), flap: g("cfg_dcl_limit") },
                 nozzle: g("nozzle_rad"),
                 mass: g("mass"),
+                outside: Outside::default(),
             };
             let air = Atmosphere::Standard.at(motion.pos.y);
             let flow = Flow::new(&motion, held.wind, &air);

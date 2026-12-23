@@ -5,12 +5,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { GO, GO_ALASKA, IPHONE, touching, lines } from "./test-phone.mjs";
+import { GO, GO_ALASKA, IPHONE, touching, lines, steering } from "./test-phone.mjs";
 
 const AIR = 1, MENU = 2, PICTURE = 3;
 const FLYING = 0, PRINT = 2;
 const INITIAL = 6, LINE_UP = 1;
 // The menu, and the page of everything there is to fly.
+// A phone has one more, for steering by tilt.
 const CHOICES = 10, ELSE = 2, FLIGHTS = GO.length, ABOUT = GO.indexOf("about"), LAND = GO.indexOf("land");
 const SAVED = "guns-only-flight";
 
@@ -69,6 +70,12 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
 
   await page.goto(`${address}/`);
   await heard("page: flying", 400);
+  if (phone) {
+    // First of all, how to steer. This one says with a thumb; test-tilt.mjs is the other.
+    await until("it asks how to steer", s => s.where === MENU);
+    await picture("0-steer");
+    await hands.answer(0);
+  }
   const first = await until("it opens in the first flight", s => s.part === 1 && s.where === AIR);
   assert.equal(first.album, 0);
   await hurry(3);
@@ -108,7 +115,7 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   const go = async (which, name) => {
     await (which === ABOUT ? hands.leave() : hands.menu());
     await until("the menu", s => s.where === MENU);
-    await hands.choose(ELSE, CHOICES);
+    await hands.choose(ELSE, hands.choices);
     await nextPicture();
     if (which === ABOUT) await picture("6-everything");
     await hands.choose(which, FLIGHTS);
@@ -171,7 +178,7 @@ export async function goToAlaska(browser, address, out, watch, kind) {
   assert(over(1) && !over(2), "it opens over the valley");
   const hands = phone ? await fingers(context, page, size, insets) : keys(page);
   await hands.menu();
-  await hands.choose(ELSE, CHOICES);
+  await hands.choose(ELSE, hands.choices);
   await hands.choose(FLIGHTS - 1, FLIGHTS);
   await page.screenshot({ path: join(out, `alaska-${kind}-1-menu.png`), timeout: 900_000 });
   // Take off, runway 24.
@@ -214,7 +221,7 @@ async function overAlaska(browser, address, out, watch, name) {
   await page.keyboard.press("ArrowRight");
   await nextPicture();
   await hands.menu();
-  await hands.choose(ELSE, CHOICES);
+  await hands.choose(ELSE, hands.choices);
   await picture("0-menu");
   return { context, page, well, hands, picture, nextPicture, look };
 }
@@ -329,6 +336,7 @@ function keys(page) {
   });
   const arrows = ([right, up]) => [right > 0 && "ArrowRight", right < 0 && "ArrowLeft", up > 0 && "ArrowDown", up < 0 && "ArrowUp"];
   return {
+    choices: CHOICES,
     does: ({ right, up, power, round }) => hold(new Set([...arrows(tapped([right, up])),
       power > 0.3 && "KeyW", power < -0.3 && "KeyS", round && "KeyL"].filter(Boolean))),
     rest: () => hold(new Set()),
@@ -353,13 +361,15 @@ async function fingers(context, page, size, insets) {
   };
   const lift = async () => { if (down) await touch("touchEnd", []); down = 0; };
   return {
+    choices: CHOICES + 1,
     does: async ({ right, up, power, round }) => {
       if (power) {
         await lift();
-        const button = await page.getByRole("button", { name: power > 0 ? "Faster" : "Slower" }).boundingBox({ timeout: 5000 }).catch(() => null);
+        const button = await page.getByRole("button", { name: power > 0 ? "More power" : "Less power" }).boundingBox({ timeout: 5000 }).catch(() => null);
         if (button) await tap(button.x + button.width / 2, button.y + button.height / 2);
       }
-      const at = [[x, y]], to = [[x + 72 * right, y - 72 * up]];
+      // The thumb is the stick, so to climb is to pull it down the glass.
+      const at = [[x, y]], to = [[x + 72 * right, y + 72 * up]];
       if (round) { at.push([x - 90, y - 60]); to.push([x - 90 + 60 * round, y - 60]); }
       if (!right && !up && !round) return lift();
       if (down !== at.length) {
@@ -370,6 +380,8 @@ async function fingers(context, page, size, insets) {
       await touch("touchMove", to);
     },
     rest: lift,
+    /** To the question of how to steer: 0 is with a thumb and 1 by tilting. */
+    answer: which => tap(...steering(which, size, insets)),
     menu: () => tap(x, y),
     leave: () => button(3),
     choose: (which, count) => tap(...lines(which, count, size, insets)),

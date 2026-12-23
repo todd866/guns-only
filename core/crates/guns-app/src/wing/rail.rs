@@ -34,7 +34,7 @@ impl Rail {
     }
 
     pub fn spot(&self) -> Spot {
-        Spot { pos: self.pos, vel: self.vel, acc: self.acc, bank: self.bank, att: self.pose().2, cas: self.vel.length() }
+        Spot { pos: self.pos, vel: self.vel, acc: self.acc, bank: self.bank, rolling: 0.0, att: self.pose().2, cas: self.vel.length() }
     }
 
     /// Bank, climb and speed over the ground.
@@ -46,6 +46,14 @@ impl Rail {
         let turn = G0 * tan(self.bank) / now.max(40.0);
         let climb = self.vel.elevation() + (climb - self.vel.elevation()).clamp(-0.12, 0.12) * lag(DT, 1.2);
         self.vel = V3::from_heading(self.vel.heading() + turn * DT, climb) * speed;
+        self.go(was);
+    }
+
+    /// Something is broken, and it falls.
+    pub fn fall(&mut self) {
+        let was = self.vel;
+        self.vel += V3::UP * (-G0 * DT) - self.vel * (0.05 * DT);
+        self.bank += 1.7 * DT;
         self.go(was);
     }
 

@@ -66,12 +66,20 @@ pub fn next(asking: &Asking, want: &Want, seen: &Seen) -> Option<(Move, &'static
     let jet = seen.jet;
     let now = bank(jet);
     let roll = rolls;
+    let pull = |up: f32| Some((Move::Fly([0.0, up]), if up > 0.0 { "PULL" } else { "PUSH" }));
     match want.skill {
         Skill::Roll => return if now.abs() < deg(48.0) { roll(1.0, deg(TURN)) } else { None },
         Skill::Hold | Skill::LetGo => return Some((Move::LetGo, "LET GO")),
         Skill::Look => return Some((Move::Look(1.0), "LOOK")),
         Skill::Level if now.abs() > deg(7.0) => return roll(-now, 0.0),
         Skill::Level => return Some((Move::LetGo, "LET GO")),
+        // The wings are over. What he is told to do now is pull.
+        Skill::Turn if (deg(30.0)..deg(80.0)).contains(&now.abs()) => {
+            asking.rolling.set(false);
+            let low = jet.vel.elevation() < deg(if asking.pulling.get() { 7.0 } else { 4.0 });
+            asking.pulling.set(low);
+            return if low { pull(1.0) } else { None };
+        }
         Skill::Power if want.toward == Toward::Nothing || jet.throttle < 0.95 => return Some((Move::Power(1.0), "MORE POWER")),
         Skill::Low | Skill::Follow | Skill::Point | Skill::Compass if jet.cas > FAST && jet.throttle > 0.35 => return Some((Move::Power(-1.0), "LESS POWER")),
         Skill::Low | Skill::Follow | Skill::Point | Skill::Compass if jet.cas < SLOW && jet.throttle < 0.4 => return Some((Move::Power(1.0), "MORE POWER")),

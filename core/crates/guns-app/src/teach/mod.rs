@@ -592,7 +592,7 @@ impl Teacher {
         if !self.easy {
             return Some(Intent::Hands(by_hand::shows(&a.want, seen, t)));
         }
-        let mut ring = Ring { heading: jet.vel.heading(), climb: 0.0, power: 0.0, speed, still: 0.0 };
+        let mut ring = Ring { heading: jet.vel.heading(), climb: 0.0, power: 0.0, speed };
         let to_height = |h: f64| ((h - jet.pos.y) / 500.0).clamp(-deg(14.0), deg(14.0));
         let at = |p: V3| (p - jet.pos).unit_or(V3::FORWARD);
         match a.want.skill {

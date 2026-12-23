@@ -267,7 +267,7 @@ impl Tuesday {
         let short = way.ahead - apart.dot(along);
         let speed = if self.over() { 440.0 * KT } else { (player.cas() + (0.10 * short).clamp(-45.0, 70.0)).clamp(170.0 * KT, 640.0 * KT) };
         let climb = ((way.height - jet.pos.y) / 900.0).clamp(-deg(9.0), deg(9.0));
-        let ring = Ring { heading: way.heading, climb, power: if way.fast && self.time < 7.0 { 1.0 } else { 0.0 }, speed, still: 0.0 };
+        let ring = Ring { heading: way.heading, climb, power: if way.fast && self.time < 7.0 { 1.0 } else { 0.0 }, speed };
         self.halo.step(&Intent::Ring(ring), land);
         // Lost him? He comes past again, from behind.
         let astray = apart.length() > 2_500.0 && !way.fast && !self.over() || self.halo.crashed.is_some();

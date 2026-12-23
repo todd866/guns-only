@@ -14,7 +14,7 @@ use crate::mission::held::{self, Held, LEAN};
 use crate::mission::list::{Group, Rendezvous};
 use crate::mission::run::{Base, Cue, Stage};
 use crate::wing::{Body, Friend, Order, Place, Rail, Wing};
-use guns_core::math::{G0, acos, atan2, cos, lerp, ramp, sin, smoothstep, tan, wrap_pi, wrap_tau};
+use guns_core::math::{G0, approach, acos, atan2, cos, lerp, ramp, sin, smoothstep, tan, wrap_pi, wrap_tau};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{DT, Frame, JetFrame, JetId, Quat, V3, v3};
 use guns_flight::{Jet, Power, Stick};
@@ -25,12 +25,15 @@ use std::collections::VecDeque;
 const FLIGHT: [u32; 3] = [2, 3, 4];
 const OTHERS: u32 = 10;
 
-/// Their places beside him: his leader on the right, close enough to see him look across.
+/// Their places beside him: his leader on the right, close enough to see him look across, and far enough out and back to
+/// get out of the way when he turns hard.
 const BESIDE: [Place; 3] =
-    [Place { right: 20.0, up: -1.2, ahead: -10.0 }, Place { right: -20.0, up: -1.2, ahead: -10.0 }, Place { right: 40.0, up: -2.4, ahead: -20.0 }];
+    [Place { right: 31.0, up: -4.0, ahead: -22.0 }, Place { right: -31.0, up: -4.0, ahead: -22.0 }, Place { right: 60.0, up: -8.0, ahead: -44.0 }];
 
 /// What the throttle spans, knots.
 const PACE: (f64, f64) = (240.0, 390.0);
+/// Bank of an ordinary turn made with a stick, degrees.
+const BY_HAND: f64 = 61.0;
 /// Bank of the turn that the flight makes as everybody goes.
 const HARD: f64 = 70.0;
 /// Lever of a leader in a hurry: lit, with something in hand for those who have
@@ -116,6 +119,11 @@ pub struct Push {
     trails: Vec<Trail>,
     sampled: f64,
     camera: f64,
+    /// Knots that everybody goes at.
+    usual: f64,
+    /// Bank of the player's turns, degrees: with a stick they are tighter than a lean, and he is told to come
+    /// back that much later.
+    turns: f64,
     /// The jet has been put somewhere else since anybody asked.
     jumped: bool,
 }
@@ -137,6 +145,8 @@ impl Push {
             trails: Vec::new(),
             sampled: 0.0,
             camera: 0.0,
+            usual: 300.0,
+            turns: LEAN,
             jumped: false,
             meeting,
         };
@@ -171,6 +181,7 @@ impl Push {
         (self.now, self.lead, self.late, self.camera) = (0.0, Lead::Players, None, 0.0);
         (self.told, self.nearest) = (Told::default(), (0.0, f64::MAX));
         self.held = Held::new(b.mission.start.knots, PACE);
+        self.usual = b.mission.start.knots;
         let mut friends = beside(&flight.jet);
         self.trails.clear();
         let mut id = OTHERS;
@@ -423,7 +434,7 @@ impl Push {
         let to = (self.place - jet.pos).flat().unit_or(V3::FORWARD);
         let speed = (jet.tas + guns_flight::steady_wind(jet.pos).dot(to)).max(50.0);
         let aside = wrap_pi((self.place - jet.pos).heading() - jet.vel.heading()).abs();
-        let turn = G0 * tan(deg(LEAN)) / speed;
+        let turn = G0 * tan(deg(self.turns)) / speed;
         // Rolling in and out takes time that a circle does not know about.
         let rolling = 2.2 * ramp(aside, 0.1, 0.8);
         let radius = speed / turn;
@@ -450,6 +461,7 @@ impl Push {
     pub fn hands(&mut self, intent: Intent, helped: bool, flight: &Flight, dt: f64) -> Intent {
         let jet = &flight.jet;
         let height = self.meeting.height;
+        self.turns = if helped { LEAN } else { BY_HAND };
         let level = |bank: f64, knots: f64| held::level(jet, height, bank, knots);
         let toward = |heading: f64, most: f64| held::toward(jet, heading, most);
         if self.lead == Lead::Taken {
@@ -459,6 +471,10 @@ impl Push {
         }
         if self.is_moment() {
             // Steady until the word, and then round with everybody, as hard as it takes to be one of them.
+            if !helped {
+                // Everybody has timed it for the same speed.
+                self.held.pace = approach(self.held.pace, self.usual, 22.0 * dt);
+            }
             if self.left() > 0.0 {
                 return Intent::Stick(level(0.0, self.held.pace));
             }
@@ -466,7 +482,7 @@ impl Push {
             let up = cos(jet.lift_bank()).max(0.2);
             let climb = ((height - jet.pos.y) / 900.0).clamp(-0.05, 0.05) - jet.vel.elevation();
             let g = ((1.0 + climb * jet.tas() / G0 * 0.7) / up).clamp(0.5, 5.0);
-            return Intent::Stick(Stick { g: Some(g), roll: crate::safety::roll_to(jet, bank), power: if -self.left() < LIGHTS { Power::Speed(self.held.pace * KT) } else { Power::Lever(LEADING) }, ..Default::default() });
+            return Intent::Stick(Stick { g: Some(g), roll: crate::safety::roll_to(jet, bank).clamp(-0.4, 0.4), power: if -self.left() < LIGHTS { Power::Speed(self.held.pace * KT) } else { Power::Lever(LEADING) }, ..Default::default() });
         }
         if self.lead == Lead::Given {
             // Close to it, the way to it swings round, and there is nothing left to put right.
@@ -556,7 +572,9 @@ fn follower(jet: &Jet, id: JetId, first: Place, k: u32) -> Friend {
     let s = seat(k, false);
     let place = Place { right: first.right + s.x, up: first.up + s.y, ahead: first.ahead + s.z };
     let pos = jet.pos + V3::UP.cross(way) * place.right + V3::UP * place.up + way * place.ahead;
-    Friend::new(id, Body::Rail(Rail::new(pos, jet.vel)), vec![Order::With { lead: PLAYER, place }])
+    // They come close by, so they fly: only those whom nobody will ever be near go on rails.
+    let flight = Flight::begin(jet.law, pos, jet.vel.unit_or(way), jet.cas());
+    Friend::new(id, Body::Flight(Box::new(flight)), vec![Order::With { lead: PLAYER, place }])
 }
 
 /// The three who fly with him.
