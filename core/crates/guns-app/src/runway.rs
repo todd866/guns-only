@@ -208,6 +208,8 @@ pub enum Fault {
     WheelsUp,
     /// Between a firm landing and a broken one: the jet lives, and scores nothing.
     Heavy,
+    /// Into somebody else, in the air.
+    Collided,
 }
 
 impl Fault {
@@ -224,6 +226,7 @@ impl Fault {
             Fault::OffTheRunway => "OFF THE RUNWAY",
             Fault::WheelsUp => "WHEELS NOT DOWN",
             Fault::Heavy => "HEAVY LANDING",
+            Fault::Collided => "HIT ANOTHER AIRCRAFT",
         }
     }
 }

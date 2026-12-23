@@ -639,7 +639,8 @@ fn behind_somebody(app: &App, device: Device, thumb: &mut [f32; 2], i: u32) -> D
     }
     match wish {
         Some(Move::Fly([x, y])) if device == Device::Pad => out.left = [x, -y],
-        Some(Move::Fly(to)) if device == Device::Touch => (out.left, out.touching) = (to, 1),
+        // On the ground up the glass is go. In the air it is a stick, and down is back.
+        Some(Move::Fly([x, y])) if device == Device::Touch => (out.left, out.touching) = ([x, if f.player.on_ground && leg != Leg::Rotate { y } else { -y }], 1),
         Some(Move::Fly([x, y])) => {
             *thumb = [(thumb[0] + 0.02 * x).clamp(-0.9, 0.9), (thumb[1] + 0.02 * y).clamp(-0.9, 0.9)];
             (out.touch, out.touching) = (*thumb, 1);

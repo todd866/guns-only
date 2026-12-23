@@ -554,10 +554,8 @@ impl App {
                         Some(run) => run.hands(intent, helped, &self.flight, guns_core::DT),
                         None => intent,
                     };
-                    self.flight.step(&intent, self.land.as_ref());
-                    if self.flight.is_kept() {
-                        self.hands.carried();
-                    }
+                    self.flight.wing.help = if self.settings.help { wing::Help::All } else { wing::Help::None };
+                self.flight.step(&intent, self.land.as_ref());
                     self.school.step(&self.flight.jet, self.land.as_ref());
                     let mut next = self.flight.frame(self.land.as_ref());
                     self.school.join(&mut next, self.land.as_ref());
@@ -1494,6 +1492,8 @@ impl App {
             }
             Order::Press => self.flight.press(),
             Order::Closer | Order::Looser => self.flight.wing.close_up(order == Order::Closer),
+            // The first press brings him in close, where there is something to go under.
+            Order::CrossUnder => self.flight.wing.closer_or_across(),
             Order::Card => self.turn_card(Card::Controls),
             Order::Timing => {
                 self.settings.timing = !self.settings.timing;
@@ -1879,7 +1879,7 @@ impl App {
                     log::info!("the helicopter: {}", helo.fault().unwrap_or("lost"));
                 }
                 EventKind::CrashedGround => match self.flight.fault {
-                    Some(fault) => log::info!("broke up on the runway: {}", fault.words()),
+                    Some(fault) => log::info!("lost: {}", fault.words()),
                     None => {
                         log::info!("hit the ground");
                         if let Some(run) = &mut self.run {
@@ -1904,6 +1904,8 @@ impl App {
                 }
                 EventKind::Stopped => log::info!("stopped"),
                 EventKind::GcasOn => log::info!("ground avoidance took the jet"),
+                EventKind::AvoidOn => log::info!("the jet got out of somebody's way"),
+                EventKind::Collided => log::info!("hit another aircraft"),
                 _ => {}
             }
         }

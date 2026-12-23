@@ -31,6 +31,8 @@ pub enum Order {
     /// Nearer to the leader, and further from him.
     Closer,
     Looser,
+    /// Under the leader to his other side.
+    CrossUnder,
 }
 
 /// Where the player is looking, from straight ahead: right and up, radians.
@@ -206,11 +208,10 @@ impl Hands {
             Device::Remote => {
                 self.look.turn((0.0, 0.0), dt);
                 self.lit = if input.pressed & button::UP != 0 { LIT } else { (self.lit - dt).max(0.0) };
-                self.slide.still += dt;
                 let (heading, climb) = self.slide.ring((input.touching != 0).then_some(input.touch), jet.vel);
                 let power = if self.lit > 0.0 { 1.0 } else if held(button::DOWN) { -1.0 } else { 0.0 };
                 let orders = pressed(input.pressed, &[(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)]);
-                Eased { intent: Intent::Ring(Ring { heading, climb, power, speed, still: self.slide.still }), look: held(button::CLICK), orders }
+                Eased { intent: Intent::Ring(Ring { heading, climb, power, speed }), look: held(button::CLICK), orders }
             }
             Device::Pad => {
                 let (x, y) = round_dead_zone(input.left, 0.14);
@@ -261,11 +262,6 @@ impl Hands {
     /// Somebody else has been flying: start again from where the jet is going.
     pub fn let_go(&mut self) {
         (self.slide, self.keyed) = (Slide::default(), [0.0; 2]);
-    }
-
-    /// The jet is being kept in its place beside somebody, and the ring goes with it.
-    pub fn carried(&mut self) {
-        self.slide.carried();
     }
 
     /// Whether the pilot is asked to look round while the player flies unhelped.
@@ -355,6 +351,7 @@ impl Hands {
             (button::MENU, Order::Pause),
             (button::A, Order::Again),
             (button::R3, Order::ChangeView),
+            (button::UP, Order::CrossUnder),
             (button::DOWN, Order::Gear),
             (button::RIGHT, Order::Timing),
             (button::OPTIONS, Order::Card),
@@ -391,6 +388,7 @@ impl Hands {
             (key::G, Order::Gear),
             (key::P, Order::Timing),
             (key::H, Order::Card),
+            (key::X, Order::CrossUnder),
         ];
         (Intent::Hands(intent), pressed(input.keys_pressed, &orders))
     }
@@ -541,7 +539,8 @@ impl Hands {
 
 /// Near enough to a leader that the speed to fly is his.
 fn beside(frame: &Frame) -> bool {
-    matches!(frame.wing.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot)
+    // On the runway and round the circuit the same press means something else.
+    !frame.player.on_ground && frame.approach.leg == Leg::None && matches!(frame.wing.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot)
 }
 
 pub(crate) fn pressed(bits: u32, orders: &[(u32, Order)]) -> Vec<Order> {

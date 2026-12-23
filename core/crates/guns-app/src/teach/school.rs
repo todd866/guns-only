@@ -194,7 +194,7 @@ impl School {
     /// Whether helped hands suit the jet as it is. On the ground and with the wheels down it is flown by hand.
     pub fn suits(&self, settings: &Settings, device: Device, jet: &JetFrame) -> bool {
         // A thumb on glass has a way of its own, which is as easy: see hands.rs.
-        self.listens() || settings.easy && device != Device::Touch && !jet.on_ground && jet.surfaces.gear == 0.0
+        self.listens() || (settings.easy || device == Device::Remote) && device != Device::Touch && !jet.on_ground && jet.surfaces.gear == 0.0
     }
 
     /// Turn the controls into what the jet is asked for, with whatever help is due.
@@ -358,7 +358,7 @@ impl School {
             let (heading, climb) = self.teacher.settle(jet, way, up);
             if (heading, climb) != (way, up) {
                 let climb = if climb == up { 0.0 } else { climb };
-                return Intent::Ring(self.soft(Ring { heading, climb, power: 0.0, speed: t.speed, still: 0.0 }, jet));
+                return Intent::Ring(self.soft(Ring { heading, climb, power: 0.0, speed: t.speed }, jet));
             }
             return Intent::Thumb(t);
         }
@@ -397,7 +397,7 @@ impl School {
         let Some((heading, now)) = &mut self.level else { return Intent::Lean(lean) };
         *now = approach(*now, 0.0, deg(EASE) * dt);
         let (heading, climb) = self.teacher.settle(jet, *heading, *now);
-        Intent::Ring(Ring { heading, climb, power: lean.power, speed: lean.speed, still: self.rested })
+        Intent::Ring(Ring { heading, climb, power: lean.power, speed: lean.speed })
     }
 
     fn seen<'a>(&self, frame: &'a Frame) -> Seen<'a> {
@@ -443,7 +443,7 @@ impl School {
         }
         if let Some(leader) = &mut self.leader {
             let known = &mut self.teacher.known;
-            match leader.think(frame, device, dt) {
+            match leader.think(frame, device, self.teacher.easy || device == Device::Remote, self.ring, dt) {
                 Some(Learned::Taxied) => known.taxied += 1,
                 Some(Learned::Joined) => known.joined += 1,
                 None => {

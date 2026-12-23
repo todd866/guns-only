@@ -342,9 +342,9 @@ const fn heavy(kind: JetKind, many: u32, right: f64, high: f64, ahead: f64, spee
 /// itself wherever its turn crosses another's. The first twelve follow the player in, and come past close
 /// overhead and below as everybody goes.
 const EVERYONE: [Group; 24] = [
-    behind(48.0, 33.0, -70.0),
+    behind(48.0, 36.0, -70.0),
     behind(-72.0, 40.0, -125.0),
-    behind(82.0, -24.0, -100.0),
+    behind(82.0, -32.0, -100.0),
     four(70.0, 85.0, 170.0, 40.0, 211.0),
     four(-170.0, 112.0, 250.0, 41.0, 212.0),
     four(10.0, 165.0, 340.0, 42.0, 214.0),
