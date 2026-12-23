@@ -19,7 +19,7 @@ mod life;
 pub mod picture;
 pub mod route;
 mod smoke;
-mod traffic;
+pub mod traffic;
 mod trips;
 mod water;
 

@@ -19,6 +19,7 @@ use guns_core::{Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Quat, Side
 use guns_flight::car::makes::{PICKUP, TUG};
 use guns_flight::car::{Car, Make};
 use guns_render::Camera;
+use guns_render::guns_life::traffic::size;
 use guns_render::guns_life::{Body, Country, Life, Puff, Shape};
 use guns_render::guns_world::base;
 use motor::Motor;
@@ -324,12 +325,9 @@ fn run_into(car: &mut Car, solid: &Solid) {
 pub fn going_by(life: &Life, time: f64) -> Vec<Solid> {
     let jets = life.taxiing(time).flat_map(|j| aircraft(j.kind, j.pos, j.att.forward().heading(), j.vel, j.id.0));
     let cars = life.traffic().filter(|(shape, ..)| *shape as u8 <= Shape::Tug as u8).map(|(shape, at, vel)| {
-        let long = match shape {
-            Shape::Lorry | Shape::Bus | Shape::FuelTruck => 4.3,
-            _ => 2.4,
-        };
-        let ahead = V3::from_heading(vel.heading(), 0.0) * (long * 0.55);
-        Solid { at: [at.x + ahead.x, at.z + ahead.z], heading: vel.heading(), half: [1.0, long], top: at.y + 2.0, vel, who: 1 }
+        let (front, long) = size(shape);
+        let back = V3::from_heading(vel.heading(), 0.0) * (0.5 * long - front);
+        Solid { at: [at.x - back.x, at.z - back.z], heading: vel.heading(), half: [1.0, 0.5 * long], top: at.y + 2.0, vel, who: 1 }
     });
     jets.chain(cars).collect()
 }

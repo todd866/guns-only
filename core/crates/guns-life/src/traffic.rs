@@ -23,6 +23,14 @@ pub struct Vehicle {
     pub stood: f64,
 }
 
+/// Somebody in the way of others: how long he has stood, and places along him from front to back.
+#[derive(Clone, Copy, Debug)]
+pub struct Held {
+    pub seed: u32,
+    pub stood: f64,
+    pub body: [V3; 4],
+}
+
 pub struct Road {
     pub route: Arc<Route>,
     pub vehicles: Vec<Vehicle>,
@@ -41,6 +49,17 @@ fn build(shape: Shape) -> (f64, f64) {
         Shape::Boat => (3.0, 0.0),
         Shape::FloatPlane => (1.5, 0.0),
         _ => (2.5, 0.0),
+    }
+}
+/// How far the front bumper is ahead of the front axle, which is the place that a vehicle is said to be at, and its whole
+/// length, metres.
+pub fn size(shape: Shape) -> (f64, f64) {
+    match shape {
+        Shape::Pickup => (0.9, 5.7),
+        Shape::Lorry | Shape::FuelTruck => (1.3, 8.0),
+        Shape::Bus => (2.2, 10.8),
+        Shape::Tractor => (0.6, 4.0),
+        _ => (0.8, 4.4),
     }
 }
 /// From the back axle of a tractor to that of its trailer.
@@ -112,8 +131,8 @@ const HOOT: f64 = 0.45;
 
 impl Road {
     /// Whoever comes up behind somebody who drives about brakes, waits, and hoots. The one behind him waits too. Returns the
-    /// nearest that is hooting now, metres.
-    pub fn give_way(&mut self, to: V3, time: f64, dt: f64) -> Option<f64> {
+    /// nearest that is hooting now, metres. `held` are those who stand or go slowly already, on any road.
+    pub fn give_way(&mut self, to: V3, held: &[Held], time: f64, dt: f64) -> Option<f64> {
         const SEES: f64 = 90.0;
         let mut loudest: Option<f64> = None;
         if self.train.is_some() || (self.route.centre - to).length() > self.route.reach + SEES && self.vehicles.iter().all(|v| v.pace == 1.0) {
@@ -128,13 +147,19 @@ impl Road {
             let mut free = f64::MAX;
             let d = to - here.at;
             let (ahead, aside) = (d.dot(way), d.reject(way).flat().length());
+            let front = size(self.vehicles[k].shape).0;
+            // He may stand lengthwise, and so far is half of him.
             if ahead > 0.0 && aside < 2.3 {
-                free = ahead - 5.0;
+                free = ahead - front - 3.3;
             }
-            for (other, v) in spots.iter().zip(&self.vehicles).enumerate().filter(|(i, _)| *i != k).map(|(_, o)| o) {
-                let gap = other.along - here.along;
-                if gap > 0.0 && v.pace < 0.95 {
-                    free = free.min(gap - 7.0);
+            // Whoever has stood for longer goes first, or two would wait for each other for ever.
+            for other in held.iter().filter(|h| h.seed != self.vehicles[k].seed && h.stood > self.vehicles[k].stood) {
+                for p in other.body {
+                    let d = p - here.at;
+                    let (ahead, aside) = (d.dot(way), d.reject(way).flat().length());
+                    if ahead > 0.0 && aside < 1.9 {
+                        free = free.min(ahead - front - 0.6);
+                    }
                 }
             }
             let v = &mut self.vehicles[k];
@@ -145,7 +170,7 @@ impl Road {
             let change = if want < v.pace { 7.0 } else { 1.8 } * dt / speed.max(2.0);
             v.pace = if want < v.pace { (v.pace - change).max(want) } else { (v.pace + change).min(want) };
             v.ahead -= (1.0 - v.pace) * dt;
-            v.stood = if now < 0.5 && speed > 1.0 { v.stood + dt } else { 0.0 };
+            v.stood = if now < 0.5 && speed > 1.0 { v.stood + dt } else if v.pace > 0.5 { 0.0 } else { v.stood };
             let own = 1.5 * pick(v.seed, 0, 21);
             let waited = v.stood - PATIENCE - own;
             if waited > 0.0 && waited % AGAIN < HOOT && free < 12.0 {
@@ -154,6 +179,16 @@ impl Road {
             }
         }
         loudest
+    }
+
+    /// Those who stand or go slowly because of somebody.
+    pub fn held(&self, time: f64) -> impl Iterator<Item = Held> + '_ {
+        self.vehicles.iter().filter(|v| v.pace < 0.95).map(move |v| {
+            let here = self.route.at_time(time + v.ahead);
+            let way = here.vel.unit_or(V3::FORWARD);
+            let (nose, long) = size(v.shape);
+            Held { seed: v.seed, stood: v.stood, body: [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0].map(|t| here.at + way * (nose - long * t)) }
+        })
     }
 
     /// Put the vehicles in view into the picture and note whose dust is.

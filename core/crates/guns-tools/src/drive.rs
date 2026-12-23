@@ -1,6 +1,6 @@
 //! `guns drive FOLDER WIDTHxHEIGHT tug|truck behind|seat EVERY SECONDS SCRIPT [EAST NORTH HEADING]`: drives about at Elmendorf
 //! and keeps a picture every so many seconds. SCRIPT is `circles` (full lock and more and more foot), `slide` (fast, then the
-//! handbrake), `stand`, or places to go through as `east,north;east,north`, with `@metres a second` at the end.
+//! handbrake), `stand`, `block` (stands in front of whoever comes along the road and prints what he does), or places to go through as `east,north;east,north`, with `@metres a second` at the end.
 
 use crate::offscreen::Stage;
 use guns_app::wheels::guest::Guest;
@@ -52,9 +52,24 @@ pub fn run(args: &[String]) {
         let places = places.split(';').filter_map(|p| p.split_once(',')).map(|(e, n)| [e.parse().expect("east"), n.parse().expect("north")]).collect();
         Guest::new(Device::Pad, places, fast.parse().expect("a speed"))
     });
+    // Whoever is nearest is met head on where he will be in eleven seconds.
+    if script == "block" {
+        for i in 1..240 {
+            app.advance(i as f64 / 60.0, &none);
+        }
+        let here = app.driving().expect("driving").car.pos;
+        let life = app.life().expect("life");
+        let pairs = life.traffic().zip(life.traffic_in(11.0));
+        let nearest = pairs.filter(|((s, _, v), (_, _, w))| (*s as u8) < 4 && v.length() > 6.0 && w.length() > 6.0).min_by(|a, b| (a.0.1 - here).length().total_cmp(&(b.0.1 - here).length()));
+        let ((shape, at, v), (_, to, w)) = nearest.expect("somebody on the road");
+        println!("{shape:?} comes from {:.0} {:.0} at {:.1} m/s", at.x, at.z, v.length());
+        app.drive(Wheels::at(which, [to.x, to.z], w.heading() + std::f64::consts::PI, &ground));
+    }
     let (mut kept, mut next) = (0, every.min(0.5));
     let mut turn = word(3) != "seat";
+    let begins = if script == "block" { 239 } else { 0 };
     for i in 1..(60.0 * seconds) as usize {
+        let clock = (i + begins) as f64 / 60.0;
         let time = i as f64 / 60.0;
         let mut input = match &mut guest {
             Some(g) => g.input(app.driving().expect("driving")),
@@ -76,7 +91,7 @@ pub fn run(args: &[String]) {
         if std::mem::take(&mut turn) {
             input.pressed |= button::R3;
         }
-        app.advance(time, &input);
+        app.advance(clock, &input);
         stage.cut(&mut app);
         if time >= next {
             next = time + every;
@@ -87,6 +102,10 @@ pub fn run(args: &[String]) {
             let path = format!("{dir}/drive-{kept:02}.png");
             stage.picture_under(&app.scene(), &app.overlay(size)).save(&path);
             let w = app.driving().expect("driving");
+            if script == "block" {
+                let near = app.life().expect("life").traffic().filter(|(_, at, _)| (*at - w.car.pos).length() < 90.0).map(|(s, at, v)| format!("{s:?} {:.0} m off at {:.1} m/s", (at - w.car.pos).length(), v.length())).collect::<Vec<_>>();
+                println!("  {near:?} hoots: {:?}", w.hooted.map(f64::round));
+            }
             let (h, p, b) = w.car.att.heading_pitch_bank();
             println!("{path} {time:.1} s at {:.0} {:.0}, {:.1} m/s, heading {:.0}, nods {:.1}, leans {:.1}, slips {:.1}, hit {:.1}", w.car.pos.x, w.car.pos.z, w.car.speed(), to_deg(h), to_deg(p), to_deg(b), w.car.wheels.iter().map(|w| w.slips).fold(0.0, f64::max), w.knock.0);
         }
