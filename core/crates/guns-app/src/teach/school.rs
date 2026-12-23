@@ -2,9 +2,11 @@
 //! line in each place.
 
 use super::landing::{Doing, LESSONS, Landing};
+use super::grip::{Grip, Practice};
 use super::leader::{Leader, Learned};
+use super::play::{self, Deed, Did, Play, Seat};
 use super::tuesday::Tuesday;
-use super::{Caption, Item, Seen, Skill, Teacher, caption};
+use super::{Caption, Item, Seen, Teacher, caption};
 use crate::flight::{Flight, Intent};
 use crate::hands::{Hands, Order};
 use crate::help::{Lean, Ring};
@@ -31,9 +33,6 @@ const FIRST_PULL: f64 = 0.35;
 const STEEP: f64 = 16.0;
 /// About where the lever is on the way down to land, so that it is not handed over in the middle of a push.
 const AN_APPROACH: f64 = 0.22;
-/// How much of the stick's rolling and pulling a beginner has.
-const FIRST_ROLL: f64 = 0.45;
-const FIRST_BACK: f64 = 0.45;
 /// How far round the jet looks for the ring: less is a gentler turn.
 const FIRST_ASIDE: f64 = 6.0;
 /// How long the way out of the first flight is written up.
@@ -42,6 +41,10 @@ const WAY_OUT: f64 = 20.0;
 pub struct School {
     pub teacher: Teacher,
     tuesday: Option<Tuesday>,
+    /// What the player is asked to try, in the first mission or in a seat they have not sat in.
+    play: Option<Play>,
+    pub grip: Grip,
+    practice: Practice,
     landing: Option<Landing>,
     leader: Option<Leader>,
     speed: f64,
@@ -68,6 +71,9 @@ impl School {
         School {
             teacher: Teacher::read(saved),
             tuesday: None,
+            play: None,
+            grip: Grip::default(),
+            practice: Practice::default(),
             landing: None,
             leader: None,
             speed: SPEED,
@@ -111,6 +117,7 @@ impl School {
         self.in_flight = 0.0;
         let (tuesday, flight) = Tuesday::begin(law);
         self.tuesday = Some(tuesday);
+        self.play = Some(Play::new(Seat::Jet, play::JET));
         Some(flight)
     }
 
@@ -119,11 +126,12 @@ impl School {
         self.dismiss();
         self.teacher.known.meet_all();
         self.teacher.known.begun = true;
+        self.teacher.known.sits_in(Seat::Jet);
     }
 
     /// Something else begins, with words of its own.
     pub fn dismiss(&mut self) {
-        (self.tuesday, self.landing, self.leader) = (None, None, None);
+        (self.tuesday, self.landing, self.leader, self.play) = (None, None, None, None);
         self.ring = None;
         self.teacher.prompt(None, 0.0);
         self.teacher.clear();
@@ -148,6 +156,44 @@ impl School {
             self.leader = Leader::new(known.taxied, known.joined);
         }
     }
+    /// A seat they may never have sat in: a few things to try, if so.
+    pub fn sit(&mut self, seat: Seat, deeds: &'static [Deed]) {
+        self.play = (!self.teacher.known.sat_in(seat)).then(|| Play::new(seat, deeds));
+    }
+    /// Once for each picture, in any seat. True when something has just been ticked.
+    pub fn practise(&mut self, did: &Did, deeds: Option<&'static [Deed]>, dt: f64) -> bool {
+        let Some(play) = &mut self.play else { return false };
+        if let Some(deeds) = deeds {
+            play.with(deeds);
+        }
+        play.step(did, dt);
+        let news = play.take_news();
+        if play.over() && play.seat != Seat::Jet {
+            self.teacher.known.sits_in(play.seat);
+            self.teacher.unsaved = true;
+            self.play = None;
+        }
+        news
+    }
+    /// They have gone to sit somewhere else.
+    pub fn sit_out(&mut self) {
+        self.play = None;
+    }
+    pub fn play(&self) -> Option<&Play> {
+        self.play.as_ref()
+    }
+    /// Keep count of what the hands do, for the live drawing of it.
+    pub fn hold(&mut self, grip: Grip, dt: f64) {
+        self.grip = grip;
+        for (i, used) in self.practice.uses(&grip, dt).into_iter().enumerate() {
+            self.teacher.unsaved |= used && self.teacher.known.uses(i);
+        }
+    }
+    /// The controls are drawn as they are used: while somebody is new to them, and while there is something to try.
+    pub fn draws_hands(&self) -> bool {
+        self.play.is_some() || !self.teacher.known.is_handy()
+    }
+
     /// Landing is still being learned.
     pub fn learns_to_land(&self, settings: &Settings) -> bool {
         settings.help && !self.teacher.known.pilot && self.teacher.known.landings < LESSONS
@@ -183,7 +229,8 @@ impl School {
     pub fn wants_speed(&self) -> bool {
         match &self.landing {
             Some(l) => l.speeds(),
-            None => self.teacher.shows(Item::Speed),
+            // Power is one of the first things there is to try, and has to be there to be tried.
+            None => true,
         }
     }
     /// Somebody is teaching, and says all there is to say.
@@ -210,9 +257,6 @@ impl School {
         }
         let easy = easy || device == Device::Remote;
         self.teacher.easy = easy;
-        if let Some(t) = &mut self.tuesday {
-            t.teach(easy);
-        }
         let (flown, mut orders) = if !easy {
             self.pushing = Hands::pushes(input);
             hands.fly(input, frame, dt)
@@ -227,7 +271,7 @@ impl School {
         }
         if self.first() {
             // Nothing that has not been introduced can go wrong.
-            orders.retain(|o| matches!(o, Order::Pause | Order::ChangeView));
+            orders.retain(|o| matches!(o, Order::Pause | Order::ChangeView | Order::Card));
         }
         if (caption::asks_again(raw) || tapped) && self.teacher.asking_something() {
             orders.retain(|o| *o != Order::Card);
@@ -240,7 +284,7 @@ impl School {
                 self.free = l.right == 0.0 && l.pull == 0.0;
                 self.ring = None;
                 let mut pull = l.pull * gentle;
-                if self.tuesday.as_ref().is_some_and(Tuesday::easy_going) {
+                if self.first() {
                     let climb = jet.vel.elevation();
                     pull = if pull > 0.0 { FIRST_PULL * pull } else { pull } * ramp(climb * pull.signum(), deg(STEEP), deg(STEEP - 6.0));
                 }
@@ -268,9 +312,7 @@ impl School {
                 (self.lean, self.pull, self.power) = (c.roll, c.pitch, self.pushing);
                 self.free = c.roll == 0.0 && c.pitch == 0.0;
                 (self.ring, self.level) = (None, None);
-                // Somebody who is finding out what a stick does has one that does less, and does the same.
-                let (across, back) = if self.tuesday.as_ref().is_some_and(Tuesday::easy_going) { (FIRST_ROLL, FIRST_BACK) } else { (1.0, 1.0) };
-                Intent::Hands(Controls { roll: c.roll * across * gentle, pitch: c.pitch * back * gentle, ..c })
+                Intent::Hands(Controls { roll: c.roll * gentle, pitch: c.pitch * gentle, ..c })
             }
             other => other,
         };
@@ -364,7 +406,7 @@ impl School {
         }
         (t.x, t.y) = (t.x * gentle, t.y * gentle);
         if let Some(tuesday) = &self.tuesday {
-            let (lean, steep) = if tuesday.easy_going() { (0.8, STEEP) } else { (1.0, 1.6 * STEEP) };
+            let (lean, steep) = if tuesday.over() { (1.0, 1.6 * STEEP) } else { (0.9, STEEP) };
             t.x *= lean;
             t.y *= ramp(-climb * t.y.signum(), deg(steep), deg(steep - 6.0));
         }
@@ -373,7 +415,7 @@ impl School {
 
     /// Turn toward the ring at a couple of G and no more, while somebody is finding out what it does.
     fn soft(&self, ring: Ring, jet: &JetFrame) -> Ring {
-        if !self.tuesday.as_ref().is_some_and(Tuesday::easy_going) {
+        if !self.first() {
             return ring;
         }
         let way = jet.vel.heading();
@@ -398,6 +440,30 @@ impl School {
         *now = approach(*now, 0.0, deg(EASE) * dt);
         let (heading, climb) = self.teacher.settle(jet, *heading, *now);
         Intent::Ring(Ring { heading, climb, power: lean.power, speed: lean.speed })
+    }
+
+    /// What is said, and what is asked for.
+    fn caption(&self, frame: &Frame) -> Caption {
+        let seen = self.seen(frame);
+        let said = self.teacher.caption(&seen);
+        match &self.play {
+            Some(play) if play.ticked().is_none() => {
+                let (control, label) = play.control(&seen, self.teacher.easy).map_or((None, ""), |(m, l)| (Some(m), l));
+                Caption { control, label, ..said }
+            }
+            _ => said,
+        }
+    }
+    /// What the hands and the jet have done, for whatever is being tried.
+    pub fn did<'a>(&self, frame: &'a Frame) -> Did<'a> {
+        Did { right: self.lean, pull: self.pull, push: self.power, turn: 0.0, jet: &frame.player }
+    }
+    pub fn deeds(&self) -> &'static [Deed] {
+        match self.play.as_ref().map(|p| p.seat) {
+            Some(Seat::Trainer) => play::TRAINER,
+            _ if self.teacher.easy => play::EASY,
+            _ => play::JET,
+        }
     }
 
     fn seen<'a>(&self, frame: &'a Frame) -> Seen<'a> {
@@ -429,7 +495,7 @@ impl School {
     }
 
     /// Once for each picture that is flown.
-    pub fn think(&mut self, frame: &Frame, land: &dyn Land, device: Device, dt: f64) {
+    pub fn think(&mut self, frame: &Frame, device: Device, dt: f64) {
         self.time += dt;
         self.in_flight += dt;
         if let Some(landing) = &mut self.landing {
@@ -457,7 +523,12 @@ impl School {
         let seen = self.seen(frame);
         self.teacher.watch(&seen, dt);
         if let Some(mut t) = self.tuesday.take() {
-            t.direct(&mut self.teacher, &seen, land, self.can_look, dt);
+            if let Some(play) = &self.play {
+                t.direct(&mut self.teacher, play, dt);
+            }
+            if t.over() && self.play.take_if(|p| p.over()).is_some() {
+                self.teacher.known.sits_in(Seat::Jet);
+            }
             self.tuesday = (!t.gone(frame.player.pos)).then_some(t);
         }
     }
@@ -471,7 +542,10 @@ impl School {
     pub fn learn(&self, frame: &Frame) -> Learn<'_> {
         Learn {
             teacher: &self.teacher,
-            caption: if frame.player.alive { self.teacher.caption(&self.seen(frame)) } else { Caption::default() },
+            caption: if frame.player.alive { self.caption(frame) } else { Caption::default() },
+            play: self.play.as_ref(),
+            grip: self.grip,
+            hands: self.draws_hands(),
             desk: None,
             elsewhere: None,
             radio: (None, false),
@@ -482,10 +556,5 @@ impl School {
             landing: self.landing.as_ref().map(|l| (l.marks(), l.speeds())),
             time: self.time,
         }
-    }
-
-    /// For a tool or a test: what is being asked now, and whether it is the first flight.
-    pub fn lesson(&self) -> Option<Skill> {
-        self.teacher.skill()
     }
 }

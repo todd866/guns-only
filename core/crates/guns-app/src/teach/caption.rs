@@ -25,6 +25,7 @@ pub struct Hold<'a> {
     /// Where the words may begin, when they hang from the top, and where the lot must end.
     top: f32,
     foot: f32,
+    corner: [f32; 2],
     /// Where the middle of the control is, as a share of the width.
     across: f32,
 }
@@ -44,9 +45,10 @@ impl<'a> Hold<'a> {
         match glass {
             Some(g) => {
                 let u = g.unit();
-                let [_, top, _, bottom] = g.clear(wide);
+                let [left, top, _, bottom] = g.clear(wide);
+                let corner = [left + 6.0 * u, top + 6.0 * u];
                 let top = top + if under { 76.0 } else { 50.0 } * u;
-                Hold { device, comfort, scale: WORDS_ON_GLASS * u / WORDS * large, time, top, foot: bottom, across: 0.5 }
+                Hold { device, comfort, scale: WORDS_ON_GLASS * u / WORDS * large, time, top, foot: bottom, across: 0.5, corner }
             }
             // Between the numbers in the corners, or above them where there is no between.
             None => Hold {
@@ -56,6 +58,7 @@ impl<'a> Hold<'a> {
                 time,
                 top: if under { 240.0 } else { 196.0 },
                 foot: if wide > NARROW { HEIGHT - 52.0 } else { HEIGHT - 230.0 },
+                corner: [44.0, 40.0],
                 across: 0.5,
             },
         }
@@ -64,6 +67,16 @@ impl<'a> Hold<'a> {
     /// The control to the left of the dials, where there is room beside them.
     pub fn beside(self, wide: f32) -> Hold<'a> {
         Hold { across: if wide > 1_500.0 { 0.14 } else { 0.5 }, ..self }
+    }
+
+    /// Where the live drawing of the controls goes: the left of the top, clear of a phone's edges.
+    pub(super) fn corner(&self) -> [f32; 2] {
+        self.corner
+    }
+    /// How tall the thing that is asked for is, and its middle.
+    pub(super) fn large(&self, wide: f32) -> (f32, [f32; 2]) {
+        let tall = 1.32 * self.tall();
+        (tall, [wide * self.across, self.foot - tall * 0.5])
     }
 
     fn tall(&self) -> f32 {
@@ -183,6 +196,7 @@ fn effect(control: Move) -> &'static str {
         Move::Look(_) => "LOOK",
         Move::LetGo => "LET GO",
         Move::Wheels => "WHEELS",
+        Move::Turn(_) => "TURN",
     }
 }
 
@@ -262,6 +276,7 @@ fn pad(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32)
         // Climbing is pulling back, so the drawing's down is the right way.
         Move::Fly(way) => stick(o, fly, stick_way(way, hold)),
         Move::Look(side) => stick(o, look, [side, 0.0]),
+        Move::Turn(side) => stick(o, "RIGHT STICK", [side, 0.0]),
         Move::LetGo => {
             o.ring([x, y - tall * 0.08], tall * 0.32, 2.5, QUIET);
             knob(o, [x, y - tall * 0.08], tall * 0.13, QUIET);
@@ -308,7 +323,7 @@ fn remote(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
         }
         Move::LetGo => {}
         // A click in the middle.
-        Move::Look(_) | Move::Wheels => knob(o, [x, y], r * (0.2 + 0.15 * s), LIVE),
+        Move::Look(_) | Move::Turn(_) | Move::Wheels => knob(o, [x, y], r * (0.2 + 0.15 * s), LIVE),
     }
 }
 
@@ -333,7 +348,7 @@ fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
     match control {
         // Up is climb where a thumb points. Where it is the stick it is down, unless the player has asked for the other.
         Move::Fly([right, up]) => slide(o, [x, y], [right, if hold.comfort.pulls && !hold.comfort.up { -up } else { up }]),
-        Move::Look(side) => {
+        Move::Look(side) | Move::Turn(side) => {
             // A second finger, while the first may stay.
             knob(o, [x - tall * 0.28, y], tall * 0.08, QUIET);
             slide(o, [x + tall * 0.06, y], [side, 0.0]);
@@ -373,10 +388,44 @@ fn phone(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f3
     true
 }
 
+/// One key by what it does, `size` across, lit while it is held.
+pub(super) fn key(o: &mut Overlay, at: [f32; 2], size: f32, what: u32, held: bool, hold: &Hold) {
+    cap(o, at, [size; 2], key_for(what, hold), held, 1.0);
+}
+
+/// The control and a word, large. `both` ways will do, so it is drawn going one way and then the other.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn large(o: &mut Overlay, control: Move, [words, note]: [&str; 2], both: bool, hold: &Hold, middle: [f32; 2], tall: f32) {
+    let other = both && (hold.time / 1.6) as i64 % 2 == 1;
+    let control = match control {
+        Move::Fly([x, y]) if other => Move::Fly([-x, y]),
+        Move::Power(p) if other => Move::Power(-p),
+        Move::Turn(t) if other => Move::Turn(-t),
+        c => c,
+    };
+    let picture = picture_width(control, hold, tall);
+    let gap = 30.0;
+    let size = tall * 0.32;
+    let size = size.min(size * (o.width - 40.0 - picture - gap - 60.0) / Overlay::text_width(words, size));
+    let small = tall * 0.115;
+    let across = picture + gap + Overlay::text_width(words, size).max(Overlay::text_width(note, small)) + 60.0;
+    let left = middle[0] - across * 0.5;
+    o.panel([left, middle[1] - tall * 0.5], [across, tall], 14.0, BACK);
+    draw_hands(o, control, hold, [left + 30.0 + picture * 0.5, middle[1]], tall * 0.94);
+    if both && matches!(hold.device, Device::Keyboard | Device::None) && let Move::Fly([x, _]) = control {
+        // Both keys are the answer, so both are lit.
+        let t = tall * 0.94;
+        cap(o, [left + 30.0 + picture * 0.5 - x * (0.38 * t + 6.0), middle[1] + 0.19 * t + 3.0], [0.38 * t; 2], key_for(if x > 0.0 { key::LEFT } else { key::RIGHT }, hold), true, 0.0);
+    }
+    let (x, up) = (left + 30.0 + picture + gap, if note.is_empty() { 0.5 * size } else { 0.22 * size });
+    o.text(words, [x, middle[1] + up], Align::Left, size, WHITE);
+    o.text(note, [x, middle[1] + up + 2.0 * small], Align::Left, small, QUIET);
+}
+
 /// What is printed on a key.
 fn printed(bit: u8) -> &'static str {
-    const NAMES: [&str; 22] =
-        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC", "X"];
+    const NAMES: [&str; 23] =
+        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC", "X", "TAB"];
     NAMES.get(bit as usize).copied().unwrap_or("")
 }
 
@@ -442,6 +491,11 @@ fn keys(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32
             }
         },
         Move::Wheels => cap(o, [x, y], [tall * 0.52; 2], gear_key(hold), true, s),
+        Move::Turn(side) => {
+            for (dx, k, live) in [(-0.3, key::A, side < 0.0), (0.3, key::D, side > 0.0)] {
+                cap(o, [x + dx * tall, y], [tall * 0.5; 2], key_for(k, hold), live, s);
+            }
+        }
         Move::Power(p) => cap(o, [x, y], [tall * 0.52; 2], key_for(if p > 0.0 { key::W } else { key::S }, hold), true, s),
     }
 }
@@ -536,7 +590,7 @@ pub fn asks_again(input: &guns_core::DeviceInput) -> bool {
     match Device::from_u32(input.device) {
         Device::Remote => press(button::CLICK),
         Device::Pad | Device::Touch => press(button::B),
-        _ => input.keys_pressed & key::H != 0,
+        _ => false,
     }
 }
 

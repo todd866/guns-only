@@ -248,7 +248,6 @@ impl Hands {
                     (button::R3, Order::ChangeView),
                     (button::DOWN, Order::Gear),
                     (button::RIGHT, Order::Timing),
-                    (button::OPTIONS, Order::Card),
                 ];
                 let lean = Lean { right: soften(x), pull: -soften(y), power, speed };
                 Eased { intent: Intent::Lean(lean), look: held(button::A | button::Y), orders: pressed(input.pressed, &orders) }
@@ -341,7 +340,7 @@ impl Hands {
                 &[(key::ESCAPE, Order::Pause), (key::C, Order::ChangeView), (key::R, Order::Restart), (key::H, Order::Card)],
             ),
             Device::Remote | Device::Touch => pressed(input.pressed, &[(button::PLAY_PAUSE, Order::ChangeView), (button::MENU, Order::Pause)]),
-            _ => pressed(input.pressed, &[(button::R3, Order::ChangeView), (button::MENU, Order::Pause), (button::OPTIONS, Order::Card)]),
+            _ => pressed(input.pressed, &[(button::R3, Order::ChangeView), (button::MENU, Order::Pause)]),
         };
         // On a phone it is the one on the glass, which says it is down for as long as it is.
         let plus = device == Device::Touch && input.triggers[1] > 0.5;
@@ -381,7 +380,6 @@ impl Hands {
             (button::UP, Order::CrossUnder),
             (button::DOWN, Order::Gear),
             (button::RIGHT, Order::Timing),
-            (button::OPTIONS, Order::Card),
         ];
         (Intent::Hands(intent), pressed(input.pressed, &orders))
     }

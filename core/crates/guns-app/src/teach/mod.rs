@@ -14,12 +14,15 @@
 pub mod caption;
 pub(crate) mod by_hand;
 mod known;
+pub(crate) mod grip;
 pub mod landing;
 pub mod leader;
+pub mod play;
 pub mod school;
 pub mod tuesday;
 mod words;
 
+pub use grip::Grip;
 pub use known::{Help, Item, Known, Skill};
 pub use words::Line;
 
@@ -97,6 +100,8 @@ pub enum Move {
     Look(f32),
     LetGo,
     Wheels,
+    /// The nose round, with the pedals or whatever does for them.
+    Turn(f32),
 }
 
 /// What a lesson with a clock of its own wants said and drawn: see landing.rs.
@@ -325,6 +330,13 @@ impl Teacher {
     /// What they are being asked to reach, for a mark on the display.
     pub fn toward(&self) -> Toward {
         self.asked.map_or(Toward::Nothing, |a| a.want.toward)
+    }
+
+    /// Put this on the display, if it is not there yet.
+    pub fn show(&mut self, item: Item) {
+        if !self.known.met(item) {
+            self.meet(item);
+        }
     }
 
     fn meet(&mut self, item: Item) {

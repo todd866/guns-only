@@ -14,6 +14,7 @@ use crate::menu::{Choice, Elsewhere, Menu, Page};
 use crate::runway::{GLIDE, Landing, Runway, Touchdown};
 use crate::settings::{Settings, Steer};
 use crate::teach::caption::{self, Hold};
+use crate::teach::grip;
 use crate::teach::{Caption, Item, Teacher, Toward};
 use crate::{comfort::Desk, desk};
 use crate::timing::Second;
@@ -80,6 +81,10 @@ pub struct Shown<'a> {
 pub struct Learn<'a> {
     pub teacher: &'a Teacher,
     pub caption: Caption,
+    /// What there is to try, what the hands are doing, and whether to draw that.
+    pub play: Option<&'a crate::teach::play::Play>,
+    pub grip: crate::teach::Grip,
+    pub hands: bool,
     pub desk: Option<Desk>,
     /// The line lit on the page of things to fly, while it is open.
     pub elsewhere: Option<Elsewhere>,
@@ -257,7 +262,24 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     if s.menu.page == Page::Flying && s.crashed.is_none() && s.card.is_none() {
         let hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.above());
         let hold = if s.glass.is_none() && has_dials(s.view, &s.frame.player) { hold.beside(o.width) } else { hold };
-        caption::draw(&mut o, &s.learn.caption, &hold, words_go_up(s.view, &s.frame.player));
+        let learn = &s.learn;
+        let small = learn.play.is_some_and(|p| p.waits());
+        if let Some(play) = learn.play {
+            // What to do is drawn large, or waits in the corner. What is said goes where it always does.
+            let words = Caption { control: None, ..learn.caption.clone() };
+            caption::draw(&mut o, &words, &hold, words_go_up(s.view, &s.frame.player));
+            if !small {
+                grip::asks(&mut o, play, learn.caption.control.map(|c| (c, learn.caption.label)), &hold);
+            }
+        } else {
+            caption::draw(&mut o, &learn.caption, &hold, words_go_up(s.view, &s.frame.player));
+        }
+        let drawn = learn.hands && s.settings.help && s.back.is_none() && s.helo.is_none_or(|h| h.crew.is_none());
+        if drawn {
+            let easy = s.settings.easy || s.device == Device::Remote;
+            grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), easy);
+        }
+        grip::way_to_controls(&mut o, &hold, grip::reach(drawn, small));
         caption::radio(&mut o, s.learn.radio, &hold, words_go_up(s.view, &s.frame.player), s.learn.caption.control.is_some());
         if s.learn.way_out {
             note(&mut o, s, caption::way_out(s.device), 150.0, WHITE);
@@ -543,7 +565,7 @@ fn marks(o: &mut Overlay, s: &Shown) {
         o.ring(at, 26.0, 3.0, WHITE);
     }
     // Whoever is being followed: a name over him, or an arrow to where he is.
-    if let Some(friend) = s.frame.others.iter().find(|j| j.side == Side::Friend).filter(|_| s.learn.teacher.follows()) {
+    if let Some(friend) = s.frame.others.iter().find(|j| j.side == Side::Friend).filter(|_| s.learn.teacher.follows() || s.learn.play.is_some_and(|p| p.seat == crate::teach::play::Seat::Jet)) {
         match shows_at(s, wide, friend.pos).filter(|p| p[0] > wide * 0.1 && p[0] < wide * 0.9 && p[1] > 120.0 && p[1] < 800.0) {
             Some([x, y]) => {
                 for side in [-10.0, 10.0] {
@@ -1259,6 +1281,9 @@ mod tests {
                                     teacher: &teacher,
                                     caption: Caption::default(),
                                     desk: None,
+                                    play: None,
+                                    grip: Default::default(),
+                                    hands: false,
                                     elsewhere: None,
                                     radio: (Some(&radio), true),
                                     ring: None,
@@ -1345,6 +1370,9 @@ mod tests {
                                 learn: Learn {
                                     teacher: &teacher,
                                     caption: caption.clone(),
+                                    play: None,
+                                    grip: Default::default(),
+                                    hands: true,
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
                                     radio: (Some(&radio), true),
                                     elsewhere: (card.is_none() && view == View::Cockpit)

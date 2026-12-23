@@ -18,7 +18,8 @@ fn hands(device: Device, wish: Option<Move>, frame: u32, thumb: &mut [f32; 2]) -
                 i.keys |= if on { k } else { 0 };
             }
         }
-        (Device::Keyboard, Some(Move::Power(_))) => i.keys = key::W,
+        (Device::Keyboard, Some(Move::Power(p))) => i.keys = if p > 0.0 { key::W } else { key::S },
+        (Device::Keyboard, Some(Move::Turn(_))) => i.keys = key::D,
         (Device::Keyboard, Some(Move::Look(_))) => i.keys = key::L,
         (Device::Remote, Some(Move::Fly([x, y]))) => {
             *thumb = [thumb[0] + 0.012 * x, thumb[1] + 0.012 * y];
@@ -29,10 +30,10 @@ fn hands(device: Device, wish: Option<Move>, frame: u32, thumb: &mut [f32; 2]) -
             i.touch = *thumb;
         }
         (Device::Remote, Some(Move::Power(_))) if frame.is_multiple_of(60) => (i.pressed, i.buttons) = (button::UP, button::UP),
-        (Device::Touch, Some(Move::Fly([x, y]))) => (i.left, i.touching) = ([x, y], 1),
+        (Device::Touch, Some(Move::Fly([x, y]))) => (i.left, i.touching) = ([x, -y], 1),
         (_, Some(Move::Fly([x, y]))) => i.left = [x, -y],
-        (_, Some(Move::Power(_))) => i.triggers[1] = 1.0,
-        (_, Some(Move::Look(_))) => i.right = [1.0, 0.0],
+        (_, Some(Move::Power(p))) => i.triggers[usize::from(p > 0.0)] = 1.0,
+        (_, Some(Move::Look(_) | Move::Turn(_))) => i.right = [1.0, 0.0],
         _ => {}
     }
     i
@@ -59,36 +60,43 @@ pub fn run(args: &[String]) {
     crate::phone(&mut app, device, size);
     stage.clouds(&app.scene().weather);
     let mut thumb = [0.0; 2];
-    let mut said = None;
-    // Frames until a picture, and its name.
-    let mut due: Option<(u32, String)> = None;
-    let mut count = 0;
-    for i in 0.. {
+    // What there was to try and what was being said when the last picture was kept, and frames until the next.
+    let (mut was, mut due, mut count) = ((None, None, false), None, 0);
+    let mut show = |stage: &mut Stage, app: &App, t: f64, what: &str| {
+        count += 1;
+        let jet = &app.frame().player;
+        println!("{t:6.1} s  {count:02}-{what:14} {:.0} kt, {:.0} ft up, {:.1} G  {}", jet.cas / 0.514_444, jet.agl / 0.3048, jet.g, app.caption().line.map(|l| format!("{}: {}", l.who, l.text)).unwrap_or_default());
+        stage.picture_under(&app.scene(), &app.overlay(size)).save(&format!("{folder}/{count:02}-{what}.png"));
+    };
+    for i in 0..60 * 150 {
+        let t = f64::from(i) / 60.0;
         let caption = app.caption();
-        // Half a second to see it, as anybody would need.
-        let wish = caption.control.filter(|_| !caption.showing && due.is_none());
-        let input = if i < 60 { DeviceInput::default() } else { hands(device, wish, i, &mut thumb) };
-        app.advance(f64::from(i) / 60.0, &input);
-        let now = app.caption();
-        if now.line != said && due.is_none() {
-            said.clone_from(&now.line);
-            if let Some(line) = &now.line {
-                count += 1;
-                let what = app.lesson().map_or("between", |s| s.name());
-                println!("{:6.1} s  {what:8} {}: {}", f64::from(i) / 60.0, line.who, line.text);
-                due = Some((70, format!("{count:02}-{what}")));
-            }
+        // As quick as anybody who sees it: a third of a second after it is asked.
+        let wish = caption.control.filter(|_| due.is_none());
+        let input = if i < 40 { DeviceInput { device: device as u32, pads: 1, ..Default::default() } } else { hands(device, wish, i, &mut thumb) };
+        app.advance(t, &input);
+        let play = app.tries();
+        let now = (play.and_then(|p| p.now()), play.and_then(|p| p.ticked()).map(|(d, _)| d), app.first_flight());
+        if now != was && due.is_none() {
+            let what = match now {
+                (_, Some(done), _) => format!("{done:?}-ticked"),
+                (Some(asked), ..) => format!("{asked:?}"),
+                _ => "after".into(),
+            };
+            due = Some((if now.1.is_some() { 6 } else { 20 }, what));
+            was = now;
         }
-        if let Some((left, name)) = &mut due {
+        if let Some((left, what)) = &mut due {
             *left -= 1;
-            if *left == 0 {
-                stage.picture_under(&app.scene(), &app.overlay(size)).save(&format!("{folder}/{name}.png"));
-                due = None;
-            } else if *left <= LEAD {
+            if *left <= LEAD {
                 stage.draw(&app.scene());
             }
+            if *left == 0 {
+                show(&mut stage, &app, t, &what.to_lowercase());
+                due = None;
+            }
         }
-        if !app.first_flight() && due.is_none() && now.line.is_none() || i > 60 * 600 {
+        if !app.first_flight() && i > 60 * 4 && due.is_none() {
             break;
         }
     }
