@@ -132,10 +132,10 @@ const HOOT: f64 = 0.45;
 impl Road {
     /// Whoever comes up behind somebody who drives about brakes, waits, and hoots. The one behind him waits too. Returns the
     /// nearest that is hooting now, metres. `held` are those who stand or go slowly already, on any road.
-    pub fn give_way(&mut self, to: V3, held: &[Held], time: f64, dt: f64) -> Option<f64> {
+    pub fn give_way(&mut self, to: &[V3], held: &[Held], time: f64, dt: f64) -> Option<f64> {
         const SEES: f64 = 90.0;
         let mut loudest: Option<f64> = None;
-        if self.train.is_some() || (self.route.centre - to).length() > self.route.reach + SEES && self.vehicles.iter().all(|v| v.pace == 1.0) {
+        if self.train.is_some() || to.iter().all(|to| (self.route.centre - *to).length() > self.route.reach + SEES) && self.vehicles.iter().all(|v| v.pace == 1.0) {
             return None;
         }
         let spots: Vec<Spot> = self.vehicles.iter().map(|v| self.route.at_time(time + v.ahead)).collect();
@@ -145,12 +145,16 @@ impl Road {
             let way = here.vel.unit_or(V3::FORWARD);
             // Metres of free road, from bumper to bumper.
             let mut free = f64::MAX;
-            let d = to - here.at;
-            let (ahead, aside) = (d.dot(way), d.reject(way).flat().length());
             let front = size(self.vehicles[k].shape).0;
-            // He may stand lengthwise, and so far is half of him.
-            if ahead > 0.0 && aside < 2.3 {
-                free = ahead - front - 3.3;
+            let mut near = f64::MAX;
+            for to in to {
+                let d = *to - here.at;
+                let (ahead, aside) = (d.dot(way), d.reject(way).flat().length());
+                near = near.min(d.length());
+                // He may stand lengthwise, and so far is half of him.
+                if ahead > 0.0 && aside < 2.3 {
+                    free = free.min(ahead - front - 3.3);
+                }
             }
             // Whoever has stood for longer goes first, or two would wait for each other for ever.
             for other in held.iter().filter(|h| h.seed != self.vehicles[k].seed && h.stood > self.vehicles[k].stood) {
@@ -174,8 +178,7 @@ impl Road {
             let own = 1.5 * pick(v.seed, 0, 21);
             let waited = v.stood - PATIENCE - own;
             if waited > 0.0 && waited % AGAIN < HOOT && free < 12.0 {
-                let far = d.length();
-                loudest = Some(loudest.map_or(far, |l: f64| l.min(far)));
+                loudest = Some(loudest.map_or(near, |l: f64| l.min(near)));
             }
         }
         loudest

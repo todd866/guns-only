@@ -1,0 +1,18 @@
+[fly]
+from: Scheduling
+to: All pilots
+subject: Today's schedule
+at: 06:30
+gives: flight alaska-low
+
+0900 LOW ROUTE, single ship.
+
+The simulator is open again.
+
+[road]
+from: Motor pool
+to: All drivers
+subject: Road works
+at: 07:10
+
+The road to the ramp is open again on both sides. A snow fence has gone up along it, so please keep off the grass.

@@ -27,7 +27,7 @@ class PrivateMail(unittest.TestCase):
         self.assertTrue(self.passes()[0])
 
     def test_other_days_need_the_flag(self):
-        for name in ["day-001.txt", "day-014.txt", "radio-harbor.txt", "radio-far.txt", "tv-office.txt"]:
+        for name in ["day-001.txt", "day-014.txt", "radio-harbor.txt", "radio-far.txt", "tv-office.txt", "props-town.txt", "props-road.txt"]:
             self.put(name)
             self.assertFalse(self.passes()[0])
             self.assertFalse(self.passes("yes")[0])

@@ -1,5 +1,6 @@
 //! `guns inbox [FOLDER] [QUESTIONS.tsv]` reads a campaign's mail over and says everything that is wrong with it. Without a folder it
-//! reads the sample. A list of questions beside the days, and `pieces.tsv` and `timeline.tsv` beside that, are read as well.
+//! reads the sample. A list of questions beside the days, and `pieces.tsv` and `timeline.tsv` beside that, are read as well, and what stands about is looked at
+//! on the map.
 //! `guns inbox pictures OUT [WIDTHxHEIGHT] [DEVICE] [FOLDER]` keeps a picture of each page of it.
 
 use crate::offscreen::Stage;
@@ -29,14 +30,28 @@ pub fn run(args: &[String]) {
     wrong.extend(check::check(&pack, questions.as_deref(), &beyond));
     let events = folder.map(|f| f.join("timeline.tsv")).filter(|p| p.exists());
     wrong.extend(events.iter().flat_map(|p| check::timeline(&pack, &std::fs::read_to_string(p).expect("timeline.tsv"))));
+    // What stands about is looked at on the real map, with the water of it.
+    if !pack.props.is_empty() {
+        let mut stage = Stage::open((64, 64), Quality::TV);
+        let land = ground(&mut stage);
+        let country = stage.land().country();
+        let numbers: Vec<u32> = pack.days.iter().map(|d| d.number).collect();
+        wrong.extend(guns_app::props::check::ground(&pack.props, &numbers, &land, country.as_deref().map(|c| c as &dyn guns_render::guns_life::Country)));
+    }
     wrong.iter().for_each(|w| println!("{w}"));
-    println!("{} days, {} messages, {} stations, {} to put right", pack.days.len(), pack.days.iter().map(|d| d.mail.len()).sum::<usize>(), pack.stations.len(), wrong.len());
+    println!("{} days, {} messages, {} stations, {} things that stand about, {} to put right", pack.days.len(), pack.days.iter().map(|d| d.mail.len()).sum::<usize>(), pack.stations.len(), pack.props.len(), wrong.len());
     if !wrong.is_empty() {
         std::process::exit(1);
     }
 }
 
-fn days(folder: Option<&Path>) -> String {
+/// Alaska, as the game has it.
+pub fn ground(stage: &mut Stage) -> guns_app::Terrain {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    stage.load_all(&guns_app::Assets::read_for(&assets, b"over alaska-knik").expect("the game's files")).expect("files that load")
+}
+
+pub fn days(folder: Option<&Path>) -> String {
     folder.map_or_else(|| SAMPLE.into(), |f| mail::folder(f).unwrap_or_else(|| panic!("there is no day-001.txt or the like in {}", f.display())))
 }
 

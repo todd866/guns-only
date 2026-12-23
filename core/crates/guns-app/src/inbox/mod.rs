@@ -88,6 +88,10 @@ impl Inbox {
     pub fn today_is(&self) -> u32 {
         self.day.max(1)
     }
+    /// The day, and how much has been done by now. What depends on either is as it was while this is the same.
+    pub fn stands_at(&self) -> (u32, usize) {
+        (self.today_is(), self.did.len())
+    }
     pub fn meets(&self, needs: &[mail::Need]) -> bool {
         needs.iter().all(|n| self.did(&n.what, u32::MAX) != n.not)
     }
@@ -183,10 +187,11 @@ impl Inbox {
     }
 }
 
-/// Two neutral days and two stations, for a game that has been given no others. A web page fetches them.
+/// Three neutral days, two stations and what stands by a road, for a game that has been given no others. A web page fetches them.
 #[cfg(not(target_arch = "wasm32"))]
 pub const SAMPLE: &str = concat!("== sample\n== day 1\n", include_str!("../../tests/inbox/day-001.txt"), "\n== day 2\n", include_str!("../../tests/inbox/day-002.txt"),
-    "\n== radio harbor\n", include_str!("../../tests/inbox/radio-harbor.txt"), "\n== radio road\n", include_str!("../../tests/inbox/radio-road.txt"));
+    "\n== radio harbor\n", include_str!("../../tests/inbox/radio-harbor.txt"), "\n== radio road\n", include_str!("../../tests/inbox/radio-road.txt"),
+    "\n== day 3\n", include_str!("../../tests/inbox/day-003.txt"), "\n== props road\n", include_str!("../../tests/inbox/props-road.txt"));
 
 #[cfg(test)]
 mod tests {
@@ -217,7 +222,10 @@ mod tests {
         assert_eq!(inbox.day(), 2);
         fly(&mut inbox);
         inbox.sit_down();
-        assert_eq!(inbox.day(), 2, "after the last day it stays");
+        assert_eq!(inbox.day(), 3);
+        fly(&mut inbox);
+        inbox.sit_down();
+        assert_eq!(inbox.day(), 3, "after the last day it stays");
     }
 
     #[test]

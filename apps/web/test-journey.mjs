@@ -557,8 +557,8 @@ export async function flyTheDuel(browser, address, out, watch) {
 export async function goOnFoot(browser, address, out, watch) {
   const { context, page, well, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "foot");
   const now = () => page.evaluate(() => {
-    const [leg, offer, left, line, aside, speed] = window.game.goal().split("|");
-    return { leg: Number(leg), offer, left: Number(left), line: Number(line), aside: Number(aside), speed: Number(speed) };
+    const [leg, offer, left, line, aside, speed, things] = window.game.goal().split("|");
+    return { leg: Number(leg), offer, left: Number(left), line: Number(line), aside: Number(aside), speed: Number(speed), things: Number(things) };
   });
   const down = new Set();
   const hold = async keys => {
@@ -570,6 +570,8 @@ export async function goOnFoot(browser, address, out, watch) {
   };
   await hands.menus.pick("alaska-errand");
   await nextPicture();
+  // The mast and the road works of the first day, which came with the mail.
+  assert((await now()).things > 9, JSON.stringify(await now()));
   await picture("1-road");
   const hurry = tenths => page.evaluate(n => window.game.hurry(n), tenths);
   const done = [], began = Date.now();

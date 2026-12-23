@@ -1,3 +1,6 @@
 day	event	what	channels
 1	lost-dog	A dog called Biscuit is lost	radio:harbor/morning
 1	van-out	Van 3 is at Lake Hood	radio:road/roads, mail:1/van, mail:1/van/log, mail:2/key
+1	mast-goes-up	A mast goes up beside the road to the ramp, in three stages	sight:1/mast-1, sight:2/mast-2, sight:3/mast-3
+1	road-works	The road to the ramp is dug up, one side and then the other	sight:1/works-north, sight:2/works-south, mail:3/road
+2	one-away	One of the jets by the ramp is away for a day	sight:2/away
