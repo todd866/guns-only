@@ -28,7 +28,7 @@ pub fn feet_in_words(n: u32) -> String {
     const TENS: [&str; 10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
     match n {
         0..=19 => SMALL[n as usize].into(),
-        20..=99 if n % 10 == 0 => TENS[n as usize / 10].into(),
+        20..=99 if n.is_multiple_of(10) => TENS[n as usize / 10].into(),
         20..=99 => format!("{}-{}", TENS[n as usize / 10], SMALL[n as usize % 10]),
         _ if n.is_multiple_of(100) => format!("{} hundred", SMALL[(n / 100 % 20) as usize]),
         _ => format!("{} hundred {}", SMALL[(n / 100 % 20) as usize], feet_in_words(n % 100)),
@@ -270,11 +270,18 @@ pub fn told(w: &Went) -> Vec<(String, bool)> {
     all
 }
 
-fn card(o: &mut Overlay, title: &str, rows: &[(String, bool)], foot: &str, k: f32) {
-    let size = 27.0 * k;
-    let widest = (o.width - 2.0 * SAFE).min(1_180.0 * k);
-    let lines: Vec<(String, bool)> = rows.iter().flat_map(|(t, good)| wrapped(t, size, widest - 100.0 * k).into_iter().map(|l| (l, *good))).collect();
-    let tall = (150.0 + 48.0 * lines.len() as f32) * k + 20.0 * k;
+fn card(o: &mut Overlay, title: &str, rows: &[(String, bool)], foot: &str, mut k: f32) {
+    let widest = (o.width - 2.0 * SAFE.min(0.04 * o.width)).min(1_180.0 * k);
+    // On an upright phone much has to be said in little room.
+    let (size, lines, tall) = loop {
+        let size = 27.0 * k;
+        let lines: Vec<(String, bool)> = rows.iter().flat_map(|(t, good)| wrapped(t, size, widest - 100.0 * k).into_iter().map(|l| (l, *good))).collect();
+        let tall = (170.0 + 48.0 * lines.len() as f32) * k;
+        if tall < HEIGHT - 260.0 || k < 0.5 {
+            break (size, lines, tall);
+        }
+        k *= 0.92;
+    };
     let (left, top) = ((o.width - widest) * 0.5, HEIGHT - 70.0 - tall);
     o.panel([left, top], [widest, tall], 14.0, CARD);
     o.text(title, [left + 50.0 * k, top + 56.0 * k], Align::Left, 22.0 * k, QUIET);
