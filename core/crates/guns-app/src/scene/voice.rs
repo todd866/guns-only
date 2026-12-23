@@ -57,6 +57,17 @@ impl Voice {
         }
     }
 
+    /// Say this at once, in place of whatever the operator was saying or was going to say.
+    pub fn cut_in(&mut self, moment: &str) {
+        for said in self.words.find(moment, &[]) {
+            self.next.retain(|s| !s.operator);
+            self.hers.clear();
+            self.counting = false;
+            self.left = takes(&said.text);
+            self.speak(said.who, said.text);
+        }
+    }
+
     /// Numbers come before anything that is waiting to be said.
     pub fn call(&mut self, call: Call) {
         let way = |w: Way| match w {

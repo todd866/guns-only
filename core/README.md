@@ -143,6 +143,11 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - With `GUNS_STORY` set, a moment in any `flown-*.txt` of that folder replaces ours whole. The form is in `scene/words.rs`.
 - `tests/scenes.rs` has a player for every device who knows only the words he hears, and others who are heavy-handed, do
   nothing or go the wrong way. `guns helo scene lift|dusk|hover FOLDER 960x540 0 [phone|desk] [FROM HOW_MANY]` keeps pictures.
+- Blown snow has a place: `HeloFlight::front` is how far it has come along the helicopter, and `Rotors::snow_at` where its
+  middle is. It is left behind at speed and comes forward from the tail as the helicopter slows.
+- `scene/snow.rs` is a landing that is all about that: three clearings, each looked at once and flown into without a hover.
+  The stick has the speed and the drift, and any climb is a go-around. `helo_guest::Arriver` flies it for tests and pictures;
+  `GUNS_PACE=0.3` makes him slow down too soon, and `GUNS_VIEW=chase` looks from beside it.
 - `guns helo time-scenes` times the scenes in the thick of the snow.
 - `Season` in the renderer is the time of year as numbers: snow on the ground, snow in the air, frost on the glass. Snow
   blown up by a rotor is in `light.wgsl`, for everything that is seen through it, and the cold windscreen in `windscreen.wgsl`.

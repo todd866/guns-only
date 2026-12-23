@@ -70,11 +70,11 @@ pub mod pitch {
     /// Drag with no lift [2] up to Mach 0.98, then [1] less what its missiles add.
     pub const DRAG: [(f64, f64); 9] =
         [(0.0, 0.0140), (0.76, 0.0140), (0.85, 0.0150), (0.907, 0.0175), (0.937, 0.0265), (0.983, 0.0325), (1.05, 0.0345), (1.15, 0.0340), (1.4, 0.0310)];
-    /// With the square of lift [2], and what the flow adds as it comes off, against lift: the slow end of [2], and at
-    /// 435 knots what lets a dive of 7 degrees hold 4 G and one of 16 hold 5 [4].
+    /// With the square of lift [2], and what the flow adds as it comes off, against lift: the slow end of [2], and between
+    /// 350 and 435 knots the four dives that hold 4 to 5 G [4].
     pub const INDUCED: f64 = 0.111;
-    pub const PARTED: [(f64, f64); 9] =
-        [(0.20, 0.0), (0.29, 0.0012), (0.37, 0.0085), (0.46, 0.0160), (0.58, 0.036), (0.72, 0.072), (0.90, 0.13), (1.10, 0.22), (1.5, 0.40)];
+    pub const PARTED: [(f64, f64); 10] =
+        [(0.20, 0.0), (0.29, 0.0012), (0.37, 0.0070), (0.46, 0.0125), (0.52, 0.0150), (0.60, 0.0240), (0.72, 0.071), (0.90, 0.13), (1.10, 0.22), (1.5, 0.40)];
     /// More once the wing has let go, between these degrees: what makes it sink 6,000 ft a minute at 140 knots [4].
     pub const STALLED: (f64, f64, f64) = (12.5, 16.5, 0.21);
     /// Wheels, full flaps, and the two brakes under the belly. The first two are set by the engine speed that [3] and

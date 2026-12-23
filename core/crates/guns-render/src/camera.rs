@@ -46,10 +46,12 @@ pub struct FrameUniforms {
     /// Half its width at each end, as a share of the screen's half height, then its strength.
     pub plume_look: [f32; 4],
     /// How far the whole picture is shifted, in halves of the screen with y up. See upscale.rs.
+    /// z: the snow that a rotor blows up is deep and light, 0..1.
     pub shift: [f32; 4],
     /// Snow blown up by a rotor: the ground under it, relative to the eye, and how much there is, 0..1.
     pub snow: [f32; 4],
-    /// x: what each metre of falling snow or cloud hides. y: frost on the cockpit's glass, 0..1. z: December, 0..1.
+    /// x: what each metre of falling snow or cloud hides. y: frost on the cockpit's glass, 0..1. z: December, 0..1. w: how
+    /// far the pilot is inside the blown snow, 0..1.
     pub white: [f32; 4],
     /// Which way the player's aircraft is turned: x, y, z, w.
     pub craft: [f32; 4],

@@ -4,7 +4,9 @@
 //! grows as she counts: the last thing said is large and bright, and what came before it is still there to be read.
 
 use super::voice::Voice;
-use super::{Scene, hover};
+use super::{Scene, hover, snow};
+use guns_core::Device;
+use guns_core::units::{FT, KT};
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, Shown, WHITE};
 use crate::mission::page::wrapped;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
@@ -21,6 +23,9 @@ pub fn draw(o: &mut Overlay, scene: &Scene, s: &Shown) {
     others(o, scene.voice(), k, top - 22.0 * k);
     if let Scene::Hover(h) = scene {
         square(o, h, k);
+    }
+    if let Scene::Snow(n) = scene {
+        behind(o, n, s, k);
     }
 }
 
@@ -99,5 +104,50 @@ fn square(o: &mut Overlay, h: &hover::Hover, k: f32) {
     let at = [middle[0] + (h.off[1] as f32 * scale).clamp(-most, most), middle[1] - (h.off[0] as f32 * scale).clamp(-most, most)];
     o.ring(at, 5.0 * k, 6.0 * k, WHITE);
     o.text(&format!("{:.0}", h.inside.floor()), [middle[0], middle[1] + 118.0 * k], Align::Middle, 30.0 * k, WHITE);
+    o.shade_since(from, EDGE);
+}
+
+/// The helicopter from the side, and how far along it its own snow has come; the speed that keeps it there, and the feet
+/// under the wheels. And, the first time down, what the hands do.
+fn behind(o: &mut Overlay, n: &snow::Snow, s: &Shown, k: f32) {
+    if n.part != snow::Part::Final && n.part != snow::Part::Settle {
+        return;
+    }
+    let from = o.mark();
+    let (metre, middle) = (7.0 * k, [o.width - SAFE - 100.0 * k, SAFE + 60.0 * k]);
+    let x = |m: f32| middle[0] + m * metre;
+    // Tail to nose, the fin, the cabin and the rotor over it.
+    let ink = if n.front as f32 > 6.0 { AMBER } else { WHITE };
+    o.line([x(-10.0), middle[1]], [x(-2.0), middle[1] + 6.0 * k], 3.0 * k, ink);
+    o.line([x(-10.0), middle[1]], [x(-11.0), middle[1] - 14.0 * k], 3.0 * k, ink);
+    o.line([x(-2.0), middle[1] + 7.0 * k], [x(4.5), middle[1] + 7.0 * k], 13.0 * k, ink);
+    o.line([x(-7.5), middle[1] - 13.0 * k], [x(7.5), middle[1] - 13.0 * k], 1.6 * k, ink);
+    let front = (n.front as f32).clamp(-15.0, 9.0);
+    if s.frame.player.surfaces.rotors.snow > 0.08 {
+        for i in 0..7 {
+            let back = i as f32 * 0.9;
+            let solid = (1.0 - 0.11 * i as f32) * 0.62;
+            if front - back > -15.5 {
+                o.line([x(front - back), middle[1] - 9.0 * k], [x(front - back), middle[1] + 20.0 * k], 0.75 * metre, [0.86, 0.91, 1.0, solid]);
+            }
+        }
+    }
+    let jet = &s.frame.player;
+    let (speed, unit) = if s.settings.comfort.metric { (jet.vel.flat().length() * 3.6, "KM/H") } else { (jet.vel.flat().length() / KT, "KT") };
+    o.text(&format!("{speed:.0} {unit}"), [middle[0], middle[1] + 58.0 * k], Align::Middle, 24.0 * k, WHITE);
+    let high = if s.settings.comfort.metric { format!("{:.0} M", n.height.max(0.0)) } else { format!("{:.0} FT", (n.height / FT).max(0.0)) };
+    o.text(&high, [middle[0], middle[1] + 92.0 * k], Align::Middle, 24.0 * k, WHITE);
+    if n.clearing == 0 && n.all < 3 && n.part == snow::Part::Final {
+        let [slow, up] = match s.device {
+            Device::Pad => ["LEFT STICK BACK: SLOWER", "RT: GO AROUND"],
+            Device::Touch if s.helo.is_some_and(|h| h.hands.tilted) => ["TILT BACK: SLOWER", "LEVER UP: GO AROUND"],
+            Device::Touch => ["THUMB DOWN: SLOWER", "+: GO AROUND"],
+            Device::Remote => ["THUMB DOWN: SLOWER", "CLICK: GO AROUND"],
+            _ => ["DOWN ARROW: SLOWER", "W: GO AROUND"],
+        };
+        let (size, top) = (19.0 * k, SAFE + 34.0 * k);
+        o.text(slow, [o.width * 0.5, top], Align::Middle, size, WHITE);
+        o.text(up, [o.width * 0.5, top + 34.0 * k], Align::Middle, size, WHITE);
+    }
     o.shade_since(from, EDGE);
 }
