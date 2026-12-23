@@ -78,7 +78,7 @@ pub fn run(args: &[String]) {
         s.keep(&format!("{folder}/{n:02}-{name}.png"));
     };
     keep(&mut s, "open");
-    for (group, line) in [("missions", "alaska-push"), ("fly about", "from"), ("for two", "alaska-back"), ("school", "canyon-school-loop"), ("helicopter", "alaska-heli-snow")] {
+    for (group, line) in [("missions", "alaska-push"), ("fly about", "from"), ("for two", "alaska-back"), ("school", "canyon-school-loop"), ("helicopter", "alaska-heli-snow"), ("ground", "alaska-tow")] {
         let name = group.replace(' ', "-");
         s.line(group, false);
         keep(&mut s, &name);

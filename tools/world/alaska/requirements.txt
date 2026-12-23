@@ -1,0 +1,10 @@
+# With these versions the files come out the same to the last byte. Made with Python 3.15.
+mapbox_earcut==2.1.0
+numpy==2.5.5
+osmium==4.4.0
+pillow==13.0.0
+pyproj==3.8.0
+rasterio==1.5.2
+scipy==1.18.1
+shapely==2.2.0
+zstandard==0.26.0

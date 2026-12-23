@@ -2,7 +2,7 @@ title: Thirty silver strands
 area: world
 rank: 90
 size: 3h
-state: open
+state: done
 needs: alaska-map
 skills: wgsl, graphics
 files: core/crates/guns-render/src/

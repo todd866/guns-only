@@ -9,6 +9,7 @@ pub mod affine;
 pub mod cloth;
 pub mod flat;
 mod glb;
+pub mod living;
 pub mod packed;
 pub mod signer;
 mod tangents;

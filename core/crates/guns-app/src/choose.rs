@@ -24,6 +24,7 @@ pub enum Group {
     ForTwo,
     School,
     Helicopter,
+    Ground,
 }
 
 /// One line of a group.
@@ -69,7 +70,7 @@ const STARTS: [(Go, Place, &str); 16] = [
 ];
 
 impl Group {
-    pub const ALL: [Group; 5] = [Group::Missions, Group::About, Group::ForTwo, Group::School, Group::Helicopter];
+    pub const ALL: [Group; 6] = [Group::Missions, Group::About, Group::ForTwo, Group::School, Group::Helicopter, Group::Ground];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -78,6 +79,7 @@ impl Group {
             Group::ForTwo => "FOR TWO",
             Group::School => "SCHOOL",
             Group::Helicopter => "HELICOPTER",
+            Group::Ground => "GROUND",
         }
     }
     fn does(self) -> &'static str {
@@ -87,6 +89,7 @@ impl Group {
             Group::ForTwo => "TWO PEOPLE AT ONE SCREEN",
             Group::School => "LAND, LOOP AND JOIN UP, A STEP AT A TIME",
             Group::Helicopter => "HOVER, LAND WHERE THERE IS NO RUNWAY, LIFT PEOPLE",
+            Group::Ground => "ON WHEELS, AT ELMENDORF AND OUT OF ITS GATES",
         }
     }
 
@@ -99,6 +102,7 @@ impl Group {
             Group::ForTwo => &[Go::Crew, Go::Back, Go::Pair, Go::NoRadio],
             Group::School => &[Go::Land, Go::SchoolFollow, Go::Loop, Go::Closed, Go::First],
             Group::Helicopter => &[Go::Still, Go::Clearing, Go::Ship, Go::Rescue, Go::Lift, Go::Dusk, Go::Snow, Go::Auto],
+            Group::Ground => &[Go::Drive, Go::Tow],
         }
     }
 
@@ -146,6 +150,15 @@ fn craft_name(craft: Craft) -> &'static str {
         Craft::Swift => "TRAINER",
         Craft::Heron => "HELICOPTER",
         Craft::Cub => "SMALL AEROPLANE",
+    }
+}
+/// What the player is in. Not everything is an aircraft that somebody flies.
+fn vehicle(go: Go) -> &'static str {
+    match go {
+        Go::Drive => "TUG OR TRUCK",
+        Go::Tow => "TUG",
+        Go::Back => "C-17",
+        _ => craft_name(go.craft()),
     }
 }
 fn country(map: &Map) -> &'static str {
@@ -346,7 +359,11 @@ impl Chooser {
     }
 
     fn wants_two(&self, line: Option<Line>) -> bool {
-        self.group == Group::ForTwo && line.is_none_or(|l| matches!(l, Line::Fly(_)))
+        match line {
+            Some(Line::Fly(go)) => go.takes_two(),
+            Some(_) => false,
+            None => self.group == Group::ForTwo,
+        }
     }
 
     /// Under that: what it is flown in and where, or who else is wanted.
@@ -362,7 +379,7 @@ impl Chooser {
         }
         let Some(go) = line.and_then(|l| self.flies(l)) else { return String::new() };
         let fetched = if go.map() == self.here { "" } else { ". IT TAKES A MOMENT TO FETCH" };
-        format!("{}, {}{fetched}", craft_name(go.craft()), country(go.map()))
+        format!("{}, {}{fetched}", vehicle(go), country(go.map()))
     }
 
     fn is_new(&self, line: Line, career: &Career) -> bool {

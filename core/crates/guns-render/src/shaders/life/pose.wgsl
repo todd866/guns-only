@@ -1,5 +1,5 @@
 // Where each corner of something alive is, once its parts have moved. Goes after frame.wgsl. Keep the
-// kinds of joint in step with life/shape.rs.
+// kinds of joint in step with living/shape.rs in guns-models.
 
 struct One {
   // From the eye, and its size.

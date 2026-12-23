@@ -40,6 +40,8 @@ mod menu;
 mod life;
 mod metalfx;
 mod mission;
+mod drive;
+mod tow;
 mod nordo;
 mod push;
 mod offscreen;
@@ -64,6 +66,8 @@ fn main() {
         Some("rejoin") => fly::rejoin(&args[1..]),
         Some("traffic") => traffic::run(&args[1..]),
         Some("nordo") => nordo::run(&args[1..]),
+        Some("tow") => tow::run(&args[1..]),
+        Some("drive") => drive::run(&args[1..]),
         Some("back") => back::run(&args[1..]),
         Some("ramp") => fly::ramp(&args[1..]),
         Some("crowd") => fly::crowd(&args[1..]),

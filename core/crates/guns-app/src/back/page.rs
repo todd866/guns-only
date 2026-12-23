@@ -51,7 +51,7 @@ pub struct View<'a> {
 /// The words on the ramp, in the order they stand on the picture: right wing's side first, because he looks back.
 pub const PADS: [&str; 5] = ["TOWARDS FOUR", "STRAIGHT", "HOW FAR", "STOP", "TOWARDS ONE"];
 
-fn scale(glass: Option<Glass>) -> f32 {
+pub(crate) fn scale(glass: Option<Glass>) -> f32 {
     glass.map_or(1.0, |g| (HEIGHT / g.tall.max(1.0) * 0.52).clamp(1.0, 1.75))
 }
 
@@ -263,7 +263,7 @@ fn part(p: Part) -> &'static str {
     }
 }
 
-fn feet(metres: f64) -> String {
+pub(crate) fn feet(metres: f64) -> String {
     let n = to_ft(metres.abs()).round();
     format!("{n:.0} {}", if n == 1.0 { "foot" } else { "feet" })
 }
@@ -308,7 +308,7 @@ pub fn told(w: &Went) -> Vec<(String, bool)> {
     all
 }
 
-fn card(o: &mut Overlay, title: &str, rows: &[(String, bool)], foot: &str, mut k: f32) {
+pub(crate) fn card(o: &mut Overlay, title: &str, rows: &[(String, bool)], foot: &str, mut k: f32) {
     let widest = (o.width - 2.0 * SAFE.min(0.04 * o.width)).min(1_180.0 * k);
     // On an upright phone much has to be said in little room.
     let (size, lines, tall) = loop {

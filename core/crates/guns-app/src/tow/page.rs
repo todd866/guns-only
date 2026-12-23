@@ -1,0 +1,172 @@
+//! What is written over the picture: how much room there is at each tip, what can be done, and how it went.
+
+use super::body::Part;
+use super::rules::{NEAR, ROOM, WALK, WATCHED};
+use super::{Stage, Tow, Went};
+use crate::back::page::{card, feet, fit, scale};
+use crate::crew::page::badge;
+use crate::glass::Glass;
+use crate::hud::{AMBER, EDGE, GREEN, QUIET, SAFE, WHITE};
+use crate::land::Land;
+use crate::scene::page::{operator, others};
+use crate::teach::play::Seat;
+use crate::teach::sofa::{self, Sofa, Who};
+use guns_core::Device;
+use guns_core::units::to_ft;
+use guns_render::Camera;
+use guns_render::overlay::{Align, HEIGHT, Overlay};
+
+pub struct View<'a> {
+    pub camera: &'a Camera,
+    pub glass: Option<Glass>,
+    pub sofa: &'a Sofa,
+    pub time: f64,
+    pub land: &'a dyn Land,
+}
+
+pub fn draw(o: &mut Overlay, t: &Tow, v: &View) {
+    let k = scale(v.glass);
+    if let Some(g) = v.glass {
+        let point = HEIGHT / g.tall.max(1.0);
+        let from = o.mark();
+        o.text("MENU", [(g.edges[0] + 20.0) * point, (g.edges[1] + 34.0) * point], Align::Left, 14.0 * point, WHITE);
+        o.shade_since(from, EDGE);
+    }
+    let foot = HEIGHT - if v.glass.is_some() { 150.0 } else { 60.0 };
+    if t.stage == Stage::Over {
+        let rows = told(&t.went);
+        let press = press(t.devices[0]);
+        let next = if t.many() > 1 { "AGAIN, THE OTHER WAY ROUND" } else { "AGAIN" };
+        return card(o, "INTO LINE", &rows, &format!("{press}: {next}"), k);
+    }
+    rooms(o, t, v, k);
+    let (words, warns) = hint(t);
+    let foot = if words.is_empty() { foot } else { HEIGHT * 0.80 };
+    let top = operator(o, &t.voice, k, foot);
+    others(o, &t.voice, k, top - 18.0 * k);
+    let from = o.mark();
+    if !words.is_empty() {
+        o.text(&words, [o.width * 0.5, HEIGHT * 0.90], Align::Middle, fit(&words, 30.0 * k, o.width - SAFE), if warns { AMBER } else { WHITE });
+        o.shade_since(from, EDGE);
+    }
+    // Who is who, and what they have to try.
+    let has = |who: Option<usize>, seat: Seat| who.and_then(|i| v.sofa.play(i)).is_some_and(|p| p.seat == seat);
+    let mut top = 60.0;
+    for (i, (who, seat)) in [(t.driver, Seat::Wheels), (t.by_the_wing, Seat::Wing)].into_iter().enumerate() {
+        let Some(place) = who else { continue };
+        let at = if v.glass.is_some() { [o.width * 0.5, 100.0 + top] } else if t.many() > 1 { [if i == 0 { SAFE + 270.0 } else { o.width - SAFE - 270.0 }, 130.0] } else { [o.width * 0.5, 40.0] };
+        if t.many() > 1 {
+            badge(o, [at[0], at[1] - 18.0], who, if i == 0 { !t.drives() } else { !t.walks() }, 44.0);
+        }
+        if has(who, seat) {
+            sofa::draw(o, v.sofa, &Who { place, device: t.devices[place], plain: false, comfort: &Default::default(), scale: k }, v.time, at);
+            top += 170.0 * k;
+        }
+    }
+}
+
+/// Feet at whatever is near enough to be worth a look, beside the part that it is about.
+fn rooms(o: &mut Overlay, t: &Tow, v: &View, k: f32) {
+    let from = o.mark();
+    for (i, part) in Part::ALL.into_iter().enumerate() {
+        let (far, _) = t.rooms[i];
+        let watched = t.walker.is_at(part);
+        let least = if watched { WATCHED } else { ROOM };
+        if far > ROOM * if matches!(part, Part::Tail | Part::Nose) { 1.1 } else { 1.6 } {
+            continue;
+        }
+        let Some((x, y)) = v.camera.project(f64::from(o.width / HEIGHT), t.tip(part, v.land)) else { continue };
+        let at = [(x as f32 + 1.0) * 0.5 * o.width, (1.0 - y as f32) * 0.5 * HEIGHT];
+        if !(40.0..o.width - 40.0).contains(&at[0]) || !(60.0..HEIGHT - 60.0).contains(&at[1]) {
+            continue;
+        }
+        let ink = if far < least { AMBER } else if far < least * 1.3 { WHITE } else { QUIET };
+        o.text(&format!("{:.0} FT", to_ft(far).floor()), [at[0], at[1] - 14.0 * k], Align::Middle, 27.0 * k, ink);
+        if watched {
+            o.ring(at, 9.0 * k, 3.0, GREEN);
+        }
+    }
+    let speed = t.jet.speed.abs();
+    if speed > WALK {
+        o.text(&format!("{:.0} MPH. WALK", speed * 2.237), [o.width * 0.5, HEIGHT * 0.72], Align::Middle, 24.0 * k, AMBER);
+    }
+    o.shade_since(from, EDGE);
+}
+
+fn press(device: Device) -> &'static str {
+    match device {
+        Device::Pad => "A",
+        Device::Remote => "CLICK",
+        Device::Touch => "TAP LEFT",
+        _ => "SPACE",
+    }
+}
+fn other(device: Device) -> &'static str {
+    match device {
+        Device::Pad => "X",
+        Device::Remote => "PLAY",
+        Device::Touch => "TAP RIGHT",
+        _ => "X",
+    }
+}
+
+fn hint(t: &Tow) -> (String, bool) {
+    let device = t.driver.or(t.by_the_wing).map_or(Device::None, |i| t.devices[i]);
+    if t.stage == Stage::There {
+        let chocks = format!("{}: CHOCKS IN", press(device));
+        return if t.jet.hooked { if t.chocks { (format!("{}: BAR OFF", other(device)), false) } else { (format!("{chocks}      {}: BAR OFF", other(device)), false) } } else { (chocks, true) };
+    }
+    if t.touch.is_some() {
+        return ("BACK A LITTLE, AND NOBODY SAW IT".into(), true);
+    }
+    if t.stop.is_some() {
+        return if t.is_still() && t.drives() {
+            let back = match device { Device::Pad => "Y", Device::Remote | Device::Touch => "", _ => "R" };
+            (if back.is_empty() { "GO ON WHEN YOU HAVE LOOKED".into() } else { format!("GO ON WHEN YOU HAVE LOOKED      {back}: TEN FEET BACK") }, false)
+        } else { ("STOP".into(), true) };
+    }
+    let (far, turned) = t.off();
+    if far < 9.0 {
+        return (if far < NEAR { "STOP HERE".into() } else { format!("{} TO THE MARK", feet(far).to_uppercase()) }, turned.abs() > super::rules::STRAIGHT);
+    }
+    (String::new(), false)
+}
+
+/// How it went, line by line, and whether that was right.
+pub fn told(w: &Went) -> Vec<(String, bool)> {
+    let mut all = Vec::new();
+    if w.touches > 0 {
+        all.push((format!("It touched something {}.", times(w.touches)), false));
+    }
+    let (far, what, part) = w.nearest;
+    if far < 60.0 {
+        all.push((format!("Nearest, with nobody at that wing: {} from the {} to {what}. The rule is 25.", feet(far), part.name()), far >= ROOM));
+    }
+    let (far, what, part) = w.watched;
+    if far < 25.0 {
+        all.push((format!("With somebody there: {} from the {} to {what}. The rule is 10.", feet(far), part.name()), far >= WATCHED));
+    }
+    if w.stops > 0 {
+        all.push((format!("Stop was said {}. The furthest it went on was {}.", times(w.stops), feet(w.ran_on)), true));
+    }
+    if w.fast > 2.0 {
+        all.push((format!("Faster than a walk for {:.0} seconds.", w.fast), false));
+    }
+    if w.bangs > 0 {
+        all.push((format!("The bar banged {}.", times(w.bangs)), w.bangs < 4));
+    }
+    if w.turned {
+        all.push(("The nose wheel was turned past its red mark.".into(), false));
+    }
+    all.push(if w.rolled > 0.0 { (format!("The bar came off before the chocks were in. It rolled {}.", feet(w.rolled)), false) } else { ("Chocks in, then the bar off.".into(), true) });
+    all.push((format!("The nose wheel is {} from the mark.", feet(w.off.0)), w.off.0 < NEAR));
+    all
+}
+
+fn times(n: u32) -> String {
+    match n {
+        1 => "once".into(),
+        2 => "twice".into(),
+        n => format!("{n} times"),
+    }
+}

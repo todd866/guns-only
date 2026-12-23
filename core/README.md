@@ -8,7 +8,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-core` | Deterministic maths, input types, and `Frame`: the one thing the presentation reads |
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-life` | What moves on the land and over it: traffic, birds, farms, animals, boats, and how they take a low jet |
-| `guns-models` | Models and their pictures, from a file or from sums, up to what a graphics card can be given. Used while loading, so the page has it built small |
+| `guns-models` | Models and their pictures, from a file or from sums (everything that lives on the land is in `living`), up to what a graphics card can be given. Used while loading, so the page has it built small |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
 | `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws. In `helo`, how the helicopter flies, and in `trainer` a small two-seat jet with no computer |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
@@ -104,6 +104,13 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 
 ## One radio between two
 
+- `guns-flight/src/car` is anything on four wheels: springs, tyres that share their grip between going and turning, and one set of
+  numbers for each vehicle in `makes.rs`. `tow.rs` is a jet on a bar behind it.
+- `guns-app/src/wheels` is driving about: `under.rs` finds what a wheel stands on and what is in the way, `hands.rs` is one lever and
+  a stick, `trail.rs` is smoke, dust and rubber. `guns-app/src/tow` is the tow; its figures are all in `rules.rs`.
+- `guns drive FOLDER 1280x720 truck behind 2 10 power` slides the truck about and keeps pictures, `to:EAST,NORTH@13` in place of
+  `power` goes there by road, and `guns tow FOLDER 1280x720 10 good two` tows the jet with two people. `cargo test -p guns-app --test
+  drive -- --ignored --nocapture` lists where the roads are too rough for a car.
 - `guns-app/src/nordo`: `signs.rs` is what a hand can look like, `hand.rs` turns held and tapped buttons into signs, `talk.rs` is who
   says what and who takes it for what, `home.rs` is the flying, `guest.rs` is the game when it is one of them, and people for tests.
 - `App::talk_with_hands(round, seats)` starts it. The same round and the same buttons give the same misunderstandings.

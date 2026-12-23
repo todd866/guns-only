@@ -1,0 +1,10 @@
+# What is said while a jet is towed: read by scene/words.rs. Anybody on the team may say stop, and it means now (FAA AC 00-65, 8g).
+
+[stop] WING WALKER*
+ | Stop.
+[slow] WING WALKER
+ | Slow down. We are walking.
+[chocks] WING WALKER
+ | Chocks are in.
+[rolls] WING WALKER*
+ | It's rolling. Chocks!

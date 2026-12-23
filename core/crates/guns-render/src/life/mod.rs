@@ -1,10 +1,7 @@
 //! Draws what [`guns_life`] says is there: vehicles, birds, animals and people, their shadows, and
 //! dust, smoke and spray.
 
-mod aircraft;
 mod folds;
-mod models;
-mod shape;
 
 use guns_core::V3;
 use guns_life::picture::{BODIES, PUFFS, WAKES, WASH};
@@ -14,8 +11,8 @@ use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
 use crate::upscale::MOTION_FORMAT;
 use crate::wiring::{self, Slot};
 use crate::{FRAME_WGSL, Gpu, LIGHT_WGSL, Scene};
-use models::Block;
-use shape::Corner;
+use guns_models::living::shape::Corner;
+use guns_models::living::{self as models, Block};
 
 /// Keep in step with `One` in pose.wgsl.
 #[repr(C)]
@@ -190,6 +187,14 @@ impl Life {
         self.wash.extend_from_slice(&picture.wash);
     }
 
+    /// And these as well, the farthest puff first.
+    pub fn show_also(&mut self, bodies: impl IntoIterator<Item = Body>, puffs: impl IntoIterator<Item = Puff>) {
+        let left = PUFFS - self.puffs.len().min(PUFFS);
+        self.puffs.extend(puffs.into_iter().take(left));
+        let room = BODIES - self.bodies.len().min(BODIES);
+        self.bodies.extend(bodies.into_iter().take(room));
+    }
+
     /// Be able to say how it all moves, for a scaler. `before` is [`crate::upscale`]'s account of the last camera.
     pub(crate) fn follow(&mut self, gpu: &Gpu, frame: &wgpu::BindGroupLayout, before: &wgpu::Buffer) {
         let group = wiring::group(&gpu.device, "motion of life", &self.motion_layout, &[before.as_entire_binding()]);
@@ -274,11 +279,12 @@ impl Life {
         gpu.queue.write_buffer(&self.glows, 0, bytemuck::cast_slice(&self.glow_rows));
     }
 
-    fn draw_bodies(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Those that stand, or those that lie flat on the ground.
+    fn draw_bodies(&self, pass: &mut wgpu::RenderPass<'_>, flat: bool) {
         pass.set_vertex_buffer(0, self.corners.slice(..));
         pass.set_vertex_buffer(1, self.ones.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (k, (first, end)) in self.batches.iter().enumerate() {
+        for (k, (first, end)) in self.batches.iter().enumerate().filter(|(k, _)| Shape::ALL[k / 2].is_flat() == flat) {
             let span = self.kinds[k / 2].spans[k % 2];
             if end > first {
                 pass.draw_indexed(span.first..span.first + span.count, 0, *first..*end);
@@ -289,12 +295,17 @@ impl Life {
     pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
         if !self.rows.is_empty() {
             pass.set_pipeline(&self.body);
-            self.draw_bodies(pass);
+            self.draw_bodies(pass, false);
         }
     }
 
     /// Shadows, dust and lamps, once the land and the sky are there.
     pub fn draw_clear(&self, pass: &mut wgpu::RenderPass<'_>) {
+        // Paving is laid over the ground after everything solid, so paint and rubber on it come later still.
+        if !self.rows.is_empty() {
+            pass.set_pipeline(&self.body);
+            self.draw_bodies(pass, true);
+        }
         if !self.wake_rows.is_empty() {
             pass.set_pipeline(&self.wake);
             pass.set_bind_group(1, &self.folds, &[]);
@@ -325,7 +336,7 @@ impl Life {
         if let Some((pipeline, group)) = self.motion.as_ref().filter(|_| !self.rows.is_empty()) {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, group, &[]);
-            self.draw_bodies(pass);
+            self.draw_bodies(pass, false);
         }
     }
 }

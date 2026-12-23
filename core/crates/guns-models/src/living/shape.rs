@@ -51,6 +51,8 @@ pub enum Joint {
     Rotor { hub: [f32; 3] },
     /// Folds away into this place.
     Folds { into: [f32; 3] },
+    /// Lies on the ground, and is drawn over it however roughly the ground is drawn.
+    Flat,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -122,6 +124,7 @@ impl Solid {
             Joint::Propeller { hub } => (moved(hub), 8),
             Joint::Rotor { hub } => (moved(hub), 9),
             Joint::Folds { into } => (moved(into), 10),
+            Joint::Flat => ([0.0; 3], 11),
             Joint::Wing { out, up } => ([out, up + s[1], 0.0], 1),
             Joint::Tip { out, up, elbow } => ([out, up + s[1], elbow], 2),
         };

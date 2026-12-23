@@ -364,6 +364,10 @@ impl Game {
     /// Where a low route goes next, what a flypast has gone over, who has the aircraft in a lesson, how far a rejoin has got, or what there is to say
     /// in a departure, for the page's test.
     pub fn goal(&self) -> String {
+        // On the ground: how far each thing that is driven has gone, metres.
+        if let Some(w) = self.app.driving().or(self.app.towing().map(|t| &t.wheels)) {
+            return format!("{:.1} m", w.gone);
+        }
         if let Some(t) = self.app.run().and_then(|r| r.trail()) {
             return t.due().map_or("", |call| call.name()).into();
         }

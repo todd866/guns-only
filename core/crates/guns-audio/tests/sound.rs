@@ -358,6 +358,31 @@ fn a_breath_opens_the_radio_for_itself() {
     assert!(breathing > quiet + 6.0 && breathing > after + 6.0, "{quiet:.0} {breathing:.0} {after:.0}");
 }
 
+fn truck() -> Heard {
+    Heard { playing: 1.0, volume: 1.0, alive: 1.0, outside: 1.0, stopped: 1.0, revs: 13.0, work: 0.1, ..Default::default() }
+}
+
+/// An engine beats four times in every turn, is louder with a foot on it, and does not drown a jet.
+#[test]
+fn an_engine_turns_and_pulls_and_tyres_sing() {
+    let idle = truck();
+    let sound = after(&render(48_000.0, 4.0, 800, |_| idle), 48_000.0, 1.0);
+    assert!(beat(&sound, 52.0) > 2.0 * beat(&sound, 44.0), "{} {}", beat(&sound, 52.0), beat(&sound, 44.0));
+    let pulling = Heard { revs: 48.0, work: 1.0, rolling: 15.0, ..idle };
+    let coasting = Heard { work: 0.0, ..pulling };
+    let sliding = Heard { skid: 1.0, ..coasting };
+    let gravel = Heard { loose: 1.0, ..coasting };
+    let shut = Heard { shut: 1.0, ..pulling };
+    let hoots = Heard { horn: 1.0, ..idle };
+    let tug = Heard { diesel: 1.0, ..idle };
+    let all = [idle, tug, pulling, coasting, sliding, gravel, shut, hoots, helicopter(), cruise()].map(steady);
+    println!("idle, tug, pulling, coasting, sliding, gravel, shut in, horn; helicopter, jet: {all:.1?}");
+    let [idle, _, pulling, coasting, sliding, gravel, shut, hoots, helicopter, _] = all;
+    assert!((-44.0..-26.0).contains(&idle) && pulling > coasting + 1.5 && pulling > idle + 4.0);
+    assert!(sliding > coasting + 1.5 && gravel > coasting && shut < pulling - 1.5 && hoots > idle + 5.0);
+    assert!(pulling < helicopter + 3.0);
+}
+
 /// The small aeroplane: as loud as the helicopter to within a little, a knock for each cylinder, brighter with the door
 /// open, and the gravel is heard over the engine at idle.
 #[test]

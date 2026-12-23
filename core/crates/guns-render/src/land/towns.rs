@@ -109,7 +109,7 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
         bridge(ground, roads, w, &mut put);
     }
     if *ground.map() == guns_world::maps::ALASKA {
-        towns.lots.iter().filter(|l| !l.apron).for_each(|l| cars(ground, l, &mut put));
+        towns.lots.iter().filter(|l| !l.apron).for_each(|l| cars(ground, roads, l, &mut put));
     }
     // Rails are long and cars many, and neither is worth drawing from far off.
     let size = |b: &Building, build: u8| match build {
@@ -267,13 +267,34 @@ fn fence(at: [f64; 2], ground: &Ground, b: &Building, put: Put<'_>) {
 const BUSY: [[f64; 3]; 4] = [[-35_600.0, -6_600.0, 3_300.0], [-39_500.0, -10_600.0, 2_600.0], [-45_300.0, -14_700.0, 2_600.0], [2_400.0, 31_200.0, 2_400.0]];
 
 /// Cars in the bays of a car park, the same ones that made.wgsl paints.
-fn cars(ground: &Ground, lot: &Lot, put: Put<'_>) {
-    let Some(first) = lot.corners.first() else { return };
-    if !BUSY.iter().any(|[x, y, reach]| (first[0] - x).hypot(first[1] - y) < *reach) {
+fn cars(ground: &Ground, roads: &Roads, lot: &Lot, put: Put<'_>) {
+    if !has_cars(lot) {
         return;
     }
-    const TURN: [f64; 2] = [0.999, 0.012];
     for t in lot.corners.as_chunks::<3>().0 {
+        parked_cars(t, roads, |at| {
+            let part = |length: f32, width: f32, height: f32| Building { at: at.map(|v| v as f32), heading: PARKED_CAR[2] as f32, length, width, height, build: Build::Trailer };
+            let foot = ground.height(at[0], at[1]);
+            put(V3 { x: at[0], y: foot, z: at[1] }, part(PARKED_CAR[1] as f32, PARKED_CAR[0] as f32, 1.0), CAR);
+            put(V3 { x: at[0], y: foot + 1.0, z: at[1] }, part(3.4, 1.65, 0.5), CABIN);
+        });
+    }
+}
+
+/// Whether anybody leaves a car here.
+pub fn has_cars(lot: &Lot) -> bool {
+    !lot.apron && lot.corners.first().is_some_and(|p| BUSY.iter().any(|[x, y, reach]| (p[0] - x).hypot(p[1] - y) < *reach))
+}
+/// How wide each of them is, how long, and its heading.
+pub const PARKED_CAR: [f64; 3] = [1.85, 4.7, 0.012];
+/// The middles of those that stand in one triangle of a car park. Nobody leaves one on the way through.
+pub fn parked_cars(t: &[[f64; 2]; 3], roads: &Roads, mut car: impl FnMut([f64; 2])) {
+    let middle = [0, 1].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
+    let reach = t.iter().map(|p| (p[0] - middle[0]).hypot(p[1] - middle[1])).fold(0.0, f64::max);
+    let ways = roads.near(middle, reach + 8.0);
+    let free = |at: [f64; 2]| ways.iter().all(|w| roads.away(*w, at) > 0.5 * roads.ways[*w].width.min(5.5) + 1.3);
+    const TURN: [f64; 2] = [0.999, 0.012];
+    {
         let q = t.map(|p| [p[0] * TURN[0] - p[1] * TURN[1], p[1] * TURN[0] + p[0] * TURN[1]]);
         let span = |k: usize| q.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[k]), h.max(p[k])));
         let ((west, east), (south, north)) = (span(0), span(1));
@@ -288,10 +309,9 @@ fn cars(ground: &Ground, lot: &Lot, put: Put<'_>) {
                     }
                     let whole = TURN[0] * TURN[0] + TURN[1] * TURN[1];
                     let at = [(p[0] * TURN[0] + p[1] * TURN[1]) / whole, (p[1] * TURN[0] - p[0] * TURN[1]) / whole];
-                    let part = |length: f32, width: f32, height: f32| Building { at: at.map(|v| v as f32), heading: 0.012, length, width, height, build: Build::Trailer };
-                    let foot = ground.height(at[0], at[1]);
-                    put(V3 { x: at[0], y: foot, z: at[1] }, part(4.7, 1.85, 1.0), CAR);
-                    put(V3 { x: at[0], y: foot + 1.0, z: at[1] }, part(3.4, 1.65, 0.5), CABIN);
+                    if free(at) {
+                        car(at);
+                    }
                 }
             }
         }

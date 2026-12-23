@@ -42,6 +42,8 @@ pub mod land;
 mod menu;
 pub mod mission;
 pub mod nordo;
+pub mod tow;
+pub mod wheels;
 mod pace;
 pub mod pair;
 pub mod runway;

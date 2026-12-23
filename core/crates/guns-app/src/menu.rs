@@ -203,6 +203,10 @@ pub enum Go {
     SchoolOverhead,
     SchoolStraightIn,
     SchoolFollow,
+    /// In the tug or the truck, wherever they like.
+    Drive,
+    /// A jet behind it.
+    Tow,
     /// Laps of the runway.
     Closed,
     /// One radio between two of them.
@@ -211,7 +215,7 @@ pub enum Go {
 
 impl Go {
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 41] = [
+    const WORDS: [(&str, Go); 43] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -245,6 +249,8 @@ impl Go {
         ("alaska-lead", Go::Lead),
         ("alaska-trail", Go::Trail),
         ("alaska-back", Go::Back),
+        ("alaska-drive", Go::Drive),
+        ("alaska-tow", Go::Tow),
         ("alaska-bar", Go::Gravel),
         ("alaska-knik", Go::KnikArm),
         ("alaska-ramp-06", Go::Ramp06),
@@ -354,6 +360,8 @@ impl Go {
             Go::Follow | Go::SchoolFollow => "JOIN A FRIEND IN A TURN",
             Go::Pair => "JOIN UP IN A TURN",
             Go::Back => "BACK UP A C-17",
+            Go::Drive => "DRIVE ABOUT",
+            Go::Tow => "TOW A JET",
             Go::Gravel => "LAND ON A GRAVEL BAR",
             Go::Ramp => "FROM THE RAMP",
             Go::TakeOff | Go::SchoolOff => "TAKE OFF",
@@ -384,6 +392,11 @@ impl Go {
         }
     }
 
+    /// There is something for a second person to do in it.
+    pub fn takes_two(self) -> bool {
+        matches!(self, Go::Crew | Go::Back | Go::Pair | Go::NoRadio | Go::Tow)
+    }
+
     /// What the player does, in one plain line. Nothing in it that the flight does not do.
     pub fn does(self) -> &'static str {
         match self {
@@ -397,6 +410,8 @@ impl Go {
             Go::Follow => "CUT THE CORNER AND COME UP BESIDE A LEADER",
             Go::Crew => "ONE FLIES AND ONE WORKS THE HOIST",
             Go::Back => "ONE BACKS A C-17 UP, ONE TELLS IT WHEN TO STOP",
+            Go::Drive => "DRIVE A TUG OR A TRUCK, AS FAR AS ANCHORAGE",
+            Go::Tow => "TOW A JET INTO LINE WITHOUT HITTING ANYTHING",
             Go::Pair => "ONE LEADS THE TURN AND ONE JOINS UP",
             Go::NoRadio => "TALK WITH YOUR HANDS AND SEE WHAT HE TOOK IT FOR",
             Go::Land => "ROUND THE FIELD AND DOWN, IN THE F-22",

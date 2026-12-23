@@ -427,7 +427,7 @@ fn app(args: &[String]) {
         frames(&mut stage, &mut app, 1, press(b));
         frames(&mut stage, &mut app, 8, none);
     }
-    // The helicopter is the last of the groups.
+    // The helicopter is the fifth of the groups.
     for b in [button::DOWN, button::DOWN, button::DOWN, button::DOWN, button::A] {
         frames(&mut stage, &mut app, 1, press(b));
         frames(&mut stage, &mut app, 8, none);

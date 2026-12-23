@@ -6,12 +6,14 @@
 //!
 //! [`helo`] is a helicopter, built separately from its rotor blades up. [`trainer`] is a small two-seat jet from the
 //! years before computers flew, built from published wind-tunnel tests: its stick moves its tail, and nothing else does.
+//! [`car`] stays on the ground.
 //!
 //! Every aerodynamic number of the jet is a surrogate chosen to behave like the public aircraft. None is
 //! manufacturer data.
 #![forbid(unsafe_code)]
 
 mod air;
+pub mod car;
 pub mod cub;
 mod curves;
 pub mod f22;

@@ -14,7 +14,7 @@ use crate::herds::{self, Herd};
 use crate::picture::{Body, Moment, PUFFS, Picture, Shape, Sight, WASH};
 use crate::sky::Sky;
 use crate::smoke::{self, GUST_LASTS, Gust, Smoke};
-use crate::traffic::{Road, Trail, lanes_of, ploughing};
+use crate::traffic::{Held, Road, Trail, lanes_of, ploughing};
 use crate::{trips, water};
 use guns_core::{JetFrame, JetId, JetKind, Livery, Quat, V3};
 use guns_world::roads::Roads;
@@ -279,6 +279,14 @@ impl Life {
         }
     }
 
+    /// Somebody drives about among them, who is here. Those who come up to him brake for him. How near somebody is who
+    /// hoots, metres.
+    pub fn give_way(&mut self, to: V3, dt: f64) -> Option<f64> {
+        let time = self.time;
+        let held: Vec<Held> = self.squares.iter().flat_map(|s| &s.cast.roads).flat_map(|r| r.held(time)).collect();
+        self.squares.iter_mut().flat_map(|s| &mut s.cast.roads).filter_map(|r| r.give_way(to, &held, time, dt)).min_by(f64::total_cmp)
+    }
+
     /// What happened in the last step.
     pub fn happenings(&self) -> &[Happening] {
         &self.happened
@@ -452,10 +460,14 @@ impl Life {
 
     /// Where the traffic is now, for whoever looks for a good place to stand.
     pub fn traffic(&self) -> impl Iterator<Item = (Shape, V3, V3)> {
-        self.squares.iter().flat_map(|s| &s.cast.roads).flat_map(|r| {
-            r.vehicles.iter().map(|v| {
-                let spot = r.route.at_time(self.time + v.ahead);
-                (v.shape, spot.at, spot.vel)
+        self.traffic_in(0.0)
+    }
+    /// Where it will be in so many seconds, if nobody gets in its way.
+    pub fn traffic_in(&self, seconds: f64) -> impl Iterator<Item = (Shape, V3, V3)> {
+        self.squares.iter().flat_map(|s| &s.cast.roads).flat_map(move |r| {
+            r.vehicles.iter().map(move |v| {
+                let spot = r.route.at_time(self.time + v.ahead + seconds);
+                (v.shape, spot.at, spot.vel * v.pace)
             })
         })
     }
@@ -599,6 +611,44 @@ mod tests {
             life.people_round(v3(-40_000.0 + 1_500.0 * k as f64, 100.0, 10_000.0));
             life.squares.iter().any(|s| s.cast.roads.iter().any(|r| r.train.is_some()))
         }), "no train anywhere");
+    }
+
+    /// Somebody stops in a street in the middle of Anchorage. Those who come up to him stop behind one another, and somebody
+    /// hoots. Nobody runs into him or through anybody who stands, and when he has gone they all go on.
+    #[test]
+    fn traffic_waits_and_hoots_and_goes_on() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/alaska.gwr")).unwrap();
+        let mut life = Life::new(1, Arc::new(Prairie), V3::ZERO);
+        life.use_roads(Arc::new(Roads::read(&bytes).unwrap()));
+        let at = v3(-39_600.0, 0.0, -10_000.0);
+        life.people_round(at);
+        let still = JetFrame { pos: at, alive: false, ..Default::default() };
+        life.step(&still, 0.0);
+        let near = life.traffic_in(12.0).filter(|(_, p, v)| (*p - at).length() < 250.0 && v.length() > 6.0);
+        let (_, here, _) = near.min_by(|a, b| (a.1 - at).length().total_cmp(&(b.1 - at).length())).unwrap();
+        let away = here + V3::UP * 5_000.0 + v3(9_000.0, 0.0, 0.0);
+        let (mut hoots, mut most, mut nearest, mut through) = (0, 0, f64::MAX, 0);
+        let mut worst = 0.0f64;
+        for k in 0..120 * 80 {
+            let time = f64::from(k) / 120.0;
+            life.step(&still, time);
+            let begun = std::time::Instant::now();
+            let heard = life.give_way(if time < 50.0 { here } else { away }, 1.0 / 120.0);
+            worst += begun.elapsed().as_secs_f64();
+            hoots += i32::from(heard.is_some());
+            if k % 12 == 0 && time < 50.0 {
+                let held: Vec<Held> = life.squares.iter().flat_map(|s| &s.cast.roads).flat_map(|r| r.held(time)).filter(|h| h.stood > 0.5).collect();
+                most = most.max(held.len());
+                for h in &held {
+                    nearest = h.body.iter().map(|p| (*p - here).flat().length()).fold(nearest, f64::min);
+                    let others = life.squares.iter().flat_map(|s| &s.cast.roads).filter(|r| r.train.is_none()).flat_map(|r| r.vehicles.iter().map(move |v| (v.seed, r.route.at_time(time + v.ahead).at)));
+                    through += others.filter(|(seed, p)| *seed != h.seed && h.body[1..3].iter().any(|b| (*b - *p).flat().length() < 1.2)).count();
+                }
+            }
+        }
+        let slow = life.squares.iter().flat_map(|s| &s.cast.roads).flat_map(|r| &r.vehicles).filter(|v| v.pace < 0.95).count();
+        println!("{most} stood at once, {hoots} ticks of hooting, the nearest {nearest:.1} m from his middle, {through} looks at somebody inside another, {slow} still slow after; {:.1} us a tick", worst / 9_600.0 * 1e6);
+        assert!(most >= 1 && hoots > 20 && nearest > 2.6 && slow == 0 && through == 0);
     }
 
     #[test]
