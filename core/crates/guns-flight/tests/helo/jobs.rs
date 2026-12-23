@@ -179,7 +179,8 @@ fn a_load_swings_like_a_pendulum() {
     winch.load = 200.0;
     winch.speed += V3::RIGHT * 4.0;
     let mut crossings = Vec::new();
-    let mut last = 1.0;
+    // It may hang a hair to the left to begin with, which is no crossing.
+    let mut last = -1.0;
     for i in 0..ticks(40.0) {
         let s = hands.sticks(&Ask::default(), &helo, &plain);
         helo.step(&s, |_| V3::ZERO, &plain, winch.pull(&helo));

@@ -39,9 +39,9 @@
 [lift.halfway.down] DOOR*
  | Half the cable.
 [lift.low] DOOR*
- | Five metres to go.
+ | Ten feet. Five, four, three, two, one.
 [lift.down] DOOR*
- | Rescuer on the ground.
+ | The rescuer is on the ground.
 [lift.wait] DOOR*
  | Patient being prepared. Position good.
 [lift.time] CO-PILOT
@@ -55,7 +55,7 @@
 [lift.tension] DOOR*
  | Cable tight.
 [lift.load] DOOR*
- | Weight on. Check power.
+ | You have the load. How's your power?
 [lift.power] CO-PILOT
  | Power within limits.
 [lift.up] DOOR*
@@ -69,7 +69,7 @@
 [lift.nudge] CO-PILOT
  | Following through with you.
 [around] DOOR*
- | Break off. Break off. Break off.
+ | Go around. Go around. Go around.
 [around.fine] DOOR*
  | All safe.
 [lift.again] DOOR*

@@ -1,4 +1,3 @@
----
 title: The two-seat trainer, inside and out
 area: teaching
 rank: 189

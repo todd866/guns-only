@@ -107,7 +107,7 @@ fn somebody_unsteady_is_given_smaller_numbers() {
     let wobbled = Some(Outcome { inside: 8.0, ..Default::default() });
     let f = fly(Kind::Lift, wobbled, Player::Listens, Device::Pad);
     assert!(f.outcome.is_some());
-    let words = ["ten", "fifteen", "twenty", "thirty", "forty"];
+    let words = ["twenty", "thirty", "forty", "fifty", "sixty"];
     let numbers = f.log.iter().filter(|l| ["Forward", "Back", "Left", "Right"].iter().any(|w| l.contains(&format!(": {w} "))));
     for line in numbers {
         assert!(!words.iter().any(|w| line.contains(w)), "{line}");

@@ -196,6 +196,9 @@ impl HeloPlay {
             }
             (Job::Winch { .. }, _) => "STOP OVER THE SWIMMER",
             (_, Stage::Working) => "DOWN: LET IT SETTLE",
+            // The middle moves least, and the top of the swell is where the deck is stillest.
+            (Job::Deck, _) if away < 6.0 && f.helo.height < 6.0 => "LAND AT THE TOP OF THE SWELL",
+            (Job::Deck, _) if (6.0..25.0).contains(&away) => "LOOK AT THE MIDDLE OF THE SHIP",
             _ if away < 6.0 => per("HOLD LT TO COME DOWN", "CLICK TO LAND", ["HOLD - TO COME DOWN", "LEVER DOWN TO COME DOWN"], "HOLD S TO COME DOWN"),
             _ => "STOP OVER THE CIRCLE",
         };
