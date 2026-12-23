@@ -163,9 +163,13 @@ pub enum Go {
     Trail,
     /// A C-17, backwards, with somebody on its ramp.
     Back,
+    /// A small aeroplane, and a gravel bar in the river.
+    Gravel,
     About,
     /// Up beside somebody who is going round.
     Follow,
+    /// The same with a person in each jet.
+    Pair,
     /// From cold on the ramp: start, taxi out behind a leader, and follow him up.
     Ramp,
     TakeOff,
@@ -195,6 +199,8 @@ pub enum Go {
     Still,
     Lift,
     Dusk,
+    /// Down without the engines.
+    Auto,
     /// In and out of snowed-up clearings.
     Snow,
     /// In the trainer, over the first map.
@@ -203,6 +209,10 @@ pub enum Go {
     SchoolOverhead,
     SchoolStraightIn,
     SchoolFollow,
+    /// Laps of the runway.
+    Closed,
+    /// One radio between two of them.
+    NoRadio,
     /// The other country's page, the helicopter's and the trainer's.
     ToAlaska,
     ToValley,
@@ -226,19 +236,36 @@ impl Go {
         Go::ToHelicopter,
         Go::ToAlaska,
     ];
-    /// The winter flights come last: they are in Alaska, which takes a while to fetch.
-    pub const HELICOPTER: [Go; 9] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     /// The same on a screen that two people can sit in front of.
-    pub const HELICOPTER_FOR_TWO: [Go; 10] = [Go::Crew, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
-    pub const SCHOOL: [Go; 7] =
-        [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::SchoolFollow, Go::Loop, Go::ToValley];
-    pub const ALASKA: [Go; 16] = [
+    pub const VALLEY_FOR_TWO: [Go; 13] = [
+        Go::Photographs,
+        Go::Light,
+        Go::About,
+        Go::TakeOff,
+        Go::Land,
+        Go::StraightIn,
+        Go::Follow,
+        Go::Pair,
+        Go::Ramp,
+        Go::First,
+        Go::ToSchool,
+        Go::ToHelicopter,
+        Go::ToAlaska,
+    ];
+    /// The winter flights come last: they are in Alaska, which takes a while to fetch.
+    pub const HELICOPTER: [Go; 10] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Auto, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
+    /// The same on a screen that two people can sit in front of.
+    pub const HELICOPTER_FOR_TWO: [Go; 11] = [Go::Crew, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Auto, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
+    pub const SCHOOL: [Go; 9] =
+        [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::Closed, Go::SchoolFollow, Go::Loop, Go::NoRadio, Go::ToValley];
+    pub const ALASKA: [Go; 17] = [
         Go::Push,
         Go::Low,
         Go::Flypast,
         Go::Lead,
         Go::Trail,
         Go::Back,
+        Go::Gravel,
         Go::KnikArm,
         Go::Ramp06,
         Go::TakeOff24,
@@ -251,13 +278,14 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 36] = [
+    const WORDS: [(&str, Go); 41] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
         ("canyon-overhead", Go::Land),
         ("canyon-straight-in", Go::StraightIn),
         ("canyon-follow", Go::Follow),
+        ("canyon-pair", Go::Pair),
         ("canyon-ramp", Go::Ramp),
         ("canyon-first", Go::First),
         ("canyon-school-about", Go::SchoolAbout),
@@ -266,6 +294,8 @@ impl Go {
         ("canyon-school-straight-in", Go::SchoolStraightIn),
         ("canyon-school-follow", Go::SchoolFollow),
         ("canyon-school-loop", Go::Loop),
+        ("canyon-school-closed", Go::Closed),
+        ("canyon-school-no-radio", Go::NoRadio),
         ("canyon-heli-clearing", Go::Clearing),
         ("canyon-heli-ship", Go::Ship),
         ("canyon-heli-rescue", Go::Rescue),
@@ -274,6 +304,7 @@ impl Go {
         ("alaska-heli-hover", Go::Still),
         ("alaska-heli-winch", Go::Lift),
         ("alaska-heli-dusk", Go::Dusk),
+        ("canyon-heli-auto", Go::Auto),
         ("alaska-heli-snow", Go::Snow),
         ("alaska-push", Go::Push),
         ("alaska-low", Go::Low),
@@ -281,6 +312,7 @@ impl Go {
         ("alaska-lead", Go::Lead),
         ("alaska-trail", Go::Trail),
         ("alaska-back", Go::Back),
+        ("alaska-bar", Go::Gravel),
         ("alaska-knik", Go::KnikArm),
         ("alaska-ramp-06", Go::Ramp06),
         ("alaska-off-24", Go::TakeOff24),
@@ -297,7 +329,7 @@ impl Go {
 
     /// Where it is flown.
     pub fn map(self) -> &'static Map {
-        if Go::ALASKA.contains(&self) || self.scene().is_some() { &maps::ALASKA } else { &maps::CANYON }
+        if Go::ALASKA.contains(&self) || self.scene().is_some_and(|s| s != Kind::Auto) { &maps::ALASKA } else { &maps::CANYON }
     }
 
     /// What it is to do in the helicopter, if it is flown in that.
@@ -308,7 +340,7 @@ impl Go {
             Go::Rescue => Sortie::winch(),
             Go::Crew => Crew::sortie(),
             Go::Hover => Sortie::home(),
-            Go::Still | Go::Lift | Go::Dusk | Go::Snow => Scene::sortie(self.scene()?),
+            Go::Still | Go::Lift | Go::Dusk | Go::Snow | Go::Auto => Scene::sortie(self.scene()?),
             _ => return None,
         })
     }
@@ -317,6 +349,8 @@ impl Go {
     pub fn craft(self) -> Craft {
         if self.sortie().is_some() {
             Craft::Heron
+        } else if self == Go::Gravel {
+            Craft::Cub
         } else if Go::SCHOOL.contains(&self) && self != Go::ToValley {
             Craft::Swift
         } else {
@@ -330,6 +364,7 @@ impl Go {
             Go::Lift => Some(Kind::Lift),
             Go::Dusk => Some(Kind::Dusk),
             Go::Snow => Some(Kind::Snow),
+            Go::Auto => Some(Kind::Auto),
             _ => None,
         }
     }
@@ -344,6 +379,7 @@ impl Go {
             Go::Lead => Some("hold"),
             Go::Trail => Some("trail"),
             Go::Loop => Some("loop"),
+            Go::Closed => Some("closed"),
             Go::Follow => Some("rejoin"),
             Go::SchoolFollow => Some("rejoin-school"),
             _ => None,
@@ -385,7 +421,9 @@ impl Go {
             Go::Trail => "TRAIL DEPARTURE",
             Go::About | Go::SchoolAbout => "FLY ABOUT",
             Go::Follow | Go::SchoolFollow => "JOIN A FRIEND IN A TURN",
+            Go::Pair => "REJOIN FOR TWO",
             Go::Back => "BACK UP A C-17",
+            Go::Gravel => "LAND ON A GRAVEL BAR",
             Go::Ramp => "FROM THE RAMP",
             Go::TakeOff | Go::SchoolOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
@@ -393,6 +431,8 @@ impl Go {
             Go::StraightIn | Go::SchoolStraightIn => "LAND, STRAIGHT IN",
             Go::First => "THE FIRST FLIGHT AGAIN",
             Go::Loop => "THE LOOP",
+            Go::Closed => "CLOSED: LAPS OF THE RUNWAY",
+            Go::NoRadio => "ONE RADIO, NO TALKING",
             Go::KnikArm => "OVER THE KNIK ARM",
             Go::Ramp06 => "FROM THE RAMP",
             Go::TakeOff24 => "TAKE OFF, RUNWAY 24",
@@ -410,6 +450,7 @@ impl Go {
             Go::Lift => "WINCH BY VOICE",
             Go::Dusk => "WINCH IN THE DARK",
             Go::Snow => "LAND IN LOOSE SNOW",
+            Go::Auto => "LAND WITHOUT ENGINES",
             Go::ToHelicopter => "THE HELICOPTER",
             Go::ToSchool => "FLIGHT SCHOOL",
             Go::ToAlaska => "GO TO ALASKA",
@@ -432,10 +473,12 @@ pub struct Elsewhere {
 impl Elsewhere {
     pub fn all(&self) -> &'static [Go] {
         match self.craft {
+            Craft::Raptor if !self.phone && *self.map == maps::CANYON => &Go::VALLEY_FOR_TWO,
             Craft::Raptor => Go::over(self.map),
             Craft::Heron if self.phone => &Go::HELICOPTER,
             Craft::Heron => &Go::HELICOPTER_FOR_TWO,
             Craft::Swift => &Go::SCHOOL,
+            Craft::Cub => &Go::ALASKA,
         }
     }
 
@@ -579,6 +622,13 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Flight school was once left out of one of them, and then nobody at a television could get there.
+    #[test]
+    fn whoever_could_be_two_has_everything_that_one_has() {
+        assert!(Go::VALLEY.iter().all(|g| Go::VALLEY_FOR_TWO.contains(g)));
+        assert!(Go::HELICOPTER.iter().all(|g| Go::HELICOPTER_FOR_TWO.contains(g)));
+    }
 
     #[test]
     fn a_held_stick_moves_once() {

@@ -95,7 +95,7 @@ u32 buildings B, u32 lots L, u32 corners C, u32 airstrips S, u32 bytes of the bo
 | heading | B halves | of the long side, 65536ths of half a turn |
 | length, width | B halves each | quarter metres |
 | height | B x u8 | half metres |
-| build | B x u8 | 0 house, 1 block, 2 shed, 3 hangar, 4 tower, 5 barn, 6 tank, 7 trailer, 8 mast, 9 glasshouse, 10 pylon, 11 silo |
+| build | B x u8 | 0 house, 1 block, 2 shed, 3 hangar, 4 tower, 5 barn, 6 tank, 7 trailer, 8 mast, 9 glasshouse, 10 pylon, 11 silo, 12 a length of fence, 13 a dock, 14 a light aircraft, 15 one on floats, 16 an airliner, 17 a large freighter (for 14 to 17, a height of 100 m or more means take 100 off and turn it round), 18 shipping containers |
 | lot kind | L x u8 | 0 car park, 1 apron |
 | triangles in each lot | L x u16 | |
 | lot origin east, north | L x i32 each | quarter metres |

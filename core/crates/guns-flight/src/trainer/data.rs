@@ -12,6 +12,7 @@
 //! [4] AFMAN 11-251 volume 1, "T-38C Flying Fundamentals", 2008, no restrictions on its release: how it is flown,
 //!     speeds, power settings, and what the wing does by the gauge. Limits and rudder travel are from a student's notes.
 //! [5] The Air Force's fact sheet, and Air Force Magazine, March 1961.
+//! [6] AETCMAN 11-251, the same book in its edition of 10 September 2024: 5.6 and 5.9.
 //!
 //! Anything marked surrogate is chosen, then adjusted until the aircraft matched one of these.
 
@@ -75,8 +76,9 @@ pub mod pitch {
     pub const INDUCED: f64 = 0.111;
     pub const PARTED: [(f64, f64); 10] =
         [(0.20, 0.0), (0.29, 0.0012), (0.37, 0.0070), (0.46, 0.0125), (0.52, 0.0150), (0.60, 0.0240), (0.72, 0.071), (0.90, 0.13), (1.10, 0.22), (1.5, 0.40)];
-    /// More once the wing has let go, between these degrees: what makes it sink 6,000 ft a minute at 140 knots [4].
-    pub const STALLED: (f64, f64, f64) = (12.5, 16.5, 0.21);
+    /// More once the wing has let go, between these degrees: what makes it sink 6,000 ft a minute with
+    /// wheels and flaps down, and 10,000 when it is clean [6]. The last two are for those.
+    pub const STALLED: (f64, f64, f64, f64) = (12.5, 16.5, 0.27, 0.55);
     /// Wheels, full flaps, and the two brakes under the belly. The first two are set by the engine speed that [3] and
     /// [4] give for the glide path; the last is a surrogate.
     pub const GEAR: f64 = 0.025;

@@ -19,7 +19,7 @@ mod roll;
 pub mod touch;
 
 pub use avoid::Avoid;
-pub use friend::{Body, Friend, Ground, Known, Order, Spot, ahead_on, floor_ahead};
+pub use friend::{Body, Friend, Ground, Known, Order, Person, Spot, ahead_on, floor_ahead};
 pub use join::{FINGERTIP, FOLLOW, Place, ROUTE};
 pub use marks::where_he_is;
 pub use rail::Rail;
@@ -56,6 +56,8 @@ pub struct Wing {
     pub own_power: bool,
     /// Somewhere to lead him to instead of straight to his place, and how fast it is moving.
     pub aim: Option<(V3, V3)>,
+    /// What the air behind somebody at the same screen does to him this tick.
+    pub air: Outside,
     /// On the way under the leader to his other side.
     cross: Option<Cross>,
     facts: WingFrame,
@@ -220,7 +222,7 @@ impl Wing {
                 f.jet.outside = all;
             }
         }
-        player.outside = on_him;
+        player.outside = on_him.and(self.air);
     }
 
     /// Go under the leader to his other side, in three moves: down and back until there is nothing of him above but his

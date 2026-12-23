@@ -5,9 +5,12 @@
 //! one list of triangles whose corners each name the part they belong to. A jet with twenty moving
 //! parts is then still a single draw.
 
+pub mod affine;
+pub mod cloth;
 pub mod flat;
 mod glb;
 pub mod packed;
+pub mod signer;
 mod tangents;
 pub mod textures;
 
@@ -15,10 +18,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::affine::Affine;
-use glb::{Glb, Node, fault};
+use glb::{Glb, Node};
 use guns_core::{Quat, V3, math, units::deg, v3};
 
-pub use glb::ModelError;
+pub use glb::{ModelError, fault};
 
 /// Surfaces the shader treats differently. Any other name is drawn from its textures alone.
 /// `material_constants` hands the same numbers to the shaders.
@@ -74,7 +77,7 @@ pub struct Hinge {
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Place {
     pub pos: [f32; 3],
-    /// Part, material, which screen, and one spare.
+    /// Part, material, which screen, and how much of the sky is hidden from it: 0 none .. 255 all.
     pub owner: [u8; 4],
 }
 
@@ -137,7 +140,7 @@ impl Model {
                     _ => material_of(&glb, primitive.material),
                 };
                 let start = corners.len() as u32;
-                read_corners(&glb, &primitive.attributes, [i as u8, material, screen.unwrap_or(0) as u8, 0], &mut corners)?;
+                read_corners(&glb, &primitive.attributes, node.extras.size.unwrap_or(1.0), [i as u8, material, screen.unwrap_or(0) as u8, 0], &mut corners)?;
                 let list = match primitive.indices {
                     Some(accessor) => glb.indices(accessor)?,
                     None => (0..corners.len() as u32 - start).collect(),
@@ -157,6 +160,11 @@ impl Model {
                 parts[i].middle = middle(&corners, i as u8);
             }
         }
+        Model::finish(parts, corners, solid, canopy, glass)
+    }
+
+    /// The part that is the same for a model from a file and one made here.
+    fn finish(mut parts: Vec<Part>, mut corners: Vec<Corner>, solid: Vec<u32>, mut canopy: Vec<u32>, mut glass: Vec<u32>) -> Result<Model, ModelError> {
         part_the_head(&mut parts, &mut corners);
         hang_wheels(&mut parts);
         let frame = solid.len() as u32;
@@ -263,7 +271,7 @@ fn is_glass(material: u8) -> bool {
     matches!(MATERIALS[material as usize], "canopy_glass" | "hud_glass")
 }
 
-fn read_corners(glb: &Glb<'_>, from: &glb::Attributes, owner: [u8; 4], into: &mut Vec<Corner>) -> Result<(), ModelError> {
+fn read_corners(glb: &Glb<'_>, from: &glb::Attributes, size: f64, owner: [u8; 4], into: &mut Vec<Corner>) -> Result<(), ModelError> {
     let pos = glb.directions(from.position)?;
     let normal = glb.directions(from.normal)?;
     let uv = match from.uv {
@@ -274,7 +282,7 @@ fn read_corners(glb: &Glb<'_>, from: &glb::Attributes, owner: [u8; 4], into: &mu
         return fault("corners without a normal or a texture position");
     }
     let flip = |v: V3| v3(-v.x, v.y, v.z);
-    into.extend((0..pos.len()).map(|i| Corner { pos: flip(pos[i]), normal: flip(normal[i]).unit_or(V3::UP), uv: uv[i], owner }));
+    into.extend((0..pos.len()).map(|i| Corner { pos: flip(pos[i]) * size, normal: flip(normal[i]).unit_or(V3::UP), uv: uv[i], owner }));
     Ok(())
 }
 

@@ -188,8 +188,15 @@ fn figures_engine_response() {
 /// Level at 80% of engine speed, and the stick comes slowly right back.
 #[test]
 fn figures_full_stall() {
-    println!("\nstick held right back in level flight, 80% power, 9,500 lb, 15,000 ft [4]");
-    let mut t = level(9_500.0, 15_000.0, 210.0 * KT * 1.26, 0.0, false);
+    // The needle stops short of the real fall when it is clean, the book says, so more is no fault.
+    for (what, down, sinks, off) in [("wheels and flaps down", true, 6_000.0, 900.0), ("clean", false, 9_950.0, 1_500.0)] {
+        full_stall(what, down, sinks, off);
+    }
+}
+
+fn full_stall(what: &str, down: bool, sinks: f64, off: f64) {
+    println!("\nstick held right back in level flight, {what}, 80% power, 9,500 lb, from 19,500 ft: below 20,000 [6]");
+    let mut t = level(9_500.0, 19_500.0, 210.0 * KT * 1.35, f64::from(u8::from(down)), down);
     let mut pull: f64 = 0.0;
     let (mut arm, mut shook, mut heavy) = (Arm::default(), 0.0, 0.0);
     let (mut sum, mut n) = ([0.0; 4], 0.0);
@@ -199,7 +206,7 @@ fn figures_full_stall() {
         let force = if t.gauge() < 0.60 && pull == 0.0 { arm.path(&t, 0.0) } else { pull = (pull.max(0.08) + 0.06 * DT).min(1.0); pull };
         let (_, _, bank) = t.att.heading_pitch_bank();
         banked = banked.max(bank.abs());
-        t.step(&Hands { pull: force, roll: 0.5 * to_bank(&t, 0.0), levers: [0.6; 2], ..Default::default() }, still, &far_below);
+        t.step(&Hands { pull: force, roll: 0.5 * to_bank(&t, 0.0), levers: [0.6; 2], flaps: f64::from(u8::from(down)), gear: down, ..Default::default() }, still, &far_below);
         if shook == 0.0 && t.buffet > 0.06 {
             shook = knots(t.cas());
         }
@@ -217,8 +224,11 @@ fn figures_full_stall() {
     row("and is heavy, kt", heavy, f64::NAN, "");
     row("most bank while it rocks, degrees", to_deg(banked), f64::NAN, "");
     row("nose, degrees: slightly low", nose, f64::NAN, "");
-    close("speed, kt", kt, 140.0, 14.0);
-    close("sink, ft/min", sink, 6_000.0, 2_200.0);
+    // Only the first has a speed in the book.
+    if down {
+        close("speed, kt", kt, 140.0, 14.0);
+    }
+    close("sink, ft/min", sink, sinks, off);
     close("gauge x 100", 100.0 * gauge, 110.0, 20.0);
 }
 

@@ -39,7 +39,7 @@ pub fn run(args: &[String]) {
     if args.first().is_some_and(|a| a == "push") {
         return crate::push::run(&args[1..]);
     }
-    if let Some(id) = args.first().filter(|a| ["low", "flypast", "hold", "loop", "trail"].contains(&a.as_str())) {
+    if let Some(id) = args.first().filter(|a| ["low", "flypast", "hold", "loop", "trail", "closed"].contains(&a.as_str())) {
         return crate::push::timed(id, &args[1..]);
     }
     let folder = args.first().expect("a folder to write");

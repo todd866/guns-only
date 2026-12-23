@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import lzma
+import re
 import struct
 import sys
 from pathlib import Path
@@ -105,12 +106,13 @@ def webp(picture, quality):
     return out.getvalue()
 
 
-def skin(color, detail, side, quality):
-    """A colour picture, and the other five values of each texel as grey pictures one above another.
+def skin(color, detail, side, quality, rough=None):
+    """A colour picture, and the other five values of each texel as grey pictures one above another,
+    of a quality of their own if `rough` says so.
     See `skin` in guns-web/src/prepare.rs."""
     color, detail = (np.asarray(Image.open(p).convert("RGBA").resize((side, side), Image.BOX)) for p in (color, detail))
     planes = np.concatenate([color[..., 3], *(detail[..., k] for k in range(4))])
-    return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), quality)
+    return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), rough or quality)
 
 
 def squeezed_hard(body):
@@ -123,6 +125,18 @@ def squeezed_hard(body):
     best = min(tries, key=len)
     # Python leaves the length out.
     return best[:5] + struct.pack("<Q", len(body)) + best[13:]
+
+
+def unremarked(code, shaders):
+    """The program without the remarks in its shaders, which are in it as they were written: spaces in their place."""
+    found = 0
+    for path in sorted(shaders.rglob("*.wgsl")):
+        text = path.read_bytes()
+        bare = re.sub(rb"//[^\n]*", lambda m: b" " * len(m[0]), text)
+        found += text in code
+        code = code.replace(text, bare)
+    assert found > 20, f"only {found} shaders are in the program as they were written"
+    return code
 
 
 def main(assets, out, code, sound):
@@ -141,8 +155,8 @@ def main(assets, out, code, sound):
 
     jet = (models / "f22_color.webp", models / "f22_detail.webp")
     # Seen for the first seconds only.
-    color, planes = skin(*jet, 1024, 50)
-    put("code", True, code.read_bytes())
+    color, planes = skin(*jet, 1024, 50, 25)
+    put("code", True, unremarked(code.read_bytes(), assets.parent / "crates/guns-render/src"))
     worlds = {number: (assets / "world" / m["world"]).read_bytes() for number, m in MAPS.items()}
     for number, m in MAPS.items():
         put(f"floor-{number}", True, floor_map(worlds[number], m["step"]))
@@ -167,8 +181,9 @@ def main(assets, out, code, sound):
     put("cockpit", False, (models / "cockpit.glb").read_bytes())
     put("cockpit-color", False, color, squeeze=False)
     put("cockpit-planes", False, planes, squeeze=False)
-    # Only fetched by somebody who chooses to fly the helicopter.
-    for path in sorted([*models.glob("heron_*"), *models.glob("ship_*"), *models.glob("swift_*")]):
+    # Only fetched by somebody who chooses to fly one of them. The game says which files those are.
+    crafts = (assets.parent / "crates/guns-app/src/craft.rs").read_text()
+    for path in sorted(models / name for name in set(re.findall(r'"models/([a-z0-9_.]+)"', crafts)) - files.keys()):
         put(path.name, False, path.read_bytes(), squeeze=path.suffix == ".glb")
     put("scenery", False, (assets / "scenery/scenery.gws").read_bytes())
     for number, m in MAPS.items():

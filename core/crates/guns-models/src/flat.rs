@@ -3,7 +3,6 @@
 
 use super::glb::{ModelError, fault};
 use super::textures::{Picture, Size, shrink_color, shrink_detail};
-use crate::gpu::Gpu;
 
 const MAGIC: &[u8; 8] = b"GOFLAT01";
 const HEADER: usize = 16;
@@ -35,7 +34,7 @@ fn write(levels: &[Picture]) -> Vec<u8> {
 }
 
 /// Every size, largest first.
-fn read(file: &[u8]) -> Result<Vec<Size<'_>>, ModelError> {
+pub fn read(file: &[u8]) -> Result<Vec<Size<'_>>, ModelError> {
     let Some((head, mut rest)) = file.split_at_checked(HEADER).filter(|(h, _)| is_flat(h)) else {
         return fault("not a flat picture");
     };
@@ -50,12 +49,6 @@ fn read(file: &[u8]) -> Result<Vec<Size<'_>>, ModelError> {
         (width, height, rest) = (width / 2, height / 2, after);
     }
     if levels.is_empty() { fault("a flat picture with nothing in it") } else { Ok(levels) }
-}
-
-/// Put it on the graphics card, leaving out its `skip` largest sizes.
-pub fn upload(gpu: &Gpu, label: &str, file: &[u8], format: wgpu::TextureFormat, skip: usize) -> Result<wgpu::TextureView, ModelError> {
-    let levels = read(file)?;
-    Ok(super::textures::upload(gpu, label, &levels[skip.min(levels.len() - 1)..], format))
 }
 
 #[cfg(test)]

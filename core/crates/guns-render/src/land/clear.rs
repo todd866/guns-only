@@ -114,6 +114,9 @@ impl Clear {
             // Wide enough to run off the side of, where there is room for large aircraft.
             c.strip(a, b, r.width * 0.5 + if r.lit { 150.0 } else { 40.0 });
         }
+        for b in guns_world::bars::BARS.iter().filter(|_| *map == guns_world::maps::ALASKA) {
+            c.strip(b.point(-100.0, 0.0), b.point(b.length + 100.0, 0.0), 30.0);
+        }
         for p in map.pads {
             c.mark([p.at.x, p.at.z], p.radius + 12.0, |q| (q[0] - p.at.x).hypot(q[1] - p.at.z) < p.radius + 12.0);
         }

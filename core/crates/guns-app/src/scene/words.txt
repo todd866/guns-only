@@ -6,6 +6,12 @@
 #   first, hand              the first go of all; the other pilot has his hands on
 #   asked, caught, long      why it was taken round: he chose to, the snow got there, it was too fast
 #   there, short, long       where it was put down
+#
+# What is known when coming down without the engines:
+#   first, spot, behind, low, real    which round it is
+#   practice, real                    with engines, and without
+#   good, high, fast, hard            how it ended; "low" when it was pulled late
+#   speed, wings, rotor, spot         what was not right at 150 feet
 
 # ---- The numbers, which are always true ----
 [go.forward] DOOR*
@@ -178,6 +184,47 @@ long | Past it, but down. Sit still until we can see.
  | Clear of the snow.
 [snow.done] CO-PILOT
  | That was the last one. Home.
+
+# ---- Without the engines ----
+# No script of the Air Force's is published. "Autorotation" and "power recovery" are its terms and the rest is ours. The
+# rounds are "first", "spot", "behind", "low" and "real". How a go ended: "good"; at 150 feet, "speed", "wings", "rotor"
+# or "spot"; and at the bottom "high", "low", "fast" or "hard". "practice" has engines, and "real" has none.
+[auto.round] INSTRUCTOR*
+first | Lever down when I say. Low down, stick back. Listen: the rotor climbs, and as it comes back you pull.
+spot | Same again. Stop by the white mark.
+behind | The mark's behind you. Half a turn on the way down.
+low | From a hundred feet. No time to think.
+real | This one's a simulator. Nobody practises it in the aircraft. No engines, all the way down.
+[auto.show] INSTRUCTOR*
+ | I'll show you one. Listen.
+[auto.three] INSTRUCTOR*
+ | Three, two, one.
+[auto.lever] INSTRUCTOR*
+ | Lever down.
+[auto.down] YOU*
+ | Autorotation.
+[auto.good] INSTRUCTOR*
+ | Rotor's good. Eighty knots.
+[auto.continue] INSTRUCTOR*
+ | Continue.
+[auto.recover] INSTRUCTOR*
+ | Power recovery.
+[auto.lost] INSTRUCTOR*
+ | The rotor's gone.
+[auto.end] INSTRUCTOR*
+good practice | That's a stop.
+good real | Down in one piece.
+speed | It has to be eighty at a hundred and fifty feet.
+wings | The wings have to be level by then.
+rotor practice | The rotor wasn't where it should be.
+rotor real | Lever down the moment they stop.
+spot | It has to point at the mark by then.
+high | You pulled too early. Wait for the note to come back.
+low practice | You pulled late.
+fast | Still too fast. Hold the nose up longer.
+hard | Too hard. That one would have broken it.
+[auto.last] INSTRUCTOR*
+ | That's all of them.
 
 # ---- Two to a crew ----
 # The words of a public hoist manual (Orange County Sheriff, 2019, pages 43 to 49): see docs/game/facts.md. "At the door" and the

@@ -4,6 +4,8 @@
 //! squares of land and which plants are in view, and draws them nearest first.
 
 pub mod arrive;
+mod base;
+mod city;
 mod bake;
 mod company;
 mod clear;
@@ -145,7 +147,7 @@ struct Budget {
     fineness: f64,
     /// Side of the square of grass, cells, and metres to a cell.
     grass: (u32, f32),
-    /// Side of the square of blades of ice, in blades.
+    /// Cells to a side of each of the five squares of broken ice: see ice.wgsl.
     seracs: u32,
     /// How far off big roads and railways are drawn, then streets and car parks, then buildings; and the least
     /// share of its distance that a building must measure to be drawn.
@@ -155,8 +157,8 @@ struct Budget {
     least: f32,
 }
 
-const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1), seracs: 90, big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022 };
-const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7), seracs: 150, big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016 };
+const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1), seracs: 72, big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022 };
+const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7), seracs: 104, big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016 };
 
 impl Budget {
     /// A long lens brings far trees close, and shows few of them at once.
@@ -211,6 +213,8 @@ pub struct Land {
     /// Where the camera is about to jump to, and how many squares of trees to grow there with each picture
     /// until it does. Then the jump costs no more than any other picture.
     pub next: Option<(V3, usize)>,
+    /// Whom the trees and the painted ground are for, when several cameras share them: a place between them all.
+    pub about: Option<V3>,
     /// A small light that somebody has left on the ground: where, and its colour.
     pub torch: Option<(V3, [f32; 3])>,
     /// Where a low jet has just gone over: see [`guns_life::Picture::wash`].
@@ -247,7 +251,7 @@ struct Drawn {
     /// Patches in each tier, as they lie in the buffer.
     tiers: [core::ops::Range<u32>; 3],
     grass: u32,
-    /// Blades of ice.
+    /// Cells of broken ice.
     seracs: u32,
     lamps: u32,
 }
@@ -314,6 +318,7 @@ impl Land {
             blown: Blown::default(),
             noise: 0.0,
             next: None,
+            about: None,
             torch: None,
             wash: Vec::with_capacity(WASH),
             hills: Hills::new(gpu),
@@ -472,10 +477,10 @@ impl Land {
         let sight = budget.sight as f64;
         if eye.y - l.ground.ceiling(eye.x, eye.z, sight) < sight {
             let bed = Bed { soil: &l.soil, ground: &l.ground, places: &l.places, built: built.as_deref() };
-            l.plants.tend(eye, self.next, light.sun, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed);
+            l.plants.tend(self.about.map_or(eye, |a| V3 { y: eye.y, ..a }), self.next, light.sun, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed);
         }
         let ink = Ink { kit: &l.kit, ground: &l.ground, places: &l.places, plants: &l.plants, built: built.as_deref(), sun: light.sun };
-        let middle = l.paint.follow(gpu, encoder, eye, &ink);
+        let middle = l.paint.follow(gpu, encoder, self.about.unwrap_or(eye), &ink);
 
         let patches = l.squares.in_view(camera, aspect);
         let count = |t: Tier| patches.iter().filter(|p| p.0 == t).count() as u32;
@@ -514,8 +519,8 @@ impl Land {
 
         // Where broken ice may stand about the eye.
         let icy = |east: f64, north: f64| l.soil.kinds_at(eye.x + east, eye.z + north)[0] > 0.3;
-        let near_ice = above_ground < SERAC_CEILING && [(0.0, 0.0), (500.0, 0.0), (-500.0, 0.0), (0.0, 500.0), (0.0, -500.0)].into_iter().any(|(e, n)| icy(e, n));
-        self.frame.seracs = if near_ice { budget.seracs * budget.seracs } else { 0 };
+        let near_ice = above_ground < SERAC_CEILING && [(0.0, 0.0), (500.0, 0.0), (-500.0, 0.0), (0.0, 500.0), (0.0, -500.0), (1_200.0, 0.0), (-1_200.0, 0.0), (0.0, 1_200.0), (0.0, -1_200.0)].into_iter().any(|(e, n)| icy(e, n));
+        self.frame.seracs = if near_ice { 5 * budget.seracs * budget.seracs } else { 0 };
         let home = l.ground.map().home();
         let (sin, cos) = home.heading().sin_cos();
         let s = &self.season;
@@ -569,7 +574,7 @@ impl Land {
         }
         if self.frame.seracs > 0 {
             pass.set_pipeline(&self.pipelines.seracs);
-            pass.draw(0..24, 0..self.frame.seracs);
+            pass.draw(0..6, 0..self.frame.seracs);
         }
         // Over the finished ground, and hidden by all that stands on it.
         if let Some(b) = &l.built {
@@ -637,7 +642,7 @@ impl Loaded {
         let Arrived { pictures, ground, soil, outlook, far_water, shade, laid } = arrival.arrived();
         let built = built.map(|files| Standing::new(gpu, files, laid, &ground)).transpose()?;
         let kit = Kit::read(scenery, gpu.quality.detail > 0)?;
-        let places = Places::new(&kit, &ground)?;
+        let places = Places::new(&kit, &ground, Some(&soil), built.as_ref().map(|b| &*b.what))?;
         let plants = Plants::new(&kit, land.season.snow_line as f64)?;
         let paint = Paint::new(gpu, &land.samplers[2]);
         let mut views: Vec<wgpu::TextureView> = pictures.iter().map(|t| t.create_view(&Default::default())).collect();
@@ -794,10 +799,10 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
     let two = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
     let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4];
     let placed = wgpu::vertex_attr_array![3 => Float32x4, 4 => Snorm16x2, 5 => Unorm8x4, 6 => Float32, 7 => Uint32];
-    let ground = shader("ground", &[&jet_shadow, parcels, pavement, include_str!("../shaders/land/north.wgsl"), include_str!("../shaders/land/ground.wgsl")]);
+    let ground = shader("ground", &[&jet_shadow, parcels, pavement, &guns_world::bars::wgsl(), include_str!("../shaders/land/north.wgsl"), include_str!("../shaders/land/ground.wgsl")]);
     let scenery = shader("scenery", &[&jet_shadow, include_str!("../shaders/land/scenery.wgsl")]);
     let grass = shader("grass", &[&jet_shadow, parcels, pavement, foot, include_str!("../shaders/land/grass.wgsl")]);
-    let seracs = shader("seracs", &[&jet_shadow, foot, include_str!("../shaders/land/seracs.wgsl")]);
+    let seracs = shader("seracs", &[&jet_shadow, foot, include_str!("../shaders/land/ice.wgsl")]);
     let lamps = shader("lamps", &[include_str!("../shaders/land/lamps.wgsl")]);
     let made = shader("roads", &[&jet_shadow, include_str!("../shaders/land/made.wgsl")]);
     let runways = shader("runways", &[&jet_shadow, include_str!("../shaders/land/runway.wgsl")]);

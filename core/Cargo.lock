@@ -387,19 +387,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "guns-models"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "guns-core",
+ "image-webp",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "guns-render"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
  "guns-core",
  "guns-life",
+ "guns-models",
  "guns-world",
  "half",
- "image-webp",
  "js-sys",
- "png",
- "serde",
- "serde_json",
  "wgpu",
 ]
 

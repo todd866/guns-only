@@ -238,7 +238,11 @@ mod tests {
             let kit = kit(rich);
             for tree in kit.items.iter().filter(|i| i.spans[2] != i.spans[1]) {
                 let (first, count) = tree.spans[2];
-                assert!(corners.contains(&count));
+                // Light aircraft have a simple model too, and no leaves.
+                let near = tree.spans[0];
+                let leafy = kit.indices[near.0 as usize..(near.0 + near.1) as usize].iter().any(|i| kit.corners[*i as usize].normal[3] == 0);
+                assert!(leafy == !(tree.name.starts_with("plane ") || tree.name.starts_with("float ")), "{}", tree.name);
+                assert!(!leafy || corners.contains(&count));
                 let top = kit.indices[first as usize..(first + count) as usize].iter().map(|i| kit.corners[*i as usize].at[1]).fold(f32::MIN, f32::max);
                 assert!((top / tree.height() - 1.0).abs() < 0.2, "{}: {top} against {}", tree.name, tree.height());
             }

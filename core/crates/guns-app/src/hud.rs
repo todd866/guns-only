@@ -9,6 +9,7 @@ use crate::glass::{self, Glass};
 use crate::ground_marks;
 use crate::helo_play::HeloPlay;
 use crate::helo_view::{self, Seen};
+use crate::pair::Pair;
 use crate::land::Land;
 use crate::menu::{Choice, Elsewhere, Menu, Page};
 use crate::runway::{GLIDE, Landing, Runway, Touchdown};
@@ -50,8 +51,14 @@ pub struct Shown<'a> {
     pub fault: Option<&'static str>,
     /// The helicopter, when it is flown and not the jet.
     pub helo: Option<&'a HeloPlay>,
+    /// Two people with a jet each.
+    pub pair: Option<&'a Pair>,
+    /// Two jets with one radio, when it is that.
+    pub nordo: Option<&'a crate::nordo::Nordo>,
     /// The C-17 on the ground, when it is that.
     pub back: Option<(&'a crate::back::Back, crate::back::page::View<'a>)>,
+    /// The small aeroplane on the river.
+    pub bush: Option<(&'a crate::bush::Bush, crate::bush::page::View<'a>)>,
     /// What each of several people has to try.
     pub sofa: &'a crate::teach::sofa::Sofa,
     /// Whoever last did something in the menu: a place on the couch.
@@ -117,8 +124,8 @@ impl Shown<'_> {
     pub fn sees(&self, item: Item) -> bool {
         // A rejoin is about speed, whoever has been told about it or not.
         let needed = matches!(item, Item::Speed | Item::Power) && self.mission.as_ref().is_some_and(|m| m.run.rejoin().is_some());
-        // The trail departure is flown on the numbers, and the calls in it are read off them.
-        let numbers = matches!(item, Item::Speed | Item::Power | Item::Height | Item::Compass) && self.mission.as_ref().is_some_and(|m| m.run.trail().is_some());
+        // The trail departure and the laps of the runway are flown on the numbers, and the calls in the first are read off them.
+        let numbers = matches!(item, Item::Speed | Item::Power | Item::Height | Item::Compass) && self.mission.as_ref().is_some_and(|m| m.run.trail().is_some() || m.run.closed().is_some());
         needed || numbers || self.learn.teacher.shows(item)
     }
 }
@@ -146,10 +153,24 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         _ => {}
     }
     // A menu for fingers needs the whole of a phone.
-    let seen = s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none();
-    if let Some((back, view)) = &s.back {
+    let seen = (s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none()) && s.pair.is_none();
+    if let Some(pair) = s.pair.filter(|_| s.menu.page == Page::Flying) {
+        let ships = pair.panes();
+        let panes = guns_render::panes::cut(display, ships.len());
+        let cameras: Vec<Camera> = ships.iter().zip(&panes).map(|(ship, [_, _, w, h])| pair.camera(*ship, f64::from(*w) / f64::from((*h).max(1))).0).collect();
+        crate::pair::page::draw(&mut o, pair, &panes, &cameras, s, display);
+    }
+    if let Some(nordo) = s.nordo {
+        if s.menu.page == Page::Flying {
+            crate::nordo::page::draw(&mut o, nordo, s.glass);
+        }
+    } else if let Some((back, view)) = &s.back {
         if s.menu.page == Page::Flying {
             crate::back::page::draw(&mut o, back, view);
+        }
+    } else if let Some((bush, view)) = &s.bush {
+        if s.menu.page == Page::Flying {
+            crate::bush::page::draw(&mut o, bush, view);
         }
     } else if let Some(helo) = s.helo.filter(|_| seen) {
         let inside = s.view == View::Cockpit;
@@ -191,7 +212,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     let centre = o.width * 0.5;
     if s.menu.page != Page::Flying {
         // Messages from the air wait until the menu is out of the way.
-    } else if s.frame.gcas.flying && s.crashed.is_none() {
+    } else if s.frame.gcas.flying && s.crashed.is_none() && s.pair.is_none() {
         note(&mut o, s, "FLYUP", 330.0, AMBER);
     } else if let Some((words, true)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 330.0, AMBER);
@@ -200,7 +221,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
     } else if let Some((words, ink)) =
-        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
+        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.nordo.is_none() && s.bush.is_none() && s.pair.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
     {
         note(&mut o, s, &words, 250.0, ink);
     }
@@ -282,7 +303,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), easy);
         }
         // Two people have their own headings there, and the way is in the menu.
-        if s.helo.is_none_or(|h| h.crew.is_none()) {
+        if s.pair.is_none() && s.helo.is_none_or(|h| h.crew.is_none()) {
             grip::way_to_controls(&mut o, &hold, grip::reach(drawn, small));
         }
         caption::radio(&mut o, s.learn.radio, &hold, words_go_up(s.view, &s.frame.player), s.learn.caption.control.is_some());
@@ -309,7 +330,7 @@ pub(crate) fn words_go_up(view: View, jet: &JetFrame) -> bool {
 
 /// Whether the live drawing of the controls is in the corner.
 fn draws_hands(s: &Shown) -> bool {
-    s.learn.hands && s.settings.help && s.back.is_none() && s.helo.is_none_or(|h| h.crew.is_none())
+    s.learn.hands && s.settings.help && s.back.is_none() && s.nordo.is_none() && s.bush.is_none() && s.pair.is_none() && s.helo.is_none_or(|h| h.crew.is_none())
 }
 
 fn note(o: &mut Overlay, s: &Shown, words: &str, y: f32, ink: Ink) {
@@ -957,6 +978,7 @@ pub mod words {
             Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
             Choice::Seats => "CHANGE SEATS".into(),
             Choice::Leave => format!("PLAYER {} LEAVES", s.chooser + 1),
+            Choice::HelicopterHelp if let Some(p) = s.pair => format!("PLAYER {}: {}", s.chooser + 1, if p.easy[s.chooser] { "EASY FLYING" } else { "OWN CONTROLS" }),
             Choice::HelicopterHelp if s.chooser > 0 || s.menu.crew => {
                 let help = s.helo.and_then(|h| h.crew.as_ref()).map_or(s.settings.helicopter, |c| c.hands[s.chooser].help);
                 format!("HELP FOR PLAYER {}: {}", s.chooser + 1, helicopter_help(help).0)
@@ -987,6 +1009,9 @@ pub mod words {
 
     /// What the controls do in whatever is being flown.
     pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
+        if s.nordo.is_some() {
+            return by_hand(s.device);
+        }
         if let Some((back, _)) = &s.back {
             // Whoever asked may hold something else than the first person.
             let theirs = back.devices[s.chooser];
@@ -1051,6 +1076,48 @@ pub mod words {
                 ("G", "GEAR"),
                 ("R", "START AGAIN"),
                 ("H", "THIS CARD"),
+            ],
+        }
+    }
+
+    /// Two jets with one radio: what a hand does, for whoever signs, and the stick for whoever flies on the other's wing.
+    pub fn by_hand(device: Device) -> &'static [(&'static str, &'static str)] {
+        match device {
+            Device::Pad => &[
+                ("TAP A", "A FINGER MORE EACH TIME"),
+                ("HOLD A", "A FIST"),
+                ("B", "THUMB DOWN"),
+                ("X", "ON ITS SIDE: FIVE MORE"),
+                ("Y", "FLAT HAND"),
+                ("D-PAD DOWN", "NOD: THAT'S IT"),
+                ("LB", "SHOW ME THAT AGAIN"),
+                ("LEFT STICK", "STAY ON HIS WING"),
+            ],
+            Device::Remote => &[
+                ("CLICK", "A FINGER MORE EACH TIME"),
+                ("HOLD THE CLICK", "A FIST"),
+                ("CLICK RIGHT", "THUMB DOWN"),
+                ("CLICK LEFT", "ON ITS SIDE: FIVE MORE"),
+                ("CLICK TOP", "FLAT HAND"),
+                ("CLICK BELOW", "NOD: THAT'S IT"),
+                ("PLAY / PAUSE", "SHOW ME THAT AGAIN"),
+                ("SLIDE", "STAY ON HIS WING"),
+            ],
+            Device::Touch => &[
+                ("TAP A WORD", "DO THAT WITH A HAND"),
+                ("ONE TAP", "HOLDS IT"),
+                ("QUICK TAPS", "A FINGER MORE EACH TIME"),
+                ("SLIDE", "STAY ON HIS WING"),
+            ],
+            _ => &[
+                ("TAP J", "A FINGER MORE EACH TIME"),
+                ("HOLD J", "A FIST"),
+                ("L", "THUMB DOWN"),
+                ("K", "ON ITS SIDE: FIVE MORE"),
+                ("I", "FLAT HAND"),
+                ("SPACE", "NOD: THAT'S IT"),
+                ("H", "SHOW ME THAT AGAIN"),
+                ("ARROWS", "STAY ON HIS WING"),
             ],
         }
     }
@@ -1271,9 +1338,9 @@ mod tests {
 
     /// Either side of the middle of the page, on a television and on a phone held upright.
     #[test]
-    fn the_controls_of_a_c17_fit_on_the_page() {
+    fn the_controls_of_a_c17_and_of_a_hand_fit_on_the_page() {
         for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
-            for (control, what) in words::behind(device) {
+            for (control, what) in words::behind(device).iter().chain(words::by_hand(device)) {
                 for words in [control, what] {
                     assert!(Overlay::text_width(words, 19.0) < 420.0, "{words}");
                     assert!(Overlay::text_width(words, 10.0) < 290.0, "{words}");
@@ -1324,6 +1391,8 @@ mod tests {
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
                                 back: None,
+                                bush: None,
+                                nordo: None,
                                 sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,
@@ -1336,6 +1405,7 @@ mod tests {
                                 crashed: None,
                                 fault: None,
                                 helo: helo.as_ref(),
+                                pair: None,
                                 chooser: 0,
                                 land: &Plain,
                                 runway: Some(runway),
@@ -1415,6 +1485,8 @@ mod tests {
                             settings.comfort.tilted = view == View::Cockpit;
                             let shown = Shown {
                                 back: None,
+                                bush: None,
+                                nordo: None,
                                 sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,
@@ -1427,6 +1499,7 @@ mod tests {
                                 crashed: None,
                                 fault: None,
                                 helo: helo.as_ref(),
+                                pair: None,
                                 chooser: 0,
                                 land: &Plain,
                                 runway: Some(runway),

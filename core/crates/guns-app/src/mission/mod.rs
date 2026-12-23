@@ -11,11 +11,14 @@ pub mod flypast;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod flypast_page;
 mod held;
+pub mod closed;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod closed_page;
 mod lead;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod lead_page;
 pub mod rejoin;
-mod rejoin_page;
+pub(crate) mod rejoin_page;
 mod low;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod low_page;
@@ -34,6 +37,7 @@ pub mod trail;
 mod trail_page;
 pub mod words;
 
+pub use closed::Closed;
 pub use list::{Ask, Mission, Start, Task};
 pub use flypast::Flypast;
 pub use lead::Lead;

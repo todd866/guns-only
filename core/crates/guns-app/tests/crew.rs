@@ -271,12 +271,11 @@ fn a_second_person_joins_somebody_who_flies_alone() {
     use_first(&mut s);
     s.press(1, button::A);
     assert_eq!((s.app.couch().people(), s.app.page()), (2, Page::Flying));
-    assert!(s.app.wants().is_none(), "joining changes nothing yet");
+    assert!(s.app.pair().is_none(), "joining changes nothing yet");
     s.press(1, button::A);
-    assert_eq!(s.app.wants(), Some(Craft::Heron));
-    s.app.arrives(Craft::Heron, true);
-    s.pictures(5);
-    assert_eq!((s.crew().role(0), s.crew().role(1)), (Some(Role::Pilot), Some(Role::Winch)));
+    // He is in a jet, and so that is what they do: a jet each, and nothing to wait for.
+    let pair = s.app.pair().unwrap();
+    assert_eq!((pair.lead, pair.wing, s.app.panes(), s.app.wants().is_some()), (Some(0), Some(1), 2, false));
 }
 
 #[test]

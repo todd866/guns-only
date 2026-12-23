@@ -6,7 +6,6 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::disallowed_methods)] // nothing here feeds back into the simulation
 
-pub mod affine;
 pub mod atmosphere;
 mod bindings;
 pub mod camera;
@@ -21,11 +20,12 @@ pub mod jets;
 pub mod land;
 mod lettering;
 pub mod life;
-pub mod models;
 pub mod overlay;
+pub mod panes;
 pub mod sea;
 mod table;
 pub mod trails;
+mod upload;
 mod upscale;
 pub mod weather;
 mod wiring;
@@ -36,6 +36,7 @@ pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
 pub use guns_life;
 pub use guns_world;
+pub use guns_models::{self as models, affine};
 pub use overlay::{Overlay, OverlayPass};
 pub use trails::{TrailPoint, Trails};
 pub use upscale::Upscale;
@@ -146,6 +147,7 @@ pub struct Renderer {
     pub trails: Trails,
     pub life: Life,
     upscaling: Option<Upscaling>,
+    panes: panes::Panes,
 }
 
 impl Renderer {
@@ -192,7 +194,7 @@ impl Renderer {
         let sea = sea::Sea::new(&gpu, &frame_layout, &jets.ground.layout);
         let trails = Trails::new(&gpu, &frame_layout);
         let clouds = Clouds::new(&gpu, &uniforms, &air.uniforms, &frame_layout, targets.scene);
-        let frame_groups = frame_groups(device, &frame_layout, &uniforms, &smooth_clamp, &air, &clouds, &land.hills);
+        let frame_groups = frame_groups(device, &frame_layout, &uniforms, &smooth_clamp, &air, &clouds, clouds.layers(), &land.hills);
         let sky = InAir::open(|thick| sky(&gpu, &frame_layout, thick));
         let windscreen = wiring::full_screen_over(
             device,
@@ -210,7 +212,7 @@ impl Renderer {
             life.follow(&gpu, &frame_layout, &up.before);
         }
         let finish = Finish::new(&gpu, format, &frame_layout, &finish_inputs(&uniforms, &targets, &upscaling));
-        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, been_thick: false, windscreen, finish, targets, land, sea, jets, trails, life, upscaling }
+        Renderer { gpu, uniforms, air, clouds, smooth_clamp, frame_layout, frame_groups, layer: 0, sky, been_thick: false, windscreen, finish, targets, land, sea, jets, trails, life, upscaling, panes: panes::Panes::default() }
     }
 
     /// Size the scene is drawn at, before it is enlarged.
@@ -219,7 +221,7 @@ impl Renderer {
     }
 
     pub fn resize(&mut self, display: (u32, u32)) {
-        if display != self.targets.display {
+        if self.panes.at.len() < 2 && display != self.targets.display {
             self.remake(display);
         }
     }
@@ -228,13 +230,14 @@ impl Renderer {
     pub fn rescale(&mut self, scale: f32) {
         self.gpu.quality.scale = scale;
         self.remake(self.targets.display);
+        self.each_pane(|r| r.remake(r.targets.display));
     }
 
     fn remake(&mut self, display: (u32, u32)) {
         self.targets = Targets::new(&self.gpu, display);
         self.clouds.resize(&self.gpu, self.targets.scene);
         self.frame_groups =
-            frame_groups(&self.gpu.device, &self.frame_layout, &self.uniforms, &self.smooth_clamp, &self.air, &self.clouds, &self.land.hills);
+            frame_groups(&self.gpu.device, &self.frame_layout, &self.uniforms, &self.smooth_clamp, &self.air, &self.clouds, self.clouds.layers(), &self.land.hills);
         if let Some(up) = &mut self.upscaling {
             up.resize(&self.gpu, self.targets.for_upscaling());
         }
@@ -245,6 +248,7 @@ impl Renderer {
     /// the last one is used in it. Long gaps and long jumps are noticed without being told.
     pub fn cut(&mut self) {
         self.clouds.cut();
+        self.each_pane(|r| r.clouds.cut());
         if let Some(up) = &mut self.upscaling {
             up.cut();
         }
@@ -389,8 +393,13 @@ impl Renderer {
 
     /// Turn the scene, enlarged or not, into display colour in `output`.
     pub fn finish(&mut self, scene: &Scene<'_>, output: &wgpu::TextureView) {
+        self.finish_in(scene, output, None);
+    }
+
+    /// The same in one part of it, and whether that is the first.
+    fn finish_in(&mut self, scene: &Scene<'_>, output: &wgpu::TextureView, at: Option<(panes::Rect, bool)>) {
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("finish") });
-        self.finish.run(&self.gpu, &mut encoder, &self.frame_groups[self.layer], &scene.frame.pilot, scene.time, output);
+        self.finish.run(&self.gpu, &mut encoder, &self.frame_groups[self.layer], &scene.frame.pilot, scene.time, output, at);
         self.gpu.queue.submit([encoder.finish()]);
     }
 }
@@ -401,6 +410,7 @@ fn sky(gpu: &Gpu, frame: &wgpu::BindGroupLayout, thick: bool) -> wgpu::RenderPip
 }
 
 /// Group 0: what light.wgsl needs, with either of the two cloud layers.
+#[allow(clippy::too_many_arguments)]
 fn frame_groups(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -408,9 +418,10 @@ fn frame_groups(
     smooth_clamp: &wgpu::Sampler,
     air: &Atmosphere,
     clouds: &Clouds,
+    layers: [[&wgpu::TextureView; 2]; 2],
     hills: &Hills,
 ) -> [wgpu::BindGroup; 2] {
-    clouds.layers().map(|[light, reach]| {
+    layers.map(|[light, reach]| {
         let resources = [
             uniforms.as_entire_binding(),
             air.uniforms.as_entire_binding(),

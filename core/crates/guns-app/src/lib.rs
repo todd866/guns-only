@@ -7,6 +7,7 @@
 mod app;
 mod assets;
 pub mod back;
+pub mod bush;
 mod body;
 mod camera;
 pub mod career;
@@ -38,7 +39,9 @@ mod journey;
 pub mod land;
 mod menu;
 pub mod mission;
+pub mod nordo;
 mod pace;
+pub mod pair;
 pub mod runway;
 mod safety;
 mod screen;

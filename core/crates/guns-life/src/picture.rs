@@ -37,15 +37,26 @@ pub enum Shape {
     Person,
     /// On a line between two posts.
     Washing,
+    /// Four engines and an upper deck, two engines and two aisles, two engines and one, and two propellers.
+    Jumbo,
+    Widebody,
+    Airliner,
+    Commuter,
+    /// A high wing on wheels, the same with fat tyres and a tail wheel, long wings and no engine, and a small helicopter.
+    Lightplane,
+    Cub,
+    Glider,
+    Rotorcraft,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 27] = [
+    pub const ALL: [Shape; 35] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
         Shape::Crane, Shape::Cow, Shape::Horse, Shape::Sheep, Shape::Moose, Shape::Bear,
-        Shape::Person, Shape::Washing,
+        Shape::Person, Shape::Washing, Shape::Jumbo, Shape::Widebody, Shape::Airliner, Shape::Commuter,
+        Shape::Lightplane, Shape::Cub, Shape::Glider, Shape::Rotorcraft,
     ];
 
     pub fn is_bird(self) -> bool {
@@ -54,7 +65,23 @@ impl Shape {
 
     /// Whether it has headlamps, for which the fourth number of a pose is kept.
     pub fn has_lamps(self) -> bool {
-        (self as u8) <= Shape::Engine as u8
+        (self as u8) <= Shape::Engine as u8 || self.is_aircraft()
+    }
+
+    pub fn is_aircraft(self) -> bool {
+        (self as u8) >= Shape::Jumbo as u8 || self == Shape::FloatPlane
+    }
+
+    /// Metres from its middle to its farthest part, near enough to tell whether it can be seen.
+    pub fn reach(self) -> f64 {
+        match self {
+            Shape::Jumbo => 37.0,
+            Shape::Widebody => 32.0,
+            Shape::Airliner => 20.0,
+            Shape::Commuter => 14.0,
+            Shape::Glider => 7.5,
+            _ => 5.5,
+        }
     }
 }
 
@@ -70,7 +97,8 @@ pub struct Body {
     /// What its moving parts do, in radians. Birds: where the wingbeat is, how wide it is, how the wings are
     /// held between beats, and 0. Animals: where the stride is, how wide it is, and how far the head is down.
     /// People: the stride, or a waving hand when they stand, how wide it is, then how far the right and left
-    /// arms are raised. Vehicles: 0, 0, 0 and how bright the lamps are. Washing: the flapping, and how much.
+    /// arms are raised. Vehicles: 0, 0, 0 and how bright the lamps are, and
+    /// aircraft the same, with how far the wheels are up in the second place, and 1 in the third while they fly. Washing: the flapping, and how much.
     pub pose: [f32; 4],
     /// Metres a second, so that a picture can be followed from the one before.
     pub vel: V3,

@@ -5,8 +5,9 @@
 use super::kit::{Corner, Kit};
 
 /// What the scenery file calls these; see `MATERIALS` in assets/scenery/pack.py.
-const WOOL: i8 = 2;
-const METAL: i8 = 6;
+pub(super) const WOOL: i8 = 2;
+pub(super) const METAL: i8 = 6;
+pub(super) const GLASS: i8 = 7;
 /// What moves: canvas and flags, whose openness says how many metres they give instead, and a big wheel.
 /// Keep in step with scenery.wgsl.
 const CLOTH: i8 = 8;
@@ -15,7 +16,7 @@ const TURNING: i8 = 10;
 /// Height of the middle of the big wheel, metres. Keep in step with scenery.wgsl.
 const HUB: f32 = 14.5;
 
-type Color = [f32; 3];
+pub(super) type Color = [f32; 3];
 const CREAM: Color = [0.62, 0.57, 0.47];
 const DARK: Color = [0.035, 0.030, 0.028];
 const COAT: Color = [0.045, 0.085, 0.060];
@@ -28,13 +29,13 @@ const POST: Color = [0.24, 0.20, 0.16];
 /// Length of a stretch of fence and of a row of hay, metres. They lie along z, about their middles.
 pub const STRETCH: f32 = 48.0;
 
-struct Making<'a> {
-    kit: &'a mut Kit,
+pub(super) struct Making<'a> {
+    pub(super) kit: &'a mut Kit,
 }
 
 impl Making<'_> {
     /// A ball squashed to `half` along each axis, turned nose down by `dip` radians.
-    fn ball(&mut self, at: [f32; 3], half: [f32; 3], dip: f32, color: Color, rough: f32, made_of: i8) {
+    pub(super) fn ball(&mut self, at: [f32; 3], half: [f32; 3], dip: f32, color: Color, rough: f32, made_of: i8) {
         const ROUND: u32 = 12;
         const HIGH: u32 = 8;
         let base = self.kit.corners.len() as u32;
@@ -66,7 +67,7 @@ impl Making<'_> {
     }
 
     /// A stick from one place to another.
-    fn stick(&mut self, a: [f32; 3], b: [f32; 3], thick: [f32; 2], color: Color, made_of: i8) {
+    pub(super) fn stick(&mut self, a: [f32; 3], b: [f32; 3], thick: [f32; 2], color: Color, made_of: i8) {
         const ROUND: u32 = 8;
         let base = self.kit.corners.len() as u32;
         let along: [f32; 3] = core::array::from_fn(|k| b[k] - a[k]);
@@ -241,6 +242,17 @@ fn square(m: &mut Making<'_>) {
     }
 }
 
+/// Two white cloths pegged out in a cross on the grass, as long as the helicopter and held clear of it, with an orange flag at each end.
+fn landing_mark(m: &mut Making<'_>) {
+    let cloth = [0.85, 0.85, 0.82];
+    m.ball([0.0, 0.42, 0.0], [1.35, 0.06, 10.0], 0.05, cloth, 0.0, WOOL);
+    m.ball([0.0, 0.44, 2.5], [7.0, 0.06, 1.35], 0.05, cloth, 0.0, WOOL);
+    for [x, z] in [[0.0f32, -10.4], [0.0, 10.4], [-7.4, 2.5], [7.4, 2.5]] {
+        m.stick([x, 0.0, z], [x, 1.5, z], [0.03, 0.025], DARK, WOOL);
+        m.ball([x + 0.35, 1.30, z], [0.35, 0.22, 0.02], 0.0, ORANGE, 0.0, WOOL);
+    }
+}
+
 /// A willow that has lost its leaves, by the stump of something larger: dark, and rooted, where all the rest is white.
 fn bush(m: &mut Making<'_>) {
     m.stick([0.0, -0.1, 0.0], [0.05, 0.50, 0.02], [0.24, 0.19], BARK, WOOL);
@@ -287,7 +299,7 @@ fn tent(m: &mut Making<'_>) {
 
 impl Making<'_> {
     /// A flat four-cornered sheet, seen from both sides.
-    fn sheet(&mut self, at: [[f32; 3]; 4], color: Color, made_of: i8) {
+    pub(super) fn sheet(&mut self, at: [[f32; 3]; 4], color: Color, made_of: i8) {
         let (u, v): ([f32; 3], [f32; 3]) = (core::array::from_fn(|k| at[1][k] - at[0][k]), core::array::from_fn(|k| at[3][k] - at[0][k]));
         let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
         let long = n.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
@@ -319,7 +331,7 @@ impl Making<'_> {
     }
 
     /// Walls and a roof with a ridge along z.
-    fn house(&mut self, half: [f32; 2], eaves: f32, ridge: f32, walls: Color, roof: Color) {
+    pub(super) fn house(&mut self, half: [f32; 2], eaves: f32, ridge: f32, walls: Color, roof: Color) {
         let [x, z] = half;
         let rz = z + 0.35;
         for s in [-1.0f32, 1.0] {
@@ -350,6 +362,53 @@ impl Making<'_> {
 }
 
 const WHITE: Color = [0.80, 0.80, 0.77];
+
+/// Ice that has broken off a glacier, afloat: about sixteen metres long and five high. White where the sun has rotted it,
+/// blue where it turned over lately and at the waterline.
+fn berg(m: &mut Making<'_>, seed: u32) {
+    let pick = |k: u32| ((seed.wrapping_mul(2_654_435_761).wrapping_add(k.wrapping_mul(40_503)) >> 9) % 1_024) as f32 / 1_023.0;
+    const ROUND: usize = 9;
+    let ring = |level: usize| -> [[f32; 3]; ROUND] {
+        core::array::from_fn(|i| {
+            let k = (level * 16 + i) as u32;
+            let (s, c) = ((i as f32 + 0.5 * pick(k)) / ROUND as f32 * core::f32::consts::TAU).sin_cos();
+            let out = [1.0, 0.86, 0.42][level] * (0.75 + 0.4 * pick(k + 400));
+            let up = [-0.6, 1.0 + 1.6 * pick(k + 800), 2.6 + 2.9 * pick(k + 1_200) * pick(k + 1_300)][level];
+            [8.0 * out * s, up, 5.0 * out * c]
+        })
+    };
+    let rings = [ring(0), ring(1), ring(2)];
+    let top = [1.5 * (pick(7) - 0.5), 2.8 + 1.5 * pick(9), 0.0];
+    let mut face = |a: [f32; 3], b: [f32; 3], c: [f32; 3]| {
+        let (u, v): ([f32; 3], [f32; 3]) = (core::array::from_fn(|k| b[k] - a[k]), core::array::from_fn(|k| c[k] - a[k]));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        // Outward.
+        let hand = if n[0] * a[0] + n[1] * a[1].max(0.1) + n[2] * a[2] < 0.0 { -1.0 } else { 1.0 };
+        let n = n.map(|x| x * hand);
+        let long = n.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+        let base = m.kit.corners.len() as u32;
+        for p in [a, b, c] {
+            let clean = (p[1] / 3.0).clamp(0.0, 1.0) * (0.4 + 0.6 * (n[1] / long).max(0.0));
+            let color: Color = core::array::from_fn(|k| [0.17, 0.42, 0.57][k] + ([0.72, 0.80, 0.85][k] - [0.17, 0.42, 0.57][k]) * clean);
+            let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0) as u8;
+            m.kit.corners.push(Corner {
+                at: p,
+                normal: [(n[0] / long * 127.0) as i8, (n[1] / long * 127.0) as i8, (n[2] / long * 127.0) as i8, WOOL],
+                color: [byte(color[0].sqrt()), byte(color[1].sqrt()), byte(color[2].sqrt()), byte(0.75 + 0.05 * p[1])],
+            });
+        }
+        m.kit.indices.extend([base, base + 1, base + 2]);
+    };
+    for i in 0..ROUND {
+        let j = (i + 1) % ROUND;
+        for level in 0..2 {
+            let [low, high] = [&rings[level], &rings[level + 1]];
+            face(low[i], low[j], high[j]);
+            face(low[i], high[j], high[i]);
+        }
+        face(rings[2][i], rings[2][j], top);
+    }
+}
 
 /// A big white tent, for whatever is inside it. The flags are what differs.
 fn marquee(m: &mut Making<'_>) {
@@ -419,6 +478,36 @@ fn grandstand(m: &mut Making<'_>) {
     }
 }
 
+/// Long, high and lime yellow, with a nozzle on its roof and two red lamps. It is only waiting.
+fn fire_engine(m: &mut Making<'_>) {
+    const LIME: Color = [0.52, 0.62, 0.03];
+    const PANE: Color = [0.03, 0.05, 0.07];
+    let mut slab = |x: f32, [low, high]: [f32; 2], [back, front]: [f32; 2], color: Color| {
+        for s in [-x, x] {
+            m.sheet([[s, low, back], [s, low, front], [s, high, front], [s, high, back]], color, METAL);
+        }
+        for z in [back, front] {
+            m.sheet([[-x, low, z], [x, low, z], [x, high, z], [-x, high, z]], color, METAL);
+        }
+        m.sheet([[-x, high, back], [x, high, back], [x, high, front], [-x, high, front]], color, METAL);
+    };
+    slab(1.45, [0.75, 3.0], [-5.2, 2.6], LIME);
+    slab(1.45, [0.75, 3.35], [2.7, 5.4], LIME);
+    slab(1.47, [2.05, 3.05], [3.4, 5.43], PANE);
+    slab(1.47, [1.25, 1.50], [-5.22, 2.62], WHITE);
+    slab(1.35, [0.45, 0.80], [-5.0, 5.2], DARK);
+    slab(0.9, [3.0, 3.25], [-3.0, 1.2], WHITE);
+    m.stick([0.0, 3.35, 3.9], [0.0, 3.75, 3.9], [0.16, 0.16], DARK, METAL);
+    m.stick([0.0, 3.75, 3.7], [0.0, 3.95, 5.6], [0.11, 0.08], WHITE, METAL);
+    for side in [-1.0f32, 1.0] {
+        m.ball([side * 1.0, 3.45, 5.0], [0.22, 0.14, 0.16], 0.0, FLAG, 0.0, METAL);
+        for z in [-3.8, -2.3, 3.6] {
+            m.stick([side * 1.05, 0.62, z], [side * 1.50, 0.62, z], [0.62, 0.62], DARK, WOOL);
+            m.stick([side * 1.50, 0.62, z], [side * 1.53, 0.62, z], [0.28, 0.28], LENS, METAL);
+        }
+    }
+}
+
 fn cone(m: &mut Making<'_>) {
     m.ball([0.0, 0.03, 0.0], [0.24, 0.03, 0.24], 0.0, DARK, 0.0, WOOL);
     for (low, high, wide, narrow, color) in [(0.03, 0.42, 0.17, 0.115, ORANGE), (0.42, 0.62, 0.115, 0.08, WHITE), (0.62, 0.92, 0.08, 0.03, ORANGE)] {
@@ -451,13 +540,15 @@ fn light_cart(m: &mut Making<'_>, leans: f32) {
     }
 }
 
+type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
+
 pub fn add(kit: &mut Kit) {
     let red = |m: &mut Making<'_>| stall(m, [0.46, 0.05, 0.04]);
     let blue = |m: &mut Making<'_>| stall(m, [0.04, 0.16, 0.38]);
     let yellow = |m: &mut Making<'_>| stall(m, [0.60, 0.44, 0.05]);
+    let bergs = [11u32, 29, 53].map(|seed| move |m: &mut Making<'_>| berg(m, seed));
     let waving = |m: &mut Making<'_>| standing(m, [0.0, 0.0], ORANGE, CREAM, true);
-    type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
-    let all: [Maker<'_>; 22] = [
+    let all: [Maker<'_>; 27] = [
         ("sheep", &sheep),
         ("spotter", &spotter),
         ("windrow", &windrow),
@@ -469,6 +560,7 @@ pub fn add(kit: &mut Kit) {
         ("square", &square),
         ("watchers", &watchers),
         ("tent", &tent),
+        ("landing mark", &landing_mark),
         ("bare willow", &bush),
         ("tent little flag", &little_flag),
         ("tent great flag", &great_flag),
@@ -480,7 +572,18 @@ pub fn add(kit: &mut Kit) {
         ("light cart", &|m: &mut Making<'_>| light_cart(m, 0.0)),
         ("light cart leaning", &|m: &mut Making<'_>| light_cart(m, 1.9)),
         ("cone", &cone),
+        ("berg a", &bergs[0]),
+        ("berg b", &bergs[1]),
+        ("berg c", &bergs[2]),
+        ("fire engine", &fire_engine),
     ];
+    add_all(kit, &all);
+    add_all(kit, &super::base::MODELS);
+    add_all(kit, &super::city::MODELS);
+    super::city::simplify(kit);
+}
+
+fn add_all(kit: &mut Kit, all: &[Maker<'_>]) {
     for (name, make) in all {
         if kit.find(name).is_err() {
             let first = kit.indices.len() as u32;

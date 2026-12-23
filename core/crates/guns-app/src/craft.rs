@@ -15,6 +15,8 @@ pub enum Craft {
     Heron,
     /// The trainer.
     Swift,
+    /// The small aeroplane on big tyres.
+    Cub,
 }
 
 const HERON: [&str; 14] = [
@@ -45,9 +47,11 @@ const SWIFT: [&str; 8] = [
     "models/swift_cockpit_detail.webp",
 ];
 
+const CUB: [&str; 4] = ["models/cub.glb", "models/cub_detail.webp", "models/cub_color.webp", "models/cub_cockpit.glb"];
+
 impl Craft {
     /// Those with files of their own.
-    pub const LATER: [Craft; 2] = [Craft::Heron, Craft::Swift];
+    pub const LATER: [Craft; 3] = [Craft::Heron, Craft::Swift, Craft::Cub];
 
     /// Every file, by its place in the assets folder.
     pub fn files(self) -> &'static [&'static str] {
@@ -55,6 +59,7 @@ impl Craft {
             Craft::Raptor => &[],
             Craft::Heron => &HERON,
             Craft::Swift => &SWIFT,
+            Craft::Cub => &CUB,
         }
     }
 
@@ -64,14 +69,23 @@ impl Craft {
             Craft::Raptor => &[],
             Craft::Heron => &[(4, 3), (5, 3), (7, 8), (13, 12)],
             Craft::Swift => &[(4, 3), (6, 7)],
+            Craft::Cub => &[(2, 1)],
         }
     }
 
     pub(crate) fn on_its_way(self) -> &'static str {
-        if self == Craft::Heron { "THE HELICOPTER IS ON ITS WAY" } else { "THE TRAINER IS ON ITS WAY" }
+        match self {
+            Craft::Heron => "THE HELICOPTER IS ON ITS WAY",
+            Craft::Cub => "THE AEROPLANE IS ON ITS WAY",
+            _ => "THE TRAINER IS ON ITS WAY",
+        }
     }
     pub(crate) fn did_not_come(self) -> &'static str {
-        if self == Craft::Heron { "THE HELICOPTER DID NOT COME" } else { "THE TRAINER DID NOT COME" }
+        match self {
+            Craft::Heron => "THE HELICOPTER DID NOT COME",
+            Craft::Cub => "THE AEROPLANE DID NOT COME",
+            _ => "THE TRAINER DID NOT COME",
+        }
     }
 }
 
@@ -122,8 +136,16 @@ impl CraftAssets {
             (Craft::Swift, [near, middle, far, detail, color, inside, inside_color, inside_detail]) => {
                 let swift = AircraftFiles { kinds: &[(JetKind::Swift, [near, middle, far])], detail, colors: &[(Livery::School, color)] };
                 renderer.jets.load(gpu, &swift).map_err(|e| format!("the trainer: {e}"))?;
+                renderer.jets.make_signer(gpu).map_err(|e| format!("the pilot who makes signs: {e}"))?;
                 let cockpit = CockpitFiles { model: inside, color: inside_color, detail: inside_detail };
                 renderer.jets.load_cockpit_of(gpu, JetKind::Swift, &cockpit).map_err(|e| format!("the trainer's cockpit: {e}"))
+            }
+            // It is small enough to be the same at every distance, and from its own seat.
+            (Craft::Cub, [body, detail, color, inside]) => {
+                let cub = AircraftFiles { kinds: &[(JetKind::Cub, [body, body, body])], detail, colors: &[(Livery::School, color)] };
+                renderer.jets.load(gpu, &cub).map_err(|e| format!("the aeroplane: {e}"))?;
+                let cockpit = CockpitFiles { model: inside, color, detail };
+                renderer.jets.load_cockpit_of(gpu, JetKind::Cub, &cockpit).map_err(|e| format!("the aeroplane's cockpit: {e}"))
             }
             (of, files) => Err(format!("{} files for the {of:?}", files.len())),
         }

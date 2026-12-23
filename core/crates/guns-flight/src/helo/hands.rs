@@ -36,6 +36,9 @@ pub struct Ask {
     pub trim: bool,
     /// Keep this speed ahead while the stick is let go, m/s, instead of stopping.
     pub cruise: Option<f64>,
+    /// Hold just this attitude, for somebody else's idea of what the stick means: nose up and bank right, radians. For
+    /// [`Help::Steady`].
+    pub attitude: Option<(f64, f64)>,
     /// What "standing still" means: how the ship moves, when working over one.
     pub carry: V3,
 }
@@ -137,7 +140,7 @@ impl Hands {
             self.middle = (pitch.clamp(-deg(15.0), deg(15.0)), bank.clamp(-deg(8.0), deg(8.0)));
         }
         let lifted = !helo.on_ground();
-        let (want_pitch, want_bank) = (self.middle.0 + ask.pitch * deg(22.0), self.middle.1 + ask.roll * deg(40.0));
+        let (want_pitch, want_bank) = ask.attitude.unwrap_or((self.middle.0 + ask.pitch * deg(22.0), self.middle.1 + ask.roll * deg(40.0)));
         let speed = helo.vel.flat().length();
         let fast = smoothstep(speed, 18.0, 28.0);
         self.heading = if ask.yaw != 0.0 || fast > 0.5 { heading } else { self.heading };

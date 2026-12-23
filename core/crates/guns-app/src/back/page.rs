@@ -56,7 +56,7 @@ fn scale(glass: Option<Glass>) -> f32 {
 }
 
 /// A size at which it fits.
-fn fit(words: &str, size: f32, wide: f32) -> f32 {
+pub(crate) fn fit(words: &str, size: f32, wide: f32) -> f32 {
     size * (wide / Overlay::text_width(words, size).max(1.0)).min(1.0)
 }
 

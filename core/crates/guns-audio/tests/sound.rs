@@ -283,6 +283,50 @@ fn the_slap_is_sharp_and_only_there_when_asked_for() {
     assert!(loudness(&slapping, 48_000.0) > loudness(&calm, 48_000.0) + 2.0);
 }
 
+/// How much of one pitch there is in a piece of sound.
+fn pitch(sound: &[f32], hz: f64) -> f64 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, x) in sound.iter().enumerate() {
+        let turn = std::f64::consts::TAU * hz * i as f64 / 48_000.0;
+        // Fading in and out, or the ends are heard as well.
+        let edge = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / sound.len() as f64).cos();
+        (re, im) = (re + *x as f64 * turn.cos() * edge, im + *x as f64 * turn.sin() * edge);
+    }
+    (re * re + im * im).sqrt() / sound.len() as f64
+}
+
+/// Falling with the air alone turning the rotor, the flare, and what comes after it: with eyes shut there is one clear
+/// note, steady and then up and then down again, and it is not there while the engines are.
+#[test]
+fn the_rotors_note_tells_when_to_pull() {
+    // As the flight model has it: steady, wound up in two seconds and a half, and let down over four.
+    let rotor = |t: f32| if t < 5.0 { 1.02 } else if t < 7.5 { 1.02 + 0.13 * ((t - 5.0) / 2.5) } else { (1.15 - 0.13 * (t - 7.5) / 4.0).max(0.99) };
+    for outside in [0.0, 1.0] {
+        let place = if outside == 1.0 { at(Place::Flight, Wearing::Nothing) } else { at(Place::Flight, Wearing::Headset) };
+        let fall = |t: f32| Heard { craft: 1.0, rotor: rotor(t), lift: 1.0, torque: 0.0, free: 1.0, outside, q: 900.0, slap: 0.2, ..place };
+        let sound = render(48_000.0, 12.0, 800, fall);
+        let notes: Vec<f64> = (0..40).map(|i| 380.0 * 1.0145f64.powi(i)).collect();
+        let mut heard = Vec::new();
+        for t in [3.0, 4.5, 7.4, 9.5, 11.4] {
+            let from = (t * 48_000.0) as usize;
+            let piece = &sound[0][from..from + 9_600];
+            let loud: Vec<f64> = notes.iter().map(|hz| pitch(piece, *hz)).collect();
+            let best = (0..notes.len()).max_by(|a, b| loud[*a].total_cmp(&loud[*b])).unwrap();
+            let mut others: Vec<f64> = (0..notes.len()).filter(|i| i.abs_diff(best) > 3).map(|i| loud[i]).collect();
+            others.sort_by(f64::total_cmp);
+            let stands_out = 20.0 * (loud[best] / others[others.len() / 2]).log10();
+            assert!(stands_out > 12.0, "at {t} s it stands out by {stands_out:.0} dB");
+            heard.push(12.0 * (notes[best] / 415.0).log2());
+        }
+        println!("outside {outside}: semitones from the steady note {heard:.1?}");
+        assert!(heard[0].abs() < 0.6 && heard[1].abs() < 0.6 && heard[2] > 5.0 && (1.5..4.5).contains(&heard[3]) && heard[4] < 1.0);
+        let engines = render(48_000.0, 4.0, 800, |_| Heard { torque: 0.6, free: 0.0, ..fall(0.0) });
+        let piece = &engines[0][3 * 48_000..3 * 48_000 + 9_600];
+        assert!(pitch(piece, 415.0) < 0.35 * pitch(&sound[0][3 * 48_000..3 * 48_000 + 9_600], 415.0), "it is only there without them");
+        assert!(loudness(&sound, 48_000.0) < loudness(&engines, 48_000.0) + 2.0);
+    }
+}
+
 /// Ninety jets: the floor has them first, and foam in the ears keeps the roar out but not the floor.
 #[test]
 fn a_great_many_jets_are_felt_before_they_are_heard() {
@@ -312,4 +356,31 @@ fn a_breath_opens_the_radio_for_itself() {
     };
     let (quiet, breathing, after) = (level(&without, 1.0, 1.9), level(&with, 1.0, 1.9), level(&with, 2.6, 4.0));
     assert!(breathing > quiet + 6.0 && breathing > after + 6.0, "{quiet:.0} {breathing:.0} {after:.0}");
+}
+
+/// The small aeroplane: as loud as the helicopter to within a little, a knock for each cylinder, brighter with the door
+/// open, and the gravel is heard over the engine at idle.
+#[test]
+fn the_propeller_sounds_like_one() {
+    let seat = |h: Heard| Heard { craft: 2.0, q: 450.0, ..Heard { wearing: at(Place::Flight, Wearing::Headset).wearing, ..h } };
+    let quiet = at(Place::Flight, Wearing::Headset);
+    let cruising = seat(Heard { rotor: 0.75, torque: 0.5, ..quiet });
+    let helicopter = steady(Heard { craft: 1.0, rotor: 1.0, lift: 1.0, torque: 0.7, q: 900.0, ..quiet });
+    let level = steady(cruising);
+    let full = steady(Heard { rotor: 0.93, torque: 1.0, ..cruising });
+    let beside = steady(Heard { outside: 1.0, ..Heard { craft: 2.0, rotor: 0.9, torque: 1.0, q: 300.0, ..at(Place::Flight, Wearing::Nothing) } });
+    let idle = Heard { rotor: 0.27, torque: 0.0, q: 20.0, ..cruising };
+    let rolling = steady(Heard { rolling: 14.0, ..idle });
+    println!("LUFS: helicopter {helicopter:.1}, cruising {level:.1}, full {full:.1}, beside it {beside:.1}, idle {:.1}, rolling {rolling:.1}", steady(idle));
+    assert!((level - helicopter).abs() < 5.0);
+    assert!(full > level + 1.0 && beside < -12.0 && rolling > steady(idle) + 2.0);
+    let sound = after(&render(48_000.0, 11.0, 800, |_| idle), 48_000.0, 1.0);
+    let knocks = 90.0 * 0.27;
+    let (own, other) = (beat(&sound, knocks), beat(&sound, knocks * 1.013));
+    println!("idle: {own:.2} on the knock, {other:.2} off it");
+    assert!(own > 1.2 && other < 1.1);
+    let open = |winch: f32| bands(&after(&render(48_000.0, 4.0, 800, |_| Heard { winch, ..cruising }), 48_000.0, 1.0), 48_000.0);
+    let [shut, wide] = [open(0.0), open(1.0)];
+    println!("door shut {shut:.0?}\ndoor open {wide:.0?}");
+    assert!(wide[5] > shut[5] + 3.0);
 }

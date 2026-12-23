@@ -4,14 +4,16 @@
 //! The first person's seats are kept with what they know. Of the others nothing is known but what they have done since
 //! they sat down. A new scene for two needs a name for each seat, a list for each, and what counts as doing each thing.
 
-use super::grip;
+use super::grip::{self, Grip};
 use super::play::{Deed, Play, SEATS, Seat};
 use super::{Known, Move};
 use crate::back::{Back, Stage};
 use crate::comfort::Comfort;
 use crate::couch::PLACES;
 use crate::crew::{Crew, Role};
+use crate::pair::{LEAD, Pair};
 use crate::teach::caption::Hold;
+use guns_core::units::to_deg;
 use guns_core::Device;
 use guns_render::overlay::Overlay;
 
@@ -20,6 +22,12 @@ const PILOT: &[Deed] = &[Deed::Say, Deed::Go, Deed::Lift, Deed::Turn];
 const PILOT_BY_THUMB: &[Deed] = &[Deed::Say, Deed::Go];
 const HOIST: &[Deed] = &[Deed::Say, Deed::Tell, Deed::Cable, Deed::Steady];
 const HOIST_BY_THUMB: &[Deed] = &[Deed::Say, Deed::Tell, Deed::Cable];
+/// With easy flying his speed is held for him.
+const LEADS_EASY: &[Deed] = &[Deed::Roll, Deed::Watch];
+const LEADS: &[Deed] = &[Deed::Roll, Deed::Speed, Deed::Watch];
+/// A slide moves a ring, up and down as well as across.
+const JOINS_BY_THUMB: &[Deed] = &[Deed::Roll, Deed::Speed, Deed::Watch];
+const JOINS: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Speed, Deed::Watch];
 
 const DRIVER: &[Deed] = &[Deed::Go, Deed::Turn, Deed::Faster, Deed::Stop];
 const DRIVER_BY_THUMB: &[Deed] = &[Deed::Go, Deed::Turn, Deed::Stop];
@@ -112,6 +120,23 @@ pub fn crewed(crew: &Crew, place: usize) -> Option<Doing> {
     })
 }
 
+/// In one of two jets.
+pub fn paired(pair: &Pair, place: usize, grip: &Grip) -> Option<Doing> {
+    let ship = pair.ship_of(place).filter(|_| !pair.is_done() && pair.crashed.is_none())?;
+    let easy = pair.easy[place] || pair.devices[place] == Device::Remote;
+    let bank = to_deg(pair.ships[ship].player().att.heading_pitch_bank().2).abs();
+    let now = vec![
+        (Deed::Roll, grip.right.abs() > 0.12 && bank > 12.0),
+        (Deed::Pull, grip.pull.abs() > 0.12),
+        (Deed::Speed, grip.push.abs() > 0.1),
+        (Deed::Watch, pair.watches(ship)),
+    ];
+    Some(match ship {
+        LEAD => Doing { seat: Seat::Lead, deeds: if easy { LEADS_EASY } else { LEADS }, now },
+        _ => Doing { seat: Seat::Two, deeds: if pair.devices[place] == Device::Remote { JOINS_BY_THUMB } else { JOINS }, now },
+    })
+}
+
 /// Behind a C-17. Somebody who does both jobs begins with the driving.
 pub fn backed(back: &Back, sofa: &Sofa, known: &Known, place: usize) -> Option<Doing> {
     if back.stage != Stage::Backing || back.bump.is_some() {
@@ -159,8 +184,14 @@ fn asked(seat: Seat, deed: Deed, device: Device, plain: bool) -> (Move, [&'stati
         (Deed::Tell, _) => (if keys { Move::Look(1.0) } else { Move::Turn(1.0) }, ["TELL THE PILOT", "WHICH WAY TO GO"]),
         (Deed::Cable, _) => (if thumb { Move::Fly([0.0, -1.0]) } else { Move::Power(-1.0) }, ["HOOK DOWN OR UP", ""]),
         (Deed::Steady, _) => (Move::Fly([1.0, 0.0]), ["PUSH THE CABLE", "AGAINST ANY SWING"]),
-        // Nothing else is on any list here.
-        _ => (Move::LetGo, [""; 2]),
+        (Deed::Roll, Seat::Lead) if thumb => (Move::Fly([1.0, 0.0]), ["SLIDE THAT WAY", "UNTIL IT LEANS 30 DEGREES"]),
+        (Deed::Roll, _) if thumb => (Move::Fly([1.0, 0.0]), ["SLIDE", "TOWARD THE GREEN RING"]),
+        (Deed::Roll, Seat::Lead) => (Move::Fly([1.0, 0.0]), [if plain { "LEAN" } else { "ROLL" }, "TO 30 DEGREES, AND HOLD IT"]),
+        (Deed::Roll, _) => (Move::Fly([1.0, 0.0]), [if plain { "LEAN" } else { "ROLL" }, "WHITE MARK INTO THE GREEN RING"]),
+        (Deed::Pull, _) => (Move::Fly([0.0, 1.0]), [if plain { "CLIMB OR DIVE" } else { "PULL" }, ""]),
+        (Deed::Speed, _) => (Move::Power(-1.0), ["FASTER OR SLOWER", ""]),
+        (_, Seat::Lead) => (Move::Press, ["HOLD: LOOK AT TWO", "THEN SAY HOW FAST IT IS COMING"]),
+        _ => (Move::Press, ["HOLD: LOOK AT LEAD", ""]),
     }
 }
 

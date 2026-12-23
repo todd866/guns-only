@@ -3,7 +3,8 @@
 use crate::runway::Runway;
 use crate::taxi::{Path, Ways};
 use guns_render::guns_life::Country;
-use guns_render::guns_world::{Ground, Map, Paving, Runway as Strip, maps};
+use guns_core::{JetFrame, JetId, Livery, Quat, V3, v3};
+use guns_render::guns_world::{Ground, Map, Paving, Runway as Strip, base, maps};
 use guns_render::guns_world::towns::Towns;
 use std::sync::{Arc, OnceLock};
 
@@ -158,6 +159,23 @@ impl Land for Watered<'_> {
     fn runway(&self) -> Option<Runway> {
         self.land.runway()
     }
+    fn map(&self) -> &'static Map {
+        self.land.map()
+    }
+}
+
+/// Aircraft that stand about at home, for anybody near enough to see them. Only for the picture.
+pub fn parked(map: &Map, from: V3) -> impl Iterator<Item = JetFrame> {
+    const SEEN: f64 = 9_000.0;
+    let near = *map == maps::ALASKA && (from - v3(base::MIDDLE[0], from.y, base::MIDDLE[1])).length() < SEEN;
+    let ground = map.home().threshold.y;
+    base::PARKED.iter().filter(move |_| near).enumerate().map(move |(k, p)| {
+        let mut jet = JetFrame { id: JetId(9_500 + k as u32), kind: p.kind, livery: Livery::Raptor, on_ground: true, running: 0.0, ..Default::default() };
+        jet.pos = v3(p.at[0], ground + base::standing(p.kind), p.at[1]);
+        jet.att = Quat::from_heading_pitch_bank(p.heading_deg.to_radians(), 0.0, 0.0);
+        jet.surfaces.gear = 1.0;
+        jet
+    })
 }
 
 /// A plain at sea level, for tests.

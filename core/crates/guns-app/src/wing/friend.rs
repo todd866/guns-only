@@ -160,6 +160,14 @@ pub enum Body {
     Rail(Rail),
     /// Driving about on the ground.
     Roll(Roll),
+    /// Somebody else at the same screen flies him. He is put where he is before every tick.
+    Person(Box<Person>),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Person {
+    pub spot: Spot,
+    pub frame: JetFrame,
 }
 
 pub struct Friend {
@@ -267,6 +275,7 @@ impl Friend {
             Body::Flight(f) => Spot::of(&f.jet),
             Body::Rail(r) => r.spot(),
             Body::Roll(r) => r.spot(),
+            Body::Person(p) => p.spot,
         }
     }
 
@@ -281,6 +290,7 @@ impl Friend {
             Body::Flight(f) => f.jet.pos,
             Body::Rail(r) => r.pos,
             Body::Roll(_) => return false,
+            Body::Person(p) => p.spot.pos,
         };
         (at - pos).length_sq() < 800.0 * 800.0
     }
@@ -294,6 +304,9 @@ impl Friend {
     }
 
     pub fn step(&mut self, others: &[Known], player: &Spot, ground: &Ground, land: &dyn Land) {
+        if let Body::Person(_) = self.body {
+            return;
+        }
         self.change_over(ground, land);
         if let Some((left, order)) = &mut self.next {
             *left -= DT;
@@ -309,7 +322,7 @@ impl Friend {
             match &mut self.body {
                 Body::Rail(r) => r.fall(),
                 Body::Flight(f) => f.step(&Intent::Stick(Stick::default()), land),
-                Body::Roll(_) => {}
+                Body::Roll(_) | Body::Person(_) => {}
             }
             return;
         }
@@ -341,6 +354,7 @@ impl Friend {
                     _ => Some(false),
                 }
             }
+            Body::Person(_) => None,
             Body::Rail(r) => {
                 match (acc, order) {
                     (Some(acc), _) => r.push(acc),
@@ -489,6 +503,7 @@ impl Friend {
             Body::Flight(f) => f.jet_frame(land),
             Body::Rail(r) => JetFrame { agl: r.pos.y, ..r.frame() },
             Body::Roll(r) => r.frame(),
+            Body::Person(p) => p.frame,
         };
         // Whoever is in the trainer looks it.
         let (kind, livery) = if frame.kind == JetKind::Swift { (frame.kind, frame.livery) } else { (self.kind, self.livery) };

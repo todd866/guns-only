@@ -107,17 +107,23 @@ impl Assets {
 
     /// Hand them to the renderer. Returns the land, for the flight to stand on.
     pub fn load(&self, renderer: &mut Renderer) -> Result<Terrain, String> {
-        let [scenery, near, middle, far, color, detail, cockpit, cockpit_color, cockpit_detail] = &self.files;
+        let [scenery, _, _, _, _, _, cockpit, cockpit_color, cockpit_detail] = &self.files;
         renderer.land.season.lamps = RUNWAY_LAMPS;
         let gpu = &renderer.gpu;
         renderer.land.load(gpu, &LandFiles { world: &self.world.terrain, built: self.world.built(), scenery, sun: self.sun }).map_err(|e| format!("the land: {e}"))?;
-        let jet = AircraftFiles { kinds: &[(JetKind::F22, [near, middle, far])], detail, colors: &[(Livery::Raptor, color)] };
-        renderer.jets.load(gpu, &jet).map_err(|e| format!("the jet: {e}"))?;
+        self.load_jet(renderer)?;
         #[cfg(not(target_arch = "wasm32"))]
         load_heavies(renderer)?;
         let gpu = &renderer.gpu;
         let inside = CockpitFiles { model: cockpit, color: cockpit_color, detail: cockpit_detail };
         renderer.jets.load_cockpit(gpu, &inside).map_err(|e| format!("the cockpit: {e}"))?;
         Terrain::of(&renderer.land).ok_or_else(|| "the land has no ground".into())
+    }
+
+    /// The Raptor, from outside.
+    pub fn load_jet(&self, renderer: &mut Renderer) -> Result<(), String> {
+        let [_, near, middle, far, color, detail, ..] = &self.files;
+        let jet = AircraftFiles { kinds: &[(JetKind::F22, [near, middle, far])], detail, colors: &[(Livery::Raptor, color)] };
+        renderer.jets.load(&renderer.gpu, &jet).map_err(|e| format!("the jet: {e}"))
     }
 }

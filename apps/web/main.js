@@ -6,7 +6,7 @@ import { Lamp, Room, backPauses, edges } from "./phone.js";
 import { Sound } from "./sound.js";
 import { Tilt } from "./tilt.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512, TRAINER = 1024;
+const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512, TRAINER = 1024, AEROPLANE = 2048;
 /** What the round buttons are for, by the number the game gives, and what each is then called. */
 const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"],
   ["Power", "More power", "Less power"]];
@@ -210,7 +210,7 @@ async function bringTheRest(game, module, first, room, map) {
   setTimeout(() => room.end(), 10_000);
 }
 
-/** The helicopter, 0, or the trainer, 1, for somebody who has chosen to fly it. The game says that it is on its way. */
+/** The helicopter, 0, the trainer, 1, or the small aeroplane, 2, for somebody who has chosen to fly it. The game says that it is on its way. */
 async function bringAnother(which, game, module, little) {
   const { ask, end } = helper(module);
   try {
@@ -224,7 +224,7 @@ async function bringAnother(which, game, module, little) {
       [files[color], files[detail]] = await ask("pair", given[color].slice(), given[detail].slice(), little);
     }
     game.craft(which, files);
-    console.log(`[guns] page: ${["the helicopter", "the trainer"][which]} is here after ${since()}, ${names.reduce((sum, name) => sum + FILES[name].bytes, 0)} bytes`);
+    console.log(`[guns] page: ${["the helicopter", "the trainer", "the small aeroplane"][which]} is here after ${since()}, ${names.reduce((sum, name) => sum + FILES[name].bytes, 0)} bytes`);
   } catch (error) {
     console.warn("[guns] page: it did not come:", error);
     game.craft(which, []);
@@ -364,6 +364,7 @@ async function main() {
     }
     if (state & HELICOPTER) bringAnother(0, game, module, !large);
     if (state & TRAINER) bringAnother(1, game, module, !large);
+    if (state & AEROPLANE) bringAnother(2, game, module, !large);
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     sound.tell(game.heard(), !!(state & QUIET));
     if (state & GROUND) sound.bring("sound-ground");
