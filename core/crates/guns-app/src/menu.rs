@@ -237,7 +237,7 @@ impl Go {
         Go::ToAlaska,
     ];
     /// The same on a screen that two people can sit in front of.
-    pub const VALLEY_FOR_TWO: [Go; 12] = [
+    pub const VALLEY_FOR_TWO: [Go; 13] = [
         Go::Photographs,
         Go::Light,
         Go::About,
@@ -248,6 +248,7 @@ impl Go {
         Go::Pair,
         Go::Ramp,
         Go::First,
+        Go::ToSchool,
         Go::ToHelicopter,
         Go::ToAlaska,
     ];
@@ -621,6 +622,13 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Flight school was once left out of one of them, and then nobody at a television could get there.
+    #[test]
+    fn whoever_could_be_two_has_everything_that_one_has() {
+        assert!(Go::VALLEY.iter().all(|g| Go::VALLEY_FOR_TWO.contains(g)));
+        assert!(Go::HELICOPTER.iter().all(|g| Go::HELICOPTER_FOR_TWO.contains(g)));
+    }
 
     #[test]
     fn a_held_stick_moves_once() {

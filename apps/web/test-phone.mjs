@@ -80,6 +80,8 @@ export function touching(glass) {
 
 /** Everything there is to fly, over the valley, in the order of `Go::VALLEY` in menu.rs. */
 export const GO = ["photographs", "light", "about", "take off", "land", "straight in", "follow", "ramp", "first", "school", "helicopter", "to alaska"];
+/** The same where two people can sit in front of it, in the order of `Go::VALLEY_FOR_TWO`: anything but a phone. */
+export const GO_FOR_TWO = GO.toSpliced(GO.indexOf("ramp"), 0, "for two");
 /** Flight school's own page, in the order of `Go::SCHOOL`. */
 export const SCHOOL = ["about", "take off", "overhead", "straight in", "closed", "follow", "loop", "no radio", "to valley"];
 /** And over Alaska, in the order of `Go::ALASKA`. */
