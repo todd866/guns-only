@@ -328,7 +328,7 @@ impl Game {
             match self.app.caption().control {
                 Some(Move::Fly([x, y])) => (hands[0], hands[1]) = (x.into(), y.into()),
                 Some(Move::Power(p)) => hands[2] = p.into(),
-                Some(Move::Look(x)) => hands[3] = x.into(),
+                Some(Move::Look(x) | Move::Turn(x)) => hands[3] = x.into(),
                 Some(Move::Wheels) => hands[4] = 1.0,
                 Some(Move::LetGo) | None => {}
             }

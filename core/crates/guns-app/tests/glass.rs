@@ -239,8 +239,7 @@ fn going_round_again_climbs_away_and_comes_back_to_land() {
     }
 }
 
-/// The first flight, by finger: past it in one tap, the words said again by touching them, and the menu by
-/// touching anything else.
+/// The first flight, by finger: past it in one tap, and the menu by touching anything else.
 #[test]
 fn a_finger_knows_what_it_is_touching_in_the_first_flight() {
     let first = || {
@@ -249,10 +248,7 @@ fn a_finger_knows_what_it_is_touching_in_the_first_flight() {
         p
     };
     let mut p = first();
-    assert!(p.app.first_flight() && p.app.caption().line.is_some());
-    // On the words, near the top.
-    p.tap(420.0, 105.0);
-    assert!(p.app.page() == Page::Flying && p.app.first_flight(), "{:?}", p.app.page());
+    assert!(p.app.first_flight() && p.app.tries().is_some());
     p.tap(420.0, 230.0);
     assert_eq!(p.app.page(), Page::Paused);
 

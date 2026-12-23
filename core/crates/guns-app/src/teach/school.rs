@@ -456,7 +456,7 @@ impl School {
     }
     /// What the hands and the jet have done, for whatever is being tried.
     pub fn did<'a>(&self, frame: &'a Frame) -> Did<'a> {
-        Did { right: self.lean, pull: self.pull, push: self.power, turn: 0.0, jet: &frame.player }
+        Did { right: self.lean, pull: self.pull, push: self.power, turn: 0.0, jet: &frame.player, lead: self.tuesday.as_ref().and(frame.others.first()) }
     }
     pub fn deeds(&self) -> &'static [Deed] {
         match self.play.as_ref().map(|p| p.seat) {

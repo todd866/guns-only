@@ -124,10 +124,7 @@ pub enum Verdict {
 #[derive(Clone, Copy, Debug, Default)]
 struct Told {
     call: bool,
-    hot: bool,
     past: bool,
-    back: bool,
-    loose: bool,
     end: bool,
 }
 
@@ -384,26 +381,10 @@ impl Rejoin {
             b.speech.say(words.say("rejoin.call", &[side]));
             b.speech.say(words.say("rejoin.two", &[]));
         }
-        if once(&mut t.hot, self.part == Part::Past && self.past.is_none()) {
-            b.speech.cut_in(words.say("rejoin.hot", &[]));
-        }
         if once(&mut t.past, self.past.is_some()) {
             b.speech.cut_in(words.say("rejoin.past", &[]));
         }
-        if once(&mut t.back, self.part == Part::Back) {
-            b.speech.say(words.say("rejoin.back", &[]));
-        }
-        if once(&mut t.loose, self.part == Part::Beside) {
-            b.speech.say(words.say("rejoin.close", &[]));
-        }
         if self.took.is_some() && once(&mut t.end, true) {
-            let fact = match self.verdict() {
-                Verdict::WentPast => "past",
-                Verdict::Saved => "saved",
-                Verdict::Under | Verdict::InFront => "under",
-                Verdict::Joined => "joined",
-            };
-            b.speech.cut_in(words.say("rejoin.end", &[fact]));
             self.finish(b, career);
         }
     }

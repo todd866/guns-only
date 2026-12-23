@@ -40,6 +40,14 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
         }
     } else if let (Some(level), None) = (t.levels.map(|(level, _)| level), t.seen_him()) {
         pair(o, "FEET", format!("{:.0}", (v.jet.pos.y / FT / 10.0).round() * 10.0), format!("{level}000"), (v.jet.pos.y / FT - f64::from(level) * 1_000.0).abs() < 200.0);
+        // No book has words for this, so nobody says it.
+        if let Some((_, his)) = t.levels {
+            let words = format!("YOU ARE AHEAD OF HIM. HE STOPS AT {his}000 FEET");
+            let size = (22.0 * u).min((o.width - 80.0) / Overlay::text_width(&words, 1.0));
+            let half = Overlay::text_width(&words, size) * 0.5 + 18.0 * u;
+            o.panel([x - half, y + 74.0 * u], [2.0 * half, 42.0 * u], 10.0 * u, BACKING);
+            o.text(&words, [x, y + 104.0 * u], Align::Middle, size, AMBER);
+        }
     } else if let (Some(since), false) = (t.since_lead_turned(), t.has_turned()) {
         pair(o, "SINCE HE TURNED", format!("{since:.0}"), format!("{:.0}", r.interval), (since - r.interval).abs() < 2.0);
     } else if t.has_turned() && !t.is_out(v.jet.vel.heading()) {

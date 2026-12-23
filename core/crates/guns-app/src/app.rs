@@ -1722,7 +1722,7 @@ impl App {
         }
         let grip = self.school.grip;
         // In the first mission the ring of a thumb and easy hands are told apart from a stick: see school.rs.
-        let did = if seat != Sits::Jet { Did { right: grip.right, pull: grip.pull, push: grip.push, turn: grip.turn, jet: &self.now.player } } else { self.school.did(&self.now) };
+        let did = if seat != Sits::Jet { Did { right: grip.right, pull: grip.pull, push: grip.push, turn: grip.turn, jet: &self.now.player, lead: None } } else { self.school.did(&self.now) };
         if self.school.practise(&did, Some(deeds), dt) {
             self.play(Cue::GatePassed);
         }
@@ -1794,6 +1794,8 @@ impl App {
             return;
         }
         if self.struggle.watch(c.roll, self.now.gcas.flying, self.flight.crashed.is_some(), dt) {
+            // And the drawing of the controls is there again for a while.
+            known.forgets();
             known.offered = true;
             self.unsaved = true;
             self.note = Some(("TOO MUCH? EASY FLYING IS IN THE MENU, UNDER HELP", 9.0));

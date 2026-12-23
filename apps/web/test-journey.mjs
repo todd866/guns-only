@@ -230,21 +230,30 @@ async function overMap(map, browser, address, out, watch, name) {
 
 /** The low route, chosen from the menu over Alaska and flown to its photograph with keys. */
 export async function flyTheLowRoute(browser, address, out, watch) {
-  const { context, page, well, hands, picture, nextPicture, look } = await overAlaska(browser, address, out, watch, "low");
+  const visit = await overAlaska(browser, address, out, watch, "low");
+  const { context, page, well, hands, picture, nextPicture, look } = visit;
   await hands.choose(GO_ALASKA.indexOf("low"), GO_ALASKA.length);
   await nextPicture();
   assert.equal(await page.evaluate(() => window.game.goal()), "THE RIVER");
   await picture("1-glacier");
+  // The first of it with real keys. The rest is flown unseen, a few seconds between pictures: all of it would take most of
+  // an hour drawn in software.
   await page.evaluate(() => window.game.hurry(1));
   const taken = new Set();
   let s;
-  for (const end = Date.now() + 2_400_000; ; await nextPicture()) {
+  for (let i = 0; i < 150; i++) {
     s = await look();
     well();
     if (s.stage > FLYING) break;
-    assert(Date.now() < end, `it does not end: ${JSON.stringify(s)}`);
     assert.equal(s.part, 2, JSON.stringify(s));
-    await hands.does({ ...s, power: 0 });
+    if (i < 12) {
+      await hands.does({ ...s, power: 0 });
+      await nextPicture();
+    } else {
+      await hands.rest();
+      await page.evaluate(() => window.game.hurry(0));
+      await flyUnseen(visit, 3);
+    }
     const place = await page.evaluate(() => window.game.goal());
     if (!taken.has(place)) {
       taken.add(place);
@@ -252,6 +261,7 @@ export async function flyTheLowRoute(browser, address, out, watch) {
       await picture(`2-${place.toLowerCase().replaceAll(" ", "-")}`);
     }
   }
+  assert(s.stage > FLYING, `it does not end: ${JSON.stringify(s)}`);
   await hands.rest();
   assert(["THE NARROWS", "ROUND BEHIND THE HILL", "THE HILL", "THE FLATS"].every(p => taken.has(p)), [...taken].join());
   await page.evaluate(() => window.game.hurry(3));
