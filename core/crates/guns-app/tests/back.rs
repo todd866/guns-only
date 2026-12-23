@@ -199,7 +199,7 @@ fn a_lazy_pilot_breaks_the_rule_somewhere() {
 fn past_the_mark_there_are_cones_and_then_grass() {
     let mut c = Couch::new(Crew::OnTheRamp, &[(Device::Pad, Manner::Useless)]);
     let right = GOES[0].off(&c.back.body).0[1];
-    let (s, k) = c.back.body.heading.sin_cos();
+    let (s, k) = guns_core::math::sin_cos(c.back.body.heading);
     c.back.body.at = [c.back.body.at[0] - k * right, c.back.body.at[1] + s * right];
     let w = c.go(120.0).expect("it ends");
     assert!(w.cone && w.grass && !w.touched() && !w.kept_the_rule(), "{w:?}");

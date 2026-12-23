@@ -241,7 +241,7 @@ pub fn told(w: &Went) -> Vec<(String, bool)> {
     let (near, what, which) = w.nearest;
     let mut all = Vec::new();
     if w.touched() {
-        all.push((format!("The {} touched {what}. {}", part(which), if what == "the light cart" { "The lamp leans." } else { "Neither moves until somebody has looked at them." }), false));
+        all.push((format!("The {} hit {what}. {}", part(which), if what == "the light cart" { "The lamp leans." } else { "Neither moves until somebody has looked at them." }), false));
         return all;
     }
     if near < 200.0 {
