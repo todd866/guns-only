@@ -1,66 +1,51 @@
-//! Judging a manoeuvre the way somebody in the back seat does: how fast it was begun, how hard the pull was,
-//! whether the wings stayed level, and what was left at the end of it.
+//! A manoeuvre measured against the manual it is taught from: how fast it was begun, how hard the pull was, whether
+//! the wings were level, and what was left at the end of it. The numbers are set side by side and nobody gives a mark.
 //!
-//! It watches nothing but the aircraft's own state, so it judges any aircraft. What is asked for at the top and
-//! what the shape should be come from the same aircraft flown properly from the same place: see
+//! It watches nothing but the aircraft's own state, so it measures any aircraft. What the shape should be comes from the same aircraft flown properly from the same place: see
 //! [`Flown::properly`].
 
 use crate::flight::{Flight, Intent};
 use crate::land::Land;
-use guns_core::math::{G0, asin, atan2, cos, wrap_pi};
+use guns_core::math::{G0, asin, atan2, cos};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{DT, V3};
 use std::f64::consts::PI;
 use guns_flight::{Jet, Pilot, Power, Stick, steady_wind};
 
-/// What is written against each thing on a grade sheet, best last.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Grade {
-    Unsatisfactory,
-    Fair,
-    Good,
-    Excellent,
-}
-
-impl Grade {
-    pub fn letter(self) -> &'static str {
-        ["U", "F", "G", "E"][self as usize]
-    }
-    pub fn word(self) -> &'static str {
-        ["UNSATISFACTORY", "FAIR", "GOOD", "EXCELLENT"][self as usize]
-    }
-    fn points(self) -> f64 {
-        [20.0, 55.0, 80.0, 100.0][self as usize]
-    }
-}
-
-/// What is looked at, in the order it is flown. A fault in one is often the reason for the next.
+/// What is looked at, in the order it is flown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     /// Knots when the pull begins.
     Entry,
-    /// G in the first quarter.
+    /// Most G in the first quarter.
     Pull,
-    /// How far the path left the upright plane it began in, degrees.
+    /// How far from level the wings are as the nose goes down through the horizon, degrees, right positive.
     Wings,
     /// Knots at the top.
     Top,
-    /// Knots at the end, and height and heading against those at the beginning.
+    /// Most G on the way round the bottom.
+    Bottom,
+    /// Metres from the lowest of it to the top.
+    Room,
+    /// Knots at the end, and height against that at the beginning.
     Speed,
     Height,
-    Heading,
+    /// Least height above the ground, metres.
+    Floor,
 }
 
 impl Item {
     pub fn name(self) -> &'static str {
         match self {
             Item::Entry => "ENTRY SPEED",
-            Item::Pull => "PULL",
-            Item::Wings => "WINGS LEVEL",
-            Item::Top => "OVER THE TOP",
+            Item::Pull => "FIRST PULL",
+            Item::Wings => "WINGS AT THE TOP",
+            Item::Top => "SPEED AT THE TOP",
+            Item::Bottom => "PULL AT THE BOTTOM",
+            Item::Room => "HEIGHT USED",
             Item::Speed => "SPEED OUT",
             Item::Height => "HEIGHT OUT",
-            Item::Heading => "HEADING OUT",
+            Item::Floor => "ABOVE THE GROUND",
         }
     }
     /// As it is in the names of moments in words.txt.
@@ -70,21 +55,33 @@ impl Item {
             Item::Pull => "pull",
             Item::Wings => "wings",
             Item::Top => "top",
+            Item::Bottom => "bottom",
+            Item::Room => "room",
             Item::Speed => "speed",
             Item::Height => "height",
-            Item::Heading => "heading",
+            Item::Floor => "floor",
         }
     }
 }
 
-/// How far off still earns excellent, good and fair.
+/// What the manual says about one of them. Nothing here is ours: where the manual gives one number and does not say
+/// how far off it may be, neither does the game.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rule {
+    About(f64),
+    Between(f64, f64),
+    AtLeast(f64),
+    /// The same as when it began.
+    AsBegun,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Standard {
     pub item: Item,
-    pub within: [f64; 3],
+    pub rule: Rule,
 }
 
-/// A manoeuvre as it is asked for. Speeds are calibrated, in knots.
+/// A manoeuvre as the manual has it. Speeds are calibrated, in knots.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Figure {
     /// What it is called on the glass, and in the names of moments in words.txt.
@@ -96,16 +93,24 @@ pub struct Figure {
     pub corner: f64,
     /// Slower than this with the nose up, somebody else takes it.
     pub slowest: f64,
+    /// Where the numbers are from, as it is written at the foot of the sheet.
+    pub source: &'static str,
     pub standards: &'static [Standard],
 }
 
-/// One line of the sheet.
+/// One line of the sheet: what the manual says, and what was flown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
     pub item: Item,
-    pub asked: f64,
+    pub rule: Rule,
     pub flown: f64,
-    pub grade: Grade,
+}
+
+impl Mark {
+    /// Under a limit that the manual sets. A number to aim for is not one, and it says nowhere how far off is too far.
+    pub fn is_broken(&self) -> bool {
+        matches!(self.rule, Rule::AtLeast(least) if self.flown < least)
+    }
 }
 
 /// A point of the way it went, seen from the side.
@@ -136,8 +141,16 @@ pub struct Flown {
     /// Seconds since the path last went on turning.
     pub stuck: f64,
     was: V3,
-    /// Sum and count of G over the first quarter.
-    pulls: (f64, f64),
+    /// The load as a needle shows it, and the most over the first quarter and over the last.
+    felt: f64,
+    first: f64,
+    bottom: f64,
+    /// Least height above the ground, metres.
+    floor: Option<f64>,
+    /// Bank as the nose goes down through the horizon, upside down, radians.
+    level_at_top: Option<f64>,
+    /// Lowest and highest, metres above the sea.
+    room: (f64, f64),
     /// Farthest out of the plane, radians, and to which side: right positive.
     pub lean: f64,
     top: Option<f64>,
@@ -147,8 +160,8 @@ pub struct Flown {
 
 /// Metres a second of climb and G at which a pull has begun.
 const BEGUN: (f64, f64) = (0.07, 1.6);
-/// The first quarter, less its two ends, where the pull is still building and where it eases.
-const QUARTER: (f64, f64) = (0.35, 1.45);
+/// Where the first quarter ends and the last begins, radians.
+const QUARTER: (f64, f64) = (0.5 * PI, 1.5 * PI);
 /// How often the way is written down, seconds.
 const EVERY: f64 = 0.1;
 
@@ -160,7 +173,8 @@ impl Flown {
         self.out.is_some()
     }
 
-    pub fn watch(&mut self, jet: &Jet) {
+    /// `above` is its height over the ground, metres.
+    pub fn watch(&mut self, jet: &Jet, above: f64) {
         if self.is_over() {
             return;
         }
@@ -171,6 +185,7 @@ impl Flown {
             if climb > BEGUN.0 && jet.g > BEGUN.1 {
                 self.begun = Some(self.level.unwrap_or(here));
                 self.was = way;
+                self.room = (jet.pos.y, jet.pos.y);
             } else if jet.g < BEGUN.1 {
                 self.level = Some(here);
             }
@@ -187,11 +202,19 @@ impl Flown {
         if lean.abs() > self.lean.abs() {
             self.lean = lean;
         }
-        if (QUARTER.0..QUARTER.1).contains(&self.turned) {
-            self.pulls = (self.pulls.0 + jet.g, self.pulls.1 + 1.0);
+        self.felt += (jet.g - self.felt) * (DT / 0.25);
+        if self.turned < QUARTER.0 {
+            self.first = self.first.max(self.felt);
+        } else if self.turned > QUARTER.1 {
+            self.bottom = self.bottom.max(self.felt);
         }
+        self.floor = Some(self.floor.unwrap_or(f64::MAX).min(above));
+        self.room = (self.room.0.min(jet.pos.y), self.room.1.max(jet.pos.y));
         if self.top.is_none() && self.turned >= PI {
             self.top = Some(here.knots);
+            // Upside down, the wings are level when the canopy points straight at the ground.
+            let up = jet.att.up();
+            self.level_at_top = Some(atan2(up.dot(right), -up.y));
         }
         let many = (self.age / EVERY) as usize;
         if many >= self.trace.len() {
@@ -205,26 +228,21 @@ impl Flown {
         }
     }
 
-    /// The sheet, against the same thing flown properly.
-    pub fn marks(&self, figure: &Figure, model: &Flown) -> Vec<Mark> {
+    /// The sheet.
+    pub fn marks(&self, figure: &Figure) -> Vec<Mark> {
         let (Some(begun), Some(out)) = (self.begun, self.out) else { return Vec::new() };
-        let mean = |f: &Flown| f.pulls.0 / f.pulls.1.max(1.0);
-        let mark = |s: &Standard| {
-            let (asked, flown) = match s.item {
-                Item::Entry => (figure.knots, begun.knots),
-                Item::Pull => (figure.g, mean(self)),
-                Item::Wings => (0.0, to_deg(self.lean)),
-                Item::Top => (model.top.unwrap_or(0.0), self.top.unwrap_or(0.0)),
-                Item::Speed => (model.out.map_or(begun.knots, |o| o.knots), out.knots),
-                Item::Height => (0.0, out.pos.y - begun.pos.y),
-                Item::Heading => (0.0, to_deg(wrap_pi(out.heading - begun.heading))),
-            };
-            let off = (flown - asked).abs();
-            let [excellent, good, fair] = s.within;
-            let grade = if off <= excellent { Grade::Excellent } else if off <= good { Grade::Good } else if off <= fair { Grade::Fair } else { Grade::Unsatisfactory };
-            Mark { item: s.item, asked, flown, grade }
+        let flown = |item: Item| match item {
+            Item::Entry => begun.knots,
+            Item::Pull => self.first,
+            Item::Wings => to_deg(self.level_at_top.unwrap_or(0.0)),
+            Item::Top => self.top.unwrap_or(0.0),
+            Item::Bottom => self.bottom,
+            Item::Room => self.room.1 - self.room.0,
+            Item::Speed => out.knots,
+            Item::Height => out.pos.y - begun.pos.y,
+            Item::Floor => self.floor.unwrap_or(0.0),
         };
-        figure.standards.iter().map(mark).collect()
+        figure.standards.iter().map(|s| Mark { item: s.item, rule: s.rule, flown: flown(s.item) }).collect()
     }
 
     /// The same jet, begun at the same place and speed, by somebody who does it every day.
@@ -238,7 +256,7 @@ impl Flown {
         for _ in 0..(60.0 / DT) as u32 {
             let command = pilot.command(&round(figure, &jet, heading, flown.turned, jet.pos.y - like.pos.y), &jet);
             jet.step(&command, steady_wind);
-            flown.watch(&jet);
+            flown.watch(&jet, f64::MAX);
             if flown.is_over() {
                 break;
             }
@@ -252,7 +270,7 @@ impl Flown {
         for _ in 0..(60.0 / DT) as u32 {
             let stick = round(figure, &flight.jet, heading, flown.turned, flight.jet.pos.y - from);
             flight.step(&Intent::Stick(stick), &Sky);
-            flown.watch(&flight.jet);
+            flown.watch(&flight.jet, f64::MAX);
             if flown.is_over() {
                 break;
             }
@@ -273,27 +291,9 @@ impl Land for Sky {
     }
 }
 
-/// What goes on the bottom line. One thing that will not do keeps the whole of it at fair, and so do two that are.
-pub fn overall(marks: &[Mark]) -> Grade {
-    let mean = score(marks);
-    let worst = marks.iter().map(|m| m.grade).min().unwrap_or(Grade::Unsatisfactory);
-    match mean {
-        _ if worst == Grade::Unsatisfactory => if mean < 50.0 { Grade::Unsatisfactory } else { Grade::Fair },
-        m if m >= 92.0 => Grade::Excellent,
-        _ if marks.iter().filter(|m| m.grade == Grade::Fair).count() < 2 => Grade::Good,
-        _ => Grade::Fair,
-    }
-}
-
-/// Out of a hundred.
-pub fn score(marks: &[Mark]) -> f64 {
-    marks.iter().map(|m| m.grade.points()).sum::<f64>() / marks.len().max(1) as f64
-}
-
-/// The one thing to put right: the first that was not good, because what comes after it often follows from it.
-/// None when all of it was.
-pub fn fault(marks: &[Mark]) -> Option<Mark> {
-    marks.iter().find(|m| m.grade < Grade::Good).copied()
+/// The first limit that was broken.
+pub fn broken(marks: &[Mark]) -> Option<Item> {
+    marks.iter().find(|m| m.is_broken()).map(|m| m.item)
 }
 
 /// How hard to pull now: what was asked for, eased as the speed goes, and after the top as much as brings the path

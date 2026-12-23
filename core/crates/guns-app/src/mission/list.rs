@@ -2,7 +2,7 @@
 //! aircraft belong to the mission and never to the code that flies it.
 
 use crate::when::{SEPTEMBER_4, AUGUST_14, Conditions, When, weather_over, Sky};
-use crate::mission::figure::{Figure, Item, Standard};
+use crate::mission::figure::{Figure, Item, Rule, Standard};
 use crate::wing::join;
 use guns_core::JetKind;
 use guns_core::units::FT;
@@ -512,24 +512,27 @@ fn everybody_at_the_fair() -> Vec<Lively> {
     ]
 }
 
-/// Five hundred knots without the burner, four and a half G, and then as much as the wing gives in the light shake: how
-/// the Air Force flies it in this kind of trainer. How far off is good, and how far is fair, are ours. See
-/// docs/game/facts.md.
+/// A loop as the Air Force's manuals for this kind of trainer have it: AETC Manual 11-251, T-38C Flying Fundamentals,
+/// 10 September 2024, 5.33 and 5.37, and for the ground AFMAN 11-2T-38 volume 3, 3.10.2. Neither says how far off is
+/// too far. See docs/game/facts.md.
 const LOOP: Figure = Figure {
     name: "THE LOOP",
     word: "loop",
     knots: 500.0,
     g: 4.5,
-    corner: 340.0,
-    slowest: 130.0,
+    corner: 370.0,
+    slowest: 150.0,
+    source: "AETCMAN 11-251, 5.33 AND 5.37. AFMAN 11-2T-38V3, 3.10.2. A LOOP COSTS ABOUT 500 FT OF HEIGHT OR SPEED.",
     standards: &[
-        Standard { item: Item::Entry, within: [5.0, 15.0, 35.0] },
-        Standard { item: Item::Pull, within: [0.25, 0.7, 1.5] },
-        Standard { item: Item::Wings, within: [2.0, 7.0, 20.0] },
-        Standard { item: Item::Top, within: [10.0, 30.0, 60.0] },
-        Standard { item: Item::Speed, within: [20.0, 50.0, 110.0] },
-        Standard { item: Item::Height, within: [30.0, 100.0, 300.0] },
-        Standard { item: Item::Heading, within: [2.0, 7.0, 18.0] },
+        Standard { item: Item::Entry, rule: Rule::About(500.0) },
+        Standard { item: Item::Pull, rule: Rule::Between(4.5, 5.0) },
+        Standard { item: Item::Top, rule: Rule::AtLeast(150.0) },
+        Standard { item: Item::Wings, rule: Rule::About(0.0) },
+        Standard { item: Item::Bottom, rule: Rule::Between(4.0, 5.0) },
+        Standard { item: Item::Room, rule: Rule::Between(8_000.0 * FT, 10_000.0 * FT) },
+        Standard { item: Item::Speed, rule: Rule::AsBegun },
+        Standard { item: Item::Height, rule: Rule::AsBegun },
+        Standard { item: Item::Floor, rule: Rule::AtLeast(5_000.0 * FT) },
     ],
 };
 
@@ -684,9 +687,9 @@ pub static MISSIONS: [Mission; 9] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     sky: None,
     light: [""; 2],
     opens_after: None,
-    start: Start { at: [-27_500.0, 12_500.0], height: 3_000.0, heading: 70.0, knots: 456.0, damp: 0.0 },
+    start: Start { at: [-27_500.0, 12_500.0], height: 3_000.0, heading: 70.0, knots: 485.0, damp: 0.0 },
     task: Task::Ride(LOOP),
-    medals: [[40.0, 60.0, 78.0, 95.0]; 2],
+    medals: [[f64::MAX; 4]; 2],
     company: &[],
     after: &[],
     life: nobody,

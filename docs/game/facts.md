@@ -60,9 +60,11 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 
 ## Flight school
 
-- A loop: straight in at the right speed with the wings level, a smooth pull, and the pull kept on. As the speed goes the pull is eased to what the wing can give, over the top level and inverted, and on the way down it builds again, to come out at the height and on the heading it began. The Navy's T-45 begins at 380 knots with 4 G and is over the top at about 150 ([P-1235](https://navyflightmanuals.tpub.com/P-1235/Loop-P-12350117-117.htm)); the Air Force's T-38 at 500 knots with 4.5 to 5 G, from Air Force Manual 11-251, volume 1, 5.39. Ours is flown in the F-22 for now at 400 knots and 4 G, which is no school's number. (judgement)
-- The usual fault is letting go of the pull in the climb, which leaves too little speed to get over ([P-1261](https://navyflightmanuals.tpub.com/P-1261/Loop-P-12610070-70.htm)).
-- Four grades for each thing flown: unable or unsatisfactory, fair, good, excellent. Good is within the standard but for brief and minor misses ([CNATRAINST 1542.140C](https://navyflightmanuals.tpub.com/1542.140C_wch1/Grading-Procedures-Aircraft-And-Training-Devices-1542-140C_Wch10034-34.htm)). How far off is good, fair or not, and how the bottom line is made from the rest, are ours. (invented)
+- The loop is the Air Force's, for the T-38: 500 knots, full power without the burner, 4.5 to 5 G in a straight pull, then just into the light shake, no slower than 150 knots over the top, wings level as the nose comes down through the horizon, 4 to 5 G again at the bottom, and level where it began. It uses 8,000 to 10,000 feet and costs about 500 feet of height or speed. AETC Manual 11-251, [*T-38C Flying Fundamentals*](https://static.e-publishing.af.mil/production/1/aetc/publication/aetcman11-251/aetcman11-251.pdf), 10 September 2024, 5.33 and 5.37. The edition of 2004 has nearly the same numbers, 4.33 and 4.37 ([copy](https://www.vitaf.it/AMVI_Sito/Resource/Manuals/AFMAN11-250V1.pdf)).
+- Aerobatics stay 5,000 feet above the ground: [AFMAN 11-2T-38 volume 3](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.10.2.
+- The aircraft changes hands in set words, said back each time: "I have the aircraft." "You have the aircraft." [The same volume](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.14.
+- None of these manuals says how far off a number is too far, so the sheet gives no grade. It marks a line only where one of them sets a limit and it was broken. (judgement)
+- When she takes the aircraft for leaning over or for stopping, how far and how long are ours. (invented)
 
 ## Helicopters
 

@@ -46,7 +46,7 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 | `run.rs` | One mission going on: what every kind has in common, and which rules it goes by |
 | `photographs.rs`, `push.rs`, `low.rs` | The rules of each kind: passes for a photographer, being over a place at a second, and a low way home past somebody with a camera |
 | `flypast.rs`, `lead.rs` | Being over the right tent on the last note of a song, and leading a wingman round behind a ridge until it starts |
-| `figure.rs`, `ride.rs` | Judging a manoeuvre from the aircraft's state alone, and an instructor who says it once, takes the aircraft when she must, gives it back and marks the sheet. A manoeuvre is a `Figure` in `list.rs`; what is asked for at the top and the line drawn beside the player's come from the same aircraft flown properly |
+| `figure.rs`, `ride.rs` | Measuring a manoeuvre from the aircraft's state alone, and an instructor who says it once, takes the aircraft when she must and gives it back. A manoeuvre is a `Figure` in `list.rs`, and every rule in it is a manual's, with its paragraph; nobody gives a grade. The line drawn beside the player's is hers, in the same aircraft from the same place |
 | `held.rs` | Flying a pace, a height and a way to go with two controls, for everybody who is helped or flown for |
 | `camera_work.rs` | The photographer: when they see the jet, how they swing and zoom, the shutter and the lens |
 | `judge.rs` | What a photograph shows and what it is worth |

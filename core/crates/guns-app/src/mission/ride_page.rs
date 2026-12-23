@@ -2,7 +2,7 @@
 //! the way it went drawn from the side beside the way it was meant to go.
 
 use crate::hud::{EDGE, GREEN, QUIET, SAFE, WHITE};
-use crate::mission::figure::{self, Grade, Item, Mark, Point};
+use crate::mission::figure::{self, Item, Mark, Point, Rule};
 use crate::mission::page::{DOT, INK, PAPER, View, faded, row, wrapped};
 use crate::mission::ride::{Part, Ride};
 use guns_core::Device;
@@ -51,25 +51,29 @@ pub(super) fn flying(o: &mut Overlay, v: &View, r: &Ride) {
     o.shade_since(from, EDGE);
 }
 
-fn ink(grade: Grade) -> Ink {
-    match grade {
-        Grade::Unsatisfactory => [0.60, 0.05, 0.03, 1.0],
-        Grade::Fair => [0.42, 0.22, 0.01, 1.0],
-        Grade::Good => INK,
-        Grade::Excellent => [0.01, 0.22, 0.08, 1.0],
-    }
-}
-
-/// What was asked for and what was flown, as it is written on the sheet.
+/// What the manual says and what was flown, as it is written on the sheet.
 fn written(m: &Mark) -> [String; 2] {
-    let feet = |v: f64| format!("{:+.0} FT", (v / FT / 10.0).round() * 10.0);
-    match m.item {
-        Item::Entry | Item::Top | Item::Speed => [format!("{:.0} KT", m.asked), format!("{:.0} KT", m.flown)],
-        Item::Pull => [format!("{:.1} G", m.asked), format!("{:.1} G", m.flown)],
-        Item::Wings => ["LEVEL".into(), if m.flown.abs() < 1.0 { "LEVEL".into() } else { format!("{:.0} DEG {}", m.flown.abs(), if m.flown > 0.0 { "RIGHT" } else { "LEFT" }) }],
-        Item::Height => ["AS BEGUN".into(), feet(m.flown)],
-        Item::Heading => ["AS BEGUN".into(), format!("{:+.0} DEG", m.flown)],
-    }
+    let (unit, of): (fn(f64) -> String, &str) = match m.item {
+        Item::Entry | Item::Top | Item::Speed => (|v| format!("{v:.0}"), " KT"),
+        Item::Pull | Item::Bottom => (|v| format!("{v:.1}"), " G"),
+        Item::Wings => (|v| format!("{:.0}", v.abs()), " DEG"),
+        Item::Room | Item::Height | Item::Floor => (|v| format!("{:.0}", (v / FT / 100.0).round() * 100.0), " FT"),
+    };
+    let rule = match m.rule {
+        _ if m.item == Item::Wings => "LEVEL".into(),
+        Rule::About(v) => unit(v) + of,
+        Rule::Between(a, b) => format!("{} TO {}{of}", unit(a), unit(b)),
+        Rule::AtLeast(v) => format!("{}{of} OR MORE", unit(v)),
+        Rule::AsBegun => "AS BEGUN".into(),
+    };
+    let flown = match m.item {
+        Item::Wings if m.flown.abs() < 0.5 => "LEVEL".into(),
+        Item::Wings => format!("{}{of} {}", unit(m.flown), if m.flown > 0.0 { "RIGHT" } else { "LEFT" }),
+        Item::Height if m.flown.abs() < 50.0 * FT => "AS BEGUN".into(),
+        Item::Height => format!("{}{of} {}", unit(m.flown.abs()), if m.flown > 0.0 { "HIGH" } else { "LOW" }),
+        _ => unit(m.flown) + of,
+    };
+    [rule, flown]
 }
 
 /// The sheet, and beside it or under it the way it went.
@@ -97,64 +101,65 @@ pub(super) fn sheet(o: &mut Overlay, v: &View, r: &Ride) {
     }
 }
 
-fn table(o: &mut Overlay, v: &View, r: &Ride, [left, top, right, foot]: [f32; 4], solid: f32) {
+fn table(o: &mut Overlay, v: &View, r: &Ride, at: [f32; 4], solid: f32) {
+    let rows: Vec<Row> = r.marks.iter().map(|m| (written(m), m)).map(|([book, flown], m)| Row { name: m.item.name(), book, flown, broken: m.is_broken() }).collect();
+    paper(o, v.run.mission.title, &rows, r.remark.map(|l| l.text), r.figure.source, at, solid);
+}
+
+pub(super) struct Row {
+    pub name: &'static str,
+    pub book: String,
+    pub flown: String,
+    /// The book sets a limit here, and it was broken.
+    pub broken: bool,
+}
+
+/// A sheet of paper: what the rule is, what was flown, and nobody's opinion of it.
+pub(super) fn paper(o: &mut Overlay, title: &str, rows: &[Row], remark: Option<&str>, source: &str, [left, top, right, foot]: [f32; 4], solid: f32) {
+    const RED: Ink = [0.60, 0.05, 0.03, 1.0];
     let (wide, high) = (right - left, foot - top);
     // Everything on it is drawn to the size of the paper.
     let u = (wide / 900.0).min(high / 880.0);
-    let ink_ = |c: Ink| faded(c, solid);
-    o.panel([left, top], [wide, high], 4.0, ink_(PAPER));
+    let ink = |c: Ink| faded(c, solid);
+    o.panel([left, top], [wide, high], 4.0, ink(PAPER));
     let edge = 34.0 * u;
     let (l, rr) = (left + edge, right - edge);
-    let line = |o: &mut Overlay, y: f32, thick: f32| o.line([l, y], [rr, y], thick, ink_(INK));
+    let line = |o: &mut Overlay, y: f32, thick: f32| o.line([l, y], [rr, y], thick, ink(INK));
     let mut y = top + 58.0 * u;
-    o.text("GRADE SHEET", [l, y], Align::Left, 30.0 * u, ink_(INK));
-    o.text(v.run.mission.title, [rr, y], Align::Right, 30.0 * u, ink_(INK));
+    o.text(title, [l, y], Align::Left, 30.0 * u, ink(INK));
     y += 24.0 * u;
     line(o, y, 3.0 * u);
-    // Asked, flown, and the four letters with a ring round one.
     let across = rr - l;
-    let (asked, flown) = (l + across * 0.52, l + across * 0.77);
-    let letter = |k: usize| l + across * (0.83 + 0.052 * k as f32);
+    let rule = l + across * 0.70;
     y += 32.0 * u;
-    o.text("ASKED", [asked, y], Align::Right, 16.0 * u, ink_(INK));
-    o.text("FLOWN", [flown, y], Align::Right, 16.0 * u, ink_(INK));
-    let step = ((foot - y) - 250.0 * u) / (r.marks.len().max(1) + 1) as f32;
-    let step = step.min(68.0 * u);
-    for m in &r.marks {
+    o.text("THE BOOK", [rule, y], Align::Right, 16.0 * u, ink(INK));
+    o.text("YOU", [rr, y], Align::Right, 16.0 * u, ink(INK));
+    let step = (((foot - y) - 210.0 * u) / rows.len().max(1) as f32).min(68.0 * u);
+    for r in rows {
         y += step;
-        let [a, f] = written(m);
-        o.text(m.item.name(), [l, y], Align::Left, 21.0 * u, ink_(INK));
-        o.text(&a, [asked, y], Align::Right, 20.0 * u, ink_(faded(INK, 0.7)));
-        o.text(&f, [flown, y], Align::Right, 20.0 * u, ink_(INK));
-        letters(o, m.grade, letter, y, 20.0 * u, solid);
+        o.text(r.name, [l, y], Align::Left, 20.0 * u, ink(INK));
+        o.text(&r.book, [rule, y], Align::Right, 19.0 * u, ink(faded(INK, 0.7)));
+        let wide = Overlay::text_width(&r.flown, 20.0 * u);
+        o.text(&r.flown, [rr, y], Align::Right, 20.0 * u, ink(if r.broken { RED } else { INK }));
+        if r.broken {
+            o.line([rr - wide, y + 7.0 * u], [rr, y + 7.0 * u], 3.0 * u, ink(RED));
+        }
         line(o, y + step * 0.32, 1.0 * u);
     }
-    let all = r.overall();
-    y += step * 1.15;
-    o.text("OVERALL", [l, y], Align::Left, 26.0 * u, ink_(INK));
-    letters(o, all, letter, y, 24.0 * u, solid);
-    y += step * 0.42;
-    line(o, y, 3.0 * u);
-    // The one thing.
-    if let Some(said) = r.remark {
-        let size = 25.0 * u;
-        for (i, words) in wrapped(said.text, size, across).iter().take(3).enumerate() {
-            o.text(words, [l, y + 48.0 * u + i as f32 * size * 1.55], Align::Left, size, ink_([0.02, 0.05, 0.30, 1.0]));
+    if let Some(said) = remark {
+        let size = 24.0 * u;
+        for (i, words) in wrapped(said, size, across).iter().take(2).enumerate() {
+            o.text(words, [l, y + 62.0 * u + i as f32 * size * 1.55], Align::Left, size, ink([0.02, 0.05, 0.30, 1.0]));
         }
+    }
+    let small = 13.0 * u;
+    let lines = wrapped(source, small, across);
+    for (i, words) in lines.iter().enumerate() {
+        o.text(words, [l, foot - 22.0 * u - (lines.len() - 1 - i) as f32 * small * 1.5], Align::Left, small, ink(faded(INK, 0.7)));
     }
 }
 
-fn letters(o: &mut Overlay, grade: Grade, x: impl Fn(usize) -> f32, y: f32, size: f32, solid: f32) {
-    for (k, g) in [Grade::Unsatisfactory, Grade::Fair, Grade::Good, Grade::Excellent].into_iter().enumerate() {
-        let this = g == grade;
-        o.text(g.letter(), [x(k), y], Align::Middle, size, faded(if this { ink(g) } else { INK }, solid * if this { 1.0 } else { 0.3 }));
-        if this {
-            o.ring([x(k), y - size * 0.5], size * 0.95, size * 0.12, faded(ink(g), solid));
-        }
-    }
-}
-
-/// Both of them from the side, to one scale: what was asked for thin, and what was flown thick.
+/// Both of them from the side, to one scale: the way it should go thin, and what was flown thick.
 fn from_the_side(o: &mut Overlay, r: &Ride, [left, top, right, foot]: [f32; 4], solid: f32) {
     let u = ((right - left) / 760.0).min((foot - top) / 880.0).max(0.45);
     o.panel([left, top], [right - left, foot - top], 4.0, [0.012, 0.022, 0.042, 0.86 * solid]);
@@ -182,7 +187,7 @@ fn from_the_side(o: &mut Overlay, r: &Ride, [left, top, right, foot]: [f32; 4], 
         let (dx, dy, align) = [(0.0, 40.0, Align::Middle), (18.0, 8.0, Align::Left), (0.0, -22.0, Align::Middle), (-18.0, 8.0, Align::Right)][n];
         o.text(&format!("{:.0}", p.knots), [x + dx * u, y + dy * u], align, 19.0 * u, faded(WHITE, solid));
     }
-    for (n, (words, ink, thick)) in [("ASKED FOR", DOT, 3.0), ("YOU, WITH KNOTS", WHITE, 6.0)].into_iter().enumerate() {
+    for (n, (words, ink, thick)) in [("YOUR INSTRUCTOR", DOT, 3.0), ("YOU, WITH KNOTS", WHITE, 6.0)].into_iter().enumerate() {
         let y = foot - 72.0 * u + n as f32 * 34.0 * u;
         o.line([left + 40.0 * u, y - 7.0 * u], [left + 92.0 * u, y - 7.0 * u], thick * u, faded(ink, solid));
         o.text(words, [left + 110.0 * u, y], Align::Left, 17.0 * u, faded(ink, solid));
