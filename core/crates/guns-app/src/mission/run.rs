@@ -366,7 +366,7 @@ impl Run {
             Rules::Ride(r) => r.pass_time(&mut self.base, frame, career),
             Rules::Trail(t) => t.pass_time(&mut self.base, career),
             Rules::Rejoin(r) => r.pass_time(&mut self.base, career),
-            Rules::Closed(c) => c.pass_time(&mut self.base, frame, career),
+            Rules::Closed(c) => c.pass_time(&mut self.base, career),
         }
     }
 

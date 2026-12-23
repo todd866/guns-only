@@ -6,7 +6,7 @@
 //! none here: what was flown stands beside what the book says. The pilot is the one who decides to go around, and a lap
 //! that ends that way is as good as any other.
 
-use crate::circuit::{self, PULL_UP, SLOWEST};
+use crate::circuit::{self, PULL_UP};
 use crate::flight::{Flight, Intent};
 use crate::mission::list::Mission;
 use crate::mission::run::{Base, Cue, Stage};
@@ -83,10 +83,8 @@ impl Lap {
 #[derive(Clone, Copy, Debug, Default)]
 struct Told {
     ask: bool,
-    fast: bool,
     wheels: bool,
     cleared: bool,
-    late: bool,
 }
 
 /// What a helped hand is doing: toward the runway's side, back, and whether it asks for power.
@@ -394,7 +392,7 @@ impl Closed {
         Intent::Stick(if climbs_away && flight.jet.cas() < PULL_UP + 15.0 * KT { Stick { power: Power::Lever(1.0), ..stick } } else { stick })
     }
 
-    pub fn pass_time(&mut self, b: &mut Base, frame: &Frame, career: &mut Career) {
+    pub fn pass_time(&mut self, b: &mut Base, career: &mut Career) {
         if b.stage != Stage::Fly {
             return;
         }
@@ -403,19 +401,14 @@ impl Closed {
             let line = words.say(moment, &[]);
             if moment == "closed.around" { b.speech.cut_in(line) } else { b.speech.say(line) }
         }
-        let (last, left) = (self.is_last(), self.to_the_perch());
+        let last = self.is_last();
         let once = |told: &mut bool, is: bool| is && !std::mem::replace(told, true);
-        let (t, cas) = (&mut self.told, frame.player.cas);
+        let t = &mut self.told;
         match self.leg {
             Leg::Away => {
                 if once(&mut t.ask, self.age > 1.5) {
                     b.speech.say(words.say("closed.ask", &[]));
                     b.speech.say(words.say("closed.approved", &[]));
-                }
-            }
-            Leg::Break => {
-                if once(&mut t.fast, cas < SLOWEST) {
-                    b.speech.cut_in(words.say("closed.slow", &[]));
                 }
             }
             Leg::Base => {
@@ -427,7 +420,6 @@ impl Closed {
                     b.speech.say(words.say(if last { "closed.land-back" } else { "closed.cleared-back" }, &[]));
                 }
             }
-            Leg::Downwind if once(&mut t.late, left < -900.0) => b.speech.say(words.say("closed.late", &[])),
             _ => {}
         }
     }

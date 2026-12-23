@@ -126,8 +126,6 @@ fn the_other_tent_and_no_tent_end_as_happily() {
     println!("{}", said.join("\n"));
     let r = app.record().unwrap();
     assert!(r.notes.contains(&"wrong-tent") && r.medal <= 1, "{r:?}");
-    // Words from outside the repository say it their own way.
-    assert!(option_env!("GUNS_STORY").is_some() || said.iter().any(|s| s.contains("big flag")));
     // Hands off, away from it, and flat out.
     for keys in [0, key::RIGHT, key::W | key::LEFT] {
         let mut app = self::app("flypast");

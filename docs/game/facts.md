@@ -72,8 +72,7 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - Twenty seconds apart on the runway, then full power to 350 knots and hold it, and no more than 30 degrees of bank. V3 3.6.4 and 4.3.4. (link wanted)
 - With no contact on the leader, he says when he turns and the one behind delays his turn to keep his distance: V3 4.3.2.1. He waits as many seconds as he waited on the runway: AETC Manual 11-248, 9.32.3.3.7. (link wanted)
 - 1.5 to 2.5 miles apart, never less than 9,000 feet, and 1,000 feet apart in height until one can see the other or has him on his sensors. Each calls height and heading every 5,000 feet; once "tied", nobody speaks. V3 4.3.1 to 4.3.3. (link wanted)
-- No manual that we have says what to do when the one behind has come out in front. Ours keeps the heights apart, says so, and his leader arranges the rest. (judgement)
-- "Press" is a real word on the radio, a leader's approval to carry on. No rule uses it here. (judgement)
+- No manual that we have says what to do when the one behind has come out in front. In ours he says what height he stops at, as the rule asks for any change, his leader stops at another, and nobody has words for the rest. (judgement)
 - The first turn at two and a half miles, the heights of the cloud, and that his sensors find his leader only once both have turned are ours. (invented)
 
 ## Flight school
@@ -88,7 +87,7 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - More than 45 degrees of bank in the last turn means going around. That is written for a slower trainer, AETC Manual 11-248, 5.8.3.7; the T-38's own manual lists it only as a cause of trouble. Sinking at 4,000 ft a minute is worse than that, and there he levels the wings and forgets the runway: 11-251, 4.16.1.3. (link wanted)
 - Touch down 150 to 1,000 feet past the end: [AFMAN 11-2T-38 volume 3](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.24.1. The flying manual allows 1,500.
 - Pulling up is for the far end of the runway, unless local procedures or the tower say otherwise: the same volume, 3.28. In ours a local procedure lets him do it as soon as he is fast enough, and nobody speaks of it. (invented)
-- "Left closed traffic approved", "check wheels down" and "cleared touch-and-go" are the controllers' own words, from FAA Order 7110.65. What the pilot says in the last turn is ours: the manual asks for a call that the wheels are down and gives no words. (invented)
+- "Left closed traffic approved", "check wheels down" and "cleared touch-and-go" are the controllers' own words, from FAA Order 7110.65. "Going around" is the pilot's own phrase in the international book, ICAO Doc 4444, 16th edition, 12.3.4.18 ([a copy](https://www.bazl.admin.ch/dam/it/sd-web/jMIWMg9YgaoW/icao_doc_4444_airtrafficmanagement.pdf)). In the last turn the manual asks for a call that the wheels are down and gives no words, so those are ours. (invented)
 - The straight part of the way back goes by eight times faster, and the screen says so. How long a lap really takes in ours is about two and a half minutes. (judgement)
 
 ## Helicopters
