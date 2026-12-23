@@ -209,7 +209,8 @@ impl Crowd {
         if away as f32 > reach * 1_600.0 || !view.holds(s.at - V3::UP * fallen(away), reach as f64) {
             return;
         }
-        let version = (away as f32 > (15.0 + 7.5 * reach) * budget.full / MAC.full * 1.6) as usize;
+        let near = (15.0 + 7.5 * reach) * budget.full / MAC.full * 1.6;
+        let version = (away as f32 > near) as usize + (away as f32 > near * 3.0) as usize;
         self.piles[s.item * VERSIONS + version].push(s.placed);
     }
 }

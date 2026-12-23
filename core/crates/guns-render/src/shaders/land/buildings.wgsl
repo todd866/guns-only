@@ -22,7 +22,7 @@ struct V {
 
 const HOUSE = 0u; const BLOCK = 1u; const SHED = 2u; const HANGAR = 3u; const TOWER = 4u; const BARN = 5u; const TANK = 6u;
 const TRAILER = 7u; const MAST = 8u; const GLASSHOUSE = 9u; const SILO = 11u; const CONCRETE = 12u; const TIMBER = 13u;
-const STEEL = 14u; const CAR = 15u; const CABIN = 16u;
+const STEEL = 14u; const CAR = 15u; const CABIN = 16u; const CONTAINER = 17u;
 
 fn car_sort(b: f32) -> u32 { return min(u32(fract(b * 7.0) * 3.0), 2u); }
 // Seven sorts of tower: pale concrete, buff stone, brown brick, white panels, and three kinds of glass.
@@ -69,6 +69,10 @@ fn wall_color(build: u32, a: f32, b: f32) -> vec3f {
       return mix(vec3f(0.36, 0.37, 0.38), vec3f(0.66, 0.66, 0.64), b);
     }
     case CABIN: { return vec3f(0.018, 0.022, 0.026); }
+    case CONTAINER: {
+      var paints = array(vec3f(0.050, 0.095, 0.200), vec3f(0.235, 0.050, 0.030), vec3f(0.50, 0.50, 0.48), vec3f(0.255, 0.090, 0.030), vec3f(0.060, 0.130, 0.085), vec3f(0.27, 0.27, 0.27));
+      return paints[min(u32(a * 6.0), 5u)] * (0.75 + 0.4 * b);
+    }
     default: { return mix(vec3f(0.335, 0.300, 0.250), vec3f(0.270, 0.275, 0.280), a) * (0.72 + 0.5 * b); }
   }
 }
@@ -208,8 +212,8 @@ fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half -
   let roof = in.wall.z > 0.5;
   let round = in.build == TANK || in.build == SILO;
   if (round) {
-    // Lit as if it were the round thing it stands for.
-    if (!roof) { n = normalize(n + vec3f(-n.z, 0.0, n.x) * (in.at.x / max(in.wall.x, 0.1) * 2.0 - 1.0) * 1.1); }
+    // One of the narrow ends of several boxes that make it: lit as the round thing they stand for.
+    if (!roof) { n = normalize(n - vec3f(-n.z, 0.0, n.x) * (in.at.x / max(in.wall.x, 0.1) * 2.0 - 1.0) * 0.27); }
     albedo *= 0.92 + 0.08 * step(0.12, fract(in.at.y / 2.4));
   } else if (roof) {
     let grain = textureSampleLevel(strokes, repeats, in.at / 19.0, log2(max(wide * 27.0, 1.0))).rg;
@@ -269,6 +273,9 @@ fn band(v: f32, middle: f32, half: f32, soft: f32) -> f32 { return clamp((half -
       // Garage door.
       if (r > 0.9 && y < 2.6) { glass = 0.0; albedo = mix(albedo, vec3f(0.50, 0.49, 0.46), band(fract(u / 3.3) * 3.3, 1.65, 1.35, wide) * band(y, 1.15, 1.15, wide)); }
       albedo *= 1.0 - 0.10 * band(fract(y / 0.25) * 0.25, 0.02, 0.03, wide) * smoothstep(0.12, 0.03, wide);
+    } else if (in.build == CONTAINER) {
+      albedo *= 1.0 - 0.28 * band(fract(u / 0.28) * 0.28, 0.14, 0.06, wide) * smoothstep(0.25, 0.05, wide);
+      albedo *= 1.0 - 0.35 * band(y, 0.0, 0.10, wide);
     } else if (in.build == SHED || in.build == HANGAR || in.build == BARN) {
       albedo *= 1.0 - 0.16 * band(fract(u / 1.0), 0.5, 0.12, wide) * smoothstep(0.8, 0.2, wide);
       if (in.build == HANGAR) {

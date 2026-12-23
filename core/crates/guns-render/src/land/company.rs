@@ -548,6 +548,8 @@ pub fn add(kit: &mut Kit) {
     ];
     add_all(kit, &all);
     add_all(kit, &super::base::MODELS);
+    add_all(kit, &super::city::MODELS);
+    super::city::simplify(kit);
 }
 
 fn add_all(kit: &mut Kit, all: &[Maker<'_>]) {

@@ -4,6 +4,9 @@
 // Where a share passes one half, unevenly. See `surface`.
 fn cut(share: f32, uneven: half, k: half) -> half { return smoothstep(0.5 - k, 0.5 + k, half(share) + uneven * (1.0 - k)); }
 
+// The middle of the front of the city's docks.
+const DOCK = vec2f(-39628.0, -7480.0);
+
 fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -> Surface {
   var m = maps(place, dx, dy);
   let away = length(p);
@@ -20,6 +23,14 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
     kind.x += hole;
     m.water = max(m.water - hole, 0.0);
     m.gravel = min(m.gravel + hole, 1.0);
+  }
+  // Where ships lie it is dredged, so that the tide never bares the bed.
+  let berth = place - DOCK;
+  let off = dot(berth, vec2f(-0.935, 0.355));
+  if (abs(dot(berth, vec2f(0.355, 0.935))) < 480.0 && abs(off - 60.0) < 85.0) {
+    m.water = 1.0;
+    m.gravel = 0.0;
+    kind = vec4f(0.0);
   }
   let farmed_share = select(0.0, m.field, near_map);
 
@@ -47,10 +58,10 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   var bar = half(0.0);
   var damp = half(0.0);
   if (river > 0.0) {
-    // A lake has no gravel about it.
+    // A lake has no gravel about it, and ice and streets are not gravel, though they are as bare.
     let round_it = textureSampleLevel(near_cover, blended, place / (2.0 * NEAR_HALF) + 0.5, 3.0);
     let about = round_it.b;
-    river *= half(smoothstep(0.03, 0.14, round_it.a - textureSampleLevel(kinds, blended, place / (2.0 * NEAR_HALF) + 0.5, 2.0).r * 1.5));
+    river *= half(smoothstep(0.03, 0.14, round_it.a - dot(textureSampleLevel(kinds, blended, place / (2.0 * NEAR_HALF) + 0.5, 2.5).rb, vec2f(1.5, 1.3))));
     let south = place.y > 21500.0 + 1200.0 * f32(mid_patch.r) && place.x < 14000.0;
     let ahead = select(vec2f(-0.87, 0.49), vec2f(-0.36, -0.93), south);
     let q = vec2f(dot(place, ahead), dot(place, vec2f(ahead.y, -ahead.x)));
@@ -130,7 +141,11 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       let calm = 1.0 - field * 0.7;
       albedo *= mix(1.0, 0.62 + 0.52 * rough.r + 0.20 * tussock.r, grain * calm) * mix(1.0, 0.70 + 0.5 * tuft.r, grain * between(0.5, 0.15, wide));
       albedo = mix(albedo, albedo * mix(half3(0.72, 0.84, 0.64), half3(1.30, 1.17, 1.02), smoothstep(half(0.25), half(0.75), rough.g)), grain * 0.55 * calm);
-      bump += (slope(tussock) * 0.32 * rough.r + slope(tuft) * 0.35 * between(0.5, 0.15, wide)) * grain * calm;
+      // From a man's height the round tussocks would pass for cobbles, and it is stems and dead leaves that show.
+      let close = between(0.10, 0.012, wide);
+      let stems = soft(vec2f(place.x * 0.8 + place.y * 0.6, (place.y * 0.8 - place.x * 0.6) * 2.7) / 3.1).r * 0.6 + soft(vec2f(place.y * 0.95 - place.x * 0.3, (place.x * 0.95 + place.y * 0.3) * 2.2) / 1.3).g * 0.4;
+      albedo *= mix(1.0, 0.42 + 1.16 * stems, close * grain);
+      bump += (slope(tussock) * 0.32 * rough.r * (1.0 - 0.80 * close) + slope(tuft) * 0.35 * between(0.5, 0.15, wide) * (1.0 - 0.65 * close)) * grain * calm;
     }
   }
 
