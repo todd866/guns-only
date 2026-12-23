@@ -51,6 +51,13 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - In an exercise it takes off before the fighters, checks them into the holding area, and hands them back to go home. Reported by a photography magazine that interviewed two of its pilots in 2015. (link wanted)
 - After it leaves, its ground crew line up and walk the empty parking space, looking for dropped things ([DVIDS](https://www.dvidshub.net/news/61360/crew-chiefs-specialists-keep-aging-awacs-air)).
 
+## The trainer
+
+- Ours flies like the small twin-jet trainer that Western air forces have used since the 1960s. How it rolls and yaws, its weights and its ceilings are from a NASA report of 1969, *Aircraft Stability and Control Data* ([CR-96008](https://jsbsim.sourceforge.net/NASA_CR-96008.pdf)), and how it pitches from the same report's pages on the fighter with the same wing. Thrust and drag are from a Test Pilot School textbook of 1991 ([USAF Test Pilot School](https://eaa.org/-/media/Files/EAA/EducationResources/SportAviation/ADA320211.ashx)).
+- Final approach is 155 knots with 1,000 lb of fuel and one knot more for each further 100 lb. The nose comes up at about 145 knots on the take-off and it flies at about 165. From the Air Force's own manual of 2008, *T-38C Flying Fundamentals* (link wanted).
+- A gauge shows how near the wing is to its limit: 0.6 on the approach, a clear jump in the shaking at 0.8, the stall at 1.0. Held right back on the stick it does not drop its nose. It rocks, and sinks at about 6,000 ft a minute. From the same manual (link wanted).
+- How hard the stick has to be pulled, and how fast the tail moves, are guesses. (judgement)
+
 ## Flight school
 
 - A loop: straight in at the right speed with the wings level, a smooth pull, and the pull kept on. As the speed goes the pull is eased to what the wing can give, over the top level and inverted, and on the way down it builds again, to come out at the height and on the heading it began. The Navy's T-45 begins at 380 knots with 4 G and is over the top at about 150 ([P-1235](https://navyflightmanuals.tpub.com/P-1235/Loop-P-12350117-117.htm)); the Air Force's T-38 at 500 knots with 4.5 to 5 G, from Air Force Manual 11-251, volume 1, 5.39. Ours is flown in the F-22 for now at 400 knots and 4 G, which is no school's number. (judgement)

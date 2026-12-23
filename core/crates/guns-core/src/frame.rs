@@ -33,6 +33,8 @@ pub enum JetKind {
     Airlifter,
     Tanker,
     Radar,
+    /// The small two-seat jet that people learn in.
+    Swift,
 }
 
 impl JetKind {
@@ -53,6 +55,7 @@ pub enum Livery {
     Ace,
     Army,
     Navy,
+    School,
 }
 
 /// Moving parts, for drawing. -1..1 of full travel, or 0..1 where the part moves one way only.
@@ -102,6 +105,25 @@ pub struct Rotors {
     pub snow: f32,
 }
 
+/// What the round dials of a cockpit show that nothing else in a [`JetFrame`] says.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dials {
+    /// Angle of attack as its gauge has it: 0.6 on the approach, 1.0 at the stall.
+    pub gauge: f32,
+    /// Engine speeds, left and right, 1 for all of it.
+    pub rpm: [f32; 2],
+    /// Pounds.
+    pub fuel: f32,
+    /// 0 up .. 1 all the way down.
+    pub flaps: f32,
+    /// Both throttle levers, as [`crate::input::Controls::throttle`].
+    pub levers: [f32; 2],
+    /// Where the stick is, right and back, -1..1.
+    pub stick: [f32; 2],
+    /// How hard the wing shakes, 0..1.
+    pub shake: f32,
+}
+
 /// Furthest the pilot's head turns, right and up, radians.
 pub const HEAD: [f64; 2] = [1.75, 1.0];
 
@@ -142,6 +164,7 @@ pub struct JetFrame {
     /// Condensation trail at height, 0..1.
     pub contrail: f32,
     pub surfaces: Surfaces,
+    pub dials: Dials,
     /// 1 untouched .. 0 lost.
     pub health: f64,
     /// Smoke 0..1 and fire 0..1 from battle damage.
@@ -180,6 +203,7 @@ impl Default for JetFrame {
             vortex: 0.0,
             contrail: 0.0,
             surfaces: Surfaces::default(),
+            dials: Dials::default(),
             health: 1.0,
             smoke: 0.0,
             fire: 0.0,

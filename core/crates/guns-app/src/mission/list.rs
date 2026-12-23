@@ -10,12 +10,7 @@ use guns_render::guns_world::{Map, maps};
 use guns_render::guns_life::{Ask as Lively, Shape, Temper};
 use guns_render::land::Visitor;
 
-/// What flies it. Others come with their own flight models.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Craft {
-    #[default]
-    Raptor,
-}
+pub use crate::craft::Craft;
 
 /// East and north, metres.
 pub type Place = [f64; 2];
@@ -517,15 +512,16 @@ fn everybody_at_the_fair() -> Vec<Lively> {
     ]
 }
 
-/// Four G to the top and eased over it, as the public manuals for training jets have it; the speeds are those of
-/// the aircraft that flies it. How far off is good, and how far is fair, are ours. See docs/game/facts.md.
+/// Five hundred knots without the burner, four and a half G, and then as much as the wing gives in the light shake: how
+/// the Air Force flies it in this kind of trainer. How far off is good, and how far is fair, are ours. See
+/// docs/game/facts.md.
 const LOOP: Figure = Figure {
     name: "THE LOOP",
     word: "loop",
-    knots: 400.0,
-    g: 4.0,
-    corner: 290.0,
-    slowest: 120.0,
+    knots: 500.0,
+    g: 4.5,
+    corner: 340.0,
+    slowest: 130.0,
     standards: &[
         Standard { item: Item::Entry, within: [5.0, 15.0, 35.0] },
         Standard { item: Item::Pull, within: [0.25, 0.7, 1.5] },
@@ -682,13 +678,13 @@ pub static MISSIONS: [Mission; 9] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
 }, Mission {
     id: "loop",
     title: "THE LOOP",
-    craft: Craft::Raptor,
+    craft: Craft::Swift,
     map: &maps::CANYON,
     when: None,
     sky: None,
     light: [""; 2],
     opens_after: None,
-    start: Start { at: [-27_500.0, 12_500.0], height: 4_600.0, heading: 70.0, knots: 350.0, damp: 0.0 },
+    start: Start { at: [-27_500.0, 12_500.0], height: 3_000.0, heading: 70.0, knots: 456.0, damp: 0.0 },
     task: Task::Ride(LOOP),
     medals: [[40.0, 60.0, 78.0, 95.0]; 2],
     company: &[],

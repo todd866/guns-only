@@ -25,6 +25,8 @@ pub struct Hold<'a> {
     /// Where the words may begin, when they hang from the top, and where the lot must end.
     top: f32,
     foot: f32,
+    /// Where the middle of the control is, as a share of the width.
+    across: f32,
 }
 
 /// Capitals of the words, at an ordinary size.
@@ -44,7 +46,7 @@ impl<'a> Hold<'a> {
                 let u = g.unit();
                 let [_, top, _, bottom] = g.clear(wide);
                 let top = top + if under { 76.0 } else { 50.0 } * u;
-                Hold { device, comfort, scale: WORDS_ON_GLASS * u / WORDS * large, time, top, foot: bottom }
+                Hold { device, comfort, scale: WORDS_ON_GLASS * u / WORDS * large, time, top, foot: bottom, across: 0.5 }
             }
             // Between the numbers in the corners, or above them where there is no between.
             None => Hold {
@@ -54,8 +56,14 @@ impl<'a> Hold<'a> {
                 time,
                 top: if under { 240.0 } else { 196.0 },
                 foot: if wide > NARROW { HEIGHT - 52.0 } else { HEIGHT - 230.0 },
+                across: 0.5,
             },
         }
+    }
+
+    /// The control to the left of the dials, where there is room beside them.
+    pub fn beside(self, wide: f32) -> Hold<'a> {
+        Hold { across: if wide > 1_500.0 { 0.14 } else { 0.5 }, ..self }
     }
 
     fn tall(&self) -> f32 {
@@ -94,7 +102,7 @@ pub fn draw(o: &mut Overlay, caption: &Caption, hold: &Hold, outside: bool) {
         speech(o, line, foot, hold.scale);
     }
     if let Some(control) = caption.control {
-        draw_control(o, control, hold, [o.width * 0.5, middle], hold.tall(), caption);
+        draw_control(o, control, hold, [o.width * hold.across, middle], hold.tall(), caption);
     }
 }
 

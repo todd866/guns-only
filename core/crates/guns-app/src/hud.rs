@@ -20,7 +20,7 @@ use crate::timing::Second;
 use guns_core::frame::{Leg, Side};
 use guns_core::math::{TAU, cos, remainder, wrap_tau};
 use guns_core::units::{FT, KT, NM, deg, to_deg, to_ft, to_kt};
-use guns_core::{Device, Frame, V3};
+use guns_core::{Device, Frame, JetFrame, JetKind, V3};
 use guns_flight::Handling;
 use guns_flight::helo::Help;
 use guns_render::Camera;
@@ -142,7 +142,8 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         // With one thing to look at, nothing else is on the glass.
         let bare = s.mission.as_ref().is_some_and(|m| (m.run.is_live() || m.run.low().is_some()) && m.easy);
-        if bare {
+        let dials = has_dials(s.view, &s.frame.player);
+        if bare || dials {
         } else if s.view == View::Cockpit && s.sees(Item::Ladder) {
             attitude(&mut o, s, ink);
         } else if s.sees(Item::Ring) && s.frame.approach.leg == Leg::None {
@@ -151,6 +152,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         match &s.glass {
             _ if bare => {}
             Some(g) => glass::numbers(&mut o, s, g, ink),
+            None if dials => {}
             None => numbers(&mut o, s, ink),
         }
         let alone = s.frame.wing.lead.is_none() || s.frame.approach.leg != Leg::None;
@@ -237,7 +239,8 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     if s.menu.page == Page::Flying && s.crashed.is_none() && s.card.is_none() {
         let hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.above());
-        caption::draw(&mut o, &s.learn.caption, &hold, s.view == View::Chase);
+        let hold = if s.glass.is_none() && has_dials(s.view, &s.frame.player) { hold.beside(o.width) } else { hold };
+        caption::draw(&mut o, &s.learn.caption, &hold, words_go_up(s.view, &s.frame.player));
         if s.learn.way_out {
             note(&mut o, s, caption::way_out(s.device), 150.0, WHITE);
         }
@@ -247,6 +250,16 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         timing(&mut o, s, second, display);
     }
     o
+}
+
+/// The trainer has round dials and no glass to read. On a phone, where they are too small, the numbers are there too.
+pub(crate) fn has_dials(view: View, jet: &JetFrame) -> bool {
+    view == View::Cockpit && jet.kind == JetKind::Swift
+}
+
+/// What is said goes above the middle: from behind it would be on the jet, and in the trainer on the dials.
+pub(crate) fn words_go_up(view: View, jet: &JetFrame) -> bool {
+    view == View::Chase || has_dials(view, jet)
 }
 
 fn note(o: &mut Overlay, s: &Shown, words: &str, y: f32, ink: Ink) {
@@ -1241,7 +1254,7 @@ mod tests {
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
                                     elsewhere: (card.is_none() && view == View::Cockpit)
-                                        .then_some(Elsewhere { helicopter: helo.is_some(), map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
+                                        .then_some(Elsewhere { craft: if helo.is_some() { crate::Craft::Heron } else { crate::Craft::Raptor }, map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,

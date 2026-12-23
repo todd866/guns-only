@@ -37,8 +37,15 @@ pub enum Intent {
     Stick(Stick),
 }
 
+mod trainer;
+pub use trainer::Seat;
+use trainer::Worn as _;
+
 pub struct Flight {
+    /// What is flown; or, in the trainer, what stands for it to everybody else.
     pub jet: Jet,
+    /// The trainer and whoever has its controls, when that is what is flown.
+    pub seat: Option<Box<Seat>>,
     pilot: Pilot,
     thumb: Option<ThumbPilot>,
     helper: Option<Helper>,
@@ -221,6 +228,7 @@ impl Flight {
         jet.spool = lever;
         Flight {
             jet,
+            seat: None,
             pilot: Pilot::default(),
             thumb: None,
             helper: None,
@@ -323,6 +331,9 @@ impl Flight {
         if self.rollout.is_none() && self.circuit.leg == Leg::None {
             stick = self.beside_somebody(intent, stick);
         }
+        if self.seat.is_some() {
+            return self.fly_the_trainer(intent, stick, land);
+        }
         if let (Some(rollout), Some(runway)) = (&mut self.rollout, &self.runway) {
             let lever = match stick.power {
                 Power::Lever(x) => x,
@@ -362,21 +373,7 @@ impl Flight {
         if is != was {
             self.tell(if is { EventKind::GcasOn } else { EventKind::GcasOff });
         }
-        if !is && self.wing.help != Help::None && !self.wing.friends.is_empty() && !stick.override_limit {
-            let was = self.avoid.flying.is_some();
-            let near: Vec<Spot> = self.wing.friends.iter().filter(|f| !f.fallen && !f.follows_the_player() && f.is_near(self.jet.pos)).map(Friend::spot).collect();
-            self.avoid.watch(&self.jet, &near, 0.0);
-            let is = self.avoid.flying.is_some();
-            if is {
-                stick = self.avoid.stick(&self.jet);
-                (self.thumb, self.helper) = (None, None);
-            }
-            if is != was {
-                self.tell(if is { EventKind::AvoidOn } else { EventKind::AvoidOff });
-            }
-        } else {
-            self.avoid = Avoid::default();
-        }
+        let stick = self.keep_apart(stick, is);
         // With the browser game's laws a fast roll shoves the jet down as it goes, which is the last thing
         // wanted here. The escape is always flown with them put right.
         let law = self.jet.law;
@@ -435,6 +432,26 @@ impl Flight {
         }
     }
 
+    /// Whoever is about to touch somebody has it flown clear for him, unless the ground is what matters now.
+    fn keep_apart(&mut self, stick: Stick, busy: bool) -> Stick {
+        if busy || self.wing.help == Help::None || self.wing.friends.is_empty() || stick.override_limit {
+            self.avoid = Avoid::default();
+            return stick;
+        }
+        let was = self.avoid.flying.is_some();
+        let near: Vec<Spot> = self.wing.friends.iter().filter(|f| !f.fallen && !f.follows_the_player() && f.is_near(self.jet.pos)).map(Friend::spot).collect();
+        self.avoid.watch(&self.jet, &near, 0.0);
+        let is = self.avoid.flying.is_some();
+        if is != was {
+            self.tell(if is { EventKind::AvoidOn } else { EventKind::AvoidOff });
+        }
+        if !is {
+            return stick;
+        }
+        (self.thumb, self.helper) = (None, None);
+        self.avoid.stick(&self.jet)
+    }
+
     /// Turn what the player asks into a stick.
     fn wish(&mut self, intent: &Intent) -> Stick {
         let guide = self.runway.and_then(|r| self.circuit.guide(&self.jet, &r));
@@ -456,7 +473,7 @@ impl Flight {
                     override_limit: c.override_limit,
                     ..Default::default()
                 };
-                if !self.jet.gear.down || self.rollout.is_some() || c.override_limit {
+                if !self.jet.gear.down || self.rollout.is_some() || c.override_limit || self.seat.is_some() {
                     return stick;
                 }
                 // With the wheels down everything is gentler, and a centred stick keeps the path in a turn.
@@ -753,6 +770,7 @@ impl Flight {
             running: self.startup.map_or(1.0, |s| s.frame().turning),
             ..Default::default()
         }
+        .worn(self.seat.as_deref())
     }
 }
 

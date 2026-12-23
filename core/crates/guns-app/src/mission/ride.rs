@@ -111,9 +111,8 @@ impl Ride {
     }
 
     pub fn begin(&mut self, b: &mut Base, flight: &Flight) {
-        let jet = &flight.jet;
         if self.model.trace.is_empty() {
-            self.model = Flown::properly(&self.figure, jet, self.heading());
+            self.model = Flown::properly(&self.figure, flight, self.heading());
         }
         self.to(Part::Before);
         (self.flown, self.marks, self.why) = (Flown::default(), Vec::new(), None);
@@ -294,6 +293,10 @@ impl Ride {
             return Intent::Stick(Stick { roll: crate::safety::roll_to(jet, bank), ..hers });
         }
         let Intent::Hands(c) = intent else { return intent };
+        // The trainer's stick is the trainer's. Whoever has asked for help has an arm that feels for the load.
+        if flight.seat.is_some() && !helped {
+            return intent;
+        }
         let g = if c.pitch > 0.0 { 1.0 + (REACH.0 * self.figure.g - 1.0) * c.pitch } else { 1.0 - (1.0 - REACH.1) * -c.pitch };
         let roll = if helped && c.roll.abs() < 0.05 && self.part == Part::In { 0.5 * in_plane(jet, self.heading()) } else { c.roll };
         Intent::Stick(Stick { g: Some(g), roll, yaw: c.yaw, power: Power::Lever(crate::flight::lever(c.throttle)), ..Default::default() })

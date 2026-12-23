@@ -16,7 +16,7 @@ use guns_app::helo::{HeloFlight, Sortie};
 use guns_app::helo_guest::Guest;
 use guns_app::helo_view::{HeloChase, Seen as Written, cockpit, write};
 use guns_core::frame::{Rotors, Surfaces};
-use guns_app::{App, Go, HeloAssets};
+use guns_app::{App, Craft, CraftAssets, Go};
 use guns_core::{Device, DeviceInput, button};
 use guns_core::{Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, units::deg, v3};
 use guns_render::jets::CockpitFiles;
@@ -247,12 +247,12 @@ fn scene(args: &[String]) {
         app.set_shape(size);
     }
     let device = if phone { Device::Touch } else { Device::Pad };
-    let helo = HeloAssets::read(&assets()).and_then(HeloAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+    let helo = CraftAssets::read(Craft::Heron, &assets()).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
     let none = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
     app.advance(0.0, &none);
     app.fly_to(go, &none);
-    app.wants_helicopter();
-    stage.bring_helicopter(&mut app, &helo);
+    app.wants();
+    stage.bring(&mut app, &helo);
     stage.clouds(&app.scene().weather);
     let mut listener = guns_app::helo_guest::Listener::new(device, 0.55, 16);
     // A few pictures from the middle are enough while something is being made: from this second, and so many.
@@ -320,7 +320,7 @@ fn winter(args: &[String]) {
 /// seats.
 fn app(args: &[String]) {
     let (mut stage, mut app, size, folder) = crate::fly::begin(args, false, b"view cockpit");
-    let files = HeloAssets::read(&assets()).and_then(HeloAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+    let files = CraftAssets::read(Craft::Heron, &assets()).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
     let mut time = 0.0;
     let mut frames = |stage: &mut Stage, app: &mut App, n: u32, input: DeviceInput| {
         for i in 0..n {
@@ -346,10 +346,10 @@ fn app(args: &[String]) {
     crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-1-menu.png"));
     for (trip, name) in [(Go::Clearing, "clearing"), (Go::Ship, "ship"), (Go::Rescue, "rescue"), (Go::Hover, "free")] {
         app.fly_to(trip, &none);
-        if app.wants_helicopter() {
+        if app.wants().is_some() {
             frames(&mut stage, &mut app, 30, none);
             crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-2-wait.png"));
-            stage.bring_helicopter(&mut app, &files);
+            stage.bring(&mut app, &files);
         }
         frames(&mut stage, &mut app, 30, none);
         crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-{name}-begins.png"));
@@ -362,7 +362,7 @@ fn app(args: &[String]) {
 }
 
 /// The Mac's detail at three scales and the Apple TV's at two. The apps begin at 0.60 and 0.50.
-const SETTINGS: [(&str, (u32, u32), Quality); 5] = [
+pub(crate) const SETTINGS: [(&str, (u32, u32), Quality); 5] = [
     ("mac-1.00", (2560, 1664), Quality { scale: 1.0, ..Quality::MAC }),
     ("mac-0.77", (2560, 1664), Quality { scale: 0.77, ..Quality::MAC }),
     ("mac-0.60", (2560, 1664), Quality { scale: 0.60, ..Quality::MAC }),
@@ -380,12 +380,12 @@ fn time_scenes(args: &[String]) {
             let files = guns_app::Assets::read_for(&place, b"over alaska-knik").expect("the game's files");
             let ground = stage.load_all(&files).expect("files that load");
             let mut app = App::new(Box::new(ground), b"begun yes\nover alaska-knik", false);
-            let helo = HeloAssets::read(&place).and_then(HeloAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+            let helo = CraftAssets::read(Craft::Heron, &place).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
             let none = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
             app.advance(0.0, &none);
             app.fly_to(go, &none);
-            app.wants_helicopter();
-            stage.bring_helicopter(&mut app, &helo);
+            app.wants();
+            stage.bring(&mut app, &helo);
             stage.clouds(&app.scene().weather);
             let mut listener = guns_app::helo_guest::Listener::new(Device::Pad, 0.55, 16);
             let (mut waiting, mut done) = (None, Vec::new());
@@ -411,7 +411,7 @@ fn time_scenes(args: &[String]) {
     }
 }
 
-fn report(setting: &str, name: &str, done: &[std::time::Instant]) {
+pub(crate) fn report(setting: &str, name: &str, done: &[std::time::Instant]) {
     let mut ms: Vec<f64> = done.windows(2).skip(40).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).collect();
     ms.sort_by(f64::total_cmp);
     let at = |share: f64| ms.get(((ms.len().max(1) - 1) as f64 * share) as usize).copied().unwrap_or(f64::NAN);

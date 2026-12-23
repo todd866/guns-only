@@ -1,10 +1,10 @@
 //! Flight school: a manoeuvre flown for an instructor, and what she writes about it.
 
-use guns_app::App;
+use guns_app::{App, Craft};
 use guns_app::mission::Stage;
 use guns_app::mission::figure::{Grade, Item};
 use guns_app::scripted::{Player, Skill, fly};
-use guns_core::{Device, DeviceInput, key};
+use guns_core::{Device, DeviceInput, JetKind, key};
 use guns_render::guns_world::{Ground, Pack};
 use std::sync::{Arc, OnceLock};
 
@@ -18,6 +18,10 @@ fn app(more: &str) -> App {
     });
     let mut app = App::new(Box::new(ground.clone()), &[SEEN, more.as_bytes()].concat(), false);
     assert!(app.begin_mission("loop"));
+    // Her aircraft has files of its own, which are asked for once.
+    assert_eq!((app.wants(), app.wants()), (Some(Craft::Swift), None));
+    app.arrives(Craft::Swift, true);
+    assert_eq!(app.frame().player.kind, JetKind::Swift);
     app
 }
 

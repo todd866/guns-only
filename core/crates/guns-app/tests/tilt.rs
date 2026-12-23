@@ -209,7 +209,7 @@ fn the_helicopter_tilts_with_the_phone_and_keeps_its_height() {
     p.tilt = Some([0.0; 2]);
     p.app.fly_to(Go::Clearing, &DeviceInput::default());
     p.frames(30, DeviceInput::default());
-    p.app.helicopter_arrives(true);
+    p.app.arrives(guns_app::Craft::Heron, true);
     p.frames(60, DeviceInput::default());
     assert_eq!((p.app.frame().player.kind, p.app.buttons()), (JetKind::Heron, Buttons::TiltedHelicopter));
     let height = p.app.frame().player.pos.y;
