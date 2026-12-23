@@ -131,6 +131,8 @@ pub struct Trainer {
     /// The air behind somebody else, set before each tick by whoever knows who is near.
     pub outside: Outside,
     washed_pitch: f64,
+    /// Seconds since there was a hand on the stick.
+    let_go: f64,
     washed_yaw: f64,
     /// The load at the stick, which is ahead of the middle.
     at_the_stick: f64,
@@ -171,6 +173,7 @@ impl Trainer {
             broken: None,
             outside: Outside::default(),
             washed_pitch: 0.0,
+            let_go: 1.0,
             washed_yaw: 0.0,
             at_the_stick: 1.0,
             ticks: 0,
@@ -290,9 +293,10 @@ impl Trainer {
         self.stick_force = if pull >= 0.0 { pull * feel::PULL } else { pull * feel::PUSH };
         self.trim += h.trim.clamp(-1.0, 1.0) * feel::TRIM_RATE * DT;
         let grounded = self.squash.iter().any(|s| *s > 0.0);
-        // Nobody trims on his back, or for a hill he is about to be over.
-        let upright = smoothstep(self.att.up().y, 0.35, 0.75);
-        if self.help.trim && pull.abs() < 0.04 && !grounded && upright > 0.0 {
+        // Nobody trims on his back, or between two pulls.
+        let upright = smoothstep(self.att.up().y, -0.2, 0.2);
+        self.let_go = if pull.abs() < 0.04 { self.let_go + DT } else { 0.0 };
+        if self.help.trim && self.let_go > 0.5 && !grounded && upright > 0.0 {
             // What the path would need, less what it gets: the tail is trimmed a little that way.
             let short = self.att.up().y.max(0.0) - self.g.clamp(-1.0, 4.0);
             let gentle = 60.0 / impact.max(40.0);

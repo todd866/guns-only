@@ -109,7 +109,7 @@ impl Avoid {
             let to = him.pos - me.pos;
             let closing = -(him.vel - me.vel).dot(to.unit_or(V3::UP));
             // Nobody who is where he belongs is in the way: being near is not the trouble, coming nearer is.
-            let now = touch::room((me.pos, me.att), (him.pos, him.att));
+            let now = touch::between_two((me.build, me.pos, me.att), (him.build, him.pos, him.att));
             let enough = LEAST.min(0.7 * now.max(0.0)) + PER_SPEED * (closing - 1.0).max(0.0);
             let ways = ways_out(&me, him, jet);
             // Nearly always the first will do, and then there is nothing to choose.
@@ -162,6 +162,7 @@ fn leaves(jet: &Jet, him: &Spot, (to, g): (f64, f64)) -> f64 {
     // His turn goes on: the pull he has now swings round with him.
     let swing = him.vel.cross(him.acc) * (1.0 / him.vel.length_sq().max(1.0));
     let alpha = jet.alpha();
+    let build = Spot::of(jet).build;
     let mut least = f64::MAX;
     let mut t = 0.0;
     while t < SECONDS {
@@ -180,7 +181,7 @@ fn leaves(jet: &Jet, him: &Spot, (to, g): (f64, f64)) -> f64 {
         t += step;
         let nose = (vel.unit_or(along) * cos(alpha) + lift * sin(alpha)).unit();
         let att = Quat::look(nose, lift);
-        let room = touch::room((pos, att), (his, him.att));
+        let room = touch::between_two((build, pos, att), (him.build, his, him.att));
         least = least.min(room);
         if room > 30.0 && (his - pos).dot(going - vel) > 0.0 {
             break;

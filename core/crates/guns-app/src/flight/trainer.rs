@@ -3,7 +3,8 @@
 //! that, and shows the result as a jet again. A player's own hands go straight through.
 
 use super::{Flight, Intent};
-use crate::wing::Body;
+use crate::wing::{Body, Order};
+use crate::wing::touch::Build;
 use crate::land::Land;
 use crate::runway::{Fault, Rollout, Touchdown};
 use guns_core::frame::{Dials, Leg, Surfaces};
@@ -51,7 +52,9 @@ impl Arm {
         let turning = t.rates.y - G0 * (self.felt - 1.0) / t.vel.length().max(40.0);
         // Slow, the nose answers late: he moves the stick further at first and takes it off again.
         let sluggish = (each - 5.0).max(0.0);
-        let force = (g - 1.0) * each + self.pull + 1.1 * sluggish * (g - self.felt) - (9.0 + 3.2 * sluggish) * turning - 30.0 * over;
+        // Whatever was in the trim, he feels it before anything bends.
+        let hard = 4.0 * each * (t.g - 5.9).max(0.0);
+        let force = (g - 1.0) * each + self.pull + 1.1 * sluggish * (g - self.felt) - (9.0 + 3.2 * sluggish) * turning - 30.0 * over - hard;
         (force / if force > 0.0 { data::feel::PULL } else { data::feel::PUSH }).clamp(-1.0, 1.0)
     }
 }
@@ -147,7 +150,16 @@ impl Flight {
             self.rollout = Some(Rollout::new(&self.jet, None));
         }
         // Whoever he is to fly with learns in one too.
+        self.wing.build = Build::Swift;
+        if let Some((_, place)) = &mut self.wing.with {
+            *place = place.of(Build::Swift);
+        }
         for friend in &mut self.wing.friends {
+            for order in &mut friend.orders {
+                if let Order::With { place, .. } | Order::Find { place } | Order::Follow { place, .. } = order {
+                    *place = place.of(Build::Swift);
+                }
+            }
             if let Body::Flight(theirs) = &mut friend.body {
                 let law = theirs.jet.law;
                 let taken = std::mem::replace(&mut **theirs, Flight::new(law));
@@ -185,7 +197,9 @@ impl Flight {
             self.tell(if is { EventKind::GcasOn } else { EventKind::GcasOff });
         }
 
-        let own = matches!(intent, Intent::Hands(_)) && !is && stick.g.is_none();
+        let stick = if grounded { stick } else { self.keep_apart(stick, is) };
+
+        let own = matches!(intent, Intent::Hands(_)) && !is && self.avoid.flying.is_none() && stick.g.is_none();
         self.take_the_controls(&mut seat, intent, &stick, own);
         let t = &mut seat.trainer;
         // The wake was worked out for the jet's wing. This one is a fifth of its area and little more than half as wide.

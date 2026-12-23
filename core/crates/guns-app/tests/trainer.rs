@@ -7,6 +7,7 @@ use guns_app::runway::Runway;
 use guns_app::help::{Lean, Ring};
 use guns_app::thumb::{SPEED_START, Thumb};
 use guns_app::flight::PLAYER;
+use guns_app::wing::touch::{Build, between_two};
 use guns_app::wing::{Body, FINGERTIP, Friend, Order, Spot, Wing};
 use guns_core::frame::{Leg, WingPhase};
 use guns_core::units::{FT, KT, deg, to_deg};
@@ -167,7 +168,7 @@ fn another_of_its_kind_flies_on_it() {
         let right = if (40..70).contains(&seconds) { 0.35 } else { 0.0 };
         f.step(&Intent::Lean(Lean { right, speed: 300.0 * KT, ..Default::default() }), &Field);
         assert!(f.crashed.is_none(), "{:?} at {seconds}", f.fault);
-        let off = (f.wing.friends[0].spot().pos - place.at(&Spot::of(&f.jet))).length();
+        let off = (f.wing.friends[0].spot().pos - place.of(Build::Swift).at(&Spot::of(&f.jet))).length();
         if (25..40).contains(&seconds) {
             level = level.max(off);
         } else if seconds >= 40 {
@@ -200,6 +201,32 @@ fn it_catches_and_follows_a_leader() {
     }
     println!("following after {settled:?} s, {:?}", f.frame(&Field).wing);
     assert!(settled.is_some());
+}
+
+/// Somebody who flies straight at his leader: the man behind takes it in time.
+#[test]
+fn whoever_flies_at_his_leader_is_turned_away() {
+    let mut turned = 0;
+    for (right, up, back) in [(-120.0, -20.0, -300.0), (60.0, 40.0, -200.0), (150.0, -60.0, -80.0), (-40.0, 0.0, -350.0), (200.0, 30.0, 0.0)] {
+        let him = v3(0.0, 3_000.0, 0.0);
+        let mut f = Flight::begin(Handling::Corrected, him + v3(right, up, back), V3::FORWARD, 320.0 * KT);
+        let lead = Flight::begin(Handling::Corrected, him, V3::FORWARD, 300.0 * KT);
+        f.wing = Wing::of(vec![Friend::new(JetId(9), Body::Flight(Box::new(lead)), vec![Order::Turn { bank: 0.0, knots: 300.0 }])]);
+        let mut f = f.in_the_trainer();
+        let (mut nearest, mut avoided) = (f64::MAX, false);
+        for _ in 0..40 * 120 {
+            let him = f.wing.friends[0].spot();
+            let to = him.pos + him.vel * 0.3 - f.jet.pos;
+            f.step(&Intent::Ring(Ring { heading: to.heading(), climb: to.elevation(), power: 0.0, speed: him.vel.length() + 20.0 }), &Field);
+            assert!(f.crashed.is_none(), "from {right} {up} {back}");
+            avoided |= f.frame(&Field).events.iter().any(|e| e.kind == EventKind::AvoidOn);
+            let (me, him) = (Spot::of(&f.jet), f.wing.friends[0].spot());
+            nearest = nearest.min(between_two((me.build, me.pos, me.att), (him.build, him.pos, him.att)));
+        }
+        println!("from {right} {up} {back}: never nearer than {nearest:.1} m");
+        turned += u32::from(avoided);
+    }
+    assert!(turned >= 3);
 }
 
 /// Chosen in the menu it is waited for once, flown again when the flight begins again, and left for the jet.

@@ -49,6 +49,8 @@ pub struct Wing {
     /// Who the player is to fly with, and where beside him.
     pub with: Option<(JetId, Place)>,
     pub help: Help,
+    /// What the player flies.
+    pub build: touch::Build,
     /// Everybody on a taxiway has been told to stand still.
     pub hold: bool,
     /// On the way under the leader to his other side.
@@ -96,11 +98,11 @@ impl Wing {
     /// A step nearer to him, or further out: following, then beside him with room to look about, then close.
     /// The player stays on the side he is on.
     pub fn close_up(&mut self, closer: bool) {
-        const STEPS: [Place; 3] = [FOLLOW, ROUTE, FINGERTIP];
+        let steps = [FOLLOW, ROUTE, FINGERTIP.of(self.build)];
         if let Some((_, place)) = &mut self.with {
-            let now = STEPS.iter().rposition(|p| place.right.abs() <= p.right).unwrap_or(0);
+            let now = steps.iter().rposition(|p| place.right.abs() <= p.right).unwrap_or(0);
             self.cross = None;
-            let next = STEPS[if closer { (now + 1).min(2) } else { now.saturating_sub(1) }];
+            let next = steps[if closer { (now + 1).min(2) } else { now.saturating_sub(1) }];
             *place = if place.right < 0.0 { next.left() } else { next };
             self.facts.settled = 0.0;
             self.facts.phase = WingPhase::Closing;
@@ -163,7 +165,7 @@ impl Wing {
         let mut hit = false;
         for f in self.friends.iter_mut().filter(|f| !f.fallen && !matches!(f.body, Body::Roll(_))) {
             let him = f.spot();
-            if (him.pos - me.pos).length_sq() < 400.0 && touch::room((me.pos, me.att), (him.pos, him.att)) < 0.0 {
+            if (him.pos - me.pos).length_sq() < 400.0 && touch::between_two((me.build, me.pos, me.att), (him.build, him.pos, him.att)) < 0.0 {
                 f.hit();
                 hit = true;
             }
@@ -219,7 +221,7 @@ impl Wing {
     /// One button for somebody who has only one: in to his wing by the usual steps, and then across.
     pub fn closer_or_across(&mut self) {
         match self.with {
-            Some((_, p)) if p.right.abs() > FINGERTIP.right + 1.0 => self.close_up(true),
+            Some((_, p)) if p.right.abs() > FINGERTIP.of(self.build).right + 1.0 => self.close_up(true),
             _ => self.cross_under(),
         }
     }

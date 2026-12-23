@@ -2,7 +2,7 @@
 
 use super::join::{self, Hold, Place};
 use super::avoid::{self, Avoid};
-use super::touch;
+use super::touch::{self, Build};
 use super::rail::{Rail, bank_for};
 use super::roll::Roll;
 use crate::circuit;
@@ -30,6 +30,7 @@ pub struct Spot {
     pub att: Quat,
     /// Calibrated airspeed, or near enough.
     pub cas: f64,
+    pub build: Build,
 }
 
 impl Spot {
@@ -47,6 +48,7 @@ impl Spot {
             rolling: jet.rates.x,
             att: jet.att,
             cas: jet.cas(),
+            build: if jet.worn.is_some() { Build::Swift } else { Build::Raptor },
         }
     }
 
@@ -444,7 +446,7 @@ impl Friend {
             return;
         }
         let will_hit = (1..=8).map(|i| f64::from(i) * SEES / 8.0).any(|t| {
-            touch::room((him.pos, him.att), (player.pos + drift * t, player.att)) < 0.5
+            touch::between_two((him.build, him.pos, him.att), (player.build, player.pos + drift * t, player.att)) < 0.5
         });
         self.alarm = if will_hit { self.alarm + DT } else { 0.0 };
         if self.alarm > BELIEVES {

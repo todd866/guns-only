@@ -373,21 +373,7 @@ impl Flight {
         if is != was {
             self.tell(if is { EventKind::GcasOn } else { EventKind::GcasOff });
         }
-        if !is && self.wing.help != Help::None && !self.wing.friends.is_empty() && !stick.override_limit {
-            let was = self.avoid.flying.is_some();
-            let near: Vec<Spot> = self.wing.friends.iter().filter(|f| !f.fallen && f.is_near(self.jet.pos)).map(Friend::spot).collect();
-            self.avoid.watch(&self.jet, &near);
-            let is = self.avoid.flying.is_some();
-            if is {
-                stick = self.avoid.stick(&self.jet);
-                (self.thumb, self.helper) = (None, None);
-            }
-            if is != was {
-                self.tell(if is { EventKind::AvoidOn } else { EventKind::AvoidOff });
-            }
-        } else {
-            self.avoid = Avoid::default();
-        }
+        let stick = self.keep_apart(stick, is);
         // With the browser game's laws a fast roll shoves the jet down as it goes, which is the last thing
         // wanted here. The escape is always flown with them put right.
         let law = self.jet.law;
@@ -444,6 +430,26 @@ impl Flight {
             }
             _ => {}
         }
+    }
+
+    /// Whoever is about to touch somebody has it flown clear for him, unless the ground is what matters now.
+    fn keep_apart(&mut self, stick: Stick, busy: bool) -> Stick {
+        if busy || self.wing.help == Help::None || self.wing.friends.is_empty() || stick.override_limit {
+            self.avoid = Avoid::default();
+            return stick;
+        }
+        let was = self.avoid.flying.is_some();
+        let near: Vec<Spot> = self.wing.friends.iter().filter(|f| !f.fallen && f.is_near(self.jet.pos)).map(Friend::spot).collect();
+        self.avoid.watch(&self.jet, &near);
+        let is = self.avoid.flying.is_some();
+        if is != was {
+            self.tell(if is { EventKind::AvoidOn } else { EventKind::AvoidOff });
+        }
+        if !is {
+            return stick;
+        }
+        (self.thumb, self.helper) = (None, None);
+        self.avoid.stick(&self.jet)
     }
 
     /// Turn what the player asks into a stick.
