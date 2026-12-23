@@ -211,6 +211,8 @@ pub enum Go {
     SchoolFollow,
     /// In the tug or the truck, wherever they like.
     Drive,
+    /// An errand: by truck and on foot.
+    Errand,
     /// A jet behind it.
     Tow,
     /// Laps of the runway.
@@ -262,7 +264,7 @@ impl Go {
     pub const HELICOPTER_FOR_TWO: [Go; 11] = [Go::Crew, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Auto, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     pub const SCHOOL: [Go; 9] =
         [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::Closed, Go::SchoolFollow, Go::Loop, Go::NoRadio, Go::ToValley];
-    pub const ALASKA: [Go; 19] = [
+    pub const ALASKA: [Go; 20] = [
         Go::Push,
         Go::Low,
         Go::Flypast,
@@ -271,6 +273,7 @@ impl Go {
         Go::Back,
         Go::Tow,
         Go::Drive,
+        Go::Errand,
         Go::Gravel,
         Go::KnikArm,
         Go::Ramp06,
@@ -284,7 +287,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 43] = [
+    const WORDS: [(&str, Go); 44] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -319,6 +322,7 @@ impl Go {
         ("alaska-trail", Go::Trail),
         ("alaska-back", Go::Back),
         ("alaska-drive", Go::Drive),
+        ("alaska-errand", Go::Errand),
         ("alaska-tow", Go::Tow),
         ("alaska-bar", Go::Gravel),
         ("alaska-knik", Go::KnikArm),
@@ -432,6 +436,7 @@ impl Go {
             Go::Pair => "REJOIN FOR TWO",
             Go::Back => "BACK UP A C-17",
             Go::Drive => "DRIVE ABOUT",
+            Go::Errand => "THROUGH THE GATE TO THE JET",
             Go::Tow => "TOW A JET",
             Go::Gravel => "LAND ON A GRAVEL BAR",
             Go::Ramp => "FROM THE RAMP",

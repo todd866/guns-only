@@ -39,6 +39,7 @@ mod life;
 mod metalfx;
 mod mission;
 mod drive;
+mod foot;
 mod tow;
 mod nordo;
 mod push;
@@ -66,6 +67,8 @@ fn main() {
         Some("nordo") => nordo::run(&args[1..]),
         Some("tow") => tow::run(&args[1..]),
         Some("drive") => drive::run(&args[1..]),
+        Some("foot") => foot::run(&args[1..]),
+        Some("errands") => foot::errands(&args[1..]),
         Some("back") => back::run(&args[1..]),
         Some("ramp") => fly::ramp(&args[1..]),
         Some("crowd") => fly::crowd(&args[1..]),

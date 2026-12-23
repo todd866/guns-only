@@ -165,6 +165,22 @@ impl Sound {
         self.heard.wear(Wearing::Nothing);
     }
 
+    /// Out of doors on one's own feet.
+    pub fn listen_walk(&mut self, seconds: f64, playing: bool, settings: &Settings) {
+        self.heard = Heard {
+            clock: (seconds % 4_096.0) as f32,
+            playing: if playing { 1.0 } else { 0.0 },
+            volume: settings.gain(),
+            outside: 1.0,
+            alive: 1.0,
+            stopped: 1.0,
+            counts: self.heard.counts,
+            ..Default::default()
+        };
+        self.heard.set_place(guns_audio::Place::CarPark);
+        self.heard.wear(Wearing::Nothing);
+    }
+
     /// After every tick of the small aeroplane's flight.
     pub fn tick_bush(&mut self, frame: &Frame, bush: &Bush) {
         for event in &frame.events {

@@ -78,6 +78,8 @@ pub fn model(shape: Shape) -> Model {
         Shape::HandWheel => (driven::hand_wheel(), driven::hand_wheel(), [NOTHING; 2]),
         Shape::TowBar => (driven::tow_bar(), driven::tow_bar(), [[0.10, 0.05, 2.2, 0.0, 2.2, 0.8], NOTHING]),
         Shape::Chock => (driven::chock(), driven::chock(), [NOTHING; 2]),
+        Shape::Barrier => (driven::barrier(), driven::barrier(), [[0.05, 0.05, 2.7, 0.0, 2.7, 0.9], NOTHING]),
+        Shape::Booth => (driven::booth(), driven::booth(), [[0.22, 0.55, 0.22, 0.55, 0.0, 1.0], NOTHING]),
         Shape::Line => (driven::line(), driven::line(), [NOTHING; 2]),
         Shape::Needle => (driven::needle(), driven::needle(), [NOTHING; 2]),
         Shape::Skid => (driven::skid(), driven::skid(), [NOTHING; 2]),

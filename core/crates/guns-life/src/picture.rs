@@ -49,6 +49,9 @@ pub enum Shape {
     /// From the nose wheel of a jet to whatever pulls it, along z.
     TowBar,
     Chock,
+    /// The arm of a gate, along z from its post, and what the post stands in.
+    Barrier,
+    Booth,
     /// A metre of painted line.
     Line,
     /// The hand of a dial, pointing up.
@@ -68,14 +71,14 @@ pub enum Shape {
 }
 
 impl Shape {
-    pub const ALL: [Shape; 47] = [
+    pub const ALL: [Shape; 49] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
         Shape::Crane, Shape::Cow, Shape::Horse, Shape::Sheep, Shape::Moose, Shape::Bear,
         Shape::Person, Shape::Washing,
         Shape::OwnTug, Shape::OwnTruck, Shape::TruckGlass, Shape::TruckCab, Shape::RoadWheel,
-        Shape::HandWheel, Shape::Driver, Shape::TowBar, Shape::Chock, Shape::Line, Shape::Needle, Shape::Skid,
+        Shape::HandWheel, Shape::Driver, Shape::TowBar, Shape::Chock, Shape::Barrier, Shape::Booth, Shape::Line, Shape::Needle, Shape::Skid,
         Shape::Jumbo, Shape::Widebody, Shape::Airliner, Shape::Commuter,
         Shape::Lightplane, Shape::Cub, Shape::Glider, Shape::Rotorcraft,
     ];
