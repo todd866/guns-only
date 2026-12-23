@@ -54,7 +54,14 @@ export function menusByKeys(page, press) {
 /** `size` says how large the phone is just now. */
 export function menusByFinger(page, tap, size) {
   const at = async name => {
-    const [x, y] = (await once(page, name, l => l.name === name && l.at)).find(l => l.name === name).at;
+    // The edges of the glass may be known a picture later than the page, and move all of it.
+    let at, was;
+    do {
+      was = at;
+      at = (await once(page, name, l => l.name === name && l.at)).find(l => l.name === name).at;
+      await nextPicture(page);
+    } while (String(at) !== String(was));
+    const [x, y] = at;
     const { width, height } = size();
     return [x * width, y * height];
   };
