@@ -1,6 +1,7 @@
 //! Somebody on a taxiway: a place on a line and a speed, and manners toward whoever is ahead.
 
 use super::friend::Spot;
+use super::touch::Build;
 use crate::land::Land;
 use crate::taxi::{Path, follow, on_wheels};
 use guns_core::units::deg;
@@ -58,7 +59,7 @@ impl Roll {
     }
 
     pub fn spot(&self) -> Spot {
-        Spot { pos: self.pos, vel: self.vel, acc: V3::ZERO, bank: 0.0, rolling: 0.0, att: self.att, cas: self.speed }
+        Spot { pos: self.pos, vel: self.vel, acc: V3::ZERO, bank: 0.0, rolling: 0.0, att: self.att, cas: self.speed, build: Build::Raptor }
     }
 
     pub fn frame(&self) -> JetFrame {

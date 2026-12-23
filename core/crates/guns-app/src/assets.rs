@@ -14,11 +14,11 @@ pub const FILES: [&str; 9] = [
     "models/f22_lod0.glb",
     "models/f22_lod1.glb",
     "models/f22_lod2.glb",
-    "models/f22_color.png",
-    "models/f22_detail.png",
+    "models/f22_color.webp",
+    "models/f22_detail.webp",
     "models/cockpit.glb",
-    "models/cockpit_color.png",
-    "models/cockpit_detail.png",
+    "models/cockpit_color.webp",
+    "models/cockpit_detail.webp",
 ];
 
 /// The runway's lights, bright enough to find it by in the evening sun.

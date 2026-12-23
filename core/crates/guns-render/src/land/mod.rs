@@ -34,7 +34,7 @@ use crate::{Camera, FRAME_WGSL, Gpu, LIGHT_WGSL, Light};
 use arrive::{Arrival, Arrived, Prepared};
 use clear::Built;
 use crowd::{Crowd, ORIGINS, Placed, ROOM};
-use hill_shadow::Casting;
+use hill_shadow::{Casting, HillShade};
 use kit::{Corner, Kit};
 use made::{Made, Point, Strip};
 use paint::{Ink, Paint};
@@ -236,6 +236,8 @@ pub struct Land {
     /// Where the middle of each square of the map lies from the eye: see grid.rs.
     squares: wgpu::Buffer,
     loaded: Option<Loaded>,
+    /// Land that is all here and not yet shown, with the shadows of its hills.
+    waiting: Option<(Loaded, HillShade)>,
     frame: Drawn,
 }
 
@@ -348,6 +350,7 @@ impl Land {
                 mapped_at_creation: false,
             }),
             loaded: None,
+            waiting: None,
             frame: Drawn::default(),
         }
     }
@@ -374,8 +377,36 @@ impl Land {
     /// towns, if what was laid of them is in the arrival.
     pub fn settle(&mut self, gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>) -> Result<(), LandError> {
         self.expect(gpu, arrival.map());
-        self.loaded = Some(Loaded::new(gpu, arrival, scenery, built, self)?);
+        self.wait(gpu, arrival, scenery, built)?;
+        self.change(gpu);
         Ok(())
+    }
+
+    /// The same without showing it yet: grow its trees with [`Land::grow`], and then [`Land::change`] costs no more
+    /// than any other picture.
+    pub fn wait(&mut self, gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>) -> Result<(), LandError> {
+        self.waiting = Some(Loaded::new(gpu, arrival, scenery, built, self)?);
+        Ok(())
+    }
+
+    /// Grow one square of trees round this place on the land that waits. False when there are enough.
+    pub fn grow(&mut self, gpu: &Gpu, eye: V3, sun: V3) -> bool {
+        let Some((l, _)) = &mut self.waiting else { return false };
+        let sight = budget(gpu).sight as f64;
+        if eye.y - l.ground.ceiling(eye.x, eye.z, sight) >= sight {
+            return false;
+        }
+        let built = l.built.as_ref().map(|b| b.what.clone());
+        let bed = Bed { soil: &l.soil, ground: &l.ground, places: &l.places, built: built.as_deref() };
+        l.plants.grow_one(eye, sun, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed)
+    }
+
+    /// Show the land that waits, in place of any that is shown.
+    pub fn change(&mut self, gpu: &Gpu) {
+        if let Some((loaded, shade)) = self.waiting.take() {
+            self.hills.show(gpu, &shade);
+            self.loaded = Some(loaded);
+        }
     }
 
     /// The ground the picture stands on, once it is loaded. Shared, so that the flight stands on it too.
@@ -596,9 +627,8 @@ impl Standing {
 }
 
 impl Loaded {
-    fn new(gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>, land: &Land) -> Result<Loaded, LandError> {
+    fn new(gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>, land: &Land) -> Result<(Loaded, HillShade), LandError> {
         let Arrived { pictures, ground, soil, outlook, far_water, shade, laid } = arrival.arrived();
-        land.hills.show(gpu, &shade);
         let built = built.map(|files| Standing::new(gpu, files, laid, &ground)).transpose()?;
         let kit = Kit::read(scenery, gpu.quality.detail > 0)?;
         let places = Places::new(&kit, &ground)?;
@@ -617,7 +647,7 @@ impl Loaded {
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("land"), layout: &land.layout, entries: &entries });
 
         let most_lamps = (places.lamps.len() + 2) * size_of::<Glow>();
-        Ok(Loaded {
+        let loaded = Loaded {
             squares: Squares::new(&ground, budget(gpu).fineness),
             corners: filled::<Corner>(gpu, "scenery corners", wgpu::BufferUsages::VERTEX, &kit.corners),
             indices: filled(gpu, "scenery indices", wgpu::BufferUsages::INDEX, &kit.indices),
@@ -640,7 +670,8 @@ impl Loaded {
             plants,
             paint,
             group,
-        })
+        };
+        Ok((loaded, shade))
     }
 
     /// Have the hills' shadows right for this sun, or on the way to it, and with nothing better to do get ready

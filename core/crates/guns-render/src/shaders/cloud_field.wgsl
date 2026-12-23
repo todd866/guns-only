@@ -14,6 +14,8 @@ struct Clouds {
   last_view_proj: mat4x4f,
   // xy: which of each four pixels is traced this time. z: 1 when there is a last picture to use.
   turn_of: vec4f,
+  // A blanket of cloud over everything: its base and its tops, metres above the sea. z: 1 when there is one.
+  blanket: vec4f,
 }
 
 const CLOUD_TILE = 49152.0;
@@ -24,6 +26,9 @@ const CLOUD_BASE = 1500.0;
 const CLOUD_REACH = 320.0;
 // Light lost per metre in the heart of a cloud.
 const CLOUD_LOSS = 0.05;
+
+// Light lost per metre in the blanket: a wing tip is still seen from the seat, and nothing beyond it for long.
+const BLANKET_LOSS = 0.022;
 
 // World east and north, turned into the field's axes.
 fn to_field(turn: vec4f, v: vec2f) -> vec2f {

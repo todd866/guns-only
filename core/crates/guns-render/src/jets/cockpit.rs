@@ -79,6 +79,8 @@ impl Jets {
         let show = Show { canopy: true, ..Show::FROM_INSIDE };
         // The canopy and its frame are near enough for the finest model. Their shadows are not.
         let has_shell = jet.kind != JetKind::Heron;
+        // The trainer's cockpit has rails of its own, and needs nothing in between.
+        let seal = if jet.kind == JetKind::Swift { 0.0 } else { SEAL };
         let shell = |level: usize| craft.levels[level].rig.pose(&craft.levels[level].model, &jet.surfaces, &show);
         let mut add = |pose: Vec<Affine>| self.parts.add(pose.iter().map(Affine::rows));
         let (Some(cockpit_parts), Some(canopy_parts), Some(shade_parts)) = (add(cockpit.pose(jet)), add(shell(0)), add(shell(1))) else { return false };
@@ -102,7 +104,7 @@ impl Jets {
         let rows = [
             row(&seat, &sun_view, cockpit_parts),
             row(&body, &around, canopy_parts),
-            row(&Affine { origin: body.point(-V3::UP * SEAL), ..body }, &around, canopy_parts),
+            row(&Affine { origin: body.point(-V3::UP * seal), ..body }, &around, canopy_parts),
             row(&body, &around, shade_parts),
         ];
         let Some(first) = self.jets.add(rows.into_iter()) else { return false };
@@ -128,6 +130,9 @@ fn moved(part: &Part, jet: &JetFrame) -> Affine {
     };
     if jet.kind == JetKind::Heron {
         return dials::moved(&part.name, jet).unwrap_or(Affine::IDENTITY);
+    }
+    if jet.kind == JetKind::Swift {
+        return dials::in_the_trainer(&part.name, jet).unwrap_or(Affine::IDENTITY);
     }
     let s = &jet.surfaces;
     match part.name.as_str() {

@@ -2,7 +2,7 @@
 
 use super::join::{self, Hold, Place};
 use super::avoid::{self, Avoid};
-use super::touch;
+use super::touch::{self, Build};
 use super::rail::{Rail, bank_for};
 use super::roll::Roll;
 use crate::circuit;
@@ -30,6 +30,7 @@ pub struct Spot {
     pub att: Quat,
     /// Calibrated airspeed, or near enough.
     pub cas: f64,
+    pub build: Build,
 }
 
 impl Spot {
@@ -47,6 +48,7 @@ impl Spot {
             rolling: jet.rates.x,
             att: jet.att,
             cas: jet.cas(),
+            build: if jet.worn.is_some() { Build::Swift } else { Build::Raptor },
         }
     }
 
@@ -79,9 +81,14 @@ pub struct Known {
 }
 
 impl Known {
-    /// The player, for those who fly beside him.
-    pub fn player(spot: Spot) -> Known {
-        Known { id: PLAYER, spot, leg: Leg::None, since: None }
+    /// The player, for those who fly beside him or come in behind him.
+    pub fn player(spot: Spot, leg: Leg, since: Option<f64>) -> Known {
+        Known { id: PLAYER, spot, leg, since }
+    }
+
+    /// What somebody in the circuit has to know of him.
+    pub fn in_the_circuit(&self) -> (V3, V3, Leg, Option<f64>) {
+        (self.spot.pos, self.spot.vel, self.leg, self.since)
     }
 
     /// Whether he broke this many seconds ago or more, and is still on his way round.
@@ -103,6 +110,8 @@ pub enum Order {
     TakeOff,
     /// To this compass heading and height above the sea, at this calibrated airspeed: degrees, metres, knots.
     Go { heading: f64, height: f64, knots: f64 },
+    /// The same, climbing out on instruments with others behind him: no more than 30 degrees of bank.
+    Depart { heading: f64, height: f64, knots: f64 },
     /// Round and round, at this bank (right positive) and airspeed, at the height he is at.
     Turn { bank: f64, knots: f64 },
     /// To a place beside somebody, and stay there.
@@ -129,6 +138,8 @@ pub struct Ground {
     pub player_ready: bool,
     pub ways: Option<Ways>,
     pub runway: Option<Runway>,
+    /// The player's leg of the circuit, and seconds since he broke.
+    pub player: (Leg, Option<f64>),
 }
 
 impl Ground {
@@ -303,7 +314,7 @@ impl Friend {
             return;
         }
         let him = self.spot();
-        if let Order::Go { knots, .. } | Order::Turn { knots, .. } = order {
+        if let Order::Go { knots, .. } | Order::Depart { knots, .. } | Order::Turn { knots, .. } = order {
             self.knots = knots;
         }
         // On the ground, on final and in his own turn onto it he has his hands full, and is out of the way.
@@ -349,11 +360,18 @@ impl Friend {
                 None
             }
             Body::Flight(f) => {
+                if self.leg == Leg::Downwind
+                    && let Some(runway) = f.runway().or(ground.runway)
+                {
+                    let rest = others.iter().filter(|o| o.id != self.id).map(Known::in_the_circuit);
+                    f.wait(circuit::has_to_wait((him.pos, him.vel, self.since), rest, &runway));
+                }
                 let wanted = match order {
                     Order::Turn { bank, .. } => deg(bank),
                     Order::Go { heading, .. } => {
                         (3.0 * wrap_pi(deg(heading) - him.vel.heading())).clamp(-deg(45.0), deg(45.0))
                     }
+                    Order::Depart { heading, .. } => (2.0 * wrap_pi(deg(heading) - him.vel.heading())).clamp(-deg(29.0), deg(29.0)),
                     Order::Find { .. } => {
                         let (bank, height, knots) = to_find(&him, player);
                         (self.level, self.knots) = (height, knots);
@@ -449,7 +467,7 @@ impl Friend {
             return;
         }
         let will_hit = (1..=8).map(|i| f64::from(i) * SEES / 8.0).any(|t| {
-            touch::room((him.pos, him.att), (player.pos + drift * t, player.att)) < 0.5
+            touch::between_two((him.build, him.pos, him.att), (player.build, player.pos + drift * t, player.att)) < 0.5
         });
         self.alarm = if will_hit { self.alarm + DT } else { 0.0 };
         if self.alarm > BELIEVES {
@@ -472,7 +490,9 @@ impl Friend {
             Body::Rail(r) => JetFrame { agl: r.pos.y, ..r.frame() },
             Body::Roll(r) => r.frame(),
         };
-        JetFrame { id: self.id, side: Side::Friend, kind: self.kind, livery: self.livery, alive: frame.alive && !self.fallen, ..frame }
+        // Whoever is in the trainer looks it.
+        let (kind, livery) = if frame.kind == JetKind::Swift { (frame.kind, frame.livery) } else { (self.kind, self.livery) };
+        JetFrame { id: self.id, side: Side::Friend, kind, livery, alive: frame.alive && !self.fallen, ..frame }
     }
 }
 
@@ -506,6 +526,8 @@ fn fly(
             Intent::Thumb(Thumb { touching: flare, y: if flare { -1.0 } else { 0.0 }, ..rest })
         }
         (None, _) if f.rollout.is_some() => Intent::Thumb(rest),
+        // Climbing, the power that holds a speed is more than it is level.
+        (None, Order::Depart { height, .. }) => Intent::Stick(steer(bank, height, knots + 115.0 * jet.vel.elevation().max(0.0))),
         (None, Order::Go { height, .. }) => Intent::Stick(steer(bank, height, knots)),
         (None, _) => Intent::Stick(steer(bank, level, knots)),
     }

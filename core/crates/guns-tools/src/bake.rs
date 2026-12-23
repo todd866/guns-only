@@ -1,7 +1,7 @@
 //! `guns bake MODELS OUT`: pack the textures of the aircraft for the graphics card. Built only with
 //! `--features bake`, because the packer takes a minute to compile.
 //!
-//! Every `X_color.png` that has an `X_detail.png`, or shares its family's, becomes `X_color.astc`,
+//! Every picture `X_color` that has an `X_detail`, or shares its family's, becomes `X_color.astc`,
 //! and the detail picture `X_detail.astc`, in the same folders under OUT. MODELS may have a folder for each
 //! aircraft, as the workshop has, or all of them together, as the game has.
 
@@ -17,7 +17,7 @@ pub fn run(args: &[String]) {
     };
     let mut before = 0;
     let mut after = 0;
-    for folder in ["", "f22", "flanker", "cockpit", "heron", "ship"] {
+    for folder in ["", "f22", "flanker", "cockpit", "heron", "ship", "swift"] {
         let from = Path::new(models).join(folder);
         if !from.is_dir() {
             continue;

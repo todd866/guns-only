@@ -213,7 +213,21 @@ fn those_who_have_landed_clear_the_runway_in_turn() {
         Wing::of((0..3u32).map(|i| Friend::new(JetId(10 + i), behind(800.0 * (i + 1) as f64), vec![Order::Overhead])).collect());
     let mut landed = 0;
     let mut nearest = f64::MAX;
-    for tick in 0..520 * 120 {
+    // Each comes in with room behind the one before, whose air has sunk and parted by then: nobody is thrown about.
+    let mut down: Vec<(u32, f64)> = Vec::new();
+    let mut thrown = 0.0f64;
+    for tick in 0..620 * 120 {
+        for w in &f.wing.friends {
+            if let Body::Flight(g) = &w.body {
+                if g.rollout.is_some() && !down.iter().any(|d| d.0 == w.id.0) {
+                    // How far the one before him had got when he touched.
+                    down.push((w.id.0, f64::from(tick) / 120.0));
+                }
+                if g.leg() == Leg::Final && g.rollout.is_none() {
+                    thrown = thrown.max(g.jet.outside.moment.x.abs());
+                }
+            }
+        }
         // The player lands first and drives off by the same line.
         let intent = if f.taxi.is_some() {
             Intent::Drive(OUT)
@@ -236,6 +250,10 @@ fn those_who_have_landed_clear_the_runway_in_turn() {
     }
     let off = f.wing.friends.iter().filter(|w| matches!(&w.body, Body::Roll(r) if r.along > 2_800.0)).count();
     println!("{landed} landing by the player, {off} friends off the runway, never nearer than {nearest:.0} m on the ground");
+    let gaps: Vec<f64> = down.windows(2).map(|d| d[1].1 - d[0].1).collect();
+    println!("touched down {down:?}, {gaps:.0?} s apart, thrown about by {:.0} kNm at most", thrown / 1e3);
+    // Six thousand feet at 150 knots is 24 seconds.
+    assert!(gaps.len() == 2 && gaps.iter().all(|g| *g > 18.0) && thrown < 12_000.0, "{gaps:?} {thrown}");
     assert!(landed == 1 && off == 3 && nearest > 25.0, "{off} {nearest}");
     assert_ne!(f.wing.friends[0].id, PLAYER);
 }

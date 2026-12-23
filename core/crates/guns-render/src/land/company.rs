@@ -193,6 +193,8 @@ fn spotter(m: &mut Making<'_>) {
 
 /// Made to be seen from the air in bad light.
 const FLAG: Color = [0.95, 0.050, 0.020];
+const BARK: Color = [0.055, 0.040, 0.030];
+const RED_WILLOW: Color = [0.16, 0.045, 0.030];
 const ORANGE: Color = [0.75, 0.20, 0.03];
 const TRODDEN: Color = [0.20, 0.27, 0.36];
 const CANVAS: Color = [0.13, 0.135, 0.085];
@@ -236,6 +238,19 @@ fn square(m: &mut Making<'_>) {
         m.stick([a[0], -0.02, a[1]], [b[0], -0.02, b[1]], [0.24, 0.24], TRODDEN, WOOL);
         m.stick([a[0], 0.0, a[1]], [a[0], 1.1, a[1]], [0.025, 0.02], DARK, WOOL);
         m.ball([a[0] + 0.24, 0.98, a[1]], [0.24, 0.14, 0.02], 0.0, ORANGE, 0.0, WOOL);
+    }
+}
+
+/// A willow that has lost its leaves, by the stump of something larger: dark, and rooted, where all the rest is white.
+fn bush(m: &mut Making<'_>) {
+    m.stick([0.0, -0.1, 0.0], [0.05, 0.50, 0.02], [0.24, 0.19], BARK, WOOL);
+    m.ball([0.05, 0.54, 0.02], [0.22, 0.10, 0.22], 0.0, [0.70, 0.80, 0.95], 0.03, WOOL);
+    for i in 0..26 {
+        let turn = i as f32 * 2.4;
+        let (lean, tall) = (0.30 + 0.040 * i as f32, 1.4 + 0.09 * ((i * 7) % 11) as f32);
+        let root = [0.8 + 0.12 * turn.cos(), 0.0, 0.3 + 0.12 * turn.sin()];
+        let tip = [root[0] + lean * turn.cos(), tall, root[2] + lean * turn.sin()];
+        m.stick(root, tip, [0.022, 0.006], if i % 3 == 0 { RED_WILLOW } else { BARK }, WOOL);
     }
 }
 
@@ -410,7 +425,7 @@ pub fn add(kit: &mut Kit) {
     let yellow = |m: &mut Making<'_>| stall(m, [0.60, 0.44, 0.05]);
     let waving = |m: &mut Making<'_>| standing(m, [0.0, 0.0], ORANGE, CREAM, true);
     type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
-    let all: [Maker<'_>; 18] = [
+    let all: [Maker<'_>; 19] = [
         ("sheep", &sheep),
         ("spotter", &spotter),
         ("windrow", &windrow),
@@ -422,6 +437,7 @@ pub fn add(kit: &mut Kit) {
         ("square", &square),
         ("watchers", &watchers),
         ("tent", &tent),
+        ("bare willow", &bush),
         ("tent little flag", &little_flag),
         ("tent great flag", &great_flag),
         ("big wheel", &wheel),

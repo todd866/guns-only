@@ -153,9 +153,9 @@ pub fn load_aircraft(stage: &mut Stage, kind: JetKind, name: &str, read: impl Fn
 
 /// Load the F-22 and its cockpit.
 pub fn load_ours(stage: &mut Stage, dir: &Path, baked: Option<&Path>) -> Result<(), String> {
-    load_aircraft(stage, JetKind::F22, "f22", |file| read(dir, baked, "f22", file), &[(Livery::Raptor, "f22_color.png".into())])?;
+    load_aircraft(stage, JetKind::F22, "f22", |file| read(dir, baked, "f22", file), &[(Livery::Raptor, "f22_color.webp".into())])?;
     let cockpit = |file: &str| read(dir, baked, "cockpit", file);
-    let (model, color, detail) = (cockpit("cockpit.glb")?, cockpit("cockpit_color.png")?, cockpit("cockpit_detail.png")?);
+    let (model, color, detail) = (cockpit("cockpit.glb")?, cockpit("cockpit_color.webp")?, cockpit("cockpit_detail.webp")?);
     stage.load_cockpit(&CockpitFiles { model: &model, color: &color, detail: &detail }).map_err(|e| format!("cockpit: {e}"))?;
     stage.show_on_displays(&test_card());
     Ok(())

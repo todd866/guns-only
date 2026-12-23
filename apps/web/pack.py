@@ -14,6 +14,7 @@ import gzip
 import hashlib
 import io
 import json
+import lzma
 import struct
 import sys
 from pathlib import Path
@@ -112,6 +113,18 @@ def skin(color, detail, side, quality):
     return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), quality)
 
 
+def squeezed_hard(body):
+    """As a .lzma file, which unsqueeze.js opens: a quarter smaller than gzip, and slower to open. For what is waited for."""
+    tries = []
+    # What suits a program, a model and a map.
+    for lc, lp, pb in ((4, 0, 0), (1, 2, 2), (3, 0, 0)):
+        how = {"id": lzma.FILTER_LZMA1, "preset": 9 | lzma.PRESET_EXTREME, "dict_size": 1 << 24, "lc": lc, "lp": lp, "pb": pb}
+        tries.append(lzma.compress(body, format=lzma.FORMAT_ALONE, filters=[how]))
+    best = min(tries, key=len)
+    # Python leaves the length out.
+    return best[:5] + struct.pack("<Q", len(body)) + best[13:]
+
+
 def main(assets, out, code, sound):
     models = assets / "models"
     data = out / "data"
@@ -120,12 +133,13 @@ def main(assets, out, code, sound):
 
     def put(name, first, body, squeeze=True):
         """Squeezed files are given a plain ending, or some servers would unsqueeze them on the way."""
-        sent = gzip.compress(body, 9, mtime=0) if squeeze else body
+        how = ("lzma" if first else "gzip") if squeeze else None
+        sent = {"lzma": squeezed_hard, "gzip": lambda b: gzip.compress(b, 9, mtime=0), None: bytes}[how](body)
         path = f"data/{name}-{hashlib.sha256(sent).hexdigest()[:12]}.bin"
         (out / path).write_bytes(sent)
-        files[name] = {"path": path, "bytes": len(sent), "squeezed": squeeze, "first": first}
+        files[name] = {"path": path, "bytes": len(sent), "squeezed": how, "first": first}
 
-    jet = (models / "f22_color.png", models / "f22_detail.png")
+    jet = (models / "f22_color.webp", models / "f22_detail.webp")
     # Seen for the first seconds only.
     color, planes = skin(*jet, 1024, 50)
     put("code", True, code.read_bytes())
@@ -147,14 +161,14 @@ def main(assets, out, code, sound):
     put("jet-far", False, (models / "f22_lod2.glb").read_bytes())
     put("jet-color", False, color, squeeze=False)
     put("jet-planes", False, planes, squeeze=False)
-    color, planes = skin(models / "cockpit_color.png", models / "cockpit_detail.png", 2048, 88)
+    color, planes = skin(models / "cockpit_color.webp", models / "cockpit_detail.webp", 2048, 88)
     for name in ("airlifter.glb", "tanker.glb", "radar.glb", "heavies_color.png", "heavies_detail.png"):
         put(name.split(".")[0], False, (models / name).read_bytes())
     put("cockpit", False, (models / "cockpit.glb").read_bytes())
     put("cockpit-color", False, color, squeeze=False)
     put("cockpit-planes", False, planes, squeeze=False)
     # Only fetched by somebody who chooses to fly the helicopter.
-    for path in sorted([*models.glob("heron_*"), *models.glob("ship_*")]):
+    for path in sorted([*models.glob("heron_*"), *models.glob("ship_*"), *models.glob("swift_*")]):
         put(path.name, False, path.read_bytes(), squeeze=path.suffix == ".glb")
     put("scenery", False, (assets / "scenery/scenery.gws").read_bytes())
     for number, m in MAPS.items():

@@ -22,6 +22,7 @@ image-webp = "0.2"
 js-sys = "0.3"
 log = { version = "0.4", features = ["std"] }
 # Must match the wasm-bindgen program that apps/web/build.sh runs.
+web-time = "1"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }

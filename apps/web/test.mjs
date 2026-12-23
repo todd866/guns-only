@@ -1,6 +1,6 @@
 // Opens the built page in a real browser and watches it fly.
 //
-//   node test.mjs SITE OUT_FOLDER [demo|phone|tilt|pilot|travel|low|flypast|desk|upright|lying] [MAP...]
+//   node test.mjs SITE OUT_FOLDER [demo|phone|tilt|pilot|travel|low|flypast|loop|trail|rejoin|desk|upright|lying] [MAP...]
 //
 // SITE is what build.sh made, and each MAP a name from main.js, for the demo; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
 // real graphics card. Sound is measured and never played.
@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
-import { flyTheFlypast, flyTheLowRoute, goToAlaska, visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
+import { flyTheFlypast, flyTheLoop, flyTheLowRoute, flyTheRejoin, flyTheTrail, goToAlaska, visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
 import { flyByTilting } from "./test-tilt.mjs";
 import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
@@ -107,6 +107,9 @@ try {
   if (wanted("travel")) for (const kind of ["desk", "upright"]) await goToAlaska(browser, address, out, watch, kind);
   if (wanted("low")) await flyTheLowRoute(browser, address, out, watch);
   if (wanted("flypast")) await flyTheFlypast(browser, address, out, watch);
+  if (wanted("loop")) await flyTheLoop(browser, address, out, watch);
+  if (wanted("rejoin")) await flyTheRejoin(browser, address, out, watch);
+  if (wanted("trail")) await flyTheTrail(browser, address, out, watch);
   if (wanted("demo")) for (const map of maps) await flyTheDemo(map);
 } finally {
   await browser.close();
@@ -139,11 +142,7 @@ async function flyTheDemo(map) {
   await heard("page: flying", 240);
   await page.waitForTimeout(3000);
   await page.screenshot({ path: join(out, `${map}-1-first.png`), timeout: 180_000 });
-  // First a draft of the land, soon, and later all of it.
-  await heard("the land has arrived", 600);
-  await page.screenshot({ path: join(out, `${map}-2-draft.png`), timeout: 180_000 });
-  await heard("everything is here", 600);
-  const all = sent;
+  // While it is flying: the demo ends on its pause menu, which is quiet.
   assert(!lines.some(l => l.includes("page: sound at")), "nothing plays before anybody has pressed anything");
   await page.keyboard.press("KeyI");
   await heard("page: sound at", 60);
@@ -152,6 +151,11 @@ async function flyTheDemo(map) {
   const level = await loudness(page);
   console.log(`page: sound is ${level}`);
   assert(level[0] === "running" && level[1] > 0.002, "the flight is heard");
+  // First a draft of the land, soon, and later all of it.
+  await heard("the land has arrived", 600);
+  await page.screenshot({ path: join(out, `${map}-2-draft.png`), timeout: 180_000 });
+  await heard("everything is here", 600);
+  const all = sent;
   await page.screenshot({ path: join(out, `${map}-3-later.png`), timeout: 180_000 });
   well();
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all for ${map}`);

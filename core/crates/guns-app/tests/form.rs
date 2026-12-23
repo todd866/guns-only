@@ -90,7 +90,9 @@ impl Hand {
 }
 fn along_speed(f: &Flight) -> f64 {
     let him = f.wing.friend(LEAD).unwrap().spot();
-    (f.jet.vel - him.vel).dot(him.vel.unit())
+    // Against his place, which in a turn goes slower than the leader on the inside, and faster outside.
+    let place = f.wing.with.map_or(him.vel, |(_, p)| p.moving(&him).1);
+    (f.jet.vel - place).dot(him.vel.unit())
 }
 
 fn behind(from: V3, order: Order, place: Place, help: Help) -> Flight {
@@ -159,6 +161,8 @@ fn join(f: &mut Flight, hand: &mut Hand, trace: &mut Trace, tick: &mut u32, most
 
 #[test]
 fn he_joins_from_a_mile_and_stays_through_two_minutes_of_turns() {
+    // How often he comes at the leader so that the leader breaks away from him.
+    let mut frightened = 0;
     for (help, name) in helps() {
         for seed in 0..3 {
             let mut f = behind(v3(150.0, -40.0, -1_500.0), STRAIGHT, ROUTE, help);
@@ -167,6 +171,7 @@ fn he_joins_from_a_mile_and_stays_through_two_minutes_of_turns() {
             f.wing.close_up(true);
             let close = join(&mut f, &mut hand, &mut trace, &mut tick, 90.0);
             trace.keep();
+            let mut flown = 120 * TICKS;
             // Thirty degrees toward him, thirty away, and forty-five each way, with a straight piece before each.
             let mut trace = Trace::new(&format!("fingertip-{name}-{seed}"));
             let (mut worst, mut sum, mut nearest, mut inside, mut hardest) = (0.0f64, 0.0, f64::MAX, 0, 0.0f64);
@@ -181,6 +186,12 @@ fn he_joins_from_a_mile_and_stays_through_two_minutes_of_turns() {
                 tick += 1;
                 let (w, him) = (f.wing.facts(), f.wing.friends[0].spot());
                 assert!(f.crashed.is_none(), "{name} {seed}: touched at {} s", t / TICKS);
+                if w.broke.is_some() {
+                    assert!(help == Help::None, "{name} {seed}: with help on nobody comes at him like that");
+                    frightened += 1;
+                    flown = t;
+                    break;
+                }
                 worst = worst.max(w.off.length());
                 sum += w.off.length();
                 inside += u32::from(w.off.length() < 5.0);
@@ -188,10 +199,10 @@ fn he_joins_from_a_mile_and_stays_through_two_minutes_of_turns() {
                 hardest = hardest.max(f.jet.g);
             }
             trace.keep();
-            let share = f64::from(inside) / f64::from(120 * TICKS);
+            let share = f64::from(inside) / f64::from(flown);
             println!(
                 "{name} {seed}: in route after {route:.0} s, close after {close:.0} more; then {:.1} m off on average, {worst:.1} at most, {:.0}% within 5 m, never less than {nearest:.1} m between them, {hardest:.1} G",
-                sum / f64::from(120 * TICKS),
+                sum / f64::from(flown),
                 100.0 * share
             );
             // Help makes a steady hand of him. Without it he wanders, and nobody puts him back but himself.
@@ -199,6 +210,7 @@ fn he_joins_from_a_mile_and_stays_through_two_minutes_of_turns() {
             assert!(share > least && worst < most, "{name} {seed} {share} {worst}");
         }
     }
+    assert!(frightened <= 1, "{frightened}");
 }
 
 /// The leader goes round and he cuts the corner, inside the turn and up the line at 45 degrees.
@@ -315,4 +327,53 @@ fn his_air_pushes_and_rocks() {
     assert!(close.moment.x > 5_000.0, "it rolls away from him");
     assert!(wake.moment.x.abs() > 1.4 * close.moment.x && wake.rough > 4.0 * close.rough && wake.force.y < -50_000.0);
     assert!(route.moment.length() < 0.35 * close.moment.length());
+}
+
+/// One press at a time: following, loose, close, and only then under him. And back out the same way.
+#[test]
+fn he_moves_in_by_every_step_and_out_again() {
+    let mut f = behind(v3(45.0, 0.0, -150.0), STRAIGHT, guns_app::wing::FOLLOW, Help::All);
+    let place = |f: &Flight| f.wing.with.unwrap().1;
+    for wanted in [ROUTE, FINGERTIP] {
+        f.wing.closer_or_across();
+        assert_eq!((place(&f), f.wing.crossing()), (wanted, 0));
+    }
+    f.wing.closer_or_across();
+    assert_eq!(f.wing.crossing(), 1);
+    for wanted in [ROUTE, guns_app::wing::FOLLOW, guns_app::wing::FOLLOW] {
+        f.wing.close_up(false);
+        assert_eq!((place(&f), f.wing.crossing()), (wanted, 0));
+    }
+}
+
+/// He loses sight of the leader. He turns away from where he was, and after the answer he goes back to him.
+#[test]
+fn whoever_goes_blind_turns_away_first_and_is_told_where_to_look() {
+    let mut f = behind(v3(1_600.0, -300.0, 500.0), STRAIGHT, ROUTE, Help::All);
+    // Going the other way, with the leader over his right shoulder.
+    f.jet = Flight::begin(Handling::Corrected, f.jet.pos, V3::from_heading(-2.6, 0.0), 300.0 * KT).jet;
+    let (mut lost, mut away, mut told) = (None, None, String::new());
+    for tick in 0..300 * TICKS {
+        let w = f.wing.facts();
+        let cue = if w.cue == V3::ZERO { f.jet.vel } else { w.cue };
+        let going = if lost.is_none() { f.jet.vel } else { cue };
+        let ring = guns_app::help::Ring { heading: going.heading(), climb: going.elevation(), power: 0.0, speed: 300.0 * KT };
+        f.step(&Intent::Ring(ring), &Plain);
+        let frame = f.frame(&Plain);
+        if frame.events.iter().any(|e| e.kind == EventKind::LostLeader) {
+            lost = Some(tick);
+            let to = f.wing.friends[0].spot().pos - f.jet.pos;
+            let right = |v: V3| v.dot(V3::UP.cross(f.jet.vel.flat().unit()));
+            away = Some(right(to) * right(frame.wing.cue) < 0.0);
+        }
+        if frame.wing.blind.is_some_and(|t| t > 5.0) && told.is_empty() {
+            told = guns_app::wing::where_he_is(&frame);
+        }
+        if let Some(when) = lost.filter(|_| frame.wing.blind.is_none()) {
+            println!("blind at {} s, told \"{told}\", sees him again at {} s", when / TICKS, tick / TICKS);
+            assert!(away == Some(true) && told.contains("o'clock"));
+            return;
+        }
+    }
+    panic!("lost {lost:?} away {away:?} told {told}: {:?}", f.wing.facts());
 }

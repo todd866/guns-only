@@ -1,4 +1,4 @@
-//! The working instruments and controls in the helicopter's cockpit. Real needles on real dials, turned to
+//! The working instruments and controls in the cockpits of the helicopter and the trainer. Real needles on real dials, turned to
 //! what the simulation says. The markings are in the cockpit's texture; the angles here agree with them.
 
 use crate::affine::Affine;
@@ -49,6 +49,51 @@ pub fn moved(name: &str, jet: &JetFrame) -> Option<Affine> {
     reading(dial, jet).map(|angle| Affine::about(away, -deg(angle)))
 }
 
+/// The trainer's: clockwise from the top, degrees.
+fn trainer_reading(dial: &str, jet: &JetFrame) -> Option<f64> {
+    let d = &jet.dials;
+    let feet = jet.pos.y / FT;
+    Some(match dial {
+        "speed" => (jet.cas / KT * 0.55).clamp(0.0, 335.0),
+        // One turn for a thousand feet, and one for ten thousand.
+        "height" => feet * 0.36,
+        "thousands" => feet * 0.036,
+        "climb" => -90.0 + (jet.vel.y / FT * 60.0 * 0.028).clamp(-172.0, 172.0),
+        "alpha" => -135.0 + (d.gauge as f64).clamp(0.0, 1.15) * 225.0,
+        "load" => -90.0 + (jet.g.clamp(-3.0, 8.5) - 1.0) * 27.0,
+        "rpm_l" => -135.0 + d.rpm[0].clamp(0.0, 1.1) as f64 * 245.0,
+        "rpm_r" => -135.0 + d.rpm[1].clamp(0.0, 1.1) as f64 * 245.0,
+        "fuel" => -120.0 + (d.fuel as f64 * 0.06).clamp(0.0, 245.0),
+        "flaps" => -90.0 + d.flaps.clamp(0.0, 1.0) as f64 * 180.0,
+        "compass" => -jet.att.heading_pitch_bank().0.to_degrees(),
+        _ => return None,
+    })
+}
+
+/// The same as [`moved`], in the trainer.
+pub fn in_the_trainer(name: &str, jet: &JetFrame) -> Option<Affine> {
+    let d = &jet.dials;
+    let lever = |k: usize| Affine::about(V3::RIGHT, deg(52.0 * (d.levers[k].clamp(0.0, 2.0) as f64 * 0.5) - 26.0));
+    match name {
+        // Positive about X is forward, and about Z to the left.
+        "stick" => return Some(Affine::about(V3::RIGHT, -deg(11.0) * d.stick[1].clamp(-1.0, 1.0) as f64).of(&Affine::about(V3::FORWARD, -deg(11.0) * d.stick[0].clamp(-1.0, 1.0) as f64))),
+        "lever_l" => return Some(lever(0)),
+        "lever_r" => return Some(lever(1)),
+        "live_index_slow" => return Some(if d.gauge > 0.65 { Affine::IDENTITY } else { Affine::HIDDEN }),
+        "live_index_right" => return Some(if (0.55..0.69).contains(&d.gauge) { Affine::IDENTITY } else { Affine::HIDDEN }),
+        "live_index_fast" => return Some(if (0.05..0.59).contains(&d.gauge) { Affine::IDENTITY } else { Affine::HIDDEN }),
+        _ => {}
+    }
+    let dial = name.strip_prefix("live_")?;
+    if dial == "ball" {
+        let (_, pitch, bank) = jet.att.heading_pitch_bank();
+        return Some(Affine::about(V3::FORWARD, bank).of(&Affine::about(V3::RIGHT, -pitch)));
+    }
+    let (s, c) = math::sin_cos(deg(8.0));
+    let away = V3 { x: 0.0, y: -s, z: c };
+    trainer_reading(dial, jet).map(|angle| Affine::about(away, -deg(angle)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,6 +115,18 @@ mod tests {
         let jet = JetFrame { att: Quat::from_heading_pitch_bank(0.0, 0.0, 0.3), ..Default::default() };
         // Right wing down: the horizon's right end goes up.
         assert!(moved("live_ball_1", &jet).unwrap().point(V3::RIGHT).y > 0.2);
+    }
+
+    #[test]
+    fn the_trainers_needles_point_where_its_dials_are_printed() {
+        let jet = JetFrame { cas: 300.0 * KT, g: 1.0, dials: guns_core::frame::Dials { gauge: 0.6, ..Default::default() }, ..Default::default() };
+        let tip = |name: &str| in_the_trainer(name, &jet).unwrap().point(V3::UP);
+        // 300 knots a little short of straight down, one G to the left, and the approach at the top.
+        assert!(tip("live_speed").y < -0.9 && tip("live_speed").x > 0.0);
+        assert!(tip("live_load").x < -0.98 && tip("live_alpha").y > 0.98);
+        // On speed the ring is lit and the other two are not.
+        assert_eq!(in_the_trainer("live_index_right", &jet), Some(Affine::IDENTITY));
+        assert_eq!(in_the_trainer("live_index_slow", &jet), Some(Affine::HIDDEN));
     }
 
     #[test]

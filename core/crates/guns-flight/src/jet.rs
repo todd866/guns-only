@@ -61,6 +61,23 @@ pub struct Jet {
     buffet_for: f64,
     /// What the air behind somebody else is doing to it. Whoever knows who is near sets it before each tick.
     pub outside: Outside,
+    /// Another aircraft is flown in this one's place, and these are its figures: see [`crate::trainer::Trainer::stand_in`].
+    pub worn: Option<Worn>,
+}
+
+/// What another aircraft can do, for whoever asks the jet. Speeds are calibrated, m/s.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Worn {
+    pub approach: f64,
+    /// Where it turns best, and where its nose comes up on the take-off.
+    pub corner: f64,
+    pub rotate: f64,
+    /// Most G a pull gives now.
+    pub pull: f64,
+    /// Angle to land at, radians.
+    pub on_speed: f64,
+    /// Height of its middle over its main wheels, and how far behind the middle they are.
+    pub stands: [f64; 2],
 }
 
 /// Steeper than this the horizon no longer says which way is up.
@@ -104,6 +121,7 @@ impl Jet {
             buffet: false,
             buffet_for: 0.0,
             outside: Outside::default(),
+            worn: None,
         };
         jet.thrust = law.thrust(jet.spool, jet.mach(), &jet.air());
         jet
@@ -145,7 +163,15 @@ impl Jet {
     /// Calibrated airspeed, m/s, at which the wing carries the jet at the angle of attack it lands at. It
     /// falls with the jet's weight, which is why the angle is what a pilot flies.
     pub fn approach_speed(&self) -> f64 {
+        if let Some(w) = &self.worn {
+            return w.approach;
+        }
         (2.0 * self.mass * G0 / (SEA_LEVEL_DENSITY * WING_AREA * self.law.cl(self.law.on_speed(), 0.0))).sqrt()
+    }
+
+    /// Angle of attack to land at, radians.
+    pub fn on_speed(&self) -> f64 {
+        self.worn.map_or_else(|| self.law.on_speed(), |w| w.on_speed)
     }
 
     /// Lift and drag of the jet with its nose raised by `pitch` and rolling along level ground, newtons.
@@ -172,6 +198,17 @@ impl Jet {
         self.bank = 0.0;
         (self.g, self.lift_g, self.nozzle) = (1.0, 1.0, 0.0);
         (self.buffet, self.buffet_for) = (false, 0.0);
+    }
+
+    /// Be where another aircraft is that is flown in this one's place, and move as it does.
+    pub(crate) fn take_after(&mut self, pos: V3, vel: V3, att: Quat, rates: V3, through: V3) {
+        let motion = |j: &Jet| Motion { pos: j.pos, vel: j.vel, bank: j.bank, att: j.att, rates: j.rates };
+        let start = motion(self);
+        (self.pos, self.vel, self.att, self.rates, self.velocity_in_air) = (pos, vel, att, rates, through);
+        self.wind = Some(vel - through);
+        self.carry_lift_up(&start, &motion(self));
+        // The bank follows the wings and not a sum of its own.
+        self.bank = self.lift_bank();
     }
 
     fn running(&self) -> bool {

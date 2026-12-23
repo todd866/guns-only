@@ -9,6 +9,7 @@
 //! `guns landing FOLDER [WIDTHxHEIGHT] [detail]` takes off, flies the overhead circuit to a landing, and keeps every leg.
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the helicopter; see helo.rs.
+//! `guns trainer NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the trainer; see trainer.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
 //! `guns learn FOLDER [WIDTHxHEIGHT] [DEVICE]` flies the first flight as a learner; see learn.rs.
@@ -35,6 +36,7 @@ mod offscreen;
 mod picture;
 mod sky;
 mod timing;
+mod trainer;
 mod world;
 
 use guns_core::{Frame, Quat, units::deg, v3};
@@ -48,12 +50,14 @@ fn main() {
         Some("go") => fly::go(&args[1..]),
         Some("landing") => fly::landing(&args[1..]),
         Some("wing") => fly::wing(&args[1..]),
+        Some("rejoin") => fly::rejoin(&args[1..]),
         Some("ramp") => fly::ramp(&args[1..]),
         Some("crowd") => fly::crowd(&args[1..]),
         #[cfg(feature = "bake")]
         Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
         Some("helo") => helo::run(&args[1..]),
+        Some("trainer") => trainer::run(&args[1..]),
         Some("learn") => learn::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
         Some("life") => life::run(&args[1..]),

@@ -91,7 +91,9 @@ fn pitch_of(jet: &Jet) -> f64 {
 
 /// Height of the main wheels over ground that is `ground` metres up.
 pub fn wheels_over(jet: &Jet, ground: f64) -> f64 {
-    jet.pos.y - ground - standing(pitch_of(jet))
+    let pitch = pitch_of(jet);
+    let stands = jet.worn.map_or_else(|| standing(pitch), |w| w.stands[0] * cos(pitch) + w.stands[1] * sin(pitch));
+    jet.pos.y - ground - stands
 }
 
 /// Metres short of the runway that an airfield keeps clear of trees and buildings.
@@ -264,7 +266,7 @@ impl Touchdown {
         } else {
             (sink > 4.0).then_some(Fault::Heavy)
         };
-        Some(Touchdown { sink, alpha: jet.alpha(), slow: jet.alpha() - jet.law.on_speed(), place, fault })
+        Some(Touchdown { sink, alpha: jet.alpha(), slow: jet.alpha() - jet.on_speed(), place, fault })
     }
 
     /// What the landing was worth, and the one thing about it most worth knowing.
@@ -342,6 +344,16 @@ impl Rollout {
         let nose = V3::from_heading(heading, 0.0);
         let (speed, sideways) = (jet.vel.dot(nose), jet.vel.dot(V3::UP.cross(nose)));
         Rollout { touchdown, speed, sideways, heading, pitch, bank, seconds: 0.0, stopped: speed < 1.0 }
+    }
+
+    /// The same for an aircraft that rolls on wheels of its own. True when it has just come to a stop.
+    pub fn follow(&mut self, jet: &Jet, lever: f64) -> bool {
+        self.seconds += DT;
+        let was = self.stopped;
+        let now = Rollout::new(jet, None);
+        (self.speed, self.sideways, self.heading, self.pitch, self.bank) = (now.speed, now.sideways, now.heading, now.pitch, now.bank);
+        self.stopped = self.speed < 1.0 && lever < GO;
+        self.stopped && !was
     }
 
     pub fn leg(&self, jet: &Jet, lever: f64) -> Leg {

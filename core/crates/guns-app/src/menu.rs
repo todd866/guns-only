@@ -5,6 +5,7 @@
 //! button is handed to the system.
 
 use crate::career::Career;
+use crate::craft::Craft;
 use crate::mission::list;
 use crate::helo::Sortie;
 use crate::scene::{Kind, Scene};
@@ -111,8 +112,10 @@ pub enum Go {
     /// Over the fair on the last note, and before that round and round with somebody on the wing.
     Flypast,
     Lead,
+    /// Into cloud behind somebody, by the rules for it.
+    Trail,
     About,
-    /// Behind somebody who flies to be caught.
+    /// Up beside somebody who is going round.
     Follow,
     /// From cold on the ramp: start, taxi out behind a leader, and follow him up.
     Ramp,
@@ -120,6 +123,8 @@ pub enum Go {
     Land,
     StraightIn,
     First,
+    /// Flown for an instructor, who fills in a sheet.
+    Loop,
     KnikArm,
     /// The same as [`Go::Ramp`], for runway 06.
     Ramp06,
@@ -139,15 +144,24 @@ pub enum Go {
     Still,
     Lift,
     Dusk,
-    /// The other country's page, and the helicopter's.
+    /// In and out of snowed-up clearings.
+    Snow,
+    /// In the trainer, over the first map.
+    SchoolAbout,
+    SchoolOff,
+    SchoolOverhead,
+    SchoolStraightIn,
+    SchoolFollow,
+    /// The other country's page, the helicopter's and the trainer's.
     ToAlaska,
     ToValley,
     ToHelicopter,
+    ToSchool,
 }
 
 impl Go {
     /// The one a newcomer sees, so the easy things come first and the other country last.
-    pub const VALLEY: [Go; 11] = [
+    pub const VALLEY: [Go; 12] = [
         Go::Photographs,
         Go::Light,
         Go::About,
@@ -157,16 +171,20 @@ impl Go {
         Go::Follow,
         Go::Ramp,
         Go::First,
+        Go::ToSchool,
         Go::ToHelicopter,
         Go::ToAlaska,
     ];
     /// The winter flights come last: they are in Alaska, which takes a while to fetch.
-    pub const HELICOPTER: [Go; 8] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
-    pub const ALASKA: [Go; 14] = [
+    pub const HELICOPTER: [Go; 9] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
+    pub const SCHOOL: [Go; 7] =
+        [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::SchoolFollow, Go::Loop, Go::ToValley];
+    pub const ALASKA: [Go; 15] = [
         Go::Push,
         Go::Low,
         Go::Flypast,
         Go::Lead,
+        Go::Trail,
         Go::KnikArm,
         Go::Ramp06,
         Go::TakeOff24,
@@ -179,7 +197,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 26] = [
+    const WORDS: [(&str, Go); 34] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -188,6 +206,12 @@ impl Go {
         ("canyon-follow", Go::Follow),
         ("canyon-ramp", Go::Ramp),
         ("canyon-first", Go::First),
+        ("canyon-school-about", Go::SchoolAbout),
+        ("canyon-school-off", Go::SchoolOff),
+        ("canyon-school-overhead", Go::SchoolOverhead),
+        ("canyon-school-straight-in", Go::SchoolStraightIn),
+        ("canyon-school-follow", Go::SchoolFollow),
+        ("canyon-school-loop", Go::Loop),
         ("canyon-heli-clearing", Go::Clearing),
         ("canyon-heli-ship", Go::Ship),
         ("canyon-heli-rescue", Go::Rescue),
@@ -195,10 +219,12 @@ impl Go {
         ("alaska-heli-hover", Go::Still),
         ("alaska-heli-winch", Go::Lift),
         ("alaska-heli-dusk", Go::Dusk),
+        ("alaska-heli-snow", Go::Snow),
         ("alaska-push", Go::Push),
         ("alaska-low", Go::Low),
         ("alaska-flypast", Go::Flypast),
         ("alaska-lead", Go::Lead),
+        ("alaska-trail", Go::Trail),
         ("alaska-knik", Go::KnikArm),
         ("alaska-ramp-06", Go::Ramp06),
         ("alaska-off-24", Go::TakeOff24),
@@ -225,9 +251,20 @@ impl Go {
             Go::Ship => Sortie::deck(0.5),
             Go::Rescue => Sortie::winch(),
             Go::Hover => Sortie::home(),
-            Go::Still | Go::Lift | Go::Dusk => Scene::sortie(self.scene()?),
+            Go::Still | Go::Lift | Go::Dusk | Go::Snow => Scene::sortie(self.scene()?),
             _ => return None,
         })
+    }
+
+    /// What flies it.
+    pub fn craft(self) -> Craft {
+        if self.sortie().is_some() {
+            Craft::Heron
+        } else if Go::SCHOOL.contains(&self) && self != Go::ToValley {
+            Craft::Swift
+        } else {
+            Craft::Raptor
+        }
     }
 
     pub fn scene(self) -> Option<Kind> {
@@ -235,6 +272,7 @@ impl Go {
             Go::Still => Some(Kind::Hover),
             Go::Lift => Some(Kind::Lift),
             Go::Dusk => Some(Kind::Dusk),
+            Go::Snow => Some(Kind::Snow),
             _ => None,
         }
     }
@@ -247,6 +285,10 @@ impl Go {
             Go::Low => Some("low"),
             Go::Flypast => Some("flypast"),
             Go::Lead => Some("hold"),
+            Go::Trail => Some("trail"),
+            Go::Loop => Some("loop"),
+            Go::Follow => Some("rejoin"),
+            Go::SchoolFollow => Some("rejoin-school"),
             _ => None,
         }
     }
@@ -283,14 +325,16 @@ impl Go {
             Go::Low => "THE LOW ROUTE",
             Go::Flypast => "SIX SECONDS AT THE FAIR",
             Go::Lead => "LEAD SOMEBODY",
-            Go::About => "FLY ABOUT",
-            Go::Follow => "FOLLOW A FRIEND",
+            Go::Trail => "TRAIL DEPARTURE",
+            Go::About | Go::SchoolAbout => "FLY ABOUT",
+            Go::Follow | Go::SchoolFollow => "JOIN A FRIEND IN A TURN",
             Go::Ramp => "FROM THE RAMP",
-            Go::TakeOff => "TAKE OFF",
+            Go::TakeOff | Go::SchoolOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
-            Go::Land => "THE OVERHEAD AND LAND",
-            Go::StraightIn => "LAND, STRAIGHT IN",
+            Go::Land | Go::SchoolOverhead => "THE OVERHEAD AND LAND",
+            Go::StraightIn | Go::SchoolStraightIn => "LAND, STRAIGHT IN",
             Go::First => "THE FIRST FLIGHT AGAIN",
+            Go::Loop => "THE LOOP",
             Go::KnikArm => "OVER THE KNIK ARM",
             Go::Ramp06 => "FROM THE RAMP",
             Go::TakeOff24 => "TAKE OFF, RUNWAY 24",
@@ -306,7 +350,9 @@ impl Go {
             Go::Still => "LEARN TO HOVER",
             Go::Lift => "WINCH BY VOICE",
             Go::Dusk => "WINCH IN THE DARK",
+            Go::Snow => "LAND IN LOOSE SNOW",
             Go::ToHelicopter => "THE HELICOPTER",
+            Go::ToSchool => "FLIGHT SCHOOL",
             Go::ToAlaska => "GO TO ALASKA",
             Go::ToValley => "GO TO THE VALLEY",
         }
@@ -317,14 +363,18 @@ impl Go {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Elsewhere {
     pub map: &'static Map,
-    /// It is the helicopter's page and not the map's.
-    pub helicopter: bool,
+    /// Whose page it is: the jet's is the map's.
+    pub craft: Craft,
     pub lit: usize,
 }
 
 impl Elsewhere {
     pub fn all(&self) -> &'static [Go] {
-        if self.helicopter { &Go::HELICOPTER } else { Go::over(self.map) }
+        match self.craft {
+            Craft::Raptor => Go::over(self.map),
+            Craft::Heron => &Go::HELICOPTER,
+            Craft::Swift => &Go::SCHOOL,
+        }
     }
 
     pub fn names(&self, learner: bool, when: When, career: &Career) -> Vec<String> {

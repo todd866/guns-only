@@ -11,7 +11,7 @@ use guns_app::guns_audio::Place;
 use guns_app::scripted::{Player, Skill};
 use guns_app::teach::Move;
 use guns_app::tilt::Reading;
-use guns_app::{App, Floor, Glass, HELO_FILES, HeloAssets, Outcome, Page, RUNWAY_LAMPS, SKINS, Screen, Terrain, load_heavies_from, when::weather_over};
+use guns_app::{App, Craft, CraftAssets, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, Terrain, load_heavies_from, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
@@ -21,6 +21,7 @@ use guns_render::{CloudField, Quality, wgpu};
 use js_sys::{Array, Uint8Array};
 use std::collections::VecDeque;
 use wasm_bindgen::prelude::*;
+use web_time::Instant;
 
 #[wasm_bindgen]
 extern "C" {
@@ -63,6 +64,9 @@ fn quality(large: bool) -> Quality {
 /// Bytes of the land brought in with one picture. A few milliseconds' work.
 const BITE: usize = 4 << 20;
 
+/// Seconds of each picture that go to growing trees on land that waits.
+const GROWING: f64 = 0.005;
+
 /// Land that has been prepared and is on its way to the graphics card.
 struct Coming {
     arrival: Arrival,
@@ -84,11 +88,19 @@ pub struct Game {
     app: App,
     screen: Screen,
     coming: Option<Coming>,
+    /// Land that is here and grows its trees before it is shown, whether it is a draft, and since when it has had enough of them.
+    ready: Option<(bool, Option<Instant>)>,
+    /// New land has yet to have anybody live on it.
+    empty: bool,
     /// Tenths of a second flown unseen before each picture, and how far that has brought it.
     hurry: u32,
     ahead: f64,
+    /// When the last picture was seen, seconds.
+    shown_at: f64,
     /// Who shows the page's test how a mission is flown.
     player: Player,
+    /// And who flies the middle of one, that the test has no time to watch.
+    pilot: Player,
 }
 
 /// Bits in what [`Game::frame`] returns.
@@ -100,10 +112,11 @@ const QUIET: u32 = 1 << 3;
 const GROUND: u32 = 1 << 4;
 /// Three bits from here say what the page's two round buttons are for: a [`guns_app::Buttons`].
 const BUTTONS: u32 = 5;
-/// The player waits for the helicopter: fetch its files and give them to [`Game::helicopter`]. Said once.
+/// The player waits for an aircraft: fetch its files and give them to [`Game::craft`]. Said once.
 const HELICOPTER: u32 = 1 << 8;
 /// There is somebody who sings: fetch her.
 const ANTHEM: u32 = 1 << 9;
+const TRAINER: u32 = 1 << 10;
 
 #[wasm_bindgen]
 impl Game {
@@ -139,7 +152,7 @@ impl Game {
         // Its shaders are made now, behind the title, and not when the land comes.
         let renderer = screen.renderer();
         renderer.land.expect(&renderer.gpu, map);
-        Ok(Game { map, app, screen, coming: None, hurry: 0, ahead: 0.0, player: Player::new(Device::Touch, Skill::Expert) })
+        Ok(Game { map, app, screen, coming: None, ready: None, empty: false, hurry: 0, ahead: 0.0, shown_at: 0.0, player: Player::new(Device::Touch, Skill::Expert), pilot: Player::new(Device::Keyboard, Skill::Expert) })
     }
 
     /// Clouds from `prepare_clouds`, grown for the same size of machine.
@@ -240,14 +253,17 @@ impl Game {
             self.ahead += 0.1;
             self.app.advance(now + self.ahead, &DeviceInput { pressed: 0, keys_pressed: 0, ..input });
         }
+        self.shown_at = now;
         let (outcome, feedback) = self.screen.show(&mut self.app, now + self.ahead, (width, height), &input);
+        let wanted = self.app.wants();
         let said = [
             (feedback.keep_awake, FLYING),
             (outcome == Outcome::Lost, LOST),
             (self.app.wants_classic(), CLASSIC),
             (feedback.quiet, QUIET),
             (self.app.heard().place() != Place::Flight, GROUND),
-            (self.app.wants_helicopter(), HELICOPTER),
+            (wanted == Some(Craft::Heron), HELICOPTER),
+            (wanted == Some(Craft::Swift), TRAINER),
             (self.app.heard().crowd > 0.0, ANTHEM),
         ];
         Ok(said.iter().filter(|(is, _)| *is).fold((self.app.buttons() as u32) << BUTTONS, |all, (_, bit)| all | bit))
@@ -256,6 +272,21 @@ impl Game {
     /// For the page's test, where a picture can take seconds: fly on this many tenths of a second between them.
     pub fn hurry(&mut self, tenths: u32) {
         self.hurry = tenths;
+    }
+
+    /// For the page's test: so many seconds flown unseen by somebody with keys who does as he is told, or as many as it
+    /// takes to the results.
+    pub fn fly_on(&mut self, seconds: f64) {
+        const STEP: f64 = 1.0 / 60.0;
+        let clock = self.shown_at;
+        for _ in 0..(seconds / STEP) as u32 {
+            if self.app.run().is_none_or(|r| r.stage != guns_app::mission::Stage::Fly) {
+                break;
+            }
+            let input = self.pilot.input(&self.app, STEP);
+            self.ahead += STEP;
+            self.app.advance(clock + self.ahead, &input);
+        }
     }
 
     /// How it is flying, for the page's test: heading, bank and climb in degrees, knots; 1 in the air, 2 in the menu,
@@ -306,8 +337,18 @@ impl Game {
         self.app.caption().line.map(|l| l.text).unwrap_or_default()
     }
 
-    /// Where a low route goes next, or what a flypast has gone over, for the page's test.
+    /// Where a low route goes next, what a flypast has gone over, who has the aircraft in a lesson, how far a rejoin has got, or what there is to say
+    /// in a departure, for the page's test.
     pub fn goal(&self) -> String {
+        if let Some(t) = self.app.run().and_then(|r| r.trail()) {
+            return t.due().map_or("", |call| call.name()).into();
+        }
+        if let Some(r) = self.app.run().and_then(|r| r.rejoin()) {
+            return format!("{:?}", r.part);
+        }
+        if let Some(r) = self.app.run().and_then(|r| r.ride()) {
+            return format!("{:?} {}", r.part, r.marks.len());
+        }
         if let Some(f) = self.app.run().and_then(|r| r.flypast()) {
             return f.over.map_or("the fair", |(over, ..)| over.word()).into();
         }
@@ -358,15 +399,13 @@ impl Game {
         renderer.jets.load_cockpit(&renderer.gpu, &CockpitFiles { model, color, detail }).map_err(failed)
     }
 
-    /// The helicopter's files in the order of `helicopter_files`, its pictures from `prepare_pair`; or an empty list
-    /// when they could not be fetched.
-    pub fn helicopter(&mut self, files: &Array) {
-        let mut all = HeloAssets(Default::default());
-        for (to, file) in all.0.iter_mut().zip(files.iter()) {
-            *to = file.unchecked_into::<Uint8Array>().to_vec();
-        }
-        let came = files.length() as usize == HELO_FILES.len();
-        self.screen.give_helicopter(if came { Ok(all) } else { Err("its files did not come".into()) });
+    /// The files of an aircraft in the order of `craft_files`, its pictures from `prepare_pair`; or an empty list when
+    /// they could not be fetched.
+    pub fn craft(&mut self, which: usize, files: &Array) {
+        let of = Craft::LATER[which];
+        let came = files.length() as usize == of.files().len();
+        let all = files.iter().map(|file| file.unchecked_into::<Uint8Array>().to_vec()).collect();
+        self.screen.give(of, if came { Ok(CraftAssets { of, files: all }) } else { Err("its files did not come".into()) });
     }
 
     /// Make room for the land, a `draft` of the map or all of it. It is shown some seconds after the last of its
@@ -397,10 +436,16 @@ impl Game {
 
     /// Some of the land is still on its way.
     pub fn arriving(&self) -> bool {
-        self.coming.is_some()
+        self.coming.is_some() || self.ready.is_some()
     }
 
     fn bring_in_land(&mut self) -> Result<(), JsError> {
+        if std::mem::take(&mut self.empty) {
+            self.app.bring_to_life(&self.screen.renderer().land);
+        }
+        if let Some((draft, grown)) = self.ready {
+            return self.show_land(draft, grown);
+        }
         let Some(c) = &mut self.coming else { return Ok(()) };
         let gpu = &self.screen.renderer().gpu;
         let mut room = BITE;
@@ -427,32 +472,57 @@ impl Game {
         if c.missing > 0 {
             return Ok(());
         }
-        // It is all there. Wait for the picture to be hidden, and change over behind that.
-        if self.app.veil()
-            && let Some(c) = self.coming.take()
-        {
+        // It is all there.
+        if let Some(c) = self.coming.take() {
             let renderer = self.screen.renderer();
             let built = c.built.as_ref().map(|[roads, towns]| [&roads[..], &towns[..]]);
-            renderer.land.settle(&renderer.gpu, c.arrival, &c.scenery, built).map_err(failed)?;
-            renderer.land.season.lamps = RUNWAY_LAMPS;
-            let ground = Terrain::of(&renderer.land).ok_or_else(|| failed("the land has no ground"))?;
-            self.app.land_arrives(Box::new(ground));
-            // Nobody lives on a draft.
-            if !c.draft {
-                self.app.bring_to_life(&self.screen.renderer().land);
-            }
-            log::info!("the land has arrived");
+            renderer.land.wait(&renderer.gpu, c.arrival, &c.scenery, built).map_err(failed)?;
+            self.ready = Some((c.draft, None));
+            log::info!("the land is all here");
         }
+        Ok(())
+    }
+
+    /// Grow its trees where nobody sees it, a few with each picture, and then change over at a quiet moment: the last
+    /// picture of what was there gives way to it.
+    fn show_land(&mut self, draft: bool, grown: Option<Instant>) -> Result<(), JsError> {
+        let (start, scene) = (Instant::now(), self.app.scene());
+        let (eye, sun) = (scene.camera.eye, scene.light.sun);
+        let renderer = self.screen.renderer();
+        while renderer.land.grow(&renderer.gpu, eye, sun) {
+            if start.elapsed().as_secs_f64() > GROWING {
+                return Ok(());
+            }
+        }
+        let grown = grown.unwrap_or(start);
+        if self.ready == Some((draft, None)) {
+            log::info!("the land has its trees");
+        }
+        self.ready = Some((draft, Some(grown)));
+        if !self.app.calm(grown.elapsed().as_secs_f64()) {
+            return Ok(());
+        }
+        self.ready = None;
+        self.screen.hold(&mut self.app);
+        let renderer = self.screen.renderer();
+        renderer.land.change(&renderer.gpu);
+        renderer.land.season.lamps = RUNWAY_LAMPS;
+        let ground = Terrain::of(&renderer.land).ok_or_else(|| failed("the land has no ground"))?;
+        self.app.land_arrives(Box::new(ground));
+        // Nobody lives on a draft.
+        self.empty = !draft;
+        log::info!("the land has arrived");
         Ok(())
     }
 }
 
-/// The files that [`Game::helicopter`] takes, by their names in the assets folder, and which of them are the
-/// pictures of one skin: colour, detail, colour, detail.
+/// The files that [`Game::craft`] takes for the helicopter, 0, or the trainer, 1, by their names in the assets folder,
+/// and which of them are the pictures of one skin: colour, detail, colour, detail.
 #[wasm_bindgen]
-pub fn helicopter_files() -> Array {
-    let names: Array = HELO_FILES.iter().map(|f| JsValue::from_str(f.trim_start_matches("models/"))).collect();
-    let skins: Array = SKINS.iter().flat_map(|(c, d)| [*c, *d]).map(|i| JsValue::from(i as u32)).collect();
+pub fn craft_files(which: usize) -> Array {
+    let of = Craft::LATER[which];
+    let names: Array = of.files().iter().map(|f| JsValue::from_str(f.trim_start_matches("models/"))).collect();
+    let skins: Array = of.skins().iter().flat_map(|(c, d)| [*c, *d]).map(|i| JsValue::from(i as u32)).collect();
     [names, skins].iter().collect()
 }
 

@@ -212,8 +212,10 @@ Slower.
 Stop at the diamond and hold there.
 [join.past] HALO
 You've gone past. Slow down and stay out there.
-[join.lost] HALO
-I'm over here.
+[join.blind] YOU
+Two's blind.
+[join.visual] HALO
+Visual. I'm at your {where}.
 [join.got] HALO
 That's it. Hold it there.
 

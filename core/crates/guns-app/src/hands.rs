@@ -102,7 +102,7 @@ pub struct Eased {
 }
 
 /// How long one click on the top of the remote's ring lights the burners.
-const LIT: f64 = 3.0;
+pub const LIT: f64 = 3.0;
 
 /// Who has the power while landing. Off the approach and off the ground it is always the player.
 #[derive(Clone, Copy, Debug, Default)]
@@ -195,6 +195,24 @@ impl Hands {
             Device::Touch => self.stick_on_glass(input, frame, dt),
             Device::None | Device::Keyboard => self.keyboard(input, frame, dt),
         }
+    }
+
+    /// The aircraft's own stick, whatever has been chosen and whatever is in the hand. On a remote the thumb is the
+    /// stick, and the top and the bottom of the ring move the lever.
+    pub fn stick(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
+        if Device::from_u32(input.device) == Device::Remote {
+            self.device = Device::Remote;
+            self.look.turn((0.0, 0.0), dt);
+            let held = |b: u32| f64::from(u8::from(input.buttons & b != 0));
+            self.push_lever(held(button::UP) - held(button::DOWN), frame, dt);
+            let [x, y] = if input.touching != 0 { input.touch.map(|v| soften(f64::from(v))) } else { [0.0; 2] };
+            let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, ..Default::default() };
+            return (Intent::Hands(intent), pressed(input.pressed, &[(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)]));
+        }
+        let easy = std::mem::take(&mut self.easy);
+        let out = self.fly(input, frame, dt);
+        self.easy = easy;
+        out
     }
 
     /// The same controls for somebody who would rather point than fly: see help.rs. The jet comes back to
