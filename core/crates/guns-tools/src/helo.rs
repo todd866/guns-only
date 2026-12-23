@@ -229,7 +229,7 @@ impl Film {
     }
 }
 
-/// `guns helo crew DIRECTORY [WIDTHxHEIGHT] [detail]`: the hoist for two, with a scripted person on each of two controllers. A
+/// `guns helo crew DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]`: the hoist for two, with a scripted person on each of two controllers. A
 /// picture at each step of it, and of people joining, changing seats and losing a controller.
 fn crew(args: &[String]) {
     use guns_app::crew::Step;
@@ -244,7 +244,9 @@ fn crew(args: &[String]) {
     let helo = HeloAssets::read(&assets()).and_then(HeloAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
     let mut people = [Person::new(1, Device::Pad, Skill::Careful), Person::new(2, Device::Pad, Skill::Careful)];
     let mut time = 0.0;
+    let only = rest.get(2);
     let mut frames = |stage: &mut Stage, app: &mut App, people: &mut [Person; 2], n: u32, keep: Option<&str>| {
+        let keep = keep.filter(|name| only.is_none_or(|o| o.split(',').any(|k| name.starts_with(k))));
         for i in 0..n {
             time += 1.0 / 60.0;
             let held: Vec<_> = people.iter_mut().filter(|p| p.connected).map(|p| p.held(app)).collect();

@@ -2120,7 +2120,7 @@ impl App {
         match (&self.helo, view) {
             // Nothing outside the aircraft can see what this pilot sees.
             (Some(helo), _) if matches!(helo.scene, Some(Scene::Lift(_))) => helo_view::leaning(&self.shown.player, helo.hands.look),
-            (Some(helo), _) if helo.crew.as_ref().is_some_and(|c| c.door) => Crew::camera(&self.shown.player),
+            (Some(HeloPlay { crew: Some(crew), .. }), _) if crew.door => crew.camera(&self.shown.player),
             (Some(helo), _) if helo.crew.is_some() || view == View::Chase => {
                 (helo.chase.camera(&self.shown.player, helo.hands.look, &|at| helo.floor(self.land.as_ref(), at)), Seat::Outside)
             }

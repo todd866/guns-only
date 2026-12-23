@@ -21,8 +21,8 @@ const DARK: Ink = [0.0, 0.01, 0.02, 1.0];
 const GREY: Ink = [0.40, 0.46, 0.54, 1.0];
 
 /// The number of a person on their colour.
-fn badge(o: &mut Overlay, [x, y]: [f32; 2], place: Option<usize>, size: f32) {
-    let ink = place.map_or(GREY, |i| COLOURS[i]);
+fn badge(o: &mut Overlay, [x, y]: [f32; 2], place: Option<usize>, gone: bool, size: f32) {
+    let ink = place.filter(|_| !gone).map_or(GREY, |i| COLOURS[i]);
     o.panel([x - size * 0.5, y - size * 0.5], [size, size], size * 0.5, ink);
     if let Some(i) = place {
         o.text(&format!("{}", i + 1), [x, y + size * 0.25], Align::Middle, size * 0.68, DARK);
@@ -33,7 +33,7 @@ pub fn draw(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, s: &Shown) {
     if crew.door {
         rings(o, crew, flight, s);
     } else if !crew.is_done() {
-        helo_view::write(o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside: false, thumb: device(crew, crew.pilot) == Device::Remote, small: s.glass.is_some() });
+        helo_view::write(o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside: false, thumb: device(crew, crew.pilot) == Device::Remote, feet: true, small: s.glass.is_some() });
     }
     tally(o, crew);
     seat(o, crew, flight, Role::Pilot);
@@ -135,7 +135,7 @@ fn tally(o: &mut Overlay, crew: &Crew) {
     o.shade_since(from, EDGE);
 }
 
-const BROAD: f32 = 470.0;
+const BROAD: f32 = 540.0;
 
 /// Whose seat this is, the one thing to do in it now, and for a while what its controls are.
 fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role) {
@@ -152,10 +152,11 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role) {
     o.panel([left, top], [BROAD, tall], 14.0, CARD);
     let ink = place.filter(|_| !gone).map_or(GREY, |i| COLOURS[i]);
     o.panel([left, top], [8.0, tall], 4.0, ink);
-    badge(o, [left + 56.0, top + 52.0], place.filter(|_| !gone), 58.0);
+    badge(o, [left + 56.0, top + 52.0], place, gone, 58.0);
     let name = if role == Role::Pilot { "PILOT" } else { "HOIST" };
     let name = if computer { format!("{name}: COMPUTER") } else { name.to_string() };
-    o.text(&name, [left + 102.0, top + 42.0], Align::Left, 28.0, WHITE);
+    let size = 28.0 * ((BROAD - 122.0) / Overlay::text_width(&name, 28.0).max(1.0)).min(1.0);
+    o.text(&name, [left + 102.0, top + 42.0], Align::Left, size, WHITE);
     let (words, ink) = match (role, computer) {
         // The empty seat asks for somebody.
         _ if gone => ("CONTROLLER LOST".to_string(), AMBER),
@@ -168,8 +169,8 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role) {
     o.text(&words, [left + 102.0, top + 80.0], Align::Left, size, ink);
     for (i, (control, does)) in rows.iter().enumerate() {
         let y = top + 134.0 + 38.0 * i as f32;
-        o.text(control, [left + 26.0, y], Align::Left, 20.0, WHITE);
-        o.text(does, [left + BROAD - 20.0, y], Align::Right, 20.0, QUIET);
+        o.text(control, [left + 26.0, y], Align::Left, 19.0, WHITE);
+        o.text(does, [left + BROAD - 20.0, y], Align::Right, 19.0, QUIET);
     }
 }
 
@@ -257,7 +258,7 @@ fn middle(o: &mut Overlay, crew: &Crew) {
         let wide = Overlay::text_width(words, size) + 150.0;
         let left = (o.width - wide) * 0.5;
         o.panel([left, y], [wide, 84.0], 14.0, CARD);
-        badge(o, [left + 52.0, y + 42.0], place, 56.0);
+        badge(o, [left + 52.0, y + 42.0], place, false, 56.0);
         o.text(words, [left + 100.0, y + 54.0], Align::Left, size, ink);
     };
     if let Some((who, _)) = crew.offer {
@@ -286,7 +287,7 @@ fn middle(o: &mut Overlay, crew: &Crew) {
 
 fn result(o: &mut Overlay, crew: &Crew) {
     let centre = o.width * 0.5;
-    let (wide, top) = (760.0, 240.0);
+    let (wide, top) = (940.0, 240.0);
     o.panel([centre - wide * 0.5, top], [wide, 330.0], 16.0, CARD);
     o.text("ABOARD AND ON SAFETY", [centre, top + 64.0], Align::Middle, 34.0, GREEN);
     let all = CALLS.len() as u32;

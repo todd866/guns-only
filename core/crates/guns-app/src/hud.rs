@@ -135,7 +135,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     if let Some(helo) = s.helo.filter(|_| seen) {
         let inside = s.view == View::Cockpit;
         let (flight, small) = (&helo.flight, s.glass.is_some());
-        if helo.scene.is_none() && helo.crew.is_none() { helo_view::write(&mut o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside, thumb: s.device == Device::Remote, small }); }
+        if helo.scene.is_none() && helo.crew.is_none() { helo_view::write(&mut o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside, thumb: s.device == Device::Remote, feet: false, small }); }
         if let Some(g) = s.glass.as_ref().filter(|_| helo.scene.is_none()) {
             glass::helicopter(&mut o, s, g, helo);
         }

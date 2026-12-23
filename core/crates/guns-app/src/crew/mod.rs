@@ -144,8 +144,9 @@ pub struct Crew {
     pub banner: Option<(Banner, f64)>,
     /// How long each has used the controls of the seat they are in.
     used: [f64; PLACES],
-    /// The picture is the one from the door.
+    /// The picture is the one from the door, and how closely it looks: 0 for the sea all round, 1 for him.
     pub door: bool,
+    close: f64,
     cut: bool,
 
     pub time: f64,
@@ -193,6 +194,7 @@ impl Crew {
             banner: None,
             used: [0.0; PLACES],
             door: false,
+            close: 0.0,
             cut: false,
             time: 0.0,
             swing: 0.0,
@@ -273,6 +275,10 @@ impl Crew {
     }
 
     pub fn tell(&mut self, banner: Banner) {
+        if let Banner::Lost(_) = banner {
+            // There is nobody to say yes.
+            self.offer = None;
+        }
         self.banner = Some((banner, 4.5));
     }
 
@@ -620,6 +626,8 @@ impl Crew {
         } else {
             self.step >= Step::Hand || flight.helo.height < HIGH && gap.away() < if self.door { DOOR[1] } else { DOOR[0] }
         };
+        let wanted = if self.step >= Step::Hand { 1.0 } else { 1.0 - smoothstep(gap.away(), 3.0, 14.0) };
+        self.close = if door && !self.door { wanted } else { self.close + (wanted - self.close) * (DT / 0.8) };
         self.cut |= door != self.door;
         self.door = door;
     }
@@ -630,12 +638,14 @@ impl Crew {
 
     /// From behind the open door, looking down past the hook with the nose at the top. A head stays level while the
     /// aircraft moves about under it.
-    pub fn camera(aircraft: &JetFrame) -> (Camera, Seat) {
+    pub fn camera(&self, aircraft: &JetFrame) -> (Camera, Seat) {
         let heading = aircraft.att.heading_pitch_bank().0;
         let eye = aircraft.pos + aircraft.att.rotate(EYE);
-        // The higher it is, the closer it has to look.
-        let fov = 66.0 - 22.0 * smoothstep(aircraft.agl, 14.0, 45.0);
-        (Camera { eye, att: Quat::from_heading_pitch_bank(heading, -deg(DOWN), 0.0), fov_y: deg(fov), near: 0.1 }, Seat::Outside)
+        // Somebody in the water is small from fifty feet, and has to be seen from a sofa. The higher, the closer it looks.
+        let high = smoothstep(aircraft.agl, 14.0, 45.0);
+        let fov = lerp(lerp(66.0, 50.0, high), lerp(38.0, 26.0, high), self.close);
+        let down = lerp(66.0, 81.0, self.close);
+        (Camera { eye, att: Quat::from_heading_pitch_bank(heading, -deg(down), 0.0), fov_y: deg(fov), near: 0.1 }, Seat::Outside)
     }
 
     /// What this person's motors do: heavy and light.
@@ -653,6 +663,5 @@ impl Crew {
 /// Said of the hook once he is out of the water.
 const LIFTED: u32 = 99;
 
-/// Where the operator's eyes are, body axes, and how far below level they look.
+/// Where the operator's eyes are, body axes.
 const EYE: V3 = v3(2.35, 0.95, -1.15);
-const DOWN: f64 = 74.0;
