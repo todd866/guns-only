@@ -31,14 +31,18 @@ pub enum JetKind {
     /// Big ones that fly in company: something that carries, something that gives fuel, and the old white
     /// jet with the dish.
     Airlifter,
+    /// The first of them on its wheels with its ramp down.
+    OpenAirlifter,
     Tanker,
     Radar,
+    /// The small two-seat jet that people learn in.
+    Swift,
 }
 
 impl JetKind {
     /// Flown by people who sit still for ten hours.
     pub fn is_heavy(self) -> bool {
-        matches!(self, JetKind::Airlifter | JetKind::Tanker | JetKind::Radar)
+        matches!(self, JetKind::Airlifter | JetKind::OpenAirlifter | JetKind::Tanker | JetKind::Radar)
     }
 }
 
@@ -53,6 +57,7 @@ pub enum Livery {
     Ace,
     Army,
     Navy,
+    School,
 }
 
 /// Moving parts, for drawing. -1..1 of full travel, or 0..1 where the part moves one way only.
@@ -98,8 +103,32 @@ pub struct Rotors {
     pub rider: Option<[f32; 3]>,
     /// Speed of the air under the rotor, m/s, for what it does to grass and water.
     pub wash: f32,
-    /// Loose snow it has blown up, 0..1.
+    /// Loose snow it has blown up, 0..1; where the middle of that is from the aircraft, east and north, metres; and how
+    /// far the pilot is inside it, 0..1.
     pub snow: f32,
+    pub snow_at: [f32; 2],
+    pub snow_in: f32,
+    /// It is deep and light, and hides everything: 0..1.
+    pub snow_deep: f32,
+}
+
+/// What the round dials of a cockpit show that nothing else in a [`JetFrame`] says.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dials {
+    /// Angle of attack as its gauge has it: 0.6 on the approach, 1.0 at the stall.
+    pub gauge: f32,
+    /// Engine speeds, left and right, 1 for all of it.
+    pub rpm: [f32; 2],
+    /// Pounds.
+    pub fuel: f32,
+    /// 0 up .. 1 all the way down.
+    pub flaps: f32,
+    /// Both throttle levers, as [`crate::input::Controls::throttle`].
+    pub levers: [f32; 2],
+    /// Where the stick is, right and back, -1..1.
+    pub stick: [f32; 2],
+    /// How hard the wing shakes, 0..1.
+    pub shake: f32,
 }
 
 /// Furthest the pilot's head turns, right and up, radians.
@@ -142,6 +171,7 @@ pub struct JetFrame {
     /// Condensation trail at height, 0..1.
     pub contrail: f32,
     pub surfaces: Surfaces,
+    pub dials: Dials,
     /// 1 untouched .. 0 lost.
     pub health: f64,
     /// Smoke 0..1 and fire 0..1 from battle damage.
@@ -180,6 +210,7 @@ impl Default for JetFrame {
             vortex: 0.0,
             contrail: 0.0,
             surfaces: Surfaces::default(),
+            dials: Dials::default(),
             health: 1.0,
             smoke: 0.0,
             fire: 0.0,

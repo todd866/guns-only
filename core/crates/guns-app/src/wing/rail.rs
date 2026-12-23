@@ -2,6 +2,7 @@
 //! if it flew there. For a crowd.
 
 use super::friend::Spot;
+use super::touch::Build;
 use guns_core::math::{G0, approach, atan2, cos, lag, sin, tan};
 use guns_core::units::deg;
 use guns_core::{DT, JetFrame, Quat, V3};
@@ -34,7 +35,7 @@ impl Rail {
     }
 
     pub fn spot(&self) -> Spot {
-        Spot { pos: self.pos, vel: self.vel, acc: self.acc, bank: self.bank, rolling: 0.0, att: self.pose().2, cas: self.vel.length() }
+        Spot { pos: self.pos, vel: self.vel, acc: self.acc, bank: self.bank, rolling: 0.0, att: self.pose().2, cas: self.vel.length(), build: Build::Raptor }
     }
 
     /// Bank, climb and speed over the ground.

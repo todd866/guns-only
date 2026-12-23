@@ -172,7 +172,7 @@ impl Crew {
         let ship = Ship { from: SEA, heading: deg(75.0), speed: 2.0, sea: 0.5 };
         let Job::Winch { at, .. } = RESCUER else { unreachable!() };
         let from = at - V3::from_heading(deg(75.0), 0.0) * 330.0;
-        Sortie { livery: Livery::Navy, from: (from.x, from.z), height: 32.0, heading: deg(75.0), speed: 22.0, cargo: 300.0, ship: Some(ship), job: RESCUER, snow: false }
+        Sortie { livery: Livery::Navy, from: (from.x, from.z), height: 32.0, heading: deg(75.0), speed: 22.0, cargo: 300.0, deep: false, ship: Some(ship), job: RESCUER, snow: false }
     }
 
     /// `help` is how much the first person has chosen.
@@ -195,7 +195,7 @@ impl Crew {
             water: 0.0,
             hasty: false,
             voice: Voice::in_manner("crew."),
-            patter: Patter::in_feet(),
+            patter: Patter::from_afar(),
             going: None,
             ended: false,
             silent: 99.0,
@@ -519,8 +519,6 @@ impl Crew {
 
     /// The operator brings the pilot over him, by the count.
     fn steer(&mut self, gap: &Gap) {
-        let k = 1.0 / FT;
-        let feet = Gap { ahead: gap.ahead * k, right: gap.right * k, closing_ahead: gap.closing_ahead * k, closing_right: gap.closing_right * k };
         let ready = matches!(self.step, Step::Steer | Step::Hook);
         let call = if !self.winched_by_computer() {
             let line = self.lines[self.winch.unwrap_or(0)];
@@ -530,9 +528,9 @@ impl Crew {
                 self.silent = 0.0;
                 return self.voice.call(Call::Hold);
             }
-            self.patter.follow(line.call.filter(|_| self.step < Step::Hand), &feet, DT)
+            self.patter.follow(line.call.filter(|_| self.step < Step::Hand), gap, DT)
         } else if ready && gap.away() < 95.0 && !self.voice.has_more() {
-            self.patter.step(&feet, DT)
+            self.patter.step(gap, DT)
         } else {
             None
         };

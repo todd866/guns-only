@@ -12,7 +12,7 @@ use guns_core::frame::Leg;
 use crate::settings::Steer;
 use crate::teach::caption;
 use crate::teach::{Item, Toward};
-use guns_core::math::{TAU, remainder, wrap_tau};
+use guns_core::math::{TAU, remainder};
 use guns_core::units::{FT, KT, to_deg, to_ft, to_kt};
 use guns_core::{Device, DeviceInput};
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
@@ -230,7 +230,7 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
         _ => {}
     }
     if s.sees(Item::Compass) {
-        let heading = to_deg(wrap_tau(jet.att.forward().heading())).round() as i32 % 360;
+        let heading = (to_deg(jet.att.forward().heading()) - s.land.map().variation).rem_euclid(360.0).round() as i32 % 360;
         let middle = (left + right) * 0.5;
         o.text(&format!("{heading:03}"), [middle, foot], Align::Middle, 14.0 * u, ink);
         if let Toward::Heading(to) = teacher.toward()
@@ -251,6 +251,11 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
     o.line([left + long * 0.5, y - 3.0 * u], [left + long * 0.5, y + 3.0 * u], u, ink);
     let power = left + long * (jet.power as f32 * 0.5).clamp(0.0, 1.0);
     o.line([left, y], [power, y], 3.0 * u, if jet.power > 1.0 { AMBER } else { ink });
+
+    let fuel = s.frame.sortie.fuel;
+    if fuel > 0.0 && !s.learn.no_runway && !jet.on_ground {
+        o.text(&format!("FUEL {:.1}", fuel / 1000.0), [left + long + 5.0 * u, y + 3.0 * u], Align::Left, 7.5 * u, if fuel < 3_000.0 { AMBER } else { ink });
+    }
 
     // Under the speed, the speed to fly. Under the height, the wheels.
     let (a, small, y) = (&s.frame.approach, 8.0 * u, foot + 26.0 * u);

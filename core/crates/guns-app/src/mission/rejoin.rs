@@ -30,8 +30,9 @@ pub const LINE: f64 = 45.0;
 const NEAR: f64 = 3_000.0 * FT;
 /// By here the speed should be gone, or the jet should be going past, metres. (ours: the book says "early")
 const LATE: f64 = 1_000.0 * FT;
-/// An F-22 is this long, metres. Two of them is the least to leave behind his tail when going past.
+/// An F-22 is this long, metres, and the trainer. Two of them is the least to leave behind his tail when going past.
 const LENGTH: f64 = 18.9;
+const TRAINER: f64 = 14.1;
 /// Hardest anybody can count on slowing down with the power off, m/s2. Needing more than this he is too fast.
 const SLOWS: f64 = 2.0;
 /// Seconds settled in the loose place before he is asked in, seconds in the close one before it is over, and how long
@@ -103,11 +104,13 @@ pub struct Past {
     /// Metres from the leader's tail to the player's nose, and below him.
     pub behind: f64,
     pub below: f64,
+    /// How long the aircraft are.
+    pub length: f64,
 }
 impl Past {
     /// Two lengths behind his tail, and below him.
     pub fn is_well_done(&self) -> bool {
-        self.behind >= 2.0 * LENGTH - 2.0 && self.below > 4.0
+        self.behind >= 2.0 * self.length - 2.0 && self.below > 4.0
     }
 }
 
@@ -158,7 +161,12 @@ pub struct Rejoin {
     go: usize,
     /// Two people take turns at it.
     pub short: bool,
+    /// Only the ordinary one. In the trainer a remote has not enough in it to go past somebody and come back.
+    ordinary: bool,
+    remote: bool,
     pub now: f64,
+    /// How long both aircraft are, metres.
+    length: f64,
     pub part: Part,
     /// Which side of him the player is on: inside his turn is more than nothing, metres. And along: ahead is more.
     side: f64,
@@ -199,7 +207,10 @@ impl Rejoin {
         Rejoin {
             go: 0,
             short: false,
+            ordinary: false,
+            remote: false,
             now: 0.0,
+            length: LENGTH,
             part: Part::Coming,
             side: 0.0,
             along: 0.0,
@@ -221,10 +232,16 @@ impl Rejoin {
     }
 
     /// The next one, from somewhere else.
-    pub fn another(&mut self) {
+    /// `remote` is whether the last was flown with one.
+    pub fn another(&mut self, remote: bool) {
         self.go += 1;
+        self.remote = remote;
     }
     fn from(&self) -> From {
+        if self.ordinary {
+            // To one side and then to the other.
+            return From { turn: if self.go.is_multiple_of(2) { -1.0 } else { 1.0 }, ..GOES[0] };
+        }
         let from = GOES[self.go % GOES.len()];
         // Whoever comes in too fast needs the room to see it, and to be told.
         let nearer = if self.short && from.faster < 60.0 { NEARER } else { 1.0 };
@@ -288,11 +305,13 @@ impl Rejoin {
     }
 
     pub fn begin(&mut self, b: &mut Base, flight: &mut Flight) {
-        *self = Rejoin { go: self.go, short: self.short, ..Rejoin::new() };
+        let school = flight.seat.is_some();
+        *self = Rejoin { go: self.go, short: self.short, ordinary: school && self.remote, remote: self.remote, ..Rejoin::new() };
         let from = self.from();
         let way = flight.jet.vel.flat().unit_or(V3::FORWARD);
         let right = V3::UP.cross(way);
         // The mission says where the leader is, and the player comes from behind him.
+        self.length = if school { TRAINER } else { LENGTH };
         let his = Flight::begin(flight.jet.law, flight.jet.pos, way, KNOTS * KT);
         let pos = his.jet.pos - way * from.behind + right * (from.turn * from.inside) - V3::UP * from.below;
         let damp = flight.damp;
@@ -304,6 +323,11 @@ impl Rejoin {
         flight.wing.join(LEADER, self.place(ROUTE));
         // His power is his own business: help with it would hide the only thing there is to learn.
         flight.wing.own_power = true;
+        if school {
+            // Both of them.
+            let law = flight.jet.law;
+            *flight = std::mem::replace(flight, Flight::new(law)).in_the_trainer();
+        }
         b.cues.push(Cue::Pass(self.go));
     }
 
@@ -361,10 +385,11 @@ impl Rejoin {
             }
         }
         // Under him, or across in front of him, is what the whole thing is arranged to avoid.
-        self.under |= self.side.abs() < 8.0 && self.along.abs() < LENGTH && below.abs() < 40.0 && self.part != Part::In;
-        self.front |= self.along > LENGTH && self.side.abs() < 60.0 && far < 400.0;
+        // Beside him close in, the trainer's middle is less than nine metres from his.
+        self.under |= self.side.abs() < 0.3 * self.length && self.along.abs() < self.length && below.abs() < 40.0 && self.part != Part::In;
+        self.front |= self.along > self.length && self.side.abs() < 60.0 && far < 400.0;
         if was > 0.0 && self.side <= 0.0 && self.along < 0.0 && far < 700.0 && self.past.is_none() && (self.part == Part::Past || self.part == Part::Coming && faster > 8.0 * KT) {
-            self.past = Some(Past { behind: -self.along - LENGTH, below });
+            self.past = Some(Past { behind: -self.along - self.length, below, length: self.length });
             self.part = Part::Past;
         }
 
@@ -401,7 +426,7 @@ impl Rejoin {
             Part::Past if asked_back => Part::Back,
             Part::Back if self.side > 14.0 => Part::Coming,
             Part::Coming | Part::Back if asked_in => {
-                flight.wing.join(LEADER, self.place(FINGERTIP));
+                flight.wing.join(LEADER, self.place(FINGERTIP).of(flight.wing.build));
                 Part::Beside
             }
             Part::Beside if facts.phase == WingPhase::Settled && facts.settled > CLOSE => Part::In,
@@ -426,13 +451,13 @@ impl Rejoin {
         let [right, _, ahead] = him.axes();
         let inside = right * self.turn();
         let far = (me.pos - him.pos).length();
-        let tail = |behind: f64, out: f64| him.pos - ahead * (LENGTH + behind) - inside * out - V3::UP * BELOW;
+        let tail = |behind: f64, out: f64| him.pos - ahead * (self.length + behind) - inside * out - V3::UP * BELOW;
         let place = match self.part {
-            Part::Past if self.past.is_none() => tail(2.6 * LENGTH, 45.0),
-            Part::Past => tail(3.0 * LENGTH, 95.0),
-            Part::Back => tail(2.6 * LENGTH, -40.0),
+            Part::Past if self.past.is_none() => tail(2.6 * self.length, 45.0),
+            Part::Past => tail(3.0 * self.length, 95.0),
+            Part::Back => tail(2.6 * self.length, -40.0),
             // Ahead of him already: out to the side he is on, and wait for him to go by.
-            Part::Coming if self.along > 25.0 => tail(LENGTH, 70.0 * if self.side > 0.0 { -1.0 } else { 1.0 }),
+            Part::Coming if self.along > 25.0 => tail(self.length, 70.0 * if self.side > 0.0 { -1.0 } else { 1.0 }),
             Part::Coming if far > 260.0 && self.now > CALLS => {
                 // A little wide of the line, because whoever flies to it is always a little behind.
                 him.pos + (inside * 0.79 - ahead * 0.61) * (0.5 * far) - V3::UP * BELOW
@@ -584,8 +609,8 @@ mod tests {
 
     #[test]
     fn past_is_two_lengths_behind_and_below() {
-        assert!(Past { behind: 60.0, below: 15.0 }.is_well_done());
-        assert!(!Past { behind: 12.0, below: 15.0 }.is_well_done() && !Past { behind: 60.0, below: -5.0 }.is_well_done());
+        assert!(Past { behind: 60.0, below: 15.0, length: LENGTH }.is_well_done());
+        assert!(!Past { behind: 12.0, below: 15.0, length: LENGTH }.is_well_done() && !Past { behind: 60.0, below: -5.0, length: LENGTH }.is_well_done());
         assert!(deg(LINE) > 0.7 && BELOW > 15.0);
     }
 }

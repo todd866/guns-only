@@ -5,6 +5,7 @@
 //! and pass underneath if you have to change sides.
 
 use super::friend::Spot;
+use super::touch::Build;
 use guns_core::math::{G0, atan2, smoothstep};
 use guns_core::units::{FT, KT, deg};
 use guns_core::{DT, V3};
@@ -22,6 +23,9 @@ pub struct Place {
 /// Close, on his right: five feet between the wing tips, and back along a line at about 45 degrees. These are
 /// ordinary figures for fighters and not from the F-22's own rules, which are not public.
 pub const FINGERTIP: Place = Place { right: 15.1, up: -1.2, ahead: -13.0 };
+/// The same for the trainer, which has its own published figures: three feet between the wing tips, with the pilot looking
+/// down the leading edge of the leader's wing.
+const TRAINERS: Place = Place { right: 8.7, up: -1.2, ahead: -7.5 };
 /// The loose version, near enough to read his number and far enough to look out of the window.
 pub const ROUTE: Place = Place { right: 48.0, up: -3.0, ahead: -38.0 };
 
@@ -39,6 +43,15 @@ pub struct Fit {
 }
 
 impl Place {
+    /// This place for aircraft of another shape. Only the close one depends on it.
+    pub fn of(self, build: Build) -> Place {
+        match (build, self) {
+            (Build::Swift, p) if p == FINGERTIP => TRAINERS,
+            (Build::Swift, p) if p == FINGERTIP.left() => TRAINERS.left(),
+            _ => self,
+        }
+    }
+
     /// The further out the place, the less exactly anybody could say he was in it.
     pub fn fit(&self) -> Fit {
         if self.loose() {
@@ -199,7 +212,7 @@ mod tests {
     fn his_wing_tip_is_just_under_his_canopy_from_both_places() {
         const EYE: V3 = v3(0.0, 1.35, 5.2);
         const TIP: V3 = v3(6.78, 0.1, -1.7);
-        let lead = Spot { pos: V3::ZERO, vel: V3::FORWARD * 154.0, acc: V3::ZERO, bank: 0.0, rolling: 0.0, att: Quat::IDENTITY, cas: 154.0 };
+        let lead = Spot { pos: V3::ZERO, vel: V3::FORWARD * 154.0, acc: V3::ZERO, bank: 0.0, rolling: 0.0, att: Quat::IDENTITY, cas: 154.0, build: Build::Raptor };
         for place in [FINGERTIP, ROUTE] {
             let eye = place.at(&lead) + EYE;
             let (tip, canopy) = ((TIP - eye).unit(), (EYE - eye).unit());

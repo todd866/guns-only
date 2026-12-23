@@ -7,10 +7,13 @@ into pieces until a job really needs it.
 
 1. **The hoist, two people, one picture.** One flies and the other works the hoist, and together they pick their own rescuer
    up out of the water. A minute and a half, then they change seats and do it again. This is built.
-2. **Photographs.** One flies the jet, one stands on the hill with the long lens. (next)
+2. **Backing a C-17, two people, one picture.** One drives and the other stands on the ramp and talks. The picture is what the
+   talker sees, so the driver's left is on the right of it. They change places after each go. Two on one keyboard work too.
+   This is built.
 3. **A rejoin for two,** half the screen each. One leads a turn, the other cuts the corner and comes up beside him. About a minute, then they
    change about. This is built. Three and four take turns at it; a jet each for four waits for a scene that needs it.
-4. **The trainer.** Student and instructor, and the controls really change hands. (when there is one)
+4. **Photographs.** One flies the jet, one stands on the hill with the long lens. (next)
+5. **The trainer.** Student and instructor, and the controls really change hands. (when there is one)
 
 Fighting each other is not designed here: that waits for the owner.
 

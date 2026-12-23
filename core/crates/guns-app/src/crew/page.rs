@@ -21,7 +21,7 @@ const DARK: Ink = [0.0, 0.01, 0.02, 1.0];
 const GREY: Ink = [0.40, 0.46, 0.54, 1.0];
 
 /// The number of a person on their colour.
-fn badge(o: &mut Overlay, [x, y]: [f32; 2], place: Option<usize>, gone: bool, size: f32) {
+pub(crate) fn badge(o: &mut Overlay, [x, y]: [f32; 2], place: Option<usize>, gone: bool, size: f32) {
     let ink = place.filter(|_| !gone).map_or(GREY, |i| COLOURS[i]);
     o.panel([x - size * 0.5, y - size * 0.5], [size, size], size * 0.5, ink);
     if let Some(i) = place {

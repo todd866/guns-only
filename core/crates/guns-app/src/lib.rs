@@ -6,12 +6,15 @@
 
 mod app;
 mod assets;
+pub mod back;
+mod body;
 mod camera;
 pub mod career;
 pub mod circuit;
 mod clock;
 pub mod comfort;
 pub mod couch;
+mod craft;
 pub mod crew;
 mod demo;
 #[allow(clippy::disallowed_methods)] // it only draws
@@ -22,7 +25,6 @@ mod glass;
 mod ground_marks;
 mod hands;
 pub mod helo;
-mod helo_assets;
 pub mod helo_guest;
 pub mod helo_hands;
 pub mod helo_play;
@@ -53,6 +55,7 @@ pub mod thumb;
 pub mod tilt;
 mod timing;
 pub mod when;
+pub mod tower;
 pub mod wing;
 
 pub use app::{App, Exposing, Feedback, SKY, weather};
@@ -60,8 +63,8 @@ pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS, World, load_heavies_from};
 #[cfg(not(target_arch = "wasm32"))]
 pub use assets::load_heavies;
+pub use craft::{Craft, CraftAssets};
 pub use glass::{Buttons, Glass};
-pub use helo_assets::{HELO_FILES, HeloAssets, SKINS};
 pub use land::{Floor, Land, Plain, Terrain, Watered, runways};
 #[cfg(not(target_arch = "wasm32"))]
 pub use journey::Traveller;

@@ -1,6 +1,7 @@
 //! One flight: the jet, whoever is flying it, and the ground under it. It moves in steps of exactly
 //! 1/120 s and never asks what time it is.
 
+use crate::body::Body as Person;
 use crate::circuit::{self, Circuit};
 use crate::help::{Helper, Lean, Ring};
 use crate::land::Land;
@@ -12,7 +13,7 @@ use crate::wing::join;
 use crate::startup::Startup;
 use crate::taxi::{Drive, Path, Taxi, Ways};
 use crate::wing::{self, Avoid, Body, Friend, Ground, Help, Order, Spot, Wing};
-use guns_core::frame::{ApproachFrame, GcasFrame, Leg, Phase, PilotFrame, SortieFrame, Surfaces, WingPhase};
+use guns_core::frame::{ApproachFrame, GcasFrame, Leg, Phase, SortieFrame, Surfaces, WingPhase};
 use guns_core::math::{self, smoothstep};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, Quat, V3, v3};
@@ -37,8 +38,15 @@ pub enum Intent {
     Stick(Stick),
 }
 
+mod trainer;
+pub use trainer::Seat;
+use trainer::Worn as _;
+
 pub struct Flight {
+    /// What is flown; or, in the trainer, what stands for it to everybody else.
     pub jet: Jet,
+    /// The trainer and whoever has its controls, when that is what is flown.
+    pub seat: Option<Box<Seat>>,
     pilot: Pilot,
     thumb: Option<ThumbPilot>,
     helper: Option<Helper>,
@@ -78,6 +86,8 @@ pub struct Flight {
     /// How damp the air is, 0 an ordinary day .. 1 an autumn evening over a river, when a pull of a few G
     /// brings cloud off the wings.
     pub damp: f64,
+    /// Whoever is in the seat.
+    pub body: Person,
 }
 
 
@@ -230,6 +240,7 @@ impl Flight {
         jet.spool = lever;
         Flight {
             jet,
+            seat: None,
             pilot: Pilot::default(),
             thumb: None,
             helper: None,
@@ -246,6 +257,7 @@ impl Flight {
             events: Vec::new(),
             head: [0.0; 2],
             damp: 0.0,
+            body: Person::default(),
             wing: Wing::default(),
             taxi: None,
             startup: None,
@@ -310,6 +322,10 @@ impl Flight {
         if !matches!(intent, Intent::Lean(_) | Intent::Ring(_)) {
             self.helper = None;
         }
+        self.body.step(self.jet.g, self.rollout.is_none());
+        // Nobody is flying. The stick is let go, and the lever is where it was.
+        let limp = Intent::Hands(Controls { throttle: throttle(self.command.lever), brake_free: true, ..Default::default() });
+        let intent = if self.body.is_out() { &limp } else { intent };
         self.runway = self.which_runway(land);
         if let Some(runway) = self.runway {
             match &self.rollout {
@@ -341,9 +357,13 @@ impl Flight {
         if matches!(intent, Intent::Thumb(_)) || matches!(intent, Intent::Hands(c) if c.wheels_free) {
             self.work_the_gear();
         }
+        self.jet.brake_out = if let Intent::Hands(c) = intent { (!c.brake_free && !c.power_free).then_some(c.speed_brake) } else { None };
         let mut stick = self.wish(intent);
         if self.rollout.is_none() && self.circuit.leg == Leg::None {
             stick = self.beside_somebody(intent, stick);
+        }
+        if self.seat.is_some() {
+            return self.fly_the_trainer(intent, stick, land);
         }
         if let (Some(rollout), Some(runway)) = (&mut self.rollout, &self.runway) {
             let lever = match stick.power {
@@ -352,7 +372,8 @@ impl Flight {
             };
             let ground = land.height(self.jet.pos.x, self.jet.pos.z);
             self.command.lever = lever;
-            match rollout.step(&mut self.jet, &stick, lever, runway, ground) {
+            let feet = if let Intent::Hands(c) = intent { c.unhelped.then_some(c.feet) } else { None };
+            match rollout.step(&mut self.jet, &stick, lever, feet, runway, ground) {
                 Rolling::On => {}
                 Rolling::Stopped => self.tell(EventKind::Stopped),
                 Rolling::Airborne => {
@@ -384,21 +405,7 @@ impl Flight {
         if is != was {
             self.tell(if is { EventKind::GcasOn } else { EventKind::GcasOff });
         }
-        if !is && self.wing.help != Help::None && !self.wing.friends.is_empty() && !stick.override_limit {
-            let was = self.avoid.flying.is_some();
-            let near: Vec<Spot> = self.wing.friends.iter().filter(|f| !f.fallen && !f.follows_the_player() && f.is_near(self.jet.pos)).map(Friend::spot).collect();
-            self.avoid.watch(&self.jet, &near, 0.0);
-            let is = self.avoid.flying.is_some();
-            if is {
-                stick = self.avoid.stick(&self.jet);
-                (self.thumb, self.helper) = (None, None);
-            }
-            if is != was {
-                self.tell(if is { EventKind::AvoidOn } else { EventKind::AvoidOff });
-            }
-        } else {
-            self.avoid = Avoid::default();
-        }
+        let stick = self.keep_apart(stick, is);
         // With the browser game's laws a fast roll shoves the jet down as it goes, which is the last thing
         // wanted here. The escape is always flown with them put right.
         let law = self.jet.law;
@@ -457,6 +464,26 @@ impl Flight {
         }
     }
 
+    /// Whoever is about to touch somebody has it flown clear for him, unless the ground is what matters now.
+    fn keep_apart(&mut self, stick: Stick, busy: bool) -> Stick {
+        if busy || self.wing.help == Help::None || self.wing.friends.is_empty() || stick.override_limit {
+            self.avoid = Avoid::default();
+            return stick;
+        }
+        let was = self.avoid.flying.is_some();
+        let near: Vec<Spot> = self.wing.friends.iter().filter(|f| !f.fallen && !f.follows_the_player() && f.is_near(self.jet.pos)).map(Friend::spot).collect();
+        self.avoid.watch(&self.jet, &near, 0.0);
+        let is = self.avoid.flying.is_some();
+        if is != was {
+            self.tell(if is { EventKind::AvoidOn } else { EventKind::AvoidOff });
+        }
+        if !is {
+            return stick;
+        }
+        (self.thumb, self.helper) = (None, None);
+        self.avoid.stick(&self.jet)
+    }
+
     /// Turn what the player asks into a stick.
     fn wish(&mut self, intent: &Intent) -> Stick {
         let guide = self.runway.and_then(|r| self.circuit.guide(&self.jet, &r));
@@ -478,7 +505,7 @@ impl Flight {
                     override_limit: c.override_limit,
                     ..Default::default()
                 };
-                if !self.jet.gear.down || self.rollout.is_some() || c.override_limit {
+                if !self.jet.gear.down || self.rollout.is_some() || c.override_limit || self.seat.is_some() {
                     return stick;
                 }
                 // With the wheels down everything is gentler, and a centred stick keeps the path in a turn.
@@ -584,6 +611,10 @@ impl Flight {
             // His own lever stays his. Help moves it a little way, never into the burners, and the display says the rest.
             let helps = self.wing.keeps_the_power() && lever <= 1.0;
             self.own_lever = Some(lever);
+            if helps && !self.jet.brake_out.unwrap_or(false) {
+                // Help that has the lever has what goes with it.
+                self.jet.brake_out = None;
+            }
             let to = self.assist.nudge(&self.jet, &lead, &place, lever, helps);
             out.power = Power::Lever(if helps { to.min(1.0) } else { lever });
         }
@@ -721,6 +752,14 @@ impl Flight {
         jet.att = (jet.att * Quat::from_axis_angle(v3(0.25, 0.1, 0.96).unit(), 2.4 * DT)).normalized();
     }
 
+    /// Begin with this much fuel, pounds, and burn it. The old laws have a clock of their own for that, and the trainer
+    /// has fuel of its own.
+    pub fn fill(&mut self, pounds: f64) {
+        if self.jet.law == Handling::Corrected && self.seat.is_none() {
+            self.jet.fuel = Some(pounds);
+        }
+    }
+
     pub fn wake(&self) -> &Wake {
         &self.wake
     }
@@ -741,10 +780,10 @@ impl Flight {
             time: self.tick as f64 * DT,
             time_scale: 1.0,
             player: self.jet_frame(land),
-            pilot: PilotFrame { strain: smoothstep(self.jet.g, 4.0, 8.5) as f32, ..Default::default() },
+            pilot: self.body.frame(self.jet.g),
             approach: ApproachFrame { grade: self.rollout.and_then(|_| self.landing()).map(|l| l.grade), ..self.approach },
             gcas: GcasFrame { time_to_go: None, flying: self.safety.flying.is_some() },
-            sortie: SortieFrame { phase: Phase::Between, elapsed: self.tick as f64 * DT, ..Default::default() },
+            sortie: SortieFrame { fuel: self.jet.fuel.unwrap_or(0.0), phase: Phase::Between, elapsed: self.tick as f64 * DT, ..Default::default() },
             others: self.wing.frames(land),
                         wing: self.wing.facts(),
             taxi: self.taxi.as_ref().map(|t| t.frame(self.jet.pos.y - runway::standing(0.0))).unwrap_or_default(),
@@ -802,6 +841,7 @@ impl Flight {
             running: self.startup.map_or(1.0, |s| s.frame().turning),
             ..Default::default()
         }
+        .worn(self.seat.as_deref())
     }
 }
 
@@ -813,7 +853,7 @@ const LEADER: JetId = JetId(2);
 
 /// Power is 0 idle, 1 dry, 2 full afterburner for everyone but the engine, which keeps the browser
 /// game's scale.
-fn lever(throttle: f64) -> f64 {
+pub(crate) fn lever(throttle: f64) -> f64 {
     if throttle <= 1.0 { throttle } else { 1.0 + (throttle - 1.0) * (f22::LEVER_MAX - 1.0) }
 }
 fn throttle(lever: f64) -> f64 {

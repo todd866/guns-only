@@ -1,4 +1,6 @@
 // Fetches files a piece at a time, so that a slow or broken connection costs one piece and not the whole.
+import { unsqueeze } from "./unsqueeze.js";
+
 const PIECE = 512 * 1024;
 const AT_ONCE = 6;
 
@@ -45,6 +47,7 @@ export async function fetchFile(base, { path, bytes, squeezed }, came = () => {}
     came(part.length);
   })));
   if (!squeezed) return all;
+  if (squeezed === "lzma") return unsqueeze(all);
   const plain = new Blob([all]).stream().pipeThrough(new DecompressionStream("gzip"));
   return new Uint8Array(await new Response(plain).arrayBuffer());
 }

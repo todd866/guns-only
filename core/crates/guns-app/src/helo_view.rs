@@ -68,6 +68,16 @@ pub fn leaning(aircraft: &JetFrame, look: Look) -> (Camera, Seat) {
     (camera, seat)
 }
 
+/// From the left, a little ahead: where the snow can be seen coming along the helicopter from the tail.
+pub fn beside(aircraft: &JetFrame, look: Look, land: &dyn Fn(V3) -> f64) -> (Camera, Seat) {
+    let nose = V3::from_heading(aircraft.att.heading_pitch_bank().0, 0.0);
+    let middle = aircraft.pos + nose * 3.0 + V3::UP * 0.8;
+    let round = V3::from_heading(nose.heading() + deg(-68.0) + look.right, 0.0);
+    let mut eye = middle + round * 34.0 + V3::UP * (7.0 - 20.0 * look.up);
+    eye.y = eye.y.max(land(eye) + 2.0);
+    (Camera { eye, att: Quat::look(middle - eye, V3::UP), fov_y: deg(CHASE_FOV), near: 0.3 }, Seat::Outside)
+}
+
 const INK: Ink = [0.92, 0.95, 1.0, 1.0];
 const QUIET: Ink = [0.62, 0.70, 0.78, 0.95];
 const GO: Ink = [0.20, 1.0, 0.40, 0.95];

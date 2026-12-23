@@ -27,6 +27,10 @@
 #   alone, told, moved, led  on time by himself, after being told, somebody else was moved, his leader did it
 # About a photograph taken on the low route:
 #   saved, wrong             the jet had to pull itself up; it went the other side of the hill
+# About a manoeuvre flown for an instructor: which it was, why she took it, and which limit was broken:
+#   loop
+#   slow, leaning, stopped, low
+#   top, floor
 # About coming up beside a leader who turns, left or right:
 #   joined, past             well done; too fast, and went past him and came back, which is well done too
 #   saved, under             too fast and came in all the same; went under the leader, or in front of him
@@ -35,6 +39,7 @@
 #   early, on-time, late
 #   read, signed
 # "{knots}" is the speed that is asked for.
+# "{height}", "{heading}", "{miles}", "{level}", "{other}", "{low}" and "{high}" are heights and distances read out in a trail departure.
 # "{watch}" is the time by the player's own watch, and "{slow}" how far behind it is.
 # Where she is from the jet, when she says what to do:
 #   left, right
@@ -149,13 +154,13 @@ once | There's a photographer on the ridge. Fly past her, low.
 [push.fine] YOU
  | Fine.
 [push.early] RADAR
- | Two, you'll be early. Go left, away from it.
+ | Badger One Two, you'll be early. Go left, away from it.
 [push.back] RADAR
  | Back toward the lake now.
 [push.there] RADAR
  | That's it. Straight on.
 [push.watch] RADAR
- | Two, read me your watch.
+ | Badger One Two, read me your watch.
 [push.watch-says] YOU
  | {watch}.
 [push.watch-so] RADAR
@@ -167,11 +172,11 @@ once | There's a photographer on the ridge. Fly past her, low.
 [push.go] MISSION COMMANDER
  | Everybody, push.
 [push.after] RADAR
-alone | Two, that was to the second.
+alone | Badger One Two, that was to the second.
 
 # ---- The low route: down a river and round behind a hill ----
 [low.save] THE CHIEF
- | If the ground gets too close, the jet pulls up by itself.
+ | If the ground gets too close, this one pulls up by itself.
 [low.save-late] THE CHIEF
  | It pulls up very late.
 [low.roll] LEAD
@@ -200,21 +205,21 @@ part | I only got part of you.
  | Easy. Less bank.
  | Gently. I'm on the outside.
 [hold.lost] WINGMAN
- | I've lost sight of you. Fly straight and level.
+ | Blind. I've lost sight of you, and I'm turning away. Fly straight.
 [hold.back] WINGMAN
- | Found you.
+ | Visual. I have you again.
 [hold.well] WINGMAN
  | That's good. Keep it there.
 [hold.far] WINGMAN
  | Too far out. Back to the river.
 [hold.fair.if-read] GROUND
- | Two, this is the fair. Hold there, please. She's on her way to the microphone.
+ | Hello, this is the fair. Hold there, please. She's on her way to the microphone.
 [hold.fair.if-signed] YOU
- | Fair, this is Two, holding by the river.
+ | Fair, this is Badger One Two, holding by the river.
 [hold.fair-again.if-signed] YOU
- | Fair, this is Two.
+ | Fair, this is Badger One Two.
 [hold.found.if-signed] RADAR
- | Two, the fair has changed frequency. I'll talk to you on this one.
+ | Badger One Two, the fair has changed frequency. I'll talk to you on this one.
 [hold.ready.if-read] GROUND
  | She's at the microphone. Turn in.
 [hold.ready.if-signed] RADAR
@@ -257,6 +262,71 @@ right-tent early | There they go. A little early.
 right-tent late | And there they are.
 wrong-tent | I think that was the other tent, folks.
 missed | We'll carry on, folks.
+
+# ---- Into cloud, one behind the other ----
+[trail.cleared] TOWER
+ | Badger One One, runway six, wind zero seven zero at six, cleared for take-off.
+[trail.negative] YOU
+ | Badger Two, negative contact.
+[trail.lead-turning] LEAD
+ | Badger One, turning left, {heading}, {miles} miles.
+[trail.turning] YOU
+ | Badger Two, turning left, {heading}, {miles} miles.
+[trail.lead-height] LEAD
+ | Badger One, {height}, {heading}, {miles} miles.
+[trail.height] YOU
+ | Badger Two, {height}, {heading}, {miles} miles.
+[trail.tied] YOU
+ | Badger Two, tied.
+[trail.ahead] YOU
+ | Badger Two, negative contact, levelling {level}, {heading}, {miles} miles. I'm ahead of you.
+[trail.lead-ahead] LEAD
+ | Badger Two, maintain {level}. One's levelling {other}.
+[trail.block] LEAD
+ | Departure, Badger One One, request block {low} to {high}.
+[trail.visual] YOU
+ | Badger Two, visual.
+[trail.press] LEAD
+ | Two, press.
+[trail.rejoin] LEAD
+ | Badger Two, rejoin.
+
+# ---- Flight school ----
+[ride.brief] INSTRUCTOR
+loop | This is a loop. Five hundred knots, no burner. Four and a half to five G, then hold it in the light shake.
+ | When you're ready.
+[ride.pull] INSTRUCTOR
+loop | Five hundred. Pull.
+ | Go ahead.
+[ride.fast] INSTRUCTOR
+ | A little fast. Power back.
+[ride.more] INSTRUCTOR
+ | Pull harder.
+[ride.less] INSTRUCTOR
+ | Too hard. Light shake, no more.
+[ride.top] INSTRUCTOR
+ | Look back and find the horizon. Keep pulling.
+[ride.down] INSTRUCTOR
+ | Watch the height. Be level where you started.
+[ride.wings] INSTRUCTOR
+right | Your right wing's low. Check both tips.
+left | Your left wing's low. Check both tips.
+[ride.mine] INSTRUCTOR
+ | I have the aircraft.
+[ride.mine-back] YOU
+ | You have the aircraft.
+[ride.why] INSTRUCTOR
+slow | That was under one fifty. Get the G on sooner.
+leaning | Your wings weren't level. Check both tips on the way up.
+stopped | You let the pull go. Keep it in the shake.
+low | We were getting low.
+[ride.yours] INSTRUCTOR
+ | You have the aircraft.
+[ride.yours-back] YOU
+ | I have the aircraft.
+[ride.fix] INSTRUCTOR
+top | Slow going up. Get the G on sooner.
+floor | That went under five thousand feet. Start higher.
 
 # ---- Coming up beside a leader who is turning ----
 [rejoin.call] HALO

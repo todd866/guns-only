@@ -44,6 +44,8 @@ pub struct Jet {
     pub spool: f64,
     pub nozzle: f64,
     pub brake: f64,
+    /// The pilot has the speed brake, out or in. Otherwise it comes out by itself at idle.
+    pub brake_out: Option<bool>,
     pub leading_flap: f64,
     /// The wind as the jet feels it, with gusts shorter than itself averaged away.
     wind: Option<V3>,
@@ -61,6 +63,23 @@ pub struct Jet {
     buffet_for: f64,
     /// What the air behind somebody else is doing to it. Whoever knows who is near sets it before each tick.
     pub outside: Outside,
+    /// Another aircraft is flown in this one's place, and these are its figures: see [`crate::trainer::Trainer::stand_in`].
+    pub worn: Option<Worn>,
+}
+
+/// What another aircraft can do, for whoever asks the jet. Speeds are calibrated, m/s.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Worn {
+    pub approach: f64,
+    /// Where it turns best, and where its nose comes up on the take-off.
+    pub corner: f64,
+    pub rotate: f64,
+    /// Most G a pull gives now.
+    pub pull: f64,
+    /// Angle to land at, radians.
+    pub on_speed: f64,
+    /// Height of its middle over its main wheels, and how far behind the middle they are.
+    pub stands: [f64; 2],
 }
 
 /// Steeper than this the horizon no longer says which way is up.
@@ -94,6 +113,7 @@ impl Jet {
             spool: lever.clamp(0.0, LEVER_MAX),
             nozzle: 0.0,
             brake: 0.0,
+            brake_out: None,
             leading_flap: 0.0,
             wind: None,
             velocity_in_air: vel - wind,
@@ -104,6 +124,7 @@ impl Jet {
             buffet: false,
             buffet_for: 0.0,
             outside: Outside::default(),
+            worn: None,
         };
         jet.thrust = law.thrust(jet.spool, jet.mach(), &jet.air());
         jet
@@ -145,7 +166,15 @@ impl Jet {
     /// Calibrated airspeed, m/s, at which the wing carries the jet at the angle of attack it lands at. It
     /// falls with the jet's weight, which is why the angle is what a pilot flies.
     pub fn approach_speed(&self) -> f64 {
+        if let Some(w) = &self.worn {
+            return w.approach;
+        }
         (2.0 * self.mass * G0 / (SEA_LEVEL_DENSITY * WING_AREA * self.law.cl(self.law.on_speed(), 0.0))).sqrt()
+    }
+
+    /// Angle of attack to land at, radians.
+    pub fn on_speed(&self) -> f64 {
+        self.worn.map_or_else(|| self.law.on_speed(), |w| w.on_speed)
     }
 
     /// Lift and drag of the jet with its nose raised by `pitch` and rolling along level ground, newtons.
@@ -172,6 +201,17 @@ impl Jet {
         self.bank = 0.0;
         (self.g, self.lift_g, self.nozzle) = (1.0, 1.0, 0.0);
         (self.buffet, self.buffet_for) = (false, 0.0);
+    }
+
+    /// Be where another aircraft is that is flown in this one's place, and move as it does.
+    pub(crate) fn take_after(&mut self, pos: V3, vel: V3, att: Quat, rates: V3, through: V3) {
+        let motion = |j: &Jet| Motion { pos: j.pos, vel: j.vel, bank: j.bank, att: j.att, rates: j.rates };
+        let start = motion(self);
+        (self.pos, self.vel, self.att, self.rates, self.velocity_in_air) = (pos, vel, att, rates, through);
+        self.wind = Some(vel - through);
+        self.carry_lift_up(&start, &motion(self));
+        // The bank follows the wings and not a sum of its own.
+        self.bank = self.lift_bank();
     }
 
     fn running(&self) -> bool {
@@ -239,9 +279,9 @@ impl Jet {
         self.thrust = self.law.thrust(self.spool, self.mach(), &self.air());
     }
 
-    /// The speed brake comes out by itself at idle, and the leading edge droops when slow and nose-high.
+    /// The speed brake comes out when it is asked for, or by itself at idle for somebody with no hand for it. And the leading edge droops when slow and nose-high.
     fn automatic_surfaces(&mut self, lever: f64) {
-        let out = lever < 0.08 && self.gear.leg <= LOCKED;
+        let out = self.brake_out.unwrap_or(lever < 0.08) && self.gear.leg <= LOCKED;
         let (target, tau) = if out { (1.0, 0.50) } else { (0.0, 0.30) };
         self.brake = (self.brake + (target - self.brake) * lag(DT, tau)).clamp(0.0, 1.0);
         let slow = 1.0 - smoothstep(self.cas() * KT_PER_MPS, 250.0, 300.0);
@@ -287,9 +327,14 @@ impl Jet {
     fn burn(&mut self) {
         let Some(lb) = &mut self.fuel else { return };
         if *lb > 0.0 {
-            let [idle, dry, wet] = FUEL_FLOW;
             let burner = ((self.spool - 1.0) / (LEVER_MAX - 1.0)).clamp(0.0, 1.0);
-            let per_minute = idle + (dry - idle) * self.spool.clamp(0.0, 1.0) + (wet - dry) * burner;
+            let per_minute = match self.law {
+                Handling::Original => {
+                    let [idle, dry, wet] = FUEL_FLOW;
+                    idle + (dry - idle) * self.spool.clamp(0.0, 1.0) + (wet - dry) * burner
+                }
+                Handling::Corrected => BURN_IDLE.max((BURN_DRY + (BURN_WET - BURN_DRY) * burner) * self.thrust),
+            };
             *lb = (*lb - per_minute * DT / 60.0).max(0.0);
         }
         self.mass = EMPTY_KG + *lb * LB;

@@ -6,7 +6,8 @@
 use guns_core::units::LB;
 
 pub const EMPTY_KG: f64 = 19_535.0;
-/// Full internal fuel at the start of a mission.
+/// All the fuel it carries inside, from the Air Force's fact sheet, and what a flight here begins with.
+pub const FULL_LB: f64 = 18_000.0;
 pub const FUEL_LB: f64 = 12_000.0;
 pub const FIGHTING_KG: f64 = EMPTY_KG + FUEL_LB * LB;
 pub const WING_AREA: f64 = 78.04;
@@ -24,6 +25,15 @@ pub const SPOOL_UP: f64 = 1.2;
 pub const SPOOL_DOWN: f64 = 0.8;
 /// Fuel flow at idle, full dry power and full afterburner, lb/min. A game clock, not an engine.
 pub const FUEL_FLOW: [f64; 3] = [32.0, 250.0, 650.0];
+/// The same worked out for the real engines at sea level, both together: standing at idle, and for each newton of
+/// thrust, dry and with everything lit. Higher up they make less thrust and burn less.
+pub const BURN_IDLE: f64 = 45.0;
+pub const BURN_DRY: f64 = 600.0 / 221_920.0;
+pub const BURN_WET: f64 = 2_250.0 / 295_830.0;
+/// Share of full dry thrust that is left at idle, standing still: enough to roll. It goes with speed, as the air
+/// taken in costs as much as the jet gives, and by this Mach number there is none.
+pub const IDLE_THRUST: f64 = 0.045;
+pub const IDLE_GONE: f64 = 0.4;
 
 /// The pilot's limit, and the limit with the override held.
 pub const G_LIMIT: f64 = 9.0;

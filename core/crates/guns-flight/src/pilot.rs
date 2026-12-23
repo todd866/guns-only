@@ -133,6 +133,9 @@ impl Jet {
 
     /// Most G a pull can give now, without the override.
     pub fn pull_available(&self) -> f64 {
+        if let Some(w) = &self.worn {
+            return w.pull;
+        }
         let per_cl = self.dynamic_pressure() * WING_AREA / (self.mass * G0);
         let flap = self.shape.flap;
         easy_limit(per_cl * self.law.cl_max(flap), per_cl * self.law.cl_comfort(flap))
@@ -204,6 +207,9 @@ fn level_lever(jet: &Jet, g: f64) -> f64 {
 
 /// Lowest calibrated airspeed at which full aft stick gives the G limit: where the jet turns best.
 pub fn corner_speed(jet: &Jet) -> f64 {
+    if let Some(w) = &jet.worn {
+        return w.corner;
+    }
     let air = jet.air();
     let lift = jet.law.cl_comfort(jet.shape.flap);
     let equivalent = (2.0 * jet.mass * G0 * G_LIMIT / (SEA_LEVEL_DENSITY * WING_AREA * lift)).sqrt();

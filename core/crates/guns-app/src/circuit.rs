@@ -37,6 +37,9 @@ const NOSE_DOWN: f64 = 90.0 * KT;
 
 /// Calibrated airspeed to raise the nose at: the card's, for this weight.
 pub fn rotate_speed(jet: &Jet) -> f64 {
+    if let Some(w) = &jet.worn {
+        return w.rotate;
+    }
     136.0 * KT * (jet.mass / f22::FIGHTING_KG).sqrt()
 }
 
@@ -216,7 +219,9 @@ impl Circuit {
                 let met = at.along + radius * sin(left_to_turn);
                 let there = (AIM - met).max(600.0) * tan(deg(runway::GLIDE));
                 let climb = -((height - there) / (radius * left_to_turn).max(300.0)).clamp(0.0, 0.17);
-                Guide { bank: side * bank, climb, speed: jet.approach_speed() * (1.0 / cos(bank)).sqrt() }
+                // The trainer's card says twenty knots over the final speed.
+                let more = if jet.worn.is_some() { 1.12 } else { (1.0 / cos(bank)).sqrt() };
+                Guide { bank: side * bank, climb, speed: jet.approach_speed() * more }
             }
             Leg::Final => runway::final_guide(jet, &runway::along_final(jet, runway)),
         })

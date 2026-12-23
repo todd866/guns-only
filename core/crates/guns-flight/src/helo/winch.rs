@@ -15,6 +15,7 @@ pub const REEL: f64 = 250.0 * FT / 60.0;
 /// The hook with its weight, and the least cable that is ever out.
 pub const HOOK_KG: f64 = 9.0;
 pub const HOME: f64 = 0.7;
+const SLOW: f64 = HOME + 10.0 * FT;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Winch {
@@ -75,15 +76,16 @@ impl Winch {
         const PARTS: usize = 4;
         let dt = DT / PARTS as f64;
         let (boom, boom_speed) = (helo.place(self.top()), helo.moves(self.top()));
-        // Slower with someone on it, and slowly over the last metres.
+        // Slower with someone on it, and slowly by itself over the first and last ten feet.
         let loaded = 1.0 - 0.35 * smoothstep(self.load, 0.0, 90.0);
-        let near_home = if run < 0.0 { 0.25 + 0.75 * smoothstep(self.out, HOME, 4.0) } else { 1.0 };
+        let end = self.out.min(CABLE - self.out + HOME);
+        let near_end = 0.25 + 0.75 * smoothstep(end, HOME, SLOW);
         // Once it lies on something a little slack is enough, and the winchman takes back any more.
         let deep = below.under(self.hook).height - self.hook.y > 0.8;
         let slack = self.out - (boom - self.hook).length() + if deep { 1.6 } else { 0.0 };
         // Dragging behind through water or trees it has to come up.
         let dragging = self.down && self.swing(helo) > 0.45;
-        let wanted = if run >= 0.0 && (slack > 3.0 || dragging) { -0.7 * REEL } else if run > 0.0 && slack > 1.5 { 0.0 } else { run.clamp(-1.0, 1.0) * REEL * loaded * near_home };
+        let wanted = if run >= 0.0 && (slack > 3.0 || dragging) { -0.7 * REEL } else if run > 0.0 && slack > 1.5 { 0.0 } else { run.clamp(-1.0, 1.0) * REEL * loaded * near_end };
         self.reel = approach(self.reel, wanted, 1.5 * DT);
         let mass = HOOK_KG + self.load;
         // Square metres of drag: a hook, or a person.

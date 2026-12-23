@@ -5,7 +5,9 @@ use crate::helo::{Ask, HeloFlight, Job};
 use crate::helo_play::HeloPlay;
 use crate::land::Land;
 use guns_core::math::wrap_pi;
-use guns_core::{Device, DeviceInput, V3, key};
+use crate::scene::Scene;
+use crate::scene::snow::{Part, Snow};
+use guns_core::{Device, DeviceInput, V3, button, key};
 use guns_flight::helo::jobs::Stage;
 use guns_flight::helo::winch::BOOM;
 use guns_flight::helo::{self, STANDS, hands};
@@ -105,5 +107,48 @@ pub fn push(device: Device, [right, ahead]: [f32; 2]) -> DeviceInput {
         }
         Device::Remote => DeviceInput { touching: 1, touch: [right * 0.7, ahead * 0.7], ..base },
         _ => DeviceInput { left: [right, ahead], touching: 1, ..base },
+    }
+}
+
+/// Somebody who flies into a clearing by eye: he sees how far it is and how fast he is going, and slows down to suit.
+pub struct Arriver {
+    device: Device,
+    /// How fast he thinks he ought to be, as a share of what is right: less than 1 slows down too soon.
+    pub pace: f64,
+    /// Goes round once, for no reason.
+    pub thinks_again: bool,
+    held: u32,
+    pictures: u32,
+}
+
+impl Arriver {
+    pub fn new(device: Device, pace: f64) -> Arriver {
+        Arriver { device, pace, thinks_again: false, held: 0, pictures: 0 }
+    }
+
+    pub fn input(&mut self, play: &HeloPlay) -> DeviceInput {
+        self.pictures += 1;
+        let nothing = DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
+        let Some(Scene::Snow(s)) = &play.scene else { return nothing };
+        // A thumb on the remote's pad lies in the middle, and slides from there.
+        let nothing = DeviceInput { touching: u32::from(self.device == Device::Remote && self.pictures > 2), ..nothing };
+        if s.part != Part::Final {
+            return nothing;
+        }
+        if self.thinks_again && s.to_go < 120.0 {
+            self.held += 1;
+            self.thinks_again = self.held < 9;
+            return match self.device {
+                Device::Keyboard => DeviceInput { keys: key::W, ..nothing },
+                Device::Remote => DeviceInput { buttons: button::UP, ..nothing },
+                _ => DeviceInput { triggers: [0.0, 1.0], ..nothing },
+            };
+        }
+        let speed = play.flight.helo.vel.flat().length();
+        // He is a second or so ahead of it.
+        let miss = Snow::well(s.to_go - 1.3 * speed) * self.pace - speed;
+        let ahead = if miss.abs() < 1.2 { 0.0 } else { (miss / 3.0).clamp(-1.0, 1.0) };
+        let right = if s.aside.abs() < 2.0 { 0.0 } else { (-s.aside / 10.0).clamp(-0.6, 0.6) };
+        push(self.device, [right as f32, ahead as f32])
     }
 }

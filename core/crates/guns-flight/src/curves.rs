@@ -155,7 +155,8 @@ impl Handling {
             Handling::Original => spool * original::dry_thrust(mach, air),
             Handling::Corrected => {
                 let [dry, wet] = corrected::thrust(mach, air);
-                if spool <= 1.0 { spool * dry } else { lerp(dry, wet, (spool - 1.0) / (f22::LEVER_MAX - 1.0)) }
+                let idle = f22::IDLE_THRUST * (1.0 - mach / f22::IDLE_GONE).max(0.0);
+                if spool <= 1.0 { spool.max(idle) * dry } else { lerp(dry, wet, (spool - 1.0) / (f22::LEVER_MAX - 1.0)) }
             }
         }
     }

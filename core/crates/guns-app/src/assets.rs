@@ -14,11 +14,11 @@ pub const FILES: [&str; 9] = [
     "models/f22_lod0.glb",
     "models/f22_lod1.glb",
     "models/f22_lod2.glb",
-    "models/f22_color.png",
-    "models/f22_detail.png",
+    "models/f22_color.webp",
+    "models/f22_detail.webp",
     "models/cockpit.glb",
-    "models/cockpit_color.png",
-    "models/cockpit_detail.png",
+    "models/cockpit_color.webp",
+    "models/cockpit_detail.webp",
 ];
 
 /// The runway's lights, bright enough to find it by in the evening sun.
@@ -33,7 +33,7 @@ macro_rules! heavy {
     };
 }
 #[cfg(not(target_arch = "wasm32"))]
-const HEAVIES: [&[u8]; 5] = [heavy!("airlifter.glb"), heavy!("tanker.glb"), heavy!("radar.glb"), heavy!("heavies_color.png"), heavy!("heavies_detail.png")];
+const HEAVIES: [&[u8]; 6] = [heavy!("airlifter.glb"), heavy!("airlifter_open.glb"), heavy!("tanker.glb"), heavy!("radar.glb"), heavy!("heavies_color.png"), heavy!("heavies_detail.png")];
 
 /// Bring in the aircraft that are only ever company. Without them their places are empty.
 #[cfg(not(target_arch = "wasm32"))]
@@ -41,9 +41,9 @@ pub fn load_heavies(renderer: &mut Renderer) -> Result<(), String> {
     load_heavies_from(renderer, HEAVIES)
 }
 
-/// The same from files: an airlifter, a tanker, the radar's aircraft, and the colour and detail that they share.
-pub fn load_heavies_from(renderer: &mut Renderer, [airlifter, tanker, radar, color, detail]: [&[u8]; 5]) -> Result<(), String> {
-    let kinds = [(JetKind::Airlifter, airlifter), (JetKind::Tanker, tanker), (JetKind::Radar, radar)].map(|(kind, model)| (kind, [model; 3]));
+/// The same from files: an airlifter, the same standing with its ramp down, a tanker, the radar's aircraft, and the colour and detail that they share.
+pub fn load_heavies_from(renderer: &mut Renderer, [airlifter, open, tanker, radar, color, detail]: [&[u8]; 6]) -> Result<(), String> {
+    let kinds = [(JetKind::Airlifter, airlifter), (JetKind::OpenAirlifter, open), (JetKind::Tanker, tanker), (JetKind::Radar, radar)].map(|(kind, model)| (kind, [model; 3]));
     let files = AircraftFiles { kinds: &kinds, detail, colors: &[(Livery::Raptor, color)] };
     renderer.jets.load(&renderer.gpu, &files).map_err(|e| format!("the big aircraft: {e}"))
 }

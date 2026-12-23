@@ -4,7 +4,7 @@
 use guns_app::crew::guests::{Person, Skill};
 use guns_app::crew::{CALLS, Crew, Role, SWING, Step};
 use guns_app::runway::Runway;
-use guns_app::{App, Go, Land, Page};
+use guns_app::{Craft, App, Go, Land, Page};
 use guns_core::{Device, DeviceInput, Held, V3, button};
 
 struct Field;
@@ -35,8 +35,8 @@ impl Sofa {
         // Whoever starts the game is the first.
         out.press(0, button::UP);
         out.app.fly_to(Go::Crew, &DeviceInput::default());
-        assert!(out.app.wants_helicopter());
-        out.app.helicopter_arrives(true);
+        assert_eq!(out.app.wants(), Some(Craft::Heron));
+        out.app.arrives(Craft::Heron, true);
         out.pictures(5);
         for i in 1..out.people.len() {
             out.press(i, button::A | button::CLICK);
@@ -275,7 +275,7 @@ fn a_second_person_joins_somebody_who_flies_alone() {
     s.press(1, button::A);
     // He is in a jet, and so that is what they do: a jet each, and nothing to wait for.
     let pair = s.app.pair().unwrap();
-    assert_eq!((pair.lead, pair.wing, s.app.panes(), s.app.wants_helicopter()), (Some(0), Some(1), 2, false));
+    assert_eq!((pair.lead, pair.wing, s.app.panes(), s.app.wants().is_some()), (Some(0), Some(1), 2, false));
 }
 
 #[test]
@@ -285,8 +285,8 @@ fn a_rescue_for_one_becomes_one_for_two() {
     let mut s = Sofa { app, time: 5.0, people: vec![Person::new(11, Device::Pad, Skill::Asleep), Person::new(12, Device::Pad, Skill::Asleep)] };
     s.pictures(5);
     s.app.fly_to(Go::Rescue, &DeviceInput::default());
-    s.app.wants_helicopter();
-    s.app.helicopter_arrives(true);
+    s.app.wants();
+    s.app.arrives(Craft::Heron, true);
     s.pictures(200);
     let at = s.app.frame().player.pos;
     s.press(1, button::X);

@@ -3,20 +3,25 @@
 use guns_app::mission::Stage;
 use guns_app::mission::rejoin::{LINE, Verdict};
 use guns_app::scripted::{Player, Skill, fly};
-use guns_app::{App, Glass, Go};
+use guns_app::{App, Craft, Glass, Go};
 use guns_core::units::{to_ft, to_kt};
-use guns_core::{Device, DeviceInput, button, key};
+use guns_core::{Device, DeviceInput, JetKind, button, key};
 use guns_render::guns_world::{Ground, Pack};
 use std::sync::{Arc, OnceLock};
 
-fn app(more: &str) -> App {
+fn in_a(go: Go, more: &str) -> App {
     static GROUND: OnceLock<Arc<Ground>> = OnceLock::new();
     let ground = GROUND.get_or_init(|| {
         let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/world.gwp")).unwrap();
         Arc::new(Ground::read(&Pack::open(&bytes).unwrap()).unwrap())
     });
     let mut app = App::new(Box::new(ground.clone()), format!("begun yes\nview chase\n{more}").as_bytes(), false);
-    app.fly_to(Go::Follow, &DeviceInput::default());
+    app.fly_to(go, &DeviceInput::default());
+    if go == Go::SchoolFollow {
+        assert_eq!(app.wants(), Some(Craft::Swift));
+        app.arrives(Craft::Swift, true);
+        assert_eq!(app.frame().player.kind, JetKind::Swift);
+    }
     assert!(app.run().is_some_and(|r| r.rejoin().is_some()));
     app
 }
@@ -39,10 +44,20 @@ fn again(app: &mut App, device: Device, time: &mut f64) {
 
 #[test]
 fn everybody_gets_there_and_whoever_is_too_fast_goes_past_first() {
+    everybody(Go::Follow);
+}
+
+/// The numbers are the trainer's own, and it can be flown to them.
+#[test]
+fn and_in_the_trainer_the_numbers_are_for() {
+    everybody(Go::SchoolFollow);
+}
+
+fn everybody(seat: Go) {
     let (mut went_past, mut not_well) = (0, 0);
     for device in [Device::Pad, Device::Keyboard, Device::Touch, Device::Remote] {
         for skill in [Skill::First, Skill::Expert] {
-            let mut app = app("");
+            let mut app = in_a(seat, "");
             if device == Device::Touch {
                 app.set_glass(Some(Glass { tall: 390.0, edges: [47.0, 0.0, 47.0, 21.0] }));
                 app.set_shape((844, 390));
@@ -65,7 +80,7 @@ fn everybody_gets_there_and_whoever_is_too_fast_goes_past_first() {
                 not_well += u32::from(!well);
                 assert!((25.0..200.0).contains(&took), "{took}");
                 // Whoever is far too fast has little time to think about the line.
-                assert!(go % 2 == 1 || (r.line() - LINE).abs() < 20.0, "{}", r.line());
+                assert!(go % 2 == 1 || seat == Go::SchoolFollow && device == Device::Remote || (r.line() - LINE).abs() < 20.0, "{}", r.line());
                 again(&mut app, device, &mut time);
                 let run = app.run().unwrap();
                 assert!(run.stage == Stage::Fly && run.age < 1.0, "a press and it begins again");
@@ -74,7 +89,8 @@ fn everybody_gets_there_and_whoever_is_too_fast_goes_past_first() {
     }
     println!("{went_past} went past, {not_well} not well");
     assert!(not_well <= 3, "{not_well}");
-    assert!(went_past >= 8, "{went_past}");
+    // The trainer is light, and most are rid of the speed before they would have to.
+    assert!(went_past >= if seat == Go::Follow { 8 } else { 5 }, "{went_past}");
 }
 
 /// Slowly and well, and then as fast as it goes and never told to stop: the end says which was which.
@@ -83,5 +99,5 @@ fn the_end_says_what_the_book_says() {
     use guns_app::mission::rejoin::{Past, most};
     use guns_core::units::KT;
     assert!((most(0.0) / KT, most(45.0) / KT, most(90.0) / KT) == (50.0, 30.0, 10.0));
-    assert!(Past { behind: 45.0, below: 15.0 }.is_well_done() && !Past { behind: 20.0, below: 15.0 }.is_well_done());
+    assert!(Past { behind: 45.0, below: 15.0, length: 18.9 }.is_well_done() && !Past { behind: 20.0, below: 15.0, length: 18.9 }.is_well_done());
 }

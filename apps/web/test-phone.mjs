@@ -79,9 +79,11 @@ export function touching(glass) {
 }
 
 /** Everything there is to fly, over the valley, in the order of `Go::VALLEY` in menu.rs. */
-export const GO = ["photographs", "light", "about", "take off", "land", "straight in", "follow", "ramp", "first", "helicopter", "to alaska"];
+export const GO = ["photographs", "light", "about", "take off", "land", "straight in", "follow", "ramp", "first", "school", "helicopter", "to alaska"];
+/** Flight school's own page, in the order of `Go::SCHOOL`. */
+export const SCHOOL = ["about", "take off", "overhead", "straight in", "follow", "loop", "to valley"];
 /** And over Alaska, in the order of `Go::ALASKA`. */
-export const GO_ALASKA = ["push", "low", "flypast", "lead", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
+export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "back", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
 
 /** The middle of a line of a list, laid out as glass.rs does. */
 export function lines(i, count, { width: across, height: tall }, e) {
@@ -284,7 +286,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   const line = (i, count, way) => lines(i, count, way, EDGES.get(way));
   const CHOICES = 11, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 7;
   const FLIGHTS = GO.length, [TAKE_OFF, OVERHEAD, STRAIGHT_IN, HELICOPTER] = ["take off", "land", "straight in", "helicopter"].map(go => GO.indexOf(go));
-  const HELPS = 8, CONTROLS = 1, EASY = 3;
+  const HELPS = 9, CONTROLS = 1, EASY = 3;
   const choose = (i, way) => tap(...line(i, CHOICES, way));
   // Quieter with the - at the end of its line, off and on with the rest of it.
   const kept = () => page.evaluate(() => localStorage.getItem("guns-only-flight"));
@@ -393,7 +395,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await tap(...line(HELICOPTER, FLIGHTS, LANDSCAPE));
   await page.waitForTimeout(500);
   await picture("phone-11-helicopter-menu");
-  await tap(...line(0, 8, LANDSCAPE));
+  await tap(...line(0, 9, LANDSCAPE));
   await page.waitForTimeout(500);
   await picture("phone-12-helicopter-wait");
   assert.equal((await state()).where, AIR, "the jet flies on until the files come");
@@ -414,6 +416,25 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await lift();
   await until("letting go stops it", s => s.knots < 8, 400);
   await picture("phone-14-helicopter-stopped");
+  well();
+
+  // The trainer, whose files come only when flight school is opened and something on its page is chosen.
+  let trainers = 0;
+  await page.route(/\/data\/swift_/, async route => { trainers++; await route.continue(); });
+  await tap(400, 200);
+  await until("the menu in the helicopter", s => s.where === MENU);
+  await choose(ELSE, LANDSCAPE);
+  await page.waitForTimeout(500);
+  await tap(...line(8, 9, LANDSCAPE));
+  await page.waitForTimeout(500);
+  await tap(...line(GO.indexOf("school"), FLIGHTS, LANDSCAPE));
+  await page.waitForTimeout(500);
+  assert.equal(trainers, 0, "nobody has chosen it yet");
+  await picture("phone-15-school-menu");
+  await tap(...line(SCHOOL.indexOf("straight in"), SCHOOL.length, LANDSCAPE));
+  await heard("the trainer is here", 300);
+  await until("on final in the trainer", s => s.where === AIR && s.leg === FINAL && s.knots > 140, 300);
+  await picture("phone-16-trainer");
   well();
 
   const { graphics, most, program } = await page.evaluate(() => ({ ...window.held, program: window.held.program?.buffer.byteLength ?? 0 }));

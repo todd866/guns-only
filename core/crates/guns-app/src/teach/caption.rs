@@ -25,6 +25,8 @@ pub struct Hold<'a> {
     /// Where the words may begin, when they hang from the top, and where the lot must end.
     top: f32,
     foot: f32,
+    /// Where the middle of the control is, as a share of the width.
+    across: f32,
 }
 
 /// Capitals of the words, at an ordinary size.
@@ -44,7 +46,7 @@ impl<'a> Hold<'a> {
                 let u = g.unit();
                 let [_, top, _, bottom] = g.clear(wide);
                 let top = top + if under { 76.0 } else { 50.0 } * u;
-                Hold { device, comfort, scale: WORDS_ON_GLASS * u / WORDS * large, time, top, foot: bottom }
+                Hold { device, comfort, scale: WORDS_ON_GLASS * u / WORDS * large, time, top, foot: bottom, across: 0.5 }
             }
             // Between the numbers in the corners, or above them where there is no between.
             None => Hold {
@@ -54,8 +56,14 @@ impl<'a> Hold<'a> {
                 time,
                 top: if under { 240.0 } else { 196.0 },
                 foot: if wide > NARROW { HEIGHT - 52.0 } else { HEIGHT - 230.0 },
+                across: 0.5,
             },
         }
+    }
+
+    /// The control to the left of the dials, where there is room beside them.
+    pub fn beside(self, wide: f32) -> Hold<'a> {
+        Hold { across: if wide > 1_500.0 { 0.14 } else { 0.5 }, ..self }
     }
 
     fn tall(&self) -> f32 {
@@ -94,8 +102,27 @@ pub fn draw(o: &mut Overlay, caption: &Caption, hold: &Hold, outside: bool) {
         speech(o, line, foot, hold.scale);
     }
     if let Some(control) = caption.control {
-        draw_control(o, control, hold, [o.width * 0.5, middle], hold.tall(), caption);
+        draw_control(o, control, hold, [o.width * hold.across, middle], hold.tall(), caption);
     }
+}
+
+/// Words on the radio. They keep out of the way of whoever is teaching, at the other end of the picture. When it is the
+/// player's turn, what to press.
+pub fn radio(o: &mut Overlay, (said, turn): (Option<&crate::tower::Said>, bool), hold: &Hold, outside: bool, control: bool) {
+    let button = match hold.device {
+        Device::Pad if hold.comfort.reach == Reach::Both => "D-PAD LEFT: TALK",
+        Device::Keyboard if hold.comfort.reach == Reach::Both => "T: TALK",
+        // He is spoken for before anybody could find a button that is not there.
+        _ => "",
+    };
+    let line = match said {
+        Some(said) => Line { who: said.who, text: said.text.clone() },
+        None if turn && !button.is_empty() => Line { who: "", text: button.into() },
+        None => return,
+    };
+    let tall = speech_size(o.width, &line, hold.scale).1;
+    let foot = hold.foot - if control { hold.tall() + 18.0 * hold.scale } else { 0.0 };
+    speech(o, &line, if outside { foot } else { hold.top + tall }, hold.scale);
 }
 
 /// What a line needs on a picture this wide: how wide and tall the box is, and its rows.
@@ -348,8 +375,8 @@ fn phone(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f3
 
 /// What is printed on a key.
 fn printed(bit: u8) -> &'static str {
-    const NAMES: [&str; 21] =
-        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC"];
+    const NAMES: [&str; 23] =
+        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC", "X", "B"];
     NAMES.get(bit as usize).copied().unwrap_or("")
 }
 

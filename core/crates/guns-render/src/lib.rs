@@ -298,8 +298,10 @@ impl Renderer {
             let (season, at) = (&self.land.season, scene.frame.player.pos);
             let ground = self.land.ground().map_or(at.y - 2.0, |g| g.height(at.x, at.z));
             let [x, y, z] = (V3 { y: ground, ..at } - scene.camera.eye).to_f32();
-            u.snow = [x, y, z, scene.frame.player.surfaces.rotors.snow * season.winter];
-            u.white = [season.white, season.frost, season.winter, 0.0];
+            let r = &scene.frame.player.surfaces.rotors;
+            u.snow = [x + r.snow_at[0], y, z + r.snow_at[1], r.snow * season.winter];
+            u.white = [season.white, season.frost, season.winter, r.snow_in];
+            u.shift[2] = r.snow_deep;
             let q = scene.frame.player.att;
             u.craft = [q.x, q.y, q.z, q.w].map(|n| n as f32);
         }

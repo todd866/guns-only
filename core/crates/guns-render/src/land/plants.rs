@@ -268,6 +268,23 @@ impl Plants {
         }
     }
 
+    /// Grow the nearest of what is wanted round here and is not there yet, for land that nobody sees yet. False once
+    /// all of it is.
+    pub fn grow_one(&mut self, eye: V3, sun: V3, [autumn, winter]: [f32; 2], sight: f64, bed: &Bed<'_>) -> bool {
+        (self.sun, self.autumn, self.bare) = (sun, autumn, winter > 0.5);
+        // The jet flies on meanwhile, and leaves the first of them behind.
+        let spare = &mut self.spare;
+        self.squares.retain(|(i, j), square| {
+            let keep = away(eye, *i, *j) < sight + 3.0 * SQUARE;
+            if !keep {
+                spare.push(square.origin);
+            }
+            keep
+        });
+        let wanted = self.missing(eye, sight + SQUARE);
+        !wanted.is_empty() && self.grow_all(&wanted[..1], bed)
+    }
+
     /// Squares within range that have not been grown, nearest first.
     fn missing(&self, eye: V3, range: f64) -> Vec<(f64, i32, i32)> {
         let near = |v: f64| ((v - range) / SQUARE).floor() as i32..=((v + range) / SQUARE).floor() as i32;

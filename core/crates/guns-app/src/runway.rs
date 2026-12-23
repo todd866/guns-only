@@ -91,7 +91,9 @@ fn pitch_of(jet: &Jet) -> f64 {
 
 /// Height of the main wheels over ground that is `ground` metres up.
 pub fn wheels_over(jet: &Jet, ground: f64) -> f64 {
-    jet.pos.y - ground - standing(pitch_of(jet))
+    let pitch = pitch_of(jet);
+    let stands = jet.worn.map_or_else(|| standing(pitch), |w| w.stands[0] * cos(pitch) + w.stands[1] * sin(pitch));
+    jet.pos.y - ground - stands
 }
 
 /// Metres short of the runway that an airfield keeps clear of trees and buildings.
@@ -264,7 +266,7 @@ impl Touchdown {
         } else {
             (sink > 4.0).then_some(Fault::Heavy)
         };
-        Some(Touchdown { sink, alpha: jet.alpha(), slow: jet.alpha() - jet.law.on_speed(), place, fault })
+        Some(Touchdown { sink, alpha: jet.alpha(), slow: jet.alpha() - jet.on_speed(), place, fault })
     }
 
     /// What the landing was worth, and the one thing about it most worth knowing.
@@ -313,6 +315,8 @@ pub struct Rollout {
     bank: f64,
     pub seconds: f64,
     pub stopped: bool,
+    /// The wheel brakes are on, whoever put them on.
+    braking: bool,
 }
 
 /// What came of one tick on the ground.
@@ -341,7 +345,17 @@ impl Rollout {
         let (heading, pitch, bank) = jet.att.heading_pitch_bank();
         let nose = V3::from_heading(heading, 0.0);
         let (speed, sideways) = (jet.vel.dot(nose), jet.vel.dot(V3::UP.cross(nose)));
-        Rollout { touchdown, speed, sideways, heading, pitch, bank, seconds: 0.0, stopped: speed < 1.0 }
+        Rollout { touchdown, speed, sideways, heading, pitch, bank, seconds: 0.0, stopped: speed < 1.0, braking: false }
+    }
+
+    /// The same for an aircraft that rolls on wheels of its own. True when it has just come to a stop.
+    pub fn follow(&mut self, jet: &Jet, lever: f64) -> bool {
+        self.seconds += DT;
+        let was = self.stopped;
+        let now = Rollout::new(jet, None);
+        (self.speed, self.sideways, self.heading, self.pitch, self.bank) = (now.speed, now.sideways, now.heading, now.pitch, now.bank);
+        self.stopped = self.speed < 1.0 && lever < GO;
+        self.stopped && !was
     }
 
     pub fn leg(&self, jet: &Jet, lever: f64) -> Leg {
@@ -361,12 +375,13 @@ impl Rollout {
     pub fn landing(&self, runway: &Runway, at: V3, lever: f64) -> Option<Landing> {
         let touchdown = self.touchdown?;
         let room = runway.length - runway.place(at).along - self.speed * self.speed / (2.0 * STOPPING);
-        let sure = self.seconds > 3.0 && lever < 0.1 && self.pitch < deg(3.0) && room > 100.0;
+        let sure = self.seconds > 3.0 && self.braking && lever < 0.1 && self.pitch < deg(3.0) && room > 100.0;
         (self.stopped || sure).then(|| touchdown.landing())
     }
 
-    /// `ground` is the height under the wheels.
-    pub fn step(&mut self, jet: &mut Jet, stick: &Stick, lever: f64, runway: &Runway, ground: f64) -> Rolling {
+    /// `ground` is the height under the wheels, and `feet` how hard the brakes are pressed by somebody who wants
+    /// no help with them.
+    pub fn step(&mut self, jet: &mut Jet, stick: &Stick, lever: f64, feet: Option<f64>, runway: &Runway, ground: f64) -> Rolling {
         self.seconds += DT;
         jet.run_engines(lever);
         let weight = jet.mass * G0;
@@ -375,14 +390,18 @@ impl Rollout {
         let on_wheels = (weight - lift).max(0.0);
         // At idle the brakes come on by themselves once the nose is down. Before that the raised wing does
         // the slowing, and there is little weight on the wheels to brake with.
-        let brakes = ((0.22 - lever) / 0.22).clamp(0.0, 1.0) * (1.0 - self.pitch / deg(4.0)).clamp(0.0, 1.0);
+        let pressed = feet.unwrap_or(((0.22 - lever) / 0.22).clamp(0.0, 1.0));
+        self.braking = pressed > 0.1;
+        let brakes = pressed * (1.0 - self.pitch / deg(4.0)).clamp(0.0, 1.0);
         let held_back = (drag + on_wheels * (FREE + BRAKES * brakes)) / jet.mass;
         let push = jet.thrust * cos(self.pitch) / jet.mass;
         self.speed = (self.speed + (push - held_back) * DT).max(0.0);
+        // Landed with the nose into the wind, the wheels behind it pull it round to the way it is going.
+        let caster = 1.8 * atan2(self.sideways, self.speed.max(5.0));
         self.sideways *= exp(-1.8 * DT);
 
         let was_stopped = self.stopped;
-        self.stopped = self.speed < 1.0 && lever < GO;
+        self.stopped = self.speed < 1.0 && lever < GO && (brakes > 0.0 || push < held_back || was_stopped && lever < 0.05);
         if self.stopped {
             (self.speed, self.sideways) = (0.0, 0.0);
         }
@@ -393,7 +412,9 @@ impl Rollout {
         // The tyres hold about a third of a G.
         let most = (3.5 / self.speed.max(5.0)).min(0.35);
         let turn = if wish.abs() > 0.02 {
-            0.7 * wish * most
+            0.7 * wish * most + if feet.is_some() { caster } else { 0.0 }
+        } else if feet.is_some() {
+            caster
         } else {
             let wanted = (-0.008 * at.cross).clamp(-0.05, 0.05);
             (1.2 * (wanted - runway.off_heading(self.heading))).clamp(-most, most)

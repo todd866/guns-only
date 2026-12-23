@@ -5,6 +5,8 @@ use crate::glass::marks;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE};
 use crate::mission::page::{DOT, View, faded, phone_row, row};
 use crate::mission::rejoin::{Rejoin, Verdict};
+use crate::comfort::Reach;
+use guns_core::Device;
 use guns_core::units::{to_ft, to_kt};
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
@@ -14,7 +16,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, r: &Rejoin) {
     let from = o.mark();
     let size = if o.width < HEIGHT { 76.0 } else { 92.0 };
     chart(o, r, [right - size - 6.0, top + if v.glass.is_some() { 78.0 * k } else { 118.0 }], size, 1.0);
-    if let Some((words, urgent)) = r.advice(v.wing).filter(|_| v.helped && v.run.age > 0.2) {
+    if let Some((words, urgent)) = r.advice(v.wing).map(|a| brake(v).unwrap_or(a)).filter(|_| v.helped && v.run.age > 0.2) {
         let most = right - left - 2.0 * size - 40.0;
         let wide = |s: f32| Overlay::text_width(words, s);
         // Upright there is no room beside the chart, so the words go under it.
@@ -23,6 +25,18 @@ pub(super) fn flying(o: &mut Overlay, v: &View, r: &Rejoin) {
         o.text(words, [o.width * 0.5, y], Align::Middle, s, if urgent { AMBER } else { GREEN });
     }
     o.shade_since(from, EDGE);
+}
+
+/// With the lever right back there is only the speed brake, and it stays where it is put.
+fn brake(v: &View) -> Option<(&'static str, bool)> {
+    let out = v.jet.surfaces.brake > 0.5;
+    let [on, off] = match v.device {
+        _ if v.easy || v.comfort.reach != Reach::Both || v.wing.avoiding => return None,
+        Device::Keyboard => ["STILL TOO FAST: SPEED BRAKE, B", "SPEED BRAKE IN: B"],
+        Device::Pad => ["STILL TOO FAST: SPEED BRAKE, CLICK LEFT STICK", "SPEED BRAKE IN: CLICK LEFT STICK"],
+        _ => return None,
+    };
+    if !out && v.jet.throttle < 0.05 && v.wing.power < -0.2 { Some((on, true)) } else if out && v.wing.power > 0.1 { Some((off, true)) } else { None }
 }
 
 /// The two of them from above, with the leader at the top and the way he flies straight up: the line at 45 degrees, the

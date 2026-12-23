@@ -1,7 +1,7 @@
 //! The helicopter through the whole app: chosen in the pause menu, waited for, flown with each device.
 
 use guns_app::runway::Runway;
-use guns_app::{App, Glass, Go, Land, Page};
+use guns_app::{App, Craft, Glass, Go, Land, Page};
 use guns_core::{Device, DeviceInput, EventKind, JetKind, V3, button, key};
 
 /// Level grass with a runway and, east of it, a lake.
@@ -91,10 +91,10 @@ impl Player {
     }
     /// The files come after a second, while the jet flies on.
     fn wait(&mut self) {
-        assert!(self.app.wants_helicopter() && !self.app.wants_helicopter(), "asked for once");
+        assert_eq!((self.app.wants(), self.app.wants()), (Some(Craft::Heron), None), "asked for once");
         self.frames(60, idle());
         assert_eq!((self.app.page(), self.kind()), (Page::Flying, JetKind::F22));
-        self.app.helicopter_arrives(true);
+        self.app.arrives(Craft::Heron, true);
         self.frames(2, idle());
         assert_eq!((self.app.page(), self.kind()), (Page::Flying, JetKind::Heron));
     }
@@ -164,10 +164,10 @@ fn they_fly_the_way_the_thumb_points_and_stop() {
 fn somebody_who_goes_elsewhere_meanwhile_is_left_alone_and_a_failure_says_so() {
     let mut p = Player::new(Device::Pad);
     p.choose_trip(Go::Ship);
-    assert!(p.app.wants_helicopter());
+    assert_eq!(p.app.wants(), Some(Craft::Heron));
     p.app.fly_to(Go::About, &idle());
     p.frames(5, idle());
-    p.app.helicopter_arrives(true);
+    p.app.arrives(Craft::Heron, true);
     p.frames(2, idle());
     assert_eq!((p.app.page(), p.kind()), (Page::Flying, JetKind::F22));
     // The next time there is nothing to wait for.
@@ -176,13 +176,13 @@ fn somebody_who_goes_elsewhere_meanwhile_is_left_alone_and_a_failure_says_so() {
 
     let mut p = Player::new(Device::Pad);
     p.choose_trip(Go::Rescue);
-    assert!(p.app.wants_helicopter());
-    p.app.helicopter_arrives(false);
+    assert_eq!(p.app.wants(), Some(Craft::Heron));
+    p.app.arrives(Craft::Heron, false);
     p.frames(5, idle());
     assert_eq!((p.app.page(), p.kind()), (Page::Flying, JetKind::F22));
     // It can be asked for again.
     p.choose_trip(Go::Rescue);
-    assert!(p.app.wants_helicopter());
+    assert_eq!(p.app.wants(), Some(Craft::Heron));
 }
 
 #[test]
@@ -254,8 +254,8 @@ fn it_waits_for_all_of_the_land_as_well() {
     let mut p = Player::new(Device::Pad);
     p.app.land_arrives(Box::new(Rough));
     p.app.fly_to(Go::Hover, &idle());
-    assert!(p.app.wants_helicopter());
-    p.app.helicopter_arrives(true);
+    assert_eq!(p.app.wants(), Some(Craft::Heron));
+    p.app.arrives(Craft::Heron, true);
     p.frames(60, idle());
     assert_eq!(p.kind(), JetKind::F22);
     p.app.land_arrives(Box::new(Field));

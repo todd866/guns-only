@@ -59,6 +59,32 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - In an exercise it takes off before the fighters, checks them into the holding area, and hands them back to go home. Reported by a photography magazine that interviewed two of its pilots in 2015. (link wanted)
 - After it leaves, its ground crew line up and walk the empty parking space, looking for dropped things ([DVIDS](https://www.dvidshub.net/news/61360/crew-chiefs-specialists-keep-aging-awacs-air)).
 
+## The trainer
+
+- Ours flies like the small twin-jet trainer that Western air forces have used since the 1960s. How it rolls and yaws, its weights and its ceilings are from a NASA report of 1969, *Aircraft Stability and Control Data* ([CR-96008](https://jsbsim.sourceforge.net/NASA_CR-96008.pdf)), and how it pitches from the same report's pages on the fighter with the same wing. Thrust and drag are from a Test Pilot School textbook of 1991 ([USAF Test Pilot School](https://eaa.org/-/media/Files/EAA/EducationResources/SportAviation/ADA320211.ashx)).
+- Final approach is 155 knots with 1,000 lb of fuel and one knot more for each further 100 lb. The nose comes up at about 145 knots on the take-off and it flies at about 165. From the Air Force's own manual of 2008, *T-38C Flying Fundamentals* (link wanted).
+- A gauge shows how near the wing is to its limit: 0.6 on the approach, a clear jump in the shaking at 0.8, the stall at 1.0. Held right back on the stick it does not drop its nose. It rocks, and sinks at about 6,000 ft a minute. From the same manual (link wanted).
+- Close beside each other two of them leave three feet between the wing tips, and the wingman looks down the front edge of the leader's wing. How far back that puts him was measured on our own model. From the same manual (link wanted).
+- The instructor in the back takes it before it hits the ground or the leader. When he does is ours. (invented)
+- How hard the stick has to be pulled, and how fast the tail moves, are guesses. (judgement)
+
+## Departing in trail
+
+- Twenty seconds apart on the runway, then full power to 350 knots and hold it, and no more than 30 degrees of bank. V3 3.6.4 and 4.3.4. (link wanted)
+- With no contact on the leader, he says when he turns and the one behind delays his turn to keep his distance: V3 4.3.2.1. He waits as many seconds as he waited on the runway: AETC Manual 11-248, 9.32.3.3.7. (link wanted)
+- 1.5 to 2.5 miles apart, never less than 9,000 feet, and 1,000 feet apart in height until one can see the other or has him on his sensors. Each calls height and heading every 5,000 feet; once "tied", nobody speaks. V3 4.3.1 to 4.3.3. (link wanted)
+- No manual that we have says what to do when the one behind has come out in front. Ours keeps the heights apart, says so, and his leader arranges the rest. (judgement)
+- "Press" is a real word on the radio, a leader's approval to carry on. No rule uses it here. (judgement)
+- The first turn at two and a half miles, the heights of the cloud, and that his sensors find his leader only once both have turned are ours. (invented)
+
+## Flight school
+
+- The loop is the Air Force's, for the T-38: 500 knots, full power without the burner, 4.5 to 5 G in a straight pull, then just into the light shake, no slower than 150 knots over the top, wings level as the nose comes down through the horizon, 4 to 5 G again at the bottom, and level where it began. It uses 8,000 to 10,000 feet and costs about 500 feet of height or speed. AETC Manual 11-251, [*T-38C Flying Fundamentals*](https://static.e-publishing.af.mil/production/1/aetc/publication/aetcman11-251/aetcman11-251.pdf), 10 September 2024, 5.33 and 5.37. The edition of 2004 has nearly the same numbers, 4.33 and 4.37 ([copy](https://www.vitaf.it/AMVI_Sito/Resource/Manuals/AFMAN11-250V1.pdf)).
+- Aerobatics stay 5,000 feet above the ground: [AFMAN 11-2T-38 volume 3](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.10.2.
+- The aircraft changes hands in set words, said back each time: "I have the aircraft." "You have the aircraft." [The same volume](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.14.
+- None of these manuals says how far off a number is too far, so the sheet gives no grade. It marks a line only where one of them sets a limit and it was broken. (judgement)
+- When she takes the aircraft for leaning over or for stopping, how far and how long are ours. (invented)
+
 ## Helicopters
 
 - Lift only when both sides have been called: "Clear up left." "Clear up right." Anyone aboard may say "go around", and that ends it ([DVIDS](https://www.dvidshub.net/news/72379/clear-up-left-clear-up-right-corsair-door-gunners-crew-chiefs-take-off-rockies)).
@@ -72,3 +98,19 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - A hovering helicopter blows loose snow into a cloud that hides the ground, and snow going past can look like the aircraft sliding. The pilot picks something fixed to look at. How high ours begins, how thick it gets and that it thins as the snow blows away are guesses. (judgement)
 - The ship's circle, its speed and how far it moves in a sea are ours. (judgement)
 - On a moving deck: a green light means land or take off. Look at the middle of the ship, which moves least, and land at the top of the swell, never as it is coming up. After that, chocks and chains before anything else. From a public joint manual of 1997, old enough to be used for shape only. (link wanted)
+- Landing in loose snow: crews keep moving so that their own snow stays behind them, and slow down only as they reach the ground. One flight of the Alaska Army Guard with a reporter aboard went into six clearings ([Alaska's News Source](https://www.alaskasnewssource.com/2024/02/08/black-hawk-training-operations-with-alaska-army-natl-guard/?outputType=amp)).
+- Before a landing away from an airfield it is looked at from no lower than 150 feet and no slower than 50 knots. Turning in is at 300 feet and 80 knots, and there has to be power for a high hover and 5 percent more. From Air Force Manual 11-2HH-60G, volume 3, 24 August 2023, 4.12, 4.13 and 4.17 (link wanted).
+- The crew chief in the back reports the cloud as it forms at the tail and comes forward, here of dust ([Army](https://www.army.mil/article/20869/aviators_master_dust_landings_before_heading_to_iraq)). No published source gives the words, so ours are ours. (invented)
+- How fast the helicopter must go to keep ahead of its snow is not published. In the game it stays behind the tail above about 20 knots, is at the cabin door at 10, and is past the pilot within a few seconds below 5. (invented)
+- The way down in the game begins at 200 feet and 60 knots, comes down about one metre in six, and touches at about 5 to 10 knots. It is taken round after three seconds without the ground, or when it is too fast to stop before the trees. (invented)
+- The way up is height first and then forward, and nobody is thought less of for going round. The first is custom, reported of a civil leaflet that we could not open. (link wanted)
+
+## Backing a C-17
+
+- From its operating manual, Air Force Manual 11-2C-17 Volume 3 of 19 August 2024, open to the public: a loadmaster on the ramp talks without a break, about turns, about the distance left and about where to stop; "stop" is obeyed at once, whatever was said before; if they cannot hear each other the pilot stops; and backwards nothing comes within 25 ft of anything ([AFMAN 11-2C-17V3](https://www.e-publishing.af.mil/) 5.12). It gives no script.
+- "Number one", "more turn", "less turn" and the count from five to "stop" are from a loadmaster's reference card that we have only seen in extracts. So is the pace, 3 to 4 knots. (link wanted)
+- "Clear to back", "backing", "straight back" and the ways of saying that a wing is good. (invented)
+- 174 ft long and 169 ft 10 in across: the Air Force's fact sheet. (link wanted)
+- Four seconds of silence before it stops, how hard it pushes and brakes, how much it rocks, where the wheels stand, and that a hard stop can put the ramp on the ground. (judgement)
+- The cones, the numbers of the spots, who is parked there, and that people change places after each go. (invented)
+- A light cart left since last time: another kind of transport, backing out of a spot in Australia that its crew had used for weeks, hit one that somebody had put there meanwhile. (link wanted)

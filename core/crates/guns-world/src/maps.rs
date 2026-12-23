@@ -84,6 +84,8 @@ pub struct Map {
     /// Subarctic: birch and spruce, tundra, ice, silt and grey rock, in place of beech, old fields and red
     /// rock.
     pub northern: bool,
+    /// How far east of true north a compass points here, degrees. Runways and headings are given by the compass.
+    pub variation: f64,
     /// Height above which autumn's first snow lies, metres.
     pub snow_line: f64,
     /// Where a flight begins that nothing else has been said about: east, height and north, and heading.
@@ -149,6 +151,7 @@ pub static CANYON: Map = Map {
     height_step: 0.05,
     floor_step: 9.0,
     northern: false,
+    variation: 0.0,
     snow_line: 1780.0,
     // Over the canyon at about 3,000 feet, with the evening sun ahead.
     start: [18_000.0, 930.0, 42_000.0],
@@ -189,6 +192,7 @@ pub static ALASKA: Map = Map {
     height_step: 0.1,
     floor_step: 12.0,
     northern: true,
+    variation: 14.5,
     snow_line: 1150.0,
     // At about 2,500 feet down the Knik Arm, the base on the left and the city ahead, with the sun going down
     // over the inlet.

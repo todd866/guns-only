@@ -2,16 +2,17 @@
 
 use crate::app::{App, Exposing, Feedback};
 use crate::assets::Assets;
-use crate::helo_assets::HeloAssets;
+use crate::craft::{Craft, CraftAssets};
 use crate::camera::as_wide;
 use crate::mission::camera_work::EXPOSURES;
 use crate::land::Terrain;
 use crate::pace::Pace;
 use crate::timing::Cost;
 use crate::when::weather_over;
+use guns_core::math::smoothstep;
 use guns_core::{Frame, Held};
 use guns_metalfx::Scaler;
-use guns_render::darkroom::{Copying, Print, kept};
+use guns_render::darkroom::{Copying, Dissolve, Print, kept};
 use guns_render::{CloudField, Darkroom, Gpu, GpuError, OverlayPass, Quality, Renderer, Scene, Seat, wgpu};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,6 +45,9 @@ struct Developing {
 /// Pictures drawn after a jump of the camera before one is worth keeping.
 const SETTLE: u32 = 6;
 
+/// Seconds that one picture takes to give way to another.
+const DISSOLVE: f64 = 0.6;
+
 pub struct Screen {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -51,6 +55,8 @@ pub struct Screen {
     scaler: Scaler,
     overlay: OverlayPass,
     developing: Developing,
+    /// The last picture of what is no longer there, and how much of it has gone: see [`Screen::hold`].
+    held: Option<(Dissolve, f64)>,
     /// A finished picture as a PNG file, for the shell to put somewhere.
     saved: Option<Vec<u8>>,
     last: Option<f64>,
@@ -64,8 +70,9 @@ pub struct Screen {
     shown: u64,
     /// Where the files are, if they are on a disk, for those that are read only when they are wanted.
     folder: Option<PathBuf>,
-    reading: Option<JoinHandle<Result<HeloAssets, String>>>,
-    helicopter: Option<Result<HeloAssets, String>>,
+    reading: Vec<(Craft, JoinHandle<Result<CraftAssets, String>>)>,
+    /// Files that have come, for aircraft that nobody has flown yet.
+    waiting: Vec<(Craft, Result<CraftAssets, String>)>,
 }
 
 impl Screen {
@@ -120,6 +127,7 @@ impl Screen {
             scaler: Scaler::default(),
             overlay,
             developing: Developing::default(),
+            held: None,
             saved: None,
             last: None,
             pace: Pace::default(),
@@ -128,8 +136,8 @@ impl Screen {
             gone,
             shown: 0,
             folder: None,
-            reading: None,
-            helicopter: None,
+            reading: Vec::new(),
+            waiting: Vec::new(),
         })
     }
 
@@ -151,38 +159,40 @@ impl Screen {
         self.folder = Some(folder.to_owned());
     }
 
-    /// The helicopter's files, read on another thread when they are asked for.
-    fn fetch_helicopter(&mut self, app: &mut App) {
-        if let Some(folder) = self.folder.as_ref().filter(|_| app.wants_helicopter()) {
-            let folder = folder.clone();
-            self.reading = Some(std::thread::spawn(move || HeloAssets::read(&folder)?.prepared()));
+    /// The files of an aircraft, read on another thread when they are asked for.
+    fn fetch(&mut self, app: &mut App) {
+        if self.folder.is_some() && let Some(of) = app.wants() {
+            let folder = self.folder.clone().expect("asked above");
+            self.reading.push((of, std::thread::spawn(move || CraftAssets::read(of, &folder)?.prepared())));
         }
-        if let Some(reading) = self.reading.take_if(|r| r.is_finished()) {
-            self.helicopter = Some(reading.join().unwrap_or_else(|_| Err("reading them failed".into())));
+        if let Some(i) = self.reading.iter().position(|(_, r)| r.is_finished()) {
+            let (of, reading) = self.reading.swap_remove(i);
+            self.waiting.push((of, reading.join().unwrap_or_else(|_| Err("reading them failed".into()))));
         }
-        if let Some(files) = self.helicopter.take_if(|_| app.waits_for_helicopter()) {
-            self.bring_helicopter(app, files);
+        if let Some(i) = self.waiting.iter().position(|(of, _)| app.waits_for(*of)) {
+            let (of, files) = self.waiting.swap_remove(i);
+            self.bring(app, of, files);
         }
     }
 
     /// The files have come, prepared, or could not be had. They wait until the player does: somebody who has gone
     /// back to the jet should not see it stop for a moment.
-    pub fn give_helicopter(&mut self, files: Result<HeloAssets, String>) {
-        self.helicopter = Some(files);
+    pub fn give(&mut self, of: Craft, files: Result<CraftAssets, String>) {
+        self.waiting.push((of, files));
     }
 
-    /// Put the helicopter on the graphics card, draw it once where nobody sees it, and tell the game.
-    fn bring_helicopter(&mut self, app: &mut App, files: Result<HeloAssets, String>) {
+    /// Put an aircraft on the graphics card, draw it once where nobody sees it, and tell the game.
+    fn bring(&mut self, app: &mut App, of: Craft, files: Result<CraftAssets, String>) {
         let start = Instant::now();
         let came = files.and_then(|f| f.load(&mut self.renderer));
-        app.helicopter_arrives(came.is_ok());
+        app.arrives(of, came.is_ok());
         match came {
             Ok(()) => {
                 self.renderer.sea.level = app.sea();
                 self.rehearse(app);
-                log::info!("the helicopter is ready after {:.0} ms", milliseconds(start));
+                log::info!("the {of:?} is ready after {:.0} ms", milliseconds(start));
             }
-            Err(why) => log::error!("no helicopter: {why}"),
+            Err(why) => log::error!("no {of:?}: {why}"),
         }
         // The time this took says nothing about how long a picture takes.
         self.last = None;
@@ -205,6 +215,18 @@ impl Screen {
         log::info!("rehearsed in {:.0} ms", milliseconds(start));
     }
 
+    /// Keep the picture as it is now, and let whatever comes next show through it little by little. Then change what
+    /// there is to be seen.
+    pub fn hold(&mut self, app: &mut App) {
+        let display = (self.config.width, self.config.height);
+        let format = self.config.view_formats.first().copied().unwrap_or(self.config.format);
+        let held = Dissolve::new(&self.renderer.gpu, format, display);
+        if app.exposing(display).is_none() && self.shown > 0 {
+            guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), held.still());
+            self.held = Some((held, 0.0));
+        }
+    }
+
     /// For a shell that brings the world in piece by piece.
     pub fn renderer(&mut self) -> &mut Renderer {
         &mut self.renderer
@@ -216,7 +238,7 @@ impl Screen {
 
     /// One picture: move the game on to the moment it will be seen, and draw that.
     pub fn show(&mut self, app: &mut App, shown_at: f64, size: (u32, u32), held: &[Held]) -> (Outcome, Feedback) {
-        self.fetch_helicopter(app);
+        self.fetch(app);
         let start = Instant::now();
         app.set_shape(size);
         let feedback = app.advance_all(shown_at, held);
@@ -249,9 +271,9 @@ impl Screen {
                 self.renderer.rescale(self.first_scale * self.pace.share());
             }
         }
-        let (outcome, wait, draw) = self.draw(app, size);
+        let gap = self.last.map_or(0.0, |last| shown_at - last);
+        let (outcome, wait, draw) = self.draw(app, size, gap);
         if outcome == Outcome::Shown {
-            let gap = self.last.map_or(0.0, |last| shown_at - last);
             app.count(gap, Cost { think, draw, wait });
             if let Some(share) = self.pace.count(gap) {
                 log::info!("to keep up the pace, the scene is now drawn at {:.0}% of its first size", share * 100.0);
@@ -263,7 +285,7 @@ impl Screen {
     }
 
     /// Draw the game as it stands. Returns the milliseconds spent waiting and drawing too.
-    fn draw(&mut self, app: &mut App, size: (u32, u32)) -> (Outcome, f32, f32) {
+    fn draw(&mut self, app: &mut App, size: (u32, u32), gap: f64) -> (Outcome, f32, f32) {
         if self.gone.load(Ordering::Relaxed) {
             return (Outcome::Lost, 0.0, 0.0);
         }
@@ -301,6 +323,12 @@ impl Screen {
                 self.developing.of = None;
                 app.show_life(display, &mut self.renderer);
                 guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), &view);
+                if let Some((held, gone)) = &mut self.held {
+                    held.over(&self.renderer.gpu, &view, 1.0 - smoothstep(*gone, 0.0, 1.0));
+                    // The first pictures of something new may be late, and are not to be jumped over.
+                    *gone += gap.clamp(0.0, 1.0 / 30.0) / DISSOLVE;
+                }
+                self.held.take_if(|(_, gone)| *gone >= 1.0);
             }
         }
         self.overlay.draw(&self.renderer.gpu, &app.overlay(display), display, &view);
@@ -362,13 +390,14 @@ impl Screen {
 
     /// The same picture again, for the moment the app leaves the screen.
     pub fn redraw(&mut self, app: &mut App) {
-        self.draw(app, (self.config.width, self.config.height));
+        self.draw(app, (self.config.width, self.config.height), 0.0);
     }
 
     fn resize(&mut self, size: (u32, u32)) {
         if size != (self.config.width, self.config.height) && size.0 > 0 && size.1 > 0 {
             log::info!("the display is now {} x {}", size.0, size.1);
             (self.config.width, self.config.height) = size;
+            self.held = None;
             self.surface.configure(&self.renderer.gpu.device, &self.config);
             self.renderer.split(&guns_render::panes::cut(size, 1));
             self.renderer.resize(size);
