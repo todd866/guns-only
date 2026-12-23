@@ -239,7 +239,7 @@ impl Game {
         };
         // The first is whatever was touched last, and never changes its number.
         let first = (device != 0).then_some(Held { id: 1, model: 1, input });
-        let more = more.chunks_exact(9).map(|c| {
+        let more = more.as_chunks::<9>().0.iter().map(|c| {
             let input = DeviceInput { device: 1, buttons: c[1] as u32, pressed: c[2] as u32, left: [c[3], c[4]], right: [c[5], c[6]], triggers: [c[7], c[8]], pads, ..Default::default() };
             Held { id: 2 + c[0] as u32, model: 0, input }
         });
