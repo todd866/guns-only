@@ -44,6 +44,14 @@ inherits = "release"
 debug = false
 strip = "debuginfo"
 
+# What is decided and written on the page is little of a picture's time and most of the program.
+[profile.web.package]
+guns-app = { opt-level = "s" }
+guns-web = { opt-level = "s" }
+png = { opt-level = "s" }
+serde_json = { opt-level = "s" }
+wgpu = { opt-level = "s" }
+
 [profile.dev]
 opt-level = 1
 

@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import lzma
+import re
 import struct
 import sys
 from pathlib import Path
@@ -125,6 +126,18 @@ def squeezed_hard(body):
     return best[:5] + struct.pack("<Q", len(body)) + best[13:]
 
 
+def unremarked(code, shaders):
+    """The program without the remarks in its shaders, which are in it as they were written: spaces in their place."""
+    found = 0
+    for path in sorted(shaders.rglob("*.wgsl")):
+        text = path.read_bytes()
+        bare = re.sub(rb"//[^\n]*", lambda m: b" " * len(m[0]), text)
+        found += text in code
+        code = code.replace(text, bare)
+    assert found > 20, f"only {found} shaders are in the program as they were written"
+    return code
+
+
 def main(assets, out, code, sound):
     models = assets / "models"
     data = out / "data"
@@ -142,7 +155,7 @@ def main(assets, out, code, sound):
     jet = (models / "f22_color.webp", models / "f22_detail.webp")
     # Seen for the first seconds only.
     color, planes = skin(*jet, 1024, 50)
-    put("code", True, code.read_bytes())
+    put("code", True, unremarked(code.read_bytes(), assets.parent / "crates/guns-render/src"))
     worlds = {number: (assets / "world" / m["world"]).read_bytes() for number, m in MAPS.items()}
     for number, m in MAPS.items():
         put(f"floor-{number}", True, floor_map(worlds[number], m["step"]))
