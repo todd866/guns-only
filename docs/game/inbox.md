@@ -6,7 +6,7 @@ FLY is lit when the page opens: one press and the day's flight begins, whatever 
 
 ## Where the days are
 
-Two neutral days come with the game, from `core/crates/guns-app/tests/inbox/`. A campaign's own are `core/assets/inbox/day-001.txt`, `day-002.txt` and so on, which take the place of those and have a record of their own in the save. That folder is not in this repository. The apps read it if it is among their files, and the web build sends it as one file, `mail`, fetched after the game has begun.
+Three neutral days come with the game, from `core/crates/guns-app/tests/inbox/`. A campaign's own are `core/assets/inbox/day-001.txt`, `day-002.txt` and so on, which take the place of those and have a record of their own in the save. That folder is not in this repository. The apps read it if it is among their files, and the web build sends it as one file, `mail`, fetched after the game has begun.
 
 **Anybody can read what is in a build.** So `tools/private-mail` stops the web, Mac and TV builds when that folder has anything but the sample in it. Set `GUNS_PRIVATE_DAYS=1` to let days and stations through. Questions, pieces and events never go through.
 
@@ -90,9 +90,9 @@ van-3	sight	Lake Hood, by the float planes	a van with a 3 on its door
 
 ```
 day	event	what	channels
-1	van-out	Van 3 is at Lake Hood	radio:road/roads, mail:1/van, mail:1/van/log, sight:2/the boat ramp
+1	van-out	Van 3 is at Lake Hood	radio:road/roads, mail:1/van, mail:1/van/log, sight:2/van-3
 ```
 
-A channel is `mail:DAY/message` or `mail:DAY/message/attachment`, `radio:station/bulletin` or `tv:station/bulletin`, and `sight:DAY/where` or `board:DAY/where` with the day it is there from, which has to be a day with a file. The checker reports an event that is shown nowhere, a channel that does not exist or is never sent, and one that speaks before the event.
+A channel is `mail:DAY/message` or `mail:DAY/message/attachment`, `radio:station/bulletin` or `tv:station/bulletin`, and `sight:DAY/prop` or `board:DAY/where` with the day it is there from, which has to be a day with a file. What is seen has to be in a [props file](props.md), by its name, and be there on that day. The checker reports an event that is shown nowhere, a channel that does not exist or is never sent, and one that speaks before the event.
 
 `guns day OUT 1280x720 pad` goes through the first day by script and keeps pictures.

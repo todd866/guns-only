@@ -3,21 +3,12 @@
 
 use crate::offscreen::Stage;
 use guns_app::foot::guest::Guest;
-use guns_app::{App, Terrain};
+use guns_app::App;
 use guns_core::{Device, DeviceInput, button};
 use guns_render::Quality;
-use guns_render::guns_world::{Ground, Pack, roads::Roads, towns::Towns};
 use std::path::Path;
-use std::sync::Arc;
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
-
-/// Alaska with its buildings and roads, and nothing to draw it with.
-pub fn land() -> Terrain {
-    let read = |name: &str| std::fs::read(format!("{ASSETS}/world/{name}")).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let ground = Ground::read(&Pack::open(&read("alaska.gwp")).expect("the ground")).expect("the ground");
-    Terrain::new(Arc::new(ground), Some(Arc::new(Towns::read(&read("alaska.gwt")).expect("the towns")))).with_roads(Some(Arc::new(Roads::read(&read("alaska.gwr")).expect("the roads"))))
-}
 
 struct Show {
     stage: Stage,

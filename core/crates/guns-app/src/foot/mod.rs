@@ -110,6 +110,11 @@ fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
     (sq(a[0] - b[0]) + sq(a[1] - b[1])).sqrt()
 }
 
+/// The aircraft that wait for him, and what else stands about.
+fn stand(waiting: &[JetFrame], others: Vec<Solid>) -> Vec<Solid> {
+    waiting.iter().flat_map(|j| wheels::aircraft(j.kind, j.pos, j.att.forward().heading(), V3::ZERO, j.id.0)).chain(others).collect()
+}
+
 impl Foot {
     /// `waiting` are the aircraft that stand where the errand ends.
     pub fn new(errand: Errand, waiting: Vec<JetFrame>, land: &dyn Land) -> Foot {
@@ -127,7 +132,7 @@ impl Foot {
         }
         let mut foot = Foot {
             gates: errand::all_places().iter().filter(|p| p.how == How::Gate).map(|p| Gate::new(p, land)).collect(),
-            parked: waiting.iter().flat_map(|j| wheels::aircraft(j.kind, j.pos, j.att.forward().heading(), V3::ZERO, j.id.0)).chain(wheels::parked()).collect(),
+            parked: stand(&waiting, wheels::parked()),
             view: View { yaw: person.heading, pitch: deg(-6.0), left: 9.0, at: person.pos, room: BEHIND, stride: 0.0 },
             before: person,
             errand,
@@ -172,6 +177,13 @@ impl Foot {
     /// He is to drive, and has yet to get in.
     fn wants_the_truck(&self) -> bool {
         !self.drives && self.by() == By::Truck
+    }
+
+    /// These stand about today, and nothing else but the aircraft that wait for him.
+    pub fn stand_among(&mut self, all: Vec<Solid>) {
+        self.parked = stand(&self.waiting, all);
+        // His truck hears of them from him.
+        self.truck.stand_among(Vec::new());
     }
 
     /// From its beginning.

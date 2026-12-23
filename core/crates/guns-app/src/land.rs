@@ -174,11 +174,12 @@ impl Land for Watered<'_> {
 }
 
 /// Aircraft that stand about at home, for anybody near enough to see them. Only for the picture.
-pub fn parked(map: &Map, from: V3) -> impl Iterator<Item = JetFrame> {
+/// `missing` are those that are away today.
+pub fn parked(map: &Map, from: V3, missing: &[usize]) -> impl Iterator<Item = JetFrame> {
     const SEEN: f64 = 9_000.0;
     let near = *map == maps::ALASKA && (from - v3(base::MIDDLE[0], from.y, base::MIDDLE[1])).length() < SEEN;
     let ground = map.home().threshold.y;
-    base::PARKED.iter().filter(move |_| near).enumerate().map(move |(k, p)| {
+    base::PARKED.iter().filter(move |_| near).enumerate().filter(|(k, _)| !missing.contains(k)).map(move |(k, p)| {
         let mut jet = JetFrame { id: JetId(9_500 + k as u32), kind: p.kind, livery: Livery::Raptor, on_ground: true, running: 0.0, ..Default::default() };
         jet.pos = v3(p.at[0], ground + base::standing(p.kind), p.at[1]);
         jet.att = Quat::from_heading_pitch_bank(p.heading_deg.to_radians(), 0.0, 0.0);

@@ -46,6 +46,7 @@ mod metalfx;
 mod mission;
 mod drive;
 mod foot;
+mod props;
 mod quad;
 mod tow;
 mod nordo;
@@ -75,6 +76,7 @@ fn main() {
         Some("tow") => tow::run(&args[1..]),
         Some("drive") => drive::run(&args[1..]),
         Some("foot") => foot::run(&args[1..]),
+        Some("props") => props::run(&args[1..]),
         Some("quad") => quad::run(&args[1..]),
         Some("errands") => foot::errands(&args[1..]),
         Some("back") => back::run(&args[1..]),

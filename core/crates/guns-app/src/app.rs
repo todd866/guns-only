@@ -22,6 +22,7 @@ use crate::teach::grip;
 use crate::hud::{self, Card, Learn, Shown};
 use crate::land::{Land, Watered};
 use crate::inbox::Inbox;
+use crate::props::Props;
 use crate::inbox::office::{Did as Mailed, Office, Room};
 use crate::choose::{Chooser, Line, Press};
 use crate::menu::{Choice, Daily, Go, Menu, Page, Reader};
@@ -286,6 +287,8 @@ pub struct App {
     /// The page of things to fly, while it is open.
     /// The mail of a campaign, and the page it is read on while that is open.
     inbox: Inbox,
+    /// What stands about today.
+    props: Props,
     office: Option<Office>,
     /// What is flown or walked now is part of a day, and somebody has been told how it goes on.
     daily: bool,
@@ -339,6 +342,12 @@ fn tower_of(map: &Map, runway: &Runway) -> Option<Tower> {
 
 fn asks_for_controls(input: &DeviceInput, device: Device) -> bool {
     input.keys_pressed & key::TAB != 0 || device == Device::Pad && input.pressed & button::OPTIONS != 0
+}
+
+/// Traffic stops short of somebody who drives about, and of whatever stands on a road round here. How near somebody is who hoots.
+fn give_way(life: Option<&mut Life>, props: &Props, somebody: Option<V3>, here: V3) -> Option<f64> {
+    let all: Vec<V3> = somebody.into_iter().chain(props.barred(here, 900.0)).collect();
+    life.filter(|_| !all.is_empty()).and_then(|l| l.give_way(&all, guns_core::DT))
 }
 
 impl App {
@@ -438,6 +447,7 @@ impl App {
             desk: None,
             elsewhere: None,
             inbox: Inbox::read(saved, Vec::new(), true),
+            props: Props::default(),
             office: None,
             radio: Radio::read(saved),
             daily: false,
@@ -858,6 +868,28 @@ impl App {
         first
     }
 
+    /// Put out what stands about today, if the day or what has been done in it is another than it was.
+    fn lay_out(&mut self) {
+        if *self.land.map() == maps::ALASKA && self.props.lay_out(&self.inbox, self.land.as_ref()) {
+            self.stand_among();
+        }
+    }
+    /// Tell whoever could run into it.
+    fn stand_among(&mut self) {
+        if *self.land.map() != maps::ALASKA {
+            return;
+        }
+        let all = || wheels::parked_without(self.props.missing()).into_iter().chain(self.props.solids()).collect();
+        if let Some(wheels) = &mut self.wheels {
+            wheels.stand_among(all());
+        } else if let Some(foot) = &mut self.foot {
+            foot.stand_among(all());
+        } else if let Some(quad) = &mut self.quad {
+            let at = quad.room.at;
+            quad.room.stand_among(self.props.blocks(at, 450.0));
+        }
+    }
+
     /// Move on to the moment the next picture will be seen. `shown_at` is in seconds, from any start. For one person with
     /// one thing in their hands; [`App::advance_all`] is for everybody.
     pub fn advance(&mut self, shown_at: f64, input: &DeviceInput) -> Feedback {
@@ -867,6 +899,7 @@ impl App {
             None => *input,
         };
         self.see_device(&raw);
+        self.lay_out();
         self.ask_how_to_steer();
         let mut raw = self.tilted(raw);
         if self.wakes_tilt() && self.menu.page == Page::Flying {
@@ -902,6 +935,8 @@ impl App {
         } else if !matches!(self.menu.page, Page::Paused | Page::Album) {
             let hurry = self.run.as_ref().map_or(1, |r| r.hurry());
             for _ in 0..step.steps * hurry {
+                // Whether the traffic has been told of somebody already.
+                let mut who = false;
                 let next = if let Some(helo) = &mut self.helo {
                     let land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
                     helo.step(&land);
@@ -928,12 +963,12 @@ impl App {
                     quad.frame()
                 } else if let Some(foot) = &mut self.foot {
                     let others = self.life.as_ref().map(|l| wheels::going_by(l, self.now.time)).unwrap_or_default();
-                    foot.truck.hooted = self.life.as_mut().and_then(|l| l.give_way(foot.here(), guns_core::DT));
+                    (who, foot.truck.hooted) = (true, give_way(self.life.as_mut(), &self.props, Some(foot.here()), foot.here()));
                     foot.tick(self.land.as_ref(), self.country.as_deref(), &others);
                     foot.frame()
                 } else if let Some(wheels) = &mut self.wheels {
                     let others = self.life.as_ref().map(|l| wheels::going_by(l, self.now.time)).unwrap_or_default();
-                    wheels.hooted = self.life.as_mut().and_then(|l| l.give_way(wheels.car.pos, guns_core::DT));
+                    (who, wheels.hooted) = (true, give_way(self.life.as_mut(), &self.props, Some(wheels.car.pos), wheels.car.pos));
                     wheels.tick(self.land.as_ref(), self.country.as_deref(), &others);
                     wheels.frame()
                 } else {
@@ -949,6 +984,9 @@ impl App {
                     next
                 };
                 self.before = std::mem::replace(&mut self.now, next);
+                if !who {
+                    give_way(self.life.as_mut(), &self.props, None, self.now.player.pos);
+                }
                 if let Some(life) = self.life.as_mut().filter(|_| !at_sea) {
                     life.step(&self.now.player, self.now.time);
                     if self.helo.is_some() {
@@ -1034,7 +1072,7 @@ impl App {
             }
             self.cut |= self.helo.as_mut().and_then(|h| h.crew.as_mut()).is_some_and(Crew::take_cut);
             if !at_sea {
-                self.shown.others.extend(crate::land::parked(self.land.map(), self.shown.player.pos));
+                self.shown.others.extend(crate::land::parked(self.land.map(), self.shown.player.pos, self.props.missing()));
             }
             if let Some(pair) = &mut self.pair {
                 pair.show(step.blend, step.elapsed, &mut self.career);
@@ -1600,6 +1638,7 @@ impl App {
         let had_land = self.land.is_whole() && !moved;
         if moved {
             self.land = land;
+            self.props.forget();
             self.life = None;
             if let Some(id) = self.waiting.filter(|m| m.map == self.land.map()).map(|m| m.id) {
                 self.settings.over = self.settings.over.filter(|go| go.map().northern);
@@ -1621,6 +1660,7 @@ impl App {
         jet.pos.y = jet.pos.y.max(land.roof(jet.pos.x, jet.pos.z, 30.0) + 30.0);
         let roads = self.land.built().is_none() && land.built().is_some();
         self.land = land;
+        self.props.forget();
         if !same {
             self.school.lift(self.land.as_ref(), CLEAR_OF_NEW_LAND);
         }
@@ -1814,6 +1854,7 @@ impl App {
     /// Put the land in the season of what is about to be drawn.
     pub fn dress(&self, renderer: &mut Renderer) {
         renderer.land.season = self.light_now().season(renderer.land.season);
+        renderer.land.leave_out(self.props.missing());
     }
 
     /// Hand the renderer what lives in view of a display of this size.
@@ -1829,8 +1870,11 @@ impl App {
                 sky.ceiling = c.weather.blanket.map_or(f64::MAX, |b| f64::from(b[0]));
             }
             renderer.life.show(life.picture(&sight, self.shown.time));
-        } else if self.wheels.is_some() || self.foot.is_some() || self.quad.is_some() || self.tow.is_some() {
+        } else {
             renderer.life.show(&Picture::default());
+        }
+        if !self.at_sea() && *self.land.map() == maps::ALASKA {
+            renderer.life.show_also(self.props.bodies(camera.eye), []);
         }
         if let Some(tow) = &self.tow {
             renderer.life.show_also(tow.bodies(self.land.as_ref()), []);
@@ -2580,6 +2624,7 @@ impl App {
             Ok(p) => {
                 self.inbox = Inbox::read(self.inbox.write().as_bytes(), p.days, p.sample);
                 self.radio.give(p.stations);
+                self.props = Props::new(p.props);
             }
             Err(faults) => faults.iter().for_each(|f| log::error!("mail: line {}: {}", f.line, f.what)),
         }
@@ -3061,6 +3106,9 @@ impl App {
         self.foot = Some(Box::new(foot));
         self.first_moment();
     }
+    pub fn props(&self) -> &Props {
+        &self.props
+    }
     pub fn on_foot(&self) -> Option<&Foot> {
         self.foot.as_deref()
     }
@@ -3169,6 +3217,7 @@ impl App {
 
     /// The first moment of a flight is in `now`.
     fn first_moment(&mut self) {
+        self.stand_among();
         self.menu.helicopter = self.helo.is_some();
         self.menu.backs = self.is_shared();
         self.menu.crew = self.pair.is_some() || self.helo.as_ref().is_some_and(|h| h.crew.is_some());

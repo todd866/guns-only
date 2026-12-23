@@ -29,7 +29,7 @@ pub fn errands(args: &[String]) {
         args.iter().map(|file| {
             let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{file}: {e}"));
             match Errand::read(&text, &places) {
-                Ok(e) => { let (wrong, long) = check::errand(&e, &land, country); (file.clone(), wrong, long) }
+                Ok(e) => { let (wrong, long) = check::errand(&e, &land, country, &[]); (file.clone(), wrong, long) }
                 Err(e) => (file.clone(), vec![e], Vec::new()),
             }
         }).collect()

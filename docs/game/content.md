@@ -9,6 +9,7 @@ What can be added today, what is agreed but not built, and how each is checked. 
 | A mission | an entry in `core/crates/guns-app/src/mission/list.rs`, and its words | built on `native-game` |
 | A place | a constant beside the mission that uses it | built on `native-game` |
 | An errand | one text file in `core/crates/guns-app/src/foot/errands`, and its places in `places.txt` there | built |
+| Something that stands on the map on some days, or is missing | a `props-NAME.txt` beside the mail: [props.md](props.md) | built |
 | A page of the story | one text file a chapter | direction agreed; not built: job pages-engine |
 
 `tools/gate --words FILE` checks a words file. [examples/words.txt](examples/words.txt) is a small complete one.

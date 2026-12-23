@@ -411,10 +411,10 @@ impl Game {
             return format!("{:.1} m", w.gone);
         }
         // On an errand: which leg, what the button does, metres to the end of the leg and to where he is to stop, how far to the
-        // right the way goes, and how fast he is.
+        // right the way goes, how fast he is, and how many pieces of anything stand about today.
         if let Some(f) = self.app.on_foot() {
             let line = f.line_ahead().unwrap_or(-1.0);
-            return format!("{}|{}|{:.1}|{line:.1}|{:.2}|{:.1}", f.leg, f.offered().map_or("", |p| p.prompt), f.left(), f.aside(), if f.drives { f.truck.car.speed() } else { f.person.vel.length() });
+            return format!("{}|{}|{:.1}|{line:.1}|{:.2}|{:.1}|{}", f.leg, f.offered().map_or("", |p| p.prompt), f.left(), f.aside(), if f.drives { f.truck.car.speed() } else { f.person.vel.length() }, self.app.props().count());
         }
         // The drone: how many parts are done, how often it broke, metres over the floor, seconds on its clock, and metres to the
         // right, ahead and up to where it goes next.

@@ -219,9 +219,10 @@ pub struct Pack {
     pub sample: bool,
     pub days: Vec<Day>,
     pub stations: Vec<Station>,
+    pub props: Vec<crate::props::Prop>,
 }
 
-/// Many files in one, each under a line like `== day 14`, `== radio harbor` or `== tv office`.
+/// Many files in one, each under a line like `== day 14`, `== radio harbor`, `== tv office` or `== props town`.
 pub fn pack(text: &str) -> Result<Pack, Vec<Fault>> {
     let (mut out, mut faults) = (Pack::default(), Vec::new());
     let mut part: Option<(&str, usize, String)> = None;
@@ -231,6 +232,10 @@ pub fn pack(text: &str) -> Result<Pack, Vec<Fault>> {
         let set = if kind == "tv" { Set::Tv } else { Set::Radio };
         let read = match (kind, id.parse()) {
             ("day", Ok(number)) => self::day(number, &text, before).map(|d| out.days.push(d)),
+            ("props", _) if is_plain(id) => crate::props::read::props(&text, before).and_then(|mut new| match new.iter().find(|n| out.props.iter().any(|p| p.id == n.id)) {
+                Some(n) => Err(vec![Fault { line: n.line, what: format!("there is something called {} in another file", n.id) }]),
+                None => { out.props.append(&mut new); Ok(()) }
+            }),
             ("radio" | "tv", _) if is_plain(id) => programme::station(set, id, &text, before).map(|s| out.stations.push(s)),
             _ => Err(vec![Fault { line: before, what: format!("there is nothing called \"{name}\"") }]),
         };
@@ -261,7 +266,7 @@ pub fn folder(path: &std::path::Path) -> Option<String> {
             let (kind, id) = path.file_name()?.to_str()?.strip_suffix(".txt")?.split_once('-')?;
             let name = match kind {
                 "day" => format!("day {}", id.parse::<u32>().ok()?),
-                "radio" | "tv" => format!("{kind} {id}"),
+                "radio" | "tv" | "props" => format!("{kind} {id}"),
                 _ => return None,
             };
             Some((name, path))

@@ -4,7 +4,7 @@
 use guns_app::foot::check;
 use guns_app::foot::guest::Guest;
 use guns_app::inbox::{SAMPLE, mail::pack};
-use guns_app::{App, Go, Page, Plain, Terrain, Told};
+use guns_app::{App, Go, Land, Page, Plain, Terrain, Told};
 use guns_core::{Device, DeviceInput, button};
 use guns_render::guns_world::{Ground, Pack, roads::Roads, towns::Towns};
 use std::sync::{Arc, LazyLock};
@@ -90,17 +90,43 @@ fn goes_to(app: &App, name: &str) -> bool {
 /// Every step can be done from where the last one ended, on the real roads and round the real buildings.
 #[test]
 fn there_is_a_way_from_each_step_to_the_next() {
-    for day in pack(SAMPLE).unwrap().days {
-        let (wrong, long) = check::day(day.number, &day.steps, &*LAND, None);
+    let pack = pack(SAMPLE).unwrap();
+    for day in &pack.days {
+        let others = guns_app::props::check::standing(&pack.props, day.number, &*LAND);
+        let (wrong, long) = check::day(day.number, &day.steps, &*LAND, None, &others);
         println!("day {}: {long:.0?} m", day.number);
         assert!(wrong.is_empty(), "{wrong:?}");
         assert_eq!(long.len(), if day.steps.is_empty() { 0 } else { 4 });
     }
     // The checker finds what cannot be walked or driven.
     let far = guns_app::foot::day::read("walk own-jet; fly").unwrap();
-    assert!(check::day(1, &far, &*LAND, None).0.join("; ").contains("no way on foot"));
+    assert!(check::day(1, &far, &*LAND, None, &[]).0.join("; ").contains("no way on foot"));
     let back = guns_app::foot::day::read("walk door; drive home; fly").unwrap();
-    assert!(!check::day(1, &back, &*LAND, None).0.is_empty());
+    assert!(!check::day(1, &back, &*LAND, None, &[]).0.is_empty());
+}
+
+/// On the way to work he goes by something that is not the same the next day.
+#[test]
+fn the_town_changes_on_the_way() {
+    let pack = pack(SAMPLE).unwrap();
+    let near = |day: u32| -> Vec<String> {
+        let mut seen = Vec::new();
+        for k in 0..pack.days[0].steps.len() {
+            let Ok(Some(e)) = guns_app::foot::day::errand(1, &pack.days[0].steps, k) else { continue };
+            let mut from = e.from.at;
+            for (_, to) in &e.legs {
+                let way = guns_app::wheels::guest::by_road(&LAND.built().unwrap().roads, from, to.at);
+                let by = |p: &guns_app::props::Prop| way.iter().any(|w| (w[0] - p.at[0]).abs().max((w[1] - p.at[1]).abs()) < 40.0);
+                seen.extend(pack.props.iter().filter(|p| (p.days[0]..=p.days[1]).contains(&day) && by(p)).map(|p| p.id.clone()));
+                from = to.at;
+            }
+        }
+        seen.sort();
+        seen.dedup();
+        seen
+    };
+    println!("day 1: {:?}, day 2: {:?}", near(1), near(2));
+    assert!(!near(1).is_empty() && near(1) != near(2));
 }
 
 /// From home to home, with nothing left out but most of the flight.

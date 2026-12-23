@@ -279,9 +279,9 @@ impl Life {
         }
     }
 
-    /// Somebody drives about among them, who is here. Those who come up to him brake for him. How near somebody is who
+    /// Somebody drives about among them, who is here, or something stands on the road. Those who come up to it brake. How near somebody is who
     /// hoots, metres.
-    pub fn give_way(&mut self, to: V3, dt: f64) -> Option<f64> {
+    pub fn give_way(&mut self, to: &[V3], dt: f64) -> Option<f64> {
         let time = self.time;
         let held: Vec<Held> = self.squares.iter().flat_map(|s| &s.cast.roads).flat_map(|r| r.held(time)).collect();
         self.squares.iter_mut().flat_map(|s| &mut s.cast.roads).filter_map(|r| r.give_way(to, &held, time, dt)).min_by(f64::total_cmp)
@@ -633,7 +633,7 @@ mod tests {
             let time = f64::from(k) / 120.0;
             life.step(&still, time);
             let begun = std::time::Instant::now();
-            let heard = life.give_way(if time < 50.0 { here } else { away }, 1.0 / 120.0);
+            let heard = life.give_way(&[if time < 50.0 { here } else { away }], 1.0 / 120.0);
             worst += begun.elapsed().as_secs_f64();
             hoots += i32::from(heard.is_some());
             if k % 12 == 0 && time < 50.0 {

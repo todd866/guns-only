@@ -177,6 +177,13 @@ pub fn check(pack: &Pack, questions: Option<&[(String, String)]>, beyond: &[Piec
             pieces.extend(b.about.iter().map(|q| (q.as_str(), of_set(s.set))));
         }
     }
+    for p in &pack.props {
+        let mut say = |what: String| wrong.push(format!("props: {what}"));
+        p.needs.iter().filter(|n| !had.contains(&n.what)).for_each(|n| say(format!("{} needs {}, and nothing gives that", p.id, n.what)));
+        if days.iter().all(|d| !(p.days[0]..=p.days[1]).contains(&d.number)) {
+            say(format!("{} is never there: no file has one of its days", p.id));
+        }
+    }
     if chores.len() > CHORES {
         wrong.push(format!("{} days have a chore before the flight, and {CHORES} may: {}", chores.len(), chores.join(", ")));
     }
@@ -235,7 +242,7 @@ fn undrawn<'a>(texts: impl IntoIterator<Item = &'a String>) -> Option<String> {
 
 /// What is wrong with the list of events: a line of headings, then for each its day, its name, what is true, and the channels that show
 /// it, with tabs between. A channel is `mail:14/fridge`, `mail:14/van/log`, `radio:harbor/morning`, `tv:office/news`, or
-/// `sight:20/the mast` and `board:20/the hall` with the day it is first there.
+/// `sight:20/mast-2` and `board:20/the hall` with the day it is first there. What is seen is one of the props, by its name.
 pub fn timeline(pack: &Pack, text: &str) -> Vec<String> {
     let (mut had, mut first) = (BTreeSet::new(), BTreeMap::new());
     pack.days.iter().for_each(|d| give(d, &pack.stations, &mut had, &mut first));
@@ -256,8 +263,15 @@ pub fn timeline(pack: &Pack, text: &str) -> Vec<String> {
                 first.get(what).copied().ok_or_else(|| format!("{channel} is never sent"))
             }
             "sight" | "board" => {
-                let day = place.parse().map_err(|_| format!("{channel} does not begin with the day it is there from"))?;
-                pack.days.iter().any(|d| d.number == day).then_some(day).ok_or_else(|| format!("{channel} is there from day {day}, and no file has that day"))
+                let day: u32 = place.parse().map_err(|_| format!("{channel} does not begin with the day it is there from"))?;
+                pack.days.iter().any(|d| d.number == day).then_some(day).ok_or_else(|| format!("{channel} is there from day {day}, and no file has that day"))?;
+                if kind == "sight" {
+                    let prop = pack.props.iter().find(|p| p.id == id).ok_or_else(|| format!("{channel}: nothing in a props file is called {id}"))?;
+                    if !(prop.days[0]..=prop.days[1]).contains(&day) {
+                        return Err(format!("{channel}: {id} is not there on day {day}"));
+                    }
+                }
+                Ok(day)
             }
             _ => Err(format!("{channel} is none of mail, radio, tv, sight and board")),
         }
@@ -401,13 +415,13 @@ mod tests {
 
     #[test]
     fn events_are_shown_and_not_too_soon() {
-        let p = pack(&format!("== day 1\n{FLY}== day 3\n{FLY}[a]\n{HEAD}\nx\n[a/log]\n\nx\n== radio s\nname: S\n[one]\ndays: 2-\n\nDEE: Hm.\n== tv t\nname: T\n[n]\nneeds: opened:3/a\n\nDEE: Hm.\n")).expect("it reads");
+        let p = pack(&format!("== day 1\n{FLY}== day 3\n{FLY}[a]\n{HEAD}\nx\n[a/log]\n\nx\n== radio s\nname: S\n[one]\ndays: 2-\n\nDEE: Hm.\n== tv t\nname: T\n[n]\nneeds: opened:3/a\n\nDEE: Hm.\n== props p\n[mast]\nkind: mast\nat: 0 0\ndays: 3-\n")).expect("it reads");
         let of = |rows: &str| timeline(&p, &format!("day\tevent\twhat\tchannels\n{rows}")).join("\n");
-        assert_eq!(of("3\tstorm\tThere is a storm\tmail:3/a, mail:3/a/log, radio:s/one, tv:t/n, sight:3/a mast\n"), "");
+        assert_eq!(of("3\tstorm\tThere is a storm\tmail:3/a, mail:3/a/log, radio:s/one, tv:t/n, sight:3/mast\n"), "");
         assert!(of("3\tstorm\tThere is one\t-\n").contains("line 2: storm is shown nowhere"));
         assert!(of("3\tstorm\tThere is one\n").contains("shown nowhere"));
-        assert!(of("4\tstorm\tThere is one\tradio:s/one, sight:3/a mast\n").contains("radio:s/one speaks of storm on day 3, and it happens on day 4"));
-        for (bad, why) in [("mail:2/a", "there is no mail:2/a"), ("mail:3/a/b", "there is no"), ("tv:s/one", "there is no"), ("radio:one", "cannot read"), ("sight:mast/x", "does not begin"), ("sight:2/a mast", "no file has that day"), ("board:9/a note", "no file has that day"), ("web:1/a", "none of mail")] {
+        assert!(of("4\tstorm\tThere is one\tradio:s/one, sight:3/mast\n").contains("radio:s/one speaks of storm on day 3, and it happens on day 4"));
+        for (bad, why) in [("mail:2/a", "there is no mail:2/a"), ("mail:3/a/b", "there is no"), ("tv:s/one", "there is no"), ("radio:one", "cannot read"), ("sight:mast/x", "does not begin"), ("sight:2/mast", "no file has that day"), ("sight:1/mast", "is not there on day 1"), ("sight:3/a mast", "nothing in a props file"), ("board:9/a note", "no file has that day"), ("web:1/a", "none of mail")] {
             assert!(of(&format!("1\tstorm\tThere is one\t{bad}\n")).contains(why), "{bad}");
         }
         assert!(of("x\tstorm\n").contains("it needs a day") && of("3\ts\ta\tmail:3/a\n3\ts\ta\tmail:3/a\n").contains("two events"));
