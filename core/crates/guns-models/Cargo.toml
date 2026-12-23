@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 guns-core.workspace = true
+guns-life.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
 png = "0.18"
 image-webp = "0.2"

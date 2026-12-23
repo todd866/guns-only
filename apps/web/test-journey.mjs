@@ -84,7 +84,9 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
     console.log(`${kind}: "${words}"`);
     if ([1, 4, 7].includes(++said)) await picture(`1-lesson-${said}`);
   });
-  assert(said >= 6, `${said} things asked for in the first mission`);
+  // Seven things are done before it is over. At two pictures a second the last two, low and over the top, are often done
+  // by accident on the way after Halo, and then nobody asks for them.
+  assert(said >= 5, `${said} things asked for in the first mission`);
   await hurry(0);
   await nextPicture();
   await picture("2-afterwards");
@@ -424,6 +426,37 @@ export async function flyTheLaps(browser, address, out, watch) {
   assert.match(await goal(), / 3$/, "three laps");
   await page.waitForTimeout(1500);
   await picture("5-sheet");
+  well();
+  await context.close();
+}
+
+/** About on the ramp in the tug, and then with a jet behind it. Both begin at once: there is nothing to fetch. */
+export async function driveAbout(browser, address, out, watch) {
+  const { context, page, well, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "drive");
+  const gone = async () => Number.parseFloat(await page.evaluate(() => window.game.goal()));
+  const go = async metres => {
+    await page.evaluate(() => window.game.hurry(1));
+    await page.keyboard.down("ArrowUp");
+    for (const end = Date.now() + 600_000; await gone() < metres; await nextPicture()) {
+      well();
+      assert(Date.now() < end, `it has gone ${await gone()} m`);
+    }
+    await page.keyboard.up("ArrowUp");
+    await page.evaluate(() => window.game.hurry(0));
+  };
+  await hands.choose(GO_ALASKA.indexOf("drive"), GO_ALASKA.length);
+  await nextPicture();
+  assert.equal(await gone(), 0);
+  await picture("1-tug");
+  await go(25);
+  await picture("2-driving");
+  await hands.menu();
+  await hands.choose(ELSE, hands.choices);
+  await hands.choose(GO_ALASKA.indexOf("tow"), GO_ALASKA.length);
+  await nextPicture();
+  await picture("3-jet");
+  await go(6);
+  await picture("4-towing");
   well();
   await context.close();
 }

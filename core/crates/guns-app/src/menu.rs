@@ -209,6 +209,10 @@ pub enum Go {
     SchoolOverhead,
     SchoolStraightIn,
     SchoolFollow,
+    /// In the tug or the truck, wherever they like.
+    Drive,
+    /// A jet behind it.
+    Tow,
     /// Laps of the runway.
     Closed,
     /// One radio between two of them.
@@ -258,13 +262,15 @@ impl Go {
     pub const HELICOPTER_FOR_TWO: [Go; 11] = [Go::Crew, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Auto, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     pub const SCHOOL: [Go; 9] =
         [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::Closed, Go::SchoolFollow, Go::Loop, Go::NoRadio, Go::ToValley];
-    pub const ALASKA: [Go; 17] = [
+    pub const ALASKA: [Go; 19] = [
         Go::Push,
         Go::Low,
         Go::Flypast,
         Go::Lead,
         Go::Trail,
         Go::Back,
+        Go::Tow,
+        Go::Drive,
         Go::Gravel,
         Go::KnikArm,
         Go::Ramp06,
@@ -278,7 +284,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 41] = [
+    const WORDS: [(&str, Go); 43] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -312,6 +318,8 @@ impl Go {
         ("alaska-lead", Go::Lead),
         ("alaska-trail", Go::Trail),
         ("alaska-back", Go::Back),
+        ("alaska-drive", Go::Drive),
+        ("alaska-tow", Go::Tow),
         ("alaska-bar", Go::Gravel),
         ("alaska-knik", Go::KnikArm),
         ("alaska-ramp-06", Go::Ramp06),
@@ -423,6 +431,8 @@ impl Go {
             Go::Follow | Go::SchoolFollow => "JOIN A FRIEND IN A TURN",
             Go::Pair => "REJOIN FOR TWO",
             Go::Back => "BACK UP A C-17",
+            Go::Drive => "DRIVE ABOUT",
+            Go::Tow => "TOW A JET",
             Go::Gravel => "LAND ON A GRAVEL BAR",
             Go::Ramp => "FROM THE RAMP",
             Go::TakeOff | Go::SchoolOff => "TAKE OFF",

@@ -10,7 +10,7 @@ use guns_render::land::Visitor;
 /// The middle of the apron, east and north, from the public map; and the way a parked aircraft faces there, with a
 /// hangar behind its tail.
 const APRON: [f64; 2] = [-35_256.0, -5_983.0];
-const FACES: f64 = 171.7;
+pub(crate) const FACES: f64 = 171.7;
 
 /// Where the main wheels should stop. All places are in metres: ahead of the mark as the aircraft faces, and to the
 /// pilot's right.
@@ -46,7 +46,7 @@ const CART: [f64; 2] = [6.0, -22.5];
 pub const SHORT: f64 = 3.6;
 const CONES: [[f64; 2]; 3] = [[-15.9 - SHORT, -1.7], [-15.9 - SHORT, 0.0], [-15.9 - SHORT, 1.7]];
 
-fn on_the_apron([ahead, right]: [f64; 2]) -> [f64; 2] {
+pub(crate) fn on_the_apron([ahead, right]: [f64; 2]) -> [f64; 2] {
     let (s, c) = sin_cos(deg(FACES));
     [APRON[0] + s * ahead + c * right, APRON[1] + c * ahead - s * right]
 }

@@ -53,7 +53,7 @@ fn corner(hold: &Hold) -> (f32, [f32; 2]) {
 }
 
 /// The live drawing, with what is still to be done under it. `helicopter` has no lever that stays.
-pub fn live(o: &mut Overlay, grip: &Grip, hold: &Hold, waits: Option<Deed>, helicopter: bool, easy: bool) {
+pub fn live(o: &mut Overlay, grip: &Grip, hold: &Hold, waits: Option<Deed>, helicopter: bool, wheels: bool, easy: bool) {
     let (k, [left, top]) = corner(hold);
     let (wide, tall) = (236.0 * k, 112.0 * k);
     o.panel([left, top], [wide, tall + if waits.is_some() { 30.0 * k } else { 0.0 }], 10.0 * k, BACK);
@@ -95,6 +95,7 @@ pub fn live(o: &mut Overlay, grip: &Grip, hold: &Hold, waits: Option<Deed>, heli
     let words = if helicopter { ["GO", "GO"] } else { words };
     let word = if grip.right != 0.0 && grip.pull == 0.0 { words[0] } else if grip.pull > 0.0 { words[1] } else if grip.pull < 0.0 { "PUSH" } else { "" };
     let word = if helicopter && grip.pull < 0.0 { words[0] } else { word };
+    let word = if !wheels { word } else if grip.push > 0.0 { "GO" } else if grip.push < 0.0 { "BRAKE" } else if grip.right != 0.0 { "STEER" } else { "" };
     o.text(word, [middle[0], top + tall - 7.0 * k], Align::Middle, small, LIVE);
 
     // The lever.

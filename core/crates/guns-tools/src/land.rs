@@ -194,6 +194,13 @@ const ALASKA: &[View] = &[
     view("city-merrill", Time::Gold, (-38_300.0, -10_900.0, Ground(120.0)), 75.0, -11.0, LIT),
     view("city-tie-downs", Time::Noon, (-37_250.0, -10_560.0, Ground(1.7)), 100.0, 0.0, LIT),
     view("city-dock", Time::Gold, (-39_560.0, -7_330.0, Ground(12.0)), 205.0, 3.0, LIT),
+    // Bridges with room under them, the road along the arm, and a gate.
+    view("road-overpass", Time::Noon, (-38_140.0, -18_120.0, Ground(9.0)), 125.0, -2.0, 0.0),
+    view("road-overpass-300ft", Time::Gold, (-38_300.0, -18_000.0, Ground(90.0)), 125.0, -18.0, 0.0),
+    view("road-under", Time::Noon, (-38_160.0, -18_207.0, Ground(1.4)), 90.0, 1.0, 0.0),
+    view("road-seward", Time::Gold, (-26_900.0, -34_420.0, Ground(14.0)), 125.0, -3.0, 0.0),
+    view("road-glenn", Time::Noon, (-16_700.0, 10_000.0, Ground(60.0)), 30.0, -10.0, 0.0),
+    view("road-gate", Time::Noon, (-35_800.0, -6_617.0, Ground(2.6)), 168.0, -3.0, 0.0),
     view("palmer-final", Time::Gold, (3_323.0, 29_400.0, Sea(165.0)), 0.0, -4.0, LIT),
     view("palmer-ramp", Time::Noon, (3_060.0, 31_960.0, Ground(1.8)), 335.0, 1.0, LIT),
     view("palmer-town", Time::Gold, (1_500.0, 31_500.0, Ground(90.0)), 35.0, -8.0, LIT),

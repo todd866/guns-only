@@ -2,7 +2,7 @@ title: The real map: Anchorage, the Knik and the Matanuska Valley
 area: world
 rank: 0
 size: 3h
-state: underway
+state: done
 needs:
 skills: rust, maps
 files: core/assets/world/ core/crates/guns-world/ core/crates/guns-render/src/land/

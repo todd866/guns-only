@@ -2,7 +2,7 @@ title: The base from the air and from the taxiway
 area: world
 rank: 92
 size: 3h
-state: open
+state: done
 needs: alaska-map
 skills: models, rust
 files: core/assets/scenery/ core/crates/guns-render/src/

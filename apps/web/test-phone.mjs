@@ -85,7 +85,7 @@ export const GO_FOR_TWO = GO.toSpliced(GO.indexOf("ramp"), 0, "for two");
 /** Flight school's own page, in the order of `Go::SCHOOL`. */
 export const SCHOOL = ["about", "take off", "overhead", "straight in", "closed", "follow", "loop", "no radio", "to valley"];
 /** And over Alaska, in the order of `Go::ALASKA`. */
-export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "back", "gravel", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
+export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "back", "tow", "drive", "gravel", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
 
 /** The middle of a line of a list, laid out as glass.rs does. */
 export function lines(i, count, { width: across, height: tall }, e) {
@@ -416,7 +416,10 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await fingers("touchMove", [200, 190]);
   await until("a slide up goes ahead", s => s.knots > 30);
   await lift();
+  // It takes its time to stop, and there may be five seconds between two pictures.
+  await hurry(3);
   await until("letting go stops it", s => s.knots < 8, 400);
+  await hurry(0);
   await picture("phone-14-helicopter-stopped");
   well();
 

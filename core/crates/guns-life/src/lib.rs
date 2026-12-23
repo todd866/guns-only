@@ -21,7 +21,7 @@ pub mod picture;
 pub mod route;
 mod sky;
 mod smoke;
-mod traffic;
+pub mod traffic;
 mod trips;
 mod water;
 

@@ -141,6 +141,30 @@ impl Sound {
         self.heard.wear(Wearing::Headset);
     }
 
+    /// In or behind something with four wheels.
+    pub fn listen_drive(&mut self, seconds: f64, wheels: &crate::wheels::Wheels, playing: bool, settings: &Settings) {
+        self.heard = Heard {
+            clock: (seconds % 4_096.0) as f32,
+            playing: if playing { 1.0 } else { 0.0 },
+            volume: settings.gain(),
+            outside: 1.0,
+            rolling: wheels.car.vel.length() as f32,
+            alive: 1.0,
+            stopped: 1.0,
+            revs: wheels.motor.revs as f32,
+            work: wheels.motor.work as f32,
+            diesel: if wheels.which == crate::wheels::Which::Tug { 1.0 } else { 0.0 },
+            shut: if wheels.inside && wheels.which == crate::wheels::Which::Truck { 1.0 } else { 0.0 },
+            skid: (wheels.car.wheels.iter().map(|w| w.slips).fold(0.0, f64::max) - 1.6).clamp(0.0, 5.0) as f32 / 5.0,
+            loose: wheels.loose.iter().sum::<f64>() as f32 * 0.25,
+            horn: if wheels.hoots { 1.0 } else { wheels.hooted.map_or(0.0, |far| (8.0 / far.max(8.0)) as f32 * 0.7) },
+            counts: self.heard.counts,
+            firmness: self.heard.firmness,
+            ..Default::default()
+        };
+        self.heard.wear(Wearing::Nothing);
+    }
+
     /// After every tick of the small aeroplane's flight.
     pub fn tick_bush(&mut self, frame: &Frame, bush: &Bush) {
         for event in &frame.events {

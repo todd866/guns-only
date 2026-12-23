@@ -147,6 +147,16 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - The cones, the numbers of the spots, who is parked there, and that people change places after each go. (invented)
 - A light cart left since last time: another kind of transport, backing out of a spot in Australia that its crew had used for weeks, hit one that somebody had put there meanwhile. (link wanted)
 
+## Driving, and towing a jet
+
+- An aircraft that is moved is kept 25 feet from everything, or 10 with people watching the wing tips, and its tail swings wider than its wings in a turn: Air Force manual AFMAN 11-218, 3.7 ([AFMAN 11-218](https://www.e-publishing.af.mil/)).
+- It is towed no faster than those who walk with it, anybody on the team may say stop, its own brakes are only for an emergency, and chocks are in before the bar comes off: FAA AC 00-65, section 8 ([AC 00-65](https://www.faa.gov/regulations_policies/advisory_circulars/)).
+- Five miles an hour for a tow and fifteen for everybody else on the ramp: rules of other bases, seen only in extracts. To be compared with DAFI 13-213. (link wanted)
+- How far the F-22's nose wheel may be turned is not public. Ours is 60 degrees. (invented)
+- Where the jets, the cart and the line are, how hard the bar bangs, being put back a little after a touch, and that the one with the most room is left to himself. (invented)
+- What the tug and the truck weigh and how they slide is ours. No truck is as kind as this one when its back steps out. (invented)
+- The roads out of the gate and through Anchorage are where they are, from OpenStreetMap ([copyright](https://www.openstreetmap.org/copyright)). Other traffic brakes and hoots, and nobody is ever hurt. (invented)
+
 ## A gravel bar
 
 - Look it over at least three times, at different heights, then once more with a wheel on the ground; put it down within an aeroplane's length of the place you chose or go around; brake early or not at all, and never in the last few yards, where it slows faster and sinks; turn while it still rolls, because power from a stop picks up stones: the FAA Alaskan Region's *Off Airport Ops Guide* of 2024, pages 3 and 6. (link wanted) How high each pass is it does not say; ours are 74, 34 and 10 m. (judgement)

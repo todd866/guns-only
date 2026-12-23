@@ -3,7 +3,7 @@
 use crate::country::Country;
 use guns_core::{Quat, V3, math};
 
-/// The models. The renderer makes them; see guns-render/src/life/models.
+/// The models. The renderer makes them; see guns-models/src/living.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Shape {
@@ -37,6 +37,24 @@ pub enum Shape {
     Person,
     /// On a line between two posts.
     Washing,
+    // What a player drives, and its parts: see guns-models/src/living/driven.rs.
+    OwnTug,
+    OwnTruck,
+    TruckGlass,
+    TruckCab,
+    /// Of a radius of one, with its outside to the right.
+    RoadWheel,
+    HandWheel,
+    Driver,
+    /// From the nose wheel of a jet to whatever pulls it, along z.
+    TowBar,
+    Chock,
+    /// A metre of painted line.
+    Line,
+    /// The hand of a dial, pointing up.
+    Needle,
+    /// Half a metre of rubber left on the road.
+    Skid,
     /// Four engines and an upper deck, two engines and two aisles, two engines and one, and two propellers.
     Jumbo,
     Widebody,
@@ -50,17 +68,30 @@ pub enum Shape {
 }
 
 impl Shape {
-    pub const ALL: [Shape; 35] = [
+    pub const ALL: [Shape; 47] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
         Shape::Crane, Shape::Cow, Shape::Horse, Shape::Sheep, Shape::Moose, Shape::Bear,
-        Shape::Person, Shape::Washing, Shape::Jumbo, Shape::Widebody, Shape::Airliner, Shape::Commuter,
+        Shape::Person, Shape::Washing,
+        Shape::OwnTug, Shape::OwnTruck, Shape::TruckGlass, Shape::TruckCab, Shape::RoadWheel,
+        Shape::HandWheel, Shape::Driver, Shape::TowBar, Shape::Chock, Shape::Line, Shape::Needle, Shape::Skid,
+        Shape::Jumbo, Shape::Widebody, Shape::Airliner, Shape::Commuter,
         Shape::Lightplane, Shape::Cub, Shape::Glider, Shape::Rotorcraft,
     ];
 
     pub fn is_bird(self) -> bool {
         matches!(self, Shape::Goose | Shape::SnowGoose | Shape::Gull | Shape::Crow | Shape::Eagle | Shape::Crane)
+    }
+
+    /// What a player drives and what belongs to it, which is only ever near.
+    pub fn is_driven(self) -> bool {
+        (Shape::OwnTug as u8..=Shape::Skid as u8).contains(&(self as u8))
+    }
+
+    /// Lies on the ground and is no thicker than paint.
+    pub fn is_flat(self) -> bool {
+        matches!(self, Shape::Line | Shape::Skid)
     }
 
     /// Whether it has headlamps, for which the fourth number of a pose is kept.

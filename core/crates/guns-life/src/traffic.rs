@@ -18,6 +18,17 @@ pub struct Vehicle {
     pub ahead: f64,
     pub seed: u32,
     pub tows: Option<Shape>,
+    /// How fast it goes against its timetable, because somebody is in the way, and for how long it has stood.
+    pub pace: f64,
+    pub stood: f64,
+}
+
+/// Somebody in the way of others: how long he has stood, and places along him from front to back.
+#[derive(Clone, Copy, Debug)]
+pub struct Held {
+    pub seed: u32,
+    pub stood: f64,
+    pub body: [V3; 4],
 }
 
 pub struct Road {
@@ -38,6 +49,17 @@ fn build(shape: Shape) -> (f64, f64) {
         Shape::Boat => (3.0, 0.0),
         Shape::FloatPlane => (1.5, 0.0),
         _ => (2.5, 0.0),
+    }
+}
+/// How far the front bumper is ahead of the front axle, which is the place that a vehicle is said to be at, and its whole
+/// length, metres.
+pub fn size(shape: Shape) -> (f64, f64) {
+    match shape {
+        Shape::Pickup => (0.9, 5.7),
+        Shape::Lorry | Shape::FuelTruck => (1.3, 8.0),
+        Shape::Bus => (2.2, 10.8),
+        Shape::Tractor => (0.6, 4.0),
+        _ => (0.8, 4.4),
     }
 }
 /// From the back axle of a tractor to that of its trailer.
@@ -67,7 +89,7 @@ impl Vehicle {
             Shape::FloatPlane => one(&[[0.70, 0.16, 0.02], [0.70, 0.69, 0.64], [0.55, 0.40, 0.03]]),
             _ => one(&PAINTS),
         };
-        Vehicle { shape, tint, ahead, seed, tows: (shape == Shape::Tractor && pick(seed, 0, 2) < 0.6).then_some(Shape::Trailer) }
+        Vehicle { shape, tint, ahead, seed, pace: 1.0, stood: 0.0, tows: (shape == Shape::Tractor && pick(seed, 0, 2) < 0.6).then_some(Shape::Trailer) }
     }
 }
 
@@ -102,7 +124,73 @@ const CAR_SIGHT: f64 = 4_500.0;
 /// Beyond this a plume is a smudge.
 const DUST_SIGHT: f64 = 7_000.0;
 
+/// Seconds that somebody stands behind a car before he hoots, between one hoot and the next, and for how long.
+const PATIENCE: f64 = 2.2;
+const AGAIN: f64 = 5.0;
+const HOOT: f64 = 0.45;
+
 impl Road {
+    /// Whoever comes up behind somebody who drives about brakes, waits, and hoots. The one behind him waits too. Returns the
+    /// nearest that is hooting now, metres. `held` are those who stand or go slowly already, on any road.
+    pub fn give_way(&mut self, to: V3, held: &[Held], time: f64, dt: f64) -> Option<f64> {
+        const SEES: f64 = 90.0;
+        let mut loudest: Option<f64> = None;
+        if self.train.is_some() || (self.route.centre - to).length() > self.route.reach + SEES && self.vehicles.iter().all(|v| v.pace == 1.0) {
+            return None;
+        }
+        let spots: Vec<Spot> = self.vehicles.iter().map(|v| self.route.at_time(time + v.ahead)).collect();
+        for k in 0..self.vehicles.len() {
+            let here = &spots[k];
+            let speed = here.vel.length();
+            let way = here.vel.unit_or(V3::FORWARD);
+            // Metres of free road, from bumper to bumper.
+            let mut free = f64::MAX;
+            let d = to - here.at;
+            let (ahead, aside) = (d.dot(way), d.reject(way).flat().length());
+            let front = size(self.vehicles[k].shape).0;
+            // He may stand lengthwise, and so far is half of him.
+            if ahead > 0.0 && aside < 2.3 {
+                free = ahead - front - 3.3;
+            }
+            // Whoever has stood for longer goes first, or two would wait for each other for ever.
+            for other in held.iter().filter(|h| h.seed != self.vehicles[k].seed && h.stood > self.vehicles[k].stood) {
+                for p in other.body {
+                    let d = p - here.at;
+                    let (ahead, aside) = (d.dot(way), d.reject(way).flat().length());
+                    if ahead > 0.0 && aside < 1.9 {
+                        free = free.min(ahead - front - 0.6);
+                    }
+                }
+            }
+            let v = &mut self.vehicles[k];
+            let now = speed * v.pace;
+            // As fast as it could still stop from.
+            let may = (2.0 * 3.5 * (free - 1.5).max(0.0)).sqrt();
+            let want = (may / speed.max(0.5)).min(1.0);
+            let change = if want < v.pace { 7.0 } else { 1.8 } * dt / speed.max(2.0);
+            v.pace = if want < v.pace { (v.pace - change).max(want) } else { (v.pace + change).min(want) };
+            v.ahead -= (1.0 - v.pace) * dt;
+            v.stood = if now < 0.5 && speed > 1.0 { v.stood + dt } else if v.pace > 0.5 { 0.0 } else { v.stood };
+            let own = 1.5 * pick(v.seed, 0, 21);
+            let waited = v.stood - PATIENCE - own;
+            if waited > 0.0 && waited % AGAIN < HOOT && free < 12.0 {
+                let far = d.length();
+                loudest = Some(loudest.map_or(far, |l: f64| l.min(far)));
+            }
+        }
+        loudest
+    }
+
+    /// Those who stand or go slowly because of somebody.
+    pub fn held(&self, time: f64) -> impl Iterator<Item = Held> + '_ {
+        self.vehicles.iter().filter(|v| v.pace < 0.95).map(move |v| {
+            let here = self.route.at_time(time + v.ahead);
+            let way = here.vel.unit_or(V3::FORWARD);
+            let (nose, long) = size(v.shape);
+            Held { seed: v.seed, stood: v.stood, body: [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0].map(|t| here.at + way * (nose - long * t)) }
+        })
+    }
+
     /// Put the vehicles in view into the picture and note whose dust is.
     pub fn show(&self, number: u32, now: &Moment<'_>, out: &mut Picture, trails: &mut Vec<Trail>) {
         let Moment { time, sight, land, lamps } = *now;
@@ -138,7 +226,7 @@ impl Road {
             // Not everyone has put their lamps on yet.
             let lit = if v.shape.has_lamps() && pick(v.seed, 0, 3) as f32 <= lamps { 1.0 } else { 0.0 };
             let flies = v.shape == Shape::FloatPlane && here.at.y - land.height(here.at.x, here.at.z) > 0.6;
-            out.add(Body { shape: v.shape, at, turn, scale, tint: v.tint, pose: [0.0, 0.0, if flies { 1.0 } else { 0.0 }, lit], vel: here.vel });
+            out.add(Body { shape: v.shape, at, turn, scale, tint: v.tint, pose: [0.0, 0.0, if flies { 1.0 } else { 0.0 }, lit], vel: here.vel * v.pace });
             if self.route.surface == Surface::Water {
                 let speed = here.vel.length();
                 // A plane in the air leaves none.

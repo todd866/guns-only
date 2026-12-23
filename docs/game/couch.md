@@ -10,6 +10,8 @@ into pieces until a job really needs it.
 2. **Backing a C-17, two people, one picture.** One drives and the other stands on the ramp and talks. The picture is what the
    talker sees, so the driver's left is on the right of it. They change places after each go. Two on one keyboard work too.
    This is built.
+   **Towing a jet** is the same idea forwards: one drives the tug, the other walks at a wing tip and has one word, stop. Where he
+   walks ten feet of room will do, and everywhere else it is twenty-five, so he has to run.
 3. **One radio between two jets, two people, one picture.** Nobody may talk, on the sofa either. One signs with his hands and the
    other picks what he took it for; nobody can see which. At the end every hand is seen again with what it was taken for. They
    change places after each round. This is built.

@@ -4,7 +4,7 @@
 //!
 //! The middle of each is on the ground between its main wheels, and it looks along z.
 
-use super::models::Block;
+use super::Block;
 use super::shape::{Ink, Joint, Solid, Stuff, ink, own};
 
 const WHITE: Ink = ink([0.62, 0.62, 0.61], Stuff::Paint);

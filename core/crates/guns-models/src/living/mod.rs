@@ -3,8 +3,11 @@
 //!
 //! A vehicle's middle is on the ground under its back axle.
 
-use super::aircraft;
-use super::shape::{Ink, Joint, Solid, Stuff, ink, own};
+mod aircraft;
+mod driven;
+pub mod shape;
+
+use shape::{Ink, Joint, Solid, Stuff, ink, own};
 use guns_life::Shape;
 
 const GLASS: Ink = ink([0.018, 0.022, 0.026], Stuff::Glass);
@@ -67,6 +70,18 @@ pub fn model(shape: Shape) -> Model {
         Shape::Crow => (crow(true), crow(false), [[0.07, 0.06, 0.24, 0.0, 0.0, 1.0], [0.40, 0.02, 0.10, 0.0, 0.0, 0.7]]),
         Shape::Crane => (crane(true), crane(false), [[0.10, 0.09, 0.5, 0.0, 0.1, 1.0], [0.85, 0.02, 0.18, 0.0, 0.0, 0.7]]),
         Shape::Eagle => (eagle(true), eagle(false), [[0.10, 0.09, 0.40, 0.0, 0.0, 1.0], [0.95, 0.02, 0.22, 0.0, 0.0, 0.8]]),
+        Shape::OwnTug => (driven::tug(), driven::tug(), [[0.98, 0.32, 1.9, 0.70, 0.0, 1.0], [0.84, 0.05, 0.68, 2.05, -0.14, 1.0]]),
+        Shape::OwnTruck => (driven::truck(), driven::truck(), [[0.98, 0.36, 2.86, 0.78, -0.22, 1.0], [0.74, 0.32, 0.62, 1.50, -0.05, 1.0]]),
+        Shape::TruckGlass => (driven::glass(), driven::glass(), [NOTHING; 2]),
+        Shape::TruckCab => (driven::cab(), driven::cab(), [NOTHING; 2]),
+        Shape::RoadWheel => (driven::road_wheel(), driven::road_wheel(), [NOTHING; 2]),
+        Shape::HandWheel => (driven::hand_wheel(), driven::hand_wheel(), [NOTHING; 2]),
+        Shape::TowBar => (driven::tow_bar(), driven::tow_bar(), [[0.10, 0.05, 2.2, 0.0, 2.2, 0.8], NOTHING]),
+        Shape::Chock => (driven::chock(), driven::chock(), [NOTHING; 2]),
+        Shape::Line => (driven::line(), driven::line(), [NOTHING; 2]),
+        Shape::Needle => (driven::needle(), driven::needle(), [NOTHING; 2]),
+        Shape::Skid => (driven::skid(), driven::skid(), [NOTHING; 2]),
+        Shape::Driver => (driven::driver(), driven::driver(), [NOTHING; 2]),
     };
     let reach = near.corners.iter().map(|c| (c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]).sqrt()).fold(0.0, f32::max);
     Model { near, far, reach, shade }
@@ -600,9 +615,12 @@ mod tests {
             let m = model(shape);
             let (near, far) = (m.near.indices.len() / 3, m.far.indices.len() / 3);
             println!("{shape:?}: {near} triangles near, {far} far, reach {:.2} m", m.reach);
-            assert!(near <= 700 && far <= near && far <= 440, "{shape:?}");
+            // What the player drives is always near, so it has no lighter copy.
+            let driven = shape.is_driven();
+            assert!(if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 }, "{shape:?}");
             assert!(m.near.indices.iter().all(|i| (*i as usize) < m.near.corners.len()));
-            if m.reach > 1.6 && !matches!(shape, Shape::Boat) {
+            // What is driven has its wheels apart.
+            if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat) {
                 let low = m.near.corners.iter().map(|c| c.at[1]).fold(f32::MAX, f32::min);
                 assert!(low.abs() < 0.3, "{shape:?} stands at {low}");
             }
