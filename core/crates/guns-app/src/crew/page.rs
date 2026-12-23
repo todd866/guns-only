@@ -127,9 +127,9 @@ fn ground_ring(o: &mut Overlay, s: &Shown, middle: V3, radius: f64, width: f32, 
 fn tally(o: &mut Overlay, crew: &Crew) {
     let from = o.mark();
     let centre = o.width * 0.5;
-    for i in 0..CALLS.len() {
+    for (i, (step, ..)) in CALLS.iter().enumerate() {
         let x = centre + (i as f32 - (CALLS.len() - 1) as f32 * 0.5) * 34.0;
-        let (made, now) = (crew.made & (1 << i) != 0, CALLS[i].0 == crew.step);
+        let (made, now) = (crew.made & (1 << i) != 0, *step == crew.step);
         o.ring([x, 84.0], 9.0, if made { 9.0 } else { 3.0 }, if made { GREEN } else if now { WHITE } else { QUIET });
     }
     o.shade_since(from, EDGE);
@@ -263,24 +263,24 @@ fn middle(o: &mut Overlay, crew: &Crew) {
     };
     if let Some((who, _)) = crew.offer {
         let other = if crew.pilot == Some(who) { crew.winch } else { crew.pilot };
-        line(o, 226.0, Some(who), "CHANGE SEATS?", WHITE);
+        line(o, 346.0, Some(who), "CHANGE SEATS?", WHITE);
         let words = match device(crew, other) {
             Device::Remote => "PLAY / PAUSE: YES",
             Device::Keyboard => "X: YES",
             _ => "Y: YES",
         };
-        line(o, 320.0, other, words, GREEN);
+        line(o, 440.0, other, words, GREEN);
         return;
     }
     let Some((banner, _)) = crew.banner else { return };
     match banner {
-        Banner::Joined(i) => line(o, 226.0, Some(i), if crew.pilot == Some(i) { "IS IN, AND FLIES" } else { "IS IN, ON THE HOIST" }, WHITE),
-        Banner::Waits(i) => line(o, 226.0, Some(i), "IS IN, AND GETS THE NEXT TURN", WHITE),
-        Banner::Back(i) => line(o, 226.0, Some(i), "IS BACK", WHITE),
-        Banner::Lost(i) => line(o, 226.0, Some(i), "CONTROLLER LOST. THE COMPUTER HAS IT", AMBER),
+        Banner::Joined(i) => line(o, 346.0, Some(i), if crew.pilot == Some(i) { "IS IN, AND FLIES" } else { "IS IN, ON THE HOIST" }, WHITE),
+        Banner::Waits(i) => line(o, 346.0, Some(i), "IS IN, AND GETS THE NEXT TURN", WHITE),
+        Banner::Back(i) => line(o, 346.0, Some(i), "IS BACK", WHITE),
+        Banner::Lost(i) => line(o, 346.0, Some(i), "CONTROLLER LOST. THE COMPUTER HAS IT", AMBER),
         Banner::Changed => {
-            line(o, 226.0, crew.pilot, if crew.pilot.is_some() { "FLIES" } else { "THE COMPUTER FLIES" }, WHITE);
-            line(o, 320.0, crew.winch, if crew.winch.is_some() { "WORKS THE HOIST" } else { "THE COMPUTER WORKS THE HOIST" }, WHITE);
+            line(o, 346.0, crew.pilot, if crew.pilot.is_some() { "FLIES" } else { "THE COMPUTER FLIES" }, WHITE);
+            line(o, 440.0, crew.winch, if crew.winch.is_some() { "WORKS THE HOIST" } else { "THE COMPUTER WORKS THE HOIST" }, WHITE);
         }
     }
 }

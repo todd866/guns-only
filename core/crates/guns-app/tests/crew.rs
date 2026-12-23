@@ -65,7 +65,7 @@ impl Sofa {
         while self.crew().step < step {
             self.pictures(1);
             let play = self.app.helicopter().unwrap();
-            if trace && (self.crew().voice.log.len() != said || (self.time * 60.0) as u32 % 300 == 0) {
+            if trace && (self.crew().voice.log.len() != said || ((self.time * 60.0) as u32).is_multiple_of(300)) {
                 let (c, f, g) = (self.crew(), &play.flight, Crew::gap(&play.flight));
                 said = c.voice.log.len();
                 println!("{:6.1} {:?} {:5.1} ahead {:5.1} right {:5.1} up, cable {:4.1} swing {:4.1}, {}: {}", self.time - from, c.step, g.ahead, g.right, f.helo.height, f.winch.out, f.winch.swing(&f.helo).to_degrees(), c.door, c.voice.log.last().map_or("", |s| s));

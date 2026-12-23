@@ -221,7 +221,7 @@ impl Film {
                 return stage.draw(&scene);
             }
             let mut words = Overlay::new(size);
-            write(&mut words, &Written { flight, frame: &frame, camera: &camera, land: &ground, inside: self.from == Seen::Cockpit, thumb: false, small: false });
+            write(&mut words, &Written { flight, frame: &frame, camera: &camera, land: &ground, feet: false, inside: self.from == Seen::Cockpit, thumb: false, small: false });
             stage.picture_under(&scene, &words).save(&format!("{dir}/{}-{}.png", self.name, next + 1));
             println!("{dir}/{}-{}.png at {t:.1} s, {:.0} m up", self.name, next + 1, flight.helo.height);
             next += 1;
