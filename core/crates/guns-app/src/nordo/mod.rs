@@ -197,13 +197,13 @@ impl Nordo {
             }
             if self.talk.turn == Turn::Flies {
                 self.home.go_down();
-                // Somebody who was told that he must land at once is met.
+                // Somebody who is thought to have to land at once is met, on the far side from whoever holds the camera.
                 if self.talk.lines.iter().any(|l| l.by == 0 && l.took == Said::Sign(Sign::LandNow)) {
                     let at = |along: f64| {
-                        let p = self.runway.point(along, self.runway.width * 0.5 + 16.0);
-                        Visitor { name: "fire engine", at: [p.x, p.z], heading: self.runway.heading - 1.2, room: 6.0 }
+                        let p = self.runway.point(along, -self.runway.width * 0.5 - 13.0);
+                        Visitor { name: "fire engine", at: [p.x, p.z], heading: self.runway.heading + 1.1, room: 6.0 }
                     };
-                    self.visitors = vec![at(620.0), at(650.0), at(680.0)];
+                    self.visitors = vec![at(600.0), at(640.0), at(680.0)];
                 }
             }
         }

@@ -179,7 +179,7 @@ pub fn draw(o: &mut Overlay, n: &Nordo, glass: Option<Glass>) {
             boxes(o, &all, &pads(all.len(), o.width, glass), k);
             let from = o.mark();
             let hint = if device == Device::Touch { "ONE TAP, OR SEVERAL QUICKLY" } else { "HOLD IT, OR TAP IT" };
-            o.text(hint, [o.width * 0.5, pads(all.len(), o.width, glass)[0][1] - 20.0 * k], Align::Middle, 22.0 * k, WHITE);
+            o.text(hint, [o.width * 0.5, pads(all.len(), o.width, glass)[0][1] - 20.0 * k], Align::Middle, fit(hint, 22.0 * k, o.width - 60.0), WHITE);
             o.shade_since(from, EDGE);
         }
         Turn::Reads(options) => {

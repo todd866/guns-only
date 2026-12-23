@@ -96,6 +96,16 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 - `tests/back.rs` has players for every device who are good, slow, silent, wrong or asleep.
 - `airlifter_open.glb` is the same airlifter on its wheels with its ramp down, made by `heavies.py`. It is seen close only from the ramp.
 
+## One radio between two
+
+- `guns-app/src/nordo`: `signs.rs` is what a hand can look like, `hand.rs` turns held and tapped buttons into signs, `talk.rs` is who
+  says what and who takes it for what, `home.rs` is the flying, `guest.rs` is the game when it is one of them, and people for tests.
+- `App::talk_with_hands(round, seats)` starts it. The same round and the same buttons give the same misunderstandings.
+- The pilot is made in code when the trainer is loaded: `guns-render/src/models/signer.rs` is his shape, `cloth.rs` what he is made
+  of, and `jets/signs.rs` puts his fingers where `Surfaces::signs` says. The jet he sits in leaves out its own pilot (`signs.apart`).
+- `guns nordo talk FOLDER 960x540 4 pad 1 two` plays round 1 with two people and keeps pictures; `guns nordo still OUT.png 3` is
+  one sign as large as a television has it, and `guns nordo signs FOLDER` is all of them.
+
 ## The sky
 
 | File | What it does |
