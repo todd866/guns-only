@@ -1675,7 +1675,8 @@ impl App {
             let hold = Hold::new(self.device, &self.settings.comfort, Some(g), self.wide(), 0.0, false);
             grip::on_controls(&hold, self.wide(), self.hands_reach(), raw.touch)
         });
-        finger || raw.keys_pressed & key::TAB != 0 || self.device == Device::Pad && raw.pressed & button::OPTIONS != 0
+        let asks = |i: &DeviceInput, device: Device| i.keys_pressed & key::TAB != 0 || device == Device::Pad && i.pressed & button::OPTIONS != 0;
+        finger || asks(raw, self.device) || self.party[1..].iter().flatten().any(|i| asks(i, Device::from_u32(i.device)))
     }
     fn show_controls(&mut self, raw: &DeviceInput) {
         self.go(Page::Paused, raw);

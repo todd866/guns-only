@@ -982,6 +982,9 @@ pub mod words {
 
     /// What the controls do in whatever is being flown.
     pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
+        if s.back.is_some() {
+            return behind(s.device);
+        }
         match (s.settings.comfort.tilted, s.helo.is_some()) {
             (true, true) => TILTED[1],
             (true, false) => TILTED[0],
@@ -1041,6 +1044,48 @@ pub mod words {
                 ("G", "GEAR"),
                 ("R", "START AGAIN"),
                 ("H", "THIS CARD"),
+            ],
+        }
+    }
+
+    /// Backing up a C-17: the one who drives, and the one on the ramp.
+    pub fn behind(device: Device) -> &'static [(&'static str, &'static str)] {
+        match device {
+            Device::Remote => &[
+                ("DRIVING: CLICK", "LET IT ROLL, AND STOP"),
+                ("SLIDE", "STEER"),
+                ("ON THE RAMP: CLICK THE TOP", "STRAIGHT BACK"),
+                ("CLICK A SIDE", "TURN TOWARDS THAT SIDE"),
+                ("CLICK THE MIDDLE", "STOP"),
+                ("CLICK BELOW", "HOW FAR"),
+                ("SLIDE", "LOOK AT A WING"),
+            ],
+            Device::Touch => &[
+                ("DRIVING: TAP", "LET IT ROLL, AND STOP"),
+                ("SLIDE", "STEER"),
+                ("+ / -", "FASTER / SLOWER"),
+                ("ON THE RAMP: TAP A WORD", "SAY IT"),
+                ("SLIDE", "LOOK AT A WING"),
+            ],
+            Device::Pad => &[
+                ("DRIVING: A", "LET IT ROLL, AND STOP"),
+                ("LEFT STICK", "STEER"),
+                ("RT / LT", "FASTER / BRAKE"),
+                ("ON THE RAMP: Y", "STRAIGHT BACK"),
+                ("X / B", "TURN TOWARDS FOUR / ONE"),
+                ("A", "STOP"),
+                ("RB", "HOW FAR"),
+                ("LEFT STICK", "LOOK AT A WING"),
+            ],
+            _ => &[
+                ("DRIVING: SPACE", "LET IT ROLL, AND STOP"),
+                ("LEFT / RIGHT", "STEER"),
+                ("DOWN / UP", "FASTER / BRAKE"),
+                ("ON THE RAMP: I", "STRAIGHT BACK"),
+                ("J / L", "TURN TOWARDS FOUR / ONE"),
+                ("K", "STOP"),
+                ("H", "HOW FAR"),
+                ("A / D", "LOOK AT A WING"),
             ],
         }
     }

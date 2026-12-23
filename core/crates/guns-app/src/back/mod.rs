@@ -133,6 +133,19 @@ pub enum Stage {
     Done,
 }
 
+/// What people have done with their own hands, for whoever sits there for the first time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tried {
+    pub rolled: bool,
+    pub steered: bool,
+    pub faster: bool,
+    pub stopped: bool,
+    pub straight: bool,
+    pub looked: bool,
+    pub turned: bool,
+    pub said_stop: bool,
+}
+
 pub struct Back {
     /// Who drives and who talks, by their places on the couch. Nobody is the game.
     pub pilot: Option<usize>,
@@ -176,6 +189,7 @@ pub struct Back {
     readers: [Reader; PLACES],
     /// How far it has been this time.
     pub ran: f64,
+    pub tried: Tried,
 }
 
 fn fresh(go: usize) -> Went {
@@ -222,6 +236,7 @@ impl Back {
             orders: Orders::default(),
             readers: Default::default(),
             ran: 0.0,
+            tried: Tried::default(),
         };
         back.begin(0);
         back
@@ -496,6 +511,7 @@ impl Back {
     fn talk(&mut self, ask: &Ask) {
         if ask.look != self.look {
             self.look = ask.look;
+            self.tried.looked |= ask.look != Look::Back && self.talks();
             if ask.look != Look::Back || self.talks() {
                 self.report(ask.look);
             }
@@ -513,6 +529,11 @@ impl Back {
             _ => Some(Word::Four),
         });
         let Some(word) = word else { return };
+        if self.talks() {
+            self.tried.straight |= word == Word::Straight;
+            self.tried.turned |= ask.toward != 0;
+            self.tried.said_stop |= word == Word::Stop && !self.body.stopped();
+        }
         let way = self.told.signum();
         let turn = match word {
             Word::One => -TURN,
@@ -582,6 +603,12 @@ impl Back {
         if !self.drives() {
             // He does exactly what he is told.
             drive = Drive { steer: self.told / body::MOST_TURN, press: self.braked == self.cleared, ..Default::default() };
+        }
+        if self.drives() && moving {
+            self.tried.rolled |= !self.braked;
+            self.tried.steered |= drive.steer.abs() > 0.1 && self.body.wheel.abs() > 3.0;
+            self.tried.faster |= drive.more > 0.3;
+            self.tried.stopped |= drive.press && !self.braked || drive.brake > 0.3;
         }
         // A foot that has stopped it stays on, and a push on the lever takes it off.
         self.braked |= drive.brake > 0.3 && !moving;

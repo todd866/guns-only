@@ -257,3 +257,29 @@ fn the_same_hands_back_it_up_the_same() {
     };
     assert_eq!(run(), run());
 }
+
+/// Select, in anybody's hands, brings up what the buttons do here and not what they do in a jet.
+#[test]
+fn anybody_can_ask_what_the_buttons_do() {
+    let mut app = App::new(Box::new(Apron), b"begun yes\nover alaska-knik", false);
+    let pad = |id, pressed| Held { id, model: 7, input: DeviceInput { device: Device::Pad as u32, pads: 2, pressed, buttons: pressed, ..Default::default() } };
+    let mut time = 1.0;
+    let mut show = |app: &mut App, one: u32, two: u32| {
+        for i in 0..30 {
+            time += 1.0 / 60.0;
+            let first = |b| if i == 0 { b } else { 0 };
+            app.advance_all(time, &[pad(1, first(one)), pad(2, first(two))]);
+        }
+    };
+    show(&mut app, button::UP, 0);
+    app.fly_to(Go::Back, &DeviceInput::default());
+    show(&mut app, 0, 0);
+    show(&mut app, button::A, 0);
+    show(&mut app, 0, button::B);
+    for (one, two) in [(button::OPTIONS, 0), (0, button::OPTIONS)] {
+        show(&mut app, one, two);
+        assert_eq!(app.page(), Page::Paused);
+        show(&mut app, button::B, 0);
+        assert_eq!(app.page(), Page::Flying);
+    }
+}
