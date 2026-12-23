@@ -118,6 +118,8 @@ fn lace(p: vec2f, coarse: f32) -> f32 {
   let out_ = in.p.xz - sea.wash.xy;
   let r = length(out_);
   let blow = saturate(sea.wash.z / 12.0);
+  // Beaten full of small bubbles, which send the light back up.
+  let stirred = blow * smoothstep(34.0, 4.0, r);
   if (blow > 0.0 && r < 46.0) {
     let belt = smoothstep(2.0, 9.0, r) * smoothstep(46.0, 16.0, r) * blow;
     let round = out_ / max(r, 0.5);
@@ -170,7 +172,7 @@ fn lace(p: vec2f, coarse: f32) -> f32 {
   let d = nh * nh * (rough - 1.0) + 1.0;
   let glint = min(rough / (d * d) * 0.25 * (0.02 + 0.98 * pow(1.0 - max(-dot(h, v), 0.0), 5.0)) / max(nv, 0.12), 30.0);
   // Light that has been down into the water, greener through the top of a wave.
-  let deep = vec3f(0.008, 0.030, 0.036) + vec3f(0.004, 0.028, 0.022) * saturate(height * 1.2 + 0.2);
+  let deep = vec3f(0.008, 0.030, 0.036) + vec3f(0.004, 0.028, 0.022) * saturate(height * 1.2 + 0.2) + vec3f(0.010, 0.055, 0.060) * stirred;
   var color = deep * (sun * max(frame.sun.y, 0.0) * 1.3 + sky_light(vec3f(0.0, 1.0, 0.0))) * (1.0 - glancing) + sky * glancing + sun * glint;
   let white = vec3f(0.66, 0.70, 0.71) * (sun * max(dot(n, frame.sun.xyz), 0.0) + sky_light(n));
   color = mix(color, white, foam * 0.85);

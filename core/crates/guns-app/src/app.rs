@@ -2159,6 +2159,9 @@ impl App {
     fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Drawn<'_> {
         let conditions = self.light_now();
         let exposure = self.helo.as_ref().and_then(|h| h.scene.as_ref()).map_or(1.0, |s| s.exposure());
+        // Straight down the sea is nearly black, and there is somebody in it.
+        let door = self.helo.as_ref().and_then(|h| h.crew.as_ref()).is_some_and(|c| c.door);
+        let exposure = if door { 1.7 } else { exposure };
         Drawn { camera, seat, light: conditions.light(), weather: conditions.weather, time: self.seconds, exposure, frame: &self.shown }
     }
 
