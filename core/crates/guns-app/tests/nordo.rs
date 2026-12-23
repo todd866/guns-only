@@ -29,7 +29,7 @@ fn two_who_are_clear_understand_each_other() {
         let talk = talked(Manner::Clear, Manner::Clear, wants, 120.0);
         assert_eq!(pairs(&talk), [wants, Said::Number(6, 3), Said::Number(2, 4), GEAR].map(|s| (s, s)));
         assert_eq!(talk.lines.len(), ORDER.len());
-        assert!((25.0..60.0).contains(&talk.time), "{}", talk.time);
+        assert!((35.0..100.0).contains(&talk.time), "{}", talk.time);
     }
 }
 
@@ -57,6 +57,30 @@ fn somebody_who_is_not_sure_is_shown_it_again() {
 fn nobody_says_anything_for_somebody_who_is_asleep() {
     let talk = talked(Manner::Asleep, Manner::Clear, GEAR, 60.0);
     assert!(talk.lines.is_empty() && talk.turn == Turn::Signs(None) && talk.idle > 50.0);
+}
+
+/// Every hand is seen again as it was, and then what it was taken for.
+#[test]
+fn it_is_all_gone_through_again() {
+    let mut talk = Talk::new(3);
+    let mut pair = [Guest::new(0, Manner::Clear, &[GEAR, Said::Number(6, 3)]), Guest::new(1, Manner::Slips, &[Said::Number(2, 4), GEAR])];
+    let (mut first, mut second) = (Vec::new(), Vec::new());
+    while talk.turn != Turn::Over && talk.time < 120.0 {
+        let keys = [pair[0].keys(&talk), pair[1].keys(&talk)];
+        talk.step(&keys);
+        let who = talk.looked_at();
+        let list = match talk.turn {
+            Turn::Signs(_) => &mut first,
+            Turn::ReadBack(..) => &mut second,
+            _ => continue,
+        };
+        let pose = talk.hand(who).pose([1.2, 0.0]);
+        if pose.hand.is_some() && list.last() != Some(&pose) {
+            list.push(pose);
+        }
+    }
+    // Tapping at an ear goes by its own time; nobody did that here.
+    assert!(first.len() > 400 && first.len().abs_diff(second.len()) < 40, "{} {}", first.len(), second.len());
 }
 
 /// Buttons pressed out of turn do nothing, and all of them at once break nothing.

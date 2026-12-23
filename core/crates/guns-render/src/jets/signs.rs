@@ -9,6 +9,7 @@ use guns_core::{V3, v3};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Limb {
+    Seat,
     Body,
     Head,
     /// These have a side: 0 left, 1 right.
@@ -40,6 +41,7 @@ impl Limb {
         let side = usize::from(name.ends_with("_r"));
         let digit = |k: usize| name.as_bytes().get(k).map_or(0, |b| b.saturating_sub(b'0') as usize);
         Some(match name.split('_').next()? {
+            "seat" => Limb::Seat,
             "body" => Limb::Body,
             "head" => Limb::Head,
             "upper" => Limb::Upper(side),
@@ -52,7 +54,7 @@ impl Limb {
 
     fn side(self) -> Option<usize> {
         match self {
-            Limb::Body | Limb::Head => None,
+            Limb::Seat | Limb::Body | Limb::Head => None,
             Limb::Upper(s) | Limb::Fore(s) | Limb::Palm(s) | Limb::Finger(s, _, _) => Some(s),
         }
     }
@@ -64,8 +66,9 @@ impl Limb {
         }
         let out = if mine == Some(0) { -1.0 } else { 1.0 };
         match self {
+            Limb::Seat => Affine::IDENTITY,
             // Somebody who looks to one side turns his shoulders after his head.
-            Limb::Body => Affine::about(V3::UP, 0.25 * wrap_pi(f64::from(s.look[0]))),
+            Limb::Body => turned(s),
             Limb::Head => {
                 let [right, up] = s.look.map(f64::from);
                 Affine { origin: NECK, ..Affine::about(V3::UP, right).of(&Affine::about(V3::RIGHT, -up)) }
@@ -87,6 +90,11 @@ impl Limb {
             }
         }
     }
+}
+
+/// How far his shoulders are turned.
+fn turned(s: &Signs) -> Affine {
+    Affine::about(V3::UP, 0.25 * wrap_pi(f64::from(s.look[0])))
 }
 
 /// The first joint of a finger, in the hand.
@@ -115,7 +123,7 @@ fn palm(s: &Signs) -> Affine {
 
 /// Where the shoulder and the elbow are. An arm that is too short brings its shoulder along.
 fn arm(s: &Signs, out: f64) -> [V3; 2] {
-    let (shoulder, wrist) = (v3(SHOULDER.x * out, SHOULDER.y, SHOULDER.z), v(s.wrist));
+    let (shoulder, wrist) = (turned(s).point(v3(SHOULDER.x * out, SHOULDER.y, SHOULDER.z)), v(s.wrist));
     let line = wrist - shoulder;
     let (long, way) = (line.length(), line.unit_or(V3::FORWARD));
     if long >= UPPER + FORE - 1e-3 {

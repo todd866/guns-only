@@ -41,7 +41,7 @@ fn presses(said: Said, hurried: bool, out: &mut Vec<Press>, mut t: f64) -> f64 {
         let many = if n > 5 { n - 5 } else { n };
         if n == 0 {
             out.push((t, 0.7, finger));
-            return t + 2.3;
+            return t + 1.9;
         }
         for _ in 0..many {
             out.push((t, 0.10, finger));
@@ -51,7 +51,7 @@ fn presses(said: Said, hurried: bool, out: &mut Vec<Press>, mut t: f64) -> f64 {
             out.push((t, 0.10, |k| k.side = true));
         }
         // Long enough to be read, and then out of sight.
-        t + 2.0
+        t + 1.35
     };
     match said {
         Said::Number(a, b) => {

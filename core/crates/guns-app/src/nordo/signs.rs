@@ -43,10 +43,10 @@ impl Sign {
 }
 
 /// Fingers: straight, and shut.
-const FIST: [f32; 5] = [0.75, 1.0, 1.0, 1.0, 1.0];
+const FIST: [f32; 5] = [0.45, 1.0, 1.0, 1.0, 1.0];
 const FLAT: [f32; 5] = [0.1, 0.04, 0.02, 0.03, 0.05];
 /// The thumb folded over the fist, beside the hand, and straight out.
-const FOLDED: [f32; 2] = [0.55, 1.15];
+const FOLDED: [f32; 2] = [-0.55, -0.75];
 const BESIDE: [f32; 2] = [0.35, 0.25];
 const OUT: [f32; 2] = [1.45, 0.05];
 

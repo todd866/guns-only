@@ -48,7 +48,7 @@ pub fn frame(talk: &Talk, places: &Places, out: f32) -> Frame {
     });
     let pilots = [0, 1].map(|who: Role| {
         let mut pilot = JetFrame { id: JetId(62 + who as u32), kind: JetKind::Signer, livery: Livery::School, pos: eye(places[who]), att: places[who].1, ..Default::default() };
-        pilot.surfaces.signs = talk.hands[who].pose(towards(places[who], places[1 - who]));
+        pilot.surfaces.signs = talk.hand(who).pose(towards(places[who], places[1 - who]));
         pilot
     });
     let time = talk.time;

@@ -41,10 +41,12 @@ pub enum Turn {
     Reads([Said; 4]),
     /// He has nodded. A moment to look at him, or at what they do.
     Nodded(f64),
+    /// It is all gone through again: which line, and for how long.
+    ReadBack(usize, f64),
     Over,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub by: Role,
     pub about: About,
@@ -52,9 +54,15 @@ pub struct Line {
     pub took: Said,
     /// How often he had to do it again.
     pub again: u32,
+    /// What was pressed to make it, and for how many ticks, so that the hand can be seen again.
+    made: Vec<(Keys, u32)>,
 }
 
 impl Line {
+    /// How long the hand takes over it, seconds.
+    fn long(&self) -> f64 {
+        self.made.iter().map(|(_, n)| f64::from(*n)).sum::<f64>() * DT
+    }
     pub fn is_right(&self) -> bool {
         self.said == self.took
     }
@@ -63,6 +71,9 @@ impl Line {
 #[derive(Clone, Debug)]
 pub struct Talk {
     pub hands: [Hand; 2],
+    /// The one whose hand is seen again.
+    replay: Hand,
+    made: Vec<(Keys, u32)>,
     pub step: usize,
     pub turn: Turn,
     pub lines: Vec<Line>,
@@ -78,10 +89,14 @@ pub struct Talk {
 /// How long a nod is looked at, and what they do together.
 const LOOK: f64 = 1.5;
 const TOGETHER: f64 = 4.0;
+/// In the read-back: before the hand comes up, between what was said and what was taken, and after that.
+const SETTLE: f64 = 0.5;
+const BEAT: f64 = 1.1;
+const REST: f64 = 2.2;
 
 impl Talk {
     pub fn new(seed: u64) -> Talk {
-        Talk { hands: Default::default(), step: 0, turn: Turn::Signs(None), lines: Vec::new(), said: None, again: 0, before: Default::default(), rng: Rng::stream(seed, "nordo", 0), time: 0.0, idle: 0.0 }
+        Talk { hands: Default::default(), replay: Hand::default(), made: Vec::new(), step: 0, turn: Turn::Signs(None), lines: Vec::new(), said: None, again: 0, before: Default::default(), rng: Rng::stream(seed, "nordo", 0), time: 0.0, idle: 0.0 }
     }
 
     /// Who is signing now, or was last.
@@ -93,11 +108,15 @@ impl Talk {
     }
     /// Whose turn it is, and so who is looked at.
     pub fn looked_at(&self) -> Role {
-        if matches!(self.turn, Turn::Signs(_)) { self.signer() } else { 1 - self.signer() }
+        match self.turn {
+            Turn::Signs(_) => self.signer(),
+            Turn::ReadBack(k, _) => self.lines[k].by,
+            _ => 1 - self.signer(),
+        }
     }
     /// They are doing something at once, and it is seen from outside: what each of them thinks it is.
     pub fn both(&self) -> Option<[Said; 2]> {
-        let line = self.lines.last().filter(|l| l.about == About::Together && !matches!(self.turn, Turn::Signs(_) | Turn::Reads(_)))?;
+        let line = self.lines.last().filter(|l| l.about == About::Together && matches!(self.turn, Turn::Nodded(_) | Turn::Over))?;
         Some(if line.by == 0 { [line.said, line.took] } else { [line.took, line.said] })
     }
 
@@ -111,6 +130,14 @@ impl Talk {
         for (who, hand) in self.hands.iter_mut().enumerate() {
             let on = if signing && who == signer { keys[who] } else { Keys::default() };
             let said = hand.step(&on);
+            if signing && who == signer && (on != Keys::default() || !self.made.is_empty()) {
+                match self.made.last_mut().filter(|(keys, _)| *keys == on) {
+                    // Somebody who stops to think is not watched thinking twice.
+                    Some((keys, n)) if *keys == Keys::default() && *n > 150 => {}
+                    Some((_, n)) => *n += 1,
+                    None => self.made.push((on, 1)),
+                }
+            }
             if who == signer {
                 made = said;
             }
@@ -141,8 +168,9 @@ impl Talk {
                 if now.again && !was.again {
                     self.again += 1;
                     (self.turn, self.said) = (Turn::Signs(None), None);
+                    self.made.clear();
                 } else if let (Some(i), Some(said)) = (pressed, self.said) {
-                    self.lines.push(Line { by: signer, about: self.about(), said, took: options[i], again: self.again });
+                    self.lines.push(Line { by: signer, about: self.about(), said, took: options[i], again: self.again, made: std::mem::take(&mut self.made) });
                     self.hands[1 - signer].nod();
                     self.turn = Turn::Nodded(0.0);
                 }
@@ -153,12 +181,45 @@ impl Talk {
                 if t > long {
                     self.step += 1;
                     (self.said, self.again) = (None, 0);
-                    self.turn = if self.step < ORDER.len() { Turn::Signs(None) } else { Turn::Over };
+                    self.turn = if self.step < ORDER.len() { Turn::Signs(None) } else { Turn::ReadBack(0, 0.0) };
+                }
+            }
+            Turn::ReadBack(k, t) => {
+                let line = &self.lines[k];
+                // The same buttons make the same hand.
+                let (mut left, mut keys) = (((t - SETTLE) / DT).round(), Keys::default());
+                for (held, n) in &line.made {
+                    if left < 0.0 {
+                        break;
+                    }
+                    keys = if left < f64::from(*n) { *held } else { Keys::default() };
+                    left -= f64::from(*n);
+                }
+                let end = Talk::beats(line)[2];
+                self.replay.step(&keys);
+                self.turn = Turn::ReadBack(k, t + DT);
+                if t > end {
+                    self.replay = Hand::default();
+                    self.turn = if k + 1 < self.lines.len() { Turn::ReadBack(k + 1, 0.0) } else { Turn::Over };
                 }
             }
             Turn::Over => {}
         }
         self.before = *keys;
+    }
+
+    /// When what was said is written, when what it was taken for is, and when the next line comes, seconds from its beginning.
+    pub fn beats(line: &Line) -> [f64; 3] {
+        // It is written while the hand says it.
+        let hand = SETTLE + line.long();
+        [SETTLE + 0.4, hand + BEAT * 0.5, hand + BEAT * 0.5 + REST]
+    }
+    /// The hand to be drawn for each of them.
+    pub fn hand(&self, who: Role) -> &Hand {
+        match self.turn {
+            Turn::ReadBack(k, _) if self.lines[k].by == who => &self.replay,
+            _ => &self.hands[who],
+        }
     }
 
     /// What it was, and three things that it could be taken for, in no order.
@@ -189,9 +250,10 @@ const NONE: u8 = 255;
 fn mistakes(said: Said) -> [Said; 4] {
     match said {
         Said::Number(a, b) => {
-            // The wrong way round, or a hand on its side that was not seen to be.
+            // The wrong way round, a hand on its side that was not seen to be, or a finger more or less.
             let turned = |n: u8| if n > 5 { n - 5 } else if n > 0 && n < 5 { n + 5 } else { 5 - n };
-            let all = [Said::Number(b, a), Said::Number(turned(a), b), Said::Number(a, turned(b)), Said::Number(turned(a), turned(b)), Said::Number(b, turned(a))];
+            let near = |n: u8| if n == 5 || n == 9 { n - 1 } else { n + 1 };
+            let all = [Said::Number(b, a), Said::Number(a, turned(b)), Said::Number(near(a), b), Said::Number(a, near(b)), Said::Number(turned(a), b)];
             let mut four = [said; 4];
             let mut n = 1;
             for one in all {
@@ -204,10 +266,10 @@ fn mistakes(said: Said) -> [Said; 4] {
         }
         Said::Sign(sign) => {
             let others = match sign {
-                Sign::Gear => [Sign::LandNow, Sign::Flaps, Sign::Broken],
-                Sign::LandNow => [Sign::Gear, Sign::Broken, Sign::Flaps],
-                Sign::Flaps => [Sign::SpeedBrake, Sign::Gear, Sign::Away],
-                Sign::SpeedBrake => [Sign::Flaps, Sign::Gear, Sign::Fuel],
+                Sign::Gear => [Sign::LandNow, Sign::Flaps, Sign::SpeedBrake],
+                Sign::LandNow => [Sign::Gear, Sign::SpeedBrake, Sign::Flaps],
+                Sign::Flaps => [Sign::SpeedBrake, Sign::Gear, Sign::LandNow],
+                Sign::SpeedBrake => [Sign::Flaps, Sign::LandNow, Sign::Gear],
                 Sign::Radio => [Sign::Deaf, Sign::Fuel, Sign::Broken],
                 Sign::Fuel => [Sign::Radio, Sign::Gear, Sign::Broken],
                 Sign::Away => [Sign::Digit(5), Sign::Flaps, Sign::Broken],

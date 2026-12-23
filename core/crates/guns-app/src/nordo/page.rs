@@ -5,7 +5,6 @@ use super::signs::Sign;
 use super::talk::{About, Line, Role, Said, Talk, Turn};
 use crate::crew::page::badge;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE};
-use crate::mission::page::wrapped;
 use crate::scene::page::faded;
 use guns_core::Device;
 use guns_render::overlay::{Align, HEIGHT, Overlay};
@@ -74,8 +73,10 @@ fn name(who: Role) -> &'static str {
 
 pub fn draw(o: &mut Overlay, talk: &Talk, seats: &Seats) {
     let centre = o.width * 0.5;
-    if talk.turn == Turn::Over {
-        return read_back(o, talk, seats);
+    match talk.turn {
+        Turn::Over => return all_of_it(o, talk, seats),
+        Turn::ReadBack(k, t) => return read_back(o, &talk.lines[k], t, seats),
+        _ => {}
     }
     let who = if matches!(talk.turn, Turn::Signs(_)) { talk.signer() } else { 1 - talk.signer() };
     let (title, line) = match &talk.turn {
@@ -130,33 +131,57 @@ fn person(seats: &Seats, who: Role) -> String {
     seats.place[who].map_or(if who == 0 { "THE ONE WITH NO RADIO" } else { "THE LEADER" }.into(), |i| format!("PLAYER {}", i + 1))
 }
 
-/// One exchange, as it was: what was said, and what it was taken for.
-pub fn told(line: &Line, seats: &Seats) -> String {
+/// One exchange, as it was: what was said, what it was taken for, and how often it had to be done again.
+pub fn told(line: &Line, seats: &Seats) -> [String; 2] {
     let (by, to) = (person(seats, line.by), person(seats, 1 - line.by));
-    let (said, took) = (means(line.said, line.about), means(line.took, line.about));
     let again = match line.again {
         0 => String::new(),
-        1 => " IT TOOK TWO GOES.".into(),
-        n => format!(" IT TOOK {} GOES.", n + 1),
+        1 => ", THE SECOND TIME".into(),
+        n => format!(", AFTER {} TIMES", n + 1),
     };
-    if line.is_right() { format!("{by} SAID \"{said}\", AND {to} GOT IT.{again}") } else { format!("{by} SAID \"{said}\". {to} TOOK IT AS \"{took}\".{again}") }
+    [format!("{by} SAID \"{}\"", means(line.said, line.about)), format!("{to} TOOK IT AS \"{}\"{again}", means(line.took, line.about))]
 }
 
-fn read_back(o: &mut Overlay, talk: &Talk, seats: &Seats) {
-    let (size, wide) = (28.0, (o.width - 2.0 * SAFE).min(1_350.0));
-    let rows: Vec<(Vec<String>, bool)> = talk.lines.iter().map(|l| (wrapped(&told(l, seats), size, wide - 110.0), l.is_right())).collect();
-    let lines: usize = rows.iter().map(|r| r.0.len()).sum();
-    let tall = 170.0 + 42.0 * lines as f32 + 22.0 * rows.len() as f32;
-    let (left, top) = ((o.width - wide) * 0.5, (HEIGHT - tall) * 0.5);
-    o.panel([left, top], [wide, tall], 14.0, faded(CARD, 1.2));
-    o.text("WHAT YOU TWO TALKED ABOUT", [left + 55.0, top + 58.0], Align::Left, 24.0, QUIET);
-    let mut y = top + 118.0;
-    for (words, right) in &rows {
-        for line in words {
-            o.text(line, [left + 55.0, y], Align::Left, size, if *right { WHITE } else { AMBER });
-            y += 42.0;
+/// One line at a time, under the hand that said it.
+fn read_back(o: &mut Overlay, line: &Line, t: f64, seats: &Seats) {
+    let [said, took, _] = Talk::beats(line);
+    let centre = o.width * 0.5;
+    let words = told(line, seats);
+    let size = 40.0f32;
+    let widest = words.iter().map(|w| Overlay::text_width(w, size)).fold(0.0, f32::max);
+    let size = size * ((o.width - 2.0 * SAFE - 120.0) / widest).min(1.0);
+    let wide = widest.min(o.width - 2.0 * SAFE - 120.0) + 120.0;
+    // The box waits for what will be in it, so that nothing jumps.
+    if t < said {
+        return;
+    }
+    let top = HEIGHT - 250.0;
+    o.panel([centre - wide * 0.5, top], [wide, 180.0], 14.0, faded(CARD, 1.1));
+    for (i, (words, from)) in words.iter().zip([said, took]).enumerate() {
+        let shows = (((t - from) / 0.25) as f32).clamp(0.0, 1.0);
+        let who = seats.place[if i == 0 { line.by } else { 1 - line.by }];
+        let y = top + 74.0 + 68.0 * i as f32;
+        if shows > 0.0 {
+            badge(o, [centre - wide * 0.5 + 46.0, y - 14.0], who, false, 44.0);
+            o.text(words, [centre - wide * 0.5 + 92.0, y], Align::Left, size, faded(WHITE, shows));
         }
-        y += 22.0;
+    }
+}
+
+fn all_of_it(o: &mut Overlay, talk: &Talk, seats: &Seats) {
+    let (size, wide) = (28.0, (o.width - 2.0 * SAFE).min(1_350.0));
+    let rows: Vec<(String, String)> = talk.lines.iter().map(|l| (means(l.said, l.about), means(l.took, l.about))).collect();
+    let tall = 210.0 + 62.0 * rows.len() as f32;
+    let (left, top) = ((o.width - wide) * 0.5, HEIGHT - 70.0 - tall);
+    o.panel([left, top], [wide, tall], 14.0, faded(CARD, 1.2));
+    for (x, words) in [(left + 110.0, "SAID"), (left + wide * 0.56, "TAKEN AS")] {
+        o.text(words, [x, top + 56.0], Align::Left, 22.0, QUIET);
+    }
+    for (k, (line, (said, took))) in talk.lines.iter().zip(&rows).enumerate() {
+        let y = top + 112.0 + 62.0 * k as f32;
+        badge(o, [left + 66.0, y - 10.0], seats.place[line.by], false, 38.0);
+        o.text(said, [left + 110.0, y], Align::Left, size, WHITE);
+        o.text(took, [left + wide * 0.56, y], Align::Left, size, if line.is_right() { WHITE } else { AMBER });
     }
     let press = buttons(seats.device[0])[0];
     o.text(&format!("{press}: CHANGE PLACES AND GO AGAIN"), [left + 55.0, top + tall - 36.0], Align::Left, 24.0, GREEN);

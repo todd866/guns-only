@@ -3,7 +3,7 @@
 use crate::bindings::{group, picture, sampler};
 use crate::gpu::Gpu;
 use crate::models::textures::{Picture, shrink_color, shrink_detail, sizes, upload};
-use crate::models::{flat, packed, signer};
+use crate::models::{cloth, flat, packed, signer};
 use crate::models::{Look, Model, ModelError, Place};
 use crate::jets::pose::Rig;
 use guns_core::{JetKind, Livery, V3};
@@ -124,9 +124,10 @@ impl Hangar {
         if self.find(JetKind::Signer).is_some() {
             return Ok(());
         }
-        let level = || signer::model().map(|m| Shape::of(gpu, "signer", m));
-        let levels = vec![level()?, level()?, level()?];
-        let [color, detail] = signer::skin()?;
+        let level = |fine| signer::model(fine).map(|m| Shape::of(gpu, "signer", m));
+        // Three quarters is enough for the small machine.
+        let levels = vec![level(if gpu.quality.detail == 0 { 0.8 } else { 1.0 })?, level(0.4)?, level(0.25)?];
+        let [color, detail] = cloth::pictures()?;
         let skin = Texture::new(gpu, &detail, 0)?.skin(gpu, layout, sheen, &color)?;
         self.aircraft.push(Aircraft::of(JetKind::Signer, levels, self.skins.len()));
         self.skins.push(vec![(Livery::School, skin)]);

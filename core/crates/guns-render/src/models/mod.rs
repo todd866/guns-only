@@ -5,6 +5,7 @@
 //! one list of triangles whose corners each name the part they belong to. A jet with twenty moving
 //! parts is then still a single draw.
 
+pub mod cloth;
 pub mod flat;
 mod glb;
 pub mod packed;

@@ -60,7 +60,7 @@ pub enum Made {
 }
 
 /// A hand with nothing pressed for this long goes down, out of sight.
-const DONE: f64 = 1.1;
+const DONE: f64 = 0.75;
 /// How long a finger is held before it is a fist instead.
 const FIST: f64 = 0.45;
 /// Longer than this and a flat hand bends; shorter and it bites.
@@ -155,6 +155,11 @@ impl Hand {
         }
         self.before = *keys;
         said
+    }
+
+    /// The hand is out of sight.
+    pub fn is_away(&self) -> bool {
+        self.up <= 0.0
     }
 
     pub fn nod(&mut self) {
