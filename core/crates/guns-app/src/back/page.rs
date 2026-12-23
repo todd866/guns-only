@@ -3,11 +3,14 @@
 use super::body::Part;
 use super::spots::GOES;
 use super::{Back, Crew, Look, RULE, SILENCE, Stage, Went};
+use crate::comfort::Comfort;
 use crate::crew::page::badge;
 use crate::glass::Glass;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE};
 use crate::mission::page::wrapped;
 use crate::scene::page::{faded, operator, others};
+use crate::teach::play::Seat;
+use crate::teach::sofa::{self, Sofa, Who};
 use guns_core::units::to_ft;
 use guns_core::{Device, V3};
 use guns_render::Camera;
@@ -40,6 +43,9 @@ pub struct View<'a> {
     pub camera: &'a Camera,
     pub glass: Option<Glass>,
     pub floor: f64,
+    /// What each of them has still to try, and the time for whatever moves in the drawing of it.
+    pub sofa: &'a Sofa,
+    pub time: f64,
 }
 
 /// The words on the ramp, in the order they stand on the picture: right wing's side first, because he looks back.
@@ -110,15 +116,41 @@ pub fn draw(o: &mut Overlay, b: &Back, v: &View) {
     if b.drives() {
         wheel(o, b, k);
     }
+    if b.bump.is_none() {
+        to_try(o, b, v, k);
+    }
     let from = o.mark();
-    let hint = hint(b);
+    let hint = hint(b, tries(b, v));
     if !hint.is_empty() {
         o.text(&hint, [o.width * 0.5, 120.0], Align::Middle, fit(&hint, 26.0 * k, o.width - SAFE), if b.nobody { AMBER } else { WHITE });
         o.shade_since(from, EDGE);
     }
 }
 
-fn hint(b: &Back) -> String {
+/// Whether the driver and whoever is on the ramp have something to try.
+fn tries(b: &Back, v: &View) -> [bool; 2] {
+    let has = |who: Option<usize>, seat: Seat| who.and_then(|i| v.sofa.play(i)).is_some_and(|p| p.seat == seat);
+    [has(b.pilot, Seat::Back), has(b.master, Seat::Ramp)]
+}
+
+/// The driver's on the left under the wheel, and the other's on the right. A phone has only the middle.
+fn to_try(o: &mut Overlay, b: &Back, v: &View, k: f32) {
+    let on = tries(b, v);
+    let mut top = 150.0;
+    for (i, who) in [b.pilot, b.master].into_iter().enumerate() {
+        let Some(place) = who.filter(|_| on[i]) else { continue };
+        let at = if v.glass.is_some() { [o.width * 0.5, top] } else { [if i == 0 { SAFE + 270.0 } else { o.width - SAFE - 270.0 }, 590.0] };
+        top += 170.0 * k;
+        if b.many() > 1 && i == 1 {
+            badge(o, [at[0], at[1] - 18.0], b.master, false, 44.0);
+        }
+        // The controls here are where they are, whatever has been arranged for flying.
+        sofa::draw(o, v.sofa, &Who { place, device: b.devices[place], plain: false, comfort: &Comfort::default(), scale: k }, v.time, at);
+    }
+}
+
+/// Nothing is said twice: see [`to_try`].
+fn hint(b: &Back, [driver, ramp]: [bool; 2]) -> String {
     let press = match b.pilot.map_or(Device::None, |i| b.devices[i]) {
         Device::Pad => "A",
         Device::Remote => "CLICK",
@@ -128,13 +160,13 @@ fn hint(b: &Back) -> String {
     if b.nobody {
         return "NOBODY IS TALKING, SO IT STOPS".into();
     }
-    if b.cleared && b.braked && b.body.stopped() && b.drives() {
+    if b.cleared && b.braked && b.body.stopped() && b.drives() && !driver {
         return format!("{press}: LET IT ROLL BACK");
     }
-    if !b.cleared && b.body.stopped() && b.talks() && b.bump.is_none() && (b.ran < 1.0 || b.still > 3.0) {
+    if !ramp && !b.cleared && b.body.stopped() && b.talks() && b.bump.is_none() && (b.ran < 1.0 || b.still > 3.0) {
         return if b.drives() { "NOTHING MOVES UNTIL SOMEBODY SPEAKS" } else { "HE WAITS FOR A WORD FROM YOU" }.into();
     }
-    if b.drives() && b.cleared && b.went.is_empty() && b.time < 25.0 && !b.body.stopped() && b.body.wheel.abs() < 1.0 { format!("STEER. {press}: STOP") } else { String::new() }
+    if !driver && b.drives() && b.cleared && b.went.is_empty() && b.time < 25.0 && !b.body.stopped() && b.body.wheel.abs() < 1.0 { format!("STEER. {press}: STOP") } else { String::new() }
 }
 
 /// The line on the ground and the bar where the main wheels stop. The ramp hides what is under it.
@@ -196,7 +228,7 @@ fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
         Device::Remote | Device::Touch => "SLIDE: LOOK AT A WING",
         _ => "A, D: LOOK AT A WING",
     };
-    if b.look == Look::Back && b.time < 25.0 {
+    if b.look == Look::Back && b.time < 25.0 && !tries(b, v)[1] {
         let from = o.mark();
         o.text(look, [o.width * 0.5, 170.0], Align::Middle, fit(look, 26.0 * k, o.width - SAFE), WHITE);
         o.shade_since(from, EDGE);
@@ -371,6 +403,7 @@ fn choosing(o: &mut Overlay, b: &Back, v: &View, k: f32) {
 mod tests {
     use super::*;
     use crate::couch::PLACES;
+    use crate::teach::Known;
     use guns_core::{Quat, V3};
 
     /// On a television and on a phone held either way, for every page there is.
@@ -393,8 +426,11 @@ mod tests {
                 (b.told, b.stage) = (12.0, stage);
                 b.went = vec![bad; 3];
                 b.voice.now("cart", &[], "", false);
+                let (mut sofa, mut known) = (Sofa::default(), Known::default());
+                let both = [0, 1].map(|i| sofa::backed(&b, &sofa, &known, i));
+                both.into_iter().enumerate().for_each(|(i, d)| _ = sofa.step(i, d, &mut known, 0.01));
                 let mut o = Overlay::new(display);
-                draw(&mut o, &b, &View { camera: &camera, glass, floor: -3.0 });
+                draw(&mut o, &b, &View { camera: &camera, glass, floor: -3.0, sofa: &sofa, time: 0.4 });
                 let [l, t, r, f] = o.bounds();
                 assert!(l >= 0.0 && t >= 0.0 && r <= display.0 as f32 && f <= display.1 as f32, "{stage:?} on {display:?}: {l} {t} {r} {f}");
             }

@@ -198,6 +198,7 @@ fn effect(control: Move) -> &'static str {
         Move::LetGo => "LET GO",
         Move::Wheels => "WHEELS",
         Move::Turn(_) => "TURN",
+        Move::Press | Move::Named(_) | Move::Clicks(_) => "PRESS",
     }
 }
 
@@ -225,14 +226,31 @@ fn draw_control(o: &mut Overlay, control: Move, hold: &Hold, middle: [f32; 2], t
     o.text(words, [left + 28.0 + picture + gap, middle[1] + size * 0.5], Align::Left, size, WHITE);
 }
 
+/// How wide a button is with this printed on it, and how wide some of them are together.
+fn button(name: &str, tall: f32) -> f32 {
+    if name.len() < 2 { 0.6 * tall } else { (Overlay::text_width(name, 0.25 * tall) + 0.3 * tall).max(0.72 * tall) }
+}
+const BETWEEN: f32 = 0.12;
+fn buttons(names: &[&str], tall: f32) -> f32 {
+    names.iter().map(|n| button(n, tall) + BETWEEN * tall).sum::<f32>() - BETWEEN * tall
+}
+
 fn picture_width(control: Move, hold: &Hold, tall: f32) -> f32 {
+    match control {
+        Move::Named(names) => return buttons(names, tall),
+        Move::Clicks(_) => return tall * 0.74,
+        _ => {}
+    }
     match (hold.device, control) {
         (Device::Pad, Move::Power(_) | Move::Wheels) => tall * 0.8,
         // The name of the stick is written under it.
-        (Device::Pad, _) => Overlay::text_width("RIGHT STICK", tall * 0.17),
+        (Device::Pad, Move::Fly(_) | Move::Look(_) | Move::Turn(_) | Move::LetGo) => Overlay::text_width("RIGHT STICK", tall * 0.17),
         (Device::Remote, _) => tall * 0.74,
         (Device::Touch, Move::Power(_) | Move::Wheels) => tall * 0.74,
-        (Device::Touch, _) => tall * 1.1,
+        (Device::Touch, Move::Fly(_) | Move::Look(_) | Move::Turn(_) | Move::LetGo) => tall * 1.1,
+        (Device::Pad, Move::Press) => tall * 0.8,
+        (Device::Touch, Move::Press) => tall * 0.74,
+        (_, Move::Press) => tall,
         (_, Move::Power(_) | Move::Wheels) => tall * 0.55,
         _ => tall * 1.3,
     }
@@ -245,11 +263,39 @@ fn sway(time: f64) -> f32 {
 }
 
 fn draw_hands(o: &mut Overlay, control: Move, hold: &Hold, at: [f32; 2], tall: f32) {
+    match control {
+        Move::Named(names) => return named(o, names, hold, at, tall),
+        Move::Clicks(spots) => {
+            let r = tall * 0.42;
+            o.ring(at, r, 2.5, QUIET);
+            o.ring(at, r * 0.56, 1.6, QUIET);
+            return spots.iter().for_each(|[x, y]| knob(o, [at[0] + x * r * 0.78, at[1] - y * r * 0.78], r * (0.16 + 0.12 * sway(hold.time)), LIVE));
+        }
+        _ => {}
+    }
     match hold.device {
         Device::Pad => pad(o, control, hold, at, tall),
         Device::Remote => remote(o, control, hold, at, tall),
         Device::Touch => finger(o, control, hold, at, tall),
         Device::Keyboard | Device::None => keys(o, control, hold, at, tall),
+    }
+}
+
+fn named(o: &mut Overlay, names: &[&str], hold: &Hold, [x, y]: [f32; 2], tall: f32) {
+    let mut left = x - 0.5 * buttons(names, tall);
+    for name in names {
+        let wide = button(name, tall);
+        let at = [left + wide * 0.5, y];
+        if hold.device == Device::Pad && name.len() == 1 {
+            // Round, as it is in the hand.
+            let r = wide * 0.5 - 3.0 * sway(hold.time);
+            knob(o, at, r, [LIVE[0], LIVE[1], LIVE[2], 0.08 + 0.25 * sway(hold.time)]);
+            o.ring(at, r, 4.0, LIVE);
+            o.text(name, [at[0], y + 0.15 * tall], Align::Middle, 0.3 * tall, LIVE);
+        } else {
+            key_cap(o, at, [wide, tall * 0.56], name, true, sway(hold.time));
+        }
+        left += wide + BETWEEN * tall;
     }
 }
 
@@ -283,6 +329,8 @@ fn pad(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32)
             knob(o, [x, y - tall * 0.08], tall * 0.13, QUIET);
             o.text(fly, [x, y + tall * 0.42], Align::Middle, letters, QUIET);
         }
+        Move::Press => named(o, &["A"], hold, [x, y], tall),
+        Move::Named(_) | Move::Clicks(_) => {}
         Move::Wheels if right => key_cap(o, [x, y], [tall * 0.6; 2], "Y", true, sway(hold.time)),
         Move::Wheels => {
             // The cross, pressed at the bottom.
@@ -322,9 +370,9 @@ fn remote(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
             let tip = [x, y + side * r * 0.78];
             knob(o, tip, r * (0.16 + 0.12 * s), LIVE);
         }
-        Move::LetGo => {}
+        Move::LetGo | Move::Named(_) | Move::Clicks(_) => {}
         // A click in the middle.
-        Move::Look(_) | Move::Turn(_) | Move::Wheels => knob(o, [x, y], r * (0.2 + 0.15 * s), LIVE),
+        Move::Look(_) | Move::Turn(_) | Move::Wheels | Move::Press => knob(o, [x, y], r * (0.2 + 0.15 * s), LIVE),
     }
 }
 
@@ -336,7 +384,7 @@ fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
     if let Move::Power(p) = control {
         return key_cap(o, [x, y], [tall * 0.62; 2], if p > 0.0 { "+" } else { "-" }, true, s);
     }
-    if control == Move::Wheels {
+    if matches!(control, Move::Wheels | Move::Press) {
         // This very box is the button.
         return key_cap(o, [x, y], [tall * 0.72, tall * 0.5], "TAP", true, s);
     }
@@ -396,7 +444,7 @@ pub(super) fn key(o: &mut Overlay, at: [f32; 2], size: f32, what: u32, held: boo
 
 /// The control and a word, large. `both` ways will do, so it is drawn going one way and then the other.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn large(o: &mut Overlay, control: Move, [words, note]: [&str; 2], both: bool, hold: &Hold, middle: [f32; 2], tall: f32) {
+pub(super) fn large(o: &mut Overlay, control: Move, [words, note]: [&str; 2], both: bool, hold: &Hold, middle: [f32; 2], tall: f32, most: f32) {
     let other = both && (hold.time / 1.6) as i64 % 2 == 1;
     let control = match control {
         Move::Fly([x, y]) if other => Move::Fly([-x, y]),
@@ -407,8 +455,9 @@ pub(super) fn large(o: &mut Overlay, control: Move, [words, note]: [&str; 2], bo
     let picture = picture_width(control, hold, tall);
     let gap = 30.0;
     let size = tall * 0.32;
-    let size = size.min(size * (o.width - 40.0 - picture - gap - 60.0) / Overlay::text_width(words, size));
-    let small = tall * 0.115;
+    let size = size.min(size * (most - picture - gap - 60.0) / Overlay::text_width(words, size));
+    let small = tall * 0.15;
+    let small = small.min(small * (most - picture - gap - 60.0) / Overlay::text_width(note, small).max(1.0));
     let across = picture + gap + Overlay::text_width(words, size).max(Overlay::text_width(note, small)) + 60.0;
     let left = middle[0] - across * 0.5;
     o.panel([left, middle[1] - tall * 0.5], [across, tall], 14.0, BACK);
@@ -491,6 +540,8 @@ fn keys(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32
                 cap(o, [x + tall * 0.45, y], [tall * 0.38; 2], key_for(if side > 0.0 { key::RIGHT } else { key::LEFT }, hold), true, s);
             }
         },
+        Move::Named(_) | Move::Clicks(_) => {}
+        Move::Press => cap(o, [x, y], [tall * 0.95, tall * 0.5], key_for(key::ENTER, hold), true, s),
         Move::Wheels => cap(o, [x, y], [tall * 0.52; 2], gear_key(hold), true, s),
         Move::Turn(side) => {
             for (dx, k, live) in [(-0.3, key::A, side < 0.0), (0.3, key::D, side > 0.0)] {

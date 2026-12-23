@@ -330,7 +330,7 @@ impl Game {
                 Some(Move::Power(p)) => hands[2] = p.into(),
                 Some(Move::Look(x) | Move::Turn(x)) => hands[3] = x.into(),
                 Some(Move::Wheels) => hands[4] = 1.0,
-                Some(Move::LetGo) | None => {}
+                Some(Move::LetGo | Move::Press | Move::Named(_) | Move::Clicks(_)) | None => {}
             }
         } else if let Some(run) = self.app.run() {
             place = [2.0, run.stage as u32 as f64, run.photographs().map_or(0, |p| p.pass) as f64, 0.0];
@@ -342,9 +342,10 @@ impl Game {
         [&hands[..], &place[..]].concat()
     }
 
-    /// What is being said, for the page's test.
+    /// What is being said, or asked for in the first mission, for the page's test.
     pub fn said(&self) -> String {
-        self.app.caption().line.map(|l| l.text).unwrap_or_default()
+        let caption = self.app.caption();
+        caption.line.map(|l| l.text).unwrap_or_else(|| if self.app.tries().is_some() { caption.label.into() } else { String::new() })
     }
 
     /// Where a low route goes next, what a flypast has gone over, who has the aircraft in a lesson, how far a rejoin has got, or what there is to say

@@ -1,7 +1,7 @@
 //! How each kind of thing in this module is drawn: shaders, blending and depth rules.
 
 use crate::bindings::{COMPARE, DEPTH, PICTURE, ROWS, SMOOTH, layout};
-use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, Gpu, HDR_FORMAT};
+use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, Gpu, HDR_FORMAT, InAir};
 use crate::jets::ground::{OUTLINE_FORMAT, ground_shadow_wgsl};
 use crate::jets::hangar::{LOOK, PLACE};
 use crate::models::material_constants;
@@ -18,21 +18,27 @@ pub struct Pipelines {
     pub skin_layout: wgpu::BindGroupLayout,
     pub flame_layout: wgpu::BindGroupLayout,
     pub small_layout: wgpu::BindGroupLayout,
-    pub solid: wgpu::RenderPipeline,
-    pub tint: wgpu::RenderPipeline,
-    pub glint: wgpu::RenderPipeline,
+    /// What is solid and what is glass.
+    pub lit: InAir<Lit>,
     pub flame: wgpu::RenderPipeline,
     /// The same flame when the eye is inside it.
     pub flame_around: wgpu::RenderPipeline,
     pub small: wgpu::RenderPipeline,
     pub caster: wgpu::RenderPipeline,
-    pub canopy: wgpu::RenderPipeline,
     pub lamp: wgpu::RenderPipeline,
     pub disc: wgpu::RenderPipeline,
-    /// The outside of a ship, on which aircraft throw shadows.
-    pub deck: wgpu::RenderPipeline,
     pub outline: wgpu::RenderPipeline,
     pub vapour: wgpu::RenderPipeline,
+}
+
+/// Aircraft, cockpits and ships themselves.
+pub struct Lit {
+    pub solid: wgpu::RenderPipeline,
+    pub tint: wgpu::RenderPipeline,
+    pub glint: wgpu::RenderPipeline,
+    pub canopy: wgpu::RenderPipeline,
+    /// The outside of a ship, on which aircraft throw shadows.
+    pub deck: wgpu::RenderPipeline,
 }
 
 /// Slices in one jet's vapour, on a small machine and on one with power to spare.
@@ -115,38 +121,17 @@ impl Pipelines {
 
         let materials = material_constants();
         let (near_air, shine, jet) = (include_str!("../shaders/near_air.wgsl"), include_str!("../shaders/shine.wgsl"), include_str!("../shaders/jet.wgsl"));
-        let jets = gpu.shader("jets", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, include_str!("../shaders/glass.wgsl")]);
         let casters = gpu.shader("jet shadows", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, include_str!("../shaders/sun_map.wgsl"), include_str!("../shaders/outline.wgsl")]);
         let lamps = gpu.shader("lamps", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/lamp.wgsl")]);
         let rotors = gpu.shader("rotors", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/rotor.wgsl")]);
-        let decks = gpu.shader("decks", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, &ground_shadow_wgsl(3), include_str!("../shaders/deck.wgsl")]);
         let flames = gpu.shader("flames", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/flame.wgsl")]);
         let smalls = gpu.shader("far jets", &[FRAME_WGSL, include_str!("../shaders/small.wgsl")]);
 
+        let lit = InAir::open(|thick| lit(gpu, [frame, &scene_layout, &skin_layout, ground], thick));
         let rich = gpu.quality.detail > 0;
-        let jet_constants = [("RICH", f64::from(u8::from(rich)))];
-        let on_jets = |label, fragment, blend, cull| {
-            Recipe {
-                label,
-                module: &jets,
-                groups: &[Some(frame), Some(&scene_layout), Some(&skin_layout)],
-                vertex: "vs",
-                buffers: &[Some(PLACE), Some(LOOK)],
-                fragment,
-                blend,
-                depth: DEPTH_COMPARE,
-                cull,
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                constants: &jet_constants,
-            }
-            .build(gpu)
-        };
         let without_model = |label, module, group, blend, depth, cull, topology, constants| {
             Recipe { label, module, groups: &[Some(frame), Some(group)], vertex: "vs", buffers: &[], fragment: "fs", blend: Some(blend), depth, cull, topology, constants }.build(gpu)
         };
-        let solid = on_jets("jets", "fs_solid", None, Some(wgpu::Face::Back));
-        let tint = on_jets("glass tint", "fs_tint", Some(FILTER), None);
-        let glint = on_jets("glass glint", "fs_glint", Some(ADD), None);
         let flame_constants = [("STEPS", if rich { 20.0 } else { 10.0 })];
         let triangles = wgpu::PrimitiveTopology::TriangleList;
         let flame = |depth, cull| without_model("flames", &flames, &flame_layout, ADD, depth, Some(cull), triangles, &flame_constants);
@@ -156,30 +141,65 @@ impl Pipelines {
         let flame = flame(DEPTH_COMPARE, wgpu::Face::Back);
         let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
         let small = without_model("far jets", &smalls, &small_layout, over, DEPTH_COMPARE, None, wgpu::PrimitiveTopology::TriangleStrip, &[]);
-        let canopy = on_jets("canopy from inside", "fs_canopy", Some(over), None);
         let lamp = without_model("lamps", &lamps, &flame_layout, ADD, DEPTH_COMPARE, None, wgpu::PrimitiveTopology::TriangleStrip, &[]);
         let disc = without_model("rotors", &rotors, &flame_layout, over, DEPTH_COMPARE, None, triangles, &[]);
-        let deck = Recipe {
-            label: "decks",
-            module: &decks,
-            groups: &[Some(frame), Some(&scene_layout), Some(&skin_layout), Some(ground)],
-            vertex: "vs",
-            buffers: &[Some(PLACE), Some(LOOK)],
-            fragment: "fs_deck",
-            blend: None,
-            depth: DEPTH_COMPARE,
-            cull: Some(wgpu::Face::Back),
-            topology: triangles,
-            constants: &jet_constants,
-        }
-        .build(gpu);
         let mists = gpu.shader("vapour", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/vapour.wgsl")]);
         let vapour = without_model("vapour", &mists, &flame_layout, over, DEPTH_COMPARE, None, wgpu::PrimitiveTopology::TriangleStrip, &[("SLICES", f64::from(slices(gpu)))]);
         let sun_groups = [Some(frame), Some(&caster_layout)];
         let outline = outline(gpu, &casters, &sun_groups);
         let caster = caster(gpu, &casters, &sun_groups);
-        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, solid, tint, glint, flame, flame_around, small, caster, canopy, lamp, disc, deck, outline, vapour }
+        Pipelines { scene_layout, caster_layout, skin_layout, flame_layout, small_layout, lit, flame, flame_around, small, caster, lamp, disc, outline, vapour }
     }
+
+    /// See [`InAir`].
+    pub fn suit(&mut self, gpu: &Gpu, frame: &wgpu::BindGroupLayout, ground: &wgpu::BindGroupLayout, thick: bool) {
+        let groups = [frame, &self.scene_layout, &self.skin_layout, ground];
+        self.lit.suit(thick, |thick| lit(gpu, groups, thick));
+    }
+}
+
+fn lit(gpu: &Gpu, [frame, scene, skin, ground]: [&wgpu::BindGroupLayout; 4], thick: bool) -> Lit {
+    let materials = material_constants();
+    let (near_air, shine, jet) = (include_str!("../shaders/near_air.wgsl"), include_str!("../shaders/shine.wgsl"), include_str!("../shaders/jet.wgsl"));
+    let jets = gpu.shader_in(thick, "jets", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, include_str!("../shaders/glass.wgsl")]);
+    let decks = gpu.shader_in(thick, "decks", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, &ground_shadow_wgsl(3), include_str!("../shaders/deck.wgsl")]);
+    let jet_constants = [("RICH", f64::from(u8::from(gpu.quality.detail > 0)))];
+    let on_jets = |label, fragment, blend, cull| {
+        Recipe {
+            label,
+            module: &jets,
+            groups: &[Some(frame), Some(scene), Some(skin)],
+            vertex: "vs",
+            buffers: &[Some(PLACE), Some(LOOK)],
+            fragment,
+            blend,
+            depth: DEPTH_COMPARE,
+            cull,
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            constants: &jet_constants,
+        }
+        .build(gpu)
+    };
+    let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+    let solid = on_jets("jets", "fs_solid", None, Some(wgpu::Face::Back));
+    let tint = on_jets("glass tint", "fs_tint", Some(FILTER), None);
+    let glint = on_jets("glass glint", "fs_glint", Some(ADD), None);
+    let canopy = on_jets("canopy from inside", "fs_canopy", Some(over), None);
+    let deck = Recipe {
+        label: "decks",
+        module: &decks,
+        groups: &[Some(frame), Some(scene), Some(skin), Some(ground)],
+        vertex: "vs",
+        buffers: &[Some(PLACE), Some(LOOK)],
+        fragment: "fs_deck",
+        blend: None,
+        depth: DEPTH_COMPARE,
+        cull: Some(wgpu::Face::Back),
+        topology: wgpu::PrimitiveTopology::TriangleList,
+        constants: &jet_constants,
+    }
+    .build(gpu);
+    Lit { solid, tint, glint, canopy, deck }
 }
 
 /// Draws only depth, as the sun sees it: 0 nearest the sun.
