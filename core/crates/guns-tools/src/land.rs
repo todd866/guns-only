@@ -138,6 +138,39 @@ const ALASKA: &[View] = &[
     view("alaska-tide-low", Time::Noon, (-31_500.0, 7_800.0, Sea(60.0)), 38.0, -5.0, 0.0),
     view("alaska-clear-denali", Time::Clear, (-24_000.0, 30_000.0, Sea(1500.0)), 334.0, 0.0, 0.0),
     view("alaska-clear-denali-city", Time::Clear, (-39_000.0, -14_500.0, Sea(700.0)), 346.0, -2.0, 0.0),
+    // Ice and rivers: from 3,000, 1,000 and 200 feet, and into the sun and away from it.
+    view("place-knik-3000ft", Time::Noon, (28_000.0, 14_000.0, Sea(980.0)), 118.0, -9.0, 0.0),
+    view("place-knik-1000ft", Time::Noon, (29_200.0, 11_800.0, Sea(350.0)), 105.0, -8.0, 0.0),
+    view("place-knik-200ft", Time::Gold, (31_050.0, 7_600.0, Sea(85.0)), 75.0, -4.0, 0.0),
+    view("place-knik-ice-1000ft", Time::Gold, (40_000.0, 9_600.0, Ground(300.0)), 285.0, -9.0, 0.0),
+    view("place-knik-ice-200ft", Time::Noon, (36_000.0, 8_600.0, Ground(60.0)), 290.0, -6.0, 0.0),
+    view("place-knik-front", Time::Noon, (31_250.0, 6_700.0, Sea(95.0)), 60.0, -6.0, 0.0),
+    view("place-knik-face", Time::Noon, (31_180.0, 7_150.0, Sea(75.0)), 80.0, -3.0, 0.0),
+    view("place-knik-low", Time::Noon, (30_900.0, 9_700.0, Sea(58.0)), 75.0, -2.0, 0.0),
+    view("place-bar-long", Time::Gold, (17_640.0, 18_070.0, Ground(28.0)), 300.0, -7.0, 0.0),
+    view("place-bar-soft", Time::Noon, (19_520.0, 18_600.0, Ground(45.0)), 82.0, -14.0, 0.0),
+    view("place-bars-500ft", Time::Noon, (20_600.0, 17_900.0, Ground(152.0)), 292.0, -11.0, 0.0),
+    view("place-river-to-sun", Time::Gold, (21_500.0, 19_300.0, Ground(152.0)), 262.0, -7.0, 0.0),
+    view("place-river-from-sun", Time::Gold, (13_500.0, 22_300.0, Ground(152.0)), 108.0, -7.0, 0.0),
+    view("place-river-200ft", Time::Gold, (24_000.0, 16_600.0, Ground(60.0)), 285.0, -4.0, 0.0),
+    view("place-matanuska", Time::Noon, (2_800.0, 25_300.0, Ground(300.0)), 20.0, -12.0, 0.0),
+    view("place-gorge", Time::Noon, (30_600.0, 7_900.0, Sea(170.0)), 176.0, -3.0, 0.0),
+    view("place-coast-road", Time::Noon, (-26_500.0, -35_000.0, Sea(60.0)), 120.0, -2.0, 0.0),
+    // The base from a cockpit on the ground and from the circuit.
+    view("base-stand", Time::Gold, (-36_492.0, -6_800.0, Ground(4.2)), 5.0, -1.0, LIT),
+    view("base-stand-left", Time::Gold, (-36_492.0, -6_800.0, Ground(4.2)), 285.0, 0.0, LIT),
+    view("base-taxi", Time::Noon, (-37_000.0, -6_826.0, Ground(4.2)), 252.0, -1.0, LIT),
+    view("base-hold", Time::Gold, (-37_226.0, -6_790.0, Ground(4.2)), 352.0, -3.0, LIT),
+    view("base-long-ramp", Time::Noon, (-35_900.0, -6_490.0, Ground(4.2)), 95.0, -1.0, LIT),
+    view("base-hangars", Time::Gold, (-35_100.0, -6_440.0, Ground(4.2)), 128.0, 0.0, LIT),
+    view("base-tower", Time::Noon, (-35_080.0, -6_430.0, Ground(9.0)), 128.0, 2.0, LIT),
+    view("base-walk", Time::Noon, (-36_515.0, -6_690.0, Ground(1.7)), 215.0, 3.0, LIT),
+    view("base-parking", Time::Noon, (-35_318.0, -6_978.0, Ground(1.7)), 60.0, 0.0, LIT),
+    view("base-short-final", Time::December, (-37_800.0, -6_728.0, Sea(88.0)), 80.6, -4.0, LIT),
+    view("base-final", Time::Gold, (-38_050.0, -6_770.0, Sea(105.0)), 80.6, -4.0, LIT),
+    view("base-circuit", Time::Gold, (-36_800.0, -8_400.0, Sea(518.0)), 40.0, -20.0, LIT),
+    view("base-car-park", Time::Noon, (-35_330.0, -7_000.0, Ground(20.0)), 60.0, -12.0, LIT),
+    view("base-gate", Time::Noon, (-34_700.0, -7_250.0, Ground(60.0)), 330.0, -14.0, LIT),
     // Helicopter places, from low down.
     view("alaska-lift-december", Time::December, (43_560.0, 4_000.0, Ground(18.0)), 90.0, -4.0, 0.0),
     view("alaska-lift-far-december", Time::December, (42_900.0, 4_500.0, Ground(140.0)), 125.0, -7.0, 0.0),
@@ -238,8 +271,20 @@ pub fn run(args: &[String]) {
     }
 }
 
+/// The aircraft that stand about at home.
+fn with_parked(stage: &mut Stage, map: &Map) -> Frame {
+    let mut frame = Frame::default();
+    frame.others.extend(guns_app::land::parked(map, map.home().threshold));
+    if !frame.others.is_empty() {
+        let files = guns_app::Assets::read_with(&assets(), &maps::ALASKA).expect("the jet");
+        stage.load_jets(&files);
+        stage.load_heavies();
+    }
+    frame
+}
+
 fn draw(stage: &mut Stage, map: &Map, views: &[&View], dir: &str) {
-    let frame = Frame::default();
+    let frame = with_parked(stage, map);
     for view in views {
         let start = std::time::Instant::now();
         stage.land().season = view.season(map);
@@ -260,7 +305,7 @@ fn draw(stage: &mut Stage, map: &Map, views: &[&View], dir: &str) {
 /// seen as a hitch.
 fn cost(stage: &mut Stage, map: &Map, views: &[&View]) {
     let timed = std::env::var("GUNS_TIMED").ok().and_then(|n| n.parse().ok()).unwrap_or(300usize);
-    let frame = Frame::default();
+    let frame = with_parked(stage, map);
     println!("{:24} {:>8} {:>12} {:>8} {:>16}", "", "frame ms", "choosing ms", "at worst", "roads, buildings");
     for view in views {
         stage.land().season = view.season(map);

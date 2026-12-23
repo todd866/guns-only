@@ -1,0 +1,67 @@
+//! What stands about at Elmendorf that the towns file has no word for. Masts, holding points and paving are where the
+//! public map has them; which aircraft are parked where is invented.
+
+use guns_core::JetKind;
+
+/// An aircraft left standing: what, where, east and north, and the compass heading of its nose, degrees.
+#[derive(Clone, Copy, Debug)]
+pub struct Parked {
+    pub kind: JetKind,
+    pub at: [f64; 2],
+    pub heading_deg: f64,
+}
+
+const fn parked(kind: JetKind, east: f64, north: f64, heading_deg: f64) -> Parked {
+    Parked { kind, at: [east, north], heading_deg }
+}
+
+/// Beside the way out from the stand, and along the long ramp.
+pub const PARKED: [Parked; 16] = [
+    parked(JetKind::F22, -36_533.0, -6_704.0, 88.0),
+    parked(JetKind::F22, -36_534.0, -6_728.0, 88.0),
+    parked(JetKind::F22, -36_535.0, -6_752.0, 88.0),
+    parked(JetKind::F22, -36_536.0, -6_776.0, 88.0),
+    parked(JetKind::F22, -36_440.0, -6_716.0, 268.0),
+    parked(JetKind::F22, -36_441.0, -6_740.0, 268.0),
+    parked(JetKind::F22, -36_443.0, -6_788.0, 268.0),
+    parked(JetKind::Airlifter, -35_410.0, -6_476.0, 0.0),
+    parked(JetKind::Airlifter, -35_350.0, -6_476.0, 0.0),
+    parked(JetKind::Airlifter, -35_290.0, -6_476.0, 0.0),
+    parked(JetKind::Airlifter, -35_170.0, -6_476.0, 0.0),
+    parked(JetKind::Airlifter, -35_110.0, -6_476.0, 0.0),
+    parked(JetKind::Tanker, -35_045.0, -6_474.0, 0.0),
+    parked(JetKind::Tanker, -34_990.0, -6_474.0, 0.0),
+    parked(JetKind::Radar, -34_925.0, -6_474.0, 0.0),
+    parked(JetKind::Radar, -34_872.0, -6_474.0, 0.0),
+];
+
+/// Height of an aircraft's middle over the ground it stands on, metres.
+pub fn standing(kind: JetKind) -> f64 {
+    match kind {
+        JetKind::Airlifter => 4.75,
+        JetKind::Tanker => 5.35,
+        JetKind::Radar => 4.75,
+        _ => 1.95,
+    }
+}
+
+/// Tall lamps over the ramps.
+pub const MASTS: [[f64; 2]; 34] = [
+    [-36_510.0, -6_094.0], [-36_395.0, -6_075.0], [-36_348.0, -6_067.0], [-36_108.0, -6_027.0], [-35_237.0, -5_419.0], [-35_205.0, -5_493.0],
+    [-35_203.0, -5_595.0], [-35_188.0, -5_373.0], [-35_233.0, -5_703.0], [-34_915.0, -5_317.0], [-34_947.0, -5_538.0], [-34_949.0, -5_783.0],
+    [-34_091.0, -5_385.0], [-34_201.0, -5_360.0], [-34_046.0, -5_703.0], [-34_097.0, -5_691.0], [-34_148.0, -5_678.0], [-34_210.0, -5_706.0],
+    [-34_009.0, -5_649.0], [-33_849.0, -5_026.0], [-33_969.0, -4_963.0], [-33_776.0, -5_136.0], [-34_012.0, -5_579.0], [-33_974.0, -5_543.0],
+    [-33_965.0, -5_500.0], [-33_950.0, -5_423.0], [-33_988.0, -5_459.0], [-33_960.0, -5_396.0], [-36_984.0, -7_067.0], [-37_152.0, -7_093.0],
+    [-37_397.0, -7_131.0], [-37_494.0, -7_149.0], [-34_122.0, -5_684.0], [-34_174.0, -5_672.0],
+];
+
+/// Where a jet waits before the runway. The last is the one everybody uses on the way out to 06.
+pub const HOLDS: [[f64; 2]; 6] =
+    [[-35_608.0, -6_427.0], [-35_968.0, -6_487.0], [-36_463.0, -6_570.0], [-35_133.0, -6_348.0], [-34_781.0, -6_315.0], [-37_233.4, -6_745.0]];
+
+/// The building on the flight line that the control tower stands on.
+pub const TOWER: [f64; 2] = [-34_900.0, -6_572.0];
+
+/// How far from the middle of the field any of it is looked for.
+pub const MIDDLE: [f64; 2] = [-35_600.0, -6_400.0];
+pub const REACH: f64 = 2_900.0;

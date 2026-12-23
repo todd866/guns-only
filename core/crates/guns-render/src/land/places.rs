@@ -2,12 +2,14 @@
 //! of the canyon, both invented. And the lights of every map's runways.
 
 use guns_core::{V3, math, units::deg, v3};
-use guns_world::{Ground, Map, Runway, maps, runway};
+use guns_world::{Ground, Map, Runway, base, maps, runway};
 
 use super::LandError;
 use super::bake::{chance, hash};
+use super::clear::Built;
 use super::crowd::{ALWAYS, Placed, turned};
 use super::kit::Kit;
+use super::plants::Soil;
 
 pub struct Standing {
     pub item: usize,
@@ -29,10 +31,11 @@ pub struct Visitor {
     pub room: f64,
 }
 
-/// The village, the airfield and the visitors, each with a point of its own from which its things are
+/// The village, the airfield, the visitors, the ice in the lakes and the real airfield, each with a point of its own from which its things are
 /// placed, so that they do not shake for want of digits.
-pub const ORIGINS: usize = 3;
+pub const ORIGINS: usize = 5;
 const VISITING: usize = 2;
+const AFLOAT: usize = 3;
 
 /// A strip or a round patch on the ground, metres, from one end to the other.
 pub struct Mark {
@@ -62,6 +65,9 @@ pub struct Places {
     settled: usize,
     visitors: Vec<Visitor>,
 }
+
+/// The water before the Knik glacier and the lake behind it: middle, width and height, metres.
+const LAKES: [[f64; 4]; 2] = [[30_600.0, 8_600.0, 3_600.0, 9_500.0], [33_400.0, -3_000.0, 6_600.0, 5_200.0]];
 
 pub const VILLAGE: [f64; 2] = [29_480.0, 30_930.0];
 
@@ -94,17 +100,52 @@ impl Mark {
 }
 
 impl Places {
-    pub fn new(kit: &Kit, ground: &Ground) -> Result<Places, LandError> {
-        let origins = [v3(VILLAGE[0], 0.0, VILLAGE[1]), v3(runway::THRESHOLD.x, 0.0, runway::THRESHOLD.z), v3(1e9, 0.0, 1e9)];
+    /// `soil` says where there is ice for some to float, and `built` where the taxiways are.
+    pub fn new(kit: &Kit, ground: &Ground, soil: Option<&Soil>, built: Option<&Built>) -> Result<Places, LandError> {
+        let origins = [v3(VILLAGE[0], 0.0, VILLAGE[1]), v3(runway::THRESHOLD.x, 0.0, runway::THRESHOLD.z), v3(1e9, 0.0, 1e9), v3(LAKES[0][0], 0.0, LAKES[0][1]), v3(base::MIDDLE[0], 0.0, base::MIDDLE[1])];
         let map = ground.map();
         let mut p = Places { map, origins, standing: Vec::new(), lanes: Vec::new(), lawns: Vec::new(), lamps: Vec::new(), settled: 0, visitors: Vec::new() };
         if *map == maps::CANYON {
             p.airfield(kit, ground)?;
             p.village(kit, ground)?;
         }
+        if let Some(soil) = soil.filter(|_| *map == maps::ALASKA) {
+            p.float_ice(kit, ground, soil)?;
+        }
+        if let Some(built) = built {
+            super::base::furnish(&mut p, kit, ground, built)?;
+        }
         map.runways.iter().filter(|r| r.lit).for_each(|r| p.light(r));
         p.settled = p.standing.len();
         Ok(p)
+    }
+
+    /// What has broken off the Knik glacier, in the lakes along its foot: most and largest near the ice.
+    fn float_ice(&mut self, kit: &Kit, ground: &Ground, soil: &Soil) -> Result<(), LandError> {
+        let kinds = ["berg a", "berg b", "berg c"].map(|name| kit.find(name));
+        const APART: f64 = 65.0;
+        for (l, [east, north, wide, tall]) in LAKES.into_iter().enumerate() {
+            let (columns, rows) = ((wide / APART) as i32, (tall / APART) as i32);
+            for (i, j) in (0..rows).flat_map(|j| (0..columns).map(move |i| (i, j))) {
+                let pick = |seed: u32| chance(hash(i + 977 * l as i32, j, 740 + seed)) as f64;
+                let p = [east + (i as f64 - columns as f64 * 0.5 + pick(0)) * APART, north + (j as f64 - rows as f64 * 0.5 + pick(1)) * APART];
+                if soil.cover_at(p[0], p[1])[2] < 0.97 {
+                    continue;
+                }
+                let icy = |r: f64| (0..8).filter(|k| { let (s, c) = (*k as f64 * 0.785).sin_cos(); soil.kinds_at(p[0] + s * r, p[1] + c * r)[0] > 0.5 }).count() as f64 / 8.0;
+                let near = (icy(180.0) * 1.6 + icy(450.0) + icy(900.0) * 0.5).min(1.4);
+                if pick(2) > 0.10 + 0.50 * near || near == 0.0 {
+                    continue;
+                }
+                let size = (0.35 + 1.9 * pick(3).powi(4)) * (0.6 + 0.5 * near);
+                let item = kinds[(pick(4) * 2.999) as usize].clone()?;
+                let heading = pick(5) * core::f64::consts::TAU;
+                let at = v3(p[0], ground.height(p[0], p[1]) - 0.2, p[1]);
+                let placed = Placed { at: (at - self.origins[AFLOAT]).to_f32(), scale: size as f32, turn: turned(heading), tint: [0, 0, 0, ALWAYS], tall: kit.items[item].height() * size as f32, origin: AFLOAT as u32 };
+                self.standing.push(Standing { item, at, heading, placed });
+            }
+        }
+        Ok(())
     }
 
     /// Send the last visitors home and put these where they want to be.
@@ -144,7 +185,7 @@ impl Places {
     }
 
     /// Set something down. On a slope it stands where the lowest part of it touches.
-    fn stand(&mut self, kit: &Kit, ground: &Ground, name: &str, at: [f64; 2], heading: f64) -> Result<(), LandError> {
+    pub(super) fn stand(&mut self, kit: &Kit, ground: &Ground, name: &str, at: [f64; 2], heading: f64) -> Result<(), LandError> {
         let item = kit.find(name)?;
         let r = kit.items[item].spread() as f64 * 0.7;
         let low = [(0.0, 0.0), (r, r), (-r, r), (r, -r), (-r, -r)].iter().map(|(e, n)| ground.height(at[0] + e, at[1] + n)).fold(f64::MAX, f64::min);
