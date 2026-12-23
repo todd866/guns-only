@@ -373,6 +373,8 @@ impl Chooser {
                 "THE COMPUTER IS THE OTHER ONE".into()
             } else if self.people > 1 {
                 "PLAYER 2 IS HERE".into()
+            } else if line == Some(Line::Fly(Go::Tow)) {
+                "BETTER WITH A SECOND CONTROLLER: SOMEBODY TO WATCH THE WING".into()
             } else {
                 "WANTS A SECOND CONTROLLER. WITHOUT ONE, THE COMPUTER IS THE OTHER".into()
             };

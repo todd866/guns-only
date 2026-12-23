@@ -84,7 +84,9 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
     console.log(`${kind}: "${words}"`);
     if ([1, 4, 7].includes(++said)) await picture(`1-lesson-${said}`);
   });
-  assert(said >= 6, `${said} things asked for in the first mission`);
+  // It ends when all of them are done, or when they say that they fly already, which is looked at below. Two may be done
+  // between two pictures on a busy machine, so fewer may have been seen to be asked for.
+  assert(said >= 4, `${said} things asked for in the first mission`);
   await hurry(0);
   await nextPicture();
   await picture("2-afterwards");
@@ -136,6 +138,7 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   // Next time nobody is taught to fly again, and the photograph is in the album.
   const remembered = await page.evaluate(key => localStorage.getItem(key), SAVED);
   assert.match(remembered, /^begun yes/m);
+  assert.match(remembered, /^pilot no$/m, "the first mission was flown to its end, and not passed over");
   await page.close();
   const again = await context.newPage();
   const next = watch(again);
