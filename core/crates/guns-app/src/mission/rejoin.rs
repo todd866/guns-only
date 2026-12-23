@@ -79,24 +79,14 @@ pub fn most(off: f64) -> f64 {
     (if off < LINE { 50.0 - 20.0 * ramp(off, 15.0, LINE) } else { 30.0 - 20.0 * ramp(off, LINE, 70.0) }) * KT
 }
 
-/// A person who leads makes the calls. Left unsaid this long, seconds, the turn begins, or the other goes on, without them.
-const UNSAID: [f64; 2] = [12.0, 8.0];
-/// Nobody has called it, and by here, metres, the other sees for himself that he has to go past. (ours)
+/// A person who leads and has not turned after this long, seconds, is joined as he goes.
+const STRAIGHT: f64 = 12.0;
+/// How long most take to begin to, seconds. (ours)
+const LOOKS: f64 = 3.0;
+/// By here, metres, whoever joins sees for himself that he has to go past, if nobody has told him. (ours)
 const SEES: f64 = 1.25 * LATE;
-
-/// A person who leads. The book has him begin it with a call and watch the other all the way in (6.20.1.1, 6.20.1.2), and
-/// so what he sees of the other's speed he has to say: the other is not shown it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Caller {
-    pub begun: bool,
-    /// He has pressed for the next call.
-    calls: bool,
-    /// Seconds that a call has been waited for.
-    waits: f64,
-    /// How far off the other was, metres, when he was first too fast, and when he was told to go past.
-    pub seen: Option<f64>,
-    pub told: Option<f64>,
-}
+/// How fast the other was coming is kept for the end from each of these, feet.
+const MARKS: [f64; 4] = [3_000.0, 2_000.0, 1_000.0, 500.0];
 
 /// How somebody went past.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -149,10 +139,7 @@ pub enum Verdict {
 #[derive(Clone, Copy, Debug, Default)]
 struct Told {
     call: bool,
-    hot: bool,
     past: bool,
-    back: bool,
-    loose: bool,
     end: bool,
 }
 
@@ -188,8 +175,12 @@ pub struct Rejoin {
     told: Told,
     /// Which way he really went, when it is a person who leads.
     turned: Option<f64>,
-    /// There when it is a person who leads.
-    pub caller: Option<Caller>,
+    /// There when it is a person who leads: how long he has flown straight on, seconds, until he turns and it begins. What he
+    /// sees of the other's speed only he is shown, and he says it aloud.
+    pub led: Option<f64>,
+    begun: bool,
+    /// How fast the other was coming when he first came within each of [`MARKS`].
+    pub marks: Vec<Closing>,
     /// How long it took, once it is over.
     pub took: Option<f64>,
     /// The way he has come, as metres to the inside of the leader and ahead of him, some times a second.
@@ -225,7 +216,9 @@ impl Rejoin {
             pace: KNOTS,
             told: Told::default(),
             turned: None,
-            caller: None,
+            led: None,
+            begun: false,
+            marks: Vec::new(),
             took: None,
             trail: Vec::new(),
         }
@@ -245,7 +238,9 @@ impl Rejoin {
         let from = GOES[self.go % GOES.len()];
         // Whoever comes in too fast needs the room to see it, and to be told.
         let nearer = if self.short && from.faster < 60.0 { NEARER } else { 1.0 };
-        From { behind: from.behind * nearer, inside: from.inside * nearer, ..from }
+        // A person who leads takes a moment to begin his turn, and the other is coming all that while.
+        let meanwhile = if self.short { from.faster * KT * LOOKS } else { 0.0 };
+        From { behind: from.behind * nearer + meanwhile, inside: from.inside * nearer, ..from }
     }
     /// Which way he turns: right is 1.
     fn turn(&self) -> f64 {
@@ -264,41 +259,13 @@ impl Rejoin {
         }
     }
 
-    /// Whether a person leads. The computer makes its calls when they are due.
-    pub fn led_by_a_person(&mut self, is: bool) {
-        if is != self.caller.is_some() {
-            self.caller = is.then(|| Caller { begun: self.now > 0.0, ..Default::default() });
-        }
+    /// Whether a person leads, and whether he has begun to turn. That is what begins it: nobody has to say or press anything.
+    pub fn led_by_a_person(&mut self, is: bool, turning: bool) {
+        self.led = is.then(|| self.led.unwrap_or(0.0));
+        self.begun |= !is || turning;
     }
-
-    /// What he would say if he pressed for it now.
-    pub fn call(&self) -> Option<&'static str> {
-        let caller = self.caller.as_ref()?;
-        match self.part {
-            _ if self.took.is_some() => None,
-            Part::Coming if !caller.begun => Some(if self.turns_right() { "TWO, REJOIN RIGHT" } else { "TWO, REJOIN LEFT" }),
-            Part::Coming if self.is_there() => Some("SLIDE IN"),
-            Part::Coming if caller.told.is_none() && self.now > CALLS && self.trail.last().is_some_and(|p| p[0] * p[0] + p[1] * p[1] > 110.0 * 110.0) => Some("TOO FAST. GO PAST ME"),
-            Part::Past if self.past.is_some() => Some("COME BACK IN"),
-            _ => None,
-        }
-    }
-    pub fn he_calls(&mut self) {
-        if self.call().is_some()
-            && let Some(c) = &mut self.caller
-        {
-            c.calls = true;
-        }
-    }
-    /// Has it been said, or waited for long enough? With the computer leading everything is said in time.
-    fn said(&mut self, patience: f64) -> bool {
-        let Some(c) = &mut self.caller else { return true };
-        c.waits += DT;
-        let said = c.calls || c.waits > patience;
-        if said {
-            (c.calls, c.waits) = (false, 0.0);
-        }
-        said
+    pub fn has_begun(&self) -> bool {
+        self.led.is_none() || self.begun
     }
     fn is_there(&self) -> bool {
         self.there > THERE
@@ -346,12 +313,9 @@ impl Rejoin {
             self.aim(flight);
             return;
         }
-        if self.caller.is_some_and(|c| !c.begun) {
-            // They fly straight on until it is called.
-            let begun = self.said(UNSAID[0]);
-            if let Some(c) = &mut self.caller {
-                c.begun = begun;
-            }
+        if !self.has_begun() {
+            self.led = self.led.map(|t| t + DT);
+            self.begun = self.led.is_some_and(|t| t > STRAIGHT);
             self.aim(flight);
             return;
         }
@@ -380,6 +344,11 @@ impl Rejoin {
             self.way[1] += below * DT;
             self.way[2] += self.off() * DT;
             let most = most(self.off());
+            // Whoever begins nearer than a mark was never at it.
+            while self.marks.len() < MARKS.len() && far < MARKS[self.marks.len()] * FT {
+                let from = MARKS[self.marks.len()] * FT;
+                self.marks.push(Closing { speed: faster, most, from: if from - far > 60.0 { 0.0 } else { from } });
+            }
             if far < NEAR && (self.closing.most == 0.0 || faster / most > self.closing.speed / self.closing.most) {
                 self.closing = Closing { speed: faster, most, from: far };
             }
@@ -402,30 +371,19 @@ impl Rejoin {
         self.there = if self.short && facts.off.length() < ABOUT && facts.closing.abs() < 3.0 { self.there + DT } else { 0.0 };
         let needs = faster.max(0.0) * faster.max(0.0) / (2.0 * room);
         let too_fast = self.part == Part::Coming && self.now > CALLS && far < NEAR && far > 90.0 && self.along < -25.0 && (needs > SLOWS || hot && far < 0.8 * NEAR);
-        let goes_past = match &mut self.caller {
-            None => too_fast,
-            Some(c) => {
-                let called = c.calls && self.part == Part::Coming && self.there <= THERE;
-                // Whoever sees it before the book would is right as well. Close in there is nothing left to say.
-                if (too_fast && far > 0.5 * LATE || called && hot) && c.seen.is_none() {
-                    c.seen = Some(far);
-                }
-                if called {
-                    (c.calls, c.waits, c.told) = (false, 0.0, Some(far));
-                }
-                called || too_fast && (far < SEES || c.told.is_some())
-            }
-        };
+        // With a person ahead of him he is told by that person, or finds out late. When he then does what the book says, power all
+        // the way back or a course that passes behind, the circle goes with him.
+        let across = (me.vel - him.vel - him.swing().cross(to)).dot(right) * self.turn();
+        let passes = self.side + across * (-self.along - self.length) / forward.max(1.0) < -10.0;
+        let goes_past = too_fast && (self.led.is_none() || far < SEES || passes || frame.player.throttle < 0.05);
         let settled = facts.phase == WingPhase::Settled && facts.settled > LOOSE || self.is_there();
-        let asked_in = matches!(self.part, Part::Coming | Part::Back) && !goes_past && settled && self.said(UNSAID[1]);
-        let asked_back = self.part == Part::Past && self.past.is_some() && forward < 2.5 && self.said(UNSAID[1]);
         self.part = match self.part {
             Part::Coming if goes_past => Part::Past,
             // Once it is decided it is decided. Somebody who has slowed down too much to get across has nothing to go past.
             Part::Past if self.past.is_none() && faster < 2.0 * KT => Part::Coming,
-            Part::Past if asked_back => Part::Back,
+            Part::Past if self.past.is_some() && forward < 2.5 => Part::Back,
             Part::Back if self.side > 14.0 => Part::Coming,
-            Part::Coming | Part::Back if asked_in => {
+            Part::Coming | Part::Back if settled => {
                 flight.wing.join(LEADER, self.place(FINGERTIP).of(flight.wing.build));
                 Part::Beside
             }
@@ -486,9 +444,15 @@ impl Rejoin {
         let kept = flight.wing.keeps_the_power();
         self.pace = if kept && power == 0.0 { approach(self.pace, flight.jet.cas() / KT, 40.0 * dt) } else { self.pace + power.clamp(-1.0, 1.0) * QUICKER * dt };
         self.pace = self.pace.clamp(SPAN.0, SPAN.1);
+        // All the way back is the brake here as well, and he is left with the speed he has when he lets go.
+        let brakes = power < -0.9 && !kept;
+        if brakes {
+            self.pace = (flight.jet.cas() / KT).clamp(SPAN.0, SPAN.1);
+        }
+        let power = if brakes { -1.0 } else { 0.0 };
         match intent {
-            Intent::Lean(l) => Intent::Lean(Lean { power: 0.0, speed: self.pace * KT, ..l }),
-            Intent::Ring(r) => Intent::Ring(Ring { power: 0.0, speed: self.pace * KT, ..r }),
+            Intent::Lean(l) => Intent::Lean(Lean { power, speed: self.pace * KT, ..l }),
+            Intent::Ring(r) => Intent::Ring(Ring { power, speed: self.pace * KT, ..r }),
             other => other,
         }
     }
@@ -501,32 +465,15 @@ impl Rejoin {
         let side = if self.turns_right() { "right" } else { "left" };
         let once = |told: &mut bool, is: bool| is && !std::mem::replace(told, true);
         let t = &mut self.told;
-        if once(&mut t.call, self.now > if self.caller.is_some() { 0.0 } else { 0.4 }) {
+        // Two people beside each other say what they like.
+        if !self.short && once(&mut t.call, self.now > 0.4) {
             b.speech.say(words.say("rejoin.call", &[side]));
             b.speech.say(words.say("rejoin.two", &[]));
         }
-        // A leader who did not say it did not say it.
-        let called = self.caller.is_none_or(|c| c.told.is_some());
-        if once(&mut t.hot, called && self.part == Part::Past && self.past.is_none()) {
-            b.speech.cut_in(words.say("rejoin.hot", &[]));
-        }
-        if once(&mut t.past, self.past.is_some()) {
+        if !self.short && once(&mut t.past, self.past.is_some()) {
             b.speech.cut_in(words.say("rejoin.past", &[]));
         }
-        if once(&mut t.back, self.part == Part::Back) {
-            b.speech.say(words.say("rejoin.back", &[]));
-        }
-        if once(&mut t.loose, self.part == Part::Beside) {
-            b.speech.say(words.say("rejoin.close", &[]));
-        }
         if self.took.is_some() && once(&mut t.end, true) {
-            let fact = match self.verdict() {
-                Verdict::WentPast => "past",
-                Verdict::Saved => "saved",
-                Verdict::Under | Verdict::InFront => "under",
-                Verdict::Joined => "joined",
-            };
-            b.speech.cut_in(words.say("rejoin.end", &[fact]));
             self.finish(b, career);
         }
     }

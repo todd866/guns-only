@@ -1,7 +1,7 @@
 //! Two people in two jets on one screen: every pair of hands, good and bad, and then they change about.
 
 use guns_app::pair::{LEAD, WING};
-use guns_app::mission::rejoin::{Part, Verdict};
+use guns_app::mission::rejoin::{Part, Verdict, most};
 use guns_app::scripted::{Player, Skill};
 use guns_app::{App, Go, Page};
 use guns_core::units::to_kt;
@@ -98,8 +98,18 @@ impl Sofa {
             p.player = hands(p.device, p.skill, p.easy);
         }
         let from = self.time;
+        let p = self.app.pair().unwrap();
+        let speaks = p.lead.is_some_and(|i| self.people[i].skill == Skill::Expert);
         while !self.app.pair().unwrap().is_done() {
             self.pictures(1);
+            // A leader who has done this before reads the figure on his half and says it. They sit beside each other.
+            let p = self.app.pair().unwrap();
+            let r = p.rules();
+            let faster = p.ships[WING].player().cas - p.ships[LEAD].player().cas;
+            let too_fast = r.part == Part::Coming && r.now > 2.0 && p.ships[WING].shown.wing.distance > 250.0 && faster > most(r.off());
+            if let Some(i) = p.wing {
+                self.people[i].player.told = speaks && (too_fast || self.people[i].player.told && r.part == Part::Coming && faster > 8.0);
+            }
             assert_eq!(self.app.note(), None, "nothing over the middle of both halves");
             let p = self.app.pair().unwrap();
             assert!(p.crashed.is_none(), "{:?} after {:.0} s", p.ships.each_ref().map(|s| s.flight.fault), self.time - from);
@@ -112,7 +122,7 @@ impl Sofa {
 #[test]
 fn two_people_join_and_change_about() {
     use {Device::*, Skill::*};
-    let mut well = 0;
+    let (mut well, mut told, mut silent) = (0, (0, 0), (0, 0));
     for (a, b) in [
         ((Pad, Expert, true), (Pad, Expert, true)),
         ((Pad, First, true), (Pad, First, true)),
@@ -126,17 +136,21 @@ fn two_people_join_and_change_about() {
             let took = s.round();
             let p = s.app.pair().unwrap();
             let (r, st) = (p.rules(), p.steady);
-            let c = r.caller.unwrap();
-            assert!(c.begun);
             println!(
                 "{a:?} and {b:?}, {go}, {:?} leads: {:?} in {took:.0} s, {:.0} kt where {:.0} is the most; he held {:.0} to {:.0} degrees, {:.0} to {:.0} knots",
                 p.lead, r.verdict(), to_kt(r.closing.speed), to_kt(r.closing.most), st.bank[0], st.bank[1], st.knots[0], st.knots[1]
             );
-            // Every second go is far too fast. Somebody who has led before says so, and then it goes well.
-            let leads = [a, b][p.lead.unwrap()];
-            assert_eq!(c.told.is_some(), go % 2 == 1 && leads.1 == Expert, "{c:?}");
-            assert!(go % 2 == 0 || c.seen.is_some());
-            assert!(c.told.is_none() || r.verdict() == Verdict::WentPast, "{:?}", r.verdict());
+            // What the end shows of how fast he came, from as far out as he began.
+            let marks: Vec<_> = r.marks.iter().filter(|m| m.from > 0.0).map(|m| (m.from as i32, to_kt(m.speed) as i32)).collect();
+            assert!(!marks.is_empty() && marks.is_sorted_by(|a, b| a.0 > b.0), "{marks:?}");
+            assert!(go % 2 == 0 || marks[0].1 > 50, "every second go comes in too fast: {marks:?}");
+            assert!(p.run().speech.showing().is_none(), "two people say it themselves");
+            // Too fast, and told so in time or left to find out.
+            if go % 2 == 1 {
+                let spoken = [a, b][p.lead.unwrap()].1 == Expert;
+                let (well, all) = if spoken { &mut told } else { &mut silent };
+                (*well, *all) = (*well + u32::from(matches!(r.verdict(), Verdict::WentPast | Verdict::Joined)), *all + 1);
+            }
             well += u32::from(matches!(r.verdict(), Verdict::Joined | Verdict::WentPast));
             assert!((20.0..180.0).contains(&took));
             let lead = p.lead;
@@ -146,7 +160,8 @@ fn two_people_join_and_change_about() {
             assert!(!p.is_done() && p.wing == lead, "they change about");
         }
     }
-    println!("{well} of 20 flown well");
+    println!("{well} of 20 flown well. Too fast and told so: {} of {}. Not told: {} of {}", told.0, told.1, silent.0, silent.1);
+    assert!(told.0 + 1 >= told.1, "it goes well when the leader speaks: {told:?}");
     assert!(well >= 14, "{well}");
 }
 
@@ -238,35 +253,29 @@ fn the_menu_is_about_whoever_opened_it() {
     assert_eq!((s.app.page(), s.app.chooser()), (Page::Paused, 1));
 }
 
-/// Whoever joins is not shown how fast it looks: that is for the leader to say. If he says nothing the other sees it late.
+/// Nobody has to press or say anything for it to begin: the leader turns. The one who joins is not shown how fast it looks, and
+/// when nobody has told him he finds out late.
 #[test]
-fn a_leader_says_when_to_begin_and_when_to_go_past() {
+fn it_begins_when_the_leader_turns() {
     let mut s = Sofa::new(vec![Person::new(1, Device::Pad, Skill::Expert, true), Person::new(2, Device::Pad, Skill::Expert, true)]);
-    let call = |s: &Sofa| s.app.pair().unwrap().rules().call();
-    // Nobody's hands on anything, or the scripted leader would say it.
     for p in &mut s.people {
         p.idle = true;
     }
     s.app.fly_to(Go::Pair, &DeviceInput::default());
     s.pictures(60 * 3);
-    assert!(call(&s).is_some_and(|c| c.starts_with("TWO, REJOIN")));
-    assert_eq!(s.app.pair().unwrap().rules().now, 0.0, "they fly on until he calls");
-    // Held it looks, and says nothing. Tapped it calls.
-    s.people[0].holding = button::A;
-    s.pictures(60);
-    s.people[0].holding = 0;
-    s.pictures(5);
-    assert_eq!(s.app.pair().unwrap().rules().now, 0.0);
-    s.press(0, button::A);
-    s.pictures(60 * 2);
-    assert_eq!(call(&s), Some("TOO FAST. GO PAST ME"));
-    s.press(0, button::A);
-    s.pictures(3);
-    let r = s.app.pair().unwrap().rules();
-    assert!(r.part == Part::Past && r.caller.unwrap().told.is_some());
+    let rules = |s: &Sofa| (s.app.pair().unwrap().rules().has_begun(), s.app.pair().unwrap().rules().now);
+    assert_eq!(rules(&s), (false, 0.0), "they fly straight on");
+    s.people[0].idle = false;
+    s.pictures(60 * 3);
+    assert!(rules(&s).0 && rules(&s).1 > 0.5);
+    // And whoever waits for ever is joined as he goes.
+    s.people[0].idle = true;
+    s.app.fly_to(Go::Pair, &DeviceInput::default());
+    s.pictures(60 * 13);
+    assert!(rules(&s).0);
 }
 
-/// Each has three or four things to try, one at a time, with whatever they hold. Doing them is what ends it, and nobody is
+/// Each has two to four things to try, one at a time, with whatever they hold. Doing them is what ends it, and nobody is
 /// asked twice for the same seat.
 #[test]
 fn each_seat_has_a_few_things_to_try_once() {
@@ -274,7 +283,7 @@ fn each_seat_has_a_few_things_to_try_once() {
         let mut s = Sofa::new(vec![Person::new(1, a, Skill::Expert, true), Person::new(2, b, Skill::Expert, true)]);
         s.pictures(1);
         for place in 0..2 {
-            assert!((3..=4).contains(&s.app.tries_together(place).unwrap().marks().len()));
+            assert!((2..=4).contains(&s.app.tries_together(place).unwrap().marks().len()));
         }
         for round in 0..4 {
             // The scripted two never look round, so each of them does it once by hand.

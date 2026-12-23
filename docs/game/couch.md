@@ -23,15 +23,15 @@ The leader's job and the other's are both out of the book that [facts.md](facts.
 of bank, 300 knots, and smooth. Two joins: about thirty knots faster, low, on the inside, and past behind the leader if that was too
 fast. Every second go starts too fast. The end puts both of them beside the book.
 
-- **The leader sees it and has to say it.** The book has the leader begin with a call and watch the other all the way in, and only he is
-  shown how fast the other is coming and what the book allows. One button, tapped, is his next call: "Two, rejoin left", "Go past me",
-  "Come back in", "Slide in". The other has his own speed and the picture out of the window. Say nothing, and he sees it late. The end says
-  how far out it was called. Keeping the figures from the other is ours. (judgement)
+- **The leader sees it and has to say it.** The book has him watch the other all the way in, and only he is shown how fast the other is
+  coming and what the book allows. They sit beside each other, so he says it aloud, in his own words: there is no button for it, and
+  the game puts no words in anybody's mouth. It begins when he turns. Say nothing, and the other finds out late. The end shows how
+  fast he came at 3,000, 2,000, 1,000 and 500 feet. Keeping the figures from the other is ours. (judgement)
 - Two jets, so anybody can spoil it for the other: a leader who rocks about is hard to join. Touch, and both go down and it begins again.
 - The leader may turn the other way from the one he was told. The rules turn with him.
 - Somebody new has easy flying: lean, and let go. Beside a leader who turns, letting go turns with him.
 - We begin nearer than the mission for one does, and near enough counts as beside him, so that it stays short. (judgement)
-- Alone, the computer has the other jet, and there is one picture.
+- Alone, the computer has the other jet, there is one picture, and the figures are on it whichever jet it is.
 
 ## What a picture each costs
 

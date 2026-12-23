@@ -22,8 +22,8 @@ const PILOT_BY_THUMB: &[Deed] = &[Deed::Say, Deed::Go];
 const HOIST: &[Deed] = &[Deed::Say, Deed::Tell, Deed::Cable, Deed::Steady];
 const HOIST_BY_THUMB: &[Deed] = &[Deed::Say, Deed::Tell, Deed::Cable];
 /// With easy flying his speed is held for him.
-const LEADS_EASY: &[Deed] = &[Deed::Say, Deed::Roll, Deed::Watch];
-const LEADS: &[Deed] = &[Deed::Say, Deed::Roll, Deed::Speed, Deed::Watch];
+const LEADS_EASY: &[Deed] = &[Deed::Roll, Deed::Watch];
+const LEADS: &[Deed] = &[Deed::Roll, Deed::Speed, Deed::Watch];
 /// A slide moves a ring, up and down as well as across.
 const JOINS_BY_THUMB: &[Deed] = &[Deed::Roll, Deed::Speed, Deed::Watch];
 const JOINS: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Speed, Deed::Watch];
@@ -107,9 +107,7 @@ pub fn paired(pair: &Pair, place: usize, grip: &Grip) -> Option<Doing> {
     let ship = pair.ship_of(place).filter(|_| !pair.is_done() && pair.crashed.is_none())?;
     let easy = pair.easy[place] || pair.devices[place] == Device::Remote;
     let bank = to_deg(pair.ships[ship].player().att.heading_pitch_bank().2).abs();
-    let said = pair.rules().caller.is_some_and(|c| c.begun);
     let now = vec![
-        (Deed::Say, said),
         (Deed::Roll, grip.right.abs() > 0.12 && bank > 12.0),
         (Deed::Pull, grip.pull.abs() > 0.12),
         (Deed::Speed, grip.push.abs() > 0.1),
@@ -128,7 +126,6 @@ fn asked(seat: Seat, deed: Deed, device: Device, plain: bool) -> (Move, [&'stati
     match (deed, seat) {
         (Deed::Say, Seat::Pilot) => (Move::Press, ["CALL IT", "YOU ARE ON FINAL APPROACH"]),
         (Deed::Say, Seat::Hoist) => (Move::Press, ["ANSWER", "WHEN THE PILOT HAS CALLED"]),
-        (Deed::Say, _) => (Move::Press, ["CALL IT", "THEN THE TURN BEGINS"]),
         (Deed::Go, _) if thumb => (Move::Fly([0.0, 1.0]), ["SLIDE THE CIRCLE", "THE AIRCRAFT GOES TO IT"]),
         (Deed::Go, _) if plain => (Move::Fly([0.0, -1.0]), ["GO", "LET GO AND IT STOPS"]),
         (Deed::Go, _) => (Move::Fly([0.0, -1.0]), ["LEAN", "IT GOES THE WAY IT LEANS"]),
@@ -144,7 +141,7 @@ fn asked(seat: Seat, deed: Deed, device: Device, plain: bool) -> (Move, [&'stati
         (Deed::Roll, _) => (Move::Fly([1.0, 0.0]), [if plain { "LEAN" } else { "ROLL" }, "WHITE MARK INTO THE GREEN RING"]),
         (Deed::Pull, _) => (Move::Fly([0.0, 1.0]), [if plain { "CLIMB OR DIVE" } else { "PULL" }, ""]),
         (Deed::Speed, _) => (Move::Power(-1.0), ["FASTER OR SLOWER", ""]),
-        (_, Seat::Lead) => (Move::Press, ["HOLD: LOOK AT TWO", "A TAP IS YOUR NEXT CALL"]),
+        (_, Seat::Lead) => (Move::Press, ["HOLD: LOOK AT TWO", "THEN SAY HOW FAST IT IS COMING"]),
         _ => (Move::Press, ["HOLD: LOOK AT LEAD", ""]),
     }
 }

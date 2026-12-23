@@ -42,8 +42,6 @@ const SETTLES: f64 = 5.0;
 const WIDE: f64 = 96.0;
 /// How long a crash is looked at.
 const LOOK: f64 = 1.6;
-/// Down for less than this, seconds, is a tap.
-const TAP: f64 = 0.28;
 
 /// One jet, and all that belongs to whoever is in it.
 pub struct Ship {
@@ -58,8 +56,6 @@ pub struct Ship {
     glance: f64,
     turned: Look,
     watches: bool,
-    /// How long the button that looks has been down, seconds. A tap of it is a call by whoever leads.
-    down: f64,
     /// The computer's own hands.
     hold: Hold,
     lean: f64,
@@ -209,7 +205,7 @@ impl Pair {
 
     /// Everybody's controls, once for each picture.
     pub fn read(&mut self, everybody: &[Option<DeviceInput>; PLACES], land: &dyn Land, dt: f64) -> Vec<(usize, Order)> {
-        let (mut orders, mut called) = (Vec::new(), false);
+        let mut orders = Vec::new();
         for (i, input) in everybody.iter().enumerate() {
             self.here[i] = input.is_some();
             let Some(input) = input else { continue };
@@ -229,13 +225,7 @@ impl Pair {
                 let (intent, orders) = ship.hands.fly(input, &ship.now, dt);
                 (intent, orders, Hands::wants_look(input))
             };
-            if s == LEAD {
-                if !looks && ship.down > 0.0 && ship.down < TAP {
-                    called = true;
-                }
-                ship.down = if looks { ship.down + dt } else { 0.0 };
-            }
-            ship.watches = looks && (s == WING || ship.down > TAP);
+            ship.watches = looks;
             // Whoever joins has a speed of his own to look after. Whoever leads is given the one he has to hold.
             ship.intent = if s == WING { self.run.hands(intent, helped, &ship.flight, dt) } else { gently(intent, self.devices[i]) };
             for order in given {
@@ -249,17 +239,14 @@ impl Pair {
                 }
             }
         }
-        if called && let Some(r) = self.run.rejoin_mut() {
-            r.he_calls();
-        }
         orders
     }
 
     pub fn step(&mut self, land: &dyn Land) {
         self.time += DT;
-        let person = !self.by_computer(LEAD);
+        let (person, turning) = (!self.by_computer(LEAD), self.turning);
         if let Some(r) = self.run.rejoin_mut() {
-            r.led_by_a_person(person);
+            r.led_by_a_person(person, turning);
         }
         if let Some(t) = &mut self.crashed {
             *t += DT;
@@ -468,7 +455,6 @@ impl Ship {
             glance: 0.0,
             turned: Look::default(),
             watches: false,
-            down: 0.0,
             hold: Hold::default(),
             lean: 0.0,
         }

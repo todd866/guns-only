@@ -48,7 +48,6 @@ pub fn draw(o: &mut Overlay, p: &Pair, panes: &[Rect], cameras: &[Camera], s: &S
         numbers(o, p, *ship, &half);
         o.shade_since(from, EDGE);
         name(o, p, *ship, &half, s);
-        said(o, p, *ship, &half);
     }
 }
 
@@ -89,11 +88,8 @@ fn now(p: &Pair, ship: usize) -> (String, Ink) {
         return say("THAT ONE DOES NOT COUNT. AGAIN", AMBER);
     }
     let r = p.rules();
-    if ship == WING && r.caller.is_some_and(|c| !c.begun) {
-        return say("LEAD CALLS WHEN TO BEGIN", WHITE);
-    }
-    if ship == WING && r.part == Part::Coming && r.call() == Some("SLIDE IN") {
-        return say("STAY THERE UNTIL LEAD CALLS YOU IN", GREEN);
+    if ship == WING && !r.has_begun() {
+        return say("IT BEGINS WHEN LEAD TURNS", WHITE);
     }
     if ship == WING {
         let facts = p.ships[WING].shown.wing;
@@ -105,10 +101,7 @@ fn now(p: &Pair, ship: usize) -> (String, Ink) {
     let him = p.ships[LEAD].player();
     let (bank, knots) = (to_deg(him.att.heading_pitch_bank().2).abs(), to_kt(him.cas));
     let side = if r.turns_right() { "RIGHT" } else { "LEFT" };
-    if let Some(words) = r.call().filter(|_| r.part != Part::Coming || r.caller.is_some_and(|c| !c.begun) || r.call() == Some("SLIDE IN")) {
-        // These are due. That he is too fast is for the leader to see.
-        (format!("{}: \"{words}\"", taps(p.lead.map_or(Device::Pad, |i| p.devices[i]))), WHITE)
-    } else if !p.is_turning() {
+    if !p.is_turning() {
         (format!("TURN {side} AND HOLD 30 DEGREES"), GREEN)
     } else if (bank - BANK).abs() > 7.0 {
         say(if bank > BANK { "TOO STEEP. HOLD 30 DEGREES" } else { "STEEPER. HOLD 30 DEGREES" }, AMBER)
@@ -120,7 +113,6 @@ fn now(p: &Pair, ship: usize) -> (String, Ink) {
         let words = match r.part {
             Part::Past => "TWO IS GOING PAST. STAY SMOOTH".into(),
             Part::Beside | Part::In => format!("TWO IS BESIDE YOU. HOLD {} TO LOOK", taps(device)),
-            _ if r.caller.is_some_and(|c| c.told.is_some()) => "GOOD. STAY SMOOTH".into(),
             _ => "GOOD. TELL TWO HOW FAST IT LOOKS".into(),
         };
         (words, GREEN)
@@ -156,19 +148,16 @@ fn numbers(o: &mut Overlay, p: &Pair, ship: usize, h: &Half) {
         let size = 74.0;
         chart(o, p.rules(), [right - size, foot - 1.28 * size], size, 1.0);
         let r = p.rules();
-        if r.caller.is_none_or(|c| c.begun) && !matches!(r.part, Part::Beside | Part::In) {
+        if r.has_begun() && !matches!(r.part, Part::Beside | Part::In) {
             let (faster, most) = (to_kt(p.ships[WING].player().cas - me.cas), to_kt(most(r.off())));
             let x = right - 2.0 * size - 30.0;
             let what = if faster < -1.0 { "TWO IS SLOWER".into() } else { format!("TWO IS FASTER. BOOK: {most:.0} AT MOST") };
             big(o, x, Align::Right, &format!("{:.0}", faster.abs()), &what, if faster > most + 2.0 { AMBER } else { WHITE });
-            if let Some(words) = r.call().filter(|_| r.part == Part::Coming && r.call() != Some("SLIDE IN")) {
-                o.text(&format!("{}: \"{words}\"", taps(p.lead.map_or(Device::Pad, |i| p.devices[i]))), [x, foot - 78.0], Align::Right, 22.0, if faster > most + 2.0 { WHITE } else { QUIET });
-            }
         }
         return;
     }
     let him = p.ships[LEAD].player();
-    if p.rules().caller.is_some() {
+    if p.rules().led.is_some() {
         // How that looks is for the leader to say.
         big(o, left, Align::Left, &format!("{knots:.0}"), "KNOTS. LEAD HAS 300", WHITE);
         return;
@@ -224,21 +213,6 @@ fn other(o: &mut Overlay, p: &Pair, ship: usize, h: &Half, camera: &Camera) {
     }
 }
 
-/// What is said, in the half of whoever says it.
-fn said(o: &mut Overlay, p: &Pair, ship: usize, h: &Half) {
-    let Some((line, solid)) = p.run().speech.showing() else { return };
-    let speaker = if line.who == "YOU" { WING } else { LEAD };
-    if speaker != ship && p.panes().len() > 1 {
-        return;
-    }
-    let size = 27.0;
-    let wide = Overlay::text_width(line.text, size) + 60.0;
-    // Clear of the jets and of the figures along the foot.
-    let (x, foot) = (h.left + h.wide - SIDE - wide * 0.5, h.top + EDGE_ROOM + 156.0);
-    o.panel([x - wide * 0.5, foot - 52.0], [wide, 52.0], 12.0, [CARD[0], CARD[1], CARD[2], CARD[3] * solid]);
-    o.text(line.text, [x, foot - 16.0], Align::Middle, size, [WHITE[0], WHITE[1], WHITE[2], solid]);
-}
-
 /// Both of them beside the book.
 fn result(o: &mut Overlay, p: &Pair) {
     let centre = o.width * 0.5;
@@ -246,20 +220,17 @@ fn result(o: &mut Overlay, p: &Pair) {
     let (words, ink) = headline(r);
     let words = &ours(words);
     let s = &p.steady;
-    let mut all: Vec<(Option<usize>, [String; 3])> = rows(r).into_iter().map(|w| (p.wing, w.map(|w| ours(&w)))).collect();
+    // How fast he came is what the two of them talked about, so it is here at each distance and not only at its worst.
+    let marks = r.marks.iter().filter(|m| m.from > 0.0).map(|m| {
+        let (speed, most) = (to_kt(m.speed), to_kt(m.most));
+        let came = format!("{:.0} KNOTS {}", speed.abs(), if speed < 0.0 { "SLOWER" } else { "FASTER" });
+        ([format!("TWO, AT {:.0} FEET", to_ft(m.from)), came, format!("{most:.0} AT MOST")], if speed > most + 2.0 { AMBER } else { WHITE })
+    });
+    let others = rows(r).into_iter().skip(usize::from(r.closing.most > 0.0)).map(|w| (w.map(|w| ours(&w)), WHITE));
+    let mut all: Vec<(Option<usize>, [String; 3], Ink)> = marks.chain(others).map(|(words, ink)| (p.wing, words, ink)).collect();
     let span = |[a, b]: [f64; 2]| format!("{a:.0} TO {b:.0}");
-    all.push((p.lead, ["BANK".into(), format!("{} DEGREES", span(s.bank)), "30".into()]));
-    all.push((p.lead, ["SPEED".into(), format!("{} KNOTS", span(s.knots)), "300".into()]));
-    if let Some(c) = &r.caller {
-        let feet = |m: f64| (to_ft(m) / 100.0).round() * 100.0;
-        let words = match (c.seen, c.told) {
-            (Some(_), Some(at)) => Some(format!("AT {:.0} FEET", feet(at))),
-            (Some(at), None) => Some(format!("NOT SAID. DUE AT {:.0} FEET", feet(at))),
-            (None, Some(_)) => Some("SAID, AND NO NEED".into()),
-            (None, None) => None,
-        };
-        all.extend(words.map(|w| (p.lead, ["\"GO PAST ME\"".into(), w, "EARLY".into()])));
-    }
+    all.push((p.lead, ["BANK".into(), format!("{} DEGREES", span(s.bank)), "30".into()], WHITE));
+    all.push((p.lead, ["SPEED".into(), format!("{} KNOTS", span(s.knots)), "300".into()], WHITE));
     let (wide, step) = (1_340.0, 46.0);
     let high = 214.0 + step * all.len() as f32;
     let (left, top) = (centre - wide * 0.5, (HEIGHT - high) * 0.5);
@@ -268,10 +239,10 @@ fn result(o: &mut Overlay, p: &Pair) {
     o.text(words, [centre, top + 58.0], Align::Middle, size, ink);
     o.text("THE BOOK", [left + wide - 30.0, top + 98.0], Align::Right, 18.0, QUIET);
     let mut y = top + 136.0;
-    for (who, [what, his, book]) in &all {
+    for (who, [what, his, book], ink) in &all {
         badge(o, [left + 44.0, y - 8.0], *who, 32.0);
         o.text(what, [left + 78.0, y], Align::Left, 20.0, QUIET);
-        o.text(his, [left + 410.0, y], Align::Left, 23.0, WHITE);
+        o.text(his, [left + 410.0, y], Align::Left, 23.0, *ink);
         o.text(book, [left + wide - 30.0, y], Align::Right, 20.0, GREEN);
         y += step;
     }

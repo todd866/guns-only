@@ -85,6 +85,8 @@ pub struct Player {
     /// Flies a manoeuvre with this one thing wrong: `slow`, `weak`, `hard`, `leaning` or `stops`. Behind a leader
     /// into cloud, `early` turns when he says he is turning, `fast` does that and hurries, and `silent` says nothing.
     pub wrong: &'static str,
+    /// Whoever leads has said aloud that he is too fast, and he goes to pass behind.
+    pub told: bool,
     /// Has asked for easy flying, which has to be set in the app as well.
     pub easy: bool,
     /// Speed he likes, m/s: what he had when he began.
@@ -102,7 +104,7 @@ pub struct Player {
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", easy: false, likes: None, left_was: (0.0, V3::ZERO), trim: [0.0; 2], looked: (0.0, 0.0), power: 0.0, began: None }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", told: false, easy: false, likes: None, left_was: (0.0, V3::ZERO), trim: [0.0; 2], looked: (0.0, 0.0), power: 0.0, began: None }
     }
 
     /// What this player's hands do for the next picture.
@@ -392,8 +394,18 @@ impl Player {
         let (jet, w) = (&f.player, &f.wing);
         let Some(lead) = w.lead.and_then(|id| f.jet(id)) else { return out };
         let far = w.distance;
-        let aside = to_deg(wrap_pi(w.cue.heading() - jet.vel.heading()));
-        let climb = to_deg(w.cue.elevation() - jet.vel.elevation());
+        let cue = if self.told && !past && self.device != Device::Remote {
+            // Nothing on his display says so yet. With a thumb he only slows down. Otherwise he points behind the leader and a little low, and out past him.
+            let ahead = lead.vel.unit_or(V3::FORWARD);
+            let out = V3::UP.cross(ahead) * if lead.att.heading_pitch_bank().2 > 0.0 { -1.0 } else { 1.0 };
+            let when = (far / (jet.vel - lead.vel).length().max(20.0)).min(12.0);
+            lead.pos + lead.vel * when - ahead * 70.0 + out * 90.0 - V3::UP * 16.0 - jet.pos
+        } else {
+            w.cue
+        };
+        let past = past || self.told;
+        let aside = to_deg(wrap_pi(cue.heading() - jet.vel.heading()));
+        let climb = to_deg(cue.elevation() - jet.vel.elevation());
         // Knots on the dial against his, as anybody would.
         let faster = jet.cas - lead.cas;
         // Metres a second he would like to be faster than the leader.
@@ -454,24 +466,6 @@ impl Player {
             return self.come_up_beside(f, r.part == rejoin::Part::Past, pair.ring(ship), out, dt);
         }
         let jet = &f.player;
-        // He says what there is to say. That the other is too fast he sees only when he has done this before.
-        let far = f.others.first().map_or(0.0, |o| (o.pos - jet.pos).length());
-        let faster = f.others.first().map_or(0.0, |o| o.cas - jet.cas);
-        let due = match r.call() {
-            Some("TOO FAST. GO PAST ME") => self.skill != Skill::First && far < 900.0 && faster > 50.0 * KT,
-            _ => true,
-        };
-        self.asked += dt;
-        if r.call().is_some() && due && self.asked > 1.2 {
-            self.asked = 0.0;
-        }
-        if self.asked < 0.1 {
-            match self.device {
-                Device::Remote => out.buttons |= button::CLICK,
-                Device::Keyboard => out.keys |= key::ENTER,
-                _ => out.buttons |= button::A,
-            }
-        }
         let side = if r.turns_right() { 1.0 } else { -1.0 };
         let wobble = if self.skill == Skill::First { 9.0 * sin(self.time * 0.5) } else { 0.0 };
         let bank = if self.time < 2.0 { 0.0 } else { side * (30.0 + wobble) };
