@@ -117,7 +117,7 @@ impl Hand {
             self.since = 0.0;
             self.held = 0.0;
             match (kind, i) {
-                (Kind::Fingers, 0) => self.fingers = self.fingers % if self.side { 4 } else { 5 } + 1,
+                (Kind::Fingers, 0) => self.fingers = (self.fingers + 1) % if self.side { 5 } else { 6 },
                 (Kind::Fingers, _) => {
                     self.side = !self.side;
                     self.fingers = if self.presses == 1 { 1 } else { self.fingers.min(if self.side { 4 } else { 5 }) };

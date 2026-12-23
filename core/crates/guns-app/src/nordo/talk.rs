@@ -41,6 +41,8 @@ pub enum Turn {
     Reads([Said; 4]),
     /// He has nodded. A moment to look at him, or at what they do.
     Nodded(f64),
+    /// All said, and now they fly home. It waits here for [`Talk::read_back`].
+    Flies,
     /// It is all gone through again: which line, and for how long.
     ReadBack(usize, f64),
     Over,
@@ -181,7 +183,7 @@ impl Talk {
                 if t > long {
                     self.step += 1;
                     (self.said, self.again) = (None, 0);
-                    self.turn = if self.step < ORDER.len() { Turn::Signs(None) } else { Turn::ReadBack(0, 0.0) };
+                    self.turn = if self.step < ORDER.len() { Turn::Signs(None) } else { Turn::Flies };
                 }
             }
             Turn::ReadBack(k, t) => {
@@ -203,9 +205,16 @@ impl Talk {
                     self.turn = if k + 1 < self.lines.len() { Turn::ReadBack(k + 1, 0.0) } else { Turn::Over };
                 }
             }
-            Turn::Over => {}
+            Turn::Flies | Turn::Over => {}
         }
         self.before = *keys;
+    }
+
+    /// They are down. What was it all about?
+    pub fn read_back(&mut self) {
+        if self.turn == Turn::Flies {
+            self.turn = Turn::ReadBack(0, 0.0);
+        }
     }
 
     /// When what was said is written, when what it was taken for is, and when the next line comes, seconds from its beginning.

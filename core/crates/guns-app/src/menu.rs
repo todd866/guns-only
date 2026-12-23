@@ -203,6 +203,8 @@ pub enum Go {
     SchoolOverhead,
     SchoolStraightIn,
     SchoolFollow,
+    /// One radio between two of them.
+    NoRadio,
     /// The other country's page, the helicopter's and the trainer's.
     ToAlaska,
     ToValley,
@@ -230,8 +232,8 @@ impl Go {
     pub const HELICOPTER: [Go; 9] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     /// The same on a screen that two people can sit in front of.
     pub const HELICOPTER_FOR_TWO: [Go; 10] = [Go::Crew, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
-    pub const SCHOOL: [Go; 7] =
-        [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::SchoolFollow, Go::Loop, Go::ToValley];
+    pub const SCHOOL: [Go; 8] =
+        [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::SchoolFollow, Go::Loop, Go::NoRadio, Go::ToValley];
     pub const ALASKA: [Go; 16] = [
         Go::Push,
         Go::Low,
@@ -251,7 +253,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 36] = [
+    const WORDS: [(&str, Go); 37] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -266,6 +268,7 @@ impl Go {
         ("canyon-school-straight-in", Go::SchoolStraightIn),
         ("canyon-school-follow", Go::SchoolFollow),
         ("canyon-school-loop", Go::Loop),
+        ("canyon-school-no-radio", Go::NoRadio),
         ("canyon-heli-clearing", Go::Clearing),
         ("canyon-heli-ship", Go::Ship),
         ("canyon-heli-rescue", Go::Rescue),
@@ -393,6 +396,7 @@ impl Go {
             Go::StraightIn | Go::SchoolStraightIn => "LAND, STRAIGHT IN",
             Go::First => "THE FIRST FLIGHT AGAIN",
             Go::Loop => "THE LOOP",
+            Go::NoRadio => "ONE RADIO, NO TALKING",
             Go::KnikArm => "OVER THE KNIK ARM",
             Go::Ramp06 => "FROM THE RAMP",
             Go::TakeOff24 => "TAKE OFF, RUNWAY 24",

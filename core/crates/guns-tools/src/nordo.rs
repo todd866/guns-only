@@ -1,19 +1,19 @@
-//! `guns nordo talk FOLDER [WIDTHxHEIGHT] [EVERY] [hurried|clear|unsure|slips] [the same for the leader]`: two people by
-//! script hold a conversation, with a picture every so many seconds and what they said.
+//! `guns nordo talk FOLDER [WIDTHxHEIGHT] [EVERY] [pad|remote|touch|keyboard] [ROUND] [two|alone] [FROM]`: ordinary people by
+//! script play a round in the game itself, with a picture every so many seconds and at the end what was said.
 //!
 //! `guns nordo signs FOLDER [WIDTHxHEIGHT] [detail] [ONLY]`: every sign as the pilot of the next jet sees it, looking closely.
 
 use crate::jets::models;
 use crate::offscreen::Stage;
 use crate::picture::Picture;
-use guns_app::nordo::guest::{Guest, Manner};
-use guns_app::nordo::page::{self, Seats, means, told};
-use guns_app::nordo::talk::{Said, Talk, Turn};
-use guns_app::nordo::{BESIDE, camera, frame};
+use guns_app::nordo::guest::Hands;
+use guns_app::nordo::page::told;
+use guns_app::nordo::talk::Turn;
+use guns_app::{App, Craft, CraftAssets, Go};
 use guns_app::nordo::signs::{Sign, signer as hold};
 use guns_core::units::deg;
-use guns_core::{Device, Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, v3};
-use guns_render::{Camera, Overlay, Light, Quality, Scene, Seat, Weather};
+use guns_core::{Device, DeviceInput, Frame, Held, JetFrame, JetId, JetKind, Livery, Quat, V3, button, v3};
+use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 
 const EYE: V3 = v3(0.0, 0.93, 3.62);
 
@@ -70,51 +70,70 @@ pub fn run(args: &[String]) {
 fn talk(args: &[String]) {
     let dir = args.first().expect("a folder");
     let size = crate::size(args.get(1));
-    let every: f64 = args.get(2).and_then(|n| n.parse().ok()).unwrap_or(1.0);
-    let manner = |i: usize| match args.get(i).map_or("", String::as_str) {
-        "hurried" => Manner::Hurried,
-        "slips" => Manner::Slips,
-        "unsure" => Manner::Unsure,
-        _ => Manner::Clear,
+    let which = |i: usize| args.get(i).map_or("", String::as_str);
+    let every: f64 = which(2).parse().unwrap_or(2.0);
+    let device = match which(3) {
+        "remote" => Device::Remote,
+        "touch" => Device::Touch,
+        "keyboard" => Device::Keyboard,
+        _ => Device::Pad,
     };
+    let round: u64 = which(4).parse().unwrap_or(1);
+    // One person, or two; the game is the other, and an ordinary sort of person.
+    let two = which(5) != "alone";
+    let from: f64 = which(6).parse().unwrap_or(0.5);
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let mut stage = Stage::open(size, Quality { scale: 1.0, ..Quality::TV });
-    crate::trainer::load(&mut stage, &models());
-    stage.signer();
-    stage.clouds(&Weather::default());
-    let mut talk = Talk::new(7);
-    let mut two = [
-        Guest::new(0, manner(3), &[Said::Sign(Sign::Gear), Said::Number(6, 3)]),
-        Guest::new(1, manner(4), &[Said::Number(2, 4), Said::Sign(Sign::Gear)]),
-    ];
-    let seats = Seats { place: [Some(0), Some(1)], device: [Device::Pad; 2] };
-    let att = Quat::from_heading_pitch_bank(deg(80.0), deg(2.0), 0.0);
-    let (mut next, mut kept, mut out, mut over) = (0.6, 0, 0.0f32, 0.0);
-    while over < 1.5 && talk.time < 240.0 {
-        let keys = [two[0].keys(&talk), two[1].keys(&talk)];
-        let before = talk.turn.clone();
-        talk.step(&keys);
-        if std::mem::discriminant(&before) != std::mem::discriminant(&talk.turn) {
-            next = f64::min(next, talk.time + 0.7);
-        }
-        out = if talk.both().is_some() { (out + 0.006).min(1.0) } else { 0.0 };
-        over += if talk.turn == Turn::Over { guns_core::DT } else { 0.0 };
-        if talk.time < next {
-            continue;
-        }
-        next = talk.time + every;
-        kept += 1;
-        let lead = v3(0.0, 2_400.0, 0.0) + att.forward() * (130.0 * talk.time);
-        let places = [(lead + att.rotate(BESIDE), att), (lead, att)];
-        let frame = frame(&talk, &places, out);
-        let scene = Scene { camera: camera(&talk, &places), seat: Seat::Outside, light: Light { sun: V3::from_heading(deg(255.0), deg(42.0)) }, weather: Weather::default(), time: 4.0 + talk.time, exposure: 1.0, frame: &frame };
-        (0..3).for_each(|_| stage.draw(&scene));
-        let mut o = Overlay::new(size);
-        page::draw(&mut o, &talk, &seats);
-        let path = format!("{dir}/talk-{kept:02}.png");
-        stage.picture_under(&scene, &o).save(&path);
-        println!("{path} {:.1} s {}", talk.time, match &talk.turn { Turn::Signs(said) => format!("signs {}", said.map_or(String::new(), |s| means(s, talk.about()))), other => format!("{other:?}") });
+    let files = guns_app::Assets::read_for(&assets, b"begun yes").expect("the game's files");
+    let ground = stage.load_all(&files).expect("files that load");
+    let mut app = App::new(Box::new(ground), b"begun yes", false);
+    crate::phone(&mut app, device, size);
+    app.set_shape(size);
+    let none = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
+    app.advance(0.0, &none);
+    app.fly_to(Go::NoRadio, &none);
+    if app.wants().is_some() {
+        let swift = CraftAssets::read(Craft::Swift, &assets).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+        stage.bring(&mut app, &swift);
     }
-    talk.lines.iter().for_each(|l| println!("{}", told(l, &seats).join(". ")));
+    app.talk_with_hands(round, [Some(0), two.then_some(1)]);
+    stage.clouds(&app.scene().weather);
+    let wide = size.0 as f32 / size.1 as f32 * 1080.0;
+    let glass = (device == Device::Touch).then(|| guns_app::Glass { tall: 390.0 * size.1 as f32 / size.0.min(size.1) as f32, edges: if size.0 > size.1 { [47.0, 0.0, 47.0, 21.0] } else { [0.0, 47.0, 0.0, 34.0] } });
+    let mut people: Vec<Hands> = (0..1 + usize::from(two)).map(|i| Hands::new(i, device, round, wide, glass)).collect();
+    let (mut next, mut kept) = (from, 0);
+    for i in 1..60 * 400 {
+        let time = i as f64 / 60.0;
+        let n = app.nordo().expect("two jets");
+        let turn = n.talk.turn.clone();
+        // The first one is there, and then the second presses something.
+        let hello = |i: usize| DeviceInput { pressed: if i == 1 && (0.1..0.12).contains(&time) { button::A } else if i == 0 && time < 0.05 { button::UP } else { 0 }, ..none };
+        let held: Vec<Held> = people.iter_mut().enumerate().map(|(i, p)| Held { id: i as u32 + 1, model: 7, input: if two && time < 0.3 { hello(i) } else { p.input(n) } }).collect();
+        app.advance_all(time, &held);
+        stage.cut(&mut app);
+        let n = app.nordo().expect("two jets");
+        if std::mem::discriminant(&turn) != std::mem::discriminant(&n.talk.turn) && time > from {
+            next = next.min(time + 0.7);
+        }
+        if time > next - 0.09 {
+            stage.show_life(&mut app);
+            stage.draw(&app.scene());
+        }
+        if time >= next {
+            next = time + every;
+            kept += 1;
+            let path = format!("{dir}/talk-{kept:02}.png");
+            stage.picture_under(&app.scene(), &app.overlay(size)).save(&path);
+            let n = app.nordo().expect("two jets");
+            println!("talk-{kept:02} {time:.1} s {:?} {:?}", n.home.leg, n.talk.turn);
+        }
+        let n = app.nordo().expect("two jets");
+        if n.talk.turn == Turn::Over && turn == Turn::Over && next > time + every - 0.5 {
+            break;
+        }
+    }
+    let n = app.nordo().expect("two jets");
+    n.talk.lines.iter().for_each(|l| println!("{}", told(l, &n.shown_seats()).join(". ")));
 }
 
 /// `guns nordo still OUT.png SIGN [WIDTHxHEIGHT] [left]`: one of them, as large as a television has him, at the detail of a Mac.

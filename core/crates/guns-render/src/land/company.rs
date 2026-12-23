@@ -419,6 +419,36 @@ fn grandstand(m: &mut Making<'_>) {
     }
 }
 
+/// Long, high and lime yellow, with a nozzle on its roof and two red lamps. It is only waiting.
+fn fire_engine(m: &mut Making<'_>) {
+    const LIME: Color = [0.52, 0.62, 0.03];
+    const PANE: Color = [0.03, 0.05, 0.07];
+    let mut slab = |x: f32, [low, high]: [f32; 2], [back, front]: [f32; 2], color: Color| {
+        for s in [-x, x] {
+            m.sheet([[s, low, back], [s, low, front], [s, high, front], [s, high, back]], color, METAL);
+        }
+        for z in [back, front] {
+            m.sheet([[-x, low, z], [x, low, z], [x, high, z], [-x, high, z]], color, METAL);
+        }
+        m.sheet([[-x, high, back], [x, high, back], [x, high, front], [-x, high, front]], color, METAL);
+    };
+    slab(1.45, [0.75, 3.0], [-5.2, 2.6], LIME);
+    slab(1.45, [0.75, 3.35], [2.7, 5.4], LIME);
+    slab(1.47, [2.05, 3.05], [3.4, 5.43], PANE);
+    slab(1.47, [1.25, 1.50], [-5.22, 2.62], WHITE);
+    slab(1.35, [0.45, 0.80], [-5.0, 5.2], DARK);
+    slab(0.9, [3.0, 3.25], [-3.0, 1.2], WHITE);
+    m.stick([0.0, 3.35, 3.9], [0.0, 3.75, 3.9], [0.16, 0.16], DARK, METAL);
+    m.stick([0.0, 3.75, 3.7], [0.0, 3.95, 5.6], [0.11, 0.08], WHITE, METAL);
+    for side in [-1.0f32, 1.0] {
+        m.ball([side * 1.0, 3.45, 5.0], [0.22, 0.14, 0.16], 0.0, FLAG, 0.0, METAL);
+        for z in [-3.8, -2.3, 3.6] {
+            m.stick([side * 1.05, 0.62, z], [side * 1.50, 0.62, z], [0.62, 0.62], DARK, WOOL);
+            m.stick([side * 1.50, 0.62, z], [side * 1.53, 0.62, z], [0.28, 0.28], LENS, METAL);
+        }
+    }
+}
+
 fn cone(m: &mut Making<'_>) {
     m.ball([0.0, 0.03, 0.0], [0.24, 0.03, 0.24], 0.0, DARK, 0.0, WOOL);
     for (low, high, wide, narrow, color) in [(0.03, 0.42, 0.17, 0.115, ORANGE), (0.42, 0.62, 0.115, 0.08, WHITE), (0.62, 0.92, 0.08, 0.03, ORANGE)] {
@@ -457,7 +487,7 @@ pub fn add(kit: &mut Kit) {
     let yellow = |m: &mut Making<'_>| stall(m, [0.60, 0.44, 0.05]);
     let waving = |m: &mut Making<'_>| standing(m, [0.0, 0.0], ORANGE, CREAM, true);
     type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
-    let all: [Maker<'_>; 22] = [
+    let all: [Maker<'_>; 23] = [
         ("sheep", &sheep),
         ("spotter", &spotter),
         ("windrow", &windrow),
@@ -480,6 +510,7 @@ pub fn add(kit: &mut Kit) {
         ("light cart", &|m: &mut Making<'_>| light_cart(m, 0.0)),
         ("light cart leaning", &|m: &mut Making<'_>| light_cart(m, 1.9)),
         ("cone", &cone),
+        ("fire engine", &fire_engine),
     ];
     for (name, make) in all {
         if kit.find(name).is_err() {

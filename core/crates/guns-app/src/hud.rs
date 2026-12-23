@@ -50,6 +50,8 @@ pub struct Shown<'a> {
     /// The helicopter, when it is flown and not the jet.
     pub helo: Option<&'a HeloPlay>,
     /// The C-17 on the ground, when it is that.
+    /// Two jets with one radio, when it is that.
+    pub nordo: Option<&'a crate::nordo::Nordo>,
     pub back: Option<(&'a crate::back::Back, crate::back::page::View<'a>)>,
     /// Whoever last did something in the menu: a place on the couch.
     pub chooser: usize,
@@ -140,7 +142,11 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     // A menu for fingers needs the whole of a phone.
     let seen = s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none();
-    if let Some((back, view)) = &s.back {
+    if let Some(nordo) = s.nordo {
+        if s.menu.page == Page::Flying {
+            crate::nordo::page::draw(&mut o, nordo, s.glass);
+        }
+    } else if let Some((back, view)) = &s.back {
         if s.menu.page == Page::Flying {
             crate::back::page::draw(&mut o, back, view);
         }
@@ -193,7 +199,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
     } else if let Some((words, ink)) =
-        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
+        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.nordo.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
     {
         note(&mut o, s, &words, 250.0, ink);
     }
@@ -1224,6 +1230,7 @@ mod tests {
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
                                 back: None,
+                                nordo: None,
                                 menu: &menu,
                                 frame: &frame,
                                 camera,
@@ -1311,6 +1318,7 @@ mod tests {
                             settings.comfort.tilted = view == View::Cockpit;
                             let shown = Shown {
                                 back: None,
+                                nordo: None,
                                 menu: &menu,
                                 frame: &frame,
                                 camera,
