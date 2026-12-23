@@ -6,7 +6,6 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::disallowed_methods)] // nothing here feeds back into the simulation
 
-pub mod affine;
 pub mod atmosphere;
 mod bindings;
 pub mod camera;
@@ -21,12 +20,12 @@ pub mod jets;
 pub mod land;
 mod lettering;
 pub mod life;
-pub mod models;
 pub mod overlay;
 pub mod panes;
 pub mod sea;
 mod table;
 pub mod trails;
+mod upload;
 mod upscale;
 pub mod weather;
 mod wiring;
@@ -37,6 +36,7 @@ pub use camera::{Camera, FrameUniforms, Light};
 pub use gpu::{Gpu, GpuError, Quality, Target};
 pub use guns_life;
 pub use guns_world;
+pub use guns_models::{self as models, affine};
 pub use overlay::{Overlay, OverlayPass};
 pub use trails::{TrailPoint, Trails};
 pub use upscale::Upscale;

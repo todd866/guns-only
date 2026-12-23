@@ -4,7 +4,6 @@
 //! map's x and y, ambient occlusion, and how metallic the surface is. Either may be a WebP instead.
 
 use super::glb::{ModelError, fault};
-use crate::gpu::Gpu;
 
 /// Eight-bit RGBA, top row first.
 pub struct Picture {
@@ -120,30 +119,6 @@ pub type Size<'a> = (u32, u32, &'a [u8]);
 /// Each size of a picture, leaving out the first `skip`.
 pub fn sizes(levels: &[Picture], skip: usize) -> Vec<Size<'_>> {
     levels[skip.min(levels.len() - 1)..].iter().map(|p| (p.width, p.height, bytemuck::cast_slice(&p.texels))).collect()
-}
-
-/// Put a picture and its smaller copies on the graphics card.
-pub fn upload(gpu: &Gpu, label: &str, levels: &[Size<'_>], format: wgpu::TextureFormat) -> wgpu::TextureView {
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d { width: levels[0].0, height: levels[0].1, depth_or_array_layers: 1 },
-        mip_level_count: levels.len() as u32,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    for (level, (width, height, texels)) in levels.iter().enumerate() {
-        gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { mip_level: level as u32, ..texture.as_image_copy() },
-            texels,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: None },
-            wgpu::Extent3d { width: *width, height: *height, depth_or_array_layers: 1 },
-        );
-    }
-    texture.create_view(&Default::default())
 }
 
 fn byte(x: f32) -> u8 {

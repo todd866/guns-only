@@ -25,6 +25,7 @@ guns-audio = { path = "crates/guns-audio" }
 guns-core = { path = "crates/guns-core" }
 guns-flight = { path = "crates/guns-flight" }
 guns-metalfx = { path = "crates/guns-metalfx" }
+guns-models = { path = "crates/guns-models" }
 guns-render = { path = "crates/guns-render" }
 guns-app = { path = "crates/guns-app" }
 guns-world = { path = "crates/guns-world" }
@@ -46,10 +47,11 @@ strip = "debuginfo"
 
 # What is decided and written on the page is little of a picture's time and most of the program.
 [profile.web.package]
-guns-app = { opt-level = "s" }
-guns-web = { opt-level = "s" }
-png = { opt-level = "s" }
-serde_json = { opt-level = "s" }
+guns-app = { opt-level = "z" }
+guns-models = { opt-level = "z" }
+guns-web = { opt-level = "z" }
+png = { opt-level = "z" }
+serde_json = { opt-level = "z" }
 wgpu = { opt-level = "s" }
 
 [profile.dev]

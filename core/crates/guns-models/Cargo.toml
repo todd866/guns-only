@@ -1,0 +1,18 @@
+[package]
+name = "guns-models"
+description = "Models and their pictures, from a file or from sums to what a graphics card can be given"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+guns-core.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
+png = "0.18"
+image-webp = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

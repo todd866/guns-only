@@ -15,8 +15,7 @@ pub struct Camera {
     pub near: f64,
 }
 
-/// Column-major 4x4, as WGSL expects.
-pub type Mat4 = [[f32; 4]; 4];
+pub use guns_models::affine::Mat4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Light {

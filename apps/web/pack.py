@@ -106,12 +106,13 @@ def webp(picture, quality):
     return out.getvalue()
 
 
-def skin(color, detail, side, quality):
-    """A colour picture, and the other five values of each texel as grey pictures one above another.
+def skin(color, detail, side, quality, rough=None):
+    """A colour picture, and the other five values of each texel as grey pictures one above another,
+    of a quality of their own if `rough` says so.
     See `skin` in guns-web/src/prepare.rs."""
     color, detail = (np.asarray(Image.open(p).convert("RGBA").resize((side, side), Image.BOX)) for p in (color, detail))
     planes = np.concatenate([color[..., 3], *(detail[..., k] for k in range(4))])
-    return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), quality)
+    return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), rough or quality)
 
 
 def squeezed_hard(body):
@@ -154,7 +155,7 @@ def main(assets, out, code, sound):
 
     jet = (models / "f22_color.webp", models / "f22_detail.webp")
     # Seen for the first seconds only.
-    color, planes = skin(*jet, 1024, 50)
+    color, planes = skin(*jet, 1024, 50, 25)
     put("code", True, unremarked(code.read_bytes(), assets.parent / "crates/guns-render/src"))
     worlds = {number: (assets / "world" / m["world"]).read_bytes() for number, m in MAPS.items()}
     for number, m in MAPS.items():

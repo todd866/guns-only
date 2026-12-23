@@ -5,6 +5,7 @@
 //! one list of triangles whose corners each name the part they belong to. A jet with twenty moving
 //! parts is then still a single draw.
 
+pub mod affine;
 pub mod cloth;
 pub mod flat;
 mod glb;
@@ -17,10 +18,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::affine::Affine;
-use glb::{Glb, Node, fault};
+use glb::{Glb, Node};
 use guns_core::{Quat, V3, math, units::deg, v3};
 
-pub use glb::ModelError;
+pub use glb::{ModelError, fault};
 
 /// Surfaces the shader treats differently. Any other name is drawn from its textures alone.
 /// `material_constants` hands the same numbers to the shaders.

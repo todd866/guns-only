@@ -14,7 +14,7 @@ impl core::fmt::Display for ModelError {
 }
 impl std::error::Error for ModelError {}
 
-pub(super) fn fault<T>(why: impl Into<String>) -> Result<T, ModelError> {
+pub fn fault<T>(why: impl Into<String>) -> Result<T, ModelError> {
     Err(ModelError(why.into()))
 }
 

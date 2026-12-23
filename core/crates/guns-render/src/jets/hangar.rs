@@ -2,7 +2,8 @@
 
 use crate::bindings::{group, picture, sampler};
 use crate::gpu::Gpu;
-use crate::models::textures::{Picture, shrink_color, shrink_detail, sizes, upload};
+use crate::models::textures::{Picture, shrink_color, shrink_detail, sizes};
+use crate::upload;
 use crate::models::{cloth, flat, packed, signer};
 use crate::models::{Look, Model, ModelError, Place};
 use crate::jets::pose::Rig;
@@ -157,24 +158,24 @@ impl Texture {
     /// `skip` leaves out that many of the largest levels. The file may be a PNG, packed or flat.
     pub fn new(gpu: &Gpu, detail: &[u8], skip: usize) -> Result<Texture, ModelError> {
         if packed::is_packed(detail) {
-            return Ok(Texture { levels: Vec::new(), view: packed::upload(gpu, "skin detail", detail, false, skip)?, skip });
+            return Ok(Texture { levels: Vec::new(), view: upload::packed(gpu, "skin detail", detail, false, skip)?, skip });
         }
         if flat::is_flat(detail) {
-            return Ok(Texture { levels: Vec::new(), view: flat::upload(gpu, "skin detail", detail, wgpu::TextureFormat::Rgba8Unorm, skip)?, skip });
+            return Ok(Texture { levels: Vec::new(), view: upload::flat(gpu, "skin detail", detail, wgpu::TextureFormat::Rgba8Unorm, skip)?, skip });
         }
         let levels = shrink_detail(Picture::read(detail)?);
-        let view = upload(gpu, "skin detail", &sizes(&levels, skip), wgpu::TextureFormat::Rgba8Unorm);
+        let view = upload::picture(gpu, "skin detail", &sizes(&levels, skip), wgpu::TextureFormat::Rgba8Unorm);
         Ok(Texture { levels, view, skip })
     }
 
     pub fn skin(&self, gpu: &Gpu, layout: &wgpu::BindGroupLayout, sheen: &wgpu::Sampler, color: &[u8]) -> Result<wgpu::BindGroup, ModelError> {
         let color = if packed::is_packed(color) {
-            packed::upload(gpu, "skin colour", color, true, self.skip)?
+            upload::packed(gpu, "skin colour", color, true, self.skip)?
         } else if flat::is_flat(color) {
-            flat::upload(gpu, "skin colour", color, wgpu::TextureFormat::Rgba8UnormSrgb, self.skip)?
+            upload::flat(gpu, "skin colour", color, wgpu::TextureFormat::Rgba8UnormSrgb, self.skip)?
         } else {
             let color = shrink_color(Picture::read(color)?, &self.levels)?;
-            upload(gpu, "skin colour", &sizes(&color, self.skip), wgpu::TextureFormat::Rgba8UnormSrgb)
+            upload::picture(gpu, "skin colour", &sizes(&color, self.skip), wgpu::TextureFormat::Rgba8UnormSrgb)
         };
         Ok(group(gpu, "skin", layout, &[picture(&color), picture(&self.view), sampler(sheen)]))
     }
