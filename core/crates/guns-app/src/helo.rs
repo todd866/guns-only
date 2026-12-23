@@ -72,6 +72,8 @@ pub struct Sortie {
     /// Loose snow lies on the ground, and it is deep and light enough to hide everything.
     pub snow: bool,
     pub deep: bool,
+    /// No wind.
+    pub calm: bool,
 }
 
 /// A natural clearing among trees, 6 km from the runway: east and north.
@@ -80,7 +82,7 @@ pub const CLEARING: (f64, f64) = (34_958.0, 32_378.0);
 impl Sortie {
     /// Beside the home runway with the rotor turning.
     pub fn home() -> Sortie {
-        Sortie { livery: Livery::Army, from: (32_860.0, 30_300.0), height: 0.0, heading: deg(20.0), speed: 0.0, cargo: 400.0, ship: None, job: Job::None, snow: false, deep: false }
+        Sortie { livery: Livery::Army, from: (32_860.0, 30_300.0), height: 0.0, heading: deg(20.0), speed: 0.0, cargo: 400.0, ship: None, job: Job::None, snow: false, deep: false, calm: false }
     }
     /// Half a mile short of the clearing.
     pub fn clearing() -> Sortie {
@@ -92,7 +94,7 @@ impl Sortie {
     pub fn deck(sea: f64) -> Sortie {
         let ship = Ship { from: SEA, heading: deg(75.0), speed: 6.0, sea };
         let from = ship.at(0.0).place(v3(-60.0, 0.0, -700.0));
-        Sortie { livery: Livery::Navy, from: (from.x, from.z), height: 45.0, heading: deg(80.0), speed: 30.0, cargo: 300.0, ship: Some(ship), job: Job::Deck, snow: false, deep: false }
+        Sortie { livery: Livery::Navy, from: (from.x, from.z), height: 45.0, heading: deg(80.0), speed: 30.0, cargo: 300.0, ship: Some(ship), job: Job::Deck, snow: false, deep: false, calm: false }
     }
     /// Someone in the water, a little way from the ship.
     pub fn winch() -> Sortie {
@@ -419,7 +421,8 @@ impl HeloFlight {
 /// The wind over the land, or a steady breeze over the sea from ahead of the ship.
 fn wind(sortie: &Sortie) -> impl Fn(V3) -> V3 + use<> {
     let sea = sortie.ship.map(|s| V3::from_heading(s.heading + deg(170.0), 0.0) * 5.0);
-    move |at| sea.unwrap_or_else(|| steady_wind(at))
+    let calm = sortie.calm;
+    move |at| if calm { V3::ZERO } else { sea.unwrap_or_else(|| steady_wind(at)) }
 }
 
 fn ship_frame(ship: &Afloat) -> JetFrame {

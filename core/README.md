@@ -148,6 +148,9 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `scene/snow.rs` is a landing that is all about that: three clearings, each looked at once and flown into without a hover.
   The stick has the speed and the drift, and any climb is a go-around. `helo_guest::Arriver` flies it for tests and pictures;
   `GUNS_PACE=0.3` makes him slow down too soon, and `GUNS_VIEW=chase` looks from beside it.
+- `scene/auto.rs` comes down without the engines, in rounds of twenty-odd seconds. In practice they run on and catch the
+  rotor; the last round has none. `Heard::free` says that the air alone turns the rotor, and then its gears sing: the note
+  in `guns-audio/src/helo.rs` is what a player goes by. `helo_guest::Faller` flies it with that note and the stick alone.
 - `guns helo time-scenes` times the scenes in the thick of the snow.
 - `Season` in the renderer is the time of year as numbers: snow on the ground, snow in the air, frost on the glass. Snow
   blown up by a rotor is in `light.wgsl`, for everything that is seen through it, and the cold windscreen in `windscreen.wgsl`.

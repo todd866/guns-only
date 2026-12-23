@@ -4,7 +4,7 @@
 //! grows as she counts: the last thing said is large and bright, and what came before it is still there to be read.
 
 use super::voice::Voice;
-use super::{Scene, hover, snow};
+use super::{Scene, auto, hover, snow};
 use guns_core::Device;
 use guns_core::units::{FT, KT};
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, Shown, WHITE};
@@ -26,6 +26,9 @@ pub fn draw(o: &mut Overlay, scene: &Scene, s: &Shown) {
     }
     if let Scene::Snow(n) = scene {
         behind(o, n, s, k);
+    }
+    if let Scene::Auto(a) = scene {
+        rotor(o, a, s, k);
     }
 }
 
@@ -148,6 +151,57 @@ fn behind(o: &mut Overlay, n: &snow::Snow, s: &Shown, k: f32) {
         let (size, top) = (19.0 * k, SAFE + 34.0 * k);
         o.text(slow, [o.width * 0.5, top], Align::Middle, size, WHITE);
         o.text(up, [o.width * 0.5, top + 34.0 * k], Align::Middle, size, WHITE);
+    }
+    o.shade_since(from, EDGE);
+}
+
+/// The rotor's speed on a bar with its green in the middle, for whoever looks as well as listens; speed and height; whether
+/// there are engines; and how the last go came out.
+fn rotor(o: &mut Overlay, a: &auto::Auto, s: &Shown, k: f32) {
+    let from = o.mark();
+    let metric = s.settings.comfort.metric;
+    let (half, middle) = (95.0 * k, [o.width - SAFE - 105.0 * k, SAFE + 44.0 * k]);
+    // From 80 to 120 percent.
+    let x = |r: f64| middle[0] + half * (((r - 1.0) / 0.20).clamp(-1.0, 1.0) as f32);
+    o.line([x(0.8), middle[1]], [x(1.2), middle[1]], 3.0 * k, QUIET);
+    o.line([x(auto::GREEN[0]), middle[1]], [x(auto::GREEN[1]), middle[1]], 10.0 * k, GREEN);
+    let low = a.rotor < auto::GREEN[0];
+    o.line([x(a.rotor), middle[1] - 15.0 * k], [x(a.rotor), middle[1] + 15.0 * k], 5.0 * k, if low { AMBER } else { WHITE });
+    o.text("ROTOR", [middle[0], middle[1] + 36.0 * k], Align::Middle, 15.0 * k, QUIET);
+    let speed = s.frame.player.vel.flat().length();
+    let words = if metric { [format!("{:.0} KM/H", speed * 3.6), format!("{:.0} M", (a.height * FT).max(0.0))] } else { [format!("{:.0} KT", speed / KT), format!("{:.0} FT", a.height.max(0.0))] };
+    for (i, w) in words.iter().enumerate() {
+        o.text(w, [middle[0], middle[1] + (74.0 + 34.0 * i as f32) * k], Align::Middle, 24.0 * k, WHITE);
+    }
+    let top = SAFE + 24.0 * k;
+    let (engines, ink) = if a.is_real() { ("SIMULATOR: NO ENGINES", AMBER) } else { ("ENGINES RUNNING", QUIET) };
+    o.text(engines, [o.width * 0.5, top], Align::Middle, 17.0 * k, ink);
+    let line = |o: &mut Overlay, i: usize, words: &str, size: f32| o.text(words, [o.width * 0.5, top + (38.0 + 34.0 * i as f32) * k], Align::Middle, size * k, WHITE);
+    if let (auto::Part::Done, Some(e)) = (a.part, a.stopped) {
+        let far = |feet: f64| if metric { format!("{:.0} M", feet * FT) } else { format!("{feet:.0} FT") };
+        let speed = if metric { format!("{:.0} KM/H", e.knots * KT * 3.6) } else { format!("{:.0} KT", e.knots) };
+        let words = if a.is_real() { format!("{speed} AT THE END") } else { format!("STOPPED AT {}   {speed}", far(e.height)) };
+        line(o, 0, &words, 24.0);
+        if auto::ROUNDS[a.round].marked {
+            line(o, 1, &format!("{} FROM THE MARK", far(e.away)), 20.0);
+        }
+    } else if a.shown {
+        line(o, 0, "WATCH, AND LISTEN", 19.0);
+    } else if a.round < 2 && a.part != auto::Part::Done {
+        let [lever, back] = match s.device {
+            Device::Pad => ["RT", "LEFT STICK BACK"],
+            Device::Touch if s.helo.is_some_and(|h| h.hands.tilted) => ["LEVER", "TILT BACK"],
+            Device::Touch => ["+", "THUMB DOWN"],
+            Device::Remote => ["CLICK", "THUMB DOWN"],
+            _ => ["W", "DOWN ARROW"],
+        };
+        let words = match a.part {
+            auto::Part::Ready => format!("{lever}: LEVER DOWN"),
+            auto::Part::Fall => format!("{back} AT 110 FEET"),
+            auto::Part::Flare => format!("LISTEN. {lever}: PULL"),
+            _ => String::new(),
+        };
+        line(o, 0, &words, 19.0);
     }
     o.shade_since(from, EDGE);
 }

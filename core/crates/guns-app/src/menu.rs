@@ -144,6 +144,8 @@ pub enum Go {
     Still,
     Lift,
     Dusk,
+    /// Down without the engines.
+    Auto,
     /// In and out of snowed-up clearings.
     Snow,
     /// In the trainer, over the first map.
@@ -176,7 +178,7 @@ impl Go {
         Go::ToAlaska,
     ];
     /// The winter flights come last: they are in Alaska, which takes a while to fetch.
-    pub const HELICOPTER: [Go; 9] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
+    pub const HELICOPTER: [Go; 10] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Auto, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     pub const SCHOOL: [Go; 7] =
         [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::SchoolFollow, Go::Loop, Go::ToValley];
     pub const ALASKA: [Go; 15] = [
@@ -197,7 +199,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 34] = [
+    const WORDS: [(&str, Go); 35] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -219,6 +221,7 @@ impl Go {
         ("alaska-heli-hover", Go::Still),
         ("alaska-heli-winch", Go::Lift),
         ("alaska-heli-dusk", Go::Dusk),
+        ("canyon-heli-auto", Go::Auto),
         ("alaska-heli-snow", Go::Snow),
         ("alaska-push", Go::Push),
         ("alaska-low", Go::Low),
@@ -241,7 +244,7 @@ impl Go {
 
     /// Where it is flown.
     pub fn map(self) -> &'static Map {
-        if Go::ALASKA.contains(&self) || self.scene().is_some() { &maps::ALASKA } else { &maps::CANYON }
+        if Go::ALASKA.contains(&self) || self.scene().is_some_and(|s| s != Kind::Auto) { &maps::ALASKA } else { &maps::CANYON }
     }
 
     /// What it is to do in the helicopter, if it is flown in that.
@@ -251,7 +254,7 @@ impl Go {
             Go::Ship => Sortie::deck(0.5),
             Go::Rescue => Sortie::winch(),
             Go::Hover => Sortie::home(),
-            Go::Still | Go::Lift | Go::Dusk | Go::Snow => Scene::sortie(self.scene()?),
+            Go::Still | Go::Lift | Go::Dusk | Go::Snow | Go::Auto => Scene::sortie(self.scene()?),
             _ => return None,
         })
     }
@@ -273,6 +276,7 @@ impl Go {
             Go::Lift => Some(Kind::Lift),
             Go::Dusk => Some(Kind::Dusk),
             Go::Snow => Some(Kind::Snow),
+            Go::Auto => Some(Kind::Auto),
             _ => None,
         }
     }
@@ -351,6 +355,7 @@ impl Go {
             Go::Lift => "WINCH BY VOICE",
             Go::Dusk => "WINCH IN THE DARK",
             Go::Snow => "LAND IN LOOSE SNOW",
+            Go::Auto => "LAND WITHOUT ENGINES",
             Go::ToHelicopter => "THE HELICOPTER",
             Go::ToSchool => "FLIGHT SCHOOL",
             Go::ToAlaska => "GO TO ALASKA",
