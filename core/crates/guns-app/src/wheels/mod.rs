@@ -110,6 +110,8 @@ pub struct Wheels {
     /// How near somebody is who hoots at him, metres.
     pub hooted: Option<f64>,
     pub tried: Tried,
+    /// Metres that it has gone.
+    pub gone: f64,
     /// How hard it last ran into something, m/s, and how long ago.
     pub knock: (f64, f64),
 }
@@ -123,7 +125,7 @@ impl Wheels {
     pub fn at(which: Which, at: [f64; 2], heading: f64, land: &dyn Land) -> Wheels {
         let car = Car::new(which.make(), at, heading, land.height(at[0], at[1]) + 0.05);
         let pose = Pose::of(&car);
-        Wheels { motor: Motor::new(gears(which)), trail: Trail::default(), loose: [0.0; 4], device: Device::None, hoots: false, hooted: None, tried: Tried::default(), which, car, hands: Default::default(), near: Near::default(), parked: if *land.map() == guns_render::guns_world::maps::ALASKA { parked() } else { Vec::new() }, before: pose, now: pose, shown: pose, follow: Follow::default(), inside: false, time: 0.0, knock: (0.0, 9.0) }
+        Wheels { motor: Motor::new(gears(which)), trail: Trail::default(), loose: [0.0; 4], device: Device::None, hoots: false, hooted: None, tried: Tried::default(), gone: 0.0, which, car, hands: Default::default(), near: Near::default(), parked: if *land.map() == guns_render::guns_world::maps::ALASKA { parked() } else { Vec::new() }, before: pose, now: pose, shown: pose, follow: Follow::default(), inside: false, time: 0.0, knock: (0.0, 9.0) }
     }
 
     /// Back where it began, upright.
@@ -190,6 +192,7 @@ impl Wheels {
         self.loose = self.car.wheels.map(|w| if self.near.footing([w.at.x, w.at.z], high, land, country).grip < 0.9 { 1.0 } else { 0.0 });
         self.trail.tick(&self.car, self.loose, self.time);
         let speed = self.car.speed();
+        self.gone += speed.abs() * guns_core::DT;
         self.tried.goes |= speed > if self.hands.gentle { 0.8 } else { 2.5 } && pedals.go > 0.2;
         self.tried.steers |= speed.abs() > 0.8 && self.car.steer.abs() > 0.12;
         self.tried.brakes |= speed > 0.8 && pedals.go < -0.3;

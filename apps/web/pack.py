@@ -128,11 +128,14 @@ def squeezed_hard(body):
 
 
 def unremarked(code, shaders):
-    """The program without the remarks in its shaders, which are in it as they were written: spaces in their place."""
+    """The program without what only people need in its shaders, which are in it as they were written: the remarks, and the
+    spaces between things. As much room as they took is left at the end of each, so that nothing else moves."""
     found = 0
     for path in sorted(shaders.rglob("*.wgsl")):
         text = path.read_bytes()
-        bare = re.sub(rb"//[^\n]*", lambda m: b" " * len(m[0]), text)
+        bare = re.sub(rb"\s+", b" ", re.sub(rb"//[^\n]*", b"", text))
+        # Only round those that mean the same whatever they touch.
+        bare = re.sub(rb" ?([+(){},;:]) ?", rb"\1", bare).ljust(len(text))
         found += text in code
         code = code.replace(text, bare)
     assert found > 20, f"only {found} shaders are in the program as they were written"

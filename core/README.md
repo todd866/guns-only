@@ -8,7 +8,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-core` | Deterministic maths, input types, and `Frame`: the one thing the presentation reads |
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-life` | What moves on the land and over it: traffic, birds, farms, animals, boats, and how they take a low jet |
-| `guns-models` | Models and their pictures, from a file or from sums, up to what a graphics card can be given. Used while loading, so the page has it built small |
+| `guns-models` | Models and their pictures, from a file or from sums (everything that lives on the land is in `living`), up to what a graphics card can be given. Used while loading, so the page has it built small |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
 | `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws. In `helo`, how the helicopter flies, and in `trainer` a small two-seat jet with no computer |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |

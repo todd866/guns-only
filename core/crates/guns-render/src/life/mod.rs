@@ -1,11 +1,7 @@
 //! Draws what [`guns_life`] says is there: vehicles, birds, animals and people, their shadows, and
 //! dust, smoke and spray.
 
-mod aircraft;
-mod driven;
 mod folds;
-mod models;
-mod shape;
 
 use guns_core::V3;
 use guns_life::picture::{BODIES, PUFFS, WAKES, WASH};
@@ -15,8 +11,8 @@ use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, HDR_FORMAT};
 use crate::upscale::MOTION_FORMAT;
 use crate::wiring::{self, Slot};
 use crate::{FRAME_WGSL, Gpu, LIGHT_WGSL, Scene};
-use models::Block;
-use shape::Corner;
+use guns_models::living::shape::Corner;
+use guns_models::living::{self as models, Block};
 
 /// Keep in step with `One` in pose.wgsl.
 #[repr(C)]

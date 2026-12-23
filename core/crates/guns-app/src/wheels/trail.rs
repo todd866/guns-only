@@ -90,16 +90,19 @@ impl Trail {
 
     /// The farthest first, which is the order they are drawn in.
     pub fn puffs(&self, eye: V3, time: f64, height: &dyn Fn(f64, f64) -> f64) -> Vec<Puff> {
-        let mut all: Vec<(f64, Puff)> = self.clouds.iter().map(|c| {
+        // Few enough to be put in their places one by one.
+        let mut all: Vec<Puff> = Vec::with_capacity(self.clouds.len());
+        for c in &self.clouds {
             let age = (time - c.born).max(0.0);
             let share = (age / c.lasts).min(1.0);
             // The air stops it soon.
             let gone = c.vel * (0.45 * (1.0 - guns_core::math::exp(-age / 0.45)));
             let at = c.at + gone + V3::UP * (0.25 * age);
             let puff = Puff { at, radius: c.big + (1.5 * share.sqrt()) as f32, thick: c.thick * sq(1.0 - share) as f32, color: c.color, above: (at.y - height(at.x, at.z)).max(0.05) as f32, seed: c.seed, age: age as f32, lies: c.vel.heading() as f32 };
-            ((at - eye).length_sq(), puff)
-        }).collect();
-        all.sort_by(|a, b| b.0.total_cmp(&a.0));
-        all.into_iter().map(|(_, p)| p).collect()
+            let far = (at - eye).length_sq();
+            let place = all.iter().position(|p| (p.at - eye).length_sq() < far).unwrap_or(all.len());
+            all.insert(place, puff);
+        }
+        all
     }
 }

@@ -71,6 +71,11 @@ impl Making {
     /// A sheet through rows of places, `inner` being somewhere behind each row. Normals follow from the places themselves.
     /// `look` is asked with how far along and round it is, 0..1, and the way it faces.
     fn sheet(&mut self, rows: &[Vec<V3>], inner: &[V3], look: impl Fn(f64, f64, V3) -> Look) {
+        self.sheet_of(rows, inner, &look);
+    }
+    // Once in the program and not once for each caller, because the web page is waited for. The same for the two below.
+    #[inline(never)]
+    fn sheet_of(&mut self, rows: &[Vec<V3>], inner: &[V3], look: &dyn Fn(f64, f64, V3) -> Look) {
         let (high, wide) = (rows.len(), rows[0].len());
         let closed = (rows[high / 2][0] - rows[high / 2][wide - 1]).length() < 1e-7;
         let normal = |i: usize, j: usize| {
@@ -122,6 +127,10 @@ impl Making {
     /// Something of any outline swept along a line. `outline` is asked with metres along, the whole length and an angle, and
     /// answers across and up from the line; `up` is which way up is to begin with. Its ends are closed.
     fn sweep(&mut self, line: &[V3], up: V3, round: usize, outline: impl Fn(f64, f64, f64) -> [f64; 2], look: impl Fn(f64, f64, V3) -> Look) {
+        self.sweep_of(line, up, round, &outline, &look);
+    }
+    #[inline(never)]
+    fn sweep_of(&mut self, line: &[V3], up: V3, round: usize, outline: &dyn Fn(f64, f64, f64) -> [f64; 2], look: &dyn Fn(f64, f64, V3) -> Look) {
         let mut far = vec![0.0; line.len()];
         (1..line.len()).for_each(|i| far[i] = far[i - 1] + (line[i] - line[i - 1]).length());
         let long = far[line.len() - 1];
@@ -212,7 +221,11 @@ impl Making {
 
     /// A round thing along y from one joint to the next, with round ends, as wide as `r` says at each height. `shape` moves
     /// its skin in or out by height and angle, 0 being straight ahead.
-    fn limb(&mut self, long: f64, r: impl Fn(f64) -> f64, [high, round]: [usize; 2], shape: impl Fn(f64, f64) -> f64, look: impl Fn(f64, f64, V3) -> Look) {
+    fn limb(&mut self, long: f64, r: impl Fn(f64) -> f64, size: [usize; 2], shape: impl Fn(f64, f64) -> f64, look: impl Fn(f64, f64, V3) -> Look) {
+        self.limb_of(long, &r, size, &shape, &look);
+    }
+    #[inline(never)]
+    fn limb_of(&mut self, long: f64, r: &dyn Fn(f64) -> f64, [high, round]: [usize; 2], shape: &dyn Fn(f64, f64) -> f64, look: &dyn Fn(f64, f64, V3) -> Look) {
         let (high, round) = (self.many(high), self.many(round));
         let (r0, r1) = (r(0.0), r(long));
         let caps = 5;

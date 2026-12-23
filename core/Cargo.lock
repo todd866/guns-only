@@ -392,6 +392,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "guns-core",
+ "guns-life",
  "image-webp",
  "png",
  "serde",

@@ -117,3 +117,28 @@ fn where_the_roads_are_rough() {
         println!("== to {to:?}: {:.1} km", far / 1000.0);
     }
 }
+
+/// A small aeroplane that is tied down stops a truck, and a truck goes by behind its tail.
+#[test]
+fn somebody_elses_aeroplane_is_not_driven_through() {
+    use guns_render::guns_world::towns::Build;
+    let plane = built().towns.buildings.iter().find(|b| b.build == Build::LightPlane && built().towns.near(b.at.map(f64::from), 60.0).count() > 6).unwrap();
+    let at = plane.at.map(f64::from);
+    println!("one of several at {at:?}, heading {:.0}", to_deg(plane.heading.into()));
+    let side = f64::from(plane.heading) + std::f64::consts::FRAC_PI_2;
+    let (s, c) = guns_core::math::sin_cos(side);
+    let run = |along: f64| {
+        let (fs, fc) = guns_core::math::sin_cos(plane.heading.into());
+        let from = [at[0] - 9.0 * s + along * fs, at[1] - 9.0 * c + along * fc];
+        let mut w = Wheels::at(Which::Truck, from, side, &*LAND);
+        let mut hit = 0.0f64;
+        for _ in 0..420 {
+            w.read(&guns_core::DeviceInput { device: Device::Pad as u32, triggers: [0.0, 0.6], ..Default::default() }, &*LAND);
+            w.tick(&*LAND, None, &[]);
+            hit = hit.max(w.car.hit);
+        }
+        hit
+    };
+    assert!(run(0.0) > 1.0, "through it");
+    println!("behind it {:.1}", run(-0.5 * f64::from(plane.length) - 4.0));
+}

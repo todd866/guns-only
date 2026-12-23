@@ -3,7 +3,7 @@
 use crate::country::Country;
 use guns_core::{Quat, V3, math};
 
-/// The models. The renderer makes them; see guns-render/src/life/models.
+/// The models. The renderer makes them; see guns-models/src/living.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Shape {
@@ -37,7 +37,7 @@ pub enum Shape {
     Person,
     /// On a line between two posts.
     Washing,
-    // What a player drives, and its parts: see guns-render/src/life/driven.rs.
+    // What a player drives, and its parts: see guns-models/src/living/driven.rs.
     OwnTug,
     OwnTruck,
     TruckGlass,

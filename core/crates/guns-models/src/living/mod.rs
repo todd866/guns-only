@@ -3,9 +3,11 @@
 //!
 //! A vehicle's middle is on the ground under its back axle.
 
-use super::aircraft;
-use super::driven;
-use super::shape::{Ink, Joint, Solid, Stuff, ink, own};
+mod aircraft;
+mod driven;
+pub mod shape;
+
+use shape::{Ink, Joint, Solid, Stuff, ink, own};
 use guns_life::Shape;
 
 const GLASS: Ink = ink([0.018, 0.022, 0.026], Stuff::Glass);

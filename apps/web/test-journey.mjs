@@ -428,6 +428,37 @@ export async function flyTheLaps(browser, address, out, watch) {
   await context.close();
 }
 
+/** About on the ramp in the tug, and then with a jet behind it. Both begin at once: there is nothing to fetch. */
+export async function driveAbout(browser, address, out, watch) {
+  const { context, page, well, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "drive");
+  const gone = async () => Number.parseFloat(await page.evaluate(() => window.game.goal()));
+  const go = async metres => {
+    await page.evaluate(() => window.game.hurry(1));
+    await page.keyboard.down("ArrowUp");
+    for (const end = Date.now() + 600_000; await gone() < metres; await nextPicture()) {
+      well();
+      assert(Date.now() < end, `it has gone ${await gone()} m`);
+    }
+    await page.keyboard.up("ArrowUp");
+    await page.evaluate(() => window.game.hurry(0));
+  };
+  await hands.choose(GO_ALASKA.indexOf("drive"), GO_ALASKA.length);
+  await nextPicture();
+  assert.equal(await gone(), 0);
+  await picture("1-tug");
+  await go(25);
+  await picture("2-driving");
+  await hands.menu();
+  await hands.choose(ELSE, hands.choices);
+  await hands.choose(GO_ALASKA.indexOf("tow"), GO_ALASKA.length);
+  await nextPicture();
+  await picture("3-jet");
+  await go(6);
+  await picture("4-towing");
+  well();
+  await context.close();
+}
+
 /** To the gravel bar in the small aeroplane, which nobody has fetched before. */
 export async function flyToTheBar(browser, address, out, watch) {
   const { context, page, well, heard, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "gravel");
