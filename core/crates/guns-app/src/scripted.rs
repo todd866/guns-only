@@ -5,10 +5,11 @@ use crate::app::App;
 use crate::menu::Page;
 use crate::teach::by_hand;
 use crate::mission::rejoin::Part;
+use crate::pair::{self, Pair};
 use crate::mission::{Flypast, Lead, Low, Push, Stage};
-use guns_core::math::{G0, atan2, cos, wrap_pi};
+use guns_core::math::{G0, atan2, cos, sin, tan, wrap_pi};
 use guns_core::units::{KT, deg, to_deg};
-use guns_core::{Device, DeviceInput, JetFrame, V3, button, key, v3};
+use guns_core::{Device, DeviceInput, Frame, JetFrame, V3, button, key, v3};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Skill {
@@ -128,7 +129,8 @@ impl Player {
             return self.follow_down(low, jet, app.ring(), out, dt);
         }
         if run.rejoin().is_some() {
-            return self.come_up_beside(app, out, dt);
+            let past = app.run().and_then(|r| r.rejoin()).is_some_and(|r| r.part == Part::Past);
+            return self.come_up_beside(app.frame(), past, app.ring(), out, dt);
         }
         let Some(photographs) = run.photographs() else { return out };
         let (soon, _) = photographs.meeting(jet);
@@ -272,8 +274,7 @@ impl Player {
 
     /// To the circle, and slower or faster as the display says. A beginner is late with the power, and somebody who will
     /// not be told never goes past.
-    fn come_up_beside(&mut self, app: &App, mut out: DeviceInput, dt: f64) -> DeviceInput {
-        let f = app.frame();
+    fn come_up_beside(&mut self, f: &Frame, past: bool, ring: Option<(f64, f64)>, mut out: DeviceInput, dt: f64) -> DeviceInput {
         let (jet, w) = (&f.player, &f.wing);
         let Some(lead) = w.lead.and_then(|id| f.jet(id)) else { return out };
         let far = w.distance;
@@ -281,7 +282,6 @@ impl Player {
         let climb = to_deg(w.cue.elevation() - jet.vel.elevation());
         // Knots on the dial against his, as anybody would.
         let faster = jet.cas - lead.cas;
-        let past = app.run().and_then(|r| r.rejoin()).is_some_and(|r| r.part == Part::Past);
         // Metres a second he would like to be faster than the leader.
         let left = -w.off.z;
         // Somebody new comes in at whatever speed he has until he is told.
@@ -316,12 +316,45 @@ impl Player {
             self.throttle(&mut out, push);
             return out;
         }
+        // Nobody pushes a stick by so little that nothing comes of it.
+        let push = |off: f64| if off.abs() < 0.05 { 0.0 } else { (off + 0.14 * off.signum()).clamp(-1.0, 1.0) };
+        let lean = [push(aside / 12.0), push(climb / 6.0)];
         // A circle to point, or a lean: and slower and faster for as long as it is held.
         let push = if short.abs() < 1.2 || w.distance < 170.0 && short.abs() < 5.0 { 0.0 } else { short.signum() };
-        self.work(&mut out, jet, [(aside / 12.0).clamp(-1.0, 1.0), (climb / 6.0).clamp(-1.0, 1.0)], [aside, climb], false, app.ring(), dt);
+        self.work(&mut out, jet, lean, [aside, climb], false, ring, dt);
         // On the remote faster is a click at a time, and slower is held.
         let rests = self.device == Device::Remote && push > 0.0 && self.time % 0.5 < 0.25;
         self.throttle(&mut out, if rests { 0.0 } else { push });
+        out
+    }
+
+    /// What one of two people at the same screen does: leads, or comes up beside whoever leads. One who leads badly rocks
+    /// about, and thinks of his speed now and then.
+    pub fn of_two(&mut self, pair: &Pair, ship: usize, dt: f64) -> DeviceInput {
+        self.time += dt;
+        let mut out = DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
+        let (f, r) = (&pair.ships[ship].shown, pair.rules());
+        if ship == pair::WING {
+            return self.come_up_beside(f, r.part == Part::Past, pair.ring(ship), out, dt);
+        }
+        let jet = &f.player;
+        let side = if r.turns_right() { 1.0 } else { -1.0 };
+        let wobble = if self.skill == Skill::First { 9.0 * sin(self.time * 0.5) } else { 0.0 };
+        let bank = if self.time < 2.0 { 0.0 } else { side * (30.0 + wobble) };
+        if self.stick() {
+            let up = self.keep(jet, None);
+            let c = by_hand::fly(jet, deg(bank), jet.vel.elevation() + deg(up.clamp(-4.0, 4.0)));
+            self.hold(&mut out, c.roll, c.pitch);
+            self.likes = Some(300.0 * KT);
+            self.mind_the_speed(&mut out, jet);
+        } else if self.device == Device::Remote {
+            // The ring a little way round, and always as far again.
+            let aside = if bank == 0.0 { 0.0 } else { to_deg(G0 * tan(deg(bank)) / jet.tas / 1.1) };
+            self.work(&mut out, jet, [0.0; 2], [aside, -to_deg(jet.vel.elevation())], false, pair.ring(ship), dt);
+        } else {
+            // A key that is held is thirty degrees by itself.
+            self.hold(&mut out, if self.device == Device::Keyboard { bank / 30.0 } else { bank / 45.0 }, 0.0);
+        }
         out
     }
 

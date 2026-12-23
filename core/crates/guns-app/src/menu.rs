@@ -146,6 +146,8 @@ pub enum Go {
     About,
     /// Up beside somebody who is going round.
     Follow,
+    /// The same with a person in each jet.
+    Pair,
     /// From cold on the ramp: start, taxi out behind a leader, and follow him up.
     Ramp,
     TakeOff,
@@ -194,6 +196,21 @@ impl Go {
         Go::ToHelicopter,
         Go::ToAlaska,
     ];
+    /// The same on a screen that two people can sit in front of.
+    pub const VALLEY_FOR_TWO: [Go; 12] = [
+        Go::Photographs,
+        Go::Light,
+        Go::About,
+        Go::TakeOff,
+        Go::Land,
+        Go::StraightIn,
+        Go::Follow,
+        Go::Pair,
+        Go::Ramp,
+        Go::First,
+        Go::ToHelicopter,
+        Go::ToAlaska,
+    ];
     /// The winter flights come last: they are in Alaska, which takes a while to fetch.
     pub const HELICOPTER: [Go; 8] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     /// The same on a screen that two people can sit in front of.
@@ -215,13 +232,14 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 27] = [
+    const WORDS: [(&str, Go); 28] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
         ("canyon-overhead", Go::Land),
         ("canyon-straight-in", Go::StraightIn),
         ("canyon-follow", Go::Follow),
+        ("canyon-pair", Go::Pair),
         ("canyon-ramp", Go::Ramp),
         ("canyon-first", Go::First),
         ("canyon-heli-clearing", Go::Clearing),
@@ -324,6 +342,7 @@ impl Go {
             Go::Lead => "LEAD SOMEBODY",
             Go::About => "FLY ABOUT",
             Go::Follow => "JOIN A FRIEND IN A TURN",
+            Go::Pair => "REJOIN FOR TWO",
             Go::Ramp => "FROM THE RAMP",
             Go::TakeOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
@@ -366,7 +385,7 @@ pub struct Elsewhere {
 
 impl Elsewhere {
     pub fn all(&self) -> &'static [Go] {
-        if self.helicopter && self.phone { &Go::HELICOPTER } else if self.helicopter { &Go::HELICOPTER_FOR_TWO } else { Go::over(self.map) }
+        if self.helicopter && self.phone { &Go::HELICOPTER } else if self.helicopter { &Go::HELICOPTER_FOR_TWO } else if !self.phone && *self.map == maps::CANYON { &Go::VALLEY_FOR_TWO } else { Go::over(self.map) }
     }
 
     pub fn names(&self, learner: bool, when: When, career: &Career) -> Vec<String> {

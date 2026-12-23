@@ -27,7 +27,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, r: &Rejoin) {
 
 /// The two of them from above, with the leader at the top and the way he flies straight up: the line at 45 degrees, the
 /// way the player has come, and where he is.
-fn chart(o: &mut Overlay, r: &Rejoin, [x, y]: [f32; 2], size: f32, solid: f32) {
+pub(crate) fn chart(o: &mut Overlay, r: &Rejoin, [x, y]: [f32; 2], size: f32, solid: f32) {
     let turn = if r.turns_right() { 1.0 } else { -1.0 };
     let span = r.reach();
     // Square roots keep the last hundred metres as large as the first thousand.
@@ -62,7 +62,7 @@ fn feet(metres: f64, to: f64) -> f64 {
 }
 
 /// What was flown, and what the book says of it.
-fn rows(r: &Rejoin) -> Vec<[String; 3]> {
+pub(crate) fn rows(r: &Rejoin) -> Vec<[String; 3]> {
     let mut out = Vec::new();
     if r.closing.most > 0.0 {
         let c = r.closing;
@@ -76,10 +76,11 @@ fn rows(r: &Rejoin) -> Vec<[String; 3]> {
     out
 }
 
-fn headline(r: &Rejoin) -> (&'static str, Ink) {
+pub(crate) fn headline(r: &Rejoin) -> (&'static str, Ink) {
     match r.verdict() {
         Verdict::Joined => ("BESIDE HIM", GREEN),
         Verdict::WentPast => ("TOO FAST, SO YOU WENT PAST. WELL DONE", GREEN),
+        Verdict::Saved if r.past.is_some() => ("YOU WENT PAST TOO CLOSE. LEAVE MORE ROOM", AMBER),
         Verdict::Saved => ("TOO FAST. NEXT TIME GO PAST HIM", AMBER),
         Verdict::Under => ("YOU WENT UNDER HIM", AMBER),
         Verdict::InFront => ("YOU WENT ACROSS IN FRONT OF HIM", AMBER),

@@ -151,6 +151,11 @@ may change at any time; a new sun relights the clouds once, on the graphics card
   rough, asleep, or fly by the words alone, on every device; `tests/crew.rs` sits them down in pairs.
 - `guns helo crew FOLDER 1920x1080` keeps a picture of each step.
 
+- `pair/` is the rejoin for two: two `Flight`s, each the other's `Body::Person`, under the rules of `mission/rejoin.rs`. `tests/pair.rs`
+  flies it with good and bad hands on every device; `guns pair FOLDER 1920x1080 1` keeps pictures.
+- `guns-render/src/panes.rs` cuts the display. What does not depend on who looks is there once; `App::draw_panes` draws a scene in each. A
+  scaler such as MetalFX is not used while there is more than one. `guns time --panes` says what one to four pictures cost.
+
 ## Teaching
 
 `guns-app/src/teach` teaches somebody to fly while they are flying.

@@ -39,7 +39,7 @@ impl Ring {
 
 const STEEPEST: f64 = 50.0;
 /// Bank for a full lean, and with a full pull as well.
-const LEAN: f64 = 62.0;
+pub const LEAN: f64 = 62.0;
 const HARD: f64 = 84.0;
 /// The most G that help ever asks for.
 const MOST: f64 = 7.5;
@@ -57,7 +57,8 @@ impl Helper {
         Helper { right: 0.0, pull: 0.0, climb: jet.vel.elevation().clamp(-deg(STEEPEST), deg(STEEPEST)) }
     }
 
-    pub fn lean(&mut self, want: &Lean, jet: &Jet) -> Stick {
+    /// `with` is how somebody he flies beside is leaning: let go, and the jet turns as he does instead of flying off straight.
+    pub fn lean(&mut self, want: &Lean, jet: &Jet, with: f64) -> Stick {
         // A key is all or nothing. Taking a moment over it leaves room for a tap.
         let ease = |now: f64, want: f64, on: f64, off: f64| approach(now, want, DT / if want.abs() > now.abs() { on } else { off });
         self.right = ease(self.right, want.right.clamp(-1.0, 1.0), 0.35, 0.18);
@@ -66,7 +67,7 @@ impl Helper {
         if self.pull.abs() > 0.05 {
             self.climb = climb.clamp(-deg(STEEPEST), deg(STEEPEST));
         }
-        let bank = deg(self.right * (LEAN + (HARD - LEAN) * self.pull.max(0.0)));
+        let bank = with * (1.0 - self.right.abs()) + deg(self.right * (LEAN + (HARD - LEAN) * self.pull.max(0.0)));
         let level = holding(jet, self.climb);
         let g = if self.pull >= 0.0 {
             level + self.pull * (jet.pull_available().min(MOST) - level).max(0.0)

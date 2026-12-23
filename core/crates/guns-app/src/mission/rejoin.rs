@@ -17,10 +17,10 @@ use guns_core::math::{approach, atan2, ramp};
 use guns_core::units::{FT, KT, to_deg};
 use guns_core::{DT, EventKind, Frame, JetId, V3};
 
-const LEADER: JetId = JetId(2);
+pub const LEADER: JetId = JetId(2);
 /// What the leader holds: bank in degrees and airspeed in knots.
-const BANK: f64 = 30.0;
-const KNOTS: f64 = 300.0;
+pub const BANK: f64 = 30.0;
+pub const KNOTS: f64 = 300.0;
 /// Seconds before he begins his turn.
 const CALLS: f64 = 1.2;
 /// How far below him to come, metres, and how far off his tail, degrees.
@@ -39,6 +39,12 @@ const SLOWS: f64 = 2.0;
 const LOOSE: f64 = 2.5;
 const CLOSE: f64 = 2.5;
 const PATIENCE: f64 = 40.0;
+/// Two people who change about have less of it, and begin nearer: a turn each has to be short enough to hand over.
+const SHORT: f64 = 12.0;
+const NEARER: f64 = 0.62;
+/// This near the loose place, metres, for this long is near enough for them.
+const ABOUT: f64 = 18.0;
+const THERE: f64 = 2.0;
 /// Seconds between one mark of the way he came and the next.
 const TRAIL: f64 = 0.5;
 /// What the throttle spans for somebody who has no lever, knots, and how fast it moves.
@@ -131,6 +137,8 @@ struct Told {
 pub struct Rejoin {
     /// Which of [`GOES`] this is.
     go: usize,
+    /// Two people take turns at it.
+    pub short: bool,
     pub now: f64,
     pub part: Part,
     /// Which side of him the player is on: inside his turn is more than nothing, metres. And along: ahead is more.
@@ -144,11 +152,15 @@ pub struct Rejoin {
     front: bool,
     /// Still far too fast when it was too late to be, and not going past.
     saved: bool,
+    /// Seconds about where the loose place is.
+    there: f64,
     /// Seconds beside him.
     beside: f64,
     /// Airspeed for somebody with no lever, knots.
     pace: f64,
     told: Told,
+    /// Which way he really went, when it is a person who leads.
+    turned: Option<f64>,
     /// How long it took, once it is over.
     pub took: Option<f64>,
     /// The way he has come, as metres to the inside of the leader and ahead of him, some times a second.
@@ -165,6 +177,7 @@ impl Rejoin {
     pub fn new() -> Rejoin {
         Rejoin {
             go: 0,
+            short: false,
             now: 0.0,
             part: Part::Coming,
             side: 0.0,
@@ -175,9 +188,11 @@ impl Rejoin {
             under: false,
             front: false,
             saved: false,
+            there: 0.0,
             beside: 0.0,
             pace: KNOTS,
             told: Told::default(),
+            turned: None,
             took: None,
             trail: Vec::new(),
         }
@@ -188,15 +203,30 @@ impl Rejoin {
         self.go += 1;
     }
     fn from(&self) -> From {
-        GOES[self.go % GOES.len()]
+        let from = GOES[self.go % GOES.len()];
+        // Whoever comes in too fast needs the room to see it.
+        let nearer = if !self.short { 1.0 } else if from.faster > 60.0 { 0.5 + 0.5 * NEARER } else { NEARER };
+        From { behind: from.behind * nearer, inside: from.inside * nearer, ..from }
+    }
+    /// Which way he turns: right is 1.
+    fn turn(&self) -> f64 {
+        self.turned.unwrap_or(self.from().turn)
     }
     /// A leader who turns right has his inside on the right.
     pub fn turns_right(&self) -> bool {
-        self.from().turn > 0.0
+        self.turn() > 0.0
+    }
+    /// It is a person who leads, and he has gone the other way.
+    pub fn he_turns(&mut self, right: bool, flight: &mut Flight) {
+        if right != self.turns_right() && matches!(self.part, Part::Coming | Part::Past | Part::Back) {
+            self.turned = Some(if right { 1.0 } else { -1.0 });
+            self.side = -self.side;
+            flight.wing.join(LEADER, self.place(ROUTE));
+        }
     }
 
     pub fn begin(&mut self, b: &mut Base, flight: &mut Flight) {
-        *self = Rejoin { go: self.go, ..Rejoin::new() };
+        *self = Rejoin { go: self.go, short: self.short, ..Rejoin::new() };
         let from = self.from();
         let way = flight.jet.vel.flat().unit_or(V3::FORWARD);
         let right = V3::UP.cross(way);
@@ -236,7 +266,7 @@ impl Rejoin {
         let [right, _, ahead] = him.axes();
         let to = me.pos - him.pos;
         let was = self.side;
-        (self.side, self.along) = (to.dot(right) * self.from().turn, to.dot(ahead));
+        (self.side, self.along) = (to.dot(right) * self.turn(), to.dot(ahead));
         let (far, below) = (to.length(), him.pos.y - me.pos.y);
         // How much faster than him, which is what the book counts and what takes time to be rid of. The rest of the
         // closing comes from cutting the corner, and goes away by itself as the two of them come to point the same way.
@@ -271,7 +301,9 @@ impl Rejoin {
         self.saved |= hot && far < LATE && self.past.is_none() && self.part != Part::In;
         let room = (far - 60.0).max(6.0);
         // Speed that has to go before he gets there, and how hard he would have to slow to be rid of it in time.
-        let forward = (me.vel - him.vel).dot(ahead);
+        // Out there he goes round a wider circle, and has to be a little faster to stay where he is.
+        let forward = (me.vel - him.vel - him.swing().cross(to)).dot(ahead);
+        self.there = if self.short && facts.off.length() < ABOUT && facts.closing.abs() < 3.0 { self.there + DT } else { 0.0 };
         let needs = faster.max(0.0) * faster.max(0.0) / (2.0 * room);
         self.part = match self.part {
             Part::Coming if self.now > CALLS && far < NEAR && far > 90.0 && self.along < -25.0 && (needs > SLOWS || hot && far < 0.8 * NEAR) => Part::Past,
@@ -279,7 +311,7 @@ impl Rejoin {
             Part::Past if self.past.is_none() && faster < 2.0 * KT => Part::Coming,
             Part::Past if self.past.is_some() && forward < 2.5 => Part::Back,
             Part::Back if self.side > 14.0 => Part::Coming,
-            Part::Coming | Part::Back if facts.phase == WingPhase::Settled && facts.settled > LOOSE => {
+            Part::Coming | Part::Back if facts.phase == WingPhase::Settled && facts.settled > LOOSE || self.there > THERE => {
                 flight.wing.join(LEADER, self.place(FINGERTIP));
                 Part::Beside
             }
@@ -289,7 +321,7 @@ impl Rejoin {
         if matches!(self.part, Part::Beside | Part::In) {
             self.beside += DT;
         }
-        if self.took.is_none() && (self.part == Part::In || self.beside > PATIENCE) {
+        if self.took.is_none() && (self.part == Part::In || self.beside > if self.short { SHORT } else { PATIENCE }) {
             self.took = Some(self.now);
         }
         if frame.events.iter().any(|e| e.kind == EventKind::AvoidOn) {
@@ -303,7 +335,7 @@ impl Rejoin {
         let Some(him) = flight.wing.friend(LEADER).map(Friend::spot) else { return };
         let me = &flight.jet;
         let [right, _, ahead] = him.axes();
-        let inside = right * self.from().turn;
+        let inside = right * self.turn();
         let far = (me.pos - him.pos).length();
         let tail = |behind: f64, out: f64| him.pos - ahead * (LENGTH + behind) - inside * out - V3::UP * BELOW;
         let place = match self.part {
@@ -436,6 +468,7 @@ impl Rejoin {
             Part::Coming if self.now < CALLS + 1.0 => return None,
             Part::Coming if self.along > 25.0 => ("YOU ARE AHEAD OF HIM. POWER BACK", true),
             Part::Coming if facts.distance > 260.0 => ("CUT THE CORNER, INSIDE HIS TURN", false),
+            Part::Coming if facts.distance > 110.0 => ("SLOW DOWN, AND UP BESIDE HIM", false),
             Part::Coming => ("STOP HERE, BESIDE HIM", false),
             Part::Past if self.past.is_none() => ("TOO FAST: GO PAST, LOW AND BEHIND HIM", true),
             Part::Past => ("POWER BACK. STAY OUT HERE", false),

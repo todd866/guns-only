@@ -227,7 +227,7 @@ fn facts_on(f: &Flight, land: &dyn Land) -> WingFrame {
 fn flight_of(me: &Flight, id: JetId) -> Option<&Flight> {
     match &me.wing.friend(id)?.body {
         Body::Flight(f) => Some(f),
-        Body::Rail(_) | Body::Roll(_) => None,
+        _ => None,
     }
 }
 

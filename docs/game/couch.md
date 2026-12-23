@@ -8,10 +8,42 @@ into pieces until a job really needs it.
 1. **The hoist, two people, one picture.** One flies and the other works the hoist, and together they pick their own rescuer
    up out of the water. A minute and a half, then they change seats and do it again. This is built.
 2. **Photographs.** One flies the jet, one stands on the hill with the long lens. (next)
-3. **A formation of two to four,** each with a part of the screen. (after its cost has been measured)
+3. **A rejoin for two,** half the screen each. One leads a turn, the other cuts the corner and comes up beside him. About a minute, then they
+   change about. This is built. Three and four take turns at it; a jet each for four waits for a scene that needs it.
 4. **The trainer.** Student and instructor, and the controls really change hands. (when there is one)
 
 Fighting each other is not designed here: that waits for the owner.
+
+## The rejoin for two
+
+The leader's job and the other's are both out of the book that [facts.md](facts.md) names for joining in a turn. One leads: thirty degrees
+of bank, 300 knots, and smooth. Two joins: about thirty knots faster, low, on the inside, and past behind the leader if that was too
+fast. Every second go starts too fast. The end puts both of them beside the book.
+
+- Two jets, so anybody can spoil it for the other: a leader who rocks about is hard to join. Touch, and both go down and it begins again.
+- The leader may turn the other way from the one he was told. The rules turn with him.
+- Somebody new has easy flying: lean, and let go. Beside a leader who turns, letting go turns with him.
+- We begin nearer than the mission for one does, and near enough counts as beside him, so that it stays short. (judgement)
+- Alone, the computer has the other jet, and there is one picture.
+
+## What a picture each costs
+
+Measured on one Tesla T4 (a data-centre card) on 23 December 2026, two runs, the scene drawn at 1920x1080 in all. Milliseconds of the
+card for 95 pictures in 100, over the canyon, low over forest, and in the cockpit:
+
+| Pictures | Card | Against one | From one picture to the next |
+|---|---|---|---|
+| 1 | 3.8 to 6.2 | | 4.3 to 7.1 |
+| 2 halves | 4.6 to 6.5 | 1.0 to 1.3 | 5.6 to 8.5 |
+| 4 quarters | 4.4 to 6.9 | 1.1 to 1.4 | 6.9 to 10.3 |
+
+At the Mac's setting, which has more in it: two cost 1.1 to 1.6 times one, and four 1.6 to 1.7. The processor does about three times the work
+for four. **None of this was measured on an Apple TV or a MacBook Air,** and a T4 is several times as fast as either, so read the "against
+one", not the milliseconds. If one picture takes such a machine 12 ms, two will take it 12 to 16 at the television's setting. That is inside
+the 16.7 it has, with little to spare. A chip that makes its pictures in tiles may pay more for each extra one than a T4 does.
+
+So: two halves are safe to offer. Four quarters should be flown on the device before anything is built on them. If a machine falls behind, the
+scenes are drawn smaller, counted apart from the picture for one, which comes back at its own size.
 
 ## One procedure, and nothing else
 

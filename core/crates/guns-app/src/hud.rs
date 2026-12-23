@@ -9,6 +9,7 @@ use crate::glass::{self, Glass};
 use crate::ground_marks;
 use crate::helo_play::HeloPlay;
 use crate::helo_view::{self, Seen};
+use crate::pair::Pair;
 use crate::land::Land;
 use crate::menu::{Choice, Elsewhere, Menu, Page};
 use crate::runway::{GLIDE, Landing, Runway, Touchdown};
@@ -49,6 +50,8 @@ pub struct Shown<'a> {
     pub fault: Option<&'static str>,
     /// The helicopter, when it is flown and not the jet.
     pub helo: Option<&'a HeloPlay>,
+    /// Two people with a jet each.
+    pub pair: Option<&'a Pair>,
     /// Whoever last did something in the menu: a place on the couch.
     pub chooser: usize,
     pub land: &'a dyn Land,
@@ -133,7 +136,13 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         _ => {}
     }
     // A menu for fingers needs the whole of a phone.
-    let seen = s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none();
+    let seen = (s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none()) && s.pair.is_none();
+    if let Some(pair) = s.pair.filter(|_| s.menu.page == Page::Flying) {
+        let ships = pair.panes();
+        let panes = guns_render::panes::cut(display, ships.len());
+        let cameras: Vec<Camera> = ships.iter().zip(&panes).map(|(ship, [_, _, w, h])| pair.camera(*ship, f64::from(*w) / f64::from((*h).max(1))).0).collect();
+        crate::pair::page::draw(&mut o, pair, &panes, &cameras, display);
+    }
     if let Some(helo) = s.helo.filter(|_| seen) {
         let inside = s.view == View::Cockpit;
         let (flight, small) = (&helo.flight, s.glass.is_some());
@@ -172,7 +181,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     let centre = o.width * 0.5;
     if s.menu.page != Page::Flying {
         // Messages from the air wait until the menu is out of the way.
-    } else if s.frame.gcas.flying && s.crashed.is_none() {
+    } else if s.frame.gcas.flying && s.crashed.is_none() && s.pair.is_none() {
         note(&mut o, s, "FLYUP", 330.0, AMBER);
     } else if let Some((words, true)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 330.0, AMBER);
@@ -181,7 +190,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
     } else if let Some((words, ink)) =
-        advice(s).filter(|_| s.mission.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
+        advice(s).filter(|_| s.mission.is_none() && s.pair.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
     {
         note(&mut o, s, &words, 250.0, ink);
     }
@@ -875,6 +884,7 @@ pub mod words {
             Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
             Choice::Seats => "CHANGE SEATS".into(),
             Choice::Leave => format!("PLAYER {} LEAVES", s.chooser + 1),
+            Choice::HelicopterHelp if let Some(p) = s.pair => format!("PLAYER {}: {}", s.chooser + 1, if p.easy[s.chooser] { "EASY FLYING" } else { "OWN CONTROLS" }),
             Choice::HelicopterHelp if s.chooser > 0 || s.menu.crew => {
                 let help = s.helo.and_then(|h| h.crew.as_ref()).map_or(s.settings.helicopter, |c| c.hands[s.chooser].help);
                 format!("HELP FOR PLAYER {}: {}", s.chooser + 1, helicopter_help(help).0)
@@ -1191,6 +1201,7 @@ mod tests {
                                 crashed: None,
                                 fault: None,
                                 helo: helo.as_ref(),
+                                pair: None,
                                 chooser: 0,
                                 land: &Plain,
                                 runway: Some(runway),
@@ -1275,6 +1286,7 @@ mod tests {
                                 crashed: None,
                                 fault: None,
                                 helo: helo.as_ref(),
+                                pair: None,
                                 chooser: 0,
                                 land: &Plain,
                                 runway: Some(runway),

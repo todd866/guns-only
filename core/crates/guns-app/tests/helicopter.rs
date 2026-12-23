@@ -61,7 +61,8 @@ impl Player {
     fn choose_trip(&mut self, trip: Go) {
         let trips: &[Go] = if self.device == Device::Touch { &Go::HELICOPTER } else { &Go::HELICOPTER_FOR_TWO };
         let line = trips.iter().position(|go| *go == trip).unwrap();
-        let page = Go::VALLEY.iter().position(|go| *go == Go::ToHelicopter).unwrap();
+        let there: &[Go] = if self.device == Device::Touch { &Go::VALLEY } else { &Go::VALLEY_FOR_TWO };
+        let page = there.iter().position(|go| *go == Go::ToHelicopter).unwrap();
         let (menu, down, yes) = match self.device {
             Device::Keyboard => ((0, key::ESCAPE), (0, key::DOWN), (0, key::ENTER)),
             Device::Pad => ((button::MENU, 0), (button::DOWN, 0), (button::A, 0)),

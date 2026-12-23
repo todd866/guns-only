@@ -207,6 +207,22 @@ impl Stage {
         Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
     }
 
+    /// What the game draws now, with everything over it, however many share the display.
+    pub fn picture_of(&mut self, app: &mut guns_app::App) -> Picture {
+        self.draw_app(app);
+        self.overlay.draw(&self.renderer.gpu, &app.overlay(self.size), self.size, &self.target.view);
+        Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
+    }
+    pub fn draw_app(&mut self, app: &mut guns_app::App) {
+        if app.panes() > 1 {
+            app.draw_panes(&mut self.renderer, self.size, &self.target.view);
+            return self.wait_all();
+        }
+        self.split(1);
+        self.show_life(app);
+        self.draw(&app.scene());
+    }
+
     pub fn load_heavies(&mut self) {
         guns_app::load_heavies(&mut self.renderer).expect("the big aircraft");
     }

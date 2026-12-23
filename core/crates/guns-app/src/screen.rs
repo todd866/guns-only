@@ -55,6 +55,8 @@ pub struct Screen {
     saved: Option<Vec<u8>>,
     last: Option<f64>,
     pace: Pace,
+    /// The pace of one picture while several share the display.
+    alone: Option<Pace>,
     /// Share of the display's size that the scene was first drawn at.
     first_scale: f32,
     /// The graphics card has stopped, and nothing drawn is seen any more.
@@ -121,6 +123,7 @@ impl Screen {
             saved: None,
             last: None,
             pace: Pace::default(),
+            alone: None,
             first_scale: quality.scale,
             gone,
             shown: 0,
@@ -233,6 +236,19 @@ impl Screen {
         self.renderer.land.noise = app.noise();
         self.renderer.trails.show(app.trails());
         self.save_picture(app);
+        if (app.panes() > 1) != self.alone.is_some() {
+            let was = self.pace.share();
+            self.pace = match self.alone.take() {
+                Some(alone) => alone,
+                None => {
+                    self.alone = Some(self.pace);
+                    self.pace.for_more()
+                }
+            };
+            if self.pace.share() != was {
+                self.renderer.rescale(self.first_scale * self.pace.share());
+            }
+        }
         let (outcome, wait, draw) = self.draw(app, size);
         if outcome == Outcome::Shown {
             let gap = self.last.map_or(0.0, |last| shown_at - last);
@@ -272,10 +288,16 @@ impl Screen {
         let display = (self.config.width, self.config.height);
         match app.exposing(display) {
             Some(photo) => {
+                self.renderer.split(&guns_render::panes::cut(display, 1));
                 app.dress(&mut self.renderer);
                 self.develop(app, &photo, &view);
             }
+            None if app.panes() > 1 => {
+                self.developing.of = None;
+                app.draw_panes(&mut self.renderer, display, &view);
+            }
             None => {
+                self.renderer.split(&guns_render::panes::cut(display, 1));
                 self.developing.of = None;
                 app.show_life(display, &mut self.renderer);
                 guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), &view);
@@ -348,6 +370,7 @@ impl Screen {
             log::info!("the display is now {} x {}", size.0, size.1);
             (self.config.width, self.config.height) = size;
             self.surface.configure(&self.renderer.gpu.device, &self.config);
+            self.renderer.split(&guns_render::panes::cut(size, 1));
             self.renderer.resize(size);
         }
     }

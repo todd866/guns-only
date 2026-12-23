@@ -47,8 +47,12 @@ impl Renderer {
         if panes == self.panes.at || panes.is_empty() {
             return;
         }
-        self.panes = Panes { at: panes.to_vec(), others: Vec::new() };
         let [_, _, w, h] = panes[0];
+        let whole = panes.len() == 1 && self.panes.at.len() < 2 && (w, h) == self.targets.display;
+        self.panes = Panes { at: panes.to_vec(), others: Vec::new() };
+        if whole {
+            return;
+        }
         self.remake((w, h));
         self.panes.others = panes[1..].iter().map(|[_, _, w, h]| self.another((*w, *h))).collect();
         self.cut();
