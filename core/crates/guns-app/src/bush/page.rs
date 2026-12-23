@@ -56,13 +56,14 @@ pub fn draw(o: &mut Overlay, b: &Bush, v: &View) {
     let name = format!("{}  {}", b.bar().name.to_uppercase(), part(b.stage));
     // Clouds and gravel are as bright as the words, so they stand on something. A phone held upright takes two lines.
     let (room, small) = (o.width - 64.0, fit(&name, 20.0 * k, o.width - 64.0));
-    let lines = if words.is_empty() { Vec::new() } else { wrapped(&words, 32.0 * k, room) };
-    let size = lines.iter().map(|l| fit(l, 32.0 * k, room)).fold(32.0 * k, f32::min);
+    let large = if o.width < HEIGHT { 23.0 } else { 32.0 } * k;
+    let lines = if words.is_empty() { Vec::new() } else { wrapped(&words, large, room) };
+    let size = lines.iter().map(|l| fit(l, large, room)).fold(large, f32::min);
     let wide = lines.iter().map(|l| Overlay::text_width(l, size)).fold(Overlay::text_width(&name, small), f32::max) + 40.0;
-    let foot = top + (lines.len() as f32 - 1.0) * 42.0 * k;
+    let foot = top + (lines.len() as f32 - 1.0) * 1.3 * large;
     o.panel([middle - 0.5 * wide, top - 74.0 * k], [wide, foot - top + 88.0 * k], 10.0, faded(CARD, 0.62));
     for (i, line) in lines.iter().enumerate() {
-        o.text(line, [middle, top + i as f32 * 42.0 * k], Align::Middle, size, if urgent { AMBER } else { WHITE });
+        o.text(line, [middle, top + i as f32 * 1.3 * large], Align::Middle, size, if urgent { AMBER } else { WHITE });
     }
     o.text(&name, [middle, top - 48.0 * k], Align::Middle, small, QUIET);
     if b.stage <= Stage::Middle {

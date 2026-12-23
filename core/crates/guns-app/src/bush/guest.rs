@@ -1,5 +1,6 @@
 //! Somebody who plays the gravel bar with one device or another, for tests and pictures.
 
+use crate::glass::Glass;
 use super::{Bush, LENGTH, Stage};
 use guns_core::math::wrap_pi;
 use guns_core::units::deg;
@@ -14,6 +15,8 @@ pub struct Guest {
     pub stops: bool,
     /// He touches nothing on the way down.
     pub rests: bool,
+    /// Width of the picture in the overlay's units, and the glass, for fingers.
+    pub shape: (f32, Option<Glass>),
     pressed: bool,
     from: Option<[f32; 2]>,
     choosing: u32,
@@ -21,7 +24,7 @@ pub struct Guest {
 
 impl Guest {
     pub fn new(device: Device) -> Guest {
-        Guest { device, aims: 0.0, leaves: false, stops: false, rests: false, pressed: false, from: None, choosing: 0 }
+        Guest { device, aims: 0.0, leaves: false, stops: false, rests: false, shape: (1_920.0, None), pressed: false, from: None, choosing: 0 }
     }
 
     /// `up` is how high the wheels are.
@@ -83,9 +86,9 @@ impl Guest {
         } else {
             input.pressed = if down { button::DOWN } else if take { button::A } else { 0 };
             // A finger goes to the line itself.
-            let [l, t, r, b] = super::page::choices(1_920.0, None)[usize::from(self.leaves && b.stage == Stage::Decide)];
+            let [l, t, r, b] = super::page::choices(self.shape.0, self.shape.1)[usize::from(self.leaves && b.stage == Stage::Decide)];
             if self.device == Device::Touch {
-                input.touch = [(l + r) / 1_920.0 - 1.0, 1.0 - (t + b) / 1_080.0];
+                input.touch = [(l + r) / self.shape.0 - 1.0, 1.0 - (t + b) / 1_080.0];
             }
         }
         input

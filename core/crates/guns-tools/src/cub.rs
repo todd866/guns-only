@@ -50,9 +50,8 @@ fn bar(args: &[String]) {
     let mut app = App::new(Box::new(ground), format!("begun yes\nover alaska-knik\nview {view}").as_bytes(), false);
     app.bring_to_life(stage.land());
     app.set_shape(size);
-    if by == "phone" {
-        app.set_glass(Some(guns_app::Glass { tall: size.1 as f32, edges: if size.0 > size.1 { [47.0, 0.0, 47.0, 21.0] } else { [0.0, 47.0, 0.0, 34.0] } }));
-    }
+    let glass = (by == "phone").then(|| guns_app::Glass { tall: size.1 as f32, edges: if size.0 > size.1 { [47.0, 0.0, 47.0, 21.0] } else { [0.0, 47.0, 0.0, 34.0] } });
+    app.set_glass(glass);
     let none = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
     let craft = CraftAssets::read(Craft::Cub, folder).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
     app.advance(0.0, &none);
@@ -62,6 +61,7 @@ fn bar(args: &[String]) {
     app.begin_bar(which);
     stage.clouds(&app.scene().weather);
     let mut guest = Guest::new(device);
+    guest.shape = (size.0 as f32 / size.1 as f32 * 1_080.0, glass);
     // Where in each stage, metres past the edge, and a word for the picture.
     let mut wanted = vec![
         (Bar::High, -40.0, "1-high"), (Bar::High, 90.0, "1-high-beside"), (Bar::Middle, 60.0, "2-middle"), (Bar::Low, 40.0, "3-low"), (Bar::Wheel, 60.0, "4-wheel"),

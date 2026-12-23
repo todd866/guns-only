@@ -3,7 +3,7 @@
 
 use guns_app::bush::guest::Guest;
 use guns_app::bush::{Bush, LENGTH, NEED, Stage, page};
-use guns_app::{App, Craft, Go, Land, Terrain};
+use guns_app::{App, Craft, Glass, Go, Land, Terrain};
 use guns_core::units::to_deg;
 use guns_core::{DT, Device, DeviceInput};
 use guns_render::guns_world::towns::Towns;
@@ -32,7 +32,7 @@ fn play(which: usize, guest: &mut Guest, most: f64) -> Bush {
     let picture = 1.0 / 60.0;
     while b.stage != Stage::Over && b.time < most {
         let input = guest.input(&b, b.wheels_up(&Bed));
-        b.read(&input, 1_920.0, None, &Bed, picture);
+        b.read(&input, guest.shape.0, guest.shape.1, &Bed, picture);
         for _ in 0..(picture / DT).round() as usize {
             b.step(&Bed);
         }
@@ -146,4 +146,16 @@ fn with_no_help_it_does_what_it_is_told() {
         broke |= b.fallen.is_some();
     }
     assert!(broke && b.notes.broken > 0 && b.stage == Stage::Final);
+}
+
+/// Held upright, with fingers, to the sheet and past it.
+#[test]
+fn a_phone_gets_past_the_cards() {
+    let mut guest = Guest::new(Device::Touch);
+    guest.shape = (499.0, Some(Glass { tall: 844.0, edges: [0.0, 47.0, 0.0, 34.0] }));
+    let b = play(0, &mut guest, 400.0);
+    assert_eq!((b.stage, b.notes.left), (Stage::Over, false));
+    guest.leaves = true;
+    let b = play(0, &mut guest, 400.0);
+    assert!(b.stage == Stage::Over && b.notes.left && b.notes.spot.is_none());
 }
