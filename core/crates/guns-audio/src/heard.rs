@@ -202,6 +202,8 @@ heard! {
     /// How much of the rotor is stalled or choking, 0..1: the shake.
     stall: 0.0 .. 1.0,
     torque: 0.0 .. 1.5,
+    /// How far the rotor has left its engines and is turned by the air alone, 0..1: then its gears sing.
+    free: 0.0 .. 1.0,
     /// The winch running, and water round the hull, 0..1.
     winch: 0.0 .. 1.0,
     afloat: 0.0 .. 1.0,

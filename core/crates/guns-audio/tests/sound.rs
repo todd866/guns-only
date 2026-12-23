@@ -283,6 +283,50 @@ fn the_slap_is_sharp_and_only_there_when_asked_for() {
     assert!(loudness(&slapping, 48_000.0) > loudness(&calm, 48_000.0) + 2.0);
 }
 
+/// How much of one pitch there is in a piece of sound.
+fn pitch(sound: &[f32], hz: f64) -> f64 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, x) in sound.iter().enumerate() {
+        let turn = std::f64::consts::TAU * hz * i as f64 / 48_000.0;
+        // Fading in and out, or the ends are heard as well.
+        let edge = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / sound.len() as f64).cos();
+        (re, im) = (re + *x as f64 * turn.cos() * edge, im + *x as f64 * turn.sin() * edge);
+    }
+    (re * re + im * im).sqrt() / sound.len() as f64
+}
+
+/// Falling with the air alone turning the rotor, the flare, and what comes after it: with eyes shut there is one clear
+/// note, steady and then up and then down again, and it is not there while the engines are.
+#[test]
+fn the_rotors_note_tells_when_to_pull() {
+    // As the flight model has it: steady, wound up in two seconds and a half, and let down over four.
+    let rotor = |t: f32| if t < 5.0 { 1.02 } else if t < 7.5 { 1.02 + 0.13 * ((t - 5.0) / 2.5) } else { (1.15 - 0.13 * (t - 7.5) / 4.0).max(0.99) };
+    for outside in [0.0, 1.0] {
+        let place = if outside == 1.0 { at(Place::Flight, Wearing::Nothing) } else { at(Place::Flight, Wearing::Headset) };
+        let fall = |t: f32| Heard { craft: 1.0, rotor: rotor(t), lift: 1.0, torque: 0.0, free: 1.0, outside, q: 900.0, slap: 0.2, ..place };
+        let sound = render(48_000.0, 12.0, 800, fall);
+        let notes: Vec<f64> = (0..40).map(|i| 380.0 * 1.0145f64.powi(i)).collect();
+        let mut heard = Vec::new();
+        for t in [3.0, 4.5, 7.4, 9.5, 11.4] {
+            let from = (t * 48_000.0) as usize;
+            let piece = &sound[0][from..from + 9_600];
+            let loud: Vec<f64> = notes.iter().map(|hz| pitch(piece, *hz)).collect();
+            let best = (0..notes.len()).max_by(|a, b| loud[*a].total_cmp(&loud[*b])).unwrap();
+            let mut others: Vec<f64> = (0..notes.len()).filter(|i| i.abs_diff(best) > 3).map(|i| loud[i]).collect();
+            others.sort_by(f64::total_cmp);
+            let stands_out = 20.0 * (loud[best] / others[others.len() / 2]).log10();
+            assert!(stands_out > 12.0, "at {t} s it stands out by {stands_out:.0} dB");
+            heard.push(12.0 * (notes[best] / 415.0).log2());
+        }
+        println!("outside {outside}: semitones from the steady note {heard:.1?}");
+        assert!(heard[0].abs() < 0.6 && heard[1].abs() < 0.6 && heard[2] > 5.0 && (1.5..4.5).contains(&heard[3]) && heard[4] < 1.0);
+        let engines = render(48_000.0, 4.0, 800, |_| Heard { torque: 0.6, free: 0.0, ..fall(0.0) });
+        let piece = &engines[0][3 * 48_000..3 * 48_000 + 9_600];
+        assert!(pitch(piece, 415.0) < 0.35 * pitch(&sound[0][3 * 48_000..3 * 48_000 + 9_600], 415.0), "it is only there without them");
+        assert!(loudness(&sound, 48_000.0) < loudness(&engines, 48_000.0) + 2.0);
+    }
+}
+
 /// Ninety jets: the floor has them first, and foam in the ears keeps the roar out but not the floor.
 #[test]
 fn a_great_many_jets_are_felt_before_they_are_heard() {
