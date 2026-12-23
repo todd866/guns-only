@@ -1,12 +1,14 @@
 //! An errand is a text file: who asks, from where, to where, by what means, and what comes of it. A new one needs no code.
 //!
-//!     title: TO THE JET          shown in the menu and at the top
-//!     asks: THE DUTY DESK        who wants it done
-//!     says: The truck's wanted.  the words, one line
-//!     from: gate-road            a name in places.txt
-//!     by: truck                  or foot; for the next `to`
-//!     to: ramp-road              as many pairs of by and to as there are legs
-//!     gives: flight alaska-off-24, or nothing
+//! ```text
+//! title: TO THE JET          shown in the menu and at the top
+//! asks: THE DUTY DESK        who wants it done
+//! says: The truck's wanted.  the words, one line
+//! from: gate-road            a name in places.txt
+//! by: truck                  or foot; for the next `to`
+//! to: ramp-road              as many pairs of by and to as there are legs
+//! gives: flight alaska-off-24, or nothing
+//! ```
 //!
 //! A line that begins with # is for whoever reads the file. `guns errands` checks that all of it can be done.
 
