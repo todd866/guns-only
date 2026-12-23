@@ -60,7 +60,11 @@ fn everybody_gets_round_and_down_on_the_toolbox() {
 fn a_key_is_as_much_as_a_whole_stick() {
     let mut app = app(Device::Keyboard, "chase");
     let ahead = |app: &App| app.drone().unwrap().own.hands.wish.ahead;
-    let mut push = |app: &mut App, from: i32, keys: u32| (0..60).for_each(|i| app.advance(f64::from(from + i) / 60.0, &DeviceInput { keys, ..none(Device::Keyboard) }));
+    let push = |app: &mut App, from: i32, keys: u32| {
+        for i in 0..60 {
+            app.advance(f64::from(from + i) / 60.0, &DeviceInput { keys, ..none(Device::Keyboard) });
+        }
+    };
     push(&mut app, 1, key::UP);
     assert!(ahead(&app) > 0.99, "{}", ahead(&app));
     push(&mut app, 61, 0);
