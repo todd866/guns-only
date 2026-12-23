@@ -201,6 +201,8 @@ pub enum Task {
     Ride(Figure),
     /// Up beside a leader who is going round.
     Rejoin,
+    /// Round and round the runway.
+    Closed,
 }
 
 impl Task {
@@ -582,7 +584,7 @@ const TRAIL: Trail = Trail {
 };
 
 /// In the order they are offered.
-pub static MISSIONS: [Mission; 12] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
+pub static MISSIONS: [Mission; 13] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     id: "push",
     title: "THE PUSH",
     craft: Craft::Raptor,
@@ -784,6 +786,22 @@ pub static MISSIONS: [Mission; 12] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     task: Task::Rejoin,
     // Nobody gives a medal for coming home.
     medals: [[1_000.0; 4]; 2],
+    company: &[],
+    after: &[],
+    life: nobody,
+}, Mission {
+    id: "closed",
+    title: "CLOSED",
+    craft: Craft::Swift,
+    map: &maps::CANYON,
+    when: None,
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
+    // It begins at the runway: see `Closed::begin`.
+    start: Start { at: [33_400.0, 28_500.0], height: 420.0, heading: 340.0, knots: 160.0, damp: 0.0 },
+    task: Task::Closed,
+    medals: [[f64::MAX; 4]; 2],
     company: &[],
     after: &[],
     life: nobody,

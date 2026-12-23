@@ -204,9 +204,14 @@ impl Flight {
 
     /// Coming straight in to land, wheels down, a little off the line.
     pub fn on_final(law: Handling, runway: &Runway) -> Flight {
+        Flight::coming_in(law, runway, FINAL, [OFF_LINE, OFF_PATH])
+    }
+
+    /// The same from this far out, and this far to the right and above.
+    pub fn coming_in(law: Handling, runway: &Runway, far: f64, [aside, above]: [f64; 2]) -> Flight {
         let slope = V3::from_heading(runway.heading, -deg(runway::GLIDE));
-        let mut pos = runway.point(runway::AIM - FINAL, OFF_LINE);
-        pos.y = runway.threshold.y + FINAL * math::tan(deg(runway::GLIDE)) + OFF_PATH;
+        let mut pos = runway.point(runway::AIM - far, aside);
+        pos.y = runway.threshold.y + far * math::tan(deg(runway::GLIDE)) + above;
         let mut flight = Flight::begin(law, pos, slope, 70.0);
         let speed = flight.jet.approach_speed();
         flight = Flight::begin(law, pos, slope, speed);
@@ -651,6 +656,23 @@ impl Flight {
     }
     pub fn flaring(&self) -> bool {
         self.approach.flare
+    }
+
+    /// Round and round: see [`Circuit::closed`].
+    pub fn close(&mut self, closed: bool) {
+        self.circuit.closed = closed;
+    }
+    /// Turn now: see [`Circuit::turns`].
+    pub fn turn(&mut self) {
+        self.circuit.turns = true;
+    }
+    /// Not this time: off again, and round for another.
+    pub fn go_around(&mut self) {
+        self.circuit.leg = Leg::Away;
+    }
+    /// Where it should be going on this leg.
+    pub fn guide(&self) -> Option<circuit::Guide> {
+        self.circuit.guide(&self.jet, self.runway.as_ref()?)
     }
 
     /// Turn for home now, over the runway, whatever the usual place is.

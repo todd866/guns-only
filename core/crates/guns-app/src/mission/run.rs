@@ -10,6 +10,7 @@ use crate::mission::lead::Lead;
 use crate::mission::low::Low;
 use crate::mission::photographs::Photographs;
 use crate::mission::push::Push;
+use crate::mission::closed::Closed;
 use crate::mission::ride::Ride;
 use crate::mission::trail::Trail;
 use crate::mission::rejoin::Rejoin;
@@ -126,6 +127,7 @@ enum Rules {
     Ride(Box<Ride>),
     Trail(Box<Trail>),
     Rejoin(Box<Rejoin>),
+    Closed(Box<Closed>),
 }
 
 pub struct Run {
@@ -156,6 +158,7 @@ impl Run {
             Task::Trail(rules) => Rules::Trail(Box::new(Trail::new(rules, mission))),
             Task::Ride(figure) => Rules::Ride(Box::new(Ride::new(figure, mission.start))),
             Task::Rejoin => Rules::Rejoin(Box::default()),
+            Task::Closed => Rules::Closed(Box::new(Closed::new(mission))),
         };
         let base = Base {
             mission,
@@ -196,9 +199,28 @@ impl Run {
     }
     /// The player presses to talk.
     pub fn talk(&mut self) {
-        if let Rules::Trail(t) = &mut self.rules {
-            t.talk();
+        match &mut self.rules {
+            Rules::Trail(t) => t.talk(),
+            Rules::Closed(c) => c.talk(),
+            _ => {}
         }
+    }
+    /// The player has something to say, and a press is how he says it.
+    pub fn talks(&self) -> bool {
+        self.trail().is_some() || self.closed().is_some_and(|c| c.is_due())
+    }
+    pub fn closed(&self) -> Option<&Closed> {
+        if let Rules::Closed(c) = &self.rules { Some(c) } else { None }
+    }
+    /// The player gives up this landing.
+    pub fn go_around(&mut self) {
+        if let Rules::Closed(c) = &mut self.rules {
+            c.go_around();
+        }
+    }
+    /// How many times faster than life it goes by just now. The screen says so.
+    pub fn hurry(&self) -> u32 {
+        self.closed().map_or(1, |c| c.hurry())
     }
     pub fn ride(&self) -> Option<&Ride> {
         if let Rules::Ride(r) = &self.rules { Some(r) } else { None }
@@ -225,6 +247,7 @@ impl Run {
             Rules::Ride(r) => r.begin(&mut self.base, flight),
             Rules::Trail(t) => t.begin(&mut self.base, flight),
             Rules::Rejoin(r) => r.begin(&mut self.base, flight),
+            Rules::Closed(c) => c.begin(&mut self.base, flight),
         }
     }
 
@@ -237,7 +260,7 @@ impl Run {
             Rules::Flypast(f) => f.stand(land),
             Rules::Lead(l) => l.stand(land),
             Rules::Ride(_) | Rules::Trail(_) => {}
-            Rules::Rejoin(_) => {}
+            Rules::Rejoin(_) | Rules::Closed(_) => {}
         }
     }
 
@@ -250,6 +273,10 @@ impl Run {
             Rules::Low(l) => l.photographs.again(&mut self.base),
             Rules::Trail(t) => {
                 t.again();
+                self.base.to(Stage::Fly);
+            }
+            Rules::Closed(c) => {
+                c.again();
                 self.base.to(Stage::Fly);
             }
             _ => self.base.to(Stage::Fly),
@@ -319,6 +346,7 @@ impl Run {
             Rules::Ride(r) => r.step(&mut self.base, flight, frame),
             Rules::Trail(t) => t.step(&mut self.base, flight, frame),
             Rules::Rejoin(r) => r.step(&mut self.base, flight, frame),
+            Rules::Closed(c) => c.step(&mut self.base, flight, frame),
         }
     }
 
@@ -338,6 +366,7 @@ impl Run {
             Rules::Ride(r) => r.pass_time(&mut self.base, frame, career),
             Rules::Trail(t) => t.pass_time(&mut self.base, career),
             Rules::Rejoin(r) => r.pass_time(&mut self.base, career),
+            Rules::Closed(c) => c.pass_time(&mut self.base, frame, career),
         }
     }
 
@@ -351,12 +380,13 @@ impl Run {
             Rules::Ride(r) => r.hands(intent, helped, flight),
             Rules::Trail(t) => t.hands(intent, flight),
             Rules::Rejoin(r) => r.hands(intent, helped, flight, dt),
+            Rules::Closed(c) => c.hands(intent, helped, flight, dt),
         }
     }
 
     /// The flight goes on behind the results.
     pub fn is_live(&self) -> bool {
-        matches!(self.rules, Rules::Push(_) | Rules::Flypast(_) | Rules::Lead(_) | Rules::Ride(_) | Rules::Trail(_) | Rules::Rejoin(_))
+        matches!(self.rules, Rules::Push(_) | Rules::Flypast(_) | Rules::Lead(_) | Rules::Ride(_) | Rules::Trail(_) | Rules::Rejoin(_) | Rules::Closed(_))
     }
     /// The player has nothing to do for a moment but look.
     pub fn is_watching(&self) -> bool {

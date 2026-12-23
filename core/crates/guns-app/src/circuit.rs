@@ -88,7 +88,27 @@ pub struct Circuit {
     pub floor: f64,
     /// Somebody is still too near ahead to turn in behind him.
     pub wait: bool,
+    /// Round and round: off the runway again, and straight into another one.
+    pub closed: bool,
+    /// Whoever flies round and round wants to turn: up and round after the runway, or in to land.
+    pub turns: bool,
+    /// Has had the wings level on the way back.
+    settled: bool,
+    /// Has been over the runway's line and pointed along it since he left it, or since he gave up a landing half way round.
+    lined_up: bool,
+    /// How far out he was then, metres. Whatever he has made of it he keeps, and it is there again in the last turn.
+    gap: f64,
 }
+
+/// The closed pattern as it is taught for a T-38: AETCMAN 11-251, *T-38C Flying Fundamentals*, 10 September 2024, 4.5.
+/// Knots at least to pull up with, and never less than while turning; what to have on the way back; how far from the runway
+/// to be there (1.1 to 1.3 miles); and the bank to climb round at.
+pub const PULL_UP: f64 = 240.0 * KT;
+pub const SLOWEST: f64 = 200.0 * KT;
+pub const BACK: f64 = 220.0 * KT;
+pub const SPACING: f64 = 1.2 * NM;
+/// Metres over the runway to speed up at.
+const LOW: f64 = 45.0;
 
 /// Room to leave behind another F-22 that lands first, metres: 6,000 ft is what AFMAN 11-2F-22A volume 3 (3.20) asks
 /// for, 3,000 the least there may be, and 9,000 on a still day, for the air he leaves behind him.
@@ -128,13 +148,33 @@ pub fn has_to_wait(me: (V3, V3, Option<f64>), others: impl Iterator<Item = (V3, 
 impl Circuit {
     /// Move on to the next leg when this one is done. Not for a jet on its wheels.
     pub fn watch(&mut self, jet: &Jet, runway: &Runway) {
+        let was = self.leg;
+        self.move_on(jet, runway);
+        self.turns &= self.leg == was;
+        let settled = self.leg == Leg::Downwind && (self.settled || jet.lift_bank().abs() < deg(10.0));
+        if settled && !self.settled {
+            self.gap = runway.place(jet.pos).cross.abs();
+        }
+        self.settled = settled;
+        let along = runway.off_heading(jet.vel.heading()).abs() < deg(8.0) && runway.place(jet.pos).cross.abs() < 400.0;
+        self.lined_up = self.leg == Leg::Away && (self.lined_up || along);
+    }
+
+    fn move_on(&mut self, jet: &Jet, runway: &Runway) {
         let at = runway.place(jet.pos);
         let height = runway::wheels_over(jet, runway.threshold.y);
         let off = runway.off_heading(jet.vel.heading());
         let far = at.along.abs().max(at.cross.abs()) > 25_000.0;
         self.leg = match self.leg {
-            Leg::Away if jet.gear.leg <= 0.0 || height > 500.0 || far => Leg::None,
-            Leg::Home | Leg::Away => self.leg,
+            Leg::Away if !self.closed && (jet.gear.leg <= 0.0 || height > 500.0 || far) => Leg::None,
+            Leg::Home => self.leg,
+            Leg::Away if !self.closed => self.leg,
+            // By hand it is the turn itself that says so.
+            Leg::Away if self.closed && height > CLEAR && self.lined_up && (self.turns || off.abs() > deg(12.0)) => Leg::Break,
+            Leg::Downwind if self.closed => {
+                let (out, turning) = (AIM - at.along, off.abs() < deg(165.0) && self.settled);
+                if self.turns || turning || out > 1.7 * at.cross.abs() { Leg::Base } else { Leg::Downwind }
+            }
             leg if leg != Leg::None && (far || height > 1_500.0) => Leg::None,
             Leg::Initial if at.along > BREAK_AT => Leg::Break,
             Leg::Break if off.abs() > deg(150.0) => Leg::Downwind,
@@ -142,7 +182,7 @@ impl Circuit {
             Leg::Downwind if AIM - at.along >= 0.95 * at.cross.abs() && (!self.wait || at.along < -9_000.0) => Leg::Base,
             Leg::Base if off.abs() < deg(20.0) && at.cross.abs() < 150.0 => Leg::Final,
             // Past the runway: it did not land.
-            Leg::Final if at.along > AIM + 1_500.0 => Leg::None,
+            Leg::Final if !self.closed && at.along > AIM + 1_500.0 => Leg::None,
             Leg::None if runway::approach(jet, runway).active => Leg::Final,
             leg => leg,
         };
@@ -163,7 +203,17 @@ impl Circuit {
         // Toward a line beside the runway's, flown at an angle that closes as the line does.
         let onto = |track: f64, right_of_it: f64| track - (right_of_it / 2_000.0).clamp(-1.0, 1.0) * deg(50.0);
         let side = if runway.break_left { -1.0 } else { 1.0 };
+        let aside = if self.closed { SPACING } else { ASIDE };
         Some(match self.leg {
+            // Low and level until it is fast enough, and then up and round.
+            Leg::Away if self.closed => {
+                Guide { bank: toward(onto(runway.heading, at.cross), 52.0), climb: ((LOW - height) / (4.0 * speed_now)).clamp(deg(0.3), deg(6.0)), speed: PULL_UP + 10.0 * KT }
+            }
+            Leg::Break if self.closed => {
+                let bank = atan2(speed_now * speed_now, G0 * 0.5 * aside);
+                let climb = ((runway.circuit - height) / (5.0 * speed_now)).clamp(-deg(8.0), deg(15.0));
+                Guide { bank: side * bank, climb, speed: BACK }
+            }
             Leg::None | Leg::LineUp | Leg::Roll | Leg::Rotate | Leg::RollOut => return None,
             Leg::Away => Guide { bank: toward(runway.heading, 20.0), climb: deg(CLIMB_OUT), speed: INITIAL_SPEED },
             Leg::Home => {
@@ -198,8 +248,13 @@ impl Circuit {
             Leg::Downwind => {
                 let back = runway.heading + PI;
                 // Right of the runway's line is left of the way it is now going.
-                let track = onto(back, side * ASIDE - at.cross);
-                let slow = DOWNWIND_SPEED.min(1.35 * jet.approach_speed());
+                let track = match self.closed {
+                    true if self.settled => onto(back, side * self.gap - at.cross),
+                    true => back,
+                    false => onto(back, side * ASIDE - at.cross),
+                };
+                // Down to the speed of the last turn by the time it begins, when somebody means to keep to 45 degrees in it.
+                let slow = DOWNWIND_SPEED.min(if self.closed { 1.15 } else { 1.35 } * jet.approach_speed());
                 let speed = if jet.gear.down { slow } else { DOWNWIND_SPEED };
                 Guide { bank: toward(track, 45.0), climb: level_at(runway.circuit), speed }
             }
@@ -214,7 +269,7 @@ impl Circuit {
                 let off = runway.off_heading(heading);
                 let left_to_turn = if off * side > 0.0 && off.abs() > deg(90.0) { TAU - off.abs() } else { off.abs() };
                 let radius = (at.cross.abs() / (1.0 - cos(left_to_turn)).max(0.02)).clamp(500.0, 6_000.0);
-                let bank = atan2(speed_now * speed_now, G0 * radius).min(deg(52.0));
+                let bank = atan2(speed_now * speed_now, G0 * radius).min(deg(if self.closed { 56.0 } else { 52.0 }));
                 // Down to the glide path by the time it gets there.
                 let met = at.along + radius * sin(left_to_turn);
                 let there = (AIM - met).max(600.0) * tan(deg(runway::GLIDE));

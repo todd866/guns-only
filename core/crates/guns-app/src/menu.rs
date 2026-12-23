@@ -152,6 +152,8 @@ pub enum Go {
     SchoolOverhead,
     SchoolStraightIn,
     SchoolFollow,
+    /// Laps of the runway.
+    Closed,
     /// The other country's page, the helicopter's and the trainer's.
     ToAlaska,
     ToValley,
@@ -177,8 +179,8 @@ impl Go {
     ];
     /// The winter flights come last: they are in Alaska, which takes a while to fetch.
     pub const HELICOPTER: [Go; 9] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
-    pub const SCHOOL: [Go; 7] =
-        [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::SchoolFollow, Go::Loop, Go::ToValley];
+    pub const SCHOOL: [Go; 8] =
+        [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::Closed, Go::SchoolFollow, Go::Loop, Go::ToValley];
     pub const ALASKA: [Go; 15] = [
         Go::Push,
         Go::Low,
@@ -197,7 +199,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 34] = [
+    const WORDS: [(&str, Go); 35] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -212,6 +214,7 @@ impl Go {
         ("canyon-school-straight-in", Go::SchoolStraightIn),
         ("canyon-school-follow", Go::SchoolFollow),
         ("canyon-school-loop", Go::Loop),
+        ("canyon-school-closed", Go::Closed),
         ("canyon-heli-clearing", Go::Clearing),
         ("canyon-heli-ship", Go::Ship),
         ("canyon-heli-rescue", Go::Rescue),
@@ -287,6 +290,7 @@ impl Go {
             Go::Lead => Some("hold"),
             Go::Trail => Some("trail"),
             Go::Loop => Some("loop"),
+            Go::Closed => Some("closed"),
             Go::Follow => Some("rejoin"),
             Go::SchoolFollow => Some("rejoin-school"),
             _ => None,
@@ -335,6 +339,7 @@ impl Go {
             Go::StraightIn | Go::SchoolStraightIn => "LAND, STRAIGHT IN",
             Go::First => "THE FIRST FLIGHT AGAIN",
             Go::Loop => "THE LOOP",
+            Go::Closed => "CLOSED: LAPS OF THE RUNWAY",
             Go::KnikArm => "OVER THE KNIK ARM",
             Go::Ramp06 => "FROM THE RAMP",
             Go::TakeOff24 => "TAKE OFF, RUNWAY 24",

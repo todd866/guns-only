@@ -346,6 +346,9 @@ impl Game {
         if let Some(r) = self.app.run().and_then(|r| r.rejoin()) {
             return format!("{:?}", r.part);
         }
+        if let Some(c) = self.app.run().and_then(|r| r.closed()) {
+            return format!("{:?} {}", c.leg, c.laps.len());
+        }
         if let Some(r) = self.app.run().and_then(|r| r.ride()) {
             return format!("{:?} {}", r.part, r.marks.len());
         }
