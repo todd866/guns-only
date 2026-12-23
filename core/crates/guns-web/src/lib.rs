@@ -13,7 +13,7 @@ use guns_app::teach::Move;
 use guns_app::tilt::Reading;
 use guns_app::{App, Craft, CraftAssets, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, Terrain, load_heavies_from, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
-use guns_core::{Device, DeviceInput, Held, JetKind, Livery};
+use guns_core::{Device, DeviceInput, Held, JetKind, Livery, key};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::guns_world::Map;
 use guns_render::land::arrive::Arrival;
@@ -118,6 +118,23 @@ const HELICOPTER: u32 = 1 << 8;
 const ANTHEM: u32 = 1 << 9;
 const TRAINER: u32 = 1 << 10;
 const AEROPLANE: u32 = 1 << 11;
+
+/// Along the way of an errand with the arrows, for the page's test. It stops short of a line and of the end of a drive.
+fn along(f: &guns_app::foot::Foot) -> DeviceInput {
+    // Past the nose of the truck before he turns: it may be in between.
+    let beside = f.offered().is_some_and(|p| p.outcome == guns_app::foot::Outcome::GetIn);
+    let aside = if beside { 0.0 } else { f.aside() };
+    let (turns, fast, speed) = if f.drives {
+        let left = f.line_ahead().unwrap_or(f.left()) - 16.0;
+        (0.05, (0.3 * left).clamp(0.0, if aside.abs() > 0.25 { 6.0 } else { 12.0 }), f.truck.car.speed())
+    } else {
+        (0.3, if f.left() > 10.0 { 99.0 } else { 0.0 }, 0.0)
+    };
+    let turn = if aside > turns { key::RIGHT } else if aside < -turns { key::LEFT } else { 0 };
+    // On foot the arrows point where he goes, as he sees it.
+    let go = if !f.drives && speed < fast && aside.abs() > 1.2 { if aside.abs() > 2.0 { key::DOWN } else { 0 } } else if speed < fast { key::UP } else if f.drives && speed > fast + 0.5 && speed > 0.3 { key::DOWN } else { 0 };
+    DeviceInput { device: Device::Keyboard as u32, keys: turn | go, ..Default::default() }
+}
 
 #[wasm_bindgen]
 impl Game {
@@ -287,15 +304,16 @@ impl Game {
     }
 
     /// For the page's test: so many seconds flown unseen by somebody with keys who does as he is told, or as many as it
-    /// takes to the results.
+    /// takes to the results. On an errand, along the way and no farther than where something is to be done.
     pub fn fly_on(&mut self, seconds: f64) {
         const STEP: f64 = 1.0 / 60.0;
         let clock = self.shown_at;
         for _ in 0..(seconds / STEP) as u32 {
-            if self.app.run().is_none_or(|r| r.stage != guns_app::mission::Stage::Fly) {
-                break;
-            }
-            let input = self.pilot.input(&self.app, STEP);
+            let input = match self.app.on_foot() {
+                Some(f) => along(f),
+                None if self.app.run().is_none_or(|r| r.stage != guns_app::mission::Stage::Fly) => break,
+                None => self.pilot.input(&self.app, STEP),
+            };
             self.ahead += STEP;
             self.app.advance(clock + self.ahead, &input);
         }
@@ -356,6 +374,12 @@ impl Game {
         // On the ground: how far each thing that is driven has gone, metres.
         if let Some(w) = self.app.driving().or(self.app.towing().map(|t| &t.wheels)) {
             return format!("{:.1} m", w.gone);
+        }
+        // On an errand: which leg, what the button does, metres to the end of the leg and to where he is to stop, how far to the
+        // right the way goes, and how fast he is.
+        if let Some(f) = self.app.on_foot() {
+            let line = f.line_ahead().unwrap_or(-1.0);
+            return format!("{}|{}|{:.1}|{line:.1}|{:.2}|{:.1}", f.leg, f.offered().map_or("", |p| p.prompt), f.left(), f.aside(), if f.drives { f.truck.car.speed() } else { f.person.vel.length() });
         }
         if let Some(t) = self.app.run().and_then(|r| r.trail()) {
             return t.due().map_or("", |call| call.name()).into();

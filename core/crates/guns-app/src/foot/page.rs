@@ -68,6 +68,8 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     let size = if upright { 19.0 } else { 27.0 } * k;
     let title = if upright { 18.0 } else { 22.0 } * k;
     let room = (o.width - 2.0 * SAFE.min(0.08 * o.width)).min(860.0 * k);
+    // However long the name of a place is, there is a margin on both sides of it.
+    let title = title * ((room - 44.0 * k) / Overlay::text_width(&head, title).max(1.0)).min(1.0);
     let says = if new { wrapped(&f.errand.says, size, room - 40.0) } else { Vec::new() };
     let broad = says.iter().map(|l| Overlay::text_width(l, size)).fold(Overlay::text_width(&head, title), f32::max) + 44.0 * k;
     let top = v.glass.map_or(44.0, |g| (g.edges[1] + if upright { 116.0 } else { 52.0 }) * HEIGHT / g.tall.max(1.0));
@@ -79,12 +81,10 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     }
 
     // The button, if it does anything here and he is slow enough for it.
-    let still = !f.drives || f.truck.car.vel.length() < 0.6;
-    let gate = f.gates.iter().any(|g| { let [before, right] = g.place(f.here()); (0.0..70.0).contains(&before) && right.abs() < 12.0 && g.wants_a_card() });
-    let words = match f.point().filter(|_| still) {
+    let words = match f.offered() {
         Some(p) if touch => Some(p.prompt.to_string()),
         Some(p) => Some(format!("{button}: {}", p.prompt)),
-        None if f.drives && gate => Some("STOP AT THE LINE".into()),
+        None if f.drives && f.line_ahead().is_some() => Some("STOP AT THE LINE".into()),
         None if !f.drives && !f.tried.walked => Some(match f.device {
             Device::Remote => "SLIDE AND HOLD: WALK. ALL THE WAY: RUN",
             Device::Touch => "SLIDE: WALK. ALL THE WAY: RUN",
