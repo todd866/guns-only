@@ -157,7 +157,7 @@ def story():
         return
     allowed = (folder / "approved").read_text().split() if (folder / "approved").exists() else []
     # Lines that were public before a chapter used them are nobody's secret.
-    public = runs((GAME / "lines.md").read_text()) | runs((GAME / "voice.md").read_text())
+    public = runs((GAME / "voice.md").read_text())
     secret = set().union(*(runs(p.read_text()) for p in pages if p.stem not in allowed)) - public
     for path in tracked("AGENTS.md", "README.md", "docs/game", "work", "core/crates", "apps"):
         try:
