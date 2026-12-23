@@ -104,7 +104,9 @@ impl Learn<'_> {
 
 impl Shown<'_> {
     pub fn sees(&self, item: Item) -> bool {
-        self.learn.teacher.shows(item)
+        // A rejoin is about speed, whoever has been told about it or not.
+        let needed = matches!(item, Item::Speed | Item::Power) && self.mission.as_ref().is_some_and(|m| m.run.rejoin().is_some());
+        needed || self.learn.teacher.shows(item)
     }
 }
 
@@ -143,7 +145,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         // With one thing to look at, nothing else is on the glass.
-        let bare = s.mission.as_ref().is_some_and(|m| (m.run.is_live() || m.run.low().is_some()) && m.easy);
+        let bare = s.mission.as_ref().is_some_and(|m| (m.run.is_live() || m.run.low().is_some()) && m.easy && m.run.rejoin().is_none());
         if bare {
         } else if s.view == View::Cockpit && s.sees(Item::Ladder) {
             attitude(&mut o, s, ink);
@@ -683,6 +685,7 @@ fn advice(s: &Shown) -> Option<(String, Ink)> {
         } else {
             "SLOW BELOW 250 FOR THE GEAR"
         }),
+        Leg::Downwind if a.wait => say("KEEP GOING: LEAVE A MILE BEHIND HIM"),
         Leg::Downwind => say("DOWNWIND: HOLD 200 KNOTS"),
         Leg::Base => say("TURN DOWN TO THE RUNWAY"),
         Leg::Final if a.flare => say(per("PULL GENTLY", "SLIDE DOWN GENTLY", touch("SLIDE UP GENTLY", "SLIDE DOWN GENTLY", "TILT IT NEARER, GENTLY"), "PULL GENTLY")),

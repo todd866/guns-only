@@ -18,10 +18,10 @@ fn beside(apart: f64, up: f64, behind: f64) -> (Outside, Jet) {
     let mut wake = Wake::default();
     let mut lead = jet(v3(0.0, 25_000.0 * FT, 0.0));
     for _ in 0..240 {
-        wake.leave(&lead);
+        wake.leave(&lead, 0.0);
         lead.pos += (lead.vel + steady_wind(lead.pos)) * DT;
     }
-    wake.leave(&lead);
+    wake.leave(&lead, 0.0);
     let me = jet(lead.pos + v3((1.0 + apart) * SPAN, up * SPAN, -(18.9 + behind * FT)));
     (wake.on(&me), me)
 }
@@ -61,4 +61,30 @@ fn it_dies_away_and_leaves_alone_whoever_is_not_in_it() {
     assert_eq!(far(4.0, 0.0), Outside::default());
     // Between the two it presses him down.
     assert!(far(0.0, -1.0).force.y < -0.05 * f22::FIGHTING_KG * 9.8, "{:?}", far(0.0, -1.0));
+}
+
+/// Two miles out behind somebody who is landing it has sunk under the path and run out to the sides.
+#[test]
+fn near_the_ground_it_parts_and_leaves_the_middle_clear() {
+    let after = |seconds: f64| {
+        let mut wake = Wake::default();
+        let mut lead = jet(v3(0.0, 40.0, 0.0));
+        lead.vel = V3::FORWARD * 80.0;
+        lead.velocity_in_air = lead.vel;
+        let start = lead.pos;
+        for i in 0..(seconds / DT) as u32 {
+            wake.leave(&lead, 0.0);
+            // Past the place where it is met, and then stay up out of the way.
+            if i < 2_000 {
+                lead.pos += lead.vel * DT;
+            }
+        }
+        let mut me = jet(start + V3::FORWARD * 200.0 + steady_wind(start) * (seconds - 2.5));
+        (me.vel, me.velocity_in_air) = (lead.vel, lead.vel);
+        me.pos.y = 40.0;
+        wake.on(&me)
+    };
+    let (soon, later) = (after(4.0), after(24.0));
+    println!("after four seconds {soon:?}\nafter twenty-four {later:?}");
+    assert!(soon.force.y < -30_000.0 && later.force.length() < 0.12 * soon.force.length(), "{soon:?} {later:?}");
 }

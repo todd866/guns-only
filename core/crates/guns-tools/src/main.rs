@@ -48,6 +48,7 @@ fn main() {
         Some("go") => fly::go(&args[1..]),
         Some("landing") => fly::landing(&args[1..]),
         Some("wing") => fly::wing(&args[1..]),
+        Some("rejoin") => fly::rejoin(&args[1..]),
         Some("ramp") => fly::ramp(&args[1..]),
         Some("crowd") => fly::crowd(&args[1..]),
         #[cfg(feature = "bake")]

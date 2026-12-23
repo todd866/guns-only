@@ -11,7 +11,7 @@ use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
 use crate::mission::list;
 use crate::mission::run::{Run, Stage, TITLE};
-use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page};
+use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page, rejoin_page};
 use guns_core::units::NM;
 use guns_core::{Device, JetFrame, V3};
 use guns_render::Camera;
@@ -67,6 +67,9 @@ pub struct View<'a> {
     /// The phone it is on, if it is on one.
     pub glass: Option<Glass>,
     pub comfort: &'a Comfort,
+    /// Whoever he flies beside, and whether he wants to be told what to do.
+    pub wing: &'a guns_core::frame::WingFrame,
+    pub helped: bool,
 }
 
 /// The warm yellow of a photographer's jacket, which nothing else on the screen has.
@@ -137,6 +140,11 @@ pub fn flying(o: &mut Overlay, v: &View) {
         if v.easy && f.over.is_none() {
             aim(o, v);
         }
+        title(o, v);
+        return speech(o, v);
+    }
+    if let Some(r) = v.run.rejoin() {
+        rejoin_page::flying(o, v, r);
         title(o, v);
         return speech(o, v);
     }
@@ -376,6 +384,11 @@ pub fn viewing(o: &mut Overlay, v: &View, display: (u32, u32)) {
             }
             speech(o, v);
         }
+        Stage::Done if v.run.rejoin().is_some() => {
+            if let Some(r) = v.run.rejoin() {
+                rejoin_page::results(o, v, r);
+            }
+        }
         Stage::Done if v.run.lead().is_some() => {
             if let Some(l) = v.run.lead() {
                 lead_page::results(o, v, l);
@@ -447,7 +460,7 @@ pub fn pressed(g: &Glass, wide: f32, buttons: &[Button]) -> Vec<[f32; 4]> {
     (0..buttons.len()).map(|i| start + i as f32 * (across + gap)).map(|x| [x, bottom - 46.0 * u, x + across, bottom]).collect()
 }
 
-fn phone_row(o: &mut Overlay, g: &Glass, v: &View) {
+pub(super) fn phone_row(o: &mut Overlay, g: &Glass, v: &View) {
     let u = g.unit();
     for (b, [l, t, r, foot]) in v.buttons.iter().zip(pressed(g, o.width, v.buttons)) {
         o.panel([l, t], [r - l, foot - t], 10.0 * u, CARD);

@@ -63,10 +63,14 @@ pub struct Flight {
     pub taxi: Option<Taxi>,
     pub startup: Option<Startup>,
     assist: Assist,
+    /// Where his own hand has the lever, while help moves it a little from there.
+    own_lever: Option<f64>,
     /// Gets out of the way of the others in time, unless it is told not to.
     avoid: Avoid,
     /// The air it leaves behind it.
     wake: Wake,
+    /// Seconds since it broke for the runway.
+    broke: Option<f64>,
     /// Seconds after the leader to break for the runway, when that is what the flight is doing.
     break_after: Option<f64>,
     /// Where the pilot is looking, for the picture only: see [`Surfaces::head`].
@@ -158,9 +162,14 @@ impl Flight {
         flight.wing = Wing::of(vec![Friend::new(LEADER, Body::Flight(Box::new(him)), orders)]);
         flight.wing.join(LEADER, join::FOLLOW);
         // The lever is where it holds the speed he begins at, so that somebody who leaves it alone stays about.
-        let lever = flight.jet.lever_for(Power::Speed(320.0 * KT), 1.0).clamp(0.0, 1.0);
-        (flight.command.lever, flight.jet.spool) = (lever, lever);
-        flight
+        flight.trimmed(320.0 * KT)
+    }
+
+    /// The lever where it holds this airspeed, m/s, and the engines there already.
+    pub fn trimmed(mut self, cas: f64) -> Flight {
+        let lever = self.jet.lever_for(Power::Speed(cas), 1.0).clamp(0.0, 1.0);
+        (self.command.lever, self.jet.spool) = (lever, lever);
+        self
     }
 
     /// Standing at the beginning of the runway with the engines idling.
@@ -241,8 +250,10 @@ impl Flight {
             taxi: None,
             startup: None,
             assist: Assist::default(),
+            own_lever: None,
             avoid: Avoid::default(),
             wake: Wake::default(),
+            broke: None,
             break_after: None,
         }
     }
@@ -269,7 +280,7 @@ impl Flight {
         let mut rolling = rolling;
         rolling.extend(self.taxi.as_ref().map(|t| (t.path.clone(), t.along, self.jet.vel.length())));
         let player_ready = self.startup.is_none_or(|s| s.running());
-        let ground = Ground { rolling, held: self.wing.hold, player_ready, ways, runway: land.runway() };
+        let ground = Ground { rolling, held: self.wing.hold, player_ready, ways, runway: land.runway(), player: (self.circuit.leg, self.broke) };
         let place = self.wing.with.map(|(_, place)| place);
         let settled = self.wing.facts().phase == WingPhase::Settled;
         if let Some(place) = &place {
@@ -282,7 +293,7 @@ impl Flight {
             None => {}
         }
         if flies {
-            self.wake.leave(&self.jet);
+            self.wake.leave(&self.jet, land.height(self.jet.pos.x, self.jet.pos.z));
         }
     }
 
@@ -303,7 +314,18 @@ impl Flight {
         if let Some(runway) = self.runway {
             match &self.rollout {
                 Some(on) => self.circuit.leg = on.leg(&self.jet, self.command.lever),
-                None => self.circuit.watch(&self.jet, &runway),
+                None => {
+                    let was = self.circuit.leg;
+                    if was == Leg::Downwind && !self.wing.friends.is_empty() {
+                        let rest: Vec<_> = self.wing.friends.iter().map(|f| f.known().in_the_circuit()).collect();
+                        self.circuit.wait = circuit::has_to_wait((self.jet.pos, self.jet.vel, self.broke), rest.into_iter(), &runway);
+                    }
+                    self.circuit.watch(&self.jet, &runway);
+                    self.broke = self.broke.map(|t| t + DT);
+                    if self.circuit.leg == Leg::Break && was != Leg::Break {
+                        self.broke = Some(0.0);
+                    }
+                }
             }
             if self.circuit.leg == Leg::Home {
                 let here = Spot::of(&self.jet);
@@ -466,7 +488,14 @@ impl Flight {
             Intent::Stick(stick) => *stick,
             Intent::Drive(_) => Stick::default(),
             Intent::Lean(want) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet),
-            Intent::Ring(ring) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).follow(ring, &self.jet),
+            Intent::Ring(ring) => {
+                let near = self.wing.facts().distance < 500.0 && self.wing.help == Help::All;
+                let turning = self.wing.lead().filter(|_| near).map_or(0.0, |l| {
+                    let him = l.spot();
+                    math::G0 * math::tan(him.bank.clamp(-1.2, 1.2)) / him.vel.length().max(60.0)
+                });
+                self.helper.get_or_insert_with(|| Helper::new(&self.jet)).follow(ring, &self.jet, turning)
+            }
             // On the ground a thumb steers, and holds the nose up by sliding down the pad as in flight. After a
             // landing the jet holds it up by itself for as long as that slows it.
             Intent::Thumb(t) if self.rollout.is_some() => {
@@ -528,8 +557,11 @@ impl Flight {
     /// Beside a leader, help works the power while the player leaves it alone, and steadies the stick a little. It
     /// adds to what he does and never takes over: see [`Assist`].
     fn beside_somebody(&mut self, intent: &Intent, stick: Stick) -> Stick {
+        self.own_lever = None;
         let facts = self.wing.facts();
-        let near = matches!(facts.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot);
+        // Once he has said where he is there is somewhere to go again.
+        let found = facts.blind.is_some_and(|t| t > wing::ANSWERED) && facts.distance < 15_000.0;
+        let near = found || matches!(facts.phase, WingPhase::Closing | WingPhase::Settled | WingPhase::Overshot);
         let Some((lead, (_, place))) = self.wing.lead().map(Friend::spot).zip(self.wing.with).filter(|_| near) else {
             return stick;
         };
@@ -542,12 +574,13 @@ impl Flight {
             Intent::Stick(_) | Intent::Drive(_) => return stick,
         };
         let mut out = stick;
-        if free && self.wing.help == Help::All {
+        if free && self.wing.keeps_the_power() {
             out.power = self.assist.power(&self.jet, &lead, &place);
             self.assist.wants = 0.0;
         } else if let Power::Lever(lever) = stick.power {
             // His own lever stays his. Help moves it a little way, never into the burners, and the display says the rest.
-            let helps = self.wing.help == Help::All && lever <= 1.0;
+            let helps = self.wing.keeps_the_power() && lever <= 1.0;
+            self.own_lever = Some(lever);
             let to = self.assist.nudge(&self.jet, &lead, &place, lever, helps);
             out.power = Power::Lever(if helps { to.min(1.0) } else { lever });
         }
@@ -606,6 +639,11 @@ impl Flight {
     /// Turn for home now, over the runway, whatever the usual place is.
     pub fn break_now(&mut self) {
         self.circuit.leg = Leg::Break;
+    }
+
+    /// Go on downwind for now: somebody is too near ahead.
+    pub fn wait(&mut self, wait: bool) {
+        self.circuit.wait = wait;
     }
 
     /// Come home beside the leader and break this many seconds after he does.
@@ -728,7 +766,7 @@ impl Flight {
             cas: jet.cas(),
             mach: jet.mach(),
             agl: jet.pos.y - land.height(jet.pos.x, jet.pos.z),
-            throttle: throttle(self.command.lever),
+            throttle: throttle(self.own_lever.unwrap_or(self.command.lever)),
             power: throttle(jet.spool),
             burner: (throttle(jet.spool) - 1.0).clamp(0.0, 1.0) as f32,
             vapour: (smoothstep(jet.lift_g, 5.0 - 2.0 * self.damp, 8.5 - 2.5 * self.damp) * smoothstep(density, 0.75, 1.1)) as f32,

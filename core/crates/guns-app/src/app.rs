@@ -704,7 +704,7 @@ impl App {
                 None => self.chase.follow(&self.shown.player, step.elapsed),
             }
             let glances = self.settings.help && self.helo.is_none() && self.hands.look == Look::default();
-            let glance = if glances { wing::glance(&self.shown) } else { 0.0 };
+            let glance = if glances { wing::glance(&self.shown, self.shape < 1.0) } else { 0.0 };
             self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() && self.helo.is_none() {
@@ -1262,7 +1262,6 @@ impl App {
             Go::TakeOff | Go::TakeOff24 | Go::TakeOff06 => Begin::Runway,
             Go::Land | Go::Break06 | Go::Break24 => Begin::Overhead,
             Go::StraightIn | Go::Palmer => Begin::StraightIn,
-            Go::Follow => Begin::Join,
             Go::Ramp | Go::Ramp06 => Begin::Ramp,
             _ => Begin::Air,
         };
@@ -1887,6 +1886,19 @@ impl App {
         self.fly_free();
     }
 
+    /// The mission from the beginning, as from the button at its end.
+    pub fn another_go(&mut self) {
+        if let Some(run) = &mut self.run {
+            run.restart();
+            self.begin_pass();
+        }
+    }
+
+    /// In to his wing, and from there under him: what X does.
+    pub fn closer(&mut self) {
+        self.flight.wing.closer_or_across();
+    }
+
     /// Have whoever the player is flying beside go round in a turn, at this bank in degrees.
     pub fn lead_turns(&mut self, bank: f64) {
         if let Some((id, _)) = self.flight.wing.with {
@@ -2182,6 +2194,8 @@ impl App {
             note: self.note.map(|(words, _)| words),
             glass: self.glass,
             comfort: &self.settings.comfort,
+            wing: &self.shown.wing,
+            helped: self.settings.help,
         });
         hud::draw(
             &Shown {

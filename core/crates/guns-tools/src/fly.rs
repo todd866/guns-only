@@ -2,10 +2,13 @@
 
 use crate::offscreen::Stage;
 use guns_app::flight::Begin;
+use guns_app::mission::rejoin::Part;
+use guns_app::scripted::{Player, Skill};
 use guns_app::{App, Assets, Go, Traveller};
-use guns_core::frame::{Leg, StartStep};
+use guns_core::frame::{Leg, StartStep, WingPhase};
+use guns_core::math::{G0, atan2, cos, wrap_pi};
 use guns_core::units::{to_deg, to_kt};
-use guns_core::{Device, DeviceInput, button};
+use guns_core::{Device, DeviceInput, V3, button};
 use guns_render::Quality;
 
 /// Seconds into the demo, and what is on the screen then.
@@ -186,61 +189,176 @@ pub fn landing(args: &[String]) {
     }
 }
 
-/// Catch up a leader and sit on his wing, by remote with the thumb hardly used: far, near, in place, close
-/// in, and round a turn.
+/// Everything there is to see of flying beside somebody, with a stick and a throttle that somebody works as the
+/// marks say: `guns wing FOLDER [WxH] [detail] [pad|touch]`. Catching up, following, beside him, close, in a turn, under
+/// him, past him, too near, blind and answered.
 pub fn wing(args: &[String]) {
-    let (mut stage, mut app, size, folder) = begin(args, false, b"");
+    let (mut stage, mut app, size, folder) = begin(args, false, b"begun yes\njoined 9");
+    let device = if args.get(3).is_some_and(|d| d == "touch") { Device::Touch } else { Device::Pad };
+    crate::phone(&mut app, device, size);
     let mut time = 0.0;
-    let mut frames = |app: &mut App, n: u32, input: DeviceInput| {
-        for _ in 0..n {
-            time += 1.0 / 60.0;
-            app.advance(time, &DeviceInput { device: Device::Remote as u32, ..input });
-        }
+    let mut fly = |app: &mut App, how: Hand, pressed: u32| {
+        time += 1.0 / 60.0;
+        let mut input = how.input(app, device);
+        (input.device, input.pressed, input.buttons, input.pads) = (device as u32, pressed, pressed, 1);
+        app.advance(time, &input);
     };
-    let press = |b: u32| DeviceInput { pressed: b, buttons: b, ..slide(0.0) };
-    frames(&mut app, 5, slide(0.0));
+    for _ in 0..5 {
+        fly(&mut app, Hand::Off, 0);
+    }
     app.start(Begin::Join);
-    frames(&mut app, 30, slide(0.0));
-    let mut shoot = |app: &mut App, frames: &mut dyn FnMut(&mut App, u32, DeviceInput), name: &str| {
+    let mut shoot = |app: &mut App, fly: &mut dyn FnMut(&mut App, Hand, u32), how: Hand, name: &str| {
         for view in ["chase", "cockpit"] {
             for _ in 0..(LEAD * 60.0) as u32 {
-                frames(app, 1, slide(0.0));
+                fly(app, how, 0);
                 stage.draw(&app.scene());
             }
-            // His light flashes, and is to be seen doing it.
-            while (app.scene().time + f64::from(app.frame().others[0].id.0) * 0.41).rem_euclid(1.33) > 0.08 {
-                frames(app, 1, slide(0.0));
-            }
             keep(&mut stage, app, size, format!("{folder}/{name}-{view}.png"));
-            frames(app, 1, press(button::PLAY_PAUSE));
+            // On glass a second finger changes the view, and here it is the same button.
+            fly(app, how, if device == Device::Touch { button::PLAY_PAUSE } else { button::R3 });
         }
     };
-    shoot(&mut app, &mut frames, "1-far");
-    for (name, distance) in [("2-nearer", 700.0), ("3-near", 220.0)] {
-        while app.frame().wing.distance > distance {
-            frames(&mut app, 1, slide(0.0));
-        }
-        shoot(&mut app, &mut frames, name);
-    }
-    let settled = |app: &mut App, frames: &mut dyn FnMut(&mut App, u32, DeviceInput), seconds: f64| {
-        for _ in 0..120 * 60 {
-            if app.frame().wing.settled > seconds {
-                break;
+    let until = |app: &mut App, fly: &mut dyn FnMut(&mut App, Hand, u32), how: Hand, what: &str, is: &dyn Fn(&App) -> bool| {
+        for _ in 0..240 * 60 {
+            if is(app) {
+                return;
             }
-            frames(app, 1, slide(0.0));
+            fly(app, how, 0);
         }
-        println!("{:?}", app.frame().wing);
+        println!("never {what}: {:?}", app.frame().wing);
     };
-    settled(&mut app, &mut frames, 3.0);
-    shoot(&mut app, &mut frames, "4-following");
-    for name in ["5-beside", "6-close"] {
-        frames(&mut app, 1, press(button::UP));
-        settled(&mut app, &mut frames, 6.0);
-        shoot(&mut app, &mut frames, name);
+    for (name, distance) in [("01-far", 1_350.0), ("02-nearer", 700.0), ("03-near", 260.0)] {
+        until(&mut app, &mut fly, Hand::On, name, &|a| a.frame().wing.distance < distance);
+        shoot(&mut app, &mut fly, Hand::On, name);
+    }
+    let in_place = |a: &App| a.frame().wing.settled > 3.0;
+    until(&mut app, &mut fly, Hand::On, "following", &in_place);
+    shoot(&mut app, &mut fly, Hand::On, "04-following");
+    for name in ["05-beside", "06-close"] {
+        app.closer();
+        for _ in 0..60 {
+            fly(&mut app, Hand::On, 0);
+        }
+        until(&mut app, &mut fly, Hand::On, name, &in_place);
+        shoot(&mut app, &mut fly, Hand::On, name);
     }
     app.lead_turns(-25.0);
-    frames(&mut app, 12 * 60, slide(0.0));
-    shoot(&mut app, &mut frames, "7-turning");
+    for _ in 0..12 * 60 {
+        fly(&mut app, Hand::On, 0);
+    }
+    shoot(&mut app, &mut fly, Hand::On, "07-turning");
+    app.lead_turns(0.0);
+    for _ in 0..12 * 60 {
+        fly(&mut app, Hand::On, 0);
+    }
+    app.closer();
+    for step in 1..=3u8 {
+        until(&mut app, &mut fly, Hand::On, "crossing", &|a| a.frame().wing.crossing == step);
+        for _ in 0..150 {
+            fly(&mut app, Hand::On, 0);
+        }
+        shoot(&mut app, &mut fly, Hand::On, &format!("08-under-{step}"));
+    }
+    until(&mut app, &mut fly, Hand::On, "across", &|a| a.frame().wing.crossing == 0);
+    until(&mut app, &mut fly, Hand::Fast, "past him", &|a| a.frame().wing.phase == WingPhase::Overshot);
+    shoot(&mut app, &mut fly, Hand::On, "09-past");
+    until(&mut app, &mut fly, Hand::On, "back", &in_place);
+    until(&mut app, &mut fly, Hand::AtHim, "too near", &|a| a.frame().wing.avoiding);
+    shoot(&mut app, &mut fly, Hand::On, "10-too-near");
+    until(&mut app, &mut fly, Hand::Away, "blind", &|a| a.frame().wing.blind.is_some());
+    shoot(&mut app, &mut fly, Hand::Off, "11-blind");
+    until(&mut app, &mut fly, Hand::Off, "answered", &|a| a.frame().wing.blind.is_some_and(|t| t > 6.0));
+    shoot(&mut app, &mut fly, Hand::On, "12-visual");
+}
+
+/// A rejoin in a turn, by a scripted player: `guns rejoin FOLDER [WxH] [detail] [pad|touch|remote] [go] [first|expert]`. On
+/// the way in, too fast, going past, coming back, beside him, and the page at the end.
+pub fn rejoin(args: &[String]) {
+    let (mut stage, mut app, size, folder) = begin(args, false, b"begun yes\nview chase");
+    let word = |i: usize| args.get(i).map_or("", String::as_str);
+    let device = match word(3) {
+        "touch" => Device::Touch,
+        "remote" => Device::Remote,
+        _ => Device::Pad,
+    };
+    crate::phone(&mut app, device, size);
+    app.fly_to(Go::Follow, &DeviceInput::default());
+    let go: u32 = word(4).parse().unwrap_or(0);
+    for _ in 0..go {
+        app.another_go();
+    }
+    let mut player = Player::new(device, if word(5) == "expert" { Skill::Expert } else { Skill::First });
+    let (mut time, mut taken, mut waits) = (1.0, Vec::new(), 0);
+    while time < 260.0 {
+        time += 1.0 / 60.0;
+        let input = player.input(&app, 1.0 / 60.0);
+        app.advance(time, &input);
+        let Some(run) = app.run() else { break };
+        let r = run.rejoin().expect("a rejoin");
+        let name = match r.part {
+            _ if run.stage == guns_app::mission::Stage::Done => "7-end",
+            Part::Coming if r.past.is_some() => "",
+            Part::Coming if r.now > 4.0 && app.frame().wing.distance > 500.0 => "1-coming",
+            Part::Coming if app.frame().wing.distance < 240.0 => "2-nearly",
+            Part::Past if r.past.is_none() => "3-too-fast",
+            Part::Past => "4-past",
+            Part::Back => "5-back",
+            Part::Beside => "6-beside",
+            _ => "",
+        };
+        // Some way into each part, when it looks like itself.
+        waits = if name.is_empty() || taken.contains(&name) { 0 } else { waits + 1 };
+        if waits > 96 - (LEAD * 60.0) as u32 {
+            stage.draw(&app.scene());
+        }
+        if waits >= 96 {
+            keep(&mut stage, &app, size, format!("{folder}/{name}.png"));
+            taken.push(name);
+            if name == "7-end" {
+                break;
+            }
+        }
+    }
+}
+
+/// Hands on a stick and a throttle.
+#[derive(Clone, Copy)]
+enum Hand {
+    Off,
+    /// To the circle, with the power the display asks for.
+    On,
+    /// The same with all the power there is.
+    Fast,
+    AtHim,
+    Away,
+}
+
+impl Hand {
+    fn input(self, app: &App, device: Device) -> DeviceInput {
+        let f = app.frame();
+        let (jet, w) = (&f.player, &f.wing);
+        let lead = w.lead.and_then(|id| f.jet(id));
+        let to = match self {
+            Hand::Off => return DeviceInput::default(),
+            Hand::On | Hand::Fast => w.cue,
+            Hand::AtHim => lead.map_or(w.cue, |l| l.pos + l.vel * 0.3 - jet.pos),
+            Hand::Away => V3::from_heading(lead.map_or(0.0, |l| l.vel.heading()) + 2.4, 0.0),
+        };
+        let close = w.distance < 120.0;
+        let aside = wrap_pi(to.heading() - jet.vel.heading());
+        let (_, _, now) = jet.att.heading_pitch_bank();
+        let his = lead.filter(|_| w.distance < 600.0).map_or(0.0, |l| l.att.heading_pitch_bank().2);
+        let bank = (his + atan2(jet.tas * if close { 0.65 } else { 0.5 } * aside, G0)).clamp(-1.0, 1.0);
+        let roll = 0.55 * wrap_pi(bank - now) - 0.1 * jet.rates.x;
+        let g = (1.0 + jet.tas / G0 * 0.5 * (to.elevation() - jet.vel.elevation())) / cos(now).max(0.4);
+        let pitch = if g > 1.0 { (g - 1.0) / 7.0 } else { (g - 1.0) / 2.0 };
+        // The stick is softened in the middle: go round that, and past the part where it does nothing.
+        let dead = if device == Device::Pad { 0.14 } else { 0.0 };
+        let stick = |x: f64| if x.abs() < 0.003 { 0.0 } else { (dead + (1.0 - dead) * (x.abs() / 0.68).min(1.0)).copysign(x) as f32 };
+        let power = if matches!(self, Hand::Fast | Hand::AtHim | Hand::Away) { 0.4 } else { w.power };
+        let push = if power.abs() > 0.03 { (3.0 * power).clamp(-1.0, 1.0) as f32 } else { 0.0 };
+        DeviceInput { left: [stick(roll), -stick(pitch)], triggers: [(-push).max(0.0), push.max(0.0)], touching: 1, ..Default::default() }
+    }
 }
 
 /// From cold on the ramp out to the runway behind a leader, by remote, with a picture of each part.

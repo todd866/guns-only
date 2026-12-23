@@ -144,7 +144,7 @@ pub enum Go {
     Flypast,
     Lead,
     About,
-    /// Behind somebody who flies to be caught.
+    /// Up beside somebody who is going round.
     Follow,
     /// From cold on the ramp: start, taxi out behind a leader, and follow him up.
     Ramp,
@@ -285,6 +285,7 @@ impl Go {
             Go::Low => Some("low"),
             Go::Flypast => Some("flypast"),
             Go::Lead => Some("hold"),
+            Go::Follow => Some("rejoin"),
             _ => None,
         }
     }
@@ -322,7 +323,7 @@ impl Go {
             Go::Flypast => "SIX SECONDS AT THE FAIR",
             Go::Lead => "LEAD SOMEBODY",
             Go::About => "FLY ABOUT",
-            Go::Follow => "FOLLOW A FRIEND",
+            Go::Follow => "JOIN A FRIEND IN A TURN",
             Go::Ramp => "FROM THE RAMP",
             Go::TakeOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
