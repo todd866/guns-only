@@ -12,6 +12,7 @@ use crate::comfort::Comfort;
 use crate::couch::PLACES;
 use crate::crew::{Crew, Role};
 use crate::teach::caption::Hold;
+use crate::wheels::Wheels;
 use guns_core::Device;
 use guns_render::overlay::Overlay;
 
@@ -24,6 +25,8 @@ const HOIST_BY_THUMB: &[Deed] = &[Deed::Say, Deed::Tell, Deed::Cable];
 const DRIVER: &[Deed] = &[Deed::Go, Deed::Turn, Deed::Faster, Deed::Stop];
 const DRIVER_BY_THUMB: &[Deed] = &[Deed::Go, Deed::Turn, Deed::Stop];
 const RAMP: &[Deed] = &[Deed::Say, Deed::Look, Deed::Turn, Deed::Stop];
+
+const AT_THE_WHEEL: &[Deed] = &[Deed::Faster, Deed::Turn, Deed::Stop, Deed::Reverse];
 
 /// No broader than the heading it hangs under.
 const BROAD: f32 = 540.0;
@@ -127,6 +130,12 @@ pub fn backed(back: &Back, sofa: &Sofa, known: &Known, place: usize) -> Option<D
     talks.then(|| Doing { seat: Seat::Ramp, deeds: RAMP, now: vec![(Deed::Say, did.straight), (Deed::Look, did.looked), (Deed::Turn, did.turned), (Deed::Stop, did.said_stop)] })
 }
 
+/// In the tug or the truck.
+pub fn driving(w: &Wheels) -> Doing {
+    let did = &w.tried;
+    Doing { seat: Seat::Wheels, deeds: AT_THE_WHEEL, now: vec![(Deed::Faster, did.goes), (Deed::Turn, did.steers), (Deed::Stop, did.brakes), (Deed::Reverse, did.backs)] }
+}
+
 /// The control for it, what to call it, and what is worth knowing.
 fn asked(seat: Seat, deed: Deed, device: Device, plain: bool) -> (Move, [&'static str; 2]) {
     let thumb = device == Device::Remote;
@@ -144,6 +153,13 @@ fn asked(seat: Seat, deed: Deed, device: Device, plain: bool) -> (Move, [&'stati
         (Deed::Faster, Seat::Back) if keys => (Move::Fly([0.0, 1.0]), ["FASTER", "THE OTHER ONE IS THE BRAKE"]),
         (Deed::Faster, Seat::Back) => (Move::Power(1.0), ["FASTER", "THE OTHER ONE IS THE BRAKE"]),
         (Deed::Stop, Seat::Back) => (of(&["A"], &["SPACE"], &[[0.0, 0.0]]), ["STOP", "WHEN YOU HEAR \"STOP\""]),
+        (Deed::Faster, Seat::Wheels) if thumb => (Move::Fly([0.0, 1.0]), ["GO", "SLIDE BACK DOWN TO BRAKE"]),
+        (Deed::Faster, Seat::Wheels) => (Move::Power(1.0), ["GO", ""]),
+        (Deed::Turn, Seat::Wheels) => (Move::Fly([1.0, 0.0]), ["STEER", ""]),
+        (Deed::Stop, Seat::Wheels) if thumb => (Move::Fly([0.0, -1.0]), ["BRAKE", ""]),
+        (Deed::Stop, Seat::Wheels) => (Move::Power(-1.0), ["BRAKE", ""]),
+        (Deed::Reverse, _) if thumb => (Move::Fly([0.0, -1.0]), ["BACKWARDS", "STOP, AND KEEP HOLDING IT"]),
+        (Deed::Reverse, _) => (Move::Power(-1.0), ["BACKWARDS", "STOP, AND KEEP HOLDING IT"]),
         (Deed::Say, Seat::Ramp) => (of(&["Y"], &["I"], &[[0.0, 1.0]]), ["STRAIGHT BACK", "IT MOVES WHEN YOU SAY SO"]),
         (Deed::Look, _) => (if keys { Move::Turn(1.0) } else { Move::Fly([1.0, 0.0]) }, ["LOOK AT A WING", "HOLD IT THERE"]),
         (Deed::Turn, Seat::Ramp) => (of(&["X", "B"], &["J", "L"], &[[-1.0, 0.0], [1.0, 0.0]]), ["TURN IT", "TOWARDS THAT SIDE"]),

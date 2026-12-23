@@ -190,8 +190,10 @@ impl Life {
         self.wash.extend_from_slice(&picture.wash);
     }
 
-    /// And these as well.
-    pub fn show_also(&mut self, bodies: impl IntoIterator<Item = Body>) {
+    /// And these as well, the farthest puff first.
+    pub fn show_also(&mut self, bodies: impl IntoIterator<Item = Body>, puffs: impl IntoIterator<Item = Puff>) {
+        let left = PUFFS - self.puffs.len().min(PUFFS);
+        self.puffs.extend(puffs.into_iter().take(left));
         let room = BODIES - self.bodies.len().min(BODIES);
         self.bodies.extend(bodies.into_iter().take(room));
     }

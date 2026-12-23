@@ -9,6 +9,7 @@ use crate::ear::{Body, Ear};
 use crate::heard::{Cue, Heard};
 use crate::helo::{Helo, Many};
 use crate::limit::Limiter;
+use crate::motor::Motor;
 use crate::outside::Outside;
 use crate::place::{Floor, Place, Places, Scene};
 use crate::radio::Radio;
@@ -149,6 +150,7 @@ pub struct Synth {
     helo: Helo,
     many: Many,
     anthem: Anthem,
+    motor: Motor,
     stand: Follow,
     voice: Option<Once>,
     /// Seconds for which somebody has the radio open to breathe.
@@ -210,6 +212,7 @@ impl Synth {
             helo: Helo::new(rate),
             many: Many::new(rate),
             anthem: Anthem::new(rate),
+            motor: Motor::new(rate),
             stand: Follow(0.0),
             voice: None,
             sending: 0.0,
@@ -440,6 +443,9 @@ impl Synth {
             let (through, air) = self.many.play(&bank, many, &hiss, rate);
             floor = through;
             mix_all(&mut world, &air);
+        }
+        if !self.motor.is_silent(h) {
+            mix_all(&mut world, &self.motor.play(h, &hiss, rate));
         }
         // The anthem: all round whoever stands there, and on the radio of whoever does not.
         let ([there, sent], open) = self.sung(h, &hiss);

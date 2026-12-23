@@ -131,3 +131,51 @@ fn nobody_can_break_it() {
         assert_eq!(drive(), drive());
     }
 }
+
+/// Full power out of a bend brings the back round, more on what is loose, and letting go brings it back.
+#[test]
+fn the_back_steps_out_and_can_be_caught() {
+    let gravel = |_: f64, _: f64| Footing { grip: 0.68, soft: 0.03, rough: 0.008, ..Footing::paved(0.0, V3::UP) };
+    let snow = |_: f64, _: f64| Footing { grip: 0.34, soft: 0.04, rough: 0.004, ..Footing::paved(0.0, V3::UP) };
+    type Under<'a> = &'a dyn Fn(f64, f64) -> Footing;
+    for (name, under) in [("concrete", &flat as Under<'_>), ("gravel", &gravel), ("snow", &snow)] {
+        for steer in [0.5, 1.0] {
+            let mut car = Car::new(&PICKUP, [0.0; 2], 0.0, 0.0);
+            let slide = |c: &Car| if c.vel.length() > 1.0 { to_deg(wrap_pi(c.att.forward().heading() - c.vel.heading())) } else { 0.0 };
+            run(&mut car, 12.0, go(0.35, 0.0), under, |c| _ = c);
+            let begins = car.speed();
+            let mut all = Vec::new();
+            let mut n = 0;
+            run(&mut car, 4.0, go(1.0, steer), under, |c| {
+                if n % 60 == 0 { all.push(slide(c).round()); }
+                n += 1;
+            });
+            let most = all.iter().fold(0.0f64, |a, b| a.max(b.abs()));
+            let mut after = Vec::new();
+            n = 0;
+            run(&mut car, 2.5, go(0.0, 0.0), under, |c| {
+                if n % 60 == 0 { after.push(slide(c).round()); }
+                n += 1;
+            });
+            println!("{name} at {steer}, from {begins:.0} m/s: {all:?} then {after:?}, {:.0} m/s", car.vel.length());
+            assert!((15.0..50.0).contains(&most) && after.last().is_some_and(|a| a.abs() < 4.0), "{name} at {steer}");
+        }
+    }
+}
+
+/// Off a wall as high as itself, up one, and dropped on its roof: it ends on its wheels, and nothing sends it flying.
+#[test]
+fn it_always_comes_down_on_its_wheels() {
+    let walls = |_: f64, z: f64| Footing::paved(if (20.0..40.0).contains(&z) { 1.2 } else { 0.0 }, V3::UP);
+    for make in [&TUG, &PICKUP] {
+        for (heading, steer, tilt) in [(0.0, 0.0, 0.0), (0.35, 0.3, 0.0), (0.0, 0.0, 3.0), (0.8, -1.0, 1.4)] {
+            let mut car = Car::new(make, [0.0; 2], heading, if tilt > 0.0 { 1.5 } else { 0.0 });
+            car.att = guns_core::Quat::from_heading_pitch_bank(heading, 0.0, tilt);
+            let mut most = 0.0f64;
+            run(&mut car, 7.0, go(1.0, steer), &walls, |c| most = most.max(c.vel.y.abs()));
+            run(&mut car, 5.0, go(-1.0, 0.0), &walls, |_| ());
+            println!("{} at {heading} with {steer}, tipped {tilt}: at most {most:.1} m/s up or down, ends leaning {:.1}, at {:.1} m/s", make.name, lean(&car), car.vel.length());
+            assert!(most < 9.0 && lean(&car).abs() < 25.0 && car.vel.length() < 1.0);
+        }
+    }
+}

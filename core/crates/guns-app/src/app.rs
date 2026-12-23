@@ -786,6 +786,7 @@ impl App {
                     nordo.frame()
                 } else if let Some(wheels) = &mut self.wheels {
                     let others = self.life.as_ref().map(|l| wheels::going_by(l, self.now.time)).unwrap_or_default();
+                    wheels.hooted = self.life.as_mut().and_then(|l| l.give_way(wheels.car.pos, guns_core::DT));
                     wheels.tick(self.land.as_ref(), self.country.as_deref(), &others);
                     wheels.frame()
                 } else {
@@ -1552,7 +1553,7 @@ impl App {
             renderer.life.show(&Picture::default());
         }
         if let Some(wheels) = &self.wheels {
-            renderer.life.show_also(wheels.bodies());
+            renderer.life.show_also(wheels.bodies(), wheels.puffs(camera.eye, self.land.as_ref()));
         }
         self.dress(renderer);
     }
@@ -1819,6 +1820,17 @@ impl App {
     fn try_together(&mut self, dt: f64) {
         let crew = self.helo.as_ref().and_then(|h| h.crew.as_ref());
         let back = self.back.as_deref();
+        if let Some(wheels) = &self.wheels {
+            let doing = (self.settings.help && self.device != Device::None).then(|| sofa::driving(wheels));
+            let known = &mut self.school.teacher.known;
+            let was = known.clone();
+            let news = self.sofa.step(0, doing, known, dt);
+            self.unsaved |= was != *known;
+            if news {
+                self.play(Cue::GatePassed);
+            }
+            return;
+        }
         if crew.is_none() && back.is_none() {
             if self.couch.people() < 2 {
                 self.sofa.leave();
@@ -2733,6 +2745,7 @@ impl App {
                 },
                 back: self.back.as_deref().map(|back| (back, BackView { camera: &camera, glass: self.glass, sofa: &self.sofa, time: self.seconds, floor: self.shown.player.pos.y - back::body::STANDS })),
                 nordo: self.nordo.as_deref(),
+                wheels: self.wheels.as_deref().map(|w| (w, wheels::page::View { glass: self.glass, sofa: &self.sofa, time: self.seconds })),
                 helo: self.helo.as_ref(),
                 sofa: &self.sofa,
                 chooser: self.chooser,

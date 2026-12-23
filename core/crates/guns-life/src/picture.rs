@@ -46,16 +46,20 @@ pub enum Shape {
     RoadWheel,
     HandWheel,
     Driver,
+    /// The hand of a dial, pointing up.
+    Needle,
+    /// Half a metre of rubber left on the road.
+    Skid,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 34] = [
+    pub const ALL: [Shape; 36] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
         Shape::Crane, Shape::Cow, Shape::Horse, Shape::Sheep, Shape::Moose, Shape::Bear,
         Shape::Person, Shape::Washing, Shape::OwnTug, Shape::OwnTruck, Shape::TruckGlass, Shape::TruckCab, Shape::RoadWheel,
-        Shape::HandWheel, Shape::Driver,
+        Shape::HandWheel, Shape::Driver, Shape::Needle, Shape::Skid,
     ];
 
     pub fn is_bird(self) -> bool {

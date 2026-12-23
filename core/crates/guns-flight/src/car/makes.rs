@@ -35,6 +35,9 @@ pub struct Make {
     pub brakes: f64,
     pub engine_brakes: f64,
     pub grip: f64,
+    /// Of the back wheels against the front ones, and the most of it that a spinning wheel can push forward with.
+    pub tail_grip: f64,
+    pub spins: f64,
     /// How soon a tyre bites: a big number is a few degrees.
     pub keen: f64,
     pub most_turn: f64,
@@ -46,6 +49,8 @@ pub struct Make {
     pub crabs: f64,
     /// How much of a slide the front wheels follow by themselves.
     pub catches: f64,
+    /// The furthest that a slide goes before it is held, radians.
+    pub slides_to: f64,
     /// Square metres of flat plate that the air sees.
     pub blunt: f64,
 }
@@ -83,12 +88,15 @@ pub static TUG: Make = Make {
     brakes: 0.75,
     engine_brakes: 0.9,
     grip: 0.88,
+    tail_grip: 1.0,
+    spins: 0.94,
     keen: 9.0,
     most_turn: 0.56,
     turns: 2.2,
     calm: 13.0,
     crabs: 0.75,
     catches: 0.2,
+    slides_to: 0.5,
     blunt: 2.4,
 };
 
@@ -105,24 +113,27 @@ pub static PICKUP: Make = Make {
     nose: 2.66,
     tail: 3.10,
     reach: 0.36,
-    spring: 42_000.0,
-    damper: 3_600.0,
-    stiff: 0.25,
+    spring: 36_000.0,
+    damper: 2_700.0,
+    stiff: 0.12,
     lazy: [2.1, 2.5, 0.60],
-    pull: 10_000.0,
+    pull: 11_500.0,
     power: 190_000.0,
     top_speed: 44.0,
     back_speed: 9.0,
-    drives_front: 0.3,
+    drives_front: 0.0,
     brakes_front: 0.62,
     brakes: 0.95,
     engine_brakes: 1.1,
     grip: 0.95,
+    tail_grip: 0.94,
+    spins: 0.88,
     keen: 11.0,
     most_turn: 0.62,
     turns: 2.8,
     calm: 14.0,
     crabs: 0.0,
-    catches: 0.75,
+    catches: 0.9,
+    slides_to: 0.42,
     blunt: 1.1,
 };

@@ -82,6 +82,8 @@ pub struct Car {
     pub hit: f64,
     /// Newtons that something on a bar pulls with, and where. Set for each tick by whoever tows.
     pub pulled: Option<(V3, V3)>,
+    /// How it is helped out of a slide, radians a second each second.
+    kind: f64,
 }
 
 const PARTS: usize = 2;
@@ -91,7 +93,7 @@ impl Car {
     /// Standing on its wheels. `height` is the ground's.
     pub fn new(make: &'static Make, at: [f64; 2], heading: f64, height: f64) -> Car {
         let pos = v3(at[0], height + make.high, at[1]);
-        Car { make, pos, att: Quat::from_heading_pitch_bank(heading, 0.0, 0.0), vel: V3::ZERO, spin: V3::ZERO, wheels: Default::default(), steer: 0.0, push: 0.0, hit: 0.0, pulled: None }
+        Car { make, pos, att: Quat::from_heading_pitch_bank(heading, 0.0, 0.0), vel: V3::ZERO, spin: V3::ZERO, wheels: Default::default(), steer: 0.0, push: 0.0, hit: 0.0, pulled: None, kind: 0.0 }
     }
 
     /// Along its own nose, m/s.
@@ -120,6 +122,16 @@ impl Car {
         let wanted = (pedals.steer.clamp(-1.0, 1.0) * most + m.catches * sliding).clamp(-m.most_turn, m.most_turn);
         self.steer = approach(self.steer, wanted, m.turns * DT);
         self.push = approach(self.push, pedals.go.max(0.0), DT / 0.12);
+        // Past the angle at which a slide is still a slide, something holds it that no real truck has: a kind hand.
+        let on_ground = self.wheels.iter().any(|w| w.load > 0.0);
+        self.kind = if on_ground && !pedals.handbrake && self.vel.length() > 3.0 {
+            let off = atan2(-side, speed);
+            let over = (off.abs() - m.slides_to).max(0.0);
+            let turning = self.spin.dot(self.att.up());
+            if over > 0.0 && off.abs() < 2.2 { -off.signum() * 9.0 * over.min(0.5) - 3.5 * turning * (over * 6.0).min(1.0) * f64::from(u8::from(turning * off > 0.0)) } else { 0.0 }
+        } else {
+            0.0
+        };
         for _ in 0..PARTS {
             self.part(pedals, speed, under);
         }
@@ -159,7 +171,7 @@ impl Car {
             (wheel.turned, wheel.press) = (turned, press.clamp(0.0, m.reach));
             wheel.at = mount - up * long.min(m.reach + m.radius);
             let rolls = |w: &mut Wheel, v: f64| w.rolled = (w.rolled + v / m.radius * STEP) % core::f64::consts::TAU;
-            if press <= 0.0 {
+            if press <= 0.0 || up.y < 0.3 {
                 (wheel.load, wheel.asked, wheel.slips) = (0.0, 0.0, 0.0);
                 rolls(wheel, speed);
                 continue;
@@ -172,7 +184,7 @@ impl Car {
             let along = (self.att.rotate(v3(sin(turned), 0.0, cos(turned)))).reject(n).unit_or(forward);
             let across = n.cross(along);
             let (roll, slide) = (v.dot(along), v.dot(across));
-            let grip = m.grip * ground.grip * load;
+            let grip = m.grip * ground.grip * load * if front { 1.0 } else { m.tail_grip };
             // What would stop it dead in one step, and never more than that, or it shakes at rest.
             let dead = 0.45 * share / STEP;
             let held = pedals.handbrake && !front;
@@ -191,7 +203,9 @@ impl Car {
                 // Up to its peak at some degrees, and a little less beyond.
                 let curve = sin(1.45 * atan(angle.abs() * m.keen));
                 let asked_go = go.abs() / grip.max(1.0);
-                go = go.clamp(-0.97 * grip, 0.97 * grip) * if asked_go > 1.0 { 0.88 } else { 1.0 };
+                // A wheel that spins pushes a little less than one that is about to, and still holds the side a little:
+                // that is what a slide hangs on.
+                go = go.clamp(-m.spins * grip, m.spins * grip);
                 // Whatever is spent on going is not there for turning.
                 let left = (sq(grip) - sq(go)).max(0.0).sqrt();
                 turn = -slide.signum() * (curve * left).min(dead * slide.abs());
@@ -203,9 +217,10 @@ impl Car {
             }
             wheel.load = load;
             let push = along * go + across * turn;
-            force = force + up * load + push;
+            // The ground pushes straight out of itself, whichever way the car leans.
+            force = force + n * load + push;
             // A little of the tyres' push goes in higher up than the road, which is what a bar between the springs does.
-            twist = twist + arm.cross(up * load) + (arm + up * (m.stiff * m.high)).cross(push);
+            twist = twist + arm.cross(n * load) + (arm + up * (m.stiff * m.high)).cross(push);
         }
         if let Some((pull, at)) = self.pulled {
             force = force + pull;
@@ -216,10 +231,24 @@ impl Car {
         let mine = self.att.unrotate(twist);
         let mut w = self.att.unrotate(self.spin);
         let [a, b, c] = m.lazy;
+        w.y += self.kind * STEP;
+        // It may go up on two wheels, and then it comes down on four: nobody here has to be pulled out of a car.
+        if up.y < 0.85 {
+            let back = self.att.unrotate(up.cross(V3::UP));
+            w = w + back * (9.0 * STEP / 0.5) - v3(w.x, 0.0, w.z) * (2.5 * STEP);
+        }
         w = w + v3(mine.x / (m.weight * a), mine.y / (m.weight * b), mine.z / (m.weight * c)) * STEP;
         w = w * (1.0 - 0.25 * STEP);
         self.spin = self.att.rotate(w);
         self.pos = self.pos + self.vel * STEP;
+        // The floor of it lies on the ground when the springs have no more to give.
+        let ground = under(self.pos.x, self.pos.z);
+        let low = ground.height + 0.45 * m.high - self.pos.y;
+        if low > 0.0 {
+            self.pos.y += low;
+            let into = self.vel.dot(ground.normal).min(0.0);
+            self.vel = (self.vel - ground.normal * into) * (1.0 - 2.0 * STEP);
+        }
         let turn = self.spin.length();
         if turn > 1e-9 {
             self.att = (Quat::from_axis_angle(self.spin * (1.0 / turn), turn * STEP) * self.att).normalized();

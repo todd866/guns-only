@@ -50,6 +50,8 @@ pub struct Shown<'a> {
     pub fault: Option<&'static str>,
     /// The helicopter, when it is flown and not the jet.
     pub helo: Option<&'a HeloPlay>,
+    /// The tug or the truck, when it is that.
+    pub wheels: Option<(&'a crate::wheels::Wheels, crate::wheels::page::View<'a>)>,
     /// Two jets with one radio, when it is that.
     pub nordo: Option<&'a crate::nordo::Nordo>,
     /// The C-17 on the ground, when it is that.
@@ -149,7 +151,11 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     // A menu for fingers needs the whole of a phone.
     let seen = s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none();
-    if let Some(nordo) = s.nordo {
+    if let Some((wheels, view)) = &s.wheels {
+        if s.menu.page == Page::Flying {
+            crate::wheels::page::draw(&mut o, wheels, view);
+        }
+    } else if let Some(nordo) = s.nordo {
         if s.menu.page == Page::Flying {
             crate::nordo::page::draw(&mut o, nordo, s.glass);
         }
@@ -206,7 +212,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
     } else if let Some((words, ink)) =
-        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.nordo.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
+        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.nordo.is_none() && s.wheels.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
     {
         note(&mut o, s, &words, 250.0, ink);
     }
@@ -285,7 +291,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let drawn = draws_hands(s);
         if drawn {
             let easy = s.settings.easy || s.device == Device::Remote;
-            grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), easy);
+            grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), s.wheels.is_some(), easy);
         }
         // Two people have their own headings there, and the way is in the menu.
         if s.helo.is_none_or(|h| h.crew.is_none()) {
@@ -993,6 +999,9 @@ pub mod words {
 
     /// What the controls do in whatever is being flown.
     pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
+        if s.wheels.is_some() {
+            return at_the_wheel(s.device);
+        }
         if s.nordo.is_some() {
             return by_hand(s.device);
         }
@@ -1060,6 +1069,40 @@ pub mod words {
                 ("G", "GEAR"),
                 ("R", "START AGAIN"),
                 ("H", "THIS CARD"),
+            ],
+        }
+    }
+
+    /// The tug and the truck.
+    pub fn at_the_wheel(device: Device) -> &'static [(&'static str, &'static str)] {
+        match device {
+            Device::Pad => &[
+                ("LEFT STICK", "STEER"),
+                ("RT", "GO"),
+                ("LT", "BRAKE. HELD: BACKWARDS"),
+                ("A", "HANDBRAKE"),
+                ("X", "HORN"),
+                ("Y", "THE OTHER VEHICLE"),
+                ("R3", "THE OTHER VIEW"),
+                ("RIGHT STICK", "LOOK ROUND"),
+            ],
+            Device::Remote => &[
+                ("SLIDE ACROSS", "STEER"),
+                ("SLIDE UP", "GO"),
+                ("SLIDE DOWN", "BRAKE. HELD: BACKWARDS"),
+                ("CLICK", "HANDBRAKE"),
+                ("PLAY / PAUSE", "THE OTHER VIEW"),
+            ],
+            Device::Touch => &[("SLIDE", "STEER"), ("+", "GO"), ("-", "BRAKE. HELD: BACKWARDS"), ("TAP MENU", "THE REST")],
+            _ => &[
+                ("LEFT / RIGHT", "STEER"),
+                ("UP", "GO"),
+                ("DOWN", "BRAKE. HELD: BACKWARDS"),
+                ("SPACE", "HANDBRAKE"),
+                ("H", "HORN"),
+                ("X", "THE OTHER VEHICLE"),
+                ("C", "THE OTHER VIEW"),
+                ("I J K L", "LOOK ROUND"),
             ],
         }
     }
@@ -1322,9 +1365,9 @@ mod tests {
 
     /// Either side of the middle of the page, on a television and on a phone held upright.
     #[test]
-    fn the_controls_of_a_c17_and_of_a_hand_fit_on_the_page() {
+    fn the_controls_of_all_that_is_not_flown_fit_on_the_page() {
         for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
-            for (control, what) in words::behind(device).iter().chain(words::by_hand(device)) {
+            for (control, what) in words::behind(device).iter().chain(words::by_hand(device)).chain(words::at_the_wheel(device)) {
                 for words in [control, what] {
                     assert!(Overlay::text_width(words, 19.0) < 420.0, "{words}");
                     assert!(Overlay::text_width(words, 10.0) < 290.0, "{words}");
@@ -1376,6 +1419,7 @@ mod tests {
                             let shown = Shown {
                                 back: None,
                                 nordo: None,
+                                wheels: None,
                                 sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,
@@ -1468,6 +1512,7 @@ mod tests {
                             let shown = Shown {
                                 back: None,
                                 nordo: None,
+                                wheels: None,
                                 sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,

@@ -6,7 +6,8 @@ use guns_core::math::sq;
 use guns_core::{V3, v3};
 use guns_flight::car::Footing;
 use guns_render::guns_life::Country;
-use guns_render::guns_world::roads::{Kind, Roads, Surface};
+use guns_render::guns_world::roads::{self, Kind, Roads, Surface};
+use guns_render::land::{PARKED_CAR, has_cars, parked_cars};
 use guns_render::guns_world::towns::{Build, Towns};
 use guns_render::guns_world::{Paving, base, maps};
 use std::sync::Arc;
@@ -100,19 +101,19 @@ impl Near {
             self.solids.extend(base::MASTS.iter().filter(|m| apart(**m, here) < ROUND).map(|m| Solid::post(*m, 0.35)));
         }
         let Some(built) = land.built() else { return };
-        let (roads, towns) = (&built.roads, &built.towns);
-        for way in roads.near(here, ROUND) {
-            let w = &roads.ways[way];
+        let (net, towns) = (&built.roads, &built.towns);
+        for way in net.near(here, ROUND) {
+            let w = &net.ways[way];
             if w.tunnel || w.kind == Kind::Rail {
                 continue;
             }
-            let walked = roads.walked(way);
-            for (k, pair) in roads.line(way).windows(2).enumerate() {
+            let walked = net.walked(way);
+            for (k, pair) in net.line(way).windows(2).enumerate() {
                 let [a, b] = [pair[0], pair[1]].map(|p| p.map(f64::from));
-                if guns_render::guns_world::roads::to_line(here, a, b) > ROUND {
+                if roads::to_line(here, a, b) > ROUND {
                     continue;
                 }
-                let deck = w.bridge.then(|| land.ground()).flatten().map(|g| [k, k + 1].map(|i| roads.deck(way, walked[i].into(), g)));
+                let deck = w.bridge.then(|| land.ground()).flatten().map(|g| [k, k + 1].map(|i| net.deck(way, walked[i].into(), g)));
                 self.strips.push(Strip { way, a, b, half: 0.5 * w.width, surface: w.surface, deck });
             }
         }
@@ -121,6 +122,13 @@ impl Near {
                 let near = [0, 1].iter().all(|i| t.iter().map(|p| p[*i]).fold(f64::MAX, f64::min) < here[*i] + ROUND && t.iter().map(|p| p[*i]).fold(f64::MIN, f64::max) > here[*i] - ROUND);
                 if near {
                     self.lots.push(*t);
+                    if has_cars(lot) {
+                        parked_cars(t, net, |at| {
+                            if apart(at, here) < ROUND {
+                                self.solids.push(Solid { at, heading: PARKED_CAR[2], half: [0.5 * PARKED_CAR[0], 0.5 * PARKED_CAR[1]], top: land.height(at[0], at[1]) + 1.5, vel: V3::ZERO, who: 2 });
+                            }
+                        });
+                    }
                 }
             }
         }
@@ -138,7 +146,7 @@ impl Near {
                 for k in 0..parts as i32 {
                     let d = (f64::from(k) + 0.5) * long - half[1];
                     let at = [at[0] + s * d, at[1] + c * d];
-                    if !self.strips.iter().any(|s| guns_render::guns_world::roads::to_line(at, s.a, s.b) < s.half + 0.5 * long + 0.5) {
+                    if !self.strips.iter().any(|s| roads::to_line(at, s.a, s.b) < s.half + 0.5 * long + 0.5) {
                         self.solids.push(Solid { at, heading: b.heading.into(), half: [0.3, 0.5 * long], top: land.height(at[0], at[1]) + 2.5, vel: V3::ZERO, who: 0 });
                     }
                 }
@@ -216,6 +224,6 @@ impl Near {
 
     /// The road it is on, if it is on one: which, and how far from its middle.
     pub fn road(&self, p: [f64; 2]) -> Option<usize> {
-        self.strips.iter().map(|s| (guns_render::guns_world::roads::to_line(p, s.a, s.b) - s.half, s.way)).filter(|(d, _)| *d < 0.5).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, w)| w)
+        self.strips.iter().map(|s| (roads::to_line(p, s.a, s.b) - s.half, s.way)).filter(|(d, _)| *d < 0.5).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, w)| w)
     }
 }

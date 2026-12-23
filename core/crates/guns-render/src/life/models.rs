@@ -65,6 +65,8 @@ pub fn model(shape: Shape) -> Model {
         Shape::TruckCab => (driven::cab(), driven::cab(), [NOTHING; 2]),
         Shape::RoadWheel => (driven::road_wheel(), driven::road_wheel(), [NOTHING; 2]),
         Shape::HandWheel => (driven::hand_wheel(), driven::hand_wheel(), [NOTHING; 2]),
+        Shape::Needle => (driven::needle(), driven::needle(), [NOTHING; 2]),
+        Shape::Skid => (driven::skid(), driven::skid(), [NOTHING; 2]),
         Shape::Driver => (driven::driver(), driven::driver(), [NOTHING; 2]),
     };
     let reach = near.corners.iter().map(|c| (c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]).sqrt()).fold(0.0, f32::max);

@@ -189,7 +189,14 @@ pub fn cab() -> Solid {
         s.face(&ring(0.062), [x, 1.0, 1.0], &FACE);
         let low = ring(0.054).into_iter().map(|[a, b, _]| [a, b, 0.570]).collect::<Vec<_>>();
         s.face(&low, [x, 1.0, 1.0], &RUBBER);
-        s.face(&[[x - 0.004, 1.0, 0.568], [x + 0.004, 1.0, 0.568], [x - 0.030, 1.045, 0.568]], [x, 1.0, 1.0], &AMBER);
+        // Its marks, from low on the left round to low on the right.
+        for k in 0..11 {
+            let turn = (-125.0 + 25.0 * k as f32).to_radians();
+            let (sin, cos) = turn.sin_cos();
+            let (r0, wide) = if k % 2 == 0 { (0.040, 0.0022) } else { (0.045, 0.0013) };
+            let at = |r: f32, d: f32| [x + sin * r + cos * d, 1.01 + cos * r - sin * d, 0.5685];
+            s.face(&[at(r0, -wide), at(r0, wide), at(0.052, wide), at(0.052, -wide)], [x, 1.0, 1.0], &WHITE);
+        }
     }
     s.block([-0.10, 0.84, 0.56], [0.12, 0.98, 0.62], &RUBBER);
     s.block([-0.08, 0.90, 0.555], [0.06, 0.95, 0.562], &ink([0.05, 0.20, 0.10], Stuff::Paint));
@@ -247,6 +254,21 @@ pub fn road_wheel() -> Solid {
         s.limb(at(0.20, 0.5, 0.20), at(0.20, 0.5, 0.25), [0.030, 0.026], &IRON);
     }
     s.limb([0.19, 0.0, 0.0], [0.28, 0.0, 0.0], [0.11, 0.09], &IRON);
+    s
+}
+
+/// The hand of a dial.
+pub fn needle() -> Solid {
+    let mut s = Solid::default();
+    s.face(&[[-0.0035, -0.010, 0.0], [0.0035, -0.010, 0.0], [0.0012, 0.047, 0.0], [-0.0012, 0.047, 0.0]], [0.0, 0.0, 1.0], &AMBER);
+    s.block([-0.006, -0.006, -0.002], [0.006, 0.006, 0.001], &RUBBER);
+    s
+}
+
+/// Rubber on the road, lengthwise.
+pub fn skid() -> Solid {
+    let mut s = Solid::default();
+    s.sheet(&[[-0.10, 0.0, -0.27], [0.10, 0.0, -0.27], [0.10, 0.0, 0.27], [-0.10, 0.0, 0.27]], &ink([0.030, 0.029, 0.028], Stuff::Dull));
     s
 }
 

@@ -2,6 +2,11 @@
 
 pub mod guest;
 pub mod hands;
+pub mod motor;
+#[allow(clippy::disallowed_methods)]
+pub mod page;
+#[allow(clippy::disallowed_methods)]
+pub mod trail;
 pub mod under;
 #[allow(clippy::disallowed_methods)] // only what is seen
 pub mod view;
@@ -10,12 +15,14 @@ use crate::hands::Order;
 use crate::land::Land;
 use guns_core::math::lerp;
 use guns_core::units::deg;
-use guns_core::{DeviceInput, Frame, JetFrame, JetId, JetKind, Quat, Side, V3, button, key, v3};
+use guns_core::{Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Quat, Side, V3, button, key, v3};
 use guns_flight::car::makes::{PICKUP, TUG};
 use guns_flight::car::{Car, Make};
 use guns_render::Camera;
-use guns_render::guns_life::{Body, Country, Life, Shape};
+use guns_render::guns_life::{Body, Country, Life, Puff, Shape};
 use guns_render::guns_world::base;
+use motor::Motor;
+use trail::Trail;
 use under::{Near, Solid};
 use view::{Follow, Ride};
 
@@ -42,6 +49,16 @@ impl Which {
 
 /// Where they stand: on the long ramp, by the row of heavy aircraft. East, north and heading.
 const STANDS: [([f64; 2], f64); 2] = [([-35_230.0, -6_440.0], 270.0), ([-35_222.0, -6_436.0], 270.0)];
+
+/// What somebody has done with it so far, for whoever drives it for the first time.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tried {
+    pub goes: bool,
+    pub steers: bool,
+    pub brakes: bool,
+    pub backs: bool,
+    pub slides: bool,
+}
 
 /// A moment of a car, for a picture between two ticks.
 #[derive(Clone, Copy, Debug, Default)]
@@ -83,6 +100,15 @@ pub struct Wheels {
     follow: Follow,
     pub inside: bool,
     pub time: f64,
+    pub motor: Motor,
+    trail: Trail,
+    /// How loose it is under each wheel.
+    pub loose: [f64; 4],
+    pub device: Device,
+    pub hoots: bool,
+    /// How near somebody is who hoots at him, metres.
+    pub hooted: Option<f64>,
+    pub tried: Tried,
     /// How hard it last ran into something, m/s, and how long ago.
     pub knock: (f64, f64),
 }
@@ -96,7 +122,7 @@ impl Wheels {
     pub fn at(which: Which, at: [f64; 2], heading: f64, land: &dyn Land) -> Wheels {
         let car = Car::new(which.make(), at, heading, land.height(at[0], at[1]) + 0.05);
         let pose = Pose::of(&car);
-        Wheels { which, car, hands: Default::default(), near: Near::default(), parked: if *land.map() == guns_render::guns_world::maps::ALASKA { parked() } else { Vec::new() }, before: pose, now: pose, shown: pose, follow: Follow::default(), inside: false, time: 0.0, knock: (0.0, 9.0) }
+        Wheels { motor: Motor::new(gears(which)), trail: Trail::default(), loose: [0.0; 4], device: Device::None, hoots: false, hooted: None, tried: Tried::default(), which, car, hands: Default::default(), near: Near::default(), parked: if *land.map() == guns_render::guns_world::maps::ALASKA { parked() } else { Vec::new() }, before: pose, now: pose, shown: pose, follow: Follow::default(), inside: false, time: 0.0, knock: (0.0, 9.0) }
     }
 
     /// Back where it began, upright.
@@ -111,12 +137,17 @@ impl Wheels {
 
     /// Once for each picture.
     pub fn read(&mut self, input: &DeviceInput, land: &dyn Land) -> Vec<Order> {
-        if input.pressed & button::MENU != 0 || input.keys_pressed & key::ESCAPE != 0 {
+        let corner = Device::from_u32(input.device) == Device::Touch && input.pressed & button::A != 0 && input.touch[0] < -0.72 && input.touch[1] > 0.70;
+        if corner || input.pressed & button::MENU != 0 || input.keys_pressed & key::ESCAPE != 0 {
             return vec![Order::Pause];
         }
         if input.keys_pressed & key::R != 0 {
             return vec![Order::Restart];
         }
+        if input.device != 0 {
+            self.device = Device::from_u32(input.device);
+        }
+        self.hoots = input.buttons & button::X != 0 || input.keys & key::H != 0;
         self.hands.read(input);
         if input.pressed & (button::R3 | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::C != 0 {
             return vec![Order::ChangeView];
@@ -142,6 +173,15 @@ impl Wheels {
         for solid in self.near.solids.iter().chain(&self.parked).chain(others) {
             run_into(&mut self.car, solid);
         }
+        let high = self.car.floor().y;
+        self.loose = self.car.wheels.map(|w| if self.near.footing([w.at.x, w.at.z], high, land, country).grip < 0.9 { 1.0 } else { 0.0 });
+        self.trail.tick(&self.car, self.loose, self.time);
+        let speed = self.car.speed();
+        self.tried.goes |= speed > 2.5 && pedals.go > 0.2;
+        self.tried.steers |= speed.abs() > 1.0 && self.car.steer.abs() > 0.12;
+        self.tried.brakes |= speed > 0.8 && pedals.go < -0.3;
+        self.tried.backs |= speed < -0.6;
+        self.tried.slides |= pedals.handbrake && speed > 3.0;
         if self.car.hit > 0.6 {
             self.knock = (self.car.hit, 0.0);
         }
@@ -152,6 +192,7 @@ impl Wheels {
     pub fn follow(&mut self, blend: f64, dt: f64) {
         self.shown = Pose::between(&self.before, &self.now, blend);
         self.follow.follow(&self.ride(), self.hands.look, dt);
+        self.motor.follow(gears(self.which), &self.car, dt);
     }
 
     fn ride(&self) -> Ride {
@@ -180,6 +221,11 @@ impl Wheels {
         [knock, knock.max((0.05 * (slides - 1.0)).clamp(0.0, 0.35) as f32)]
     }
 
+    /// Smoke and dust, for an eye that is here.
+    pub fn puffs(&self, eye: V3, land: &dyn Land) -> Vec<Puff> {
+        self.trail.puffs(eye, self.time, &|x, z| land.height(x, z))
+    }
+
     /// What of it is drawn.
     pub fn bodies(&self) -> Vec<Body> {
         let p = &self.shown;
@@ -188,7 +234,7 @@ impl Wheels {
         const YELLOW: [f32; 3] = [0.62, 0.36, 0.015];
         const WHITE: [f32; 3] = [0.60, 0.60, 0.57];
         const COAT: [f32; 3] = [0.40, 0.48, 0.05];
-        let mut all = Vec::with_capacity(12);
+        let mut all: Vec<Body> = self.trail.lines().collect();
         let (hand, tilt) = match self.which {
             Which::Tug => {
                 all.push(body(Shape::OwnTug, p.floor, p.att, YELLOW));
@@ -208,6 +254,17 @@ impl Wheels {
                 Which::Truck => place(-0.40, 0.74, -0.34),
             };
             all.push(body(Shape::Driver, seat, p.att, COAT));
+        } else {
+            // The dials: how fast it turns, and how fast it goes.
+            let gears = gears(self.which);
+            let (shares, middles, size) = match self.which {
+                Which::Tug => ([self.motor.revs / gears.most, p.vel.length() / 13.4], [v3(-0.62, 1.085, 0.360), v3(-0.18, 1.085, 0.360)], 0.62),
+                Which::Truck => ([self.motor.revs / gears.most, p.vel.length() / 44.7], [v3(-0.50, 1.01, 0.566), v3(-0.30, 1.01, 0.566)], 1.0),
+            };
+            for (share, at) in shares.into_iter().zip(middles) {
+                let turn = Quat::from_axis_angle(V3::FORWARD, deg(125.0 - 250.0 * share.clamp(0.0, 1.0)));
+                all.push(Body { scale: size, ..body(Shape::Needle, place(at.x, at.y, at.z), p.att * turn, WHITE) });
+            }
         }
         for (i, (at, turned, rolled)) in p.wheels.iter().enumerate() {
             // The outside of each is away from the car.
@@ -217,6 +274,13 @@ impl Wheels {
             all.push(Body { scale: self.car.make.radius as f32, ..body(Shape::RoadWheel, *at, turn, WHITE) });
         }
         all
+    }
+}
+
+fn gears(which: Which) -> &'static motor::Box {
+    match which {
+        Which::Tug => &motor::TUGS,
+        Which::Truck => &motor::TRUCKS,
     }
 }
 

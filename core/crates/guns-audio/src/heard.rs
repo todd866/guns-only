@@ -220,6 +220,15 @@ heard! {
     /// Somebody is sending on the radio, and how well he comes in; and one's own switch.
     radio: 0.0 .. 1.0,
     key: 0.0 .. 1.0,
+    /// Something on four wheels: its engine's turns a second, 0 for none, how hard it works, and how much of a diesel it is;
+    /// how much the listener is shut in with it; how much the tyres slide, and how loose the ground under them is; and a horn.
+    revs: 0.0 .. 120.0,
+    work: 0.0 .. 1.0,
+    diesel: 0.0 .. 1.0,
+    shut: 0.0 .. 1.0,
+    skid: 0.0 .. 1.0,
+    loose: 0.0 .. 1.0,
+    horn: 0.0 .. 1.0,
 }
 
 impl Heard {

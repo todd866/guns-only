@@ -24,6 +24,7 @@ mod ear;
 mod heard;
 mod helo;
 mod limit;
+mod motor;
 pub mod measure;
 mod outside;
 mod place;

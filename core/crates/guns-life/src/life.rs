@@ -271,6 +271,13 @@ impl Life {
         }
     }
 
+    /// Somebody drives about among them, who is here. Those who come up to him brake for him. How near somebody is who
+    /// hoots, metres.
+    pub fn give_way(&mut self, to: V3, dt: f64) -> Option<f64> {
+        let time = self.time;
+        self.squares.iter_mut().flat_map(|s| &mut s.cast.roads).filter_map(|r| r.give_way(to, time, dt)).min_by(f64::total_cmp)
+    }
+
     /// What happened in the last step.
     pub fn happenings(&self) -> &[Happening] {
         &self.happened
@@ -444,7 +451,7 @@ impl Life {
         self.squares.iter().flat_map(|s| &s.cast.roads).flat_map(|r| {
             r.vehicles.iter().map(|v| {
                 let spot = r.route.at_time(self.time + v.ahead);
-                (v.shape, spot.at, spot.vel)
+                (v.shape, spot.at, spot.vel * v.pace)
             })
         })
     }

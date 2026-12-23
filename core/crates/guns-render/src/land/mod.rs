@@ -20,6 +20,7 @@ mod patches;
 mod places;
 mod plants;
 mod towns;
+pub use towns::{PARKED_CAR, has_cars, parked_cars};
 
 use std::sync::Arc;
 

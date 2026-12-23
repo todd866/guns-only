@@ -61,6 +61,10 @@ pub fn run(args: &[String]) {
             None => none,
         };
         match script.as_str() {
+            "power" => {
+                input.triggers[1] = if time < 2.5 { 0.6 } else { 1.0 };
+                input.left[0] = if time > 2.5 { 0.8 } else { 0.0 };
+            }
             "circles" => (input.left[0], input.triggers[1]) = (1.0, (time / seconds) as f32),
             "slide" => {
                 input.triggers[1] = if time < 3.0 { 1.0 } else { 0.35 };
