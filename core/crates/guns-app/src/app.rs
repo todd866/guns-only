@@ -2354,7 +2354,10 @@ impl App {
             Ok(days) => self.inbox.days = days,
             Err(faults) => faults.iter().for_each(|f| log::error!("mail: line {}: {}", f.line, f.what)),
         }
+        let had = self.menu.choices().get(self.menu.item).copied();
         self.menu.mail = !self.inbox.days.is_empty();
+        // It can come while somebody is in the menu, and what is lit stays lit.
+        self.menu.item = self.menu.choices().iter().position(|c| Some(*c) == had).unwrap_or(0);
     }
 
     fn at_the_mail(&mut self, input: &DeviceInput, raw: &DeviceInput) {
