@@ -130,7 +130,7 @@ impl Learn<'_> {
 impl Shown<'_> {
     pub fn sees(&self, item: Item) -> bool {
         // A rejoin is about speed, whoever has been told about it or not.
-        let needed = matches!(item, Item::Speed | Item::Power) && self.mission.as_ref().is_some_and(|m| m.run.rejoin().is_some());
+        let needed = matches!(item, Item::Speed | Item::Power) && self.mission.as_ref().is_some_and(|m| m.run.rejoin().is_some() || m.run.duel().is_some());
         // The trail departure and the laps of the runway are flown on the numbers, and the calls in the first are read off them.
         let numbers = matches!(item, Item::Speed | Item::Power | Item::Height | Item::Compass) && self.mission.as_ref().is_some_and(|m| m.run.trail().is_some() || m.run.closed().is_some());
         needed || numbers || self.learn.teacher.shows(item)
@@ -198,7 +198,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         // With one thing to look at, nothing else is on the glass.
-        let bare = s.mission.as_ref().is_some_and(|m| (m.run.is_live() || m.run.low().is_some()) && m.easy && m.run.rejoin().is_none());
+        let bare = s.mission.as_ref().is_some_and(|m| (m.run.is_live() || m.run.low().is_some()) && m.easy && m.run.rejoin().is_none() && m.run.duel().is_none());
         let dials = has_dials(s.view, &s.frame.player);
         if bare || dials {
         } else if s.view == View::Cockpit && s.sees(Item::Ladder) {

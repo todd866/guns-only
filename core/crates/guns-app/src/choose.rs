@@ -99,11 +99,11 @@ impl Group {
     /// What is in it. A phone is held by one person, and two of the things for two need a screen for both.
     fn things(self, phone: bool) -> &'static [Go] {
         match self {
-            Group::Missions => &[Go::Photographs, Go::Low, Go::Flypast, Go::Gravel, Go::Push, Go::Lead, Go::Trail],
+            Group::Missions => &[Go::Photographs, Go::Duel, Go::Low, Go::Flypast, Go::Gravel, Go::Push, Go::Trail],
             Group::About => &[],
             Group::ForTwo if phone => &[Go::Back, Go::NoRadio],
             Group::ForTwo => &[Go::Crew, Go::Back, Go::Pair, Go::NoRadio],
-            Group::School => &[Go::Land, Go::SchoolFollow, Go::Follow, Go::Loop, Go::Closed, Go::First],
+            Group::School => &[Go::Land, Go::SchoolFollow, Go::Follow, Go::Lead, Go::Loop, Go::Closed, Go::First],
             Group::Helicopter => &[Go::Still, Go::Clearing, Go::Ship, Go::Rescue, Go::Lift, Go::Dusk, Go::Snow, Go::Auto],
             Group::Ground => &[Go::Drive, Go::Tow],
         }

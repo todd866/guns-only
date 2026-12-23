@@ -386,6 +386,9 @@ impl Game {
         if let Some(r) = self.app.run().and_then(|r| r.rejoin()) {
             return format!("{:?}", r.part);
         }
+        if let Some(d) = self.app.run().and_then(|r| r.duel()) {
+            return d.round.ended.map_or(format!("fight {}", d.won), |end| format!("{end:?}"));
+        }
         if let Some(c) = self.app.run().and_then(|r| r.closed()) {
             return format!("{:?} {}", c.leg, c.laps.len());
         }

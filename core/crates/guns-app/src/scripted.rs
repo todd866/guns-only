@@ -4,9 +4,10 @@
 use crate::app::App;
 use crate::menu::Page;
 use crate::mission::ride::{Part, Ride};
-use crate::mission::{Closed, Flypast, Lead, Low, Push, Stage, Trail, figure};
+use crate::mission::{Closed, Duel, Flypast, Lead, Low, Push, Stage, Trail, figure};
 use crate::teach::by_hand;
 use crate::mission::rejoin;
+use crate::mission::duel::Hint;
 use crate::pair::{self, Pair};
 use guns_core::math::{G0, atan2, cos, sin, tan, wrap_pi};
 use guns_core::units::{KT, deg, to_deg};
@@ -101,11 +102,14 @@ pub struct Player {
     power: f64,
     /// Height he was at, metres.
     began: Option<f64>,
+    /// Where somebody was, at each of the last few looks.
+    seen: std::collections::VecDeque<V3>,
+    glanced: f64,
 }
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", told: false, easy: false, likes: None, left_was: (0.0, V3::ZERO), trim: [0.0; 2], looked: (0.0, 0.0), power: 0.0, began: None }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", told: false, easy: false, likes: None, left_was: (0.0, V3::ZERO), trim: [0.0; 2], looked: (0.0, 0.0), power: 0.0, began: None, seen: Default::default(), glanced: 0.0 }
     }
 
     /// What this player's hands do for the next picture.
@@ -140,6 +144,9 @@ impl Player {
         }
         if let Some(closed) = run.closed() {
             return self.go_round_again(app, closed, out, dt);
+        }
+        if let Some(duel) = run.duel() {
+            return self.turn_after(duel, jet, app.ring(), out, dt);
         }
         if let Some(low) = run.low() {
             return self.follow_down(low, jet, app.ring(), out, dt);
@@ -269,6 +276,61 @@ impl Player {
                 self.throttle(&mut out, power);
             }
         }
+        out
+    }
+
+    /// After somebody who turns: toward where he was a moment ago, and hard while he is far round.
+    fn turn_after(&mut self, duel: &Duel, jet: &JetFrame, ring: Option<(f64, f64)>, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let h = self.skill.habits();
+        let Some(him) = duel.seen() else {
+            // Anything at all begins it. On glass a tap would be the menu.
+            if self.device == Device::Touch {
+                (out.touching, out.left[0]) = (1, 0.4);
+            } else {
+                let now = self.time % 0.5 < 0.1;
+                self.push(&mut out, if now { button::A } else { 0 }, if now { key::ENTER } else { 0 });
+            }
+            return out;
+        };
+        // He sees it late, and not all the time; but his eyes are on nothing else, and that is half as late as doing what he is told.
+        if self.seen.is_empty() || self.time - self.glanced > 0.15 {
+            self.glanced = self.time;
+            self.seen.push_back(him);
+            while self.seen.len() as f64 * 0.15 > (0.5 * h.late).max(0.3) {
+                self.seen.pop_front();
+            }
+        }
+        let mut to = self.seen[0] - jet.pos;
+        if duel.hint == Hint::HeadOn {
+            // He does as he is told.
+            to += V3::UP.cross(to).unit_or(V3::RIGHT) * 500.0;
+        }
+        let aside = to_deg(wrap_pi(to.heading() - jet.vel.heading()));
+        // The nose is a little over the way the jet goes, and it is the nose that has to be on him.
+        let over = to_deg(jet.att.forward().elevation() - jet.vel.elevation());
+        let up = to_deg(to.elevation() - jet.vel.elevation()) - over;
+        if self.stick() {
+            let body = jet.att.unrotate(to).unit();
+            let (roll, off) = (atan2(body.x, body.y), to_deg(jet.att.forward().angle_to(to)));
+            let bank = to_deg(roll);
+            let across = if off < 3.0 { 0.0 } else { (bank / 60.0).clamp(-1.0, 1.0) * (off / 12.0).min(1.0) };
+            // He pulls until it is there, and goes on pulling what that took.
+            self.trim[1] = (self.trim[1] + if bank.abs() < 50.0 { off * dt / 40.0 } else { -dt * off / 40.0 }).clamp(0.0, 0.6);
+            let back = if bank.abs() < 50.0 { (self.trim[1] + off / 14.0).clamp(0.05, 0.75) } else { 0.1 };
+            self.hold(&mut out, across, back);
+            // As fast as him when he is close, and slower when he is told so.
+            let likes = match duel.hint {
+                Hint::TooFast | Hint::SlowDown => 230.0,
+                _ if off < 40.0 && to.length() < 1_000.0 => 285.0,
+                _ => 350.0,
+            };
+            self.likes = Some(likes * KT);
+            self.mind_the_speed(&mut out, jet);
+            return out;
+        }
+        let right = if aside.abs() > 0.5 { (aside / 14.0).clamp(-1.0, 1.0) } else { 0.0 };
+        let pull = if up.abs() > 1.0 { (up / 12.0).clamp(-0.8, 0.8) } else { 0.0 };
+        self.work(&mut out, jet, [right, pull], [aside.clamp(-46.0, 46.0), up + over], false, ring, dt);
         out
     }
 

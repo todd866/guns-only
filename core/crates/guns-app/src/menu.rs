@@ -211,13 +211,15 @@ pub enum Go {
     Tow,
     /// Laps of the runway.
     Closed,
+    /// Against Halo, with a camera.
+    Duel,
     /// One radio between two of them.
     NoRadio,
 }
 
 impl Go {
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 43] = [
+    const WORDS: [(&str, Go); 44] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -246,6 +248,7 @@ impl Go {
         ("canyon-heli-auto", Go::Auto),
         ("alaska-heli-snow", Go::Snow),
         ("alaska-push", Go::Push),
+        ("alaska-halo", Go::Duel),
         ("alaska-low", Go::Low),
         ("alaska-flypast", Go::Flypast),
         ("alaska-lead", Go::Lead),
@@ -314,6 +317,7 @@ impl Go {
         match self {
             Go::Photographs => Some("topside"),
             Go::Push => Some("push"),
+            Go::Duel => Some("halo"),
             Go::Low => Some("low"),
             Go::Flypast => Some("flypast"),
             Go::Lead => Some("hold"),
@@ -354,6 +358,7 @@ impl Go {
         match self {
             Go::Photographs => "PHOTOGRAPHS FOR DOT",
             Go::Push => "THE PUSH",
+            Go::Duel => "DOGFIGHT WITH HALO",
             Go::Low => "THE LOW ROUTE",
             Go::Flypast => "SIX SECONDS AT THE FAIR",
             Go::Lead => "LEAD SOMEBODY",
@@ -405,6 +410,7 @@ impl Go {
         match self {
             Go::Photographs => "FLY PAST A PHOTOGRAPHER AND SEE THE PICTURE",
             Go::Low => "DOWN A RIVER AS LOW AS YOU DARE",
+            Go::Duel => "PUT THE CIRCLE ON HIM AND HOLD IT. NO WEAPONS",
             Go::Flypast => "BE OVER THE FAIR ON THE LAST NOTE OF THE SONG",
             Go::Gravel => "LOOK A RIVER BAR OVER, LAND ON IT AND LEAVE AGAIN",
             Go::Push => "WAIT WITH NINETY OTHERS AND LEAVE ON THE SECOND",

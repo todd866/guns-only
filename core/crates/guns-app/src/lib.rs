@@ -22,6 +22,7 @@ pub mod crew;
 mod demo;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod desk;
+pub mod duel;
 pub mod flight;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod glass;

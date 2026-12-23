@@ -2,6 +2,7 @@
 //! aircraft belong to the mission and never to the code that flies it.
 
 use crate::when::{SEPTEMBER_4, AUGUST_14, Conditions, When, weather_over, Sky};
+use crate::mission::duel::{HALO, Setup};
 use crate::mission::figure::{Figure, Item, Rule, Standard};
 use crate::wing::join;
 use guns_core::JetKind;
@@ -203,6 +204,8 @@ pub enum Task {
     Rejoin,
     /// Round and round the runway.
     Closed,
+    /// Against somebody, with a camera.
+    Duel(&'static Setup),
 }
 
 impl Task {
@@ -595,7 +598,7 @@ const TRAIL: Trail = Trail {
 };
 
 /// In the order they are offered.
-pub static MISSIONS: [Mission; 14] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
+pub static MISSIONS: [Mission; 15] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     id: "push",
     title: "THE PUSH",
     craft: Craft::Raptor,
@@ -812,6 +815,23 @@ pub static MISSIONS: [Mission; 14] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     // It begins at the runway: see `Closed::begin`.
     start: Start { at: [33_400.0, 28_500.0], height: 420.0, heading: 340.0, knots: 160.0, damp: 0.0 },
     task: Task::Closed,
+    medals: [[f64::MAX; 4]; 2],
+    company: &[],
+    after: &[],
+    life: nobody,
+}, Mission {
+    id: "halo",
+    title: "HALO",
+    craft: Craft::Raptor,
+    map: &maps::ALASKA,
+    when: Some((AUGUST_14, 15.5)),
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
+    // Over the flats, with the mountains on three sides and room under him.
+    start: Start { at: [-5_000.0, 22_000.0], height: 3_600.0, heading: 60.0, knots: 350.0, damp: 0.6 },
+    task: Task::Duel(&HALO),
+    // What is kept is how far up he has come.
     medals: [[f64::MAX; 4]; 2],
     company: &[],
     after: &[],
