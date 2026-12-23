@@ -2,12 +2,19 @@
 //!
 //! `guns trainer NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws one of the named pictures, or `all`. Models come from
 //! core/assets, or from the folder that the variable TRAINER_MODELS names.
+//!
+//! `guns trainer app DIRECTORY [WIDTHxHEIGHT] [detail]` draws it in the game: each flight on its page, from both seats, and
+//! `guns trainer time [ASSETS] [SETTING]` says what it costs beside the jet.
 
+use crate::helo::{SETTINGS, report};
 use crate::jets::{load_aircraft, models, read};
 use crate::offscreen::Stage;
+use crate::land::assets;
+use guns_app::scripted::{Player, Skill};
+use guns_app::{App, Craft, CraftAssets, Go};
 use guns_core::frame::{Dials, Surfaces};
 use guns_core::units::{FT, KT, deg};
-use guns_core::{Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, v3};
+use guns_core::{Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, button, key, v3};
 use guns_render::jets::CockpitFiles;
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 use std::path::{Path, PathBuf};
@@ -37,7 +44,114 @@ fn swift(id: u32, pos: V3, att: Quat) -> JetFrame {
     JetFrame { id: JetId(id), kind: JetKind::Swift, livery: Livery::School, pos, att, vel: att.forward() * 170.0, cas: 300.0 * KT, tas: 170.0, agl: 900.0, power: 0.7, throttle: 0.7, dials, ..Default::default() }
 }
 
+/// Seconds into a flight at which to keep a picture.
+const TRIPS: [(Go, &str, &[f64]); 6] = [
+    (Go::SchoolAbout, "about", &[4.0]),
+    (Go::SchoolOff, "off", &[3.0, 21.0, 32.0]),
+    (Go::SchoolOverhead, "overhead", &[6.0, 40.0]),
+    (Go::SchoolStraightIn, "straight-in", &[4.0, 30.0, 47.0]),
+    (Go::SchoolFollow, "follow", &[5.0, 60.0]),
+    (Go::Loop, "loop", &[15.0, 25.0, 31.0, 40.0, 50.0, 62.0, 70.0]),
+];
+
+fn app(args: &[String]) {
+    let (mut stage, mut app, size, folder) = crate::fly::begin(args, false, b"view cockpit\nbegun yes\nmet speed height ring compass power ground load runway ladder");
+    let files = CraftAssets::read(Craft::Swift, &assets()).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+    let none = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
+    let mut time = 0.0;
+    for (go, name, when) in TRIPS.into_iter().filter(|(_, name, _)| args.get(3).is_none_or(|only| only.split(',').any(|o| o == *name))) {
+        app.fly_to(go, &none);
+        if app.wants().is_some() {
+            stage.bring(&mut app, &files);
+        }
+        let mut student = Player::new(Device::Pad, Skill::Expert);
+        let (began, mut left) = (time, when.iter().peekable());
+        while let Some(at) = left.peek() {
+            time += 1.0 / 60.0;
+            let input = match go {
+                Go::Loop => student.input(&app, 1.0 / 60.0),
+                // A thumb that has asked to go, or asks for nothing.
+                Go::SchoolAbout => none,
+                _ => DeviceInput { device: Device::Remote as u32, pressed: if go == Go::SchoolOff && (1.0..1.02).contains(&(time - began)) { button::CLICK } else { 0 }, ..Default::default() },
+            };
+            app.advance(time, &input);
+            stage.cut(&mut app);
+            let short = began + **at - time;
+            if short < 0.17 {
+                stage.show_life(&mut app);
+                stage.draw(&app.scene());
+            }
+            if short <= 0.0 {
+                let look = |app: &mut App, stage: &mut Stage, seat: &str, time: &mut f64| {
+                    crate::fly::keep(stage, app, size, format!("{folder}/app-{name}-{at:.0}-{seat}.png"));
+                    let turn = DeviceInput { device: Device::Keyboard as u32, keys_pressed: key::C, keys: key::C, ..Default::default() };
+                    *time += 1.0 / 60.0;
+                    app.advance(*time, &turn);
+                    for _ in 0..8 {
+                        *time += 1.0 / 60.0;
+                        app.advance(*time, &input);
+                        stage.cut(app);
+                        stage.show_life(app);
+                        stage.draw(&app.scene());
+                    }
+                };
+                look(&mut app, &mut stage, "seat", &mut time);
+                look(&mut app, &mut stage, "chase", &mut time);
+                left.next();
+            }
+        }
+    }
+}
+
+/// Milliseconds from one finished picture to the next: the trainer against the jet over the same fields, from both seats
+/// and behind a leader, which is a second one to draw.
+fn time(args: &[String]) {
+    let place = args.first().map_or_else(assets, PathBuf::from);
+    println!("{:9} {:16} {:>7} {:>7} {:>7} {:>7}", "setting", "flight", "middle", "95th", "99th", "worst");
+    for (setting, size, quality) in SETTINGS.into_iter().filter(|s| args.get(1).is_none_or(|w| s.0.contains(w.as_str()))) {
+        for (view, saved) in [("seat", "view cockpit"), ("chase", "view chase")] {
+            let mut stage = Stage::open(size, quality);
+            let saved = format!("{saved}\nbegun yes");
+            let files = guns_app::Assets::read_for(&place, saved.as_bytes()).expect("the game's files");
+            let ground = stage.load_all(&files).expect("files that load");
+            let mut app = App::new(Box::new(ground), saved.as_bytes(), false);
+            app.bring_to_life(stage.land());
+            let swift = CraftAssets::read(Craft::Swift, &place).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+            let none = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
+            let mut now = 0.0;
+            for (go, name) in [(Go::About, "jet"), (Go::SchoolAbout, "trainer"), (Go::Follow, "jet-follows"), (Go::SchoolFollow, "trainer-follows")] {
+                app.fly_to(go, &none);
+                if app.wants().is_some() {
+                    stage.bring(&mut app, &swift);
+                }
+                stage.clouds(&app.scene().weather);
+                let (mut waiting, mut done) = (None, Vec::new());
+                for _ in 0..460 {
+                    now += 1.0 / 60.0;
+                    app.advance(now, &none);
+                    stage.cut(&mut app);
+                    stage.show_life(&mut app);
+                    stage.start(&app.scene());
+                    let mark = stage.mark();
+                    if let Some(before) = waiting.replace(mark) {
+                        stage.wait(before);
+                        done.push(std::time::Instant::now());
+                    }
+                }
+                stage.wait_all();
+                report(setting, &format!("{name}-{view}"), &done);
+            }
+        }
+    }
+}
+
 pub fn run(args: &[String]) {
+    if args.first().is_some_and(|a| a == "time") {
+        return time(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "app") {
+        return app(&args[1..]);
+    }
     let [name, dir, rest @ ..] = args else {
         eprintln!("usage: guns trainer NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\npictures: {} or all", STUDIO.join(", "));
         std::process::exit(2);

@@ -67,6 +67,8 @@ pub struct View<'a> {
     /// The phone it is on, if it is on one.
     pub glass: Option<Glass>,
     pub comfort: &'a Comfort,
+    /// Seen from a seat whose dials are where the words would be.
+    pub dials: bool,
 }
 
 /// The warm yellow of a photographer's jacket, which nothing else on the screen has.
@@ -241,6 +243,7 @@ fn speech(o: &mut Overlay, v: &View) {
     let chip = v.run.photographs().and_then(|p| Some(control(p.calling()?, v.device, p.eye(), v.jet, v.easy))).or(turn);
     let tall = 62.0 + lines.len() as f32 * 36.0 + if chip.is_some() { 44.0 } else { 0.0 };
     let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall - if v.run.flypast().is_some() { flypast_page::RIBBON } else { 0.0 });
+    let top = if v.dials { 258.0 } else { top };
     o.panel([centre - broad * 0.5 - 34.0, top], [broad + 68.0, tall], 10.0, faded(CARD, 0.92 * solid));
     let left = centre - broad * 0.5;
     o.text(line.who, [left, top + 34.0], Align::Left, 15.0, faded(DOT, solid));

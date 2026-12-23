@@ -2,7 +2,7 @@
 //! the way it went drawn from the side beside the way it was meant to go.
 
 use crate::hud::{EDGE, GREEN, QUIET, SAFE, WHITE};
-use crate::mission::figure::{Grade, Item, Mark, Point};
+use crate::mission::figure::{self, Grade, Item, Mark, Point};
 use crate::mission::page::{DOT, INK, PAPER, View, faded, row, wrapped};
 use crate::mission::ride::{Part, Ride};
 use guns_core::Device;
@@ -22,7 +22,11 @@ pub(super) fn flying(o: &mut Overlay, v: &View, r: &Ride) {
             let feet = |m: f64| format!("{:.0}", (m / FT / 10.0).round() * 10.0);
             ("FEET", feet(v.jet.pos.y), feet(r.height()), (v.jet.pos.y - r.height()).abs() < 100.0)
         }
-        Part::In => ("G", format!("{:.1}", v.jet.g), format!("{:.1}", f.g), (v.jet.g - f.g).abs() < 0.6),
+        // As much as there is to have at this speed: over the top the wing gives less than the figure asks for below.
+        Part::In => {
+            let asked = figure::pull(f, v.jet.cas / KT, v.jet.vel, r.flown.turned, v.jet.pos.y - r.height());
+            ("G", format!("{:.1}", v.jet.g), format!("{asked:.1}"), (v.jet.g - asked).abs() < 0.6)
+        }
         Part::Hers | Part::After => ("", String::new(), String::new(), false),
     };
     if !what.is_empty() {

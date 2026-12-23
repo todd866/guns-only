@@ -362,7 +362,7 @@ fn app(args: &[String]) {
 }
 
 /// The Mac's detail at three scales and the Apple TV's at two. The apps begin at 0.60 and 0.50.
-const SETTINGS: [(&str, (u32, u32), Quality); 5] = [
+pub(crate) const SETTINGS: [(&str, (u32, u32), Quality); 5] = [
     ("mac-1.00", (2560, 1664), Quality { scale: 1.0, ..Quality::MAC }),
     ("mac-0.77", (2560, 1664), Quality { scale: 0.77, ..Quality::MAC }),
     ("mac-0.60", (2560, 1664), Quality { scale: 0.60, ..Quality::MAC }),
@@ -411,7 +411,7 @@ fn time_scenes(args: &[String]) {
     }
 }
 
-fn report(setting: &str, name: &str, done: &[std::time::Instant]) {
+pub(crate) fn report(setting: &str, name: &str, done: &[std::time::Instant]) {
     let mut ms: Vec<f64> = done.windows(2).skip(40).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).collect();
     ms.sort_by(f64::total_cmp);
     let at = |share: f64| ms.get(((ms.len().max(1) - 1) as f64 * share) as usize).copied().unwrap_or(f64::NAN);

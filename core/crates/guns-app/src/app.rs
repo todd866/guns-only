@@ -1159,7 +1159,7 @@ impl App {
         }
         let learn = self.school.learn(&self.now);
         let hold = Hold::new(self.device, &self.settings.comfort, self.glass, self.wide(), 0.0, learn.above());
-        hold.touched(&learn.caption, self.wide(), self.settings.view == View::Chase, input.touch)
+        hold.touched(&learn.caption, self.wide(), hud::words_go_up(self.settings.view, &self.shown.player), input.touch)
     }
 
     /// The way past the first flight has just been taken.
@@ -1685,7 +1685,7 @@ impl App {
             self.school.begin_landing(&self.settings, &runway);
         } else if matches!(self.begin, Begin::Join | Begin::Ramp) {
             self.school.begin_behind(&self.settings);
-        } else if self.begin != Begin::Air {
+        } else if !jet || self.begin != Begin::Air {
             self.school.dismiss();
         }
     }
@@ -1915,6 +1915,7 @@ impl App {
             note: self.note.map(|(words, _)| words),
             glass: self.glass,
             comfort: &self.settings.comfort,
+            dials: hud::has_dials(self.settings.view, &self.shown.player),
         });
         hud::draw(
             &Shown {
