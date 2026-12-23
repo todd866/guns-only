@@ -704,3 +704,33 @@ fn a_beginner_goes_from_the_ramp_to_his_side() {
         assert!(kept.contains("taxied 1") && kept.contains("joined 1"), "{device:?} {:?} {:?} {said:?}", f.approach.leg, f.wing);
     }
 }
+
+/// Whoever says it is answered, and whoever says nothing is spoken for. Nobody is cleared with the wheels up.
+#[test]
+fn the_tower_clears_them_to_land_once_the_wheels_are_down() {
+    for talks in [true, false] {
+        let mut p = been(Who::Quick, Device::Keyboard);
+        p.app.learn_to_land();
+        let (mut said, mut own) = (Vec::<String>::new(), 0);
+        while p.app.frame().approach.grade.is_none() {
+            let mut input = p.decide();
+            let (line, turn) = p.app.on_the_radio();
+            if let Some(line) = line.map(|l| format!("{}: {}", l.who, l.text))
+                && said.last() != Some(&line)
+            {
+                println!("{:5.0} {:?} {line}", p.time, p.app.frame().approach.leg);
+                assert!(!line.ends_with("cleared to land.") || p.app.frame().player.surfaces.gear > 0.99);
+                said.push(line);
+            }
+            if turn && talks {
+                (input.keys_pressed, own) = (input.keys_pressed | key::T, own + 1);
+            }
+            p.time += 1.0 / 60.0;
+            p.app.advance(p.time, &input);
+            assert!(p.time < 400.0 && p.app.frame().player.alive);
+        }
+        assert!(said.iter().any(|l| l.starts_with("TOWER: Lodger One Two, runway three four, wind") && l.ends_with("cleared to land.")), "{said:?}");
+        assert_eq!(said.last().unwrap(), "YOU: Runway three four, cleared to land, Lodger One Two.");
+        assert!(!talks || own >= 2, "{own}");
+    }
+}

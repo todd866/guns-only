@@ -192,7 +192,7 @@ impl Comfort {
             Reach::Right => ([key::UP, key::DOWN, key::LEFT, key::RIGHT], key::ENTER, [key::P, key::L], key::K),
         };
         let to = if out.keys & look != 0 { [key::I, key::K, key::J, key::L] } else { [key::UP, key::DOWN, key::LEFT, key::RIGHT] };
-        let spare = key::ESCAPE | key::C | key::H;
+        let spare = key::ESCAPE | key::C | key::H | key::B;
         let turn = |bits: u32| {
             let pairs = from.iter().zip(to).chain(power.iter().zip([key::W, key::S])).chain([(&wheels, key::G)]);
             pairs.filter(|(f, _)| bits & **f != 0).fold(bits & spare, |b, (_, t)| b | t)

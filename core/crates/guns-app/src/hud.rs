@@ -79,6 +79,8 @@ pub struct Learn<'a> {
     pub desk: Option<Desk>,
     /// The line lit on the page of things to fly, while it is open.
     pub elsewhere: Option<Elsewhere>,
+    /// Words on the radio, and whether the player may say the next ones.
+    pub radio: (Option<&'a crate::tower::Said>, bool),
     /// Where a thumb has put the ring the jet flies to.
     pub ring: Option<V3>,
     /// Too early to talk of runways.
@@ -238,6 +240,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     if s.menu.page == Page::Flying && s.crashed.is_none() && s.card.is_none() {
         let hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.above());
         caption::draw(&mut o, &s.learn.caption, &hold, s.view == View::Chase);
+        caption::radio(&mut o, s.learn.radio, &hold, s.view == View::Chase, s.learn.caption.control.is_some());
         if s.learn.way_out {
             note(&mut o, s, caption::way_out(s.device), 150.0, WHITE);
         }
@@ -1121,6 +1124,7 @@ mod tests {
     /// Every screen, on every shape of display, with every device: nothing may leave the picture.
     #[test]
     fn everything_stays_on_the_screen() {
+        let radio = crate::tower::Said { who: "TOWER", text: "A long line from a tower, as long as any that it has, with a number and a wind in it, to see that it fits on this.".into() };
         let mut frame = Frame::default();
         let mut teacher = Teacher::default();
         teacher.known.meet_all();
@@ -1167,6 +1171,7 @@ mod tests {
                                     caption: Caption::default(),
                                     desk: None,
                                     elsewhere: None,
+                                    radio: (Some(&radio), true),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,
@@ -1192,6 +1197,7 @@ mod tests {
     /// The same on phones held either way, whatever is in the player's hands.
     #[test]
     fn everything_stays_on_a_phone() {
+        let radio = crate::tower::Said { who: "TOWER", text: "A long line from a tower, as long as any that it has, with a number and a wind in it, to see that it fits on this.".into() };
         let mut frame = Frame::default();
         let mut teacher = Teacher::default();
         teacher.known.meet_all();
@@ -1248,6 +1254,7 @@ mod tests {
                                     teacher: &teacher,
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
+                                    radio: (Some(&radio), true),
                                     elsewhere: (card.is_none() && view == View::Cockpit)
                                         .then_some(Elsewhere { helicopter: helo.is_some(), map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
                                     ring: None,

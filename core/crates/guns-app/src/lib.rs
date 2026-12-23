@@ -51,6 +51,7 @@ pub mod thumb;
 pub mod tilt;
 mod timing;
 pub mod when;
+pub mod tower;
 pub mod wing;
 
 pub use app::{App, Exposing, Feedback, SKY, weather};
