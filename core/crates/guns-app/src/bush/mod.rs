@@ -509,7 +509,7 @@ impl Bush {
     }
 
     fn watch_it(&mut self, up: f64, land: &dyn Land) {
-        // Something tall, from one wing tip to the other.
+        // A building or something else that is tall, from one wing tip to the other. No roof is long enough to land on.
         if [-5.0, -2.5, 0.0, 2.5, 5.0].into_iter().any(|x| land.struck(self.cub.place(v3(x, 0.0, 0.0)), 0.6)) {
             self.cub.broken.get_or_insert(Broken::Wing);
         }

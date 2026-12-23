@@ -154,6 +154,10 @@ impl Below for Beneath<'_> {
             // A ship is always at sea.
             return ship.under(at);
         }
+        // A level roof is under what is above it, as a deck is.
+        if let Some(roof) = self.land.deck(at) {
+            return Under::level(roof);
+        }
         let height = self.land.height(at.x, at.z);
         // The slope that a wheel stands on.
         let d = 1.5;
@@ -273,7 +277,7 @@ impl HeloFlight {
         if self.helo.touched.is_some_and(|t| t.sink > 0.25) {
             self.tell(EventKind::Touchdown);
         }
-        // A mast or a train is as hard for the blades as for the body.
+        // The walls of a building, a mast or a train are as hard for the blades as for the body.
         let hub = self.helo.place(data::main::HUB);
         if land.struck(hub - V3::UP * 0.3, data::main::RADIUS) || land.struck(self.helo.place(V3::UP * -1.2), 1.5) {
             self.helo.broken.get_or_insert(Broken::Rotor);

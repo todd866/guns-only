@@ -23,9 +23,13 @@ pub trait Land {
     fn roof(&self, _east: f64, _north: f64, _margin: f64) -> f64 {
         f64::MIN
     }
-    /// Whether something tall that stands about today reaches as high as this place, no farther than this from it.
+    /// Whether a building, or something tall that stands about today, reaches as high as this place, no farther than this from it.
     fn struck(&self, _at: V3, _round: f64) -> bool {
         false
+    }
+    /// Height of a level roof that this place is over, or only just under.
+    fn deck(&self, _at: V3) -> Option<f64> {
+        None
     }
     /// These tall things stand about from now on, and no others. What is as hard as a building counts in `roof` too.
     fn stand(&mut self, _tall: Vec<Solid>) {}
@@ -171,6 +175,9 @@ impl Land for Watered<'_> {
     fn struck(&self, at: V3, round: f64) -> bool {
         self.land.struck(at, round)
     }
+    fn deck(&self, at: V3) -> Option<f64> {
+        self.land.deck(at)
+    }
     fn wet(&self, east: f64, north: f64) -> bool {
         self.country.is_some_and(|c| c.cover(east, north).water > 0.5)
     }
@@ -278,7 +285,13 @@ impl Land for Terrain {
         self.tall_at(v3(east, 0.0, north), margin).fold(built, |top, s| top.max(s.top))
     }
     fn struck(&self, at: V3, round: f64) -> bool {
-        self.tall_at(at, round).any(|s| at.y < s.top)
+        self.tall_at(at, round).any(|s| at.y < s.top) || self.towns.as_ref().is_some_and(|t| t.over([at.x, at.z], round).any(|b| at.y < b.top(&self.ground)))
+    }
+    fn deck(&self, at: V3) -> Option<f64> {
+        // A wheel sinks in a little. Lower than that it is inside and not on it.
+        const SINKS: f64 = 1.0;
+        let level = self.towns.as_ref()?.over([at.x, at.z], 0.0).filter(|b| b.is_level());
+        level.map(|b| b.top(&self.ground)).filter(|top| at.y > top - SINKS).reduce(f64::max)
     }
     fn stand(&mut self, tall: Vec<Solid>) {
         self.tall = tall;
