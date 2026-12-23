@@ -19,6 +19,7 @@ pub mod landing;
 pub mod leader;
 pub mod play;
 pub mod school;
+pub mod sofa;
 pub mod tuesday;
 mod words;
 
@@ -102,6 +103,8 @@ pub enum Move {
     Wheels,
     /// The nose round, with the pedals or whatever does for them.
     Turn(f32),
+    /// The button that means yes: A, a click, Enter.
+    Press,
 }
 
 /// What a lesson with a clock of its own wants said and drawn: see landing.rs.

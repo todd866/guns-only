@@ -37,6 +37,7 @@ use crate::thumb::{SPEED_START, Thumb};
 use crate::tilt::{Reading, Tilt};
 use crate::tower::{self, Tower, Waiting};
 use crate::teach::caption::Hold;
+use crate::teach::sofa::{self, Sofa};
 use crate::teach::play::{self, Did, Seat as Sits};
 use crate::teach::school::School;
 use crate::teach::{Caption, Grip, Known};
@@ -148,6 +149,8 @@ pub struct App {
     flight: Flight,
     /// While it is the helicopter that is flown. The jet waits.
     helo: Option<HeloPlay>,
+    /// What each of several people has to try.
+    sofa: Sofa,
     /// The same for the C-17, which never leaves the ground.
     back: Option<Box<Back>>,
     /// By [`Craft`]. The jet's are always here.
@@ -302,6 +305,7 @@ impl App {
             demo: demo.then(Demo::default),
             flight,
             helo: None,
+            sofa: Sofa::default(),
             back: None,
             files: [Files::Here, Files::Away, Files::Away],
             craft: Craft::Raptor,
@@ -1707,6 +1711,32 @@ impl App {
             None => Some((Sits::Jet, self.school.deeds())),
         }
     }
+    /// The same for each of two people who share the screen.
+    fn try_together(&mut self, dt: f64) {
+        let Some(crew) = self.helo.as_ref().and_then(|h| h.crew.as_ref()) else {
+            if self.couch.people() < 2 {
+                self.sofa.leave();
+            }
+            return;
+        };
+        let mut news = false;
+        let known = &mut self.school.teacher.known;
+        let was = known.clone();
+        for place in 0..PLACES {
+            // Whoever has no controller that works has nothing to try it with.
+            let here = self.party[place].is_some() || place == 0 && self.couch.people() == 0;
+            let doing = if here && (place > 0 || self.settings.help) { sofa::crewed(crew, place) } else { None };
+            news |= self.sofa.step(place, doing, known, dt);
+        }
+        self.unsaved |= was != *known;
+        if news {
+            self.play(Cue::GatePassed);
+        }
+    }
+    /// What somebody at a place on the couch has still to try.
+    pub fn tries_together(&self, place: usize) -> Option<&play::Play> {
+        self.sofa.play(place)
+    }
     /// Tick whatever has just been done of it.
     fn try_things(&mut self, dt: f64) {
         if self.menu.page != Page::Flying || self.crashed().is_some() {
@@ -1716,6 +1746,7 @@ impl App {
         if self.school.play().is_some_and(|p| seat.is_none_or(|(s, _)| s != p.seat)) {
             self.school.sit_out();
         }
+        self.try_together(dt);
         let Some((seat, deeds)) = seat else { return };
         if self.school.play().is_none() && seat != Sits::Jet && self.settings.help && self.device != Device::None {
             self.school.sit(seat, deeds);
@@ -2543,6 +2574,7 @@ impl App {
                 },
                 back: self.back.as_deref().map(|back| (back, BackView { camera: &camera, glass: self.glass, floor: self.shown.player.pos.y - back::body::STANDS })),
                 helo: self.helo.as_ref(),
+                sofa: &self.sofa,
                 chooser: self.chooser,
                 land: self.land.as_ref(),
                 runway: self.flight.runway().or_else(|| self.land.runway()),

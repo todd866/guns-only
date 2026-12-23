@@ -155,6 +155,7 @@ pub struct Crew {
     pub banner: Option<(Banner, f64)>,
     /// How long each has used the controls of the seat they are in: see [`Use`].
     used: [[f64; 4]; PLACES],
+    uses: [[bool; 3]; PLACES],
     /// The picture is the one from the door, and how closely it looks: 0 for the sea all round, 1 for him.
     pub door: bool,
     close: f64,
@@ -204,6 +205,7 @@ impl Crew {
             offer: None,
             banner: None,
             used: [[0.0; 4]; PLACES],
+            uses: [[false; 3]; PLACES],
             door: false,
             close: 0.0,
             cut: false,
@@ -400,7 +402,14 @@ impl Crew {
         orders
     }
 
+    /// What somebody is doing with the three controls of their seat, and whether they have made a call that is this seat's.
+    pub fn doing(&self, place: usize) -> ([bool; 3], bool) {
+        let role = self.role(place);
+        (self.uses[place], CALLS.iter().enumerate().any(|(i, (_, who, _))| Some(*who) == role && self.made & (1 << i) != 0))
+    }
+
     fn note(&mut self, uses: [bool; 3], place: usize, dt: f64) {
+        self.uses[place] = uses;
         for (t, on) in self.used[place].iter_mut().zip(uses) {
             *t += if on { dt } else { 0.0 };
         }

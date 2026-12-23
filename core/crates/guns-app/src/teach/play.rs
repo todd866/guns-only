@@ -29,6 +29,14 @@ pub enum Deed {
     Stop,
     Lift,
     Turn,
+    // Two people and two jobs: see sofa.rs, which knows when each of these is done.
+    /// Make the next call.
+    Say,
+    /// Tell the pilot which way.
+    Tell,
+    Cable,
+    /// A hand on the cable.
+    Steady,
 }
 
 /// Where somebody sits for the first time. Kept with what they know.
@@ -37,10 +45,12 @@ pub enum Seat {
     Jet,
     Trainer,
     Helicopter,
-    Crew,
+    /// The two seats of the hoist for two.
+    Pilot,
+    Hoist,
     Back,
 }
-pub const SEATS: [(&str, Seat); 5] = [("jet", Seat::Jet), ("trainer", Seat::Trainer), ("helicopter", Seat::Helicopter), ("crew", Seat::Crew), ("back", Seat::Back)];
+pub const SEATS: [(&str, Seat); 6] = [("jet", Seat::Jet), ("trainer", Seat::Trainer), ("helicopter", Seat::Helicopter), ("pilot", Seat::Pilot), ("hoist", Seat::Hoist), ("back", Seat::Back)];
 
 pub const JET: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake, Deed::Round, Deed::Low, Deed::Over];
 /// With easy flying, or a remote.
@@ -130,11 +140,16 @@ impl Play {
         std::mem::take(&mut self.news)
     }
 
-    /// Once for each picture that is flown.
-    pub fn step(&mut self, did: &Did, dt: f64) {
+    /// Time goes by. For whoever calls [`Play::also`]; [`Play::step`] does it as well.
+    pub fn pass(&mut self, dt: f64) {
         self.tick = self.tick.map(|(i, t)| (i, t + dt)).filter(|(_, t)| *t < TICK);
         self.quiet += dt;
         self.pause -= if self.tick.is_none() { dt } else { 0.0 };
+    }
+
+    /// Once for each picture that is flown.
+    pub fn step(&mut self, did: &Did, dt: f64) {
+        self.pass(dt);
         let now = self.now();
         for (i, deed) in self.deeds.iter().enumerate() {
             // Going behind somebody only means anything once he goes somewhere.
@@ -144,6 +159,16 @@ impl Play {
                 (self.tick, self.quiet, self.news) = (Some((i, 0.0)), 0.0, true);
                 self.pause = if *deed == Deed::Pull { ENJOYS } else { 0.0 };
             }
+        }
+    }
+
+    /// Somebody else knows whether this is being done now, and it is done after so many seconds of it.
+    pub fn also(&mut self, deed: Deed, on: bool, seconds: f64, dt: f64) {
+        let Some(i) = self.deeds.iter().position(|d| *d == deed).filter(|i| !self.done[*i]) else { return };
+        self.so_far[i] += if on { dt } else { 0.0 };
+        if self.so_far[i] > seconds {
+            self.done[i] = true;
+            (self.tick, self.quiet, self.news) = (Some((i, 0.0)), 0.0, true);
         }
     }
 
@@ -177,6 +202,7 @@ impl Play {
             // With the wings level, or it is only a turn.
             Deed::Over if climb.abs() < deg(35.0) && (deg(20.0)..deg(120.0)).contains(&bank.abs()) => Some(level()),
             Deed::Over => Some(Move::Fly([0.0, 1.0])),
+            Deed::Say | Deed::Tell | Deed::Cable | Deed::Steady => None,
         };
         control.map(|m| (m, deed.word(easy)))
     }
@@ -247,7 +273,7 @@ fn done(deed: Deed, did: &Did, so_far: &mut f64, dt: f64) -> bool {
             *so_far > 0.5 && jet.vel.elevation() < -deg(28.0)
         }
         Deed::Up => hold(did.pull > 0.12 && jet.vel.elevation() > deg(9.0), 0.8),
-        Deed::Go => hold((sq(did.right) + sq(did.pull)).sqrt() > 0.25 && jet.vel.flat().length() > 4.0, 0.6),
+        Deed::Go => hold(sq(did.right) + sq(did.pull) > sq(0.25) && jet.vel.flat().length() > 4.0, 0.6),
         // Only for somebody who was going.
         Deed::Stop => {
             let speed = jet.vel.flat().length();
@@ -260,6 +286,7 @@ fn done(deed: Deed, did: &Did, so_far: &mut f64, dt: f64) -> bool {
             *so_far += if did.turn.abs() > 0.2 { nose.abs() * dt } else { 0.0 };
             *so_far > deg(20.0)
         }
+        Deed::Say | Deed::Tell | Deed::Cable | Deed::Steady => false,
     }
 }
 
@@ -280,6 +307,10 @@ impl Deed {
             Deed::Stop => "LET GO",
             Deed::Lift => "UP",
             Deed::Turn => "TURN",
+            Deed::Say => "CALL IT",
+            Deed::Tell => "TELL THE PILOT",
+            Deed::Cable => "HOOK DOWN OR UP",
+            Deed::Steady => "PUSH THE CABLE",
         }
     }
     /// What is worth knowing about it, small and under the word.
@@ -299,6 +330,6 @@ impl Deed {
     }
     /// Either way will do, so both are drawn.
     pub fn both_ways(self) -> bool {
-        matches!(self, Deed::Roll | Deed::Go | Deed::Turn)
+        matches!(self, Deed::Roll | Deed::Go | Deed::Turn | Deed::Tell | Deed::Cable | Deed::Steady)
     }
 }
