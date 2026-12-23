@@ -663,6 +663,9 @@ impl App {
         };
         if self.menu.page == Page::Flying {
             if party.menu {
+                // What it says about a person is about whoever opened it.
+                let opened = |i: &DeviceInput| i.pressed & button::MENU != 0 || i.keys_pressed & guns_core::key::ESCAPE != 0;
+                self.chooser = party.hands.iter().position(|h| h.as_ref().is_some_and(opened)).unwrap_or(0);
                 self.pause();
                 self.play(Cue::Back);
             } else if self.note.is_some_and(|(words, _)| words == TOGETHER) && party.hands[1..].iter().flatten().any(|i| i.pressed & (button::A | button::CLICK) != 0 || i.keys_pressed & guns_core::key::ENTER != 0) {
