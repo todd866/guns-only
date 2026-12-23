@@ -61,7 +61,7 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   and takes them again.
 - A mission names its map. When that is not the land there now, `App::bound_for` says so and the shell brings it: in the apps
   `Traveller`, on a thread of its own, and in a browser by loading the page again, which reads where to go from the line
-  `over` in the settings. The same happens for a place chosen in the menu: `Go` in menu.rs has a page of them for each map.
+  `over` in the settings. The same happens for a place chosen in the menu: what there is to fly is `Go` in menu.rs, and the page of it, in groups that are the same for both maps, is choose.rs.
 - `Mission::when` is the day of the year and the hour. `Conditions` (when.rs) makes the sun, the leaves and the snow of it.
 - Words that are not public are built in from the folder named in `GUNS_STORY`: every `words-*.txt` there, in the form of
   `words.txt`, replaces what is said at the same moments. Without it the missions play the same with other words.
@@ -151,7 +151,7 @@ may change at any time; a new sun relights the clouds once, on the graphics card
   help, and move the same sticks. `data.rs` names the sources and marks what is a surrogate.
 - `cargo test -p guns-flight --test helo -- --nocapture figures` prints it beside published figures.
 - `guns_app::helo` has the sorties: a clearing, a ship, a winch. One `Sortie` value says everything about a flight, so a
-  mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Go::HELICOPTER` is what its menu offers.
+  mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Group::Helicopter` in choose.rs is what its menu offers.
 - Its files are fetched only when it is chosen (`craft.rs`): `Screen` reads them from the assets folder, and a web page is told by
   a bit from `Game::frame`. Meanwhile the jet flies on and the game says that it is on its way.
 - `App::sea`, `App::company` and `App::torch` tell the renderer what differs from place to place. Over the sea the land is not drawn.
