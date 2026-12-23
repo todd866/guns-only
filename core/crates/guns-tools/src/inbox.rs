@@ -1,5 +1,5 @@
 //! `guns inbox [FOLDER] [QUESTIONS.tsv]` reads a campaign's mail over and says everything that is wrong with it. Without a folder it
-//! reads the sample. A list of questions beside the days, and `pieces.tsv` beside that, are read as well.
+//! reads the sample. A list of questions beside the days, and `pieces.tsv` and `timeline.tsv` beside that, are read as well.
 //! `guns inbox pictures OUT [WIDTHxHEIGHT] [DEVICE] [FOLDER]` keeps a picture of each page of it.
 
 use crate::offscreen::Stage;
@@ -15,7 +15,7 @@ pub fn run(args: &[String]) {
     }
     let folder = args.first().map(Path::new);
     let text = days(folder);
-    let days = mail::pack(&text).unwrap_or_else(|faults| {
+    let pack = mail::pack(&text).unwrap_or_else(|faults| {
         for f in &faults {
             println!("{}", place(&text, f.line) + &f.what);
         }
@@ -26,9 +26,11 @@ pub fn run(args: &[String]) {
     let beyond = folder.map(|f| f.join("pieces.tsv")).filter(|p| p.exists()).map(|p| check::pieces(&std::fs::read_to_string(p).expect("pieces.tsv")));
     let (beyond, unread) = beyond.map_or_else(Default::default, |read| read.map_or_else(|why| (Vec::new(), why), |p| (p, Vec::new())));
     let mut wrong = unread;
-    wrong.extend(check::check(&days, questions.as_deref(), &beyond));
+    wrong.extend(check::check(&pack, questions.as_deref(), &beyond));
+    let events = folder.map(|f| f.join("timeline.tsv")).filter(|p| p.exists());
+    wrong.extend(events.iter().flat_map(|p| check::timeline(&pack, &std::fs::read_to_string(p).expect("timeline.tsv"))));
     wrong.iter().for_each(|w| println!("{w}"));
-    println!("{} days, {} messages, {} to put right", days.len(), days.iter().map(|d| d.mail.len()).sum::<usize>(), wrong.len());
+    println!("{} days, {} messages, {} stations, {} to put right", pack.days.len(), pack.days.iter().map(|d| d.mail.len()).sum::<usize>(), pack.stations.len(), wrong.len());
     if !wrong.is_empty() {
         std::process::exit(1);
     }
@@ -40,8 +42,8 @@ fn days(folder: Option<&Path>) -> String {
 
 /// The day and the line of its own file that this line of a pack is.
 fn place(pack: &str, line: usize) -> String {
-    let above = pack.lines().take(line).enumerate().filter_map(|(i, l)| Some((i + 1, l.strip_prefix("== day ")?))).last();
-    above.map_or(String::new(), |(first, day)| format!("day {day}, line {}: ", line - first))
+    let above = pack.lines().take(line).enumerate().filter_map(|(i, l)| Some((i + 1, l.strip_prefix("== ").filter(|n| n.contains(' '))?))).last();
+    above.map_or(String::new(), |(first, day)| format!("{day}, line {}: ", line - first))
 }
 
 fn pictures(args: &[String]) {

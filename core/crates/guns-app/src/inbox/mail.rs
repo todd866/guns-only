@@ -1,5 +1,7 @@
 //! Reads a day: `[id]`, headings, a blank line and what it says, then the next.
 
+use crate::radio::programme::{self, Set, Station};
+
 /// What has to have happened, or not, for a message to come.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Need {
@@ -71,22 +73,34 @@ fn is_plain(word: &str) -> bool {
 }
 
 /// `[id]` or `[id/attachment]`, alone on its line. Anything else in brackets is only words.
-fn heading(line: &str) -> Option<(&str, Option<&str>)> {
+pub fn heading(line: &str) -> Option<(&str, Option<&str>)> {
     let name = line.strip_prefix('[')?.trim_end().strip_suffix(']')?;
     let (id, part) = name.split_once('/').map_or((name, None), |(a, b)| (a, Some(b)));
     (is_plain(id) && part.is_none_or(is_plain)).then_some((id, part))
 }
 
-fn listed(value: &str) -> impl Iterator<Item = &str> {
+pub fn listed(value: &str) -> impl Iterator<Item = &str> {
     value.split(',').map(str::trim).filter(|w| !w.is_empty())
 }
 
-/// `trained`, or `opened:fridge` on this day, or `deleted:3/fridge` on another.
+/// `trained`, or `opened:fridge` on this day, or `deleted:3/fridge` on another, or `heard:station/bulletin`.
 fn mark(word: &str, day: u32) -> Option<String> {
     let Some((verb, of)) = word.split_once(':') else { return is_plain(word).then(|| word.into()) };
     let (on, id) = of.split_once('/').unwrap_or(("", of));
+    if verb == "heard" {
+        return (is_plain(on) && is_plain(id)).then(|| word.into());
+    }
     let on = if on.is_empty() { day } else { on.parse().ok()? };
     (["opened", "answered", "deleted"].contains(&verb) && is_plain(id)).then(|| format!("{verb}:{on}/{id}"))
+}
+
+/// Marks that have to be there, with `not` before those that must not.
+pub fn needs(value: &str, day: u32) -> Option<Vec<Need>> {
+    let one = |word: &str| {
+        let (not, word) = word.strip_prefix("not ").map_or((false, word), |w| (true, w.trim()));
+        Some(Need { not, what: mark(word, day)? })
+    };
+    listed(value).map(one).collect()
 }
 
 fn read_heading(m: &mut Mail, day: u32, key: &str, value: &str) -> Result<(), String> {
@@ -104,13 +118,10 @@ fn read_heading(m: &mut Mail, day: u32, key: &str, value: &str) -> Result<(), St
             }
         },
         "must" if value == "yes" => m.must = true,
-        "needs" => {
-            for word in listed(value) {
-                let (not, word) = word.strip_prefix("not ").map_or((false, word), |w| (true, w.trim()));
-                let Some(what) = mark(word, day) else { return bad() };
-                m.needs.push(Need { not, what });
-            }
-        }
+        "needs" => match needs(value, day) {
+            Some(all) => m.needs = all,
+            None => return bad(),
+        },
         "gives" => {
             for word in listed(value) {
                 match word.strip_prefix("flight ").map(str::trim) {
@@ -195,44 +206,63 @@ pub fn day(number: u32, text: &str, before: usize) -> Result<Day, Vec<Fault>> {
     if faults.is_empty() { Ok(out) } else { Err(faults) }
 }
 
-/// Many days in one file, each under a line like `== day 14`.
-pub fn pack(text: &str) -> Result<Vec<Day>, Vec<Fault>> {
-    let (mut days, mut faults) = (Vec::new(), Vec::new());
-    let mut part: Option<(u32, usize, String)> = None;
-    let mut close = |part: Option<(u32, usize, String)>| {
-        if let Some((number, before, text)) = part {
-            match day(number, &text, before) {
-                Ok(d) => days.push(d),
-                Err(why) => faults.extend(why),
-            }
-        }
+/// Everything somebody wrote for a campaign.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pack {
+    /// It is what the game comes with, and says so.
+    pub sample: bool,
+    pub days: Vec<Day>,
+    pub stations: Vec<Station>,
+}
+
+/// Many files in one, each under a line like `== day 14`, `== radio harbor` or `== tv office`.
+pub fn pack(text: &str) -> Result<Pack, Vec<Fault>> {
+    let (mut out, mut faults) = (Pack::default(), Vec::new());
+    let mut part: Option<(&str, usize, String)> = None;
+    let mut close = |out: &mut Pack, part: Option<(&str, usize, String)>| {
+        let Some((name, before, text)) = part else { return };
+        let (kind, id) = name.split_once(' ').unwrap_or((name, ""));
+        let set = if kind == "tv" { Set::Tv } else { Set::Radio };
+        let read = match (kind, id.parse()) {
+            ("day", Ok(number)) => day(number, &text, before).map(|d| out.days.push(d)),
+            ("radio" | "tv", _) if is_plain(id) => programme::station(set, id, &text, before).map(|s| out.stations.push(s)),
+            _ => Err(vec![Fault { line: before, what: format!("there is nothing called \"{name}\"") }]),
+        };
+        faults.extend(read.err().unwrap_or_default());
     };
     for (i, line) in text.lines().enumerate() {
-        if let Some(number) = line.strip_prefix("== day ").and_then(|n| n.trim().parse().ok()) {
-            close(part.replace((number, i + 1, String::new())));
+        if line == "== sample" {
+            out.sample = true;
+        } else if let Some(name) = line.strip_prefix("== ") {
+            close(&mut out, part.replace((name.trim(), i + 1, String::new())));
         } else if let Some((_, _, text)) = &mut part {
             text.push_str(line);
             text.push('\n');
         }
     }
-    close(part);
-    days.sort_by_key(|d| d.number);
-    if faults.is_empty() { Ok(days) } else { Err(faults) }
+    close(&mut out, part);
+    out.days.sort_by_key(|d| d.number);
+    if faults.is_empty() { Ok(out) } else { Err(faults) }
 }
 
-/// The files `day-014.txt` and so on of a folder as one pack. Nothing when there are none.
+/// The files `day-014.txt`, `radio-harbor.txt` and so on of a folder as one pack. Nothing when there are none.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn folder(path: &std::path::Path) -> Option<String> {
-    let mut found: Vec<(u32, std::path::PathBuf)> = std::fs::read_dir(path)
+    let mut found: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(path)
         .ok()?
         .filter_map(|e| {
             let path = e.ok()?.path();
-            let number = path.file_name()?.to_str()?.strip_prefix("day-")?.strip_suffix(".txt")?.parse().ok()?;
-            Some((number, path))
+            let (kind, id) = path.file_name()?.to_str()?.strip_suffix(".txt")?.split_once('-')?;
+            let name = match kind {
+                "day" => format!("day {}", id.parse::<u32>().ok()?),
+                "radio" | "tv" => format!("{kind} {id}"),
+                _ => return None,
+            };
+            Some((name, path))
         })
         .collect();
-    found.sort();
-    let text: Vec<String> = found.iter().filter_map(|(n, p)| Some(format!("== day {n}\n{}\n", std::fs::read_to_string(p).ok()?))).collect();
+    found.sort_by(|a, b| a.1.cmp(&b.1));
+    let text: Vec<String> = found.iter().filter_map(|(n, p)| Some(format!("== {n}\n{}\n", std::fs::read_to_string(p).ok()?))).collect();
     (!text.is_empty()).then(|| text.concat())
 }
 

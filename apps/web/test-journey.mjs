@@ -494,6 +494,26 @@ export async function driveAbout(browser, address, out, watch) {
   await picture("1-tug");
   await go(25);
   await picture("2-driving");
+  // The truck, and the control for the view held down: the next station.
+  await page.keyboard.press("KeyX");
+  await nextPicture();
+  await page.keyboard.down("KeyC");
+  await page.evaluate(() => window.game.hurry(1));
+  for (const end = Date.now() + 120_000; !/^dial road$/m.test(await page.evaluate(name => localStorage.getItem(name), SAVED)); await nextPicture()) assert(Date.now() < end, "the dial turns");
+  await page.keyboard.up("KeyC");
+  let line = "";
+  for (const end = Date.now() + 240_000; !(line = await page.evaluate(() => window.game.said())); await nextPicture()) assert(Date.now() < end, "somebody speaks");
+  await page.evaluate(() => window.game.hurry(0));
+  console.log(`radio: "${line}"`);
+  // It is one of the station's own, out of the file that the page fetched.
+  const wrote = await page.evaluate(async () => {
+    const code = document.querySelector("script[type=module][src]").src;
+    const [{ fetchFile }, { FILES }] = await Promise.all(["files.js", "manifest.js"].map(f => import(new URL(f, code))));
+    return new TextDecoder().decode(await fetchFile(new URL("../", code), FILES.mail));
+  });
+  assert(wrote.split("== radio road")[1].includes(line), line);
+  await nextPicture();
+  await picture("2-radio");
   await hands.menu();
   await hands.menus.line("else");
   await hands.menus.pick("alaska-tow");

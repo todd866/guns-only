@@ -216,6 +216,8 @@ pub enum Row {
     Help,
     Text,
     Units,
+    /// What the radio in a truck says, in words.
+    Radio,
     /// Whether load dims sight.
     Sight,
     Climb,
@@ -252,7 +254,7 @@ impl Desk {
         if device != Device::Remote {
             rows.extend([Row::Easy, Row::Climb]);
         }
-        rows.extend([Row::Help, Row::Text, Row::Units, Row::Sight]);
+        rows.extend([Row::Help, Row::Text, Row::Radio, Row::Units, Row::Sight]);
         // On the remote and a phone one hand is enough, and there is nothing to move.
         if !matches!(device, Device::Remote | Device::Touch) {
             rows.extend([Row::Hands, Row::Move]);

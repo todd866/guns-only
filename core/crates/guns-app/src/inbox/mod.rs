@@ -84,11 +84,22 @@ impl Inbox {
         self.day
     }
 
-    fn did(&self, what: &str, by: u32) -> bool {
+    /// The day it is for a station, which may be on before anybody has sat down.
+    pub fn today_is(&self) -> u32 {
+        self.day.max(1)
+    }
+    pub fn meets(&self, needs: &[mail::Need]) -> bool {
+        needs.iter().all(|n| self.did(&n.what, u32::MAX) != n.not)
+    }
+
+    pub fn did(&self, what: &str, by: u32) -> bool {
         self.did.iter().any(|(day, w)| w == what && *day <= by)
     }
 
     pub fn mark(&mut self, what: String) {
+        if self.day == 0 {
+            self.sit_down();
+        }
         if !self.did(&what, u32::MAX) {
             self.did.push((self.day, what));
         }
@@ -172,15 +183,17 @@ impl Inbox {
     }
 }
 
-/// Two neutral days, for a game that has been given no others.
-pub const SAMPLE: &str = concat!("== day 1\n", include_str!("../../tests/inbox/day-001.txt"), "\n== day 2\n", include_str!("../../tests/inbox/day-002.txt"));
+/// Two neutral days and two stations, for a game that has been given no others. A web page fetches them.
+#[cfg(not(target_arch = "wasm32"))]
+pub const SAMPLE: &str = concat!("== sample\n== day 1\n", include_str!("../../tests/inbox/day-001.txt"), "\n== day 2\n", include_str!("../../tests/inbox/day-002.txt"),
+    "\n== radio harbor\n", include_str!("../../tests/inbox/radio-harbor.txt"), "\n== radio road\n", include_str!("../../tests/inbox/radio-road.txt"));
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn begin() -> Inbox {
-        let mut inbox = Inbox { days: mail::pack(SAMPLE).expect("the sample is sound"), ..Default::default() };
+        let mut inbox = Inbox { days: mail::pack(SAMPLE).expect("the sample is sound").days, ..Default::default() };
         inbox.sit_down();
         inbox
     }

@@ -51,7 +51,7 @@ fn a_game_with_no_days_of_its_own_has_the_sample() {
 #[test]
 fn a_campaign_takes_its_place_and_has_its_own_record() {
     let mut p = Player::new(b"begun yes\nsample 2\nsample-did 1 flew:1\n");
-    p.app.give_mail(&SAMPLE.replace("== day 1", "== day 14").replace("== day 2", "== day 15"));
+    p.app.give_mail(&SAMPLE.replace("== sample\n", "").replace("== day 1", "== day 14").replace("== day 2", "== day 15"));
     assert_eq!(day(&mut p), "sample 2 | inbox 14");
     // A broken pack, or an empty one, changes nothing.
     p.app.give_mail("== day 1\nhello\n");

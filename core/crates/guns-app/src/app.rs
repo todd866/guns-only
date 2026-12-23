@@ -33,6 +33,7 @@ use crate::pair::Pair;
 use crate::mission::trail::From;
 use crate::mission::{Cue as Moment, Record, Run, Stage};
 use crate::nordo::Nordo;
+use crate::radio::{self, Radio};
 use crate::runway::Runway;
 use crate::scene::{Kind, Outcome, Scene};
 use crate::settings::{LOUDEST, Settings, Steer};
@@ -277,6 +278,8 @@ pub struct App {
     /// The mail of a campaign, and the page it is read on while that is open.
     inbox: Inbox,
     office: Option<Office>,
+    /// What is overheard in a truck.
+    radio: Radio,
     elsewhere: Option<Chooser>,
     /// What was last flown, for that page to open at.
     flown: Option<Go>,
@@ -423,6 +426,7 @@ impl App {
             elsewhere: None,
             inbox: Inbox::read(saved, Vec::new(), true),
             office: None,
+            radio: Radio::read(saved),
             flown: None,
             tower: None,
             talk: false,
@@ -430,7 +434,8 @@ impl App {
             bound: None,
             conditions,
         };
-        app.set_mail(crate::inbox::SAMPLE, true);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.give_mail(crate::inbox::SAMPLE);
         if bound.is_some() {
             app.school.dismiss();
             app.bound = bound;
@@ -865,6 +870,10 @@ impl App {
         let helped = self.settings.easy || self.device == Device::Remote;
         if matches!(self.menu.page, Page::Flying | Page::Viewing) && self.settings.over.is_none_or(|go| go.map() == self.land.map()) {
             self.unsaved |= self.inbox.passes(step.elapsed);
+        }
+        if self.menu.page == Page::Flying {
+            let listens = self.by_a_radio();
+            self.unsaved |= self.radio.passes(step.elapsed, listens, &mut self.inbox);
         }
         let live = self.run.as_ref().is_some_and(|r| r.is_live());
         if self.menu.page == Page::Viewing && !live {
@@ -1516,6 +1525,7 @@ impl App {
         let run = self.run.as_ref();
         self.sound.shake(run.and_then(|r| r.push()).map_or(0.0, |p| p.rumble()));
         self.sound.anthem(run.and_then(|r| r.flypast()).map(|f| (f.song(), f.stands_near(), f.rumble())));
+        self.sound.dial(if self.menu.page == Page::Flying { self.radio.sound() } else { 0.0 });
     }
 
     /// Hide the picture, for [`App::land_arrives`]. True once nothing can be seen.
@@ -1822,6 +1832,21 @@ impl App {
 
     fn obey(&mut self, input: &DeviceInput, raw: &DeviceInput, dt: f64) -> Intent {
         let rest = Intent::Thumb(Thumb { speed: SPEED_START, ..Default::default() });
+        let mut held = *input;
+        if self.menu.page == Page::Flying && self.by_a_radio() {
+            let tapped = self.device == Device::Touch && input.pressed & button::A != 0 && radio::page::on_the_set(self.wide(), self.glass, input);
+            if tapped {
+                held.pressed &= !button::A;
+                self.radio.turn();
+            }
+            if self.radio.hands(&mut held, dt) || tapped {
+                self.play(Cue::Move);
+                self.unsaved = true;
+            }
+        } else {
+            self.radio.let_go();
+        }
+        let input = &held;
         if let Some(helo) = &mut self.helo {
             helo.rest();
         }
@@ -2492,12 +2517,12 @@ impl App {
 
     /// The days of a campaign, as a pack: see inbox/mail.rs. They take the place of the sample the game has built in, each with a record of its own.
     pub fn give_mail(&mut self, pack: &str) {
-        self.set_mail(pack, false);
-    }
-    fn set_mail(&mut self, pack: &str, sample: bool) {
         match crate::inbox::mail::pack(pack) {
-            Ok(days) if days.is_empty() => {}
-            Ok(days) => self.inbox = Inbox::read(self.inbox.write().as_bytes(), days, sample),
+            Ok(p) if p.days.is_empty() => {}
+            Ok(p) => {
+                self.inbox = Inbox::read(self.inbox.write().as_bytes(), p.days, p.sample);
+                self.radio.give(p.stations);
+            }
             Err(faults) => faults.iter().for_each(|f| log::error!("mail: line {}: {}", f.line, f.what)),
         }
         // It can come while somebody is in the menu, and what is lit stays lit.
@@ -2688,6 +2713,7 @@ impl App {
             }
             Row::Text => comfort.large = !comfort.large,
             Row::Units => comfort.metric = !comfort.metric,
+            Row::Radio => self.settings.captions = !self.settings.captions,
             Row::Sight => {
                 self.settings.sight = !self.settings.sight;
                 self.flight.body.on = self.settings.sight;
@@ -3120,7 +3146,7 @@ impl App {
 
     /// Settings to keep, once after each change.
     pub fn unsaved(&mut self) -> Option<String> {
-        std::mem::take(&mut self.unsaved).then(|| self.settings.write() + &self.inbox.write() + &self.career.write() + &self.school.teacher.known.write())
+        std::mem::take(&mut self.unsaved).then(|| self.settings.write() + &self.radio.write() + &self.inbox.write() + &self.career.write() + &self.school.teacher.known.write())
     }
 
     fn camera(&self) -> (Camera, Seat) {
@@ -3291,7 +3317,7 @@ impl App {
             wing: &self.shown.wing,
             helped: self.settings.help,
         });
-        hud::draw(
+        let mut o = hud::draw(
             &Shown {
                 menu: &self.menu,
                 frame: &self.shown,
@@ -3338,7 +3364,25 @@ impl App {
                 glass: self.glass,
             },
             display,
-        )
+        );
+        if self.menu.page == Page::Flying {
+            radio::page::draw(&mut o, &self.radio, self.glass, self.device, self.settings.captions);
+        }
+        o
+    }
+
+    /// What the radio says.
+    pub fn overheard(&self) -> Option<&radio::programme::Said> {
+        self.radio.says()
+    }
+
+    /// Whether somebody sits in a truck with a radio in it. Nobody talks over the first words of an errand.
+    fn by_a_radio(&self) -> bool {
+        match (&self.foot, &self.wheels) {
+            (Some(f), _) => f.drives && (f.leg > 0 || f.age > 12.0),
+            (_, Some(w)) => w.which == Which::Truck,
+            _ => false,
+        }
     }
 
     /// Report what the last picture cost, for the timing display and the log.

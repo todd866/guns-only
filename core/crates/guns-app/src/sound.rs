@@ -165,6 +165,11 @@ impl Sound {
         self.heard.wear(Wearing::Nothing);
     }
 
+    /// The radio in there: see `Radio::sound`. After [`Sound::listen_drive`].
+    pub fn dial(&mut self, dial: f32) {
+        self.heard.dial = dial;
+    }
+
     /// A small drone, from just behind it or from its own eye.
     pub fn listen_quad(&mut self, seconds: f64, p: &crate::quad::Practice, playing: bool, settings: &Settings) {
         let quad = &p.own.quad;

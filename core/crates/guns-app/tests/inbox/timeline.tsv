@@ -1,0 +1,3 @@
+day	event	what	channels
+1	lost-dog	A dog called Biscuit is lost	radio:harbor/morning
+1	van-out	Van 3 is at Lake Hood	radio:road/roads, mail:1/van, mail:1/van/log, mail:2/key

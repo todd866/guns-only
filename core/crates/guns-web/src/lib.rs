@@ -185,7 +185,7 @@ impl Game {
         Ok(())
     }
 
-    /// The days of a campaign, if the page has any.
+    /// The days of a campaign and its stations, or the sample of them.
     pub fn mail(&mut self, pack: &[u8]) {
         self.app.give_mail(&String::from_utf8_lossy(pack));
     }
@@ -394,8 +394,11 @@ impl Game {
         format!("[{}]", self.app.told().iter().map(line).collect::<Vec<_>>().join(","))
     }
 
-    /// What is being said, or asked for in the first mission, for the page's test.
+    /// What is being said, or asked for in the first mission, for the page's test. In a truck it is the radio.
     pub fn said(&self) -> String {
+        if let Some(said) = self.app.overheard() {
+            return said.words.clone();
+        }
         let caption = self.app.caption();
         caption.line.map(|l| l.text).unwrap_or_else(|| if self.app.tries().is_some() { caption.label.into() } else { String::new() })
     }

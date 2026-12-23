@@ -231,6 +231,8 @@ heard! {
     skid: 0.0 .. 1.0,
     loose: 0.0 .. 1.0,
     horn: 0.0 .. 1.0,
+    /// A radio in there: 0 for none, 1 for a station with nobody talking, 2 for between two of them.
+    dial: 0.0 .. 2.0,
     /// Four small propellers: how fast they turn, against their fastest, and how far they are from turning alike; how fast
     /// it goes through the air, and how much of a roof there is over it to send it all back.
     whirr: 0.0 .. 1.0,

@@ -26,6 +26,8 @@ pub struct Settings {
     pub sight: bool,
     /// How much of the flying is done for the player in the helicopter.
     pub helicopter: Help,
+    /// What the radio in a truck says is written on the screen.
+    pub captions: bool,
     pub comfort: Comfort,
     /// How a phone is steered. Nothing until the player has been asked.
     pub steer: Option<Steer>,
@@ -56,6 +58,7 @@ impl Default for Settings {
             easy: false,
             sight: true,
             helicopter: Help::Easy,
+            captions: true,
             comfort: Comfort::default(),
             steer: None,
             over: None,
@@ -92,6 +95,7 @@ impl Settings {
                 // "help on" once meant this too. Nobody had asked for it, so everybody meets the stick.
                 Some(("flying", word)) => pick(&FLYING, word, &mut out.easy),
                 Some(("blackout", word)) => pick(&SWITCH, word, &mut out.sight),
+                Some(("captions", word)) => pick(&SWITCH, word, &mut out.captions),
                 Some(("helicopter", word)) => pick(&HELICOPTER, word, &mut out.helicopter),
                 Some(("steer", word)) => out.steer = STEER.iter().find(|(w, _)| *w == word).map(|(_, s)| *s),
                 Some(("over", word)) => out.over = Go::read(word),
@@ -117,6 +121,7 @@ impl Settings {
             word(&HELICOPTER, self.helicopter),
             self.comfort.write()
         ) + &self.steer.map_or(String::new(), |s| format!("steer {}\n", word(&STEER, s)))
+            + if self.captions { "" } else { "captions off\n" }
             + &self.over.and_then(Go::word).map_or(String::new(), |w| format!("over {w}\nwhen {}\n", word(&When::ALL, self.when)))
     }
 

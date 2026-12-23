@@ -19,6 +19,7 @@ pub mod anthem;
 mod away;
 pub mod bank;
 mod cockpit;
+mod dial;
 mod dsp;
 mod ear;
 mod heard;
