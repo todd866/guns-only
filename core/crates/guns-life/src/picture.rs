@@ -37,15 +37,25 @@ pub enum Shape {
     Person,
     /// On a line between two posts.
     Washing,
+    // What a player drives, and its parts: see guns-render/src/life/driven.rs.
+    OwnTug,
+    OwnTruck,
+    TruckGlass,
+    TruckCab,
+    /// Of a radius of one, with its outside to the right.
+    RoadWheel,
+    HandWheel,
+    Driver,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 27] = [
+    pub const ALL: [Shape; 34] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
         Shape::Crane, Shape::Cow, Shape::Horse, Shape::Sheep, Shape::Moose, Shape::Bear,
-        Shape::Person, Shape::Washing,
+        Shape::Person, Shape::Washing, Shape::OwnTug, Shape::OwnTruck, Shape::TruckGlass, Shape::TruckCab, Shape::RoadWheel,
+        Shape::HandWheel, Shape::Driver,
     ];
 
     pub fn is_bird(self) -> bool {

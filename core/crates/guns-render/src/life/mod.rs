@@ -1,6 +1,7 @@
 //! Draws what [`guns_life`] says is there: vehicles, birds, animals and people, their shadows, and
 //! dust, smoke and spray.
 
+mod driven;
 mod folds;
 mod models;
 mod shape;
@@ -187,6 +188,12 @@ impl Life {
         self.churned.extend_from_slice(&picture.wakes);
         self.wash.clear();
         self.wash.extend_from_slice(&picture.wash);
+    }
+
+    /// And these as well.
+    pub fn show_also(&mut self, bodies: impl IntoIterator<Item = Body>) {
+        let room = BODIES - self.bodies.len().min(BODIES);
+        self.bodies.extend(bodies.into_iter().take(room));
     }
 
     /// Be able to say how it all moves, for a scaler. `before` is [`crate::upscale`]'s account of the last camera.

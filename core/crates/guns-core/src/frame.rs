@@ -39,6 +39,8 @@ pub enum JetKind {
     Swift,
     /// Somebody in its front seat who talks with his hands. His middle is his eye.
     Signer,
+    /// Something on four wheels. It is drawn with the people and the traffic, not here.
+    Car,
 }
 
 impl JetKind {

@@ -3,6 +3,7 @@
 //!
 //! A vehicle's middle is on the ground under its back axle.
 
+use super::driven;
 use super::shape::{Ink, Joint, Solid, Stuff, ink, own};
 use guns_life::Shape;
 
@@ -58,6 +59,13 @@ pub fn model(shape: Shape) -> Model {
         Shape::Crow => (crow(true), crow(false), [[0.07, 0.06, 0.24, 0.0, 0.0, 1.0], [0.40, 0.02, 0.10, 0.0, 0.0, 0.7]]),
         Shape::Crane => (crane(true), crane(false), [[0.10, 0.09, 0.5, 0.0, 0.1, 1.0], [0.85, 0.02, 0.18, 0.0, 0.0, 0.7]]),
         Shape::Eagle => (eagle(true), eagle(false), [[0.10, 0.09, 0.40, 0.0, 0.0, 1.0], [0.95, 0.02, 0.22, 0.0, 0.0, 0.8]]),
+        Shape::OwnTug => (driven::tug(), driven::tug(), [[0.98, 0.32, 1.9, 0.70, 0.0, 1.0], [0.84, 0.05, 0.68, 2.05, -0.14, 1.0]]),
+        Shape::OwnTruck => (driven::truck(), driven::truck(), [[0.98, 0.36, 2.86, 0.78, -0.22, 1.0], [0.74, 0.32, 0.62, 1.50, -0.05, 1.0]]),
+        Shape::TruckGlass => (driven::glass(), driven::glass(), [NOTHING; 2]),
+        Shape::TruckCab => (driven::cab(), driven::cab(), [NOTHING; 2]),
+        Shape::RoadWheel => (driven::road_wheel(), driven::road_wheel(), [NOTHING; 2]),
+        Shape::HandWheel => (driven::hand_wheel(), driven::hand_wheel(), [NOTHING; 2]),
+        Shape::Driver => (driven::driver(), driven::driver(), [NOTHING; 2]),
     };
     let reach = near.corners.iter().map(|c| (c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]).sqrt()).fold(0.0, f32::max);
     Model { near, far, reach, shade }

@@ -2,9 +2,11 @@
 
 use crate::runway::Runway;
 use crate::taxi::{Path, Ways};
+use crate::wheels::under::Built;
 use guns_render::guns_life::Country;
 use guns_core::{JetFrame, JetId, Livery, Quat, V3, v3};
 use guns_render::guns_world::{Ground, Map, Paving, Runway as Strip, base, maps};
+use guns_render::guns_world::roads::Roads;
 use guns_render::guns_world::towns::Towns;
 use std::sync::{Arc, OnceLock};
 
@@ -20,6 +22,13 @@ pub trait Land {
     /// Top of the highest thing built within `margin` metres of a place, or far below ground where nothing is.
     fn roof(&self, _east: f64, _north: f64, _margin: f64) -> f64 {
         f64::MIN
+    }
+    /// Its roads and its buildings, if it has them, and the ground itself.
+    fn built(&self) -> Option<&Built> {
+        None
+    }
+    fn ground(&self) -> Option<&Ground> {
+        None
     }
     /// Which country it is.
     fn map(&self) -> &'static Map {
@@ -210,20 +219,31 @@ impl Land for Arc<Ground> {
 pub struct Terrain {
     ground: Arc<Ground>,
     towns: Option<Arc<Towns>>,
+    built: Option<Built>,
 }
 
 impl Terrain {
     pub fn new(ground: Arc<Ground>, towns: Option<Arc<Towns>>) -> Terrain {
-        Terrain { ground, towns }
+        Terrain { ground, towns, built: None }
+    }
+    pub fn with_roads(self, roads: Option<Arc<Roads>>) -> Terrain {
+        let built = roads.zip(self.towns.clone()).map(|(roads, towns)| Built { roads, towns });
+        Terrain { built, ..self }
     }
 
     /// The land that is being drawn, if any is.
     pub fn of(land: &guns_render::land::Land) -> Option<Terrain> {
-        Some(Terrain::new(land.ground()?.clone(), land.towns().cloned()))
+        Some(Terrain::new(land.ground()?.clone(), land.towns().cloned()).with_roads(land.roads().cloned()))
     }
 }
 
 impl Land for Terrain {
+    fn built(&self) -> Option<&Built> {
+        self.built.as_ref()
+    }
+    fn ground(&self) -> Option<&Ground> {
+        Some(&self.ground)
+    }
     fn height(&self, east: f64, north: f64) -> f64 {
         self.ground.height(east, north)
     }

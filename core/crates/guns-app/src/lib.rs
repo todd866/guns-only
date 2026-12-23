@@ -39,6 +39,7 @@ pub mod land;
 mod menu;
 pub mod mission;
 pub mod nordo;
+pub mod wheels;
 mod pace;
 pub mod runway;
 mod safety;

@@ -140,6 +140,23 @@ impl Sound {
         self.heard.wear(Wearing::Headset);
     }
 
+    /// In or behind something with four wheels.
+    pub fn listen_drive(&mut self, seconds: f64, wheels: &crate::wheels::Wheels, playing: bool, settings: &Settings) {
+        self.heard = Heard {
+            clock: (seconds % 4_096.0) as f32,
+            playing: if playing { 1.0 } else { 0.0 },
+            volume: settings.gain(),
+            outside: 1.0,
+            rolling: wheels.car.vel.length() as f32,
+            alive: 1.0,
+            stopped: 1.0,
+            counts: self.heard.counts,
+            firmness: self.heard.firmness,
+            ..Default::default()
+        };
+        self.heard.wear(Wearing::Nothing);
+    }
+
     /// Two jets in the air side by side, heard from one of them, and at the end one of them on the ground.
     pub fn listen_beside(&mut self, seconds: f64, frame: &Frame, playing: bool, settings: &Settings) {
         let player = &frame.player;
