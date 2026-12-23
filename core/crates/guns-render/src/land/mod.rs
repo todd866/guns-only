@@ -788,7 +788,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map) -> Pipel
     let two = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
     let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4];
     let placed = wgpu::vertex_attr_array![3 => Float32x4, 4 => Snorm16x2, 5 => Unorm8x4, 6 => Float32, 7 => Uint32];
-    let ground = shader("ground", &[&jet_shadow, parcels, pavement, include_str!("../shaders/land/north.wgsl"), include_str!("../shaders/land/ground.wgsl")]);
+    let ground = shader("ground", &[&jet_shadow, parcels, pavement, &guns_world::bars::wgsl(), include_str!("../shaders/land/north.wgsl"), include_str!("../shaders/land/ground.wgsl")]);
     let scenery = shader("scenery", &[&jet_shadow, include_str!("../shaders/land/scenery.wgsl")]);
     let grass = shader("grass", &[&jet_shadow, parcels, pavement, foot, include_str!("../shaders/land/grass.wgsl")]);
     let seracs = shader("seracs", &[&jet_shadow, foot, include_str!("../shaders/land/seracs.wgsl")]);

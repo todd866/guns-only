@@ -62,6 +62,10 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
     damp = river * smoothstep(line * 4.5, line * 0.8, min(abs(broad.r - 0.5), abs(fine.r - 0.5) * 1.6));
     water = max(water * (1.0 - bar), river * runs * (1.0 - water));
   }
+  // Bars that are landed on: see guns_world::bars.
+  let landing = half3(bar_at(place));
+  bar = max(bar, landing.x);
+  water *= 1.0 - landing.x;
   let winter = half(land.look.w);
   // Still water freezes. The tide keeps the inlet open.
   let frozen = water * winter * (1.0 - half(smoothstep(0.35, 0.60, m.green)) * (1.0 - half(smoothstep(0.25, 0.50, m.bright))) * between(12.0, 4.0, height));
@@ -126,7 +130,7 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   }
 
   // Ground with nothing on it: river gravel and scree, tidal mud, ice, and towns.
-  var sheen = half(0.0);
+  var sheen = landing.x * landing.y * 0.30;
   if (bare > 0.0) {
     // Cobbles and sand, sorted by old floods into long tongues.
     let bend = f32(mid_patch.r) * 90.0;
@@ -137,7 +141,14 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       ground *= mix(1.0, 0.62 + 0.75 * stones.r, between(1.1, 0.3, wide) * between(1100.0, 650.0, away));
     }
     // Where a strand ran last week it is darker.
-    ground *= 1.0 - 0.48 * damp;
+    ground *= 1.0 - 0.48 * damp * (1.0 - landing.x);
+    if (landing.x > 0.0) {
+      // Fine and pale where it is firm, larger stones at the edges, and dark smooth silt where it is not.
+      let cobbles = half4(textureSampleLevel(tops, repeats, place / 11.0, log2(max(wide * 46.0, 1.0))));
+      var fit = half3(0.265, 0.258, 0.242) * (0.90 + 0.16 * small.r) * mix(half(1.0), 0.50 + 0.95 * cobbles.r, landing.z * between(0.5, 0.05, wide));
+      fit = mix(fit, half3(0.125, 0.118, 0.106) * (0.92 + 0.14 * small.g), landing.y);
+      ground = mix(ground, fit, landing.x);
+    }
     let whole = max(m.gravel, 0.05);
     let ice = cut(f32(kind.x) / whole, uneven * 0.7, k);
     let mud = cut(f32(kind.y) / whole, uneven, k);
@@ -152,7 +163,7 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       // Channels wind across it, and what is lowest is wettest.
       let vein = abs(patchy.r - 0.5 + (small.r - 0.5) * 0.35);
       let run = smoothstep(half(0.055), half(0.015), vein) * between(40.0, 10.0, wide);
-      sheen = mud * max(run * 0.9, smoothstep(half(0.55), half(0.30), mid_patch.r) * 0.45);
+      sheen = max(sheen, mud * max(run * 0.9, smoothstep(half(0.55), half(0.30), mid_patch.r) * 0.45));
       ground = mix(ground, half3(0.168, 0.152, 0.132) * (0.82 + 0.30 * small.g + 0.20 * patchy.g), mud);
     }
     if (ice > 0.0) {
