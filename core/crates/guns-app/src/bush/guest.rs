@@ -41,7 +41,7 @@ impl Guest {
             Stage::Final => {
                 // Where it will come down if nothing is done, and a push one way or the other.
                 let left = LENGTH + self.aims - past;
-                let carries = 10.0 + 24.0 * up.max(0.0).min(4.0);
+                let carries = 4.0 + 16.0 * up.clamp(0.0, 4.0);
                 y = if up > 4.0 { 0.0 } else { ((left - carries) * 0.03).clamp(-1.0, 0.4) };
                 if left < 6.0 {
                     y = -1.0;

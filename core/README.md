@@ -95,6 +95,11 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   seconds. Two more numbers begin at one go and at a second of it.
 - `tests/back.rs` has players for every device who are good, slow, silent, wrong or asleep.
 - `airlifter_open.glb` is the same airlifter on its wheels with its ramp down, made by `heavies.py`. It is seen close only from the ramp.
+- `guns-app/src/bush` is a gravel bar and a small aeroplane, from the first look to the sheet at the end. `mod.rs` has its stages, what
+  is written down and what the helper does with the stick; `guest.rs` plays it with any controller. The aeroplane is
+  `guns_flight::cub`: strips of wing, tail and fin that each meet their own air, and tyres on gravel. `Arm` in it flies for tests
+  and for whoever points with a thumb. The bars themselves are `guns_world::bars`. `guns cub bar DIR` draws a whole go, and
+  `assets/models/cub.py` makes the model.
 
 ## The sky
 

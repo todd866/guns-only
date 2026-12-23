@@ -212,7 +212,7 @@ impl Bush {
     pub fn wind(&self) -> V3 {
         let ahead = V3::from_heading(deg(self.bar().heading_deg), 0.0);
         let across = V3::from_heading(deg(self.bar().heading_deg + 90.0), 0.0);
-        let side = if self.which % 2 == 0 { 0.7 } else { -0.9 };
+        let side = if self.which.is_multiple_of(2) { 0.7 } else { -0.9 };
         let gust = 1.0 + 0.16 * sin(self.time * 0.9) + 0.10 * sin(self.time * 2.3 + 1.0);
         ahead * (-2.4 * gust) + across * (side * gust)
     }
@@ -713,8 +713,9 @@ impl Bush {
             let eye = seen.pos + seen.att.rotate(v3(0.17 * sin(right.clamp(-1.4, 1.4)), 0.445, 0.07));
             return Camera { eye, att: seen.att * Quat::from_heading_pitch_bank(right, up, 0.0), fov_y: deg(68.0), near: 0.05 };
         }
-        let heading = self.chase.heading + look.right;
-        let att = Quat::from_heading_pitch_bank(heading, (0.35 * self.chase.nose + look.up - deg(9.0)).clamp(-1.2, 0.6), 0.0);
+        // From behind, too, one looks over at it.
+        let heading = self.chase.heading + look.right + 0.75 * self.head[0];
+        let att = Quat::from_heading_pitch_bank(heading, (0.35 * self.chase.nose + look.up + 0.45 * self.head[1] - deg(9.0)).clamp(-1.2, 0.6), 0.0);
         let mut eye = seen.pos + V3::UP * 1.0 - att.forward() * 11.5;
         eye.y = eye.y.max(floor + 1.0);
         Camera { eye, att, fov_y: deg(54.0), near: 0.1 }
@@ -725,5 +726,6 @@ fn clamp01(x: f64) -> f64 {
     x.clamp(0.0, 1.0)
 }
 
-/// It floats this far after the flare with the helper's arm, metres: measured in `tests/bush.rs`.
-const FLOATS: f64 = 2.0;
+/// How far short of the place the glide is aimed, metres. It is less than nothing: with a breeze ahead it comes down
+/// sooner than it seems, and left alone it should be a little long. `tests/bush.rs` measures it.
+const FLOATS: f64 = -5.0;

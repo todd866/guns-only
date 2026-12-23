@@ -6,6 +6,7 @@ use crate::back::page::fit;
 use crate::glass::Glass;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE};
 use crate::land::Land;
+use crate::mission::page::wrapped;
 use crate::scene::page::faded;
 use guns_core::units::to_ft;
 use guns_core::{Device, V3};
@@ -50,16 +51,22 @@ pub fn draw(o: &mut Overlay, b: &Bush, v: &View) {
     let from = o.mark();
     marks(o, b, v);
     let middle = o.width * 0.5;
-    let top = if v.glass.is_some() && o.width < HEIGHT { 190.0 } else { 120.0 };
+    let top = if v.glass.is_some() && o.width < HEIGHT { 250.0 } else { 120.0 };
     let (words, urgent) = advice(b, v.land);
-    if !words.is_empty() {
-        let size = fit(&words, 32.0 * k, o.width - SAFE);
-        o.text(&words, [middle, top], Align::Middle, size, if urgent { AMBER } else { WHITE });
-    }
     let name = format!("{}  {}", b.bar().name.to_uppercase(), part(b.stage));
-    o.text(&name, [middle, top - 48.0 * k], Align::Middle, 20.0 * k, QUIET);
+    // Clouds and gravel are as bright as the words, so they stand on something. A phone held upright takes two lines.
+    let (room, small) = (o.width - 64.0, fit(&name, 20.0 * k, o.width - 64.0));
+    let lines = if words.is_empty() { Vec::new() } else { wrapped(&words, 32.0 * k, room) };
+    let size = lines.iter().map(|l| fit(l, 32.0 * k, room)).fold(32.0 * k, f32::min);
+    let wide = lines.iter().map(|l| Overlay::text_width(l, size)).fold(Overlay::text_width(&name, small), f32::max) + 40.0;
+    let foot = top + (lines.len() as f32 - 1.0) * 42.0 * k;
+    o.panel([middle - 0.5 * wide, top - 74.0 * k], [wide, foot - top + 88.0 * k], 10.0, faded(CARD, 0.62));
+    for (i, line) in lines.iter().enumerate() {
+        o.text(line, [middle, top + i as f32 * 42.0 * k], Align::Middle, size, if urgent { AMBER } else { WHITE });
+    }
+    o.text(&name, [middle, top - 48.0 * k], Align::Middle, small, QUIET);
     if b.stage <= Stage::Middle {
-        clock(o, b, [middle, top + 78.0 * k], k);
+        clock(o, b, [middle, foot + 78.0 * k], k);
     }
     if !v.inside || v.glass.is_some() {
         numbers(o, b, v, k);
@@ -237,7 +244,7 @@ fn decide(o: &mut Overlay, b: &Bush, v: &View, k: f32) {
         _ => say("YOU MARKED NOTHING SOFT", WHITE),
     };
     let wheel = if n.rolled >= super::ROLLED { (format!("ONE WHEEL ROLLED {}", feet(n.rolled)), WHITE) } else { say("NO WHEEL HAS BEEN ON IT", AMBER) };
-    let need = (format!("TO LEAVE AGAIN: {}, WITH HALF AS MUCH TO SPARE", feet(NEED)), QUIET);
+    let need = (format!("TO LEAVE AGAIN, AND HALF AS MUCH TO SPARE: {}", feet(NEED)), QUIET);
     card(o, b, v, k, "IS IT GOOD ENOUGH?", &[length, soft, wheel, need], ["LAND ON IT", "LEAVE IT"]);
 }
 
@@ -276,7 +283,7 @@ pub fn rows(b: &Bush) -> Vec<(String, Ink)> {
     if let Some(spot) = n.spot {
         let near = spot.abs() <= LENGTH;
         let side = if spot < 0.0 { "SHORT OF" } else { "PAST" };
-        rows.push((format!("TOUCHED {} {side} THE MARK{}", feet(spot.abs()), if near { "" } else { ". MORE THAN ITS OWN LENGTH: GO AROUND" }), good(near)));
+        rows.push((format!("TOUCHED {} {side} THE MARK{}", feet(spot.abs()), if near { "" } else if spot > 0.0 { ": GO AROUND" } else { ": TOO SHORT" }), good(near)));
     }
     if n.around > 0 {
         rows.push((format!("WENT AROUND: {}", n.around), WHITE));
