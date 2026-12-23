@@ -1458,7 +1458,22 @@ impl App {
         run.remote &= remote;
         let (eye, knots) = (run.eye(), run.mission.start.knots);
         // The remote has no other way to fly.
-        let (intent, look, orders) = if run.ride().is_some() {
+        let talks = run.trail().is_some()
+            && match self.device {
+                Device::Pad => raw.pressed & button::A != 0,
+                Device::Remote => raw.pressed & button::CLICK != 0,
+                // In the lower part of the glass, where it says so. Anywhere else a tap is the menu.
+                Device::Touch => raw.pressed & button::A != 0 && raw.touch[1] < -0.2,
+                _ => raw.keys_pressed & guns_core::key::SPACE != 0,
+            };
+        if talks {
+            run.talk();
+        }
+        let (intent, look, orders) = if run.trail().is_some() {
+            let (intent, mut orders) = self.hands.stick(input, &self.now, dt);
+            orders.retain(|o| !talks || *o != Order::Pause);
+            (intent, false, orders)
+        } else if run.ride().is_some() {
             // Nothing but the aircraft's own controls will take it over the top.
             let (intent, orders) = self.hands.stick(input, &self.now, dt);
             (intent, false, orders)

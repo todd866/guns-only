@@ -39,6 +39,7 @@ struct CloudUniforms {
     moved: [f32; 4],
     last_view_proj: crate::camera::Mat4,
     turn_of: [f32; 4],
+    blanket: [f32; 4],
 }
 
 /// What has to be known of the last picture to follow its clouds into this one.
@@ -272,6 +273,7 @@ impl Clouds {
             moved: [moved.x as f32, moved.y as f32, moved.z as f32, 0.0],
             last_view_proj: last.map_or(frame.view_proj, |l| l.view_proj),
             turn_of: [of[0], of[1], last.is_some() as u32 as f32, 0.0],
+            blanket: weather.blanket.map_or([0.0; 4], |[low, high]| [low, high, 1.0, 0.0]),
         };
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
         self.last = Some(Last { view_proj: frame.view_proj, eye, time: scene.time });

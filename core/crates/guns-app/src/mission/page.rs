@@ -11,7 +11,7 @@ use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
 use crate::mission::list;
 use crate::mission::run::{Run, Stage, TITLE};
-use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page, ride_page};
+use crate::mission::{Ask, flypast_page, lead_page, low_page, push, push_page, ride_page, trail_page};
 use guns_core::units::NM;
 use guns_core::{Device, JetFrame, V3};
 use guns_render::Camera;
@@ -150,6 +150,10 @@ pub fn flying(o: &mut Overlay, v: &View) {
         title(o, v);
         return speech(o, v);
     }
+    if let Some(t) = v.run.trail() {
+        trail_page::flying(o, v, t);
+        return speech(o, v);
+    }
     if let Some(r) = v.run.ride() {
         ride_page::flying(o, v, r);
         title(o, v);
@@ -203,7 +207,7 @@ fn speech(o: &mut Overlay, v: &View) {
         Some(p) if line.text.contains("{watch}") => line.text.replace("{watch}", &push::said(p.watch() - v.run.speech.age())),
         _ => match v.run.flypast() {
             Some(f) if line.text.contains("{knots}") => line.text.replace("{knots}", &push::knots(f.asked())),
-            _ => line.text.to_string(),
+            _ => v.run.trail().map_or_else(|| line.text.to_string(), |t| t.filled(line.text)),
         },
     };
     if v.glass.is_some() {
@@ -387,6 +391,11 @@ pub fn viewing(o: &mut Overlay, v: &View, display: (u32, u32)) {
         Stage::Done if v.run.lead().is_some() => {
             if let Some(l) = v.run.lead() {
                 lead_page::results(o, v, l);
+            }
+        }
+        Stage::Done if v.run.trail().is_some() => {
+            if let Some(t) = v.run.trail() {
+                trail_page::sheet(o, v, t);
             }
         }
         Stage::Done if v.run.ride().is_some() => {

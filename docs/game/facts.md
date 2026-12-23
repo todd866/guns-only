@@ -58,6 +58,15 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - A gauge shows how near the wing is to its limit: 0.6 on the approach, a clear jump in the shaking at 0.8, the stall at 1.0. Held right back on the stick it does not drop its nose. It rocks, and sinks at about 6,000 ft a minute. From the same manual (link wanted).
 - How hard the stick has to be pulled, and how fast the tail moves, are guesses. (judgement)
 
+## Departing in trail
+
+- Twenty seconds apart on the runway, then full power to 350 knots and hold it, and no more than 30 degrees of bank. V3 3.6.4 and 4.3.4. (link wanted)
+- With no contact on the leader, he says when he turns and the one behind delays his turn to keep his distance: V3 4.3.2.1. He waits as many seconds as he waited on the runway: AETC Manual 11-248, 9.32.3.3.7. (link wanted)
+- 1.5 to 2.5 miles apart, never less than 9,000 feet, and 1,000 feet apart in height until one can see the other or has him on his sensors. Each calls height and heading every 5,000 feet; once "tied", nobody speaks. V3 4.3.1 to 4.3.3. (link wanted)
+- No manual that we have says what to do when the one behind has come out in front. Ours keeps the heights apart, says so, and his leader arranges the rest. (judgement)
+- "Press" is a real word on the radio, a leader's approval to carry on. No rule uses it here. (judgement)
+- The first turn at two and a half miles, the heights of the cloud, and that his sensors find his leader only once both have turned are ours. (invented)
+
 ## Flight school
 
 - The loop is the Air Force's, for the T-38: 500 knots, full power without the burner, 4.5 to 5 G in a straight pull, then just into the light shake, no slower than 150 knots over the top, wings level as the nose comes down through the horizon, 4 to 5 G again at the bottom, and level where it began. It uses 8,000 to 10,000 feet and costs about 500 feet of height or speed. AETC Manual 11-251, [*T-38C Flying Fundamentals*](https://static.e-publishing.af.mil/production/1/aetc/publication/aetcman11-251/aetcman11-251.pdf), 10 September 2024, 5.33 and 5.37. The edition of 2004 has nearly the same numbers, 4.33 and 4.37 ([copy](https://www.vitaf.it/AMVI_Sito/Resource/Manuals/AFMAN11-250V1.pdf)).

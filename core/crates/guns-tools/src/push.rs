@@ -40,7 +40,7 @@ pub fn timed(id: &str, args: &[String]) {
     let mut player = Player::new(device, skill);
     player.height = args.get(6).and_then(|h| h.parse().ok());
     player.other_tent = args.get(6).is_some_and(|w| w == "wrong");
-    player.wrong = ["slow", "weak", "hard", "leaning", "stops"].into_iter().find(|w| args.get(6).is_some_and(|a| a == w)).unwrap_or("");
+    player.wrong = ["slow", "weak", "hard", "leaning", "stops", "early", "fast", "silent"].into_iter().find(|w| args.get(6).is_some_and(|a| a == w)).unwrap_or("");
     crate::phone(&mut app, device, size);
     let mut time = 1.0;
     let mut left = moments;

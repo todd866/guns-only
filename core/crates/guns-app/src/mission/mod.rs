@@ -27,6 +27,9 @@ pub mod ride;
 mod ride_page;
 mod run;
 mod speech;
+pub mod trail;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod trail_page;
 pub mod words;
 
 pub use list::{Ask, Mission, Start, Task};
@@ -38,3 +41,4 @@ pub use push::Push;
 pub use ride::Ride;
 pub use run::{Cue, Record, Run, Stage};
 pub use speech::Speech;
+pub use trail::Trail;

@@ -8,6 +8,7 @@ use guns_core::JetKind;
 use guns_core::units::FT;
 use guns_render::guns_world::{Map, maps};
 use guns_render::guns_life::{Ask as Lively, Shape, Temper};
+use guns_render::Weather;
 use guns_render::land::Visitor;
 
 pub use crate::craft::Craft;
@@ -167,6 +168,26 @@ pub struct Hold {
     pub says: &'static [(f64, &'static str)],
 }
 
+/// Two jets into cloud one behind the other: the rules' own numbers, and where.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Trail {
+    /// The field, and the number at the end that is used.
+    pub runway: [&'static str; 2],
+    /// Seconds between them down the runway, and so between their turns.
+    pub interval: f64,
+    pub knots: f64,
+    /// Most bank, degrees.
+    pub bank: f64,
+    /// Miles between them, and the least height between them in feet, until one can see the other.
+    pub miles: [f64; 2],
+    pub apart: f64,
+    /// The way out from the beacon, by the compass.
+    pub radial: f64,
+    /// Base and tops of the cloud, metres above the sea.
+    pub cloud: [f64; 2],
+    pub source: &'static str,
+}
+
 /// What there is to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Task {
@@ -175,6 +196,7 @@ pub enum Task {
     Low(LowRoute),
     Flypast(Show),
     Lead(Hold),
+    Trail(Trail),
     /// Something flown for an instructor, who marks it.
     Ride(Figure),
 }
@@ -196,7 +218,14 @@ impl Mission {
     /// Where the sun stands, what grows and what the weather does.
     pub fn conditions(&self) -> Conditions {
         match self.when {
-            Some((day, hour)) => Conditions::north(self.map, day, hour, weather_over(self.map)),
+            Some((day, hour)) => {
+                let usual = weather_over(self.map);
+                let weather = match self.task {
+                    Task::Trail(t) => Weather { blanket: Some(t.cloud.map(|v| v as f32)), cumulus: 0.0, cirrus: 0.35, ..usual },
+                    _ => usual,
+                };
+                Conditions::north(self.map, day, hour, weather)
+            }
             None => {
                 let usual = When::default().conditions(self.map);
                 self.sky.as_ref().map_or(usual, |sky| usual.under(sky))
@@ -536,8 +565,22 @@ const LOOP: Figure = Figure {
     ],
 };
 
+/// Air Force Manual 11-2F-22A volume 3, 2 July 2026: 3.6.4, 4.2 and 4.3. The wait before the turn is from AETC Manual
+/// 11-248, 13 August 2025, 9.32.3.3.7. See docs/game/facts.md.
+const TRAIL: Trail = Trail {
+    runway: ["Elmendorf", "06"],
+    interval: 20.0,
+    knots: 350.0,
+    bank: 30.0,
+    miles: [1.5, 2.5],
+    apart: 1_000.0,
+    radial: 340.0,
+    cloud: [620.0, 3_250.0],
+    source: "AFMAN 11-2F-22A V3, 3.6.4, 4.2 AND 4.3. AETCMAN 11-248, 9.32.3.3.7.",
+};
+
 /// In the order they are offered.
-pub static MISSIONS: [Mission; 9] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
+pub static MISSIONS: [Mission; 10] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     id: "push",
     title: "THE PUSH",
     craft: Craft::Raptor,
@@ -689,6 +732,21 @@ pub static MISSIONS: [Mission; 9] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     opens_after: None,
     start: Start { at: [-27_500.0, 12_500.0], height: 3_000.0, heading: 70.0, knots: 485.0, damp: 0.0 },
     task: Task::Ride(LOOP),
+    medals: [[f64::MAX; 4]; 2],
+    company: &[],
+    after: &[],
+    life: nobody,
+}, Mission {
+    id: "trail",
+    title: "TRAIL DEPARTURE",
+    craft: Craft::Raptor,
+    map: &maps::ALASKA,
+    when: Some((AUGUST_14, 8.4)),
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
+    start: Start { at: [-37_000.0, -6_600.0], height: 400.0, heading: 80.6, knots: 300.0, damp: 0.6 },
+    task: Task::Trail(TRAIL),
     medals: [[f64::MAX; 4]; 2],
     company: &[],
     after: &[],

@@ -4,7 +4,7 @@
 use crate::app::App;
 use crate::menu::Page;
 use crate::mission::ride::{Part, Ride};
-use crate::mission::{Flypast, Lead, Low, Push, Stage, figure};
+use crate::mission::{Flypast, Lead, Low, Push, Stage, Trail, figure};
 use crate::teach::by_hand;
 use guns_core::math::wrap_pi;
 use guns_core::units::{KT, deg, to_deg};
@@ -80,7 +80,8 @@ pub struct Player {
     pub height: Option<f64>,
     /// Has fallen for the biggest flag at the fair.
     pub other_tent: bool,
-    /// Flies a manoeuvre with this one thing wrong: `slow`, `weak`, `hard`, `leaning` or `stops`.
+    /// Flies a manoeuvre with this one thing wrong: `slow`, `weak`, `hard`, `leaning` or `stops`. Behind a leader
+    /// into cloud, `early` turns when he says he is turning, `fast` does that and hurries, and `silent` says nothing.
     pub wrong: &'static str,
     /// Has asked for easy flying, which has to be set in the app as well.
     pub easy: bool,
@@ -121,6 +122,9 @@ impl Player {
         }
         if let Some(lead) = run.lead() {
             return self.go_round(lead, jet, app.ring(), out, dt);
+        }
+        if let Some(trail) = run.trail() {
+            return self.go_behind(trail, jet, out, dt);
         }
         if let Some(ride) = run.ride() {
             return self.go_over(ride, run.mission.start.heading, jet, out, dt);
@@ -266,6 +270,62 @@ impl Player {
             self.mind_the_speed(&mut out, jet);
         }
         out
+    }
+
+    /// Down the runway behind somebody, up, and round after him.
+    fn go_behind(&mut self, trail: &Trail, jet: &JetFrame, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let h = self.skill.habits();
+        if trail.due().is_some() {
+            self.asked += dt;
+            if self.asked > 0.6 + h.late && self.wrong != "silent" {
+                self.asked = 0.0;
+                match self.device {
+                    Device::Pad => (out.buttons, out.pressed) = (button::A, button::A),
+                    Device::Remote => (out.buttons, out.pressed) = (button::CLICK, button::CLICK),
+                    Device::Touch => (out.pressed, out.touch) = (button::A, [0.0, -0.5]),
+                    _ => (out.keys, out.keys_pressed) = (key::SPACE, key::SPACE),
+                }
+                return out;
+            }
+        } else {
+            self.asked = 0.0;
+        }
+        let r = &trail.rules;
+        if !trail.has_rolled() && trail.since_lead_rolled().is_none_or(|s| s < r.interval - 2.4) {
+            return out;
+        }
+        let knots = jet.cas / KT;
+        let likes = r.knots + if self.wrong == "fast" { 90.0 } else { 0.0 };
+        let ought = if knots < likes - 25.0 { 1.0 } else { (0.50 + (likes - knots) / 60.0).clamp(0.0, 1.0) };
+        let off = ought - jet.throttle;
+        self.throttle(&mut out, if off.abs() > 0.05 { off.signum() } else { 0.0 });
+        if jet.on_ground {
+            let pull = if knots > 135.0 { 0.75 } else { 0.0 };
+            self.press(&mut out, 0.0, pull);
+            return out;
+        }
+        let waits = if self.wrong.is_empty() || self.wrong == "silent" { r.interval - 0.5 } else { 1.0 };
+        let turns = trail.since_lead_turned().is_some_and(|s| s > waits);
+        let aside = if turns { wrap_pi(deg(r.radial + trail.variation) - jet.vel.heading()) } else { 0.0 };
+        let bank = (3.2 * aside).clamp(-deg(27.0), deg(27.0));
+        let (_, _, now) = jet.att.heading_pitch_bank();
+        let roll = (1.1 * (bank - now)).clamp(-0.4, 0.4);
+        let climb = match trail.levels {
+            Some((level, _)) => ((f64::from(level) * 1_000.0 * guns_core::units::FT - jet.pos.y) / 1_400.0).clamp(-0.06, 0.16),
+            None => 0.17,
+        };
+        let pitch = (2.2 * (climb - jet.vel.elevation())).clamp(-0.3, 0.3) + 0.16 * (1.0 / guns_core::math::cos(now).max(0.7) - 1.0);
+        self.press(&mut out, roll, pitch);
+        out
+    }
+
+    /// The stick, on a remote as well.
+    fn press(&mut self, out: &mut DeviceInput, roll: f64, pitch: f64) {
+        if self.device == Device::Remote {
+            (out.touching, out.touch) = (1, [roll as f32, -pitch as f32]);
+        } else {
+            self.hold(out, roll, pitch);
+        }
     }
 
     /// For an instructor: speed, then the pull, and the wings kept where they were.

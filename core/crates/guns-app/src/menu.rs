@@ -112,6 +112,8 @@ pub enum Go {
     /// Over the fair on the last note, and before that round and round with somebody on the wing.
     Flypast,
     Lead,
+    /// Into cloud behind somebody, by the rules for it.
+    Trail,
     About,
     /// Behind somebody who flies to be caught.
     Follow,
@@ -175,11 +177,12 @@ impl Go {
     pub const HELICOPTER: [Go; 8] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     pub const SCHOOL: [Go; 7] =
         [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::SchoolFollow, Go::Loop, Go::ToValley];
-    pub const ALASKA: [Go; 14] = [
+    pub const ALASKA: [Go; 15] = [
         Go::Push,
         Go::Low,
         Go::Flypast,
         Go::Lead,
+        Go::Trail,
         Go::KnikArm,
         Go::Ramp06,
         Go::TakeOff24,
@@ -192,7 +195,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 32] = [
+    const WORDS: [(&str, Go); 33] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -218,6 +221,7 @@ impl Go {
         ("alaska-low", Go::Low),
         ("alaska-flypast", Go::Flypast),
         ("alaska-lead", Go::Lead),
+        ("alaska-trail", Go::Trail),
         ("alaska-knik", Go::KnikArm),
         ("alaska-ramp-06", Go::Ramp06),
         ("alaska-off-24", Go::TakeOff24),
@@ -277,6 +281,7 @@ impl Go {
             Go::Low => Some("low"),
             Go::Flypast => Some("flypast"),
             Go::Lead => Some("hold"),
+            Go::Trail => Some("trail"),
             Go::Loop => Some("loop"),
             _ => None,
         }
@@ -314,6 +319,7 @@ impl Go {
             Go::Low => "THE LOW ROUTE",
             Go::Flypast => "SIX SECONDS AT THE FAIR",
             Go::Lead => "LEAD SOMEBODY",
+            Go::Trail => "TRAIL DEPARTURE",
             Go::About | Go::SchoolAbout => "FLY ABOUT",
             Go::Follow | Go::SchoolFollow => "FOLLOW A FRIEND",
             Go::Ramp => "FROM THE RAMP",

@@ -15,6 +15,8 @@ pub struct Weather {
     pub cumulus: f32,
     /// The same for thin high cirrus, 0..1.
     pub cirrus: f32,
+    /// A blanket of cloud over everything: its base and its tops, metres above the sea.
+    pub blanket: Option<[f32; 2]>,
     /// What the clouds drift with, m/s.
     pub wind: V3,
 }
@@ -69,6 +71,6 @@ impl TimeOfDay {
             TimeOfDay::Noon => (160e3, 0.30, 0.2, v3(6.0, 0.0, 3.0)),
             TimeOfDay::Evening => (200e3, 0.22, 0.45, v3(5.0, 0.0, 2.0)),
         };
-        Weather { seed, visibility, cumulus, cirrus, wind }
+        Weather { seed, visibility, cumulus, cirrus, blanket: None, wind }
     }
 }

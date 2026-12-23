@@ -18,7 +18,7 @@ use crate::teach::{Caption, Item, Teacher, Toward};
 use crate::{comfort::Desk, desk};
 use crate::timing::Second;
 use guns_core::frame::{Leg, Side};
-use guns_core::math::{TAU, cos, remainder, wrap_tau};
+use guns_core::math::{TAU, cos, remainder};
 use guns_core::units::{FT, KT, NM, deg, to_deg, to_ft, to_kt};
 use guns_core::{Device, Frame, JetFrame, JetKind, V3};
 use guns_flight::Handling;
@@ -340,6 +340,9 @@ pub fn path_marker(o: &mut Overlay, [x, y]: [f32; 2], k: f32, ink: Ink) {
     o.line([x, y - r], [x, y - fin], thick, ink);
 }
 
+/// Behind words and numbers that have to be read over white cloud.
+pub const BACKING: Ink = [0.02, 0.03, 0.05, 0.34];
+
 fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     let jet = &s.frame.player;
     let centre = o.width * 0.5;
@@ -352,6 +355,13 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     let right = (glass + aside).min(o.width - SAFE - 40.0) - 60.0;
     let metric = s.settings.comfort.metric;
     let small = 22.0;
+    // Over white cloud white numbers need something behind them.
+    if s.mission.as_ref().is_some_and(|m| m.run.trail().is_some()) {
+        for x in [left - 118.0, right - 122.0] {
+            o.panel([x, y - 46.0], [252.0, 96.0], 10.0, BACKING);
+        }
+        o.panel([centre - 205.0, 74.0], [410.0, 100.0], 10.0, BACKING);
+    }
     // The first time a number is there it says what it counts, once, in both sorts of units.
     let gloss = |item: Item| s.learn.teacher.lit(item);
     if s.sees(Item::Speed) {
@@ -441,7 +451,7 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     if !s.sees(Item::Compass) {
         return;
     }
-    let heading = to_deg(wrap_tau(jet.att.forward().heading()));
+    let heading = (to_deg(jet.att.forward().heading()) - s.land.map().variation).rem_euclid(360.0);
     let (top, per_degree) = (118.0, 11.0);
     let first = ((heading - 17.0) / 5.0).ceil() as i32;
     for i in first..=((heading + 17.0) / 5.0).floor() as i32 {

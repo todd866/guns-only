@@ -12,7 +12,7 @@ use guns_core::frame::Leg;
 use crate::settings::Steer;
 use crate::teach::caption;
 use crate::teach::{Item, Toward};
-use guns_core::math::{TAU, remainder, wrap_tau};
+use guns_core::math::{TAU, remainder};
 use guns_core::units::{FT, KT, to_deg, to_ft, to_kt};
 use guns_core::{Device, DeviceInput};
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
@@ -230,7 +230,7 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
         _ => {}
     }
     if s.sees(Item::Compass) {
-        let heading = to_deg(wrap_tau(jet.att.forward().heading())).round() as i32 % 360;
+        let heading = (to_deg(jet.att.forward().heading()) - s.land.map().variation).rem_euclid(360.0).round() as i32 % 360;
         let middle = (left + right) * 0.5;
         o.text(&format!("{heading:03}"), [middle, foot], Align::Middle, 14.0 * u, ink);
         if let Toward::Heading(to) = teacher.toward()

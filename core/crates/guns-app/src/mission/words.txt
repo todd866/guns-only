@@ -36,6 +36,7 @@
 #   early, on-time, late
 #   read, signed
 # "{knots}" is the speed that is asked for.
+# "{height}", "{heading}", "{miles}", "{level}", "{other}", "{low}" and "{high}" are heights and distances read out in a trail departure.
 # "{watch}" is the time by the player's own watch, and "{slow}" how far behind it is.
 # Where she is from the jet, when she says what to do:
 #   left, right
@@ -258,6 +259,34 @@ right-tent early | There they go. A little early.
 right-tent late | And there they are.
 wrong-tent | I think that was the other tent, folks.
 missed | We'll carry on, folks.
+
+# ---- Into cloud, one behind the other ----
+[trail.cleared] TOWER
+ | Badger One One, runway six, wind zero seven zero at six, cleared for take-off.
+[trail.negative] YOU
+ | Badger Two, negative contact.
+[trail.lead-turning] LEAD
+ | Badger One, turning left, {heading}, {miles} miles.
+[trail.turning] YOU
+ | Badger Two, turning left, {heading}, {miles} miles.
+[trail.lead-height] LEAD
+ | Badger One, {height}, {heading}, {miles} miles.
+[trail.height] YOU
+ | Badger Two, {height}, {heading}, {miles} miles.
+[trail.tied] YOU
+ | Badger Two, tied.
+[trail.ahead] YOU
+ | Badger Two, negative contact, levelling {level}, {heading}, {miles} miles. I'm ahead of you.
+[trail.lead-ahead] LEAD
+ | Badger Two, maintain {level}. One's levelling {other}.
+[trail.block] LEAD
+ | Departure, Badger One One, request block {low} to {high}.
+[trail.visual] YOU
+ | Badger Two, visual.
+[trail.press] LEAD
+ | Two, press.
+[trail.rejoin] LEAD
+ | Badger Two, rejoin.
 
 # ---- Flight school ----
 [ride.brief] INSTRUCTOR

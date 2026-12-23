@@ -18,9 +18,15 @@
 @group(0) @binding(10) var cloud_layer: texture_2d<f32>;
 @group(0) @binding(11) var cloud_reach: texture_2d<f32>;
 
+// How far the blanket reaches above a point `h` metres up, and how much of it there is there on average, 0..1.
+fn blanket_above(h: f32) -> f32 {
+  return clouds.blanket.z * clamp(clouds.blanket.y - 110.0 - h, 0.0, clouds.blanket.y - clouds.blanket.x) * 0.6;
+}
+
 // Share of the sun's light that clouds let through to p.
 fn cloud_shadow(p: vec3f) -> f32 {
   let h = frame.eye.w + p.y;
+  if (clouds.blanket.z > 0.0 && h < clouds.blanket.y) { return exp(-BLANKET_LOSS * blanket_above(h) / max(frame.sun.y, 0.12)); }
   if (clouds.eye.z == 0.0 || h > clouds.turn.w) { return 1.0; }
   // Below the clouds, look where the way to the sun goes in under them.
   let climb = max(CLOUD_BASE + 60.0 - h, 0.0) / max(frame.sun.y, 0.03);
@@ -46,6 +52,16 @@ fn sun_light(p: vec3f) -> vec3f { return open_sun_light(p) * hill_shadow(p); }
 
 // Light from the whole sky and the ground falling on a surface that faces n.
 fn sky_light(n: vec3f) -> vec3f {
+  let sky = open_sky_light(n);
+  if (clouds.blanket.z == 0.0) { return sky; }
+  // Under a blanket of cloud there is one grey light, more of it from above, and less the more cloud there is.
+  let depth = BLANKET_LOSS * blanket_above(frame.eye.w);
+  let all = dot(open_sky_light(vec3f(0.0, 1.0, 0.0)) + ambient[10].rgb * frame.sun.y * 0.6, vec3f(0.2126, 0.7152, 0.0722));
+  let grey = vec3f(0.95, 0.99, 1.05) * all * (0.72 + 0.28 * n.y) / (1.0 + 0.05 * depth);
+  return mix(sky, grey, 1.0 - exp(-0.6 * depth));
+}
+
+fn open_sky_light(n: vec3f) -> vec3f {
   let light = ambient[0].rgb + ambient[1].rgb * n.y + ambient[2].rgb * n.z + ambient[3].rgb * n.x
     + ambient[4].rgb * (n.x * n.y) + ambient[5].rgb * (n.y * n.z) + ambient[6].rgb * (3.0 * n.z * n.z - 1.0)
     + ambient[7].rgb * (n.x * n.z) + ambient[8].rgb * (n.x * n.x - n.y * n.y);

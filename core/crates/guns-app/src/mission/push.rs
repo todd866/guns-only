@@ -664,7 +664,7 @@ pub fn knots(speed: f64) -> String {
     out
 }
 
-fn words(n: u32) -> String {
+pub fn words(n: u32) -> String {
     const SMALL: [&str; 20] = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
         "sixteen", "seventeen", "eighteen", "nineteen",
