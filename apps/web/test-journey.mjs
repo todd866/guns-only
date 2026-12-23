@@ -84,7 +84,9 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
     console.log(`${kind}: "${words}"`);
     if ([1, 4, 7].includes(++said)) await picture(`1-lesson-${said}`);
   });
-  assert(said >= 6, `${said} things asked for in the first mission`);
+  // Seven things are done before it is over. At two pictures a second the last two, low and over the top, are often done
+  // by accident on the way after Halo, and then nobody asks for them.
+  assert(said >= 5, `${said} things asked for in the first mission`);
   await hurry(0);
   await nextPicture();
   await picture("2-afterwards");

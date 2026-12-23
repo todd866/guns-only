@@ -416,7 +416,10 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await fingers("touchMove", [200, 190]);
   await until("a slide up goes ahead", s => s.knots > 30);
   await lift();
+  // It takes its time to stop, and there may be five seconds between two pictures.
+  await hurry(3);
   await until("letting go stops it", s => s.knots < 8, 400);
+  await hurry(0);
   await picture("phone-14-helicopter-stopped");
   well();
 
