@@ -28,6 +28,10 @@ pub enum Stuff {
     TailLamp = 4,
     /// Thin, and lets some light through.
     Feather = 5,
+    /// Under a roof, where only lamps and doors light it: `open` says how much.
+    Inside = 6,
+    /// Gives light of its own colour.
+    Tube = 7,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -157,6 +161,29 @@ impl Solid {
         }
         for k in 1..points.len() as u32 - 1 {
             self.indices.extend([first, first + k, first + k + 1]);
+        }
+    }
+
+    /// A face in `n` pieces each way, whose corners may differ in paint.
+    pub fn graded(&mut self, n: [u32; 2], at: impl Fn(u32, u32) -> P, inside: P, paint: impl Fn(P) -> Ink) {
+        let (from, a, b) = (at(0, 0), at(n[0], 0), at(0, n[1]));
+        let mut normal = unit(cross(sub(a, from), sub(b, from)));
+        // Here the face looks toward `inside`.
+        let to = sub(inside, from);
+        if normal[0] * to[0] + normal[1] * to[1] + normal[2] * to[2] < 0.0 {
+            normal = normal.map(|v| -v);
+        }
+        let first = self.corners.len() as u32;
+        for j in 0..=n[1] {
+            for i in 0..=n[0] {
+                let p = at(i, j);
+                self.corner(p, normal, &paint(p), Joint::Fixed);
+            }
+        }
+        let wide = n[0] + 1;
+        for (i, j) in (0..n[1]).flat_map(|j| (0..n[0]).map(move |i| (i, j))) {
+            let k = first + j * wide + i;
+            self.indices.extend([k, k + 1, k + wide, k + 1, k + wide + 1, k + wide]);
         }
     }
 

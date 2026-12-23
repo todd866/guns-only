@@ -6,7 +6,7 @@
 //!
 //! [`helo`] is a helicopter, built separately from its rotor blades up. [`trainer`] is a small two-seat jet from the
 //! years before computers flew, built from published wind-tunnel tests: its stick moves its tail, and nothing else does.
-//! [`car`] stays on the ground.
+//! [`car`] stays on the ground, and [`quad`] has four propellers and weighs less than a pound.
 //!
 //! Every aerodynamic number of the jet is a surrogate chosen to behave like the public aircraft. None is
 //! manufacturer data.
@@ -22,6 +22,7 @@ mod gear;
 pub mod helo;
 mod jet;
 mod pilot;
+pub mod quad;
 pub mod trainer;
 mod wake;
 

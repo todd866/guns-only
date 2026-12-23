@@ -15,6 +15,8 @@ const GLASS = 2u;
 const LAMP = 3u;
 const TAIL_LAMP = 4u;
 const FEATHER = 5u;
+const INSIDE = 6u;
+const TUBE = 7u;
 
 @vertex fn vs(@location(0) corner: vec3f, @location(1) normal: vec4f, @location(2) color: vec4f, @location(3) pivot: vec3f, @location(4) joint: vec4u, one: One) -> V {
   let placed = posed(corner, normal.xyz, pivot, joint, one, 0.0);
@@ -32,6 +34,13 @@ const FEATHER = 5u;
   var n = normalize(in.n);
   if (dot(n, v) > 0.0 && in.stuff == FEATHER) { n = -n; }
   let albedo = in.color.rgb;
+  if (in.stuff >= INSIDE) {
+    // Under a roof neither the sun nor the sky is seen, and what light there is comes from all round.
+    // Tubes are a little warmer than the day.
+    let lamps = dot(sky_light(vec3f(0.0, 1.0, 0.0)), vec3f(0.30, 0.50, 0.20)) * vec3f(1.04, 1.0, 0.92);
+    let light = select(albedo * lamps * in.color.a * (0.88 + 0.12 * n.y), albedo * 6.0 * max(lamps.g, 0.15), in.stuff == TUBE);
+    return vec4f(through_air(light, in.p), 1.0);
+  }
   let facing = dot(n, frame.sun.xyz);
   let sky = sky_light(n) * in.color.a;
   var color = albedo * (in.sun * max(facing, 0.0) * mix(0.5, 1.0, in.color.a) + sky);

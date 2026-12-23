@@ -49,6 +49,7 @@ pub mod tow;
 pub mod wheels;
 mod pace;
 pub mod pair;
+pub mod quad;
 pub mod runway;
 mod safety;
 mod screen;

@@ -231,6 +231,12 @@ heard! {
     skid: 0.0 .. 1.0,
     loose: 0.0 .. 1.0,
     horn: 0.0 .. 1.0,
+    /// Four small propellers: how fast they turn, against their fastest, and how far they are from turning alike; how fast
+    /// it goes through the air, and how much of a roof there is over it to send it all back.
+    whirr: 0.0 .. 1.0,
+    uneven: 0.0 .. 1.0,
+    rush: 0.0 .. 1.0,
+    roof: 0.0 .. 1.0,
 }
 
 impl Heard {

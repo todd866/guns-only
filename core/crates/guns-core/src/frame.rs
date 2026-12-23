@@ -208,6 +208,8 @@ pub struct JetFrame {
     pub alive: bool,
     pub ejected: bool,
     pub on_ground: bool,
+    /// Share of the light outside that a roof over it keeps out, 0..1.
+    pub indoors: f32,
     pub firing: bool,
     pub ammo: u32,
 }
@@ -245,6 +247,7 @@ impl Default for JetFrame {
             alive: true,
             ejected: false,
             on_ground: false,
+            indoors: 0.0,
             firing: false,
             ammo: 0,
         }
