@@ -46,6 +46,7 @@ pub fn advice(s: &Shown) -> Option<(String, Ink)> {
     let button = match s.device {
         Device::Pad => "A",
         Device::Remote => "CLICK",
+        Device::Touch if s.settings.comfort.tilted => "TAP",
         Device::Touch => "TAP +",
         _ => "ENTER",
     };
@@ -75,6 +76,7 @@ pub fn advice(s: &Shown) -> Option<(String, Ink)> {
         _ if t.gap.is_some_and(|g| g < ROOM + 3.0) => say("WAIT BEHIND HIM".into()),
         _ if s.frame.player.vel.length() < 0.5 => say(match s.device {
             Device::Pad => "HOLD RT TO GO, LT TO BRAKE, STICK TO STEER",
+            Device::Touch if s.settings.comfort.tilted => "LEVER UP TO GO, RIGHT DOWN TO BRAKE. TILT TO STEER",
             Device::Remote | Device::Touch => "SLIDE UP TO GO, DOWN TO BRAKE, ACROSS TO STEER",
             _ => "HOLD W TO GO, S TO BRAKE, ARROWS TO STEER",
         }
