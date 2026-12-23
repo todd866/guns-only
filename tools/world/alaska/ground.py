@@ -9,19 +9,23 @@ from types import SimpleNamespace
 
 import numpy as np
 from scipy import ndimage
+from scipy.sparse import csr_matrix, diags
+from scipy.sparse.linalg import cg
+from scipy.spatial import cKDTree
 from shapely.geometry import LineString, MultiLineString
 from shapely.ops import linemerge
+from shapely.strtree import STRtree
 
 from frame import HALF, NODES, load, nearest_node, save, walk
 from place import AIRFIELDS, GRAVEL_BARS, PUBLISHED_HEIGHTS
 
 ways, areas, _ = load("osm")
 roads = [SimpleNamespace(start=r[0], end=r[1], line=r[2], kind=r[3], width=r[5], bridge=bool(r[8] & 2), tunnel=bool(r[8] & 4)) for r in load("roads")]
-STREET, RAIL, TAXIWAY = 5, 9, 10
+STREET, SERVICE, TRACK, LINK, RAIL, TAXIWAY = 5, 6, 7, 8, 9, 10
 
 
 def big(kind):
-    return kind <= STREET or kind == RAIL
+    return kind <= STREET or kind in (LINK, RAIL)
 
 
 def smooth_step(x):
@@ -78,6 +82,7 @@ paving += [(outer, 30.0) for a in areas if a.tags.get("aeroway") == "apron" for 
 
 level = np.zeros((NODES, NODES), np.float32)      # the height of the airfield
 flat = np.zeros((NODES, NODES), np.float32)       # and how much of the ground is at it
+paved = np.zeros((NODES, NODES), bool)            # under its paving, where nothing else has a say
 
 
 def make_level(name, lines, margin):
@@ -90,6 +95,7 @@ def make_level(name, lines, margin):
             for across in range(-reach, reach + 1):
                 if across * across + up * up <= reach * reach:
                     under[np.clip(node[:, 1] + up, 0, NODES - 1), np.clip(node[:, 0] + across, 0, NODES - 1)] = True
+    paved[under] = True
     rows, columns = np.nonzero(under)
     window = np.s_[max(rows.min() - 20, 0):rows.max() + 21, max(columns.min() - 20, 0):columns.max() + 21]
     under, ground = under[window], height[window]
@@ -117,87 +123,161 @@ for k, s in enumerate(strips):
         s["level"], s["field"] = make_level(None, [(np.array([s["start"], s["end"]]), s["width"])], 20.0), ""
 height = height + (level - height) * flat
 
-# --- how high railways and main roads may lie ---------------------------------------------------------------------
-# No steeper than they are built. The survey's cells mix the foot of a cliff with its top, which would send the coast road
-# up and down it. From the lowest points outward, over the whole network.
+# --- how high every road and railway lies --------------------------------------------------------------------------
+# One network, so that all that meet at a junction agree there. First no steeper than such things are built: the survey's
+# cells mix the foot of a cliff with its top, which would send the coast road up and down it. Then smooth.
 STEEPEST = {0: 0.055, 1: 0.06, 2: 0.08, 3: 0.09, 4: 0.11, 8: 0.07, RAIL: 0.02}
+# The others are no steeper than the first of these unless the hill they climb is, and never steeper than the second.
+STEEPEST_ON_A_HILL = {STREET: (0.10, 0.25), SERVICE: (0.10, 0.40), TRACK: (0.12, 0.45)}
+SMOOTHINGS = {True: 40, False: 12}    # how often each point takes the mean of its neighbours, for big roads and for others
 
 
-def out_of_the_trees(z, wood):
-    """Under trees the survey sees their tops: take the lowest near by."""
+SIDE_BY_SIDE, SIDE_SLOPE, CLEAR_OF_BRIDGES = 34.0, 0.02, 60.0
+
+
+def cleaned(z, wood, large):
+    """What the survey sees along a road, without the short heaps and holes: cliffs beside it, bridges over it, creeks under
+    it. Under trees it sees their tops, and there the lowest near by is taken."""
+    z = ndimage.grey_closing(ndimage.grey_opening(z, 11 if large else 5, mode="nearest"), 5, mode="nearest") if len(z) > 11 else z
     return z + (ndimage.minimum_filter1d(z, 5, mode="nearest") - z) * np.clip(wood * 1.3, 0, 1) if len(z) > 4 else z
 
 
-def highest_allowed(kinds):
-    heights, beside, at_junction, numbers = [], [], {}, {}
+def steepest(road, z, apart):
+    """How steep each piece may be, from the hill as a whole."""
+    if road.kind in STEEPEST:
+        return np.full(len(z) - 1, STEEPEST[road.kind])
+    usual, most = STEEPEST_ON_A_HILL[road.kind]
+    hill = ndimage.gaussian_filter1d(z, 5.0, mode="nearest")
+    return np.clip(np.abs(np.diff(hill)) / np.maximum(apart, 1.0), usual, most)
+
+
+# Where a long bridge is several roads, they meet in the air.
+at_ends = collections.defaultdict(list)
+for road in roads:
+    if not road.tunnel:
+        at_ends[road.start].append(road.bridge)
+        at_ends[road.end].append(road.bridge)
+in_the_air = {n for n, bridges in at_ends.items() if len(bridges) > 1 and all(bridges)}
+
+
+def over_another():
+    """The bridges that cross a road or a railway, not only water."""
+    kept = [k for k, road in enumerate(roads) if not road.tunnel and len(road.line) > 1]
+    lines = [LineString(roads[k].line) for k in kept]
+    tree = STRtree(lines)
+    for k, line in zip(kept, lines):
+        if roads[k].bridge and any(not roads[kept[o]].bridge and not {roads[kept[o]].start, roads[kept[o]].end} & {roads[k].start, roads[k].end} for o in tree.query(line, "crosses")):
+            yield k
+
+
+def profiles():
+    """For each road: points along it, and the height of each."""
+    lines, numbers, at_junction = {}, {}, {}
+    survey, free, busy = [], [], []
+    ends, others, apart, rise = [], [], [], []
     for k, road in enumerate(roads):
-        if road.kind not in kinds or road.tunnel:
+        if road.tunnel or road.kind == TAXIWAY:
             continue
         points, _ = walk(road.line, 12.0)
-        z = out_of_the_trees(read(height, points), read(wooded, points))
+        if len(points) < 2:
+            continue
+        z = cleaned(read(height, points), read(wooded, points), big(road.kind) and road.kind != STREET)
         mine = []
         for i in range(len(points)):
             junction = road.start if i == 0 else road.end if i == len(points) - 1 else None
             if junction is not None and junction in at_junction:
                 n = at_junction[junction]
-                heights[n] = min(heights[n], z[i])
+                survey[n] = min(survey[n], z[i])
+                busy[n] |= big(road.kind)
             else:
-                n = len(heights)
+                n = len(survey)
+                survey.append(z[i])
                 # The ground under a bridge does not hold it down.
-                heights.append(1e9 if road.bridge and 0 < i < len(points) - 1 else float(z[i]))
-                beside.append([])
+                free.append(road.bridge and (junction is None or junction in in_the_air))
+                busy.append(big(road.kind))
                 if junction is not None:
                     at_junction[junction] = n
-            if mine:
-                rise = float(np.hypot(*(points[i] - points[i - 1]))) * STEEPEST[road.kind]
-                beside[n].append((mine[-1], rise))
-                beside[mine[-1]].append((n, rise))
             mine.append(n)
-        numbers[k] = mine
-    todo = [(z, n) for n, z in enumerate(heights) if z < 1e8]
-    heapq.heapify(todo)
-    while todo:
-        z, n = heapq.heappop(todo)
-        if z > heights[n]:
-            continue
-        for m, rise in beside[n]:
-            if z + rise < heights[m] - 1e-3:
-                heights[m] = z + rise
-                heapq.heappush(todo, (heights[m], m))
-    return {k: np.array([heights[n] for n in mine]) for k, mine in numbers.items()}
+        long = np.hypot(*np.diff(points, axis=0).T)
+        lines[k], numbers[k] = points, np.array(mine)
+        ends.append(mine[:-1])
+        others.append(mine[1:])
+        apart.append(long)
+        rise.append(long * steepest(road, z, long))
+    survey, free, busy = np.array(survey), np.array(free), np.array(busy)
+    ends, others, apart, rise = (np.concatenate(v) for v in (ends, others, apart, rise))
+
+    # Two that run side by side nearer than the ground's nodes lie at much the same height, for it cannot show a step
+    # between them. Near a bridge over another road one is above the other, and they are let be.
+    place, kind_at = np.zeros((len(survey), 2)), np.zeros(len(survey), int)
+    for k in lines:
+        place[numbers[k]], kind_at[numbers[k]] = lines[k], roads[k].kind
+    bridges = np.unique(np.concatenate([numbers[k] for k in over_another()]))
+    clear = np.flatnonzero(cKDTree(place[bridges]).query(place)[0] > CLEAR_OF_BRIDGES)
+    pairs = clear[cKDTree(place[clear]).query_pairs(SIDE_BY_SIDE, output_type="ndarray")]
+    # Not two small ones, which may climb a hill in turns that lie close above each other.
+    main, large = (np.isin(kind_at, kinds) for kinds in ((0, 1, 2, LINK, RAIL), (0, 1, 2, 3, 4, STREET, SERVICE, LINK, RAIL)))
+    a, b = pairs.T
+    pairs = pairs[main[a] & large[b] | large[a] & main[b]]
+    apart_too = np.maximum(np.hypot(*(place[pairs[:, 0]] - place[pairs[:, 1]]).T), 1.0)
+    ends, others = np.r_[ends, pairs[:, 0]], np.r_[others, pairs[:, 1]]
+    apart, rise = np.r_[apart, apart_too], np.r_[rise, apart_too * SIDE_SLOPE]
+
+    # The highest that lies nowhere above the survey and climbs no faster than it may, the lowest that lies nowhere below
+    # it, and the middle of the two.
+    beside = [[] for _ in survey]
+    for a, b, r in zip(ends.tolist(), others.tolist(), rise.tolist()):
+        beside[a].append((b, r))
+        beside[b].append((a, r))
+
+    def no_higher_than(z):
+        z = z.tolist()
+        todo = [(v, n) for n, v in enumerate(z) if v < 1e8]
+        heapq.heapify(todo)
+        while todo:
+            v, n = heapq.heappop(todo)
+            if v > z[n]:
+                continue
+            for m, r in beside[n]:
+                if v + r < z[m] - 1e-3:
+                    z[m] = v + r
+                    heapq.heappush(todo, (z[m], m))
+        return np.array(z)
+
+    z = 0.5 * (no_higher_than(np.where(free, 1e9, survey)) - no_higher_than(np.where(free, 1e9, -survey)))
+
+    # A bridge is straight from bank to bank, now and after every smoothing.
+    spans = [(numbers[k], np.r_[0, np.cumsum(np.hypot(*np.diff(lines[k], axis=0).T))]) for k in lines if roads[k].bridge]
+    inner = np.concatenate([n[1:-1] for n, _ in spans])
+    first = np.concatenate([np.full(len(n) - 2, n[0]) for n, _ in spans])
+    last = np.concatenate([np.full(len(n) - 2, n[-1]) for n, _ in spans])
+    share = np.concatenate([a[1:-1] / a[-1] for _, a in spans])
+
+    def straighten():
+        z[inner] = z[first] + (z[last] - z[first]) * share
+
+    straighten()
+    held = on_paving(np.concatenate([lines[k] for k in lines]), np.concatenate([numbers[k] for k in lines]), len(z))
+    weight = 1 / np.maximum(apart, 1.0)
+    total = np.bincount(ends, weight, len(z)) + np.bincount(others, weight, len(z))
+    for turn in range(max(SMOOTHINGS.values())):
+        mean = (np.bincount(ends, weight * z[others], len(z)) + np.bincount(others, weight * z[ends], len(z))) / total
+        moves = ~held & (busy | (turn < SMOOTHINGS[False]))
+        z[moves] = 0.5 * (z[moves] + mean[moves])
+        straighten()
+    return {k: (lines[k], z[numbers[k]]) for k in lines}
 
 
-allowed = {**highest_allowed({0, 1, 2, 3, 4, 8}), **highest_allowed({RAIL})}
+def on_paving(points, numbers, count):
+    """Which of the points lie on an airfield, whose height is already settled."""
+    node = nearest_node(points)
+    held = np.zeros(count, bool)
+    held[numbers] = paved[node[:, 1], node[:, 0]]
+    return held
 
-# --- the ground under every road ----------------------------------------------------------------------------------
-total, weight, most = np.zeros((NODES, NODES)), np.zeros((NODES, NODES)), np.zeros((NODES, NODES))
-for k, road in enumerate(roads):
-    if road.bridge or road.tunnel or road.kind == TAXIWAY:
-        continue
-    points, _ = walk(road.line, 12.0)
-    z = read(height, points)
-    if k in allowed:
-        z = np.minimum(z, allowed[k])
-    if len(z) > 4:
-        z = ndimage.gaussian_filter1d(out_of_the_trees(z, read(wooded, points)), 6.0 if big(road.kind) else 3.0, mode="nearest")
-    whole = 18.0 + road.width / 2
-    fades = whole + (34.0 if big(road.kind) else 22.0)
-    at = (points + HALF) / 30
-    corner = np.floor(at).astype(int)
-    for up in range(-2, 4):
-        for across in range(-2, 4):
-            x, y = corner[:, 0] + across, corner[:, 1] + up
-            away = np.hypot(x - at[:, 0], y - at[:, 1]) * 30
-            share = smooth_step(np.clip((fades - away) / (fades - whole), 0, 1))
-            ok = (x >= 0) & (y >= 0) & (x < NODES) & (y < NODES) & (share > 0)
-            # A main road counts for more than a lane beside it, and what is near for more than what is far.
-            counts = (1 if road.kind > STREET else 4) * np.exp(-(away / 20) ** 2) * share + 1e-6
-            np.add.at(total, (y[ok], x[ok]), (counts * z)[ok])
-            np.add.at(weight, (y[ok], x[ok]), counts[ok])
-            np.maximum.at(most, (y[ok], x[ok]), share[ok])
-graded = most * (1 - flat) * ~sea
-ground = height + np.where(weight > 0, total / np.maximum(weight, 1e-9) - height, 0) * graded
-print("share graded", float((graded > 0.5).mean()), "most moved", float(np.abs(ground - height).max()))
+
+profile = profiles()
+save("profile", profile)      # for whoever looks into it
 
 # --- rivers run downhill ------------------------------------------------------------------------------------------
 # Their beds are cut down to the lowest yet passed, at most 8 m, where the survey's cells are wider than the gorge.
@@ -206,6 +286,7 @@ for way in ways:
     if way.tags.get("waterway") in ("river", "stream") and way.tags.get("name") and "tunnel" not in way.tags:
         by_name[way.tags["name"]].append(LineString(way.line))
 cut = 0
+wet = sea | (by_node((cover == 5).astype(np.float32)) > 0.5)      # where water lies, which roads should not lift
 for lines in by_name.values():
     joined = linemerge(MultiLineString(lines)) if len(lines) > 1 else lines[0]
     for line in getattr(joined, "geoms", [joined]):
@@ -216,26 +297,130 @@ for lines in by_name.values():
         if len(points) < 30:
             continue
         node = nearest_node(points)
-        z = ground[node[:, 1], node[:, 0]]
+        z = height[node[:, 1], node[:, 0]]
         if np.median(z[:10]) < np.median(z[-10:]):
             node = node[::-1]
         # The bed is the lowest of the nine nodes about each point.
         bed = []
         for x, y in node:
-            about = ground[y - 1:y + 2, x - 1:x + 2]
+            about = height[y - 1:y + 2, x - 1:x + 2]
             if about.shape != (3, 3):
                 bed.append((y, x))
                 continue
             lowest = np.unravel_index(about.argmin(), (3, 3))
             bed.append((y - 1 + lowest[0], x - 1 + lowest[1]))
         y, x = np.array(bed).T
-        z = ground[y, x]
+        wet[y, x] = True
+        z = height[y, x]
         falling = np.maximum(np.minimum.accumulate(ndimage.median_filter(z, 3)), z - 8)
         ok = (falling < z - 0.3) & (flat[y, x] < 0.02) & ~sea[y, x]
         cut += int(ok.sum())
-        np.minimum.at(ground, (y[ok], x[ok]), falling[ok])
+        np.minimum.at(height, (y[ok], x[ok]), falling[ok])
 print("river bed nodes cut", cut)
-ground[sea & (flat < 0.5)] = 0
+height[sea & (flat < 0.5)] = 0
+
+# --- the ground under every road ----------------------------------------------------------------------------------
+# The ground is triangles between nodes 30 m apart, and a road crosses them anyhow. So the nodes are asked for together:
+# whatever heights put the surface itself, at the middle of every road and at both its edges, where the road is to lie,
+# and move the land as little and as gently as that allows.
+WEIGHT = {3: 0.7, 4: 0.5, STREET: 0.12, SERVICE: 0.04, TRACK: 0.015, RAIL: 0.4}     # the biggest count for 1
+KEEP, GENTLE, KEEP_WATER = 0.001, 0.003, 0.1      # what moving a node costs, and moving it otherwise than its neighbour
+EVENLY = 60.0                      # what a change of the error from one point to the next, 6 m on, costs
+UNDER_A_BRIDGE = 1.2               # metres of air that the ground must leave under a deck, away from its ends
+
+
+def corners_of(points):
+    """The three nodes that the surface at each point hangs from, and the share of each: as Ground::height has it."""
+    at = (points + HALF) / 30
+    column, row = np.clip(np.floor(at).astype(int), 0, NODES - 2).T
+    u, v = (at - np.stack([column, row], 1)).T
+    low = u + v <= 1
+    node = row * NODES + column
+    nodes = np.stack([np.where(low, node, node + NODES + 1), np.where(low, node + 1, node + NODES), np.where(low, node + NODES, node + 1)], 1)
+    shares = np.stack([np.where(low, 1 - u - v, u + v - 1), np.where(low, u, 1 - u), np.where(low, v, 1 - v)], 1)
+    return nodes, shares
+
+
+def lay_roads(ground):
+    places, wanted, counts, under, follows = [], [], [], [], []
+    for k, (points, z) in profile.items():
+        road = roads[k]
+        long = np.hypot(*np.diff(points, axis=0).T)
+        along = np.r_[0, np.cumsum(long)]
+        stops = np.linspace(0, along[-1], max(2, int(np.ceil(along[-1] / 6.0)) + 1))
+        middle = np.stack([np.interp(stops, along, points[:, 0]), np.interp(stops, along, points[:, 1])], 1)
+        level = np.interp(stops, along, z)
+        way = np.gradient(middle, axis=0)
+        way /= np.maximum(np.hypot(*way.T), 1e-6)[:, None]
+        right = np.stack([way[:, 1], -way[:, 0]], 1) * (road.width / 2 + 1.0)
+        for side in (-1, 0, 1):
+            places.append(middle + right * side)
+            wanted.append(level)
+            counts.append(np.full(len(level), WEIGHT.get(road.kind, 1.0) * (1.0 if side == 0 else 0.6)))
+            # Only the ends of a bridge rest on the ground.
+            above = np.full(len(level), road.bridge)
+            above[[0, -1]] = [road.bridge and n in in_the_air for n in (road.start, road.end)]
+            under.append(above)
+            # Whether the one before it is the point before it along the same line, with ground under both.
+            follows.append(np.r_[False, ~above[1:] & ~above[:-1]])
+    places, wanted, counts, under, follows = (np.concatenate(v) for v in (places, wanted, counts, under, follows))
+    nodes, shares = corners_of(places)
+
+    # Those nodes, and two about each for the land to come down over.
+    used = np.zeros((NODES, NODES), bool)
+    used.reshape(-1)[nodes[~under].ravel()] = True
+    used.reshape(-1)[nodes[under].ravel()] = True
+    used = ndimage.binary_dilation(used, iterations=2)
+    movable = used & ~paved
+    number = np.full(NODES * NODES, -1)
+    number[movable.ravel()] = np.arange(movable.sum())
+    count = int(movable.sum())
+
+    old = ground.reshape(-1).astype(float)
+    gap = wanted - (old[nodes] * shares).sum(1)
+    pair_a, pair_b = [], []
+    grid = np.arange(NODES * NODES).reshape(NODES, NODES)
+    for a, b in ((grid[:, :-1], grid[:, 1:]), (grid[:-1], grid[1:])):
+        a, b = a.ravel(), b.ravel()
+        # A shore may be steep: raised land does not lift the water beside it.
+        near = ((number[a] >= 0) | (number[b] >= 0)) & ~wet.reshape(-1)[a] & ~wet.reshape(-1)[b]
+        pair_a.append(a[near])
+        pair_b.append(b[near])
+    pair_a, pair_b = np.concatenate(pair_a), np.concatenate(pair_b)
+
+    def matrix(nodes, shares):
+        row = np.repeat(np.arange(len(nodes)), nodes.shape[1])
+        column, value = number[nodes].ravel(), shares.ravel()
+        ok = column >= 0
+        return csr_matrix((value[ok], (row[ok], column[ok])), (len(nodes), count))
+
+    on_road = matrix(nodes, shares)
+    # A wheel feels how the height changes and not how high it is, so being out by the same all along costs less.
+    after = np.flatnonzero(follows)
+    change = on_road[after] - on_road[after - 1]
+    change_gap, change_counts = gap[after] - gap[after - 1], EVENLY * counts[after]
+    between = matrix(np.stack([pair_a, pair_b], 1), np.tile([1.0, -1.0], (len(pair_a), 1)))
+    # Water stays where it is, except right under a road.
+    keep = np.where(wet.reshape(-1)[movable.ravel()], KEEP_WATER, KEEP)
+    move = np.zeros(count)
+    for turn in range(3):
+        # Under a bridge the ground is only asked for where it would be in the way.
+        now = (old[nodes] * shares).sum(1) + on_road @ move
+        ends_far = under & (now > wanted - UNDER_A_BRIDGE)
+        w = np.where(under, np.where(ends_far, 0.2 * counts, 0.0), counts)
+        target = gap - np.where(under, UNDER_A_BRIDGE, 0.0)
+        normal = on_road.T @ diags(w) @ on_road + change.T @ diags(change_counts) @ change + GENTLE * (between.T @ between) + diags(keep)
+        move, failed = cg(normal, on_road.T @ (w * target) + change.T @ (change_counts * change_gap), x0=move, rtol=1e-7, maxiter=4000, M=diags(1 / normal.diagonal()))
+        assert not failed, "the roads could not be laid"
+    left = on_road @ move - gap
+    ok = ~under
+    print("roads laid on", count, "nodes; off by", float(np.sqrt((left[ok] ** 2).mean())), "m, 99 in 100 by less than", float(np.percentile(np.abs(left[ok]), 99)), "most moved", float(np.abs(move).max()))
+    out = old.copy()
+    out[movable.ravel()] += move
+    return out.reshape(NODES, NODES)
+
+
+ground = np.maximum(lay_roads(height), 0)
 
 # --- gravel bars that are landed on: level, half a metre over the water, and gently down to it --------------------
 rows, columns = np.mgrid[0:NODES, 0:NODES]
@@ -252,5 +437,5 @@ for (e, n), heading, long, wide in GRAVEL_BARS:
     print("bar at", e, n, "height", at)
 
 np.save("out/ground.npy", np.maximum(ground, 0).astype(np.float32))
-np.save("out/level.npy", flat)
+np.save("out/level.npy", np.maximum(flat * (flat < 0.98), paved))
 save("strips", strips)

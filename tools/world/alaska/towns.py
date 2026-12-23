@@ -6,6 +6,7 @@ the rest are invented here from what the building is and how large.
 import collections
 import math
 import struct
+from collections import namedtuple
 from concurrent.futures import ProcessPoolExecutor
 
 import mapbox_earcut as earcut
@@ -25,8 +26,11 @@ from standing import AIRCRAFT, Thing
 
 HOUSE, BLOCK, SHED, HANGAR, TOWER, BARN, TANK, TRAILER, MAST, GLASSHOUSE, PYLON, SILO, FENCE = range(13)
 CAR_PARK, APRON = 0, 1
+GATE_ROOM = 1.0          # metres between a road and the end of a fence, on each side
 SQUARE = 3840.0          # the file is in squares of this many metres, 32 by 32
 HOMES = ("house", "detached", "residential", "semidetached_house", "cabin", "bungalow", "terrace", "duplex")
+
+Road = namedtuple("Road", "line width")
 
 ways, areas, nodes = load("osm")
 strips = load("strips")
@@ -188,7 +192,71 @@ def raise_building(k):
     return out
 
 
-# --- tanks, masts, pylons, the fence ------------------------------------------------------------------------------
+# --- the fence, and its gates -------------------------------------------------------------------------------------
+def crossings(a, b, roads_near):
+    """Where roads cross a straight piece of fence: how far along it, and half the width of the gap that each needs."""
+    d = b - a
+    length = np.hypot(*d)
+    for road in roads_near:
+        for p, q in zip(road.line[:-1], road.line[1:]):
+            e = q - p
+            cross = d[0] * e[1] - d[1] * e[0]
+            if abs(cross) < 1e-9:
+                continue
+            along = ((p[0] - a[0]) * e[1] - (p[1] - a[1]) * e[0]) / cross
+            on_road = ((p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0]) / cross
+            if 0 <= along <= 1 and 0 <= on_road <= 1:
+                slant = abs(cross) / (length * np.hypot(*e))
+                yield along * length, (road.width / 2 + GATE_ROOM) / max(slant, 0.35), e / np.hypot(*e), road.width
+
+
+def airfield_fence():
+    """The fence of the first military airfield, in straight lengths. Where a road goes through there is a gap, and a gate
+    of two leaves that stands open along the road."""
+    middle, reach = MILITARY[0]
+    lines = [w.line for w in ways if w.tags.get("barrier") == "fence" and np.hypot(*(w.line.mean(0) - middle)) < reach]
+    through = [r for r in (Road(np.asarray(line), width) for _, _, line, _, _, width, _, _, flags in load("roads") if not flags & 4) if np.hypot(*(r.line - middle).T).min() < reach + 1000]
+    out, gates = [], []
+
+    def length_of_fence(a, b):
+        d = b - a
+        length = float(np.hypot(*d))
+        pieces = max(int(np.ceil(length / 60)), 1)
+        if length >= 1.5:
+            for k in range(pieces):
+                at = a + d * ((k + 0.5) / pieces)
+                out.append(Thing(at[0], at[1], heading(d) % math.pi, length / pieces, 0.25, 2.5, FENCE))
+
+    for line in lines:
+        walked = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
+        gaps = []
+        for a, b, before in zip(line[:-1], line[1:], walked):
+            for along, half, way, width in crossings(a, b, through):
+                gaps.append((before + along - half, before + along + half))
+                gates.append((a + (b - a) * (along / np.hypot(*(b - a))), way, width))
+        for a, b, before in zip(line[:-1], line[1:], walked):
+            length = np.hypot(*(b - a))
+            start = before
+            for low, high in sorted(gaps) + [(before + length, math.inf)]:
+                low = min(low, before + length)
+                if low > start:
+                    length_of_fence(a + (b - a) * ((start - before) / length), a + (b - a) * ((low - before) / length))
+                start = max(start, min(high, before + length))
+    seen = []
+    for at, way, width in gates:
+        if any(np.hypot(*(at - other)) < 6 for other in seen):
+            continue
+        seen.append(at)
+        side = np.array([way[1], -way[0]])
+        leaf = max(width / 2 + GATE_ROOM, 2.0)
+        for hand in (-1, 1):
+            post = at + side * hand * (width / 2 + GATE_ROOM)
+            length_of_fence(post, post + way * leaf)
+    print("gates", len(seen), [tuple(np.round(at).astype(int).tolist()) for at in seen])
+    return out
+
+
+# --- tanks, masts, pylons ------------------------------------------------ ------------------------------------------------------------------------------
 def other_things():
     base = prep(unary_union([Polygon(outer).buffer(0) for a in areas if a.tags.get("landuse") == "military" or a.tags.get("military") in ("base", "airfield") for outer, _ in a.rings]))
     out = []
@@ -223,18 +291,7 @@ def other_things():
             if not base.contains(Point(at)):
                 out.append(Thing(at[0], at[1], 0.0, 2.4, 2.4, min(number(tags.get("height"), 42.0) or 42.0, 126.0), MAST))
 
-    middle, reach = MILITARY[0]
-    for way in ways:
-        if way.tags.get("barrier") != "fence" or np.hypot(*(way.line.mean(0) - middle)) >= reach:
-            continue
-        for a, b in zip(way.line[:-1], way.line[1:]):
-            d = b - a
-            length = float(np.hypot(*d))
-            pieces = max(int(np.ceil(length / 60)), 1)
-            if length >= 1.5:
-                for k in range(pieces):
-                    at = a + d * ((k + 0.5) / pieces)
-                    out.append(Thing(at[0], at[1], heading(d) % math.pi, length / pieces, 0.25, 2.5, FENCE))
+    out += airfield_fence()
     return out
 
 

@@ -14,13 +14,13 @@ from rasterio.crs import CRS
 from rasterio.transform import Affine
 from rasterio.warp import Resampling, reproject
 
-from frame import FAR_HALF, NODES, PROJECTION
+from frame import FAR_HALF, NODES, PROJECTION, load, nearest_node, walk
 from place import MAP_NUMBER, NAME
 
 FAR_CELLS = 2048                     # cover to the horizon, in cells of 240 m
 TILE = 256                           # heights along the side of a tile
 NEAR, FAR, COVER, TINT, FAR_COVER, FAR_WATER = range(6)
-FOREST, WATER, ICE = 0, 5, 7         # classes of cover, as in cover.py
+FOREST, GRAVEL, WATER, ICE, MUD = 0, 4, 5, 7, 8     # classes of cover, as in cover.py
 
 
 def far_cover():
@@ -67,6 +67,9 @@ for _ in range(2):
     far.append(halved(far[-1]))
 
 cover = np.load("out/cover.npy")
+# Where a road by the sea stands on what the survey calls water, it stands on rocks that were tipped there.
+bank = np.repeat(np.repeat((np.load("out/water.npy") == 1) & (near[0] > 0.6), 2, 0), 2, 1)
+cover[bank & np.isin(cover, (WATER, MUD))] = GRAVEL
 shares = far_cover()
 middle = slice(768, 1280)
 for share, kind in zip(shares, (FOREST, ICE, WATER)):
@@ -78,13 +81,13 @@ def packed(b):
     return zstandard.ZstdCompressor(level=19).compress(b)
 
 
-def heights_tile(a):
+def heights_tile(a, coarsest=0.8):
     """Its bytes, base, step, size unpacked and worst error. What is kept is how far each is from what its neighbours to
-    the west and south foretell, in steps that are finer where the ground is smoother."""
+    the west and south foretell, in steps that are finer where the ground is smoother, and no coarser than asked."""
     base = float(np.floor(a.min()))
     north, east = np.gradient(a)
     rough = np.percentile(np.hypot(east, north), 75)
-    step = 0.1 if rough < 2 else 0.2 if rough < 5 else 0.4 if rough < 11 else 0.8
+    step = min(0.1 if rough < 2 else 0.2 if rough < 5 else 0.4 if rough < 11 else 0.8, coarsest)
     q = np.rint((a - base) / step).astype(np.int64)
     foretold = np.zeros_like(q)
     foretold[0, 1:] = q[0, :-1]
@@ -110,6 +113,15 @@ two_tints = np.rint(tint[..., 0] / 17).astype(np.uint8) | ((np.rint(tint[..., 1]
 forest, ice, water = (np.clip(s, 0, 1) for s in shares)
 two_shares = (np.rint(forest * 7) * 15 / 7).astype(np.uint8) | ((np.rint(ice * 7) * 15 / 7).astype(np.uint8) << 4)
 
+# Wheels feel a coarse step: none under a road, and the finest on an airfield.
+coarsest = np.full((NODES // TILE, NODES // TILE), 0.8)
+for _, _, line, kind, *_ in load("roads"):
+    if kind not in (7, 10):      # tracks, taxiways
+        column, row = nearest_node(walk(line, 30.0)[0]).T // TILE
+        coarsest[row, column] = 0.2
+for row, column in np.argwhere(np.load("out/level.npy").reshape(NODES // TILE, TILE, NODES // TILE, TILE).max((1, 3)) > 0.98):
+    coarsest[row, column] = 0.1
+
 jobs = []
 for layer, levels in ((NEAR, near), (FAR, far)):
     for level, grid in enumerate(levels):
@@ -118,8 +130,17 @@ jobs += tiles(COVER, 0, cover, 512) + tiles(TINT, 0, two_tints, 256) + tiles(FAR
 # The horizon first and then from coarse to fine, so that the beginning of the file is already a world to fly in.
 turn = {FAR: 0, FAR_COVER: 1, FAR_WATER: 1, NEAR: 2, COVER: 3, TINT: 3}
 jobs.sort(key=lambda j: (turn[j[0]], -j[1], j[0], j[3], j[2]))
+
+
+def make(job):
+    layer, level, x, y, grid = job
+    if layer not in (NEAR, FAR):
+        return plain_tile(grid)
+    return heights_tile(grid, coarsest[y, x]) if (layer, level) == (NEAR, 0) else heights_tile(grid)
+
+
 with ThreadPoolExecutor(16) as pool:
-    done = list(pool.map(lambda j: (heights_tile if j[0] in (NEAR, FAR) else plain_tile)(j[4]), jobs))
+    done = list(pool.map(make, jobs))
 
 start = 32 + 40 * len(jobs)
 directory, bodies, at, worst = b"", [], start, 0
