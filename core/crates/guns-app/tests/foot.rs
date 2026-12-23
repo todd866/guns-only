@@ -179,10 +179,12 @@ fn what_cannot_be_done_is_found() {
     assert!(tell(&moved("gate", [0.0, 3.0])).contains("from the middle"));
     assert!(tell(&Place { heading_deg: 60.0, ..find("gate") }).contains("askew"));
     assert!(tell(&moved("ramp-road", [12.0, -30.0])).contains("something stands there"));
-    assert!(tell(&moved("gate-road", [0.0, 45.0])).contains("road"));
+    assert!(tell(&moved("gate-road", [0.0, -25.0])).contains("road"));
     assert!(tell(&moved("gate-road", [1.0e6, 0.0])).contains("not on the map"));
     let mut e = errand::find("to-the-jet").unwrap();
     e.legs[0].0 = By::Foot;
+    // From farther out than anybody walks.
+    e.from.at = [-38_326.0, -8_149.0];
     assert!(check::errand(&e, &*LAND, None).0.join("; ").contains("no way on foot"));
 }
 

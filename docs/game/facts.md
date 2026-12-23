@@ -156,7 +156,7 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - Where the jets, the cart and the line are, how hard the bar bangs, being put back a little after a touch, and that the one with the most room is left to himself. (invented)
 - What the tug and the truck weigh and how they slide is ours. No truck is as kind as this one when its back steps out. (invented)
 - The roads out of the gate and through Anchorage are where they are, from OpenStreetMap ([copyright](https://www.openstreetmap.org/copyright)). Other traffic brakes and hoots, and nobody is ever hurt. (invented)
-- The gate, where it stands, the hut, the guard and the card shown there are made up. Nothing about them is how a real one is run, and there is none in that place. (invented)
+- The gate, where it stands, the hut, the guard and the card shown there are made up. Nothing about them is how a real one is run, and it stands where the length of the drive wanted it, without a look at where any real one is. (invented)
 - A walk is 1.7 m/s and a run 5.2: brisk for both. (judgement)
 
 ## A gravel bar
