@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn he_is_a_man_with_ten_fingers() {
-        for (fine, most) in [(1.0, 110_000), (0.4, 40_000)] {
+        for (fine, most) in [(1.0, 110_000), (0.5, 48_000), (0.4, 40_000)] {
             let started = std::time::Instant::now();
             let m = model(fine).unwrap();
             println!("{} triangles, {} corners, {:.0} ms", m.indices.len() / 3, m.places.len(), started.elapsed().as_secs_f64() * 1e3);

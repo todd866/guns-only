@@ -87,11 +87,9 @@ impl Guest {
         let mut rng = Rng::stream(seed, "guest", role as u64);
         let need = if rng.chance(0.5) { Sign::Gear } else { Sign::LandNow };
         let together = [Sign::Gear, Sign::Flaps, Sign::SpeedBrake][rng.below(3) as usize];
-        let wants = if role == 0 {
-            [Said::Sign(need), Said::Number(1 + rng.below(9) as u8, rng.below(10) as u8)]
-        } else {
-            [Said::Number(rng.below(4) as u8, 1 + rng.below(9) as u8), Said::Sign(together)]
-        };
+        // A load of fuel that the jet holds, and a runway that there can be.
+        let figures = |n: u32| Said::Number((n / 10) as u8, (n % 10) as u8);
+        let wants = if role == 0 { [Said::Sign(need), figures(6 + rng.below(33))] } else { [figures(1 + rng.below(36)), Said::Sign(together)] };
         Guest::new(role, Manner::Ordinary(seed), &wants)
     }
 
@@ -128,7 +126,7 @@ impl Guest {
             }
             Turn::Reads(options) if !mine && (1.8..1.92).contains(&self.t) => {
                 let Some(said) = talk.said() else { return keys };
-                let took = if self.manner == Manner::Slips || self.errs(talk.step, 0.38) { Talk::slip(said) } else { said };
+                let took = if self.manner == Manner::Slips || self.errs(talk.step, 0.38) { Talk::slip(said, talk.about()) } else { said };
                 if self.manner == Manner::Unsure && talk.times_again() == 0 {
                     keys.again = true;
                     return keys;

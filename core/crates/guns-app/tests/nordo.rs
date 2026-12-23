@@ -12,7 +12,7 @@ use guns_core::{Device, DeviceInput, Held, V3, button};
 
 fn talked(one: Manner, two: Manner, wants: Said, most: f64) -> Talk {
     let mut talk = Talk::new(3);
-    let mut pair = [Guest::new(0, one, &[wants, Said::Number(6, 3)]), Guest::new(1, two, &[Said::Number(2, 4), Said::Sign(Sign::Gear)])];
+    let mut pair = [Guest::new(0, one, &[wants, Said::Number(2, 3)]), Guest::new(1, two, &[Said::Number(2, 4), Said::Sign(Sign::Gear)])];
     while talk.turn != Turn::Over && talk.time < most {
         let keys = [pair[0].keys(&talk), pair[1].keys(&talk)];
         talk.step(&keys);
@@ -32,7 +32,7 @@ fn pairs(talk: &Talk) -> Vec<(Said, Said)> {
 fn two_who_are_clear_understand_each_other() {
     for wants in [GEAR, NOW] {
         let talk = talked(Manner::Clear, Manner::Clear, wants, 120.0);
-        assert_eq!(pairs(&talk), [wants, Said::Number(6, 3), Said::Number(2, 4), GEAR].map(|s| (s, s)));
+        assert_eq!(pairs(&talk), [wants, Said::Number(2, 3), Said::Number(2, 4), GEAR].map(|s| (s, s)));
         assert_eq!(talk.lines.len(), ORDER.len());
         assert!((35.0..100.0).contains(&talk.time), "{}", talk.time);
     }
@@ -46,9 +46,9 @@ fn a_fist_in_a_hurry_says_land_now() {
 }
 
 #[test]
-fn six_thousand_three_hundred_is_taken_as_three_thousand_six_hundred() {
+fn two_thousand_three_hundred_is_taken_as_three_thousand_two_hundred() {
     let talk = talked(Manner::Clear, Manner::Slips, GEAR, 120.0);
-    assert_eq!(pairs(&talk)[..2], [(GEAR, NOW), (Said::Number(6, 3), Said::Number(3, 6))]);
+    assert_eq!(pairs(&talk)[..2], [(GEAR, NOW), (Said::Number(2, 3), Said::Number(3, 2))]);
     assert_eq!(talk.lines.iter().filter(|l| l.is_right()).count(), 2);
 }
 
@@ -68,7 +68,7 @@ fn nobody_says_anything_for_somebody_who_is_asleep() {
 #[test]
 fn it_is_all_gone_through_again() {
     let mut talk = Talk::new(3);
-    let mut pair = [Guest::new(0, Manner::Clear, &[GEAR, Said::Number(6, 3)]), Guest::new(1, Manner::Slips, &[Said::Number(2, 4), GEAR])];
+    let mut pair = [Guest::new(0, Manner::Clear, &[GEAR, Said::Number(2, 3)]), Guest::new(1, Manner::Slips, &[Said::Number(2, 4), GEAR])];
     let (mut first, mut second) = (Vec::new(), Vec::new());
     while talk.turn != Turn::Over && talk.time < 120.0 {
         let keys = [pair[0].keys(&talk), pair[1].keys(&talk)];

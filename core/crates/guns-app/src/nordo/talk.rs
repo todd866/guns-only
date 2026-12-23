@@ -7,6 +7,7 @@
 use super::hand::{Hand, Keys, Made};
 use super::signs::Sign;
 use guns_core::{DT, Rng};
+use guns_flight::trainer::data::FULL_LB;
 
 /// Something said, or taken to be said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,7 +234,7 @@ impl Talk {
 
     /// What it was, and three things that it could be taken for, in no order.
     fn options(&mut self, said: Said) -> [Said; 4] {
-        let mut four = mistakes(said);
+        let mut four = mistakes(said, self.about());
         for i in (1..4).rev() {
             four.swap(i, self.rng.below(i as u32 + 1) as usize);
         }
@@ -241,8 +242,8 @@ impl Talk {
     }
 
     /// What somebody who misread it would most easily take it for.
-    pub fn slip(said: Said) -> Said {
-        mistakes(said)[1]
+    pub fn slip(said: Said, about: About) -> Said {
+        mistakes(said, about)[1]
     }
     pub fn said(&self) -> Option<Said> {
         self.said
@@ -255,18 +256,30 @@ impl Talk {
 /// The second figure has not come yet.
 const NONE: u8 = 255;
 
+/// Whether a pilot could believe it: a runway that there can be, and no more fuel than the jet holds.
+pub fn could_be(said: Said, about: About) -> bool {
+    match (said, about) {
+        (Said::Number(a, b), About::Runway) => (1..=36).contains(&(a * 10 + b)),
+        (Said::Number(a, b), About::Fuel) => a * 10 + b > 0 && f64::from(a) * 1_000.0 + f64::from(b) * 100.0 <= FULL_LB,
+        _ => true,
+    }
+}
+
 /// What it was, and then what it is most easily taken for, the likeliest first.
-fn mistakes(said: Said) -> [Said; 4] {
+fn mistakes(said: Said, about: About) -> [Said; 4] {
     match said {
         Said::Number(a, b) => {
             // The wrong way round, a hand on its side that was not seen to be, or a finger more or less.
             let turned = |n: u8| if n > 5 { n - 5 } else if n > 0 && n < 5 { n + 5 } else { 5 - n };
-            let near = |n: u8| if n == 5 || n == 9 { n - 1 } else { n + 1 };
-            let all = [Said::Number(b, a), Said::Number(a, turned(b)), Said::Number(near(a), b), Said::Number(a, near(b)), Said::Number(turned(a), b)];
+            let (more, less) = (|n: u8| (n + 1).min(9), |n: u8| n.saturating_sub(1));
+            let near = [(b, a), (a, turned(b)), (a, less(b)), (less(a), b), (a, more(b)), (more(a), b), (turned(a), b)];
+            // For something nobody could have meant there may be too few of those: then whatever is nearest.
+            let mut rest: Vec<(u8, u8)> = (0..100).map(|n| (n / 10, n % 10)).collect();
+            rest.sort_by_key(|(x, y)| (x * 10 + y).abs_diff(a * 10 + b));
             let mut four = [said; 4];
             let mut n = 1;
-            for one in all {
-                if n < 4 && !four[..n].contains(&one) {
+            for one in near.into_iter().chain(rest).map(|(a, b)| Said::Number(a, b)) {
+                if n < 4 && could_be(one, about) && !four[..n].contains(&one) {
                     four[n] = one;
                     n += 1;
                 }
@@ -297,12 +310,19 @@ mod tests {
     fn there_are_always_four_things_it_could_be() {
         let numbers = (0..10).flat_map(|a| (0..10).map(move |b| Said::Number(a, b)));
         for said in numbers.chain(Sign::ALL.map(Said::Sign)) {
-            let four = mistakes(said);
-            assert_eq!(four[0], said);
-            assert!((1..4).all(|i| !four[..i].contains(&four[i])), "{four:?}");
-            assert!(four.iter().all(|s| !matches!(s, Said::Number(a, b) if *a > 9 || *b > 9)));
+            for about in [About::Need, About::Fuel, About::Runway] {
+                let four = mistakes(said, about);
+                assert_eq!(four[0], said);
+                assert!((1..4).all(|i| !four[..i].contains(&four[i])), "{four:?}");
+                // Whatever he made of it himself, nobody is offered a runway or a load of fuel that there cannot be.
+                assert!(four[1..].iter().all(|s| could_be(*s, about)), "{about:?} {four:?}");
+            }
         }
-        assert_eq!(Talk::slip(Said::Number(6, 3)), Said::Number(3, 6));
-        assert_eq!(Talk::slip(Said::Sign(Sign::Gear)), Said::Sign(Sign::LandNow));
+        let n = Said::Number;
+        assert_eq!(mistakes(n(1, 8), About::Runway), [n(1, 8), n(1, 3), n(1, 7), n(0, 8)]);
+        assert_eq!(mistakes(n(2, 6), About::Fuel), [n(2, 6), n(2, 1), n(2, 5), n(1, 6)]);
+        assert_eq!(Talk::slip(n(2, 3), About::Fuel), n(3, 2));
+        assert_eq!(Talk::slip(Said::Sign(Sign::Gear), About::Need), Said::Sign(Sign::LandNow));
+        assert!(!could_be(n(3, 9), About::Fuel) && !could_be(n(3, 7), About::Runway) && !could_be(n(0, 0), About::Runway));
     }
 }

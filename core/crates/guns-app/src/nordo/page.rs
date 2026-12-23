@@ -48,8 +48,8 @@ pub fn means(said: Said, about: About) -> String {
 fn asks(about: About) -> &'static str {
     match about {
         About::Need => "WHEELS DOWN, OR YOU MUST LAND NOW. TELL HIM WHICH",
-        About::Fuel => "HOW MUCH FUEL DO YOU HAVE? TELL HIM ANY NUMBER",
-        About::Runway => "WHICH RUNWAY? TELL HIM TWO FIGURES",
+        About::Fuel => "HOW MUCH FUEL? THE JET HOLDS 3,800. TELL HIM",
+        About::Runway => "WHICH RUNWAY, FROM 01 TO 36? TELL HIM",
         About::Together => "WHEELS, FLAPS OR SPEED BRAKE. PICK ONE. ON THE NOD YOU BOTH DO IT",
     }
 }
