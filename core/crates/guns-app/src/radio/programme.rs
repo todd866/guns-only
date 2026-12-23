@@ -122,8 +122,10 @@ pub fn station(set: Set, id: &str, text: &str, before: usize) -> Result<Station,
             let read = match key {
                 "days" => days(value).map(|d| b.days = d),
                 "needs" => needs(value, 0).map(|n| b.needs = n),
-                "gives" => Some(b.gives = listed(value).map(Into::into).collect()),
-                "about" => Some(b.about = listed(value).map(Into::into).collect()),
+                "gives" | "about" => {
+                    *(if key == "gives" { &mut b.gives } else { &mut b.about }) = listed(value).map(Into::into).collect();
+                    Some(())
+                }
                 _ => None,
             };
             if read.is_none() {

@@ -49,7 +49,6 @@ pub mod tow;
 pub mod wheels;
 mod pace;
 pub mod pair;
-#[allow(rustdoc::private_intra_doc_links)]
 pub mod radio;
 pub mod runway;
 mod safety;
