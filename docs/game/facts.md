@@ -91,7 +91,7 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - Nobody publishes who flies up the Knik or how high. Ours are a Cub that looks at the river, one that lands on a gravel bar, and a tour helicopter that stops at the ice. (invented)
 - Meeting head on, each aircraft turns to its right, and the one being overtaken has the right of way: 14 CFR 91.113 ([text](https://www.law.cornell.edu/cfr/text/14/91.113)). Ours see the player early and do all of the giving way, and none of them speaks. (judgement)
 - A small one at Merrill or Palmer goes round over the runway while the player is near, and nobody leaves Anchorage to the north while a jet is low by Elmendorf. (invented)
-- There are no names, colours or tail numbers of real companies on any of them.
+- There are no names, colours or tail numbers of real companies on any of them. (judgement)
 
 ## Helicopters
 

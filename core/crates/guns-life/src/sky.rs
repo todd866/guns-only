@@ -155,9 +155,9 @@ fn paint(shape: Shape, chance: f64) -> [f32; 3] {
     }
 }
 
-/// How each looks before it is lit: `lamp` is the landing lights, 0..1.
-fn body(shape: Shape, tint: [f32; 3], at: V3, turn: Quat, vel: V3, flies: bool, wheels_up: f32, lamp: f32) -> Body {
-    Body { shape, at, turn, scale: 1.0, tint, pose: [0.0, wheels_up, if flies { 1.0 } else { 0.0 }, lamp], vel }
+/// One that stands where it is.
+fn body(shape: Shape, tint: [f32; 3], at: V3, turn: Quat) -> Body {
+    Body { shape, at, turn, scale: 1.0, tint, pose: [0.0; 4], vel: V3::ZERO }
 }
 
 impl Sky {
@@ -274,7 +274,8 @@ impl Sky {
             let lean = if flies { s.bank + c.now.leans } else { 0.0 };
             // The big ones show their landing lights the whole way down. The rest when it is getting dark.
             let lamp = if speed < 0.5 { 0.0 } else if is_heavy(c.fleet) { if at.y < 3_000.0 { 1.0 } else { 0.0 } } else { lamps };
-            out.add(body(shape, tint, at, Quat::from_heading_pitch_bank(s.heading, nose, lean), s.vel + c.now.moves, flies, wheels_up as f32, lamp));
+            let turn = Quat::from_heading_pitch_bank(s.heading, nose, lean);
+            out.add(Body { pose: [0.0, wheels_up as f32, if flies { 1.0 } else { 0.0 }, lamp], vel: s.vel + c.now.moves, ..body(shape, tint, at, turn) });
             if afloat && speed > 0.8 && out.wakes.len() < out.wakes.capacity() {
                 out.wakes.push(Wake { at: at + V3::UP * 0.05, heading: s.heading as f32, long: (14.0 + 5.0 * speed) as f32, strength: (speed / 7.0).min(1.0) as f32 });
             }
@@ -363,7 +364,7 @@ fn give_way(now: &mut Now, at: V3, vel: V3, heading: f64, miss: Option<(V3, f64)
         now.aside = level * (FAR[0] / level.length()) + V3::UP * now.aside.y;
     }
     // Down only as far as there is air under him.
-    let floor = (ground(land, at) + 60.0 - (at.y - now.aside.y)).min(0.0).max(-FAR[1]);
+    let floor = (ground(land, at) + 60.0 - (at.y - now.aside.y)).clamp(-FAR[1], 0.0);
     now.aside.y = now.aside.y.clamp(floor, FAR[1]);
     let right = V3::from_heading(heading + deg(90.0), 0.0);
     let pushed = if dt > 0.0 { (now.moves - was).dot(right) / dt } else { 0.0 };
@@ -398,6 +399,9 @@ const DAY: f64 = 7_200.0;
 /// How far apart they are to be at the least, metres, with height counted three times.
 const ROOM: f32 = 900.0;
 
+/// Where somebody is at each look, with height counted three times, or nothing while he stands or is gone.
+type Looks = Vec<Option<[f32; 3]>>;
+
 fn bounds(steps: &[Option<[f32; 3]>]) -> [[f32; 3]; 2] {
     steps.iter().flatten().fold([[f32::MAX; 3], [f32::MIN; 3]], |[low, high], p| [core::array::from_fn(|k| low[k].min(p[k])), core::array::from_fn(|k| high[k].max(p[k]))])
 }
@@ -408,7 +412,7 @@ fn timetable(plans: impl IntoIterator<Item = Plan>, seed: u32) -> Vec<Craft> {
     let looks = (DAY / LOOK) as usize;
     let mut craft: Vec<Craft> = Vec::new();
     // Where each is at every look, height counted three times, and whether he is moving.
-    let mut taken: Vec<([[f32; 3]; 2], Vec<Option<[f32; 3]>>)> = Vec::new();
+    let mut taken: Vec<([[f32; 3]; 2], Looks)> = Vec::new();
     for (n, plan) in plans.into_iter().enumerate() {
         let own = hash(n as i32, 31, seed);
         let lasts = plan.way.lasts();
@@ -418,7 +422,7 @@ fn timetable(plans: impl IntoIterator<Item = Plan>, seed: u32) -> Vec<Craft> {
             (1..=60).rev().map(|parts| DAY / f64::from(parts)).find(|t| *t >= least).unwrap_or(DAY)
         });
         let hurry = if plan.every.is_some() || plan.way.waits() && every > lasts { 1.0 } else { lasts / every };
-        let steps: Vec<Option<[f32; 3]>> = (0..looks)
+        let steps: Looks = (0..looks)
             .map(|k| {
                 let t = (k as f64 * LOOK).rem_euclid(every) * hurry;
                 let (here, soon) = (plan.way.place(t.min(lasts)), plan.way.place((t + 1.0).min(lasts)));
@@ -429,7 +433,7 @@ fn timetable(plans: impl IntoIterator<Item = Plan>, seed: u32) -> Vec<Craft> {
         let apart = every / f64::from(plan.many);
         // Most of them never come anywhere near each other, and no small one crosses the way of the big ones.
         let mine = bounds(&steps);
-        let near: Vec<&Vec<Option<[f32; 3]>>> = taken.iter().zip(&craft).filter(|((b, _), c)| is_heavy(c.fleet) == is_heavy(plan.fleet) && (0..3).all(|k| mine[0][k] < b[1][k] + ROOM && b[0][k] < mine[1][k] + ROOM)).map(|((_, way), _)| way).collect();
+        let near: Vec<&Looks> = taken.iter().zip(&craft).filter(|((b, _), c)| is_heavy(c.fleet) == is_heavy(plan.fleet) && (0..3).all(|k| mine[0][k] < b[1][k] + ROOM && b[0][k] < mine[1][k] + ROOM)).map(|((_, way), _)| way).collect();
         // The least room anybody would have, or anything less than `best` once it is known to be that.
         let room = |shift: usize, best: f32| {
             let mut least = f32::MAX;
@@ -733,7 +737,7 @@ fn parked(land: &dyn Country, seed: u32) -> Vec<Body> {
             let at = [(0, i), (1, j)].map(|(a, n)| lot.from[a] + (lot.to[a] - lot.from[a]).signum() * step[a] * f64::from(n));
             let shape = lot.of[(pick(own, k, 2) * lot.of.len() as f64) as usize % lot.of.len()];
             let turn = Quat::from_heading_pitch_bank(faces + 0.10 * (pick(own, k, 3) - 0.5), 0.0, 0.0);
-            out.push(body(shape, paint(shape, pick(own, k, 4)), V3 { x: at[0], y: land.height(at[0], at[1]), z: at[1] }, turn, V3::ZERO, false, 0.0, 0.0));
+            out.push(body(shape, paint(shape, pick(own, k, 4)), V3 { x: at[0], y: land.height(at[0], at[1]), z: at[1] }, turn));
         }
     }
     // Along the shores of the lake, nose out, wherever there is water in front and land behind.
@@ -758,7 +762,7 @@ fn parked(land: &dyn Country, seed: u32) -> Vec<Body> {
         }
         docks.push(at);
         let turn = Quat::from_heading_pitch_bank(deg(45.0 * f64::from(out_to)), 0.0, 0.0);
-        out.push(body(Shape::FloatPlane, paint(Shape::FloatPlane, pick(seed, k, 52)), V3 { x: at[0], y: land.height(at[0], at[1]), z: at[1] }, turn, V3::ZERO, false, 0.0, 0.0));
+        out.push(body(Shape::FloatPlane, paint(Shape::FloatPlane, pick(seed, k, 52)), V3 { x: at[0], y: land.height(at[0], at[1]), z: at[1] }, turn));
     }
     out
 }
