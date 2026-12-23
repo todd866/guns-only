@@ -1,58 +1,163 @@
-//! People who back up a C-17: some who can, some who cannot, and nobody at all.
+//! People who back up a C-17: some who can, some who cannot, and nobody at all. They have controllers in their hands and
+//! press what a person could.
 
-use guns_app::back::body::{Drive, Part};
-use guns_app::back::{Ask, Back, Crew, Look, Orders, RULE, Stage, Word, crew::{Caller, Seen}, spots::GOES};
+use guns_app::back::guest::{Guest, Manner};
+use guns_app::back::{Back, Crew, RULE, Stage, Went, spots::GOES};
+use guns_core::{Device, DeviceInput};
 
-/// Somebody who only hears. He takes a while to act on a word.
-#[derive(Default)]
-struct Driver {
-    heard: Vec<(f64, f64)>,
-    late: f64,
-    lever: f64,
+struct Couch {
+    back: Back,
+    guests: Vec<Guest>,
+    seconds: f64,
 }
 
-impl Driver {
-    fn new(late: f64) -> Driver {
-        Driver { late, ..Default::default() }
+impl Couch {
+    fn new(crew: Crew, guests: &[(Device, Manner)]) -> Couch {
+        let mut back = Back::new();
+        let there = std::array::from_fn(|i| i < guests.len());
+        back.meet(there, there);
+        back.devices[0] = guests[0].0;
+        back.start(crew, 0);
+        Couch { back, guests: guests.iter().enumerate().map(|(i, (device, manner))| Guest::new(i, *device, *manner)).collect(), seconds: 0.0 }
     }
-    fn drive(&mut self, b: &Back) -> Drive {
-        self.heard.push((b.time, b.told));
-        let old = self.heard.iter().rev().find(|h| h.0 <= b.time - self.late).map_or(0.0, |h| h.1);
-        let press = b.cleared == b.braked && b.time > 1.0 && b.silent > self.late;
-        Drive { steer: old / 40.0, more: self.lever, press, ..Default::default() }
+
+    fn picture(&mut self) {
+        let mut all: [Option<DeviceInput>; 4] = [None; 4];
+        for (i, guest) in self.guests.iter_mut().enumerate() {
+            all[i] = Some(guest.input(&self.back));
+        }
+        self.back.read(&all, 1920.0, None);
+        self.back.tick();
+        self.back.tick();
+        self.seconds += 1.0 / 60.0;
+    }
+
+    /// Plays one go to its end, or for so long.
+    fn go(&mut self, most: f64) -> Option<Went> {
+        self.seconds = 0.0;
+        self.back.voice.log.clear();
+        while self.back.stage == Stage::Backing && self.seconds < most {
+            self.picture();
+        }
+        println!("--- {}, {:.0} s ---", GOES[self.back.go].name, self.seconds);
+        self.back.voice.log.iter().for_each(|l| println!("  {l}"));
+        let went = (self.back.stage == Stage::Over).then(|| *self.back.last().unwrap());
+        println!("{went:?}");
+        went
+    }
+
+    fn all_three(&mut self) -> Vec<(Went, f64)> {
+        (0..3).map(|go| {
+            let went = self.go(120.0).unwrap_or_else(|| panic!("go {go} has no end"));
+            assert_eq!(went.go, go);
+            self.back.go_on(false);
+            (went, self.seconds)
+        }).collect()
     }
 }
 
-/// Plays one go to its end, or for so long.
-fn one(b: &mut Back, most: f64, mut who: impl FnMut(&Back) -> Orders) -> f64 {
-    let from = b.time;
-    while b.stage == Stage::Backing && b.time - from < most {
-        let orders = who(b);
-        b.step(&orders);
+fn well(all: &[(Went, f64)]) {
+    for (w, seconds) in all {
+        assert!(w.kept_the_rule() && !w.touched(), "{w:?}");
+        assert!((15.0..75.0).contains(seconds), "{seconds}");
+        assert!(w.cart || w.off[0].abs() < 3.0 && w.off[1].abs() < 2.5, "{w:?}");
+        assert_eq!(w.silences, 0);
     }
-    b.time - from
+    assert!(all[2].0.cart && all[1].0.nearest.0 < 1.6 * RULE, "the second is meant to be tight");
 }
 
-fn say(b: &Back) {
-    println!("--- {} ---", GOES[b.go].name);
-    b.voice.log.iter().for_each(|l| println!("  {l}"));
-    if let Some(w) = b.last() {
-        println!("{:?} rule {}", w, w.nearest.0 / RULE);
+#[test]
+fn somebody_who_listens_gets_there_with_anything_in_their_hands() {
+    for device in [Device::Pad, Device::Keyboard, Device::Remote] {
+        well(&Couch::new(Crew::Drives, &[(device, Manner::Good)]).all_three());
     }
 }
 
 #[test]
-fn somebody_who_listens_gets_there_three_times() {
-    let mut b = Back::new(Crew::Drives, Stage::Choosing);
-    b.start(Crew::Drives);
-    for go in 0..3 {
-        let mut driver = Driver::new(0.5);
-        let long = one(&mut b, 120.0, |b| Orders { drive: driver.drive(b), ..Default::default() });
-        println!("{long:.0} s");
-        say(&b);
-        assert_eq!((b.stage, b.go), (Stage::Over, go));
-        b.voice.log.clear();
-        b.go_on(false);
+fn somebody_who_watches_gets_him_there() {
+    for device in [Device::Pad, Device::Keyboard, Device::Remote] {
+        well(&Couch::new(Crew::OnTheRamp, &[(device, Manner::Good)]).all_three());
     }
-    let _ = (Ask::default(), Look::Back, Word::Stop, Part::Tail, Caller::default(), |s: Seen| s.held);
+}
+
+#[test]
+fn two_do_it_together_and_change_places() {
+    let mut c = Couch::new(Crew::Drives, &[(Device::Pad, Manner::Good), (Device::Remote, Manner::Good)]);
+    assert_eq!((c.back.pilot, c.back.master), (Some(0), Some(1)));
+    well(&c.all_three());
+    assert_eq!((c.back.stage, c.back.pilot, c.back.master), (Stage::Done, Some(1), Some(0)));
+    well(&Couch::new(Crew::Both, &[(Device::Keyboard, Manner::Good)]).all_three());
+}
+
+/// The picture is the other way round. Whoever steers by it ends up somewhere, and nothing explodes.
+#[test]
+fn the_wrong_way_is_the_wrong_way() {
+    let mut c = Couch::new(Crew::Drives, &[(Device::Pad, Manner::WrongWay)]);
+    let w = c.go(120.0).expect("it ends");
+    assert!(w.off[1].abs() > 3.0 || !w.kept_the_rule(), "{w:?}");
+}
+
+/// Quiet for four seconds and it stops, whoever drives, and it stays stopped.
+#[test]
+fn a_loadmaster_who_says_nothing_stops_it() {
+    for guests in [vec![(Device::Pad, Manner::Silent)], vec![(Device::Pad, Manner::Silent), (Device::Pad, Manner::NoBrake)]] {
+        let mut c = Couch::new(Crew::OnTheRamp, &guests);
+        let from = c.back.body.at;
+        assert_eq!(c.go(60.0), None);
+        let far = guns_core::v3(c.back.body.at[0] - from[0], 0.0, c.back.body.at[1] - from[1]).length();
+        assert!(c.back.nobody && c.back.body.stopped() && (0.5..9.0).contains(&far), "{far}");
+    }
+}
+
+/// "Stop" is obeyed even by somebody who does not.
+#[test]
+fn stop_means_now() {
+    let mut c = Couch::new(Crew::Drives, &[(Device::Pad, Manner::NoBrake)]);
+    let w = c.go(120.0).expect("it ends");
+    assert!(w.ran_on < 7.0 && !w.touched(), "{w:?}");
+    let good = Couch::new(Crew::Drives, &[(Device::Pad, Manner::Good)]).go(120.0).unwrap();
+    assert!(w.ran_on > good.ran_on + 0.5, "{} {}", w.ran_on, good.ran_on);
+}
+
+/// He never looks at the wing, so the pilot does as he is told and hits the cart. Then it is the same go again.
+#[test]
+fn a_loadmaster_who_only_says_straight_back_finds_the_cart() {
+    let mut c = Couch::new(Crew::OnTheRamp, &[(Device::Pad, Manner::Useless)]);
+    c.back.begin(2);
+    let w = c.go(120.0).expect("it ends");
+    assert!(w.touched() && w.nearest.1 == "the light cart", "{w:?}");
+    assert!(c.back.body.stopped() && c.back.bump.is_some());
+    c.back.go_on(true);
+    assert_eq!((c.back.go, c.back.stage, c.back.went.len(), c.back.bump), (2, Stage::Backing, 0, None));
+}
+
+#[test]
+fn nobody_at_the_controls_is_nobody_hurt() {
+    let mut c = Couch::new(Crew::Drives, &[(Device::Pad, Manner::Asleep)]);
+    let from = c.back.body.at;
+    assert_eq!(c.go(60.0), None);
+    assert_eq!(c.back.body.at, from);
+    assert!(c.back.voice.log.len() < 16, "he does not nag: {}", c.back.voice.log.len());
+}
+
+/// A battery dies in the middle of it. The game takes that job and gives it back.
+#[test]
+fn when_a_controller_goes_the_game_does_that_job() {
+    let mut c = Couch::new(Crew::Drives, &[(Device::Pad, Manner::Good), (Device::Pad, Manner::Asleep)]);
+    let both = [true, true, false, false];
+    c.back.meet(both, both);
+    (0..60 * 5).for_each(|_| c.picture());
+    assert!(c.back.voice.log.is_empty());
+    c.back.meet(both, [true, false, false, false]);
+    assert!(c.go(120.0).is_some_and(|w| w.kept_the_rule()));
+}
+
+#[test]
+fn the_same_hands_back_it_up_the_same() {
+    let run = || {
+        let mut c = Couch::new(Crew::Drives, &[(Device::Keyboard, Manner::Good)]);
+        c.go(120.0);
+        (c.back.body, c.back.voice.log.clone())
+    };
+    assert_eq!(run(), run());
 }

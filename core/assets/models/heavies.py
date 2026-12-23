@@ -164,7 +164,7 @@ def airlifter(open=False):
     if open:
         hinge = (-10.5, 3.19, 3.18, .65, 0)
         s.loft(front + [hinge] + back, windows, keep=lambda i, a: i not in (6, 7) or abs(a - .5) > .17)
-        hold(s, [(z, .965 * rx, .965 * ry, y, x) for z, rx, ry, y, x in [(2, 3.43, 3.55, .2, 0), front[-1], hinge] + back])
+        hold(s, [(z, .965 * rx, .965 * ry, y, x) for z, rx, ry, y, x in [(2, 3.43, 3.55, .2, 0), front[-1], hinge] + back[:2]])
     else:
         s.loft(front + back, windows)
     # A fairing where the wing goes over, and the bulges the wheels fold into.
@@ -187,7 +187,9 @@ def airlifter(open=False):
 
 def hold(s, rings):
     """The back of the hold, the ramp let down level with its floor, and the wheels it stands on."""
-    s.loft(rings, lambda i, a: "pale" if abs(a - .5) > .3 else "metal", inside=True, caps=False, keep=lambda i, a: i == 4 or abs(a - .5) > (.17 if i > 1 else .1))
+    s.loft(rings, lambda i, a: "pale" if abs(a - .5) > .3 else "metal", inside=True, caps=False, keep=lambda i, a: abs(a - .5) > (.17 if i > 1 else .1))
+    z, rx, ry, y, x = rings[-1]
+    s.face([(x + rx * math.sin(k / 20 * math.tau), y + ry * math.cos(k / 20 * math.tau), z + .02) for k in range(20)], "pale", (x, y, z - 9))
     s.slab([(-2.75, FLOOR, 2), (2.75, FLOOR, 2), (2.75, FLOOR, -10.4), (-2.75, FLOOR, -10.4)], .3, "metal")
     s.slab([(-2.6, FLOOR, -10.5), (2.6, FLOOR, -10.5), (2.5, FLOOR - .25, -16.8), (-2.5, FLOOR - .25, -16.8)], .35, "metal")
     # Rows for the rollers, and the edge that nobody steps over.

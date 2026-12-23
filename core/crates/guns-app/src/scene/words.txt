@@ -120,3 +120,53 @@
  | One minute inside. Passed.
 [box.badly] TEACHER
  | Time is up. Land whenever you like.
+
+# ---- Two to a crew ----
+# The words of a public hoist manual (Orange County Sheriff, 2019, pages 43 to 49): see docs/game/facts.md. "At the door" and the
+# words for a swing are ours.
+[crew.final] PILOT*
+ | We are on final approach.
+[crew.copy] HOIST OPERATOR*
+ | Copy final approach. I have the target area in sight.
+[crew.go.forward] HOIST OPERATOR*
+ | Forward {n}.
+[crew.go.back] HOIST OPERATOR*
+ | Aft {n}.
+[crew.go.left] HOIST OPERATOR*
+ | Left {n}.
+[crew.go.right] HOIST OPERATOR*
+ | Right {n}.
+[crew.count] HOIST OPERATOR*
+ | {n}.
+[crew.stop.forward] HOIST OPERATOR*
+ | Stop your forward.
+[crew.stop.back] HOIST OPERATOR*
+ | Stop your aft.
+[crew.stop.left] HOIST OPERATOR*
+ | Stop your left.
+[crew.stop.right] HOIST OPERATOR*
+ | Stop your right.
+[crew.hold] HOIST OPERATOR*
+ | Hold your position.
+[crew.hook] HOIST OPERATOR*
+ | Hook's on the way down.
+[crew.hand] HOIST OPERATOR*
+ | The hook is in the rescuer's hand.
+[crew.signal] RESCUER
+ | One hand circling above the head.
+[crew.tension] HOIST OPERATOR*
+ | The load is centered. I am taking tension to the wire.
+[crew.load] HOIST OPERATOR*
+ | You have the load. How's your power?
+[crew.power] PILOT*
+ | Power is good.
+[crew.second] HOIST OPERATOR*
+ | Getting the secondary.
+[crew.up] HOIST OPERATOR*
+ | The load is coming up and flying well.
+[crew.swing] HOIST OPERATOR*
+ | The load is swinging.
+[crew.door] HOIST OPERATOR*
+ | The load is at the door.
+[crew.safety] HOIST OPERATOR*
+ | The load is on safety.

@@ -40,7 +40,7 @@ const PARKED: [(JetKind, [f64; 2]); 4] = [
 ];
 /// The light cart, from the mark: out to one side, where the outer engine on the left has to pass. Whoever looks straight
 /// back sees it slide out of the picture.
-const CART: [f64; 2] = [6.0, -20.0];
+const CART: [f64; 2] = [6.0, -22.5];
 
 fn on_the_apron([ahead, right]: [f64; 2]) -> [f64; 2] {
     let (s, c) = sin_cos(deg(FACES));
@@ -53,6 +53,11 @@ impl Go {
     }
     pub fn begin(&self) -> Body {
         Body::new(self.place(self.from), deg(FACES + self.off))
+    }
+    /// The main wheels have left the paving.
+    pub fn on_grass(&self, body: &Body) -> bool {
+        let [ahead, right] = self.off(body).0;
+        (self.mark[0] + ahead).abs() > 72.0 || (self.mark[1] + right).abs() > 156.0
     }
     /// Where the main wheels are from the mark, ahead and right, metres, and how far the nose is off, radians.
     pub fn off(&self, body: &Body) -> ([f64; 2], f64) {

@@ -148,7 +148,7 @@ def main(assets, out, code, sound):
     put("jet-color", False, color, squeeze=False)
     put("jet-planes", False, planes, squeeze=False)
     color, planes = skin(models / "cockpit_color.png", models / "cockpit_detail.png", 2048, 88)
-    for name in ("airlifter.glb", "tanker.glb", "radar.glb", "heavies_color.png", "heavies_detail.png"):
+    for name in ("airlifter.glb", "airlifter_open.glb", "tanker.glb", "radar.glb", "heavies_color.png", "heavies_detail.png"):
         put(name.split(".")[0], False, (models / name).read_bytes())
     put("cockpit", False, (models / "cockpit.glb").read_bytes())
     put("cockpit-color", False, color, squeeze=False)

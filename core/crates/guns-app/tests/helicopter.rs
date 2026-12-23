@@ -59,7 +59,8 @@ impl Player {
     }
     /// The page of things to fly, from the pause menu, and this line of the helicopter's page.
     fn choose_trip(&mut self, trip: Go) {
-        let line = Go::HELICOPTER.iter().position(|go| *go == trip).unwrap();
+        let trips: &[Go] = if self.device == Device::Touch { &Go::HELICOPTER } else { &Go::HELICOPTER_FOR_TWO };
+        let line = trips.iter().position(|go| *go == trip).unwrap();
         let page = Go::VALLEY.iter().position(|go| *go == Go::ToHelicopter).unwrap();
         let (menu, down, yes) = match self.device {
             Device::Keyboard => ((0, key::ESCAPE), (0, key::DOWN), (0, key::ENTER)),

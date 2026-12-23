@@ -130,6 +130,8 @@ pub struct HeloFlight {
     tick: u64,
     /// Seconds since it was broken.
     pub crashed: Option<f64>,
+    /// What somebody else does with the winch: -1 up .. 1 down. Then the pilot does nothing with it.
+    pub winchman: Option<f64>,
     events: Vec<Event>,
 }
 
@@ -184,7 +186,7 @@ impl HeloFlight {
             Job::Winch { at, mass, .. } => Some(Pickup::of(V3 { y: beneath.under(at + V3::UP * 500.0).height + 0.2, ..at }, mass)),
             _ => None,
         };
-        HeloFlight { winch: Winch::new(&helo), helo, spot: Spot::default(), hands: Hands::default(), sortie, landing, pickup, doors: [0.0; 2], snow: 0.0, loose: 1.0, tick: 0, crashed: None, events: Vec::new() }
+        HeloFlight { winch: Winch::new(&helo), helo, spot: Spot::default(), hands: Hands::default(), sortie, landing, pickup, doors: [0.0; 2], snow: 0.0, loose: 1.0, tick: 0, crashed: None, winchman: None, events: Vec::new() }
     }
 
     /// The same, already hovering steadily when it is first seen.
@@ -251,6 +253,7 @@ impl HeloFlight {
                 (sticks, if up { -1.0 } else { 1.0 })
             }
         };
+        let run = self.winchman.unwrap_or(run);
         let wind = wind(&self.sortie);
         self.helo.step(&sticks, &wind, &beneath, self.winch.pull(&self.helo));
         self.winch.step(run, &self.helo, &wind, &beneath);

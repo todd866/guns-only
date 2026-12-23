@@ -1,10 +1,12 @@
-//! `guns back FOLDER [WIDTHxHEIGHT] [drives|ramp|both] [pad|keyboard|remote|touch] [EVERY] [BAD]`: backs a C-17 up as a
+//! `guns back FOLDER [WIDTHxHEIGHT] [drives|ramp|both] [pad|keyboard|remote|touch] [EVERY]
+//! [wrong|silent|useless]`: backs a C-17 up as a
 //! scripted player, with the controls of that device, and keeps a picture every so many seconds.
 
 use crate::offscreen::Stage;
+use guns_app::back::guest::{Guest, Manner};
 use guns_app::back::{self, Crew, Look, spots::GOES};
 use guns_app::{App, Go};
-use guns_core::{Device, DeviceInput, button, key};
+use guns_core::{Device, DeviceInput, Held, button, key};
 use guns_render::Quality;
 
 pub fn run(args: &[String]) {
@@ -23,8 +25,12 @@ pub fn run(args: &[String]) {
         _ => Device::Pad,
     };
     let every: f64 = args.get(4).and_then(|n| n.parse().ok()).unwrap_or(4.0);
-    // Turns the wheel the way the picture says.
-    let bad = args.get(5).is_some();
+    let manner = match which(5) {
+        "wrong" => Manner::WrongWay,
+        "silent" => Manner::Silent,
+        "useless" => Manner::Useless,
+        _ => Manner::Good,
+    };
     let mut stage = Stage::open(size, Quality { scale: 1.0, ..Quality::TV });
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let files = guns_app::Assets::read_for(&assets, b"over alaska-knik").expect("the game's files");
@@ -36,17 +42,23 @@ pub fn run(args: &[String]) {
     app.advance(0.0, &none);
     app.fly_to(Go::Back, &none);
     stage.clouds(&app.scene().weather);
-    let mut guest = back::guest::Guest::new(crew, device, bad);
+    let two = crew == Crew::Both && device != Device::Keyboard;
+    let mut guests: Vec<Guest> = (0..1 + usize::from(two)).map(|i| Guest::new(i, device, if i == 0 { manner } else { Manner::Good })).collect();
     let (mut next, mut kept, mut said) = (0.4, 0, 0);
     let mut over = 0.0;
+    let mut was = (back::Stage::Choosing, false, false, false);
     for i in 1..60 * 400 {
         let time = i as f64 / 60.0;
         let b = app.backing().expect("the C-17");
-        let mut input = guest.input(b);
+        let mut inputs: Vec<DeviceInput> = guests.iter_mut().map(|g| g.input(b)).collect();
+        if two && i == 6 {
+            inputs[1].pressed = button::A;
+        }
+        let mut input = inputs[0];
         if b.stage != back::Stage::Backing {
             over += 1.0 / 60.0;
             if b.stage == back::Stage::Choosing && over > 0.3 {
-                let down = (0..Crew::ALL.len()).position(|k| Crew::ALL[k] == crew) > Some(b.lit);
+                let down = !two && (0..Crew::ALL.len()).position(|k| Crew::ALL[k] == crew) > Some(b.lit);
                 let (press, keys) = if down { (button::DOWN, key::DOWN) } else { (button::A, key::ENTER) };
                 input = if device == Device::Keyboard { DeviceInput { keys_pressed: keys, keys, ..none } } else { DeviceInput { pressed: press, buttons: press, ..none } };
                 if over > 0.6 {
@@ -64,9 +76,18 @@ pub fn run(args: &[String]) {
         } else {
             over = 0.0;
         }
-        app.advance(time, &input);
+        inputs[0] = input;
+        let held: Vec<Held> = inputs.iter().enumerate().map(|(i, input)| Held { id: i as u32 + 1, model: 7, input: *input }).collect();
+        app.advance_all(time, &held);
         stage.cut(&mut app);
-        if time > next - 0.14 {
+        let b = app.backing().expect("the C-17");
+        // Something worth a picture has just happened.
+        let now = (b.stage, b.nobody, b.bump.is_some(), b.look != Look::Back);
+        if now != was && time < next {
+            next = if now.3 && !was.3 { time + 1.2 } else { time + 0.6 };
+        }
+        was = now;
+        if time > next - 0.08 {
             stage.show_life(&mut app);
             stage.draw(&app.scene());
         }

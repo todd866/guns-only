@@ -2,14 +2,28 @@
 
 use super::crew::{Caller, Seen};
 use super::spots::GOES;
-use super::{Ask, Back, Crew, Look, Part, Stage, Word};
+use super::{Ask, Back, Look, Part, Stage, Word};
 use guns_core::{Device, DeviceInput, button, key};
 
-pub struct Guest {
-    crew: Crew,
-    device: Device,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Manner {
+    Good,
     /// Turns the wheel the way the tail should go on the picture, which is the wrong way.
-    bad: bool,
+    WrongWay,
+    /// Drives, and never touches the brake.
+    NoBrake,
+    /// Says that it is clear to back, and then nothing.
+    Silent,
+    /// Talks all the time, and never looks at a wing or says stop.
+    Useless,
+    /// Holds a controller.
+    Asleep,
+}
+
+pub struct Guest {
+    place: usize,
+    device: Device,
+    manner: Manner,
     heard: Vec<(f64, f64)>,
     caller: Caller,
     go: Option<usize>,
@@ -19,8 +33,8 @@ pub struct Guest {
 }
 
 impl Guest {
-    pub fn new(crew: Crew, device: Device, bad: bool) -> Guest {
-        Guest { crew, device, bad, heard: Vec::new(), caller: Caller::default(), go: None, late: 0.5, waits: 0.0 }
+    pub fn new(place: usize, device: Device, manner: Manner) -> Guest {
+        Guest { place, device, manner, heard: Vec::new(), caller: Caller::default(), go: None, late: 0.5, waits: 0.0 }
     }
 
     /// What is in the hands for one picture of a sixtieth of a second.
@@ -31,18 +45,26 @@ impl Guest {
             self.heard.clear();
             self.caller = Caller::default();
         }
-        if b.stage != Stage::Backing {
+        if b.stage != Stage::Backing || self.manner == Manner::Asleep {
             return input;
         }
         self.waits -= 1.0 / 60.0;
-        if self.crew.drives() {
+        if b.pilot == Some(self.place) {
             self.drive(b, &mut input);
         }
-        if self.crew.talks() {
+        if b.master == Some(self.place) {
             // Two ticks to a picture.
             let mut ask = self.see(b);
+            if self.manner == Manner::Silent && (b.cleared || b.nobody) {
+                return input;
+            }
             let second = self.see(b);
             ask.say = ask.say.or(second.say);
+            if self.manner == Manner::Useless {
+                self.waits = if self.waits < -2.0 { 0.0 } else { self.waits };
+                let say = if self.waits == 0.0 { Some(Word::Straight) } else { None };
+                ask = Ask { say, ..Ask::default() };
+            }
             self.talk(b, ask, &mut input);
         }
         input
@@ -51,8 +73,8 @@ impl Guest {
     fn drive(&mut self, b: &Back, input: &mut DeviceInput) {
         self.heard.push((b.time, b.told));
         let told = self.heard.iter().rev().find(|h| h.0 <= b.time - self.late).map_or(0.0, |h| h.1);
-        let steer = (told / 40.0) as f32 * if self.bad { -1.0 } else { 1.0 };
-        let press = b.cleared == b.braked && b.silent > self.late && self.waits < 0.0;
+        let steer = (told / 40.0) as f32 * if self.manner == Manner::WrongWay { -1.0 } else { 1.0 };
+        let press = b.cleared == b.braked && b.silent > self.late && self.waits < 0.0 && (b.cleared || self.manner != Manner::NoBrake);
         if press {
             self.waits = 0.3;
         }
@@ -65,7 +87,7 @@ impl Guest {
             }
             _ => {
                 let lean = steer.signum() * (steer.abs().powf(2.0 / 3.0) * 0.88 + if steer == 0.0 { 0.0 } else { 0.12 });
-                if self.device == Device::Remote { (input.touch, input.touching) = ([lean * 0.7, 0.0], u32::from(b.time > 0.0 && steer != 0.0)) } else { input.left = [lean, 0.0] }
+                if self.device == Device::Remote { (input.touch, input.touching) = ([lean * 0.7, 0.0], 1) } else { input.left = [lean, 0.0] }
                 input.pressed |= if press { if self.device == Device::Remote { button::CLICK } else { button::A } } else { 0 };
             }
         }
@@ -73,7 +95,7 @@ impl Guest {
 
     fn see(&mut self, b: &Back) -> Ask {
         let room = [Part::Left, Part::Tail, Part::Right].map(|p| b.room(p));
-        self.caller.step(&Seen { body: &b.body, off: GOES[b.go].off(&b.body), told: b.told, held: !b.cleared, room, cart: GOES[b.go].cart })
+        self.caller.step(&Seen { body: &b.body, off: GOES[b.go].off(&b.body), held: !b.cleared, room, cart: GOES[b.go].cart })
     }
 
     fn talk(&mut self, b: &Back, ask: Ask, input: &mut DeviceInput) {
@@ -87,15 +109,16 @@ impl Guest {
             Some(Word::Four) => side(false),
             Some(Word::More) => side(one),
             Some(Word::Less) => side(!one),
-            // He has no other way to go on talking.
-            Some(_) => (button::Y, key::I),
+            Some(Word::Straight) => (button::Y, key::I),
+            Some(_) => (if self.device == Device::Remote { button::DOWN } else { button::RB }, key::H),
         };
         if keys {
             input.keys_pressed |= k;
             input.keys |= match ask.look { Look::Left => key::D, Look::Right => key::A, Look::Back => 0 };
         } else {
             input.pressed |= b;
-            input.left[0] = match ask.look { Look::Left => 0.9, Look::Right => -0.9, Look::Back => 0.0 };
+            let lean = match ask.look { Look::Left => 0.9, Look::Right => -0.9, Look::Back => 0.0 };
+            if self.device == Device::Remote { (input.touch, input.touching) = ([lean, 0.0], 1) } else { input.left[0] = lean }
         }
     }
 }

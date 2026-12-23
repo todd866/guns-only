@@ -24,6 +24,8 @@ export class Controls {
   #keys = 0;
   #keysPressed = 0;
   #buttons = 0;
+  /** Buttons held on every controller after the first, by its place in the browser's list. */
+  #others = new Map();
   #device = 0;
   #axes = new Float32Array(9);
   #glass;
@@ -206,6 +208,14 @@ export class Controls {
     } else if (this.#device === 0 && this.#buttons) {
       this.#device = KEYBOARD;
     }
+    // Anybody else's: which one, buttons held and gone down, sticks and triggers.
+    const more = pads.slice(1, 4).flatMap(p => {
+      let held = 0;
+      BUTTONS.forEach((bit, i) => { if (bit !== null && p.buttons[i]?.pressed) held |= 1 << bit; });
+      const down = held & ~(this.#others.get(p.index) ?? 0);
+      this.#others.set(p.index, held);
+      return [p.index, held, down, p.axes[0], -p.axes[1], p.axes[2], -p.axes[3], p.buttons[6].value, p.buttons[7].value];
+    });
     let pressed = buttons & ~this.#buttons;
     if (this.#device === TOUCH) {
       pressed |= this.#taps;
@@ -215,6 +225,6 @@ export class Controls {
     const keysPressed = this.#keysPressed;
     this.#buttons = buttons;
     this.#keysPressed = 0;
-    return { device: this.#device, buttons, pressed, keys: this.#keys, keysPressed, axes, pads: pads.length };
+    return { device: this.#device, buttons, pressed, keys: this.#keys, keysPressed, axes, pads: pads.length, more: new Float32Array(more) };
   }
 }

@@ -10,7 +10,7 @@ use guns_core::DT;
 /// Nearer than this to anything he says stop, metres: twenty-five feet, and a little because nothing stops at once.
 const ENOUGH: f64 = 8.0;
 /// He finds a cart that was not there last time when he looks at that wing and it is this near.
-const FINDS: f64 = 11.5;
+const FINDS: f64 = 11.4;
 /// How far behind the wheels he aims.
 const AIMS: f64 = 25.0;
 
@@ -19,8 +19,7 @@ pub struct Seen<'a> {
     pub body: &'a Body,
     /// The main wheels from the mark, ahead and right, and the nose off to the right.
     pub off: ([f64; 2], f64),
-    /// The turn he has asked for, degrees.
-    pub told: f64,
+    /// It has not been cleared to move.
     pub held: bool,
     /// How much room each wing and the tail have.
     pub room: [f64; 3],
@@ -44,6 +43,11 @@ pub fn wanted(off: ([f64; 2], f64)) -> f64 {
     let ([_, right], nose) = off;
     let across = right * cos(nose) - AIMS * sin(nose);
     -to_deg(atan2(2.0 * across / sq(AIMS) * (NOSE - MAIN), 1.0))
+}
+
+/// So far off the line that there is nothing to be done but begin again.
+pub fn is_lost(([_, right], nose): ([f64; 2], f64)) -> bool {
+    right.abs() > 17.0 || nose.abs() > 1.0
 }
 
 impl Caller {
@@ -72,7 +76,7 @@ impl Caller {
         // He is ahead of the aircraft by as long as it takes to say it and to stop.
         let runs_on = 0.9 * going + sq(going) / 1.9;
         self.found |= s.cart && look == Look::Left && s.room[Part::Left as usize] < FINDS;
-        if going > 0.1 && (self.found || s.room.iter().any(|r| *r < ENOUGH)) || ahead < runs_on {
+        if going > 0.1 && (self.found || s.room.iter().any(|r| *r < ENOUGH)) || ahead < runs_on || is_lost(s.off) {
             self.counted = 9;
             return say(self, Word::Stop, 1.6);
         }
@@ -83,19 +87,31 @@ impl Caller {
             self.look = None;
             return say(self, Word::Count(next), 0.3);
         }
+        if s.cart && s.room[Part::Left as usize] < FINDS + 5.0 && look != Look::Left {
+            // That was not there last time. He goes over to look, and does not take his eyes off it.
+            (self.look, self.wait) = (Some((Look::Left, 20.0)), 2.2);
+            return Ask { look: Look::Left, ..Default::default() };
+        }
         if self.wait > 0.0 || self.counted > 0 {
             return quiet;
         }
-        let want = wanted(s.off).clamp(-32.0, 32.0);
+        if going < 0.05 {
+            // Nothing is getting nearer. After a while he says it again.
+            return if self.wait < -6.0 { say(self, Word::Straight, 1.5) } else { quiet };
+        }
+        // He goes by what the wheel does and not by what he said, and says it again to somebody who turned it the other way.
+        let (want, is) = (wanted(s.off).clamp(-32.0, 32.0), s.body.wheel);
         // The closer it is, the less is worth saying.
         let near = if ahead < 12.0 { 7.0 } else { 4.5 };
-        let word = if want.abs() < near && s.told != 0.0 {
-            Some(Word::Straight)
-        } else if want.abs() > near + 1.0 && (s.told == 0.0 || s.told * want < 0.0) {
+        let word = if want.abs() < near {
+            (is.abs() > 4.0).then_some(Word::Straight)
+        } else if want.abs() < near + 1.0 {
+            None
+        } else if is.abs() < 4.0 || is * want < 0.0 {
             Some(if want < 0.0 { Word::One } else { Word::Four })
-        } else if s.told * want > 0.0 && want.abs() > s.told.abs() + 6.0 {
+        } else if want.abs() > is.abs() + 6.0 {
             Some(Word::More)
-        } else if s.told * want > 0.0 && want.abs() < s.told.abs() - 6.0 {
+        } else if want.abs() < is.abs() - 6.0 {
             Some(Word::Less)
         } else {
             None
@@ -103,7 +119,7 @@ impl Caller {
         if let Some(word) = word {
             return say(self, word, 2.0);
         }
-        if ahead > 14.0 && self.chats == 2 {
+        if ahead > 14.0 && self.chats == 2 || look != Look::Back {
             (self.chats, self.wait) = (0, 2.3);
             return Ask { look, tell: true, ..Default::default() };
         }
@@ -114,10 +130,6 @@ impl Caller {
             self.look = Some((tight, 2.6));
             self.wait = 2.4;
             return Ask { look: tight, ..Default::default() };
-        }
-        if going < 0.05 {
-            // Nothing is getting nearer. After a while he says it again.
-            return if self.wait < -4.0 { say(self, Word::Straight, 1.5) } else { quiet };
         }
         say(self, Word::Feet, 2.1)
     }

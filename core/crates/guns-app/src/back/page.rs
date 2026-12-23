@@ -3,6 +3,7 @@
 use super::body::Part;
 use super::spots::GOES;
 use super::{Back, Crew, Look, RULE, SILENCE, Stage, Went};
+use crate::crew::page::badge;
 use crate::glass::Glass;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE};
 use crate::scene::page::{balanced, faded, operator, others};
@@ -36,30 +37,27 @@ pub fn feet_in_words(n: u32) -> String {
 /// Everything the page needs that is not in the scene.
 pub struct View<'a> {
     pub camera: &'a Camera,
-    pub device: Device,
-    /// And the second person's, if there is one.
-    pub other: Option<Device>,
     pub glass: Option<Glass>,
     pub floor: f64,
 }
 
 /// The words on the ramp, in the order they stand on the picture: right wing's side first, because he looks back.
-pub const PADS: [&str; 4] = ["TOWARDS FOUR", "STRAIGHT", "STOP", "TOWARDS ONE"];
+pub const PADS: [&str; 5] = ["TOWARDS FOUR", "STRAIGHT", "HOW FAR", "STOP", "TOWARDS ONE"];
 
 fn scale(glass: Option<Glass>) -> f32 {
     glass.map_or(1.0, |g| (HEIGHT / g.tall.max(1.0) * 0.52).clamp(1.0, 1.75))
 }
 
 /// Left, top, right and bottom of each of them.
-pub fn pads(wide: f32, glass: Option<Glass>) -> [[f32; 4]; 4] {
+pub fn pads(wide: f32, glass: Option<Glass>) -> [[f32; 4]; 5] {
     let k = scale(glass);
     let foot = HEIGHT - glass.map_or(48.0, |g| (g.edges[3] + 10.0) * HEIGHT / g.tall.max(1.0));
     let gap = 14.0;
-    let one = ((wide - 2.0 * SAFE) / 4.0 - gap).min(330.0 * k);
-    let from = (wide - 4.0 * one - 3.0 * gap) * 0.5;
+    let one = ((wide - 1.6 * SAFE) / 5.0 - gap).min(330.0 * k);
+    let from = (wide - 5.0 * one - 4.0 * gap) * 0.5;
     core::array::from_fn(|i| {
         let left = from + i as f32 * (one + gap);
-        [left, foot - 62.0 * k, left + one, foot]
+        [left, foot - 68.0 * k, left + one, foot]
     })
 }
 
@@ -67,13 +65,13 @@ pub fn draw(o: &mut Overlay, b: &Back, v: &View) {
     let k = scale(v.glass);
     match b.stage {
         Stage::Choosing => return choosing(o, b, v, k),
-        Stage::Over => return b.last().into_iter().for_each(|w| over(o, w, v, k)),
-        Stage::Done => return done(o, b, v, k),
+        Stage::Over => return b.last().into_iter().for_each(|w| over(o, b, w, k)),
+        Stage::Done => return done(o, b, k),
         Stage::Backing => {}
     }
     paint(o, b, v);
     let mut foot = pads(o.width, v.glass)[0][3];
-    if b.crew.talks() {
+    if b.talks() {
         foot = words(o, b, v, k) - 14.0 * k;
     }
     // How long until silence stops it, under what he last said.
@@ -87,19 +85,19 @@ pub fn draw(o: &mut Overlay, b: &Back, v: &View) {
     }
     let top = operator(o, &b.voice, k, foot);
     others(o, &b.voice, k, top - 18.0 * k);
-    if b.crew.drives() {
+    if b.drives() {
         wheel(o, b, k);
     }
     let from = o.mark();
-    let hint = hint(b, v.device);
+    let hint = hint(b);
     if !hint.is_empty() {
         o.text(&hint, [o.width * 0.5, 120.0], Align::Middle, 26.0 * k, if b.nobody { AMBER } else { WHITE });
         o.shade_since(from, EDGE);
     }
 }
 
-fn hint(b: &Back, device: Device) -> String {
-    let press = match device {
+fn hint(b: &Back) -> String {
+    let press = match b.pilot.map_or(Device::None, |i| b.devices[i]) {
         Device::Pad => "A",
         Device::Remote => "CLICK",
         Device::Touch => "TAP",
@@ -108,13 +106,13 @@ fn hint(b: &Back, device: Device) -> String {
     if b.nobody {
         return "NOBODY IS TALKING, SO IT STOPS".into();
     }
-    match b.crew {
-        Crew::OnTheRamp if !b.cleared && b.body.stopped() && b.time < 20.0 => "HE WAITS FOR A WORD FROM YOU".into(),
-        Crew::OnTheRamp => String::new(),
-        _ if b.cleared && b.braked && b.body.stopped() => format!("{press}: LET IT ROLL BACK"),
-        _ if b.cleared && b.went.is_empty() && !b.body.stopped() && b.body.wheel.abs() < 1.0 => format!("STEER. {press}: STOP"),
-        _ => String::new(),
+    if b.cleared && b.braked && b.body.stopped() && b.drives() {
+        return format!("{press}: LET IT ROLL BACK");
     }
+    if !b.cleared && b.body.stopped() && b.talks() {
+        return if b.drives() { "NOTHING MOVES UNTIL SOMEBODY SPEAKS" } else { "HE WAITS FOR A WORD FROM YOU" }.into();
+    }
+    if b.drives() && b.cleared && b.went.is_empty() && !b.body.stopped() && b.body.wheel.abs() < 1.0 { format!("STEER. {press}: STOP") } else { String::new() }
 }
 
 /// The line on the ground and the bar where the main wheels stop. The ramp hides what is under it.
@@ -148,26 +146,26 @@ fn paint(o: &mut Overlay, b: &Back, v: &View) {
 
 /// Returns the top of them.
 fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
-    let device = v.other.unwrap_or(v.device);
+    let device = b.master.map_or(Device::None, |i| b.devices[i]);
     let keys = match device {
-        Device::Pad => ["X", "Y", "A", "B"],
-        Device::Remote => ["LEFT", "TOP", "CLICK", "RIGHT"],
-        Device::Touch => [""; 4],
-        _ => ["J", "I", "K", "L"],
+        Device::Pad => ["X", "Y", "RB", "A", "B"],
+        Device::Remote => ["LEFT", "TOP", "BELOW", "CLICK", "RIGHT"],
+        Device::Touch => [""; 5],
+        _ => ["J", "I", "H", "K", "L"],
     };
     let areas = pads(o.width, v.glass);
     for (i, [left, top, right, foot]) in areas.into_iter().enumerate() {
         let mine = match i {
             0 if b.told > 0.0 => "MORE TURN",
-            3 if b.told > 0.0 => "LESS TURN",
+            4 if b.told > 0.0 => "LESS TURN",
             0 if b.told < 0.0 => "LESS TURN",
-            3 if b.told < 0.0 => "MORE TURN",
+            4 if b.told < 0.0 => "MORE TURN",
             _ => PADS[i],
         };
         o.panel([left, top], [right - left, foot - top], 10.0, faded(CARD, 0.9));
-        let ink = if i == 2 { AMBER } else { WHITE };
+        let ink = if i == 3 { AMBER } else { WHITE };
         let line = (foot + top) * 0.5 + 9.0 * k;
-        let size = 23.0 * k.min((right - left) / 250.0);
+        let size = 27.0 * k;
         let whole = if keys[i].is_empty() { mine.to_string() } else { format!("{}  {mine}", keys[i]) };
         let size = size.min(size * (right - left - 24.0) / Overlay::text_width(&whole, size).max(1.0));
         o.text(&whole, [(left + right) * 0.5, line], Align::Middle, size, ink);
@@ -179,8 +177,11 @@ fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
     };
     if b.look == Look::Back && b.time < 25.0 {
         let from = o.mark();
-        o.text(look, [o.width * 0.5, 170.0], Align::Middle, 24.0 * k, QUIET);
+        o.text(look, [o.width * 0.5, 170.0], Align::Middle, 26.0 * k, WHITE);
         o.shade_since(from, EDGE);
+    }
+    if b.many() > 1 {
+        badge(o, [areas[0][0] - 34.0, (areas[0][1] + areas[0][3]) * 0.5], b.master, 44.0);
     }
     areas[0][1]
 }
@@ -188,6 +189,9 @@ fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
 /// The nose wheel, as the pilot has it: left is left.
 fn wheel(o: &mut Overlay, b: &Back, k: f32) {
     let (x, y, half) = (SAFE + 110.0 * k, HEIGHT * 0.5, 90.0 * k);
+    if b.many() > 1 {
+        badge(o, [x, y - 56.0], b.pilot, 44.0);
+    }
     let from = o.mark();
     o.line([x - half, y], [x + half, y], 3.0, QUIET);
     o.line([x, y - 9.0], [x, y + 9.0], 3.0, QUIET);
@@ -223,12 +227,17 @@ pub fn told(w: &Went) -> Vec<(String, bool)> {
     if near < 200.0 {
         all.push((format!("Nearest: {} from the {} to {what}. The rule is 25.", feet(near), part(which)), near >= RULE));
     }
-    if w.cart {
+    if w.grass {
+        all.push(("The main wheels are on the grass. A tractor is coming.".into(), false));
+    } else if w.lost {
+        all.push((format!("{} off the line. It has to go round and begin again.", feet(w.off[1])), false));
+    } else if w.cart {
         all.push((format!("{} from the mark. There is a light cart in the way.", feet(w.off[0])), true));
     } else {
         let long = if w.off[0] >= 0.0 { "short" } else { "past" };
         let side = if w.off[1] >= 0.0 { "right" } else { "left" };
-        all.push((format!("From the mark: {} {long}, {} {side}.", feet(w.off[0]), feet(w.off[1])), true));
+        let side = if w.off[1].abs() < 0.16 { "and on the line".into() } else { format!("{} {side}", feet(w.off[1])) };
+        all.push((format!("From the mark: {} {long}, {side}.", feet(w.off[0])), true));
     }
     if w.ran_on > 0.15 {
         all.push((format!("After \"stop\" it went another {}.", feet(w.ran_on)), true));
@@ -262,35 +271,42 @@ fn keys(device: Device) -> [&'static str; 2] {
     match device {
         Device::Pad => ["A", "X"],
         Device::Remote => ["CLICK", "PLAY"],
-        Device::Touch => ["TAP", "TAP HERE"],
+        Device::Touch => ["TAP LEFT", "TAP RIGHT"],
         _ => ["ENTER", "R"],
     }
 }
 
-fn over(o: &mut Overlay, w: &Went, v: &View, k: f32) {
-    let [yes, again] = keys(v.device);
+fn over(o: &mut Overlay, b: &Back, w: &Went, k: f32) {
+    let [yes, again] = keys(b.devices[0]);
     let foot = if w.kept_the_rule() { format!("{yes}: GO ON      {again}: AGAIN") } else { format!("{yes}: AGAIN      {again}: GO ON") };
     card(o, GOES[w.go].name, &told(w), &foot, k);
 }
 
-fn done(o: &mut Overlay, b: &Back, v: &View, k: f32) {
+fn done(o: &mut Overlay, b: &Back, k: f32) {
     let row = |w: &Went| {
         let mark = if w.cart { "stopped for the cart".into() } else { format!("{} from the mark", feet(guns_core::v3(w.off[0], 0.0, w.off[1]).length())) };
         let near = if w.touched() { "touched something".into() } else { format!("nearest {}", feet(w.nearest.0)) };
         (format!("{}: {near}, {mark}", GOES[w.go].name), w.kept_the_rule())
     };
     let rows: Vec<_> = b.went.iter().map(row).collect();
-    let [yes, menu] = [keys(v.device)[0], if v.device == Device::Remote { "BACK" } else { "MENU" }];
+    let [yes, menu] = [keys(b.devices[0])[0], if b.devices[0] == Device::Remote { "BACK" } else { "MENU" }];
     card(o, "THE RULE IS 25 FEET", &rows, &format!("{yes}: AGAIN      {menu}: SOMETHING ELSE"), k);
 }
 
-pub fn who(crew: Crew, device: Device) -> [&'static str; 2] {
+fn who(crew: Crew, two: bool, device: Device) -> [&'static str; 2] {
     match crew {
+        Crew::Drives if two => ["DRIVE", "The other one stands on the ramp and tells you where to go."],
         Crew::Drives => ["DRIVE", "Somebody on the ramp tells you where to go."],
+        Crew::OnTheRamp if two => ["STAND ON THE RAMP", "Tell the other one where to go."],
         Crew::OnTheRamp => ["STAND ON THE RAMP", "Tell the pilot where to go. He can't see any of it."],
-        Crew::Both if device == Device::Keyboard => ["TWO PEOPLE", "Arrows and space drive. A, D, J, I, K and L talk."],
-        Crew::Both => ["TWO PEOPLE", "One drives. One talks. Pick up another controller."],
+        Crew::Both if matches!(device, Device::Keyboard | Device::None) => ["TWO PEOPLE", "Arrows and space drive. A, D, H, I, J, K and L talk."],
+        Crew::Both => ["TWO PEOPLE", "The other one presses any button to join."],
     }
+}
+
+/// Where a finger says the other thing under the numbers.
+pub fn second(wide: f32, glass: Option<Glass>) -> Option<[f32; 4]> {
+    glass.map(|_| [wide * 0.5, HEIGHT * 0.5, wide, HEIGHT])
 }
 
 /// Where the three lines are, for a finger too.
@@ -308,8 +324,8 @@ fn choosing(o: &mut Overlay, b: &Back, v: &View, k: f32) {
     let from = o.mark();
     o.text("BACK UP A C-17", [o.width * 0.5, areas[0][1] - 50.0 * k], Align::Middle, 40.0 * k, WHITE);
     o.shade_since(from, EDGE);
-    for (i, [left, top, right, foot]) in areas.into_iter().enumerate() {
-        let [name, says] = who(Crew::ALL[i], v.device);
+    for (i, [left, top, right, foot]) in areas.into_iter().take(b.choices(v.glass)).enumerate() {
+        let [name, says] = who(Crew::ALL[i], b.many() > 1, b.devices[0]);
         let lit = i == b.lit;
         o.panel([left, top], [right - left, foot - top], 12.0, faded(CARD, if lit { 1.25 } else { 0.8 }));
         if lit {

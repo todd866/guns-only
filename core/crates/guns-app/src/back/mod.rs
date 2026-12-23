@@ -12,6 +12,7 @@ pub mod hands;
 pub mod page;
 pub mod spots;
 
+use crate::couch::PLACES;
 use crate::glass::{Glass, under};
 use crate::hands::Order;
 use crate::land::Land;
@@ -77,22 +78,17 @@ pub struct Orders {
     pub ask: Ask,
 }
 
-/// Who does each job: a person, or the game.
+/// What the player chooses at the beginning. The game does whatever nobody does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Crew {
     Drives,
     OnTheRamp,
+    /// Two on one keyboard, or one of them still looking for a controller.
     Both,
 }
 
 impl Crew {
     pub const ALL: [Crew; 3] = [Crew::Drives, Crew::OnTheRamp, Crew::Both];
-    pub fn drives(self) -> bool {
-        self != Crew::OnTheRamp
-    }
-    pub fn talks(self) -> bool {
-        self != Crew::Drives
-    }
 }
 
 /// How one go went.
@@ -110,6 +106,9 @@ pub struct Went {
     /// The ramp touched the ground.
     pub sat: bool,
     pub cart: bool,
+    /// It was given up, a long way off the line, or with its wheels on the grass.
+    pub lost: bool,
+    pub grass: bool,
 }
 
 impl Went {
@@ -117,7 +116,7 @@ impl Went {
         self.nearest.0 <= 0.0
     }
     pub fn kept_the_rule(&self) -> bool {
-        self.nearest.0 >= RULE && !self.sat
+        self.nearest.0 >= RULE && !self.sat && !self.lost && !self.grass
     }
 }
 
@@ -133,7 +132,13 @@ pub enum Stage {
 }
 
 pub struct Back {
-    pub crew: Crew,
+    /// Who drives and who talks, by their places on the couch. Nobody is the game.
+    pub pilot: Option<usize>,
+    pub master: Option<usize>,
+    people: [bool; PLACES],
+    /// Whose controller works.
+    here: [bool; PLACES],
+    pub devices: [Device; PLACES],
     pub stage: Stage,
     pub lit: usize,
     pub go: usize,
@@ -165,26 +170,30 @@ pub struct Back {
     turned: f64,
     pub hands: hands::Hands,
     orders: Orders,
-    reader: Reader,
+    readers: [Reader; PLACES],
     /// How far it has been this time.
     ran: f64,
 }
 
 fn fresh(go: usize) -> Went {
-    Went { go, nearest: (f64::MAX, "", Part::Tail), off: [0.0; 2], ran_on: 0.0, silences: 0, sat: false, cart: false }
+    Went { go, nearest: (f64::MAX, "", Part::Tail), off: [0.0; 2], ran_on: 0.0, silences: 0, sat: false, cart: false, lost: false, grass: false }
 }
 
 impl Default for Back {
     fn default() -> Back {
-        Back::new(Crew::Drives, Stage::Choosing)
+        Back::new()
     }
 }
 
 impl Back {
-    pub fn new(crew: Crew, stage: Stage) -> Back {
+    pub fn new() -> Back {
         let mut back = Back {
-            crew,
-            stage,
+            pilot: None,
+            master: None,
+            people: [true, false, false, false],
+            here: [true, false, false, false],
+            devices: [Device::None; PLACES],
+            stage: Stage::Choosing,
             lit: 0,
             go: 0,
             body: GOES[0].begin(),
@@ -208,7 +217,7 @@ impl Back {
             turned: 0.0,
             hands: hands::Hands::default(),
             orders: Orders::default(),
-            reader: Reader::default(),
+            readers: Default::default(),
             ran: 0.0,
         };
         back.begin(0);
@@ -228,11 +237,59 @@ impl Back {
         self.voice.hush();
     }
 
-    pub fn start(&mut self, crew: Crew) {
-        self.crew = crew;
+    /// `by` is whoever chose. Anybody else takes the other job.
+    pub fn start(&mut self, crew: Crew, by: usize) {
+        let other = (0..PLACES).find(|i| *i != by && self.people[*i]);
+        (self.pilot, self.master) = match crew {
+            Crew::Drives => (Some(by), other),
+            Crew::OnTheRamp => (other, Some(by)),
+            Crew::Both => (Some(by), other.or((self.devices[by] == Device::Keyboard).then_some(by))),
+        };
         self.stage = Stage::Backing;
         self.went.clear();
         self.begin(0);
+    }
+
+    /// Who is playing, and whose controller works. Whoever has nothing to do takes what the game does.
+    pub fn meet(&mut self, people: [bool; PLACES], here: [bool; PLACES]) {
+        (self.people, self.here) = (people, here);
+        if self.stage == Stage::Choosing {
+            return;
+        }
+        for job in [&mut self.pilot, &mut self.master] {
+            *job = job.filter(|i| people[*i]);
+        }
+        for i in (0..PLACES).filter(|i| people[*i]) {
+            if self.pilot == Some(i) || self.master == Some(i) {
+                continue;
+            }
+            if self.master.is_none() || self.master == self.pilot {
+                self.master = Some(i);
+            } else if self.pilot.is_none() {
+                self.pilot = Some(i);
+            }
+        }
+    }
+
+    pub fn many(&self) -> usize {
+        self.people.iter().filter(|p| **p).count()
+    }
+    /// A person does it, and their controller works.
+    pub fn drives(&self) -> bool {
+        self.pilot.is_some_and(|i| self.here[i])
+    }
+    pub fn talks(&self) -> bool {
+        self.master.is_some_and(|i| self.here[i])
+    }
+
+    /// Whoever talked drives, and whoever has waited longest talks.
+    fn change_places(&mut self) {
+        if self.many() < 2 {
+            return;
+        }
+        let Some(last) = self.master else { return };
+        let next = (1..=PLACES).map(|k| (last + k) % PLACES).find(|i| self.people[*i] && *i != last);
+        (self.pilot, self.master) = (Some(last), next);
     }
 
     /// Go on from the numbers: the next one, or the same again.
@@ -243,6 +300,9 @@ impl Back {
                     self.went.pop();
                 }
                 let next = self.go + usize::from(!again);
+                if !again {
+                    self.change_places();
+                }
                 if next < GOES.len() {
                     self.stage = Stage::Backing;
                     self.begin(next);
@@ -250,58 +310,88 @@ impl Back {
                     self.stage = Stage::Done;
                 }
             }
-            Stage::Done => self.start(self.crew),
+            Stage::Done => {
+                self.stage = Stage::Backing;
+                self.went.clear();
+                self.begin(0);
+            }
             _ => {}
         }
     }
 
-    /// The controls, once for each picture. `other` is the second person's; two on one keyboard have none.
-    pub fn read(&mut self, input: &DeviceInput, other: Option<&DeviceInput>, wide: f32, glass: Option<Glass>) -> Vec<Order> {
-        let device = Device::from_u32(input.device);
-        let touch = device == Device::Touch && input.pressed & button::A != 0;
-        // Fingers have the corner for the menu, and everything else is for the job.
-        let corner = touch && input.touch[0] < -0.72 && input.touch[1] > 0.70;
-        let on = |areas: &[[f32; 4]]| areas.iter().position(|a| touch && under(a, wide, input));
-        if corner || input.pressed & button::MENU != 0 || input.keys_pressed & key::ESCAPE != 0 {
-            return vec![Order::Pause];
+    /// Everybody's controls by their places, once for each picture.
+    pub fn read(&mut self, all: &[Option<DeviceInput>; PLACES], wide: f32, glass: Option<Glass>) -> Vec<Order> {
+        for (i, input) in all.iter().enumerate().filter_map(|(i, h)| Some((i, h.as_ref()?))) {
+            if input.device != 0 {
+                self.devices[i] = Device::from_u32(input.device);
+            }
+            if i == 0 && self.wants_menu(input) {
+                return vec![Order::Pause];
+            }
+            if self.stage != Stage::Backing {
+                self.turn_page(i, input, wide, glass);
+                if self.stage == Stage::Backing {
+                    return Vec::new();
+                }
+            }
         }
         if self.stage != Stage::Backing {
-            let again = input.pressed & (button::X | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::R != 0;
-            let p = self.reader.read(&DeviceInput { pressed: input.pressed & !button::PLAY_PAUSE, ..*input });
-            if self.stage == Stage::Choosing {
-                self.lit = if p.down { (self.lit + 1).min(2) } else if p.up { self.lit.saturating_sub(1) } else { self.lit };
-                let finger = on(&page::choices(wide, glass));
-                self.lit = finger.unwrap_or(self.lit);
-                if p.choose && (device != Device::Touch || finger.is_some()) {
-                    self.start(Crew::ALL[self.lit]);
-                }
-            } else if p.choose || again {
-                // The button that comes to hand repeats a bad one and leaves a good one.
-                let good = self.stage == Stage::Done || self.last().is_some_and(Went::kept_the_rule);
-                self.go_on(good == again && self.stage == Stage::Over);
-            }
             return Vec::new();
         }
-        let both = self.crew == Crew::Both;
-        let driver = self.hands.drive(0, input);
-        let mut asker = self.hands.ask(usize::from(both), if both { other.unwrap_or(input) } else { input });
-        if touch {
-            asker.say = None;
-            (asker.say, asker.toward) = match on(&page::pads(wide, glass)) {
-                Some(0) => (None, 1),
-                Some(1) => (Some(Word::Straight), 0),
-                Some(2) => (Some(Word::Stop), 0),
-                Some(3) => (None, -1),
-                _ => (None, 0),
-            };
-        }
+        let of = |job: Option<usize>| job.and_then(|i| Some((i, all[i]?)));
         // A press lasts until a tick has seen it.
-        let before = self.orders;
-        self.orders = Orders {
-            drive: if self.crew.drives() { Drive { press: driver.press || before.drive.press, ..driver } } else { Drive::default() },
-            ask: if asker.say.is_some() || asker.toward != 0 { asker } else { Ask { look: asker.look, ..before.ask } },
-        };
+        let before = std::mem::take(&mut self.orders);
+        if let Some((i, input)) = of(self.pilot) {
+            let mut drive = self.hands.drive(i, &input);
+            drive.press |= before.drive.press;
+            self.orders.drive = drive;
+        }
+        if let Some((i, input)) = of(self.master) {
+            let mut ask = self.hands.ask(i, &input);
+            if self.devices[i] == Device::Touch && input.pressed & button::A != 0 {
+                (ask.say, ask.toward) = match page::pads(wide, glass).iter().position(|a| under(a, wide, &input)) {
+                    Some(0) => (None, 1),
+                    Some(1) => (Some(Word::Straight), 0),
+                    Some(2) => (Some(Word::Feet), 0),
+                    Some(3) => (Some(Word::Stop), 0),
+                    Some(4) => (None, -1),
+                    _ => (None, 0),
+                };
+            }
+            self.orders.ask = if ask.say.is_some() || ask.toward != 0 { ask } else { Ask { look: ask.look, ..before.ask } };
+        }
         Vec::new()
+    }
+
+    /// Fingers have the corner for the menu, and everything else is for the job.
+    fn wants_menu(&self, input: &DeviceInput) -> bool {
+        let tap = Device::from_u32(input.device) == Device::Touch && input.pressed & button::A != 0;
+        tap && input.touch[0] < -0.72 && input.touch[1] > 0.70 || input.pressed & button::MENU != 0 || input.keys_pressed & key::ESCAPE != 0
+    }
+
+    /// Lines to choose from at the beginning: a phone is held by one person, and two who are there need not say so.
+    pub fn choices(&self, glass: Option<Glass>) -> usize {
+        if glass.is_some() || self.many() > 1 { 2 } else { 3 }
+    }
+
+    fn turn_page(&mut self, who: usize, input: &DeviceInput, wide: f32, glass: Option<Glass>) {
+        let touch = self.devices[who] == Device::Touch;
+        let again = input.pressed & (button::X | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::R != 0;
+        let p = self.readers[who].read(&DeviceInput { pressed: input.pressed & !button::PLAY_PAUSE, ..*input });
+        if self.stage == Stage::Choosing {
+            let last = self.choices(glass) - 1;
+            self.lit = if p.down { self.lit + 1 } else if p.up { self.lit.saturating_sub(1) } else { self.lit }.min(last);
+            let finger = page::choices(wide, glass)[..=last].iter().position(|a| touch && p.choose && under(a, wide, input));
+            self.lit = finger.unwrap_or(self.lit);
+            if p.choose && (!touch || finger.is_some()) {
+                self.start(Crew::ALL[self.lit], who);
+            }
+        } else if p.choose || again {
+            // The button that comes to hand repeats a bad one and leaves a good one.
+            let good = self.stage == Stage::Done || self.last().is_some_and(Went::kept_the_rule);
+            let other = again || touch && page::second(wide, glass).is_some_and(|a| under(&a, wide, input));
+            self.go_on(good == other && self.stage == Stage::Over);
+        }
     }
 
     /// Nobody has the controls. Whatever was held is let go.
@@ -328,7 +418,9 @@ impl Back {
     /// Say it, now. It is true, and it counts as talking.
     fn say(&mut self, word: Word) {
         let count;
-        let mark = GOES[self.go].off(&self.body).0[0].max(0.0);
+        let mark = GOES[self.go].off(&self.body).0[0];
+        // There is no number for being past it.
+        let facts: &[&str] = if mark < 0.3 { &["past"] } else { &[] };
         let (moment, n) = match word {
             Word::Straight if !self.cleared && self.stop.is_none() && self.told == 0.0 && !self.nobody => ("clear", None),
             Word::Straight => ("straight", Some(mark)),
@@ -346,7 +438,7 @@ impl Back {
                 return;
             }
         };
-        self.talks_for = self.voice.now(moment, &[], &n.map(|m| page::feet_in_words(page::spoken(m))).unwrap_or_default(), false);
+        self.talks_for = self.voice.now(moment, facts, &n.map(|m| page::feet_in_words(page::spoken(m))).unwrap_or_default(), false);
         self.silent = 0.0;
         match word {
             Word::Stop => {
@@ -356,6 +448,7 @@ impl Back {
                 self.cleared = false;
             }
             Word::Cart => {}
+            _ if self.now.grass => {}
             _ => {
                 self.cleared = true;
                 self.nobody = false;
@@ -372,7 +465,7 @@ impl Back {
             Look::Back => (Part::Tail, "tail"),
         };
         let room = self.room(part);
-        let facts: &[&str] = if room > 45.0 { &["clear"] } else if room < 40.0 * FT { &["near"] } else { &[] };
+        let facts: &[&str] = if room > if part == Part::Tail { 18.0 } else { 45.0 } { &["clear"] } else if room < 40.0 * FT { &["near"] } else { &[] };
         self.talks_for = self.voice.now(moment, facts, &page::feet_in_words(page::spoken(room)), false);
         self.silent = 0.0;
     }
@@ -380,7 +473,7 @@ impl Back {
     fn talk(&mut self, ask: &Ask) {
         if ask.look != self.look {
             self.look = ask.look;
-            if ask.look != Look::Back || self.crew.talks() {
+            if ask.look != Look::Back || self.talks() {
                 self.report(ask.look);
             }
         }
@@ -426,10 +519,10 @@ impl Back {
         self.silent += DT;
         let rooms = [Part::Left, Part::Tail, Part::Right].map(|p| room(&self.body, p, &self.things));
         let off = GOES[self.go].off(&self.body);
-        let ask = if self.crew.talks() {
+        let ask = if self.talks() {
             orders.ask
         } else {
-            let seen = Seen { body: &self.body, off, told: self.told, held: !self.cleared, room: rooms.map(|r| r.map_or(f64::MAX, |r| r.0)), cart: GOES[self.go].cart };
+            let seen = Seen { body: &self.body, off, held: !self.cleared, room: rooms.map(|r| r.map_or(f64::MAX, |r| r.0)), cart: GOES[self.go].cart };
             self.caller.step(&seen)
         };
         self.talk(&ask);
@@ -454,7 +547,7 @@ impl Back {
             }
         }
         let mut drive = *by_hand;
-        if !self.crew.drives() {
+        if !self.drives() {
             // He does exactly what he is told.
             drive = Drive { steer: self.told / body::MOST_TURN, press: self.braked == self.cleared, ..Default::default() };
         }
@@ -489,6 +582,11 @@ impl Back {
         self.now.sat |= self.body.tip > body::TOUCHES;
         self.now.cart = rooms.iter().flatten().any(|r| r.1 == "the light cart" && r.0 < 16.0);
         self.now.off = off.0;
+        self.now.lost = crew::is_lost(off);
+        if GOES[self.go].on_grass(&self.body) {
+            (self.now.grass, self.cleared) = (true, false);
+            self.brakes();
+        }
         let touched = self.now.touched() && self.bump.is_none();
         if touched {
             self.body.jolt();
@@ -496,7 +594,7 @@ impl Back {
         }
         self.still = if self.body.stopped() && self.braked { self.still + DT } else { 0.0 };
         // Stopped because somebody said so, where there is nothing more to be done.
-        let there = off.0[0] < THERE || self.now.cart;
+        let there = off.0[0] < THERE || self.now.cart || self.now.lost || self.now.grass;
         if touched || self.still > 1.8 && there && !self.cleared && self.ran > 1.0 || self.now.sat && self.body.stopped() && self.still > 1.2 {
             self.went.push(self.now);
             self.stage = Stage::Over;

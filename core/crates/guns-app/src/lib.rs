@@ -12,6 +12,8 @@ pub mod career;
 pub mod circuit;
 mod clock;
 pub mod comfort;
+pub mod couch;
+pub mod crew;
 mod demo;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod desk;

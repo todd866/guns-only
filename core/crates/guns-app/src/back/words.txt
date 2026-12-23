@@ -5,11 +5,13 @@
 # What may be true of a line:
 #   near  the nearest thing is within forty feet
 #   clear  there is nothing worth a number
+#   past  the main wheels have gone over the mark
 
 [clear] LOADMASTER*
  | Clear to back.
 [straight] LOADMASTER*
- | Straight back. {n}.
+!past | Straight back. {n}.
+past | Straight back.
 [one] LOADMASTER*
  | Turn towards number one.
 [four] LOADMASTER*
@@ -31,7 +33,8 @@ clear | Tail's good.
 !clear near | Tail, {n}.
 !clear !near | Tail's good. {n}.
 [feet] LOADMASTER*
- | {n}.
+!past | {n}.
+past | That's past it.
 [stop] LOADMASTER*
  | Stop.
 [cart] LOADMASTER*

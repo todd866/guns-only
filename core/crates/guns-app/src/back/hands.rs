@@ -4,13 +4,14 @@
 //! sees them, so number one, which is on the right of the picture, is on the right in the hand.
 
 use super::body::Drive;
+use crate::couch::PLACES;
 use super::{Ask, Look, Word};
 use guns_core::{Device, DeviceInput, button, key};
 
 /// For each person, because a thumb is measured from where it came down.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hands {
-    landed: [Option<[f32; 2]>; 2],
+    landed: [Option<[f32; 2]>; PLACES],
 }
 
 fn pair(keys: u32, more: u32, less: u32) -> f64 {
@@ -63,13 +64,11 @@ impl Hands {
             Some(Word::Stop)
         } else if b & (button::Y | button::UP) != 0 || k & key::I != 0 {
             Some(Word::Straight)
-        } else if b & button::RB != 0 {
-            Some(Word::More)
-        } else if b & button::LB != 0 {
-            Some(Word::Less)
+        } else if b & (button::RB | button::LB | button::DOWN) != 0 || k & key::H != 0 {
+            Some(Word::Feet)
         } else {
             None
         };
-        Ask { look, say, toward }
+        Ask { look, say, toward, tell: false }
     }
 }
