@@ -196,7 +196,8 @@ impl Tuesday {
     fn stay_ahead(&self, player: &Jet, land: &dyn Land, ahead: f64) -> Intent {
         let jet = &self.halo.jet;
         let along = player.vel.unit_or(V3::FORWARD);
-        let there = player.pos + along * ahead + V3::UP * 12.0;
+        // A little over the player's canopy, or from behind he would be hidden by their own jet.
+        let there = player.pos + along * ahead + player.att.up() * 38.0;
         let there = v3(there.x, there.y.max(land.height(there.x, there.z) + 180.0), there.z);
         let off = there - jet.pos;
         // Across at once, and along by the throttle.

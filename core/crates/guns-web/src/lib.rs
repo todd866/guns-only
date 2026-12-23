@@ -342,9 +342,10 @@ impl Game {
         [&hands[..], &place[..]].concat()
     }
 
-    /// What is being said, for the page's test.
+    /// What is being said, or asked for in the first mission, for the page's test.
     pub fn said(&self) -> String {
-        self.app.caption().line.map(|l| l.text).unwrap_or_default()
+        let caption = self.app.caption();
+        caption.line.map(|l| l.text).unwrap_or_else(|| if self.app.tries().is_some() { caption.label.into() } else { String::new() })
     }
 
     /// Where a low route goes next, what a flypast has gone over, who has the aircraft in a lesson, how far a rejoin has got, or what there is to say

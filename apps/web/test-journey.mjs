@@ -12,7 +12,7 @@ const FLYING = 0, PRINT = 2, RESULTS = 3;
 const INITIAL = 6, LINE_UP = 1;
 // The menu, and the page of everything there is to fly.
 // A phone has one more, for steering by tilt.
-const CHOICES = 10, ELSE = 2, FLIGHTS = GO.length, ABOUT = GO.indexOf("about"), LAND = GO.indexOf("land");
+const CHOICES = 10, ELSE = 2, FLIGHTS = GO.length, ABOUT = GO.indexOf("about"), LAND = GO.indexOf("land"), PHOTOGRAPHS = GO.indexOf("photographs");
 const SAVED = "guns-only-flight";
 
 /** The visits: a computer, and a phone held both ways. */
@@ -82,16 +82,21 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   let said = 0;
   await follow("the first flight", s => s.part !== 1, 2400, async words => {
     console.log(`${kind}: "${words}"`);
-    if ([2, 5, 9].includes(++said)) await picture(`1-lesson-${said}`);
+    if ([1, 4, 7].includes(++said)) await picture(`1-lesson-${said}`);
   });
-  assert(said > 5, `${said} lines in the first flight`);
+  assert(said >= 6, `${said} things asked for in the first mission`);
   await hurry(0);
   await nextPicture();
   await picture("2-afterwards");
   bringLand();
   await heard("the land has arrived", 900);
 
-  // The photographer, with nothing pressed in between.
+  // They fly on for as long as they like. The photographer is in the menu.
+  await hands.menu();
+  await until("the menu", s => s.where === MENU);
+  await hands.choose(ELSE, hands.choices);
+  await nextPicture();
+  await hands.choose(PHOTOGRAPHS, FLIGHTS);
   await until("on to the photographs", s => s.part === 2 && s.where === AIR);
   await nextPicture();
   await picture("3-mission");
