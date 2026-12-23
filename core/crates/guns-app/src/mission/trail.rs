@@ -71,7 +71,7 @@ impl Call {
             Call::Negative => "NEGATIVE CONTACT",
             Call::Turning => "TURNING",
             Call::Five | Call::Ten => "HEIGHT AND DISTANCE",
-            Call::Ahead => "YOU ARE AHEAD OF HIM",
+            Call::Ahead => "LEVELLING, HEIGHT AND DISTANCE",
             Call::Tied => "TIED",
             Call::Visual => "VISUAL",
         }
@@ -86,7 +86,6 @@ struct Numbers {
     heading: u32,
     miles: u32,
     level: u32,
-    other: u32,
 }
 
 /// Where it begins.
@@ -282,14 +281,14 @@ impl Trail {
     fn read_off(&mut self, moment: &'static str, text: &'static str) {
         let theirs = moment.starts_with("trail.lead");
         let (height, miles) = self.now_at[usize::from(theirs)];
-        let (level, other) = self.levels.unwrap_or_default();
+        let level = self.levels.map_or(0, |(level, _)| level);
         // Whoever is turning says what he is turning to.
         let turning = matches!(moment, "trail.lead-turning" | "trail.turning");
         let heading = if turning { self.rules.radial } else { self.compass(self.pointing[usize::from(theirs)]) };
         let heading = (heading / 10.0).round() as u32 * 10;
         // The five thousand that he has just gone through.
         let height = (height / 5_000.0).floor() as u32 * 5;
-        let numbers = Numbers { heading: if heading == 0 { 360 } else { heading }, height, miles: miles.round() as u32, level, other };
+        let numbers = Numbers { heading: if heading == 0 { 360 } else { heading }, height, miles: miles.round() as u32, level };
         if matches!(moment, "trail.lead-turning" | "trail.lead-height") {
             self.lead_said = Some(numbers.miles);
         }
@@ -304,9 +303,6 @@ impl Trail {
             .replace("{miles} miles", &if n.miles == 1 { "one mile".into() } else { format!("{} miles", words(n.miles)) })
             .replace("{heading}", &[100, 10, 1].map(|of| words(n.heading / of % 10)).join(" "))
             .replace("{level}", &thousands(n.level))
-            .replace("{other}", &thousands(n.other))
-            .replace("{low}", &thousands(n.level.min(n.other)))
-            .replace("{high}", &thousands(n.level.max(n.other)))
     }
 
     /// The player's own stick. The wheels are looked after, and nothing goes past the limits.
@@ -377,11 +373,9 @@ impl Trail {
             Call::Ahead => {
                 self.done.ahead = true;
                 self.levels = Some(arranged(self.now_at[0].0, self.now_at[1].0));
-                self.says.extend(["trail.lead-ahead", "trail.block"]);
             }
             Call::Visual => {
-                // He is in front, and may as well stay there.
-                self.says.push(if self.done.ahead { "trail.press" } else { "trail.rejoin" });
+                self.says.push("trail.rejoin");
                 self.over = Some(self.now);
             }
             _ => {}

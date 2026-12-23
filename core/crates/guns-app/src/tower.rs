@@ -203,11 +203,7 @@ impl Tower {
         }
         self.waited += dt;
         if !self.called && turned_in(heard.leg) {
-            if self.waited > FIRST {
-                self.say("straight");
-                self.say("straight.back");
-                (self.stage, self.straight) = (Stage::Round, true);
-            }
+            (self.stage, self.straight, self.waited) = (Stage::Round, true, 0.0);
         } else if late || self.called && heard.talk || self.asked && self.waited > SPOKEN_FOR {
             self.say("initial");
             self.say("break");
@@ -316,18 +312,18 @@ mod tests {
     }
 
     #[test]
-    fn whoever_comes_straight_in_says_that_and_not_the_other() {
+    fn whoever_comes_straight_in_says_only_that_the_wheels_are_down() {
         let mut r = Radio::new();
         r.hear(12.0, on(Leg::Final, true), None);
         r.hear(30.0, on(Leg::Final, true), None);
         assert!(r.0.cleared());
-        assert_eq!(r.1[..3], ["YOU: Viper Two, straight in, full stop.", "TOWER: Viper Two, report gear down.", "YOU: Viper Two, gear down."]);
-        assert_eq!(r.1[3..], ALL[4..6]);
+        assert_eq!(r.1[0], "YOU: Viper Two, gear down.");
+        assert_eq!(r.1[1..], ALL[4..6]);
     }
 
     #[test]
     fn everything_it_can_say_is_written() {
-        for moment in ["straight", "straight.back", "down", "report", "report.again", "initial", "break", "wheels", "base", "land", "land.back", "around", "around.back"] {
+        for moment in ["down", "report", "report.again", "initial", "break", "wheels", "base", "land", "land.back", "around", "around.back"] {
             assert!(line(moment).is_some(), "{moment}");
         }
         assert_eq!(wind(0, 5), "three six zero at five");
