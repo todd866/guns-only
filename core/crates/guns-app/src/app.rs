@@ -598,7 +598,7 @@ impl App {
                 None => self.chase.follow(&self.shown.player, step.elapsed),
             }
             let glances = self.settings.help && self.helo.is_none() && self.hands.look == Look::default();
-            let glance = if glances { wing::glance(&self.shown) } else { 0.0 };
+            let glance = if glances { wing::glance(&self.shown, self.shape < 1.0) } else { 0.0 };
             self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() && self.helo.is_none() {
@@ -1743,6 +1743,11 @@ impl App {
         self.touched = true;
         (self.begin, self.menu.page) = (begin, Page::Flying);
         self.fly_free();
+    }
+
+    /// In to his wing, and from there under him: what X does.
+    pub fn closer(&mut self) {
+        self.flight.wing.closer_or_across();
     }
 
     /// Have whoever the player is flying beside go round in a turn, at this bank in degrees.

@@ -6,7 +6,9 @@ use super::by_hand::{self, Asking};
 use super::{Move, Prompt};
 use crate::ground_marks::BETWEEN;
 use crate::taxi::ROOM;
+use crate::wing::ANSWERED;
 use crate::wing::join::too_fast;
+use crate::wing::marks::where_he_is;
 use guns_core::frame::{Leg, StartStep, WingPhase};
 use guns_core::math::{TAU, remainder};
 use guns_core::units::deg;
@@ -36,6 +38,8 @@ pub struct Leader {
     joined: bool,
     /// What a stick was last asked for.
     asking: Asking,
+    /// He has said where he is.
+    answered: bool,
     prompt: Prompt,
 }
 
@@ -83,6 +87,19 @@ impl Leader {
         })
     }
 
+    /// What two people say when one has lost the other: he owns up at once, and the leader says where he is.
+    fn blind(&mut self, frame: &Frame) -> &'static str {
+        if frame.wing.blind.is_none_or(|t| t < ANSWERED) {
+            return "join.blind";
+        }
+        // Said once, and not again at every change of the clock.
+        if !self.answered {
+            self.prompt.fill("where", where_he_is(frame));
+        }
+        self.answered = true;
+        "join.visual"
+    }
+
     fn on_the_ground(&mut self, frame: &Frame, device: Device, dt: f64) -> (&'static str, Option<(Move, &'static str)>) {
         let (t, slow) = (&frame.taxi, frame.player.vel.length() < 0.5);
         // A thumb is slid up to go. Everything else has something to hold.
@@ -117,6 +134,7 @@ impl Leader {
     }
 
     fn in_the_air(&mut self, frame: &Frame, easy: bool, ring: Option<V3>) -> (&'static str, Option<(Move, &'static str)>) {
+        self.answered &= frame.wing.phase == WingPhase::Lost;
         let (w, jet) = (&frame.wing, &frame.player);
         if w.lead.is_none() {
             return ("", None);
@@ -144,7 +162,7 @@ impl Leader {
             _ if self.joined => (if w.phase == WingPhase::Settled && w.settled < SAID { "join.got" } else { "" }, None),
             WingPhase::Settled => ("join.got", None),
             WingPhase::Overshot => ("join.past", slower),
-            WingPhase::Lost => ("join.lost", toward),
+            WingPhase::Lost => (self.blind(frame), toward),
             _ if off.abs().max(up.abs()) > deg(20.0) => ("join.turn", toward),
             WingPhase::Closing if too_fast(w.distance, w.closing) => ("join.fast", slower),
             WingPhase::Closing if w.distance < 500.0 => ("join.near", toward),
@@ -159,7 +177,7 @@ impl Leader {
             _ if self.joined => return (if w.phase == WingPhase::Settled && w.settled < SAID { "join.got" } else { "" }, None),
             WingPhase::Settled => return ("join.got", None),
             WingPhase::Overshot => "join.past",
-            WingPhase::Lost => "join.lost",
+            WingPhase::Lost => self.blind(frame),
             WingPhase::Closing if too_fast(w.distance, w.closing) => "join.fast",
             WingPhase::Closing if w.distance < 500.0 => "join.near",
             _ if off.abs() > deg(25.0) => "join.turn",

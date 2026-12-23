@@ -316,3 +316,52 @@ fn his_air_pushes_and_rocks() {
     assert!(wake.moment.x.abs() > 1.4 * close.moment.x && wake.rough > 4.0 * close.rough && wake.force.y < -50_000.0);
     assert!(route.moment.length() < 0.35 * close.moment.length());
 }
+
+/// One press at a time: following, loose, close, and only then under him. And back out the same way.
+#[test]
+fn he_moves_in_by_every_step_and_out_again() {
+    let mut f = behind(v3(45.0, 0.0, -150.0), STRAIGHT, guns_app::wing::FOLLOW, Help::All);
+    let place = |f: &Flight| f.wing.with.unwrap().1;
+    for wanted in [ROUTE, FINGERTIP] {
+        f.wing.closer_or_across();
+        assert_eq!((place(&f), f.wing.crossing()), (wanted, 0));
+    }
+    f.wing.closer_or_across();
+    assert_eq!(f.wing.crossing(), 1);
+    for wanted in [ROUTE, guns_app::wing::FOLLOW, guns_app::wing::FOLLOW] {
+        f.wing.close_up(false);
+        assert_eq!((place(&f), f.wing.crossing()), (wanted, 0));
+    }
+}
+
+/// He loses sight of the leader. He turns away from where he was, and after the answer he goes back to him.
+#[test]
+fn whoever_goes_blind_turns_away_first_and_is_told_where_to_look() {
+    let mut f = behind(v3(1_600.0, -300.0, 500.0), STRAIGHT, ROUTE, Help::All);
+    // Going the other way, with the leader over his right shoulder.
+    f.jet = Flight::begin(Handling::Corrected, f.jet.pos, V3::from_heading(-2.6, 0.0), 300.0 * KT).jet;
+    let (mut lost, mut away, mut told) = (None, None, String::new());
+    for tick in 0..300 * TICKS {
+        let w = f.wing.facts();
+        let cue = if w.cue == V3::ZERO { f.jet.vel } else { w.cue };
+        let going = if lost.is_none() { f.jet.vel } else { cue };
+        let ring = guns_app::help::Ring { heading: going.heading(), climb: going.elevation(), power: 0.0, speed: 300.0 * KT };
+        f.step(&Intent::Ring(ring), &Plain);
+        let frame = f.frame(&Plain);
+        if frame.events.iter().any(|e| e.kind == EventKind::LostLeader) {
+            lost = Some(tick);
+            let to = f.wing.friends[0].spot().pos - f.jet.pos;
+            let right = |v: V3| v.dot(V3::UP.cross(f.jet.vel.flat().unit()));
+            away = Some(right(to) * right(frame.wing.cue) < 0.0);
+        }
+        if frame.wing.blind.is_some_and(|t| t > 5.0) && told.is_empty() {
+            told = guns_app::wing::where_he_is(&frame);
+        }
+        if let Some(when) = lost.filter(|_| frame.wing.blind.is_none()) {
+            println!("blind at {} s, told \"{told}\", sees him again at {} s", when / TICKS, tick / TICKS);
+            assert!(away == Some(true) && told.contains("o'clock"));
+            return;
+        }
+    }
+    panic!("lost {lost:?} away {away:?} told {told}: {:?}", f.wing.facts());
+}

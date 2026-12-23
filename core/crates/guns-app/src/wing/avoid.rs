@@ -3,8 +3,8 @@
 //! It works as ground avoidance does, and as the automatic air collision avoidance that the US Air Force and
 //! Sweden flew on F-16s does: every tick it imagines letting go now and flying away. While that still misses
 //! there is nothing to do, however close he is. When it would only just miss, the way out is flown, and then the
-//! jet is given back. The real one chooses among nine ways out; this one among five. How late it acts and how
-//! hard it pulls are made for play.
+//! jet is given back. The real one looked six seconds ahead and chose the best way out; this one looks three, and has
+//! five to choose from. How late it acts and how hard it pulls are made for play.
 
 use super::friend::Spot;
 use super::touch;
