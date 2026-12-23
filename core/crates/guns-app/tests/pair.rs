@@ -96,6 +96,7 @@ impl Sofa {
         let from = self.time;
         while !self.app.pair().unwrap().is_done() {
             self.pictures(1);
+            assert_eq!(self.app.note(), None, "nothing over the middle of both halves");
             let p = self.app.pair().unwrap();
             assert!(p.crashed.is_none(), "{:?} after {:.0} s", p.ships.each_ref().map(|s| s.flight.fault), self.time - from);
             assert!(self.time - from < 240.0, "{:?} {:?}", p.rules().part, p.ships[WING].shown.wing);

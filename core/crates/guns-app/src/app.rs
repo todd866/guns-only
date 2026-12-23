@@ -785,7 +785,7 @@ impl App {
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
             if let Some(life) = self.life.as_ref().filter(|_| !at_sea) {
                 // They drive along the same line as anybody who starts from the ramp.
-                if self.flight.wing.friends.is_empty() && self.back.is_none() {
+                if self.flight.wing.friends.is_empty() && self.back.is_none() && self.pair.is_none() {
                     self.shown.others.extend(life.taxiing(self.shown.time));
                 }
             }
@@ -1417,7 +1417,7 @@ impl App {
             return self.begin_mission(id);
         }
         if go == Go::Pair {
-            (self.run, self.waiting, self.runway) = (None, None, None);
+            (self.run, self.waiting, self.runway, self.tower) = (None, None, None, None);
             self.school.dismiss();
             let mission = list::find("pair").expect("it is in the list");
             self.conditions = mission.conditions();
@@ -1687,7 +1687,7 @@ impl App {
     /// Enough left to think about going home, and then enough only to go home.
     fn mind_the_fuel(&mut self) {
         let left = self.now.sortie.fuel;
-        let low = if self.helo.is_some() || self.now.player.on_ground || self.flight.jet.fuel.is_none() { 0 } else if left < BINGO { 2 } else { u8::from(left < JOKER) };
+        let low = if self.helo.is_some() || self.pair.is_some() || self.now.player.on_ground || self.flight.jet.fuel.is_none() { 0 } else if left < BINGO { 2 } else { u8::from(left < JOKER) };
         if low > self.told_fuel {
             self.told_fuel = low;
             self.note = Some((if low > 1 { "BINGO FUEL: GO HOME AND LAND" } else { "JOKER FUEL: TIME TO THINK OF HOME" }, 8.0));
@@ -1696,7 +1696,7 @@ impl App {
 
     /// The tower at a field that has one, for somebody who has come to land and is on nobody else's business.
     fn speak_to_tower(&mut self, dt: f64) {
-        let ours = self.run.is_none() && self.demo.is_none() && self.helo.is_none() && !self.school.first() && self.flight.crashed.is_none();
+        let ours = self.run.is_none() && self.demo.is_none() && self.helo.is_none() && self.pair.is_none() && !self.school.first() && self.flight.crashed.is_none();
         if !ours || self.menu.page != Page::Flying {
             return;
         }
@@ -1759,7 +1759,7 @@ impl App {
     fn offer_easy(&mut self, intent: &Intent, dt: f64) {
         let known = &mut self.school.teacher.known;
         let Intent::Hands(c) = intent else { return };
-        if known.offered || known.pilot || self.settings.easy || self.menu.page != Page::Flying || self.helo.is_some() || self.back.is_some() {
+        if known.offered || known.pilot || self.settings.easy || self.menu.page != Page::Flying || self.helo.is_some() || self.back.is_some() || self.pair.is_some() {
             return;
         }
         if self.struggle.watch(c.roll, self.now.gcas.flying, self.flight.crashed.is_some(), dt) {
@@ -2490,6 +2490,10 @@ impl App {
     /// The place of whoever has the menu.
     pub fn chooser(&self) -> usize {
         self.chooser
+    }
+    /// The message across the middle of the screen.
+    pub fn note(&self) -> Option<&'static str> {
+        self.note.map(|(words, _)| words)
     }
     pub fn pair(&self) -> Option<&Pair> {
         self.pair.as_ref()
