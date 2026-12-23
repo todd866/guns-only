@@ -327,7 +327,7 @@ async function main() {
     game.slide(controls.lever ?? -1);
     let state;
     try {
-      state = game.frame(now / 1000, width, height, c.device, c.buttons, c.pressed, c.keys, c.keysPressed, c.axes, c.pads);
+      state = game.frame(now / 1000, width, height, c.device, c.buttons, c.pressed, c.keys, c.keysPressed, c.axes, c.pads, c.more);
     } catch (error) {
       console.error(error);
       return stop("Something went wrong while drawing. Reload the page to try again.");

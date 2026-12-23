@@ -110,6 +110,20 @@ pub struct DeviceInput {
     pub pads: u32,
 }
 
+/// One of the things that people hold, as a shell reports it. A shell gives each a number when it first sees it, never
+/// uses a number twice, and leaves out what is no longer there.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Held {
+    pub id: u32,
+    /// The same for two of one model, so that a controller that comes back can be known again. 0 when nothing is known.
+    pub model: u32,
+    pub input: DeviceInput,
+}
+
+/// The most that a shell reports at once: four controllers, a remote or two, and a keyboard.
+pub const HANDS: usize = 8;
+
 /// What the pilot asks the jet to do this tick. Normalised, already filtered and shaped.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Controls {

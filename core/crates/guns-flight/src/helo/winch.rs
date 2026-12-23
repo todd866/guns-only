@@ -30,12 +30,28 @@ pub struct Winch {
     pub tension: f64,
     /// The hook or its load rests on something.
     pub down: bool,
+    /// Where somebody in the door pushes the cable to, from where it would hang, body axes. A push against the swing stops it.
+    pub hand: V3,
 }
+
+/// As far as an arm pushes the cable, metres, and how quickly.
+pub const ARM: f64 = 0.4;
+const PUSH: f64 = 1.2;
 
 impl Winch {
     pub fn new(helo: &Helo) -> Winch {
         let hook = helo.place(BOOM) - V3::UP * HOME;
-        Winch { out: HOME, reel: 0.0, hook, speed: helo.vel, load: 0.0, tension: 0.0, down: false }
+        Winch { out: HOME, reel: 0.0, hook, speed: helo.vel, load: 0.0, tension: 0.0, down: false, hand: V3::ZERO }
+    }
+
+    /// Move the hand on the cable toward a place, for one tick.
+    pub fn push(&mut self, to: V3) {
+        let to = to.clamp_length(ARM);
+        self.hand += (to - self.hand).clamp_length(PUSH * DT);
+    }
+    /// Where the cable leaves the aircraft now, body axes.
+    fn top(&self) -> V3 {
+        BOOM + self.hand
     }
 
     pub fn stowed(&self) -> bool {
@@ -47,19 +63,19 @@ impl Winch {
     }
     /// How far the cable leans from straight down, radians.
     pub fn swing(&self, helo: &Helo) -> f64 {
-        (helo.place(BOOM) - self.hook).angle_to(V3::UP)
+        (helo.place(self.top()) - self.hook).angle_to(V3::UP)
     }
     /// For [`Helo::step`]: where the cable pulls and how hard. A stowed hook is part of the aircraft.
     pub fn pull(&self, helo: &Helo) -> Option<(V3, V3)> {
-        let along = (self.hook - helo.place(BOOM)).unit_or(-V3::UP);
-        (self.tension > 0.0).then_some((BOOM, along * self.tension))
+        let along = (self.hook - helo.place(self.top())).unit_or(-V3::UP);
+        (self.tension > 0.0).then_some((self.top(), along * self.tension))
     }
 
     /// One tick, after the helicopter's. `run` is -1 up .. 1 down.
     pub fn step(&mut self, run: f64, helo: &Helo, wind: impl Fn(V3) -> V3, below: &dyn Below) {
         const PARTS: usize = 4;
         let dt = DT / PARTS as f64;
-        let (boom, boom_speed) = (helo.place(BOOM), helo.moves(BOOM));
+        let (boom, boom_speed) = (helo.place(self.top()), helo.moves(self.top()));
         // Slower with someone on it, and slowly by itself over the first and last ten feet.
         let loaded = 1.0 - 0.35 * smoothstep(self.load, 0.0, 90.0);
         let end = self.out.min(CABLE - self.out + HOME);

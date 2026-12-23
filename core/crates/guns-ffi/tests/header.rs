@@ -1,7 +1,7 @@
 //! Compiles the C header, and checks that both sides lay out every struct and number every flag alike.
 
-use guns::abi::{Config, Feedback, Frame, VERSION, feedback, start};
-use guns_core::{Device, DeviceInput, button, key};
+use guns::abi::{Config, Feedback, Frame, Hand, VERSION, feedback, start};
+use guns_core::{Device, DeviceInput, HANDS, Held, button, key};
 use std::fmt::Write;
 use std::mem::{align_of, offset_of, size_of};
 use std::process::Command;
@@ -36,8 +36,10 @@ fn both_sides_agree() {
         expected,
         "GunsConfig" = Config { version, flags, layer, width, height, log, saved, assets, saved_len, reserved }
     );
-    layout!(source, expected, "GunsFrame" = Frame { shown_at, width, height, input, reserved });
-    layout!(source, expected, "GunsFeedback" = Feedback { flags, rumble_low, rumble_high });
+    layout!(source, expected, "GunsFrame" = Frame { shown_at, width, height, held, count, reserved });
+    layout!(source, expected, "GunsFeedback" = Feedback { flags, hands });
+    layout!(source, expected, "GunsHand" = Hand { player, rumble_low, rumble_high });
+    layout!(source, expected, "GunsHeld" = Held { id, model, input });
     layout!(source, expected, "GunsInput" = DeviceInput { device, buttons, pressed, keys, keys_pressed, touching, pads });
     // The header names each axis; Rust keeps them in pairs.
     for (name, at) in [
@@ -53,6 +55,7 @@ fn both_sides_agree() {
         source,
         expected,
         GUNS_VERSION = VERSION,
+        GUNS_HANDS = HANDS,
         GUNS_DEVICE_NONE = Device::None as u32,
         GUNS_DEVICE_PAD = Device::Pad as u32,
         GUNS_DEVICE_REMOTE = Device::Remote as u32,

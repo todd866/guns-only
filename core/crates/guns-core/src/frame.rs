@@ -646,6 +646,11 @@ fn blend_jet(a: &JetFrame, b: &JetFrame, t: f64) -> JetFrame {
             *h = w + (*h - w) * t as f32;
         }
     }
+    if let (Some(rider), Some(was)) = (&mut rotors.rider, a.surfaces.rotors.rider) {
+        for (r, w) in rider.iter_mut().zip(was) {
+            *r = w + (*r - w) * t as f32;
+        }
+    }
     out
 }
 

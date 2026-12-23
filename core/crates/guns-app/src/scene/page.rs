@@ -44,7 +44,7 @@ fn balanced(words: &str, size: f32, wide: f32) -> Vec<String> {
 }
 
 /// Returns the top of what it drew.
-fn operator(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) -> f32 {
+pub(crate) fn operator(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) -> f32 {
     let (large, small) = (46.0 * k, 26.0 * k);
     let Some((last, before)) = voice.hers.split_last() else { return foot - large - 44.0 * k };
     let centre = o.width * 0.5;
@@ -73,7 +73,7 @@ fn operator(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) -> f32 {
 }
 
 /// Whoever else is speaking, above her and smaller.
-fn others(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) {
+pub(crate) fn others(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) {
     let Some((said, age, left)) = &voice.other else { return };
     let solid = (*age as f32 / 0.2).min(*left as f32 / 0.4).clamp(0.0, 1.0);
     let (centre, size) = (o.width * 0.5, 23.0 * k);

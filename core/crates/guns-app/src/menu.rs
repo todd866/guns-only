@@ -6,6 +6,7 @@
 
 use crate::career::Career;
 use crate::craft::Craft;
+use crate::crew::Crew;
 use crate::mission::list;
 use crate::helo::Sortie;
 use crate::scene::{Kind, Scene};
@@ -41,6 +42,9 @@ pub enum Choice {
     /// How much of the flying is done for the player in the helicopter, and what its controls do.
     HelicopterHelp,
     HelicopterControls,
+    /// Change seats with whoever else is in the helicopter, and stop playing.
+    Seats,
+    Leave,
     /// Sound on or off. Left and right make it quieter and louder.
     Sound,
     /// By thumb or by tilting the phone. Only a phone that can feel it has this.
@@ -76,6 +80,34 @@ const IN_HELICOPTER: [Choice; 10] = [
     Choice::HelicopterHelp,
     Choice::HelicopterControls,
     Choice::View,
+    Choice::Sound,
+    Choice::Credits,
+    Choice::End,
+    Choice::Classic,
+];
+
+/// With two people in it. There is one picture, so there is no view to choose.
+const IN_CREW: [Choice; 11] = [
+    Choice::Resume,
+    Choice::Restart,
+    Choice::Else,
+    Choice::Seats,
+    Choice::HelicopterHelp,
+    Choice::HelicopterControls,
+    Choice::Leave,
+    Choice::Sound,
+    Choice::Credits,
+    Choice::End,
+    Choice::Classic,
+];
+
+const IN_CREW_ALONE: [Choice; 10] = [
+    Choice::Resume,
+    Choice::Restart,
+    Choice::Else,
+    Choice::Seats,
+    Choice::HelicopterHelp,
+    Choice::HelicopterControls,
     Choice::Sound,
     Choice::Credits,
     Choice::End,
@@ -139,6 +171,8 @@ pub enum Go {
     Clearing,
     Ship,
     Rescue,
+    /// One flies and one works the winch.
+    Crew,
     Hover,
     /// And the ones that somebody talks the player through.
     Still,
@@ -177,6 +211,8 @@ impl Go {
     ];
     /// The winter flights come last: they are in Alaska, which takes a while to fetch.
     pub const HELICOPTER: [Go; 9] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
+    /// The same on a screen that two people can sit in front of.
+    pub const HELICOPTER_FOR_TWO: [Go; 10] = [Go::Crew, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     pub const SCHOOL: [Go; 7] =
         [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::SchoolFollow, Go::Loop, Go::ToValley];
     pub const ALASKA: [Go; 15] = [
@@ -197,7 +233,7 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 34] = [
+    const WORDS: [(&str, Go); 35] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -215,6 +251,7 @@ impl Go {
         ("canyon-heli-clearing", Go::Clearing),
         ("canyon-heli-ship", Go::Ship),
         ("canyon-heli-rescue", Go::Rescue),
+        ("canyon-heli-crew", Go::Crew),
         ("canyon-heli-free", Go::Hover),
         ("alaska-heli-hover", Go::Still),
         ("alaska-heli-winch", Go::Lift),
@@ -250,6 +287,7 @@ impl Go {
             Go::Clearing => Sortie::clearing(),
             Go::Ship => Sortie::deck(0.5),
             Go::Rescue => Sortie::winch(),
+            Go::Crew => Crew::sortie(),
             Go::Hover => Sortie::home(),
             Go::Still | Go::Lift | Go::Dusk | Go::Snow => Scene::sortie(self.scene()?),
             _ => return None,
@@ -346,6 +384,7 @@ impl Go {
             Go::Clearing => "LAND IN A CLEARING",
             Go::Ship => "LAND ON A SHIP",
             Go::Rescue => "RESCUE A SWIMMER",
+            Go::Crew => "HOIST FOR TWO",
             Go::Hover => "FLY ABOUT",
             Go::Still => "LEARN TO HOVER",
             Go::Lift => "WINCH BY VOICE",
@@ -365,6 +404,8 @@ pub struct Elsewhere {
     pub map: &'static Map,
     /// Whose page it is: the jet's is the map's.
     pub craft: Craft,
+    /// On a phone, which one person holds.
+    pub phone: bool,
     pub lit: usize,
 }
 
@@ -372,7 +413,8 @@ impl Elsewhere {
     pub fn all(&self) -> &'static [Go] {
         match self.craft {
             Craft::Raptor => Go::over(self.map),
-            Craft::Heron => &Go::HELICOPTER,
+            Craft::Heron if self.phone => &Go::HELICOPTER,
+            Craft::Heron => &Go::HELICOPTER_FOR_TWO,
             Craft::Swift => &Go::SCHOOL,
         }
     }
@@ -454,12 +496,20 @@ pub struct Menu {
     pub first: bool,
     /// It is the helicopter that is being flown.
     pub helicopter: bool,
+    /// By a crew of two; and more than one person is playing.
+    pub crew: bool,
+    pub several: bool,
     /// The phone can feel how it is held.
     pub tilts: bool,
 }
 
 impl Menu {
     pub fn choices(&self) -> &'static [Choice] {
+        if self.crew {
+            // One person cannot leave it to nobody.
+            let all: &[Choice] = if self.several { &IN_CREW } else { &IN_CREW_ALONE };
+            return if self.classic { all } else { &all[..all.len() - 1] };
+        }
         let all: &[Choice] = match (self.helicopter, self.first, self.tilts) {
             (true, _, false) => &IN_HELICOPTER,
             (true, _, true) => &IN_HELICOPTER_TILTS,

@@ -13,7 +13,7 @@ use guns_app::teach::Move;
 use guns_app::tilt::Reading;
 use guns_app::{App, Craft, CraftAssets, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, Terrain, load_heavies_from, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
-use guns_core::{Device, DeviceInput, JetKind, Livery};
+use guns_core::{Device, DeviceInput, Held, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::guns_world::Map;
 use guns_render::land::arrive::Arrival;
@@ -218,7 +218,8 @@ impl Game {
     /// One picture, to be seen at `now` seconds. `axes` are both sticks, right and up positive, then the
     /// two triggers, then where a finger is or was, and 1 while it slides. On glass the first stick is a
     /// thumb and the second is another. Returns [`FLYING`], [`LOST`], [`CLASSIC`], [`QUIET`],
-    /// [`GROUND`], [`BUTTONS`], [`HELICOPTER`] and [`ANTHEM`].
+    /// [`GROUND`], [`BUTTONS`], [`HELICOPTER`] and [`ANTHEM`]. `more` is any other controllers, nine numbers each: which
+    /// it is, buttons held and gone down, and its sticks and triggers.
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -232,6 +233,7 @@ impl Game {
         keys_pressed: u32,
         axes: &[f32],
         pads: u32,
+        more: &[f32],
     ) -> Result<u32, JsError> {
         self.bring_in_land()?;
         let axis = |i: usize| axes.get(i).copied().unwrap_or(0.0);
@@ -248,13 +250,21 @@ impl Game {
             touching: u32::from(axis(8) > 0.0),
             pads,
         };
+        // The first is whatever was touched last, and never changes its number.
+        let first = (device != 0).then_some(Held { id: 1, model: 1, input });
+        let more = more.as_chunks::<9>().0.iter().map(|c| {
+            let input = DeviceInput { device: 1, buttons: c[1] as u32, pressed: c[2] as u32, left: [c[3], c[4]], right: [c[5], c[6]], triggers: [c[7], c[8]], pads, ..Default::default() };
+            Held { id: 2 + c[0] as u32, model: 0, input }
+        });
+        let held: Vec<Held> = first.into_iter().chain(more).collect();
         for _ in 0..self.hurry {
             // The longest step the game's clock takes at once.
             self.ahead += 0.1;
-            self.app.advance(now + self.ahead, &DeviceInput { pressed: 0, keys_pressed: 0, ..input });
+            let still: Vec<Held> = held.iter().map(|h| Held { input: DeviceInput { pressed: 0, keys_pressed: 0, ..h.input }, ..*h }).collect();
+            self.app.advance_all(now + self.ahead, &still);
         }
         self.shown_at = now;
-        let (outcome, feedback) = self.screen.show(&mut self.app, now + self.ahead, (width, height), &input);
+        let (outcome, feedback) = self.screen.show(&mut self.app, now + self.ahead, (width, height), &held);
         let wanted = self.app.wants();
         let said = [
             (feedback.keep_awake, FLYING),
