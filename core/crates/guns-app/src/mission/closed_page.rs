@@ -19,7 +19,10 @@ pub(super) fn flying(o: &mut Overlay, v: &View, c: &Closed) {
     let (x, y) = (o.width * 0.5, if v.glass.is_some() { HEIGHT * 0.36 } else { 120.0 });
     let aside = if v.glass.is_some() { 130.0 * u } else { 340.0 };
     let knots = v.jet.cas / KT;
+    // The last lap is read first, and there is nothing to do meanwhile but gather speed.
+    let reads = c.laps.last().filter(|_| c.now.took < SHOWN && matches!(c.leg, Leg::Roll | Leg::Rotate | Leg::RollOut | Leg::LineUp | Leg::Away));
     let (what, now, book, well) = match c.leg {
+        _ if reads.is_some() => ("", String::new(), String::new(), false),
         Leg::Away => ("KNOTS", format!("{knots:.0}"), format!("{:.0} TO PULL", PULL_UP / KT), v.jet.cas >= PULL_UP),
         Leg::Break if v.jet.cas < SLOWEST => ("KNOTS", format!("{knots:.0}"), format!("{:.0} OR MORE", SLOWEST / KT), false),
         Leg::Break => {
@@ -71,7 +74,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, c: &Closed) {
         let words = if c.is_last() { "FULL STOP".into() } else { format!("LAP {} OF {LAPS}", c.laps.len() + 1) };
         o.text(&words, [at[0] + size[0] * 0.5, at[1] + size[1] + 32.0 * u], Align::Middle, 17.0 * u, WHITE);
     }
-    if let Some(lap) = c.laps.last().filter(|_| c.now.took < SHOWN && matches!(c.leg, Leg::Roll | Leg::Rotate | Leg::RollOut | Leg::LineUp | Leg::Away)) {
+    if let Some(lap) = reads {
         let solid = (c.now.took / 0.3).min((SHOWN - c.now.took) / 0.5).clamp(0.0, 1.0) as f32;
         last(o, lap, [left, if v.glass.is_some() { top + 150.0 * u } else { 200.0 }], u, solid);
     }
@@ -116,12 +119,12 @@ fn items() -> [Item; 7] {
 fn last(o: &mut Overlay, lap: &Lap, [left, top]: [f32; 2], u: f32, solid: f32) {
     let rows: Vec<_> = items().into_iter().filter(|i| i.name != "WHEELS, THEN TURN").filter_map(|i| Some(((i.of)(lap)?, i))).collect();
     let step = 34.0 * u;
-    o.panel([left - 12.0, top - 34.0 * u], [420.0 * u, 34.0 * u + rows.len() as f32 * step], 10.0, faded(CARD, solid));
+    o.panel([left - 12.0, top - 34.0 * u], [590.0 * u, 34.0 * u + rows.len() as f32 * step], 10.0, faded(CARD, solid));
     for (n, ((words, broken), item)) in rows.iter().enumerate() {
         let y = top + n as f32 * step;
         o.text(item.name, [left, y], Align::Left, 14.0 * u, faded(QUIET, solid));
-        o.text(words, [left + 258.0 * u, y], Align::Right, 21.0 * u, faded(if *broken { AMBER } else { WHITE }, solid));
-        o.text(&item.book, [left + 272.0 * u, y], Align::Left, 12.0 * u, faded(DOT, solid));
+        o.text(words, [left + 366.0 * u, y], Align::Right, 21.0 * u, faded(if *broken { AMBER } else { WHITE }, solid));
+        o.text(&item.book, [left + 384.0 * u, y], Align::Left, 12.0 * u, faded(DOT, solid));
     }
 }
 
