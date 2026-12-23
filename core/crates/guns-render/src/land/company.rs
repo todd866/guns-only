@@ -505,7 +505,7 @@ pub fn add(kit: &mut Kit) {
     let bergs = [11u32, 29, 53].map(|seed| move |m: &mut Making<'_>| berg(m, seed));
     let waving = |m: &mut Making<'_>| standing(m, [0.0, 0.0], ORANGE, CREAM, true);
     type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
-    let all: [Maker<'_>; 22] = [
+    let all: [Maker<'_>; 25] = [
         ("sheep", &sheep),
         ("spotter", &spotter),
         ("windrow", &windrow),

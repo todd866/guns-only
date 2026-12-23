@@ -111,6 +111,11 @@ impl Stage {
         app.arrives(files.of, true);
     }
 
+    /// An aircraft's files and nobody to tell.
+    pub fn fit_out(&mut self, files: &guns_app::CraftAssets) -> Result<(), String> {
+        files.load(&mut self.renderer)
+    }
+
     /// And at each cut.
     pub fn cut(&mut self, app: &mut guns_app::App) {
         if app.take_cut() {

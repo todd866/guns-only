@@ -7,7 +7,7 @@
 use crate::affine::Affine;
 use crate::models::Part;
 use guns_core::frame::Rotors;
-use guns_core::{JetFrame, V3, math};
+use guns_core::{JetFrame, JetKind, V3, math};
 
 /// Faster than this, rad/s, blades are drawn as a blur.
 const BLUR: f32 = 3.5;
@@ -27,6 +27,10 @@ pub enum Turning {
     Cable,
     Hook,
     Rider,
+    /// A small aeroplane's, on its nose.
+    Propeller,
+    /// The two halves of its door: the window goes up under the wing, and the rest hangs down.
+    Hatch(bool),
 }
 
 impl Turning {
@@ -47,6 +51,9 @@ impl Turning {
             "cable" => Turning::Cable,
             "hook" => Turning::Hook,
             "survivor" => Turning::Rider,
+            "propeller" => Turning::Propeller,
+            "hatch_up" => Turning::Hatch(true),
+            "hatch_down" => Turning::Hatch(false),
             _ => return None,
         })
     }
@@ -59,6 +66,7 @@ impl Turning {
     pub fn shown(self, r: &Rotors) -> bool {
         match self {
             Turning::Blade(_) => r.spin[0] < BLUR,
+            Turning::Propeller => r.spin[0] < 4.0 * BLUR,
             Turning::Tail => r.spin[1] < 4.0 * BLUR,
             Turning::Cable | Turning::Hook => r.hook.is_some(),
             Turning::Rider => r.rider.is_some(),
@@ -87,6 +95,14 @@ impl Turning {
                 let side = if k == 0 { -1.0 } else { 1.0 };
                 let out = 0.075 * math::smoothstep(open, 0.0, 0.08);
                 Affine { origin: V3 { x: side * out, y: 0.0, z: -1.86 * math::smoothstep(open, 0.04, 1.0) }, ..Affine::IDENTITY }
+            }
+            // Clockwise for whoever sits behind it.
+            Turning::Propeller => Affine::about(V3::FORWARD, -r.turn[0] as f64),
+            Turning::Hatch(up) => {
+                let open = math::smoothstep(r.doors[1].clamp(0.0, 1.0) as f64, 0.0, 1.0);
+                // It shakes a little in the wind.
+                let shake = 0.012 * open * math::sin(r.turn[0] as f64);
+                Affine::about(V3::FORWARD, if up { -1.62 * open + shake } else { 2.75 * open + shake })
             }
             Turning::Cable => {
                 let line = hook(r) - BOOM;
@@ -150,6 +166,8 @@ pub struct DiscUniforms {
 const HUB: V3 = V3 { x: 0.0, y: 1.697, z: 0.373 };
 const LEAN: f64 = 3.0 * math::PI / 180.0;
 const TAIL_HUB: V3 = V3 { x: 0.356, y: 1.943, z: -9.553 };
+/// The middle of the small aeroplane's propeller, as in models/cub.py.
+const PROPELLER: V3 = V3 { x: 0.0, y: 0.02, z: 1.95 };
 const CANT: f64 = 20.0 * math::PI / 180.0;
 
 /// A picture lasts about this long, seconds.
@@ -159,6 +177,20 @@ pub fn discs(jet: &JetFrame, world: &Affine) -> impl ExactSizeIterator<Item = Di
     let r = &jet.surfaces.rotors;
     let mut out = Vec::with_capacity(2);
     let row = |v: V3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
+    if jet.kind == JetKind::Cub {
+        if r.spin[0] >= 4.0 * BLUR {
+            out.push(DiscUniforms {
+                middle: row(world.point(PROPELLER), 0.94),
+                x: row(world.y, 0.07),
+                y: row(world.x, 0.055),
+                z: row(world.z, r.spin[0] as f64 * PICTURE),
+                lie: [r.turn[0], 0.0, 0.0, 0.0],
+                paint: [0.030, 0.031, 0.033, 0.90],
+                tip: [0.42, 0.28, 0.03, 0.96],
+            });
+        }
+        return out.into_iter();
+    }
     if r.spin[0] >= BLUR {
         let (s, c) = math::sin_cos(LEAN);
         let axis = V3 { x: 0.0, y: c, z: s };

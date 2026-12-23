@@ -436,6 +436,7 @@ impl Elsewhere {
             Craft::Heron if self.phone => &Go::HELICOPTER,
             Craft::Heron => &Go::HELICOPTER_FOR_TWO,
             Craft::Swift => &Go::SCHOOL,
+            Craft::Cub => &Go::ALASKA,
         }
     }
 

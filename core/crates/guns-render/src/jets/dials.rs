@@ -1,4 +1,4 @@
-//! The working instruments and controls in the cockpits of the helicopter and the trainer. Real needles on real dials, turned to
+//! The working instruments and controls in the cockpits of the helicopter, the trainer and the small aeroplane. Real needles on real dials, turned to
 //! what the simulation says. The markings are in the cockpit's texture; the angles here agree with them.
 
 use crate::affine::Affine;
@@ -9,6 +9,8 @@ use guns_core::{JetFrame, V3, math};
 const STANDS: f64 = 1.93;
 /// Rotor speed at 100 %, rad/s.
 const FULL: f32 = 27.0;
+/// One mile an hour, m/s.
+const MPH: f64 = 0.44704;
 
 /// Clockwise from the top, degrees, for each dial.
 fn reading(dial: &str, jet: &JetFrame) -> Option<f64> {
@@ -94,6 +96,35 @@ pub fn in_the_trainer(name: &str, jet: &JetFrame) -> Option<Affine> {
     trainer_reading(dial, jet).map(|angle| Affine::about(away, -deg(angle)))
 }
 
+/// The small aeroplane's: clockwise from the top, degrees, as models/cub.py prints them.
+fn cub_reading(dial: &str, jet: &JetFrame) -> Option<f64> {
+    let feet = jet.pos.y / FT;
+    Some(match dial {
+        "speed" => (2.0 * (jet.cas / MPH - 20.0)).clamp(4.0, 300.0),
+        "height" => feet * 0.36,
+        "thousands" => feet * 0.036,
+        "climb" => -90.0 + (jet.vel.y / FT * 0.6 * 10.0).clamp(-165.0, 165.0),
+        "rpm" => -135.0 + jet.dials.rpm[0].clamp(0.0, 1.08) as f64 * 243.0,
+        "oil" => -22.0 + 40.0 * jet.dials.rpm[0].clamp(0.0, 1.0) as f64,
+        _ => return None,
+    })
+}
+
+/// The same as [`moved`], in the small aeroplane.
+pub fn in_the_cub(name: &str, jet: &JetFrame) -> Option<Affine> {
+    let d = &jet.dials;
+    match name {
+        // Positive about X is forward, and about Z to the left.
+        "stick" => return Some(Affine::about(V3::RIGHT, -deg(15.0) * d.stick[1].clamp(-1.0, 1.0) as f64).of(&Affine::about(V3::FORWARD, -deg(15.0) * d.stick[0].clamp(-1.0, 1.0) as f64))),
+        "throttle" => return Some(Affine::about(V3::RIGHT, deg(56.0 * d.levers[0].clamp(0.0, 1.0) as f64 - 28.0))),
+        "flap_lever" => return Some(Affine::about(V3::RIGHT, -deg(38.0) * d.flaps.clamp(0.0, 1.0) as f64)),
+        // The ball goes to the side that the aeroplane slides to.
+        "live_ball" => return Some(Affine { origin: V3::RIGHT * (0.12 * jet.beta).clamp(-0.026, 0.026), ..Affine::IDENTITY }),
+        _ => {}
+    }
+    cub_reading(name.strip_prefix("live_")?, jet).map(|angle| Affine::about(V3::FORWARD, -deg(angle)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +158,14 @@ mod tests {
         // On speed the ring is lit and the other two are not.
         assert_eq!(in_the_trainer("live_index_right", &jet), Some(Affine::IDENTITY));
         assert_eq!(in_the_trainer("live_index_slow", &jet), Some(Affine::HIDDEN));
+    }
+
+    #[test]
+    fn the_small_ones_needles_point_where_its_dials_are_printed() {
+        let jet = JetFrame { cas: 65.0 * MPH, dials: guns_core::frame::Dials { rpm: [0.5556, 0.0], ..Default::default() }, ..Default::default() };
+        let tip = |name: &str| in_the_cub(name, &jet).unwrap().point(V3::UP);
+        // Sixty-five on the right, fifteen hundred at the top, and level on the left.
+        assert!(tip("live_speed").x > 0.99 && tip("live_rpm").y > 0.99 && tip("live_climb").x < -0.99);
     }
 
     #[test]

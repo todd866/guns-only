@@ -291,7 +291,7 @@ impl Jets {
             let slot = usize::from(inside) + if jet.id == player.id { 0 } else { self.ranks.of(jet.id).saturating_add(1) };
             let show = if own && jet.kind == JetKind::Heron { Show::NOTHING } else if own { Show::FROM_INSIDE } else if jet.ejected { Show::EJECTED } else { Show::ALL };
             // Seen from its own cockpit a jet is all edges and no nose: the finest model would be wasted.
-            let level = if own { 1 - gpu.quality.detail.min(1) as usize } else { seen::level(seen.width) };
+            let level = if own && jet.kind == JetKind::Cub { 0 } else if own { 1 - gpu.quality.detail.min(1) as usize } else { seen::level(seen.width) };
             self.place(&view, jet, *aircraft, seen, level, &show, slot, shading.contains(&jet.id));
         }
         if let Some(m) = &mut self.motion {
@@ -450,6 +450,8 @@ fn glass(kind: JetKind) -> [f32; 4] {
     match kind {
         JetKind::F22 => [0.84, 0.82, 0.77, 0.05],
         JetKind::Heron | JetKind::Ship => [0.84, 0.89, 0.87, 0.05],
+        // Flat, thin and a little scratched.
+        JetKind::Cub => [0.90, 0.93, 0.92, 0.05],
         _ => [0.80, 0.86, 0.84, 0.06],
     }
 }
@@ -470,6 +472,8 @@ fn coat(kind: JetKind) -> [f32; 4] {
         JetKind::Ship => [0.03, 0.46, 0.0, 0.0],
         // Gloss paint, polished by students.
         JetKind::Swift => [0.045, 0.16, 0.0, 0.0],
+        // Painted cloth.
+        JetKind::Cub => [0.04, 0.30, 0.0, 0.0],
         _ => [0.04, 0.36, 0.0, 0.0],
     }
 }

@@ -37,6 +37,8 @@ pub enum JetKind {
     Radar,
     /// The small two-seat jet that people learn in.
     Swift,
+    /// Two seats, a high wing, a propeller and a tail wheel. Its propeller, tyres and door are in [`Rotors`].
+    Cub,
 }
 
 impl JetKind {
