@@ -10,7 +10,7 @@ mod prepare;
 use guns_app::guns_audio::Place;
 use guns_app::scripted::{Player, Skill};
 use guns_app::teach::Move;
-use guns_app::{App, Floor, Glass, HELO_FILES, HeloAssets, Outcome, Page, RUNWAY_LAMPS, SKINS, Screen, Terrain, load_heavies_from, when::weather_over};
+use guns_app::{App, Craft, CraftAssets, Floor, Glass, Outcome, Page, RUNWAY_LAMPS, Screen, Terrain, load_heavies_from, when::weather_over};
 use guns_core::units::{to_deg, to_kt};
 use guns_core::{Device, DeviceInput, JetKind, Livery};
 use guns_render::jets::{AircraftFiles, CockpitFiles};
@@ -99,10 +99,11 @@ const QUIET: u32 = 1 << 3;
 const GROUND: u32 = 1 << 4;
 /// Three bits from here say what the page's two round buttons are for: a [`guns_app::Buttons`].
 const BUTTONS: u32 = 5;
-/// The player waits for the helicopter: fetch its files and give them to [`Game::helicopter`]. Said once.
+/// The player waits for an aircraft: fetch its files and give them to [`Game::craft`]. Said once.
 const HELICOPTER: u32 = 1 << 8;
 /// There is somebody who sings: fetch her.
 const ANTHEM: u32 = 1 << 9;
+const TRAINER: u32 = 1 << 10;
 
 #[wasm_bindgen]
 impl Game {
@@ -204,13 +205,15 @@ impl Game {
             self.app.advance(now + self.ahead, &DeviceInput { pressed: 0, keys_pressed: 0, ..input });
         }
         let (outcome, feedback) = self.screen.show(&mut self.app, now + self.ahead, (width, height), &input);
+        let wanted = self.app.wants();
         let said = [
             (feedback.keep_awake, FLYING),
             (outcome == Outcome::Lost, LOST),
             (self.app.wants_classic(), CLASSIC),
             (feedback.quiet, QUIET),
             (self.app.heard().place() != Place::Flight, GROUND),
-            (self.app.wants_helicopter(), HELICOPTER),
+            (wanted == Some(Craft::Heron), HELICOPTER),
+            (wanted == Some(Craft::Swift), TRAINER),
             (self.app.heard().crowd > 0.0, ANTHEM),
         ];
         Ok(said.iter().filter(|(is, _)| *is).fold((self.app.buttons() as u32) << BUTTONS, |all, (_, bit)| all | bit))
@@ -315,15 +318,13 @@ impl Game {
         renderer.jets.load_cockpit(&renderer.gpu, &CockpitFiles { model, color, detail }).map_err(failed)
     }
 
-    /// The helicopter's files in the order of `helicopter_files`, its pictures from `prepare_pair`; or an empty list
-    /// when they could not be fetched.
-    pub fn helicopter(&mut self, files: &Array) {
-        let mut all = HeloAssets(Default::default());
-        for (to, file) in all.0.iter_mut().zip(files.iter()) {
-            *to = file.unchecked_into::<Uint8Array>().to_vec();
-        }
-        let came = files.length() as usize == HELO_FILES.len();
-        self.screen.give_helicopter(if came { Ok(all) } else { Err("its files did not come".into()) });
+    /// The files of an aircraft in the order of `craft_files`, its pictures from `prepare_pair`; or an empty list when
+    /// they could not be fetched.
+    pub fn craft(&mut self, which: usize, files: &Array) {
+        let of = Craft::LATER[which];
+        let came = files.length() as usize == of.files().len();
+        let all = files.iter().map(|file| file.unchecked_into::<Uint8Array>().to_vec()).collect();
+        self.screen.give(of, if came { Ok(CraftAssets { of, files: all }) } else { Err("its files did not come".into()) });
     }
 
     /// Make room for the land, a `draft` of the map or all of it. It is shown some seconds after the last of its
@@ -404,12 +405,13 @@ impl Game {
     }
 }
 
-/// The files that [`Game::helicopter`] takes, by their names in the assets folder, and which of them are the
-/// pictures of one skin: colour, detail, colour, detail.
+/// The files that [`Game::craft`] takes for the helicopter, 0, or the trainer, 1, by their names in the assets folder,
+/// and which of them are the pictures of one skin: colour, detail, colour, detail.
 #[wasm_bindgen]
-pub fn helicopter_files() -> Array {
-    let names: Array = HELO_FILES.iter().map(|f| JsValue::from_str(f.trim_start_matches("models/"))).collect();
-    let skins: Array = SKINS.iter().flat_map(|(c, d)| [*c, *d]).map(|i| JsValue::from(i as u32)).collect();
+pub fn craft_files(which: usize) -> Array {
+    let of = Craft::LATER[which];
+    let names: Array = of.files().iter().map(|f| JsValue::from_str(f.trim_start_matches("models/"))).collect();
+    let skins: Array = of.skins().iter().flat_map(|(c, d)| [*c, *d]).map(|i| JsValue::from(i as u32)).collect();
     [names, skins].iter().collect()
 }
 

@@ -5,7 +5,8 @@
 //! what the shape should be come from the same aircraft flown properly from the same place: see
 //! [`Flown::properly`].
 
-use crate::flight::Flight;
+use crate::flight::{Flight, Intent};
+use crate::land::Land;
 use guns_core::math::{G0, asin, atan2, cos, wrap_pi};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{DT, V3};
@@ -227,8 +228,12 @@ impl Flown {
     }
 
     /// The same jet, begun at the same place and speed, by somebody who does it every day.
-    pub fn properly(figure: &Figure, like: &Jet, heading: f64) -> Flown {
-        let mut jet = Flight::begin(like.law, like.pos, V3::from_heading(heading, 0.0), figure.knots * KT).jet;
+    pub fn properly(figure: &Figure, like: &Flight, heading: f64) -> Flown {
+        let begun = Flight::begin(like.jet.law, like.jet.pos, V3::from_heading(heading, 0.0), figure.knots * KT);
+        if like.seat.is_some() {
+            return Flown::by_an_arm(figure, begun.in_the_trainer(), heading);
+        }
+        let (mut jet, like) = (begun.jet, &like.jet);
         let (mut pilot, mut flown) = (Pilot::default(), Flown::default());
         for _ in 0..(60.0 / DT) as u32 {
             let command = pilot.command(&round(figure, &jet, heading, flown.turned, jet.pos.y - like.pos.y), &jet);
@@ -239,6 +244,32 @@ impl Flown {
             }
         }
         flown
+    }
+
+    /// In an aircraft without a computer it is somebody's arm that does it.
+    fn by_an_arm(figure: &Figure, mut flight: Flight, heading: f64) -> Flown {
+        let (from, mut flown) = (flight.jet.pos.y, Flown::default());
+        for _ in 0..(60.0 / DT) as u32 {
+            let stick = round(figure, &flight.jet, heading, flown.turned, flight.jet.pos.y - from);
+            flight.step(&Intent::Stick(stick), &Sky);
+            flown.watch(&flight.jet);
+            if flown.is_over() {
+                break;
+            }
+        }
+        flown
+    }
+}
+
+/// Nothing below, for a manoeuvre that is only worked out.
+struct Sky;
+
+impl Land for Sky {
+    fn height(&self, _: f64, _: f64) -> f64 {
+        -20_000.0
+    }
+    fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 {
+        -20_000.0
     }
 }
 

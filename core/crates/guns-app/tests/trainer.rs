@@ -1,7 +1,7 @@
 //! The trainer in the place of the jet: the runway, the circuit, a friend's wing and the ways to help all have to work
 //! with an aircraft that has no computer.
 
-use guns_app::Land;
+use guns_app::{App, Craft, Go, Land};
 use guns_app::flight::{Begin, Flight, Intent};
 use guns_app::runway::Runway;
 use guns_app::help::{Lean, Ring};
@@ -10,7 +10,7 @@ use guns_app::flight::PLAYER;
 use guns_app::wing::{Body, FINGERTIP, Friend, Order, Spot, Wing};
 use guns_core::frame::{Leg, WingPhase};
 use guns_core::units::{FT, KT, deg, to_deg};
-use guns_core::{Controls, EventKind, JetId, JetKind, V3, v3};
+use guns_core::{Controls, Device, DeviceInput, EventKind, JetId, JetKind, V3, key, v3};
 use guns_flight::Handling;
 use guns_render::guns_world::maps;
 
@@ -200,4 +200,43 @@ fn it_catches_and_follows_a_leader() {
     }
     println!("following after {settled:?} s, {:?}", f.frame(&Field).wing);
     assert!(settled.is_some());
+}
+
+/// Chosen in the menu it is waited for once, flown again when the flight begins again, and left for the jet.
+#[test]
+fn everything_on_its_page_is_flown_in_it() {
+    let none = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
+    let mut app = App::new(Box::new(Field), b"begun yes", false);
+    let mut time = 0.0;
+    let mut frames = |app: &mut App, n: u32, keys: u32| {
+        for _ in 0..n {
+            time += 1.0 / 60.0;
+            let device = if keys == 0 { Device::Pad } else { Device::Keyboard };
+            app.advance(time, &DeviceInput { device: device as u32, pads: 1, keys, keys_pressed: keys, ..Default::default() });
+        }
+    };
+    frames(&mut app, 5, 0);
+    let mut asked = 0;
+    for go in Go::SCHOOL.into_iter().filter(|go| *go != Go::ToValley) {
+        app.fly_to(go, &none);
+        if let Some(craft) = app.wants() {
+            asked += 1;
+            frames(&mut app, 60, 0);
+            assert_eq!((craft, app.frame().player.kind), (Craft::Swift, JetKind::F22), "the jet flies on meanwhile");
+            app.arrives(craft, true);
+        }
+        frames(&mut app, 30, 0);
+        let jet = &app.frame().player;
+        assert!(jet.kind == JetKind::Swift && jet.alive, "{go:?}");
+        assert_eq!(jet.on_ground, go == Go::SchoolOff);
+        assert_eq!(app.run().is_some(), go == Go::Loop);
+        // R begins it again.
+        frames(&mut app, 1, key::R);
+        frames(&mut app, 30, 0);
+        assert_eq!(app.frame().player.kind, JetKind::Swift, "{go:?} again");
+    }
+    assert_eq!(asked, 1);
+    app.fly_to(Go::About, &none);
+    frames(&mut app, 5, 0);
+    assert_eq!(app.frame().player.kind, JetKind::F22);
 }

@@ -1204,7 +1204,7 @@ mod tests {
                                     caption: caption.clone(),
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
                                     elsewhere: (card.is_none() && view == View::Cockpit)
-                                        .then_some(Elsewhere { helicopter: helo.is_some(), map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
+                                        .then_some(Elsewhere { craft: if helo.is_some() { crate::Craft::Heron } else { crate::Craft::Raptor }, map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,

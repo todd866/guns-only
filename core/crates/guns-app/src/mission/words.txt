@@ -268,17 +268,17 @@ missed | We'll carry on, folks.
 
 # ---- Flight school ----
 [ride.brief] INSTRUCTOR
-loop | This is a loop. In this jet, four hundred knots and four G. Keep pulling all the way round.
+loop | This is a loop. Five hundred knots, no burner. Four and a half G, then just into the shake, all the way round.
  | When you're ready.
 [ride.pull] INSTRUCTOR
-loop | Four hundred. Pull.
+loop | Five hundred. Pull.
  | Go ahead.
 [ride.fast] INSTRUCTOR
  | A little fast. Power back.
 [ride.more] INSTRUCTOR
  | Pull harder.
 [ride.less] INSTRUCTOR
- | Ease off. Four G.
+ | Ease off. Four and a half.
 [ride.top] INSTRUCTOR
  | Look back and find the horizon. Keep pulling.
 [ride.down] INSTRUCTOR
@@ -296,10 +296,10 @@ low | We were getting low.
 [ride.yours] INSTRUCTOR
  | You have the aircraft. Fly it again.
 [ride.fix] INSTRUCTOR
-entry under | You started slow. Wait for four hundred before you pull.
+entry under | You started slow. Wait for five hundred before you pull.
 entry over | You started fast. Power back sooner.
-pull under | You need a harder pull at the start. Four G, and hold it.
-pull over | You pulled too hard. Four G is enough. The rest is speed you lose.
+pull under | You need a harder pull at the start. Four and a half G, and hold it.
+pull over | You pulled too hard. Four and a half is enough. The rest is speed you lose.
 wings | The wings weren't level. Look out to both sides before you pull.
 top under | Too slow over the top. Ease off as the speed goes.
 top over | Fast over the top. Keep the pull on in the climb.

@@ -1,11 +1,11 @@
-import start, { Game, helicopter_files } from "./guns.js";
+import start, { Game, craft_files } from "./guns.js";
 import { Controls } from "./controls.js";
 import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
 import { Sound } from "./sound.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512;
+const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512, TRAINER = 1024;
 /** What the round buttons are for, by the number the game gives, and what each is then called. */
 const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"],
   ["Power", "More power", "Less power"]];
@@ -205,11 +205,11 @@ async function bringTheRest(game, module, first, room, map) {
   setTimeout(() => room.end(), 10_000);
 }
 
-/** The helicopter, for somebody who has chosen to fly it. The game says that it is on its way. */
-async function bringTheHelicopter(game, module, little) {
+/** The helicopter, 0, or the trainer, 1, for somebody who has chosen to fly it. The game says that it is on its way. */
+async function bringAnother(which, game, module, little) {
   const { ask, end } = helper(module);
   try {
-    const [names, skins] = helicopter_files();
+    const [names, skins] = craft_files(which);
     const got = await load(names);
     const files = names.map(name => got[name]);
     // One skin after another, so that their working copies are never there together. Two may share a detail picture.
@@ -218,11 +218,11 @@ async function bringTheHelicopter(game, module, little) {
       const [color, detail] = [skins[i], skins[i + 1]];
       [files[color], files[detail]] = await ask("pair", given[color].slice(), given[detail].slice(), little);
     }
-    game.helicopter(files);
-    console.log(`[guns] page: the helicopter is here after ${since()}, ${names.reduce((sum, name) => sum + FILES[name].bytes, 0)} bytes`);
+    game.craft(which, files);
+    console.log(`[guns] page: ${["the helicopter", "the trainer"][which]} is here after ${since()}, ${names.reduce((sum, name) => sum + FILES[name].bytes, 0)} bytes`);
   } catch (error) {
-    console.warn("[guns] page: no helicopter:", error);
-    game.helicopter([]);
+    console.warn("[guns] page: it did not come:", error);
+    game.craft(which, []);
   } finally {
     end();
   }
@@ -331,7 +331,8 @@ async function main() {
         document.getElementById("slower").hidden = !slower;
       }
     }
-    if (state & HELICOPTER) bringTheHelicopter(game, module, !large);
+    if (state & HELICOPTER) bringAnother(0, game, module, !large);
+    if (state & TRAINER) bringAnother(1, game, module, !large);
     document.body.style.cursor = state & FLYING && !full.classList.contains("wanted") ? "none" : "";
     sound.tell(game.heard(), !!(state & QUIET));
     if (state & GROUND) sound.bring("sound-ground");

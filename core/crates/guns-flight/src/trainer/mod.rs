@@ -290,11 +290,13 @@ impl Trainer {
         self.stick_force = if pull >= 0.0 { pull * feel::PULL } else { pull * feel::PUSH };
         self.trim += h.trim.clamp(-1.0, 1.0) * feel::TRIM_RATE * DT;
         let grounded = self.squash.iter().any(|s| *s > 0.0);
-        if self.help.trim && pull.abs() < 0.04 && !grounded {
+        // Nobody trims on his back, or for a hill he is about to be over.
+        let upright = smoothstep(self.att.up().y, 0.35, 0.75);
+        if self.help.trim && pull.abs() < 0.04 && !grounded && upright > 0.0 {
             // What the path would need, less what it gets: the tail is trimmed a little that way.
             let short = self.att.up().y.max(0.0) - self.g.clamp(-1.0, 4.0);
             let gentle = 60.0 / impact.max(40.0);
-            self.trim += (short * 2.4 * gentle - to_deg(self.rates.y) * 0.05).clamp(-1.0, 1.0) * feel::TRIM_RATE * DT;
+            self.trim += (short * 2.4 * gentle - to_deg(self.rates.y) * 0.05).clamp(-1.0, 1.0) * upright * feel::TRIM_RATE * DT;
         }
         self.trim = self.trim.clamp(-travel::TAIL.1, 0.8 * travel::TAIL.0);
         let weight = if grounded { 0.0 } else { feel::WEIGHT * (self.at_the_stick - 1.0) };

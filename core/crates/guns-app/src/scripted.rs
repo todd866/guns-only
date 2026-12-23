@@ -272,7 +272,8 @@ impl Player {
     fn go_over(&mut self, ride: &Ride, heading: f64, jet: &JetFrame, mut out: DeviceInput, dt: f64) -> DeviceInput {
         let (h, f) = (self.skill.habits(), &ride.figure);
         let knots = jet.cas / guns_core::units::KT;
-        let enough = f.knots - if self.wrong == "slow" { 45.0 } else { 3.0 };
+        // Once he has begun to pull, the speed that goes with it does not stop him.
+        let enough = f.knots - if self.wrong == "slow" { 42.0 } else { 3.0 } - if self.asked > 0.0 { 20.0 } else { 0.0 };
         self.asked = if ride.part == Part::In || ride.part == Part::Before && knots > enough { self.asked + dt } else { 0.0 };
         if ride.part == Part::Hers {
             self.thumb = [0.0; 2];
@@ -301,7 +302,7 @@ impl Player {
             Device::Remote => (out.touching, out.touch) = (1, [roll as f32, -pitch as f32]),
             // A key comes back over most of a second and is let go when there is too much of it.
             Device::Keyboard | Device::None => {
-                if wanted > 1.1 && jet.g < wanted + 0.4 {
+                if self.asked > h.late && jet.g < wanted + 0.4 {
                     out.keys |= key::DOWN;
                 }
                 if roll.abs() > 0.05 && self.time % 0.4 < roll.abs() {

@@ -11,6 +11,7 @@ pub mod career;
 pub mod circuit;
 mod clock;
 pub mod comfort;
+mod craft;
 mod demo;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod desk;
@@ -20,7 +21,6 @@ mod glass;
 mod ground_marks;
 mod hands;
 pub mod helo;
-mod helo_assets;
 pub mod helo_guest;
 pub mod helo_hands;
 pub mod helo_play;
@@ -56,8 +56,8 @@ pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS, World, load_heavies_from};
 #[cfg(not(target_arch = "wasm32"))]
 pub use assets::load_heavies;
+pub use craft::{Craft, CraftAssets};
 pub use glass::{Buttons, Glass};
-pub use helo_assets::{HELO_FILES, HeloAssets, SKINS};
 pub use land::{Floor, Land, Plain, Terrain, Watered, runways};
 #[cfg(not(target_arch = "wasm32"))]
 pub use journey::Traveller;

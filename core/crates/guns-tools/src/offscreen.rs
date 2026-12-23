@@ -105,10 +105,10 @@ impl Stage {
         &mut self.renderer.land
     }
 
-    /// What [`guns_app::Screen`] does when the player has chosen the helicopter.
-    pub fn bring_helicopter(&mut self, app: &mut guns_app::App, files: &guns_app::HeloAssets) {
+    /// What [`guns_app::Screen`] does when the player has chosen an aircraft that is not here.
+    pub fn bring(&mut self, app: &mut guns_app::App, files: &guns_app::CraftAssets) {
         files.load(&mut self.renderer).unwrap_or_else(|e| panic!("{e}"));
-        app.helicopter_arrives(true);
+        app.arrives(files.of, true);
     }
 
     /// And at each cut.

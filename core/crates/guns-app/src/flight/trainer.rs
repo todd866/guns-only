@@ -7,7 +7,7 @@ use crate::wing::Body;
 use crate::land::Land;
 use crate::runway::{Fault, Rollout, Touchdown};
 use guns_core::frame::{Dials, Leg, Surfaces};
-use guns_core::math::{G0, cos, lag};
+use guns_core::math::{G0, approach, cos, lag};
 use guns_core::units::{KT, deg};
 use guns_core::{DT, EventKind, JetFrame, JetKind, Livery, V3};
 use guns_flight::helo::Under;
@@ -18,6 +18,8 @@ use guns_flight::{Power, Stick, steady_wind};
 const LIMIT: f64 = 240.0 * KT;
 /// Fastest roll that help asks for, rad/s: a share of what `Stick::roll` gives in the jet.
 const HELPED_ROLL: f64 = 2.6;
+/// Seconds for an arm to put all of its weight on the stick or take it off. A key is quicker than that.
+const HAUL: f64 = 0.60;
 /// Fuel for a lesson, lb.
 const FUEL: f64 = 2_200.0;
 
@@ -267,7 +269,7 @@ impl Flight {
                 t.trim += arm.pull / data::feel::SPRING;
                 t.help.trim = true;
             }
-            (h.pull, h.roll) = (stick.pitch, stick.roll);
+            (h.pull, h.roll) = (approach(h.pull, stick.pitch, DT / HAUL), stick.roll);
             *arm = Arm { pull: 0.0, felt: t.g, asked: t.g };
             return;
         }
