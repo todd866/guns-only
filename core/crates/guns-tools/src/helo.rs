@@ -226,13 +226,14 @@ impl Film {
     }
 }
 
-/// `guns helo scene hover|lift|dusk DIRECTORY [WIDTHxHEIGHT] [detail] [phone]`: a scene that is flown by voice, by somebody
+/// `guns helo scene hover|lift|dusk|snow DIRECTORY [WIDTHxHEIGHT] [detail] [phone]`: a scene that is flown by voice, by somebody
 /// who listens, with a picture whenever somebody says something new.
 fn scene(args: &[String]) {
     let [name, dir, rest @ ..] = args else { panic!("a scene and a folder") };
     let go = match name.as_str() {
         "hover" => Go::Still,
         "lift" => Go::Lift,
+        "snow" => Go::Snow,
         _ => Go::Dusk,
     };
     let size = crate::size(rest.first());
@@ -241,7 +242,9 @@ fn scene(args: &[String]) {
     let mut stage = Stage::open(size, quality);
     let files = guns_app::Assets::read_for(&assets(), b"over alaska-knik").expect("the game's files");
     let ground = stage.load_all(&files).expect("files that load");
-    let mut app = App::new(Box::new(ground), b"begun yes\nover alaska-knik", false);
+    // GUNS_VIEW is cockpit or chase.
+    let saved = format!("begun yes\nover alaska-knik\nview {}", std::env::var("GUNS_VIEW").unwrap_or("cockpit".into()));
+    let mut app = App::new(Box::new(ground), saved.as_bytes(), false);
     if phone {
         app.set_glass(Some(guns_app::Glass { tall: size.1 as f32, edges: [47.0, 0.0, 47.0, 21.0] }));
         app.set_shape(size);
@@ -255,6 +258,8 @@ fn scene(args: &[String]) {
     stage.bring_helicopter(&mut app, &helo);
     stage.clouds(&app.scene().weather);
     let mut listener = guns_app::helo_guest::Listener::new(device, 0.55, 16);
+    // GUNS_PACE below 1 slows down too soon.
+    let mut arriver = guns_app::helo_guest::Arriver::new(device, std::env::var("GUNS_PACE").ok().and_then(|p| p.parse().ok()).unwrap_or(1.0));
     // A few pictures from the middle are enough while something is being made: from this second, and so many.
     let [from, most] = [3, 4].map(|i| rest.get(i).and_then(|n| n.parse::<u32>().ok()));
     let (mut said, mut next, mut kept) = (0, f64::from(from.unwrap_or(0)), 0);
@@ -264,10 +269,10 @@ fn scene(args: &[String]) {
         let time = i as f64 / 60.0;
         let new = voice.log.len() > said;
         // Half a second after a line, when it has settled, and never two pictures close together.
-        if new && next <= time - 7.0 {
+        if new && next <= time - if go == Go::Snow { 2.0 } else { 7.0 } {
             (said, next) = (voice.log.len(), time + 0.5);
         }
-        let input = listener.input(play);
+        let input = if go == Go::Snow { arriver.input(play) } else { listener.input(play) };
         app.advance(time, &input);
         stage.cut(&mut app);
         if time > next - 0.13 && time <= next + 0.01 {
@@ -375,7 +380,7 @@ fn time_scenes(args: &[String]) {
     let place = args.first().map_or_else(assets, PathBuf::from);
     println!("{:9} {:16} {:>7} {:>7} {:>7} {:>7}", "setting", "scene", "middle", "95th", "99th", "worst");
     for (setting, size, quality) in SETTINGS.into_iter().filter(|s| args.get(1).is_none_or(|w| s.0.contains(w.as_str()))) {
-        for (name, go, from) in [("lift", Go::Lift, 55), ("dusk", Go::Dusk, 60), ("hover", Go::Still, 30)] {
+        for (name, go, from) in [("lift", Go::Lift, 55), ("dusk", Go::Dusk, 60), ("hover", Go::Still, 30), ("snow", Go::Snow, 38)] {
             let mut stage = Stage::open(size, quality);
             let files = guns_app::Assets::read_for(&place, b"over alaska-knik").expect("the game's files");
             let ground = stage.load_all(&files).expect("files that load");
@@ -388,9 +393,10 @@ fn time_scenes(args: &[String]) {
             stage.bring_helicopter(&mut app, &helo);
             stage.clouds(&app.scene().weather);
             let mut listener = guns_app::helo_guest::Listener::new(Device::Pad, 0.55, 16);
+            let mut arriver = guns_app::helo_guest::Arriver::new(Device::Pad, 1.0);
             let (mut waiting, mut done) = (None, Vec::new());
             for i in 1..=60 * from + 340 {
-                let input = app.helicopter().map(|play| listener.input(play)).unwrap_or(none);
+                let input = app.helicopter().map(|play| if go == Go::Snow { arriver.input(play) } else { listener.input(play) }).unwrap_or(none);
                 app.advance(i as f64 / 60.0, &input);
                 stage.cut(&mut app);
                 if i <= 60 * from {

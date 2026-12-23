@@ -414,6 +414,9 @@ impl App {
     /// ready: while flying, the photographer's hill, and while looking at a photograph the beginning of the
     /// next pass.
     pub fn next_eye(&self) -> Option<(V3, usize)> {
+        if let Some(Scene::Snow(s)) = self.helo.as_ref().and_then(|h| h.scene.as_ref()) {
+            return Some((s.next(), 1));
+        }
         let run = self.run.as_ref()?;
         match run.stage {
             Stage::Fly => Some((run.eye().or_else(|| run.next_stand())?, 1)),
@@ -1963,6 +1966,8 @@ impl App {
         match (&self.helo, view) {
             // Nothing outside the aircraft can see what this pilot sees.
             (Some(helo), _) if matches!(helo.scene, Some(Scene::Lift(_))) => helo_view::leaning(&self.shown.player, helo.hands.look),
+            (Some(helo), View::Cockpit) if matches!(helo.scene, Some(Scene::Snow(_))) => helo_view::leaning(&self.shown.player, helo.hands.look),
+            (Some(helo), View::Chase) if matches!(helo.scene, Some(Scene::Snow(_))) => helo_view::beside(&self.shown.player, helo.hands.look, &|at| helo.floor(self.land.as_ref(), at)),
             (Some(helo), View::Cockpit) => helo_view::cockpit(&self.shown.player, helo.hands.look),
             (Some(helo), View::Chase) => {
                 (helo.chase.camera(&self.shown.player, helo.hands.look, &|at| helo.floor(self.land.as_ref(), at)), Seat::Outside)

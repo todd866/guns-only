@@ -302,7 +302,7 @@ impl Lift {
 
         match self.part {
             Part::In => {
-                self.snow_comes(flight.snow);
+                self.snow_comes(flight.snow, flight.front());
                 if self.steady > 1.6 && self.blind {
                     self.go(Part::Over);
                 }
@@ -357,12 +357,13 @@ impl Lift {
         }
     }
 
-    fn snow_comes(&mut self, snow: f64) {
+    /// From the tail to the nose, by where the front of it is.
+    fn snow_comes(&mut self, snow: f64, front: f64) {
         if self.dusk || self.tries > 1 {
             return;
         }
-        for (bit, at, moment) in [(1, 0.10, "lift.snow.tail"), (2, 0.26, "lift.snow.door"), (3, 0.42, "lift.snow.nose"), (4, 0.55, "lift.snow.in")] {
-            if snow > at {
+        for (bit, at, moment) in [(1, -11.0, "lift.snow.tail"), (2, -1.0, "lift.snow.door"), (3, 4.0, "lift.snow.nose"), (4, 11.0, "lift.snow.in")] {
+            if snow > 0.10 && front > at {
                 self.once(bit, moment);
             }
         }

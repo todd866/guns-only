@@ -1,5 +1,11 @@
 # What is said in the flown scenes in the helicopter: see words.rs. These are plain working words, after public hoist
 # manuals; a chapter has its own.
+#
+# What is known when landing in loose snow:
+#   one, two, three          which clearing it is
+#   first, hand              the first go of all; the other pilot has his hands on
+#   asked, caught, long      why it was taken round: he chose to, the snow got there, it was too fast
+#   there, short, long       where it was put down
 
 # ---- The numbers, which are always true ----
 [go.forward] DOOR*
@@ -120,3 +126,55 @@
  | One minute inside. Passed.
 [box.badly] TEACHER
  | Time is up. Land whenever you like.
+
+# ---- Landing in loose snow ----
+# Two crew chiefs lean out, one each side. That they report the snow from the tail forward is a rule; these words for it
+# are ours. "one", "two" and "three" are the clearings, and "there", "short" and "long" where it was put down.
+[snow.look] CREW CHIEF*
+one | Clearing on the nose. Trees at the far end.
+two | Next one. Trees both sides and ahead.
+three | Last one. You'll have the sun in your eyes.
+[snow.rule] CO-PILOT
+ | One look. Not below a hundred and fifty feet or fifty knots.
+[snow.bush] CREW CHIEF*
+ | There's a bush by itself. Land beside it.
+[snow.final] CO-PILOT
+first | Keep it moving. Slow down all the way in, and don't stop.
+hand | I'm on the controls with you.
+!first !hand | Keep it moving.
+[snow.down] CREW CHIEF*
+ | Clear down left. Clear down right.
+[snow.tail] CREW CHIEF*
+ | Snow at the tail.
+[snow.door] CREW CHIEF*
+ | Snow at the door.
+[snow.ten] CREW CHIEF*
+ | Ten.
+[snow.five] CREW CHIEF*
+ | Five.
+[snow.two] CREW CHIEF*
+ | Two. One.
+[snow.wheels] CREW CHIEF*
+ | Wheels down.
+[snow.lost] CO-PILOT*
+ | I've lost the ground.
+[snow.around] CREW CHIEF*
+ | Go around. Go around. Go around.
+[snow.round] CO-PILOT*
+ | Going around.
+[snow.why] CO-PILOT
+asked | Same one again.
+caught | We slowed down too soon, and it caught us.
+long | Too fast. There are trees at the end.
+[snow.where] CREW CHIEF*
+there | That's the place. Sit still until we can see.
+short | Short of it, but down. Sit still until we can see.
+long | Past it, but down. Sit still until we can see.
+[snow.see] CREW CHIEF*
+ | I can see the trees.
+[snow.leave] CO-PILOT
+ | Straight up first. Then forward.
+[snow.clear] CREW CHIEF*
+ | Clear of the snow.
+[snow.done] CO-PILOT
+ | That was the last one. Home.

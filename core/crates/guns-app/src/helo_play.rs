@@ -51,7 +51,7 @@ impl HeloPlay {
     /// A scene, with what came of the hover before it and the minutes of daylight already gone.
     pub fn scene(kind: Kind, before: Option<Outcome>, minutes: f64, help: Help, land: &dyn Land) -> HeloPlay {
         let scene = Scene::new(kind, before, minutes);
-        HeloPlay { visitors: scene.company(), scene: Some(scene), flight: HeloFlight::settled(Scene::sortie(kind), land), ..HeloPlay::new(Scene::sortie(kind), help, land) }
+        HeloPlay { visitors: scene.company(), scene: Some(scene), flight: if kind == Kind::Snow { HeloFlight::new(Scene::sortie(kind), land) } else { HeloFlight::settled(Scene::sortie(kind), land) }, ..HeloPlay::new(Scene::sortie(kind), help, land) }
     }
 
     /// The same from its beginning.
@@ -128,6 +128,7 @@ impl HeloPlay {
         if let Some(scene) = &self.scene {
             return self.offers_another().then(|| match scene.kind() {
                 Kind::Hover => ("SECONDS INSIDE", scene.outcome().map(|o| o.inside.round() as u32)),
+                Kind::Snow => ("THREE CLEARINGS", None),
                 _ => ("ABOARD", None),
             });
         }
