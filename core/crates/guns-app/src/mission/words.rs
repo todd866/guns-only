@@ -149,7 +149,7 @@ mod tests {
         let first = words.say("photo", &facts).unwrap();
         assert!(first.text.contains("visor"), "{first:?}");
         assert_ne!(words.say("photo", &facts), Some(first));
-        assert!(words.say("photo", &["none"]).unwrap().text.contains("Sheep"));
+        assert!(words.say("photo", &["none"]).unwrap().text.contains("You're not in it."));
         assert!(words.say("photo", &[]).is_some(), "there is always something to say");
         assert!(words.say("no such moment", &[]).is_none());
     }

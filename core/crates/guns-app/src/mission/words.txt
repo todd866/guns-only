@@ -63,7 +63,7 @@ fair !look !top | Usable. You didn't look up.
 fair side | Usable. It's side on.
 
 # ---- Photographs: dreadful ----
-none | Sheep. You're not in it.
+none | You're not in it.
 none | I missed you.
 none again | You were on the other side of the hill.
 belly | That's just the underneath.
