@@ -613,7 +613,7 @@ mod tests {
             let (whole, half) = (soil(0), soil(1));
             land.clear();
             assert_eq!((half.cover.len(), half.green.len()), (SIDE * SIDE, SIDE * SIDE));
-            let places = Places::new(&kit, &ground, None).unwrap();
+            let places = Places::new(&kit, &ground, None, None).unwrap();
             let plants = Plants::new(&kit, map.snow_line).unwrap();
             let built = map.roads.zip(map.towns).map(|(r, t)| Built::new(Roads::read(&read(&format!("world/{r}"))).unwrap(), Towns::read(&read(&format!("world/{t}"))).unwrap()));
             let grown = |soil: &Soil, at: &[f64; 2]| {

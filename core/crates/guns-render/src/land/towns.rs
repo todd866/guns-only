@@ -6,7 +6,7 @@ use core::ops::Range;
 use guns_core::V3;
 use guns_world::roads::{Kind, Roads};
 use guns_world::Ground;
-use guns_world::towns::{Build, Building, Towns};
+use guns_world::towns::{Build, Building, Lot, Towns};
 
 use super::bake::{chance, hash};
 use super::grid::{COUNT, REACH, fine, square_of};
@@ -37,6 +37,10 @@ const WHOLE: f64 = 2_500.0;
 /// Beyond [`Build`]: a plain box of concrete, for bridges, and of old wood, for pylons.
 const CONCRETE: u8 = 12;
 const TIMBER: u8 = 13;
+/// A post or a rail, and the two boxes of a car.
+const STEEL: u8 = 14;
+const CAR: u8 = 15;
+const CABIN: u8 = 16;
 
 /// What stands in one square: a range of rows, those that look largest first.
 #[repr(C)]
@@ -82,6 +86,8 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
         let foot = foot(ground, b);
         if b.build == Build::Pylon {
             pylon(at, foot, b, &mut put);
+        } else if b.build == Build::Fence {
+            fence(at, ground, b, &mut put);
         } else {
             put(V3 { x: at[0], y: foot, z: at[1] }, *b, b.build as u8);
         }
@@ -92,15 +98,23 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
     for (w, _) in roads.ways.iter().enumerate().filter(|(_, w)| w.bridge && !w.tunnel) {
         bridge(ground, roads, w, &mut put);
     }
-    let size = |b: &Building| b.length.max(b.height * 1.5).min(4.0 * b.width.max(b.height));
+    if *ground.map() == guns_world::maps::ALASKA {
+        towns.lots.iter().filter(|l| !l.apron).for_each(|l| cars(ground, l, &mut put));
+    }
+    // Rails are long and cars many, and neither is worth drawing from far off.
+    let size = |b: &Building, build: u8| match build {
+        STEEL => 0.35,
+        CAR | CABIN => 1.5,
+        _ => b.length.max(b.height * 1.5).min(4.0 * b.width.max(b.height)),
+    };
     for (k, mut list) in squares.into_iter().enumerate().filter(|(_, l)| !l.is_empty()) {
-        list.sort_by(|a, b| size(&b.1).total_cmp(&size(&a.1)));
+        list.sort_by(|a, b| size(&b.1, b.2).total_cmp(&size(&a.1, a.2)));
         let middle = middles[k];
         let far = list.iter().map(|b| (b.0.y - middle.y).abs() + b.1.height as f64).fold(0.0, f64::max);
         let first = laid.rows.len() as u32;
         for (at, b, build) in &list {
             let p = *at - middle;
-            laid.sizes.push(size(b));
+            laid.sizes.push(size(b, *build));
             laid.rows.push(Block {
                 at: [fine(p.x), fine(p.y), fine(p.z), (b.heading / core::f32::consts::PI * 32768.0) as i32 as i16],
                 length: (b.length * 16.0) as u16,
@@ -191,6 +205,59 @@ fn crown(foot: f64, b: &Building, put: Put<'_>) {
     }
     if b.height > 45.0 && pick(4) < 0.6 {
         put(V3 { x: b.at[0] as f64, y: up, z: b.at[1] as f64 }, Building { length: 0.9, width: 0.9, height: 9.0 + 12.0 * pick(5), build: Build::Mast, ..*b }, Build::Mast as u8);
+    }
+}
+
+/// Posts, a rail along the top and another half way.
+fn fence(at: [f64; 2], ground: &Ground, b: &Building, put: Put<'_>) {
+    let (s, c) = (b.heading as f64).sin_cos();
+    let mut part = |along: f64, up: f64, length: f32, height: f32| {
+        let p = [at[0] + s * along, at[1] + c * along];
+        put(V3 { x: p[0], y: ground.height(p[0], p[1]) + up, z: p[1] }, Building { at: p.map(|v| v as f32), length, width: 0.07, height, ..*b }, STEEL);
+    };
+    let long = b.length as f64;
+    let posts = (long / 5.0).ceil().max(1.0) as i32;
+    (0..posts).for_each(|k| part((k as f64 + 0.5) * long / posts as f64 - long * 0.5, 0.0, 0.07, 2.5));
+    let bays = (long / 20.0).ceil().max(1.0) as i32;
+    for k in 0..bays {
+        let middle = (k as f64 + 0.5) * long / bays as f64 - long * 0.5;
+        part(middle, 2.2, (long / bays as f64) as f32, 0.5);
+        part(middle, 1.1, (long / bays as f64) as f32, 0.5);
+    }
+}
+
+/// Where people drive to: the base, downtown, the lake with the floatplanes and Palmer. Middle and reach, metres.
+const BUSY: [[f64; 3]; 4] = [[-35_600.0, -6_600.0, 3_300.0], [-39_500.0, -10_600.0, 2_600.0], [-45_300.0, -14_700.0, 2_600.0], [2_400.0, 31_200.0, 2_400.0]];
+
+/// Cars in the bays of a car park, the same ones that made.wgsl paints.
+fn cars(ground: &Ground, lot: &Lot, put: Put<'_>) {
+    let Some(first) = lot.corners.first() else { return };
+    if !BUSY.iter().any(|[x, y, reach]| (first[0] - x).hypot(first[1] - y) < *reach) {
+        return;
+    }
+    const TURN: [f64; 2] = [0.999, 0.012];
+    for t in lot.corners.as_chunks::<3>().0 {
+        let q = t.map(|p| [p[0] * TURN[0] - p[1] * TURN[1], p[1] * TURN[0] + p[0] * TURN[1]]);
+        let span = |k: usize| q.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[k]), h.max(p[k])));
+        let ((west, east), (south, north)) = (span(0), span(1));
+        let side = |a: [f64; 2], b: [f64; 2], p: [f64; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        for line in (south / 17.5).floor() as i32..=(north / 17.5).floor() as i32 {
+            for bay in (west / 2.75).floor() as i32..=(east / 2.75).floor() as i32 {
+                for row in 0..2 {
+                    let p = [(bay as f64 + 0.5) * 2.75, line as f64 * 17.5 + 8.75 + if row == 1 { 2.7 } else { -2.7 }];
+                    let turns = [side(q[0], q[1], p), side(q[1], q[2], p), side(q[2], q[0], p)];
+                    if chance(hash(bay, line * 2 + row, 77)) > 0.45 || !(turns.iter().all(|t| *t >= 0.0) || turns.iter().all(|t| *t < 0.0)) {
+                        continue;
+                    }
+                    let whole = TURN[0] * TURN[0] + TURN[1] * TURN[1];
+                    let at = [(p[0] * TURN[0] + p[1] * TURN[1]) / whole, (p[1] * TURN[0] - p[0] * TURN[1]) / whole];
+                    let part = |length: f32, width: f32, height: f32| Building { at: at.map(|v| v as f32), heading: 0.012, length, width, height, build: Build::Trailer };
+                    let foot = ground.height(at[0], at[1]);
+                    put(V3 { x: at[0], y: foot, z: at[1] }, part(4.7, 1.85, 1.0), CAR);
+                    put(V3 { x: at[0], y: foot + 1.0, z: at[1] }, part(3.4, 1.65, 0.5), CABIN);
+                }
+            }
+        }
     }
 }
 

@@ -824,6 +824,9 @@ impl App {
                 back.follow(step.elapsed);
             }
             self.cut |= self.helo.as_mut().and_then(|h| h.crew.as_mut()).is_some_and(Crew::take_cut);
+            if !at_sea {
+                self.shown.others.extend(crate::land::parked(self.land.map(), self.shown.player.pos));
+            }
             match &mut self.helo {
                 Some(helo) => helo.follow(&self.shown.player, step.elapsed),
                 None => self.chase.follow(&self.shown.player, step.elapsed),

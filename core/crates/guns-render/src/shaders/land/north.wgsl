@@ -5,7 +5,7 @@
 fn cut(share: f32, uneven: half, k: half) -> half { return smoothstep(0.5 - k, 0.5 + k, half(share) + uneven * (1.0 - k)); }
 
 fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -> Surface {
-  let m = maps(place, dx, dy);
+  var m = maps(place, dx, dy);
   let away = length(p);
   let steep = length(m.climb);
   let side = smoothstep(0.35, 0.8, steep);
@@ -15,6 +15,11 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
   if (near_map) {
     let s = 1.0 / (2.0 * NEAR_HALF);
     kind = textureSampleGrad(kinds, spread, place * s + 0.5, dx * s, dy * s);
+    // The survey takes meltwater and rubble on a glacier for holes in it.
+    let hole = max(smoothstep(0.62, 0.80, textureSampleLevel(kinds, blended, place * s + 0.5, 3.0).r) - kind.x, 0.0);
+    kind.x += hole;
+    m.water = max(m.water - hole, 0.0);
+    m.gravel = min(m.gravel + hole, 1.0);
   }
   let farmed_share = select(0.0, m.field, near_map);
 
@@ -178,20 +183,18 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       if (TIER >= 1) {
         let broken = smoothstep(half(0.30), half(0.56), mid_patch.g * 0.7 + patchy.g * 0.3 + half(clamp(steep, 0.0, 0.4))) * between(1100.0, 800.0, height);
         // Cracks lie across the flow, one behind another, each as long as a street.
-        let cracks = soft(vec2f(flow.x / 150.0, flow.y / 760.0));
+        let cracks = soft(vec2f(flow.x / 330.0, flow.y / 1500.0));
         let fine = soft(vec2f(flow.x / 61.0, flow.y / 290.0) + 0.41);
         let blend = between(5.0, 1.6, wide);
         let crest = mix(cracks.r, fine.r, blend * 0.5);
-        let gap = smoothstep(half(0.52), half(0.36), crest) * broken;
+        let split = min(abs(cracks.r - 0.5), abs(fine.r - 0.5) * 1.6);
+        let gap = smoothstep(half(0.060), half(0.018), split) * broken;
         white *= 0.90 + 0.20 * small.g;
         // Old dust along the backs of the ridges.
         white = mix(white, half3(0.36, 0.37, 0.37), smoothstep(half(0.56), half(0.72), fine.g) * broken * 0.40 * blend);
         // Deep in a crack only blue is left of the light.
         let deep = mix(half3(0.075, 0.245, 0.385), half3(0.190, 0.420, 0.560), between(3.0, 14.0, wide));
         white = mix(white, deep, gap * mix(half(0.45), half(0.92), between(16.0, 4.0, wide)));
-        // Among the real blades one looks down between them.
-        let among = half(smoothstep(1.0, 0.75, length(p.xz) / (0.5 * land.look.z * BLADES_APART)) * smoothstep(900.0, 500.0, land.grass_cell.w)) * broken;
-        white = mix(white, deep * (0.8 + 0.5 * fine.g), among * 0.8);
         bump += half2(normalize(place - ICE_FROM)) * (crest - 0.5) * broken * ice * 2.4 * between(12.0, 3.0, wide);
       }
       white = mix(white, half3(0.150, 0.142, 0.132) * (0.8 + 0.4 * small.r), moraine * 0.85);
@@ -263,10 +266,9 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       let thick = half(smoothstep(0.02, 0.35, ice_about));
       let far = log2(max(wide * 0.57, 1.0));
       let large = half4(textureSampleLevel(tops, repeats, place / 900.0 + 0.2, far));
-      // Smaller pieces close to.
-      let brash = mix(half4(textureSampleLevel(tops, repeats, place / 97.0, far + 3.2)), half4(textureSampleLevel(tops, repeats, place / 230.0, far + 2.0)), step(half(0.5), between(260.0, 520.0, away + 160.0 * f32(patchy.g))));
+      let brash = half4(textureSampleLevel(tops, repeats, place / 230.0, far + 2.0));
       let bergs = smoothstep(half(0.45), half(0.60), large.r) * step(half(0.93) - thick * 0.30, large.g) * between(900.0, 1500.0, away);
-      let bits = smoothstep(half(0.44), half(0.58), brash.r + (small.r - 0.5) * 0.2) * step(half(1.02) - thick * 0.36 - (patchy.r - 0.5) * 0.9, brash.g) * between(9.0, 3.0, wide);
+      let bits = smoothstep(half(0.44), half(0.58), brash.r + (small.r - 0.5) * 0.2) * step(half(1.02) - thick * 0.36 - (patchy.r - 0.5) * 0.9, brash.g) * between(9.0, 3.0, wide) * between(330.0, 800.0, away);
       let floats = max(bergs, bits * 0.9);
       albedo = mix(albedo, mix(half3(0.24, 0.50, 0.63), half3(0.70, 0.78, 0.83), saturate((max(brash.r, large.r * bergs) - 0.42) * 3.2) * (0.6 + 0.4 * brash.g)), floats);
       bump = mix(bump, slope(large) * 0.8 + slope(brash) * 0.5, floats);

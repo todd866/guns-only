@@ -66,6 +66,11 @@ impl Stage {
         assets.load(&mut self.renderer)
     }
 
+    /// The jet alone, for a picture of a place.
+    pub fn load_jets(&mut self, assets: &Assets) {
+        assets.load_jet(&mut self.renderer).expect("the jet");
+    }
+
     /// Where the pilot's eye is, in body axes, once the jet is loaded.
     pub fn eye(&self, kind: guns_core::JetKind) -> Option<guns_core::V3> {
         self.renderer.jets.eye(kind)
