@@ -25,7 +25,6 @@ It opens in a browser at guns-only.com, and on a Mac and an Apple TV. One hand o
 |---|---|
 | [story.md](story.md) | you write, draw or build anything a person says or does. It is short: the story itself is private |
 | [voice.md](voice.md) | you write words of any kind: captions, radio, buttons, help |
-| [lines.md](lines.md) | you need a line. Take one from here first |
 | [culture.md](culture.md) | you need to know how squadrons, crews and Alaska really are |
 | [facts.md](facts.md) | you put a number, a rule or a procedure in the game. Add where it came from |
 | [content.md](content.md) | you add a mission, a page, a line, a place or a radio exchange |

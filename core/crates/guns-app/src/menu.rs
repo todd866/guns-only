@@ -42,6 +42,8 @@ pub enum Choice {
     HelicopterControls,
     /// Sound on or off. Left and right make it quieter and louder.
     Sound,
+    /// By thumb or by tilting the phone. Only a phone that can feel it has this.
+    Steer,
     Credits,
     End,
     /// Leave for the old game. Only the web page has one to go to.
@@ -78,6 +80,22 @@ const IN_HELICOPTER: [Choice; 10] = [
     Choice::End,
     Choice::Classic,
 ];
+
+/// The same three with [`Choice::Steer`] after the sound.
+const FIRST_TILTS: [Choice; 8] = with_steer(&FIRST);
+const CHOICES_TILTS: [Choice; 11] = with_steer(&CHOICES);
+const IN_HELICOPTER_TILTS: [Choice; 11] = with_steer(&IN_HELICOPTER);
+
+const fn with_steer<const N: usize, const M: usize>(all: &[Choice; N]) -> [Choice; M] {
+    let mut out = [Choice::Steer; M];
+    let (mut from, mut to) = (0, 0);
+    while from < N {
+        out[to] = all[from];
+        to += if matches!(all[from], Choice::Sound) { 2 } else { 1 };
+        from += 1;
+    }
+    out
+}
 
 /// What there is to fly. A new thing to do is a line here and in [`Go::VALLEY`] or [`Go::ALASKA`], a name in
 /// [`Go::name`], and what it does in `App::fly_to`.
@@ -386,11 +404,20 @@ pub struct Menu {
     pub first: bool,
     /// It is the helicopter that is being flown.
     pub helicopter: bool,
+    /// The phone can feel how it is held.
+    pub tilts: bool,
 }
 
 impl Menu {
     pub fn choices(&self) -> &'static [Choice] {
-        let all: &[Choice] = if self.helicopter { &IN_HELICOPTER } else if self.first { &FIRST } else { &CHOICES };
+        let all: &[Choice] = match (self.helicopter, self.first, self.tilts) {
+            (true, _, false) => &IN_HELICOPTER,
+            (true, _, true) => &IN_HELICOPTER_TILTS,
+            (_, true, false) => &FIRST,
+            (_, true, true) => &FIRST_TILTS,
+            (_, _, false) => &CHOICES,
+            (_, _, true) => &CHOICES_TILTS,
+        };
         if self.classic { all } else { &all[..all.len() - 1] }
     }
 
@@ -451,6 +478,17 @@ mod tests {
         let press = |b| DeviceInput { device: Device::Remote as u32, pressed: b, ..Default::default() };
         assert_eq!(reader.read(&press(button::DOWN)), Presses { down: true, ..Default::default() });
         assert_eq!(reader.read(&press(button::CLICK)), Presses { choose: true, ..Default::default() });
+    }
+
+    #[test]
+    fn a_phone_that_feels_how_it_is_held_has_one_line_more() {
+        for (helicopter, first) in [(false, false), (false, true), (true, false)] {
+            let menu = |tilts| Menu { classic: true, helicopter, first, tilts, ..Default::default() }.choices();
+            let (plain, more) = (menu(false), menu(true));
+            let at = more.iter().position(|c| *c == Choice::Steer).unwrap();
+            assert_eq!(more[at - 1], Choice::Sound);
+            assert_eq!([&more[..at], &more[at + 1..]].concat(), plain);
+        }
     }
 
     #[test]

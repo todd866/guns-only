@@ -32,6 +32,8 @@ const BESIDE: [Place; 3] =
 
 /// What the throttle spans, knots.
 const PACE: (f64, f64) = (240.0, 390.0);
+/// Bank of an ordinary turn made with a stick, degrees.
+const BY_HAND: f64 = 61.0;
 /// Bank of the turn that the flight makes as everybody goes.
 const HARD: f64 = 70.0;
 /// Lever of a leader in a hurry: lit, with something in hand for those who have
@@ -119,6 +121,9 @@ pub struct Push {
     camera: f64,
     /// Knots that everybody goes at.
     usual: f64,
+    /// Bank of the player's turns, degrees: with a stick they are tighter than a lean, and he is told to come
+    /// back that much later.
+    turns: f64,
     /// The jet has been put somewhere else since anybody asked.
     jumped: bool,
 }
@@ -141,6 +146,7 @@ impl Push {
             sampled: 0.0,
             camera: 0.0,
             usual: 300.0,
+            turns: LEAN,
             jumped: false,
             meeting,
         };
@@ -175,6 +181,7 @@ impl Push {
         (self.now, self.lead, self.late, self.camera) = (0.0, Lead::Players, None, 0.0);
         (self.told, self.nearest) = (Told::default(), (0.0, f64::MAX));
         self.held = Held::new(b.mission.start.knots, PACE);
+        self.usual = b.mission.start.knots;
         let mut friends = beside(&flight.jet);
         self.trails.clear();
         let mut id = OTHERS;
@@ -427,7 +434,7 @@ impl Push {
         let to = (self.place - jet.pos).flat().unit_or(V3::FORWARD);
         let speed = (jet.tas + guns_flight::steady_wind(jet.pos).dot(to)).max(50.0);
         let aside = wrap_pi((self.place - jet.pos).heading() - jet.vel.heading()).abs();
-        let turn = G0 * tan(deg(LEAN)) / speed;
+        let turn = G0 * tan(deg(self.turns)) / speed;
         // Rolling in and out takes time that a circle does not know about.
         let rolling = 2.2 * ramp(aside, 0.1, 0.8);
         let radius = speed / turn;
@@ -454,6 +461,7 @@ impl Push {
     pub fn hands(&mut self, intent: Intent, helped: bool, flight: &Flight, dt: f64) -> Intent {
         let jet = &flight.jet;
         let height = self.meeting.height;
+        self.turns = if helped { LEAN } else { BY_HAND };
         let level = |bank: f64, knots: f64| held::level(jet, height, bank, knots);
         let toward = |heading: f64, most: f64| held::toward(jet, heading, most);
         if self.lead == Lead::Taken {

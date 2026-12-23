@@ -5,7 +5,7 @@ size: 1h
 state: open
 needs: mission-engine
 skills: words
-files: core/crates/guns-app/src/mission/words.txt docs/game/lines.md
+files: core/crates/guns-app/src/mission/words.txt
 ---
 ## Why
 

@@ -160,10 +160,11 @@ impl HeloPlay {
     /// The one thing to do next, and whether it is urgent.
     pub fn advice(&self, device: Device, land: &dyn Land) -> Option<(&'static str, bool)> {
         let f = &self.flight;
-        let per = |pad: &'static str, remote: &'static str, touch: &'static str, keys: &'static str| match device {
+        let per = |pad: &'static str, remote: &'static str, touch: [&'static str; 2], keys: &'static str| match device {
             Device::Pad => pad,
             Device::Remote => remote,
-            Device::Touch => touch,
+            // With a thumb, and tilted.
+            Device::Touch => touch[usize::from(self.hands.tilted)],
             _ => keys,
         };
         // Somebody else is talking.
@@ -171,7 +172,7 @@ impl HeloPlay {
             return None;
         }
         if f.helo.afloat > 0.0 {
-            let words = per("ON THE WATER: HOLD RT TO CLIMB", "ON THE WATER: SLIDE TO LEAVE", "ON THE WATER: HOLD +", "ON THE WATER: HOLD W TO CLIMB");
+            let words = per("ON THE WATER: HOLD RT TO CLIMB", "ON THE WATER: SLIDE TO LEAVE", ["ON THE WATER: HOLD +", "ON THE WATER: LEVER UP"], "ON THE WATER: HOLD W TO CLIMB");
             return Some((words, true));
         }
         if self.hands.help == Help::None {
@@ -179,9 +180,9 @@ impl HeloPlay {
         }
         if self.moved < LEARNT && self.hands.help == Help::Easy {
             let words = if f.helo.on_ground() {
-                per("HOLD RT TO LIFT OFF", "SLIDE TO LIFT OFF", "HOLD + TO LIFT OFF", "HOLD W TO LIFT OFF")
+                per("HOLD RT TO LIFT OFF", "SLIDE TO LIFT OFF", ["HOLD + TO LIFT OFF", "LEVER UP TO LIFT OFF"], "HOLD W TO LIFT OFF")
             } else {
-                per("PUSH THE LEFT STICK TO GO, LET GO TO STOP", "SLIDE THE CIRCLE WHERE YOU WANT TO BE", "SLIDE TO GO, LIFT TO STOP", "ARROWS TO GO, LET GO TO STOP")
+                per("PUSH THE LEFT STICK TO GO, LET GO TO STOP", "SLIDE THE CIRCLE WHERE YOU WANT TO BE", ["SLIDE TO GO, LIFT TO STOP", "TILT TO GO. IT LEVELS WITH THE PHONE"], "ARROWS TO GO, LET GO TO STOP")
             };
             return Some((words, false));
         }
@@ -191,11 +192,11 @@ impl HeloPlay {
             (_, Stage::Done | Stage::Failed) | (Job::None, _) => return None,
             (Job::Winch { .. }, Stage::Working) => "ON THE HOOK: HOLD STILL",
             (Job::Winch { .. }, _) if away < 9.0 => {
-                per("HOLD D-PAD DOWN: THE HOOK", "CLICK TO LOWER THE HOOK", "TAP TO LOWER THE HOOK", "HOLD G TO LOWER THE HOOK")
+                per("HOLD D-PAD DOWN: THE HOOK", "CLICK TO LOWER THE HOOK", ["TAP TO LOWER THE HOOK"; 2], "HOLD G TO LOWER THE HOOK")
             }
             (Job::Winch { .. }, _) => "STOP OVER THE SWIMMER",
             (_, Stage::Working) => "DOWN: LET IT SETTLE",
-            _ if away < 6.0 => per("HOLD LT TO COME DOWN", "CLICK TO LAND", "HOLD - TO COME DOWN", "HOLD S TO COME DOWN"),
+            _ if away < 6.0 => per("HOLD LT TO COME DOWN", "CLICK TO LAND", ["HOLD - TO COME DOWN", "LEVER DOWN TO COME DOWN"], "HOLD S TO COME DOWN"),
             _ => "STOP OVER THE CIRCLE",
         };
         Some((words, false))
