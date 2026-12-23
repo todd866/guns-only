@@ -104,7 +104,9 @@ impl Shown<'_> {
     pub fn sees(&self, item: Item) -> bool {
         // A rejoin is about speed, whoever has been told about it or not.
         let needed = matches!(item, Item::Speed | Item::Power) && self.mission.as_ref().is_some_and(|m| m.run.rejoin().is_some());
-        needed || self.learn.teacher.shows(item)
+        // The trail departure is flown on the numbers, and the calls in it are read off them.
+        let numbers = matches!(item, Item::Speed | Item::Power | Item::Height | Item::Compass) && self.mission.as_ref().is_some_and(|m| m.run.trail().is_some());
+        needed || numbers || self.learn.teacher.shows(item)
     }
 }
 

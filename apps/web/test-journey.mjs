@@ -284,7 +284,7 @@ export async function flyTheFlypast(browser, address, out, watch) {
   await flyUntil(visit, "flypast", 1, async () => await over() !== "the fair");
   assert.equal(await over(), "right-tent");
   await picture("3-crowd");
-  await page.waitForTimeout(3000);
+  await flyUnseen(visit, 3);
   await picture("4-flag");
   await flyUntil(visit, "flypast", 3, never);
   await picture("5-results");
@@ -400,9 +400,11 @@ export async function flyTheTrail(browser, address, out, watch) {
   };
   // Down the runway and off it; then with keys into the cloud, until he has turned after his leader; and then out on top.
   await flyUnseen(visit, 30);
-  await flyUntil(visit, "trail", 2, async () => spoken.includes("TURNING"), talk);
-  await flyUnseen(visit, 90, async () => await page.evaluate(() => window.game.goal()) === "VISUAL");
-  await flyUntil(visit, "trail", 2, never, talk);
+  await flyUntil(visit, "trail", 1, async () => spoken.includes("NEGATIVE CONTACT"), talk);
+  await flyUnseen(visit, 15);
+  await flyUntil(visit, "trail", 1, async () => spoken.includes("TURNING"), talk);
+  await flyUnseen(visit, 40);
+  await flyUntil(visit, "trail", 3, never, talk);
   console.log(`trail: ${spoken.join(", ")}`);
   assert(["NEGATIVE CONTACT", "TURNING", "VISUAL"].every(what => spoken.includes(what)), spoken.join());
   await page.waitForTimeout(1500);

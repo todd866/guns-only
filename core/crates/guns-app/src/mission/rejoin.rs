@@ -134,7 +134,7 @@ struct Told {
 pub struct Rejoin {
     /// Which of [`GOES`] this is.
     go: usize,
-    /// Only the first and the third. In the trainer a remote has not enough in it to go past somebody and come back.
+    /// Only the ordinary one. In the trainer a remote has not enough in it to go past somebody and come back.
     ordinary: bool,
     remote: bool,
     pub now: f64,
@@ -201,7 +201,11 @@ impl Rejoin {
         self.remote = remote;
     }
     fn from(&self) -> From {
-        GOES[if self.ordinary { 2 * (self.go % 2) } else { self.go % GOES.len() }]
+        if self.ordinary {
+            // To one side and then to the other.
+            return From { turn: if self.go.is_multiple_of(2) { -1.0 } else { 1.0 }, ..GOES[0] };
+        }
+        GOES[self.go % GOES.len()]
     }
     /// A leader who turns right has his inside on the right.
     pub fn turns_right(&self) -> bool {
