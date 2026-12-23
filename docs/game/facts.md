@@ -103,3 +103,9 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - How fast the helicopter must go to keep ahead of its snow is not published. In the game it stays behind the tail above about 20 knots, is at the cabin door at 10, and is past the pilot within a few seconds below 5. (invented)
 - The way down in the game begins at 200 feet and 60 knots, comes down about one metre in six, and touches at about 5 to 10 knots. It is taken round after three seconds without the ground, or when it is too fast to stop before the trees. (invented)
 - The way up is height first and then forward, and nobody is thought less of for going round. The first is custom, reported of a civil leaflet that we could not open. (link wanted)
+
+## Talking with hands
+
+- The signs, that many of them are a sign and then a nod on which both act, that fingers upright are one to five and on their side six to nine, that a fist is nought, and that a hand goes down out of sight between two figures: from the Air Force's pamphlet of cockpit signals, AFPAM 11-205 of 9 August 2018, open to the public ([AFPAM 11-205](https://www.e-publishing.af.mil/)).
+- "Wheels down" and "I must land now" are the same fist, and the pamphlet itself warns of it ([AFPAM 11-205](https://www.e-publishing.af.mil/)).
+- How fast is "pumped fast", the choice of four answers, that the one who signs makes up his own fuel and his own runway, and the sign for "you are cleared off". (invented)
