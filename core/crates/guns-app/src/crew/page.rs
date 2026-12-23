@@ -185,7 +185,7 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role, s: &Shown
         y += 38.0 * there;
     }
     if let Some(i) = place.filter(|_| !gone && !crew.is_done()) {
-        let who = Who { place: i, device: crew.devices[i], plain: crew.hands[i].help == Help::Easy, comfort: &s.settings.comfort };
+        let who = Who { place: i, device: crew.devices[i], plain: crew.hands[i].help == Help::Easy, comfort: &s.settings.comfort, scale: 1.0 };
         sofa::draw(o, s.sofa, &who, s.learn.time, [left + BROAD * 0.5, top + tall]);
     }
 }

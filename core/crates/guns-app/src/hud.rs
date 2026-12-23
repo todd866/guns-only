@@ -982,8 +982,10 @@ pub mod words {
 
     /// What the controls do in whatever is being flown.
     pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
-        if s.back.is_some() {
-            return behind(s.device);
+        if let Some((back, _)) = &s.back {
+            // Whoever asked may hold something else than the first person.
+            let theirs = back.devices[s.chooser];
+            return behind(if s.chooser == 0 || theirs == Device::None { s.device } else { theirs });
         }
         match (s.settings.comfort.tilted, s.helo.is_some()) {
             (true, true) => TILTED[1],
@@ -1260,6 +1262,19 @@ mod tests {
             let crew = HeloPlay::crew(Help::Easy, &Plain);
             [None, Some(ship), Some(home), Some(crew)].map(|helo| (card, helo))
         })
+    }
+
+    /// Either side of the middle of the page, on a television and on a phone held upright.
+    #[test]
+    fn the_controls_of_a_c17_fit_on_the_page() {
+        for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
+            for (control, what) in words::behind(device) {
+                for words in [control, what] {
+                    assert!(Overlay::text_width(words, 19.0) < 420.0, "{words}");
+                    assert!(Overlay::text_width(words, 10.0) < 290.0, "{words}");
+                }
+            }
+        }
     }
 
     use guns_render::guns_world::maps;

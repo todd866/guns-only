@@ -251,7 +251,7 @@ impl Back {
         (self.cleared, self.braked, self.nobody) = (false, true, false);
         (self.told, self.silent, self.talks_for, self.still, self.ran) = (0.0, 0.0, 0.0, 0.0, 0.0);
         (self.look, self.stop, self.bump, self.now) = (Look::Back, None, None, fresh(go));
-        self.caller = Caller::default();
+        (self.caller, self.tried) = (Caller::default(), Tried::default());
         self.voice.hush();
     }
 
@@ -318,6 +318,7 @@ impl Back {
     /// The other way round, because somebody asked for it. Alone, it is the game that takes the other job.
     pub fn swap(&mut self) {
         (self.pilot, self.master) = (self.master, self.pilot);
+        self.tried = Tried::default();
     }
 
     /// Whoever talked drives, and whoever has waited longest talks.
