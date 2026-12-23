@@ -33,6 +33,7 @@ pub struct Leader {
     /// Pointing away from him, not changing its mind at every degree.
     astray: bool,
     stopping: bool,
+    slow: bool,
     /// He has stood in the queue, and has heard how to go.
     queued: bool,
     joined: bool,
@@ -101,7 +102,10 @@ impl Leader {
     }
 
     fn on_the_ground(&mut self, frame: &Frame, device: Device, dt: f64) -> (&'static str, Option<(Move, &'static str)>) {
-        let (t, slow) = (&frame.taxi, frame.player.vel.length() < 0.5);
+        let t = &frame.taxi;
+        // Idling engines push, so whoever has nearly stopped goes on at a creep, on and off the brakes.
+        self.slow = frame.player.vel.length() < if self.slow { 1.5 } else { 0.5 };
+        let slow = self.slow;
         // A thumb is slid up to go. Everything else has something to hold.
         let feet = |way: f32| if matches!(device, Device::Remote | Device::Touch) { Move::Fly([0.0, way]) } else { Move::Power(way) };
         let (go, brake) = (Some((feet(1.0), "GO")), Some((feet(-1.0), "BRAKE")));

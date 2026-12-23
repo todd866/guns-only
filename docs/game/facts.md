@@ -72,8 +72,7 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - Twenty seconds apart on the runway, then full power to 350 knots and hold it, and no more than 30 degrees of bank. V3 3.6.4 and 4.3.4. (link wanted)
 - With no contact on the leader, he says when he turns and the one behind delays his turn to keep his distance: V3 4.3.2.1. He waits as many seconds as he waited on the runway: AETC Manual 11-248, 9.32.3.3.7. (link wanted)
 - 1.5 to 2.5 miles apart, never less than 9,000 feet, and 1,000 feet apart in height until one can see the other or has him on his sensors. Each calls height and heading every 5,000 feet; once "tied", nobody speaks. V3 4.3.1 to 4.3.3. (link wanted)
-- No manual that we have says what to do when the one behind has come out in front. Ours keeps the heights apart, says so, and his leader arranges the rest. (judgement)
-- "Press" is a real word on the radio, a leader's approval to carry on. No rule uses it here. (judgement)
+- No manual that we have says what to do when the one behind has come out in front. In ours he says what height he stops at, as the rule asks for any change, his leader stops at another, and nobody has words for the rest. (judgement)
 - The first turn at two and a half miles, the heights of the cloud, and that his sensors find his leader only once both have turned are ours. (invented)
 
 ## Flight school
@@ -111,6 +110,10 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - The one with no radio stays about 500 feet off until the other rocks his wings, flies on his wing, comes up level on the way down, and lands when the leader clears him off with a sign and goes round: from the Air Force's manuals for the T-38, AETCMAN 11-251 of 10 September 2024 and AFMAN 11-2T-38 volume 3 ([both](https://www.e-publishing.af.mil/)).
 - Our circle, our speeds, the height at which the leader lets go, and what a trainer does on its belly. (invented)
 - How fast is "pumped fast", the choice of four answers, that the one who signs makes up his own fuel and his own runway, and the sign for "you are cleared off". (invented)
+## The lever
+
+- In the real jet the speed brake has a switch of its own, and the wheel brakes are under the feet. Here both are the last of the lever: all the way back. The notch just short of it is idle. (invented)
+- There is no speed brake panel on an F-22: the ailerons go up, the flaperons down and the rudders out. (link wanted)
 
 ## Backing a C-17
 

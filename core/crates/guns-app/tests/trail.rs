@@ -79,11 +79,11 @@ fn who_waits_before_he_turns_is_where_the_rules_put_him() {
         let at = |words: &str| said.iter().position(|s| s.contains(words));
         assert!(at("tied").is_none_or(|tied| Some(tied) < at("visual")));
         // Once he has him nobody has anything to say until they see each other.
-        assert!(!said.iter().any(|s| s.contains("ahead of you")));
+        assert!(!said.iter().any(|s| s.contains("levelling")));
     }
 }
 
-/// Nobody makes him wait. He finds out from the numbers, and his leader puts it right.
+/// Nobody makes him wait. He finds out from the numbers, says what height he stops at, and stays there.
 #[test]
 fn who_turns_when_his_leader_says_so_is_somewhere_else() {
     let (app, _) = flown(Device::Pad, Skill::Expert, "early");
@@ -93,7 +93,7 @@ fn who_turns_when_his_leader_says_so_is_somewhere_else() {
     let (app, said) = flown(Device::Pad, Skill::Expert, "fast");
     assert!(trail(&app).flown.behind.unwrap().0 < 0.0);
     let at = |words: &str| said.iter().position(|s| s.contains(words)).unwrap_or_else(|| panic!("{words}"));
-    assert!(at("I'm ahead of you") < at("maintain") && at("maintain") < at("request block"));
+    assert!(at("levelling") < at("rejoin"));
     let (level, other) = trail(&app).levels.unwrap();
     assert!(level.abs_diff(other) >= 1);
 }

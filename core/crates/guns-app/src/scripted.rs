@@ -95,15 +95,13 @@ pub struct Player {
     /// Speed at his last look at it, and when; and what he is doing about it.
     looked: (f64, f64),
     power: f64,
-    /// Has the speed brake out.
-    brake: bool,
     /// Height he was at, metres.
     began: Option<f64>,
 }
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", easy: false, likes: None, left_was: (0.0, V3::ZERO), trim: [0.0; 2], looked: (0.0, 0.0), power: 0.0, brake: false, began: None }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", easy: false, likes: None, left_was: (0.0, V3::ZERO), trim: [0.0; 2], looked: (0.0, 0.0), power: 0.0, began: None }
     }
 
     /// What this player's hands do for the next picture.
@@ -432,7 +430,6 @@ impl Player {
             let push = (lever - jet.throttle) * 8.0;
             let push = if self.device == Device::Keyboard { if push.abs() < 0.2 { 0.0 } else { push.signum() } } else { push.clamp(-1.0, 1.0) };
             self.throttle(&mut out, push);
-            self.speed_brake(&mut out, jet.throttle < 0.08 && short < -3.0 || self.brake && short < -1.0);
             return out;
         }
         // A circle to point, or a lean: and slower and faster for as long as it is held.
@@ -497,22 +494,8 @@ impl Player {
             self.looked = (jet.cas, self.time);
             let off = likes - jet.cas - 4.0 * quicker;
             self.power = if off.abs() < 1.2 || off > 0.0 && jet.throttle > 0.97 { 0.0 } else { off.signum() };
-            // With the lever right back there is only the speed brake, and it stays out until it is put away.
-            let brake = self.power < 0.0 && jet.throttle < 0.08 && off < -5.0 * KT || self.brake && off < -2.0 * KT;
-            self.speed_brake(out, brake);
         }
         self.throttle(out, self.power);
-    }
-
-    /// Out or in, where there is something in his hands for it.
-    fn speed_brake(&mut self, out: &mut DeviceInput, wanted: bool) {
-        if wanted != self.brake && matches!(self.device, Device::Pad | Device::Keyboard) {
-            self.brake = wanted;
-            match self.device {
-                Device::Pad => (out.buttons, out.pressed) = (out.buttons | button::L3, out.pressed | button::L3),
-                _ => (out.keys, out.keys_pressed) = (out.keys | key::B, out.keys_pressed | key::B),
-            }
-        }
     }
 
     /// More power or less, with whatever is in his hands.
@@ -562,10 +545,7 @@ impl Player {
     fn push(&mut self, out: &mut DeviceInput, buttons: u32, keys: u32) {
         match self.device {
             Device::Keyboard => (out.keys, out.keys_pressed, self.was) = (keys, keys & !self.was, keys),
-            _ => {
-                let brake = out.pressed & button::L3;
-                (out.buttons, out.pressed, self.was) = (buttons | brake, buttons & !self.was | brake, buttons);
-            }
+            _ => (out.buttons, out.pressed, self.was) = (buttons, buttons & !self.was, buttons),
         }
     }
 

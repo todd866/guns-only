@@ -7,6 +7,7 @@ use crate::helo_view::{self, Seen};
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, Shown, WHITE};
 use crate::scene::patter::Way;
 use crate::scene::page::{operator, others};
+use crate::teach::sofa::{self, Who};
 use guns_core::math::TAU;
 use guns_core::units::{FT, to_deg};
 use guns_core::{Device, V3};
@@ -36,8 +37,8 @@ pub fn draw(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, s: &Shown) {
         helo_view::write(o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside: false, thumb: device(crew, crew.pilot) == Device::Remote, feet: true, small: s.glass.is_some() });
     }
     tally(o, crew);
-    seat(o, crew, flight, Role::Pilot);
-    seat(o, crew, flight, Role::Winch);
+    seat(o, crew, flight, Role::Pilot, s);
+    seat(o, crew, flight, Role::Winch, s);
     if crew.is_done() {
         result(o, crew);
     } else {
@@ -138,13 +139,21 @@ fn tally(o: &mut Overlay, crew: &Crew) {
 const BROAD: f32 = 540.0;
 
 /// Whose seat this is, the one thing to do in it now, and for a while what its controls are.
-fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role) {
+fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role, s: &Shown) {
     let place = if role == Role::Pilot { crew.pilot } else { crew.winch };
     let computer = if role == Role::Pilot { crew.flown_by_computer() } else { crew.winched_by_computer() };
     let gone = place.is_some_and(|i| !crew.here[i]);
     let left = if role == Role::Pilot { SAFE } else { o.width - SAFE - BROAD };
+    // Nobody can try changing seats to find out what it does, so that is said once there is nothing else to try.
     let rows: Vec<(&str, &str, f32)> = match place {
-        Some(i) if !gone && !crew.is_done() => controls(role, crew.devices[i], crew.hands[i].help).iter().map(|(c, d, u)| (*c, *d, crew.forgets(i, *u) as f32)).filter(|r| r.2 > 0.0).collect(),
+        Some(i) if !gone && !crew.is_done() && s.sofa.play(i).is_none() => {
+            let button = match crew.devices[i] {
+                Device::Remote => "PLAY / PAUSE",
+                Device::Keyboard | Device::None => "X",
+                _ => "Y",
+            };
+            vec![(button, "CHANGE SEATS", crew.forgets(i, Use::Seats) as f32)].into_iter().filter(|r| r.2 > 0.0).collect()
+        }
         _ => Vec::new(),
     };
     let top = 60.0;
@@ -175,18 +184,9 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role) {
         o.text(does, [left + BROAD - 20.0, y], Align::Right, 19.0, faded(QUIET));
         y += 38.0 * there;
     }
-}
-
-fn controls(role: Role, device: Device, help: Help) -> &'static [(&'static str, &'static str, Use)] {
-    use Use::*;
-    match (role, device) {
-        (Role::Pilot, Device::Pad | Device::Touch) if help == Help::Easy => &[("LEFT STICK", "GO THAT WAY", First), ("RT / LT", "UP / DOWN", Second), ("RIGHT STICK", "TURN", Third), ("Y", "CHANGE SEATS", Seats)],
-        (Role::Pilot, Device::Pad | Device::Touch) => &[("LEFT STICK", "LEAN", First), ("RT / LT", "POWER UP / DOWN", Second), ("LB / RB", "PEDALS", Third), ("Y", "CHANGE SEATS", Seats)],
-        (Role::Pilot, Device::Remote) => &[("SLIDE", "MOVE THE CIRCLE", First), ("PLAY / PAUSE", "CHANGE SEATS", Seats)],
-        (Role::Pilot, _) => &[("ARROWS", "GO THAT WAY", First), ("W / S", "UP / DOWN", Second), ("A / D", "TURN", Third), ("X", "CHANGE SEATS", Seats)],
-        (Role::Winch, Device::Pad | Device::Touch) => &[("RIGHT STICK", "TELL THE PILOT", Second), ("LT / RT", "HOOK DOWN / UP", First), ("LEFT STICK", "PUSH THE CABLE", Third), ("Y", "CHANGE SEATS", Seats)],
-        (Role::Winch, Device::Remote) => &[("CLICK AN EDGE", "TELL THE PILOT", Second), ("SLIDE DOWN / UP", "HOOK DOWN / UP", First), ("PLAY / PAUSE", "CHANGE SEATS", Seats)],
-        (Role::Winch, _) => &[("I J K L", "TELL THE PILOT", Second), ("S / W", "HOOK DOWN / UP", First), ("ARROWS", "PUSH THE CABLE", Third), ("X", "CHANGE SEATS", Seats)],
+    if let Some(i) = place.filter(|_| !gone && !crew.is_done()) {
+        let who = Who { place: i, device: crew.devices[i], plain: crew.hands[i].help == Help::Easy, comfort: &s.settings.comfort, scale: 1.0 };
+        sofa::draw(o, s.sofa, &who, s.learn.time, [left + BROAD * 0.5, top + tall]);
     }
 }
 

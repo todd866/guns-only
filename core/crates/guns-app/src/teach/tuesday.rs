@@ -1,22 +1,32 @@
-//! The first flight: behind Halo, from level flight over the plain to the bottom of a river gorge and a turn for
-//! home. It can be left out. Each part teaches one thing, and he
-//! flies whatever makes that thing worth doing.
+//! The first mission: behind Halo over the plain, round a turn, down a river gorge and up over the top. What is asked
+//! for is in play.rs. This is what he flies meanwhile, which is whatever makes the next thing worth doing.
 
-use super::{Item, Seen, Skill, Teacher, Toward, Want};
+use super::play::{Deed, Play};
+use super::{Item, Teacher};
 use crate::flight::{Flight, Intent};
 use crate::help::Ring;
 use crate::land::Land;
 use guns_core::frame::Side;
 
 use guns_core::math::wrap_pi;
-use guns_core::units::{FT, KT, deg, to_deg};
-use guns_core::{DT, JetFrame, JetId, V3, v3};
+use guns_core::units::{FT, KT, deg};
+use guns_core::{Controls, DT, JetFrame, JetId, V3, v3};
 use guns_flight::{Handling, Jet};
 
 const HALO: JetId = JetId(2);
 
-/// East, height and north of the start, over the plain with the gorge thirty-two kilometres ahead.
-const START: V3 = v3(-1_500.0, 960.0, 55_200.0);
+/// Roughly where it begins, and how high.
+const FAR_OFF: V3 = v3(14_000.0, 0.0, 43_600.0);
+const HEIGHT: f64 = 1_000.0;
+/// How far round Halo goes to the gorge, and metres flown before that and after.
+const TURN: f64 = 1.0;
+const BEFORE_THE_TURN: f64 = 4_500.0;
+const AFTER_THE_TURN: f64 = 4_500.0;
+/// How far round he goes at least, radians.
+const ROUND: f64 = 1.0;
+/// How far ahead of the player he stays, to be in the middle of the picture: before the turn, and on the way down.
+const AHEAD: f64 = 330.0;
+const AHEAD_LOW: f64 = 420.0;
 const SPEED: f64 = 400.0 * KT;
 
 /// The middle of the river, from where the plain opens to where it is time to go home.
@@ -39,238 +49,116 @@ const GORGE: [[f64; 2]; 17] = [
     [37_650.0, 23_655.0],
     [38_850.0, 22_959.0],
 ];
-const HOME: V3 = guns_render::guns_world::runway::THRESHOLD;
 
-/// Height to be asked for. A thousand feet above where it begins, and a round number.
-const HIGHER: f64 = 4_000.0 * FT;
 /// Height above the ground on the way down the river.
 const LOW: f64 = 500.0 * FT;
-/// Lessons not begun by this far from the gorge are left for another day.
-const NEAR: f64 = 8_000.0;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Part {
-    Open,
-    Lean,
-    LetGo,
-    Roll,
-    Hold,
-    Turn,
-    Level,
-    Climb,
-    Height,
-    Look,
-    Power,
-    /// Wings level again after a turn.
-    Settle,
-    Point,
-    Low,
-    /// Nobody speaks.
-    River,
-    Compass,
-    Over,
-}
-/// With the jet's own controls. A turn is a roll and then a pull, so that is what comes first.
-const BY_HAND: &[Part] = &[
-    Part::Open,
-    Part::Roll,
-    Part::Hold,
-    Part::Turn,
-    Part::Level,
-    Part::Climb,
-    Part::Height,
-    Part::Power,
-    Part::Settle,
-    Part::Point,
-    Part::Low,
-    Part::River,
-    Part::Compass,
-    Part::Over,
-];
-/// With easy flying, or a remote.
-const EASY: &[Part] = &[
-    Part::Open,
-    Part::Lean,
-    Part::LetGo,
-    Part::Climb,
-    Part::Height,
-    Part::Look,
-    Part::Power,
-    Part::Point,
-    Part::Low,
-    Part::River,
-    Part::Compass,
-    Part::Over,
-];
 
 pub struct Tuesday {
-    parts: &'static [Part],
-    part: usize,
-    /// Seconds into this part.
+    /// What is being asked for, and how long it has been.
+    now: Option<Deed>,
     time: f64,
     halo: Flight,
     /// How long he has been out of touch.
     lost: f64,
     /// Next point of the river.
     next: usize,
-    home: f64,
+    /// He goes round with somebody behind him: how far so far, radians, and his heading at the last look.
+    leads: bool,
+    round: f64,
+    side: f64,
+    way: f64,
+    /// He is on his way over the top, and has been upside down.
+    looping: Option<bool>,
+    /// The last tick has been seen.
+    over: bool,
 }
 
-/// Where he is going: compass heading, height above the sea, how far ahead he likes to be, and whether he
-/// is showing off.
+/// Where he is going: compass heading, height above the sea, and how far ahead he likes to be.
 struct Way {
     heading: f64,
     height: f64,
     ahead: f64,
-    fast: bool,
 }
 
 fn toward(from: V3, to: [f64; 2]) -> V3 {
     v3(to[0] - from.x, 0.0, to[1] - from.z)
 }
 
+/// Fly this way, by the law that everybody who leads flies by.
+fn toward_velocity(jet: &Jet, wanted: V3) -> Intent {
+    let climb = wanted.elevation().clamp(-deg(18.0), deg(18.0));
+    Intent::Ring(Ring { heading: wanted.heading(), climb, power: 0.0, speed: calibrated(jet, wanted.length()) })
+}
+/// What the dial shows at this true speed, here.
+fn calibrated(jet: &Jet, speed: f64) -> f64 {
+    speed * jet.cas() / jet.tas().max(1.0)
+}
+
 impl Tuesday {
-    /// The flight, and the player's own jet at the start of it.
+    /// The flight, and the player's own jet at the start of it: to one side of the way to the gorge, so that the turn
+    /// behind Halo ends on it.
     pub fn begin(law: Handling) -> (Tuesday, Flight) {
-        let path = V3::from_heading(toward(START, GORGE[0]).heading(), 0.0);
+        let to_gorge = toward(FAR_OFF, GORGE[0]).heading();
+        let turn = v3(GORGE[0][0], 0.0, GORGE[0][1]) - V3::from_heading(to_gorge, 0.0) * AFTER_THE_TURN;
+        let path = V3::from_heading(to_gorge - TURN, 0.0);
         let right = V3::UP.cross(path);
-        let halo = Flight::begin(law, START + path * 115.0 + right * 24.0 + V3::UP * 6.0, path, SPEED);
-        let tuesday = Tuesday { parts: BY_HAND, part: 0, time: 0.0, halo, lost: 0.0, next: 0, home: 0.0 };
-        (tuesday, Flight::begin(law, START, path, SPEED))
+        let start = v3(turn.x, HEIGHT, turn.z) - path * BEFORE_THE_TURN;
+        let halo = Flight::begin(law, start + path * 115.0 + right * 24.0 + V3::UP * 6.0, path, SPEED);
+        let tuesday = Tuesday { now: Some(Deed::Roll), time: 0.0, halo, lost: 0.0, next: 0, leads: false, round: 0.0, side: 1.0, way: 0.0, looping: None, over: false };
+        (tuesday, Flight::begin(law, start, path, SPEED))
     }
 
-    fn now(&self) -> Part {
-        self.parts[self.part]
-    }
-    /// Which controls are to be taught. It can be changed until the first of them has been.
-    pub fn teach(&mut self, easy: bool) {
-        if self.part <= 1 {
-            let parts = if easy { EASY } else { BY_HAND };
-            if self.part == 1 && !std::ptr::eq(parts, self.parts) {
-                self.time = 0.0;
-            }
-            self.parts = parts;
-        }
-    }
-    /// Before the good part.
-    fn is_early(&self) -> bool {
-        self.part < self.low()
-    }
-    fn low(&self) -> usize {
-        self.parts.iter().position(|p| *p == Part::Low).unwrap_or(0)
-    }
-    /// Nothing is left to teach. He goes on home.
+    /// Nothing is left to ask for. He goes on about the sky.
     pub fn over(&self) -> bool {
-        self.now() == Part::Over
+        self.over
     }
     /// He has gone on ahead and need not be drawn.
     pub fn gone(&self, player: V3) -> bool {
-        self.over() && (self.halo.jet.pos - player).length() > 3_000.0
-    }
-    /// The mouth of the gorge.
-    fn gap(land: &dyn Land) -> V3 {
-        v3(GORGE[0][0], land.height(GORGE[0][0], GORGE[0][1]) + 260.0, GORGE[0][1])
+        self.over && (self.halo.jet.pos - player).length() > 4_000.0
     }
 
-    /// Once for each picture: ask for the next thing when the last is finished with. `can_look` is whether the
-    /// thing in the player's hands can turn the pilot's head.
-    pub fn direct(&mut self, teacher: &mut Teacher, seen: &Seen, land: &dyn Land, can_look: bool, dt: f64) {
-        if self.over() && self.time > 0.0 || dt <= 0.0 {
+    /// Once for each picture: what is on the display by now. Halo says nothing: no book has words for it.
+    pub fn direct(&mut self, teacher: &mut Teacher, play: &Play, dt: f64) {
+        if self.over || dt <= 0.0 {
             return;
         }
-        let begins = self.time == 0.0;
+        let now = play.now();
+        if now != self.now {
+            (self.now, self.time) = (now, 0.0);
+            log::info!("first mission: {now:?}");
+        }
         self.time += dt;
-        let skipped = self.now() == Part::Look && !can_look;
-        if begins && !skipped {
-            self.ask(teacher, seen, land);
-        }
-        if self.now() == Part::River
-            && !teacher.busy()
-            && !teacher.asking_something()
-            && let Some(halo) = seen.lead
-        {
-            // Nothing is said unless he is getting away.
-            let to = halo.pos - seen.jet.pos;
-            if wrap_pi(to.heading() - seen.jet.vel.heading()).abs() > deg(28.0) {
-                teacher.want(Want::new(Skill::Follow));
-            }
-        }
-        let left = toward(seen.jet.pos, GORGE[0]).length();
-        let finished = match self.now() {
-            Part::Open => !teacher.busy(),
-            Part::River => self.next >= GORGE.len() - 1 || self.time > 60.0,
-            Part::Look if skipped => true,
-            Part::Over => false,
-            _ => teacher.take_done().is_some(),
+        let shows: &[Item] = match now {
+            Some(Deed::Faster | Deed::Brake) => &[Item::Speed, Item::Power],
+            Some(Deed::Round) => &[Item::Height],
+            Some(Deed::Low) => &[Item::Ground],
+            _ => &[],
         };
-        if finished {
-            if self.now() == Part::River {
-                teacher.clear();
-            }
-            self.go(self.part + 1);
-        } else if self.now() != Part::Open && self.is_early() && left < NEAR && seen.present && !teacher.showing() {
-            // A quick jet or a slow start: the good part does not wait.
-            teacher.clear();
-            self.go(self.low());
-        }
-    }
-
-    fn go(&mut self, part: usize) {
-        (self.part, self.time) = (part, 0.0);
-        log::info!("first flight: {:?}", self.now());
-    }
-
-    fn ask(&mut self, teacher: &mut Teacher, seen: &Seen, land: &dyn Land) {
-        while teacher.take_done().is_some() {}
-        let want = |skill, to| Want::new(skill).toward(to).aloud();
-        match self.now() {
-            Part::Open => teacher.say("tuesday.open"),
-            Part::Roll => teacher.want(want(Skill::Roll, Toward::Nothing)),
-            Part::Hold => teacher.want(want(Skill::Hold, Toward::Nothing)),
-            Part::Turn => teacher.want(want(Skill::Turn, Toward::Nothing)),
-            Part::Level => teacher.want(want(Skill::Level, Toward::Nothing)),
-            Part::Settle => teacher.want(Want::new(Skill::Level)),
-            Part::Lean => teacher.want(want(Skill::Lean, Toward::Lead)),
-            Part::LetGo => teacher.want(want(Skill::LetGo, Toward::Nothing)),
-            Part::Climb => teacher.want(want(Skill::Climb, Toward::Nothing)),
-            Part::Height => teacher.want(want(Skill::Height, Toward::Height(HIGHER))),
-            Part::Look => teacher.want(want(Skill::Look, Toward::Nothing)),
-            Part::Power if !teacher.easy => teacher.want(want(Skill::Power, Toward::Lead)),
-            Part::Power => teacher.want(want(Skill::Power, Toward::Nothing)),
-            Part::Point => teacher.want(want(Skill::Point, Toward::Place(Self::gap(land)))),
-            Part::Low => {
-                teacher.say("low.before");
-                teacher.want(want(Skill::Low, Toward::Ground(LOW)));
-            }
-            Part::River => {}
-            Part::Compass => {
-                let home = to_deg((HOME - seen.jet.pos).heading()).rem_euclid(360.0);
-                self.home = deg((home / 10.0).round() * 10.0);
-                teacher.want(want(Skill::Compass, Toward::Heading(self.home)));
-            }
-            Part::Over => {
-                teacher.say("tuesday.end");
-                teacher.known.meet_all();
-                teacher.known.begun = true;
-                teacher.unsaved = true;
-            }
+        shows.iter().for_each(|i| teacher.show(*i));
+        if play.over() {
+            self.over = true;
+            teacher.known.meet_all();
+            teacher.known.begun = true;
+            teacher.unsaved = true;
         }
     }
 
     /// Halo's part of one tick.
     pub fn step(&mut self, player: &Jet, land: &dyn Land) {
-        let way = self.way(player, land);
-        let jet = &self.halo.jet;
-        let along = player.vel.unit_or(V3::FORWARD);
-        let apart = jet.pos - player.pos;
-        // He keeps his place by his speed, a little ahead of whatever the player is doing.
-        let short = way.ahead - apart.dot(along);
-        let speed = if self.over() { 440.0 * KT } else { (player.cas() + (0.10 * short).clamp(-45.0, 70.0)).clamp(170.0 * KT, 640.0 * KT) };
-        let climb = ((way.height - jet.pos.y) / 900.0).clamp(-deg(9.0), deg(9.0));
-        let ring = Ring { heading: way.heading, climb, power: if way.fast && self.time < 7.0 { 1.0 } else { 0.0 }, speed };
-        self.halo.step(&Intent::Ring(ring), land);
+        if (self.halo.jet.pos - player.pos).length() < 3_000.0 && self.fly_over_the_top(land) {
+            return;
+        }
+        let intent = match self.now {
+            // Until there is something to follow him through he stays across the player's nose, whatever they do.
+            _ if self.over => self.stay_ahead(player, land, AHEAD),
+            Some(Deed::Round) => self.lead_round(player, land),
+            Some(Deed::Low) => self.go_low(player, land),
+            _ => self.stay_ahead(player, land, AHEAD),
+        };
+        let apart = self.halo.jet.pos - player.pos;
+        self.halo.step(&intent, land);
         // Lost him? He comes past again, from behind.
-        let astray = apart.length() > 2_500.0 && !way.fast && !self.over() || self.halo.crashed.is_some();
+        let astray = apart.length() > 3_000.0 || self.halo.crashed.is_some();
         self.lost = if astray { self.lost + DT } else { 0.0 };
         if self.lost > 3.0 {
             self.lost = 0.0;
@@ -281,38 +169,77 @@ impl Tuesday {
         }
     }
 
-    fn way(&mut self, player: &Jet, land: &dyn Land) -> Way {
-        let at = self.halo.jet.pos;
-        let direct = toward(at, GORGE[0]).heading();
-        let far = toward(at, GORGE[0]).length() > NEAR;
-        // To one side for the first turn, and round in a circle when he is there before anybody is ready.
-        let heading = match self.now() {
-            _ if !far && self.is_early() => direct - deg(100.0),
-            Part::Lean | Part::Turn => direct + deg(42.0),
-            // Away to the left, for them to come after.
-            Part::Power if std::ptr::eq(self.parts, BY_HAND) => direct - deg(70.0),
-            // Where they can see him, wherever they have got to.
-            Part::LetGo | Part::Roll | Part::Hold | Part::Level | Part::Settle | Part::Climb | Part::Height | Part::Look | Part::Power => {
-                let flat = V3::from_heading(player.vel.heading(), 0.0);
-                (player.pos + flat * 1_500.0 + V3::UP.cross(flat) * 24.0 - at).heading()
-            }
-            _ => direct,
-        };
-        let plain = |height: f64| Way { heading, height, ahead: 120.0, fast: false };
-        match self.now() {
-            Part::Open | Part::Lean | Part::LetGo | Part::Roll | Part::Hold | Part::Turn | Part::Level => plain(START.y + 10.0),
-            Part::Climb => plain(at.y.max(START.y) + 130.0),
-            Part::Height | Part::Look => plain(HIGHER),
-            Part::Power if std::ptr::eq(self.parts, BY_HAND) => Way { ahead: 260.0, ..plain(HIGHER) },
-            Part::Settle => plain(HIGHER),
-            Part::Power => Way { ahead: 900.0, fast: true, ..plain(HIGHER) },
-            Part::Point => Way { ahead: 180.0, ..plain(HIGHER) },
-            Part::Low | Part::River => self.down_the_river(land),
-            Part::Compass | Part::Over => {
-                let home = if self.over() { (HOME - at).heading() } else { self.home };
-                Way { heading: home, height: 700.0, ahead: 140.0, fast: false }
+    /// A loop of his own, when that is what comes next: straight up, over, and out level the way he went in.
+    fn fly_over_the_top(&mut self, land: &dyn Land) -> bool {
+        if self.now != Some(Deed::Over) || self.time < 0.8 && self.looping.is_none() {
+            // Whoever is over first finds him level.
+            self.looping = self.looping.filter(|_| self.halo.jet.att.rotate(V3::UP).y < 0.9);
+            if self.looping.is_none() {
+                return false;
             }
         }
+        let jet = &self.halo.jet;
+        let (up, climb) = (jet.att.rotate(V3::UP).y, jet.vel.elevation());
+        let round = self.looping.get_or_insert(false);
+        *round |= up < 0.0;
+        if *round && up > 0.9 && climb > -deg(12.0) {
+            // He waits, and then goes again for whoever has not.
+            (self.looping, self.time) = (None, if self.now == Some(Deed::Over) { -9.0 } else { self.time });
+            return false;
+        }
+        let pull = if climb.abs() > deg(60.0) || up < 0.0 { 0.42 } else { 0.50 };
+        self.halo.step(&Intent::Hands(Controls { pitch: pull, throttle: 2.0, wheels_free: true, ..Default::default() }), land);
+        true
+    }
+
+    /// Fly so as to be in front of the player, as hard as it takes: he is good at this.
+    fn stay_ahead(&self, player: &Jet, land: &dyn Land, ahead: f64) -> Intent {
+        let jet = &self.halo.jet;
+        let along = player.vel.unit_or(V3::FORWARD);
+        // A little over the player's canopy, or from behind he would be hidden by their own jet.
+        let there = player.pos + along * ahead + player.att.up() * 38.0;
+        let there = v3(there.x, there.y.max(land.height(there.x, there.z) + 180.0), there.z);
+        let off = there - jet.pos;
+        // Across at once, and along by the throttle.
+        let across = off - along * off.dot(along);
+        let wanted = along * (player.vel.length() + (0.20 * off.dot(along)).clamp(-50.0, 90.0)) + across * (0.45_f64).min(110.0 / across.length().max(1.0));
+        toward_velocity(jet, wanted)
+    }
+
+    /// Round in a turn that anybody can stay behind, and then to the gorge. He comes back across the nose of whoever has
+    /// lost sight of him, and begins again.
+    fn lead_round(&mut self, player: &Jet, land: &dyn Land) -> Intent {
+        let jet = &self.halo.jet;
+        let to = jet.pos - player.pos;
+        let (far, off) = (to.length(), to.angle_to(player.vel));
+        self.leads = if self.leads { far < 1_300.0 && off < deg(70.0) } else { far < 700.0 && off < deg(22.0) };
+        if !self.leads {
+            self.round = 0.0;
+            return self.stay_ahead(player, land, AHEAD);
+        }
+        let way = jet.vel.heading();
+        if self.round == 0.0 {
+            self.way = way;
+        }
+        let gorge = wrap_pi(toward(jet.pos, GORGE[0]).heading() - way);
+        if self.round == 0.0 {
+            self.side = gorge.signum();
+        }
+        self.round += wrap_pi(way - self.way).abs();
+        self.way = way;
+        let aside = if self.round < ROUND { self.side * deg(13.0) } else { gorge.clamp(-deg(13.0), deg(13.0)) };
+        let speed = (player.vel.length() + 0.12 * (AHEAD - far)).clamp(110.0, 260.0);
+        toward_velocity(jet, V3::from_heading(way + aside, 0.6 * jet.vel.elevation()) * speed)
+    }
+
+    /// Down first, and along the river, so that there is somebody down there to go after.
+    fn go_low(&mut self, player: &Jet, land: &dyn Land) -> Intent {
+        let way = self.down_the_river(land);
+        let jet = &self.halo.jet;
+        let short = way.ahead - (jet.pos - player.pos).dot(player.vel.unit_or(V3::FORWARD));
+        let speed = (player.vel.length() + (0.10 * short).clamp(-70.0, 40.0)).clamp(110.0, 270.0);
+        let climb = ((way.height - jet.pos.y) / 500.0).clamp(-deg(16.0), deg(12.0));
+        toward_velocity(jet, V3::from_heading(way.heading, climb) * speed)
     }
 
     fn down_the_river(&mut self, land: &dyn Land) -> Way {
@@ -330,7 +257,7 @@ impl Tuesday {
         // Down to the water, but never lower than the banks he is about to cross.
         let banks = (1..=10).map(|i| at + self.halo.jet.vel * (0.35 * f64::from(i))).map(|p| land.height(p.x, p.z)).fold(0.0, f64::max);
         let under = land.height(at.x, at.z);
-        Way { heading, height: (under + LOW).max(banks + 40.0), ahead: 130.0, fast: false }
+        Way { heading, height: (under + LOW).max(banks + 40.0), ahead: AHEAD_LOW }
     }
 
     /// Land has come that may be higher than what was there.
@@ -344,14 +271,8 @@ impl Tuesday {
         JetFrame { id: HALO, side: Side::Friend, ..self.halo.frame(land).player }
     }
 
-    /// While somebody is finding out what the controls do, they do less of it: a key held down would otherwise
-    /// be seven times the weight of the pilot.
-    pub fn easy_going(&self) -> bool {
-        self.part <= self.low()
-    }
-
     /// Whether anything about the runway belongs on the display yet.
     pub fn hides(&self, item: Item) -> bool {
-        item == Item::Runway && !self.over()
+        item == Item::Runway && !self.over
     }
 }

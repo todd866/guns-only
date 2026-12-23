@@ -68,7 +68,7 @@ typedef struct GunsEngine GunsEngine;
 #define GUNS_KEY_ENTER (1u << 19)
 #define GUNS_KEY_ESCAPE (1u << 20)
 #define GUNS_KEY_X (1u << 21)
-#define GUNS_KEY_B (1u << 22)
+#define GUNS_KEY_TAB (1u << 22)
 
 typedef struct GunsInput {
     uint32_t device;

@@ -109,7 +109,7 @@ impl Worn for JetFrame {
             beta: t.beta(),
             surfaces: seat.surfaces(head),
             dials: seat.dials(),
-            throttle: 0.5 * (seat.hands.levers[0] + seat.hands.levers[1]),
+            throttle: if self.throttle == 0.0 { 0.0 } else { (0.5 * (seat.hands.levers[0] + seat.hands.levers[1])).max(crate::hands::SHORT) },
             burner: (0.5 * (t.engines[0].burner + t.engines[1].burner)) as f32,
             // A small wing makes small clouds.
             vapour: 0.35 * self.vapour,
@@ -227,7 +227,7 @@ impl Flight {
 
         // The throttles.
         let lever = match stick.power {
-            Power::Lever(x) => super::throttle(x),
+            Power::Lever(x) => super::share(x),
             Power::Speed(wanted) => {
                 // What holds it here, and what brings the speed: he looks at how fast it is changing.
                 let climbing = t.mass() * G0 * t.vel.unit_or(V3::FORWARD).y;
@@ -251,10 +251,10 @@ impl Flight {
         }
         // His own when he has it in his hand: see `Jet::brake_out`.
         h.airbrake = self.jet.brake_out.unwrap_or(lever < 0.03 && !grounded && !self.jet.gear.down && cas > 250.0 * KT);
-        let feet = if let Intent::Hands(c) = intent { c.unhelped.then_some(c.feet) } else { None };
+        let alone = matches!(intent, Intent::Hands(c) if c.unhelped);
 
         if grounded {
-            let helped = feet.is_none() && (stick.yaw + stick.roll).abs() < 0.02;
+            let helped = !alone && (stick.yaw + stick.roll).abs() < 0.02;
             let line = self.runway.map_or(0.0, |r| (-0.008 * r.place(t.pos).cross).clamp(-0.05, 0.05) - r.off_heading(t.att.forward().heading()));
             h.yaw = if helped { (6.0 * line - 1.5 * t.rates.z).clamp(-1.0, 1.0) } else { (stick.yaw + stick.roll).clamp(-1.0, 1.0) };
             h.roll = (-2.0 * t.att.heading_pitch_bank().2).clamp(-1.0, 1.0);
@@ -273,7 +273,7 @@ impl Flight {
             } else {
                 0.0
             };
-            h.brakes = if let Some(feet) = feet { feet } else if lever < 0.08 && cas < 105.0 * KT && nose < deg(3.0) { 1.0 } else { 0.0 };
+            h.brakes = if self.jet.brake_out.filter(|_| alone).unwrap_or(lever < 0.08) && cas < 105.0 * KT && nose < deg(3.0) { 1.0 } else { 0.0 };
             *arm = Arm::default();
             return;
         }

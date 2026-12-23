@@ -170,7 +170,9 @@ may change at any time; a new sun relights the clouds once, on the graphics card
   `GUNS_PACE=0.3` makes him slow down too soon, and `GUNS_VIEW=chase` looks from beside it.
 - `guns helo time-scenes` times the scenes in the thick of the snow.
 - `Season` in the renderer is the time of year as numbers: snow on the ground, snow in the air, frost on the glass. Snow
-  blown up by a rotor is in `light.wgsl`, for everything that is seen through it, and the cold windscreen in `windscreen.wgsl`.
+  blown up by a rotor is in `light.wgsl`, for everything that is seen through it, and the cold windscreen in `windscreen.wgsl`. A blanket
+  of cloud and deep snow cost nothing where there is neither: what fills the picture is built twice, and the second time,
+  with `THICK`, only when a scene has one of them (`InAir` in `gpu.rs`).
 
 ## The trainer
 

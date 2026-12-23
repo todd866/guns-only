@@ -204,6 +204,11 @@ impl Jets {
         }
     }
 
+    /// See [`crate::gpu::InAir`].
+    pub(crate) fn suit(&mut self, gpu: &Gpu, frame: &wgpu::BindGroupLayout, thick: bool) {
+        self.pipelines.suit(gpu, frame, &self.ground.layout, thick);
+    }
+
     pub fn load(&mut self, gpu: &Gpu, files: &AircraftFiles<'_>) -> Result<(), ModelError> {
         self.hangar.load(gpu, &self.pipelines.skin_layout, &self.sheen, files)
     }

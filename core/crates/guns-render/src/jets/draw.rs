@@ -46,7 +46,7 @@ impl Jets {
             for (tile, draw) in &self.far {
                 self.sheet.aim(&mut pass, *tile);
                 let one = core::slice::from_ref(draw);
-                self.draw_shapes(&mut pass, &self.pipelines.solid, one, |s| s.model.solid.clone());
+                self.draw_shapes(&mut pass, &self.pipelines.lit.solid, one, |s| s.model.solid.clone());
                 self.draw_glass(&mut pass, one);
                 self.draw_flames(&mut pass, one);
             }
@@ -55,17 +55,17 @@ impl Jets {
 
     /// Everything that hides what is behind it.
     pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_cockpit(pass, &self.pipelines.solid, |s| s.model.solid.clone());
+        self.draw_cockpit(pass, &self.pipelines.lit.solid, |s| s.model.solid.clone());
         if let Some(shell) = self.inside.as_ref().and_then(|i| i.shell.as_ref()) {
             for frame in [&shell.canopy, &shell.seal] {
-                self.draw_shapes(pass, &self.pipelines.solid, core::slice::from_ref(frame), |s| s.model.canopy.clone());
+                self.draw_shapes(pass, &self.pipelines.lit.solid, core::slice::from_ref(frame), |s| s.model.canopy.clone());
             }
         }
         let (ships, aircraft): (Vec<Draw>, Vec<Draw>) = self.near.iter().cloned().partition(|d| self.hangar.aircraft[d.aircraft].kind == JetKind::Ship);
-        self.draw_shapes(pass, &self.pipelines.solid, &aircraft, |s| s.model.solid.clone());
+        self.draw_shapes(pass, &self.pipelines.lit.solid, &aircraft, |s| s.model.solid.clone());
         if !ships.is_empty() {
             pass.set_bind_group(3, &self.ground.group, &[]);
-            self.draw_shapes(pass, &self.pipelines.deck, &ships, |s| s.model.solid.clone());
+            self.draw_shapes(pass, &self.pipelines.lit.deck, &ships, |s| s.model.solid.clone());
         }
     }
 
@@ -91,10 +91,10 @@ impl Jets {
             pass.draw(0..48 * 6, 0..self.discs.len());
         }
         if let Some(shell) = self.inside.as_ref().and_then(|i| i.shell.as_ref()) {
-            self.draw_shapes(pass, &self.pipelines.canopy, core::slice::from_ref(&shell.canopy), |s| s.model.glass.clone());
+            self.draw_shapes(pass, &self.pipelines.lit.canopy, core::slice::from_ref(&shell.canopy), |s| s.model.glass.clone());
         }
-        self.draw_cockpit(pass, &self.pipelines.tint, |s| s.model.glass.clone());
-        self.draw_cockpit(pass, &self.pipelines.glint, |s| s.model.glass.clone());
+        self.draw_cockpit(pass, &self.pipelines.lit.tint, |s| s.model.glass.clone());
+        self.draw_cockpit(pass, &self.pipelines.lit.glint, |s| s.model.glass.clone());
     }
 
     /// The cockpit the camera sits in.
@@ -118,8 +118,8 @@ impl Jets {
     }
 
     fn draw_glass(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[Draw]) {
-        self.draw_shapes(pass, &self.pipelines.tint, draws, |s| s.model.glass.clone());
-        self.draw_shapes(pass, &self.pipelines.glint, draws, |s| s.model.glass.clone());
+        self.draw_shapes(pass, &self.pipelines.lit.tint, draws, |s| s.model.glass.clone());
+        self.draw_shapes(pass, &self.pipelines.lit.glint, draws, |s| s.model.glass.clone());
     }
 
     fn draw_shapes(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, draws: &[Draw], range: impl Fn(&Shape) -> Range<u32>) {

@@ -257,3 +257,81 @@ fn the_same_hands_back_it_up_the_same() {
     };
     assert_eq!(run(), run());
 }
+
+/// Select, in anybody's hands, brings up what the buttons do here and not what they do in a jet.
+#[test]
+fn anybody_can_ask_what_the_buttons_do() {
+    let mut app = App::new(Box::new(Apron), b"begun yes\nover alaska-knik", false);
+    let pad = |id, pressed| Held { id, model: 7, input: DeviceInput { device: Device::Pad as u32, pads: 2, pressed, buttons: pressed, ..Default::default() } };
+    let mut time = 1.0;
+    let mut show = |app: &mut App, one: u32, two: u32| {
+        for i in 0..30 {
+            time += 1.0 / 60.0;
+            let first = |b| if i == 0 { b } else { 0 };
+            app.advance_all(time, &[pad(1, first(one)), pad(2, first(two))]);
+        }
+    };
+    show(&mut app, button::UP, 0);
+    app.fly_to(Go::Back, &DeviceInput::default());
+    show(&mut app, 0, 0);
+    show(&mut app, button::A, 0);
+    // The press that sits somebody down is only that.
+    show(&mut app, 0, button::OPTIONS);
+    assert_eq!((app.page(), app.backing().unwrap().pilot), (Page::Flying, Some(1)));
+    for (one, two) in [(button::OPTIONS, 0), (0, button::OPTIONS)] {
+        show(&mut app, one, two);
+        assert_eq!(app.page(), Page::Paused);
+        show(&mut app, button::B, 0);
+        assert_eq!(app.page(), Page::Flying);
+    }
+}
+
+/// Two scripted people back it up through the game itself, and change places. Each has their own few things to try, in
+/// each seat, once.
+#[test]
+fn each_of_two_has_a_few_things_to_try_and_only_the_first_time() {
+    use guns_app::teach::play::Seat;
+    let mut app = App::new(Box::new(Apron), b"begun yes\nover alaska-knik", false);
+    let mut time = 1.0;
+    let mut show = |app: &mut App, inputs: [DeviceInput; 2]| {
+        time += 1.0 / 60.0;
+        let held: Vec<Held> = inputs.iter().enumerate().map(|(i, input)| Held { id: i as u32 + 1, model: 7, input: *input }).collect();
+        app.advance_all(time, &held);
+    };
+    let pad = |pressed| DeviceInput { device: Device::Pad as u32, pads: 2, pressed, buttons: pressed, ..Default::default() };
+    show(&mut app, [pad(button::UP), pad(0)]);
+    show(&mut app, [pad(0), pad(button::A)]);
+    let mut had = Vec::new();
+    for flight in 0..2 {
+        app.fly_to(Go::Back, &DeviceInput::default());
+        for _ in 0..40 {
+            show(&mut app, [pad(0); 2]);
+        }
+        show(&mut app, [pad(button::A), pad(0)]);
+        let mut guests = [0, 1].map(|i| Guest::new(i, Device::Pad, Manner::Good));
+        for go in 0..3 {
+            while app.backing().unwrap().stage == Stage::Backing {
+                let inputs = guests.each_mut().map(|g| g.input(app.backing().unwrap()));
+                show(&mut app, inputs);
+                for place in 0..2 {
+                    if let Some(play) = app.tries_together(place) {
+                        let b = app.backing().unwrap();
+                        assert_eq!(play.seat, if b.pilot == Some(place) { Seat::Back } else { Seat::Ramp });
+                        assert!((3..=4).contains(&play.marks().len()));
+                        if !had.contains(&(flight, go, place, play.seat)) {
+                            had.push((flight, go, place, play.seat));
+                        }
+                    }
+                }
+            }
+            assert!(app.backing().unwrap().last().unwrap().kept_the_rule(), "it stopped somebody");
+            show(&mut app, [pad(0); 2]);
+            app.back_on();
+        }
+    }
+    println!("{had:?}");
+    // The first go and the second, and nothing after that.
+    assert_eq!(had, [(0, 0, 0, Seat::Ramp), (0, 0, 1, Seat::Back), (0, 1, 0, Seat::Back), (0, 1, 1, Seat::Ramp)]);
+    let saved = app.unsaved().expect("something to keep");
+    assert!(saved.lines().any(|l| l == "sat back ramp"), "{saved}");
+}

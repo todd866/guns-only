@@ -72,10 +72,10 @@ pub struct Hands {
     pub easy: bool,
     /// How far a held key has got to, right and back, -1..1.
     keyed: [f64; 2],
-    /// The speed brake is out.
-    brake: bool,
     /// The lever has come up against the stop before the burners.
     stopped: bool,
+    /// Seconds that it goes on resting in the notch just short of all the way back.
+    resting: f64,
     /// A thumb has asked to take off.
     go: bool,
     /// Power, or brakes when less than nothing, on the ground.
@@ -132,6 +132,11 @@ const KEY_MOST: (f64, f64) = (0.50, 0.72);
 const TAP: f64 = 0.10;
 const STAYS: f64 = 0.35;
 
+/// Idle without the brake: the lever rests here for a moment on its way back, and a push from all the way back
+/// comes here at once.
+pub const SHORT: f64 = 0.03;
+const RESTS: f64 = 0.25;
+
 /// Lower than this the lever at the edge of the glass is right down, and this near the middle it is in the notch.
 const IDLE: f64 = 0.06;
 const NOTCH: f64 = 0.03;
@@ -150,8 +155,8 @@ impl Default for Hands {
             help: true,
             easy: false,
             keyed: [0.0; 2],
-            brake: false,
             stopped: false,
+            resting: 0.0,
             go: false,
             foot: 0.0,
             speed: SPEED_START,
@@ -243,7 +248,6 @@ impl Hands {
                     (button::R3, Order::ChangeView),
                     (button::DOWN, Order::Gear),
                     (button::RIGHT, Order::Timing),
-                    (button::OPTIONS, Order::Card),
                 ];
                 let lean = Lean { right: soften(x), pull: -soften(y), power, speed };
                 Eased { intent: Intent::Lean(lean), look: held(button::A | button::Y), orders: pressed(input.pressed, &orders) }
@@ -336,7 +340,7 @@ impl Hands {
                 &[(key::ESCAPE, Order::Pause), (key::C, Order::ChangeView), (key::R, Order::Restart), (key::H, Order::Card)],
             ),
             Device::Remote | Device::Touch => pressed(input.pressed, &[(button::PLAY_PAUSE, Order::ChangeView), (button::MENU, Order::Pause)]),
-            _ => pressed(input.pressed, &[(button::R3, Order::ChangeView), (button::MENU, Order::Pause), (button::OPTIONS, Order::Card)]),
+            _ => pressed(input.pressed, &[(button::R3, Order::ChangeView), (button::MENU, Order::Pause)]),
         };
         // On a phone it is the one on the glass, which says it is down for as long as it is.
         let plus = device == Device::Touch && input.triggers[1] > 0.5;
@@ -359,15 +363,12 @@ impl Hands {
         let (x, y) = round_dead_zone(input.left, 0.14);
         self.look.turn(round_dead_zone(input.right, 0.18), dt);
         self.push_lever(input.triggers[1] as f64 - input.triggers[0] as f64, frame, dt);
-        self.brake ^= input.pressed & button::L3 != 0;
         let intent = Controls {
             pitch: -soften(y),
             roll: soften(x),
             yaw: held(button::RB) as i32 as f64 - held(button::LB) as i32 as f64,
             throttle: self.throttle,
             power_free: self.power.free,
-            speed_brake: self.brake,
-            feet: input.triggers[0].into(),
             unhelped: !self.help,
             override_limit: held(button::X),
             ..Default::default()
@@ -379,7 +380,6 @@ impl Hands {
             (button::UP, Order::CrossUnder),
             (button::DOWN, Order::Gear),
             (button::RIGHT, Order::Timing),
-            (button::OPTIONS, Order::Card),
         ];
         (Intent::Hands(intent), pressed(input.pressed, &orders))
     }
@@ -388,7 +388,6 @@ impl Hands {
         let pair = |more: u32, less: u32| (input.keys & more != 0) as i32 as f64 - (input.keys & less != 0) as i32 as f64;
         self.look.turn((pair(key::L, key::J), pair(key::I, key::K)), dt);
         self.push_lever(pair(key::W, key::S), frame, dt);
-        self.brake ^= input.keys_pressed & key::B != 0;
         let (nose, wings) = if frame.approach.active { GENTLE_KEYS } else { (1.0, 1.0) };
         let wanted = [pair(key::RIGHT, key::LEFT), pair(key::DOWN, key::UP)];
         for ((now, wanted), all) in self.keyed.iter_mut().zip(wanted).zip([KEY_ACROSS, KEY_BACK]) {
@@ -403,8 +402,6 @@ impl Hands {
             yaw: pair(key::D, key::A),
             throttle: self.throttle,
             power_free: self.power.free,
-            speed_brake: self.brake,
-            feet: pair(key::S, 0),
             unhelped: !self.help,
             override_limit: input.keys & key::SPACE != 0,
             ..Default::default()
@@ -488,10 +485,10 @@ impl Hands {
         self.push_lever(if self.pushed > STAYS { push } else { 0.0 }, frame, dt);
         if tap {
             let to = (self.throttle + TAP * push).clamp(0.0, 2.0);
-            self.throttle = if self.throttle < 1.0 { to.min(1.0) } else { to };
+            self.throttle = if self.throttle > SHORT && to < SHORT { SHORT } else if to < SHORT { 0.0 } else if self.throttle < 1.0 { to.min(1.0) } else { to };
         }
         let [x, y] = input.left.map(|v| soften(f64::from(v)));
-        let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, power_free: self.power.free, wheels_free: true, brake_free: true, feet: (-push).max(0.0), unhelped: !self.help, ..Default::default() };
+        let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, power_free: self.power.free, wheels_free: true, unhelped: !self.help, ..Default::default() };
         let orders = [(button::A | button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)];
         (Intent::Hands(intent), pressed(input.pressed, &orders))
     }
@@ -519,14 +516,14 @@ impl Hands {
         }
         self.push_lever(0.0, frame, dt);
         self.slide_lever();
-        let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, power_free: self.power.free, wheels_free: true, brake_free: true, feet: f64::from(u8::from(self.throttle < 0.02)), unhelped: !self.help, ..Default::default() };
+        let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, power_free: self.power.free, wheels_free: true, unhelped: !self.help, ..Default::default() };
         (Intent::Hands(intent), orders)
     }
 
     fn slide_lever(&mut self) {
         let Some(at) = self.slider else { return };
         // There is a notch at dry power, half way.
-        self.throttle = if (at - 0.5).abs() < NOTCH { 1.0 } else { 2.0 * at };
+        self.throttle = if (at - 0.5).abs() < NOTCH { 1.0 } else if at < IDLE { 0.0 } else { 2.0 * at };
         self.power = Lever::default();
     }
 
@@ -559,10 +556,21 @@ impl Hands {
             // Not on the ground: a lever pushed there is for taking off, and stays.
             self.power.free = true;
         }
+        let was = self.throttle;
         let to = (self.throttle + by * throttle_rate(jet.cas, self.throttle) * dt).clamp(0.0, 2.0);
         // There is a stop before the burners. The lever goes past it on another push.
         self.stopped = by > 0.0 && (self.stopped || self.throttle < 1.0 && to >= 1.0);
         self.throttle = if self.stopped { to.min(1.0) } else { to };
+        // And a notch before the brake, which holding on goes through.
+        if by < 0.0 && self.throttle < SHORT {
+            self.resting = if was > SHORT { RESTS } else { self.resting - dt };
+            self.throttle = if self.resting > 0.0 { SHORT } else { 0.0 };
+        } else if by > 0.0 {
+            self.throttle = self.throttle.max(SHORT);
+        }
+        if by >= 0.0 {
+            self.resting = 0.0;
+        }
     }
 }
 

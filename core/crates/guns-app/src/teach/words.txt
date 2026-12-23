@@ -16,12 +16,6 @@
 #   .got    what it was called or why it matters, now that they have done it. Leave out where nothing is needed
 #   .later  moving on without it
 
-# ---- Tuesday: the first flight ----
-[tuesday.open]
-Your first flight. Halo leads. You follow.
-[tuesday.end] HALO
-That's the end of the lesson.
-
 [lean.ask] HALO
 Morning, Two. Go where I go.
 [lean.again] HALO

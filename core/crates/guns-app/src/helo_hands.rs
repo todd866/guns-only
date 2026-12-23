@@ -120,7 +120,6 @@ impl HeloHands {
             (button::R3, Order::ChangeView),
             (button::LEFT, Order::ChangeHandling),
             (button::RIGHT, Order::Timing),
-            (button::OPTIONS, Order::Card),
         ];
         (Ask::Sticks(ask, run), pressed(input.pressed, &orders))
     }

@@ -56,7 +56,6 @@ mod tests {
         assert_ne!(line("half", 0, &[]), line("half", 1, &[]));
         assert_eq!(line("half", 0, &[]), line("half", 2, &[]));
         assert!(line("height.ask", 0, &[("height", "3,000".into())]).unwrap().text.contains("3,000, please"));
-        assert_eq!(line("tuesday.open", 0, &[]).unwrap().who, "");
         assert_eq!(line("nothing", 0, &[]), None);
     }
 }
