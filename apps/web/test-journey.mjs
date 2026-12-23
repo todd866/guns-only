@@ -398,6 +398,36 @@ export async function flyTheRejoin(browser, address, out, watch) {
   await context.close();
 }
 
+/** Laps of the runway in the trainer: down, off again, round, and at the end all of them beside the book. */
+export async function flyTheLaps(browser, address, out, watch) {
+  const visit = await overMap("canyon", browser, address, out, watch, "closed");
+  const { context, page, well, heard, hands, picture, nextPicture } = visit;
+  await hands.choose(GO.indexOf("school"), GO.length);
+  await nextPicture();
+  await hands.choose(SCHOOL.indexOf("closed"), SCHOOL.length);
+  await heard("the trainer is here", 600);
+  await nextPicture();
+  await picture("1-final");
+  const goal = () => page.evaluate(() => window.game.goal());
+  assert.equal(await goal(), "Final 0");
+  await flyUntil(visit, "closed", 1, pictures(12));
+  await flyUnseen(visit, 120, async () => /^Break/.test(await goal()));
+  await picture("2-round");
+  await flyUnseen(visit, 120, async () => /^Base/.test(await goal()));
+  await picture("3-last-turn");
+  await flyUnseen(visit, 120, async () => / 1$/.test(await goal()));
+  assert.match(await goal(), / 1$/, "once round");
+  await picture("4-again");
+  await flyUntil(visit, "closed", 1, pictures(8));
+  await flyUnseen(visit, 600, async () => (await visit.look()).stage === RESULTS);
+  assert.equal((await visit.look()).stage, RESULTS);
+  assert.match(await goal(), / 3$/, "three laps");
+  await page.waitForTimeout(1500);
+  await picture("5-sheet");
+  well();
+  await context.close();
+}
+
 /** A departure in trail, flown and spoken with keys, and then again from just before the leader turns. */
 export async function flyTheTrail(browser, address, out, watch) {
   const visit = await overAlaska(browser, address, out, watch, "trail");

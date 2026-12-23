@@ -749,7 +749,8 @@ impl App {
         if self.menu.page == Page::Viewing && !live {
             self.seconds += step.elapsed;
         } else if !matches!(self.menu.page, Page::Paused | Page::Album) {
-            for _ in 0..step.steps {
+            let hurry = self.run.as_ref().map_or(1, |r| r.hurry());
+            for _ in 0..step.steps * hurry {
                 let next = if let Some(helo) = &mut self.helo {
                     let land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
                     helo.step(&land);
@@ -758,7 +759,7 @@ impl App {
                     back.tick();
                     back.frame(self.land.as_ref())
                 } else {
-                    let intent = match self.run.as_mut().filter(|_| self.touched) {
+                    let intent = match self.run.as_mut().filter(|r| self.touched || r.closed().is_some()) {
                         Some(run) => run.hands(intent, helped, &self.flight, guns_core::DT),
                         None => intent,
                     };
@@ -781,7 +782,8 @@ impl App {
                     }
                 }
                 self.notice_events();
-                if let Some(run) = self.run.as_mut().filter(|_| self.touched) {
+                // A runway comes up whether anybody has touched anything or not.
+                if let Some(run) = self.run.as_mut().filter(|r| self.touched || r.closed().is_some()) {
                     run.step(&mut self.flight, &self.now, self.land.as_ref());
                 }
                 match &self.helo {
@@ -1875,7 +1877,7 @@ impl App {
         run.remote &= remote;
         let (eye, knots) = (run.eye(), run.mission.start.knots);
         // The remote has no other way to fly.
-        let talks = run.trail().is_some()
+        let talks = run.talks()
             && match self.device {
                 Device::Pad => raw.pressed & button::A != 0,
                 Device::Remote => raw.pressed & button::CLICK != 0,
@@ -1886,7 +1888,21 @@ impl App {
         if talks {
             run.talk();
         }
-        let (intent, look, orders) = if run.trail().is_some() {
+        let (intent, look, orders) = if run.closed().is_some() {
+            let glass = self.device == Device::Touch;
+            if remote && raw.pressed & button::UP != 0 || glass && self.settings.easy && raw.triggers[1] > 0.5 {
+                run.go_around();
+            }
+            // One thumb leans on what the jet does. A stick or keys with help lean on it as well.
+            let (intent, mut orders) = if self.settings.easy && !remote && !glass {
+                let eased = self.hands.easy(input, &self.now.player, dt, knots * KT);
+                (eased.intent, eased.orders)
+            } else {
+                self.hands.fly(input, &self.now, dt)
+            };
+            orders.retain(|o| !(talks && *o == Order::Pause || *o == Order::Again || *o == Order::Gear && (self.settings.easy || self.now.player.on_ground)));
+            (intent, false, orders)
+        } else if run.trail().is_some() {
             let (intent, mut orders) = self.hands.stick(input, &self.now, dt);
             orders.retain(|o| !talks || *o != Order::Pause);
             (intent, false, orders)

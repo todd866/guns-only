@@ -315,6 +315,29 @@ low | We were getting low.
 top | Slow going up. Get the G on sooner.
 floor | That went under five thousand feet. Start higher.
 
+# ---- Laps of the runway ----
+# "Left closed traffic approved", "check wheels down" and "cleared touch-and-go" are the controllers' own words.
+[closed.ask] YOU
+ | Swift One One, request closed.
+[closed.approved] TOWER
+ | Swift One One, left closed traffic approved.
+[closed.wheels] TOWER
+ | Swift One One, check wheels down.
+[closed.base] YOU
+ | Swift One One, base, gear down, touch and go.
+[closed.base-stop] YOU
+ | Swift One One, base, gear down, full stop.
+[closed.cleared] TOWER
+ | Swift One One, runway three four, cleared touch-and-go.
+[closed.cleared-back] YOU
+ | Cleared touch and go, Swift One One.
+[closed.land] TOWER
+ | Swift One One, runway three four, cleared to land.
+[closed.land-back] YOU
+ | Cleared to land, Swift One One.
+[closed.around] YOU
+ | Swift One One, going around.
+
 # ---- Coming up beside a leader who is turning ----
 [rejoin.call] HALO
 left | Two, rejoin left.

@@ -82,6 +82,12 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - The aircraft changes hands in set words, said back each time: "I have the aircraft." "You have the aircraft." [The same volume](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.14.
 - None of these manuals says how far off a number is too far, so the sheet gives no grade. It marks a line only where one of them sets a limit and it was broken. (judgement)
 - When she takes the aircraft for leaning over or for stopping, how far and how long are ours. (invented)
+- Laps of the runway: pull up at no less than 240 knots, never under 200 going round, 220 on the way back, 1.1 to 1.3 miles from the runway, wheels down before the last turn, and wings level 1 to 1.3 miles out. From the Air Force's *T-38C Flying Fundamentals*, AETC Manual 11-251 of 10 September 2024, 4.5 (link wanted).
+- More than 45 degrees of bank in the last turn means going around. That is written for a slower trainer, AETC Manual 11-248, 5.8.3.7; the T-38's own manual lists it only as a cause of trouble. Sinking at 4,000 ft a minute is worse than that, and there he levels the wings and forgets the runway: 11-251, 4.16.1.3. (link wanted)
+- Touch down 150 to 1,000 feet past the end: [AFMAN 11-2T-38 volume 3](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.24.1. The flying manual allows 1,500.
+- Pulling up is for the far end of the runway, unless local procedures or the tower say otherwise: the same volume, 3.28. In ours a local procedure lets him do it as soon as he is fast enough, and nobody speaks of it. (invented)
+- "Left closed traffic approved", "check wheels down" and "cleared touch-and-go" are the controllers' own words, from FAA Order 7110.65. "Going around" is the pilot's own phrase in the international book, ICAO Doc 4444, 16th edition, 12.3.4.18 ([a copy](https://www.bazl.admin.ch/dam/it/sd-web/jMIWMg9YgaoW/icao_doc_4444_airtrafficmanagement.pdf)). In the last turn the manual asks for a call that the wheels are down and gives no words, so those are ours. (invented)
+- The straight part of the way back goes by eight times faster, and the screen says so. How long a lap really takes in ours is about two and a half minutes. (judgement)
 
 ## Other people in the sky
 
