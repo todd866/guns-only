@@ -181,8 +181,9 @@ def main(assets, out, code, sound):
     put("cockpit", False, (models / "cockpit.glb").read_bytes())
     put("cockpit-color", False, color, squeeze=False)
     put("cockpit-planes", False, planes, squeeze=False)
-    # Only fetched by somebody who chooses to fly the helicopter.
-    for path in sorted([*models.glob("heron_*"), *models.glob("ship_*"), *models.glob("swift_*")]):
+    # Only fetched by somebody who chooses to fly one of them. The game says which files those are.
+    crafts = (assets.parent / "crates/guns-app/src/craft.rs").read_text()
+    for path in sorted(models / name for name in set(re.findall(r'"models/([a-z0-9_.]+)"', crafts)) - files.keys()):
         put(path.name, False, path.read_bytes(), squeeze=path.suffix == ".glb")
     put("scenery", False, (assets / "scenery/scenery.gws").read_bytes())
     for number, m in MAPS.items():

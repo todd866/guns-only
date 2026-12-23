@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
-import { flyTheFlypast, flyTheLaps, flyTheLoop, flyTheLowRoute, flyTheRejoin, flyTheTrail, goToAlaska, visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
+import { flyTheFlypast, flyTheLaps, flyToTheBar, flyTheLoop, flyTheLowRoute, flyTheRejoin, flyTheTrail, goToAlaska, visitByAPilot, visitForTheFirstTime } from "./test-journey.mjs";
 import { flyByTilting } from "./test-tilt.mjs";
 import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
@@ -110,6 +110,7 @@ try {
   if (wanted("loop")) await flyTheLoop(browser, address, out, watch);
   if (wanted("rejoin")) await flyTheRejoin(browser, address, out, watch);
   if (wanted("closed")) await flyTheLaps(browser, address, out, watch);
+  if (wanted("gravel")) await flyToTheBar(browser, address, out, watch);
   if (wanted("trail")) await flyTheTrail(browser, address, out, watch);
   if (wanted("demo")) for (const map of maps) await flyTheDemo(map);
 } finally {

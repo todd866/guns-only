@@ -428,6 +428,21 @@ export async function flyTheLaps(browser, address, out, watch) {
   await context.close();
 }
 
+/** To the gravel bar in the small aeroplane, which nobody has fetched before. */
+export async function flyToTheBar(browser, address, out, watch) {
+  const { context, page, well, heard, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "gravel");
+  await hands.choose(GO_ALASKA.indexOf("gravel"), GO_ALASKA.length);
+  await heard("the small aeroplane is here", 600);
+  await nextPicture();
+  await picture("1-bar");
+  await page.keyboard.down("KeyW");
+  await page.waitForTimeout(8000);
+  await page.keyboard.up("KeyW");
+  await picture("2-flying");
+  well();
+  await context.close();
+}
+
 /** A departure in trail, flown and spoken with keys, and then again from just before the leader turns. */
 export async function flyTheTrail(browser, address, out, watch) {
   const visit = await overAlaska(browser, address, out, watch, "trail");
