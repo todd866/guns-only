@@ -357,8 +357,8 @@ fn whoever_goes_blind_turns_away_first_and_is_told_where_to_look() {
         if frame.wing.blind.is_some_and(|t| t > 5.0) && told.is_empty() {
             told = guns_app::wing::where_he_is(&frame);
         }
-        if lost.is_some() && frame.wing.blind.is_none() {
-            println!("blind at {} s, told \"{told}\", sees him again at {} s", lost.unwrap() / TICKS, tick / TICKS);
+        if let Some(when) = lost.filter(|_| frame.wing.blind.is_none()) {
+            println!("blind at {} s, told \"{told}\", sees him again at {} s", when / TICKS, tick / TICKS);
             assert!(away == Some(true) && told.contains("o'clock"));
             return;
         }

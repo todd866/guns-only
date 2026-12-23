@@ -617,7 +617,7 @@ impl App {
                 None => self.chase.follow(&self.shown.player, step.elapsed),
             }
             let glances = self.settings.help && self.helo.is_none() && self.hands.look == Look::default();
-            let glance = if glances { wing::glance(&self.shown) } else { 0.0 };
+            let glance = if glances { wing::glance(&self.shown, self.shape < 1.0) } else { 0.0 };
             self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
             self.seconds += step.elapsed;
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() && self.helo.is_none() {

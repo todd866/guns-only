@@ -24,6 +24,18 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
         return;
     }
     let (wide, middle) = (o.width, [o.width * 0.5, HEIGHT * 0.5]);
+    // Larger on a phone, and never off the side of it.
+    let k = (0.75 * crate::glass::marks(s.glass.as_ref())).max(1.0);
+    let [left, _, right, _] = s.glass.as_ref().map_or([24.0, 0.0, wide - 24.0, HEIGHT], |g| g.clear(wide));
+    let write = |o: &mut Overlay, words: &str, at: [f32; 2], align: Align, size: f32, ink: Ink| {
+        let long = Overlay::text_width(words, size);
+        let from = match align {
+            Align::Left => at[0],
+            Align::Middle => at[0] - long * 0.5,
+            Align::Right => at[0] - long,
+        };
+        o.text(words, [from.clamp(left, (right - long).max(left)), at[1]], Align::Left, size, ink);
+    };
     let hurry = too_fast(w.distance, w.closing);
     let ink_now = if hurry { AMBER } else { ink };
     let seen = shows_at(s, wide, lead.pos).filter(|p| p[0] > 60.0 && p[0] < wide - 60.0 && p[1] > 60.0 && p[1] < HEIGHT - 60.0);
@@ -69,26 +81,32 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
                 } else {
                     (at[0] - size, Align::Left)
                 };
-                o.text(&far, [x, below], align, 19.0, ink_now);
-                o.text(&speed, [x, below + 24.0], align, 15.0, ink_now);
+                write(o, &far, [x, below], align, 19.0 * k, ink_now);
+                write(o, &speed, [x, below + 24.0 * k], align, 15.0 * k, ink_now);
             }
         }
+        // Nobody knows where he is, and the display does not either.
+        None if w.blind.is_some_and(|t| t < ANSWERED) => {}
         None => {
             // Not in the picture: an arrow at the edge of it says which way to look.
             let round = remainder((lead.pos - me.pos).heading() - me.vel.heading(), TAU);
             let up = (lead.pos.y - me.pos.y) / w.distance.max(1.0);
             let (dx, dy) = (sin(round) as f32, -(up as f32));
             let long = (dx * dx + dy * dy).sqrt().max(0.05);
-            let tip = [middle[0] + dx / long * REACH, middle[1] + dy / long * REACH * 0.7];
+            let reach = REACH.min(wide * 0.5 - left - 8.0);
+            let tip = [middle[0] + dx / long * reach, middle[1] + dy / long * reach * 0.7];
             let (nx, ny) = (dx / long, dy / long);
             for side in [1.0, -1.0] {
                 o.line(tip, [tip[0] - nx * 26.0 - ny * 15.0 * side, tip[1] - ny * 26.0 + nx * 15.0 * side], 3.0, GREEN);
             }
             let clock = ((to_deg(round) / 30.0).round() as i32).rem_euclid(12);
             let clock = if clock == 0 { 12 } else { clock };
-            let toward = [tip[0] - nx * 74.0, tip[1] - ny * 58.0];
-            o.text(&format!("{clock} O'CLOCK"), toward, Align::Middle, 17.0, GREEN);
-            o.text(&far, [toward[0], toward[1] + 22.0], Align::Middle, 15.0, ink);
+            // Behind the arrow, clear of its feathers.
+            let words = format!("{clock} O'CLOCK");
+            let room = 40.0 + Overlay::text_width(&words, 17.0 * k) * 0.5;
+            let toward = [tip[0] - nx * room, tip[1] - ny * 58.0 * k];
+            write(o, &words, toward, Align::Middle, 17.0 * k, GREEN);
+            write(o, &far, [toward[0], toward[1] + 22.0 * k], Align::Middle, 15.0 * k, ink);
         }
     }
 
@@ -151,14 +169,23 @@ pub fn advice(s: &Shown) -> Option<(String, Ink)> {
         WingPhase::Closing if too_fast(w.distance, w.closing) => warn("SLOW DOWN: CLOSING TOO FAST"),
         WingPhase::Closing if w.power > 0.12 => say("MORE POWER"),
         WingPhase::Closing if w.power < -0.12 => say("LESS POWER"),
-        WingPhase::Closing if w.distance > 500.0 && turning => say("CUT THE CORNER: FLY TO THE CIRCLE, INSIDE HIS TURN"),
+        WingPhase::Closing if w.distance > 500.0 && turning => say("FLY TO THE CIRCLE, INSIDE HIS TURN"),
         WingPhase::Closing if w.distance > 500.0 => say("FLY TO THE CIRCLE. CATCH UP SLOWLY"),
         WingPhase::Closing if w.distance < 90.0 => say("HIS WING TIP JUST UNDER HIS CANOPY"),
         WingPhase::Closing => say("EASE INTO THE DIAMOND"),
-        WingPhase::Overshot if turning => warn("TOO FAST: GO LOW, LEVEL THE WINGS, POWER BACK, PASS BEHIND HIM"),
-        WingPhase::Overshot => warn("GONE PAST HIM: GO LOW, POWER BACK, STAY OUT TO THE SIDE"),
-        WingPhase::Lost if w.blind.is_some_and(|t| t < ANSWERED) => warn("BLIND: TURN AWAY FROM WHERE HE WAS"),
-        WingPhase::Lost => say(&format!("HE SEES YOU. {}", where_he_is(&s.frame).to_uppercase())),
+        WingPhase::Overshot if turning => warn("GONE PAST: LOW, WINGS LEVEL, POWER BACK"),
+        WingPhase::Overshot => warn("GONE PAST: LOW, POWER BACK, STAY OUT"),
+        WingPhase::Lost if w.blind.is_some_and(|t| t < ANSWERED) => {
+            let side = remainder(w.cue.heading() - s.frame.player.vel.heading(), TAU);
+            warn(if side < -0.1 {
+                "BLIND: TURN LEFT, AWAY FROM HIM"
+            } else if side > 0.1 {
+                "BLIND: TURN RIGHT, AWAY FROM HIM"
+            } else {
+                "BLIND: HOLD THIS AND WAIT"
+            })
+        },
+        WingPhase::Lost => say(&format!("HE SEES YOU. {}", where_he_is(s.frame).to_uppercase())),
         WingPhase::Settled if w.settled < 5.0 => say("THAT IS IT. HOLD IT THERE"),
         WingPhase::Settled if s.device == Device::Remote && w.distance > 40.0 && w.settled < 20.0 => {
             say("CLICK THE TOP TO MOVE IN CLOSER")
