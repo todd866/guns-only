@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        visit: [pilot, desk, upright, lying, phone, tilt, mail, travel, low, flypast, loop, closed, gravel, drive, duel, trail, rejoin, demo alaska]
+        visit: [pilot, desk, upright, lying, phone, tilt, mail, travel, low, flypast, loop, closed, gravel, drive, duel, foot, trail, rejoin, demo alaska]
     steps:
       - uses: actions/checkout@v6
         with:

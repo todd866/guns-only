@@ -181,7 +181,7 @@ impl Foot {
         let here = flat(self.here());
         let nearest = (0..self.way.len().min(60)).min_by(|a, b| apart(self.way[*a], here).total_cmp(&apart(self.way[*b], here)));
         self.way.drain(..nearest.map_or(0, |k| (k + 1).min(self.way.len())));
-        self.way.push(self.goal().at);
+        self.way.push(self.goal_at());
         let through = |g: &Gate| self.way.windows(2).any(|p| { let [a, b] = [0, 1].map(|k| g.place(v3(p[k][0], 0.0, p[k][1]))); a[0] >= 0.0 && b[0] < 0.0 && a[1].abs() < 12.0 });
         let on: Vec<usize> = (0..self.gates.len()).filter(|k| !self.asked.contains(k) && through(&self.gates[*k])).collect();
         self.asked.extend(on);
@@ -200,12 +200,28 @@ impl Foot {
         let far = if self.drives { 30.0 + 2.0 * self.truck.car.vel.length() } else { 12.0 };
         let here = flat(self.here());
         let on = |p: &&[f64; 2]| apart(**p, here) > far;
-        self.way[self.next.min(self.way.len() - 1)..].iter().find(on).copied().unwrap_or(self.goal().at)
+        self.way[self.next.min(self.way.len() - 1)..].iter().find(on).copied().unwrap_or(self.goal_at())
     }
     /// Metres to the end of this leg.
     pub fn left(&self) -> f64 {
         let next = self.next.min(self.way.len() - 1);
         apart(flat(self.here()), self.way[next]) + self.way[next..].windows(2).map(|p| apart(p[0], p[1])).sum::<f64>()
+    }
+
+    /// Metres to a line where he is to stop and show his card, if there is one before him.
+    pub fn line_ahead(&self) -> Option<f64> {
+        let nose = if self.drives { self.truck.car.place(0.0, 0.0, self.truck.car.make.nose) } else { self.here() };
+        self.gates.iter().filter(|g| g.wants_a_card()).map(|g| g.place(nose)).find(|[before, right]| (0.0..70.0).contains(before) && right.abs() < 12.0).map(|[before, _]| before)
+    }
+    /// How far to the right of where he faces the next bit of the way is, radians.
+    pub fn aside(&self) -> f64 {
+        let [x, z] = self.ahead();
+        let faces = if self.drives { self.truck.car.att.forward().heading() } else { self.view.yaw };
+        wrap_pi((v3(x, 0.0, z) - self.here()).heading() - faces)
+    }
+    /// What the button does now: at the wheel only once it stands.
+    pub fn offered(&self) -> Option<Point> {
+        self.point().filter(|_| !self.drives || self.truck.car.vel.length() < 0.6)
     }
 
     /// What can be done here and now.

@@ -6,9 +6,10 @@
 # How: road, where something on wheels can stand; foot; jet, which is climbed into; gate, a barrier across a road.
 # `guns errands` checks every one of them: that it is dry, clear of buildings, and can be reached.
 #
-# The gate is invented, and so is where it stands: there is none there. Nothing about it is how a real one is run.
+# The gate is invented, and so is where it stands: where the drive wanted one, without a look at where any real one is. Nothing
+# about it is how a real one is run.
 
-gate-road  | -38326 -8149   | 68   | road | THE ROAD IN
-gate       | -38192.1 -8131.1 | 89.5 | gate | THE GATE
-ramp-road  | -36538 -6900   | 16   | road | THE EDGE OF THE RAMP
+gate-road  | -36931 -7363.4 | 81.5 | road | THE ROAD IN
+gate       | -36820.7 -7343.9 | 80.6 | gate | THE GATE
+ramp-road  | -36538 -6900   | 16   | road | THE RAMP
 own-jet    | -36492 -6800 | 5   | jet  | YOUR JET
