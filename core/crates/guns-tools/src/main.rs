@@ -10,6 +10,7 @@
 //! `guns landing FOLDER [WIDTHxHEIGHT] [detail]` takes off, flies the overhead circuit to a landing, and keeps every leg.
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the helicopter; see helo.rs.
+//! `guns traffic NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws other people's aircraft over Alaska; see traffic.rs.
 //! `guns trainer NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the trainer; see trainer.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
@@ -38,6 +39,7 @@ mod offscreen;
 mod picture;
 mod sky;
 mod timing;
+mod traffic;
 mod trainer;
 mod world;
 
@@ -53,6 +55,7 @@ fn main() {
         Some("landing") => fly::landing(&args[1..]),
         Some("wing") => fly::wing(&args[1..]),
         Some("rejoin") => fly::rejoin(&args[1..]),
+        Some("traffic") => traffic::run(&args[1..]),
         Some("back") => back::run(&args[1..]),
         Some("ramp") => fly::ramp(&args[1..]),
         Some("crowd") => fly::crowd(&args[1..]),

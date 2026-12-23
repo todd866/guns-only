@@ -47,6 +47,10 @@ pub enum Joint {
     Cloth { line: f32 },
     /// Turns all the time about the way ahead.
     Propeller { hub: [f32; 3] },
+    /// And about the way up.
+    Rotor { hub: [f32; 3] },
+    /// Folds away into this place.
+    Folds { into: [f32; 3] },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -116,6 +120,8 @@ impl Solid {
             Joint::Arm { from, right } => (moved(from), if right { 5 } else { 6 }),
             Joint::Cloth { line } => ([0.0, line + s[1], 0.0], 7),
             Joint::Propeller { hub } => (moved(hub), 8),
+            Joint::Rotor { hub } => (moved(hub), 9),
+            Joint::Folds { into } => (moved(into), 10),
             Joint::Wing { out, up } => ([out, up + s[1], 0.0], 1),
             Joint::Tip { out, up, elbow } => ([out, up + s[1], elbow], 2),
         };

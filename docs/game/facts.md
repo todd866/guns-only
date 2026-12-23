@@ -83,6 +83,16 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - None of these manuals says how far off a number is too far, so the sheet gives no grade. It marks a line only where one of them sets a limit and it was broken. (judgement)
 - When she takes the aircraft for leaning over or for stopping, how far and how long are ours. (invented)
 
+## Other people in the sky
+
+- Anchorage International handles about 520 airliners and freighters a day, counting take-offs and landings; Lake Hood beside it about 200 aircraft on an average day and 310 in August, most of them on floats; Merrill about 230. From an FAA study of the airspace, a draft of November 2025 (link wanted). Ours has a big one on the way down every three minutes and thirty others about at once. (judgement)
+- They come down to runway 7R at three degrees over the inlet and leave from 33 over the water. Which runway is in use changes with the wind; here it is always these. (judgement)
+- Heights are from the FAA's chart supplement for Alaska: 673 feet round Lake Hood, 900 or below going out along Tudor Road and 1,500 coming in, 600 or below across the water to the north, 3,500 going north along the highway and 2,500 coming back (link wanted).
+- Nobody publishes who flies up the Knik or how high. Ours are a Cub that looks at the river, one that lands on a gravel bar, and a tour helicopter that stops at the ice. (invented)
+- Meeting head on, each aircraft turns to its right, and the one being overtaken has the right of way: 14 CFR 91.113 ([text](https://www.law.cornell.edu/cfr/text/14/91.113)). Ours see the player early and do all of the giving way, and none of them speaks. (judgement)
+- A small one at Merrill or Palmer goes round over the runway while the player is near, and nobody leaves Anchorage to the north while a jet is low by Elmendorf. (invented)
+- There are no names, colours or tail numbers of real companies on any of them. (judgement)
+
 ## Helicopters
 
 - Lift only when both sides have been called: "Clear up left." "Clear up right." Anyone aboard may say "go around", and that ends it ([DVIDS](https://www.dvidshub.net/news/72379/clear-up-left-clear-up-right-corsair-door-gunners-crew-chiefs-take-off-rockies)).

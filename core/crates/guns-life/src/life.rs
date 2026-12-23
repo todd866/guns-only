@@ -12,6 +12,7 @@ use crate::folk::{Person, Temper};
 use crate::hay::{self, Hay};
 use crate::herds::{self, Herd};
 use crate::picture::{Body, Moment, PUFFS, Picture, Shape, Sight, WASH};
+use crate::sky::Sky;
 use crate::smoke::{self, GUST_LASTS, Gust, Smoke};
 use crate::traffic::{Road, Trail, lanes_of, ploughing};
 use crate::{trips, water};
@@ -118,6 +119,8 @@ pub struct Life {
     trails: Vec<Trail>,
     ageing: Ageing,
     picture: Picture,
+    /// Everybody else in the air, where there is anybody.
+    pub sky: Option<Sky>,
 }
 
 impl Life {
@@ -142,6 +145,7 @@ impl Life {
             trails: Vec::with_capacity(96),
             ageing: Ageing::default(),
             picture: Picture::roomy(),
+            sky: None,
         }
     }
 
@@ -205,6 +209,7 @@ impl Life {
         self.gusts.clear();
         self.listened = f64::MIN;
         self.happened.clear();
+        self.sky.iter_mut().for_each(Sky::restart);
     }
 
     /// Have everyone round here ready at once, behind a loading screen. In flight they come a few at a time.
@@ -221,6 +226,9 @@ impl Life {
         self.time = time;
         self.happened.clear();
         self.settle(jet.pos);
+        if let Some(sky) = &mut self.sky {
+            sky.step(jet, time, self.land.as_ref());
+        }
         self.jet = jet.pos;
         let noise = (time - self.listened >= EVERY - 1e-6 && jet.alive).then(|| Noise::of(jet, time));
         if noise.is_some() {
@@ -364,6 +372,9 @@ impl Life {
         self.picture.wakes.clear();
         self.trails.clear();
         let now = Moment { time, sight, land, lamps: self.lamps };
+        if let Some(sky) = &self.sky {
+            sky.show(&now, &mut self.picture);
+        }
         let mut number = 0;
         for cast in self.squares.iter().map(|s| &s.cast) {
             for road in &cast.roads {
