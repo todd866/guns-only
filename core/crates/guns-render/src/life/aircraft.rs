@@ -74,7 +74,7 @@ struct Liner {
 
 fn liner(l: &Liner, near: bool) -> Solid {
     let mut s = Solid::default();
-    let (sides, few) = if near { (14, 10) } else { (7, 5) };
+    let (sides, few) = if near { (12, 8) } else { (7, 5) };
     let (tail, nose) = (-0.49 * l.long, 0.51 * l.long);
     let (y, w, h) = (l.rides, l.wide, l.high);
     let skin = |_: f32, up: f32| if up < -0.55 { BELLY } else { WHITE };
@@ -286,9 +286,9 @@ mod tests {
     fn they_are_the_right_size_and_cost_little() {
         // Across, long and high, metres.
         for (name, (near, far, _), size, most) in [
-            ("jumbo", jumbo(), [64.4, 70.7, 19.4], [1_200, 420]),
-            ("widebody", widebody(), [60.9, 64.0, 18.5], [1_200, 420]),
-            ("airliner", airliner(), [35.8, 39.5, 12.5], [1_200, 420]),
+            ("jumbo", jumbo(), [64.4, 70.7, 19.4], [700, 420]),
+            ("widebody", widebody(), [60.9, 64.0, 18.5], [700, 420]),
+            ("airliner", airliner(), [35.8, 39.5, 12.5], [700, 420]),
             ("commuter", commuter(), [27.4, 23.0, 7.5], [700, 260]),
             ("lightplane", lightplane(), [11.0, 8.3, 2.7], [420, 330]),
             ("cub", cub(), [10.8, 6.9, 2.2], [420, 330]),
