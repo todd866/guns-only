@@ -393,7 +393,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await tap(...line(HELICOPTER, FLIGHTS, LANDSCAPE));
   await page.waitForTimeout(500);
   await picture("phone-11-helicopter-menu");
-  await tap(...line(0, 8, LANDSCAPE));
+  await tap(...line(0, 9, LANDSCAPE));
   await page.waitForTimeout(500);
   await picture("phone-12-helicopter-wait");
   assert.equal((await state()).where, AIR, "the jet flies on until the files come");
@@ -423,7 +423,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await until("the menu in the helicopter", s => s.where === MENU);
   await choose(ELSE, LANDSCAPE);
   await page.waitForTimeout(500);
-  await tap(...line(7, 8, LANDSCAPE));
+  await tap(...line(8, 9, LANDSCAPE));
   await page.waitForTimeout(500);
   await tap(...line(GO.indexOf("school"), FLIGHTS, LANDSCAPE));
   await page.waitForTimeout(500);

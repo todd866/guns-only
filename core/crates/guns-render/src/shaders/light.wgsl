@@ -115,11 +115,28 @@ fn through_snow(color: vec3f, p: vec3f) -> vec3f {
   let away = length(p);
   let d = p / max(away, 0.01);
   var depth = frame.white.x * min(away, 4000.0);
-  if (frame.snow.w > 0.0) { depth += blown_snow(d, away); }
+  let deep = frame.shift.z * frame.snow.w;
+  if (frame.snow.w > 0.0) {
+    // Deep, light snow is several times as thick, and round a pilot who is in it there is nothing else.
+    depth += blown_snow(d, away) * (1.0 + 4.0 * frame.shift.z) + 0.075 * deep * in_the_snow() * min(away, 80.0);
+  }
   let share = 1.0 - exp(-depth);
   // Light goes round and round in it, and comes out alike on every side.
-  let glow = sky_light(vec3f(0.0, 1.0, 0.0)) * 0.80 + sky_light(d) * 0.16;
+  var glow = sky_light(vec3f(0.0, 1.0, 0.0)) * 0.80 + sky_light(d) * 0.16;
+  // And the sun is in it, most of all toward the sun.
+  // It has been round so often that little of its colour is left.
+  if (deep > 0.0) {
+    let sun = open_sun_light(p);
+    let pale = mix(sun, vec3f(dot(sun, vec3f(0.30, 0.50, 0.20))) * vec3f(0.97, 1.0, 1.06), 0.78);
+    glow += pale * frame.shift.z * (0.17 + 0.25 * pow(max(dot(d, frame.sun.xyz), 0.0), 6.0));
+  }
   return mix(color, glow, share);
+}
+
+// Whether the eye is in what the rotor has blown up, 0..1.
+fn in_the_snow() -> f32 {
+  let wide = 16.0 + 34.0 * frame.snow.w;
+  return smoothstep(wide, wide * 0.80, length(frame.snow.xz)) * smoothstep(24.0, 12.0, -frame.snow.y);
 }
 
 // The rotor drives it down, out along the ground and up at the rim, in rolling fists. A ray is walked through that in a

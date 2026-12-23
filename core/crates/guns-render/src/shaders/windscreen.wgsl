@@ -27,12 +27,12 @@ const GLASS = 1.1;
   let snow = flakes(d) * (1.0 - glass);
   let cover = glass + snow;
   // The flakes are out in the light, and the ice is seen against it.
-  return vec4f(sky * mix(0.50, 1.15, snow / max(cover, 1e-4)), cover);
+  return vec4f(sky * mix(0.50, 1.15 + 1.6 * frame.shift.z, snow / max(cover, 1e-4)), cover);
 }
 
 // Flakes a few metres off, blown across. They all go one way, which looks like going the other way oneself.
 fn flakes(d: vec3f) -> f32 {
-  let amount = frame.snow.w;
+  let amount = frame.snow.w * frame.white.w;
   if (amount <= 0.0) { return 0.0; }
   let along = normalize(vec3f(0.35, -0.22, 0.90));
   var seen = 0.0;
