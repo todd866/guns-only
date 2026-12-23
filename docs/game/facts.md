@@ -27,6 +27,7 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - F-22s never take off or land in formation ([V3](https://www.e-publishing.af.mil/) 3.6.8, 3.26.2). They go one at a time, at least 15 seconds apart, 20 with burner (3.6.4), and join in the air.
 - To join, the leader levels off and slows to 300 knots ([V3](https://www.e-publishing.af.mil/) 3.7.2).
 - To join in a turn the leader holds 300 knots and 30 degrees of bank. You come about 30 knots faster, about 50 ft below him, on the inside, some 45 degrees off his tail. Within 3,000 ft the most is 50 knots faster from nearly behind him, 30 from the middle and 10 from well out to the side ([T-38C Flying Fundamentals](https://static.e-publishing.af.mil/production/1/aetc/publication/aetcman11-251/aetcman11-251.pdf), AETCMAN 11-251 of 10 September 2024, 6.20). That is a trainer's book, and we fly it in an F-22. How the limit goes between those three is ours. (judgement)
+- The leader begins a rejoin with a call or a rock of his wings, and watches the other closely all the way in ([T-38C Flying Fundamentals](https://static.e-publishing.af.mil/production/1/aetc/publication/aetcman11-251/aetcman11-251.pdf), AETCMAN 11-251 of 10 September 2024, 6.20.1). Going past is for the one who joins to decide. In our game for two the leader has to say how fast it looks, which is ours. (judgement)
 - Too fast? Go past, early: two lengths behind his tail, about 50 ft below, to the outside, with him in sight, and come back in. The book calls that the right answer and says not to "save" it ([T-38C Flying Fundamentals](https://static.e-publishing.af.mil/production/1/aetc/publication/aetcman11-251/aetcman11-251.pdf), AETCMAN 11-251 of 10 September 2024, 6.21). So the game counts it as well done.
 - Going under to his other side is three moves in straight lines: down 20 ft, across no faster than a walk and 20 ft behind his tail, and up. A leader rolls slowly, thirty degrees by the time he has turned thirty ([US Navy primary formation notes](https://www.cnatra.navy.mil/tw4/fitu/assets/docs/syllabus-primary/Form.docx), for a T-34C). Our leader rolls at 4.5 degrees a second.
 - How far apart F-22s fly in close and loose formation is not public. Ours: five feet between wing tips close, about 125 ft out in route. "His wing tip just under his canopy" is what lines up on our own model from both. (judgement)
@@ -62,7 +63,7 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 
 - Ours flies like the small twin-jet trainer that Western air forces have used since the 1960s. How it rolls and yaws, its weights and its ceilings are from a NASA report of 1969, *Aircraft Stability and Control Data* ([CR-96008](https://jsbsim.sourceforge.net/NASA_CR-96008.pdf)), and how it pitches from the same report's pages on the fighter with the same wing. Thrust and drag are from a Test Pilot School textbook of 1991 ([USAF Test Pilot School](https://eaa.org/-/media/Files/EAA/EducationResources/SportAviation/ADA320211.ashx)).
 - Final approach is 155 knots with 1,000 lb of fuel and one knot more for each further 100 lb. The nose comes up at about 145 knots on the take-off and it flies at about 165. From the Air Force's own manual of 2008, *T-38C Flying Fundamentals* (link wanted).
-- A gauge shows how near the wing is to its limit: 0.6 on the approach, a clear jump in the shaking at 0.8, the stall at 1.0. Held right back on the stick it does not drop its nose. It rocks, and sinks at about 6,000 ft a minute. From the same manual (link wanted).
+- A gauge shows how near the wing is to its limit: 0.6 on the approach, a clear jump in the shaking at 0.8, the stall at 1.0. Held right back on the stick it does not drop its nose. It rocks, and sinks: at about 6,000 ft a minute with wheels and flaps down, and clean at 10,000 or more. From the same manual, and its edition of 2024 (link wanted).
 - Close beside each other two of them leave three feet between the wing tips, and the wingman looks down the front edge of the leader's wing. How far back that puts him was measured on our own model. From the same manual (link wanted).
 - The instructor in the back takes it before it hits the ground or the leader. When he does is ours. (invented)
 - How hard the stick has to be pulled, and how fast the tail moves, are guesses. (judgement)
@@ -82,6 +83,22 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - The aircraft changes hands in set words, said back each time: "I have the aircraft." "You have the aircraft." [The same volume](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.14.
 - None of these manuals says how far off a number is too far, so the sheet gives no grade. It marks a line only where one of them sets a limit and it was broken. (judgement)
 - When she takes the aircraft for leaning over or for stopping, how far and how long are ours. (invented)
+- Laps of the runway: pull up at no less than 240 knots, never under 200 going round, 220 on the way back, 1.1 to 1.3 miles from the runway, wheels down before the last turn, and wings level 1 to 1.3 miles out. From the Air Force's *T-38C Flying Fundamentals*, AETC Manual 11-251 of 10 September 2024, 4.5 (link wanted).
+- More than 45 degrees of bank in the last turn means going around. That is written for a slower trainer, AETC Manual 11-248, 5.8.3.7; the T-38's own manual lists it only as a cause of trouble. Sinking at 4,000 ft a minute is worse than that, and there he levels the wings and forgets the runway: 11-251, 4.16.1.3. (link wanted)
+- Touch down 150 to 1,000 feet past the end: [AFMAN 11-2T-38 volume 3](https://static.e-publishing.af.mil/production/1/af_a3/publication/afman11-2t-38v3/afman11-2t-38v3.pdf), 3.24.1. The flying manual allows 1,500.
+- Pulling up is for the far end of the runway, unless local procedures or the tower say otherwise: the same volume, 3.28. In ours a local procedure lets him do it as soon as he is fast enough, and nobody speaks of it. (invented)
+- "Left closed traffic approved", "check wheels down" and "cleared touch-and-go" are the controllers' own words, from FAA Order 7110.65. "Going around" is the pilot's own phrase in the international book, ICAO Doc 4444, 16th edition, 12.3.4.18 ([a copy](https://www.bazl.admin.ch/dam/it/sd-web/jMIWMg9YgaoW/icao_doc_4444_airtrafficmanagement.pdf)). In the last turn the manual asks for a call that the wheels are down and gives no words, so those are ours. (invented)
+- The straight part of the way back goes by eight times faster, and the screen says so. How long a lap really takes in ours is about two and a half minutes. (judgement)
+
+## Other people in the sky
+
+- Anchorage International handles about 520 airliners and freighters a day, counting take-offs and landings; Lake Hood beside it about 200 aircraft on an average day and 310 in August, most of them on floats; Merrill about 230. From an FAA study of the airspace, a draft of November 2025 (link wanted). Ours has a big one on the way down every three minutes and thirty others about at once. (judgement)
+- They come down to runway 7R at three degrees over the inlet and leave from 33 over the water. Which runway is in use changes with the wind; here it is always these. (judgement)
+- Heights are from the FAA's chart supplement for Alaska: 673 feet round Lake Hood, 900 or below going out along Tudor Road and 1,500 coming in, 600 or below across the water to the north, 3,500 going north along the highway and 2,500 coming back (link wanted).
+- Nobody publishes who flies up the Knik or how high. Ours are a Cub that looks at the river, one that lands on a gravel bar, and a tour helicopter that stops at the ice. (invented)
+- Meeting head on, each aircraft turns to its right, and the one being overtaken has the right of way: 14 CFR 91.113 ([text](https://www.law.cornell.edu/cfr/text/14/91.113)). Ours see the player early and do all of the giving way, and none of them speaks. (judgement)
+- A small one at Merrill or Palmer goes round over the runway while the player is near, and nobody leaves Anchorage to the north while a jet is low by Elmendorf. (invented)
+- There are no names, colours or tail numbers of real companies on any of them. (judgement)
 
 ## Helicopters
 
@@ -102,6 +119,11 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - How fast the helicopter must go to keep ahead of its snow is not published. In the game it stays behind the tail above about 20 knots, is at the cabin door at 10, and is past the pilot within a few seconds below 5. (invented)
 - The way down in the game begins at 200 feet and 60 knots, comes down about one metre in six, and touches at about 5 to 10 knots. It is taken round after three seconds without the ground, or when it is too fast to stop before the trees. (invented)
 - The way up is height first and then forward, and nobody is thought less of for going round. The first is custom, reported of a civil leaflet that we could not open. (link wanted)
+- Coming down without engines is practised with the engines running: the lever goes down and they have nothing to do. Switching one off in flight for it is forbidden. At 150 feet the wings must be level, the speed 80 knots or more, the rotor's speed right and the nose toward the spot, or the power goes back on. It ends no lower than 15 feet and no faster than 30 knots. A start straight ahead is from 500 feet or higher, and one with more than a quarter turn from 800. From Air Force Manual 11-2HH-60G, volume 3, 24 August 2023, 4.16 and 4.19 (link wanted).
+- The air coming up through the rotor keeps it turning, and a flare speeds it up ([FAA Helicopter Flying Handbook](https://www.faa.gov/regulations_policies/handbooks_manuals/aviation/helicopter_flying_handbook), chapter 11).
+- In our flight model the flare winds the rotor from 102 to about 115 percent, and it is about half way back when the lever has to come up. That was found by trying it, not from a book. (judgement)
+- The rotor's note goes three times as far up and down as a real one would, so that anybody can hear it. (invented)
+- The gauge's green band, 95 to 105 percent, and all that the instructor says are ours. (invented)
 
 ## Talking with hands
 
@@ -134,3 +156,12 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - Where the jets, the cart and the line are, how hard the bar bangs, being put back a little after a touch, and that the one with the most room is left to himself. (invented)
 - What the tug and the truck weigh and how they slide is ours. No truck is as kind as this one when its back steps out. (invented)
 - The roads out of the gate and through Anchorage are where they are, from OpenStreetMap ([copyright](https://www.openstreetmap.org/copyright)). Other traffic brakes and hoots, and nobody is ever hurt. (invented)
+
+## A gravel bar
+
+- Look it over at least three times, at different heights, then once more with a wheel on the ground; put it down within an aeroplane's length of the place you chose or go around; brake early or not at all, and never in the last few yards, where it slows faster and sinks; turn while it still rolls, because power from a stop picks up stones: the FAA Alaskan Region's *Off Airport Ops Guide* of 2024, pages 3 and 6. (link wanted) How high each pass is it does not say; ours are 74, 34 and 10 m. (judgement)
+- What the take-off needs and half as much again, and seventy per cent of lift-off speed by half way or stop: the same guide, pages 7 and 11. (link wanted)
+- Time it both ways, because of the wind ([FAA, techniques at off-airport sites](https://www.faa.gov/media/28686)). At 60 miles an hour a second is 88 feet: arithmetic.
+- The aeroplane is a Piper PA-18-150 at 1,750 lb by its maker's *Super Cub 150 Information Manual*: stall 43 mph with full flap and about 47 without, take-off run 200 ft and 500 ft to clear 50 ft, best climb 960 ft a minute at 75, one in five at 45 with full flap, top speed 130. (link wanted) Ours: 45 and 48, 210 and 554, 987 at 75, 763 ft a minute at 45, 127. How it lifts, drags, pulls and turns between those was not found: fitted to them. (judgement)
+- Its big tyres, how gravel drags and grips, and the 92 m it needs on ours with a breeze behind it. (judgement) A real one on such tyres is slower and climbs less well; how much was not found.
+- The four bars lie on gravel in the survey, in the main channel. Which strip of each is fit to land on, how long it is, the soft end of one, and their names are invented. (invented)

@@ -208,9 +208,14 @@ impl Flight {
 
     /// Coming straight in to land, wheels down, a little off the line.
     pub fn on_final(law: Handling, runway: &Runway) -> Flight {
+        Flight::coming_in(law, runway, FINAL, [OFF_LINE, OFF_PATH])
+    }
+
+    /// The same from this far out, and this far to the right and above.
+    pub fn coming_in(law: Handling, runway: &Runway, far: f64, [aside, above]: [f64; 2]) -> Flight {
         let slope = V3::from_heading(runway.heading, -deg(runway::GLIDE));
-        let mut pos = runway.point(runway::AIM - FINAL, OFF_LINE);
-        pos.y = runway.threshold.y + FINAL * math::tan(deg(runway::GLIDE)) + OFF_PATH;
+        let mut pos = runway.point(runway::AIM - far, aside);
+        pos.y = runway.threshold.y + far * math::tan(deg(runway::GLIDE)) + above;
         let mut flight = Flight::begin(law, pos, slope, 70.0);
         let speed = flight.jet.approach_speed();
         flight = Flight::begin(law, pos, slope, speed);
@@ -517,7 +522,10 @@ impl Flight {
             }
             Intent::Stick(stick) => *stick,
             Intent::Drive(_) => Stick::default(),
-            Intent::Lean(want) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet),
+            Intent::Lean(want) => {
+                let with = self.turns_with();
+                self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet, with)
+            }
             Intent::Ring(ring) => {
                 let near = self.wing.facts().distance < 500.0 && self.wing.help == Help::All;
                 let turning = self.wing.lead().filter(|_| near).map_or(0.0, |l| {
@@ -624,6 +632,14 @@ impl Flight {
         out
     }
 
+    /// The bank of whoever the player is beside, for hands that say only how much they would lean: all of it near him,
+    /// and nothing from further off.
+    fn turns_with(&self) -> f64 {
+        let near = 1.0 - math::ramp(self.wing.facts().distance, 250.0, 450.0);
+        let him = self.wing.lead().filter(|_| self.wing.help == Help::All && near > 0.0);
+        him.map_or(0.0, |l| near * l.spot().bank.clamp(-1.0, 1.0))
+    }
+
     fn meet_the_ground(&mut self, land: &dyn Land) {
         let (east, north) = (self.jet.pos.x, self.jet.pos.z);
         let (earth, roof) = (land.height(east, north), land.roof(east, north, 3.0));
@@ -668,6 +684,23 @@ impl Flight {
     }
     pub fn flaring(&self) -> bool {
         self.approach.flare
+    }
+
+    /// Round and round: see [`Circuit::closed`].
+    pub fn close(&mut self, closed: bool) {
+        self.circuit.closed = closed;
+    }
+    /// Turn now: see [`Circuit::turns`].
+    pub fn turn(&mut self) {
+        self.circuit.turns = true;
+    }
+    /// Not this time: off again, and round for another.
+    pub fn go_around(&mut self) {
+        self.circuit.leg = Leg::Away;
+    }
+    /// Where it should be going on this leg.
+    pub fn guide(&self) -> Option<circuit::Guide> {
+        self.circuit.guide(&self.jet, self.runway.as_ref()?)
     }
 
     /// Turn for home now, over the runway, whatever the usual place is.

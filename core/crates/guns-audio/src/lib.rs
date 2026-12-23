@@ -28,6 +28,7 @@ mod motor;
 pub mod measure;
 mod outside;
 mod place;
+mod prop;
 mod radio;
 mod room;
 mod strike;

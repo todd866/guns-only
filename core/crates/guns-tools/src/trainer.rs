@@ -45,17 +45,28 @@ fn swift(id: u32, pos: V3, att: Quat) -> JetFrame {
 }
 
 /// Seconds into a flight at which to keep a picture.
-const TRIPS: [(Go, &str, &[f64]); 6] = [
+const TRIPS: [(Go, &str, &[f64]); 7] = [
     (Go::SchoolAbout, "about", &[4.0]),
     (Go::SchoolOff, "off", &[3.0, 21.0, 32.0]),
     (Go::SchoolOverhead, "overhead", &[6.0, 40.0]),
     (Go::SchoolStraightIn, "straight-in", &[4.0, 30.0, 47.0]),
     (Go::SchoolFollow, "follow", &[5.0, 60.0]),
     (Go::Loop, "loop", &[15.0, 25.0, 31.0, 40.0, 50.0, 62.0, 70.0]),
+    (Go::Closed, "closed", &[3.0, 38.0, 52.0, 63.0, 72.0, 78.0, 100.0, 143.0, 163.0, 600.0]),
 ];
 
 fn app(args: &[String]) {
-    let (mut stage, mut app, size, folder) = crate::fly::begin(args, false, b"view cockpit\nbegun yes\nmet speed height ring compass power ground load runway ladder");
+    // After the names: what is in his hands, whether he has help (`easy`), what he does wrong, and when to look.
+    let device = match args.get(4).map(String::as_str) {
+        Some("touch") => Device::Touch,
+        Some("remote") => Device::Remote,
+        Some("keyboard") => Device::Keyboard,
+        _ => Device::Pad,
+    };
+    let easy = args.get(5).is_some_and(|w| w == "easy") || device == Device::Remote;
+    let saved = format!("view cockpit\nbegun yes\nflying {}\nmet speed height ring compass power ground load runway ladder", if easy { "easy" } else { "stick" });
+    let (mut stage, mut app, size, folder) = crate::fly::begin(args, false, saved.as_bytes());
+    crate::phone(&mut app, device, size);
     let files = CraftAssets::read(Craft::Swift, &assets()).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
     let none = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
     let mut time = 0.0;
@@ -64,19 +75,24 @@ fn app(args: &[String]) {
         if app.wants().is_some() {
             stage.bring(&mut app, &files);
         }
-        let mut student = Player::new(Device::Pad, Skill::Expert);
+        let mut student = Player::new(device, Skill::Expert);
+        student.easy = easy;
+        student.wrong = ["tight", "late", "around"].into_iter().find(|w| args.get(6).is_some_and(|a| a == w)).unwrap_or("");
+        let when = args.get(7).map_or(when.to_vec(), |w| w.split(',').map(|t| t.parse().expect("seconds")).collect());
         let (began, mut left) = (time, when.iter().peekable());
         while let Some(at) = left.peek() {
             time += 1.0 / 60.0;
             let input = match go {
-                Go::Loop => student.input(&app, 1.0 / 60.0),
+                Go::Loop | Go::Closed => student.input(&app, 1.0 / 60.0),
                 // A thumb that has asked to go, or asks for nothing.
                 Go::SchoolAbout => none,
                 _ => DeviceInput { device: Device::Remote as u32, pressed: if go == Go::SchoolOff && (1.0..1.02).contains(&(time - began)) { button::CLICK } else { 0 }, ..Default::default() },
             };
             app.advance(time, &input);
             stage.cut(&mut app);
-            let short = began + **at - time;
+            // Whatever is asked for after the end is the end.
+            let over = go == Go::Closed && app.run().is_some_and(|r| r.stage == guns_app::mission::Stage::Done && r.age > 1.0);
+            let short = if over { (began + **at - time).min(0.0) } else { began + **at - time };
             if short < 0.17 {
                 stage.show_life(&mut app);
                 stage.draw(&app.scene());

@@ -242,6 +242,17 @@ fn square(m: &mut Making<'_>) {
     }
 }
 
+/// Two white cloths pegged out in a cross on the grass, as long as the helicopter and held clear of it, with an orange flag at each end.
+fn landing_mark(m: &mut Making<'_>) {
+    let cloth = [0.85, 0.85, 0.82];
+    m.ball([0.0, 0.42, 0.0], [1.35, 0.06, 10.0], 0.05, cloth, 0.0, WOOL);
+    m.ball([0.0, 0.44, 2.5], [7.0, 0.06, 1.35], 0.05, cloth, 0.0, WOOL);
+    for [x, z] in [[0.0f32, -10.4], [0.0, 10.4], [-7.4, 2.5], [7.4, 2.5]] {
+        m.stick([x, 0.0, z], [x, 1.5, z], [0.03, 0.025], DARK, WOOL);
+        m.ball([x + 0.35, 1.30, z], [0.35, 0.22, 0.02], 0.0, ORANGE, 0.0, WOOL);
+    }
+}
+
 /// A willow that has lost its leaves, by the stump of something larger: dark, and rooted, where all the rest is white.
 fn bush(m: &mut Making<'_>) {
     m.stick([0.0, -0.1, 0.0], [0.05, 0.50, 0.02], [0.24, 0.19], BARK, WOOL);
@@ -528,6 +539,7 @@ fn light_cart(m: &mut Making<'_>, leans: f32) {
         m.ball([x, y, -0.56], [0.36, 0.27, 0.10], 0.25, DARK, 0.0, METAL);
     }
 }
+
 type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
 
 pub fn add(kit: &mut Kit) {
@@ -536,7 +548,7 @@ pub fn add(kit: &mut Kit) {
     let yellow = |m: &mut Making<'_>| stall(m, [0.60, 0.44, 0.05]);
     let bergs = [11u32, 29, 53].map(|seed| move |m: &mut Making<'_>| berg(m, seed));
     let waving = |m: &mut Making<'_>| standing(m, [0.0, 0.0], ORANGE, CREAM, true);
-    let all: [Maker<'_>; 26] = [
+    let all: [Maker<'_>; 27] = [
         ("sheep", &sheep),
         ("spotter", &spotter),
         ("windrow", &windrow),
@@ -548,6 +560,7 @@ pub fn add(kit: &mut Kit) {
         ("square", &square),
         ("watchers", &watchers),
         ("tent", &tent),
+        ("landing mark", &landing_mark),
         ("bare willow", &bush),
         ("tent little flag", &little_flag),
         ("tent great flag", &great_flag),
@@ -559,10 +572,10 @@ pub fn add(kit: &mut Kit) {
         ("light cart", &|m: &mut Making<'_>| light_cart(m, 0.0)),
         ("light cart leaning", &|m: &mut Making<'_>| light_cart(m, 1.9)),
         ("cone", &cone),
-        ("fire engine", &fire_engine),
         ("berg a", &bergs[0]),
         ("berg b", &bergs[1]),
         ("berg c", &bergs[2]),
+        ("fire engine", &fire_engine),
     ];
     add_all(kit, &all);
     add_all(kit, &super::base::MODELS);

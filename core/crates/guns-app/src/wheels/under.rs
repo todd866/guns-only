@@ -153,6 +153,14 @@ impl Near {
                 }
                 continue;
             }
+            // The body of an aircraft that is tied down. Its wings are over a car, or thin enough to stop short of.
+            let half = match b.build {
+                Build::Pier => continue,
+                Build::LightPlane | Build::FloatPlane => [0.6, half[1]],
+                Build::Airliner => [2.2, half[1]],
+                Build::Freighter => [3.3, half[1]],
+                _ => half,
+            };
             let half = if b.build == Build::Mast || b.build == Build::Pylon { half.map(|h| h.max(0.3)) } else { half };
             self.solids.push(Solid { at, heading: b.heading.into(), half, top: land.height(at[0], at[1]) + f64::from(b.height), vel: V3::ZERO, who: 0 });
         }

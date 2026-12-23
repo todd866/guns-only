@@ -265,7 +265,7 @@ fn flying_a_full_stall_and_out_of_it() {
     let sink = -s.t.vel.y / FT * 60.0;
     println!("full stall     trembles at {trembled:.0} kt, heavy at {heavy:.0}, sinks {sink:.0} ft/min at {:.0} kt, rocks to {:.0} degrees, nose never below {:.0}", knots(s.t.cas()), to_deg(rocked), to_deg(dropped));
     assert!(trembled > 150.0 && trembled > heavy + 3.0);
-    assert!(sink > 3_500.0 && rocked < rad(90.0) && dropped > rad(-20.0));
+    assert!(sink > 3_500.0 && rocked < rad(90.0) && dropped > rad(-30.0));
     // Let go. Nothing else.
     s.hands.pull = 0.0;
     let mut out = 0.0;

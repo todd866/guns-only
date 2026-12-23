@@ -3,6 +3,7 @@
 //!
 //! A vehicle's middle is on the ground under its back axle.
 
+use super::aircraft;
 use super::driven;
 use super::shape::{Ink, Joint, Solid, Stuff, ink, own};
 use guns_life::Shape;
@@ -54,6 +55,14 @@ pub fn model(shape: Shape) -> Model {
         Shape::Moose => (beast(&MOOSE, true), beast(&MOOSE, false), quadruped(0.34, 0.42, 0.95, 1.50)),
         Shape::Bear => (beast(&BEAR, true), beast(&BEAR, false), quadruped(0.38, 0.38, 0.85, 0.75)),
         Shape::Person => (person(true), person(false), [[0.23, 0.33, 0.14, 1.15, 0.0, 1.0], [0.16, 0.86, 0.12, 0.86, 0.0, 0.9]]),
+        Shape::Jumbo => aircraft::jumbo(),
+        Shape::Widebody => aircraft::widebody(),
+        Shape::Airliner => aircraft::airliner(),
+        Shape::Commuter => aircraft::commuter(),
+        Shape::Lightplane => aircraft::lightplane(),
+        Shape::Cub => aircraft::cub(),
+        Shape::Glider => aircraft::glider(),
+        Shape::Rotorcraft => aircraft::rotorcraft(),
         Shape::Washing => (washing(), washing(), [[2.2, 0.55, 0.06, 1.25, 0.0, 0.8], NOTHING]),
         Shape::Gull => (gull(true), gull(false), [[0.07, 0.06, 0.24, 0.0, 0.0, 1.0], [0.45, 0.02, 0.08, 0.0, 0.0, 0.7]]),
         Shape::Crow => (crow(true), crow(false), [[0.07, 0.06, 0.24, 0.0, 0.0, 1.0], [0.40, 0.02, 0.10, 0.0, 0.0, 0.7]]),
@@ -605,7 +614,7 @@ mod tests {
             let (near, far) = (m.near.indices.len() / 3, m.far.indices.len() / 3);
             println!("{shape:?}: {near} triangles near, {far} far, reach {:.2} m", m.reach);
             // What the player drives is always near, so it has no lighter copy.
-            let driven = shape as u8 >= Shape::OwnTug as u8;
+            let driven = shape.is_driven();
             assert!(if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 }, "{shape:?}");
             assert!(m.near.indices.iter().all(|i| (*i as usize) < m.near.corners.len()));
             // What is driven has its wheels apart.

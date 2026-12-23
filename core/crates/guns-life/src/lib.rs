@@ -5,6 +5,7 @@
 //! the path the jet flew. Nothing here can be hit or hurt.
 #![forbid(unsafe_code)]
 
+mod airway;
 mod asks;
 mod birds;
 mod chance;
@@ -18,6 +19,7 @@ mod herds;
 mod life;
 pub mod picture;
 pub mod route;
+mod sky;
 mod smoke;
 pub mod traffic;
 mod trips;
@@ -28,3 +30,4 @@ pub use country::{Country, Cover};
 pub use folk::Temper;
 pub use life::{Happening, Life, What};
 pub use picture::{Body, Picture, Puff, Shape, Sight, Wake};
+pub use sky::Sky;

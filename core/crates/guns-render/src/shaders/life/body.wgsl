@@ -23,7 +23,7 @@ const FEATHER = 5u;
   let own = color.rgb * color.rgb * mix(vec3f(1.0), one.tint.rgb * one.tint.rgb, f32(joint.y) / 255.0);
   var clip = frame.view_proj * vec4f(p, 1.0);
   // What lies on the ground is a hair nearer than the ground.
-  if (joint.x == 9u) { clip.z *= 1.0 + 0.0012 + 0.00003 * length(p); }
+  if (joint.x == 11u) { clip.z *= 1.0 + 0.0012 + 0.00003 * length(p); }
   return V(clip, p, placed.n, vec4f(own, color.a), sun_light(p), u32(normal.w * 127.0 + 0.5), one.pose.w);
 }
 

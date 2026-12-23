@@ -14,7 +14,7 @@ impl core::fmt::Display for ModelError {
 }
 impl std::error::Error for ModelError {}
 
-pub(super) fn fault<T>(why: impl Into<String>) -> Result<T, ModelError> {
+pub fn fault<T>(why: impl Into<String>) -> Result<T, ModelError> {
     Err(ModelError(why.into()))
 }
 
@@ -70,6 +70,8 @@ fn full_size() -> [f64; 3] {
 #[derive(Deserialize, Default)]
 pub struct Extras {
     pub axis: Option<[f64; 3]>,
+    /// Places are stored as shares of this, in two bytes each instead of four.
+    pub size: Option<f64>,
     #[serde(default)]
     pub min_deg: f64,
     #[serde(default)]
@@ -137,6 +139,8 @@ const BINARY: u32 = 0x004e_4942;
 const U8: u32 = 5121;
 const U16: u32 = 5123;
 const U32: u32 = 5125;
+const I8: u32 = 5120;
+const I16: u32 = 5122;
 const F32: u32 = 5126;
 
 impl<'a> Glb<'a> {
@@ -164,9 +168,16 @@ impl<'a> Glb<'a> {
         Ok(Glb { scene, data })
     }
 
-    /// Rows of `N` floats.
+    /// Rows of `N` floats, or of whole numbers that stand for shares of the most they can be.
     pub fn floats<const N: usize>(&self, accessor: usize) -> Result<Vec<[f32; N]>, ModelError> {
         let shape = ["SCALAR", "VEC2", "VEC3", "VEC4"][N - 1];
+        let two = |b: &[u8], i: usize| [b[2 * i], b[2 * i + 1]];
+        match self.scene.accessors.get(accessor).map(|a| a.component_type) {
+            Some(I8) => return self.rows(accessor, I8, shape, N, |b| core::array::from_fn(|i| f32::from(b[i] as i8) / 127.0)),
+            Some(I16) => return self.rows(accessor, I16, shape, 2 * N, |b| core::array::from_fn(|i| f32::from(i16::from_le_bytes(two(b, i))) / 32_767.0)),
+            Some(U16) => return self.rows(accessor, U16, shape, 2 * N, |b| core::array::from_fn(|i| f32::from(u16::from_le_bytes(two(b, i))) / 65_535.0)),
+            _ => {}
+        }
         self.rows(accessor, F32, shape, 4 * N, |b| core::array::from_fn(|i| f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])))
     }
 

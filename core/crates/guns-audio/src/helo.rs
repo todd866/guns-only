@@ -16,6 +16,17 @@ use crate::dsp::{CHUNK, Chunk, Filter, Follow, Gain, Noise, Rate, Stereo, Turn, 
 use crate::place::Bed;
 use crate::synth::{Hiss, Now};
 
+/// The note of the gears when the air alone turns the rotor, at the speed it falls steadily with, and what the note does
+/// with the rotor's speed. A real one goes up and down with it exactly; this goes three times as far, so that anybody
+/// hears a twentieth more. In a flare it climbs some six semitones, and it is half way back when it is time to pull.
+const SONG: f32 = 415.0;
+const STEADY: f32 = 1.02;
+
+pub fn song(rotor: f32) -> f32 {
+    let r = rotor / STEADY;
+    SONG * r * r * r
+}
+
 /// Blades a second at full speed: four, at 27 radians a second.
 pub const BEAT: f32 = 4.0 * 27.0 / core::f32::consts::TAU;
 /// A blow begins this much of a beat before the blade is on it, and is over after this much.
@@ -77,6 +88,8 @@ pub struct Helo {
     gulls: Bed,
     ship: [Filter; 2],
     ship_gain: Gain,
+    song: [Turn; 3],
+    song_gain: Gain,
 }
 
 impl Helo {
@@ -106,6 +119,8 @@ impl Helo {
             gulls: Bed::new(Clip::Gulls, Weave { scrap: [1.4, 2.6], overlap: 0.10 }, 35, rate),
             ship: Default::default(),
             ship_gain: Gain::default(),
+            song: [Turn(0.0); 3],
+            song_gain: Gain::default(),
         }
     }
 
@@ -225,6 +240,19 @@ impl Helo {
                 y += (self.winch[0].sine(388.0, rate) + 0.5 * self.winch[1].sine(1_166.0, rate)) * winch.at(i);
                 cabin[0][i] += y;
                 cabin[1][i] += y;
+            }
+        }
+
+        // The engines have gone quiet, and what is left has a note of its own.
+        let singing = self.song_gain.to(0.060 * now.free * turning.min(1.0));
+        if !singing.is_silent() {
+            let note = song(turning) * bend;
+            for i in 0..CHUNK {
+                let [low, second, third] = &mut self.song;
+                let y = (low.sine(note, rate) + 0.42 * second.sine(2.0 * note, rate) + 0.16 * third.sine(3.0 * note, rate)) * singing.at(i);
+                for side in cabin.iter_mut().chain(out.iter_mut()) {
+                    side[i] += y;
+                }
             }
         }
 

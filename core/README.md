@@ -8,6 +8,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 | `guns-core` | Deterministic maths, input types, and `Frame`: the one thing the presentation reads |
 | `guns-world` | The terrain pack, and the height and slope of the ground, for the simulation and the picture alike |
 | `guns-life` | What moves on the land and over it: traffic, birds, farms, animals, boats, and how they take a low jet |
+| `guns-models` | Models and their pictures, from a file or from sums, up to what a graphics card can be given. Used while loading, so the page has it built small |
 | `guns-render` | The picture, through Metal on Apple devices and WebGPU in a browser |
 | `guns-flight` | How the F-22 flies: the browser game's model, checked against its recorded flights, and a corrected set of laws. In `helo`, how the helicopter flies, and in `trainer` a small two-seat jet with no computer |
 | `guns-app` | The game as a player meets it: controls, cameras, instruments, ground avoidance, menus, settings |
@@ -95,6 +96,11 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   seconds. Two more numbers begin at one go and at a second of it.
 - `tests/back.rs` has players for every device who are good, slow, silent, wrong or asleep.
 - `airlifter_open.glb` is the same airlifter on its wheels with its ramp down, made by `heavies.py`. It is seen close only from the ramp.
+- `guns-app/src/bush` is a gravel bar and a small aeroplane, from the first look to the sheet at the end. `mod.rs` has its stages, what
+  is written down and what the helper does with the stick; `guest.rs` plays it with any controller. The aeroplane is
+  `guns_flight::cub`: strips of wing, tail and fin that each meet their own air, and tyres on gravel. `Arm` in it flies for tests
+  and for whoever points with a thumb. The bars themselves are `guns_world::bars`. `guns cub bar DIR` draws a whole go, and
+  `assets/models/cub.py` makes the model.
 
 ## One radio between two
 
@@ -108,7 +114,7 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 - `guns-app/src/nordo`: `signs.rs` is what a hand can look like, `hand.rs` turns held and tapped buttons into signs, `talk.rs` is who
   says what and who takes it for what, `home.rs` is the flying, `guest.rs` is the game when it is one of them, and people for tests.
 - `App::talk_with_hands(round, seats)` starts it. The same round and the same buttons give the same misunderstandings.
-- The pilot is made in code when the trainer is loaded: `guns-render/src/models/signer.rs` is his shape, `cloth.rs` what he is made
+- The pilot is made in code when the trainer is loaded: `guns-models/src/signer.rs` is his shape, `cloth.rs` what he is made
   of, and `jets/signs.rs` puts his fingers where `Surfaces::signs` says. The jet he sits in leaves out its own pilot (`signs.apart`).
 - `guns nordo talk FOLDER 960x540 4 pad 1 two` plays round 1 with two people and keeps pictures; `guns nordo still OUT.png 3` is
   one sign as large as a television has it, and `guns nordo signs FOLDER` is all of them.
@@ -175,6 +181,9 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `scene/snow.rs` is a landing that is all about that: three clearings, each looked at once and flown into without a hover.
   The stick has the speed and the drift, and any climb is a go-around. `helo_guest::Arriver` flies it for tests and pictures;
   `GUNS_PACE=0.3` makes him slow down too soon, and `GUNS_VIEW=chase` looks from beside it.
+- `scene/auto.rs` comes down without the engines, in rounds of twenty-odd seconds. In practice they run on and catch the
+  rotor; the last round has none. `Heard::free` says that the air alone turns the rotor, and then its gears sing: the note
+  in `guns-audio/src/helo.rs` is what a player goes by. `helo_guest::Faller` flies it with that note and the stick alone.
 - `guns helo time-scenes` times the scenes in the thick of the snow.
 - `Season` in the renderer is the time of year as numbers: snow on the ground, snow in the air, frost on the glass. Snow
   blown up by a rotor is in `light.wgsl`, for everything that is seen through it, and the cold windscreen in `windscreen.wgsl`. A blanket
@@ -210,6 +219,13 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `crew/` is the hoist for two. `CALLS` in it are the calls of a real manual, in order. `crew/guests.rs` has people who are careful,
   rough, asleep, or fly by the words alone, on every device; `tests/crew.rs` sits them down in pairs.
 - `guns helo crew FOLDER 1920x1080` keeps a picture of each step.
+
+- `pair/` is the rejoin for two: two `Flight`s, each the other's `Body::Person`, under the rules of `mission/rejoin.rs`. Nobody
+  speaks in it: only the leader sees how fast the other comes, and says it. `tests/pair.rs`
+  flies it with good and bad hands on every device; `guns pair FOLDER 1920x1080 1` keeps pictures.
+- `teach/sofa.rs` gives each person three or four things to try, the first time in a seat. A scene says what each of them is doing.
+- `guns-render/src/panes.rs` cuts the display. What does not depend on who looks is there once; `App::draw_panes` draws a scene in each. A
+  scaler such as MetalFX is not used while there is more than one. `guns time --panes` says what one to four pictures cost.
 
 ## Teaching
 

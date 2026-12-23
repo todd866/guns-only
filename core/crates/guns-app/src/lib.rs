@@ -7,6 +7,7 @@
 mod app;
 mod assets;
 pub mod back;
+pub mod bush;
 mod body;
 mod camera;
 pub mod career;
@@ -42,6 +43,7 @@ pub mod nordo;
 pub mod tow;
 pub mod wheels;
 mod pace;
+pub mod pair;
 pub mod runway;
 mod safety;
 mod screen;

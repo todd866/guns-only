@@ -80,10 +80,12 @@ export function touching(glass) {
 
 /** Everything there is to fly, over the valley, in the order of `Go::VALLEY` in menu.rs. */
 export const GO = ["photographs", "light", "about", "take off", "land", "straight in", "follow", "ramp", "first", "school", "helicopter", "to alaska"];
+/** The same where two people can sit in front of it, in the order of `Go::VALLEY_FOR_TWO`: anything but a phone. */
+export const GO_FOR_TWO = GO.toSpliced(GO.indexOf("ramp"), 0, "for two");
 /** Flight school's own page, in the order of `Go::SCHOOL`. */
-export const SCHOOL = ["about", "take off", "overhead", "straight in", "follow", "loop", "to valley"];
+export const SCHOOL = ["about", "take off", "overhead", "straight in", "closed", "follow", "loop", "no radio", "to valley"];
 /** And over Alaska, in the order of `Go::ALASKA`. */
-export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "back", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
+export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "back", "gravel", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
 
 /** The middle of a line of a list, laid out as glass.rs does. */
 export function lines(i, count, { width: across, height: tall }, e) {
@@ -395,7 +397,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await tap(...line(HELICOPTER, FLIGHTS, LANDSCAPE));
   await page.waitForTimeout(500);
   await picture("phone-11-helicopter-menu");
-  await tap(...line(0, 9, LANDSCAPE));
+  await tap(...line(0, 10, LANDSCAPE));
   await page.waitForTimeout(500);
   await picture("phone-12-helicopter-wait");
   assert.equal((await state()).where, AIR, "the jet flies on until the files come");
@@ -425,7 +427,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await until("the menu in the helicopter", s => s.where === MENU);
   await choose(ELSE, LANDSCAPE);
   await page.waitForTimeout(500);
-  await tap(...line(8, 9, LANDSCAPE));
+  await tap(...line(9, 10, LANDSCAPE));
   await page.waitForTimeout(500);
   await tap(...line(GO.indexOf("school"), FLIGHTS, LANDSCAPE));
   await page.waitForTimeout(500);

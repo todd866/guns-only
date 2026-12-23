@@ -37,6 +37,9 @@ pub enum Deed {
     Cable,
     /// A hand on the cable.
     Steady,
+    Speed,
+    /// Look at the other one.
+    Watch,
     /// Lean out and look along a wing.
     Look,
     /// Backwards.
@@ -49,9 +52,11 @@ pub enum Seat {
     Jet,
     Trainer,
     Helicopter,
-    /// The two seats of the hoist for two.
+    /// The two seats of the hoist for two, and the two jets of a rejoin for two.
     Pilot,
     Hoist,
+    Lead,
+    Two,
     /// Driving a C-17 backwards, and talking from its ramp.
     Back,
     Ramp,
@@ -59,7 +64,7 @@ pub enum Seat {
     /// At the wing of a jet that is towed.
     Wing,
 }
-pub const SEATS: [(&str, Seat); 9] = [("jet", Seat::Jet), ("trainer", Seat::Trainer), ("helicopter", Seat::Helicopter), ("pilot", Seat::Pilot), ("hoist", Seat::Hoist), ("back", Seat::Back), ("ramp", Seat::Ramp), ("wheels", Seat::Wheels), ("wing", Seat::Wing)];
+pub const SEATS: [(&str, Seat); 11] = [("jet", Seat::Jet), ("trainer", Seat::Trainer), ("helicopter", Seat::Helicopter), ("pilot", Seat::Pilot), ("hoist", Seat::Hoist), ("lead", Seat::Lead), ("two", Seat::Two), ("back", Seat::Back), ("ramp", Seat::Ramp), ("wheels", Seat::Wheels), ("wing", Seat::Wing)];
 
 pub const JET: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake, Deed::Round, Deed::Low, Deed::Over];
 /// With easy flying, or a remote.
@@ -211,7 +216,7 @@ impl Play {
             // With the wings level, or it is only a turn.
             Deed::Over if climb.abs() < deg(35.0) && (deg(20.0)..deg(120.0)).contains(&bank.abs()) => Some(level()),
             Deed::Over => Some(Move::Fly([0.0, 1.0])),
-            Deed::Say | Deed::Tell | Deed::Cable | Deed::Steady | Deed::Look | Deed::Reverse => None,
+            Deed::Say | Deed::Tell | Deed::Cable | Deed::Steady | Deed::Speed | Deed::Watch | Deed::Look | Deed::Reverse => None,
         };
         control.map(|m| (m, deed.word(easy)))
     }
@@ -295,7 +300,7 @@ fn done(deed: Deed, did: &Did, so_far: &mut f64, dt: f64) -> bool {
             *so_far += if did.turn.abs() > 0.2 { nose.abs() * dt } else { 0.0 };
             *so_far > deg(20.0)
         }
-        Deed::Say | Deed::Tell | Deed::Cable | Deed::Steady | Deed::Look | Deed::Reverse => false,
+        Deed::Say | Deed::Tell | Deed::Cable | Deed::Steady | Deed::Speed | Deed::Watch | Deed::Look | Deed::Reverse => false,
     }
 }
 
@@ -320,6 +325,8 @@ impl Deed {
             Deed::Tell => "TELL THE PILOT",
             Deed::Cable => "HOOK DOWN OR UP",
             Deed::Steady => "PUSH THE CABLE",
+            Deed::Speed => "FASTER OR SLOWER",
+            Deed::Watch => "LOOK",
             Deed::Look => "LOOK AT A WING",
             Deed::Reverse => "BACKWARDS",
         }
@@ -341,6 +348,6 @@ impl Deed {
     }
     /// Either way will do, so both are drawn.
     pub fn both_ways(self) -> bool {
-        matches!(self, Deed::Roll | Deed::Go | Deed::Turn | Deed::Tell | Deed::Cable | Deed::Steady | Deed::Look)
+        matches!(self, Deed::Roll | Deed::Go | Deed::Turn | Deed::Tell | Deed::Cable | Deed::Steady | Deed::Speed | Deed::Look)
     }
 }

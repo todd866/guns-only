@@ -168,6 +168,9 @@ impl Land for Watered<'_> {
     fn runway(&self) -> Option<Runway> {
         self.land.runway()
     }
+    fn map(&self) -> &'static Map {
+        self.land.map()
+    }
 }
 
 /// Aircraft that stand about at home, for anybody near enough to see them. Only for the picture.

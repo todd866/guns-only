@@ -225,7 +225,8 @@ impl Road {
             let (at, turn, back) = on_wheels(&self.route, &here, base, near, land, v.seed);
             // Not everyone has put their lamps on yet.
             let lit = if v.shape.has_lamps() && pick(v.seed, 0, 3) as f32 <= lamps { 1.0 } else { 0.0 };
-            out.add(Body { shape: v.shape, at, turn, scale, tint: v.tint, pose: [0.0, 0.0, 0.0, lit], vel: here.vel * v.pace });
+            let flies = v.shape == Shape::FloatPlane && here.at.y - land.height(here.at.x, here.at.z) > 0.6;
+            out.add(Body { shape: v.shape, at, turn, scale, tint: v.tint, pose: [0.0, 0.0, if flies { 1.0 } else { 0.0 }, lit], vel: here.vel * v.pace });
             if self.route.surface == Surface::Water {
                 let speed = here.vel.length();
                 // A plane in the air leaves none.

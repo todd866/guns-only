@@ -4,12 +4,14 @@
 use crate::app::App;
 use crate::menu::Page;
 use crate::mission::ride::{Part, Ride};
-use crate::mission::{Flypast, Lead, Low, Push, Stage, Trail, figure};
+use crate::mission::{Closed, Flypast, Lead, Low, Push, Stage, Trail, figure};
 use crate::teach::by_hand;
 use crate::mission::rejoin;
-use guns_core::math::{G0, atan2, cos, wrap_pi};
+use crate::pair::{self, Pair};
+use guns_core::math::{G0, atan2, cos, sin, tan, wrap_pi};
 use guns_core::units::{KT, deg, to_deg};
-use guns_core::{Device, DeviceInput, JetFrame, JetKind, V3, button, key, v3};
+use guns_core::frame::Leg;
+use guns_core::{Device, DeviceInput, Frame, JetFrame, JetKind, V3, button, key, v3};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Skill {
@@ -84,6 +86,8 @@ pub struct Player {
     /// Flies a manoeuvre with this one thing wrong: `slow`, `weak`, `hard`, `leaning` or `stops`. Behind a leader
     /// into cloud, `early` turns when he says he is turning, `fast` does that and hurries, and `silent` says nothing.
     pub wrong: &'static str,
+    /// Whoever leads has said aloud that he is too fast, and he goes to pass behind.
+    pub told: bool,
     /// Has asked for easy flying, which has to be set in the app as well.
     pub easy: bool,
     /// Speed he likes, m/s: what he had when he began.
@@ -101,7 +105,7 @@ pub struct Player {
 
 impl Player {
     pub fn new(device: Device, skill: Skill) -> Player {
-        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", easy: false, likes: None, left_was: (0.0, V3::ZERO), trim: [0.0; 2], looked: (0.0, 0.0), power: 0.0, began: None }
+        Player { device, skill, time: 0.0, thumb: [0.0; 2], resting: 0.0, viewed: 0.0, was: 0, asked: 0.0, leaving: false, height: None, other_tent: false, wrong: "", told: false, easy: false, likes: None, left_was: (0.0, V3::ZERO), trim: [0.0; 2], looked: (0.0, 0.0), power: 0.0, began: None }
     }
 
     /// What this player's hands do for the next picture.
@@ -134,11 +138,15 @@ impl Player {
         if let Some(ride) = run.ride() {
             return self.go_over(ride, run.mission.start.heading, jet, out, dt);
         }
+        if let Some(closed) = run.closed() {
+            return self.go_round_again(app, closed, out, dt);
+        }
         if let Some(low) = run.low() {
             return self.follow_down(low, jet, app.ring(), out, dt);
         }
         if run.rejoin().is_some() {
-            return self.come_up_beside(app, out, dt);
+            let past = app.run().and_then(|r| r.rejoin()).is_some_and(|r| r.part == rejoin::Part::Past);
+            return self.come_up_beside(app.frame(), past, app.ring(), out, dt);
         }
         let Some(photographs) = run.photographs() else { return out };
         let (soon, _) = photographs.meeting(jet);
@@ -384,18 +392,146 @@ impl Player {
         out
     }
 
+    /// Laps of the runway. `tight` pulls round as hard as he can the first time, `late` turns in late, `silent` says nothing, and `around`
+    /// does the same as `tight` and then gives up a last turn that is too steep, where anybody else carries on.
+    fn go_round_again(&mut self, app: &App, c: &Closed, mut out: DeviceInput, dt: f64) -> DeviceInput {
+        let h = self.skill.habits();
+        let (f, jet) = (app.frame(), &app.frame().player);
+        let a = &f.approach;
+        let side = if c.runway.is_some_and(|r| r.break_left) { -1.0 } else { 1.0 };
+        // Once. After that he has learnt it.
+        let tight = matches!(self.wrong, "tight" | "around") && c.laps.is_empty();
+        let perch = c.is_at_the_perch() && (self.wrong != "late" || c.at[0] < -1.35 * c.at[1]);
+        let ready = c.may_pull(jet.cas) || perch || c.is_due();
+        self.asked = if ready { self.asked + dt } else { 0.0 };
+        let now = self.asked > h.late + 0.3;
+        if self.wrong == "around" && c.leg == Leg::Base && c.age > 3.0 && c.now.is_too_steep() {
+            // Up, and round for another.
+            self.throttle(&mut out, 1.0);
+            self.hold(&mut out, 0.0, 0.2);
+            return out;
+        }
+        if c.is_due() && now && self.wrong != "silent" {
+            self.asked = 0.0;
+            match self.device {
+                Device::Pad => (out.buttons, out.pressed) = (button::A, button::A),
+                Device::Remote => (out.buttons, out.pressed) = (button::CLICK, button::CLICK),
+                Device::Touch => (out.pressed, out.touch) = (button::A, [0.0, -0.5]),
+                _ => (out.keys, out.keys_pressed) = (key::SPACE, key::SPACE),
+            }
+        }
+        if !self.stick() {
+            let hard = if tight { [1.0, 1.0] } else { [0.9, 0.2] };
+            let [x, y] = match c.leg {
+                Leg::Away if now => hard,
+                Leg::Break => hard,
+                Leg::Downwind if perch && now => [0.8, 0.0],
+                Leg::Final if a.flare && self.skill != Skill::First => [0.0, 0.6],
+                _ => [0.0; 2],
+            };
+            match self.device {
+                // The pad's middle is wherever the thumb lands.
+                Device::Remote if x == 0.0 && y == 0.0 => self.thumb = [0.0; 2],
+                Device::Remote => {
+                    let to = [side * x * 0.6, -y * 0.6];
+                    for (at, to) in self.thumb.iter_mut().zip(to) {
+                        *at += (to - *at).clamp(-4.0 * dt, 4.0 * dt);
+                    }
+                    (out.touching, out.touch) = (1, self.thumb.map(|v| v as f32));
+                }
+                Device::Touch => (out.left, out.touching) = ([(side * x) as f32, y as f32], i32::from(x != 0.0 || y != 0.0) as _),
+                Device::Pad => out.left = [(side * x) as f32, -y as f32],
+                _ => {
+                    let tapping = |amount: f64, period: f64| amount > 0.02 && (self.time % period) / period < amount;
+                    out.keys |= if tapping(x, 0.4) { if side < 0.0 { key::LEFT } else { key::RIGHT } } else { 0 };
+                    out.keys |= if tapping(y, 0.5) { key::DOWN } else { 0 };
+                }
+            }
+            return out;
+        }
+        // Dry power on the runway and up from it, none for the landing, and between them whatever keeps the speed to fly.
+        let stays = c.is_down();
+        let ought = match c.leg {
+            _ if stays => 0.0,
+            _ if jet.on_ground => 1.0,
+            Leg::Away | Leg::Break => 1.0,
+            Leg::Final if c.at[2] < 4.0 => 0.0,
+            _ => {
+                let short = a.speed - jet.cas;
+                self.power = (self.power + 0.010 * short * dt).clamp(0.45, 0.9);
+                (self.power + 0.05 * short).clamp(0.0, 1.0)
+            }
+        };
+        if matches!(c.leg, Leg::Away | Leg::Break) || self.power == 0.0 {
+            self.power = 0.7;
+        }
+        let off = ought - jet.throttle;
+        let stays_put = off.abs() < 0.03;
+        self.throttle(&mut out, if stays_put { 0.0 } else { off.signum() });
+        if jet.on_ground {
+            // Held up by the wing until it flies.
+            self.hold(&mut out, 0.0, if jet.cas > 138.0 * KT && !c.is_down() { 0.35 } else { 0.0 });
+            return out;
+        }
+        if self.device != Device::Touch {
+            let gear = c.leg == Leg::Away && c.at[2] > 25.0 && jet.surfaces.gear > 0.99 || c.leg == Leg::Downwind && c.age > 3.0 && jet.surfaces.gear == 0.0 && jet.cas < 232.0 * KT;
+            if gear && self.time % 3.0 < dt {
+                match self.device {
+                    Device::Pad => (out.buttons, out.pressed) = (out.buttons | button::DOWN, out.pressed | button::DOWN),
+                    _ => (out.keys, out.keys_pressed) = (out.keys | key::G, out.keys_pressed | key::G),
+                }
+            }
+        }
+        let aside = wrap_pi(a.steer.heading() - jet.vel.heading());
+        let mut bank = atan2(jet.tas * aside / 2.5, G0);
+        if c.leg == Leg::Away && now || c.leg == Leg::Break && c.age < 2.0 {
+            bank = side * deg(58.0);
+        } else if c.leg == Leg::Break && tight {
+            bank = side * deg(66.0);
+        } else if perch && now {
+            bank = side * deg(40.0);
+        } else if perch {
+            bank = 0.0;
+        }
+        let climb = if c.leg == Leg::Break && c.age < 2.0 { deg(12.0) } else { a.steer.elevation() };
+        let (_, _, now) = jet.att.heading_pitch_bank();
+        let roll = 0.8 * wrap_pi(bank - now) - 0.15 * jet.rates.x;
+        let error = climb - jet.vel.elevation();
+        let g = (1.0 + jet.tas / G0 * 0.7 * error).clamp(-0.2, 4.0) / cos(now).max(0.4);
+        // What it takes to hold it there, without a computer to do it for him.
+        self.trim[1] = (self.trim[1] + 0.35 * error * dt).clamp(-0.2, 0.45);
+        if c.leg == Leg::Downwind && !perch && jet.surfaces.gear > 0.99 && (bank - now).abs() < deg(5.0) && now.abs() < deg(5.0) && error.abs() < deg(1.5) {
+            return out;
+        }
+        let pitch = if g > 1.0 { (g - 1.0) / 7.0 } else { (g - 1.0) / 2.0 } + self.trim[1] - 0.6 * jet.rates.y;
+        // Near the runway a key moves the stick less, so it is held for longer.
+        let longer = if self.device == Device::Keyboard && a.active { 2.5 } else { 1.0 };
+        // However tight, he feels the wing letting go and eases off.
+        let pitch = if tight && c.leg == Leg::Break { pitch.min(0.10 * (13.0 - to_deg(jet.alpha))) } else { pitch };
+        self.hold(&mut out, roll.clamp(-0.6, 0.6), longer * pitch);
+        out
+    }
+
     /// To the circle, and slower or faster as the display says. A beginner is late with the power, and somebody who will
     /// not be told never goes past.
-    fn come_up_beside(&mut self, app: &App, mut out: DeviceInput, dt: f64) -> DeviceInput {
-        let f = app.frame();
+    fn come_up_beside(&mut self, f: &Frame, past: bool, ring: Option<(f64, f64)>, mut out: DeviceInput, dt: f64) -> DeviceInput {
         let (jet, w) = (&f.player, &f.wing);
         let Some(lead) = w.lead.and_then(|id| f.jet(id)) else { return out };
         let far = w.distance;
-        let aside = to_deg(wrap_pi(w.cue.heading() - jet.vel.heading()));
-        let climb = to_deg(w.cue.elevation() - jet.vel.elevation());
+        let cue = if self.told && !past && self.device != Device::Remote {
+            // Nothing on his display says so yet. With a thumb he only slows down. Otherwise he points behind the leader and a little low, and out past him.
+            let ahead = lead.vel.unit_or(V3::FORWARD);
+            let out = V3::UP.cross(ahead) * if lead.att.heading_pitch_bank().2 > 0.0 { -1.0 } else { 1.0 };
+            let when = (far / (jet.vel - lead.vel).length().max(20.0)).min(12.0);
+            lead.pos + lead.vel * when - ahead * 70.0 + out * 90.0 - V3::UP * 16.0 - jet.pos
+        } else {
+            w.cue
+        };
+        let past = past || self.told;
+        let aside = to_deg(wrap_pi(cue.heading() - jet.vel.heading()));
+        let climb = to_deg(cue.elevation() - jet.vel.elevation());
         // Knots on the dial against his, as anybody would.
         let faster = jet.cas - lead.cas;
-        let past = app.run().and_then(|r| r.rejoin()).is_some_and(|r| r.part == rejoin::Part::Past);
         // Metres a second he would like to be faster than the leader.
         let left = -w.off.z;
         // Somebody new comes in at whatever speed he has until he is told.
@@ -432,12 +568,45 @@ impl Player {
             self.throttle(&mut out, push);
             return out;
         }
+        // Nobody pushes a stick by so little that nothing comes of it.
+        let push = |off: f64| if off.abs() < 0.05 { 0.0 } else { (off + 0.14 * off.signum()).clamp(-1.0, 1.0) };
+        let lean = [push(aside / 12.0), push(climb / 6.0)];
         // A circle to point, or a lean: and slower and faster for as long as it is held.
         let push = if short.abs() < 1.2 || w.distance < 170.0 && short.abs() < 5.0 { 0.0 } else { short.signum() };
-        self.work(&mut out, jet, [(aside / 12.0).clamp(-1.0, 1.0), (climb / 6.0).clamp(-1.0, 1.0)], [aside, climb], false, app.ring(), dt);
+        self.work(&mut out, jet, lean, [aside, climb], false, ring, dt);
         // On the remote faster is a click at a time, and slower is held.
         let rests = self.device == Device::Remote && push > 0.0 && self.time % 0.5 < 0.25;
         self.throttle(&mut out, if rests { 0.0 } else { push });
+        out
+    }
+
+    /// What one of two people at the same screen does: leads, or comes up beside whoever leads. One who leads badly rocks
+    /// about, and thinks of his speed now and then.
+    pub fn of_two(&mut self, pair: &Pair, ship: usize, dt: f64) -> DeviceInput {
+        self.time += dt;
+        let mut out = DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
+        let (f, r) = (&pair.ships[ship].shown, pair.rules());
+        if ship == pair::WING {
+            return self.come_up_beside(f, r.part == rejoin::Part::Past, pair.ring(ship), out, dt);
+        }
+        let jet = &f.player;
+        let side = if r.turns_right() { 1.0 } else { -1.0 };
+        let wobble = if self.skill == Skill::First { 9.0 * sin(self.time * 0.5) } else { 0.0 };
+        let bank = if self.time < 2.0 { 0.0 } else { side * (30.0 + wobble) };
+        if self.stick() {
+            let up = self.keep(jet, None);
+            let c = by_hand::fly(jet, deg(bank), jet.vel.elevation() + deg(up.clamp(-4.0, 4.0)));
+            self.hold(&mut out, c.roll, c.pitch);
+            self.likes = Some(300.0 * KT);
+            self.mind_the_speed(&mut out, jet);
+        } else if self.device == Device::Remote {
+            // The ring a little way round, and always as far again.
+            let aside = if bank == 0.0 { 0.0 } else { to_deg(G0 * tan(deg(bank)) / jet.tas / 1.1) };
+            self.work(&mut out, jet, [0.0; 2], [aside, -to_deg(jet.vel.elevation())], false, pair.ring(ship), dt);
+        } else {
+            // A key that is held is thirty degrees by itself.
+            self.hold(&mut out, if self.device == Device::Keyboard { bank / 30.0 } else { bank / 45.0 }, 0.0);
+        }
         out
     }
 

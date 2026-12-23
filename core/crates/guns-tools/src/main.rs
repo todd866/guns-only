@@ -10,7 +10,10 @@
 //! `guns landing FOLDER [WIDTHxHEIGHT] [detail]` takes off, flies the overhead circuit to a landing, and keeps every leg.
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the helicopter; see helo.rs.
+//! `guns traffic NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws other people's aircraft over Alaska; see traffic.rs.
+//! `guns pair DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]` flies the rejoin for two on one display; see pair.rs.
 //! `guns trainer NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the trainer; see trainer.rs.
+//! `guns cub NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the small aeroplane; see cub.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
 //! `guns learn FOLDER [WIDTHxHEIGHT] [DEVICE]` flies the first flight as a learner; see learn.rs.
@@ -25,8 +28,10 @@
 #[cfg(feature = "bake")]
 mod bake;
 mod back;
+mod cub;
 mod fly;
 mod helo;
+mod pair;
 mod jets;
 mod land;
 mod learn;
@@ -41,6 +46,7 @@ mod offscreen;
 mod picture;
 mod sky;
 mod timing;
+mod traffic;
 mod trainer;
 mod world;
 
@@ -56,6 +62,7 @@ fn main() {
         Some("landing") => fly::landing(&args[1..]),
         Some("wing") => fly::wing(&args[1..]),
         Some("rejoin") => fly::rejoin(&args[1..]),
+        Some("traffic") => traffic::run(&args[1..]),
         Some("nordo") => nordo::run(&args[1..]),
         Some("tow") => tow::run(&args[1..]),
         Some("drive") => drive::run(&args[1..]),
@@ -66,6 +73,8 @@ fn main() {
         Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
         Some("helo") => helo::run(&args[1..]),
+        Some("cub") => cub::run(&args[1..]),
+        Some("pair") => pair::run(&args[1..]),
         Some("trainer") => trainer::run(&args[1..]),
         Some("learn") => learn::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
@@ -76,7 +85,7 @@ fn main() {
         Some("time") => timing::run(&args[1..]),
         Some("sky") => sky::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns landing FOLDER [WIDTHxHEIGHT] [detail]\n       guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]\n       guns wing FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns landing FOLDER [WIDTHxHEIGHT] [detail]\n       guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns pair DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]\n       guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]\n       guns wing FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);
         }
     }

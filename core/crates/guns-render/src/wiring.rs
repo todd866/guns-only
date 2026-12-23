@@ -140,6 +140,19 @@ pub fn cover(
     groups: &[&BindGroup],
     views: &[&TextureView],
 ) {
+    cover_part(encoder, label, pipeline, groups, views, None);
+}
+
+/// The same in one part of them: left, top, width and height. The first part makes the rest dark, and the others leave it.
+pub fn cover_part(
+    encoder: &mut wgpu::CommandEncoder,
+    label: &str,
+    pipeline: &wgpu::RenderPipeline,
+    groups: &[&BindGroup],
+    views: &[&TextureView],
+    at: Option<([u32; 4], bool)>,
+) {
+    let load = if at.is_none_or(|a| a.1) { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
     let attachments: Vec<_> = views
         .iter()
         .map(|view| {
@@ -148,7 +161,7 @@ pub fn cover(
                 resolve_target: None,
                 depth_slice: None,
                 // Clearing costs nothing on a tiled card, and saves loading what is about to be covered.
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
             })
         })
         .collect();
@@ -157,6 +170,10 @@ pub fn cover(
         color_attachments: &attachments,
         ..Default::default()
     });
+    if let Some(([x, y, w, h], _)) = at {
+        pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+        pass.set_scissor_rect(x, y, w, h);
+    }
     pass.set_pipeline(pipeline);
     for (i, g) in (0..).zip(groups) {
         pass.set_bind_group(i, *g, &[]);

@@ -298,7 +298,7 @@ fn crew(args: &[String]) {
     frames(&mut stage, &mut app, &mut people, 20, Some("18-menu"));
 }
 
-/// `guns helo scene hover|lift|dusk|snow DIRECTORY [WIDTHxHEIGHT] [detail] [phone]`: a scene that is flown by voice, by somebody
+/// `guns helo scene hover|lift|dusk|snow|auto DIRECTORY [WIDTHxHEIGHT] [detail] [phone]`: a scene that is flown by voice, by somebody
 /// who listens, with a picture whenever somebody says something new.
 fn scene(args: &[String]) {
     let [name, dir, rest @ ..] = args else { panic!("a scene and a folder") };
@@ -306,16 +306,18 @@ fn scene(args: &[String]) {
         "hover" => Go::Still,
         "lift" => Go::Lift,
         "snow" => Go::Snow,
+        "auto" => Go::Auto,
         _ => Go::Dusk,
     };
     let size = crate::size(rest.first());
     let quality = Quality { scale: 1.0, ..if rest.get(1).is_some_and(|d| d == "1") { Quality::MAC } else { Quality::TV } };
     let phone = rest.get(2).is_some_and(|p| p == "phone");
     let mut stage = Stage::open(size, quality);
-    let files = guns_app::Assets::read_for(&assets(), b"over alaska-knik").expect("the game's files");
+    let over = format!("over {}", if go == Go::Auto { "canyon-about" } else { "alaska-knik" });
+    let files = guns_app::Assets::read_for(&assets(), over.as_bytes()).expect("the game's files");
     let ground = stage.load_all(&files).expect("files that load");
     // GUNS_VIEW is cockpit or chase.
-    let saved = format!("begun yes\nover alaska-knik\nview {}", std::env::var("GUNS_VIEW").unwrap_or("cockpit".into()));
+    let saved = format!("begun yes\n{over}\nview {}", std::env::var("GUNS_VIEW").unwrap_or("cockpit".into()));
     let mut app = App::new(Box::new(ground), saved.as_bytes(), false);
     if phone {
         app.set_glass(Some(guns_app::Glass { tall: size.1 as f32, edges: [47.0, 0.0, 47.0, 21.0] }));
@@ -332,6 +334,7 @@ fn scene(args: &[String]) {
     let mut listener = guns_app::helo_guest::Listener::new(device, 0.55, 16);
     // GUNS_PACE below 1 slows down too soon.
     let mut arriver = guns_app::helo_guest::Arriver::new(device, std::env::var("GUNS_PACE").ok().and_then(|p| p.parse().ok()).unwrap_or(1.0));
+    let mut faller = guns_app::helo_guest::Faller::new(device, 0.22);
     // A few pictures from the middle are enough while something is being made: from this second, and so many.
     let [from, most] = [3, 4].map(|i| rest.get(i).and_then(|n| n.parse::<u32>().ok()));
     let (mut said, mut next, mut kept) = (0, f64::from(from.unwrap_or(0)), 0);
@@ -339,12 +342,18 @@ fn scene(args: &[String]) {
         let play = app.helicopter().expect("the helicopter");
         let voice = play.scene.as_ref().expect("a scene").voice();
         let time = i as f64 / 60.0;
-        let new = voice.log.len() > said;
+        // Near the ground there is something to see that nobody says anything about.
+        let near = matches!(&play.scene, Some(guns_app::scene::Scene::Auto(a)) if a.height < 70.0 && a.part != guns_app::scene::auto::Part::Done);
+        let new = voice.log.len() > said || near;
         // Half a second after a line, when it has settled, and never two pictures close together.
-        if new && next <= time - if go == Go::Snow { 2.0 } else { 7.0 } {
+        if new && next <= time - if matches!(go, Go::Snow | Go::Auto) { 2.0 } else { 7.0 } {
             (said, next) = (voice.log.len(), time + 0.5);
         }
-        let input = if go == Go::Snow { arriver.input(play) } else { listener.input(play) };
+        let input = match go {
+            Go::Snow => arriver.input(play),
+            Go::Auto => faller.input(play),
+            _ => listener.input(play),
+        };
         app.advance(time, &input);
         stage.cut(&mut app);
         if time > next - 0.13 && time <= next + 0.01 {

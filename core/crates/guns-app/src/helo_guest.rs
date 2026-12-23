@@ -5,7 +5,7 @@ use crate::helo::{Ask, HeloFlight, Job};
 use crate::helo_play::HeloPlay;
 use crate::land::Land;
 use guns_core::math::wrap_pi;
-use crate::scene::Scene;
+use crate::scene::{Scene, auto};
 use crate::scene::snow::{Part, Snow};
 use guns_core::{Device, DeviceInput, V3, button, key};
 use guns_flight::helo::jobs::Stage;
@@ -94,6 +94,69 @@ impl Listener {
             return DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
         }
         push(self.device, now.map(|v| v * self.strength))
+    }
+}
+
+/// Somebody coming down without engines, who has the stick for his hands and the rotor's note for the rest: he pulls when
+/// it has gone up and come half way back, a little late, as people are.
+pub struct Faller {
+    device: Device,
+    /// Seconds between hearing it and doing something about it.
+    late: f64,
+    /// Pulls as soon as the note begins to climb.
+    pub hasty: bool,
+    /// Never pulls at all.
+    pub frozen: bool,
+    notes: std::collections::VecDeque<f64>,
+    highest: f64,
+    down: f64,
+}
+
+impl Faller {
+    pub fn new(device: Device, late: f64) -> Faller {
+        Faller { device, late, hasty: false, frozen: false, notes: Default::default(), highest: 0.0, down: 0.0 }
+    }
+
+    pub fn input(&mut self, play: &HeloPlay) -> DeviceInput {
+        let nothing = DeviceInput { device: self.device as u32, pads: 1, touching: u32::from(self.device == Device::Remote), ..Default::default() };
+        let Some(Scene::Auto(a)) = &play.scene else { return nothing };
+        if matches!(a.part, auto::Part::Ready | auto::Part::Done) {
+            (self.highest, self.down) = (0.0, self.down + 1.0 / 60.0);
+            self.notes.clear();
+        }
+        // One button does for both: the first press puts the lever down, and the second pulls.
+        let lever = |out: DeviceInput| match self.device {
+            Device::Keyboard => DeviceInput { keys: out.keys | key::W, ..out },
+            Device::Remote => DeviceInput { buttons: button::UP, ..out },
+            _ => DeviceInput { triggers: [0.0, 1.0], ..out },
+        };
+        match a.part {
+            auto::Part::Ready => {
+                let press = self.down > 2.3 && self.down < 2.6;
+                self.down = if self.down > 3.4 { 0.0 } else { self.down };
+                if press { lever(nothing) } else { nothing }
+            }
+            auto::Part::Done => {
+                self.down = 0.0;
+                nothing
+            }
+            _ => {
+                self.notes.push_back(play.flight.helo.rotor_speed());
+                let heard = if self.notes.len() as f64 > self.late * 60.0 { self.notes.pop_front().unwrap_or(1.0) } else { 1.0 };
+                let mut steer = a.well();
+                if a.part == auto::Part::Flare {
+                    self.highest = self.highest.max(heard);
+                    steer.ahead = -1.0;
+                }
+                // A turn lifts the note a little as well. The flare lifts it a lot.
+                let up = self.highest > 1.09;
+                let pulls = a.part == auto::Part::Pull || if self.hasty { self.highest > 1.03 } else { up && self.highest - heard > 0.45 * (self.highest - 1.02) };
+                // Nobody corrects a degree or two, and with keys he would only overdo it.
+                steer.right = if steer.right.abs() < 0.6 { 0.0 } else { steer.right };
+                let out = push(self.device, [steer.right as f32, steer.ahead as f32]);
+                if pulls && !self.frozen { lever(out) } else { out }
+            }
+        }
     }
 }
 
