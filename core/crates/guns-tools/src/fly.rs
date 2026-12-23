@@ -304,7 +304,7 @@ impl Hand {
         let dead = if device == Device::Pad { 0.14 } else { 0.0 };
         let stick = |x: f64| if x.abs() < 0.003 { 0.0 } else { (dead + (1.0 - dead) * (x.abs() / 0.68).min(1.0)).copysign(x) as f32 };
         let power = if matches!(self, Hand::Fast | Hand::AtHim | Hand::Away) { 0.4 } else { w.power };
-        let push = (power.abs() > 0.03).then(|| (3.0 * power).clamp(-1.0, 1.0) as f32).unwrap_or(0.0);
+        let push = if power.abs() > 0.03 { (3.0 * power).clamp(-1.0, 1.0) as f32 } else { 0.0 };
         DeviceInput { left: [stick(roll), -stick(pitch)], triggers: [(-push).max(0.0), push.max(0.0)], touching: 1, ..Default::default() }
     }
 }

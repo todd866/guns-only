@@ -349,7 +349,8 @@ impl Wing {
 
 /// How far round a pilot looks by himself, right of ahead, to keep the one beside him in the window. Only
 /// close in: further off he is ahead anyway.
-pub fn glance(frame: &guns_core::Frame) -> f64 {
+/// `tall` is a picture taller than it is wide, which has no room for him at the side: there the head goes all the way.
+pub fn glance(frame: &guns_core::Frame, tall: bool) -> f64 {
     let w = &frame.wing;
     let Some(lead) = w.lead.and_then(|id| frame.jet(id)).filter(|_| w.distance < 220.0 && w.phase != WingPhase::Lost) else {
         return 0.0;
@@ -361,8 +362,11 @@ pub fn glance(frame: &guns_core::Frame) -> f64 {
     }
     let round = guns_core::math::wrap_pi((lead.pos - me.pos).heading() - me.vel.heading());
     let near = 1.0 - guns_core::math::smoothstep(w.distance, 60.0, 220.0);
+    // Somebody who has fallen behind is not looked for over the shoulder.
+    let beside = 1.0 - guns_core::math::smoothstep(round.abs(), 1.4, 1.9);
     // Half way: the way ahead stays in the picture too.
-    (0.6 * round).clamp(-0.6, 0.6) * near
+    let share = if tall { 0.85 } else { 0.6 };
+    (share * round).clamp(-share, share) * near * beside
 }
 
 /// Many aircraft waiting for something: rings of them, ten to a layer and layers a thousand feet apart,
