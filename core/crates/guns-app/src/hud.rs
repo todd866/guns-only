@@ -417,7 +417,7 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
         // Thousands of pounds, as anybody would say it. One thing at a time: not on the first flight.
         let fuel = s.frame.sortie.fuel;
         if fuel > 0.0 && !s.learn.no_runway {
-            o.text(&format!("FUEL {:.1}", fuel / 1000.0), [left + 14.0, foot + 38.0], Align::Left, 21.0, if fuel < 3_000.0 { AMBER } else { ink });
+            o.text(&format!("FUEL {:.1}", fuel / 1000.0), [start, foot + 62.0], Align::Left, 21.0, if fuel < 3_000.0 { AMBER } else { ink });
         }
     }
 
