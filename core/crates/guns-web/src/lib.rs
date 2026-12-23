@@ -348,9 +348,9 @@ impl Game {
         load_jet(&mut self.screen, [near, middle, far], color, detail)
     }
 
-    /// The big aircraft, which are nobody's to fly: three models, then their colour and detail.
-    pub fn heavies(&mut self, airlifter: &[u8], tanker: &[u8], radar: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
-        load_heavies_from(self.screen.renderer(), [airlifter, tanker, radar, color, detail]).map_err(failed)
+    /// The big aircraft, which are nobody's to fly: four models, then their colour and detail.
+    pub fn heavies(&mut self, airlifter: &[u8], open: &[u8], tanker: &[u8], radar: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
+        load_heavies_from(self.screen.renderer(), [airlifter, open, tanker, radar, color, detail]).map_err(failed)
     }
 
     pub fn cockpit(&mut self, model: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {

@@ -49,6 +49,8 @@ pub struct Shown<'a> {
     pub fault: Option<&'static str>,
     /// The helicopter, when it is flown and not the jet.
     pub helo: Option<&'a HeloPlay>,
+    /// The C-17 on the ground, when it is that.
+    pub back: Option<(&'a crate::back::Back, crate::back::page::View<'a>)>,
     pub land: &'a dyn Land,
     pub runway: Option<Runway>,
     /// The last landing, once its grade is sure.
@@ -130,7 +132,11 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     }
     // A menu for fingers needs the whole of a phone.
     let seen = s.menu.page == Page::Flying || s.menu.page == Page::Paused && s.glass.is_none();
-    if let Some(helo) = s.helo.filter(|_| seen) {
+    if let Some((back, view)) = &s.back {
+        if s.menu.page == Page::Flying {
+            crate::back::page::draw(&mut o, back, view);
+        }
+    } else if let Some(helo) = s.helo.filter(|_| seen) {
         let inside = s.view == View::Cockpit;
         let (flight, small) = (&helo.flight, s.glass.is_some());
         if helo.scene.is_none() { helo_view::write(&mut o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside, thumb: s.device == Device::Remote, small }); }
@@ -177,7 +183,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
     } else if let Some((words, ink)) =
-        advice(s).filter(|_| s.mission.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
+        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
     {
         note(&mut o, s, &words, 250.0, ink);
     }

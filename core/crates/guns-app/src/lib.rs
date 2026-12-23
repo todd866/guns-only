@@ -6,6 +6,7 @@
 
 mod app;
 mod assets;
+pub mod back;
 mod camera;
 pub mod career;
 pub mod circuit;

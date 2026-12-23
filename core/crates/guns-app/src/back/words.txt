@@ -1,0 +1,43 @@
+# What is said while a C-17 is backed up: read by scene/words.rs. `{n}` is a distance in feet, always true.
+# The loadmaster talks all the time. He is on the ramp and looks backwards, so nobody says left or right for a way to
+# turn: engines are counted from the pilot's left, and number one is number one whichever way you face.
+#
+# What may be true of a line:
+#   near  the nearest thing is within forty feet
+#   clear  there is nothing worth a number
+
+[clear] LOADMASTER*
+ | Clear to back.
+[straight] LOADMASTER*
+ | Straight back. {n}.
+[one] LOADMASTER*
+ | Turn towards number one.
+[four] LOADMASTER*
+ | Turn towards number four.
+[more] LOADMASTER*
+ | More turn.
+[less] LOADMASTER*
+ | Less turn.
+[left] LOADMASTER*
+clear | Left wing's good.
+!clear near | Left wing, {n}.
+!clear !near | Left wing's good. {n}.
+[right] LOADMASTER*
+clear | Right wing's good.
+!clear near | Right wing, {n}.
+!clear !near | Right wing's good. {n}.
+[tail] LOADMASTER*
+clear | Tail's good.
+!clear near | Tail, {n}.
+!clear !near | Tail's good. {n}.
+[feet] LOADMASTER*
+ | {n}.
+[stop] LOADMASTER*
+ | Stop.
+[cart] LOADMASTER*
+ | There's a light cart at the left wing.
+
+[backing] PILOT
+ | Backing.
+[stopping] PILOT
+ | Stopping.

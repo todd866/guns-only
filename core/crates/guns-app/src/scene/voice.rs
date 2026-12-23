@@ -50,6 +50,36 @@ impl Voice {
         &self.who
     }
 
+    /// The same voice with another scene's words.
+    pub fn with(words: Words) -> Voice {
+        Voice { words, ..Default::default() }
+    }
+
+    /// Say this at once, whatever was being said. `n` is what `{n}` stands for; `on` is a part of the line before.
+    /// Returns how long it takes.
+    pub fn now(&mut self, moment: &str, facts: &[&str], n: &str, on: bool) -> f64 {
+        let mut long = 0.0;
+        for mut said in self.words.find(moment, facts) {
+            // A number that is a sentence begins like one.
+            let capital = n.chars().next().map(|c| c.to_uppercase().collect::<String>() + &n[c.len_utf8()..]).unwrap_or_default();
+            said.text = said.text.replace(". {n}", &format!(". {capital}")).replace("{n}", n);
+            said.text = said.text.chars().next().map(|c| c.to_uppercase().collect::<String>() + &said.text[c.len_utf8()..]).unwrap_or_default();
+            long += takes(&said.text);
+            if !said.operator {
+                self.log.push(format!("{}: {}", said.who, said.text));
+                self.other = Some((said, 0.0, long));
+                continue;
+            }
+            if !on {
+                self.hers.clear();
+            }
+            self.counting = false;
+            self.left = long + 3.0;
+            self.speak(said.who, said.text);
+        }
+        long
+    }
+
     /// Say this when there is room for it.
     pub fn say(&mut self, moment: &str, facts: &[&str]) {
         for said in self.words.find(moment, facts) {

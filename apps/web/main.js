@@ -147,7 +147,7 @@ async function bringTheRest(game, module, first, room, map) {
     console.log(`[guns] page: the cockpit is ready after ${since()}`);
   };
   const heavies = async () => {
-    const names = ["airlifter", "tanker", "radar", "heavies_color", "heavies_detail"];
+    const names = ["airlifter", "airlifter_open", "tanker", "radar", "heavies_color", "heavies_detail"];
     const f = await load(names);
     await nextPicture();
     game.heavies(...names.map(name => f[name]));

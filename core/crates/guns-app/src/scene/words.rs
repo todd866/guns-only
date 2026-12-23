@@ -56,6 +56,11 @@ fn read(text: &str) -> Vec<Entry> {
 }
 
 impl Words {
+    /// Only these.
+    pub fn of(text: &str) -> Words {
+        Words { entries: read(text) }
+    }
+
     /// Words from elsewhere, in place of ours for every moment that they have.
     pub fn add(&mut self, text: &str) {
         let theirs = read(text);

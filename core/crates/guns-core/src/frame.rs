@@ -31,6 +31,8 @@ pub enum JetKind {
     /// Big ones that fly in company: something that carries, something that gives fuel, and the old white
     /// jet with the dish.
     Airlifter,
+    /// The first of them on its wheels with its ramp down.
+    OpenAirlifter,
     Tanker,
     Radar,
 }
@@ -38,7 +40,7 @@ pub enum JetKind {
 impl JetKind {
     /// Flown by people who sit still for ten hours.
     pub fn is_heavy(self) -> bool {
-        matches!(self, JetKind::Airlifter | JetKind::Tanker | JetKind::Radar)
+        matches!(self, JetKind::Airlifter | JetKind::OpenAirlifter | JetKind::Tanker | JetKind::Radar)
     }
 }
 

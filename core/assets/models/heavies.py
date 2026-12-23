@@ -5,7 +5,8 @@ from memory.
 
     python3 heavies.py
 
-Writes airlifter.glb, tanker.glb, radar.glb, heavies_color.png and heavies_detail.png beside itself. Every
+Writes airlifter.glb, airlifter_open.glb, tanker.glb, radar.glb, heavies_color.png and heavies_detail.png beside
+itself. The open one stands on its wheels with its ramp down, and is seen close: by whoever stands on the ramp. Every
 face takes one plain colour from a small palette, so the pictures are tiny.
 """
 import json
@@ -20,6 +21,8 @@ PALETTE = {"grey": (128, 134, 139, 120), "dark": (52, 56, 60, 140), "white": (21
            "metal": (150, 150, 152, 70), "glass": (16, 20, 26, 30), "pale": (168, 173, 176, 115), "oil": (70, 58, 44, 170)}
 NAMES = list(PALETTE)
 CELL = 16
+# Heights in the open airlifter: what it stands on, and the floor of its hold.
+GROUND, FLOOR = -4.35, -2.75
 
 
 class Shape:
@@ -41,9 +44,9 @@ class Shape:
         faces = sum(n[j] * sum(self.normals[i][j] for i in (a, b, c)) for j in range(3))
         self.indices += [a, b, c] if faces >= 0 else [a, c, b]
 
-    def loft(self, rings, paint, sides=20, caps=True):
+    def loft(self, rings, paint, sides=20, caps=True, keep=lambda i, a: True, inside=False):
         """Rings of (z, half width, half height, y, x) from front to back. paint is a name, or a function of
-        ring and angle."""
+        ring and angle; keep says which parts there are; inside is for walls that are seen from within."""
         pick = paint if callable(paint) else lambda i, a: paint
         rows = []
         for i, (z, rx, ry, y, x) in enumerate(rings):
@@ -53,9 +56,11 @@ class Shape:
                          for a in (k / sides * math.tau for k in range(sides + 1))])
         for i in range(len(rings) - 1):
             for k in range(sides):
+                if not keep(i, (k + 0.5) / sides):
+                    continue
                 c = pick(i, (k + 0.5) / sides)
                 quad = [rows[i][k], rows[i][k + 1], rows[i + 1][k + 1], rows[i + 1][k]]
-                a, b, d, e = (self.corner(p, n, c) for p, n in quad)
+                a, b, d, e = (self.corner(p, [-v for v in n] if inside else n, c) for p, n in quad)
                 self.triangle(a, e, b)
                 self.triangle(b, e, d)
         if caps:
@@ -106,6 +111,24 @@ class Shape:
         for side in (1, -1):
             self.wing((side * x, y, z), (side * x, y + up, z - .5), (long, long * .8), (.35, .35), paint, both=False, upright=True)
 
+    def slab(self, corners, thick, paint):
+        """Four corners of its top, and how thick it is."""
+        below = [(x, y - thick, z) for x, y, z in corners]
+        middle = [sum(p[j] for p in corners + below) / 8 for j in range(3)]
+        self.face(corners, paint, middle)
+        self.face(below, paint, middle)
+        for k in range(4):
+            self.face([corners[k], corners[(k + 1) % 4], below[(k + 1) % 4], below[k]], paint, middle)
+
+    def wheel(self, x, y, z, r, wide):
+        round = [(y + r * math.cos(k / 12 * math.tau), z + r * math.sin(k / 12 * math.tau)) for k in range(12)]
+        middle = (x, y, z)
+        for side in (.5, -.5):
+            self.face([(x + side * wide, a, b) for a, b in round], "black", middle)
+        for k in range(12):
+            (a, b), (c, d) = round[k], round[(k + 1) % 12]
+            self.face([(x - .5 * wide, a, b), (x + .5 * wide, a, b), (x + .5 * wide, c, d), (x - .5 * wide, c, d)], "black", middle)
+
     def write(self, name):
         def pack(fmt, rows):
             return b"".join(struct.pack(fmt, *r) for r in rows)
@@ -133,11 +156,17 @@ class Shape:
         print(name, len(self.indices) // 3, "triangles", [round(h - l, 1) for l, h in zip(low, high)])
 
 
-def airlifter():
+def airlifter(open=False):
     s = Shape()
     windows = lambda i, a: "glass" if i == 2 and (a < .16 or a > .84) else "grey"
-    s.loft([(26.2, .1, .1, -.9, 0), (25.2, 1.3, 1.25, -.7, 0), (23.4, 2.5, 2.4, -.2, 0), (21.6, 3.2, 3.2, .1, 0), (18, 3.43, 3.55, .2, 0), (-6, 3.43, 3.55, .2, 0),
-            (-14, 3.0, 2.9, 1.0, 0), (-21, 1.9, 1.7, 2.2, 0), (-26.5, .5, .5, 3.0, 0)], windows)
+    front = [(26.2, .1, .1, -.9, 0), (25.2, 1.3, 1.25, -.7, 0), (23.4, 2.5, 2.4, -.2, 0), (21.6, 3.2, 3.2, .1, 0), (18, 3.43, 3.55, .2, 0), (-6, 3.43, 3.55, .2, 0)]
+    back = [(-14, 3.0, 2.9, 1.0, 0), (-21, 1.9, 1.7, 2.2, 0), (-26.5, .5, .5, 3.0, 0)]
+    if open:
+        hinge = (-10.5, 3.19, 3.18, .65, 0)
+        s.loft(front + [hinge] + back, windows, keep=lambda i, a: i not in (6, 7) or abs(a - .5) > .17)
+        hold(s, [(z, .965 * rx, .965 * ry, y, x) for z, rx, ry, y, x in [(2, 3.43, 3.55, .2, 0), front[-1], hinge] + back])
+    else:
+        s.loft(front + back, windows)
     # A fairing where the wing goes over, and the bulges the wheels fold into.
     s.loft([(10.5, .3, .3, 3.5, 0), (7, 2.6, 1.1, 3.6, 0), (-3, 2.6, 1.1, 3.6, 0), (-7.5, .3, .3, 3.4, 0)], "grey", 12)
     for side in (1, -1):
@@ -150,7 +179,30 @@ def airlifter():
     s.pylons(14.6, 1.9, 3.0, 1.1, 4.0, "grey")
     s.wing((0, 3.4, -15.5), (0, 13.2, -21.5), (9.0, 6.4), (1.1, .8), "grey", both=False, upright=True)
     s.wing((0, 13.3, -20.6), (9.9, 13.0, -26.2), (6.6, 2.6), (.7, .25), "grey")
-    s.write("airlifter.glb")
+    if open:
+        # To the published length and span, 53.0 and 51.8 metres.
+        s.places = [(1.0188 * x, y, .9637 * z) for x, y, z in s.places]
+    s.write("airlifter_open.glb" if open else "airlifter.glb")
+
+
+def hold(s, rings):
+    """The back of the hold, the ramp let down level with its floor, and the wheels it stands on."""
+    s.loft(rings, lambda i, a: "pale" if abs(a - .5) > .3 else "metal", inside=True, caps=False, keep=lambda i, a: i == 4 or abs(a - .5) > (.17 if i > 1 else .1))
+    s.slab([(-2.75, FLOOR, 2), (2.75, FLOOR, 2), (2.75, FLOOR, -10.4), (-2.75, FLOOR, -10.4)], .3, "metal")
+    s.slab([(-2.6, FLOOR, -10.5), (2.6, FLOOR, -10.5), (2.5, FLOOR - .25, -16.8), (-2.5, FLOOR - .25, -16.8)], .35, "metal")
+    # Rows for the rollers, and the edge that nobody steps over.
+    for x in (-1.5, -.6, .6, 1.5):
+        s.slab([(x - .11, FLOOR + .05, 2), (x + .11, FLOOR + .05, 2), (x + .11, FLOOR - .18, -16.2), (x - .11, FLOOR - .18, -16.2)], .06, "dark")
+    s.slab([(-2.5, FLOOR - .215, -16.45), (2.5, FLOOR - .215, -16.45), (2.5, FLOOR - .225, -16.8), (-2.5, FLOOR - .225, -16.8)], .05, "white")
+    # The rams that let it down.
+    for side in (1, -1):
+        s.wing((side * 2.62, FLOOR + .2, -14.4), (side * 2.75, FLOOR + 3.6, -11.8), (.16, .22), (.16, .22), "pale", both=False, upright=True)
+        for z in (2.6, 1.0, -1.6, -3.2):
+            for x in (2.75, 3.85):
+                s.wheel(side * x, GROUND + .62, z, .62, .5)
+        s.wheel(side * .42, GROUND + .5, 20.2, .5, .35)
+        s.wing((side * 3.3, GROUND + .6, 2.4), (side * 3.3, -2.6, 2.4), (5.2, 5.2), (.5, .5), "pale", both=False, upright=True)
+    s.wing((0, GROUND + .5, 20.4), (0, -2.8, 20.4), (.35, .35), (.3, .3), "pale", both=False, upright=True)
 
 
 def liner(s, long, r, paint, belly, span, sweep, engine):
@@ -207,6 +259,7 @@ def png(name, pixels, wide, high):
 
 
 airlifter()
+airlifter(open=True)
 tanker()
 radar()
 WIDE = CELL * len(NAMES)
