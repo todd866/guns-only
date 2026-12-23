@@ -12,6 +12,7 @@ use crate::comfort::Comfort;
 use crate::couch::PLACES;
 use crate::crew::{Crew, Role};
 use crate::teach::caption::Hold;
+use crate::tow::Tow;
 use crate::wheels::Wheels;
 use guns_core::Device;
 use guns_render::overlay::Overlay;
@@ -27,6 +28,10 @@ const DRIVER_BY_THUMB: &[Deed] = &[Deed::Go, Deed::Turn, Deed::Stop];
 const RAMP: &[Deed] = &[Deed::Say, Deed::Look, Deed::Turn, Deed::Stop];
 
 const AT_THE_WHEEL: &[Deed] = &[Deed::Faster, Deed::Turn, Deed::Stop, Deed::Reverse];
+
+/// Nobody goes backwards with a jet behind them until they have to.
+const ON_TOW: &[Deed] = &[Deed::Faster, Deed::Turn, Deed::Stop];
+const AT_THE_WING: &[Deed] = &[Deed::Go, Deed::Stop];
 
 /// No broader than the heading it hangs under.
 const BROAD: f32 = 540.0;
@@ -136,6 +141,17 @@ pub fn driving(w: &Wheels) -> Doing {
     Doing { seat: Seat::Wheels, deeds: AT_THE_WHEEL, now: vec![(Deed::Faster, did.goes), (Deed::Turn, did.steers), (Deed::Stop, did.brakes), (Deed::Reverse, did.backs)] }
 }
 
+/// Behind the tug there is a jet. Somebody who has driven it before needs nothing said.
+pub fn towing(t: &Tow, place: usize) -> Option<Doing> {
+    if t.stage != crate::tow::Stage::Towing {
+        return None;
+    }
+    if t.driver == Some(place) {
+        return Some(Doing { deeds: ON_TOW, ..driving(&t.wheels) });
+    }
+    (t.by_the_wing == Some(place)).then(|| Doing { seat: Seat::Wing, deeds: AT_THE_WING, now: vec![(Deed::Go, t.walker.has_run), (Deed::Stop, t.walker.has_stopped)] })
+}
+
 /// The control for it, what to call it, and what is worth knowing.
 fn asked(seat: Seat, deed: Deed, device: Device, plain: bool) -> (Move, [&'static str; 2]) {
     let thumb = device == Device::Remote;
@@ -160,6 +176,8 @@ fn asked(seat: Seat, deed: Deed, device: Device, plain: bool) -> (Move, [&'stati
         (Deed::Stop, Seat::Wheels) => (Move::Power(-1.0), ["BRAKE", ""]),
         (Deed::Reverse, _) if thumb => (Move::Fly([0.0, -1.0]), ["BACKWARDS", "STOP, AND KEEP HOLDING IT"]),
         (Deed::Reverse, _) => (Move::Power(-1.0), ["BACKWARDS", "STOP, AND KEEP HOLDING IT"]),
+        (Deed::Go, Seat::Wing) => (Move::Fly([1.0, 0.0]), ["THE OTHER WING", "WHERE YOU ARE, 10 FEET WILL DO"]),
+        (Deed::Stop, Seat::Wing) => (of(&["A"], &["SPACE"], &[[0.0, 0.0]]), ["STOP", "BEFORE IT IS TOO NEAR"]),
         (Deed::Say, Seat::Ramp) => (of(&["Y"], &["I"], &[[0.0, 1.0]]), ["STRAIGHT BACK", "IT MOVES WHEN YOU SAY SO"]),
         (Deed::Look, _) => (if keys { Move::Turn(1.0) } else { Move::Fly([1.0, 0.0]) }, ["LOOK AT A WING", "HOLD IT THERE"]),
         (Deed::Turn, Seat::Ramp) => (of(&["X", "B"], &["J", "L"], &[[-1.0, 0.0], [1.0, 0.0]]), ["TURN IT", "TOWARDS THAT SIDE"]),

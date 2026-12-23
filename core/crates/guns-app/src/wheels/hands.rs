@@ -21,6 +21,9 @@ pub struct Hands {
     stood: f64,
     landed: Option<[f32; 2]>,
     pub look: [f64; 2],
+    /// There is something heavy behind, so the lever is moved with care, whatever it is made of.
+    pub gentle: bool,
+    foot: f64,
 }
 
 impl Hands {
@@ -54,6 +57,11 @@ impl Hands {
         };
     }
 
+    /// Somebody wants to go, one way or the other.
+    pub fn goes(&self) -> bool {
+        self.lever > 0.05 || self.back && self.lever < -0.05
+    }
+
     pub fn rest(&mut self) {
         (self.wants, self.lever, self.handbrake) = (0.0, 0.0, false);
     }
@@ -61,16 +69,18 @@ impl Hands {
     /// Once for each tick. `speed` is along its nose.
     pub fn pedals(&mut self, speed: f64) -> Pedals {
         self.steer = if self.keys { approach(self.steer, self.wants, DT / if self.wants == 0.0 { 0.12 } else { 0.28 }) } else { self.wants };
+        self.foot = if self.gentle && self.lever > self.foot.max(0.0) { approach(self.foot.max(0.0), self.lever, DT / 3.0) } else { self.lever };
         let still = speed.abs() < 0.25;
         // A press from standing still is meant. One that has just stopped it may be, and takes a moment longer.
-        self.stood = if !still { 0.0 } else if self.lever > -0.1 { STANDS } else { self.stood + DT };
+        // With something behind it has to be let go first: whoever is told to stop holds the brake.
+        self.stood = if !still { 0.0 } else if self.lever > -0.1 { STANDS } else if self.gentle { self.stood } else { self.stood + DT };
         if self.lever > 0.1 && speed > -0.5 {
             self.back = false;
         } else if self.lever < -0.1 && still && self.stood >= STANDS {
             self.back = true;
         }
         // Backwards the lever has changed ends: back is more, and forward is the brake.
-        let go = if self.back { -self.lever } else { self.lever };
+        let go = if self.back { -self.lever } else { self.foot };
         Pedals { steer: self.steer, go, reverse: self.back, handbrake: self.handbrake }
     }
 }

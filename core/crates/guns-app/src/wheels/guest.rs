@@ -91,7 +91,7 @@ impl Guest {
         self.next = (self.next..self.places.len().min(self.next + 14)).min_by(|a, b| apart(at(*a), here).total_cmp(&apart(at(*b), here))).unwrap_or(self.next);
         let way = |a: [f64; 2], b: [f64; 2]| atan2(b[0] - a[0], b[1] - a[1]);
         let (steer, go) = if self.is_there() {
-            (0.0, if speed > 0.1 { -0.6 } else { 0.0 })
+            (0.0, if speed > 0.1 { if w.hands.gentle { -0.3 } else { -0.6 } } else { 0.0 })
         } else {
             let look = ((3.5 + 0.55 * speed.abs()) / APART) as usize;
             let off = wrap_pi(way(here, at(self.next + look.max(1))) - w.car.att.forward().heading());
@@ -101,11 +101,11 @@ impl Guest {
                 let n = self.next + k;
                 let bend = wrap_pi(way(at(n + 3), at(n + 6)) - way(at(n), at(n + 3))).abs();
                 let round = 3.0 * APART / bend.max(1e-3);
-                fast = fast.min((4.0 * round).sqrt() + 0.25 * k as f64 * APART).max(3.0);
+                fast = fast.min((4.0 * round).sqrt() + 0.25 * k as f64 * APART).max(self.fast.min(3.0));
             }
             ((2.2 * off).clamp(-1.0, 1.0), ((fast - speed) * 0.5).clamp(-0.8, 1.0))
         };
-        self.stuck = if go > 0.3 && speed < 0.4 { self.stuck + 1.0 / 60.0 } else { 0.0 };
+        self.stuck = if go > 0.3 && speed < 0.4 && !w.hands.gentle { self.stuck + 1.0 / 60.0 } else { 0.0 };
         if self.stuck > 1.2 {
             (self.stuck, self.backs) = (0.0, 2.2);
         }

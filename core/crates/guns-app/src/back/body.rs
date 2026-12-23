@@ -139,7 +139,7 @@ fn from_line(p: [f64; 2], [a, b]: Line) -> f64 {
     (sq(q[0] - d[0] * t) + sq(q[1] - d[1] * t)).sqrt()
 }
 
-fn between(a: Line, b: Line) -> f64 {
+pub(crate) fn between(a: Line, b: Line) -> f64 {
     let side = |[p, q]: Line, r: [f64; 2]| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
     if side(a, b[0]) * side(a, b[1]) < 0.0 && side(b, a[0]) * side(b, a[1]) < 0.0 {
         return 0.0;

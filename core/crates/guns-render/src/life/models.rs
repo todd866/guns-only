@@ -65,6 +65,9 @@ pub fn model(shape: Shape) -> Model {
         Shape::TruckCab => (driven::cab(), driven::cab(), [NOTHING; 2]),
         Shape::RoadWheel => (driven::road_wheel(), driven::road_wheel(), [NOTHING; 2]),
         Shape::HandWheel => (driven::hand_wheel(), driven::hand_wheel(), [NOTHING; 2]),
+        Shape::TowBar => (driven::tow_bar(), driven::tow_bar(), [[0.10, 0.05, 2.2, 0.0, 2.2, 0.8], NOTHING]),
+        Shape::Chock => (driven::chock(), driven::chock(), [NOTHING; 2]),
+        Shape::Line => (driven::line(), driven::line(), [NOTHING; 2]),
         Shape::Needle => (driven::needle(), driven::needle(), [NOTHING; 2]),
         Shape::Skid => (driven::skid(), driven::skid(), [NOTHING; 2]),
         Shape::Driver => (driven::driver(), driven::driver(), [NOTHING; 2]),
@@ -601,9 +604,12 @@ mod tests {
             let m = model(shape);
             let (near, far) = (m.near.indices.len() / 3, m.far.indices.len() / 3);
             println!("{shape:?}: {near} triangles near, {far} far, reach {:.2} m", m.reach);
-            assert!(near <= 700 && far <= near && far <= 440, "{shape:?}");
+            // What the player drives is always near, so it has no lighter copy.
+            let driven = shape as u8 >= Shape::OwnTug as u8;
+            assert!(if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 }, "{shape:?}");
             assert!(m.near.indices.iter().all(|i| (*i as usize) < m.near.corners.len()));
-            if m.reach > 1.6 && !matches!(shape, Shape::Boat) {
+            // What is driven has its wheels apart.
+            if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat) {
                 let low = m.near.corners.iter().map(|c| c.at[1]).fold(f32::MAX, f32::min);
                 assert!(low.abs() < 0.3, "{shape:?} stands at {low}");
             }

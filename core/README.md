@@ -98,6 +98,13 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 
 ## One radio between two
 
+- `guns-flight/src/car` is anything on four wheels: springs, tyres that share their grip between going and turning, and one set of
+  numbers for each vehicle in `makes.rs`. `tow.rs` is a jet on a bar behind it.
+- `guns-app/src/wheels` is driving about: `under.rs` finds what a wheel stands on and what is in the way, `hands.rs` is one lever and
+  a stick, `trail.rs` is smoke, dust and rubber. `guns-app/src/tow` is the tow; its figures are all in `rules.rs`.
+- `guns drive FOLDER 1280x720 truck behind 2 10 power` slides the truck about and keeps pictures, `to:EAST,NORTH@13` in place of
+  `power` goes there by road, and `guns tow FOLDER 1280x720 10 good two` tows the jet with two people. `cargo test -p guns-app --test
+  drive -- --ignored --nocapture` lists where the roads are too rough for a car.
 - `guns-app/src/nordo`: `signs.rs` is what a hand can look like, `hand.rs` turns held and tapped buttons into signs, `talk.rs` is who
   says what and who takes it for what, `home.rs` is the flying, `guest.rs` is the game when it is one of them, and people for tests.
 - `App::talk_with_hands(round, seats)` starts it. The same round and the same buttons give the same misunderstandings.

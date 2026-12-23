@@ -36,6 +36,7 @@ use crate::when::{Conditions, SEPTEMBER_4, weather_over};
 use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::tilt::{Reading, Tilt};
+use crate::tow::{self, Tow};
 use crate::wheels::{self, Wheels, Which};
 use crate::tower::{self, Tower, Waiting};
 use crate::teach::caption::Hold;
@@ -159,6 +160,8 @@ pub struct App {
     nordo: Option<Box<Nordo>>,
     /// And for something on four wheels.
     wheels: Option<Box<Wheels>>,
+    /// And for a jet that is towed.
+    tow: Option<Box<Tow>>,
     /// By [`Craft`]. The jet's are always here.
     files: [Files; 3],
     /// What is flown when it is not the helicopter.
@@ -319,6 +322,7 @@ impl App {
             back: None,
             nordo: None,
             wheels: None,
+            tow: None,
             files: [Files::Here, Files::Away, Files::Away],
             craft: Craft::Raptor,
             country: None,
@@ -448,7 +452,7 @@ impl App {
     }
 
     fn fly_about(&mut self) {
-        (self.run, self.waiting, self.runway, self.helo, self.back, self.nordo, self.wheels) = (None, None, None, None, None, None, None);
+        (self.run, self.waiting, self.runway, self.helo, self.back, self.nordo, self.wheels, self.tow) = (None, None, None, None, None, None, None, None);
         self.conditions = self.settings.when.conditions(self.land.map());
         self.restart();
     }
@@ -546,6 +550,9 @@ impl App {
         if let Some(back) = &self.back {
             return &back.visitors;
         }
+        if let Some(tow) = &self.tow {
+            return &tow.visitors;
+        }
         if let Some(nordo) = &self.nordo {
             return &nordo.visitors;
         }
@@ -592,7 +599,7 @@ impl App {
         if self.nordo.is_some() {
             return Buttons::None;
         }
-        if self.wheels.is_some() {
+        if self.wheels.is_some() || self.tow.as_ref().is_some_and(|t| t.drives() && t.stage == tow::Stage::Towing) {
             return Buttons::Speed;
         }
         if let Some(back) = &self.back {
@@ -651,14 +658,14 @@ impl App {
     /// What is being flown, or waited for, has something for a second person to do. A scene for two says so here; what each
     /// person does is then in `party`, by place, for as long as their controller works.
     fn takes_two(&self) -> bool {
-        self.helo.as_ref().is_some_and(HeloPlay::takes_two) || self.is_for_two() || matches!(self.bound, Some(Go::Back | Go::NoRadio)) || self.waits_for_a_crew()
+        self.helo.as_ref().is_some_and(HeloPlay::takes_two) || self.is_for_two() || matches!(self.bound, Some(Go::Back | Go::NoRadio | Go::Tow)) || self.waits_for_a_crew()
     }
     /// Something with rules of its own is on, beside the jet, which waits.
     fn is_aside(&self) -> bool {
         self.is_for_two() || self.wheels.is_some()
     }
     fn is_for_two(&self) -> bool {
-        self.back.is_some() || self.nordo.is_some()
+        self.back.is_some() || self.nordo.is_some() || self.tow.is_some()
     }
     fn waits_for_a_crew(&self) -> bool {
         self.bound == Some(Go::Crew)
@@ -670,7 +677,7 @@ impl App {
             log::info!("{news:?}");
             if let News::Joined(_) = news {
                 self.play(Cue::Choose);
-                let waits = self.waits_for_a_crew() || self.is_for_two() || matches!(self.bound, Some(Go::Back | Go::NoRadio));
+                let waits = self.waits_for_a_crew() || self.is_for_two() || matches!(self.bound, Some(Go::Back | Go::NoRadio | Go::Tow));
                 match &mut self.helo {
                     Some(helo) if helo.takes_two() => {
                         helo.becomes_a_crew();
@@ -694,6 +701,9 @@ impl App {
         }
         if let Some(back) = &mut self.back {
             back.meet(people, party.hands.map(|h| h.is_some()));
+        }
+        if let Some(tow) = &mut self.tow {
+            tow.meet(people, party.hands.map(|h| h.is_some()));
         }
         if let Some(nordo) = &mut self.nordo {
             nordo.meet(people, party.hands.map(|h| h.is_some()));
@@ -784,6 +794,9 @@ impl App {
                 } else if let Some(nordo) = &mut self.nordo {
                     nordo.tick();
                     nordo.frame()
+                } else if let Some(tow) = &mut self.tow {
+                    tow.tick(self.land.as_ref(), self.country.as_deref());
+                    tow.frame(self.land.as_ref())
                 } else if let Some(wheels) = &mut self.wheels {
                     let others = self.life.as_ref().map(|l| wheels::going_by(l, self.now.time)).unwrap_or_default();
                     wheels.hooted = self.life.as_mut().and_then(|l| l.give_way(wheels.car.pos, guns_core::DT));
@@ -836,6 +849,10 @@ impl App {
             }
             if let Some(back) = &mut self.back {
                 back.follow(step.elapsed);
+            }
+            if let Some(tow) = &mut self.tow {
+                tow.wheels.inside = self.settings.view == View::Cockpit;
+                tow.follow(step.blend, step.elapsed);
             }
             if let Some(wheels) = &mut self.wheels {
                 wheels.inside = self.settings.view == View::Cockpit;
@@ -1337,6 +1354,7 @@ impl App {
         let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
         match &self.helo {
             Some(play) => self.sound.listen_helo(self.seen_at, &self.shown, &play.flight, ear, playing, &self.settings),
+            None if let Some(tow) = &self.tow => self.sound.listen_drive(self.seen_at, &tow.wheels, playing, &self.settings),
             None if let Some(wheels) = &self.wheels => self.sound.listen_drive(self.seen_at, wheels, playing, &self.settings),
             None if self.nordo.is_some() => self.sound.listen_beside(self.seen_at, &self.shown, playing, &self.settings),
             None if self.back.is_some() => self.sound.listen_back(self.seen_at, &self.shown, playing, &self.settings),
@@ -1472,21 +1490,28 @@ impl App {
             self.settings.help = true;
         }
         if go == Go::NoRadio {
-            (self.run, self.waiting, self.runway, self.helo, self.back, self.wheels) = (None, None, None, None, None, None);
+            (self.run, self.waiting, self.runway, self.helo, self.back, self.wheels, self.tow) = (None, None, None, None, None, None, None);
             self.school.dismiss();
             self.craft = craft;
             let round = (self.seen_at * 60.0) as u64;
             self.talk_with_hands(round, [Some(0), None]);
             return true;
         }
+        if go == Go::Tow {
+            (self.run, self.waiting, self.runway, self.helo, self.back, self.nordo, self.wheels) = (None, None, None, None, None, None, None);
+            self.school.dismiss();
+            self.settings.view = View::Chase;
+            self.pull(Tow::new(self.land.as_ref()));
+            return true;
+        }
         if go == Go::Drive {
-            (self.run, self.waiting, self.runway, self.helo, self.back, self.nordo) = (None, None, None, None, None, None);
+            (self.run, self.waiting, self.runway, self.helo, self.back, self.nordo, self.tow) = (None, None, None, None, None, None, None);
             self.school.dismiss();
             self.drive(Wheels::new(Which::Tug, self.land.as_ref()));
             return true;
         }
         if go == Go::Back {
-            (self.run, self.waiting, self.runway, self.helo, self.nordo, self.wheels) = (None, None, None, None, None, None);
+            (self.run, self.waiting, self.runway, self.helo, self.nordo, self.wheels, self.tow) = (None, None, None, None, None, None, None);
             self.school.dismiss();
             self.back_up(Back::default());
             return true;
@@ -1549,8 +1574,11 @@ impl App {
         } else if let Some(life) = &mut self.life {
             let sight = Sight::new(camera.eye, camera.att, camera.fov_y, display.0 as f64 / display.1.max(1) as f64);
             renderer.life.show(life.picture(&sight, self.shown.time));
-        } else if self.wheels.is_some() {
+        } else if self.wheels.is_some() || self.tow.is_some() {
             renderer.life.show(&Picture::default());
+        }
+        if let Some(tow) = &self.tow {
+            renderer.life.show_also(tow.bodies(self.land.as_ref()), []);
         }
         if let Some(wheels) = &self.wheels {
             renderer.life.show_also(wheels.bodies(), wheels.puffs(camera.eye, self.land.as_ref()));
@@ -1604,6 +1632,9 @@ impl App {
         if let Some(nordo) = &mut self.nordo {
             nordo.rest();
         }
+        if let Some(tow) = &mut self.tow {
+            tow.rest();
+        }
         if let Some(wheels) = &mut self.wheels {
             wheels.rest();
         }
@@ -1653,6 +1684,16 @@ impl App {
                     all[0] = Some(*input);
                 }
                 for order in nordo.read(&all, wide, self.glass, dt, self.land.as_ref()) {
+                    self.order(order, raw);
+                }
+                rest
+            }
+            Page::Flying if let Some(tow) = &mut self.tow => {
+                let mut all = self.party;
+                if all[0].is_some() || self.couch.people() == 0 {
+                    all[0] = Some(*input);
+                }
+                for order in tow.read(&all, self.land.as_ref()) {
                     self.order(order, raw);
                 }
                 rest
@@ -1831,7 +1872,8 @@ impl App {
             }
             return;
         }
-        if crew.is_none() && back.is_none() {
+        let tow = self.tow.as_deref();
+        if crew.is_none() && back.is_none() && tow.is_none() {
             if self.couch.people() < 2 {
                 self.sofa.leave();
             }
@@ -1847,7 +1889,7 @@ impl App {
                 _ if !here || place == 0 && !self.settings.help => None,
                 (Some(crew), _) => sofa::crewed(crew, place),
                 (_, Some(back)) => sofa::backed(back, &self.sofa, known, place),
-                _ => None,
+                _ => tow.and_then(|t| sofa::towing(t, place)),
             };
             news |= self.sofa.step(place, doing, known, dt);
             // A go that went well needed nothing more.
@@ -2090,6 +2132,10 @@ impl App {
                 back.swap();
                 self.go(Page::Flying, raw);
             }
+            Choice::Seats if let Some(tow) = &mut self.tow => {
+                tow.swap();
+                self.go(Page::Flying, raw);
+            }
             Choice::Seats if let Some(nordo) = &mut self.nordo => {
                 nordo.swap(self.land.as_ref());
                 self.go(Page::Flying, raw);
@@ -2129,7 +2175,7 @@ impl App {
             }
             Choice::Classic => self.leaving = true,
             Choice::End => {
-                (self.run, self.runway, self.helo, self.back, self.nordo, self.wheels, self.craft) = (None, None, None, None, None, None, Craft::Raptor);
+                (self.run, self.runway, self.helo, self.back, self.nordo, self.wheels, self.tow, self.craft) = (None, None, None, None, None, None, None, Craft::Raptor);
                 self.begin = Begin::Air;
                 self.restart();
                 self.go(Page::Title, raw);
@@ -2372,6 +2418,9 @@ impl App {
         if let Some(back) = self.back.take() {
             return self.back_up(back.again());
         }
+        if let Some(tow) = self.tow.take() {
+            return self.pull(tow.again(self.land.as_ref()));
+        }
         if let Some(wheels) = self.wheels.take() {
             return self.drive(wheels.again(self.land.as_ref()));
         }
@@ -2422,6 +2471,16 @@ impl App {
         self.wheels = Some(Box::new(wheels));
         self.first_moment();
     }
+    /// Tow a jet.
+    pub fn pull(&mut self, tow: Tow) {
+        self.now = tow.frame(self.land.as_ref());
+        self.tow = Some(Box::new(tow));
+        self.first_moment();
+        self.conditions = Conditions::north(self.land.map(), SEPTEMBER_4, 16.0, weather_over(self.land.map()));
+    }
+    pub fn towing(&self) -> Option<&Tow> {
+        self.tow.as_deref()
+    }
     pub fn driving(&self) -> Option<&Wheels> {
         self.wheels.as_deref()
     }
@@ -2448,7 +2507,7 @@ impl App {
     }
 
     fn fly_helicopter(&mut self, helo: HeloPlay) {
-        (self.back, self.nordo, self.wheels) = (None, None, None);
+        (self.back, self.nordo, self.wheels, self.tow) = (None, None, None, None);
         self.now = helo.frame(self.land.as_ref());
         self.helo = Some(helo);
         self.first_moment();
@@ -2462,7 +2521,7 @@ impl App {
         }
         self.told_fuel = 0;
         self.tower = None;
-        (self.helo, self.back, self.nordo, self.wheels) = (None, None, None, None);
+        (self.helo, self.back, self.nordo, self.wheels, self.tow) = (None, None, None, None, None);
         self.now = self.flight.frame(self.land.as_ref());
         self.school.join(&mut self.now, self.land.as_ref());
         self.first_moment();
@@ -2588,6 +2647,7 @@ impl App {
         let rumble = match self.crashed() {
             _ if !flying => [0.0; 2],
             Some(t) => [(1.0 - 2.0 * t).max(0.0) as f32; 2],
+            None if let Some(tow) = &self.tow => tow.wheels.rumble(),
             None if let Some(wheels) = &self.wheels => wheels.rumble(),
             None if self.is_aside() => self.back.as_ref().and_then(|b| b.bump).map_or([0.0; 2], |t| [(1.0 - 2.0 * t).max(0.0) as f32; 2]),
             None if self.thump > 0.0 => [self.thump.min(1.0) as f32; 2],
@@ -2643,6 +2703,9 @@ impl App {
     fn camera_from(&self, view: View) -> (Camera, Seat) {
         if let Some(back) = &self.back {
             return (back.camera(&self.shown.player), Seat::Outside);
+        }
+        if let Some(tow) = &self.tow {
+            return (tow.camera(self.land.as_ref()), Seat::Outside);
         }
         if let Some(wheels) = &self.wheels {
             return (wheels.camera(self.land.as_ref()), Seat::Outside);
@@ -2745,6 +2808,7 @@ impl App {
                 },
                 back: self.back.as_deref().map(|back| (back, BackView { camera: &camera, glass: self.glass, sofa: &self.sofa, time: self.seconds, floor: self.shown.player.pos.y - back::body::STANDS })),
                 nordo: self.nordo.as_deref(),
+                tow: self.tow.as_deref().map(|t| (t, tow::page::View { camera: &camera, glass: self.glass, sofa: &self.sofa, time: self.seconds, land: self.land.as_ref() })),
                 wheels: self.wheels.as_deref().map(|w| (w, wheels::page::View { glass: self.glass, sofa: &self.sofa, time: self.seconds })),
                 helo: self.helo.as_ref(),
                 sofa: &self.sofa,

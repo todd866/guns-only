@@ -2,7 +2,7 @@
 //! them than the traffic has. The wheels are apart, because each turns by itself. The middle of each is on the ground
 //! under its centre of weight: see guns-flight/src/car/makes.rs for where the axles are.
 
-use super::shape::{Ink, Solid, Stuff, ink, own};
+use super::shape::{Ink, Joint, Solid, Stuff, ink, own};
 
 const PAINT: Ink = own(1.0, Stuff::Paint);
 const DARK: Ink = own(0.55, Stuff::Paint);
@@ -257,6 +257,38 @@ pub fn road_wheel() -> Solid {
     s
 }
 
+/// A bar with a fork at the wheel, an eye at the hook, and two small wheels to walk it about on.
+pub fn tow_bar() -> Solid {
+    let mut s = Solid::default();
+    s.limb([0.0, 0.0, 0.45], [0.0, 0.06, 4.25], [0.055, 0.050], &PAINT);
+    both(|h| s.limb([0.0, 0.0, 0.55], [0.19 * h, 0.0, 0.0], [0.040, 0.034], &PAINT));
+    s.limb([-0.24, 0.0, 0.0], [0.24, 0.0, 0.0], [0.030, 0.030], &STEEL);
+    s.limb([0.0, 0.06, 4.20], [0.0, 0.08, 4.42], [0.075, 0.060], &STEEL);
+    both(|h| {
+        s.limb([0.0, 0.0, 1.5], [0.30 * h, -0.20, 1.5], [0.025, 0.022], &STEEL);
+        s.limb([0.27 * h, -0.24, 1.5], [0.36 * h, -0.24, 1.5], [0.13, 0.13], &RUBBER);
+    });
+    for z in [2.2, 2.7, 3.2] {
+        s.block([-0.062, -0.03, z], [0.062, 0.095, z + 0.22], &RUBBER);
+    }
+    s
+}
+
+/// A block with a slope to it, facing back along z.
+pub fn chock() -> Solid {
+    let mut s = Solid::default();
+    s.slab(&[[-0.12, 0.0, 0.26], [0.10, 0.19, 0.26], [0.13, 0.0, 0.26]], &PAINT, &PAINT);
+    s
+}
+
+/// Paint on the ground, a metre of it along z.
+pub fn line() -> Solid {
+    let mut s = Solid::default();
+    s.moves(Joint::Flat);
+    s.sheet(&[[-0.09, 0.0, -0.02], [0.09, 0.0, -0.02], [0.09, 0.0, 1.02], [-0.09, 0.0, 1.02]], &own(1.0, Stuff::Dull));
+    s
+}
+
 /// The hand of a dial.
 pub fn needle() -> Solid {
     let mut s = Solid::default();
@@ -268,6 +300,7 @@ pub fn needle() -> Solid {
 /// Rubber on the road, lengthwise.
 pub fn skid() -> Solid {
     let mut s = Solid::default();
+    s.moves(Joint::Flat);
     s.sheet(&[[-0.10, 0.0, -0.27], [0.10, 0.0, -0.27], [0.10, 0.0, 0.27], [-0.10, 0.0, 0.27]], &ink([0.030, 0.029, 0.028], Stuff::Dull));
     s
 }

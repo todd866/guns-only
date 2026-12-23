@@ -5,6 +5,7 @@ use guns_app::wheels::under::Built;
 use guns_app::wheels::{Wheels, Which};
 use guns_app::{Land, Terrain};
 use guns_core::Device;
+use guns_core::math::sq;
 use guns_core::units::to_deg;
 use guns_render::guns_world::{Ground, Pack, roads::Roads, towns::Towns};
 use std::sync::{Arc, LazyLock};
@@ -87,7 +88,7 @@ fn where_the_roads_are_rough() {
         let mut high = f64::NAN;
         let (mut last, mut far): (Vec<f64>, f64) = (Vec::new(), 0.0);
         for pair in places.windows(2) {
-            let long = ((pair[1][0] - pair[0][0]).powi(2) + (pair[1][1] - pair[0][1]).powi(2)).sqrt();
+            let long = (sq(pair[1][0] - pair[0][0]) + sq(pair[1][1] - pair[0][1])).sqrt();
             for k in 0..(long / 0.5).ceil() as usize {
                 let t = k as f64 * 0.5 / long;
                 let at = [pair[0][0] + (pair[1][0] - pair[0][0]) * t, pair[0][1] + (pair[1][1] - pair[0][1]) * t];

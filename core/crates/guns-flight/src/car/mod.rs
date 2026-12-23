@@ -5,6 +5,7 @@
 //! does comes from that. The numbers of each vehicle are in makes.rs.
 
 pub mod makes;
+pub mod tow;
 
 pub use makes::Make;
 
@@ -144,7 +145,7 @@ impl Car {
         let mut twist = V3::ZERO;
         // The air, and what the engine can do at this speed.
         let fast = self.vel.length();
-        force = force - self.vel * (0.5 * 1.2 * m.blunt * fast);
+        force -= self.vel * (0.5 * 1.2 * m.blunt * fast);
         let way = if pedals.reverse { -1.0 } else { 1.0 };
         let limit = if pedals.reverse { m.back_speed } else { m.top_speed };
         let going = (speed * way).max(0.0);
@@ -223,10 +224,10 @@ impl Car {
             twist = twist + arm.cross(n * load) + (arm + up * (m.stiff * m.high)).cross(push);
         }
         if let Some((pull, at)) = self.pulled {
-            force = force + pull;
-            twist = twist + (at - self.pos).cross(pull);
+            force += pull;
+            twist += (at - self.pos).cross(pull);
         }
-        self.vel = self.vel + force * (STEP / m.weight);
+        self.vel += force * (STEP / m.weight);
         // Turning is worked out in its own axes, where how hard it is to turn does not change.
         let mine = self.att.unrotate(twist);
         let mut w = self.att.unrotate(self.spin);
@@ -237,10 +238,10 @@ impl Car {
             let back = self.att.unrotate(up.cross(V3::UP));
             w = w + back * (9.0 * STEP / 0.5) - v3(w.x, 0.0, w.z) * (2.5 * STEP);
         }
-        w = w + v3(mine.x / (m.weight * a), mine.y / (m.weight * b), mine.z / (m.weight * c)) * STEP;
-        w = w * (1.0 - 0.25 * STEP);
+        w += v3(mine.x / (m.weight * a), mine.y / (m.weight * b), mine.z / (m.weight * c)) * STEP;
+        w *= 1.0 - 0.25 * STEP;
         self.spin = self.att.rotate(w);
-        self.pos = self.pos + self.vel * STEP;
+        self.pos += self.vel * STEP;
         // The floor of it lies on the ground when the springs have no more to give.
         let ground = under(self.pos.x, self.pos.z);
         let low = ground.height + 0.45 * m.high - self.pos.y;
@@ -264,7 +265,7 @@ impl Car {
     /// Something solid is `deep` metres inside it at a place. It is pushed out, and gives a little: nothing here breaks.
     pub fn bump(&mut self, at: V3, out: V3, deep: f64, vel: V3) {
         let m = self.make;
-        self.pos = self.pos + out * (deep.min(0.25) * 0.6);
+        self.pos += out * (deep.min(0.25) * 0.6);
         let arm = (at - self.pos).flat();
         let v = self.vel + self.spin.cross(arm) - vel;
         let into = -v.dot(out);
@@ -277,8 +278,8 @@ impl Car {
         let scrape = v.reject(out).flat();
         let rub = scrape.unit_or(V3::ZERO) * -(0.25 * give).min(scrape.length() / heavy * 0.5);
         let push = out * give + rub;
-        self.vel = self.vel + push * (1.0 / m.weight);
-        self.spin = self.spin + V3::UP * (arm.cross(push).y / (m.weight * m.lazy[1]));
+        self.vel += push * (1.0 / m.weight);
+        self.spin += V3::UP * (arm.cross(push).y / (m.weight * m.lazy[1]));
         self.hit = self.hit.max(into);
     }
 }

@@ -162,6 +162,18 @@ impl Wheels {
         self.hands.rest();
     }
 
+    /// Put this one here as it was at another moment.
+    pub fn put(&mut self, car: Car) {
+        self.car = car;
+        (self.car.vel, self.car.spin, self.car.pulled) = (V3::ZERO, V3::ZERO, None);
+        let pose = Pose::of(&self.car);
+        (self.before, self.now, self.shown) = (pose, pose, pose);
+    }
+    /// Where the hook at its back is in the picture.
+    pub fn shown_hook(&self) -> V3 {
+        self.shown.floor + self.shown.att.rotate(v3(0.0, 0.55, -self.car.make.tail - 0.12))
+    }
+
     /// One tick, among these others that stand or go about on the ground.
     pub fn tick(&mut self, land: &dyn Land, country: Option<&dyn Country>, others: &[Solid]) {
         self.time += guns_core::DT;
@@ -177,8 +189,8 @@ impl Wheels {
         self.loose = self.car.wheels.map(|w| if self.near.footing([w.at.x, w.at.z], high, land, country).grip < 0.9 { 1.0 } else { 0.0 });
         self.trail.tick(&self.car, self.loose, self.time);
         let speed = self.car.speed();
-        self.tried.goes |= speed > 2.5 && pedals.go > 0.2;
-        self.tried.steers |= speed.abs() > 1.0 && self.car.steer.abs() > 0.12;
+        self.tried.goes |= speed > if self.hands.gentle { 0.8 } else { 2.5 } && pedals.go > 0.2;
+        self.tried.steers |= speed.abs() > 0.8 && self.car.steer.abs() > 0.12;
         self.tried.brakes |= speed > 0.8 && pedals.go < -0.3;
         self.tried.backs |= speed < -0.6;
         self.tried.slides |= pedals.handbrake && speed > 3.0;

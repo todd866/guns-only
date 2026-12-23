@@ -56,8 +56,10 @@ pub enum Seat {
     Back,
     Ramp,
     Wheels,
+    /// At the wing of a jet that is towed.
+    Wing,
 }
-pub const SEATS: [(&str, Seat); 8] = [("jet", Seat::Jet), ("trainer", Seat::Trainer), ("helicopter", Seat::Helicopter), ("pilot", Seat::Pilot), ("hoist", Seat::Hoist), ("back", Seat::Back), ("ramp", Seat::Ramp), ("wheels", Seat::Wheels)];
+pub const SEATS: [(&str, Seat); 9] = [("jet", Seat::Jet), ("trainer", Seat::Trainer), ("helicopter", Seat::Helicopter), ("pilot", Seat::Pilot), ("hoist", Seat::Hoist), ("back", Seat::Back), ("ramp", Seat::Ramp), ("wheels", Seat::Wheels), ("wing", Seat::Wing)];
 
 pub const JET: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake, Deed::Round, Deed::Low, Deed::Over];
 /// With easy flying, or a remote.

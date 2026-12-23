@@ -280,11 +280,12 @@ impl Life {
         gpu.queue.write_buffer(&self.glows, 0, bytemuck::cast_slice(&self.glow_rows));
     }
 
-    fn draw_bodies(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Those that stand, or those that lie flat on the ground.
+    fn draw_bodies(&self, pass: &mut wgpu::RenderPass<'_>, flat: bool) {
         pass.set_vertex_buffer(0, self.corners.slice(..));
         pass.set_vertex_buffer(1, self.ones.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (k, (first, end)) in self.batches.iter().enumerate() {
+        for (k, (first, end)) in self.batches.iter().enumerate().filter(|(k, _)| Shape::ALL[k / 2].is_flat() == flat) {
             let span = self.kinds[k / 2].spans[k % 2];
             if end > first {
                 pass.draw_indexed(span.first..span.first + span.count, 0, *first..*end);
@@ -295,12 +296,17 @@ impl Life {
     pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
         if !self.rows.is_empty() {
             pass.set_pipeline(&self.body);
-            self.draw_bodies(pass);
+            self.draw_bodies(pass, false);
         }
     }
 
     /// Shadows, dust and lamps, once the land and the sky are there.
     pub fn draw_clear(&self, pass: &mut wgpu::RenderPass<'_>) {
+        // Paving is laid over the ground after everything solid, so paint and rubber on it come later still.
+        if !self.rows.is_empty() {
+            pass.set_pipeline(&self.body);
+            self.draw_bodies(pass, true);
+        }
         if !self.wake_rows.is_empty() {
             pass.set_pipeline(&self.wake);
             pass.set_bind_group(1, &self.folds, &[]);
@@ -331,7 +337,7 @@ impl Life {
         if let Some((pipeline, group)) = self.motion.as_ref().filter(|_| !self.rows.is_empty()) {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, group, &[]);
-            self.draw_bodies(pass);
+            self.draw_bodies(pass, false);
         }
     }
 }
