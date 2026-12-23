@@ -21,6 +21,8 @@ use crate::help::Ring;
 use crate::teach::grip;
 use crate::hud::{self, Card, Learn, Shown};
 use crate::land::{Land, Watered};
+use crate::inbox::Inbox;
+use crate::inbox::office::{Did as Mailed, Office, Room};
 use crate::menu::{Choice, Elsewhere, Go, Menu, Page, Reader};
 use crate::mission::camera_work::Snap;
 use crate::mission::judge::head_toward;
@@ -240,6 +242,9 @@ pub struct App {
     desk: Option<Desk>,
     /// The page of things to fly, while it is open.
     elsewhere: Option<Elsewhere>,
+    /// The mail of a campaign, and the page it is read on while that is open.
+    inbox: Inbox,
+    office: Option<Office>,
     /// Whoever is in the tower of the runway he is coming to, and a press of the button to talk to them.
     tower: Option<Tower>,
     talk: bool,
@@ -379,6 +384,8 @@ impl App {
             told_more: false,
             desk: None,
             elsewhere: None,
+            inbox: Inbox::read(saved),
+            office: None,
             tower: None,
             talk: false,
             runway: None,
@@ -1005,7 +1012,7 @@ impl App {
         if self.card == Some(Card::Steer) {
             return g.steer_at(self.wide(), &input) == Some(Steer::Tilt);
         }
-        if self.card.is_some() || self.desk.is_some() || self.elsewhere.is_some() {
+        if self.card.is_some() || self.desk.is_some() || self.elsewhere.is_some() || self.office.is_some() {
             return false;
         }
         let choices = self.menu.choices();
@@ -1839,6 +1846,10 @@ impl App {
                 }
                 rest
             }
+            Page::Paused if self.office.is_some() => {
+                self.at_the_mail(input, raw);
+                rest
+            }
             Page::Paused if self.desk.is_some() => {
                 self.at_the_desk(input, raw);
                 rest
@@ -2250,6 +2261,11 @@ impl App {
                 self.elsewhere = Some(Elsewhere { map: self.land.map(), craft: if self.helo.is_some() { Craft::Heron } else { self.craft }, phone: self.glass.is_some(), lit: 0 });
                 self.reader = Reader::default();
             }
+            Choice::Mail => {
+                self.office = Some(Office::new(&mut self.inbox));
+                self.reader = Reader::default();
+                self.unsaved = true;
+            }
             Choice::HelicopterHelp => self.change_handling(),
             Choice::Seats if let Some(back) = &mut self.back => {
                 back.swap();
@@ -2322,6 +2338,7 @@ impl App {
         self.menu = Menu { page, item: 0, ..self.menu };
         self.desk = None;
         self.elsewhere = None;
+        self.office = None;
         self.gate.close(raw);
         self.reader = Reader::default();
         self.card = None;
@@ -2329,6 +2346,47 @@ impl App {
 
     fn turn_card(&mut self, card: Card) {
         self.card = if self.card == Some(card) { None } else { Some(card) };
+    }
+
+    /// The days of a campaign, as a pack: see inbox/mail.rs. Without any, the menu says nothing about mail.
+    pub fn give_mail(&mut self, pack: &str) {
+        match crate::inbox::mail::pack(pack) {
+            Ok(days) => self.inbox.days = days,
+            Err(faults) => faults.iter().for_each(|f| log::error!("mail: line {}: {}", f.line, f.what)),
+        }
+        self.menu.mail = !self.inbox.days.is_empty();
+    }
+
+    fn at_the_mail(&mut self, input: &DeviceInput, raw: &DeviceInput) {
+        let p = self.reader.read(input);
+        let room = Room { glass: self.glass, wide: self.wide() };
+        let tap = (self.device == Device::Touch && p.choose).then(|| [(input.touch[0] + 1.0) * 0.5 * room.wide, (1.0 - input.touch[1]) * 0.5 * HEIGHT]);
+        let Some(office) = &mut self.office else { return };
+        match office.obey(&mut self.inbox, p, tap, &room) {
+            Mailed::Nothing => {}
+            Mailed::Moved => self.play(Cue::Move),
+            Mailed::Leave => {
+                self.office = None;
+                self.play(Cue::Back);
+            }
+            Mailed::Chose => {
+                self.unsaved = true;
+                self.play(Cue::Choose);
+            }
+            Mailed::Fly(go) => {
+                self.play(Cue::Choose);
+                self.fly_to(go, raw);
+            }
+        }
+    }
+    /// Whether letters are for the mail, and a letter of them.
+    pub fn writes(&self) -> bool {
+        self.office.as_ref().is_some_and(Office::writes)
+    }
+    pub fn write(&mut self, letter: char) {
+        if let Some(office) = &mut self.office {
+            office.write(letter, &self.inbox);
+        }
     }
 
     /// The page of things to fly. One press goes there.
@@ -2843,7 +2901,7 @@ impl App {
 
     /// Settings to keep, once after each change.
     pub fn unsaved(&mut self) -> Option<String> {
-        std::mem::take(&mut self.unsaved).then(|| self.settings.write() + &self.career.write() + &self.school.teacher.known.write())
+        std::mem::take(&mut self.unsaved).then(|| self.settings.write() + &self.inbox.write() + &self.career.write() + &self.school.teacher.known.write())
     }
 
     fn camera(&self) -> (Camera, Seat) {
@@ -3046,7 +3104,7 @@ impl App {
                 veil: self.veil.thick.max(self.helo.as_ref().and_then(|h| h.scene.as_ref()).map_or(0.0, Scene::veil)) as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,
-                learn: Learn { desk: self.desk, elsewhere: self.elsewhere, radio: self.on_the_radio(), ..self.school.learn(&self.now) },
+                learn: Learn { desk: self.desk, office: self.office.as_ref().map(|o| (o, &self.inbox)), elsewhere: self.elsewhere, radio: self.on_the_radio(), ..self.school.learn(&self.now) },
                 glass: self.glass,
             },
             display,

@@ -99,6 +99,8 @@ pub struct Learn<'a> {
     pub grip: crate::teach::Grip,
     pub hands: bool,
     pub desk: Option<Desk>,
+    /// The mail, while somebody is at it.
+    pub office: Option<(&'a crate::inbox::office::Office, &'a crate::inbox::Inbox)>,
     /// The line lit on the page of things to fly, while it is open.
     pub elsewhere: Option<Elsewhere>,
     /// Words on the radio, and whether the player may say the next ones.
@@ -262,6 +264,10 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         }
     }
     match (s.menu.page, &s.glass) {
+        (Page::Paused, _) if let Some((office, inbox)) = s.learn.office => {
+            let room = crate::inbox::office::Room { glass: s.glass, wide: o.width };
+            office.draw(&mut o, inbox, &room, s.device == Device::Touch);
+        }
         (Page::Title, Some(g)) => glass::title(&mut o, s, g),
         (Page::Paused, Some(g)) if let Some(at) = &s.learn.elsewhere => glass::elsewhere(&mut o, s, g, at),
         (Page::Paused, None) if let Some(at) = &s.learn.elsewhere => {
@@ -985,6 +991,7 @@ pub mod words {
         match choice {
             Choice::Resume => "RESUME".into(),
             Choice::Restart => "RESTART".into(),
+            Choice::Mail => "MAIL".into(),
             Choice::Else => "FLY SOMETHING ELSE".into(),
             Choice::Album if s.north => "ALBUM: IN THE VALLEY".into(),
             Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
@@ -1468,7 +1475,7 @@ mod tests {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
                         for (card, helo) in cards() {
-                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, backs: false, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
+                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, backs: false, mail: true, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
@@ -1506,6 +1513,7 @@ mod tests {
                                     teacher: &teacher,
                                     caption: Caption::default(),
                                     desk: None,
+                                    office: None,
                                     play: None,
                                     grip: Default::default(),
                                     hands: false,
@@ -1564,7 +1572,7 @@ mod tests {
                     for view in [View::Cockpit, View::Chase] {
                         // The hoist for two is not offered there.
                         for (card, helo) in cards().filter(|(_, h)| h.as_ref().is_none_or(|h| h.crew.is_none())) {
-                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, backs: false, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
+                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, backs: false, mail: true, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
                             let mut settings = Settings::default();
                             settings.comfort.tilted = view == View::Cockpit;
                             let shown = Shown {
@@ -1604,6 +1612,7 @@ mod tests {
                                     play: None,
                                     grip: Default::default(),
                                     hands: true,
+                                    office: None,
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
                                     radio: (Some(&radio), true),
                                     elsewhere: (card.is_none() && view == View::Cockpit)

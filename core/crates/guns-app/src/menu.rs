@@ -33,6 +33,8 @@ pub enum Choice {
     Restart,
     /// Everything there is to fly, on a page of its own: see [`Go`].
     Else,
+    /// The desk, on the days of a campaign: see inbox/.
+    Mail,
     Album,
     View,
     /// Help, size of text, units and buttons, on a page of their own.
@@ -574,12 +576,21 @@ pub struct Menu {
     pub several: bool,
     /// It is the C-17 on the ground.
     pub backs: bool,
+    /// There are days of a campaign to begin at a desk.
+    pub mail: bool,
     /// The phone can feel how it is held.
     pub tilts: bool,
 }
 
 impl Menu {
-    pub fn choices(&self) -> &'static [Choice] {
+    pub fn choices(&self) -> Vec<Choice> {
+        let mut all = self.usual().to_vec();
+        if self.mail && !self.first {
+            all.insert(1, Choice::Mail);
+        }
+        all
+    }
+    fn usual(&self) -> &'static [Choice] {
         if self.backs {
             let all: &[Choice] = if self.several { &ON_THE_RAMP } else { &ON_THE_RAMP_ALONE };
             return if self.classic { all } else { &all[..all.len() - 1] };

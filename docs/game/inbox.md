@@ -1,0 +1,55 @@
+# The mail
+
+A day of a campaign can begin at a desk. MAIL is in the pause menu when the game has been given some days, and is not there otherwise. Free flights have nothing to do with it.
+
+FLY is lit when the page opens: one press and the day's flight begins, whatever has or has not been read. Mail is never thrown away. What was deleted leaves the list, and SEARCH still finds it. There are no scores, and nothing says that one message matters more than another.
+
+## Where the days are
+
+`core/assets/inbox/day-001.txt`, `day-002.txt` and so on. That folder is not in this repository. The apps read it if it is among their files. The web build sends it as one file, `mail`, which is fetched after the game has begun. **Anybody can read what the web build sends.** Two neutral days for the tests are in `core/crates/guns-app/tests/inbox/`.
+
+A day is over once its flight has begun. The next time somebody opens the mail it is the next day there is a file for.
+
+## A day
+
+```
+[fridge]
+from: Squadron bar
+to: All pilots
+subject: Fridge
+at: 08:05
+replies: It is mine > claimed; Not mine
+
+The fridge is cleaned out at noon.
+
+[fridge/list]
+name: WHAT IS IN IT
+
+One blue box.
+```
+
+A message is `[a-name]`, its headings, a blank line and what it says. An attachment is `[a-name/another]` under its message, and has only `name:` and `about:`.
+
+| Heading | |
+|---|---|
+| `from`, `to`, `subject`, `at` | Each message has all four. |
+| `needs: claimed, not trained` | It comes only if all of these are so. |
+| `gives: seen, flight alaska-low` | Marks for having opened it, and something to fly, by its name in `Go::WORDS` (menu.rs). |
+| `replies: Yes > said-yes; No` | Buttons, each with the mark it gives, if any. A reply called Delete also deletes. |
+| `must: yes` | A chore. FLY shows this first with its button lit, and the next press flies. |
+| `about: a-question` | It says something about one of the questions. The player is not told. |
+
+Marks are kept for good, each with the day it was given, so old mail stays as it was. `opened:fridge`, `answered:fridge` and `deleted:fridge` are marks as well, and `opened:3/fridge` is the one from day 3.
+
+## Reading it over
+
+`guns inbox FOLDER` says what is wrong, with the day and the line, and fails if anything is:
+
+- A day that does not read, two messages with one name, letters that the game cannot draw.
+- A mark that is needed and never given. A message that would vanish while somebody looks at it.
+- A day on which somebody could be left with nothing to fly. Every mixture of marks is tried, even some that nobody could have.
+- Anything too long for one page of a phone, either way up.
+- More than three days with a chore, more than one chore in a day, or a chore that is about a question.
+- With `questions.tsv` in the folder (a line of headings, then a name, a tab and the question): a question with fewer than three pieces, or all of one kind. Mail and attachments are the kinds it knows.
+
+`guns inbox pictures OUT 1920x1080 pad FOLDER` draws it. A phone is `780x1688 touch`.

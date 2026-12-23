@@ -267,6 +267,15 @@ async function main() {
   game.rehearse();
 
   if (room?.deaths) game.outside();
+  if (FILES.mail) load(["mail"]).then(f => game.mail(f.mail)).catch(error => console.warn("[guns] page: no mail:", error));
+  // Before the controls see it: while somebody looks for something, letters are letters.
+  addEventListener("keydown", event => {
+    const letter = event.key === "Backspace" ? "\b" : event.key;
+    if (letter.length !== 1 || event.metaKey || event.ctrlKey || event.altKey || !game.writes()) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    game.write(letter);
+  }, true);
   const controls = new Controls(window, canvas, document.getElementById("slower"), document.getElementById("faster"));
   const tilt = new Tilt(game);
   const lever = document.getElementById("lever"), gear = document.getElementById("gear");

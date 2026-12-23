@@ -1,0 +1,51 @@
+[fly]
+from: Scheduling
+to: All pilots
+subject: Today's schedule
+at: 06:30
+gives: flight alaska-low
+
+0900 LOW ROUTE, single ship. Take the river.
+1100 Simulator, two seats free.
+1500 Safety meeting, main briefing room.
+
+Weather is good until the evening.
+
+[training]
+from: Training office
+to: You
+subject: Overdue: ladder safety
+at: 00:01
+must: yes
+replies: Complete > trained-ladder
+
+Your yearly ladder safety training is 1 day overdue. Press Complete to say that you have read this.
+
+[fridge]
+from: Squadron bar
+to: All pilots
+subject: Fridge
+at: 08:05
+replies: It is mine > claimed; Not mine
+
+The fridge is cleaned out at noon. Whoever owns the blue box, please say so.
+
+[van]
+from: Motor pool
+to: All drivers
+subject: Van 3 mileage
+at: 07:40
+about: van-3
+
+Van 3 has done more miles this month than the rest together. If you have the key, please bring it back. The log is attached.
+
+[van/log]
+name: VAN LOG
+about: van-3
+
+VAN 3 MILEAGE, THIS MONTH
+
+01  LAKE HOOD AND BACK      14
+02  LAKE HOOD AND BACK      14
+03  LAKE HOOD AND BACK      14
+04  NOT SIGNED OUT          61

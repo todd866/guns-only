@@ -212,6 +212,8 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 
 ## Several people on one couch
 
+- `guns-app/src/inbox/` is the mail a campaign's day begins with, read from text files: [docs/game/inbox.md](../docs/game/inbox.md).
+  `guns inbox FOLDER` checks them.
 - `guns-app/src/couch.rs` gives each controller a place, 1 to 4, that outlives a flat battery: [docs/game/couch.md](../docs/game/couch.md).
   A shell reports everything that is held as `Held`; `App::advance_all` takes it, and `App::advance` is one person.
 - A scene for two says so in `App::takes_two`, and finds what each person does in `App::party`. Nobody there is `None`: play that

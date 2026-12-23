@@ -547,6 +547,7 @@ impl School {
             grip: self.grip,
             hands: self.draws_hands(),
             desk: None,
+            office: None,
             elsewhere: None,
             radio: (None, false),
             ring: self.ring,

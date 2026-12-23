@@ -29,5 +29,6 @@ It opens in a browser at guns-only.com, and on a Mac and an Apple TV. One hand o
 | [facts.md](facts.md) | you put a number, a rule or a procedure in the game. Add where it came from |
 | [sheets/](sheets/README.md) | you build a scene round a real procedure: one page for each, with sources, free for anybody to use |
 | [content.md](content.md) | you add a mission, a page, a line, a place or a radio exchange |
+| [inbox.md](inbox.md) | you write a day of a campaign's mail, or change the page it is read on |
 | [budgets.md](budgets.md) | you add a file, or anything drawn or run every frame |
 | [terms.txt](terms.txt) | the gate says you spelled something wrongly |

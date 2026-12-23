@@ -165,6 +165,18 @@ impl Game {
         Ok(())
     }
 
+    /// The days of a campaign, if the page has any.
+    pub fn mail(&mut self, pack: &[u8]) {
+        self.app.give_mail(&String::from_utf8_lossy(pack));
+    }
+    /// Whether letters from a keyboard are words to look for, and one of them.
+    pub fn writes(&self) -> bool {
+        self.app.writes()
+    }
+    pub fn write(&mut self, letter: char) {
+        self.app.write(letter);
+    }
+
     /// Once, before the first picture.
     pub fn rehearse(&mut self) {
         self.screen.rehearse(&mut self.app);

@@ -1,0 +1,227 @@
+//! The mail a campaign day starts with. A day is a text file, so a new one needs no code: see `docs/game/inbox.md`.
+//! mail.rs reads the files, this keeps what has happened, office.rs is the page, and check.rs reads a whole campaign over.
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod check;
+pub mod mail;
+#[allow(clippy::disallowed_methods)] // it only draws
+pub mod office;
+
+use crate::menu::Go;
+use mail::{Day, Mail};
+
+/// A message: which day, and which of that day's.
+pub type Key = (usize, usize);
+
+/// Every day there is, and what the player has done about them. What was done is kept as marks, each with the day it was
+/// first true on, so mail from long ago still reads as it did then.
+#[derive(Clone, Debug, Default)]
+pub struct Inbox {
+    pub days: Vec<Day>,
+    day: u32,
+    did: Vec<(u32, String)>,
+}
+
+impl Inbox {
+    /// `bytes` is the save. A line that makes no sense is skipped.
+    pub fn read(bytes: &[u8]) -> Inbox {
+        let mut out = Inbox::default();
+        for line in String::from_utf8_lossy(bytes).lines() {
+            let mut words = line.split_ascii_whitespace();
+            let (Some(kind @ ("inbox" | "inbox-did")), Some(Ok(day))) = (words.next(), words.next().map(str::parse)) else { continue };
+            if kind == "inbox" {
+                out.day = day;
+            } else {
+                words.for_each(|w| out.did.push((day, w.into())));
+            }
+        }
+        out
+    }
+
+    /// It is kept even while there are no days to show, for when there are again.
+    pub fn write(&self) -> String {
+        if self.day == 0 {
+            return String::new();
+        }
+        let mut out = format!("inbox {}", self.day);
+        let mut last = 0;
+        for (day, what) in &self.did {
+            if *day != last {
+                out += &format!("\ninbox-did {day}");
+                last = *day;
+            }
+            out += " ";
+            out += what;
+        }
+        out + "\n"
+    }
+
+    /// Somebody sits down at the desk: on the next day, if this one's flight has been flown.
+    pub fn sit_down(&mut self) {
+        let flown = self.did(&format!("flew:{}", self.day), u32::MAX);
+        let next = self.days.iter().map(|d| d.number).find(|n| *n >= self.day + u32::from(flown));
+        self.day = next.or(self.days.last().map(|d| d.number)).unwrap_or(self.day);
+    }
+
+    pub fn day(&self) -> u32 {
+        self.day
+    }
+
+    fn did(&self, what: &str, by: u32) -> bool {
+        self.did.iter().any(|(day, w)| w == what && *day <= by)
+    }
+
+    pub fn mark(&mut self, what: String) {
+        if !self.did(&what, u32::MAX) {
+            self.did.push((self.day, what));
+        }
+    }
+
+    pub fn mail(&self, (day, i): Key) -> &Mail {
+        &self.days[day].mail[i]
+    }
+
+    /// `verb` is `opened`, `answered` or `deleted`.
+    pub fn has(&self, verb: &str, key: Key) -> bool {
+        self.did(&self.token(verb, key), u32::MAX)
+    }
+    fn token(&self, verb: &str, key: Key) -> String {
+        format!("{verb}:{}/{}", self.days[key.0].number, self.mail(key).id)
+    }
+    pub fn act(&mut self, verb: &str, key: Key) {
+        self.mark(self.token(verb, key));
+    }
+
+    /// Everything that has come, today's first and the latest first in each day.
+    fn come(&self) -> Vec<Key> {
+        let mut out = Vec::new();
+        for (d, day) in self.days.iter().enumerate().rev().filter(|(_, d)| d.number <= self.day) {
+            let from = out.len();
+            let here = |m: &Mail| m.needs.iter().all(|n| self.did(&n.what, day.number) != n.not);
+            out.extend((0..day.mail.len()).filter(|i| here(&day.mail[*i])).map(|i| (d, i)));
+            out[from..].sort_by_key(|k| core::cmp::Reverse(day.mail[k.1].at));
+        }
+        out
+    }
+
+    /// What is in the list: what has not been deleted, or everything with these words in it, deleted or not.
+    pub fn list(&self, search: Option<&str>) -> Vec<Key> {
+        let mut all = self.come();
+        let words = search.map(str::to_ascii_lowercase);
+        all.retain(|k| match &words {
+            Some(words) => self.mail(*k).says(words),
+            None => !self.has("deleted", *k),
+        });
+        all
+    }
+
+    fn today(&self) -> impl Iterator<Item = Key> {
+        self.come().into_iter().filter(|k| self.days[k.0].number == self.day)
+    }
+
+    /// The day's flight, whether or not anybody has read about it.
+    pub fn flight(&self) -> Option<Key> {
+        self.today().filter(|k| self.goes(*k).is_some()).min()
+    }
+    pub fn goes(&self, key: Key) -> Option<Go> {
+        self.mail(key).flight.as_deref().and_then(Go::read)
+    }
+
+    /// A chore that is to be done before anybody flies.
+    pub fn chore(&self) -> Option<Key> {
+        self.today().find(|k| {
+            let m = self.mail(*k);
+            m.must && !self.has(if m.replies.is_empty() { "opened" } else { "answered" }, *k)
+        })
+    }
+
+    pub fn fly(&mut self) {
+        self.mark(format!("flew:{}", self.day));
+    }
+}
+
+/// The neutral day that the tests use, and `guns inbox` when it is given no folder.
+#[cfg(not(target_arch = "wasm32"))]
+pub const SAMPLE: &str = concat!("== day 1\n", include_str!("../../tests/inbox/day-001.txt"), "\n== day 2\n", include_str!("../../tests/inbox/day-002.txt"));
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn begin() -> Inbox {
+        let mut inbox = Inbox { days: mail::pack(SAMPLE).expect("the sample is sound"), ..Default::default() };
+        inbox.sit_down();
+        inbox
+    }
+    fn find(inbox: &Inbox, id: &str) -> Option<Key> {
+        inbox.list(None).into_iter().find(|k| inbox.mail(*k).id == id)
+    }
+
+    #[test]
+    fn a_day_passes_when_its_flight_is_flown() {
+        let mut inbox = begin();
+        assert_eq!(inbox.day(), 1);
+        inbox.sit_down();
+        assert_eq!(inbox.day(), 1, "sitting down again changes nothing");
+        assert!(inbox.flight().is_some());
+        inbox.fly();
+        inbox.sit_down();
+        assert_eq!(inbox.day(), 2);
+        inbox.fly();
+        inbox.sit_down();
+        assert_eq!(inbox.day(), 2, "after the last day it stays");
+    }
+
+    #[test]
+    fn what_was_done_changes_what_comes() {
+        for claims in [true, false] {
+            let mut inbox = begin();
+            let fridge = find(&inbox, "fridge").expect("it came");
+            if claims {
+                inbox.act("answered", fridge);
+                inbox.mark("claimed".into());
+            }
+            inbox.fly();
+            inbox.sit_down();
+            assert_eq!(find(&inbox, "box-kept").is_some(), claims);
+            assert_eq!(find(&inbox, "box-gone").is_some(), !claims);
+            assert!(find(&inbox, "fridge").is_some(), "old mail stays");
+        }
+    }
+
+    #[test]
+    fn old_mail_stays_as_it_was() {
+        let mut inbox = begin();
+        inbox.fly();
+        inbox.sit_down();
+        let before = inbox.list(None);
+        inbox.mark("claimed".into());
+        let old = |l: Vec<Key>| l.into_iter().filter(|k| k.0 == 0).collect::<Vec<_>>();
+        assert_eq!(old(before), old(inbox.list(None)));
+    }
+
+    #[test]
+    fn deleted_mail_can_still_be_found() {
+        let mut inbox = begin();
+        let fridge = find(&inbox, "fridge").expect("it came");
+        inbox.act("deleted", fridge);
+        assert!(find(&inbox, "fridge").is_none());
+        assert_eq!(inbox.list(Some("BLUE")), [fridge]);
+        assert!(!inbox.list(Some("mileage")).is_empty(), "the words of an attachment count");
+        assert!(inbox.list(Some("zebra")).is_empty());
+    }
+
+    #[test]
+    fn it_is_saved() {
+        let mut inbox = begin();
+        inbox.mark("claimed".into());
+        inbox.fly();
+        inbox.sit_down();
+        inbox.act("opened", (1, 0));
+        let text = inbox.write();
+        let again = Inbox::read(format!("begun yes\ninbox what\ninbox-did\n{text}").as_bytes());
+        assert_eq!((again.day, &again.did), (inbox.day, &inbox.did));
+        assert_eq!(again.write(), text);
+        assert_eq!(Inbox::read(b"begun yes\nover alaska-knik\n").write(), "", "an old save has none and gets none");
+    }
+}

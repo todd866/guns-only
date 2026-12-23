@@ -196,6 +196,11 @@ def main(assets, out, code, sound):
             if kind in m:
                 put(f"{kind}-{number}", False, (assets / "world" / m[kind]).read_bytes(), squeeze=False)
 
+    # The days of a campaign, which this repository does not have.
+    days = sorted((assets / "inbox").glob("day-*.txt"))
+    if days:
+        put("mail", False, "\n".join(f"== day {int(d.stem[4:])}\n{d.read_text()}" for d in days).encode())
+
     (out / "files.json").write_text(json.dumps(files, indent=1) + "\n")
     for name, f in files.items():
         print(f"{'first' if f['first'] else '     '} {f['bytes'] / 1e3:9.0f} kB  {name}")
