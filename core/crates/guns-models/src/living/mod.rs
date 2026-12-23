@@ -5,6 +5,7 @@
 
 mod aircraft;
 mod driven;
+pub mod hangar;
 pub mod shape;
 
 use shape::{Ink, Joint, Solid, Stuff, ink, own};
@@ -80,6 +81,13 @@ pub fn model(shape: Shape) -> Model {
         Shape::Chock => (driven::chock(), driven::chock(), [NOTHING; 2]),
         Shape::Barrier => (driven::barrier(), driven::barrier(), [[0.05, 0.05, 2.7, 0.0, 2.7, 0.9], NOTHING]),
         Shape::Booth => (driven::booth(), driven::booth(), [[0.22, 0.55, 0.22, 0.55, 0.0, 1.0], NOTHING]),
+        // The box that throws its shadow is all of it, so that it is dark inside too.
+        Shape::Hangar => (hangar::hangar(), hangar::hangar(), [NOTHING; 2]),
+        Shape::HangarShell => (hangar::shell(), hangar::shell(), [NOTHING; 2]),
+        Shape::HangarFloor => (hangar::floor(), hangar::floor(), [[hangar::HALF + 0.25, 4.1, 15.1, 4.1, -1.0, 1.0], NOTHING]),
+        Shape::Toolbox => (hangar::toolbox(), hangar::toolbox(), [[0.62, 0.44, 0.34, 0.56, 0.0, 1.0], NOTHING]),
+        Shape::Drone => (hangar::drone(), hangar::drone(), [[0.10, 0.02, 0.10, 0.0, 0.0, 0.9], NOTHING]),
+        Shape::Blades => (hangar::blades(), hangar::blades(), [NOTHING; 2]),
         Shape::Line => (driven::line(), driven::line(), [NOTHING; 2]),
         Shape::Needle => (driven::needle(), driven::needle(), [NOTHING; 2]),
         Shape::Skid => (driven::skid(), driven::skid(), [NOTHING; 2]),
@@ -619,7 +627,9 @@ mod tests {
             println!("{shape:?}: {near} triangles near, {far} far, reach {:.2} m", m.reach);
             // What the player drives is always near, so it has no lighter copy.
             let driven = shape.is_driven();
-            assert!(if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 }, "{shape:?}");
+            // There is one of each of these, and it is all round whoever looks at it.
+            let around = matches!(shape, Shape::Hangar | Shape::HangarShell | Shape::HangarFloor);
+            assert!(if around { near <= 6_000 } else if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 }, "{shape:?}");
             assert!(m.near.indices.iter().all(|i| (*i as usize) < m.near.corners.len()));
             // What is driven has its wheels apart.
             if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat) {

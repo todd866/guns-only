@@ -165,6 +165,29 @@ impl Sound {
         self.heard.wear(Wearing::Nothing);
     }
 
+    /// A small drone, from just behind it or from its own eye.
+    pub fn listen_quad(&mut self, seconds: f64, p: &crate::quad::Practice, playing: bool, settings: &Settings) {
+        let quad = &p.own.quad;
+        let speeds = quad.speeds();
+        let mean = 0.25 * speeds.iter().sum::<f64>();
+        let apart = speeds.iter().map(|s| (s - mean).abs()).sum::<f64>();
+        self.heard = Heard {
+            clock: (seconds % 4_096.0) as f32,
+            playing: if playing { 1.0 } else { 0.0 },
+            volume: settings.gain(),
+            outside: 1.0,
+            alive: 1.0,
+            stopped: 1.0,
+            whirr: mean as f32,
+            uneven: (1.5 * apart).min(1.0) as f32,
+            rush: (quad.vel.length() / 14.0).min(1.0) as f32,
+            roof: if p.room.indoors(quad.pos) { 1.0 } else { 0.0 },
+            counts: self.heard.counts,
+            ..Default::default()
+        };
+        self.heard.wear(Wearing::Nothing);
+    }
+
     /// Out of doors on one's own feet.
     pub fn listen_walk(&mut self, seconds: f64, playing: bool, settings: &Settings) {
         self.heard = Heard {

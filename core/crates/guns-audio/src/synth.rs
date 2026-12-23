@@ -12,6 +12,7 @@ use crate::limit::Limiter;
 use crate::motor::Motor;
 use crate::outside::Outside;
 use crate::prop::Prop;
+use crate::quad::Quad;
 use crate::place::{Floor, Place, Places, Scene};
 use crate::radio::Radio;
 use crate::room::Room;
@@ -155,6 +156,7 @@ pub struct Synth {
     many: Many,
     anthem: Anthem,
     motor: Motor,
+    quad: Quad,
     stand: Follow,
     voice: Option<Once>,
     /// Seconds for which somebody has the radio open to breathe.
@@ -218,6 +220,7 @@ impl Synth {
             many: Many::new(rate),
             anthem: Anthem::new(rate),
             motor: Motor::new(rate),
+            quad: Quad::new(rate),
             stand: Follow(0.0),
             voice: None,
             sending: 0.0,
@@ -456,6 +459,9 @@ impl Synth {
             let (through, air) = self.many.play(&bank, many, &hiss, rate);
             floor = through;
             mix_all(&mut world, &air);
+        }
+        if !self.quad.is_silent(h) {
+            mix_all(&mut world, &self.quad.play(h, &hiss, rate));
         }
         if !self.motor.is_silent(h) {
             mix_all(&mut world, &self.motor.play(h, &hiss, rate));

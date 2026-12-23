@@ -52,6 +52,14 @@ pub enum Shape {
     /// The arm of a gate, along z from its post, and what the post stands in.
     Barrier,
     Booth,
+    /// A building that is flown into, its outside, its floor, a chest for tools, a small drone and one of its propellers:
+    /// see guns-models/src/living/hangar.rs.
+    Hangar,
+    HangarShell,
+    HangarFloor,
+    Toolbox,
+    Drone,
+    Blades,
     /// A metre of painted line.
     Line,
     /// The hand of a dial, pointing up.
@@ -71,14 +79,15 @@ pub enum Shape {
 }
 
 impl Shape {
-    pub const ALL: [Shape; 49] = [
+    pub const ALL: [Shape; 55] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
         Shape::Crane, Shape::Cow, Shape::Horse, Shape::Sheep, Shape::Moose, Shape::Bear,
         Shape::Person, Shape::Washing,
         Shape::OwnTug, Shape::OwnTruck, Shape::TruckGlass, Shape::TruckCab, Shape::RoadWheel,
-        Shape::HandWheel, Shape::Driver, Shape::TowBar, Shape::Chock, Shape::Barrier, Shape::Booth, Shape::Line, Shape::Needle, Shape::Skid,
+        Shape::HandWheel, Shape::Driver, Shape::TowBar, Shape::Chock, Shape::Barrier, Shape::Booth,
+        Shape::Hangar, Shape::HangarShell, Shape::HangarFloor, Shape::Toolbox, Shape::Drone, Shape::Blades, Shape::Line, Shape::Needle, Shape::Skid,
         Shape::Jumbo, Shape::Widebody, Shape::Airliner, Shape::Commuter,
         Shape::Lightplane, Shape::Cub, Shape::Glider, Shape::Rotorcraft,
     ];
@@ -94,7 +103,7 @@ impl Shape {
 
     /// Lies on the ground and is no thicker than paint.
     pub fn is_flat(self) -> bool {
-        matches!(self, Shape::Line | Shape::Skid)
+        matches!(self, Shape::Line | Shape::Skid | Shape::HangarFloor)
     }
 
     /// Whether it has headlamps, for which the fourth number of a pose is kept.

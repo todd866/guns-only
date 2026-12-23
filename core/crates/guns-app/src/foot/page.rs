@@ -117,10 +117,14 @@ fn pointer(o: &mut Overlay, f: &Foot, v: &View, k: f32) {
     let last = f.slipped_by().is_none() && f.left() < if f.drives { 60.0 } else { 14.0 };
     let [x, z] = if last { f.goal_at() } else { f.ahead() };
     let up = if last && f.goal().how == How::Jet { 2.4 } else { 1.4 };
-    let p = V3 { x, y: v.floor + up, z };
+    mark(o, v.camera, V3 { x, y: v.floor + up, z }, k);
+}
+
+/// A mark over a place, or at the edge of the picture on the side that it is on.
+pub(crate) fn mark(o: &mut Overlay, camera: &Camera, p: V3, k: f32) {
     let wide = o.width;
     let ink = faded(GREEN, 0.85);
-    let shown = v.camera.project(f64::from(wide / HEIGHT), p).map(|(a, c)| [(a as f32 + 1.0) * 0.5 * wide, (1.0 - c as f32) * 0.5 * HEIGHT]);
+    let shown = camera.project(f64::from(wide / HEIGHT), p).map(|(a, c)| [(a as f32 + 1.0) * 0.5 * wide, (1.0 - c as f32) * 0.5 * HEIGHT]);
     match shown.filter(|p| p[0] > 60.0 && p[0] < wide - 60.0) {
         Some([x, y]) => {
             let (y, r) = (y.clamp(150.0 * k, HEIGHT - 220.0 * k), 13.0 * k);
@@ -128,8 +132,8 @@ fn pointer(o: &mut Overlay, f: &Foot, v: &View, k: f32) {
             o.line([x + r, y - 1.1 * r], [x, y], 4.0 * k, ink);
         }
         None => {
-            let to = p - v.camera.eye;
-            let side = if to.dot(v.camera.att.right()) < 0.0 { -1.0 } else { 1.0 };
+            let to = p - camera.eye;
+            let side = if to.dot(camera.att.right()) < 0.0 { -1.0 } else { 1.0 };
             let (x, y, r) = (0.5 * wide + side * (0.5 * wide - 46.0 * k), 0.5 * HEIGHT, 15.0 * k);
             o.line([x - side * r, y - r], [x, y], 5.0 * k, ink);
             o.line([x - side * r, y + r], [x, y], 5.0 * k, ink);

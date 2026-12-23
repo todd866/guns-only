@@ -29,6 +29,7 @@ pub mod measure;
 mod outside;
 mod place;
 mod prop;
+mod quad;
 mod radio;
 mod room;
 mod strike;
