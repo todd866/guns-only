@@ -294,7 +294,8 @@ impl Game {
         } else if let Some(run) = self.app.run() {
             place = [2.0, run.stage as u32 as f64, run.photographs().map_or(0, |p| p.pass) as f64, 0.0];
             let does = self.player.input(&self.app, 0.1);
-            hands = [does.left[0], does.left[1], does.triggers[1] - does.triggers[0], does.right[0], 0.0].map(f64::from);
+            // Down the glass is back on the stick, and back is up.
+            hands = [does.left[0], -does.left[1], does.triggers[1] - does.triggers[0], does.right[0], 0.0].map(f64::from);
         }
         place[3] = self.app.career.album.len() as f64;
         [&hands[..], &place[..]].concat()
