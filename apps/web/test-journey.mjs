@@ -275,7 +275,7 @@ export async function readTheMail(browser, address, out, watch, kind) {
   await heard("page: flying", 400);
   const saved = await page.evaluate(name => localStorage.getItem(name), SAVED);
   assert.match(saved, /^over alaska-low$/m);
-  assert.match(saved, /^sample 1 away\nsample-did 1 .*trained-ladder$/m);
+  assert.match(saved, /^sample 1 away step 3\nsample-did 1 .*trained-ladder$/m);
   well();
   await context.close();
 }
@@ -664,7 +664,7 @@ export async function flyTheDrone(browser, address, out, watch) {
   assert(again.part === 1 && again.clock < inside.clock + 1.5, `it is not back where it came in: ${JSON.stringify(again)}`);
   await picture("4-another");
   for (let i = 0; i < 40 && (await now()).part < 3; i++) {
-    await page.evaluate(() => window.game.fly_on(4));
+    await page.evaluate(() => window.game.fly_on(12));
     await nextPicture();
     well();
   }
@@ -678,6 +678,93 @@ export async function flyTheDrone(browser, address, out, watch) {
   assert(kept.includes("quickest alaska-drone"), kept);
   well();
   await context.close();
+}
+
+/** A day of the sample from door to door: it is begun at home, left on the road and gone on with on another visit at the office door,
+ *  with the mail behind it, the jet, a little of the flight, the way home, and the end of it. All of both drives would take longer than
+ *  everything else here together: tests/day.rs does those. */
+export async function goThroughADay(browser, address, out, watch) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  const { heard, lines: said, well } = watch(page);
+  await page.addInitScript(name => localStorage.getItem(name) ?? localStorage.setItem(name, "begun yes\nview chase\nover alaska-knik"), SAVED);
+  const come = async () => {
+    said.length = 0;
+    await page.goto(`${address}/`);
+    await heard("the land has arrived", 400);
+    return keys(page);
+  };
+  let n = 0;
+  const picture = name => page.screenshot({ path: join(out, `day-${++n}-${name}.png`), timeout: 180_000 });
+  const nextPicture = () => page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
+  const kept = () => page.evaluate(name => localStorage.getItem(name), SAVED);
+  const goal = async () => (await page.evaluate(() => window.game.goal())).split("|");
+  const names = async () => (await hands.menus.read()).map(l => l.name);
+  /** Along the way until this is offered, and then done. */
+  const until = async what => {
+    let there = false;
+    for (const end = Date.now() + 200_000; ;) {
+      well();
+      assert(Date.now() < end, `${what}: ${await goal()}`);
+      const now = (await goal())[1] ?? "";
+      // It is still offered under the mail.
+      if (there && (now !== what || (await names()).length)) return console.log(`day: ${what}`);
+      if (now === what) {
+        if (!there) await picture(what.toLowerCase().replaceAll(" ", "-"));
+        there = true;
+        // A press soon after a picture may come to nothing, and is made again.
+        await hands.menus.press("Space");
+      } else {
+        await page.evaluate(() => window.game.fly_on(12));
+      }
+      for (let i = 0; i < 3; i++) await nextPicture();
+    }
+  };
+  /** Off along the road, and a little nearer. */
+  const drives = async () => {
+    const [, , far] = await goal();
+    await page.evaluate(() => window.game.fly_on(10));
+    await nextPicture();
+    const [, , left] = await goal();
+    assert(left < far - 40, `${far} m, and then ${left}`);
+  };
+  let hands = await come();
+  await hands.menu();
+  await hands.menus.line("day");
+  for (let i = 0; i < 3; i++) await nextPicture();
+  await picture("home");
+  assert.match(await kept(), /^over alaska-day\n(.*\n)*sample 1 step 0$/m);
+  await drives();
+  await picture("drives");
+  // Another visit, once he has got there.
+  await page.addInitScript(name => { const was = localStorage.getItem(name); if (/step 0$/m.test(was)) localStorage.setItem(name, was.replace(/step 0$/m, "step 1")); }, SAVED);
+  hands = await come();
+  await until("GO IN");
+  assert((await names()).includes("fridge"), "the mail is behind it");
+  await picture("mail");
+  for (let i = 0; i < 3; i++) await nextPicture();
+  await hands.menus.press("Escape");
+  await until("CLIMB IN");
+  assert((await names()).includes("complete"), "there is a chore before the flight");
+  await hands.menus.press("Enter");
+  for (let i = 0; i < 6; i++) await nextPicture();
+  await picture("flight");
+  for (let i = 0; i < 3; i++) await nextPicture();
+  assert.match(await kept(), /^over alaska-low$/m);
+  await hands.menu();
+  assert((await names()).includes("endday"));
+  await hands.menus.line("day");
+  for (let i = 0; i < 3; i++) await nextPicture();
+  assert.match(await kept(), /^sample 1 step 4$/m);
+  await drives();
+  await picture("home-again");
+  for (let i = 0; i < 3; i++) await nextPicture();
+  await hands.menu();
+  await hands.menus.line("endday");
+  for (let i = 0; i < 3; i++) await nextPicture();
+  assert((await names()).includes("box-gone"), "it is the next day, and its mail");
+  assert.match(await kept(), /^sample 2$/m);
+  well();
+  await page.close();
 }
 
 /** To the gravel bar in the small aeroplane, which nobody has fetched before. */

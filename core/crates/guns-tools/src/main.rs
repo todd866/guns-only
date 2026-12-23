@@ -11,6 +11,7 @@
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the helicopter; see helo.rs.
 //! `guns inbox [FOLDER] [QUESTIONS.tsv]` checks the mail of a campaign, and `guns inbox pictures OUT` draws it; see inbox.rs.
+//! `guns day FOLDER [WIDTHxHEIGHT] [DEVICE]` goes through the first day from door to door; see day.rs.
 //! `guns traffic NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws other people's aircraft over Alaska; see traffic.rs.
 //! `guns pair DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]` flies the rejoin for two on one display; see pair.rs.
 //! `guns trainer NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the trainer; see trainer.rs.
@@ -31,6 +32,7 @@
 mod bake;
 mod back;
 mod cub;
+mod day;
 mod fly;
 mod helo;
 mod inbox;
@@ -81,6 +83,7 @@ fn main() {
         #[cfg(feature = "bake")]
         Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
+        Some("day") => day::run(&args[1..]),
         Some("inbox") => inbox::run(&args[1..]),
         Some("helo") => helo::run(&args[1..]),
         Some("cub") => cub::run(&args[1..]),

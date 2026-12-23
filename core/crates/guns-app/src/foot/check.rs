@@ -1,6 +1,7 @@
 //! Whether an errand can be done: every place is on the map and can be stood on, and there is a way from each to the next.
 //! For `guns errands` and the tests; the game never asks.
 
+use super::day::{self, Step};
 use super::errand::{self, By, Errand, Gives, How, Place};
 use super::guest::{is_free, on_foot};
 use super::Foot;
@@ -56,7 +57,7 @@ pub fn place(p: &Place, land: &dyn Land, country: Option<&dyn Country>) -> Vec<S
             }
             _ => say("has no road near it".into()),
         },
-        How::Foot | How::Jet => {}
+        How::Foot | How::Jet | How::Door => {}
     }
     if p.how != How::Jet && !is_free(p.at, land, country) {
         say("is in water, or something stands there".into());
@@ -105,6 +106,26 @@ pub fn errand(e: &Errand, land: &dyn Land, country: Option<&dyn Country>) -> (Ve
     }
     if e.says.len() > 150 {
         wrong.push(format!("says {} letters; 150 fit", e.says.len()));
+    }
+    (wrong, long)
+}
+
+/// Whether every step of a day can be done from where the last one ended: what is wrong, and how long each is, metres.
+pub fn day(number: u32, steps: &[Step], land: &dyn Land, country: Option<&dyn Country>) -> (Vec<String>, Vec<f64>) {
+    let mut wrong = day::faults(number, steps);
+    let mut long = Vec::new();
+    if !wrong.is_empty() {
+        return (wrong, long);
+    }
+    for k in 0..steps.len() {
+        let (Ok(Some(e)), Ok(s)) = (day::errand(number, steps, k), day::stands(steps, k)) else { continue };
+        let (bad, far) = errand(&e, land, country);
+        long.push(far.iter().sum());
+        wrong.extend(bad.into_iter().map(|w| format!("step {}: {w}", k + 1)));
+        // Back to the truck first, if that is somewhere else.
+        if e.legs[0].0 == By::Truck && s.here != s.truck && on_foot(s.here.at, s.truck.at, WALK, &crate::wheels::parked(), land, country).is_none() {
+            wrong.push(format!("step {}: there is no way on foot from {} back to the truck at {}", k + 1, s.here.name, s.truck.name));
+        }
     }
     (wrong, long)
 }

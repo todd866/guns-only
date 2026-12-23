@@ -56,7 +56,8 @@ pub struct Guest {
     /// Width of the picture in the overlay's units, and the glass, for fingers.
     pub shape: (f32, Option<Glass>),
     driver: Option<driver::Guest>,
-    leg: usize,
+    /// Which leg, and to where.
+    leg: (usize, String),
     way: Vec<[f64; 2]>,
     at: usize,
     stuck: f64,
@@ -69,7 +70,7 @@ pub struct Guest {
 
 impl Guest {
     pub fn new(device: Device) -> Guest {
-        Guest { device, shape: (1_920.0, None), driver: None, leg: usize::MAX, way: Vec::new(), at: 0, stuck: 0.0, was: V3::ZERO, waits: 0, down: false }
+        Guest { device, shape: (1_920.0, None), driver: None, leg: (usize::MAX, String::new()), way: Vec::new(), at: 0, stuck: 0.0, was: V3::ZERO, waits: 0, down: false }
     }
 
     pub fn input(&mut self, f: &Foot, land: &dyn Land, country: Option<&dyn Country>) -> DeviceInput {
@@ -87,7 +88,12 @@ impl Guest {
         let mut input = DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
         let slow = f.here() == self.was || f.truck.car.vel.length() < 0.3;
         self.was = f.here();
+        let leg = (f.leg, f.goal().name.clone());
         if f.drives {
+            self.way.clear();
+            if self.leg != leg {
+                (self.driver, self.leg) = (None, leg);
+            }
             let gate = f.gates.iter().map(|g| (g, g.place(f.truck.car.place(0.0, 0.0, f.truck.car.make.nose)))).find(|(g, [before, right])| (0.0..45.0).contains(before) && right.abs() < 9.0 && !g.is_up());
             if self.driver.is_none() {
                 let ways = std::iter::once([f.here().x, f.here().z]).chain(f.way.iter().copied()).collect();
@@ -115,16 +121,16 @@ impl Guest {
             return input;
         }
         self.driver = None;
-        let to = f.goal_at();
+        let to = if f.wants_the_truck() { [f.truck.car.place(-0.5 * f.truck.car.make.wide - 0.9, 0.0, 0.1)].map(|p| [p.x, p.z])[0] } else { f.goal_at() };
         let here = [f.person.pos.x, f.person.pos.z];
-        if self.leg != f.leg || self.stuck > 3.0 {
+        if self.leg != leg || self.way.is_empty() || self.stuck > 3.0 {
             let mut solids = f.parked.clone();
             solids.push(f.truck_stands());
             solids.extend(f.gates.iter().flat_map(super::Gate::solids));
-            (self.leg, self.at, self.stuck) = (f.leg, 0, 0.0);
+            (self.leg, self.at, self.stuck) = (leg, 0, 0.0);
             self.way = on_foot(here, to, 900.0, &solids, land, country).unwrap_or_else(|| vec![to]);
         }
-        if f.point().is_some_and(|p| p.outcome == Outcome::Arrive || matches!(p.outcome, Outcome::ShowCard(_))) {
+        if f.point().is_some_and(|p| p.outcome == Outcome::Arrive || p.outcome == Outcome::GetIn && f.wants_the_truck() || matches!(p.outcome, Outcome::ShowCard(_))) {
             self.press(&mut input);
             return input;
         }

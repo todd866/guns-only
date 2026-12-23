@@ -4,6 +4,7 @@
 //! Something happens at a [`Point`]: there is a place, a line on the screen, and an outcome, and one button for all of them.
 
 pub mod check;
+pub mod day;
 pub mod errand;
 pub mod gate;
 pub mod guest;
@@ -155,9 +156,32 @@ impl Foot {
         foot
     }
 
+    /// The next thing to do, from wherever he and the truck are now.
+    pub fn goes_on(&mut self, errand: Errand, land: &dyn Land) {
+        (self.errand, self.leg, self.age, self.over) = (errand, 0, 0.0, None);
+        self.asked.clear();
+        self.gates.iter_mut().for_each(|g| g.seen = false);
+        self.find_the_way(land);
+    }
+    /// The truck was left here.
+    pub fn leave_the_truck(&mut self, at: &Place, land: &dyn Land) {
+        if !self.drives {
+            self.truck = Wheels::at(Which::Truck, at.at, deg(at.heading_deg), land);
+        }
+    }
+    /// He is to drive, and has yet to get in.
+    fn wants_the_truck(&self) -> bool {
+        !self.drives && self.by() == By::Truck
+    }
+
     /// From its beginning.
     pub fn again(self, land: &dyn Land) -> Foot {
         Foot { inside: self.inside, device: self.device, tried: self.tried, ..Foot::new(self.errand, self.waiting, land) }
+    }
+
+    /// Seconds that the words of it stay, and nobody talks over them.
+    pub fn told_for(&self) -> f64 {
+        if self.errand.gives == Gives::Step { 5.0 } else { 12.0 }
     }
 
     pub fn goal(&self) -> &Place {
@@ -197,6 +221,9 @@ impl Foot {
         if let Some(gate) = self.slipped_by() {
             return flat(gate.guard());
         }
+        if self.wants_the_truck() {
+            return flat(self.truck.car.pos);
+        }
         let far = if self.drives { 30.0 + 2.0 * self.truck.car.vel.length() } else { 12.0 };
         let here = flat(self.here());
         let on = |p: &&[f64; 2]| apart(**p, here) > far;
@@ -204,6 +231,9 @@ impl Foot {
     }
     /// Metres to the end of this leg.
     pub fn left(&self) -> f64 {
+        if self.wants_the_truck() {
+            return apart(flat(self.here()), flat(self.truck.car.pos));
+        }
         let next = self.next.min(self.way.len() - 1);
         apart(flat(self.here()), self.way[next]) + self.way[next..].windows(2).map(|p| apart(p[0], p[1])).sum::<f64>()
     }
@@ -243,7 +273,11 @@ impl Foot {
         let goal = self.goal();
         let at = self.goal_at();
         if self.slipped_by().is_none() && self.by() == By::Foot && goal.how != How::Road && apart(flat(here), at) < 2.4 {
-            let prompt = if goal.how == How::Jet { "CLIMB IN" } else { "HERE" };
+            let prompt = match goal.how {
+                How::Jet => "CLIMB IN",
+                How::Door => "GO IN",
+                _ => "HERE",
+            };
             return Some(Point { at: v3(at[0], here.y, at[1]), reach: 2.4, prompt, outcome: Outcome::Arrive });
         }
         let m = self.truck.car.make;
@@ -354,7 +388,7 @@ impl Foot {
         }
         match press {
             Some(Press::Tap) => self.do_it(land),
-            Some(Press::Held) => self.over = Some(self.errand.gives),
+            Some(Press::Held) => self.over = Some(if self.errand.gives == Gives::Step { Gives::Straight } else { self.errand.gives }),
             None => {}
         }
         if self.drives {
@@ -384,6 +418,11 @@ impl Foot {
         self.before = self.person;
         if self.drives {
             self.truck.tick(land, country, &solids);
+            // A place on the way is only gone by.
+            let next = self.errand.legs.get(self.leg + 1);
+            if self.by() == By::Truck && next.is_some_and(|l| l.0 == By::Truck) && self.slipped_by().is_none() && apart(flat(self.truck.car.pos), self.goal().at) < 25.0 {
+                self.arrive(land);
+            }
             self.tried.drove |= self.truck.car.vel.length() > 3.0;
             self.person.pos = self.truck.car.pos;
             self.before = self.person;

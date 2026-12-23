@@ -131,7 +131,7 @@ fn along(f: &guns_app::foot::Foot) -> DeviceInput {
         let left = f.line_ahead().unwrap_or(f.left()) - 16.0;
         (0.05, (0.3 * left).clamp(0.0, if aside.abs() > 0.25 { 6.0 } else { 12.0 }), f.truck.car.speed())
     } else {
-        (0.3, if f.left() > 10.0 { 99.0 } else { 0.0 }, 0.0)
+        (0.3, if f.offered().is_some_and(|p| p.outcome == guns_app::foot::Outcome::Arrive) { 0.0 } else { 99.0 }, 0.0)
     };
     let turn = if aside > turns { key::RIGHT } else if aside < -turns { key::LEFT } else { 0 };
     // On foot the arrows point where he goes, as he sees it.

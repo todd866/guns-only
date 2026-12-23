@@ -135,6 +135,13 @@ impl Office {
         Office { list: inbox.list(None), ..Default::default() }
     }
 
+    /// Straight to the day's flight, from wherever he is in it: away, or with a chore in front of him.
+    pub fn straight(inbox: &mut Inbox) -> (Office, Did) {
+        let mut office = Office { list: inbox.list(None), ..Default::default() };
+        let did = office.press_bar(inbox);
+        (office, did)
+    }
+
     fn list_again(&mut self, inbox: &Inbox) {
         self.list = inbox.list(self.search.as_deref());
         self.row = self.row.min(self.list.len().saturating_sub(1));
@@ -336,7 +343,7 @@ impl Office {
 
     fn press_bar(&mut self, inbox: &mut Inbox) -> Did {
         match self.bar {
-            0 => inbox.flight().and_then(|k| inbox.goes(k)).map_or(Did::Nothing, |go| self.fly(go, inbox)),
+            0 => inbox.flies().map_or(Did::Nothing, |go| self.fly(go, inbox)),
             1 => {
                 (self.at, self.key, self.row) = (At::Keys, 0, 0);
                 self.search.get_or_insert_default();
@@ -608,7 +615,7 @@ fn button(o: &mut Overlay, [l, t, r, b]: Area, words: &str, lit: bool, u: f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{SAMPLE, mail::pack};
+    use super::super::{mail::pack, stepless};
     use super::*;
 
     const SOFA_ROOM: Room = Room { glass: None, wide: 1920.0 };
@@ -619,7 +626,7 @@ mod tests {
         Room { glass: Some(Glass { tall: 390.0, edges: [47.0, 0.0, 47.0, 21.0] }), wide: 844.0 / 390.0 * HEIGHT }
     }
     fn begin(without_chore: bool) -> (Inbox, Office) {
-        let text = if without_chore { SAMPLE.replace("must: yes\n", "") } else { SAMPLE.into() };
+        let text = if without_chore { stepless().replace("must: yes\n", "") } else { stepless() };
         let mut inbox = Inbox { days: pack(&text).expect("it is sound").days, ..Default::default() };
         let office = Office::new(&mut inbox);
         (inbox, office)
@@ -664,7 +671,7 @@ mod tests {
 
     #[test]
     fn a_chore_with_nothing_to_answer_is_one_more_too() {
-        let text = SAMPLE.replace("replies: Complete > trained-ladder\n", "");
+        let text = stepless().replace("replies: Complete > trained-ladder\n", "");
         let mut inbox = Inbox { days: pack(&text).expect("it is sound").days, ..Default::default() };
         let mut office = Office::new(&mut inbox);
         assert_eq!(press(&mut office, &mut inbox, "x"), Did::Chose);
@@ -753,7 +760,7 @@ mod tests {
 
     #[test]
     fn a_year_of_mail_is_turned_over() {
-        let one = SAMPLE.split("== day 2").next().expect("a day").trim_start_matches("== sample\n== day 1").replace("must: yes\n", "");
+        let one = stepless().split("== day 2").next().expect("a day").trim_start_matches("== sample\n== day 1").replace("must: yes\n", "");
         let text: String = (1..=60).map(|d| format!("== day {d}{one}\n")).collect();
         for room in [SOFA_ROOM, upright(), lying()] {
             let mut inbox = Inbox { days: pack(&text).expect("sound").days, day: 60, ..Default::default() };

@@ -58,8 +58,8 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     o.shade_since(from, EDGE);
 
     // Who asks and what for, until he has set off; after that only where to.
-    let new = f.leg == 0 && f.age < 12.0;
-    let called = &f.goal().called;
+    let new = f.leg == 0 && f.age < f.told_for();
+    let called = if f.wants_the_truck() { "YOUR TRUCK" } else { &f.goal().called };
     let metres = f.left();
     let far = if metres > 950.0 { format!("{:.1} KM", metres / 1_000.0) } else { format!("{:.0} M", (metres / 5.0).round() * 5.0) };
     let head = if f.slipped_by().is_some() { "BACK TO THE GATE. HE WANTS TO SEE YOUR ID".into() } else if new { f.errand.asks.clone() } else { format!("{called}  {far}") };
@@ -100,10 +100,15 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
         o.text(&words, [middle, main[1] + 0.67 * (main[3] - main[1])], Align::Middle, size, WHITE);
     }
     // Straight to the end of it.
-    let ends = if f.errand.gives == super::Gives::Nothing { "LEAVE IT" } else { "STRAIGHT TO THE JET" };
+    let ends = match f.errand.gives {
+        super::Gives::Nothing => "LEAVE IT",
+        super::Gives::Step => "STRAIGHT TO THE FLIGHT",
+        _ => "STRAIGHT TO THE JET",
+    };
     let holding = f.hands.holding() as f32;
     let words = if touch { ends.to_string() } else { format!("HOLD {button}: {ends}") };
-    let small = 17.0 * k;
+    // Beside the way to the menu, however narrow the glass.
+    let small = (17.0 * k).min((skip[2] - v.glass.map_or(0.0, |g| (g.edges[0] + 88.0) * HEIGHT / g.tall.max(1.0)) - 24.0 * k) / Overlay::text_width(&words, 1.0));
     let long = Overlay::text_width(&words, small) + 24.0 * k;
     o.panel([skip[2] - long, skip[1]], [long, skip[3] - skip[1]], 10.0, faded(CARD, 0.62));
     o.text(&words, [skip[2] - 12.0 * k, skip[1] + 0.64 * (skip[3] - skip[1])], Align::Right, small, if holding > 0.0 { GREEN } else { WHITE });
@@ -114,7 +119,7 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
 
 /// A mark over the next bit of the way, or at the edge of the picture on the side that it is on.
 fn pointer(o: &mut Overlay, f: &Foot, v: &View, k: f32) {
-    let last = f.slipped_by().is_none() && f.left() < if f.drives { 60.0 } else { 14.0 };
+    let last = f.slipped_by().is_none() && !f.wants_the_truck() && f.left() < if f.drives { 60.0 } else { 14.0 };
     let [x, z] = if last { f.goal_at() } else { f.ahead() };
     let up = if last && f.goal().how == How::Jet { 2.4 } else { 1.4 };
     mark(o, v.camera, V3 { x, y: v.floor + up, z }, k);

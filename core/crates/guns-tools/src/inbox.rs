@@ -27,6 +27,12 @@ pub fn run(args: &[String]) {
     let (beyond, unread) = beyond.map_or_else(Default::default, |read| read.map_or_else(|why| (Vec::new(), why), |p| (p, Vec::new())));
     let mut wrong = unread;
     wrong.extend(check::check(&pack, questions.as_deref(), &beyond));
+    // Whether there is a way from each step to the next is for the real ground to say.
+    if pack.days.iter().any(|d| !d.steps.is_empty()) {
+        let land = crate::day::land();
+        wrong.extend(pack.days.iter().flat_map(|d| guns_app::foot::check::day(d.number, &d.steps, &land, None).0.into_iter().filter(|w| w.contains(" to ") || w.contains("step")).map(move |w| format!("day {}: {w}", d.number))));
+        wrong.dedup();
+    }
     let events = folder.map(|f| f.join("timeline.tsv")).filter(|p| p.exists());
     wrong.extend(events.iter().flat_map(|p| check::timeline(&pack, &std::fs::read_to_string(p).expect("timeline.tsv"))));
     wrong.iter().for_each(|w| println!("{w}"));

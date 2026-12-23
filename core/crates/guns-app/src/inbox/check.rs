@@ -1,10 +1,11 @@
 //! Reads a whole campaign's mail over, for whoever writes it. What each line of it is about is in `docs/game/inbox.md`.
 
 use super::mail::{Day, Pack};
-use super::office::{Room, too_long};
+use super::office::{Did, Office, Room, too_long};
 use super::{Inbox, Key};
 use crate::glass::Glass;
-use crate::menu::Go;
+use crate::foot::day;
+use crate::menu::{Go, Presses};
 use guns_render::overlay::Overlay;
 use crate::radio::programme::{Set, Station};
 use std::collections::{BTreeMap, BTreeSet};
@@ -143,6 +144,12 @@ pub fn check(pack: &Pack, questions: Option<&[(String, String)]>, beyond: &[Piec
             pieces.extend(m.about.iter().map(|q| (q.as_str(), "mail")));
             pieces.extend(m.attachments.iter().flat_map(|a| &a.about).map(|q| (q.as_str(), "attachment")));
         }
+        day::faults(day.number, &day.steps).into_iter().for_each(&mut say);
+        for step in 0..day.steps.len() {
+            if let Err(why) = way_out(day, step) {
+                say(format!("step {}: {why}", step + 1));
+            }
+        }
         match day.mail.iter().filter(|m| m.must).count() {
             0 => {}
             1 => chores.push(day.number.to_string()),
@@ -188,6 +195,32 @@ pub fn check(pack: &Pack, questions: Option<&[(String, String)]>, beyond: &[Piec
         }
     }
     wrong
+}
+
+/// The most presses from any step of a day to its flight.
+const PRESSES: usize = 2;
+
+/// Tries both ways out of a step, as the game does: straight to the flight, and the end of the day.
+fn way_out(day: &Day, step: usize) -> Result<(), String> {
+    let after = Day { number: day.number + 1, ..day.clone() };
+    let mut inbox = Inbox { days: vec![day.clone(), after], ..Default::default() };
+    inbox.sit_down();
+    inbox.step = Some(step);
+    let mut last = inbox.clone();
+    if !last.end_the_day() || last.step.is_some() {
+        return Err("the day cannot be ended".into());
+    }
+    let room = Room { glass: None, wide: 1_920.0 };
+    let (mut office, mut did) = Office::straight(&mut inbox);
+    let mut presses = 1;
+    while !matches!(did, Did::Fly(_)) {
+        if presses == PRESSES || did == Did::Nothing {
+            return Err(format!("the flight is more than {PRESSES} presses away"));
+        }
+        did = office.obey(&mut inbox, Presses { choose: true, ..Default::default() }, None, &room);
+        presses += 1;
+    }
+    Ok(())
 }
 
 fn of_set(set: Set) -> &'static str {
@@ -351,6 +384,19 @@ mod tests {
         assert!(told(&on(""), Some(&list)).contains("has 1 of 3 pieces"), "a programme counts itself");
         let twice = [Piece { question: "why".into(), kind: "radio" }];
         assert!(check(&pack(&on("")).expect("it reads"), Some(&list), &twice)[0].contains("counted from its programmes"));
+    }
+
+    #[test]
+    fn a_day_of_steps_is_gone_through() {
+        let of = |steps: &str, more: &str| told(&format!("== day 1\nsteps: {steps}\n{FLY}{more}"), None);
+        assert_eq!(of("drive gate-road desk; mail; walk own-jet; fly; drive home", ""), "");
+        assert_eq!(of("mail; fly", &format!("[c]\n{HEAD}must: yes\n\nx\n")), "", "a chore is one press more");
+        let two = of("mail; fly", &format!("[c]\n{HEAD}must: yes\n\nx\n[d]\n{HEAD}must: yes\n\nx\n"));
+        assert!(two.contains("step 1: the flight is more than 2 presses away"), "{two}");
+        assert!(of("drive moon; fly", "").contains("no place called moon"));
+        assert!(of("mail; drive home", "").contains("0 flights"));
+        let none = told(&format!("== day 1\nsteps: mail; fly\n[a]\n{HEAD}\nx\n"), None);
+        assert!(none.contains("more than 2 presses"), "{none}");
     }
 
     #[test]
