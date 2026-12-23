@@ -147,7 +147,7 @@ impl Wing {
     pub fn step(&mut self, player: &Jet, player_flies: bool, ground: Ground, land: &dyn Land) -> Option<EventKind> {
         // Those who fly on somebody need where he was at the start of the tick, whatever the order in the list.
         let me = Spot::of(player);
-        let known: Vec<Known> = [Known::player(me)].into_iter().chain(self.friends.iter().map(Friend::known)).collect();
+        let known: Vec<Known> = [Known::player(me, ground.player.0, ground.player.1)].into_iter().chain(self.friends.iter().map(Friend::known)).collect();
         for f in &mut self.friends {
             f.step(&known, &me, &ground, land);
         }
@@ -173,11 +173,6 @@ impl Wing {
     pub fn disturb(&mut self, player: &mut Jet, his: &Wake) {
         // It is only felt behind somebody or beside him, and only a few hundred metres back is it strong.
         let feels = |jet: &Jet, of: &Jet| {
-            // Coming in to land, everybody stays above and upwind of the one before. Neither the friends nor the help know
-            // how to yet, and would be blown off the runway, so for now there are no wakes with the wheels down.
-            if jet.gear.leg > 0.0 {
-                return false;
-            }
             let from = jet.pos - of.pos;
             let ahead = of.vel.unit_or(V3::FORWARD);
             let along = from.dot(ahead);

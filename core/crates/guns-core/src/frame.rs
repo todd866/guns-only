@@ -353,6 +353,8 @@ pub enum Leg {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ApproachFrame {
     pub leg: Leg,
+    /// Whoever is ahead is too near to turn in behind him yet.
+    pub wait: bool,
     /// On final with the wheels down.
     pub active: bool,
     pub threshold: V3,
