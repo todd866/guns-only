@@ -159,6 +159,8 @@ impl Below for Beneath<'_> {
     }
 }
 
+/// Height of the strop above the water round somebody who floats, metres.
+pub const FLOATING: f64 = 1.2;
 const PLAYER: JetId = JetId(1);
 const SHIP: JetId = JetId(900);
 
@@ -349,7 +351,7 @@ impl HeloFlight {
                 aileron: [h.servos.roll as f32, -h.servos.roll as f32],
                 rudder: [-h.servos.yaw as f32; 2],
                 gear: 1.0,
-                rotors: self.rotors(near),
+                rotors: self.rotors(near, |at| beneath.under(at).height),
                 ..Default::default()
             },
             alive: self.crashed.is_none(),
@@ -358,7 +360,7 @@ impl HeloFlight {
         }
     }
 
-    fn rotors(&self, near: f64) -> Rotors {
+    fn rotors(&self, near: f64, surface: impl Fn(V3) -> f64) -> Rotors {
         let (h, r) = (&self.helo, &self.helo.rotor);
         let tail = data::tail::OMEGA / data::main::OMEGA;
         let hook = h.att.unrotate(self.winch.hook - h.pos);
@@ -375,7 +377,8 @@ impl HeloFlight {
             hook: (!self.winch.stowed() || self.winch.load > 0.0).then(|| hook.to_f32()),
             rider: self.pickup.filter(|p| matches!(p.stage, Stage::Going | Stage::Working)).map(|p| {
                 // In the water they float to the shoulders, a metre and a bit below where the strop will pull.
-                let strop = if p.stage == Stage::Working { p.at } else { p.at + V3::UP * 1.0 };
+                // Until the cable lifts them out they go on floating.
+                let strop = if p.stage == Stage::Working { V3 { y: p.at.y.max(surface(p.at) + FLOATING), ..p.at } } else { p.at + V3::UP * 1.0 };
                 h.att.unrotate(strop - h.pos).to_f32()
             }),
             wash: (r.inflow * near) as f32,

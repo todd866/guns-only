@@ -11,7 +11,7 @@ pub mod page;
 
 use crate::couch::PLACES;
 use crate::hands::Order;
-use crate::helo::{Ask, HeloFlight, Job, SEA, Sortie};
+use crate::helo::{Ask, FLOATING, HeloFlight, Job, SEA, Sortie};
 use crate::helo_guest::Guest;
 use crate::helo_hands::{self, HeloHands};
 use crate::land::Land;
@@ -122,7 +122,7 @@ pub struct Crew {
     pub made: u32,
     /// Whoever has pressed for a call since the last tick.
     pressed: [bool; 2],
-    /// Height of the hook when he had it in his hand.
+    /// Height of the hook when he just leaves the water.
     water: f64,
     /// Went on past ten feet before the power was good.
     pub hasty: bool,
@@ -594,7 +594,8 @@ impl Crew {
         }
         if matches!(stage, Stage::Working) && self.step < Step::Hand {
             self.jolt = 1.0;
-            self.water = w.hook.y;
+            // He is out of the water once the hook is this far above it.
+            self.water = sea(flight) + FLOATING;
             self.patter.hush(1.0);
             self.going = None;
             self.voice.hush();
@@ -658,6 +659,11 @@ impl Crew {
         };
         [(0.7 * self.jolt) as f32, feels as f32]
     }
+}
+
+/// The sea is level here, and he was floating on it a moment ago.
+fn sea(flight: &HeloFlight) -> f64 {
+    flight.sortie().ship.map_or(0.0, |s| s.from.y)
 }
 
 /// Said of the hook once he is out of the water.
