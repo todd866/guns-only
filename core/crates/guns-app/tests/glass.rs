@@ -19,8 +19,12 @@ impl Phone {
     fn new() -> Phone {
         Phone::over(Box::new(Plain))
     }
-    /// Somebody who has had the first flight, and is flying about.
+    /// Somebody who has had the first flight, and is flying about with a thumb that says where to go.
     fn over(land: Box<dyn Land>) -> Phone {
+        Phone::with(land, b"begun yes\nlandings 5\nflying easy\nmet speed height ring compass power ground load runway ladder", true)
+    }
+    /// The same with a thumb that is the stick, as everybody has who has not asked for that.
+    fn stick(land: Box<dyn Land>) -> Phone {
         Phone::with(land, b"begun yes\nlandings 5\nmet speed height ring compass power ground load runway ladder", true)
     }
     fn with(land: Box<dyn Land>, saved: &[u8], free: bool) -> Phone {
@@ -60,6 +64,35 @@ fn a_slide_leans_that_way_and_up_climbs_and_lifting_levels() {
     let jet = &p.app.frame().player;
     let (_, _, bank) = jet.att.heading_pitch_bank();
     assert!(bank.abs() < deg(1.5) && jet.vel.elevation().abs() < deg(2.0), "{bank} {}", jet.vel.elevation());
+}
+
+#[test]
+fn a_thumb_is_the_stick_and_lifting_it_lets_go() {
+    let mut p = Phone::stick(Box::new(Plain));
+    p.frames(5, REST);
+    assert_eq!(p.app.buttons(), Buttons::Lever);
+    p.frames(40, DeviceInput { left: [0.6, 0.0], touching: 1, ..Default::default() });
+    p.frames(30, DeviceInput::default());
+    let bank = |p: &Phone| p.app.frame().player.att.heading_pitch_bank().2;
+    let before = bank(&p);
+    p.frames(60 * 4, DeviceInput::default());
+    assert!(before > deg(15.0) && (bank(&p) - before).abs() < deg(5.0), "{before} {}", bank(&p));
+    let mut p = Phone::stick(Box::new(Plain));
+    p.slide(1, 0.0, -0.6);
+    assert!(p.app.frame().player.vel.elevation() > deg(3.0), "down the glass is back");
+}
+
+#[test]
+fn the_stick_and_the_lever_take_off() {
+    let mut p = Phone::stick(Box::new(Field));
+    p.frames(5, REST);
+    p.begin(Go::TakeOff);
+    p.until("it stands on the runway", 5, REST, |p| p.leg() == Leg::LineUp);
+    let more = DeviceInput { triggers: [0.0, 1.0], ..REST };
+    p.until("fast enough to lift", 60, more, |p| p.leg() == Leg::Rotate);
+    p.until("off the ground", 30, DeviceInput { left: [0.0, -0.7], touching: 1, ..REST }, |p| !p.app.frame().player.on_ground);
+    p.until("wheels up", 60, DeviceInput { left: [0.0, -0.1], touching: 1, ..REST }, |p| p.app.frame().player.surfaces.gear == 0.0);
+    assert!(p.app.frame().player.alive);
 }
 
 #[test]
@@ -237,7 +270,7 @@ fn faster_and_slower_come_with_the_lesson_about_speed() {
         let asked = p.app.lesson() == Some(guns_app::teach::Skill::Power);
         if asked {
             seen = true;
-            assert_eq!(p.app.buttons(), Buttons::Speed);
+            assert_eq!(p.app.buttons(), Buttons::Lever);
         } else if !seen {
             assert_eq!(p.app.buttons(), Buttons::None);
         } else if !asked {
@@ -245,7 +278,8 @@ fn faster_and_slower_come_with_the_lesson_about_speed() {
         }
         use guns_app::teach::Move;
         let input = match c.control.filter(|_| !c.showing) {
-            Some(Move::Fly(left)) => DeviceInput { left, touching: 1, ..REST },
+            // To climb is to pull, and that is down the glass.
+            Some(Move::Fly([right, up])) => DeviceInput { left: [right, -up], touching: 1, ..REST },
             Some(Move::Power(_)) => DeviceInput { triggers: [0.0, 1.0], ..REST },
             Some(Move::Look(_)) => DeviceInput { right: [1.0, 0.0], ..REST },
             _ => REST,

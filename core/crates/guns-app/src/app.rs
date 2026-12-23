@@ -24,11 +24,12 @@ use crate::mission::page::{self, Button};
 use crate::mission::{Cue as Moment, Record, Run, Stage};
 use crate::runway::Runway;
 use crate::scene::{Kind, Outcome, Scene};
+use crate::settings::{LOUDEST, Settings, Steer};
 use crate::struggle::Struggle;
-use crate::settings::{LOUDEST, Settings};
 use crate::when::Conditions;
 use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
+use crate::tilt::{Reading, Tilt};
 use crate::teach::caption::Hold;
 use crate::teach::school::School;
 use crate::teach::{Caption, Known, Skill};
@@ -156,6 +157,9 @@ pub struct App {
     shape: f64,
     /// Seconds that a thumb on glass has flown.
     slid: f64,
+    tilt: Tilt,
+    /// Where a finger has the lever at the edge of the glass, 0..1, while it has it, and where it took it.
+    slider: Option<(f64, f64)>,
     card: Option<Card>,
     leaving: bool,
     pub career: Career,
@@ -265,6 +269,8 @@ impl App {
             glass: None,
             shape: 16.0 / 9.0,
             slid: 0.0,
+            tilt: Tilt::default(),
+            slider: None,
             card: None,
             leaving: false,
             career: Career::read(saved),
@@ -499,6 +505,9 @@ impl App {
         if self.device != Device::Touch || self.menu.page != Page::Flying || self.crashed().is_some() {
             return Buttons::None;
         }
+        if self.is_tilted() {
+            return if self.helo.is_some() { Buttons::TiltedHelicopter } else { Buttons::Tilted };
+        }
         if self.helo.is_some() {
             return Buttons::Height;
         }
@@ -538,6 +547,12 @@ impl App {
             None => *input,
         };
         self.see_device(&raw);
+        self.ask_how_to_steer();
+        let mut raw = self.tilted(raw);
+        if self.wakes_tilt() && self.menu.page == Page::Flying {
+            // This tap lets the page ask for the sensors. It is not for the menu as well.
+            raw.pressed &= !button::A;
+        }
 
         let input = self.gate.pass(&self.settings.comfort.settle(&raw), step.elapsed);
         let intent = self.obey(&input, &raw, step.elapsed);
@@ -626,7 +641,7 @@ impl App {
         self.veil.thick =
             (self.veil.thick + if closing { step.elapsed / 0.4 } else { -step.elapsed / 0.9 }).clamp(0.0, 1.0);
         self.hint(&input, step.elapsed);
-        let waits = self.device == Device::Touch && self.slid == 0.0;
+        let waits = self.device == Device::Touch && self.slid == 0.0 && self.note.is_some_and(|(words, _)| words == WHERE_HELP_IS);
         self.note = self
             .note
             .map(|(words, left)| (words, if waits { left } else { left - step.elapsed }))
@@ -634,6 +649,110 @@ impl App {
         self.seen_at = shown_at;
         self.listen(self.menu.page != Page::Paused);
         self.feedback()
+    }
+
+    /// This phone can feel how it is held, so offer to steer by it.
+    pub fn can_tilt(&mut self) {
+        self.menu.tilts = true;
+    }
+
+    /// How the phone is held, as soon as it says so.
+    pub fn feel(&mut self, reading: &Reading) {
+        self.tilt.feel(reading);
+    }
+
+    /// It has stopped saying so. A thumb flies until it does again.
+    pub fn stop_feeling(&mut self) {
+        self.tilt.forget();
+    }
+
+    /// However it is held now is the middle.
+    pub fn centre(&mut self) {
+        self.tilt.centre();
+    }
+
+    /// A finger has the lever at the edge of the glass, 0..1, or none has.
+    pub fn slide(&mut self, lever: Option<f64>) {
+        self.slider = lever.map(|l| l.clamp(0.0, 1.0)).map(|l| (l, self.slider.map_or(l, |(_, from)| from)));
+    }
+
+    /// Where that lever is, for the page to draw.
+    pub fn lever(&self) -> f64 {
+        self.helo.as_ref().map_or_else(|| self.hands.lever(&self.now.player), |h| h.hands.shown_lever())
+    }
+
+    /// The phone steers by being tilted.
+    pub fn is_tilted(&self) -> bool {
+        self.device == Device::Touch && self.settings.steer == Some(Steer::Tilt) && self.tilt.is_felt()
+    }
+
+    /// Tilting is what the player chose, and the browser has not been asked for the sensors yet.
+    fn wakes_tilt(&self) -> bool {
+        self.menu.tilts && self.settings.steer == Some(Steer::Tilt) && !self.tilt.is_felt()
+    }
+
+    /// Whether the browser has to be asked for the sensors now, because it lets nobody ask but from the lifting of a
+    /// finger: this one, whose place is as in [`DeviceInput::touch`]. `tap` when it came down and up in one place.
+    pub fn needs_the_sensors(&self, touch: [f32; 2], tap: bool) -> bool {
+        if self.wakes_tilt() {
+            return true;
+        }
+        let input = DeviceInput { touch, ..Default::default() };
+        let can = self.menu.tilts && !self.tilt.is_felt() && tap && self.menu.page == Page::Paused;
+        let Some(g) = self.glass.filter(|_| can) else { return false };
+        if self.card == Some(Card::Steer) {
+            return g.steer_at(self.wide(), &input) == Some(Steer::Tilt);
+        }
+        if self.card.is_some() || self.desk.is_some() || self.elsewhere.is_some() {
+            return false;
+        }
+        let choices = self.menu.choices();
+        g.line_at(self.wide(), choices.len(), &input).is_some_and(|i| choices[i] == Choice::Steer)
+    }
+
+    /// The player or the phone would not have it.
+    pub fn no_sensors(&mut self) {
+        self.tilt.forget();
+        if self.settings.steer == Some(Steer::Tilt) {
+            self.steer(Steer::Thumb);
+            self.note = Some((glass::NO_TILT, 6.0));
+        }
+    }
+
+    fn steer(&mut self, steer: Steer) {
+        self.settings.steer = Some(steer);
+        self.unsaved = true;
+        self.tilt.centre();
+    }
+
+    /// Before the first flight, once, on a phone that can.
+    fn ask_how_to_steer(&mut self) {
+        let asks = self.settings.steer.is_none() && self.menu.tilts && self.glass.is_some() && self.device == Device::Touch;
+        if asks && self.menu.page == Page::Flying && self.school.first() {
+            self.pause();
+            self.card = Some(Card::Steer);
+        }
+    }
+
+    /// A phone that is tilted is the stick, and the fingers on its glass look round.
+    fn tilted(&mut self, raw: DeviceInput) -> DeviceInput {
+        let tilted = self.is_tilted();
+        (self.settings.comfort.tilted, self.settings.comfort.pulls) = (tilted, !self.settings.easy);
+        let slider = self.slider.filter(|_| tilted);
+        let at = slider.map(|(at, _)| at);
+        (self.hands.tilted, self.hands.slider) = (tilted, at);
+        if let Some(helo) = &mut self.helo {
+            (helo.hands.tilted, helo.hands.slider) = (tilted, at);
+        }
+        if !tilted {
+            return raw;
+        }
+        let left = if self.menu.page == Page::Flying { self.tilt.stick() } else { [0.0; 2] };
+        let right = if raw.right == [0.0; 2] { raw.left } else { raw.right };
+        // For whoever wants to know which way the lever is being pushed.
+        let moved = slider.map_or(0.0, |(at, from)| at - from);
+        let triggers = [moved < -0.03, moved > 0.03].map(|on| f32::from(u8::from(on)));
+        DeviceInput { left, right, triggers, touching: u32::from(left != [0.0; 2]), ..raw }
     }
 
     /// Seconds since the end of whatever is being flown.
@@ -1045,7 +1164,12 @@ impl App {
         // Whoever was waiting for the valley, or was flying over a map of it, starts again over the real one.
         let over_a_map = self.run.as_ref().map(|r| r.mission).filter(|_| !had_land);
         if let Some(id) = self.waiting.or(over_a_map).map(|m| m.id) {
+            let menu = self.menu;
             self.begin_mission(id);
+            // Whoever is reading the menu goes on reading it.
+            if menu.page == Page::Paused {
+                self.menu = menu;
+            }
         } else if let Some(run) = &mut self.run {
             run.stand(self.land.as_ref());
         }
@@ -1249,6 +1373,16 @@ impl App {
                 }
                 intent
             }
+            Page::Paused if self.card == Some(Card::Steer) => {
+                let p = self.reader.read(input);
+                let steer = self.glass.filter(|_| p.choose).and_then(|g| g.steer_at(self.wide(), input));
+                if let Some(steer) = steer.or(if p.back || self.glass.is_none() { Some(Steer::Thumb) } else { None }) {
+                    self.play(Cue::Choose);
+                    self.steer(steer);
+                    self.go(Page::Flying, raw);
+                }
+                rest
+            }
             Page::Paused if self.desk.is_some() => {
                 self.at_the_desk(input, raw);
                 rest
@@ -1434,6 +1568,10 @@ impl App {
                 self.settings.volume = self.settings.volume.max(1);
                 self.unsaved = true;
             }
+            Choice::Steer => {
+                let tilts = self.settings.steer == Some(Steer::Tilt);
+                self.steer(if tilts { Steer::Thumb } else { Steer::Tilt });
+            }
             Choice::Credits => self.turn_card(Card::Credits),
             Choice::Comfort => {
                 self.desk = Some(Desk { item: 1, ..Default::default() });
@@ -1457,6 +1595,9 @@ impl App {
 
     fn go(&mut self, page: Page, raw: &DeviceInput) {
         log::info!("{page:?}");
+        if page == Page::Flying {
+            self.tilt.centre();
+        }
         // The title is seen from outside, and every other page from where the player left the camera.
         self.cut |= (page == Page::Title) != (self.menu.page == Page::Title);
         self.menu = Menu { page, item: 0, ..self.menu };
@@ -1628,11 +1769,23 @@ impl App {
         self.listen(false);
     }
 
+    /// Fly on as if the player had chosen to.
+    pub fn resume(&mut self) {
+        if self.menu.page == Page::Paused {
+            self.choose(Choice::Resume, &DeviceInput::default());
+        }
+    }
+
     /// Begin a flight there now, whatever is going on.
     pub fn start(&mut self, begin: Begin) {
         self.touched = true;
         (self.begin, self.menu.page) = (begin, Page::Flying);
         self.fly_free();
+    }
+
+    /// In to his wing, and from there under him: what X does.
+    pub fn closer(&mut self) {
+        self.flight.wing.closer_or_across();
     }
 
     /// Have whoever the player is flying beside go round in a turn, at this bank in degrees.
@@ -1926,11 +2079,13 @@ impl App {
                 settings: &self.settings,
                 device: self.device,
                 card: self.card,
-                note: self.note.map(|(words, _)| match self.device {
+                // Before anything else, because until then a thumb is all there is.
+                note: if self.wakes_tilt() && self.menu.page == Page::Flying { Some(glass::WAKE_TILT) } else { self.note.map(|(words, _)| match self.device {
                     Device::Touch if words == WHERE_HELP_IS => glass::FIRST_HINT,
+                    Device::Touch if words == glass::NEXT_HINT && self.is_tilted() => glass::TILT_HINT,
                     Device::Touch if words == glass::NEXT_HINT && !self.settings.easy => glass::STICK_HINT,
                     _ => words,
-                }),
+                }) },
                 crashed: self.crashed(),
                 fault: match &self.helo {
                     Some(helo) => helo.fault(),

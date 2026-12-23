@@ -123,8 +123,8 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `cargo test -p guns-flight --test helo -- --nocapture figures` prints it beside published figures.
 - `guns_app::helo` has the sorties: a clearing, a ship, a winch. One `Sortie` value says everything about a flight, so a
   mission is `HeloPlay::new(sortie, help, land)`. `App` holds one beside the jet, and `Go::HELICOPTER` is what its menu offers.
-- Its files are fetched only when it is chosen: `Screen` reads them from the assets folder, and a web page is told by a
-  bit from `Game::frame`. Meanwhile the jet flies on and the game says that it is on its way.
+- Its files are fetched only when it is chosen (`craft.rs`): `Screen` reads them from the assets folder, and a web page is told by
+  a bit from `Game::frame`. Meanwhile the jet flies on and the game says that it is on its way.
 - `App::sea`, `App::company` and `App::torch` tell the renderer what differs from place to place. Over the sea the land is not drawn.
 - Lakes and rivers are water to it, from the map's own cover: it floats for `FLOATS` seconds, then fills.
 - `core/assets/models/pack.py` makes the small files from the workshop's. `guns helo app DIRECTORY` draws it through the
@@ -155,6 +155,14 @@ may change at any time; a new sun relights the clouds once, on the graphics card
   turns the needles, and `guns trainer all DIRECTORY` draws it.
 - `cargo test -p guns-flight --test trainer -- --nocapture figures` prints it beside published figures, and `flying` in place
   of `figures` flies a loop, a stall, one engine out and the rest, as the manual says to.
+- In the game it flies inside `Flight`: `Flight::in_the_trainer()` puts the same beginning in its seat, and
+  `flight/trainer.rs` turns what the runway, a leader or an instructor asks into what an arm would do. `Jet` is then only
+  its picture, with `Jet::worn` for its speeds, so whatever knows the jet knows this too. A player's own stick goes
+  straight through. It has nothing that saves it: the instructor takes it before the ground or somebody else does.
+- `Go::SCHOOL` is its page. `craft.rs` has the files of every aircraft that comes only when it is chosen; `App::wants` says
+  which one the shell should fetch. A mission's `craft` says what flies it.
+- `guns trainer app DIRECTORY 1920x1080 1 [about,off,overhead,straight-in,follow,loop]` draws it in the game, and
+  `guns trainer time` times it beside the jet.
 
 ## Teaching
 

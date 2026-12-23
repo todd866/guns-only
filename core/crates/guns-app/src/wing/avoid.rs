@@ -3,11 +3,11 @@
 //! It works as ground avoidance does, and as the automatic air collision avoidance that the US Air Force and
 //! Sweden flew on F-16s does: every tick it imagines letting go now and flying away. While that still misses
 //! there is nothing to do, however close he is. When it would only just miss, the way out is flown, and then the
-//! jet is given back. The real one chooses among nine ways out; this one among five. How late it acts and how
-//! hard it pulls are made for play.
+//! jet is given back. The real one looked six seconds ahead and chose the best way out; this one looks three, and has
+//! five to choose from. How late it acts and how hard it pulls are made for play.
 
 use super::friend::Spot;
-use super::touch;
+use super::touch::{self, Build};
 use crate::safety::roll_to;
 use guns_core::math::{G0, cos, sin};
 use guns_core::units::deg;
@@ -19,6 +19,8 @@ const SECONDS: f64 = 3.2;
 const STEP: f64 = 0.1;
 /// Room it means to leave, metres: a little, and more for every metre a second they are closing.
 const LEAST: f64 = 0.6;
+/// The trainers fly nearer to each other than that would allow.
+const TRAINERS: f64 = 0.35;
 const PER_SPEED: f64 = 0.20;
 /// How the jet answers, seconds: nothing, and then most of the way in one of these.
 const DELAY: f64 = 0.15;
@@ -66,7 +68,8 @@ pub struct Avoid {
 
 impl Avoid {
     /// Decide whether to fly this tick, with whoever is about.
-    pub fn watch(&mut self, jet: &Jet, others: &[Spot]) {
+    /// `spare` is room to leave besides, metres: a wing man who keeps clear of somebody free to do as he likes wants some.
+    pub fn watch(&mut self, jet: &Jet, others: &[Spot], spare: f64) {
         let me = Spot::of(jet);
         if let Some(t) = &mut self.flying {
             *t += DT;
@@ -84,7 +87,7 @@ impl Avoid {
             if self.rest == 0
                 && let Some(him) = others.iter().filter(|o| might_meet(&me, o)).min_by(|a, b| (a.pos - me.pos).length().total_cmp(&(b.pos - me.pos).length()))
             {
-                let spare = LEAST + PER_SPEED * (him.vel - me.vel).length();
+                let spare = spare + LEAST + PER_SPEED * (him.vel - me.vel).length();
                 self.easing = *t > EASES && leaves(jet, him, self.eased()) > spare;
                 let now = leaves(jet, him, self.way);
                 if !self.easing && now < LEAST {
@@ -110,7 +113,8 @@ impl Avoid {
             let closing = -(him.vel - me.vel).dot(to.unit_or(V3::UP));
             // Nobody who is where he belongs is in the way: being near is not the trouble, coming nearer is.
             let now = touch::between_two((me.build, me.pos, me.att), (him.build, him.pos, him.att));
-            let enough = LEAST.min(0.7 * now.max(0.0)) + PER_SPEED * (closing - 1.0).max(0.0);
+            let least = if me.build == Build::Swift && him.build == Build::Swift { TRAINERS } else { LEAST };
+            let enough = spare.min(0.5 * now.max(0.0)) + least.min(0.7 * now.max(0.0)) + PER_SPEED * (closing - 1.0).max(0.0);
             let ways = ways_out(&me, him, jet);
             // Nearly always the first will do, and then there is nothing to choose.
             if leaves(jet, him, ways[0]) >= enough {
@@ -150,8 +154,9 @@ fn might_meet(me: &Spot, him: &Spot) -> bool {
     if from.length_sq() > NEAR * NEAR {
         return false;
     }
-    let when = (-from.dot(drift) / drift.length_sq().max(0.01)).clamp(0.0, SECONDS);
-    (from + drift * when).length() < 30.0 + 20.0 * when
+    // Going on as they are, turns and all, and either of them doing something about it.
+    let bend = (him.acc - me.acc) * 0.5;
+    (0..=8).map(|i| f64::from(i) * SECONDS / 8.0).any(|t| (from + drift * t + bend * (t * t)).length() < 24.0 + 4.0 * t * t)
 }
 
 /// Least room between them if this way out is begun now and he goes on with what he is doing.
@@ -160,7 +165,12 @@ fn leaves(jet: &Jet, him: &Spot, (to, g): (f64, f64)) -> f64 {
     let (mut bank, mut pull) = (jet.lift_bank(), jet.lift_g);
     let (mut his, mut going) = (him.pos, him.vel);
     // His turn goes on: the pull he has now swings round with him.
-    let swing = him.vel.cross(him.acc) * (1.0 / him.vel.length_sq().max(1.0));
+    // And if he is rolling, it is about to be another turn.
+    let on = him.vel.unit_or(V3::FORWARD);
+    let lift = (him.acc + V3::UP * G0).reject(on);
+    let (s, c) = guns_core::math::sin_cos((him.rolling * 0.45).clamp(-0.9, 0.9));
+    let acc = lift * c + on.cross(lift) * -s - (V3::UP * G0).reject(on);
+    let swing = him.vel.cross(acc) * (1.0 / him.vel.length_sq().max(1.0));
     let alpha = jet.alpha();
     let build = Spot::of(jet).build;
     let mut least = f64::MAX;

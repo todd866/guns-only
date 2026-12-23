@@ -377,6 +377,8 @@ pub enum Leg {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ApproachFrame {
     pub leg: Leg,
+    /// Whoever is ahead is too near to turn in behind him yet.
+    pub wait: bool,
     /// On final with the wheels down.
     pub active: bool,
     pub threshold: V3,
@@ -492,6 +494,8 @@ pub struct WingFrame {
     pub avoiding: bool,
     /// Seconds since the leader broke away because the player came at him.
     pub broke: Option<f64>,
+    /// Seconds since he was lost sight of, while he is.
+    pub blind: Option<f64>,
     /// Going under him to his other side: 1 down and back, 2 across, 3 up. 0 is not.
     pub crossing: u8,
     /// How far help with the stick has faded: 1 all of it, 0 none.

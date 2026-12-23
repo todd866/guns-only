@@ -1,6 +1,7 @@
 //! What the display shows of flying beside somebody: where he is, where your place is, how far and how fast,
 //! and one line about what to do.
 
+use super::ANSWERED;
 use super::join::too_fast;
 use crate::camera::View;
 use crate::hud::{AMBER, GREEN, Shown, diamond, shows_at};
@@ -59,8 +60,17 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
             let numbers = s.view == View::Cockpit && (middle[1] - 40.0..middle[1] + 84.0).contains(&below);
             let below = if numbers { middle[1] + 108.0 } else { below };
             if w.settled < SAID {
-                o.text(&far, [at[0], below], Align::Middle, 19.0, ink_now);
-                o.text(&speed, [at[0], below + 24.0], Align::Middle, 15.0, ink_now);
+                // On the side away from the diamond and the circle, which are where the eye should be.
+                let marks = shows_at(s, wide, w.place).map_or(at[0], |p| p[0]);
+                let (x, align) = if w.distance < 130.0 || (marks - at[0]).abs() > 230.0 {
+                    (at[0], Align::Middle)
+                } else if marks > at[0] {
+                    (at[0] + size, Align::Right)
+                } else {
+                    (at[0] - size, Align::Left)
+                };
+                o.text(&far, [x, below], align, 19.0, ink_now);
+                o.text(&speed, [x, below + 24.0], align, 15.0, ink_now);
             }
         }
         None => {
@@ -103,6 +113,20 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
     }
 }
 
+/// Where the leader is from the player, as he would say it: "two o'clock, three miles, a thousand feet above you".
+pub fn where_he_is(frame: &guns_core::Frame) -> String {
+    const HOURS: [&str; 12] = ["twelve", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"];
+    let me = &frame.player;
+    let Some(him) = frame.wing.lead.and_then(|id| frame.jet(id)) else { return String::new() };
+    let to = him.pos - me.pos;
+    let clock = (to_deg(remainder(to.heading() - me.vel.heading(), TAU)) / 30.0).round() as i32;
+    let miles = (to.length() / NM).round().max(1.0) as usize;
+    let far = if miles == 1 { "one mile".into() } else { format!("{} miles", HOURS.get(miles).copied().map_or(miles.to_string(), String::from)) };
+    let feet = (to_ft(to.y) / 500.0).round() * 500.0;
+    let high = if feet.abs() < 500.0 { String::new() } else { format!(", {:.0} feet {}", feet.abs(), if feet > 0.0 { "high" } else { "low" }) };
+    format!("{} o'clock, {far}{high}", HOURS[clock.rem_euclid(12) as usize])
+}
+
 /// What to do next.
 pub fn advice(s: &Shown) -> Option<(String, Ink)> {
     let w = &s.frame.wing;
@@ -133,7 +157,8 @@ pub fn advice(s: &Shown) -> Option<(String, Ink)> {
         WingPhase::Closing => say("EASE INTO THE DIAMOND"),
         WingPhase::Overshot if turning => warn("TOO FAST: GO LOW, LEVEL THE WINGS, POWER BACK, PASS BEHIND HIM"),
         WingPhase::Overshot => warn("GONE PAST HIM: GO LOW, POWER BACK, STAY OUT TO THE SIDE"),
-        WingPhase::Lost => warn("LOST HIM"),
+        WingPhase::Lost if w.blind.is_some_and(|t| t < ANSWERED) => warn("BLIND: TURN AWAY FROM WHERE HE WAS"),
+        WingPhase::Lost => say(&format!("HE SEES YOU. {}", where_he_is(&s.frame).to_uppercase())),
         WingPhase::Settled if w.settled < 5.0 => say("THAT IS IT. HOLD IT THERE"),
         WingPhase::Settled if s.device == Device::Remote && w.distance > 40.0 && w.settled < 20.0 => {
             say("CLICK THE TOP TO MOVE IN CLOSER")

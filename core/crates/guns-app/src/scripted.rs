@@ -406,6 +406,8 @@ impl Player {
         }
         let wanted = to.heading() - if self.leaving { deg(75.0) } else { 0.0 };
         let off = to_deg(wrap_pi(wanted - jet.vel.heading()));
+        // Over it, the way to it swings round, and nobody chases that with a stick.
+        let off = if self.stick() && to.length() < 1_200.0 { 0.0 } else { off };
         let right = if off.abs() > h.sloppy * 0.5 { (off / 18.0).clamp(-1.0, 1.0) } else { 0.0 };
         let up = self.keep(jet, Some(push.meeting.height));
         self.work(&mut out, jet, [right, 0.0], [off, up], false, ring, dt);

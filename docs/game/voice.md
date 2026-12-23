@@ -3,27 +3,39 @@
 ## Captions, balloons and buttons
 
 - One breath to a line. A caption holds 111 bytes; most should use half.
-- Concrete before clever. The joke is usually an exact small thing beside an enormous one.
 - British and Australian spelling in captions, buttons and docs. American speakers use American words: chips, airplane, gas. Everybody says "burner", never "afterburners engaged".
 - Name a term once with something that explains it, then use it. A guest should never be lost for more than one panel.
 - The game itself gives no praise. Real praise is "not bad", or a pause.
 - Buttons say what happens: Fly, Resume, Again. No exclamation marks outside slides.
 
+## How people talk
+
+From comparing our lines with real recordings and posts by crews. Ours were easy to pick out.
+
+1. **Say it aloud first.** Best of all, have somebody who did the job say it, and write that down.
+2. **Not every line is short.** Real sentences run on. Several tiny ones in a row, with the point in the last, is a habit of ours.
+3. **Cut the last sentence.** If the line works without it, it was there to be liked.
+4. **No second beat.** A plain fact, then a small shrug or a hint, is as easy to spot as a joke.
+5. **A casual word does not fix a neat line.** "Yeah", "just" and "I think" are not enough.
+6. **Say the fact and leave out the feeling.** Name the thing. Do not hint at it.
+7. **When something goes wrong, people get plainer and say more.** What is wrong, then what they want.
+8. **People differ.** Some get annoyed, go on too long, contradict each other or ask again. If two names can be swapped, rewrite one.
+9. **Some lines do nothing.** Food, forms, hours, who has the keys. They are not there to be charming.
+10. **Radio, counts and flying instruction stay short.** Those really are.
+
 ## Radio
 
-Who you are calling, who you are, where you are, what you want. Then stop. Six to ten words. The jokes live in what is left out. The rules behind these are in [facts.md](facts.md).
+Who you are calling, who you are, where you are, what you want. Then stop. Six to ten words. The rules behind these are in [facts.md](facts.md).
 
 - **Callsigns.** The flight is Lodger. To the tower the leader is "Lodger One One" and you are "Lodger One Two". The radar aircraft calls the whole flight "Lodger One". Inside the flight you are "Two". A controller never says "Lodger" alone.
 - **One voice for the flight.** Only the leader talks to a controller, until the jets separate over the runway. The rest answer the leader in turn: "Two." "Three." "Four." It means understood, or doing it.
 - Tower: "Lodger One Two, Runway Two Four, wind two three zero at eight, cleared to land." Pilot: "Runway Two Four, cleared to land, Lodger One Two." Runways, headings and heights are always read back.
 - Tower: "Lodger One Two, go around." Pilot: "Going around, Lodger One Two." No argument; the reason comes later.
 - **Only the tower says "takeoff",** and only when clearing you. Everybody else says "departure".
-- "Unable" is a complete sentence, and a dignified one.
 - "Knock it off" stops everything, and nobody ever argues with it.
 - "Joker": stop and do the next thing. "Bingo": go home now. It is a decision already made, not a warning light.
 - "Visual": I see my friend. "Blind": I have lost them. The most respected word there is.
 - "Rolex five": everything moves five minutes later. "As fragged": exactly as planned.
-- Bored is brave. The more it matters, the slower it gets.
 - Low and fast, nobody chats. The words come after you climb.
 
 ## Wrong notes

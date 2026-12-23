@@ -219,7 +219,7 @@ fn draw_hands(o: &mut Overlay, control: Move, hold: &Hold, at: [f32; 2], tall: f
     }
 }
 
-/// Up is climb on glass. On a stick or keys it is back, unless the player has asked for the other.
+/// On a stick or keys climbing is back, unless the player has asked for the other.
 fn stick_way([x, y]: [f32; 2], hold: &Hold) -> [f32; 2] {
     [x, if hold.comfort.up { -y } else { y }]
 }
@@ -295,6 +295,9 @@ fn remote(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
 
 fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) {
     let s = sway(hold.time);
+    if hold.comfort.tilted && phone(o, control, hold, [x, y], tall) {
+        return;
+    }
     if let Move::Power(p) = control {
         return key_cap(o, [x, y], [tall * 0.62; 2], if p > 0.0 { "+" } else { "-" }, true, s);
     }
@@ -309,7 +312,8 @@ fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
         knob(o, to, tall * 0.1, LIVE);
     };
     match control {
-        Move::Fly(way) => slide(o, [x, y], way),
+        // Up is climb where a thumb points. Where it is the stick it is down, unless the player has asked for the other.
+        Move::Fly([right, up]) => slide(o, [x, y], [right, if hold.comfort.pulls && !hold.comfort.up { -up } else { up }]),
         Move::Look(side) => {
             // A second finger, while the first may stay.
             knob(o, [x - tall * 0.28, y], tall * 0.08, QUIET);
@@ -317,6 +321,37 @@ fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f
         }
         _ => {}
     }
+}
+
+/// What to do with a phone that is tilted to steer, and with the lever at its edge. False when it is something that a
+/// finger does as ever.
+fn phone(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) -> bool {
+    let s = sway(hold.time);
+    let way = match control {
+        Move::Fly([right, up]) => [right, if hold.comfort.up { -up } else { up }],
+        Move::LetGo => [0.0; 2],
+        Move::Power(p) => {
+            let (long, end) = (tall * 0.36, if p > 0.0 { -1.0 } else { 1.0 });
+            o.line([x, y - long], [x, y + long], 3.0, QUIET);
+            o.line([x - tall * 0.1, y], [x + tall * 0.1, y], 2.5, QUIET);
+            knob(o, [x, y + end * long * (1.6 * s - 0.8)], tall * 0.12, LIVE);
+            return true;
+        }
+        _ => return false,
+    };
+    // Turned like a wheel, or with its top edge nearer and so larger.
+    let (turn, near) = (way[0] * 0.45 * s, way[1] * 0.28 * s);
+    let (sin, cos) = (guns_core::math::sin(f64::from(turn)) as f32, guns_core::math::cos(f64::from(turn)) as f32);
+    let corner = |a: f32, b: f32| {
+        let (px, py) = (a * tall * 0.38 * (1.0 - b * near), b * tall * 0.21 * (1.0 - near.abs()));
+        [x + px * cos - py * sin, y + px * sin + py * cos]
+    };
+    let ink = if control == Move::LetGo { QUIET } else { LIVE };
+    let corners = [corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)];
+    (0..4).for_each(|i| o.line(corners[i], corners[(i + 1) % 4], 4.0, ink));
+    // How it was.
+    frame(o, [x - tall * 0.38, y - tall * 0.21], [tall * 0.76, tall * 0.42], 1.5, [QUIET[0], QUIET[1], QUIET[2], 0.4]);
+    true
 }
 
 /// What is printed on a key.
@@ -506,8 +541,8 @@ mod tests {
         ] {
             for device in [Device::Pad, Device::Remote, Device::Keyboard, Device::Touch] {
                 for reach in [Reach::Both, Reach::Left, Reach::Right] {
-                    for large in [false, true] {
-                        let comfort = Comfort { large, reach, ..Default::default() };
+                    for (large, tilted) in [(false, false), (true, false), (true, true)] {
+                        let comfort = Comfort { large, reach, tilted, ..Default::default() };
                         for control in [Move::Fly([1.0, 0.0]), Move::Fly([0.0, -1.0]), Move::Power(1.0), Move::Look(1.0), Move::LetGo, Move::Wheels] {
                             let mut o = Overlay::new(display);
                             let hold = Hold::new(device, &comfort, glass, o.width, 1.2, false);

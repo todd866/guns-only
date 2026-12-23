@@ -81,9 +81,14 @@ pub struct Known {
 }
 
 impl Known {
-    /// The player, for those who fly beside him.
-    pub fn player(spot: Spot) -> Known {
-        Known { id: PLAYER, spot, leg: Leg::None, since: None }
+    /// The player, for those who fly beside him or come in behind him.
+    pub fn player(spot: Spot, leg: Leg, since: Option<f64>) -> Known {
+        Known { id: PLAYER, spot, leg, since }
+    }
+
+    /// What somebody in the circuit has to know of him.
+    pub fn in_the_circuit(&self) -> (V3, V3, Leg, Option<f64>) {
+        (self.spot.pos, self.spot.vel, self.leg, self.since)
     }
 
     /// Whether he broke this many seconds ago or more, and is still on his way round.
@@ -131,6 +136,8 @@ pub struct Ground {
     pub player_ready: bool,
     pub ways: Option<Ways>,
     pub runway: Option<Runway>,
+    /// The player's leg of the circuit, and seconds since he broke.
+    pub player: (Leg, Option<f64>),
 }
 
 impl Ground {
@@ -261,6 +268,11 @@ impl Friend {
         }
     }
 
+    /// He flies on the player, or is on his way to, and it is for him to keep clear and not for the player.
+    pub fn follows_the_player(&self) -> bool {
+        matches!(self.doing(), Order::With { lead: PLAYER, .. } | Order::Find { .. } | Order::Follow { lead: PLAYER, .. })
+    }
+
     /// Near enough to somebody to be worth keeping clear of, without working out anything else about him.
     pub fn is_near(&self, pos: V3) -> bool {
         let at = match &self.body {
@@ -346,6 +358,12 @@ impl Friend {
                 None
             }
             Body::Flight(f) => {
+                if self.leg == Leg::Downwind
+                    && let Some(runway) = f.runway().or(ground.runway)
+                {
+                    let rest = others.iter().filter(|o| o.id != self.id).map(Known::in_the_circuit);
+                    f.wait(circuit::has_to_wait((him.pos, him.vel, self.since), rest, &runway));
+                }
                 let wanted = match order {
                     Order::Turn { bank, .. } => deg(bank),
                     Order::Go { heading, .. } => {
@@ -374,7 +392,7 @@ impl Friend {
                 }
                 let mut intent = fly(f, &mut self.hold, order, acc, (self.lean, self.level, self.knots), self.floor);
                 if follows && !busy {
-                    self.avoid.watch(&f.jet, std::slice::from_ref(player));
+                    self.avoid.watch(&f.jet, std::slice::from_ref(player), 3.0);
                     if self.avoid.flying.is_some() {
                         intent = Intent::Stick(self.avoid.stick(&f.jet));
                     }
