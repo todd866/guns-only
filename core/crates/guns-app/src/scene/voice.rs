@@ -24,6 +24,8 @@ pub struct Voice {
     /// What somebody else is saying, for how long yet, and what they are waiting to say.
     pub other: Option<(Said, f64, f64)>,
     others: VecDeque<Said>,
+    /// Put before the name of a moment with a number: whose way of counting it is.
+    manner: &'static str,
     /// Seconds since anybody last spoke.
     pub quiet: f64,
     /// Everything said, for tests and for a player who cannot hear.
@@ -38,6 +40,10 @@ fn takes(text: &str) -> f64 {
 }
 
 impl Voice {
+    pub fn in_manner(manner: &'static str) -> Voice {
+        Voice { manner, ..Default::default() }
+    }
+
     /// Whether everything asked for has been said.
     pub fn is_quiet(&self) -> bool {
         self.left <= 0.0 && self.next.is_empty() && self.other.is_none() && self.others.is_empty()
@@ -72,8 +78,13 @@ impl Voice {
             Call::Hold => ("hold".to_string(), 0),
         };
         let begins = matches!(call, Call::Go(..)) || !self.counting && !matches!(call, Call::Hold);
-        self.counting = matches!(call, Call::Go(..) | Call::Count(_));
-        for said in self.words.find(&moment, &[]) {
+        self.count(&format!("{}{moment}", self.manner), n, begins, matches!(call, Call::Go(..) | Call::Count(_)));
+    }
+
+    /// A moment with a number in it, on the line that stands if it does not begin one, and whether more of them follow.
+    pub fn count(&mut self, moment: &str, n: u32, begins: bool, more: bool) {
+        self.counting = more;
+        for said in self.words.find(moment, &[]) {
             let text = said.text.replace("{n}", number(n));
             // A number by itself begins with a capital.
             let text = text.chars().next().map(|c| c.to_uppercase().collect::<String>() + &text[c.len_utf8()..]).unwrap_or_default();
@@ -94,8 +105,8 @@ impl Voice {
 
     /// Stop talking, all of you.
     pub fn hush(&mut self) {
-        let (words, log) = (std::mem::take(&mut self.words), std::mem::take(&mut self.log));
-        *self = Voice { words, log, ..Default::default() };
+        let (words, log, manner) = (std::mem::take(&mut self.words), std::mem::take(&mut self.log), self.manner);
+        *self = Voice { words, log, manner, ..Default::default() };
     }
 
     pub fn step(&mut self, dt: f64) {

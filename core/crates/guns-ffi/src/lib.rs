@@ -113,8 +113,9 @@ pub unsafe extern "C" fn guns_frame(engine: *mut Engine, frame: *const abi::Fram
     let (Some(engine), Some(frame), Some(feedback)) = (unsafe { (engine.as_mut(), frame.as_ref(), feedback.as_mut()) }) else {
         return -1;
     };
+    let held = &frame.held[..(frame.count as usize).min(frame.held.len())];
     engine.traveller.go_on(&mut engine.app, engine.screen.renderer());
-    let (outcome, wanted) = engine.screen.show(&mut engine.app, frame.shown_at, (frame.width, frame.height), &frame.input);
+    let (outcome, wanted) = engine.screen.show(&mut engine.app, frame.shown_at, (frame.width, frame.height), held);
     engine.board.write(&engine.app.heard());
     let mut flags = 0;
     if let Some(saved) = engine.app.unsaved() {
@@ -133,7 +134,12 @@ pub unsafe extern "C" fn guns_frame(engine: *mut Engine, frame: *const abi::Fram
     ] {
         flags |= if on { flag } else { 0 };
     }
-    *feedback = abi::Feedback { flags, rumble_low: wanted.rumble[0], rumble_high: wanted.rumble[1] };
+    *feedback = abi::Feedback { flags, ..Default::default() };
+    for (hand, held) in feedback.hands.iter_mut().zip(held) {
+        let Some(place) = engine.app.place_of(held.id) else { continue };
+        let [rumble_low, rumble_high] = if place == 0 { wanted.rumble } else { wanted.others[place - 1] };
+        *hand = abi::Hand { player: place as u32 + 1, rumble_low, rumble_high };
+    }
     match outcome {
         Outcome::Shown => 1,
         Outcome::Skipped => 0,

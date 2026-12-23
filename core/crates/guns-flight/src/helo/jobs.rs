@@ -92,7 +92,9 @@ impl Pickup {
         match self.stage {
             Stage::Going => {
                 self.at += drift * DT;
-                let near = (winch.hook - self.at).length() < REACH && (winch.speed - drift).length() < CALM;
+                // With the hook deep in the water, the cable above it still runs up past them.
+                let hook = V3 { y: winch.hook.y.max(self.at.y), ..winch.hook };
+                let near = (hook - self.at).length() < REACH && (winch.speed - drift).length() < CALM;
                 self.holding = if near { self.holding + DT } else { 0.0 };
                 if self.holding > GRASP {
                     winch.load = self.mass;

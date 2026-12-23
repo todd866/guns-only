@@ -5,26 +5,36 @@ into pieces until a job really needs it.
 
 ## What people do together
 
-1. **The helicopter, two people, one picture.** One flies and the other works the winch. Two people went into the sea from a
-   boat and somebody is hurt on the ship. This is built.
+1. **The hoist, two people, one picture.** One flies and the other works the hoist, and together they pick their own rescuer
+   up out of the water. A minute and a half, then they change seats and do it again. This is built.
 2. **Photographs.** One flies the jet, one stands on the hill with the long lens. (next)
 3. **A formation of two to four,** each with a part of the screen. (after its cost has been measured)
 4. **The trainer.** Student and instructor, and the controls really change hands. (when there is one)
 
 Fighting each other is not designed here: that waits for the owner.
 
-## Why the winch needs two
+## One procedure, and nothing else
 
-Both see the same picture, so nobody can be given a secret. The jobs are tied together by the cable instead:
+The hoist is one short scene that goes by a real book, a public hoist manual; [facts.md](facts.md) names it. Where there is a
+book we build from it, and what is not in it is not simulated.
 
-- The picture is what the operator sees, looking down from the door with the nose at the top. Pushing the stick up goes up
-  the picture, so somebody who has never flown can fly it.
-- The aircraft moves the top of the cable. The hook swings when the pilot is rough, and slowly when the cable is long.
-- The operator lets out and winds in, and can push the cable a little at the door, which stops a swing or makes one.
-- A low hover is quick and a high one is slow: the winch runs at four feet a second.
-- Distance is hard to judge from above. When the operator calls "right", the game counts the real distance down.
-- They change seats as crews do: "you have control", "I have control". It takes two presses, one from each.
-- With more than two, the seats go round after each person is aboard.
+| | Pilot | Hoist operator |
+|---|---|---|
+| Coming in | "We are on final approach." | "Copy final approach. I have the target area in sight." |
+| Finding him | flies the way he is told | "Forward fifty, forty, thirty ... stop your forward. Right five, four ... stop your right." |
+| Hook | keeps still over him, about 50 feet up | cable out; "Ten, five, four, three ... in the rescuer's hand." |
+| Off the water | holds; "Power is good." | "Taking tension." Lifts him ten feet and **stops**. "You have the load. How's your power?" |
+| Up | holds | waits for his second signal; winds in; stops for a swing and pushes the cable against it; "on safety" |
+
+- The picture is what the operator sees, looking down from the door with the nose at the top. A pilot often cannot see the target and flies
+  on the operator's words, so nobody is shown less than they would have.
+- The operator's buttons are the real words. The stick says which way, and the count that follows is the real distance in feet.
+  A makes the next call, for either seat, and shows what it is.
+- The aircraft moves the top of the cable, and the cable pulls on the aircraft. A rough pilot starts a swing.
+- Seats are changed by two people on a sofa: one asks and the other says yes. In the air an operator never takes the controls, so nobody
+  says "I have control".
+- With more than two, somebody new gets in each time round.
+- At the end it says which calls were made, how far he swung and whether they stopped at ten feet. There is no clock to beat.
 
 If only one person is there, the computer takes the other seat, whichever it is.
 
