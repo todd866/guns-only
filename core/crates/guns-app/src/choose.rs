@@ -41,6 +41,9 @@ pub enum Line {
     Day,
 }
 
+/// Lines that there is room for on a television.
+const MOST: usize = 9;
+
 /// A place to fly about from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Place {
@@ -96,11 +99,11 @@ impl Group {
     /// What is in it. A phone is held by one person, and two of the things for two need a screen for both.
     fn things(self, phone: bool) -> &'static [Go] {
         match self {
-            Group::Missions => &[Go::Photographs, Go::Low, Go::Flypast, Go::Gravel, Go::Push, Go::Lead, Go::Trail, Go::Follow],
+            Group::Missions => &[Go::Photographs, Go::Low, Go::Flypast, Go::Gravel, Go::Push, Go::Lead, Go::Trail],
             Group::About => &[],
             Group::ForTwo if phone => &[Go::Back, Go::NoRadio],
             Group::ForTwo => &[Go::Crew, Go::Back, Go::Pair, Go::NoRadio],
-            Group::School => &[Go::Land, Go::SchoolFollow, Go::Loop, Go::Closed, Go::First],
+            Group::School => &[Go::Land, Go::SchoolFollow, Go::Follow, Go::Loop, Go::Closed, Go::First],
             Group::Helicopter => &[Go::Still, Go::Clearing, Go::Ship, Go::Rescue, Go::Lift, Go::Dusk, Go::Snow, Go::Auto],
             Group::Ground => &[Go::Drive, Go::Tow],
         }
@@ -272,7 +275,7 @@ impl Chooser {
 
     /// A finger came down on it.
     pub fn touch(&mut self, g: &Glass, wide: f32, input: &DeviceInput) -> Press {
-        let places = self.on_glass(g, wide);
+        let places = on_glass(g, wide, Group::ALL.len(), self.lines().len());
         let on = |all: &[[f32; 4]]| all.iter().position(|a| under(a, wide, input));
         if let Some(i) = on(&places.groups) {
             (self.group, self.lit, self.inside) = (Group::ALL[i], 0, false);
@@ -285,31 +288,6 @@ impl Chooser {
         Press::Did(line)
     }
 
-    /// The groups down one side, or over the rest when the phone is held upright.
-    fn on_glass(&self, g: &Glass, wide: f32) -> Places {
-        let u = g.unit();
-        let [left, top, right, bottom] = g.clear(wide);
-        let (gap, many) = (12.0 * u, self.lines().len());
-        let column = |x: f32, across: f32, top: f32, count: usize, tall: f32| -> Vec<[f32; 4]> { (0..count).map(|i| [x, top + tall * i as f32, x + across, top + tall * (i + 1) as f32]).collect() };
-        if wide > HEIGHT {
-            let across = (right - left).min(760.0 * u);
-            let x = (left + right - across) * 0.5;
-            let tall = |count: usize| (52.0 * u).min((bottom - top) / count as f32);
-            let side = across * 0.27;
-            let start = |count: usize| (top + bottom - tall(count) * count as f32) * 0.5;
-            // Beside the groups from the top, and from higher up only when there are more of them.
-            let first = start(Group::ALL.len());
-            let lines = column(x + side + gap, across - side - gap, first.min(start(many)), many, tall(many));
-            return Places { groups: column(x, side, first, Group::ALL.len(), tall(Group::ALL.len())), lines };
-        }
-        let (rows, tall) = (Group::ALL.len().div_ceil(2), 48.0 * u);
-        let across = (right - left - gap) * 0.5;
-        let groups = (0..Group::ALL.len()).map(|i| [left + (across + gap) * (i % 2) as f32, top + tall * (i / 2) as f32]).map(|[x, y]| [x, y, x + across, y + tall]).collect();
-        let first = top + tall * rows as f32 + 2.0 * gap;
-        let high = (58.0 * u).min((bottom - first) / many as f32);
-        Places { groups, lines: column(left, right - left, first, many, high) }
-    }
-
     /// The same on a television or a computer. A narrow window has room for one of the two at a time.
     fn on_screen(&self, wide: f32) -> (Places, [f32; 4]) {
         const ROW: f32 = 62.0;
@@ -318,7 +296,7 @@ impl Chooser {
         let both = wide > 1_300.0;
         let across = if both { (wide - 2.0 * SAFE).min(1_240.0) } else { (wide - 40.0).min(760.0) };
         // As tall for one group as for another, so that nothing jumps about.
-        let tall = 9.0 * ROW + 40.0 + FOOT;
+        let tall = MOST as f32 * ROW + 40.0 + FOOT;
         let (x, y) = ((wide - across) * 0.5, (HEIGHT - tall) * 0.5);
         let column = |x: f32, across: f32, count: usize| (0..count).map(|i| [x, y + 20.0 + ROW * i as f32, x + across, y + 20.0 + ROW * (i + 1) as f32]).collect();
         let side = if both { 360.0 } else { 0.0 };
@@ -391,7 +369,7 @@ impl Chooser {
     /// What is on it by a plain name, for whoever tests the game by pressing on it: the name, what it says, where it is on
     /// glass, whether it is lit, and whether it is a group.
     pub fn told(&self, glass: Option<&Glass>, wide: f32, learner: bool, when: When, career: &Career) -> Vec<crate::app::Told> {
-        let places = glass.map(|g| self.on_glass(g, wide));
+        let places = glass.map(|g| on_glass(g, wide, Group::ALL.len(), self.lines().len()));
         let of = |all: Option<&Vec<[f32; 4]>>, i: usize| all.and_then(|a| a.get(i)).copied();
         let groups = Group::ALL.into_iter().enumerate().map(|(i, g)| crate::app::Told {
             name: g.name().to_lowercase(),
@@ -412,6 +390,31 @@ impl Chooser {
         });
         groups.chain(lines).collect()
     }
+}
+
+/// The groups down one side, or over the rest when the phone is held upright.
+fn on_glass(g: &Glass, wide: f32, groups: usize, many: usize) -> Places {
+    let u = g.unit();
+    let [left, top, right, bottom] = g.clear(wide);
+    let gap = 12.0 * u;
+    let column = |x: f32, across: f32, top: f32, count: usize, tall: f32| -> Vec<[f32; 4]> { (0..count).map(|i| [x, top + tall * i as f32, x + across, top + tall * (i + 1) as f32]).collect() };
+    if wide > HEIGHT {
+        let across = (right - left).min(760.0 * u);
+        let x = (left + right - across) * 0.5;
+        let tall = |count: usize| (52.0 * u).min((bottom - top) / count as f32);
+        let side = across * 0.27;
+        let start = |count: usize| (top + bottom - tall(count) * count as f32) * 0.5;
+        // Beside the groups from the top, and from higher up only when there are more of them.
+        let first = start(groups);
+        let lines = column(x + side + gap, across - side - gap, first.min(start(many)), many, tall(many));
+        return Places { groups: column(x, side, first, groups, tall(groups)), lines };
+    }
+    let (rows, tall) = (groups.div_ceil(2), 48.0 * u);
+    let across = (right - left - gap) * 0.5;
+    let above = (0..groups).map(|i| [left + (across + gap) * (i % 2) as f32, top + tall * (i / 2) as f32]).map(|[x, y]| [x, y, x + across, y + tall]).collect();
+    let first = top + tall * rows as f32 + 2.0 * gap;
+    let high = (58.0 * u).min((bottom - first) / many as f32);
+    Places { groups: above, lines: column(left, right - left, first, many, high) }
 }
 
 /// A small spot beside whatever has not been flown yet.
@@ -471,7 +474,7 @@ pub fn draw(o: &mut Overlay, s: &Shown, at: &Chooser) {
 /// On a phone every line says what it is, because a finger lights nothing first.
 pub fn draw_on_glass(o: &mut Overlay, s: &Shown, g: &Glass, at: &Chooser) {
     const PRESSED: Ink = [0.06, 0.16, 0.12, 0.95];
-    let places = at.on_glass(g, o.width);
+    let places = on_glass(g, o.width, Group::ALL.len(), at.lines().len());
     let (u, career, held) = (g.unit(), s.album.0, s.device != Device::Touch);
     let gap = 2.5 * u;
     let write = |o: &mut Overlay, words: &str, x: f32, y: f32, most: f32, size: f32, ink: Ink| {
@@ -568,18 +571,25 @@ mod tests {
         for (tall, wide, edges) in [(390.0, 844.0, [47.0, 0.0, 47.0, 21.0]), (844.0, 390.0, [0.0, 47.0, 0.0, 34.0]), (331.0, 667.0, [0.0; 4]), (553.0, 375.0, [0.0; 4])] {
             let g = Glass { tall, edges };
             let (u, across) = (g.unit(), HEIGHT * wide / tall);
-            for group in Group::ALL {
-                let c = Chooser { phone: true, start: Go::KnikArm, ..at(group) };
-                let places = c.on_glass(&g, across);
-                assert_eq!(places.lines.len(), c.lines().len());
+            // What there is now, and room for one group more and for one thing more in the longest.
+            let most = Group::ALL.iter().map(|g| at(*g).lines().len()).max().unwrap();
+            for (groups, lines) in Group::ALL.iter().map(|g| (Group::ALL.len(), Chooser { phone: true, start: Go::KnikArm, ..at(*g) }.lines().len())).chain([(Group::ALL.len() + 1, most + 1)]) {
+                let places = on_glass(&g, across, groups, lines);
+                assert_eq!((places.groups.len(), places.lines.len()), (groups, lines));
                 let all: Vec<_> = places.groups.iter().chain(&places.lines).collect();
                 for (i, a) in all.iter().enumerate() {
-                    assert!((a[3] - a[1]) / u > 33.0 && (a[2] - a[0]) / u > 90.0, "{wide} {group:?} {:?}", a.map(|v| v / u));
-                    assert!(a[0] >= 0.0 && a[1] >= 0.0 && a[2] <= across && a[3] <= HEIGHT + 0.1, "{wide} {group:?}");
-                    assert!(all[..i].iter().all(|b| a[0] >= b[2] - 0.1 || b[0] >= a[2] - 0.1 || a[1] >= b[3] - 0.1 || b[1] >= a[3] - 0.1), "{wide} {group:?}");
+                    assert!((a[3] - a[1]) / u > 33.0 && (a[2] - a[0]) / u > 90.0, "{wide} {lines} {:?}", a.map(|v| v / u));
+                    assert!(a[0] >= 0.0 && a[1] >= 0.0 && a[2] <= across && a[3] <= HEIGHT + 0.1, "{wide} {lines}");
+                    assert!(all[..i].iter().all(|b| a[0] >= b[2] - 0.1 || b[0] >= a[2] - 0.1 || a[1] >= b[3] - 0.1 || b[1] >= a[3] - 0.1), "{wide} {lines}");
                 }
             }
         }
+    }
+
+    /// And on a television, over the line that says what it is.
+    #[test]
+    fn there_is_room_for_one_more_on_a_television() {
+        assert!(Group::ALL.iter().all(|g| at(*g).lines().len() < MOST) && Group::ALL.len() < MOST);
     }
 
     /// At the size they are meant to be, and not squeezed, where there is most room.
