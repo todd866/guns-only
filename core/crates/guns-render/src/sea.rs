@@ -2,7 +2,7 @@
 //! and is finest below the eye.
 
 use crate::camera::Camera;
-use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, Gpu, HDR_FORMAT};
+use crate::gpu::{DEPTH_COMPARE, DEPTH_FORMAT, Gpu, HDR_FORMAT, InAir};
 use crate::jets::ground_shadow_wgsl;
 use crate::{FRAME_WGSL, LIGHT_WGSL};
 use guns_core::{Frame, JetKind, V3};
@@ -27,7 +27,8 @@ const ROUND: u32 = 96;
 pub struct Sea {
     /// Height of the water above sea level. While there is one, the land is not drawn.
     pub level: Option<f64>,
-    pipeline: wgpu::RenderPipeline,
+    pipeline: InAir<wgpu::RenderPipeline>,
+    layout: wgpu::BindGroupLayout,
     uniforms: wgpu::Buffer,
     group: wgpu::BindGroup,
 }
@@ -55,36 +56,14 @@ impl Sea {
             layout: &layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() }],
         });
-        let module = gpu.shader("sea", &[FRAME_WGSL, LIGHT_WGSL, &ground_shadow_wgsl(2), include_str!("shaders/sea.wgsl")]);
-        let constants = [("RINGS", RINGS as f64), ("ROUND", ROUND as f64), ("RICH", f64::from(u8::from(gpu.quality.detail > 0)))];
-        let options = || wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sea"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("sea"),
-                bind_group_layouts: &[Some(frame), Some(&layout), Some(shadows)],
-                immediate_size: 0,
-            })),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: options(), buffers: &[] },
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(DEPTH_COMPARE),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState { count: gpu.quality.samples, ..Default::default() },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                compilation_options: options(),
-                targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        Sea { level: None, pipeline, uniforms, group }
+        let pipeline = InAir::open(|thick| pipeline(gpu, frame, &layout, shadows, thick));
+        Sea { level: None, pipeline, layout, uniforms, group }
+    }
+
+    /// See [`InAir`].
+    pub(crate) fn suit(&mut self, gpu: &Gpu, frame: &wgpu::BindGroupLayout, shadows: &wgpu::BindGroupLayout, thick: bool) {
+        let layout = &self.layout;
+        self.pipeline.suit(thick, |thick| pipeline(gpu, frame, layout, shadows, thick));
     }
 
     pub fn prepare(&self, gpu: &Gpu, camera: &Camera, frame: &Frame, time: f64) {
@@ -113,4 +92,37 @@ impl Sea {
             pass.draw(0..RINGS * ROUND * 6, 0..1);
         }
     }
+}
+
+fn pipeline(gpu: &Gpu, frame: &wgpu::BindGroupLayout, layout: &wgpu::BindGroupLayout, shadows: &wgpu::BindGroupLayout, thick: bool) -> wgpu::RenderPipeline {
+    let device = &gpu.device;
+    let module = gpu.shader_in(thick, "sea", &[FRAME_WGSL, LIGHT_WGSL, &ground_shadow_wgsl(2), include_str!("shaders/sea.wgsl")]);
+    let constants = [("RINGS", RINGS as f64), ("ROUND", ROUND as f64), ("RICH", f64::from(u8::from(gpu.quality.detail > 0)))];
+    let options = || wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("sea"),
+        layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sea"),
+            bind_group_layouts: &[Some(frame), Some(layout), Some(shadows)],
+            immediate_size: 0,
+        })),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: options(), buffers: &[] },
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(DEPTH_COMPARE),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState { count: gpu.quality.samples, ..Default::default() },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: options(),
+            targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }

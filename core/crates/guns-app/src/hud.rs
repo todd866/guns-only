@@ -282,7 +282,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         } else {
             caption::draw(&mut o, &learn.caption, &hold, words_go_up(s.view, &s.frame.player));
         }
-        let drawn = learn.hands && s.settings.help && s.back.is_none() && s.bush.is_none() && s.helo.is_none_or(|h| h.crew.is_none());
+        let drawn = draws_hands(s);
         if drawn {
             let easy = s.settings.easy || s.device == Device::Remote;
             grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), easy);
@@ -313,9 +313,14 @@ pub(crate) fn words_go_up(view: View, jet: &JetFrame) -> bool {
     view == View::Chase || has_dials(view, jet)
 }
 
+/// Whether the live drawing of the controls is in the corner.
+fn draws_hands(s: &Shown) -> bool {
+    s.learn.hands && s.settings.help && s.back.is_none() && s.bush.is_none() && s.helo.is_none_or(|h| h.crew.is_none())
+}
+
 fn note(o: &mut Overlay, s: &Shown, words: &str, y: f32, ink: Ink) {
     if let Some(g) = &s.glass {
-        return glass::note(o, g, words, ink);
+        return glass::note(o, g, words, ink, s.menu.page == Page::Flying && draws_hands(s));
     }
     let from = o.mark();
     let centre = o.width * 0.5;
