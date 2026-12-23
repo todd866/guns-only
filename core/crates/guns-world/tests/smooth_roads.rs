@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
+use guns_core::math;
 use guns_world::roads::{Kind, Roads};
 use guns_world::{Ground, Pack, maps};
 
@@ -25,6 +26,10 @@ const STEP: f64 = 0.05;
 /// The steepest that a street is, unless it is really steeper.
 const STEEP: f64 = 0.12;
 
+fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (math::sq(a[0] - b[0]) + math::sq(a[1] - b[1])).sqrt()
+}
+
 impl Place {
     /// Height of the road so far along a way and so far to the right of its middle.
     fn height(&self, way: usize, metres: f64, right: f64) -> f64 {
@@ -32,7 +37,8 @@ impl Place {
             return self.roads.deck(way, metres, &self.ground);
         }
         let ([e, n], heading) = self.roads.along(way, metres);
-        self.ground.height(e + heading.cos() * right, n - heading.sin() * right)
+        let (s, c) = math::sin_cos(heading);
+        self.ground.height(e + c * right, n - s * right)
     }
 
     fn open(&self, way: usize) -> bool {
@@ -43,7 +49,7 @@ impl Place {
     /// The shortest way by road: the ways, and whether each is driven from its beginning.
     fn route(&self, from: [f64; 2], to: [f64; 2]) -> Vec<(usize, bool)> {
         let r = &self.roads;
-        let far = |n: usize, p: [f64; 2]| (r.nodes[n].at[0] - p[0]).hypot(r.nodes[n].at[1] - p[1]);
+        let far = |n: usize, p: [f64; 2]| apart(r.nodes[n].at, p);
         // On the net that all are part of, and not some yard's own.
         let main = |w: usize| (r.ways[w].kind as u8) <= Kind::Tertiary as u8;
         let nearest = |p| (0..r.nodes.len()).filter(|n| r.at(*n).iter().any(|w| main(*w as usize))).min_by(|a, b| far(*a, p).total_cmp(&far(*b, p))).unwrap();
@@ -132,7 +138,7 @@ impl Felt {
             let mut list = list.clone();
             list.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
             for (much, at) in list {
-                if told.len() < 14 && told.iter().all(|t| (t[0] - at[0]).hypot(t[1] - at[1]) > 60.0) {
+                if told.len() < 14 && told.iter().all(|t| apart(*t, at) > 60.0) {
                     println!("    {what} {much:.2} at {:.0}, {:.0}", at[0], at[1]);
                     told.push(at);
                 }

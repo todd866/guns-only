@@ -6,7 +6,7 @@ These scripts make the three files of the Alaska map in `core/assets/world/` fro
 
     tools/world/alaska/make.sh FOLDER
 
-`FOLDER` is for what is fetched and made; keep it outside the repository. It needs Python 3.12 or later, 6 GB of disk and 12 GB of memory. It has been run on Linux only, with Python 3.15; elsewhere the files may differ in their last digits. It fetches 4.1 GB, and the whole took ten minutes on 14 fast cores with a fast connection. The last step compares what was made with the files in the repository, and says so if they differ.
+`FOLDER` is for what is fetched and made; keep it outside the repository. It needs Python 3.12 or later, 6 GB of disk and 12 GB of memory. It has been run on Linux only, with Python 3.15; elsewhere the files may differ in their last digits, and `compare.py` says by how much. It fetches 4.1 GB, and the whole took ten minutes on 14 fast cores with a fast connection. The last step compares what was made with the files in the repository, and says so if they differ.
 
 To use what you made, copy `FOLDER/out/alaska.gw?` into `core/assets/world/`, then run `cargo test --locked -p guns-world --profile quick` in `core/`. The test `smooth_roads` drives along the main roads and over every other; with `-- --nocapture` it lists what a car would still feel.
 

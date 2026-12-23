@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import numpy as np
 from scipy import ndimage
 from scipy.sparse import csr_matrix, diags
-from scipy.sparse.linalg import cg
 from scipy.spatial import cKDTree
 from shapely.geometry import LineString, MultiLineString
 from shapely.ops import linemerge
@@ -415,6 +414,30 @@ def corners_of(points):
     return nodes, shares
 
 
+def solved(matrix, right, start):
+    """x where matrix @ x = right, by conjugate gradients. Written out, because a library may add in an order that depends on
+    how many processors there are, and then the map would not come out the same twice."""
+    def dot(a, b):
+        return float(np.sum(a * b))
+
+    scale = 1 / matrix.diagonal()
+    x = start.copy()
+    left = right - matrix @ x
+    way = scale * left
+    size, enough = dot(left, way), 1e-14 * dot(right, right)
+    for _ in range(5000):
+        if dot(left, left) <= enough:
+            return x
+        turned = matrix @ way
+        step = size / dot(way, turned)
+        x += step * way
+        left -= step * turned
+        fresh = scale * left
+        size, before = dot(left, fresh), size
+        way = fresh + (size / before) * way
+    raise ArithmeticError("the roads could not be laid")
+
+
 def lay_roads(ground):
     places, wanted, counts, under, follows, room = [], [], [], [], [], []
     for k, (points, z) in profile.items():
@@ -490,8 +513,7 @@ def lay_roads(ground):
         w = np.where(under, np.where(in_the_way, 3.0 * counts, 0.0), counts)
         target = gap - np.where(under, room, 0.0)
         normal = on_road.T @ diags(w) @ on_road + change.T @ diags(change_counts) @ change + GENTLE * (between.T @ between) + diags(keep)
-        move, failed = cg(normal, on_road.T @ (w * target) + change.T @ (change_counts * change_gap), x0=move, rtol=1e-7, maxiter=4000, M=diags(1 / normal.diagonal()))
-        assert not failed, "the roads could not be laid"
+        move = solved(normal, on_road.T @ (w * target) + change.T @ (change_counts * change_gap), move)
     left = on_road @ move - gap
     ok = ~under
     print("roads laid on", count, "nodes; off by", float(np.sqrt((left[ok] ** 2).mean())), "m, 99 in 100 by less than", float(np.percentile(np.abs(left[ok]), 99)), "most moved", float(np.abs(move).max()))
