@@ -10,6 +10,9 @@ pub mod figure;
 pub mod flypast;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod flypast_page;
+pub mod duel;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod duel_page;
 mod held;
 pub mod closed;
 #[allow(clippy::disallowed_methods)] // it only draws
@@ -39,6 +42,7 @@ pub mod words;
 
 pub use closed::Closed;
 pub use list::{Ask, Mission, Start, Task};
+pub use duel::Duel;
 pub use flypast::Flypast;
 pub use lead::Lead;
 pub use low::Low;

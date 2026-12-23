@@ -93,6 +93,11 @@ impl Overlay {
         });
     }
 
+    /// Whether [`Overlay::text`] has anything to draw for this letter.
+    pub fn draws(letter: char) -> bool {
+        lettering::draws(letter)
+    }
+
     pub fn text_width(text: &str, height: f32) -> f32 {
         lettering::width(text) * height
     }

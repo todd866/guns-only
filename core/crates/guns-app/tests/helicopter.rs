@@ -1,8 +1,11 @@
 //! The helicopter through the whole app: chosen in the pause menu, waited for, flown with each device.
 
 use guns_app::runway::Runway;
-use guns_app::{App, Craft, Glass, Go, Land, Page};
+use guns_app::{App, Craft, Glass, Go, Land, Page, Told};
 use guns_core::{Device, DeviceInput, EventKind, JetKind, V3, button, key};
+
+mod by_name;
+use by_name::Menus;
 
 /// Level grass with a runway and, east of it, a lake.
 struct Field;
@@ -50,44 +53,14 @@ impl Player {
         self.frames(1, DeviceInput { pressed: button::A, touch, ..idle() });
         self.frames(20, idle());
     }
-    /// A finger on this line of a page of so many.
-    fn tap_line(&mut self, line: usize, of: usize) {
-        let wide = 1080.0 * 844.0 / 390.0;
-        let glass = Glass { tall: 390.0, edges: [47.0, 0.0, 47.0, 21.0] };
-        let [l, t, r, b] = glass.lines(wide, of)[line];
-        self.tap([(l + r) / wide - 1.0, 1.0 - (t + b) / 1080.0]);
-    }
-    /// The page of things to fly, from the pause menu, and this line of the helicopter's page.
+    /// The page of things to fly, from the pause menu, and one of the helicopter's.
     fn choose_trip(&mut self, trip: Go) {
-        let trips: &[Go] = if self.device == Device::Touch { &Go::HELICOPTER } else { &Go::HELICOPTER_FOR_TWO };
-        let line = trips.iter().position(|go| *go == trip).unwrap();
-        let there: &[Go] = if self.device == Device::Touch { &Go::VALLEY } else { &Go::VALLEY_FOR_TWO };
-        let page = there.iter().position(|go| *go == Go::ToHelicopter).unwrap();
-        let (menu, down, yes) = match self.device {
-            Device::Keyboard => ((0, key::ESCAPE), (0, key::DOWN), (0, key::ENTER)),
-            Device::Pad => ((button::MENU, 0), (button::DOWN, 0), (button::A, 0)),
-            _ => ((button::MENU, 0), (button::DOWN, 0), (button::CLICK, 0)),
-        };
-        if self.device == Device::Touch {
-            self.tap([0.0, 0.0]);
-            // The third of nine, in two columns of five.
-            self.tap([-0.4, 0.054]);
-            // Which opens the page of whatever is being flown.
-            if self.kind() == JetKind::F22 {
-                self.tap_line(page, Go::VALLEY.len());
-            }
-            self.tap_line(line, Go::HELICOPTER.len());
-            return;
+        match self.device {
+            Device::Keyboard => self.press(0, key::ESCAPE),
+            Device::Touch => self.tap([0.0, 0.0]),
+            _ => self.press(button::MENU, 0),
         }
-        self.press(menu.0, menu.1);
-        (0..2).for_each(|_| self.press(down.0, down.1));
-        self.press(yes.0, yes.1);
-        if self.kind() == JetKind::F22 {
-            (0..page).for_each(|_| self.press(down.0, down.1));
-            self.press(yes.0, yes.1);
-        }
-        (0..line).for_each(|_| self.press(down.0, down.1));
-        self.press(yes.0, yes.1);
+        self.choose(trip);
     }
     /// The files come after a second, while the jet flies on.
     fn wait(&mut self) {
@@ -103,6 +76,29 @@ impl Player {
     }
     fn agl(&self) -> f64 {
         self.app.frame().player.agl
+    }
+}
+
+impl Menus for Player {
+    fn app(&self) -> &App {
+        &self.app
+    }
+    fn line(&mut self, name: &str) {
+        let all = self.app.told();
+        if self.device == Device::Touch {
+            return self.tap(Told::middle(&all, name, 1080.0 * 844.0 / 390.0));
+        }
+        let (keys, down) = (self.device == Device::Keyboard, Told::down_to(&all, name));
+        for _ in 0..down.abs() {
+            let k = if keys { if down > 0 { key::DOWN } else { key::UP } } else { 0 };
+            let b = if keys { 0 } else if down > 0 { button::DOWN } else { button::UP };
+            self.press(b, k);
+        }
+        match self.device {
+            Device::Keyboard => self.press(0, key::ENTER),
+            Device::Pad => self.press(button::A, 0),
+            _ => self.press(button::CLICK, 0),
+        }
     }
 }
 

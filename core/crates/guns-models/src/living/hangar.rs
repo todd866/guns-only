@@ -94,40 +94,44 @@ fn lined(s: &mut Solid, from: [f32; 3], a: [f32; 3], b: [f32; 3], inside: [f32; 
     s.face(&[behind(0.0, 0.0), behind(1.0, 0.0), behind(1.0, 1.0), behind(0.0, 1.0)], core::array::from_fn(|k| if k == thin { 2.0 * from[k] - inside[k] } else { inside[k] }), &paint.open(0.4));
 }
 
-/// The outside of it. From inside none of this is seen, and it is left out then.
-pub fn shell() -> Solid {
+/// One side of the outside: the back, the left, the right or the front, and after those the roof. A side is only seen by
+/// whoever is out on that side of it, so nothing is made but what faces him.
+pub fn shell(side: usize) -> Solid {
     let mut s = Solid::default();
-    for (k, [low, high]) in WALLS.iter().enumerate() {
-        let ink = match k { 5..=7 => &DOORS, 8 => &RIB, _ => &SKIN };
-        // The side that is seen from inside is not among them: it comes after, in the light that there is in there.
-        let within = match k { 0 => 3, 1 => 0, 2..=4 => 1, 5..=7 => 4, _ => 9 };
-        let c = |i: usize| -> [f32; 3] { core::array::from_fn(|a| if i >> a & 1 == 0 { low[a] } else { high[a] }) };
-        let middle = core::array::from_fn(|a| 0.5 * (low[a] + high[a]));
-        for (n, f) in [[1, 3, 7, 5], [0, 2, 6, 4], [2, 3, 7, 6], [4, 5, 7, 6], [0, 1, 3, 2]].iter().enumerate() {
-            if n != within {
-                s.face(&f.map(c), middle, ink);
-            }
+    // Which of the walls, which way they look, and their paint.
+    let (walls, axis, high, ink) = match side {
+        0 => (0..1, 2, false, &SKIN),
+        1 => (1..2, 0, false, &SKIN),
+        2 => (2..5, 0, true, &SKIN),
+        3 => (5..8, 2, true, &DOORS),
+        _ => {
+            let [low, high] = WALLS[8];
+            s.block(low, high, &RIB);
+            return s;
         }
+    };
+    for [low, top] in &WALLS[walls] {
+        let at = if high { top[axis] } else { low[axis] };
+        let across = 2 - axis;
+        let corner = |x: f32, y: f32| -> [f32; 3] { let mut p = [y; 3]; (p[axis], p[across]) = (at, x); p };
+        s.face(&[corner(low[across], low[1]), corner(top[across], low[1]), corner(top[across], top[1]), corner(low[across], top[1])], [0.0, 4.0, 0.0], ink);
     }
-    // Ribs up the outside, and the frames of the doors.
-    let mut z = BACK;
-    while z <= FRONT {
+    // Ribs up it, and the frames of the doors.
+    if axis == 0 {
+        let x = (HALF + THICK + 0.05) * if high { 1.0 } else { -1.0 };
+        for z in (0..16).map(|k| BACK + 2.0 * k as f32).filter(|z| !high || !(DOOR[0] - 0.2..DOOR[1] + 0.2).contains(z)) {
+            s.block([x - 0.06, 0.0, z - 0.10], [x + 0.06, HIGH, z + 0.10], &RIB);
+        }
+    } else if high {
         for side in [-1.0f32, 1.0] {
-            if side < 0.0 || !(DOOR[0] - 0.2..DOOR[1] + 0.2).contains(&z) {
-                let x = side * (HALF + THICK + 0.05);
-                s.block([x - 0.06, 0.0, z - 0.10], [x + 0.06, HIGH, z + 0.10], &RIB);
+            for k in 0..6 {
+                let x = side * (GAP[0] + 0.30 + 2.5 * k as f32);
+                s.block([x - 0.09, 0.1, FRONT + THICK], [x + 0.09, HIGH - 0.1, FRONT + THICK + 0.12], &RIB);
             }
-        }
-        z += 2.0;
-    }
-    for side in [-1.0f32, 1.0] {
-        for k in 0..6 {
-            let x = side * (GAP[0] + 0.30 + 2.5 * k as f32);
-            s.block([x - 0.09, 0.1, FRONT + THICK], [x + 0.09, HIGH - 0.1, FRONT + THICK + 0.12], &RIB);
-        }
-        for y in [2.7, 5.4] {
-            let (a, b) = (side * GAP[0], side * (HALF + THICK));
-            s.block([a.min(b), y - 0.07, FRONT + THICK], [a.max(b), y + 0.07, FRONT + THICK + 0.09], &RIB);
+            for y in [2.7, 5.4] {
+                let (a, b) = (side * GAP[0], side * (HALF + THICK));
+                s.block([a.min(b), y - 0.07, FRONT + THICK], [a.max(b), y + 0.07, FRONT + THICK + 0.09], &RIB);
+            }
         }
     }
     s

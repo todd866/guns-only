@@ -10,6 +10,8 @@ pub mod back;
 pub mod bush;
 mod body;
 mod camera;
+#[allow(clippy::disallowed_methods)] // it only draws
+mod choose;
 pub mod career;
 pub mod circuit;
 mod clock;
@@ -20,6 +22,7 @@ pub mod crew;
 mod demo;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod desk;
+pub mod duel;
 pub mod flight;
 pub mod foot;
 #[allow(clippy::disallowed_methods)] // it only draws
@@ -35,6 +38,7 @@ pub mod helo_view;
 pub mod help;
 #[allow(clippy::disallowed_methods)] // it only draws
 mod hud;
+pub mod inbox;
 #[cfg(not(target_arch = "wasm32"))]
 mod journey;
 pub mod land;
@@ -64,7 +68,8 @@ pub mod when;
 pub mod tower;
 pub mod wing;
 
-pub use app::{App, Exposing, Feedback, SKY, weather};
+pub use app::{App, Exposing, Feedback, SKY, Told, weather};
+pub use choose::Group;
 pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS, World, load_heavies_from};
 #[cfg(not(target_arch = "wasm32"))]

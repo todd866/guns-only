@@ -3,7 +3,7 @@
 //!
 //! [`Flown`] is one of them with whoever flies it, and [`Practice`] is the hangar with one of those in it. Nothing here
 //! minds who asks: a hand, a script and a computer all come down to one [`Ask`] a tick, and a second one would be a second
-//! `Flown` in the same [`Room`]. [`Room::clear`] tells what stands between two places, for an eye that follows and for a
+//! `Flown` in the same [`Room`]. There is one: the blue one, which a [`Racer`] flies round the same way. [`Room::clear`] tells what stands between two places, for an eye that follows and for a
 //! picture that has to come by radio.
 
 pub mod course;
@@ -11,19 +11,21 @@ pub mod guest;
 pub mod hands;
 #[allow(clippy::disallowed_methods)] // it only draws
 pub mod page;
+pub mod racer;
 pub mod room;
 
 use crate::hands::Order;
 use crate::land::Land;
-use course::{PARTS, Part};
+use course::{PARTS, Part, WAY};
 use guns_core::math::{lag, sin, wrap_pi};
 use guns_core::units::deg;
 use guns_core::{DT, Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Quat, Side, V3, button, key, v3};
 use guns_flight::quad::{Ask, FEET, Quad, ROUND};
 use guns_render::Camera;
 use guns_render::guns_life::{Body, Shape};
-use guns_render::models::living::hangar::TOOLBOX;
+use guns_render::models::living::hangar::{BACK, FRONT, HALF, TOOLBOX};
 use hands::Hands;
+use racer::Racer;
 use room::{CHEST, JET, LENDER, Room};
 
 /// The middle of the hangar's floor, on the long ramp between those who are parked there, and which way its doors are. There
@@ -150,9 +152,13 @@ impl Flown {
     }
 
     pub fn tick(&mut self, room: &Room, air: V3) {
+        let ask = self.ask(room);
+        self.go(room, air, ask);
+    }
+    /// The same for whoever has no hands. It leaves the ground on its first tick.
+    fn go(&mut self, room: &Room, air: V3, ask: Ask) {
         self.before = self.quad;
         self.since += DT;
-        let ask = self.ask(room);
         if self.stands {
             self.quad.step(&Ask::Off, V3::ZERO, FEET);
         } else {
@@ -254,6 +260,35 @@ struct Eye {
 }
 const BEHIND: V3 = v3(0.0, 0.40, -1.30);
 
+/// The blue one and what flies it. Neither meets the other in the air.
+#[derive(Clone, Debug)]
+pub struct Rival {
+    pub own: Flown,
+    racer: Racer,
+}
+/// How far to the right of the middle of the chest it stands.
+const BESIDE: f64 = 0.42;
+
+impl Rival {
+    pub fn new(room: &Room, racer: Racer) -> Rival {
+        let mut own = Flown::new(room);
+        own.quad.pos += room.att.rotate(V3::RIGHT * BESIDE);
+        own.before = own.quad;
+        own.kept.0 = own.quad;
+        Rival { own, racer }
+    }
+    pub fn tick(&mut self, room: &Room, air: V3) {
+        let ask = if self.own.is_over() { Ask::Off } else { self.racer.ask(&self.own, room, Part::Land.at() + V3::RIGHT * BESIDE) };
+        self.own.stands &= self.own.is_over() || self.own.next + 1 == PARTS.len() && self.own.clock > 1.0;
+        let broke = self.own.broke;
+        self.own.go(room, air, ask);
+        if self.own.broke > broke {
+            self.racer.resume(self.own.next);
+        }
+        self.own.events.clear();
+    }
+}
+
 pub struct Practice {
     pub room: Room,
     pub own: Flown,
@@ -263,7 +298,13 @@ pub struct Practice {
     /// The shortest that it has taken, and whether the last was that.
     pub best: Option<f64>,
     pub is_best: bool,
+    /// The one that flies itself.
+    pub rival: Rival,
+    /// It as it was when the last part was done: when somebody begins again from there, so does it.
+    kept: Rival,
     eye: Eye,
+    /// The blue one, in this picture.
+    beside: Quad,
     cut: bool,
     knock: f64,
 }
@@ -273,14 +314,42 @@ impl Practice {
         let ([x, z], heading) = STANDS;
         let room = Room::new(v3(x, land.height(x, z), z), deg(heading));
         let own = Flown::new(&room);
+        let rival = Rival::new(&room, Racer::against(None));
         let eye = Eye { quad: own.quad, yaw: own.quad.heading(), pitch: 0.0, room: 1.0 };
-        Practice { room, own, inside: false, device: Device::None, time: 0.0, best: None, is_best: false, eye, cut: true, knock: 0.0 }
+        Practice { beside: rival.own.quad, room, own, inside: false, device: Device::None, time: 0.0, best: None, is_best: false, kept: rival.clone(), rival, eye, cut: true, knock: 0.0 }
     }
 
     pub fn again(self, land: &dyn Land) -> Practice {
-        let mut new = Practice { inside: self.inside, device: self.device, best: self.best, ..Practice::new(land) };
+        let mut new = Practice { inside: self.inside, device: self.device, ..Practice::new(land) }.with_best(self.best);
         (new.own.by_hand, new.own.hands) = (self.own.by_hand, self.own.hands);
         new
+    }
+
+    /// As quick as he has been so far, and against somebody who is a little quicker.
+    pub fn with_best(mut self, best: Option<f64>) -> Practice {
+        self.best = best;
+        self.line_up();
+        self
+    }
+    fn line_up(&mut self) {
+        self.rival = Rival::new(&self.room, Racer::against(self.best));
+        self.kept = self.rival.clone();
+    }
+    /// Where to go now, as his drone sees it: to its right, up and ahead, metres. For the page's test.
+    pub fn toward(&self) -> V3 {
+        let here = self.room.own(self.own.quad.pos);
+        let to = match self.own.part() {
+            Some(Part::Gap) => WAY[usize::from(here.x.abs() < 0.35)],
+            Some(part) => part.at() + V3::UP * if part == Part::Land { 0.6 } else { 0.0 },
+            None => here,
+        };
+        Quat::from_heading_pitch_bank(self.own.quad.heading(), 0.0, 0.0).unrotate(self.room.att.rotate(to - here))
+    }
+    /// Whether he is in front of the blue one: more parts done, or nearer to the same one.
+    pub fn leads(&self) -> bool {
+        let to = |f: &Flown| f.part().map_or(0.0, |p| (self.room.own(f.quad.pos) - p.at()).length());
+        let (own, other) = (&self.own, &self.rival.own);
+        if own.is_over() && other.is_over() { own.clock < other.clock } else { own.next > other.next || own.next == other.next && to(own) < to(other) }
     }
 
     /// Once for each picture.
@@ -316,7 +385,20 @@ impl Practice {
 
     pub fn tick(&mut self, air: V3) {
         self.time += DT;
+        let (was_over, told) = (self.own.is_over(), self.own.events.len());
         self.own.tick(&self.room, air);
+        if was_over && !self.own.is_over() {
+            self.line_up();
+        }
+        // It waits for him to go, and goes on to the end when he has got there.
+        if self.own.clock > 0.0 {
+            self.rival.tick(&self.room, air);
+        }
+        match self.own.events.get(told..).and_then(|new| new.last()) {
+            Some(Event::Passed) => self.kept = self.rival.clone(),
+            Some(Event::Broke) => self.rival = self.kept.clone(),
+            _ => {}
+        }
         self.knock = (self.knock - 6.0 * DT).max(0.0);
     }
 
@@ -342,6 +424,7 @@ impl Practice {
 
     pub fn follow(&mut self, blend: f64, dt: f64) {
         let quad = self.own.shown(blend);
+        self.beside = self.rival.own.shown(blend);
         let e = &mut self.eye;
         e.quad = quad;
         let (_, pitch, _) = quad.att.heading_pitch_bank();
@@ -389,18 +472,27 @@ impl Practice {
         const WHITE: [f32; 3] = [0.62, 0.62, 0.60];
         const COAT: [f32; 3] = [0.40, 0.48, 0.05];
         let mut all = vec![still(Shape::Hangar, r.at, r.att, WHITE), still(Shape::HangarFloor, r.at, r.att, WHITE), still(Shape::Toolbox, r.out(CHEST), r.att, WHITE)];
+        // Of the outside only what faces the eye: what is behind the walls would show through in thin lines.
+        let eye = r.own(self.camera().eye);
         if !r.indoors(self.camera().eye) {
-            all.push(still(Shape::HangarShell, r.at, r.att, WHITE));
+            all.push(still(Shape::HangarRoof, r.at, r.att, WHITE));
+            let [half, back, front] = [HALF, BACK, FRONT].map(f64::from);
+            for (shape, faces) in [(Shape::HangarBack, eye.z < back), (Shape::HangarLeft, eye.x < -half), (Shape::HangarRight, eye.x > half), (Shape::HangarFront, eye.z > front)] {
+                if faces {
+                    all.push(still(shape, r.at, r.att, WHITE));
+                }
+            }
         }
         // He stands and turns to watch it, with both hands in front of him.
         let to = self.eye.quad.pos - r.out(LENDER);
         let turn = Quat::from_heading_pitch_bank(to.flat().unit_or(V3::FORWARD).heading(), 0.0, 0.0);
         let breath = (0.03 * sin(1.3 * self.time)) as f32;
         all.push(Body { pose: [0.0, 0.0, 0.75 + breath, 0.75 + breath], ..still(Shape::Person, r.out(LENDER), turn, COAT) });
-        if !self.inside {
-            let q = &self.eye.quad;
-            all.push(Body { vel: q.vel, ..still(Shape::Drone, q.pos, q.att, WHITE) });
-            for (k, turn) in self.own.blades.iter().enumerate() {
+        const BLUE: [f32; 3] = [0.02, 0.16, 0.62];
+        let shown = [(&self.beside, &self.rival.own.blades, BLUE), (&self.eye.quad, &self.own.blades, WHITE)];
+        for (q, blades, tint) in shown.into_iter().take(if self.inside { 1 } else { 2 }) {
+            all.push(Body { vel: q.vel, ..still(Shape::Drone, q.pos, q.att, tint) });
+            for (k, turn) in blades.iter().enumerate() {
                 let way = if k == 0 || k == 3 { 1.0 } else { -1.0 };
                 let at = q.pos + q.att.rotate(v3(if k % 2 == 0 { -0.075 } else { 0.075 }, 0.0, if k < 2 { 0.075 } else { -0.075 }));
                 all.push(Body { vel: q.vel, ..still(Shape::Blades, at, q.att * Quat::from_axis_angle(V3::UP, turn * way), WHITE) });

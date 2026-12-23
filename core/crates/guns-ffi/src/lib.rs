@@ -74,6 +74,9 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     if config.flags & abi::start::PICTURES != 0 {
         app.offer_saving();
     }
+    if let Some(days) = guns_app::inbox::mail::folder(&std::path::Path::new(folder).join("inbox")) {
+        app.give_mail(&days);
+    }
     app.bring_to_life(&screen.renderer().land);
     screen.rehearse(&mut app);
     Ok(Engine { app, screen, traveller: Traveller::new(folder.as_ref()), saved: String::new(), picture: None, board: Arc::default(), bank })

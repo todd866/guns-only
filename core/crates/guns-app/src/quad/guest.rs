@@ -1,23 +1,9 @@
 //! Somebody who flies it round by himself, through the same buttons as anybody, for tests and pictures.
 
 use super::Practice;
-use super::room::CHEST;
+use super::course::{RESUME, WAY};
 use guns_core::math::wrap_pi;
 use guns_core::{Device, DeviceInput, V3, key, v3};
-
-/// The way round, in the hangar's own metres.
-const WAY: [V3; 10] = [
-    v3(0.0, 1.7, 17.6),
-    v3(0.0, 1.7, 12.6),
-    v3(-9.2, 2.8, 7.0),
-    v3(-9.0, 2.9, -9.0),
-    v3(-3.0, 2.9, -12.2),
-    v3(4.0, 2.7, -12.2),
-    v3(10.0, 1.6, -5.4),
-    v3(17.0, 1.6, -5.4),
-    v3(17.5, 2.0, 15.0),
-    v3(CHEST.x, 1.9, CHEST.z),
-];
 
 pub struct Guest {
     pub device: Device,
@@ -40,7 +26,7 @@ impl Guest {
         if own.broke != self.was {
             // Back to where the part that it is on begins.
             self.was = own.broke;
-            self.next = [0, 2, 5, 8][own.next];
+            self.next = RESUME[own.next];
         }
         let here = p.room.own(own.quad.pos);
         let last = self.next + 1 == WAY.len();

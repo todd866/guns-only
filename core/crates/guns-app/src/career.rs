@@ -2,6 +2,7 @@
 //! settings, in the same few lines of text. A line that makes no sense is skipped, so a damaged record
 //! costs only what was damaged.
 
+use crate::menu::Go;
 use crate::mission::camera_work::Snap;
 use crate::mission::list::{self, Mission};
 use crate::mission::words::Words;
@@ -54,17 +55,21 @@ pub struct Career {
     pub callsign: String,
     regard: [i32; PEOPLE.len()],
     bests: Vec<Best>,
+    /// The shortest that something has taken, seconds.
+    quickest: Vec<(Go, f64)>,
     /// Things done wrong, and how often. A name comes from one of these.
     mistakes: Vec<(String, u32)>,
     pub album: Vec<Kept>,
     pub words: Words,
     /// The photograph mission as it was last flown: which light, by its name in the list.
     pub light: &'static str,
+    /// What has been flown.
+    tried: Vec<Go>,
 }
 
 impl Default for Career {
     fn default() -> Career {
-        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id }
+        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), quickest: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id, tried: Vec::new() }
     }
 }
 
@@ -104,6 +109,13 @@ impl Career {
                     self.better(mission, hands, score);
                 }
             }
+            "quickest" => {
+                let go = Go::read(words.next()?)?;
+                self.quicker(go, words.next()?.parse::<f64>().ok().filter(|s| (1.0..=3_600.0).contains(s))?);
+            }
+            "tried" => words.filter_map(Go::read).for_each(|go| {
+                self.tries(go);
+            }),
             "mistake" => {
                 let (what, times) = (words.next()?, words.next()?.parse().ok()?);
                 if is_plain(what) && self.mistakes.len() < MOST_LINES && !self.mistakes.iter().any(|(w, _)| w == what) {
@@ -136,6 +148,13 @@ impl Career {
         for b in &self.bests {
             out += &format!("best {} {} {:.1}\n", b.mission, b.hands, b.score);
         }
+        for (go, seconds) in &self.quickest {
+            out += &format!("quickest {} {seconds:.2}\n", go.word().unwrap_or_default());
+        }
+        if !self.tried.is_empty() {
+            let words: Vec<_> = self.tried.iter().filter_map(|go| go.word()).collect();
+            out += &format!("tried {}\n", words.join(" "));
+        }
         for (what, times) in &self.mistakes {
             out += &format!("mistake {what} {times}\n");
         }
@@ -147,6 +166,19 @@ impl Career {
             out += &format!("photo {} {:.1} {} {}\n", k.mission, k.score, base36(k.mark), pack(&k.snap));
         }
         out
+    }
+
+    /// This is being flown. True the first time.
+    pub fn tries(&mut self, go: Go) -> bool {
+        let first = !self.tried.contains(&go);
+        if first {
+            self.tried.push(go);
+        }
+        first
+    }
+    /// A record from before this was kept still has the scores.
+    pub fn has_tried(&self, go: Go) -> bool {
+        self.tried.contains(&go) || self.bests.iter().any(|b| Go::of_mission(&b.mission) == Some(go))
     }
 
     pub fn is_named(&self) -> bool {
@@ -199,6 +231,20 @@ impl Career {
                 false
             }
         }
+    }
+
+    /// The shortest that this has taken, seconds.
+    pub fn quickest(&self, go: Go) -> Option<f64> {
+        self.quickest.iter().find(|(g, _)| *g == go).map(|(_, s)| *s)
+    }
+    /// Note how long it took. True when nothing was quicker.
+    pub fn quicker(&mut self, go: Go, seconds: f64) -> bool {
+        let is = self.quickest(go).is_none_or(|best| seconds < best);
+        if is {
+            self.quickest.retain(|(g, _)| *g != go);
+            self.quickest.push((go, seconds));
+        }
+        is
     }
 
     pub fn mistake(&mut self, what: &str) {
@@ -321,6 +367,14 @@ fn unpack(text: &str) -> Option<Snap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_quickest_is_kept_and_nothing_slower() {
+        let mut c = Career::default();
+        assert!(c.quicker(Go::Drone, 31.25) && !c.quicker(Go::Drone, 40.0) && c.quicker(Go::Drone, 22.5));
+        assert_eq!(Career::read(c.write().as_bytes()).quickest(Go::Drone), Some(22.5));
+        assert_eq!(Career::read(b"quickest alaska-drone nan\nquickest alaska-moon 3\nquickest alaska-drone -4").quickest(Go::Drone), None);
+    }
 
     fn photo(score: f64) -> Kept {
         let jet = JetFrame { pos: v3(-39_000.123, 712.5, -22_000.7 + score), vel: v3(80.0, 3.0, -200.0), att: Quat::from_heading_pitch_bank(2.5, 0.1, 1.2), burner: 1.0, ..Default::default() };

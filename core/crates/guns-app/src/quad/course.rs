@@ -4,6 +4,23 @@ use super::room::CHEST;
 use guns_core::{V3, v3};
 use guns_render::models::living::hangar::{BACK, DOOR, FRONT, GAP, HALF, HIGH, TOOLBOX};
 
+/// A way round, in the hangar's own metres.
+pub const WAY: [V3; 10] = [
+    v3(0.0, 1.7, 17.6),
+    v3(0.0, 1.7, 12.6),
+    v3(-9.2, 2.8, 7.0),
+    v3(-9.0, 2.9, -9.0),
+    v3(-3.0, 2.9, -12.2),
+    v3(4.0, 2.7, -12.2),
+    v3(10.0, 1.6, -5.4),
+    v3(17.0, 1.6, -5.4),
+    v3(17.5, 2.0, 15.0),
+    v3(CHEST.x, 1.9, CHEST.z),
+];
+
+/// Where on it whoever begins a part again goes to first.
+pub const RESUME: [usize; 4] = [0, 2, 5, 8];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     Gap,

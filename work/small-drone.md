@@ -1,4 +1,4 @@
-title: Have a go with a small drone
+title: Race a small drone
 area: world
 rank: 62
 size: 3h
@@ -16,7 +16,9 @@ Somebody lends the player a small drone for a go. It is quick, it is funny when 
 
 Inside and round one hangar: through a gap in the doors, round behind a parked jet, out by the side door, down on a toolbox. It has a flight model of its own, because nothing in a big helicopter's rotor matters at this size. It is flown with a pad, keys, a phone or a television remote. Broken, it is back at once where the last part was done, with the clock as it was.
 
-It is built so that a computer or a second person could fly one, and so that a picture sent by radio could break up behind a wall. None of those is done here. It carries a camera and nothing else.
+A blue one flies itself round the same way, a little quicker than the player's best, which is kept with his record. When he breaks his, both go back to where that part began.
+
+It is built so that a second person could fly one, and so that a picture sent by radio could break up behind a wall. Neither is done here. It carries a camera and nothing else.
 
 ## Prove it
 

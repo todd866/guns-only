@@ -244,7 +244,7 @@ fn everything_on_its_page_is_flown_in_it() {
     };
     frames(&mut app, 5, 0);
     let mut asked = 0;
-    for go in Go::SCHOOL.into_iter().filter(|go| *go != Go::ToValley) {
+    for go in Go::all().filter(|go| go.craft() == Craft::Swift) {
         app.fly_to(go, &none);
         if let Some(craft) = app.wants() {
             asked += 1;

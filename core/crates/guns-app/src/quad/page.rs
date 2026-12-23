@@ -15,7 +15,7 @@ pub struct View<'a> {
     pub glass: Option<Glass>,
 }
 
-const SAYS: &str = "Have a go. In through the gap, round the tail, out the side door, back here. There are plenty of them.";
+const SAYS: &str = "Have a go. In through the gap, round the tail, out the side door, back here. There are plenty of them. The blue one flies itself: beat it.";
 
 pub fn draw(o: &mut Overlay, p: &Practice, v: &View) {
     let k = v.glass.map_or(1.0, |g| (HEIGHT / g.tall.max(1.0) * 0.52).clamp(1.0, 1.75));
@@ -46,7 +46,8 @@ pub fn draw(o: &mut Overlay, p: &Practice, v: &View) {
     let head = match own.part() {
         _ if new => String::new(),
         Some(part) => format!("{}  {clock}", part.words()),
-        None => format!("DOWN IN {clock} SECONDS"),
+        None if p.leads() => format!("DOWN IN {clock} SECONDS, AND FIRST"),
+        None => format!("DOWN IN {clock} SECONDS. BLUE WAS FIRST"),
     };
     let size = if upright { 19.0 } else { 27.0 } * k;
     let title = if upright { 18.0 } else { 24.0 } * k;
@@ -55,7 +56,8 @@ pub fn draw(o: &mut Overlay, p: &Practice, v: &View) {
         _ if new => wrapped(&SAYS.to_uppercase(), size, room - 40.0),
         None if p.is_best && p.best.is_some() => vec!["THE QUICKEST SO FAR. GO UP TO GO AGAIN".to_string()],
         None => vec![format!("THE QUICKEST WAS {:.1}. GO UP TO GO AGAIN", p.best.unwrap_or(own.clock))],
-        _ => Vec::new(),
+        _ if p.leads() => vec!["YOU LEAD".to_string()],
+        _ => vec!["BLUE LEADS".to_string()],
     };
     let size = below.iter().map(|l| size * ((room - 40.0) / Overlay::text_width(l, size)).min(1.0)).fold(size, f32::min);
     let heading = if head.is_empty() { 14.0 * k } else { 44.0 * k };

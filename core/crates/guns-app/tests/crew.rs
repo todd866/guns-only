@@ -225,24 +225,28 @@ fn seats_change_only_when_both_say_so() {
     assert!(s.crew().offer.is_none() && s.crew().role(1) == Some(Role::Pilot));
 }
 
+/// The second person goes to a line of the menu.
+fn choose(s: &mut Sofa, name: &str) {
+    for _ in 0..guns_app::Told::down_to(&s.app.told(), name) {
+        s.press(1, button::DOWN);
+    }
+    s.press(1, button::A);
+}
+
 #[test]
 fn anybody_opens_the_menu_and_has_their_own_help() {
     use guns_flight::helo::Help;
     let mut s = two((Device::Pad, Skill::Asleep), (Device::Pad, Skill::Asleep));
     s.press(1, button::MENU);
     assert_eq!(s.app.page(), Page::Paused);
-    // The fifth line is the help of whoever presses it.
-    for b in [button::DOWN, button::DOWN, button::DOWN, button::DOWN, button::A] {
-        s.press(1, b);
-    }
+    // This line is the help of whoever presses it.
+    choose(&mut s, "helicopterhelp");
     assert_eq!((s.crew().hands[0].help, s.crew().hands[1].help), (Help::Easy, Help::Steady));
     s.press(0, button::B);
     assert_eq!(s.app.page(), Page::Flying);
-    // The seventh is a way out for the second.
+    // And this is a way out for the second.
     s.press(1, button::MENU);
-    for b in [button::DOWN; 6].into_iter().chain([button::A]) {
-        s.press(1, b);
-    }
+    choose(&mut s, "leave");
     assert_eq!((s.app.page(), s.app.couch().people()), (Page::Flying, 1));
     assert!(s.crew().winched_by_computer());
 }

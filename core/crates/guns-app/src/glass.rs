@@ -6,7 +6,7 @@
 
 use crate::helo_play::HeloPlay;
 use crate::hud::{Shown, diamond, words};
-use crate::menu::{Choice, Elsewhere};
+use crate::menu::Choice;
 use crate::runway::{Landing, Touchdown};
 use guns_core::frame::Leg;
 use crate::settings::Steer;
@@ -396,11 +396,6 @@ pub fn pause(o: &mut Overlay, s: &Shown, g: &Glass) {
 pub fn desk(o: &mut Overlay, s: &Shown, g: &Glass, rows: &[(&str, &str)], lit: usize) {
     let all: Vec<String> = rows.iter().map(|(name, value)| if value.is_empty() { name.to_string() } else { format!("{name}: {value}") }).collect();
     list(o, g, &all, (s.device != Device::Touch).then_some(lit));
-}
-
-/// Everything there is to fly: a tap is enough.
-pub fn elsewhere(o: &mut Overlay, s: &Shown, g: &Glass, at: &Elsewhere) {
-    list(o, g, &at.names(s.learn.learner, s.settings.when, s.album.0), (s.device != Device::Touch).then_some(at.lit));
 }
 
 /// How the landing went, and what to do next.

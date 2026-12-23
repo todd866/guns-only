@@ -56,6 +56,12 @@ fn strokes(glyph: char) -> &'static str {
         '!' => "26 22|20 20",
         '"' => "16 14|36 34",
         '\'' => "26 24",
+        '&' => "40 04 05 16 25 24 02 01 10 20 42",
+        '@' => "41 30 10 01 05 16 36 45 42 32 22 13 24 34 33",
+        '#' => "10 16|30 36|02 42|04 44",
+        '$' => "01 41 43 03 05 45|26 20",
+        '*' => "25 21|04 42|44 02",
+        '_' => "00 40",
         '?' => "05 16 36 45 44 23 22|20 20",
         _ => "",
     }
@@ -69,6 +75,11 @@ const TALL: f32 = 6.0;
 pub fn width(text: &str) -> f32 {
     let letters = text.chars().count() as f32;
     if letters == 0.0 { 0.0 } else { (letters * ADVANCE - (ADVANCE - 4.0)) / TALL }
+}
+
+/// Whether there is anything to draw for this letter.
+pub fn draws(letter: char) -> bool {
+    !strokes(letter.to_ascii_uppercase()).is_empty()
 }
 
 /// Hands over every line of the text, from its foot at the left, in multiples of the height of its
@@ -95,7 +106,7 @@ mod tests {
 
     #[test]
     fn every_letter_stays_on_the_grid() {
-        for letter in ('A'..='Z').chain('0'..='9').chain(".,:-+/()<>=!?\"'%".chars()) {
+        for letter in ('A'..='Z').chain('0'..='9').chain(".,:-+/()<>=!?\"'%&@#$*_;".chars()) {
             let mut lines = 0;
             write(&letter.to_string(), |a, b| {
                 lines += 1;

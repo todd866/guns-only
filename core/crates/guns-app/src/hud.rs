@@ -11,7 +11,8 @@ use crate::helo_play::HeloPlay;
 use crate::helo_view::{self, Seen};
 use crate::pair::Pair;
 use crate::land::Land;
-use crate::menu::{Choice, Elsewhere, Menu, Page};
+use crate::choose::{self, Chooser};
+use crate::menu::{Choice, Menu, Page};
 use crate::runway::{GLIDE, Landing, Runway, Touchdown};
 use crate::settings::{Settings, Steer};
 use crate::teach::caption::{self, Hold};
@@ -103,8 +104,10 @@ pub struct Learn<'a> {
     pub grip: crate::teach::Grip,
     pub hands: bool,
     pub desk: Option<Desk>,
+    /// The mail, while somebody is at it.
+    pub office: Option<(&'a crate::inbox::office::Office, &'a crate::inbox::Inbox)>,
     /// The line lit on the page of things to fly, while it is open.
-    pub elsewhere: Option<Elsewhere>,
+    pub elsewhere: Option<Chooser>,
     /// Words on the radio, and whether the player may say the next ones.
     pub radio: (Option<&'a crate::tower::Said>, bool),
     /// Where a thumb has put the ring the jet flies to.
@@ -131,7 +134,7 @@ impl Learn<'_> {
 impl Shown<'_> {
     pub fn sees(&self, item: Item) -> bool {
         // A rejoin is about speed, whoever has been told about it or not.
-        let needed = matches!(item, Item::Speed | Item::Power) && self.mission.as_ref().is_some_and(|m| m.run.rejoin().is_some());
+        let needed = matches!(item, Item::Speed | Item::Power) && self.mission.as_ref().is_some_and(|m| m.run.rejoin().is_some() || m.run.duel().is_some());
         // The trail departure and the laps of the runway are flown on the numbers, and the calls in the first are read off them.
         let numbers = matches!(item, Item::Speed | Item::Power | Item::Height | Item::Compass) && self.mission.as_ref().is_some_and(|m| m.run.trail().is_some() || m.run.closed().is_some());
         needed || numbers || self.learn.teacher.shows(item)
@@ -207,7 +210,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         // With one thing to look at, nothing else is on the glass.
-        let bare = s.mission.as_ref().is_some_and(|m| (m.run.is_live() || m.run.low().is_some()) && m.easy && m.run.rejoin().is_none());
+        let bare = s.mission.as_ref().is_some_and(|m| (m.run.is_live() || m.run.low().is_some()) && m.easy && m.run.rejoin().is_none() && m.run.duel().is_none());
         let dials = has_dials(s.view, &s.frame.player);
         if bare || dials {
         } else if s.view == View::Cockpit && s.sees(Item::Ladder) {
@@ -274,10 +277,14 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         }
     }
     match (s.menu.page, &s.glass) {
+        (Page::Paused, _) if let Some((office, inbox)) = s.learn.office => {
+            let room = crate::inbox::office::Room { glass: s.glass, wide: o.width };
+            office.draw(&mut o, inbox, &room, s.device == Device::Touch);
+        }
         (Page::Title, Some(g)) => glass::title(&mut o, s, g),
-        (Page::Paused, Some(g)) if let Some(at) = &s.learn.elsewhere => glass::elsewhere(&mut o, s, g, at),
+        (Page::Paused, Some(g)) if let Some(at) = &s.learn.elsewhere => choose::draw_on_glass(&mut o, s, g, at),
         (Page::Paused, None) if let Some(at) = &s.learn.elsewhere => {
-            lines(&mut o, &at.names(s.learn.learner, s.settings.when, s.album.0), at.lit);
+            choose::draw(&mut o, s, at);
         }
         (Page::Paused, Some(g)) if let Some(d) = &s.learn.desk => {
             let rows: Vec<_> = desk::lines(d, s.settings, &s.learn.teacher.known, s.device).iter().map(|(a, b, _)| (*a, *b)).collect();
@@ -997,6 +1004,7 @@ pub mod words {
         match choice {
             Choice::Resume => "RESUME".into(),
             Choice::Restart => "RESTART".into(),
+            Choice::Mail => "MAIL".into(),
             Choice::Else => "FLY SOMETHING ELSE".into(),
             Choice::Album if s.north => "ALBUM: IN THE VALLEY".into(),
             Choice::Album => format!("ALBUM: {}", s.album.0.album.len()),
@@ -1503,7 +1511,7 @@ mod tests {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
                         for (card, helo) in cards() {
-                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, backs: false, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
+                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, backs: false, mail: true, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
@@ -1543,6 +1551,7 @@ mod tests {
                                     teacher: &teacher,
                                     caption: Caption::default(),
                                     desk: None,
+                                    office: None,
                                     play: None,
                                     grip: Default::default(),
                                     hands: false,
@@ -1601,7 +1610,7 @@ mod tests {
                     for view in [View::Cockpit, View::Chase] {
                         // The hoist for two is not offered there.
                         for (card, helo) in cards().filter(|(_, h)| h.as_ref().is_none_or(|h| h.crew.is_none())) {
-                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, backs: false, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
+                            let menu = Menu { page, item: 0, classic: true, tilts: true, first: false, backs: false, mail: true, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true };
                             let mut settings = Settings::default();
                             settings.comfort.tilted = view == View::Cockpit;
                             let shown = Shown {
@@ -1643,10 +1652,11 @@ mod tests {
                                     play: None,
                                     grip: Default::default(),
                                     hands: true,
+                                    office: None,
                                     desk: (card.is_none() && view == View::Chase).then(Desk::default),
                                     radio: (Some(&radio), true),
                                     elsewhere: (card.is_none() && view == View::Cockpit)
-                                        .then_some(Elsewhere { phone: true, craft: if helo.is_some() { crate::Craft::Heron } else { crate::Craft::Raptor }, map: if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, lit: 1 }),
+                                        .then(|| Chooser::new(if helo.is_some() { Some(crate::Go::Still) } else { None }, if device != Device::Pad { &maps::ALASKA } else { &maps::CANYON }, true, 1)),
                                     ring: None,
                                     no_runway: false,
                                     learner: true,

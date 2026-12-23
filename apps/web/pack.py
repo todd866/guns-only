@@ -17,8 +17,14 @@ import json
 import lzma
 import re
 import struct
+import subprocess
 import sys
 from pathlib import Path
+
+if __name__ == "__main__":
+    # Before anything else: it stops here if there is mail that is not for everybody.
+    if subprocess.run([sys.executable, Path(__file__).resolve().parents[2] / "tools/private-mail", sys.argv[1]]).returncode:
+        sys.exit(1)
 
 import numpy as np
 import zstandard
@@ -106,11 +112,27 @@ def webp(picture, quality):
     return out.getvalue()
 
 
+def spread(plane, used):
+    """What lies on the model, carried on over the rest of the picture, which nobody sees. An edge between something and
+    nothing costs more to send than all that is on the jet."""
+    steps = [(plane * used, used)]
+    while len(used := steps[-1][1]) > 1:
+        total, share = (a[::2, ::2] + a[1::2, ::2] + a[::2, 1::2] + a[1::2, 1::2] for a in (steps[-1][0], used))
+        steps.append((total / np.maximum(share, 1), (share > 0) * 1.0))
+    out = steps.pop()[0]
+    for total, used in reversed(steps):
+        out = np.where(used > 0, total, out.repeat(2, 0).repeat(2, 1))
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8)
+
+
 def skin(color, detail, side, quality, rough=None):
     """A colour picture, and the other five values of each texel as grey pictures one above another,
     of a quality of their own if `rough` says so.
     See `skin` in guns-web/src/prepare.rs."""
     color, detail = (np.asarray(Image.open(p).convert("RGBA").resize((side, side), Image.BOX)) for p in (color, detail))
+    # A slope of nothing and nothing is steeper than any there is: that is where no part of the model lies.
+    used = (detail[..., :2].max(2) > 8) * 1.0
+    color, detail = (np.stack([spread(p[..., k], used) for k in range(4)], 2) for p in (color, detail))
     planes = np.concatenate([color[..., 3], *(detail[..., k] for k in range(4))])
     return webp(Image.fromarray(color[..., :3]), quality), webp(Image.fromarray(planes).convert("RGB"), rough or quality)
 
@@ -214,6 +236,11 @@ def main(assets, out, code, sound):
         for kind in ("roads", "towns"):
             if kind in m:
                 put(f"{kind}-{number}", False, (assets / "world" / m[kind]).read_bytes(), squeeze=False)
+
+    # The days of a campaign, which this repository does not have.
+    days = sorted((assets / "inbox").glob("day-*.txt"))
+    if days:
+        put("mail", False, "\n".join(f"== day {int(d.stem[4:])}\n{d.read_text()}" for d in days).encode())
 
     (out / "files.json").write_text(json.dumps(files, indent=1) + "\n")
     for name, f in files.items():

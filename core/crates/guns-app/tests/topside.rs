@@ -136,14 +136,14 @@ fn what_was_done_is_there_next_time_and_the_album_opens() {
     let mut app = App::new(Box::new(ground()), SEEN, false);
     assert!(fly(&mut app, &mut Player::new(Device::Pad, Skill::Expert), 6.0, |_| {}));
     let saved = app.unsaved().expect("something to keep");
-    assert!(saved.len() < 60_000, "{} bytes, and the Mac's shell has room for 65,536", saved.len());
+    assert!(saved.len() < 60_000, "{} bytes, and it is written whole every time", saved.len());
     let mut p = Hands::new(saved.as_bytes());
     // A machine flies two of its passes exactly alike, and one print of those is enough.
     assert!(p.app.career.album.len() >= 2);
     assert!(p.app.career.best("topside", 0).unwrap() > 70.0 && p.app.career.best("topside", 1).is_none());
     p.frames(5, 0);
     p.tap(key::ESCAPE);
-    (0..3).for_each(|_| p.tap(key::DOWN));
+    (0..guns_app::Told::down_to(&p.app.told(), "album")).for_each(|_| p.tap(key::DOWN));
     p.tap(key::ENTER);
     assert_eq!(p.app.page(), Page::Album);
     let first = p.app.exposing((1280, 720)).expect("a photograph");

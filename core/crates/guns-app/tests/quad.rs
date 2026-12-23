@@ -1,10 +1,11 @@
 //! The small drone, flown round its hangar by script on every kind of controller.
 //! `cargo test -p guns-app --test quad -- --nocapture` tells how each went.
 
-use guns_app::quad::{Practice, guest::Guest};
+use guns_app::quad::racer::{PACES, Racer};
+use guns_app::quad::{Practice, Rival, guest::Guest};
 use guns_app::wheels::under::Near;
 use guns_app::{App, Go, Land, Terrain};
-use guns_core::{Device, DeviceInput, button, key, v3};
+use guns_core::{Device, DeviceInput, V3, button, key, v3};
 use guns_render::guns_world::{Ground, Pack, base, roads::Roads, towns::Towns};
 use std::sync::{Arc, LazyLock};
 
@@ -143,4 +144,45 @@ fn how_long_a_tick_takes() {
     let took = from.elapsed().as_secs_f64() / 12_000.0;
     println!("{:.1} us a tick", took * 1e6);
     assert!(took < 60e-6);
+}
+
+#[test]
+fn the_blue_one_gets_round_by_itself_in_the_time_it_is_said_to_take() {
+    let room = Practice::new(&*LAND).room;
+    for (pace, takes) in PACES {
+        for air in [V3::ZERO, v3(3.0, 0.0, -2.0)] {
+            let mut rival = Rival::new(&room, Racer::new(pace));
+            let mut ticks = 0;
+            while !rival.own.is_over() {
+                rival.tick(&room, air);
+                ticks += 1;
+                let own = &rival.own;
+                assert!(ticks < 120 * 60, "pace {pace}: part {} at {:?}", own.next, room.own(own.quad.pos));
+            }
+            println!("pace {pace}: {:.2} s, broke {}", rival.own.clock, rival.own.broke);
+            assert!((rival.own.clock - takes).abs() < 0.8 && rival.own.broke == 0, "pace {pace} {}", rival.own.clock);
+        }
+    }
+}
+
+#[test]
+fn it_goes_back_when_he_does_and_the_best_time_is_kept() {
+    let mut app = app(Device::Pad, "chase");
+    let (first, _) = round(&mut app, &mut Guest::new(Device::Pad), 0.0);
+    app.advance(500.0, &none(Device::Pad));
+    app.advance(500.1, &none(Device::Pad));
+    let kept = app.unsaved().expect("something to keep");
+    assert!(kept.contains(&format!("quickest alaska-drone {first:.2}")), "{kept}");
+    let mut p = Practice::new(&*LAND).with_best(Some(first));
+    let mut guest = Guest::new(Device::Pad);
+    while p.own.next == 0 {
+        p.read(&guest.input(&p), 1.0 / 60.0);
+        (0..2).for_each(|_| p.tick(V3::ZERO));
+    }
+    let there = p.rival.own.quad.pos;
+    p.read(&DeviceInput { left: [1.0, 0.0], ..none(Device::Pad) }, 1.0 / 60.0);
+    while p.own.broke == 0 {
+        p.tick(V3::ZERO);
+    }
+    assert!((p.rival.own.quad.pos - there).length() < 0.3 && (p.rival.own.clock - p.own.clock).abs() < 0.1);
 }

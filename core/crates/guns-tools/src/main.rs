@@ -10,6 +10,7 @@
 //! `guns landing FOLDER [WIDTHxHEIGHT] [detail]` takes off, flies the overhead circuit to a landing, and keeps every leg.
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the helicopter; see helo.rs.
+//! `guns inbox [FOLDER] [QUESTIONS.tsv]` checks the mail of a campaign, and `guns inbox pictures OUT` draws it; see inbox.rs.
 //! `guns traffic NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws other people's aircraft over Alaska; see traffic.rs.
 //! `guns pair DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]` flies the rejoin for two on one display; see pair.rs.
 //! `guns trainer NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the trainer; see trainer.rs.
@@ -17,6 +18,7 @@
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
 //! `guns learn FOLDER [WIDTHxHEIGHT] [DEVICE]` flies the first flight as a learner; see learn.rs.
+//! `guns menu FOLDER [WIDTHxHEIGHT] [DEVICE] [alaska]` draws the page of things to fly; see menu.rs.
 //! `guns mission FOLDER [WIDTHxHEIGHT] [device] [skill]` flies a mission as a scripted player; see mission.rs.
 //! `guns life SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws what lives on the land; see life.rs.
 //! `guns metalfx DIRECTORY` checks the scaler on a Mac; see metalfx.rs.
@@ -31,10 +33,12 @@ mod back;
 mod cub;
 mod fly;
 mod helo;
+mod inbox;
 mod pair;
 mod jets;
 mod land;
 mod learn;
+mod menu;
 mod life;
 mod metalfx;
 mod mission;
@@ -77,11 +81,13 @@ fn main() {
         #[cfg(feature = "bake")]
         Some("bake") => bake::run(&args[1..]),
         Some("jets") => jets::run(&args[1..]),
+        Some("inbox") => inbox::run(&args[1..]),
         Some("helo") => helo::run(&args[1..]),
         Some("cub") => cub::run(&args[1..]),
         Some("pair") => pair::run(&args[1..]),
         Some("trainer") => trainer::run(&args[1..]),
         Some("learn") => learn::run(&args[1..]),
+        Some("menu") => menu::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
         Some("life") => life::run(&args[1..]),
         Some("world") => world::run(&args[1..]),

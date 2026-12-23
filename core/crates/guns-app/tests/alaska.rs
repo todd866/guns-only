@@ -270,9 +270,6 @@ fn the_player_goes_there_and_back() {
     let mut p = Somebody { app: App::new(Box::new(Plain), b"begun yes", false), time: 5.0 };
     p.frames(5);
     assert!(p.app.bound_for().is_none());
-    // The page of the other country is only a page.
-    p.choose(Go::ToAlaska);
-    assert!(p.app.bound_for().is_none());
     p.choose(Go::TakeOff24);
     assert_eq!(p.app.bound_for(), Some(&maps::ALASKA));
     assert_eq!(p.app.page(), Page::Flying);
@@ -298,9 +295,11 @@ fn the_player_goes_there_and_back() {
         assert!((p.app.frame().player.pos - was).length() < 30.0, "{go:?}");
     }
     let evening = *p.app.conditions();
-    p.choose(Go::When);
+    p.app.turn_day();
+    p.frames(3);
     assert!(p.app.conditions().autumn == evening.autumn && p.app.conditions().weather != evening.weather);
-    p.choose(Go::When);
+    p.app.turn_day();
+    p.frames(3);
     assert_eq!(*p.app.conditions(), When::August.conditions(&maps::ALASKA));
     assert_eq!(p.app.scene().light.sun, p.app.conditions().sun);
 
