@@ -19,9 +19,19 @@ pub struct Rules {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
     Held(usize),
+    /// The time ran out, and he had held it longer, all told.
+    Longer(usize),
+    /// It ran out, and there was nothing between them.
     Time,
     TooClose,
     TooLow(usize),
+}
+
+impl End {
+    /// Whose it is, if it is anybody's.
+    pub fn winner(self) -> Option<usize> {
+        if let End::Held(who) | End::Longer(who) = self { Some(who) } else { None }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -53,8 +63,11 @@ impl Round {
             Some(End::Time)
         } else if let Some(who) = done.iter().position(|d| *d) {
             Some(End::Held(who))
+        } else if self.time >= rules.limit {
+            let [a, b] = self.holds.map(|h| h.total);
+            Some(if a == b { End::Time } else { End::Longer(usize::from(b > a)) })
         } else {
-            (self.time >= rules.limit).then_some(End::Time)
+            None
         };
         self.ended
     }
@@ -87,6 +100,15 @@ mod tests {
         assert!(end == End::Time && (took - 20.0).abs() < 0.02, "{took}");
         let (end, took) = played(me, at(v3(500.0, 0.0, 0.0), V3::FORWARD), [3_000.0, 1_000.0]);
         assert!(end == End::TooLow(1) && (took - 3.0).abs() < 0.02, "{took}");
+        // Half a second each way is not enough to end it, and is what counts when the time is up.
+        for (mine, his, end) in [(60, 50, End::Longer(0)), (50, 60, End::Longer(1)), (60, 60, End::Time)] {
+            let mut round = Round::default();
+            let away = at(v3(500.0, 0.0, 0.0), V3::FORWARD);
+            (0..mine).for_each(|_| _ = round.step(&RULES, &[me, ahead], high));
+            (0..his).for_each(|_| _ = round.step(&RULES, &[ahead, me], high));
+            assert_eq!((0..10_000).find_map(|_| round.step(&RULES, &[me, away], high)), Some(end));
+            assert_eq!(end.winner(), if let End::Longer(who) = end { Some(who) } else { None });
+        }
         // Nose to nose, nobody has it.
         assert_eq!(played(me, at(v3(0.0, 0.0, 600.0), -V3::FORWARD), high).0, End::Time);
     }

@@ -158,7 +158,7 @@ def main(assets, out, code, sound):
 
     jet = (models / "f22_color.webp", models / "f22_detail.webp")
     # Seen for the first seconds only.
-    color, planes = skin(*jet, 1024, 50, 22)
+    color, planes = skin(*jet, 1024, 50, 21)
     put("code", True, unremarked(code.read_bytes(), assets.parent / "crates/guns-render/src"))
     worlds = {number: (assets / "world" / m["world"]).read_bytes() for number, m in MAPS.items()}
     for number, m in MAPS.items():

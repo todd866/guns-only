@@ -169,6 +169,8 @@ fn an_ordinary_player_wins_the_first_within_three() {
             println!("{device:?} easy {easy} {skill:?}: {ends:?}, {} won", app.run().unwrap().duel().unwrap().won);
             let first = ends.iter().position(|(e, _)| *e == Some(End::Held(YOU)));
             assert!(first.is_some_and(|n| n < 3), "{device:?} {skill:?} {ends:?}");
+            // And nobody is left at the second.
+            assert!(app.run().unwrap().duel().unwrap().won > 2, "{device:?} {skill:?} {ends:?}");
         }
     }
 }

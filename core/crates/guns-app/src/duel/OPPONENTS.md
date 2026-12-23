@@ -6,7 +6,7 @@ A round is made of parts that do not know about each other:
 | Part | What it is | Use it alone for |
 |---|---|---|
 | `Circle`, `Hold` | something kept ahead of the nose for so many seconds, from so near | a place beside a leader, a picture of a ship, anything to be pointed at |
-| `Rules`, `Round` | two of them with a circle each, the time, the lowest height and the least distance | any contest between two |
+| `Rules`, `Round` | two of them with a circle each, the time, the lowest height and the least distance; when the time is up, whoever held it longest has it | any contest between two |
 | `Level`, `Mind` | hands that fly a jet after somebody: how hard, how late, how quick, how often they let up | anybody who has to chase |
 | `Other` | whatever is up there: a tick, where it is, how it looks | a drone, a person, a recording |
 

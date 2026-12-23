@@ -12,9 +12,8 @@ use crate::mission::run::{Base, Stage};
 use crate::wing::{Body, Friend, Wing};
 use guns_core::math::{G0, approach, asin, atan2, lag, ramp};
 use guns_core::units::{FT, KT, deg};
-use guns_core::{Frame, Quat, V3};
+use guns_core::{Frame, V3};
 use guns_flight::{Power, Stick, f22};
-use guns_render::Camera;
 
 /// Everything there is to say about one opponent. OPPONENTS.md in `duel` says how to make another.
 #[derive(Debug)]
@@ -240,7 +239,7 @@ impl Duel {
         let share = lag(dt, 0.5);
         self.look.right += (wanted.right - self.look.right) * share;
         self.look.up += (wanted.up - self.look.up) * share;
-        if b.stage == Stage::Done && self.round.ended == Some(End::Held(YOU)) && self.won == self.rung {
+        if b.stage == Stage::Done && self.round.ended.and_then(End::winner) == Some(YOU) && self.won == self.rung {
             self.won += 1;
             b.record.score = self.won as f64;
             b.record.new_best = career.better(b.mission.id, usize::from(b.remote), self.won as f64);
@@ -248,9 +247,9 @@ impl Duel {
         }
     }
 
-    pub fn chase(&self, usual: Camera) -> Camera {
-        let att = usual.att * Quat::from_axis_angle(V3::UP, self.look.right) * Quat::from_axis_angle(V3::RIGHT, -self.look.up);
-        Camera { att, ..usual }
+    /// How far the picture turns toward him, from either seat. A narrow one has less room to do it in and keep the nose.
+    pub fn look(&self, shape: f64) -> Look {
+        Look { right: self.look.right * (shape / 1.5).min(1.0), ..self.look }
     }
 
     /// Easy flying is another thing here than anywhere else: the stick says which way to turn, and how hard, and let go the jet flies

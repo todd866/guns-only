@@ -424,7 +424,6 @@ impl Run {
             Rules::Low(l) => l.camera(jet, usual),
             Rules::Flypast(f) => f.chase(jet, usual),
             Rules::Lead(l) => l.chase(jet, usual),
-            Rules::Duel(d) => d.chase(usual),
             _ => usual,
         }
     }

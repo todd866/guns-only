@@ -2907,7 +2907,9 @@ impl App {
             (None, _) if let Some(pair) = &self.pair => pair.camera(pair.panes()[0], self.shape),
             (None, _) => {
                 let look = self.hands.look;
-                camera(view, &self.shown.player, &self.chase, Look { right: look.right + self.glance, ..look })
+                // Whoever looks about by himself is left to it.
+                let toward = self.run.as_ref().and_then(|r| r.duel()).filter(|_| look == Look::default()).map_or(Look::default(), |d| d.look(self.shape));
+                camera(view, &self.shown.player, &self.chase, Look { right: look.right + self.glance + toward.right, up: look.up + toward.up })
             }
         }
     }
@@ -3001,6 +3003,7 @@ impl App {
             note: self.note.map(|(words, _)| words),
             glass: self.glass,
             comfort: &self.settings.comfort,
+            inside: self.settings.view == View::Cockpit,
             dials: hud::has_dials(self.settings.view, &self.shown.player),
             wing: &self.shown.wing,
             helped: self.settings.help,

@@ -461,6 +461,34 @@ export async function driveAbout(browser, address, out, watch) {
   await context.close();
 }
 
+/** A training fight, to its end, and then again. */
+export async function flyTheDuel(browser, address, out, watch) {
+  const visit = await overAlaska(browser, address, out, watch, "duel");
+  const { context, page, well, hands, picture, nextPicture } = visit;
+  const goal = () => page.evaluate(() => window.game.goal());
+  await hands.choose(GO_ALASKA.indexOf("duel"), GO_ALASKA.length);
+  await nextPicture();
+  assert.equal(await goal(), "fight 0");
+  await picture("1-fights-on");
+  await flyUnseen(visit, 5);
+  await picture("2-after-him");
+  const over = async () => (await visit.look()).stage === RESULTS;
+  await flyUnseen(visit, 125, over);
+  assert(await over(), "a round is under two minutes");
+  assert.match(await goal(), /^(Held|Longer)\(0\)$/, "whoever does as he is told has the first one");
+  // The first half second takes no press, which may have been meant for the jet.
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < 6; i++) await nextPicture();
+  await picture("3-result");
+  await page.keyboard.press("Enter");
+  await nextPicture();
+  await nextPicture();
+  assert.equal(await goal(), "fight 1", "one press, and it is the next");
+  await picture("4-rematch");
+  well();
+  await context.close();
+}
+
 /** To the gravel bar in the small aeroplane, which nobody has fetched before. */
 export async function flyToTheBar(browser, address, out, watch) {
   const { context, page, well, heard, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "gravel");

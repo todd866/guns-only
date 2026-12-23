@@ -72,6 +72,8 @@ pub struct View<'a> {
     /// The phone it is on, if it is on one.
     pub glass: Option<Glass>,
     pub comfort: &'a Comfort,
+    /// From the seat, and not from behind the jet.
+    pub inside: bool,
     /// Seen from a seat whose dials are where the words would be.
     pub dials: bool,
     /// Whoever he flies beside, and whether he wants to be told what to do.

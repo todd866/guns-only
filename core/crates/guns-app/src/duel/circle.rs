@@ -56,12 +56,15 @@ pub struct Hold {
     pub share: f64,
     /// It counted this tick.
     pub on: bool,
+    /// How long it has counted, all told, seconds.
+    pub total: f64,
 }
 
 impl Hold {
     /// One tick. True when it is done.
     pub fn step(&mut self, circle: &Circle, me: &Sight, him: &Sight) -> bool {
         self.on = circle.counts(me, him);
+        self.total += if self.on { DT } else { 0.0 };
         self.share = (self.share + if self.on { DT } else { -0.5 * DT } / circle.holds).clamp(0.0, 1.0);
         self.share > 1.0 - 1e-9
     }
