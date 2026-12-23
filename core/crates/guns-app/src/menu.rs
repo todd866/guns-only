@@ -4,13 +4,11 @@
 //! the top level does Back leave for the Home Screen. No app can send itself there, so on the title the
 //! button is handed to the system.
 
-use crate::career::Career;
 use crate::craft::Craft;
 use crate::crew::Crew;
 use crate::mission::list;
 use crate::helo::Sortie;
 use crate::scene::{Kind, Scene};
-use crate::when::When;
 use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::{Map, maps};
 
@@ -145,13 +143,11 @@ const fn with_steer<const N: usize, const M: usize>(all: &[Choice; N]) -> [Choic
     out
 }
 
-/// What there is to fly. A new thing to do is a line here and in [`Go::VALLEY`] or [`Go::ALASKA`], a name in
-/// [`Go::name`], and what it does in `App::fly_to`.
+/// What there is to fly. A new thing to do is a line here, a word in [`Go::WORDS`], a name in [`Go::name`] and what the player
+/// does in [`Go::does`], a place in one of the groups in choose.rs, and what it begins in `App::set_out`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Go {
     Photographs,
-    /// Which light they are taken in.
-    Light,
     /// Over a lake at eleven, with ninety others.
     Push,
     /// Home along the river, as low as one dares.
@@ -186,8 +182,6 @@ pub enum Go {
     Break06,
     Break24,
     Palmer,
-    /// The day and the hour over Alaska.
-    When,
     /// In the helicopter: each is a sortie of its own.
     Clearing,
     Ship,
@@ -213,70 +207,9 @@ pub enum Go {
     Closed,
     /// One radio between two of them.
     NoRadio,
-    /// The other country's page, the helicopter's and the trainer's.
-    ToAlaska,
-    ToValley,
-    ToHelicopter,
-    ToSchool,
 }
 
 impl Go {
-    /// The one a newcomer sees, so the easy things come first and the other country last.
-    pub const VALLEY: [Go; 12] = [
-        Go::Photographs,
-        Go::Light,
-        Go::About,
-        Go::TakeOff,
-        Go::Land,
-        Go::StraightIn,
-        Go::Follow,
-        Go::Ramp,
-        Go::First,
-        Go::ToSchool,
-        Go::ToHelicopter,
-        Go::ToAlaska,
-    ];
-    /// The same on a screen that two people can sit in front of.
-    pub const VALLEY_FOR_TWO: [Go; 13] = [
-        Go::Photographs,
-        Go::Light,
-        Go::About,
-        Go::TakeOff,
-        Go::Land,
-        Go::StraightIn,
-        Go::Follow,
-        Go::Pair,
-        Go::Ramp,
-        Go::First,
-        Go::ToSchool,
-        Go::ToHelicopter,
-        Go::ToAlaska,
-    ];
-    /// The winter flights come last: they are in Alaska, which takes a while to fetch.
-    pub const HELICOPTER: [Go; 10] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Auto, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
-    /// The same on a screen that two people can sit in front of.
-    pub const HELICOPTER_FOR_TWO: [Go; 11] = [Go::Crew, Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Auto, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
-    pub const SCHOOL: [Go; 9] =
-        [Go::SchoolAbout, Go::SchoolOff, Go::SchoolOverhead, Go::SchoolStraightIn, Go::Closed, Go::SchoolFollow, Go::Loop, Go::NoRadio, Go::ToValley];
-    pub const ALASKA: [Go; 17] = [
-        Go::Push,
-        Go::Low,
-        Go::Flypast,
-        Go::Lead,
-        Go::Trail,
-        Go::Back,
-        Go::Gravel,
-        Go::KnikArm,
-        Go::Ramp06,
-        Go::TakeOff24,
-        Go::TakeOff06,
-        Go::Break06,
-        Go::Break24,
-        Go::Palmer,
-        Go::When,
-        Go::ToHelicopter,
-        Go::ToValley,
-    ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
     const WORDS: [(&str, Go); 41] = [
         ("canyon-photographs", Go::Photographs),
@@ -322,14 +255,13 @@ impl Go {
         ("alaska-palmer", Go::Palmer),
     ];
 
-    /// Everything on one country's page.
-    pub fn over(map: &Map) -> &'static [Go] {
-        if *map == maps::ALASKA { &Go::ALASKA } else { &Go::VALLEY }
+    pub fn all() -> impl Iterator<Item = Go> {
+        Go::WORDS.into_iter().map(|(_, go)| go)
     }
 
     /// Where it is flown.
     pub fn map(self) -> &'static Map {
-        if Go::ALASKA.contains(&self) || self.scene().is_some_and(|s| s != Kind::Auto) { &maps::ALASKA } else { &maps::CANYON }
+        if self.word().is_some_and(|w| w.starts_with("alaska")) { &maps::ALASKA } else { &maps::CANYON }
     }
 
     /// What it is to do in the helicopter, if it is flown in that.
@@ -351,7 +283,7 @@ impl Go {
             Craft::Heron
         } else if self == Go::Gravel {
             Craft::Cub
-        } else if Go::SCHOOL.contains(&self) && self != Go::ToValley {
+        } else if self.word().is_some_and(|w| w.starts_with("canyon-school")) {
             Craft::Swift
         } else {
             Craft::Raptor
@@ -410,10 +342,9 @@ impl Go {
     }
 
     /// `learner` has yet to land without help.
-    pub fn name(self, learner: bool, when: When) -> &'static str {
+    pub fn name(self, learner: bool) -> &'static str {
         match self {
             Go::Photographs => "PHOTOGRAPHS FOR DOT",
-            Go::Light => "LIGHT",
             Go::Push => "THE PUSH",
             Go::Low => "THE LOW ROUTE",
             Go::Flypast => "SIX SECONDS AT THE FAIR",
@@ -421,7 +352,7 @@ impl Go {
             Go::Trail => "TRAIL DEPARTURE",
             Go::About | Go::SchoolAbout => "FLY ABOUT",
             Go::Follow | Go::SchoolFollow => "JOIN A FRIEND IN A TURN",
-            Go::Pair => "REJOIN FOR TWO",
+            Go::Pair => "JOIN UP IN A TURN",
             Go::Back => "BACK UP A C-17",
             Go::Gravel => "LAND ON A GRAVEL BAR",
             Go::Ramp => "FROM THE RAMP",
@@ -431,7 +362,7 @@ impl Go {
             Go::StraightIn | Go::SchoolStraightIn => "LAND, STRAIGHT IN",
             Go::First => "THE FIRST FLIGHT AGAIN",
             Go::Loop => "THE LOOP",
-            Go::Closed => "CLOSED: LAPS OF THE RUNWAY",
+            Go::Closed => "LAPS OF THE RUNWAY",
             Go::NoRadio => "ONE RADIO, NO TALKING",
             Go::KnikArm => "OVER THE KNIK ARM",
             Go::Ramp06 => "FROM THE RAMP",
@@ -440,51 +371,49 @@ impl Go {
             Go::Break06 => "OVERHEAD, RUNWAY 06",
             Go::Break24 => "OVERHEAD, RUNWAY 24",
             Go::Palmer => "LAND AT PALMER",
-            Go::When => when.name(),
             Go::Clearing => "LAND IN A CLEARING",
             Go::Ship => "LAND ON A SHIP",
             Go::Rescue => "RESCUE A SWIMMER",
-            Go::Crew => "HOIST FOR TWO",
+            Go::Crew => "THE HOIST",
             Go::Hover => "FLY ABOUT",
             Go::Still => "LEARN TO HOVER",
             Go::Lift => "WINCH BY VOICE",
             Go::Dusk => "WINCH IN THE DARK",
             Go::Snow => "LAND IN LOOSE SNOW",
             Go::Auto => "LAND WITHOUT ENGINES",
-            Go::ToHelicopter => "THE HELICOPTER",
-            Go::ToSchool => "FLIGHT SCHOOL",
-            Go::ToAlaska => "GO TO ALASKA",
-            Go::ToValley => "GO TO THE VALLEY",
-        }
-    }
-}
-
-/// The page of things to fly, while it is open: whose it is, and which line is lit.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Elsewhere {
-    pub map: &'static Map,
-    /// Whose page it is: the jet's is the map's.
-    pub craft: Craft,
-    /// On a phone, which one person holds.
-    pub phone: bool,
-    pub lit: usize,
-}
-
-impl Elsewhere {
-    pub fn all(&self) -> &'static [Go] {
-        match self.craft {
-            Craft::Raptor if !self.phone && *self.map == maps::CANYON => &Go::VALLEY_FOR_TWO,
-            Craft::Raptor => Go::over(self.map),
-            Craft::Heron if self.phone => &Go::HELICOPTER,
-            Craft::Heron => &Go::HELICOPTER_FOR_TWO,
-            Craft::Swift => &Go::SCHOOL,
-            Craft::Cub => &Go::ALASKA,
         }
     }
 
-    pub fn names(&self, learner: bool, when: When, career: &Career) -> Vec<String> {
-        let name = |go: &Go| if *go == Go::Light { career.light_line() } else { go.name(learner, when).to_string() };
-        self.all().iter().map(name).collect()
+    /// What the player does, in one plain line. Nothing in it that the flight does not do.
+    pub fn does(self) -> &'static str {
+        match self {
+            Go::Photographs => "FLY PAST A PHOTOGRAPHER AND SEE THE PICTURE",
+            Go::Low => "DOWN A RIVER AS LOW AS YOU DARE",
+            Go::Flypast => "BE OVER THE FAIR ON THE LAST NOTE OF THE SONG",
+            Go::Gravel => "LOOK A RIVER BAR OVER, LAND ON IT AND LEAVE AGAIN",
+            Go::Push => "WAIT WITH NINETY OTHERS AND LEAVE ON THE SECOND",
+            Go::Lead => "TURN GENTLY, WITH SOMEBODY ON YOUR WING",
+            Go::Trail => "INTO CLOUD BEHIND ANOTHER JET, BY THE CLOCK",
+            Go::Follow => "CUT THE CORNER AND COME UP BESIDE A LEADER",
+            Go::Crew => "ONE FLIES AND ONE WORKS THE HOIST",
+            Go::Back => "ONE BACKS A C-17 UP, ONE TELLS IT WHEN TO STOP",
+            Go::Pair => "ONE LEADS THE TURN AND ONE JOINS UP",
+            Go::NoRadio => "TALK WITH YOUR HANDS AND SEE WHAT HE TOOK IT FOR",
+            Go::Land => "ROUND THE FIELD AND DOWN, IN THE F-22",
+            Go::SchoolFollow => "COME UP BESIDE A LEADER, IN THE TRAINER",
+            Go::Loop => "UP, OVER AND ROUND, WITH AN INSTRUCTOR BEHIND YOU",
+            Go::Closed => "TOUCH THE RUNWAY AND GO ROUND, THREE TIMES",
+            Go::First => "THE CONTROLS, ONE AT A TIME",
+            Go::Still => "STAY OVER A SQUARE WHILE SOMEBODY TALKS YOU THROUGH",
+            Go::Clearing => "DOWN BETWEEN THE TREES",
+            Go::Ship => "DOWN ON A DECK THAT MOVES",
+            Go::Rescue => "HOLD STILL OVER A SWIMMER WHILE THE WINCH WORKS",
+            Go::Lift => "YOU CANNOT SEE HIM. GO WHERE THE VOICE SAYS",
+            Go::Dusk => "THE SAME BY VOICE, WITH LITTLE LIGHT LEFT",
+            Go::Snow => "LAND BEFORE THE SNOW YOU BLOW UP HIDES THE GROUND",
+            Go::Auto => "THE ENGINES STOP. ONE PULL AT THE BOTTOM",
+            _ => "NOTHING TO DO BUT FLY",
+        }
     }
 }
 
@@ -622,13 +551,6 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Flight school was once left out of one of them, and then nobody at a television could get there.
-    #[test]
-    fn whoever_could_be_two_has_everything_that_one_has() {
-        assert!(Go::VALLEY.iter().all(|g| Go::VALLEY_FOR_TWO.contains(g)));
-        assert!(Go::HELICOPTER.iter().all(|g| Go::HELICOPTER_FOR_TWO.contains(g)));
-    }
 
     #[test]
     fn a_held_stick_moves_once() {

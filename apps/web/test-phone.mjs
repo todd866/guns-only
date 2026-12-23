@@ -4,6 +4,7 @@
 // does with a swipe from the edge, a call, heat and its limit on memory only a real phone can show.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { menusByFinger } from "./test-menus.mjs";
 
 const LANDSCAPE = { width: 844, height: 390 }, PORTRAIT = { width: 390, height: 844 };
 const EDGES = new Map([[LANDSCAPE, { left: 47, right: 47, top: 0, bottom: 21 }], [PORTRAIT, { left: 0, right: 0, top: 47, bottom: 34 }]]);
@@ -78,23 +79,6 @@ export function touching(glass) {
   return { touch, tap };
 }
 
-/** Everything there is to fly, over the valley, in the order of `Go::VALLEY` in menu.rs. */
-export const GO = ["photographs", "light", "about", "take off", "land", "straight in", "follow", "ramp", "first", "school", "helicopter", "to alaska"];
-/** The same where two people can sit in front of it, in the order of `Go::VALLEY_FOR_TWO`: anything but a phone. */
-export const GO_FOR_TWO = GO.toSpliced(GO.indexOf("ramp"), 0, "for two");
-/** Flight school's own page, in the order of `Go::SCHOOL`. */
-export const SCHOOL = ["about", "take off", "overhead", "straight in", "closed", "follow", "loop", "no radio", "to valley"];
-/** And over Alaska, in the order of `Go::ALASKA`. */
-export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "back", "gravel", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
-
-/** The middle of a line of a list, laid out as glass.rs does. */
-export function lines(i, count, { width: across, height: tall }, e) {
-  const columns = across > tall ? 2 : 1;
-  const down = Math.ceil(count / columns), middle = (tall + e.top - e.bottom) / 2;
-  const step = Math.min(56, (tall - e.top - e.bottom - 24) / down);
-  return [columns === 1 ? across / 2 : across / 2 + (i < down ? -160 : 160), middle + (i % down - down / 2 + 0.5) * step];
-}
-
 /** The middle of an answer to how to steer, laid out as glass.rs does. */
 export function steering(which, { width, height }, e) {
   return [(width + e.left - e.right) / 2, (height + e.top - e.bottom) / 2 - 72 + 20 + 36 + which * 82];
@@ -145,13 +129,14 @@ export async function flyWithAThumb(browser, address, out, watch) {
     const round = name => page.getByRole("button", { name });
     const press = async name => { const b = await round(name).boundingBox(); await tap(b.x + b.width / 2, b.y + b.height / 2); };
     /** From the menu, by way of the page of everything there is to fly. */
-    const begin = async (flight, way) => { await choose(ELSE, way); await tap(...line(flight, FLIGHTS, way)); };
+    const begin = word => menus.fly(word);
     const slideUp = async () => { await fingers("touchStart", [200, 300]); await fingers("touchMove", [200, 220]); };
 
-    await choose(ELSE, LANDSCAPE);
+    await menus.line("else");
+    await menus.show("fly about");
     await page.waitForTimeout(1500);
     await picture("circuit-1-places");
-    await tap(...line(TAKE_OFF, FLIGHTS, LANDSCAPE));
+    await menus.pick("canyon-take-off");
     await until("it stands on the runway", s => s.where === AIR && s.leg === LINE_UP);
     await round("Take off").waitFor();
     await page.waitForTimeout(1500);
@@ -167,7 +152,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
 
     await tap(400, 200);
     await until("the menu from the air", s => s.where === MENU);
-    await begin(OVERHEAD, LANDSCAPE);
+    await begin("canyon-overhead");
     await until("on initial", s => s.where === AIR && s.leg === INITIAL);
     await page.waitForTimeout(1500);
     await picture("circuit-3-initial");
@@ -199,7 +184,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
 
     await tap(200, 300);
     await until("the menu upright", s => s.where === MENU);
-    await begin(STRAIGHT_IN, PORTRAIT);
+    await begin("canyon-straight-in");
     await until("straight in", s => s.leg === FINAL);
     await round("Go around").waitFor();
     assert(await page.locator("#slower").isHidden(), "there is nothing to go slower for");
@@ -285,11 +270,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await until("a tap is the menu", s => s.where === MENU);
   assert(await faster.isHidden(), "the buttons go away with the flight");
   await picture("phone-4-menu");
-  const line = (i, count, way) => lines(i, count, way, EDGES.get(way));
-  const CHOICES = 11, RESUME = 0, ELSE = 2, VIEW = 4, SOUND = 5, HELP = 7;
-  const FLIGHTS = GO.length, [TAKE_OFF, OVERHEAD, STRAIGHT_IN, HELICOPTER] = ["take off", "land", "straight in", "helicopter"].map(go => GO.indexOf(go));
-  const HELPS = 9, CONTROLS = 1, EASY = 3;
-  const choose = (i, way) => tap(...line(i, CHOICES, way));
+  const menus = menusByFinger(page, tap, () => page.viewportSize());
   // Quieter with the - at the end of its line, off and on with the rest of it.
   const kept = () => page.evaluate(() => localStorage.getItem("guns-only-flight"));
   const says = async (what, words) => {
@@ -299,7 +280,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
     }
     assert.fail(`${what}: ${await kept()}`);
   };
-  const [soundX, soundY] = line(SOUND, CHOICES, LANDSCAPE);
+  const [soundX, soundY] = await menus.at("sound");
   await tap(soundX + 160 - 78, soundY);
   await says("quieter", "volume 9");
   await tap(soundX + 160 - 26, soundY);
@@ -308,21 +289,21 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await says("off", "sound off");
   await tap(soundX - 80, soundY);
   await says("on", "sound on");
-  await choose(HELP, LANDSCAPE);
+  await menus.line("comfort");
   await page.waitForTimeout(500);
-  await tap(...line(CONTROLS, HELPS, LANDSCAPE));
+  await menus.line("what everything does");
   await page.waitForTimeout(1000);
   await picture("phone-5-controls");
   await tap(400, 200);
   await page.waitForTimeout(500);
   assert.equal((await state()).where, MENU, "a tap puts the card away and not the menu");
-  await choose(RESUME, LANDSCAPE);
+  await menus.line("resume");
   await until("resume", s => s.where === AIR);
 
   // Going back pauses. It does not leave.
   await page.goBack();
   await until("back is the menu", s => s.where === MENU);
-  await choose(RESUME, LANDSCAPE);
+  await menus.line("resume");
   await until("resume again", s => s.where === AIR);
 
   // A call, a lock or another tab.
@@ -341,7 +322,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await turn(PORTRAIT);
   await page.waitForTimeout(1500);
   await picture("phone-6-upright-menu");
-  await choose(RESUME, PORTRAIT);
+  await menus.line("resume");
   await until("resume upright", s => s.where === AIR);
   await nextPictures(10);
   const upright = (await state()).bank;
@@ -367,19 +348,19 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await lift();
   await tap(400, 200);
   await until("the menu again", s => s.where === MENU);
-  await choose(VIEW, LANDSCAPE);
-  await choose(RESUME, LANDSCAPE);
+  await menus.line("view");
+  await menus.line("resume");
   await until("resume in the cockpit", s => s.where === AIR);
   await page.waitForTimeout(3000);
   await picture("phone-10-cockpit");
   await tap(400, 200);
-  await choose(VIEW, LANDSCAPE);
+  await menus.line("view");
   // For the circuit, somebody who would rather say where to go.
-  await choose(HELP, LANDSCAPE);
+  await menus.line("comfort");
   await nextPictures(2);
-  await tap(...line(EASY, HELPS, LANDSCAPE));
+  await menus.line("easy flying");
   await says("easy flying", "flying easy");
-  await tap(...line(0, HELPS, LANDSCAPE));
+  await menus.line("back to the menu");
   await nextPictures(2);
   await flyTheCircuit();
 
@@ -392,12 +373,11 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await page.waitForTimeout(1500);
   if ((await state()).where !== MENU) await tap(400, 200);
   await until("the menu once more", s => s.where === MENU);
-  await choose(ELSE, LANDSCAPE);
-  await page.waitForTimeout(500);
-  await tap(...line(HELICOPTER, FLIGHTS, LANDSCAPE));
+  await menus.line("else");
+  await menus.show("helicopter");
   await page.waitForTimeout(500);
   await picture("phone-11-helicopter-menu");
-  await tap(...line(0, 10, LANDSCAPE));
+  await menus.pick("canyon-heli-clearing");
   await page.waitForTimeout(500);
   await picture("phone-12-helicopter-wait");
   assert.equal((await state()).where, AIR, "the jet flies on until the files come");
@@ -425,15 +405,12 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await page.route(/\/data\/swift_/, async route => { trainers++; await route.continue(); });
   await tap(400, 200);
   await until("the menu in the helicopter", s => s.where === MENU);
-  await choose(ELSE, LANDSCAPE);
-  await page.waitForTimeout(500);
-  await tap(...line(9, 10, LANDSCAPE));
-  await page.waitForTimeout(500);
-  await tap(...line(GO.indexOf("school"), FLIGHTS, LANDSCAPE));
+  await menus.line("else");
+  await menus.show("school");
   await page.waitForTimeout(500);
   assert.equal(trainers, 0, "nobody has chosen it yet");
   await picture("phone-15-school-menu");
-  await tap(...line(SCHOOL.indexOf("straight in"), SCHOOL.length, LANDSCAPE));
+  await menus.pick("canyon-school-straight-in");
   await heard("the trainer is here", 300);
   await until("on final in the trainer", s => s.where === AIR && s.leg === FINAL && s.knots > 140, 300);
   await picture("phone-16-trainer");

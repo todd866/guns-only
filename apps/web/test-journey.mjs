@@ -5,14 +5,14 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { GO, GO_ALASKA, GO_FOR_TWO, IPHONE, SCHOOL, touching, lines, steering } from "./test-phone.mjs";
+import { menusByFinger, menusByKeys } from "./test-menus.mjs";
+import { IPHONE, touching, steering } from "./test-phone.mjs";
 
 const AIR = 1, MENU = 2, PICTURE = 3;
 const FLYING = 0, PRINT = 2, RESULTS = 3;
 const INITIAL = 6, LINE_UP = 1;
 // The menu, and the page of everything there is to fly.
 // A phone has one more, for steering by tilt.
-const CHOICES = 10, ELSE = 2;
 const SAVED = "guns-only-flight";
 
 /** The visits: a computer, and a phone held both ways. */
@@ -94,9 +94,7 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   // They fly on for as long as they like. The photographer is in the menu.
   await hands.menu();
   await until("the menu", s => s.where === MENU);
-  await hands.choose(ELSE, hands.choices);
-  await nextPicture();
-  await hands.fly("photographs");
+  await hands.menus.fly("canyon-photographs");
   await until("on to the photographs", s => s.part === 2 && s.where === AIR);
   await nextPicture();
   await picture("3-mission");
@@ -118,19 +116,18 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
 
   // One menu leads to everything else.
   const go = async (which, name) => {
-    await (which === "about" ? hands.leave() : hands.menu());
+    await (which === "canyon-about" ? hands.leave() : hands.menu());
     await until("the menu", s => s.where === MENU);
-    await hands.choose(ELSE, hands.choices);
-    await nextPicture();
-    if (which === "about") await picture("6-everything");
-    await hands.fly(which);
+    await hands.menus.line("else");
+    if (which === "canyon-about") await picture("6-everything");
+    await hands.menus.pick(which);
     return until(name, s => s.where === AIR && s.part === 0);
   };
-  const about = await go("about", "flying about");
+  const about = await go("canyon-about", "flying about");
   assert.equal(about.leg, 0);
   await nextPicture();
   await picture("7-about");
-  const landing = await go("land", "learning to land");
+  const landing = await go("canyon-overhead", "learning to land");
   assert.equal(landing.leg, INITIAL);
   await nextPicture();
   await picture("8-landing");
@@ -183,12 +180,12 @@ export async function goToAlaska(browser, address, out, watch, kind) {
   assert(over(1) && !over(2), "it opens over the valley");
   const hands = phone ? await fingers(context, page, size, insets) : keys(page);
   await hands.menu();
-  await hands.choose(ELSE, hands.choices);
-  await hands.fly("to alaska");
+  await hands.menus.line("else");
+  await hands.menus.show("fly about");
   await page.screenshot({ path: join(out, `alaska-${kind}-1-menu.png`), timeout: 900_000 });
   // Take off, runway 24.
   // The page goes away under the last press.
-  await afresh(() => hands.choose(GO_ALASKA.indexOf("take off 24"), GO_ALASKA.length).catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
+  await afresh(() => hands.menus.pick("alaska-off-24").catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
   assert(over(2) && !over(1), "it goes to Alaska");
   assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^over alaska-off-24$/m);
   const leg = () => page.evaluate(() => window.game.state()[5]);
@@ -228,7 +225,7 @@ async function overMap(map, browser, address, out, watch, name) {
   await page.keyboard.press("ArrowRight");
   await nextPicture();
   await hands.menu();
-  await hands.choose(ELSE, hands.choices);
+  await hands.menus.line("else");
   await picture("0-menu");
   return { context, page, well, heard, hands, picture, nextPicture, look };
 }
@@ -237,7 +234,7 @@ async function overMap(map, browser, address, out, watch, name) {
 export async function flyTheLowRoute(browser, address, out, watch) {
   const visit = await overAlaska(browser, address, out, watch, "low");
   const { context, page, well, hands, picture, nextPicture, look } = visit;
-  await hands.choose(GO_ALASKA.indexOf("low"), GO_ALASKA.length);
+  await hands.menus.pick("alaska-low");
   await nextPicture();
   assert.equal(await page.evaluate(() => window.game.goal()), "THE RIVER");
   await picture("1-glacier");
@@ -286,7 +283,7 @@ export async function flyTheLowRoute(browser, address, out, watch) {
 export async function flyTheFlypast(browser, address, out, watch) {
   const visit = await overAlaska(browser, address, out, watch, "flypast");
   const { context, page, well, hands, picture, nextPicture } = visit;
-  await hands.choose(GO_ALASKA.indexOf("flypast"), GO_ALASKA.length);
+  await hands.menus.pick("alaska-flypast");
   await nextPicture();
   const over = () => page.evaluate(() => window.game.goal());
   assert.equal(await over(), "the fair");
@@ -348,11 +345,11 @@ export async function flyTheLoop(browser, address, out, watch) {
   const { context, page, well, heard, hands, picture, nextPicture } = visit;
   let fetched = 0;
   page.on("request", r => { if (/\/data\/swift_/.test(r.url())) fetched++; });
-  await hands.fly("school");
+  await hands.menus.show("school");
   await nextPicture();
   assert.equal(fetched, 0, "nobody has chosen the trainer yet");
   await picture("1-school");
-  await hands.choose(SCHOOL.indexOf("loop"), SCHOOL.length);
+  await hands.menus.pick("canyon-school-loop");
   await heard("the trainer is here", 600);
   assert(fetched > 0, "the trainer came from somewhere");
   await nextPicture();
@@ -376,9 +373,9 @@ export async function flyTheLoop(browser, address, out, watch) {
 export async function flyTheRejoin(browser, address, out, watch) {
   const visit = await overMap("canyon", browser, address, out, watch, "rejoin");
   const { context, page, well, heard, hands, picture, nextPicture } = visit;
-  await hands.fly("school");
+  await hands.menus.show("school");
   await nextPicture();
-  await hands.choose(SCHOOL.indexOf("follow"), SCHOOL.length);
+  await hands.menus.pick("canyon-school-follow");
   await heard("the trainer is here", 600);
   await nextPicture();
   await picture("1-behind");
@@ -402,9 +399,9 @@ export async function flyTheRejoin(browser, address, out, watch) {
 export async function flyTheLaps(browser, address, out, watch) {
   const visit = await overMap("canyon", browser, address, out, watch, "closed");
   const { context, page, well, heard, hands, picture, nextPicture } = visit;
-  await hands.fly("school");
+  await hands.menus.show("school");
   await nextPicture();
-  await hands.choose(SCHOOL.indexOf("closed"), SCHOOL.length);
+  await hands.menus.pick("canyon-school-closed");
   await heard("the trainer is here", 600);
   await nextPicture();
   await picture("1-final");
@@ -431,7 +428,7 @@ export async function flyTheLaps(browser, address, out, watch) {
 /** To the gravel bar in the small aeroplane, which nobody has fetched before. */
 export async function flyToTheBar(browser, address, out, watch) {
   const { context, page, well, heard, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "gravel");
-  await hands.choose(GO_ALASKA.indexOf("gravel"), GO_ALASKA.length);
+  await hands.menus.pick("alaska-bar");
   await heard("the small aeroplane is here", 600);
   await nextPicture();
   await picture("1-bar");
@@ -447,7 +444,7 @@ export async function flyToTheBar(browser, address, out, watch) {
 export async function flyTheTrail(browser, address, out, watch) {
   const visit = await overAlaska(browser, address, out, watch, "trail");
   const { context, page, well, hands, picture, nextPicture, look } = visit;
-  await hands.choose(GO_ALASKA.indexOf("trail"), GO_ALASKA.length);
+  await hands.menus.pick("alaska-trail");
   await nextPicture();
   await picture("1-runway");
   const spoken = [];
@@ -512,18 +509,14 @@ function keys(page) {
     owed[i] -= now;
     return now;
   });
-  const choose = async which => { for (let i = 0; i < which; i++) await press("ArrowDown"); await press("Enter"); };
   const arrows = ([right, up]) => [right > 0 && "ArrowRight", right < 0 && "ArrowLeft", up > 0 && "ArrowDown", up < 0 && "ArrowUp"];
   return {
-    choices: CHOICES,
     does: ({ right, up, power, round }) => hold(new Set([...arrows(tapped([right, up])),
       power > 0.3 && "KeyW", power < -0.3 && "KeyS", round && "KeyL"].filter(Boolean))),
     rest: () => hold(new Set()),
     menu: () => press("Escape"),
     leave: () => press("Escape"),
-    choose,
-    /** One of the flights over the valley, by its name. */
-    fly: name => choose(GO_FOR_TWO.indexOf(name)),
+    menus: menusByKeys(page, press),
     button: async which => { for (let i = 0; i < which; i++) await press("ArrowRight"); await press("Enter"); },
   };
 }
@@ -542,7 +535,6 @@ async function fingers(context, page, size, insets) {
   };
   const lift = async () => { if (down) await touch("touchEnd", []); down = 0; };
   return {
-    choices: CHOICES + 1,
     does: async ({ right, up, power, round }) => {
       if (power) {
         await lift();
@@ -565,8 +557,7 @@ async function fingers(context, page, size, insets) {
     answer: which => tap(...steering(which, size, insets)),
     menu: () => tap(x, y),
     leave: () => button(3),
-    choose: (which, count) => tap(...lines(which, count, size, insets)),
-    fly: name => tap(...lines(GO.indexOf(name), GO.length, size, insets)),
+    menus: menusByFinger(page, tap, () => size),
     button,
   };
 }

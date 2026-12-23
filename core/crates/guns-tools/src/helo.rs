@@ -427,7 +427,11 @@ fn app(args: &[String]) {
         frames(&mut stage, &mut app, 1, press(b));
         frames(&mut stage, &mut app, 8, none);
     }
-    app.fly_to(Go::ToHelicopter, &none);
+    // The helicopter is the last of the groups.
+    for b in [button::DOWN, button::DOWN, button::DOWN, button::DOWN, button::A] {
+        frames(&mut stage, &mut app, 1, press(b));
+        frames(&mut stage, &mut app, 8, none);
+    }
     frames(&mut stage, &mut app, 30, none);
     crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-1-menu.png"));
     for (trip, name) in [(Go::Clearing, "clearing"), (Go::Ship, "ship"), (Go::Rescue, "rescue"), (Go::Hover, "free")] {

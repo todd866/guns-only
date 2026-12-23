@@ -5,12 +5,12 @@
 // and Safari itself do, only a real phone can show.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { GO, IPHONE, lines, listenIn, steering, touching } from "./test-phone.mjs";
+import { menusByFinger } from "./test-menus.mjs";
+import { IPHONE, listenIn, steering, touching } from "./test-phone.mjs";
 
 const LYING = { size: { width: 844, height: 390 }, edges: { left: 47, right: 47, top: 0, bottom: 21 } };
 const UPRIGHT = { size: { width: 390, height: 844 }, edges: { left: 0, right: 0, top: 47, bottom: 34 } };
 const AIR = 1, MENU = 2, LINE_UP = 1, ROTATE = 3;
-const CHOICES = 11, RESUME = 0, ELSE = 2, STEER = 6;
 const SAVED = "guns-only-flight";
 
 /** Runs in the page: a phone held at a slant, which `hand` tilts to the right and nearer, degrees. */
@@ -70,7 +70,8 @@ export async function flyByTilting(browser, address, out, watch) {
     const tilt = (right, near, more = {}) => page.evaluate(to => Object.assign(window.hand, to), { right, near, ...more });
     const hurry = tenths => page.evaluate(n => window.game.hurry(n), tenths);
     const pictures = async n => { for (let i = 0; i < n; i++) await page.evaluate(() => new Promise(requestAnimationFrame)); };
-    return { page, ...watched, ...touching(glass), hold, bringLand, state, until, picture, tilt, hurry, pictures };
+    const hands = touching(glass);
+    return { page, ...watched, ...hands, menus: menusByFinger(page, hands.tap, () => page.viewportSize()), hold, bringLand, state, until, picture, tilt, hurry, pictures };
   };
 
   // A stranger is asked, says by tilting, allows it, and follows the first lesson that way.
@@ -107,7 +108,6 @@ export async function flyByTilting(browser, address, out, watch) {
   // Next time the choice is remembered. Safari has to be asked again, so the first touch does that and nothing else.
   {
     const v = await visit("begun yes\nlandings 5\nview chase\nsteer tilt", "granted");
-    const choose = (i, way = LYING) => v.tap(...lines(i, CHOICES, way.size, way.edges));
     await v.until("in the air", s => s.where === AIR);
     await v.pictures(3);
     await v.picture("3-tap-first");
@@ -118,9 +118,7 @@ export async function flyByTilting(browser, address, out, watch) {
     await v.until("and a tap is the menu again", s => s.where === MENU);
     await v.pictures(3);
     await v.picture("4-menu");
-    await choose(ELSE);
-    await v.pictures(3);
-    await v.tap(...lines(GO.indexOf("about"), GO.length, LYING.size, LYING.edges));
+    await v.menus.fly("canyon-about");
     await v.until("flying about", s => s.where === AIR && Math.abs(s.bank) < 1);
     await v.pictures(20);
 
@@ -207,9 +205,7 @@ export async function flyByTilting(browser, address, out, watch) {
     await v.heard("everything is here", 900);
     await v.tap(400, 200);
     await v.until("the menu", s => s.where === MENU);
-    await choose(ELSE);
-    await v.pictures(2);
-    await v.tap(...lines(GO.indexOf("take off"), GO.length, LYING.size, LYING.edges));
+    await v.menus.fly("canyon-take-off");
     await v.until("on the runway", s => s.where === AIR && s.leg === LINE_UP, 600);
     await v.pictures(3);
     await v.picture("9-runway");
@@ -226,10 +222,10 @@ export async function flyByTilting(browser, address, out, watch) {
     // And back to a thumb, by the same line of the menu.
     await v.tap(400, 200);
     await v.until("the menu", s => s.where === MENU);
-    await choose(STEER);
+    await v.menus.line("steer");
     await v.pictures(3);
     assert.match(await v.page.evaluate(key => localStorage.getItem(key), SAVED), /^steer thumb$/m);
-    await choose(RESUME);
+    await v.menus.line("resume");
     await v.until("flying", s => s.where === AIR);
     assert(await v.page.locator("#lever").isHidden());
     v.well();
@@ -242,9 +238,9 @@ export async function flyByTilting(browser, address, out, watch) {
     await v.until("in the air", s => s.where === AIR);
     await v.tap(400, 200);
     await v.until("the menu", s => s.where === MENU);
-    await v.tap(...lines(STEER, CHOICES, LYING.size, LYING.edges));
+    await v.menus.line("steer");
     await v.heard("no steering by tilt: denied", 60);
-    await v.tap(...lines(RESUME, CHOICES, LYING.size, LYING.edges));
+    await v.menus.line("resume");
     await v.until("flying", s => s.where === AIR);
     await v.pictures(3);
     await v.picture("11-refused");

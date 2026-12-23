@@ -2,6 +2,7 @@
 //! settings, in the same few lines of text. A line that makes no sense is skipped, so a damaged record
 //! costs only what was damaged.
 
+use crate::menu::Go;
 use crate::mission::camera_work::Snap;
 use crate::mission::list::{self, Mission};
 use crate::mission::words::Words;
@@ -60,11 +61,13 @@ pub struct Career {
     pub words: Words,
     /// The photograph mission as it was last flown: which light, by its name in the list.
     pub light: &'static str,
+    /// What has been flown.
+    tried: Vec<Go>,
 }
 
 impl Default for Career {
     fn default() -> Career {
-        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id }
+        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id, tried: Vec::new() }
     }
 }
 
@@ -104,6 +107,9 @@ impl Career {
                     self.better(mission, hands, score);
                 }
             }
+            "tried" => words.filter_map(Go::read).for_each(|go| {
+                self.tries(go);
+            }),
             "mistake" => {
                 let (what, times) = (words.next()?, words.next()?.parse().ok()?);
                 if is_plain(what) && self.mistakes.len() < MOST_LINES && !self.mistakes.iter().any(|(w, _)| w == what) {
@@ -136,6 +142,10 @@ impl Career {
         for b in &self.bests {
             out += &format!("best {} {} {:.1}\n", b.mission, b.hands, b.score);
         }
+        if !self.tried.is_empty() {
+            let words: Vec<_> = self.tried.iter().filter_map(|go| go.word()).collect();
+            out += &format!("tried {}\n", words.join(" "));
+        }
         for (what, times) in &self.mistakes {
             out += &format!("mistake {what} {times}\n");
         }
@@ -147,6 +157,19 @@ impl Career {
             out += &format!("photo {} {:.1} {} {}\n", k.mission, k.score, base36(k.mark), pack(&k.snap));
         }
         out
+    }
+
+    /// This is being flown. True the first time.
+    pub fn tries(&mut self, go: Go) -> bool {
+        let first = !self.tried.contains(&go);
+        if first {
+            self.tried.push(go);
+        }
+        first
+    }
+    /// A record from before this was kept still has the scores.
+    pub fn has_tried(&self, go: Go) -> bool {
+        self.tried.contains(&go) || self.bests.iter().any(|b| Go::of_mission(&b.mission) == Some(go))
     }
 
     pub fn is_named(&self) -> bool {

@@ -344,6 +344,17 @@ impl Game {
         [&hands[..], &place[..]].concat()
     }
 
+    /// Every line of the menu that is open, for the page's test, as JSON: its name, what it says, whether it is lit, which column
+    /// it is in, and on a phone the middle of it, as shares of the picture across and down.
+    pub fn menu(&self) -> String {
+        let wide = self.app.wide() as f64;
+        let line = |t: &guns_app::Told| {
+            let at = t.area.map_or("null".into(), |[l, top, r, b]| format!("[{:.5},{:.5}]", f64::from(l + r) * 0.5 / wide, f64::from(top + b) * 0.5 / 1080.0));
+            format!("{{\"name\":{:?},\"says\":{:?},\"lit\":{},\"column\":{},\"at\":{at}}}", t.name, t.says, t.lit, t.column)
+        };
+        format!("[{}]", self.app.told().iter().map(line).collect::<Vec<_>>().join(","))
+    }
+
     /// What is being said, or asked for in the first mission, for the page's test.
     pub fn said(&self) -> String {
         let caption = self.app.caption();
