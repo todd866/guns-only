@@ -51,6 +51,16 @@ fn undone(c: vec2f) -> vec2f {
   return v * abs(v) * 2.0;
 }
 
+// Where a place on the Knik glacier lies along its flow and across it, metres. It comes down from the east and
+// spreads, so the lines of its cracks are arcs about a point far up it. Other ice borrows the same lines.
+const ICE_FROM = vec2f(56000.0, 7600.0);
+fn on_ice(place: vec2f) -> vec2f {
+  let from_ = place - ICE_FROM;
+  return vec2f(length(from_), atan2(from_.y, -from_.x) * 16000.0);
+}
+// Metres between blades of broken ice.
+const BLADES_APART = 6.2;
+
 fn toward(c: f32, g: f32) -> f32 {
   let k = 1.0 + g * g - 2.0 * g * c;
   return (1.0 - g * g) / (4.0 * k * sqrt(k));

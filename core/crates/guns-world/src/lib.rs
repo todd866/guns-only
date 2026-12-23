@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod ground;
+pub mod bars;
 pub mod maps;
 pub mod pack;
 pub mod roads;
