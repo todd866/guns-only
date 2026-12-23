@@ -74,6 +74,19 @@ struct Sized {
     settle: [wgpu::BindGroup; 2],
 }
 
+/// What one camera's clouds have settled to: each pane of a shared display has its own.
+pub struct Settled {
+    sized: Sized,
+    last: Option<Last>,
+    count: u32,
+}
+
+impl Settled {
+    pub fn layers(&self) -> [[&wgpu::TextureView; 2]; 2] {
+        [self.sized.settled[0].views(), self.sized.settled[1].views()]
+    }
+}
+
 pub struct Clouds {
     pub uniforms: wgpu::Buffer,
     pub shade: wgpu::TextureView,
@@ -91,9 +104,7 @@ pub struct Clouds {
     settle: wgpu::RenderPipeline,
     settle_layout: wgpu::BindGroupLayout,
     smooth_clamp: wgpu::Sampler,
-    sized: Sized,
-    last: Option<Last>,
-    count: u32,
+    seen: Settled,
     /// The weather the field in hand was grown for, and the sun it is lit by.
     grown: Option<Weather>,
     lit: Option<V3>,
@@ -210,22 +221,27 @@ impl Clouds {
             settle,
             settle_layout,
             smooth_clamp,
-            sized,
-            last: None,
-            count: 0,
+            seen: Settled { sized, last: None, count: 0 },
             grown: None,
             lit: None,
         }
     }
 
     pub fn resize(&mut self, gpu: &Gpu, scene: (u32, u32)) {
-        self.sized = sized(gpu, &self.settle_layout, &self.smooth_clamp, scene);
-        self.last = None;
+        self.seen.sized = sized(gpu, &self.settle_layout, &self.smooth_clamp, scene);
+        self.seen.last = None;
+    }
+    /// The same for another camera, which has seen nothing yet.
+    pub fn another(&self, gpu: &Gpu, scene: (u32, u32)) -> Settled {
+        Settled { sized: sized(gpu, &self.settle_layout, &self.smooth_clamp, scene), last: None, count: 0 }
+    }
+    pub fn swap(&mut self, other: &mut Settled) {
+        std::mem::swap(&mut self.seen, other);
     }
 
     /// The two settled layers, as light and reach. They take turns.
     pub fn layers(&self) -> [[&wgpu::TextureView; 2]; 2] {
-        [self.sized.settled[0].views(), self.sized.settled[1].views()]
+        self.seen.layers()
     }
 
     /// See [`InAir`].
@@ -236,7 +252,7 @@ impl Clouds {
 
     /// The next picture has nothing to do with the last.
     pub fn cut(&mut self) {
-        self.last = None;
+        self.seen.last = None;
     }
 
     /// Bring the field up to date and say how the clouds have moved. Returns which settled layer this
@@ -247,20 +263,20 @@ impl Clouds {
         let any = weather.cumulus > 0.0 && self.grown == Some(*weather);
         if any && self.lit != Some(scene.light.sun) {
             self.lit = Some(scene.light.sun);
-            self.last = None;
+            self.seen.last = None;
             self.light(gpu, encoder, scene.light.sun, turn);
         }
         let eye = scene.camera.eye;
-        let last = self.last.filter(|l| (0.0..CUT_SECONDS).contains(&(scene.time - l.time)) && (eye - l.eye).length() < CUT_METRES);
+        let last = self.seen.last.filter(|l| (0.0..CUT_SECONDS).contains(&(scene.time - l.time)) && (eye - l.eye).length() < CUT_METRES);
         let moved = last.map_or(V3::ZERO, |l| eye - l.eye - weather.wind * (scene.time - l.time));
-        self.count = self.count.wrapping_add(1);
-        let which = (self.count & 1) as usize;
+        self.seen.count = self.seen.count.wrapping_add(1);
+        let which = (self.seen.count & 1) as usize;
         let at = to_field(turn, eye - weather.wind * scene.time);
         let tile = TILE as f64;
-        let (w, h) = (self.sized.size.0 as f32, self.sized.size.1 as f32);
-        let of = TURNS[(self.count % 4) as usize];
+        let (w, h) = (self.seen.sized.size.0 as f32, self.seen.sized.size.1 as f32);
+        let of = TURNS[(self.seen.count % 4) as usize];
         let uniforms = CloudUniforms {
-            eye: [at[0].rem_euclid(tile) as f32, at[1].rem_euclid(tile) as f32, any as u32 as f32, (self.count % 64) as f32],
+            eye: [at[0].rem_euclid(tile) as f32, at[1].rem_euclid(tile) as f32, any as u32 as f32, (self.seen.count % 64) as f32],
             turn: [turn[0] as f32, turn[1] as f32, weather.cirrus, self.top],
             size: [w, h, 1.0 / w, 1.0 / h],
             moved: [moved.x as f32, moved.y as f32, moved.z as f32, 0.0],
@@ -269,14 +285,14 @@ impl Clouds {
             blanket: weather.blanket.map_or([0.0; 4], |[low, high]| [low, high, 1.0, 0.0]),
         };
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
-        self.last = Some(Last { view_proj: frame.view_proj, eye, time: scene.time });
+        self.seen.last = Some(Last { view_proj: frame.view_proj, eye, time: scene.time });
         which
     }
 
     /// March and settle the clouds into layer `which`. Group 0 must hold the other layer meanwhile.
     pub fn draw(&self, encoder: &mut wgpu::CommandEncoder, frame_group: &wgpu::BindGroup, which: usize) {
-        wiring::cover(encoder, "cloud march", &self.march, &[frame_group, &self.march_group], &self.sized.fresh.views());
-        wiring::cover(encoder, "cloud settle", &self.settle, &[&self.bare, &self.sized.settle[which]], &self.sized.settled[which].views());
+        wiring::cover(encoder, "cloud march", &self.march, &[frame_group, &self.march_group], &self.seen.sized.fresh.views());
+        wiring::cover(encoder, "cloud settle", &self.settle, &[&self.bare, &self.seen.sized.settle[which]], &self.seen.sized.settled[which].views());
     }
 
     /// Pass a grown field on to the graphics card.
@@ -285,7 +301,7 @@ impl Clouds {
         self.top = field.top;
         self.grown = Some(field.weather);
         self.lit = None;
-        self.last = None;
+        self.seen.last = None;
         for (texture, bytes) in [(&self.hull, &field.hull), (&self.room, &field.room)] {
             let size = texture.size();
             let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.width), rows_per_image: Some(size.height) };

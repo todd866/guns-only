@@ -40,6 +40,7 @@ pub mod land;
 mod menu;
 pub mod mission;
 mod pace;
+pub mod pair;
 pub mod runway;
 mod safety;
 mod screen;

@@ -168,6 +168,8 @@ pub enum Go {
     About,
     /// Up beside somebody who is going round.
     Follow,
+    /// The same with a person in each jet.
+    Pair,
     /// From cold on the ramp: start, taxi out behind a leader, and follow him up.
     Ramp,
     TakeOff,
@@ -232,6 +234,21 @@ impl Go {
         Go::ToHelicopter,
         Go::ToAlaska,
     ];
+    /// The same on a screen that two people can sit in front of.
+    pub const VALLEY_FOR_TWO: [Go; 12] = [
+        Go::Photographs,
+        Go::Light,
+        Go::About,
+        Go::TakeOff,
+        Go::Land,
+        Go::StraightIn,
+        Go::Follow,
+        Go::Pair,
+        Go::Ramp,
+        Go::First,
+        Go::ToHelicopter,
+        Go::ToAlaska,
+    ];
     /// The winter flights come last: they are in Alaska, which takes a while to fetch.
     pub const HELICOPTER: [Go; 10] = [Go::Clearing, Go::Ship, Go::Rescue, Go::Hover, Go::Auto, Go::Snow, Go::Still, Go::Lift, Go::Dusk, Go::ToValley];
     /// The same on a screen that two people can sit in front of.
@@ -258,13 +275,14 @@ impl Go {
         Go::ToValley,
     ];
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 39] = [
+    const WORDS: [(&str, Go); 40] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
         ("canyon-overhead", Go::Land),
         ("canyon-straight-in", Go::StraightIn),
         ("canyon-follow", Go::Follow),
+        ("canyon-pair", Go::Pair),
         ("canyon-ramp", Go::Ramp),
         ("canyon-first", Go::First),
         ("canyon-school-about", Go::SchoolAbout),
@@ -399,6 +417,7 @@ impl Go {
             Go::Trail => "TRAIL DEPARTURE",
             Go::About | Go::SchoolAbout => "FLY ABOUT",
             Go::Follow | Go::SchoolFollow => "JOIN A FRIEND IN A TURN",
+            Go::Pair => "REJOIN FOR TWO",
             Go::Back => "BACK UP A C-17",
             Go::Gravel => "LAND ON A GRAVEL BAR",
             Go::Ramp => "FROM THE RAMP",
@@ -449,6 +468,7 @@ pub struct Elsewhere {
 impl Elsewhere {
     pub fn all(&self) -> &'static [Go] {
         match self.craft {
+            Craft::Raptor if !self.phone && *self.map == maps::CANYON => &Go::VALLEY_FOR_TWO,
             Craft::Raptor => Go::over(self.map),
             Craft::Heron if self.phone => &Go::HELICOPTER,
             Craft::Heron => &Go::HELICOPTER_FOR_TWO,

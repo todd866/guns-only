@@ -152,6 +152,20 @@ impl Stage {
         guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
     }
 
+    /// Cut the picture into so many, for as many cameras.
+    pub fn split(&mut self, many: usize) {
+        self.renderer.split(&guns_render::panes::cut(self.size, many));
+    }
+    /// One scene in each, handed over and not waited for. `show` puts in what only that one sees.
+    pub fn start_panes(&mut self, scenes: &[Scene<'_>], show: impl FnMut(&mut Renderer, usize)) {
+        self.renderer.draw_panes(scenes, &self.target.view, show);
+    }
+    pub fn panes_under(&mut self, scenes: &[Scene<'_>], overlay: &Overlay) -> Picture {
+        self.renderer.draw_panes(scenes, &self.target.view, |_, _| {});
+        self.overlay.draw(&self.renderer.gpu, overlay, self.size, &self.target.view);
+        Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
+    }
+
     /// A name for everything handed over so far, to wait for later.
     pub fn mark(&self) -> Option<wgpu::SubmissionIndex> {
         self.renderer.gpu.queue.submit([])
@@ -201,6 +215,22 @@ impl Stage {
         guns_metalfx::draw(&mut self.renderer, &mut self.scaler, scene, &self.target.view);
         self.overlay.draw(&self.renderer.gpu, overlay, self.size, &self.target.view);
         Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
+    }
+
+    /// What the game draws now, with everything over it, however many share the display.
+    pub fn picture_of(&mut self, app: &mut guns_app::App) -> Picture {
+        self.draw_app(app);
+        self.overlay.draw(&self.renderer.gpu, &app.overlay(self.size), self.size, &self.target.view);
+        Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
+    }
+    pub fn draw_app(&mut self, app: &mut guns_app::App) {
+        if app.panes() > 1 {
+            app.draw_panes(&mut self.renderer, self.size, &self.target.view);
+            return self.wait_all();
+        }
+        self.split(1);
+        self.show_life(app);
+        self.draw(&app.scene());
     }
 
     pub fn load_heavies(&mut self) {

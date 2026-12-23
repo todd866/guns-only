@@ -125,6 +125,27 @@ impl Shot {
         }
     }
 
+    /// The same moment from the cockpit or the camera of each of so many in one formation, `apart` metres from one to the next.
+    pub fn formation(&self, many: usize, apart: f64) -> Vec<(Frame, Camera, Seat)> {
+        let across = self.player.att.right().flat().unit_or(V3::RIGHT);
+        let back = self.player.vel.flat().unit_or(V3::FORWARD);
+        let place = |i: usize| {
+            let side = [0.0, 1.0, -1.0, 2.0][i % 4];
+            across * (side * apart) - back * (side.abs() * apart)
+        };
+        let jet = |i: usize| JetFrame { id: JetId(1 + i as u32), pos: self.player.pos + place(i), ..self.player };
+        (0..many)
+            .map(|i| {
+                let others = (0..4).filter(|k| *k != i).map(jet).collect();
+                (Frame { player: jet(i), others, ..Default::default() }, Camera { eye: self.camera.eye + place(i), ..self.camera }, self.seat)
+            })
+            .collect()
+    }
+
+    pub fn scene<'a>(&self, (frame, camera, seat): &'a (Frame, Camera, Seat)) -> Scene<'a> {
+        Scene { camera: *camera, seat: *seat, light: TIME.light(), weather: TIME.weather(1), time: self.time, exposure: 1.0, frame }
+    }
+
     pub fn with<T>(&self, use_it: impl FnOnce(&Scene<'_>) -> T) -> T {
         let frame = Frame { player: self.player, ..Default::default() };
         use_it(&Scene { camera: self.camera, seat: self.seat, light: TIME.light(), weather: TIME.weather(1), time: self.time, exposure: 1.0, frame: &frame })
@@ -172,6 +193,24 @@ pub fn run(args: &[String]) {
         return steady(dir, size, quality);
     }
     let mut stage = open(size, quality, &Files::default());
+    if let Some(many) = name.strip_prefix("panes-") {
+        // `panes-2-cockpit`: that view from each of two jets in one formation.
+        let (many, view) = many.split_once('-').expect("how many, and a view");
+        let many = many.parse().expect("how many");
+        stage.split(many);
+        for i in (0..24).rev() {
+            let shot = shot(&mut stage, view, i as f64 * FRAME_TIME);
+            let all = shot.formation(many, 14.0);
+            let scenes: Vec<_> = all.iter().map(|one| shot.scene(one)).collect();
+            if i > 0 {
+                stage.start_panes(&scenes, |_, _| {});
+                stage.wait_all();
+            } else {
+                stage.panes_under(&scenes, &guns_render::Overlay::new(size)).save(&format!("{dir}/{name}.png"));
+            }
+        }
+        return;
+    }
     if name == "strip" {
         for i in 0..48 + 20 {
             let shot = shot(&mut stage, name, (67 - i) as f64 * FRAME_TIME);

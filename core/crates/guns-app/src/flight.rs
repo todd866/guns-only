@@ -522,7 +522,10 @@ impl Flight {
             }
             Intent::Stick(stick) => *stick,
             Intent::Drive(_) => Stick::default(),
-            Intent::Lean(want) => self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet),
+            Intent::Lean(want) => {
+                let with = self.turns_with();
+                self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet, with)
+            }
             Intent::Ring(ring) => {
                 let near = self.wing.facts().distance < 500.0 && self.wing.help == Help::All;
                 let turning = self.wing.lead().filter(|_| near).map_or(0.0, |l| {
@@ -627,6 +630,14 @@ impl Flight {
             out = self.assist.steady(&self.jet, &lead, &place, hand, out);
         }
         out
+    }
+
+    /// The bank of whoever the player is beside, for hands that say only how much they would lean: all of it near him,
+    /// and nothing from further off.
+    fn turns_with(&self) -> f64 {
+        let near = 1.0 - math::ramp(self.wing.facts().distance, 250.0, 450.0);
+        let him = self.wing.lead().filter(|_| self.wing.help == Help::All && near > 0.0);
+        him.map_or(0.0, |l| near * l.spot().bank.clamp(-1.0, 1.0))
     }
 
     fn meet_the_ground(&mut self, land: &dyn Land) {

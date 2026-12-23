@@ -11,6 +11,7 @@
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the helicopter; see helo.rs.
 //! `guns traffic NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws other people's aircraft over Alaska; see traffic.rs.
+//! `guns pair DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]` flies the rejoin for two on one display; see pair.rs.
 //! `guns trainer NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the trainer; see trainer.rs.
 //! `guns cub NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the small aeroplane; see cub.rs.
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
@@ -30,6 +31,7 @@ mod back;
 mod cub;
 mod fly;
 mod helo;
+mod pair;
 mod jets;
 mod land;
 mod learn;
@@ -66,6 +68,7 @@ fn main() {
         Some("jets") => jets::run(&args[1..]),
         Some("helo") => helo::run(&args[1..]),
         Some("cub") => cub::run(&args[1..]),
+        Some("pair") => pair::run(&args[1..]),
         Some("trainer") => trainer::run(&args[1..]),
         Some("learn") => learn::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
@@ -76,7 +79,7 @@ fn main() {
         Some("time") => timing::run(&args[1..]),
         Some("sky") => sky::run(&args[1..]),
         _ => {
-            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns landing FOLDER [WIDTHxHEIGHT] [detail]\n       guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]\n       guns wing FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
+            eprintln!("usage: guns shot OUT.png [WIDTHxHEIGHT]\n       guns fly FOLDER [WIDTHxHEIGHT] [detail]\n       guns landing FOLDER [WIDTHxHEIGHT] [detail]\n       guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns pair DIRECTORY [WIDTHxHEIGHT] [detail] [01,05,...]\n       guns go FOLDER WHAT [WIDTHxHEIGHT] [detail] [WHEN]\n       guns wing FOLDER [WIDTHxHEIGHT] [detail]\n       guns jets SCENE OUT.png [WIDTHxHEIGHT]\n       guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx]\n       guns metalfx DIRECTORY\n       guns sky NAME DIRECTORY [WIDTHxHEIGHT] [detail]\n       guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail]");
             std::process::exit(2);
         }
     }

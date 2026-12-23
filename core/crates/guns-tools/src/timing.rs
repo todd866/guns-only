@@ -12,6 +12,9 @@
 //!
 //! `--life` puts traffic, birds and the rest on the land, and counts the time it takes to work them out.
 //!
+//! `--panes` times one display shared by one, two, three and four people in one formation: each with a camera and a cockpit of
+//! their own, close together and then a mile apart.
+//!
 //! `--metalfx` adds the Mac's two smaller settings again, enlarged by MetalFX.
 //!
 //! The first view is timed again at the end. If it has become slower, the machine has warmed up.
@@ -58,11 +61,12 @@ struct Options {
     setting: Option<String>,
     metalfx: bool,
     life: bool,
+    panes: bool,
     files: world::Files,
 }
 
 fn options(args: &[String]) -> Options {
-    let mut o = Options { seconds: 5.0, view: None, setting: None, metalfx: false, life: false, files: world::Files::default() };
+    let mut o = Options { seconds: 5.0, view: None, setting: None, metalfx: false, life: false, panes: false, files: world::Files::default() };
     let mut rest = args.iter();
     while let Some(a) = rest.next() {
         let mut value = || rest.next().unwrap_or_else(|| panic!("{a} needs a value")).clone();
@@ -72,11 +76,12 @@ fn options(args: &[String]) -> Options {
             "--setting" => o.setting = Some(value()),
             "--metalfx" => o.metalfx = true,
             "--life" => o.life = true,
+            "--panes" => o.panes = true,
             "--assets" => o.files.assets = value().into(),
             "--models" => o.files.models = value().into(),
             "--baked" => o.files.baked = Some(PathBuf::from(value())),
             _ => {
-                eprintln!("usage: guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx] [--life] [--assets DIR] [--models DIR] [--baked DIR]");
+                eprintln!("usage: guns time [--seconds N] [--view NAME] [--setting PART] [--metalfx] [--life] [--panes] [--assets DIR] [--models DIR] [--baked DIR]");
                 eprintln!("views: {}\nsettings: {}", VIEWS.join(", "), SETTINGS.map(|s| s.name).join(", "));
                 std::process::exit(2);
             }
@@ -85,8 +90,51 @@ fn options(args: &[String]) -> Options {
     o
 }
 
+/// Everybody's picture, and what each of them adds.
+fn shared(o: &Options) {
+    let frames = (o.seconds * 60.0).max(10.0) as usize;
+    println!("milliseconds: middle, 95th and 99th in a hundred, worst");
+    println!("{:9} {:8} {:5} {:>6} {:>10} | {:^27} | {:^27} | {:^27}", "setting", "view", "panes", "apart", "scene", "frame to frame", "processor", "graphics card");
+    for s in SETTINGS.iter().filter(|s| o.setting.as_ref().map_or(s.name == "tv" || s.name == "mac-0.60", |w| s.name.contains(w.as_str()))) {
+        let mut stage = world::open(s.display, s.quality, &o.files);
+        for view in ["cockpit", "canyon", "forest"].into_iter().filter(|v| o.view.as_ref().is_none_or(|w| w == v)) {
+            for (many, apart) in [(1, 14.0), (2, 14.0), (3, 14.0), (4, 14.0), (2, 1_600.0), (4, 800.0), (1, 14.0)] {
+                stage.split(many);
+                let flight: Vec<_> = (0..LEAD + frames).rev().map(|i| world::shot(&mut stage, view, i as f64 / 60.0)).map(|shot| (shot.formation(many, apart), shot)).collect();
+                let mut done = Vec::with_capacity(flight.len());
+                let mut waiting = None;
+                for (all, shot) in &flight {
+                    let scenes: Vec<_> = all.iter().map(|one| shot.scene(one)).collect();
+                    stage.start_panes(&scenes, |_, _| {});
+                    if let Some(before) = waiting.replace(stage.mark()) {
+                        stage.wait(before);
+                        done.push(Instant::now());
+                    }
+                }
+                stage.wait_all();
+                let flowing: Vec<f64> = done.windows(2).skip(LEAD).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).collect();
+                let (mut processor, mut card) = (Vec::new(), Vec::new());
+                for (all, shot) in &flight {
+                    let scenes: Vec<_> = all.iter().map(|one| shot.scene(one)).collect();
+                    let start = Instant::now();
+                    stage.start_panes(&scenes, |_, _| {});
+                    let handed_over = Instant::now();
+                    stage.wait_all();
+                    processor.push((handed_over - start).as_secs_f64() * 1e3);
+                    card.push(handed_over.elapsed().as_secs_f64() * 1e3);
+                }
+                let (w, h) = stage.scene_size();
+                println!("{:9} {view:8} {many:5} {apart:6} {:>10} | {} | {} | {}", s.name, format!("{w}x{h}"), spread(flowing), spread(processor.split_off(LEAD)), spread(card.split_off(LEAD)));
+            }
+        }
+    }
+}
+
 pub fn run(args: &[String]) {
     let o = options(args);
+    if o.panes {
+        return shared(&o);
+    }
     let views: Vec<&str> = VIEWS.into_iter().filter(|v| o.view.as_ref().is_none_or(|w| w == v)).collect();
     let settings: Vec<&Setting> = SETTINGS.iter().chain(METALFX.iter().filter(|_| o.metalfx)).filter(|s| o.setting.as_ref().is_none_or(|w| s.name.contains(w.as_str()))).collect();
     let (Some(first), Some(last)) = (views.first(), settings.last()) else { panic!("no such view or setting") };

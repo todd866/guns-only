@@ -595,7 +595,7 @@ const TRAIL: Trail = Trail {
 };
 
 /// In the order they are offered.
-pub static MISSIONS: [Mission; 13] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
+pub static MISSIONS: [Mission; 14] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     id: "push",
     title: "THE PUSH",
     craft: Craft::Raptor,
@@ -813,6 +813,23 @@ pub static MISSIONS: [Mission; 13] = [TOPSIDE, DAWN, LAST_LIGHT, SNOW, Mission {
     start: Start { at: [33_400.0, 28_500.0], height: 420.0, heading: 340.0, knots: 160.0, damp: 0.0 },
     task: Task::Closed,
     medals: [[f64::MAX; 4]; 2],
+    company: &[],
+    after: &[],
+    life: nobody,
+}, Mission {
+    id: "pair",
+    title: "REJOIN FOR TWO",
+    craft: Craft::Raptor,
+    map: &maps::CANYON,
+    when: None,
+    sky: None,
+    light: [""; 2],
+    opens_after: None,
+    // The leader begins here, in the sun over the clouds, with room for his circle whichever way he turns.
+    start: Start { at: [14_000.0, 38_000.0], height: 3_300.0, heading: 225.0, knots: 330.0, damp: 0.35 },
+    task: Task::Rejoin,
+    // Nobody gives a medal for coming home.
+    medals: [[1_000.0; 4]; 2],
     company: &[],
     after: &[],
     life: nobody,

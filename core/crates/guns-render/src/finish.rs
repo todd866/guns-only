@@ -5,6 +5,7 @@ use guns_core::frame::PilotFrame;
 
 use crate::film;
 use crate::gpu::{Gpu, HDR_FORMAT, Target};
+use crate::panes::Rect;
 use crate::wiring::{self, Slot, seen};
 use crate::{EYES_WGSL, FRAME_WGSL, LIGHT_WGSL, SHIMMER_WGSL};
 
@@ -47,10 +48,16 @@ struct Sized {
     enlarge: Option<(Target, wgpu::BindGroup)>,
 }
 
+/// What one eye is used to: each pane of a shared display has its own.
+pub struct Developed {
+    meter: wgpu::Buffer,
+    sized: Sized,
+    last: Option<f64>,
+}
+
 /// Everything that does not.
 struct Fixed {
     uniforms: wgpu::Buffer,
-    meter: wgpu::Buffer,
     film: wgpu::TextureView,
     sampler: wgpu::Sampler,
     meter_layout: wgpu::BindGroupLayout,
@@ -66,8 +73,7 @@ pub struct Finish {
     keep: wgpu::RenderPipeline,
     show: wgpu::RenderPipeline,
     enlarge: wgpu::RenderPipeline,
-    sized: Sized,
-    last: Option<f64>,
+    seen: Developed,
 }
 
 /// What the finish reads from the rest of the renderer.
@@ -86,7 +92,6 @@ impl Finish {
             device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
         };
         let uniforms = buffer("finish", size_of::<FinishUniforms>() as u64, uniform | wgpu::BufferUsages::COPY_DST);
-        let meter = buffer("meter", 16, uniform | wgpu::BufferUsages::STORAGE);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("finish"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -131,16 +136,24 @@ impl Finish {
         let show = screen("develop to display", &develop, "show", &develop_layout, format);
         let enlarge = screen("enlarge", &enlarge, "fs", &enlarge_layout, format);
 
-        let fixed = Fixed { uniforms, meter, film: film_cube(gpu), sampler, meter_layout, bloom_layout, develop_layout, enlarge_layout };
-        let sized = fixed.sized(gpu, inputs);
-        Finish { fixed, compute: pipelines, keep, show, enlarge, sized, last: None }
+        let fixed = Fixed { uniforms, film: film_cube(gpu), sampler, meter_layout, bloom_layout, develop_layout, enlarge_layout };
+        let seen = fixed.developed(gpu, inputs);
+        Finish { fixed, compute: pipelines, keep, show, enlarge, seen }
     }
 
     pub fn resize(&mut self, gpu: &Gpu, inputs: &Inputs<'_>) {
-        self.sized = self.fixed.sized(gpu, inputs);
+        self.seen.sized = self.fixed.sized(gpu, inputs, &self.seen.meter);
+    }
+    pub fn another(&self, gpu: &Gpu, inputs: &Inputs<'_>) -> Developed {
+        self.fixed.developed(gpu, inputs)
+    }
+    pub fn swap(&mut self, other: &mut Developed) {
+        std::mem::swap(&mut self.seen, other);
     }
 
-    /// `frame_group` is group 0 as the scene was drawn with it.
+    /// `frame_group` is group 0 as the scene was drawn with it. `at` is the part of the output to fill, and whether it is the
+    /// first, for which the rest is made dark.
+    #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
         gpu: &Gpu,
@@ -149,9 +162,10 @@ impl Finish {
         pilot: &PilotFrame,
         time: f64,
         output: &wgpu::TextureView,
+        at: Option<(Rect, bool)>,
     ) {
-        let since = self.last.map_or(-1.0, |last| time - last);
-        self.last = Some(time);
+        let since = self.seen.last.map_or(-1.0, |last| time - last);
+        self.seen.last = Some(time);
         let uniforms = FinishUniforms {
             pilot: [pilot.grey, pilot.tunnel, pilot.red, pilot.awake],
             since: if (0.0..CUT).contains(&since) { since as f32 } else { -1.0 },
@@ -161,29 +175,39 @@ impl Finish {
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("meter and glow"), ..Default::default() });
             pass.set_bind_group(0, frame_group, &[]);
-            pass.set_bind_group(1, &self.sized.meter, &[]);
+            pass.set_bind_group(1, &self.seen.sized.meter, &[]);
             for (pipeline, groups) in [(LOOK, (5, 3)), (SETTLE, (1, 1))] {
                 pass.set_pipeline(&self.compute[pipeline]);
                 pass.dispatch_workgroups(groups.0, groups.1, 1);
             }
-            for d in &self.sized.dispatches {
+            for d in &self.seen.sized.dispatches {
                 pass.set_pipeline(&self.compute[d.pipeline]);
                 pass.set_bind_group(0, &d.group, &[]);
                 pass.dispatch_workgroups(d.groups.0, d.groups.1, 1);
             }
         }
-        match &self.sized.enlarge {
-            None => wiring::cover(encoder, "develop", &self.show, &[&self.sized.develop], &[output]),
+        match &self.seen.sized.enlarge {
+            None => wiring::cover_part(encoder, "develop", &self.show, &[&self.seen.sized.develop], &[output], at),
             Some((picture, group)) => {
-                wiring::cover(encoder, "develop", &self.keep, &[&self.sized.develop], &[&picture.view]);
-                wiring::cover(encoder, "enlarge", &self.enlarge, &[group], &[output]);
+                wiring::cover(encoder, "develop", &self.keep, &[&self.seen.sized.develop], &[&picture.view]);
+                wiring::cover_part(encoder, "enlarge", &self.enlarge, &[group], &[output], at);
             }
         }
     }
 }
 
 impl Fixed {
-    fn sized(&self, gpu: &Gpu, inputs: &Inputs<'_>) -> Sized {
+    fn developed(&self, gpu: &Gpu, inputs: &Inputs<'_>) -> Developed {
+        let meter = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("meter"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        Developed { sized: self.sized(gpu, inputs, &meter), meter, last: None }
+    }
+
+    fn sized(&self, gpu: &Gpu, inputs: &Inputs<'_>, meter_buffer: &wgpu::Buffer) -> Sized {
         let device = &gpu.device;
         let sampler = || wgpu::BindingResource::Sampler(&self.sampler);
         let glow_size = |i: usize| ((inputs.scene_size.0 >> (i + 2)).max(1), (inputs.scene_size.1 >> (i + 2)).max(1));
@@ -195,7 +219,7 @@ impl Fixed {
             device,
             "meter",
             &self.meter_layout,
-            &[seen(inputs.scene), self.uniforms.as_entire_binding(), self.meter.as_entire_binding()],
+            &[seen(inputs.scene), self.uniforms.as_entire_binding(), meter_buffer.as_entire_binding()],
         );
         let mut dispatches = Vec::new();
         let mut bloom = |pipeline, fine: &wgpu::TextureView, coarse: &wgpu::TextureView, out: &wgpu::TextureView, i| {
@@ -203,7 +227,7 @@ impl Fixed {
                 device,
                 "bloom",
                 &self.bloom_layout,
-                &[sampler(), seen(fine), seen(coarse), seen(out), self.meter.as_entire_binding()],
+                &[sampler(), seen(fine), seen(coarse), seen(out), meter_buffer.as_entire_binding()],
             );
             let (w, h) = glow_size(i);
             dispatches.push(Dispatch { pipeline, group, groups: (w.div_ceil(8), h.div_ceil(8)) });
@@ -227,7 +251,7 @@ impl Fixed {
                 seen(inputs.scene),
                 seen(&spread[0]),
                 seen(&self.film),
-                self.meter.as_entire_binding(),
+                meter_buffer.as_entire_binding(),
                 self.uniforms.as_entire_binding(),
             ],
         );

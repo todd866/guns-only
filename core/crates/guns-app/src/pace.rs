@@ -25,6 +25,17 @@ pub struct Pace {
 }
 
 impl Pace {
+    /// For several pictures on one display, which cost more than one: as small as the one had to be already, and smaller if it
+    /// must. It is counted apart, so that somebody who flies alone afterwards has his own size back.
+    pub fn for_more(&self) -> Pace {
+        Pace { step: self.step, settled: self.settled, ..Pace::default() }
+    }
+
+    /// The share to draw at.
+    pub fn share(&self) -> f32 {
+        STEPS[self.step]
+    }
+
     /// Count one picture, `gap` seconds after the last. Returns the share to draw at from now on, when
     /// that has changed.
     pub fn count(&mut self, gap: f64) -> Option<f32> {
@@ -53,7 +64,11 @@ impl Pace {
         }
         if self.step + 1 == STEPS.len() {
             self.settled = true;
-            return (rate < 1.1 * self.at_first).then_some(STEPS[0]);
+            if rate >= 1.1 * self.at_first {
+                return None;
+            }
+            self.step = 0;
+            return Some(STEPS[0]);
         }
         self.step += 1;
         Some(STEPS[self.step])
@@ -80,6 +95,17 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn two_pictures_are_counted_apart_from_one() {
+        let mut one = Pace::default();
+        let slow = |p: &mut Pace| while p.count(1.0 / 30.0).is_none() {};
+        slow(&mut one);
+        let mut two = one.for_more();
+        assert_eq!(two.share(), one.share());
+        slow(&mut two);
+        assert!(two.share() < one.share());
     }
 
     #[test]

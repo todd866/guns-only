@@ -212,6 +212,8 @@ pub struct Land {
     /// Where the camera is about to jump to, and how many squares of trees to grow there with each picture
     /// until it does. Then the jump costs no more than any other picture.
     pub next: Option<(V3, usize)>,
+    /// Whom the trees and the painted ground are for, when several cameras share them: a place between them all.
+    pub about: Option<V3>,
     /// A small light that somebody has left on the ground: where, and its colour.
     pub torch: Option<(V3, [f32; 3])>,
     /// Where a low jet has just gone over: see [`guns_life::Picture::wash`].
@@ -315,6 +317,7 @@ impl Land {
             blown: Blown::default(),
             noise: 0.0,
             next: None,
+            about: None,
             torch: None,
             wash: Vec::with_capacity(WASH),
             hills: Hills::new(gpu),
@@ -473,10 +476,10 @@ impl Land {
         let sight = budget.sight as f64;
         if eye.y - l.ground.ceiling(eye.x, eye.z, sight) < sight {
             let bed = Bed { soil: &l.soil, ground: &l.ground, places: &l.places, built: built.as_deref() };
-            l.plants.tend(eye, self.next, light.sun, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed);
+            l.plants.tend(self.about.map_or(eye, |a| V3 { y: eye.y, ..a }), self.next, light.sun, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed);
         }
         let ink = Ink { kit: &l.kit, ground: &l.ground, places: &l.places, plants: &l.plants, built: built.as_deref(), sun: light.sun };
-        let middle = l.paint.follow(gpu, encoder, eye, &ink);
+        let middle = l.paint.follow(gpu, encoder, self.about.unwrap_or(eye), &ink);
 
         let patches = l.squares.in_view(camera, aspect);
         let count = |t: Tier| patches.iter().filter(|p| p.0 == t).count() as u32;

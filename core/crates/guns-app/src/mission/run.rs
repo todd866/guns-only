@@ -228,6 +228,9 @@ impl Run {
     pub fn rejoin(&self) -> Option<&Rejoin> {
         if let Rules::Rejoin(r) = &self.rules { Some(r) } else { None }
     }
+    pub fn rejoin_mut(&mut self) -> Option<&mut Rejoin> {
+        if let Rules::Rejoin(r) = &mut self.rules { Some(r) } else { None }
+    }
     pub fn low(&self) -> Option<&Low> {
         if let Rules::Low(l) = &self.rules { Some(l) } else { None }
     }
