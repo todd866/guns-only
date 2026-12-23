@@ -65,7 +65,7 @@ impl Sofa {
         while self.crew().step < step {
             self.pictures(1);
             let play = self.app.helicopter().unwrap();
-            if trace && (self.crew().voice.log.len() != said || (self.time * 60.0) as u32 % 300 == 0) {
+            if trace && (self.crew().voice.log.len() != said || ((self.time * 60.0) as u32).is_multiple_of(300)) {
                 let (c, f, g) = (self.crew(), &play.flight, Crew::gap(&play.flight));
                 said = c.voice.log.len();
                 println!("{:6.1} {:?} {:5.1} ahead {:5.1} right {:5.1} up, cable {:4.1} swing {:4.1}, {}: {}", self.time - from, c.step, g.ahead, g.right, f.helo.height, f.winch.out, f.winch.swing(&f.helo).to_degrees(), c.door, c.voice.log.last().map_or("", |s| s));
@@ -144,6 +144,26 @@ fn it_goes_by_the_book() {
         }
     }
     println!("{log:#?}");
+}
+
+/// He is seen on the water until the cable takes him, and is clear of it, by less than ten feet, when the power is asked for.
+#[test]
+fn he_is_out_of_the_water_when_the_power_is_asked_for() {
+    let mut s = two((Device::Pad, Skill::Careful), (Device::Pad, Skill::Careful));
+    let strop = |s: &Sofa| {
+        let p = s.app.frame().player;
+        p.pos.y + p.att.rotate(p.surfaces.rotors.rider.map(|r| V3 { x: r[0].into(), y: r[1].into(), z: r[2].into() }).unwrap()).y
+    };
+    s.until(Step::Hand);
+    while s.crew().step < Step::Asked {
+        s.pictures(1);
+        assert!(strop(&s) > 1.1, "{:.1} m above the water", strop(&s));
+    }
+    let up = (strop(&s) - 1.2) / 0.3048;
+    assert!((2.0..10.0).contains(&up), "{up:.1} feet");
+    s.until(Step::Second);
+    let up = (strop(&s) - 1.2) / 0.3048;
+    assert!((2.0..10.0).contains(&up), "{up:.1} feet");
 }
 
 #[test]

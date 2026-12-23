@@ -196,7 +196,7 @@ fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
         o.shade_since(from, EDGE);
     }
     if b.many() > 1 {
-        badge(o, [areas[0][0] - 34.0, (areas[0][1] + areas[0][3]) * 0.5], b.master, 44.0);
+        badge(o, [areas[0][0] - 34.0, (areas[0][1] + areas[0][3]) * 0.5], b.master, !b.talks(), 44.0);
     }
     areas[1][1]
 }
@@ -205,7 +205,7 @@ fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
 fn wheel(o: &mut Overlay, b: &Back, k: f32) {
     let (x, y, half) = (SAFE + 110.0 * k, HEIGHT * 0.5, 90.0 * k);
     if b.many() > 1 {
-        badge(o, [x, y - 56.0], b.pilot, 44.0);
+        badge(o, [x, y - 56.0], b.pilot, !b.drives(), 44.0);
     }
     let from = o.mark();
     o.line([x - half, y], [x + half, y], 3.0, QUIET);

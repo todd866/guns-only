@@ -1,7 +1,7 @@
 //! What two people see over the one picture: who has which seat, the one thing each should do now, and two rings to put
 //! together. It is read from the far side of a room, so there is little of it and it is large.
 
-use super::{Banner, CALLS, Crew, HIGH, Role, SWING, Step};
+use super::{Banner, CALLS, Crew, HIGH, Role, SWING, Step, Use};
 use crate::helo::HeloFlight;
 use crate::helo_view::{self, Seen};
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, Shown, WHITE};
@@ -21,8 +21,8 @@ const DARK: Ink = [0.0, 0.01, 0.02, 1.0];
 const GREY: Ink = [0.40, 0.46, 0.54, 1.0];
 
 /// The number of a person on their colour.
-pub(crate) fn badge(o: &mut Overlay, [x, y]: [f32; 2], place: Option<usize>, size: f32) {
-    let ink = place.map_or(GREY, |i| COLOURS[i]);
+pub(crate) fn badge(o: &mut Overlay, [x, y]: [f32; 2], place: Option<usize>, gone: bool, size: f32) {
+    let ink = place.filter(|_| !gone).map_or(GREY, |i| COLOURS[i]);
     o.panel([x - size * 0.5, y - size * 0.5], [size, size], size * 0.5, ink);
     if let Some(i) = place {
         o.text(&format!("{}", i + 1), [x, y + size * 0.25], Align::Middle, size * 0.68, DARK);
@@ -33,7 +33,7 @@ pub fn draw(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, s: &Shown) {
     if crew.door {
         rings(o, crew, flight, s);
     } else if !crew.is_done() {
-        helo_view::write(o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside: false, thumb: device(crew, crew.pilot) == Device::Remote, small: s.glass.is_some() });
+        helo_view::write(o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside: false, thumb: device(crew, crew.pilot) == Device::Remote, feet: true, small: s.glass.is_some() });
     }
     tally(o, crew);
     seat(o, crew, flight, Role::Pilot);
@@ -127,15 +127,15 @@ fn ground_ring(o: &mut Overlay, s: &Shown, middle: V3, radius: f64, width: f32, 
 fn tally(o: &mut Overlay, crew: &Crew) {
     let from = o.mark();
     let centre = o.width * 0.5;
-    for i in 0..CALLS.len() {
+    for (i, (step, ..)) in CALLS.iter().enumerate() {
         let x = centre + (i as f32 - (CALLS.len() - 1) as f32 * 0.5) * 34.0;
-        let (made, now) = (crew.made & (1 << i) != 0, CALLS[i].0 == crew.step);
+        let (made, now) = (crew.made & (1 << i) != 0, *step == crew.step);
         o.ring([x, 84.0], 9.0, if made { 9.0 } else { 3.0 }, if made { GREEN } else if now { WHITE } else { QUIET });
     }
     o.shade_since(from, EDGE);
 }
 
-const BROAD: f32 = 470.0;
+const BROAD: f32 = 540.0;
 
 /// Whose seat this is, the one thing to do in it now, and for a while what its controls are.
 fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role) {
@@ -143,19 +143,21 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role) {
     let computer = if role == Role::Pilot { crew.flown_by_computer() } else { crew.winched_by_computer() };
     let gone = place.is_some_and(|i| !crew.here[i]);
     let left = if role == Role::Pilot { SAFE } else { o.width - SAFE - BROAD };
-    let rows: &[(&str, &str)] = match place {
-        Some(i) if !gone && !crew.is_done() && !crew.knows(i) => controls(role, crew.devices[i], crew.hands[i].help),
-        _ => &[],
+    let rows: Vec<(&str, &str, f32)> = match place {
+        Some(i) if !gone && !crew.is_done() => controls(role, crew.devices[i], crew.hands[i].help).iter().map(|(c, d, u)| (*c, *d, crew.forgets(i, *u) as f32)).filter(|r| r.2 > 0.0).collect(),
+        _ => Vec::new(),
     };
     let top = 60.0;
-    let tall = 104.0 + if rows.is_empty() { 0.0 } else { 14.0 + 38.0 * rows.len() as f32 };
+    // Each closes up behind it as it goes.
+    let tall = 104.0 + rows.iter().map(|r| 38.0 * r.2).sum::<f32>() + 14.0 * rows.iter().map(|r| r.2).fold(0.0, f32::max);
     o.panel([left, top], [BROAD, tall], 14.0, CARD);
     let ink = place.filter(|_| !gone).map_or(GREY, |i| COLOURS[i]);
     o.panel([left, top], [8.0, tall], 4.0, ink);
-    badge(o, [left + 56.0, top + 52.0], place.filter(|_| !gone), 58.0);
+    badge(o, [left + 56.0, top + 52.0], place, gone, 58.0);
     let name = if role == Role::Pilot { "PILOT" } else { "HOIST" };
     let name = if computer { format!("{name}: COMPUTER") } else { name.to_string() };
-    o.text(&name, [left + 102.0, top + 42.0], Align::Left, 28.0, WHITE);
+    let size = 28.0 * ((BROAD - 122.0) / Overlay::text_width(&name, 28.0).max(1.0)).min(1.0);
+    o.text(&name, [left + 102.0, top + 42.0], Align::Left, size, WHITE);
     let (words, ink) = match (role, computer) {
         // The empty seat asks for somebody.
         _ if gone => ("CONTROLLER LOST".to_string(), AMBER),
@@ -166,22 +168,25 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role) {
     };
     let size = 23.0 * ((BROAD - 122.0) / Overlay::text_width(&words, 23.0).max(1.0)).min(1.0);
     o.text(&words, [left + 102.0, top + 80.0], Align::Left, size, ink);
-    for (i, (control, does)) in rows.iter().enumerate() {
-        let y = top + 134.0 + 38.0 * i as f32;
-        o.text(control, [left + 26.0, y], Align::Left, 20.0, WHITE);
-        o.text(does, [left + BROAD - 20.0, y], Align::Right, 20.0, QUIET);
+    let mut y = top + 134.0;
+    for (control, does, there) in rows {
+        let faded = |ink: Ink| [ink[0], ink[1], ink[2], ink[3] * there * there];
+        o.text(control, [left + 26.0, y], Align::Left, 19.0, faded(WHITE));
+        o.text(does, [left + BROAD - 20.0, y], Align::Right, 19.0, faded(QUIET));
+        y += 38.0 * there;
     }
 }
 
-fn controls(role: Role, device: Device, help: Help) -> &'static [(&'static str, &'static str)] {
+fn controls(role: Role, device: Device, help: Help) -> &'static [(&'static str, &'static str, Use)] {
+    use Use::*;
     match (role, device) {
-        (Role::Pilot, Device::Pad | Device::Touch) if help == Help::Easy => &[("LEFT STICK", "GO THAT WAY"), ("RT / LT", "UP / DOWN"), ("RIGHT STICK", "TURN"), ("Y", "CHANGE SEATS")],
-        (Role::Pilot, Device::Pad | Device::Touch) => &[("LEFT STICK", "LEAN"), ("RT / LT", "POWER UP / DOWN"), ("LB / RB", "PEDALS"), ("Y", "CHANGE SEATS")],
-        (Role::Pilot, Device::Remote) => &[("SLIDE", "MOVE THE CIRCLE"), ("PLAY / PAUSE", "CHANGE SEATS")],
-        (Role::Pilot, _) => &[("ARROWS", "GO THAT WAY"), ("W / S", "UP / DOWN"), ("A / D", "TURN"), ("X", "CHANGE SEATS")],
-        (Role::Winch, Device::Pad | Device::Touch) => &[("LT / RT", "HOOK DOWN / UP"), ("LEFT STICK", "PUSH THE CABLE"), ("RIGHT STICK", "TELL THE PILOT"), ("Y", "CHANGE SEATS")],
-        (Role::Winch, Device::Remote) => &[("SLIDE DOWN / UP", "HOOK DOWN / UP"), ("CLICK AN EDGE", "TELL THE PILOT"), ("PLAY / PAUSE", "CHANGE SEATS")],
-        (Role::Winch, _) => &[("S / W", "HOOK DOWN / UP"), ("ARROWS", "PUSH THE CABLE"), ("I J K L", "TELL THE PILOT"), ("X", "CHANGE SEATS")],
+        (Role::Pilot, Device::Pad | Device::Touch) if help == Help::Easy => &[("LEFT STICK", "GO THAT WAY", First), ("RT / LT", "UP / DOWN", Second), ("RIGHT STICK", "TURN", Third), ("Y", "CHANGE SEATS", Seats)],
+        (Role::Pilot, Device::Pad | Device::Touch) => &[("LEFT STICK", "LEAN", First), ("RT / LT", "POWER UP / DOWN", Second), ("LB / RB", "PEDALS", Third), ("Y", "CHANGE SEATS", Seats)],
+        (Role::Pilot, Device::Remote) => &[("SLIDE", "MOVE THE CIRCLE", First), ("PLAY / PAUSE", "CHANGE SEATS", Seats)],
+        (Role::Pilot, _) => &[("ARROWS", "GO THAT WAY", First), ("W / S", "UP / DOWN", Second), ("A / D", "TURN", Third), ("X", "CHANGE SEATS", Seats)],
+        (Role::Winch, Device::Pad | Device::Touch) => &[("RIGHT STICK", "TELL THE PILOT", Second), ("LT / RT", "HOOK DOWN / UP", First), ("LEFT STICK", "PUSH THE CABLE", Third), ("Y", "CHANGE SEATS", Seats)],
+        (Role::Winch, Device::Remote) => &[("CLICK AN EDGE", "TELL THE PILOT", Second), ("SLIDE DOWN / UP", "HOOK DOWN / UP", First), ("PLAY / PAUSE", "CHANGE SEATS", Seats)],
+        (Role::Winch, _) => &[("I J K L", "TELL THE PILOT", Second), ("S / W", "HOOK DOWN / UP", First), ("ARROWS", "PUSH THE CABLE", Third), ("X", "CHANGE SEATS", Seats)],
     }
 }
 
@@ -257,36 +262,36 @@ fn middle(o: &mut Overlay, crew: &Crew) {
         let wide = Overlay::text_width(words, size) + 150.0;
         let left = (o.width - wide) * 0.5;
         o.panel([left, y], [wide, 84.0], 14.0, CARD);
-        badge(o, [left + 52.0, y + 42.0], place, 56.0);
+        badge(o, [left + 52.0, y + 42.0], place, false, 56.0);
         o.text(words, [left + 100.0, y + 54.0], Align::Left, size, ink);
     };
     if let Some((who, _)) = crew.offer {
         let other = if crew.pilot == Some(who) { crew.winch } else { crew.pilot };
-        line(o, 226.0, Some(who), "CHANGE SEATS?", WHITE);
+        line(o, 346.0, Some(who), "CHANGE SEATS?", WHITE);
         let words = match device(crew, other) {
             Device::Remote => "PLAY / PAUSE: YES",
             Device::Keyboard => "X: YES",
             _ => "Y: YES",
         };
-        line(o, 320.0, other, words, GREEN);
+        line(o, 440.0, other, words, GREEN);
         return;
     }
     let Some((banner, _)) = crew.banner else { return };
     match banner {
-        Banner::Joined(i) => line(o, 226.0, Some(i), if crew.pilot == Some(i) { "IS IN, AND FLIES" } else { "IS IN, ON THE HOIST" }, WHITE),
-        Banner::Waits(i) => line(o, 226.0, Some(i), "IS IN, AND GETS THE NEXT TURN", WHITE),
-        Banner::Back(i) => line(o, 226.0, Some(i), "IS BACK", WHITE),
-        Banner::Lost(i) => line(o, 226.0, Some(i), "CONTROLLER LOST. THE COMPUTER HAS IT", AMBER),
+        Banner::Joined(i) => line(o, 346.0, Some(i), if crew.pilot == Some(i) { "IS IN, AND FLIES" } else { "IS IN, ON THE HOIST" }, WHITE),
+        Banner::Waits(i) => line(o, 346.0, Some(i), "IS IN, AND GETS THE NEXT TURN", WHITE),
+        Banner::Back(i) => line(o, 346.0, Some(i), "IS BACK", WHITE),
+        Banner::Lost(i) => line(o, 346.0, Some(i), "CONTROLLER LOST. THE COMPUTER HAS IT", AMBER),
         Banner::Changed => {
-            line(o, 226.0, crew.pilot, if crew.pilot.is_some() { "FLIES" } else { "THE COMPUTER FLIES" }, WHITE);
-            line(o, 320.0, crew.winch, if crew.winch.is_some() { "WORKS THE HOIST" } else { "THE COMPUTER WORKS THE HOIST" }, WHITE);
+            line(o, 346.0, crew.pilot, if crew.pilot.is_some() { "FLIES" } else { "THE COMPUTER FLIES" }, WHITE);
+            line(o, 440.0, crew.winch, if crew.winch.is_some() { "WORKS THE HOIST" } else { "THE COMPUTER WORKS THE HOIST" }, WHITE);
         }
     }
 }
 
 fn result(o: &mut Overlay, crew: &Crew) {
     let centre = o.width * 0.5;
-    let (wide, top) = (760.0, 240.0);
+    let (wide, top) = (940.0, 240.0);
     o.panel([centre - wide * 0.5, top], [wide, 330.0], 16.0, CARD);
     o.text("ABOARD AND ON SAFETY", [centre, top + 64.0], Align::Middle, 34.0, GREEN);
     let all = CALLS.len() as u32;

@@ -52,7 +52,7 @@ impl Person {
             let gap = Crew::gap(&play.flight);
             self.seen.push_back([gap.ahead, gap.right, gap.closing_ahead, gap.closing_right, play.flight.helo.height]);
             let seen = self.seen.pop_front().unwrap();
-            let calls = self.skill != Skill::Asleep && self.pictures % 50 == 0 && crew.role(place).is_some_and(|r| crew.due(r).is_some());
+            let calls = self.skill != Skill::Asleep && self.pictures.is_multiple_of(50) && crew.role(place).is_some_and(|r| crew.due(r).is_some());
             if self.skill != Skill::Asleep {
                 match crew.role(place) {
                     Some(Role::Pilot) if self.device == Device::Remote => input = self.drag(base, &play.flight),
@@ -100,7 +100,7 @@ impl Person {
         };
         let full = if crew.door { [3.0 + 4.0 * ((far - 3.0) / 19.0).clamp(0.0, 1.0); 2] } else { [if ahead > 0.0 { 72.0 } else { 8.0 }, 11.0] };
         // A small push does next to nothing, so people push until something happens.
-        let felt = |v: f64| if v == 0.0 { 0.0 } else { v.signum() * (0.16 + 0.84 * v.abs().powf(0.6)).min(1.0) };
+        let felt = |v: f64| if v == 0.0 { 0.0 } else { v.signum() * (0.16 + 0.84 * guns_core::math::pow(v.abs(), 0.6)).min(1.0) };
         let mut y = felt(want(ahead, closing, full[0]));
         let mut x = felt(want(right, across, full[1]));
         if self.skill == Skill::Rough {
@@ -139,7 +139,7 @@ impl Person {
         let circle = (flight.spot.place(&flight.helo) - flight.helo.pos).flat();
         let miss = [gap.right - circle.dot(V3::UP.cross(nose)), gap.ahead - circle.dot(nose)];
         let far = (miss[0] * miss[0] + miss[1] * miss[1]).sqrt();
-        if self.pictures % 40 == 0 || far < 0.8 || flight.stage() != Stage::Going {
+        if self.pictures.is_multiple_of(40) || far < 0.8 || flight.stage() != Stage::Going {
             self.thumb = [0.001; 2];
             return base;
         }
@@ -173,7 +173,7 @@ impl Person {
             }
             Device::Remote => {
                 // Touches down first, and then slides.
-                if self.pictures % 240 == 0 || run == 0.0 {
+                if self.pictures.is_multiple_of(240) || run == 0.0 {
                     return base;
                 }
                 DeviceInput { touching: 1, touch: if self.pictures % 240 == 1 { [0.0, 0.01] } else { [0.0, -0.7 * run] }, ..base }

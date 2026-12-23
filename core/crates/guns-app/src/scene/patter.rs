@@ -138,7 +138,7 @@ impl Patter {
             _ if self.wait > 0.0 => return None,
             (Some((now, told)), _) => {
                 let call = self.count(now, told, gap)?;
-                self.ran_out = Some(now).filter(|_| matches!(call, Call::Stop(_)));
+                self.ran_out = matches!(call, Call::Stop(_)).then_some(now);
                 call
             }
             (None, Some(way)) if self.ran_out.is_none() => {

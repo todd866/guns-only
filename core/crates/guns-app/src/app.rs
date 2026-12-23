@@ -2195,7 +2195,7 @@ impl App {
         match (&self.helo, view) {
             // Nothing outside the aircraft can see what this pilot sees.
             (Some(helo), _) if matches!(helo.scene, Some(Scene::Lift(_))) => helo_view::leaning(&self.shown.player, helo.hands.look),
-            (Some(helo), _) if helo.crew.as_ref().is_some_and(|c| c.door) => Crew::camera(&self.shown.player),
+            (Some(HeloPlay { crew: Some(crew), .. }), _) if crew.door => crew.camera(&self.shown.player),
             (Some(helo), _) if helo.crew.is_some() || view == View::Chase => {
                 (helo.chase.camera(&self.shown.player, helo.hands.look, &|at| helo.floor(self.land.as_ref(), at)), Seat::Outside)
             }
@@ -2234,6 +2234,9 @@ impl App {
     fn scene_from(&self, (camera, seat): (Camera, Seat)) -> Drawn<'_> {
         let conditions = self.light_now();
         let exposure = self.helo.as_ref().and_then(|h| h.scene.as_ref()).map_or(1.0, |s| s.exposure());
+        // Straight down the sea is nearly black, and there is somebody in it.
+        let door = self.helo.as_ref().and_then(|h| h.crew.as_ref()).is_some_and(|c| c.door);
+        let exposure = if door { 1.7 } else { exposure };
         Drawn { camera, seat, light: conditions.light(), weather: conditions.weather, time: self.seconds, exposure, frame: &self.shown }
     }
 

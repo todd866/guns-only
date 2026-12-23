@@ -11,7 +11,7 @@ pub mod page;
 
 use crate::couch::PLACES;
 use crate::hands::Order;
-use crate::helo::{Ask, HeloFlight, Job, SEA, Sortie};
+use crate::helo::{Ask, FLOATING, HeloFlight, Job, SEA, Sortie};
 use crate::helo_guest::Guest;
 use crate::helo_hands::{self, HeloHands};
 use crate::land::Land;
@@ -46,8 +46,9 @@ pub const SWING: [f64; 2] = [5.0, 10.0];
 const RESTING: f64 = 45.0;
 /// How long an offered seat stays open.
 const OFFER: f64 = 8.0;
-/// How long the names of the controls stay up after a change of seats: so much use of them.
-const LEARNT: f64 = 9.0;
+/// The name of a control goes once it has been used for this long, and all of them after so long in a seat.
+const LEARNT: f64 = 1.6;
+const READ: f64 = 40.0;
 
 /// Something about the people playing, in the middle of the picture for a few seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +65,16 @@ pub enum Banner {
 pub enum Role {
     Pilot,
     Winch,
+}
+
+/// The controls of a seat, by how much they matter in it. For the pilot: where to, how high, and turning. For the operator: the
+/// hook, telling the pilot, and the cable. Then changing seats, whose time is the time in the seat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    First,
+    Second,
+    Third,
+    Seats,
 }
 
 /// How far the pick-up has come. Some wait for a call, which one person makes with a press.
@@ -122,7 +133,7 @@ pub struct Crew {
     pub made: u32,
     /// Whoever has pressed for a call since the last tick.
     pressed: [bool; 2],
-    /// Height of the hook when he had it in his hand.
+    /// Height of the hook when he just leaves the water.
     water: f64,
     /// Went on past ten feet before the power was good.
     pub hasty: bool,
@@ -142,10 +153,11 @@ pub struct Crew {
     /// Whoever holds out their seat to the other, and for how long yet.
     pub offer: Option<(usize, f64)>,
     pub banner: Option<(Banner, f64)>,
-    /// How long each has used the controls of the seat they are in.
-    used: [f64; PLACES],
-    /// The picture is the one from the door.
+    /// How long each has used the controls of the seat they are in: see [`Use`].
+    used: [[f64; 4]; PLACES],
+    /// The picture is the one from the door, and how closely it looks: 0 for the sea all round, 1 for him.
     pub door: bool,
+    close: f64,
     cut: bool,
 
     pub time: f64,
@@ -191,8 +203,9 @@ impl Crew {
             warned: false,
             offer: None,
             banner: None,
-            used: [0.0; PLACES],
+            used: [[0.0; 4]; PLACES],
             door: false,
+            close: 0.0,
             cut: false,
             time: 0.0,
             swing: 0.0,
@@ -237,9 +250,14 @@ impl Crew {
     pub fn many(&self) -> usize {
         self.people.iter().filter(|p| **p).count()
     }
-    /// How long somebody has used the seat they are in.
-    pub fn knows(&self, place: usize) -> bool {
-        self.used[place] > LEARNT
+    /// How plainly the name of a control has to stand there still, 1 to 0.
+    pub fn forgets(&self, place: usize, what: Use) -> f64 {
+        let used = &self.used[place];
+        let over = |t: f64, most: f64| 1.0 - smoothstep(t, most, most + 0.7);
+        let rest = [Use::First, Use::Second].iter().all(|u| used[*u as usize] > LEARNT);
+        // Nobody can try changing seats to find out what it does, so that goes with the others.
+        let done = if what == Use::Seats { if rest { 1.0 } else { 0.0 } } else { 0.0 };
+        over(used[what as usize], if what == Use::Seats { READ } else { LEARNT }).min(over(used[Use::Seats as usize], READ)).min(1.0 - done)
     }
     /// The call that waits for a press from this seat now.
     pub fn due(&self, role: Role) -> Option<&'static str> {
@@ -267,12 +285,16 @@ impl Crew {
                 } else {
                     continue;
                 }
-                self.used[i] = 0.0;
+                self.used[i] = [0.0; 4];
             }
         }
     }
 
     pub fn tell(&mut self, banner: Banner) {
+        if let Banner::Lost(_) = banner {
+            // There is nobody to say yes.
+            self.offer = None;
+        }
         self.banner = Some((banner, 4.5));
     }
 
@@ -301,7 +323,7 @@ impl Crew {
     }
     fn settle(&mut self) {
         self.offer = None;
-        self.used = [0.0; PLACES];
+        self.used = [[0.0; 4]; PLACES];
         self.lines.iter_mut().for_each(Line::rest);
         self.guest = Guest::default();
         self.patter.hush(1.0);
@@ -344,6 +366,7 @@ impl Crew {
                 continue;
             }
             let Some(role) = self.role(i) else { continue };
+            self.used[i][Use::Seats as usize] += dt;
             // A press makes the call that is due, and is nothing else then.
             let mut input = *input;
             if press && self.due(role).is_some() {
@@ -358,23 +381,29 @@ impl Crew {
                         self.ease(ask, flight);
                     }
                     self.ask = ask;
-                    if ask.moves() {
-                        self.used[i] += dt;
-                    }
+                    let (first, second, third) = match &ask {
+                        Ask::Sticks(a, _) => (a.pitch != 0.0 || a.roll != 0.0, a.climb != 0.0, a.yaw != 0.0),
+                        Ask::Thumb(_) => (ask.moves(), ask.moves(), false),
+                    };
+                    self.note([first, second, third], i, dt);
                     // There is one picture, and it chooses itself.
                     orders.extend(given.into_iter().filter(|o| *o != Order::ChangeView && *o != Order::Restart).map(|o| (i, o)));
                 }
                 Role::Winch => {
                     self.lines[i].read(&input, self.ended);
                     let l = &self.lines[i];
-                    if l.run != 0.0 || l.arm != [0.0; 2] || l.call.is_some() {
-                        self.used[i] += dt;
-                    }
+                    self.note([l.run != 0.0, l.call.is_some(), l.arm != [0.0; 2]], i, dt);
                 }
             }
         }
         self.ended = false;
         orders
+    }
+
+    fn note(&mut self, uses: [bool; 3], place: usize, dt: f64) {
+        for (t, on) in self.used[place].iter_mut().zip(uses) {
+            *t += if on { dt } else { 0.0 };
+        }
     }
 
     /// Out in the open all of the stick is seventy metres a second. Over somebody's head it is a walk, the same every way, and
@@ -588,7 +617,8 @@ impl Crew {
         }
         if matches!(stage, Stage::Working) && self.step < Step::Hand {
             self.jolt = 1.0;
-            self.water = w.hook.y;
+            // He is out of the water once the hook is this far above it.
+            self.water = sea(flight) + FLOATING;
             self.patter.hush(1.0);
             self.going = None;
             self.voice.hush();
@@ -620,6 +650,8 @@ impl Crew {
         } else {
             self.step >= Step::Hand || flight.helo.height < HIGH && gap.away() < if self.door { DOOR[1] } else { DOOR[0] }
         };
+        let wanted = if self.step >= Step::Hand { 1.0 } else { 1.0 - smoothstep(gap.away(), 3.0, 14.0) };
+        self.close = if door && !self.door { wanted } else { self.close + (wanted - self.close) * (DT / 0.8) };
         self.cut |= door != self.door;
         self.door = door;
     }
@@ -630,12 +662,14 @@ impl Crew {
 
     /// From behind the open door, looking down past the hook with the nose at the top. A head stays level while the
     /// aircraft moves about under it.
-    pub fn camera(aircraft: &JetFrame) -> (Camera, Seat) {
+    pub fn camera(&self, aircraft: &JetFrame) -> (Camera, Seat) {
         let heading = aircraft.att.heading_pitch_bank().0;
         let eye = aircraft.pos + aircraft.att.rotate(EYE);
-        // The higher it is, the closer it has to look.
-        let fov = 66.0 - 22.0 * smoothstep(aircraft.agl, 14.0, 45.0);
-        (Camera { eye, att: Quat::from_heading_pitch_bank(heading, -deg(DOWN), 0.0), fov_y: deg(fov), near: 0.1 }, Seat::Outside)
+        // Somebody in the water is small from fifty feet, and has to be seen from a sofa. The higher, the closer it looks.
+        let high = smoothstep(aircraft.agl, 14.0, 45.0);
+        let fov = lerp(lerp(66.0, 50.0, high), lerp(38.0, 26.0, high), self.close);
+        let down = lerp(66.0, 81.0, self.close);
+        (Camera { eye, att: Quat::from_heading_pitch_bank(heading, -deg(down), 0.0), fov_y: deg(fov), near: 0.1 }, Seat::Outside)
     }
 
     /// What this person's motors do: heavy and light.
@@ -650,9 +684,13 @@ impl Crew {
     }
 }
 
+/// The sea is level here, and he was floating on it a moment ago.
+fn sea(flight: &HeloFlight) -> f64 {
+    flight.sortie().ship.map_or(0.0, |s| s.from.y)
+}
+
 /// Said of the hook once he is out of the water.
 const LIFTED: u32 = 99;
 
-/// Where the operator's eyes are, body axes, and how far below level they look.
+/// Where the operator's eyes are, body axes.
 const EYE: V3 = v3(2.35, 0.95, -1.15);
-const DOWN: f64 = 74.0;
