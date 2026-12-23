@@ -139,7 +139,11 @@ pub fn reach(drawn: bool, waits: bool) -> f32 {
 pub fn asks(o: &mut Overlay, play: &Play, control: Option<(Move, &'static str)>, hold: &Hold) {
     let shown = control.map(|(control, words)| {
         let easy = words != play.now().map_or("", |d| d.word(false));
-        (control, [words, play.now().map_or("", |d| d.note(easy))])
+        let note = match (play.now(), control) {
+            (Some(Deed::Round | Deed::Low | Deed::Over), Move::Power(_)) => "SPEED FIRST",
+            (deed, _) => deed.map_or("", |d| d.note(easy)),
+        };
+        (control, [words, note])
     });
     let (tall, middle) = hold.large(o.width);
     let most = o.width - 40.0;

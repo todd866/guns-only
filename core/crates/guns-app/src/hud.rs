@@ -1269,6 +1269,7 @@ mod tests {
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let shown = Shown {
                                 back: None,
+                                sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,
                                 camera,
@@ -1281,7 +1282,6 @@ mod tests {
                                 fault: None,
                                 helo: helo.as_ref(),
                                 pair: None,
-                                sofa: &Default::default(),
                                 chooser: 0,
                                 land: &Plain,
                                 runway: Some(runway),
@@ -1361,6 +1361,7 @@ mod tests {
                             settings.comfort.tilted = view == View::Cockpit;
                             let shown = Shown {
                                 back: None,
+                                sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,
                                 camera,
@@ -1373,7 +1374,6 @@ mod tests {
                                 fault: None,
                                 helo: helo.as_ref(),
                                 pair: None,
-                                sofa: &Default::default(),
                                 chooser: 0,
                                 land: &Plain,
                                 runway: Some(runway),

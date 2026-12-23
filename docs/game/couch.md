@@ -75,6 +75,11 @@ book we build from it, and what is not in it is not simulated.
 - With more than two, somebody new gets in each time round.
 - At the end it says which calls were made, how far he swung and whether they stopped at ten feet. There is no clock to beat.
 
+## The first time
+
+Each person has two to four things to try, one at a time under their own heading, with their own button drawn. Doing one ticks it, in any
+order. Nobody is stopped, and left alone it shrinks. It comes once for a seat: the first person's is kept, a guest's until they leave.
+
 If only one person is there, the computer takes the other seat, whichever it is.
 
 ## Plumbing

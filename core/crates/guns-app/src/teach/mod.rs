@@ -335,10 +335,11 @@ impl Teacher {
         self.asked.map_or(Toward::Nothing, |a| a.want.toward)
     }
 
-    /// Put this on the display, if it is not there yet.
+    /// Put this on the display, if it is not there yet, without a word about it.
     pub fn show(&mut self, item: Item) {
-        if !self.known.met(item) {
-            self.meet(item);
+        if self.known.meet(item) {
+            self.unsaved = true;
+            self.lit.push((item, 0.0));
         }
     }
 

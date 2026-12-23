@@ -142,11 +142,7 @@ async function flyTheDemo(map) {
   await heard("page: flying", 240);
   await page.waitForTimeout(3000);
   await page.screenshot({ path: join(out, `${map}-1-first.png`), timeout: 180_000 });
-  // First a draft of the land, soon, and later all of it.
-  await heard("the land has arrived", 600);
-  await page.screenshot({ path: join(out, `${map}-2-draft.png`), timeout: 180_000 });
-  await heard("everything is here", 600);
-  const all = sent;
+  // While it is flying: the demo ends on its pause menu, which is quiet.
   assert(!lines.some(l => l.includes("page: sound at")), "nothing plays before anybody has pressed anything");
   await page.keyboard.press("KeyI");
   await heard("page: sound at", 60);
@@ -155,6 +151,11 @@ async function flyTheDemo(map) {
   const level = await loudness(page);
   console.log(`page: sound is ${level}`);
   assert(level[0] === "running" && level[1] > 0.002, "the flight is heard");
+  // First a draft of the land, soon, and later all of it.
+  await heard("the land has arrived", 600);
+  await page.screenshot({ path: join(out, `${map}-2-draft.png`), timeout: 180_000 });
+  await heard("everything is here", 600);
+  const all = sent;
   await page.screenshot({ path: join(out, `${map}-3-later.png`), timeout: 180_000 });
   well();
   console.log(`${(all / 1e6).toFixed(1)} MB sent in all for ${map}`);

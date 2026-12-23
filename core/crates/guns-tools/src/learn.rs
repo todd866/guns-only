@@ -4,7 +4,7 @@
 
 use crate::offscreen::Stage;
 use guns_app::teach::Move;
-use guns_app::{App, Assets};
+use guns_app::{App, Assets, Craft, CraftAssets, Go};
 use guns_core::{Device, DeviceInput, button, key};
 use guns_render::Quality;
 
@@ -49,19 +49,34 @@ pub fn run(args: &[String]) {
         Some("touch") => Device::Touch,
         _ => Device::Keyboard,
     };
-    let saved = args.get(3..).unwrap_or(&[]).chunks(2).map(|c| c.join(" ")).collect::<Vec<_>>().join("\n");
+    // Another seat than the jet's: the same few things to try, in that.
+    let seat = args.get(3).and_then(|a| match a.as_str() {
+        "helicopter" => Some((Craft::Heron, Go::Hover)),
+        "trainer" => Some((Craft::Swift, Go::SchoolAbout)),
+        _ => None,
+    });
+    let saved = args.get(if seat.is_some() { 4 } else { 3 }..).unwrap_or(&[]).chunks(2).map(|c| c.join(" ")).collect::<Vec<_>>().join("\n");
     let mut stage = Stage::open(size, Quality { scale: 0.6, ..Quality::TV });
     let assets = Assets::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref()).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
     if args.get(2).is_some_and(|a| a == "menu") {
         return menus(&mut stage, folder, size, b"");
     }
+    let saved = if seat.is_some() { format!("begun yes\nview chase\n{saved}") } else { saved };
     let mut app = App::new(Box::new(ground), saved.as_bytes(), false);
     crate::phone(&mut app, device, size);
+    if let Some((craft, go)) = seat {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
+        let files = CraftAssets::read(craft, folder.as_ref()).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+        app.fly_to(go, &DeviceInput::default());
+        app.wants();
+        stage.bring(&mut app, &files);
+    }
     stage.clouds(&app.scene().weather);
     let mut thumb = [0.0; 2];
     // What there was to try and what was being said when the last picture was kept, and frames until the next.
     let (mut was, mut due, mut count) = ((None, None, false), None, 0);
+    let mut held = None;
     let mut show = |stage: &mut Stage, app: &App, t: f64, what: &str| {
         count += 1;
         let jet = &app.frame().player;
@@ -72,7 +87,9 @@ pub fn run(args: &[String]) {
         let t = f64::from(i) / 60.0;
         let caption = app.caption();
         // As quick as anybody who sees it: a third of a second after it is asked.
-        let wish = caption.control.filter(|_| due.is_none());
+        let wish = caption.control.filter(|_| due.as_ref().is_none_or(|(_, w): &(u32, String)| w.ends_with("ticked")));
+        let wish = wish.or(held.filter(|_| due.is_some()));
+        held = wish;
         let input = if i < 40 { DeviceInput { device: device as u32, pads: 1, ..Default::default() } } else { hands(device, wish, i, &mut thumb) };
         app.advance(t, &input);
         let play = app.tries();
@@ -96,7 +113,8 @@ pub fn run(args: &[String]) {
                 due = None;
             }
         }
-        if !app.first_flight() && i > 60 * 4 && due.is_none() {
+        let trying = app.first_flight() || seat.is_some() && app.tries().is_some();
+        if !trying && i > 60 * 4 && due.is_none() {
             break;
         }
     }

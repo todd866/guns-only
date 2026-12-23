@@ -61,7 +61,8 @@ pub const JET: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake, De
 /// With easy flying, or a remote.
 pub const EASY: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake, Deed::Round, Deed::Low, Deed::Up];
 pub const TRAINER: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake];
-pub const HELICOPTER: &[Deed] = &[Deed::Go, Deed::Stop, Deed::Lift, Deed::Turn];
+/// Most flights in it begin on the ground.
+pub const HELICOPTER: &[Deed] = &[Deed::Lift, Deed::Go, Deed::Stop, Deed::Turn];
 /// One thumb and a circle.
 pub const HELICOPTER_BY_THUMB: &[Deed] = &[Deed::Go, Deed::Stop];
 
@@ -173,7 +174,18 @@ impl Play {
         let jet = seen.jet;
         let (_, _, bank) = jet.att.heading_pitch_bank();
         let climb = jet.vel.elevation();
-        let slow = jet.cas < 320.0 * KT && jet.throttle < 0.6;
+        // Nobody has to fly on with the brake out.
+        let slow = jet.cas < 320.0 * KT && jet.throttle < 0.6 || jet.throttle < 0.25;
+        let side = seen.lead.map_or(0.0, |l| wrap_pi((l.pos - jet.pos).heading() - jet.vel.heading()));
+        // Round toward him: over, and pull.
+        let round = || {
+            let side = if bank.abs() > deg(25.0) { bank } else if side.abs() > deg(2.0) { side } else { 1.0 };
+            match to_deg(bank.abs()) {
+                b if b < 38.0 => Move::Fly([side.signum() as f32, 0.0]),
+                b if b > 95.0 => Move::Fly([-bank.signum() as f32, 0.0]),
+                _ => Move::Fly([0.0, 1.0]),
+            }
+        };
         // The next movement of each, and no finer than it has to be: it is for fun.
         let level = || Move::Fly([-bank.signum() as f32, 0.0]);
         let control = match deed {
@@ -184,18 +196,12 @@ impl Play {
             Deed::Stop => Some(Move::LetGo),
             Deed::Turn => Some(Move::Turn(1.0)),
             Deed::Round | Deed::Low if easy => Some(if deed == Deed::Low { Move::Fly([0.0, -1.0]) } else { ahead(seen) }),
-            Deed::Round if slow => Some(Move::Power(1.0)),
+            Deed::Round | Deed::Low if slow && jet.agl > LOW => Some(Move::Power(1.0)),
             // Speed first: all of the power, and the burners for whoever has little of it.
             Deed::Over if climb.abs() < deg(35.0) && (jet.throttle < 0.95 || jet.cas < 340.0 * KT && jet.throttle < 1.6) => Some(Move::Power(1.0)),
-            Deed::Round => {
-                let side = seen.lead.map_or(0.0, |l| wrap_pi((l.pos - jet.pos).heading() - jet.vel.heading()));
-                let side = if bank.abs() > deg(25.0) { bank } else if side.abs() > deg(2.0) { side } else { 1.0 };
-                Some(match to_deg(bank.abs()) {
-                    b if b < 38.0 => Move::Fly([side.signum() as f32, 0.0]),
-                    b if b > 95.0 => level(),
-                    _ => Move::Fly([0.0, 1.0]),
-                })
-            }
+            Deed::Round => Some(round()),
+            // The valley is where he is.
+            Deed::Low if (deg(25.0)..deg(150.0)).contains(&side.abs()) && climb < -deg(5.0) && jet.agl > 1.6 * LOW && (bank * side > 0.0 || bank.abs() < deg(25.0)) => Some(round()),
             Deed::Low if bank.abs() > deg(30.0) => Some(level()),
             Deed::Low => Some(if climb > -deg(14.0) { Move::Fly([0.0, -1.0]) } else { Move::LetGo }),
             // With the wings level, or it is only a turn.
@@ -269,7 +275,7 @@ impl Deed {
             Deed::Up => "UP",
             Deed::Go => "GO",
             Deed::Stop => "LET GO",
-            Deed::Lift => "UP OR DOWN",
+            Deed::Lift => "UP",
             Deed::Turn => "TURN",
             Deed::Say => "CALL IT",
             Deed::Tell => "TELL THE PILOT",
@@ -296,6 +302,6 @@ impl Deed {
     }
     /// Either way will do, so both are drawn.
     pub fn both_ways(self) -> bool {
-        matches!(self, Deed::Roll | Deed::Go | Deed::Lift | Deed::Turn | Deed::Tell | Deed::Cable | Deed::Steady | Deed::Speed)
+        matches!(self, Deed::Roll | Deed::Go | Deed::Turn | Deed::Tell | Deed::Cable | Deed::Steady | Deed::Speed)
     }
 }

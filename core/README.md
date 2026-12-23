@@ -194,6 +194,7 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 
 - `pair/` is the rejoin for two: two `Flight`s, each the other's `Body::Person`, under the rules of `mission/rejoin.rs`. `tests/pair.rs`
   flies it with good and bad hands on every device; `guns pair FOLDER 1920x1080 1` keeps pictures.
+- `teach/sofa.rs` gives each person three or four things to try, the first time in a seat. A scene says what each of them is doing.
 - `guns-render/src/panes.rs` cuts the display. What does not depend on who looks is there once; `App::draw_panes` draws a scene in each. A
   scaler such as MetalFX is not used while there is more than one. `guns time --panes` says what one to four pictures cost.
 

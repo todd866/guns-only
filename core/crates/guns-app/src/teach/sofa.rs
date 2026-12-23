@@ -35,9 +35,10 @@ const TRIED: f64 = 0.3;
 
 /// What one person has in their hands, and what they are doing with it now.
 pub struct Doing {
-    seat: Seat,
-    deeds: &'static [Deed],
-    now: Vec<(Deed, bool)>,
+    pub seat: Seat,
+    pub deeds: &'static [Deed],
+    /// Whether they are doing each of them at this moment.
+    pub now: Vec<(Deed, bool)>,
 }
 
 #[derive(Clone, Debug, Default)]

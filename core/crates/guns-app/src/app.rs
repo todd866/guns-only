@@ -80,6 +80,8 @@ struct Veil {
     thick: f64,
 }
 
+/// After the first mission, while they fly on.
+const MORE: &str = "MORE TO FLY IS IN THE MENU";
 /// To somebody who joins while one person flies.
 const TOGETHER: &str = "PLAYER 2 IS IN. A: FLY THE HOIST TOGETHER";
 /// The first thing said, except on a phone.
@@ -223,6 +225,7 @@ pub struct App {
     struggle: Struggle,
     /// How low the fuel was when anybody last said so: nothing, joker, bingo.
     told_fuel: u8,
+    told_more: bool,
     desk: Option<Desk>,
     /// The page of things to fly, while it is open.
     elsewhere: Option<Elsewhere>,
@@ -354,6 +357,7 @@ impl App {
             school,
             struggle: Struggle::default(),
             told_fuel: 0,
+            told_more: false,
             desk: None,
             elsewhere: None,
             tower: None,
@@ -820,8 +824,9 @@ impl App {
             if self.menu.page == Page::Flying && self.flight.crashed.is_none() && self.run.is_none() && self.helo.is_none() && self.back.is_none() && self.pair.is_none() {
                 self.school.think(&self.now, self.device, step.elapsed);
                 self.unsaved |= self.school.teacher.unsaved();
-                if self.school.finished() {
-                    self.begin_mission(self.first_here());
+                if self.school.finished() && !std::mem::replace(&mut self.told_more, true) {
+                    // They may stay up as long as they like. This is for whoever wants something else.
+                    self.note = Some((MORE, 12.0));
                 }
             }
             self.try_things(step.elapsed);
@@ -1793,7 +1798,8 @@ impl App {
             self.school.sit(seat, deeds);
         }
         let grip = self.school.grip;
-        let did = if seat == Sits::Helicopter { Did { right: grip.right, pull: grip.pull, push: grip.push, turn: grip.turn, jet: &self.now.player } } else { self.school.did(&self.now) };
+        // In the first mission the ring of a thumb and easy hands are told apart from a stick: see school.rs.
+        let did = if seat != Sits::Jet { Did { right: grip.right, pull: grip.pull, push: grip.push, turn: grip.turn, jet: &self.now.player } } else { self.school.did(&self.now) };
         if self.school.practise(&did, Some(deeds), dt) {
             self.play(Cue::GatePassed);
         }
