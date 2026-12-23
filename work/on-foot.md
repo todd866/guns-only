@@ -3,6 +3,7 @@ area: world
 rank: 60
 size: 3h
 state: done
+needs: alaska-map
 skills: rust, words
 files: core/crates/guns-app/src/foot/
 branch: native-foot

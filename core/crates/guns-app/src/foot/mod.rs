@@ -418,7 +418,8 @@ impl Foot {
         } else if self.person.vel.length() > 0.4 && v.left > 0.8 {
             // It comes round behind him in its own time, and not when he walks towards it.
             let off = wrap_pi(self.person.heading - v.yaw);
-            let toward = 1.0 - (off.abs() / std::f64::consts::PI).powi(3);
+            let away = off.abs() / std::f64::consts::PI;
+            let toward = 1.0 - away * away * away;
             v.yaw = wrap_pi(v.yaw + off * toward * lag(dt, 0.9));
         }
         if v.left > 1.5 {
