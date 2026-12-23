@@ -338,6 +338,24 @@ impl Player {
             return self.come_up_beside(f, r.part == Part::Past, pair.ring(ship), out, dt);
         }
         let jet = &f.player;
+        // He says what there is to say. That the other is too fast he sees only when he has done this before.
+        let far = f.others.first().map_or(0.0, |o| (o.pos - jet.pos).length());
+        let faster = f.others.first().map_or(0.0, |o| o.cas - jet.cas);
+        let due = match r.call() {
+            Some("TOO FAST. GO PAST ME") => self.skill != Skill::First && far < 900.0 && faster > 50.0 * KT,
+            _ => true,
+        };
+        self.asked += dt;
+        if r.call().is_some() && due && self.asked > 1.2 {
+            self.asked = 0.0;
+        }
+        if self.asked < 0.1 {
+            match self.device {
+                Device::Remote => out.buttons |= button::CLICK,
+                Device::Keyboard => out.keys |= key::ENTER,
+                _ => out.buttons |= button::A,
+            }
+        }
         let side = if r.turns_right() { 1.0 } else { -1.0 };
         let wobble = if self.skill == Skill::First { 9.0 * sin(self.time * 0.5) } else { 0.0 };
         let bank = if self.time < 2.0 { 0.0 } else { side * (30.0 + wobble) };

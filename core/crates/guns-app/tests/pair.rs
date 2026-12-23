@@ -1,7 +1,7 @@
 //! Two people in two jets on one screen: every pair of hands, good and bad, and then they change about.
 
 use guns_app::pair::{LEAD, WING};
-use guns_app::mission::rejoin::Verdict;
+use guns_app::mission::rejoin::{Part, Verdict};
 use guns_app::scripted::{Player, Skill};
 use guns_app::{App, Go, Page};
 use guns_core::units::to_kt;
@@ -18,11 +18,13 @@ struct Person {
     connected: bool,
     pressing: u32,
     contrary: bool,
+    idle: bool,
+    holding: u32,
 }
 
 impl Person {
     fn new(id: u32, device: Device, skill: Skill, easy: bool) -> Person {
-        Person { id, device, skill, easy, player: hands(device, skill, easy), connected: true, pressing: 0, contrary: false }
+        Person { id, device, skill, easy, player: hands(device, skill, easy), connected: true, pressing: 0, contrary: false, idle: false, holding: 0 }
     }
 }
 fn hands(device: Device, skill: Skill, easy: bool) -> Player {
@@ -67,6 +69,7 @@ impl Sofa {
                     && let Some(ship) = pair.ship_of(place)
                     && self.app.page() == Page::Flying
                     && !pair.is_done()
+                    && !p.idle
                 {
                     input = p.player.of_two(pair, ship, 1.0 / 60.0);
                 }
@@ -74,6 +77,7 @@ impl Sofa {
                     input.left = [0.75, 0.0];
                 }
                 let b = std::mem::take(&mut p.pressing);
+                input.buttons |= p.holding;
                 (input.pressed, input.buttons) = (input.pressed | b, input.buttons | b);
                 held.push(Held { id: p.id, model: 3, input });
             }
@@ -117,10 +121,17 @@ fn two_people_join_and_change_about() {
             let took = s.round();
             let p = s.app.pair().unwrap();
             let (r, st) = (p.rules(), p.steady);
+            let c = r.caller.unwrap();
+            assert!(c.begun);
             println!(
                 "{a:?} and {b:?}, {go}, {:?} leads: {:?} in {took:.0} s, {:.0} kt where {:.0} is the most; he held {:.0} to {:.0} degrees, {:.0} to {:.0} knots",
                 p.lead, r.verdict(), to_kt(r.closing.speed), to_kt(r.closing.most), st.bank[0], st.bank[1], st.knots[0], st.knots[1]
             );
+            // Every second go is far too fast. Somebody who has led before says so, and then it goes well.
+            let leads = [a, b][p.lead.unwrap()];
+            assert_eq!(c.told.is_some(), go % 2 == 1 && leads.1 == Expert, "{c:?}");
+            assert!(go % 2 == 0 || c.seen.is_some());
+            assert!(c.told.is_none() || r.verdict() == Verdict::WentPast, "{:?}", r.verdict());
             well += u32::from(matches!(r.verdict(), Verdict::Joined | Verdict::WentPast));
             assert!((20.0..180.0).contains(&took));
             let lead = p.lead;
@@ -220,4 +231,32 @@ fn the_menu_is_about_whoever_opened_it() {
     s.pictures(60);
     s.press(1, button::MENU);
     assert_eq!((s.app.page(), s.app.chooser()), (Page::Paused, 1));
+}
+
+/// Whoever joins is not shown how fast it looks: that is for the leader to say. If he says nothing the other sees it late.
+#[test]
+fn a_leader_says_when_to_begin_and_when_to_go_past() {
+    let mut s = Sofa::new(vec![Person::new(1, Device::Pad, Skill::Expert, true), Person::new(2, Device::Pad, Skill::Expert, true)]);
+    let call = |s: &Sofa| s.app.pair().unwrap().rules().call();
+    // Nobody's hands on anything, or the scripted leader would say it.
+    for p in &mut s.people {
+        p.idle = true;
+    }
+    s.app.fly_to(Go::Pair, &DeviceInput::default());
+    s.pictures(60 * 3);
+    assert!(call(&s).is_some_and(|c| c.starts_with("TWO, REJOIN")));
+    assert_eq!(s.app.pair().unwrap().rules().now, 0.0, "they fly on until he calls");
+    // Held it looks, and says nothing. Tapped it calls.
+    s.people[0].holding = button::A;
+    s.pictures(60);
+    s.people[0].holding = 0;
+    s.pictures(5);
+    assert_eq!(s.app.pair().unwrap().rules().now, 0.0);
+    s.press(0, button::A);
+    s.pictures(60 * 2);
+    assert_eq!(call(&s), Some("TOO FAST. GO PAST ME"));
+    s.press(0, button::A);
+    s.pictures(3);
+    let r = s.app.pair().unwrap().rules();
+    assert!(r.part == Part::Past && r.caller.unwrap().told.is_some());
 }

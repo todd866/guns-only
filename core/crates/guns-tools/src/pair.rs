@@ -65,12 +65,13 @@ impl Show<'_> {
         self.frames(2, None);
     }
     fn fresh(&mut self) {
-        self.people = hands();
+        // Whoever leads now has done it before, and says what he sees.
+        self.people = hands([Skill::Expert; 2]);
     }
 }
 
-fn hands() -> [Player; 2] {
-    [Skill::Expert, Skill::First].map(|s| {
+fn hands(skills: [Skill; 2]) -> [Player; 2] {
+    skills.map(|s| {
         let mut p = Player::new(Device::Pad, s);
         p.easy = true;
         p
@@ -86,7 +87,7 @@ pub fn run(args: &[String]) {
     let ground = stage.load_all(&files).expect("files that load");
     let app = App::new(Box::new(ground), b"begun yes\nflying easy\nview chase", false);
     std::fs::create_dir_all(dir).expect("a folder to write in");
-    let mut s = Show { stage, app, time: 0.0, people: hands(), connected: [true; 2], pressing: [0; 2], dir, only: rest.get(2) };
+    let mut s = Show { stage, app, time: 0.0, people: hands([Skill::Expert, Skill::First]), connected: [true; 2], pressing: [0; 2], dir, only: rest.get(2) };
     s.app.fly_free();
     s.frames(5, None);
     s.press(0, button::UP);
@@ -107,6 +108,8 @@ pub fn run(args: &[String]) {
     s.press(1, button::A);
     s.fresh();
     s.frames(60, Some("08-changed"));
+    s.until(|p| p.ships[1].shown.wing.distance < 960.0);
+    s.frames(1, Some("08b-seen"));
     s.until(|p| p.rules().part == Part::Past);
     s.frames(150, Some("09-too-fast"));
     s.until(|p| p.rules().past.is_some());
