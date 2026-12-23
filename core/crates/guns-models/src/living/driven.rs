@@ -281,6 +281,25 @@ pub fn chock() -> Solid {
     s
 }
 
+/// The arm of a gate, red and white, with a weight behind its post.
+pub fn barrier() -> Solid {
+    let mut s = Solid::default();
+    const RED: Ink = ink([0.42, 0.020, 0.014], Stuff::Paint);
+    for k in 0..9 {
+        let (z, thin) = (0.10 + 0.58 * k as f32, 0.062 - 0.003 * k as f32);
+        s.block([-0.028, -thin, z], [0.028, thin, z + 0.58], if k % 2 == 0 { &WHITE } else { &RED });
+    }
+    s.block([-0.10, -0.16, -0.62], [0.10, 0.12, -0.12], &IRON);
+    s
+}
+/// What it turns on.
+pub fn booth() -> Solid {
+    let mut s = Solid::default();
+    s.block([-0.20, 0.0, -0.22], [0.20, 1.02, 0.22], &STEEL);
+    s.block([-0.23, 1.02, -0.25], [0.23, 1.10, 0.25], &AMBER);
+    s
+}
+
 /// Paint on the ground, a metre of it along z.
 pub fn line() -> Solid {
     let mut s = Solid::default();

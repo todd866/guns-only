@@ -92,7 +92,7 @@ impl Group {
             Group::ForTwo => "TWO PEOPLE AT ONE SCREEN",
             Group::School => "LAND, LOOP AND JOIN UP, A STEP AT A TIME",
             Group::Helicopter => "HOVER, LAND WHERE THERE IS NO RUNWAY, LIFT PEOPLE",
-            Group::Ground => "ON WHEELS, AT ELMENDORF AND OUT OF ITS GATES",
+            Group::Ground => "ON FOOT AND ON WHEELS, AT ELMENDORF AND OUT OF ITS GATES",
         }
     }
 
@@ -105,7 +105,7 @@ impl Group {
             Group::ForTwo => &[Go::Crew, Go::Back, Go::Pair, Go::NoRadio],
             Group::School => &[Go::Land, Go::SchoolFollow, Go::Follow, Go::Lead, Go::Loop, Go::Closed, Go::First],
             Group::Helicopter => &[Go::Still, Go::Clearing, Go::Ship, Go::Rescue, Go::Lift, Go::Dusk, Go::Snow, Go::Auto],
-            Group::Ground => &[Go::Drive, Go::Tow],
+            Group::Ground => &[Go::Errand, Go::Drive, Go::Tow],
         }
     }
 

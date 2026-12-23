@@ -1,0 +1,126 @@
+//! Whether an errand can be done: every place is on the map and can be stood on, and there is a way from each to the next.
+//! For `guns errands` and the tests; the game never asks.
+
+use super::errand::{self, By, Errand, Gives, How, Place};
+use super::guest::{is_free, on_foot};
+use super::Foot;
+use crate::land::Land;
+use crate::wheels::guest::by_road;
+use guns_core::math::{sq, wrap_pi};
+use guns_core::units::{deg, to_deg};
+use guns_render::guns_life::Country;
+use guns_render::guns_world::roads::Kind;
+
+/// Farther than this nobody walks for an errand, metres.
+const WALK: f64 = 900.0;
+/// A place for a truck is on a road or this near to its edge.
+const BESIDE: f64 = 3.0;
+
+fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (sq(a[0] - b[0]) + sq(a[1] - b[1])).sqrt()
+}
+
+pub fn place(p: &Place, land: &dyn Land, country: Option<&dyn Country>) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let mut say = |what: String| wrong.push(format!("{}: {what}", p.name));
+    let height = land.height(p.at[0], p.at[1]);
+    if p.at.iter().any(|v| v.abs() > 61_000.0) || !height.is_finite() {
+        say("is not on the map".into());
+        return wrong;
+    }
+    let roads = land.built().map(|b| b.roads.clone());
+    let nearest = roads.as_ref().and_then(|r| {
+        let open = |w: &usize| !r.ways[*w].tunnel && !matches!(r.ways[*w].kind, Kind::Rail | Kind::Taxiway);
+        r.near(p.at, 60.0).into_iter().filter(open).map(|w| (r.away(w, p.at), w)).min_by(|a, b| a.0.total_cmp(&b.0))
+    });
+    match p.how {
+        How::Road | How::Gate => match (nearest, &roads) {
+            (Some((far, w)), Some(r)) => {
+                let way = &r.ways[w];
+                if far > 0.5 * way.width + BESIDE {
+                    say(format!("is {far:.0} m from the nearest road"));
+                }
+                if p.how == How::Gate {
+                    // Across it, and in the middle.
+                    let steps = (way.length / 0.5) as usize;
+                    let along = (0..=steps).map(|k| r.along(w, k as f64 * 0.5)).min_by(|a, b| apart(a.0, p.at).total_cmp(&apart(b.0, p.at))).expect("a road has a beginning");
+                    let off = to_deg(wrap_pi(along.1 - deg(p.heading_deg))).abs();
+                    let off = off.min(180.0 - off);
+                    if apart(along.0, p.at) > 0.8 {
+                        say(format!("is {:.1} m from the middle of its road, which is at {:.1} {:.1}", apart(along.0, p.at), along.0[0], along.0[1]));
+                    }
+                    if off > 4.0 {
+                        say(format!("stands {off:.0} degrees askew: the road runs at {:.1}", to_deg(along.1).rem_euclid(360.0)));
+                    }
+                }
+            }
+            _ => say("has no road near it".into()),
+        },
+        How::Foot | How::Jet => {}
+    }
+    if p.how != How::Jet && !is_free(p.at, land, country) {
+        say("is in water, or something stands there".into());
+    }
+    wrong
+}
+
+/// Everything that is wrong with it, and how long each leg is, metres.
+pub fn errand(e: &Errand, land: &dyn Land, country: Option<&dyn Country>) -> (Vec<String>, Vec<f64>) {
+    let (mut wrong, mut long) = (Vec::new(), Vec::new());
+    for p in std::iter::once(&e.from).chain(e.legs.iter().map(|l| &l.1)) {
+        wrong.extend(place(p, land, country));
+    }
+    let mut from = e.from.clone();
+    for (k, (by, to)) in e.legs.iter().enumerate() {
+        let far = |way: &[[f64; 2]]| way.windows(2).map(|p| apart(p[0], p[1])).sum::<f64>();
+        match by {
+            By::Truck => {
+                if from.how != How::Road || to.how != How::Road {
+                    wrong.push(format!("{} to {}: a truck goes from a road to a road", from.name, to.name));
+                    continue;
+                }
+                let way = land.built().map(|b| by_road(&b.roads, from.at, to.at)).unwrap_or_default();
+                match way.last() {
+                    Some(end) if apart(*end, to.at) < 60.0 && apart(way[0], from.at) < 120.0 => long.push(far(&way)),
+                    _ => wrong.push(format!("{} to {}: there is no way by road", from.name, to.name)),
+                }
+            }
+            By::Foot => {
+                // What stands about where he walks is in his way as it will be then.
+                let mut f = Foot::new(e.clone(), Vec::new(), land);
+                f.leg = k;
+                let solids: Vec<_> = crate::wheels::parked();
+                match on_foot(from.at, f.goal_at(), WALK, &solids, land, country) {
+                    Some(way) => long.push(far(&way)),
+                    None => wrong.push(format!("{} to {}: there is no way on foot of less than {WALK:.0} m", from.name, to.name)),
+                }
+            }
+        }
+        from = to.clone();
+    }
+    if let (Gives::Flight(go), Some(last)) = (e.gives, e.legs.last())
+        && (go.map() != land.map() || last.1.how != How::Jet)
+    {
+        wrong.push(format!("gives a flight, and ends at {}, which is no jet on that map", last.1.name));
+    }
+    if e.says.len() > 150 {
+        wrong.push(format!("says {} letters; 150 fit", e.says.len()));
+    }
+    (wrong, long)
+}
+
+/// All of those that come with the game.
+pub fn all(land: &dyn Land, country: Option<&dyn Country>) -> Vec<(String, Vec<String>, Vec<f64>)> {
+    let places = match errand::places(errand::PLACES) {
+        Ok(places) => places,
+        Err(e) => return vec![("places.txt".into(), vec![e], Vec::new())],
+    };
+    let mut told = vec![("places.txt".to_string(), places.iter().flat_map(|p| place(p, land, country)).collect::<Vec<_>>(), Vec::new())];
+    for (name, text) in errand::ERRANDS {
+        told.push(match Errand::read(text, &places) {
+            Ok(e) => { let (wrong, long) = errand(&e, land, country); (name.into(), wrong, long) }
+            Err(e) => (name.into(), vec![e], Vec::new()),
+        });
+    }
+    told
+}

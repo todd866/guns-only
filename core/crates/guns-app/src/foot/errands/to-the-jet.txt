@@ -1,0 +1,10 @@
+# See errand.rs for what each line means.
+title: TO THE JET
+asks: THE DUTY DESK
+says: The truck's wanted at the ramp. Leave it by the road, and walk out to your jet.
+from: gate-road
+by: truck
+to: ramp-road
+by: foot
+to: own-jet
+gives: flight alaska-ramp-06

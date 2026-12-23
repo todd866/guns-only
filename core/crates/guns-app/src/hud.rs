@@ -54,6 +54,8 @@ pub struct Shown<'a> {
     pub helo: Option<&'a HeloPlay>,
     /// The tug or the truck, when it is that.
     pub wheels: Option<(&'a crate::wheels::Wheels, crate::wheels::page::View<'a>)>,
+    /// On foot, or in his truck.
+    pub foot: Option<(&'a crate::foot::Foot, crate::foot::page::View<'a>)>,
     /// A jet on tow, when it is that.
     pub tow: Option<(&'a crate::tow::Tow, crate::tow::page::View<'a>)>,
     /// Two people with a jet each.
@@ -171,6 +173,10 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         if s.menu.page == Page::Flying {
             crate::tow::page::draw(&mut o, tow, view);
         }
+    } else if let Some((foot, view)) = &s.foot {
+        if s.menu.page == Page::Flying {
+            crate::foot::page::draw(&mut o, foot, view);
+        }
     } else if let Some((wheels, view)) = &s.wheels {
         if s.menu.page == Page::Flying {
             crate::wheels::page::draw(&mut o, wheels, view);
@@ -236,7 +242,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
     } else if let Some((words, ink)) =
-        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.nordo.is_none() && s.bush.is_none() && s.pair.is_none() && s.wheels.is_none() && s.tow.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
+        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.nordo.is_none() && s.bush.is_none() && s.pair.is_none() && s.wheels.is_none() && s.foot.is_none() && s.tow.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
     {
         note(&mut o, s, &words, 250.0, ink);
     }
@@ -319,7 +325,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let drawn = draws_hands(s);
         if drawn {
             let easy = s.settings.easy || s.device == Device::Remote;
-            grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), s.wheels.is_some(), easy);
+            grip::live(&mut o, &learn.grip, &hold, learn.play.filter(|_| small).and_then(|p| p.now()), s.helo.is_some(), s.wheels.is_some() || s.foot.is_some(), easy);
         }
         // Two people have their own headings there, and the way is in the menu.
         if s.pair.is_none() && s.helo.is_none_or(|h| h.crew.is_none()) {
@@ -349,7 +355,7 @@ pub(crate) fn words_go_up(view: View, jet: &JetFrame) -> bool {
 
 /// Whether the live drawing of the controls is in the corner.
 fn draws_hands(s: &Shown) -> bool {
-    s.learn.hands && s.settings.help && s.back.is_none() && s.nordo.is_none() && s.bush.is_none() && s.pair.is_none() && s.tow.is_none() && s.helo.is_none_or(|h| h.crew.is_none())
+    s.learn.hands && s.settings.help && s.back.is_none() && s.foot.as_ref().is_none_or(|f| f.0.drives) && s.nordo.is_none() && s.bush.is_none() && s.pair.is_none() && s.tow.is_none() && s.helo.is_none_or(|h| h.crew.is_none())
 }
 
 fn note(o: &mut Overlay, s: &Shown, words: &str, y: f32, ink: Ink) {
@@ -1032,7 +1038,10 @@ pub mod words {
         if s.tow.is_some() {
             return on_tow(s.device);
         }
-        if s.wheels.is_some() {
+        if let Some((foot, _)) = &s.foot && !foot.drives {
+            return walking(s.device);
+        }
+        if s.wheels.is_some() || s.foot.is_some() {
             return at_the_wheel(s.device);
         }
         if s.nordo.is_some() {
@@ -1137,6 +1146,15 @@ pub mod words {
     }
 
     /// The tug and the truck.
+    pub fn walking(device: Device) -> &'static [(&'static str, &'static str)] {
+        match device {
+            Device::Pad => &[("LEFT STICK", "WALK. ALL THE WAY: RUN"), ("RIGHT STICK", "LOOK"), ("A", "WHAT THE SCREEN SAYS"), ("R3", "THE OTHER VIEW")],
+            Device::Remote => &[("SLIDE", "WALK. ALL THE WAY: RUN"), ("CLICK", "WHAT THE SCREEN SAYS"), ("PLAY / PAUSE", "THE OTHER VIEW")],
+            Device::Touch => &[("SLIDE", "WALK. ALL THE WAY: RUN"), ("TAP THE WORDS", "DO WHAT THEY SAY"), ("TAP MENU", "THE REST")],
+            _ => &[("ARROWS", "WALK. KEPT DOWN: RUN"), ("SPACE", "WHAT THE SCREEN SAYS"), ("C", "THE OTHER VIEW"), ("I J K L", "LOOK")],
+        }
+    }
+
     pub fn at_the_wheel(device: Device) -> &'static [(&'static str, &'static str)] {
         match device {
             Device::Pad => &[
@@ -1484,6 +1502,7 @@ mod tests {
                                 bush: None,
                                 nordo: None,
                                 wheels: None,
+                                foot: None,
                                 tow: None,
                                 sofa: &Default::default(),
                                 menu: &menu,
@@ -1581,6 +1600,7 @@ mod tests {
                                 bush: None,
                                 nordo: None,
                                 wheels: None,
+                                foot: None,
                                 tow: None,
                                 sofa: &Default::default(),
                                 menu: &menu,

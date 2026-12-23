@@ -111,6 +111,11 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
 - `guns drive FOLDER 1280x720 truck behind 2 10 power` slides the truck about and keeps pictures, `to:EAST,NORTH@13` in place of
   `power` goes there by road, and `guns tow FOLDER 1280x720 10 good two` tows the jet with two people. `cargo test -p guns-app --test
   drive -- --ignored --nocapture` lists where the roads are too rough for a car.
+- `guns-app/src/foot` is a person out of the seat. `person.rs` walks and runs, and is stopped by what stops a truck; `hands.rs` is the
+  same stick and one button as in the air. A `Point` is anything walked or driven up to: a place, a prompt and an outcome. `gate.rs`
+  is the first of them. `errand.rs` reads an errand from a text file: see [content.md](../docs/game/content.md).
+- `guns errands [FILE...]` checks that every place in an errand is there, dry and clear, and can be reached the way it says.
+  `guns foot FOLDER 1280x720 pad|keyboard|remote|phone behind|eyes [FROM TO EVERY]` plays one and keeps pictures.
 - `guns-app/src/nordo`: `signs.rs` is what a hand can look like, `hand.rs` turns held and tapped buttons into signs, `talk.rs` is who
   says what and who takes it for what, `home.rs` is the flying, `guest.rs` is the game when it is one of them, and people for tests.
 - `App::talk_with_hands(round, seats)` starts it. The same round and the same buttons give the same misunderstandings.
