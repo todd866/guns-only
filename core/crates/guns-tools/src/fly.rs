@@ -2,6 +2,8 @@
 
 use crate::offscreen::Stage;
 use guns_app::flight::Begin;
+use guns_app::mission::rejoin::Part;
+use guns_app::scripted::{Player, Skill};
 use guns_app::{App, Assets, Go, Traveller};
 use guns_core::frame::{Leg, StartStep, WingPhase};
 use guns_core::math::{G0, atan2, cos, wrap_pi};
@@ -267,6 +269,56 @@ pub fn wing(args: &[String]) {
     shoot(&mut app, &mut fly, Hand::Off, "11-blind");
     until(&mut app, &mut fly, Hand::Off, "answered", &|a| a.frame().wing.blind.is_some_and(|t| t > 6.0));
     shoot(&mut app, &mut fly, Hand::On, "12-visual");
+}
+
+/// A rejoin in a turn, by a scripted player: `guns rejoin FOLDER [WxH] [detail] [pad|touch|remote] [go] [first|expert]`. On
+/// the way in, too fast, going past, coming back, beside him, and the page at the end.
+pub fn rejoin(args: &[String]) {
+    let (mut stage, mut app, size, folder) = begin(args, false, b"begun yes\nview chase");
+    let word = |i: usize| args.get(i).map_or("", String::as_str);
+    let device = match word(3) {
+        "touch" => Device::Touch,
+        "remote" => Device::Remote,
+        _ => Device::Pad,
+    };
+    crate::phone(&mut app, device, size);
+    app.fly_to(Go::Follow, &DeviceInput::default());
+    let go: u32 = word(4).parse().unwrap_or(0);
+    for _ in 0..go {
+        app.another_go();
+    }
+    let mut player = Player::new(device, if word(5) == "expert" { Skill::Expert } else { Skill::First });
+    let (mut time, mut taken, mut waits) = (1.0, Vec::new(), 0);
+    while time < 260.0 {
+        time += 1.0 / 60.0;
+        let input = player.input(&app, 1.0 / 60.0);
+        app.advance(time, &input);
+        let Some(run) = app.run() else { break };
+        let r = run.rejoin().expect("a rejoin");
+        let name = match r.part {
+            _ if run.stage == guns_app::mission::Stage::Done => "7-end",
+            Part::Coming if r.past.is_some() => "",
+            Part::Coming if r.now > 4.0 && app.frame().wing.distance > 500.0 => "1-coming",
+            Part::Coming if app.frame().wing.distance < 240.0 => "2-nearly",
+            Part::Past if r.past.is_none() => "3-too-fast",
+            Part::Past => "4-past",
+            Part::Back => "5-back",
+            Part::Beside => "6-beside",
+            _ => "",
+        };
+        // Some way into each part, when it looks like itself.
+        waits = if name.is_empty() || taken.contains(&name) { 0 } else { waits + 1 };
+        if waits > 96 - (LEAD * 60.0) as u32 {
+            stage.draw(&app.scene());
+        }
+        if waits >= 96 {
+            keep(&mut stage, &app, size, format!("{folder}/{name}.png"));
+            taken.push(name);
+            if name == "7-end" {
+                break;
+            }
+        }
+    }
 }
 
 /// Hands on a stick and a throttle.

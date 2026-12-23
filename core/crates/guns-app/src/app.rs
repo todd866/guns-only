@@ -1156,7 +1156,6 @@ impl App {
             Go::TakeOff | Go::TakeOff24 | Go::TakeOff06 => Begin::Runway,
             Go::Land | Go::Break06 | Go::Break24 => Begin::Overhead,
             Go::StraightIn | Go::Palmer => Begin::StraightIn,
-            Go::Follow => Begin::Join,
             Go::Ramp | Go::Ramp06 => Begin::Ramp,
             _ => Begin::Air,
         };
@@ -1745,6 +1744,14 @@ impl App {
         self.fly_free();
     }
 
+    /// The mission from the beginning, as from the button at its end.
+    pub fn another_go(&mut self) {
+        if let Some(run) = &mut self.run {
+            run.restart();
+            self.begin_pass();
+        }
+    }
+
     /// In to his wing, and from there under him: what X does.
     pub fn closer(&mut self) {
         self.flight.wing.closer_or_across();
@@ -2026,6 +2033,8 @@ impl App {
             note: self.note.map(|(words, _)| words),
             glass: self.glass,
             comfort: &self.settings.comfort,
+            wing: &self.shown.wing,
+            helped: self.settings.help,
         });
         hud::draw(
             &Shown {

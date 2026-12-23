@@ -50,6 +50,10 @@ pub struct Wing {
     pub help: Help,
     /// Everybody on a taxiway has been told to stand still.
     pub hold: bool,
+    /// The power is the player's to work even with help on, until he is beside the leader and nearly still.
+    pub own_power: bool,
+    /// Somewhere to lead him to instead of straight to his place, and how fast it is moving.
+    pub aim: Option<(V3, V3)>,
     /// On the way under the leader to his other side.
     cross: Option<Cross>,
     facts: WingFrame,
@@ -285,7 +289,8 @@ impl Wing {
         // How far his nose is behind the player's.
         let ahead = -to.dot(axes[2]);
         let fit = place.fit();
-        let steady = off.length() < fit.near && (lead.vel - me.vel).length() < fit.steady;
+        // Holding still beside him, which in a turn is going slower on the inside and faster outside.
+        let steady = off.length() < fit.near && (place.moving(&lead).1 - me.vel).length() < fit.steady;
         let still = was.phase == WingPhase::Settled && off.length() < fit.adrift;
         let arriving = if steady { was.arriving + DT } else { 0.0 };
         let in_view = distance < SPECK && to.unit_or(V3::FORWARD).dot(player.att.forward()) > -0.35;
@@ -305,8 +310,11 @@ impl Wing {
         let settled = if phase == WingPhase::Settled { was.settled + DT } else { 0.0 };
         let blind = (phase == WingPhase::Lost).then(|| was.blind.map_or(0.0, |t| t + DT));
         // Whoever has lost him turns away from where he was, says so, and hears where he is.
-        let cue = if blind.is_some_and(|t| t < ANSWERED) { self.away_from(player, to, blind == Some(0.0)) } else { assist::cue(me, &lead, &place) };
-        self.facts = WingFrame { lead: Some(id), place: there, off, distance, closing, phase, settled, arriving, since, cue, blind, overtake: join::overtake(-off.z), broke, crossing: self.crossing(), ..self.facts };
+        let cue = if blind.is_some_and(|t| t < ANSWERED) { self.away_from(player, to, blind == Some(0.0)) } else {
+            let (there, moving) = self.aim.unwrap_or_else(|| place.on_the_way(me, &lead));
+            assist::cue(me, &lead, there, moving)
+        };
+        self.facts = WingFrame { lead: Some(id), place: there, off, distance, closing, phase, settled, arriving, since, cue, blind, detour: self.aim.is_some() && distance < 600.0, overtake: join::overtake(-off.z), broke, crossing: self.crossing(), ..self.facts };
         if broke == Some(0.0) {
             return Some(EventKind::BrokeAway);
         }
@@ -335,6 +343,11 @@ impl Wing {
             self.away = V3::from_heading(way, 0.0);
         }
         self.away
+    }
+
+    /// Whether help works the power for him now.
+    pub fn keeps_the_power(&self) -> bool {
+        self.help == Help::All && (!self.own_power || self.facts.distance < 170.0 && self.facts.closing.abs() < 7.0)
     }
 
     pub fn facts(&self) -> WingFrame {
