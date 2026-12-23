@@ -269,6 +269,8 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `north.wgsl` is the ground of a northern map, chosen when the pipelines are made, so that neither map pays for
   the other. Call `land.expect(map)` before the first picture to make them early.
 - Stand on `guns_app::Terrain`, not on the ground alone, wherever buildings matter: it knows their roofs.
+  `roof` is for a jet, `struck` for anything with a size, and `deck` is a level roof that a helicopter can stand on. The first
+  map's village and airfield are not in it, and nothing runs into those.
 - A web page begins with a draft of the map: `Pack::is_draft`, and `draft` in apps/web/pack.py.
 - `assets/scenery/scenery.gws` holds trees and buildings. `pack.py` beside it makes it from the
   scenery kit.
