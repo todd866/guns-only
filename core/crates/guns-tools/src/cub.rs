@@ -50,7 +50,7 @@ fn bar(args: &[String]) {
     let mut app = App::new(Box::new(ground), format!("begun yes\nover alaska-knik\nview {view}").as_bytes(), false);
     app.bring_to_life(stage.land());
     app.set_shape(size);
-    let glass = (by == "phone").then(|| guns_app::Glass { tall: size.1 as f32, edges: if size.0 > size.1 { [47.0, 0.0, 47.0, 21.0] } else { [0.0, 47.0, 0.0, 34.0] } });
+    let glass = (by == "phone").then_some(guns_app::Glass { tall: size.1 as f32, edges: if size.0 > size.1 { [47.0, 0.0, 47.0, 21.0] } else { [0.0, 47.0, 0.0, 34.0] } });
     app.set_glass(glass);
     let none = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
     let craft = CraftAssets::read(Craft::Cub, folder).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
