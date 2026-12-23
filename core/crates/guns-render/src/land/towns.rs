@@ -41,6 +41,7 @@ const TIMBER: u8 = 13;
 const STEEL: u8 = 14;
 const CAR: u8 = 15;
 const CABIN: u8 = 16;
+const CONTAINER: u8 = 17;
 
 /// What stands in one square: a range of rows, those that look largest first.
 #[repr(C)]
@@ -88,7 +89,16 @@ pub fn raise(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, to
             pylon(at, foot, b, &mut put);
         } else if b.build == Build::Fence {
             fence(at, ground, b, &mut put);
-        } else {
+        } else if b.build == Build::Pier {
+            pier(at, b, &mut put);
+        } else if b.build == Build::Containers {
+            // Each its own colour, which comes from where it is.
+            for k in 0..(b.height / 2.5).round() as i32 {
+                put(V3 { x: at[0] + k as f64 * 0.125, y: foot + 2.5 * k as f64, z: at[1] }, Building { height: 2.5, ..*b }, CONTAINER);
+            }
+        } else if matches!(b.build, Build::Tank | Build::Silo) {
+            round(at, foot, b, &mut put);
+        } else if !b.build.is_aircraft() {
             put(V3 { x: at[0], y: foot, z: at[1] }, *b, b.build as u8);
         }
         if b.build == Build::Tower {
@@ -205,6 +215,33 @@ fn crown(foot: f64, b: &Building, put: Put<'_>) {
     }
     if b.height > 45.0 && pick(4) < 0.6 {
         put(V3 { x: b.at[0] as f64, y: up, z: b.at[1] as f64 }, Building { length: 0.9, width: 0.9, height: 9.0 + 12.0 * pick(5), build: Build::Mast, ..*b }, Build::Mast as u8);
+    }
+}
+
+/// Boxes laid across one another, whose ends make a round thing of twelve sides, or of eight if it is small.
+fn round(at: [f64; 2], foot: f64, b: &Building, put: Put<'_>) {
+    let across = if b.length > 9.0 { 6 } else { 4 };
+    let half = core::f32::consts::PI / across as f32 * 0.5;
+    for k in 0..across {
+        let slice = Building { heading: half * 2.0 * k as f32, width: b.length * half.tan(), ..*b };
+        put(V3 { x: at[0], y: foot + 0.02 * k as f64, z: at[1] }, slice, b.build as u8);
+    }
+}
+
+/// Height of the top of a dock over the sea.
+pub const DECK: f64 = 8.5;
+
+/// A slab, and the piles it stands on in rows of three.
+fn pier(at: [f64; 2], b: &Building, put: Put<'_>) {
+    put(V3 { x: at[0], y: DECK - 1.5, z: at[1] }, *b, CONCRETE);
+    let (s, c) = (b.heading as f64).sin_cos();
+    let rows = (b.length / 11.0).ceil().max(1.0) as i32;
+    for k in 0..rows {
+        let along = (k as f64 + 0.5) / rows as f64 * b.length as f64 - b.length as f64 * 0.5;
+        for across in [-0.42, 0.0, 0.42].map(|v| v * b.width as f64) {
+            let p = [at[0] + s * along + c * across, at[1] + c * along - s * across];
+            put(V3 { x: p[0], y: -2.0, z: p[1] }, Building { at: p.map(|v| v as f32), length: 0.9, width: 0.9, height: DECK as f32 + 0.5, ..*b }, TIMBER);
+        }
     }
 }
 

@@ -114,6 +114,7 @@ impl Places {
         }
         if let Some(built) = built {
             super::base::furnish(&mut p, kit, ground, built)?;
+            super::city::furnish(&mut p, kit, ground, built)?;
         }
         map.runways.iter().filter(|r| r.lit).for_each(|r| p.light(r));
         p.settled = p.standing.len();
@@ -194,6 +195,15 @@ impl Places {
         // The straw of a roof and the ivy on a ruin.
         let tint = [103, 109, 66, ALWAYS];
         let placed = Placed { at: (at - self.origins[origin]).to_f32(), scale: 1.0, turn: turned(heading), tint, tall: kit.items[item].height(), origin: origin as u32 };
+        self.standing.push(Standing { item, at, heading, placed });
+        Ok(())
+    }
+
+    /// The same at a height of its own, over water or on a deck.
+    pub(super) fn stand_at(&mut self, kit: &Kit, name: &str, at: V3, heading: f64) -> Result<(), LandError> {
+        let item = kit.find(name)?;
+        let origin = (0..ORIGINS).min_by(|a, b| (self.origins[*a] - at).length_sq().total_cmp(&(self.origins[*b] - at).length_sq())).unwrap_or(0);
+        let placed = Placed { at: (at - self.origins[origin]).to_f32(), scale: 1.0, turn: turned(heading), tint: [0, 0, 0, ALWAYS], tall: kit.items[item].height(), origin: origin as u32 };
         self.standing.push(Standing { item, at, heading, placed });
         Ok(())
     }
