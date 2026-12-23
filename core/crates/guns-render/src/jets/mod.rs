@@ -20,6 +20,7 @@ mod rank;
 mod rotors;
 mod seen;
 mod sheet;
+mod signs;
 mod sunmap;
 mod sunview;
 mod vapour;
@@ -212,6 +213,11 @@ impl Jets {
         self.hangar.load(gpu, &self.pipelines.skin_layout, &self.sheen, files)
     }
 
+    /// Make the pilot who talks with his hands ready to be drawn.
+    pub fn make_signer(&mut self, gpu: &Gpu) -> Result<(), ModelError> {
+        self.hangar.make_signer(gpu, &self.pipelines.skin_layout, &self.sheen)
+    }
+
     pub fn load_cockpit(&mut self, gpu: &Gpu, files: &CockpitFiles<'_>) -> Result<(), ModelError> {
         self.load_cockpit_of(gpu, JetKind::F22, files)
     }
@@ -271,7 +277,7 @@ impl Jets {
             .iter()
             .map(|(jet, _, _)| {
                 // The outline is of the whole thing, so a ship would seem to stand in its own shadow.
-                if jet.kind == JetKind::Ship {
+                if matches!(jet.kind, JetKind::Ship | JetKind::Signer) {
                     return None;
                 }
                 let seen = seen::seen(camera, size, ground::landing(jet, view.sun)?, 25.0);
@@ -294,7 +300,7 @@ impl Jets {
             // The first shadow map is the player's even when he is out of the picture. From his seat
             // the cockpit has it, and what he sees of his jet takes the next.
             let slot = usize::from(inside) + if jet.id == player.id { 0 } else { self.ranks.of(jet.id).saturating_add(1) };
-            let show = if own && jet.kind == JetKind::Heron { Show::NOTHING } else if own { Show::FROM_INSIDE } else if jet.ejected { Show::EJECTED } else { Show::ALL };
+            let show = if own && jet.kind == JetKind::Heron { Show::NOTHING } else if own { Show::FROM_INSIDE } else if jet.ejected { Show::EJECTED } else if jet.surfaces.signs.apart { Show { crew: false, ..Show::ALL } } else { Show::ALL };
             // Seen from its own cockpit a jet is all edges and no nose: the finest model would be wasted.
             let level = if own && jet.kind == JetKind::Cub { 0 } else if own { 1 - gpu.quality.detail.min(1) as usize } else { seen::level(seen.width) };
             self.place(&view, jet, *aircraft, seen, level, &show, slot, shading.contains(&jet.id));
@@ -457,6 +463,8 @@ fn glass(kind: JetKind) -> [f32; 4] {
         JetKind::Heron | JetKind::Ship => [0.84, 0.89, 0.87, 0.05],
         // Flat, thin and a little scratched.
         JetKind::Cub => [0.90, 0.93, 0.92, 0.05],
+        // Clear, and scratched by ten thousand students.
+        JetKind::Swift => [0.90, 0.92, 0.91, 0.045],
         _ => [0.80, 0.86, 0.84, 0.06],
     }
 }

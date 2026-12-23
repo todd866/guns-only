@@ -68,6 +68,8 @@ struct Lit {
   // Sunlight before the jet's own shadow. The shadow of a cloud is far wider than a triangle, so
   // finding it once a corner is enough and saves two texture reads a pixel.
   @location(8) sun: vec3f,
+  // How much of the sky a corner sees, for models that say.
+  @location(9) sky: f32,
 }
 
 @vertex fn vs(c: Corner, @builtin(instance_index) i: u32) -> Lit {
@@ -88,6 +90,7 @@ struct Lit {
   out.material = c.owner.y;
   out.screen = c.owner.z;
   out.sun = sun_light(out.p);
+  out.sky = 1.0 - f32(c.owner.w) / 255.0;
   return out;
 }
 
@@ -184,7 +187,7 @@ fn painted(in: Lit) -> vec4f {
   let across = cross(in.normal, in.tangent.xyz) * in.tangent.w;
   let n = normalize(in.tangent.xyz * bump.x + across * bump.y + facing * sqrt(max(1.0 - dot(bump, bump), 0.02)));
   let rough = steady(clamp(paint.a, 0.06, 1.0), dpdx(facing), dpdy(facing));
-  let hollow = detail.z;
+  let hollow = detail.z * in.sky;
   let metal = detail.w;
 
   let v = normalize(-in.p);

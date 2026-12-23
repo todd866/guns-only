@@ -136,6 +136,7 @@ impl CraftAssets {
             (Craft::Swift, [near, middle, far, detail, color, inside, inside_color, inside_detail]) => {
                 let swift = AircraftFiles { kinds: &[(JetKind::Swift, [near, middle, far])], detail, colors: &[(Livery::School, color)] };
                 renderer.jets.load(gpu, &swift).map_err(|e| format!("the trainer: {e}"))?;
+                renderer.jets.make_signer(gpu).map_err(|e| format!("the pilot who makes signs: {e}"))?;
                 let cockpit = CockpitFiles { model: inside, color: inside_color, detail: inside_detail };
                 renderer.jets.load_cockpit_of(gpu, JetKind::Swift, &cockpit).map_err(|e| format!("the trainer's cockpit: {e}"))
             }

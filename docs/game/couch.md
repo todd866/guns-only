@@ -10,10 +10,13 @@ into pieces until a job really needs it.
 2. **Backing a C-17, two people, one picture.** One drives and the other stands on the ramp and talks. The picture is what the
    talker sees, so the driver's left is on the right of it. They change places after each go. Two on one keyboard work too.
    This is built.
-3. **A rejoin for two,** half the screen each. One leads a turn, the other cuts the corner and comes up beside him. About a minute, then they
+3. **One radio between two jets, two people, one picture.** Nobody may talk, on the sofa either. One signs with his hands and the
+   other picks what he took it for; nobody can see which. At the end every hand is seen again with what it was taken for. They
+   change places after each round. This is built.
+4. **A rejoin for two,** half the screen each. One leads a turn, the other cuts the corner and comes up beside him. About a minute, then they
    change about. This is built. Three and four take turns at it; a jet each for four waits for a scene that needs it.
-4. **Photographs.** One flies the jet, one stands on the hill with the long lens. (next)
-5. **The trainer.** Student and instructor, and the controls really change hands. (when there is one)
+5. **Photographs.** One flies the jet, one stands on the hill with the long lens. (next)
+6. **The trainer.** Student and instructor, and the controls really change hands. (when there is one)
 
 Fighting each other is not designed here: that waits for the owner.
 

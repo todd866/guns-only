@@ -39,6 +39,7 @@ mod journey;
 pub mod land;
 mod menu;
 pub mod mission;
+pub mod nordo;
 mod pace;
 pub mod pair;
 pub mod runway;

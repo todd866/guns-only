@@ -81,9 +81,9 @@ export function touching(glass) {
 /** Everything there is to fly, over the valley, in the order of `Go::VALLEY` in menu.rs. */
 export const GO = ["photographs", "light", "about", "take off", "land", "straight in", "follow", "ramp", "first", "school", "helicopter", "to alaska"];
 /** Flight school's own page, in the order of `Go::SCHOOL`. */
-export const SCHOOL = ["about", "take off", "overhead", "straight in", "closed", "follow", "loop", "to valley"];
+export const SCHOOL = ["about", "take off", "overhead", "straight in", "closed", "follow", "loop", "no radio", "to valley"];
 /** And over Alaska, in the order of `Go::ALASKA`. */
-export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "back", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
+export const GO_ALASKA = ["push", "low", "flypast", "lead", "trail", "back", "gravel", "knik arm", "ramp", "take off 24", "take off 06", "break 06", "break 24", "palmer", "when", "helicopter", "to valley"];
 
 /** The middle of a line of a list, laid out as glass.rs does. */
 export function lines(i, count, { width: across, height: tall }, e) {

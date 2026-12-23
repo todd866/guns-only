@@ -2,6 +2,7 @@
 
 use crate::affine::Affine;
 use crate::jets::rotors::Turning;
+use crate::jets::signs::Limb;
 use crate::models::{Model, Part, at_rest, compose};
 use guns_core::V3;
 use guns_core::frame::{HEAD, Surfaces};
@@ -49,6 +50,8 @@ enum Role {
     GearDoor,
     /// A helicopter's own parts: see rotors.rs.
     Rotor(Turning),
+    /// Somebody who talks with his hands: see signs.rs.
+    Signs(Limb),
 }
 
 impl Role {
@@ -72,6 +75,7 @@ impl Role {
             "airbrake" => Role::Brake,
             "gun_door" => Role::GunDoor,
             _ if Turning::of(name).is_some() => Role::Rotor(Turning::of(name).unwrap()),
+            _ if Limb::of(name).is_some() => Role::Signs(Limb::of(name).unwrap()),
             _ if name.starts_with("door_") || name.starts_with("gear_door") => Role::GearDoor,
             _ if name.starts_with("gear_") => Role::Gear,
             _ => Role::Fixed,
@@ -92,7 +96,7 @@ impl Role {
     /// Share of full travel, -1..1.
     fn travel(self, s: &Surfaces) -> f64 {
         let v = match self {
-            Role::Fixed | Role::Canopy | Role::Crew | Role::Head | Role::Rotor(_) | Role::Tub => 0.0,
+            Role::Fixed | Role::Canopy | Role::Crew | Role::Head | Role::Rotor(_) | Role::Signs(_) | Role::Tub => 0.0,
             Role::LeadingFlap => s.leading_flap,
             Role::Flaperon(k) => s.flaperon[k],
             Role::Aileron(k) => s.aileron[k],
@@ -171,6 +175,7 @@ impl Rig {
         compose(&model.parts, |i| match (&self.drives[i], model.parts[i].hinge) {
             (d, _) if !d.role.shown(show, surfaces) => Affine::HIDDEN,
             (Drive { role: Role::Rotor(part), .. }, _) => part.place(&model.parts[i], &surfaces.rotors),
+            (Drive { role: Role::Signs(limb), .. }, _) => limb.place(&surfaces.signs),
             (Drive { role: Role::Head, .. }, _) => {
                 let [right, up] = [0, 1].map(|k| surfaces.head[k].clamp(-1.0, 1.0) as f64 * HEAD[k]);
                 // Positive about X is nose down in these axes.

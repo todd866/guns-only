@@ -53,6 +53,8 @@ pub struct Shown<'a> {
     pub helo: Option<&'a HeloPlay>,
     /// Two people with a jet each.
     pub pair: Option<&'a Pair>,
+    /// Two jets with one radio, when it is that.
+    pub nordo: Option<&'a crate::nordo::Nordo>,
     /// The C-17 on the ground, when it is that.
     pub back: Option<(&'a crate::back::Back, crate::back::page::View<'a>)>,
     /// The small aeroplane on the river.
@@ -158,7 +160,11 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         let cameras: Vec<Camera> = ships.iter().zip(&panes).map(|(ship, [_, _, w, h])| pair.camera(*ship, f64::from(*w) / f64::from((*h).max(1))).0).collect();
         crate::pair::page::draw(&mut o, pair, &panes, &cameras, s, display);
     }
-    if let Some((back, view)) = &s.back {
+    if let Some(nordo) = s.nordo {
+        if s.menu.page == Page::Flying {
+            crate::nordo::page::draw(&mut o, nordo, s.glass);
+        }
+    } else if let Some((back, view)) = &s.back {
         if s.menu.page == Page::Flying {
             crate::back::page::draw(&mut o, back, view);
         }
@@ -215,7 +221,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
         note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
     } else if let Some((words, ink)) =
-        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.bush.is_none() && s.pair.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
+        advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.nordo.is_none() && s.bush.is_none() && s.pair.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
     {
         note(&mut o, s, &words, 250.0, ink);
     }
@@ -324,7 +330,7 @@ pub(crate) fn words_go_up(view: View, jet: &JetFrame) -> bool {
 
 /// Whether the live drawing of the controls is in the corner.
 fn draws_hands(s: &Shown) -> bool {
-    s.learn.hands && s.settings.help && s.back.is_none() && s.bush.is_none() && s.pair.is_none() && s.helo.is_none_or(|h| h.crew.is_none())
+    s.learn.hands && s.settings.help && s.back.is_none() && s.nordo.is_none() && s.bush.is_none() && s.pair.is_none() && s.helo.is_none_or(|h| h.crew.is_none())
 }
 
 fn note(o: &mut Overlay, s: &Shown, words: &str, y: f32, ink: Ink) {
@@ -1003,6 +1009,9 @@ pub mod words {
 
     /// What the controls do in whatever is being flown.
     pub fn card(s: &Shown) -> &'static [(&'static str, &'static str)] {
+        if s.nordo.is_some() {
+            return by_hand(s.device);
+        }
         if let Some((back, _)) = &s.back {
             // Whoever asked may hold something else than the first person.
             let theirs = back.devices[s.chooser];
@@ -1067,6 +1076,48 @@ pub mod words {
                 ("G", "GEAR"),
                 ("R", "START AGAIN"),
                 ("H", "THIS CARD"),
+            ],
+        }
+    }
+
+    /// Two jets with one radio: what a hand does, for whoever signs, and the stick for whoever flies on the other's wing.
+    pub fn by_hand(device: Device) -> &'static [(&'static str, &'static str)] {
+        match device {
+            Device::Pad => &[
+                ("TAP A", "A FINGER MORE EACH TIME"),
+                ("HOLD A", "A FIST"),
+                ("B", "THUMB DOWN"),
+                ("X", "ON ITS SIDE: FIVE MORE"),
+                ("Y", "FLAT HAND"),
+                ("D-PAD DOWN", "NOD: THAT'S IT"),
+                ("LB", "SHOW ME THAT AGAIN"),
+                ("LEFT STICK", "STAY ON HIS WING"),
+            ],
+            Device::Remote => &[
+                ("CLICK", "A FINGER MORE EACH TIME"),
+                ("HOLD THE CLICK", "A FIST"),
+                ("CLICK RIGHT", "THUMB DOWN"),
+                ("CLICK LEFT", "ON ITS SIDE: FIVE MORE"),
+                ("CLICK TOP", "FLAT HAND"),
+                ("CLICK BELOW", "NOD: THAT'S IT"),
+                ("PLAY / PAUSE", "SHOW ME THAT AGAIN"),
+                ("SLIDE", "STAY ON HIS WING"),
+            ],
+            Device::Touch => &[
+                ("TAP A WORD", "DO THAT WITH A HAND"),
+                ("ONE TAP", "HOLDS IT"),
+                ("QUICK TAPS", "A FINGER MORE EACH TIME"),
+                ("SLIDE", "STAY ON HIS WING"),
+            ],
+            _ => &[
+                ("TAP J", "A FINGER MORE EACH TIME"),
+                ("HOLD J", "A FIST"),
+                ("L", "THUMB DOWN"),
+                ("K", "ON ITS SIDE: FIVE MORE"),
+                ("I", "FLAT HAND"),
+                ("SPACE", "NOD: THAT'S IT"),
+                ("H", "SHOW ME THAT AGAIN"),
+                ("ARROWS", "STAY ON HIS WING"),
             ],
         }
     }
@@ -1287,9 +1338,9 @@ mod tests {
 
     /// Either side of the middle of the page, on a television and on a phone held upright.
     #[test]
-    fn the_controls_of_a_c17_fit_on_the_page() {
+    fn the_controls_of_a_c17_and_of_a_hand_fit_on_the_page() {
         for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
-            for (control, what) in words::behind(device) {
+            for (control, what) in words::behind(device).iter().chain(words::by_hand(device)) {
                 for words in [control, what] {
                     assert!(Overlay::text_width(words, 19.0) < 420.0, "{words}");
                     assert!(Overlay::text_width(words, 10.0) < 290.0, "{words}");
@@ -1341,6 +1392,7 @@ mod tests {
                             let shown = Shown {
                                 back: None,
                                 bush: None,
+                                nordo: None,
                                 sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,
@@ -1434,6 +1486,7 @@ mod tests {
                             let shown = Shown {
                                 back: None,
                                 bush: None,
+                                nordo: None,
                                 sofa: &Default::default(),
                                 menu: &menu,
                                 frame: &frame,

@@ -38,6 +38,7 @@ mod learn;
 mod life;
 mod metalfx;
 mod mission;
+mod nordo;
 mod push;
 mod offscreen;
 mod picture;
@@ -60,6 +61,7 @@ fn main() {
         Some("wing") => fly::wing(&args[1..]),
         Some("rejoin") => fly::rejoin(&args[1..]),
         Some("traffic") => traffic::run(&args[1..]),
+        Some("nordo") => nordo::run(&args[1..]),
         Some("back") => back::run(&args[1..]),
         Some("ramp") => fly::ramp(&args[1..]),
         Some("crowd") => fly::crowd(&args[1..]),

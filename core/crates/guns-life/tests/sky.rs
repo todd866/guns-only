@@ -79,7 +79,7 @@ fn nobody_taxis_through_anybody() {
         sky.step(&far_away(), time, land());
         for (shape, at, _) in sky.airborne(time).filter(|a| over(&a.1) < 40.0) {
             for b in towns.near([at.x, at.z], 90.0).filter(|b| !matches!(b.build, Build::Fence | Build::Pier) && f64::from(b.height).max(4.0) + 2.0 > over(&at)) {
-                let gap = (f64::from(b.at[0]) - at.x).hypot(f64::from(b.at[1]) - at.z);
+                let gap = v3(f64::from(b.at[0]) - at.x, 0.0, f64::from(b.at[1]) - at.z).length();
                 let room = shape.reach() + 0.5 * f64::from(if b.build.is_aircraft() { b.length.max(b.width) } else { b.length.min(b.width) });
                 if gap < room {
                     let worst = hits.entry((format!("{shape:?} {:?}", b.build), b.at.map(|v| v as i32))).or_insert(f64::MAX);

@@ -183,6 +183,29 @@ impl Sound {
         self.heard.wear(if ear.is_some() { Wearing::Nothing } else { Wearing::Headset });
     }
 
+    /// Two jets in the air side by side, heard from one of them, and at the end one of them on the ground.
+    pub fn listen_beside(&mut self, seconds: f64, frame: &Frame, playing: bool, settings: &Settings) {
+        let player = &frame.player;
+        // Looking closely is done from a seat.
+        let inside = player.ejected;
+        self.heard = Heard {
+            clock: (seconds % 4_096.0) as f32,
+            playing: if playing { 1.0 } else { 0.0 },
+            volume: settings.gain(),
+            outside: if inside { 0.0 } else { 1.0 },
+            power: player.power as f32,
+            q: (0.55 * player.tas * player.tas) as f32,
+            gear: player.surfaces.gear,
+            brake: player.surfaces.brake,
+            rolling: if player.on_ground { player.tas as f32 } else { 0.0 },
+            alive: 1.0,
+            counts: self.heard.counts,
+            firmness: self.heard.firmness,
+            ..Default::default()
+        };
+        self.heard.wear(if inside { Wearing::Helmet } else { Wearing::Nothing });
+    }
+
     /// What a helicopter put up. From a jet they are gone before anyone could hear them.
     pub fn stirred(&mut self, happenings: &[Happening], from: V3) {
         for h in happenings {

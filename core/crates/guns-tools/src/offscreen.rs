@@ -53,6 +53,10 @@ impl Stage {
         self.renderer.jets.load(&self.renderer.gpu, files)
     }
 
+    pub fn signer(&mut self) {
+        self.renderer.jets.make_signer(&self.renderer.gpu).expect("a pilot made of sums");
+    }
+
     pub fn load_cockpit(&mut self, files: &CockpitFiles<'_>) -> Result<(), ModelError> {
         self.renderer.jets.load_cockpit(&self.renderer.gpu, files)
     }

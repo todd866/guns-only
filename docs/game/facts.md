@@ -125,6 +125,13 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - The rotor's note goes three times as far up and down as a real one would, so that anybody can hear it. (invented)
 - The gauge's green band, 95 to 105 percent, and all that the instructor says are ours. (invented)
 
+## Talking with hands
+
+- The signs, that many of them are a sign and then a nod on which both act, that fingers upright are one to five and on their side six to nine, that a fist is nought, and that a hand goes down out of sight between two figures: from the Air Force's pamphlet of cockpit signals, AFPAM 11-205 of 9 August 2018, open to the public ([AFPAM 11-205](https://www.e-publishing.af.mil/)).
+- "Wheels down" and "I must land now" are the same fist, and the pamphlet itself warns of it ([AFPAM 11-205](https://www.e-publishing.af.mil/)).
+- The one with no radio stays about 500 feet off until the other rocks his wings, flies on his wing, comes up level on the way down, and lands when the leader clears him off with a sign and goes round: from the Air Force's manuals for the T-38, AETCMAN 11-251 of 10 September 2024 and AFMAN 11-2T-38 volume 3 ([both](https://www.e-publishing.af.mil/)).
+- Our circle, our speeds, the height at which the leader lets go, and what a trainer does on its belly. (invented)
+- How fast is "pumped fast", the choice of four answers, that the one who signs makes up his own fuel and his own runway, and the sign for "you are cleared off". (invented)
 ## The lever
 
 - In the real jet the speed brake has a switch of its own, and the wheel brakes are under the feet. Here both are the last of the lever: all the way back. The notch just short of it is idle. (invented)
