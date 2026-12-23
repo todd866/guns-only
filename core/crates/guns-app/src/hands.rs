@@ -72,6 +72,8 @@ pub struct Hands {
     pub easy: bool,
     /// How far a held key has got to, right and back, -1..1.
     keyed: [f64; 2],
+    /// The speed brake is out.
+    brake: bool,
     /// The lever has come up against the stop before the burners.
     stopped: bool,
     /// A thumb has asked to take off.
@@ -148,6 +150,7 @@ impl Default for Hands {
             help: true,
             easy: false,
             keyed: [0.0; 2],
+            brake: false,
             stopped: false,
             go: false,
             foot: 0.0,
@@ -356,12 +359,16 @@ impl Hands {
         let (x, y) = round_dead_zone(input.left, 0.14);
         self.look.turn(round_dead_zone(input.right, 0.18), dt);
         self.push_lever(input.triggers[1] as f64 - input.triggers[0] as f64, frame, dt);
+        self.brake ^= input.pressed & button::L3 != 0;
         let intent = Controls {
             pitch: -soften(y),
             roll: soften(x),
             yaw: held(button::RB) as i32 as f64 - held(button::LB) as i32 as f64,
             throttle: self.throttle,
             power_free: self.power.free,
+            speed_brake: self.brake,
+            feet: input.triggers[0].into(),
+            unhelped: !self.help,
             override_limit: held(button::X),
             ..Default::default()
         };
@@ -381,6 +388,7 @@ impl Hands {
         let pair = |more: u32, less: u32| (input.keys & more != 0) as i32 as f64 - (input.keys & less != 0) as i32 as f64;
         self.look.turn((pair(key::L, key::J), pair(key::I, key::K)), dt);
         self.push_lever(pair(key::W, key::S), frame, dt);
+        self.brake ^= input.keys_pressed & key::B != 0;
         let (nose, wings) = if frame.approach.active { GENTLE_KEYS } else { (1.0, 1.0) };
         let wanted = [pair(key::RIGHT, key::LEFT), pair(key::DOWN, key::UP)];
         for ((now, wanted), all) in self.keyed.iter_mut().zip(wanted).zip([KEY_ACROSS, KEY_BACK]) {
@@ -395,6 +403,9 @@ impl Hands {
             yaw: pair(key::D, key::A),
             throttle: self.throttle,
             power_free: self.power.free,
+            speed_brake: self.brake,
+            feet: pair(key::S, 0),
+            unhelped: !self.help,
             override_limit: input.keys & key::SPACE != 0,
             ..Default::default()
         };
@@ -480,7 +491,7 @@ impl Hands {
             self.throttle = if self.throttle < 1.0 { to.min(1.0) } else { to };
         }
         let [x, y] = input.left.map(|v| soften(f64::from(v)));
-        let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, power_free: self.power.free, wheels_free: true, ..Default::default() };
+        let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, power_free: self.power.free, wheels_free: true, brake_free: true, feet: (-push).max(0.0), unhelped: !self.help, ..Default::default() };
         let orders = [(button::A | button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)];
         (Intent::Hands(intent), pressed(input.pressed, &orders))
     }
@@ -508,7 +519,7 @@ impl Hands {
         }
         self.push_lever(0.0, frame, dt);
         self.slide_lever();
-        let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, power_free: self.power.free, wheels_free: true, ..Default::default() };
+        let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, power_free: self.power.free, wheels_free: true, brake_free: true, feet: f64::from(u8::from(self.throttle < 0.02)), unhelped: !self.help, ..Default::default() };
         (Intent::Hands(intent), orders)
     }
 

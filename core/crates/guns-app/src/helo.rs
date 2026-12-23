@@ -137,6 +137,8 @@ pub struct HeloFlight {
     tick: u64,
     /// Seconds since it was broken.
     pub crashed: Option<f64>,
+    /// What somebody else does with the winch: -1 up .. 1 down. Then the pilot does nothing with it.
+    pub winchman: Option<f64>,
     events: Vec<Event>,
 }
 
@@ -168,6 +170,8 @@ impl Below for Beneath<'_> {
 const BEHIND: f64 = -16.0;
 const AT_THE_DOOR: f64 = 0.0;
 
+/// Height of the strop above the water round somebody who floats, metres.
+pub const FLOATING: f64 = 1.2;
 const PLAYER: JetId = JetId(1);
 const SHIP: JetId = JetId(900);
 
@@ -195,7 +199,7 @@ impl HeloFlight {
             Job::Winch { at, mass, .. } => Some(Pickup::of(V3 { y: beneath.under(at + V3::UP * 500.0).height + 0.2, ..at }, mass)),
             _ => None,
         };
-        HeloFlight { winch: Winch::new(&helo), helo, spot: Spot::default(), hands: Hands::default(), sortie, landing, pickup, doors: [0.0; 2], snow: 0.0, loose: 1.0, front: BEHIND, way: V3::from_heading(sortie.heading, 0.0), tick: 0, crashed: None, events: Vec::new() }
+        HeloFlight { winch: Winch::new(&helo), helo, spot: Spot::default(), hands: Hands::default(), sortie, landing, pickup, doors: [0.0; 2], snow: 0.0, loose: 1.0, front: BEHIND, way: V3::from_heading(sortie.heading, 0.0), tick: 0, crashed: None, winchman: None, events: Vec::new() }
     }
 
     /// The same, already hovering steadily when it is first seen.
@@ -262,6 +266,7 @@ impl HeloFlight {
                 (sticks, if up { -1.0 } else { 1.0 })
             }
         };
+        let run = self.winchman.unwrap_or(run);
         let wind = wind(&self.sortie);
         self.helo.step(&sticks, &wind, &beneath, self.winch.pull(&self.helo));
         self.winch.step(run, &self.helo, &wind, &beneath);
@@ -377,7 +382,7 @@ impl HeloFlight {
                 aileron: [h.servos.roll as f32, -h.servos.roll as f32],
                 rudder: [-h.servos.yaw as f32; 2],
                 gear: 1.0,
-                rotors: self.rotors(near),
+                rotors: self.rotors(near, |at| beneath.under(at).height),
                 ..Default::default()
             },
             alive: self.crashed.is_none(),
@@ -386,7 +391,7 @@ impl HeloFlight {
         }
     }
 
-    fn rotors(&self, near: f64) -> Rotors {
+    fn rotors(&self, near: f64, surface: impl Fn(V3) -> f64) -> Rotors {
         let (h, r) = (&self.helo, &self.helo.rotor);
         let tail = data::tail::OMEGA / data::main::OMEGA;
         let hook = h.att.unrotate(self.winch.hook - h.pos);
@@ -403,7 +408,8 @@ impl HeloFlight {
             hook: (!self.winch.stowed() || self.winch.load > 0.0).then(|| hook.to_f32()),
             rider: self.pickup.filter(|p| matches!(p.stage, Stage::Going | Stage::Working)).map(|p| {
                 // In the water they float to the shoulders, a metre and a bit below where the strop will pull.
-                let strop = if p.stage == Stage::Working { p.at } else { p.at + V3::UP * 1.0 };
+                // Until the cable lifts them out they go on floating.
+                let strop = if p.stage == Stage::Working { V3 { y: p.at.y.max(surface(p.at) + FLOATING), ..p.at } } else { p.at + V3::UP * 1.0 };
                 h.att.unrotate(strop - h.pos).to_f32()
             }),
             wash: (r.inflow * near) as f32,

@@ -474,6 +474,7 @@ impl School {
             caption: if frame.player.alive { self.teacher.caption(&self.seen(frame)) } else { Caption::default() },
             desk: None,
             elsewhere: None,
+            radio: (None, false),
             ring: self.ring,
             no_runway: self.tuesday.as_ref().is_some_and(|t| t.hides(Item::Runway)),
             learner: self.teacher.known.landings < LESSONS && !self.teacher.known.pilot,

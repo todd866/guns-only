@@ -86,6 +86,16 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   and `bad-gear` each do one thing wrong.
 - Tell `renderer.land.next` where the camera will jump to, and the trees there are grown beforehand.
 
+## On the ground
+
+- `guns-app/src/back` is backing a C-17 up. `body.rs` rolls it, `spots.rs` is the three goes as data, `crew.rs` is the loadmaster
+  and the pilot when the game is either, `mod.rs` holds everybody to the rules, `words.txt` is what they say.
+- `App::back_up(Back)` starts it. `Back::pilot` and `Back::master` are places on the couch; nobody is the game.
+- `guns back FOLDER 960x540 ramp|drives|both pad|keyboard|remote|touch 5 good|wrong|silent|useless` keeps a picture every five
+  seconds. Two more numbers begin at one go and at a second of it.
+- `tests/back.rs` has players for every device who are good, slow, silent, wrong or asleep.
+- `airlifter_open.glb` is the same airlifter on its wheels with its ramp down, made by `heavies.py`. It is seen close only from the ramp.
+
 ## The sky
 
 | File | What it does |
@@ -174,6 +184,16 @@ may change at any time; a new sun relights the clouds once, on the graphics card
   which one the shell should fetch. A mission's `craft` says what flies it.
 - `guns trainer app DIRECTORY 1920x1080 1 [about,off,overhead,straight-in,follow,loop]` draws it in the game, and
   `guns trainer time` times it beside the jet.
+
+## Several people on one couch
+
+- `guns-app/src/couch.rs` gives each controller a place, 1 to 4, that outlives a flat battery: [docs/game/couch.md](../docs/game/couch.md).
+  A shell reports everything that is held as `Held`; `App::advance_all` takes it, and `App::advance` is one person.
+- A scene for two says so in `App::takes_two`, and finds what each person does in `App::party`. Nobody there is `None`: play that
+  part by computer, and never pause for one of them.
+- `crew/` is the hoist for two. `CALLS` in it are the calls of a real manual, in order. `crew/guests.rs` has people who are careful,
+  rough, asleep, or fly by the words alone, on every device; `tests/crew.rs` sits them down in pairs.
+- `guns helo crew FOLDER 1920x1080` keeps a picture of each step.
 
 ## Teaching
 

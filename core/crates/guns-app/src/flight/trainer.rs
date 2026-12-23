@@ -250,10 +250,12 @@ impl Flight {
         if !self.jet.gear.down && self.circuit.leg == Leg::Away && cas < 190.0 * KT {
             h.flaps = 0.6;
         }
-        h.airbrake = matches!(intent, Intent::Hands(c) if c.speed_brake) || lever < 0.03 && !grounded && !self.jet.gear.down && cas > 250.0 * KT;
+        // His own when he has it in his hand: see `Jet::brake_out`.
+        h.airbrake = self.jet.brake_out.unwrap_or(lever < 0.03 && !grounded && !self.jet.gear.down && cas > 250.0 * KT);
+        let feet = if let Intent::Hands(c) = intent { c.unhelped.then_some(c.feet) } else { None };
 
         if grounded {
-            let helped = (stick.yaw + stick.roll).abs() < 0.02;
+            let helped = feet.is_none() && (stick.yaw + stick.roll).abs() < 0.02;
             let line = self.runway.map_or(0.0, |r| (-0.008 * r.place(t.pos).cross).clamp(-0.05, 0.05) - r.off_heading(t.att.forward().heading()));
             h.yaw = if helped { (6.0 * line - 1.5 * t.rates.z).clamp(-1.0, 1.0) } else { (stick.yaw + stick.roll).clamp(-1.0, 1.0) };
             h.roll = (-2.0 * t.att.heading_pitch_bank().2).clamp(-1.0, 1.0);
@@ -272,7 +274,7 @@ impl Flight {
             } else {
                 0.0
             };
-            h.brakes = if lever < 0.08 && cas < 105.0 * KT && nose < deg(3.0) { 1.0 } else { 0.0 };
+            h.brakes = if let Some(feet) = feet { feet } else if lever < 0.08 && cas < 105.0 * KT && nose < deg(3.0) { 1.0 } else { 0.0 };
             *arm = Arm::default();
             return;
         }

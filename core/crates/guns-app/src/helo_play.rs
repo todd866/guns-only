@@ -1,6 +1,8 @@
 //! A flight in the helicopter as the game holds it: the sortie the player chose, their hands, the camera
 //! behind it, and what to tell them.
 
+use crate::couch::PLACES;
+use crate::crew::Crew;
 use crate::hands::Order;
 use crate::helo::{Ask, HeloFlight, Job, Sortie};
 use crate::helo_hands::HeloHands;
@@ -26,6 +28,8 @@ pub struct HeloPlay {
     ask: Ask,
     /// Somebody talks the player through it.
     pub scene: Option<Scene>,
+    /// Two people work it, or one and the computer.
+    pub crew: Option<Crew>,
     push: Push,
     /// Seconds since the job was done.
     done: Option<f64>,
@@ -42,6 +46,7 @@ impl HeloPlay {
             chase: HeloChase::default(),
             ask: Ask::default(),
             scene: None,
+            crew: None,
             push: Push::default(),
             done: None,
             moved: 0.0,
@@ -54,8 +59,37 @@ impl HeloPlay {
         HeloPlay { visitors: scene.company(), scene: Some(scene), flight: if matches!(kind, Kind::Snow | Kind::Auto) { HeloFlight::new(Scene::sortie(kind), land) } else { HeloFlight::settled(Scene::sortie(kind), land) }, ..HeloPlay::new(Scene::sortie(kind), help, land) }
     }
 
+    /// For a crew of two.
+    pub fn crew(help: Help, land: &dyn Land) -> HeloPlay {
+        HeloPlay { crew: Some(Crew::new(help)), ..HeloPlay::new(Crew::sortie(), help, land) }
+    }
+
+    /// Somebody joins a rescue that one person began.
+    pub fn becomes_a_crew(&mut self) {
+        if self.crew.is_none() && self.takes_two() {
+            self.crew = Some(Crew::new(self.hands.help));
+            self.done = None;
+        }
+    }
+    /// There is a winch to work, and nobody who talks as if they worked it.
+    pub fn takes_two(&self) -> bool {
+        self.crew.is_some() || self.scene.is_none() && matches!(self.flight.sortie().job, Job::Winch { .. }) && self.flight.stage() != Stage::Done
+    }
+
+    /// Everybody's controls, once for each picture.
+    pub fn read_crew(&mut self, everybody: &[Option<DeviceInput>; PLACES], dt: f64) -> Vec<(usize, Order)> {
+        let Some(crew) = &mut self.crew else { return Vec::new() };
+        let orders = crew.read(everybody, &self.flight, dt);
+        self.hands.look = crew.pilot.map(|i| crew.hands[i].look).unwrap_or_default();
+        orders
+    }
+
     /// The same from its beginning.
     pub fn again(&self, help: Help, land: &dyn Land) -> HeloPlay {
+        if let Some(crew) = &self.crew {
+            let (crew, flight) = crew.again(land);
+            return HeloPlay { crew: Some(crew), flight, ..HeloPlay::new(Crew::sortie(), help, land) };
+        }
         match &self.scene {
             Some(scene) => HeloPlay::scene(scene.kind(), None, 0.0, help, land),
             None => HeloPlay::new(*self.flight.sortie(), help, land),
@@ -93,6 +127,9 @@ impl HeloPlay {
     }
 
     pub fn step(&mut self, land: &dyn Land) {
+        if let Some(crew) = &mut self.crew {
+            return crew.step(&mut self.flight, land);
+        }
         if let Some(scene) = &mut self.scene {
             scene.step(&self.push, &mut self.flight, land);
             self.done = match self.done {
@@ -125,6 +162,9 @@ impl HeloPlay {
 
     /// How it went, once it is done.
     pub fn result(&self) -> Option<(&'static str, Option<u32>)> {
+        if self.crew.is_some() {
+            return None;
+        }
         if let Some(scene) = &self.scene {
             return self.offers_another().then(|| match scene.kind() {
                 Kind::Hover => ("SECONDS INSIDE", scene.outcome().map(|o| o.inside.round() as u32)),
@@ -170,7 +210,7 @@ impl HeloPlay {
             _ => keys,
         };
         // Somebody else is talking.
-        if f.crashed.is_some() || self.scene.is_some() {
+        if f.crashed.is_some() || self.scene.is_some() || self.crew.is_some() {
             return None;
         }
         if f.helo.afloat > 0.0 {

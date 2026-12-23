@@ -97,6 +97,8 @@ pub struct Seen<'a> {
     pub inside: bool,
     /// Flown with one thumb, which moves a circle on the ground.
     pub thumb: bool,
+    /// How far it is, in feet.
+    pub feet: bool,
     /// Something else writes speed and height: a phone has no room for these.
     pub small: bool,
 }
@@ -138,7 +140,7 @@ pub fn write(o: &mut Overlay, s: &Seen) {
             for side in [-9.0, 9.0] {
                 o.line([x + side, y - 14.0], [x, y], 3.0, ink);
             }
-            let far = if away > 950.0 { format!("{:.1} KM", away / 1000.0) } else { format!("{:.0} M", away) };
+            let far = if s.feet { format!("{:.0} FT", (away / FT / 50.0).round() * 50.0) } else if away > 950.0 { format!("{:.1} KM", away / 1000.0) } else { format!("{:.0} M", away) };
             o.text(&far, [x, y - 38.0], Align::Middle, if s.small { 32.0 } else { 17.0 }, ink);
         }
     }

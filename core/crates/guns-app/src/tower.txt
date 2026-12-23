@@ -1,0 +1,41 @@
+# What the tower and a pilot say to each other over the overhead circuit, for any airfield. Words may be changed here
+# without touching any code.
+#
+#   [moment] WHO
+#   line
+#
+# {call} is the pilot's callsign, {field} the airfield, {runway} its number and {wind} the wind, all as they are spoken.
+# The order is not ours: the tower asks for initial, approves the break, wants to hear that the wheels are down, and says
+# the wind with every clearance to land. The pilot reads a clearance back.
+
+[report] TOWER
+{call}, {field} Tower, runway {runway}, wind {wind}, report initial.
+[report.again] TOWER
+{call}, report initial.
+[initial] YOU
+{call}, initial.
+[break] TOWER
+{call}, break approved.
+
+# For whoever comes straight in, with no break.
+[straight] YOU
+{call}, straight in, full stop.
+[straight.back] TOWER
+{call}, report gear down.
+[down] YOU
+{call}, gear down.
+
+[wheels] TOWER
+{call}, check wheels down.
+[base] YOU
+{call}, base, gear down, full stop.
+[land] TOWER
+{call}, runway {runway}, wind {wind}, cleared to land.
+[land.back] YOU
+Runway {runway}, cleared to land, {call}.
+
+# Said when the pilot has gone around, which needs nobody's leave.
+[around] YOU
+Going around, {call}.
+[around.back] TOWER
+{call}, roger.
