@@ -145,6 +145,7 @@ const ALASKA: &[View] = &[
     view("place-knik-ice-1000ft", Time::Gold, (40_000.0, 9_600.0, Ground(300.0)), 285.0, -9.0, 0.0),
     view("place-knik-ice-200ft", Time::Noon, (36_000.0, 8_600.0, Ground(60.0)), 290.0, -6.0, 0.0),
     view("place-knik-front", Time::Noon, (31_250.0, 6_700.0, Sea(95.0)), 60.0, -6.0, 0.0),
+    view("place-knik-face", Time::Noon, (31_180.0, 7_150.0, Sea(75.0)), 80.0, -3.0, 0.0),
     view("place-knik-low", Time::Noon, (30_900.0, 9_700.0, Sea(58.0)), 75.0, -2.0, 0.0),
     view("place-bar-long", Time::Gold, (17_640.0, 18_070.0, Ground(28.0)), 300.0, -7.0, 0.0),
     view("place-bar-soft", Time::Noon, (19_520.0, 18_600.0, Ground(45.0)), 82.0, -14.0, 0.0),

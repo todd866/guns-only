@@ -17,7 +17,7 @@ struct Land {
   // Under a helicopter, relative to the eye: east, north, and how hard it blows, 0..1. w: how loud it is for
   // canvas and flags, 0..1.
   rotor: vec4f,
-  // x: metres in one step of a height. y: 1 on a northern map. z: blades of ice to a side of the square of them.
+  // x: metres in one step of a height. y: 1 on a northern map. z: cells to a side of the squares of broken ice.
   // w: how much of December it is, 0..1.
   look: vec4f,
   // The line under a jet that has just gone over very low, newest first: east and north from the eye,
@@ -58,8 +58,6 @@ fn on_ice(place: vec2f) -> vec2f {
   let from_ = place - ICE_FROM;
   return vec2f(length(from_), atan2(from_.y, -from_.x) * 16000.0);
 }
-// Metres between blades of broken ice.
-const BLADES_APART = 6.2;
 
 fn toward(c: f32, g: f32) -> f32 {
   let k = 1.0 + g * g - 2.0 * g * c;
