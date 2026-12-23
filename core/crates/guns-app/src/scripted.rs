@@ -284,7 +284,7 @@ impl Player {
             let right = figure::pull(f, knots, jet.vel, ride.flown.turned, jet.pos.y - ride.height());
             let up = ride.flown.turned < 1.6;
             let g = match self.wrong {
-                "weak" if up => 2.3,
+                "weak" if up => 3.4,
                 "hard" if up => 5.8,
                 "stops" if ride.flown.turned > 1.2 => 0.0,
                 _ => right * if self.skill == Skill::First { 0.85 } else { 1.0 },

@@ -1,11 +1,12 @@
 //! A ride with an instructor in the back: she says once what is wanted, lets it be flown, takes the aircraft
-//! when she has to and gives it back, and afterwards names one thing to put right.
+//! when she has to and gives it back.
 //!
-//! Nobody fails. What was flown is on the sheet, and it can be flown again.
+//! Nobody fails and nobody is given a grade. What was flown is on the sheet beside what the manual says, and she speaks
+//! of it only where the manual sets a limit and it was broken.
 
 use crate::career::Career;
 use crate::flight::{Flight, Intent};
-use crate::mission::figure::{self, Figure, Flown, Grade, Mark, in_plane};
+use crate::mission::figure::{self, Figure, Flown, Mark, in_plane};
 use crate::circuit::Guide;
 use crate::mission::held::toward;
 use crate::mission::list::Start;
@@ -66,13 +67,15 @@ pub struct Ride {
     /// Seconds in this part.
     age: f64,
     pub flown: Flown,
-    /// The same thing done properly.
+    /// The same thing flown by her, in the same aircraft from the same place.
     pub model: Flown,
     pub marks: Vec<Mark>,
     /// Which go this is, from 0, and why she took the last one.
     pub go: u32,
     why: Option<Why>,
     told: Told,
+    /// Seconds that the pull has been too light for.
+    light: f64,
     /// She is being asked to say something by a step of flying, which cannot speak.
     says: Vec<&'static str>,
     /// What she wrote at the foot of the sheet.
@@ -105,6 +108,7 @@ impl Ride {
             go: 0,
             why: None,
             told: Told::default(),
+            light: 0.0,
             says: Vec::new(),
             remark: None,
         }
@@ -143,10 +147,6 @@ impl Ride {
     pub fn is_asked(&self) -> bool {
         self.told.pull
     }
-    /// The bottom line of the sheet.
-    pub fn overall(&self) -> Grade {
-        figure::overall(&self.marks)
-    }
 
     pub fn step(&mut self, b: &mut Base, flight: &Flight, frame: &Frame) {
         if !frame.player.alive || b.stage != Stage::Fly {
@@ -157,7 +157,7 @@ impl Ride {
         b.record.lowest = b.record.lowest.min(frame.player.agl);
         match self.part {
             Part::Before => {
-                self.flown.watch(jet);
+                self.flown.watch(jet, frame.player.agl);
                 if self.flown.is_begun() {
                     self.to(Part::In);
                 } else if (jet.pos.y - self.start.height).abs() > WANDERS {
@@ -165,9 +165,11 @@ impl Ride {
                 }
             }
             Part::In => {
-                self.flown.watch(jet);
+                self.flown.watch(jet, frame.player.agl);
+                let light = jet.g < 0.7 * figure::pull(&self.figure, jet.cas() / KT, jet.vel, self.flown.turned, 0.0);
+                self.light = if light && self.flown.age > 1.0 { self.light + DT } else { 0.0 };
                 if self.flown.is_over() {
-                    self.marks = self.flown.marks(&self.figure, &self.model);
+                    self.marks = self.flown.marks(&self.figure);
                     self.to(Part::After);
                 } else if let Some(why) = self.trouble(jet) {
                     self.take(why);
@@ -213,6 +215,8 @@ impl Ride {
         let words = &mut career.words;
         for moment in std::mem::take(&mut self.says) {
             b.speech.cut_in(words.say(moment, &[]));
+            // Whoever is given it or loses it says so back, in the same words.
+            b.speech.say(words.say(if moment == "ride.mine" { "ride.mine-back" } else { "ride.yours-back" }, &[]));
             if moment == "ride.mine" {
                 let why = self.why.map_or("", |w| w.word());
                 b.speech.say(words.say("ride.why", &[why]));
@@ -236,7 +240,7 @@ impl Ride {
             }
             Part::In if turned > deg(20.0) => {
                 let early = turned < deg(75.0);
-                if first(&mut t.more, early && jet.g < 0.62 * f.g && self.flown.age > 1.8) {
+                if first(&mut t.more, early && self.light > 1.0) {
                     b.speech.cut_in(words.say("ride.more", &[f.word]));
                 }
                 if first(&mut t.less, early && jet.g > 1.35 * f.g) {
@@ -259,26 +263,9 @@ impl Ride {
     }
 
     fn finish(&mut self, b: &mut Base, career: &mut Career) {
-        let words = &mut career.words;
-        let fault = figure::fault(&self.marks);
         b.speech.hush();
-        self.remark = match fault {
-            Some(m) => words.say("ride.fix", &[m.item.word(), if m.flown > m.asked { "over" } else { "under" }]),
-            None => words.say("ride.fine", &[if self.overall() == Grade::Excellent { "excellent" } else { "good" }]),
-        };
-        let r = &mut b.record;
-        r.score = figure::score(&self.marks);
-        let hands = usize::from(b.remote);
-        r.medal = b.mission.medals[hands].iter().filter(|m| r.score >= **m).count();
-        r.new_best = career.better(b.mission.id, hands, r.score);
-        r.note(match self.overall() {
-            Grade::Unsatisfactory => "unsatisfactory",
-            Grade::Fair => "fair",
-            Grade::Good => "good",
-            Grade::Excellent => "excellent",
-        });
+        self.remark = figure::broken(&self.marks).and_then(|item| career.words.say("ride.fix", &[item.word()]));
         self.go += 1;
-        b.cues.push(Cue::Medal(r.medal));
         b.to(Stage::Done);
     }
 

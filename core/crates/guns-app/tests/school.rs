@@ -2,7 +2,7 @@
 
 use guns_app::{App, Craft};
 use guns_app::mission::Stage;
-use guns_app::mission::figure::{Grade, Item};
+use guns_app::mission::figure::{Item, Mark, broken};
 use guns_app::scripted::{Player, Skill, fly};
 use guns_core::{Device, DeviceInput, JetKind, key};
 use guns_render::guns_world::{Ground, Pack};
@@ -49,15 +49,15 @@ fn flown(app: &mut App, player: &mut Player) -> Vec<String> {
     });
     let ride = app.run().unwrap().ride().unwrap();
     for m in &ride.marks {
-        println!("      {:12} asked {:6.1} flown {:6.1} {}", m.item.name(), m.asked, m.flown, m.grade.letter());
+        println!("      {:12} {:?} flown {:6.1} {}", m.item.name(), m.rule, m.flown, m.is_broken());
     }
-    println!("      {} {:?} over {over}\n      {}", ride.overall().word(), ride.remark.map(|l| l.text), said.join("\n      "));
+    println!("      {:?} over {over}\n      {}", ride.remark.map(|l| l.text), said.join("\n      "));
     assert!(over, "it does not end");
     said
 }
 
 #[test]
-fn a_loop_can_be_flown_with_anything_and_is_good_when_it_is_flown_as_asked() {
+fn a_loop_can_be_flown_with_anything() {
     for device in [Device::Keyboard, Device::Pad, Device::Touch, Device::Remote] {
         for skill in Skill::ALL {
             println!("{device:?} {skill:?}");
@@ -65,23 +65,37 @@ fn a_loop_can_be_flown_with_anything_and_is_good_when_it_is_flown_as_asked() {
             flown(&mut app, &mut Player::new(device, skill));
             let ride = app.run().unwrap().ride().unwrap();
             assert_eq!(ride.go, 1, "she never had to take it");
-            assert!(ride.overall() >= if skill == Skill::First { Grade::Fair } else { Grade::Good }, "{device:?} {skill:?}");
+            assert!(broken(&ride.marks).is_none() && ride.remark.is_none(), "{device:?} {skill:?} {:?}", ride.marks);
+            let flown = |item: Item| of(&ride.marks, item);
+            assert!(flown(Item::Floor) > 1_600.0 && flown(Item::Wings).abs() < 8.0);
+            if skill != Skill::First {
+                assert!((4.2..5.4).contains(&flown(Item::Pull)), "{:.1}", flown(Item::Pull));
+            }
         }
     }
 }
 
-/// The one thing that she names is the thing that was wrong.
+/// The numbers on the sheet are what was flown.
 #[test]
-fn she_names_the_one_thing_that_was_wrong() {
-    for (wrong, item) in [("weak", Item::Pull), ("hard", Item::Pull), ("leaning", Item::Wings), ("slow", Item::Entry)] {
+fn what_was_done_wrong_shows_on_the_sheet() {
+    let sheet = |wrong| {
         println!("{wrong}");
         let mut app = app("");
         flown(&mut app, &mut wrongly(wrong));
-        let ride = app.run().unwrap().ride().unwrap();
-        let worst = guns_app::mission::figure::fault(&ride.marks).expect("something was wrong");
-        assert_eq!(worst.item, item);
-        assert!(ride.overall() <= Grade::Fair);
-    }
+        app.run().unwrap().ride().unwrap().marks.clone()
+    };
+    let right = sheet("");
+    let mut book = app("");
+    book.advance(1.0, &DeviceInput::default());
+    let ride = book.run().unwrap().ride().unwrap();
+    println!("by the book: {:?}", ride.model.marks(&ride.figure));
+    assert!(of(&sheet("weak"), Item::Pull) < 4.2 && of(&sheet("hard"), Item::Pull) > 5.2);
+    assert!(of(&sheet("slow"), Item::Entry) < 492.0);
+    assert!(of(&sheet("leaning"), Item::Wings).abs() > 3.0 * of(&right, Item::Wings).abs().max(1.0));
+}
+
+fn of(marks: &[Mark], item: Item) -> f64 {
+    marks.iter().find(|m| m.item == item).unwrap().flown
 }
 
 #[test]
@@ -107,11 +121,12 @@ fn she_takes_it_and_gives_it_back_and_it_is_flown_again() {
         }
     }
     println!("{said:#?}");
-    let (mine, yours) = (said.iter().position(|s| *s == "I have the aircraft.").unwrap(), said.iter().position(|s| s.starts_with("You have the aircraft.")).unwrap());
-    assert!(mine < yours);
+    let (mine, yours) = (said.iter().position(|s| *s == "I have the aircraft.").unwrap(), said.iter().position(|s| *s == "You have the aircraft.").unwrap());
+    // Said back each time.
+    assert!(yours == mine + 1 && said.iter().rposition(|s| *s == "I have the aircraft.").unwrap() > said.iter().rposition(|s| *s == "You have the aircraft.").unwrap());
     let run = app.run().unwrap();
     assert_eq!((run.stage, run.ride().unwrap().go), (Stage::Done, 2));
-    assert!(run.ride().unwrap().overall() >= Grade::Good && app.record().unwrap().crashes == 0);
+    assert!(!run.ride().unwrap().marks.is_empty() && app.record().unwrap().crashes == 0);
 }
 
 /// Hands off, or hard over: nobody hits the ground and nobody is told that he failed.

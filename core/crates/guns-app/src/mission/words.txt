@@ -27,12 +27,10 @@
 #   alone, told, moved, led  on time by himself, after being told, somebody else was moved, his leader did it
 # About a photograph taken on the low route:
 #   saved, wrong             the jet had to pull itself up; it went the other side of the hill
-# About a manoeuvre flown for an instructor: which it was, and then which thing on the sheet and to which side:
+# About a manoeuvre flown for an instructor: which it was, why she took it, and which limit was broken:
 #   loop
 #   slow, leaning, stopped, low
-#   entry, pull, wings, top, speed, height, heading
-#   over, under
-#   excellent, good
+#   top, floor
 # About a flypast: over what, and when. And in chapter 3 whether he read what he put his name to:
 #   right-tent, wrong-tent, missed
 #   early, on-time, late
@@ -263,7 +261,7 @@ missed | We'll carry on, folks.
 
 # ---- Flight school ----
 [ride.brief] INSTRUCTOR
-loop | This is a loop. Five hundred knots, no burner. Four and a half G, then just into the shake, all the way round.
+loop | This is a loop. Five hundred knots, no burner. Four and a half to five G, then hold it in the light shake.
  | When you're ready.
 [ride.pull] INSTRUCTOR
 loop | Five hundred. Pull.
@@ -273,36 +271,27 @@ loop | Five hundred. Pull.
 [ride.more] INSTRUCTOR
  | Pull harder.
 [ride.less] INSTRUCTOR
- | Ease off. Four and a half.
+ | Too hard. Light shake, no more.
 [ride.top] INSTRUCTOR
  | Look back and find the horizon. Keep pulling.
 [ride.down] INSTRUCTOR
  | Watch the height. Be level where you started.
 [ride.wings] INSTRUCTOR
-right | You're drifting right. Roll left a little.
-left | You're drifting left. Roll right a little.
+right | Your right wing's low. Check both tips.
+left | Your left wing's low. Check both tips.
 [ride.mine] INSTRUCTOR
  | I have the aircraft.
+[ride.mine-back] YOU
+ | You have the aircraft.
 [ride.why] INSTRUCTOR
-slow | We were too slow to get over the top.
-leaning | The wings weren't level, so it went off to the side.
-stopped | You stopped pulling. It has to be all the way round.
+slow | That was under one fifty. Get the G on sooner.
+leaning | Your wings weren't level. Check both tips on the way up.
+stopped | You let the pull go. Keep it in the shake.
 low | We were getting low.
 [ride.yours] INSTRUCTOR
- | You have the aircraft. Fly it again.
+ | You have the aircraft.
+[ride.yours-back] YOU
+ | I have the aircraft.
 [ride.fix] INSTRUCTOR
-entry under | You started slow. Wait for five hundred before you pull.
-entry over | You started fast. Power back sooner.
-pull under | You need a harder pull at the start. Four and a half G, and hold it.
-pull over | You pulled too hard. Four and a half is enough. The rest is speed you lose.
-wings | The wings weren't level. Look out to both sides before you pull.
-top under | Too slow over the top. Ease off as the speed goes.
-top over | Fast over the top. Keep the pull on in the climb.
-speed under | You came out slow. Don't drag it round the last half.
-speed over | You came out fast. The loop was too wide. Keep the pull on.
-height under | You came out low. Pull a little more on the way down.
-height over | You came out high. Let it come down before you level off.
-heading | You came out pointing somewhere else. Pick a road and stay on it.
-[ride.fine] INSTRUCTOR
-excellent | That was very good.
- | Good. That's how it goes.
+top | Slow going up. Get the G on sooner.
+floor | That went under five thousand feet. Start higher.
