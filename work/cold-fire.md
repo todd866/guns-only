@@ -17,7 +17,7 @@ A part that is about cold, wood and flame, and can be tried by itself. Wind and 
 
 Not wanted: hunger, injury, or a night. That is `winter-night`.
 
-Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first. No link to the story.
+Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first.
 
 ## Prove it
 

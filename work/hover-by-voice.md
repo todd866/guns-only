@@ -6,7 +6,6 @@ state: underway
 needs: helicopter-flight mission-engine
 skills: rust, flight
 files: core/crates/guns-app/src/mission/list.rs core/crates/guns-app/src/mission/
-story: chapter-05 radio checks
 branch: native-helo-2
 ---
 ## Why

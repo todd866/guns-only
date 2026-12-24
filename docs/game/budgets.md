@@ -4,7 +4,7 @@ A stranger waits for the download and feels every slow frame. Both are part of t
 
 ## Size
 
-`tools/gate` measures these. If a job needs more, take something out, or say so on the card and let whoever leads decide. What is new for a chapter should arrive while the one before it is being read, not before the first flight.
+`tools/gate` measures these. If a job needs more, take something out, or say so on the card and let whoever leads decide. What is new for a part of the game should arrive while the one before it is being read, not before the first flight.
 
 | Files | At most | Why |
 |---|---|---|

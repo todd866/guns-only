@@ -10,7 +10,6 @@ What can be added today, what is agreed but not built, and how each is checked. 
 | A place | a constant beside the mission that uses it | built on `native-game` |
 | An errand | one text file in `core/crates/guns-app/src/foot/errands`, and its places in `places.txt` there | built |
 | Something that stands on the map on some days, or is missing | a `props-NAME.txt` beside the mail: [props.md](props.md) | built |
-| A page of the story | one text file a chapter | direction agreed; not built: job pages-engine |
 
 `tools/gate --words FILE` checks a words file. [examples/words.txt](examples/words.txt) is a small complete one.
 
@@ -84,23 +83,3 @@ Check it by drawing it. Real places move when the real map of Alaska lands (bran
 There may be any number of `by` and `to`. `gives` is `nothing`, or a flight by the word the address bar uses for it. Places are in `places.txt`, which says how to write one. Give the file its line in `ERRANDS`, in `errand.rs`, and run `guns errands`: it finds the way as a player would have to, and says what cannot be reached.
 
 A gate stands wherever the way passes a place of the kind `gate`. **Nothing about a gate, a building or a routine may be taken from how a real base is run.**
-
-## A page
-
-**Agreed, not built; the words may change when the reader is written.** One plain text file a chapter, in the style of `words.txt`. This one is invented to show the shape:
-
-    [page 1]
-    panel wide CREW-ROOM-DAWN
-    CAP | ~~The squadron commenced operations.~~ Somebody found the kettle.
-    MARSH | It's not broken. It's resting.
-    tap kettle
-    [page 2]
-    panel wide KETTLE-CLOSE
-    choice wait | Give it a minute.
-    choice kick | Help it.
-    [page 3]
-    fly start-and-taxi
-
-`CAP` is the narrator; `~~struck~~` words are drawn struck out. Art is a **name**, looked up in code: behind it is a place, and people with a pose and an expression. Writers never name shaders or files.
-
-**Real chapters do not go in this repository** until the owner approves them. The job private-content makes the game able to build with them from outside it.

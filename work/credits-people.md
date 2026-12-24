@@ -1,5 +1,5 @@
 title: Credits that are worth reading
-area: story
+area: tools
 rank: 276
 size: 1h
 state: open

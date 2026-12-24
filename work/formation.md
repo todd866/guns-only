@@ -6,7 +6,6 @@ state: open
 needs: mission-engine
 skills: rust, flight
 files: core/crates/guns-app/src/mission/list.rs core/crates/guns-app/src/mission/words.txt core/crates/guns-app/src/mission/
-story: chapter-04 checks
 ---
 ## Why
 

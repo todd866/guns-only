@@ -10,7 +10,7 @@ branch: native-landing
 ---
 ## Why
 
-Every chapter begins on a runway and most end on one.
+Most flights begin on a runway and end on one.
 
 ## Good looks like
 

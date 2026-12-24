@@ -13,7 +13,7 @@ Someone will put the remote down to answer the door.
 
 ## Good looks like
 
-Each flown part survives a player who touches nothing for five minutes: the jet looks after itself, somebody remarks once, somebody takes over, and the story can go on.
+Each flown part survives a player who touches nothing for five minutes: the jet looks after itself, somebody remarks once, somebody takes over, and it can go on.
 
 ## Prove it
 

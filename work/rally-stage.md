@@ -18,7 +18,7 @@ One timed run on a dirt road that is on the map. A rally car stands beside the p
 
 Not wanted: other cars on the road, damage, or a second stage. Snow comes with `winter-land`.
 
-Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first. No link to the story.
+Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first.
 
 ## Prove it
 

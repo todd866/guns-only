@@ -3,7 +3,7 @@ area: speed
 rank: 256
 size: 2h
 state: open
-needs: pages-engine
+needs:
 skills: rust
 files: core/crates/guns-app/src/pace.rs core/crates/guns-app/src/screen.rs
 ---

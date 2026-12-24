@@ -1,6 +1,6 @@
 # Guns Only: start here
 
-**A graphic novel in which you fly the jet.** You are the newest pilot on an F-22 squadron in Alaska: mostly ordinary work, seen drily, in a year that is not ordinary. True to form in how it flies and what people say; easy and funny for somebody who stumbles in. It runs in a browser at guns-only.com, on a Mac and on an Apple TV. What it should be is in [docs/game/](docs/game/README.md); read that page once.
+**A flight simulator over the real Alaska.** Jets, a helicopter, a bush plane, trucks and a small drone, on one map, with more small games to come. True to form in how it flies and what people say; easy for somebody who stumbles in. It runs in a browser at guns-only.com, on a Mac and on an Apple TV. What it should be is in [docs/game/](docs/game/README.md); read that page once.
 
 ## Take a job
 
@@ -29,7 +29,7 @@ Do not run `cargo fmt`: no setting matches the code, and it rewrites more than h
 
 ## Rules that matter
 
-1. **The repository is public and the story is not.** No names of real people, keys, machine names, paths outside the repository, or copied text. Nothing of the plot beyond [story.md](docs/game/story.md): a brief that needs the private pages says where they are, or tells you to ask whoever leads.
+1. **The repository is public.** No names of real people, keys, machine names, paths outside the repository, or copied text. Whoever leads keeps private notes: nothing from them goes into a card, a commit, a comment, a test or a file name. `tools/gate` looks for it.
 2. **Combat is not ours to design.** Weapons, tactics, targeting and opponents wait for the owner. Leave the marked gap.
 3. **Your worktree, your branch, your files.** Stage by name, never `git add -A`. Never `git stash`: it is shared. If the brief warns that somebody else is in a file, add a new file instead, or make your change small and late.
 4. **Do not push, merge or deploy.** Whoever leads does, as below: a merge to `main` publishes the site.
@@ -56,7 +56,7 @@ Do not run `cargo fmt`: no setting matches the code, and it rewrites more than h
 |---|---|
 | `core/` | the game, in Rust: [core/README.md](core/README.md) has the crates, conventions and picture tools |
 | `apps/` | thin shells for web, Mac and Apple TV |
-| `docs/game/` | the bible: what may be said of the story, voice, facts, budgets, [how to add content](docs/game/content.md) |
+| `docs/game/` | what the game is, voice, facts, budgets, [how to add content](docs/game/content.md) |
 | `work/` | the board: one file a job |
 | `tools/work`, `tools/gate` | the board's tool; the checks |
 | everything else | the old browser game, still live at `/classic.html`, and RC Odyssey at `/rc/`. Do not touch it for a job on the new game. Its rules, and the release path: [docs/old-game/working-rules.md](docs/old-game/working-rules.md), [docs/release-pipeline.md](docs/release-pipeline.md) |

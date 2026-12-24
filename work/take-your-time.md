@@ -13,7 +13,7 @@ Someone with a tremor, or six years old, should reach the last page.
 
 ## Good looks like
 
-Longer time on every timed thing, wider tolerance, hold replaced by tap. Named kindly, found in the first pause, changeable at any time, and nobody in the story mentions it.
+Longer time on every timed thing, wider tolerance, hold replaced by tap. Named kindly, found in the first pause, changeable at any time, and nobody mentions it.
 
 ## Prove it
 

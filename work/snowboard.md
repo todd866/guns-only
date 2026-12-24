@@ -17,7 +17,7 @@ One slope on the real map, in snow, with natural drops to jump and room to choos
 
 Not wanted: a lift, a park, tricks with names, or a second run.
 
-Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first. No link to the story.
+Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first.
 
 ## Prove it
 

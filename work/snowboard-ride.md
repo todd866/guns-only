@@ -3,7 +3,7 @@ area: world
 rank: 65
 size: 2h
 state: open
-needs: 
+needs:
 skills: rust, flight
 files: core/crates/guns-flight/src/
 ---
@@ -17,7 +17,7 @@ A small model of its own in `guns-flight`. An edge that is set bites and turns; 
 
 Not wanted: a run, a page, tricks or a menu line. The run is `snowboard`.
 
-Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first. No link to the story.
+Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first.
 
 ## Prove it
 
