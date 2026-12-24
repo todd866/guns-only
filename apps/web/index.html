@@ -30,6 +30,15 @@
     #full { position: fixed; right: 16px; top: 14px; opacity: 0; transition: opacity .3s; background: #0008; color: #fff; border: 1px solid #fff5;
       border-radius: 8px; padding: 7px 13px; font: inherit; font-size: 14px; cursor: pointer; }
     #full.wanted { opacity: 1; }
+    /* The app for a Mac: under the title while the page loads or cannot fly, and by "Full screen" when the mouse moves. */
+    #app { margin-top: 18px; font-size: 14px; }
+    #app a { display: inline-block; padding: 9px 18px; margin-bottom: 6px; border: 1px solid #fff8; border-radius: 8px; background: #0006;
+      font-size: 16px; text-decoration: none; }
+    #app a:hover, #app a:focus-visible { background: #000a; }
+    #mac { position: fixed; right: 128px; top: 14px; opacity: 0; transition: opacity .3s; background: #0008; color: #fff; border: 1px solid #fff5;
+      border-radius: 8px; padding: 7px 13px; font-size: 14px; line-height: normal; text-decoration: none; pointer-events: none; }
+    #full.wanted:not([hidden]) + #mac { opacity: 1; pointer-events: auto; }
+    @media (hover: none) { #app, #mac { display: none; } }
     /* A finger on this page flies, and does nothing else to it. */
     html, body, canvas { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none;
       -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
@@ -66,6 +75,7 @@
     <h1>GUNS ONLY</h1>
     <div id="bar"><i></i></div>
     <p id="say" role="status">Starting…</p>
+    <p id="app"><a href="https://github.com/todd866/guns-only/releases/latest/download/Guns-Only-Mac.zip">Download the Mac app</a><br>Apple silicon, macOS 15 or later</p>
   </div>
   <div id="speed" hidden>
     <button id="faster" aria-label="Faster">+</button>
@@ -82,6 +92,7 @@
   </div>
   <div id="edges"></div>
   <button id="full" hidden>Full screen</button>
+  <a id="mac" href="https://github.com/todd866/guns-only/releases/latest/download/Guns-Only-Mac.zip" tabindex="-1" title="Apple silicon, macOS 15 or later">Mac app</a>
   <noscript>This game needs JavaScript.</noscript>
   <!-- build.sh puts the scripts in a folder named after what is in them. -->
   <script type="module" src="./play/CODE/main.js"></script>
