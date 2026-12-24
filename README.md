@@ -18,7 +18,7 @@ It runs in a browser, on a Mac and on an Apple TV. A keyboard, a controller, a p
 
 More small games on the same map are on the way: [what is being worked on](work/README.md).
 
-The [latest Mac build](https://github.com/todd866/guns-only/releases) is under Releases.
+[Download the Mac app](https://github.com/todd866/guns-only/releases/latest/download/Guns-Only-Mac.zip): Apple silicon, macOS 15 or later. Earlier builds are under [Releases](https://github.com/todd866/guns-only/releases).
 
 ## Make some of it
 
