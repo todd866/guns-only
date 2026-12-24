@@ -76,6 +76,7 @@ fn both_sides_agree() {
         GUNS_BUTTON_OPTIONS = button::OPTIONS,
         GUNS_BUTTON_CLICK = button::CLICK,
         GUNS_BUTTON_PLAY_PAUSE = button::PLAY_PAUSE,
+        GUNS_MODEL_UNSURE = guns_core::UNSURE,
         GUNS_KEY_UP = key::UP,
         GUNS_KEY_DOWN = key::DOWN,
         GUNS_KEY_LEFT = key::LEFT,

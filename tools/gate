@@ -195,7 +195,8 @@ def lints():
 def cargo(*args):
     r = run("cargo", *args, cwd=CORE)
     if r.returncode:
-        yield "\n".join((r.stdout + r.stderr).splitlines()[-40:])
+        # The first line is ours: one of cargo's own that began with "note: " would pass for advice.
+        yield f"cargo {args[0]} failed\n" + "\n".join((r.stdout + r.stderr).splitlines()[-40:])
 
 
 def guns(*args):
