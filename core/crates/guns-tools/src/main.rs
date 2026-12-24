@@ -18,6 +18,7 @@
 //! `guns jets SCENE OUT.png [WIDTHxHEIGHT]` draws a named picture of aircraft; see jets.rs.
 //! `guns land SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws named pictures of the land; see land.rs.
 //! `guns learn FOLDER [WIDTHxHEIGHT] [DEVICE]` flies the first flight as a learner; see learn.rs.
+//! `guns look FOLDER [WIDTHxHEIGHT] [WHAT] [SCREEN]` films where the pilot looks by himself; see look.rs.
 //! `guns menu FOLDER [WIDTHxHEIGHT] [DEVICE] [alaska]` draws the page of things to fly; see menu.rs.
 //! `guns mission FOLDER [WIDTHxHEIGHT] [device] [skill]` flies a mission as a scripted player; see mission.rs.
 //! `guns life SCENE DIRECTORY [WIDTHxHEIGHT] [detail]` draws what lives on the land; see life.rs.
@@ -38,6 +39,7 @@ mod pair;
 mod jets;
 mod land;
 mod learn;
+mod look;
 mod menu;
 mod life;
 mod metalfx;
@@ -87,6 +89,7 @@ fn main() {
         Some("pair") => pair::run(&args[1..]),
         Some("trainer") => trainer::run(&args[1..]),
         Some("learn") => learn::run(&args[1..]),
+        Some("look") => look::run(&args[1..]),
         Some("menu") => menu::run(&args[1..]),
         Some("land") => land::run(&args[1..]),
         Some("life") => life::run(&args[1..]),

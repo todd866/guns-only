@@ -21,7 +21,7 @@ use crate::teach::{Caption, Item, Teacher, Toward};
 use crate::{comfort::Desk, desk};
 use crate::timing::Second;
 use guns_core::frame::{Leg, Side};
-use guns_core::math::{TAU, cos, remainder};
+use guns_core::math::{TAU, cos, remainder, tan};
 use guns_core::units::{FT, KT, NM, deg, to_deg, to_ft, to_kt};
 use guns_core::{Device, Frame, JetFrame, JetKind, V3};
 use guns_flight::Handling;
@@ -218,6 +218,9 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         } else if s.sees(Item::Ring) && s.frame.approach.leg == Leg::None {
             simple_attitude(&mut o, s, ink);
         }
+        if s.view == View::Cockpit && !s.frame.player.on_ground {
+            nose_mark(&mut o, s, ink);
+        }
         match &s.glass {
             _ if bare => {}
             Some(g) => glass::numbers(&mut o, s, g, ink),
@@ -381,8 +384,9 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
     let on_screen = |dir: V3| shows_at(s, wide, eye + dir * 1000.0);
     let Some(nose) = on_screen(jet.att.forward()) else { return };
     // The glass is only so big. Keep to a circle round the nose.
+    let reach = 235.0 * (tan(deg(30.0)) / tan(s.camera.fov_y * 0.5)) as f32;
     let on_glass = |p: [f32; 2]| {
-        (40.0..wide - 40.0).contains(&p[0]) && ((p[0] - nose[0]).powi(2) + (p[1] - nose[1]).powi(2)).sqrt() < 235.0
+        (40.0..wide - 40.0).contains(&p[0]) && ((p[0] - nose[0]).powi(2) + (p[1] - nose[1]).powi(2)).sqrt() < reach
     };
 
     for (a, b) in [([-26.0, 0.0], [-11.0, 0.0]), ([-11.0, 0.0], [-5.5, 9.0]), ([-5.5, 9.0], [0.0, 0.0])] {
@@ -421,9 +425,39 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
     }
     // This one goes lower than the rest: with the nose high in the flare it is what the pilot lands by.
     if let Some(at) = on_screen(along)
-        .filter(|p| on_glass(*p) || (p[0] - nose[0]).abs() < 235.0 && (0.0..430.0).contains(&(p[1] - nose[1])))
+        .filter(|p| on_glass(*p) || (p[0] - nose[0]).abs() < reach && (0.0..1.83 * reach).contains(&(p[1] - nose[1])))
     {
         path_marker(o, at, glass::marks(s.glass.as_ref()), ink);
+    }
+}
+
+/// Where the nose is when the pilot's head has left it: a small mark at the edge that it went over. The glass has gone the same way.
+fn nose_mark(o: &mut Overlay, s: &Shown, ink: Ink) {
+    let wide = o.width;
+    let clear = s.glass.as_ref().map_or([SAFE, 64.0, wide - SAFE, HEIGHT - 64.0], |g| g.clear(wide));
+    let inside = |p: [f32; 2]| (clear[0]..clear[2]).contains(&p[0]) && (clear[1]..clear[3]).contains(&p[1]);
+    let forward = s.frame.player.att.forward();
+    if shows_at(s, wide, s.camera.eye + forward * 1_000.0).is_some_and(inside) {
+        return;
+    }
+    let to = s.camera.att.unrotate(forward);
+    let (x, y) = (to.x as f32, -to.y as f32);
+    let long = (x * x + y * y).sqrt().max(1e-6);
+    let (x, y) = (x / long, y / long);
+    let (centre, k) = ([(clear[0] + clear[2]) * 0.5, (clear[1] + clear[3]) * 0.5], glass::marks(s.glass.as_ref()));
+    let far = |half: f32, d: f32| if d.abs() > 1e-4 { half / d.abs() } else { f32::MAX };
+    let out = far((clear[2] - clear[0]) * 0.5, x).min(far((clear[3] - clear[1]) * 0.5, y));
+    let at = [centre[0] + x * out, centre[1] + y * out];
+    // The nose as it is drawn on the glass, and an arrow outward.
+    let from = [at[0] - x * 26.0 * k, at[1] - y * 26.0 * k];
+    for (a, b) in [([-26.0, 0.0], [-11.0, 0.0]), ([-11.0, 0.0], [-5.5, 9.0]), ([-5.5, 9.0], [0.0, 0.0])] {
+        for side in [k, -k] {
+            o.line([from[0] + a[0] * side, from[1] + a[1] * k], [from[0] + b[0] * side, from[1] + b[1] * k], 2.4 * k, ink);
+        }
+    }
+    for side in [-1.0, 1.0] {
+        let back = [at[0] - x * 9.0 * k - y * 9.0 * k * side, at[1] - y * 9.0 * k + x * 9.0 * k * side];
+        o.line(at, back, 2.4 * k, ink);
     }
 }
 

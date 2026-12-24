@@ -1,6 +1,7 @@
 //! Making the game fit a person: size of lettering, units, which hand, which way is up, and which button does
 //! what. All of it is applied to the controls before anything else reads them, so nothing else has to know.
 
+use crate::gaze::Into;
 use guns_core::{Device, DeviceInput, button, key};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -220,6 +221,9 @@ pub enum Row {
     Radio,
     /// Whether load dims sight.
     Sight,
+    /// How much the pilot looks into his turns, and how wide his picture is.
+    Look,
+    Width,
     Climb,
     Hands,
     Move,
@@ -235,6 +239,8 @@ pub enum Row {
 pub struct Desk {
     pub item: usize,
     pub moving: Moving,
+    /// What [`Row::Look`] and [`Row::Width`] stand at for somebody who has not touched them.
+    pub usual: (Into, u8),
 }
 
 /// Moving a button to another place.
@@ -254,7 +260,7 @@ impl Desk {
         if device != Device::Remote {
             rows.extend([Row::Easy, Row::Climb]);
         }
-        rows.extend([Row::Help, Row::Text, Row::Radio, Row::Units, Row::Sight]);
+        rows.extend([Row::Help, Row::Text, Row::Radio, Row::Units, Row::Sight, Row::Look, Row::Width]);
         // On the remote and a phone one hand is enough, and there is nothing to move.
         if !matches!(device, Device::Remote | Device::Touch) {
             rows.extend([Row::Hands, Row::Move]);

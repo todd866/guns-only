@@ -3,6 +3,7 @@
 
 use crate::camera::View;
 use crate::comfort::Comfort;
+use crate::gaze::{Into, WIDTHS};
 use crate::menu::Go;
 use crate::when::When;
 use guns_flight::Handling;
@@ -29,6 +30,10 @@ pub struct Settings {
     /// What the radio in a truck says is written on the screen.
     pub captions: bool,
     pub comfort: Comfort,
+    /// How much the pilot looks into his turns, and how wide the cockpit's picture is, degrees. Nothing until the player says so: what
+    /// is usual depends on the screen.
+    pub look: Option<Into>,
+    pub width: Option<u8>,
     /// How a phone is steered. Nothing until the player has been asked.
     pub steer: Option<Steer>,
     /// What to begin with: what they last flew, if it was not over the first map, or what they are on their way
@@ -60,6 +65,8 @@ impl Default for Settings {
             helicopter: Help::Easy,
             captions: true,
             comfort: Comfort::default(),
+            look: None,
+            width: None,
             steer: None,
             over: None,
             when: When::default(),
@@ -97,6 +104,8 @@ impl Settings {
                 Some(("blackout", word)) => pick(&SWITCH, word, &mut out.sight),
                 Some(("captions", word)) => pick(&SWITCH, word, &mut out.captions),
                 Some(("helicopter", word)) => pick(&HELICOPTER, word, &mut out.helicopter),
+                Some(("look", word)) => out.look = Into::ALL.iter().find(|(w, _)| *w == word).map(|(_, i)| *i),
+                Some(("width", word)) => out.width = word.parse().ok().filter(|w| (WIDTHS.0..=WIDTHS.1).contains(w)),
                 Some(("steer", word)) => out.steer = STEER.iter().find(|(w, _)| *w == word).map(|(_, s)| *s),
                 Some(("over", word)) => out.over = Go::read(word),
                 Some(("when", word)) => pick(&When::ALL, word, &mut out.when),
@@ -120,7 +129,9 @@ impl Settings {
             word(&SWITCH, self.sight),
             word(&HELICOPTER, self.helicopter),
             self.comfort.write()
-        ) + &self.steer.map_or(String::new(), |s| format!("steer {}\n", word(&STEER, s)))
+        ) + &self.look.map_or(String::new(), |l| format!("look {}\n", word(&Into::ALL, l)))
+            + &self.width.map_or(String::new(), |w| format!("width {w}\n"))
+            + &self.steer.map_or(String::new(), |s| format!("steer {}\n", word(&STEER, s)))
             + if self.captions { "" } else { "captions off\n" }
             + &self.over.and_then(Go::word).map_or(String::new(), |w| format!("over {w}\nwhen {}\n", word(&When::ALL, self.when)))
     }

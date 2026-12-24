@@ -177,6 +177,10 @@ impl Flypast {
     pub fn fair(&self) -> V3 {
         (self.tents[0] + self.tents[1]) * 0.5
     }
+    /// From here on it is about hitting it.
+    pub fn is_near(&self, jet: &JetFrame) -> bool {
+        (self.fair() - jet.pos).flat().length() < 8_000.0
+    }
     pub fn tents(&self) -> [V3; 2] {
         self.tents
     }

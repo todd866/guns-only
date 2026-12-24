@@ -378,7 +378,7 @@ impl Run {
             Rules::Trail(t) => t.pass_time(&mut self.base, career),
             Rules::Rejoin(r) => r.pass_time(&mut self.base, career),
             Rules::Closed(c) => c.pass_time(&mut self.base, career),
-            Rules::Duel(d) => d.pass_time(&mut self.base, dt, frame, career),
+            Rules::Duel(d) => d.pass_time(&mut self.base, frame, career),
         }
     }
 
@@ -416,6 +416,15 @@ impl Run {
     /// Shaking of the whole aircraft that has nothing to do with how it flies, 0..1.
     pub fn rumble(&self) -> f32 {
         self.push().map_or(0.0, |p| p.rumble()) + self.flypast().map_or(0.0, |f| f.rumble())
+    }
+
+    /// There is something to look at straight ahead, and nobody looks into his turns: the photographer, the fair, or a leader.
+    pub fn looks_ahead(&self, jet: &JetFrame) -> bool {
+        match &self.rules {
+            Rules::Photographs(_) | Rules::Lead(_) | Rules::Rejoin(_) => true,
+            Rules::Flypast(f) => f.is_near(jet),
+            _ => false,
+        }
     }
 
     /// The view from behind the jet, where a mission needs more of the ground in it.

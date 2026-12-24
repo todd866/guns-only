@@ -1,6 +1,7 @@
 //! Draws the page of help, text, units and buttons.
 
 use crate::comfort::{Desk, Moving, Reach, Row};
+use crate::gaze::{Into, degrees};
 use crate::settings::Settings;
 use crate::teach::Known;
 use guns_core::Device;
@@ -28,6 +29,16 @@ pub fn lines(desk: &Desk, settings: &Settings, known: &Known, device: Device) ->
             Row::Help => ("MARKS AND ADVICE", on(settings.help, "ON", "OFF"), ""),
             Row::Text => ("TEXT", on(c.large, "LARGE", "NORMAL"), ""),
             Row::Sight => ("G DIMS YOUR SIGHT", on(settings.sight, "ON", "OFF"), "TOO MUCH FOR TOO LONG AND YOU PASS OUT"),
+            Row::Look => (
+                "LOOK INTO TURNS",
+                match settings.look.unwrap_or(desk.usual.0) {
+                    Into::Off => "OFF",
+                    Into::Some => "SOME",
+                    Into::Full => "FULL",
+                },
+                "YOUR HEAD GOES WHERE THE JET IS GOING. YOUR OWN LOOK COMES FIRST",
+            ),
+            Row::Width => ("WIDTH OF THE VIEW", degrees(settings.width.unwrap_or(desk.usual.1)), "FROM THE SEAT. LEFT AND RIGHT CHANGE IT"),
             Row::Radio => ("TRUCK RADIO, IN WORDS", on(settings.captions, "ON", "OFF"), "WHAT IT SAYS, WRITTEN SMALL"),
             Row::Units => ("UNITS", on(c.metric, "KM/H AND METRES", "KNOTS AND FEET"), "PEOPLE IN THE STORY STILL SAY FEET"),
             Row::Climb => ("TO CLIMB", on(c.up, "PUSH UP", "PULL BACK"), "A REAL STICK IS PULLED BACK"),
@@ -105,7 +116,7 @@ mod tests {
                 let rows = Desk::rows(&comfort, device, settings.help).len();
                 for item in 0..rows {
                     let mut o = Overlay::new((1280, 960));
-                    draw(&mut o, &Desk { item, moving: Moving::Where(crate::comfort::Kind::Key, 1) }, &settings, &Known::default(), device);
+                    draw(&mut o, &Desk { item, moving: Moving::Where(crate::comfort::Kind::Key, 1), ..Default::default() }, &settings, &Known::default(), device);
                     let [l, t, r, b] = o.bounds();
                     assert!(l >= 0.0 && t >= 0.0 && r <= 1280.0 && b <= 960.0, "{:?}", o.bounds());
                 }

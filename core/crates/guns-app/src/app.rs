@@ -2,7 +2,7 @@
 
 use crate::back::{self, Back, page::View as BackView};
 use crate::bush::{self, Bush};
-use crate::camera::{Chase, View, as_wide, camera, no_narrower, showing};
+use crate::camera::{Chase, Eyes, View, as_wide, camera, no_narrower, showing};
 use crate::circuit::rotate_speed;
 use crate::career::{ALBUM, Career};
 use crate::clock::Clock;
@@ -12,6 +12,7 @@ use crate::comfort::{Desk, Moving, Reach, Row};
 use crate::craft::Craft;
 use crate::demo::Demo;
 use crate::flight::{Begin, Flight, Intent};
+use crate::gaze::{At, Gaze, Into, usual_width, wider};
 use crate::glass::{self, Buttons, Glass};
 use crate::hands::{Gate, Hands, Look, Order};
 use crate::helo_hands;
@@ -263,6 +264,11 @@ pub struct App {
     begin: Begin,
     /// How far round the pilot is looking of his own accord, at whoever he is flying beside.
     glance: f64,
+    /// And into his turns, or after somebody he fights. The stick as it was last held goes a little before the jet.
+    gaze: Gaze,
+    pull: Option<f64>,
+    /// The screen is across a room.
+    far: bool,
     /// Shake of the last touchdown, dying away: 1 is a firm one.
     thump: f64,
     note: Option<(&'static str, f64)>,
@@ -413,6 +419,9 @@ impl App {
             sound: Sound::default(),
             begin: Begin::Air,
             glance: 0.0,
+            gaze: Gaze::default(),
+            pull: None,
+            far: false,
             thump: 0.0,
             // The first flight has better things to say.
             note: if learning { None } else { Some((WHERE_HELP_IS, 3.5)) },
@@ -862,6 +871,11 @@ impl App {
         self.watch_hands(&input, step.elapsed);
         let intent = if self.asks_for_controls(&raw) { self.show_controls(&raw); Intent::Thumb(Thumb { speed: SPEED_START, ..Default::default() }) } else { self.obey(&input, &raw, step.elapsed) };
         self.offer_easy(&intent, step.elapsed);
+        self.pull = match &intent {
+            Intent::Hands(c) => Some(c.pitch),
+            Intent::Lean(l) => Some(l.pull),
+            _ => None,
+        };
         let jet = &self.now.player;
         self.steady = if (0.7..1.4).contains(&jet.g) && jet.rates.length() < deg(6.0) { self.steady + step.elapsed } else { 0.0 };
         self.mind_the_fuel();
@@ -953,7 +967,7 @@ impl App {
             if self.run.as_mut().is_some_and(|r| r.take_jump()) {
                 self.now = self.flight.frame(self.land.as_ref());
                 self.before = self.now.clone();
-                (self.chase, self.cut) = (Chase::default(), true);
+                (self.chase, self.gaze, self.cut) = (Chase::default(), Gaze::default(), true);
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
             if let Some(life) = self.life.as_ref().filter(|_| !at_sea) {
@@ -1023,6 +1037,8 @@ impl App {
                 Some(helo) => helo.follow(&self.shown.player, step.elapsed),
                 None => self.chase.follow(&self.shown.player, step.elapsed),
             }
+            let at = self.looks_at();
+            self.gaze.follow(&self.shown.player, self.pull, at, self.hands.look != Look::default(), step.elapsed);
             let glances = self.settings.help && self.helo.is_none() && !self.is_aside() && self.hands.look == Look::default();
             let glance = if glances { wing::glance(&self.shown, self.shape < 1.0) } else { 0.0 };
             self.glance += (glance - self.glance) * math::lag(step.elapsed, 0.8);
@@ -2474,7 +2490,7 @@ impl App {
             }
             Choice::Credits => self.turn_card(Card::Credits),
             Choice::Comfort => {
-                self.desk = Some(Desk { item: 1, ..Default::default() });
+                self.desk = Some(Desk { item: 1, usual: self.usual_eyes(), ..Default::default() });
                 self.reader = Reader::default();
             }
             Choice::Skip => {
@@ -2685,7 +2701,8 @@ impl App {
         }
         desk.item = desk.item.min(rows.len() - 1);
         self.desk = if p.back { None } else { Some(desk) };
-        if !p.choose || p.back {
+        let slides = rows[desk.item] == Row::Width && (p.left || p.right);
+        if !(p.choose || slides) || p.back {
             return;
         }
         self.unsaved = true;
@@ -2718,6 +2735,8 @@ impl App {
                 self.settings.sight = !self.settings.sight;
                 self.flight.body.on = self.settings.sight;
             }
+            Row::Look => self.settings.look = Some(self.settings.look.unwrap_or(desk.usual.0).next()),
+            Row::Width => self.settings.width = Some(wider(self.settings.width.unwrap_or(desk.usual.1), if p.left { -1 } else { 1 }, p.choose)),
             Row::Climb => comfort.up = !comfort.up,
             Row::Hands => {
                 comfort.reach = match comfort.reach {
@@ -3011,7 +3030,7 @@ impl App {
         self.before = self.now.clone();
         self.shown = self.now.clone();
         self.hands = Hands::holding(self.now.player.throttle, self.settings.help, self.settings.easy);
-        self.chase = Chase::default();
+        (self.chase, self.gaze) = (Chase::default(), Gaze::default());
         self.cut = true;
     }
 
@@ -3216,11 +3235,42 @@ impl App {
             (None, _) if let Some(pair) = &self.pair => pair.camera(pair.panes()[0], self.shape),
             (None, _) => {
                 let look = self.hands.look;
-                // Whoever looks about by himself is left to it.
-                let toward = self.run.as_ref().and_then(|r| r.duel()).filter(|_| look == Look::default()).map_or(Look::default(), |d| d.look(self.shape));
-                camera(view, &self.shown.player, &self.chase, Look { right: look.right + self.glance + toward.right, up: look.up + toward.up })
+                let eyes = Eyes {
+                    gaze: self.gaze.look(),
+                    up: self.gaze.is_up(),
+                    watches: self.run.as_ref().is_some_and(|r| r.duel().is_some()),
+                    width: f64::from(self.settings.width.unwrap_or(self.usual_eyes().1)),
+                };
+                camera(view, &self.shown.player, &self.chase, Look { right: look.right + self.glance, ..look }, &eyes)
             }
         }
+    }
+
+    /// How much of it there is, and how wide the cockpit's picture is, for somebody who has not said.
+    fn usual_eyes(&self) -> (Into, u8) {
+        (Into::Full, usual_width(self.far, self.glass.is_some()))
+    }
+    /// The screen is a television's, and not on a desk.
+    pub fn set_far(&mut self, far: bool) {
+        self.far = far;
+    }
+
+    /// What the pilot looks at by himself. Near the ground with the wheels down, beside somebody or in front of a camera that is
+    /// straight ahead.
+    fn looks_at(&self) -> At {
+        let (jet, a, wing) = (&self.shown.player, &self.shown.approach, &self.shown.wing);
+        if self.helo.is_some() || self.is_aside() || !jet.alive {
+            return At::Ahead;
+        }
+        if let Some(duel) = self.run.as_ref().and_then(|r| r.duel()) {
+            return At::Him(duel.look(self.shape));
+        }
+        let lands = jet.on_ground || jet.surfaces.gear > 0.1 || a.active || matches!(a.leg, Leg::LineUp | Leg::Roll | Leg::Rotate | Leg::Base | Leg::Final | Leg::RollOut);
+        let joins = wing.lead.is_some() && wing.distance < 1_500.0;
+        if lands || joins || self.run.as_ref().is_some_and(|r| r.looks_ahead(jet)) {
+            return At::Ahead;
+        }
+        At::Turn(self.settings.look.unwrap_or(self.usual_eyes().0))
     }
 
     /// One scene from each place the player can sit, to be drawn once while loading.

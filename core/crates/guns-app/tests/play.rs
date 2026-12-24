@@ -183,11 +183,9 @@ fn handling_changes_in_the_air_and_is_remembered() {
         p.press(button::MENU);
         AtMenu(p, false).line("comfort");
         if marks_off {
-            (0..5).for_each(|_| p.press(button::DOWN));
-            p.press(button::A);
+            AtMenu(p, false).line("marks and advice");
         }
-        (0..12).for_each(|_| p.press(button::DOWN));
-        p.press(button::A);
+        AtMenu(p, false).line("flight model");
     };
     change(&mut p, true);
     let saved = p.app.unsaved().expect("a change to keep");
