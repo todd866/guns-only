@@ -22,9 +22,10 @@ use crate::teach::grip;
 use crate::hud::{self, Card, Learn, Shown};
 use crate::land::{Land, Watered};
 use crate::inbox::Inbox;
+use crate::props::Props;
 use crate::inbox::office::{Did as Mailed, Office, Room};
 use crate::choose::{Chooser, Line, Press};
-use crate::menu::{Choice, Go, Menu, Page, Reader};
+use crate::menu::{Choice, Daily, Go, Menu, Page, Reader};
 use crate::mission::camera_work::Snap;
 use crate::mission::judge::head_toward;
 use crate::mission::list::{self, Mission};
@@ -44,6 +45,7 @@ use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
 use crate::tilt::{Reading, Tilt};
 use crate::tow::{self, Tow};
+use crate::foot::day::{self, Step};
 use crate::foot::errand::{self, Gives};
 use crate::foot::{self, Foot};
 use crate::quad::{self, Practice};
@@ -171,6 +173,14 @@ impl Told {
     }
 }
 
+/// Where somebody goes who leaves the mail: back to the menu, back to where he stood, or out of the door and on with the day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterMail {
+    Menu,
+    Here,
+    On,
+}
+
 pub struct App {
     land: Box<dyn Land>,
     /// Once there is land to live on.
@@ -278,7 +288,13 @@ pub struct App {
     /// The page of things to fly, while it is open.
     /// The mail of a campaign, and the page it is read on while that is open.
     inbox: Inbox,
+    /// What stands about today.
+    props: Props,
     office: Option<Office>,
+    /// What is flown or walked now is part of a day, and somebody has been told how it goes on.
+    daily: bool,
+    told_day: bool,
+    after_mail: AfterMail,
     /// What is overheard in a truck.
     radio: Radio,
     elsewhere: Option<Chooser>,
@@ -327,6 +343,12 @@ fn tower_of(map: &Map, runway: &Runway) -> Option<Tower> {
 
 fn asks_for_controls(input: &DeviceInput, device: Device) -> bool {
     input.keys_pressed & key::TAB != 0 || device == Device::Pad && input.pressed & button::OPTIONS != 0
+}
+
+/// Traffic stops short of somebody who drives about, and of whatever stands on a road round here. How near somebody is who hoots.
+fn give_way(life: Option<&mut Life>, props: &Props, somebody: Option<V3>, here: V3) -> Option<f64> {
+    let all: Vec<V3> = somebody.into_iter().chain(props.barred(here, 900.0)).collect();
+    life.filter(|_| !all.is_empty()).and_then(|l| l.give_way(&all, guns_core::DT))
 }
 
 impl App {
@@ -426,8 +448,12 @@ impl App {
             desk: None,
             elsewhere: None,
             inbox: Inbox::read(saved, Vec::new(), true),
+            props: Props::default(),
             office: None,
             radio: Radio::read(saved),
+            daily: false,
+            told_day: false,
+            after_mail: AfterMail::Menu,
             flown: None,
             tower: None,
             talk: false,
@@ -843,6 +869,29 @@ impl App {
         first
     }
 
+    /// Put out what stands about today, if the day or what has been done in it is another than it was.
+    fn lay_out(&mut self) {
+        if *self.land.map() == maps::ALASKA && self.props.lay_out(&self.inbox, self.land.as_ref()) {
+            self.land.stand(self.props.tall());
+            self.stand_among();
+        }
+    }
+    /// Tell whoever could run into it.
+    fn stand_among(&mut self) {
+        if *self.land.map() != maps::ALASKA {
+            return;
+        }
+        let all = || wheels::parked_without(self.props.missing()).into_iter().chain(self.props.solids()).collect();
+        if let Some(wheels) = &mut self.wheels {
+            wheels.stand_among(all());
+        } else if let Some(foot) = &mut self.foot {
+            foot.stand_among(all());
+        } else if let Some(quad) = &mut self.quad {
+            let at = quad.room.at;
+            quad.room.stand_among(self.props.blocks(at, 450.0));
+        }
+    }
+
     /// Move on to the moment the next picture will be seen. `shown_at` is in seconds, from any start. For one person with
     /// one thing in their hands; [`App::advance_all`] is for everybody.
     pub fn advance(&mut self, shown_at: f64, input: &DeviceInput) -> Feedback {
@@ -852,6 +901,7 @@ impl App {
             None => *input,
         };
         self.see_device(&raw);
+        self.lay_out();
         self.ask_how_to_steer();
         let mut raw = self.tilted(raw);
         if self.wakes_tilt() && self.menu.page == Page::Flying {
@@ -872,6 +922,11 @@ impl App {
         if matches!(self.menu.page, Page::Flying | Page::Viewing) && self.settings.over.is_none_or(|go| go.map() == self.land.map()) {
             self.unsaved |= self.inbox.passes(step.elapsed);
         }
+        self.mind_the_menu();
+        if self.menu.day == Daily::Flies && self.run.is_none() && !self.told_day && self.now.player.on_ground && self.now.player.vel.length() < 1.0 && self.flight.landing().is_some() {
+            self.told_day = true;
+            self.note = Some(("ON WITH THE DAY: IN THE MENU", 8.0));
+        }
         if self.menu.page == Page::Flying {
             let listens = self.by_a_radio();
             self.unsaved |= self.radio.passes(step.elapsed, listens, &mut self.inbox);
@@ -882,6 +937,8 @@ impl App {
         } else if !matches!(self.menu.page, Page::Paused | Page::Album) {
             let hurry = self.run.as_ref().map_or(1, |r| r.hurry());
             for _ in 0..step.steps * hurry {
+                // Whether the traffic has been told of somebody already.
+                let mut who = false;
                 let next = if let Some(helo) = &mut self.helo {
                     let land = Watered { land: self.land.as_ref(), country: self.country.as_deref() };
                     helo.step(&land);
@@ -909,12 +966,12 @@ impl App {
                     quad.frame()
                 } else if let Some(foot) = &mut self.foot {
                     let others = self.life.as_ref().map(|l| wheels::going_by(l, self.now.time)).unwrap_or_default();
-                    foot.truck.hooted = self.life.as_mut().and_then(|l| l.give_way(foot.here(), guns_core::DT));
+                    (who, foot.truck.hooted) = (true, give_way(self.life.as_mut(), &self.props, Some(foot.here()), foot.here()));
                     foot.tick(self.land.as_ref(), self.country.as_deref(), &others);
                     foot.frame()
                 } else if let Some(wheels) = &mut self.wheels {
                     let others = self.life.as_ref().map(|l| wheels::going_by(l, self.now.time)).unwrap_or_default();
-                    wheels.hooted = self.life.as_mut().and_then(|l| l.give_way(wheels.car.pos, guns_core::DT));
+                    (who, wheels.hooted) = (true, give_way(self.life.as_mut(), &self.props, Some(wheels.car.pos), wheels.car.pos));
                     wheels.tick(self.land.as_ref(), self.country.as_deref(), &others);
                     wheels.frame()
                 } else {
@@ -932,6 +989,9 @@ impl App {
                     next
                 };
                 self.before = std::mem::replace(&mut self.now, next);
+                if !who {
+                    give_way(self.life.as_mut(), &self.props, None, self.now.player.pos);
+                }
                 if let Some(life) = self.life.as_mut().filter(|_| !at_sea) {
                     life.step(&self.now.player, self.now.time);
                     if self.helo.is_some() {
@@ -1017,7 +1077,7 @@ impl App {
             }
             self.cut |= self.helo.as_mut().and_then(|h| h.crew.as_mut()).is_some_and(Crew::take_cut);
             if !at_sea {
-                self.shown.others.extend(crate::land::parked(self.land.map(), self.shown.player.pos));
+                self.shown.others.extend(crate::land::parked(self.land.map(), self.shown.player.pos, self.props.missing()));
             }
             if let Some(pair) = &mut self.pair {
                 pair.show(step.blend, step.elapsed, &mut self.career);
@@ -1295,6 +1355,14 @@ impl App {
 
     /// What can be pressed now, under a photograph or the results.
     fn picture_buttons(&self) -> Vec<Button> {
+        let mut all = self.buttons_of_it();
+        // After the flight of a day there is the rest of it.
+        if self.menu.day == Daily::Flies && self.run.as_ref().is_some_and(|r| r.stage == Stage::Done) {
+            all.insert(1, Button::Day);
+        }
+        all
+    }
+    fn buttons_of_it(&self) -> Vec<Button> {
         let save = self.can_save.then_some(Button::Save);
         match self.run.as_ref().map(|r| r.stage) {
             Some(Stage::Print) => {
@@ -1415,6 +1483,7 @@ impl App {
                 self.open_chooser();
             }
             Button::Close => {}
+            Button::Day => self.on_with_the_day(raw),
             Button::Menu => self.pause_from(raw),
             Button::Another(id) => {
                 self.lit = 0;
@@ -1574,6 +1643,7 @@ impl App {
         let had_land = self.land.is_whole() && !moved;
         if moved {
             self.land = land;
+            self.props.forget();
             self.life = None;
             if let Some(id) = self.waiting.filter(|m| m.map == self.land.map()).map(|m| m.id) {
                 self.settings.over = self.settings.over.filter(|go| go.map().northern);
@@ -1593,7 +1663,9 @@ impl App {
         jet.pos.y = jet.pos.y.max(height(land.as_ref()) + clear);
         // The houses come with the finer land, and may have come where the jet is.
         jet.pos.y = jet.pos.y.max(land.roof(jet.pos.x, jet.pos.z, 30.0) + 30.0);
+        let roads = self.land.built().is_none() && land.built().is_some();
         self.land = land;
+        self.props.forget();
         if !same {
             self.school.lift(self.land.as_ref(), CLEAR_OF_NEW_LAND);
         }
@@ -1601,6 +1673,13 @@ impl App {
         self.school.join(&mut self.now, self.land.as_ref());
         self.before = self.now.clone();
         if self.set_out() {
+            return;
+        }
+        if self.foot.is_some() {
+            // Without roads he had only a straight line to go by, and what was begun is begun again with them.
+            if roads {
+                self.restart();
+            }
             return;
         }
         // Whoever was waiting for the valley, or was flying over a map of it, starts again over the real one.
@@ -1699,6 +1778,19 @@ impl App {
             }
             return true;
         }
+        if go == Go::Day {
+            (self.run, self.waiting, self.runway) = (None, None, None);
+            self.school.dismiss();
+            if self.inbox.days.is_empty() {
+                // The page has yet to fetch them: see `set_mail`.
+                self.bound = Some(go);
+                return true;
+            }
+            if !self.begin_step() {
+                self.fly_free();
+            }
+            return true;
+        }
         if go == Go::Drone {
             (self.run, self.waiting, self.runway) = (None, None, None);
             self.school.dismiss();
@@ -1767,6 +1859,7 @@ impl App {
     /// Put the land in the season of what is about to be drawn.
     pub fn dress(&self, renderer: &mut Renderer) {
         renderer.land.season = self.light_now().season(renderer.land.season);
+        renderer.land.leave_out(self.props.missing());
     }
 
     /// Hand the renderer what lives in view of a display of this size.
@@ -1782,8 +1875,11 @@ impl App {
                 sky.ceiling = c.weather.blanket.map_or(f64::MAX, |b| f64::from(b[0]));
             }
             renderer.life.show(life.picture(&sight, self.shown.time));
-        } else if self.wheels.is_some() || self.foot.is_some() || self.quad.is_some() || self.tow.is_some() {
+        } else {
             renderer.life.show(&Picture::default());
+        }
+        if !self.at_sea() && *self.land.map() == maps::ALASKA {
+            renderer.life.show_also(self.props.bodies(camera.eye), []);
         }
         if let Some(tow) = &self.tow {
             renderer.life.show_also(tow.bodies(self.land.as_ref()), []);
@@ -1962,6 +2058,8 @@ impl App {
                 match over {
                     Some(Gives::Flight(go)) => self.fly_to(go, raw),
                     Some(Gives::Nothing) => self.fly_free(),
+                    Some(Gives::Straight) => self.straight_to_the_flight(raw),
+                    Some(Gives::Step) => self.done_a_step(raw),
                     None => {}
                 }
                 rest
@@ -2432,10 +2530,14 @@ impl App {
                 self.reader = Reader::default();
             }
             Choice::Mail => {
+                self.after_mail = AfterMail::Menu;
                 self.office = Some(Office::new(&mut self.inbox));
                 self.reader = Reader::default();
                 self.unsaved = true;
             }
+            Choice::Day => self.on_with_the_day(raw),
+            Choice::Flight => self.straight_to_the_flight(raw),
+            Choice::EndDay => self.end_the_day(raw),
             Choice::HelicopterHelp => self.change_handling(),
             Choice::Seats if let Some(back) = &mut self.back => {
                 back.swap();
@@ -2490,6 +2592,7 @@ impl App {
             Choice::Classic => self.leaving = true,
             Choice::End => {
                 self.inbox.turn_back();
+                self.daily = false;
                 (self.run, self.runway, self.helo, self.craft) = (None, None, None, Craft::Raptor);
                 self.nothing_beside();
                 self.begin = Begin::Air;
@@ -2526,14 +2629,121 @@ impl App {
             Ok(p) => {
                 self.inbox = Inbox::read(self.inbox.write().as_bytes(), p.days, p.sample);
                 self.radio.give(p.stations);
+                self.props = Props::new(p.props);
             }
             Err(faults) => faults.iter().for_each(|f| log::error!("mail: line {}: {}", f.line, f.what)),
         }
-        // It can come while somebody is in the menu, and what is lit stays lit.
         self.office = None;
-        let had = self.menu.choices().get(self.menu.item).copied();
-        self.menu.mail = !self.inbox.days.is_empty();
-        self.menu.item = self.menu.choices().iter().position(|c| Some(*c) == had).unwrap_or(0);
+        // A page that begins in the middle of a day has it only now.
+        self.daily = self.inbox.step.is_some() && (self.settings.over == Some(Go::Day) || self.inbox.is_away());
+        if self.settings.over == Some(Go::Day) && self.foot.is_none() && self.land.map().northern {
+            self.bound = Some(Go::Day);
+            self.set_out();
+        }
+        self.mind_the_menu();
+    }
+
+    /// What the menu says of the day. It can change while somebody is in it, and what is lit stays lit.
+    fn mind_the_menu(&mut self) {
+        let day = match (self.inbox.steps().is_empty(), self.daily, &self.foot) {
+            (false, true, Some(_)) => Daily::Walks,
+            (false, true, None) => Daily::Flies,
+            (false, false, _) if self.inbox.step.is_some() => Daily::Begun,
+            (false, ..) => Daily::Offered,
+            _ => Daily::None,
+        };
+        let mail = !self.inbox.days.is_empty();
+        if (day, mail) != (self.menu.day, self.menu.mail) {
+            let had = self.menu.choices().get(self.menu.item).copied();
+            (self.menu.day, self.menu.mail) = (day, mail);
+            self.menu.item = self.menu.choices().iter().position(|c| Some(*c) == had).unwrap_or(0);
+        }
+    }
+
+    /// Begin the day, or go on with it: after its flight, with whatever comes next.
+    fn on_with_the_day(&mut self, raw: &DeviceInput) {
+        let flown = self.daily && self.foot.is_none();
+        self.inbox.sit_down();
+        let step = self.inbox.step.map_or(0, |s| s + usize::from(flown));
+        self.go_to_step(step, raw);
+    }
+
+    /// The step that comes now, from wherever he is.
+    fn go_to_step(&mut self, step: usize, raw: &DeviceInput) {
+        self.unsaved = true;
+        let steps = self.inbox.steps();
+        match steps.get(step) {
+            None => return self.end_the_day(raw),
+            Some(Step::Fly(_)) => return self.straight_to_the_flight(raw),
+            Some(_) => {}
+        }
+        // He walks on from where he is, if he is on foot in it now.
+        let next = self.foot.as_mut().filter(|_| self.daily).zip(day::errand(self.inbox.day(), steps, step).ok().flatten());
+        self.inbox.step = Some(step);
+        if let Some((foot, errand)) = next {
+            foot.goes_on(errand, self.land.as_ref());
+            return self.go(Page::Flying, raw);
+        }
+        self.fly_to(Go::Day, raw);
+        self.daily = true;
+    }
+
+    /// From any step of it, with one press more if there is a chore.
+    fn straight_to_the_flight(&mut self, raw: &DeviceInput) {
+        let (office, did) = Office::straight(&mut self.inbox);
+        if let Mailed::Fly(go) = did {
+            return self.fly_the_day(go, raw);
+        }
+        self.pause_from(raw);
+        self.after_mail = AfterMail::Here;
+        self.office = Some(office);
+    }
+
+    /// He has got there. Behind a door there is the mail.
+    fn done_a_step(&mut self, raw: &DeviceInput) {
+        let step = self.inbox.step.unwrap_or(0);
+        if !matches!(self.inbox.steps().get(step), Some(Step::Mail(_))) {
+            return self.go_to_step(step + 1, raw);
+        }
+        self.pause_from(raw);
+        self.after_mail = AfterMail::On;
+        self.office = Some(Office::new(&mut self.inbox));
+    }
+
+    fn fly_the_day(&mut self, go: Go, raw: &DeviceInput) {
+        self.fly_to(go, raw);
+        self.inbox.set_off();
+        self.daily = !self.inbox.steps().is_empty();
+        self.told_day = false;
+    }
+
+    /// Have done with it, wherever he is in it. The next begins at home, or at the mail.
+    fn end_the_day(&mut self, raw: &DeviceInput) {
+        let more = self.inbox.end_the_day();
+        (self.daily, self.unsaved) = (false, true);
+        self.foot = None;
+        if more && !self.inbox.steps().is_empty() {
+            return self.go_to_step(0, raw);
+        }
+        self.settings.over = self.settings.over.filter(|go| *go != Go::Day);
+        self.choose(Choice::End, raw);
+        if more {
+            self.pause_from(raw);
+            self.after_mail = AfterMail::Menu;
+            self.office = Some(Office::new(&mut self.inbox));
+        }
+    }
+
+    /// The step he is at, where it begins. False when there is none, and he is to fly.
+    fn begin_step(&mut self) -> bool {
+        let (day, steps, step) = (self.inbox.day(), self.inbox.steps(), self.inbox.step.unwrap_or(0));
+        let (Ok(Some(errand)), Ok(stands)) = (day::errand(day, steps, step), day::stands(steps, step)) else { return false };
+        self.set_an_errand(errand);
+        if let Some(foot) = &mut self.foot {
+            foot.leave_the_truck(&stands.truck, self.land.as_ref());
+        }
+        self.daily = true;
+        true
     }
 
     fn at_the_mail(&mut self, input: &DeviceInput, raw: &DeviceInput) {
@@ -2547,6 +2757,12 @@ impl App {
             Mailed::Leave => {
                 self.office = None;
                 self.play(Cue::Back);
+                // Out of the door again, and on.
+                match self.after_mail {
+                    AfterMail::Menu => {}
+                    AfterMail::Here => self.go(Page::Flying, raw),
+                    AfterMail::On => self.go_to_step(self.inbox.step.map_or(0, |s| s + 1), raw),
+                }
             }
             Mailed::Chose => {
                 self.unsaved = true;
@@ -2554,8 +2770,7 @@ impl App {
             }
             Mailed::Fly(go) => {
                 self.play(Cue::Choose);
-                self.fly_to(go, raw);
-                self.inbox.set_off();
+                self.fly_the_day(go, raw);
             }
         }
     }
@@ -2647,6 +2862,7 @@ impl App {
     /// Fly something else, from its beginning.
     pub fn fly_to(&mut self, what: Go, raw: &DeviceInput) {
         self.inbox.turn_back();
+        self.daily = false;
         self.bound = Some(what);
         self.settings.over = Some(what);
         self.unsaved = true;
@@ -2821,6 +3037,9 @@ impl App {
         if let Some(quad) = self.quad.take() {
             return self.fly_the_drone(quad.again(self.land.as_ref()));
         }
+        if self.daily && self.foot.is_some() && self.begin_step() {
+            return;
+        }
         if let Some(foot) = self.foot.take() {
             return self.go_on_foot(foot.again(self.land.as_ref()));
         }
@@ -2873,7 +3092,7 @@ impl App {
     /// Something to be done, by truck and on foot. The aircraft that the flight at its end begins with stand there already.
     pub fn set_an_errand(&mut self, errand: errand::Errand) {
         let stands = match errand.gives {
-            Gives::Flight(Go::Ramp06) => self.land.ways().zip(self.land.runway()).map(|(ways, runway)| {
+            Gives::Flight(Go::Ramp06) | Gives::Step => self.land.ways().zip(self.land.runway()).map(|(ways, runway)| {
                 let flight = Flight::on_the_ramp(self.settings.handling, &runway, &ways, self.land.as_ref(), true).frame(self.land.as_ref());
                 let mut all = flight.others;
                 // His own has another number than he has himself, and nobody in it yet.
@@ -2892,6 +3111,9 @@ impl App {
         self.nothing_beside();
         self.foot = Some(Box::new(foot));
         self.first_moment();
+    }
+    pub fn props(&self) -> &Props {
+        &self.props
     }
     pub fn on_foot(&self) -> Option<&Foot> {
         self.foot.as_deref()
@@ -3001,6 +3223,7 @@ impl App {
 
     /// The first moment of a flight is in `now`.
     fn first_moment(&mut self) {
+        self.stand_among();
         self.menu.helicopter = self.helo.is_some();
         self.menu.backs = self.is_shared();
         self.menu.crew = self.pair.is_some() || self.helo.as_ref().is_some_and(|h| h.crew.is_some());
@@ -3384,7 +3607,7 @@ impl App {
     /// Whether somebody sits in a truck with a radio in it. Nobody talks over the first words of an errand.
     fn by_a_radio(&self) -> bool {
         match (&self.foot, &self.wheels) {
-            (Some(f), _) => f.drives && (f.leg > 0 || f.age > 12.0),
+            (Some(f), _) => f.drives && (f.leg > 0 || f.age > f.told_for()),
             (_, Some(w)) => w.which == Which::Truck,
             _ => false,
         }

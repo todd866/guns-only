@@ -135,7 +135,12 @@ impl Wheels {
     /// The other one.
     pub fn change(&mut self, land: &dyn Land) {
         let here = self.which.other();
-        *self = Wheels { inside: self.inside, ..Wheels::new(here, land) };
+        let parked = std::mem::take(&mut self.parked);
+        *self = Wheels { inside: self.inside, parked, ..Wheels::new(here, land) };
+    }
+    /// These stand about today, and nothing else does.
+    pub fn stand_among(&mut self, all: Vec<Solid>) {
+        self.parked = all;
     }
 
     /// Once for each picture.
@@ -348,5 +353,9 @@ pub fn aircraft(kind: JetKind, at: V3, heading: f64, vel: V3, who: u32) -> Vec<S
 
 /// Those that stand about at home.
 pub fn parked() -> Vec<Solid> {
-    base::PARKED.iter().enumerate().flat_map(|(k, p)| aircraft(p.kind, v3(p.at[0], 0.0, p.at[1]), deg(p.heading_deg), V3::ZERO, 9_500 + k as u32)).collect()
+    parked_without(&[])
+}
+/// The same on a day when some of them are away.
+pub fn parked_without(missing: &[usize]) -> Vec<Solid> {
+    base::PARKED.iter().enumerate().filter(|(k, _)| !missing.contains(k)).flat_map(|(k, p)| aircraft(p.kind, v3(p.at[0], 0.0, p.at[1]), deg(p.heading_deg), V3::ZERO, 9_500 + k as u32)).collect()
 }

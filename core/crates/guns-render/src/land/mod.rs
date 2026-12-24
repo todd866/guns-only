@@ -449,6 +449,13 @@ impl Land {
         Ok(())
     }
 
+    /// These aircraft of `guns_world::base::PARKED` are away, and so are the wheels that the big ones stand on.
+    pub fn leave_out(&mut self, missing: &[usize]) {
+        if let Some(l) = &mut self.loaded {
+            l.places.leave_out(&l.kit, missing);
+        }
+    }
+
     /// The same with what covers it, for whatever is to live there.
     pub fn country(&self) -> Option<Arc<Countryside>> {
         self.loaded.as_ref().map(|l| Arc::new(Countryside { ground: l.ground.clone(), soil: l.soil.clone() }))

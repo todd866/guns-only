@@ -13,6 +13,8 @@ impl Player {
     fn new(saved: &[u8]) -> Player {
         let mut app = App::new(Box::new(Plain), saved, false);
         app.set_shape((1920, 1080));
+        // The days alone, without their steps: those are in day.rs.
+        app.give_mail(&SAMPLE.lines().filter(|l| !l.starts_with("steps:")).map(|l| format!("{l}\n")).collect::<String>());
         let mut p = Player { app, clock: 0.0 };
         p.press(0);
         p
@@ -32,7 +34,8 @@ fn day(p: &mut Player) -> String {
     // Two presses of the same button too soon after one another are one.
     (0..5).for_each(|_| p.press(0));
     p.press(button::MENU);
-    p.press(button::DOWN);
+    let down = guns_app::Told::down_to(&p.app.told(), "mail");
+    (0..down).for_each(|_| p.press(button::DOWN));
     p.press(button::A);
     let saved = p.app.unsaved().expect("something to save");
     saved.lines().filter(|l| l.starts_with("inbox ") || l.starts_with("sample ")).collect::<Vec<_>>().join(" | ")
@@ -42,7 +45,7 @@ fn day(p: &mut Player) -> String {
 fn a_game_with_no_days_of_its_own_has_the_sample() {
     let mut p = Player::new(SAVED);
     p.press(button::MENU);
-    assert_eq!(p.app.told()[1].name, "mail");
+    assert!(p.app.told()[1].name == "mail");
     (0..5).for_each(|_| p.press(0));
     p.press(button::MENU);
     assert_eq!(day(&mut p), "sample 1");
@@ -51,7 +54,7 @@ fn a_game_with_no_days_of_its_own_has_the_sample() {
 #[test]
 fn a_campaign_takes_its_place_and_has_its_own_record() {
     let mut p = Player::new(b"begun yes\nsample 2\nsample-did 1 flew:1\n");
-    p.app.give_mail(&SAMPLE.replace("== sample\n", "").replace("== day 1", "== day 14").replace("== day 2", "== day 15"));
+    p.app.give_mail(&SAMPLE.lines().filter(|l| !l.starts_with("steps:")).map(|l| format!("{l}\n")).collect::<String>().replace("== sample\n", "").replace("== day 1", "== day 14").replace("== day 2", "== day 15").replace("== day 3", "== day 16"));
     assert_eq!(day(&mut p), "sample 2 | inbox 14");
     // A broken pack, or an empty one, changes nothing.
     p.app.give_mail("== day 1\nhello\n");

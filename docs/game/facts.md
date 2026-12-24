@@ -162,6 +162,11 @@ Three sources are used so often that they are named once. **V3** is Air Force Ma
 - The gate, where it stands, the hut, the guard and the card shown there are made up. Nothing about them is how a real one is run, and it stands where the length of the drive wanted it, without a look at where any real one is. (invented)
 - A walk is 1.7 m/s and a run 5.2: brisk for both. (judgement)
 
+## What stands about
+
+- The mast, the road works, the snow fence and the lorry by the road to the ramp, and the jet that is away for a day, are made up. None of them is there. (invented)
+- How a mast, a net over a tank or a row of sandbags looks is as such things do in general. No picture of a real one was used. (judgement)
+
 ## A drone
 
 - It is a small camera drone with rings round its propellers, and of no make. What it weighs, how hard it pulls, how fast it goes and how it slows are ours. (judgement) It carries nothing else.

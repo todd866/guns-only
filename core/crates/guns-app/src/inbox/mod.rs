@@ -7,6 +7,7 @@ pub mod mail;
 #[allow(clippy::disallowed_methods)] // it only draws
 pub mod office;
 
+use crate::foot::day::{self, Step};
 use crate::menu::Go;
 use mail::{Day, Mail};
 
@@ -24,6 +25,8 @@ pub struct Inbox {
     did: Vec<(u32, String)>,
     /// Seconds since its flight began. Somebody who turns back in the first of them has the day still to come.
     away: Option<f64>,
+    /// Which of the day's steps he is at, once it has been begun.
+    pub step: Option<usize>,
     /// The record of the other set of days, as it was read.
     other: String,
 }
@@ -43,7 +46,13 @@ impl Inbox {
                 out.other += "\n";
             } else if !kind.ends_with("-did") {
                 out.day = day;
-                out.away = words.next().map(|_| 0.0);
+                while let Some(word) = words.next() {
+                    match word {
+                        "away" => out.away = Some(0.0),
+                        "step" => out.step = words.next().and_then(|n| n.parse().ok()),
+                        _ => {}
+                    }
+                }
             } else {
                 words.for_each(|w| out.did.push((day, w.into())));
             }
@@ -61,6 +70,9 @@ impl Inbox {
         if self.away.is_some() {
             out += " away";
         }
+        if let Some(step) = self.step {
+            out += &format!(" step {step}");
+        }
         let mut last = 0;
         for (day, what) in &self.did {
             if *day != last {
@@ -75,7 +87,9 @@ impl Inbox {
 
     /// Somebody sits down at the desk: on the next day, if this one's flight has been flown.
     pub fn sit_down(&mut self) {
-        let flown = self.did(&format!("flew:{}", self.day), u32::MAX);
+        // One with steps goes on after its flight, until it is ended.
+        let over = |what: &str| self.did(&format!("{what}:{}", self.day), u32::MAX);
+        let flown = over("ended") || self.steps().is_empty() && over("flew");
         let next = self.days.iter().map(|d| d.number).find(|n| *n >= self.day + u32::from(flown));
         self.day = next.or(self.days.last().map(|d| d.number)).unwrap_or(self.day);
     }
@@ -83,10 +97,25 @@ impl Inbox {
     pub fn day(&self) -> u32 {
         self.day
     }
+    pub fn steps(&self) -> &[Step] {
+        self.days.iter().find(|d| d.number == self.day || self.day == 0).map_or(&[], |d| &d.steps)
+    }
+    /// The day is over, however much of it was done. False when there is no other after it.
+    pub fn end_the_day(&mut self) -> bool {
+        let was = self.day;
+        self.mark(format!("ended:{was}"));
+        (self.step, self.away) = (None, None);
+        self.sit_down();
+        self.day != was
+    }
 
     /// The day it is for a station, which may be on before anybody has sat down.
     pub fn today_is(&self) -> u32 {
         self.day.max(1)
+    }
+    /// The day, and how much has been done by now. What depends on either is as it was while this is the same.
+    pub fn stands_at(&self) -> (u32, usize) {
+        (self.today_is(), self.did.len())
     }
     pub fn meets(&self, needs: &[mail::Need]) -> bool {
         needs.iter().all(|n| self.did(&n.what, u32::MAX) != n.not)
@@ -151,6 +180,11 @@ impl Inbox {
     pub fn flight(&self) -> Option<Key> {
         self.today().filter(|k| self.goes(*k).is_some()).min()
     }
+    /// What the day's flight is: what a step says, or what the mail gives.
+    pub fn flies(&self) -> Option<Go> {
+        let named = self.steps().iter().find_map(|s| if let Step::Fly(Some(go)) = s { Go::read(go) } else { None });
+        named.or_else(|| self.flight().and_then(|k| self.goes(k)))
+    }
     pub fn goes(&self, key: Key) -> Option<Go> {
         self.mail(key).flight.as_deref().and_then(Go::read)
     }
@@ -166,6 +200,10 @@ impl Inbox {
     /// The day's flight begins, and somebody turns back from it.
     pub fn set_off(&mut self) {
         self.away = Some(0.0);
+        self.step = day::flight(self.steps()).or(self.step);
+    }
+    pub fn is_away(&self) -> bool {
+        self.away.is_some()
     }
     pub fn turn_back(&mut self) {
         self.away = None;
@@ -183,17 +221,25 @@ impl Inbox {
     }
 }
 
-/// Two neutral days and two stations, for a game that has been given no others. A web page fetches them.
+/// The sample with no steps in it, for tests of the mail alone.
+#[cfg(test)]
+pub fn stepless() -> String {
+    SAMPLE.lines().filter(|l| !l.starts_with("steps:")).map(|l| format!("{l}\n")).collect()
+}
+
+/// Three neutral days, two stations and what stands by a road, for a game that has been given no others. A web page fetches them.
 #[cfg(not(target_arch = "wasm32"))]
 pub const SAMPLE: &str = concat!("== sample\n== day 1\n", include_str!("../../tests/inbox/day-001.txt"), "\n== day 2\n", include_str!("../../tests/inbox/day-002.txt"),
-    "\n== radio harbor\n", include_str!("../../tests/inbox/radio-harbor.txt"), "\n== radio road\n", include_str!("../../tests/inbox/radio-road.txt"));
+    "\n== radio harbor\n", include_str!("../../tests/inbox/radio-harbor.txt"), "\n== radio road\n", include_str!("../../tests/inbox/radio-road.txt"),
+    "\n== day 3\n", include_str!("../../tests/inbox/day-003.txt"), "\n== props road\n", include_str!("../../tests/inbox/props-road.txt"));
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// As it is without any steps.
     fn begin() -> Inbox {
-        let mut inbox = Inbox { days: mail::pack(SAMPLE).expect("the sample is sound").days, ..Default::default() };
+        let mut inbox = Inbox { days: mail::pack(&stepless()).expect("the sample is sound").days, ..Default::default() };
         inbox.sit_down();
         inbox
     }
@@ -217,7 +263,10 @@ mod tests {
         assert_eq!(inbox.day(), 2);
         fly(&mut inbox);
         inbox.sit_down();
-        assert_eq!(inbox.day(), 2, "after the last day it stays");
+        assert_eq!(inbox.day(), 3);
+        fly(&mut inbox);
+        inbox.sit_down();
+        assert_eq!(inbox.day(), 3, "after the last day it stays");
     }
 
     #[test]

@@ -224,6 +224,10 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 
 - `guns-app/src/inbox/` is the mail a campaign's day begins with, read from text files: [docs/game/inbox.md](../docs/game/inbox.md).
   `guns inbox FOLDER` checks them.
+- `guns-app/src/foot/day.rs` joins errands, the mail and a flight into a day: [docs/game/inbox.md](../docs/game/inbox.md).
+- `guns-app/src/props/` is what stands on the map on some days and not on others: [docs/game/props.md](../docs/game/props.md). Its
+  shapes are in `guns-models/src/living/props.rs`. `guns props FOLDER 960x540` draws one place on each day, and `guns props cost
+  1920x1080` says what two hundred of them take.
 - `guns-app/src/radio/` is the radio in a truck: [docs/game/radio.md](../docs/game/radio.md).
 - `guns-app/src/couch.rs` gives each controller a place, 1 to 4, that outlives a flat battery: [docs/game/couch.md](../docs/game/couch.md).
   A shell reports everything that is held as `Held`; `App::advance_all` takes it, and `App::advance` is one person.
@@ -266,6 +270,8 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 - `north.wgsl` is the ground of a northern map, chosen when the pipelines are made, so that neither map pays for
   the other. Call `land.expect(map)` before the first picture to make them early.
 - Stand on `guns_app::Terrain`, not on the ground alone, wherever buildings matter: it knows their roofs.
+  `roof` is for a jet, `struck` for anything with a size, and `deck` is a level roof that a helicopter can stand on. The first
+  map's village and airfield are not in it, and nothing runs into those.
 - A web page begins with a draft of the map: `Pack::is_draft`, and `draft` in apps/web/pack.py.
 - `assets/scenery/scenery.gws` holds trees and buildings. `pack.py` beside it makes it from the
   scenery kit.

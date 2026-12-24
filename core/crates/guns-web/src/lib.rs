@@ -8,7 +8,7 @@
 mod prepare;
 
 use guns_app::guns_audio::Place;
-use guns_app::quad::{course::Part, guest::Guest};
+use guns_app::quad::guest::Guest;
 use guns_app::scripted::{Player, Skill};
 use guns_app::teach::Move;
 use guns_app::tilt::Reading;
@@ -131,7 +131,7 @@ fn along(f: &guns_app::foot::Foot) -> DeviceInput {
         let left = f.line_ahead().unwrap_or(f.left()) - 16.0;
         (0.05, (0.3 * left).clamp(0.0, if aside.abs() > 0.25 { 6.0 } else { 12.0 }), f.truck.car.speed())
     } else {
-        (0.3, if f.left() > 10.0 { 99.0 } else { 0.0 }, 0.0)
+        (0.3, if f.offered().is_some_and(|p| p.outcome == guns_app::foot::Outcome::Arrive) { 0.0 } else { 99.0 }, 0.0)
     };
     let turn = if aside > turns { key::RIGHT } else if aside < -turns { key::LEFT } else { 0 };
     // On foot the arrows point where he goes, as he sees it.
@@ -326,12 +326,8 @@ impl Game {
         for _ in 0..(seconds / STEP) as u32 {
             let input = match self.app.on_foot() {
                 Some(f) => along(f),
-                // The last of it, down on the toolbox, is left for real keys.
-                None if let Some(p) = self.app.drone() => match p.own.part() {
-                    None => break,
-                    Some(Part::Land) if p.toward().flat().length() < 2.0 => break,
-                    _ => self.lent.input(p),
-                },
+                None if self.app.drone().is_some_and(|p| p.own.part().is_none()) => break,
+                None if let Some(p) = self.app.drone() => self.lent.input(p),
                 None if self.app.run().is_none_or(|r| r.stage != guns_app::mission::Stage::Fly) => break,
                 None => self.pilot.input(&self.app, STEP),
             };
@@ -411,10 +407,10 @@ impl Game {
             return format!("{:.1} m", w.gone);
         }
         // On an errand: which leg, what the button does, metres to the end of the leg and to where he is to stop, how far to the
-        // right the way goes, and how fast he is.
+        // right the way goes, how fast he is, and how many pieces of anything stand about today.
         if let Some(f) = self.app.on_foot() {
             let line = f.line_ahead().unwrap_or(-1.0);
-            return format!("{}|{}|{:.1}|{line:.1}|{:.2}|{:.1}", f.leg, f.offered().map_or("", |p| p.prompt), f.left(), f.aside(), if f.drives { f.truck.car.speed() } else { f.person.vel.length() });
+            return format!("{}|{}|{:.1}|{line:.1}|{:.2}|{:.1}|{}", f.leg, f.offered().map_or("", |p| p.prompt), f.left(), f.aside(), if f.drives { f.truck.car.speed() } else { f.person.vel.length() }, self.app.props().count());
         }
         // The drone: how many parts are done, how often it broke, metres over the floor, seconds on its clock, and metres to the
         // right, ahead and up to where it goes next.
