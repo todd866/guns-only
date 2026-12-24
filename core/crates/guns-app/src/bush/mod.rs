@@ -291,9 +291,8 @@ impl Bush {
         }
         self.push = push;
         if self.device == Device::Remote {
-            // One thumb: a click is for the watch while there is one, and for power after that. Pulled back on the
-            // ground it is the brakes.
-            self.push.climb = if self.stage < Stage::Wheel { 0.0 } else if self.is_down() && push.ahead < -0.4 { push.ahead } else { push.climb };
+            // The middle is for the watch while there is one, and for power after that.
+            self.push.climb = if self.stage < Stage::Wheel { push.climb.min(0.0) } else { push.climb };
         }
         let press = input.pressed & (button::A | button::CLICK) != 0 || input.keys_pressed & (key::SPACE | key::ENTER) != 0;
         self.press |= press && !self.is_down();

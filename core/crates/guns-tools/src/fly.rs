@@ -113,7 +113,7 @@ pub fn go(args: &[String]) {
             for frame in 0..(seconds * 30.0) as u32 {
                 time += 1.0 / 60.0;
                 let input = match app.frame().approach.leg {
-                    Leg::LineUp if i > 0 => DeviceInput { pressed: button::UP, buttons: button::UP, ..slide(0.0) },
+                    Leg::LineUp if i > 0 => DeviceInput { pressed: button::CLICK, buttons: button::CLICK, ..slide(0.0) },
                     Leg::Rotate => slide(-0.5),
                     _ if app.frame().approach.flare => slide(-0.7),
                     _ => slide(0.0),
@@ -125,7 +125,7 @@ pub fn go(args: &[String]) {
                 }
             }
             keep(&mut stage, &app, size, format!("{folder}/{what}-{when}-{}-{view}.png", i + 1));
-            app.advance(time, &DeviceInput { device: Device::Remote as u32, pressed: button::PLAY_PAUSE, buttons: button::PLAY_PAUSE, ..Default::default() });
+            app.advance(time, &other_view());
         }
     }
 }
@@ -138,7 +138,7 @@ pub fn landing(args: &[String]) {
     let mut frames = |app: &mut App, n: u32, input: DeviceInput| {
         for _ in 0..n {
             time += 1.0 / 60.0;
-            app.advance(time, &DeviceInput { device: Device::Remote as u32, ..input });
+            app.advance(time, &DeviceInput { device: if input.device == 0 { Device::Remote as u32 } else { input.device }, ..input });
         }
     };
     frames(&mut app, 5, DeviceInput::default());
@@ -151,10 +151,8 @@ pub fn landing(args: &[String]) {
             let now = if a.flare { Leg::RollOut } else { a.leg };
             (leg, since) = if now == leg { (leg, since + 1) } else { (now, 0) };
             let input = match a.leg {
-                Leg::LineUp if since == 90 => DeviceInput { pressed: button::UP, buttons: button::UP, ..slide(0.0) },
-                Leg::Rotate => slide(-0.5),
+                Leg::LineUp if since == 90 => DeviceInput { pressed: button::CLICK, buttons: button::CLICK, ..slide(0.0) },
                 _ if a.flare => slide(-0.7),
-                // The thumb rests on the pad, because where it lands is the middle.
                 _ => slide(0.0),
             };
             frames(&mut app, 1, input);
@@ -178,8 +176,7 @@ pub fn landing(args: &[String]) {
                     }
                     let what = if a.flare { "Flare".into() } else { format!("{:?}", a.leg) };
                     keep(&mut stage, &app, size, format!("{folder}/{flight}-{taken:02}-{what}-{view}.png"));
-                    // The thumb stays where it is.
-                    frames(&mut app, 1, DeviceInput { pressed: button::PLAY_PAUSE, buttons: button::PLAY_PAUSE, ..input });
+                    frames(&mut app, 1, other_view());
                 }
             }
             if a.grade.is_some() || flight.starts_with('1') && a.leg == Leg::None && app.frame().player.pos.y > 700.0 {
@@ -370,9 +367,9 @@ pub fn ramp(args: &[String]) {
         let f = app.frame();
         let (step, t) = (f.start.step, f.taxi);
         let click = matches!(step, StartStep::Cold | StartStep::Clear | StartStep::Dark) && i % 90 == 89;
-        let y = if t.on { 0.62 } else { 0.0 };
-        // The first touch is the middle, so the thumb lands there and then slides.
-        let thumb = slide(if i % 600 < 2 { 0.0 } else { y });
+        // Once it has started it is told to go now and then, whether it stands or not.
+        let click = click || t.on && step == StartStep::Running && i % 300 == 0;
+        let thumb = slide(0.0);
         let input = if click { DeviceInput { pressed: button::CLICK, buttons: button::CLICK, ..thumb } } else { thumb };
         let name = match step {
             StartStep::Cold => "1-cold",
@@ -401,7 +398,7 @@ pub fn ramp(args: &[String]) {
             keep(&mut stage, &app, size, format!("{folder}/{name}.png"));
             // Every other one from the cockpit.
             time += 1.0 / 60.0;
-            app.advance(time, &DeviceInput { device: Device::Remote as u32, pressed: button::PLAY_PAUSE, buttons: button::PLAY_PAUSE, ..thumb });
+            app.advance(time, &other_view());
         }
         if taken.contains(&"9-he-goes") {
             break;
@@ -425,7 +422,11 @@ pub fn crowd(args: &[String]) {
     keep(&mut stage, &app, size, format!("{folder}/crowd.png"));
 }
 
-/// A thumb slid up or down the pad.
+/// A thumb on the ring, away from the player or toward him.
 fn slide(y: f32) -> DeviceInput {
-    DeviceInput { touching: 1, touch: [0.0, y], ..Default::default() }
+    DeviceInput { left: [0.0, y], ..Default::default() }
+}
+/// A remote has no button for it.
+fn other_view() -> DeviceInput {
+    DeviceInput { device: Device::Pad as u32, pressed: button::R3, buttons: button::R3, ..Default::default() }
 }

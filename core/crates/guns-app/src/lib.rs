@@ -52,6 +52,8 @@ pub mod pair;
 pub mod props;
 pub mod quad;
 pub mod radio;
+pub mod remote;
+pub mod remote_art;
 pub mod runway;
 mod safety;
 mod screen;

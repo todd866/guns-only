@@ -4,6 +4,7 @@
 
 use super::{Caption, Line, Move};
 use crate::comfort::{Comfort, Kind, Reach};
+use crate::remote_art::{self, Lit};
 use crate::glass::Glass;
 use guns_core::{Device, button, key};
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
@@ -238,14 +239,14 @@ fn buttons(names: &[&str], tall: f32) -> f32 {
 fn picture_width(control: Move, hold: &Hold, tall: f32) -> f32 {
     match control {
         Move::Named(names) => return buttons(names, tall),
-        Move::Clicks(_) => return tall * 0.74,
+        Move::Clicks(_) => return tall * REMOTE_WIDE,
         _ => {}
     }
     match (hold.device, control) {
         (Device::Pad, Move::Power(_) | Move::Wheels) => tall * 0.8,
         // The name of the stick is written under it.
         (Device::Pad, Move::Fly(_) | Move::Look(_) | Move::Turn(_) | Move::LetGo) => Overlay::text_width("RIGHT STICK", tall * 0.17),
-        (Device::Remote, _) => tall * 0.74,
+        (Device::Remote, _) => tall * REMOTE_WIDE,
         (Device::Touch, Move::Power(_) | Move::Wheels) => tall * 0.74,
         (Device::Touch, Move::Fly(_) | Move::Look(_) | Move::Turn(_) | Move::LetGo) => tall * 1.1,
         (Device::Pad, Move::Press) => tall * 0.8,
@@ -265,12 +266,7 @@ fn sway(time: f64) -> f32 {
 fn draw_hands(o: &mut Overlay, control: Move, hold: &Hold, at: [f32; 2], tall: f32) {
     match control {
         Move::Named(names) => return named(o, names, hold, at, tall),
-        Move::Clicks(spots) => {
-            let r = tall * 0.42;
-            o.ring(at, r, 2.5, QUIET);
-            o.ring(at, r * 0.56, 1.6, QUIET);
-            return spots.iter().for_each(|[x, y]| knob(o, [at[0] + x * r * 0.78, at[1] - y * r * 0.78], r * (0.16 + 0.12 * sway(hold.time)), LIVE));
-        }
+        Move::Clicks(_) => return remote(o, control, hold, at, tall),
         _ => {}
     }
     match hold.device {
@@ -353,27 +349,25 @@ fn pad(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32)
     }
 }
 
+/// The end of it with the ring and the buttons is what counts, but it is drawn whole, or nobody would know it.
+const REMOTE_WIDE: f32 = 2.0;
+
 fn remote(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) {
-    let r = tall * 0.42;
-    o.ring([x, y], r, 2.5, QUIET);
-    o.ring([x, y], r * 0.56, 1.6, QUIET);
     let s = sway(hold.time);
+    let mut lit = Lit::default();
     match control {
-        Move::Fly(way) => {
-            let to = [x + way[0] * r * 0.75 * s, y - way[1] * r * 0.75 * s];
-            o.line([x, y], to, 5.0, LIVE);
-            knob(o, to, r * 0.3, LIVE);
+        // Climbing is the side that is nearer, as a stick is pulled back.
+        Move::Fly(way) => lit.ring = Some([0, 1].map(|i| stick_way([way[0], way[1]], hold)[i] * [1.0, -1.0][i])),
+        Move::Clicks(spots) => {
+            let at = spots[(hold.time / 1.6) as usize % spots.len().max(1)];
+            if at == [0.0; 2] { lit.middle = true } else { lit.ring = Some(at) }
         }
-        Move::Power(p) => {
-            // A click on the ring, above or below the middle.
-            let side = if p > 0.0 { -1.0 } else { 1.0 };
-            let tip = [x, y + side * r * 0.78];
-            knob(o, tip, r * (0.16 + 0.12 * s), LIVE);
-        }
-        Move::LetGo | Move::Named(_) | Move::Clicks(_) => {}
-        // A click in the middle.
-        Move::Look(_) | Move::Turn(_) | Move::Wheels | Move::Press => knob(o, [x, y], r * (0.2 + 0.15 * s), LIVE),
+        Move::Power(p) => (lit.middle, lit.play) = (p > 0.0, p <= 0.0),
+        Move::Look(_) | Move::Turn(_) | Move::Press => lit.middle = true,
+        // It sees to these by itself.
+        Move::LetGo | Move::Wheels | Move::Named(_) => {}
     }
+    remote_art::draw(o, [x, y], tall * REMOTE_WIDE / remote_art::size(1.0)[0], hold.comfort.ring, 1.0, &lit, s);
 }
 
 fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) {
@@ -608,7 +602,7 @@ pub fn point_out(o: &mut Overlay, [x0, y0, x1, y1]: [f32; 4], age: f32) {
 pub fn again_button(device: Device) -> &'static str {
     match device {
         Device::Pad => "B",
-        Device::Remote => "CLICK THE MIDDLE",
+        Device::Remote => "THE MIDDLE",
         Device::Touch => "TAP THE WORDS",
         _ => "H",
     }
@@ -618,7 +612,7 @@ pub fn again_button(device: Device) -> &'static str {
 pub fn way_out(device: Device) -> &'static str {
     match device {
         Device::Pad => "I ALREADY FLY: PRESS Y",
-        Device::Remote => "I ALREADY FLY: PRESS PLAY",
+        Device::Remote => "I ALREADY FLY: BACK, THEN SKIP",
         Device::Touch => "I ALREADY FLY: TAP HERE",
         _ => "I ALREADY FLY: PRESS P",
     }
@@ -629,7 +623,8 @@ pub fn already_flies(input: &guns_core::DeviceInput) -> bool {
     let press = |b: u32| input.pressed & b != 0;
     match Device::from_u32(input.device) {
         Device::Pad => press(button::Y),
-        Device::Remote => press(button::PLAY_PAUSE),
+        // There it is the brake, which the first flight asks for. The menu has a line for it.
+        Device::Remote => false,
         // On those words themselves: see glass.rs.
         Device::Touch => false,
         _ => input.keys_pressed & key::P != 0,
@@ -640,7 +635,8 @@ pub fn already_flies(input: &guns_core::DeviceInput) -> bool {
 pub fn asks_again(input: &guns_core::DeviceInput) -> bool {
     let press = |b: u32| input.pressed & b != 0;
     match Device::from_u32(input.device) {
-        Device::Remote => press(button::CLICK),
+        // There it is power, and it is not asked for a second time by accident.
+        Device::Remote => false,
         Device::Pad | Device::Touch => press(button::B),
         _ => false,
     }

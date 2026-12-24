@@ -2,18 +2,20 @@
 //!
 //! On a controller: the left stick goes where it is pushed, letting go stops, the triggers go up and down,
 //! and the right stick looks. With less help the same stick is the cyclic and the triggers move the
-//! collective lever, which stays where it is put. On the Siri Remote the thumb drags the place to go to.
+//! collective lever, which stays where it is put.
 
 use crate::hands::{Look, Order, pressed, round_dead_zone, soften};
-use crate::helo::{Ask, HeloFlight, Job};
+use crate::helo::{Ask, HeloFlight};
+use crate::remote;
 use crate::scene::Push;
-use guns_core::math::smoothstep;
-use guns_core::{DT, Device, DeviceInput, button, key};
+use guns_core::{Device, DeviceInput, button, key};
 use guns_flight::helo::jobs::Stage;
-use guns_flight::helo::{self, Errand, Help, Slide};
+use guns_flight::helo::{self, Help};
 
 /// A tap this near someone waiting works the hook, metres over the ground.
 const NEAR_HOOK: f64 = 15.0;
+/// And nearer to them than this a long push does not turn the nose.
+const NEAR_TURN: f64 = 45.0;
 /// The fastest that the lever on the glass asks to go up and down with the most help, m/s.
 const CLIMB: f64 = 5.0;
 const SINK: f64 = 2.8;
@@ -26,8 +28,6 @@ pub struct HeloHands {
     lever: f64,
     /// Speed that is kept with the stick let go, m/s.
     pub cruise: Option<f64>,
-    /// Where the thumb was in the last picture.
-    thumb: Option<(f64, f64)>,
     /// A tap on glass has sent the hook down. The winchman brings it up again by himself.
     hook_down: bool,
     /// The phone itself is the stick, and where a finger has the lever at the edge of the glass: see hands.rs.
@@ -38,6 +38,8 @@ pub struct HeloHands {
     height: Option<f64>,
     found: Option<f64>,
     before: Option<Help>,
+    /// Seconds that a remote's ring has been held to one side.
+    aside: f64,
 }
 
 impl HeloHands {
@@ -45,7 +47,7 @@ impl HeloHands {
         HeloHands { help, ..Default::default() }
     }
 
-    /// The wish until the next picture. The remote's movement is spread over the picture's ticks.
+    /// The wish until the next picture. 
     /// `offered` is when a press begins the job again instead of what it does in the air.
     pub fn fly(&mut self, input: &DeviceInput, flight: &HeloFlight, offered: bool, dt: f64) -> (Ask, Vec<Order>) {
         let again = offered && (input.pressed & (button::A | button::CLICK) != 0 || input.keys_pressed & key::ENTER != 0);
@@ -69,13 +71,9 @@ impl HeloHands {
         let climb = f64::from(input.triggers[1] - input.triggers[0]);
         let (push, look, orders) = match device {
             Device::Remote => {
-                let at = (input.touch[0] as f64, input.touch[1] as f64);
-                let from = if input.touching != 0 { Some(self.thumb.unwrap_or(at)) } else { None };
-                self.thumb = from;
-                let (x, y) = from.map_or((0.0, 0.0), |f| ((at.0 - f.0) / 0.7, (at.1 - f.1) / 0.7));
-                let (x, y) = round_dead_zone([x as f32, y as f32], 0.10);
-                let press = f64::from(u8::from(input.buttons & (button::CLICK | button::UP) != 0));
-                (Push { right: x, ahead: y, climb: press, turn: 0.0 }, (0.0, 0.0), vec![(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)])
+                let [x, y] = input.left.map(f64::from);
+                let climb = f64::from(u8::from(remote::middle(input))) - f64::from(u8::from(remote::slows(input)));
+                (Push { right: x, ahead: y, climb, turn: 0.0 }, (0.0, 0.0), vec![(button::MENU, Order::Pause)])
             }
             Device::Touch if self.tilted => {
                 let climb = self.slider.map_or(0.0, |at| 2.0 * at - 1.0);
@@ -238,26 +236,21 @@ impl HeloHands {
         helo::Ask { help: self.help, pitch, roll, yaw, lever: self.lever, climb, trim: keep && self.help == Help::Steady, cruise: self.cruise, ..Default::default() }
     }
 
+    /// The ring is the stick, as in the jet, and the two buttons are up and down. There is nothing left to turn with, so a push to
+    /// the side that goes on turns the nose after a moment. Over somebody in the water down is the hook.
     fn remote(&mut self, input: &DeviceInput, flight: &HeloFlight, dt: f64) -> (Ask, Vec<Order>) {
-        let press = input.pressed & (button::CLICK | button::A) != 0;
-        // Only movement counts, so the thumb may land anywhere and lift at any time.
-        let at = (input.touch[0] as f64, input.touch[1] as f64);
-        let moved = match self.thumb {
-            Some(was) if input.touching != 0 => (at.0 - was.0, at.1 - was.1),
-            _ => (0.0, 0.0),
-        };
-        self.thumb = (input.touching != 0).then_some(at);
-        // The press itself pushes the thumb a little, and a resting thumb creeps. Neither is meant.
-        let far = (moved.0 * moved.0 + moved.1 * moved.1).sqrt();
-        let meant = if input.buttons & (button::CLICK | button::A) != 0 { 0.0 } else { smoothstep(far / dt.max(DT), 0.05, 0.20) };
-        let ticks = (dt / DT).max(1.0);
-        let errand = match flight.sortie().job {
-            Job::Winch { .. } if flight.pickup.is_some_and(|p| p.stage != Stage::Done) => Errand::Winch,
-            _ => Errand::Wheels,
-        };
+        let [x, y] = input.left.map(|v| soften(f64::from(v)));
         self.look.turn((0.0, 0.0), dt);
-        let slide = Slide { touching: input.touching != 0, x: moved.0 * meant / ticks, y: moved.1 * meant / ticks, press, errand, ..Default::default() };
-        (Ask::Thumb(slide), pressed(input.pressed, &[(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)]))
+        let waiting = flight.pickup.filter(|p| p.stage == Stage::Going);
+        let away = waiting.map_or(f64::MAX, |p| (p.at - flight.helo.pos).flat().length());
+        self.aside = if x.abs() > 0.3 && away > NEAR_TURN { self.aside + dt } else { 0.0 };
+        let turn = x * ((self.aside - 0.7) / 0.8).clamp(0.0, 1.0);
+        let (up, down) = (remote::middle(input), remote::slows(input));
+        let hooks = away < NEAR_HOOK && flight.winchman.is_none();
+        self.hook_down = waiting.is_some() && !up && (self.hook_down ^ (hooks && input.pressed & button::PLAY_PAUSE != 0));
+        let climb = f64::from(u8::from(up)) - f64::from(u8::from(down && !hooks));
+        let ask = self.sticks((x, -y), turn, climb, false, flight, dt);
+        (Ask::Sticks(ask, if self.hook_down { 1.0 } else { -1.0 }), pressed(input.pressed, &[(button::MENU, Order::Pause)]))
     }
 
     /// A press lasts one tick; everything else lasts until the next picture.

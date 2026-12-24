@@ -105,8 +105,8 @@ fn advice(b: &Bush, land: &dyn Land) -> (String, bool) {
         Device::Keyboard => keys,
         _ => pad,
     };
-    let press = by("PRESS A", "CLICK", "TAP", "PRESS SPACE");
-    let power = by("HOLD RT", "HOLD THE CLICK", "HOLD +", "HOLD W");
+    let press = by("PRESS A", "PRESS THE MIDDLE", "TAP", "PRESS SPACE");
+    let power = by("HOLD RT", "HOLD THE MIDDLE", "HOLD +", "HOLD W");
     let [past, right] = b.place();
     let long = b.bar().length;
     if b.fallen.is_some() {
@@ -135,18 +135,18 @@ fn advice(b: &Bush, land: &dyn Land) -> (String, bool) {
         }
         Stage::Wheel if past > long - 70.0 => format!("{power}: AWAY AGAIN"),
         Stage::Wheel if b.notes.rolled >= super::ROLLED => "ENOUGH. LIFT IT OFF".into(),
-        Stage::Wheel => by("STICK FORWARD: LET ONE WHEEL DOWN", "SLIDE UP: LET ONE WHEEL DOWN", "SLIDE UP: LET ONE WHEEL DOWN", "UP ARROW: LET ONE WHEEL DOWN").into(),
+        Stage::Wheel => by("STICK FORWARD: LET ONE WHEEL DOWN", "RING AWAY: LET ONE WHEEL DOWN", "SLIDE UP: LET ONE WHEEL DOWN", "UP ARROW: LET ONE WHEEL DOWN").into(),
         Stage::Final if b.missed() => return (format!("PAST THE MARK. {power}: GO AROUND"), true),
         Stage::Final if past > -140.0 && right.abs() > 9.0 && up > 1.0 => return ("OFF THE LINE".into(), true),
-        Stage::Final if past > -60.0 => by("FORWARD PUTS IT DOWN", "UP PUTS IT DOWN", "UP PUTS IT DOWN", "UP ARROW PUTS IT DOWN").into(),
+        Stage::Final if past > -60.0 => by("FORWARD PUTS IT DOWN", "RING AWAY PUTS IT DOWN", "UP PUTS IT DOWN", "UP ARROW PUTS IT DOWN").into(),
         Stage::Final => "BOTH WHEELS BETWEEN THE LINES".into(),
-        Stage::Down if speed > 11.0 => by("LT: BRAKE NOW, OR NOT AT ALL", "PULL BACK: BRAKE NOW, OR NOT AT ALL", "-: BRAKE NOW, OR NOT AT ALL", "S: BRAKE NOW, OR NOT AT ALL").into(),
+        Stage::Down if speed > 11.0 => by("LT: BRAKE NOW, OR NOT AT ALL", "PLAY / PAUSE: BRAKE NOW, OR NOT AT ALL", "-: BRAKE NOW, OR NOT AT ALL", "S: BRAKE NOW, OR NOT AT ALL").into(),
         Stage::Down if b.notes.stood => format!("TOO SLOW TO TURN. {power} A LITTLE, AND TURN"),
         // It leaves the way it came.
         Stage::Down if past < NEED && !b.notes.stood => format!("ROLL ON. {} BEHIND YOU, AND YOU NEED {}", feet(past.max(0.0)), feet(NEED)),
         Stage::Down => "NO BRAKES NOW. TURN ROUND WHILE IT ROLLS".into(),
         Stage::Away if b.cub.throttle < 0.5 => format!("{power}: AND OFF"),
-        Stage::Away if b.cub.on_ground() && b.notes.half.is_some_and(|h| h < 0.7) => return (by("TOO SLOW BY HALF WAY. LT: STOP", "TOO SLOW BY HALF WAY. PULL BACK: STOP", "TOO SLOW BY HALF WAY. -: STOP", "TOO SLOW BY HALF WAY. S: STOP").into(), true),
+        Stage::Away if b.cub.on_ground() && b.notes.half.is_some_and(|h| h < 0.7) => return (by("TOO SLOW BY HALF WAY. LT: STOP", "TOO SLOW BY HALF WAY. PLAY / PAUSE: STOP", "TOO SLOW BY HALF WAY. -: STOP", "TOO SLOW BY HALF WAY. S: STOP").into(), true),
         _ => String::new(),
     };
     (words, false)

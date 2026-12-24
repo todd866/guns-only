@@ -32,7 +32,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
         if since.is_some_and(|s| s > r.interval - 0.5) {
             let how = match v.device {
                 Device::Pad => "HOLD RT FOR POWER",
-                Device::Remote => "HOLD THE TOP FOR POWER",
+                Device::Remote => "THE MIDDLE FOR POWER",
                 Device::Touch => "HOLD + FOR POWER",
                 _ => "HOLD W FOR POWER",
             };
@@ -79,7 +79,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
         let from = o.mark();
         let how = match v.device {
             Device::Pad => "A",
-            Device::Remote => "CLICK",
+            Device::Remote => "MIDDLE:",
             Device::Touch => "TAP HERE",
             _ => "SPACE",
         };

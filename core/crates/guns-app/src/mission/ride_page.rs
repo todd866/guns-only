@@ -39,11 +39,12 @@ pub(super) fn flying(o: &mut Overlay, v: &View, r: &Ride) {
     let how = match (r.part, v.device) {
         _ if r.go > 0 || r.is_coming_down() => "",
         (Part::Before, Device::Pad) if !r.is_asked() => "HOLD RT FOR POWER",
-        (Part::Before, Device::Remote) if !r.is_asked() => "HOLD THE TOP FOR POWER",
+        (Part::Before, Device::Remote) if !r.is_asked() => "THE MIDDLE FOR POWER",
         (Part::Before, Device::Touch) if !r.is_asked() => "HOLD + FOR POWER",
         (Part::Before, _) if !r.is_asked() => "HOLD W FOR POWER",
         (Part::Before | Part::In, Device::Pad) => "STICK BACK",
-        (Part::Before | Part::In, Device::Touch | Device::Remote) => "THUMB DOWN, AND HOLD",
+        (Part::Before | Part::In, Device::Remote) => "RING TOWARD YOU, AND HOLD",
+        (Part::Before | Part::In, Device::Touch) => "THUMB DOWN, AND HOLD",
         (Part::Before | Part::In, _) => "HOLD THE DOWN ARROW",
         _ => "",
     };

@@ -1,6 +1,7 @@
 //! Making the game fit a person: size of lettering, units, which hand, which way is up, and which button does
 //! what. All of it is applied to the controls before anything else reads them, so nothing else has to know.
 
+use crate::remote::End;
 use guns_core::{Device, DeviceInput, button, key};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,6 +43,8 @@ pub struct Comfort {
     pub(crate) pulls: bool,
     /// The phone itself is the stick now.
     pub(crate) tilted: bool,
+    /// Which hand has the ring of a remote that is held sideways.
+    pub ring: End,
 }
 
 const REACH: [(&str, Reach); 3] = [("both", Reach::Both), ("left", Reach::Left), ("right", Reach::Right)];
@@ -54,6 +57,7 @@ impl Comfort {
             "text" => self.large = word() == "large",
             "units" => self.metric = word() == "metric",
             "climb" => self.up = word() == "up",
+            "ring" => self.ring = if word() == "right" { End::Right } else { End::Left },
             "hands" => {
                 let w = word();
                 self.reach = REACH.iter().find(|(n, _)| *n == w).map_or(Reach::Both, |(_, r)| *r);
@@ -80,6 +84,9 @@ impl Comfort {
             pick(self.metric, "metric", "pilot"),
             pick(self.up, "up", "back")
         );
+        if self.ring == End::Right {
+            out += "ring right\n";
+        }
         for s in self.swaps.iter().flatten() {
             out += &format!("swap {} {} {}\n", pick(s.kind == Kind::Key, "key", "button"), s.a, s.b);
         }
@@ -221,6 +228,8 @@ pub enum Row {
     /// Whether load dims sight.
     Sight,
     Climb,
+    /// Which way round a remote is held.
+    Ring,
     Hands,
     Move,
     PutBack,
@@ -250,10 +259,8 @@ pub enum Moving {
 impl Desk {
     pub fn rows(comfort: &Comfort, device: Device, helped: bool) -> Vec<Row> {
         let mut rows = vec![Row::Done, Row::Controls, Row::Pilot];
-        // The remote has no stick, so it is always easy and always points.
-        if device != Device::Remote {
-            rows.extend([Row::Easy, Row::Climb]);
-        }
+        // The remote is always easy.
+        rows.extend(if device == Device::Remote { [Row::Ring, Row::Climb] } else { [Row::Easy, Row::Climb] });
         rows.extend([Row::Help, Row::Text, Row::Radio, Row::Units, Row::Sight]);
         // On the remote and a phone one hand is enough, and there is nothing to move.
         if !matches!(device, Device::Remote | Device::Touch) {
@@ -305,7 +312,7 @@ mod tests {
 
     #[test]
     fn what_is_written_is_read_back() {
-        let mut c = Comfort { large: true, metric: true, up: true, reach: Reach::Right, ..Default::default() };
+        let mut c = Comfort { large: true, metric: true, up: true, reach: Reach::Right, ring: End::Right, ..Default::default() };
         c.swap(Kind::Key, 1, 6);
         c.swap(Kind::Button, 0, 3);
         assert_eq!(read(&c.write()), c);

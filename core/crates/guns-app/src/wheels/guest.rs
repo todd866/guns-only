@@ -2,7 +2,7 @@
 
 use super::Wheels;
 use guns_core::math::{PI, atan2, sin_cos, sq, wrap_pi};
-use guns_core::{Device, DeviceInput, key};
+use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::roads::{Kind, Roads};
 
 pub struct Guest {
@@ -13,6 +13,8 @@ pub struct Guest {
     /// Seconds that it has been getting nowhere, and seconds of backing out that are left.
     stuck: f64,
     backs: f64,
+    /// Seconds since he last pressed a remote's middle.
+    since: f64,
 }
 
 fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -76,7 +78,7 @@ impl Guest {
             let parts = (apart(pair[0], pair[1]) / APART).ceil().max(1.0);
             line.extend((1..=parts as usize).map(|k| [0, 1].map(|i| pair[0][i] + (pair[1][i] - pair[0][i]) * k as f64 / parts)));
         }
-        Guest { device, places: line, fast, next: 0, stuck: 0.0, backs: 0.0 }
+        Guest { device, places: line, fast, next: 0, stuck: 0.0, backs: 0.0, since: 1.0 }
     }
     pub fn is_there(&self) -> bool {
         self.next + 2 >= self.places.len()
@@ -115,7 +117,14 @@ impl Guest {
             input.keys |= if steer > 0.15 { key::RIGHT } else if steer < -0.15 { key::LEFT } else { 0 };
             input.keys |= if go > 0.1 { key::UP } else if go < -0.2 { key::DOWN } else { 0 };
         } else if self.device == Device::Remote {
-            (input.touching, input.touch) = (1, [steer as f32 * 0.75, go as f32 * 0.6]);
+            // It goes by itself: he only tells it to begin, to go faster, and to slow down.
+            input.left[0] = steer as f32;
+            self.since += 1.0 / 60.0;
+            if go < -0.2 {
+                input.buttons = button::PLAY_PAUSE;
+            } else if go > 0.3 && self.since > if speed < 0.4 { 1.5 } else { 4.0 } && (speed < 0.4 || self.fast - speed > 6.0) {
+                (input.buttons, input.pressed, self.since) = (button::CLICK, button::CLICK, 0.0);
+            }
         } else {
             input.left[0] = steer as f32;
             input.triggers = [(-go).max(0.0) as f32, go.max(0.0) as f32];

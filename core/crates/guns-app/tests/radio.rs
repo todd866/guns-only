@@ -54,7 +54,7 @@ fn it_is_in_the_truck_and_not_in_the_tug() {
 
 #[test]
 fn one_control_is_the_view_and_the_dial() {
-    for (device, input) in [(Device::Pad, DeviceInput { buttons: button::R3, ..Default::default() }), (Device::Remote, DeviceInput { buttons: button::PLAY_PAUSE, ..Default::default() }), (Device::Keyboard, DeviceInput { keys: key::C, ..Default::default() })] {
+    for (device, input) in [(Device::Pad, DeviceInput { buttons: button::R3, ..Default::default() }), (Device::Keyboard, DeviceInput { keys: key::C, ..Default::default() })] {
         let mut p = Player::new(Which::Truck, "view chase\n", device);
         p.wait(1);
         p.frames(5, input);
@@ -68,6 +68,29 @@ fn one_control_is_the_view_and_the_dial() {
             assert!(saved.contains("view cockpit") && saved.contains(dial), "{device:?} {saved}");
             assert_eq!(p.dial() == 0.0, dial == "dial off");
         }
+    }
+}
+
+/// A remote has no button to spare, so both are lines of the menu, and Play/Pause is the brake and nothing else.
+#[test]
+fn with_a_remote_they_are_in_the_menu() {
+    let mut p = Player::new(Which::Truck, "view chase\n", Device::Remote);
+    p.wait(1);
+    p.frames(60, DeviceInput { buttons: button::PLAY_PAUSE, ..Default::default() });
+    p.wait(1);
+    assert!(p.app.unsaved().is_none_or(|s| s.contains("view chase") && !s.contains("dial")));
+    p.frames(1, DeviceInput { buttons: button::MENU, ..Default::default() });
+    p.wait(1);
+    assert_eq!(p.app.page(), Page::Paused);
+    for (line, says) in [("radio", "dial"), ("view", "view cockpit")] {
+        for _ in 0..guns_app::Told::down_to(&p.app.told(), line).abs() {
+            let way = if guns_app::Told::down_to(&p.app.told(), line) > 0 { button::DOWN } else { button::UP };
+            p.frames(1, DeviceInput { buttons: way, ..Default::default() });
+            p.wait(1);
+        }
+        p.frames(1, DeviceInput { buttons: button::CLICK, ..Default::default() });
+        p.wait(1);
+        assert!(p.app.unsaved().is_some_and(|s| s.contains(says)), "{line}");
     }
 }
 

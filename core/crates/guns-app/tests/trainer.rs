@@ -30,7 +30,7 @@ impl Land for Field {
 }
 const RUNWAY: Runway =
     Runway { threshold: v3(33_000.0, FIELD, 29_700.0), heading: 340.0 * core::f64::consts::PI / 180.0, length: 2_800.0, width: 45.0, break_left: true, circuit: 457.2 };
-const THUMB: Thumb = Thumb { touching: false, x: 0.0, y: 0.0, speed: SPEED_START, go: false };
+const THUMB: Thumb = Thumb { touching: false, x: 0.0, y: 0.0, speed: SPEED_START, go: false, lifts: false, faster: 0.0 };
 
 fn trainer(begin: Begin) -> Flight {
     Flight::from(begin, Handling::Corrected, &RUNWAY, &maps::CANYON).in_the_trainer()

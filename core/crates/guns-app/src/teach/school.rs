@@ -17,6 +17,7 @@ use crate::thumb::Thumb;
 use crate::settings::Settings;
 use guns_core::math::{approach, ramp, wrap_pi};
 use guns_core::units::{KT, deg};
+use guns_core::frame::Leg;
 use guns_core::{button, Controls, Device, DeviceInput, Frame, JetFrame, V3};
 use guns_flight::{Handling, Jet};
 
@@ -239,7 +240,12 @@ impl School {
     }
 
     /// Whether helped hands suit the jet as it is. On the ground and with the wheels down it is flown by hand.
-    pub fn suits(&self, settings: &Settings, device: Device, jet: &JetFrame) -> bool {
+    pub fn suits(&self, settings: &Settings, device: Device, frame: &Frame) -> bool {
+        let jet = &frame.player;
+        // Round the circuit the jet flies for a remote, which leans on that.
+        if device == Device::Remote && !self.listens() && !matches!(frame.approach.leg, Leg::None | Leg::Away) {
+            return false;
+        }
         // A thumb on glass has a way of its own, which is as easy: see hands.rs.
         self.listens() || (settings.easy || device == Device::Remote) && device != Device::Touch && !jet.on_ground && jet.surfaces.gear == 0.0
     }
@@ -347,7 +353,6 @@ impl School {
     #[allow(clippy::too_many_arguments)]
     fn fly_landing(&mut self, hands: &mut Hands, raw: &DeviceInput, input: &DeviceInput, frame: &Frame, dt: f64, taps: bool, easy: bool) -> (Intent, Vec<Order>) {
         let remote = Device::from_u32(raw.device) == Device::Remote;
-        // Here a thumb on the remote is a stick, not a ring: up is still up.
         let (doing, mut orders) = if !easy && !remote {
             if !self.landing.as_ref().is_some_and(Landing::lever) {
                 // Until it is theirs the lever goes where the jet has it.
@@ -366,9 +371,9 @@ impl School {
             let (intent, orders) = hands.fly(input, frame, dt);
             let Intent::Thumb(t) = intent else { return (intent, orders) };
             let clicks = |b: u32| input.pressed & b != 0;
-            let power = f64::from(u8::from(clicks(button::UP))) - f64::from(u8::from(clicks(button::DOWN)));
-            // One click is five knots.
-            (Doing { lean: t.x, pull: t.y, power: power * 0.25 / dt.max(1e-3), own: None }, orders)
+            let power = f64::from(u8::from(clicks(button::CLICK))) - f64::from(u8::from(clicks(button::PLAY_PAUSE)));
+            // One tap is five knots.
+            (Doing { lean: t.x, pull: -t.y, power: power * 0.25 / dt.max(1e-3), own: None }, orders)
         } else {
             let eased = hands.easy(input, &frame.player, dt, self.speed);
             let Intent::Lean(l) = eased.intent else { return (eased.intent, eased.orders) };
@@ -379,7 +384,7 @@ impl School {
         self.ring = None;
         self.doing = doing;
         let (intent, wheels) = landing.fly(doing, frame, dt);
-        let asked = landing.wants_wheels() && (taps || remote && raw.pressed & button::CLICK != 0);
+        let asked = landing.wants_wheels() && (taps || remote);
         if taps {
             orders.retain(|o| *o != Order::Pause);
         }

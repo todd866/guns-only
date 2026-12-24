@@ -95,15 +95,13 @@ pub struct Seen<'a> {
     pub land: &'a dyn Land,
     /// From the seat, where the dials say most of it and must not be written over.
     pub inside: bool,
-    /// Flown with one thumb, which moves a circle on the ground.
-    pub thumb: bool,
     /// How far it is, in feet.
     pub feet: bool,
     /// Something else writes speed and height: a phone has no room for these.
     pub small: bool,
 }
 
-/// Speed, height and torque; the place to go; the thumb's spot; and, low down, how it drifts.
+/// Speed, height and torque; the place to go; and, low down, how it drifts.
 pub fn write(o: &mut Overlay, s: &Seen) {
     let Seen { flight, frame, camera, land, .. } = *s;
     let aircraft = &frame.player;
@@ -144,13 +142,6 @@ pub fn write(o: &mut Overlay, s: &Seen) {
             o.text(&far, [x, y - 38.0], Align::Middle, if s.small { 32.0 } else { 17.0 }, ink);
         }
     }
-    if s.thumb && aircraft.alive {
-        let place = flight.spot.place(&flight.helo);
-        let ground = if let Some(ship) = flight.sortie().ship { ship.from.y } else { land.height(place.x, place.z) };
-        let shown = V3 { y: ground + 0.2, ..place };
-        lying(o, shown, 3.0 + 0.012 * (shown - camera.eye).length(), 3.5, if flight.spot.landing { GO } else { INK });
-    }
-
     let middle = wide * 0.5;
     if !s.small {
         numbers(o, s);

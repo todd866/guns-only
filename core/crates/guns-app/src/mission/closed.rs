@@ -369,10 +369,10 @@ impl Closed {
         }
         if rolling {
             let up = flight.leg() == Leg::Rotate && !stays;
-            return Intent::Thumb(Thumb { touching: up, x: 0.0, y: if up { -0.7 } else { 0.0 }, speed: 0.0, go: !stays });
+            return Intent::Thumb(Thumb { touching: up, x: 0.0, y: if up { -0.7 } else { 0.0 }, speed: 0.0, go: !stays, lifts: false, faster: 0.0 });
         }
         let Some(mut guide) = flight.guide() else { return intent };
-        let nudge = |k: f64| Intent::Thumb(Thumb { touching: true, x: k * x, y: -k * pull, speed: guide.speed, go: false });
+        let nudge = |k: f64| Intent::Thumb(Thumb { touching: true, x: k * x, y: -k * pull, speed: guide.speed, go: false, lifts: false, faster: 0.0 });
         let side = self.side();
         match self.leg {
             Leg::Final => return nudge(1.0),
@@ -430,18 +430,20 @@ impl Closed {
         let way = if left { "LEFT" } else { "RIGHT" };
         let lean = match device {
             Device::Pad => format!("STICK {way}, AND BACK"),
-            Device::Remote | Device::Touch if helped => format!("THUMB {way}, AND HOLD"),
-            Device::Remote | Device::Touch => format!("THUMB {way}, AND BACK"),
+            Device::Remote => format!("RING {way}, AND TOWARD YOU"),
+            Device::Touch if helped => format!("THUMB {way}, AND HOLD"),
+            Device::Touch => format!("THUMB {way}, AND BACK"),
             _ => format!("HOLD {way} AND DOWN"),
         };
         let turn = match device {
             Device::Pad => format!("STICK {way}"),
-            Device::Remote | Device::Touch => format!("THUMB {way}"),
+            Device::Remote => format!("RING {way}"),
+            Device::Touch => format!("THUMB {way}"),
             _ => format!("HOLD {way}"),
         };
         let power = match device {
             Device::Pad => "HOLD RT",
-            Device::Remote => "PRESS THE TOP",
+            Device::Remote => "HOLD THE MIDDLE",
             Device::Touch => "HOLD +",
             _ => "HOLD W",
         };
@@ -455,7 +457,7 @@ impl Closed {
         let high = jet.pos.y / FT - level;
         let less = match device {
             Device::Pad => "HOLD LT",
-            Device::Remote => "PRESS THE BOTTOM",
+            Device::Remote => "HOLD PLAY / PAUSE",
             Device::Touch => "HOLD -",
             _ => "HOLD S",
         };

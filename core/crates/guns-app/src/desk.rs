@@ -1,6 +1,7 @@
 //! Draws the page of help, text, units and buttons.
 
 use crate::comfort::{Desk, Moving, Reach, Row};
+use crate::remote::End;
 use crate::settings::Settings;
 use crate::teach::Known;
 use guns_core::Device;
@@ -31,6 +32,7 @@ pub fn lines(desk: &Desk, settings: &Settings, known: &Known, device: Device) ->
             Row::Radio => ("TRUCK RADIO, IN WORDS", on(settings.captions, "ON", "OFF"), "WHAT IT SAYS, WRITTEN SMALL"),
             Row::Units => ("UNITS", on(c.metric, "KM/H AND METRES", "KNOTS AND FEET"), "PEOPLE IN THE STORY STILL SAY FEET"),
             Row::Climb => ("TO CLIMB", on(c.up, "PUSH UP", "PULL BACK"), "A REAL STICK IS PULLED BACK"),
+            Row::Ring => ("REMOTE, WHILE YOU PLAY", on(c.ring == End::Left, "RING ON THE LEFT", "RING ON THE RIGHT"), "HELD SIDEWAYS. UPRIGHT IN THE MENUS"),
             Row::Hands => (
                 "HANDS",
                 match c.reach {

@@ -79,7 +79,7 @@ pub fn draw(o: &mut Overlay, p: &Practice, v: &View) {
         _ if own.next > 0 || own.clock > 6.0 => &[],
         Device::Pad if own.by_hand => &["LEFT STICK: LEAN. RIGHT TRIGGER: LIFT", "HALF WAY HOLDS IT UP"],
         Device::Pad => &["LEFT STICK: GO. LET GO: STOP", "RIGHT STICK: TURN, UP AND DOWN"],
-        Device::Remote => &["SLIDE AND HOLD: GO THAT WAY. LIFT: STOP", "PRESS: HIGHER"],
+        Device::Remote => &["RING: GO THAT WAY. LET GO: STOP", "MIDDLE: UP. PLAY / PAUSE: DOWN"],
         Device::Touch => &["SLIDE AND HOLD: GO THAT WAY. LIFT: STOP"],
         _ if own.by_hand => &["ARROWS: LEAN. W S: LIFT", "HALF WAY HOLDS IT UP"],
         _ => &["ARROWS: GO. LET GO: STOP", "A D: TURN. W S: UP AND DOWN"],

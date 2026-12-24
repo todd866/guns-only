@@ -145,7 +145,7 @@ fn behind(o: &mut Overlay, n: &snow::Snow, s: &Shown, k: f32) {
             Device::Pad => ["LEFT STICK BACK: SLOWER", "RT: GO AROUND"],
             Device::Touch if s.helo.is_some_and(|h| h.hands.tilted) => ["TILT BACK: SLOWER", "LEVER UP: GO AROUND"],
             Device::Touch => ["THUMB DOWN: SLOWER", "+: GO AROUND"],
-            Device::Remote => ["THUMB DOWN: SLOWER", "CLICK: GO AROUND"],
+            Device::Remote => ["RING TOWARD YOU: SLOWER", "MIDDLE: GO AROUND"],
             _ => ["DOWN ARROW: SLOWER", "W: GO AROUND"],
         };
         let (size, top) = (19.0 * k, SAFE + 34.0 * k);
@@ -192,7 +192,7 @@ fn rotor(o: &mut Overlay, a: &auto::Auto, s: &Shown, k: f32) {
             Device::Pad => ["RT", "LEFT STICK BACK"],
             Device::Touch if s.helo.is_some_and(|h| h.hands.tilted) => ["LEVER", "TILT BACK"],
             Device::Touch => ["+", "THUMB DOWN"],
-            Device::Remote => ["CLICK", "THUMB DOWN"],
+            Device::Remote => ["MIDDLE", "RING TOWARD YOU"],
             _ => ["W", "DOWN ARROW"],
         };
         let words = match a.part {

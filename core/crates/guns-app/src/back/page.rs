@@ -153,7 +153,7 @@ fn to_try(o: &mut Overlay, b: &Back, v: &View, k: f32) {
 fn hint(b: &Back, [driver, ramp]: [bool; 2]) -> String {
     let press = match b.pilot.map_or(Device::None, |i| b.devices[i]) {
         Device::Pad => "A",
-        Device::Remote => "CLICK",
+        Device::Remote => "MIDDLE",
         Device::Touch => "TAP",
         _ => "SPACE",
     };
@@ -203,7 +203,7 @@ fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
     let device = b.master.map_or(Device::None, |i| b.devices[i]);
     let keys = match device {
         Device::Pad => ["X", "Y", "RB", "A", "B"],
-        Device::Remote => ["LEFT", "TOP", "BELOW", "CLICK", "RIGHT"],
+        Device::Remote => ["LEFT", "FAR SIDE", "NEAR SIDE", "MIDDLE", "RIGHT"],
         Device::Touch => [""; 5],
         _ => ["J", "I", "H", "K", "L"],
     };
@@ -225,7 +225,8 @@ fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
     }
     let look = match device {
         Device::Pad => "LEFT STICK: LOOK AT A WING",
-        Device::Remote | Device::Touch => "SLIDE: LOOK AT A WING",
+        Device::Remote => "REST A THUMB ON THE RING: LOOK AT A WING",
+        Device::Touch => "SLIDE: LOOK AT A WING",
         _ => "A, D: LOOK AT A WING",
     };
     if b.look == Look::Back && b.time < 25.0 && !tries(b, v)[1] {
@@ -332,7 +333,7 @@ pub(crate) fn card(o: &mut Overlay, title: &str, rows: &[(String, bool)], foot: 
 fn keys(device: Device) -> [&'static str; 2] {
     match device {
         Device::Pad => ["A", "X"],
-        Device::Remote => ["CLICK", "PLAY"],
+        Device::Remote => ["MIDDLE", "PLAY / PAUSE"],
         Device::Touch => ["TAP LEFT", "TAP RIGHT"],
         _ => ["ENTER", "R"],
     }

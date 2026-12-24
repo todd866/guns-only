@@ -8,7 +8,6 @@
 
 use crate::career::Career;
 use crate::flight::{Flight, Intent};
-use crate::hands::LIT;
 use crate::help::{Lean, Ring};
 use crate::mission::run::{Base, Cue, Stage};
 use crate::wing::{Body, FINGERTIP, Friend, Order, Place, ROUTE, Spot, Wing};
@@ -435,8 +434,6 @@ impl Rejoin {
         }
         let power = match &intent {
             Intent::Lean(l) => l.power,
-            // A click on the remote lights the burners for a while elsewhere. Here it is ten knots.
-            Intent::Ring(r) if r.power > 0.0 => 10.0 / (LIT * QUICKER),
             Intent::Ring(r) => r.power,
             _ => return intent,
         };

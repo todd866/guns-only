@@ -157,7 +157,7 @@ impl Wheels {
         }
         self.hoots = input.buttons & button::X != 0 || input.keys & key::H != 0;
         self.hands.read(input);
-        if input.pressed & (button::R3 | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::C != 0 {
+        if input.pressed & (button::R3 | if self.device == Device::Remote { 0 } else { button::PLAY_PAUSE }) != 0 || input.keys_pressed & key::C != 0 {
             return vec![Order::ChangeView];
         }
         if input.pressed & button::Y != 0 || input.keys_pressed & key::X != 0 {

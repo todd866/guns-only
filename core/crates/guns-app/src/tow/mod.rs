@@ -236,10 +236,11 @@ impl Tow {
             self.wheels.device = Device::from_u32(input.device);
             self.wheels.hands.read(&input);
             self.round = self.wheels.hands.look;
-            if input.pressed & (button::R3 | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::C != 0 {
+            let remote = self.wheels.device == Device::Remote;
+            if input.pressed & (button::R3 | if remote { 0 } else { button::PLAY_PAUSE }) != 0 || input.keys_pressed & key::C != 0 {
                 return vec![Order::ChangeView];
             }
-            if (input.pressed & button::Y != 0 || input.keys_pressed & key::R != 0) && self.can_go_back() {
+            if (input.pressed & if remote { button::PLAY_PAUSE } else { button::Y } != 0 || input.keys_pressed & key::R != 0) && self.can_go_back() {
                 self.go_back();
             }
             self.wheels.hoots = input.buttons & button::X != 0 || input.keys & key::H != 0;

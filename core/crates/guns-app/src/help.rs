@@ -110,39 +110,6 @@ fn power(push: f64, speed: f64) -> Power {
     }
 }
 
-/// A thumb on the remote's pad, sliding the ring about.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Slide {
-    last: Option<(f64, f64)>,
-    ring: Option<(f64, f64)>,
-}
-
-
-/// How far the ring goes for a slide of half the pad, degrees.
-const ACROSS: f64 = 30.0;
-const UPWARD: f64 = 14.0;
-/// The furthest the ring may lie from where the jet is going, degrees.
-const ASIDE: f64 = 48.0;
-const ABOVE: f64 = 26.0;
-
-impl Slide {
-    /// Where the ring is now. `at` is the thumb on the pad, -1..1, when there is one.
-    pub fn ring(&mut self, at: Option<[f32; 2]>, vel: V3) -> (f64, f64) {
-        let (heading, climb) = (vel.heading(), vel.elevation());
-        let (mut h, mut c) = self.ring.unwrap_or((heading, climb.clamp(-0.2, 0.2)));
-        let now = at.map(|[x, y]| (x as f64, y as f64));
-        if let (Some((x, y)), Some((was_x, was_y))) = (now, self.last) {
-            h += deg(ACROSS) * (x - was_x);
-            c += deg(UPWARD) * (y - was_y);
-        }
-        self.last = now;
-        h = heading + wrap_pi(h - heading).clamp(-deg(ASIDE), deg(ASIDE));
-        c = c.clamp(climb - deg(ABOVE), climb + deg(ABOVE)).clamp(-deg(40.0), deg(STEEPEST));
-        self.ring = Some((h, c));
-        (h, c)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,20 +158,5 @@ mod tests {
                 assert!(f.jet.lift_bank().abs() < deg(8.0));
             }
         }
-    }
-
-    #[test]
-    fn lifting_the_thumb_leaves_the_ring() {
-        let mut s = Slide::default();
-        let way = V3::from_heading(1.0, 0.0) * 200.0;
-        s.ring(Some([0.0, 0.0]), way);
-        let there = s.ring(Some([0.5, 0.2]), way);
-        assert!((there.0 - 1.0 - deg(15.0)).abs() < 1e-6 && there.1 > 0.04);
-        assert_eq!(s.ring(None, way), there);
-        // Coming down somewhere else moves nothing.
-        assert_eq!(s.ring(Some([-0.8, -0.8]), way), there);
-        // And it cannot be lost off the side of the picture.
-        (0..40).for_each(|i| _ = s.ring(Some([if i % 2 == 0 { -1.0 } else { 1.0 }, 0.0]).filter(|a| a[0] > 0.0 || i % 4 == 0), way));
-        assert!(wrap_pi(s.ring(None, way).0 - 1.0).abs() <= deg(ASIDE) + 1e-9);
     }
 }

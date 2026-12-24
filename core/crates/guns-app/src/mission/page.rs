@@ -265,7 +265,7 @@ fn speech(o: &mut Overlay, v: &View) {
     let turn = v.run.push().and_then(|p| p.turning(v.jet)).map(|side| {
         let hold = match v.device {
             Device::Pad => "STICK",
-            Device::Remote => "SLIDE",
+            Device::Remote => "RING",
             _ => "HOLD",
         };
         format!("{hold} {}", if side > 0.0 { "RIGHT" } else { "LEFT" })
@@ -293,12 +293,14 @@ fn control(ask: Ask, device: Device, eye: V3, jet: &JetFrame, easy: bool) -> Str
         Device::Pad if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD RT", "HOLD A"),
         Device::Keyboard | Device::None if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD W", "HOLD ENTER"),
         Device::Pad => (format!("STICK {side}, PULL BACK"), "HOLD RT", "HOLD A"),
-        Device::Remote => (format!("SLIDE {side}"), "CLICK THE TOP", "PRESS THE MIDDLE"),
+        Device::Remote => (format!("RING {side} AND NEAR"), "MIDDLE", ""),
         _ => (format!("HOLD {side} AND DOWN"), "HOLD W", "HOLD SPACE"),
     };
     match ask {
         Ask::Top => bank,
         Ask::Burner => format!("{burner}  +  {bank}"),
+        // With a remote he looks by himself.
+        Ask::Look if look.is_empty() => bank,
         Ask::Look => format!("{look}  +  {bank}"),
     }
 }

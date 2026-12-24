@@ -6,12 +6,13 @@
 //! moves.
 
 use crate::flight::{Intent, throttle_rate};
-use crate::help::{Lean, Ring, Slide};
+use crate::help::Lean;
+use crate::remote::{self, Boost};
 use crate::taxi::Drive;
 use crate::thumb::{SPEED_RANGE, SPEED_START, SPEED_STEP, Thumb};
 use guns_core::frame::{Leg, StartStep, WingPhase};
 use guns_core::math::{approach, sq};
-use guns_core::units::deg;
+use guns_core::units::{KT, deg};
 use guns_core::{Controls, Device, DeviceInput, Frame, JetFrame, button, key};
 
 /// Something asked for once, by a press.
@@ -24,6 +25,8 @@ pub enum Order {
     ChangeView,
     ChangeHandling,
     Gear,
+    /// Off the runway, after a landing. A gear lever does this as well.
+    ToTheRamp,
     Card,
     Timing,
     /// The one button of a jet that is being started.
@@ -84,10 +87,15 @@ pub struct Hands {
     speed: f64,
     /// How long a finger has been on faster or slower.
     pushed: f64,
-    thumb: ThumbStick,
-    slide: Slide,
-    /// Seconds of afterburner left from a click on the remote.
-    lit: f64,
+    /// The remote's two buttons as power, and whether a tap of them is a little: see remote.rs.
+    pub boost: Boost,
+    pub little: bool,
+    /// The middle was held where it means going round again.
+    pub around: bool,
+    /// And that it has been held at all, where a tap is a little.
+    pub holds: bool,
+    /// The jet has stopped, and stays until it is told to go.
+    stopped_here: bool,
     /// The phone itself is the stick: see tilt.rs.
     pub tilted: bool,
     /// Where a finger has the lever at the edge of the glass, 0..1, while it has it.
@@ -102,9 +110,6 @@ pub struct Eased {
     pub look: bool,
     pub orders: Vec<Order>,
 }
-
-/// How long one click on the top of the remote's ring lights the burners.
-pub const LIT: f64 = 3.0;
 
 /// Who has the power while landing. Off the approach and off the ground it is always the player.
 #[derive(Clone, Copy, Debug, Default)]
@@ -161,9 +166,11 @@ impl Default for Hands {
             foot: 0.0,
             speed: SPEED_START,
             pushed: 0.0,
-            thumb: ThumbStick::default(),
-            slide: Slide::default(),
-            lit: 0.0,
+            boost: Boost::default(),
+            little: false,
+            around: false,
+            holds: false,
+            stopped_here: true,
             tilted: false,
             slider: None,
         }
@@ -211,11 +218,18 @@ impl Hands {
         if Device::from_u32(input.device) == Device::Remote {
             self.device = Device::Remote;
             self.look.turn((0.0, 0.0), dt);
-            let held = |b: u32| f64::from(u8::from(input.buttons & b != 0));
-            self.push_lever(held(button::UP) - held(button::DOWN), frame, dt);
-            let [x, y] = if input.touching != 0 { input.touch.map(|v| soften(f64::from(v))) } else { [0.0; 2] };
+            let asks = self.boost.read(input, self.little, 0.0, frame.player.cas, SPEED_RANGE, dt);
+            if self.boost.all() {
+                // All of it without the burner, which none of these want.
+                self.throttle = 1.0;
+            } else if asks.power < 0.0 || self.boost.little && remote::middle(input) && asks.step == 0.0 {
+                self.push_lever(if asks.power < 0.0 { -1.0 } else { 1.0 }, frame, dt);
+            } else if asks.step != 0.0 {
+                self.throttle = (self.throttle.min(1.0) + 0.06 * asks.step).clamp(SHORT, 1.0);
+            }
+            let [x, y] = input.left.map(|v| soften(f64::from(v)));
             let intent = Controls { pitch: -y, roll: x, throttle: self.throttle, ..Default::default() };
-            return (Intent::Hands(intent), pressed(input.pressed, &[(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)]));
+            return (Intent::Hands(intent), pressed(input.pressed, &[(button::MENU, Order::Pause)]));
         }
         let easy = std::mem::take(&mut self.easy);
         let out = self.fly(input, frame, dt);
@@ -233,11 +247,13 @@ impl Hands {
         match self.device {
             Device::Remote => {
                 self.look.turn((0.0, 0.0), dt);
-                self.lit = if input.pressed & button::UP != 0 { LIT } else { (self.lit - dt).max(0.0) };
-                let (heading, climb) = self.slide.ring((input.touching != 0).then_some(input.touch), jet.vel);
-                let power = if self.lit > 0.0 { 1.0 } else if held(button::DOWN) { -1.0 } else { 0.0 };
-                let orders = pressed(input.pressed, &[(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)]);
-                Eased { intent: Intent::Ring(Ring { heading, climb, power, speed }), look: held(button::CLICK), orders }
+                let asks = self.boost.read(input, self.little, speed, jet.cas, SPEED_RANGE, dt);
+                (self.around, self.holds) = (asks.around, asks.holds);
+                let [x, y] = input.left.map(|v| soften(f64::from(v)));
+                // Less than half of the lever is a small step, for whoever counts it: see mission/rejoin.rs.
+                let power = if asks.power != 0.0 { asks.power } else { 0.45 * asks.nudge };
+                let lean = Lean { right: x, pull: -y, power, speed: asks.speed };
+                Eased { intent: Intent::Lean(lean), look: false, orders: pressed(input.pressed, &[(button::MENU, Order::Pause)]) }
             }
             Device::Pad => {
                 let (x, y) = round_dead_zone(input.left, 0.14);
@@ -286,7 +302,7 @@ impl Hands {
 
     /// Somebody else has been flying: start again from where the jet is going.
     pub fn let_go(&mut self) {
-        (self.slide, self.keyed) = (Slide::default(), [0.0; 2]);
+        self.keyed = [0.0; 2];
     }
 
     /// Whether the pilot is asked to look round while the player flies unhelped.
@@ -312,14 +328,22 @@ impl Hands {
                 let go = self.throttle * 0.5;
                 (if go < IDLE { -0.6 } else { go }, soften(f64::from(input.left[0])))
             }
-            Device::Remote | Device::Touch => {
+            Device::Touch => {
                 self.look.turn((0.0, 0.0), dt);
-                let (x, y) = if device == Device::Touch {
-                    (f64::from(input.left[0]), f64::from(input.left[1]))
-                } else {
-                    self.thumb.update(input.touching != 0, input.touch)
-                };
-                (y, soften(x))
+                (f64::from(input.left[1]), soften(f64::from(input.left[0])))
+            }
+            Device::Remote => {
+                self.look.turn((0.0, 0.0), dt);
+                let fast = frame.player.vel.length();
+                if remote::slows(input) {
+                    self.stopped_here |= fast < 0.3;
+                } else if input.pressed & button::CLICK != 0 {
+                    self.stopped_here = false;
+                }
+                // It rolls by itself at a speed for a taxiway, and slower round a corner.
+                let likes = TAXIES * (1.0 - 0.5 * f64::from(input.left[0].abs()));
+                let push = if remote::slows(input) { -0.8 } else if self.stopped_here { 0.0 } else { (0.35 * (likes - fast)).clamp(-0.3, 0.6) };
+                (push, soften(f64::from(input.left[0])))
             }
             Device::None | Device::Keyboard => {
                 self.look.turn((key(key::L) - key(key::J), key(key::I) - key(key::K)), dt);
@@ -339,7 +363,8 @@ impl Hands {
                 input.keys_pressed,
                 &[(key::ESCAPE, Order::Pause), (key::C, Order::ChangeView), (key::R, Order::Restart), (key::H, Order::Card)],
             ),
-            Device::Remote | Device::Touch => pressed(input.pressed, &[(button::PLAY_PAUSE, Order::ChangeView), (button::MENU, Order::Pause)]),
+            Device::Remote => pressed(input.pressed, &[(button::MENU, Order::Pause)]),
+            Device::Touch => pressed(input.pressed, &[(button::PLAY_PAUSE, Order::ChangeView), (button::MENU, Order::Pause)]),
             _ => pressed(input.pressed, &[(button::R3, Order::ChangeView), (button::MENU, Order::Pause)]),
         };
         // On a phone it is the one on the glass, which says it is down for as long as it is.
@@ -421,19 +446,27 @@ impl Hands {
 
     fn remote(&mut self, input: &DeviceInput, frame: &Frame, dt: f64) -> (Intent, Vec<Order>) {
         self.look.turn((0.0, 0.0), dt);
-        let steps = (input.pressed & button::UP != 0) as i32 - (input.pressed & button::DOWN != 0) as i32;
-        if !beside(frame) {
-            self.speed = (self.speed + steps as f64 * SPEED_STEP).clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+        // Round the circuit each leg has a speed of its own, and he changes that by a little.
+        let leg = !matches!(frame.approach.leg, Leg::None | Leg::Away);
+        let offered = if leg { frame.approach.speed } else { self.speed };
+        // A wing holds the jet up at a little less than it is asked to land at, and at no less than that.
+        let range = if leg { (offered - 10.0 * KT, offered + 30.0 * KT) } else { SPEED_RANGE };
+        let asks = self.boost.read(input, self.little, offered, frame.player.cas, range, dt);
+        self.around = asks.around;
+        if frame.player.on_ground {
+            // That was for the take-off, and is over when it flies.
+            self.boost = Boost::default();
         }
-        self.go = self.goes(frame, steps);
-        let touching = input.touching != 0;
-        let (x, y) = self.thumb.update(touching, input.touch);
-        let intent = Thumb { touching, x: soften(x), y: soften(y), speed: self.speed, go: self.go };
-        let mut orders = vec![(button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView), (button::CLICK, Order::Again)];
-        if beside(frame) {
-            orders.extend([(button::UP, Order::Closer), (button::DOWN, Order::Looser)]);
+        let speed = if asks.power < 0.0 { range.0 } else { asks.speed };
+        self.go = if frame.player.on_ground { self.goes(frame, asks.step as i32) } else { asks.around };
+        let [x, y] = input.left.map(|v| soften(f64::from(v)));
+        let intent = Thumb { touching: input.left != [0.0; 2], x, y, speed, go: self.go, lifts: true, faster: if leg && self.boost.little { speed - offered } else { 0.0 } };
+        let mut orders = pressed(input.pressed, &[(button::MENU, Order::Pause), (button::CLICK, Order::Again)]);
+        if frame.approach.grade.is_some() && input.pressed & button::PLAY_PAUSE != 0 {
+            // It has landed, and there is nothing left to slow.
+            orders.push(Order::ToTheRamp);
         }
-        (Intent::Thumb(intent), pressed(input.pressed, &orders))
+        (Intent::Thumb(intent), orders)
     }
 
     /// What faster and slower mean to a thumb near the runway: take off, or not after all; and on the way down
@@ -470,7 +503,7 @@ impl Hands {
             self.pushed += dt;
         }
         let [x, y] = input.left.map(f64::from);
-        let intent = Thumb { touching: input.touching != 0, x: soften(x), y: -soften(y), speed: self.speed, go: self.go };
+        let intent = Thumb { touching: input.touching != 0, x: soften(x), y: -soften(y), speed: self.speed, go: self.go, lifts: false, faster: 0.0 };
         let orders = [(button::A | button::MENU, Order::Pause), (button::PLAY_PAUSE, Order::ChangeView)];
         (Intent::Thumb(intent), pressed(input.pressed, &orders))
     }
@@ -574,6 +607,9 @@ impl Hands {
     }
 }
 
+/// How fast a jet rolls by itself on the ground, m/s: fifteen knots.
+const TAXIES: f64 = 7.7;
+
 /// Near enough to a leader that the speed to fly is his.
 fn beside(frame: &Frame) -> bool {
     // On the runway and round the circuit the same press means something else.
@@ -598,34 +634,6 @@ pub(crate) fn round_dead_zone(stick: [f32; 2], dead: f64) -> (f64, f64) {
 /// Finer near the middle, full travel unchanged.
 pub(crate) fn soften(x: f64) -> f64 {
     0.65 * x + 0.35 * x * x * x
-}
-
-/// A thumb on the remote's pad, used as a stick. Wherever it lands is the middle.
-#[derive(Clone, Copy, Debug, Default)]
-struct ThumbStick {
-    middle: Option<(f64, f64)>,
-}
-
-/// Slide for full travel, in half-widths of the pad.
-const REACH: f64 = 0.6;
-
-impl ThumbStick {
-    fn update(&mut self, touching: bool, at: [f32; 2]) -> (f64, f64) {
-        if !touching {
-            self.middle = None;
-            return (0.0, 0.0);
-        }
-        let (x, y) = (at[0] as f64, at[1] as f64);
-        let (mx, my) = *self.middle.get_or_insert((x, y));
-        let (mut dx, mut dy) = (x - mx, y - my);
-        let length = (sq(dx) + sq(dy)).sqrt();
-        if length > REACH {
-            // Drag the middle along behind the thumb, so that turning back acts at once.
-            (dx, dy) = (dx * REACH / length, dy * REACH / length);
-            self.middle = Some((x - dx, y - dy));
-        }
-        (dx / REACH, dy / REACH)
-    }
 }
 
 /// Cleans up presses before anything reads them. A button held through a change of screen waits until
@@ -756,11 +764,12 @@ mod tests {
             ),
             (
                 Device::Remote,
-                DeviceInput { pressed: button::UP, ..Default::default() },
-                DeviceInput { pressed: button::DOWN, ..Default::default() },
+                DeviceInput { pressed: button::CLICK, ..Default::default() },
+                DeviceInput { pressed: button::PLAY_PAUSE, ..Default::default() },
             ),
         ] {
             let mut hands = Hands { easy: true, ..Default::default() };
+            hands.little = device == Device::Remote;
             let mut go = |input: DeviceInput, frame: &Frame| match fly(
                 &mut hands,
                 DeviceInput { device: device as u32, ..input },
@@ -774,7 +783,14 @@ mod tests {
             (frame.approach.leg, frame.player.on_ground) = (Leg::LineUp, true);
             assert!(!go(rest, &frame) && go(faster, &frame) && go(rest, &frame) && !go(slower, &frame) && !go(rest, &frame));
             (frame.approach.leg, frame.player.on_ground) = (Leg::Final, false);
-            assert!(!go(rest, &frame) && go(faster, &frame) && !go(rest, &frame));
+            assert!(!go(rest, &frame));
+            if device == Device::Remote {
+                // There a tap is five knots, and going round is holding on.
+                assert!(!go(faster, &frame));
+                assert!((0..60).any(|_| go(DeviceInput { buttons: button::CLICK, ..rest }, &frame)) && !go(rest, &frame));
+            } else {
+                assert!(go(faster, &frame) && !go(rest, &frame));
+            }
         }
     }
 
@@ -809,15 +825,6 @@ mod tests {
     fn a_resting_stick_does_nothing() {
         let c = controls(&mut Hands::default(), DeviceInput { left: [0.1, -0.09], ..pad() });
         assert_eq!((c.pitch, c.roll), (0.0, 0.0));
-    }
-
-    #[test]
-    fn a_thumb_flies_from_wherever_it_lands_and_turning_back_acts_at_once() {
-        let mut thumb = ThumbStick::default();
-        assert_eq!(thumb.update(true, [-0.9, 0.3]), (0.0, 0.0));
-        assert!((thumb.update(true, [0.9, 0.3]).0 - 1.0).abs() < 1e-6);
-        assert!((thumb.update(true, [0.6, 0.3]).0 - 0.5).abs() < 1e-6);
-        assert_eq!(thumb.update(false, [0.6, 0.3]), (0.0, 0.0));
     }
 
     #[test]

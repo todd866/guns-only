@@ -32,5 +32,6 @@ It opens in a browser at guns-only.com, and on a Mac and an Apple TV. One hand o
 | [props.md](props.md) | something stands on the map on some days and not on others |
 | [inbox.md](inbox.md) | you write a day of a campaign's mail, or change the page it is read on |
 | [radio.md](radio.md) | you write what a radio or a television says |
+| [remote.md](remote.md) | you make anything that is played with the television remote, in this game or another |
 | [budgets.md](budgets.md) | you add a file, or anything drawn or run every frame |
 | [terms.txt](terms.txt) | the gate says you spelled something wrongly |

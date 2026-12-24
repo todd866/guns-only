@@ -4,7 +4,8 @@
 
 use crate::hands::round_dead_zone;
 use guns_core::math::approach;
-use guns_core::{Device, DeviceInput, button, key};
+use crate::remote;
+use guns_core::{Device, DeviceInput, key};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wish {
@@ -23,7 +24,6 @@ pub struct Hands {
     pub thumb: bool,
     /// A finger has used the buttons for up and down, or the second stick, so it wants to do it all itself.
     both: bool,
-    landed: Option<[f32; 2]>,
     lever: f64,
     /// How far down each pair of keys has come: right, ahead and round. Kept apart from the wish, which is forgotten before each picture.
     keys: [f64; 3],
@@ -53,10 +53,8 @@ impl Hands {
             }
             Device::Remote => {
                 self.thumb = true;
-                self.landed = if input.touching != 0 { Some(self.landed.unwrap_or(input.touch)) } else { None };
-                let slid = self.landed.map_or([0.0; 2], |from| [0, 1].map(|k| (input.touch[k] - from[k]) / 0.6));
-                let (right, ahead) = stick(slid, 0.10);
-                let press = f64::from(u8::from(input.buttons & (button::CLICK | button::UP) != 0)) - f64::from(u8::from(input.buttons & button::DOWN != 0));
+                let (right, ahead) = stick(input.left, 0.0);
+                let press = f64::from(u8::from(remote::middle(input))) - f64::from(u8::from(remote::slows(input)));
                 *w = Wish { right, ahead, climb: press, ..Wish::default() };
             }
             _ => {

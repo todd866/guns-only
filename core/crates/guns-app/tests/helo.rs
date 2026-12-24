@@ -78,53 +78,29 @@ fn standing_at_home_is_level_and_still() {
     assert!(frame.player.surfaces.rotors.doors == [1.0, 1.0]);
 }
 
-/// The remote alone. The thumb slides toward where the place should go, sees it move a fifth of a second
-/// late, runs out of pad and lifts, and starts again somewhere else on the pad.
+/// The remote alone: the ring and its two buttons, which are pressed or not. He sees everything a fifth of a second late.
 #[test]
 fn the_remote_alone_flies_and_lands_on_the_ship() {
     let mut play = HeloPlay::new(Sortie::deck(0.5), Help::Easy, &Plain);
-    let dt = 1.0 / 60.0;
-    let mut seen = std::collections::VecDeque::from([V3::ZERO; 12]);
-    let (mut thumb, mut rest, mut strokes, mut sliding) = ([0.0f64; 2], 0u32, 0, false);
-    for i in 0..60 * 200 {
+    let (dt, mut guest) = (1.0 / 60.0, guns_app::helo_guest::Guest::default());
+    let mut seen = std::collections::VecDeque::from(vec![DeviceInput { device: Device::Remote as u32, ..Default::default() }; 12]);
+    for i in 0..60 * 240 {
         let flight = &play.flight;
         if flight.stage() == Stage::Done {
-            println!("remote, onto the deck: {:.0} s, {strokes} strokes, {:?}", i as f64 * dt, flight.landing);
+            println!("remote, onto the deck: {:.0} s, {:?}", i as f64 * dt, flight.landing);
             return;
         }
-        let goal = flight.goal(&Plain).unwrap();
-        let away = (goal - flight.helo.pos).flat().length();
-        let up = V3::from_heading(flight.helo.att.heading_pitch_bank().0, 0.0);
-        let off = (goal - flight.spot.place(&flight.helo)).flat();
-        seen.push_back(V3 { x: off.dot(V3::UP.cross(up)), y: 0.0, z: off.dot(up) });
-        let off = seen.pop_front().unwrap();
-        // Already cruising the right way: leave it alone until the ship is near.
-        let content = off.length() < 1.3 || (flight.spot.cruising() && away > 330.0 && off.angle_to(V3::FORWARD) < 0.15);
-        let mut input = DeviceInput { device: Device::Remote as u32, ..Default::default() };
-        if rest > 0 {
-            rest -= 1;
-        } else if !content {
-            if !sliding {
-                (thumb, sliding, strokes) = ([-0.4 * off.x.signum(), -0.4 * off.z.signum()], true, strokes + 1);
-            }
-            let quick = off.unit() * (off.length() / 16.0).clamp(0.25, 3.0) * dt;
-            thumb = [thumb[0] + quick.x, thumb[1] + quick.z];
-            if thumb.iter().any(|v| v.abs() > 0.95) {
-                (sliding, rest) = (false, 15);
-            }
-            (input.touching, input.touch) = (1, thumb.map(|v| v as f32));
-        } else {
-            sliding = false;
-            if off.length() < 1.3 && away < 8.0 && !flight.spot.landing {
-                (input.pressed, input.buttons, rest) = (button::CLICK, button::CLICK, 40);
-            }
-        }
-        assert!(play.read(&input, dt).is_empty());
+        let guns_app::helo::Ask::Sticks(ask, _) = guest.ask(flight, &Plain) else { unreachable!() };
+        let buttons = if ask.climb > 0.3 { button::CLICK } else if ask.climb < -0.3 { button::PLAY_PAUSE } else { 0 };
+        // To turn he holds it to that side.
+        let across = if ask.yaw.abs() > 0.3 { ask.yaw.signum() * 0.8 } else { ask.roll };
+        seen.push_back(DeviceInput { device: Device::Remote as u32, left: [across as f32, -ask.pitch as f32], buttons, ..Default::default() });
+        assert!(play.read(&seen.pop_front().unwrap(), dt).is_empty());
         (0..2).for_each(|_| play.step(&Plain));
         assert!(play.flight.crashed.is_none(), "lost it after {:.0} s", i as f64 * dt);
     }
     let flight = &play.flight;
-    panic!("never landed: {:?}, place {:?}, landing {} {:?}", flight.helo.pos, flight.spot.place(&flight.helo), flight.spot.landing, flight.landing);
+    panic!("never landed: {:?}, {:?}", flight.helo.pos, flight.landing);
 }
 
 #[test]

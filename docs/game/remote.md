@@ -1,0 +1,93 @@
+# The television remote, the same in every game
+
+One scheme for everything we make for the Apple TV, so that whoever has played one of them can play the next. It is how Asphalt 8
+does it on the remote with the round click ring. The older remote with the glass top gets the same, with the thumb on its glass.
+There is no tilting: the ring remote has nothing in it that feels how it is held.
+
+## How it is held
+
+- **In play: sideways,** the ring under the left thumb and Play/Pause under the right. A setting turns it round.
+- **In menus: upright,** as everywhere else on the television.
+- **Whenever the one gives way to the other** a drawing of the remote turns over in the middle of the picture, for a second and a half.
+
+Apple's drawing of the remote (136 by 35 mm) says why it is this way. With the ring on the left, Play/Pause is on the edge nearest the player, 70 mm
+from the right end, where a right thumb reaches. The button in the middle of the ring is 108 mm from that end, where it does not. So
+**one thumb has the ring and the middle, and has to let go of the one to press the other.** The middle is therefore always worth a tap,
+and never has to be held to keep something going.
+
+## What the four controls do
+
+| | |
+|---|---|
+| **Ring** | steers. A thumb resting on it is gentle, a press goes all the way |
+| **Middle** | more: boost, faster, up, or the button on the screen |
+| **Play/Pause** | less: brake, slower, down. Held, it goes on |
+| **Back** | pause |
+
+What nobody has a control for the game does by itself, and says so as it does it. Anything else is a line in the pause menu. If a
+job needs a fifth control, change the job.
+
+## What a game has to do by itself
+
+1. **Go.** The accelerator is always on.
+2. **Whatever has a right moment:** wheels up and down, the nose at take-off, the brakes on the runway, changing gear. Say each in two or
+   three words as it happens, one at a time, with a sound.
+3. **Look where it matters.** There is nothing to look round with.
+4. **Hold what was let go:** level, straight on, or stopped.
+
+## Boost depends on what you are doing
+
+One press in a fight is everything there is. One press on the last mile must not be. So the middle has two meanings when flying, and
+the screen always says which, by the number for the speed.
+
+| | Middle | Play/Pause |
+|---|---|---|
+| **Free, and fighting** ("MIDDLE: FULL") | full power, and it stays | the first tap keeps the speed there is, each one after that is 50 knots less. Held: the brake |
+| **Landing, or beside somebody** ("MIDDLE: +5") | 5 knots faster. Held for 0.7 s: go around | 5 knots slower. Held: slower still |
+
+- It is the second from joining the circuit until the wheels are down or he has gone around; within a mile of a leader;
+  and in the rejoin, the climb through cloud and the laps of the runway. Anywhere else it is the first.
+- It never changes while a button is down, and it is said when it does.
+- For a second and a half after it is free again a tap is still 5 knots, because the thumb was on its way before that.
+- Going into the second takes full power off. An aircraft without a burner has full power in its place.
+
+## In Guns Only
+
+The table that the page of controls is drawn from is `card` in `core/crates/guns-app/src/remote.rs`. In short:
+
+| | Ring | Middle | Play/Pause |
+|---|---|---|---|
+| Jet | lean; near side climb, far side dive | as above | as above |
+| On the taxiway | steer | go | brake. Stopped, it stays |
+| Starting the jet | | the next step | |
+| Truck, tug | steer; it goes by itself | faster. With a jet behind: go | brake; held, backwards. Tug, standing: ten feet back |
+| On foot | walk; pressed, run | what the screen says | the other view |
+| Helicopter | go that way, let go to stop | up | down. Over somebody in the water: the hook |
+| Small drone | go that way, let go to stop | up | down |
+| Hoist | press: tell the pilot. Rest: push the cable | hook up, or the next call | hook down |
+| Backing the C-17, driving | steer | let it roll, and stop | brake |
+| Backing it, on the ramp | press: a word. Rest: look at a wing | stop | |
+| No radio | press: a sign. Rest: stay on his wing | a finger; held, a fist | show me again |
+
+In the pause menu for a remote, because other hands have a button for them: the view, the radio in the truck, changing seats, and
+"go home and land". Asked to look at the photographer, the pilot looks by himself.
+
+**Where the scheme does not quite fit:** on foot nothing is faster or slower, so Play/Pause is the other view there. And where the ring says words as well
+as steering (the hoist, the ramp, no radio), a press is a word and only a resting thumb steers.
+
+## Taking it to another game
+
+- `apps/apple/Shared/SidewaysRemote.swift` stands alone. It finds the remote, turns it whichever way round it is held, and gives a stick and seven
+  buttons. MIT, as everything here.
+- The drawing is `core/crates/guns-app/src/remote_art.rs`: lines, circles and boxes from Apple's measurements.
+- The two-way boost is `Boost` in `remote.rs`, with tests that tap all the way through the change.
+
+## Trying it
+
+`cargo test -p guns-app --test remote` plays a whole day, a whole flight and the taxiways with one scripted thumb that can be on
+the ring or on the middle and not on both, held either way round. What a script cannot say is how it feels. On a real remote, look at
+how far a resting thumb should steer (`RESTS`, 0.70), how large the middle is where it does nothing (`MIDDLE`, 0.35), whether a press on the ring slips onto the
+middle, and whether the left hand finds the Siri button, which ends up on the top edge under the forefinger.
+
+Sources: Apple's [drawing of the third Siri Remote](https://developer.apple.com/download/files/accessories/dimensional-drawings/siri-remote-3rd-generation.pdf) and
+[GCMicroGamepad](https://developer.apple.com/documentation/gamecontroller/gcmicrogamepad). How Asphalt 8 is played on this remote is from somebody who plays it.

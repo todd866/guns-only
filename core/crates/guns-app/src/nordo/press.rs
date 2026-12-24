@@ -10,7 +10,6 @@ use guns_core::{Device, DeviceInput, button, key};
 
 #[derive(Clone, Debug, Default)]
 pub struct Press {
-    landed: Option<[f32; 2]>,
     /// The box that was tapped last, how long ago, and whether the tap before it was close.
     tapped: Option<(usize, f64, bool)>,
 }
@@ -27,11 +26,7 @@ impl Press {
         let pair = |more: u32, less: u32| f64::from(u8::from(k & more != 0)) - f64::from(u8::from(k & less != 0));
         match Device::from_u32(input.device) {
             Device::Remote => {
-                let from = *self.landed.get_or_insert(input.touch);
-                if input.touching == 0 {
-                    self.landed = None;
-                }
-                let slide = if input.touching != 0 { [0, 1].map(|i| lean((input.touch[i] - from[i]) / 0.7).clamp(-1.0, 1.0)) } else { [0.0; 2] };
+                let slide = crate::remote::resting(input);
                 let on = |bit: u32| b & bit != 0;
                 (Keys { finger: on(button::CLICK | button::A), thumb: on(button::RIGHT), side: on(button::LEFT), flat: on(button::UP), nod: on(button::DOWN), again: on(button::PLAY_PAUSE), ..Default::default() }, slide)
             }

@@ -122,7 +122,7 @@ fn now(p: &Pair, ship: usize) -> (String, Ink) {
 /// The button that looks, tapped.
 fn taps(device: Device) -> &'static str {
     match device {
-        Device::Remote => "CLICK",
+        Device::Remote => "THE MIDDLE",
         Device::Keyboard | Device::None => "ENTER",
         _ => "A",
     }
@@ -247,7 +247,7 @@ fn result(o: &mut Overlay, p: &Pair) {
         y += step;
     }
     let playing = |d: Device| (0..4).filter(|i| p.people[*i]).all(|i| p.devices[i] == d);
-    let button = if playing(Device::Remote) { "CLICK" } else if playing(Device::Keyboard) { "ENTER" } else { "A" };
+    let button = if playing(Device::Remote) { "MIDDLE" } else if playing(Device::Keyboard) { "ENTER" } else { "A" };
     let again = match p.many() {
         1 => "AGAIN, IN THE OTHER JET",
         2 => "CHANGE ABOUT",

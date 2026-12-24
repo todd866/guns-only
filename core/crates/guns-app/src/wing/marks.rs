@@ -189,7 +189,7 @@ pub fn advice(s: &Shown) -> Option<(String, Ink)> {
         WingPhase::Lost => say(&format!("HE SEES YOU. {}", where_he_is(s.frame).to_uppercase())),
         WingPhase::Settled if w.settled < 5.0 => say("THAT IS IT. HOLD IT THERE"),
         WingPhase::Settled if s.device == Device::Remote && w.distance > 40.0 && w.settled < 20.0 => {
-            say("CLICK THE TOP TO MOVE IN CLOSER")
+            say("MIDDLE: MOVE IN CLOSER")
         }
         WingPhase::Settled => None,
     }

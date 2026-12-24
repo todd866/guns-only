@@ -354,7 +354,7 @@ impl Flight {
                 self.circuit.floor = wing::floor_ahead(&here, OVER_HILLS, land);
             }
             if let Intent::Thumb(t) = intent {
-                self.go_round(t.go);
+                self.go_round(t.go, t.lifts);
             } else {
                 self.round_again = false;
             }
@@ -446,8 +446,10 @@ impl Flight {
     }
 
     /// One thumb cannot fly the climb, raise the wheels and find the way back, so asking to go round does it.
-    fn go_round(&mut self, asked: bool) {
+    /// Before the last mile somebody with a remote is given the jet back instead.
+    fn go_round(&mut self, asked: bool, frees: bool) {
         match self.circuit.leg {
+            Leg::Home | Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base if asked && frees => (self.circuit.leg, self.jet.gear.down) = (Leg::None, false),
             Leg::Final if asked => (self.circuit.leg, self.round_again) = (Leg::Away, true),
             Leg::None if self.round_again => (self.circuit.leg, self.round_again) = (Leg::Home, false),
             _ => {}
@@ -541,7 +543,7 @@ impl Flight {
                     && self.runway.is_some_and(|r| circuit::aerobrake(self.jet.cas(), &r, self.jet.pos));
                 Stick {
                     yaw: if t.touching { t.x } else { 0.0 },
-                    pitch: if slowing || self.round_again && self.circuit.leg == Leg::Rotate {
+                    pitch: if slowing || (self.round_again || t.lifts && t.go) && self.circuit.leg == Leg::Rotate {
                         1.0
                     } else if t.touching {
                         (-1.6 * t.y).clamp(0.0, 1.0)
@@ -554,12 +556,12 @@ impl Flight {
             }
             Intent::Thumb(t) if on_final => {
                 self.thumb = None;
-                runway::fly_approach(&self.jet, &self.approach, t.x, -t.y)
+                quicker(runway::fly_approach(&self.jet, &self.approach, t.x, -t.y), t.faster)
             }
             Intent::Thumb(t) => match guide {
                 Some(guide) => {
                     self.thumb = None;
-                    guide.stick(&self.jet, t.x, -t.y)
+                    quicker(guide.stick(&self.jet, t.x, -t.y), t.faster)
                 }
                 None => self.thumb.get_or_insert_with(|| ThumbPilot::new(&self.jet)).stick(t, &self.jet),
             },
@@ -893,3 +895,9 @@ pub fn throttle_rate(cas: f64, now: f64) -> f64 {
     let rate = guns_flight::lever_rate(cas, lever(now));
     if now < 1.0 { rate } else { rate / (f22::LEVER_MAX - 1.0) }
 }
+/// The same, held so much faster.
+fn quicker(stick: Stick, by: f64) -> Stick {
+    let power = if let Power::Speed(v) = stick.power { Power::Speed(v + by) } else { stick.power };
+    Stick { power, ..stick }
+}
+

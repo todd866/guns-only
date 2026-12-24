@@ -5,6 +5,7 @@
 #[allow(clippy::disallowed_methods)] // it only draws
 pub mod page;
 
+use crate::remote::Boost;
 use crate::camera::{self, Chase, View};
 use crate::career::Career;
 use crate::circuit::Guide;
@@ -218,6 +219,7 @@ impl Pair {
             let Some(s) = self.ship_of(i) else { continue };
             let ship = &mut self.ships[s];
             let helped = self.easy[i] || self.devices[i] == Device::Remote;
+            ship.hands.little = true;
             let (intent, given, looks) = if helped {
                 let eased = ship.hands.easy(input, &ship.now.player, dt, KNOTS * KT);
                 (eased.intent, eased.orders, eased.look)
@@ -225,21 +227,25 @@ impl Pair {
                 let (intent, orders) = ship.hands.fly(input, &ship.now, dt);
                 (intent, orders, Hands::wants_look(input))
             };
+            // With a remote holding on to the middle is for looking, where it does not go round again.
+            let looks = looks || self.devices[i] == Device::Remote && ship.hands.holds;
             ship.watches = looks;
             // Whoever joins has a speed of his own to look after. Whoever leads is given the one he has to hold.
             ship.intent = if s == WING { self.run.hands(intent, helped, &ship.flight, dt) } else { gently(intent, self.devices[i]) };
             for order in given {
                 match order {
-                    Order::ChangeView => {
-                        self.views[i] = if self.views[i] == View::Chase { View::Cockpit } else { View::Chase };
-                        self.cut = true;
-                    }
+                    Order::ChangeView => self.change_view(i),
                     Order::Pause => orders.push((i, order)),
                     _ => {}
                 }
             }
         }
         orders
+    }
+
+    pub fn change_view(&mut self, place: usize) {
+        self.views[place] = if self.views[place] == View::Chase { View::Cockpit } else { View::Chase };
+        self.cut = true;
     }
 
     pub fn step(&mut self, land: &dyn Land) {
@@ -444,8 +450,11 @@ fn begin(mission: &'static Mission, run: &mut Run, land: &dyn Land) -> [Ship; 2]
 impl Ship {
     fn new(flight: Flight, land: &dyn Land) -> Ship {
         let now = flight.frame(land);
+        let mut hands = Hands::holding(now.player.throttle, true, false);
+        // A tap of a remote's middle is a little here from the beginning.
+        hands.boost = Boost::little();
         Ship {
-            hands: Hands::holding(now.player.throttle, true, false),
+            hands,
             chase: Chase::default(),
             intent: Intent::Stick(guns_flight::Stick { g: Some(1.0), power: guns_flight::Power::Speed(flight.jet.cas()), ..Default::default() }),
             before: now.clone(),

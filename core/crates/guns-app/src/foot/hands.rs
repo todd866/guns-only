@@ -15,7 +15,6 @@ pub struct Hands {
     pub look: [f64; 2],
     /// Left and right turn him and do not send him sideways: there is nothing else to turn with.
     pub turns: bool,
-    landed: Option<[f32; 2]>,
     /// Seconds that the button has been down, if it counts.
     held: Option<f64>,
 }
@@ -35,11 +34,7 @@ impl Hands {
         (self.stick, self.look) = match device {
             Device::Pad => (input.left.map(dead), input.right.map(dead)),
             Device::Touch => (input.left.map(|v| dead((v * 1.25).clamp(-1.0, 1.0))), input.right.map(dead)),
-            Device::Remote => {
-                let from = if input.touching != 0 { Some(*self.landed.get_or_insert(input.touch)) } else { None };
-                self.landed = from;
-                (from.map_or([0.0; 2], |f| [0, 1].map(|i| dead(((input.touch[i] - f[i]) / 0.6).clamp(-1.0, 1.0)))), [0.0; 2])
-            }
+            Device::Remote => (input.left.map(f64::from), [0.0; 2]),
             _ => ([pair(key::RIGHT | key::D, key::LEFT | key::A), pair(key::UP | key::W, key::DOWN | key::S)], [pair(key::L, key::J), pair(key::I, key::K)]),
         };
         self.turns = device != Device::Pad;

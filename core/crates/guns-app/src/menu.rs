@@ -66,6 +66,10 @@ pub enum Choice {
     Sound,
     /// By thumb or by tilting the phone. Only a phone that can feel it has this.
     Steer,
+    /// The jet finds the way back and flies the circuit, for somebody with a remote to lean on.
+    Home,
+    /// Another station, or none, for a remote. Everybody else has a button for it.
+    Radio,
     Credits,
     End,
     /// Leave for the old game. Only the web page has one to go to.
@@ -554,6 +558,10 @@ pub struct Menu {
     pub day: Daily,
     /// The phone can feel how it is held.
     pub tilts: bool,
+    /// There is a radio to turn, and a view that is not in the usual lines, for somebody with a remote.
+    pub radio: bool,
+    pub home: bool,
+    pub views: bool,
 }
 
 impl Menu {
@@ -567,6 +575,12 @@ impl Menu {
                 Daily::Flies => &[Choice::Day, Choice::EndDay],
             };
             all.splice(1..1, day.iter().copied().chain(self.mail.then_some(Choice::Mail)));
+        }
+        if self.home {
+            all.insert(1, Choice::Home);
+        }
+        if let Some(sound) = all.iter().position(|c| *c == Choice::Sound) {
+            all.splice(sound..sound, self.views.then_some(Choice::View).into_iter().chain(self.radio.then_some(Choice::Radio)));
         }
         all
     }

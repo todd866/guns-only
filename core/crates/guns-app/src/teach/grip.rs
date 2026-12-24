@@ -39,8 +39,7 @@ impl Grip {
             Device::Pad => Grip { right: x, pull: -y, push: lever, turn: (held(button::RB, button::LB) + f64::from(input.right[0])).clamp(-1.0, 1.0), ..Default::default() },
             Device::Touch => Grip { right: x, pull: -y, push: lever, turn: input.right[0].into(), ..Default::default() },
             Device::Remote => {
-                let [x, y] = if input.touching != 0 { input.touch.map(f64::from) } else { [0.0; 2] };
-                Grip { right: x, pull: y, push: held(button::UP, button::DOWN), ..Default::default() }
+                Grip { right: x, pull: -y, push: held(button::CLICK, button::PLAY_PAUSE), ..Default::default() }
             }
         }
     }
@@ -74,7 +73,7 @@ pub fn live(o: &mut Overlay, grip: &Grip, hold: &Hold, waits: Option<Deed>, heli
         }
         Device::Pad | Device::Touch | Device::Remote => {
             // Back on a stick is down in the picture. A thumb that points up goes up.
-            let up = if hold.device == Device::Remote || hold.device == Device::Touch && !hold.comfort.pulls { grip.pull } else { -grip.pull };
+            let up = if hold.device == Device::Touch && !hold.comfort.pulls { grip.pull } else { -grip.pull };
             let up = if hold.comfort.up { -up } else { up };
             let r = 36.0 * k;
             o.ring(middle, r, 2.0 * k, QUIET);
@@ -141,7 +140,11 @@ pub fn asks(o: &mut Overlay, play: &Play, control: Option<(Move, &'static str)>,
     let shown = control.map(|(control, words)| {
         let easy = words != play.now().map_or("", |d| d.word(false));
         let note = match (play.now(), control) {
+            (Some(Deed::Round | Deed::Low), Move::Power(p)) if p < 0.0 => "TOO FAST FOR IT",
             (Some(Deed::Round | Deed::Low | Deed::Over), Move::Power(_)) => "SPEED FIRST",
+            // Its two buttons are not a lever.
+            (Some(Deed::Faster), _) if hold.device == Device::Remote => "ONE PRESS, AND IT STAYS ON",
+            (Some(Deed::Brake), _) if hold.device == Device::Remote => "KEEP HOLDING IT",
             (deed, _) => deed.map_or("", |d| d.note(easy)),
         };
         (control, [words, note])

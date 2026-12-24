@@ -37,7 +37,7 @@ fn a_heavy_thumb_cannot_lose_the_jet() {
     for law in [Handling::Original, Handling::Corrected] {
         for (x, y) in [(1.0, -1.0), (-1.0, 1.0), (0.0, -1.0), (0.0, 1.0)] {
             let mut flight = Flight::new(law);
-            hold(&mut flight, 60, Thumb { touching: true, x, y, speed: SPEED_START, go: false });
+            hold(&mut flight, 60, Thumb { touching: true, x, y, speed: SPEED_START, go: false, lifts: false, faster: 0.0 });
             assert!(flight.crashed.is_none() && flight.jet.alpha().abs() < deg(35.0), "{law:?} {x} {y} {:?}", flight.jet.alpha());
         }
     }

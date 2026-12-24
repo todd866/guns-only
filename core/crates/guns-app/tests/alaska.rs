@@ -16,7 +16,7 @@ use guns_render::guns_world::towns::Towns;
 use guns_render::guns_world::{Ground, Pack, maps};
 use std::sync::{Arc, OnceLock};
 
-const THUMB: Thumb = Thumb { touching: false, x: 0.0, y: 0.0, speed: SPEED_START, go: false };
+const THUMB: Thumb = Thumb { touching: false, x: 0.0, y: 0.0, speed: SPEED_START, go: false, lifts: false, faster: 0.0 };
 
 fn alaska() -> Terrain {
     static LAND: OnceLock<(Arc<Ground>, Arc<Towns>)> = OnceLock::new();

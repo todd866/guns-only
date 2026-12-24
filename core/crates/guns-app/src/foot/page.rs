@@ -36,7 +36,7 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     let touch = f.device == Device::Touch;
     let button = match f.device {
         Device::Pad => "A",
-        Device::Remote => "CLICK",
+        Device::Remote => "MIDDLE",
         Device::Touch => "TAP",
         _ => "SPACE",
     };
@@ -87,7 +87,7 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
         Some(p) => Some(format!("{button}: {}", p.prompt)),
         None if f.drives && f.line_ahead().is_some() => Some("STOP AT THE LINE".into()),
         None if !f.drives && !f.tried.walked => Some(match f.device {
-            Device::Remote => "SLIDE AND HOLD: WALK. ALL THE WAY: RUN",
+            Device::Remote => "RING: WALK. PRESSED: RUN",
             Device::Touch => "SLIDE: WALK. ALL THE WAY: RUN",
             Device::Pad => "LEFT STICK: WALK. ALL THE WAY: RUN",
             _ => "ARROWS: WALK",

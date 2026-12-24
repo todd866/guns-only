@@ -214,7 +214,7 @@ impl HeloPlay {
             return None;
         }
         if f.helo.afloat > 0.0 {
-            let words = per("ON THE WATER: HOLD RT TO CLIMB", "ON THE WATER: SLIDE TO LEAVE", ["ON THE WATER: HOLD +", "ON THE WATER: LEVER UP"], "ON THE WATER: HOLD W TO CLIMB");
+            let words = per("ON THE WATER: HOLD RT TO CLIMB", "ON THE WATER: HOLD THE MIDDLE", ["ON THE WATER: HOLD +", "ON THE WATER: LEVER UP"], "ON THE WATER: HOLD W TO CLIMB");
             return Some((words, true));
         }
         if self.hands.help == Help::None {
@@ -222,9 +222,9 @@ impl HeloPlay {
         }
         if self.moved < LEARNT && self.hands.help == Help::Easy {
             let words = if f.helo.on_ground() {
-                per("HOLD RT TO LIFT OFF", "SLIDE TO LIFT OFF", ["HOLD + TO LIFT OFF", "LEVER UP TO LIFT OFF"], "HOLD W TO LIFT OFF")
+                per("HOLD RT TO LIFT OFF", "HOLD THE MIDDLE TO LIFT OFF", ["HOLD + TO LIFT OFF", "LEVER UP TO LIFT OFF"], "HOLD W TO LIFT OFF")
             } else {
-                per("PUSH THE LEFT STICK TO GO, LET GO TO STOP", "SLIDE THE CIRCLE WHERE YOU WANT TO BE", ["SLIDE TO GO, LIFT TO STOP", "TILT TO GO. IT LEVELS WITH THE PHONE"], "ARROWS TO GO, LET GO TO STOP")
+                per("PUSH THE LEFT STICK TO GO, LET GO TO STOP", "RING: GO THAT WAY. LET GO: STOP", ["SLIDE TO GO, LIFT TO STOP", "TILT TO GO. IT LEVELS WITH THE PHONE"], "ARROWS TO GO, LET GO TO STOP")
             };
             return Some((words, false));
         }
@@ -234,14 +234,14 @@ impl HeloPlay {
             (_, Stage::Done | Stage::Failed) | (Job::None, _) => return None,
             (Job::Winch { .. }, Stage::Working) => "ON THE HOOK: HOLD STILL",
             (Job::Winch { .. }, _) if away < 9.0 => {
-                per("HOLD D-PAD DOWN: THE HOOK", "CLICK TO LOWER THE HOOK", ["TAP TO LOWER THE HOOK"; 2], "HOLD G TO LOWER THE HOOK")
+                per("HOLD D-PAD DOWN: THE HOOK", "PLAY / PAUSE: LOWER THE HOOK", ["TAP TO LOWER THE HOOK"; 2], "HOLD G TO LOWER THE HOOK")
             }
             (Job::Winch { .. }, _) => "STOP OVER THE SWIMMER",
             (_, Stage::Working) => "DOWN: LET IT SETTLE",
             // The middle moves least, and the top of the swell is where the deck is stillest.
             (Job::Deck, _) if away < 6.0 && f.helo.height < 6.0 => "LAND AT THE TOP OF THE SWELL",
             (Job::Deck, _) if (6.0..25.0).contains(&away) => "LOOK AT THE MIDDLE OF THE SHIP",
-            _ if away < 6.0 => per("HOLD LT TO COME DOWN", "CLICK TO LAND", ["HOLD - TO COME DOWN", "LEVER DOWN TO COME DOWN"], "HOLD S TO COME DOWN"),
+            _ if away < 6.0 => per("HOLD LT TO COME DOWN", "HOLD PLAY / PAUSE TO COME DOWN", ["HOLD - TO COME DOWN", "LEVER DOWN TO COME DOWN"], "HOLD S TO COME DOWN"),
             _ => "STOP OVER THE CIRCLE",
         };
         Some((words, false))

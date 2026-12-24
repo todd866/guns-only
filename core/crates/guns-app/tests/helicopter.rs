@@ -108,10 +108,11 @@ fn idle() -> DeviceInput {
 
 const ALL: [Device; 4] = [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch];
 
-/// What going up is, on each. The remote's thumb slides the place to go instead.
+/// What going up is, on each.
 fn up(device: Device) -> DeviceInput {
     match device {
         Device::Keyboard => DeviceInput { keys: key::W, ..idle() },
+        Device::Remote => DeviceInput { buttons: button::CLICK, ..idle() },
         _ => DeviceInput { triggers: [0.0, 1.0], ..idle() },
     }
 }
@@ -123,13 +124,7 @@ fn every_device_chooses_it_waits_for_it_and_lifts_off() {
         p.choose_trip(Go::Hover);
         p.wait();
         let stood = p.agl();
-        if device == Device::Remote {
-            // One short stroke: over there, not off across the country.
-            (0..20).for_each(|i| p.frames(1, DeviceInput { touching: 1, touch: [0.0, -0.4 + i as f32 * 0.03], ..idle() }));
-            p.frames(300, idle());
-        } else {
-            p.frames(300, up(device));
-        }
+        p.frames(300, up(device));
         assert!(p.agl() > stood + 3.0, "{device:?}: {} m", p.agl() - stood);
         // And hangs there when it is let go.
         p.frames(600, idle());
@@ -276,8 +271,9 @@ fn the_first_time_there_is_a_short_list_of_things_to_try() {
                 (Device::Keyboard, Some(Move::Fly(_))) => DeviceInput { keys: key::RIGHT, ..idle() },
                 (Device::Keyboard, Some(Move::Power(_))) => DeviceInput { keys: key::W, ..idle() },
                 (Device::Keyboard, Some(Move::Turn(_))) => DeviceInput { keys: key::D, ..idle() },
-                (Device::Remote, Some(Move::Fly(_))) => DeviceInput { touching: 1, touch: [((p.time - from) as f32 * 0.4).min(0.9), 0.0], ..idle() },
+                (Device::Remote, Some(Move::Fly(_))) => DeviceInput { left: [0.7, 0.0], ..idle() },
                 (Device::Pad | Device::Touch, Some(Move::Fly(_))) => DeviceInput { left: [1.0, 0.0], touching: 1, ..idle() },
+                (Device::Remote, Some(Move::Power(_))) => up(device),
                 (_, Some(Move::Power(_))) => DeviceInput { triggers: [0.0, 1.0], ..idle() },
                 (_, Some(Move::Turn(_))) => DeviceInput { right: [1.0, 0.0], ..idle() },
                 _ => idle(),

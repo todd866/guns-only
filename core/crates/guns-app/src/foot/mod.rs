@@ -385,7 +385,9 @@ impl Foot {
         if input.device != 0 {
             self.device = Device::from_u32(input.device);
         }
-        if input.pressed & (button::R3 | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::C != 0 {
+        // In the truck that button of the remote is the brake.
+        let view = if self.drives && self.device == Device::Remote { 0 } else { button::PLAY_PAUSE };
+        if input.pressed & (button::R3 | view) != 0 || input.keys_pressed & key::C != 0 {
             return vec![Order::ChangeView];
         }
         let still = !self.drives || self.truck.car.vel.length() < 0.6;
@@ -405,7 +407,9 @@ impl Foot {
         }
         if self.drives {
             // There is one truck, so the button for the other vehicle does nothing.
-            self.truck.read(&DeviceInput { pressed: input.pressed & !button::Y, keys_pressed: input.keys_pressed & !key::X, ..*input }, land)
+            // And on a remote one button does what the screen says and drives off, so while it says something it does not.
+            let says = if self.point().is_some() { button::CLICK } else { 0 };
+            self.truck.read(&DeviceInput { pressed: input.pressed & !(button::Y | says), keys_pressed: input.keys_pressed & !key::X, ..*input }, land)
         } else {
             Vec::new()
         }

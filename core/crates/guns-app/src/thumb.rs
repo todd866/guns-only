@@ -17,6 +17,10 @@ pub struct Thumb {
     pub speed: f64,
     /// On the runway: take off.
     pub go: bool,
+    /// The nose comes up by itself when it is time: somebody with a remote has a thumb for only one thing.
+    pub lifts: bool,
+    /// Faster than the circuit asks for by this much, m/s.
+    pub faster: f64,
 }
 
 pub const SPEED_START: f64 = 400.0 * KT;

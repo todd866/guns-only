@@ -13,6 +13,9 @@ final class Controls {
         let id: UInt32
         let model: UInt32
         let rumble: Rumble?
+        #if os(tvOS)
+            var remote: SidewaysRemote?
+        #endif
         var buttons: UInt32 = 0
         var pressed: UInt32 = 0
 
@@ -99,24 +102,25 @@ final class Controls {
             watch(pad.buttonMenu, GUNS_BUTTON_MENU)
         }
         #if os(tvOS)
-            if controller.extendedGamepad == nil, let remote = controller.microGamepad {
-                // Positions on the pad, so that the game can place the middle of the stick itself.
-                remote.reportsAbsoluteDpadValues = true
-                remote.allowsRotation = false
-                let profile = controller.physicalInputProfile
-                // The first remote has no ring, and its pad clicks as one piece.
-                watch(profile.buttons[GCInputDirectionalCenterButton] ?? remote.buttonA, GUNS_BUTTON_CLICK)
-                watch(remote.buttonX, GUNS_BUTTON_PLAY_PAUSE)
-                watch(remote.buttonMenu, GUNS_BUTTON_MENU)
-                if let ring = profile.dpads[GCInputDirectionalCardinalDpad] {
-                    watch(ring.up, GUNS_BUTTON_UP)
-                    watch(ring.down, GUNS_BUTTON_DOWN)
-                    watch(ring.left, GUNS_BUTTON_LEFT)
-                    watch(ring.right, GUNS_BUTTON_RIGHT)
-                }
-            }
+            // The game turns it, because it knows whether it is held for play or for a menu.
+            hand.remote = SidewaysRemote(controller)
+            hand.remote?.changed = { [weak hand] button, down in hand?.press(Self.bit(button), down: down) }
         #endif
     }
+
+    #if os(tvOS)
+        private static func bit(_ button: SidewaysRemote.Button) -> UInt32 {
+            switch button {
+            case .up: GUNS_BUTTON_UP
+            case .down: GUNS_BUTTON_DOWN
+            case .left: GUNS_BUTTON_LEFT
+            case .right: GUNS_BUTTON_RIGHT
+            case .middle: GUNS_BUTTON_CLICK
+            case .playPause: GUNS_BUTTON_PLAY_PAUSE
+            case .back: GUNS_BUTTON_MENU
+            }
+        }
+    #endif
 
     /// A press that came through the system, which does not say from what: the one used last.
     func press(_ button: UInt32, down: Bool) {
@@ -139,6 +143,9 @@ final class Controls {
         for hand in hands {
             (hand.buttons, hand.pressed) = (0, 0)
             hand.rumble?.set(low: 0, high: 0)
+            #if os(tvOS)
+                hand.remote?.release()
+            #endif
         }
     }
 
@@ -175,12 +182,12 @@ final class Controls {
                 held.input.right_trigger = pad.rightTrigger.value
             } else {
                 #if os(tvOS)
-                    guard let remote = hand.controller.microGamepad else { continue }
+                    guard let remote = hand.remote else { continue }
                     held.input.device = GUNS_DEVICE_REMOTE
-                    held.input.touch_x = remote.dpad.xAxis.value
-                    held.input.touch_y = remote.dpad.yAxis.value
-                    // Nothing says that a thumb is resting on the pad, but an untouched pad reads exactly zero.
-                    held.input.touching = held.input.touch_x != 0 || held.input.touch_y != 0 ? 1 : 0
+                    if let thumb = remote.thumb {
+                        (held.input.touch_x, held.input.touch_y) = (thumb.x, thumb.y)
+                        held.input.touching = 1
+                    }
                 #else
                     continue
                 #endif

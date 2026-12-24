@@ -3,8 +3,8 @@
 
 use super::{Crew, Role, Step};
 use crate::App;
-use crate::helo::HeloFlight;
-use guns_core::{Device, DeviceInput, Held, V3, button, key};
+use crate::remote;
+use guns_core::{Device, DeviceInput, Held, button, key};
 use guns_flight::helo::jobs::Stage;
 use std::collections::VecDeque;
 
@@ -28,7 +28,8 @@ pub struct Person {
     /// What they saw a moment ago: the gap ahead and right and how it closes, the height, and how far off it is.
     seen: VecDeque<[f64; 5]>,
     pub pressing: u32,
-    thumb: [f32; 2],
+    /// Pictures since he last pressed the ring, and what he said with it.
+    said: (u32, u32),
     pictures: u32,
     doing: [f64; 2],
     heard: usize,
@@ -37,7 +38,7 @@ pub struct Person {
 impl Person {
     pub fn new(id: u32, device: Device, skill: Skill) -> Person {
         let late = if skill == Skill::Rough { 26 } else { 14 };
-        Person { id, device, skill, connected: true, seen: VecDeque::from(vec![[0.0, 0.0, 0.0, 0.0, 30.0]; late]), pressing: 0, thumb: [0.0; 2], pictures: 0, doing: [0.0; 2], heard: 0 }
+        Person { id, device, skill, connected: true, seen: VecDeque::from(vec![[0.0, 0.0, 0.0, 0.0, 30.0]; late]), pressing: 0, said: (0, 0), pictures: 0, doing: [0.0; 2], heard: 0 }
     }
 
     pub fn held(&mut self, app: &App) -> Held {
@@ -55,7 +56,6 @@ impl Person {
             let calls = self.skill != Skill::Asleep && self.pictures.is_multiple_of(50) && crew.role(place).is_some_and(|r| crew.due(r).is_some());
             if self.skill != Skill::Asleep {
                 match crew.role(place) {
-                    Some(Role::Pilot) if self.device == Device::Remote => input = self.drag(base, &play.flight),
                     Some(Role::Pilot) => input = self.fly(base, seen, crew, play.flight.stage()),
                     Some(Role::Winch) => input = self.winch(base, seen, crew.step),
                     None => {}
@@ -113,6 +113,9 @@ impl Person {
         if far > 60.0 && ahead < far * 0.8 {
             // Turn toward it first.
             let turn = if right > 0.0 { 0.8 } else { -0.8 };
+            if self.device == Device::Remote {
+                return self.stick(base, [turn.into(), 0.2], climb);
+            }
             return DeviceInput { right: [turn, 0.0], keys: if turn > 0.0 { key::D } else { key::A }, ..self.stick(base, [0.0; 2], climb) };
         }
         self.stick(base, [x, y], climb)
@@ -128,25 +131,12 @@ impl Person {
                 };
                 DeviceInput { keys: of(x, key::RIGHT, key::LEFT, 0.02) | of(y, key::UP, key::DOWN, 0.02) | of(climb, key::W, key::S, 0.1), ..base }
             }
+            Device::Remote => {
+                let buttons = if climb > 0.3 { button::CLICK } else if climb < -0.3 { button::PLAY_PAUSE } else { 0 };
+                DeviceInput { left: [x as f32, y as f32], buttons, ..base }
+            }
             _ => DeviceInput { left: [x as f32, y as f32], triggers: [(-climb).max(0.0) as f32, climb.max(0.0) as f32], ..base },
         }
-    }
-
-    /// The thumb drags the circle to where the person is, and lifts now and then to begin again.
-    fn drag(&mut self, base: DeviceInput, flight: &HeloFlight) -> DeviceInput {
-        let gap = Crew::gap(flight);
-        let nose = V3::from_heading(flight.helo.att.heading_pitch_bank().0, 0.0);
-        let circle = (flight.spot.place(&flight.helo) - flight.helo.pos).flat();
-        let miss = [gap.right - circle.dot(V3::UP.cross(nose)), gap.ahead - circle.dot(nose)];
-        let far = (miss[0] * miss[0] + miss[1] * miss[1]).sqrt();
-        if self.pictures.is_multiple_of(40) || far < 0.8 || flight.stage() != Stage::Going {
-            self.thumb = [0.001; 2];
-            return base;
-        }
-        // Quickly for a long way, and slowly at the end.
-        let step = (0.0012 * far).clamp(0.004, 0.03) / far;
-        self.thumb = [0, 1].map(|k| (self.thumb[k] + (miss[k] * step) as f32).clamp(-1.0, 1.0));
-        DeviceInput { touching: 1, touch: self.thumb, ..base }
     }
 
     fn winch(&mut self, base: DeviceInput, [ahead, right, ..]: [f64; 5], step: Step) -> DeviceInput {
@@ -172,11 +162,15 @@ impl Person {
                 DeviceInput { keys, ..base }
             }
             Device::Remote => {
-                // Touches down first, and then slides.
-                if self.pictures.is_multiple_of(240) || run == 0.0 {
-                    return base;
+                let buttons = if run > 0.0 { button::PLAY_PAUSE } else if run < 0.0 { button::CLICK } else { 0 };
+                let word = if call[0] > 0.0 { button::RIGHT } else if call[0] < 0.0 { button::LEFT } else if call[1] > 0.0 { button::UP } else if call[1] < 0.0 { button::DOWN } else { 0 };
+                // Once for each thing he has to say. The count goes on by itself.
+                self.said.0 += 1;
+                let pressed = if word != 0 && (word != self.said.1 || self.said.0 > 300) { word } else { 0 };
+                if pressed != 0 {
+                    self.said = (0, word);
                 }
-                DeviceInput { touching: 1, touch: if self.pictures % 240 == 1 { [0.0, 0.01] } else { [0.0, -0.7 * run] }, ..base }
+                DeviceInput { buttons: buttons | pressed, pressed, touching: if pressed != 0 { remote::TURNED } else { 0 }, ..base }
             }
             _ => DeviceInput { triggers: [run.max(0.0), (-run).max(0.0)], right: call, ..base },
         }

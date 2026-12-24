@@ -55,7 +55,6 @@ struct Player {
     /// What has been drawn, and not yet taken in.
     seen: std::collections::VecDeque<Option<Move>>,
     pressed: u32,
-    thumb: [f32; 2],
     dice: u32,
     left: Vec<(Deed, f64)>,
     lowest: f64,
@@ -72,7 +71,6 @@ impl Player {
             time: 5.0,
             seen: Default::default(),
             pressed: 0,
-            thumb: [0.0; 2],
             dice: 7,
             left: Vec::new(),
             lowest: 1e9,
@@ -120,34 +118,19 @@ impl Player {
             (Device::Touch, Some(Move::Wheels)) => (i.buttons, i.pressed, i.touch) = (button::A, button::A, [0.0, -0.8]),
             (Device::Remote, Some(Move::Wheels)) => (i.buttons, i.pressed) = (button::CLICK, button::CLICK),
             (Device::Keyboard, Some(Move::Look(_))) => i.keys = key::L,
-            (Device::Pad, Some(Move::Fly([x, y]))) => i.left = [x, -y],
+            (Device::Pad | Device::Remote, Some(Move::Fly([x, y]))) => i.left = [x, -y],
             // On glass, down is back.
             (Device::Touch, Some(Move::Fly([x, y]))) => (i.left, i.touching) = ([x, -y], 1),
             (Device::Pad | Device::Touch, Some(Move::Power(p))) => i.triggers[if p > 0.0 { 1 } else { 0 }] = 1.0,
             (Device::Pad | Device::Touch, Some(Move::Look(_))) => i.right = [1.0, 0.0],
-            (Device::Remote, Some(Move::Fly([x, y]))) if self.app.landing_lesson() => {
-                // Put down, slid to where it should be, and kept there.
-                i.touching = 1;
-                self.thumb = [self.thumb[0] + (0.6 * x - self.thumb[0]) * 0.2, self.thumb[1] + (0.6 * y - self.thumb[1]) * 0.2];
-                i.touch = self.thumb;
-            }
-            (Device::Remote, Some(Move::Fly([x, y]))) => {
-                // A stroke across the pad, then lift and begin again.
-                i.touching = 1;
-                self.thumb = [self.thumb[0] + 0.012 * x, self.thumb[1] + 0.012 * y];
-                if self.thumb.iter().any(|t| t.abs() > 0.8) {
-                    (self.thumb, i.touching) = ([0.0; 2], 0);
-                }
-                i.touch = self.thumb;
-            }
             (Device::Remote, Some(Move::Power(p))) => {
-                self.thumb = [0.0; 2];
-                // The top is clicked, and the bottom is held.
+                // The middle is tapped. Play/Pause is held for the brake, and tapped for a few knots.
                 let on = p < 0.0 && !self.app.landing_lesson() || self.time.fract() < 0.1;
-                i.pressed = click(on, if p > 0.0 { button::UP } else { button::DOWN }, &mut self.pressed);
+                self.pressed &= if p > 0.0 { button::CLICK } else { button::PLAY_PAUSE };
+                i.pressed = click(on, if p > 0.0 { button::CLICK } else { button::PLAY_PAUSE }, &mut self.pressed);
                 i.buttons = self.pressed;
             }
-            _ => self.thumb = [0.0; 2],
+            _ => self.pressed = 0,
         }
         i
     }
@@ -568,7 +551,6 @@ fn whoever_flies_already_says_so_in_one_press() {
     for (device, pressed, keys, touch) in [
         (Device::Keyboard, 0, key::P, [0.0; 2]),
         (Device::Pad, button::Y, 0, [0.0; 2]),
-        (Device::Remote, button::PLAY_PAUSE, 0, [0.0; 2]),
         (Device::Touch, button::A, 0, [0.1, 0.69]),
     ] {
         let mut p = Player::new(Who::Frozen, device);
@@ -580,6 +562,15 @@ fn whoever_flies_already_says_so_in_one_press() {
         let saved = p.app.unsaved().expect("worth remembering");
         assert!(saved.contains("pilot yes") && saved.contains("help off"));
     }
+    // A remote has no button to spare: Play/Pause is the brake, which the first flight asks for. It is the second line of the menu.
+    let mut p = Player::new(Who::Frozen, Device::Remote);
+    let press = |b: u32| DeviceInput { device: Device::Remote as u32, pressed: b, buttons: b, ..Default::default() };
+    for (i, b) in [0, button::PLAY_PAUSE, 0, button::MENU, 0, button::DOWN, 0, button::CLICK].into_iter().enumerate() {
+        assert!(p.app.first_flight());
+        p.app.advance(5.0 + 0.4 * i as f64, &press(b));
+        p.app.advance(5.1 + 0.4 * i as f64, &press(0));
+    }
+    assert!(!p.app.first_flight() && p.app.page() == Page::Flying);
 }
 
 /// The keys that are lit on the drawing.
@@ -640,7 +631,7 @@ fn land_may_come_at_any_moment_of_the_first_flight() {
 }
 
 /// What somebody does who follows the drawing with these hands, and starts and takes off when it is time.
-fn behind_somebody(app: &App, device: Device, thumb: &mut [f32; 2], i: u32) -> DeviceInput {
+fn behind_somebody(app: &App, device: Device, i: u32) -> DeviceInput {
     let mut out = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
     let f = app.frame();
     let starting = !matches!(f.start.step, StartStep::None | StartStep::Running);
@@ -649,8 +640,7 @@ fn behind_somebody(app: &App, device: Device, thumb: &mut [f32; 2], i: u32) -> D
     let away = leg == Leg::LineUp && f.wing.since.is_some_and(|s| s > 16.0) || leg == Leg::Roll;
     let wish = match app.caption().control {
         _ if away => Some(Move::Power(1.0)),
-        // On the remote's pad a stick is pulled back to lift off.
-        _ if leg == Leg::Rotate => Some(Move::Fly([0.0, if device == Device::Remote { -1.0 } else { 1.0 }])),
+        _ if leg == Leg::Rotate => Some(Move::Fly([0.0, 1.0])),
         wish => wish,
     };
     if starting && i.is_multiple_of(30) {
@@ -667,10 +657,7 @@ fn behind_somebody(app: &App, device: Device, thumb: &mut [f32; 2], i: u32) -> D
             Device::Keyboard => out.keys = key::W,
             Device::Pad => out.triggers[1] = 0.6,
             Device::Touch => (out.left, out.touching) = ([0.0, 0.6], 1),
-            _ => {
-                *thumb = [0.0, (thumb[1] + 0.05).min(0.7)];
-                (out.touch, out.touching) = (*thumb, 1);
-            }
+            _ => out.pressed = if i.is_multiple_of(90) { button::CLICK } else { 0 },
         }
         return out;
     }
@@ -687,16 +674,15 @@ fn behind_somebody(app: &App, device: Device, thumb: &mut [f32; 2], i: u32) -> D
         return out;
     }
     match wish {
-        Some(Move::Fly([x, y])) if device == Device::Pad => out.left = [x, -y],
+        Some(Move::Fly([x, y])) if matches!(device, Device::Pad | Device::Remote) => out.left = [x, -y],
         // On the ground up the glass is go. In the air it is a stick, and down is back.
         Some(Move::Fly([x, y])) if device == Device::Touch => (out.left, out.touching) = ([x, if f.player.on_ground && leg != Leg::Rotate { y } else { -y }], 1),
-        Some(Move::Fly([x, y])) => {
-            *thumb = [(thumb[0] + 0.02 * x).clamp(-0.9, 0.9), (thumb[1] + 0.02 * y).clamp(-0.9, 0.9)];
-            (out.touch, out.touching) = (*thumb, 1);
+        Some(Move::Power(p)) if device == Device::Remote => {
+            out.buttons = if p < 0.0 { button::PLAY_PAUSE } else if i % 30 < 6 { button::CLICK } else { 0 };
+            out.pressed = if i.is_multiple_of(30) { out.buttons } else { 0 };
         }
-        Some(Move::Power(p)) if device == Device::Remote => out.pressed = if i.is_multiple_of(30) { if p > 0.0 { button::UP } else { button::DOWN } } else { 0 },
         Some(Move::Power(p)) => out.triggers[usize::from(p > 0.0)] = 1.0,
-        _ => *thumb = [0.0; 2],
+        _ => {}
     }
     if device == Device::Pad && leg == Leg::Away && f.player.vel.y > 2.0 && f.player.agl > 40.0 && f.player.surfaces.gear == 1.0 && i.is_multiple_of(60) {
         out.pressed = button::DOWN;
@@ -711,9 +697,9 @@ fn a_beginner_catches_somebody_up_and_is_told_how() {
     for device in DEVICES {
         let mut app = on(device, App::new(Box::new(LAND.clone()), HAD_THE_FIRST, false));
         app.start(Begin::Join);
-        let (mut said, mut last, mut thumb, mut there) = (Vec::new(), String::new(), [0.0; 2], None);
+        let (mut said, mut last, mut there) = (Vec::new(), String::new(), None);
         for i in 0..60 * 150 {
-            app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, &mut thumb, i));
+            app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, i));
             let now = app.caption().line.map(|l| l.text).unwrap_or_default();
             if now != last && !now.is_empty() {
                 said.push(format!("{:.0} {now}", f64::from(i) / 60.0));
@@ -735,9 +721,9 @@ fn a_beginner_goes_from_the_ramp_to_his_side() {
     for device in DEVICES {
         let mut app = on(device, App::new(Box::new(LAND.clone()), HAD_THE_FIRST, false));
         app.fly_to(Go::Ramp, &DeviceInput::default());
-        let (mut said, mut last, mut thumb, mut kept) = (Vec::new(), String::new(), [0.0; 2], String::new());
+        let (mut said, mut last, mut kept) = (Vec::new(), String::new(), String::new());
         for i in 0..60 * 600 {
-            app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, &mut thumb, i));
+            app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, i));
             let now = app.caption().line.map(|l| l.text).unwrap_or_default();
             if now != last && !now.is_empty() {
                 said.push(format!("{:.0} {now}", f64::from(i) / 60.0));

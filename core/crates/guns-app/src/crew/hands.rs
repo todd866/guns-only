@@ -1,6 +1,7 @@
 //! What the operator's controls mean: the cable down and up, an arm that pushes it, and telling the pilot which way.
 
 use crate::hands::{round_dead_zone, soften};
+use crate::remote;
 use crate::scene::patter::Way;
 use guns_core::{Device, DeviceInput, button, key};
 
@@ -13,15 +14,13 @@ pub struct Line {
     pub call: Option<Way>,
     /// Said once: "hold your position".
     pub hold: bool,
-    thumb: Option<[f32; 2]>,
     /// The remote's ring starts a call, and the end of the count stops it.
     ringing: Option<Way>,
 }
 
-/// The press that offers and takes the other seat, on every device.
+/// The press that offers and takes the other seat. On the remote it is in the menu.
 pub fn wants_to_change(input: &DeviceInput) -> bool {
-    let button = if input.device == Device::Remote as u32 { button::PLAY_PAUSE } else { button::Y };
-    input.pressed & button != 0 || input.keys_pressed & key::X != 0
+    input.pressed & button::Y != 0 || input.keys_pressed & key::X != 0
 }
 
 impl Line {
@@ -32,21 +31,14 @@ impl Line {
         self.hold = false;
         match Device::from_u32(input.device) {
             Device::Remote => {
-                // The middle of the slide is where the thumb came down, and lifting it stops the winch.
-                let from = if input.touching != 0 { Some(self.thumb.unwrap_or(input.touch)) } else { None };
-                self.thumb = from;
-                let slid = from.map_or([0.0; 2], |f| [(input.touch[0] - f[0]) / 0.7, (input.touch[1] - f[1]) / 0.7]);
-                let (x, y) = round_dead_zone(slid, 0.10);
-                // Down the pad is down the cable.
-                (self.run, self.arm) = (-y, [x, 0.0]);
+                // The two buttons are the cable, down and up. A thumb that rests on the ring is a hand on it, and one that
+                // presses there talks to the pilot.
+                self.run = f64::from(i8::from(remote::slows(input)) - i8::from(remote::middle(input)));
+                self.arm = remote::resting(input);
                 let rings = [(button::UP, Way::Forward), (button::DOWN, Way::Back), (button::LEFT, Way::Left), (button::RIGHT, Way::Right)];
                 if let Some((_, way)) = rings.into_iter().find(|(b, _)| input.pressed & b != 0) {
                     self.ringing = if self.ringing == Some(way) { None } else { Some(way) };
                 } else if over {
-                    self.ringing = None;
-                }
-                self.hold = input.pressed & button::CLICK != 0;
-                if self.hold {
                     self.ringing = None;
                 }
                 self.call = self.ringing;

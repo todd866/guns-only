@@ -217,10 +217,12 @@ fn seats_change_only_when_both_say_so() {
     s.press(0, button::Y);
     assert_eq!(s.crew().role(0), Some(Role::Pilot));
     assert!(s.crew().offer.is_some());
-    s.press(1, button::PLAY_PAUSE);
+    // With a remote the other finds it in the menu.
+    s.press(1, button::MENU);
+    choose(&mut s, "seats");
     assert_eq!((s.crew().role(0), s.crew().role(1)), (Some(Role::Winch), Some(Role::Pilot)));
     // One who offers and hears nothing keeps it.
-    s.press(1, button::PLAY_PAUSE);
+    s.press(0, button::Y);
     s.pictures(60 * 9);
     assert!(s.crew().offer.is_none() && s.crew().role(1) == Some(Role::Pilot));
 }

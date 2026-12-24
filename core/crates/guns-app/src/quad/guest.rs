@@ -9,12 +9,11 @@ pub struct Guest {
     pub device: Device,
     next: usize,
     was: u32,
-    touched: bool,
 }
 
 impl Guest {
     pub fn new(device: Device) -> Guest {
-        Guest { device, next: 0, was: 0, touched: false }
+        Guest { device, next: 0, was: 0 }
     }
 
     pub fn input(&mut self, p: &Practice) -> DeviceInput {
@@ -73,14 +72,7 @@ impl Guest {
                 input.left = [felt(right), felt(ahead)];
                 input.right = [felt(turn), felt(climb)];
             }
-            Device::Touch => input.left = [felt(right), felt(ahead)],
-            Device::Remote => {
-                input.touching = 1;
-                // Where the thumb comes down is the middle.
-                if std::mem::replace(&mut self.touched, true) {
-                    input.touch = [0.6 * felt(right), 0.6 * felt(ahead)];
-                }
-            }
+            Device::Touch | Device::Remote => input.left = [felt(right), felt(ahead)],
             _ => {
                 for (v, more, less) in [(right, key::RIGHT, key::LEFT), (ahead, key::UP, key::DOWN), (turn, key::D, key::A), (climb, key::W, key::S)] {
                     if v.abs() > if last && near < 1.5 { 0.035 } else { 0.13 } {

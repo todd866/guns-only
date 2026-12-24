@@ -64,13 +64,12 @@ pub struct Listener {
     /// What they heard a moment ago.
     heard: std::collections::VecDeque<[f32; 2]>,
     doing: [f32; 2],
-    pictures: u32,
 }
 
 impl Listener {
     /// `late` in sixtieths of a second.
     pub fn new(device: Device, strength: f32, late: usize) -> Listener {
-        Listener { device, strength, heard: std::collections::VecDeque::from(vec![[0.0; 2]; late]), doing: [0.0; 2], pictures: 0 }
+        Listener { device, strength, heard: std::collections::VecDeque::from(vec![[0.0; 2]; late]), doing: [0.0; 2] }
     }
 
     pub fn input(&mut self, play: &HeloPlay) -> DeviceInput {
@@ -88,9 +87,7 @@ impl Listener {
         }
         self.heard.push_back(self.doing);
         let now = self.heard.pop_front().unwrap_or_default();
-        self.pictures += 1;
-        // The remote's thumb has to land before it can slide.
-        if now == [0.0; 2] || self.device == Device::Remote && self.pictures % 600 == 1 {
+        if now == [0.0; 2] {
             return DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
         }
         push(self.device, now.map(|v| v * self.strength))
@@ -118,7 +115,7 @@ impl Faller {
     }
 
     pub fn input(&mut self, play: &HeloPlay) -> DeviceInput {
-        let nothing = DeviceInput { device: self.device as u32, pads: 1, touching: u32::from(self.device == Device::Remote), ..Default::default() };
+        let nothing = DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
         let Some(Scene::Auto(a)) = &play.scene else { return nothing };
         if matches!(a.part, auto::Part::Ready | auto::Part::Done) {
             (self.highest, self.down) = (0.0, self.down + 1.0 / 60.0);
@@ -127,7 +124,7 @@ impl Faller {
         // One button does for both: the first press puts the lever down, and the second pulls.
         let lever = |out: DeviceInput| match self.device {
             Device::Keyboard => DeviceInput { keys: out.keys | key::W, ..out },
-            Device::Remote => DeviceInput { buttons: button::UP, ..out },
+            Device::Remote => DeviceInput { buttons: button::CLICK, ..out },
             _ => DeviceInput { triggers: [0.0, 1.0], ..out },
         };
         match a.part {
@@ -168,7 +165,6 @@ pub fn push(device: Device, [right, ahead]: [f32; 2]) -> DeviceInput {
             let one = |v: f32, more: u32, less: u32| if v > 0.2 { more } else if v < -0.2 { less } else { 0 };
             DeviceInput { keys: one(right, key::RIGHT, key::LEFT) | one(ahead, key::UP, key::DOWN), ..base }
         }
-        Device::Remote => DeviceInput { touching: 1, touch: [right * 0.7, ahead * 0.7], ..base },
         _ => DeviceInput { left: [right, ahead], touching: 1, ..base },
     }
 }
@@ -181,20 +177,16 @@ pub struct Arriver {
     /// Goes round once, for no reason.
     pub thinks_again: bool,
     held: u32,
-    pictures: u32,
 }
 
 impl Arriver {
     pub fn new(device: Device, pace: f64) -> Arriver {
-        Arriver { device, pace, thinks_again: false, held: 0, pictures: 0 }
+        Arriver { device, pace, thinks_again: false, held: 0 }
     }
 
     pub fn input(&mut self, play: &HeloPlay) -> DeviceInput {
-        self.pictures += 1;
         let nothing = DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
         let Some(Scene::Snow(s)) = &play.scene else { return nothing };
-        // A thumb on the remote's pad lies in the middle, and slides from there.
-        let nothing = DeviceInput { touching: u32::from(self.device == Device::Remote && self.pictures > 2), ..nothing };
         if s.part != Part::Final {
             return nothing;
         }
@@ -203,7 +195,7 @@ impl Arriver {
             self.thinks_again = self.held < 9;
             return match self.device {
                 Device::Keyboard => DeviceInput { keys: key::W, ..nothing },
-                Device::Remote => DeviceInput { buttons: button::UP, ..nothing },
+                Device::Remote => DeviceInput { buttons: button::CLICK, ..nothing },
                 _ => DeviceInput { triggers: [0.0, 1.0], ..nothing },
             };
         }

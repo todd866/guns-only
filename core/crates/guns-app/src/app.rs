@@ -42,6 +42,8 @@ use crate::struggle::Struggle;
 use crate::when::{Conditions, SEPTEMBER_4, weather_over};
 use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
+use crate::remote::{self, End, Flags};
+use crate::remote_art;
 use crate::tilt::{Reading, Tilt};
 use crate::tow::{self, Tow};
 use crate::foot::day::{self, Step};
@@ -58,7 +60,7 @@ use crate::teach::{Caption, Grip, Known};
 use crate::timing::{Cost, Timing};
 use crate::wing;
 use guns_audio::{Cue, Heard};
-use guns_core::frame::{HEAD, Leg};
+use guns_core::frame::{WingPhase, HEAD, Leg};
 use guns_core::units::{KT, deg, to_deg};
 use guns_core::{Device, DeviceInput, EventKind, Frame, Held, JetKind, V3, button, key, math, v3};
 use guns_flight::{Handling, steady_wind};
@@ -84,6 +86,8 @@ const FAULT_SECONDS: f64 = 2.6;
 const RETRY_SECONDS: f64 = 0.7;
 /// How long a passing message stays.
 const NOTE_SECONDS: f64 = 2.5;
+/// How long the tower waits for somebody who has no button to answer with, seconds.
+const ANSWERS: f64 = 1.6;
 
 /// White-out, as if through a wisp of cloud, while something large changes behind it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -276,6 +280,11 @@ pub struct App {
     /// Shake of the last touchdown, dying away: 1 is a firm one.
     thump: f64,
     note: Option<(&'static str, f64)>,
+    /// Whether a remote is held for play, and for how long it has been. And what is to be said of what happens by itself.
+    held: (bool, f64),
+    flags: Flags,
+    /// Seconds that the tower has waited for an answer.
+    asked: f64,
     timing: Timing,
     machine: String,
     school: School,
@@ -438,6 +447,9 @@ impl App {
             thump: 0.0,
             // The first flight has better things to say.
             note: if learning { None } else { Some((WHERE_HELP_IS, 3.5)) },
+            held: (false, f64::MAX),
+            flags: Flags::default(),
+            asked: 0.0,
             timing: Timing::default(),
             machine: String::new(),
             school,
@@ -748,8 +760,67 @@ impl App {
     pub fn advance_all(&mut self, shown_at: f64, held: &[Held]) -> Feedback {
         let dt = (shown_at - self.seen_at).clamp(0.0, 0.1);
         let party = self.couch.sort(held, self.takes_two(), dt);
+        let mut party = party;
+        for hand in party.hands.iter_mut().flatten() {
+            *hand = self.as_held(hand);
+        }
         let first = self.meet(party);
         self.advance(shown_at, &first)
+    }
+
+    /// Upright in a menu and sideways in play, which is where a remote has to be turned for whoever holds it.
+    fn as_held(&self, input: &DeviceInput) -> DeviceInput {
+        if self.in_play() { remote::sideways(input, self.settings.comfort.ring) } else { *input }
+    }
+    fn in_play(&self) -> bool {
+        matches!(self.menu.page, Page::Flying | Page::Viewing)
+    }
+    /// What the remote's middle and Play/Pause mean now: a little for somebody about to land or beside somebody else.
+    fn wants_little(&self) -> bool {
+        let f = &self.now;
+        let beside = matches!(f.wing.phase, WingPhase::Settled | WingPhase::Overshot) || f.wing.phase == WingPhase::Closing && f.wing.distance < 1_500.0;
+        let round = !matches!(f.approach.leg, Leg::None | Leg::Away | Leg::LineUp | Leg::Roll | Leg::Rotate);
+        let run = self.run.as_ref().is_some_and(|r| r.rejoin().is_some() || r.trail().is_some() || r.closed().is_some());
+        !f.player.on_ground && (beside || round || run)
+    }
+    /// He flies about by himself, and there is a runway.
+    fn may_go_home(&self) -> bool {
+        let f = &self.now;
+        self.run.is_none() && self.helo.is_none() && !self.is_aside() && !self.school.speaking() && !f.player.on_ground && f.player.alive && f.approach.leg == Leg::None && self.flight.runway().is_some()
+    }
+    /// Whether what the middle does to the speed is worth a word by the number.
+    fn speaks_of_boost(&self) -> bool {
+        self.device == Device::Remote && !self.is_aside() && self.helo.is_none() && !self.now.player.on_ground && self.crashed().is_none()
+    }
+    /// Turn the remote when a menu opens or closes, and say what the aircraft has done by itself.
+    fn mind_the_remote(&mut self, dt: f64) {
+        let play = self.in_play();
+        self.held.1 += dt;
+        if self.device != Device::Remote {
+            self.held = (play, f64::MAX);
+            return;
+        }
+        if self.held.0 != play || self.held.1 == f64::MAX {
+            self.held = (play, 0.0);
+        }
+        if self.is_aside() || self.helo.is_some() || self.menu.page != Page::Flying || self.crashed().is_some() {
+            return self.flags.forget();
+        }
+        self.hands.little = self.wants_little();
+        let jet = &self.now.player;
+        let did = remote::Did {
+            wheels: self.flight.jet.gear.down,
+            brake: !jet.on_ground && jet.surfaces.brake > 0.3,
+            stopping: self.now.approach.leg == Leg::RollOut && self.flight.rollout.is_some(),
+            little: self.hands.boost.little,
+        };
+        if let Some(words) = self.flags.watch(did, self.note.is_none(), dt) {
+            self.note = Some((words, remote::FLAG));
+            if [remote::FREE, remote::SMALL].contains(&words) {
+                // The wheels and the brake can be heard by themselves.
+                self.play(Cue::Bing);
+            }
+        }
     }
 
     /// The controller's place on the couch, if it has one.
@@ -899,7 +970,9 @@ impl App {
             Some(demo) => demo.input(step.elapsed),
             None => *input,
         };
+        let raw = self.as_held(&raw);
         self.see_device(&raw);
+        self.mind_the_remote(step.elapsed);
         self.lay_out();
         self.ask_how_to_steer();
         let mut raw = self.tilted(raw);
@@ -1935,7 +2008,8 @@ impl App {
                 held.pressed &= !button::A;
                 self.radio.turn();
             }
-            if self.radio.hands(&mut held, dt) || tapped {
+            // A remote has no button left for it: it is in the menu.
+            if self.device != Device::Remote && self.radio.hands(&mut held, dt) || tapped {
                 self.play(Cue::Move);
                 self.unsaved = true;
             }
@@ -1946,7 +2020,7 @@ impl App {
         if let Some(helo) = &mut self.helo {
             helo.rest();
         }
-        self.talk |= self.tower.is_some() && self.menu.page == Page::Flying && (input.keys_pressed & key::T != 0 || input.pressed & button::LEFT != 0);
+        self.talk |= self.tower.is_some() && self.menu.page == Page::Flying && (input.keys_pressed & key::T != 0 || self.device != Device::Remote && input.pressed & button::LEFT != 0);
         if let Some(back) = &mut self.back {
             back.rest();
         }
@@ -2082,7 +2156,7 @@ impl App {
                 rest
             }
             Page::Flying => {
-                let helped = self.school.suits(&self.settings, self.device, &self.now.player);
+                let helped = self.school.suits(&self.settings, self.device, &self.now);
                 let tapped = self.on_the_words(input);
                 let fitted = self.settings.comfort.for_flying(input, helped && self.settings.easy);
                 let (intent, orders) = if helped && !self.now.taxi.on {
@@ -2318,6 +2392,9 @@ impl App {
         if self.tower.is_none() && matches!(self.now.approach.leg, Leg::Initial | Leg::Break | Leg::Final) {
             self.tower = self.flight.runway().and_then(|r| tower_of(self.land.map(), &r));
         }
+        // Nobody with a remote has a button to spare for it, so it is answered for him once he has had time to read it.
+        self.asked = if self.told_and_waiting() { self.asked + dt } else { 0.0 };
+        self.talk |= self.device == Device::Remote && self.asked > ANSWERS;
         let heard = self.told_to_tower();
         self.talk = false;
         // Whoever teaches is not talked over.
@@ -2327,6 +2404,9 @@ impl App {
         {
             tower.step(&heard, dt);
         }
+    }
+    fn told_and_waiting(&self) -> bool {
+        self.tower.as_ref().is_some_and(|t| t.waiting(&self.told_to_tower()) != Waiting::Nothing)
     }
     fn told_to_tower(&self) -> tower::Heard {
         tower::Heard { leg: self.now.approach.leg, wheels: self.flight.jet.gear_locked(), on_ground: self.now.player.on_ground, talk: self.talk }
@@ -2406,7 +2486,7 @@ impl App {
         }
         let (intent, look, orders) = if run.closed().is_some() {
             let glass = self.device == Device::Touch;
-            if remote && raw.pressed & button::UP != 0 || glass && self.settings.easy && raw.triggers[1] > 0.5 {
+            if remote && self.hands.around || glass && self.settings.easy && raw.triggers[1] > 0.5 {
                 run.go_around();
             }
             // One thumb leans on what the jet does. A stick or keys with help lean on it as well.
@@ -2430,7 +2510,8 @@ impl App {
             let eased = self.hands.easy(input, &self.now.player, dt, knots * KT);
             let glass = self.device == Device::Touch;
             // On glass a second thumb looks round, and any look at all is one at whoever is watching.
-            let look = eased.look || glass && raw.right.iter().any(|v| v.abs() > 0.2);
+            // With a remote there is no button for it, so the pilot looks round by himself when he has been asked to.
+            let look = eased.look || glass && raw.right.iter().any(|v| v.abs() > 0.2) || remote && run.wants_a_look(&self.now.player);
             let mut orders = eased.orders;
             if glass && raw.pressed & button::A != 0 {
                 orders.push(Order::Pause);
@@ -2483,6 +2564,7 @@ impl App {
             Order::ChangeHandling if self.tower.is_some() => {}
             Order::ChangeHandling => self.change_handling(),
             // The wheels are holding it up, so the button is free for something else.
+            Order::ToTheRamp => self.flight.drive_off(self.land.as_ref()),
             Order::Gear if self.flight.rollout.is_some() => self.flight.drive_off(self.land.as_ref()),
             Order::Gear => {
                 let down = !self.flight.jet.gear.down;
@@ -2563,7 +2645,19 @@ impl App {
                 self.go(Page::Flying, raw);
             }
             Choice::HelicopterControls => self.turn_card(Card::Controls),
+            Choice::View if let Some(pair) = &mut self.pair => {
+                pair.change_view(self.chooser);
+                self.go(Page::Flying, raw);
+            }
             Choice::View => self.change_view(),
+            Choice::Home => {
+                self.flight.go_home();
+                self.go(Page::Flying, raw);
+            }
+            Choice::Radio => {
+                self.radio.turn();
+                self.unsaved = true;
+            }
             Choice::Sound => {
                 // Turned right down and then switched on again, it has to be heard.
                 self.settings.sound = self.settings.gain() == 0.0;
@@ -2935,6 +3029,7 @@ impl App {
                 self.flight.body.on = self.settings.sight;
             }
             Row::Climb => comfort.up = !comfort.up,
+            Row::Ring => comfort.ring = if comfort.ring == End::Left { End::Right } else { End::Left },
             Row::Hands => {
                 comfort.reach = match comfort.reach {
                     Reach::Both => Reach::Left,
@@ -2953,6 +3048,10 @@ impl App {
     /// Stop the flight where it is. The player starts it again.
     pub fn pause(&mut self) {
         self.menu.first = self.school.first();
+        // What other hands have a button for.
+        let remote = self.device == Device::Remote;
+        self.menu.home = remote && self.may_go_home();
+        (self.menu.radio, self.menu.views) = (remote && self.by_a_radio() && self.radio.is_here(), remote && self.pair.is_some());
         self.menu.pause();
         self.reader = Reader::default();
     }
@@ -3231,6 +3330,7 @@ impl App {
         }
         self.thump = 0.0;
         self.ring = None;
+        self.flags.forget();
         self.before = self.now.clone();
         self.shown = self.now.clone();
         self.hands = Hands::holding(self.now.player.throttle, self.settings.help, self.settings.easy);
@@ -3583,6 +3683,8 @@ impl App {
                 veil: self.veil.thick.max(self.helo.as_ref().and_then(|h| h.scene.as_ref()).map_or(0.0, Scene::veil)) as f32,
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,
+                radio: self.radio.name(),
+                boost: if self.speaks_of_boost() { self.hands.boost.word() } else { "" },
                 learn: Learn { desk: self.desk, office: self.office.as_ref().map(|o| (o, &self.inbox)), elsewhere: self.elsewhere, radio: self.on_the_radio(), ..self.school.learn(&self.now) },
                 glass: self.glass,
             },
@@ -3590,6 +3692,9 @@ impl App {
         );
         if self.menu.page == Page::Flying {
             radio::page::draw(&mut o, &self.radio, self.glass, self.device, self.settings.captions);
+        }
+        if self.device == Device::Remote {
+            remote_art::turn(&mut o, self.settings.comfort.ring, self.held);
         }
         o
     }

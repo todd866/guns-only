@@ -72,8 +72,8 @@ pub const EASY: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake, D
 pub const TRAINER: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake];
 /// Most flights in it begin on the ground.
 pub const HELICOPTER: &[Deed] = &[Deed::Lift, Deed::Go, Deed::Stop, Deed::Turn];
-/// One thumb and a circle.
-pub const HELICOPTER_BY_THUMB: &[Deed] = &[Deed::Go, Deed::Stop];
+/// One thumb, which turns it by going that way.
+pub const HELICOPTER_BY_THUMB: &[Deed] = &[Deed::Lift, Deed::Go, Deed::Stop];
 
 /// What the hands are doing, each -1..1, and how the aircraft goes.
 #[derive(Clone, Copy, Debug)]
@@ -205,6 +205,8 @@ impl Play {
             Deed::Stop => Some(Move::LetGo),
             Deed::Turn => Some(Move::Turn(1.0)),
             Deed::Round | Deed::Low if slow && jet.agl > LOW => Some(Move::Power(1.0)),
+            // Lit is lit until it is taken off, for somebody with a remote.
+            Deed::Round | Deed::Low if easy && jet.throttle > 1.5 && jet.cas > 450.0 * KT => Some(Move::Power(-1.0)),
             Deed::Round | Deed::Low if easy => Some(if deed == Deed::Low && jet.agl > LOW { Move::Fly([0.0, -1.0]) } else { ahead(seen) }),
             // Speed first: all of the power.
             Deed::Over if climb.abs() < deg(35.0) && jet.throttle < 0.95 => Some(Move::Power(1.0)),

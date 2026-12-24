@@ -18,13 +18,12 @@ pub struct Guest {
     /// Width of the picture in the overlay's units, and the glass, for fingers.
     pub shape: (f32, Option<Glass>),
     pressed: bool,
-    from: Option<[f32; 2]>,
     choosing: u32,
 }
 
 impl Guest {
     pub fn new(device: Device) -> Guest {
-        Guest { device, aims: 0.0, leaves: false, stops: false, rests: false, shape: (1_920.0, None), pressed: false, from: None, choosing: 0 }
+        Guest { device, aims: 0.0, leaves: false, stops: false, rests: false, shape: (1_920.0, None), pressed: false, choosing: 0 }
     }
 
     /// `up` is how high the wheels are.
@@ -107,9 +106,8 @@ impl Guest {
                 i.keys_pressed = on(key::SPACE, first);
             }
             Device::Remote => {
-                let from = *self.from.get_or_insert([0.0, 0.0]);
-                (i.touching, i.touch) = (1, [from[0] + 0.7 * stick[0], from[1] + 0.7 * if slow { -1.0 } else { stick[1] }]);
-                (i.buttons, i.pressed) = (if go || press { button::CLICK } else { 0 }, if first { button::CLICK } else { 0 });
+                i.left = stick;
+                (i.buttons, i.pressed) = (if go || press { button::CLICK } else { 0 } | if slow { button::PLAY_PAUSE } else { 0 }, if first { button::CLICK } else { 0 });
             }
             _ => {
                 (i.left, i.triggers) = (stick, [f32::from(u8::from(slow)), f32::from(u8::from(go))]);

@@ -365,7 +365,7 @@ impl Practice {
         if input.device != 0 {
             self.device = device;
         }
-        if input.pressed & (button::R3 | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::C != 0 {
+        if input.pressed & (button::R3 | if device == Device::Remote { 0 } else { button::PLAY_PAUSE }) != 0 || input.keys_pressed & key::C != 0 {
             return vec![Order::ChangeView];
         }
         if device == Device::Pad && input.pressed & button::LEFT != 0 || input.keys_pressed & key::T != 0 {

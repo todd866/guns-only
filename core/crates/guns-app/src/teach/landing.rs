@@ -164,7 +164,7 @@ impl Landing {
         let hands_off = doing.lean.abs() < least && doing.pull.abs() < least;
         self.free = if hands_off { self.free + dt } else { 0.0 };
         // The jet flies the whole circuit for one thumb, which may lean on it. Up is up here for everyone.
-        let carried = |x: f64, pull: f64| Intent::Thumb(Thumb { touching: true, x, y: -pull, speed: INITIAL_SPEED, go: false });
+        let carried = |x: f64, pull: f64| Intent::Thumb(Thumb { touching: true, x, y: -pull, speed: INITIAL_SPEED, go: false, lifts: false, faster: 0.0 });
         let leaning = carried(NUDGE * doing.lean, if a.flare { doing.pull } else { NUDGE * doing.pull });
         let way = jet.vel.heading();
         // How far round to aim for a level turn at a bank: see help.rs.

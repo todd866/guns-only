@@ -30,8 +30,6 @@ impl Walker {
         let pair = |more: u32, less: u32| f64::from(u8::from(input.keys & more != 0)) - f64::from(u8::from(input.keys & less != 0));
         let x = match Device::from_u32(input.device) {
             Device::Keyboard | Device::None => pair(key::RIGHT | key::D, key::LEFT | key::A),
-            Device::Remote if input.touching != 0 => input.touch[0].into(),
-            Device::Remote => 0.0,
             _ => input.left[0].into(),
         };
         if x.abs() > 0.4 {

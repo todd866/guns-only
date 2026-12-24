@@ -4,7 +4,7 @@ use crate::career::{Career, Kept};
 use crate::flight::{Flight, Intent};
 use crate::land::Land;
 use crate::mission::camera_work::Snap;
-use crate::mission::list::{Mission, Task};
+use crate::mission::list::{Ask, Mission, Task};
 use crate::mission::duel::Duel;
 use crate::mission::flypast::Flypast;
 use crate::mission::lead::Lead;
@@ -445,6 +445,10 @@ impl Run {
     /// Where a camera on the ground is, if there is one.
     pub fn eye(&self) -> Option<V3> {
         self.photographs().map(|p| p.eye())
+    }
+    /// The photographer has asked him to look at her, and he is about to go by.
+    pub fn wants_a_look(&self, jet: &JetFrame) -> bool {
+        self.photographs().is_some_and(|p| p.calling() == Some(Ask::Look) && (-0.5..2.0).contains(&p.meeting(jet).0))
     }
     /// Where the view will be from in a while, on a mission that has no photographer.
     pub fn next_stand(&self) -> Option<V3> {

@@ -39,7 +39,7 @@ const RUNWAY: Runway = Runway {
 };
 
 const LAWS: [Handling; 2] = [Handling::Original, Handling::Corrected];
-const THUMB: Thumb = Thumb { touching: false, x: 0.0, y: 0.0, speed: SPEED_START, go: false };
+const THUMB: Thumb = Thumb { touching: false, x: 0.0, y: 0.0, speed: SPEED_START, go: false, lifts: false, faster: 0.0 };
 const NO_THUMB: Intent = Intent::Thumb(THUMB);
 /// The thumb slid down the pad, as if pulling a stick back.
 const PULL: Intent = Intent::Thumb(Thumb { touching: true, y: -1.0, ..THUMB });
