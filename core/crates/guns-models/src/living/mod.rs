@@ -6,6 +6,7 @@
 mod aircraft;
 mod driven;
 pub mod hangar;
+pub mod props;
 pub mod shape;
 
 use shape::{Ink, Joint, Solid, Stuff, ink, own};
@@ -71,6 +72,16 @@ pub fn model(shape: Shape) -> Model {
         Shape::Crow => (crow(true), crow(false), [[0.07, 0.06, 0.24, 0.0, 0.0, 1.0], [0.40, 0.02, 0.10, 0.0, 0.0, 0.7]]),
         Shape::Crane => (crane(true), crane(false), [[0.10, 0.09, 0.5, 0.0, 0.1, 1.0], [0.85, 0.02, 0.18, 0.0, 0.0, 0.7]]),
         Shape::Eagle => (eagle(true), eagle(false), [[0.10, 0.09, 0.40, 0.0, 0.0, 1.0], [0.95, 0.02, 0.22, 0.0, 0.0, 0.8]]),
+        Shape::MastPiece => (props::mast(true), props::mast(false), [NOTHING; 2]),
+        Shape::MastLamp => (props::lamp(), props::lamp(), [NOTHING; 2]),
+        Shape::Sandbags => (props::sandbags(true), props::sandbags(false), [[0.34, 0.52, 1.0, 0.52, 0.0, 1.0], NOTHING]),
+        Shape::NettedTank => (props::netted_tank(true), props::netted_tank(false), [[5.6, 3.6, 5.6, 3.6, 0.0, 1.0], [8.4, 1.4, 8.4, 3.4, 0.0, 0.8]]),
+        Shape::Boards => (props::boards(), props::boards(), [NOTHING; 2]),
+        Shape::BoxTrailer => (props::box_trailer(true), props::box_trailer(false), [[1.25, 1.35, 4.4, 2.5, 0.0, 1.0], NOTHING]),
+        Shape::Cone => (props::cone(), props::cone(), [[0.08, 0.35, 0.08, 0.35, 0.0, 0.8], NOTHING]),
+        Shape::RoadBoard => (props::road_board(), props::road_board(), [[1.2, 0.15, 0.03, 0.87, 0.0, 1.0], NOTHING]),
+        Shape::Heap => (props::heap(), props::heap(), [[0.8, 0.35, 1.1, 0.35, 0.0, 1.0], NOTHING]),
+        Shape::SnowFence => (props::snow_fence(true), props::snow_fence(false), [[0.03, 0.58, 1.5, 0.70, 0.0, 0.5], NOTHING]),
         Shape::OwnTug => (driven::tug(), driven::tug(), [[0.98, 0.32, 1.9, 0.70, 0.0, 1.0], [0.84, 0.05, 0.68, 2.05, -0.14, 1.0]]),
         Shape::OwnTruck => (driven::truck(), driven::truck(), [[0.98, 0.36, 2.86, 0.78, -0.22, 1.0], [0.74, 0.32, 0.62, 1.50, -0.05, 1.0]]),
         Shape::TruckGlass => (driven::glass(), driven::glass(), [NOTHING; 2]),
@@ -635,7 +646,7 @@ mod tests {
             assert!(if around { near <= 6_000 } else if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 }, "{shape:?}");
             assert!(m.near.indices.iter().all(|i| (*i as usize) < m.near.corners.len()));
             // What is driven has its wheels apart.
-            if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat) {
+            if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat | Shape::Boards) {
                 let low = m.near.corners.iter().map(|c| c.at[1]).fold(f32::MAX, f32::min);
                 assert!(low.abs() < 0.3, "{shape:?} stands at {low}");
             }

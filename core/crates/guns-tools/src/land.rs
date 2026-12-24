@@ -302,7 +302,7 @@ pub fn run(args: &[String]) {
 /// The aircraft that stand about at home.
 fn with_parked(stage: &mut Stage, map: &Map) -> Frame {
     let mut frame = Frame::default();
-    frame.others.extend(guns_app::land::parked(map, map.home().threshold));
+    frame.others.extend(guns_app::land::parked(map, map.home().threshold, &[]));
     if !frame.others.is_empty() {
         let files = guns_app::Assets::read_with(&assets(), &maps::ALASKA).expect("the jet");
         stage.load_jets(&files);

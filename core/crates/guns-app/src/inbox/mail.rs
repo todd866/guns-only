@@ -1,5 +1,6 @@
 //! Reads a day: `[id]`, headings, a blank line and what it says, then the next.
 
+use crate::foot::day::{self, Step};
 use crate::radio::programme::{self, Set, Station};
 
 /// What has to have happened, or not, for a message to come.
@@ -58,6 +59,8 @@ impl Mail {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Day {
     pub number: u32,
+    /// From door to door, if it says so: see foot/day.rs.
+    pub steps: Vec<Step>,
     pub mail: Vec<Mail>,
 }
 
@@ -148,7 +151,7 @@ fn read_heading(m: &mut Mail, day: u32, key: &str, value: &str) -> Result<(), St
 
 /// One day's file. `before` is how many lines came before it, in a pack.
 pub fn day(number: u32, text: &str, before: usize) -> Result<Day, Vec<Fault>> {
-    let mut out = Day { number, mail: Vec::new() };
+    let mut out = Day { number, ..Default::default() };
     let mut faults = Vec::new();
     // Between a heading and the blank line under it, and whether that is an attachment's.
     let (mut above, mut inside) = (false, false);
@@ -168,8 +171,11 @@ pub fn day(number: u32, text: &str, before: usize) -> Result<Day, Vec<Fault>> {
             continue;
         }
         let Some(m) = out.mail.last_mut() else {
-            if !line.trim().is_empty() {
-                wrong("a day begins with [a name] for its first message".into());
+            match line.split_once(':').map(|(k, v)| (k.trim(), day::read(v))) {
+                Some(("steps", Ok(steps))) if out.steps.is_empty() => out.steps = steps,
+                Some(("steps", Err(why))) => wrong(why),
+                _ if line.trim().is_empty() => {}
+                _ => wrong("a day begins with its steps, if it has any, and then [a name] for its first message".into()),
             }
             continue;
         };
@@ -213,9 +219,10 @@ pub struct Pack {
     pub sample: bool,
     pub days: Vec<Day>,
     pub stations: Vec<Station>,
+    pub props: Vec<crate::props::Prop>,
 }
 
-/// Many files in one, each under a line like `== day 14`, `== radio harbor` or `== tv office`.
+/// Many files in one, each under a line like `== day 14`, `== radio harbor`, `== tv office` or `== props town`.
 pub fn pack(text: &str) -> Result<Pack, Vec<Fault>> {
     let (mut out, mut faults) = (Pack::default(), Vec::new());
     let mut part: Option<(&str, usize, String)> = None;
@@ -224,7 +231,11 @@ pub fn pack(text: &str) -> Result<Pack, Vec<Fault>> {
         let (kind, id) = name.split_once(' ').unwrap_or((name, ""));
         let set = if kind == "tv" { Set::Tv } else { Set::Radio };
         let read = match (kind, id.parse()) {
-            ("day", Ok(number)) => day(number, &text, before).map(|d| out.days.push(d)),
+            ("day", Ok(number)) => self::day(number, &text, before).map(|d| out.days.push(d)),
+            ("props", _) if is_plain(id) => crate::props::read::props(&text, before).and_then(|mut new| match new.iter().find(|n| out.props.iter().any(|p| p.id == n.id)) {
+                Some(n) => Err(vec![Fault { line: n.line, what: format!("there is something called {} in another file", n.id) }]),
+                None => { out.props.append(&mut new); Ok(()) }
+            }),
             ("radio" | "tv", _) if is_plain(id) => programme::station(set, id, &text, before).map(|s| out.stations.push(s)),
             _ => Err(vec![Fault { line: before, what: format!("there is nothing called \"{name}\"") }]),
         };
@@ -255,7 +266,7 @@ pub fn folder(path: &std::path::Path) -> Option<String> {
             let (kind, id) = path.file_name()?.to_str()?.strip_suffix(".txt")?.split_once('-')?;
             let name = match kind {
                 "day" => format!("day {}", id.parse::<u32>().ok()?),
-                "radio" | "tv" => format!("{kind} {id}"),
+                "radio" | "tv" | "props" => format!("{kind} {id}"),
                 _ => return None,
             };
             Some((name, path))

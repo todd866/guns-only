@@ -185,7 +185,7 @@ fn what_cannot_be_done_is_found() {
     e.legs[0].0 = By::Foot;
     // From farther out than anybody walks.
     e.from.at = [-38_326.0, -8_149.0];
-    assert!(check::errand(&e, &*LAND, None).0.join("; ").contains("no way on foot"));
+    assert!(check::errand(&e, &*LAND, None, &[]).0.join("; ").contains("no way on foot"));
 }
 
 /// What a tick costs, walking among buildings and at the wheel. Read it; it depends on the machine.

@@ -12,6 +12,19 @@ use crate::scene::{Kind, Scene};
 use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::{Map, maps};
 
+/// Where somebody is with today, if it has steps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Daily {
+    #[default]
+    None,
+    /// Not begun, and begun but gone from.
+    Offered,
+    Begun,
+    /// In the middle of it, on the ground, and in its flight.
+    Walks,
+    Flies,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
     Title,
@@ -31,6 +44,10 @@ pub enum Choice {
     Restart,
     /// Everything there is to fly, on a page of its own: see [`Go`].
     Else,
+    /// A day of a campaign from door to door: begin it, or go on with it. And once in it, straight to its flight, or have done.
+    Day,
+    Flight,
+    EndDay,
     /// The desk, on the days of a campaign: see inbox/.
     Mail,
     Album,
@@ -209,6 +226,8 @@ pub enum Go {
     Drive,
     /// An errand: by truck and on foot.
     Errand,
+    /// Today, from door to door, from wherever he is in it. Its place in the menu is its own.
+    Day,
     /// A small one with four propellers, round a hangar.
     Drone,
     /// A jet behind it.
@@ -223,7 +242,7 @@ pub enum Go {
 
 impl Go {
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 46] = [
+    const WORDS: [(&str, Go); 47] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -260,6 +279,7 @@ impl Go {
         ("alaska-back", Go::Back),
         ("alaska-drive", Go::Drive),
         ("alaska-errand", Go::Errand),
+        ("alaska-day", Go::Day),
         ("alaska-drone", Go::Drone),
         ("alaska-tow", Go::Tow),
         ("alaska-bar", Go::Gravel),
@@ -375,6 +395,7 @@ impl Go {
             Go::Pair => "JOIN UP",
             Go::Back => "BACK UP A C-17",
             Go::Drive => "DRIVE ABOUT",
+            Go::Day => "THE DAY",
             Go::Errand => "THROUGH THE GATE TO THE JET",
             Go::Drone => "RACE A SMALL DRONE",
             Go::Tow => "TOW A JET",
@@ -529,6 +550,8 @@ pub struct Menu {
     pub backs: bool,
     /// There are days of a campaign to begin at a desk.
     pub mail: bool,
+    /// And one of them goes from door to door.
+    pub day: Daily,
     /// The phone can feel how it is held.
     pub tilts: bool,
 }
@@ -536,8 +559,14 @@ pub struct Menu {
 impl Menu {
     pub fn choices(&self) -> Vec<Choice> {
         let mut all = self.usual().to_vec();
-        if self.mail && !self.first {
-            all.insert(1, Choice::Mail);
+        if !self.first {
+            let day: &[Choice] = match self.day {
+                Daily::None => &[],
+                Daily::Offered | Daily::Begun => &[Choice::Day],
+                Daily::Walks => &[Choice::Flight, Choice::EndDay],
+                Daily::Flies => &[Choice::Day, Choice::EndDay],
+            };
+            all.splice(1..1, day.iter().copied().chain(self.mail.then_some(Choice::Mail)));
         }
         all
     }

@@ -2,7 +2,7 @@
 
 use crate::runway::Runway;
 use crate::taxi::{Path, Ways};
-use crate::wheels::under::Built;
+use crate::wheels::under::{Built, Solid};
 use guns_render::guns_life::Country;
 use guns_core::{JetFrame, JetId, Livery, Quat, V3, v3};
 use guns_render::guns_world::{Ground, Map, Paving, Runway as Strip, base, maps};
@@ -23,6 +23,16 @@ pub trait Land {
     fn roof(&self, _east: f64, _north: f64, _margin: f64) -> f64 {
         f64::MIN
     }
+    /// Whether a building, or something tall that stands about today, reaches as high as this place, no farther than this from it.
+    fn struck(&self, _at: V3, _round: f64) -> bool {
+        false
+    }
+    /// Height of a level roof that this place is over, or only just under.
+    fn deck(&self, _at: V3) -> Option<f64> {
+        None
+    }
+    /// These tall things stand about from now on, and no others. What is as hard as a building counts in `roof` too.
+    fn stand(&mut self, _tall: Vec<Solid>) {}
     /// Its roads and its buildings, if it has them, and the ground itself.
     fn built(&self) -> Option<&Built> {
         None
@@ -162,6 +172,12 @@ impl Land for Watered<'_> {
     fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64 {
         self.land.ceiling(east, north, reach)
     }
+    fn struck(&self, at: V3, round: f64) -> bool {
+        self.land.struck(at, round)
+    }
+    fn deck(&self, at: V3) -> Option<f64> {
+        self.land.deck(at)
+    }
     fn wet(&self, east: f64, north: f64) -> bool {
         self.country.is_some_and(|c| c.cover(east, north).water > 0.5)
     }
@@ -174,11 +190,12 @@ impl Land for Watered<'_> {
 }
 
 /// Aircraft that stand about at home, for anybody near enough to see them. Only for the picture.
-pub fn parked(map: &Map, from: V3) -> impl Iterator<Item = JetFrame> {
+/// `missing` are those that are away today.
+pub fn parked(map: &Map, from: V3, missing: &[usize]) -> impl Iterator<Item = JetFrame> {
     const SEEN: f64 = 9_000.0;
     let near = *map == maps::ALASKA && (from - v3(base::MIDDLE[0], from.y, base::MIDDLE[1])).length() < SEEN;
     let ground = map.home().threshold.y;
-    base::PARKED.iter().filter(move |_| near).enumerate().map(move |(k, p)| {
+    base::PARKED.iter().filter(move |_| near).enumerate().filter(|(k, _)| !missing.contains(k)).map(move |(k, p)| {
         let mut jet = JetFrame { id: JetId(9_500 + k as u32), kind: p.kind, livery: Livery::Raptor, on_ground: true, running: 0.0, ..Default::default() };
         jet.pos = v3(p.at[0], ground + base::standing(p.kind), p.at[1]);
         jet.att = Quat::from_heading_pitch_bank(p.heading_deg.to_radians(), 0.0, 0.0);
@@ -223,15 +240,23 @@ pub struct Terrain {
     ground: Arc<Ground>,
     towns: Option<Arc<Towns>>,
     built: Option<Built>,
+    tall: Vec<Solid>,
 }
 
 impl Terrain {
     pub fn new(ground: Arc<Ground>, towns: Option<Arc<Towns>>) -> Terrain {
-        Terrain { ground, towns, built: None }
+        Terrain { ground, towns, built: None, tall: Vec::new() }
     }
     pub fn with_roads(self, roads: Option<Arc<Roads>>) -> Terrain {
         let built = roads.zip(self.towns.clone()).map(|(roads, towns)| Built { roads, towns });
         Terrain { built, ..self }
+    }
+
+    /// The tall things that a place is inside of, or this near to.
+    fn tall_at(&self, at: V3, round: f64) -> impl Iterator<Item = &Solid> {
+        // Most are nowhere near, and that is told first.
+        let near = move |s: &&Solid| { let far = s.half[0] + s.half[1] + round; (s.at[0] - at.x).abs() < far && (s.at[1] - at.z).abs() < far };
+        self.tall.iter().filter(near).filter(move |s| Solid { half: s.half.map(|h| h + round), ..**s }.holds(at).is_some())
     }
 
     /// The land that is being drawn, if any is.
@@ -251,10 +276,25 @@ impl Land for Terrain {
         self.ground.height(east, north)
     }
     fn ceiling(&self, east: f64, north: f64, reach: f64) -> f64 {
-        self.ground.ceiling(east, north, reach) + self.towns.as_ref().map_or(0.0, |t| t.tallest([east, north], reach))
+        let built = self.ground.ceiling(east, north, reach) + self.towns.as_ref().map_or(0.0, |t| t.tallest([east, north], reach));
+        let near = |s: &&Solid| { let far = s.half[0] + s.half[1] + reach; (s.at[0] - east).abs() < far && (s.at[1] - north).abs() < far };
+        self.tall.iter().filter(near).fold(built, |top, s| top.max(s.top))
     }
     fn roof(&self, east: f64, north: f64, margin: f64) -> f64 {
-        self.towns.as_ref().and_then(|t| t.roof([east, north], margin, &self.ground)).unwrap_or(f64::MIN)
+        let built = self.towns.as_ref().and_then(|t| t.roof([east, north], margin, &self.ground)).unwrap_or(f64::MIN);
+        self.tall_at(v3(east, 0.0, north), margin).fold(built, |top, s| top.max(s.top))
+    }
+    fn struck(&self, at: V3, round: f64) -> bool {
+        self.tall_at(at, round).any(|s| at.y < s.top) || self.towns.as_ref().is_some_and(|t| t.over([at.x, at.z], round).any(|b| at.y < b.top(&self.ground)))
+    }
+    fn deck(&self, at: V3) -> Option<f64> {
+        // A wheel sinks in a little. Lower than that it is inside and not on it.
+        const SINKS: f64 = 1.0;
+        let level = self.towns.as_ref()?.over([at.x, at.z], 0.0).filter(|b| b.is_level());
+        level.map(|b| b.top(&self.ground)).filter(|top| at.y > top - SINKS).reduce(f64::max)
+    }
+    fn stand(&mut self, tall: Vec<Solid>) {
+        self.tall = tall;
     }
     fn map(&self) -> &'static Map {
         self.ground.map()

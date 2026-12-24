@@ -3,13 +3,18 @@
 #   name | east north | heading | how | what it is called on the screen
 #
 # East and north are metres from the middle of the map. The heading is the way one faces there, degrees; at a gate it is the way in.
-# How: road, where something on wheels can stand; foot; jet, which is climbed into; gate, a barrier across a road.
+# How: road, where something on wheels can stand; foot; jet, which is climbed into; door, which is
+# only walked up to; gate, a barrier across a road.
 # `guns errands` checks every one of them: that it is dry, clear of buildings, and can be reached.
 #
 # The gate is invented, and so is where it stands: where the drive wanted one, without a look at where any real one is. Nothing
-# about it is how a real one is run.
+# about it is how a real one is run. The office is any low building by the ramp. Home is a place to park in a street of the town: it
+# is nobody's house, and there was no look at whose it is.
 
 gate-road  | -36931 -7363.4 | 81.5 | road | THE ROAD IN
 gate       | -36820.7 -7343.9 | 80.6 | gate | THE GATE
 ramp-road  | -36538 -6900   | 16   | road | THE RAMP
 own-jet    | -36492 -6800 | 5   | jet  | YOUR JET
+desk       | -36546.3 -6928.8 | 16   | road | THE OFFICE
+door       | -36531.5 -6918.5 | 103  | door | THE OFFICE DOOR
+home       | -37888 -8894 | 101.7 | road | HOME

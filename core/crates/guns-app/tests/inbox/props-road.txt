@@ -1,0 +1,52 @@
+# What stands beside the road to the ramp on each of three days. Places are metres east and north of the middle of the map of
+# Alaska, and all of it is made up. docs/game/props.md says what each line means.
+
+[mast-1]
+kind: mast
+at: -36876 -7327
+size: 2
+days: 1
+
+[mast-2]
+kind: mast
+at: -36876 -7327
+size: 5
+days: 2
+
+[mast-3]
+kind: mast
+at: -36876 -7327
+size: 9
+days: 3-
+
+[works-north]
+kind: road-works
+at: -36872.4 -7349.6
+heading: 81.3
+days: 1
+blocks: yes
+
+[works-south]
+kind: road-works
+at: -36871.6 -7354
+heading: 81.3
+days: 2
+blocks: yes
+
+[heavy-lorry]
+kind: trailer
+at: -36893 -7334
+heading: 60
+days: 2
+
+[fence]
+kind: snow-fence
+at: -36929 -7374
+heading: 81.3
+size: 30
+days: 3-
+
+[away]
+kind: missing-aircraft
+at: -36536 -6776
+days: 2

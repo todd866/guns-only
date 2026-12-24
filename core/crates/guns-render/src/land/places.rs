@@ -64,6 +64,7 @@ pub struct Places {
     /// How many of `standing` belong here for good.
     settled: usize,
     visitors: Vec<Visitor>,
+    away: Vec<usize>,
 }
 
 /// The water before the Knik glacier and the lake behind it: middle, width and height, metres.
@@ -104,7 +105,7 @@ impl Places {
     pub fn new(kit: &Kit, ground: &Ground, soil: Option<&Soil>, built: Option<&Built>) -> Result<Places, LandError> {
         let origins = [v3(VILLAGE[0], 0.0, VILLAGE[1]), v3(runway::THRESHOLD.x, 0.0, runway::THRESHOLD.z), v3(1e9, 0.0, 1e9), v3(LAKES[0][0], 0.0, LAKES[0][1]), v3(base::MIDDLE[0], 0.0, base::MIDDLE[1])];
         let map = ground.map();
-        let mut p = Places { map, origins, standing: Vec::new(), lanes: Vec::new(), lawns: Vec::new(), lamps: Vec::new(), settled: 0, visitors: Vec::new() };
+        let mut p = Places { map, origins, standing: Vec::new(), lanes: Vec::new(), lawns: Vec::new(), lamps: Vec::new(), settled: 0, visitors: Vec::new(), away: Vec::new() };
         if *map == maps::CANYON {
             p.airfield(kit, ground)?;
             p.village(kit, ground)?;
@@ -157,6 +158,18 @@ impl Places {
             self.origins[VISITING] = v3(first.at[0], 0.0, first.at[1]);
         }
         visitors.iter().filter(|v| !v.name.is_empty()).try_for_each(|v| self.stand(kit, ground, v.name, v.at, v.heading))
+    }
+
+    /// Big aircraft stand on wheels that are drawn with the field. Those of one that is away go with it.
+    pub fn leave_out(&mut self, kit: &Kit, missing: &[usize]) {
+        if self.away == missing {
+            return;
+        }
+        self.away = missing.to_vec();
+        for s in self.standing[..self.settled].iter_mut().filter(|s| kit.items[s.item].name.ends_with(" gear")) {
+            let is_away = missing.iter().any(|k| { let p = base::PARKED[*k].at; (p[0] - s.at.x).abs() + (p[1] - s.at.z).abs() < 1.0 });
+            s.placed.scale = if is_away { 0.0 } else { 1.0 };
+        }
     }
 
     pub fn visitors(&self) -> &[Visitor] {
