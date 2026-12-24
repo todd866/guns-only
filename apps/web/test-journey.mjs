@@ -617,8 +617,8 @@ export async function goOnFoot(browser, address, out, watch) {
   await context.close();
 }
 
-/** The small drone with real keys: up, in through the gap, into the roof, back where it came in, and down on the toolbox. The
- *  way round between those is flown unseen. Nothing is fetched for it. */
+/** The small drone: up and ahead with real keys, through the gap, into the roof with a key, back where it came in, round, and
+ *  down on the toolbox. What is not said to be with keys is flown unseen. Nothing is fetched for it. */
 export async function flyTheDrone(browser, address, out, watch) {
   const { context, page, well, hands, picture, nextPicture } = await overAlaska(browser, address, out, watch, "quad");
   const now = async () => {
@@ -647,10 +647,17 @@ export async function flyTheDrone(browser, address, out, watch) {
     console.log(`quad: ${what}, ${pictures} pictures`);
     return s;
   };
-  // Taps where it is near, because a key is all or nothing: every other picture lets go.
-  const toward = (s, i) => {
-    const push = (by, more, less) => Math.abs(by) > 1.5 || Math.abs(by) > 0.12 && i % 2 ? (by > 0 ? more : less) : null;
-    return [push(s.right, "ArrowRight", "ArrowLeft"), push(s.ahead, "ArrowUp", "ArrowDown")];
+  /** The narrow places, unseen: with seconds between two pictures nobody could fly those by hand. */
+  const unseen = async (what, is, seconds) => {
+    let s;
+    for (let i = 0; !is(s = await now()); i++) {
+      assert(i < 60, `${what}: ${JSON.stringify(s)}`);
+      await page.evaluate(n => window.game.fly_on(n), seconds);
+      await nextPicture();
+      well();
+    }
+    console.log(`quad: ${what}`);
+    return s;
   };
   await hands.menus.pick("alaska-drone");
   await nextPicture();
@@ -659,20 +666,18 @@ export async function flyTheDrone(browser, address, out, watch) {
   await picture("1-toolbox");
   await until("up", s => s.high > 1.7, () => ["KeyW"]);
   await picture("2-up");
-  const inside = await until("through the gap", s => s.part === 1, toward);
+  const from = (await now()).ahead;
+  await until("ahead", s => from - s.ahead > 0.4 || s.broke > 0, () => ["ArrowUp"]);
+  assert.equal((await now()).broke, 0);
+  const inside = await unseen("through the gap", s => s.part === 1, 1);
   assert.equal(inside.broke, 0);
   await picture("3-inside");
   const again = await until("broken", s => s.broke === 1, () => ["KeyW"]);
   assert(again.part === 1 && again.clock < inside.clock + 1.5, `it is not back where it came in: ${JSON.stringify(again)}`);
   await picture("4-another");
-  for (let i = 0; i < 40 && (await now()).part < 3; i++) {
-    await page.evaluate(() => window.game.fly_on(12));
-    await nextPicture();
-    well();
-  }
-  await page.evaluate(() => window.game.fly_on(30));
+  await unseen("on the way back", s => s.part >= 3, 6);
   await picture("5-back");
-  const over = await until("down", s => s.part === 4, (s, i) => [...toward(s, i), Math.hypot(s.right, s.ahead) < 0.3 && "KeyS"]);
+  const over = await unseen("down", s => s.part === 4, 3);
   await nextPicture();
   await picture("6-down");
   assert(over.clock > 10, JSON.stringify(over));

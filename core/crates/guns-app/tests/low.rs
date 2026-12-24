@@ -44,7 +44,7 @@ fn every_kind_of_player_gets_home_and_is_photographed() {
             let photo = &app.run().unwrap().photographs().unwrap().photos[0];
             println!("{device:?} {skill:?}: {:.0} medal {} lowest {:.0} m nearest {:.0} {:?} caught {:.1} s crashes {}\n     {:?} top {:.2} fill {:.2} sun {:.2} lit {}\n     {said:?} {}", r.score, r.medal, r.lowest, r.nearest, r.notes, caught as f64 / 60.0, r.crashes, photo.facts, photo.sight.top, photo.sight.fill, photo.sight.sun_behind, photo.sight.sunlit, photo.caption.text);
             assert!(done && r.crashes == 0, "{device:?} {skill:?}");
-            assert!(!r.notes.contains(&"saved"));
+            assert!(!r.notes.contains(&"saved") && caught == 0, "nobody takes it from somebody who flies the route");
         }
     }
 }

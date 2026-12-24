@@ -188,7 +188,7 @@ impl Flight {
             }
             _ => grounded,
         };
-        self.safety.watch(&self.jet, land, at_the_runway);
+        self.safety.watch(&self.jet, &asked, land, at_the_runway || self.pull_up == crate::safety::PullUp::Off);
         let is = self.safety.flying.is_some();
         if is {
             stick = self.safety.stick(&self.jet);
