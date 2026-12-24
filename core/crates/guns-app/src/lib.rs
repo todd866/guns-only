@@ -50,6 +50,7 @@ pub mod tow;
 pub mod wheels;
 mod pace;
 pub mod pair;
+pub mod props;
 pub mod quad;
 pub mod radio;
 pub mod runway;

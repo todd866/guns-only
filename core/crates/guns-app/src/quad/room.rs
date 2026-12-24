@@ -97,6 +97,8 @@ pub struct Room {
     pub at: V3,
     pub att: Quat,
     pub blocks: Vec<Block>,
+    /// How many of them belong here for good.
+    built: usize,
 }
 
 /// Where the jet stands in it, and where the chest that one flies from is, on the floor.
@@ -116,7 +118,12 @@ impl Room {
         all.push(Block::of([[-hangar::HALF, -1.0, hangar::BACK], [hangar::HALF, hangar::SLAB, hangar::FRONT]]));
         // The ground, a long way each way.
         all.push(Block { mid: V3::UP * -5.0, att: Quat::IDENTITY, half: v3(4_000.0, 5.0, 4_000.0) });
-        Room { at, att, blocks: all.into_iter().map(|b| b.moved(at, att)).collect() }
+        Room { at, att, built: all.len(), blocks: all.into_iter().map(|b| b.moved(at, att)).collect() }
+    }
+    /// And these stand about outside it today.
+    pub fn stand_among(&mut self, others: impl Iterator<Item = Block>) {
+        self.blocks.truncate(self.built);
+        self.blocks.extend(others);
     }
 
     /// From its own right, up and ahead to the world, and back.

@@ -10,7 +10,7 @@ use guns_app::scene::{Kind, Scene};
 use guns_core::units::{FT, KT, deg, to_deg};
 use guns_core::{Device, DeviceInput};
 use guns_flight::helo::{self, Help, STANDS};
-use guns_render::guns_world::{Ground, Pack};
+use guns_render::guns_world::{Ground, Pack, towns::Towns};
 use std::sync::{Arc, OnceLock};
 
 const DEVICES: [Device; 4] = [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch];
@@ -19,7 +19,7 @@ fn land() -> &'static Terrain {
     static LAND: OnceLock<Terrain> = OnceLock::new();
     LAND.get_or_init(|| {
         let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/alaska.gwp")).expect("the map");
-        Terrain::new(Arc::new(Ground::read(&Pack::open(&bytes).expect("a pack")).expect("ground")), None)
+        Terrain::new(Arc::new(Ground::read(&Pack::open(&bytes).expect("a pack")).expect("ground")), Some(Arc::new(Towns::read(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/alaska.gwt")).expect("its towns")).expect("towns"))))
     })
 }
 

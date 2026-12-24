@@ -20,6 +20,7 @@ pub enum How {
     Road,
     Foot,
     Jet,
+    Door,
     Gate,
 }
 
@@ -42,6 +43,9 @@ pub enum By {
 pub enum Gives {
     Nothing,
     Flight(Go),
+    /// The next step of a day, and when the rest is left out, the day's flight.
+    Step,
+    Straight,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,8 +75,9 @@ pub fn places(text: &str) -> Result<Vec<Place>, String> {
             "road" => How::Road,
             "foot" => How::Foot,
             "jet" => How::Jet,
+            "door" => How::Door,
             "gate" => How::Gate,
-            _ => return Err(bad("is reached by road, foot, jet or gate")),
+            _ => return Err(bad("is reached by road, foot, jet, door or gate")),
         };
         if all.iter().any(|p| p.name == name) {
             return Err(bad("has a name that is taken"));

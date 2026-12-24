@@ -58,7 +58,7 @@ const PACE: f64 = 15.0;
 const GAP: f64 = 1.5;
 
 /// `1-3`, `2-` or `5`.
-fn days(value: &str) -> Option<[u32; 2]> {
+pub fn days(value: &str) -> Option<[u32; 2]> {
     let (from, to) = value.split_once('-').unwrap_or((value, value));
     let from = from.trim().parse().ok()?;
     let to = if to.trim().is_empty() { u32::MAX } else { to.trim().parse().ok()? };

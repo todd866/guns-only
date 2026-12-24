@@ -1,10 +1,11 @@
 //! Reads a whole campaign's mail over, for whoever writes it. What each line of it is about is in `docs/game/inbox.md`.
 
 use super::mail::{Day, Pack};
-use super::office::{Room, too_long};
+use super::office::{Did, Office, Room, too_long};
 use super::{Inbox, Key};
 use crate::glass::Glass;
-use crate::menu::Go;
+use crate::foot::day;
+use crate::menu::{Go, Presses};
 use guns_render::overlay::Overlay;
 use crate::radio::programme::{Set, Station};
 use std::collections::{BTreeMap, BTreeSet};
@@ -143,6 +144,12 @@ pub fn check(pack: &Pack, questions: Option<&[(String, String)]>, beyond: &[Piec
             pieces.extend(m.about.iter().map(|q| (q.as_str(), "mail")));
             pieces.extend(m.attachments.iter().flat_map(|a| &a.about).map(|q| (q.as_str(), "attachment")));
         }
+        day::faults(day.number, &day.steps).into_iter().for_each(&mut say);
+        for step in 0..day.steps.len() {
+            if let Err(why) = way_out(day, step) {
+                say(format!("step {}: {why}", step + 1));
+            }
+        }
         match day.mail.iter().filter(|m| m.must).count() {
             0 => {}
             1 => chores.push(day.number.to_string()),
@@ -170,6 +177,13 @@ pub fn check(pack: &Pack, questions: Option<&[(String, String)]>, beyond: &[Piec
             pieces.extend(b.about.iter().map(|q| (q.as_str(), of_set(s.set))));
         }
     }
+    for p in &pack.props {
+        let mut say = |what: String| wrong.push(format!("props: {what}"));
+        p.needs.iter().filter(|n| !had.contains(&n.what)).for_each(|n| say(format!("{} needs {}, and nothing gives that", p.id, n.what)));
+        if days.iter().all(|d| !(p.days[0]..=p.days[1]).contains(&d.number)) {
+            say(format!("{} is never there: no file has one of its days", p.id));
+        }
+    }
     if chores.len() > CHORES {
         wrong.push(format!("{} days have a chore before the flight, and {CHORES} may: {}", chores.len(), chores.join(", ")));
     }
@@ -190,6 +204,32 @@ pub fn check(pack: &Pack, questions: Option<&[(String, String)]>, beyond: &[Piec
     wrong
 }
 
+/// The most presses from any step of a day to its flight.
+const PRESSES: usize = 2;
+
+/// Tries both ways out of a step, as the game does: straight to the flight, and the end of the day.
+fn way_out(day: &Day, step: usize) -> Result<(), String> {
+    let after = Day { number: day.number + 1, ..day.clone() };
+    let mut inbox = Inbox { days: vec![day.clone(), after], ..Default::default() };
+    inbox.sit_down();
+    inbox.step = Some(step);
+    let mut last = inbox.clone();
+    if !last.end_the_day() || last.step.is_some() {
+        return Err("the day cannot be ended".into());
+    }
+    let room = Room { glass: None, wide: 1_920.0 };
+    let (mut office, mut did) = Office::straight(&mut inbox);
+    let mut presses = 1;
+    while !matches!(did, Did::Fly(_)) {
+        if presses == PRESSES || did == Did::Nothing {
+            return Err(format!("the flight is more than {PRESSES} presses away"));
+        }
+        did = office.obey(&mut inbox, Presses { choose: true, ..Default::default() }, None, &room);
+        presses += 1;
+    }
+    Ok(())
+}
+
 fn of_set(set: Set) -> &'static str {
     if set == Set::Tv { "tv" } else { "radio" }
 }
@@ -202,7 +242,7 @@ fn undrawn<'a>(texts: impl IntoIterator<Item = &'a String>) -> Option<String> {
 
 /// What is wrong with the list of events: a line of headings, then for each its day, its name, what is true, and the channels that show
 /// it, with tabs between. A channel is `mail:14/fridge`, `mail:14/van/log`, `radio:harbor/morning`, `tv:office/news`, or
-/// `sight:20/the mast` and `board:20/the hall` with the day it is first there.
+/// `sight:20/mast-2` and `board:20/the hall` with the day it is first there. What is seen is one of the props, by its name.
 pub fn timeline(pack: &Pack, text: &str) -> Vec<String> {
     let (mut had, mut first) = (BTreeSet::new(), BTreeMap::new());
     pack.days.iter().for_each(|d| give(d, &pack.stations, &mut had, &mut first));
@@ -223,8 +263,15 @@ pub fn timeline(pack: &Pack, text: &str) -> Vec<String> {
                 first.get(what).copied().ok_or_else(|| format!("{channel} is never sent"))
             }
             "sight" | "board" => {
-                let day = place.parse().map_err(|_| format!("{channel} does not begin with the day it is there from"))?;
-                pack.days.iter().any(|d| d.number == day).then_some(day).ok_or_else(|| format!("{channel} is there from day {day}, and no file has that day"))
+                let day: u32 = place.parse().map_err(|_| format!("{channel} does not begin with the day it is there from"))?;
+                pack.days.iter().any(|d| d.number == day).then_some(day).ok_or_else(|| format!("{channel} is there from day {day}, and no file has that day"))?;
+                if kind == "sight" {
+                    let prop = pack.props.iter().find(|p| p.id == id).ok_or_else(|| format!("{channel}: nothing in a props file is called {id}"))?;
+                    if !(prop.days[0]..=prop.days[1]).contains(&day) {
+                        return Err(format!("{channel}: {id} is not there on day {day}"));
+                    }
+                }
+                Ok(day)
             }
             _ => Err(format!("{channel} is none of mail, radio, tv, sight and board")),
         }
@@ -354,14 +401,27 @@ mod tests {
     }
 
     #[test]
+    fn a_day_of_steps_is_gone_through() {
+        let of = |steps: &str, more: &str| told(&format!("== day 1\nsteps: {steps}\n{FLY}{more}"), None);
+        assert_eq!(of("drive gate-road desk; mail; walk own-jet; fly; drive home", ""), "");
+        assert_eq!(of("mail; fly", &format!("[c]\n{HEAD}must: yes\n\nx\n")), "", "a chore is one press more");
+        let two = of("mail; fly", &format!("[c]\n{HEAD}must: yes\n\nx\n[d]\n{HEAD}must: yes\n\nx\n"));
+        assert!(two.contains("step 1: the flight is more than 2 presses away"), "{two}");
+        assert!(of("drive moon; fly", "").contains("no place called moon"));
+        assert!(of("mail; drive home", "").contains("0 flights"));
+        let none = told(&format!("== day 1\nsteps: mail; fly\n[a]\n{HEAD}\nx\n"), None);
+        assert!(none.contains("more than 2 presses"), "{none}");
+    }
+
+    #[test]
     fn events_are_shown_and_not_too_soon() {
-        let p = pack(&format!("== day 1\n{FLY}== day 3\n{FLY}[a]\n{HEAD}\nx\n[a/log]\n\nx\n== radio s\nname: S\n[one]\ndays: 2-\n\nDEE: Hm.\n== tv t\nname: T\n[n]\nneeds: opened:3/a\n\nDEE: Hm.\n")).expect("it reads");
+        let p = pack(&format!("== day 1\n{FLY}== day 3\n{FLY}[a]\n{HEAD}\nx\n[a/log]\n\nx\n== radio s\nname: S\n[one]\ndays: 2-\n\nDEE: Hm.\n== tv t\nname: T\n[n]\nneeds: opened:3/a\n\nDEE: Hm.\n== props p\n[mast]\nkind: mast\nat: 0 0\ndays: 3-\n")).expect("it reads");
         let of = |rows: &str| timeline(&p, &format!("day\tevent\twhat\tchannels\n{rows}")).join("\n");
-        assert_eq!(of("3\tstorm\tThere is a storm\tmail:3/a, mail:3/a/log, radio:s/one, tv:t/n, sight:3/a mast\n"), "");
+        assert_eq!(of("3\tstorm\tThere is a storm\tmail:3/a, mail:3/a/log, radio:s/one, tv:t/n, sight:3/mast\n"), "");
         assert!(of("3\tstorm\tThere is one\t-\n").contains("line 2: storm is shown nowhere"));
         assert!(of("3\tstorm\tThere is one\n").contains("shown nowhere"));
-        assert!(of("4\tstorm\tThere is one\tradio:s/one, sight:3/a mast\n").contains("radio:s/one speaks of storm on day 3, and it happens on day 4"));
-        for (bad, why) in [("mail:2/a", "there is no mail:2/a"), ("mail:3/a/b", "there is no"), ("tv:s/one", "there is no"), ("radio:one", "cannot read"), ("sight:mast/x", "does not begin"), ("sight:2/a mast", "no file has that day"), ("board:9/a note", "no file has that day"), ("web:1/a", "none of mail")] {
+        assert!(of("4\tstorm\tThere is one\tradio:s/one, sight:3/mast\n").contains("radio:s/one speaks of storm on day 3, and it happens on day 4"));
+        for (bad, why) in [("mail:2/a", "there is no mail:2/a"), ("mail:3/a/b", "there is no"), ("tv:s/one", "there is no"), ("radio:one", "cannot read"), ("sight:mast/x", "does not begin"), ("sight:2/mast", "no file has that day"), ("sight:1/mast", "is not there on day 1"), ("sight:3/a mast", "nothing in a props file"), ("board:9/a note", "no file has that day"), ("web:1/a", "none of mail")] {
             assert!(of(&format!("1\tstorm\tThere is one\t{bad}\n")).contains(why), "{bad}");
         }
         assert!(of("x\tstorm\n").contains("it needs a day") && of("3\ts\ta\tmail:3/a\n3\ts\ta\tmail:3/a\n").contains("two events"));

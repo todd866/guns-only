@@ -237,8 +237,8 @@ def main(assets, out, code, sound):
             if kind in m:
                 put(f"{kind}-{number}", False, (assets / "world" / m[kind]).read_bytes(), squeeze=False)
 
-    # The days and stations of a campaign, which this repository does not have, or else the sample.
-    written = lambda folder: sorted(p for p in folder.glob("*.txt") if re.fullmatch(r"(day-\d+|(radio|tv)-[\w-]+)", p.stem))
+    # The days and stations of a campaign and what stands about on them, which this repository does not have, or else the sample.
+    written = lambda folder: sorted(p for p in folder.glob("*.txt") if re.fullmatch(r"(day-\d+|(radio|tv|props)-[\w-]+)", p.stem))
     ours, sample = written(assets / "inbox"), written(assets.parent / "crates/guns-app/tests/inbox")
     name = lambda stem: f"day {int(stem[4:])}" if stem.startswith("day-") else stem.replace("-", " ", 1)
     text = "" if ours else "== sample\n"

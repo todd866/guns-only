@@ -235,11 +235,17 @@ impl Towns {
 
     /// Height above sea level of the highest roof over a place, or within `margin` metres of it, up to 20.
     pub fn roof(&self, at: [f64; 2], margin: f64, ground: &Ground) -> Option<f64> {
+        self.over(at, margin).map(|b| b.top(ground)).reduce(f64::max)
+    }
+
+    /// The buildings that are over a place, or within `margin` metres of it, up to 20.
+    pub fn over(&self, at: [f64; 2], margin: f64) -> impl Iterator<Item = &Building> {
         let k = cell(at[1]) * CELLS + cell(at[0]);
-        let list = self.roofs.first.get(k..k + 2)?;
-        let mine = &self.roofs.which[list[0] as usize..list[1] as usize];
-        let over = mine.iter().map(|i| &self.buildings[*i as usize]).filter(|b| b.covers(at, margin.min(MARGIN)));
-        over.map(|b| ground.height(b.at[0] as f64, b.at[1] as f64) + b.height as f64).reduce(f64::max)
+        let mine = self.roofs.first.get(k..k + 2).map_or(&[][..], |list| &self.roofs.which[list[0] as usize..list[1] as usize]);
+        let margin = margin.min(MARGIN);
+        // Most in a square of the list are nowhere near, and that is told before anything is turned.
+        let near = move |b: &&Building| { let far = f64::from(b.length + b.width) * 0.5 + margin; (f64::from(b.at[0]) - at[0]).abs() <= far && (f64::from(b.at[1]) - at[1]).abs() <= far };
+        mine.iter().map(|i| &self.buildings[*i as usize]).filter(near).filter(move |b| b.covers(at, margin))
     }
 
     /// No building within `reach` metres of a place is taller than this.
@@ -292,6 +298,15 @@ impl Roofs {
 }
 
 impl Building {
+    /// Height above sea level of the top of its roof.
+    pub fn top(&self, ground: &Ground) -> f64 {
+        ground.height(self.at[0] as f64, self.at[1] as f64) + self.height as f64
+    }
+    /// Drawn with a level top that something could stand on.
+    pub fn is_level(&self) -> bool {
+        matches!(self.build, Build::Block | Build::Tower | Build::Pier | Build::Containers)
+    }
+
     /// Whether a place is inside it, or within `margin` metres of its walls.
     pub fn covers(&self, at: [f64; 2], margin: f64) -> bool {
         let (s, c) = math::sin_cos(self.heading as f64);

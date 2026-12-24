@@ -27,6 +27,8 @@ pub enum Button {
     Album,
     Free,
     Close,
+    /// On with a day that this was the flight of.
+    Day,
     /// A departure again: from just before the turn, or from the beginning.
     FromTheTurn,
     FromTheRunway,
@@ -45,6 +47,7 @@ impl Button {
             Button::Album => "ALBUM",
             Button::Free => "SOMETHING ELSE",
             Button::Close => "CLOSE",
+            Button::Day => "ON WITH THE DAY",
             Button::FromTheTurn => "AGAIN, FROM HIS TURN",
             Button::FromTheRunway => "FROM THE RUNWAY",
             Button::Menu => "MENU",

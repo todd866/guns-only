@@ -1,11 +1,13 @@
 //! Whether an errand can be done: every place is on the map and can be stood on, and there is a way from each to the next.
 //! For `guns errands` and the tests; the game never asks.
 
+use super::day::{self, Step};
 use super::errand::{self, By, Errand, Gives, How, Place};
 use super::guest::{is_free, on_foot};
 use super::Foot;
 use crate::land::Land;
 use crate::wheels::guest::by_road;
+use crate::wheels::under::Solid;
 use guns_core::math::{sq, wrap_pi};
 use guns_core::units::{deg, to_deg};
 use guns_render::guns_life::Country;
@@ -56,7 +58,7 @@ pub fn place(p: &Place, land: &dyn Land, country: Option<&dyn Country>) -> Vec<S
             }
             _ => say("has no road near it".into()),
         },
-        How::Foot | How::Jet => {}
+        How::Foot | How::Jet | How::Door => {}
     }
     if p.how != How::Jet && !is_free(p.at, land, country) {
         say("is in water, or something stands there".into());
@@ -64,8 +66,35 @@ pub fn place(p: &Place, land: &dyn Land, country: Option<&dyn Country>) -> Vec<S
     wrong
 }
 
+/// The first place on this way by road where a truck would not get past, on either side of the road.
+fn shut(way: &[[f64; 2]], land: &dyn Land, others: &[Solid]) -> Option<[f64; 2]> {
+    /// Half of its width, and a little to spare.
+    const HALF: f64 = 1.35;
+    let roads = land.built().map(|b| b.roads.clone())?;
+    let near: Vec<&Solid> = others.iter().filter(|s| way.iter().any(|p| apart(*p, s.at) < 30.0)).collect();
+    for pair in way.windows(2).filter(|p| near.iter().any(|s| apart(p[0], s.at) < 40.0)) {
+        let long = apart(pair[0], pair[1]).max(1e-6);
+        let along = [(pair[1][0] - pair[0][0]) / long, (pair[1][1] - pair[0][1]) / long];
+        for k in 0..=(long / 1.5) as usize {
+            let p = [0, 1].map(|i| pair[0][i] + along[i] * 1.5 * k as f64);
+            let room = roads.near(p, 12.0).into_iter().filter(|w| roads.ways[*w].kind != Kind::Rail).map(|w| 0.5 * roads.ways[w].width - roads.away(w, p)).fold(0.0, f64::max);
+            let free = |side: i32| {
+                let off = 0.5 * f64::from(side);
+                let q = guns_core::v3(p[0] + along[1] * off, 0.0, p[1] - along[0] * off);
+                let on = roads.near([q.x, q.z], 12.0).into_iter().any(|w| roads.away(w, [q.x, q.z]) < 0.5 * roads.ways[w].width);
+                (on || off == 0.0) && !near.iter().any(|s| Solid { half: s.half.map(|h| h + HALF), ..**s }.holds(q).is_some())
+            };
+            if room > 0.0 && !(-18..=18).any(free) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
 /// Everything that is wrong with it, and how long each leg is, metres.
-pub fn errand(e: &Errand, land: &dyn Land, country: Option<&dyn Country>) -> (Vec<String>, Vec<f64>) {
+/// `others` stand about besides the aircraft and what is on the map.
+pub fn errand(e: &Errand, land: &dyn Land, country: Option<&dyn Country>, others: &[Solid]) -> (Vec<String>, Vec<f64>) {
     let (mut wrong, mut long) = (Vec::new(), Vec::new());
     for p in std::iter::once(&e.from).chain(e.legs.iter().map(|l| &l.1)) {
         wrong.extend(place(p, land, country));
@@ -81,7 +110,12 @@ pub fn errand(e: &Errand, land: &dyn Land, country: Option<&dyn Country>) -> (Ve
                 }
                 let way = land.built().map(|b| by_road(&b.roads, from.at, to.at)).unwrap_or_default();
                 match way.last() {
-                    Some(end) if apart(*end, to.at) < 60.0 && apart(way[0], from.at) < 120.0 => long.push(far(&way)),
+                    Some(end) if apart(*end, to.at) < 60.0 && apart(way[0], from.at) < 120.0 => {
+                        if let Some(shut) = shut(&way, land, others) {
+                            wrong.push(format!("{} to {}: nothing on wheels gets past what stands at {:.0} {:.0}", from.name, to.name, shut[0], shut[1]));
+                        }
+                        long.push(far(&way));
+                    }
                     _ => wrong.push(format!("{} to {}: there is no way by road", from.name, to.name)),
                 }
             }
@@ -89,7 +123,7 @@ pub fn errand(e: &Errand, land: &dyn Land, country: Option<&dyn Country>) -> (Ve
                 // What stands about where he walks is in his way as it will be then.
                 let mut f = Foot::new(e.clone(), Vec::new(), land);
                 f.leg = k;
-                let solids: Vec<_> = crate::wheels::parked();
+                let solids: Vec<_> = crate::wheels::parked().into_iter().chain(others.iter().copied()).collect();
                 match on_foot(from.at, f.goal_at(), WALK, &solids, land, country) {
                     Some(way) => long.push(far(&way)),
                     None => wrong.push(format!("{} to {}: there is no way on foot of less than {WALK:.0} m", from.name, to.name)),
@@ -109,6 +143,29 @@ pub fn errand(e: &Errand, land: &dyn Land, country: Option<&dyn Country>) -> (Ve
     (wrong, long)
 }
 
+/// Whether every step of a day can be done from where the last one ended, round whatever else stands about on it: what is wrong, and
+/// how long each is, metres.
+pub fn day(number: u32, steps: &[Step], land: &dyn Land, country: Option<&dyn Country>, others: &[Solid]) -> (Vec<String>, Vec<f64>) {
+    let mut wrong = day::faults(number, steps);
+    let mut long = Vec::new();
+    if !wrong.is_empty() {
+        return (wrong, long);
+    }
+    for k in 0..steps.len() {
+        let (Ok(Some(e)), Ok(s)) = (day::errand(number, steps, k), day::stands(steps, k)) else { continue };
+        let covered = |p: &Place| others.iter().any(|s| Solid { half: s.half.map(|h| h + 1.6), ..*s }.holds(guns_core::v3(p.at[0], 0.0, p.at[1])).is_some());
+        wrong.extend(e.legs.iter().filter(|l| covered(&l.1)).map(|l| format!("step {}: something stands at {}", k + 1, l.1.name)));
+        let (bad, far) = errand(&e, land, country, others);
+        long.push(far.iter().sum());
+        wrong.extend(bad.into_iter().map(|w| format!("step {}: {w}", k + 1)));
+        // Back to the truck first, if that is somewhere else.
+        if e.legs[0].0 == By::Truck && s.here != s.truck && on_foot(s.here.at, s.truck.at, WALK, &crate::wheels::parked().into_iter().chain(others.iter().copied()).collect::<Vec<_>>(), land, country).is_none() {
+            wrong.push(format!("step {}: there is no way on foot from {} back to the truck at {}", k + 1, s.here.name, s.truck.name));
+        }
+    }
+    (wrong, long)
+}
+
 /// All of those that come with the game.
 pub fn all(land: &dyn Land, country: Option<&dyn Country>) -> Vec<(String, Vec<String>, Vec<f64>)> {
     let places = match errand::places(errand::PLACES) {
@@ -118,7 +175,7 @@ pub fn all(land: &dyn Land, country: Option<&dyn Country>) -> Vec<(String, Vec<S
     let mut told = vec![("places.txt".to_string(), places.iter().flat_map(|p| place(p, land, country)).collect::<Vec<_>>(), Vec::new())];
     for (name, text) in errand::ERRANDS {
         told.push(match Errand::read(text, &places) {
-            Ok(e) => { let (wrong, long) = errand(&e, land, country); (name.into(), wrong, long) }
+            Ok(e) => { let (wrong, long) = errand(&e, land, country, &[]); (name.into(), wrong, long) }
             Err(e) => (name.into(), vec![e], Vec::new()),
         });
     }
