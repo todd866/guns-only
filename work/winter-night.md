@@ -17,7 +17,7 @@ Before dark: find a place out of the wind, make a shelter, get the fire going, a
 
 Not wanted: animals that attack, hunger, collecting for its own sake, or a second night.
 
-Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first. No link to the story.
+Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first.
 
 ## Prove it
 

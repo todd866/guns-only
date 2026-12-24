@@ -3,7 +3,7 @@ area: people
 rank: 124
 size: 2h
 state: open
-needs: pages-engine
+needs:
 skills: rust, drawing
 files: core/crates/guns-app/src/settings.rs
 ---
@@ -13,7 +13,7 @@ The player is anyone, so anyone should be able to be the player.
 
 ## Good looks like
 
-Two or three choices of hands, hair at the helmet's edge and how people address you, made inside the story while putting on kit, changeable later. No questionnaire. Visor down everywhere else.
+Two or three choices of hands, hair at the helmet's edge and how people address you, made while putting on kit, changeable later. No questionnaire. Visor down everywhere else.
 
 ## Prove it
 

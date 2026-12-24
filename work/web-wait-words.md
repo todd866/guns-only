@@ -13,7 +13,7 @@ The first thing anybody reads is "Startingâ€¦" and then "Getting the jet readyâ€
 
 ## Good looks like
 
-Two or three short dry lines that come in turn while the bar moves. New lines, not the story's: those are private. Never more than one at a time, no advice to read, nothing that delays the start. Screen readers still hear progress.
+Two or three short dry lines that come in turn while the bar moves. New lines. Never more than one at a time, no advice to read, nothing that delays the start. Screen readers still hear progress.
 
 ## Prove it
 

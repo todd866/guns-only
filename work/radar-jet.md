@@ -1,5 +1,5 @@
 title: The old white jet with the dish
-area: awacs
+area: missions
 rank: 136
 size: 3h
 state: open

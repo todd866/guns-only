@@ -1,12 +1,11 @@
 title: Find the missing sources
-area: story
+area: tools
 rank: 272
 size: 1h
 state: open
 needs:
 skills: reading
 files: docs/game/facts.md
-story: procedures
 ---
 ## Why
 

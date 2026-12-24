@@ -4,7 +4,6 @@
   tools/work                      what is ready, best first
   tools/work list                 every job and its state
   tools/work brief [ID]           one job as a full brief to paste to anybody (the best ready one if no ID)
-                                  --with-story adds the text of the private pages, for somebody on another machine
   tools/work claim ID|next --as NAME     take it, or renew it if it is already yours
   tools/work start ID --as NAME          make (or find again) its worktree and branch, once it is yours
   tools/work release ID --as NAME        put it back
@@ -18,9 +17,6 @@ A claim is a git ref, refs/work/ID, made with git's own compare-and-swap, so of 
 same moment one is told no. It lasts 6 hours (--hours) and then anybody may take the job. A ref is seen by
 all worktrees of one clone and by no other clone. NAME is any label that tells agents apart; use no personal
 or machine names, because this is a public repository.
-
-The story is private. A card's 'story' names pages of it, which are links in the folder story/ of the shared
-git folder, to the files where they are written. A clone without them is told to ask whoever leads.
 """
 import argparse, json, re, subprocess, sys, time
 from pathlib import Path
@@ -28,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CARDS = ROOT / "work"
 STATES = ("open", "underway", "blocked", "done")
-AREAS = ("story", "missions", "teaching", "world", "helicopters", "awacs", "sound", "pages", "people", "remote",
+AREAS = ("missions", "teaching", "world", "helicopters", "sound", "people", "remote",
          "access", "speed", "web", "testing", "tools", "decision")
 FIELDS = ("title", "area", "rank", "size", "state", "needs", "skills", "files")
 PARTS = ("Why", "Good looks like", "Prove it")
@@ -61,7 +57,7 @@ class Card:
             if k not in self.of or not (self.of[k] or k in ("needs", "files")):
                 yield f"has no '{k}'"
         for k in self.of:
-            if k not in FIELDS + ("branch", "because", "story"):
+            if k not in FIELDS + ("branch", "because"):
                 yield f"has an unknown field '{k}'"
         if len(self.lines) != len(self.of):
             yield "names a field twice"
@@ -79,9 +75,6 @@ class Card:
             yield "is blocked, so needs 'because'"
         if self.state == "underway" and not self.of.get("branch"):
             yield "is underway, so needs 'branch'"
-        for page in self.of.get("story", "").split():
-            if not re.fullmatch(r"[a-z0-9-]+", page):
-                yield f"story should be names of pages, not '{page}'"
         for n in self.needs:
             if n not in cards:
                 yield f"needs '{n}', which is not a card"
@@ -175,33 +168,12 @@ def base():
     return "main" if git("cat-file", "-e", "main:tools/work", ok=True) is not None else git("rev-parse", "--short", "HEAD")
 
 
-def private(card, with_text):
-    """What a brief says about the private story, if the job needs it."""
-    names = card.of.get("story", "").split()
-    if not names:
-        return ""
-    # The bible holds for every page of the story.
-    if any(n.startswith("chapter-") for n in names) and "bible" not in names:
-        names.insert(0, "bible")
-    folder = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "story"
-    here = [folder / f"{n}.md" for n in names if (folder / f"{n}.md").exists()]
-    missing = [n for n in names if not (folder / f"{n}.md").exists()]
-    out = "\n## The private pages\n\nThe story is not public and may never be. Do not copy its words, names or events into a commit, a card, a\ntest, a file name or anything sent to another service. Read only; the writer owns these files.\n"
-    if here and not with_text:
-        out += "\n" + "\n".join(f"- read {p}" for p in here) + "\n"
-    if missing:
-        out += f"\nNot here: {', '.join(missing)}. Ask whoever leads for them before you begin. Do not guess what they say.\n"
-    if here and with_text:
-        out += "".join(f"\n### {p.stem}\n\n{p.read_text().strip()}\n" for p in here)
-    return out
-
-
-def brief(card, cs, cl, with_text=False):
+def brief(card, cs, cl):
     word, why = standing(card, cs, cl)
     careful = "".join(f"Careful: {s}.\n" for s in shared(card, cs, cl))
     print(f"""# Job {card.id}: {card.title}
 
-You are working on Guns Only, a graphic novel in which you fly the jet. The repository is public.
+You are working on Guns Only, a flight simulator over the real Alaska. The repository is public.
 Read AGENTS.md first (one page), then the pages of docs/game/ that it names for your kind of work.
 
 State: {word}{' ' + why if why else ''}. Size: {card.of.get('size')}. Skills: {card.of.get('skills')}.
@@ -209,7 +181,6 @@ Files you should expect to touch: {' '.join(card.files) or 'none yet'}
 {'Built on: ' + ', '.join(card.needs) if card.needs else 'Needs no other job.'}
 {careful}
 {card.body.strip()}
-{private(card, with_text)}
 ## How to work
 
 From the top of your checkout:
@@ -353,7 +324,6 @@ def main():
     p.add_argument("--hours", type=float, default=6)
     p.add_argument("--proof")
     p.add_argument("--trailer")
-    p.add_argument("--with-story", action="store_true")
     args = p.parse_args()
     if args.do in ("claim", "start", "release", "finish"):
         if not args.id or not args.name:
@@ -377,7 +347,7 @@ def main():
         some = [find(cs, args.id)] if args.id else ready(cs, cl)[:1]
         if not some:
             raise Refused("nothing is ready")
-        brief(some[0], cs, cl, args.with_story)
+        brief(some[0], cs, cl)
     elif args.do == "claim":
         claim(args, cs)
     elif args.do == "start":

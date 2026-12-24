@@ -51,7 +51,7 @@ pub fn lines(desk: &Desk, settings: &Settings, known: &Known, device: Device) ->
                 },
             ),
             Row::Radio => ("TRUCK RADIO, IN WORDS", on(settings.captions, "ON", "OFF"), "WHAT IT SAYS, WRITTEN SMALL"),
-            Row::Units => ("UNITS", on(c.metric, "KM/H AND METRES", "KNOTS AND FEET"), "PEOPLE IN THE STORY STILL SAY FEET"),
+            Row::Units => ("UNITS", on(c.metric, "KM/H AND METRES", "KNOTS AND FEET"), "PEOPLE ON THE RADIO STILL SAY FEET"),
             Row::Climb => ("TO CLIMB", on(c.up, "PUSH UP", "PULL BACK"), "A REAL STICK IS PULLED BACK"),
             Row::Hands => (
                 "HANDS",

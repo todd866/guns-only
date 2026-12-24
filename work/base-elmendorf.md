@@ -9,7 +9,7 @@ files: core/assets/scenery/ core/crates/guns-render/src/
 ---
 ## Why
 
-Every chapter starts here, at walking pace, where there is nowhere to hide.
+Most flights start here, at walking pace, where there is nowhere to hide.
 
 ## Good looks like
 

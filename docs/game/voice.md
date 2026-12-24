@@ -4,7 +4,7 @@
 
 - One breath to a line. A caption holds 111 bytes; most should use half.
 - British and Australian spelling in captions, buttons and docs. American speakers use American words: chips, airplane, gas. Everybody says "burner", never "afterburners engaged".
-- Name a term once with something that explains it, then use it. A guest should never be lost for more than one panel.
+- Name a term once with something that explains it, then use it. A guest should never be lost for more than a moment.
 - The game itself gives no praise. Real praise is "not bad", or a pause.
 - Buttons say what happens: Fly, Resume, Again. No exclamation marks outside slides.
 
@@ -57,4 +57,4 @@ Who you are calling, who you are, where you are, what you want. Then stop. Six t
 
 ## One thing never to joke about
 
-**No geese and no bird strikes anywhere near Porchlight or any radar aircraft.** In 1995 a real one hit geese as it left this same base, all 24 people aboard were lost, and their squadron still marks the day ([DVIDS](https://www.dvidshub.net/news/177283/families-mark-20-years-since-tragic-loss-awacs-crew)). Do not use its name or its callsign.
+**No geese and no bird strikes anywhere near a radar aircraft.** In 1995 a real one hit geese as it left this same base, all 24 people aboard were lost, and their squadron still marks the day ([DVIDS](https://www.dvidshub.net/news/177283/families-mark-20-years-since-tragic-loss-awacs-crew)). Do not use its name or its callsign.

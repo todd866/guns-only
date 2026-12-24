@@ -37,7 +37,7 @@ Everything that is not a platform shell, in Rust, with its rules modelled in Lea
 
 ## Missions
 
-`guns-app/src/mission` holds the flown parts of the story. Each has a start in the air going in, spoken lines while it is
+`guns-app/src/mission` holds the missions. Each has a start in the air going in, spoken lines while it is
 flown, and a plain `Record` of what happened coming out, for whatever comes next.
 
 | File | What it does |
@@ -342,7 +342,7 @@ words that anyone could make out.
 | `anthem.rs` | A real airman's anthem at a flypast: sung phrase by phrase as the mission says, over loudspeakers, on a radio or from the crowd |
 | `away.rs` | Distance: late, lower once past, dull, and cancelled in moving bands by the echo off the ground |
 | `ear.rs` | Plugs, headset, helmet and canopy, and the listener's own breath, heart and boots, which grow as the world goes |
-| `place.rs`, `room.rs`, `strike.rs` | The story's rooms, how they ring, and the things that happen in them |
+| `place.rs`, `room.rs`, `strike.rs` | Rooms, how they ring, and the things that happen in them |
 | `radio.rs` | What a set does to a voice. There are no voices yet |
 
 From the game: `app.play(Cue::GatePassed)` for anything heard once; `Cue` lists what there is. A page of the
@@ -358,7 +358,7 @@ Ninety jets are heard by themselves when enough of `Frame::others` are near with
 No boom is heard aboard or by a camera flying alongside. Tones are few and plain, as in a real headset.
 
 `cargo run --profile quick -p guns-audio --example hear -- FOLDER [PIECE]` writes a standard flight, every cue
-and each piece of the story to WAV files, and prints loudness, peaks, octave levels and what it costs. It
+and each place to WAV files, and prints loudness, peaks, octave levels and what it costs. It
 needs no graphics card and plays nothing. `--heard FILE OUT.wav [outside]` makes the sound of a flight that was
 really flown: the test of the slap writes one where `GUNS_HEARD` says.
 

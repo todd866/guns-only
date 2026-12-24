@@ -17,7 +17,7 @@ One stretch of moving water below the glacier, ten minutes at most and calm for 
 
 Not wanted: a clock, rapids, or falling ice that hurts anybody.
 
-Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first. No link to the story.
+Played by the television remote alone, held sideways, on the scheme in `docs/game/remote.md`, and by everything else. Nothing to read first.
 
 ## Prove it
 

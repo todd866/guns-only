@@ -6,7 +6,6 @@ state: open
 needs:
 skills: models
 files: core/assets/models/
-story: chapter-04
 ---
 ## Why
 

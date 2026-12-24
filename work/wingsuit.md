@@ -17,7 +17,7 @@ Step off a ridge above the glacier, fly down close to the ice, open the canopy, 
 
 It follows the scheme in `docs/game/remote.md`.
 
-Not wanted: a snowboard, other runs, or any link to the story. Those are later cards.
+Not wanted: a snowboard, or other runs. Those are later cards.
 
 ## Prove it
 

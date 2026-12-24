@@ -3,15 +3,14 @@
 
   tools/gate                    cards, words, terms, sources, private details, budgets: seconds, needs only Python
   tools/gate --full             that, then the core's tests, lints and the scripted demo: many minutes the first time
-  tools/gate --chapter 1        that chapter, played from start to finish by script
   tools/gate --pictures before  draw the demo's pictures before you change anything ...
   tools/gate --pictures after   ... and again after, with a page that shows them in pairs
   tools/gate --words FILE ...   only the words check, on these files
 
 Rules it reads: docs/game/terms.txt (spelling), docs/game/budgets.md (sizes), and private-words.txt in the
 shared git folder if there is one: one word or phrase a line that must never be published. That file is not
-in the repository, because it would publish them. The folder story/ beside it links to the private story, and
-nothing public may repeat eight words of it in a row, except chapters named in story/approved.
+in the repository, because it would publish them. The folder story/ beside it links to the private notes, and
+nothing public may repeat eight words of it in a row, except pages named in story/approved.
 """
 import argparse, html, re, subprocess, sys
 from pathlib import Path
@@ -148,15 +147,15 @@ def runs(text, length=8):
 
 
 def story():
-    """No eight words in a row from the private story, except from chapters named in story/approved."""
+    """No eight words in a row from the private notes, except from pages named in story/approved."""
     common = Path(run("git", "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
     folder = common / "story"
-    pages = [p for p in folder.glob("*.md") if re.match(r"chapter-|outline", p.name)] if folder.is_dir() else []
+    pages = [p for p in folder.glob("*.md") if p.stem not in ("slang", "procedures", "details", "checks", "radio")] if folder.is_dir() else []
     if not pages:
-        yield "note: the private story is not here, so nothing was compared with it"
+        yield "note: the private notes is not here, so nothing was compared with it"
         return
     allowed = (folder / "approved").read_text().split() if (folder / "approved").exists() else []
-    # Lines that were public before a chapter used them are nobody's secret.
+    # Lines that were public before the notes used them are nobody's secret.
     public = runs((GAME / "voice.md").read_text())
     secret = set().union(*(runs(p.read_text()) for p in pages if p.stem not in allowed)) - public
     for path in tracked("AGENTS.md", "README.md", "docs/game", "work", "core/crates", "apps"):
@@ -165,7 +164,7 @@ def story():
         except UnicodeDecodeError:
             continue
         if found := sorted(runs(text) & secret):
-            yield f"{name(path)} has words of the private story: \"{found[0]}\"" + (f" and {len(found) - 1} more runs" if len(found) > 1 else "")
+            yield f"{name(path)} has words of the private notes: \"{found[0]}\"" + (f" and {len(found) - 1} more runs" if len(found) > 1 else "")
 
 
 def budgets():
@@ -226,15 +225,6 @@ def demo():
     yield from draw(OUT / "demo")
 
 
-def chapter(n):
-    r = guns("play", n, OUT / f"chapter-{n}")
-    said = r.stdout + r.stderr
-    if "usage: guns" in said:
-        yield f"no chapter can be played by script yet: that is the job play-chapter-by-script"
-    elif r.returncode or f"end of chapter {n}" not in said.lower():
-        yield f"chapter {n} did not reach its end:\n" + "\n".join(said.splitlines()[-20:])
-
-
 def pictures(which):
     yield from draw(OUT / which)
     before, after = OUT / "before", OUT / "after"
@@ -258,7 +248,6 @@ FULL = {"tests": tests, "lints": lints, "demo": demo}
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--full", action="store_true")
-    p.add_argument("--chapter", type=int)
     p.add_argument("--pictures", choices=("before", "after"))
     p.add_argument("--words", nargs="+", type=lambda s: Path(s).resolve())
     args = p.parse_args()
@@ -266,8 +255,6 @@ def main():
         checks = {"words": lambda: words(args.words)}
     elif args.pictures:
         checks = {"pictures": lambda: pictures(args.pictures)}
-    elif args.chapter is not None:
-        checks = {f"chapter {args.chapter}": lambda: chapter(args.chapter)}
     else:
         checks = QUICK | (FULL if args.full else {})
     failed = 0

@@ -6,7 +6,6 @@ state: open
 needs: alaska-map
 skills: rust, models
 files: core/assets/scenery/ core/crates/guns-render/src/
-story: chapter-03
 ---
 ## Why
 

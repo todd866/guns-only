@@ -6,7 +6,6 @@ state: open
 needs: landing clouds-low mission-engine
 skills: rust, words
 files: core/crates/guns-app/src/mission/list.rs core/crates/guns-app/src/mission/words.txt
-story: chapter-02 radio checks
 ---
 ## Why
 

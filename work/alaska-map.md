@@ -10,7 +10,7 @@ branch: native-alaska
 ---
 ## Why
 
-The story happens in a real place, and people who know it will look for their road.
+The game happens in a real place, and people who know it will look for their road.
 
 ## Good looks like
 

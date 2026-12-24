@@ -10,7 +10,7 @@ branch: native-helo
 ---
 ## Why
 
-Chapter 5 puts the player in the Army's seat.
+A helicopter goes where nothing else on the map can.
 
 ## Good looks like
 

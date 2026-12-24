@@ -6,11 +6,10 @@ state: open
 needs: sound-engine
 skills: rust, sound
 files: core/crates/guns-audio/
-story: details
 ---
 ## Why
 
-A chapter begins on the ground, where every sound is close.
+A day begins on the ground, where every sound is close.
 
 ## Good looks like
 
