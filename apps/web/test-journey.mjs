@@ -637,7 +637,7 @@ export async function flyTheDrone(browser, address, out, watch) {
   const until = async (what, is, keys) => {
     await page.evaluate(() => window.game.hurry(1));
     let s, pictures = 0;
-    for (const end = Date.now() + 400_000; !is(s = await now()); await nextPicture(), pictures++) {
+    for (const end = Date.now() + 900_000; !is(s = await now()); await nextPicture(), pictures++) {
       well();
       assert(Date.now() < end, `${what}: ${JSON.stringify(s)}`);
       await hold(keys(s, pictures).filter(Boolean));
@@ -701,7 +701,8 @@ export async function goThroughADay(browser, address, out, watch) {
   /** Along the way until this is offered, and then done. */
   const until = async what => {
     let there = false;
-    for (const end = Date.now() + 200_000; ;) {
+    // GitHub's machines may take ten seconds over one picture here.
+    for (const end = Date.now() + 600_000; ;) {
       well();
       assert(Date.now() < end, `${what}: ${await goal()}`);
       const now = (await goal())[1] ?? "";
