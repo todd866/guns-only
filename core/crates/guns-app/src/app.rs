@@ -36,6 +36,7 @@ use crate::nordo::Nordo;
 use crate::radio::{self, Radio};
 use crate::runway::Runway;
 use crate::scene::{Kind, Outcome, Scene};
+use crate::safety::PullUp;
 use crate::settings::{LOUDEST, Settings, Steer};
 use crate::struggle::Struggle;
 use crate::when::{Conditions, SEPTEMBER_4, weather_over};
@@ -886,6 +887,7 @@ impl App {
                     helo.step(&land);
                     helo.frame(&land)
                 } else if let Some(pair) = &mut self.pair {
+                    pair.ships.iter_mut().for_each(|s| s.flight.pull_up = self.settings.pull_up);
                     pair.step(self.land.as_ref());
                     pair.first().frame().clone()
                 } else if let Some(back) = &mut self.back {
@@ -921,7 +923,9 @@ impl App {
                         None => intent,
                     };
                     self.flight.wing.help = if self.settings.help { wing::Help::All } else { wing::Help::None };
-                self.flight.step(&intent, self.land.as_ref());
+                    self.flight.pull_up = self.settings.pull_up;
+                    self.flight.mind_a_learner(self.school.first() || self.craft == Craft::Swift);
+                    self.flight.step(&intent, self.land.as_ref());
                     self.school.step(&self.flight.jet, self.land.as_ref());
                     let mut next = self.flight.frame(self.land.as_ref());
                     self.school.join(&mut next, self.land.as_ref());
@@ -2718,6 +2722,7 @@ impl App {
                 self.settings.sight = !self.settings.sight;
                 self.flight.body.on = self.settings.sight;
             }
+            Row::PullUp => self.settings.pull_up = if self.settings.pull_up == PullUp::Late { PullUp::Off } else { PullUp::Late },
             Row::Climb => comfort.up = !comfort.up,
             Row::Hands => {
                 comfort.reach = match comfort.reach {

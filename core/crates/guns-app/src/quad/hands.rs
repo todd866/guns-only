@@ -25,6 +25,8 @@ pub struct Hands {
     both: bool,
     landed: Option<[f32; 2]>,
     lever: f64,
+    /// How far down each pair of keys has come: right, ahead and round. Kept apart from the wish, which is forgotten before each picture.
+    keys: [f64; 3],
 }
 
 /// Seconds that a key takes to be all the way down, because it cannot be half pressed.
@@ -63,7 +65,9 @@ impl Hands {
                 let key = |now: f64, to: f64| if to == 0.0 { 0.0 } else { approach(if now * to < 0.0 { 0.0 } else { now.abs().max(0.12) * to }, to, dt / KEY) };
                 let climb = pair(key::W, key::S);
                 self.lever = (self.lever + 0.9 * climb * dt).clamp(0.0, 1.0);
-                *w = Wish { right: key(w.right, pair(key::RIGHT, key::LEFT)), ahead: key(w.ahead, pair(key::UP, key::DOWN)), turn: key(w.turn, pair(key::D, key::A)), climb, thrust: self.lever };
+                self.keys = [key(self.keys[0], pair(key::RIGHT, key::LEFT)), key(self.keys[1], pair(key::UP, key::DOWN)), key(self.keys[2], pair(key::D, key::A))];
+                let [right, ahead, turn] = self.keys;
+                *w = Wish { right, ahead, turn, climb, thrust: self.lever };
             }
         }
     }

@@ -173,7 +173,7 @@ impl Player {
         let climb = to_deg(jet.vel.elevation());
         let wanted_climb = ((level - jet.pos.y) / 6.0).clamp(-7.0, 9.0);
 
-        let showing = self.asked > h.late && soon > -0.55;
+        let showing = self.asked > h.late && soon > 0.5;
         let asked = photographs.ask().word();
         let burner = (showing || h.keen && (0.0..3.4).contains(&soon)) && (asked == "burner" || h.keen);
         let look = (showing || h.keen && (0.0..1.8).contains(&soon)) && (asked == "look" || h.keen) && soon < 2.0;

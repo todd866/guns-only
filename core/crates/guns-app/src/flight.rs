@@ -8,6 +8,7 @@ use crate::help::{Helper, Lean, Ring};
 use crate::land::Land;
 use crate::runway::{self, Fault, Landing, Rolling, Rollout, Runway, Touchdown};
 use crate::safety::Safety;
+pub use crate::safety::PullUp;
 use crate::thumb::{Thumb, ThumbPilot};
 use crate::wing::assist::Assist;
 use crate::wing::join;
@@ -52,6 +53,8 @@ pub struct Flight {
     thumb: Option<ThumbPilot>,
     helper: Option<Helper>,
     safety: Safety,
+    /// Whether anything keeps it off the ground at the last moment.
+    pub pull_up: PullUp,
     command: Command,
     tick: u64,
     /// Seconds since it met the ground.
@@ -251,6 +254,7 @@ impl Flight {
             thumb: None,
             helper: None,
             safety: Safety::default(),
+            pull_up: PullUp::default(),
             command: Command { g: 1.0, bank: 0.0, lever, rudder: 0.0, roll: Roll::Stick(0.0), alpha: None },
             tick: 0,
             crashed: None,
@@ -402,7 +406,7 @@ impl Flight {
             Leg::Final => self.runway.is_some_and(|r| runway::landing(&self.jet, &r)),
             _ => false,
         };
-        self.safety.watch(&self.jet, land, stick.override_limit || at_the_runway);
+        self.safety.watch(&self.jet, &stick, land, stick.override_limit || at_the_runway || self.pull_up == PullUp::Off);
         let is = self.safety.flying.is_some();
         if is {
             stick = self.safety.stick(&self.jet);
@@ -672,6 +676,11 @@ impl Flight {
                 self.crash(judged.and_then(|t| t.fault).or(missed));
             }
         }
+    }
+
+    /// Somebody is only learning, and is helped a little sooner.
+    pub fn mind_a_learner(&mut self, is: bool) {
+        self.safety.sooner = if is { crate::safety::LEARNING } else { 0.0 };
     }
 
     /// The one it has to do with now.

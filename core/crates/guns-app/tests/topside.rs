@@ -41,6 +41,7 @@ fn every_kind_of_player_finishes_on_every_device_and_better_ones_do_better() {
                 println!("     {:5.1} {:4.0} m top {:.2} fill {:.2} whole {:.1} | {} {:?}", p.score, p.sight.away, p.sight.top, p.sight.fill, p.sight.whole, p.caption.text, p.facts);
             }
             assert!(done, "{device:?} {skill:?} never finished");
+            assert!(r.crashes == 0 && caught == 0, "{device:?} {skill:?}: a pass that is flown out of in time is nobody else's business");
             scores.push(r.score);
         }
         assert!(scores.windows(2).all(|w| w[1] >= w[0] - 4.0), "{device:?} {scores:?}");

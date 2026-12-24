@@ -220,6 +220,8 @@ pub enum Row {
     Radio,
     /// Whether load dims sight.
     Sight,
+    /// Whether the jet pulls itself off the ground.
+    PullUp,
     Climb,
     Hands,
     Move,
@@ -254,7 +256,7 @@ impl Desk {
         if device != Device::Remote {
             rows.extend([Row::Easy, Row::Climb]);
         }
-        rows.extend([Row::Help, Row::Text, Row::Radio, Row::Units, Row::Sight]);
+        rows.extend([Row::Help, Row::Text, Row::Radio, Row::Units, Row::Sight, Row::PullUp]);
         // On the remote and a phone one hand is enough, and there is nothing to move.
         if !matches!(device, Device::Remote | Device::Touch) {
             rows.extend([Row::Hands, Row::Move]);
