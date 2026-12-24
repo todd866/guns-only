@@ -272,6 +272,9 @@ fn is_glass(material: u8) -> bool {
     matches!(MATERIALS[material as usize], "canopy_glass" | "hud_glass")
 }
 
+/// How far to each side of its middle a canopy is bent round into one piece, metres.
+const ONE_PIECE: f64 = 0.25;
+
 fn read_corners(glb: &Glb<'_>, from: &glb::Attributes, size: f64, owner: [u8; 4], into: &mut Vec<Corner>) -> Result<(), ModelError> {
     let pos = glb.directions(from.position)?;
     let normal = glb.directions(from.normal)?;
@@ -283,7 +286,11 @@ fn read_corners(glb: &Glb<'_>, from: &glb::Attributes, size: f64, owner: [u8; 4]
         return fault("corners without a normal or a texture position");
     }
     let flip = |v: V3| v3(-v.x, v.y, v.z);
-    into.extend((0..pos.len()).map(|i| Corner { pos: flip(pos[i]) * size, normal: flip(normal[i]).unit_or(V3::UP), uv: uv[i], owner }));
+    // The two halves of a canopy meet along the middle of it at an angle in the files, and in one piece of glass. From inside the
+    // sun would light one half of the picture and not the other.
+    let whole = MATERIALS[owner[1] as usize] == "canopy_glass";
+    let bent = |at: V3, n: V3| if whole { V3 { x: n.x * math::ramp((at.x * size).abs(), 0.0, ONE_PIECE), ..n } } else { n };
+    into.extend((0..pos.len()).map(|i| Corner { pos: flip(pos[i]) * size, normal: bent(pos[i], flip(normal[i])).unit_or(V3::UP), uv: uv[i], owner }));
     Ok(())
 }
 
