@@ -1,6 +1,6 @@
 //! `guns look FOLDER [WIDTHxHEIGHT] [loop,turn,barrel,split,valley|all] [desk|tv|phone]`: the same flight seen the old way and as the
 //! pilot looks by himself, from the seat and from behind, as strips: the old over the new, seat first. The four fly the same
-//! flight to the last bit, or it stops.
+//! flight to the last bit, or it stops. `guns look - WIDTHxHEIGHT cost` times the widths.
 
 use crate::offscreen::Stage;
 use crate::picture::Picture;
@@ -47,12 +47,49 @@ fn flown(what: &str, t: f64, jet: &JetFrame) -> (f64, Roll) {
 
 pub fn run(args: &[String]) {
     let folder = args.first().expect("a folder to write in");
-    std::fs::create_dir_all(folder).expect("the folder should be writable");
     let size = crate::size(args.get(1));
     let wanted = args.get(2).map_or("all", String::as_str);
+    if wanted == "cost" {
+        return cost(size);
+    }
+    std::fs::create_dir_all(folder).expect("the folder should be writable");
     let screen = args.get(3).map_or("desk", String::as_str);
     for what in ["loop", "turn", "barrel", "split", "valley"].into_iter().filter(|w| wanted == "all" || wanted.split(',').any(|a| a == *w)) {
         film(folder, size, what, screen);
+    }
+}
+
+/// What a wider picture costs: the same second of flight from the seat, drawn at each width, ahead and with the head up in a turn.
+fn cost(size: (u32, u32)) {
+    const PICTURES: u32 = 150;
+    let mut stage = Stage::open(size, Quality::MAC);
+    println!("on {}", stage.device_name());
+    for (map, go, name) in [(&maps::CANYON, Go::About, "the valley"), (&maps::ALASKA, Go::KnikArm, "over the Knik Arm"), (&maps::ALASKA, Go::Break06, "over Elmendorf")] {
+        let assets = Assets::read_with(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref(), map).expect("the game's files");
+        let ground = stage.load_all(&assets).expect("files that load");
+        for (way, turns) in [("look off\nwidth 60", false), ("look off\nwidth 66", false), ("look off\nwidth 78", false), ("look off\nwidth 90", false), ("look off\nwidth 60", true), ("look full\nwidth 78", true)] {
+            let mut app = App::new(Box::new(ground.clone()), format!("begun yes\npilot yes\nview cockpit\n{way}").as_bytes(), false);
+            app.set_shape(size);
+            app.fly_to(go, &DeviceInput::default());
+            app.bring_to_life(stage.land());
+            stage.clouds(&app.scene().weather);
+            let (mut time, mut pull) = (1.0, 0.0);
+            let mut frames = |app: &mut App, stage: &mut Stage, n: u32| {
+                let began = std::time::Instant::now();
+                for _ in 0..n {
+                    time += 1.0 / 60.0;
+                    let jet = app.frame().player;
+                    let (load, roll) = if turns { (5.0, Roll::To(deg(78.0))) } else { (1.0 - 3.0 * jet.vel.elevation(), Roll::To(0.0)) };
+                    app.advance(time, &hand(&jet, &mut pull, load, roll, 1.0 / 60.0));
+                    stage.show_life(app);
+                    stage.draw(&app.scene());
+                }
+                began.elapsed().as_secs_f64() * 1e3 / f64::from(n)
+            };
+            frames(&mut app, &mut stage, 120);
+            let took = frames(&mut app, &mut stage, PICTURES);
+            println!("{name:20} {:32} {took:6.2} ms", format!("{}{}", way.replace('\n', ", "), if turns { ", turning" } else { "" }));
+        }
     }
 }
 
