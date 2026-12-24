@@ -73,7 +73,7 @@ impl Count {
 fn flown(mut f: Flight, land: &dyn Land, seconds: f64, how: PullUp, mut pilot: impl FnMut(&Jet, f64) -> Wish) -> Count {
     f.pull_up = how;
     let mut last = -9.0;
-    let (mut c, mut was, mut wish) = (Count { lowest: f64::MAX, ..Default::default() }, false, Wish { bank: 0.0, g: 1.0, speed: 215.0 });
+    let (mut c, mut wish) = (Count { lowest: f64::MAX, ..Default::default() }, Wish { bank: 0.0, g: 1.0, speed: 215.0 });
     for tick in 0..(seconds / DT) as u32 {
         let t = f64::from(tick) * DT;
         if tick % 6 == 0 {
@@ -92,7 +92,6 @@ fn flown(mut f: Flight, land: &dyn Land, seconds: f64, how: PullUp, mut pilot: i
         c.held += if is { DT } else { 0.0 };
         c.g = c.g.max(if is { f.jet.lift_g } else { 0.0 });
         c.lowest = c.lowest.min(above(&f, land));
-        was = is;
     }
     c
 }
@@ -326,7 +325,7 @@ fn a_stick_held_into_the_ground_is_saved() {
             let pos = v3(x, land.ceiling(x, z, 1_500.0) + turn + speed * sin(deg(steep)) * 3.0 + 60.0, z);
             let mut f = at(pos, V3::from_heading(random.range(-3.1, 3.1), -deg(steep)), speed);
             f.jet.att = f.jet.att * Quat::from_heading_pitch_bank(0.0, 0.0, random.range(-1.6, 1.6));
-            let c = Controls { pitch: if seed % 3 == 0 { 0.0 } else { random.range(-0.6, 0.15) }, roll: if seed % 4 == 0 { random.range(-0.4, 0.4) } else { 0.0 }, throttle: random.range(0.4, 1.2), ..Default::default() };
+            let c = Controls { pitch: if seed.is_multiple_of(3) { 0.0 } else { random.range(-0.6, 0.15) }, roll: if seed.is_multiple_of(4) { random.range(-0.4, 0.4) } else { 0.0 }, throttle: random.range(0.4, 1.2), ..Default::default() };
             let (mut lowest, mut hard, mut took, mut since) = (f64::MAX, 0.0f64, 0, 0);
             for _ in 0..25 * 120 {
                 f.step(&Intent::Hands(c), land);

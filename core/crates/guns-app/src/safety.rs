@@ -10,13 +10,15 @@
 //! It can be too late for all of it, down a gorge with no way out or in a dive held too long. Then nothing helps.
 
 use crate::land::Land;
-use guns_core::math::{G0, atan2, cos, lerp, ramp, sin};
+use guns_core::math::{G0, atan2, cos, lerp, ramp, sin, sq};
 use guns_core::units::deg;
 use guns_core::{DT, V3};
 use guns_flight::{Jet, Power, Stick, corner_speed};
 
 /// Least height above the ground the way out may pass before it has to be flown, metres, at the jet's middle.
 const MARGIN: f64 = 7.0;
+/// With the wheels down he means to be near it.
+const WHEELS: f64 = 4.0;
 /// What the pilot is doing clears the ground if it passes this far over it.
 const OWN: f64 = 3.0;
 /// Sooner by this, metres, with somebody new in it, or in the trainer, where the man behind has to see it and take hold.
@@ -30,8 +32,10 @@ const BUSY: f64 = 2.5;
 const ROLLED: f64 = 0.8;
 /// The room he is left then, metres, and the doubt, seconds: less of both.
 const NEARLY: (f64, f64) = (4.0, 0.10);
-/// For so long after it has acted it is a little more careful, seconds.
-const WARY: f64 = 4.0;
+/// For so long after it has acted it is a little more careful, seconds, and each time that it has to act again meanwhile a little
+/// more, up to so many times: that is nobody who is flying.
+const WARY: f64 = 6.0;
+const OFTEN: u8 = 5;
 /// The pulls it may use, G: the first that clears is flown. The last moment is reckoned by the hardest.
 const PULLS: [f64; 5] = [2.5, 3.5, 4.5, 5.5, 6.5];
 const HARDEST: f64 = 7.5;
@@ -73,6 +77,8 @@ const WALL: f64 = 16.0;
 /// How far out the imagined way may be, seconds: of closing with the land for this share of it, and of going down for the rest.
 const DOUBT: f64 = 0.16;
 const LAND: f64 = 0.6;
+/// Faster than this there is more of it, m/s.
+const BRISK: f64 = 240.0;
 
 /// What the player has asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,6 +99,8 @@ pub struct Safety {
     rolled: f64,
     /// Seconds for which it goes on being careful, after it has had to act.
     wary: f64,
+    /// How often it has had to act again while it was.
+    again: u8,
     /// Which way out it has taken.
     how: How,
     pull: f64,
@@ -134,9 +142,12 @@ impl Safety {
             self.flying = None;
             return;
         }
-        let margin = MARGIN + self.sooner + if self.wary > 0.0 { RELIEF } else { 0.0 };
+        let margin = if jet.gear.down { WHEELS } else { MARGIN } + self.sooner + if self.wary > 0.0 { RELIEF * (1.0 + f64::from(self.again)) } else { 0.0 };
         let left = LEANS - self.flying.unwrap_or(0.0);
         self.wary = (self.wary - DT).max(0.0);
+        if self.wary == 0.0 && self.flying.is_none() {
+            self.again = 0;
+        }
         // Somebody who pulls hard, or has just begun to roll, is at it already, and is given all there is. The rest is for
         // whoever has stopped flying.
         let (rolls, pulls) = meant(jet, his);
@@ -156,8 +167,9 @@ impl Safety {
                 }
             }
             // The way out has to be long over by the time he would get there.
-            if !clears(jet, land, his, best.when + LONGER, if self.wary > 0.0 { margin } else { OWN + self.sooner }) {
+            if !self.clears(jet, land, his, best.when + LONGER, if self.wary > 0.0 { margin } else { OWN + self.sooner }) {
                 self.flying = Some(0.0);
+                self.again = if self.wary > 0.0 { (self.again + 1).min(OFTEN) } else { 0 };
                 self.choose(jet, land, ways_out(jet, his), margin);
             }
             return;
@@ -169,7 +181,7 @@ impl Safety {
         // Once he has had to be helped, his own stick has to do rather more than just clear.
         // Somebody new is given it back climbing, and with speed to do something with.
         let ready = self.sooner == 0.0 || jet.vel.elevation() > deg(BACK.0) && jet.cas() > BACK.1 * corner_speed(jet);
-        if ready && (more || over || clears(jet, land, his, begun.when + 2.0 * LONGER, margin + RELIEF)) {
+        if ready && (more || over || self.clears(jet, land, his, begun.when + 2.0 * LONGER, margin + RELIEF)) {
             (self.flying, self.wary) = (None, WARY);
             return;
         }
@@ -179,6 +191,20 @@ impl Safety {
         if begun.least > 0.0 { self.choose(jet, land, std::iter::once(self.how), margin) } else { self.choose(jet, land, ways_out(jet, his), margin) }
         // What it has is let go of slowly: a pull that comes and goes is no pull at all.
         self.pull = self.pull.max(had - EASES * DT);
+    }
+
+    /// What he is doing keeps him this far off the ground for so many seconds.
+    fn clears(&self, jet: &Jet, land: &dyn Land, stick: &Stick, until: f64, by: f64) -> bool {
+        let (roll, g) = meant(jet, stick);
+        let on = if roll.abs() < 0.3 {
+            &ROLLS_ON[..1]
+        } else if self.rolled > 2.0 * ROLLED {
+            // He goes round and round, and will.
+            &[f64::MAX]
+        } else {
+            &ROLLS_ON[..]
+        };
+        on.iter().any(|on| imagine(jet, land, Way::His(roll, *on, g), until, 0.0).least > by)
     }
 
     /// The climb to settle at.
@@ -207,7 +233,8 @@ impl Safety {
 
     /// The way out itself.
     pub fn stick(&self, jet: &Jet) -> Stick {
-        let power = Power::Speed(corner_speed(jet));
+        // On the way to a runway it does not leave him with twice the speed he can land at.
+        let power = Power::Speed(if jet.gear.down { 1.25 * jet.approach_speed() } else { corner_speed(jet) });
         if self.how != How::Upright && self.flying.is_some_and(|t| t < LEANS) {
             let bank = if let How::Round(side) = self.how { side * STEEP } else { jet.lift_bank() };
             return Stick { roll: roll_to(jet, bank), g: Some(self.pull), power, ..Default::default() };
@@ -236,14 +263,9 @@ fn ways_out(jet: &Jet, stick: &Stick) -> impl Iterator<Item = How> + Clone {
     let bank = jet.lift_bank();
     let side = if stick.roll.abs() > 0.3 { stick.roll } else { bank };
     let turns = stick.roll.abs() > 0.3 || bank.abs() > 0.5;
+    // On its back the jet pulls itself into the ground.
+    let turns = turns && bank.abs() < STEEP + 0.3;
     [How::Upright, How::Leaning, How::Round(1f64.copysign(side))].into_iter().take(if turns { 3 } else { 1 })
-}
-
-/// What he is doing keeps him this far off the ground for so many seconds.
-fn clears(jet: &Jet, land: &dyn Land, stick: &Stick, until: f64, by: f64) -> bool {
-    let (roll, g) = meant(jet, stick);
-    let many = if roll.abs() < 0.3 { 1 } else { ROLLS_ON.len() };
-    ROLLS_ON[..many].iter().any(|on| imagine(jet, land, Way::His(roll, *on, g), until, 0.0).least > by)
 }
 
 /// What the stick means, before the jet has done it: how fast to roll, radians a second, and how hard to pull.
@@ -296,6 +318,8 @@ fn imagine(jet: &Jet, land: &dyn Land, way: Way, seconds: f64, doubt: f64) -> Pa
     let pull_per_speed = lerp(0.78, 0.97, quick) * jet.pull_available() / (speed * speed).max(1.0);
     let mut before = pos.y - land.height(pos.x, pos.z);
     let mut out = Pass { least: before.min(pos.y - land.roof(pos.x, pos.z, WALL)), when: 0.0 };
+    // The faster, the further out it can be.
+    let doubt = doubt * sq((speed / BRISK).max(1.0));
     let (mut closing, mut sinking) = (0.0f64, 0.0f64);
     let mut t = 0.0;
     while t < seconds {
