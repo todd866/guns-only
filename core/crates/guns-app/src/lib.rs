@@ -48,6 +48,7 @@ pub mod nordo;
 pub mod tow;
 pub mod wheels;
 mod pace;
+pub mod pads;
 pub mod pair;
 pub mod props;
 pub mod quad;

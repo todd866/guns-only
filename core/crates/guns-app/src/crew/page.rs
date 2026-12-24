@@ -145,7 +145,7 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role, s: &Shown
             let button = match crew.devices[i] {
                 Device::Remote => "IN THE MENU",
                 Device::Keyboard | Device::None => "X",
-                _ => "Y",
+                _ => "Ⓨ",
             };
             vec![(button, "CHANGE SEATS", crew.forgets(i, Use::Seats) as f32)].into_iter().filter(|r| r.2 > 0.0).collect()
         }
@@ -165,7 +165,7 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role, s: &Shown
     let (words, ink) = match (role, computer) {
         // The empty seat asks for somebody.
         _ if gone => ("CONTROLLER LOST".to_string(), AMBER),
-        (_, true) if place.is_none() => ("SECOND CONTROLLER: PRESS A".to_string(), GREEN),
+        (_, true) if place.is_none() => ("SECOND CONTROLLER: PRESS Ⓐ".to_string(), GREEN),
         (_, true) => ("PRESS ANYTHING TO TAKE IT".to_string(), QUIET),
         (Role::Pilot, _) => pilot_now(crew, flight),
         (Role::Winch, _) => winch_now(crew, flight),
@@ -236,7 +236,7 @@ fn spoken(crew: &Crew, place: Option<usize>, call: &str) -> String {
     let button = match device(crew, place) {
         Device::Remote => "MIDDLE",
         Device::Keyboard => "ENTER",
-        _ => "A",
+        _ => "Ⓐ",
     };
     let words = match call {
         "crew.final" => "ON FINAL APPROACH",
@@ -266,7 +266,7 @@ fn middle(o: &mut Overlay, crew: &Crew) {
         let words = match device(crew, other) {
             Device::Remote => "IN THE MENU: YES",
             Device::Keyboard => "X: YES",
-            _ => "Y: YES",
+            _ => "Ⓨ: YES",
         };
         line(o, 440.0, other, words, GREEN);
         return;
@@ -300,7 +300,7 @@ fn result(o: &mut Overlay, crew: &Crew) {
         o.text(line, [centre, top + 122.0 + 42.0 * i as f32], Align::Middle, 25.0, if good { WHITE } else { AMBER });
     }
     let playing = || (0..4).filter(|i| crew.people[*i]);
-    let button = if playing().all(|i| crew.devices[i] == Device::Remote) { "MIDDLE" } else if playing().all(|i| crew.devices[i] == Device::Keyboard) { "ENTER" } else { "A" };
+    let button = if playing().all(|i| crew.devices[i] == Device::Remote) { "MIDDLE" } else if playing().all(|i| crew.devices[i] == Device::Keyboard) { "ENTER" } else { "Ⓐ" };
     let again = match crew.many() {
         1 => "AGAIN, IN THE OTHER SEAT",
         2 => "AGAIN, IN EACH OTHER'S SEATS",

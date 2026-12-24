@@ -75,6 +75,24 @@ In the pause menu for a remote, because other hands have a button for them: the 
 **Where the scheme does not quite fit:** on foot nothing is faster or slower, so Play/Pause is the other view there. And where the ring says words as well
 as steering (the hoist, the ramp, no radio), a press is a word and only a resting thumb steers.
 
+## A controller does as well, for everything
+
+Whatever we put on the television can be played from beginning to end with **the remote alone, or with an ordinary controller alone.** Neither may
+need the other.
+
+- **Take up either at any moment.** One person changes with a press, once the other has been still for half a second, and that press does nothing
+  else in the air. The words on the screen follow at once. In something for two, one may have the remote and the other a controller.
+- **Count on nothing beyond Apple's ordinary controller:** two sticks, a cross, four buttons, two shoulders, two triggers and Menu. No paddles,
+  motion, rumble or touch. A click of a stick, Options, Share and Home may be missing, so what they do must be in the pause menu as well.
+- **Triggers may be only on and off.** Nothing may need half of one: hold it for longer, or let the two of them move a lever.
+- **The four buttons go by where they lie,** not by their letters. Where a maker prints them elsewhere, or nobody can tell, the screen draws the four with
+  the right one full. The page of help has "swap A and B, X and Y", kept for that kind of controller, for when they arrive the wrong way about.
+- **Sticks do not always come back to the middle.** Where one lies still is taken as its middle, when it is connected and in the menus, and never in
+  the air, where somebody may be holding it there.
+
+`core/crates/guns-app/src/pads.rs` does this, and `tests/pads.rs` plays a whole day and ten missions on the poorest controller we could think of, with a
+remote lying beside it.
+
 ## Taking it to another game
 
 - `apps/apple/Shared/SidewaysRemote.swift` stands alone. It finds the remote, turns it whichever way round it is held, and gives a stick and seven

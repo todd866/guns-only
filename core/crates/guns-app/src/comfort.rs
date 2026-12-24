@@ -1,6 +1,7 @@
 //! Making the game fit a person: size of lettering, units, which hand, which way is up, and which button does
 //! what. All of it is applied to the controls before anything else reads them, so nothing else has to know.
 
+use crate::pads::KINDS;
 use crate::remote::End;
 use guns_core::{Device, DeviceInput, button, key};
 
@@ -45,6 +46,10 @@ pub struct Comfort {
     pub(crate) tilted: bool,
     /// Which hand has the ring of a remote that is held sideways.
     pub ring: End,
+    /// Controllers, by model, whose A comes as B and whose X comes as Y.
+    pub faces: [Option<u32>; KINDS],
+    /// Whether whoever has the menu holds one of them.
+    pub(crate) turned: bool,
 }
 
 const REACH: [(&str, Reach); 3] = [("both", Reach::Both), ("left", Reach::Left), ("right", Reach::Right)];
@@ -57,6 +62,11 @@ impl Comfort {
             "text" => self.large = word() == "large",
             "units" => self.metric = word() == "metric",
             "climb" => self.up = word() == "up",
+            "faces" => {
+                if let (Ok(model), Some(room)) = (word().parse(), self.faces.iter_mut().find(|f| f.is_none())) {
+                    *room = Some(model);
+                }
+            }
             "ring" => self.ring = if word() == "right" { End::Right } else { End::Left },
             "hands" => {
                 let w = word();
@@ -87,6 +97,9 @@ impl Comfort {
         if self.ring == End::Right {
             out += "ring right\n";
         }
+        for model in self.faces.iter().flatten() {
+            out += &format!("faces {model}\n");
+        }
         for s in self.swaps.iter().flatten() {
             out += &format!("swap {} {} {}\n", pick(s.kind == Kind::Key, "key", "button"), s.a, s.b);
         }
@@ -108,6 +121,17 @@ impl Comfort {
     }
     pub fn put_back(&mut self) {
         self.swaps = Default::default();
+    }
+
+    /// The four buttons of this model are the other way about, or are not after all.
+    pub fn change_faces(&mut self, model: u32) {
+        if let Some(it) = self.faces.iter_mut().find(|f| **f == Some(model)) {
+            *it = None;
+        } else {
+            // With no room the one that was told of first is forgotten.
+            let room = self.faces.iter().position(Option::is_none).unwrap_or(0);
+            self.faces[room] = Some(model);
+        }
     }
 
     /// Where on the hardware a control is now, by bit number.
@@ -230,6 +254,8 @@ pub enum Row {
     Climb,
     /// Which way round a remote is held.
     Ring,
+    /// A for B, and X for Y, on this kind of controller.
+    Faces,
     Hands,
     Move,
     PutBack,
@@ -261,6 +287,9 @@ impl Desk {
         let mut rows = vec![Row::Done, Row::Controls, Row::Pilot];
         // The remote is always easy.
         rows.extend(if device == Device::Remote { [Row::Ring, Row::Climb] } else { [Row::Easy, Row::Climb] });
+        if device == Device::Pad {
+            rows.push(Row::Faces);
+        }
         rows.extend([Row::Help, Row::Text, Row::Radio, Row::Units, Row::Sight]);
         // On the remote and a phone one hand is enough, and there is nothing to move.
         if !matches!(device, Device::Remote | Device::Touch) {
@@ -312,7 +341,7 @@ mod tests {
 
     #[test]
     fn what_is_written_is_read_back() {
-        let mut c = Comfort { large: true, metric: true, up: true, reach: Reach::Right, ring: End::Right, ..Default::default() };
+        let mut c = Comfort { large: true, metric: true, up: true, reach: Reach::Right, ring: End::Right, faces: [Some(9), Some(u32::MAX), None, None], ..Default::default() };
         c.swap(Kind::Key, 1, 6);
         c.swap(Kind::Button, 0, 3);
         assert_eq!(read(&c.write()), c);

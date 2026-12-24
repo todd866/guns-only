@@ -4,6 +4,11 @@
 /// Lines separated by `|`; each point is two digits, x then y, up from the foot of the letter.
 fn strokes(glyph: char) -> &'static str {
     match glyph {
+        // A button by its letter. [`write`] can draw the place instead.
+        'Ⓐ' => strokes('A'),
+        'Ⓑ' => strokes('B'),
+        'Ⓧ' => strokes('X'),
+        'Ⓨ' => strokes('Y'),
         'A' => "00 04 26 44 40|02 42",
         'B' => "00 06 36 45 44 33 03|33 42 41 30 00",
         'C' => "45 36 16 05 01 10 30 41",
@@ -67,6 +72,17 @@ fn strokes(glyph: char) -> &'static str {
     }
 }
 
+/// The four buttons as they lie, with one of them full: the near one, the right, the left and the far one.
+fn places(glyph: char) -> &'static str {
+    match glyph {
+        'Ⓐ' => "10 30 32 12 10|20 22|11 31|03 03|43 43|26 26",
+        'Ⓑ' => "22 42 44 24 22|32 34|23 43|20 20|03 03|26 26",
+        'Ⓧ' => "02 22 24 04 02|12 14|03 23|20 20|43 43|26 26",
+        'Ⓨ' => "14 34 36 16 14|24 26|15 35|20 20|03 03|43 43",
+        _ => "",
+    }
+}
+
 /// From one letter to the next, in grid steps.
 const ADVANCE: f32 = 5.6;
 const TALL: f32 = 6.0;
@@ -82,11 +98,12 @@ pub fn draws(letter: char) -> bool {
     !strokes(letter.to_ascii_uppercase()).is_empty()
 }
 
-/// Hands over every line of the text, from its foot at the left, in multiples of the height of its
+/// Hands over every line of the text, with the four buttons as letters or `by_place`, from its foot at the left, in multiples of the height of its
 /// capitals. Small letters are drawn as capitals.
-pub fn write(text: &str, mut line: impl FnMut([f32; 2], [f32; 2])) {
+pub fn write(text: &str, by_place: bool, mut line: impl FnMut([f32; 2], [f32; 2])) {
     for (i, letter) in text.chars().enumerate() {
-        for stroke in strokes(letter.to_ascii_uppercase()).split('|') {
+        let place = if by_place { places(letter) } else { "" };
+        for stroke in if place.is_empty() { strokes(letter.to_ascii_uppercase()) } else { place }.split('|') {
             let mut points = stroke.split_ascii_whitespace().map(|p| {
                 let digit = |k: usize| f32::from(p.as_bytes()[k] - b'0');
                 [(i as f32 * ADVANCE + digit(0)) / TALL, digit(1) / TALL]
@@ -106,9 +123,9 @@ mod tests {
 
     #[test]
     fn every_letter_stays_on_the_grid() {
-        for letter in ('A'..='Z').chain('0'..='9').chain(".,:-+/()<>=!?\"'%&@#$*_;".chars()) {
+        for letter in ('A'..='Z').chain('0'..='9').chain(".,:-+/()<>=!?\"'%&@#$*_;ⒶⒷⓍⓎ".chars()) {
             let mut lines = 0;
-            write(&letter.to_string(), |a, b| {
+            write(&letter.to_string(), true, |a, b| {
                 lines += 1;
                 for p in [a, b] {
                     assert!((0.0..=0.67).contains(&p[0]) && (0.0..=1.0).contains(&p[1]), "{letter}");

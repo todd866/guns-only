@@ -57,7 +57,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, c: &Closed) {
     }
     if c.is_due() {
         let how = match v.device {
-            guns_core::Device::Pad => "A",
+            guns_core::Device::Pad => "Ⓐ",
             guns_core::Device::Remote => "MIDDLE:",
             guns_core::Device::Touch => "TAP HERE",
             _ => "SPACE",

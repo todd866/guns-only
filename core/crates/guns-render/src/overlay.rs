@@ -24,6 +24,8 @@ pub struct Overlay {
     strokes: Vec<Stroke>,
     scale: f32,
     pub width: f32,
+    /// Draw the four buttons of a controller as they lie, and not by letters that may be printed elsewhere on this one.
+    pub by_place: bool,
 }
 
 pub const HEIGHT: f32 = 1080.0;
@@ -41,7 +43,7 @@ pub type Ink = [f32; 4];
 impl Overlay {
     pub fn new(display: (u32, u32)) -> Overlay {
         let scale = display.1.max(1) as f32 / HEIGHT;
-        Overlay { strokes: Vec::new(), scale, width: display.0 as f32 / scale }
+        Overlay { strokes: Vec::new(), scale, width: display.0 as f32 / scale, by_place: false }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -106,7 +108,7 @@ impl Overlay {
     pub fn text(&mut self, text: &str, at: [f32; 2], align: Align, height: f32, ink: Ink) {
         let wide = lettering::width(text) * height;
         let left = at[0] - wide * [0.0, 0.5, 1.0][align as usize];
-        lettering::write(text, |a, b| {
+        lettering::write(text, self.by_place, |a, b| {
             let place = |p: [f32; 2]| [left + p[0] * height, at[1] - p[1] * height];
             self.line(place(a), place(b), height * 0.11, ink);
         });

@@ -86,13 +86,15 @@ typedef struct GunsInput {
 } GunsInput;
 
 // The most that can be reported at once.
+#define GUNS_MODEL_UNSURE (1u << 31)
 #define GUNS_HANDS 8u
 
 // One thing that somebody holds. The app gives each a number when it first sees it and never uses a number
 // twice. The game decides who it belongs to.
 typedef struct GunsHeld {
     uint32_t id;
-    uint32_t model; // the same for two of one kind, so that one that comes back is known again; 0 if unknown
+    uint32_t model; // the same for two of one kind, so that one that comes back is known again; 0 if unknown.
+                    // With the top bit set nobody can say what is printed on its buttons
     GunsInput input;
 } GunsHeld;
 

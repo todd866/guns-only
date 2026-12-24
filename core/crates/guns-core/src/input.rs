@@ -116,10 +116,13 @@ pub struct DeviceInput {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Held {
     pub id: u32,
-    /// The same for two of one model, so that a controller that comes back can be known again. 0 when nothing is known.
+    /// The same for two of one model, so that a controller that comes back can be known again. 0 when nothing is known. With
+    /// [`UNSURE`] in it the letters on its buttons may not lie where most makers put them.
     pub model: u32,
     pub input: DeviceInput,
 }
+
+pub const UNSURE: u32 = 1 << 31;
 
 /// The most that a shell reports at once: four controllers, a remote or two, and a keyboard.
 pub const HANDS: usize = 8;

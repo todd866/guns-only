@@ -282,7 +282,7 @@ fn named(o: &mut Overlay, names: &[&str], hold: &Hold, [x, y]: [f32; 2], tall: f
     for name in names {
         let wide = button(name, tall);
         let at = [left + wide * 0.5, y];
-        if hold.device == Device::Pad && name.len() == 1 {
+        if hold.device == Device::Pad && name.chars().count() == 1 {
             // Round, as it is in the hand.
             let r = wide * 0.5 - 3.0 * sway(hold.time);
             knob(o, at, r, [LIVE[0], LIVE[1], LIVE[2], 0.08 + 0.25 * sway(hold.time)]);
@@ -325,9 +325,9 @@ fn pad(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32)
             knob(o, [x, y - tall * 0.08], tall * 0.13, QUIET);
             o.text(fly, [x, y + tall * 0.42], Align::Middle, letters, QUIET);
         }
-        Move::Press => named(o, &["A"], hold, [x, y], tall),
+        Move::Press => named(o, &["Ⓐ"], hold, [x, y], tall),
         Move::Named(_) | Move::Clicks(_) => {}
-        Move::Wheels if right => key_cap(o, [x, y], [tall * 0.6; 2], "Y", true, sway(hold.time)),
+        Move::Wheels if right => key_cap(o, [x, y], [tall * 0.6; 2], "Ⓨ", true, sway(hold.time)),
         Move::Wheels => {
             // The cross, pressed at the bottom.
             let (arm, s) = (tall * 0.17, sway(hold.time));
@@ -601,7 +601,7 @@ pub fn point_out(o: &mut Overlay, [x0, y0, x1, y1]: [f32; 4], age: f32) {
 /// The button that says it again, for the card and the menu.
 pub fn again_button(device: Device) -> &'static str {
     match device {
-        Device::Pad => "B",
+        Device::Pad => "Ⓑ",
         Device::Remote => "THE MIDDLE",
         Device::Touch => "TAP THE WORDS",
         _ => "H",
@@ -611,7 +611,7 @@ pub fn again_button(device: Device) -> &'static str {
 /// The way past the first flight for those who fly, in one press.
 pub fn way_out(device: Device) -> &'static str {
     match device {
-        Device::Pad => "I ALREADY FLY: PRESS Y",
+        Device::Pad => "I ALREADY FLY: PRESS Ⓨ",
         Device::Remote => "I ALREADY FLY: BACK, THEN SKIP",
         Device::Touch => "I ALREADY FLY: TAP HERE",
         _ => "I ALREADY FLY: PRESS P",

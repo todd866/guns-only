@@ -33,6 +33,7 @@ pub fn lines(desk: &Desk, settings: &Settings, known: &Known, device: Device) ->
             Row::Units => ("UNITS", on(c.metric, "KM/H AND METRES", "KNOTS AND FEET"), "PEOPLE IN THE STORY STILL SAY FEET"),
             Row::Climb => ("TO CLIMB", on(c.up, "PUSH UP", "PULL BACK"), "A REAL STICK IS PULLED BACK"),
             Row::Ring => ("REMOTE, WHILE YOU PLAY", on(c.ring == End::Left, "RING ON THE LEFT", "RING ON THE RIGHT"), "HELD SIDEWAYS. UPRIGHT IN THE MENUS"),
+            Row::Faces => ("SWAP A AND B, X AND Y", on(c.turned, "YES", "NO"), "IF THE NEAR ONE OF THE FOUR DOES NOT CHOOSE. FOR THIS KIND OF CONTROLLER"),
             Row::Hands => (
                 "HANDS",
                 match c.reach {
@@ -43,7 +44,7 @@ pub fn lines(desk: &Desk, settings: &Settings, known: &Known, device: Device) ->
                 match (device, c.reach) {
                     (_, Reach::Both) => "ONE HAND CAN DO ALL OF IT, IF YOU LIKE",
                     (Device::Pad, Reach::Left) => "STICK FLIES, CLICK IT TO LOOK. LB FASTER, LT SLOWER",
-                    (Device::Pad, Reach::Right) => "STICK FLIES, CLICK IT TO LOOK. RB FASTER, RT SLOWER, Y WHEELS",
+                    (Device::Pad, Reach::Right) => "STICK FLIES, CLICK IT TO LOOK. RB FASTER, RT SLOWER, Ⓨ WHEELS",
                     (_, Reach::Left) => "W A S D FLY. T, G: SPEED. R: WHEELS. HOLD SPACE TO LOOK",
                     (_, Reach::Right) => "ARROWS FLY. P, L: SPEED. K: WHEELS. HOLD ENTER TO LOOK",
                 },

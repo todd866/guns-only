@@ -152,7 +152,7 @@ fn to_try(o: &mut Overlay, b: &Back, v: &View, k: f32) {
 /// Nothing is said twice: see [`to_try`].
 fn hint(b: &Back, [driver, ramp]: [bool; 2]) -> String {
     let press = match b.pilot.map_or(Device::None, |i| b.devices[i]) {
-        Device::Pad => "A",
+        Device::Pad => "Ⓐ",
         Device::Remote => "MIDDLE",
         Device::Touch => "TAP",
         _ => "SPACE",
@@ -202,7 +202,7 @@ fn paint(o: &mut Overlay, b: &Back, v: &View) {
 fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
     let device = b.master.map_or(Device::None, |i| b.devices[i]);
     let keys = match device {
-        Device::Pad => ["X", "Y", "RB", "A", "B"],
+        Device::Pad => ["Ⓧ", "Ⓨ", "RB", "Ⓐ", "Ⓑ"],
         Device::Remote => ["LEFT", "FAR SIDE", "NEAR SIDE", "MIDDLE", "RIGHT"],
         Device::Touch => [""; 5],
         _ => ["J", "I", "H", "K", "L"],
@@ -332,7 +332,7 @@ pub(crate) fn card(o: &mut Overlay, title: &str, rows: &[(String, bool)], foot: 
 
 fn keys(device: Device) -> [&'static str; 2] {
     match device {
-        Device::Pad => ["A", "X"],
+        Device::Pad => ["Ⓐ", "Ⓧ"],
         Device::Remote => ["MIDDLE", "PLAY / PAUSE"],
         Device::Touch => ["TAP LEFT", "TAP RIGHT"],
         _ => ["ENTER", "R"],

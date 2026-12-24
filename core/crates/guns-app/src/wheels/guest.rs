@@ -107,7 +107,7 @@ impl Guest {
             }
             ((2.2 * off).clamp(-1.0, 1.0), ((fast - speed) * 0.5).clamp(-0.8, 1.0))
         };
-        self.stuck = if go > 0.3 && speed < 0.4 && !w.hands.gentle { self.stuck + 1.0 / 60.0 } else { 0.0 };
+        self.stuck = if go > 0.3 && speed.abs() < 0.4 && !w.hands.gentle { self.stuck + 1.0 / 60.0 } else { 0.0 };
         if self.stuck > 1.2 {
             (self.stuck, self.backs) = (0.0, 2.2);
         }

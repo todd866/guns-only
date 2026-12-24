@@ -95,7 +95,7 @@ fn rooms(o: &mut Overlay, t: &Tow, v: &View, k: f32) {
 
 fn press(device: Device) -> &'static str {
     match device {
-        Device::Pad => "A",
+        Device::Pad => "Ⓐ",
         Device::Remote => "MIDDLE",
         Device::Touch => "TAP LEFT",
         _ => "SPACE",
@@ -103,7 +103,7 @@ fn press(device: Device) -> &'static str {
 }
 fn other(device: Device) -> &'static str {
     match device {
-        Device::Pad => "X",
+        Device::Pad => "Ⓧ",
         Device::Remote => "PLAY / PAUSE",
         Device::Touch => "TAP RIGHT",
         _ => "X",
@@ -121,7 +121,7 @@ fn hint(t: &Tow) -> (String, bool) {
     }
     if t.stop.is_some() {
         return if t.is_still() && t.drives() {
-            let back = match device { Device::Pad => "Y", Device::Remote => "PLAY / PAUSE", Device::Touch => "", _ => "R" };
+            let back = match device { Device::Pad => "Ⓨ", Device::Remote => "PLAY / PAUSE", Device::Touch => "", _ => "R" };
             (if back.is_empty() { "GO ON WHEN YOU HAVE LOOKED".into() } else { format!("GO ON WHEN YOU HAVE LOOKED      {back}: TEN FEET BACK") }, false)
         } else { ("STOP".into(), true) };
     }

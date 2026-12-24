@@ -31,7 +31,9 @@ final class Controls {
         private static func model(of controller: GCController) -> UInt32 {
             let name = (controller.vendorName ?? "") + "/" + controller.productCategory
             let hash = name.utf8.reduce(2_166_136_261 as UInt32) { ($0 ^ UInt32($1)) &* 16_777_619 }
-            return max(hash, 1)
+            // What these print on the four buttons is not where Apple's names have it, or cannot be told.
+            let unsure = ["8bitdo", "nintendo", "switch", "joy-con"].contains { name.lowercased().contains($0) }
+            return max(hash & ~GUNS_MODEL_UNSURE, 1) | (unsure ? GUNS_MODEL_UNSURE : 0)
         }
 
         func press(_ button: UInt32, down: Bool) {

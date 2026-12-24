@@ -6,6 +6,9 @@ use guns_core::{Device, DeviceInput, Held, button};
 pub const PLACES: usize = 4;
 /// A first controller left alone for this long, in something that one person flies, has been put down for another.
 const PUT_DOWN: f64 = 6.0;
+/// One person with a remote and a controller changes between them quicker than that: a press, once the other has been still for
+/// as long as it takes to reach.
+const REACHES: f64 = 0.5;
 
 /// Buttons that say "me too". Back opens the menu for anybody, and Play on a remote may be meant for the music.
 const JOINS: u32 = button::A | button::B | button::X | button::Y | button::LB | button::RB | button::OPTIONS | button::CLICK;
@@ -70,6 +73,9 @@ impl Couch {
     }
     pub fn device(&self, place: usize) -> Device {
         self.places.get(place).copied().flatten().map_or(Device::None, |p| p.device)
+    }
+    pub fn model(&self, place: usize) -> u32 {
+        self.places.get(place).copied().flatten().map_or(0, |p| p.model)
     }
     /// Whose this controller is, for its lamp and its motors.
     pub fn place_of(&self, id: u32) -> Option<usize> {
@@ -166,6 +172,11 @@ impl Couch {
             return;
         }
         let alone = self.people() == 1;
+        let other_kind = self.places[0].is_some_and(|p| p.idle > REACHES && p.device != Device::from_u32(h.input.device));
+        if alone && !shared && other_kind && h.input.pressed & !button::MENU != 0 {
+            self.places[0] = Some(Place::of(h));
+            return;
+        }
         if alone && !shared && self.places[0].is_some_and(|p| p.idle > PUT_DOWN) {
             if in_use(&h.input) {
                 self.places[0] = Some(Place::of(h));

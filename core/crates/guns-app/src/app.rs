@@ -42,6 +42,7 @@ use crate::struggle::Struggle;
 use crate::when::{Conditions, SEPTEMBER_4, weather_over};
 use crate::sound::Sound;
 use crate::thumb::{SPEED_START, Thumb};
+use crate::pads::{self, Pads};
 use crate::remote::{self, End, Flags};
 use crate::remote_art;
 use crate::tilt::{Reading, Tilt};
@@ -100,7 +101,7 @@ struct Veil {
 /// After the first mission, while they fly on.
 const MORE: &str = "MORE TO FLY IS IN THE MENU";
 /// To somebody who joins while one person flies.
-const TOGETHER: &str = "PLAYER 2 IS IN. A: FLY THE HOIST TOGETHER";
+const TOGETHER: &str = "PLAYER 2 IS IN. Ⓐ: FLY THE HOIST TOGETHER";
 /// The first thing said, except on a phone.
 /// Pounds. Ours, for flying near home: a real pair comes with each day's briefing.
 const JOKER: f64 = 5_000.0;
@@ -282,6 +283,7 @@ pub struct App {
     note: Option<(&'static str, f64)>,
     /// Whether a remote is held for play, and for how long it has been. And what is to be said of what happens by itself.
     held: (bool, f64),
+    pads: Pads,
     flags: Flags,
     /// Seconds that the tower has waited for an answer.
     asked: f64,
@@ -448,6 +450,7 @@ impl App {
             // The first flight has better things to say.
             note: if learning { None } else { Some((WHERE_HELP_IS, 3.5)) },
             held: (false, f64::MAX),
+            pads: Pads::default(),
             flags: Flags::default(),
             asked: 0.0,
             timing: Timing::default(),
@@ -759,7 +762,9 @@ impl App {
     /// Everything that is held in front of the screen, for everybody who plays: see [`Couch`].
     pub fn advance_all(&mut self, shown_at: f64, held: &[Held]) -> Feedback {
         let dt = (shown_at - self.seen_at).clamp(0.0, 0.1);
-        let party = self.couch.sort(held, self.takes_two(), dt);
+        let held = self.pads.tidy(held, &self.settings.comfort.faces, self.menu.page == Page::Flying, dt);
+        self.settings.comfort.turned = self.settings.comfort.faces.contains(&Some(self.couch.model(self.chooser)));
+        let party = self.couch.sort(&held, self.takes_two(), dt);
         let mut party = party;
         for hand in party.hands.iter_mut().flatten() {
             *hand = self.as_held(hand);
@@ -826,6 +831,10 @@ impl App {
     /// The controller's place on the couch, if it has one.
     pub fn place_of(&self, id: u32) -> Option<usize> {
         self.couch.place_of(id)
+    }
+    /// What the first person holds, which the words on the screen go by.
+    pub fn device(&self) -> Device {
+        self.device
     }
     pub fn couch(&self) -> &Couch {
         &self.couch
@@ -1996,6 +2005,12 @@ impl App {
                 self.begin_pass();
             }
         }
+        if self.device != Device::None {
+            // The press that takes it up does nothing else in the air.
+            if self.menu.page == Page::Flying {
+                self.gate.close(input);
+            }
+        }
         self.device = device;
     }
 
@@ -3030,6 +3045,7 @@ impl App {
             }
             Row::Climb => comfort.up = !comfort.up,
             Row::Ring => comfort.ring = if comfort.ring == End::Left { End::Right } else { End::Left },
+            Row::Faces => comfort.change_faces(self.couch.model(self.chooser)),
             Row::Hands => {
                 comfort.reach = match comfort.reach {
                     Reach::Both => Reach::Left,
@@ -3049,9 +3065,10 @@ impl App {
     pub fn pause(&mut self) {
         self.menu.first = self.school.first();
         // What other hands have a button for.
-        let remote = self.device == Device::Remote;
-        self.menu.home = remote && self.may_go_home();
-        (self.menu.radio, self.menu.views) = (remote && self.by_a_radio() && self.radio.is_here(), remote && self.pair.is_some());
+        self.menu.home = self.device == Device::Remote && self.may_go_home();
+        // And that a controller may have a stick to click for, or may not.
+        let few = matches!(self.device, Device::Remote | Device::Pad);
+        (self.menu.radio, self.menu.views) = (few && self.by_a_radio() && self.radio.is_here(), few && self.pair.is_some());
         self.menu.pause();
         self.reader = Reader::default();
     }
@@ -3684,6 +3701,7 @@ impl App {
                 timing: self.settings.timing.then_some(&self.timing.last),
                 machine: &self.machine,
                 radio: self.radio.name(),
+                by_place: (0..PLACES).any(|i| self.couch.device(i) == Device::Pad && pads::is_unsure(self.couch.model(i))),
                 boost: if self.speaks_of_boost() { self.hands.boost.word() } else { "" },
                 learn: Learn { desk: self.desk, office: self.office.as_ref().map(|o| (o, &self.inbox)), elsewhere: self.elsewhere, radio: self.on_the_radio(), ..self.school.learn(&self.now) },
                 glass: self.glass,

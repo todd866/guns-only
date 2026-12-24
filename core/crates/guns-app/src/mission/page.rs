@@ -290,9 +290,9 @@ fn control(ask: Ask, device: Device, eye: V3, jet: &JetFrame, easy: bool) -> Str
     let right = (eye - jet.pos).dot(V3::UP.cross(jet.vel)) > 0.0;
     let side = if right { "RIGHT" } else { "LEFT" };
     let (bank, burner, look) = match device {
-        Device::Pad if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD RT", "HOLD A"),
+        Device::Pad if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD RT", "HOLD Ⓐ"),
         Device::Keyboard | Device::None if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD W", "HOLD ENTER"),
-        Device::Pad => (format!("STICK {side}, PULL BACK"), "HOLD RT", "HOLD A"),
+        Device::Pad => (format!("STICK {side}, PULL BACK"), "HOLD RT", "HOLD Ⓐ"),
         Device::Remote => (format!("RING {side} AND NEAR"), "MIDDLE", ""),
         _ => (format!("HOLD {side} AND DOWN"), "HOLD W", "HOLD SPACE"),
     };

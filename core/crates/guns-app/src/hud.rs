@@ -96,6 +96,8 @@ pub struct Shown<'a> {
     pub radio: &'a str,
     /// What a press of the remote's middle does to the speed, by the number.
     pub boost: &'static str,
+    /// Nobody can say what is printed on the buttons of a controller that is used.
+    pub by_place: bool,
     pub learn: Learn<'a>,
     /// The phone it is drawn for, if it is one.
     pub glass: Option<Glass>,
@@ -160,6 +162,7 @@ const MIDDLE: f32 = HEIGHT * 0.5;
 
 pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     let mut o = Overlay::new(display);
+    o.by_place = s.by_place;
     if s.veil > 0.0 {
         let wide = o.width;
         o.panel([0.0, 0.0], [wide, HEIGHT], 0.0, [0.80, 0.74, 0.66, s.veil]);
@@ -872,7 +875,7 @@ fn landed(o: &mut Overlay, device: Device, way_back: bool, landing: &Landing, t:
         o.text(fact, [centre, top + 184.0 + i as f32 * 28.0], Align::Middle, 17.0, QUIET);
     }
     let again = match device {
-        Device::Pad => "A: LAND AGAIN",
+        Device::Pad => "Ⓐ: LAND AGAIN",
         Device::Remote => "MIDDLE: LAND AGAIN",
         _ => "ENTER: LAND AGAIN",
     };
@@ -988,7 +991,7 @@ pub mod words {
 
     pub fn start(device: Device) -> &'static str {
         match device {
-            Device::Pad => "PRESS A TO FLY",
+            Device::Pad => "PRESS Ⓐ TO FLY",
             Device::Remote => "CLICK TO FLY",
             Device::Touch => "TAP TO FLY",
             _ => "PRESS ENTER TO FLY",
@@ -1006,7 +1009,7 @@ pub mod words {
 
     pub fn another(device: Device) -> &'static str {
         match device {
-            Device::Pad => "A: DO IT AGAIN",
+            Device::Pad => "Ⓐ: DO IT AGAIN",
             Device::Remote => "MIDDLE: DO IT AGAIN",
             Device::Touch => "TAP: DO IT AGAIN",
             _ => "ENTER: DO IT AGAIN",
@@ -1109,7 +1112,7 @@ pub mod words {
                 ("RIGHT STICK", "LOOK ROUND"),
                 ("RT / LT", "POWER. IT STAYS. RIGHT BACK: BRAKE"),
                 ("RB / LB", "RUDDER"),
-                ("HOLD X", "PULL PAST THE LIMIT"),
+                ("HOLD Ⓧ", "PULL PAST THE LIMIT"),
                 ("R3", "COCKPIT OR CHASE VIEW"),
                 ("D-PAD DOWN", "GEAR"),
             ],
@@ -1144,10 +1147,10 @@ pub mod words {
             Device::Pad => &[
                 ("DRIVING: LEFT STICK", "STEER"),
                 ("RT / LT", "GO / BRAKE"),
-                ("Y, STANDING", "TEN FEET BACK"),
+                ("Ⓨ, STANDING", "TEN FEET BACK"),
                 ("R3", "THE OTHER VIEW"),
                 ("AT THE WING: LEFT STICK", "THE OTHER WING"),
-                ("A", "STOP"),
+                ("Ⓐ", "STOP"),
             ],
             Device::Remote => remote::card(Part::Tow),
             Device::Touch => &[("SLIDE", "STEER"), ("+ / -", "GO / BRAKE"), ("TAP MENU", "THE REST")],
@@ -1173,7 +1176,7 @@ pub mod words {
     }
     pub fn walking(device: Device) -> &'static [(&'static str, &'static str)] {
         match device {
-            Device::Pad => &[("LEFT STICK", "WALK. ALL THE WAY: RUN"), ("RIGHT STICK", "LOOK"), ("A", "WHAT THE SCREEN SAYS"), ("R3", "THE OTHER VIEW")],
+            Device::Pad => &[("LEFT STICK", "WALK. ALL THE WAY: RUN"), ("RIGHT STICK", "LOOK"), ("Ⓐ", "WHAT THE SCREEN SAYS"), ("R3", "THE OTHER VIEW")],
             Device::Remote => remote::card(Part::Foot),
             Device::Touch => &[("SLIDE", "WALK. ALL THE WAY: RUN"), ("TAP THE WORDS", "DO WHAT THEY SAY"), ("TAP MENU", "THE REST")],
             _ => &[("ARROWS", "WALK. KEPT DOWN: RUN"), ("SPACE", "WHAT THE SCREEN SAYS"), ("C", "THE OTHER VIEW"), ("I J K L", "LOOK")],
@@ -1186,9 +1189,9 @@ pub mod words {
                 ("LEFT STICK", "STEER"),
                 ("RT", "GO"),
                 ("LT", "BRAKE. HELD: BACKWARDS"),
-                ("A", "HANDBRAKE"),
-                ("X", "HORN"),
-                ("Y", "THE OTHER VEHICLE"),
+                ("Ⓐ", "HANDBRAKE"),
+                ("Ⓧ", "HORN"),
+                ("Ⓨ", "THE OTHER VEHICLE"),
                 ("R3", "THE OTHER VIEW"),
                 ("RIGHT STICK", "LOOK ROUND"),
             ],
@@ -1211,11 +1214,11 @@ pub mod words {
     pub fn by_hand(device: Device) -> &'static [(&'static str, &'static str)] {
         match device {
             Device::Pad => &[
-                ("TAP A", "A FINGER MORE EACH TIME"),
-                ("HOLD A", "A FIST"),
-                ("B", "THUMB DOWN"),
-                ("X", "ON ITS SIDE: FIVE MORE"),
-                ("Y", "FLAT HAND"),
+                ("TAP Ⓐ", "A FINGER MORE EACH TIME"),
+                ("HOLD Ⓐ", "A FIST"),
+                ("Ⓑ", "THUMB DOWN"),
+                ("Ⓧ", "ON ITS SIDE: FIVE MORE"),
+                ("Ⓨ", "FLAT HAND"),
                 ("D-PAD DOWN", "NOD: THAT'S IT"),
                 ("LB", "SHOW ME THAT AGAIN"),
                 ("LEFT STICK", "STAY ON HIS WING"),
@@ -1252,12 +1255,12 @@ pub mod words {
                 ("SLIDE", "LOOK AT A WING"),
             ],
             Device::Pad => &[
-                ("DRIVING: A", "LET IT ROLL, AND STOP"),
+                ("DRIVING: Ⓐ", "LET IT ROLL, AND STOP"),
                 ("LEFT STICK", "STEER"),
                 ("RT / LT", "FASTER / BRAKE"),
-                ("ON THE RAMP: Y", "STRAIGHT BACK"),
-                ("X / B", "TURN TOWARDS FOUR / ONE"),
-                ("A", "STOP"),
+                ("ON THE RAMP: Ⓨ", "STRAIGHT BACK"),
+                ("Ⓧ / Ⓑ", "TURN TOWARDS FOUR / ONE"),
+                ("Ⓐ", "STOP"),
                 ("RB", "HOW FAR"),
                 ("LEFT STICK", "LOOK AT A WING"),
             ],
@@ -1285,8 +1288,8 @@ pub mod words {
                 ("HOIST: LT / RT", "HOOK DOWN / UP"),
                 ("LEFT STICK", "PUSH THE CABLE AGAINST A SWING"),
                 ("RIGHT STICK", "TELL THE PILOT WHICH WAY"),
-                ("A / B", "THE NEXT CALL / HOLD YOUR POSITION"),
-                ("Y", "CHANGE SEATS, IF BOTH PRESS IT"),
+                ("Ⓐ / Ⓑ", "THE NEXT CALL / HOLD YOUR POSITION"),
+                ("Ⓨ", "CHANGE SEATS, IF BOTH PRESS IT"),
             ],
             _ => &[
                 ("FLYING: ARROWS", "GO THAT WAY. LET GO TO STOP"),
@@ -1307,7 +1310,7 @@ pub mod words {
                 ("RT / LT", "UP / DOWN"),
                 ("RIGHT STICK", "TURN AND LOOK"),
                 ("D-PAD DOWN / UP", "HOOK DOWN / UP"),
-                ("A", "KEEP THIS SPEED"),
+                ("Ⓐ", "KEEP THIS SPEED"),
                 ("R3", "COCKPIT OR CHASE VIEW"),
                 ("D-PAD LEFT", "MORE OR LESS HELP"),
             ],
@@ -1527,6 +1530,7 @@ mod tests {
                                 machine,
                                 radio: "SOME STATION",
                                 boost: remote::ALL_ON,
+                                by_place: true,
                                 learn: Learn {
                                     teacher: &teacher,
                                     caption: Caption::default(),
@@ -1628,6 +1632,7 @@ mod tests {
                                 machine: "",
                                 radio: "SOME STATION",
                                 boost: remote::ALL_ON,
+                                by_place: true,
                                 learn: Learn {
                                     teacher: &teacher,
                                     caption: caption.clone(),

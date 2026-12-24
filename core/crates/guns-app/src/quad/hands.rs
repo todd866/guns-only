@@ -25,6 +25,8 @@ pub struct Hands {
     /// A finger has used the buttons for up and down, or the second stick, so it wants to do it all itself.
     both: bool,
     lever: f64,
+    /// A trigger has been seen half way.
+    graded: bool,
     /// How far down each pair of keys has come: right, ahead and round. Kept apart from the wish, which is forgotten before each picture.
     keys: [f64; 3],
 }
@@ -41,9 +43,12 @@ impl Hands {
         let w = &mut self.wish;
         match Device::from_u32(input.device) {
             Device::Pad => {
+                // Some triggers are only on and off. Then the two of them move a lever, as two keys do.
+                self.graded |= input.triggers.iter().any(|t| (0.04..0.96).contains(t));
+                self.lever = (self.lever + 0.9 * lift * dt).clamp(0.0, 1.0);
                 self.thumb = false;
                 let ((right, ahead), (turn, up)) = (stick(input.left, 0.12), stick(input.right, 0.14));
-                *w = Wish { right, ahead, turn, climb: (up + lift).clamp(-1.0, 1.0), thrust: input.triggers[1].into() };
+                *w = Wish { right, ahead, turn, climb: (up + lift).clamp(-1.0, 1.0), thrust: if self.graded { input.triggers[1].into() } else { self.lever } };
             }
             Device::Touch => {
                 let ((right, ahead), (turn, up)) = (stick(input.left, 0.08), stick(input.right, 0.12));

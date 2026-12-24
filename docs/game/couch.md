@@ -94,8 +94,8 @@ If only one person is there, the computer takes the other seat, whichever it is.
 - `guns_app::couch` gives them places, 1 to 4. A place belongs to a person until the game ends: when a battery dies the
   computer takes over that job, and the same controller, or any spare one, takes the place back.
 - **A second controller or a second person?** One person often has a pad and a remote. In something for one, a press on
-  another controller while the first is in use is a second person; when the first has been left alone for six seconds it is the same
-  person who has changed controllers. In something for two it is always a second person.
+  another controller while the first is in use is a second person. When the first has been left alone for six seconds, or for half a second
+  if one is the remote and the other is not, it is the same person who has changed controllers. In something for two it is always a second person.
 - Anybody can open the menu and choose in it. Help belongs to a person: one may fly with all of it and another with none.
 - Everything reaches the simulation through its fixed steps, so the same presses give the same flight.
 

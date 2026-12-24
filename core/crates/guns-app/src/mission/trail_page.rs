@@ -78,7 +78,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
     if let Some(call) = t.due() {
         let from = o.mark();
         let how = match v.device {
-            Device::Pad => "A",
+            Device::Pad => "Ⓐ",
             Device::Remote => "MIDDLE:",
             Device::Touch => "TAP HERE",
             _ => "SPACE",

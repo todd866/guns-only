@@ -33,8 +33,8 @@ pub fn draw(o: &mut Overlay, radio: &Radio, glass: Option<Glass>, device: Device
     }
     if let Some(name) = radio.named().filter(|_| glass.is_none()) {
         let hold = match device {
-            Device::Pad => "HOLD R3",
-            Device::Remote => "HOLD PLAY / PAUSE",
+            Device::Pad => "R3 HELD, OR THE MENU,",
+            Device::Remote => "THE MENU",
             _ => "HOLD C",
         };
         o.text(&format!("RADIO: {name}.  {hold} TO CHANGE"), [middle, foot], Align::Middle, size, QUIET);

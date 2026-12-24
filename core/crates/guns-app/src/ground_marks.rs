@@ -44,7 +44,7 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
 pub fn advice(s: &Shown) -> Option<(String, Ink)> {
     let (t, start) = (&s.frame.taxi, &s.frame.start);
     let button = match s.device {
-        Device::Pad => "A",
+        Device::Pad => "Ⓐ",
         Device::Remote => "MIDDLE",
         Device::Touch if s.settings.comfort.tilted => "TAP",
         Device::Touch => "TAP +",

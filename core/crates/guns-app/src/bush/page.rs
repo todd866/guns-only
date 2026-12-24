@@ -105,7 +105,7 @@ fn advice(b: &Bush, land: &dyn Land) -> (String, bool) {
         Device::Keyboard => keys,
         _ => pad,
     };
-    let press = by("PRESS A", "PRESS THE MIDDLE", "TAP", "PRESS SPACE");
+    let press = by("PRESS Ⓐ", "PRESS THE MIDDLE", "TAP", "PRESS SPACE");
     let power = by("HOLD RT", "HOLD THE MIDDLE", "HOLD +", "HOLD W");
     let [past, right] = b.place();
     let long = b.bar().length;

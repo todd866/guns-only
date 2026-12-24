@@ -35,7 +35,7 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     let k = scale(v.glass);
     let touch = f.device == Device::Touch;
     let button = match f.device {
-        Device::Pad => "A",
+        Device::Pad => "Ⓐ",
         Device::Remote => "MIDDLE",
         Device::Touch => "TAP",
         _ => "SPACE",
