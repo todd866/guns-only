@@ -2,10 +2,11 @@ title: One rally stage in the valley
 area: world
 rank: 64
 size: 3h
-state: open
+state: underway
 needs: alaska-map
 skills: rust
 files: core/crates/guns-flight/src/car/ core/crates/guns-app/src/wheels/
+branch: native-rally
 ---
 ## Why
 
