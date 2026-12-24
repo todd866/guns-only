@@ -435,7 +435,8 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
 fn nose_mark(o: &mut Overlay, s: &Shown, ink: Ink) {
     let wide = o.width;
     let clear = s.glass.as_ref().map_or([SAFE, 64.0, wide - SAFE, HEIGHT - 64.0], |g| g.clear(wide));
-    let inside = |p: [f32; 2]| (clear[0]..clear[2]).contains(&p[0]) && (clear[1]..clear[3]).contains(&p[1]);
+    // While any of it can be seen where it really is, that is enough.
+    let inside = |p: [f32; 2]| (16.0..wide - 16.0).contains(&p[0]) && (16.0..HEIGHT - 16.0).contains(&p[1]);
     let forward = s.frame.player.att.forward();
     if shows_at(s, wide, s.camera.eye + forward * 1_000.0).is_some_and(inside) {
         return;
