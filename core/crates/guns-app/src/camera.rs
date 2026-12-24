@@ -17,8 +17,8 @@ pub enum View {
 struct Fit {
     /// The pilot's eye from the jet's middle, in body axes. The aircraft model has it at the same place.
     eye: V3,
-    /// Up and down, degrees. About what fits on a screen across a room without bending the edges.
-    fov: f64,
+    /// How much more he sees up and down than whoever flies the F-22, degrees: his dials are part of what he reads.
+    wider: f64,
     /// How far below straight ahead he looks, degrees: where there is no glass to read, the dials are down there.
     down: f64,
     /// The camera outside: metres behind and above.
@@ -26,13 +26,38 @@ struct Fit {
     up: f64,
 }
 
-const RAPTOR: Fit = Fit { eye: v3(0.0, 1.057, 6.915), fov: 60.0, down: 0.0, back: 27.0, up: 5.5 };
-const SWIFT: Fit = Fit { eye: v3(0.0, 0.93, 3.62), fov: 66.0, down: 7.0, back: 19.5, up: 3.9 };
+const RAPTOR: Fit = Fit { eye: v3(0.0, 1.057, 6.915), wider: 0.0, down: 0.0, back: 27.0, up: 5.5 };
+const SWIFT: Fit = Fit { eye: v3(0.0, 0.93, 3.62), wider: 4.0, down: 7.0, back: 19.5, up: 3.9 };
 
 fn fit(jet: &JetFrame) -> &'static Fit {
     if jet.kind == JetKind::Swift { &SWIFT } else { &RAPTOR }
 }
 const CHASE_FOV: f64 = 52.0;
+
+/// How the pilot looks by himself, and how wide his picture is.
+#[derive(Clone, Copy, Debug)]
+pub struct Eyes {
+    /// From straight ahead: see gaze.rs. And how far his head has gone up, 0..1.
+    pub gaze: Look,
+    pub up: f64,
+    /// He watches somebody, and does not look where the turn goes.
+    pub watches: bool,
+    /// Of the cockpit's picture, up and down, degrees.
+    pub width: f64,
+}
+
+/// Straight ahead, with about what fits on a screen across a room without bending the edges.
+impl Default for Eyes {
+    fn default() -> Eyes {
+        Eyes { gaze: Look::default(), up: 0.0, watches: false, width: 60.0 }
+    }
+}
+
+/// How much wider it gets in a hard pull, degrees.
+const PULLED: f64 = 5.0;
+/// From behind, how much of the gaze the camera goes round the jet with, and how much more it turns than that, which puts the
+/// jet lower and the place it is going to in the middle.
+const BEHIND: (f64, f64) = (0.24, 0.15);
 /// The least from side to side, whatever the shape of the picture.
 const NARROWEST: f64 = 44.0;
 
@@ -73,32 +98,41 @@ impl Chase {
         (v3(0.3 * note(61.0, 97.0), note(73.0, 113.0), 0.0) * BUFFET.1, Look { right: 0.4 * BUFFET.0 * note(67.0, 103.0), up: BUFFET.0 * note(79.0, 109.0) })
     }
 
-    fn camera(&self, jet: &JetFrame, look: Look) -> Camera {
+    fn camera(&self, jet: &JetFrame, look: Look, eyes: &Eyes) -> Camera {
         let base = self.att.unwrap_or(jet.att);
         // Two notes that never agree sound like a rough road.
         let rattle = |a: f64, b: f64| SHAKE * self.rush * self.rush * (sin(self.time * a) * 0.6 + sin(self.time * b) * 0.4);
         let (_, buffet) = self.buffet(jet);
-        let look = Look { right: look.right + rattle(43.0, 71.0) + 0.5 * buffet.right, up: look.up + rattle(57.0, 89.0) + 0.5 * buffet.up };
+        let calm = calm(eyes);
+        let (round, more) = if eyes.watches { (1.0, 0.0) } else { BEHIND };
+        let look = Look { right: look.right + round * eyes.gaze.right + rattle(43.0, 71.0) + 0.5 * calm * buffet.right, up: look.up + round * eyes.gaze.up + rattle(57.0, 89.0) + 0.5 * calm * buffet.up };
         let att = base * turned(look);
         Camera {
             eye: jet.pos - att.forward() * (fit(jet).back + self.pull) + att.up() * fit(jet).up,
-            att,
+            att: att * turned(Look { right: more * eyes.gaze.right, up: more * eyes.gaze.up }),
             fov_y: deg(CHASE_FOV + WIDER.0 * ramp(jet.tas, 170.0, 320.0) + WIDER.1 * self.rush),
             near: 0.5,
         }
     }
 }
 
-pub fn camera(view: View, jet: &JetFrame, chase: &Chase, look: Look) -> (Camera, Seat) {
+/// With his head up a wing that shakes does not shake the picture as well: he looks along with it.
+fn calm(eyes: &Eyes) -> f64 {
+    1.0 - 0.8 * eyes.up
+}
+
+/// `look` is where the player's own hand turns him, and has the last word.
+pub fn camera(view: View, jet: &JetFrame, chase: &Chase, look: Look, eyes: &Eyes) -> (Camera, Seat) {
     match view {
         View::Cockpit => {
             let motion = head::motion(jet);
             let (fit, (moved, shaken)) = (fit(jet), chase.buffet(jet));
-            let look = Look { right: look.right + shaken.right, up: look.up + shaken.up - deg(fit.down) };
+            let calm = calm(eyes);
+            let look = Look { right: look.right + eyes.gaze.right + calm * shaken.right, up: look.up + eyes.gaze.up + calm * shaken.up - deg(fit.down) };
             let att = jet.att * motion.applied(turned(look));
-            (Camera { eye: motion.eye(jet, fit.eye + moved), att, fov_y: deg(fit.fov), near: 0.05 }, Seat::Cockpit)
+            (Camera { eye: motion.eye(jet, fit.eye + moved), att, fov_y: deg(eyes.width + fit.wider + if eyes.watches { 0.0 } else { PULLED * eyes.up }), near: 0.05 }, Seat::Cockpit)
         }
-        View::Chase => (chase.camera(jet, look), Seat::Outside),
+        View::Chase => (chase.camera(jet, look, eyes), Seat::Outside),
     }
 }
 
@@ -136,9 +170,9 @@ mod tests {
     #[test]
     fn looking_right_and_up_goes_right_and_up() {
         let jet = JetFrame::default();
-        let (c, _) = camera(View::Cockpit, &jet, &Chase::default(), Look { right: 0.5, up: 0.0 });
+        let (c, _) = camera(View::Cockpit, &jet, &Chase::default(), Look { right: 0.5, up: 0.0 }, &Eyes::default());
         assert!(c.att.forward().x > 0.4);
-        let (c, _) = camera(View::Cockpit, &jet, &Chase::default(), Look { right: 0.0, up: 0.5 });
+        let (c, _) = camera(View::Cockpit, &jet, &Chase::default(), Look { right: 0.0, up: 0.5 }, &Eyes::default());
         assert!(c.att.forward().y > 0.4);
     }
 
@@ -150,12 +184,32 @@ mod tests {
             let mut turned = 0.0f64;
             for _ in 0..240 {
                 chase.follow(&jet, 1.0 / 60.0);
-                turned = turned.max(chase.camera(&jet, Look::default()).att.forward().angle_to(V3::FORWARD));
+                turned = turned.max(chase.camera(&jet, Look::default(), &Eyes::default()).att.forward().angle_to(V3::FORWARD));
             }
-            (chase.camera(&jet, Look::default()).fov_y, turned)
+            (chase.camera(&jet, Look::default(), &Eyes::default()).fov_y, turned)
         };
         let (low, high) = (picture(20.0), picture(900.0));
         assert!(low.0 > high.0 + deg(4.0) && low.1 > high.1 + 0.001 && low.1 < 0.03, "{low:?} {high:?}");
+    }
+
+    /// Looking up in a pull puts the jet lower in the picture and the place it is going to nearer the middle, and the picture is
+    /// never rolled.
+    #[test]
+    fn the_space_it_turns_into_fills_the_picture() {
+        let jet = JetFrame { vel: V3::FORWARD * 200.0, g: 8.0, tas: 200.0, ..Default::default() };
+        let mut chase = Chase::default();
+        chase.follow(&jet, 1.0);
+        let eyes = |up: f64| Eyes { gaze: Look { right: 0.0, up: 0.7 * up }, up, ..Default::default() };
+        for view in [View::Cockpit, View::Chase] {
+            let of = |up: f64| camera(view, &jet, &chase, Look::default(), &eyes(up)).0;
+            let place = V3::from_heading(0.0, deg(35.0)) * 2_000.0;
+            let high = |c: &Camera, at: V3| c.project(1.6, at).map_or(9.0, |p| p.1);
+            assert!(high(&of(1.0), place).abs() < high(&of(0.0), place).abs(), "{view:?}");
+            assert!(of(1.0).att.right().y.abs() < 0.03, "{view:?}");
+            if view == View::Chase {
+                assert!(high(&of(1.0), jet.pos) < high(&of(0.0), jet.pos) - 0.15);
+            }
+        }
     }
 
     #[test]
@@ -173,9 +227,12 @@ mod tests {
             let att = Quat::from_heading_pitch_bank(i as f64 * 0.01, 0.2, i as f64 * 0.02);
             let jet = JetFrame { att, vel: att.forward() * 200.0, pos: v3(i as f64, 0.0, 0.0), ..Default::default() };
             chase.follow(&jet, 1.0 / 60.0);
-            let (c, _) = camera(View::Chase, &jet, &chase, Look::default());
-            let (x, y) = c.project(16.0 / 9.0, jet.pos).expect("in front of the camera");
-            assert!(x.abs() < 0.5 && y.abs() < 0.9, "{x} {y}");
+            for up in [0.0, 1.0] {
+                let eyes = Eyes { gaze: Look { right: 0.3 * up, up: 0.75 * up }, up, ..Default::default() };
+                let (c, _) = camera(View::Chase, &jet, &chase, Look::default(), &eyes);
+                let (x, y) = c.project(16.0 / 9.0, jet.pos).expect("in front of the camera");
+                assert!(x.abs() < 0.5 && y.abs() < 0.9, "{x} {y}");
+            }
         }
     }
 }

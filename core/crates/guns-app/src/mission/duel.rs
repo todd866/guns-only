@@ -10,7 +10,7 @@ use crate::mission::Mission;
 use crate::mission::rejoin::LEADER;
 use crate::mission::run::{Base, Stage};
 use crate::wing::{Body, Friend, Wing};
-use guns_core::math::{G0, approach, asin, atan2, lag, ramp};
+use guns_core::math::{G0, approach, asin, atan2, ramp};
 use guns_core::units::{FT, KT, deg};
 use guns_core::{Frame, V3};
 use guns_flight::{Power, Stick, f22};
@@ -230,15 +230,13 @@ impl Duel {
         }
     }
 
-    pub fn pass_time(&mut self, b: &mut Base, dt: f64, frame: &Frame, career: &mut Career) {
+    pub fn pass_time(&mut self, b: &mut Base, frame: &Frame, career: &mut Career) {
         // The picture leans toward him, as far as it can and keep the nose.
         let him = frame.jet(LEADER);
         self.seen = him.map(|h| h.pos);
         let to = him.map_or(V3::FORWARD, |h| frame.player.att.unrotate(h.pos - frame.player.pos).unit_or(V3::FORWARD));
         let wanted = Look { right: atan2(to.x, to.z).clamp(-deg(TURNS.0), deg(TURNS.0)), up: asin(to.y.clamp(-1.0, 1.0)).clamp(-0.4 * deg(TURNS.1), deg(TURNS.1)) };
-        let share = lag(dt, 0.5);
-        self.look.right += (wanted.right - self.look.right) * share;
-        self.look.up += (wanted.up - self.look.up) * share;
+        self.look = wanted;
         if b.stage == Stage::Done && self.round.ended.and_then(End::winner) == Some(YOU) && self.won == self.rung {
             self.won += 1;
             b.record.score = self.won as f64;
@@ -247,7 +245,7 @@ impl Duel {
         }
     }
 
-    /// How far the picture turns toward him, from either seat. A narrow one has less room to do it in and keep the nose.
+    /// How far round to look for him, from either seat; gaze.rs has the head that goes there. A narrow one has less room to do it in and keep the nose.
     pub fn look(&self, shape: f64) -> Look {
         Look { right: self.look.right * (shape / 1.5).min(1.0), ..self.look }
     }

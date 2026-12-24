@@ -178,25 +178,20 @@ fn handling_changes_in_the_air_and_is_remembered() {
     let mut p = Player::new(PLAIN);
     p.frames(2, pad());
     assert_eq!(p.app.unsaved(), None);
-    // The menu, the page of help, marks off, and then there is a line for it at the foot.
-    let change = |p: &mut Player, marks_off: bool| {
+    // The menu, and the page of help, which has a line for it at the foot for whoever has the marks off.
+    let change = |p: &mut Player| {
         p.press(button::MENU);
         AtMenu(p, false).line("comfort");
-        if marks_off {
-            (0..5).for_each(|_| p.press(button::DOWN));
-            p.press(button::A);
-        }
-        (0..12).for_each(|_| p.press(button::DOWN));
-        p.press(button::A);
+        AtMenu(p, false).line("flight model");
     };
-    change(&mut p, true);
+    change(&mut p);
     let saved = p.app.unsaved().expect("a change to keep");
     assert!(saved.contains("laws original"), "{saved}");
     assert_eq!(p.app.unsaved(), None);
 
     let mut again = Player::new(saved.as_bytes());
     again.frames(2, pad());
-    change(&mut again, false);
+    change(&mut again);
     assert!(again.app.unsaved().unwrap().contains("laws corrected"));
 }
 

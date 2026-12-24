@@ -71,6 +71,7 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     screen.read_later(folder.as_ref());
     let mut app = App::new(Box::new(ground), saved, demo);
     app.set_machine(&screen.machine());
+    app.set_far(config.flags & abi::start::MAC == 0);
     if config.flags & abi::start::PICTURES != 0 {
         app.offer_saving();
     }

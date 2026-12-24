@@ -395,7 +395,7 @@ impl Pair {
         let view = self.flown_by(ship).map_or(View::Chase, |i| self.views[i]);
         let look = s.hands.look;
         let look = Look { right: look.right + s.turned.right + s.glance, up: look.up + s.turned.up };
-        let (camera, seat) = camera::camera(view, &s.shown.player, &s.chase, look);
+        let (camera, seat) = camera::camera(view, &s.shown.player, &s.chase, look, &camera::Eyes::default());
         let most = 2.0 * atan2(tan(deg(0.5 * WIDE)) / shape, 1.0);
         (Camera { fov_y: camera.fov_y.min(most), ..camera }, seat)
     }
