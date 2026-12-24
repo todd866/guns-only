@@ -8,7 +8,7 @@
 mod prepare;
 
 use guns_app::guns_audio::Place;
-use guns_app::quad::{course::Part, guest::Guest};
+use guns_app::quad::guest::Guest;
 use guns_app::scripted::{Player, Skill};
 use guns_app::teach::Move;
 use guns_app::tilt::Reading;
@@ -326,12 +326,8 @@ impl Game {
         for _ in 0..(seconds / STEP) as u32 {
             let input = match self.app.on_foot() {
                 Some(f) => along(f),
-                // The last of it, down on the toolbox, is left for real keys.
-                None if let Some(p) = self.app.drone() => match p.own.part() {
-                    None => break,
-                    Some(Part::Land) if p.toward().flat().length() < 2.0 => break,
-                    _ => self.lent.input(p),
-                },
+                None if self.app.drone().is_some_and(|p| p.own.part().is_none()) => break,
+                None if let Some(p) = self.app.drone() => self.lent.input(p),
                 None if self.app.run().is_none_or(|r| r.stage != guns_app::mission::Stage::Fly) => break,
                 None => self.pilot.input(&self.app, STEP),
             };
