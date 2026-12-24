@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn text_fills_the_width_it_claims() {
         let mut right = 0.0f32;
-        write("HM", |a, b| right = right.max(a[0]).max(b[0]));
+        write("HM", false, |a, b| right = right.max(a[0]).max(b[0]));
         assert!((right - width("HM")).abs() < 1e-5);
     }
 }

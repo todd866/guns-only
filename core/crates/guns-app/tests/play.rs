@@ -183,7 +183,7 @@ fn handling_changes_in_the_air_and_is_remembered() {
         p.press(button::MENU);
         AtMenu(p, false).line("comfort");
         if marks_off {
-            (0..5).for_each(|_| p.press(button::DOWN));
+            (0..6).for_each(|_| p.press(button::DOWN));
             p.press(button::A);
         }
         (0..12).for_each(|_| p.press(button::DOWN));

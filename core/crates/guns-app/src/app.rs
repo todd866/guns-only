@@ -2005,11 +2005,9 @@ impl App {
                 self.begin_pass();
             }
         }
-        if self.device != Device::None {
-            // The press that takes it up does nothing else in the air.
-            if self.menu.page == Page::Flying {
-                self.gate.close(input);
-            }
+        if self.device != Device::None && self.menu.page == Page::Flying && [device, self.device].contains(&Device::Remote) {
+            // The press that takes it up, or puts it down, does nothing else in the air: on a remote it could be the burner.
+            self.gate.close(input);
         }
         self.device = device;
     }
