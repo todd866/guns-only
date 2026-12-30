@@ -5651,7 +5651,9 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('pageshow', e => {
   if (e.persisted) location.reload();
 });
-const worldSky = openWorld ? createWorldSky({scene, sun, hemi, contactSun, renderer}) : null;
+const worldSky = openWorld
+  ? createWorldSky({scene, sun, hemi, contactSun, renderer, preset: pixarLook ? PIXAR_WORLD : null})
+  : null;
 let worldElapsed = 0;
 // Frame cost breakdown for the frame-rate rigs (app vs Chrome): game update+physics vs render submit.
 const prof = {
