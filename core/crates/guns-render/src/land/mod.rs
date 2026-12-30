@@ -499,7 +499,7 @@ impl Land {
         gpu.queue.write_buffer(&self.patches, 0, bytemuck::cast_slice(&rows));
 
         let view = View::new(camera, aspect);
-        l.crowd.gather(gpu, &self.placed, &view, budget, &l.kit, &l.plants, &l.places);
+        l.crowd.gather(gpu, &self.placed, &view, budget, &l.kit, &l.plants, &l.places, self.wash.len() > 1);
         gpu.queue.write_buffer(&self.origins, 0, bytemuck::cast_slice(&l.crowd.origins));
 
         if let Some(b) = &mut l.built {
