@@ -29,6 +29,14 @@ test('skatepark concrete gets metre-scale detail without moving its riding surfa
   assert.equal(material.map.wrapS, T.RepeatWrapping);
   assert.ok(material.bumpMap);
   assert.ok(material.bumpScale < 0.01);
+  assert.equal(material.map.magFilter, T.LinearFilter);
+  assert.equal(material.bumpMap.magFilter, T.LinearFilter);
+  assert.equal(material.roughnessMap, material.bumpMap, 'use a spare channel in the height map');
+  assert.equal(material.roughnessMap.colorSpace, T.NoColorSpace);
+  assert.equal(material.metalness, 0);
+  const {data, width} = material.roughnessMap.image;
+  const joint = data[1], centre = data[(256 * width + 256) * 4 + 1];
+  assert.ok(joint > centre && centre > 150, 'the slab is less rough than the joint');
   const map = material.map;
   finishSkateparkSurface(geometry, material);
   assert.equal(material.map, map, 'batched floor shares one surface texture');

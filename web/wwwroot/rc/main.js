@@ -494,7 +494,9 @@ sun.shadow.bias = -0.0003;
 scene.add(sun);
 // Local shadow coverage keeps tyre contact legible at RC scale.
 const contactSun = new T.DirectionalLight(0xffe4bd, 0.65);
-contactSun.castShadow = true;
+// The world already has a texel-snapped key and ground-following toy footprints.
+// Its off-axis fill must not cast a second, moving silhouette across the first.
+contactSun.castShadow = !openWorld;
 contactSun.shadow.mapSize.set(1024, 1024);
 Object.assign(contactSun.shadow.camera, {left: -6, right: 6, top: 6, bottom: -6, near: 0.1, far: 30});
 contactSun.shadow.bias = -0.00015;
@@ -7578,28 +7580,12 @@ function frame(now) {
   if (restQueued && !openingHeld && performance.now() - openingReleasedAt > 2500 && camera.position.distanceTo(desired) < 0.5) {
     restQueued = false;
     setTimeout(() => {
-      openWorld?.loadBackground?.(async root => {
-        const meshes = [];
-        root.traverse(object => {
-          if (object.isMesh) meshes.push(object);
-        });
-        const shown = meshes.map(mesh => mesh.visible),
-          byMaterial = new Map();
-        for (const mesh of meshes) {
-          mesh.visible = false;
-          if (!byMaterial.has(mesh.material)) byMaterial.set(mesh.material, []);
-          byMaterial.get(mesh.material).push(mesh);
-        }
-        // One new shader program per frame. Compiling a whole district at once stalled driving.
-        for (const group of byMaterial.values()) {
-          for (const mesh of group) mesh.visible = true;
-          await warmPresentation(renderer, root, camera);
-          await new Promise(resolve => requestAnimationFrame(() => resolve()));
-        }
-        meshes.forEach((mesh, index) => {
-          mesh.visible = shown[index];
-        });
-      });
+      openWorld?.loadBackground?.(mesh =>
+        warmPresentation(renderer, mesh, camera, {
+          targetScene: scene,
+          renderTarget: splitOn ? null : polish?.sceneTarget
+        })
+      );
     }, 0);
   }
   const portrait = camera.aspect < 0.8,
@@ -8175,7 +8161,7 @@ async function openWhenSettled() {
   // Starting the loop earlier put shader compiles and GLB parsing into the opening glide.
   try {
     await Promise.all([assetsReady, polishReady]);
-    await warmPresentation(renderer, scene, camera);
+    await warmPresentation(renderer, scene, camera, {renderTarget: polish?.sceneTarget});
     const draw = () => (polish ? polish.render() : renderer.render(scene, camera));
     draw();
     draw();

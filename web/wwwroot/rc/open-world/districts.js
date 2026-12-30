@@ -105,12 +105,11 @@ export async function prepareDistricts(world, {eager = [...Object.keys(DISTRICT_
         await later();
         const entry = await insert({...d, native}, later);
         if (!scene) continue;
-        const root = await attachEntry(entry);
-        if (warm && root) await warm(root);
+        await attachEntry(entry, warm);
       }
     }));
   const roots = [];
-  async function attachEntry({id, clip, placement, buffer}) {
+  async function attachEntry({id, clip, placement, buffer}, warm = null) {
     if (disposed) return;
     const gltf = await new GLTFLoader().parseAsync(buffer, './assets/districts/'),
       root = new T.Group();
@@ -253,8 +252,22 @@ export async function prepareDistricts(world, {eager = [...Object.keys(DISTRICT_
     }
     // Materials belong to the attached mesh set; source geometry is no longer used.
     gltf.scene.traverse(o => o.geometry?.dispose());
+    roots.push(root); // Own the detached resources during asynchronous shader warming.
+    if (warm) {
+      try {
+        // Each source above becomes a single-material leaf. Three r160 compiles
+        // hidden siblings too, so submit just that leaf and keep the root offstage.
+        for (const mesh of root.children) {
+          if (disposed) return;
+          await warm(mesh);
+          await later();
+        }
+      } catch (error) {
+        console.warn('RC district shader warm-up skipped:', error);
+      }
+    }
+    if (disposed) return;
     scene.add(root);
-    roots.push(root);
     if (id === 'skatepark') return root;
     const apron = districtApron(id),
       [a, b, c, d] = apron.vertices,

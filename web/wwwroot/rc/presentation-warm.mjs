@@ -1,5 +1,5 @@
 // Shader compile and texture upload belong before the opening camera moves.
-// Three's compile walks visible materials; initTexture forces the first upload
+// Three's compile walks hidden materials too. initTexture forces the first upload
 // that would otherwise stall a later frame.
 
 function consider(value, take, depth) {
@@ -29,9 +29,28 @@ export function presentationTextures(scene) {
   return textures;
 }
 
-export async function warmPresentation(renderer, scene, camera) {
-  if (typeof renderer?.compileAsync === 'function') await renderer.compileAsync(scene, camera);
-  else renderer?.compile?.(scene, camera);
+// Three r160 chooses tone mapping and output colour space from the bound target.
+// compileAsync selects programs synchronously. Restore the caller's target before
+// waiting for the driver so other frames can draw while a district is loading.
+function compilePresentation(renderer, scene, camera, {renderTarget, targetScene}) {
+  const compile = () =>
+    typeof renderer?.compileAsync === 'function'
+      ? renderer.compileAsync(scene, camera, targetScene)
+      : renderer?.compile?.(scene, camera, targetScene);
+  if (!renderTarget) return compile();
+  const previous = renderer.getRenderTarget(),
+    face = renderer.getActiveCubeFace(),
+    level = renderer.getActiveMipmapLevel();
+  try {
+    renderer.setRenderTarget(renderTarget);
+    return compile();
+  } finally {
+    renderer.setRenderTarget(previous, face, level);
+  }
+}
+
+export async function warmPresentation(renderer, scene, camera, options = {}) {
+  await compilePresentation(renderer, scene, camera, options);
   for (const texture of presentationTextures(scene)) {
     try {
       renderer?.initTexture?.(texture);
