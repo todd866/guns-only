@@ -21,6 +21,7 @@ const REACH = 72;
 const TAP = 12, TAP_MS = 450;
 
 export class Controls {
+  #codes = new Set();
   #keys = 0;
   #keysPressed = 0;
   #buttons = 0;
@@ -40,6 +41,8 @@ export class Controls {
   /** The lever at the edge of the glass, 0..1, while a finger has it, and where it was when that came down. */
   #lever = null;
   #leverWas = 0;
+  /** A pause can take the page away before the browser reports the lift. */
+  #onRelease = [];
 
   /** `glass` is what fingers fly on, and the two buttons change the speed. */
   constructor(target, glass, slower, faster) {
@@ -50,16 +53,25 @@ export class Controls {
     // A phone says what it is before it is touched, so that the first words are about a thumb.
     if (matchMedia("(pointer: coarse)").matches) this.#device = TOUCH;
     target.addEventListener("keydown", event => {
+      // A Command shortcut can swallow the key-up for a held trigger.
+      if (event.metaKey) {
+        this.#codes.clear();
+        this.#keys = this.#keysPressed = 0;
+        return;
+      }
       const bit = KEYS[event.code];
-      if (bit === undefined || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (bit === undefined || event.ctrlKey || event.altKey) return;
       event.preventDefault();
-      if (!event.repeat) this.#keysPressed |= 1 << bit;
+      if (event.repeat) return;
+      this.#codes.add(event.code);
+      this.#keysPressed |= (1 << bit) & ~this.#keys;
       this.#keys |= 1 << bit;
       this.#device = KEYBOARD;
     });
     target.addEventListener("keyup", event => {
-      const bit = KEYS[event.code];
-      if (bit !== undefined) this.#keys &= ~(1 << bit);
+      if (!this.#codes.delete(event.code)) return;
+      this.#keys = 0;
+      for (const code of this.#codes) this.#keys |= 1 << KEYS[code];
     });
   }
 
@@ -108,6 +120,7 @@ export class Controls {
       button.classList.add("down");
       this.#fingers.forEach(f => { f.tap = false; });
     }, { passive: false });
+    this.#onRelease.push(letGo);
     button.addEventListener("touchend", letGo);
     button.addEventListener("touchcancel", letGo);
   }
@@ -130,10 +143,13 @@ export class Controls {
       const touch = [...event.changedTouches].find(t => t.identifier === finger);
       if (touch) this.#lever = Math.min(1, Math.max(0, this.#leverWas + (from - touch.clientY) / track.clientHeight));
     }, { passive: false });
-    const letGo = event => {
-      if (![...event.changedTouches].some(t => t.identifier === finger)) return;
+    const release = () => {
       finger = null;
       this.#lever = null;
+    };
+    this.#onRelease.push(release);
+    const letGo = event => {
+      if ([...event.changedTouches].some(t => t.identifier === finger)) release();
     };
     element.addEventListener("touchend", letGo);
     element.addEventListener("touchcancel", letGo);
@@ -153,7 +169,9 @@ export class Controls {
       element.classList.add("down");
       this.#fingers.forEach(f => { f.tap = false; });
     }, { passive: false });
-    for (const end of ["touchend", "touchcancel"]) element.addEventListener(end, () => element.classList.remove("down"));
+    const letGo = () => element.classList.remove("down");
+    this.#onRelease.push(letGo);
+    for (const end of ["touchend", "touchcancel"]) element.addEventListener(end, letGo);
   }
 
   /** Where a finger was last, and whether that was a tap which nobody has read yet. */
@@ -184,10 +202,10 @@ export class Controls {
   }
 
   release() {
+    this.#codes.clear();
     this.#keys = this.#keysPressed = this.#taps = 0;
-    this.#speed = [0, 0];
+    for (const letGo of this.#onRelease) letGo();
     this.#speedTaps = [0, 0];
-    this.#lever = null;
     this.#fingers.clear();
   }
 
