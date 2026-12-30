@@ -92,10 +92,30 @@ pub struct Crowd {
 /// Runs of trees taken as they stand, by model.
 type Runs<'a> = Vec<Vec<&'a [Placed]>>;
 
+// A 240 m square can straddle the horizon of several species. The vertex
+// shader used to reject the same out-of-range tree once per vertex.
+// Match scenery.wgsl in eye coordinates, keeping a small rounding margin.
+fn in_tree_range(code: u8, sight: f32, distance2: f32) -> bool {
+    let limit = share(code)*sight + 0.02;
+    code == ALWAYS || distance2 <= limit*limit
+}
+
+fn distant_tree(p: &Placed, corner: [f32;3], sides: &[[f32;3];4], sight: f32, reach: f32, jet_wash: bool) -> bool {
+    let [x,y,z] = core::array::from_fn(|i| corner[i]+p.at[i]);
+    let distance2 = x*x+y*y+z*z;
+    if !in_tree_range(p.tint[3],sight,distance2) { return false; }
+    // Only a live wash segment can displace branches inside 700 m.
+    if jet_wash && distance2 < 701.*701. { return true; }
+    // Outside jet wash a forest crown widens by at most 1.95x, sinking by up to 2.805 heights.
+    // Allow another metre for rotor wash and quantised rotations.
+    let radius = 2.*reach*p.scale+1.;
+    sides.iter().all(|&[a,b,c]| a*x+b*y+c*z+radius >= b.min(0.)*3.*p.tall)
+}
+
 impl Crowd {
     /// Choose, and write the rows into `placed`.
     #[allow(clippy::too_many_arguments)]
-    pub fn gather(&mut self, gpu: &Gpu, placed: &wgpu::Buffer, view: &View, budget: &Budget, kit: &Kit, plants: &Plants, places: &Places) {
+    pub fn gather(&mut self, gpu: &Gpu, placed: &wgpu::Buffer, view: &View, budget: &Budget, kit: &Kit, plants: &Plants, places: &Places, jet_wash: bool) {
         self.piles.resize_with(FADES.len() * kit.items.len() * VERSIONS, Vec::new);
         self.piles.iter_mut().for_each(Vec::clear);
         self.origins.clear();
@@ -110,7 +130,7 @@ impl Crowd {
         let mut runs: Runs<'_> = vec![Vec::new(); kit.items.len()];
         for square in plants.squares() {
             self.origins[square.origin as usize] = from_eye(square.corner);
-            self.add_square(&mut runs, view, budget, kit, square);
+            self.add_square(&mut runs, view, budget, kit, square, jet_wash);
         }
         for s in &places.standing {
             self.add_standing(view, budget, kit, s);
@@ -152,7 +172,7 @@ impl Crowd {
         }
     }
 
-    fn add_square<'a>(&mut self, runs: &mut Runs<'a>, view: &View, budget: &Budget, kit: &Kit, square: &'a Square) {
+    fn add_square<'a>(&mut self, runs: &mut Runs<'a>, view: &View, budget: &Budget, kit: &Kit, square: &'a Square, jet_wash: bool) {
         let to = square.corner - view.eye;
         let gap = |v: f64| v.max(-v - SQUARE).max(0.0);
         let level = gap(to.x).powi(2) + gap(to.z).powi(2);
@@ -174,11 +194,12 @@ impl Crowd {
             // The rest are seen only from nearer than any part of this square is.
             let seen = &all[..all.partition_point(|p| share(p.tint[3]) * budget.sight > nearest)];
             let pile = item * VERSIONS;
+            let reach = kit.items[*item].reach();
             if nearest > budget.simple {
-                runs[*item].push(seen);
+                let visible = |p: &Placed| distant_tree(p,corner,&sides,budget.sight,reach,jet_wash);
+                runs[*item].extend(seen.split(|p| !visible(p)).filter(|part| !part.is_empty()));
                 continue;
             }
-            let reach = kit.items[*item].reach();
             for p in seen {
                 let middle = [corner[0] + p.at[0], corner[1] + p.at[1] + p.tall * 0.5, corner[2] + p.at[2]];
                 let radius = reach * p.scale;
@@ -188,6 +209,7 @@ impl Crowd {
                 // Measured to the foot, as the shader does.
                 let foot = middle[1] - p.tall * 0.5;
                 let away = middle[0] * middle[0] + foot * foot + middle[2] * middle[2];
+                if !in_tree_range(p.tint[3],budget.sight,away) { continue; }
                 let version = (away > ends[0][1]) as usize + (away > ends[1][1]) as usize;
                 if away < LEAFY * LEAFY && version == 0 {
                     self.piles[Fade::Near as usize * kinds + pile].push(*p);
@@ -218,6 +240,34 @@ impl Crowd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distant_culling_keeps_the_crown_and_the_fade_band() {
+        let tree = Placed { at:[0.;3], scale:1., turn:turned(0.), tint:[0,0,0,seen_from(0.5,true)], tall:10., origin:0 };
+        let sees = |x,y,z,plane| distant_tree(&tree,[x,y,z],&[plane;4],1800.,11.,false);
+        let side = [1.,0.,0.];
+        assert!(sees(0.,0.,899.99,side));
+        assert!(!sees(0.,0.,901.,side));
+        assert!(sees(-20.,0.,800.,side));
+        assert!(!sees(-30.,0.,800.,side));
+        assert!(sees(-20.,0.,650.,side));
+        assert!(!sees(-30.,0.,650.,side));
+        let washed = |z| distant_tree(&tree,[-30.,0.,z],&[side;4],1800.,11.,true);
+        assert!(washed(650.));
+        assert!(!washed(710.));
+        assert!(sees(0.,40.,800.,[0.,-1.,0.]));
+    }
+
+    #[test]
+    fn forest_square_straddles_the_last_row_of_short_plants() {
+        for wood in [false,true] {
+            let code = seen_from(0.125,wood);
+            assert!(in_tree_range(code,1800.,224_f32.powi(2)));
+            assert!(in_tree_range(code,1800.,225.01_f32.powi(2)));
+            assert!(!in_tree_range(code,1800.,226_f32.powi(2)));
+        }
+        assert!(in_tree_range(ALWAYS,1800.,2400_f32.powi(2)));
+    }
 
     #[test]
     fn a_byte_holds_how_far_a_tree_is_seen() {
