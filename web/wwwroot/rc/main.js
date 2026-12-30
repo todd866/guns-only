@@ -81,7 +81,7 @@ import {stunOutlaw, OUTLAWS} from './open-world/outlaws.mjs';
 import {stunSteer} from './open-world/meadow.mjs';
 import {createPortraits} from './open-world/portraits.js';
 import {ask, typing} from './open-world/type-prompt.js';
-import {hintInput, renderHint, setHintInput} from './key-hints.js';
+import {hintInput, openingDriveHint, renderHint, setHintInput} from './key-hints.js';
 import {createCouchPause} from './couch-pause.mjs';
 import {installPadBridge} from './pad-bridge.mjs';
 import {say, nameFrom} from './open-world/typed.mjs';
@@ -1667,6 +1667,7 @@ touchControls = bindRCTouchControls({
 $('touch').addEventListener(
   'pointerdown',
   () => {
+    setHintInput({source: 'touch'});
     if (started && !paused) telemetry.firstInput('touch');
   },
   {capture: true}
@@ -5054,7 +5055,7 @@ function carStep(input, live = {}) {
     startStreet();
     if (street && !carTrickTold) {
       carTrickTold = true;
-      callout('🚗 [space] jump · [Q] flip · [E] grab · [V] grind', 4200);
+      callout(openingDriveHint(), 4200);
     }
   }
   if (

@@ -35,8 +35,24 @@
 <div id="countdown" hidden>3</div><div id="banner" hidden>🎺 Bugle time! Rivals stop — you keep driving</div><div id="wrong-way" hidden role="status" aria-label="Wrong way"><b id="wrong-way-arrow">⬅</b></div><div id="result" role="status" aria-live="polite" hidden></div><div id="touch" aria-label="Driving controls">
 <div id="touch-left-actions"><button id="touch-fire" class="touch-action touch-fire" aria-label="Fire pickup">Fire</button><button id="touch-brake" class="touch-action" aria-label="Brake">Brake</button><div id="touch-throttle-lever" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-label="Throttle, brake and reverse — release to coast"><span class="touch-lever-fill" aria-hidden="true"></span><span id="touch-throttle-puck" class="touch-lever-puck" aria-hidden="true"></span><span class="touch-lever-mark touch-lever-forward" aria-hidden="true">▲ Go</span><span class="touch-lever-mark touch-lever-reverse" aria-hidden="true">▼ Rev</span></div></div>
 <div id="touch-stick" class="touch-stick" role="slider" tabindex="0" aria-orientation="horizontal" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-label="Steering — slide left or right"><span class="touch-stick-ring" aria-hidden="true"></span><span id="touch-stick-puck" class="touch-stick-puck" aria-hidden="true"></span></div></div>
+<div id="boot-delay" hidden role="status" style="position:fixed;inset:auto 0 0 0;padding:18px;background:#111f25;color:#f4f1df;font:16px system-ui;text-align:center;z-index:9">
+  Saucer Springs is loading. <a href="#" onclick="location.reload();return false" style="color:#ffce73">Reload</a>
+</div>
 <script type="module" src="main.js"></script><script>
-// Boot watchdog: if the game has not started in 12 s (slow link, an updating offline cache, a
-// failed file), say so and offer a reload instead of leaving a dead page.
-setTimeout(function(){if(window.__gunsOnlyRC||document.querySelector('[data-load-failed]'))return;var d=document.createElement('div');var t=setInterval(function(){if(window.__gunsOnlyRC){d.remove();clearInterval(t);}},1000);d.setAttribute('style','position:fixed;inset:auto 0 0 0;padding:18px;background:#111f25;color:#f4f1df;font:16px system-ui;text-align:center;z-index:9');d.innerHTML='Saucer Springs is loading. <a href="#" onclick="location.reload();return false" style="color:#ffce73">Reload</a>';document.body.append(d);},12000);
+// Keep this independent of the module graph so a missing script still offers a way back.
+// The debug API exists while the car and shaders are loading. Drive is enabled only after both settle.
+setTimeout(() => {
+  const start = document.getElementById('start');
+  const brief = document.getElementById('brief');
+  if (!start?.disabled || brief.hasAttribute('data-load-failed')) return;
+  const notice = document.getElementById('boot-delay');
+  notice.hidden = false;
+  const observer = new MutationObserver(() => {
+    if (start.disabled && !brief.hasAttribute('data-load-failed')) return;
+    notice.remove();
+    observer.disconnect();
+  });
+  observer.observe(start, {attributeFilter: ['disabled']});
+  observer.observe(brief, {attributeFilter: ['data-load-failed']});
+}, 12000);
 </script></body></html>

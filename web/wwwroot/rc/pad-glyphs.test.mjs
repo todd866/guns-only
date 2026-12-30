@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {padGlyph} from './pad-glyphs.mjs';
-import {renderHint, setHintInput} from './key-hints.js';
+import {interactionHint, openingDriveHint, renderHint, setHintInput} from './key-hints.js';
 
 function node() {
   return {
@@ -58,4 +58,18 @@ test('prompts draw pad glyphs after the last input was the pad, and keyboard cap
   renderHint(again, '🛹 Skate [E]', fake);
   assert.equal(again.children.some(child => child.dataset?.pad), false);
   assert.equal(again.children.find(child => child.tag === 'kbd' || child.textContent === 'E' || child.className?.includes('keycap'))?.textContent, 'E');
+});
+
+test('opening and tappable prompts follow the active driving controls', t => {
+  t.after(() => setHintInput({source: 'key'}));
+  setHintInput({source: 'touch'});
+  assert.match(openingDriveHint(), /steer.*Go/);
+  assert.doesNotMatch(openingDriveHint(), /\[/);
+  assert.equal(interactionHint('Skate', 'E'), 'Skate');
+  for (const source of ['pad', 'key']) {
+    setHintInput({source});
+    assert.match(openingDriveHint(), /\[space\] jump/);
+    assert.equal(interactionHint('Skate', 'E'), 'Skate [E]');
+    assert.equal(interactionHint('Skate', null), 'Skate');
+  }
 });

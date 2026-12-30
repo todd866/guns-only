@@ -1,4 +1,4 @@
-import {hintInput, renderHint} from '../key-hints.js';
+import {hintInput, interactionHint, renderHint} from '../key-hints.js';
 import {approachLane, canSwitchBowlingLane} from './bowling.mjs';
 import {VEHICLE_NAMES} from '../vehicle-bodies.js';
 import {BASE_BOUNDARY} from './boundary.mjs';
@@ -776,7 +776,7 @@ export function createWorldUI({
   // The key is a keycap (or the pad button, once the pad was last used). Tapping the prompt does the same thing.
   function interactLabel(text, key) {
     const hint = hintInput();
-    const body = key ? `${text} [${key}]` : text;
+    const body = interactionHint(text, key);
     const mark = `${body}|${hint.source}|${hint.kind}|${hint.form}`;
     if (interactText === mark) return;
     interactText = mark;
