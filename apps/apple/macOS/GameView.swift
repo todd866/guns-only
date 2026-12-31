@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import GunsCore
 import QuartzCore
 
@@ -49,7 +50,12 @@ final class GameView: NSView {
     @objc private func tick(_ link: CADisplayLink) {
         guard let game else { return }
         let size = pixels
+        if let look = drag {
+            game.headPose(look.x, look.y)
+            if origin == nil, link.targetTimestamp >= returnBy { clearDrag() }
+        }
         let feedback = game.show(at: link.targetTimestamp, width: size.width, height: size.height)
+        if feedback.flags & GUNS_FEEDBACK_KEEP_AWAKE == 0 { clearDrag() }
         keepAwake(feedback.flags & GUNS_FEEDBACK_KEEP_AWAKE != 0)
         // The system's own display adds what the graphics card spends, which the game cannot see.
         let wanted = feedback.flags & GUNS_FEEDBACK_TIMING != 0
@@ -69,7 +75,89 @@ final class GameView: NSView {
         }
     }
 
+    // A quarter-window drag gives the same pose as a 19° head turn.
+    // Keep sending a stationary pose while held and neutral during the return.
+    private var origin: NSPoint?
+    private var drag: NSPoint?
+    private var returnBy = 0.0
+
+    private func clearDrag() {
+        guard drag != nil else { return }
+        origin = nil
+        drag = nil
+        game?.headPose(reset: true)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard awake != nil, tracker == nil, !Game.isDemo else { return }
+        if drag == nil { game?.headPose() }
+        origin = event.locationInWindow
+        drag = .zero
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let origin else { return }
+        let p = event.locationInWindow
+        drag = NSPoint(x: min(0.5, max(-0.5, (p.x - origin.x) * 1.35 / bounds.width)),
+                       y: min(0.35, max(-0.35, (p.y - origin.y) * 0.9 / bounds.height)))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard origin != nil else { return }
+        origin = nil
+        drag = .zero
+        returnBy = CACurrentMediaTime() + 0.6
+    }
+
+    private var tracker: HeadCamera?
+    private weak var trackingItem: NSMenuItem?
+
+    @objc func toggleTracking(_ item: NSMenuItem) {
+        guard tracker == nil else { stopTracking(); return }
+        clearDrag()
+        trackingItem = item
+        let camera = HeadCamera { [weak self] source, right, up in
+            guard let self, tracker === source else { return }
+            guard let right, let up else { unavailable(); return }
+            game?.headPose(right, up)
+        }
+        tracker = camera
+        item.state = .mixed
+        Task { @MainActor in
+            let allowed = await AVCaptureDevice.requestAccess(for: .video)
+            guard tracker === camera else { return }
+            guard allowed else { unavailable(); return }
+            guard NSApp.isActive else { stopTracking(); return }
+            item.state = .on
+            camera.start()
+        }
+    }
+
+    @objc func centreTracking(_ sender: Any?) {
+        clearDrag()
+        tracker?.recenter()
+        game?.headPose(reset: true)
+    }
+
+    private func unavailable() {
+        stopTracking()
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Camera unavailable"
+        alert.informativeText = "Check Camera access in Privacy & Security and try again."
+        alert.beginSheetModal(for: window)
+    }
+
+    func stopTracking() {
+        clearDrag()
+        tracker?.stop()
+        tracker = nil
+        trackingItem?.state = .off
+        game?.headPose(reset: true)
+    }
+
     func leave() {
+        stopTracking()
         game?.leave()
         keepAwake(false)
     }
@@ -79,32 +167,43 @@ final class GameView: NSView {
         metal.contentsScale = window?.backingScaleFactor ?? 1
     }
 
+    // One edge through the same input path as a physical key.
+    private func tap(_ bit: UInt32) {
+        game?.controls.key(bit, down: true)
+        game?.controls.key(bit, down: false)
+    }
+
+    @objc func circuitGuide(_ sender: Any?) { tap(GUNS_KEY_X) }
+    @objc func gear(_ sender: Any?) { tap(GUNS_KEY_G) }
+    @objc func changeView(_ sender: Any?) { tap(GUNS_KEY_C) }
+    @objc func restartFlight(_ sender: Any?) { tap(GUNS_KEY_R) }
+    @objc func pauseFlight(_ sender: Any?) { tap(GUNS_KEY_ESCAPE) }
+
     // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
-        guard !event.modifierFlags.contains(.command), let key = Self.keys[event.keyCode] else {
+        guard !event.modifierFlags.contains(.command),
+              game?.controls.macKey(event.keyCode, down: true, repeating: event.isARepeat) == true else {
             super.keyDown(with: event)
             return
         }
         NSCursor.setHiddenUntilMouseMoves(true)
-        if !event.isARepeat { game?.controls.key(key, down: true) }
     }
 
     override func keyUp(with event: NSEvent) {
-        guard let key = Self.keys[event.keyCode] else {
+        guard game?.controls.macKey(event.keyCode, down: false) == true else {
             super.keyUp(with: event)
             return
         }
-        game?.controls.key(key, down: false)
     }
 
-    /// Codes name a place on the keyboard, so the layout stays under the same fingers in any language.
-    private static let keys: [UInt16: UInt32] = [
-        126: GUNS_KEY_UP, 125: GUNS_KEY_DOWN, 123: GUNS_KEY_LEFT, 124: GUNS_KEY_RIGHT,
-        12: GUNS_KEY_A, 14: GUNS_KEY_D, 7: GUNS_KEY_X, 48: GUNS_KEY_TAB,
-        0: GUNS_KEY_A, 2: GUNS_KEY_D, 13: GUNS_KEY_W, 1: GUNS_KEY_S,
-        49: GUNS_KEY_SPACE, 5: GUNS_KEY_G, 4: GUNS_KEY_H, 15: GUNS_KEY_R, 17: GUNS_KEY_T,
-        8: GUNS_KEY_C, 35: GUNS_KEY_P, 34: GUNS_KEY_I, 38: GUNS_KEY_J, 40: GUNS_KEY_K, 37: GUNS_KEY_L,
-        36: GUNS_KEY_ENTER, 76: GUNS_KEY_ENTER, 53: GUNS_KEY_ESCAPE,
-    ]
+    override func flagsChanged(with event: NSEvent) {
+        // A system shortcut can consume the key-up for a held flight key.
+        if event.modifierFlags.contains(.command) {
+            game?.controls.releaseKeys()
+        } else {
+            game?.controls.key(GUNS_KEY_SHIFT, down: event.modifierFlags.contains(.shift))
+        }
+        super.flagsChanged(with: event)
+    }
 }

@@ -98,7 +98,7 @@ pub struct Map {
 
 impl Map {
     pub fn numbered(number: u32) -> Option<&'static Map> {
-        MAPS.iter().copied().find(|m| m.number == number)
+        MAPS.iter().copied().chain([&PACIFIC]).find(|m| m.number == number)
     }
 
     /// Toward the sun on a day of the year, 1 to 366, at an hour by the clocks there. Right to about a third of a
@@ -137,6 +137,32 @@ impl PartialEq for Map {
 }
 
 pub static MAPS: [&Map; 2] = [&CANYON, &ALASKA];
+
+/// Picture study only. Pack lookup includes it, the player list does not.
+pub static PACIFIC: Map = Map {
+    number: 3,
+    name: "Pacific",
+    middle: [48.0, -123.0],
+    clock: -8.0,
+    world: "pacific.gwp",
+    roads: Some("pacific.gwr"),
+    towns: Some("pacific.gwt"),
+    height_step: 0.1,
+    floor_step: 12.0,
+    northern: false,
+    variation: 0.0,
+    snow_line: 1800.0,
+    start: [0.0, 6000.0, 0.0],
+    start_heading_deg: 0.0,
+    runways: &[],
+    pads: &[],
+};
+
+#[test]
+fn study_is_only_in_pack_lookup() {
+    assert_eq!(Map::numbered(3).map(|m| m.name), Some("Pacific"));
+    assert!(!MAPS.contains(&&PACIFIC));
+}
 
 /// The first map: a canyon and a mountain front, with nothing built left on it but an invented runway and
 /// village.

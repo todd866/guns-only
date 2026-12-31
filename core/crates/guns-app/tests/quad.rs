@@ -34,16 +34,16 @@ fn round(app: &mut App, guest: &mut Guest, from: f64) -> (f64, u32) {
     while !app.drone().unwrap().own.is_over() {
         let p = app.drone().unwrap();
         let here = p.room.own(p.own.quad.pos);
-        assert!(time - from < 150.0, "still at it: part {} at {here:?}, broke {} times", p.own.next, p.own.broke);
+        assert!(time - from < 150.0, "still at it: part {} at {here:?}, broke {} times", p.own.run.next, p.own.run.mistakes);
         let input = guest.input(p);
         if trace && (time * 60.0) as i64 % 30 == 0 {
-            println!("{time:5.1} part {} at {:.1} {:.1} {:.1}, {:.1} m/s, broke {}, {:?}", p.own.next, here.x, here.y, here.z, p.own.quad.vel.length(), p.own.broke, p.own.hands.wish);
+            println!("{time:5.1} part {} at {:.1} {:.1} {:.1}, {:.1} m/s, broke {}, {:?}", p.own.run.next, here.x, here.y, here.z, p.own.quad.vel.length(), p.own.run.mistakes, p.own.hands.wish);
         }
         time += 1.0 / 60.0;
         app.advance(time, &input);
     }
     let own = &app.drone().unwrap().own;
-    (own.clock, own.broke)
+    (own.run.clock(), own.run.mistakes)
 }
 
 #[test]
@@ -79,12 +79,12 @@ fn it_waits_on_the_chest_and_goes_up_when_it_is_pushed() {
         app.advance(f64::from(i) / 60.0, &none(Device::Pad));
     }
     let own = &app.drone().unwrap().own;
-    assert!(own.stands && own.clock == 0.0 && (own.quad.pos - from).length() < 0.02, "{own:?}");
+    assert!(own.stands && own.run.clock() == 0.0 && (own.quad.pos - from).length() < 0.02, "{own:?}");
     for i in 121..=200 {
         app.advance(f64::from(i) / 60.0, &DeviceInput { left: [0.0, 0.3], ..none(Device::Pad) });
     }
     let own = &app.drone().unwrap().own;
-    assert!(!own.stands && own.quad.pos.y > from.y + 0.4 && own.broke == 0, "{own:?}");
+    assert!(!own.stands && own.quad.pos.y > from.y + 0.4 && own.run.mistakes == 0, "{own:?}");
 }
 
 #[test]
@@ -92,21 +92,21 @@ fn a_wall_costs_nothing() {
     let mut p = Practice::new(&*LAND);
     let mut guest = Guest::new(Device::Pad);
     // In through the gap, and then straight at the wall as fast as it goes.
-    while p.own.next == 0 {
+    while p.own.run.next == 0 {
         p.read(&guest.input(&p), 1.0 / 60.0);
         (0..2).for_each(|_| p.tick(v3(0.0, 0.0, 0.0)));
     }
-    let clock = p.own.clock;
+    let clock = p.own.run.clock();
     p.read(&DeviceInput { left: [1.0, 0.0], ..none(Device::Pad) }, 1.0 / 60.0);
     let mut ticks = 0;
-    while p.own.broke == 0 {
+    while p.own.run.mistakes == 0 {
         p.tick(v3(0.0, 0.0, 0.0));
         ticks += 1;
         assert!(ticks < 600);
     }
     // It is where it came in, in the air, and the clock is as it was.
     let here = p.room.own(p.own.quad.pos);
-    assert!((p.own.clock - clock).abs() < 0.02 && here.z > 11.0 && here.x.abs() < 1.5 && !p.own.stands && p.own.next == 1, "{here:?} {} {clock}", p.own.clock);
+    assert!((p.own.run.clock() - clock).abs() < 0.02 && here.z > 11.0 && here.x.abs() < 1.5 && !p.own.stands && p.own.run.next == 1, "{here:?} {} {clock}", p.own.run.clock());
 }
 
 #[test]
@@ -131,8 +131,8 @@ fn it_is_never_inside_anything() {
         }
         p.take_events();
     }
-    println!("broke {} times, {deepest:.3} m into something at most", p.own.broke);
-    assert!(deepest < 0.03 && p.own.broke > 3);
+    println!("broke {} times, {deepest:.3} m into something at most", p.own.run.mistakes);
+    assert!(deepest < 0.03 && p.own.run.mistakes > 3);
 }
 
 #[test]
@@ -173,10 +173,10 @@ fn the_blue_one_gets_round_by_itself_in_the_time_it_is_said_to_take() {
                 rival.tick(&room, air);
                 ticks += 1;
                 let own = &rival.own;
-                assert!(ticks < 120 * 60, "pace {pace}: part {} at {:?}", own.next, room.own(own.quad.pos));
+                assert!(ticks < 120 * 60, "pace {pace}: part {} at {:?}", own.run.next, room.own(own.quad.pos));
             }
-            println!("pace {pace}: {:.2} s, broke {}", rival.own.clock, rival.own.broke);
-            assert!((rival.own.clock - takes).abs() < 0.8 && rival.own.broke == 0, "pace {pace} {}", rival.own.clock);
+            println!("pace {pace}: {:.2} s, broke {}", rival.own.run.clock(), rival.own.run.mistakes);
+            assert!((rival.own.run.clock() - takes).abs() < 0.8 && rival.own.run.mistakes == 0, "pace {pace} {}", rival.own.run.clock());
         }
     }
 }
@@ -191,14 +191,14 @@ fn it_goes_back_when_he_does_and_the_best_time_is_kept() {
     assert!(kept.contains(&format!("quickest alaska-drone {first:.2}")), "{kept}");
     let mut p = Practice::new(&*LAND).with_best(Some(first));
     let mut guest = Guest::new(Device::Pad);
-    while p.own.next == 0 {
+    while p.own.run.next == 0 {
         p.read(&guest.input(&p), 1.0 / 60.0);
         (0..2).for_each(|_| p.tick(V3::ZERO));
     }
     let there = p.rival.own.quad.pos;
     p.read(&DeviceInput { left: [1.0, 0.0], ..none(Device::Pad) }, 1.0 / 60.0);
-    while p.own.broke == 0 {
+    while p.own.run.mistakes == 0 {
         p.tick(V3::ZERO);
     }
-    assert!((p.rival.own.quad.pos - there).length() < 0.3 && (p.rival.own.clock - p.own.clock).abs() < 0.1);
+    assert!((p.rival.own.quad.pos - there).length() < 0.3 && (p.rival.own.run.clock() - p.own.run.clock()).abs() < 0.1);
 }

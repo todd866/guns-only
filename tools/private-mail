@@ -11,7 +11,7 @@ answers, and nothing but days, stations and what stands about goes out, whatever
 import os, re, sys
 from pathlib import Path
 
-SAMPLE = Path(__file__).resolve().parent.parent / "core/crates/guns-app/tests/inbox"
+SAMPLE = Path(__file__).resolve().parent.parent / "core/crates/guns-app/week"
 
 
 def refused(assets, allowed):

@@ -176,6 +176,25 @@ mod tests {
         }
     }
 
+    /// A picture saved without its fourth value reads as full of it: a jet of rough bare metal, which looks nearly right.
+    #[test]
+    fn the_pictures_the_game_ships_have_their_roughness_and_metal() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/models");
+        let mut seen = 0;
+        for file in std::fs::read_dir(folder).unwrap().flatten().map(|f| f.path()) {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let (color, detail) = (name.contains("_color."), name.contains("_detail."));
+            if !color && !detail {
+                continue;
+            }
+            let fourth = Picture::read(&std::fs::read(&file).unwrap()).unwrap().texels.into_iter().map(|t| t[3]);
+            let (n, sum, least) = fourth.fold((0_u64, 0_u64, 255), |(n, sum, least), a| (n + 1, sum + u64::from(a), least.min(a)));
+            assert!(sum / n < 230 && least < 200, "{name}: its fourth value is {} on average and {least} at the least", sum / n);
+            seen += 1;
+        }
+        assert!(seen > 10, "only {seen} pictures");
+    }
+
     #[test]
     fn bumps_lost_in_the_distance_become_roughness() {
         let mut bumpy = flat(8, [0, 0, 255, 0]);

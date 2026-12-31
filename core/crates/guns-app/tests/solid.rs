@@ -59,7 +59,7 @@ fn walls_stop_whatever_flies_and_the_air_over_them_does_not() {
     for (up, hits) in [(-3.0, true), (12.0, false)] {
         let from = roof - V3::RIGHT * out + V3::UP * up;
         let mut f = HeloFlight::new(flying(from, deg(90.0), 20.0), &*LAND);
-        let mut bush = Bush::new(0, true, &*LAND);
+        let mut bush = Bush::new(0, &*LAND);
         let mut first = None;
         for i in 0..(2.0 * out / 20.0 * 120.0) as usize {
             // Carried along the line, because this is about what they meet and not about who flies.
@@ -141,7 +141,7 @@ fn what_it_costs_over_the_middle_of_anchorage() {
     let at = v3(tower.at[0].into(), tower.top(&GROUND) + 40.0, tower.at[1].into());
     let took = |land: &Terrain| {
         let mut f = HeloFlight::new(flying(at, 0.0, 0.0), land);
-        let mut bush = Bush::new(0, true, land);
+        let mut bush = Bush::new(0, land);
         let round = |what: &mut dyn FnMut()| { let from = std::time::Instant::now(); (0..6_000).for_each(|_| what()); from.elapsed().as_secs_f64() / 6_000.0 * 1e6 };
         let helo = round(&mut || f.step(&Ask::default(), land));
         assert!(f.helo.broken.is_none());

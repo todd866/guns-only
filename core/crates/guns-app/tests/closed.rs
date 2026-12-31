@@ -107,3 +107,132 @@ fn whoever_does_nothing_comes_to_no_harm() {
     println!("{most} laps");
     assert!(most >= 2);
 }
+
+#[test]
+fn runway_padlock_follows_the_perch_and_releases_for_flare_without_flying_the_jet() {
+    use guns_core::{V3, button, frame::Leg, key};
+    use guns_core::units::to_deg;
+    for device in [Device::Keyboard, Device::Pad] {
+        let mut watched = begin(device, "view cockpit\nflying easy");
+        let mut plain = begin(device, "view cockpit\nflying easy");
+        let mut pilot = Player::new(device, Skill::Expert);
+        pilot.easy = true;
+        let mut samples = [0; 3];
+        let mut total = [0; 3];
+        let mut started = false;
+        let mut released = false;
+        let mut most = 0.0_f64;
+        for tick in 1..18_000 {
+            let mut hands = pilot.input(&plain, 1.0 / 60.0);
+            let time = 1.0 + f64::from(tick) / 60.0;
+            plain.advance(time, &hands);
+            if !started && watched.frame().approach.leg == Leg::Break {
+                started = true;
+                if device == Device::Keyboard {
+                    hands.keys |= key::SHIFT | key::T;
+                    hands.keys_pressed |= key::T;
+                } else {
+                    hands.buttons |= button::B;
+                    hands.pressed |= button::B;
+                }
+            }
+            watched.advance(time, &hands);
+            let f = watched.frame();
+            assert_eq!(f.player, plain.frame().player, "{device:?} at {tick}");
+            if !started { continue; }
+            let a = f.approach;
+            if a.flare || f.player.on_ground {
+                if !watched.padlocked() { released = true; break; }
+                continue;
+            }
+            assert!(watched.padlocked(), "{device:?} dropped on {:?} at {tick}", a.leg);
+            if a.leg == Leg::Break {
+                let rear = to_deg(watched.scene().camera.att.forward().angle_to(f.player.att.forward()));
+                assert!(rear < 125.0, "looking into the rear seat at {rear} degrees");
+            }
+            let n = match a.leg {
+                Leg::Downwind => 0,
+                Leg::Base => 1,
+                Leg::Final => 2,
+                _ => continue,
+            };
+            let camera = watched.scene().camera;
+            let aim = a.threshold + V3::from_heading(a.heading, 0.0) * guns_app::runway::AIM;
+            let error = to_deg(camera.att.forward().angle_to(aim - camera.eye));
+            most = most.max(to_deg(camera.att.forward().angle_to(f.player.att.forward())));
+            total[n] += 1;
+            if error < 5.0 { samples[n] += 1; }
+        }
+        println!("{device:?} frames within five degrees {samples:?} of {total:?}, widest look {most:.1}");
+        assert!(watched.run().unwrap().closed().unwrap().now.called, "gear call lost on {device:?}");
+        assert!(released && most > 65.0);
+        for (near, frames) in samples.into_iter().zip(total) {
+            assert!(frames > 20 && near * 10 >= frames * 9);
+        }
+    }
+}
+
+#[test]
+fn touch_can_lock_and_release_the_runway_from_pause() {
+    use guns_app::{Page, Told};
+    use guns_core::button;
+    let mut app = begin(Device::Touch, "flying easy");
+    let idle = DeviceInput { device: Device::Touch as u32, ..Default::default() };
+    let mut time = 1.0;
+    let mut frame = |app: &mut App, input| {
+        time += 1.0 / 60.0;
+        app.advance(time, &input);
+    };
+    for _ in 0..20 { frame(&mut app, DeviceInput { touching: 1, left: [0.1, 0.0], ..idle }); }
+    for expected in [true, false] {
+        app.pause();
+        for _ in 0..10 { frame(&mut app, idle); }
+        let touch = Told::middle(&app.told(), "padlock", app.wide());
+        frame(&mut app, DeviceInput { pressed: button::A, touch, ..idle });
+        for _ in 0..20 { frame(&mut app, idle); }
+        assert_eq!(app.page(), Page::Flying);
+        assert_eq!(app.padlocked(), expected);
+    }
+}
+
+#[test]
+fn the_base_call_waits_for_actual_gear_extension_even_with_a_late_selection() {
+    use guns_core::{frame::Leg, key};
+    let mut app = begin(Device::Keyboard, "view cockpit\nflying stick");
+    let mut pilot = Player::new(Device::Keyboard, Skill::Expert);
+    pilot.easy = false;
+    let (mut selected, mut tried_up, mut tried_moving) = (false, false, false);
+    for tick in 1..18_000 {
+        let mut hands = pilot.input(&app, 1.0 / 60.0);
+        let c = app.run().unwrap().closed().unwrap();
+        if c.leg == Leg::Downwind {
+            hands.keys &= !key::G;
+            hands.keys_pressed &= !key::G;
+        }
+        let mut attempted = false;
+        if c.leg == Leg::Base && c.age > 1.1 {
+            let gear = app.frame().player.surfaces.gear;
+            if !selected && c.age > 2.0 {
+                hands.keys |= key::G;
+                hands.keys_pressed |= key::G;
+                selected = true;
+            }
+            if !tried_up && gear == 0.0 || !tried_moving && (0.1..0.8).contains(&gear) {
+                tried_up |= gear == 0.0;
+                tried_moving |= gear > 0.0;
+                assert!(!c.is_due());
+                hands.keys_pressed |= key::SPACE;
+                attempted = true;
+            }
+        }
+        app.advance(1.0 + f64::from(tick)/60.0, &hands);
+        let c = app.run().unwrap().closed().unwrap();
+        if attempted { assert!(!c.now.called); }
+        if c.now.called {
+            assert!(selected && tried_up && tried_moving && app.frame().player.surfaces.gear > 0.99);
+            assert_eq!(c.now.wheels, Some(false), "late wheels still count against this lap");
+            return;
+        }
+    }
+    panic!("no call after late extension, tried up {tried_up}, tried moving {tried_moving}");
+}

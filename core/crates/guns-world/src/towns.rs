@@ -279,7 +279,7 @@ impl Roofs {
             for k in cells(b) {
                 first[k + 2] += 1;
                 let block = &mut tallest[k / CELLS / BLOCK * side + k % CELLS / BLOCK];
-                *block = block.max(b.height);
+                *block = block.max(b.height + if b.build == Build::House { 7.75 } else { 0. });
             }
         }
         for k in 2..first.len() {
@@ -298,9 +298,58 @@ impl Roofs {
 }
 
 impl Building {
+    /// House floor datum, exposed foundation depth and which long side
+    /// faces uphill. Keep the threshold near grade on the high side and
+    /// bury the foot on the low side. An extreme cliff stays a cut lot.
+    pub fn house_base(&self, height: impl Fn(f64,f64)->f64) -> (f64,f64,bool) {
+        let (s,c) = math::sin_cos(f64::from(self.heading));
+        let [x,z] = self.at.map(f64::from);
+        let l = 0.5*f64::from(self.length);
+        let w = 0.5*f64::from(self.width);
+        let sample = |along:f64,out:f64| height(x+s*along-c*out,z+c*along+s*out);
+        let front = sample(0.,w);
+        let back = sample(0.,-w);
+        let levels = [height(x,z),front,back,sample(l,w),sample(-l,w),sample(l,-w),sample(-l,-w)];
+        let low = levels.into_iter().fold(f64::MAX,f64::min);
+        let high = levels.into_iter().fold(f64::MIN,f64::max);
+        let depth = (high-low-0.30).clamp(0.,7.75);
+        (low+depth,depth,back>front)
+    }
+
+    pub fn on_francisco_hills(&self) -> bool {
+        (24000.0..30000.0).contains(&self.at[0]) && (-19000.0..-14000.0).contains(&self.at[1])
+    }
+
+    /// Half-metre samples leave at most 0.36 m to the nearest point.
+    /// At a fifth grade allow 8 cm for that gap and a further 4 cm for packing.
+    pub fn hill_base(&self, ground: &Ground) -> (f64, u16) {
+        let (s,c) = math::sin_cos(f64::from(self.heading));
+        let [x,z] = self.at.map(f64::from);
+        let mut low = f64::MAX;
+        let mut high = f64::MIN;
+        let (nx,nz) = ((self.length*2.).ceil() as usize,(self.width*2.).ceil() as usize);
+        for i in 0..=nx {
+            let u = (i as f64/nx as f64-0.5)*f64::from(self.length);
+            for j in 0..=nz {
+                let v = (j as f64/nz as f64-0.5)*f64::from(self.width);
+                let h = ground.height(x+s*u-c*v,z+c*u+s*v);
+                low = low.min(h);
+                high = high.max(h);
+            }
+        }
+        let floor = ((high+0.12)*16.).ceil()/16.;
+        (floor, ((floor-low+0.12)*8.).ceil() as u16)
+    }
+
     /// Height above sea level of the top of its roof.
     pub fn top(&self, ground: &Ground) -> f64 {
-        ground.height(self.at[0] as f64, self.at[1] as f64) + self.height as f64
+        let base = if *ground.map() == crate::maps::PACIFIC && self.on_francisco_hills()
+            && matches!(self.build, Build::House | Build::Tower) {
+            self.hill_base(ground).0
+        } else if self.build == Build::House {
+            self.house_base(|x,z| ground.height(x,z)).0
+        } else { ground.height(self.at[0] as f64, self.at[1] as f64) };
+        base + self.height as f64
     }
     /// Drawn with a level top that something could stand on.
     pub fn is_level(&self) -> bool {
@@ -323,6 +372,23 @@ fn build_of(b: u8) -> Result<Build, PackError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn house_floor_clears_the_high_corner_and_reaches_the_low_one() {
+        let mut b = Building { at:[0.;2],heading:0.,length:16.,width:10.,height:6.,build:Build::House };
+        assert_eq!(b.house_base(|_,_| 2.),(2.,0.,false));
+        for h in [0.,1.4,-2.8] {
+            b.heading=h;
+            let (s,c)=math::sin_cos(f64::from(h));
+            for sign in [-1.,1.] {
+                let (floor,depth,reverse)=b.house_base(|x,z| 20.+sign*(x*c-z*s)*0.32);
+                assert_eq!(reverse,sign>0.);
+                assert!((floor-depth-18.4).abs()<1e-6);
+                assert!((floor+0.30-21.6).abs()<1e-6);
+            }
+        }
+        assert_eq!(b.house_base(|x,_| 10.*x).1,7.75);
+    }
 
     #[test]
     fn a_city_stands_where_it_should() {

@@ -18,11 +18,12 @@ pub fn picture(gpu: &Gpu, label: &str, levels: &[Size<'_>], format: wgpu::Textur
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
+    let stride = format.block_copy_size(None).expect("uncompressed picture format");
     for (level, (width, height, texels)) in levels.iter().enumerate() {
         gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo { mip_level: level as u32, ..texture.as_image_copy() },
             texels,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: None },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * stride), rows_per_image: None },
             wgpu::Extent3d { width: *width, height: *height, depth_or_array_layers: 1 },
         );
     }

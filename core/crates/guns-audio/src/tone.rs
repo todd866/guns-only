@@ -22,6 +22,8 @@ const fn notes(cue: Cue) -> &'static [Note] {
         // The chime of a cabin.
         Cue::Medal => &[[0.0, 1.1, 660.0, 0.100, 0.30], [0.28, 1.3, 880.0, 0.100, 0.36]],
         Cue::NewBest => &[[0.0, 1.3, 880.0, 0.100, 0.36]],
+        // The game in the hangar: three notes, up, and then it is over.
+        Cue::Won => &[[0.0, 0.22, 660.0, 0.085, 0.03], [0.24, 0.22, 880.0, 0.085, 0.03], [0.48, 0.7, 1_100.0, 0.085, 0.20]],
         _ => &[],
     }
 }

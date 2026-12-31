@@ -1,0 +1,12 @@
+unknown
+heard false
+heard true
+seen false
+seen false
+seen false
+unknown
+heard false
+heard true
+seen true
+seen true
+seen true

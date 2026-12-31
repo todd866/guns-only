@@ -5,6 +5,9 @@
 //! for a scaler, then stretches it plainly.
 //! `strip` flies low along the canyon and keeps 48 frames at 60 to the second. `steady` flies the
 //! same way for five seconds and measures what changes from frame to frame that should not.
+//! `shadows` holds a runway camera still for three heights in the morning and evening.
+
+mod shadows;
 
 use std::path::PathBuf;
 
@@ -182,13 +185,23 @@ pub fn open(size: (u32, u32), quality: Quality, files: &Files) -> Stage {
 
 pub fn run(args: &[String]) {
     let [name, dir, rest @ ..] = args else {
-        eprintln!("usage: guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1] [scale] [scaler]\npictures: {}, strip, steady or all", NAMES.join(", "));
+        eprintln!("usage: guns world NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1] [scale] [scaler]\npictures: {}, strip, steady, shadows or all", NAMES.join(", "));
         std::process::exit(2);
     };
     let size = rest.first().and_then(|s| s.split_once('x')).map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
     let detail = rest.get(1).map_or(1, |d| d.parse().unwrap());
     let scale = rest.get(2).map_or(1.0, |s| s.parse().unwrap());
     let quality = Quality { scale, upscaler: rest.get(3).is_some_and(|w| w == "scaler"), ..if detail == 0 { Quality::TV } else { Quality::MAC } };
+    if name == "shadows" {
+        std::fs::create_dir_all(dir).expect("a folder for shadow pictures");
+        let mut stage = Stage::open(size, quality);
+        load_ours(&mut stage, &models(), None).expect("the jet");
+        load_land(&mut stage, &assets(), &guns_render::guns_world::maps::CANYON);
+        shadows::pictures(|file, scene| {
+            stage.picture(scene).save(&format!("{dir}/{file}.png"));
+        });
+        return;
+    }
     if name == "steady" {
         return steady(dir, size, quality);
     }

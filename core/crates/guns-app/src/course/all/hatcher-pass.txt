@@ -1,0 +1,16 @@
+# The road over Hatcher Pass, in the Talkeetna Mountains above the Matanuska Valley. OpenStreetMap calls it West Willow
+# Fishhook Road, way 51351589, and its surface unpaved. The stage is the climb: six hairpins up the mountainside, from the first
+# tight bend to the straight before the top.
+title: OVER HATCHER PASS
+for: rally
+line: gravel
+through: -9522 51406
+through: -9407 50886
+through: -9098 50976
+through: -8410 51346
+gates: 300
+wide: 24
+par: 200
+hint: LOOSE ROAD. SLOW DOWN BEFORE THE BEND, NOT IN IT
+hint: LIFT TO TURN IN. POWER RUNS WIDE
+hint: OFF THE ROAD PUTS YOU BACK ON IT. THE CLOCK RUNS ON

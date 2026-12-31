@@ -2,6 +2,7 @@
 //! settings, in the same few lines of text. A line that makes no sense is skipped, so a damaged record
 //! costs only what was damaged.
 
+use crate::course::tape::Tape;
 use crate::menu::Go;
 use crate::mission::camera_work::Snap;
 use crate::mission::list::{self, Mission};
@@ -57,6 +58,8 @@ pub struct Career {
     bests: Vec<Best>,
     /// The shortest that something has taken, seconds.
     quickest: Vec<(Go, f64)>,
+    /// What the hands did in that, as [`Tape::write`] has it.
+    runs: Vec<(Go, String)>,
     /// Things done wrong, and how often. A name comes from one of these.
     mistakes: Vec<(String, u32)>,
     pub album: Vec<Kept>,
@@ -69,9 +72,14 @@ pub struct Career {
 
 impl Default for Career {
     fn default() -> Career {
-        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), quickest: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id, tried: Vec::new() }
+        Career { callsign: UNNAMED.into(), regard: [0; PEOPLE.len()], bests: Vec::new(), quickest: Vec::new(), runs: Vec::new(), mistakes: Vec::new(), album: Vec::new(), words: Words::default(), light: list::MISSIONS[0].id, tried: Vec::new() }
     }
 }
+
+// A run stores inputs, so changing the road or the driving rules changes
+// the route it takes. Bump this tag whenever a Hatcher replay can diverge.
+// A dot is outside the tape alphabet. Old builds skip the tagged line.
+const HATCHER: &str = "hatcher-11.";
 
 fn is_plain(word: &str) -> bool {
     !word.is_empty() && word.len() <= 24 && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
@@ -113,6 +121,18 @@ impl Career {
                 let go = Go::read(words.next()?)?;
                 self.quicker(go, words.next()?.parse::<f64>().ok().filter(|s| (1.0..=3_600.0).contains(s))?);
             }
+            "run" => {
+                let (go, tape) = (Go::read(words.next()?)?, words.next()?);
+                // Preserve old inputs on a load/save round trip, but only
+                // run_of can decide which physics may play them.
+                let raw = if go == Go::Rally && let Some((tag,raw)) = tape.split_once('.') {
+                    tag.strip_prefix("hatcher-")?.parse::<u32>().ok()?;
+                    raw
+                } else { tape };
+                Tape::read(raw)?;
+                self.runs.retain(|(g, _)| *g != go);
+                self.runs.push((go, tape.into()));
+            }
             "tried" => words.filter_map(Go::read).for_each(|go| {
                 self.tries(go);
             }),
@@ -150,6 +170,9 @@ impl Career {
         }
         for (go, seconds) in &self.quickest {
             out += &format!("quickest {} {seconds:.2}\n", go.word().unwrap_or_default());
+        }
+        for (go, tape) in &self.runs {
+            out += &format!("run {} {tape}\n", go.word().unwrap_or_default());
         }
         if !self.tried.is_empty() {
             let words: Vec<_> = self.tried.iter().filter_map(|go| go.word()).collect();
@@ -245,6 +268,18 @@ impl Career {
             self.quickest.push((go, seconds));
         }
         is
+    }
+
+    /// Fastest replay with compatible physics. The lifetime record
+    /// remains in quickest even if its inputs can no longer be used.
+    pub fn run_of(&self, go: Go) -> Option<Tape> {
+        let (_, word) = self.runs.iter().find(|(g, _)| *g == go)?;
+        Tape::read(if go == Go::Rally { word.strip_prefix(HATCHER)? } else { word })
+    }
+    pub fn keep_run(&mut self, go: Go, tape: &Tape) {
+        self.runs.retain(|(g, _)| *g != go);
+        let tag = if go == Go::Rally { HATCHER } else { "" };
+        self.runs.push((go, format!("{tag}{}",tape.write())));
     }
 
     pub fn mistake(&mut self, what: &str) {
@@ -367,6 +402,21 @@ fn unpack(text: &str) -> Option<Snap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_gearboxes_survive_a_save_without_entering_the_stage() {
+        let mut tape = Tape::default();
+        tape.push(crate::course::tape::Held::default());
+        for tag in ["","hatcher-0.","hatcher-1.","hatcher-2.","hatcher-3.","hatcher-4.","hatcher-5.","hatcher-6.","hatcher-7.","hatcher-8.","hatcher-9.","hatcher-10.","hatcher-99."] {
+            let line = format!("run alaska-rally {tag}{}\n",tape.write());
+            let career = Career::read(line.as_bytes());
+            assert!(career.run_of(Go::Rally).is_none());
+            assert!(career.write().contains(&line));
+        }
+        let mut career = Career::default();
+        career.keep_run(Go::Drone,&tape);
+        assert_eq!(Career::read(career.write().as_bytes()).run_of(Go::Drone),Some(tape));
+    }
 
     #[test]
     fn the_quickest_is_kept_and_nothing_slower() {

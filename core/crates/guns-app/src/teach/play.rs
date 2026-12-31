@@ -66,14 +66,19 @@ pub enum Seat {
 }
 pub const SEATS: [(&str, Seat); 11] = [("jet", Seat::Jet), ("trainer", Seat::Trainer), ("helicopter", Seat::Helicopter), ("pilot", Seat::Pilot), ("hoist", Seat::Hoist), ("lead", Seat::Lead), ("two", Seat::Two), ("back", Seat::Back), ("ramp", Seat::Ramp), ("wheels", Seat::Wheels), ("wing", Seat::Wing)];
 
+/// Under this a pull only drops the nose.
+const NOTHING_TO_PULL: f64 = 200.0 * KT;
+
 pub const JET: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake, Deed::Round, Deed::Low, Deed::Over];
 /// With easy flying, or a remote.
 pub const EASY: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake, Deed::Round, Deed::Low, Deed::Up];
 pub const TRAINER: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Faster, Deed::Brake];
 /// Most flights in it begin on the ground.
 pub const HELICOPTER: &[Deed] = &[Deed::Lift, Deed::Go, Deed::Stop, Deed::Turn];
-/// One thumb and a circle.
-pub const HELICOPTER_BY_THUMB: &[Deed] = &[Deed::Go, Deed::Stop];
+/// With its own controls, on a controller or on keys: nothing stops it, so letting go is nothing to try.
+pub const HELICOPTER_OWN: &[Deed] = &[Deed::Lift, Deed::Go, Deed::Turn];
+/// One thumb, which turns it by going that way.
+pub const HELICOPTER_BY_THUMB: &[Deed] = &[Deed::Lift, Deed::Go, Deed::Stop];
 
 /// What the hands are doing, each -1..1, and how the aircraft goes.
 #[derive(Clone, Copy, Debug)]
@@ -118,6 +123,11 @@ impl Play {
     }
 
     /// Other hands want another list. What has been done stays done.
+    /// The helicopter by its own controls, where letting go stops nothing: see [`HELICOPTER_OWN`].
+    pub fn own(&self) -> bool {
+        self.seat == Seat::Helicopter && !self.deeds.contains(&Deed::Stop)
+    }
+
     pub fn with(&mut self, deeds: &'static [Deed]) {
         if !std::ptr::eq(self.deeds, deeds) {
             let was = std::mem::replace(self, Play::new(self.seat, deeds));
@@ -199,12 +209,16 @@ impl Play {
         let level = || Move::Fly([-bank.signum() as f32, 0.0]);
         let control = match deed {
             Deed::Roll | Deed::Go => Some(Move::Fly([1.0, 0.0])),
+            // Whoever has taken all the power off has nothing to pull with.
+            Deed::Pull if jet.cas < NOTHING_TO_PULL && jet.throttle < 0.6 => Some(Move::Power(1.0)),
             Deed::Pull | Deed::Up => Some(Move::Fly([0.0, 1.0])),
             Deed::Faster | Deed::Lift => Some(Move::Power(1.0)),
             Deed::Brake => Some(Move::Power(-1.0)),
             Deed::Stop => Some(Move::LetGo),
             Deed::Turn => Some(Move::Turn(1.0)),
             Deed::Round | Deed::Low if slow && jet.agl > LOW => Some(Move::Power(1.0)),
+            // Lit is lit until it is taken off, for somebody with a remote.
+            Deed::Round | Deed::Low if easy && jet.throttle > 1.5 && jet.cas > 450.0 * KT => Some(Move::Power(-1.0)),
             Deed::Round | Deed::Low if easy => Some(if deed == Deed::Low && jet.agl > LOW { Move::Fly([0.0, -1.0]) } else { ahead(seen) }),
             // Speed first: all of the power.
             Deed::Over if climb.abs() < deg(35.0) && jet.throttle < 0.95 => Some(Move::Power(1.0)),
@@ -294,7 +308,9 @@ fn done(deed: Deed, did: &Did, so_far: &mut f64, dt: f64) -> bool {
             *so_far = if speed > 4.0 { 1.0 } else { *so_far };
             *so_far > 0.5 && speed < 3.0 && sq(did.right) + sq(did.pull) < sq(0.05)
         }
-        Deed::Lift => hold(did.push.abs() > 0.2 && jet.vel.y.abs() > 1.0, 0.5),
+        // Off its wheels and going up or down at a metre a second. Not "while the lever is pushed": by its own controls the
+        // lever is left where it was put before the aircraft is going as fast as that.
+        Deed::Lift => hold(!jet.on_ground && jet.vel.y.abs() > 1.0, 0.5),
         Deed::Turn => {
             let nose = jet.rates.z;
             *so_far += if did.turn.abs() > 0.2 { nose.abs() * dt } else { 0.0 };
@@ -343,6 +359,15 @@ impl Deed {
             Deed::Brake => "POWER ALL THE WAY BACK",
             Deed::Over => "KEEP PULLING",
             Deed::Stop => "IT STOPS BY ITSELF",
+            _ => "",
+        }
+    }
+    /// The same for a helicopter by its own controls, where nothing holds it.
+    pub fn note_own(self) -> &'static str {
+        match self {
+            Deed::Lift => "THE LEVER STAYS WHERE YOU PUT IT",
+            Deed::Go => "LEAN THE OTHER WAY TO STOP",
+            Deed::Turn => "LET GO: BACK TO THE MIDDLE",
             _ => "",
         }
     }

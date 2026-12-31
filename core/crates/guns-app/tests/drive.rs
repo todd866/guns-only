@@ -142,3 +142,136 @@ fn somebody_elses_aeroplane_is_not_driven_through() {
     assert!(run(0.0) > 1.0, "through it");
     println!("behind it {:.1}", run(-0.5 * f64::from(plane.length) - 4.0));
 }
+
+/// In open-world driving, you can step out of the truck, walk up to the rally car standing nearby, climb in and drive it away.
+#[test]
+fn you_can_walk_up_to_another_car_and_drive_it() {
+    use guns_core::{DeviceInput, button};
+    let mut w = Wheels::open_world(&*LAND);
+    assert_eq!(w.which, Which::Truck);
+    assert!(!w.is_walking());
+    assert_eq!(w.prompt(), Some("GET OUT"));
+    let pad = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
+
+    // Press A while standing still to step out on foot.
+    w.read(&DeviceInput { buttons: button::A, pressed: button::A, ..pad }, &*LAND);
+    w.tick(&*LAND, None, &[]);
+    assert!(w.is_walking());
+
+    // Walk toward the rally car parked side-by-side on the ramp (7 m south of the truck).
+    let target = [-35_222.0, -6_443.0];
+    for _ in 0..60 * 15 {
+        let p = w.person().unwrap();
+        let dx = target[0] - p.pos.x;
+        let dz = target[1] - p.pos.z;
+        if w.prompt() == Some("DRIVE RALLY CAR") {
+            break;
+        }
+        // Camera yaw starts at heading 270 deg (-X), so right is +Z and forward is -X.
+        // Push stick toward target relative to camera yaw.
+        let aim = guns_core::math::atan2(dx, dz);
+        let rel = guns_core::math::wrap_pi(aim - p.heading);
+        let (s, c) = guns_core::math::sin_cos(rel);
+        let input = DeviceInput { left: [s as f32, c as f32], ..pad };
+        w.read(&input, &*LAND);
+        w.tick(&*LAND, None, &[]);
+        w.tick(&*LAND, None, &[]);
+        w.follow(1.0, 1.0 / 60.0);
+    }
+    assert_eq!(w.prompt(), Some("DRIVE RALLY CAR"));
+
+    // Press A to get into the rally car and drive off with one stick and one trigger.
+    w.read(&DeviceInput { buttons: button::A, pressed: button::A, ..pad }, &*LAND);
+    assert!(!w.is_walking());
+    assert_eq!(w.which, Which::Rally);
+    let start = w.car.pos;
+    for _ in 0..180 {
+        w.read(&DeviceInput { triggers: [0.0, 0.8], ..pad }, &*LAND);
+        w.tick(&*LAND, None, &[]);
+        w.tick(&*LAND, None, &[]);
+    }
+    assert!((w.car.pos - start).length() > 15.0, "drove off in the rally car");
+}
+
+/// Any parked car in a town parking lot can also be walked up to and driven away.
+#[test]
+fn you_can_walk_up_to_a_parked_lot_car_and_drive_it() {
+    use guns_core::{DeviceInput, button};
+    let mut w = Wheels::open_world(&*LAND);
+    let pad = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
+    // Find a real parking lot with parked lot cars (who == 2) in Alaska.
+    let lot_at = built()
+        .towns
+        .lots
+        .iter()
+        .find(|l| guns_render::land::has_cars(l))
+        .and_then(|l| {
+            let mut found = None;
+            for t in l.corners.as_chunks::<3>().0 {
+                guns_render::land::parked_cars(t, &built().roads, |at| {
+                    if found.is_none() {
+                        found = Some(at);
+                    }
+                });
+                if found.is_some() {
+                    break;
+                }
+            }
+            found
+        })
+        .expect("a real parking lot with cars on the Alaska map");
+    w.stand(lot_at, 0.0, &*LAND);
+    let lot_car = w.near.solids.iter().find(|s| s.who == 2).copied().expect("a parked lot car nearby");
+    // Park 6 m east of the lot car facing north so the driver's door opens toward the lot car with a clear walk.
+    w.stand([lot_car.at[0] + 6.0, lot_car.at[1]], 0.0, &*LAND);
+    w.read(&DeviceInput { buttons: button::A, pressed: button::A, ..pad }, &*LAND);
+    assert!(w.is_walking());
+    // Walk right up to the lot car (camera yaw is 0.0, so -X is left stick [-1, 0]).
+    for _ in 0..60 * 12 {
+        if w.prompt() == Some("DRIVE CAR") {
+            break;
+        }
+        let p = w.person().unwrap();
+        let dx = lot_car.at[0] - p.pos.x;
+        let dz = lot_car.at[1] - p.pos.z;
+        let dist = (sq(dx) + sq(dz)).sqrt().max(1e-6);
+        // Camera yaw starts at 0.0 (+Z forward, +X right), and we keep stick relative to world via camera yaw 0.
+        w.read(&DeviceInput { left: [(dx / dist) as f32, (dz / dist) as f32], ..pad }, &*LAND);
+        w.tick(&*LAND, None, &[]);
+        w.tick(&*LAND, None, &[]);
+        w.follow(1.0, 1.0 / 60.0);
+    }
+    assert_eq!(w.prompt(), Some("DRIVE CAR"));
+    w.read(&DeviceInput { buttons: button::A, pressed: button::A, ..pad }, &*LAND);
+    assert!(!w.is_walking());
+    let start = w.car.pos;
+    for _ in 0..180 {
+        w.read(&DeviceInput { triggers: [0.0, 0.7], ..pad }, &*LAND);
+        w.tick(&*LAND, None, &[]);
+        w.tick(&*LAND, None, &[]);
+    }
+    assert!((w.car.pos - start).length() > 1.0, "drove away from the parking lot");
+}
+
+/// Up Abbott Road and in at the gate of the ski hill, as anybody would drive it: there the button for the door goes skiing.
+#[test]
+fn from_abbott_road_to_the_ski_hill() {
+    let door = &guns_app::wheels::doors::DOORS[0];
+    let places = by_road(&built().roads, [-32_642.0, -19_071.0], door.at);
+    let way = guns_core::math::atan2(places[1][0] - places[0][0], places[1][1] - places[0][1]);
+    let mut w = Wheels::free_drive(&*LAND, None);
+    w.stand(places[0], way, &*LAND);
+    assert_eq!(w.door(0), None);
+    let mut guest = Guest::new(Device::Pad, places, 13.0);
+    let mut hits = Vec::new();
+    let time = go(&mut w, &mut guest, 240.0, |w| if w.knock.1 < 0.017 { hits.push((w.car.pos.x.round(), w.car.pos.z.round(), w.knock.0)) });
+    println!("{time:.0} s, at {:.0} {:.0}, into something: {hits:?}", w.car.pos.x, w.car.pos.z);
+    assert!(guest.is_there() && hits.iter().all(|h| h.2 < 3.0), "{hits:?}");
+    assert_eq!(w.door(0), Some((door, true)));
+    let at = w.car.pos;
+    let press = |pressed| guns_core::DeviceInput { device: Device::Pad as u32, pads: 1, pressed, ..Default::default() };
+    w.read(&press(guns_core::button::A), &*LAND);
+    assert!(w.in_resort() && !w.is_walking());
+    w.read(&press(guns_core::button::B), &*LAND);
+    assert!(!w.in_resort() && w.car.pos == at);
+}

@@ -83,6 +83,12 @@ pub struct CloudField {
 }
 
 impl CloudField {
+    /// Only these two inputs affect plant(), hull() and room(). Wind
+    /// rotates the existing field and visibility changes the air around it.
+    pub fn matches(grown: Option<Weather>, sky: &Weather) -> bool {
+        grown.is_some_and(|w| w.seed == sky.seed && w.cumulus == sky.cumulus)
+    }
+
     /// Takes most of a second, so it belongs on another thread or behind a loading screen.
     pub fn grow(weather: &Weather, grid: Grid) -> CloudField {
         let puffs = plant(weather);
@@ -394,6 +400,18 @@ mod tests {
 
     fn noon() -> Weather {
         TimeOfDay::Noon.weather(7)
+    }
+
+    #[test]
+    fn weather_can_move_and_obscure_the_same_clouds() {
+        let a = noon();
+        let b = Weather { visibility: 31000., cirrus: 0.8, wind: guns_core::v3(3.,0.,7.),
+            blanket: Some([1200.,2100.]), ..a };
+        assert_eq!(plant(&a),plant(&b));
+        assert!(CloudField::matches(Some(a),&b));
+        assert!(!CloudField::matches(None,&a));
+        assert!(!CloudField::matches(Some(a),&Weather { seed: a.seed+1, ..a }));
+        assert!(!CloudField::matches(Some(a),&Weather { cumulus: a.cumulus*0.35, ..a }));
     }
 
     fn wrapped(d: f32) -> f32 {

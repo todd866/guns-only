@@ -1,0 +1,31 @@
+when: FRIDAY 1330
+steps: drive gate-road desk; mail; fly; drive home
+later: alaska-tow, alaska-drone
+
+[fly]
+from: Scheduling
+to: All pilots
+subject: Friday's schedule
+at: 06:30
+gives: flight alaska-drone
+
+1330 {flight}, in the hangar.
+
+It hovers like the helicopter and weighs less than your lunch.
+
+[dog]
+from: Harbor office
+to: Everybody on the list
+subject: Biscuit
+at: 08:10
+
+The brown dog is home. He walked in by himself and asked for his dinner.
+
+[box]
+from: Squadron bar
+to: You
+subject: Your blue box, again
+at: 15:00
+needs: claimed
+
+It is Friday.

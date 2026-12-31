@@ -30,6 +30,16 @@ fn toward(c: f32, g: f32) -> f32 {
   var middle = at.xyz;
   middle.y -= fallen(middle.xz);
   let r = at.w;
+  if (more.z < 0.) {
+    let streak = more.xy;
+    let axis = normalize(streak + vec2f(0.,0.00001));
+    let offset = axis * q.x * (r+length(streak)) + vec2f(-axis.y,axis.x) * q.y * r;
+    let p = middle + frame.right.xyz*offset.x + frame.up.xyz*offset.y;
+    // As bright as snow that lies on nothing: the sky all round it, and what sun there is.
+    let light = color.rgb * (sky_light(vec3f(0.,1.,0.)) + sun_light(middle) * 0.25);
+    return V(frame.view_proj * vec4f(p,1.),q,0.,vec2f(0.),-color.a,vec4f(0.),
+      light,vec3f(0.),vec3f(0.),vec3f(0.),vec3f(0.));
+  }
   let away = length(middle);
   let d = middle / away;
   // Drawn out along the way it was raised, which also keeps it from turning with the jet.
@@ -54,6 +64,10 @@ fn toward(c: f32, g: f32) -> f32 {
 
 @fragment fn fs(in: V) -> @location(0) vec4f {
   let rr = dot(in.q, in.q);
+  if (in.thick < 0.) {
+    let share = -in.thick * (1.-smoothstep(0.15,1.,rr));
+    return vec4f(in.direct*share,share);
+  }
   let large = textureSample(folds, again, in.uv);
   let small = textureSample(folds, again, in.uv * 2.7 + 0.31);
   let billow = large.r * 0.65 + small.r * 0.35;
@@ -80,6 +94,7 @@ struct Blot {
 
 @vertex fn vs_blot(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) color: vec4f, @location(2) more: vec4f) -> Blot {
   let q = vec2f(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0;
+  if (more.z < 0.) { return Blot(vec4f(0.,0.,-1.,1.),q,vec3f(1.)); }
   let r = at.w * 0.95;
   let sun = frame.sun.xyz;
   let way = sun.xz / max(length(sun.xz), 1e-4);

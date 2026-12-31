@@ -26,13 +26,24 @@ struct Fit {
     up: f64,
 }
 
-const RAPTOR: Fit = Fit { eye: v3(0.0, 1.057, 6.915), wider: 0.0, down: 0.0, back: 27.0, up: 5.5 };
+pub(crate) const RAPTOR_EYE: V3 = v3(0.0, 1.16, 3.05);
+const RAPTOR: Fit = Fit { eye: RAPTOR_EYE, wider: 0.0, down: 0.0, back: 23.0, up: 4.8 };
 const SWIFT: Fit = Fit { eye: v3(0.0, 0.93, 3.62), wider: 4.0, down: 7.0, back: 19.5, up: 3.9 };
 
 fn fit(jet: &JetFrame) -> &'static Fit {
     if jet.kind == JetKind::Swift { &SWIFT } else { &RAPTOR }
 }
 const CHASE_FOV: f64 = 52.0;
+
+/// Bearings to nearby aircraft need the design eye, several metres ahead of the jet origin.
+/// The trainer normally looks down at its dials. Cancel that through the gaze spring.
+pub(crate) fn sight_line(jet: &JetFrame, target: V3, view: View) -> (V3, f64) {
+    let to = jet.att.unrotate(target - jet.pos);
+    match view {
+        View::Cockpit => (to - fit(jet).eye - head::motion(jet).offset, deg(fit(jet).down)),
+        View::Chase => (to, 0.0),
+    }
+}
 
 /// How the pilot looks by himself, and how wide his picture is.
 #[derive(Clone, Copy, Debug)]
@@ -47,6 +58,12 @@ pub struct Eyes {
 }
 
 /// Straight ahead, with about what fits on a screen across a room without bending the edges.
+impl Eyes {
+    pub(crate) fn field(&self, jet: &JetFrame) -> f64 {
+        deg(self.width + fit(jet).wider + if self.watches { 0.0 } else { PULLED * self.up })
+    }
+}
+
 impl Default for Eyes {
     fn default() -> Eyes {
         Eyes { gaze: Look::default(), up: 0.0, watches: false, width: 60.0 }
@@ -54,7 +71,7 @@ impl Default for Eyes {
 }
 
 /// How much wider it gets in a hard pull, degrees.
-const PULLED: f64 = 5.0;
+pub(crate) const PULLED: f64 = 5.0;
 /// From behind, how much of the gaze the camera goes round the jet with, and how much more it turns than that, which puts the
 /// jet lower and the place it is going to in the middle.
 const BEHIND: (f64, f64) = (0.24, 0.15);
@@ -130,7 +147,21 @@ pub fn camera(view: View, jet: &JetFrame, chase: &Chase, look: Look, eyes: &Eyes
             let calm = calm(eyes);
             let look = Look { right: look.right + eyes.gaze.right + calm * shaken.right, up: look.up + eyes.gaze.up + calm * shaken.up - deg(fit.down) };
             let att = jet.att * motion.applied(turned(look));
-            (Camera { eye: motion.eye(jet, fit.eye + moved), att, fov_y: deg(eyes.width + fit.wider + if eyes.watches { 0.0 } else { PULLED * eyes.up }), near: 0.05 }, Seat::Cockpit)
+            // Look past the side of the headrest when checking six. Ease forward toward the glass when looking ahead.
+            let lean = if jet.kind == JetKind::F22 {
+                let turn = ramp(look.right.abs(), deg(75.0), deg(145.0));
+                let ahead = 1.0 - ramp(look.right.abs().max(look.up.abs()), deg(14.0), deg(65.0));
+                // The eye cannot jump 43 cm between pictures as the lock crosses the
+                // tail. Rise over the headrest while changing shoulders.
+                let across = ramp(look.right.abs(), deg(170.0), deg(180.0));
+                let across = across * across * (3.0 - 2.0 * across);
+                // Brace while sighting forward. Keep a third of the vertical
+                // seat travel so the lower tape clears the mounting in a pull.
+                // The nod, roll and voluntary view angles remain independent.
+                v3(0.0, -0.026-motion.offset.y*(2.0/3.0), 0.105) * (ahead * ahead * (3.0 - 2.0 * ahead))
+                    + v3(0.215 * look.right.signum() * (1.0 - across), 0.038 + 0.075 * across, 0.025) * (turn * turn * (3.0 - 2.0 * turn))
+            } else { V3::ZERO };
+            (Camera { eye: motion.eye(jet, fit.eye + moved + lean), att, fov_y: eyes.field(jet), near: 0.05 }, Seat::Cockpit)
         }
         View::Chase => (chase.camera(jet, look, eyes), Seat::Outside),
     }
@@ -174,6 +205,23 @@ mod tests {
         assert!(c.att.forward().x > 0.4);
         let (c, _) = camera(View::Cockpit, &jet, &Chase::default(), Look { right: 0.0, up: 0.5 }, &Eyes::default());
         assert!(c.att.forward().y > 0.4);
+    }
+
+    #[test]
+    fn the_forward_eye_stays_in_the_projector_box_under_load() {
+        let forward = |g, right| {
+            let jet = JetFrame { kind:JetKind::F22, att:Quat::IDENTITY, g, ..Default::default() };
+            let look = Look { right, up:0.0 };
+            camera(View::Cockpit,&jet,&Chase::default(),look,&Eyes::default()).0
+        };
+        let neutral = forward(1.0,0.0);
+        let pull = forward(9.0,0.0);
+        assert!((0.01..0.014).contains(&(neutral.eye.y-pull.eye.y)));
+        assert!(pull.att.forward().y < -0.02);
+        assert!(forward(-2.0,0.0).eye.y>neutral.eye.y);
+        // Looking out of the side retains the full head displacement.
+        let side = deg(90.0);
+        assert!(forward(1.0,side).eye.y-forward(9.0,side).eye.y>0.035);
     }
 
     #[test]
@@ -232,6 +280,34 @@ mod tests {
                 let (c, _) = camera(View::Chase, &jet, &chase, Look::default(), &eyes);
                 let (x, y) = c.project(16.0 / 9.0, jet.pos).expect("in front of the camera");
                 assert!(x.abs() < 0.5 && y.abs() < 0.9, "{x} {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn aircraft_eye_matches_the_asset_and_the_chase_view_keeps_the_flight_path() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+        let swift = std::fs::read(root.join("swift_lod0.glb")).unwrap();
+        let fighter = guns_render::models::Model::read(include_bytes!("../../../assets/models/f15_lod0.glb")).unwrap();
+        let trainer = guns_render::models::Model::read(&swift).unwrap();
+        for (kind, model) in [(JetKind::F22, fighter), (JetKind::Swift, trainer)] {
+            let eye = model.locator("loc_eye").unwrap();
+            for bank in [-60.0, 0.0, 60.0] {
+                for climb in [-15.0, 0.0, 15.0] {
+                    let att = Quat::from_heading_pitch_bank(0.0, deg(climb), deg(bank));
+                    let jet = JetFrame { kind, att, vel: att.forward() * 170.0, agl: 250.0, tas: 170.0, g: 1.0, ..Default::default() };
+                    assert!((fit(&jet).eye - eye).length() < 0.001, "{kind:?}: pilot eye and model disagree");
+                    let mut chase = Chase::default();
+                    chase.follow(&jet, 1.0);
+                    for view in [View::Chase, View::Cockpit] {
+                        let (cam, _) = camera(view, &jet, &chase, Look::default(), &Eyes::default());
+                        let target = jet.pos + jet.vel * 4.0;
+                        for aspect in [16.0 / 9.0, 8.0 / 9.0] {
+                            let (x, y) = no_narrower(cam, aspect).project(aspect, target).unwrap();
+                            assert!(x.abs() < 0.1 && y.abs() < 0.3, "{kind:?} {view:?} {bank} {climb} {x} {y}");
+                        }
+                    }
+                }
             }
         }
     }

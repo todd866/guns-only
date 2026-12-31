@@ -80,7 +80,7 @@ impl Leader {
             // He got off the ground behind somebody, which is all there is to it.
             return Some(Learned::Taxied);
         }
-        let (moment, control) = if self.air { self.in_the_air(frame, easy, ring) } else { ("", None) };
+        let (moment, control) = if self.air { self.in_the_air(frame, easy, device == Device::Remote, ring) } else { ("", None) };
         self.prompt.show(moment, control);
         (self.air && !self.joined && frame.wing.settled > THERE).then(|| {
             self.joined = true;
@@ -107,7 +107,7 @@ impl Leader {
         self.slow = frame.player.vel.length() < if self.slow { 1.5 } else { 0.5 };
         let slow = self.slow;
         // A thumb is slid up to go. Everything else has something to hold.
-        let feet = |way: f32| if matches!(device, Device::Remote | Device::Touch) { Move::Fly([0.0, way]) } else { Move::Power(way) };
+        let feet = |way: f32| if device == Device::Touch { Move::Fly([0.0, way]) } else { Move::Power(way) };
         let (go, brake) = (Some((feet(1.0), "GO")), Some((feet(-1.0), "BRAKE")));
         if !t.on {
             if frame.approach.leg != Leg::LineUp || frame.wing.lead.is_none() {
@@ -137,7 +137,7 @@ impl Leader {
         (if self.queued { "taxi.again" } else { "taxi.go" }, if slow { go } else { None })
     }
 
-    fn in_the_air(&mut self, frame: &Frame, easy: bool, ring: Option<V3>) -> (&'static str, Option<(Move, &'static str)>) {
+    fn in_the_air(&mut self, frame: &Frame, easy: bool, thumb: bool, ring: Option<V3>) -> (&'static str, Option<(Move, &'static str)>) {
         self.answered &= frame.wing.phase == WingPhase::Lost;
         let (w, jet) = (&frame.wing, &frame.player);
         if w.lead.is_none() {
@@ -151,11 +151,14 @@ impl Leader {
             return self.by_hand(frame, off);
         }
         // A circle is put exactly where it is to be. Somebody who leans is told when it is worth his while.
-        let near = deg(match (ring.is_some(), self.astray) {
-            (true, false) => 2.5,
-            (true, true) => 0.8,
-            (false, false) => 14.0,
-            (false, true) => 7.0,
+        // A thumb on a remote's ring leans by as little as it likes, and has nothing else to look after.
+        let near = deg(match (ring.is_some(), thumb, self.astray) {
+            (true, _, false) => 2.5,
+            (true, _, true) => 0.8,
+            (_, true, false) => 5.0,
+            (_, true, true) => 2.0,
+            (_, _, false) => 14.0,
+            (_, _, true) => 7.0,
         });
         // Beside him he is off to one side, and should be.
         self.astray = off.abs().max(up.abs()) > near && (ring.is_some() || w.distance > 200.0);

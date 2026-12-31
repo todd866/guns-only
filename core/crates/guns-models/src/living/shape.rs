@@ -32,6 +32,40 @@ pub enum Stuff {
     Inside = 6,
     /// Gives light of its own colour.
     Tube = 7,
+    Shell = 8,
+    Enamel = 9,
+    Clearcoat = 10,
+    Brushed = 11,
+    StopLens = 12,
+    ReverseLens = 13,
+    AmberLens = 14,
+    Tread = 15,
+    BackupLamp = 16,
+    /// A high stop light has no running filament.
+    StopStrip = 17,
+    /// A position light stays dim under braking.
+    RunningStrip = 18,
+    HeadLens = 19,
+    SpotLens = 20,
+    /// Stamped rally shell, with a clear finish over the vinyl.
+    StagePanel = 21,
+    /// Reflective insert aimed back along the road from the driver's seat.
+    Silvered = 22,
+    Suede = 23,
+    Fascia = 24,
+    Dial = 25,
+    RotorFace = 26,
+    Forging = 27,
+    StoneGuard = 28,
+    Spoke = 29,
+    Gauntlet = 30,
+    Cuff = 31,
+    DoorPad = 32,
+    Louvre = 33,
+    Bezel = 34,
+    Banner = 35,
+    ArchFabric = 36,
+    Chequers = 37,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +91,15 @@ pub enum Joint {
     Folds { into: [f32; 3] },
     /// Lies on the ground, and is drawn over it however roughly the ground is drawn.
     Flat,
+    /// A compliant casing around a rigid rotating wheel.
+    Tyre,
+    /// A rigid wheel and its freely hanging cabins, in the local XY plane.
+    ObservationRim { hub: [f32;3] },
+    ObservationCabin { pin: [f32;3] },
+    /// A roadside banner held along local X = 0.
+    Banner,
+    /// Bolted edge of a rubber gravel guard.
+    Flap { rail: [f32;3] },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -93,13 +136,13 @@ pub struct Solid {
     pub joint: Option<Joint>,
 }
 
-fn sub(a: P, b: P) -> P {
+pub(super) fn sub(a: P, b: P) -> P {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
-fn cross(a: P, b: P) -> P {
+pub(super) fn cross(a: P, b: P) -> P {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
-fn unit(a: P) -> P {
+pub(super) fn unit(a: P) -> P {
     let long = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt().max(1e-9);
     a.map(|v| v / long)
 }
@@ -109,7 +152,7 @@ impl Solid {
         Solid { shift, ..Default::default() }
     }
 
-    fn corner(&mut self, at: P, normal: P, ink: &Ink, joint: Joint) -> u32 {
+    pub(super) fn corner(&mut self, at: P, normal: P, ink: &Ink, joint: Joint) -> u32 {
         let s = self.shift;
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let n = normal.map(|v| (v * 127.0) as i8);
@@ -129,6 +172,11 @@ impl Solid {
             Joint::Rotor { hub } => (moved(hub), 9),
             Joint::Folds { into } => (moved(into), 10),
             Joint::Flat => ([0.0; 3], 11),
+            Joint::Tyre => ([0.0; 3], 16),
+            Joint::ObservationRim { hub } => (moved(hub), 20),
+            Joint::ObservationCabin { pin } => (moved(pin), 21),
+            Joint::Banner => ([0.;3], 22),
+            Joint::Flap { rail } => (moved(rail), 19),
             Joint::Wing { out, up } => ([out, up + s[1], 0.0], 1),
             Joint::Tip { out, up, elbow } => ([out, up + s[1], elbow], 2),
         };
@@ -140,6 +188,54 @@ impl Solid {
             joint: [kind, byte(ink.own), late, 255],
         });
         self.corners.len() as u32 - 1
+    }
+
+    /// Join two rings of cloth, sharing the normals around each curve. Separate
+    /// bands can meet at a crease or change colour without bleeding across it.
+    pub(super) fn band<const N: usize>(&mut self, a: &[P; N], b: &[P; N], ink: &Ink) {
+        let first = self.corners.len() as u32;
+        for ring in [a, b] {
+            for i in 0..N {
+                let across = sub(ring[(i + 1) % N], ring[(i + N - 1) % N]);
+                let n = unit(cross(across, sub(b[i], a[i])));
+                self.corner(ring[i], n, ink, Joint::Fixed);
+            }
+        }
+        let n = N as u32;
+        for i in 0..n {
+            let j = (i + 1) % n;
+            self.indices.extend([i, j, j+n, i, j+n, i+n].map(|k| first + k));
+        }
+    }
+
+    /// Indexed patch with shared normals along both section lines. Separate
+    /// patches at folds and parting lines so only rolled edges catch a gradient.
+    pub fn skin(&mut self, [nx, ny]: [u32; 2], at: impl Fn(u32, u32) -> P, inside: P, ink: &Ink) {
+        let start = self.corners.len() as u32;
+        // Choose winding once. At a concave fold an individual vertex can
+        // face back towards the centre without turning the sheet inside out.
+        let (cx, cy) = (nx / 2, ny / 2);
+        let along = sub(at(cx + 1,cy), at(cx,cy));
+        let across = sub(at(cx,cy + 1), at(cx,cy));
+        let outward = sub(at(cx,cy), inside);
+        let flip = cross(along, across).iter().zip(outward).map(|(a,b)| a*b).sum::<f32>() < 0.;
+        for y in 0..=ny {
+            for x in 0..=nx {
+                let p = at(x, y);
+                let dx = sub(at((x + 1).min(nx), y), at(x.saturating_sub(1), y));
+                let dy = sub(at(x, (y + 1).min(ny)), at(x, y.saturating_sub(1)));
+                let mut normal = unit(cross(dx, dy));
+                if flip {
+                    normal = normal.map(|a| -a);
+                }
+                self.corner(p, normal, ink, Joint::Fixed);
+                if x > 0 && y > 0 {
+                    let d = start + y * (nx + 1) + x;
+                    let a = d - nx - 2;
+                    self.indices.extend([a, a + 1, d, a, d, d - 1]);
+                }
+            }
+        }
     }
 
     /// A flat face. The normal is turned to point away from `inside`.

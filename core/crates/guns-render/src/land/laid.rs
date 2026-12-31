@@ -102,6 +102,7 @@ mod tests {
         assert!(laid.rows.len() > towns.buildings.len() && laid.indices.iter().all(|i| (*i as usize) < laid.points.len()));
         // Every column is whole rows, and can be written to a buffer in pieces of them.
         assert!(laid.columns().iter().zip(COLUMNS).all(|(c, row)| !c.is_empty() && c.len() % row == 0 && row % 4 == 0));
+        towns::check_groups(&laid);
         let middles = grid::middles(&ground);
         // Away from bridges, a sheet lies on the ground it was made for.
         let (mut near, mut all) = (0, 0);

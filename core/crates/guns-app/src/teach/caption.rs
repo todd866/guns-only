@@ -4,6 +4,7 @@
 
 use super::{Caption, Line, Move};
 use crate::comfort::{Comfort, Kind, Reach};
+use crate::remote_art::{self, Lit};
 use crate::glass::Glass;
 use guns_core::{Device, button, key};
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
@@ -28,6 +29,11 @@ pub struct Hold<'a> {
     corner: [f32; 2],
     /// Where the middle of the control is, as a share of the width.
     across: f32,
+    /// Anything that flies by a stick is in the hand: on a controller its lever is the right stick and the triggers are its
+    /// pedals. A truck, a drone and a ramp keep the lever on the triggers. See [`super::grip::Grip::of`].
+    pub flying: bool,
+    /// In the helicopter the pedals are the right stick across, and the triggers are free.
+    pub helicopter: bool,
 }
 
 /// Capitals of the words, at an ordinary size.
@@ -49,7 +55,7 @@ impl<'a> Hold<'a> {
                 // Under the speed, which a phone has in that corner.
                 let corner = [left + 4.0 * u, top + 34.0 * u];
                 let top = top + if under { 76.0 } else { 50.0 } * u;
-                Hold { device, comfort, scale: WORDS_ON_GLASS * u / WORDS * large, time, top, foot: bottom, across: 0.5, corner }
+                Hold { device, comfort, scale: WORDS_ON_GLASS * u / WORDS * large, time, top, foot: bottom, across: 0.5, corner, flying: false, helicopter: false }
             }
             // Between the numbers in the corners, or above them where there is no between.
             None => Hold {
@@ -61,8 +67,21 @@ impl<'a> Hold<'a> {
                 foot: if wide > NARROW { HEIGHT - 52.0 } else { HEIGHT - 230.0 },
                 corner: [44.0, 40.0],
                 across: 0.5,
+                flying: false,
+                helicopter: false,
             },
         }
+    }
+
+    /// The projected heading occupies the normal radio slot on final.
+    pub fn above_heading(self, glass: Option<Glass>, wide: f32) -> Self {
+        Self { top: glass.map_or(20.0, |g| g.clear(wide)[1] + 4.0*g.unit()), ..self }
+    }
+
+    /// The runway is low in the glass during the flare. Keep the call
+    /// above the heading and the control beside the glare shield.
+    pub fn on_final(self, wide: f32) -> Hold<'a> {
+        Hold { top: 28.0, ..self.beside(wide) }
     }
 
     /// The control to the left of the dials, where there is room beside them.
@@ -116,7 +135,12 @@ pub fn draw(o: &mut Overlay, caption: &Caption, hold: &Hold, outside: bool) {
         speech(o, line, foot, hold.scale);
     }
     if let Some(control) = caption.control {
-        draw_control(o, control, hold, [o.width * hold.across, middle], hold.tall(), caption);
+        let at = [o.width * hold.across, middle];
+        if !o.where_clear(|o| draw_control(o, control, hold, at, hold.tall(), caption)) {
+            for y in [HEIGHT * 0.3, HEIGHT * 0.7, HEIGHT * 0.5] {
+                if o.where_clear(|o| draw_control(o, control, hold, [at[0], y], hold.tall(), caption)) { break; }
+            }
+        }
     }
 }
 
@@ -136,7 +160,13 @@ pub fn radio(o: &mut Overlay, (said, turn): (Option<&crate::tower::Said>, bool),
     };
     let tall = speech_size(o.width, &line, hold.scale).1;
     let foot = hold.foot - if control { hold.tall() + 18.0 * hold.scale } else { 0.0 };
-    speech(o, &line, if outside { foot } else { hold.top + tall }, hold.scale);
+    let y = if outside { foot } else { hold.top + tall };
+    if !o.where_clear(|o| speech(o, &line, y, hold.scale)) {
+        // The runway or heading can move through the usual radio slot.
+        for alternative in [HEIGHT - 25., HEIGHT * 0.5, HEIGHT * 0.75, tall + 16.] {
+            if o.where_clear(|o| speech(o, &line, alternative, hold.scale)) { break; }
+        }
+    }
 }
 
 /// What a line needs on a picture this wide: how wide and tall the box is, and its rows.
@@ -165,7 +195,7 @@ pub fn speech(o: &mut Overlay, line: &Line, foot: f32, scale: f32) {
     }
 }
 
-fn wrap(text: &str, size: f32, wide: f32) -> Vec<String> {
+pub(crate) fn wrap(text: &str, size: f32, wide: f32) -> Vec<String> {
     let mut rows = vec![String::new()];
     for word in text.split(' ') {
         let row = rows.last_mut().expect("there is always one");
@@ -238,14 +268,18 @@ fn buttons(names: &[&str], tall: f32) -> f32 {
 fn picture_width(control: Move, hold: &Hold, tall: f32) -> f32 {
     match control {
         Move::Named(names) => return buttons(names, tall),
-        Move::Clicks(_) => return tall * 0.74,
+        Move::Clicks(_) => return tall * REMOTE_WIDE,
         _ => {}
     }
+    // With both hands and something that flies, the lever is the right stick and the pedals are the triggers.
+    let both = hold.comfort.reach == Reach::Both;
     match (hold.device, control) {
+        (Device::Pad, Move::Power(_)) if hold.flying && both => Overlay::text_width("RIGHT STICK", tall * 0.17),
+        (Device::Pad, Move::Turn(_)) if hold.flying && !hold.helicopter && both => tall * 0.8,
         (Device::Pad, Move::Power(_) | Move::Wheels) => tall * 0.8,
         // The name of the stick is written under it.
         (Device::Pad, Move::Fly(_) | Move::Look(_) | Move::Turn(_) | Move::LetGo) => Overlay::text_width("RIGHT STICK", tall * 0.17),
-        (Device::Remote, _) => tall * 0.74,
+        (Device::Remote, _) => tall * REMOTE_WIDE,
         (Device::Touch, Move::Power(_) | Move::Wheels) => tall * 0.74,
         (Device::Touch, Move::Fly(_) | Move::Look(_) | Move::Turn(_) | Move::LetGo) => tall * 1.1,
         (Device::Pad, Move::Press) => tall * 0.8,
@@ -265,12 +299,7 @@ fn sway(time: f64) -> f32 {
 fn draw_hands(o: &mut Overlay, control: Move, hold: &Hold, at: [f32; 2], tall: f32) {
     match control {
         Move::Named(names) => return named(o, names, hold, at, tall),
-        Move::Clicks(spots) => {
-            let r = tall * 0.42;
-            o.ring(at, r, 2.5, QUIET);
-            o.ring(at, r * 0.56, 1.6, QUIET);
-            return spots.iter().for_each(|[x, y]| knob(o, [at[0] + x * r * 0.78, at[1] - y * r * 0.78], r * (0.16 + 0.12 * sway(hold.time)), LIVE));
-        }
+        Move::Clicks(_) => return remote(o, control, hold, at, tall),
         _ => {}
     }
     match hold.device {
@@ -286,7 +315,7 @@ fn named(o: &mut Overlay, names: &[&str], hold: &Hold, [x, y]: [f32; 2], tall: f
     for name in names {
         let wide = button(name, tall);
         let at = [left + wide * 0.5, y];
-        if hold.device == Device::Pad && name.len() == 1 {
+        if hold.device == Device::Pad && name.chars().count() == 1 {
             // Round, as it is in the hand.
             let r = wide * 0.5 - 3.0 * sway(hold.time);
             knob(o, at, r, [LIVE[0], LIVE[1], LIVE[2], 0.08 + 0.25 * sway(hold.time)]);
@@ -317,21 +346,27 @@ fn pad(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32)
         o.text(name, [x, y + tall * 0.42], Align::Middle, letters, QUIET);
     };
     let right = hold.comfort.reach == Reach::Right;
-    let (fly, look) = if right { ("RIGHT STICK", "CLICK R3") } else { ("LEFT STICK", "RIGHT STICK") };
-    let look = if hold.comfort.reach == Reach::Left { "CLICK L3" } else { look };
+    let (fly, look) = match hold.comfort.reach {
+        Reach::Right => ("RIGHT STICK", "CLICK R3"),
+        Reach::Left => ("LEFT STICK", "CLICK L3"),
+        // The right stick looks round directly in the jet, with RB held in the helicopter, and with LB held in the small aeroplane.
+        Reach::Both => ("LEFT STICK", if hold.helicopter { "RB: RIGHT STICK" } else if hold.flying { "LB: RIGHT STICK" } else { "RIGHT STICK" }),
+    };
     match control {
         // Climbing is pulling back, so the drawing's down is the right way.
         Move::Fly(way) => stick(o, fly, stick_way(way, hold)),
         Move::Look(side) => stick(o, look, [side, 0.0]),
+        // The rudder of something with wings: the right trigger is the right pedal. In the helicopter the stick is drawn.
+        Move::Turn(side) if hold.flying && !hold.helicopter && hold.comfort.reach == Reach::Both => key_cap(o, [x, y], [tall * 0.72, tall * 0.62], if side > 0.0 { "RT" } else { "LT" }, true, sway(hold.time)),
         Move::Turn(side) => stick(o, "RIGHT STICK", [side, 0.0]),
         Move::LetGo => {
             o.ring([x, y - tall * 0.08], tall * 0.32, 2.5, QUIET);
             knob(o, [x, y - tall * 0.08], tall * 0.13, QUIET);
             o.text(fly, [x, y + tall * 0.42], Align::Middle, letters, QUIET);
         }
-        Move::Press => named(o, &["A"], hold, [x, y], tall),
+        Move::Press => named(o, &["Ⓐ"], hold, [x, y], tall),
         Move::Named(_) | Move::Clicks(_) => {}
-        Move::Wheels if right => key_cap(o, [x, y], [tall * 0.6; 2], "Y", true, sway(hold.time)),
+        Move::Wheels if right => key_cap(o, [x, y], [tall * 0.6; 2], "Ⓨ", true, sway(hold.time)),
         Move::Wheels => {
             // The cross, pressed at the bottom.
             let (arm, s) = (tall * 0.17, sway(hold.time));
@@ -340,6 +375,8 @@ fn pad(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32)
             }
             key_cap(o, [x, y + arm * 2.0], [2.0 * arm; 2], "", true, s);
         }
+        // More is up the stick, and up the screen.
+        Move::Power(p) if hold.flying && hold.comfort.reach == Reach::Both => stick(o, "RIGHT STICK", [0.0, if p > 0.0 { -1.0 } else { 1.0 }]),
         Move::Power(p) => {
             let name = match (hold.comfort.reach, p > 0.0) {
                 (Reach::Both, true) => "RT",
@@ -353,27 +390,25 @@ fn pad(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32)
     }
 }
 
+/// The end of it with the ring and the buttons is what counts, but it is drawn whole, or nobody would know it.
+const REMOTE_WIDE: f32 = 2.0;
+
 fn remote(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) {
-    let r = tall * 0.42;
-    o.ring([x, y], r, 2.5, QUIET);
-    o.ring([x, y], r * 0.56, 1.6, QUIET);
     let s = sway(hold.time);
+    let mut lit = Lit::default();
     match control {
-        Move::Fly(way) => {
-            let to = [x + way[0] * r * 0.75 * s, y - way[1] * r * 0.75 * s];
-            o.line([x, y], to, 5.0, LIVE);
-            knob(o, to, r * 0.3, LIVE);
+        // Climbing is the side that is nearer, as a stick is pulled back.
+        Move::Fly(way) => lit.ring = Some([0, 1].map(|i| stick_way([way[0], way[1]], hold)[i] * [1.0, -1.0][i])),
+        Move::Clicks(spots) => {
+            let at = spots[(hold.time / 1.6) as usize % spots.len().max(1)];
+            if at == [0.0; 2] { lit.middle = true } else { lit.ring = Some(at) }
         }
-        Move::Power(p) => {
-            // A click on the ring, above or below the middle.
-            let side = if p > 0.0 { -1.0 } else { 1.0 };
-            let tip = [x, y + side * r * 0.78];
-            knob(o, tip, r * (0.16 + 0.12 * s), LIVE);
-        }
-        Move::LetGo | Move::Named(_) | Move::Clicks(_) => {}
-        // A click in the middle.
-        Move::Look(_) | Move::Turn(_) | Move::Wheels | Move::Press => knob(o, [x, y], r * (0.2 + 0.15 * s), LIVE),
+        Move::Power(p) => (lit.middle, lit.play) = (p > 0.0, p <= 0.0),
+        Move::Look(_) | Move::Turn(_) | Move::Press => lit.middle = true,
+        // It sees to these by itself.
+        Move::LetGo | Move::Wheels | Move::Named(_) => {}
     }
+    remote_art::draw(o, [x, y], tall * REMOTE_WIDE / remote_art::size(1.0)[0], hold.comfort.ring, 1.0, &lit, s);
 }
 
 fn finger(o: &mut Overlay, control: Move, hold: &Hold, [x, y]: [f32; 2], tall: f32) {
@@ -474,8 +509,8 @@ pub(super) fn large(o: &mut Overlay, control: Move, [words, note]: [&str; 2], bo
 
 /// What is printed on a key.
 fn printed(bit: u8) -> &'static str {
-    const NAMES: [&str; 23] =
-        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC", "X", "TAB"];
+    const NAMES: [&str; 28] =
+        ["UP", "DN", "LF", "RT", "A", "D", "W", "S", "SPACE", "G", "H", "R", "T", "C", "P", "I", "J", "K", "L", "ENTER", "ESC", "X", "TAB", "SHIFT", "1", "2", "3", "B"];
     NAMES.get(bit as usize).copied().unwrap_or("")
 }
 
@@ -607,8 +642,8 @@ pub fn point_out(o: &mut Overlay, [x0, y0, x1, y1]: [f32; 4], age: f32) {
 /// The button that says it again, for the card and the menu.
 pub fn again_button(device: Device) -> &'static str {
     match device {
-        Device::Pad => "B",
-        Device::Remote => "CLICK THE MIDDLE",
+        Device::Pad => "Ⓑ",
+        Device::Remote => "THE MIDDLE",
         Device::Touch => "TAP THE WORDS",
         _ => "H",
     }
@@ -617,8 +652,8 @@ pub fn again_button(device: Device) -> &'static str {
 /// The way past the first flight for those who fly, in one press.
 pub fn way_out(device: Device) -> &'static str {
     match device {
-        Device::Pad => "I ALREADY FLY: PRESS Y",
-        Device::Remote => "I ALREADY FLY: PRESS PLAY",
+        Device::Pad => "I ALREADY FLY: PRESS Ⓨ",
+        Device::Remote => "I ALREADY FLY: BACK, THEN SKIP",
         Device::Touch => "I ALREADY FLY: TAP HERE",
         _ => "I ALREADY FLY: PRESS P",
     }
@@ -629,7 +664,8 @@ pub fn already_flies(input: &guns_core::DeviceInput) -> bool {
     let press = |b: u32| input.pressed & b != 0;
     match Device::from_u32(input.device) {
         Device::Pad => press(button::Y),
-        Device::Remote => press(button::PLAY_PAUSE),
+        // There it is the brake, which the first flight asks for. The menu has a line for it.
+        Device::Remote => false,
         // On those words themselves: see glass.rs.
         Device::Touch => false,
         _ => input.keys_pressed & key::P != 0,
@@ -640,7 +676,8 @@ pub fn already_flies(input: &guns_core::DeviceInput) -> bool {
 pub fn asks_again(input: &guns_core::DeviceInput) -> bool {
     let press = |b: u32| input.pressed & b != 0;
     match Device::from_u32(input.device) {
-        Device::Remote => press(button::CLICK),
+        // There it is power, and it is not asked for a second time by accident.
+        Device::Remote => false,
         Device::Pad | Device::Touch => press(button::B),
         _ => false,
     }
@@ -668,9 +705,12 @@ mod tests {
                 for reach in [Reach::Both, Reach::Left, Reach::Right] {
                     for (large, tilted) in [(false, false), (true, false), (true, true)] {
                         let comfort = Comfort { large, reach, tilted, ..Default::default() };
-                        for control in [Move::Fly([1.0, 0.0]), Move::Fly([0.0, -1.0]), Move::Power(1.0), Move::Look(1.0), Move::LetGo, Move::Wheels] {
+                        for control in [Move::Fly([1.0, 0.0]), Move::Fly([0.0, -1.0]), Move::Power(1.0), Move::Look(1.0), Move::Turn(1.0), Move::LetGo, Move::Wheels] {
                             let mut o = Overlay::new(display);
-                            let hold = Hold::new(device, &comfort, glass, o.width, 1.2, false);
+                            let mut hold = Hold::new(device, &comfort, glass, o.width, 1.2, false);
+                            // Once as a truck has it, and once as an aircraft: the lever of that is the right stick.
+                            hold.flying = control == Move::Fly([0.0, -1.0]);
+                            hold.helicopter = control == Move::Turn(1.0);
                             draw(&mut o, &Caption { line: Some(line.clone()), control: Some(control), urge: 1.0, ..Default::default() }, &hold, false);
                             let [l, t, r, b] = o.bounds();
                             let k = display.1 as f32 / HEIGHT;

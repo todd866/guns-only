@@ -21,6 +21,8 @@ pub struct Vehicle {
     /// How fast it goes against its timetable, because somebody is in the way, and for how long it has stood.
     pub pace: f64,
     pub stood: f64,
+    /// The driver is slowing or holding the car behind an obstruction.
+    pub braking: bool,
 }
 
 /// Somebody in the way of others: how long he has stood, and places along him from front to back.
@@ -89,7 +91,7 @@ impl Vehicle {
             Shape::FloatPlane => one(&[[0.70, 0.16, 0.02], [0.70, 0.69, 0.64], [0.55, 0.40, 0.03]]),
             _ => one(&PAINTS),
         };
-        Vehicle { shape, tint, ahead, seed, pace: 1.0, stood: 0.0, tows: (shape == Shape::Tractor && pick(seed, 0, 2) < 0.6).then_some(Shape::Trailer) }
+        Vehicle { shape, tint, ahead, seed, pace: 1.0, stood: 0.0, braking: false, tows: (shape == Shape::Tractor && pick(seed, 0, 2) < 0.6).then_some(Shape::Trailer) }
     }
 }
 
@@ -172,6 +174,7 @@ impl Road {
             let may = (2.0 * 3.5 * (free - 1.5).max(0.0)).sqrt();
             let want = (may / speed.max(0.5)).min(1.0);
             let change = if want < v.pace { 7.0 } else { 1.8 } * dt / speed.max(2.0);
+            v.braking = want < v.pace || (want == 0.0 && speed > 1.0);
             v.pace = if want < v.pace { (v.pace - change).max(want) } else { (v.pace + change).min(want) };
             v.ahead -= (1.0 - v.pace) * dt;
             v.stood = if now < 0.5 && speed > 1.0 { v.stood + dt } else if v.pace > 0.5 { 0.0 } else { v.stood };
@@ -219,7 +222,10 @@ impl Road {
                     trails.push(Trail { road: number, vehicle: k as u32, away });
                 }
             }
-            if !sight.shows(here.at, 4.0) {
+            let visible = sight.shows(here.at, 4.0);
+            // Allow for the gap from the chase camera to the driver and
+            // the offset from the route point to the middle of the car.
+            if !visible && (away > 46.0 || !matches!(v.shape, Shape::Car | Shape::Pickup)) {
                 continue;
             }
             let near = away < 700.0;
@@ -229,7 +235,17 @@ impl Road {
             // Not everyone has put their lamps on yet.
             let lit = if v.shape.has_lamps() && pick(v.seed, 0, 3) as f32 <= lamps { 1.0 } else { 0.0 };
             let flies = v.shape == Shape::FloatPlane && here.at.y - land.height(here.at.x, here.at.z) > 0.6;
-            out.add(Body { shape: v.shape, at, turn, scale, tint: v.tint, pose: [0.0, 0.0, if flies { 1.0 } else { 0.0 }, lit], vel: here.vel * v.pace });
+            // Distance along the route keeps spokes in phase through speed
+            // changes and when another camera starts watching the car.
+            let roll = if v.shape == Shape::Car { (here.along / 0.33).rem_euclid(std::f64::consts::TAU) as f32 } else { 0.0 };
+            let driver = f32::from(u8::from(v.shape == Shape::Car));
+            let stop = if flies { 1.0 } else if v.braking && v.shape == Shape::Car { -1.0 } else { 0.0 };
+            let body = Body { shape: v.shape, at, turn, scale, tint: v.tint, pose: [roll, driver, stop, lit], vel: here.vel * v.pace };
+            if !visible {
+                out.reflected.push(body);
+                continue;
+            }
+            out.add(body);
             if self.route.surface == Surface::Water {
                 let speed = here.vel.length();
                 // A plane in the air leaves none.
@@ -381,4 +397,63 @@ pub fn ploughing(cell: Cell, seed: u32, land: &dyn Country) -> Option<Road> {
     let mut tractor = Vehicle::new(Shape::Tractor, pick(seed, 0, 1) * route.period(), seed);
     tractor.tows = Some(Shape::Trailer);
     Some(Road { route: Arc::new(route), vehicles: vec![tractor], train: None })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{country::Prairie, picture::Sight};
+
+    #[test]
+    fn a_car_behind_the_eye_can_reflect_without_a_visible_slot() {
+        let route = Route::there_and_back(&[[0.,0.],[0.,900.]], &Manner::road(Surface::Paved,16.), &Prairie);
+        let road = Road { route:Arc::new(route), vehicles:vec![Vehicle::new(Shape::Car,0.,17)], train:None };
+        let time = 15.;
+        let at = road.route.at_time(time).at;
+        for (distance, expected) in [(15.,1),(65.,0)] {
+            let mut out = Picture::default();
+            let sight = Sight::new(at+V3::FORWARD*distance,Quat::IDENTITY,1.,1.78);
+            road.show(0,&Moment { time,sight:&sight,land:&Prairie,lamps:1. },&mut out,&mut Vec::new());
+            assert!(out.bodies.is_empty());
+            assert_eq!(out.reflected.len(),expected);
+            if expected==1 { assert_eq!(out.reflected[0].pose[3],1.); }
+        }
+    }
+
+    #[test]
+    fn saloon_wheels_follow_distance_and_brake_lamps_release_with_the_queue() {
+        let route=Route::there_and_back(&[[0.,0.],[0.,900.]], &Manner::road(Surface::Paved,16.), &Prairie);
+        let mut road=Road { route:Arc::new(route), vehicles:vec![Vehicle::new(Shape::Car,0.,17)], train:None };
+        let picture=|road:&Road,time:f64| {
+            let mut out=Picture::roomy();
+            let sight=Sight::all_round(road.route.at_time(time).at);
+            road.show(0,&Moment { time,sight:&sight,land:&Prairie,lamps:0. },&mut out,&mut Vec::new());
+            assert_eq!(out.bodies.len(),1);
+            out.bodies[0]
+        };
+        let mut time=15.;
+        let first=picture(&road,time);
+        let second=picture(&road,time+0.01);
+        let radians=f64::from(second.pose[0]-first.pose[0]).rem_euclid(std::f64::consts::TAU);
+        assert!((radians*0.33-(second.at-first.at).length()).abs()<0.001);
+        assert_eq!(&first.pose[1..],&[1.,0.,0.]);
+        let obstacle=road.route.at_time(time+1.8).at;
+        let dt=1./120.;
+        for _ in 0..480 {
+            road.give_way(&[obstacle],&[],time,dt);
+            time+=dt;
+        }
+        let waiting=picture(&road,time);
+        assert_eq!(waiting.pose[2],-1.);
+        assert!(waiting.vel.length()<0.01);
+        for _ in 0..30 {
+            road.give_way(&[obstacle],&[],time,dt);
+            time+=dt;
+        }
+        assert!((picture(&road,time).pose[0]-waiting.pose[0]).abs()<1e-4);
+        road.give_way(&[],&[],time,dt);
+        let moving=picture(&road,time+dt);
+        assert_eq!(moving.pose[2],0.);
+        assert!(moving.vel.length()>0.);
+    }
 }

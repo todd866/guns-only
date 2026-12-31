@@ -3,12 +3,15 @@
 // `window.game.menu()` says what is on the page that is open: see `Game.menu` in guns-web.
 import assert from "node:assert/strict";
 
+/** How many times longer than usual everything may take, for a machine that has other work: SLOW=4 node test.mjs … */
+export const SLOW = Number(process.env.SLOW ?? 1);
+
 const read = page => page.evaluate(() => JSON.parse(window.game.menu()));
 const nextPicture = page => page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
 /** The lines of the page once `is` finds what it looks for among them. A picture may take seconds, and a page comes with one. */
 async function once(page, what, is) {
   let all;
-  for (const end = Date.now() + 120_000; Date.now() < end; await nextPicture(page)) {
+  for (const end = Date.now() + SLOW * 120_000; Date.now() < end; await nextPicture(page)) {
     all = await read(page);
     if (all.some(is)) return all;
   }
@@ -16,21 +19,44 @@ async function once(page, what, is) {
 }
 /** What flies it, by its word. */
 const craft = word => ["-heli-", "-school-"].find(part => word.includes(part)) ?? "jet";
+/** The lines of the page of things to fly that have a shorter list behind them. */
+const DOORS = ["fly about", "helicopter", "ground"];
 
-/** `show` goes to a line, `choose` presses it, and `inside` goes from a group to what is in it. */
-function menus(page, { show, choose, inside }) {
+/** `show` goes to a line, `choose` presses it, `inside` goes from a group to what is in it, and `turn` presses left on the line it is shown. */
+function menus(page, { show, choose, inside, turn }) {
   const line = async name => { await choose(name); await nextPicture(page); };
   /** From the page of things to fly, by the word that the game keeps each of them by, such as "alaska-low". */
   const pick = async word => {
     for (const group of (await once(page, "what there is to fly", l => l.column === 1)).filter(l => l.column === 0)) {
       await show(group.name);
-      if ((await once(page, `${group.name}, lit`, l => l.column === 0 && l.lit && l.name === group.name)).some(l => l.column === 1 && l.name === word)) {
+      await once(page, `${group.name}, lit`, l => l.column === 0 && l.lit && l.name === group.name);
+      let lines = () => once(page, word, l => l.column === 1);
+      if ((await lines()).some(l => l.name === word)) {
         await inside();
         return choose(word);
       }
+      // Behind a line of the group: one press opens that list, with what is wanted in it.
+      // The gravel bar is behind the first of them as well; the ways to begin are found further down.
+      const door = (await lines()).find(l => DOORS.includes(l.name) && (l.name !== "fly about" || word === "alaska-bar") && l.rest.includes(word));
+      if (door) {
+        await inside();
+        await choose(door.name);
+        return choose(word);
+      }
+      // A near duplicate: turned, a press at a time, until it is the one that is wanted.
+      if ((await lines()).some(l => l.rest.includes(word))) {
+        await inside();
+        for (let i = 0; i < 8 && !(await lines()).some(l => l.name === word); i++) {
+          await turn((await lines()).find(l => l.name === word || l.rest.includes(word)).name);
+        }
+        assert((await lines()).some(l => l.name === word), `no way to ${word}`);
+        return choose(word);
+      }
     }
-    await show("fly about");
+    // A way to begin with nothing to do.
+    await show("fly");
     await inside();
+    await choose("fly about");
     const here = async () => (await once(page, "here", l => l.name === "here")).find(l => l.name === "here").says;
     for (let i = 0; i < 4 && craft(await here()) !== craft(word); i++) await line("in");
     for (let i = 1; i < 25; i++) {
@@ -48,7 +74,7 @@ export function menusByKeys(page, press) {
     const from = all.findIndex(l => l.lit && l.column === all[to].column);
     for (let i = 0; i < Math.abs(to - from); i++) await press(to > from ? "ArrowDown" : "ArrowUp");
   };
-  return { ...menus(page, { show, choose: async name => { await show(name); await press("Enter"); }, inside: () => press("Enter") }), press };
+  return { ...menus(page, { show, choose: async name => { await show(name); await press("Enter"); }, inside: () => press("Enter"), turn: async name => { await show(name); await press("ArrowLeft"); } }), press };
 }
 
 /** `size` says how large the phone is just now. */
@@ -66,5 +92,6 @@ export function menusByFinger(page, tap, size) {
     return [x * width, y * height];
   };
   const touch = async name => { await tap(...await at(name)); await nextPicture(page); };
-  return { ...menus(page, { show: touch, choose: touch, inside: async () => {} }), at };
+  // A finger turns a line by touching it: what it leads to is a list of its own.
+  return { ...menus(page, { show: touch, choose: touch, inside: async () => {}, turn: touch }), at };
 }

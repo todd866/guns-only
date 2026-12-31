@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Check every Lean proof, and that what each model writes is still what the game is built and tested with.
+
+  tools/check-lean            all of them, several at once: about half a minute
+  tools/check-lean Gearbox    only those whose names are given
+  tools/check-lean --write    write what the models say now into those files
+
+It needs lean, of the version in flight-core/lean-toolchain; elan fetches that by itself.
+"""
+import os, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LEAN = ROOT / "core/lean"
+VECTORS = "core/lean/vectors/"
+CRATES = "core/crates/"
+# Model, what it is asked for, and the file that has to hold its answer.
+WRITES = [
+    ("Couch", [], VECTORS + "couch.txt"),
+    ("Couch", ["drive"], VECTORS + "drive.txt"),
+    ("Couch", ["planner"], VECTORS + "planner.txt"),
+    ("Forecourt", [], CRATES + "guns-world/src/forecourt.rs"),
+    ("Gap", [], VECTORS + "gap.txt"),
+    ("Gearbox", [], CRATES + "guns-flight/src/car/gear_vectors.rs"),
+    ("Gravel", [], CRATES + "guns-world/src/gravel_limits.rs"),
+    ("Hairpin", [], CRATES + "guns-app/src/rally/flick_limits.rs"),
+    ("Invitation", [], VECTORS + "invitation.txt"),
+    ("Kart", [], VECTORS + "kart.txt"),
+    ("Lunar", [], VECTORS + "lunar.txt"),
+    ("Marines", [], VECTORS + "marines.txt"),
+    ("MineSite", [], VECTORS + "mine-site.txt"),
+    ("Observation", [], VECTORS + "observation.txt"),
+    ("Pass", [], VECTORS + "pass.txt"),
+    ("Pedals", [], CRATES + "guns-app/src/wheels/pedal_vectors.rs"),
+    ("Reach", [], CRATES + "guns-app/src/wheels/reach_vectors.rs"),
+    ("ReturnTrip", [], VECTORS + "return_trip.txt"),
+    ("Rider", [], VECTORS + "rider.txt"),
+    ("Shoulder", [], CRATES + "guns-world/src/bevel.rs"),
+    ("Traction", [], CRATES + "guns-flight/src/car/traction_vectors.rs"),
+    ("Tread", [], CRATES + "guns-flight/src/car/tread_vectors.rs"),
+    ("Water", [], CRATES + "guns-world/src/water_limits.rs"),
+]
+
+
+def lean(*args):
+    try:
+        # From flight-core, whose lean-toolchain says which version.
+        r = subprocess.run(["lean", *map(str, args)], cwd=ROOT / "flight-core", capture_output=True, text=True, timeout=300)
+    except FileNotFoundError:
+        sys.exit("lean is not here: see https://lean-lang.org/install")
+    return r.returncode, r.stdout, r.stderr
+
+
+def proof(path):
+    code, out, err = lean(path)
+    # Lean only warns of a proof that was left out.
+    if code or "declaration uses" in out + err:
+        return f"{path.relative_to(ROOT)} does not check\n" + (out + err).strip()
+
+
+def answer(job, write):
+    model, args, target = job
+    code, out, err = lean("--run", LEAN / f"{model}.lean", *args)
+    if code:
+        return f"{model}.lean would not run\n{(err or out).strip()}"
+    path = ROOT / target
+    if path.is_file() and out == path.read_text():
+        return None
+    if write:
+        path.write_text(out)
+        return None
+    return f"{target} is not what {model}.lean says. tools/check-lean --write puts it right, and git diff shows how"
+
+
+def main():
+    names = {a for a in sys.argv[1:] if not a.startswith("-")}
+    write = "--write" in sys.argv
+    files = [p for p in sorted(LEAN.glob("*.lean")) if not names or p.stem in names]
+    if unknown := names - {p.stem for p in files}:
+        sys.exit(f"no such model: {', '.join(sorted(unknown))}")
+    jobs = [j for j in WRITES if not names or j[0] in names]
+    with ThreadPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
+        wrong = [w for w in [*pool.map(proof, files), *pool.map(lambda j: answer(j, write), jobs)] if w]
+    for w in wrong:
+        print("WRONG " + w)
+    print(f"{len(files)} models checked, {len(jobs)} answers compared, {len(wrong)} wrong")
+    return bool(wrong)
+
+
+sys.exit(main())

@@ -39,7 +39,10 @@ pub(super) fn flying(o: &mut Overlay, v: &View, c: &Closed) {
         }
         _ => ("", String::new(), String::new(), false),
     };
-    if !what.is_empty() {
+    // While looking across the circuit, read bank and spacing beside the plan view.
+    // Keep the middle clear for the runway and the radio exchange.
+    let beside = v.dials && o.width > HEIGHT && matches!(c.leg, Leg::Base | Leg::Downwind | Leg::Break);
+    if !beside && !what.is_empty() {
         for (i, (over, words, ink)) in [(what, &now, if well { GREEN } else { WHITE }), ("THE BOOK", &book, DOT)].into_iter().enumerate() {
             let x = x + if i == 0 { -aside } else { aside };
             o.panel([x - 126.0 * u, y - 32.0 * u], [252.0 * u, 94.0 * u], 10.0 * u, BACKING);
@@ -57,22 +60,44 @@ pub(super) fn flying(o: &mut Overlay, v: &View, c: &Closed) {
     }
     if c.is_due() {
         let how = match v.device {
-            guns_core::Device::Pad => "A",
-            guns_core::Device::Remote => "CLICK",
+            guns_core::Device::Pad => "Ⓐ",
+            guns_core::Device::Remote => "MIDDLE:",
             guns_core::Device::Touch => "TAP HERE",
             _ => "SPACE",
         };
-        let at = if v.glass.is_some() { HEIGHT * 0.74 } else { HEIGHT * 0.79 };
-        line(o, &format!("{how}  TO SAY  GEAR DOWN"), [x, at], 24.0 * u, AMBER);
+        // Keep the call in the lower touch zone and above the padlock strip.
+        let at = HEIGHT * 0.64;
+        line(o, &format!("{how}  GEAR DOWN"), [x, at], 24.0 * u, AMBER);
     }
-    let [left, top, right, _] = v.glass.as_ref().map_or([SAFE, 60.0, o.width - SAFE, HEIGHT], |g| g.clear(o.width));
+    let [left, top, right, bottom] = v.glass.as_ref().map_or([SAFE, 60.0, o.width - SAFE, HEIGHT], |g| g.clear(o.width));
     let size = if v.glass.is_some() { [150.0 * u, 210.0 * u] } else { [230.0, 320.0] };
-    let at = [right - size[0] - 14.0, if v.glass.is_some() { top + 150.0 * u } else { 190.0 }];
+    let right = v.glass.map_or(right, |g| g.combat_sides(o.width).1);
+    let mut at = [right - size[0] - 14.0, if v.glass.is_some() { top + 150.0 * u } else { 190.0 }];
+    if v.dials && v.glass.is_some() {
+        // Two lines from the tower and the speaker name can extend over the top right.
+        let lowest = bottom - size[1] - 113.0*u - 14.0;
+        at[1] = (HEIGHT*0.38).min(lowest).max(top+14.0);
+    }
     if o.width > HEIGHT {
-        o.panel([at[0] - 14.0, at[1] - 14.0], [size[0] + 28.0, size[1] + 28.0 + 34.0 * u], 12.0, BACKING);
+        let coaching = beside && !what.is_empty();
+        let footer = if coaching { 113.0 } else { 34.0 };
+        o.panel([at[0] - 14.0, at[1] - 14.0], [size[0] + 28.0, size[1] + 28.0 + footer * u], 12.0, BACKING);
         from_above(o, c.laps.last().into_iter().chain([&c.now]), at, size, 1.0);
         let words = if c.is_last() { "FULL STOP".into() } else { format!("LAP {} OF {LAPS}", c.laps.len() + 1) };
         o.text(&words, [at[0] + size[0] * 0.5, at[1] + size[1] + 32.0 * u], Align::Middle, 17.0 * u, WHITE);
+        if coaching {
+            let middle = at[0]+size[0]*0.5;
+            let label = match c.leg {
+                Leg::Downwind => format!("{now} NM"),
+                Leg::Break if v.jet.cas >= SLOWEST => format!("EST {now} NM"),
+                _ => format!("{what} {now}"),
+            };
+            let limit = if c.leg == Leg::Base { format!("MAX {BANK:.0}") } else { book };
+            for (text,dy,ink) in [(&label,72.,if well { GREEN } else { AMBER }),(&limit,102.,WHITE)] {
+                let height = (22.0*u).min(size[0]/Overlay::text_width(text,1.0));
+                o.text(text,[middle,at[1]+size[1]+dy*u],Align::Middle,height,ink);
+            }
+        }
     }
     if let Some(lap) = reads {
         let solid = (c.now.took / 0.3).min((SHOWN - c.now.took) / 0.5).clamp(0.0, 1.0) as f32;

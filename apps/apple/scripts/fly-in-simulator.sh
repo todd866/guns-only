@@ -1,8 +1,9 @@
 #!/bin/bash
-# Installs the app in a simulated Apple TV, lets the demo fly, and keeps the evidence.
+# Installs the app in a simulated Apple TV or iPhone, lets the demo fly, and keeps the evidence.
 #
 #   fly-in-simulator.sh APP_PATH OUT_DIR [RUNTIME] [DEVICE]
 #   fly-in-simulator.sh "build/Guns Only.app" shots tvOS-26-5 "Apple TV 4K (3rd generation)"
+#   fly-in-simulator.sh "build/Guns Only.app" shots iOS-18-5 "iPhone 16 Pro"
 #
 # Leaves screenshots, a video, the app's log, the system log and any crash report in OUT_DIR.
 # Fails if the app stops early, never draws, draws blank pictures or draws the same one twice.
@@ -10,9 +11,16 @@ set -euo pipefail
 
 app=$1
 out=$2
-runtime=${3:-tvOS-26-5}
-device=${4:-Apple TV 4K (3rd generation)}
-bundle=com.gunsonly.tv
+bundle=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Info.plist" 2>/dev/null \
+    || python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["CFBundleIdentifier"])' "$app/Info.plist" 2>/dev/null \
+    || echo com.gunsonly.tv)
+if [ "$bundle" = "com.gunsonly.ios" ]; then
+    runtime=${3:-iOS}
+    device=${4:-iPhone 16 Pro}
+else
+    runtime=${3:-tvOS-26-5}
+    device=${4:-Apple TV 4K (3rd generation)}
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 
 mkdir -p "$out"
@@ -20,8 +28,9 @@ started=$(mktemp)
 log="$out/app.log"
 
 udid=$(xcrun simctl list devices available --json | jq -r --arg runtime "$runtime" --arg device "$device" '
-    .devices | to_entries[] | select(.key | endswith($runtime)) | .value[]
-    | select(.name == $device) | .udid' | head -n 1)
+    .devices | to_entries | sort_by(.key) | reverse[]
+    | select(.key | endswith($runtime) or contains("SimRuntime." + $runtime + "-"))
+    | .value[] | select(.name == $device) | .udid' | head -n 1)
 if [ -z "$udid" ]; then
     echo "::error::no simulator called $device on $runtime"
     xcrun simctl list devices available

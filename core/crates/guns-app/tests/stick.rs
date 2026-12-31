@@ -124,18 +124,53 @@ fn a_tap_is_a_little() {
     assert!(rolls.iter().all(|r| r.1 < 8.0), "{rolls:?}");
 }
 
+/// In the open air on keys (and the remote) the engine is at full power by itself and slows while held, brake and all.
+/// On a phone (glass lever) and on a pad (F-22 power on triggers, gun on RB, since 25 December 2026) the lever stays where it is put.
 #[test]
-fn the_lever_stays_where_it_is_put() {
-    for device in DEVICES {
+fn the_engine_is_at_full_power_by_itself_and_slows_while_it_is_told_to() {
+    for device in DEVICES.into_iter().filter(|d| !matches!(d, Device::Touch | Device::Pad)) {
         let mut f = Flying::new(device);
-        let before = f.app.frame().player.throttle;
-        f.hold(0.8, [0.0; 2], 1.0);
-        let (put, speed) = (f.app.frame().player.throttle, f.app.frame().player.cas);
-        f.hold(12.0, [0.0; 2], 0.0);
-        let p = &f.app.frame().player;
-        println!("{device:?}: lever {before:.2}, pushed to {put:.2}, twelve seconds later {:.2}; {:.0} knots, then {:.0}", p.throttle, to_kt(speed), to_kt(p.cas));
-        assert!(put > before + 0.15 && (p.throttle - put).abs() < 0.02 && p.cas > speed + 5.0, "{device:?}");
+        f.hold(3.0, [0.0; 2], 0.0);
+        let (full, fast) = (f.app.frame().player.throttle, f.app.frame().player.cas);
+        f.hold(4.0, [0.0; 2], -1.0);
+        let p = f.app.frame().player;
+        println!("{device:?}: {full:.2} by itself at {:.0} knots; held slow for four seconds, {:.2}, brake {:.2}, {:.0} knots", to_kt(fast), p.throttle, p.surfaces.brake, to_kt(p.cas));
+        assert!(full > 1.9 && p.throttle < 0.1 && p.surfaces.brake > 0.5 && p.cas < fast - 5.0, "{device:?}");
+        f.hold(1.5, [0.0; 2], 0.0);
+        let p = f.app.frame().player;
+        assert!(p.throttle > 1.9 && p.surfaces.brake < 0.1, "{device:?}: let go, {:.2} and brake {:.2}", p.throttle, p.surfaces.brake);
     }
+}
+
+#[test]
+fn the_triggers_of_a_pad_move_the_lever_into_burner_and_brake() {
+    let mut f = Flying::new(Device::Pad);
+    let before = f.app.frame().player.throttle;
+    f.hold(2.0, [0.0; 2], 1.0);
+    let mil = f.app.frame().player.throttle;
+    assert!(mil > before + 0.3 && (mil - 1.0).abs() < 0.05, "RT stops at military detent: before {before:.2}, mil {mil:.2}");
+    // Release and squeeze RT again for afterburner; letting go keeps it there.
+    f.hold(0.1, [0.0; 2], 0.0);
+    f.hold(2.0, [0.0; 2], 1.0);
+    let burner = f.app.frame().player.throttle;
+    f.hold(3.0, [0.0; 2], 0.0);
+    let held = f.app.frame().player.throttle;
+    assert!(burner > 1.9 && (held - burner).abs() < 0.02, "burner {burner:.2}, held {held:.2}");
+    // Holding LT brings power back down and opens the speed brake.
+    f.hold(4.0, [0.0; 2], -1.0);
+    let p = f.app.frame().player;
+    assert!(p.throttle < 0.05 && p.surfaces.brake > 0.5, "LT throttle {:.2}, brake {:.2}", p.throttle, p.surfaces.brake);
+}
+
+#[test]
+fn the_lever_of_a_phone_stays_where_it_is_put() {
+    let mut f = Flying::new(Device::Touch);
+    let before = f.app.frame().player.throttle;
+    f.hold(0.8, [0.0; 2], 1.0);
+    let (put, speed) = (f.app.frame().player.throttle, f.app.frame().player.cas);
+    f.hold(12.0, [0.0; 2], 0.0);
+    let p = &f.app.frame().player;
+    assert!(put > before + 0.15 && (p.throttle - put).abs() < 0.02 && p.cas > speed + 5.0, "{before:.2}, put {put:.2}, then {:.2}", p.throttle);
 }
 
 /// Nobody chose help, so an old record that says it was on says nothing.
@@ -145,10 +180,11 @@ fn everybody_meets_the_stick_and_may_ask_for_something_easier() {
     f.hold(0.5, [0.8, 0.0], 0.0);
     f.hold(2.0, [0.0; 2], 0.0);
     assert!(f.bank() > 25.0, "{}", f.bank());
+    // But in the open air help does not touch the stick, whichever is set: let go and the bank stays (owner, 24 December 2026).
     let mut f = Flying::from(Device::Pad, b"begun yes\nhelp on\nflying easy");
     f.hold(0.5, [0.8, 0.0], 0.0);
     f.hold(3.0, [0.0; 2], 0.0);
-    assert!(f.bank().abs() < 4.0, "{}", f.bank());
+    assert!(f.bank() > 25.0, "{}", f.bank());
 }
 
 #[test]

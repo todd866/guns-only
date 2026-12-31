@@ -35,8 +35,8 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     let k = scale(v.glass);
     let touch = f.device == Device::Touch;
     let button = match f.device {
-        Device::Pad => "A",
-        Device::Remote => "CLICK",
+        Device::Pad => "Ⓐ",
+        Device::Remote => "MIDDLE",
         Device::Touch => "TAP",
         _ => "SPACE",
     };
@@ -87,7 +87,7 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
         Some(p) => Some(format!("{button}: {}", p.prompt)),
         None if f.drives && f.line_ahead().is_some() => Some("STOP AT THE LINE".into()),
         None if !f.drives && !f.tried.walked => Some(match f.device {
-            Device::Remote => "SLIDE AND HOLD: WALK. ALL THE WAY: RUN",
+            Device::Remote => "RING: WALK. PRESSED: RUN",
             Device::Touch => "SLIDE: WALK. ALL THE WAY: RUN",
             Device::Pad => "LEFT STICK: WALK. ALL THE WAY: RUN",
             _ => "ARROWS: WALK",
@@ -111,6 +111,9 @@ pub fn draw(o: &mut Overlay, f: &Foot, v: &View) {
     // Beside the way to the menu, however narrow the glass.
     let small = (17.0 * k).min((skip[2] - v.glass.map_or(0.0, |g| (g.edges[0] + 88.0) * HEIGHT / g.tall.max(1.0)) - 24.0 * k) / Overlay::text_width(&words, 1.0));
     let long = Overlay::text_width(&words, small) + 24.0 * k;
+    // Under what he is told, where that is long enough to come this far.
+    let down = (0..6).map(|n| n as f32 * 0.5 * (skip[3] - skip[1])).find(|d| o.is_clear([skip[2] - long, skip[1] + d - 6.0, skip[2], skip[3] + d + 6.0])).unwrap_or(0.0);
+    let skip = [skip[0], skip[1] + down, skip[2], skip[3] + down];
     o.panel([skip[2] - long, skip[1]], [long, skip[3] - skip[1]], 10.0, faded(CARD, 0.62));
     o.text(&words, [skip[2] - 12.0 * k, skip[1] + 0.64 * (skip[3] - skip[1])], Align::Right, small, if holding > 0.0 { GREEN } else { WHITE });
     if holding > 0.0 {

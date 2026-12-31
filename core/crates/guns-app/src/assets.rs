@@ -9,13 +9,14 @@ use guns_render::jets::{AircraftFiles, CockpitFiles};
 use guns_render::land::LandFiles;
 
 /// Every file but the map's own, by its place in the assets folder.
-pub const FILES: [&str; 9] = [
+pub const FILES: [&str; 10] = [
     "scenery/scenery.gws",
-    "models/f22_lod0.glb",
-    "models/f22_lod1.glb",
-    "models/f22_lod2.glb",
-    "models/f22_color.webp",
-    "models/f22_detail.webp",
+    "models/f15_lod0.glb",
+    "models/f15_lod1.glb",
+    "models/f15_lod2.glb",
+    "models/f15_color.webp",
+    "models/f15_detail.webp",
+    "models/f15_blue_color.webp",
     "models/cockpit.glb",
     "models/cockpit_color.webp",
     "models/cockpit_detail.webp",
@@ -58,7 +59,11 @@ pub struct World {
 
 impl World {
     pub fn read(folder: &std::path::Path, map: &'static Map) -> Result<World, String> {
-        let of_map = |name: &str| read(folder, &format!("world/{name}"));
+        Self::read_pack(&folder.join("world"), map)
+    }
+
+    fn read_pack(folder: &std::path::Path, map: &'static Map) -> Result<World, String> {
+        let of_map = |name: &str| read(folder, name);
         let built = map.roads.zip(map.towns).map(|(roads, towns)| Ok::<_, String>([of_map(roads)?, of_map(towns)?])).transpose()?;
         Ok(World { map, terrain: of_map(map.world)?, built })
     }
@@ -98,16 +103,28 @@ impl Assets {
     }
 
     fn read_at(folder: &std::path::Path, map: &'static Map, sun: V3) -> Result<Assets, String> {
+        Self::with_world(folder, World::read(folder, map)?, sun)
+    }
+
+    /// Separate optional map packs from the shared aircraft, scenery and sound files.
+    pub fn pacific(folder: &std::path::Path, pack: &std::path::Path) -> Result<Assets, String> {
+        let map = &maps::PACIFIC;
+        let world = World::read_pack(pack, map)?;
+        let sun = crate::when::DriveSky::default().conditions(map, 0., 0.).sun;
+        Self::with_world(folder, world, sun)
+    }
+
+    fn with_world(folder: &std::path::Path, world: World, sun: V3) -> Result<Assets, String> {
         let mut files: [Vec<u8>; FILES.len()] = Default::default();
         for (bytes, name) in files.iter_mut().zip(FILES) {
             *bytes = read(folder, name)?;
         }
-        Ok(Assets { files, world: World::read(folder, map)?, sun })
+        Ok(Assets { files, world, sun })
     }
 
     /// Hand them to the renderer. Returns the land, for the flight to stand on.
     pub fn load(&self, renderer: &mut Renderer) -> Result<Terrain, String> {
-        let [scenery, _, _, _, _, _, cockpit, cockpit_color, cockpit_detail] = &self.files;
+        let [scenery, _, _, _, _, _, _, cockpit, cockpit_color, cockpit_detail] = &self.files;
         renderer.land.season.lamps = RUNWAY_LAMPS;
         let gpu = &renderer.gpu;
         renderer.land.load(gpu, &LandFiles { world: &self.world.terrain, built: self.world.built(), scenery, sun: self.sun }).map_err(|e| format!("the land: {e}"))?;
@@ -120,10 +137,10 @@ impl Assets {
         Terrain::of(&renderer.land).ok_or_else(|| "the land has no ground".into())
     }
 
-    /// The Raptor, from outside.
+    /// The fighter from outside, in both its paints.
     pub fn load_jet(&self, renderer: &mut Renderer) -> Result<(), String> {
-        let [_, near, middle, far, color, detail, ..] = &self.files;
-        let jet = AircraftFiles { kinds: &[(JetKind::F22, [near, middle, far])], detail, colors: &[(Livery::Raptor, color)] };
+        let [_, near, middle, far, color, detail, blue, ..] = &self.files;
+        let jet = AircraftFiles { kinds: &[(JetKind::F22, [near, middle, far])], detail, colors: &[(Livery::Raptor, color), (Livery::Regular, blue)] };
         renderer.jets.load(&renderer.gpu, &jet).map_err(|e| format!("the jet: {e}"))
     }
 }

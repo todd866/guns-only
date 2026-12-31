@@ -5,11 +5,11 @@
 use guns_app::flight::Begin;
 use guns_app::teach::play::{Deed, Seat};
 use guns_app::teach::{Item, Move};
-use guns_app::{App, Glass, Go, Page, Plain};
+use guns_app::{App, Glass, Go, Page, Plain, Terrain, Told};
 use guns_core::frame::{Leg, StartStep};
 use guns_core::units::{to_deg, to_ft, to_kt};
 use guns_core::{Device, DeviceInput, button, key};
-use guns_render::guns_world::{Ground, Pack};
+use guns_render::guns_world::{Ground, Pack, roads::Roads, towns::Towns};
 use std::sync::{Arc, LazyLock};
 
 static LAND: LazyLock<Arc<Ground>> = LazyLock::new(|| {
@@ -55,10 +55,10 @@ struct Player {
     /// What has been drawn, and not yet taken in.
     seen: std::collections::VecDeque<Option<Move>>,
     pressed: u32,
-    thumb: [f32; 2],
     dice: u32,
     left: Vec<(Deed, f64)>,
     lowest: f64,
+    saved: String,
 }
 
 impl Player {
@@ -72,10 +72,10 @@ impl Player {
             time: 5.0,
             seen: Default::default(),
             pressed: 0,
-            thumb: [0.0; 2],
             dice: 7,
             left: Vec::new(),
             lowest: 1e9,
+            saved: String::new(),
         }
     }
 
@@ -120,34 +120,19 @@ impl Player {
             (Device::Touch, Some(Move::Wheels)) => (i.buttons, i.pressed, i.touch) = (button::A, button::A, [0.0, -0.8]),
             (Device::Remote, Some(Move::Wheels)) => (i.buttons, i.pressed) = (button::CLICK, button::CLICK),
             (Device::Keyboard, Some(Move::Look(_))) => i.keys = key::L,
-            (Device::Pad, Some(Move::Fly([x, y]))) => i.left = [x, -y],
+            (Device::Pad | Device::Remote, Some(Move::Fly([x, y]))) => i.left = [x, -y],
             // On glass, down is back.
             (Device::Touch, Some(Move::Fly([x, y]))) => (i.left, i.touching) = ([x, -y], 1),
             (Device::Pad | Device::Touch, Some(Move::Power(p))) => i.triggers[if p > 0.0 { 1 } else { 0 }] = 1.0,
             (Device::Pad | Device::Touch, Some(Move::Look(_))) => i.right = [1.0, 0.0],
-            (Device::Remote, Some(Move::Fly([x, y]))) if self.app.landing_lesson() => {
-                // Put down, slid to where it should be, and kept there.
-                i.touching = 1;
-                self.thumb = [self.thumb[0] + (0.6 * x - self.thumb[0]) * 0.2, self.thumb[1] + (0.6 * y - self.thumb[1]) * 0.2];
-                i.touch = self.thumb;
-            }
-            (Device::Remote, Some(Move::Fly([x, y]))) => {
-                // A stroke across the pad, then lift and begin again.
-                i.touching = 1;
-                self.thumb = [self.thumb[0] + 0.012 * x, self.thumb[1] + 0.012 * y];
-                if self.thumb.iter().any(|t| t.abs() > 0.8) {
-                    (self.thumb, i.touching) = ([0.0; 2], 0);
-                }
-                i.touch = self.thumb;
-            }
             (Device::Remote, Some(Move::Power(p))) => {
-                self.thumb = [0.0; 2];
-                // The top is clicked, and the bottom is held.
+                // The middle is tapped. Play/Pause is held for the brake, and tapped for a few knots.
                 let on = p < 0.0 && !self.app.landing_lesson() || self.time.fract() < 0.1;
-                i.pressed = click(on, if p > 0.0 { button::UP } else { button::DOWN }, &mut self.pressed);
+                self.pressed &= if p > 0.0 { button::CLICK } else { button::PLAY_PAUSE };
+                i.pressed = click(on, if p > 0.0 { button::CLICK } else { button::PLAY_PAUSE }, &mut self.pressed);
                 i.buttons = self.pressed;
             }
-            _ => self.thumb = [0.0; 2],
+            _ => self.pressed = 0,
         }
         i
     }
@@ -229,7 +214,8 @@ impl Player {
         let before = self.app.lesson();
         self.time += 1.0 / 60.0;
         self.app.advance(self.time, &input);
-        assert_eq!(self.app.page(), Page::Flying);
+        // With a front door it is over in the very picture that asks what comes next.
+        assert!(self.app.page() == Page::Flying || self.app.page() == Page::Front && !self.app.first_flight());
         if std::env::var("LAST").is_ok_and(|w| w.parse::<f64>().is_ok_and(|w| self.time - 5.0 > w)) && self.who == Who::Deaf && self.device == Device::Touch && (self.time * 5.0).fract() < 1.0 / 12.0 {
             let j = &self.app.frame().player;
             println!("   {:.1} bank {:.0} climb {:.1} lever {:.2} {:.0} kt {:.1} g agl {:.0} aoa {:.0} gcas {} {:?} input {:?}", self.time - 5.0, to_deg(j.att.heading_pitch_bank().2), to_deg(j.vel.elevation()), j.throttle, to_kt(j.cas), j.g, j.agl, to_deg(j.alpha), self.app.frame().gcas.flying, self.app.caption().showing, input.left);
@@ -568,7 +554,6 @@ fn whoever_flies_already_says_so_in_one_press() {
     for (device, pressed, keys, touch) in [
         (Device::Keyboard, 0, key::P, [0.0; 2]),
         (Device::Pad, button::Y, 0, [0.0; 2]),
-        (Device::Remote, button::PLAY_PAUSE, 0, [0.0; 2]),
         (Device::Touch, button::A, 0, [0.1, 0.69]),
     ] {
         let mut p = Player::new(Who::Frozen, device);
@@ -580,6 +565,15 @@ fn whoever_flies_already_says_so_in_one_press() {
         let saved = p.app.unsaved().expect("worth remembering");
         assert!(saved.contains("pilot yes") && saved.contains("help off"));
     }
+    // A remote has no button to spare: Play/Pause is the brake, which the first flight asks for. It is the second line of the menu.
+    let mut p = Player::new(Who::Frozen, Device::Remote);
+    let press = |b: u32| DeviceInput { device: Device::Remote as u32, pressed: b, buttons: b, ..Default::default() };
+    for (i, b) in [0, button::PLAY_PAUSE, 0, button::MENU, 0, button::DOWN, 0, button::CLICK].into_iter().enumerate() {
+        assert!(p.app.first_flight());
+        p.app.advance(5.0 + 0.4 * i as f64, &press(b));
+        p.app.advance(5.1 + 0.4 * i as f64, &press(0));
+    }
+    assert!(!p.app.first_flight() && p.app.page() == Page::Flying);
 }
 
 /// The keys that are lit on the drawing.
@@ -640,7 +634,7 @@ fn land_may_come_at_any_moment_of_the_first_flight() {
 }
 
 /// What somebody does who follows the drawing with these hands, and starts and takes off when it is time.
-fn behind_somebody(app: &App, device: Device, thumb: &mut [f32; 2], i: u32) -> DeviceInput {
+fn behind_somebody(app: &App, device: Device, i: u32) -> DeviceInput {
     let mut out = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
     let f = app.frame();
     let starting = !matches!(f.start.step, StartStep::None | StartStep::Running);
@@ -649,8 +643,7 @@ fn behind_somebody(app: &App, device: Device, thumb: &mut [f32; 2], i: u32) -> D
     let away = leg == Leg::LineUp && f.wing.since.is_some_and(|s| s > 16.0) || leg == Leg::Roll;
     let wish = match app.caption().control {
         _ if away => Some(Move::Power(1.0)),
-        // On the remote's pad a stick is pulled back to lift off.
-        _ if leg == Leg::Rotate => Some(Move::Fly([0.0, if device == Device::Remote { -1.0 } else { 1.0 }])),
+        _ if leg == Leg::Rotate => Some(Move::Fly([0.0, 1.0])),
         wish => wish,
     };
     if starting && i.is_multiple_of(30) {
@@ -667,10 +660,7 @@ fn behind_somebody(app: &App, device: Device, thumb: &mut [f32; 2], i: u32) -> D
             Device::Keyboard => out.keys = key::W,
             Device::Pad => out.triggers[1] = 0.6,
             Device::Touch => (out.left, out.touching) = ([0.0, 0.6], 1),
-            _ => {
-                *thumb = [0.0, (thumb[1] + 0.05).min(0.7)];
-                (out.touch, out.touching) = (*thumb, 1);
-            }
+            _ => out.pressed = if i.is_multiple_of(90) { button::CLICK } else { 0 },
         }
         return out;
     }
@@ -687,16 +677,15 @@ fn behind_somebody(app: &App, device: Device, thumb: &mut [f32; 2], i: u32) -> D
         return out;
     }
     match wish {
-        Some(Move::Fly([x, y])) if device == Device::Pad => out.left = [x, -y],
+        Some(Move::Fly([x, y])) if matches!(device, Device::Pad | Device::Remote) => out.left = [x, -y],
         // On the ground up the glass is go. In the air it is a stick, and down is back.
         Some(Move::Fly([x, y])) if device == Device::Touch => (out.left, out.touching) = ([x, if f.player.on_ground && leg != Leg::Rotate { y } else { -y }], 1),
-        Some(Move::Fly([x, y])) => {
-            *thumb = [(thumb[0] + 0.02 * x).clamp(-0.9, 0.9), (thumb[1] + 0.02 * y).clamp(-0.9, 0.9)];
-            (out.touch, out.touching) = (*thumb, 1);
+        Some(Move::Power(p)) if device == Device::Remote => {
+            out.buttons = if p < 0.0 { button::PLAY_PAUSE } else if i % 30 < 6 { button::CLICK } else { 0 };
+            out.pressed = if i.is_multiple_of(30) { out.buttons } else { 0 };
         }
-        Some(Move::Power(p)) if device == Device::Remote => out.pressed = if i.is_multiple_of(30) { if p > 0.0 { button::UP } else { button::DOWN } } else { 0 },
         Some(Move::Power(p)) => out.triggers[usize::from(p > 0.0)] = 1.0,
-        _ => *thumb = [0.0; 2],
+        _ => {}
     }
     if device == Device::Pad && leg == Leg::Away && f.player.vel.y > 2.0 && f.player.agl > 40.0 && f.player.surfaces.gear == 1.0 && i.is_multiple_of(60) {
         out.pressed = button::DOWN;
@@ -711,9 +700,9 @@ fn a_beginner_catches_somebody_up_and_is_told_how() {
     for device in DEVICES {
         let mut app = on(device, App::new(Box::new(LAND.clone()), HAD_THE_FIRST, false));
         app.start(Begin::Join);
-        let (mut said, mut last, mut thumb, mut there) = (Vec::new(), String::new(), [0.0; 2], None);
+        let (mut said, mut last, mut there) = (Vec::new(), String::new(), None);
         for i in 0..60 * 150 {
-            app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, &mut thumb, i));
+            app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, i));
             let now = app.caption().line.map(|l| l.text).unwrap_or_default();
             if now != last && !now.is_empty() {
                 said.push(format!("{:.0} {now}", f64::from(i) / 60.0));
@@ -735,9 +724,9 @@ fn a_beginner_goes_from_the_ramp_to_his_side() {
     for device in DEVICES {
         let mut app = on(device, App::new(Box::new(LAND.clone()), HAD_THE_FIRST, false));
         app.fly_to(Go::Ramp, &DeviceInput::default());
-        let (mut said, mut last, mut thumb, mut kept) = (Vec::new(), String::new(), [0.0; 2], String::new());
+        let (mut said, mut last, mut kept) = (Vec::new(), String::new(), String::new());
         for i in 0..60 * 600 {
-            app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, &mut thumb, i));
+            app.advance(1.0 + f64::from(i) / 60.0, &behind_somebody(&app, device, i));
             let now = app.caption().line.map(|l| l.text).unwrap_or_default();
             if now != last && !now.is_empty() {
                 said.push(format!("{:.0} {now}", f64::from(i) / 60.0));
@@ -782,4 +771,164 @@ fn the_tower_clears_them_to_land_once_the_wheels_are_down() {
         assert_eq!(said.last().unwrap(), "YOU: Runway three four, cleared to land, Lodger One Two.");
         assert!(!talks || own >= 2, "{own}");
     }
+}
+
+/// Alaska, which comes when it is asked for.
+static NORTH: LazyLock<Terrain> = LazyLock::new(|| {
+    let read = |name: &str| std::fs::read(format!("{}/../../assets/world/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let ground = Arc::new(Ground::read(&Pack::open(&read("alaska.gwp")).unwrap()).unwrap());
+    let towns = Arc::new(Towns::read(&read("alaska.gwt")).unwrap());
+    Terrain::new(ground, Some(towns)).with_roads(Some(Arc::new(Roads::read(&read("alaska.gwr")).unwrap())))
+});
+
+impl Player {
+    /// The country he is bound for comes, as the shell brings it, and time goes by with nothing touched.
+    fn wait(&mut self, frames: usize) {
+        for _ in 0..frames {
+            if self.app.bound_for().is_some() {
+                self.app.land_arrives(Box::new(NORTH.clone()));
+            }
+            self.time += 1.0 / 60.0;
+            self.app.advance(self.time, &DeviceInput { device: self.device as u32, pads: 1, ..Default::default() });
+        }
+    }
+    fn names(&self) -> Vec<String> {
+        self.app.told().into_iter().map(|t| t.name).collect()
+    }
+    /// One press on whatever is lit, or a tap on it.
+    fn press(&mut self) {
+        let mut i = DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
+        match self.device {
+            Device::Keyboard => (i.keys, i.keys_pressed) = (key::ENTER, key::ENTER),
+            Device::Pad => (i.buttons, i.pressed) = (button::A, button::A),
+            Device::Remote => (i.buttons, i.pressed) = (button::CLICK, button::CLICK),
+            _ => {
+                let told = self.app.told();
+                let lit = told.iter().find(|t| t.lit).expect("one is lit").name.clone();
+                (i.pressed, i.touch) = (button::A, Told::middle(&told, &lit, self.app.wide()));
+            }
+        }
+        self.time += 1.0 / 60.0;
+        self.app.advance(self.time, &i);
+        self.wait(3);
+    }
+    fn down(&mut self) {
+        let mut i = DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
+        if self.device == Device::Keyboard { (i.keys, i.keys_pressed) = (key::DOWN, key::DOWN) } else { (i.buttons, i.pressed) = (button::DOWN, button::DOWN) }
+        self.time += 1.0 / 60.0;
+        self.app.advance(self.time, &i);
+        self.wait(3);
+    }
+    /// The game is shut, and opened again over the land that was kept.
+    fn comes_back(&mut self) {
+        let saved = self.app.unsaved().expect("something is kept");
+        let north = saved.contains("over alaska");
+        let land: Box<dyn guns_app::Land> = if north { Box::new(NORTH.clone()) } else { Box::new(LAND.clone()) };
+        self.app = on(self.device, App::new(land, saved.as_bytes(), false));
+        self.app.open_front();
+        self.saved = saved;
+        self.wait(5);
+    }
+    fn line(&self) -> String {
+        self.app.told().first().map_or(String::new(), |t| t.says.clone())
+    }
+}
+
+/// Somebody new, from the first time the game is opened: the first flight, then what comes after it. The dogfight is one press from
+/// every door; the day begins from the second line. Monday, the game shut in the middle of it and opened again, and Tuesday. From
+/// the game being open to flying is never more than one press.
+#[test]
+fn from_the_first_launch_to_the_second_day() {
+    /// A tap on a line of the door, for a finger.
+    fn tap(p: &mut Player, device: Device, line: &str) {
+        let told = p.app.told();
+        let touch = Told::middle(&told, line, p.app.wide());
+        p.time += 1.0 / 60.0;
+        p.app.advance(p.time, &DeviceInput { device: device as u32, pressed: button::A, touch, ..Default::default() });
+    }
+    for device in DEVICES {
+        let mut p = Player::new(Who::Willing, device);
+        p.app.open_front();
+        assert_eq!(p.app.page(), Page::Flying);
+        assert!(p.app.dogfight().phase.is_on());
+        p.wait(60);
+        assert_eq!(p.app.dogfight().time, 0.0);
+        p.app.pause();
+        let to = Told::down_to(&p.app.told(), "end");
+        (0..to).for_each(|_| p.down());
+        p.press();
+        p.wait(5);
+        // This first-flight return has no Explore row. Apple hosts can show Mine Link here.
+        let lines = [
+            "dogfight", "fly", "drive", "rally", "rescue",
+            #[cfg(not(target_arch = "wasm32"))]
+            "mine",
+            #[cfg(any(target_os = "macos", target_os = "tvos"))]
+            "minelink",
+            "else",
+        ];
+        assert_eq!((p.app.page(), p.line().as_str(), p.names()),
+            (Page::Front, "GUNS ONLY", lines.map(String::from).into()), "{device:?}");
+        // One press, and it is a dogfight.
+        p.press();
+        assert!(p.app.page() == Page::Flying && p.app.run().is_none() && p.app.dogfight().phase.is_on(), "one press, and it is a dogfight: {device:?}");
+        p.wait(60 * 10);
+        // The next visit starts in the air again.
+        p.comes_back();
+        assert_eq!(p.app.page(), Page::Flying);
+        assert!(p.app.dogfight().phase.is_on());
+        p.app.pause();
+        let to = Told::down_to(&p.app.told(), "end");
+        (0..to).for_each(|_| p.down());
+        p.press();
+        assert_eq!((p.app.page(), p.line().as_str()), (Page::Front, "GUNS ONLY"), "{device:?}");
+        // The second line flies straight away.
+        if device == Device::Touch {
+            tap(&mut p, device, "fly");
+        } else {
+            p.down();
+            p.press();
+        }
+        assert!(p.app.page() == Page::Flying, "{device:?}");
+        p.wait(60 * 2);
+        // Pause and return to the front door.
+        p.app.pause();
+        let to = Told::down_to(&p.app.told(), "end");
+        (0..to).for_each(|_| p.down());
+        p.press();
+        assert_eq!((p.app.page(), p.line().as_str()), (Page::Front, "GUNS ONLY"), "{device:?}");
+    }
+}
+
+#[test]
+fn releasing_shift_first_still_holds_the_nose_until_t_is_released() {
+    let mut p = been(Who::Quick, Device::Keyboard);
+    p.app.learn_to_land();
+    while !p.app.on_the_radio().1 {
+        let hands = p.decide();
+        p.time += 1.0 / 60.0;
+        p.app.advance(p.time, &hands);
+        assert!(p.time < 200.0);
+    }
+    let mut app = p.app;
+    let mut time = p.time;
+    let mut fly = |app: &mut App, frames, keys, pressed| {
+        for i in 0..frames {
+            time += 1.0 / 60.0;
+            app.advance(time, &DeviceInput {
+                device: Device::Keyboard as u32, keys, keys_pressed: if i == 0 { pressed } else { 0 }, ..Default::default()
+            });
+        }
+    };
+    fly(&mut app, 1, key::SHIFT | key::T, key::T);
+    fly(&mut app, 10, 0, 0);
+    assert!(app.padlocked());
+    fly(&mut app, 3, key::SHIFT | key::T, key::T);
+    fly(&mut app, 35, key::T, 0);
+    assert!(!app.padlocked());
+    fly(&mut app, 1, 0, 0);
+    assert!(app.padlocked());
+    assert!(app.on_the_radio().1, "the lock chord must not answer the tower");
+    fly(&mut app, 1, key::T, key::T);
+    assert!(app.padlocked(), "plain T must stay on the radio");
 }

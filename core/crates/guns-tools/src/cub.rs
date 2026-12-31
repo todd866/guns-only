@@ -6,7 +6,7 @@ use guns_app::bush::guest::Guest;
 use guns_app::{App, Craft, CraftAssets, Go};
 use guns_core::frame::{Dials, Rotors, Surfaces};
 use guns_core::units::deg;
-use guns_core::{Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, v3};
+use guns_core::{Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Livery, Quat, V3, button, key, v3};
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 
 const STUDIO: [&str; 10] = ["three-quarter", "side", "behind", "above", "below", "nose", "door", "seat", "seat-left", "seat-right"];
@@ -59,6 +59,16 @@ fn bar(args: &[String]) {
     app.wants();
     stage.bring(&mut app, &craft);
     app.begin_bar(which);
+    if view == "chase" {
+        // Every go begins in the seat. This is the press for outside.
+        let press = match device {
+            Device::Pad => button::R3,
+            Device::Keyboard => 0,
+            _ => button::PLAY_PAUSE,
+        };
+        let keys = if device == Device::Keyboard { key::C } else { 0 };
+        app.advance(0.5, &DeviceInput { pressed: press, buttons: press, keys, keys_pressed: keys, ..none });
+    }
     stage.clouds(&app.scene().weather);
     let mut guest = Guest::new(device);
     guest.shape = (size.0 as f32 / size.1 as f32 * 1_080.0, glass);
@@ -98,9 +108,52 @@ fn bar(args: &[String]) {
     }
 }
 
+/// `guns cub controls DIRECTORY [WIDTHxHEIGHT] [pad|keyboard|remote]`: the small aeroplane's controls page over the river.
+fn controls(args: &[String]) {
+    let [dir, rest @ ..] = args else { panic!("a folder") };
+    std::fs::create_dir_all(dir).expect("a folder to write in");
+    let size = crate::size(rest.first());
+    let device = match rest.get(1).map(String::as_str) {
+        Some("keyboard") => Device::Keyboard,
+        Some("remote") => Device::Remote,
+        _ => Device::Pad,
+    };
+    let mut stage = Stage::open(size, Quality { scale: 1.0, ..Quality::TV });
+    let folder = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets"));
+    let files = guns_app::Assets::read_for(folder, b"over alaska-knik").expect("the game's files");
+    let ground = stage.load_all(&files).expect("files that load");
+    let mut app = App::new(Box::new(ground), b"begun yes\nover alaska-knik\nview cockpit", false);
+    app.bring_to_life(stage.land());
+    app.set_shape(size);
+    let none = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
+    let craft = CraftAssets::read(Craft::Cub, folder).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+    app.advance(0.0, &none);
+    app.fly_to(Go::Gravel, &none);
+    app.wants();
+    stage.bring(&mut app, &craft);
+    stage.clouds(&app.scene().weather);
+    for i in 1..=20 {
+        app.advance(f64::from(i) / 60.0, &none);
+        stage.cut(&mut app);
+        stage.show_life(&mut app);
+        stage.draw(&app.scene());
+    }
+    let open = match device {
+        Device::Keyboard => DeviceInput { keys: key::TAB, keys_pressed: key::TAB, ..none },
+        _ => DeviceInput { buttons: button::OPTIONS, pressed: button::OPTIONS, ..none },
+    };
+    app.advance(21.0 / 60.0, &open);
+    let path = format!("{dir}/bush-controls.png");
+    stage.picture_under(&app.scene(), &app.overlay(size)).save(&path);
+    println!("{path}");
+}
+
 pub fn run(args: &[String]) {
     if args.first().is_some_and(|a| a == "bar") {
         return bar(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "controls") {
+        return controls(&args[1..]);
     }
     let [name, dir, rest @ ..] = args else {
         eprintln!("usage: guns cub NAME DIRECTORY [WIDTHxHEIGHT] [detail 0 or 1]\npictures: {} or all", STUDIO.join(", "));

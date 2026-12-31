@@ -51,6 +51,9 @@ pub mod button {
     /// The remote's pad pressed in the middle, or anywhere on a remote that has no ring.
     pub const CLICK: u32 = 1 << 14;
     pub const PLAY_PAUSE: u32 = 1 << 15;
+    /// A second finger beside a steering thumb. Sent as edges only.
+    pub const SECOND_DOWN: u32 = 1 << 16;
+    pub const SECOND_TAP: u32 = 1 << 17;
 }
 
 /// Key bits in [`DeviceInput::keys`], named for what is printed on an American keyboard.
@@ -78,6 +81,15 @@ pub mod key {
     pub const ESCAPE: u32 = 1 << 20;
     pub const X: u32 = 1 << 21;
     pub const TAB: u32 = 1 << 22;
+    /// Either shift key.
+    pub const SHIFT: u32 = 1 << 23;
+    pub const ONE: u32 = 1 << 24;
+    pub const TWO: u32 = 1 << 25;
+    pub const THREE: u32 = 1 << 26;
+    pub const B: u32 = 1 << 27;
+    pub const DIM: u32 = 1 << 28;
+    pub const BRIGHTEN: u32 = 1 << 29;
+    pub const V: u32 = 1 << 30;
 }
 
 /// Raw hardware state, sampled once per display frame. Plain data, so it can cross a C or
@@ -116,10 +128,13 @@ pub struct DeviceInput {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Held {
     pub id: u32,
-    /// The same for two of one model, so that a controller that comes back can be known again. 0 when nothing is known.
+    /// The same for two of one model, so that a controller that comes back can be known again. 0 when nothing is known. With
+    /// [`UNSURE`] in it the letters on its buttons may not lie where most makers put them.
     pub model: u32,
     pub input: DeviceInput,
 }
+
+pub const UNSURE: u32 = 1 << 31;
 
 /// The most that a shell reports at once: four controllers, a remote or two, and a keyboard.
 pub const HANDS: usize = 8;
@@ -137,6 +152,8 @@ pub struct Controls {
     /// 0 is all the way back, and puts out the speed brake, or on the ground the wheel brakes. 1 is dry, 2 full
     /// afterburner. Idle without the brake is a little more than nothing: see `hands::SHORT`.
     pub throttle: f64,
+    /// The separate, momentary speed brake. Leaves the power lever alone.
+    pub speed_brake: bool,
     pub trigger: bool,
     /// On the runway nobody steers for him.
     pub unhelped: bool,

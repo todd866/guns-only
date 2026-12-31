@@ -1,8 +1,10 @@
-//! The first hover: a square trodden into the snow, two minutes, and nothing to hold on to.
+//! The first hover, over a square trodden into the snow.
 //!
-//! With the usual help a helicopter stands still by itself, and there would be nothing to learn. Here a push sends it off
-//! and it keeps going until it is pushed back, which is what a real one does and what everybody gets wrong: too much, too
-//! late, and then the same the other way. When it has gone too far to be funny the teacher has a hand on, and it is still.
+//! On a controller or on keys this is the practice in `practice.rs`: the real aircraft, one control at a time and then all four.
+//! On the Siri Remote and on glass it is what it has always been. A helicopter stands still by itself there, and there would be
+//! nothing to learn, so a push sends it off and it keeps going until it is pushed back, which is what a real one does and what
+//! everybody gets wrong: too much, too late, and then the same the other way. When it has gone too far to be funny the teacher
+//! has a hand on, and it is still.
 
 use super::voice::Voice;
 use super::{Outcome, Push};
@@ -11,12 +13,14 @@ use crate::land::Land;
 use guns_core::math::{TAU, approach, lag, lerp, sin, smoothstep, wrap_pi};
 use guns_core::units::deg;
 use guns_core::{DT, Livery, V3, v3};
-use guns_flight::helo::{self, Help, STANDS, hands};
+use guns_flight::helo::{self, Help, Holding, STANDS, hands};
 use guns_render::land::Visitor;
+
+pub use super::practice::Practice;
 
 /// Level ground beside the helicopters' own field.
 pub const PLACE: [f64; 2] = [-26_300.0, -4_150.0];
-const FACING: f64 = 40.0;
+pub const FACING: f64 = 40.0;
 /// Half the side of the square, and how high to hover, metres.
 pub const HALF: f64 = 4.5;
 const HIGH: f64 = 3.2;
@@ -46,6 +50,8 @@ pub fn company() -> Vec<Visitor> {
 pub struct Hover {
     pub voice: Voice,
     pub outcome: Option<Outcome>,
+    /// The practice, on a controller or on keys; None on the remote and on glass.
+    pub practice: Option<Box<Practice>>,
     pub inside: f64,
     /// Seconds since it was high enough to begin.
     pub t: f64,
@@ -63,13 +69,25 @@ pub struct Hover {
 }
 
 impl Hover {
+    /// The square, flown by one thumb.
     #[allow(clippy::new_without_default)]
     pub fn new() -> Hover {
-        Hover { voice: Voice::default(), outcome: None, inside: 0.0, t: 0.0, begun: false, drift: V3::ZERO, hand: 0.0, held: 0.0, outs: 0, was_in: true, said: 0, off: [0.0; 2], waited: 0.0 }
+        Hover { voice: Voice::default(), outcome: None, practice: None, inside: 0.0, t: 0.0, begun: false, drift: V3::ZERO, hand: 0.0, held: 0.0, outs: 0, was_in: true, said: 0, off: [0.0; 2], waited: 0.0 }
+    }
+
+    /// The practice, on a controller or on keys. `lesson` is the one it begins with, as it does again after a crash: see
+    /// [`Practice`]. On keys the stabilisation stays on, so there is no lesson without it.
+    pub fn practice(lesson: usize, keys: bool) -> Hover {
+        Hover { practice: Some(Box::new(Practice::on_keys(lesson, keys))), ..Hover::new() }
     }
 
     pub fn is_inside(&self) -> bool {
         self.off.iter().all(|v| v.abs() < HALF)
+    }
+
+    /// The controls the player has: some of them in the practice, all of them on the square.
+    pub fn holding(&self) -> Holding {
+        self.practice.as_deref().map_or(Holding::ALL, Practice::holding)
     }
 
     fn once(&mut self, bit: u32, moment: &str) {
@@ -79,7 +97,13 @@ impl Hover {
         }
     }
 
-    pub fn step(&mut self, push: &Push, flight: &mut HeloFlight, land: &dyn Land) {
+    /// `player` is where the player has the controls that are theirs in the practice; the square has only `push`.
+    pub fn step(&mut self, push: &Push, player: Option<&helo::Ask>, flight: &mut HeloFlight, land: &dyn Land) {
+        if let Some(practice) = &mut self.practice {
+            practice.step(&player.copied().unwrap_or_default(), flight, land);
+            (self.inside, self.off, self.outcome, self.t) = (practice.inside, practice.off, practice.outcome, practice.t);
+            return;
+        }
         let h = &flight.helo;
         let nose = V3::from_heading(h.att.heading_pitch_bank().0, 0.0);
         let right = V3::UP.cross(nose);

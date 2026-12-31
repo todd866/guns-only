@@ -1,7 +1,7 @@
 //! What stands about on some days: the game's own three on the real map, and what the checker says of others.
 //! `cargo test -p guns-app --test props -- --nocapture` tells what a picture's worth of it costs.
 
-use guns_app::inbox::{Inbox, SAMPLE, mail};
+use guns_app::inbox::{Inbox, TRIAL, mail};
 use guns_app::props::{Props, check, read};
 use guns_app::wheels::under::Near;
 use guns_app::{App, Go, Land, Terrain};
@@ -20,7 +20,7 @@ fn wrong(text: &str) -> String {
     check::ground(&read::props(text, 0).expect("it reads"), &[1, 2, 3], &*LAND, None).join("\n")
 }
 fn on_day(day: u32) -> (Props, Inbox) {
-    let pack = mail::pack(SAMPLE).unwrap();
+    let pack = mail::pack(TRIAL).unwrap();
     let inbox = Inbox::read(format!("inbox {day}\n").as_bytes(), pack.days, false);
     let mut props = Props::new(pack.props);
     assert!(props.lay_out(&inbox, &*LAND) && !props.lay_out(&inbox, &*LAND));
@@ -29,7 +29,7 @@ fn on_day(day: u32) -> (Props, Inbox) {
 
 #[test]
 fn the_games_own_can_stand_where_they_do() {
-    let pack = mail::pack(SAMPLE).unwrap();
+    let pack = mail::pack(TRIAL).unwrap();
     let days: Vec<u32> = pack.days.iter().map(|d| d.number).collect();
     assert_eq!(check::ground(&pack.props, &days, &*LAND, None), Vec::<String>::new());
 }
@@ -143,7 +143,7 @@ fn whatever_flies_crashes_into_a_mast() {
     for (land, hits) in [(&tall, true), (&short, false)] {
         let begins = Sortie { from: (at.x - 40.0, at.z), height: 40.0, heading: std::f64::consts::FRAC_PI_2, speed: 20.0, ..Sortie::home() };
         let mut helo = HeloFlight::new(begins, land);
-        let mut bush = Bush::new(0, true, land);
+        let mut bush = Bush::new(0, land);
         let mut first = None;
         for i in 0..360 {
             // Carried along the line, because this is about what they meet and not about who flies.

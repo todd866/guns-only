@@ -3,7 +3,7 @@
 use guns_app::runway::Runway;
 use guns_app::{App, Go, Land};
 use guns_core::units::to_deg;
-use guns_core::{Device, DeviceInput, v3};
+use guns_core::{Device, DeviceInput, key, v3};
 
 struct Field;
 impl Land for Field {
@@ -54,6 +54,7 @@ fn hands(i: usize) -> DeviceInput {
         400..435 => ([-0.8, -0.3], [0.0; 2]),
         435..1100 => ([0.05, -0.75], [0.0; 2]),
         1100..1200 => ([0.0, 0.5], [0.0; 2]),
+        // A look to the side.
         _ => ([0.0, -0.6], [0.7, 0.2]),
     };
     DeviceInput { left, right, triggers: [0.0, if i < 500 { 1.0 } else { 0.0 }], ..Default::default() }
@@ -80,7 +81,7 @@ fn it_is_only_the_picture() {
 #[test]
 fn a_hard_turn_looks_up_and_a_hand_comes_first() {
     let mut p = Somebody::new("view cockpit\nlook full");
-    assert!(p.up().abs() < 2.0 && (p.width() - 78.0).abs() < 0.1, "{} {}", p.up(), p.width());
+    assert!(p.up().abs() < 2.0 && (p.width() - 42.0).abs() < 0.1, "{} {}", p.up(), p.width());
     (0..260).for_each(|i| p.frame(hands(i)));
     let turned = p.up();
     assert!(turned > 20.0 && p.width() > 80.0, "{turned} {}", p.width());
@@ -104,9 +105,131 @@ fn it_stands_aside_for_a_landing() {
 #[test]
 fn a_television_sees_less_than_a_desk() {
     let mut p = Somebody::new("view cockpit");
-    assert_eq!(p.width().round(), 78.0);
+    assert_eq!(p.width().round(), 42.0);
     p.app.set_far(true);
-    assert_eq!(p.width().round(), 66.0);
+    assert_eq!(p.width().round(), 39.0);
     let set = Somebody::new("view cockpit\nwidth 84");
     assert_eq!(set.width().round(), 84.0);
+}
+
+/// How far and how fast the view goes up from the nose, degrees and degrees a second, when the stick or the key is back for so long, and
+/// how much the nose itself does.
+fn pulled(device: Device, seconds: f64) -> (f64, f64, f64) {
+    let mut p = Somebody::new("view cockpit\nlook full");
+    let (mut most, mut quickest, mut was) = (0.0f64, 0.0f64, p.up());
+    let mut nose = 0.0f64;
+    let from = p.app.frame().player.att;
+    for i in 0..150 {
+        let held = f64::from(i) / 60.0 < seconds;
+        p.time += 1.0 / 60.0;
+        let input = match device {
+            Device::Keyboard => DeviceInput { keys: if held { key::DOWN } else { 0 }, ..Default::default() },
+            _ => DeviceInput { left: [0.0, if held { -1.0 } else { 0.0 }], pads: 1, ..Default::default() },
+        };
+        p.app.advance(p.time, &DeviceInput { device: device as u32, ..input });
+        let up = p.up();
+        (most, quickest, was) = (most.max(up), quickest.max((up - was).abs() * 60.0), up);
+        nose = nose.max(to_deg(from.unrotate(p.app.frame().player.att.forward()).elevation()));
+    }
+    (most, quickest, nose)
+}
+
+/// A tap moves the nose and leaves the view with it; a pull that is held brings the view up into the turn.
+#[test]
+fn a_tap_is_not_a_turn() {
+    for device in [Device::Pad, Device::Keyboard] {
+        let all: Vec<_> = [0.1, 0.2, 0.3, 0.5, 1.0, 2.5].map(|s| (s, pulled(device, s))).into();
+        for (s, (most, quickest, nose)) in &all {
+            println!("{device:?} {s:.1} s: up {most:.1} degrees at up to {quickest:.0} a second, the nose {nose:.1}");
+        }
+        for (s, (most, quickest, _)) in &all[..3] {
+            assert!(*most < 1.5 && *quickest < 8.0, "{device:?} a tap of {s} s: {most} at {quickest}");
+        }
+        assert!(all[3..].iter().all(|a| a.1.1 < 48.0), "{device:?}: no quicker when it is held");
+        assert!(all[5].1.0 > 20.0, "{device:?} held: {:?}", all[5]);
+    }
+}
+
+/// A sustained pull should not drive either end of the combiner sill out of frame.
+/// These are the two lower corners measured on cockpit.glb, in aircraft axes.
+#[test]
+fn an_automatic_look_keeps_the_lower_rim_in_view() {
+    for width in [60, 66, 78, 90] {
+        let mut p = Somebody::new(&format!("view cockpit\nlook full\nwidth {width}"));
+        let mut low = 1.0_f64;
+        for i in 0..1_200 {
+            p.frame(hands(i));
+            let scene = p.app.scene();
+            let jet = scene.frame.player;
+            for x in [-0.139, 0.139] {
+                let corner = jet.pos + jet.att.rotate(v3(x, 0.902, 7.519));
+                let (_, y) = scene.camera.project(16.0 / 9.0, corner).unwrap();
+                low = low.min(y);
+                assert!(y >= -1.0, "width {width}, frame {i}, rim at {y}");
+            }
+        }
+        println!("width {width}, least clearance {:.1}%", (low + 1.0) * 50.0);
+    }
+}
+
+#[test]
+fn looking_down_settles_on_the_instruments_without_moving_the_jet() {
+    let mut normal = Somebody::new("view cockpit\nlook off");
+    let mut fixed = Somebody::new("view cockpit\nlook off\nwidth 84");
+    let mut ahead = Somebody::new("view cockpit\nlook off");
+    for i in 0..100 {
+        let look = DeviceInput { right: [0.0, if i < 70 { -1.0 } else { 0.0 }], ..Default::default() };
+        let last = guns_core::math::tan(normal.width().to_radians()*0.5);
+        normal.frame(look);
+        fixed.frame(look);
+        ahead.frame(DeviceInput::default());
+        assert_eq!(normal.app.frame().player, ahead.app.frame().player);
+        assert_eq!(fixed.width().round(), 84.0);
+        if i == 24 {
+            assert!(normal.width() > 64.0);
+        }
+        if (27..86).contains(&i) {
+            let ratio = guns_core::math::tan(normal.width().to_radians()*0.5)/last;
+            assert!(guns_core::math::ln(ratio).abs() <= 3.5/60.0 + 1e-7, "{i} {ratio}");
+        }
+        if i == 69 {
+            assert!((normal.up()+49.0).abs() < 1.0, "{}", normal.up());
+            assert_eq!(normal.width().round(), 34.0);
+            assert!(fixed.up() < -80.0);
+        }
+    }
+    assert!(normal.up().abs()<1.0);
+    assert_eq!(normal.width().round(),42.0);
+}
+
+#[test]
+fn gear_selector_leads_the_wheels_in_the_pilots_view() {
+    use guns_core::frame::GearIndication::*;
+    for device in [Device::Keyboard,Device::Pad] {
+        let mut p = Somebody::new("view cockpit\nflying stick");
+        let mut fly = |select| {
+            p.time += 1.0/60.0;
+            let mut input = DeviceInput { device: device as u32, ..Default::default() };
+            if device == Device::Pad {
+                input.pads = 1;
+                if select { input.pressed = guns_core::button::DOWN; input.buttons = input.pressed; }
+            } else if select {
+                input.keys_pressed = key::G;
+                input.keys = key::G;
+            }
+            p.app.advance(p.time,&input);
+            let s = p.app.frame().player.surfaces;
+            (s.gear_status(),s.gear)
+        };
+        for _ in 0..30 { fly(false); }
+        assert_eq!(fly(false),(Up,0.0));
+        assert_eq!(fly(true),(Lowering,0.0),"{device:?}");
+        for _ in 0..420 { fly(false); }
+        assert_eq!(fly(false),(Down,1.0));
+        assert_eq!(fly(true),(Raising,1.0));
+        for _ in 0..120 { fly(false); }
+        let (stage,leg) = fly(true);
+        assert_eq!(stage,Lowering);
+        assert!(leg>0.0 && leg<1.0);
+    }
 }

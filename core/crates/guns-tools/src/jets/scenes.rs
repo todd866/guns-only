@@ -154,6 +154,15 @@ pub fn flame(height: f64) -> Shot {
     }
 }
 
+/// The same light and airframe from aft, with the brake in and out.
+pub fn brake(travel: f32) -> Shot {
+    let mut shot = engines(1.0, 0.0);
+    shot.frame.player.surfaces.brake = travel;
+    shot.camera = looking(v3(3.5, 1505.0, -21.0), v3(0.0, 1500.0, -2.5), 29.0);
+    shot.sun = V3::from_heading(deg(140.0), deg(29.0));
+    shot
+}
+
 /// Into both nozzles from behind and a little above, away from the sun.
 pub fn engines(power: f64, burner: f64) -> Shot {
     let mut player = raptor(v3(0.0, 1500.0, 0.0), Quat::IDENTITY);

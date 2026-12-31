@@ -5,6 +5,7 @@ use super::spots::GOES;
 use crate::glass::Glass;
 use guns_render::overlay::HEIGHT;
 use super::{Ask, Back, Look, Part, Stage, Word};
+use crate::remote;
 use guns_core::{Device, DeviceInput, button, key};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,7 +94,7 @@ impl Guest {
             }
             _ => {
                 let lean = steer.signum() * (steer.abs().powf(2.0 / 3.0) * 0.88 + if steer == 0.0 { 0.0 } else { 0.12 });
-                if self.device == Device::Remote { (input.touch, input.touching) = ([lean * 0.7, 0.0], 1) } else { input.left = [lean, 0.0] }
+                input.left = [lean, 0.0];
                 input.pressed |= if press { if self.device == Device::Remote { button::CLICK } else { button::A } } else { 0 };
             }
         }
@@ -129,10 +130,11 @@ impl Guest {
             input.keys |= match ask.look { Look::Left => key::D, Look::Right => key::A, Look::Back => 0 };
         } else {
             input.pressed |= b;
+            input.touching |= if self.device == Device::Remote { remote::TURNED } else { 0 };
         }
         if !keys {
             let lean = match ask.look { Look::Left => 0.9, Look::Right => -0.9, Look::Back => 0.0 };
-            if self.device == Device::Remote { (input.touch, input.touching) = ([lean, 0.0], 1) } else { input.left[0] = lean }
+            input.left[0] = lean;
         }
     }
 }

@@ -1,5 +1,6 @@
 //! The helicopter through the whole app: chosen in the pause menu, waited for, flown with each device.
 
+use guns_app::helo_guest::Pilot;
 use guns_app::runway::Runway;
 use guns_app::{App, Craft, Glass, Go, Land, Page, Told};
 use guns_core::{Device, DeviceInput, EventKind, JetKind, V3, button, key};
@@ -62,6 +63,19 @@ impl Player {
         }
         self.choose(trip);
     }
+    /// However many lines down it is, up to it and no further.
+    fn to(&mut self, name: &str) {
+        let all = self.app.told();
+        if self.device == Device::Touch {
+            return self.tap(Told::middle(&all, name, 1080.0 * 844.0 / 390.0));
+        }
+        let (keys, down) = (self.device == Device::Keyboard, Told::down_to(&all, name));
+        for _ in 0..down.abs() {
+            let k = if keys { if down > 0 { key::DOWN } else { key::UP } } else { 0 };
+            let b = if keys { 0 } else if down > 0 { button::DOWN } else { button::UP };
+            self.press(b, k);
+        }
+    }
     /// The files come after a second, while the jet flies on.
     fn wait(&mut self) {
         assert_eq!((self.app.wants(), self.app.wants()), (Some(Craft::Heron), None), "asked for once");
@@ -83,21 +97,22 @@ impl Menus for Player {
     fn app(&self) -> &App {
         &self.app
     }
+    /// On glass a finger both goes to a line and touches it, and touching a line again turns it.
     fn line(&mut self, name: &str) {
-        let all = self.app.told();
-        if self.device == Device::Touch {
-            return self.tap(Told::middle(&all, name, 1080.0 * 844.0 / 390.0));
-        }
-        let (keys, down) = (self.device == Device::Keyboard, Told::down_to(&all, name));
-        for _ in 0..down.abs() {
-            let k = if keys { if down > 0 { key::DOWN } else { key::UP } } else { 0 };
-            let b = if keys { 0 } else if down > 0 { button::DOWN } else { button::UP };
-            self.press(b, k);
-        }
+        self.to(name);
         match self.device {
             Device::Keyboard => self.press(0, key::ENTER),
             Device::Pad => self.press(button::A, 0),
+            Device::Touch => {}
             _ => self.press(button::CLICK, 0),
+        }
+    }
+    fn left(&mut self, name: &str) {
+        self.to(name);
+        match self.device {
+            Device::Keyboard => self.press(0, key::LEFT),
+            Device::Touch => {}
+            _ => self.press(button::LEFT, 0),
         }
     }
 }
@@ -108,10 +123,12 @@ fn idle() -> DeviceInput {
 
 const ALL: [Device; 4] = [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch];
 
-/// What going up is, on each. The remote's thumb slides the place to go instead.
+/// What going up is, on each. On a controller the right stick is the collective; on the remote it is the middle.
 fn up(device: Device) -> DeviceInput {
     match device {
         Device::Keyboard => DeviceInput { keys: key::W, ..idle() },
+        Device::Remote => DeviceInput { buttons: button::CLICK, ..idle() },
+        Device::Pad => DeviceInput { right: [0.0, 1.0], ..idle() },
         _ => DeviceInput { triggers: [0.0, 1.0], ..idle() },
     }
 }
@@ -123,13 +140,27 @@ fn every_device_chooses_it_waits_for_it_and_lifts_off() {
         p.choose_trip(Go::Hover);
         p.wait();
         let stood = p.agl();
-        if device == Device::Remote {
-            // One short stroke: over there, not off across the country.
-            (0..20).for_each(|i| p.frames(1, DeviceInput { touching: 1, touch: [0.0, -0.4 + i as f32 * 0.03], ..idle() }));
-            p.frames(300, idle());
-        } else {
-            p.frames(300, up(device));
+        if device == Device::Pad || device == Device::Keyboard {
+            // By its own controls. The collective comes up and it lifts, and let go the lever stays where it was put. Nothing
+            // holds it over the field: with nobody on the pedals the nose goes round.
+            // The lever comes up at its own pace: on a controller the stick is held up for three seconds, and on keys W is held.
+            let high = |p: &Player| p.agl() - stood;
+            for _ in 0..60 * 8 {
+                p.frames(1, up(device));
+                if high(&p) > 1.5 {
+                    break;
+                }
+            }
+            assert!(high(&p) > 1.0, "{device:?}: {} m after the collective came up", high(&p));
+            let nose = p.app.frame().player.att.heading_pitch_bank().0;
+            p.frames(600, idle());
+            let craft = &p.app.frame().player;
+            let turned = (craft.att.heading_pitch_bank().0 - nose).abs().to_degrees();
+            assert!(craft.agl > stood + 0.5, "{device:?}: the lever did not stay where it was put: {} m", craft.agl - stood);
+            assert!(!craft.alive || craft.vel.length() >= 3.0 || turned >= 30.0, "{device:?}: it hangs there by itself: {:?} {turned}", craft.vel);
+            continue;
         }
+        p.frames(300, up(device));
         assert!(p.agl() > stood + 3.0, "{device:?}: {} m", p.agl() - stood);
         // And hangs there when it is let go.
         p.frames(600, idle());
@@ -138,22 +169,23 @@ fn every_device_chooses_it_waits_for_it_and_lifts_off() {
     }
 }
 
+/// On glass, where the aircraft is flown for the player, a thumb points and letting go is a hover. On a controller and on keys it
+/// is not: the cyclic goes to the blades, and leaning takes stopping.
 #[test]
-fn they_fly_the_way_the_thumb_points_and_stop() {
-    for device in [Device::Pad, Device::Keyboard, Device::Touch] {
-        let mut p = Player::new(device);
-        p.choose_trip(Go::Hover);
-        p.wait();
-        p.frames(240, up(device));
-        let nose = p.app.frame().player.att.forward().flat().unit();
-        let ahead = if device == Device::Keyboard { DeviceInput { keys: key::UP, ..idle() } } else { DeviceInput { left: [0.0, 1.0], touching: 1, ..idle() } };
-        p.frames(420, ahead);
-        let height = p.agl();
-        assert!(p.app.frame().player.vel.dot(nose) > 8.0, "{device:?} {:?}", p.app.frame().player.vel);
-        p.frames(900, idle());
-        assert!((p.agl() - height).abs() < 6.0, "{device:?} it holds its height: {height} and then {}", p.agl());
-        assert!(p.app.frame().player.vel.length() < 1.5, "{device:?} {:?}", p.app.frame().player.vel);
-    }
+fn a_thumb_on_glass_flies_the_way_it_points_and_stops() {
+    let device = Device::Touch;
+    let mut p = Player::new(device);
+    p.choose_trip(Go::Hover);
+    p.wait();
+    p.frames(240, up(device));
+    let nose = p.app.frame().player.att.forward().flat().unit();
+    let ahead = DeviceInput { left: [0.0, 1.0], touching: 1, ..idle() };
+    p.frames(420, ahead);
+    let height = p.agl();
+    assert!(p.app.frame().player.vel.dot(nose) > 8.0, "{device:?} {:?}", p.app.frame().player.vel);
+    p.frames(900, idle());
+    assert!((p.agl() - height).abs() < 6.0, "{device:?} it holds its height: {height} and then {}", p.agl());
+    assert!(p.app.frame().player.vel.length() < 1.5, "{device:?} {:?}", p.app.frame().player.vel);
 }
 
 #[test]
@@ -197,14 +229,18 @@ fn another_flight_leads_back_to_the_jet_and_so_does_the_end() {
     assert_eq!((p.app.page(), p.kind()), (Page::Title, JetKind::F22));
 }
 
+/// The stabilisation is on by default, and the cross switches it off for good.
 #[test]
-fn easy_help_is_the_default_and_a_change_is_kept() {
+fn the_stabilisation_is_on_by_default_and_switched_off_is_kept() {
     let mut p = Player::new(Device::Pad);
     p.choose_trip(Go::Hover);
     p.wait();
     p.press(button::LEFT, 0);
     let saved = p.app.unsaved().unwrap();
-    assert!(saved.contains("helicopter steady") && saved.contains("laws corrected"), "{saved}");
+    assert!(saved.contains("helicopter none") && saved.contains("laws corrected"), "{saved}");
+    // And back on.
+    p.press(button::LEFT, 0);
+    assert!(p.app.unsaved().unwrap().contains("helicopter steady"), "{}", p.app.unsaved().unwrap());
 }
 
 /// Dropped from high up it breaks, says why, and begins again where it did.
@@ -214,12 +250,11 @@ fn a_crash_begins_the_same_trip_again() {
     p.choose_trip(Go::Hover);
     p.wait();
     let from = p.app.frame().player.pos;
-    // No help at all, up for a while, and then the lever down.
-    (0..2).for_each(|_| p.press(0, key::T));
-    p.frames(420, DeviceInput { keys: key::W, ..idle() });
+    // The lever up for a while, and then right back.
+    p.frames(300, DeviceInput { keys: key::W, ..idle() });
     let mut broken = false;
     for _ in 0..60 * 40 {
-        p.frames(1, DeviceInput { keys: key::S | key::UP, ..idle() });
+        p.frames(1, DeviceInput { keys: key::S, ..idle() });
         broken |= p.app.frame().events.iter().any(|e| e.kind == EventKind::CrashedGround) || !p.app.frame().player.alive;
         if broken {
             break;
@@ -260,7 +295,8 @@ fn it_waits_for_all_of_the_land_as_well() {
     assert!(p.agl() < 3.0, "it stands on the ground: {} m", p.agl());
 }
 
-/// The first time there are a few things to try, drawn for what is in the hands, and never again.
+/// The first time there are a few things to try, drawn for what is in the hands, and never again. By its own controls the list has
+/// no "let go" in it, since nothing stops it, and whoever tries it is careful: the instructor's own hand is at the controls.
 #[test]
 fn the_first_time_there_is_a_short_list_of_things_to_try() {
     use guns_app::teach::Move;
@@ -271,22 +307,55 @@ fn the_first_time_there_is_a_short_list_of_things_to_try() {
         p.frames(2, idle());
         assert_eq!(p.app.frame().player.kind, JetKind::Heron);
         let from = p.time;
-        while p.app.tries().is_some() || p.time - from < 1.0 {
-            let input = match (device, p.app.caption().control) {
-                (Device::Keyboard, Some(Move::Fly(_))) => DeviceInput { keys: key::RIGHT, ..idle() },
-                (Device::Keyboard, Some(Move::Power(_))) => DeviceInput { keys: key::W, ..idle() },
-                (Device::Keyboard, Some(Move::Turn(_))) => DeviceInput { keys: key::D, ..idle() },
-                (Device::Remote, Some(Move::Fly(_))) => DeviceInput { touching: 1, touch: [((p.time - from) as f32 * 0.4).min(0.9), 0.0], ..idle() },
-                (Device::Pad | Device::Touch, Some(Move::Fly(_))) => DeviceInput { left: [1.0, 0.0], touching: 1, ..idle() },
-                (_, Some(Move::Power(_))) => DeviceInput { triggers: [0.0, 1.0], ..idle() },
-                (_, Some(Move::Turn(_))) => DeviceInput { right: [1.0, 0.0], ..idle() },
-                _ => idle(),
-            };
-            p.frames(1, input);
-            let jet = &p.app.frame().player;
-            assert!(jet.alive && p.time - from < 60.0, "{device:?} {:?} {:?} at {:.1} m/s", p.app.lesson(), p.app.tries().map(|t| t.marks().to_vec()), jet.vel.length());
+        if matches!(device, Device::Pad | Device::Keyboard) {
+            // By its own controls. The instructor's own hand is at them, as careful as anybody could be: up to three metres
+            // and held there, on until it is going, stopped again, and the nose round a little.
+            let marks = p.app.tries().unwrap().marks().to_vec();
+            assert_eq!(marks.len(), 3, "up, go and turn: letting go is nothing to try by its own controls");
+            let (stood, began, nose) = (p.agl(), p.app.frame().player.pos, p.app.frame().player.att.heading_pitch_bank().0);
+            let ahead = V3::from_heading(nose, 0.0);
+            let home = |along: f64| V3 { y: began.y + 3.0, ..began + ahead * along };
+            let mut pilot = Pilot::seeing(device);
+            pilot.over(began, nose);
+            let (mut raised, mut went, mut back, mut turned) = (false, false, false, false);
+            while p.app.tries().is_some() {
+                let jet = &p.app.frame().player;
+                let done = p.app.tries().unwrap().marks().to_vec();
+                let (speed, off) = (jet.vel.flat().length(), (jet.pos - began).flat().length());
+                if !raised && jet.agl > stood + 2.5 {
+                    pilot.over(home(0.0), nose);
+                    raised = true;
+                } else if raised && !went && done[0] {
+                    pilot.over(home(30.0), nose);
+                    went = true;
+                } else if went && !back && done[1] && off > 12.0 {
+                    pilot.over(home(0.0), nose);
+                    back = true;
+                } else if back && !turned && speed < 2.0 && off < 8.0 {
+                    pilot.over(home(0.0), nose + 1.0);
+                    turned = true;
+                }
+                let input = pilot.input(p.app.helicopter().unwrap(), &Field);
+                p.frames(1, input);
+                let jet = &p.app.frame().player;
+                assert!(jet.alive && p.time - from < 120.0, "{device:?} {:?} at {:.1} m/s, {:.1} m up", p.app.tries().map(|t| t.marks().to_vec()), jet.vel.length(), jet.agl - stood);
+            }
+            println!("{device:?} by its own controls: {:.0} s", p.time - from);
+        } else {
+            while p.app.tries().is_some() || p.time - from < 1.0 {
+                let input = match (device, p.app.caption().control) {
+                    (Device::Remote, Some(Move::Fly(_))) => DeviceInput { left: [0.7, 0.0], ..idle() },
+                    (Device::Touch, Some(Move::Fly(_))) => DeviceInput { left: [1.0, 0.0], touching: 1, ..idle() },
+                    (_, Some(Move::Power(_))) => up(device),
+                    (_, Some(Move::Turn(_))) => DeviceInput { right: [1.0, 0.0], ..idle() },
+                    _ => idle(),
+                };
+                p.frames(1, input);
+                let jet = &p.app.frame().player;
+                assert!(jet.alive && p.time - from < 60.0, "{device:?} {:?} at {:.1} m/s", p.app.tries().map(|t| t.marks().to_vec()), jet.vel.length());
+            }
+            println!("{device:?}: {:.0} s", p.time - from);
         }
-        println!("{device:?}: {:.0} s", p.time - from);
         p.app.fly_to(Go::Hover, &idle());
         p.frames(30, idle());
         assert!(p.app.tries().is_none(), "once is enough");

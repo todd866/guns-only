@@ -1,5 +1,6 @@
 //! What there is to fly into: boxes, at any angle. The hangar's come from its model, and the jet's are measured from its own.
 
+use crate::course::{self, Gate};
 use guns_core::{Quat, V3, v3};
 use guns_render::models::living::hangar;
 
@@ -63,7 +64,7 @@ impl Block {
 }
 
 /// The parts of the parked jet, from its middle: right, up and ahead. What is on one side is on the other too.
-fn jet() -> Vec<Block> {
+pub(crate) fn jet() -> Vec<Block> {
     const MIDDLE: [hangar::Box; 6] = [
         [[-1.3, -1.0, -5.7], [1.3, 0.55, 6.4]],
         [[-2.4, -1.0, -1.5], [2.4, 0.22, 4.8]],
@@ -99,6 +100,8 @@ pub struct Room {
     pub blocks: Vec<Block>,
     /// How many of them belong here for good.
     built: usize,
+    /// What is gone through, one for each part. The last is landed on.
+    pub gates: Vec<Gate>,
 }
 
 /// Where the jet stands in it, and where the chest that one flies from is, on the floor.
@@ -118,7 +121,8 @@ impl Room {
         all.push(Block::of([[-hangar::HALF, -1.0, hangar::BACK], [hangar::HALF, hangar::SLAB, hangar::FRONT]]));
         // The ground, a long way each way.
         all.push(Block { mid: V3::UP * -5.0, att: Quat::IDENTITY, half: v3(4_000.0, 5.0, 4_000.0) });
-        Room { at, att, built: all.len(), blocks: all.into_iter().map(|b| b.moved(at, att)).collect() }
+        let gates = course::find("hangar").map_or(Vec::new(), |p| p.gates.iter().map(|g| g.stands(at, heading, 0.0)).collect());
+        Room { at, att, gates, built: all.len(), blocks: all.into_iter().map(|b| b.moved(at, att)).collect() }
     }
     /// And these stand about outside it today.
     pub fn stand_among(&mut self, others: impl Iterator<Item = Block>) {

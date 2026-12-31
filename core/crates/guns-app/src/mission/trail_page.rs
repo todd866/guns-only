@@ -14,6 +14,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
     let from = o.mark();
     let u = v.glass.as_ref().map_or(1.0, |g| g.unit() / 1.9);
     let (x, y) = (o.width * 0.5, if v.glass.is_some() { HEIGHT * 0.27 } else { 120.0 });
+    let y = if v.glass.is_none() && !o.is_clear([x-470.,y-32.,x+470.,y+110.]) { 220. } else { y };
     let aside = if v.glass.is_some() { 130.0 * u } else { 340.0 };
     let pair = |o: &mut Overlay, what: &str, now: String, rule: String, close: bool| {
         for x in [x - aside, x + aside] {
@@ -32,7 +33,7 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
         if since.is_some_and(|s| s > r.interval - 0.5) {
             let how = match v.device {
                 Device::Pad => "HOLD RT FOR POWER",
-                Device::Remote => "HOLD THE TOP FOR POWER",
+                Device::Remote => "THE MIDDLE FOR POWER",
                 Device::Touch => "HOLD + FOR POWER",
                 _ => "HOLD W FOR POWER",
             };
@@ -78,8 +79,8 @@ pub(super) fn flying(o: &mut Overlay, v: &View, t: &Trail) {
     if let Some(call) = t.due() {
         let from = o.mark();
         let how = match v.device {
-            Device::Pad => "A",
-            Device::Remote => "CLICK",
+            Device::Pad => "Ⓐ",
+            Device::Remote => "MIDDLE:",
             Device::Touch => "TAP HERE",
             _ => "SPACE",
         };
@@ -103,7 +104,7 @@ fn rules(o: &mut Overlay, v: &View, t: &Trail, u: f32) {
     ];
     let (wide, x) = (o.width, o.width * 0.5);
     let size = |words: &str, most: f32| most.min((wide - 60.0) / Overlay::text_width(words, 1.0));
-    let top = if v.glass.is_some() { HEIGHT * 0.42 } else { 330.0 };
+    let top = if v.glass.is_some() { HEIGHT * 0.42 } else { 480.0 };
     let title = v.run.mission.title;
     o.text(title, [x, top], Align::Middle, size(title, 54.0 * u), WHITE);
     for (i, words) in lines.iter().enumerate() {

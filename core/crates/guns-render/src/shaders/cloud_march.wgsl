@@ -231,7 +231,7 @@ fn march(d: vec3f, jitter: f32) -> Seen {
   if (mist > 0.5) { follow = mist_weighed / mist; } else if (beyond > 0.02) { follow = (weighed - mist_weighed) / beyond; }
   // The air between here and the cloud, and the haze that swallows the farthest of them.
   let b = air_between(d * mean);
-  let fade = 1.0 - smoothstep(FARTHEST * 0.6, FARTHEST, mean);
+  let fade = clouds.eye.z * (1.0 - smoothstep(FARTHEST * 0.6, FARTHEST, mean));
   return Seen((light * b.through + b.light * hidden) * fade, 1.0 - hidden * fade, min(near, mean), mean, follow);
 }
 

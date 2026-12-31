@@ -10,6 +10,7 @@ use guns_core::math::{G0, atan2, smoothstep};
 use guns_core::units::{FT, KT, deg};
 use guns_core::{DT, V3};
 use guns_flight::{Jet, Power, Stick};
+use guns_flight::frame::{F22, Frame};
 
 /// Somewhere beside another aircraft, metres from its middle: right, up and ahead of it. Closer than thirty
 /// metres it leans with his wings, as if bolted on; further out it stays level while he turns.
@@ -21,8 +22,8 @@ pub struct Place {
 }
 
 /// Close, on his right: five feet between the wing tips, and back along a line at about 45 degrees. These are
-/// ordinary figures for fighters and not from the F-22's own rules, which are not public.
-pub const FINGERTIP: Place = Place { right: 15.1, up: -1.2, ahead: -13.0 };
+/// ordinary figures for fighters and not from this jet's own rules.
+pub const FINGERTIP: Place = Place { right: 14.8, up: -1.2, ahead: -14.8 };
 /// The same for the trainer, which has its own published figures: three feet between the wing tips, with the pilot looking
 /// down the leading edge of the leader's wing.
 const TRAINERS: Place = Place { right: 8.7, up: -1.2, ahead: -7.5 };
@@ -165,9 +166,16 @@ pub struct Hold {
     trim: f64,
 }
 
-/// Lever for each metre a second squared, and how fast what is missing is learnt.
+/// Lever for each metre a second squared, and how fast what is missing is learnt, in a jet that weighs as much for its engines as
+/// the browser game's.
 const LEVER: f64 = 0.085;
 const LEARN: f64 = 0.018;
+
+/// How much more lever the same push takes in this jet: more for a heavier one, less for stronger engines.
+pub fn heavier(jet: &Jet) -> f64 {
+    let weighs = |f: &Frame| f.fighting_kg() / f.thrust[0];
+    if jet.worn.is_some() { 1.0 } else { weighs(jet.frame) / weighs(&F22) }
+}
 
 impl Hold {
     pub fn stick(&mut self, jet: &Jet, acc: V3, most_g: f64) -> Stick {
@@ -191,7 +199,7 @@ impl Hold {
             self.trim = (self.trim + push * LEARN * DT).clamp(-0.25, 0.25);
         }
         // Asking for a speed already allows for drag; so many metres a second more of it is a lever's worth.
-        Power::Speed(jet.cas() + (self.trim + push * LEVER) / 0.026)
+        Power::Speed(jet.cas() + (self.trim + push * LEVER) * heavier(jet) / 0.026)
     }
 }
 
@@ -204,15 +212,13 @@ pub fn too_fast(distance: f64, closing: f64) -> bool {
 mod tests {
     use super::*;
     use guns_core::Quat;
-    use guns_core::v3;
 
     /// The words on the display say what lines up, so it has to: from the pilot's eye in either close place, the
     /// leader's near wing tip is just under his canopy. Worked out from our own model of the jet.
     #[test]
     fn his_wing_tip_is_just_under_his_canopy_from_both_places() {
-        const EYE: V3 = v3(0.0, 1.35, 5.2);
-        const TIP: V3 = v3(6.78, 0.1, -1.7);
-        let lead = Spot { pos: V3::ZERO, vel: V3::FORWARD * 154.0, acc: V3::ZERO, bank: 0.0, rolling: 0.0, att: Quat::IDENTITY, cas: 154.0, build: Build::Raptor };
+        use crate::shape::{EYE, WING_TIP as TIP};
+        let lead = Spot { pos: V3::ZERO, vel: V3::FORWARD * 154.0, acc: V3::ZERO, bank: 0.0, rolling: 0.0, att: Quat::IDENTITY, cas: 154.0, build: Build::Eagle };
         for place in [FINGERTIP, ROUTE] {
             let eye = place.at(&lead) + EYE;
             let (tip, canopy) = ((TIP - eye).unit(), (EYE - eye).unit());

@@ -113,7 +113,7 @@ const CLASSIC: u32 = 1 << 2;
 const QUIET: u32 = 1 << 3;
 /// The story is on the ground, and wants the sounds of it.
 const GROUND: u32 = 1 << 4;
-/// Three bits from here say what the page's two round buttons are for: a [`guns_app::Buttons`].
+/// Low three bits of [`guns_app::Buttons`]. Bit 12 holds the high bit.
 const BUTTONS: u32 = 5;
 /// The player waits for an aircraft: fetch its files and give them to [`Game::craft`]. Said once.
 const HELICOPTER: u32 = 1 << 8;
@@ -169,7 +169,7 @@ impl Game {
         app.offer_saving();
         app.set_machine(&screen.machine());
         let [color, detail] = prepare::skin(&color, &planes)?;
-        load_jet(&mut screen, [&near, &near, &near], &color, &detail)?;
+        load_jet(&mut screen, [&near, &near, &near], &[(Livery::Raptor, &color)], &detail)?;
         // Its shaders are made now, behind the title, and not when the land comes.
         let renderer = screen.renderer();
         renderer.land.expect(&renderer.gpu, map);
@@ -188,6 +188,14 @@ impl Game {
     /// The days of a campaign and its stations, or the sample of them.
     pub fn mail(&mut self, pack: &[u8]) {
         self.app.give_mail(&String::from_utf8_lossy(pack));
+    }
+    /// The game opens, now that it has them.
+    pub fn front(&mut self) {
+        self.app.open_front();
+    }
+    /// Depart from the apron through the same aircraft request as the flight menu.
+    pub fn storm_wings(&mut self) {
+        self.app.fly_to(guns_app::Go::Storm, &DeviceInput::default());
     }
     /// Whether letters from a keyboard are words to look for, and one of them.
     pub fn writes(&self) -> bool {
@@ -212,6 +220,10 @@ impl Game {
         self.app.can_tilt();
     }
 
+    pub fn head_pose(&mut self, right: f64, up: f64, reset: bool) {
+        self.app.head_pose(right, up, reset);
+    }
+
     /// How it is held, from a `deviceorientation` event: seconds, its three angles, and how far the picture is turned.
     pub fn feel(&mut self, time: f64, alpha: f64, beta: f64, gamma: f64, turned: f64) {
         self.app.feel(&Reading { time, alpha, beta, gamma, turned });
@@ -233,6 +245,11 @@ impl Game {
         self.app.centre();
     }
 
+    /// With tilt steering the first finger moves the view, too.
+    pub fn is_tilted(&self) -> bool {
+        self.app.is_tilted()
+    }
+
     /// Where a finger has the lever at the edge of the glass, 0..1, or less than nothing.
     pub fn slide(&mut self, lever: f64) {
         self.app.slide((lever >= 0.0).then_some(lever));
@@ -241,6 +258,16 @@ impl Game {
     /// Where that lever is.
     pub fn lever(&self) -> f64 {
         self.app.lever()
+    }
+
+    /// A tap on the same three throttle stops as on the phone.
+    pub fn lever_tap(&self, from: f64, down: f64, height: f64) -> f64 {
+        guns_app::hands::lever_tap(from, down, height)
+    }
+
+    /// Current position on the dogfight throttle.
+    pub fn lever_mark(&self) -> String {
+        guns_app::hands::lever_mark(self.app.lever()).to_str().expect("ASCII throttle setting").into()
     }
 
     /// Sit outside, where nothing is missing, because this visit will have no cockpit.
@@ -310,7 +337,10 @@ impl Game {
             (wanted == Some(Craft::Cub), AEROPLANE),
             (self.app.heard().crowd > 0.0, ANTHEM),
         ];
-        Ok(said.iter().filter(|(is, _)| *is).fold((self.app.buttons() as u32) << BUTTONS, |all, (_, bit)| all | bit))
+        // Bits 8..11 are aircraft and sound flags. Keep the fourth button bit clear of them.
+        let kind = self.app.buttons() as u32;
+        let controls = ((kind & 7) << BUTTONS) | ((kind & 8) << 9);
+        Ok(said.iter().filter(|(is, _)| *is).fold(controls, |all, (_, bit)| all | bit))
     }
 
     /// For the page's test, where a picture can take seconds: fly on this many tenths of a second between them.
@@ -337,8 +367,8 @@ impl Game {
     }
 
     /// How it is flying, for the page's test: heading, bank and climb in degrees, knots; 1 in the air, 2 in the menu,
-    /// 3 at a photograph, 4 in the album or 0 on the title; the leg of the circuit, the grade of the landing or -1, how far the wheels are down, and
-    /// 1 when it is time to raise the nose to land.
+    /// 3 at a photograph, 4 in the album 0 on the title or 5 where it opens; the leg of the circuit, the grade of the landing or -1, how far the wheels are down, and
+    /// 1 when it is time to raise the nose to land. Last, the lever, delivered power and speed brake travel.
     pub fn state(&self) -> Vec<f64> {
         let (jet, approach) = (&self.app.frame().player, &self.app.frame().approach);
         let page = match self.app.page() {
@@ -347,12 +377,14 @@ impl Game {
             Page::Paused => 2.0,
             Page::Viewing => 3.0,
             Page::Album => 4.0,
+            Page::Front => 5.0,
         };
         let (_, _, bank) = jet.att.heading_pitch_bank();
         let ways = [to_deg(jet.vel.heading()), to_deg(bank), to_deg(jet.vel.elevation()), to_kt(jet.cas), page];
         let grade = approach.grade.map_or(-1.0, f64::from);
         let landing = [approach.leg as u32 as f64, grade, jet.surfaces.gear as f64, f64::from(u8::from(approach.flare))];
-        [&ways[..], &landing[..]].concat()
+        let power = [jet.throttle, jet.power, f64::from(jet.surfaces.brake)];
+        [&ways[..], &landing[..], &power[..]].concat()
     }
 
     /// What a player who does as they are told would do now, for the page's test: right, up, power, a look round and
@@ -380,12 +412,12 @@ impl Game {
     }
 
     /// Every line of the menu that is open, for the page's test, as JSON: its name, what it says, whether it is lit, which column
-    /// it is in, and on a phone the middle of it, as shares of the picture across and down.
+    /// it is in, on a phone the middle of it as shares of the picture across and down, and what else it leads to, by name.
     pub fn menu(&self) -> String {
         let wide = self.app.wide() as f64;
         let line = |t: &guns_app::Told| {
             let at = t.area.map_or("null".into(), |[l, top, r, b]| format!("[{:.5},{:.5}]", f64::from(l + r) * 0.5 / wide, f64::from(top + b) * 0.5 / 1080.0));
-            format!("{{\"name\":{:?},\"says\":{:?},\"lit\":{},\"column\":{},\"at\":{at}}}", t.name, t.says, t.lit, t.column)
+            format!("{{\"name\":{:?},\"says\":{:?},\"lit\":{},\"column\":{},\"at\":{at},\"rest\":{:?}}}", t.name, t.says, t.lit, t.column, t.rest)
         };
         format!("[{}]", self.app.told().iter().map(line).collect::<Vec<_>>().join(","))
     }
@@ -416,7 +448,7 @@ impl Game {
         // right, ahead and up to where it goes next.
         if let Some(p) = self.app.drone() {
             let to = p.toward();
-            return format!("{}|{}|{:.2}|{:.1}|{:.2}|{:.2}|{:.2}", p.own.next, p.own.broke, p.own.quad.pos.y - p.room.at.y, p.own.clock, to.x, to.z, to.y);
+            return format!("{}|{}|{:.2}|{:.1}|{:.2}|{:.2}|{:.2}", p.own.run.next, p.own.run.mistakes, p.own.quad.pos.y - p.room.at.y, p.own.run.clock(), to.x, to.z, to.y);
         }
         if let Some(t) = self.app.run().and_then(|r| r.trail()) {
             return t.due().map_or("", |call| call.name()).into();
@@ -468,9 +500,9 @@ impl Game {
         picture
     }
 
-    /// The jet at its best. The pictures come from `prepare_skin`.
-    pub fn jet(&mut self, near: &[u8], middle: &[u8], far: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
-        load_jet(&mut self.screen, [near, middle, far], color, detail)
+    /// The jet at its best, in his own paint and the other pilot's. The pictures come from `prepare_pair`.
+    pub fn jet(&mut self, near: &[u8], middle: &[u8], far: &[u8], color: &[u8], blue: &[u8], detail: &[u8]) -> Result<(), JsError> {
+        load_jet(&mut self.screen, [near, middle, far], &[(Livery::Raptor, color), (Livery::Regular, blue)], detail)
     }
 
     /// The big aircraft, which are nobody's to fly: four models, then their colour and detail.
@@ -480,7 +512,9 @@ impl Game {
 
     pub fn cockpit(&mut self, model: &[u8], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
         let renderer = self.screen.renderer();
-        renderer.jets.load_cockpit(&renderer.gpu, &CockpitFiles { model, color, detail }).map_err(failed)
+        renderer.jets.load_cockpit(&renderer.gpu, &CockpitFiles { model, color, detail }).map_err(failed)?;
+        self.app.cockpit_is_here();
+        Ok(())
     }
 
     /// The files of an aircraft in the order of `craft_files`, its pictures from `prepare_pair`; or an empty list when
@@ -610,8 +644,8 @@ pub fn craft_files(which: usize) -> Array {
     [names, skins].iter().collect()
 }
 
-fn load_jet(screen: &mut Screen, models: [&[u8]; 3], color: &[u8], detail: &[u8]) -> Result<(), JsError> {
+fn load_jet(screen: &mut Screen, models: [&[u8]; 3], colors: &[(Livery, &[u8])], detail: &[u8]) -> Result<(), JsError> {
     let renderer = screen.renderer();
-    let files = AircraftFiles { kinds: &[(JetKind::F22, models)], detail, colors: &[(Livery::Raptor, color)] };
+    let files = AircraftFiles { kinds: &[(JetKind::F22, models)], detail, colors };
     renderer.jets.load(&renderer.gpu, &files).map_err(failed)
 }

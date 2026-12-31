@@ -2,6 +2,7 @@
 
 use crate::air::{Air, SEA_LEVEL_DENSITY};
 use crate::f22;
+use crate::frame::{self, Frame};
 use guns_core::math::{FRAC_PI_2, cos, exp, lerp, pow, sin, smoothstep, sq, tan};
 use guns_core::units::{deg, to_deg};
 
@@ -95,6 +96,13 @@ impl Handling {
             Handling::Corrected => corrected::CL_SHOULDER,
         }
     }
+    /// The aircraft these laws fly.
+    pub fn frame(self) -> &'static Frame {
+        match self {
+            Handling::Original => &frame::F22,
+            Handling::Corrected => &frame::F15,
+        }
+    }
     fn slope(self) -> f64 {
         match self {
             Handling::Original => original::SLOPE,
@@ -150,11 +158,11 @@ impl Handling {
     }
 
     /// Newtons at an engine setting: 0 idle, 1 full dry power, `LEVER_MAX` full afterburner.
-    pub fn thrust(self, spool: f64, mach: f64, air: &Air) -> f64 {
+    pub fn thrust(self, frame: &Frame, spool: f64, mach: f64, air: &Air) -> f64 {
         match self {
             Handling::Original => spool * original::dry_thrust(mach, air),
             Handling::Corrected => {
-                let [dry, wet] = corrected::thrust(mach, air);
+                let [dry, wet] = corrected::thrust(frame, mach, air);
                 let idle = f22::IDLE_THRUST * (1.0 - mach / f22::IDLE_GONE).max(0.0);
                 if spool <= 1.0 { spool.max(idle) * dry } else { lerp(dry, wet, (spool - 1.0) / (f22::LEVER_MAX - 1.0)) }
             }
@@ -162,11 +170,11 @@ impl Handling {
     }
 
     /// The setting that gives this thrust, as near as the engine can.
-    pub fn spool_for(self, thrust: f64, mach: f64, air: &Air) -> f64 {
+    pub fn spool_for(self, frame: &Frame, thrust: f64, mach: f64, air: &Air) -> f64 {
         let spool = match self {
             Handling::Original => thrust / original::dry_thrust(mach, air),
             Handling::Corrected => {
-                let [dry, wet] = corrected::thrust(mach, air);
+                let [dry, wet] = corrected::thrust(frame, mach, air);
                 if thrust <= dry { thrust / dry } else { 1.0 + (f22::LEVER_MAX - 1.0) * (thrust - dry) / (wet - dry) }
             }
         };
@@ -218,8 +226,8 @@ mod original {
     }
 }
 
-/// Section 14 of the flight model specification. The same formula with F-15C numbers gives 12.8 deg/s
-/// sustained at 10,000 ft against 13.0 published; there are no public F-22 figures to fit.
+/// Section 14 of the flight model specification, flown with the numbers of the F-15EX. With an F-15C's weight and engines the
+/// formula gave 12.8 deg/s sustained at 10,000 ft against 13.0 published. This one has a quarter more thrust, and turns at 14.6.
 mod corrected {
     use super::*;
 
@@ -254,18 +262,18 @@ mod corrected {
         let wave = (300.0 * sq((mach - onset).max(0.0))).min(1.3);
         // Suction round the leading edge gives back part of the drag of lift until the flow lets go.
         let suction = 0.60 * (1.0 - smoothstep(to_deg(alpha.abs()), 0.0, 24.0));
-        0.0170 * (1.0 + wave) + cl.abs() * tan(alpha.abs().min(1.5)) * (1.0 - suction)
+        0.0200 * (1.0 + wave) + cl.abs() * tan(alpha.abs().min(1.5)) * (1.0 - suction)
     }
 
     /// Newtons at full dry power and in full afterburner.
-    pub fn thrust(mach: f64, air: &Air) -> [f64; 2] {
+    pub fn thrust(frame: &Frame, mach: f64, air: &Air) -> [f64; 2] {
         const INSTALLED: f64 = 0.95;
         const HOT: f64 = 1.05;
         // Pressure and temperature of the air as the engine meets it, over a standard sea level.
         let ram = 1.0 + 0.2 * mach * mach;
         let (pressure, heat) = (air.pressure / 101_325.0 * pow(ram, 3.5), air.temperature / 288.15 * ram);
         let excess = ((heat - HOT) / heat).max(0.0);
-        [(233_600.0, 3.8), (311_400.0, 3.5)].map(|(full, loss)| full * INSTALLED * pressure * (1.0 - loss * excess).max(0.0))
+        [(frame.thrust[0], 3.8), (frame.thrust[1], 3.5)].map(|(full, loss)| full * INSTALLED * pressure * (1.0 - loss * excess).max(0.0))
     }
 }
 
@@ -306,7 +314,7 @@ mod tests {
         let air = Atmosphere::Standard.at(6000.0);
         for law in [Handling::Original, Handling::Corrected] {
             for spool in [0.1, 0.8, 1.0, 1.2, 1.35] {
-                assert!((law.spool_for(law.thrust(spool, 0.8, &air), 0.8, &air) - spool).abs() < 1e-12);
+                assert!((law.spool_for(law.frame(), law.thrust(law.frame(), spool, 0.8, &air), 0.8, &air) - spool).abs() < 1e-12);
             }
         }
     }
@@ -320,12 +328,12 @@ mod tests {
             for m in 40..150 {
                 let mach = m as f64 * 0.01;
                 let v = mach * air.sound;
-                let qs = 0.5 * air.density * v * v * f22::WING_AREA;
+                let qs = 0.5 * air.density * v * v * law.frame().wing_area;
                 for i in 1..320 {
                     let alpha = deg(i as f64 * 0.1);
-                    let thrust = law.thrust(f22::LEVER_MAX, mach, &air);
+                    let thrust = law.thrust(law.frame(), f22::LEVER_MAX, mach, &air);
                     let lift = qs * law.cl(alpha, 0.0) + thrust * sin(alpha);
-                    let g = lift / (f22::FIGHTING_KG * 9.80665);
+                    let g = lift / (law.frame().fighting_kg() * 9.80665);
                     if (1.0..=9.0).contains(&g) && thrust * cos(alpha) >= qs * law.cd(alpha, mach, 0.0) {
                         best = best.max(to_deg((g * g - 1.0).sqrt() * 9.80665 / v));
                     }
@@ -335,6 +343,6 @@ mod tests {
         };
         assert!(sustained(Handling::Original) > 24.0);
         let corrected = sustained(Handling::Corrected);
-        assert!((corrected - 15.4).abs() < 0.6, "{corrected}");
+        assert!((corrected - 14.6).abs() < 0.4, "{corrected}");
     }
 }

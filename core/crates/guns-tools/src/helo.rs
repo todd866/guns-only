@@ -221,7 +221,7 @@ impl Film {
                 return stage.draw(&scene);
             }
             let mut words = Overlay::new(size);
-            write(&mut words, &Written { flight, frame: &frame, camera: &camera, land: &ground, feet: false, inside: self.from == Seen::Cockpit, thumb: false, small: false });
+            write(&mut words, &Written { flight, frame: &frame, camera: &camera, land: &ground, feet: false, inside: self.from == Seen::Cockpit, small: false, middle: [0.0; 3] });
             stage.picture_under(&scene, &words).save(&format!("{dir}/{}-{}.png", self.name, next + 1));
             println!("{dir}/{}-{}.png at {t:.1} s, {:.0} m up", self.name, next + 1, flight.helo.height);
             next += 1;
@@ -444,7 +444,7 @@ fn app(args: &[String]) {
         frames(&mut stage, &mut app, 30, none);
         crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-{name}-begins.png"));
         frames(&mut stage, &mut app, 1, press(button::R3));
-        let on = if name == "free" { DeviceInput { triggers: [0.0, 0.8], ..none } } else { DeviceInput { left: [0.0, 0.5], ..none } };
+        let on = if name == "free" { DeviceInput { right: [0.0, 0.8], ..none } } else { DeviceInput { left: [0.0, 0.5], ..none } };
         frames(&mut stage, &mut app, 300, on);
         crate::fly::keep(&mut stage, &app, size, format!("{folder}/app-{name}-other-seat.png"));
         frames(&mut stage, &mut app, 1, press(button::R3));

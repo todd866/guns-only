@@ -9,7 +9,7 @@
 use core::ops::Range;
 
 use guns_core::V3;
-use guns_world::roads::{Kind, Roads, Surface, Way, to_line};
+use guns_world::roads::{self, Kind, Lie, Roads, Surface, Way, to_line};
 use guns_world::towns::{Lot, Towns};
 use guns_world::{Ground, Map, Paving, Runway};
 
@@ -19,7 +19,7 @@ use super::patches::View;
 use super::Budget;
 
 /// Metres over the ground.
-const LIFT: f64 = 0.12;
+const LIFT: f64 = roads::PAVING;
 /// What a sheet looks like. Keep in step with made.wgsl.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -40,6 +40,19 @@ enum Look {
     Line = 12,
     /// Where a jet waits before the runway: two lines, then two broken ones on the far side.
     Hold = 13,
+    /// The fill under the edge of a road, down to the ground where it stands over a hillside.
+    Bank = 14,
+    /// White continental crosswalk stripes and approach stop bar before an urban intersection.
+    Crosswalk = 15,
+    // Four bits hold a look. Those from here on have fifteen there, and are told apart by the bits a road keeps its lanes in.
+    /// Vertical 16 cm concrete kerb face along an urban street, following the exact slope of the road.
+    KerbFace = 31,
+    /// Raised poured-concrete sidewalk top beside the kerb, with 1.5 m expansion joints.
+    Sidewalk = 47,
+    /// What the plough throws up beside a road in winter: the side toward the road, then the side away from it.
+    Windrow = 63,
+    WindrowBack = 79,
+    Forecourt = 127,
 }
 
 /// Added to a look where nothing is painted, as at a junction.
@@ -49,7 +62,7 @@ const PLAIN: u8 = 128;
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Point {
     /// East, up and north of the middle of the square, on the middle line of a road but at the height of its edge;
-    /// then quarter metres along it.
+    /// then quarter metres along it. Banks use this last field for the falloff across the fill.
     at: [i16; 4],
     /// Across to the edge, east and north, in 63rds, so that sharp corners fit.
     side: [i8; 2],
@@ -71,12 +84,15 @@ pub struct Strip {
     short: [f32; 2],
 }
 
-/// The three layers of one square, as ranges of indices.
+/// The snow beside the roads: solid, and only there in winter.
+const BANKS: usize = 3;
+
+/// The layers of one square, as ranges of indices: three of sheets, then [`BANKS`].
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Square {
-    pub first: [u32; 3],
-    pub last: [u32; 3],
+    pub first: [u32; 4],
+    pub last: [u32; 4],
     /// How far any of it is above or below the middle, metres.
     half_height: f32,
 }
@@ -88,6 +104,7 @@ pub struct Made {
     runways: Vec<Runway>,
     /// What this frame draws: indices, and in which square.
     draws: Vec<(Range<u32>, u32)>,
+    banks: Vec<(Range<u32>, u32)>,
 }
 
 /// One layer of one square on its way: where its points are, the points, and the triangles between them.
@@ -99,7 +116,7 @@ struct Layer {
 }
 
 /// By square, then by layer.
-type Sheets = Vec<[Layer; 3]>;
+type Sheets = Vec<[Layer; 4]>;
 
 impl Layer {
     fn point(&mut self, place: [f64; 3], point: Point) {
@@ -129,6 +146,7 @@ struct Cut {
     plain: bool,
     /// On an apron.
     on_apron: bool,
+    lanes: u8,
 }
 
 fn look_of(way: &Way) -> Look {
@@ -157,6 +175,9 @@ pub fn lay(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, town
     let aprons: Vec<&Lot> = towns.lots.iter().filter(|l| l.apron).collect();
     for (w, way) in roads.ways.iter().enumerate().filter(|(_, w)| !w.tunnel) {
         lay_way(&mut sheets, ground, roads, w, way, &aprons);
+        if *ground.map() == guns_world::maps::ALASKA {
+            lay_banks(&mut sheets, ground, roads, towns, w, way);
+        }
     }
     for s in &towns.strips {
         lay_strip(&mut sheets, ground, s.from, s.to, s.width * 0.5, if s.gravel { Look::GravelStrip } else { Look::GrassStrip });
@@ -166,11 +187,13 @@ pub fn lay(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, town
         lay_strip(&mut sheets, ground, a, b, r.width * 0.5, if r.paving == Paving::Gravel { Look::GravelStrip } else { Look::GrassStrip });
     }
     if *ground.map() == guns_world::maps::ALASKA {
+        lay_forecourts(&mut sheets,ground);
         for (at, ahead, width) in holds(roads, ground.map()) {
             let side = |d: f64| [at[0] + ahead[1] * d, at[1] - ahead[0] * d];
             // Its right is ahead of whoever comes to it.
             lay_strip_on(&mut sheets, ground, side(width * 0.5 - 0.6), side(-width * 0.5 + 0.6), 0.95, Look::Hold, 2);
         }
+        lay_crosswalks(&mut sheets, ground, roads);
     }
     for lot in &towns.lots {
         lay_lot(&mut sheets, ground, &lot.corners, if lot.apron { Look::Apron } else { Look::CarPark });
@@ -200,7 +223,9 @@ pub fn lay(laid: &mut Laid, ground: &Ground, middles: &[V3], roads: &Roads, town
 impl Point {
     #[cfg(test)]
     pub fn place(&self, middle: V3) -> V3 {
-        middle + V3 { x: self.at[0] as f64, y: self.at[1] as f64, z: self.at[2] as f64 } * (1.0 / 16.0)
+        let half = self.half_width as f64 * 0.25;
+        let [dx, dz] = self.side.map(|v| v as f64 / 63.0 * half);
+        middle + V3 { x: self.at[0] as f64 / 16.0 + dx, y: self.at[1] as f64 / 16.0, z: self.at[2] as f64 / 16.0 + dz }
     }
 }
 
@@ -213,17 +238,19 @@ impl Made {
             squares: std::mem::take(&mut laid.sheets),
             runways: map.runways.iter().filter(|r| r.paving == Paving::Paved).copied().collect(),
             draws: Vec::new(),
+            banks: Vec::new(),
         })
     }
 
     /// Choose the squares in view, by layer and then nearest first. `up` is the eye's height over the ground: from
-    /// low down, far roads are seen edge on, which is to say not at all.
-    pub fn choose(&mut self, view: &View, budget: &Budget, middles: &[V3], up: f64) {
+    /// low down, far roads are seen edge on, which is to say not at all. Snow lies beside them in `winter`.
+    pub fn choose(&mut self, view: &View, budget: &Budget, middles: &[V3], up: f64, winter: bool) {
         let lanes = (4_000.0 + 12.0 * up).min(budget.lanes as f64);
         let big_roads = (15_000.0 + 25.0 * up).min(budget.big_roads as f64);
         self.draws.clear();
+        self.banks.clear();
         let mut near: Vec<(f64, usize)> = Vec::new();
-        for (k, s) in self.squares.iter().enumerate().filter(|(_, s)| s.first[0] < s.last[2]) {
+        for (k, s) in self.squares.iter().enumerate().filter(|(_, s)| s.first[0] < s.last[BANKS]) {
             let radius = REACH.hypot(s.half_height as f64);
             let away = ((middles[k] - view.eye).length() - radius).max(0.0);
             if away < big_roads && view.holds(middles[k] - V3::UP * super::fallen(away), radius) {
@@ -239,10 +266,20 @@ impl Made {
                 }
             }
         }
+        if winter {
+            for (_, k) in near.iter().filter(|(away, _)| *away < BANKS_SEEN) {
+                let range = self.squares[*k].first[BANKS]..self.squares[*k].last[BANKS];
+                if !range.is_empty() {
+                    self.banks.push((range, *k as u32));
+                }
+            }
+        }
     }
 
+    pub(super) fn calls(&self) -> usize { self.draws.len() + self.banks.len() }
+
     pub fn triangles(&self) -> u32 {
-        self.draws.iter().map(|d| (d.0.end - d.0.start) / 3).sum()
+        self.draws.iter().chain(&self.banks).map(|d| (d.0.end - d.0.start) / 3).sum()
     }
 
     pub fn strips(&self, eye: V3) -> Vec<Strip> {
@@ -277,13 +314,25 @@ impl Made {
 
     /// `origins` holds where the middle of each square lies from the eye.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, origins: &wgpu::Buffer) {
-        if self.draws.is_empty() {
+        self.draw_these(&self.draws, pass, origins);
+    }
+
+    pub fn has_banks(&self) -> bool {
+        !self.banks.is_empty()
+    }
+
+    pub fn draw_banks(&self, pass: &mut wgpu::RenderPass<'_>, origins: &wgpu::Buffer) {
+        self.draw_these(&self.banks, pass, origins);
+    }
+
+    fn draw_these(&self, draws: &[(Range<u32>, u32)], pass: &mut wgpu::RenderPass<'_>, origins: &wgpu::Buffer) {
+        if draws.is_empty() {
             return;
         }
         pass.set_vertex_buffer(0, self.points.slice(..));
         pass.set_vertex_buffer(1, origins.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (range, square) in &self.draws {
+        for (range, square) in draws {
             pass.draw_indexed(range.clone(), 0, *square..*square + 1);
         }
     }
@@ -298,24 +347,25 @@ fn unit(d: [f64; 2]) -> [f64; 2] {
     [d[0] / long, d[1] / long]
 }
 
-/// Metres between cuts, where the ground calls for one.
-const STEP: f64 = 14.0;
 /// A cut is left out where doing so moves the sheet by less than this.
 const SLACK: f64 = 0.07;
 /// Distance along is kept in 16 bits, so it starts again after this far: a whole number of every pattern.
 const AGAIN: f64 = 7_200.0;
 
 fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &Way, aprons: &[&Lot]) {
-    let line: Vec<[f64; 2]> = roads.line(w).iter().map(|p| p.map(|v| v as f64)).collect();
     let look = look_of(way);
     let half = way.width * 0.5;
-    // Nothing is painted where roads cross.
-    let clear = |node: usize| {
-        let widest = roads.at(node).iter().map(|o| &roads.ways[*o as usize]).filter(|o| o.kind != Kind::Rail).map(|o| o.width).fold(0.0, f64::max);
-        if roads.at(node).len() > 2 { widest * 0.5 + 5.0 } else { 0.0 }
+    let [start,end] = roads.paint_limits(w);
+    // Fine steps through a junction, to tell just where another road opens off this one.
+    let steps = |from: f64, to: f64| (1..((to - from) / 2.5).max(1.0) as usize).map(move |k| from + 2.5 * k as f64);
+    let marks: Vec<f64> = [start, end].into_iter().chain(steps(0.0, start)).chain(steps(end, way.length)).collect();
+    let sections = roads.way_cuts(w, &marks);
+    let lies: Vec<Lie> = if way.bridge {
+        sections.places.iter().map(|&c| roads.deck_section(w,c,ground)).collect()
+    } else {
+        roads::way_bed(&sections.places, way, &|x,z| ground.height(x,z))
     };
-    let (start, end) = (clear(way.from), way.length - clear(way.to));
-    let mut cuts = cuts(&line, way.length, start, end);
+    let mut cuts = cuts(sections, way.length, start, end, way.lanes);
     if look == Look::Taxiway {
         // No edge is painted, and there is no shoulder, where the paving goes on beyond it.
         for c in &mut cuts {
@@ -327,59 +377,572 @@ fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &
             c.plain = open(1.0) || open(-1.0);
         }
     }
-    let height = |c: &Cut, hand: f64| {
-        let p = [c.at[0] + c.side[0] * half * hand, c.at[1] + c.side[1] * half * hand];
-        let here = ground.height(p[0], p[1]).max(ground.height(c.at[0], c.at[1]) - half * 0.12);
-        if way.bridge { roads.deck(w, c.along, ground).max(here) } else { here }
-    };
-    ribbon(sheets, &cuts, height, half, look, layer_of(way.kind));
-}
-
-fn cuts(line: &[[f64; 2]], length: f64, start: f64, end: f64) -> Vec<Cut> {
-    let ways: Vec<[f64; 2]> = line.windows(2).map(|p| unit([p[1][0] - p[0][0], p[1][1] - p[0][1]])).collect();
-    let mut out: Vec<Cut> = Vec::new();
-    let mut walked = 0.0;
-    for (k, p) in line.iter().enumerate() {
-        let (before, after) = (ways[k.saturating_sub(1).min(ways.len() - 1)], ways[k.min(ways.len() - 1)]);
-        let across = unit([before[1] + after[1], -before[0] - after[0]]);
-        // Wider at a corner, so that the edges stay parallel.
-        let lean = (across[0] * after[1] - across[1] * after[0]).max(0.55);
-        out.push(Cut { at: *p, along: walked, side: across.map(|v| v / lean), plain: false, on_apron: false });
-        if let Some(q) = line.get(k + 1) {
-            let long = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt();
-            let steps = (long / STEP).ceil() as usize;
-            let side = [after[1], -after[0]];
-            let mut stops: Vec<f64> = (1..steps).map(|i| i as f64 / steps as f64 * long).collect();
-            stops.extend([start, end].map(|v| v - walked).into_iter().filter(|v| *v > 0.5 && *v < long - 0.5));
-            stops.sort_by(f64::total_cmp);
-            out.extend(stops.iter().map(|t| Cut { at: [p[0] + after[0] * t, p[1] + after[1] * t], along: walked + t, side, plain: false, on_apron: false }));
-            walked += long;
+    // Nothing is painted at a junction, so the lane count is free there: 0 says that the way lies open to another road,
+    // and the plough leaves no edge to it. See made.wgsl.
+    for c in cuts.iter_mut().filter(|c| c.plain && way.kind != Kind::Taxiway) {
+        let open = |hand: f64| {
+            let p = [c.at[0] + c.side[0] * (half - 0.4) * hand, c.at[1] + c.side[1] * (half - 0.4) * hand];
+            roads.near(p, 14.0).into_iter().any(|o| o != w && !roads.ways[o].tunnel && !matches!(roads.ways[o].kind, Kind::Rail | Kind::Taxiway) && roads.away(o, p) < roads.ways[o].width * 0.5)
+        };
+        c.lanes = u8::from(!open(1.0) && !open(-1.0));
+        // Only the narrower sheet fades out over a crossing. Leave the wider
+        // carriageway opaque so that the snow under both cannot show through.
+        let (node, distance) = if c.along < start { (way.from, c.along) } else { (way.to, way.length - c.along) };
+        let crossing = roads.at(node).iter().map(|&o| &roads.ways[o as usize])
+            .filter(|other| !other.tunnel && !other.bridge && !matches!(other.kind, Kind::Rail | Kind::Taxiway))
+            .map(|other| other.width).fold(way.width, f64::max);
+        if crossing > way.width + 0.5 {
+            let fade = (1.0 - distance / (crossing * 0.5)).clamp(0.0, 1.0);
+            c.lanes |= ((fade * 3.0).round() as u8) << 1;
         }
     }
+    let layer = layer_of(way.kind);
+    for side in 0..2 {
+        if lies.iter().any(|l| l.fill[side].is_some()) {
+            fill(sheets, &cuts, &lies, half, side, layer);
+        }
+    }
+    // Two ways that meet at a bend both end square: each goes on under the other, or bare ground shows in the wedge between.
+    let (mut lapped, mut which) = (cuts.clone(), (0..cuts.len()).collect::<Vec<_>>());
+    if !way.bridge && !way.tunnel && !matches!(way.kind, Kind::Rail | Kind::Taxiway) && cuts.len() >= 2 {
+        let last = cuts.len() - 1;
+        for (node, k, next) in [(way.to, last, last - 1), (way.from, 0, 1)] {
+            let more = lap(roads, w, node);
+            if more > 0.05 {
+                let c = cuts[k];
+                let out = unit([c.at[0] - cuts[next].at[0], c.at[1] - cuts[next].at[1]]);
+                let along = c.along + if k == 0 { -more } else { more };
+                let end = Cut { at: [c.at[0] + out[0] * more, c.at[1] + out[1] * more], along, ..c };
+                let place = if k == 0 { 0 } else { lapped.len() };
+                lapped.insert(place, end);
+                which.insert(place, k);
+            }
+        }
+    }
+    ribbon(sheets, &lapped, |k, hand| lies[which[k]].high[usize::from(hand>0.)], half, look, layer);
+    let coast = *ground.map() == guns_world::maps::PACIFIC;
+    if coast && !way.bridge && !way.tunnel && !way.one_way && end-start >= 6.
+        && matches!(way.kind, Kind::Primary | Kind::Secondary | Kind::Tertiary | Kind::Street)
+        && matches!(way.surface, Surface::Asphalt | Surface::Concrete)
+    {
+        for (node, limit, reverse) in [(way.from,start,true), (way.to,end,false)] {
+            if !roads.at(node).iter().any(|&i| roads.ways[i as usize].kind == Kind::Street) { continue; }
+            let clearance = if reverse { limit } else { way.length-limit };
+            if clearance < 5. { continue; }
+            let stripe = crossing_cuts(&cuts, limit, reverse, inset_kerb(way.kind, half, true));
+            if stripe.len() < 2 { continue; }
+            let kept: Vec<_> = (0..stripe.len()).collect();
+            let path: Vec<_> = stripe.iter().map(|(_,c)| *c).collect();
+            rails(sheets, &path, &kept, Look::Crosswalk, 2, |k| {
+                let h = lies[stripe[k].0].high;
+                [[-half,h[usize::from(reverse)]], [half,h[usize::from(!reverse)]]]
+            });
+        }
+    }
+    if !way.bridge
+        && (coast || *ground.map() == guns_world::maps::ALASKA)
+        && matches!(way.kind, Kind::Primary | Kind::Secondary | Kind::Tertiary | Kind::Street)
+        && cuts.len() >= 2
+        && (if coast { way.kind == Kind::Street || roads.at(way.from).iter().chain(roads.at(way.to))
+            .any(|&id| roads.ways[id as usize].kind == Kind::Street) && way.length < 150. }
+            else { super::neighbourhood::in_neighbourhood(cuts[cuts.len() / 2].at) })
+    {
+        lay_kerbs(sheets, roads, w, way, &cuts, &lies, half, coast);
+    }
+}
+
+// Reuse the road bed cuts in the five metres reserved by paint_limits.
+// Orient both approaches towards the junction so +x is the incoming side.
+// The plain bit distinguishes a recessed street kerb from a full-width road.
+fn crossing_cuts(cuts: &[Cut], limit: f64, reverse: bool, street: bool) -> Vec<(usize,Cut)> {
+    let mut out = Vec::new();
+    for i in 0..cuts.len() {
+        let k = if reverse { cuts.len()-1-i } else { i };
+        let mut cut = cuts[k];
+        let along = if reverse { limit-cut.along } else { cut.along-limit };
+        if along < -0.01 { continue; }
+        if reverse { cut.side = cut.side.map(|v| -v); }
+        cut.along = along.max(0.);
+        cut.plain = street;
+        out.push((k,cut));
+        if along >= 4.75 { break; }
+    }
+    out
+}
+
+#[test]
+fn crossings_follow_incoming_traffic_on_both_ends() {
+    let cuts: Vec<_> = (0..=20).map(|i| Cut { at:[0.,i as f64], along:i as f64,
+        side:[1.,0.], plain:false, on_apron:false, lanes:6 }).collect();
+    for (limit,reverse) in [(6.,true),(14.,false)] {
+        let path = crossing_cuts(&cuts,limit,reverse,reverse);
+        assert_eq!(path.len(),6);
+        for (j,(k,c)) in path.iter().enumerate() {
+            assert_eq!(c.at,cuts[*k].at);
+            assert_eq!(c.plain,reverse);
+            assert_eq!(c.along,j as f64);
+            assert_eq!(c.side[0],if reverse { -1. } else { 1. });
+            assert_eq!(c.at[1],limit+c.along*c.side[0]);
+        }
+    }
+}
+
+/// How much further than this node a way is drawn, so that it meets the one that goes on from it most nearly straight.
+/// Nothing where it ends against the side of another, which covers its end already.
+fn lap(roads: &Roads, w: usize, node: usize) -> f64 {
+    let leaving = |o: usize| {
+        let way = &roads.ways[o];
+        let (_, heading) = if way.from == node { roads.along(o, 0.0) } else { roads.along(o, way.length) };
+        let (s, c) = heading.sin_cos();
+        if way.from == node { [s, c] } else { [-s, -c] }
+    };
+    let own = leaving(w);
+    let next = roads.at(node).iter().map(|o| *o as usize)
+        .filter(|&o| o != w && !roads.ways[o].tunnel && !roads.ways[o].bridge && !matches!(roads.ways[o].kind, Kind::Rail | Kind::Taxiway))
+        .map(|o| (-(own[0] * leaving(o)[0] + own[1] * leaving(o)[1]), roads.ways[o].width))
+        .max_by(|a, b| a.0.total_cmp(&b.0));
+    match next {
+        // The tangent of half the bend, from its cosine.
+        Some((straight, width)) if straight > 0.4 => {
+            let bend = ((1.0 - straight.min(1.0)) / (1.0 + straight)).sqrt();
+            roads.ways[w].width.min(width) * 0.5 * bend + 0.1
+        }
+        _ => 0.0,
+    }
+}
+
+// A standard Pacific street is surveyed kerb to kerb. Only the wide
+// parking streets include the footways in their width. Match made.wgsl
+// even on unpainted approaches, where the lane bits describe the join.
+fn inset_kerb(kind: Kind, half: f64, coast: bool) -> bool {
+    kind == Kind::Street && (!coast || half >= 8.5)
+}
+
+#[test]
+fn footways_do_not_occupy_pacific_travel_lanes() {
+    assert!(!inset_kerb(Kind::Street, 3.5, true));
+    assert!(inset_kerb(Kind::Street, 9., true));
+    assert!(!inset_kerb(Kind::Primary, 9., true));
+    assert!(inset_kerb(Kind::Street, 3.5, false));
+}
+
+#[test]
+#[ignore = "requires the local Pacific coast pack"]
+fn pacific_kerbs_clear_both_pickups_and_meet_the_bays() {
+    use guns_world::Pack;
+    let read = |ext: &str| std::fs::read(format!("{}/../../target/coast/pack/pacific.{ext}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let roads = Roads::read(&read("gwr")).unwrap();
+    let ground = Ground::read(&Pack::open(&read("gwp")).unwrap()).unwrap();
+    let mut seen = [false;2];
+    for (id,way) in roads.ways.iter().enumerate() {
+        if way.kind != Kind::Street || way.lanes != 2 || way.length < 40. { continue; }
+        let bay = way.width*0.5-way.lane_spacing() >= 4.7;
+        if seen[usize::from(bay)] { continue; }
+        let mut sheets: Sheets = (0..COUNT).map(|_| Default::default()).collect();
+        lay_way(&mut sheets, &ground, &roads, id, way, &[]);
+        let mut hands = [false;2];
+        for layer in sheets.iter().flatten() {
+            for (i,p) in layer.points.iter().enumerate() {
+                if p.look != Look::Sidewalk as u8 { continue; }
+                let offset = f64::from(p.half_width)*0.25;
+                assert!(offset >= way.right_lane()+1.15);
+                let inner = way.width*0.5 - if bay { 1.25 } else { 0. };
+                if offset == inner { hands[i%2] = true; }
+            }
+        }
+        if hands == [true,true] { seen[usize::from(bay)] = true; }
+        if seen == [true,true] { break; }
+    }
+    assert_eq!(seen,[true,true]);
+}
+
+/// Continuous sloped 3D concrete kerbs and sidewalks along an urban street, following the exact road height
+/// at every cut so hills and bends never stair-step.
+#[allow(clippy::too_many_arguments)]
+fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cut], lies: &[Lie], half: f64, coast: bool) {
+    // Round offsets to quarter-metres to match Point::half_width quantization cleanly.
+    let q = |v: f64| (v * 4.0).round() * 0.25;
+    let inner = if inset_kerb(way.kind, half, coast) { q((half - 1.25).max(2.0)) } else { q(half) };
+    let outer = inner + 1.25;
+    let kerb_h = 0.16;
+    let kerb_drop = -0.10;
+    for side in 0..2 {
+        let (hand, edge) = if side == 0 { (1.0, 1) } else { (-1.0, 0) };
+        let valid: Vec<bool> = cuts
+            .iter()
+            .map(|c| {
+                if c.plain || !coast && !super::neighbourhood::in_neighbourhood(c.at) {
+                    return false;
+                }
+                let p = [c.at[0] + c.side[0] * (inner + 0.6) * hand, c.at[1] + c.side[1] * (inner + 0.6) * hand];
+                // Leave clean driveway / side-street cuts where any other way crosses the verge.
+                !roads.near(p, 10.0).into_iter().any(|o| o != w && !roads.ways[o].tunnel && roads.away(o, p) < roads.ways[o].width * 0.5 + 1.4)
+            })
+            .collect();
+        // Emit each contiguous valid run separately so intersections and driveways stay crisp and open.
+        let mut run_start = 0;
+        while run_start < cuts.len() {
+            while run_start < cuts.len() && !valid[run_start] {
+                run_start += 1;
+            }
+            let mut run_end = run_start;
+            while run_end < cuts.len() && valid[run_end] {
+                run_end += 1;
+            }
+            if run_end >= run_start + 2 {
+                let mut run = cuts[run_start..run_end].to_vec();
+                let mut ys: Vec<f64> = (run_start..run_end).map(|k| lies[k].high[edge]).collect();
+                if coast {
+                    let first = run[0].along;
+                    let last = run[run.len()-1].along;
+                    for target in [first+2.,last-2.] {
+                        if target <= first || target >= last { continue; }
+                        let i = run.partition_point(|c| c.along < target);
+                        let (a,b) = (run[i-1],run[i]);
+                        if (b.along-target).abs() < 0.001 { continue; }
+                        let t = (target-a.along)/(b.along-a.along);
+                        let mix = |x:f64,y:f64| x+t*(y-x);
+                        run.insert(i,Cut {along:target,at:std::array::from_fn(|k|mix(a.at[k],b.at[k])),
+                            side:std::array::from_fn(|k|mix(a.side[k],b.side[k])),..a});
+                        ys.insert(i,mix(ys[i-1],ys[i]));
+                    }
+                }
+                let slice = &run;
+                let rise = |k:usize| {
+                    let distance = (slice[k].along-slice[0].along).min(slice[slice.len()-1].along-slice[k].along);
+                    if coast { (distance/2.).clamp(0.,1.) } else { 1. }
+                };
+                let kept: Vec<usize> = (0..slice.len()).collect();
+                // 1. Vertical 16 cm curb face facing the roadway.
+                rails(sheets, slice, &kept, Look::KerbFace, 2, |k| [[inner * hand, ys[k]], [inner * hand, ys[k] + kerb_h*rise(k)]]);
+                // 2. Raised poured-concrete sidewalk top.
+                rails(sheets, slice, &kept, Look::Sidewalk, 2, |k| {
+                    let a = [inner * hand, ys[k] + kerb_h*rise(k)];
+                    let b = [outer * hand, ys[k] + kerb_h*rise(k)];
+                    if side == 0 { [a, b] } else { [b, a] }
+                });
+                // 3. Outer curb drop tucking cleanly into the lawn so it never floats on slopes.
+                rails(sheets, slice, &kept, Look::KerbFace, 2, |k| [[outer * hand, ys[k] + kerb_drop*rise(k)], [outer * hand, ys[k] + kerb_h*rise(k)]]);
+            }
+            run_start = run_end + 1;
+        }
+    }
+}
+
+/// How far off the snow beside a road is drawn, metres. (judgement)
+const BANKS_SEEN: f64 = 700.0;
+
+/// Whether the plough leaves snow along a way.
+fn ploughed(way: &Way) -> bool {
+    !way.bridge && !way.tunnel && way.length >= 16.0 && matches!(way.surface, Surface::Asphalt | Surface::Concrete)
+        && matches!(way.kind, Kind::Motorway | Kind::Trunk | Kind::Primary | Kind::Secondary | Kind::Tertiary | Kind::Street | Kind::Link)
+}
+
+/// Which way a road leaves one of its two ends.
+fn leaves(roads: &Roads, w: usize, node: usize) -> [f64; 2] {
+    let line = roads.line(w);
+    let (a, b) = if roads.ways[w].from == node { (line[0], line[1]) } else { (line[line.len() - 1], line[line.len() - 2]) };
+    let d = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
+    let long = d[0].hypot(d[1]).max(1e-6);
+    d.map(|v| v / long)
+}
+
+/// The way that carries a road straight on past one of its ends. The map cuts one road into many ways, and the plough
+/// does not stop where one ends. Each of the two is the other's.
+fn carries_on(roads: &Roads, w: usize, node: usize) -> Option<usize> {
+    let straightest = |w: usize| {
+        let here = leaves(roads, w, node);
+        let turn = |o: usize| { let there = leaves(roads, o, node); here[0] * there[0] + here[1] * there[1] };
+        roads.at(node).iter().map(|o| *o as usize)
+            .filter(|o| *o != w && !roads.ways[*o].tunnel && !matches!(roads.ways[*o].kind, Kind::Rail | Kind::Taxiway))
+            .map(|o| (turn(o), o)).filter(|(turn, _)| *turn < -0.85).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, o)| o)
+    };
+    straightest(w).filter(|o| straightest(*o) == Some(w))
+}
+
+// Sample the snow supply in world space so a drift continues through a
+// map cut, even if the next way runs backwards. Keep the blade line fixed
+// and let extra snow build up outwards, away from the driving surface.
+fn windrow_profile(at: [f64; 2], outward: [f64; 2], fast: bool) -> [f64; 3] {
+    use super::bake::{chance, hash};
+    let [x, z] = [0, 1].map(|i| (at[i] + 9.0 * outward[i]) / 24.0);
+    let [a, b] = [x, z].map(|v| v.floor() as i32);
+    let [u, v] = [x, z].map(|v| {
+        let t = v - v.floor();
+        t * t * (3.0 - 2.0 * t)
+    });
+    let row = |j| {
+        let load = |i| f64::from(chance(hash(i, j, 4_109)));
+        load(a) * (1.0 - u) + load(a + 1) * u
+    };
+    let drift = row(b) * (1.0 - v) + row(b + 1) * v;
+    let [i, j] = [0, 1].map(|k| ((at[k] + outward[k] * 2.0) * 2.0).round() as i32);
+    let chips = |seed| f64::from(chance(hash(i, j, seed)));
+    let high = (if fast { 0.30 } else { 0.20 }) + 0.60 * drift + 0.15 * chips(4_101);
+    let crest = 0.62 + 0.51 * drift + 0.23 * chips(4_103);
+    let apron = 0.68 + 0.84 * drift + 0.43 * chips(4_105);
+    [high, crest, apron]
+}
+
+#[test]
+fn windrows_run_in_drifts_and_leave_the_lane_clear() {
+    let profile = |x, hand| windrow_profile([x, -35.0], [0.0, hand], true);
+    let mut range = (1.1_f64, 0.0_f64);
+    let mut local = 0.0;
+    let mut distant = 0.0;
+    for i in -100..100 {
+        let x = i as f64 * 9.0;
+        let [h, crest, apron] = profile(x, 1.0);
+        assert!((0.30..=1.05).contains(&h));
+        assert!(crest > 0.5 && apron > 0.5 && crest + apron < 3.32);
+        assert_ne!(profile(x, -1.0), profile(x, 1.0));
+        range = (range.0.min(h), range.1.max(h));
+        local += (h - profile(x + 9.0, 1.0)[0]).abs();
+        distant += (h - profile(x + 54.0, 1.0)[0]).abs();
+    }
+    assert!(range.1 - range.0 > 0.45 && local < 0.8 * distant);
+}
+
+/// The snow that the plough leaves along both edges of a paved road: a low ridge, open where another way, a yard or a
+/// building comes to the edge, and unbroken on the far side from a turning. It is only drawn. (judgement: the heights
+/// and widths)
+fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns, w: usize, way: &Way) {
+    if !ploughed(way) {
+        return;
+    }
+    let nodes = [way.from, way.to];
+    let on = nodes.map(|n| if way.from == way.to { None } else { carries_on(roads, w, n) });
+    let fast_kind = |way: &Way| !matches!(way.kind, Kind::Tertiary | Kind::Street);
+    // The snow of the next way meets this at its full height, if there is any and it stands as far out.
+    let joined = on.map(|o| o.is_some_and(|o| {
+        let next = &roads.ways[o];
+        ploughed(next) && (next.width - way.width).abs() < 0.6 && fast_kind(next) == fast_kind(way)
+    }));
+    let half = way.width * 0.5;
+    let [start, end] = roads.paint_limits(w);
+    let sections = roads.way_cuts(w, &[start, end]);
+    let lies = roads::way_bed(&sections.places, way, &|x, z| ground.height(x, z));
+    let all = cuts(sections, way.length, start, end, 0);
+    let fast = fast_kind(way);
+    // Every so many metres, and wherever the road bends or the ground does.
+    let every = if fast { 9.0 } else { 12.0 };
+    let kerbed = way.kind == Kind::Street && super::neighbourhood::in_neighbourhood(all[all.len() / 2].at);
+    // A street's kerb stands inside its edge.
+    let foot = if kerbed { (half - 1.5).max(1.75) } else { half - 0.25 };
+    // A cut, which way is across it, and where the snowbank of either side stands.
+    type Station = (Cut, [f64; 2], [Option<[f64; 2]>; 2]);
+    let mut stations: Vec<Station> = Vec::new();
+    for k in 1..all.len() {
+        let (a, b) = (&all[k - 1], &all[k]);
+        let steps = ((b.along - a.along) / every).ceil().max(1.0) as usize;
+        for i in 0..steps + usize::from(k + 1 == all.len()) {
+            let t = i as f64 / steps as f64;
+            let mix = |p: f64, q: f64| p + (q - p) * t;
+            let along = mix(a.along, b.along);
+            if stations.last().is_some_and(|s| along - s.0.along < 3.0) {
+                // The very end stays, for the next way to begin at.
+                if k + 1 < all.len() || i < steps || stations.len() < 2 { continue; }
+                stations.pop();
+            }
+            let pair = |p: [f64; 2], q: [f64; 2]| [mix(p[0], q[0]), mix(p[1], q[1])];
+            let cut = Cut { at: pair(a.at, b.at), along, side: pair(a.side, b.side), plain: a.plain || b.plain, on_apron: false, lanes: 0 };
+            let fill = [0, 1].map(|s| lies[k - 1].fill[s].zip(lies[k].fill[s]).map(|(p, q)| pair(p, q)));
+            stations.push((cut, pair(lies[k - 1].high, lies[k].high), fill));
+        }
+    }
+    let cuts: Vec<Cut> = stations.iter().map(|s| s.0).collect();
+    for side in 0..2 {
+        let (hand, edge) = if side == 0 { (1.0, 1) } else { (-1.0, 0) };
+        let out_at = |c: &Cut, out: f64| [c.at[0] + c.side[0] * out * hand, c.at[1] + c.side[1] * out * hand];
+        let open: Vec<bool> = cuts.iter().map(|c| {
+            let p = out_at(c, half + 0.8);
+            roads.near(p, 14.0).into_iter().any(|o| {
+                    let other = &roads.ways[o];
+                    if o == w || other.tunnel || on.contains(&Some(o)) || roads.away(o, p) >= other.width * 0.5 + 2.2 { return false; }
+                    // One that begins here and leaves on the far side does not come to this edge.
+                    !nodes.iter().any(|n| (other.from == *n || other.to == *n) && {
+                        let d = leaves(roads, o, *n);
+                        let met = roads.nodes[*n].at;
+                        (d[0] * c.side[0] + d[1] * c.side[1]) * hand < -0.2 && (c.at[0] - met[0]).hypot(c.at[1] - met[1]) < other.width + 12.0
+                    })
+                })
+                || towns.over(p, 1.0).next().is_some()
+                || guns_world::access::FUEL_STOPS.iter().any(|f| { let q = f.local(p); q[0].hypot(q[1]) < 30.0 })
+        }).collect();
+        // One run of snow after another, each falling away to nothing at its ends.
+        let mut from = 0;
+        while from < cuts.len() {
+            let to = (from..cuts.len()).find(|k| open[*k]).unwrap_or(cuts.len());
+            if to >= from + 3 {
+                let mut run = cuts[from..to].to_vec();
+                let mut feet = Vec::with_capacity(run.len());
+                for k in from..to {
+                    let c = &cuts[k];
+                    let [high, crest, apron] = windrow_profile(c.at, c.side.map(|v| v * hand), fast);
+                    let top = foot + crest;
+                    let toe = top + apron;
+                    let road = stations[k].1[edge];
+                    let p = out_at(c, toe);
+                    // On an embankment the far side lies on the fill, not on the land under it.
+                    let land = ground.height(p[0], p[1]);
+                    let lies = match stations[k].2[side] {
+                        Some([out, y]) if out > half + 0.1 => land.max(road + (y - road) * ((toe - half) / (out - half)).clamp(0.0, 1.0)),
+                        _ => land,
+                    };
+                    feet.push([[foot, road - 0.04], [top, road + high], [toe, lies.min(road + high) - 0.12]]);
+                }
+                if from != 0 || !joined[0] { round_end(&mut run, &mut feet, true); }
+                if to != cuts.len() || !joined[1] { round_end(&mut run, &mut feet, false); }
+                let kept: Vec<usize> = (0..run.len()).collect();
+                let line = |k: usize, i: usize| [feet[k][i][0] * hand, feet[k][i][1]];
+                rails(sheets, &run, &kept, Look::Windrow, BANKS, |k| [line(k, 0), line(k, 1)]);
+                rails(sheets, &run, &kept, Look::WindrowBack, BANKS, |k| [line(k, 1), line(k, 2)]);
+            }
+            from = to + 1;
+        }
+    }
+}
+
+// Round the last two metres of a windrow, in height and seen from above, with a
+// small shoulder where the plough dropped its last load.
+fn round_end(run: &mut Vec<Cut>, feet: &mut Vec<[[f64; 2]; 3]>, start: bool) {
+    let last = run.len() - 1;
+    let (end, next) = if start { (0, 1) } else { (last, last - 1) };
+    let (a, b) = (run[end], run[next]);
+    let (front, back) = (feet[end], feet[next]);
+    let span = (b.along - a.along).abs();
+    let reach = 2.0_f64.min(0.5 * span);
+    for (distance, rise) in [(0.0, 0.0), (0.18, 0.55), (0.48, 0.91), (0.75, 1.06), (1.0, 1.0)] {
+        let t = distance * reach / span;
+        let mix = |x: f64, y: f64| x + t * (y - x);
+        let pair = |x: [f64; 2], y: [f64; 2]| [mix(x[0], y[0]), mix(x[1], y[1])];
+        let cut = Cut { along: mix(a.along, b.along), at: pair(a.at, b.at), side: pair(a.side, b.side), ..a };
+        let mut section = [0, 1, 2].map(|i| pair(front[i], back[i]));
+        let (base, high) = (section[0][1], section[1][1] - section[0][1]);
+        // Both feet draw in to the middle along a half circle, or the end is a flat tongue.
+        let middle = [0, 1].map(|i| 0.5 * (section[0][i] + section[2][i]));
+        let wide = (1.0 - (1.0 - distance) * (1.0 - distance)).sqrt();
+        for foot in [0, 2] { section[foot] = [0, 1].map(|i| middle[i] + wide * (section[foot][i] - middle[i])); }
+        // The crest comes down to the same point: straight above it would stand an upright sliver, lit at random.
+        section[1] = [middle[0] + wide * (section[1][0] - middle[0]), middle[1] + wide * (base - middle[1]) + rise * high];
+        section[2][1] = section[2][1].min(section[1][1] - 0.12 * wide);
+        if distance == 0.0 {
+            feet[end] = section;
+        } else {
+            let index = if start { run.len() - last } else { last };
+            run.insert(index, cut);
+            feet.insert(index, section);
+        }
+    }
+}
+
+#[test]
+fn windrow_ends_round_off_in_both_directions() {
+    for start in [true, false] {
+        let mut run = [0., 10.].map(|along| Cut {
+            at: [along, 0.], along, side: [0., 1.], plain: false, on_apron: false, lanes: 0,
+        }).to_vec();
+        let mut feet = vec![[[4., 0.], [5., 0.6], [6., -0.1]]; 2];
+        round_end(&mut run, &mut feet, start);
+        assert!(run.windows(2).all(|p| p[0].along < p[1].along));
+        if !start { feet.reverse(); }
+        assert!(feet[0][0] == feet[0][1] && feet[0][1] == feet[0][2], "{:?}", feet[0]);
+        assert!(feet[1][1][1] > 0.3 && feet[2][1][1] > 0.5);
+        assert_eq!(feet[4], [[4., 0.], [5., 0.6], [6., -0.1]]);
+        // It closes at the very end and widens all the way in.
+        let widths: Vec<f64> = feet.iter().map(|f| f[2][0] - f[0][0]).collect();
+        assert_eq!(widths[0], 0.);
+        assert!(widths[..5].windows(2).all(|w| w[0] < w[1]), "{widths:?}");
+    }
+}
+
+fn cuts(cuts: roads::Cuts, length: f64, start: f64, end: f64, lanes: u8) -> Vec<Cut> {
+    let mut out: Vec<Cut> = cuts.places.into_iter().map(|c| Cut { at: c.at, along: c.along, side: c.side, plain: false, on_apron: false, lanes }).collect();
     for c in &mut out {
         c.plain = c.along < start - 0.01 || c.along > end + 0.01 && end < length;
     }
     out
 }
 
-fn ribbon(sheets: &mut Sheets, cuts: &[Cut], height: impl Fn(&Cut, f64) -> f64, half: f64, look: Look, layer: usize) {
-    let ends: Vec<[f64; 2]> = cuts.iter().map(|c| [height(c, -1.0), height(c, 1.0)]).collect();
+fn ribbon(sheets: &mut Sheets, cuts: &[Cut], height: impl Fn(usize, f64) -> f64, half: f64, look: Look, layer: usize) {
+    let ends: Vec<[f64; 2]> = (0..cuts.len()).map(|k| [-1.0, 1.0].map(|hand| height(k, hand))).collect();
     // Leave out what lies on a straight line between its neighbours.
+    let fits = |last: usize, to: usize| {
+        (last + 1..to).all(|m| {
+            let t = (cuts[m].along - cuts[last].along) / (cuts[to].along - cuts[last].along).max(1e-6);
+            let near = |a: f64, b: f64, c: f64, slack: f64| (a + (b - a) * t - c).abs() < slack;
+            (cuts[m].plain, cuts[m].on_apron, cuts[m].lanes) == (cuts[to].plain, cuts[to].on_apron, cuts[to].lanes)
+                && (0..2).all(|e| near(ends[last][e], ends[to][e], ends[m][e], SLACK) && near(cuts[last].at[e], cuts[to].at[e], cuts[m].at[e], 0.05))
+        })
+    };
+    let kept = kept_of(cuts, &fits);
+    rails(sheets, cuts, &kept, look, layer, |k| [[-half, ends[k][0]], [half, ends[k][1]]]);
+}
+
+/// Which cuts are drawn: `fits` says whether all the cuts between two of them lie on a straight line from one to the other.
+fn kept_of(cuts: &[Cut], fits: &dyn Fn(usize, usize) -> bool) -> Vec<usize> {
     let mut kept = vec![0];
     for k in 1..cuts.len() {
         let last = *kept.last().expect("starts with one");
-        let fits = |to: usize| {
-            (last + 1..to).all(|m| {
-                let t = (cuts[m].along - cuts[last].along) / (cuts[to].along - cuts[last].along).max(1e-6);
-                let near = |a: f64, b: f64, c: f64, slack: f64| (a + (b - a) * t - c).abs() < slack;
-                (cuts[m].plain, cuts[m].on_apron) == (cuts[to].plain, cuts[to].on_apron)
-                    && (0..2).all(|e| near(ends[last][e], ends[to][e], ends[m][e], SLACK) && near(cuts[last].at[e], cuts[to].at[e], cuts[m].at[e], 0.05))
-            })
-        };
-        if k + 1 == cuts.len() || !fits(k + 1) || (cuts[k].plain, cuts[k].on_apron) != (cuts[last].plain, cuts[last].on_apron) {
+        if k + 1 == cuts.len() || !fits(last, k + 1) || (cuts[k].plain, cuts[k].on_apron, cuts[k].lanes) != (cuts[last].plain, cuts[last].on_apron, cuts[last].lanes) {
             kept.push(k);
         }
     }
+    kept
+}
+
+/// The ground thrown up under one edge of a way, from the edge to where it meets the ground: a sheet of its own, under the way.
+/// `side` is 0 for its right-hand edge.
+fn fill(sheets: &mut Sheets, cuts: &[Cut], lies: &[Lie], half: f64, side: usize, layer: usize) {
+    let (hand, edge) = if side == 0 { (1.0, 1) } else { (-1.0, 0) };
+    // Each end of the sheet at a cut: from the edge, and where it meets the ground. Both are how far out from the middle, and how high.
+    let ends: Vec<[[f64; 2]; 2]> = lies.iter().map(|l| [[half, l.high[edge]], l.fill[side].unwrap_or([half, l.high[edge]])]).collect();
+    let fits = |last: usize, to: usize| {
+        (last + 1..to).all(|m| {
+            let t = (cuts[m].along - cuts[last].along) / (cuts[to].along - cuts[last].along).max(1e-6);
+            let near = |a: f64, b: f64, c: f64, slack: f64| (a + (b - a) * t - c).abs() < slack;
+            (0..2).all(|e| (0..2).all(|v| near(ends[last][e][v], ends[to][e][v], ends[m][e][v], SLACK)))
+                && (0..2).all(|e| near(cuts[last].at[e], cuts[to].at[e], cuts[m].at[e], 0.05))
+        })
+    };
+    let kept = kept_of(cuts, &fits);
+    rails(sheets, cuts, &kept, Look::Bank, layer, |k| {
+        let [inner, outer] = [ends[k][0], ends[k][1]].map(|[out, high]| [out * hand, high]);
+        if side == 0 { [inner, outer] } else { [outer, inner] }
+    });
+}
+
+/// Positive at the foot, negative at the road so winter can soften both edges.
+/// A rock face must stay solid.
+/// Set the weight at the cut so the two triangles never disagree about slope.
+fn bank_fade(edges: [[f64; 2]; 2], index: usize) -> i16 {
+    let [out, h] = edges[index];
+    let [inner, top] = edges[1-index];
+    let run = out.abs() - inner.abs();
+    if run == 0. { return 0; }
+    let grade = (top-h).abs()/run.abs();
+    (run.signum() * 256. * ((0.75-grade)/0.50).clamp(0.,1.)).round() as i16
+}
+
+#[test]
+fn shallow_bank_edges_have_opposite_fades() {
+    for side in [-1.,1.] {
+        let cut = |out, h| [[side*3.,10.], [side*out,h]];
+        let edges = cut(6.,9.5);
+        assert_eq!(bank_fade(edges,0),-256);
+        assert_eq!(bank_fade([edges[1],edges[0]],1),-256);
+        assert_eq!(bank_fade(cut(6.,8.5),0),-128);
+        assert_eq!(bank_fade(cut(6.,7.),0),0);
+        assert_eq!(bank_fade(edges,1),256);
+        assert_eq!(bank_fade([edges[1],edges[0]],0),256);
+        assert_eq!(bank_fade(cut(6.,8.5),1),128);
+        assert_eq!(bank_fade(cut(6.,7.),1),0);
+        assert_eq!(bank_fade(cut(3.,10.),1),0);
+    }
+}
+
+/// A sheet between two rails that run along these cuts: at each, how far to the right of the middle of the way it is, and how high.
+fn rails(sheets: &mut Sheets, cuts: &[Cut], kept: &[usize], look: Look, layer: usize, rail: impl Fn(usize) -> [[f64; 2]; 2]) {
     // The two points of the cut before, if they can be used again: where, and with what look.
     let mut last: Option<(usize, u8, u32)> = None;
     for pair in kept.windows(2) {
@@ -387,12 +950,28 @@ fn ribbon(sheets: &mut Sheets, cuts: &[Cut], height: impl Fn(&Cut, f64) -> f64, 
         let square = square_of([(a.at[0] + b.at[0]) * 0.5, (a.at[1] + b.at[1]) * 0.5]);
         let turn = (a.along / AGAIN).floor() * AGAIN;
         let look = if a.on_apron && b.on_apron { Look::Line } else { look };
-        let look = look as u8 | if a.plain || b.plain { PLAIN } else { 0 };
+        // Four low bits for material, three for the lane count and one for unpainted joins. The lane count of a join is
+        // that of each cut of it, so that what it says there can change from one to the next.
+        let plain = a.plain || b.plain;
+        let look = look as u8 | if plain { PLAIN } else { 0 } | if (look as u8) < 15 && !plain { a.lanes.min(7) << 4 } else { 0 };
         let mut put = |c: &Cut, k: usize| {
             let sheet = &mut sheets[square][layer];
             let first = sheet.points.len() as u32;
-            for (e, hand) in [(0, -1.0), (1, 1.0)] {
-                sheet.point([c.at[0], ends[k][e] + LIFT, c.at[1]], Point::new(c.along - turn, c.side.map(|v| v * hand), half, look));
+            let edges = rail(k);
+            for (index, [out, high]) in edges.into_iter().enumerate() {
+                let hand = if out < 0.0 { -1.0 } else { 1.0 };
+                let own = if look & 15 < 15 && plain {
+                    if c.plain { (c.lanes & 7) << 4 } else { 16 }
+                } else { 0 };
+                let mut point = Point::new(c.along - turn, c.side.map(|v| v * hand), out.abs(), look | own);
+                if look & 15 == Look::Bank as u8 {
+                    point.at[3] = bank_fade(edges, index);
+                }
+                // How far up the snow this rail runs: nothing at its foot, 256 along the top.
+                if look & 127 == Look::Windrow as u8 || look & 127 == Look::WindrowBack as u8 {
+                    point.at[3] = if (index == 1) == (look & 127 == Look::Windrow as u8) { 256 } else { 0 };
+                }
+                sheet.point([c.at[0], high + LIFT, c.at[1]], point);
             }
             first
         };
@@ -428,8 +1007,78 @@ fn lay_strip(sheets: &mut Sheets, ground: &Ground, from: [f64; 2], to: [f64; 2],
 
 fn lay_strip_on(sheets: &mut Sheets, ground: &Ground, from: [f64; 2], to: [f64; 2], half: f64, look: Look, layer: usize) {
     let length = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
-    let cuts = cuts(&[from, to], length, 0.0, length);
-    ribbon(sheets, &cuts, |c, hand| ground.height(c.at[0] + c.side[0] * half * hand, c.at[1] + c.side[1] * half * hand), half, look, layer);
+    let cuts = cuts(roads::cuts(&[from, to], &[]), length, 0.0, length, 0);
+    ribbon(sheets, &cuts, |k, hand| ground.height(cuts[k].at[0] + cuts[k].side[0] * half * hand, cuts[k].at[1] + cuts[k].side[1] * half * hand), half, look, layer);
+}
+
+/// Continental crosswalk stripes and approach stop bars at urban intersections in detailed neighbourhoods.
+fn lay_crosswalks(sheets: &mut Sheets, ground: &Ground, roads: &Roads) {
+    for (n, node) in roads.nodes.iter().enumerate() {
+        if !super::neighbourhood::in_neighbourhood(node.at) {
+            continue;
+        }
+        let urban: Vec<usize> = roads
+            .at(n)
+            .iter()
+            .map(|w| *w as usize)
+            .filter(|w| {
+                let way = &roads.ways[*w];
+                !way.tunnel && !way.bridge && matches!(way.kind, Kind::Primary | Kind::Secondary | Kind::Tertiary | Kind::Street)
+            })
+            .collect();
+        if urban.len() < 3 {
+            continue;
+        }
+        let widest = urban.iter().map(|w| roads.ways[*w].width).fold(0.0f64, f64::max);
+        for w in urban {
+            let way = &roads.ways[w];
+            if way.length < 22.0 {
+                continue;
+            }
+            let from_here = way.from == n;
+            let back = (widest * 0.5 + 2.6).min(way.length * 0.4);
+            let along = if from_here { back } else { way.length - back };
+            let (at, hdg) = roads.along(w, along);
+            // Direction pointing toward the intersection for oncoming traffic.
+            let to_node = if from_here { hdg + core::f64::consts::PI } else { hdg };
+            let (s, c) = to_node.sin_cos();
+            let ahead = [s, c];
+            let curb_trim = if way.kind == Kind::Street { 1.45 } else { 0.45 };
+            let span = (way.width * 0.5 - curb_trim).max(2.0);
+            let side = |d: f64| [at[0] + ahead[1] * d, at[1] - ahead[0] * d];
+            // Strip runs from right curb to left curb of approaching traffic, so +x faces the junction and y=0 is right curb.
+            lay_strip_on(sheets, ground, side(span), side(-span), 1.85, Look::Crosswalk, 2);
+        }
+    }
+}
+
+// The wheel test and this mesh read the same three patches. Sample each
+// metre to follow the terrain and share vertices all along the apron edge.
+fn lay_forecourts(sheets: &mut Sheets, ground: &Ground) {
+    use guns_world::access::{FUEL_STOPS,PATCHES};
+    for f in FUEL_STOPS {
+        let sheet=&mut sheets[square_of(f.island())][1];
+        for [left,right,low,high,rise] in PATCHES {
+            let first=sheet.points.len() as u32;
+            let stride=(high-low+1) as u32;
+            for r in left..=right {
+                for a in low..=high {
+                    let (x,z)=(f64::from(r),f64::from(a+rise*r));
+                    let [east,north]=f.point(x,z);
+                    let y=ground.height(east,north)+LIFT;
+                    sheet.point([east,y,north],Point::new(z,[0.;2],x,Look::Forecourt as u8));
+                    if r<right && a<high {
+                        let i=first+(r-left) as u32*stride+(a-low) as u32;
+                        sheet.order.extend([i,i+1,i+stride,i+stride,i+1,i+stride+1]);
+                    }
+                }
+            }
+            // The road ribbon after a patch must start at even parity.
+            if sheet.points.len()%2==1 {
+                sheet.point(*sheet.places.last().unwrap(),*sheet.points.last().unwrap());
+            }
+        }
+    }
 }
 
 /// Triangles already cut where the ground bends.
@@ -444,4 +1093,79 @@ fn lay_lot(sheets: &mut Sheets, ground: &Ground, corners: &[[f64; 2]], look: Loo
         }
         sheet.order.extend([0, 1, 2].map(|i| first + i));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn south_bay_pavement_is_continuous() {
+    use guns_world::{Pack, maps};
+    let read = |name: &str| std::fs::read(format!("{}/../../assets/world/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let roads = Roads::read(&read(maps::ALASKA.roads.unwrap())).unwrap();
+    let ground = Ground::read(&Pack::open(&read(maps::ALASKA.world)).unwrap()).unwrap();
+    let spot = roads.nearest_drivable([-36842., -24972.], 165_f64.to_radians(), 4000.).unwrap();
+    let (sin,cos) = spot.heading.sin_cos();
+    let mut sheets: Sheets = (0..COUNT).map(|_| Default::default()).collect();
+    let middles = super::grid::middles(&ground);
+    for w in roads.near(spot.at, 30.) {
+        let way = &roads.ways[w];
+        if way.tunnel { continue; }
+        lay_way(&mut sheets, &ground, &roads, w, way, &[]);
+    }
+    let mut triangles = Vec::new();
+    for (layers, mid) in sheets.iter().zip(middles) {
+        for layer in layers {
+            for tri in layer.order.as_chunks::<3>().0 {
+                let xyz: [V3;3] = core::array::from_fn(|i| {
+                    let k = tri[i] as usize;
+                    let mut p = layer.points[k];
+                    let [x,y,z] = layer.places[k];
+                    p.at = [fine(x-mid.x), fine(y-mid.y), fine(z-mid.z), 0];
+                    p.place(mid)
+                });
+                triangles.push(xyz);
+            }
+        }
+    }
+    let (mut holes, mut buried) = (0,0);
+    for i in -120..=120 {
+        for j in -40..=40 {
+            let (a,b) = (i as f64 * 0.05, j as f64 * 0.1);
+            let x = spot.centre[0] + sin*a + cos*b;
+            let z = spot.centre[1] + cos*a - sin*b;
+            let mut top = f64::NEG_INFINITY;
+            for &[p,q,r] in &triangles {
+                let (u,v) = (q-p,r-p);
+                let d = u.x*v.z-u.z*v.x;
+                if d.abs() < 1e-9 { continue; }
+                let s = ((x-p.x)*v.z - (z-p.z)*v.x)/d;
+                let t = ((z-p.z)*u.x - (x-p.x)*u.z)/d;
+                if s.min(t) >= -1e-8 && s+t <= 1.00000001 { top = top.max(p.y+s*u.y+t*v.y); }
+            }
+            if !top.is_finite() { holes+=1; } else if top < ground.height(x,z) { buried+=1; }
+        }
+    }
+    assert_eq!((holes,buried), (0,0));
+}
+
+#[test]
+fn the_snow_beside_a_road_does_not_stop_where_the_map_cuts_it_in_two() {
+    use guns_world::maps;
+    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/").to_owned() + maps::ALASKA.roads.unwrap()).unwrap();
+    let roads = Roads::read(&bytes).unwrap();
+    let mut joints = 0;
+    for (n, _) in roads.nodes.iter().enumerate() {
+        let here: Vec<usize> = roads.at(n).iter().map(|w| *w as usize).collect();
+        for w in &here {
+            if let Some(o) = carries_on(&roads, *w, n) {
+                assert_eq!(carries_on(&roads, o, n), Some(*w), "each is the other's at {:?}", roads.nodes[n].at);
+            }
+        }
+        let [a, b] = here[..] else { continue };
+        let (p, q) = (leaves(&roads, a, n), leaves(&roads, b, n));
+        if a != b && ploughed(&roads.ways[a]) && ploughed(&roads.ways[b]) && p[0] * q[0] + p[1] * q[1] < -0.9 {
+            assert_eq!(carries_on(&roads, a, n), Some(b), "at {:?}", roads.nodes[n].at);
+            joints += 1;
+        }
+    }
+    assert!(joints > 100, "{joints}");
 }

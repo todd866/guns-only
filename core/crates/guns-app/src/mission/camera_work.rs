@@ -49,7 +49,7 @@ const LONGEST: f64 = 0.03999;
 /// Width of a photograph against its height, as the photographer frames it.
 pub const SHAPE: f64 = 1.5;
 /// Length of the aircraft, and how much of the width of the picture they try to fill with it.
-const LONG: f64 = 18.9;
+const LONG: f64 = crate::shape::LENGTH;
 const FILL: f64 = 0.64;
 /// How late the hands are, seconds.
 const LATE: f64 = 0.17;

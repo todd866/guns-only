@@ -179,6 +179,36 @@ fn a_car_feels_no_steps_on_the_main_roads() {
     assert!(bad.is_empty(), "{bad:?}");
 }
 
+/// The full Seward Highway corridor out of Anchorage — down Turnagain Arm, up the Girdwood spur, out Portage Glacier Road,
+/// and up Turnagain Pass to the southern fine-map boundary — has no abrupt steps and stays drivable end to end.
+#[test]
+fn seward_highway_and_spurs_are_smooth_to_the_map_edge() {
+    let p = &*ALASKA;
+    const CITY: [f64; 2] = [-38_527.0, -10_311.0];
+    for (name, from, to, min_km) in [
+        ("Seward Highway to Girdwood town", CITY, [2_054.0, -38_735.0], 62.0),
+        ("Seward Highway to Portage Lake", CITY, [16_575.0, -58_431.0], 83.0),
+        ("Seward Highway to Turnagain Pass map edge", CITY, [-4_485.0, -60_597.0], 94.0),
+    ] {
+        let mut felt = Felt::default();
+        let route = p.route(from, to);
+        for pair in route.windows(2) {
+            felt.cross(p, pair[0], pair[1]);
+        }
+        for (w, forward) in route {
+            let way = &p.roads.ways[w];
+            let lane = 0.5 * way.width / f64::from(way.lanes.max(1));
+            felt.drive(p, w, 0.0);
+            felt.drive(p, w, if forward { lane } else { -lane });
+        }
+        felt.km *= 0.5;
+        felt.tell(name);
+        assert!(felt.km >= min_km, "{name}: {:.1} km < {min_km}", felt.km);
+        assert!(felt.steps.is_empty(), "{name} had {} steps", felt.steps.len());
+        assert!(felt.steep.is_empty(), "{name} had {} steep spots", felt.steep.len());
+    }
+}
+
 /// Every road and drive there is. A few may be left, and are printed.
 #[test]
 fn few_roads_anywhere_are_rough() {

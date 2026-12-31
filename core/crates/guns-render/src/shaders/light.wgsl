@@ -38,7 +38,7 @@ fn cloud_shadow(p: vec3f) -> f32 {
   let q = vec3f(clouds.eye.xy + to_field(clouds.turn, p.xz + frame.sun.xz * climb), h + frame.sun.y * climb);
   let kept = textureSampleLevel(cloud_shade, tiled, field_uvw(q), 0.0).r;
   // Even a deep cloud passes some on, and its sunlit neighbours throw more into its shade.
-  return mix(1.0, mix(0.3, 1.0, exp(-shade_depth(kept))), smoothstep(0.0, 0.05, frame.sun.y));
+  return mix(1.0, mix(0.3, 1.0, exp(-shade_depth(kept))), clouds.eye.z * smoothstep(0.0, 0.05, frame.sun.y));
 }
 
 // Sunlight arriving at a point if there were no hills. For passes that look the hills up themselves.
@@ -77,7 +77,10 @@ fn open_sky_light(n: vec3f) -> vec3f {
     + ambient[7].rgb * (n.x * n.z) + ambient[8].rgb * (n.x * n.x - n.y * n.y);
   // December: the snow all round throws back the high blue sky, and the last colour of the sun is far away.
   let blue = dot(max(light, vec3f(0.0)), vec3f(0.30, 0.45, 0.25)) * vec3f(0.70, 0.97, 1.36);
-  return mix(max(light, vec3f(0.0)), blue, frame.white.z * 0.75);
+  // With the sun well up its own light comes back off the snow into every shadow, and shade is only a little blue.
+  let high = smoothstep(0.08, 0.30, frame.sun.y);
+  let back = ambient[10].rgb * max(frame.sun.y, 0.0) * (0.13 - 0.06 * n.y) * high;
+  return mix(max(light, vec3f(0.0)), blue, frame.white.z * mix(0.75, 0.10, high)) + back * frame.white.z;
 }
 
 // The clear sky in one direction, without the sun's disc.
@@ -224,4 +227,32 @@ fn rolled(c: vec3i) -> f32 {
 fn air_lets_through(p: vec3f) -> vec3f {
   let uv = on_screen(p);
   return air_between(p).through * cloud_before(uv, textureSampleLevel(cloud_reach, smooth_clamp, uv, 0.0), length(p)).a;
+}
+
+// Dipped beams in the vehicle's frame, independent of either camera.
+fn dipped(p: vec3f, lamp: vec4f, turn: vec4f) -> f32 {
+  if (lamp.w == 0.0) { return 0.0; }
+  let q = -turn.xyz;
+  let v = p - lamp.xyz;
+  let d = v + 2.0 * cross(q, cross(q,v) + turn.w*v);
+  if (d.z < 1.9 || d.z > 104.0) { return 0.0; }
+  let z = d.z - 1.85;
+  let width = 0.72 + z*0.186;
+  let x = (vec2f(d.x) + vec2f(-0.63,0.63)) / width;
+  let lobes = exp(-x*x);
+  let spill = 1.0 - smoothstep(0.8+0.16*z, 2.5+0.56*z, abs(d.x));
+  let cutoff = 1.0 - smoothstep(-0.012*z,0.28+0.012*z,d.y);
+  let down = smoothstep(-0.54-0.38*z,-0.035*z,d.y);
+  let fade = smoothstep(0.0,1.7,z) * (1.0-smoothstep(67.0,102.0,z));
+  let beam = (lobes.x+lobes.y)*0.51 + 0.28*spill;
+  return beam * cutoff *
+    down * fade / (1.0+0.0012*z*z);
+}
+
+fn headlamps(p: vec3f) -> vec3f {
+  let power = driving_dark();
+  if (power == 0.0) { return vec3f(0.0); }
+  let light = dipped(p, frame.headlights[0], frame.lamp_turns[0])
+            + dipped(p, frame.headlights[1], frame.lamp_turns[1]);
+  return power * (vec3f(0.018,0.032,0.063) + vec3f(0.86,0.76,0.61) * light);
 }

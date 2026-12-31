@@ -1,5 +1,6 @@
 //! Playing through the whole app with no display.
 
+use guns_app::flight::Begin;
 use guns_app::runway::Runway;
 use guns_app::{App, Land, Go, Page, Plain, Told};
 use guns_core::{Device, DeviceInput, Frame, button, key, v3};
@@ -175,13 +176,14 @@ fn losing_the_controller_in_the_air_pauses() {
 
 #[test]
 fn handling_changes_in_the_air_and_is_remembered() {
-    let mut p = Player::new(PLAIN);
+    let mut p = Player::new(BEEN);
     p.frames(2, pad());
     assert_eq!(p.app.unsaved(), None);
-    // The menu, and the page of help, which has a line for it at the foot for whoever has the marks off.
+    // The menu, the settings, and MORE: where the flight model is, for everybody.
     let change = |p: &mut Player| {
         p.press(button::MENU);
         AtMenu(p, false).line("comfort");
+        AtMenu(p, false).line("more");
         AtMenu(p, false).line("flight model");
     };
     change(&mut p);
@@ -195,17 +197,172 @@ fn handling_changes_in_the_air_and_is_remembered() {
     assert!(again.app.unsaved().unwrap().contains("laws corrected"));
 }
 
+/// What is used is on the first page of the settings, eight lines of it, and the rest is behind MORE. "Marks and advice" and
+/// "I already fly" are one line, COACHING, and neither of the old ones is anywhere.
+#[test]
+fn settings_say_what_is_used_and_the_rest_is_behind_more() {
+    let mut p = Player::new(BEEN);
+    p.frames(2, pad());
+    p.press(button::MENU);
+    AtMenu(&mut p, false).line("comfort");
+    let names = |p: &Player| p.app.told().into_iter().map(|t| t.name).collect::<Vec<_>>();
+    let says = |p: &Player, name: &str| p.app.told().iter().find(|t| t.name == name).map(|t| t.says.clone());
+    let used = ["back to the menu", "view", "sound", "what everything does", "coaching", "text", "units", "more"];
+    assert_eq!(names(&p), used.map(String::from));
+    let seat = says(&p, "view").unwrap();
+    assert!(seat.starts_with("FROM THE SEAT, ") && says(&p, "coaching").unwrap() == "ON", "{seat}");
+    // The view from the seat or from outside by a press, and its width by left and right.
+    AtMenu(&mut p, false).line("view");
+    assert_eq!(says(&p, "view").unwrap(), "FROM OUTSIDE");
+    AtMenu(&mut p, false).line("view");
+    p.press(button::RIGHT);
+    assert_ne!(says(&p, "view").unwrap(), seat);
+    p.press(button::LEFT);
+    assert_eq!(says(&p, "view").unwrap(), seat);
+    // Coaching off, and on again, by the same line.
+    AtMenu(&mut p, false).line("coaching");
+    assert!(p.app.unsaved().unwrap().contains("help off\n"));
+    assert_eq!(says(&p, "coaching").unwrap(), "OFF");
+    AtMenu(&mut p, false).line("coaching");
+    assert!(p.app.unsaved().unwrap().contains("help on\n"));
+    AtMenu(&mut p, false).line("more");
+    let rest = names(&p);
+    assert_eq!(rest[0], "back", "{rest:?}");
+    let rest_is = ["easy flying", "to climb", "g dims your sight", "look into turns", "ground pull-up", "truck radio, in words", "flight model", "hands", "move a button"];
+    for name in rest_is {
+        assert!(rest.contains(&name.to_string()), "{rest:?}");
+    }
+    // Out of it by its own line, with MORE lit; and so to the menu.
+    AtMenu(&mut p, false).line("back");
+    assert_eq!(names(&p)[7], "more");
+    assert!(p.app.told()[7].lit);
+    p.press(button::MENU);
+    assert!(p.app.page() == Page::Paused);
+}
+
+/// Disabling the effect while blacked out used to freeze the pilot's
+/// recovery clock, leaving the stick dead even after resuming play.
+#[test]
+fn changing_the_blackout_setting_returns_the_stick() {
+    let mut p = Player::new(b"begun yes\nblackout on");
+    p.app.fly_from(v3(0.0, 7_000.0, 0.0), 0.0, 550.0);
+    p.frames(60, pad());
+    let stick = |x, y| DeviceInput { left: [x, y], ..pad() };
+    for _ in 0..120 {
+        if p.app.frame().player.att.up().y < -0.92 { break; }
+        p.frames(1, stick(1.0, 0.0));
+    }
+    for _ in 0..12*60 {
+        p.frames(1, stick(0.0, -1.0));
+        if p.app.frame().pilot.awake == 0.0 { break; }
+    }
+    assert_eq!(p.app.frame().pilot.awake, 0.0, "lost consciousness");
+    let change = |p: &mut Player, expected: &str| {
+        p.press(button::MENU);
+        for row in ["comfort", "more", "g dims your sight"] {
+            AtMenu(p, false).line(row);
+        }
+        assert!(p.app.unsaved().unwrap().contains(expected));
+        p.press(button::MENU);
+        p.press(button::MENU);
+        p.press(button::MENU);
+        assert_eq!(p.app.page(), Page::Flying);
+    };
+    change(&mut p, "blackout off");
+    assert_eq!(p.app.frame().pilot.awake, 1.0);
+    assert_eq!(p.app.frame().pilot.tunnel, 0.0);
+    p.frames(24, stick(1.0, 0.0));
+    assert!(p.app.frame().player.rates.x > 1.0);
+    change(&mut p, "blackout on");
+    assert_eq!(p.app.frame().pilot.awake, 1.0);
+    assert_eq!(p.app.frame().pilot.grey, 0.0);
+}
+
+/// Coaching is marks, advice and lessons. The same hands fly the same flight with it on and with it off: in the air, with
+/// others about, and on the runway. What is compared is the picture as it is shown, so it is the same to a hair and not to
+/// the last bit, which moves with when the picture came.
+#[test]
+fn coaching_never_touches_how_anything_flies() {
+    fn same(flying: fn(&mut Player) -> Vec<f64>) {
+        /// Through the menu and the settings, where COACHING is pressed so many times: once and it is off, twice and it is on.
+        fn by_its_line(presses: u32) -> Player {
+            let mut p = Player::over(Box::new(Field), b"begun yes\nlandings 5");
+            p.press(button::MENU);
+            AtMenu(&mut p, false).line("comfort");
+            for _ in 0..presses {
+                AtMenu(&mut p, false).line("coaching");
+            }
+            AtMenu(&mut p, false).line("back to the menu");
+            AtMenu(&mut p, false).line("resume");
+            assert_eq!(p.app.unsaved().unwrap().contains("help off\n"), presses == 1);
+            p
+        }
+        fn near(on: Vec<f64>, off: Vec<f64>) {
+            assert_eq!(on.len(), off.len());
+            for (a, b) in on.iter().zip(&off) {
+                assert!((a - b).abs() < 1.0e-6 * 1.0_f64.max(a.abs()), "{a} and {b}");
+            }
+        }
+        // Off by its line, and on: the same presses up to that line.
+        near(flying(&mut by_its_line(2)), flying(&mut by_its_line(1)));
+        // And off as a record from before kept it.
+        let on = flying(&mut Player::over(Box::new(Field), b"begun yes\nlandings 5"));
+        let off = flying(&mut Player::over(Box::new(Field), b"begun yes\nlandings 5\nhelp off"));
+        near(on, off);
+    }
+    /// Everything about the aeroplane as the picture shows it.
+    fn shown(p: &Player) -> Vec<f64> {
+        let f = &p.app.frame().player;
+        [f.att.w, f.att.x, f.att.y, f.att.z, f.pos.x, f.pos.y, f.pos.z, f.vel.x, f.vel.y, f.vel.z, f.throttle, f.g, f.rates.x, f.rates.y, f.rates.z, f.alpha, f.cas].to_vec()
+    }
+    fn in_the_air(p: &mut Player) -> Vec<f64> {
+        let stick = |left: [f32; 2], triggers: [f32; 2]| DeviceInput { left, triggers, ..pad() };
+        let held = [
+            stick([1.0, 0.0], [0.0, 0.0]),
+            stick([1.0, 0.6], [0.0, 0.0]),
+            stick([0.0, -0.7], [0.0, 1.0]),
+            stick([-0.5, 0.2], [1.0, 0.0]),
+            pad(),
+        ];
+        for input in held {
+            for _ in 0..90 {
+                p.frames(1, input);
+            }
+            p.app.fill_the_sky(12);
+        }
+        shown(p)
+    }
+    fn on_the_runway(p: &mut Player) -> Vec<f64> {
+        p.app.start(Begin::StraightIn);
+        let keyboard = |keys: u32| DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() };
+        for _ in 0..60 {
+            p.frames(1, keyboard(0));
+        }
+        while p.app.frame().approach.grade.is_none() {
+            let held = if p.app.frame().player.on_ground { key::S } else { keys(p.app.frame()) };
+            p.frames(15, keyboard(held));
+        }
+        // And left to roll out with nobody steering.
+        p.frames(60 * 6, keyboard(0));
+        let frame = p.app.frame().player;
+        assert!(frame.on_ground && frame.alive, "{:?}", frame.pos);
+        shown(p)
+    }
+    same(in_the_air);
+    same(on_the_runway);
+}
+
 #[test]
 fn a_crash_is_over_and_flying_again_in_under_two_seconds() {
     let mut p = Player::new(PLAIN);
     let begun_at = p.app.frame().player.pos;
     let keys = |keys: u32| DeviceInput { device: Device::Keyboard as u32, keys, ..Default::default() };
     p.frames(2, keys(0));
-    // Push over with the override held, which keeps the ground avoidance off, and wait for the ground.
+    // Push over with the override held (X in the open air, where Space is the gun), which keeps the ground avoidance off, and wait for the ground.
     let mut frames = 0;
     while p.app.frame().player.alive {
         let diving = p.app.frame().player.vel.elevation() < -0.6;
-        p.frames(1, keys(key::SPACE | if diving || frames % 3 > 0 { 0 } else { key::UP }));
+        p.frames(1, keys(key::X | if diving || frames % 3 > 0 { 0 } else { key::UP }));
         frames += 1;
         assert!(frames < 60 * 90, "never reached the ground");
     }
@@ -350,14 +507,22 @@ impl Menus for AtMenu<'_> {
         &self.0.app
     }
     fn line(&mut self, name: &str) {
+        self.to(name);
+        self.push((key::ENTER, button::A));
+    }
+    fn left(&mut self, name: &str) {
+        self.to(name);
+        self.push((key::LEFT, button::LEFT));
+    }
+}
+impl AtMenu<'_> {
+    /// However many lines down it is, up to it and no further.
+    fn to(&mut self, name: &str) {
         let down = Told::down_to(&self.0.app.told(), name);
         for _ in 0..down.abs() {
             self.push(if down > 0 { (key::DOWN, button::DOWN) } else { (key::UP, button::UP) });
         }
-        self.push((key::ENTER, button::A));
     }
-}
-impl AtMenu<'_> {
     fn push(&mut self, (k, b): (u32, u32)) {
         if !self.1 {
             return self.0.press(b);

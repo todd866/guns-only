@@ -141,6 +141,48 @@ fn it_flies_by_itself_for_a_while() {
     assert!(bank.abs() < deg(40.0) && nose.abs() < deg(15.0));
 }
 
+/// Trimmed at one speed it flies hands off for 20 s in calm air; at another speed (or with power or flaps changed)
+/// it needs a push or a pull until trimmed again.
+#[test]
+fn trimmed_flies_hands_off_and_another_speed_needs_stick_or_retrim() {
+    // 1. Trimmed at 75 mph: flies hands off for 20 s in calm air.
+    let mut c = flying(75.0, 0.0, 0.0, 600.0);
+    let h = Hands { throttle: c.throttle, ..Default::default() };
+    for _ in 0..20 * 120 {
+        c.step(&h, calm, &field);
+    }
+    let (_, nose, bank) = c.att.heading_pitch_bank();
+    let dh = (c.pos.y - 600.0) / FT;
+    println!("20 s hands off trimmed at 75 mph: nose {:.1} deg, bank {:.1} deg, {:.1} mph, {:+.0} ft (trim {:.3}, rudder_trim {:.3})", to_deg(nose), to_deg(bank), c.tas() / MPH, dh, c.trim, c.rudder_trim);
+    assert!(c.broken.is_none() && nose.abs() < deg(12.0) && bank.abs() < deg(30.0) && (c.tas() / MPH - 75.0).abs() < 8.0, "nose {:.1}, bank {:.1}, mph {:.1}, dh {:.0}", to_deg(nose), to_deg(bank), c.tas() / MPH, dh);
+
+    // 2. Measure the steady elevator stick needed to hold level flight at 55 mph and 100 mph while still trimmed for 75 mph.
+    let trim_75 = flying(75.0, 0.0, 0.0, 600.0).trim;
+    let stick_needed = |mph: f64, flaps: f64, trim: f64| {
+        let mut c = flying(mph, 0.0, flaps, 600.0);
+        c.trim = trim;
+        let mut h = Hands { throttle: c.throttle, flaps, ..Default::default() };
+        let mut arm = Arm::default();
+        for _ in 0..15 * 120 {
+            arm.climb(&c, &mut h, 0.0);
+            arm.bank(&c, &mut h, 0.0);
+            arm.speed(&c, &mut h, mph * MPH);
+            c.step(&h, calm, &field);
+        }
+        h.pull
+    };
+    let at_75 = stick_needed(75.0, 0.0, trim_75);
+    let at_55 = stick_needed(55.0, 0.0, trim_75);
+    let at_100 = stick_needed(100.0, 0.0, trim_75);
+    let with_flaps = stick_needed(55.0, 1.0, trim_75);
+    println!("trimmed for 75 mph ({trim_75:+.3}): stick pull needed at 75 mph {at_75:+.3}, at 55 mph {at_55:+.3}, at 100 mph {at_100:+.3}, at 55 mph full flap {with_flaps:+.3}");
+    // Slower needs a pull (+), faster needs a push (-).
+    assert!(at_75.abs() < 0.03, "trimmed at 75 mph: {at_75}");
+    assert!(at_55 > 0.05, "slower needs a pull: {at_55}");
+    assert!(at_100 < -0.04, "faster needs a push: {at_100}");
+    assert!((with_flaps - at_55).abs() > 0.03, "flaps change the trim balance: {with_flaps} vs {at_55}");
+}
+
 #[test]
 fn the_same_flight_comes_out_the_same() {
     let fly = || {

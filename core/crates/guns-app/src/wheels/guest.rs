@@ -2,8 +2,45 @@
 
 use super::Wheels;
 use guns_core::math::{PI, atan2, sin_cos, sq, wrap_pi};
-use guns_core::{Device, DeviceInput, key};
+use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::roads::{Kind, Roads};
+
+/// Identical input timing for offscreen footage and the silent TV check.
+pub struct DriveTrial {
+    start: f64,
+    step: u32,
+    pass: bool,
+}
+
+impl DriveTrial {
+    pub fn new(pass: bool) -> Self { Self { start:0., step:0, pass } }
+
+    pub fn pads(&mut self, app: &mut crate::App, now: f64) -> [guns_core::Held;2] {
+        use guns_core::Held;
+        let pad = DeviceInput { device: Device::Pad as u32, pads: 2, ..Default::default() };
+        if self.step == 3 {
+            if self.pass {
+                if let Err(e) = app.start_pass(&pad) { log::error!("pass trial unavailable: {e}"); }
+            } else {
+                app.start_woods(&pad);
+            }
+            self.start = now;
+        }
+        // Give the first camera its own timed interval before inviting a
+        // second pad. Use display time so a slow machine still reaches both.
+        let elapsed = now - self.start;
+        let invite = self.step >= 4 && elapsed >= 16.;
+        let power = if self.step >= 4 && ((1.0..5.0).contains(&elapsed) || (17.0..21.0).contains(&elapsed)) { 0.42 } else { 0. };
+        let pads = [0,1].map(|seat| {
+            let press = match (self.step, seat) { (4,0) if invite => button::L3, (7,1) => button::A, _ => 0 };
+            Held { id: seat+1, model: seat+3, input: DeviceInput {
+                buttons: press, pressed: press, triggers: [0.,power], ..pad
+            }}
+        });
+        if self.step < 4 || invite { self.step = self.step.saturating_add(1); }
+        pads
+    }
+}
 
 pub struct Guest {
     pub device: Device,
@@ -13,6 +50,8 @@ pub struct Guest {
     /// Seconds that it has been getting nowhere, and seconds of backing out that are left.
     stuck: f64,
     backs: f64,
+    /// Seconds since he last pressed a remote's middle.
+    since: f64,
 }
 
 fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -53,7 +92,7 @@ pub fn by_road(roads: &Roads, from: [f64; 2], to: [f64; 2]) -> Vec<[f64; 2]> {
     let mut places = Vec::new();
     for (w, forward) in ways.into_iter().rev() {
         let way = &roads.ways[w];
-        let right = if way.one_way { 0.0 } else { 0.25 * way.width };
+        let right = way.right_lane();
         let mut d = 4.0;
         while d < way.length - 3.0 {
             let (at, heading) = roads.along(w, if forward { d } else { way.length - d });
@@ -76,7 +115,7 @@ impl Guest {
             let parts = (apart(pair[0], pair[1]) / APART).ceil().max(1.0);
             line.extend((1..=parts as usize).map(|k| [0, 1].map(|i| pair[0][i] + (pair[1][i] - pair[0][i]) * k as f64 / parts)));
         }
-        Guest { device, places: line, fast, next: 0, stuck: 0.0, backs: 0.0 }
+        Guest { device, places: line, fast, next: 0, stuck: 0.0, backs: 0.0, since: 1.0 }
     }
     pub fn is_there(&self) -> bool {
         self.next + 2 >= self.places.len()
@@ -105,7 +144,7 @@ impl Guest {
             }
             ((2.2 * off).clamp(-1.0, 1.0), ((fast - speed) * 0.5).clamp(-0.8, 1.0))
         };
-        self.stuck = if go > 0.3 && speed < 0.4 && !w.hands.gentle { self.stuck + 1.0 / 60.0 } else { 0.0 };
+        self.stuck = if go > 0.3 && speed.abs() < 0.4 && !w.hands.gentle { self.stuck + 1.0 / 60.0 } else { 0.0 };
         if self.stuck > 1.2 {
             (self.stuck, self.backs) = (0.0, 2.2);
         }
@@ -115,7 +154,14 @@ impl Guest {
             input.keys |= if steer > 0.15 { key::RIGHT } else if steer < -0.15 { key::LEFT } else { 0 };
             input.keys |= if go > 0.1 { key::UP } else if go < -0.2 { key::DOWN } else { 0 };
         } else if self.device == Device::Remote {
-            (input.touching, input.touch) = (1, [steer as f32 * 0.75, go as f32 * 0.6]);
+            // It goes by itself: he only tells it to begin, to go faster, and to slow down.
+            input.left[0] = steer as f32;
+            self.since += 1.0 / 60.0;
+            if go < -0.2 {
+                input.buttons = button::PLAY_PAUSE;
+            } else if go > 0.3 && self.since > if speed < 0.4 { 1.5 } else { 4.0 } && (speed < 0.4 || self.fast - speed > 6.0) {
+                (input.buttons, input.pressed, self.since) = (button::CLICK, button::CLICK, 0.0);
+            }
         } else {
             input.left[0] = steer as f32;
             input.triggers = [(-go).max(0.0) as f32, go.max(0.0) as f32];

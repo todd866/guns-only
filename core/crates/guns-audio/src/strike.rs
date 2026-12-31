@@ -142,6 +142,8 @@ impl Strikes {
             }
             // Uplocks let go, and the doors swing into the wind.
             Cue::GearUnlocked => {
+                // The latch rings through the frame before the lower thud of the doors.
+                self.add(1.0, Knock { noise: [1_650.0, 2.4, 0.95, 0.035], outside: 0.4, ..Default::default() });
                 self.add(
                     1.0,
                     Knock {
@@ -157,6 +159,7 @@ impl Strikes {
             Cue::GearLocked => {
                 for (after, level, hz) in [(0.0, 0.8, 520.0), (0.16, 1.0, 430.0), (0.23, 0.9, 390.0)] {
                     let note = [95.0, 62.0, 0.30, 0.09];
+                    self.add(level, Knock { after, noise: [hz * 3.4, 2.0, 0.58, 0.025], outside: 0.4, ..Default::default() });
                     self.add(level, Knock { after, noise: [hz, 1.3, 0.95, 0.035], note, outside: 0.4, ..Default::default() });
                 }
             }
@@ -172,12 +175,78 @@ impl Strikes {
                     self.add(1.0, Knock { after, noise: [1_450.0, 5.0, 0.55, 0.09], outside: 3.0, ..Default::default() });
                 }
             }
+            // The game on foot in the hangar. A shot near at hand is a crack with a snap under it; from across the hangar it
+            // is mostly the hangar's own answer.
+            Cue::Shot => {
+                self.add(1.0, Knock { noise: [2_600.0, 0.8, 1.10, 0.012], note: [210.0, 90.0, 0.55, 0.030], outside: 1.0, ..Default::default() });
+                self.add(0.9, Knock { after: 0.012, noise: [700.0, 0.9, 0.55, 0.045], outside: 1.0, ..Default::default() });
+            }
+            Cue::ShotFar => {
+                self.add(0.5, Knock { noise: [900.0, 0.7, 0.90, 0.030], note: [150.0, 70.0, 0.45, 0.050], outside: 1.0, ..Default::default() });
+                self.add(0.5, Knock { after: 0.05, noise: [420.0, 0.6, 0.50, 0.160], outside: 1.0, ..Default::default() });
+            }
+            Cue::GotThem => self.add(0.5, Knock { noise: [3_400.0, 6.0, 0.50, 0.006], note: [1_500.0, 1_480.0, 0.10, 0.012], outside: 1.0, ..Default::default() }),
+            Cue::GotMe => self.add(
+                0.9,
+                Knock { noise: [160.0, 0.8, 0.90, 0.045], note: [64.0, 40.0, 0.60, 0.090], outside: 1.0, ..Default::default() },
+            ),
+            Cue::Fell => {
+                self.add(0.8, Knock { noise: [150.0, 0.7, 0.70, 0.060], note: [70.0, 44.0, 0.50, 0.10], outside: 1.0, ..Default::default() });
+                self.add(0.6, Knock { after: 0.16, noise: [2_100.0, 1.4, 0.20, 0.030], outside: 1.0, ..Default::default() });
+            }
+            Cue::Filled => {
+                self.add(0.6, Knock { noise: [1_900.0, 2.6, 0.50, 0.008], note: [520.0, 510.0, 0.07, 0.010], outside: 1.0, ..Default::default() });
+                self.add(0.7, Knock { after: 0.11, noise: [1_300.0, 3.0, 0.60, 0.009], note: [330.0, 320.0, 0.09, 0.012], outside: 1.0, ..Default::default() });
+            }
+            Cue::Ready => self.add(0.5, Knock { noise: [2_400.0, 3.0, 0.14, 0.030], note: [660.0, 990.0, 0.09, 0.060], rise: 0.03, outside: 1.0, ..Default::default() }),
             Cue::Crash => {
                 self.add(
                     1.0,
                     Knock { noise: [700.0, 0.6, 1.3, 0.05], note: [90.0, 30.0, 0.8, 0.22], outside: 1.0, ..Default::default() },
                 );
                 self.add(1.0, Knock { after: 0.01, noise: [230.0, 0.6, 1.6, 0.22], outside: 1.0, ..Default::default() });
+            }
+            // Short discontinuity in the cutter drive, then a diminishing
+            // rattle through the mount. No sound radiates from the rock.
+            Cue::SeamBreak => {
+                self.add(0.76, Knock { noise:[760.,1.1,0.86,0.026], note:[315.,107.,0.28,0.092], ..Default::default() });
+                for (after,level,hz) in [(0.024,0.46,484.),(0.067,0.27,410.),(0.098,0.15,520.)] {
+                    self.add(level,Knock { after,noise:[hz,2.7,0.75,0.019], ..Default::default() });
+                }
+            }
+            Cue::OreLatch => {
+                self.add(0.76, Knock { noise:[370.,1.2,0.71,0.021], note:[156.,92.,0.38,0.065], ..Default::default() });
+                self.add(0.52, Knock { after:0.042, noise:[1420.,2.1,0.58,0.009], note:[562.,506.,0.19,0.023], ..Default::default() });
+            }
+            Cue::BayRelease => {
+                self.add(0.63, Knock { noise:[530.,0.8,0.68,0.11], rise:0.015, ..Default::default() });
+                self.add(0.82, Knock { after:0.134, noise:[280.,1.6,0.48,0.036], note:[117.,72.,0.42,0.115], ..Default::default() });
+            }
+            Cue::FreightReceipt => {
+                // Single short transponder chirp, audible over a local release.
+                self.add(0.52, Knock { after:0.19, note:[830.,1420.,0.33,0.072], rise:0.006, ..Default::default() });
+            }
+            // A knock on the pod's shell in vacuum: low hull thump and brief damped metallic ring, heard only inside.
+            Cue::HullKnock => {
+                let hard = 0.25 + 0.75 * firmness.min(2.5);
+                self.add(
+                    hard,
+                    Knock { noise: [170.0, 0.9, 0.82, 0.055], note: [88.0, 50.0, 0.65, 0.13], outside: 0.0, ..Default::default() },
+                );
+                self.add(
+                    hard,
+                    Knock { after: 0.004, noise: [520.0, 2.2, 0.36, 0.042], note: [245.0, 232.0, 0.18, 0.075], outside: 0.0, ..Default::default() },
+                );
+            }
+            // Fast metallic rivet bolt latch conducted through the hull in vacuum.
+            Cue::RivetShot => {
+                self.add(0.55, Knock { noise: [1_450.0, 2.4, 0.48, 0.014], note: [420.0, 210.0, 0.24, 0.028], outside: 0.0, ..Default::default() });
+                self.add(0.35, Knock { after: 0.006, noise: [320.0, 1.3, 0.35, 0.022], note: [140.0, 95.0, 0.20, 0.036], outside: 0.0, ..Default::default() });
+            }
+            // Deep low recoil kick of a heavy blasting charge through the pod frame in vacuum.
+            Cue::ChargeKick => {
+                self.add(0.95, Knock { noise: [140.0, 0.8, 0.92, 0.085], note: [78.0, 34.0, 0.82, 0.18], outside: 0.0, ..Default::default() });
+                self.add(0.55, Knock { after: 0.008, noise: [410.0, 1.6, 0.36, 0.055], note: [185.0, 120.0, 0.24, 0.095], outside: 0.0, ..Default::default() });
             }
             _ => {}
         }

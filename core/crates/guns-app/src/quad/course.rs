@@ -2,7 +2,7 @@
 
 use super::room::CHEST;
 use guns_core::{V3, v3};
-use guns_render::models::living::hangar::{BACK, DOOR, FRONT, GAP, HALF, HIGH, TOOLBOX};
+use guns_render::models::living::hangar::{DOOR, FRONT, HALF, TOOLBOX};
 
 /// A way round, in the hangar's own metres.
 pub const WAY: [V3; 10] = [
@@ -51,23 +51,30 @@ impl Part {
         }
     }
 
-    /// Whether going from one place to another went through it. The last is landed on.
-    pub fn passed(self, from: V3, to: V3) -> bool {
-        let across = |a: f64, b: f64, plane: f64| (a - plane) * (b - plane) <= 0.0 && a != b;
-        let [half, back, high] = [HALF, BACK, HIGH].map(f64::from);
-        match self {
-            Part::Gap => from.z > to.z && across(from.z, to.z, FRONT.into()) && to.x.abs() < GAP[0].into() && to.y < GAP[1].into(),
-            Part::Tail => across(from.x, to.x, 0.0) && to.z > back && to.z < -9.0 && to.y < high,
-            Part::Door => to.x > from.x && across(from.x, to.x, half) && (f64::from(DOOR[0])..f64::from(DOOR[1])).contains(&to.z) && to.y < DOOR[2].into(),
-            Part::Land => false,
-        }
-    }
-
     /// How high it is flown for somebody with one thumb.
     pub fn height(self) -> f64 {
         match self {
             Part::Land => 1.9,
             part => part.at().y,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guns_render::models::living::hangar::{BACK, GAP, TOOLBOX};
+
+    /// The gates in course/all/hangar.txt are the holes in the walls that are drawn.
+    #[test]
+    fn the_gates_are_where_the_openings_are() {
+        let plan = crate::course::find("hangar").unwrap();
+        let close = |a: f64, b: f32| (a - f64::from(b)).abs() < 1e-3;
+        let [gap, tail, door, lid] = plan.gates[..] else { panic!("four of them") };
+        assert!(close(gap.wide, 2.0 * GAP[0]) && close(gap.high, GAP[1]) && close(gap.at[2], FRONT));
+        assert!(close(tail.at[2] - 0.5 * tail.wide, BACK) && tail.at[0] == 0.0 && tail.both);
+        assert!(close(door.wide, DOOR[1] - DOOR[0]) && close(door.high, DOOR[2]) && close(door.at[0], HALF) && close(door.at[2], 0.5 * (DOOR[0] + DOOR[1])));
+        assert!((v3(lid.at[0], lid.at[1], lid.at[2]) - Part::Land.at()).length() < 1e-6 && close(lid.wide, TOOLBOX[1][0] - TOOLBOX[0][0]));
+        assert_eq!(plan.at, [super::super::STANDS.0[0], super::super::STANDS.0[1], super::super::STANDS.1]);
     }
 }

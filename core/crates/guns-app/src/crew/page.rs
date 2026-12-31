@@ -16,7 +16,7 @@ use guns_flight::helo::jobs::Stage;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
 /// Each person's colour. The number is always beside it, for whoever cannot tell them apart.
-pub const COLOURS: [Ink; 4] = [[0.16, 0.55, 1.0, 1.0], [1.0, 0.24, 0.52, 1.0], [0.20, 0.85, 0.35, 1.0], [0.95, 0.80, 0.12, 1.0]];
+pub const COLOURS: [Ink; 4] = [[0.40, 0.86, 0.94, 1.0], [0.96, 0.78, 0.28, 1.0], [0.20, 0.85, 0.35, 1.0], [1.0, 0.24, 0.52, 1.0]];
 const DARK: Ink = [0.0, 0.01, 0.02, 1.0];
 /// The computer has none.
 const GREY: Ink = [0.40, 0.46, 0.54, 1.0];
@@ -34,7 +34,7 @@ pub fn draw(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, s: &Shown) {
     if crew.door {
         rings(o, crew, flight, s);
     } else if !crew.is_done() {
-        helo_view::write(o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside: false, thumb: device(crew, crew.pilot) == Device::Remote, feet: true, small: s.glass.is_some() });
+        helo_view::write(o, &Seen { flight, frame: s.frame, camera: &s.camera, land: s.land, inside: false, feet: true, small: s.glass.is_some(), middle: [0.0; 3] });
     }
     tally(o, crew);
     seat(o, crew, flight, Role::Pilot, s);
@@ -67,11 +67,6 @@ fn rings(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, s: &Shown) {
     let near = (under - waiting).flat().length() < 2.2;
     ground_ring(o, s, waiting, 2.2, 5.0, if near { GREEN } else { AMBER });
     ground_ring(o, s, under, 0.8, 5.0, ink);
-    if device(crew, crew.pilot) == Device::Remote && !crew.flown_by_computer() {
-        // The circle that the pilot's thumb moves, as it lies under the hook and not under the aircraft.
-        let circle = flight.spot.place(&flight.helo) - flight.helo.pos + under;
-        ground_ring(o, s, V3 { y: waiting.y, ..circle }, 1.5, 3.0, crew.pilot.map_or(WHITE, |i| COLOURS[i]));
-    }
     let shows = |p: V3| on_screen(o.width, s, p);
     if let (Some(a), Some(b)) = (shows(under), shows(waiting)) {
         // Which way, from the hook to the person: as an arrow that shrinks to nothing.
@@ -148,9 +143,9 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role, s: &Shown
     let rows: Vec<(&str, &str, f32)> = match place {
         Some(i) if !gone && !crew.is_done() && s.sofa.play(i).is_none() => {
             let button = match crew.devices[i] {
-                Device::Remote => "PLAY / PAUSE",
+                Device::Remote => "IN THE MENU",
                 Device::Keyboard | Device::None => "X",
-                _ => "Y",
+                _ => "Ⓨ",
             };
             vec![(button, "CHANGE SEATS", crew.forgets(i, Use::Seats) as f32)].into_iter().filter(|r| r.2 > 0.0).collect()
         }
@@ -170,7 +165,7 @@ fn seat(o: &mut Overlay, crew: &Crew, flight: &HeloFlight, role: Role, s: &Shown
     let (words, ink) = match (role, computer) {
         // The empty seat asks for somebody.
         _ if gone => ("CONTROLLER LOST".to_string(), AMBER),
-        (_, true) if place.is_none() => ("SECOND CONTROLLER: PRESS A".to_string(), GREEN),
+        (_, true) if place.is_none() => ("SECOND CONTROLLER: PRESS Ⓐ".to_string(), GREEN),
         (_, true) => ("PRESS ANYTHING TO TAKE IT".to_string(), QUIET),
         (Role::Pilot, _) => pilot_now(crew, flight),
         (Role::Winch, _) => winch_now(crew, flight),
@@ -239,9 +234,9 @@ fn winch_now(crew: &Crew, flight: &HeloFlight) -> (String, Ink) {
 /// The call that is due, with the button that makes it.
 fn spoken(crew: &Crew, place: Option<usize>, call: &str) -> String {
     let button = match device(crew, place) {
-        Device::Remote => "CLICK",
+        Device::Remote => "MIDDLE",
         Device::Keyboard => "ENTER",
-        _ => "A",
+        _ => "Ⓐ",
     };
     let words = match call {
         "crew.final" => "ON FINAL APPROACH",
@@ -269,9 +264,9 @@ fn middle(o: &mut Overlay, crew: &Crew) {
         let other = if crew.pilot == Some(who) { crew.winch } else { crew.pilot };
         line(o, 346.0, Some(who), "CHANGE SEATS?", WHITE);
         let words = match device(crew, other) {
-            Device::Remote => "PLAY / PAUSE: YES",
+            Device::Remote => "IN THE MENU: YES",
             Device::Keyboard => "X: YES",
-            _ => "Y: YES",
+            _ => "Ⓨ: YES",
         };
         line(o, 440.0, other, words, GREEN);
         return;
@@ -305,7 +300,7 @@ fn result(o: &mut Overlay, crew: &Crew) {
         o.text(line, [centre, top + 122.0 + 42.0 * i as f32], Align::Middle, 25.0, if good { WHITE } else { AMBER });
     }
     let playing = || (0..4).filter(|i| crew.people[*i]);
-    let button = if playing().all(|i| crew.devices[i] == Device::Remote) { "CLICK" } else if playing().all(|i| crew.devices[i] == Device::Keyboard) { "ENTER" } else { "A" };
+    let button = if playing().all(|i| crew.devices[i] == Device::Remote) { "MIDDLE" } else if playing().all(|i| crew.devices[i] == Device::Keyboard) { "ENTER" } else { "Ⓐ" };
     let again = match crew.many() {
         1 => "AGAIN, IN THE OTHER SEAT",
         2 => "AGAIN, IN EACH OTHER'S SEATS",

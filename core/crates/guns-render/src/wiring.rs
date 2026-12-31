@@ -12,7 +12,10 @@ pub enum Slot {
     Sampler,
     /// Filtered textures, flat and solid.
     Flat,
+    Unfiltered,
     Solid,
+    /// The depth of a scene, read one pixel at a time: of `many` samples, or of one.
+    Depth { many: bool },
     WriteFlat(TextureFormat),
     WriteSolid(TextureFormat),
 }
@@ -34,8 +37,16 @@ impl Slot {
             Slot::Uniform => buffer(wgpu::BufferBindingType::Uniform),
             Slot::Storage => buffer(wgpu::BufferBindingType::Storage { read_only: false }),
             Slot::Sampler => wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            Slot::Unfiltered => wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: TextureViewDimension::D2,
+                multisampled: false,
+            },
             Slot::Flat => sampled(TextureViewDimension::D2),
             Slot::Solid => sampled(TextureViewDimension::D3),
+            Slot::Depth { many } => {
+                wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: TextureViewDimension::D2, multisampled: many }
+            }
             Slot::WriteFlat(f) => written(f, TextureViewDimension::D2),
             Slot::WriteSolid(f) => written(f, TextureViewDimension::D3),
         }

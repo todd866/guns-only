@@ -1,6 +1,6 @@
 //! A campaign day from the menu to the air, with no display.
 
-use guns_app::inbox::SAMPLE;
+use guns_app::inbox::TRIAL;
 use guns_app::{App, Page, Plain};
 use guns_core::{Device, DeviceInput, button};
 
@@ -14,7 +14,7 @@ impl Player {
         let mut app = App::new(Box::new(Plain), saved, false);
         app.set_shape((1920, 1080));
         // The days alone, without their steps: those are in day.rs.
-        app.give_mail(&SAMPLE.lines().filter(|l| !l.starts_with("steps:")).map(|l| format!("{l}\n")).collect::<String>());
+        app.give_mail(&TRIAL.lines().filter(|l| !l.starts_with("steps:")).map(|l| format!("{l}\n")).collect::<String>());
         let mut p = Player { app, clock: 0.0 };
         p.press(0);
         p
@@ -54,7 +54,7 @@ fn a_game_with_no_days_of_its_own_has_the_sample() {
 #[test]
 fn a_campaign_takes_its_place_and_has_its_own_record() {
     let mut p = Player::new(b"begun yes\nsample 2\nsample-did 1 flew:1\n");
-    p.app.give_mail(&SAMPLE.lines().filter(|l| !l.starts_with("steps:")).map(|l| format!("{l}\n")).collect::<String>().replace("== sample\n", "").replace("== day 1", "== day 14").replace("== day 2", "== day 15").replace("== day 3", "== day 16"));
+    p.app.give_mail(&TRIAL.lines().filter(|l| !l.starts_with("steps:")).map(|l| format!("{l}\n")).collect::<String>().replace("== sample\n", "").replace("== day 1", "== day 14").replace("== day 2", "== day 15").replace("== day 3", "== day 16"));
     assert_eq!(day(&mut p), "sample 2 | inbox 14");
     // A broken pack, or an empty one, changes nothing.
     p.app.give_mail("== day 1\nhello\n");

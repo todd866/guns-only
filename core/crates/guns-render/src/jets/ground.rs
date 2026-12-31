@@ -104,16 +104,24 @@ impl GroundShadows {
         if self.low.len() == JETS {
             return None;
         }
+        let half = half_width(view);
         self.low.push(LowJet {
             square: onto_square(world, view, sun).rows(),
             look: [
-                (SIDE as f64 / (2.0 * view.half.0.max(view.half.1))) as f32,
+                (SIDE as f64 / (2.0 * half)) as f32,
                 (1.0 - math::smoothstep(agl, FADE.0, FADE.1)) as f32,
-                0.0,
-                0.0,
+                (view.half.0 / half) as f32,
+                (view.half.1 / half) as f32,
             ],
         });
         Some(self.low.len() as u32 - 1)
+    }
+
+    /// Draw into the same part of the outline that onto_square reads.
+    pub fn aim(&self, pass: &mut wgpu::RenderPass<'_>, channel: u32) {
+        let [_, _, x, y] = self.low[channel as usize].look;
+        let side = SIDE as f32;
+        pass.set_viewport((1.0 - x) * side * 0.5, (1.0 - y) * side * 0.5, x * side, y * side, 0.0, 1.0);
     }
 
     pub fn send(&self, gpu: &Gpu) {
@@ -146,14 +154,23 @@ impl GroundShadows {
     }
 }
 
+/// A tight fit is good for the jet's own shadow map. The outline needs clear
+/// ground around it for the coarsest filters, with the same scale on both axes.
+/// Keep the outline in the middle 40%, leaving a clear texel on every edge
+/// even at the last (4 by 4) level.
+fn half_width(view: &SunView) -> f64 {
+    2.5 * view.half.0.max(view.half.1)
+}
+
 /// From positions relative to the eye to the outline picture, 0..1 with y down, and in z how many
-/// metres past the jet along the light. `world` takes the jet's body axes to positions relative to
+/// metres past the sunward face along the light. `world` takes the jet's body axes to positions relative to
 /// the eye.
 fn onto_square(world: &Affine, view: &SunView, sun: V3) -> Affine {
     let back = |axis: V3| V3 { x: axis.dot(world.x), y: axis.dot(world.y), z: axis.dot(world.z) };
+    let half = half_width(view);
     let place = |r: V3| {
         let q = view.square.point(back(r - world.origin));
-        V3 { x: q.x * 0.5 + 0.5, y: 0.5 - q.y * 0.5, z: (world.origin - r).dot(sun) }
+        V3 { x: q.x * 0.5 * view.half.0 / half + 0.5, y: 0.5 - q.y * 0.5 * view.half.1 / half, z: view.sunward + (world.origin - r).dot(sun) }
     };
     let origin = place(V3::ZERO);
     Affine { x: place(V3::RIGHT) - origin, y: place(V3::UP) - origin, z: place(V3::FORWARD) - origin, origin }
@@ -175,8 +192,45 @@ mod tests {
         let nose = v3(0.0, 0.0, 10.0);
         let landed = world.point(nose) - sun * 80.0;
         let (q, expected) = (square.point(landed), view.square.point(nose));
-        assert!((q.x - (expected.x * 0.5 + 0.5)).abs() < 1e-9 && (q.y - (0.5 - expected.y * 0.5)).abs() < 1e-9);
-        assert!((q.z - 80.0 + (world.point(nose) - world.origin).dot(sun)).abs() < 1e-9);
+        assert!((q.x - (expected.x * 0.5 * view.half.0 / half_width(&view) + 0.5)).abs() < 1e-9 && (q.y - (0.5 - expected.y * 0.5 * view.half.1 / half_width(&view))).abs() < 1e-9);
+        assert!((q.z - view.sunward - 80.0 + (world.point(nose) - world.origin).dot(sun)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_tail_still_casts_a_shadow_just_before_touchdown() {
+        let sun = V3::from_heading(math::PI, math::PI / 6.0);
+        let tail = v3(0.0, 0.0, -8.5);
+        let view = fit(sun, &[tail, v3(0.0, 0.0, 10.0)], 0.0);
+        let square = onto_square(&Affine::IDENTITY, &view, sun);
+        let runway = tail - sun * (2.0 / sun.y);
+        assert!(square.point(runway).z > 0.0);
+        assert!(square.point(tail + sun).z < 0.0);
+    }
+
+    #[test]
+    fn equal_metres_use_equal_texels_even_under_a_low_sun() {
+        let points = [v3(0.0, 0.0, 10.0), v3(7.0, 0.0, -3.0), v3(-7.0, 0.0, -3.0), v3(0.0, 3.0, -8.0)];
+        for when in [crate::TimeOfDay::Morning, crate::TimeOfDay::Evening] {
+            let sun = when.light().sun;
+            let across = V3::UP.cross(sun).unit();
+            let up = sun.cross(across);
+            let view = fit(sun, &points, 0.0);
+            let square = onto_square(&Affine::IDENTITY, &view, sun);
+            let along = square.point(V3::ZERO);
+            let pixel = 1.0 / (2.0 * half_width(&view));
+            for axis in [across, up] {
+                assert!(((square.point(axis) - along).length() - pixel).abs() < 1e-9);
+            }
+            for point in points {
+                let q = square.point(point);
+                assert!((0.25..0.75).contains(&q.x) && (0.25..0.75).contains(&q.y));
+                for feet in [100, 500, 1500] {
+                    let distance = f64::from(feet) * 0.3048 / sun.y;
+                    let hit = square.point(point - sun * distance);
+                    assert!((hit - q - V3::FORWARD * distance).length() < 1e-8);
+                }
+            }
+        }
     }
 
     #[test]

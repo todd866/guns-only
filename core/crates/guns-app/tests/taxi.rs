@@ -220,7 +220,8 @@ fn from_cold_to_following_him_into_the_sky() {
         }
     }
     println!("{presses} presses; {at:.0?}");
-    assert!(at.contains_key("6 following") && at["4 rolling"] - at["3 he goes"] >= 14.9, "{at:?} {:?}", f.frame(&Field).wing);
+    assert!(at.contains_key("6 following") && at.contains_key("4 rolling"), "{at:?} {:?}", f.frame(&Field).wing);
+    assert!(at["4 rolling"] - at["3 he goes"] >= 14.9, "{at:?} {:?}", f.frame(&Field).wing);
 }
 
 /// Landed friends drive on to the end and away, so that whoever lands behind them has the runway to himself.

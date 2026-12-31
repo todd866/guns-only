@@ -1,10 +1,7 @@
-// One thumb on a phone, both ways up. Part of test.mjs.
-//
-// This is Chromium pretending to be a phone. It shows that the page does the right thing with touches. What Safari
-// does with a swipe from the edge, a call, heat and its limit on memory only a real phone can show.
+// Chromium touch emulation. Check Safari edge swipes, calls and memory on a phone.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { menusByFinger } from "./test-menus.mjs";
+import { SLOW, menusByFinger } from "./test-menus.mjs";
 
 const LANDSCAPE = { width: 844, height: 390 }, PORTRAIT = { width: 390, height: 844 };
 const EDGES = new Map([[LANDSCAPE, { left: 47, right: 47, top: 0, bottom: 21 }], [PORTRAIT, { left: 0, right: 0, top: 47, bottom: 34 }]]);
@@ -71,7 +68,7 @@ export function touching(glass) {
   /** Every finger on the glass from now on. */
   const touch = (type, at, more) => glass.send("Input.dispatchTouchEvent", { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })), ...more });
   const tap = async (x, y) => {
-    // A busy machine may take a second over what a finger does in a tenth, so say when it was.
+    // Use event time under load.
     const timestamp = Date.now() / 1000;
     await touch("touchStart", [[x, y]], { timestamp });
     await touch("touchEnd", [], { timestamp: timestamp + 0.08 });
@@ -88,8 +85,8 @@ export async function flyWithAThumb(browser, address, out, watch) {
   const context = await browser.newContext({ viewport: LANDSCAPE, deviceScaleFactor: SHARP, isMobile: true, hasTouch: true, userAgent: IPHONE });
   const page = await context.newPage();
   const { heard, lines: log, well } = watch(page);
-  // Somebody who has had the first flight. What a stranger meets is in test-journey.mjs.
-  await page.addInitScript(() => { if (!localStorage.getItem("guns-only-flight")) localStorage.setItem("guns-only-flight", "begun yes\nlandings 5\nview chase"); });
+  // Returning pilot. See test-journey for first run.
+  await page.addInitScript(() => { if (!localStorage.getItem("guns-only-flight")) { localStorage.setItem("guns-only-flight", "begun yes\nlandings 5\nview chase\nover canyon-about\ngoing on"); sessionStorage.setItem("guns-only-flight", "on the way"); } });
   await page.addInitScript(countMemory);
   await page.addInitScript(listenIn);
   const glass = await context.newCDPSession(page);
@@ -106,7 +103,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   };
   const until = async (what, is, seconds = 180) => {
     let s;
-    for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+    for (const end = Date.now() + SLOW * seconds * 1000; Date.now() < end;) {
       s = await state();
       if (is(s)) return s;
       well();
@@ -119,7 +116,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   const nextPictures = async n => { for (let i = 0; i < n; i++) await page.evaluate(() => new Promise(requestAnimationFrame)); };
   const picture = name => page.screenshot({ path: join(out, `${name}.png`), timeout: 180_000 });
 
-  // The land waits until the thumb has been tried: drawn in software, it leaves less than a picture a second.
+  // Delay terrain on software GPU.
   let bringLand;
   const wanted = new Promise(go => { bringLand = go; });
   await page.route("**/data/world-*", async route => { await wanted; await route.continue(); });
@@ -178,7 +175,6 @@ export async function flyWithAThumb(browser, address, out, watch) {
     await turn(PORTRAIT);
     await page.waitForTimeout(2500);
     await picture("circuit-7-grade-upright");
-    // Its first button.
     await tap(140, 282);
     await until("another landing", s => s.where === AIR && s.leg === INITIAL && s.grade < 0);
 
@@ -203,7 +199,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await page.waitForTimeout(1500);
   await picture("phone-1-first");
 
-  // The first touch of all brings the sound. Before it there is none.
+  // Sound starts on touch.
   assert(!log.some(l => l.includes("page: sound at")), "nothing plays before anybody has touched anything");
   await tap(400, 200);
   await until("a tap is the menu", s => s.where === MENU);
@@ -215,7 +211,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   const [running, level] = await loudness(page);
   assert(running === "running" && level > 0.002, `the flight is heard: ${running} ${level}`);
 
-  // The thumb is the stick. A few pixels roll it slowly and more roll it faster, and lifting lets go.
+  // Roll response and release.
   await until("level to begin with", s => s.where === AIR && Math.abs(s.bank) < 1);
   await fingers("touchStart", [200, 250]);
   await fingers("touchMove", [212, 250]);
@@ -239,7 +235,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await until("down the glass is back, and it climbs", s => s.climb > 5);
   await fingers("touchMove", [600, 205]);
   await until("up the glass is forward", s => s.climb < 0);
-  // A second thumb looks round, and neither of them opens the menu.
+  // Look while steering.
   await fingers("touchStart", [600, 205], [300, 200]);
   await fingers("touchMove", [600, 250], [360, 200]);
   await page.waitForTimeout(700);
@@ -247,7 +243,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await lift();
   await until("flying still", s => s.where === AIR);
 
-  // The lever, in steps, and it stays.
+  // Throttle holds.
   const faster = page.getByRole("button", { name: "More power" });
   await faster.waitFor({ timeout: 60_000 });
   for (const name of ["More power", "Less power"]) {
@@ -358,8 +354,10 @@ export async function flyWithAThumb(browser, address, out, watch) {
   // For the circuit, somebody who would rather say where to go.
   await menus.line("comfort");
   await nextPictures(2);
+  await menus.line("more");
   await menus.line("easy flying");
   await says("easy flying", "flying easy");
+  await menus.line("back");
   await menus.line("back to the menu");
   await nextPictures(2);
   await flyTheCircuit();
@@ -409,7 +407,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
   await tap(400, 200);
   await until("the menu in the helicopter", s => s.where === MENU);
   await menus.line("else");
-  await menus.show("school");
+  await menus.show("learn");
   await page.waitForTimeout(500);
   assert.equal(trainers, 0, "nobody has chosen it yet");
   await picture("phone-15-school-menu");

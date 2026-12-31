@@ -1,14 +1,15 @@
 //! The air behind somebody, against what NASA measured with two F/A-18s: NASA/TM-2002-210732.
 
 use guns_core::{DT, V3, v3};
+use guns_flight::frame::F15;
 use guns_flight::{Atmosphere, Handling, Jet, Outside, Start, Wake, f22, steady_wind};
 
-const SPAN: f64 = f22::SPAN;
+const SPAN: f64 = F15.span;
 const FT: f64 = 0.3048;
 
 /// Mach 0.56 at 25,000 ft, and each lifting its own weight.
 fn jet(pos: V3) -> Jet {
-    let start = Start { pos, vel: V3::FORWARD * 173.0, bank: 0.0, mass: f22::FIGHTING_KG, lever: 0.8 };
+    let start = Start { pos, vel: V3::FORWARD * 173.0, bank: 0.0, mass: F15.fighting_kg(), lever: 0.8 };
     Jet::new(start, V3::ZERO, Atmosphere::Standard, Handling::Corrected)
 }
 
@@ -33,7 +34,7 @@ fn it_rolls_and_pulls_as_measured() {
             .map(|i| f64::from(i) / 100.0)
             .map(|y| {
                 let (o, me) = beside(y, 0.0, behind);
-                let force = me.dynamic_pressure() * f22::WING_AREA;
+                let force = me.dynamic_pressure() * F15.wing_area;
                 let stick = o.moment.x / (force * SPAN * f22::CL_AILERON * f22::AILERON_MAX);
                 let drag = force * me.law.cd(me.alpha(), me.mach(), 0.0);
                 (y, stick, -o.force.z / drag, o.moment.z / (force * SPAN))
@@ -60,7 +61,7 @@ fn it_dies_away_and_leaves_alone_whoever_is_not_in_it() {
     assert!(far(3.0, 0.0).moment.length() < 0.1 * far(0.0, -0.1).moment.length());
     assert_eq!(far(4.0, 0.0), Outside::default());
     // Between the two it presses him down.
-    assert!(far(0.0, -1.0).force.y < -0.05 * f22::FIGHTING_KG * 9.8, "{:?}", far(0.0, -1.0));
+    assert!(far(0.0, -1.0).force.y < -0.05 * F15.fighting_kg() * 9.8, "{:?}", far(0.0, -1.0));
 }
 
 /// Two miles out behind somebody who is landing it has sunk under the path and run out to the sides.
@@ -86,5 +87,5 @@ fn near_the_ground_it_parts_and_leaves_the_middle_clear() {
     };
     let (soon, later) = (after(4.0), after(24.0));
     println!("after four seconds {soon:?}\nafter twenty-four {later:?}");
-    assert!(soon.force.y < -30_000.0 && later.force.length() < 0.12 * soon.force.length(), "{soon:?} {later:?}");
+    assert!(soon.force.y < -0.10 * F15.fighting_kg() * 9.8 && later.force.length() < 0.12 * soon.force.length(), "{soon:?} {later:?}");
 }

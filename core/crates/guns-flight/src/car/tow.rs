@@ -21,7 +21,7 @@ pub struct Load {
     pub most: f64,
 }
 
-pub static RAPTOR: Load = Load { nose: 5.25, main: -0.86, weight: 20_500.0, bar: 4.4, most: 1.05 };
+pub static EAGLE: Load = Load { nose: 5.37, main: -0.82, weight: 20_185.0, bar: 4.4, most: 1.05 };
 
 /// Play in the bar, metres each way, and how stiff it is beyond that.
 const PLAY: f64 = 0.03;

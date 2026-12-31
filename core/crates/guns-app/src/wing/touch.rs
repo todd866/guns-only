@@ -1,23 +1,21 @@
 //! Whether two aircraft touch, and how much air is left between them.
 //!
-//! Each is a few boxes: the body, the wing, the tailplanes and the two fins. Sizes come from the published span
-//! and length, and the rest was measured off the game's own model.
+//! Each is a few boxes: the body, the wing, the tailplanes and the two fins. Sizes are measured off the
+//! game's own models.
 
-use guns_core::math::{cos, sin};
+use crate::shape::{BODY, FIN, TAILPLANE, WING};
 use guns_core::{Quat, V3, v3};
 
 struct Box {
     middle: V3,
     half: V3,
-    /// Leaning out, radians, for a fin.
-    lean: f64,
 }
 
 /// Which shape somebody is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Build {
     #[default]
-    Raptor,
+    Eagle,
     /// The trainer, which is little more than half as wide.
     Swift,
 }
@@ -29,21 +27,21 @@ impl Build {
 }
 
 const PARTS: [Box; 5] = [
-    Box { middle: v3(0.0, 0.0, 0.0), half: v3(1.9, 0.95, 9.3), lean: 0.0 },
-    Box { middle: v3(0.0, 0.1, -1.6), half: v3(6.78, 0.16, 2.7), lean: 0.0 },
-    Box { middle: v3(0.0, 0.0, -7.6), half: v3(4.4, 0.14, 1.6), lean: 0.0 },
-    Box { middle: v3(2.5, 1.8, -6.0), half: v3(0.12, 1.5, 1.7), lean: 0.49 },
-    Box { middle: v3(-2.5, 1.8, -6.0), half: v3(0.12, 1.5, 1.7), lean: -0.49 },
+    Box { middle: BODY.0, half: BODY.1 },
+    Box { middle: WING.0, half: WING.1 },
+    Box { middle: TAILPLANE.0, half: TAILPLANE.1 },
+    Box { middle: FIN.0, half: FIN.1 },
+    Box { middle: v3(-FIN.0.x, FIN.0.y, FIN.0.z), half: FIN.1 },
 ];
 const SWIFT: [Box; 5] = [
-    Box { middle: v3(0.0, 0.0, 3.1), half: v3(0.5, 0.75, 4.0), lean: 0.0 },
-    Box { middle: v3(0.0, -0.1, -3.8), half: v3(0.85, 0.65, 2.9), lean: 0.0 },
-    Box { middle: v3(0.0, -0.4, -0.6), half: v3(3.88, 0.10, 1.3), lean: 0.0 },
-    Box { middle: v3(0.0, -0.13, -5.6), half: v3(2.13, 0.08, 0.9), lean: 0.0 },
-    Box { middle: v3(0.0, 1.4, -4.8), half: v3(0.08, 1.1, 1.3), lean: 0.0 },
+    Box { middle: v3(0.0, 0.0, 3.1), half: v3(0.5, 0.75, 4.0) },
+    Box { middle: v3(0.0, -0.1, -3.8), half: v3(0.85, 0.65, 2.9) },
+    Box { middle: v3(0.0, -0.4, -0.6), half: v3(3.88, 0.10, 1.3) },
+    Box { middle: v3(0.0, -0.13, -5.6), half: v3(2.13, 0.08, 0.9) },
+    Box { middle: v3(0.0, 1.4, -4.8), half: v3(0.08, 1.1, 1.3) },
 ];
 /// Nothing sticks out further than this.
-const REACH: f64 = 9.6;
+const REACH: f64 = 10.6;
 
 struct Placed {
     middle: V3,
@@ -54,10 +52,9 @@ struct Placed {
 fn placed(build: Build, pos: V3, att: Quat) -> [Placed; 5] {
     let (right, up, ahead) = (att.right(), att.up(), att.forward());
     build.parts().each_ref().map(|b| {
-        let (s, c) = (sin(b.lean), cos(b.lean));
         Placed {
             middle: pos + right * b.middle.x + up * b.middle.y + ahead * b.middle.z,
-            axes: [right * c - up * s, up * c + right * s, ahead],
+            axes: [right, up, ahead],
             half: [b.half.x, b.half.y, b.half.z],
         }
     })
@@ -87,7 +84,7 @@ fn between(a: &Placed, b: &Placed) -> f64 {
 
 /// Metres of air between two aircraft, never more than there is. Far apart it is only roughly right.
 pub fn room(a: (V3, Quat), b: (V3, Quat)) -> f64 {
-    between_two((Build::Raptor, a.0, a.1), (Build::Raptor, b.0, b.1))
+    between_two((Build::Eagle, a.0, a.1), (Build::Eagle, b.0, b.1))
 }
 
 /// The same for any two shapes.
@@ -114,6 +111,7 @@ pub fn between_two((one, at, att): (Build, V3, Quat), (other, there, his): (Buil
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shape::HALF_SPAN;
 
     #[test]
     fn the_trainers_are_three_feet_apart_where_they_fly() {
@@ -126,10 +124,11 @@ mod tests {
     fn wing_tips_meet_where_they_should() {
         let level = Quat::from_heading_pitch_bank(0.0, 0.0, 0.0);
         let beside = |at: V3| room((V3::ZERO, level), (at, level));
-        assert!((beside(v3(15.1, 0.0, 0.0)) - 1.54).abs() < 0.02);
+        assert!((beside(v3(15.1, 0.0, 0.0)) - (15.1 - 2.0 * HALF_SPAN)).abs() < 0.02);
         assert!(beside(v3(13.0, 0.0, 0.0)) < 0.0);
         // Under him, and tucked in behind his wing where a box round the whole jet would say they touch.
-        assert!(beside(v3(0.0, -3.5, 0.0)) > 0.0 && beside(v3(9.0, -0.8, -12.0)) > 0.0);
+        // The fins stand 3.6 m over the middle of the lower one.
+        assert!(beside(v3(0.0, -3.5, 0.0)) < 0.0 && beside(v3(0.0, -4.6, 0.0)) > 0.0 && beside(v3(9.0, -0.8, -12.0)) > 0.0);
         assert!(beside(v3(2.0, 0.2, -17.0)) < 0.0);
     }
 }

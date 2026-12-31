@@ -1,0 +1,30 @@
+when: SUNDAY 1500
+steps: drive gate-road desk; mail; walk own-jet; fly; drive home
+later: alaska-push, alaska-flypast
+
+[fly]
+from: Scheduling
+to: All pilots
+subject: Sunday's schedule
+at: 08:00
+gives: flight alaska-flypast
+
+1500 {flight}.
+
+Low, on time, and in the right place. You have done all three this week, but not at once.
+
+[fair]
+from: Front desk
+to: All personnel
+subject: The fair
+at: 08:30
+
+Parking at the fair is on the north side. Families are welcome. There is a pie stall.
+
+[next-week]
+from: Scheduling
+to: All pilots
+subject: Next week
+at: 16:00
+
+Next week begins again on Monday.

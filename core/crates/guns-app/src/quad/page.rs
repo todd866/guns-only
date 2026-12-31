@@ -41,8 +41,8 @@ pub fn draw(o: &mut Overlay, p: &Practice, v: &View) {
     }
     o.shade_since(from, EDGE);
 
-    let new = own.stands && own.next == 0 && own.broke == 0;
-    let clock = format!("{:.1}", own.clock);
+    let new = own.stands && own.run.next == 0 && own.run.mistakes == 0;
+    let clock = format!("{:.1}", own.run.clock());
     let head = match own.part() {
         _ if new => String::new(),
         Some(part) => format!("{}  {clock}", part.words()),
@@ -55,7 +55,7 @@ pub fn draw(o: &mut Overlay, p: &Practice, v: &View) {
     let below = match own.part() {
         _ if new => wrapped(&SAYS.to_uppercase(), size, room - 40.0),
         None if p.is_best && p.best.is_some() => vec!["THE QUICKEST SO FAR. GO UP TO GO AGAIN".to_string()],
-        None => vec![format!("THE QUICKEST WAS {:.1}. GO UP TO GO AGAIN", p.best.unwrap_or(own.clock))],
+        None => vec![format!("THE QUICKEST WAS {:.1}. GO UP TO GO AGAIN", p.best.unwrap_or(own.run.clock()))],
         _ if p.leads() => vec!["YOU LEAD".to_string()],
         _ => vec!["BLUE LEADS".to_string()],
     };
@@ -71,15 +71,15 @@ pub fn draw(o: &mut Overlay, p: &Practice, v: &View) {
 
     // Broken, and here it is again.
     let foot = HEIGHT - v.glass.map_or(110.0, |g| (g.edges[3] + 40.0) * HEIGHT / g.tall.max(1.0));
-    let fresh = 1.0 - (own.since as f32 / 0.9).clamp(0.0, 1.0);
+    let fresh = 1.0 - (own.run.since as f32 / 0.9).clamp(0.0, 1.0);
     if fresh > 0.0 {
         o.text("ANOTHER ONE", [middle, foot - 130.0 * k], Align::Middle, 34.0 * k, faded(AMBER, 2.0 * fresh));
     }
     let hints: &[&str] = match p.device {
-        _ if own.next > 0 || own.clock > 6.0 => &[],
+        _ if own.run.next > 0 || own.run.clock() > 6.0 => &[],
         Device::Pad if own.by_hand => &["LEFT STICK: LEAN. RIGHT TRIGGER: LIFT", "HALF WAY HOLDS IT UP"],
         Device::Pad => &["LEFT STICK: GO. LET GO: STOP", "RIGHT STICK: TURN, UP AND DOWN"],
-        Device::Remote => &["SLIDE AND HOLD: GO THAT WAY. LIFT: STOP", "PRESS: HIGHER"],
+        Device::Remote => &["RING: GO THAT WAY. LET GO: STOP", "MIDDLE: UP. PLAY / PAUSE: DOWN"],
         Device::Touch => &["SLIDE AND HOLD: GO THAT WAY. LIFT: STOP"],
         _ if own.by_hand => &["ARROWS: LEAN. W S: LIFT", "HALF WAY HOLDS IT UP"],
         _ => &["ARROWS: GO. LET GO: STOP", "A D: TURN. W S: UP AND DOWN"],

@@ -8,6 +8,7 @@ mod base;
 mod city;
 mod bake;
 mod company;
+mod conifer;
 mod clear;
 mod crowd;
 mod fields;
@@ -16,10 +17,14 @@ mod hill_shadow;
 mod kit;
 mod laid;
 mod made;
+mod neighbourhood;
+mod porches;
 mod paint;
 mod patches;
 mod places;
 mod plants;
+mod ski;
+pub(crate) mod skyline;
 mod towns;
 pub use towns::{PARKED_CAR, has_cars, parked_cars};
 
@@ -37,9 +42,10 @@ use crate::{Camera, FRAME_WGSL, Gpu, LIGHT_WGSL, Light};
 use arrive::{Arrival, Arrived, Prepared};
 use clear::Built;
 use crowd::{Crowd, ORIGINS, Placed, ROOM};
-use hill_shadow::{Casting, HillShade};
+use hill_shadow::{HillShade, Pending};
 use kit::{Corner, Kit};
 use made::{Made, Point, Strip};
+use neighbourhood::{District, MAX_STREET_LAMPS};
 use paint::{Ink, Paint};
 use patches::{Patch, Squares, Tier, View};
 use places::Places;
@@ -115,6 +121,9 @@ impl Default for Season {
     }
 }
 
+/// Contact and short recovery strip for up to two cars, relative to this camera.
+pub(crate) type Tyres = [[[f32;4];2];8];
+
 /// Keep in step with `Land` in land.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -124,10 +133,14 @@ struct LandUniforms {
     runway: [f32; 4],
     grass: [f32; 4],
     grass_cell: [f32; 4],
+    grass_near: [f32; 4],
+    grass_planes: [f32; 4],
     trees: [f32; 4],
     rotor: [f32; 4],
     look: [f32; 4],
+    panels: [[f32; 4]; 64],
     wash: [[f32; 4]; WASH],
+    tyres: Tyres,
 }
 
 #[repr(C)]
@@ -136,6 +149,9 @@ struct Glow {
     at: [f32; 4],
     light: [f32; 4],
 }
+
+/// How far a street lamp lights the road round it, metres.
+const LAMP_REACH: f32 = 11.0;
 
 /// Distances that depend on what the machine can afford, metres.
 struct Budget {
@@ -146,8 +162,8 @@ struct Budget {
     simple: f32,
     /// Passed to `Squares`: the land's triangles halve in size each time this doubles.
     fineness: f64,
-    /// Side of the square of grass, cells, and metres to a cell.
-    grass: (u32, f32),
+    /// Near fine and mid squares of grass, scrub and small stones: cells to a side, and metres to a cell.
+    grass: [(u32, f32); 2],
     /// Cells to a side of each of the five squares of broken ice: see ice.wgsl.
     seracs: u32,
     /// How far off big roads and railways are drawn, then streets and car parks, then buildings; and the least
@@ -156,10 +172,16 @@ struct Budget {
     lanes: f32,
     buildings: f32,
     least: f32,
+    /// Streamed street-level furniture (street lights, signs, hydrants, poles, parked cars): horizontal range,
+    /// altitude ceiling above ground, chunks streamed per frame while moving, and visible instance cap.
+    street_sight: f32,
+    street_ceiling: f32,
+    street_chunks: usize,
+    street_max: usize,
 }
 
-const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: (110, 2.1), seracs: 72, big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022 };
-const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: (180, 1.7), seracs: 104, big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016 };
+const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: [(84, 0.72), (110, 2.1)], seracs: 72, big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022, street_sight: 420.0, street_ceiling: 420.0, street_chunks: 1, street_max: 450 };
+const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: [(132, 0.56), (180, 1.7)], seracs: 104, big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016, street_sight: 680.0, street_ceiling: 650.0, street_chunks: 2, street_max: 1_200 };
 
 impl Budget {
     /// A long lens brings far trees close, and shows few of them at once.
@@ -176,6 +198,71 @@ fn budget(gpu: &Gpu) -> &'static Budget {
 
 /// Grass is drawn below this height above the ground.
 const GRASS_CEILING: f64 = 200.0;
+// Five triangles in the field. In the inner square, three groups of
+// nine curved blades with three triangles apiece. Keep in step with grass.wgsl.
+const FIELD: u32 = 5 * 3;
+const CONTACT: u32 = 7 * 6; // One quad for each distinct close root.
+const BLADES: u32 = 3 * 9 * 9;
+
+// Two points at the root, two at the knee, one tip. Adjacent triangles
+// share the wind, lighting and tyre calculations at their common corners.
+// The first FIELD vertex numbers belong to the non-indexed field draw.
+// Pad the upload to four bytes. Only BLADES indices are drawn.
+fn blade_indices() -> [u16; BLADES as usize + 1] {
+    let order = [0,1,2, 2,1,3, 2,3,4];
+    core::array::from_fn(|i| if i < BLADES as usize { FIELD as u16 + (i/9) as u16 * 5 + order[i%9] } else { 0 })
+}
+
+// Horizontal wedge enclosing all four corner rays, independent of ground
+// elevation. A steep view can see behind the horizontal eye direction:
+// in that case leave all cells to the ordinary vertex and clip tests.
+fn grass_planes(camera: &Camera, aspect: f64) -> [f32;4] {
+    let forward = camera.att.forward();
+    let axis = forward.flat().unit_or(V3::ZERO);
+    let side = V3::UP.cross(axis);
+    let height = guns_core::math::tan(camera.fov_y*0.5);
+    let mut slopes = [0_f64;2];
+    for x in [-1.,1.] {
+        for y in [-1.,1.] {
+            let ray = forward + camera.att.right()*(x*height*aspect) + camera.att.up()*(y*height);
+            let ahead = ray.dot(axis);
+            if ahead <= 0.001 { return [0.;4]; }
+            let slope = ray.dot(side)/ahead;
+            slopes[0] = slopes[0].max(-slope);
+            slopes[1] = slopes[1].max(slope);
+        }
+    }
+    let left = (axis*slopes[0]+side).unit();
+    let right = (axis*slopes[1]-side).unit();
+    [left.x as f32,left.z as f32,right.x as f32,right.z as f32]
+}
+
+#[test]
+fn grass_wedge_keeps_the_whole_pane_at_any_height() {
+    for aspect in [0.44,0.89,1.78,3.55] {
+        for (pitch,bank) in [(0.,0.),(-0.42,0.3),(0.85,-1.1),(-1.56,0.)] {
+            let att = guns_core::Quat::from_heading_pitch_bank(2.4,pitch,bank);
+            let camera = Camera { eye: V3::ZERO, att, fov_y: 1.1, near: 0.1 };
+            let [a,b,c,d] = grass_planes(&camera,aspect).map(f64::from);
+            if pitch < -1.5 { assert_eq!([a,b,c,d],[0.;4]); }
+            if pitch == 0. {
+                let off = att.right();
+                assert!((a*off.x+b*off.z).min(c*off.x+d*off.z) < -0.3);
+            }
+            for i in -5..=5 {
+                for j in -5..=5 {
+                    let ray = att.forward()+(att.right()*(aspect*f64::from(i))+att.up()*f64::from(j))
+                        *(guns_core::math::tan(0.55)/5.);
+                    assert!(a*ray.x+b*ray.z >= -1e-6 && c*ray.x+d*ray.z >= -1e-6);
+                }
+            }
+        }
+    }
+}
+
+fn blade_side(side: u32) -> u32 {
+    if side == TV.grass[1].0 { 16 } else { 26 }
+}
 /// And ice below this.
 const SERAC_CEILING: f64 = 700.0;
 const PATCH_ROOM: usize = 512;
@@ -185,9 +272,12 @@ struct Pipelines {
     /// Whole, going and coming: see `crowd::Fade`.
     scenery: [wgpu::RenderPipeline; 4],
     grass: wgpu::RenderPipeline,
+    contact: wgpu::RenderPipeline,
     seracs: wgpu::RenderPipeline,
     lamps: wgpu::RenderPipeline,
     made: wgpu::RenderPipeline,
+    /// Snow thrown up beside the roads.
+    banks: wgpu::RenderPipeline,
     runways: wgpu::RenderPipeline,
     /// Near and far: see towns.rs.
     buildings: [wgpu::RenderPipeline; 2],
@@ -207,6 +297,7 @@ impl Blown {
 }
 
 pub struct Land {
+    pub(crate) tyres: Tyres,
     pub season: Season,
     pub blown: Blown,
     /// How hard the noise of jets shakes canvas and flags, 0 to 1.
@@ -219,6 +310,7 @@ pub struct Land {
     /// A small light that somebody has left on the ground: where, and its colour.
     pub torch: Option<(V3, [f32; 3])>,
     /// Where a low jet has just gone over: see [`guns_life::Picture::wash`].
+    pub(crate) panels: Vec<[f32;4]>,
     pub(crate) wash: Vec<(V3, f32, f32)>,
     pub hills: Hills,
     /// Where the sun may soon jump to, when that is known.
@@ -235,6 +327,7 @@ pub struct Land {
     /// Clamped and slanting, repeating and slanting, clamped and plain.
     samplers: [wgpu::Sampler; 3],
     patch_indices: wgpu::Buffer,
+    blade_indices: wgpu::Buffer,
     patches: wgpu::Buffer,
     placed: wgpu::Buffer,
     origins: wgpu::Buffer,
@@ -252,29 +345,46 @@ struct Drawn {
     /// Patches in each tier, as they lie in the buffer.
     tiers: [core::ops::Range<u32>; 3],
     grass: u32,
+    blades: u32,
     /// Cells of broken ice.
     seracs: u32,
     lamps: u32,
 }
 
+/// Near-field resources only. The second camera still uses the same terrain,
+/// packed models, road network, lighting, visibility buffers and hill shadows.
+struct LocalScenery {
+    district: District,
+    plants: Plants,
+    paint: Paint,
+    group: wgpu::BindGroup,
+}
+
 struct Loaded {
+    other: Option<Box<LocalScenery>>,
+    views: Vec<wgpu::TextureView>,
     ground: Arc<Ground>,
     squares: Squares,
+    climate: Arc<[u8]>,
     soil: Arc<Soil>,
     outlook: Vec<[f32; 2]>,
     far_water: Vec<f32>,
     kit: Kit,
     places: Places,
+    district: District,
     plants: Plants,
     paint: Paint,
     /// Shadows for another sun being worked out, and whether they are ready.
-    casting: Option<(Casting, bool)>,
+    casting: Option<Pending>,
+    spare: Option<Hills>,
     /// The sun the hills' shadows were worked out for.
     sun: Option<V3>,
     group: wgpu::BindGroup,
     corners: wgpu::Buffer,
     indices: wgpu::Buffer,
     lamps: wgpu::Buffer,
+    /// The feet of the coast's street lamps, and how the ground leans there, east and north.
+    street: Vec<(V3, [f32; 2])>,
     crowd: Crowd,
     built: Option<Standing>,
 }
@@ -321,6 +431,8 @@ impl Land {
             next: None,
             about: None,
             torch: None,
+            panels: Vec::new(),
+            tyres: Tyres::default(),
             wash: Vec::with_capacity(WASH),
             hills: Hills::new(gpu),
             next_sun: None,
@@ -340,6 +452,7 @@ impl Land {
                 sampler("repeats", wgpu::AddressMode::Repeat, slanting),
                 sampler("blended", wgpu::AddressMode::ClampToEdge, 1),
             ],
+            blade_indices: filled(gpu, "blade indices", wgpu::BufferUsages::INDEX, &blade_indices()),
             patch_indices: filled(gpu, "patch indices", wgpu::BufferUsages::INDEX, &patches::indices()),
             patches: buffer("patches", PATCH_ROOM * size_of::<Patch>()),
             placed: buffer("trees and buildings", ROOM * size_of::<Placed>()),
@@ -359,6 +472,11 @@ impl Land {
             waiting: None,
             frame: Drawn::default(),
         }
+    }
+
+    /// East variation in degrees, including while the detailed ground is streaming.
+    pub fn variation(&self) -> f64 {
+        self.map.variation
     }
 
     /// Make ready to draw this map. It takes a moment, so do it before the first picture where that can be;
@@ -402,7 +520,7 @@ impl Land {
     }
 
     /// Grow one square of trees round this place on the land that waits. False when there are enough.
-    pub fn grow(&mut self, gpu: &Gpu, eye: V3, sun: V3) -> bool {
+    pub fn grow(&mut self, gpu: &Gpu, eye: V3, _sun: V3) -> bool {
         let Some((l, _)) = &mut self.waiting else { return false };
         let sight = budget(gpu).sight as f64;
         if eye.y - l.ground.ceiling(eye.x, eye.z, sight) >= sight {
@@ -410,7 +528,7 @@ impl Land {
         }
         let built = l.built.as_ref().map(|b| b.what.clone());
         let bed = Bed { soil: &l.soil, ground: &l.ground, places: &l.places, built: built.as_deref() };
-        l.plants.grow_one(eye, sun, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed)
+        l.plants.grow_one(eye, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed)
     }
 
     /// Show the land that waits, in place of any that is shown.
@@ -435,8 +553,89 @@ impl Land {
     }
 
     /// Triangles of roads and of buildings in the frame last chosen.
+    /// Submitted land geometry, including the two grass draws and both sides of LOD fades.
+    pub fn geometry(&self) -> (usize, usize) {
+        let Some(l) = &self.loaded else { return (0, 0) };
+        let mut calls = l.crowd.draws.len();
+        let mut triangles = l.crowd.draws.iter().map(|b| b.indices.len() / 3 * b.rows.len()).sum::<usize>();
+        for tier in &self.frame.tiers {
+            calls += usize::from(!tier.is_empty());
+            triangles += tier.len() * self.patch_indices.size() as usize / 6;
+        }
+        for (rows, per_row) in [(self.frame.grass, FIELD / 3), (self.frame.blades, BLADES / 3), (self.frame.blades, CONTACT / 3),
+                                (self.frame.seracs, 2), (self.frame.lamps, 1)] {
+            calls += usize::from(rows > 0);
+            triangles += rows as usize * per_row as usize;
+        }
+        if let Some(b) = &l.built {
+            calls += b.made.calls() + b.buildings.calls() + usize::from(b.made.runways() > 0);
+            triangles += (b.made.triangles() + b.buildings.triangles() + 16 * b.made.runways()) as usize;
+        }
+        (triangles, calls)
+    }
+
+    pub fn building_instances(&self) -> u32 {
+        self.loaded.as_ref().and_then(|l| l.built.as_ref()).map_or(0, |b| b.buildings.instances())
+    }
+
     pub fn built_triangles(&self) -> (u32, u32) {
         self.loaded.as_ref().and_then(|l| l.built.as_ref()).map_or((0, 0), |b| (b.made.triangles(), b.buildings.triangles()))
+    }
+
+    /// Resident plants and submitted scenery instances for the most recent eye.
+    pub fn vegetation_stats(&self) -> (usize, usize) {
+        self.loaded.as_ref().map_or((0,0), |l| (
+            l.plants.squares().map(|q| q.placed.len()).sum(),
+            l.crowd.draws.iter().map(|d| d.rows.len()).sum(),
+        ))
+    }
+
+    /// Streamed street-furniture state: `(loaded_chunks, loaded_items, loaded_lamps)`.
+    pub fn district_stats(&self) -> (usize, usize, usize) {
+        self.loaded.as_ref().map_or((0, 0, 0), |l| l.district.stats())
+    }
+
+    /// Loaded footpaths for on-site capture, from the bottom tread to the verge.
+    pub fn garden_walks(&self) -> impl Iterator<Item=[[f64;2];2]> + '_ {
+        self.loaded.iter().flat_map(|l|l.district.chunks()).flat_map(|c|c.walks.iter().copied())
+    }
+
+    pub(crate) fn drop_other(&mut self) {
+        if let Some(l) = &mut self.loaded { l.other = None; }
+    }
+
+    pub(crate) fn has_other(&self) -> bool {
+        self.loaded.as_ref().is_some_and(|l| l.other.is_some())
+    }
+
+    /// Swap only between submissions, when the previous view is already encoded.
+    pub(crate) fn swap_local(&mut self, gpu: &Gpu) {
+        let Some(l) = &self.loaded else { return };
+        if l.other.is_none() {
+            let paint = Paint::new(gpu, &self.samplers[2]);
+            let group = Loaded::bind(gpu, self, &l.views, &paint);
+            let mut plants = Plants::new(&l.kit, self.season.snow_line as f64).expect("validated scenery kit");
+            plants.clearing = l.plants.clearing;
+            let district = l.district.another();
+            self.loaded.as_mut().unwrap().other = Some(Box::new(LocalScenery { district, plants, paint, group }));
+        }
+        let l = self.loaded.as_mut().unwrap();
+        let other = l.other.as_mut().unwrap();
+        std::mem::swap(&mut l.plants, &mut other.plants);
+        std::mem::swap(&mut l.district, &mut other.district);
+        std::mem::swap(&mut l.paint, &mut other.paint);
+        std::mem::swap(&mut l.group, &mut other.group);
+    }
+
+    /// Reserve the ground under temporary buildings. Regrow the same
+    /// seeded woodland when the players leave the activity.
+    pub fn clearing(&mut self, area:Option<([f64;2],[f64;2])>) {
+        if let Some(l) = &mut self.loaded && l.plants.clearing!=area {
+            l.other = None;
+            l.paint.forget();
+            l.plants.clearing=area;
+            l.plants.forget();
+        }
     }
 
     /// Put these on the ground in place of the last visitors, and clear the trees from around them. Costs
@@ -444,6 +643,7 @@ impl Land {
     pub fn receive(&mut self, visitors: &[Visitor]) -> Result<(), LandError> {
         let Some(l) = self.loaded.as_mut().filter(|l| l.places.visitors() != visitors) else { return Ok(()) };
         l.places.receive(&l.kit, &l.ground, visitors)?;
+        l.other = None;
         l.plants.forget();
         l.paint.forget();
         Ok(())
@@ -458,7 +658,7 @@ impl Land {
 
     /// The same with what covers it, for whatever is to live there.
     pub fn country(&self) -> Option<Arc<Countryside>> {
-        self.loaded.as_ref().map(|l| Arc::new(Countryside { ground: l.ground.clone(), soil: l.soil.clone() }))
+        self.loaded.as_ref().map(|l| Arc::new(Countryside { ground: l.ground.clone(), climate: l.climate.clone(), soil: l.soil.clone() }))
     }
 
     /// The houses, for whoever lives in them.
@@ -477,7 +677,7 @@ impl Land {
         let budget = &budget(gpu).through(camera);
         let aspect = size.0 as f64 / size.1.max(1) as f64;
         let eye = camera.eye;
-        l.shade_hills(gpu, &self.hills, light.sun, self.next_sun, self.at_once);
+        l.shade_hills(gpu, &mut self.hills, light.sun, self.next_sun, self.at_once);
 
         let built = l.built.as_ref().map(|b| b.what.clone());
         // Trees are drawn only from within their range, so high up there are none to tend.
@@ -485,9 +685,10 @@ impl Land {
         let sight = budget.sight as f64;
         if eye.y - l.ground.ceiling(eye.x, eye.z, sight) < sight {
             let bed = Bed { soil: &l.soil, ground: &l.ground, places: &l.places, built: built.as_deref() };
-            l.plants.tend(self.about.map_or(eye, |a| V3 { y: eye.y, ..a }), self.next, light.sun, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed);
+            l.plants.tend(self.about.map_or(eye, |a| V3 { y: eye.y, ..a }), self.next, [self.season.autumn, self.season.winter], sight.max(paint::HALF + 300.0), &bed);
         }
-        let ink = Ink { kit: &l.kit, ground: &l.ground, places: &l.places, plants: &l.plants, built: built.as_deref(), sun: light.sun };
+        l.district.tend(self.about.map_or(eye, |a| V3 { y: eye.y, ..a }), self.next, above_ground, budget, &l.kit, &l.ground, built.as_deref());
+        let ink = Ink { kit: &l.kit, ground: &l.ground, places: &l.places, district: &l.district, plants: &l.plants, built: built.as_deref(), sun: light.sun };
         let middle = l.paint.follow(gpu, encoder, self.about.unwrap_or(eye), &ink);
 
         let patches = l.squares.in_view(camera, aspect);
@@ -499,37 +700,81 @@ impl Land {
         gpu.queue.write_buffer(&self.patches, 0, bytemuck::cast_slice(&rows));
 
         let view = View::new(camera, aspect);
-        l.crowd.gather(gpu, &self.placed, &view, budget, &l.kit, &l.plants, &l.places, self.wash.len() > 1);
+        let full = crowd::thinned(budget.full, l.plants.thickness(eye, &l.kit));
+        l.crowd.gather(gpu, &self.placed, &view, budget, full, &l.kit, &l.plants, &l.places, &l.district, self.wash.len() > 1);
         gpu.queue.write_buffer(&self.origins, 0, bytemuck::cast_slice(&l.crowd.origins));
 
         if let Some(b) = &mut l.built {
             let rows: Vec<[f32; 4]> = b.middles.iter().map(|m| (*m - eye).to_f32()).map(|[x, y, z]| [x, y, z, 0.0]).collect();
             gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&rows));
-            b.made.choose(&view, budget, &b.middles, above_ground);
+            b.made.choose(&view, budget, &b.middles, above_ground, self.season.winter > 0.0);
             b.buildings.choose(&view, budget, &b.middles);
             gpu.queue.write_buffer(&b.strips, 0, bytemuck::cast_slice(&b.made.strips(eye)));
         }
 
-        let glows: Vec<Glow> = if self.season.lamps > 0.0 { l.places.lamps.iter().map(|lamp| lamp.seen_from(eye, self.season.lamps)).collect() } else { Vec::new() };
+        let mut glows: Vec<Glow> = if self.season.lamps > 0.0 { l.places.lamps.iter().map(|lamp| lamp.seen_from(eye, self.season.lamps)).collect() } else { Vec::new() };
+        if self.season.lamps > 0.0 && above_ground <= budget.street_ceiling as f64 {
+            let max_d2 = (budget.street_sight as f64).powi(2);
+            let mut street_count = 0usize;
+            for chunk in l.district.chunks() {
+                if (chunk.center - eye).length_sq() > (budget.street_sight as f64 + chunk.radius).powi(2) {
+                    continue;
+                }
+                for lamp in &chunk.lamps {
+                    if street_count >= MAX_STREET_LAMPS {
+                        break;
+                    }
+                    if (lamp.at - eye).length_sq() <= max_d2 {
+                        glows.push(lamp.seen_from(eye, self.season.lamps));
+                        street_count += 1;
+                    }
+                }
+            }
+        }
+        // Street lamps on the coast come on at dusk: the lamp, and what it lights of the road.
+        let night = (1.0 - (light.sun.y - 0.02) / 0.14).clamp(0.0, 1.0) as f32;
+        if night > 0.0 {
+            for &(foot, slope) in &l.street {
+                let away = (foot - eye).length_sq();
+                if away < 1_600.0 * 1_600.0 {
+                    glows.push(places::Lamp { at: foot + V3::UP * 8.2, radius: 0.55, color: [1.0, 0.74, 0.42] }.seen_from(eye, 5.0 * night));
+                }
+                if away < 420.0 * 420.0 {
+                    let [x, y, z] = (foot + V3::UP * 0.2 - eye).to_f32();
+                    glows.push(Glow { at: [x, y, z, -LAMP_REACH], light: [slope[0], slope[1], 0.0, night] });
+                }
+            }
+        }
         // The lamp itself, and the snow it lights round it.
         let torch = self.torch.iter().flat_map(|&(at, color)| [(0.35, 9.0), (2.4, 0.16)].map(|(radius, gain)| places::Lamp { at, radius, color }.seen_from(eye, gain)));
-        let glows: Vec<Glow> = glows.into_iter().chain(torch).collect();
+        glows.extend(torch);
         gpu.queue.write_buffer(&l.lamps, 0, bytemuck::cast_slice(&glows));
         self.frame.lamps = glows.len() as u32;
 
-        let (side, cell) = budget.grass;
-        // The square of grass lies ahead of the eye and starts a little behind it.
-        let half = side as f64 * cell as f64 * 0.5;
-        let ahead = camera.att.forward().flat().unit_or(V3::ZERO) * (half * 0.85);
-        let first = |v: f64| ((v - half) / cell as f64).floor();
-        let (east, north) = (first(eye.x + ahead.x), first(eye.z + ahead.z));
+        let [(near_side, near_cell), (side, cell)] = budget.grass;
+        // Two concentric squares ahead of the eye: dense grass, scrub and stones within ~30 m, coarser tufts beyond.
+        let forward = camera.att.forward().flat().unit_or(V3::ZERO);
+        let grid_at = |s: u32, c: f32, lead: f64| {
+            let half = s as f64 * c as f64 * 0.5;
+            let ahead = forward * (half * lead);
+            let first = |v: f64| ((v - half) / c as f64).floor();
+            (first(eye.x + ahead.x), first(eye.z + ahead.z))
+        };
+        let (near_east, near_north) = grid_at(near_side, near_cell, 0.70);
+        let (east, north) = grid_at(side, cell, 0.85);
+        // Outer ring matches grass.wgsl's single field grid; `inner * inner` holds the close curved blades.
         self.frame.grass = if above_ground < GRASS_CEILING { side * side } else { 0 };
+
+        let inner = blade_side(side);
+        self.frame.blades = if above_ground.abs() < f64::from(inner) * f64::from(cell) * 0.5 {
+            inner * inner
+        } else { 0 };
 
         // Where broken ice may stand about the eye.
         let icy = |east: f64, north: f64| l.soil.kinds_at(eye.x + east, eye.z + north)[0] > 0.3;
         let near_ice = above_ground < SERAC_CEILING && [(0.0, 0.0), (500.0, 0.0), (-500.0, 0.0), (0.0, 500.0), (0.0, -500.0), (1_200.0, 0.0), (-1_200.0, 0.0), (0.0, 1_200.0), (0.0, -1_200.0)].into_iter().any(|(e, n)| icy(e, n));
         self.frame.seracs = if near_ice { 5 * budget.seracs * budget.seracs } else { 0 };
-        let home = l.ground.map().home();
+        let home = l.ground.map().runways.first().unwrap_or_else(|| maps::CANYON.home());
         let (sin, cos) = home.heading().sin_cos();
         let s = &self.season;
         let uniforms = LandUniforms {
@@ -537,10 +782,16 @@ impl Land {
             paint: [(middle.x - eye.x) as f32, (middle.z - eye.z) as f32, (0.5 / paint::HALF) as f32, 0.0],
             runway: [(home.threshold.x - eye.x) as f32, (home.threshold.z - eye.z) as f32, sin as f32, cos as f32],
             grass: [(east * cell as f64 - eye.x) as f32, (north * cell as f64 - eye.z) as f32, cell, side as f32],
-            grass_cell: [east as f32, north as f32, 0.0, above_ground as f32],
-            trees: [1.0 / budget.sight, budget.full, budget.simple, self.wash.len() as f32],
+            grass_cell: [east as f32, north as f32, inner as f32, above_ground as f32],
+            grass_near: [(near_east * near_cell as f64 - eye.x) as f32, (near_north * near_cell as f64 - eye.z) as f32, near_cell, near_side as f32],
+            grass_planes: grass_planes(camera,aspect),
+            trees: [1.0 / budget.sight, full, budget.simple, self.wash.len() as f32],
             rotor: [(self.blown.at.x - eye.x) as f32, (self.blown.at.z - eye.z) as f32, (self.blown.speed / 12.0).clamp(0.0, 1.0), self.noise.clamp(0.0, 1.0)],
             look: [l.ground.map().height_step as f32, l.ground.map().northern as u32 as f32, budget.seracs as f32, self.season.winter],
+            tyres: self.tyres,
+            panels: std::array::from_fn(|i| self.panels.get(i).map_or([0.;4], |&[x,z,s,c]| {
+                [(f64::from(x)-eye.x) as f32,(f64::from(z)-eye.z) as f32,s,c]
+            })),
             wash: core::array::from_fn(|k| self.wash.get(k).map_or([0.0; 4], |(at, age, strength)| [(at.x - eye.x) as f32, (at.z - eye.z) as f32, *age, *strength])),
         };
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
@@ -577,8 +828,16 @@ impl Land {
             }
         }
         if self.frame.grass > 0 {
+            if self.frame.blades > 0 {
+                pass.set_pipeline(&self.pipelines.contact);
+                pass.draw(0..CONTACT, 0..self.frame.blades);
+            }
             pass.set_pipeline(&self.pipelines.grass);
-            pass.draw(0..21, 0..self.frame.grass);
+            pass.draw(0..FIELD, 0..self.frame.grass);
+            if self.frame.blades > 0 {
+                pass.set_index_buffer(self.blade_indices.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..BLADES, 0, 0..self.frame.blades);
+            }
         }
         if self.frame.seracs > 0 {
             pass.set_pipeline(&self.pipelines.seracs);
@@ -586,6 +845,10 @@ impl Land {
         }
         // Over the finished ground, and hidden by all that stands on it.
         if let Some(b) = &l.built {
+            if b.made.has_banks() {
+                pass.set_pipeline(&self.pipelines.banks);
+                b.made.draw_banks(pass, &self.squares);
+            }
             pass.set_pipeline(&self.pipelines.made);
             b.made.draw(pass, &self.squares);
             if b.made.runways() > 0 {
@@ -610,10 +873,41 @@ impl Land {
 /// The land as those who live on it know it.
 pub struct Countryside {
     ground: Arc<Ground>,
+    climate: Arc<[u8]>,
     soil: Arc<Soil>,
 }
 
+// Bilinear texel centres and the same transition as coast_cold in land.wgsl.
+fn winter_fraction(climate: &[u8], east: f64, north: f64) -> f64 {
+    if climate.is_empty() { return 1.; }
+    let side = climate.len().isqrt();
+    let texel = |m: f64| ((m / (2.*guns_world::NEAR_HALF) + 0.5) * side as f64 - 0.5)
+        .clamp(0., (side-1) as f64);
+    let (x,z) = (texel(east),texel(north));
+    let row = |j: usize| {
+        let at = |i: usize| f64::from(climate[j*side + i]);
+        let i = x as usize;
+        at(i) + (at((i+1).min(side-1)) - at(i))*x.fract()
+    };
+    let j = z as usize;
+    let zone = (row(j) + (row((j+1).min(side-1)) - row(j))*z.fract()) / 51.;
+    1. - guns_core::math::smoothstep(zone,1.,2.)
+}
+
+#[test]
+fn coast_snow_follows_the_rendered_zone_between_texel_centres() {
+    let half = guns_world::NEAR_HALF;
+    let zones = [51,51,102,102];
+    assert_eq!(winter_fraction(&zones,0.,-half),1.);
+    assert_eq!(winter_fraction(&zones,0.,0.),0.5);
+    assert_eq!(winter_fraction(&zones,0.,half),0.);
+    assert_eq!(winter_fraction(&[],0.,0.),1.);
+}
+
 impl guns_life::Country for Countryside {
+    fn winter_fraction(&self, east: f64, north: f64) -> f64 {
+        winter_fraction(&self.climate, east, north)
+    }
     fn height(&self, east: f64, north: f64) -> f64 {
         self.ground.height(east, north)
     }
@@ -646,27 +940,47 @@ impl Standing {
 }
 
 impl Loaded {
-    fn new(gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>, land: &Land) -> Result<(Loaded, HillShade), LandError> {
-        let Arrived { pictures, ground, soil, outlook, far_water, shade, laid } = arrival.arrived();
-        let built = built.map(|files| Standing::new(gpu, files, laid, &ground)).transpose()?;
-        let kit = Kit::read(scenery, gpu.quality.detail > 0)?;
-        let places = Places::new(&kit, &ground, Some(&soil), built.as_ref().map(|b| &*b.what))?;
-        let plants = Plants::new(&kit, land.season.snow_line as f64)?;
-        let paint = Paint::new(gpu, &land.samplers[2]);
-        let mut views: Vec<wgpu::TextureView> = pictures.iter().map(|t| t.create_view(&Default::default())).collect();
+    fn bind(gpu: &Gpu, land: &Land, views: &[wgpu::TextureView], paint: &Paint) -> wgpu::BindGroup {
         // The kinds of ground come last in both lists.
-        let kinds = views.pop().expect("there are several");
-        views.push(paint.view.clone());
+        let (kinds, terrain) = views.split_last().expect("terrain textures");
+
         let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: land.uniforms.as_entire_binding() }];
         entries.extend((1..).zip(&land.samplers).map(|(binding, s)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::Sampler(s) }));
-        entries.extend((4..).zip(&views).map(|(binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
+        entries.extend((4..).zip(terrain.iter().chain([&paint.view])).map(|(binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
         entries.push(wgpu::BindGroupEntry { binding: 12, resource: land.origins.as_entire_binding() });
         entries.push(wgpu::BindGroupEntry { binding: 14, resource: land.squares.as_entire_binding() });
-        entries.push(wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&kinds) });
-        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("land"), layout: &land.layout, entries: &entries });
+        entries.push(wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(kinds) });
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("land"), layout: &land.layout, entries: &entries })
+    }
 
-        let most_lamps = (places.lamps.len() + 2) * size_of::<Glow>();
+    fn new(gpu: &Gpu, arrival: Arrival, scenery: &[u8], built: Option<[&[u8]; 2]>, land: &Land) -> Result<(Loaded, HillShade), LandError> {
+        let Arrived { pictures, ground, climate, soil, outlook, far_water, shade, laid } = arrival.arrived();
+        let built = built.map(|files| Standing::new(gpu, files, laid, &ground)).transpose()?;
+        let mut kit = Kit::read(scenery, gpu.quality.detail > 0)?;
+        if *ground.map() == maps::PACIFIC {
+            kit.coast(gpu.quality.detail > 0);
+        }
+        let mut places = Places::new(&kit, &ground, Some(&soil), built.as_ref().map(|b| &*b.what))?;
+        if *ground.map() == maps::ALASKA {
+            ski::lifts(&mut kit, &mut places, &ground)?;
+        }
+        let district = District::new(&ground, built.as_ref().map(|b| &*b.what), places.origins[4]);
+        let plants = Plants::new(&kit, land.season.snow_line as f64)?;
+        let paint = Paint::new(gpu, &land.samplers[2]);
+        let views: Vec<wgpu::TextureView> = pictures.iter().map(|t| t.create_view(&Default::default())).collect();
+        let group = Self::bind(gpu, land, &views, &paint);
+
+        let street: Vec<_> = built.iter().filter(|_| *ground.map() == maps::PACIFIC).flat_map(|b| &b.what.towns.buildings)
+            .filter(|b| b.build == guns_world::towns::Build::Glasshouse)
+            .map(|b| {
+                let [x, z] = b.at.map(f64::from);
+                let lean = |dx: f64, dz: f64| ((ground.height(x + dx, z + dz) - ground.height(x - dx, z - dz)) / 12.0) as f32;
+                (V3 { x, y: ground.height(x, z), z }, [lean(6.0, 0.0), lean(0.0, 6.0)])
+            })
+            .collect();
+        let most_lamps = (places.lamps.len() + MAX_STREET_LAMPS + 2 + 2 * street.len()) * size_of::<Glow>();
         let loaded = Loaded {
+            other: None, views,
             squares: Squares::new(&ground, budget(gpu).fineness),
             corners: filled::<Corner>(gpu, "scenery corners", wgpu::BufferUsages::VERTEX, &kit.corners),
             indices: filled(gpu, "scenery indices", wgpu::BufferUsages::INDEX, &kit.indices),
@@ -676,16 +990,20 @@ impl Loaded {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
+            street,
             outlook,
             far_water,
             sun: Some(shade.sun),
             casting: None,
+            spare: None,
             crowd: Crowd::default(),
             built,
             ground,
+            climate: climate.into(),
             soil: Arc::new(soil),
             kit,
             places,
+            district,
             plants,
             paint,
             group,
@@ -695,29 +1013,33 @@ impl Loaded {
 
     /// Have the hills' shadows right for this sun, or on the way to it, and with nothing better to do get ready
     /// for the next.
-    fn shade_hills(&mut self, gpu: &Gpu, hills: &Hills, sun: V3, next: Option<V3>, at_once: bool) {
-        let wanted = if self.sun == Some(sun) { next.filter(|n| *n != sun) } else { Some(sun) };
-        let Some(wanted) = wanted else { return };
-        let now = wanted == sun;
-        let casting = match &mut self.casting {
-            Some((c, _)) if c.sun == wanted => self.casting.as_mut(),
-            casting => Some(casting.insert((Casting::new(self.ground.map().height_step, wanted), false))),
-        };
-        let Some((casting, ready)) = casting else { return };
-        if !*ready {
-            let rows = if at_once { usize::MAX } else if now { ROWS_NOW } else { ROWS_AHEAD };
-            *ready = casting.go([&self.ground.near, &self.ground.far], &self.outlook, rows);
+    fn shade_hills(&mut self, gpu: &Gpu, hills: &mut Hills, sun: V3, next: Option<V3>, at_once: bool) {
+        // A driving clock advances every tick. Finish a nearby cast instead of
+        // restarting its first rows forever. Direct lighting still tracks every tick.
+        let close = |a: V3, b: V3| a == b || (!at_once && (a-b).length_sq() < 0.004 * 0.004);
+        let now = self.sun.is_none_or(|lit| !close(lit,sun));
+        let target = if now { Some(sun) } else { next.filter(|n| !close(*n,sun)) };
+        let Some(target) = target else { return };
+        if self.casting.as_ref().is_none_or(|p| !close(p.cast.sun,target)) {
+            self.casting = Some(Pending::new(self.ground.map().height_step,target));
         }
-        if now && *ready && let Some((casting, _)) = self.casting.take() {
-            self.sun = Some(sun);
+        let rows = if at_once { usize::MAX } else if now { ROWS_NOW } else { ROWS_AHEAD };
+        let pending = self.casting.as_mut().unwrap();
+        let ready = pending.advance(gpu, &mut self.spare, [&self.ground.near, &self.ground.far], &self.outlook, &self.far_water, rows);
+        if now && ready {
+            self.sun = Some(pending.cast.sun);
             self.paint.forget();
-            hills.show(gpu, &casting.done(&self.far_water));
+            if let Some(other) = &mut self.other { other.paint.forget(); }
+            let next = self.spare.as_mut().expect("completed hill maps");
+            next.generation = hills.generation.wrapping_add(1);
+            std::mem::swap(hills, next);
+            self.casting = None;
         }
     }
 }
 
 /// Rows of the hills' shadows worked out with each picture while somebody waits for them, and while nobody does.
-const ROWS_NOW: usize = 260;
+const ROWS_NOW: usize = 64;
 const ROWS_AHEAD: usize = 40;
 
 /// Keep in step with `fallen` in land.wgsl.
@@ -749,10 +1071,45 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 #[derive(Clone, Copy, PartialEq)]
 enum Goes {
     Solid,
+    /// A solid ridge with a loose fringe blended into the ground below.
+    Windrow,
     /// A thin sheet over what is there.
     Sheet,
     /// Light added to it.
     Glow,
+}
+
+// The wheel contact and road paint read the same survey. The negative
+// and positive approaches are mirror images about the pump island.
+fn forecourt_wgsl(map: &Map) -> String {
+    use guns_world::access::{BAY, FUEL_STOPS, LANE_OFFSET, PATCHES, PUMP};
+    use std::fmt::Write;
+    let [left, right, low, high, slope] = PATCHES[2];
+    debug_assert_eq!(PATCHES[0], [left, right, -high, -low, -slope]);
+    let mut text = format!("const PUMP_X = {PUMP:.3}; const BAY_OFFSET = {LANE_OFFSET:.3}; const BAY_END = {:.3};", BAY[1]);
+    writeln!(text, "const DRIVE_BOUNDS = vec4f({left}.,{right}.,{low}.,{high}.); const DRIVE_SLOPE = {slope}.;").unwrap();
+    writeln!(text, "const HAS_STATIONS = {}; const SITE_COUNT = {}u; const STATIONS = array(", *map == guns_world::maps::ALASKA, FUEL_STOPS.len()).unwrap();
+    for f in FUEL_STOPS {
+        let [x,z] = f.point(0.,0.);
+        let [u,v] = f.point(1.,0.);
+        writeln!(text, "vec4f({x:.6},{z:.6},{:.9},{:.9}),", u-x, v-z).unwrap();
+    }
+    text.push_str(");\n");
+    text
+}
+
+fn rc_pavement_wgsl(map: &Map) -> String {
+    use guns_world::base::{rc_start, RC_GATES, GATE_HALF_WIDTH, GATE_DEPTH};
+    let start = rc_start(map);
+    let [x,z] = start.unwrap_or_default();
+    let gates = RC_GATES.map(|[u,v]| format!("vec2f({u:.3},{v:.3})")).join(",");
+    format!("const HAS_RC = {}; const RC_START = vec2f({x:.3},{z:.3}); const RC_GATES = array({gates});
+             const RC_HALF_WIDTH = {GATE_HALF_WIDTH:.3}; const RC_DEPTH = {GATE_DEPTH:.3};", start.is_some())
+        + "\n" + include_str!("../shaders/land/odyssey.wgsl")
+}
+
+fn north_wgsl() -> String {
+    [ski::wgsl().as_str(), include_str!("../shaders/land/north.wgsl")].concat()
 }
 
 fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: bool) -> Pipelines {
@@ -778,7 +1135,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
-                depth_write_enabled: Some(goes == Goes::Solid),
+                depth_write_enabled: Some(matches!(goes, Goes::Solid | Goes::Windrow)),
                 depth_compare: Some(DEPTH_COMPARE),
                 stencil: Default::default(),
                 bias: Default::default(),
@@ -792,7 +1149,7 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
                     format: HDR_FORMAT,
                     blend: match goes {
                         Goes::Solid => None,
-                        Goes::Sheet => Some(wgpu::BlendState::ALPHA_BLENDING),
+                        Goes::Windrow | Goes::Sheet => Some(wgpu::BlendState::ALPHA_BLENDING),
                         Goes::Glow => Some(wgpu::BlendState { color: add, alpha: add }),
                     },
                     write_mask: wgpu::ColorWrites::ALL,
@@ -807,29 +1164,36 @@ fn pipelines(gpu: &Gpu, groups: [&wgpu::BindGroupLayout; 3], map: &Map, thick: b
     let two = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
     let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4];
     let placed = wgpu::vertex_attr_array![3 => Float32x4, 4 => Snorm16x2, 5 => Unorm8x4, 6 => Float32, 7 => Uint32];
-    let ground = shader("ground", &[&jet_shadow, parcels, pavement, &guns_world::bars::wgsl(), include_str!("../shaders/land/north.wgsl"), include_str!("../shaders/land/ground.wgsl")]);
+    let winter = gpu.winter.as_deref().unwrap_or(include_str!("../shaders/land/winter.wgsl"));
+    let pacific = ("PACIFIC", f64::from(*map == maps::PACIFIC));
+    let ground = shader("ground", &[&jet_shadow, winter, parcels, pavement, &guns_world::bars::wgsl(),
+        &north_wgsl(), include_str!("../shaders/land/ground.wgsl")]);
     let scenery = shader("scenery", &[&jet_shadow, include_str!("../shaders/land/scenery.wgsl")]);
     let grass = shader("grass", &[&jet_shadow, parcels, pavement, foot, include_str!("../shaders/land/grass.wgsl")]);
     let seracs = shader("seracs", &[&jet_shadow, foot, include_str!("../shaders/land/ice.wgsl")]);
     let lamps = shader("lamps", &[include_str!("../shaders/land/lamps.wgsl")]);
-    let made = shader("roads", &[&jet_shadow, include_str!("../shaders/land/made.wgsl")]);
-    let runways = shader("runways", &[&jet_shadow, include_str!("../shaders/land/runway.wgsl")]);
+    let bays = forecourt_wgsl(map);
+    let made = shader("roads", &[&jet_shadow, winter, &guns_world::gravel::wgsl(), &guns_world::water::wgsl(), &bays, &rc_pavement_wgsl(map), include_str!("../shaders/land/made.wgsl")]);
+    let runways = shader("runways", &[&jet_shadow, &rc_pavement_wgsl(map), include_str!("../shaders/land/runway.wgsl")]);
     let buildings = shader("buildings", &[&jet_shadow, include_str!("../shaders/land/buildings.wgsl")]);
     let point = wgpu::vertex_attr_array![0 => Sint16x4, 1 => Snorm8x2, 2 => Uint8x2];
     let origin = wgpu::vertex_attr_array![3 => Float32x4];
     let strip = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Uint8x4, 3 => Uint8x4, 4 => Float32x2];
     let block = wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Uint16x2, 2 => Uint8x2, 3 => Uint16];
+    let rich = ("RICH", f64::from(gpu.quality.detail > 0));
     Pipelines {
-        ground: [2.0, 1.0, 0.0].map(|tier| pipeline("ground", (&ground, "fs"), &[("TIER", tier), ("NORTHERN", map.northern as u32 as f64)], &[rows(size_of::<Patch>(), each_one, &two)], Goes::Solid)),
+        ground: [2.0, 1.0, 0.0].map(|tier| pipeline("ground", (&ground, "fs"), &[pacific, rich, ("TIER", tier), ("NORTHERN", map.northern as u32 as f64)], &[rows(size_of::<Patch>(), each_one, &two)], Goes::Solid)),
         scenery: [("fs", 0.0), ("fs_near", 0.0), ("fs_changing", 0.0), ("fs_changing", 1.0)].map(|(entry, coming)| {
-            pipeline("scenery", (&scenery, entry), &[("COMING", coming)], &[rows(size_of::<Corner>(), each_corner, &corner), rows(size_of::<Placed>(), each_one, &placed)], Goes::Solid)
+            pipeline("scenery", (&scenery, entry), &[pacific, ("COMING", coming), ("CUT_LEAVES", f64::from(entry == "fs_near")), rich], &[rows(size_of::<Corner>(), each_corner, &corner), rows(size_of::<Placed>(), each_one, &placed)], Goes::Solid)
         }),
         seracs: pipeline("seracs", (&seracs, "fs"), &[], &[], Goes::Solid),
-        grass: pipeline("grass", (&grass, "fs"), &[], &[], Goes::Solid),
+        contact: pipeline("scrub contact", (&grass, "contact"), &[pacific, ("CONTACT", 1.)], &[], Goes::Sheet),
+        grass: pipeline("grass", (&grass, "fs"), &[pacific], &[], Goes::Solid),
         lamps: pipeline("lamps", (&lamps, "fs"), &[], &[rows(size_of::<Glow>(), each_one, &two)], Goes::Glow),
-        made: pipeline("roads", (&made, "fs"), &[], &[rows(size_of::<Point>(), each_corner, &point), rows(16, each_one, &origin)], Goes::Sheet),
+        made: pipeline("roads", (&made, "fs"), &[pacific, rich, ("DETAILED_GRAVEL", f64::from(gpu.quality.detail > 0))], &[rows(size_of::<Point>(), each_corner, &point), rows(16, each_one, &origin)], Goes::Sheet),
+        banks: pipeline("snow beside the roads", (&made, "fs_bank"), &[pacific, rich, ("BANK_SAMPLES", f64::from(gpu.quality.samples))], &[rows(size_of::<Point>(), each_corner, &point), rows(16, each_one, &origin)], Goes::Windrow),
         runways: pipeline("runways", (&runways, "fs"), &[], &[rows(size_of::<Strip>(), each_one, &strip)], Goes::Sheet),
-        buildings: [0.0, 1.0].map(|far| pipeline("buildings", (&buildings, "fs"), &[("FAR", far)], &[rows(size_of::<Block>(), each_one, &block)], Goes::Solid)),
+        buildings: [0.0, 1.0].map(|far| pipeline("buildings", (&buildings, "fs"), &[("FAR", far), rich, pacific], &[rows(size_of::<Block>(), each_one, &block)], Goes::Solid)),
     }
 }
 
@@ -866,4 +1230,128 @@ fn write(gpu: &Gpu, texture: &wgpu::Texture, level: u32, side: usize, first_row:
     );
     // Hand each picture over before making the next, so that no more than one waits in memory.
     gpu.queue.submit([]);
+}
+
+#[test]
+fn contact_quads_visit_each_close_root_once() {
+    let mut counts = [0; 7];
+    for i in 0..CONTACT {
+        let quad = i / 6;
+        let vertex = if quad == 0 { 0 } else { 45 + (quad-1)*15 };
+        let group = vertex / 45;
+        let tuft = vertex % 45 / 15;
+        counts[(group + 2*tuft) as usize] += 1;
+    }
+    assert_eq!(counts, [6; 7]);
+}
+
+#[test]
+fn curved_grass_fits_the_seven_triangle_field_budget() {
+    // Decode the indexed draw as the shader does. Every old corner still
+    // belongs to the same group, seed and bend point.
+    let indices = blade_indices();
+    assert_eq!(size_of_val(&indices) % 4, 0);
+    for (i, index) in indices.into_iter().take(BLADES as usize).enumerate() {
+        let v = usize::from(index) - FIELD as usize;
+        assert_eq!((v/45, v/5, v%5), (i/81, i/9, [0,1,2,2,1,3,2,3,4][i%9]));
+    }
+    let mut roots = [0; 7];
+    for blade in indices[..BLADES as usize].as_chunks::<9>().0 {
+        let root = |index: u16| {
+            let v = usize::from(index) - FIELD as usize;
+            if v < 45 { 0 } else { v / 45 + 2 * (v % 45 / 15) }
+        };
+        assert!(blade.iter().all(|&v| root(v) == root(blade[0])));
+        roots[root(blade[0])] += 1;
+    }
+    assert_eq!(roots, [9, 3, 3, 3, 3, 3, 3]);
+    // A stone reuses the first five sprays. The two vertices of each
+    // vertical edge must coincide with the next face, including the wrap.
+    let rim = |v: u16| {
+        let corner = v - FIELD as u16;
+        let point = corner % 5;
+        ((corner/5 + point%2)%5,point/2)
+    };
+    let faces = &indices[..5*9];
+    for i in 0..5 {
+        let face = &faces[i*9..][..9];
+        let next = &faces[(i+1)%5*9..][..9];
+        assert_eq!(rim(face[1]),rim(next[0]));
+        assert_eq!(rim(face[5]),rim(next[2]));
+        assert_eq!(rim(face[8]).1,2);
+    }
+    for (side, cell) in [TV.grass[1], MAC.grass[1]] {
+        let inner = blade_side(side);
+        assert_eq!(inner % 2, 0);
+        assert!(FIELD * side * side + BLADES * inner * inner <= 21 * side * side);
+        // Leave at least a cell for the outermost stem to disappear
+        // before the inner square advances to the next world cell.
+        let radius = (inner as f32 * 0.5 - 1.) * cell;
+        assert!((14.0..22.0).contains(&radius));
+    }
+}
+
+#[cfg(all(test,any(target_vendor="apple",target_os="linux")))]
+#[test]
+fn pass_shaders_validate_in_both_precisions() {
+    use wgpu::naga::{front::wgsl,valid::{Capabilities,ValidationFlags,Validator}};
+    let shadow = ground_shadow_wgsl(2);
+    let bars = guns_world::bars::wgsl();
+    for (scalar,capabilities) in [("f32",Capabilities::empty()),("f16",Capabilities::SHADER_FLOAT16)] {
+        let enable = if scalar == "f16" { "enable f16;" } else { "" };
+        let aliases = format!("{enable}\nalias half = {scalar}; alias half2 = vec2<{scalar}>; alias half3 = vec3<{scalar}>; alias half4 = vec4<{scalar}>;\n");
+        // Contact shadows and tyre tracks multiply the road in their own pass.
+        let shade=["diagnostic(off, derivative_uniformity);\n",&aliases,FRAME_WGSL,LIGHT_WGSL,
+            include_str!("../shaders/life/shade.wgsl"),"\nconst THICK = true;\n"].concat();
+        let module=wgsl::parse_str(&shade).unwrap_or_else(|e|panic!("{}",e.emit_to_string(&shade)));
+        Validator::new(ValidationFlags::all(),capabilities).validate(&module)
+            .unwrap_or_else(|e|panic!("{}",e.emit_to_string(&shade)));
+        let common = ["diagnostic(off, derivative_uniformity);\n",&aliases,FRAME_WGSL,LIGHT_WGSL,
+            include_str!("../shaders/land/land.wgsl"),&shadow].concat();
+        let roads = [include_str!("../shaders/land/parcels.wgsl"),
+            include_str!("../shaders/land/pavement.wgsl")].concat();
+        let body = ["diagnostic(off, derivative_uniformity);\n",&aliases,FRAME_WGSL,LIGHT_WGSL,
+            &guns_world::gravel::wgsl(),include_str!("../shaders/life/pose.wgsl"),
+            include_str!("../shaders/life/body.wgsl"),"\nconst THICK = true;\n"].concat();
+        let land = |parts: &[&str]| format!("{common}{}\nconst THICK = true;\n",parts.concat());
+        for (source, detailed, pacific) in [
+            (land(&[include_str!("../shaders/land/winter.wgsl"),&guns_world::gravel::wgsl(),
+                &guns_world::water::wgsl(),&forecourt_wgsl(&guns_world::maps::PACIFIC),
+                &rc_pavement_wgsl(&guns_world::maps::PACIFIC),include_str!("../shaders/land/made.wgsl")]), true, true),
+            (land(&[&rc_pavement_wgsl(&guns_world::maps::ALASKA),include_str!("../shaders/land/runway.wgsl")]), false, false),
+            (land(&[&rc_pavement_wgsl(&guns_world::maps::CANYON),include_str!("../shaders/land/runway.wgsl")]), false, false),
+            (land(&[include_str!("../shaders/land/buildings.wgsl")]), true, false),
+            (land(&[include_str!("../shaders/land/scenery.wgsl")]), true, false),
+            (body, true, false),
+            (land(&[&roads,include_str!("../shaders/land/foot.wgsl"),include_str!("../shaders/land/grass.wgsl")]), false, false),
+            (land(&[include_str!("../shaders/land/winter.wgsl"),&roads,&bars,&north_wgsl(),include_str!("../shaders/land/ground.wgsl")]), true, false),
+        ] {
+            let module = wgsl::parse_str(&source).unwrap_or_else(|e|panic!("{}",e.emit_to_string(&source)));
+            let info = Validator::new(ValidationFlags::all(),capabilities).validate(&module)
+                .unwrap_or_else(|e|panic!("{}",e.emit_to_string(&source)));
+            if detailed {
+                assert!(module.overrides.iter().any(|(_, o)| o.name.as_deref() == Some("RICH")));
+                for rich in [0., 1.] {
+                    let mut constants = wgpu::naga::back::PipelineConstants::default();
+                    constants.insert("RICH".to_owned(), rich);
+                    if pacific {
+                        constants.insert("PACIFIC".to_owned(), 1.);
+                    }
+                    let (specialized, _) = wgpu::naga::back::pipeline_constants::process_overrides(
+                        &module, &info, None, &constants).unwrap();
+                    Validator::new(ValidationFlags::all(),capabilities).validate(&specialized)
+                        .unwrap_or_else(|e|panic!("RICH={rich}: {}",e.emit_to_string(&source)));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn local_ground_paint_validates() {
+    use wgpu::naga::{front::wgsl,valid::{Capabilities,ValidationFlags,Validator}};
+    let source=include_str!("../shaders/land/paint.wgsl");
+    let module=wgsl::parse_str(source).unwrap_or_else(|e|panic!("{}",e.emit_to_string(source)));
+    Validator::new(ValidationFlags::all(),Capabilities::empty()).validate(&module)
+        .unwrap_or_else(|e|panic!("{}",e.emit_to_string(source)));
 }

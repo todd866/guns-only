@@ -1,5 +1,7 @@
 //! `guns day FOLDER [WIDTHxHEIGHT] [pad|keyboard|remote|touch]` goes through the first day of the sample by script, from door to door
 //! with most of the flight left out, and keeps a picture at each thing that is done.
+//! `guns front FOLDER [WIDTHxHEIGHT] [DEVICE]` keeps a picture of where the game opens: on Monday morning, by the jet, when Monday is
+//! flown, on Wednesday, and when the drone has been round.
 
 use crate::offscreen::Stage;
 use guns_app::foot::guest::Guest;
@@ -97,4 +99,38 @@ pub fn run(args: &[String]) {
         }
     }
     s.keep("end");
+}
+
+pub fn front(args: &[String]) {
+    let folder = args.first().expect("a folder to write in").clone();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let size = crate::size(args.get(1));
+    let device = match args.get(2).map(String::as_str) {
+        Some("remote") => Device::Remote,
+        Some("touch") => Device::Touch,
+        _ => Device::Pad,
+    };
+    let mut stage = Stage::open(size, Quality { scale: 1.0, ..Quality::TV });
+    let ground = stage.load_all(&guns_app::Assets::read_for(Path::new(ASSETS), b"over alaska-day").expect("the game's files")).expect("files that load");
+    for (name, saved) in [("monday", ""), ("by-the-jet", "sample 1 step 3\n"), ("flown", "sample 1 step 3\nsample-did 1 flew:1\n"), ("wednesday", "sample 3 step 1\n"), ("raced", "sample 5\n")] {
+        let mut app = App::new(Box::new(ground.clone()), format!("begun yes\nview chase\nover alaska-day\n{saved}").as_bytes(), false);
+        app.set_shape(size);
+        crate::phone(&mut app, device, size);
+        app.open_front();
+        app.bring_to_life(stage.land());
+        stage.clouds(&app.scene().weather);
+        let mut s = Show { stage, app, device, size, folder: folder.clone(), time: 0.0, kept: 0 };
+        s.push(&[0, 0, 0]);
+        if name == "raced" {
+            s.push(&[button::A]);
+            let mut guest = guns_app::quad::guest::Guest::new(Device::Pad);
+            while let Some(d) = s.app.drone().filter(|_| s.app.page() == guns_app::Page::Flying) {
+                let input = guest.input(d);
+                s.go(input);
+            }
+            s.push(&[0]);
+        }
+        s.keep(name);
+        stage = s.stage;
+    }
 }

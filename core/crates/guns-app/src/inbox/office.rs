@@ -454,6 +454,7 @@ impl Office {
             heads.push(format!("ATTACHED TO: {}", mail.subject));
         }
         let top = t + (14.0 + title.len() as f32 * 17.0 + heads.len() as f32 * 13.0 + 16.0) * u;
+        let body = inbox.filled(key.0, body);
         let mut size = 1.0;
         loop {
             let lines: Vec<String> = body.lines().flat_map(|line| wrapped(line, LETTER * u * size, wide)).collect();

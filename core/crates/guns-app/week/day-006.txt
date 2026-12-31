@@ -1,0 +1,31 @@
+when: SATURDAY 1100
+steps: drive gate-road desk; mail; walk own-jet; fly; drive home
+later: alaska-halo
+
+[fly]
+from: Scheduling
+to: All pilots
+subject: Saturday's schedule
+at: 07:30
+gives: flight alaska-halo
+
+1100 {flight}, cameras only.
+
+Turning tightly is mostly a matter of not going too fast. Monday's river was good practice.
+
+[halo]
+from: Halo
+to: You
+subject: Today
+at: 07:45
+
+I have been round that sky a few times. See you up there.
+
+[van-back]
+from: Motor pool
+to: All drivers
+subject: Van 3 is back
+at: 09:00
+about: van-3
+
+Van 3 is back, and it smells of fish. Nobody has to say anything.

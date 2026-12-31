@@ -1,7 +1,10 @@
-//! Making the game fit a person: size of lettering, units, which hand, which way is up, and which button does
-//! what. All of it is applied to the controls before anything else reads them, so nothing else has to know.
+//! Making the game fit a person: the view, the sound, size of lettering, units, which hand, which way is up, and
+//! which button does what. All of it is applied to the controls before anything else reads them, so nothing else has to
+//! know.
 
 use crate::gaze::Into;
+use crate::pads::KINDS;
+use crate::remote::End;
 use guns_core::{Device, DeviceInput, button, key};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,6 +46,12 @@ pub struct Comfort {
     pub(crate) pulls: bool,
     /// The phone itself is the stick now.
     pub(crate) tilted: bool,
+    /// Which hand has the ring of a remote that is held sideways.
+    pub ring: End,
+    /// Controllers, by model, whose A comes as B and whose X comes as Y.
+    pub faces: [Option<u32>; KINDS],
+    /// Whether whoever has the menu holds one of them.
+    pub(crate) turned: bool,
 }
 
 const REACH: [(&str, Reach); 3] = [("both", Reach::Both), ("left", Reach::Left), ("right", Reach::Right)];
@@ -55,6 +64,12 @@ impl Comfort {
             "text" => self.large = word() == "large",
             "units" => self.metric = word() == "metric",
             "climb" => self.up = word() == "up",
+            "faces" => {
+                if let (Ok(model), Some(room)) = (word().parse(), self.faces.iter_mut().find(|f| f.is_none())) {
+                    *room = Some(model);
+                }
+            }
+            "ring" => self.ring = if word() == "right" { End::Right } else { End::Left },
             "hands" => {
                 let w = word();
                 self.reach = REACH.iter().find(|(n, _)| *n == w).map_or(Reach::Both, |(_, r)| *r);
@@ -81,6 +96,12 @@ impl Comfort {
             pick(self.metric, "metric", "pilot"),
             pick(self.up, "up", "back")
         );
+        if self.ring == End::Right {
+            out += "ring right\n";
+        }
+        for model in self.faces.iter().flatten() {
+            out += &format!("faces {model}\n");
+        }
         for s in self.swaps.iter().flatten() {
             out += &format!("swap {} {} {}\n", pick(s.kind == Kind::Key, "key", "button"), s.a, s.b);
         }
@@ -102,6 +123,17 @@ impl Comfort {
     }
     pub fn put_back(&mut self) {
         self.swaps = Default::default();
+    }
+
+    /// The four buttons of this model are the other way about, or are not after all.
+    pub fn change_faces(&mut self, model: u32) {
+        if let Some(it) = self.faces.iter_mut().find(|f| **f == Some(model)) {
+            *it = None;
+        } else {
+            // With no room the one that was told of first is forgotten.
+            let room = self.faces.iter().position(Option::is_none).unwrap_or(0);
+            self.faces[room] = Some(model);
+        }
     }
 
     /// Where on the hardware a control is now, by bit number.
@@ -160,6 +192,7 @@ impl Comfort {
         if self.up && !points {
             out.left[1] = -out.left[1];
             out.keys = swapped(out.keys, key::UP, key::DOWN);
+            out.keys_pressed = swapped(out.keys_pressed, key::UP, key::DOWN);
         }
         out
     }
@@ -172,8 +205,7 @@ impl Comfort {
         };
         let resting = stick[0].abs() < 0.2 && stick[1].abs() < 0.2;
         self.looking = out.buttons & press != 0 || self.looking && !resting;
-        let trigger = out.triggers[slower];
-        out.triggers = [trigger, if out.buttons & faster != 0 { 1.0 } else { 0.0 }];
+        out.triggers = [out.triggers[slower], f32::from(u8::from(out.buttons & faster != 0))];
         (out.left, out.right) = if self.looking { ([0.0; 2], stick) } else { (stick, [0.0; 2]) };
         if self.reach == Reach::Right && out.pressed & button::Y != 0 {
             // The cross is under the other thumb.
@@ -193,7 +225,7 @@ impl Comfort {
             Reach::Right => ([key::UP, key::DOWN, key::LEFT, key::RIGHT], key::ENTER, [key::P, key::L], key::K),
         };
         let to = if out.keys & look != 0 { [key::I, key::K, key::J, key::L] } else { [key::UP, key::DOWN, key::LEFT, key::RIGHT] };
-        let spare = key::ESCAPE | key::C | key::H | key::TAB;
+        let spare = key::ESCAPE | key::C | key::H | key::TAB | key::ONE | key::TWO | key::THREE | key::B;
         let turn = |bits: u32| {
             let pairs = from.iter().zip(to).chain(power.iter().zip([key::W, key::S])).chain([(&wheels, key::G)]);
             pairs.filter(|(f, _)| bits & **f != 0).fold(bits & spare, |b, (_, t)| b | t)
@@ -207,42 +239,60 @@ fn swapped(bits: u32, a: u32, b: u32) -> u32 {
     rest | if bits & a != 0 { b } else { 0 } | if bits & b != 0 { a } else { 0 }
 }
 
-/// Lines of the page where all this is chosen.
+/// Lines of the page where all this is chosen. What is used is on the first page; the rest is behind [`Row::More`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Done,
-    Pilot,
-    /// Easy flying, in place of the jet's own controls.
-    Easy,
-    Help,
+    /// From the seat or from outside, and how wide the seat's picture is.
+    View,
+    Sound,
+    Hud,
+    Controls,
+    /// Marks to fly toward, a line of advice and lessons. It never changes how anything flies.
+    Coach,
     Text,
     Units,
-    /// What the radio in a truck says, in words.
-    Radio,
+    More,
+    /// Out of the rest of it, back to the first page.
+    Back,
+    /// Easy flying, in place of the aircraft's own controls.
+    Easy,
     /// Whether load dims sight.
     Sight,
-    /// How much the pilot looks into his turns, and how wide his picture is.
+    /// How much the pilot looks into his turns.
     Look,
-    Width,
+    /// Space mine pod look sensitivity.
+    PodLook,
     /// Whether the jet pulls itself off the ground.
     PullUp,
+    /// What the radio in a truck says, in words.
+    Radio,
     Climb,
+    /// Which way round a remote is held.
+    Ring,
+    /// A for B, and X for Y, on this kind of controller.
+    Faces,
     Hands,
     Move,
     PutBack,
-    /// A card of what every control does.
-    Controls,
     /// Which of two flight models. Only for people who will know.
     Handling,
 }
+
+/// The first page: what is used, and no more than eight lines.
+const USED: [Row; 8] = [Row::Done, Row::View, Row::Sound, Row::Controls, Row::Coach, Row::Text, Row::Units, Row::More];
 
 /// That page, while it is open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Desk {
     pub item: usize,
     pub moving: Moving,
-    /// What [`Row::Look`] and [`Row::Width`] stand at for somebody who has not touched them.
+    /// The rest of it is open, behind [`Row::More`].
+    pub more: bool,
+    /// How wide the view stands at for somebody who has not touched it.
     pub usual: (Into, u8),
+    /// The View row also selects which pilot display to use in a fight.
+    pub fight: bool,
 }
 
 /// Moving a button to another place.
@@ -256,22 +306,34 @@ pub enum Moving {
 }
 
 impl Desk {
-    pub fn rows(comfort: &Comfort, device: Device, helped: bool) -> Vec<Row> {
-        let mut rows = vec![Row::Done, Row::Controls, Row::Pilot];
-        // The remote has no stick, so it is always easy and always points.
-        if device != Device::Remote {
-            rows.extend([Row::Easy, Row::Climb]);
+    /// The rest of it, with the line after the way back lit.
+    pub fn open(self) -> Desk {
+        Desk { more: true, item: 1, ..self }
+    }
+
+    /// The first page, with MORE lit: the way back out of the rest of it.
+    pub fn shut(self) -> Desk {
+        Desk { more: false, item: USED.iter().position(|r| *r == Row::More).unwrap_or(0), ..self }
+    }
+
+    /// The lines of the page that is open.
+    pub fn rows(&self, comfort: &Comfort, device: Device) -> Vec<Row> {
+        if !self.more {
+            return USED.to_vec();
         }
-        rows.extend([Row::Help, Row::Text, Row::Radio, Row::Units, Row::Sight, Row::PullUp, Row::Look, Row::Width]);
+        // The remote is always easy.
+        let mut rows = vec![Row::Back, if device == Device::Remote { Row::Ring } else { Row::Easy }, Row::Climb];
+        if device == Device::Pad {
+            rows.push(Row::Faces);
+        }
+        if self.fight || device == Device::Touch { rows.push(Row::Hud); }
+        rows.extend([Row::Sight, Row::Look, Row::PodLook, Row::PullUp, Row::Radio, Row::Handling]);
         // On the remote and a phone one hand is enough, and there is nothing to move.
         if !matches!(device, Device::Remote | Device::Touch) {
             rows.extend([Row::Hands, Row::Move]);
             if comfort.moved() {
                 rows.push(Row::PutBack);
             }
-        }
-        if !helped {
-            rows.push(Row::Handling);
         }
         rows
     }
@@ -313,7 +375,7 @@ mod tests {
 
     #[test]
     fn what_is_written_is_read_back() {
-        let mut c = Comfort { large: true, metric: true, up: true, reach: Reach::Right, ..Default::default() };
+        let mut c = Comfort { large: true, metric: true, up: true, reach: Reach::Right, ring: End::Right, faces: [Some(9), Some(u32::MAX), None, None], ..Default::default() };
         c.swap(Kind::Key, 1, 6);
         c.swap(Kind::Button, 0, 3);
         assert_eq!(read(&c.write()), c);
@@ -357,8 +419,40 @@ mod tests {
     #[test]
     fn up_can_be_up() {
         let mut c = Comfort { up: true, ..Default::default() };
-        let keys = DeviceInput { device: Device::Keyboard as u32, keys: key::UP, ..Default::default() };
-        assert_eq!(c.for_flying(&keys, true).keys, key::DOWN);
+        let keys = DeviceInput { device: Device::Keyboard as u32, keys: key::UP, keys_pressed: key::UP, ..Default::default() };
+        let pull = c.for_flying(&keys, true);
+        assert_eq!((pull.keys, pull.keys_pressed), (key::DOWN, key::DOWN));
+        let ease = c.for_flying(&DeviceInput { keys: key::UP | key::DOWN, keys_pressed: key::DOWN, ..keys }, false);
+        assert_eq!(ease.keys_pressed, key::UP);
+    }
+
+    /// The first page is what is used, and eight lines. The rest is behind MORE, on every device: "I already fly" and
+    /// "marks and advice" are one line, and it is not there twice.
+    #[test]
+    fn what_is_used_is_on_the_first_page_and_the_rest_behind_more() {
+        for device in [Device::Pad, Device::Keyboard, Device::Remote, Device::Touch] {
+            for reach in [Reach::Both, Reach::Left, Reach::Right] {
+                let mut comfort = Comfort { reach, ..Default::default() };
+                let desk = Desk::default();
+                assert_eq!(desk.rows(&comfort, device), USED.to_vec(), "{device:?} {reach:?}");
+                assert!(desk.rows(&comfort, device).iter().filter(|r| **r == Row::Coach).count() == 1);
+                let rest = Desk { more: true, ..Default::default() }.rows(&comfort, device);
+                assert_eq!(rest[0], Row::Back, "{device:?}");
+                // The remote is always easy, and says instead which end its ring is at.
+                let first = if device == Device::Remote { Row::Ring } else { Row::Easy };
+                for row in [first, Row::Climb, Row::Sight, Row::Look, Row::PullUp, Row::Radio, Row::Handling] {
+                    assert!(rest.contains(&row), "{device:?} {reach:?} {row:?}");
+                }
+                assert!(!rest.contains(&Row::More) && rest.len() <= 12, "{device:?} {rest:?}");
+                // Only where there is something to move: the remote and a phone have one hand for it all.
+                let hands = rest.contains(&Row::Hands);
+                assert_eq!(hands, !matches!(device, Device::Remote | Device::Touch), "{device:?}");
+                assert_eq!(rest.contains(&Row::Faces), device == Device::Pad, "{device:?}");
+                comfort.swap(Kind::Key, 1, 2);
+                let rest = Desk { more: true, ..Default::default() }.rows(&comfort, device);
+                assert_eq!(rest.contains(&Row::PutBack), hands, "{device:?}");
+            }
+        }
     }
 
     #[test]

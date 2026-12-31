@@ -1,6 +1,7 @@
 //! `guns learn FOLDER [WIDTHxHEIGHT] [keyboard|pad|remote|touch] [text large] ...`: somebody who does as the drawing
 //! says flies the first flight, and a picture is kept of every line and every new thing on the display. Whatever
-//! follows the device is given to the game as if it had been saved. `menu` in place of a device draws only the menus.
+//! follows the device is given to the game as if it had been saved. `menu` in place of a device draws only the menus, and
+//! `menu remote` those of somebody with a remote.
 
 use crate::offscreen::Stage;
 use guns_app::teach::Move;
@@ -10,7 +11,7 @@ use guns_render::Quality;
 
 const LEAD: u32 = 5;
 
-fn hands(device: Device, wish: Option<Move>, frame: u32, thumb: &mut [f32; 2]) -> DeviceInput {
+fn hands(device: Device, wish: Option<Move>, frame: u32) -> DeviceInput {
     let mut i = DeviceInput { device: device as u32, pads: 1, ..Default::default() };
     match (device, wish) {
         (Device::Keyboard, Some(Move::Fly([x, y]))) => {
@@ -21,15 +22,10 @@ fn hands(device: Device, wish: Option<Move>, frame: u32, thumb: &mut [f32; 2]) -
         (Device::Keyboard, Some(Move::Power(p))) => i.keys = if p > 0.0 { key::W } else { key::S },
         (Device::Keyboard, Some(Move::Turn(_))) => i.keys = key::D,
         (Device::Keyboard, Some(Move::Look(_))) => i.keys = key::L,
-        (Device::Remote, Some(Move::Fly([x, y]))) => {
-            *thumb = [thumb[0] + 0.012 * x, thumb[1] + 0.012 * y];
-            i.touching = 1;
-            if thumb.iter().any(|t| t.abs() > 0.8) {
-                (*thumb, i.touching) = ([0.0; 2], 0);
-            }
-            i.touch = *thumb;
+        (Device::Remote, Some(Move::Power(p))) => {
+            i.buttons = if p < 0.0 { button::PLAY_PAUSE } else if frame % 60 < 6 { button::CLICK } else { 0 };
+            i.pressed = if frame.is_multiple_of(60) { i.buttons } else { 0 };
         }
-        (Device::Remote, Some(Move::Power(_))) if frame.is_multiple_of(60) => (i.pressed, i.buttons) = (button::UP, button::UP),
         (Device::Touch, Some(Move::Fly([x, y]))) => (i.left, i.touching) = ([x, -y], 1),
         (_, Some(Move::Fly([x, y]))) => i.left = [x, -y],
         (_, Some(Move::Power(p))) => i.triggers[usize::from(p > 0.0)] = 1.0,
@@ -60,7 +56,7 @@ pub fn run(args: &[String]) {
     let assets = Assets::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").as_ref()).expect("the game's files");
     let ground = stage.load_all(&assets).expect("files that load");
     if args.get(2).is_some_and(|a| a == "menu") {
-        return menus(&mut stage, folder, size, b"");
+        return menus(&mut stage, folder, size, args.get(3).is_some_and(|a| a == "remote"));
     }
     let saved = if seat.is_some() { format!("begun yes\nview chase\n{saved}") } else { saved };
     let mut app = App::new(Box::new(ground), saved.as_bytes(), false);
@@ -73,7 +69,6 @@ pub fn run(args: &[String]) {
         stage.bring(&mut app, &files);
     }
     stage.clouds(&app.scene().weather);
-    let mut thumb = [0.0; 2];
     // What there was to try and what was being said when the last picture was kept, and frames until the next.
     let (mut was, mut due, mut count) = ((None, None, false), None, 0);
     let mut held = None;
@@ -90,7 +85,7 @@ pub fn run(args: &[String]) {
         let wish = caption.control.filter(|_| due.as_ref().is_none_or(|(_, w): &(u32, String)| w.ends_with("ticked")));
         let wish = wish.or(held.filter(|_| due.is_some()));
         held = wish;
-        let input = if i < 40 { DeviceInput { device: device as u32, pads: 1, ..Default::default() } } else { hands(device, wish, i, &mut thumb) };
+        let input = if i < 40 { DeviceInput { device: device as u32, pads: 1, ..Default::default() } } else { hands(device, wish, i) };
         app.advance(t, &input);
         let play = app.tries();
         let now = (play.and_then(|p| p.now()), play.and_then(|p| p.ticked()).map(|(d, _)| d), app.first_flight());
@@ -121,19 +116,24 @@ pub fn run(args: &[String]) {
 }
 
 /// The menu of the first flight, and the page of help, text and buttons.
-fn menus(stage: &mut Stage, folder: &str, size: (u32, u32), saved: &[u8]) {
-    let mut app = App::new(Box::new(guns_app::Plain), saved, false);
+fn menus(stage: &mut Stage, folder: &str, size: (u32, u32), remote: bool) {
+    let mut app = App::new(Box::new(guns_app::Plain), b"", false);
     let mut t = 0.0;
     let mut press = |app: &mut App, keys: u32| {
         for i in 0..5 {
             t += 1.0 / 60.0;
             let keys = if i == 0 { keys } else { 0 };
-            app.advance(t, &DeviceInput { device: Device::Keyboard as u32, keys, keys_pressed: keys, ..Default::default() });
+            let keyboard = DeviceInput { device: Device::Keyboard as u32, keys, keys_pressed: keys, ..Default::default() };
+            let b = match keys { key::ESCAPE => button::MENU, key::DOWN => button::DOWN, key::UP => button::UP, key::ENTER => button::CLICK, _ => 0 };
+            app.advance(t, &if remote { DeviceInput { device: Device::Remote as u32, buttons: b, pressed: b, ..Default::default() } } else { keyboard });
         }
     };
     press(&mut app, 0);
     press(&mut app, key::ESCAPE);
     stage.picture_under(&app.scene(), &app.overlay(size)).save(&format!("{folder}/90-menu.png"));
-    [key::DOWN, key::DOWN, key::DOWN, key::ENTER, key::DOWN, key::DOWN].into_iter().for_each(|k| press(&mut app, k));
+    [key::DOWN, key::DOWN, key::ENTER, key::DOWN, key::DOWN].into_iter().for_each(|k| press(&mut app, k));
     stage.picture_under(&app.scene(), &app.overlay(size)).save(&format!("{folder}/91-help.png"));
+    // Up again to what everything does.
+    [key::UP, key::UP, key::ENTER].into_iter().for_each(|k| press(&mut app, k));
+    stage.picture_under(&app.scene(), &app.overlay(size)).save(&format!("{folder}/92-controls.png"));
 }

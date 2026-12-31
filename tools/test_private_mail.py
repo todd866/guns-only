@@ -3,7 +3,7 @@ import os, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SAMPLE = ROOT / "core/crates/guns-app/tests/inbox"
+SAMPLE = ROOT / "core/crates/guns-app/week"
 
 
 class PrivateMail(unittest.TestCase):

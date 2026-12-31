@@ -337,6 +337,7 @@ dependencies = [
 name = "guns-audio"
 version = "0.1.0"
 dependencies = [
+ "guns-engine",
  "lewton",
  "libm",
 ]
@@ -345,6 +346,16 @@ dependencies = [
 name = "guns-core"
 version = "0.1.0"
 dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "guns-engine"
+version = "0.1.0"
+dependencies = [
+ "guns-audio",
+ "guns-core",
+ "guns-flight",
  "libm",
 ]
 

@@ -65,7 +65,7 @@ pub trait Land {
 /// A map's runways that a jet can use. The first map's is used one way only.
 pub fn runways(map: &'static Map) -> &'static [Runway] {
     static LISTS: [OnceLock<Vec<Runway>>; maps::MAPS.len()] = [const { OnceLock::new() }; maps::MAPS.len()];
-    let place = maps::MAPS.iter().position(|m| *m == map).unwrap_or(0);
+    let Some(place) = maps::MAPS.iter().position(|m| *m == map) else { return &[] };
     LISTS[place].get_or_init(|| {
         let open = map.runways.iter().filter(|r| !r.closed && r.paving == Paving::Paved && r.length > 1_000.0);
         open.flat_map(|r| if map.northern { vec![*r, r.other_way()] } else { vec![*r] }).map(|r| Runway::from(&r)).collect()
@@ -194,7 +194,7 @@ impl Land for Watered<'_> {
 pub fn parked(map: &Map, from: V3, missing: &[usize]) -> impl Iterator<Item = JetFrame> {
     const SEEN: f64 = 9_000.0;
     let near = *map == maps::ALASKA && (from - v3(base::MIDDLE[0], from.y, base::MIDDLE[1])).length() < SEEN;
-    let ground = map.home().threshold.y;
+    let ground = if near { map.home().threshold.y } else { 0. };
     base::PARKED.iter().filter(move |_| near).enumerate().filter(|(k, _)| !missing.contains(k)).map(move |(k, p)| {
         let mut jet = JetFrame { id: JetId(9_500 + k as u32), kind: p.kind, livery: Livery::Raptor, on_ground: true, running: 0.0, ..Default::default() };
         jet.pos = v3(p.at[0], ground + base::standing(p.kind), p.at[1]);
@@ -248,8 +248,13 @@ impl Terrain {
         Terrain { ground, towns, built: None, tall: Vec::new() }
     }
     pub fn with_roads(self, roads: Option<Arc<Roads>>) -> Terrain {
-        let built = roads.zip(self.towns.clone()).map(|(roads, towns)| Built { roads, towns });
-        Terrain { built, ..self }
+        let built = roads.zip(self.towns.clone()).map(|(roads, towns)| Built { roads, towns, curbside: Arc::default() });
+        let mut terrain = Terrain { built, ..self };
+        if *terrain.map() == guns_render::guns_world::maps::PACIFIC {
+            let cars = crate::wheels::coast::curbside(&terrain);
+            if let Some(built) = &mut terrain.built { built.curbside = cars.into(); }
+        }
+        terrain
     }
 
     /// The tall things that a place is inside of, or this near to.

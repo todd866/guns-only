@@ -16,10 +16,10 @@ struct Pane {
   most: f32,
 }
 
-// The flat glass of the head-up display is nearly clear, with the faint green of the coating that
-// shows its symbols.
+// The combiner reflects the projector band back to the pilot. The same band is
+// missing from transmitted daylight. Its normal-incidence loss is already in COMBINER_PASS.
 fn pane(in: Lit) -> Pane {
-  if (in.material == HUD_GLASS) { return Pane(vec3f(0.83, 0.95, 0.85), vec3f(0.7, 1.0, 0.8), 0.05, 0.30); }
+  if (in.material == HUD_GLASS) { return Pane(COMBINER_PASS, PHOSPHOR, 0.05, 0.30); }
   let glass = jets[in.jet].glass;
   let gold = jets[in.jet].coat.w;
   return Pane(glass.rgb, mix(vec3f(1.0), vec3f(1.0, 0.80, 0.46), gold), glass.a, mix(1.0, 0.85, gold));
@@ -41,7 +41,8 @@ fn glass_mirror(nv: f32, straight_on: f32) -> f32 {
   let p = pane(in);
   let nv = saturate(dot(glass_facing(in), normalize(-in.p)));
   // At a shallow angle light crosses more of the tinted layer.
-  let through = pow(p.clear, vec3f(1.0 / max(nv, 0.25))) * (1.0 - pane_mirror(nv, p));
+  let reference = select(1.0, 1.0 - p.least, in.material == HUD_GLASS);
+  let through = pow(p.clear, vec3f(1.0 / max(nv, 0.25))) * ((1.0 - pane_mirror(nv, p)) / reference);
   return vec4f(through, 1.0 - dot(through, vec3f(0.3, 0.6, 0.1)));
 }
 
@@ -49,7 +50,11 @@ fn glass_mirror(nv: f32, straight_on: f32) -> f32 {
   let p = pane(in);
   let n = glass_facing(in);
   let v = normalize(-in.p);
-  var light = sky_mirror(reflect(-v, n), 0.02) * p.tone * pane_mirror(saturate(dot(n, v)), p);
+  let nv = saturate(dot(n, v));
+  // Shift the reflected gold toward copper as the coated canopy turns away from the eye.
+  let film = jets[in.jet].coat.w * (1.0 - nv);
+  let tint = mix(p.tone, vec3f(1.0, 0.54, 0.22), film);
+  var light = sky_mirror(reflect(-v, n), 0.02) * tint * pane_mirror(nv, p);
   let lit = sun_reaches(in.sun_at, jets[in.jet].sun_rect);
   let polish = steady(0.10, dpdx(n), dpdy(n));
   light += min(shine(n, v, frame.sun.xyz, polish, p.tone * p.least), vec3f(4.0)) * in.sun * lit;

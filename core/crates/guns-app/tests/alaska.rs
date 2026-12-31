@@ -16,7 +16,7 @@ use guns_render::guns_world::towns::Towns;
 use guns_render::guns_world::{Ground, Pack, maps};
 use std::sync::{Arc, OnceLock};
 
-const THUMB: Thumb = Thumb { touching: false, x: 0.0, y: 0.0, speed: SPEED_START, go: false };
+const THUMB: Thumb = Thumb { touching: false, x: 0.0, y: 0.0, speed: SPEED_START, go: false, lifts: false, faster: 0.0 };
 
 fn alaska() -> Terrain {
     static LAND: OnceLock<(Arc<Ground>, Arc<Towns>)> = OnceLock::new();
@@ -353,4 +353,33 @@ fn a_take_off_waits_for_its_runway() {
     p.app.land_arrives(Box::new(whole));
     p.frames(1);
     assert!(p.app.frame().player.on_ground);
+}
+
+#[test]
+fn procedure_lock_tracks_the_current_route_point_wingman_or_fair() {
+    use guns_core::key;
+    for id in ["low", "hold", "flypast"] {
+        let land = alaska();
+        let mut app = App::new(Box::new(alaska()), b"begun yes\nview cockpit\nflying stick\n", false);
+        assert!(app.begin_mission(id));
+        let keys = DeviceInput { device: Device::Keyboard as u32, ..Default::default() };
+        for i in 1..121 {
+            let key = match i { 2 => key::DOWN, 35 => key::T, _ => 0 };
+            app.advance(1.0 + f64::from(i) / 60.0, &DeviceInput { keys: key, keys_pressed: key, ..keys });
+        }
+        assert!(app.padlocked(), "{id}");
+        let run = app.run().unwrap();
+        let at = match id {
+            "low" => {
+                let (_, p) = run.low().unwrap().goal();
+                v3(p.x, land.height(p.x,p.z), p.z)
+            }
+            "hold" => app.frame().jet(guns_core::JetId(2)).unwrap().pos,
+            _ => run.flypast().unwrap().fair(),
+        };
+        let camera = app.scene().camera;
+        let error = to_deg(camera.att.forward().angle_to(at - camera.eye));
+        println!("{id} error {error:.2} degrees");
+        assert!(error < 4.0, "{id} {error}");
+    }
 }

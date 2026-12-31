@@ -11,6 +11,7 @@ use guns_core::frame::{Dials, Leg, Surfaces};
 use guns_core::math::{G0, approach, cos, lag};
 use guns_core::units::{KT, deg};
 use guns_core::{DT, EventKind, JetFrame, JetKind, Livery, V3};
+use guns_flight::frame::F22;
 use guns_flight::helo::Under;
 use guns_flight::trainer::{Broken, Hands, Help, Start, Trainer, data};
 use guns_flight::{Power, Stick, steady_wind};
@@ -131,10 +132,12 @@ impl Flight {
         let (_, _, bank) = jet.att.heading_pitch_bank();
         let mut start = Start { pos: jet.pos, vel: jet.vel, bank, fuel_lb: if landing { 1_200.0 } else { FUEL }, flaps, gear: jet.gear.down };
         if landing {
-            // Down the same path at this one's own speed.
-            let through = jet.velocity_in_air;
+            // Down the same path over the ground at this one's own speed, whatever the jet's was.
             let own = (155.0 + (start.fuel_lb - 1_000.0) / 100.0) * KT;
-            start.vel = through * (own / jet.cas().max(1.0)) + wind;
+            let through = jet.tas() * own / jet.cas().max(1.0);
+            let path = jet.vel.unit_or(V3::FORWARD);
+            let along = path.dot(wind);
+            start.vel = path * (along + (along * along + through * through - wind.length_sq()).max(0.0).sqrt());
         }
         let mut trainer = Trainer::new(start, if standing { V3::ZERO } else { wind }, jet.day, Help { damp: true, trim: true });
         if standing {
@@ -188,7 +191,7 @@ impl Flight {
             }
             _ => grounded,
         };
-        self.safety.watch(&self.jet, &asked, land, at_the_runway || self.pull_up == crate::safety::PullUp::Off);
+        self.safety.watch(&self.jet, &asked, land, at_the_runway || self.pull_up == crate::safety::PullUp::Off, false);
         let is = self.safety.flying.is_some();
         if is {
             stick = self.safety.stick(&self.jet);
@@ -203,9 +206,10 @@ impl Flight {
         let own = matches!(intent, Intent::Hands(_)) && !is && self.avoid.flying.is_none() && stick.g.is_none();
         self.take_the_controls(&mut seat, intent, &stick, own);
         let t = &mut seat.trainer;
-        // The wake was worked out for the jet's wing. This one is a fifth of its area and little more than half as wide.
+        // The wake was worked out for the jet's wing. This one is a fifth of the F-22's area and little more than half as wide.
         let mut felt = self.jet.outside;
-        (felt.force, felt.moment) = (felt.force * 0.20, felt.moment * 0.115);
+        let smaller = F22.wing_area / self.jet.frame.wing_area;
+        (felt.force, felt.moment) = (felt.force * (0.20 * smaller), felt.moment * (0.115 * smaller * F22.span / self.jet.frame.span));
         t.outside = felt;
         let before = t.vel.length();
         let below = |at: V3| Under::level(land.height(at.x, at.z));

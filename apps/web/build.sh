@@ -29,7 +29,7 @@ wasm-bindgen --target web --no-typescript --remove-name-section --out-name guns 
 rm -rf "${out:?}"/data "${out:?}"/code-*
 "$python" "$here/pack.py" "$core/assets" "$out" "$work/code/guns_bg.wasm" "$core/target/wasm32-unknown-unknown/$profile/guns_worklet.wasm"
 rm "$work/code/guns_bg.wasm"
-cp "$here"/{main,files,controls,opener,phone,sound,tilt,unsqueeze,worker,worklet}.js "$work/code/"
+cp "$here"/{main,files,controls,opener,phone,pose-worker,sound,tilt,tracking,unsqueeze,worker,worklet}.js "$work/code/"
 { printf 'export const FILES = '; cat "$out/files.json"; } >"$work/code/manifest.js"
 rm "$out/files.json"
 
@@ -40,4 +40,6 @@ sed "s/CODE/$name/" "$here/index.html" >"$site/index.html"
 cp "$here/service-worker.js" "$site/"
 cp "$core/assets/world/ATTRIBUTION.md" "$out/data/"
 cp "$core/assets/sound/SOURCES.md" "$out/data/SOUND-SOURCES.md"
+"$python" "$here/vision.py" "$out/vision-v1"
 du -sh "$site"
+bash "$here/../spellrun/pack.sh" "$site/karts"

@@ -4,9 +4,13 @@ use crate::Handling;
 use crate::air::Air;
 use crate::curves::{aileron_effect, body_force, pitch_power, rudder_effect, rudder_with_roll, yaw_power};
 use crate::f22::*;
+use crate::frame::Frame;
 use crate::wake::Outside;
-use guns_core::math::{FRAC_PI_2, G0, TAU, asin, atan2, cos, remainder, sin, sin_cos, sq, tan};
+use guns_core::math::{FRAC_PI_2, G0, TAU, asin, atan2, cos, remainder, sin, sin_cos, smoothstep, sq, tan};
 use guns_core::{Quat, V3};
+
+/// How much of what the fins can do the ailerons may count on; the rest is for keeping the nose straight.
+const FINS_FOLLOW: f64 = 0.8;
 
 /// What the airframe is told to do. The pilot layer writes this.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,7 +53,9 @@ pub struct Shape {
 
 /// Everything held still while the motion is worked out across one tick.
 pub struct Held<'a> {
+    pub coordinate: bool,
     pub law: Handling,
+    pub frame: &'static Frame,
     pub command: &'a Command,
     pub lift_up: V3,
     pub wind: V3,
@@ -127,8 +133,8 @@ pub struct Forces {
 }
 
 /// Greatest and least load factor the wing and the structure allow.
-pub fn g_window(law: Handling, mass: f64, q: f64, flap: f64) -> (f64, f64) {
-    let per_cl = q * WING_AREA / (mass * G0);
+pub fn g_window(law: Handling, frame: &Frame, mass: f64, q: f64, flap: f64) -> (f64, f64) {
+    let per_cl = q * frame.wing_area / (mass * G0);
     ((per_cl * law.cl_max(flap)).min(G_OVERRIDE), (-0.75 * per_cl).max(G_MIN))
 }
 
@@ -137,16 +143,24 @@ impl Held<'_> {
         self.mass * G0
     }
 
-    fn rudder(&self, alpha: f64) -> f64 {
-        (self.command.rudder + rudder_with_roll(alpha) * self.command.roll.stick()).clamp(-1.0, 1.0)
+    /// Return to the ordinary rudder schedule as the wing separates or the
+    /// aircraft departs sideways, well before the velocity angles are singular.
+    fn coordination(&self, f: &Flow) -> f64 {
+        if !self.coordinate { return 0.0; }
+        (1.0 - self.law.separation(f.alpha, self.shape.flap)) * (1.0 - smoothstep(f.beta.abs(), 0.3, 0.5))
+    }
+
+    fn rudder(&self, f: &Flow) -> f64 {
+        let assist = (1.0 - self.coordination(f)) * rudder_with_roll(f.alpha) * self.command.roll.stick();
+        (self.command.rudder + assist).clamp(-1.0, 1.0)
     }
 
     pub fn forces(&self, f: &Flow) -> Forces {
         let (law, flap) = (self.law, self.shape.flap);
         let cl = law.cl(f.alpha, flap);
-        let rudder = self.rudder(f.alpha);
+        let rudder = self.rudder(f);
         let extra_drag = self.shape.drag + rudder.abs() * 0.15 * 0.0175 + sq(f.beta) * 0.08;
-        let per_c = f.q * WING_AREA / self.mass;
+        let per_c = f.q * self.frame.wing_area / self.mass;
         let lift_dir = f.up.reject(f.along).unit_or(f.up);
         let side_dir = f.right.reject(f.along).unit_or(f.right);
         // The browser game let the rudder push the whole jet sideways, whatever the air was doing.
@@ -171,14 +185,14 @@ impl Held<'_> {
 
     /// The load factor being asked for, within what the jet can do.
     fn wanted_g(&self, q: f64) -> f64 {
-        let (most, least) = g_window(self.law, self.mass, q, self.shape.flap);
+        let (most, least) = g_window(self.law, self.frame, self.mass, q, self.shape.flap);
         self.command.g.clamp(least, most)
     }
 
     fn wanted_alpha(&self, q: f64) -> f64 {
         match self.command.alpha {
             Some(a) => a.clamp(-FRAC_PI_2, FRAC_PI_2),
-            None => self.law.alpha_for(self.wanted_g(q) * self.weight() / (q * WING_AREA).max(1e-6), self.shape.flap),
+            None => self.law.alpha_for(self.wanted_g(q) * self.weight() / (q * self.frame.wing_area).max(1e-6), self.shape.flap),
         }
     }
 
@@ -213,20 +227,20 @@ impl Held<'_> {
             // the jet outward. Ask for the pitch that cancels both, or the G collapses.
             let round_path = m.rates.x * cos(f.alpha) + m.rates.z * sin(f.alpha);
             rate += round_path * tan(f.beta);
-            lead = -(IZZ - IXX) * m.rates.z * m.rates.x;
+            lead = -(self.frame.izz - self.frame.ixx) * m.rates.z * m.rates.x;
         }
-        let moment = PITCH.stiffness * (alpha - f.alpha) - PITCH.damping * (m.rates.y - rate) + lead;
-        (moment.clamp(-PITCH.most, PITCH.most), e.y * per, target)
+        let moment = self.frame.pitch.stiffness * (alpha - f.alpha) - self.frame.pitch.damping * (m.rates.y - rate) + lead;
+        (moment.clamp(-self.frame.pitch.most, self.frame.pitch.most), e.y * per, target)
     }
 
     /// Share a pitching moment between the tail and the nozzles. Returns the tail's part and the
     /// nozzle angle that would supply the rest.
     fn share_pitch(&self, demand: f64, f: &Flow) -> (f64, f64) {
-        let most = f.q * WING_AREA * CHORD * pitch_power(f.alpha);
+        let most = f.q * self.frame.wing_area * self.frame.chord * pitch_power(f.alpha);
         let tail = demand.clamp(-most, most);
         let arm = self.thrust * NOZZLE_ARM;
         let angle = if arm > 1e-9 { asin((demand - tail) / arm) } else { 0.0 };
-        (tail, angle.clamp(-NOZZLE_MAX, NOZZLE_MAX))
+        (tail, angle.clamp(-self.frame.nozzle, self.frame.nozzle))
     }
 
     /// Where the nozzles should go for the pitch now wanted.
@@ -239,36 +253,49 @@ impl Held<'_> {
         let w = m.rates;
         let (demand, yaw_error, target) = self.pitch_demand(m, f);
         let pitch = self.share_pitch(demand, f).0 + self.thrust * NOZZLE_ARM * sin(self.nozzle);
-        let rudder = self.rudder(f.alpha);
+        let rudder = self.rudder(f);
         let roll = self.rolling_moment(m, f, rudder, target);
 
+        let acceleration = self.forces(f).acceleration;
+        let roll_accel = (roll + self.outside.moment.x + (self.frame.iyy - self.frame.izz) * w.y * w.z) / self.frame.ixx;
         let damped = w.z * cos(f.alpha) - w.x * sin(f.alpha);
-        let straighten = YAW_PER_SIDESLIP * f.beta * (1.0 - rudder.abs());
-        let mut yaw = YAW.stiffness * yaw_error - YAW.damping * damped + straighten;
+        let straighten = self.frame.yaw_per_sideslip * f.beta * (1.0 - rudder.abs());
+        let mut yaw = self.frame.yaw.stiffness * yaw_error - self.frame.yaw.damping * damped + straighten;
         match self.law {
-            Handling::Original => yaw += rudder * YAW.most,
+            Handling::Original => yaw += rudder * self.frame.yaw.most,
             Handling::Corrected => {
-                yaw += rudder * YAW.most * (8_000.0 / f.q.max(1.0)).clamp(0.05, 0.40);
-                yaw -= (IXX - IYY) * w.x * w.y;
+                let blend = self.coordination(f);
+                if blend > 0.0 {
+                    // A roll about the velocity vector needs yaw rate p*tan(alpha).
+                    // Follow its derivative as the wings accelerate or stop. The
+                    // existing damper takes care of residual error and the tail
+                    // still has only the moment the airflow can supply.
+                    let (sa, ca) = sin_cos(f.alpha);
+                    let path_pitch = acceleration.dot(f.up*ca + f.forward*sa) / (f.speed.max(20.0) * cos(f.beta));
+                    let alpha_rate = w.y - (w.x*ca + w.z*sa)*tan(f.beta) - path_pitch;
+                    yaw += blend * self.frame.izz * (roll_accel * sa/ca + w.x * alpha_rate/(ca*ca));
+                }
+                yaw += rudder * self.frame.yaw.most * (8_000.0 / f.q.max(1.0)).clamp(0.05, 0.40);
+                yaw -= (self.frame.ixx - self.frame.iyy) * w.x * w.y;
                 // Gravity bends the path of a banked jet sideways; without this the nose trails it.
                 let side = f.right.reject(f.along).unit();
-                yaw -= YAW.damping * G0 * side.y / f.speed.max(20.0);
+                yaw -= self.frame.yaw.damping * G0 * side.y / f.speed.max(20.0);
             }
         }
-        let most = f.q * WING_AREA * SPAN * yaw_power(f.alpha);
+        let most = f.q * self.frame.wing_area * self.frame.span * yaw_power(f.alpha);
         let yaw = yaw.clamp(-most, most);
 
         // Not wrap_pi: half a turn either way must keep its sign, or the follower goes round the other side.
         let bank_error = remainder(self.command.bank - m.bank, TAU);
         Change {
             pos: m.vel,
-            vel: self.forces(f).acceleration,
+            vel: acceleration,
             bank: (bank_error / BANK_REPORT_TAU).clamp(-BANK_REPORT_RATE, BANK_REPORT_RATE),
             att: (m.att.normalized() * Quat::new(0.0, -w.y, w.z, -w.x)).scale(0.5),
             rates: V3 {
-                x: (roll + self.outside.moment.x + (IYY - IZZ) * w.y * w.z) / IXX,
-                y: (pitch + self.outside.moment.y + (IZZ - IXX) * w.z * w.x) / IYY,
-                z: (yaw + self.outside.moment.z + (IXX - IYY) * w.x * w.y) / IZZ,
+                x: roll_accel,
+                y: (pitch + self.outside.moment.y + (self.frame.izz - self.frame.ixx) * w.z * w.x) / self.frame.iyy,
+                z: (yaw + self.outside.moment.z + (self.frame.ixx - self.frame.iyy) * w.x * w.y) / self.frame.izz,
             },
         }
     }
@@ -280,12 +307,12 @@ impl Held<'_> {
             Roll::ToBank => {
                 let up = target.up().reject(f.forward);
                 let error = atan2(up.dot(f.right), up.dot(f.up));
-                let rate = (ROLL.stiffness * error / ROLL.damping).clamp(-BANK_FOLLOW_RATE, BANK_FOLLOW_RATE);
-                return (ROLL.damping * (rate - w.x)).clamp(-ROLL.most, ROLL.most) * (1.0 - 0.92 * apart);
+                let rate = (self.frame.roll.stiffness * error / self.frame.roll.damping).clamp(-BANK_FOLLOW_RATE, BANK_FOLLOW_RATE);
+                return (self.frame.roll.damping * (rate - w.x)).clamp(-self.frame.roll.most, self.frame.roll.most) * (1.0 - 0.92 * apart);
             }
             Roll::Stick(x) => x.clamp(-1.0, 1.0),
         };
-        let per_rate = |x: f64| (x * SPAN / (2.0 * f.speed.max(1e-6))).clamp(-2.0, 2.0);
+        let per_rate = |x: f64| (x * self.frame.span / (2.0 * f.speed.max(1e-6))).clamp(-2.0, 2.0);
         let (aileron, tail) = (aileron_effect(f.alpha), rudder_effect(f.alpha));
         let moment = CL_BETA * f.beta * tail
             + CL_P * per_rate(w.x) * aileron
@@ -295,15 +322,22 @@ impl Held<'_> {
         let centred = 1.0 - (stick.abs() / ROLL_STOP_BAND).clamp(0.0, 1.0);
         let stop = if centred > 0.0 {
             // One wing can stall before the other; whatever has let go cannot help to stop the roll.
-            let half = 0.5 * SPAN / f.speed.max(1e-6);
+            let half = 0.5 * self.frame.span / f.speed.max(1e-6);
             let uneven =
                 (w.x * half + 0.35 * w.z * half - 0.08 * f.beta + 0.065 * self.command.rudder + 0.035 * stick).clamp(-0.20, 0.20);
             let worst = law.separation(f.alpha - uneven, flap).max(law.separation(f.alpha + uneven, flap));
-            (-ROLL_STOP * w.x).clamp(-ROLL.most, ROLL.most) * centred * (1.0 - (0.75 * apart + 0.25 * worst))
+            (-self.frame.roll_stop * w.x).clamp(-self.frame.roll.most, self.frame.roll.most) * centred * (1.0 - (0.75 * apart + 0.25 * worst))
         } else {
             0.0
         };
-        f.q * WING_AREA * SPAN * moment + stop
+        let air = f.q * self.frame.wing_area * self.frame.span;
+        let blend = self.coordination(f);
+        if law == Handling::Original || blend <= 0.0 { return air * moment + stop; }
+        // With the nose up, a roll about the way it goes needs yaw with it, and the fins have only so much. The ailerons
+        // are washed out to what the fins can follow, as the real jet's are with the stick back, or the nose slides off.
+        let asked = air * CL_AILERON * stick * AILERON_MAX * aileron + stop;
+        let follows = air * yaw_power(f.alpha) * self.frame.ixx / (self.frame.izz * blend * tan(f.alpha.abs().clamp(0.05, 1.2)));
+        air * moment + stop - asked + asked.clamp(-FINS_FOLLOW * follows, FINS_FOLLOW * follows)
     }
 }
 
@@ -350,7 +384,9 @@ mod tests {
                 alpha: row.get("cmd_alpha").copied(),
             };
             let held = Held {
+                coordinate: false,
                 law: Handling::Original,
+                frame: Handling::Original.frame(),
                 command: &command,
                 lift_up: v3(g("liftref_x"), g("liftref_y"), g("liftref_z")),
                 wind: v3(g("wind_x"), g("wind_y"), g("wind_z")),

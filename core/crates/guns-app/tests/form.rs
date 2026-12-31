@@ -3,7 +3,7 @@
 //! other side. Set FORM_TRACES to a folder to keep what he did as tables.
 
 use guns_app::flight::{Flight, Intent};
-use guns_app::wing::{Body, FINGERTIP, Friend, Help, Order, Place, ROUTE, Spot, Wing, touch};
+use guns_app::wing::{Body, FINGERTIP, Friend, Help, Order, Place, ROUTE, Spot, Wing, heavier, touch};
 use guns_app::Plain;
 use guns_core::frame::{WingFrame, WingPhase};
 use guns_core::math::{G0, atan2, cos, wrap_pi};
@@ -77,8 +77,10 @@ impl Hand {
             let closing = w.closing * if w.distance > 200.0 { 1.0 } else { 0.0 } + if w.distance > 200.0 { 0.0 } else { along_speed(f) };
             let want = w.overtake;
             let short = want - closing;
-            self.trim = (self.trim + 0.0035 * short.clamp(-6.0, 6.0)).clamp(0.0, 1.0);
-            let lever = (self.trim + 0.05 * short).clamp(0.0, 1.0);
+            // He knows his engines: a heavier jet wants more of the lever.
+            let more = heavier(&f.jet);
+            self.trim = (self.trim + more * 0.0035 * short.clamp(-6.0, 6.0)).clamp(0.0, 1.0);
+            let lever = (self.trim + more * 0.05 * short).clamp(0.0, 1.0);
             // A hand on a throttle moves it so far in a tenth of a second and no further.
             self.controls.throttle += (lever - self.controls.throttle).clamp(-0.06, 0.06);
         }

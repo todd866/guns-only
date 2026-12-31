@@ -1,5 +1,6 @@
-//! What is written over the picture: one line that says what to do, the watch, the marks on the gravel, and the sheet at
-//! the end.
+//! What is written over the picture: what the instructor in the right seat says, the watch, the marks on the gravel, and the
+//! sheet at the end. With a pad and with keys he only talks, and the flying is the player's own; with the remote's ring and a
+//! thumb on glass he has some of it, and says which. The marks and the words are coaching: see COACHING in the settings.
 
 use super::{Bush, LENGTH, LIFT_OFF, MPH, NEED, Stage};
 use crate::back::page::fit;
@@ -20,6 +21,8 @@ pub struct View<'a> {
     pub glass: Option<Glass>,
     /// From the seat, where the dials are.
     pub inside: bool,
+    /// The marks on the gravel and what the instructor says: off with the coaching.
+    pub coach: bool,
 }
 
 fn scale(glass: Option<Glass>) -> f32 {
@@ -49,23 +52,35 @@ pub fn draw(o: &mut Overlay, b: &Bush, v: &View) {
         _ => {}
     }
     let from = o.mark();
-    marks(o, b, v);
+    if v.coach {
+        marks(o, b, v);
+    }
     let middle = o.width * 0.5;
     let top = if v.glass.is_some() && o.width < HEIGHT { 250.0 } else { 120.0 };
-    let (words, urgent) = advice(b, v.land);
+    let (words, urgent) = if v.coach { advice(b, v.land) } else { (String::new(), false) };
     let name = format!("{}  {}", b.bar().name.to_uppercase(), part(b.stage));
-    // Clouds and gravel are as bright as the words, so they stand on something. A phone held upright takes two lines.
-    let (room, small) = (o.width - 64.0, fit(&name, 20.0 * k, o.width - 64.0));
+    // Clouds and gravel are as bright as the words, so they stand on something. A phone held upright takes two lines, and off
+    // the glass the top left corner is the controls' own, so the card keeps clear of it.
+    let room = if v.glass.is_some() { o.width - 64.0 } else { (o.width - 64.0).min(2.0 * (middle - 300.0)) };
+    let small = fit(&name, 20.0 * k, o.width - 64.0);
     let large = if o.width < HEIGHT { 23.0 } else { 32.0 } * k;
     let lines = if words.is_empty() { Vec::new() } else { wrapped(&words, large, room) };
     let size = lines.iter().map(|l| fit(l, large, room)).fold(large, f32::min);
     let wide = lines.iter().map(|l| Overlay::text_width(l, size)).fold(Overlay::text_width(&name, small), f32::max) + 40.0;
+    // Who is talking has room at the left of the same line.
+    let both = Overlay::text_width("INSTRUCTOR", small) + Overlay::text_width(&name, small) + 80.0 * k;
+    let wide = if lines.is_empty() { wide } else { wide.max(both) };
     let foot = top + (lines.len() as f32 - 1.0) * 1.3 * large;
     o.panel([middle - 0.5 * wide, top - 74.0 * k], [wide, foot - top + 88.0 * k], 10.0, faded(CARD, 0.62));
     for (i, line) in lines.iter().enumerate() {
         o.text(line, [middle, top + i as f32 * 1.3 * large], Align::Middle, size, if urgent { AMBER } else { WHITE });
     }
-    o.text(&name, [middle, top - 48.0 * k], Align::Middle, small, QUIET);
+    if lines.is_empty() {
+        o.text(&name, [middle, top - 48.0 * k], Align::Middle, small, QUIET);
+    } else {
+        o.text("INSTRUCTOR", [middle - 0.5 * wide + 20.0 * k, top - 48.0 * k], Align::Left, small, QUIET);
+        o.text(&name, [middle + 0.5 * wide - 20.0 * k, top - 48.0 * k], Align::Right, small, QUIET);
+    }
     if b.stage <= Stage::Middle {
         clock(o, b, [middle, foot + 78.0 * k], k);
     }
@@ -98,6 +113,7 @@ fn clock(o: &mut Overlay, b: &Bush, at: [f32; 2], k: f32) {
     }
 }
 
+/// What the instructor in the right seat says. He says what is wanted and no more, and while he has something he says so.
 fn advice(b: &Bush, land: &dyn Land) -> (String, bool) {
     let by = |pad: &'static str, remote: &'static str, touch: &'static str, keys: &'static str| match b.device {
         Device::Remote => remote,
@@ -105,8 +121,12 @@ fn advice(b: &Bush, land: &dyn Land) -> (String, bool) {
         Device::Keyboard => keys,
         _ => pad,
     };
-    let press = by("PRESS A", "CLICK", "TAP", "PRESS SPACE");
-    let power = by("HOLD RT", "HOLD THE CLICK", "HOLD +", "HOLD W");
+    // Whether a thumb points and the guide flies it, or it is flown by hand.
+    let pointed = matches!(b.device, Device::Remote | Device::Touch);
+    let press = by("PRESS Ⓐ", "PRESS THE MIDDLE", "TAP", "PRESS SPACE");
+    let power = by("RIGHT STICK UP", "HOLD THE MIDDLE", "HOLD +", "HOLD W");
+    let stop = by("BOTH TRIGGERS: STOP", "PLAY / PAUSE: STOP", "-: STOP", "S: STOP");
+    let brake = by("BOTH TRIGGERS", "PLAY / PAUSE", "-", "S");
     let [past, right] = b.place();
     let long = b.bar().length;
     if b.fallen.is_some() {
@@ -116,37 +136,67 @@ fn advice(b: &Bush, land: &dyn Land) -> (String, bool) {
             Some(Broken::Water) => "IN THE RIVER",
             _ => "A WING TOUCHED",
         };
-        return (why.into(), true);
+        // From wherever it was last whole: the top of this pass, the top of the approach, or the gravel it stood on.
+        let again = match b.stage {
+            Stage::Final | Stage::Down => "ANOTHER APPROACH",
+            Stage::Away => "FROM THE GRAVEL AGAIN",
+            _ => "ANOTHER PASS",
+        };
+        return (format!("{why}. {again}"), true);
     }
     let up = b.wheels_up(land);
     let speed = b.cub.vel.flat().length();
     let words = match b.stage {
         Stage::High | Stage::Middle => match (b.watch, b.notes.timed[usize::from(b.stage == Stage::Middle)]) {
-            (None, None) if past < -60.0 => format!("TIME IT: {press} AT EACH END"),
-            (None, None) if past < long * 0.4 => format!("{press} AT THE NEAR END"),
-            (Some(_), _) => format!("{press} AT THE FAR END"),
+            (None, None) if past < -60.0 => {
+                if pointed {
+                    format!("I HAVE THE LINE AND THE HEIGHT. {press} AT EACH END")
+                } else {
+                    format!("TIME IT FOR ME: {press} AS WE CROSS EACH END")
+                }
+            }
+            (None, None) if past < long * 0.4 => format!("NEAR END. {press}"),
+            (Some(_), _) => format!("FAR END. {press}"),
             _ => String::new(),
         },
-        Stage::Low if b.notes.soft.is_some() => "MARKED SOFT FROM THERE".into(),
-        Stage::Low if past < long => format!("DARK AND SMOOTH IS SOFT. {press} WHERE IT BEGINS"),
+        Stage::Low if b.notes.soft.is_some() => "SOFT FROM THERE. NOTED".into(),
+        Stage::Low if pointed => format!("I'LL KEEP THE HEIGHT. DARK AND SMOOTH IS SOFT: {press} WHERE IT STARTS"),
+        Stage::Low => format!("DARK AND SMOOTH IS SOFT. {press} WHERE IT STARTS"),
         Stage::Wheel if b.cub.wheels[..2].iter().any(|w| w.load > 0.0) => {
             let soft = guns_render::guns_world::bars::footing(land.map(), [b.cub.pos.x, b.cub.pos.z]).is_some_and(|f| f.soft > 0.4);
-            if soft { "IT DRAGS: SOFT" } else { "IT RUMBLES: FIRM" }.into()
+            if soft { "IT DRAGS: SOFT".into() } else { "IT RUMBLES: FIRM".into() }
         }
         Stage::Wheel if past > long - 70.0 => format!("{power}: AWAY AGAIN"),
         Stage::Wheel if b.notes.rolled >= super::ROLLED => "ENOUGH. LIFT IT OFF".into(),
-        Stage::Wheel => by("STICK FORWARD: LET ONE WHEEL DOWN", "SLIDE UP: LET ONE WHEEL DOWN", "SLIDE UP: LET ONE WHEEL DOWN", "UP ARROW: LET ONE WHEEL DOWN").into(),
+        // Up, and the guide lets a wheel down.
+        Stage::Wheel if pointed => by("", "RING AWAY, AND I'LL LET ONE WHEEL DOWN", "SLIDE UP AND I'LL LET ONE WHEEL DOWN", "").into(),
+        Stage::Wheel => by("STICK FORWARD, GENTLY: ONE WHEEL ON", "", "", "UP ARROW, GENTLY: ONE WHEEL ON").into(),
         Stage::Final if b.missed() => return (format!("PAST THE MARK. {power}: GO AROUND"), true),
         Stage::Final if past > -140.0 && right.abs() > 9.0 && up > 1.0 => return ("OFF THE LINE".into(), true),
-        Stage::Final if past > -60.0 => by("FORWARD PUTS IT DOWN", "UP PUTS IT DOWN", "UP PUTS IT DOWN", "UP ARROW PUTS IT DOWN").into(),
-        Stage::Final => "BOTH WHEELS BETWEEN THE LINES".into(),
-        Stage::Down if speed > 11.0 => by("LT: BRAKE NOW, OR NOT AT ALL", "PULL BACK: BRAKE NOW, OR NOT AT ALL", "-: BRAKE NOW, OR NOT AT ALL", "S: BRAKE NOW, OR NOT AT ALL").into(),
+        Stage::Final if past > -60.0 && pointed => by("", "RING AWAY PUTS IT DOWN", "UP PUTS IT DOWN", "").into(),
+        Stage::Final if past > -60.0 => "LET IT DOWN NOW, GENTLY".into(),
+        Stage::Final if pointed => "I'LL GLIDE IT TO THE MARK. KEEP THE WINGS LEVEL".into(),
+        Stage::Final => "STRAIGHT FOR THE MARK. BOTH WHEELS BETWEEN THE LINES".into(),
+        Stage::Down if speed > 11.0 && pointed => format!("I'LL KEEP IT STRAIGHT. {brake} NOW, OR NOT AT ALL"),
+        Stage::Down if speed > 11.0 => format!("{brake} NOW, OR NOT AT ALL"),
         Stage::Down if b.notes.stood => format!("TOO SLOW TO TURN. {power} A LITTLE, AND TURN"),
         // It leaves the way it came.
-        Stage::Down if past < NEED && !b.notes.stood => format!("ROLL ON. {} BEHIND YOU, AND YOU NEED {}", feet(past.max(0.0)), feet(NEED)),
+        Stage::Down if past < NEED && !b.notes.stood => {
+            if pointed {
+                format!("I'LL BRING IT ROUND. ROLL ON, YOU HAVE {} BEHIND YOU AND NEED {}", feet(past.max(0.0)), feet(NEED))
+            } else {
+                format!("ROLL ON. {} BEHIND YOU, AND YOU NEED {}", feet(past.max(0.0)), feet(NEED))
+            }
+        }
+        Stage::Down if pointed => "I'LL BRING IT ROUND. NO BRAKES NOW".into(),
         Stage::Down => "NO BRAKES NOW. TURN ROUND WHILE IT ROLLS".into(),
-        Stage::Away if b.cub.throttle < 0.5 => format!("{power}: AND OFF"),
-        Stage::Away if b.cub.on_ground() && b.notes.half.is_some_and(|h| h < 0.7) => return (by("TOO SLOW BY HALF WAY. LT: STOP", "TOO SLOW BY HALF WAY. PULL BACK: STOP", "TOO SLOW BY HALF WAY. -: STOP", "TOO SLOW BY HALF WAY. S: STOP").into(), true),
+        Stage::Away if b.cub.throttle < 0.5 && pointed => format!("I'LL HOLD IT STRAIGHT. {power}: AND OFF"),
+        Stage::Away if b.cub.throttle < 0.5 => {
+            by("STICK BACK, FEET STEADY. RIGHT STICK UP: AND OFF", "", "", "DOWN ARROW, FEET STEADY. HOLD W: AND OFF").into()
+        }
+        Stage::Away if b.cub.on_ground() && b.notes.half.is_some_and(|h| h < 0.7) => {
+            return (format!("TOO SLOW BY HALF WAY. {stop}"), true);
+        }
         _ => String::new(),
     };
     (words, false)

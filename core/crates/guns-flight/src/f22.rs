@@ -78,6 +78,7 @@ pub const GEAR_DRAG: f64 = 0.035;
 /// Extra lift limit with the leading-edge flap fully down.
 pub const FLAP_LIFT: f64 = 0.25;
 
+#[derive(Debug)]
 pub struct Loop {
     pub stiffness: f64,
     pub damping: f64,

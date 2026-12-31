@@ -172,12 +172,12 @@ impl Home {
             go(&mut down.brake, want.brake, 1.2);
         }
         let flying = !self.landed();
-        for who in 0..2 {
+        for (who, stick) in sticks.iter().enumerate() {
             // The help brings him back to his place when he lets go.
             let home = if self.leg == Leg::Alone || self.landed() { 0.9 } else { 0.35 };
-            for k in 0..2 {
+            for (k, &axis) in stick.iter().enumerate() {
                 let reach = [6.0, 3.0][k];
-                let to = (sticks[who][k] * 3.2 - self.push[who][k] * home).clamp(-3.0, 3.0);
+                let to = (axis * 3.2 - self.push[who][k] * home).clamp(-3.0, 3.0);
                 let to = if self.push[who][k].abs() > reach && to * self.push[who][k] > 0.0 { 0.0 } else { to };
                 self.going[who][k] += (to - self.going[who][k]) * lag(DT, 0.45);
                 self.push[who][k] += self.going[who][k] * DT;

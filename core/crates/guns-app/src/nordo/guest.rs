@@ -6,6 +6,7 @@ use super::talk::{Role, Said, Talk, Turn};
 use super::home::Leg;
 use super::{Nordo, page};
 use crate::glass::Glass;
+use crate::remote;
 use guns_core::{DT, Device, DeviceInput, Rng, button, key};
 use guns_render::overlay::HEIGHT;
 
@@ -201,7 +202,7 @@ impl Hands {
                 }
             }
             Device::Pad => (input.buttons, input.pressed, input.left) = (all, new, stick),
-            Device::Remote => (input.buttons, input.pressed, input.touching, input.touch) = (all, new, 1, stick.map(|x| x * 0.7)),
+            Device::Remote => (input.buttons, input.pressed, input.left, input.touching) = (all, new, stick, remote::TURNED),
             _ => {
                 let way = |x: f32, more: u32, less: u32| if x > 0.2 { more } else if x < -0.2 { less } else { 0 };
                 (input.keys, input.keys_pressed) = (all | way(stick[0], key::RIGHT, key::LEFT) | way(stick[1], key::UP, key::DOWN), new);

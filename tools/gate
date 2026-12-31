@@ -2,7 +2,8 @@
 """Everything that must be true before work is handed in, in one command.
 
   tools/gate                    cards, words, terms, sources, private details, budgets: seconds, needs only Python
-  tools/gate --full             that, then the core's tests, lints and the scripted demo: many minutes the first time
+  tools/gate --full             that, then the Lean proofs, the core's tests, lints and the scripted demo: many minutes
+                                the first time
   tools/gate --pictures before  draw the demo's pictures before you change anything ...
   tools/gate --pictures after   ... and again after, with a page that shows them in pairs
   tools/gate --words FILE ...   only the words check, on these files
@@ -12,7 +13,7 @@ shared git folder if there is one: one word or phrase a line that must never be 
 in the repository, because it would publish them. The folder story/ beside it links to the private notes, and
 nothing public may repeat eight words of it in a row, except pages named in story/approved.
 """
-import argparse, html, re, subprocess, sys
+import argparse, html, re, shutil, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -181,10 +182,20 @@ def budgets():
 
 
 def tests():
-    r = run(sys.executable, "-m", "unittest", "discover", "-s", "tools", "-p", "test_private_mail.py")
+    r = run(sys.executable, "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py")
     if r.returncode:
         yield r.stderr
     yield from cargo("test", "--locked", "--workspace", "--profile", "quick")
+
+
+def proofs():
+    """The Lean models, where there is a Lean: what they say of the rules, and the tables the game is tested against."""
+    if not shutil.which("lean"):
+        yield "note: no lean here, so tools/check-lean was not run"
+        return
+    r = run(sys.executable, ROOT / "tools/check-lean")
+    if r.returncode:
+        yield (r.stdout + r.stderr).strip()
 
 
 def lints():
@@ -194,7 +205,8 @@ def lints():
 def cargo(*args):
     r = run("cargo", *args, cwd=CORE)
     if r.returncode:
-        yield "\n".join((r.stdout + r.stderr).splitlines()[-40:])
+        # The first line is ours: one of cargo's own that began with "note: " would pass for advice.
+        yield f"cargo {args[0]} failed\n" + "\n".join((r.stdout + r.stderr).splitlines()[-40:])
 
 
 def guns(*args):
@@ -242,7 +254,7 @@ def pictures(which):
 
 
 QUICK = {"cards": board, "words": words, "terms": terms, "sources": sources, "private": private, "story": story, "budgets": budgets}
-FULL = {"tests": tests, "lints": lints, "demo": demo}
+FULL = {"proofs": proofs, "tests": tests, "lints": lints, "demo": demo}
 
 
 def main():

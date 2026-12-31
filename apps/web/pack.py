@@ -197,14 +197,14 @@ def main(assets, out, code, sound):
         (out / path).write_bytes(sent)
         files[name] = {"path": path, "bytes": len(sent), "squeezed": how, "first": first}
 
-    jet = (models / "f22_color.webp", models / "f22_detail.webp")
+    jet = (models / "f15_color.webp", models / "f15_detail.webp")
     # Seen for the first seconds only.
     color, planes = skin(*jet, 1024, 50, 25)
     put("code", True, unremarked(code.read_bytes(), assets.parent / "crates/guns-render/src"))
     worlds = {number: (assets / "world" / m["world"]).read_bytes() for number, m in MAPS.items()}
     for number, m in MAPS.items():
         put(f"floor-{number}", True, floor_map(worlds[number], m["step"]))
-    put("jet-light", True, plainer((models / "f22_lod1.glb").read_bytes()))
+    put("jet-light", True, plainer((models / "f15_lod1.glb").read_bytes()))
     put("jet-light-color", True, color, squeeze=False)
     put("jet-light-planes", True, planes, squeeze=False)
 
@@ -214,11 +214,11 @@ def main(assets, out, code, sound):
     put("sound-helo", False, (assets / "sound/helo.gsn").read_bytes(), squeeze=False)
     put("sound-ground", False, (assets / "sound/ground.gsn").read_bytes(), squeeze=False)
     put("sound-anthem", False, (assets / "sound/anthem.gsn").read_bytes(), squeeze=False)
-    color, planes = skin(*jet, 2048, 90)
-    put("jet", False, (models / "f22_lod0.glb").read_bytes())
-    put("jet-far", False, (models / "f22_lod2.glb").read_bytes())
-    put("jet-color", False, color, squeeze=False)
-    put("jet-planes", False, planes, squeeze=False)
+    put("jet", False, (models / "f15_lod0.glb").read_bytes())
+    put("jet-far", False, (models / "f15_lod2.glb").read_bytes())
+    # As the apps have them: his own paint, the other pilot's, and the bumps that both share.
+    for name, file in (("jet-color", "color"), ("jet-blue", "blue_color"), ("jet-detail", "detail")):
+        put(name, False, (models / f"f15_{file}.webp").read_bytes(), squeeze=False)
     color, planes = skin(models / "cockpit_color.webp", models / "cockpit_detail.webp", 2048, 88)
     for name in ("airlifter.glb", "airlifter_open.glb", "tanker.glb", "radar.glb", "heavies_color.png", "heavies_detail.png"):
         put(name.split(".")[0], False, (models / name).read_bytes())
@@ -239,10 +239,10 @@ def main(assets, out, code, sound):
 
     # The days and stations of a campaign and what stands about on them, which this repository does not have, or else the sample.
     written = lambda folder: sorted(p for p in folder.glob("*.txt") if re.fullmatch(r"(day-\d+|(radio|tv|props)-[\w-]+)", p.stem))
-    ours, sample = written(assets / "inbox"), written(assets.parent / "crates/guns-app/tests/inbox")
+    ours, sample = written(assets / "inbox"), written(assets.parent / "crates/guns-app/week")
     name = lambda stem: f"day {int(stem[4:])}" if stem.startswith("day-") else stem.replace("-", " ", 1)
     text = "" if ours else "== sample\n"
-    put("mail", False, (text + "\n".join(f"== {name(p.stem)}\n{p.read_text()}" for p in ours or sample)).encode())
+    put("mail", True, (text + "\n".join(f"== {name(p.stem)}\n{p.read_text()}" for p in ours or sample)).encode())
 
     (out / "files.json").write_text(json.dumps(files, indent=1) + "\n")
     for name, f in files.items():

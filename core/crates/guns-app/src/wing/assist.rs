@@ -26,6 +26,9 @@ const FADES: (f64, f64) = (45.0, 240.0);
 const FASTER: f64 = 60.0 * KT;
 const SLOWER: f64 = 45.0 * KT;
 
+/// How firmly speed is taken off or put on, m/s2 for each m/s. Softer than this and too many arrive too fast.
+const FIRM: f64 = 0.8;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Assist {
     hold: Hold,
@@ -57,7 +60,7 @@ impl Assist {
         let along = to_go.dot(ahead);
         let far = if along > 0.0 { along + (to_go.reject(ahead).length() - 60.0).max(0.0) * 0.5 } else { along };
         let wanted = moving.dot(ahead) + overtake(far);
-        let push = (0.55 * (wanted - me.vel.dot(ahead))).clamp(-5.0, 5.0) + lead.acc.dot(ahead);
+        let push = (FIRM * (wanted - me.vel.dot(ahead))).clamp(-5.0, 5.0) + lead.acc.dot(ahead);
         match self.hold.power(jet, push) {
             Power::Speed(cas) => Power::Speed(cas.clamp(lead.cas - SLOWER, lead.cas + FASTER)),
             other => other,

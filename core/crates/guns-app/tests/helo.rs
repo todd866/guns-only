@@ -1,7 +1,7 @@
 //! The helicopter's sorties, flown through the same controls a person has, over the game's own land.
 
 use guns_app::helo::{Ask, CLEARING, HeloFlight, Job, SEA, Sortie};
-use guns_app::helo_guest::Guest;
+use guns_app::helo_guest::{Guest, Pilot};
 use guns_app::helo_play::HeloPlay;
 use guns_app::{Land, Plain};
 use guns_core::{Device, DeviceInput, JetKind, V3, button};
@@ -78,64 +78,87 @@ fn standing_at_home_is_level_and_still() {
     assert!(frame.player.surfaces.rotors.doors == [1.0, 1.0]);
 }
 
-/// The remote alone. The thumb slides toward where the place should go, sees it move a fifth of a second
-/// late, runs out of pad and lifts, and starts again somewhere else on the pad.
+/// The remote alone: the ring and its two buttons, which are pressed or not. He sees everything a fifth of a second late.
 #[test]
 fn the_remote_alone_flies_and_lands_on_the_ship() {
     let mut play = HeloPlay::new(Sortie::deck(0.5), Help::Easy, &Plain);
-    let dt = 1.0 / 60.0;
-    let mut seen = std::collections::VecDeque::from([V3::ZERO; 12]);
-    let (mut thumb, mut rest, mut strokes, mut sliding) = ([0.0f64; 2], 0u32, 0, false);
-    for i in 0..60 * 200 {
+    let (dt, mut guest) = (1.0 / 60.0, guns_app::helo_guest::Guest::default());
+    let mut seen = std::collections::VecDeque::from(vec![DeviceInput { device: Device::Remote as u32, ..Default::default() }; 12]);
+    for i in 0..60 * 240 {
         let flight = &play.flight;
         if flight.stage() == Stage::Done {
-            println!("remote, onto the deck: {:.0} s, {strokes} strokes, {:?}", i as f64 * dt, flight.landing);
+            println!("remote, onto the deck: {:.0} s, {:?}", i as f64 * dt, flight.landing);
             return;
         }
-        let goal = flight.goal(&Plain).unwrap();
-        let away = (goal - flight.helo.pos).flat().length();
-        let up = V3::from_heading(flight.helo.att.heading_pitch_bank().0, 0.0);
-        let off = (goal - flight.spot.place(&flight.helo)).flat();
-        seen.push_back(V3 { x: off.dot(V3::UP.cross(up)), y: 0.0, z: off.dot(up) });
-        let off = seen.pop_front().unwrap();
-        // Already cruising the right way: leave it alone until the ship is near.
-        let content = off.length() < 1.3 || (flight.spot.cruising() && away > 330.0 && off.angle_to(V3::FORWARD) < 0.15);
-        let mut input = DeviceInput { device: Device::Remote as u32, ..Default::default() };
-        if rest > 0 {
-            rest -= 1;
-        } else if !content {
-            if !sliding {
-                (thumb, sliding, strokes) = ([-0.4 * off.x.signum(), -0.4 * off.z.signum()], true, strokes + 1);
-            }
-            let quick = off.unit() * (off.length() / 16.0).clamp(0.25, 3.0) * dt;
-            thumb = [thumb[0] + quick.x, thumb[1] + quick.z];
-            if thumb.iter().any(|v| v.abs() > 0.95) {
-                (sliding, rest) = (false, 15);
-            }
-            (input.touching, input.touch) = (1, thumb.map(|v| v as f32));
-        } else {
-            sliding = false;
-            if off.length() < 1.3 && away < 8.0 && !flight.spot.landing {
-                (input.pressed, input.buttons, rest) = (button::CLICK, button::CLICK, 40);
-            }
-        }
-        assert!(play.read(&input, dt).is_empty());
+        let guns_app::helo::Ask::Sticks(ask, _) = guest.ask(flight, &Plain) else { unreachable!() };
+        let buttons = if ask.climb > 0.3 { button::CLICK } else if ask.climb < -0.3 { button::PLAY_PAUSE } else { 0 };
+        // To turn he holds it to that side.
+        let across = if ask.yaw.abs() > 0.3 { ask.yaw.signum() * 0.8 } else { ask.roll };
+        seen.push_back(DeviceInput { device: Device::Remote as u32, left: [across as f32, -ask.pitch as f32], buttons, ..Default::default() });
+        assert!(play.read(&seen.pop_front().unwrap(), dt).is_empty());
         (0..2).for_each(|_| play.step(&Plain));
         assert!(play.flight.crashed.is_none(), "lost it after {:.0} s", i as f64 * dt);
     }
     let flight = &play.flight;
-    panic!("never landed: {:?}, place {:?}, landing {} {:?}", flight.helo.pos, flight.spot.place(&flight.helo), flight.spot.landing, flight.landing);
+    panic!("never landed: {:?}, {:?}", flight.helo.pos, flight.landing);
 }
 
+/// On a controller the cyclic goes to the blades, so letting go is no hover: what is going goes on, and nobody holds the place,
+/// the height or the nose. It used to be a hover, when a controller flew the one-thumb law; a thumb on glass still does.
 #[test]
-fn letting_go_of_the_controller_is_a_hover() {
-    let mut play = HeloPlay::new(Sortie { from: (SEA.x, SEA.z), height: 20.0, speed: 0.0, job: Job::None, ..Sortie::home() }, Help::Easy, &Plain);
+fn letting_go_of_the_controller_is_no_hover() {
+    let mut play = HeloPlay::new(Sortie { from: (SEA.x, SEA.z), height: 300.0, speed: 0.0, job: Job::None, ..Sortie::home() }, Help::Steady, &Plain);
     let input = |left: [f32; 2]| DeviceInput { device: Device::Pad as u32, left, ..Default::default() };
-    for i in 0..60 * 45 {
-        // Push forward for five seconds, then nothing at all.
-        play.read(&input([0.0, if i < 300 { 0.8 } else { 0.0 }]), 1.0 / 60.0);
+    let from = play.flight.helo.pos;
+    // The cyclic a third forward for two seconds, and then nothing at all for eight.
+    for i in 0..60 * 10 {
+        play.read(&input([0.0, if (60..180).contains(&i) { 0.3 } else { 0.0 }]), 1.0 / 60.0);
         (0..2).for_each(|_| play.step(&Plain));
     }
     let frame = play.frame(&Plain);
-    assert!(frame.player.vel.length() < 0.6 && (15.0..30.0).contains(&(frame.player.agl - 1.9)), "{:?} {}", frame.player.vel, frame.player.agl);
+    assert!(play.flight.crashed.is_none(), "{:?}", play.flight.helo.broken);
+    // It has gone on: further than a hover's own drift, and still moving. Nobody has held the height either: it is lower, but
+    // it came down no harder than a lever left at the hover's setting brings a nose-down aircraft down.
+    assert!((play.flight.helo.pos.y - from.y) < -5.0, "the height was held: {}", play.flight.helo.pos.y - from.y);
+    assert!((frame.player.pos - from).flat().length() > 15.0 && frame.player.vel.flat().length() > 2.0, "{:?} {:?}", frame.player.pos - from, frame.player.vel);
+}
+
+/// Existing helicopter missions flown by the scripted pilot (0.25 s late, unsteady thumb) on pad and keys with stabilisation on.
+fn fly_mission(name: &str, sortie: Sortie, device: Device, land: &dyn Land) -> Result<(), String> {
+    let mut play = HeloPlay::new(sortie, Help::Steady, land);
+    let mut pilot = Pilot::new(device);
+    for _ in 0..60 * 240 {
+        let input = pilot.input(&play, land);
+        play.read(&input, 1.0 / 60.0);
+        (0..2).for_each(|_| play.step(land));
+        if play.flight.crashed.is_some() {
+            let h = &play.flight.helo;
+            let goal = play.flight.goal(land).unwrap_or_default();
+            return Err(format!("{name} on {device:?}: {:?} after {:.1} s, away {:.1} m, height {:.1} m, vel {:?}, att {:?}", h.broken, play.flight.time(), (goal - h.pos).flat().length(), h.height, h.vel, h.att.heading_pitch_bank()));
+        }
+        if play.flight.stage() == Stage::Done {
+            println!("{name} on {device:?} (Steady): done in {:.0} s", play.flight.time());
+            return Ok(());
+        }
+    }
+    Err(format!("{name} on {device:?} not done after 240 s: pos {:?}, goal {:?}, stage {:?}, height {:.1}", play.flight.helo.pos, play.flight.goal(land), play.flight.stage(), play.flight.helo.height))
+}
+
+#[test]
+fn existing_missions_are_flyable_on_pad_and_keys_stabilised() {
+    let land = land();
+    let mut failed = Vec::new();
+    for device in [Device::Pad, Device::Keyboard] {
+        for (name, sortie, ground) in [
+            ("clearing", Sortie::clearing(), &land as &dyn Land),
+            ("deck", Sortie::deck(0.5), &Plain as &dyn Land),
+            ("winch", Sortie::winch(), &Plain as &dyn Land),
+        ] {
+            if let Err(why) = fly_mission(name, sortie, device, ground) {
+                println!("FAIL: {why}");
+                failed.push(why);
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
 }

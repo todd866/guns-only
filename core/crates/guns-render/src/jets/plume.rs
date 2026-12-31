@@ -14,7 +14,7 @@ impl Jets {
     pub fn plume(&self, scene: &Scene<'_>, aspect: f64) -> ([f32; 4], [f32; 4]) {
         let (jet, camera) = (&scene.frame.player, &scene.camera);
         let Some(aircraft) = self.hangar.find(jet.kind) else { return NONE };
-        if scene.seat == Seat::Cockpit || !jet.alive {
+        if scene.seat != Seat::Outside || !jet.alive {
             return NONE;
         }
         let craft = &self.hangar.aircraft[aircraft];

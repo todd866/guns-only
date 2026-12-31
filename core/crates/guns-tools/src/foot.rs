@@ -1,3 +1,6 @@
+//! `guns courses [FILE ...]` checks every course that comes with the game, or these files, on the real map: on the map, dry,
+//! not paved where it should not be, wide enough, and nothing standing on it. Ends with 1 if one cannot be gone along.
+//!
 //! `guns errands [FILE ...]` checks every errand that comes with the game, or these files, on the real map: that each place is
 //! there and dry, that a gate is across its road, and that there is a way from each to the next. Ends with 1 if one cannot be done.
 //!
@@ -7,6 +10,7 @@
 use crate::offscreen::Stage;
 use guns_app::foot::errand::{self, Errand};
 use guns_app::foot::{Outcome, check, guest::Guest};
+use guns_app::course;
 use guns_app::{App, Go, Terrain};
 use guns_core::{Device, DeviceInput, button};
 use guns_render::Quality;
@@ -15,6 +19,32 @@ fn alaska(stage: &mut Stage) -> Terrain {
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let files = guns_app::Assets::read_for(&assets, b"over alaska-knik").expect("the game's files");
     stage.load_all(&files).expect("files that load")
+}
+
+/// `guns courses [FILE...]`: every course that comes with the game, or those in the files given, on the real map.
+pub fn courses(args: &[String]) {
+    let mut stage = Stage::open((64, 64), Quality::TV);
+    let land = alaska(&mut stage);
+    let country = stage.land().country();
+    let country = country.as_deref().map(|c| c as &dyn guns_render::guns_life::Country);
+    let told = if args.is_empty() {
+        course::check::all(&land, country)
+    } else {
+        args.iter().map(|file| {
+            let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{file}: {e}"));
+            match course::Plan::read(&text) {
+                Ok(plan) => { let (wrong, told) = course::check::course(&plan, &land, country); (file.clone(), wrong, told) }
+                Err(e) => (file.clone(), vec![e], String::new()),
+            }
+        }).collect()
+    };
+    let mut bad = false;
+    for (name, wrong, told) in told {
+        println!("{} {name}  {told}", if wrong.is_empty() { "ok " } else { "BAD" });
+        wrong.iter().for_each(|w| println!("      {w}"));
+        bad |= !wrong.is_empty();
+    }
+    std::process::exit(i32::from(bad));
 }
 
 pub fn errands(args: &[String]) {

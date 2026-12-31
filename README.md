@@ -1,6 +1,6 @@
 # Guns Only
 
-**A flight simulator over the real Alaska, that you can play in a browser in seconds.**
+**Fly a fighter over Alaska, then get out and drive.** A small world to fly, drive, ski and explore, that you can play in a browser in seconds.
 
 ### [Play it at guns-only.com](https://guns-only.com)
 
@@ -8,11 +8,14 @@ It runs in a browser, on a Mac and on an Apple TV. A keyboard, a controller, a p
 
 ## What there is
 
-- **An F-22 that flies honestly.** It has weight, runs out of speed in a hard turn, and takes off, joins up and lands as a real crew would.
-- **Low flying, formation, a training dogfight** decided by a camera, laps of the runway and a flight school in a trainer.
+- **An F-15EX that flies honestly.** It has weight, runs out of speed in a hard turn, and takes off, joins up and lands as a real crew would.
+- **Dogfights with the gun,** one jet against another, against pilots who get better. Shot down, you eject, come down by parachute and are picked up.
+- **Roads to drive:** Anchorage in winter, the highway along the water, the mountain road to the ski hill, and a truck, a rally car and karts to do it in.
+- **The ski hill:** skis or a snowboard, alone or together.
+- **Low flying, formation,** laps of the runway and a flight school in a trainer.
 - **A helicopter** that hovers, lands in snow and on ships and roofs, and winches people out of trouble.
 - **A bush plane** and a gravel bar to land it on.
-- **On the ground:** trucks, a tug with a jet behind it, a small drone to race round a hangar, and an ordinary working day to do it all in.
+- **On the air base:** a tug with a jet behind it, a small drone to race round a hangar, and an ordinary working day to do it all in.
 - **Two people on one sofa,** with a controller each.
 - **Anchorage, the Knik glacier and the Matanuska Valley** from open maps and satellite data, with their roads, airfields and traffic.
 
@@ -37,4 +40,4 @@ Every number says whether it is measured, a stand-in, provisional or invented. E
 
 The browser flight simulator that came before is still at [guns-only.com/classic.html](https://guns-only.com/classic.html), and RC Odyssey, a toy car racer, at [guns-only.com/rc](https://guns-only.com/rc/). Their code is everything outside `core/`, `apps/`, `work/` and `docs/game/`: see [docs/old-game/](docs/old-game/readme.md).
 
-Licence: [MIT](LICENSE).
+Guns Only is free and open source. The code uses the [MIT licence](LICENSE). The [map data](core/assets/world/ATTRIBUTION.md), [star catalogue](core/assets/sky/ATTRIBUTION.md) and [recordings](core/assets/sound/SOURCES.md) have their own credits and terms.

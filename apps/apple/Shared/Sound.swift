@@ -23,8 +23,8 @@ final class Sound {
         let voice = Voice(raw: raw)
         self.voice = voice
         source = Self.source(voice, format)
-        #if os(tvOS)
-            // Plays along with whatever music the player already has on.
+        #if os(tvOS) || os(iOS)
+            // Plays along with whatever music the player already has on, and obeys the silent switch on iPhone.
             try? AVAudioSession.sharedInstance().setCategory(.ambient)
         #endif
         engine.attach(source)
@@ -50,7 +50,7 @@ final class Sound {
         engine.connect(source, to: engine.mainMixerNode, format: source.outputFormat(forBus: 0))
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
         do {
-            #if os(tvOS)
+            #if os(tvOS) || os(iOS)
                 try AVAudioSession.sharedInstance().setActive(true)
             #endif
             try engine.start()

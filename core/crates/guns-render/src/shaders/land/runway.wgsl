@@ -88,6 +88,7 @@ fn end_paint(q: vec2f, half: f32, length: f32, name: vec3u, soft: vec2f) -> f32 
 @fragment fn fs(in: V) -> @location(0) vec4f {
   let place = place_of(in.p);
   let soft = max(vec2f(length(vec2f(dpdx(in.at.x), dpdy(in.at.x))), length(vec2f(dpdx(in.at.y), dpdy(in.at.y)))), vec2f(0.03));
+  let across = max(fwidth(in.p.xz), vec2f(0.03));
   let wide = max(length(dpdx(in.p.xz)), length(dpdy(in.p.xz)));
   let stain = textureSampleLevel(strokes, repeats, vec2f(in.at.x / 9.0, in.at.y / 110.0), log2(max(wide * 12.0, 1.0))).rg;
   let patchy = textureSampleLevel(strokes, repeats, place / 260.0, log2(max(wide * 2.0, 1.0))).r;
@@ -129,12 +130,23 @@ fn end_paint(q: vec2f, half: f32, length: f32, name: vec3u, soft: vec2f) -> f32 
   // Swept, with what blew back since in streaks across it.
   c = mix(c, SNOW * 0.9, land.look.w * mix(0.95, 0.16 + 0.55 * smoothstep(0.52, 0.72, stain.g), on_runway));
 
-  let up = vec3f(0.0, 1.0, 0.0);
+  var up = vec3f(0.0, 1.0, 0.0);
+  var direct = frame.sun.y;
+  if (HAS_RC && closed) {
+    let lane = rc_pavement((frame.eye.xz - RC_START) + in.p.xz, soft, across, wide, stain, patchy, vec4f(c, white));
+    c = lane.rgb;
+    white = lane.paint;
+    up = normalize(vec3f(lane.slope.x,1.,lane.slope.y));
+    direct = max(dot(frame.sun.xyz,up),0.);
+  }
   let o = outlook(place);
   let height = in.p.y + frame.eye.y + fallen(in.p.xz);
   let lit = past_hills(o, height) * jet_shadow(in.p);
   let sun = open_sun_light(in.p);
-  var color = c * (sun * lit * frame.sun.y + sky_light(up) * o.sky);
+  var color = c * (sun * lit * direct + sky_light(up) * o.sky);
+  // The runway covers the ground mesh. Receive both drivers' dipped beams
+  // here too, with the same return from reflective paint as the approach road.
+  color += c * (1.0 + 0.75 * white * on_runway) * headlamps(in.p);
   color = misty(color, in.p, place, height, o, sun, lit);
   return vec4f(through_air(color, in.p), a);
 }

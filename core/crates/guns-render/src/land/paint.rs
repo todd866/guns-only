@@ -7,18 +7,19 @@ use guns_world::towns::Build;
 
 use super::clear::Built;
 use super::kit::Kit;
+use super::neighbourhood::District;
 use super::places::{Mark, Places};
 use super::plants::{Plants, SQUARE};
 use crate::Gpu;
 
 /// Texels to a side, and metres to a texel.
 const SIDE: u32 = 2048;
-const TEXEL: f64 = 1.25;
+const TEXEL: f64 = 0.80;
 const SIZES: u32 = 6;
 /// Half the width of the map, metres.
 pub const HALF: f64 = SIDE as f64 * TEXEL * 0.5;
 /// Drawn again when the eye is this far from the middle.
-const STRAY: f64 = 300.0;
+const STRAY: f64 = 200.0;
 /// Longest shade drawn, in heights of the thing that throws it.
 const LONGEST: f64 = 7.0;
 const ROOM: usize = 40_000;
@@ -32,6 +33,11 @@ const LAWN: u32 = 4;
 const KEPT: u32 = 5;
 /// The same for a triangle.
 const PAVED: u32 = 6;
+/// Low bush sitting directly on the ground, with a strong base contact pool.
+const BUSH: u32 = 7;
+const WALK: u32 = 8;
+/// The ground close under the walls of a building, which sees only half the sky.
+const FOOTING: u32 = 9;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -39,6 +45,24 @@ struct Stroke {
     ends: [f32; 4],
     size: [f32; 4],
     kind: u32,
+}
+
+// Max blending is order independent. Group only after the room limit has
+// selected the marks, so a busy town keeps exactly the same shadows.
+// The shader sweeps five faces for houses, one triangle for paving and
+// one quad for everything else. Avoid submitting the unused faces.
+fn batches(strokes: &mut [Stroke]) -> [(u32, std::ops::Range<usize>); 3] {
+    let (mut houses, mut special) = (0, 0);
+    for i in 0..strokes.len() {
+        if !matches!(strokes[i].kind, PAVED | HOUSE) { continue; }
+        strokes.swap(i, special);
+        if strokes[special].kind == HOUSE {
+            strokes.swap(special, houses);
+            houses += 1;
+        }
+        special += 1;
+    }
+    [(30, 0..houses), (3, houses..special), (6, special..strokes.len())]
 }
 
 pub struct Paint {
@@ -50,6 +74,7 @@ pub struct Paint {
     strokes: wgpu::Buffer,
     /// Middle of the map as it was last drawn.
     middle: Option<V3>,
+    had_district: bool,
 }
 
 /// What the map shows.
@@ -57,6 +82,7 @@ pub struct Ink<'a> {
     pub kit: &'a Kit,
     pub ground: &'a Ground,
     pub places: &'a Places,
+    pub district: &'a District,
     pub plants: &'a Plants,
     pub built: Option<&'a Built>,
     pub sun: V3,
@@ -126,7 +152,11 @@ impl Paint {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        Paint { view: texture.create_view(&Default::default()), sizes, halving, draw, halve, strokes, middle: None }
+        Paint { view: texture.create_view(&Default::default()), sizes, halving, draw, halve, strokes, middle: None, had_district: false }
+    }
+
+    pub(super) fn centre(&self) -> Option<V3> {
+        self.middle
     }
 
     pub fn forget(&mut self) {
@@ -135,20 +165,30 @@ impl Paint {
 
     /// Make sure the map lies round the eye. Returns its middle.
     pub fn follow(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, eye: V3, ink: &Ink<'_>) -> V3 {
-        if let Some(middle) = self.middle.filter(|m| (*m - eye).flat().length() < STRAY) {
+        // A vertical descent can bring back the street layer without
+        // crossing the horizontal refresh boundary. Repaint on arrival
+        // only, not on each streamed chunk.
+        let populated = ink.district.chunks().next().is_some();
+        if (!populated || self.had_district) && let Some(middle) = self.middle.filter(|m| (*m - eye).flat().length() < STRAY) {
             return middle;
         }
         // On a whole texel, so that what is drawn twice looks the same twice.
         let whole = |v: f64| (v / TEXEL).round() * TEXEL;
         let middle = V3 { x: whole(eye.x), y: 0.0, z: whole(eye.z) };
         self.middle = Some(middle);
+        self.had_district = populated;
         let mut strokes = marks(middle, ink);
         strokes.truncate(ROOM);
+        let groups = batches(&mut strokes);
         gpu.queue.write_buffer(&self.strokes, 0, bytemuck::cast_slice(&strokes));
         let mut pass = into(encoder, &self.sizes[0]);
         pass.set_pipeline(&self.draw);
-        pass.set_vertex_buffer(0, self.strokes.slice(..));
-        pass.draw(0..30, 0..strokes.len() as u32);
+        for (vertices, rows) in groups {
+            if rows.is_empty() { continue; }
+            let offset = (rows.start * size_of::<Stroke>()) as u64;
+            pass.set_vertex_buffer(0, self.strokes.slice(offset..));
+            pass.draw(0..vertices, 0..rows.len() as u32);
+        }
         drop(pass);
         for (smaller, group) in self.sizes[1..].iter().zip(&self.halving) {
             let mut pass = into(encoder, smaller);
@@ -211,6 +251,23 @@ fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
         }
         out.push(Stroke { ends: ends(p, shadow_end(ink.ground, ink.sun, p, item.height() as f64 * 0.8)), size: [half(0), half(2), sin as f32, cos as f32], kind: HOUSE });
     }
+    // Larger streamed street-level props (parked vehicles and transit shelters) cast crisp ground shadows.
+    for chunk in ink.district.chunks().filter(|c| near([c.center.x, c.center.z], c.radius)) {
+        for &[from,to] in &chunk.walks {
+            if (from[0]-middle.x).abs().max((from[1]-middle.z).abs()) > STRAY+140. {continue;}
+            out.push(Stroke {ends:ends(from,to),size:[scaled(1.28),0.,0.,0.],kind:WALK});
+        }
+        for s in &chunk.standing {
+            let item = &ink.kit.items[s.item];
+            if item.spread() < 0.75 || !near([s.at.x, s.at.z], 40.0) {
+                continue;
+            }
+            let (sin, cos) = s.heading.sin_cos();
+            let half = |k: usize| scaled((item.high[k] - item.low[k]) as f64 * 0.44);
+            let p = [s.at.x, s.at.z];
+            out.push(Stroke { ends: ends(p, shadow_end(ink.ground, ink.sun, p, item.height() as f64 * 0.8)), size: [half(0), half(2), sin as f32, cos as f32], kind: HOUSE });
+        }
+    }
     if let Some(built) = ink.built {
         let here = [middle.x, middle.z];
         for w in built.roads.near(here, HALF * 1.42).into_iter().filter(|w| !built.roads.ways[*w].tunnel) {
@@ -222,6 +279,19 @@ fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
                     if way.surface.dusty() {
                         // Earth thrown aside by wheels.
                         out.push(Stroke { ends: ends(from, to), size: [scaled(way.width * 0.5 + 1.6), 0.0, 0.0, 0.0], kind: LANE });
+                    }
+                }
+            }
+        }
+        // Clear grass and stones with the same sections that carry the tyres.
+        // Bake once into the local mask instead of checking every grass vertex.
+        if *ink.ground.map() == guns_world::maps::ALASKA {
+            use guns_world::access::{FUEL_STOPS, PATCHES};
+            for site in FUEL_STOPS.into_iter().filter(|site| near(site.island(), 50.)) {
+                for [left, right, low, high, rise] in PATCHES {
+                    for x in left..=right {
+                        let at = |z| site.point(f64::from(x), f64::from(z + rise*x));
+                        out.push(Stroke { ends: ends(at(low),at(high)), size: [scaled(1.),0.,0.,0.], kind: KEPT });
                     }
                 }
             }
@@ -242,15 +312,43 @@ fn marks(middle: V3, ink: &Ink<'_>) -> Vec<Stroke> {
             let p = b.at.map(|v| v as f64);
             let (sin, cos) = (b.heading as f64).sin_cos();
             let tall = b.height as f64 * if b.build == Build::House { 0.8 } else { 0.95 };
-            out.push(Stroke { ends: ends(p, shadow_end(ink.ground, ink.sun, p, tall)), size: [scaled(b.width as f64 * 0.5), scaled(b.length as f64 * 0.5), sin as f32, cos as f32], kind: HOUSE });
+            let size = [scaled(b.width as f64 * 0.5), scaled(b.length as f64 * 0.5), sin as f32, cos as f32];
+            out.push(Stroke { ends: ends(p, shadow_end(ink.ground, ink.sun, p, tall)), size, kind: HOUSE });
+            if b.height > 2.2 {
+                out.push(Stroke { ends: ends(p, p), size, kind: FOOTING });
+            }
         }
     }
     for square in ink.plants.squares().filter(|q| near([q.corner.x + SQUARE * 0.5, q.corner.z + SQUARE * 0.5], SQUARE)) {
         for s in &square.shades {
             let at = |v: [f32; 2]| [square.corner.x + v[0] as f64, square.corner.z + v[1] as f64];
-            let kind = if s.pointed { POINTED_TREE } else { ROUND_TREE };
-            out.push(Stroke { ends: ends(at(s.from), at(s.to)), size: [scaled(s.half_width as f64), 0.8, 0.0, 0.0], kind });
+            let kind = if s.bush { BUSH } else if s.pointed { POINTED_TREE } else { ROUND_TREE };
+            let foot = at(s.from);
+            let tip = shadow_end(ink.ground,ink.sun,foot,f64::from(s.shown));
+            out.push(Stroke { ends: ends(foot,tip), size: [scaled(s.half_width as f64), 0.82, 0.0, 0.0], kind });
         }
     }
     out
+}
+
+#[test]
+fn paint_batches_keep_every_mark_and_only_live_vertices() {
+    for kinds in [
+        vec![], vec![PAVED], vec![HOUSE], vec![POINTED_TREE; ROOM],
+        vec![PAVED, BUSH, HOUSE, ROUND_TREE, PAVED, LAWN, HOUSE, KEPT, WALK, LANE, POINTED_TREE],
+    ] {
+        let mut marks: Vec<_> = kinds.iter().enumerate().map(|(i, &kind)|
+            Stroke { ends: [i as f32; 4], size: [0.; 4], kind }).collect();
+        let mut seen = vec![false; kinds.len()];
+        for (vertices, rows) in batches(&mut marks) {
+            for mark in &marks[rows] {
+                let i = mark.ends[0] as usize;
+                assert!(!seen[i]);
+                seen[i] = true;
+                assert_eq!(mark.kind, kinds[i]);
+                assert_eq!(vertices, match mark.kind { HOUSE => 30, PAVED => 3, _ => 6 });
+            }
+        }
+        assert!(seen.into_iter().all(|s| s));
+    }
 }

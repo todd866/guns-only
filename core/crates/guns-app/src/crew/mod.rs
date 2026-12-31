@@ -184,7 +184,7 @@ impl Crew {
             people: [true, false, false, false],
             here: [true, false, false, false],
             devices: [Device::None; PLACES],
-            hands: std::array::from_fn(|i| HeloHands::with(if i == 0 { help } else { Help::Easy })),
+            hands: std::array::from_fn(|i| HeloHands::eased(if i == 0 { help } else { Help::Easy })),
             lines: Default::default(),
             idle: [0.0; PLACES],
             ask: Ask::default(),
@@ -335,14 +335,19 @@ impl Crew {
 
     /// Two people on a sofa: one asks and the other says yes. An operator never takes the controls in the air, so nobody
     /// says that they do. The computer never minds.
-    fn asks_to_change(&mut self, place: usize) {
+    pub(crate) fn asks_to_change(&mut self, place: usize, hands: &[Option<DeviceInput>; PLACES]) {
         let Some(role) = self.role(place) else { return };
-        let other = self.person(if role == Role::Pilot { self.winch } else { self.pilot });
-        match self.offer {
-            Some((who, _)) if who != place => self.change_seats(),
-            Some(_) => self.offer = None,
-            None if other.is_none() => self.change_seats(),
-            None => self.offer = Some((place, OFFER)),
+        let other = if role == Role::Pilot { self.winch } else { self.pilot };
+        // An absent human still owns the seat. Read the whole current frame,
+        // even if the other controller has not been visited in the input loop.
+        if hands[place].is_none() || other.is_some_and(|i| hands[i].is_none()) {
+            self.offer = None;
+        } else if other.is_none() || self.offer.is_some_and(|(who, _)| Some(who) == other) {
+            self.change_seats();
+        } else if self.offer.is_some() {
+            self.offer = None;
+        } else {
+            self.offer = Some((place, OFFER));
         }
     }
 
@@ -364,7 +369,7 @@ impl Crew {
                     orders.push((i, Order::Again));
                 }
             } else if wants_to_change(input) {
-                self.asks_to_change(i);
+                self.asks_to_change(i, everybody);
                 continue;
             }
             let Some(role) = self.role(i) else { continue };

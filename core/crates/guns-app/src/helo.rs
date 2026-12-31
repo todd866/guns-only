@@ -7,7 +7,7 @@ use guns_core::frame::{PilotFrame, Rotors, SortieFrame, Surfaces};
 use guns_core::math::{lerp, smoothstep};
 use guns_core::units::{KT, deg};
 use guns_core::{DT, Event, EventKind, Frame, JetFrame, JetId, JetKind, Livery, V3, v3};
-use guns_flight::helo::data;
+use guns_flight::helo::{air, data};
 use guns_flight::helo::deck::{Afloat, CIRCLE, CIRCLE_RADIUS, Ship};
 use guns_flight::helo::jobs::{Landing, Pickup, Stage};
 use guns_flight::helo::winch::Winch;
@@ -139,6 +139,10 @@ pub struct HeloFlight {
     pub crashed: Option<f64>,
     /// What somebody else does with the winch: -1 up .. 1 down. Then the pilot does nothing with it.
     pub winchman: Option<f64>,
+    /// The rough air of the flight, if it has any, and where it was begun: the gusts are carried past from there.
+    rough: Option<(air::Rough, V3)>,
+    /// A lesson's own wind: how hard it blows, m/s, the way the day's wind goes. None is the day's own.
+    light: Option<f64>,
     events: Vec<Event>,
 }
 
@@ -203,7 +207,45 @@ impl HeloFlight {
             Job::Winch { at, mass, .. } => Some(Pickup::of(V3 { y: beneath.under(at + V3::UP * 500.0).height + 0.2, ..at }, mass)),
             _ => None,
         };
-        HeloFlight { winch: Winch::new(&helo), helo, spot: Spot::default(), hands: Hands::default(), sortie, landing, pickup, doors: [0.0; 2], snow: 0.0, loose: 1.0, front: BEHIND, way: V3::from_heading(sortie.heading, 0.0), tick: 0, crashed: None, winchman: None, events: Vec::new() }
+        HeloFlight { winch: Winch::new(&helo), helo, spot: Spot::default(), hands: Hands::default(), sortie, landing, pickup, doors: [0.0; 2], snow: 0.0, loose: 1.0, front: BEHIND, way: V3::from_heading(sortie.heading, 0.0), tick: 0, crashed: None, winchman: None, rough: None, light: None, events: Vec::new() }
+    }
+
+    /// Rough air, as strong as the wind is here; or, for a lesson, as strong as a wind of so many knots.
+    pub fn in_rough_air(&mut self, knots: Option<f64>) {
+        self.rough = Some((air::Rough::new(7), v3(self.sortie.from.0, 0.0, self.sortie.from.1)));
+        self.light = knots.map(|k| k * KT);
+    }
+
+    /// Where the cyclic and the pedals are trimmed to: fore and aft, across, and right pedal.
+    pub fn trim(&self) -> [f64; 3] {
+        self.hands.mark
+    }
+
+    /// What the stabilisation is adding to each control now, and whether it is at work: the same three.
+    pub fn steadying(&self) -> ([f64; 3], bool) {
+        (self.hands.added, self.hands.steadied())
+    }
+
+    /// The air the aircraft meets this tick: the day's wind, and the roughness in it if the flight has any. It is the same over
+    /// the whole rotor for a day that is not rough, as it always was.
+    fn blowing(&mut self, land: &dyn Land) -> impl Fn(V3) -> V3 + use<> {
+        let (blows, from) = (wind(&self.sortie), self.helo.pos);
+        let still = blows(from);
+        let mean = self.light.map_or(still, |knots| still.flat().unit_or(V3::FORWARD) * knots);
+        // Rougher behind anything taller than the rotor.
+        let hub = self.helo.place(data::main::HUB);
+        let along = mean.flat().unit_or(V3::FORWARD);
+        let (t, above) = (self.time(), self.helo.height);
+        let rough = self.rough.as_mut().map(|(rough, origin)| {
+            rough.blowing(mean);
+            rough.waked(|back| land.ceiling(hub.x - along.x * back, hub.z - along.z * back, 8.0) > hub.y);
+            rough.walled(above, |dx, dz| land.ceiling(hub.x + dx, hub.z + dz, 4.0) > hub.y + 3.0);
+            (mean, rough.clone(), *origin, t, above)
+        });
+        move |at| match &rough {
+            Some((mean, rough, origin, t, above)) => *mean + rough.gust(at - *origin, *t, *above),
+            None => still,
+        }
     }
 
     /// The same, already hovering steadily when it is first seen.
@@ -271,7 +313,7 @@ impl HeloFlight {
             }
         };
         let run = self.winchman.unwrap_or(run);
-        let wind = wind(&self.sortie);
+        let wind = self.blowing(land);
         self.helo.step(&sticks, &wind, &beneath, self.winch.pull(&self.helo));
         self.winch.step(run, &self.helo, &wind, &beneath);
         if self.helo.touched.is_some_and(|t| t.sink > 0.25) {

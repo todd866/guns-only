@@ -1,0 +1,7 @@
+#!/bin/sh
+# Run from any directory with Lean 4 installed. The game itself only needs Rust.
+set -eu
+cd "$(dirname "$0")/.."
+expected=core/crates/guns-world/src/forecourt.rs
+output=$(lean --run core/lean/Forecourt.lean)
+printf '%s\n' "$output" | diff -u "$expected" -

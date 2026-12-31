@@ -13,7 +13,7 @@ pub const HALF: f32 = 14.0;
 pub const BACK: f32 = -16.0;
 pub const FRONT: f32 = 14.0;
 pub const HIGH: f32 = 8.0;
-const THICK: f32 = 0.25;
+pub const THICK: f32 = 0.25;
 /// Half the width of what is left open between the big doors, and its height.
 pub const GAP: [f32; 2] = [0.85, 6.4];
 /// The small door in its right side: where it begins and ends, and its height.

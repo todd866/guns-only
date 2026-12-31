@@ -27,10 +27,21 @@ struct Jet {
   first_part: u32,
   // How far a surface is moved off itself before looking it up in the shadow map, metres.
   lift: f32,
-  // Share of outside light that comes in, for the cockpit the camera sits in. 1 for everything else.
+  // Share of outside light that reaches the aircraft or cockpit.
   outdoors: f32,
   // Which colour of the ground shadow texture holds its outline.
   channel: u32,
+  instruments: vec4f,
+  // Left and right ailerons, left and right stabilators.
+  air: vec4f,
+  // Calibrated knots, feet MSL, whole magnetic degrees, Mach.
+  readings: vec4f,
+  // Runway direction relative to the nose (sine, cosine), lateral and glide deviation.
+  approach: vec4f,
+  // AoA, vertical speed, on-speed AoA, gear lamps (+1 locked, -1 transit).
+  motion: vec4f,
+  // Scale reflected light from the paint before atmospheric attenuation.
+  paint_light: vec4f,
 }
 
 @group(1) @binding(0) var<storage, read> jets: array<Jet>;
@@ -171,7 +182,22 @@ fn muddy(in: Lit) -> f32 {
   return much * max(0.75 * caked, 0.6 * thrown * smoothstep(55.0, 22.0, length(in.p)));
 }
 
+// Aircraft share the cars' dipped beams. Light reflected off the apron
+// reaches the belly above the cut-off, fading with height above the lamps.
+fn apron_beam(p: vec3f, n: vec3f, lamp: vec4f, turn: vec4f) -> f32 {
+  if (lamp.w == 0.0) { return 0.0; }
+  let v = lamp.xyz - p;
+  let distance2 = dot(v,v);
+  if (distance2 > 11000.0) { return 0.0; }
+  let facing = saturate(dot(n,v) * inverseSqrt(max(distance2,0.01)));
+  let direct = dipped(p,lamp,turn) * facing;
+  let bounce = 0.13 * saturate(0.45 - n.y) * (1.0 - smoothstep(0.0,5.5,abs(v.y)));
+  if (bounce <= 0.0) { return direct; }
+  return direct + bounce * dipped(vec3f(p.x,lamp.y-0.7,p.z),lamp,turn);
+}
+
 fn painted(in: Lit) -> vec4f {
+  let panel_pixel = max(fwidth(in.uv.x), fwidth(in.uv.y));
   var paint = textureSample(color_map, skin, in.uv);
   var detail = textureSample(detail_map, skin, in.uv);
   if (in.material == SCREEN) {
@@ -194,6 +220,14 @@ fn painted(in: Lit) -> vec4f {
   let nv = saturate(dot(n, v));
   let coat = jets[in.jet].coat;
   let flakes = select(0.0, coat.z, in.material == SKIN);
+  // The Raptor's flat panels pick up a cool sky at grazing angles. Retain the painted
+  // value changes between panels and let the roughness map break up the satin highlight.
+  if (flakes > 0.0) {
+    let edge = (1.0 - nv) * (1.0 - nv);
+    let sky = saturate(n.y * 0.5 + 0.5);
+    let tint = mix(vec3f(0.92, 0.99, 1.06), vec3f(0.79, 0.94, 1.18), sky);
+    paint = vec4f(paint.rgb * tint * (1.0 + 0.32 * edge), paint.a);
+  }
   // Flakes are warmer than the paint they lie in.
   let f0 = mix(mix(vec3f(0.04), paint.rgb, metal), paint.rgb * FLAKE, flakes);
   let matt = paint.rgb * (1.0 - metal);
@@ -204,7 +238,8 @@ fn painted(in: Lit) -> vec4f {
   // would, though most of it goes into what they mirror. Sunlight comes one way only, and they mirror
   // it all.
   var light = matt * (sun * saturate(dot(n, frame.sun.xyz)) * (1.0 - flakes) + sky_light(n) * hollow * (1.0 - 0.8 * flakes));
-  light += gleam(shine(n, v, frame.sun.xyz, rough, f0)) * sun;
+  // Keep sun glints distinct as the surrounding paint falls into shade.
+  var specular = gleam(shine(n, v, frame.sun.xyz, rough, f0)) * sun;
 
   let back = reflect(-v, n);
   // Creases hide the sky from reflections too, and more so from blurred ones.
@@ -212,26 +247,55 @@ fn painted(in: Lit) -> vec4f {
   if (in.material == SKIN) {
     // One look at the sky serves both layers: blurred a little for the smooth outer one, and further
     // for the paint under it.
-    let smooth_layer = steady(coat.y, dpdx(facing), dpdy(facing));
+    let finish = coat.y + flakes * (rough - 0.5) * 0.32;
+    let smooth_layer = steady(clamp(finish, 0.12, 0.8), dpdx(facing), dpdy(facing));
     let glossy = sky_mirror(back, smooth_layer);
     let over = sheen(vec3f(coat.x), smooth_layer, nv);
     light += mix(glossy, sky_light(back), rough) * sheen(f0, rough, nv) * open;
     // What the outer layer turns back never reaches the paint.
-    light = light * (1.0 - over) + glossy * over * open + gleam(shine(n, v, frame.sun.xyz, smooth_layer, vec3f(coat.x))) * sun;
+    light = light * (1.0 - over) + glossy * over * open;
+    specular = specular * (1.0 - over) + gleam(shine(n, v, frame.sun.xyz, smooth_layer, vec3f(coat.x))) * sun;
   } else {
     light += sky_mirror(back, rough) * sheen(f0, rough, nv) * open;
   }
 
+  // The same night sky that lights the vehicles. Keep the instrument
+  // panels and daytime flight path independent of the driving exposure.
+  let night = driving_dark();
+  if (night > 0.0 && in.material != SCREEN && jets[in.jet].outdoors == 1.0) {
+    let direct = apron_beam(in.p,n,frame.headlights[0],frame.lamp_turns[0])
+               + apron_beam(in.p,n,frame.headlights[1],frame.lamp_turns[1]);
+    let sky = vec3f(0.018,0.032,0.063) * (0.64 + 0.36*n.y);
+    let reflection = vec3f(0.012,0.022,0.046) * saturate(0.5 + 0.5*back.y);
+    light += night * ((matt + f0*0.28) * (sky * hollow + vec3f(0.86,0.76,0.61)*direct)
+                    + reflection * sheen(f0,rough,nv) * open);
+  }
+  // The instrument flood lights the panel even when the coaming
+  // blocks the low sun. The cockpit pass has its own exposure.
+  if (jets[in.jet].outdoors == 0.86 && in.material != SCREEN) {
+    light = max(light, paint.rgb * vec3f(0.54, 0.58, 0.64));
+  }
   light *= jets[in.jet].outdoors;
 
   light += (matt + f0 * 0.5) * flame_light(in.p, n, in.jet);
-  if (in.material == NOZZLE_HOT) {
+  if (in.material == GEAR_HANDLE && jets[in.jet].motion.w < 0.0) {
+    // Only the translucent ivory grip lights up, leaving the ribs and shaft dark.
+    let translucent = smoothstep(0.45,0.65,paint.r);
+    light = mix(light,vec3f(2.2,0.024,0.006)+specular,translucent);
+  } else if (in.material == NOZZLE_HOT) {
     light += hot_metal(jets[in.jet].exhaust.w) * hollow;
   } else if (in.material == SCREEN) {
     // The texture runs down the screen, as pictures do.
     let rects = SCREEN_RECTS;
     let rect = rects[min(in.screen, 5u)];
-    light += textureSampleLevel(screens, skin, rect.xy + rect.zw * in.uv, 0.0).rgb * 1.4;
+    // A negative index selects the fighter map. Only zero means the
+    // displays are unpowered.
+    if (jets[in.jet].instruments.w != 0.0 && textureDimensions(screens, 0).x == 1u) {
+      light += flight_display(in.uv, in.screen, panel_pixel, jets[in.jet].world[1].xyz,
+                              jets[in.jet].instruments, jets[in.jet].readings, jets[in.jet].air, jets[in.jet].approach, jets[in.jet].motion);
+    } else {
+      light += textureSampleLevel(screens, skin, rect.xy + rect.zw * in.uv, 0.0).rgb * 1.4;
+    }
   }
   return vec4f(through_near_air(light, in.p), 1.0);
 }

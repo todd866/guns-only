@@ -7,10 +7,14 @@ struct Land {
   paint: vec4f,
   // Runway threshold relative to the eye: east and north. Then sine and cosine of its heading.
   runway: vec4f,
-  // Corner of the grass relative to the eye, metres to a cell, cells to a side.
+  // Corner of the mid grass square relative to the eye, metres to a cell, cells to a side.
   grass: vec4f,
-  // The grass corner's cell, counted from the middle of the map, and the eye's place on the ground.
+  // The grass corner's cell, counted from the middle of the map, inner grid width and eye height above ground.
   grass_cell: vec4f,
+  // Corner of the dense near grass/scrub/stone square relative to the eye, cell size, cells to a side.
+  grass_near: vec4f,
+  // Inward normals in the horizontal plane for this pane, or zero looking down.
+  grass_planes: vec4f,
   // x: one over the greatest distance at which trees are drawn. y and z: where the full model and the
   // simple one have given way to the next. w: how many points of `wash` there are.
   trees: vec4f,
@@ -22,7 +26,12 @@ struct Land {
   look: vec4f,
   // The line under a jet that has just gone over very low, newest first: east and north from the eye,
   // seconds since, and strength.
+  // Broken panels from both drivers. Zero tilt vectors terminate the list.
+  panels: array<vec4f,64>,
   wash: array<vec4f, 8>,
+  // Contact relative to the eye and load, then retreat in xz, inverse
+  // squared length and the radius of grass pressed by the tyre.
+  tyres: array<array<vec4f,2>,8>,
 }
 @group(1) @binding(0) var<uniform> land: Land;
 @group(1) @binding(1) var spread: sampler;    // stops at the edge, sharp at a slant
@@ -64,10 +73,26 @@ fn toward(c: f32, g: f32) -> f32 {
   return (1.0 - g * g) / (4.0 * k * sqrt(k));
 }
 
-// Bluer than snow measures, as the eye sees it in the shade of a hill.
-const SNOW = vec3f(0.70, 0.80, 0.95);
+// A little bluer than snow measures, as the eye sees it in the shade of a hill.
+const SNOW = vec3f(0.80, 0.86, 0.94);
 
 // Snow on something that is not the ground: most on what faces up. `kept` is how much of it stays there.
+override PACIFIC: bool = false;
+
+// The high tint nibble holds three steps per zone. Mip 6 spans 1.92 km.
+fn coast_zone(place: vec2f) -> f32 {
+  return 5.0 * textureSampleLevel(near_land, blended, place / (2.0 * NEAR_HALF) + 0.5, 6.0).w;
+}
+
+fn coast_cold(place: vec2f) -> f32 {
+  return 1.0 - smoothstep(1.0, 2.0, coast_zone(place));
+}
+
+fn winter_at(place: vec2f) -> f32 {
+  if (PACIFIC) { return land.look.w * coast_cold(place); }
+  return land.look.w;
+}
+
 fn snowed(albedo: vec3f, up: f32, kept: f32) -> vec3f {
   if (land.look.w <= 0.0) { return albedo; }
   return mix(albedo, SNOW * 0.92, land.look.w * kept * smoothstep(0.15, 0.75, up));
@@ -92,6 +117,46 @@ fn shown(albedo: vec3f, n: vec3f, v: vec3f, sun: vec3f, leafy: f32, open: f32) -
   return albedo * (sun * (facing + through) + sky_light(n) * open);
 }
 
+// Tundra shrub beds thin out towards the snow line.
+// The ground and the individual plants use the same places and threshold.
+fn heath_uv(place: vec2f) -> vec2f {
+  return vec2f(place.x*0.31 - place.y*0.95, place.y*0.31 + place.x*0.95) / 96.;
+}
+
+// Use the broader terrain stain, not the 96 m rock grain, for
+// windbreaks and gaps. The field and ground sample the same sheet.
+fn heath_region(place: vec2f) -> vec2f {
+  return vec2f(place.x*0.83 + place.y*0.56, place.y*0.83 - place.x*0.56) / 420.;
+}
+
+// Ground and blades share the same broad colour boundaries through the season.
+fn sedge_color(bed: vec2f, grain: f32) -> vec3f {
+  let light = smoothstep(0.32,0.68,0.60*bed.y+0.40*grain);
+  let green = mix(vec3f(0.058,0.089,0.026),vec3f(0.181,0.196,0.062),light);
+  let straw = mix(vec3f(0.090,0.085,0.027),vec3f(0.32,0.198,0.064),light);
+  let rust = smoothstep(0.51,0.72,bed.x+0.16*(grain-0.5));
+  return mix(green,mix(straw,vec3f(0.185,0.054,0.019),rust),land.season.y);
+}
+
+fn willow_color(flush: f32, variation: f32) -> vec3f {
+  let turning = land.season.y*(0.52*smoothstep(0.23,0.74,flush) + 0.48*variation);
+  let leaf = mix(vec3f(0.063,0.091,0.023),vec3f(0.185,0.046,0.016),turning);
+  return mix(leaf,vec3f(0.274,0.141,0.029),smoothstep(0.62,0.96,turning));
+}
+
+fn heath_cover(sampled: vec2f, altitude: f32, steep: f32) -> f32 {
+  // The narrow streaks make fingers of willow beside open scree.
+  // Steeper rock faces carry only low growth.
+  // Keep the two terrain channels distinct. Where the dry streaks cut
+  // across a sheltered patch, leave sedge between the taller thickets.
+  // Use the same clearing on the distant terrain and each rooted tuft.
+  let bed = 0.39*sampled.x + 0.61*sampled.y;
+  let clearing = smoothstep(0.025,0.21,sampled.x-sampled.y);
+  let shelter = 1.-0.84*smoothstep(0.24,0.65,steep);
+  return smoothstep(390.,740.,altitude) * (1.-smoothstep(955.,1220.,altitude))
+    * smoothstep(0.414,0.625,bed) * shelter * (1.-0.86*clearing);
+}
+
 fn mixed(at: vec2i, seed: u32) -> u32 {
   var h = (bitcast<u32>(at.x) * 0x9E3779B1u) ^ (bitcast<u32>(at.y) * 0x85EBCA77u) ^ (seed * 0xC2B2AE3Du);
   h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
@@ -99,6 +164,13 @@ fn mixed(at: vec2i, seed: u32) -> u32 {
   return h ^ (h >> 15u);
 }
 fn chance(h: u32) -> f32 { return f32(h & 0xffffffu) / 16777215.0; }
+
+// The main spray and the dark litter under it must remain registered
+// when the field advances a row or the camera turns in place.
+fn heath_root(cell: vec2i, seed: u32, h: u32) -> vec2f {
+  return vec2f(chance(h),chance(mixed(cell,seed+1u)));
+}
+
 
 // What a field of old farmland looks like before any pattern: straw, sage, green, russet or pale.
 fn field_color(green: f32, bright: f32) -> vec3f {

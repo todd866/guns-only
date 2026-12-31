@@ -1,11 +1,7 @@
-// A phone that is tilted to steer. Part of test.mjs.
-//
-// The browser is given a phone's sensors: sixty readings a second, with the shake of a hand, and Safari's question,
-// which may only be asked from the lifting of a finger and takes the page's attention while it is up. What a real hand
-// and Safari itself do, only a real phone can show.
+// Simulate 60 Hz hand motion and a permission prompt on touch release. Hardware needs a real phone.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { menusByFinger } from "./test-menus.mjs";
+import { SLOW, menusByFinger } from "./test-menus.mjs";
 import { IPHONE, listenIn, steering, touching } from "./test-phone.mjs";
 
 const LYING = { size: { width: 844, height: 390 }, edges: { left: 47, right: 47, top: 0, bottom: 21 } };
@@ -39,7 +35,7 @@ export async function flyByTilting(browser, address, out, watch) {
   const visit = async (saved, says) => {
     const page = await context.newPage();
     const watched = watch(page);
-    await page.addInitScript(([key, saved]) => { if (saved) localStorage.setItem(key, saved); else localStorage.removeItem(key); }, [SAVED, saved]);
+    await page.addInitScript(([key, saved]) => { if (saved) { localStorage.setItem(key, `${saved}\nover canyon-about\ngoing on`); sessionStorage.setItem(key, "on the way"); } else localStorage.removeItem(key); }, [SAVED, saved]);
     await page.addInitScript(aPhone, says);
     await page.addInitScript(listenIn);
     const glass = await context.newCDPSession(page);
@@ -51,7 +47,7 @@ export async function flyByTilting(browser, address, out, watch) {
     let bringLand;
     const wanted = new Promise(go => { bringLand = go; });
     await page.route(/\/data\/(draft|world|roads|towns)/, async route => { await wanted; await route.continue(); });
-    await page.goto(`${address}/`);
+    await page.goto(`${address}/?flight&audioQa=silent`);
     await watched.heard("page: flying", 400);
     const state = async () => {
       const [heading, bank, climb, knots, where, leg, , wheels] = await page.evaluate(() => [...window.game.state()]);
@@ -59,7 +55,7 @@ export async function flyByTilting(browser, address, out, watch) {
     };
     const until = async (what, is, seconds = 240) => {
       let s;
-      for (const end = Date.now() + seconds * 1000; Date.now() < end; await page.waitForTimeout(50)) {
+      for (const end = Date.now() + SLOW * seconds * 1000; Date.now() < end; await page.waitForTimeout(50)) {
         s = await state();
         if (is(s)) return s;
         watched.well();
@@ -74,7 +70,7 @@ export async function flyByTilting(browser, address, out, watch) {
     return { page, ...watched, ...hands, menus: menusByFinger(page, hands.tap, () => page.viewportSize()), hold, bringLand, state, until, picture, tilt, hurry, pictures };
   };
 
-  // A stranger is asked, says by tilting, allows it, and follows the first lesson that way.
+  // Allow tilt for the first lesson.
   {
     const v = await visit("", "granted");
     await v.until("it asks how to steer", s => s.where === MENU);
@@ -88,7 +84,7 @@ export async function flyByTilting(browser, address, out, watch) {
     assert.deepEqual([asked, wrongly], [1, 0], "asked once, from the lifting of a finger");
     await v.hurry(3);
     const said = [];
-    for (const end = Date.now() + 1_200_000; said.length < 4; await v.pictures(2)) {
+    for (const end = Date.now() + SLOW * 1_200_000; said.length < 4; await v.pictures(2)) {
       v.well();
       const [words, right, up, power] = await v.page.evaluate(() => [window.game.said(), ...[...window.game.wish()].slice(0, 3)]);
       if (words && words !== said.at(-1)) {
@@ -105,7 +101,7 @@ export async function flyByTilting(browser, address, out, watch) {
     await v.page.close();
   }
 
-  // Next time the choice is remembered. Safari has to be asked again, so the first touch does that and nothing else.
+  // Remember tilt. The first tap only requests permission again.
   {
     const v = await visit("begun yes\nlandings 5\nview chase\nsteer tilt", "granted");
     await v.until("in the air", s => s.where === AIR);
@@ -232,7 +228,7 @@ export async function flyByTilting(browser, address, out, watch) {
     await v.page.close();
   }
 
-  // Somebody chooses it and then does not allow it. They are told once and fly with a thumb.
+  // Deny tilt. Explain once and switch to touch.
   {
     const v = await visit("begun yes\nlandings 5\nview chase", "denied");
     await v.until("in the air", s => s.where === AIR);

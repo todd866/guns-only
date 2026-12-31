@@ -144,6 +144,20 @@ pub fn at_spot(p: [f64; 2], seed: u32, land: &dyn Country) -> Option<Herd> {
     let (chance, kind) = (pick(seed, 0, 40), pick(seed, 0, 41));
     let some = |shape, low, high, spread| Some(Herd::new(shape, between(seed, 0, 42, low, high) as i32, p, spread, hash(seed as i32, 6, 1), land));
     let shore = || [(70.0, 0.0), (-70.0, 0.0), (0.0, 70.0), (0.0, -70.0)].iter().any(|(e, n)| land.cover(p[0] + e, p[1] + n).water > 0.5);
+    // Turnagain Arm coastal corridor (south of Anchorage to Portage): Dall sheep on the sheer cliffs
+    // above the Seward Highway, moose in Potter Marsh & river flats, bears along coastal creeks.
+    let turnagain_arm = p[1] < -26_000.0 && p[1] > -60_000.0 && p[0] > -38_000.0 && p[0] < 18_000.0;
+    if turnagain_arm {
+        if steep > 0.28 && c.forest < 0.25 && chance < 0.48 {
+            return some(Shape::Sheep, 5.0, 14.0, 30.0);
+        }
+        if c.forest < 0.50 && shore() && chance < 0.45 {
+            return if kind < 0.55 { some(Shape::Moose, 1.0, 3.2, 20.0) } else { some(Shape::Bear, 1.0, 2.9, 16.0) };
+        }
+        if c.forest < 0.50 && steep < 0.18 && chance < 0.28 {
+            return some(Shape::Moose, 1.0, 2.9, 24.0);
+        }
+    }
     if c.field > 0.6 && c.forest < 0.2 && steep < 0.2 {
         match kind {
             _ if chance > 0.42 => None,

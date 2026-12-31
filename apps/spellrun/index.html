@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,"><title>North Apron • Guns Only</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#171f24;color:#f6f7f5;font:700 16px/1.2 system-ui;overflow:hidden;user-select:none;touch-action:none}
+canvas{display:block;position:fixed;inset:0;z-index:-1}
+button,a{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;text-decoration:none;border:none}
+header,footer,nav{position:absolute;left:4vw;right:4vw;display:flex;align-items:center;justify-content:space-between;gap:1rem}
+header{top:max(4vh,env(safe-area-inset-top));align-items:flex-start}
+footer{bottom:max(4vh,env(safe-area-inset-bottom));align-items:flex-end}
+#place,#lap,#spell,#speed,#call,nav{font-variant-numeric:tabular-nums;text-shadow:0 2px 4px #12243b,1px 1px 0 #12243b}
+#place{font:700 clamp(28px,4vw,58px)/.95 system-ui;letter-spacing:-.025em}
+#lap,#spell,nav{font-size:clamp(13px,1.25vw,21px);letter-spacing:.06em;text-transform:uppercase}
+#speed{text-align:right;font-style:italic;font-size:clamp(19px,3vw,40px)}
+#spell:empty{visibility:hidden}#spell{border-left:4px solid #ffe279;padding:8px 14px;background:linear-gradient(90deg,#18273ddd,transparent)}
+#call{position:absolute;top:18%;width:100%;text-align:center;font-size:clamp(20px,3vw,50px);font-style:italic}
+#meter{margin-top:7px;display:block;height:5px;background:#162947;width:clamp(100px,15vw,220px)}
+#meter i{display:block;background:#71ffe8;height:100%;width:0}
+#screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;padding:4vw;background:linear-gradient(transparent 60%,#071017cb)}
+h1{font:600 clamp(26px,3.6vw,58px)/1.08 system-ui;letter-spacing:-.04em;margin:.16em 0}
+#course{letter-spacing:.16em;color:#e6cc8e;font-size:clamp(11px,1vw,16px)}
+#help{font:500 clamp(13px,1.12vw,19px)/1.5 system-ui;max-width:85vw;text-shadow:0 1px 4px black}
+/* Keep the scene sharp except directly behind the controls. */
+#flights,#apronAction,#pause,nav button{
+  color:white;border:1px solid #ffffff52;border-radius:28px;
+  background:radial-gradient(80% 130% at 10% 0,#ffffff28,transparent 70%),
+    linear-gradient(168deg,#c7e7ff14,transparent 60%,#a9cde61a) #07192c85;
+  -webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);
+  box-shadow:inset 0 1px #fffb,inset 0 -1px #ffffff42,inset 0 0 8px #ffffff16,0 3px 12px #07101950;
+}
+#flights{display:flex;flex-wrap:wrap;align-items:center;gap:2px;max-width:100%;padding:5px;margin-top:16px}
+#flights>*,#pause,#apronAction{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:44px;padding:0 clamp(11px,1.3vw,24px);font-size:15px;font-weight:600;
+}
+#flights>*{background:transparent;border-radius:22px}
+body.arrival #fly,body:not(.arrival) #start{
+  background:linear-gradient(#ffeab9,#ecc983);box-shadow:inset 0 1px #fff9,0 1px 4px #00132255;
+  color:#15212a;font-weight:700;
+}
+#flights #fly{padding-inline:22px}
+#flights svg{width:18px;height:18px;fill:currentColor}
+#flights>*:hover{background-color:#ffffff21}
+button:focus-visible,a:focus-visible{outline:3px solid white;outline-offset:2px}
+:is(#flights,#screen,header,nav) :is(button,a):active{background:#d6ecfa;color:#101821}
+#pause{margin-top:.6em}
+nav{bottom:2vh;gap:5px}
+nav button{padding:16px 12px;flex:auto}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+  #flights,#apronAction,#pause,nav button{
+    background:#101c29;border-color:white;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+}
+@media(max-width:620px) and (orientation:landscape){#help{max-width:54vw}}
+@media(max-width:620px){
+  #flights>*{font-size:14px;padding-inline:9px}
+  #flights #fly{padding-inline:14px}
+}
+[hidden]{display:none!important}
+@media(pointer:coarse){footer{bottom:22vh}}
+@media(max-height:490px){#screen{padding:3vw 5vw;background:linear-gradient(90deg,#071017bb,transparent 67%)}#flights{margin-top:10px}footer{bottom:22vh}}
+@media(max-aspect-ratio:3/4){#screen{padding:6vw 6vw 6vh}#place{font-size:28px}}
+#apronAction{position:absolute;right:max(4vw,env(safe-area-inset-right));top:max(4vh,env(safe-area-inset-top));}
+#screen,nav{padding-left:max(4vw,env(safe-area-inset-left));padding-right:max(4vw,env(safe-area-inset-right))}
+</style>
+<header hidden><div><div id="place"></div><div id="lap"></div></div><button id="pause" title="Pause (Esc)">Pause</button></header>
+<div id="call"></div>
+<footer hidden><div id="spell"></div><div><div id="speed"></div><span id="meter"><i></i></span></div></footer>
+<nav hidden><button data-key="ArrowLeft">◀</button><button data-key="ArrowRight">▶</button><button data-key="ArrowDown">Brake</button><button data-key="ShiftLeft">Drift</button><button data-key="Space">Cast</button></nav>
+<section id="screen"><button id="apronAction" hidden>Camera</button><div id="course">NORTH APRON</div><h1>Guns Only</h1><div id="help" role="status">Loading the apron…</div>
+  <div id="flights">
+    <button id="start" hidden>Race  ↵</button>
+    <a href="../?flight" id="fly"><svg aria-hidden="true" viewBox="0 0 24 24">
+      <path d="M12 1Q13.7 2 13.7 8L22 14V16L13.5 13L13 19L16 21V23L12 22L8 23V21L11 19L10.5 13L2 16V14L10.3 8Q10.3 2 12 1"/>
+    </svg>Fly</a>
+    <a href="../?storm&amp;map=canyon" id="storm">Storm Wings</a>
+  </div>
+</section>
+<script type="module" src="./game.mjs"></script>
+</html>

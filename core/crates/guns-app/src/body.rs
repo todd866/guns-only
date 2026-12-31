@@ -25,7 +25,7 @@ const MUDDLED: f64 = 8.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Body {
     /// Off, it stands anything.
-    pub on: bool,
+    on: bool,
     /// 1 fresh .. 0 nothing left.
     left: f64,
     strain: f64,
@@ -40,7 +40,21 @@ impl Default for Body {
     }
 }
 
+/// The simulated pilot can still respond when colour starts to drain.
+/// Releasing the stick ends the instruction, even while vision is recovering.
+pub(crate) fn needs_relief(pilot: &PilotFrame, g: f64) -> bool {
+    pilot.blackout_left == 0.0 && pilot.grey > 0.25 && g > STANDS
+}
+
 impl Body {
+    /// Turning the effect off during a blackout must release the controls.
+    /// Otherwise the early return in step freezes the old blackout forever.
+    pub fn enable(&mut self, on: bool) {
+        if self.on != on {
+            *self = Self { on, ..Self::default() };
+        }
+    }
+
     pub fn step(&mut self, g: f64, flying: bool) {
         if !self.on {
             return;
@@ -69,6 +83,7 @@ impl Body {
         PilotFrame {
             grey: smoothstep(gone, 0.12, 0.60).max(0.6 * muddled.min(1.0)) as f32,
             tunnel: smoothstep(gone, 0.22, 0.95).max(0.5 * muddled.min(1.0)) as f32,
+            blackout_left: (self.out - MUDDLED).max(0.0) as f32,
             awake: if self.is_out() { 0.0 } else { (1.0 - muddled) as f32 },
             strain: smoothstep(g, 4.0, 8.5) as f32,
             ..Default::default()
@@ -130,11 +145,16 @@ mod tests {
             b.step(9.0, true);
         }
         let mut t = 0.0;
+        assert_eq!(b.frame(1.0).blackout_left, OUT as f32);
         while b.is_out() {
+            let view = b.frame(1.0);
+            assert!(view.blackout_left > 0.0 && view.awake == 0.0);
+            assert!((f64::from(view.blackout_left) - (OUT - t)).abs() < 1e-5);
             b.step(1.0, true);
             t += DT;
         }
         assert!((14.0..16.0).contains(&t), "{t}");
+        assert_eq!(b.frame(1.0).blackout_left, 0.0);
         assert!(b.frame(1.0).awake < 0.2);
         (0..(9.0 / DT) as u32).for_each(|_| b.step(1.0, true));
         assert_eq!(b.frame(1.0).awake, 1.0);

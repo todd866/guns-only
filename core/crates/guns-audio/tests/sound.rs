@@ -65,6 +65,7 @@ fn every_number_jumping_at_once_does_not_click() {
             let usual = worst_click(&render(rate, 4.0, 128, |_| calm), rate as f64);
             let jumps = [
                 Heard { outside, ..full() },
+                Heard { clearance: 35.0, ridge: 1.0, bank_right: 1.0, ..calm },
                 Heard { power: 0.0, q: 0.0, mach: 0.0, ..calm },
                 Heard { outside: 1.0 - outside, ..calm },
                 Heard { playing: 0.0, ..calm },
@@ -443,4 +444,346 @@ fn four_small_propellers_part_and_come_together() {
     println!("{own:.5} at its blades, {other:.5} beside them");
     assert!(own > 6.0 * other);
     println!("octaves: hovers {:.0?}\n         climbs {:.0?}", bands(&after(&render(48_000.0, 3.0, 800, |_| hover), 48_000.0, 1.0), 48_000.0), bands(&after(&render(48_000.0, 3.0, 800, |_| climbs), 48_000.0, 1.0), 48_000.0));
+}
+
+/// In space: quiet breathing when drifting, low hull-conducted thrust when firing, a solid hull knock on contact,
+/// and nothing at all from outside.
+#[test]
+fn a_pod_in_space_hears_only_its_hull_and_breath() {
+    let pod = |power: f32, work: f32| {
+        let mut h = Heard { playing: 1.0, volume: 1.0, alive: 1.0, stopped: 1.0, power, work, ..Default::default() };
+        h.set_place(Place::Space);
+        h.wear(Wearing::Helmet);
+        h
+    };
+    let drift = pod(0.0, 0.0);
+    let rcs = pod(0.0, 0.9);
+    let thrust = pod(1.0, 0.2);
+
+    // Deterministic regardless of render block size.
+    let whole = render(48_000.0, 1.0, 48_000, |_| thrust);
+    assert!(render(48_000.0, 1.0, 128, |_| thrust) == whole);
+
+    // Drifting has only quiet breathing; thrusters raise hull-conducted level clearly, and stay low-passed (hull-muffled).
+    let [idle, puff, burn] = [drift, rcs, thrust].map(steady);
+    println!("space LUFS: drift {idle:.1}, rcs {puff:.1}, thrust {burn:.1}");
+    assert!(idle < -36.0 && idle > -68.0, "idle breathing should be quiet and audible: {idle:.1}");
+    assert!(puff > idle + 3.0 && burn > puff + 2.0, "thrusters should rise above drift: {idle:.1} {puff:.1} {burn:.1}");
+    assert!(burn < -16.0, "hull thrusters should not clip or shout: {burn:.1}");
+    let oct = bands(&after(&render(48_000.0, 4.0, 800, |_| thrust), 48_000.0, 1.0), 48_000.0);
+    println!("space thrust octaves: {oct:.0?}");
+    // Conducted through the hull: bass/low-mid dominates over harsh highs (4-8 kHz).
+    assert!(oct[1].max(oct[2]) > oct[6] + 15.0, "thrusters should be hull-muffled: {oct:.0?}");
+
+    // With no helmet and idle thrusters, vacuum outside is silent (no wind, birds, or room hum).
+    let mut bare = drift;
+    bare.wear(Wearing::Nothing);
+    let vacuum = after(&render(48_000.0, 3.0, 800, |_| bare), 48_000.0, 1.0);
+    let peak = vacuum[0].iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(peak < 1e-4, "vacuum outside must be silent, got peak {peak}");
+
+    // Touching the rock produces a distinct hull knock scaled by firmness.
+    let knock_peak = |firmness: f32| {
+        let mut h = Heard { firmness, ..bare };
+        let sound = render(48_000.0, 1.2, 400, |t| {
+            if t >= 0.4 && h.counts[Cue::HullKnock as usize] == 0.0 {
+                h.cue(Cue::HullKnock);
+            }
+            h
+        });
+        let at = |t: f32| (t * 48_000.0) as usize;
+        sound[0][at(0.4)..at(0.8)].iter().fold(0.0f32, |m, x| m.max(x.abs()))
+    };
+    let (soft_hit, hard_hit) = (knock_peak(0.25), knock_peak(1.8));
+    println!("space knock peak: soft {soft_hit:.4}, hard {hard_hit:.4}");
+    assert!(soft_hit > 0.01 && hard_hit > soft_hit * 1.8, "{soft_hit:.4} vs {hard_hit:.4}");
+}
+
+#[test]
+fn terrain_returns_are_local_to_low_flying_jets() {
+    for outside in [0.0, 1.0] {
+        let jet = Heard { outside, ..cruise() };
+        let low = Heard { clearance: 60.96, bank_left: 0.9, ..jet };
+        let pass = |h| render(48_000.0, 0.6, 128, |_| h);
+        let dry = pass(jet);
+        let river = pass(low);
+        assert!(pass(Heard { clearance: 609.6, ridge: 1.0, ..low }) == dry);
+        assert!(river != dry && river != pass(Heard { bank_left: 0.0, ..low }));
+        assert!(river != pass(Heard { ridge: 1.0, ..low }));
+        assert!(render(48_000.0, 0.6, 441, |_| low) == river);
+        assert!(pass(Heard { far: 400.0, ..low }) == pass(Heard { far: 400.0, ..jet }));
+        assert!(pass(Heard { craft: 1.0, ..low }) == pass(Heard { craft: 1.0, ..jet }));
+    }
+}
+
+#[test]
+fn snow_edges_powder_and_landing_have_different_spectra() {
+    let base = Heard { outside: 1., ..at(Place::CarPark, Wearing::Nothing) };
+    let measure = |h| {
+        let sample = after(&render(48_000., 1., 800, |_| h), 48_000., 0.25);
+        assert!(true_peak(&sample) < -1.);
+        bands(&sample, 48_000.)
+    };
+    let skis = measure(Heard { snow_skis: 0.85, ..base });
+    let board = measure(Heard { snow_board: 0.85, ..base });
+    let soft = measure(Heard { snow_powder: 0.85, ..base });
+    let impact = measure(Heard { snow_landing: 0.85, ..base });
+    eprintln!("skis {skis:.1?} board {board:.1?} powder {soft:.1?} landing {impact:.1?}");
+    assert!(skis[7] > board[7]+3. && board[5] > skis[5]+3.);
+    assert!(soft[3] > skis[3]+6. && soft[7] < board[7]-6.);
+    assert!(impact[2] > soft[2]+3.);
+}
+
+#[test]
+fn snow_tower_triples_survive_sparse_pictures_and_stop_on_skip() {
+    let chair=Heard {outside:1.,snow_cable:0.72,..at(Place::CarPark,Wearing::Nothing)};
+    for rate in [44_100.,48_000.,96_000.] {
+        let base=render(rate,1.6,128,|_|chair);
+        for fps in [5.,12.,60.] {
+            // Deliberately put the crossing between two pictures. Compare
+            // final PCM against the same moving cable without the crossarm.
+            let sound=render(rate,1.6,128,|t|{
+                let picture=(t*fps).floor()/fps;
+                Heard {snow_sheaves:guns_audio::tower_approach(f64::from(picture)-0.93),..chair}
+            });
+            let energy=|centre:f32| {
+                let a=((centre-0.013)*rate) as usize;
+                let b=((centre+0.013)*rate) as usize;
+                (a..b).map(|i|(sound[0][i]-base[0][i]).powi(2)).sum::<f32>()/(b-a) as f32
+            };
+            for t in [0.804,0.93,1.056] {
+                assert!(energy(t)>0.00001,"{rate} {fps} {t}");
+                assert!(energy(t)>energy(t+0.063)*6.,"merged contacts at {rate} {fps} {t}");
+            }
+            assert!(energy(1.32)<1e-9);
+        }
+        let skip=render(rate,1.6,128,|t|Heard {
+            snow_sheaves:if t<0.67 {guns_audio::tower_approach(f64::from(t)-0.93)}else{0.},..chair
+        });
+        assert_eq!(skip,base);
+    }
+}
+
+#[test]
+fn snow_tower_follows_the_clocks_twelve_step_cap() {
+    let rate=48000.;
+    let chair=Heard {outside:1.,snow_cable:0.72,..at(Place::CarPark,Wearing::Nothing)};
+    for fps in [3.,5.,10.] {
+        // Hold each snapshot between pictures, including its wall clock.
+        // The shared game clock allows at most 0.1 s of travel per picture.
+        let pass=|towers:bool| {
+            let mut synth=Synth::new(rate,bank());
+            let mut samples=vec![0.;rate as usize*5];
+            let mut right=vec![0.;(rate/fps) as usize];
+            for (i,left) in samples.chunks_mut(right.len()).enumerate() {
+                let delta=i as f64*0.1-0.93;
+                let wheel=if towers {guns_audio::tower_approach(delta)}else{0.};
+                synth.render(&Heard {clock:i as f32/fps,snow_sheaves:wheel,..chair},left,&mut right);
+            }
+            samples
+        };
+        let quiet=pass(false);
+        let ride=pass(true);
+        let energy=|t:f32|{
+            let a=((t-0.015)*rate*10./fps) as usize;
+            let b=((t+0.015)*rate*10./fps) as usize;
+            (a..b).map(|i|(ride[i]-quiet[i]).powi(2)).sum::<f32>()/(b-a) as f32
+        };
+        for t in [0.804,0.93,1.056] {
+            assert!(energy(t)>0.00001 && energy(t)>6.*energy(t+0.063),"fps {fps} time {t}");
+        }
+        assert!(energy(1.22)<1e-9);
+    }
+}
+
+#[test]
+fn snow_machines_and_lifts_survive_resampling_and_pause() {
+    let base = Heard { outside: 1., ..at(Place::CarPark, Wearing::Nothing) };
+    let voices = [
+        Heard { snow_sled: 1., ..base }, Heard { snow_tracks: 1., ..base },
+        Heard { snow_tiller: 1., ..base }, Heard { snow_rotor: 1., ..base },
+        Heard { snow_cable: 0.72, ..base }, Heard { snow_sheaves: 1., ..base },
+        Heard { snow_wing: 1., ..base }, Heard { snow_wind: 1., ..base },
+    ];
+    for rate in [44_100.,48_000.,96_000.] {
+        let baseline = render(rate, 0.5, 128, |_| base);
+        for h in voices {
+            let sound = render(rate, 0.5, 128, |_| h);
+            let difference: f32 = sound[0].iter().zip(&baseline[0]).map(|(a,b)|(a-b)*(a-b)).sum();
+            assert!(difference / sound[0].len() as f32 > 0.00001, "inaudible at {rate}: {h:?}");
+            assert!(true_peak(&sound)< -1.);
+        }
+    }
+    let chair = Heard { snow_wind: 0.23, snow_cable: 0.72, snow_sheaves: 0.91, ..base };
+    assert!(render(48_000., 0.2, 128, |_| chair) == render(48_000., 0.2, 73, |_| chair));
+    let stopped = render(48_000., 1., 128, |t| Heard { playing: if t<0.3 {1.} else {0.}, ..chair });
+    assert!(after(&stopped,48_000.,0.9).iter().flatten().all(|&x|x==0.));
+}
+
+#[test]
+fn mining_tools_follow_their_boom_and_leave_headroom() {
+    let mut h = Heard { playing:1.,volume:1.,alive:1.,stopped:1.,..Default::default() };
+    h.set_place(Place::Space);
+    h.wear(Wearing::Helmet);
+    let cut = Heard { cutter:1.,..h };
+    let scoop = Heard { tractor:1.,..h };
+    for rate in [44100.,48000.,96000.] {
+        let energy = |channel:&Vec<f32>| channel.iter().map(|x| x*x).sum::<f32>();
+        for (side,tool) in [cut,scoop].into_iter().enumerate() {
+            let signal = render(rate,1.2,128,|_| tool);
+            let level = loudness(&signal,rate as f64);
+            println!("rate {rate} boom {side} {level:.1} LUFS");
+            assert!((-45.0..-16.0).contains(&level));
+            assert!(energy(&signal[side])>1.7*energy(&signal[1-side]));
+            assert_eq!(signal,render(rate,1.2,511,|_| tool));
+        }
+        let mut both = Heard { tractor:1.,power:1.,work:1.,..cut };
+        let signal = render(rate,2.,256,|t| {
+            if t>0.45 && both.counts[Cue::SeamBreak as usize]==0. {
+                for cue in [Cue::SeamBreak,Cue::OreLatch,Cue::BayRelease,Cue::FreightReceipt] { both.cue(cue); }
+            }
+            if t>1.1 { both.playing=0.; }
+            both
+        });
+        let peak = true_peak(&signal);
+        println!("rate {rate} simultaneous drive and transfer {peak:.1} dBTP");
+        assert!(peak < -1. && peak > -30.);
+        let tail = after(&signal,rate,1.8);
+        assert!(tail.iter().flatten().all(|x| x.is_finite() && x.abs()<1e-4));
+    }
+}
+
+#[test]
+fn nearby_riders_change_sides_without_moving_the_listener() {
+    let base=Heard {outside:1.,..at(Place::CarPark,Wearing::Nothing)};
+    let sources=[
+        Heard {nearby_ski_l:0.9,nearby_ski_r:0.24,..base},
+        Heard {nearby_board_r:0.9,nearby_board_l:0.24,..base},
+        Heard {nearby_wing_l:0.9,nearby_wing_r:0.24,..base},
+        Heard {nearby_hit_r:0.9,nearby_hit_l:0.24,..base},
+    ];
+    for rate in [44_100.,48_000.,96_000.] {
+        let quiet=render(rate,0.5,128,|_|base);
+        for (i,h) in sources.into_iter().enumerate() {
+            assert_eq!(Heard::from_array(&h.to_array()),h);
+            let pass=render(rate,0.5,128,|_|h);
+            let energy=[0,1].map(|ch|pass[ch].iter().zip(&quiet[ch]).map(|(x,y)|(x-y).powi(2)).sum::<f32>()/pass[ch].len() as f32);
+            eprintln!("source {i} at {rate}: {energy:?}");
+            assert!(energy[i%2]>0.000001 && energy[i%2]>5.*energy[1-i%2]);
+            assert!(true_peak(&pass)< -1.);
+        }
+    }
+    let h=Heard{nearby_wing_l:1.,nearby_board_r:1.,nearby_hit_l:1.,snow_skis:1.,snow_landing:1.,..base};
+    assert_eq!(render(48_000.,0.1,73,|_|h),render(48_000.,0.1,128,|_|h));
+    let paused=render(48_000.,1.,128,|t|Heard{playing:if t<0.4 {1.}else{0.},..h});
+    assert!(true_peak(&paused)< -1.);
+    assert!(after(&paused,48_000.,0.9).iter().flatten().all(|&x|x==0.));
+}
+
+#[test]
+fn snow_skids_keep_their_timbre_across_devices() {
+    let base=Heard { outside:1., ..at(Place::CarPark,Wearing::Nothing) };
+    let mut reference=None;
+    for rate in [44_100.,48_000.,96_000.] {
+        let run=|ski_skid,board_skid,block| {
+            let sound=render(rate,0.6,block,|_|Heard {ski_skid,board_skid,..base});
+            assert!(true_peak(&sound)< -1.);
+            sound
+        };
+        let skis=run(1.,0.,128);
+        let board=run(0.,1.,128);
+        let a=bands(&skis,rate.into());
+        let b=bands(&board,rate.into());
+        let peaks=[a[7],b[5]];
+        let first=reference.get_or_insert(peaks);
+        for i in 0..2 {assert!((peaks[i]-first[i]).abs()<2.,"{peaks:?} vs {first:?}");}
+        let both=Heard{ski_skid:1.,board_skid:1.,snow_skis:0.58,snow_board:0.58,
+            snow_landing:1.,snow_wind:1.,..base};
+        assert!(true_peak(&render(rate,0.6,128,|_|both))< -1.);
+        let skids=Heard{ski_skid:1.,board_skid:1.,..base};
+        let release=render(rate,0.8,128,|t|if t<0.3 {skids}else{base});
+        assert!(true_peak(&release)< -1.);
+        let quiet=render(rate,0.8,128,|_|base);
+        for (tail,dry) in release.iter().zip(&quiet) {
+            let start=(rate*0.7) as usize;
+            assert!(tail[start..].iter().zip(&dry[start..]).all(|(x,y)|(x-y).abs()<0.0001));
+        }
+        assert!(a[7]>b[7]+3. && b[5]>a[5]+2.);
+        assert!(run(1.,1.,441)==run(1.,1.,128));
+    }
+}
+
+#[test]
+fn snow_crowd_plays_once_and_wire_is_separate() {
+    let base=Heard {outside:1.,..at(Place::CarPark,Wearing::Nothing)};
+    for rate in [44_100.,48_000.,96_000.] {
+        let cheer=render(rate,4.7,128,|_|Heard{snow_crowd:1.,..base});
+        let wire=render(rate,0.5,441,|_|Heard{snow_grind:0.9,..base});
+        for sound in [&cheer,&wire] {
+            assert!(true_peak(sound)< -1.);
+            assert!(sound[0].iter().any(|v|v.abs()>0.015));
+        }
+        let dry=render(rate,4.7,128,|_|base);
+        let delta=|i:usize|(cheer[0][i]-dry[0][i]).abs();
+        assert!((0..rate as usize).any(|i|delta(i)>0.015));
+        let tail=((rate*4.6) as usize..dry[0].len()).map(delta).fold(0_f32,f32::max);
+        assert!(tail<0.0001,"crowd tail at {rate} Hz: {tail}");
+    }
+}
+
+#[test]
+fn snow_crowd_has_a_wide_arrival_and_retriggers_cleanly() {
+    let base=Heard {outside:1.,..at(Place::CarPark,Wearing::Nothing)};
+    for rate in [44_100.,48_000.,96_000.] {
+        let wave=render(rate,6.0,128,|t| Heard {snow_crowd:
+            if t<1.0 || (2.15..3.15).contains(&t) {1.} else {0.},..base});
+        let dry=render(rate,6.0,128,|_|base);
+        let first=(0..(rate as usize)).map(|i|(wave[0][i]-dry[0][i]).abs()).sum::<f32>();
+        let right=(0..(rate as usize)).map(|i|(wave[1][i]-dry[1][i]).abs()).sum::<f32>();
+        let width=(0..rate as usize).map(|i|((wave[0][i]-dry[0][i])-(wave[1][i]-dry[1][i])).abs()).sum::<f32>();
+        assert!(width>first*0.25,"collapsed applause at {rate}: {width}, energy {first}");
+        assert!(first>right*0.95 && right>first*0.55,"{rate}: {first} {right}");
+        let gap=((rate*1.3) as usize..(rate*2.) as usize).map(|i|(wave[0][i]-dry[0][i]).abs()).fold(0.,f32::max);
+        let second=((rate*2.15) as usize..(rate*3.15) as usize).map(|i|(wave[0][i]-dry[0][i]).abs()).sum::<f32>();
+        assert!(gap<0.0001 && second>first*0.45,"{rate}: gap {gap}, retrigger {second} first {first}");
+        // The raw applause can still be positive when the recording
+        // has ended. A new wave must be audible across that tail.
+        let late=render(rate,6.0,128,|t| Heard {snow_crowd:if t<5.0 {0.96-0.16*t}else{0.52},..base});
+        let tail=((rate*5.05) as usize..(rate*5.8) as usize)
+            .map(|i|(late[0][i]-dry[0][i]).abs()).sum::<f32>();
+        assert!(tail>first*0.18,"missed the reply at {rate}: {tail} / {first}");
+        // A held control block is intentionally sampled at its block start.
+        // The fixed source itself remains bit-identical across block sizes.
+        let constant=render(rate,0.8,1,|_| Heard {snow_crowd:1.,..base});
+        for step in [7,128,441] {assert_eq!(constant,render(rate,0.8,step,|_| Heard {snow_crowd:1.,..base}),"{rate} step {step}");}
+    }
+}
+
+#[test]
+fn snow_wing_lines_rise_with_flow_and_each_tip_can_go_soft() {
+    let glide=Heard{outside:1.,snow_wing:0.82,wing_flow:0.46,..at(Place::CarPark,Wearing::Nothing)};
+    for rate in [44_100.,48_000.,96_000.] {
+        let play=|h|render(rate,0.7,128,|_|h);
+        let steady=play(glide);
+        let dive=play(Heard{wing_flow:0.95,..glide});
+        let brake=Heard{wing_brake_l:1.,wing_brake_r:1.,..glide};
+        let flare=play(brake);
+        let measure=|s|bands(&after(s,rate,0.22),rate.into());
+        let (a,b,c)=(measure(&steady),measure(&dive),measure(&flare));
+        eprintln!("wing {rate} glide {a:.1?} dive {b:.1?} flare {c:.1?}");
+        assert!(b[7]>a[7]+3. && c[3]>a[3]+3.);
+        assert_eq!(flare,render(rate,0.7,73,|_|brake));
+        for (side,h) in [
+            (0,Heard{wing_luff_l:1.,..glide}),(1,Heard{wing_luff_r:1.,..glide}),
+            (0,Heard{wing_brake_l:0.78,..glide}),(1,Heard{wing_brake_r:0.78,..glide})
+        ] {
+            let one=play(h);
+            let energy=[0,1].map(|ch|one[ch].iter().zip(&steady[ch]).map(|(x,y)|(x-y)*(x-y)).sum::<f32>()/one[ch].len() as f32);
+            assert!(energy[side]>0.00002 && energy[side]>4.*energy[1-side],"{rate} {side} {energy:?}");
+        }
+        let full=Heard{wing_luff_l:1.,wing_luff_r:1.,wing_flow:1.,snow_wind:1.,snow_wing:1.,..brake};
+        assert!(true_peak(&play(full))< -1.);
+        let paused=render(rate,1.,128,|t|Heard{playing:f32::from(t<0.3),..full});
+        assert!(after(&paused,rate,0.9).iter().flatten().all(|&x|x==0.));
+    }
 }

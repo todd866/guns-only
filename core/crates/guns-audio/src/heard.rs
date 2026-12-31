@@ -55,10 +55,41 @@ pub enum Cue {
     /// Birds put up close by: as near as [`Heard::near`] says.
     Geese,
     Cranes,
+    // The game on foot in the hangar.
+    /// A shot near at hand.
+    Shot,
+    /// A shot from across the hangar.
+    ShotFar,
+    /// A tick in the ear: a shot of theirs found somebody.
+    GotThem,
+    /// A thump: somebody's shot found them.
+    GotMe,
+    /// Somebody goes down.
+    Fell,
+    /// A gun is filled again.
+    Filled,
+    /// Back on their feet, with a moment in which nothing can hurt them.
+    Ready,
+    /// The game is decided.
+    Won,
+    /// The pod's hull touching rock or steel, heard only through its own skin.
+    HullKnock,
+    /// Mechanical clack of the rivet tool travelling through the pod's frame in vacuum.
+    RivetShot,
+    /// Deep low bulkhead thump from releasing a blasting charge in vacuum.
+    ChargeKick,
+    /// Drop in cutter load when a seam parts.
+    SeamBreak,
+    /// A fragment locks into this pod's hold.
+    OreLatch,
+    /// The local cargo gates cycle as a load leaves.
+    BayRelease,
+    /// A shared receipt over the crew link.
+    FreightReceipt,
 }
 
 impl Cue {
-    pub const ALL: [Cue; 32] = [
+    pub const ALL: [Cue; 47] = [
         Cue::Move,
         Cue::Choose,
         Cue::Back,
@@ -91,6 +122,21 @@ impl Cue {
         Cue::Breath,
         Cue::Geese,
         Cue::Cranes,
+        Cue::Shot,
+        Cue::ShotFar,
+        Cue::GotThem,
+        Cue::GotMe,
+        Cue::Fell,
+        Cue::Filled,
+        Cue::Ready,
+        Cue::Won,
+        Cue::HullKnock,
+        Cue::RivetShot,
+        Cue::ChargeKick,
+        Cue::SeamBreak,
+        Cue::OreLatch,
+        Cue::BayRelease,
+        Cue::FreightReceipt,
     ];
 }
 
@@ -100,7 +146,7 @@ macro_rules! heard {
     ($($(#[$doc:meta])* $name:ident: $low:literal .. $high:literal,)*) => {
         /// Everything that can be heard at one moment. Plain numbers, so that it goes through a C interface
         /// or a browser's message port as it is.
-        #[derive(Clone, Copy, Debug, Default, PartialEq)]
+        #[derive(Clone, Copy, Debug, PartialEq)]
         pub struct Heard {
             $($(#[$doc])* pub $name: f32,)*
             /// How often each [`Cue`] has happened. A count that goes up is a cue to play, so one missed
@@ -109,6 +155,13 @@ macro_rules! heard {
         }
 
         const PLAIN: usize = [$(stringify!($name)),*].len();
+
+        impl Default for Heard {
+            // Written out, because an array of more than thirty-two has no default of its own.
+            fn default() -> Heard {
+                Heard { $($name: 0.0,)* counts: [0.0; CUES] }
+            }
+        }
 
         impl Heard {
             pub const SIZE: usize = PLAIN + CUES;
@@ -186,7 +239,7 @@ heard! {
     /// The canopy: 0 down and sealed .. 1 up.
     open: 0.0 .. 1.0,
     /// Which [`Place`] this is, and what the listener has on his head: a [`Wearing`].
-    place: 0.0 .. 10.0,
+    place: 0.0 .. 12.0,
     wearing: 0.0 .. 4.0,
     /// How lively the people in the room are, 0..1. A far room on a slow link follows later.
     stir: 0.0 .. 1.0,
@@ -239,6 +292,55 @@ heard! {
     uneven: 0.0 .. 1.0,
     rush: 0.0 .. 1.0,
     roof: 0.0 .. 1.0,
+    /// Metres above the ground under a passing jet. Zero when there is no reflection.
+    clearance: 0.0 .. 10000.0,
+    /// How sharply the ground falls away on both sides along the flight path.
+    ridge: 0.0 .. 1.0,
+    /// Rising ground and trees across the flight path.
+    bank_left: 0.0 .. 1.0,
+    bank_right: 0.0 .. 1.0,
+    // Independent resort voices, including simultaneous riders.
+    snow_wind: 0.0 .. 1.0,
+    snow_skis: 0.0 .. 1.0,
+    snow_board: 0.0 .. 1.0,
+    snow_powder: 0.0 .. 1.0,
+    snow_wing: 0.0 .. 1.0,
+    snow_landing: 0.0 .. 1.0,
+    snow_sled: 0.0 .. 1.0,
+    snow_tracks: 0.0 .. 1.0,
+    snow_tiller: 0.0 .. 1.0,
+    snow_rotor: 0.0 .. 1.0,
+    snow_cable: 0.0 .. 1.0,
+    // Ramp to the tower centre, then hold through the trailing rollers.
+    snow_sheaves: 0.0 .. 1.0,
+    /// Electrical load at the cutter and tension in the magnetic scoop.
+    cutter: 0.0 .. 1.0,
+    tractor: 0.0 .. 1.0,
+    /// Physical piston-engine state from the vehicle's real physics (appended last so earlier indices stay fixed):
+    /// signed load (-1 full overrun .. 0 idle .. 1 full pull), active gear (0 neutral, 1..6 forward), and engine kind
+    /// (0 default, 1 pickup V8, 2/3 electric, 4..5 plug-in with clutch engagement).
+    motor_load: -1.0 .. 1.0,
+    motor_gear: 0.0 .. 8.0,
+    motor_kind: 0.0 .. 8.0,
+    // Local riders, panned before the game hands the mix to the audio thread.
+    nearby_ski_l: 0.0 .. 1.0,
+    nearby_ski_r: 0.0 .. 1.0,
+    nearby_board_l: 0.0 .. 1.0,
+    nearby_board_r: 0.0 .. 1.0,
+    nearby_wing_l: 0.0 .. 1.0,
+    nearby_wing_r: 0.0 .. 1.0,
+    nearby_hit_l: 0.0 .. 1.0,
+    nearby_hit_r: 0.0 .. 1.0,
+    ski_skid: 0.0 .. 1.0,
+    board_skid: 0.0 .. 1.0,
+    snow_grind: 0.0 .. 1.0,
+    snow_crowd: 0.0 .. 1.0,
+    // Flow at the canopy, then brake travel and local losses of tension.
+    wing_flow: 0.0 .. 1.0,
+    wing_brake_l: 0.0 .. 1.0,
+    wing_brake_r: 0.0 .. 1.0,
+    wing_luff_l: 0.0 .. 1.0,
+    wing_luff_r: 0.0 .. 1.0,
 }
 
 impl Heard {
@@ -290,6 +392,13 @@ impl Board {
         }
         Heard::from_array(&out)
     }
+}
+
+impl Heard {
+    pub const ARC: f32 = 2.;
+    pub const FLUX: f32 = 3.;
+    /// Add the combustion shaft's continuous engagement in [0,1].
+    pub const JADE: f32 = 4.;
 }
 
 #[cfg(test)]

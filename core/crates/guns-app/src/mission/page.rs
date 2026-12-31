@@ -29,6 +29,8 @@ pub enum Button {
     Close,
     /// On with a day that this was the flight of.
     Day,
+    Home,
+    NextDay,
     /// A departure again: from just before the turn, or from the beginning.
     FromTheTurn,
     FromTheRunway,
@@ -48,6 +50,8 @@ impl Button {
             Button::Free => "SOMETHING ELSE",
             Button::Close => "CLOSE",
             Button::Day => "ON WITH THE DAY",
+            Button::Home => "DRIVE HOME",
+            Button::NextDay => "NEXT DAY",
             Button::FromTheTurn => "AGAIN, FROM HIS TURN",
             Button::FromTheRunway => "FROM THE RUNWAY",
             Button::Menu => "MENU",
@@ -140,60 +144,58 @@ pub fn flying(o: &mut Overlay, v: &View) {
         return o.shade_since(from, EDGE);
     }
     if let Some(p) = v.run.push() {
+        speech(o, v);
         push_page::flying(o, v, p);
         if v.easy && !p.is_moment() && !p.is_led() {
             aim(o, v);
         }
-        title(o, v);
-        return speech(o, v);
+        return;
     }
     if let Some(f) = v.run.flypast() {
+        speech(o, v);
         flypast_page::flying(o, v, f);
         if v.easy && f.over.is_none() {
             aim(o, v);
         }
-        title(o, v);
-        return speech(o, v);
+        return;
     }
     if let Some(r) = v.run.rejoin() {
         rejoin_page::flying(o, v, r);
-        title(o, v);
         return speech(o, v);
     }
     if let Some(c) = v.run.closed() {
         closed_page::flying(o, v, c);
-        title(o, v);
         return speech(o, v);
     }
     if let Some(d) = v.run.duel() {
         return duel_page::flying(o, v, d);
     }
     if let Some(l) = v.run.lead() {
+        speech(o, v);
         lead_page::flying(o, v, l);
         if v.easy {
             aim(o, v);
         }
-        title(o, v);
-        return speech(o, v);
+        return;
     }
     if let Some(t) = v.run.trail() {
-        trail_page::flying(o, v, t);
-        return speech(o, v);
+        speech(o, v);
+        return trail_page::flying(o, v, t);
     }
     if let Some(r) = v.run.ride() {
         ride_page::flying(o, v, r);
-        title(o, v);
         return speech(o, v);
     }
     if let Some(l) = v.run.low() {
+        speech(o, v);
         low_page::flying(o, v, l);
         if v.easy && l.saved().is_none() && !l.is_looking_back() {
             aim(o, v);
         }
-        title(o, v);
-        return speech(o, v);
+        return;
     }
     let Some(p) = v.run.photographs() else { return };
+    speech(o, v);
     // A phone has no room for the title and for what is far off behind it.
     if v.glass.is_none() || !titled(v) {
         let away = (p.eye() - v.jet.pos).length();
@@ -203,7 +205,6 @@ pub fn flying(o: &mut Overlay, v: &View) {
     if v.easy {
         aim(o, v);
     }
-    title(o, v);
     let from = o.mark();
     let what = match p.ask() {
         Ask::Top => "THE TOP",
@@ -221,10 +222,10 @@ pub fn flying(o: &mut Overlay, v: &View) {
         o.text(what, [SAFE, 152.0], Align::Left, 24.0, DOT);
     }
     o.shade_since(from, EDGE);
-    speech(o, v);
 }
 
-/// Whoever is speaking, low in the middle where it hides nothing that matters.
+/// Whoever is speaking, low in the middle where it hides nothing that matters. Written before the marks over places far off,
+/// which then find room beside it.
 fn speech(o: &mut Overlay, v: &View) {
     let Some((line, solid)) = v.run.speech.showing() else { return };
     // Somebody reads out a watch.
@@ -265,7 +266,7 @@ fn speech(o: &mut Overlay, v: &View) {
     let turn = v.run.push().and_then(|p| p.turning(v.jet)).map(|side| {
         let hold = match v.device {
             Device::Pad => "STICK",
-            Device::Remote => "SLIDE",
+            Device::Remote => "RING",
             _ => "HOLD",
         };
         format!("{hold} {}", if side > 0.0 { "RIGHT" } else { "LEFT" })
@@ -290,15 +291,17 @@ fn control(ask: Ask, device: Device, eye: V3, jet: &JetFrame, easy: bool) -> Str
     let right = (eye - jet.pos).dot(V3::UP.cross(jet.vel)) > 0.0;
     let side = if right { "RIGHT" } else { "LEFT" };
     let (bank, burner, look) = match device {
-        Device::Pad if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD RT", "HOLD A"),
+        Device::Pad if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD RT", "HOLD Ⓐ"),
         Device::Keyboard | Device::None if !easy => (format!("ROLL {side}, THEN PULL"), "HOLD W", "HOLD ENTER"),
-        Device::Pad => (format!("STICK {side}, PULL BACK"), "HOLD RT", "HOLD A"),
-        Device::Remote => (format!("SLIDE {side}"), "CLICK THE TOP", "PRESS THE MIDDLE"),
+        Device::Pad => (format!("STICK {side}, PULL BACK"), "HOLD RT", "HOLD Ⓐ"),
+        Device::Remote => (format!("RING {side} AND NEAR"), "MIDDLE", ""),
         _ => (format!("HOLD {side} AND DOWN"), "HOLD W", "HOLD SPACE"),
     };
     match ask {
         Ask::Top => bank,
         Ask::Burner => format!("{burner}  +  {bank}"),
+        // With a remote he looks by himself.
+        Ask::Look if look.is_empty() => bank,
         Ask::Look => format!("{look}  +  {bank}"),
     }
 }
@@ -320,10 +323,17 @@ pub(super) fn bearing(o: &mut Overlay, v: &View, eye: V3, words: &str) {
     match place.filter(|p| p[0] > clear[0] + 20.0 * k && p[0] < clear[2] - 20.0 * k && p[1] > 190.0 && p[1] < HEIGHT - 90.0) {
         Some([x, y]) => {
             let (tip, r) = (y - 10.0, 10.0 * k);
+            if !o.is_clear([x - r, tip - 3.2 * r, x + r, tip]) {
+                return;
+            }
             for (a, b) in [([0.0, 0.0], [-r, -1.6 * r]), ([-r, -1.6 * r], [0.0, -3.2 * r]), ([0.0, -3.2 * r], [r, -1.6 * r]), ([r, -1.6 * r], [0.0, 0.0])] {
                 o.line([x + a[0], tip + a[1]], [x + b[0], tip + b[1]], 2.6 * k, DOT);
             }
-            o.text(words, [kept(x), tip - 38.0 * k - 10.0], Align::Middle, size, DOT);
+            // Over the mark, or under it where something is written already.
+            let free = |at: &f32| o.is_clear([kept(x) - half, at - size, kept(x) + half, at + 4.0]);
+            if let Some(at) = [tip - 38.0 * k - 10.0, tip + 12.0 + size].into_iter().find(free) {
+                o.text(words, [kept(x), at], Align::Middle, size, DOT);
+            }
         }
         None => {
             let side = v.camera.att.unrotate(eye - v.camera.eye);
@@ -332,14 +342,18 @@ pub(super) fn bearing(o: &mut Overlay, v: &View, eye: V3, words: &str) {
             let (x, y) = (x / long, y / long);
             // Round the edge of the picture, clear of the instruments.
             let reach = ((wide * 0.5 - clear[0].max(wide - clear[2]) - 90.0 * k.min(1.3)) / x.abs().max(1e-3)).min((HEIGHT * 0.5 - 210.0) / y.abs().max(1e-3));
-            let at = [wide * 0.5 + x * reach, HEIGHT * 0.5 + y * reach];
+            // Where there is no room beside the arrow, under it.
+            let aside = if v.glass.is_some() && y.abs() < 0.8 { 38.0 * k } else { -y * 30.0 * k + 8.0 };
+            let said = |at: [f32; 2]| [kept(at[0] - x * 24.0 * k), at[1] + aside];
+            // Further in, where something is written or drawn at the edge already.
+            let at = (0..12).map(|n| reach * (1.0 - 0.05 * n as f32)).map(|r| [wide * 0.5 + x * r, HEIGHT * 0.5 + y * r]);
+            let free = |at: &[f32; 2]| { let [x, y] = said(*at); o.is_clear([x - half, y - size, x + half, y + 4.0]) };
+            let at = { at }.find(free).unwrap_or([wide * 0.5 + x * reach, HEIGHT * 0.5 + y * reach]);
             let tip = [at[0] + x * 26.0 * k, at[1] + y * 26.0 * k];
             for turn in [1.0, -1.0] {
                 o.line(tip, [at[0] - y * 15.0 * k * turn, at[1] + x * 15.0 * k * turn], 3.0 * k, DOT);
             }
-            // Where there is no room beside the arrow, under it.
-            let aside = if v.glass.is_some() && y.abs() < 0.8 { 38.0 * k } else { -y * 30.0 * k + 8.0 };
-            o.text(words, [kept(at[0] - x * 24.0 * k), at[1] + aside], Align::Middle, size, DOT);
+            o.text(words, said(at), Align::Middle, size, DOT);
         }
     }
     o.shade_since(from, EDGE);
@@ -377,9 +391,10 @@ fn titled(v: &View) -> bool {
     v.run.photographs().is_none_or(|p| p.pass == 0) && v.run.age <= TITLE && v.run.is_first_go()
 }
 
-fn title(o: &mut Overlay, v: &View) {
+/// Its name, large, for its first seconds: drawn last and only where nobody is saying anything.
+pub fn title(o: &mut Overlay, v: &View) {
     let age = v.run.age as f32;
-    if !titled(v) {
+    if v.waiting || !titled(v) {
         return;
     }
     let solid = (age / 0.25).min((TITLE as f32 - age) / 0.5).clamp(0.0, 1.0);

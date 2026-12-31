@@ -17,7 +17,7 @@ pub fn run(args: &[String]) {
     };
     let mut before = 0;
     let mut after = 0;
-    for folder in ["", "f22", "flanker", "cockpit", "heron", "ship", "swift"] {
+    for folder in ["", "f15", "flanker", "cockpit", "heron", "ship", "swift"] {
         let from = Path::new(models).join(folder);
         if !from.is_dir() {
             continue;

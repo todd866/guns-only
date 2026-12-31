@@ -144,6 +144,9 @@ fn he_walks_into_nothing() {
 
 #[test]
 fn in_and_out_of_the_truck() {
+    use guns_render::guns_life::Shape;
+    let driver = |f: &Foot| f.bodies().into_iter().filter(|b| matches!(b.shape, Shape::PickupDriver |
+        Shape::RaceSleeve | Shape::RaceCuff | Shape::LeftGlove | Shape::RightGlove)).count();
     let mut f = Foot::new(errand::find("to-the-jet").unwrap(), Vec::new(), &*LAND);
     let press = |f: &mut Foot| {
         for (pressed, buttons) in [(button::A, button::A), (0, button::A), (0, 0)] {
@@ -152,9 +155,11 @@ fn in_and_out_of_the_truck() {
         }
     };
     for _ in 0..3 {
+        assert_eq!(driver(&f), 7);
         assert_eq!(f.point().map(|p| p.outcome), Some(Outcome::GetOut));
         press(&mut f);
         assert!(!f.drives && f.leg == 0, "a long way from the ramp, so nothing is done yet");
+        assert_eq!(driver(&f), 0);
         assert_eq!(f.point().map(|p| p.outcome), Some(Outcome::GetIn));
         press(&mut f);
         assert!(f.drives);

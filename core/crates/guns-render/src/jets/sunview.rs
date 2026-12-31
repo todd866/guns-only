@@ -13,6 +13,8 @@ pub struct SunView {
     pub square: Affine,
     /// Metres across half the square, each way.
     pub half: (f64, f64),
+    /// Metres from the body origin towards the sun to the front of the bounding volume.
+    pub sunward: f64,
 }
 
 /// Room for moving surfaces and for softening the edge of the shadow, metres.
@@ -43,6 +45,7 @@ pub fn fit(sun: V3, inside: &[V3], reach: f64) -> SunView {
             origin: v3(-cx / hx, -cy / hy, 0.5 - cz * 0.5 / hz),
         },
         half: (hx, hy),
+        sunward: hz - cz,
     }
 }
 

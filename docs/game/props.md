@@ -2,7 +2,7 @@
 
 The same place can be something else on another day: a mast that goes up in stages, road works that move, an aircraft that is away. A text file says so. It needs no code and no model.
 
-Files are `props-NAME.txt`, beside [the mail](inbox.md) and under the same rules: `core/assets/inbox/` is not in this repository, and `tools/private-mail` stops a build that has any but the sample's. The sample is `core/crates/guns-app/tests/inbox/props-road.txt`.
+Files are `props-NAME.txt`, beside [the mail](inbox.md) and under the same rules: `core/assets/inbox/` is not in this repository, and `tools/private-mail` stops a build that has any but the sample's. The sample is `core/crates/guns-app/week/props-road.txt`.
 
 **Everything here is general.** No real position, defence or routine goes in a file in this repository.
 

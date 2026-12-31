@@ -121,6 +121,8 @@ pub struct Life {
     picture: Picture,
     /// Everybody else in the air, where there is anybody.
     pub sky: Option<Sky>,
+    /// Nobody is out on the roads: they are closed for the day.
+    pub roads_closed: bool,
 }
 
 impl Life {
@@ -146,6 +148,7 @@ impl Life {
             ageing: Ageing::default(),
             picture: Picture::roomy(),
             sky: None,
+            roads_closed: false,
         }
     }
 
@@ -376,6 +379,7 @@ impl Life {
     pub fn picture(&mut self, sight: &Sight, time: f64) -> &Picture {
         let land = self.land.as_ref();
         self.picture.bodies.clear();
+        self.picture.reflected.clear();
         self.picture.puffs.clear();
         self.picture.wakes.clear();
         self.trails.clear();
@@ -386,7 +390,9 @@ impl Life {
         let mut number = 0;
         for cast in self.squares.iter().map(|s| &s.cast) {
             for road in &cast.roads {
-                road.show(number, &now, &mut self.picture, &mut self.trails);
+                if !self.roads_closed {
+                    road.show(number, &now, &mut self.picture, &mut self.trails);
+                }
                 number += 1;
             }
             cast.flocks.iter().for_each(|f| f.show(&now, &mut self.picture));
