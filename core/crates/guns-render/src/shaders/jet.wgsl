@@ -40,6 +40,8 @@ struct Jet {
   approach: vec4f,
   // AoA, vertical speed, on-speed AoA, gear lamps (+1 locked, -1 transit).
   motion: vec4f,
+  // Fuel in pounds (-1 unlimited), starting progress, burner, startup warnings.
+  systems: vec4f,
   // Scale reflected light from the paint before atmospheric attenuation.
   paint_light: vec4f,
 }
@@ -287,13 +289,13 @@ fn painted(in: Lit) -> vec4f {
   } else if (in.material == SCREEN) {
     // The texture runs down the screen, as pictures do.
     let rects = SCREEN_RECTS;
-    let rect = rects[min(in.screen, 5u)];
-    // A negative index selects the fighter map. Only zero means the
-    // displays are unpowered.
+    let rect = rects[select(min(in.screen, 5u), 1u, in.screen == 6u)];
+    // -2 is an unpowered fighter, -1 its map. Zero selects the shared texture.
     if (jets[in.jet].instruments.w != 0.0 && textureDimensions(screens, 0).x == 1u) {
       light += flight_display(in.uv, in.screen, panel_pixel, jets[in.jet].world[1].xyz,
-                              jets[in.jet].instruments, jets[in.jet].readings, jets[in.jet].air, jets[in.jet].approach, jets[in.jet].motion);
-    } else {
+                              jets[in.jet].instruments, jets[in.jet].readings, jets[in.jet].air, jets[in.jet].approach,
+                              jets[in.jet].motion, jets[in.jet].systems);
+    } else if (jets[in.jet].instruments.w != -2.0) {
       light += textureSampleLevel(screens, skin, rect.xy + rect.zw * in.uv, 0.0).rgb * 1.4;
     }
   }

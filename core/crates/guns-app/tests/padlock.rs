@@ -706,7 +706,11 @@ fn instrument_check_returns_to_the_fight_on_every_control() {
                 let field = scene.camera.fov_y.to_degrees();
                 println!("{device:?} frame {i} pitch {angle:.2} field {field:.2}");
                 if i==79 {
-                    assert!((angle+49.0).abs()<2.0 && (field-34.0).abs()<0.1);
+                    assert!((angle+42.0).abs()<2.0 && (field-40.0).abs()<0.1);
+                    // Both horizontal edges of the wide display stay in view.
+                    for elevation in [-30.0, -54.0] {
+                        assert!((angle-elevation).abs()<field*0.5-3.0);
+                    }
                 } else {
                     assert!(angle.abs()<2.0 && field.round()==if phone {39.0} else {42.0});
                 }

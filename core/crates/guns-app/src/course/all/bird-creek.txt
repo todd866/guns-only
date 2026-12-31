@@ -1,0 +1,13 @@
+# The gravel streets on the hillside above Bird Creek, on the east shore of Turnagain Arm. OpenStreetMap calls their surface
+# unpaved and their width seven metres. The stage runs the longest way round them, with the hairpin at the far end.
+title: BIRD CREEK
+for: rally
+line: gravel
+through: -16599 -37641
+through: -16423 -37421
+through: -16026 -37756
+through: -15801 -37956
+through: -15352 -37403
+gates: 300
+wide: 24
+par: 100

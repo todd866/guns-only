@@ -7,3 +7,8 @@ flags=(-swift-version 6 -target arm64-apple-macosx15.0 -I core/crates/guns-ffi/i
 xcrun swiftc -typecheck "${flags[@]}" apps/apple/{macOS,Shared}/*.swift
 xcrun swiftc "${flags[@]}" apps/apple/Shared/{Controls,Rumble}.swift tools/mac-keys.swift -o "$out/check"
 "$out/check"
+xcrun swiftc "${flags[@]}" apps/apple/Shared/{Controls,Rumble}.swift \
+    apps/apple/macOS/{CameraAim,GameView}.swift tools/mac-camera-session.swift -o "$out/check"
+"$out/check"
+xcrun swiftc "${flags[@]}" apps/apple/macOS/HeadCamera.swift tools/mac-camera-events.swift -o "$out/check"
+"$out/check"

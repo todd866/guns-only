@@ -16,7 +16,7 @@ pub struct Quality {
     pub samples: u32,
     /// Scene resolution as a fraction of the display's. The HUD is always drawn at full size.
     pub scale: f32,
-    /// 0 for Apple TV and for a phone, 1 for a recent Mac. Among what it decides: the sun's shadow maps are 1024 to a
+    /// 0 for TV and phone, 1 for Mac, 2 for Ultra. Among what it decides: the sun's shadow maps are 1024 to a
     /// side at 0 and 2048 at 1.
     pub detail: u32,
     /// Something outside this crate enlarges the scene from several pictures at once: see upscale.rs.
@@ -31,6 +31,18 @@ impl Quality {
     /// Half of 4K is 1920 by 1080. More may fit, once a real Apple TV has been timed.
     pub const TV: Quality = Quality { samples: 4, scale: 0.5, detail: 0, upscaler: false, contact: false };
     pub const MAC: Quality = Quality { samples: 4, scale: 0.82, detail: 1, upscaler: false, contact: true };
+    /// High-end Mac. Keep the HUD at display resolution and resolve the scene before compositing.
+    pub const ULTRA: Quality = Quality { scale: 2.0, detail: 2, ..Self::MAC };
+
+    pub(crate) fn scene_size(self, display: (u32,u32)) -> (u32,u32) {
+        // Bound the largest HDR and multisample attachments even on an external 6K display.
+        let scale = if self.detail >= 2 {
+            self.scale.min(4096.0 / display.0.max(display.1).max(1) as f32)
+        } else { self.scale };
+        let scaled = |n: u32| ((n as f32 * scale).round() as u32).max(1);
+        (scaled(display.0),scaled(display.1))
+    }
+
     /// A recent iPhone, held sideways: a television's picture on a screen a third the size. The words and instruments are
     /// drawn in the phone's own pixels (three to a point: 2556 by 1179 on a 6.1-inch one), and the scene at three
     /// quarters of them, 1917 by 884: about the 1920 by 1080 a television draws, with its four samples, its 1024
@@ -263,4 +275,14 @@ mod tests {
         }
         assert_eq!(*made.borrow(), [false, true]);
     }
+}
+
+#[test]
+fn ultra_bounds_supersampling_without_changing_standard_sizes() {
+    let display = (1920,1080);
+    assert_eq!(Quality::ULTRA.scene_size(display), (3840,2160));
+    assert_eq!(Quality::ULTRA.scene_size((6144,3456)), (4096,2304));
+    assert_eq!(Quality::ULTRA.scene_size((1080,1920)), (2160,3840));
+    assert_eq!(Quality::MAC.scene_size(display), (1574,886));
+    assert_eq!(Quality::TV.scene_size(display), (960,540));
 }

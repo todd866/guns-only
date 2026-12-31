@@ -9,6 +9,7 @@
 //! `guns ramp FOLDER [WIDTHxHEIGHT] [detail]` starts the engines and drives out to the runway.
 //! `guns back FOLDER [WIDTHxHEIGHT] [CREW] [DEVICE] [EVERY] [bad]` backs a C-17 up; see back.rs.
 //! `guns crowd FOLDER [WIDTHxHEIGHT] [detail]` puts ninety aircraft in the sky and looks at them.
+//! `guns eagle-check FOLDER 1024x576 1 keys|ramp|circuit` checks each pilot view against flight state.
 //! `guns landing FOLDER [WIDTHxHEIGHT] [detail]` takes off, flies the overhead circuit to a landing, and keeps every leg.
 //! `guns bake MODELS OUT` packs textures for the graphics card; see bake.rs.
 //! `guns helo NAME DIRECTORY [WIDTHxHEIGHT] [detail]` draws the helicopter; see helo.rs.
@@ -36,6 +37,7 @@
 #[cfg(feature = "bake")]
 mod bake;
 mod back;
+mod cars;
 mod cub;
 mod day;
 mod fly;
@@ -52,6 +54,7 @@ mod life;
 mod metalfx;
 mod mission;
 mod drive;
+mod stages;
 mod f16;
 mod foot;
 mod props;
@@ -76,6 +79,7 @@ use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 mod opening;
 mod player;
 mod out;
+mod eagle_check;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -84,6 +88,7 @@ fn main() {
         Some("projector") => fly::fly(&args[1..], true),
         Some("go") => fly::go(&args[1..]),
         Some("f16") => f16::run(),
+        Some("eagle-check") => eagle_check::run(&args[1..]),
         Some("raptor") => fly::raptor(&args[1..]),
         Some("controls") => fly::controls(&args[1..]),
         Some("dogfight") => fly::dogfight(&args[1..]),
@@ -100,6 +105,8 @@ fn main() {
         Some("player") => player::run(&args[1..]),
         Some("out") => out::run(&args[1..]),
         Some("drive") => drive::run(&args[1..]),
+        Some("cars") => cars::run(&args[1..]),
+        Some("stages") => stages::run(&args[1..]),
         Some("rally") => drive::rally(&args[1..]),
         Some("foot") => foot::run(&args[1..]),
         Some("props") => props::run(&args[1..]),

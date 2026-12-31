@@ -25,7 +25,7 @@ pub struct SunMap {
 
 impl SunMap {
     pub fn new(gpu: &Gpu) -> SunMap {
-        let side = if gpu.quality.detail > 0 { 2048 } else { 1024 };
+        let side = match gpu.quality.detail { 0 => 1024, 1 => 2048, _ => 4096 };
         let size = (side * 3 / 2, side);
         SunMap { target: gpu.target("jet shadow maps", size, SUN_MAP_FORMAT, 1), size }
     }

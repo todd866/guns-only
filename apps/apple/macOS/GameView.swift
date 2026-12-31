@@ -111,45 +111,83 @@ final class GameView: NSView {
 
     private var tracker: HeadCamera?
     private weak var trackingItem: NSMenuItem?
+    private var aim = CameraAim()
+    private var inFront = false
+    private enum Capture { case off, requesting, granted, running }
+    private var capture = Capture.off
 
     @objc func toggleTracking(_ item: NSMenuItem) {
         guard tracker == nil else { stopTracking(); return }
+        guard inFront else { return }
         clearDrag()
         trackingItem = item
-        let camera = HeadCamera { [weak self] source, right, up in
-            guard let self, tracker === source else { return }
-            guard let right, let up else { unavailable(); return }
-            game?.headPose(right, up)
+        let camera = HeadCamera { [weak self] source, pose in
+            guard let self, tracker === source, capture == .running else { return }
+            guard let pose else {
+                if aim.centered { stopTracking() } else { unavailable(denied: false) }
+                return
+            }
+            if aim.accepts(right: pose.right, up: pose.up, at: pose.time) {
+                trackingItem?.state = .on
+                game?.headPose(pose.right, pose.up)
+            }
         }
         tracker = camera
+        capture = .requesting
         item.state = .mixed
         Task { @MainActor in
-            let allowed = await AVCaptureDevice.requestAccess(for: .video)
             guard tracker === camera else { return }
-            guard allowed else { unavailable(); return }
-            guard NSApp.isActive else { stopTracking(); return }
-            item.state = .on
-            camera.start()
+            let allowed = await camera.requestAccess()
+            guard tracker === camera else { return }
+            guard allowed else { unavailable(denied: true); return }
+            capture = .granted
+            startWhenActive()
         }
+    }
+
+    // Permission can take focus. Only this outstanding request may start
+    // on return. A camera already running stops when the pilot leaves.
+    func returnToWindow() {
+        inFront = true
+        startWhenActive()
+    }
+
+    private func startWhenActive() {
+        guard inFront, capture == .granted, let tracker else { return }
+        capture = .running
+        centreTracking(nil)
+        tracker.start()
     }
 
     @objc func centreTracking(_ sender: Any?) {
         clearDrag()
+        aim = CameraAim()
         tracker?.recenter()
+        if tracker != nil { trackingItem?.state = .mixed }
         game?.headPose(reset: true)
     }
 
-    private func unavailable() {
+    private func unavailable(denied: Bool) {
         stopTracking()
         guard let window else { return }
         let alert = NSAlert()
-        alert.messageText = "Camera unavailable"
-        alert.informativeText = "Check Camera access in Privacy & Security and try again."
-        alert.beginSheetModal(for: window)
+        alert.messageText = denied ? "Camera access is off" : "Camera unavailable"
+        alert.informativeText = denied
+            ? "Allow Guns Only in Privacy & Security → Camera, then turn on Camera Head Tracking in View."
+            : "Check your camera connection, then turn on Camera Head Tracking in View."
+        if denied { alert.addButton(withTitle: "Open Camera Settings") }
+        alert.addButton(withTitle: "Close")
+        alert.beginSheetModal(for: window) { response in
+            if denied, response == .alertFirstButtonReturn,
+               let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
+                NSWorkspace.shared.open(url)
+            }
+        }
     }
 
     func stopTracking() {
         clearDrag()
+        capture = .off
         tracker?.stop()
         tracker = nil
         trackingItem?.state = .off
@@ -157,7 +195,8 @@ final class GameView: NSView {
     }
 
     func leave() {
-        stopTracking()
+        inFront = false
+        if capture == .running || capture == .off { stopTracking() }
         game?.leave()
         keepAwake(false)
     }

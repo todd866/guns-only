@@ -122,10 +122,12 @@ pub enum One {
     Formation,
     /// Low-altitude Alaskan flights: pylon air race, down the river, and the flypast at the fair.
     Sortie,
+    /// Once round the pattern at Elmendorf and down, in the F-15EX or the F-16.
+    Circuit,
 }
 
 impl One {
-    const ALL: [One; 4] = [One::Join, One::Winch, One::Formation, One::Sortie];
+    const ALL: [One; 5] = [One::Join, One::Winch, One::Formation, One::Sortie, One::Circuit];
 
     /// A phone is held by one person, and joining up with a person in each jet needs a screen for both.
     fn things(self, phone: bool) -> &'static [Go] {
@@ -135,6 +137,7 @@ impl One {
             One::Winch => &[Go::Lift, Go::Dusk, Go::Rescue],
             One::Formation => &[Go::Lead, Go::Trail, Go::Push],
             One::Sortie => &[Go::AirRace, Go::Low, Go::Flypast],
+            One::Circuit => &[Go::Eagle, Go::Viper],
         }
     }
 }
@@ -155,6 +158,7 @@ impl List {
                 One::Winch => "WINCH",
                 One::Formation => "FORMATION",
                 One::Sortie => "SORTIE",
+                One::Circuit => "CIRCUIT",
             },
         }
     }
@@ -234,7 +238,7 @@ impl Group {
                 Line::One(One::Join),
                 Line::One(One::Formation),
                 Line::Fly(Go::Loop),
-                Line::Fly(Go::Viper),
+                Line::One(One::Circuit),
                 Line::Fly(Go::Closed),
             ],
             Group::ForTwo if phone => &[Line::Fly(Go::Back), Line::Fly(Go::NoRadio)],

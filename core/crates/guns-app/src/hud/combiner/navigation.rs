@@ -8,8 +8,18 @@ mod optics;
 pub(crate) use fight::{contact, fits_sight, sight_size};
 pub(super) use fight::contact_at;
 
+// Keep the same stencil from initial through rollout. A shoulder check
+// still leaves the glass behind.
+fn eagle_pattern(s: &Shown) -> bool {
+    s.circuit.is_some() && !s.frame.player.surfaces.viper_panel
+        && !s.frame.taxi.on
+        && (s.frame.approach.leg == Leg::RollOut || (!s.frame.player.on_ground
+            && matches!(s.frame.approach.leg, Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base | Leg::Final)))
+}
+
 pub(crate) fn active(s: &Shown) -> bool {
     if s.fight.0.phase.combat_view() { return fight_glass(s); }
+    if projected(s) && eagle_pattern(s) { return true; }
     if projected(s) && s.frame.approach.leg == Leg::Final && !s.frame.player.on_ground
         && !s.fight.0.phase.has_him() && s.mission.is_none() && s.learn.play.is_none()
         && !s.learn.no_runway && s.sees(Item::Runway) && s.sees(Item::Ladder)
@@ -167,8 +177,8 @@ impl Instrument {
         let size = (room/Overlay::text_width(&digits,self.lettering)).min(21.0);
         let width = Overlay::text_width(&digits,size*self.lettering);
         let outer = 126.0+width;
+        let h = 16.0*self.lettering;
         if index == 0.0 {
-            let h = 16.0*self.lettering;
             let outline = [(108.0,0.0),(118.0,-h),(outer,-h),(outer,h),(118.0,h),(108.0,0.0)];
             for w in outline.windows(2) {
                 self.line(o,at(w[0].0,w[0].1),at(w[1].0,w[1].1),1.9*self.k*self.lettering,ink);
@@ -181,7 +191,7 @@ impl Instrument {
             self.text(o,"C",at(193.0-self.inset(),index),14.0,ink);
         }
         let half = (outer-108.0)*0.5;
-        index == 0.0 && self.visible(at(108.0+half,0.0),(half+2.0)*self.k,(16.0*self.lettering+2.0)*self.k)
+        index == 0.0 && self.visible(at(108.0+half,0.0),(half+2.0)*self.k,(h+2.0)*self.k)
     }
 }
 
@@ -246,7 +256,8 @@ pub(crate) fn draw(o: &mut Overlay, s: &Shown, ink: Ink, height: u32) -> bool {
     let combat = fight_glass(s);
     let landing = !combat && s.frame.approach.leg == Leg::Final;
     let gear = s.frame.player.surfaces.gear_status();
-    if landing { g.scales = s.settings.scales; }
+    let pattern = !combat && eagle_pattern(s);
+    if landing || pattern { g.scales = s.settings.scales; }
     let close = combat && g.reserve(o,s);
     let jet = &s.frame.player;
     let metric = s.settings.comfort.metric;
@@ -270,7 +281,7 @@ pub(crate) fn draw(o: &mut Overlay, s: &Shown, ink: Ink, height: u32) -> bool {
     let mark = o.mark();
     let warned = combat && g.warning(o,s);
     if !warned {
-        let bearing = if landing { Some(s.frame.approach.heading) } else { to.map(|p| p.heading()) };
+        let bearing = if pattern && s.frame.approach.leg == Leg::RollOut { None } else if landing { Some(s.frame.approach.heading) } else { to.map(|p| p.heading()) };
         g.heading(o,heading,bearing.map(|h| to_deg(remainder(h-nose.heading(),TAU))),ink);
     }
     let knots = if metric { jet.cas*3.6 } else { to_kt(jet.cas) };
@@ -279,19 +290,37 @@ pub(crate) fn draw(o: &mut Overlay, s: &Shown, ink: Ink, height: u32) -> bool {
         g.trend(o,s.fight.0.speed_trend(),metric,ink);
     }
     g.tape(o,true,metric,if metric { jet.pos.y } else { to_ft(jet.pos.y) },ink);
-    if landing {
-        if let Some(p) = to {
+    if landing || pattern {
+        let rollout = pattern && s.frame.approach.leg == Leg::RollOut;
+        let row = if g.scales { 132.0 } else { 90.0 };
+        if rollout {
+            let ground = jet.vel.flat().length();
+            let speed = if metric { ground*3.6 } else { to_kt(ground) };
+            g.text(o,&format!("GS {speed:.0}"),g.at(148.0,row),16.0,ink);
+        } else if let Some(p) = to {
             let range = if metric { format!("{:.1} KM",p.flat().length()/1000.0) }
                 else { format!("{:.1} NM",p.flat().length()/NM) };
-            g.text(o,&range,g.at(148.0,if g.scales { 132.0 } else { 90.0 }),16.0,ink);
+            g.text(o,&range,g.at(148.0,row),16.0,ink);
         }
-        g.text(o,&format!("AGL {:.0}",height(jet.agl.max(0.0))),g.at(148.0,if g.scales { 155.0 } else { 120.0 }),15.0,ink);
-        if gear != guns_core::frame::GearIndication::Down {
-            g.text(o,"GEAR",g.at(-150.0,if g.scales { 132.0 } else { 94.0 }),17.0,AMBER);
+        if !rollout {
+            g.text(o,&format!("AGL {:.0}",height(jet.agl.max(0.0))),g.at(148.0,if g.scales { 155.0 } else { 120.0 }),15.0,ink);
+        }
+        let status = |o: &mut Overlay, text: &str, size, colour| g.text(o,text,g.at(-150.0,if g.scales { 132.0 } else { 94.0 }),size,colour);
+        if !landing {
+            // Show load in the break, and positive gear confirmation as
+            // the pilot configures for base. Never call for gear on initial.
+            if s.frame.approach.leg == Leg::Break {
+                status(o,&format!("{:.1} G",jet.g),16.0,ink);
+            } else if gear != guns_core::frame::GearIndication::Up {
+                let (label,colour) = if gear.in_transit() { ("GEAR",AMBER) } else { ("GEAR DN",ink) };
+                status(o,label,16.0,colour);
+            }
+        } else if gear != guns_core::frame::GearIndication::Down {
+            status(o,"GEAR",17.0,AMBER);
         } else if s.settings.help && s.frame.approach.speed>0.0 && s.learn.landing.is_none_or(|(_,speed)| speed) {
             let v = s.frame.approach.speed;
             let wanted = if metric { v*3.6 } else { to_kt(v) };
-            g.text(o,&format!("FLY {wanted:.0}"),g.at(-150.0,if g.scales { 132.0 } else { 94.0 }),16.0,ink);
+            status(o,&format!("FLY {wanted:.0}"),16.0,ink);
         }
         o.clip_lines_since(mark,g.clip);
         return false;

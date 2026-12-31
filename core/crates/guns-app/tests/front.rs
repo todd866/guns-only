@@ -102,7 +102,8 @@ fn every_verb_on_the_main_menu_launches_in_one_press_on_remote_and_pad() {
         // Rally: one press straight onto the Hatcher Pass gravel stage.
         let mut p = Player::with("", device);
         p.line("rally");
-        assert!(p.app.page() == Page::Flying && p.app.rally().is_some(), "{device:?} rally");
+        // Hatcher Pass is a place in Free Drive now: one press is the rally car rolling up to its arch.
+        assert!(p.app.page() == Page::Flying && p.app.rally().is_none() && p.app.driving().is_some_and(|w| w.which == guns_app::wheels::Which::Rally), "{device:?} rally");
 
         // Rescue: one press straight into helicopter winch rescue.
         let mut p = Player::with("", device);
@@ -456,6 +457,10 @@ fn idle_first_pad_cannot_claim_the_driver_and_swap_keeps_both_cars() {
     t.frame([button::A, button::DOWN], [[0.0; 2]; 2]);
     t.wait(15);
     assert_eq!(t.p.app.page(), Page::Paused);
+    // Down went one line; the seats are further down the page.
+    let left = Told::down_to(&t.p.app.told(), "seats");
+    assert_eq!(left, 4);
+    for _ in 0..left { t.press(1, button::DOWN); }
     assert_eq!(Told::down_to(&t.p.app.told(), "seats"), 0);
     let before = t.p.app.driving().unwrap().positions();
     t.press(0, button::A);
@@ -757,7 +762,8 @@ fn parked_drivers_can_take_each_detour_and_resume_their_climb_then_return_home()
                 }
                 Go::KartSprint | Go::Rally | Go::GoldRun => {
                     if game==Go::KartSprint { assert_eq!(t.p.app.driving().unwrap().which,Which::Kart); }
-                    else if game==Go::Rally { assert!(t.p.app.rally().is_some_and(|r|r.rival.is_some())); }
+                    // Hatcher Pass is a place in Free Drive now: both in the rally car before its arch.
+                    else if game==Go::Rally { let w = t.p.app.driving().unwrap(); assert!(t.p.app.rally().is_none() && w.panes()==2 && w.which==Which::Rally && w.companion().is_some_and(|c| c.which==Which::Rally)); }
                     else { assert!(t.p.app.space().is_some_and(|s| s.is_gold_run())); }
                     t.press(guest,button::MENU);
                     assert!(t.p.app.told().iter().any(|r|r.name=="end" && r.says=="BACK TO HATCHER PASS"));
@@ -1122,10 +1128,14 @@ fn same_model_pads_keep_their_people_through_two_games_at_tv_cadence() {
 }
 
 #[test]
-fn viper_on_initial_tracks_the_pilot_and_keeps_the_aircraft_independent() {
+fn head_tracking_moves_the_view_independently_in_both_circuits() {
+    for go in [Go::Eagle, Go::Viper] { check_circuit_view(go); }
+}
+
+fn check_circuit_view(go: Go) {
     use guns_core::{frame::Leg, key, units::KT};
     let mut p = Player::with("",Device::Keyboard);
-    p.app.fly_to(Go::Viper,&DeviceInput::default());
+    p.app.fly_to(go,&DeviceInput::default());
     p.wait(60);
     assert_eq!(p.app.frame().approach.leg,Leg::Initial);
     assert_eq!(p.app.scene().seat,guns_render::Seat::Cockpit);
@@ -1161,13 +1171,18 @@ fn viper_on_initial_tracks_the_pilot_and_keeps_the_aircraft_independent() {
 
 #[test]
 fn viper_assisted_circuit_returns_to_elmendorf() {
-    fly_circuit(Device::Remote);
+    fly_circuit(Go::Viper, Device::Remote);
 }
 
-fn fly_circuit(device: Device) {
+#[test]
+fn eagle_assisted_circuit_returns_to_elmendorf() {
+    fly_circuit(Go::Eagle, Device::Remote);
+}
+
+fn fly_circuit(go: Go, device: Device) {
     use guns_core::frame::Leg;
     let mut p = Player::with("",device);
-    p.app.fly_to(Go::Viper,&DeviceInput::default());
+    p.app.fly_to(go,&DeviceInput::default());
     p.wait(3);
     let mut saw_lock = false;
     let mut legs = Vec::new();
@@ -1202,6 +1217,88 @@ fn fly_circuit(device: Device) {
     assert_eq!(legs,[Leg::Initial,Leg::Break,Leg::Downwind,Leg::Base,Leg::Final,Leg::RollOut]);
 }
 
+/// Fly the Palmer straight-in using the same digital inputs as a keyboard.
+#[test]
+fn keyboard_straight_in_keeps_trim_and_can_land_at_palmer() {
+    use guns_core::{frame::Leg, key, math::{remainder, TAU}};
+    let saved = b"begun yes\npilot yes\nflying stick\nview cockpit\nover alaska-knik\nfight-cockpit on\nhandling corrected\n";
+    let mut app = App::new(Box::new(LAND.clone()), saved, false);
+    app.set_shape((1024,576));
+    app.fly_to(Go::Palmer, &DeviceInput::default());
+    let trim = app.frame().player.throttle;
+    assert!(trim > 0. && trim < 1.);
+    let (mut keys, mut previous) = (0,0);
+    let mut flare = false;
+    for i in 0..90*60 {
+        let f = app.frame();
+        let (j,a) = (&f.player,&f.approach);
+        assert!(j.alive && !j.surfaces.viper_panel);
+        if i <= 6 {
+            assert!((j.throttle-trim).abs()<1e-6, "neutral keyboard changed power to {}",j.throttle);
+            assert_eq!(a.leg,Leg::Final);
+        }
+        if a.leg == Leg::RollOut && j.vel.length()<1. {
+            assert!(flare && j.on_ground && a.grade.is_some_and(|grade|grade>0));
+            return;
+        }
+        // Sample the displayed guidance ten times per second. Only the
+        // keys below reach the app. Never write a control axis or jet state.
+        if i>0 && i%6==0 {
+            keys = 0;
+            match a.leg {
+                Leg::Final => {
+                    flare |= a.flare;
+                    let target = (0.30-0.020*a.fast).clamp(0.,0.55);
+                    if a.flare && j.agl<8. || j.throttle>target+0.044 { keys |= key::S; }
+                    else if j.throttle<target-0.044 { keys |= key::W; }
+                    let turn = remainder(a.steer.heading()-j.vel.heading(),TAU);
+                    let bank = guns_core::math::atan(j.vel.length()*turn/31.4).clamp(-0.4,0.4);
+                    let roll = bank-j.att.heading_pitch_bank().2-0.26*j.rates.x;
+                    if roll.abs()>0.018 { keys |= if roll>0. {key::RIGHT} else {key::LEFT}; }
+                    let climb = if a.flare { -0.012-0.0045*(j.pos.y-a.threshold.y-2.5).max(0.) }
+                        else { a.steer.elevation() };
+                    let pitch = climb-j.vel.elevation();
+                    if pitch.abs()>0.004 { keys |= if pitch>0. {key::DOWN} else {key::UP}; }
+                }
+                Leg::RollOut => keys = key::S,
+                leg => panic!("left approach at {i} on {leg:?}"),
+            }
+        }
+        app.advance(f64::from(i+1)/60., &DeviceInput {
+            device: Device::Keyboard as u32, keys, keys_pressed: keys & !previous, ..Default::default()
+        });
+        previous = keys;
+    }
+    panic!("did not stop at Palmer");
+}
+
+#[test]
+fn direct_circuit_entry_has_flight_instruments_before_any_lesson() {
+    for go in [Go::Viper, Go::Eagle] {
+        // Player::with opens a dogfight first, teaching the pilot the HUD.
+        let saved = b"begun yes\nflying stick\nview cockpit\nover alaska-knik\nfight-cockpit on\n";
+        let app = App::new(Box::new(LAND.clone()), saved, false);
+        let mut p = Player { app, time: 0., device: Device::Keyboard };
+        p.app.set_shape((1024, 576));
+        p.app.fly_to(go, &DeviceInput::default());
+        p.wait(56);
+        let glass = p.app.overlay((1024, 576));
+        assert!(glass.projected_lines().next().is_some());
+        let has = |value: &str| glass.labels().iter().any(|(word, _)| word == value);
+        let jet = &p.app.frame().player;
+        if jet.surfaces.viper_panel {
+            assert!(has("KT") && has("FT"));
+            assert!(glass.labels().iter().any(|(word, _)| word.starts_with("RUNWAY ")));
+        } else {
+            use guns_core::units::{to_ft, to_kt};
+            assert!(has(&format!("{:.0}",to_kt(jet.cas))));
+            assert!(has(&format!("{:.0}",(to_ft(jet.pos.y)/10.).round()*10.)));
+            assert!(glass.labels().iter().any(|(word, _)| word.ends_with(" NM")));
+            assert!(!has("GEAR") && !has("KT") && !has("FT"));
+        }
+    }
+}
+
 #[test]
 fn a_new_player_can_go_from_the_main_menu_to_the_circuit_and_to_the_road() {
     use guns_app::Plain;
@@ -1227,7 +1324,9 @@ fn a_new_player_can_go_from_the_main_menu_to_the_circuit_and_to_the_road() {
         } else {
             assert_eq!(p.app.frame().approach.leg,Leg::Initial);
             assert_eq!(p.app.scene().seat,guns_render::Seat::Cockpit);
-            assert!(p.app.on_the_radio().0.is_some_and(|line| line.text.contains("calm")));
+            let fuel = p.app.frame().sortie.fuel;
+            assert!((3900.0..4000.0).contains(&fuel), "Eagle recovery fuel {fuel}");
+            assert!(p.app.on_the_radio().0.is_some_and(|line| line.text.contains("wind") && line.text.contains(" at ")));
         }
     }
 }
@@ -1951,7 +2050,7 @@ fn pickup_and_rally_cameras_are_independent_after_a_shared_race() {
 }
 
 #[test]
-fn two_rally_drivers_can_invite_change_view_and_return_to_base() {
+fn two_rally_drivers_can_invite_change_their_own_view_and_return_to_base() {
     for host in 0..2 {
         let mut t = Team::together([Device::Pad; 2]);
         let base = t.p.app.driving().unwrap().positions();
@@ -1959,15 +2058,24 @@ fn two_rally_drivers_can_invite_change_view_and_return_to_base() {
         assert_eq!(t.p.app.driving().unwrap().invitation(), Some((host, Go::Rally)));
         t.press(1-host,button::A);
         assert_eq!(t.p.app.panes(),2);
+        // Hatcher Pass is a place in Free Drive now: no game of its own, but both in the rally car before its arch.
+        assert!(t.p.app.rally().is_none());
+        let views = |t: &Team| { let w = t.p.app.driving().unwrap(); (w.inside, w.companion().unwrap().inside) };
+        assert_eq!(views(&t), (false, false));
+        {
+            let w = t.p.app.driving().unwrap();
+            assert_eq!((w.which, w.companion().unwrap().which), (guns_app::wheels::Which::Rally, guns_app::wheels::Which::Rally));
+            assert!((w.positions()[0]-w.positions()[1]).flat().length() > 8.0, "the two cars stand on top of each other");
+        }
         t.press(1,button::R3);
-        let r = t.p.app.rally().unwrap();
-        assert!(!r.inside && r.rival.as_ref().unwrap().inside);
-        assert_eq!(r.waits,r.rival.as_ref().unwrap().waits);
+        assert_eq!(views(&t), (false, true), "the second driver's view changed alone");
         t.press(0,button::R3);
-        assert!(t.p.app.rally().unwrap().inside && t.p.app.rally().unwrap().rival.as_ref().unwrap().inside);
-        for _ in 0..330 { t.drive_frame([0;2],[[0.;2];2],[0.,0.8]); }
-        let r = t.p.app.rally().unwrap();
-        assert!(r.rival.as_ref().unwrap().own.along > r.own.along+3.);
+        assert_eq!(views(&t), (true, true), "the first driver's view changed alone");
+        t.press(1,button::R3);
+        t.press(0,button::R3);
+        for _ in 0..120 { t.drive_frame([0;2],[[0.;2];2],[0.5,0.5]); }
+        let w = t.p.app.driving().unwrap();
+        assert!(w.car.speed() > 3. && w.companion().unwrap().car.speed() > 3., "both should be rolling");
         t.leave_game();
         assert_eq!(t.p.app.driving().unwrap().positions(),base);
     }
@@ -1977,8 +2085,8 @@ fn two_rally_drivers_can_invite_change_view_and_return_to_base() {
 fn two_rally_times_survive_the_first_finish_then_restart_together() {
     use guns_app::rally::guest::{Guest,GOOD};
     let mut t = Team::together([Device::Pad; 2]);
-    for key in [button::X, button::UP, button::UP, button::UP, button::A] { t.press(0,key); }
-    t.press(1,button::A);
+    // No menu leads to the rally game now: what it does with two drivers is tried by its own door.
+    t.p.app.start_old_rally(&DeviceInput::default());
     let mut drivers = [GOOD,GOOD].map(|skill| Guest::new(Device::Pad,skill));
     let mut first = None;
     for frame in 0..60*300 {
@@ -2010,7 +2118,7 @@ fn two_rally_late_join_and_reconnection_preserve_the_leaders_run() {
     let mut t = Team { p: Player::with("", Device::Pad), devices: [Device::Pad;2], connected: [true,false], ids: [41,42] };
     t.p.line("explore");
     t.press(0,button::L3);
-    t.p.app.fly_to(Go::Rally,&DeviceInput::default());
+    t.p.app.start_old_rally(&DeviceInput::default());
     t.wait(360);
     let before = t.p.app.rally().unwrap().own.run.clock();
     assert!(before>0.);
@@ -4031,10 +4139,14 @@ fn the_first_lesson_does_not_come_after_a_fight() {
 
 #[test]
 fn circuit_cues_never_fly_the_keyboard_pilots_aircraft() {
+    for go in [Go::Eagle, Go::Viper] { compare_circuit_inputs(go); }
+}
+
+fn compare_circuit_inputs(go: Go) {
     use guns_core::{frame::Leg,key};
     let make = || {
         let mut p = Player::with("",Device::Keyboard);
-        p.app.fly_to(Go::Viper,&DeviceInput::default());
+        p.app.fly_to(go,&DeviceInput::default());
         p.wait(6);
         p
     };
@@ -4082,7 +4194,8 @@ fn every_verb_on_the_first_screen_launches_in_one_press_on_remote_and_pad() {
         // Rally: one press straight onto the Hatcher Pass gravel stage.
         let mut p = Player::with("", device);
         p.line("rally");
-        assert!(p.app.page() == Page::Flying && p.app.rally().is_some(), "{device:?} rally");
+        // Hatcher Pass is a place in Free Drive now: one press is the rally car rolling up to its arch.
+        assert!(p.app.page() == Page::Flying && p.app.rally().is_none() && p.app.driving().is_some_and(|w| w.which == guns_app::wheels::Which::Rally), "{device:?} rally");
 
         // Rescue: one press straight into helicopter winch rescue.
         let mut p = Player::with("", device);

@@ -549,6 +549,22 @@ fn whoever_does_nothing_is_landed_and_learns_the_same_again() {
     }
 }
 
+/// Beside the runway the ground falls away below it. Somebody who strays there still has his power: it went to idle, as if the jet
+/// were nearly down, and these were lost.
+#[test]
+fn nobody_is_lost_over_the_low_ground_beside_the_runway() {
+    for device in [Device::Keyboard, Device::Touch] {
+        for lesson in [3, 4] {
+            for start in [20.0, 45.0, 60.0, 85.0, 100.0] {
+                let mut p = been(Who::Deaf, device);
+                p.app = on(device, App::new(Box::new(LAND.clone()), format!("begun yes\nlandings {lesson}").as_bytes(), false));
+                p.time = start;
+                land(&mut p);
+            }
+        }
+    }
+}
+
 #[test]
 fn whoever_flies_already_says_so_in_one_press() {
     for (device, pressed, keys, touch) in [

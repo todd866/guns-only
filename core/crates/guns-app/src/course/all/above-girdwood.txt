@@ -1,0 +1,12 @@
+# The gravel road that leaves Girdwood to the north-east and climbs: OpenStreetMap calls its surface unpaved and its width
+# seven metres. The stage begins at the edge of town and ends where the climb straightens.
+title: ABOVE GIRDWOOD
+for: rally
+line: gravel
+through: 1386 -38566
+through: 1701 -38144
+through: 1787 -37910
+through: 2356 -37347
+gates: 300
+wide: 24
+par: 85

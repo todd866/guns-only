@@ -535,7 +535,7 @@ pub fn in_world(weather: &Weather, time: f64, at: [f64; 2]) -> V3 {
 
 fn sized(gpu: &Gpu, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, scene: (u32, u32)) -> Sized {
     // A fast card has the power for a layer three quarters the size of the scene instead of half.
-    let share = if gpu.quality.detail > 0 { 3 } else { 2 };
+    let share = match gpu.quality.detail { 0 => 2, 1 => 3, _ => 4 };
     let size = ((scene.0 * share).div_ceil(4), (scene.1 * share).div_ceil(4));
     let fresh = Layer::new(gpu, (size.0.div_ceil(2), size.1.div_ceil(2)));
     let settled = [Layer::new(gpu, size), Layer::new(gpu, size)];

@@ -122,8 +122,7 @@ struct Targets {
 impl Targets {
     fn new(gpu: &Gpu, display: (u32, u32), frame: &wgpu::Buffer, contact: &Option<contact::Contact>) -> Targets {
         let q = gpu.quality;
-        let scaled = |n: u32| ((n as f32 * q.scale).round() as u32).max(1);
-        let scene = (scaled(display.0), scaled(display.1));
+        let scene = q.scene_size(display);
         let read = contact.is_some() && q.samples > 1;
         let depth = if read { gpu.target_read("depth", scene, DEPTH_FORMAT, q.samples) } else { gpu.target("depth", scene, DEPTH_FORMAT, q.samples) };
         Targets {

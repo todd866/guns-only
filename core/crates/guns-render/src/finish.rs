@@ -139,7 +139,8 @@ impl Finish {
         let metering = gpu.shader("meter", &[FRAME_WGSL, LIGHT_WGSL, include_str!("shaders/eye.wgsl"), include_str!("shaders/meter.wgsl")]);
         let blooming = gpu.shader("bloom", &[include_str!("shaders/bloom.wgsl")]);
         let develop = gpu.shader("develop", &[FRAME_WGSL, SHIMMER_WGSL, EYES_WGSL, DISPLAY_WGSL, RESPONSE_WGSL, include_str!("shaders/develop.wgsl")]);
-        let enlarge = gpu.shader("enlarge", &[FRAME_WGSL, DISPLAY_WGSL, include_str!("shaders/enlarge.wgsl")]);
+        let resolve = if gpu.quality.detail >= 2 { "const SUPERSAMPLE = true;\n" } else { "const SUPERSAMPLE = false;\n" };
+        let enlarge = gpu.shader("enlarge", &[FRAME_WGSL, DISPLAY_WGSL, resolve, include_str!("shaders/enlarge.wgsl")]);
         let pipelines = [
             wiring::compute(device, "look", &metering, "look", &[frame_layout, &meter_layout]),
             wiring::compute(device, "settle", &metering, "settle", &[frame_layout, &meter_layout]),

@@ -7,11 +7,11 @@ pub(super) struct Viper {
     plane: f16::Aircraft,
     actual: f16::Controls,
     outside: bool,
-    guided: bool,
 }
 
 impl Viper {
     pub(super) fn surfaces(&self, frame: &mut JetFrame) {
+        frame.surfaces.viper_panel = true;
         let c = self.actual;
         let left = (-c.aileron/deg(20.)) as f32;
         frame.surfaces.aileron = [left,-left];
@@ -23,15 +23,10 @@ impl Viper {
 
 impl Flight {
     pub fn is_viper(&self) -> bool { self.viper.is_some() }
-    pub fn guided(&self) -> bool { self.viper.as_ref().is_some_and(|v| v.guided) }
-    pub fn guide_circuit(&mut self, on: bool) {
-        if let Some(v) = &mut self.viper { v.guided = on; }
-    }
     pub fn out_of_range(&self) -> bool { self.viper.as_ref().is_some_and(|v| v.outside) }
 
     pub fn viper_initial(law: Handling, runway: &Runway) -> Self {
-        let mut f = Self::on_initial(law,runway);
-        f.runway = Some(*runway);
+        let mut f = Self::circuit_initial(law,runway);
         f.install_viper();
         f
     }
@@ -52,7 +47,7 @@ impl Flight {
         jet.worn = Some(Worn { approach:155.*KT, on_speed:deg(11.), corner:400.*KT,
             rotate:150.*KT, pull:9., stands:[runway::standing(0.),runway::standing(deg(90.))] });
         self.command.lever = jet.spool;
-        self.viper = Some(Viper { plane,actual,outside:false,guided:true });
+        self.viper = Some(Viper { plane,actual,outside:false });
     }
 
     pub(super) fn fly_viper(&mut self, intent: &Intent, land: &dyn Land) {

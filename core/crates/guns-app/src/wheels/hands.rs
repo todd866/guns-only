@@ -296,6 +296,11 @@ impl Hands {
         };
     }
 
+    /// Which way the wheel is asked to turn, -1 to 1.
+    pub(super) fn turning(&self) -> f64 {
+        self.wants
+    }
+
     /// Somebody wants to go, one way or the other.
     pub fn goes(&self) -> bool {
         self.lever > 0.05 || self.back && self.lever < -0.05

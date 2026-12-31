@@ -32,6 +32,9 @@ pub struct Pace {
     good: u32,
     near: u8,
     tried: u8,
+    // A higher split resolution can miss in bursts several seconds apart.
+    trial_left: u8,
+    trial_slow: bool,
     /// Pictures a second just before the first step down.
     at_first: f64,
     settled: bool,
@@ -141,6 +144,7 @@ impl Pace {
         self.good = 0;
         self.near = 0;
         (self.seconds, self.pictures, self.bad) = (0.0, 0, 0);
+        (self.trial_left, self.trial_slow) = (0, false);
     }
 
     /// Count one picture, `gap` seconds after the last. Returns the share to draw at from now on, when
@@ -163,6 +167,14 @@ impl Pace {
         (self.seconds, self.pictures) = (0.0, 0);
         let target = if self.refresh == 0 { ENOUGH } else { f64::from(self.refresh) };
         self.bad = if rate < (if self.tv_shared { 0.97 } else { 0.92 }) * target { self.bad + 1 } else { 0 };
+        // During the first ten measured seconds at a higher 4K split size,
+        // two slow windows reject the trial even if a few clean ones separate
+        // them. Do not count a single resize hitch as sustained pressure.
+        let failed_trial = self.trial_left > 0 && self.trial_slow && self.bad != 0;
+        if self.trial_left > 0 {
+            self.trial_left -= 1;
+            self.trial_slow |= self.bad != 0;
+        }
         // A clean second proves this size works, not that a larger one failed.
         if self.bad != 0 { self.provisional = false; }
         // Once a difficult section has passed, recover detail one step
@@ -180,13 +192,17 @@ impl Pace {
                 self.near = 0;
                 self.tried |= 1 << self.step;
                 self.step -= 1;
+                if self.tv_shared && self.refresh >= 48 && self.share() >= 0.70 {
+                    self.trial_left = 10;
+                    self.trial_slow = false;
+                }
                 return Some(self.share());
             }
         } else {
             self.good = 0;
             self.near = 0;
         }
-        if self.bad < (if self.tv_shared { 2 } else { PATIENCE }) {
+        if !failed_trial && self.bad < (if self.tv_shared { 2 } else { PATIENCE }) {
             return None;
         }
         self.bad = 0;
@@ -205,6 +221,7 @@ impl Pace {
         if self.tv_shared && self.hot && self.refresh >= 50 && self.step == 2 {
             self.hot_limit = true;
         }
+        self.trial_left = 0;
         self.step += 1;
         Some(self.share())
     }
@@ -309,6 +326,62 @@ mod tests {
         let mut measured = Pace { step: 2, refresh: 50, ..Pace::default() };
         measured.start_drive(true,(3840,2160));
         assert_eq!(measured.share(),0.72);
+    }
+
+    // Reconstruct the missed refresh counts in each one-second TV sample.
+    // The cache records aggregates, not the order of individual frame gaps.
+    fn split_second(p: &mut Pace, missed: u32) -> Option<f32> {
+        let hz = p.target();
+        let gap = 1. / f64::from(hz);
+        let mut change = None;
+        for i in 0..hz-missed {
+            let next = p.count(if i < missed { 2.*gap } else { gap });
+            if let Some(share) = next { assert!(change.replace(share).is_none()); }
+        }
+        change
+    }
+
+    #[test]
+    fn split_city_rejects_separated_bursts_only_after_raising_detail() {
+        let mut p = Pace { step:3, refresh:50, tv_shared:true, ..Pace::default() };
+        // Join hitch, another slow second, then fifteen clean seconds at 60%.
+        for i in 1..=27 {
+            let change = split_second(&mut p, if i == 1 || i == 12 {2} else {0});
+            assert_eq!(change, (i == 27).then_some(0.70));
+        }
+        // At 70% the mean fell to 46, then 42, with three clean seconds between.
+        for missed in [4,0,0,0] { assert_eq!(split_second(&mut p,missed),None); }
+        assert_eq!(split_second(&mut p,8),Some(0.60));
+        for _ in 0..45 { assert_eq!(split_second(&mut p,0),None); }
+        assert_eq!(p.share(),0.60);
+    }
+
+    #[test]
+    fn split_trial_forgives_one_hitch_and_expires_on_pause_or_stable_driving() {
+        for hz in [50,60] {
+            let mut pair = Pace { step:3, refresh:hz, tv_shared:true, ..Pace::default() };
+            for _ in 0..15 { split_second(&mut pair,0); }
+            assert_eq!(pair.share(),0.70);
+            assert_eq!(split_second(&mut pair,4),None);
+            for pause in [false,true] {
+                let mut p = pair;
+                if pause { p.pause(); }
+                else { for _ in 0..10 { assert_eq!(split_second(&mut p,0),None); } }
+                assert_eq!(split_second(&mut p,4),None);
+                for _ in 0..15 { split_second(&mut p,0); }
+                assert_eq!(p.share(),0.75);
+            }
+        }
+    }
+
+    #[test]
+    fn recovery_from_half_scale_and_non_tv_displays_keep_their_patience() {
+        for (tv_shared,step,hz) in [(true,4,50),(false,3,50),(true,3,30)] {
+            let mut p = Pace { step, refresh:hz, tv_shared, ..Pace::default() };
+            for _ in 0..16 { split_second(&mut p,0); }
+            assert_eq!(p.step,step-1);
+            for missed in [6,0,0,6] { assert_eq!(split_second(&mut p,missed),None); }
+        }
     }
 
     #[test]

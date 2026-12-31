@@ -485,7 +485,7 @@ impl Life {
                 if b.pose[1] > 0. && self.shade_rows.len() < SHADES && from_eye.length_sq() < 90. * 90. {
                     let (foot, q) = road::imprint(b,support);
                     let [u,v,w] = (foot - eye).to_f32();
-                    let (width,length,kind) = if matches!(b.shape,Shape::OdysseyWheel | Shape::GravelWheel | Shape::HareWheel | Shape::NorthWheel | Shape::TourWheel | Shape::SaloonWheel) {
+                    let (width,length,kind) = if matches!(b.shape,Shape::TrailWheel | Shape::OdysseyWheel | Shape::GravelWheel | Shape::HareWheel | Shape::NorthWheel | Shape::TourWheel | Shape::SaloonWheel) {
                         (0.54,0.52 + 2.4*b.pose[2],3.)
                     } else { (0.68,0.89,2.) };
                     self.shade_rows.push(Shade {
@@ -842,7 +842,8 @@ impl Pipes<'_> {
 
     fn body(&self, fragment: &str, blend: bool, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
         let module = self.gpu.shader("life", &[FRAME_WGSL, LIGHT_WGSL, &guns_world::gravel::wgsl(), include_str!("../shaders/life/pose.wgsl"), include_str!("../shaders/life/body.wgsl")]);
-        let constants = [("RICH", f64::from(self.gpu.quality.detail > 0))];
+        let constants = [("RICH", f64::from(self.gpu.quality.detail > 0)),
+            ("ULTRA", f64::from(self.gpu.quality.detail >= 2))];
         self.make(&Plan { constants: &constants, label: "life", module, entries: ["vs",fragment], group: Some(layout),
             buffers: &bodies(), blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING), strip: false, motion: false })
     }

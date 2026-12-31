@@ -258,21 +258,24 @@ pub(crate) fn scan_width(forward: u8, wide: u8, hand: Look, gaze: Look) -> f64 {
     lerp(f64::from(forward), f64::from(wide), scan.max(pull).max(turn))
 }
 
-/// The full panel is visible at a 41 degree nod. A further deliberate
-/// downward look settles on the centre stack instead of overshooting it
-/// onto the pilot's knees. Blend out to either side to leave the wings clear.
-pub(crate) fn read_panel(look: &mut Look, width: f64) -> f64 {
+/// Settle on the fitted panel at full downward travel. The Eagle display centre
+/// is 397 mm below and 478 mm ahead of the nominal eye. The pilot leans
+/// forward a little while looking down. Keep the wings free to either side.
+pub(crate) fn read_panel(look: &mut Look, width: f64, viper: bool, aspect: f64) -> f64 {
     use guns_core::units::deg;
     let down = -look.up;
     let side = 1.0 - smoothstep(look.right.abs(), deg(12.0), deg(36.0));
-    if down <= deg(41.0) || side == 0.0 { return width; }
+    let start = deg(if viper { 41.0 } else { 34.0 });
+    if down <= start || side == 0.0 { return width; }
     // Unit slope at entry, zero at the stop. The pilot can hold the key
     // or the stick against its stop without balancing at an exact angle.
     let travel = ((down - deg(41.0)) / deg(22.0)).min(1.0);
-    let nod = ((down - deg(41.0)) / deg(16.0)).min(1.0);
-    let centre = deg(41.0) + deg(8.0) * nod * (2.0 - nod);
+    let nod = ((down - start) / deg(16.0)).min(1.0);
+    let centre = start + deg(8.0) * nod * (2.0 - nod);
     look.up = lerp(look.up, -centre, side);
-    lerp(width, 34.0, side * smoothstep(travel, 0.0, 1.0))
+    // Include the outboard repeaters at desktop aspect ratios.
+    let field = if viper { 34.0 } else { (2.0*atan2(0.64,aspect)).to_degrees().clamp(40.,78.) };
+    lerp(width, field, side * smoothstep(travel, 0.0, 1.0))
 }
 
 /// The next width, round again past the end when `round` says so.
@@ -289,6 +292,20 @@ mod tests {
     use guns_core::v3;
 
     const DT: f64 = 1.0 / 60.0;
+
+    #[test]
+    fn panel_stop_matches_the_fitted_instruments() {
+        for (viper, aspect, pitch, field) in [
+            (true, 16./9., 49., 34.),
+            (false, 16./9., 42., 40.),
+            (false, 4./3., 42., 51.),
+        ] {
+            let mut look = Look { right: 0., up: -deg(85.) };
+            let width = read_panel(&mut look, 70., viper, aspect);
+            assert!((to_deg(look.up) + pitch).abs() < 0.01);
+            assert_eq!(width.round(), field);
+        }
+    }
 
     #[test]
     fn lock_follows_the_short_arc_across_the_tail() {

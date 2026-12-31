@@ -309,6 +309,20 @@ times the graphics card with and without, and `guns time --life` does so in flig
 
 ## How fast it is
 
+Launch the macOS app with `--ultra` for a supersampled scene, longer vegetation and street
+detail ranges, more contact-shadow samples and higher resolution clouds. This takes precedence
+over `--metalfx`. The scene starts at twice the display dimensions, capped at 4096 pixels on
+the long edge. Live frame pacing can reduce it. Instruments stay at display resolution.
+
+After building the Mac release, `../apps/apple/scripts/check-mac-quality.sh` verifies
+standard and Ultra scene sizes and presents frames on a windowless Metal layer.
+
+For a repeatable offscreen drive, run
+`guns drive frames 1920x1080 seward onefps ultra 2 6 woods`.
+Use `mac` for the standard setting or replace `woods` with `pass` for the alpine route.
+The capture renders 50 steps per simulated second and writes one PNG per second.
+Timings include simulation, submission and the GPU wait, excluding file output and readback.
+
 `guns time` flies the jet over the land with no window and prints how long frames take, at the Mac's
 settings and the Apple TV's. `--metalfx` adds the Mac's smaller settings enlarged by MetalFX. It reads `assets/` where it was built; give another place with
 `--assets` and `--models`. It stops if the jet or its cockpit is missing.

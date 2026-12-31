@@ -22,19 +22,9 @@ pub(crate) fn projected(s: &Shown) -> bool {
 
 pub(crate) fn aperture(s: &Shown, wide: f32) -> Option<[f32; 4]> {
     let jet = &s.frame.player;
-    let corner = |x, y, z| {
-        shows_at(
-            s,
-            wide,
-            jet.pos + jet.att.rotate(crate::camera::RAPTOR_EYE + v3(x, y, z)),
-        )
-    };
-    let [a, b, c, d] = [
-        corner(-0.164, 0.078, 0.538)?,
-        corner(0.164, 0.078, 0.538)?,
-        corner(-0.139, -0.155, 0.604)?,
-        corner(0.139, -0.155, 0.604)?,
-    ];
+    let corner = |p| shows_at(s, wide, jet.pos + jet.att.rotate(crate::camera::RAPTOR_EYE + p));
+    let [tl,tr,bl,br] = guns_render::models::combiner::APERTURE;
+    let [a,b,c,d] = [corner(tl)?,corner(tr)?,corner(bl)?,corner(br)?];
     let rect = [
         a[0].max(c[0]),
         a[1].max(b[1]),

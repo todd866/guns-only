@@ -447,3 +447,31 @@ use the standing height and offset in guns-app/src/runway.rs.
 
 The seat, gun and tow positions are artwork estimates. The exterior
 retains the simulation's existing camera and ground datum.
+
+## Eagle front display
+
+The [Boeing front cockpit photograph and pilot interview](https://www.twz.com/sponsored-content/what-its-like-to-fly-the-f-15ex-according-to-a-boeing-test-pilot)
+show a wide display under the keypad and a choice of window layouts.
+The display is [19 by 10 inches](https://theaviationist.com/2021/02/10/here-are-all-the-details-we-noticed-in-the-photos-of-the-new-f-15ex-during-its-first-flight/).
+The distance, tilt, mounting, keypad and standby instruments are fits to the game.
+The flight page uses the game's attitude, navigation, control travel and air data.
+It is a working layout for the circuit. The exact operational pages and touch controls are outside this model.
+
+The [front cockpit photograph and test pilot discussion of the low-profile HUD](https://www.twz.com/sponsored-content/what-its-like-to-fly-the-f-15ex-according-to-a-boeing-test-pilot)
+show a lower and narrower combiner than ours. The game keeps the wide glass
+of the F-16 in both jets: at the width in the photograph, about 0.70 of ours,
+speed and height came out too small to read across a room. (judgement)
+
+The engine repeats show the game's shared command and delivered power
+(1.00 dry, 2.00 full burner), start progress and Mach. They cannot show
+independent left and right engine faults or measured turbine speeds.
+The starter uses idle fuel flow while turning. The game models a single
+display power state for the HUD and panel. An interrupted start cuts both.
+
+The Eagle circuit keeps the same airspeed, altitude and heading positions
+from initial through rollout when looking ahead. On rollout, ground speed
+replaces threshold range while the airspeed pointer still reads calibrated
+airspeed. The break adds load factor.
+The gear indication follows the simulated gear state, and final adds the
+runway deviation bars. These are game display choices. The runway cues
+come from the simulated approach, without a model of a radio receiver.

@@ -37,6 +37,7 @@ const LABEL_W = vec2u(0x8c635u, 0x5771u);
 const LABEL_R = vec2u(0xf463eu, 0x5251u);
 const LABEL_T = vec2u(0xf9084u, 0x1084u);
 const LABEL_K = vec2u(0x8ca98u, 0x5251u);
+const LABEL_B = vec2u(0xf463eu, 0x463eu);
 const LABEL_F = vec2u(0xfc21eu, 0x4210u);
 
 const LABEL_L = vec2u(0x84210u, 0x421fu);
@@ -272,11 +273,13 @@ fn vertical_tape(p: vec2f, alpha: bool, motion: vec4f, pixel: f32) -> vec3f {
 
 // Avionics in panel UV space. Keep the external display atlas available for authored pages.
 fn flight_display(uv: vec2f, screen: u32, pixel: f32, vertical: vec3f,
-                  data: vec4f, readings: vec4f, air: vec4f, approach: vec4f, motion: vec4f) -> vec3f {
+                  data: vec4f, readings: vec4f, air: vec4f, approach: vec4f, motion: vec4f, systems: vec4f) -> vec3f {
+  // An unpowered Eagle screen reflects ambient light but emits none.
+  if (data.w == -2.0) { return vec3f(0.0); }
   // The data window and left MFD occupy disjoint parts of one sheet.
   let window = screen == 1u && uv.y < 0.25;
   var p = uv * 2.0 - 1.0;
-  if (screen == 1u) {
+  if (screen == 1u || screen == 6u) {
     p.y = select((uv.y-0.26)/0.74,uv.y/0.24,window)*2.0-1.0;
   }
   let engine = screen == 2u && uv.y < 0.325;
@@ -359,20 +362,42 @@ fn flight_display(uv: vec2f, screen: u32, pixel: f32, vertical: vec3f,
     c=mix(c,vec3f(0.002),1.0-smoothstep(0.016-aa,0.016+aa,symbol));
     c=mix(c,vec3f(0.97,0.95,0.84),1.0-smoothstep(-aa,aa,symbol));
   } else if (window) {
-    // Only show values supplied by this aircraft. No invented radio frequencies.
-    let a = digits((p-vec2f(-0.54,-0.43))/vec2f(0.178,0.39),readings.z,3u,aa*5.0,true);
-    let b = digits((p-vec2f(0.45,-0.43))/vec2f(0.165,0.39),readings.y,5u,aa*5.0,false);
-    let d = digits((p-vec2f(-0.54,0.43))/vec2f(0.178,0.39),readings.x,3u,aa*5.0,false);
-    let k = legend((p-vec2f(-0.14,0.43))/vec2f(0.031,0.09),LABEL_K);
-    let m = legend((p-vec2f(-0.14,-0.43))/vec2f(0.031,0.09),LABEL_M);
-    c=mix(vec3f(0.002,0.009,0.003),vec3f(0.71,0.95,0.21),max(max(a,b),max(d,max(k,m))));
+    // The lower air-data window is 210 x 76 mm. Units stay fixed as
+    // the values change. Blank quantity for unmetered training flights.
+    let upper = p.y < 0.0;
+    let right = p.x > -0.12;
+    let y = p.y-select(0.46,-0.46,upper);
+    let fuel = right && !upper;
+    let value = select(select(readings.x,readings.z,upper),select(systems.x,readings.y,upper),right);
+    let label = select(select(LABEL_K,LABEL_M,upper),select(LABEL_L,LABEL_F,upper),right);
+    let suffix = select(LABEL_B,LABEL_T,upper);
+    let origin = select(select(-0.65,-0.69,upper),0.25,right);
+    let tag = vec2f(p.x-select(-0.36,0.735,right),y)/vec2f(0.020,0.056);
+    let unit = max(legend(tag,label),select(0.0,legend(tag-vec2f(6.,0.),suffix),right));
+    let q = vec2f(p.x-origin,y)/vec2f(select(0.134,0.147,upper||right),0.38);
+    let missing = fuel && systems.x<0.0;
+    let dash = select(0.0,1.0,abs(q.y)<0.08 && abs(q.x)<1.35);
+    let number = select(digits(q,abs(value),select(select(4u,3u,upper),5u,right),aa*4.0,upper&&!right),dash,missing);
+    // Keep the sign inside the altitude cell, beside its first visible digit.
+    let feet = round(abs(value));
+    let places = 1.0 + dot(step(vec4f(10.,100.,1000.,10000.),vec4f(feet)),vec4f(1.));
+    let minus = right && upper && value<0.0 && feet>0.0 && abs(q.x-(2.0-places))<0.27 && abs(q.y)<0.08;
+    let low = fuel && !missing && systems.x<3000.0;
+    let line = low && abs(q.x)<2.45 && abs(y-0.385)<0.025;
+    c=mix(dark,ice*0.80,unit);
+    c=mix(c,select(mint,amber,low),max(number,select(0.0,1.0,minus||line)));
   } else if (engine) {
     // Three auxiliary dials share the upper strip above the right display.
-    let index = floor(uv.x*3.0);
+    let index = min(floor(uv.x*3.0),2.0);
     let q = (uv-vec2f(index/3.0,0.0))/0.16-1.0;
     let a = atan2(q.x,-q.y+0.000001);
     let r = length(q);
-    let level = select(select(data.y,data.x,index>0.5),readings.w,index>1.5);
+    // During start the power gauge shows progress, then the actual
+    // lagged output. The other two are commanded power and Mach.
+    let starting = index>0.5 && index<1.5 && systems.y<1.0;
+    let empty = systems.x==0.0 && index>0.5 && index<1.5 && !starting;
+    let output = select(select(data.x,0.0,empty),systems.y*2.0,starting);
+    let level = select(select(data.y,output,index>0.5),readings.w,index>1.5);
     let phase = clamp(level*0.5,0.0,1.0)*4.71239-2.35619;
     let w = clamp(pixel*3.0,0.018,0.12);
     let stroke = vec3f(0.73,0.71,0.61);
@@ -380,17 +405,37 @@ fn flight_display(uv: vec2f, screen: u32, pixel: f32, vertical: vec3f,
     if (r>0.71 && r<0.93 && abs(a)<2.42) {
       c=mix(c,stroke,dial_line(sin(a*6.666667)*0.15,w,w));
     }
-    if (r<0.81 && cos(a-phase)>0.0) {
-      c=mix(c,stroke,dial_line(r*sin(a-phase),0.04,w));
-    }
-    let tag = (q-vec2f(0.0,0.41))/0.055;
+    // Reserve the centre for a numeric reading. The pointer widens
+    // towards its base and stays clear of the digits through the sweep.
+    let along = r*cos(a-phase);
+    let pointer = max(abs(along-0.684)-0.152,abs(r*sin(a-phase))-0.31*(0.86-along));
+    // Same scale as the simulation lever, 1.00 dry and 2.00 full burner.
+    // During start show completion as a fraction. Mach has its own units.
+    let reading = select(level,systems.y,starting);
+    let cell = (q-vec2f(0.,0.018))/0.24;
+    let offset = select(-0.23,0.23,cell.x < -0.5);
+    let glyph = digits(cell+vec2f(offset,0.),reading*100.,3u,w/0.24,true);
+    let number = select(glyph,0.0,abs(cell.x+0.5)<0.23);
+    let point = dial_line(length(cell-vec2f(-0.50,0.62)),0.148,w/0.24);
+    c=mix(c,select(mint,amber,empty),max(number,point));
+    // Keep the legend in the unused sector below the needle sweep.
+    let tag = (q-vec2f(0.0,0.74))/0.040;
     var label = legend(tag,LABEL_M);
     if (index<1.5) {
       label = max(legend(tag+vec2f(6.,0.),select(LABEL_C,LABEL_P,index>0.5)),
                   legend(tag,select(LABEL_M,LABEL_W,index>0.5)));
       label = max(label,legend(tag-vec2f(6.,0.),select(LABEL_D,LABEL_R,index>0.5)));
     }
-    return mix(c,stroke*0.7,label);
+    if (starting) {
+      label = page_tag(tag,LABEL_S,LABEL_T,LABEL_A);
+      let caution = abs(q.x)<0.48*systems.w && abs(q.y-0.50)<0.042;
+      c=select(c,amber,caution);
+    } else if (index>0.5 && index<1.5 && !empty && systems.z>0.0) {
+      let arc = a>0.0 && a<systems.z*2.35619;
+      c=mix(c,amber,select(0.0,dial_line(r-0.67,0.042,w),arc));
+    }
+    c=mix(c,ice,1.0-smoothstep(-w,w,pointer));
+    return mix(c,stroke,label);
   } else if (screen == 3u) {
     return course_indicator(p,data.z,select(approach,vec4f(0.0),data.w<0.0),aa);
   } else if (screen == 2u) {
@@ -452,6 +497,57 @@ fn flight_display(uv: vec2f, screen: u32, pixel: f32, vertical: vec3f,
     c=mix(c,mint,digits((p-vec2f(-0.11,0.735))/0.22,readings.z,3u,pixel/0.22,true));
     c=mix(c,ice,legend((p-vec2f(0.37,0.735))/0.041,LABEL_M));
   } else if (screen == 1u) {
+    // Flight controls. Outboard gauges show ailerons, inboard gauges
+    // show the stabilators. Each has a fixed neutral index and end stops.
+    // Leave a perimeter for the page name and control legends.
+    let q_page = (p-vec2f(0.0,0.012))/0.81;
+    let x = abs(q_page.x);
+    let y = q_page.y;
+    // Eagle plan, in metres from tools/art/f15.py. Mirror the airframe,
+    // but sample each wing and stabilator separately after the brake mix.
+    let span = x*10.5;
+    let station = 0.72-y*10.5;
+    let left = p.x<0.0;
+    let roll = clamp(select(air.y,air.x,left),-1.0,1.0);
+    let pitch = clamp(select(air.w,air.z,left),-1.0,1.0);
+    let nose = max(span-min(0.74,min((10.45-station)*0.67,0.29+(10.45-station)*0.22)),1.5-station);
+    let intake = max(span-1.94,max(station-4.74+0.55*span,-7.55-station));
+    let nozzle = max(abs(span-0.83)-0.59,abs(station+7.84)-0.69);
+    let lead = 2.96-span;
+    let trail = max(-4.75-0.28*max(span-4.1,0.0),-5.24+1.78*(span-6.0));
+    let wing = max(span-6.65,max(station-lead,trail-station));
+    let tail = max(max(1.72-span,span-4.42),max(station+5.65+1.02*(span-1.82),max(-8.98,-8.98+2.1*(span-4.1))-station));
+    let shape = min(min(nose,intake),min(wing,min(nozzle,tail)))/10.5;
+    c=mix(c,mint*0.036,1.0-smoothstep(-aa,aa,shape));
+    c=mix(c,mint*0.78,dial_line(shape,thin,aa));
+    let canopy = length(vec2f(span,(station-4.92)*0.25))-0.55;
+    let fin = max(abs(span-1.65)-0.02,abs(station+6.92)-1.53);
+    c=mix(c,ice*0.62,dial_line(min(canopy,fin)/10.5,thin*0.72,aa));
+    // Keep the physical outline fixed. Sweep a white travel bar across
+    // each surface. Positive deflection is down on both the bar and scale.
+    let neutral = mix(lead,trail,0.79);
+    let aileron = max(abs(span-5.04)-0.94,abs(station-neutral));
+    let hinge = max(abs(span-2.58)-0.66,abs(station+7.24));
+    c=mix(c,mint*0.58,dial_line(min(aileron,hinge)/10.5,thin*0.55,aa));
+    let wing_mark = max(abs(span-5.04)-0.86,abs(station-neutral+0.16*(lead-trail)*roll)-0.10);
+    let tail_mark = max(abs(span-2.58)-0.62,abs(station+7.24+0.78*pitch)-0.10);
+    c=mix(c,ice,1.0-smoothstep(-aa,aa,min(wing_mark,tail_mark)/10.5));
+    let aft = y>0.515;
+    let surface = select(roll,pitch,aft);
+    let q = vec2f(x,y)-select(vec2f(0.865,0.24),vec2f(0.65,0.79),aft);
+    let limit = select(0.24,0.18,aft);
+    let spine = max(abs(q.x)-thin,abs(q.y)-limit);
+    let mark = max(abs(q.x)-0.066,min(abs(q.y),abs(abs(q.y)-limit))-thin);
+    c=mix(c,ice*0.6,1.0-smoothstep(-aa,aa,min(spine,mark)));
+    // Filled wedge points inboard at the current mixed position.
+    let pointer = max(abs(q.x-0.065)-0.094,abs(q.y-limit*surface)-0.43*(q.x+0.029));
+    let tag = page_tag((p-vec2f(0.0,-0.892))/0.018,LABEL_F,LABEL_C,LABEL_S);
+    let ail = page_tag((p-vec2f(select(-0.71,0.71,p.x>0.0),-0.12))/0.014,LABEL_A,LABEL_I,LABEL_L);
+    let t = (p-vec2f(select(-0.56,0.56,p.x>0.0),0.887))/0.014;
+    let stab = max(legend(t+vec2f(9.0,0.0),LABEL_T),page_tag(t-vec2f(3.0,0.0),LABEL_A,LABEL_I,LABEL_L));
+    c=mix(c,mint,max(tag,max(ail,stab)));
+    c=mix(c,ice,1.0-smoothstep(-aa,aa,pointer));
+  } else if (screen == 6u) {
     // Flight controls. Outboard gauges show ailerons, inboard gauges
     // show the stabilators. Each has a fixed neutral index and end stops.
     // Leave a perimeter for the page name and control legends.

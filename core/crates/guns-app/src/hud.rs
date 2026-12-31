@@ -161,6 +161,14 @@ impl Learn<'_> {
 
 impl Shown<'_> {
     pub fn sees(&self, item: Item) -> bool {
+        // Direct entry into the circuit can bypass every teaching flight.
+        // The pilot still needs the same glass with the hints switched off.
+        if self.circuit.is_some() && combiner::fitted(self)
+            && matches!(item, Item::Compass | Item::Speed | Item::Height | Item::Power
+                | Item::Ladder | Item::Ground | Item::Load | Item::Runway)
+        {
+            return true;
+        }
         // Open air, dogfights, rejoins and duels always show speed and power so the power bar is always readable.
         let needed = matches!(item, Item::Speed | Item::Power) && (self.own || self.fight.0.phase.has_him() || self.mission.as_ref().is_some_and(|m| m.run.rejoin().is_some() || m.run.duel().is_some()));
         // The trail departure and the laps of the runway are flown on the numbers, and the calls in the first are read off them.
@@ -281,7 +289,9 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             awareness::draw(&mut o, s);
             if let Some(m) = &s.mission { page::flying(&mut o, m); }
         }
-    } else if seen {
+    } else if seen && (s.view != View::Cockpit || s.frame.start.step.displays_powered()) {
+        // The HUD shares power with the panel. Ground crew prompts and
+        // controls are drawn separately so a dark start remains recoverable.
         let from = o.mark();
         let ink = if s.view == View::Cockpit { GREEN } else { WHITE };
         // With one thing to look at, nothing else is on the glass.
@@ -402,7 +412,14 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         (Page::Paused, None) if let Some(d) = &s.learn.desk => {
             desk::draw(&mut o, d, s.settings, s.device);
         }
-        (Page::Paused, None) if s.card.is_none() => pause(&mut o, s),
+        (Page::Paused, None) if s.card.is_none() => {
+            pause(&mut o, s);
+            // At the wheel the controls stand beside the page, in words large enough for a couch.
+            if s.menu.driving && matches!(s.device, Device::Pad | Device::Keyboard) {
+                let wide = o.width;
+                crate::wheels::lessons::controls_card(&mut o, s.device, [wide * 0.5 + 350.0, 130.0, wide - SAFE, HEIGHT - 130.0]);
+            }
+        }
         _ => match s.card {
             Some(Card::Controls) => {
                 let rows = words::card(s);
@@ -1230,7 +1247,8 @@ fn title(o: &mut Overlay, s: &Shown) {
 }
 
 fn pause(o: &mut Overlay, s: &Shown) {
-    let all: Vec<String> = s.menu.choices().iter().map(|c| words::choice(*c, s)).collect();
+    let choices = s.menu.choices();
+    let all: Vec<String> = choices.iter().map(|c| words::choice(*c, s)).collect();
     let lit = s.menu.item;
     let centre = o.width * 0.5;
     // Long lists stand closer together, and as near the middle.
@@ -1261,6 +1279,16 @@ fn pause(o: &mut Overlay, s: &Shown) {
         }
         let size = 26.0 * (530.0*fit / Overlay::text_width(words, 26.0).max(1.0)).min(1.0);
         o.text(words, [centre - 250.0*fit, y], Align::Left, size, if lit { WHITE } else { QUIET });
+        if s.menu.driving && choices[i] == Choice::Car && s.device != Device::Touch {
+            // Which way it changes: a small triangle on each side of the line.
+            let end = centre - 250.0*fit + Overlay::text_width(words, size);
+            for (x, way) in [(centre - 262.0*fit, -1.0), (end + 14.0*fit, 1.0)] {
+                let (tip, back) = ([x + way * 9.0*fit, y - 8.0*fit], [x, y - 15.0*fit]);
+                o.line(back, tip, 2.5*fit, AMBER);
+                o.line([x, y - 1.0*fit], tip, 2.5*fit, AMBER);
+                o.line([x, y - 15.0*fit], [x, y - 1.0*fit], 2.5*fit, AMBER);
+            }
+        }
     }
 }
 
@@ -1453,6 +1481,16 @@ pub mod words {
             Choice::Restart if s.menu.driving && s.menu.several => "DRIVE TOGETHER".into(),
             Choice::Restart if s.menu.driving => "DRIVE".into(),
             Choice::Restart => "RESTART".into(),
+            // At the wheel. The car in hand is named, and left and right change it.
+            Choice::Car => {
+                let car = s.wheels.as_ref().filter(|_| s.menu.driving).map_or("", |(w, _)| {
+                    crate::wheels::cars::name(if s.chooser == 1 { w.companion().map_or(w.which, |c| c.which) } else { w.which })
+                });
+                if car.is_empty() { "CAR".into() } else { format!("CAR: {car}") }
+            }
+            Choice::Map => "MAP".into(),
+            Choice::Rally => "RALLY".into(),
+            Choice::Weather => "WEATHER".into(),
             Choice::KnockItOff => "KNOCK IT OFF".into(),
             Choice::Padlock if s.padlock.is_some() => "RELEASE LOCK".into(),
             Choice::Padlock => format!("LOCK {}", s.menu.reference.unwrap_or("VIEW")),
@@ -1488,9 +1526,15 @@ pub mod words {
             Choice::Sound if s.settings.gain() == 0.0 => "SOUND: OFF".into(),
             Choice::Sound => format!("SOUND: {}%", s.settings.volume as u32 * 10),
             Choice::Home => "GO HOME AND LAND".into(),
+            Choice::Radio if s.menu.driving => {
+                let truck = s.wheels.as_ref().map(|(w, _)| w.radio.channel().map_or("OFF".into(), |c| c.name.to_owned())).unwrap_or_default();
+                format!("RADIO: {truck}")
+            }
             Choice::Radio => format!("RADIO: {}", s.radio),
             Choice::Credits => "CREDITS".into(),
             Choice::End if let Some(label) = s.menu.return_to => label.into(),
+            // Out of the drive itself the last line is the main menu; out of a trip, back to where it began.
+            Choice::End if s.menu.driving && s.menu.return_to.is_none() => "MAIN MENU".into(),
             Choice::End if s.menu.fronted => "MAIN MENU".into(),
             Choice::End => "END FLIGHT".into(),
             Choice::Classic => "CLASSIC GAME".into(),
@@ -1693,7 +1737,7 @@ pub mod words {
                 ("LT", "BRAKE. HELD: BACKWARDS"),
                 ("Ⓐ", "HANDBRAKE"),
                 ("Ⓧ", "HORN"),
-                ("Ⓨ", "THE OTHER VEHICLE"),
+                ("Ⓨ", "THE CAR"),
                 ("R3", "THE OTHER VIEW"),
                 ("RIGHT STICK", "LOOK ROUND"),
             ],
@@ -1705,7 +1749,7 @@ pub mod words {
                 ("DOWN", "BRAKE. HELD: BACKWARDS"),
                 ("SPACE", "HANDBRAKE"),
                 ("H", "HORN"),
-                ("X", "THE OTHER VEHICLE"),
+                ("X", "THE CAR"),
                 ("C", "THE OTHER VIEW"),
                 ("I J K L", "LOOK ROUND"),
             ],
@@ -2086,7 +2130,7 @@ mod tests {
                 for device in [Device::None, Device::Pad, Device::Remote] {
                     for view in [View::Cockpit, View::Chase] {
                         for (card, helo) in cards() {
-                            let menu = Menu { page, item: 0, saved_drive: false, classic: true, tilts: true, first: false, backs: false, rover_pair: false, mail: true, fronted: true, return_to: None, driving: false, day: crate::menu::Daily::Walks, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true, album: true, radio: true, home: true, views: false, fight: false, reference: None, practice: helo.is_none() };
+                            let menu = Menu { page, item: 0, saved_drive: false, classic: true, tilts: true, first: false, backs: false, rover_pair: false, mail: true, fronted: true, return_to: None, driving: false, day: crate::menu::Daily::Walks, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true, album: true, radio: true, home: true, views: false, fight: false, reference: None, practice: helo.is_none(), turned: 0, game: false };
                             let settings = Settings { view, ..Default::default() };
                             let (second, machine) = (Second::default(), "APPLE M5");
                             let free = crate::dogfight::Fight::new(&Career::default());
@@ -2198,7 +2242,7 @@ mod tests {
                     for view in [View::Cockpit, View::Chase] {
                         // The hoist for two is not offered there.
                         for (card, helo) in cards().filter(|(_, h)| h.as_ref().is_none_or(|h| h.crew.is_none())) {
-                            let menu = Menu { page, item: 0, saved_drive: false, classic: true, tilts: true, first: false, backs: false, rover_pair: false, mail: true, fronted: true, return_to: None, driving: false, day: crate::menu::Daily::Walks, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true, album: true, radio: true, home: true, views: false, fight: false, reference: None, practice: helo.is_none() };
+                            let menu = Menu { page, item: 0, saved_drive: false, classic: true, tilts: true, first: false, backs: false, rover_pair: false, mail: true, fronted: true, return_to: None, driving: false, day: crate::menu::Daily::Walks, helicopter: helo.is_some(), crew: helo.as_ref().is_some_and(|h| h.crew.is_some()), several: true, album: true, radio: true, home: true, views: false, fight: false, reference: None, practice: helo.is_none(), turned: 0, game: false };
                             let mut settings = Settings::default();
                             settings.comfort.tilted = view == View::Cockpit;
                             let free = crate::dogfight::Fight::new(&Career::default());

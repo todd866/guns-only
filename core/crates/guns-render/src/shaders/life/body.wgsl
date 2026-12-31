@@ -1,6 +1,7 @@
 // Vehicles, birds, animals and people, lit as everything else on the land is.
 
 override RICH: bool = false;
+override ULTRA: bool = false;
 
 struct V {
   @builtin(position) clip: vec4f,
@@ -1322,8 +1323,14 @@ fn surface(in: V, footprint: vec3f, spread: f32) -> vec4f {
     var environment = sky_mirror(ray, rough);
     if (glass || lacquer || metal) {
       let distance = length(in.p);
-      let blur = select(0.038,0.014,glass);
-      environment = roadside(ray, environment, blur, distance,false);
+      let blur = select(select(0.038,0.014,glass),select(0.022,0.009,glass),ULTRA);
+      environment = roadside(ray, environment, blur, distance, ULTRA && distance < 23.);
+      // Reuse the mirrors' actual cambered road cuts for downward panel rays.
+      // Traffic and buildings can still occlude this return.
+      if (ULTRA && road_view.header.z > 0. && ray.y < -0.015 && distance < 23.) {
+        let bed = mirror_road(in.p,ray,environment,in.sun,blur);
+        environment = mix(environment,bed,(1.-smoothstep(15.,23.,distance))*smoothstep(0.015,0.08,-ray.y));
+      }
       if (glass || coated || metal) {
         environment = street_return(in.p,ray,environment,in.sun,max(blur,min(0.085,sqrt(spread))));
       }

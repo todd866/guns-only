@@ -58,8 +58,10 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     // SAFETY: promised by the caller.
     let (instance, surface) = unsafe { surface::for_layer(config.layer) }?;
     let phone = config.flags & abi::start::PHONE != 0;
-    let quality = if phone { Quality::PHONE } else if config.flags & abi::start::MAC != 0 { Quality::MAC } else { Quality::TV };
-    let metalfx = config.flags & abi::start::METALFX != 0;
+    let mac = config.flags & abi::start::MAC != 0;
+    let ultra = cfg!(target_os = "macos") && mac && !phone && std::env::args_os().any(|a| a == "--ultra");
+    let quality = if phone { Quality::PHONE } else if ultra { Quality::ULTRA } else if mac { Quality::MAC } else { Quality::TV };
+    let metalfx = !ultra && config.flags & abi::start::METALFX != 0;
     let size = (config.width, config.height);
     if !phone {
         // Overlap the first lattice build with Metal setup. A failed spawn falls back to normal lazy creation.
@@ -71,6 +73,9 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
         });
     }
     let mut screen = pollster::block_on(Screen::open(&instance, surface, size, quality, metalfx)).map_err(|e| e.to_string())?;
+    if mac && !phone {
+        log::info!("Mac rendering: {} scene {:?}", if ultra { "Ultra" } else { "standard" }, screen.renderer().scene_size());
+    }
     let saved = if config.saved.is_null() {
         &[]
     } else {

@@ -4,7 +4,7 @@
 use guns_app::foot::check;
 use guns_app::foot::guest::Guest;
 use guns_app::inbox::{TRIAL, mail::pack};
-use guns_app::{App, Go, Land, Page, Plain, Terrain, Told};
+use guns_app::{App, Floor, Go, Land, Page, Plain, Terrain, Told};
 use guns_core::{Device, DeviceInput, button};
 use guns_render::guns_world::{Ground, Pack, roads::Roads, towns::Towns};
 use std::sync::{Arc, LazyLock};
@@ -24,7 +24,10 @@ struct Player {
 
 impl Player {
     fn new(saved: &str) -> Player {
-        let mut app = App::new(Box::new(LAND.clone()), format!("begun yes\nview chase\n{saved}").as_bytes(), false);
+        Player::of(Box::new(LAND.clone()), saved)
+    }
+    fn of(land: Box<dyn Land>, saved: &str) -> Player {
+        let mut app = App::new(land, format!("begun yes\nview chase\n{saved}").as_bytes(), false);
         app.set_shape((1_920, 1_080));
         // Days with a chore, and one without steps.
         app.give_mail(TRIAL);
@@ -192,6 +195,25 @@ fn the_roads_come_later() {
     wait(&mut app, 2);
     let foot = app.on_foot().expect("and still is");
     assert!(foot.left() > straight + 300.0 && foot.truck.gone < 1.0, "{straight:.0} m, then {:.0} m", foot.left());
+}
+
+/// On the web page the day can begin before there is land to fly over. Whoever goes straight to the flight then is flying it as soon
+/// as there is, and is not left at the wheel.
+#[test]
+fn the_flight_begins_when_its_land_comes() {
+    let floor = Floor::read(vec![0; Floor::SIDE * Floor::SIDE], LAND.map()).unwrap();
+    let mut p = Player::of(Box::new(floor), "over alaska-day\nsample 1 step 0\n");
+    assert!(p.app.on_foot().is_some());
+    p.menu();
+    p.line("flight");
+    p.press(button::A);
+    p.wait(60);
+    assert!(p.app.run().is_none() && p.app.page() == Page::Flying, "there is nothing to fly over yet");
+    p.app.land_arrives(Box::new(LAND.clone()));
+    p.wait(2);
+    assert!(p.app.on_foot().is_none(), "he is still at the wheel");
+    assert_eq!(p.app.run().map(|r| r.mission.id), Some("low"));
+    assert_eq!(p.app.page(), Page::Flying);
 }
 
 /// From every step there are two ways out: two presses to the flight, and one to the end of the day.

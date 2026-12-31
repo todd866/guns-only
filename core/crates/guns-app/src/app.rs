@@ -66,6 +66,7 @@ use crate::shootout::Shootout;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::mine::space::Space;
 use crate::wheels::save::DriveSave;
+use crate::wheels::stages as wheels_stage;
 use crate::wheels::{self, Wheels, Which};
 use crate::tower::{self, Tower, Waiting};
 use crate::teach::caption::Hold;
@@ -1354,7 +1355,10 @@ impl App {
             nordo.meet(people, party.hands.map(|h| h.is_some()));
         }
         let old = self.menu.several;
-        self.menu.driving = self.far && self.wheels.as_deref().is_some_and(Wheels::is_open_world);
+        // Anybody at the wheel of the open world has the driver's page, on a television, a Mac or a page. Inside a game
+        // begun from the drive, its fourth line is the way out of the game.
+        self.menu.driving = self.wheels.as_deref().is_some_and(Wheels::is_open_world);
+        self.menu.game = self.menu.driving && self.wheels.as_deref().is_some_and(Wheels::in_a_game);
         self.menu.several = self.couch.people() > 1;
         #[cfg(not(target_arch = "wasm32"))]
         { self.menu.rover_pair = self.moon.as_ref().is_some_and(|trip| trip.panes() == 2); }
@@ -1765,6 +1769,19 @@ impl App {
                 if door {
                     self.play(Cue::DoorShuts);
                 }
+            }
+            // A rally stage: a gate, and the finish; and a best time on Hatcher Pass that the rally kept before stages were
+            // places goes on counting there.
+            let (stage_heard, hatcher) = self.wheels.as_mut().map_or_else(|| (Vec::new(), None), |w| (w.take_stage_heard(), w.take_hatcher_best()));
+            for heard in stage_heard {
+                match heard {
+                    wheels_stage::Heard::Gate => self.play(Cue::Bing),
+                    wheels_stage::Heard::Finish { best } => self.play(if best { Cue::NewBest } else { Cue::Medal }),
+                }
+            }
+            if let Some((seconds, tape)) = hatcher {
+                self.unsaved |= self.career.quicker(Go::Rally, seconds);
+                self.career.keep_run(Go::Rally, &tape);
             }
             if let Some(wheels) = &mut self.wheels {
                 wheels.inside = self.settings.about == View::Cockpit;
@@ -2545,7 +2562,7 @@ impl App {
         if self.set_out() {
             return;
         }
-        if self.foot.is_some() {
+        if self.foot.is_some() && self.waiting.is_none() {
             // Without roads he had only a straight line to go by, and what was begun is begun again with them.
             if roads {
                 self.restart();
@@ -2575,7 +2592,7 @@ impl App {
         });
         self.begin = match go {
             Go::TakeOff | Go::SchoolOff | Go::TakeOff24 | Go::TakeOff06 => Begin::Runway,
-            Go::Viper | Go::Land | Go::SchoolOverhead | Go::Break06 | Go::Break24 => Begin::Overhead,
+            Go::Eagle | Go::Viper | Go::Land | Go::SchoolOverhead | Go::Break06 | Go::Break24 => Begin::Overhead,
             Go::StraightIn | Go::SchoolStraightIn | Go::Palmer => Begin::StraightIn,
             Go::Ramp | Go::Ramp06 => Begin::Ramp,
             _ => Begin::Air,
@@ -2689,13 +2706,14 @@ impl App {
             (self.run, self.waiting, self.runway) = (None, None, None);
             self.school.dismiss();
             self.settings.view = View::Chase;
-            self.prepare_hatcher();
-            if let Some(stage) = &self.hatcher {
-                let rally = Rally::on_stage(Arc::clone(stage), self.land.as_ref());
+            // Hatcher Pass is a place in Free Drive now: the rally car rolls up to its arch, and the clock begins there.
+            let saved = self.drive_save.has_saved.then_some(&self.drive_save);
+            if let Some(mut wheels) = Wheels::rally_drive(self.land.as_ref(), saved, self.couch.has(1)) {
                 let (best, tape) = (self.career.quickest(Go::Rally), self.career.run_of(Go::Rally));
-                self.go_rallying(if self.couch.has(1) {
-                    rally.paired(self.land.as_ref())
-                } else { rally.against(best, tape, self.land.as_ref()) });
+                if let Some(seconds) = best {
+                    wheels.keep_stage_time(wheels_stage::NAMES[wheels_stage::HATCHER], Which::Rally, seconds, tape);
+                }
+                self.drive(wheels);
             }
             return true;
         }
@@ -2733,7 +2751,7 @@ impl App {
             return true;
         }
         self.craft = craft;
-        if go == Go::Viper {
+        if matches!(go, Go::Eagle | Go::Viper) {
             self.school.dismiss();
             self.settings.view = View::Cockpit;
             self.outside = None;
@@ -2861,6 +2879,9 @@ impl App {
         if let Some(wheels) = &self.wheels {
             if let Some(life) = &mut self.life && wheels.is_open_world() {
                 life.lamps = wheels.sky.lamps(self.land.map());
+            }
+            if let Some((ghost, fade)) = wheels.stage_ghost(0) {
+                renderer.life.show_ghost(ghost, fade);
             }
             let mut bodies = wheels.bodies();
             bodies.extend(wheels.corridor_bodies(camera.eye, self.land.as_ref()));
@@ -3241,9 +3262,12 @@ impl App {
                 if own && self.device == Device::Keyboard && self.fight.phase.combat_controls() {
                     self.hands.arrows(&mut fitted, step.steps > 0);
                 }
-                let (intent, orders) = if self.flight.is_viper() {
+                let (intent, orders) = if self.flight.circuit_cues.is_some() {
                     let (mut intent, orders) = self.hands.fly(&fitted, &self.now, dt);
                     if let Intent::Hands(c) = &mut intent && self.device == Device::Keyboard {
+                        c.power_free = false;
+                        c.wheels_free = false;
+                        c.unhelped = true;
                         c.pitch = (c.pitch/KEYED).clamp(-1.,1.);
                     }
                     (intent,orders)
@@ -3408,7 +3432,10 @@ impl App {
     fn auto_guide(&self) -> bool {
         self.flown == Some(Go::About) || self.menu.page != Page::Flying || self.view() != View::Cockpit || self.shown.player.kind != JetKind::F22
             || self.run.is_some() || self.fight.phase.has_him() || self.school.speaking() || self.school.play().is_some()
-            || self.is_aside() || self.helo.is_some() || self.shown.player.on_ground
+            || self.is_aside() || self.helo.is_some()
+            // Touchdown is still part of the approach. Leave the runway clear
+            // until the pilot asks for the diagram or enters a ground activity.
+            || (self.shown.player.on_ground && (self.shown.player.surfaces.viper_panel || self.shown.approach.leg != Leg::RollOut))
     }
 
     /// The exact physical-control bindings the corner picture draws right now.
@@ -3538,7 +3565,7 @@ impl App {
     // This is a camera request, never a control input. Keep the forward
     // sight until the pilot has actually committed to the break.
     fn runway_look(&self) -> bool {
-        if self.flown != Some(Go::Viper) || !self.flight.guided() || self.flight.out_of_range()
+        if self.is_aside() || !self.flight.guided() || self.flight.out_of_range()
             || self.view() != View::Cockpit || self.menu.page != Page::Flying
             || self.check_ahead.is_some() || self.hands.look != Look::default()
             || self.head_pose.engaged() { return false; }
@@ -3777,7 +3804,7 @@ impl App {
         }
         // Nobody with a remote has a button to spare for it, so it is answered for him once he has had time to read it.
         self.asked = if self.told_and_waiting() { self.asked + dt } else { 0.0 };
-        self.talk |= (self.device == Device::Remote || self.flight.is_viper()) && self.asked > ANSWERS;
+        self.talk |= (self.device == Device::Remote || self.flight.circuit_cues.is_some()) && self.asked > ANSWERS;
         let heard = self.told_to_tower();
         self.talk = false;
         // Whoever teaches is not talked over.
@@ -4039,7 +4066,7 @@ impl App {
             Order::Press => self.flight.press(),
             Order::Closer | Order::Looser => self.flight.wing.close_up(order == Order::Closer),
             // The first press brings him in close, where there is something to go under.
-            Order::CrossUnder if self.flight.is_viper() && self.flight.leg() != Leg::None => {
+            Order::CrossUnder if self.flight.circuit_cues.is_some() && self.flight.leg() != Leg::None => {
                 let on = !self.flight.guided();
                 self.flight.guide_circuit(on);
                 self.say(if on { "CIRCUIT CUES ON" } else { "CIRCUIT CUES OFF" });
@@ -4078,6 +4105,31 @@ impl App {
             Choice::Resume => {
                 self.go(Page::Flying, raw);
             }
+            // At the wheel: left and right on the line of the car change it behind the page, and the page stays.
+            Choice::Car if self.menu.driving => {
+                let way = if self.menu.turned < 0 { wheels::cars::Way::Back } else { wheels::cars::Way::On };
+                if let Some(w) = &mut self.wheels {
+                    w.step_car_at(self.chooser, way, self.land.as_ref());
+                }
+            }
+            Choice::Map if self.menu.driving => {
+                if let Some(w) = &mut self.wheels {
+                    w.open_map(self.land.as_ref());
+                }
+                self.go(Page::Flying, raw);
+            }
+            Choice::Rally if self.menu.driving => {
+                if let Some(w) = &mut self.wheels {
+                    w.guide_to_rally(self.land.as_ref());
+                }
+                self.go(Page::Flying, raw);
+            }
+            Choice::Weather if self.menu.driving => {
+                if let Some(w) = &mut self.wheels {
+                    w.next_weather();
+                }
+            }
+            Choice::Car | Choice::Map | Choice::Rally | Choice::Weather => {}
             Choice::Restart => {
                 self.restart();
                 self.go(Page::Flying, raw);
@@ -4177,6 +4229,11 @@ impl App {
             Choice::Home => {
                 self.flight.go_home();
                 self.go(Page::Flying, raw);
+            }
+            Choice::Radio if self.menu.driving => {
+                if let Some(w) = &mut self.wheels {
+                    w.turn_radio();
+                }
             }
             Choice::Radio => {
                 self.radio.turn();
@@ -4520,7 +4577,7 @@ impl App {
         }
         match next {
             Next::Dogfight => self.fly_to(Go::Dogfight, raw),
-            Next::Fly => self.fly_to(Go::Viper, raw),
+            Next::Fly => self.fly_to(Go::Eagle, raw),
             Next::Drive => self.fly_to(Go::Drive, raw),
             Next::Explore => {
                 self.walk_on_arrival = true;
@@ -5124,8 +5181,13 @@ impl App {
         let first = if jet && self.begin == Begin::Air && !self.land.map().northern { self.school.begin(self.settings.handling, fallen, self.land.as_ref()) } else { None };
         let map = self.land.map();
         let runway = self.runway.or_else(|| self.land.runway());
-        if self.flown == Some(Go::Viper) && self.begin == Begin::Overhead && let Some(strip) = runway {
-            self.fly_on(Flight::viper_initial(self.settings.handling, &strip));
+        if let Some(go @ (Go::Eagle | Go::Viper)) = self.flown && self.begin == Begin::Overhead && let Some(strip) = runway {
+            // Legacy handling selects the F-22. Keep the Eagle independent of that saved preference.
+            self.fly_on(if go == Go::Eagle {
+                Flight::eagle_initial(&strip)
+            } else {
+                Flight::viper_initial(self.settings.handling, &strip)
+            });
             self.note = None;
             return;
         }
@@ -5206,6 +5268,22 @@ impl App {
     pub fn prepare_hatcher(&mut self) {
         if self.hatcher.is_none() && *self.land.map() == maps::ALASKA && self.land.built().is_some() {
             self.hatcher = Rally::survey(self.land.as_ref());
+        }
+    }
+
+    /// The rally as it was before its stage became a place in Free Drive: started for its own sake, with its lights and its page
+    /// at the end. No menu leads here now, and nothing in play calls it: its code stays until it is taken out, and this is the
+    /// door that its own tests and pictures go in by.
+    pub fn start_old_rally(&mut self, raw: &DeviceInput) {
+        (self.run, self.waiting, self.runway) = (None, None, None);
+        self.school.dismiss();
+        self.settings.view = View::Chase;
+        self.go(Page::Flying, raw);
+        self.prepare_hatcher();
+        if let Some(stage) = &self.hatcher {
+            let rally = Rally::on_stage(Arc::clone(stage), self.land.as_ref());
+            let (best, tape) = (self.career.quickest(Go::Rally), self.career.run_of(Go::Rally));
+            self.go_rallying(if self.couch.has(1) { rally.paired(self.land.as_ref()) } else { rally.against(best, tape, self.land.as_ref()) });
         }
     }
 
@@ -5385,7 +5463,7 @@ impl App {
         (self.slowing, self.gun_heard, self.word) = (false, [0; 2], None);
         self.flight = flight;
         if self.demo.is_none() {
-            if !self.flight.is_viper() { self.flight.fill(self.settings.handling.frame().fuel_lb); }
+            if self.flight.circuit_cues.is_none() { self.flight.fill(self.settings.handling.frame().fuel_lb); }
             self.flight.body.enable(self.settings.sight);
         }
         self.told_fuel = 0;
@@ -5521,7 +5599,7 @@ impl App {
             Handling::Corrected => (Handling::Original, "ORIGINAL HANDLING"),
         };
         self.settings.handling = law;
-        self.flight.jet.fly_by(law);
+        if self.flight.circuit_cues.is_none() { self.flight.jet.fly_by(law); }
         self.unsaved = true;
         self.say(words);
         log::info!("{law:?} handling");
@@ -5744,7 +5822,9 @@ impl App {
         let panel = view == View::Cockpit && !watching && self.settings.width.is_none()
             && self.shown.player.kind == JetKind::F22 && (!self.fight.phase.combat_view() || self.settings.fight_cockpit)
             && look.up < -deg(10.0) && look.right.abs() < deg(36.0);
-        let width = if panel { crate::gaze::read_panel(&mut look, scan) } else { scan };
+        let width = if panel {
+            crate::gaze::read_panel(&mut look, scan, self.shown.player.surfaces.viper_panel, self.shape)
+        } else { scan };
         let eyes = Eyes {
             gaze,
             up: if tracked.is_some() { 0.0 } else { self.gaze.is_up() },
@@ -6034,6 +6114,7 @@ impl App {
                 r.life.vessel_wake(wheels.serpent_wake());
                 r.life.show_also(bodies, wheels.puffs(camera.eye, land));
                 if let Some((car, opacity)) = partner { r.life.show_rival(car, opacity); }
+                if let Some((ghost, fade)) = wheels.stage_ghost(i) { r.life.show_ghost(ghost, fade); }
                 wheels.road_view(&mut r.life, i, camera, local[i]);
             });
             renderer.land.season = season;
@@ -6107,8 +6188,7 @@ impl App {
         });
         let mut o = hud::draw(
             &Shown {
-                circuit: (self.flight.is_viper() && !self.is_aside() && self.flown == Some(Go::Viper))
-                    .then_some(self.flight.guided()),
+                circuit: self.flight.circuit_cues.filter(|_| !self.is_aside()),
                 menu: &self.menu,
                 frame: &self.shown,
                 camera: self.camera().0,

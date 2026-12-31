@@ -38,6 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        view.returnToWindow()
+    }
+
     // Keys go elsewhere once another app is in front, so the flight waits.
     func applicationDidResignActive(_ notification: Notification) {
         if !Game.isDemo { view.leave() }

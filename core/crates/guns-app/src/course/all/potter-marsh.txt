@@ -1,0 +1,12 @@
+# The Seward Highway along Potter Marsh, south of where Free Drive begins: OpenStreetMap calls it the Seward Highway, a trunk
+# road on the causeway over the marsh, with the water of Turnagain Arm on either side. The stage begins a little way out of
+# the beginning and ends at the far end of the marsh.
+title: POTTER MARSH
+for: rally
+line: road
+through: -36618 -26150
+through: -35185 -28041
+through: -35002 -28397
+gates: 300
+wide: 24
+par: 80

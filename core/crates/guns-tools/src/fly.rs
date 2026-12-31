@@ -837,7 +837,8 @@ fn check_pole(cam: guns_render::Camera, nose: V3, size: (u32,u32), hud: &guns_re
 pub fn raptor(args: &[String]) {
     let mut saved = String::from("begun yes\nflying stick\nview cockpit\nmet speed height ring compass power ground load runway ladder\n");
     let viper = args.iter().any(|a| a == "viper");
-    if viper { saved.push_str("over alaska-knik\n"); }
+    let eagle = args.iter().any(|a| a == "eagle");
+    if viper || eagle { saved.push_str("over alaska-knik\n"); }
     let sweep = args.iter().skip(3).any(|a| a == "sweep");
     let check = args.iter().skip(3).any(|a| a == "check-deck");
     let panel = args.iter().skip(3).any(|a| a == "plates");
@@ -852,7 +853,7 @@ pub fn raptor(args: &[String]) {
         app.set_glass(Some(guns_app::Glass { tall: 393.0, edges: [59.0, 0.0, 59.0, 21.0] }));
     }
     let mut traveller = Traveller::new(FILES.as_ref());
-    app.fly_to(if viper { Go::Viper } else { Go::Dogfight }, &DeviceInput::default());
+    app.fly_to(if eagle { Go::Eagle } else if viper { Go::Viper } else { Go::Dogfight }, &DeviceInput::default());
     let mut time = 0.0;
     while app.bound_for().is_some() {
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -860,7 +861,7 @@ pub fn raptor(args: &[String]) {
         app.advance(time,&DeviceInput::default());
         stage.travel(&mut traveller, &mut app);
     }
-    if viper && args.iter().any(|a| a == "circuit") {
+    if (viper || eagle) && args.iter().any(|a| a == "circuit") {
         // Replay the one-thumb circuit solely to photograph each leg.
         for i in 0..(135*60) {
             time += 1.0/60.0;

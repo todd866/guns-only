@@ -1,7 +1,10 @@
 //! Driving instruments, shared route planner, and on-foot exploration map.
 
 use super::Wheels;
+use super::Which;
 use super::atlas::{COURSES, TRIPS, Trip, clock, SECTIONS, entries, section};
+use super::stuck::Stuck;
+use super::{cars, lessons};
 use super::explore::{FINDS, FUEL_STOPS, LOOKOUTS, MAP_GRID, MapView, TOWNS};
 use super::highway;
 use crate::glass::Glass;
@@ -93,19 +96,6 @@ fn base_join(o: &mut Overlay) {
     o.text(words,[x+18.,top+24.+2.*size],Align::Left,size,WHITE);
 }
 
-fn invite_driver(o: &mut Overlay, edge: f32) {
-    let x = edge-64.;
-    let at = [x,122.];
-    o.lens([x-36.,96.],[100.,52.],26.,CARD);
-    glyph(o,at,1.,WHITE,&[[-13.,-13.],[13.,-13.],[20.,-8.],[24.,12.],[18.,15.],[10.,7.],
-        [-10.,7.],[-18.,15.],[-24.,12.],[-20.,-8.],[-13.,-13.]]);
-    glyph(o,at,1.,WHITE,&[[-15.,-3.],[-5.,-3.]]);
-    glyph(o,at,1.,WHITE,&[[-10.,-8.],[-10.,2.]]);
-    o.ring([x+11.,119.],3.,3.,WHITE);
-    glyph(o,at,1.,GOLD,&[[34.,0.],[54.,0.]]);
-    glyph(o,at,1.,GOLD,&[[44.,-10.],[44.,10.]]);
-}
-
 fn map_icon(o: &mut Overlay, at: [f32;2], k: f32) {
     glyph(o,at,k,WHITE,&[[-18.,-10.],[-6.,-15.],[6.,-10.],[18.,-15.],[18.,10.],
         [6.,15.],[-6.,10.],[-18.,15.],[-18.,-10.]]);
@@ -130,38 +120,92 @@ fn jet_mark(o: &mut Overlay, at: [f32;2], k: f32) {
     glyph(o,at,k,WHITE,&[[-7.,14.],[0.,10.],[7.,14.]]);
 }
 
-// A thumb cap seen side-on, with a short downward press. R3 alone
-// assumes the driver already knows that a stick is also a button.
-fn view_press(o: &mut Overlay, edge: f32, y: f32, time: f64) {
-    let x = edge-74.;
-    o.lens([edge-100.,y-28.],[100.,56.],27.,CARD);
-    let press = (1. - (time*5.).cos() as f32)*2.;
-    glyph(o,[x,y-19.+press],1.,GOLD,&[[-7.,4.],[0.,11.],[7.,4.]]);
-    glyph(o,[x,y-19.+press],1.,GOLD,&[[0.,-1.],[0.,10.]]);
-    o.panel([x-16.,y-5.+press],[32.,18.],7.,GOLD);
-    o.text("R",[x,y+10.+press],Align::Middle,16.,[0.06,0.05,0.02,1.]);
-    glyph(o,[x,y],1.,GOLD,&[[0.,13.],[0.,21.]]);
-    glyph(o,[x,y],1.,GOLD,&[[-13.,21.],[13.,21.]]);
-    camera_mark(o,[edge-26.,y],1.1);
+fn invite_driver(o: &mut Overlay, edge: f32) {
+    let x = edge-64.;
+    let at = [x,122.];
+    o.lens([x-36.,96.],[100.,52.],26.,CARD);
+    glyph(o,at,1.,WHITE,&[[-13.,-13.],[13.,-13.],[20.,-8.],[24.,12.],[18.,15.],[10.,7.],
+        [-10.,7.],[-18.,15.],[-24.,12.],[-20.,-8.],[-13.,-13.]]);
+    glyph(o,at,1.,WHITE,&[[-15.,-3.],[-5.,-3.]]);
+    glyph(o,at,1.,WHITE,&[[-10.,-8.],[-10.,2.]]);
+    o.ring([x+11.,119.],3.,3.,WHITE);
+    glyph(o,at,1.,GOLD,&[[34.,0.],[54.,0.]]);
+    glyph(o,at,1.,GOLD,&[[44.,-10.],[44.,10.]]);
 }
 
-/// What the driver can press, each a key and a word. Changing the car is always there. The rest shows at the start and at a stop.
-fn driving_keys(o: &mut Overlay, edge: f32, device: Device, stopped: bool, new: bool) {
-    let rows: &[(&str,&str)] = match device {
-        Device::Pad => &[("Y","CAR"),("UP","MAP"),("LB","BACK ON ROAD"),("X","HORN")],
-        Device::Keyboard => &[("X","CAR"),("TAB","MAP"),("C","VIEW"),("R","BACK ON ROAD"),("H","HORN")],
-        _ => return,
+/// One driver, at `seat`: what is in hand, and what there is to show them.
+fn driver(w: &Wheels, seat: usize) -> Option<(Device, Which, &cars::Strip, &lessons::Lessons, &Stuck, f64)> {
+    let (device, which, strip, learned, stuck, jet) = if seat == 0 {
+        (w.device, w.which, &w.cars, &w.lessons, &w.stuck, w.jet_for(0))
+    } else {
+        let c = w.companion()?;
+        (c.device, c.which, &c.cars, &c.lessons, &c.stuck, w.jet_for(1))
     };
-    // At a stop the map has its sign over these already.
-    let shown = rows.iter().enumerate().filter(|(i,(_,word))| *i == 0 || if stopped { *word != "MAP" } else { new });
-    for (i,(_,(cap,word))) in shown.enumerate() {
-        let y = 318. + 50. * i as f32;
-        let key = Overlay::text_width(cap,21.).max(16.)+20.;
-        let wide = Overlay::text_width(word,23.)+key+38.;
-        o.lens([edge-wide,y],[wide,42.],21.,CARD);
-        o.panel([edge-wide+8.,y+6.],[key,30.],8.,GOLD);
-        o.text(cap,[edge-wide+8.+key*0.5,y+28.5],Align::Middle,21.,[0.06,0.05,0.02,1.]);
-        o.text(word,[edge-18.,y+29.],Align::Right,23.,WHITE);
+    let free = !w.is_walking() && w.craft().is_none() && jet.is_none() && w.explore.kart.is_none() && w.winter.is_none()
+        && (seat == 0 || w.companion().is_some_and(|c| c.person().is_none()));
+    (free && w.pad_hint(seat).is_none()).then(|| (device, which, strip, learned, stuck, learned.part(device)))
+}
+
+/// The band one driver's picture fills: left, top, right and bottom.
+fn band(o: &Overlay, panes: usize, seat: usize) -> [f32; 4] {
+    let [x, y, width, height] = guns_render::panes::cut((o.width as u32, HEIGHT as u32), panes)[seat];
+    [x as f32, y as f32, (x + width) as f32, (y + height) as f32]
+}
+
+/// One line with the cap: BACK ON THE ROAD, for whoever has been stuck for three seconds. It sits under the car, over the
+/// place the strips take, and never over the road ahead.
+fn back_on_the_road(o: &mut Overlay, w: &Wheels, seat: usize, [left, _, right, bottom]: [f32; 4], device: Device, glass: bool) {
+    let k = if bottom < HEIGHT - 1.0 { 0.74 } else { 1.0 };
+    let (on, cross) = Stuck::cap(device);
+    let (word, size) = ("BACK ON THE ROAD", 26.0 * k);
+    let key = if on.is_empty() { 0.0 } else { cars::cap_width(on, k) + 12.0 * k };
+    let wide = key + Overlay::text_width(word, size) + 36.0 * k;
+    let at = [left + ((right - left) - wide).max(0.0) * 0.5, bottom - 8.0 * k - cars::TALL * k - 62.0 * k];
+    o.panel([at[0], at[1]], [wide, 48.0 * k], 12.0 * k, CARD);
+    if !on.is_empty() {
+        cars::cap(o, [at[0] + 12.0 * k, at[1] + 4.0 * k], k, on, cross);
+    }
+    o.text(word, [at[0] + key + 18.0 * k, at[1] + 34.0 * k], Align::Left, size, WHITE);
+    // A thumb has the line itself.
+    if glass && seat == 0 {
+        w.road_cap.set([at[0], at[1], at[0] + wide, at[1] + 48.0 * k]);
+    }
+}
+
+/// What each driver is told while driving: the two caps in the corner, always; the strip of cars while it shows; else what is
+/// to be learned; and BACK ON THE ROAD when they are stuck. Each pane has its own.
+fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
+    for seat in 0..w.panes() {
+        let Some((device, which, strip, learned, stuck, part)) = driver(w, seat) else { continue };
+        let band = band(o, w.panes(), seat);
+        let k = if band[3] < HEIGHT - 1.0 { 0.74 } else { 1.0 };
+        if stuck.line() {
+            back_on_the_road(o, w, seat, band, device, glass.is_some());
+        }
+        // On glass the pedals have their own columns, and the strips keep to the middle.
+        // Two in one picture have no map or speed at the foot.
+        let dials = if glass.is_some() { 0.0 } else if w.panes() > 1 { 40.0 } else { 330.0 * k };
+        if strip.shown() {
+            let layout = cars::draw_strip(o, band, dials, glass.is_some(), device, which);
+            if seat == 0 {
+                w.strip_at.set(Some(layout));
+            }
+        } else if learned.showing(device) {
+            lessons::draw(o, band, dials, glass.is_some(), learned, device, part);
+        }
+        if let Some(g) = &glass {
+            if seat == 0 {
+                let right = o.width - (g.edges[2] + 10.0) * g.unit();
+                let top = (g.edges[1] + 6.0) * g.unit();
+                let boxes = cars::corner(o, [right, top], cars::glass_k(g.unit()), device, false);
+                w.car_cap.set(boxes[0]);
+            }
+        } else {
+            // From the rally car's seat the top right is the mirror's, and the corner is a narrow place at the top left.
+            let narrow = seat == 0 && w.inside && w.which == Which::Rally;
+            let edge = if narrow { parked_edge(w, band[2]) } else { band[2] - SAFE * k };
+            cars::corner(o, [edge, band[1] + 22.0 * k], k, device, narrow);
+        }
     }
 }
 
@@ -332,6 +376,8 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
             || w.pass_arrivals().is_some()
             || w.explore.sprint.is_some() || w.explore.rival.is_some() || w.explore.finish.iter().any(Option::is_some);
         draw_split(o, w, gauges, v.land);
+        if !w.explore.sprint.is_none() { return; }
+        drivers(o, w, v.glass);
         if gauges {
             // Only the parked driver's own Games footer replaces their dials.
             let games = &w.world.as_ref().unwrap().games;
@@ -343,34 +389,15 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
         return;
     }
     if w.is_open_world() && (!w.is_walking() || w.panes() == 2) {
-        if w.panes() == 1 && v.glass.is_none() && w.frame().player.vel.length() < 0.8
-            && w.explore.sprint.is_none() && w.explore.navigation.is_none() && w.craft().is_none() {
-            // Leave the dashboard and the chase camera's car unobstructed.
-            // The first row is reserved for the location and route controls.
-            let mark = o.mark();
-            invite_driver(o,parked_edge(w,o.width-SAFE));
-            o.shade_since(mark,EDGE);
-        }
-        if w.device==Device::Pad && w.panes()==1 && v.glass.is_none() && w.craft().is_none()
-            && w.jet_for(0).is_none() && w.pad_hint(0).is_none() && w.explore.sprint.is_none()
-            && (w.car.speed().abs()<0.8 || w.time<7.) {
-            let stopped = w.frame().player.vel.length()<0.8;
-            view_press(o,parked_edge(w,o.width-SAFE),if stopped {262.} else {122.},w.time);
-        }
-        if w.panes()==1 && v.glass.is_none() && w.craft().is_none() && w.jet_for(0).is_none()
-            && w.pad_hint(0).is_none() && w.explore.sprint.is_none() && w.winter.is_none() && w.explore.kart.is_none() {
-            driving_keys(o,parked_edge(w,o.width-SAFE),w.device,w.frame().player.vel.length()<0.8,w.time<20.);
-        }
         for pane in 0..w.panes() { instruments(o, w, pane, v.glass); }
-        if let Some(g) = v.glass {
-            let [x,y,r,b] = routes_box(o.width, Some(g));
-            o.lens([x,y],[r-x,b-y],24.,CARD);
-            map_icon(o,[(x+r)*0.5,(y+b)*0.5],1.5);
+        if v.glass.is_some() {
             o.text("MENU",[160.0,80.0],Align::Left,28.0,WHITE);
         }
         if let Some(n) = &w.explore.notice && (!w.inside || !n.detail.is_empty() && w.car.speed().abs()<1.) && w.explore.sprint.is_none() && w.panes() == 1 && chase_notice(n) {
             let m = o.mark();
-            o.text(&n.title,[o.width*0.5,76.0],Align::Middle,20.0,WHITE);
+            // On glass the strips lie along the top, and the name of the place goes under them.
+            let strips = v.glass.is_some() && driver(w, 0).is_some_and(|(device, _, strip, learned, _, _)| strip.shown() || learned.showing(device));
+            o.text(&n.title,[o.width*0.5,if strips { 236.0 } else { 76.0 }],Align::Middle,20.0,WHITE);
             o.shade_since(m,EDGE);
         }
         // Only the reconnect prompt is actionable while the driver's pad is missing.
@@ -397,6 +424,8 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
             let place = w.door(0).filter(|(_,open)|*open).map(|(door,_)|door.name);
             exit_prompt(o,w.device,v.glass,parked_edge(w,right),place);
         }
+        // Last, so that a strip lies over the button to get out while it shows: a thumb on it asks for a car, not the door.
+        if w.explore.sprint.is_none() { drivers(o, w, v.glass); }
         return;
     }
     let k = scale(v.glass);
@@ -584,14 +613,14 @@ fn companion_badge(o: &mut Overlay, [mid,y,width]: [f32;3], other: usize, metres
 // Keep the same controls in the same order on both sides. Show the
 // guest's Up shortcut only where B cannot launch a jet.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum ParkedAction { Walk, ChangeCar, Fly, Games, Map, View }
+enum ParkedAction { Walk, Fly, Games, Map, View }
 
-fn parked_actions(seat: usize, w: &Wheels) -> [Option<(&'static str,ParkedAction)>;6] {
+fn parked_actions(seat: usize, w: &Wheels) -> [Option<(&'static str,ParkedAction)>;5] {
     use ParkedAction::*;
     let games = &w.world.as_ref().unwrap().games;
     let trips = !games.open();
     [
-        Some(("A",Walk)), Some(("Y",ChangeCar)),
+        Some(("A",Walk)),
         (trips && w.parked_flights()).then_some(("B",Fly)),
         games.connected[1-seat].then_some(("DOWN",Games)),
         (trips && (seat==0 || !w.parked_flights())).then_some(("UP",if seat==0 { Map } else { Fly })),
@@ -635,7 +664,6 @@ fn parked_pad(o: &mut Overlay, [mid,y,width]: [f32;3], ink: [f32;4], seat: usize
                 glyph(o,at,k,WHITE,&[[1.,-6.],[-2.,4.],[6.,9.],[7.,16.]]);
                 glyph(o,at,k,WHITE,&[[-2.,4.],[-6.,12.],[-12.,16.]]);
             }
-            ChangeCar => car_mark(o,at,k),
             Fly => jet_mark(o,at,k),
             Map => map_icon(o,at,k),
             View => camera_mark(o,at,k),
@@ -863,7 +891,8 @@ fn draw_split(o: &mut Overlay, w: &Wheels, gauges: bool, land: &dyn crate::land:
                 compact = above && parked;
                 let row = if !above { 148. } else if compact { 244. } else { 216. };
                 if badge {
-                    companion_badge(o,[mid,y+70.,width],1-i,metres,bearing(delta,forward));
+                    // Under CAR and MAP.
+                    companion_badge(o,[mid,y+134.,width],1-i,metres,bearing(delta,forward));
                 } else {
                     partner(o, [mid, y+row], 1-i, metres, bearing(delta,forward), width, tip);
                 }
@@ -935,6 +964,7 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
     let race = if pane == 0 { &w.explore.sprint } else { &w.explore.rival };
     // In stacked kart views the footer replaces the street map and speedometer.
     if w.explore.kart.is_some() && (height as f32) < HEIGHT { return }
+    super::stages::plate(o, w, pane, glass);
     let cockpit = !flying && if pane==0 {w.inside && !w.is_walking() && w.craft().is_none()} else {
         w.companion().is_some_and(|c|c.inside && c.person().is_none())
     };
@@ -1249,27 +1279,8 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
             } else {
                 o.text(hint,[right,top+56.0],Align::Right,20.0*k,WHITE);
             }
-        } else if glass.is_none() {
-            if paired && w.parked_flights() && w.device == Device::Pad && frame.vel.length() < 0.6 {
-                prompt_strip(o,"B JET",[left+width*0.5,top+148.],width,25.,WHITE);
-            }
-            let top = if paired { top+56.-48.*k } else { top };
-            let right = parked_edge(w,right);
-            let span = if matches!(w.device,Device::Pad|Device::Remote) { 100. } else { 124. };
-            o.lens([right-span*k,top+22.*k],[span*k,52.*k],26.*k,CARD);
-            let at = [right-72.*k,top+48.*k];
-            map_icon(o,[right-28.*k,at[1]],k);
-            match w.device {
-                Device::Remote => {
-                    glyph(o,at,k,GOLD,&[[-12.,0.],[12.,0.]]);
-                    glyph(o,at,k,GOLD,&[[2.,-10.],[12.,0.],[2.,10.]]);
-                }
-                Device::Pad => {
-                    glyph(o,at,k,GOLD,&[[0.,12.],[0.,-12.]]);
-                    glyph(o,at,k,GOLD,&[[-10.,-2.],[0.,-12.],[10.,-2.]]);
-                }
-                _ => o.text("TAB",[right-57.*k,top+56.*k],Align::Right,20.*k,GOLD),
-            }
+        } else if glass.is_none() && paired && w.parked_flights() && w.device == Device::Pad && frame.vel.length() < 0.6 {
+            prompt_strip(o,"B JET",[left+width*0.5,top+148.],width,25.,WHITE);
         }
     }
     o.shade_since(over,EDGE);
@@ -1421,6 +1432,9 @@ fn draw_map(o: &mut Overlay, w: &Wheels, origin: [f32; 2], side: f32, full: bool
         }
     }
 
+    // Rally signs, each with the best time there on the big map.
+    super::stages::marks(o, w, &super::stages::Map { to_px: &to_px, range: &|n| (min_n..=max_n).contains(&n), origin, side, r, full });
+
     // A hollow diamond stays visible around the player dot on arrival.
     let pos = w.frame().player.pos;
     let manifest = w.explore.manifest;
@@ -1495,9 +1509,13 @@ fn draw_map(o: &mut Overlay, w: &Wheels, origin: [f32; 2], side: f32, full: bool
 
 pub(super) fn routes_box(wide: f32, glass: Option<Glass>) -> [f32; 4] {
     let Some(g) = glass else { return [wide - 464.0, 326.0, wide - 160.0, 414.0] };
-    let right = wide - (g.edges[2] + 10.0) * g.unit();
-    let top = (g.edges[1] + 6.0) * g.unit();
-    [right - 98.0 * g.unit(), top, right, top + 44.0 * g.unit()]
+    // On glass the map is one of the two caps in the corner.
+    cars::corner_boxes([wide - (g.edges[2] + 10.0) * g.unit(), (g.edges[1] + 6.0) * g.unit()], cars::glass_k(g.unit()), Device::Touch, false)[1]
+}
+
+/// Where the map's own lens is on the map's page, for a thumb.
+pub(super) fn rally_box(wide: f32) -> [f32; 4] {
+    [wide * 0.5 - 235.0, 42.0, wide * 0.5 - 63.0, 132.0]
 }
 
 pub(super) fn trip_box(wide: f32, i: usize) -> [f32; 4] {
@@ -1586,6 +1604,14 @@ fn road_book(o: &mut Overlay, w: &Wheels) {
     };
     let [x, y, r, b] = garage_box(o.width);
     o.lens([x, y], [r - x, b - y], 23., CARD);
+    if w.device != Device::Remote {
+        // One more lens: the guide line to the nearest rally start, then on driving.
+        let [x, y, r, b] = rally_box(o.width);
+        o.lens([x, y], [r - x, b - y], 23., CARD);
+        let how = match w.device { Device::Touch => "TAP", Device::Pad => "R3", _ => "R" };
+        o.text("RALLY", [r - 18.0, 81.0], Align::Right, size, GOLD);
+        o.text(how, [r - 18.0, 115.0], Align::Right, size * 0.85, WHITE);
+    }
     let title = format!("{}   /   {choose}", vehicle.label());
     let specs = format!("{drive}   {:.0} KW   {:.0} KG   {:.0} CM TRAVEL", car.power / 1000.0, car.weight, car.reach * 100.0);
     let (title,specs) = match TRIPS[w.explore.selection].1 {
@@ -1762,7 +1788,7 @@ fn parked_rally_shortcuts_clear_the_centre_mirror() {
         let mut o = Overlay::new(size);
         let edge = parked_edge(&w,o.width-SAFE);
         invite_driver(&mut o,edge);
-        view_press(&mut o,edge,262.,0.6);
+        cars::corner(&mut o,[edge,22.],1.,Device::Pad,true);
         exit_prompt(&mut o,Device::Pad,None,edge,None);
         let [x,_,r,_] = o.bounds();
         assert!(x>0. && r < 0.25*size.0 as f32);
@@ -1791,10 +1817,10 @@ fn the_name_of_a_place_stays_clear_of_the_buttons_above_and_below() {
         for door in &super::doors::DOORS {
             for device in [Device::Pad,Device::Remote,Device::Keyboard] {
                 let part = |draw: &dyn Fn(&mut Overlay,f32)| { let mut o = Overlay::new(size); let edge = o.width-SAFE; draw(&mut o,edge); o.bounds() };
-                let [x,y,r,b] = part(&|o,edge| exit_prompt(o,device,None,edge,Some(door.name)));
-                let above = part(&|o,edge| invite_driver(o,edge));
-                let below = part(&|o,edge| view_press(o,edge,262.,8.));
-                assert!(above[3] <= y && b <= below[1],"{size:?} {}: {y} to {b} between {} and {}",door.name,above[3],below[1]);
+                let [x,y,r,_] = part(&|o,edge| exit_prompt(o,device,None,edge,Some(door.name)));
+                // Above it are the two caps in the corner, and nothing is drawn below it.
+                let above = part(&|o,edge| { cars::corner(o,[edge,22.],1.,device,true); });
+                assert!(above[3] <= y,"{size:?} {}: {y} under {}",door.name,above[3]);
                 // Over the verge and not the road, even in half a screen.
                 assert!(x > 0.42*size.0 as f32 && r <= size.0 as f32-0.9*SAFE*k,"{size:?} {}: {x} to {r}",door.name);
             }
@@ -1839,21 +1865,21 @@ fn parked_labels_follow_the_other_players_games_list() {
                 let shortcuts = key != button::DOWN;
                 assert_eq!(games.list(1-seat).is_none(),shortcuts);
                 let actions = parked_actions(seat,&w);
+                // Changing the car is said by the cap in the corner of each driver's own picture, once.
                 assert_eq!(actions[0],Some(("A",Walk)));
-                assert_eq!(actions[1],Some(("Y",ChangeCar)));
-                assert_eq!(actions[2],(base && shortcuts).then_some(("B",Fly)));
-                assert_eq!(actions[3],Some(("DOWN",Games)));
-                assert_eq!(actions[4],match (shortcuts,seat,base) {
+                assert_eq!(actions[1],(base && shortcuts).then_some(("B",Fly)));
+                assert_eq!(actions[2],Some(("DOWN",Games)));
+                assert_eq!(actions[3],match (shortcuts,seat,base) {
                     (true,0,_) => Some(("UP",Map)),
                     (true,1,false) => Some(("UP",Fly)),
                     _ => None,
                 });
-                assert_eq!(actions[5],Some(("R3",View)));
+                assert_eq!(actions[4],Some(("R3",View)));
             }
             let mut party = [pad(0),pad(0),None,None];
             party[1-seat] = None;
             assert!(w.games(&mut party).is_none());
-            assert_eq!(parked_actions(seat,&w)[3],None);
+            assert_eq!(parked_actions(seat,&w)[2],None);
         }
     }
 }

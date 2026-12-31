@@ -214,6 +214,131 @@ fn every_activity_can_be_read() {
     assert!(found.is_empty(), "{} things cannot be read", found.len());
 }
 
+/// What somebody new to Free Drive is shown on the way: the two caps in the corner, the strip of what is to be learned, the strip
+/// of cars and BACK ON THE ROAD. All of it can be read, nothing of it is cut off or over anything else that is written, and none of
+/// it is over the car. The telephone's sizes, a laptop's and a phone's, on keys, a pad, the remote and a thumb.
+#[test]
+fn the_first_drive_can_be_read() {
+    use guns_app::wheels::{Wheels, cars};
+    use guns_core::Held;
+    let phone = guns_app::Glass { tall: 393.0, edges: [47.0, 0.0, 47.0, 21.0] };
+    let land = alaska();
+    let mut found = BTreeMap::new();
+    for (device, size, glass) in [
+        (Device::Keyboard, (1920, 1080), false), (Device::Pad, (1920, 1080), false), (Device::Remote, (1920, 1080), false),
+        (Device::Pad, (2940, 1842), false), (Device::Keyboard, (1366, 768), false), (Device::Touch, (844, 390), true),
+    ] {
+        let at = format!("{device:?} {size:?}");
+        let wide = 1080.0 * size.0 as f32 / size.1 as f32;
+        let mut app = App::new(Box::new(land.clone()), b"begun yes\nover alaska-drive\n", false);
+        app.set_shape(size);
+        if glass {
+            app.set_glass(Some(phone));
+        }
+        let input = DeviceInput { device: device as u32, pads: 2, touching: u32::from(device == Device::Remote) * guns_app::remote::TURNED, ..Default::default() };
+        let mut time = 0.0;
+        // What the hand holds to go, and the one press that is the car.
+        let go = |input: &DeviceInput| {
+            let mut go = *input;
+            match device {
+                Device::Keyboard => go.keys = key::UP,
+                Device::Pad => go.triggers = [0.0, 0.8],
+                Device::Remote => go.pressed = button::CLICK,
+                _ => go.triggers = [0.0, 0.8],
+            }
+            go
+        };
+        let frames = |app: &mut App, time: &mut f64, held: DeviceInput, n: usize, look: &mut dyn FnMut(&App)| {
+            for _ in 0..n {
+                *time += 1.0 / 60.0;
+                app.advance_all(*time, &[Held { id: 1, model: 1, input: held }]);
+                look(app);
+            }
+        };
+        // The first pictures: the two caps in the corner, and GO, BRAKE and STEER to be learned.
+        frames(&mut app, &mut time, input, 8, &mut |_| {});
+        let o = app.overlay(size);
+        read_labels(&o, &at, &mut found);
+        for word in ["GO", "BRAKE", "STEER", "CAR", "MAP"] {
+            assert!(o.labels().iter().any(|(t, _)| t == word), "{at}: {word} is not shown: {:?}", words_of(&o));
+        }
+        assert_eq!(o.labels().iter().filter(|(t, _)| t == "CAR").count(), 1, "{at}: CAR is said twice");
+        frames(&mut app, &mut time, go(&input), 240, &mut |_| {});
+        // The car: one press, and the strip of cars names the one in hand and what it is good at.
+        let mut press = input;
+        match device {
+            Device::Keyboard => press.keys_pressed = key::X,
+            Device::Pad => press.pressed = button::Y,
+            Device::Remote => press.pressed = button::LEFT,
+            _ => press = thumb(app.driving().unwrap().car_cap(), wide),
+        }
+        let next = cars::step(app.driving().unwrap().which, cars::Way::On);
+        // A press is new for one picture.
+        frames(&mut app, &mut time, press, 1, &mut |_| {});
+        frames(&mut app, &mut time, input, 14, &mut |_| {});
+        assert_eq!(app.driving().unwrap().which, next, "{at}: the press did not change the car");
+        let o = app.overlay(size);
+        read_labels(&o, &at, &mut found);
+        assert!([cars::name(next), cars::good(next)].iter().all(|w| words_of(&o).iter().any(|o| o == w)), "{at}: the strip does not name the car: {:?}", words_of(&o));
+        // BACK ON THE ROAD: on its roof for three seconds.
+        let mut w = Wheels::free_drive(&land, None);
+        w.car.att = guns_core::Quat::from_heading_pitch_bank(w.car.att.forward().heading(), 0.0, std::f64::consts::PI);
+        w.car.pos.y += 1.0;
+        app.drive(w);
+        let (mut shot, mut seen) = (false, false);
+        frames(&mut app, &mut time, go(&input), 660, &mut |app: &App| {
+            if app.driving().unwrap().stuck.line() {
+                seen = true;
+                if !shot {
+                    shot = true;
+                    let o = app.overlay(size);
+                    read_labels(&o, &at, &mut found);
+                    assert!(words_of(&o).contains(&"BACK ON THE ROAD".to_string()), "{at}: BACK ON THE ROAD is not written");
+                }
+            }
+        });
+        assert!(seen, "{at}: never stuck on its roof");
+    }
+    for (what, times) in &found {
+        println!("{times:5} {what}");
+    }
+    assert!(found.is_empty(), "{} things cannot be read", found.len());
+}
+
+fn words_of(o: &guns_render::overlay::Overlay) -> Vec<String> {
+    o.labels().iter().map(|(t, _)| t.clone()).filter(|t| !t.trim().is_empty()).collect()
+}
+
+/// A thumb coming down in the middle of a box of the picture, 1080 high.
+fn thumb(box_: [f32; 4], wide: f32) -> DeviceInput {
+    let [x, y] = [0.5 * (box_[0] + box_[2]), 0.5 * (box_[1] + box_[3])];
+    DeviceInput { device: Device::Touch as u32, pads: 2, pressed: button::A, touch: [2.0 * x / wide - 1.0, 1.0 - 2.0 * y / 1080.0], ..Default::default() }
+}
+
+/// Everything new on the first drive that is written: inside the picture, large enough for a couch, and over nothing else.
+fn read_labels(o: &guns_render::overlay::Overlay, at: &str, found: &mut BTreeMap<String, u32>) {
+    let new = ["GO", "BRAKE", "STEER", "CAR", "MAP", "VIEW", "HORN", "BACK ON THE ROAD", "PICKUP", "BUGGY", "KART", "V8", "JADE", "RALLY", "FLUX", "ARC", "TOURER", "RC CAR", "TUG", "FAST", "SNOW", "DIRT", "SMALL"];
+    for (n, (text, a)) in o.labels().iter().enumerate() {
+        if !new.contains(&text.as_str()) {
+            continue;
+        }
+        if a[0] < 0.0 || a[2] > o.width || a[1] < 0.0 || a[3] > 1080.0 {
+            *found.entry(format!("{at}: {text} is cut off")).or_default() += 1;
+        }
+        // Twenty-four of these units on a television: a child across the room.
+        if a[3] - a[1] < 17.5 {
+            *found.entry(format!("{at}: {text} is too small")).or_default() += 1;
+        }
+        for (_, (other, b)) in o.labels().iter().enumerate().filter(|(m, _)| *m != n) {
+            let over = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0) * (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
+            let small = ((a[2] - a[0]) * (a[3] - a[1])).min((b[2] - b[0]) * (b[3] - b[1]));
+            if over > 0.12 * small {
+                *found.entry(format!("{at}: {text} over {other}")).or_default() += 1;
+            }
+        }
+    }
+}
+
 #[test]
 fn sight_digits_contrast_with_cloud_and_forest() {
     for view in ["cockpit", "chase"] {
@@ -243,4 +368,70 @@ fn sight_digits_contrast_with_cloud_and_forest() {
             assert!(count >= 2, "{view} {name} {:?}",overlay.labels());
         }
     }
+}
+
+/// A rally stage in Free Drive shows the rally's own plate at the top: the clock and the bends that are coming while the
+/// clock runs, and the time with BEST for four seconds at the finish, and then nothing. Whatever is written can be read.
+#[test]
+fn a_stage_plate_can_be_read_and_goes_after_the_finish() {
+    use guns_app::wheels::guest::Guest;
+    use guns_app::wheels::{Wheels, Which};
+    fn clock(text: &str) -> bool {
+        let Some((minutes, rest)) = text.split_once(':') else { return false };
+        minutes.len() == 1 && minutes.bytes().all(|b| b.is_ascii_digit()) && rest.len() == 4 && rest.ends_with(|c: char| c.is_ascii_digit())
+    }
+    let land = alaska();
+    let mut w = Wheels::free_drive(&land, None);
+    while w.which != Which::Rally {
+        w.change(&land);
+    }
+    let line = w.stage_road("indian-valley").expect("the stage is laid").course.line.clone();
+    let (at, heading) = line.at(0.0);
+    w.stand(at, heading, &land);
+    w.car.vel = w.car.att.forward() * 6.0;
+    // Past the finish too: whoever races drives on through it.
+    let [ex, ez] = line.points[line.points.len() - 1];
+    let [bx, bz] = line.points[line.points.len() - 2];
+    let places = line.points.iter().step_by(2).copied().chain((1..=12u32).map(|k| [ex + (ex - bx) * f64::from(k), ez + (ez - bz) * f64::from(k)])).collect();
+    let mut app = App::new(Box::new(land), b"begun yes\nover alaska-drive\n", false);
+    app.set_shape((1920, 1080));
+    app.advance(0.0, &hands(Device::Pad, 8.0));
+    app.fly_to(Go::Drive, &hands(Device::Pad, 8.0));
+    app.drive(w);
+    let mut guest = Guest::new(Device::Pad, places, 19.0);
+    let (mut found, mut seen, mut best_at, mut gone) = (BTreeMap::new(), 0usize, None, None);
+    for frame in 1..60 * 150usize {
+        let t = frame as f64 / 60.0;
+        app.advance(t, &guest.input(app.driving().unwrap()));
+        let on = app.driving().unwrap().stage(0);
+        let overlay = app.overlay((1920, 1080));
+        let labels = overlay.labels();
+        let top = labels.iter().filter(|(text, a)| a[3] < 400.0 && (clock(text) || text == "BEST")).collect::<Vec<_>>();
+        match (on, best_at) {
+            (Some(on), None) if on.result.is_none() => {
+                assert!(!top.is_empty(), "{t:.1} s into the stage and no clock at the top: {:?}", labels.iter().map(|l| l.0.clone()).collect::<Vec<_>>());
+                let foot = top.iter().map(|l| l.1[3]).fold(0.0_f32, f32::max);
+                assert!(foot > 60.0 && foot < 330.0, "{t:.1} s: the plate's foot is at {foot}");
+                seen += 1;
+                if frame % 15 == 0 { read(&app, "rally stage", &mut found); }
+            }
+            (Some(_), None) => {
+                assert!(top.iter().any(|(text, _)| text == "BEST"), "no BEST at the finish: {top:?}");
+                best_at = Some(frame);
+            }
+            (Some(_), Some(_)) => {}
+            (None, Some(at)) => {
+                assert!(top.is_empty(), "{:.1} s after the finish and the plate is still there: {top:?}", t);
+                gone = Some(frame - at);
+                break;
+            }
+            (None, None) => {}
+        }
+    }
+    for (what, times) in &found { println!("{times:5} {what}"); }
+    assert!(found.is_empty(), "{} things cannot be read", found.len());
+    assert!(best_at.is_some(), "the stage was not finished");
+    assert!(seen > 300, "the clock was up for {seen} pictures");
+    let gone = gone.expect("the plate never went");
+    assert!((60 * 4..=60 * 5).contains(&gone), "the time stood for {:.1} s after the finish", gone as f64 / 60.0);
 }

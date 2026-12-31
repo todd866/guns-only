@@ -554,6 +554,10 @@ pub fn draw(o: &mut Overlay, s: &Shown) {
         return;
     }
     let paused = s.menu.page == crate::menu::Page::Paused;
+    // At the wheel the pause page has the controls in words beside it, not the small signs of the corner.
+    if paused && s.menu.driving && s.card.is_none() {
+        return;
+    }
     let flying = s.menu.page == crate::menu::Page::Flying && s.crashed.is_none();
     if !(flying || paused) || s.card.is_some() || s.learn.desk.is_some() || s.learn.office.is_some() || s.learn.elsewhere.is_some() {
         return;
@@ -648,7 +652,7 @@ fn road_symbol(o: &mut Overlay, label: &str, [x,y]: [f32;2], k: f32, ink: Ink) {
             for h in [-1.,1.] { for v in [-1.,1.] { line(o,0.,6.*v,10.*h,0.); } }
             o.ring([x,y],3.*k,1.6*k,ink);
         }
-        "OTHER VEHICLE" => {
+        "CAR" => {
             for h in [-1.,1.] {
                 line(o,-9.*h,-4.*h,9.*h,-4.*h);
                 line(o,9.*h,-4.*h,5.*h,-8.*h);
@@ -683,8 +687,9 @@ fn road_pad(o: &mut Overlay, mapped: &Mapped, view: DiagramView, scale: f32, alp
 
 /// Faint gamepad outline (ordinary controller or symmetrical positional 8BitDo pad) with callout labels.
 fn draw_pad(o: &mut Overlay, mapped: &Mapped, view: DiagramView, k: f32, alpha: f32, corner: Option<f32>) {
-    if mapped.pad[PadSlot::A as usize].as_deref() == Some("HANDBRAKE") && mapped.notes.is_empty()
-        && mapped.pad.iter().flatten().all(|s| matches!(s.as_str(),"STEER"|"BRAKE"|"HANDBRAKE"|"GO"|"RESET"|"VIEW"|"OTHER VEHICLE"|"HORN"|"LOOK")) {
+    // Road signs serve in the corner while driving. On the pause page and its card the same picture has words beside its lines.
+    if corner.is_some() && mapped.pad[PadSlot::A as usize].as_deref() == Some("HANDBRAKE") && mapped.notes.is_empty()
+        && mapped.pad.iter().flatten().all(|s| matches!(s.as_str(),"STEER"|"BRAKE"|"HANDBRAKE"|"GO"|"RESET"|"VIEW"|"CAR"|"HORN"|"LOOK")) {
         return road_pad(o,mapped,view,k,alpha,corner);
     }
     let text_h = (LABEL_SIZE * k).max(if o.width >= 1600.0 { TV_TEXT_MIN } else { 14.0 });

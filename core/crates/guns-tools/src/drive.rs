@@ -392,16 +392,18 @@ fn launch(args: &[String], size: (u32,u32), dir: &str) {
     stage.capture_output().save(&format!("{dir}/rally.png"));
 }
 
-// guns drive DIR SIZE seward film|timing mac|tv START_SECONDS SECONDS [pass|city|woods|mirrors]
+// guns drive DIR SIZE seward film|timing|onefps mac|tv|ultra START_SECONDS SECONDS [pass|city|woods|mirrors]
 // Reproduce the TV workload at 50 Hz, including the second driver's delayed
 // launch. Render consecutive pictures so temporal effects have their history.
 fn film(args: &[String], size: (u32,u32), dir: &str) {
     use std::time::Instant;
+    let one_fps = args[3] == "onefps";
     let timing = args[3] == "timing";
     let quality = match args.get(4).map(String::as_str) {
         Some("tv") => Quality { scale: 0.40, ..Quality::TV },
         Some("mac") => Quality::MAC,
-        _ => panic!("choose tv or mac"),
+        Some("ultra") => Quality::ULTRA,
+        _ => panic!("choose tv, mac or ultra"),
     };
     let seconds = |i: usize| args[i].parse::<u32>().expect("whole seconds");
     use guns_app::wheels::guest::DriveTrial;
@@ -414,7 +416,7 @@ fn film(args: &[String], size: (u32,u32), dir: &str) {
         None | Some("mirrors") => None,
         _ => panic!("choose pass, city, woods or mirrors"),
     };
-    assert!((7..=8).contains(&args.len()), "seward film|timing mac|tv START_SECONDS SECONDS [pass|city|woods|mirrors]");
+    assert!((7..=8).contains(&args.len()), "seward film|timing|onefps mac|tv|ultra START_SECONDS SECONDS [pass|city|woods|mirrors]");
     assert!(seconds(5) <= 3600 && (1..=600).contains(&seconds(6)), "choose up to ten minutes in the first hour");
     assert!(drive.is_none() || seconds(5) >= 1, "allow one second for the drive trial to start");
     let start = 50 * seconds(5);
@@ -431,6 +433,7 @@ fn film(args: &[String], size: (u32,u32), dir: &str) {
     app.bring_to_life(stage.land());
     let mut trial = guns_app::rally::guest::Trial::default();
     println!("{} {size:?} {quality:?}",stage.device_name());
+    let mut times = Vec::new();
     for tick in 0..start+count {
         let begin = Instant::now();
         let mut pads = match &mut drive {
@@ -454,7 +457,14 @@ fn film(args: &[String], size: (u32,u32), dir: &str) {
         }
         if drive.is_none() && tick >= 10 { assert_eq!(app.panes(),2); }
         let frame = tick-start;
-        if timing {
+        if one_fps {
+            // Retain all fifty simulation and render steps for exposure, shadows and snow.
+            stage.wait_all();
+            times.push(begin.elapsed().as_secs_f64()*1000.);
+            if frame.is_multiple_of(50) {
+                stage.capture_output().save(&format!("{dir}/{:05}.png",frame/50));
+            }
+        } else if timing {
             let sent = Instant::now();
             stage.wait_all();
             let done = Instant::now();
@@ -481,6 +491,11 @@ fn film(args: &[String], size: (u32,u32), dir: &str) {
             let r = app.rally().expect("on the stage");
             println!("{frame} {:.1} {:.1}",r.own.along,r.rival.as_ref().unwrap().own.along);
         }
+    }
+    if one_fps {
+        times.sort_by(f64::total_cmp);
+        println!("scene {:?}, {} frames including GPU wait, excluding readback and PNG, median {:.2} ms, p95 {:.2} ms",
+            stage.scene_size(), times.len(), times[times.len()/2], times[times.len()*95/100]);
     }
     if timing {
         // The frame column indexes the corresponding film PNG. Only the
@@ -553,7 +568,7 @@ fn seward(args: &[String]) {
     std::fs::create_dir_all(dir).expect("a folder");
     let size = crate::size(args.get(1));
     if args.get(3).is_some_and(|s| s=="launch") { return launch(args,size,dir); }
-    if matches!(args.get(3).map(String::as_str),Some("film" | "timing")) { return film(args,size,dir); }
+    if matches!(args.get(3).map(String::as_str),Some("film" | "timing" | "onefps")) { return film(args,size,dir); }
     // Compare the same Hatcher Pass run on both vegetation budgets.
     let mac = args.get(3).is_some_and(|a| a == "scrub" || a == "walkers" || a == "wet-gravel" || a == "electric") && args.get(4).is_some_and(|a| a == "mac")
         || args.get(3).is_some_and(|a| a == "tour") && args.get(5).is_none_or(|a| a != "tv");
@@ -571,10 +586,12 @@ fn seward(args: &[String]) {
     let timing = wood_mode == Some("timing");
     let woods = timing || wood_mode == Some("pictures");
     let tail_sweep = args.get(3).is_some_and(|s| s=="panels") && args.get(4).is_some_and(|s| s=="tail-sweep");
-    let preset = if woods || tail_sweep { args.get(5).map(String::as_str) }
-        else if args.get(3).is_some_and(|s| s=="lamps") { args.iter().skip(4).find(|s| matches!(s.as_str(),"mac"|"tv")).map(String::as_str) }
+    let preset = if args.get(3).is_some_and(|a| a=="tour") && args.get(5).is_some_and(|a| a=="ultra") { Some("ultra") }
+        else if woods || tail_sweep { args.get(5).map(String::as_str) }
+        else if args.get(3).is_some_and(|s| s=="lamps") { args.iter().skip(4).find(|s| matches!(s.as_str(),"mac"|"tv"|"ultra")).map(String::as_str) }
         else { None };
     let mut stage = Stage::open(size,match preset {
+        Some("ultra") => Quality::ULTRA,
         Some("tv") => Quality::TV,
         Some("mac") => Quality::MAC,
         None if !timing => Quality { scale, ..quality },
@@ -722,7 +739,7 @@ fn seward(args: &[String]) {
                 continue;
             }
             snap(&mut stage,&mut app,name);
-            if args.len() > 5 {
+            if args.len() > 5 && preset != Some("ultra") {
                 let mut ms: Vec<f64> = (0..200).map(|_| {
                     let start = std::time::Instant::now();
                     stage.draw_app(&mut app);
@@ -1554,6 +1571,17 @@ fn seward(args: &[String]) {
                     println!("{name} side {side} brake {red:.1} reverse {white:.1}");
                     assert_eq!(red>off[i][0]+35.,name=="stop","{name} brake {side}");
                     assert_eq!(white>off[i][1]+35.,name=="back","{name} reverse {side}");
+                }
+                // Same simulation tick as the lamp check. Look across the
+                // loaded tyre at road level without advancing suspension.
+                if args.iter().any(|arg| arg == "tyre") {
+                    let axle = w.car.wheels[3].at;
+                    scene.camera.eye = axle + w.car.att.rotate(v3(2.35,0.65,-1.85));
+                    let ray = axle + w.car.att.up()*0.42 - scene.camera.eye;
+                    scene.camera.att = Quat::from_heading_pitch_bank(ray.heading(),ray.elevation(),0.);
+                    scene.camera.fov_y = deg(24.);
+                    stage.draw(&scene);
+                    stage.picture(&scene).save(&format!("{dir}/tyre-{name}.png"));
                 }
             }
         }

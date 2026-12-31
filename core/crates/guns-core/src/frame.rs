@@ -71,6 +71,8 @@ pub enum Livery {
 /// nozzle up.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Surfaces {
+    /// The dedicated Viper flight retains its own instrument stack.
+    pub viper_panel: bool,
     pub leading_flap: f32,
     pub flaperon: [f32; 2],
     pub aileron: [f32; 2],
@@ -523,6 +525,14 @@ pub enum StartStep {
     /// Switched off, for a count of ten.
     Counting,
     Running,
+}
+
+impl StartStep {
+    /// The simulated display bus comes up with the starter. A failed
+    /// start drops it at once, even while the fans are coasting.
+    pub fn displays_powered(self) -> bool {
+        matches!(self, Self::None | Self::Turning | Self::Running)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

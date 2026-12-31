@@ -81,6 +81,16 @@ impl Startup {
         }
     }
 
+    /// While parked the starter consumes fuel at the existing idle rate.
+    /// Waiting for clearance and the failed-start countdown consume none.
+    pub(crate) fn parked(&self, jet: &mut guns_flight::Jet) {
+        if self.step == StartStep::Turning {
+            jet.run_engines(0.0);
+        }
+        jet.thrust = 0.0;
+        jet.settle(guns_flight::steady_wind(jet.pos));
+    }
+
     pub fn running(&self) -> bool {
         self.step == StartStep::Running
     }

@@ -151,7 +151,7 @@ fn a_tap_is_not_a_turn() {
 }
 
 /// A sustained pull should not drive either end of the combiner sill out of frame.
-/// These are the two lower corners measured on cockpit.glb, in aircraft axes.
+/// Use the same eye and clear aperture as the renderer.
 #[test]
 fn an_automatic_look_keeps_the_lower_rim_in_view() {
     for width in [60, 66, 78, 90] {
@@ -161,8 +161,10 @@ fn an_automatic_look_keeps_the_lower_rim_in_view() {
             p.frame(hands(i));
             let scene = p.app.scene();
             let jet = scene.frame.player;
-            for x in [-0.139, 0.139] {
-                let corner = jet.pos + jet.att.rotate(v3(x, 0.902, 7.519));
+            use guns_render::models::combiner;
+            let [_, _, left, right] = combiner::APERTURE;
+            for point in [left, right] {
+                let corner = jet.pos + jet.att.rotate(combiner::EYE + point);
                 let (_, y) = scene.camera.project(16.0 / 9.0, corner).unwrap();
                 low = low.min(y);
                 assert!(y >= -1.0, "width {width}, frame {i}, rim at {y}");
@@ -193,8 +195,10 @@ fn looking_down_settles_on_the_instruments_without_moving_the_jet() {
             assert!(guns_core::math::ln(ratio).abs() <= 3.5/60.0 + 1e-7, "{i} {ratio}");
         }
         if i == 69 {
-            assert!((normal.up()+49.0).abs() < 1.0, "{}", normal.up());
-            assert_eq!(normal.width().round(), 34.0);
+            // The Eagle's wide display and outboard repeaters share the 16:9 view.
+            assert!(!normal.app.frame().player.surfaces.viper_panel);
+            assert!((normal.up()+42.0).abs() < 1.0, "{}", normal.up());
+            assert_eq!(normal.width().round(), 40.0);
             assert!(fixed.up() < -80.0);
         }
     }

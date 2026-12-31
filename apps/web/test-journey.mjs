@@ -281,23 +281,33 @@ export async function readTheMail(browser, address, out, watch, kind) {
   const names = async () => (await hands.menus.read()).map(l => l.name);
   const nextPicture = () => page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
   const where = () => page.evaluate(() => window.game.state()[4]);
+  // For half a second of its time the game takes no press on what has just come up, and a picture is a tenth of one at the most.
+  const settle = async () => { await page.waitForTimeout(600); for (let i = 0; i < 8; i++) await nextPicture(); };
   const picture = name => page.screenshot({ path: join(out, `mail-${kind}-${name}.png`), timeout: 900_000 });
   await nextPicture();
   assert.equal(await where(), AIR);
   await hands.menu();
+  await settle();
   await hands.menus.line("end");
+  await settle();
   assert.equal((await names())[0], "dogfight");
   await picture("0-front");
   await hands.menus.fly("alaska-day");
-  for (let i = 0; i < 3; i++) await nextPicture();
+  await settle();
   assert.match(await page.evaluate(() => window.game.goal()), /./, "the day begins on the ground");
   await (hands.corner ?? hands.menu)();
+  await settle();
   await hands.menus.line("flight");
-  for (let i = 0; i < 3; i++) await nextPicture();
+  // At the wheel until the country is there, which a phone has no draft of. The goal of a drive is a row of numbers.
+  for (const end = Date.now() + SLOW * 300_000; (await page.evaluate(() => window.game.goal())).includes("|"); await nextPicture()) {
+    assert(Date.now() < end, "the flight begins once there is land for it");
+  }
+  await settle();
   assert.equal(await where(), AIR, "one press, and nothing is asked again on the way");
   assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^over alaska-low$/m);
 
   await hands.menu();
+  await settle();
   await hands.menus.line("mail");
   assert.deepEqual((await names()).slice(0, 6), ["fly", "search", "leave", "fridge", "van", "fly"]);
   if (phone) {
@@ -328,10 +338,12 @@ export async function readTheMail(browser, address, out, watch, kind) {
   assert.deepEqual([await where(), ...await names()], [AIR], "it opens in a fight");
   // In a fight the day waits under SOMETHING ELSE. It goes on with the flight he was in.
   await hands.menu();
+  await settle();
   await hands.menus.fly("alaska-day");
-  for (let i = 0; i < 3; i++) await nextPicture();
+  await settle();
   assert.equal(await where(), AIR);
   await hands.menu();
+  await settle();
   assert((await names()).includes("endday"), "and the day goes on where he was");
   await picture("3-again");
   well();

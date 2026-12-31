@@ -6,6 +6,9 @@ mod fences;
 mod marines;
 use together::{Walk, action, walker_frame};
 mod atlas;
+pub mod cars;
+pub mod lessons;
+pub mod stuck;
 mod odyssey;
 pub mod doors;
 mod events;
@@ -25,6 +28,7 @@ pub mod page;
 pub mod radio;
 pub mod save;
 mod stamps;
+pub mod stages;
 pub mod supplies;
 #[allow(clippy::disallowed_methods)]
 pub mod trail;
@@ -51,8 +55,10 @@ use guns_render::guns_life::{Body, Country, Life, Puff, Shape};
 use guns_render::guns_world::{base, maps};
 use motor::Motor;
 use radio::DriveRadio;
+use lessons::Lesson;
 use save::DriveSave;
 use trail::Trail;
+use stuck::Stuck;
 use under::{Near, Solid};
 use view::{Follow, Ride};
 
@@ -174,6 +180,16 @@ impl Parked {
     }
 }
 
+/// Keep what was done this picture, for the lessons: a view or a car asked for, the horn, and whether anything at all was pressed.
+fn note(doing: &mut [bool; 7], pressed: &mut bool, input: &DeviceInput, view: bool, car: bool, map: bool, horn: bool) {
+    doing[Lesson::View as usize] |= view;
+    doing[Lesson::Car as usize] |= car;
+    doing[Lesson::Map as usize] |= map;
+    doing[Lesson::Horn as usize] |= horn;
+    *pressed |= input.pressed | input.keys_pressed | input.buttons | input.keys != 0 || input.triggers[0] > 0.1 || input.triggers[1] > 0.1
+        || input.left[0].abs() > 0.2 || input.left[1].abs() > 0.2 || input.touching != 0;
+}
+
 /// A second player driving alongside in split screen.
 pub struct Companion {
     walk: Walk,
@@ -195,6 +211,15 @@ pub struct Companion {
     /// Strictly cosmetic road grime and bump patina, 0..=1. Washed clean at fuel stops.
     pub wear: f32,
     pub scuffs: u32,
+    /// The strip of cars, what this one has learned at the wheel, and how long it has been stuck.
+    pub cars: cars::Strip,
+    pub lessons: lessons::Lessons,
+    pub stuck: Stuck,
+    /// What was done since the last tick, for the lessons, and whether anything was pressed.
+    doing: [bool; 7],
+    pressed: bool,
+    /// The car asked for this picture, to be put down at the next tick.
+    wanted: Option<Which>,
     cut: bool,
 }
 
@@ -252,6 +277,12 @@ impl Companion {
             knock: (0.0, 9.0),
             wear: 0.0,
             scuffs: 0,
+            cars: cars::Strip::default(),
+            lessons: lessons::Lessons::default(),
+            stuck: Stuck::default(),
+            doing: [false; 7],
+            pressed: false,
+            wanted: None,
             cut: true,
         }
     }
@@ -301,6 +332,7 @@ impl Companion {
 
     /// One press puts Player 2 back onto the right-hand lane of the nearest road facing the right way.
     pub fn recover_to_road(&mut self, land: &dyn Land) {
+        self.stuck.clear();
         let heading = self.car.att.forward().heading();
         let (at, new_heading, y) = highway::snap_to_road([self.car.pos.x, self.car.pos.z], heading, land)
             .unwrap_or(([self.car.pos.x, self.car.pos.z], heading, land.height(self.car.pos.x, self.car.pos.z) + 0.12));
@@ -317,7 +349,31 @@ impl Companion {
         self.cut = true;
     }
 
-    /// Swap Player 2's vehicle in place on the road.
+    /// That car where this one stands, at the speed it had, and never inside what stands about there.
+    pub fn pick(&mut self, to: Which, land: &dyn Land, stands: &[Solid], taken: &[[f64; 2]]) {
+        if to == self.which { return }
+        let (speed, charge) = (self.car.speed(), self.car.charge);
+        self.car = cars::set_down(&self.car, to, land, stands, taken);
+        (self.car.charge, self.which) = (charge, to);
+        self.settled(land, speed);
+        self.cars.left = cars::STAYS;
+        self.doing[Lesson::Car as usize] = true;
+        self.cut = true;
+    }
+
+    /// After the car has been put down by something else than driving, look at it from behind again.
+    fn settled(&mut self, land: &dyn Land, speed: f64) {
+        self.car.vel = self.car.att.forward() * speed.clamp(-self.which.make().back_speed, self.which.make().top_speed);
+        self.motor = Motor::new(gears(self.which));
+        self.near = Near::default();
+        self.near.look(self.car.pos, land);
+        let pose = Pose::of(&self.car);
+        (self.before, self.now, self.shown) = (pose, pose, pose);
+        self.follow = Follow::default();
+        self.trail.lift();
+    }
+
+    /// Swap Player 2's vehicle in place on the road, in the old order of the stands.
     pub fn switch_vehicle(&mut self, land: &dyn Land) {
         let speed = self.car.speed();
         self.which = self.which.next();
@@ -363,10 +419,14 @@ impl Companion {
         {
             self.recover_to_road(land);
         }
-        if input.pressed & button::Y != 0 || input.keys_pressed & key::X != 0 {
-            self.switch_vehicle(land);
+        // One button is always the car. While the strip shows, the cross goes back and forth through them.
+        if let Some(way) = cars::asked(self.device, input, self.cars.shown()) {
+            // It is put down at the next tick, when what stands about it is known.
+            self.wanted = Some(cars::step(self.which, way));
         }
         self.hoots = input.buttons & button::X != 0 || input.keys & key::H != 0;
+        note(&mut self.doing, &mut self.pressed, input, input.pressed & button::R3 != 0 || input.keys_pressed & key::C != 0,
+            input.pressed & button::Y != 0, input.pressed & button::UP != 0 || input.keys_pressed & key::TAB != 0, self.hoots);
         self.hands.read_road(input,invited,self.car.speed());
     }
 
@@ -382,7 +442,13 @@ impl Companion {
         }
         self.knock.1 += DT;
         self.hands.cruise = true;
+        // What stands about it, without its own box: parked cars, the first driver's when he is on foot, and the roadside.
+        let stands: Vec<Solid> = solids.iter().copied().chain(self.near.solids.iter().copied()).collect();
+        if let Some(to) = self.wanted.take() {
+            self.pick(to, land, &stands, taken);
+        }
         let pedals = self.hands.driving(&self.car,self.device,self.which);
+        self.learn(&pedals, country, DT);
         self.near.look(self.car.pos, land);
         let (near, high) = (&self.near, self.car.floor().y);
         let speed = (sq(self.car.vel.x) + sq(self.car.vel.z)).sqrt();
@@ -408,6 +474,29 @@ impl Companion {
         let wash = self.wear > 0. && explore::FUEL_STOPS.iter().any(|s| s.in_bay(at) && self.car.speed().abs() < 4.5);
         road_film(&self.car, &mut self.wear, snow, wash);
         self.before = std::mem::replace(&mut self.now, Pose::of(&self.car));
+        if self.stuck.by_itself() {
+            // On its roof or in water for eight seconds: back on the road by itself, at a stop.
+            self.recover_to_road(land);
+        }
+    }
+
+    /// Once for each tick: what is learned by doing, and how long it has been stuck.
+    fn learn(&mut self, pedals: &Pedals, country: Option<&dyn Country>, dt: f64) {
+        self.cars.wind(dt);
+        let speed = (sq(self.car.vel.x) + sq(self.car.vel.z)).sqrt();
+        let steer = self.hands.turning().abs() > 0.3 && speed > 0.8;
+        // The brake counts while the car is moving or only just beginning to go back: a car brought to a stop has been braked.
+        let [go, brake] = [pedals.go > 0.2, speed > -0.5 && (pedals.go < -0.2 || pedals.brake > 0.3)];
+        let doing = [go, brake, steer, self.doing[3], self.doing[4], self.doing[5], self.doing[6]];
+        self.lessons.watch(doing, self.pressed, self.device, dt);
+        (self.doing, self.pressed) = ([false; 7], false);
+        let cover = country.map(|c| c.cover(self.car.pos.x, self.car.pos.z));
+        self.stuck.watch(
+            stuck::Now { power: pedals.go > 0.2, made: speed, at: [self.car.pos.x, self.car.pos.z], roof: self.car.att.up().y < 0.25,
+                water: cover.is_some_and(|c| c.water > 0.5) && self.loose.iter().any(|l| *l > 0.4),
+                trees: cover.is_some_and(|c| c.forest > 0.5) },
+            dt,
+        );
     }
 
     fn follow_view(&mut self, blend: f64, dt: f64) {
@@ -450,6 +539,8 @@ struct OpenWorld {
     /// Position last written to save, so movement triggers periodic auto-save.
     saved_at: [f64; 2],
     save_dirty: bool,
+    /// What had been learned when it was last written.
+    saved_lessons: u8,
 }
 
 impl OpenWorld {
@@ -526,7 +617,7 @@ fn pickup_hands_never_cross_or_slide_together() {
     }
 }
 
-fn car_solid(car: &Car) -> Solid {
+pub(super) fn car_solid(car: &Car) -> Solid {
     let m = car.make;
     let p = car.place(0.0, 0.0, 0.5 * (m.nose - m.tail));
     Solid { at: [p.x, p.z], heading: car.att.forward().heading(), half: [0.5 * m.wide, 0.5 * (m.nose + m.tail)], top: car.floor().y + 1.9, vel: V3::ZERO, who: 0 }
@@ -610,6 +701,24 @@ fn road_film_follows_loaded_tyres_and_stays_off_the_glass() {
             if a.shape.carries_road_film() { expected[1] = 0.7; }
             assert_eq!(a.pose, expected);
         }
+    }
+}
+
+#[test]
+fn pickup_tyres_keep_the_patch_under_load_and_release_in_flight() {
+    let which = Which::Truck;
+    let car = Car::new(which.make(), [0.;2], 0., 0.);
+    let mut p = Pose::of(&car);
+    p.loads = [0., 2750., 5500., 50_000.];
+    let parts = car_bodies(which, &p, false, true, None, &car, Finish { wear: 0., buggy: SUNSET });
+    let wheels: Vec<_> = parts.iter().filter(|part| part.shape == Shape::TrailWheel).collect();
+    assert_eq!(wheels.len(),4);
+    for (i, wheel) in wheels.iter().enumerate() {
+        let give = f64::from(wheel.pose[2]);
+        assert!((give - [0.,0.025,0.050,0.095][i]).abs() < 1e-6);
+        assert_eq!(wheel.pose[1] > 0., i != 0);
+        let patch = wheel.at - p.att.up() * (f64::from(wheel.scale) * (1.-give));
+        assert!((patch - car.wheels[i].at).length_sq() < 1e-12);
     }
 }
 
@@ -1040,6 +1149,9 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
         // amount the casing gives at the bottom, with no deflection in flight.
         let load = p.loads[i];
         let squash = match which {
+            // About 20 mm of static give for a 2.25 tonne pickup. Keep the
+            // rim clear of the road even on the outside wheel in a landing.
+            Which::Truck => (load / (275_000. * radius)).clamp(0.,0.095),
             Which::Rally => (load / (215_000. * radius)).clamp(0.,0.085),
             Which::Tourer | Which::Jade => (load / (228_000. * radius)).clamp(0.,0.079),
             Which::Coupe | Which::Arc => (load / (255_000. * radius)).clamp(0.,0.072),
@@ -1161,6 +1273,18 @@ pub struct Wheels {
     /// How near somebody is who hoots at him, metres.
     pub hooted: Option<f64>,
     pub tried: Tried,
+    /// The strip of cars, what this one has learned at the wheel, and how long it has been stuck.
+    pub cars: cars::Strip,
+    pub lessons: lessons::Lessons,
+    pub stuck: Stuck,
+    /// What was done since the last tick, for the lessons, and whether anything was pressed.
+    doing: [bool; 7],
+    pressed: bool,
+    /// Where the strip and the cap of the car were last drawn, for a thumb on glass.
+    strip_at: std::cell::Cell<Option<cars::Layout>>,
+    car_cap: std::cell::Cell<[f32; 4]>,
+    /// Where BACK ON THE ROAD was last drawn, for a thumb on glass.
+    road_cap: std::cell::Cell<[f32; 4]>,
     /// Metres that it has gone.
     pub gone: f64,
     /// How hard it last ran into something, m/s, and how long ago.
@@ -1176,6 +1300,8 @@ pub struct Wheels {
     pub radio: DriveRadio,
     /// Open-world walking, parked vehicles, and optional split-screen companion when driving freely.
     world: Option<OpenWorld>,
+    /// The rally stages as places, and who is in one.
+    pub(crate) stages: stages::Stages,
     pickup: Option<pickup::Pickup>,
 }
 
@@ -1218,6 +1344,7 @@ impl Wheels {
             companion: None,
             saved_at: [w.car.pos.x, w.car.pos.z],
             save_dirty: false,
+            saved_lessons: 0,
         });
         w
     }
@@ -1256,7 +1383,14 @@ impl Wheels {
             w.explore.events.times=s.event_times;
             w.explore.events.records=s.roadside;
             w.explore.events.stamps.bits=s.stamps;
+            w.lessons = lessons::Lessons::saved(s.lessons);
         }
+        // The pictures of the cars are made before anybody asks for them.
+        cars::keep_all();
+        if let Some(s) = saved.filter(|s| s.has_saved) {
+            w.stages.records = s.stages.clone();
+        }
+        w.stages.survey = Some(stages::survey(land));
         if pacific { w.explore.coast_stops = coast::arrivals(land); }
         else { w.explore.events.survey(land); }
         w.explore.map.reveal(at);
@@ -1318,6 +1452,7 @@ impl Wheels {
             companion: None,
             saved_at: at,
             save_dirty: saved.is_none_or(|s| !s.has_saved),
+            saved_lessons: w.lessons.done,
         });
         w
     }
@@ -1345,6 +1480,14 @@ impl Wheels {
             hoots: false,
             hooted: None,
             tried: Tried::default(),
+            cars: cars::Strip::default(),
+            lessons: lessons::Lessons::default(),
+            stuck: Stuck::default(),
+            doing: [false; 7],
+            pressed: false,
+            strip_at: std::cell::Cell::new(None),
+            car_cap: std::cell::Cell::new([0.0; 4]),
+            road_cap: std::cell::Cell::new([0.0; 4]),
             gone: 0.0,
             which,
             car,
@@ -1370,6 +1513,7 @@ impl Wheels {
             },
             radio: DriveRadio::default(),
             world: None,
+            stages: stages::Stages::default(),
         }
     }
 
@@ -1481,10 +1625,161 @@ impl Wheels {
         self.follow = Follow::default();
         self.trail.lift();
         self.hands.rest();
+        self.stuck.clear();
         if let Some(w) = &mut self.world {
             w.cut = true;
             w.save_dirty = true;
         }
+    }
+
+    /// The next car in the strip, or the one before, where you are.
+    pub fn step_car(&mut self, way: cars::Way, land: &dyn Land) {
+        self.pick_car(cars::step(self.which, way), land);
+    }
+
+    /// The car of whoever sits at `seat`, one step through the strip, from the pause page. The second driver's is put down
+    /// at its next tick, when what stands about it is known.
+    pub fn step_car_at(&mut self, seat: usize, way: cars::Way, land: &dyn Land) {
+        if seat == 0 {
+            self.step_car(way, land);
+        } else if let Some(c) = self.world.as_mut().and_then(|w| w.companion.as_mut()) && c.person().is_none() {
+            c.wanted = Some(cars::step(c.which, way));
+        }
+    }
+
+    /// Open the whole map, as its own button does from the wheel.
+    pub fn open_map(&mut self, land: &dyn Land) {
+        if !self.is_open_world() || self.is_walking() {
+            return;
+        }
+        self.explore.map_view = explore::MapView::Full;
+        self.preview_route(land);
+        self.hands.rest();
+    }
+
+    /// The next weather over the drive, and the truck's radio turned: what the pause page does.
+    pub fn next_weather(&mut self) {
+        self.sky.cycle();
+        if let Some(w) = &mut self.world {
+            w.save_dirty = true;
+        }
+    }
+
+    pub fn turn_radio(&mut self) {
+        self.radio.turn();
+        if let Some(w) = &mut self.world {
+            w.save_dirty = true;
+        }
+    }
+
+    /// Whether something begun from the drive is going on: a resort, a sprint, the karts, a race, a route, the base. The
+    /// pause page then offers the way back to plain driving where its line of the rally is.
+    pub fn in_a_game(&self) -> bool {
+        self.winter.is_some()
+            || self.explore.sprint.is_some()
+            || self.explore.kart.is_some()
+            || self.explore.rival.is_some()
+            || self.explore.navigation.is_some()
+            || self.explore.second_route.is_some()
+            || self.explore.pass_arrivals.is_some()
+            || self.explore.finish.iter().any(Option::is_some)
+            || self.world.as_ref().is_some_and(|w| w.games.base || w.games.pass != together::Pass::Off || w.games.open())
+    }
+
+    /// That car where you stand, at the speed you had: on the spot, and never inside anything or under the ground.
+    pub fn pick_car(&mut self, to: Which, land: &dyn Land) {
+        if self.is_walking() || self.craft().is_some() || self.jet_for(0).is_some() || to == self.which {
+            return;
+        }
+        let (speed, charge) = (self.car.speed(), self.car.charge);
+        let taken: Vec<[f64; 2]> = self.world.as_ref().map(|w| w.taken.clone()).unwrap_or_default();
+        let about = self.about();
+        self.car = cars::set_down(&self.car, to, land, &about, &taken);
+        (self.car.charge, self.which) = (charge, to);
+        // At the speed it had, as near as the new car can go.
+        self.car.vel = self.car.att.forward() * speed.clamp(-self.which.make().back_speed, self.which.make().top_speed);
+        self.motor = Motor::new(gears(self.which));
+        self.near = Near::default();
+        self.near.look(self.car.pos, land);
+        let pose = Pose::of(&self.car);
+        (self.before, self.now, self.shown) = (pose, pose, pose);
+        self.follow = Follow::default();
+        self.trail.lift();
+        self.stuck.clear();
+        // The strip says what it is, so nothing else does.
+        self.explore.notice = None;
+        self.cars.left = cars::STAYS;
+        self.doing[Lesson::Car as usize] = true;
+        if let Some(w) = &mut self.world {
+            w.cut = true;
+            w.save_dirty = true;
+        }
+    }
+
+    /// Which way the hand asks the wheel to turn, -1 to 1, whatever the car makes of it.
+    pub fn wheel(&self) -> f64 {
+        self.hands.turning()
+    }
+
+    /// Whether a guide line is laid from here to somewhere.
+    pub fn guided(&self) -> bool {
+        self.explore.navigation.is_some()
+    }
+
+    /// The box the car in hand fills on the ground, and what stands about it that another car must not be put inside.
+    pub fn car_box(&self) -> Solid {
+        car_solid(&self.car)
+    }
+
+    pub fn stands(&self) -> &[Solid] {
+        &self.parked
+    }
+
+    /// Where the strip of cars was last drawn, if it is showing.
+    pub fn strip(&self) -> Option<cars::Layout> {
+        self.strip_at.get().filter(|_| self.cars.shown())
+    }
+
+    /// Where the cap of the car and BACK ON THE ROAD were last drawn, for a thumb on glass.
+    pub fn car_cap(&self) -> [f32; 4] {
+        self.car_cap.get()
+    }
+
+    pub fn road_cap(&self) -> [f32; 4] {
+        self.road_cap.get()
+    }
+
+    /// What stands about the car that another car must not be put inside.
+    fn about(&self) -> Vec<Solid> {
+        let mut about: Vec<Solid> = self.parked.clone();
+        if let Some(w) = &self.world {
+            about.extend(w.fleet.iter().map(Parked::solid));
+            if let Some(c) = &w.companion {
+                about.push(car_solid(&c.car));
+            }
+            if let Some(c) = w.parked_pilot() {
+                about.push(car_solid(&c.car));
+            }
+        }
+        about
+    }
+
+    /// Whether a thumb on glass asked for a car: on the cap of the car in the corner, which goes one on, or on another car
+    /// in the strip while it shows. `wide` is the picture's width in the units of the overlay.
+    fn glass_car(&self, input: &DeviceInput, wide: f32) -> Option<Which> {
+        if self.device != Device::Touch || input.pressed & button::A == 0 || self.is_walking() || self.craft().is_some() {
+            return None;
+        }
+        let at = [(input.touch[0] + 1.0) * 0.5 * wide, (1.0 - input.touch[1]) * 0.5 * guns_render::overlay::HEIGHT];
+        let cap = self.car_cap.get();
+        if (cap[0]..cap[2]).contains(&at[0]) && (cap[1]..cap[3]).contains(&at[1]) {
+            return Some(cars::step(self.which, cars::Way::On));
+        }
+        if !self.cars.shown() {
+            return None;
+        }
+        // A strip that was drawn for another width is no guide.
+        self.strip_at.get().filter(|strip| strip.box_[2] <= wide + 0.5).and_then(|strip| cars::picked(&strip, at)).map(|n| cars::away(self.which, n))
     }
 
     /// Snapshot the current open-world place, vehicle, fuel, wear, weather, radio, and discovery map for saving.
@@ -1494,7 +1789,7 @@ impl Wheels {
             None => ([self.car.pos.x, self.car.pos.z], self.car.att.forward().heading()),
         };
         let level = Some(self.person().map_or_else(|| self.car.floor().y, |p| p.pos.y));
-        DriveSave { charge: self.car.charge, level, ..DriveSave::capture(at, heading, self.which, self.wear, self.sky, &self.radio, &self.explore) }
+        DriveSave { charge: self.car.charge, level, lessons: self.lessons.done, stages: self.stages.records.clone(), ..DriveSave::capture(at, heading, self.which, self.wear, self.sky, &self.radio, &self.explore) }
     }
 
     /// Returns a fresh save snapshot whenever place, vehicle, discoveries, or settings changed.
@@ -1505,9 +1800,10 @@ impl Wheels {
             None => [self.car.pos.x, self.car.pos.z],
         };
         let moved = sq(cur[0] - w.saved_at[0]) + sq(cur[1] - w.saved_at[1]) > 20.0 * 20.0;
-        if !(w.save_dirty || self.explore.dirty || moved) {
+        if !(w.save_dirty || self.explore.dirty || moved || self.lessons.learned(w.saved_lessons)) {
             return None;
         }
+        w.saved_lessons = self.lessons.done;
         w.saved_at = cur;
         w.save_dirty = false;
         self.explore.dirty = false;
@@ -1688,6 +1984,11 @@ impl Wheels {
                 ((body.at-eye).length_sq() < sq(360.)).then_some(*body)));
         }
         odyssey::course(eye,land,self.time,&mut out);
+        // The stages: arches from far off, flags and signs from near, and paper at a finish just gone through.
+        if *land.map() == maps::ALASKA {
+            out.extend(stages::scene(self, eye));
+            out.extend(stages::confetti(self, eye));
+        }
         let races = [&self.explore.sprint, &self.explore.rival];
         let mut arch = |([x,z], h): ([f64;2], f64), tint| {
             if sq(x - eye.x) + sq(z - eye.z) < sq(700.0) {
@@ -1913,6 +2214,16 @@ impl Wheels {
             return vec![Order::Pause];
         }
         let mut hands = *party;
+        // A thumb on the cap of the car or on the strip asks for a car before anything else can read the press: not the
+        // door, not a game.
+        if !planning && let Some(mut mine) = hands[0] && Device::from_u32(mine.device) == Device::Touch && mine.pressed & button::A != 0 {
+            let car = self.glass_car(&mine, wide);
+            if let Some(to) = car {
+                mine.pressed &= !button::A;
+                hands[0] = Some(mine);
+                self.pick_car(to, land);
+            }
+        }
         let flying = !planning && self.parked_flight(&mut hands, land, dt);
         let party = &hands;
         // Compare the offers before anyone swaps a car into the shared slot.
@@ -1956,7 +2267,37 @@ impl Wheels {
         }
         let corner = Device::from_u32(input.device) == Device::Touch && input.pressed & button::A != 0 && input.touch[0] < -0.72 && input.touch[1] > 0.70;
         if input.device != 0 { self.device = Device::from_u32(input.device) }
-        if !corner && input.pressed & button::MENU == 0 && self.atlas_input(input, wide, glass, land, dt) {
+        let view_btn = if self.device == Device::Remote && !self.is_walking() { 0 } else { button::PLAY_PAUSE };
+        let tap = self.device == Device::Touch && input.pressed & button::A != 0;
+        let asked_car = if tap { self.glass_car(input, wide).is_some() } else { input.pressed & button::Y != 0 || input.keys_pressed & key::X != 0 };
+        let asked_map = if tap { glass.is_some_and(|g| crate::glass::under(&page::routes_box(wide, Some(g)), wide, input)) }
+            else { input.pressed & (button::UP | button::RIGHT) != 0 || input.keys_pressed & key::TAB != 0 };
+        note(&mut self.doing, &mut self.pressed, input, input.pressed & (button::R3 | view_btn) != 0 || input.keys_pressed & key::C != 0,
+            asked_car, asked_map, input.buttons & button::X != 0 || input.keys & key::H != 0);
+        // The remote has one side of its ring for the map, going or stopped. While the strip of cars shows, that side goes back
+        // through the cars instead.
+        let shown = self.cars.shown();
+        let remote = self.device == Device::Remote && Device::from_u32(input.device) == Device::Remote;
+        let map = remote && input.pressed & button::RIGHT != 0 && !shown && self.explore.map_view != explore::MapView::Full;
+        if map && !self.is_walking() && self.craft().is_none() && self.jet_for(0).is_none() {
+            self.open_map(land);
+        }
+        let rest = if remote && input.pressed & button::RIGHT != 0 && (shown || map) { DeviceInput { pressed: input.pressed & !button::RIGHT, ..*input } } else { *input };
+        if !corner && input.pressed & button::MENU == 0 && self.atlas_input(&rest, wide, glass, land, dt) {
+            return Vec::new();
+        }
+        // A thumb on BACK ON THE ROAD puts the car back.
+        if self.device == Device::Touch && input.pressed & button::A != 0 && self.stuck.line() && self.world.is_some() && !self.is_walking()
+            && crate::glass::under(&self.road_cap.get(), wide, input) {
+            self.recover_to_road(land);
+            return Vec::new();
+        }
+        // On the map's page, one more lens lays the guide line to the nearest rally start and goes on driving.
+        let rally = self.explore.map_view == explore::MapView::Full
+            && (input.keys_pressed & key::R != 0 || self.device == Device::Pad && input.pressed & button::R3 != 0
+                || self.device == Device::Touch && input.pressed & button::A != 0 && crate::glass::under(&page::rally_box(wide), wide, input));
+        if rally && self.guide_to_rally(land) {
+            self.cancel_planner(explore::MapView::Mini);
             return Vec::new();
         }
         if corner || input.pressed & button::MENU != 0 || input.keys_pressed & key::ESCAPE != 0 {
@@ -1999,6 +2340,11 @@ impl Wheels {
             }
             return Vec::new();
         }
+        // A thumb on the cap of the car or on the strip has asked for a car, and for nothing else: not to get out.
+        let picked = self.glass_car(input, wide);
+        if let Some(to) = picked {
+            self.pick_car(to, land);
+        }
         if self.is_walking() && self.panes()==2 && together::recall(input) {
             self.board(0,Target::Current,land,input);
             return Vec::new();
@@ -2015,11 +2361,10 @@ impl Wheels {
         } else if input.keys_pressed & key::R != 0 {
             return vec![Order::Restart];
         }
-        let view_btn = if self.device == Device::Remote && !self.is_walking() { 0 } else { button::PLAY_PAUSE };
         if input.pressed & (button::R3 | view_btn) != 0 || input.keys_pressed & key::C != 0 {
             return vec![Order::ChangeView];
         }
-        let touched = self.device == Device::Touch
+        let touched = picked.is_none() && self.device == Device::Touch
             && input.pressed & button::A != 0
             && crate::glass::under(&page::action_box(wide, glass), wide, input);
         if self.is_walking() {
@@ -2073,21 +2418,25 @@ impl Wheels {
             if input.keys_pressed & key::TAB != 0 || (self.device == Device::Pad && input.pressed & button::UP != 0) {
                 self.explore.map_view = self.explore.map_view.next();
             }
-            if input.keys_pressed & key::T != 0 || (self.device == Device::Pad && input.pressed & button::RIGHT != 0) {
+            // While the strip of cars shows, the cross goes back and forth through them instead.
+            let cross = self.device == Device::Pad && self.cars.shown();
+            if input.keys_pressed & key::T != 0 || (self.device == Device::Pad && input.pressed & button::RIGHT != 0 && !cross) {
                 self.radio.turn();
                 if let Some(w) = &mut self.world {
                     w.save_dirty = true;
                 }
             }
-            if input.keys_pressed & key::G != 0 || (self.device == Device::Pad && input.pressed & button::LEFT != 0) {
+            if input.keys_pressed & key::G != 0 || (self.device == Device::Pad && input.pressed & button::LEFT != 0 && !cross) {
                 self.sky.cycle();
                 if let Some(w) = &mut self.world {
                     w.save_dirty = true;
                 }
             }
         }
-        if input.pressed & button::Y != 0 || input.keys_pressed & key::X != 0 {
-            self.change(land);
+        // On glass a thumb has the cap of the car in the corner and the strip itself; elsewhere one button is always the car,
+        // and while the strip shows the cross, Z or the ring goes back and forth through them.
+        if picked.is_none() && let Some(way) = cars::asked(self.device, input, self.cars.shown()) {
+            self.step_car(way, land);
         }
         Vec::new()
     }
@@ -2148,6 +2497,15 @@ impl Wheels {
         if let Some(heat) = &mut self.explore.kart && heat.start > 0 {
             heat.start -= 1;
             return;
+        }
+        // A stage is left at once by the full map, a walk, a boat or a flight: the plate goes, and that is all.
+        if self.in_stage(0) {
+            if self.explore.map_view == explore::MapView::Full {
+                self.leave_stage(0);
+            }
+            if self.is_walking() || self.craft().is_some() || self.jet_for(0).is_some() {
+                self.drop_stage(0);
+            }
         }
         if self.is_open_world() && !self.is_walking() && self.explore.map_view == explore::MapView::Full { return }
         // An aircraft cannot use the parked car's handbrake. Suspend just
@@ -2227,7 +2585,30 @@ impl Wheels {
         }
         self.hands.cruise = self.is_open_world();
         let pedals = self.hands.driving(&self.car,self.device,self.which);
+        self.learn(&pedals, country, DT);
         self.go(&pedals, land, country, others);
+    }
+
+    /// Once for each tick while driving: what is learned by doing, and how long it has been stuck.
+    fn learn(&mut self, pedals: &Pedals, country: Option<&dyn Country>, dt: f64) {
+        if !self.is_open_world() {
+            return;
+        }
+        self.cars.wind(dt);
+        let speed = (sq(self.car.vel.x) + sq(self.car.vel.z)).sqrt();
+        let steer = self.hands.turning().abs() > 0.3 && speed > 0.8;
+        // The brake counts while the car is moving or only just beginning to go back: a car brought to a stop has been braked.
+        let [go, brake] = [pedals.go > 0.2, speed > -0.5 && (pedals.go < -0.2 || pedals.brake > 0.3)];
+        let doing = [go, brake, steer, self.doing[3], self.doing[4], self.doing[5], self.doing[6]];
+        self.lessons.watch(doing, self.pressed, self.device, dt);
+        (self.doing, self.pressed) = ([false; 7], false);
+        let cover = country.map(|c| c.cover(self.car.pos.x, self.car.pos.z));
+        self.stuck.watch(
+            stuck::Now { power: pedals.go > 0.2, made: speed, at: [self.car.pos.x, self.car.pos.z], roof: self.car.att.up().y < 0.25,
+                water: cover.is_some_and(|c| c.water > 0.5) && self.loose.iter().any(|l| *l > 0.4),
+                trees: cover.is_some_and(|c| c.forest > 0.5) },
+            dt,
+        );
     }
 
     /// The same for whoever has other hands.
@@ -2239,6 +2620,11 @@ impl Wheels {
         if self.world.is_some() && !self.car.electrified() && self.explore.on_reserve() && pedals.go > 0.0 && self.car.speed() > 14.0 {
             pedals.go *= 0.25;
         }
+        let was = self.car.pos;
+        // What stands at the stages near the car: the feet of their arches, the cars and people at their starts.
+        let standing = if self.world.is_some() { self.stage_solids(was) } else { Vec::new() };
+        let joined: Vec<Solid> = if standing.is_empty() { Vec::new() } else { others.iter().copied().chain(standing).collect() };
+        let others = if joined.is_empty() { others } else { &joined[..] };
         self.near.look(self.car.pos, land);
         let (near, high) = (&self.near, self.car.floor().y);
         let (snow,wet) = if self.is_open_world() && self.marines.is_none() { road_weather(self.sky, self.car.pos, country) } else { (0.,0.) };
@@ -2280,6 +2666,11 @@ impl Wheels {
         } else {
             None
         };
+        if p2_at.is_some() {
+            self.stage_step(1, crate::course::tape::Held::default(), land);
+        } else {
+            self.drop_stage(1);
+        }
         self.loose = self.car.wheels.map(|w| w.loose);
         let wind = if self.is_open_world() { self.sky.wind() } else { crate::when::weather_over(land.map()).wind };
         self.trail.raise(&self.car, self.loose, self.time, wet, snow, wind);
@@ -2317,10 +2708,15 @@ impl Wheels {
                 self.events_tick();
             }
             self.race_tick();
+            self.stage_step(0, crate::rally::hands::held(pedals), land);
         }
         self.break_fences();
         road_film(&self.car, &mut self.wear, snow, washed);
         self.before = std::mem::replace(&mut self.now, Pose::of(&self.car));
+        if self.stuck.by_itself() && self.panes() == 1 {
+            // On its roof or in water for eight seconds: back on the nearest road by itself, at a stop.
+            self.recover_to_road(land);
+        }
     }
 
     /// Once for each picture: `blend` is how far on it is from one tick to the next.
@@ -2348,6 +2744,7 @@ impl Wheels {
         };
         self.follow.drive(&self.ride(), self.hands.look, scenic, self.world.is_some() && self.hands.back, dt);
         self.motor.follow(gears(self.which), &self.car, dt);
+        self.stages_follow(blend, dt);
     }
 
     pub(crate) fn follow_stage(&mut self, blend: f64, dt: f64, look: [f64;2], bend: f64) {

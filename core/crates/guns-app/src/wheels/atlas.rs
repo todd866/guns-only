@@ -350,6 +350,11 @@ impl Wheels {
     }
 
     pub(super) fn recover_pass(&mut self, seat: usize, land: &dyn Land) -> bool {
+        // In a stage, back onto its own line where the driver has got to. The clock runs on.
+        if self.explore.sprint.is_none() && self.explore.kart.is_none() && self.explore.pass_arrivals.is_none() && let Some((at, heading)) = self.stage_place(seat) {
+            self.reset_driver(seat, at, heading, land);
+            return true;
+        }
         if self.explore.pass_arrivals.is_none() || self.jet_for(seat).is_some() { return false }
         let Some(c) = self.world.as_ref().and_then(|w| w.companion.as_deref().or_else(|| w.parked_pilot())) else { return false };
         let (other,walker,route) = if seat == 0 {
@@ -448,7 +453,7 @@ impl Wheels {
     }
 
     // Solve only when a selection changes or the cursor stops moving.
-    fn preview_route(&mut self, land: &dyn Land) {
+    pub(super) fn preview_route(&mut self, land: &dyn Land) {
         let ex = &mut self.explore;
         ex.preview_pending = false;
         let trip = TRIPS[ex.selection].1;
@@ -541,16 +546,16 @@ impl Wheels {
                 self.explore.kart = None;
                 (super::odyssey::point(self.explore.rc_start(), [-2.,0.]),0.,Some(Sprint { gates, course:CourseKind::Odyssey, next:1,ticks:0 }))
             }
-            Trip::Rally if self.panes() > 1 => {
-                // Use the solo stage's surveyed line, including the gravel switchbacks.
-                let plan = crate::course::find("hatcher-pass")?;
-                let line = crate::course::Course::lay(&plan, land).ok()?.line;
-                let gates = std::array::from_fn(|i| line.at(line.length() * i as f64 / 3.0));
-                route = Some(super::navigation::Navigation::from_path(line.points)?);
-                (gates[0].0, gates[0].1, Some(Sprint { gates, course: CourseKind::Road(3), next: 1, ticks: 0 }))
-            }
+            // Hatcher Pass is a place now, as the other stages are: the way is laid to its arch, and nobody is moved.
+            // The clock begins there, when the arch is gone through.
             Trip::Rally => {
-                self.explore.launch_rally = true;
+                if !self.can_guide_car() { return None; }
+                let placed = self.stages.survey.iter().flat_map(|s| s.iter()).find(|p| p.name == super::stages::NAMES[super::stages::HATCHER])?;
+                let start = [self.car.pos.x, self.car.pos.z];
+                let nearby = sq(start[0] - placed.at[0]) + sq(start[1] - placed.at[1]) < sq(35.);
+                let nav = if nearby { None } else { Some(super::navigation::Navigation::plan(&land.built()?.roads, start, placed.at)?) };
+                self.cancel_planner(MapView::Mini);
+                self.explore.navigation = nav;
                 return Some(());
             }
             Trip::Roam(at, degrees) => {
@@ -605,6 +610,9 @@ impl Wheels {
             self.bring_party(land);
         }
         self.explore.map_view = MapView::Mini;
+        // Another place has been chosen: a stage is left at once.
+        self.drop_stage(0);
+        self.drop_stage(1);
         self.explore.notice = Some(Notice { title: name.into(), detail: self.which.label().into(), left: 3.0 });
         if let Some(world) = &mut self.world { world.cut = true; world.save_dirty = true }
         Some(())

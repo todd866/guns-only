@@ -7,7 +7,7 @@ const KEYS = {
   KeyG: 9, KeyH: 10, KeyR: 11, KeyT: 12, KeyC: 13, KeyP: 14, KeyI: 15, KeyJ: 16, KeyK: 17, KeyL: 18,
   KeyQ: 4, KeyE: 5, KeyX: 21, Tab: 22, ShiftLeft: 23, ShiftRight: 23,
   Enter: 19, NumpadEnter: 19, Escape: 20,
-  Digit1: 24, Digit2: 25, Digit3: 26, KeyB: 27, BracketLeft: 28, BracketRight: 29, KeyV: 30,
+  Digit1: 24, Digit2: 25, Digit3: 26, KeyB: 27, BracketLeft: 28, BracketRight: 29, KeyV: 30, KeyZ: 31,
   Digit8: 24, Digit9: 25, Digit0: 26, Numpad1: 24, Numpad2: 25, Numpad3: 26,
 };
 // Standard gamepad. Triggers 6 and 7 are axes.
