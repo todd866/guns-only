@@ -36,10 +36,13 @@ pub enum Page {
     Viewing,
     /// The photographs that were kept.
     Album,
+    /// What comes next, where the game opens and when a flight is over: see front.rs.
+    Front,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
+    SavedDrive,
     Resume,
     Restart,
     /// Everything there is to fly, on a page of its own: see [`Go`].
@@ -52,7 +55,7 @@ pub enum Choice {
     Mail,
     Album,
     View,
-    /// Help, size of text, units and buttons, on a page of their own.
+    /// Settings, on a page of their own: what is used, and the rest behind more.
     Comfort,
     /// Leave the first flight.
     Skip,
@@ -66,22 +69,28 @@ pub enum Choice {
     Sound,
     /// By thumb or by tilting the phone. Only a phone that can feel it has this.
     Steer,
+    /// The jet finds the way back and flies the circuit, for somebody with a remote to lean on.
+    Home,
+    /// Another station, or none, for a remote. Everybody else has a button for it.
+    Radio,
     Credits,
     End,
     /// Leave for the old game. Only the web page has one to go to.
     Classic,
+    /// The fight is over and he flies on where he is. While there is a fight.
+    KnockItOff,
+    HudScales,
+    PracticeSight,
+    Padlock,
 }
 
 /// For somebody who has been here a minute.
-const FIRST: [Choice; 7] =
-    [Choice::Resume, Choice::Skip, Choice::Comfort, Choice::View, Choice::Sound, Choice::End, Choice::Classic];
+const FIRST: [Choice; 6] = [Choice::Resume, Choice::Skip, Choice::Comfort, Choice::Sound, Choice::End, Choice::Classic];
 
-const CHOICES: [Choice; 10] = [
+const CHOICES: [Choice; 8] = [
     Choice::Resume,
     Choice::Restart,
     Choice::Else,
-    Choice::Album,
-    Choice::View,
     Choice::Sound,
     Choice::Comfort,
     Choice::Credits,
@@ -90,35 +99,31 @@ const CHOICES: [Choice; 10] = [
 ];
 
 /// In the helicopter, whose help and controls are its own.
-const IN_HELICOPTER: [Choice; 10] = [
+const IN_HELICOPTER: [Choice; 8] = [
     Choice::Resume,
     Choice::Restart,
     Choice::Else,
     Choice::HelicopterHelp,
     Choice::HelicopterControls,
-    Choice::View,
     Choice::Sound,
-    Choice::Credits,
     Choice::End,
     Choice::Classic,
 ];
 
 /// With two people in it. There is one picture, so there is no view to choose.
-const IN_CREW: [Choice; 11] = [
+const IN_CREW: [Choice; 9] = [
     Choice::Resume,
     Choice::Restart,
     Choice::Else,
     Choice::Seats,
     Choice::HelicopterHelp,
-    Choice::HelicopterControls,
     Choice::Leave,
     Choice::Sound,
-    Choice::Credits,
     Choice::End,
     Choice::Classic,
 ];
 
-const IN_CREW_ALONE: [Choice; 10] = [
+const IN_CREW_ALONE: [Choice; 9] = [
     Choice::Resume,
     Choice::Restart,
     Choice::Else,
@@ -126,30 +131,28 @@ const IN_CREW_ALONE: [Choice; 10] = [
     Choice::HelicopterHelp,
     Choice::HelicopterControls,
     Choice::Sound,
-    Choice::Credits,
     Choice::End,
     Choice::Classic,
 ];
 
 /// Backing up a C-17, by two people and by one.
-const ON_THE_RAMP: [Choice; 9] = [
+const ON_THE_RAMP: [Choice; 8] = [
     Choice::Resume,
     Choice::Restart,
     Choice::Else,
     Choice::Seats,
     Choice::Leave,
     Choice::Sound,
-    Choice::Credits,
     Choice::End,
     Choice::Classic,
 ];
-const ON_THE_RAMP_ALONE: [Choice; 8] =
-    [Choice::Resume, Choice::Restart, Choice::Else, Choice::Seats, Choice::Sound, Choice::Credits, Choice::End, Choice::Classic];
+const ON_THE_RAMP_ALONE: [Choice; 7] =
+    [Choice::Resume, Choice::Restart, Choice::Else, Choice::Seats, Choice::Sound, Choice::End, Choice::Classic];
 
 /// The same three with [`Choice::Steer`] after the sound.
-const FIRST_TILTS: [Choice; 8] = with_steer(&FIRST);
-const CHOICES_TILTS: [Choice; 11] = with_steer(&CHOICES);
-const IN_HELICOPTER_TILTS: [Choice; 11] = with_steer(&IN_HELICOPTER);
+const FIRST_TILTS: [Choice; 7] = with_steer(&FIRST);
+const CHOICES_TILTS: [Choice; 9] = with_steer(&CHOICES);
+const IN_HELICOPTER_TILTS: [Choice; 9] = with_steer(&IN_HELICOPTER);
 
 const fn with_steer<const N: usize, const M: usize>(all: &[Choice; N]) -> [Choice; M] {
     let mut out = [Choice::Steer; M];
@@ -180,6 +183,8 @@ pub enum Go {
     Back,
     /// A small aeroplane, and a gravel bar in the river.
     Gravel,
+    /// Low-level pylon air race over Alaskan water, against the clock and a ghost.
+    AirRace,
     About,
     /// Up beside somebody who is going round.
     Follow,
@@ -208,6 +213,7 @@ pub enum Go {
     /// One flies and one works the winch.
     Crew,
     Hover,
+    Storm,
     /// And the ones that somebody talks the player through.
     Still,
     Lift,
@@ -228,21 +234,45 @@ pub enum Go {
     Errand,
     /// Today, from door to door, from wherever he is in it. Its place in the menu is its own.
     Day,
+    /// A loose road against the clock.
+    Rally,
     /// A small one with four propellers, round a hangar.
     Drone,
     /// A jet behind it.
     Tow,
     /// Laps of the runway.
     Closed,
-    /// Against Halo, with a camera.
+    /// One aircraft against another with the gun, one after another, over whatever land is here. It is the first line of the
+    /// door and of FLY, and is kept by no word of a country.
+    Dogfight,
+    /// The practice with a camera, against Halo.
     Duel,
     /// One radio between two of them.
     NoRadio,
+    /// On foot in the hangar, up to four people against each other. Not in a browser.
+    Hangar,
+    /// In open space, flying a pod round an asteroid and into its tunnel. Not in a browser.
+    Space,
+    /// Two to four people in pods flying into the asteroid mine together. Not in a browser.
+    SpaceCoop,
+    /// Two to four people in pods fighting in the asteroid mine, first to ten. Not in a browser.
+    SpaceMatch,
+    MineLink,
+    /// Local invitation only. Both walkers stay in the loaded world.
+    Alyeska,
+    KartSprint,
+    GoldRun,
+    Lunar,
+    Mars,
+    Venus,
+    Astronaut,
+    Marines,
+    Viper,
 }
 
 impl Go {
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 47] = [
+    const WORDS: [(&str, Go); 60] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -250,6 +280,15 @@ impl Go {
         ("canyon-straight-in", Go::StraightIn),
         ("canyon-follow", Go::Follow),
         ("canyon-pair", Go::Pair),
+        ("canyon-hangar", Go::Hangar),
+        ("space-rock", Go::Space),
+        ("space-coop", Go::SpaceCoop),
+        ("space-arena", Go::SpaceMatch),
+        ("mine-link", Go::MineLink),
+        ("moon-rocks", Go::Lunar),
+        ("mars", Go::Mars),
+        ("venus", Go::Venus),
+        ("astronaut", Go::Astronaut),
         ("canyon-ramp", Go::Ramp),
         ("canyon-first", Go::First),
         ("canyon-school-about", Go::SchoolAbout),
@@ -265,6 +304,7 @@ impl Go {
         ("canyon-heli-rescue", Go::Rescue),
         ("canyon-heli-crew", Go::Crew),
         ("canyon-heli-free", Go::Hover),
+        ("canyon-storm", Go::Storm),
         ("alaska-heli-hover", Go::Still),
         ("alaska-heli-winch", Go::Lift),
         ("alaska-heli-dusk", Go::Dusk),
@@ -280,9 +320,11 @@ impl Go {
         ("alaska-drive", Go::Drive),
         ("alaska-errand", Go::Errand),
         ("alaska-day", Go::Day),
+        ("alaska-rally", Go::Rally),
         ("alaska-drone", Go::Drone),
         ("alaska-tow", Go::Tow),
         ("alaska-bar", Go::Gravel),
+        ("alaska-race", Go::AirRace),
         ("alaska-knik", Go::KnikArm),
         ("alaska-ramp-06", Go::Ramp06),
         ("alaska-off-24", Go::TakeOff24),
@@ -290,6 +332,7 @@ impl Go {
         ("alaska-break-06", Go::Break06),
         ("alaska-break-24", Go::Break24),
         ("alaska-palmer", Go::Palmer),
+        ("alaska-viper", Go::Viper),
     ];
 
     pub fn all() -> impl Iterator<Item = Go> {
@@ -309,6 +352,7 @@ impl Go {
             Go::Rescue => Sortie::winch(),
             Go::Crew => Crew::sortie(),
             Go::Hover => Sortie::home(),
+            Go::Storm => Sortie { speed: 26.0, height: 105.0, calm: true, livery: guns_core::Livery::Navy, ..Sortie::home() },
             Go::Still | Go::Lift | Go::Dusk | Go::Snow | Go::Auto => Scene::sortie(self.scene()?),
             _ => return None,
         })
@@ -318,7 +362,7 @@ impl Go {
     pub fn craft(self) -> Craft {
         if self.sortie().is_some() {
             Craft::Heron
-        } else if self == Go::Gravel {
+        } else if matches!(self, Go::Gravel | Go::AirRace) {
             Craft::Cub
         } else if self.word().is_some_and(|w| w.starts_with("canyon-school")) {
             Craft::Swift
@@ -373,7 +417,7 @@ impl Go {
     pub fn runway(self) -> Option<[&'static str; 2]> {
         match self {
             Go::TakeOff24 | Go::Break24 => Some(["Elmendorf", "24"]),
-            Go::Ramp06 | Go::TakeOff06 | Go::Break06 => Some(["Elmendorf", "06"]),
+            Go::Viper | Go::Ramp06 | Go::TakeOff06 | Go::Break06 => Some(["Elmendorf", "06"]),
             Go::Palmer => Some(["Palmer", "34"]),
             _ => None,
         }
@@ -384,22 +428,33 @@ impl Go {
         match self {
             Go::Photographs => "PHOTOGRAPHS FOR DOT",
             Go::Push => "THE PUSH",
-            Go::Duel => "DOGFIGHT WITH HALO",
+            Go::Dogfight => "DOGFIGHT",
+            Go::Duel => "FIGHT WITH HALO, NO GUNS",
             Go::Low => "THE LOW ROUTE",
             Go::Flypast => "SIX SECONDS AT THE FAIR",
             Go::Lead => "LEAD SOMEBODY",
             Go::Trail => "TRAIL DEPARTURE",
             Go::About | Go::SchoolAbout => "FLY ABOUT",
-            Go::Follow => "JOIN UP, IN THE F-22",
+            Go::Follow => "JOIN UP, IN THE F-15EX",
             Go::SchoolFollow => "JOIN UP, IN THE TRAINER",
             Go::Pair => "JOIN UP",
             Go::Back => "BACK UP A C-17",
             Go::Drive => "DRIVE ABOUT",
+            Go::Alyeska => "ALYESKA",
+            Go::Marines => "ROBOT MARINES",
+            Go::KartSprint => "RUNWAY KARTS",
+            Go::GoldRun => "GOLD RUN",
+            Go::Lunar => "MOON ROCKS",
+            Go::Mars => "MARS EXPEDITION",
+            Go::Venus => "VENUS CLOUD BASE",
+            Go::Astronaut => "ASTRONAUT TRAINING",
             Go::Day => "THE DAY",
             Go::Errand => "THROUGH THE GATE TO THE JET",
+            Go::Rally => "RALLY OVER HATCHER PASS",
             Go::Drone => "RACE A SMALL DRONE",
             Go::Tow => "TOW A JET",
             Go::Gravel => "LAND ON A GRAVEL BAR",
+            Go::AirRace => "AIR RACE",
             Go::Ramp => "FROM THE RAMP",
             Go::TakeOff | Go::SchoolOff => "TAKE OFF",
             Go::Land if learner => "LEARN TO LAND",
@@ -409,7 +464,13 @@ impl Go {
             Go::Loop => "THE LOOP",
             Go::Closed => "LAPS OF THE RUNWAY",
             Go::NoRadio => "ONE RADIO, NO TALKING",
+            Go::Hangar => "FOUR PLAYERS, IN THE HANGAR",
+            Go::Space => "MINE",
+            Go::SpaceCoop => "MINE CO-OP",
+            Go::SpaceMatch => "MINE ARENA",
+            Go::MineLink => "MINE LINK",
             Go::KnikArm => "OVER THE KNIK ARM",
+            Go::Viper => "F-16 CIRCUIT",
             Go::Ramp06 => "FROM THE RAMP",
             Go::TakeOff24 => "TAKE OFF, RUNWAY 24",
             Go::TakeOff06 => "TAKE OFF, RUNWAY 06",
@@ -421,6 +482,7 @@ impl Go {
             Go::Rescue => "RESCUE A SWIMMER",
             Go::Crew => "THE HOIST",
             Go::Hover => "FLY ABOUT",
+            Go::Storm => "STORM WINGS",
             Go::Still => "LEARN TO HOVER",
             Go::Lift => "WINCH BY VOICE",
             Go::Dusk => "WINCH IN THE DARK",
@@ -431,7 +493,7 @@ impl Go {
 
     /// There is something for a second person to do in it.
     pub fn takes_two(self) -> bool {
-        matches!(self, Go::Crew | Go::Back | Go::Pair | Go::NoRadio | Go::Tow)
+        matches!(self, Go::Crew | Go::Back | Go::Pair | Go::NoRadio | Go::Tow | Go::AirRace | Go::SpaceCoop | Go::SpaceMatch | Go::GoldRun)
     }
 
     /// What the player does, in one plain line. Nothing in it that the flight does not do.
@@ -439,22 +501,39 @@ impl Go {
         match self {
             Go::Photographs => "FLY PAST A PHOTOGRAPHER AND SEE THE PICTURE",
             Go::Low => "DOWN A RIVER AS LOW AS YOU DARE",
+            Go::Dogfight => "GET BEHIND HIM WITH THE GUN. ONE AFTER ANOTHER",
             Go::Duel => "PUT THE CIRCLE ON HIM AND HOLD IT. NO WEAPONS",
             Go::Flypast => "BE OVER THE FAIR ON THE LAST NOTE OF THE SONG",
             Go::Gravel => "LOOK A RIVER BAR OVER, LAND ON IT AND LEAVE AGAIN",
+            Go::AirRace => "PYLONS OVER THE WATER, AGAINST THE CLOCK",
             Go::Push => "WAIT WITH NINETY OTHERS AND LEAVE ON THE SECOND",
             Go::Lead => "TURN GENTLY, WITH SOMEBODY ON YOUR WING",
             Go::Trail => "INTO CLOUD BEHIND ANOTHER JET, BY THE CLOCK",
             Go::Follow => "COME UP BESIDE A LEADER WHO IS TURNING",
             Go::Crew => "ONE FLIES AND ONE WORKS THE HOIST",
             Go::Back => "ONE BACKS A C-17 UP, ONE TELLS IT WHEN TO STOP",
+            Go::Day => "DRIVE TO YOUR JET, FLY IT AND DRIVE HOME",
             Go::Errand => "ON FOOT AND BY TRUCK: SHOW YOUR CARD AT THE GATE",
+            Go::Rally => "THREE MINUTES OF LOOSE ROAD, AGAINST THE CLOCK",
             Go::Drone => "ROUND A HANGAR, AGAINST ONE THAT FLIES ITSELF",
-            Go::Drive => "DRIVE A TUG OR A TRUCK, AS FAR AS ANCHORAGE",
+            Go::Alyeska => "SKI OR SNOWBOARD TOGETHER",
+            Go::Marines => "TAKE THE TANK FROM THE BEACH INTO TOWN",
+            Go::KartSprint => "RACE TWO KARTS DOWN THE RUNWAY",
+            Go::Mars => "VISIT TWO MARS STATIONS AND SAMPLE THE RED PLANET",
+            Go::Venus => "LAND ON A FLOATING BASE AND PICK UP CLOUD SAMPLES",
+            Go::Astronaut => "LAND AND TEST THE ROVERS ON THE ALASKA RANGE",
+            Go::Lunar => "LAND A SHIP AND BRING BACK THREE KINDS OF MOON ROCK",
+            Go::GoldRun => "CUT GOLD AND FILL THE BAY WITH TWO MINING PODS",
+            Go::Drive => "EXPLORE ALASKA OR RACE. A ON PAD 2 TO JOIN",
             Go::Tow => "TOW A JET INTO LINE WITHOUT HITTING ANYTHING",
             Go::Pair => "ONE LEADS THE TURN AND ONE JOINS UP",
             Go::NoRadio => "TALK WITH YOUR HANDS AND SEE WHAT HE TOOK IT FOR",
-            Go::Land => "ROUND THE FIELD AND DOWN, IN THE F-22",
+            Go::Hangar => "FIRST TO TEN. THE COMPUTER TAKES THE EMPTY PLACES",
+            Go::Space => "FLY A POD ROUND AN ASTEROID AND INTO ITS TUNNEL",
+            Go::SpaceCoop => "TWO TO FOUR PODS INTO THE ASTEROID MINE TOGETHER",
+            Go::MineLink => "MINE TOGETHER ON MAC AND APPLE TV",
+            Go::SpaceMatch => "FIRST TO TEN. BLAST THE ROCK",
+            Go::Land => "ROUND THE FIELD AND DOWN, IN THE F-15EX",
             Go::SchoolFollow => "CUT THE CORNER AND COME UP BESIDE A LEADER",
             Go::Loop => "UP, OVER AND ROUND, WITH AN INSTRUCTOR BEHIND YOU",
             Go::Closed => "TOUCH THE RUNWAY AND GO ROUND, THREE TIMES",
@@ -463,6 +542,7 @@ impl Go {
             Go::Clearing => "DOWN BETWEEN THE TREES",
             Go::Ship => "DOWN ON A DECK THAT MOVES",
             Go::Rescue => "HOLD STILL OVER A SWIMMER WHILE THE WINCH WORKS",
+            Go::Storm => "LEAVE THE AIRFIELD AND FREE THE VALLEY DRAKES",
             Go::Lift => "YOU CANNOT SEE HIM. GO WHERE THE VOICE SAYS",
             Go::Dusk => "THE SAME BY VOICE, WITH LITTLE LIGHT LEFT",
             Go::Snow => "LAND BEFORE THE SNOW YOU BLOW UP HIDES THE GROUND",
@@ -534,6 +614,7 @@ impl Reader {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Menu {
+    pub saved_drive: bool,
     pub page: Page,
     /// The line of the pause menu that is lit.
     pub item: usize,
@@ -546,27 +627,80 @@ pub struct Menu {
     /// By a crew of two; and more than one person is playing.
     pub crew: bool,
     pub several: bool,
+    /// The expedition is on the surface with a rover for each driver.
+    pub rover_pair: bool,
     /// It is the C-17 on the ground.
     pub backs: bool,
     /// There are days of a campaign to begin at a desk.
     pub mail: bool,
     /// And one of them goes from door to door.
     pub day: Daily,
+    /// There is a front door to go back to.
+    pub fronted: bool,
+    pub return_to: Option<&'static str>,
+    pub driving: bool,
     /// The phone can feel how it is held.
     pub tilts: bool,
+    /// There are photographs kept over this map.
+    pub album: bool,
+    /// There is a radio to turn, and a view that is not in the usual lines, for somebody with a remote or phone.
+    pub radio: bool,
+    pub home: bool,
+    pub views: bool,
+    /// A fight is on: it can be knocked off from here.
+    pub fight: bool,
+    pub practice: bool,
+    pub reference: Option<&'static str>,
 }
 
 impl Menu {
     pub fn choices(&self) -> Vec<Choice> {
+        if self.driving {
+            // core/lean/Couch.lean enumerates all eight TV layouts.
+            let mut rows = vec![Choice::Resume];
+            if self.several { rows.push(Choice::Seats); }
+            rows.push(Choice::Restart);
+            if self.several { rows.push(Choice::Leave); }
+            if self.views { rows.push(Choice::View); }
+            if self.radio { rows.push(Choice::Radio); }
+            rows.extend([Choice::Comfort, Choice::End]);
+            return rows;
+        }
         let mut all = self.usual().to_vec();
+        if self.saved_drive { all.insert(0, Choice::SavedDrive); }
+        if self.rover_pair {
+            all.insert(1, Choice::Leave);
+        }
         if !self.first {
             let day: &[Choice] = match self.day {
                 Daily::None => &[],
+                Daily::Offered | Daily::Begun if self.fronted => &[],
                 Daily::Offered | Daily::Begun => &[Choice::Day],
                 Daily::Walks => &[Choice::Flight, Choice::EndDay],
                 Daily::Flies => &[Choice::Day, Choice::EndDay],
             };
-            all.splice(1..1, day.iter().copied().chain(self.mail.then_some(Choice::Mail)));
+            let mail = self.mail && (!self.fronted || matches!(self.day, Daily::Walks | Daily::Flies));
+            all.splice(1..1, day.iter().copied().chain(mail.then_some(Choice::Mail)));
+        }
+        if self.home {
+            all.insert(1, Choice::Home);
+        }
+        if self.fight {
+            all.insert(1, Choice::KnockItOff);
+        }
+        if let Some(sound) = all.iter().position(|c| *c == Choice::Sound) {
+            // Keep the fight within eight rows. Sound is also on the first settings page.
+            if self.fight {
+                all[sound] = Choice::HudScales;
+            } else if self.reference.is_some() {
+                all[sound] = Choice::Padlock;
+            } else if self.practice {
+                all.insert(sound, Choice::PracticeSight);
+            }
+            all.splice(
+                sound..sound,
+                self.album.then_some(Choice::Album).into_iter().chain(self.views.then_some(Choice::View)).chain(self.radio.then_some(Choice::Radio)),
+            );
         }
         all
     }
@@ -593,7 +727,7 @@ impl Menu {
 
     /// The line that is lit.
     pub fn lit(&self) -> Choice {
-        self.choices()[self.item]
+        self.choices().get(self.item).copied().unwrap_or(Choice::Resume)
     }
 
     pub fn pause(&mut self) {
@@ -616,8 +750,53 @@ impl Menu {
         if p.back {
             return Some(Choice::Resume);
         }
-        p.choose.then_some(self.choices()[self.item])
+        p.choose.then(|| self.lit())
     }
+}
+
+#[test]
+fn every_pause_row_selects_what_it_shows_and_back_resumes() {
+    for flags in 0u32..1024 {
+        let [classic, tilts, several, album, radio, home, views, fight, mail, fronted] =
+            [1,2,4,8,16,32,64,128,256,512].map(|n| flags & n != 0);
+        for mode in 0..7 {
+            let mut menu = Menu { page: Page::Paused, classic, tilts, several, album, radio, home, views, fight, mail, fronted,
+                first: mode == 1, crew: mode == 2, backs: mode == 3, helicopter: mode == 4, driving: mode == 5, rover_pair: mode == 6 && several, ..Default::default() };
+            let rows = menu.choices();
+            assert_eq!(rows[0], Choice::Resume);
+            for (i, &row) in rows.iter().enumerate() {
+                assert_eq!(menu.item, i);
+                assert_eq!(menu.lit(), row);
+                assert_eq!(menu.press(Presses { choose: true, ..Default::default() }), Some(row));
+                assert_eq!(menu.press(Presses { back: true, ..Default::default() }), Some(Choice::Resume));
+                menu.press(Presses { down: true, ..Default::default() });
+            }
+            assert_eq!(menu.item, rows.len() - 1);
+            for _ in &rows { menu.press(Presses { up: true, ..Default::default() }); }
+            assert_eq!(menu.item, 0);
+        }
+    }
+}
+
+#[test]
+fn tv_drive_navigation_matches_lean() {
+    let mut out = String::new();
+    for flags in 0u32..8 {
+        let [several, views, radio] = [4, 2, 1].map(|n| flags & n != 0);
+        let menu = Menu { page: Page::Paused, driving: true, several, views, radio, ..Default::default() };
+        let rows = menu.choices();
+        out.push_str(&rows.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>().join(" "));
+        out.push('\n');
+        for item in 0..rows.len() {
+            let [up, down] = [true, false].map(|up| {
+                let mut m = Menu { item, ..menu };
+                m.press(Presses { up, down: !up, ..Default::default() });
+                m.item
+            });
+            out.push_str(&format!("{up} {down}\n"));
+        }
+    }
+    assert_eq!(out, include_str!("../../../lean/vectors/drive.txt"));
 }
 
 #[cfg(test)]
@@ -668,5 +847,35 @@ mod tests {
         menu.pause();
         assert_eq!((menu.page, menu.item), (Page::Paused, 0));
         assert_eq!(menu.press(Presses { back: true, ..Default::default() }), Some(Choice::Resume));
+    }
+
+    #[test]
+    fn every_native_pause_menu_is_at_most_eight_rows() {
+        for (first, helicopter, crew, several, backs, fight) in [
+            (false, false, false, false, false, false),
+            (false, false, false, false, false, true),
+            (true, false, false, false, false, false),
+            (false, true, false, false, false, false),
+            (false, true, true, false, false, false),
+            (false, true, true, true, false, false),
+            (false, false, false, false, true, false),
+            (false, false, false, true, true, false),
+        ] {
+            let menu = Menu {
+                page: Page::Paused,
+                fronted: true,
+                first,
+                helicopter,
+                crew,
+                several,
+                backs,
+                fight,
+                day: Daily::Offered,
+                mail: true,
+                ..Default::default()
+            };
+            let choices = menu.choices();
+            assert!(choices.len() <= 8, "too many pause rows ({}): {choices:?}", choices.len());
+        }
     }
 }

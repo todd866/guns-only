@@ -1,20 +1,21 @@
 //! Leaving the runway and coming back to it as a crew would: which leg of the circuit the jet is on, and
 //! where it should be going on that leg.
 //!
-//! The take-off speeds are those on the line-up card printed in the US Air Force's report on an F-22 that
-//! settled back onto the runway at Fallon in 2018: rotate at 136 knots, fly at 163, on full dry power. The
+//! The take-off speeds of the browser game's F-22 are those on the line-up card printed in the US Air Force's report
+//! on one that settled back onto the runway at Fallon in 2018: rotate at 136 knots, fly at 163, on full dry power. The
 //! overhead break is the one in the F-22's operating rules: initial at 300 knots, a level turn over the
 //! touchdown point, 200 to 250 knots downwind, wheels down before base, and wings level a mile out at 250
-//! feet. Which side it is flown on, and how high, belongs to the runway.
+//! feet. Which side it is flown on, and how high, belongs to the runway. How far out the downwind leg is belongs to the
+//! jet: one that lands faster needs more room for the last turn.
 //!
 //! Nothing here touches the jet. It says what to do; hands, or the pilot who helps a single thumb, do it.
 
 use crate::runway::{self, AIM, Runway};
 use guns_core::V3;
 use guns_core::frame::{ApproachFrame, Leg};
-use guns_core::math::{G0, PI, TAU, atan2, cos, remainder, sin, tan};
+use guns_core::math::{G0, PI, TAU, atan2, cos, remainder, sin, smoothstep, tan};
 use guns_core::units::{FT, KT, NM, deg};
-use guns_flight::{Jet, Power, Stick, f22};
+use guns_flight::{Handling, Jet, Power, Stick};
 
 pub const INITIAL_SPEED: f64 = 300.0 * KT;
 pub const INITIAL_FROM: f64 = 3.0 * NM;
@@ -24,8 +25,10 @@ const BREAK_BANK: f64 = 72.0;
 const DOWNWIND_SPEED: f64 = 200.0 * KT;
 /// How far to the side the way home passes the runway: two turns' radius.
 const HOME_ASIDE: f64 = 4_000.0;
-/// How far to the side the downwind leg is flown.
+/// How far to the side the downwind leg is flown, by a jet that lands at this speed or slower. The room for a turn grows with
+/// the square of it.
 const ASIDE: f64 = 1_900.0;
+const ASIDE_AT: f64 = 150.0 * KT;
 /// The wheels may not travel faster than this. The F-22's own limit is not public.
 pub const GEAR_LIMIT: f64 = 250.0 * KT;
 /// Height at which a climbing jet will not settle back, and the wheels may come up.
@@ -40,7 +43,14 @@ pub fn rotate_speed(jet: &Jet) -> f64 {
     if let Some(w) = &jet.worn {
         return w.rotate;
     }
-    136.0 * KT * (jet.mass / f22::FIGHTING_KG).sqrt()
+    jet.frame.rotate * (jet.mass / jet.frame.fighting_kg()).sqrt()
+}
+
+/// How far to the side this jet flies its downwind leg.
+fn aside(jet: &Jet) -> f64 {
+    if jet.worn.is_some() || jet.law == Handling::Original { return ASIDE; }
+    let faster = jet.approach_speed() / ASIDE_AT;
+    ASIDE * (faster * faster).clamp(1.0, 1.4)
 }
 
 /// Whether, after landing, the nose should still be held up for the wing to do the slowing.
@@ -103,10 +113,12 @@ pub struct Circuit {
 /// The closed pattern as it is taught for a T-38: AETCMAN 11-251, *T-38C Flying Fundamentals*, 10 September 2024, 4.5.
 /// Knots at least to pull up with, and never less than while turning; what to have on the way back; how far from the runway
 /// to be there (1.1 to 1.3 miles); and the bank to climb round at.
-pub const PULL_UP: f64 = 240.0 * KT;
+pub const PULL_UP: f64 = guns_core::frame::swift_card::PULL_UP_KT * KT;
 pub const SLOWEST: f64 = 200.0 * KT;
 pub const BACK: f64 = 220.0 * KT;
 pub const SPACING: f64 = 1.2 * NM;
+/// A downwind leg a little too near or too wide is put right on the way. One far out is the pilot's own, and he pays for it.
+const PUTS_RIGHT: f64 = 0.1 * NM;
 /// Metres over the runway to speed up at.
 const LOW: f64 = 45.0;
 
@@ -153,7 +165,10 @@ impl Circuit {
         self.turns &= self.leg == was;
         let settled = self.leg == Leg::Downwind && (self.settled || jet.lift_bank().abs() < deg(10.0));
         if settled && !self.settled {
-            self.gap = runway.place(jet.pos).cross.abs();
+            // As far out as his pull left him, give or take what anybody would put right on the way down.
+            let left = runway.place(jet.pos).cross.abs();
+            let off = SPACING - left;
+            self.gap = left + off.clamp(-PUTS_RIGHT, PUTS_RIGHT) * (1.0 - smoothstep(off.abs(), 1.5 * PUTS_RIGHT, 3.0 * PUTS_RIGHT));
         }
         self.settled = settled;
         let along = runway.off_heading(jet.vel.heading()).abs() < deg(8.0) && runway.place(jet.pos).cross.abs() < 400.0;
@@ -203,7 +218,7 @@ impl Circuit {
         // Toward a line beside the runway's, flown at an angle that closes as the line does.
         let onto = |track: f64, right_of_it: f64| track - (right_of_it / 2_000.0).clamp(-1.0, 1.0) * deg(50.0);
         let side = if runway.break_left { -1.0 } else { 1.0 };
-        let aside = if self.closed { SPACING } else { ASIDE };
+        let aside = if self.closed { SPACING } else { aside(jet) };
         Some(match self.leg {
             // Low and level until it is fast enough, and then up and round.
             Leg::Away if self.closed => {
@@ -244,7 +259,7 @@ impl Circuit {
             Leg::Break => {
                 // About 3 G to begin with, eased as the speed comes off, so that the turn ends the right
                 // distance from the runway.
-                let bank = atan2(speed_now * speed_now, G0 * 0.5 * ASIDE).min(deg(BREAK_BANK));
+                let bank = atan2(speed_now * speed_now, G0 * 0.5 * aside).min(deg(BREAK_BANK));
                 Guide { bank: side * bank, climb: level_at(runway.circuit), speed: DOWNWIND_SPEED }
             }
             Leg::Downwind => {
@@ -253,7 +268,7 @@ impl Circuit {
                 let track = match self.closed {
                     true if self.settled => onto(back, side * self.gap - at.cross),
                     true => back,
-                    false => onto(back, side * ASIDE - at.cross),
+                    false => onto(back, side * aside - at.cross),
                 };
                 // Down to the speed of the last turn by the time it begins, when somebody means to keep to 45 degrees in it.
                 let slow = DOWNWIND_SPEED.min(if self.closed { 1.15 } else { 1.35 } * jet.approach_speed());

@@ -1,7 +1,7 @@
 //! What a helicopter does that nothing else does.
 
 use crate::*;
-use guns_core::units::{FT, to_deg};
+use guns_core::units::{FT, deg, to_deg};
 
 fn easy(helo: &mut Helo, hands: &mut Hands, ask: &Ask, wind: V3) {
     let sticks = hands.sticks(ask, helo, &plain);
@@ -93,13 +93,14 @@ fn sinking_into_its_own_wake_is_not_cured_with_power_but_by_flying_out() {
         // Down on a lever well below the hover's until it is in it, straight down.
         let mut i = 0;
         while -helo.vel.y < 8.5 && i < ticks(20.0) {
-            let ask = Ask { help: Help::Steady, lever: hover - 0.17, pitch: -0.012 * (0.0 - helo.vel.z), roll: -0.012 * helo.vel.x, ..Default::default() };
+            // Level, by an attitude a lesson holds: the pilot's own law holds nothing, and this is about the rotor.
+            let ask = Ask { attitude: Some((-deg(22.0) * 0.012 * (0.0 - helo.vel.z), -deg(40.0) * 0.012 * helo.vel.x)), lever: hover - 0.17, ..Default::default() };
             easy(&mut helo, &mut hands, &ask, V3::ZERO);
             i += 1;
         }
         for i in 0..ticks(9.0) {
             let (lever, pitch) = cure(i as f64 * DT);
-            let ask = Ask { help: Help::Steady, lever: hover + lever, pitch, roll: -0.012 * helo.vel.x, ..Default::default() };
+            let ask = Ask { attitude: Some((deg(22.0) * pitch, -deg(40.0) * 0.012 * helo.vel.x)), lever: hover + lever, ..Default::default() };
             easy(&mut helo, &mut hands, &ask, V3::ZERO);
             ring = ring.max(helo.rotor.ring);
         }

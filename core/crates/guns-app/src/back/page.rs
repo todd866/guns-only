@@ -152,8 +152,8 @@ fn to_try(o: &mut Overlay, b: &Back, v: &View, k: f32) {
 /// Nothing is said twice: see [`to_try`].
 fn hint(b: &Back, [driver, ramp]: [bool; 2]) -> String {
     let press = match b.pilot.map_or(Device::None, |i| b.devices[i]) {
-        Device::Pad => "A",
-        Device::Remote => "CLICK",
+        Device::Pad => "Ⓐ",
+        Device::Remote => "MIDDLE",
         Device::Touch => "TAP",
         _ => "SPACE",
     };
@@ -202,8 +202,8 @@ fn paint(o: &mut Overlay, b: &Back, v: &View) {
 fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
     let device = b.master.map_or(Device::None, |i| b.devices[i]);
     let keys = match device {
-        Device::Pad => ["X", "Y", "RB", "A", "B"],
-        Device::Remote => ["LEFT", "TOP", "BELOW", "CLICK", "RIGHT"],
+        Device::Pad => ["Ⓧ", "Ⓨ", "RB", "Ⓐ", "Ⓑ"],
+        Device::Remote => ["LEFT", "FAR SIDE", "NEAR SIDE", "MIDDLE", "RIGHT"],
         Device::Touch => [""; 5],
         _ => ["J", "I", "H", "K", "L"],
     };
@@ -225,7 +225,8 @@ fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
     }
     let look = match device {
         Device::Pad => "LEFT STICK: LOOK AT A WING",
-        Device::Remote | Device::Touch => "SLIDE: LOOK AT A WING",
+        Device::Remote => "REST A THUMB ON THE RING: LOOK AT A WING",
+        Device::Touch => "SLIDE: LOOK AT A WING",
         _ => "A, D: LOOK AT A WING",
     };
     if b.look == Look::Back && b.time < 25.0 && !tries(b, v)[1] {
@@ -331,8 +332,8 @@ pub(crate) fn card(o: &mut Overlay, title: &str, rows: &[(String, bool)], foot: 
 
 fn keys(device: Device) -> [&'static str; 2] {
     match device {
-        Device::Pad => ["A", "X"],
-        Device::Remote => ["CLICK", "PLAY"],
+        Device::Pad => ["Ⓐ", "Ⓧ"],
+        Device::Remote => ["MIDDLE", "PLAY / PAUSE"],
         Device::Touch => ["TAP LEFT", "TAP RIGHT"],
         _ => ["ENTER", "R"],
     }
@@ -357,9 +358,9 @@ fn done(o: &mut Overlay, b: &Back, k: f32) {
 
 fn who(crew: Crew, two: bool, device: Device) -> [&'static str; 2] {
     match crew {
-        Crew::Drives if two => ["DRIVE", "The other one stands on the ramp and tells you where to go."],
+        Crew::Drives if two => ["DRIVE", "Back up while your partner guides you from the ramp."],
         Crew::Drives => ["DRIVE", "Somebody on the ramp tells you where to go."],
-        Crew::OnTheRamp if two => ["STAND ON THE RAMP", "Tell the other one where to go."],
+        Crew::OnTheRamp if two => ["STAND ON THE RAMP", "Guide the driver and call out when to stop."],
         Crew::OnTheRamp => ["STAND ON THE RAMP", "Tell the pilot where to go. He can't see any of it."],
         Crew::Both if matches!(device, Device::Keyboard | Device::None) => ["TWO PEOPLE", "Arrows and space drive. A, D, H, I, J, K and L talk."],
         Crew::Both => ["TWO PEOPLE", "The other one presses any button to join."],
@@ -383,13 +384,29 @@ pub fn choices(wide: f32, glass: Option<Glass>) -> [[f32; 4]; 3] {
 
 fn choosing(o: &mut Overlay, b: &Back, v: &View, k: f32) {
     let areas = choices(o.width, v.glass);
+    let pads = b.many() == 2 && v.glass.is_none() && b.devices[..2].iter().all(|&d| d == Device::Pad);
+    if pads {
+        let [left, top, right, _] = areas[0];
+        o.panel([left-18.,top-120.], [right-left+36.,areas[1][3]-top+214.], 14., [0.008,0.019,0.032,0.94]);
+    }
     let from = o.mark();
     o.text("BACK UP A C-17", [o.width * 0.5, areas[0][1] - 50.0 * k], Align::Middle, fit("BACK UP A C-17", 40.0 * k, o.width - SAFE), WHITE);
     o.shade_since(from, EDGE);
+    if pads {
+        let hint = "EITHER PLAYER   D-PAD SELECT   A TAKE ROLE";
+        let mark = o.mark();
+        o.text(hint, [o.width*0.5, areas[1][3]+62.], Align::Middle, fit(hint, 26., o.width-2.*SAFE), WHITE);
+        o.shade_since(mark, EDGE);
+    }
     for (i, [left, top, right, foot]) in areas.into_iter().take(b.choices(v.glass)).enumerate() {
         let [name, says] = who(Crew::ALL[i], b.many() > 1, b.devices[0]);
         let lit = i == b.lit;
-        o.panel([left, top], [right - left, foot - top], 12.0, faded(CARD, if lit { 1.25 } else { 0.8 }));
+        let fill = match (pads,lit) {
+            (true,true) => [0.028,0.105,0.139,1.],
+            (true,false) => [0.015,0.037,0.052,1.],
+            (false,_) => faded(CARD, if lit { 1.0 } else { 0.8 }),
+        };
+        o.panel([left, top], [right - left, foot - top], 12.0, fill);
         if lit {
             o.line([left + 14.0, top + 22.0 * k], [left + 14.0, foot - 22.0 * k], 6.0, GREEN);
         }

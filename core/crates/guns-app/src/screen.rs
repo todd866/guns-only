@@ -6,6 +6,7 @@ use crate::craft::{Craft, CraftAssets};
 use crate::camera::as_wide;
 use crate::mission::camera_work::EXPOSURES;
 use crate::land::Terrain;
+use crate::menu::Page;
 use crate::pace::Pace;
 use crate::timing::Cost;
 use crate::when::weather_over;
@@ -13,7 +14,7 @@ use guns_core::math::smoothstep;
 use guns_core::{Frame, Held};
 use guns_metalfx::Scaler;
 use guns_render::darkroom::{Copying, Dissolve, Print, kept};
-use guns_render::{CloudField, Darkroom, Gpu, GpuError, OverlayPass, Quality, Renderer, Scene, Seat, wgpu};
+use guns_render::{Camera, CloudField, Darkroom, Gpu, GpuError, Light, Overlay, OverlayPass, Quality, Renderer, Scene, Seat, Weather, wgpu};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +24,7 @@ use web_time::Instant;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Shown,
-    /// The display had nothing to draw on this time; try again at the next.
+    /// The last picture still fits, or the display had nothing to draw on. Keep taking input.
     Skipped,
     /// The graphics card is gone.
     Lost,
@@ -48,6 +49,38 @@ const SETTLE: u32 = 6;
 /// Seconds that one picture takes to give way to another.
 const DISSOLVE: f64 = 0.6;
 
+/// The simulation is frozen on these pages. Compare the actual lettering and strokes so
+/// a change of focus, a notice fading out or a controller arriving still wakes the display.
+#[derive(PartialEq)]
+struct Still {
+    page: Page,
+    size: (u32, u32),
+    camera: Camera,
+    light: Light,
+    seat: Seat,
+    weather: Weather,
+    exposure: f32,
+    time: f64,
+    photo: Option<Exposing>,
+    overlay: Overlay,
+}
+
+impl Still {
+    fn picture(app: &App, size: (u32, u32), developing: &Developing) -> Option<Self> {
+        let page = app.page();
+        if !(matches!(page, Page::Paused | Page::Album) || app.stands_still())
+            || app.panes() != 1 || app.in_hall() || app.in_resort() || app.in_space() || app.bound_for().is_some() {
+            return None;
+        }
+        let photo = app.exposing(size);
+        if photo.is_some() && (developing.of != photo || developing.room.as_ref().is_none_or(|r| r.taken() < EXPOSURES)) {
+            return None;
+        }
+        let Scene { camera, light, seat, weather, exposure, time, .. } = app.scene();
+        Some(Self { page, size, camera, light, seat, weather, exposure, time, photo, overlay: app.overlay(size) })
+    }
+}
+
 pub struct Screen {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -68,6 +101,8 @@ pub struct Screen {
     /// The graphics card has stopped, and nothing drawn is seen any more.
     gone: Arc<AtomicBool>,
     shown: u64,
+    changed_at: Option<u64>,
+    still: Option<Still>,
     /// Where the files are, if they are on a disk, for those that are read only when they are wanted.
     folder: Option<PathBuf>,
     reading: Vec<(Craft, JoinHandle<Result<CraftAssets, String>>)>,
@@ -75,7 +110,45 @@ pub struct Screen {
     waiting: Vec<(Craft, Result<CraftAssets, String>)>,
 }
 
+impl App {
+    /// Shared by the native screen and moving offscreen controller checks.
+    /// Still photographs keep the exact, synchronous terrain shadow path.
+    pub fn prepare_live_frame(&self, renderer: &mut guns_render::Renderer) {
+        renderer.land.next = self.next_eye();
+        // Somebody is watching from here on.
+        renderer.land.next_sun = self.next_sun();
+        renderer.land.at_once = false;
+        renderer.land.torch = self.torch();
+        renderer.land.noise = self.noise();
+        renderer.trails.show(self.trails());
+    }
+}
+
 impl Screen {
+    /// Remember heat before a second player joins and across view changes.
+    pub fn thermal_pressure(&mut self, hot: bool) {
+        let was = self.pace.share();
+        self.pace.thermal_pressure(hot);
+        if let Some(alone) = &mut self.alone {
+            alone.thermal_pressure(hot);
+        }
+        if self.pace.share() != was {
+            self.renderer.rescale(self.first_scale * self.pace.share());
+        }
+    }
+
+    /// Keep both the solo and shared budgets in step with the display.
+    pub fn display_period(&mut self, period: f64) {
+        let was = self.pace.share();
+        self.pace.display_period(period);
+        if let Some(alone) = &mut self.alone {
+            alone.display_period(period);
+        }
+        if self.pace.share() != was {
+            self.renderer.rescale(self.first_scale * self.pace.share());
+        }
+    }
+
     /// `metalfx` enlarges the scene with MetalFX where there is one, in place of our own way.
     pub async fn open(
         instance: &wgpu::Instance,
@@ -135,6 +208,8 @@ impl Screen {
             first_scale: quality.scale,
             gone,
             shown: 0,
+            changed_at: None,
+            still: None,
             folder: None,
             reading: Vec::new(),
             waiting: Vec::new(),
@@ -145,6 +220,7 @@ impl Screen {
     pub fn load(&mut self, assets: &Assets) -> Result<Terrain, String> {
         let start = Instant::now();
         // The clouds take as long to grow as everything else does to load, and need nothing from it.
+        self.still = None;
         let grid = self.renderer.cloud_grid();
         let weather = weather_over(assets.world.map);
         let growing = std::thread::spawn(move || CloudField::grow(&weather, grid));
@@ -184,6 +260,7 @@ impl Screen {
     /// Put an aircraft on the graphics card, draw it once where nobody sees it, and tell the game.
     fn bring(&mut self, app: &mut App, of: Craft, files: Result<CraftAssets, String>) {
         let start = Instant::now();
+        self.still = None;
         let came = files.and_then(|f| f.load(&mut self.renderer));
         app.arrives(of, came.is_ok());
         match came {
@@ -206,10 +283,20 @@ impl Screen {
         let format = self.config.view_formats.first().copied().unwrap_or(self.config.format);
         let aside = self.renderer.gpu.target("rehearsal", display, format, 1);
         app.show_life(display, &mut self.renderer);
+        if app.driving().is_some() {
+            // Install the same clearings as the first live frame before
+            // growing its woods. A late change invalidates the entire planting.
+            if let Err(e) = self.renderer.land.receive(app.company()) {
+                log::error!("could not prepare roadside scenery: {e}");
+            }
+            let base = app.conditions();
+            self.renderer.prime_clouds(&base.weather, base.light().sun);
+        }
         for scene in app.rehearsal() {
             guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &scene, &aside.view);
         }
         self.overlay.draw(&self.renderer.gpu, &app.overlay(display), display, &aside.view);
+        if app.driving().is_some() { app.prepare_hatcher(); }
         self.renderer.cut();
         self.finish();
         log::info!("rehearsed in {:.0} ms", milliseconds(start));
@@ -229,6 +316,10 @@ impl Screen {
 
     /// For a shell that brings the world in piece by piece.
     pub fn renderer(&mut self) -> &mut Renderer {
+        // The browser installs clouds, aircraft and land piecemeal. Native map changes
+        // set the camera cut flag, and the native shell borrows this on every tick.
+        #[cfg(target_arch = "wasm32")]
+        { self.still = None; }
         &mut self.renderer
     }
 
@@ -244,6 +335,7 @@ impl Screen {
         let feedback = app.advance_all(shown_at, held);
         let think = milliseconds(start);
         if app.take_cut() {
+            self.still = None;
             self.renderer.sea.level = app.sea();
             self.renderer.cut();
             // Behind the cut, and not in the first seconds of what follows it.
@@ -252,19 +344,35 @@ impl Screen {
                 self.last = None;
             }
         }
+        self.save_picture(app);
+        if self.gone.load(Ordering::Relaxed) {
+            return (Outcome::Lost, feedback);
+        }
+        let still = if self.held.is_none() && size.0 > 0 && size.1 > 0 {
+            Still::picture(app, size, &self.developing)
+        } else {
+            None
+        };
+        if still.is_some() && self.still == still {
+            self.last = None;
+            self.pace.pause();
+            return (Outcome::Skipped, feedback);
+        }
+        // A failed acquisition must retry, even if the page changes back before the next tick.
+        self.still = None;
         if let Err(e) = self.renderer.land.receive(app.company()) {
             log::error!("nobody came: {e}");
         }
-        self.renderer.land.next = app.next_eye();
-        // Somebody is watching from here on.
-        self.renderer.land.next_sun = app.next_sun();
-        self.renderer.land.at_once = false;
-        self.renderer.land.torch = app.torch();
-        self.renderer.land.noise = app.noise();
-        self.renderer.trails.show(app.trails());
-        self.save_picture(app);
-        if (app.panes() > 1) != self.alone.is_some() {
-            let was = self.pace.share();
+        app.prepare_live_frame(&mut self.renderer);
+        let was = self.pace.share();
+        if self.shown == 0 && app.panes() == 1 && app.driving().is_some() {
+            self.pace.start_drive(cfg!(target_os = "tvos"),size);
+        }
+        let switching = (app.panes() > 1) != self.alone.is_some();
+        let transition = switching.then(Instant::now);
+        if switching {
+            self.last = None;
+            self.pace.pause();
             self.pace = match self.alone.take() {
                 Some(alone) => alone,
                 None => {
@@ -272,25 +380,56 @@ impl Screen {
                     self.pace.for_more()
                 }
             };
-            if self.pace.share() != was {
-                self.renderer.rescale(self.first_scale * self.pace.share());
+        }
+        if self.alone.is_some() && size.0 > 0 && size.1 > 0 {
+            self.pace.shared_display(cfg!(target_os = "tvos"), size, app.rally().is_some());
+            if switching && app.driving().is_some() {
+                self.pace.driver_joined();
             }
         }
+        if self.pace.share() != was {
+            let scale = self.first_scale * self.pace.share();
+            if switching && size == (self.config.width,self.config.height) && size.0 >= 4 && size.1 >= 4 {
+                self.renderer.rescale_for(scale,&guns_render::panes::cut(size,app.panes()));
+            } else {
+                self.renderer.rescale(scale);
+            }
+        }
+        let setup = transition.map(milliseconds);
         let gap = self.last.map_or(0.0, |last| shown_at - last);
-        let (outcome, wait, draw) = self.draw(app, size, gap);
+        let shade = self.renderer.land.hills.generation;
+        let (outcome, wait, draw) = self.draw(app, size, gap, still.as_ref());
+        if cfg!(target_os = "tvos") && shade != self.renderer.land.hills.generation {
+            log::info!("hill shadows frame={} panes={} draw={draw:.2} wait={wait:.2} ms", self.shown, app.panes());
+        }
+        if let Some(ms) = setup {
+            self.changed_at = Some(self.shown);
+            log::info!("view change panes={} share={:.0} before_draw={ms:.2} wait={wait:.2} draw={draw:.2} ms {outcome:?}",
+                app.panes(),self.pace.share()*100.);
+        } else if let Some(first) = self.changed_at && outcome == Outcome::Shown {
+            let since = self.shown - first;
+            if gap*f64::from(self.pace.target()) >= 1.5 {
+                log::info!("view change panes={} frame={since} gap={:.2} think={think:.2} wait={wait:.2} draw={draw:.2} ms",
+                    app.panes(),gap*1000.);
+            }
+            if since >= 12 { self.changed_at = None; }
+        }
         if outcome == Outcome::Shown {
-            app.count(gap, Cost { think, draw, wait });
+            self.still = still;
+            // A failed acquisition leaves the previous submitted timestamp
+            // in place. Its missed interval belongs to the next picture.
+            self.last = Some(shown_at);
+            app.count(gap, Cost { think, draw, wait }, self.pace.target(), (self.pace.share()*100.).round() as u32);
             if let Some(share) = self.pace.count(gap) {
                 log::info!("to keep up the pace, the scene is now drawn at {:.0}% of its first size", share * 100.0);
                 self.renderer.rescale(self.first_scale * share);
             }
         }
-        self.last = Some(shown_at);
         (outcome, feedback)
     }
 
     /// Draw the game as it stands. Returns the milliseconds spent waiting and drawing too.
-    fn draw(&mut self, app: &mut App, size: (u32, u32), gap: f64) -> (Outcome, f32, f32) {
+    fn draw(&mut self, app: &mut App, size: (u32, u32), gap: f64, still: Option<&Still>) -> (Outcome, f32, f32) {
         if self.gone.load(Ordering::Relaxed) {
             return (Outcome::Lost, 0.0, 0.0);
         }
@@ -319,7 +458,7 @@ impl Screen {
                 app.dress(&mut self.renderer);
                 self.develop(app, &photo, &view);
             }
-            None if app.panes() > 1 => {
+            None if app.panes() > 1 || app.in_hall() || app.in_resort() || app.in_space() => {
                 self.developing.of = None;
                 app.draw_panes(&mut self.renderer, display, &view);
             }
@@ -336,7 +475,15 @@ impl Screen {
                 self.held.take_if(|(_, gone)| *gone >= 1.0);
             }
         }
-        self.overlay.draw(&self.renderer.gpu, &app.overlay(display), display, &view);
+        let fresh;
+        let overlay = match still {
+            Some(page) => &page.overlay,
+            None => {
+                fresh = app.overlay(display);
+                &fresh
+            }
+        };
+        self.overlay.draw(&self.renderer.gpu, overlay, display, &view);
         self.renderer.gpu.queue.present(picture);
         let draw = milliseconds(start);
         if self.shown == 0 {
@@ -395,7 +542,11 @@ impl Screen {
 
     /// The same picture again, for the moment the app leaves the screen.
     pub fn redraw(&mut self, app: &mut App) {
-        self.draw(app, (self.config.width, self.config.height), 0.0);
+        // The suspended interval is not a missed frame on the next active display.
+        self.last = None;
+        self.pace.pause();
+        self.still = None;
+        self.draw(app, (self.config.width, self.config.height), 0.0, None);
     }
 
     fn resize(&mut self, size: (u32, u32)) {
@@ -450,4 +601,41 @@ pub fn png((width, height, rgba): &Print) -> Result<Vec<u8>, String> {
     let rgb: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
     encoder.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())?;
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Plain;
+    use guns_core::{Device, DeviceInput, button};
+
+    #[test]
+    fn one_picture_for_a_minute_of_reading_and_a_new_one_on_the_press() {
+        let mut app = App::new(Box::new(Plain), b"begun yes", false);
+        app.fly_free();
+        let size = (1366, 768);
+        app.set_shape(size);
+        let developing = Developing::default();
+        let mut time = 5.0;
+        let mut tick = |pressed| {
+            time += 1.0 / 60.0;
+            let input = DeviceInput { device: Device::Pad as u32, pads: 1, pressed, buttons: pressed, ..Default::default() };
+            app.advance_all(time, &[Held { id: 1, model: 1, input }]);
+            Still::picture(&app, size, &developing)
+        };
+        for _ in 0..30 {
+            assert!(tick(0).is_none());
+        }
+        assert!(tick(button::MENU).is_some());
+        for _ in 0..120 {
+            tick(0);
+        }
+        let page = tick(0).unwrap();
+        for frame in 1..3600 {
+            assert!(tick(0).as_ref() == Some(&page), "page changed on frame {frame}");
+        }
+        assert!(tick(button::DOWN).unwrap() != page);
+        tick(0);
+        assert!(tick(button::MENU).is_none());
+    }
 }

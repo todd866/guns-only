@@ -21,10 +21,10 @@ const LINE: [[f64; 2]; 4] = [[6.0, 58.0], [-40.0, 58.0], [-40.0, -36.0], MARK.0]
 const ROUND: f64 = 13.0;
 
 const PARKED: [(JetKind, Spot); 5] = [
-    (JetKind::F22, ([15.9, -58.6], 0.0)),
-    (JetKind::F22, ([15.9, -13.4], 0.0)),
-    (JetKind::F22, ([15.9, 10.0], 0.0)),
-    (JetKind::F22, ([13.0, 82.5], 180.0)),
+    (JetKind::F15EX, ([15.9, -58.6], 0.0)),
+    (JetKind::F15EX, ([15.9, -13.4], 0.0)),
+    (JetKind::F15EX, ([15.9, 10.0], 0.0)),
+    (JetKind::F15EX, ([13.0, 82.5], 180.0)),
     (JetKind::OpenAirlifter, ([16.0, -112.0], 0.0)),
 ];
 /// A light cart that was not there yesterday, by the inside of the second corner, and a fire engine that is always there.
@@ -79,7 +79,7 @@ pub fn things() -> Vec<Thing> {
         let (s, c) = turn.sin_cos();
         let line = |a: [f64; 2], b: [f64; 2], thick: f64| ([a, b].map(|[ahead, right]| on_the_apron([spot.0[0] + c * ahead - s * right, spot.0[1] + s * ahead + c * right])), thick);
         match kind {
-            JetKind::F22 => Thing { name: "the parked jet", lines: vec![line([10.2, 0.0], [-8.4, 0.0], 0.6), line([1.5, -2.4], [-2.3, -6.6], 0.3), line([1.5, 2.4], [-2.3, 6.6], 0.3), line([-2.3, -6.6], [-3.9, -6.6], 0.2), line([-2.3, 6.6], [-3.9, 6.6], 0.2), line([-8.0, -4.2], [-8.0, 4.2], 0.4)] },
+            JetKind::F15EX => Thing { name: "the parked jet", lines: vec![line([10.2, 0.0], [-8.4, 0.0], 0.6), line([1.5, -2.4], [-2.3, -6.6], 0.3), line([1.5, 2.4], [-2.3, 6.6], 0.3), line([-2.3, -6.6], [-3.9, -6.6], 0.2), line([-2.3, 6.6], [-3.9, 6.6], 0.2), line([-8.0, -4.2], [-8.0, 4.2], 0.4)] },
             _ => Thing { name: "the C-17", lines: vec![line([25.0, 0.0], [-26.0, 0.0], 3.0), line([4.0, 0.0], [-5.0, -25.4], 0.5), line([4.0, 0.0], [-5.0, 25.4], 0.5), line([-26.0, -9.6], [-26.0, 9.6], 0.5)] },
         }
     }).collect();
@@ -92,7 +92,7 @@ pub fn things() -> Vec<Thing> {
 pub fn others(land: &dyn Land) -> Vec<JetFrame> {
     PARKED.iter().enumerate().map(|(i, (kind, spot))| {
         let [x, z] = place(spot);
-        let high = if *kind == JetKind::F22 { crate::runway::standing(0.0) } else { crate::back::body::STANDS };
+        let high = if *kind == JetKind::F15EX { crate::runway::standing(0.0) } else { crate::back::body::STANDS };
         let mut jet = JetFrame { id: JetId(80 + i as u32), side: Side::Friend, kind: *kind, pos: v3(x, land.height(x, z) + high, z), att: Quat::from_heading_pitch_bank(heading(spot), 0.0, 0.0), on_ground: true, running: 0.0, ..Default::default() };
         jet.surfaces.gear = 1.0;
         jet

@@ -6,6 +6,7 @@ mod by_hand;
 mod figures;
 mod flying;
 mod jobs;
+mod law;
 
 use guns_core::units::{KT, LB};
 use guns_core::{DT, Rng, V3, v3};

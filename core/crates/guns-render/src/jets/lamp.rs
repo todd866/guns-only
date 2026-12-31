@@ -42,14 +42,16 @@ const MIRRORS: [(V3, f64); 7] = [
 ];
 
 /// `world` is relative to the eye, and `sun` points at the sun.
-pub fn lamps(jet: &JetFrame, craft: &Aircraft, world: &Affine, sun: V3, time: f64) -> [LampUniforms; LAMPS_EACH] {
+pub fn lamps(
+    jet: &JetFrame, craft: &Aircraft, world: &Affine, sun: V3, time: f64, scale: f64, fighter: bool,
+) -> [LampUniforms; LAMPS_EACH] {
     // Two quick flashes every second and a third, each jet in its own time.
     let beat = (time + jet.id.0 as f64 * 0.41).rem_euclid(1.33);
     let flashing = beat < 0.10 || (0.22..0.32).contains(&beat);
     let flash = if flashing { 7.0 } else { 0.5 };
     let [red, green, white] = LAMPS.map(|lamp| {
         let at = craft.levels[0].model.locator(lamp.locator);
-        let p = world.point(at.unwrap_or(V3::ZERO));
+        let p = world.point(at.unwrap_or(V3::ZERO) * scale);
         let on = if at.is_none() || !jet.alive {
             0.0
         } else if lamp.toward == V3::ZERO {
@@ -61,13 +63,16 @@ pub fn lamps(jet: &JetFrame, craft: &Aircraft, world: &Affine, sun: V3, time: f6
     });
     // On top of the back, where the real one is. Close by it is a small lamp and a flash; what carries is its
     // strength, so with distance it is let grow to what the eye makes of it.
-    let back = world.point(v3(0.0, 1.0, -2.5));
+    let back = world.point(v3(0.0, 1.0, -2.5) * scale);
     let strobe = if flashing && jet.alive && jet.side != Side::Player { STROBE } else { 0.0 };
-    let nose = world.point(v3(0.0, -1.1, 5.4));
+    let nose = world.point(v3(0.0, -1.1, 5.4) * scale);
     let ahead = math::smoothstep(world.direction(V3::FORWARD).dot(-nose.unit_or(V3::UP)), 0.80, 0.995);
     let landing = if jet.surfaces.gear > 0.98 && jet.running > 0.9 && jet.alive { LANDING * ahead } else { 0.0 };
-    let glint = lit(world.point(V3::ZERO), [1.0, 0.93, 0.80].map(|c| c * glint(world, sun)), carries(world.point(V3::ZERO)));
-    [red, green, white, lit(back, [strobe; 3], carries(back)), lit(nose, [landing, landing, 0.92 * landing], carries(nose)), glint]
+    // The painted surfaces already reflect the sun. In the clear sight
+    // keep the extra glint as compact as the daytime strobe.
+    let radius = if fighter { strobe_radius(world.origin, sun.y) } else { carries(world.origin) };
+    let glint = lit(world.origin, [1.0, 0.93, 0.80].map(|c| c * glint(world, sun)), radius);
+    [red, green, white, lit(back, [strobe; 3], strobe_radius(back, sun.y)), lit(nose, [landing, landing, 0.92 * landing], carries(nose)), glint]
 }
 
 /// Light of the flash and of the landing lamp, scene units.
@@ -84,6 +89,13 @@ fn lit(p: V3, color: [f64; 3], radius: f64) -> LampUniforms {
 /// degree across, until haze has the better of it some miles off.
 fn carries(p: V3) -> f64 {
     (p.length() * 0.000_8).clamp(0.03, 2.4)
+}
+
+/// Daylight reduces the apparent spread of the flash. A full night-time
+/// disc can otherwise cover both wings of a fighter during a padlocked pass.
+fn strobe_radius(p: V3, sun_height: f64) -> f64 {
+    let daylight = math::smoothstep(sun_height, -0.05, 0.18);
+    (carries(p) * (1.0 - 0.70 * daylight)).max(0.03)
 }
 
 /// How brightly some part of the jet throws the sun at the eye. The sun is half a degree wide and no wing is
@@ -106,6 +118,17 @@ fn facing(toward: V3, eye: V3) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daylight_reduces_the_flash_but_keeps_the_lamp() {
+        for distance in [10.0, 350.0, 900.0, 2_000.0] {
+            let p = V3::FORWARD * distance;
+            assert_eq!(strobe_radius(p, -0.2), carries(p));
+            let noon = strobe_radius(p, 0.8);
+            assert!(noon >= 0.03 && noon <= strobe_radius(p, 0.05));
+            if distance > 100.0 { assert!(noon < carries(p)*0.4); }
+        }
+    }
 
     /// A jet with the sun ahead of it, looked at from behind and below, flashes as it rolls through one angle.
     #[test]

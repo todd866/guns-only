@@ -19,8 +19,9 @@ use guns_render::jets::CockpitFiles;
 use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 use std::path::{Path, PathBuf};
 
-const STUDIO: [&str; 14] =
-    ["quarter", "side", "behind", "above", "below", "nose", "landing", "pair", "burners", "seat", "seat-down", "seat-left", "seat-back", "seat-turn"];
+const STUDIO: [&str; 22] =
+    ["quarter", "side", "behind", "above", "below", "nose", "landing", "pair", "burners", "seat", "seat-down", "seat-left", "seat-back", "seat-turn", "seat-card", "seat-card-turn", "seat-instructor", "seat-instructor-turn",
+     "seat-level", "seat-climb", "seat-descent", "seat-bank"];
 
 pub fn folder() -> PathBuf {
     std::env::var_os("TRAINER_MODELS").map_or_else(models, PathBuf::from)
@@ -79,15 +80,23 @@ fn app(args: &[String]) {
         student.easy = easy;
         student.wrong = ["tight", "late", "around"].into_iter().find(|w| args.get(6).is_some_and(|a| a == w)).unwrap_or("");
         let when = args.get(7).map_or(when.to_vec(), |w| w.split(',').map(|t| t.parse().expect("seconds")).collect());
+        // Optional "lock" in the mistake slot. Keep the pilot's inputs uninterrupted.
+        let runway = go == Go::Closed && args.get(6).is_some_and(|s| s == "lock");
+        let mut engaged = false;
         let (began, mut left) = (time, when.iter().peekable());
         while let Some(at) = left.peek() {
             time += 1.0 / 60.0;
-            let input = match go {
+            let mut input = match go {
                 Go::Loop | Go::Closed => student.input(&app, 1.0 / 60.0),
                 // A thumb that has asked to go, or asks for nothing.
                 Go::SchoolAbout => none,
                 _ => DeviceInput { device: Device::Remote as u32, pressed: if go == Go::SchoolOff && (1.0..1.02).contains(&(time - began)) { button::CLICK } else { 0 }, ..Default::default() },
             };
+            if runway && !engaged && app.frame().approach.leg == guns_core::frame::Leg::Break {
+                input.keys |= key::SHIFT | key::T;
+                input.keys_pressed |= key::T;
+                engaged = true;
+            }
             app.advance(time, &input);
             stage.cut(&mut app);
             // Whatever is asked for after the end is the end.
@@ -97,7 +106,11 @@ fn app(args: &[String]) {
                 stage.show_life(&mut app);
                 stage.draw(&app.scene());
             }
-            if short <= 0.0 {
+            if short <= 0.0 && runway {
+                println!("{at:.0}s {:?} lock {}", app.frame().approach.leg, app.padlocked());
+                crate::fly::keep(&mut stage, &app, size, format!("{folder}/runway-{at:.0}.png"));
+                left.next();
+            } else if short <= 0.0 {
                 let look = |app: &mut App, stage: &mut Stage, seat: &str, time: &mut f64| {
                     crate::fly::keep(stage, app, size, format!("{folder}/app-{name}-{at:.0}-{seat}.png"));
                     let turn = DeviceInput { device: Device::Keyboard as u32, keys_pressed: key::C, keys: key::C, ..Default::default() };
@@ -187,19 +200,30 @@ fn studio(stage: &mut Stage, name: &str, dir: &str) {
     let light = Light { sun: V3::from_heading(deg(-60.0), deg(34.0)) };
     let mut frame = Frame::default();
     if name.starts_with("seat") {
-        let att = if name == "seat-turn" { Quat::from_heading_pitch_bank(deg(20.0), deg(4.0), deg(-62.0)) } else { Quat::from_heading_pitch_bank(deg(20.0), deg(2.5), deg(-5.0)) };
+        let check = match name {
+            "seat-level" => Some((0.,0.)),
+            "seat-climb" => Some((20.,0.)),
+            "seat-descent" => Some((-10.,0.)),
+            "seat-bank" => Some((0.,45.)),
+            _ => None,
+        };
+        let (pitch,bank) = check.unwrap_or(if name.ends_with("-turn") { (4.,-62.) } else { (2.5,-5.) });
+        let att = Quat::from_heading_pitch_bank(deg(20.), deg(pitch), deg(bank));
         let mut player = swift(1, middle, att);
-        if name == "seat-turn" {
+        if name.ends_with("-turn") {
             (player.g, player.cas, player.dials.gauge) = (4.2, 410.0 * KT, 0.62);
             player.vel.y = 1_500.0 * FT / 60.0;
         }
         let (side, up) = match name {
+            _ if check.is_some() => (0.,-31.5),
             "seat-left" => (-68.0, -12.0),
             "seat-down" => (0.0, -34.0),
+            "seat-card" | "seat-card-turn" => (0.0, -50.0),
             "seat-back" => (-150.0, -4.0),
+            "seat-instructor" | "seat-instructor-turn" => (180.0, 5.0),
             _ => (0.0, -7.0),
         };
-        let camera = Camera { eye: middle + att.rotate(stage.eye(JetKind::Swift).unwrap()), att: att * Quat::from_heading_pitch_bank(deg(side), deg(up), 0.0), fov_y: deg(66.0), near: 0.05 };
+        let camera = Camera { eye: middle + att.rotate(stage.eye(JetKind::Swift).unwrap()), att: att * Quat::from_heading_pitch_bank(deg(side), deg(up), 0.0), fov_y: deg(if check.is_some() { 19. } else if name.starts_with("seat-card") || name.starts_with("seat-instructor") { 15.0 } else { 66.0 }), near: 0.05 };
         frame.player = player;
         return stage.picture(&Scene { camera, seat: Seat::Cockpit, light, weather: Weather::default(), time: 2.0, exposure: 1.0, frame: &frame }).save(&format!("{dir}/{name}.png"));
     }

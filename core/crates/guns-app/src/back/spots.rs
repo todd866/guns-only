@@ -34,9 +34,9 @@ pub const GOES: [Go; 3] = [
 /// Others on the apron: what, and where from its middle. One of ours, and three small ones that are in the way.
 const PARKED: [(JetKind, [f64; 2]); 4] = [
     (JetKind::OpenAirlifter, [-28.0, 114.0]),
-    (JetKind::F22, [-33.0, 2.6]),
-    (JetKind::F22, [-33.0, -15.5]),
-    (JetKind::F22, [-33.0, -111.9]),
+    (JetKind::F15EX, [-33.0, 2.6]),
+    (JetKind::F15EX, [-33.0, -15.5]),
+    (JetKind::F15EX, [-33.0, -111.9]),
 ];
 /// The light cart, from the mark: out to one side, where the outer engine on the left has to pass. Whoever looks straight
 /// back sees it slide out of the picture.
@@ -79,7 +79,7 @@ impl Go {
         let mut all: Vec<Thing> = PARKED.iter().map(|(kind, at)| {
             let line = |a: [f64; 2], b: [f64; 2], thick: f64| ([a, b].map(|p| on_the_apron([at[0] + p[0], at[1] + p[1]])), thick);
             match kind {
-                JetKind::F22 => Thing { name: "the parked jet", lines: vec![line([9.0, 0.0], [-8.6, 0.0], 0.6), line([-0.5, -6.3], [-0.5, 6.3], 0.5), line([-3.6, -6.3], [-3.6, 6.3], 0.5), line([-8.0, -4.0], [-8.0, 4.0], 0.6)] },
+                JetKind::F15EX => Thing { name: "the parked jet", lines: vec![line([9.0, 0.0], [-8.6, 0.0], 0.6), line([-0.5, -6.3], [-0.5, 6.3], 0.5), line([-3.6, -6.3], [-3.6, 6.3], 0.5), line([-8.0, -4.0], [-8.0, 4.0], 0.6)] },
                 _ => Thing { name: "the other C-17", lines: vec![line([25.0, 0.0], [-26.0, 0.0], 3.0), line([4.0, 0.0], [-5.0, -25.4], 0.5), line([4.0, 0.0], [-5.0, 25.4], 0.5), line([-26.0, -9.6], [-26.0, 9.6], 0.5)] },
             }
         }).collect();
@@ -95,9 +95,9 @@ impl Go {
         let right = self.mark[1];
         PARKED.iter().enumerate().map(|(i, (kind, at))| {
             let [x, z] = on_the_apron(*at);
-            let high = if *kind == JetKind::F22 { crate::runway::standing(0.0) } else { super::body::STANDS };
+            let high = if *kind == JetKind::F15EX { crate::runway::standing(0.0) } else { super::body::STANDS };
             // The one beside the wing that is nearest.
-            let mine = touched.filter(|(name, _)| (*name == "the parked jet") == (*kind == JetKind::F22) && *name != "the light cart" && (at[1] - right).abs() < 80.0);
+            let mine = touched.filter(|(name, _)| (*name == "the parked jet") == (*kind == JetKind::F15EX) && *name != "the light cart" && (at[1] - right).abs() < 80.0);
             let lean = mine.map_or(0.0, |(_, t)| deg(3.0) * exp(-1.3 * t) * sin(4.4 * t));
             let mut jet = JetFrame { id: JetId(70 + i as u32), side: Side::Friend, kind: *kind, pos: v3(x, land.height(x, z) + high, z), att: Quat::from_heading_pitch_bank(deg(FACES), 0.0, lean), on_ground: true, running: 0.0, ..Default::default() };
             jet.surfaces.gear = 1.0;

@@ -12,6 +12,7 @@ use guns_world::{FAR_HALF, FAR_NODES, FAR_SPACING, NEAR_NODES, NEAR_SPACING};
 pub struct Hills {
     near: wgpu::Texture,
     far: wgpu::Texture,
+    pub generation: u64,
     pub near_view: wgpu::TextureView,
     pub far_view: wgpu::TextureView,
 }
@@ -21,7 +22,7 @@ impl Hills {
         let map = |label, side| picture(gpu, label, wgpu::TextureFormat::Rgba16Float, side, 1);
         let (near, far) = (map("near shade", NEAR), map("far shade", FAR_NODES));
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        Hills { near_view: view(&near), far_view: view(&far), near, far }
+        Hills { generation: 0, near_view: view(&near), far_view: view(&far), near, far }
     }
 
     pub fn show(&self, gpu: &Gpu, shade: &HillShade) {
@@ -42,8 +43,12 @@ impl HillShade {
     /// the valley floor, every 120 m, and `far_water` the share of water at each far node.
     pub fn cast(heights: [&[u16]; 2], step: f64, sun: V3, seen: &[[f32; 2]], far_water: &[f32]) -> HillShade {
         let mut casting = Casting::new(step, sun);
-        casting.go(heights, seen, usize::MAX);
-        casting.done(far_water)
+        let mut near = Vec::with_capacity(NEAR * NEAR);
+        let mut far = Vec::with_capacity(FAR_NODES * FAR_NODES);
+        casting.go(heights, seen, far_water, usize::MAX, |offset, data| {
+            if offset < NEAR * NEAR { near.extend_from_slice(data); } else { far.extend_from_slice(data); }
+        });
+        HillShade { sun, near, far }
     }
 }
 
@@ -65,38 +70,118 @@ impl Casting {
             metre: step as f32,
             far: Walk::new(FAR_NODES, FAR_SPACING as f32, sun),
             near: Walk::new(NEAR, 2.0 * NEAR_SPACING as f32, sun),
-            rows: vec![[f16::ZERO; 4]; NEAR * NEAR],
+            rows: Vec::new(),
             filled: 0,
         }
     }
 
     /// Work out so many more rows. True when there are none left. A row takes some 50 microseconds.
-    pub fn go(&mut self, heights: [&[u16]; 2], seen: &[[f32; 2]], mut rows: usize) -> bool {
+    pub fn go(&mut self, heights: [&[u16]; 2], seen: &[[f32; 2]], water: &[f32], mut rows: usize,
+              mut emit: impl FnMut(usize, &[[f16;4]])) -> bool {
         let Casting { far, near, metre, .. } = self;
         rows = far.go(|k| heights[1][k] as f32 * *metre, |_, _| [OPEN, 0.0], rows);
         // Beyond the edge of the near map the far one has answered.
         let cell = |v: f32| (((v as f64 + FAR_HALF) / FAR_SPACING).max(0.0) as usize).min(FAR_NODES - 1);
         let answers = &far.out;
         rows = near.go(|k| heights[0][(k / NEAR * NEAR_NODES + k % NEAR) * 2] as f32 * *metre, |east, north| answers[cell(north) * FAR_NODES + cell(east)], rows);
-        let last = self.filled.saturating_add(rows).min(NEAR);
-        let (first, near) = (self.filled, &self.near.out);
-        guns_world::work::rows(&mut self.rows[first * NEAR..last * NEAR], NEAR, |j, row| {
-            for (i, o) in row.iter_mut().enumerate() {
-                let k = (first + j) * NEAR + i;
-                let [open, floor] = between(seen, k);
-                *o = [near[k][0], near[k][1], open, floor].map(f16::from_f32);
+        // Pack the two maps under the same budget as the shadow walk.
+        // Offscreen loads can finish in one call without a second full-size allocation.
+        while rows > 0 && self.filled < NEAR + FAR_NODES {
+            let local = self.filled < NEAR;
+            let (side, first, base) = if local { (NEAR, self.filled, 0) }
+                else { (FAR_NODES, self.filled - NEAR, NEAR * NEAR) };
+            let count = rows.min(side - first).min(256);
+            self.rows.resize(count * side, [f16::ZERO;4]);
+            let fill = |j: usize, row: &mut [[f16;4]]| {
+                let start = (first+j)*side;
+                if local {
+                    pack_near(row, &near.out[start..start+side], seen, first+j);
+                } else {
+                    for (i, o) in row.iter_mut().enumerate() {
+                        let k = start+i;
+                        let [height, distance] = far.out[k];
+                        *o = [height, distance, water[k], 0.].map(f16::from_f32);
+                    }
+                }
+            };
+            if count > 96 {
+                guns_world::work::rows(&mut self.rows, side, fill);
+            } else {
+                for (j,row) in self.rows.chunks_mut(side).enumerate() { fill(j,row); }
             }
-        });
-        self.filled = last;
-        last == NEAR
-    }
-
-    pub fn done(self, far_water: &[f32]) -> HillShade {
-        let far = self.far.out.iter().zip(far_water).map(|(s, water)| [s[0], s[1], *water, 0.0].map(f16::from_f32)).collect();
-        HillShade { sun: self.sun, near: self.rows, far }
+            emit(base + first*side, &self.rows);
+            self.filled += count;
+            rows -= count;
+        }
+        self.filled == NEAR + FAR_NODES
     }
 }
 
+// Stream completed rows into the inactive maps. The previous 40 MiB of
+// staging buffers used to be copied in a single submission at publication.
+pub(super) struct Pending {
+    pub cast: Casting,
+    ready: bool,
+}
+
+impl Pending {
+    pub fn new(step: f64, sun: V3) -> Self {
+        Self { cast: Casting::new(step,sun), ready: false }
+    }
+
+    pub fn advance(&mut self, gpu: &Gpu, spare: &mut Option<Hills>, heights: [&[u16];2],
+                   seen: &[[f32;2]], water: &[f32], rows: usize) -> bool {
+        if self.ready { return true; }
+        self.ready = self.cast.go(heights, seen, water, rows, |offset, pixels| {
+            let maps = spare.get_or_insert_with(|| Hills::new(gpu));
+            let (texture, side, first) = if offset < NEAR * NEAR {
+                (&maps.near, NEAR, offset)
+            } else {
+                (&maps.far, FAR_NODES, offset - NEAR * NEAR)
+            };
+            debug_assert!(first.is_multiple_of(side) && pixels.len().is_multiple_of(side));
+            let mut target = texture.as_image_copy();
+            target.origin.y = (first / side) as u32;
+            // Queue writes precede the next frame submission, including the
+            // very last strip when this pane is about to use the new maps.
+            gpu.queue.write_texture(target, bytemuck::cast_slice(pixels),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side as u32 * 8), rows_per_image: None },
+                wgpu::Extent3d { width: side as u32, height: (pixels.len() / side) as u32, depth_or_array_layers: 1 });
+        });
+        self.ready
+    }
+}
+
+// The near map has exactly two texels per outlook sample. Expand pairs
+// horizontally before averaging the two rows, as in the scalar filter.
+// A small tile lets half use vector conversion without another map allocation.
+fn pack_near(row: &mut [[f16; 4]], shade: &[Shade], seen: &[[f32; 2]], y: usize) {
+    use half::slice::HalfFloatSliceExt;
+    const TILE: usize = 128;
+    const _: () = assert!(NEAR == OUTLOOK*2 && NEAR.is_multiple_of(TILE));
+    let line = |j: usize| &seen[j*OUTLOOK..(j+1)*OUTLOOK];
+    let top = line(y/2);
+    let bottom = line((y/2+1).min(OUTLOOK-1));
+    let average = |a: Shade, b: Shade| [a[0]*0.5+b[0]*0.5, a[1]*0.5+b[1]*0.5];
+    let vertical = |a, b| if y.is_multiple_of(2) { a } else { average(a,b) };
+    let mut tile = [[0f32;4];TILE];
+    for (block, dest) in row.as_chunks_mut::<TILE>().0.iter_mut().enumerate() {
+        let start = block*TILE;
+        for (i, pair) in tile.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let x = start/2+i;
+            let next = (x+1).min(OUTLOOK-1);
+            let [a,b] = vertical(top[x],bottom[x]);
+            let [c,d] = vertical(average(top[x],top[next]),average(bottom[x],bottom[next]));
+            let [h0,d0] = shade[start+2*i];
+            let [h1,d1] = shade[start+2*i+1];
+            pair[0] = [h0,d0,a,b];
+            pair[1] = [h1,d1,c,d];
+        }
+        dest.as_flattened_mut().convert_from_f32_slice(tile.as_flattened());
+    }
+}
+
+#[cfg(test)]
 /// How much sky is seen from a place of the near map, and how low the valley is there.
 fn between(seen: &[[f32; 2]], k: usize) -> [f32; 2] {
     let along = |v: usize| (v / 2, (v / 2 + 1).min(OUTLOOK - 1), (v % 2) as f32 * 0.5);
@@ -175,6 +260,22 @@ impl Walk {
 mod tests {
     use super::*;
     use guns_core::units::deg;
+
+    #[test]
+    fn batched_near_pixels_match_scalar_filter_including_clamped_edges() {
+        let seen: Vec<_> = (0..OUTLOOK*OUTLOOK).map(|k|
+            [(k%739) as f32/739., (k%13471) as f32*0.33-340.]).collect();
+        let shade: Vec<_> = (0..NEAR).map(|x| [x as f32*7.3-9000., x as f32/37.]).collect();
+        let mut row = vec![[f16::ZERO;4]; NEAR];
+        for y in [0,1,754,755,NEAR-2,NEAR-1] {
+            pack_near(&mut row,&shade,&seen,y);
+            for (x,pixel) in row.iter().enumerate() {
+                let [a,b] = between(&seen,y*NEAR+x);
+                let [h,d] = shade[x];
+                assert_eq!(pixel.map(f16::to_bits),[h,d,a,b].map(|v| f16::from_f32(v).to_bits()),"pixel {x},{y}");
+            }
+        }
+    }
 
     #[test]
     fn a_hill_shades_what_lies_behind_it() {

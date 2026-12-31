@@ -71,6 +71,9 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
             // about him go under them, not through them.
             let numbers = s.view == View::Cockpit && (middle[1] - 40.0..middle[1] + 84.0).contains(&below);
             let below = if numbers { middle[1] + 108.0 } else { below };
+            // And under whatever else is written there.
+            let half = 0.5 * Overlay::text_width("OPENING 100", 19.0 * k);
+            let below = (0..8).map(|n| below + 24.0 * k * n as f32).find(|y| o.is_clear([at[0] - half - size, y - 22.0 * k, at[0] + half + size, y + 28.0 * k])).unwrap_or(below);
             if w.settled < SAID {
                 // On the side away from the diamond and the circle, which are where the eye should be.
                 let marks = shows_at(s, wide, w.place).map_or(at[0], |p| p[0]);
@@ -105,6 +108,12 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
             let words = format!("{clock} O'CLOCK");
             let room = 40.0 + Overlay::text_width(&words, 17.0 * k) * 0.5;
             let toward = [tip[0] - nx * room, tip[1] - ny * 58.0 * k];
+            // Up or down from there until neither is on a number.
+            let half = room.max(40.0);
+            let toward = (0..9)
+                .map(|n| [toward[0], toward[1] + 24.0 * k * if n % 2 == 1 { (n + 1) as f32 * 0.5 } else { n as f32 * -0.5 }])
+                .find(|t| o.is_clear([t[0] - half, t[1] - 20.0 * k, t[0] + half, t[1] + 26.0 * k]))
+                .unwrap_or(toward);
             write(o, &words, toward, Align::Middle, 17.0 * k, GREEN);
             write(o, &far, [toward[0], toward[1] + 22.0 * k], Align::Middle, 15.0 * k, ink);
         }
@@ -189,7 +198,7 @@ pub fn advice(s: &Shown) -> Option<(String, Ink)> {
         WingPhase::Lost => say(&format!("HE SEES YOU. {}", where_he_is(s.frame).to_uppercase())),
         WingPhase::Settled if w.settled < 5.0 => say("THAT IS IT. HOLD IT THERE"),
         WingPhase::Settled if s.device == Device::Remote && w.distance > 40.0 && w.settled < 20.0 => {
-            say("CLICK THE TOP TO MOVE IN CLOSER")
+            say("MIDDLE: MOVE IN CLOSER")
         }
         WingPhase::Settled => None,
     }

@@ -49,7 +49,7 @@ pub fn run(args: &[String]) {
             let path = format!("{dir}/{time:05.1}.png");
             stage.picture_under(&app.scene(), &app.overlay(size)).save(&path);
             let p = app.drone().unwrap();
-            println!("{path} part {} at {:?}", p.own.next, p.room.own(p.own.quad.pos).to_f32());
+            println!("{path} part {} at {:?}", p.own.run.next, p.room.own(p.own.quad.pos).to_f32());
         }
         if time > to || over > every {
             break;

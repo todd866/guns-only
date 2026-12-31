@@ -1,6 +1,12 @@
 # Guns Only: start here
 
-**A flight simulator over the real Alaska.** Jets, a helicopter, a bush plane, trucks and a small drone, on one map, with more small games to come. True to form in how it flies and what people say; easy for somebody who stumbles in. It runs in a browser at guns-only.com, on a Mac and on an Apple TV. What it should be is in [docs/game/](docs/game/README.md); read that page once.
+**Apple TV first. A children's game about exploring Alaska together.** Start on foot on the air base. Either young adult can run across the ramp, take a vehicle or go flying. Keep the same two people and their places through every activity. The wider world comes later. Keep the opening grounded and leave the story in the background.
+
+Keep one Guns Only icon on Apple TV. Use the existing tvOS bundle identity for approved installs. Keep experimental builds off the device until integrated.
+
+Design and test the couch co-op journey first. Keep solo play with one remote, Mac and browser play working. Read [the plan for the television](docs/game/apple-tv.md) and [the couch rules](docs/game/couch.md) before choosing a job.
+
+Keep Guns Only free and open source across Apple platforms. Preserve accurate physics at every quality level. Check cockpit, cabin and split-screen sightlines using [vehicle art](docs/game/vehicle-art.md). Follow the [release plan](docs/game/apple-release.md). Keep the name Guns Only for release. Read [what the game is](docs/game/README.md) once.
 
 ## Take a job
 
@@ -20,6 +26,7 @@ From `core/`. The first build takes many minutes; `target/quick` is the one to u
     cargo build --locked --profile quick -p guns-tools
     ./gpu-env target/quick/guns fly OUT 960x540             # flies the demo by script and keeps pictures
     ./gpu-env target/quick/guns world all OUT               # the jet over the land; also: land, sky, jets, shot
+    ./gpu-env target/quick/guns player OUT                  # every activity as the player meets it, on a few sheets
     ../tools/gate                                           # what every job must pass; --full for changes in core/
     ../tools/gate --pictures before                         # before you change what is drawn; then: after
 
@@ -30,7 +37,7 @@ Do not run `cargo fmt`: no setting matches the code, and it rewrites more than h
 ## Rules that matter
 
 1. **The repository is public.** No names of real people, keys, machine names, paths outside the repository, or copied text. Whoever leads keeps private notes: nothing from them goes into a card, a commit, a comment, a test or a file name. `tools/gate` looks for it.
-2. **Combat is not ours to design.** Weapons, tactics, targeting and opponents wait for the owner. Leave the marked gap.
+2. **Combat is the owner's to decide.** He has decided one thing: the guns-only dogfight, one aircraft against another with the gun, as the game's standard mode. Any other weapon, and anything wider, waits for him. Leave the rest of the marked gap.
 3. **Your worktree, your branch, your files.** Stage by name, never `git add -A`. Never `git stash`: it is shared. If the brief warns that somebody else is in a file, add a new file instead, or make your change small and late.
 4. **Do not push, merge or deploy.** Whoever leads does, as below: a merge to `main` publishes the site.
 5. **The simulation is exact.** Steps of 1/120 s, no clock, maths through `guns_core::math`. Pictures, words and sound never change it.
@@ -43,7 +50,7 @@ Do not run `cargo fmt`: no setting matches the code, and it rewrites more than h
 
 `main` is protected. It takes a branch only by pull request, brought up to date with `main`, and with both required checks green on that exact commit: *Deterministic, content, and unit contracts* and *Published browser and HUD smoke*.
 
-1. Read the branch. Look at its pictures. `git log -p origin/main..BRANCH` must hold nothing private in **any** commit, not only the last: what is pushed cannot be taken back.
+1. Read the branch. Look at its pictures. Before any install or release draw `guns player`, `guns opening` and `guns out` and look at every picture: is the view level where it should be, is anything huge, dead, empty or unreadable? What a rule can find goes into `tests/player_sees.rs`, so that it is found the next time without looking. `git log -p origin/main..BRANCH` must hold nothing private in **any** commit, not only the last: what is pushed cannot be taken back.
 2. `git fetch`, merge `origin/main` into the branch, then `tools/gate --full`.
 3. Push the branch and open a pull request. Branches called `native-…` also build the Mac, Apple TV and web apps: look at those too.
 4. When the checks are green, merge. If `main` moved meanwhile, bring the branch up to date and wait again. Do not go round the protection.

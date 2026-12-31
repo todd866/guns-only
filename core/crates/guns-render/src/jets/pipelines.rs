@@ -8,6 +8,7 @@ use crate::models::material_constants;
 use crate::{FRAME_WGSL, LIGHT_WGSL};
 use wgpu::ShaderStages as Stages;
 
+const JET_WGSL: &str = concat!(include_str!("../shaders/instruments.wgsl"),include_str!("../shaders/jet.wgsl"));
 pub const SUN_MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 
 pub struct Pipelines {
@@ -78,6 +79,10 @@ struct Recipe<'a> {
 impl Recipe<'_> {
     /// A pipeline for the scene, or for the little pictures of far jets, which are set up alike.
     fn build(&self, gpu: &Gpu) -> wgpu::RenderPipeline {
+        self.for_target(gpu, HDR_FORMAT)
+    }
+
+    fn for_target(&self, gpu: &Gpu, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
         let compilation_options = || wgpu::PipelineCompilationOptions { constants: self.constants, ..Default::default() };
         gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(self.label),
@@ -97,7 +102,7 @@ impl Recipe<'_> {
                 module: self.module,
                 entry_point: Some(self.fragment),
                 compilation_options: compilation_options(),
-                targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: self.blend, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format, blend: self.blend, write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
             cache: None,
@@ -120,7 +125,7 @@ impl Pipelines {
         let small_layout = layout(gpu, "far jets", &[(both, ROWS), (Stages::FRAGMENT, PICTURE), (Stages::FRAGMENT, SMOOTH)]);
 
         let materials = material_constants();
-        let (near_air, shine, jet) = (include_str!("../shaders/near_air.wgsl"), include_str!("../shaders/shine.wgsl"), include_str!("../shaders/jet.wgsl"));
+        let (near_air, shine, jet) = (include_str!("../shaders/near_air.wgsl"), include_str!("../shaders/shine.wgsl"), JET_WGSL);
         let casters = gpu.shader("jet shadows", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, include_str!("../shaders/sun_map.wgsl"), include_str!("../shaders/outline.wgsl")]);
         let lamps = gpu.shader("lamps", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/lamp.wgsl")]);
         let rotors = gpu.shader("rotors", &[FRAME_WGSL, LIGHT_WGSL, near_air, include_str!("../shaders/rotor.wgsl")]);
@@ -158,10 +163,37 @@ impl Pipelines {
     }
 }
 
+impl super::Jets {
+    pub(crate) fn deck_pipeline(&self, gpu: &Gpu, frame: &wgpu::BindGroupLayout, develop: &wgpu::BindGroupLayout,
+                               format: wgpu::TextureFormat, thick: bool) -> wgpu::RenderPipeline {
+        let p = &self.pipelines;
+        let film = crate::finish::RESPONSE_WGSL.replace("@group(0)", "@group(3)");
+        let shader = gpu.shader_in(thick, "cockpit at display resolution", &[
+            FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/near_air.wgsl"), include_str!("../shaders/shine.wgsl"),
+            &material_constants(), JET_WGSL, crate::EYES_WGSL,
+            crate::finish::DISPLAY_WGSL, &film, include_str!("../shaders/cockpit.wgsl"),
+        ]);
+        Recipe {
+            label: "cockpit at display resolution",
+            module: &shader,
+            groups: &[Some(frame), Some(&p.scene_layout), Some(&p.skin_layout), Some(develop)],
+            vertex: "vs",
+            buffers: &[Some(PLACE), Some(LOOK)],
+            fragment: "fs_cockpit",
+            blend: None,
+            depth: DEPTH_COMPARE,
+            cull: Some(wgpu::Face::Back),
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            constants: &[("RICH", f64::from(u8::from(gpu.quality.detail > 0)))],
+        }.for_target(gpu,format)
+    }
+}
+
 fn lit(gpu: &Gpu, [frame, scene, skin, ground]: [&wgpu::BindGroupLayout; 4], thick: bool) -> Lit {
     let materials = material_constants();
-    let (near_air, shine, jet) = (include_str!("../shaders/near_air.wgsl"), include_str!("../shaders/shine.wgsl"), include_str!("../shaders/jet.wgsl"));
-    let jets = gpu.shader_in(thick, "jets", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, include_str!("../shaders/glass.wgsl")]);
+    let (near_air, shine, jet) = (include_str!("../shaders/near_air.wgsl"), include_str!("../shaders/shine.wgsl"), JET_WGSL);
+    let jets = gpu.shader_in(thick, "jets", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet,
+        include_str!("../shaders/hud-optics.wgsl"), include_str!("../shaders/glass.wgsl")]);
     let decks = gpu.shader_in(thick, "decks", &[FRAME_WGSL, LIGHT_WGSL, near_air, shine, &materials, jet, &ground_shadow_wgsl(3), include_str!("../shaders/deck.wgsl")]);
     let jet_constants = [("RICH", f64::from(u8::from(gpu.quality.detail > 0)))];
     let on_jets = |label, fragment, blend, cull| {

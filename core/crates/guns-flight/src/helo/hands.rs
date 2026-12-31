@@ -1,11 +1,16 @@
-//! Between a person and the sticks. Help lives here and only here: it moves the same four controls a pilot
-//! has, no further and hardly faster than a pilot could, and the aircraft never knows.
+//! Between a person and the sticks. Nothing here changes how the aircraft flies: it moves the same four controls a
+//! pilot has, no further and hardly faster than a pilot could.
 //!
 //! - [`Help::None`]: the sticks go straight to the blades.
-//! - [`Help::Steady`]: the stick asks for an attitude, the nose stays where it is put, and the collective is
-//!   the pilot's. About what the real aircraft's own stabilisation does.
-//! - [`Help::Easy`]: the stick asks for a speed over the ground, and letting go of everything is a hover.
+//! - [`Help::Steady`]: the aircraft's own stabilisation, and nothing else. The cyclic and the pedals go where the pilot
+//!   has them, from a middle that the trim moves, and a rate damping opposed to turning is added, with a tenth of
+//!   the control's travel and no more. It holds nothing: not an attitude, a height, a heading or a place.
+//! - [`Help::Easy`]: the stick asks for a speed over the ground, and letting go of everything is a hover. For one thumb on
+//!   glass, and for the lessons and the computer, which have the aircraft.
+//! - `Ask::attitude`: a lesson holds an attitude it has worked out, on the lever it has worked out.
 //! - [`Spot`]: one thumb drags a place about on the ground, and the helicopter goes there.
+//!
+//! Whoever flies with `Steady` and has the whole aircraft is in [`super::instructor`]: a hand that moves these sticks.
 
 use super::data::NEVER_EXCEED;
 use super::{Below, Helo, STANDS, Sticks};
@@ -21,23 +26,51 @@ pub enum Help {
     Easy,
 }
 
+impl Help {
+    /// The aircraft's own stabilisation is at work.
+    pub fn damped(self) -> bool {
+        self == Help::Steady
+    }
+}
+
+/// The most the stabilisation may add to a control: a tenth of its travel, either way.
+pub const AUTHORITY: f64 = 0.10;
+/// How hard it opposes turning, in each control's travel for every radian a second. The most comes at about six degrees a
+/// second of pitch, twelve of roll and five of yaw, which is where a helicopter that is only drifting about never gets.
+/// Set by [`super::instructor`] and `tests/helo/law.rs`: a tenth more lever swings the nose a third as far in four seconds.
+const PITCH: f64 = 0.95;
+const ROLL: f64 = 0.48;
+const YAW: f64 = 1.25;
+/// After a trim press a control is followed again once it is this near its middle.
+pub const BACK: f64 = 0.03;
+
+/// One control's rate damping, within [`AUTHORITY`].
+pub fn damping(rate: f64, gain: f64) -> f64 {
+    (-gain * rate).clamp(-AUTHORITY, AUTHORITY)
+}
+
 /// What a person asks for this tick. Sticks are -1..1: pitch pulled back, roll and yaw to the right.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ask {
     pub help: Help,
+    /// Where the pilot has the cyclic, from the middle it has been trimmed to.
     pub pitch: f64,
     pub roll: f64,
+    /// Where the pilot has the pedals, from the middle they have been trimmed to.
     pub yaw: f64,
-    /// The collective lever itself, 0..1, for the first two kinds of help.
+    /// The collective lever itself, 0..1, unless a lesson has it.
     pub lever: f64,
+    /// The wheel brakes, 0..1.
+    pub brakes: f64,
+    /// The trim button, held or tapped. As it goes down, and again as it comes up, wherever the cyclic and the pedals are
+    /// becomes their middle, and nothing moves until the thumb is back.
+    pub trim: bool,
     /// Up or down, -1..1, for [`Help::Easy`]. Nothing holds the height.
     pub climb: f64,
-    /// Take the attitude there is now as the stick's middle, as the trim release does.
-    pub trim: bool,
     /// Keep this speed ahead while the stick is let go, m/s, instead of stopping.
     pub cruise: Option<f64>,
-    /// Hold just this attitude, for somebody else's idea of what the stick means: nose up and bank right, radians. For
-    /// [`Help::Steady`].
+    /// A lesson holds just this attitude, nose up and bank right, radians, on the lever it asks for: somebody else's idea of
+    /// what the stick means.
     pub attitude: Option<(f64, f64)>,
     /// What "standing still" means: how the ship moves, when working over one.
     pub carry: V3,
@@ -54,15 +87,25 @@ struct Want {
     climb: f64,
 }
 
-/// The part of the help that remembers.
+/// The part that remembers.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hands {
+    /// The middle the cyclic and the pedals spring to: fore and aft, across, and right pedal.
+    pub mark: [f64; 3],
+    /// After a trim, a control whose stick has not come back to its middle yet.
+    waiting: [bool; 3],
+    /// The trim button was down on the last tick.
+    trimming: bool,
+    /// How much of the stabilisation is at work. It comes in and goes out over a second, so that switching it moves nothing.
+    share: f64,
+    /// What the stabilisation is adding to each control now, for the glass.
+    pub added: [f64; 3],
     /// Slowly found positions that leave nothing to correct.
     pitch: f64,
     roll: f64,
     yaw: f64,
     collective: f64,
-    /// The stick's middle, for `Steady`.
+    /// The stick's middle, for a lesson.
     middle: (f64, f64),
     heading: f64,
     /// Where to stay, and at what height above sea level.
@@ -95,17 +138,23 @@ const EASY_CLIMB: f64 = 7.0;
 const SLOW_SINK: f64 = 2.8;
 
 impl Hands {
+    /// Whether the stabilisation is at work, in whole or in part.
+    pub fn steadied(&self) -> bool {
+        self.share > 0.0
+    }
+
     /// Sticks for this tick.
     pub fn sticks(&mut self, ask: &Ask, helo: &Helo, below: &dyn Below) -> Sticks {
+        if let Some(attitude) = ask.attitude {
+            return self.lesson(attitude, ask, helo);
+        }
         if self.before != Some(ask.help) {
             self.take_over(helo);
             self.before = Some(ask.help);
         }
         match ask.help {
-            Help::None => {
-                Sticks { collective: ask.lever, pitch: ask.pitch, roll: ask.roll, yaw: ask.yaw, brakes: brakes(helo, ask.lever) }
-            }
-            Help::Steady => self.steady(ask, helo),
+            Help::None => self.plain(ask, helo, false),
+            Help::Steady => self.plain(ask, helo, true),
             Help::Easy => {
                 let want = self.easy(ask, helo, below);
                 self.fly(&want, ask.carry, helo, below)
@@ -113,10 +162,44 @@ impl Hands {
         }
     }
 
-    /// Start from where the sticks are, so that changing the help never jolts the aircraft.
+    /// The pilot's own cyclic and pedals, from the middle they are trimmed to; the lever as it is asked for; and, while the
+    /// stabilisation is on, its rate damping. A trim moves the middle to where the controls are, and holds each one there until
+    /// its stick is back, so that nothing jumps.
+    fn plain(&mut self, ask: &Ask, helo: &Helo, damped: bool) -> Sticks {
+        let held = [ask.pitch, ask.roll, ask.yaw];
+        // Going down and coming up, the trim does the same: where each control is becomes its middle, and a stick that is still
+        // out leaves it there until the thumb is back. Between the two the sticks are live.
+        if ask.trim != self.trimming {
+            for i in 0..3 {
+                if !self.waiting[i] {
+                    self.mark[i] = (self.mark[i] + held[i]).clamp(-1.0, 1.0);
+                    self.waiting[i] = held[i].abs() > BACK;
+                }
+            }
+        }
+        self.trimming = ask.trim;
+        self.share = approach(self.share, f64::from(u8::from(damped)), DT);
+        let r = helo.rates;
+        let mut out = Sticks { collective: ask.lever.clamp(0.0, 1.0), brakes: ask.brakes.max(brakes(helo, ask.lever)), ..Default::default() };
+        for (i, (now, rate, gain)) in [(&mut out.pitch, r.y, PITCH), (&mut out.roll, r.x, ROLL), (&mut out.yaw, r.z, YAW)].into_iter().enumerate() {
+            // The stick is nearly back: from here it is followed again, from where it is, so that nothing jumps.
+            if self.waiting[i] && held[i].abs() <= BACK {
+                self.waiting[i] = false;
+                self.mark[i] = (self.mark[i] - held[i]).clamp(-1.0, 1.0);
+            }
+            *now = if self.waiting[i] { self.mark[i] } else { (self.mark[i] + held[i]).clamp(-1.0, 1.0) };
+            self.added[i] = damping(rate, gain) * self.share;
+            *now = (*now + self.added[i]).clamp(-1.0, 1.0);
+        }
+        out
+    }
+
+    /// Start from where the sticks are, so that changing the help never jolts the aircraft. The trim and the stabilisation are
+    /// the aircraft's own, and stay.
     fn take_over(&mut self, helo: &Helo) {
         let (heading, pitch, bank) = helo.att.heading_pitch_bank();
         let s = helo.servos;
+        let (mark, waiting, share, added, before) = (self.mark, self.waiting, self.share, self.added, self.before);
         *self = Hands {
             pitch: s.pitch,
             roll: s.roll,
@@ -129,26 +212,35 @@ impl Hands {
             climb: helo.vel.y,
             eager: 1.0,
             ahead: helo.vel.dot(V3::from_heading(heading, 0.0)),
-            before: self.before,
+            mark,
+            waiting,
+            share,
+            added,
+            before,
             ..Default::default()
         };
     }
 
-    fn steady(&mut self, ask: &Ask, helo: &Helo) -> Sticks {
-        let (heading, pitch, bank) = helo.att.heading_pitch_bank();
-        if ask.trim {
-            self.middle = (pitch.clamp(-deg(15.0), deg(15.0)), bank.clamp(-deg(8.0), deg(8.0)));
-        }
+    /// A lesson has the aircraft: it holds the attitude it has worked out, keeps the nose where it was put while slow, and asks
+    /// for the lever itself.
+    fn lesson(&mut self, (pitch, bank): (f64, f64), ask: &Ask, helo: &Helo) -> Sticks {
+        let (heading, _, _) = helo.att.heading_pitch_bank();
         let lifted = !helo.on_ground();
-        let (want_pitch, want_bank) = ask.attitude.unwrap_or((self.middle.0 + ask.pitch * deg(22.0), self.middle.1 + ask.roll * deg(40.0)));
+        if !lifted {
+            // On the wheels the ground decides the attitude, and what was needed in the air comes off the stick: leaning on it
+            // there is how helicopters are rolled over, the more so with the rotor slow.
+            for found in [&mut self.pitch, &mut self.roll, &mut self.yaw] {
+                *found *= 1.0 - lag(DT, 1.5);
+            }
+        }
         let speed = helo.vel.flat().length();
         let fast = smoothstep(speed, 18.0, 28.0);
         self.heading = if ask.yaw != 0.0 || fast > 0.5 { heading } else { self.heading };
         let hold = 1.2 * wrap_pi(self.heading - heading) * (1.0 - fast) + 0.7 * ask.yaw * (1.0 - 0.6 * fast);
         let spin = hold + fast * G0 * tan(bank.clamp(-1.0, 1.0)) / speed.max(15.0) + fast * 1.0 * slip(helo);
-        let mut out = self.hold(want_pitch, want_bank, spin, lifted, helo);
+        let mut out = self.hold(pitch, bank, spin, lifted, helo);
         out.collective = ask.lever;
-        out.brakes = brakes(helo, ask.lever);
+        out.brakes = ask.brakes.max(brakes(helo, ask.lever));
         out
     }
 
@@ -254,8 +346,13 @@ impl Hands {
 
         let hold = (1.1 * wrap_pi(want.heading - heading)).clamp(-0.7, 0.7);
         let follow = G0 * tan(bank.clamp(-0.8, 0.8)) / speed.max(15.0) + 1.0 * slip(helo);
-        // The tail wheel hangs lowest and comes down first. It is not a landing until the main wheels are.
-        let grounded = helo.wheels[0].load + helo.wheels[1].load > 3e3;
+        // A main wheel is down and the wings are not level: it is on one wheel, and still flying. It is held level, as it is
+        // pitched, with the rotor loaded, because about one wheel a helicopter rolls over.
+        let (_, nose_now, bank_now) = helo.att.heading_pitch_bank();
+        let on_one_wheel = helo.wheels[0].load + helo.wheels[1].load > 3e3 && bank_now.abs() >= ONE_WHEEL;
+        let (want_pitch, want_bank) = if on_one_wheel { (nose_now, 0.0) } else { (want_pitch, want_bank) };
+        // The tail wheel hangs lowest and comes down first. It is not a landing until the main wheels are, and level.
+        let grounded = helo.wheels[0].load + helo.wheels[1].load > 3e3 && !on_one_wheel;
         let mut out = if grounded {
             // On the wheels the ground decides the attitude. Leaning on the stick there is how helicopters
             // are rolled over.
@@ -352,6 +449,9 @@ impl Hands {
         out
     }
 }
+
+/// A main wheel down and banked further than this is one wheel, not a landing: the other is in the air.
+const ONE_WHEEL: f64 = 0.1;
 
 /// At the hover the mast's lean leaves the nose up, and the tail rotor's push leaves the left wheel low.
 const HOVER_NOSE: f64 = 4.0;

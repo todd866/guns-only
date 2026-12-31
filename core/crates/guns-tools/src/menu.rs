@@ -1,5 +1,6 @@
 //! `guns menu FOLDER [WIDTHxHEIGHT] [pad|keyboard|touch] [alaska]`: the page of things to fly, gone through by the names of its
-//! lines, with a picture of every group and of one thing in each. Some of it has been flown before.
+//! lines, with a picture of every group, of one thing in each, of the list behind a line and of the settings. Some of it has
+//! been flown before.
 
 use crate::offscreen::Stage;
 use guns_app::{App, Assets, Go, Told};
@@ -78,15 +79,37 @@ pub fn run(args: &[String]) {
         s.keep(&format!("{folder}/{n:02}-{name}.png"));
     };
     keep(&mut s, "open");
-    for (group, line) in [("missions", "alaska-push"), ("fly about", "from"), ("for two", "alaska-back"), ("school", "canyon-school-loop"), ("helicopter", "alaska-heli-snow"), ("ground", "alaska-tow")] {
+    for (group, line) in [("fly", "alaska-race"), ("learn", "canyon-school-loop"), ("two players", "alaska-back")] {
         let name = group.replace(' ', "-");
         s.line(group, false);
         keep(&mut s, &name);
         if device != Device::Touch {
             s.push(key::ENTER, button::A);
-            s.line(line, group == "fly about");
+            s.line(line, false);
             keep(&mut s, &format!("{name}-in"));
             s.push(key::ESCAPE, button::B);
         }
     }
+    // A shorter list behind a line of FLY, and the first thing in it.
+    s.line("fly", false);
+    if device != Device::Touch {
+        s.push(key::ENTER, button::A);
+    }
+    s.line("helicopter", true);
+    keep(&mut s, "fly-helicopter");
+    if device != Device::Touch {
+        s.line("canyon-heli-clearing", false);
+        keep(&mut s, "fly-helicopter-in");
+    }
+    // Out of it to the menu, and the settings: what is used, and MORE.
+    if device == Device::Touch {
+        // Beside everything, which shuts the page.
+        s.frames(1, DeviceInput { pressed: button::A, touch: [0.0, -0.8], ..Default::default() });
+    } else {
+        (0..3).for_each(|_| s.push(key::ESCAPE, button::B));
+    }
+    s.line("comfort", device != Device::Touch);
+    keep(&mut s, "settings");
+    s.line("more", device != Device::Touch);
+    keep(&mut s, "settings-more");
 }

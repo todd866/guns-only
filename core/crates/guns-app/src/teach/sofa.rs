@@ -20,15 +20,13 @@ use guns_core::Device;
 use guns_render::overlay::Overlay;
 
 const PILOT: &[Deed] = &[Deed::Say, Deed::Go, Deed::Lift, Deed::Turn];
-/// One thumb and a circle, and it keeps its own height.
-const PILOT_BY_THUMB: &[Deed] = &[Deed::Say, Deed::Go];
+/// One thumb, which turns it by going that way.
+const PILOT_BY_THUMB: &[Deed] = &[Deed::Say, Deed::Go, Deed::Lift];
 const HOIST: &[Deed] = &[Deed::Say, Deed::Tell, Deed::Cable, Deed::Steady];
 const HOIST_BY_THUMB: &[Deed] = &[Deed::Say, Deed::Tell, Deed::Cable];
 /// With easy flying his speed is held for him.
 const LEADS_EASY: &[Deed] = &[Deed::Roll, Deed::Watch];
 const LEADS: &[Deed] = &[Deed::Roll, Deed::Speed, Deed::Watch];
-/// A slide moves a ring, up and down as well as across.
-const JOINS_BY_THUMB: &[Deed] = &[Deed::Roll, Deed::Speed, Deed::Watch];
 const JOINS: &[Deed] = &[Deed::Roll, Deed::Pull, Deed::Speed, Deed::Watch];
 
 const DRIVER: &[Deed] = &[Deed::Go, Deed::Turn, Deed::Faster, Deed::Stop];
@@ -141,7 +139,7 @@ pub fn paired(pair: &Pair, place: usize, grip: &Grip) -> Option<Doing> {
     ];
     Some(match ship {
         LEAD => Doing { seat: Seat::Lead, deeds: if easy { LEADS_EASY } else { LEADS }, now },
-        _ => Doing { seat: Seat::Two, deeds: if pair.devices[place] == Device::Remote { JOINS_BY_THUMB } else { JOINS }, now },
+        _ => Doing { seat: Seat::Two, deeds: JOINS, now },
     })
 }
 
@@ -189,37 +187,32 @@ fn asked(seat: Seat, deed: Deed, device: Device, plain: bool) -> (Move, [&'stati
         Device::Keyboard | Device::None => Move::Named(printed),
     };
     match (deed, seat) {
-        (Deed::Go, Seat::Back) => (of(&["A"], &["SPACE"], &[[0.0, 0.0]]), ["LET IT ROLL", "AFTER \"CLEAR TO BACK\""]),
+        (Deed::Go, Seat::Back) => (of(&["Ⓐ"], &["SPACE"], &[[0.0, 0.0]]), ["LET IT ROLL", "AFTER \"CLEAR TO BACK\""]),
         (Deed::Turn, Seat::Back) => (Move::Fly([1.0, 0.0]), ["STEER", "TOWARDS THE ENGINE THEY SAY"]),
         (Deed::Faster, Seat::Back) if keys => (Move::Fly([0.0, 1.0]), ["FASTER", "THE OTHER ONE IS THE BRAKE"]),
         (Deed::Faster, Seat::Back) => (Move::Power(1.0), ["FASTER", "THE OTHER ONE IS THE BRAKE"]),
-        (Deed::Stop, Seat::Back) => (of(&["A"], &["SPACE"], &[[0.0, 0.0]]), ["STOP", "WHEN YOU HEAR \"STOP\""]),
-        (Deed::Faster, Seat::Wheels) if thumb => (Move::Fly([0.0, 1.0]), ["GO", "SLIDE BACK DOWN TO BRAKE"]),
+        (Deed::Stop, Seat::Back) => (of(&["Ⓐ"], &["SPACE"], &[[0.0, 0.0]]), ["STOP", "WHEN YOU HEAR \"STOP\""]),
+        (Deed::Faster, Seat::Wheels) if thumb => (Move::Power(1.0), ["FASTER", "IT GOES BY ITSELF"]),
         (Deed::Faster, Seat::Wheels) => (Move::Power(1.0), ["GO", ""]),
         (Deed::Turn, Seat::Wheels) => (Move::Fly([1.0, 0.0]), ["STEER", ""]),
-        (Deed::Stop, Seat::Wheels) if thumb => (Move::Fly([0.0, -1.0]), ["BRAKE", ""]),
         (Deed::Stop, Seat::Wheels) => (Move::Power(-1.0), ["BRAKE", ""]),
-        (Deed::Reverse, _) if thumb => (Move::Fly([0.0, -1.0]), ["BACKWARDS", "STOP, AND KEEP HOLDING IT"]),
         (Deed::Reverse, _) => (Move::Power(-1.0), ["BACKWARDS", "STOP, AND KEEP HOLDING IT"]),
         (Deed::Go, Seat::Wing) => (Move::Fly([1.0, 0.0]), ["THE OTHER WING", "WHERE YOU ARE, 10 FEET WILL DO"]),
-        (Deed::Stop, Seat::Wing) => (of(&["A"], &["SPACE"], &[[0.0, 0.0]]), ["STOP", "BEFORE IT IS TOO NEAR"]),
-        (Deed::Say, Seat::Ramp) => (of(&["Y"], &["I"], &[[0.0, 1.0]]), ["STRAIGHT BACK", "IT MOVES WHEN YOU SAY SO"]),
+        (Deed::Stop, Seat::Wing) => (of(&["Ⓐ"], &["SPACE"], &[[0.0, 0.0]]), ["STOP", "BEFORE IT IS TOO NEAR"]),
+        (Deed::Say, Seat::Ramp) => (of(&["Ⓨ"], &["I"], &[[0.0, 1.0]]), ["STRAIGHT BACK", "IT MOVES WHEN YOU SAY SO"]),
         (Deed::Look, _) => (if keys { Move::Turn(1.0) } else { Move::Fly([1.0, 0.0]) }, ["LOOK AT A WING", "HOLD IT THERE"]),
-        (Deed::Turn, Seat::Ramp) => (of(&["X", "B"], &["J", "L"], &[[-1.0, 0.0], [1.0, 0.0]]), ["TURN IT", "TOWARDS THAT SIDE"]),
-        (Deed::Stop, Seat::Ramp) => (of(&["A"], &["K"], &[[0.0, 0.0]]), ["STOP", "BEFORE IT TOUCHES ANYTHING"]),
+        (Deed::Turn, Seat::Ramp) => (of(&["Ⓧ", "Ⓑ"], &["J", "L"], &[[-1.0, 0.0], [1.0, 0.0]]), ["TURN IT", "TOWARDS THAT SIDE"]),
+        (Deed::Stop, Seat::Ramp) => (of(&["Ⓐ"], &["K"], &[[0.0, 0.0]]), ["STOP", "BEFORE IT TOUCHES ANYTHING"]),
         (Deed::Say, Seat::Pilot) => (Move::Press, ["CALL IT", "YOU ARE ON FINAL APPROACH"]),
         (Deed::Say, Seat::Hoist) => (Move::Press, ["ANSWER", "WHEN THE PILOT HAS CALLED"]),
-        (Deed::Go, _) if thumb => (Move::Fly([0.0, 1.0]), ["SLIDE THE CIRCLE", "THE AIRCRAFT GOES TO IT"]),
         (Deed::Go, _) if plain => (Move::Fly([0.0, -1.0]), ["GO", "LET GO AND IT STOPS"]),
         (Deed::Go, _) => (Move::Fly([0.0, -1.0]), ["LEAN", "IT GOES THE WAY IT LEANS"]),
         (Deed::Lift, _) => (Move::Power(1.0), ["UP OR DOWN", ""]),
         (Deed::Turn, _) => (Move::Turn(1.0), ["TURN", ""]),
-        (Deed::Tell, _) if thumb => (Move::Power(1.0), ["TELL THE PILOT", "THE EDGE THAT IS THE WAY TO GO"]),
+        (Deed::Tell, _) if thumb => (Move::Clicks(&[[0.0, 1.0]]), ["TELL THE PILOT", "PRESS THE SIDE THAT IS THE WAY"]),
         (Deed::Tell, _) => (if keys { Move::Look(1.0) } else { Move::Turn(1.0) }, ["TELL THE PILOT", "WHICH WAY TO GO"]),
-        (Deed::Cable, _) => (if thumb { Move::Fly([0.0, -1.0]) } else { Move::Power(-1.0) }, ["HOOK DOWN OR UP", ""]),
+        (Deed::Cable, _) => (Move::Power(-1.0), ["HOOK DOWN OR UP", ""]),
         (Deed::Steady, _) => (Move::Fly([1.0, 0.0]), ["PUSH THE CABLE", "AGAINST ANY SWING"]),
-        (Deed::Roll, Seat::Lead) if thumb => (Move::Fly([1.0, 0.0]), ["SLIDE THAT WAY", "UNTIL IT LEANS 30 DEGREES"]),
-        (Deed::Roll, _) if thumb => (Move::Fly([1.0, 0.0]), ["SLIDE", "TOWARD THE GREEN RING"]),
         (Deed::Roll, Seat::Lead) => (Move::Fly([1.0, 0.0]), [if plain { "LEAN" } else { "ROLL" }, "TO 30 DEGREES, AND HOLD IT"]),
         (Deed::Roll, _) => (Move::Fly([1.0, 0.0]), [if plain { "LEAN" } else { "ROLL" }, "WHITE MARK INTO THE GREEN RING"]),
         (Deed::Pull, _) => (Move::Fly([0.0, 1.0]), [if plain { "CLIMB OR DIVE" } else { "PULL" }, ""]),
@@ -245,6 +238,8 @@ pub fn draw(o: &mut Overlay, sofa: &Sofa, who: &Who, time: f64, [middle, top]: [
     let others = Comfort::default();
     let mut hold = Hold::new(who.device, if who.place == 0 { who.comfort } else { &others }, None, o.width, time, false);
     hold.scale = who.scale * if play.waits() { 0.5 } else { 0.8 };
+    hold.flying = matches!(play.seat, Seat::Helicopter | Seat::Pilot);
+    hold.helicopter = matches!(play.seat, Seat::Helicopter | Seat::Pilot);
     let tall = 137.0 * hold.scale;
     let asked = |deed| asked(play.seat, deed, who.device, who.plain);
     let ticked = play.ticked().map_or("", |(deed, _)| asked(deed).1[0]);

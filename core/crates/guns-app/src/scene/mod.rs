@@ -8,18 +8,20 @@ pub mod lift;
 #[allow(clippy::disallowed_methods)] // it only draws
 pub mod page;
 pub mod patter;
+pub mod practice;
 pub mod snow;
 pub mod voice;
 pub mod words;
 
 use crate::helo::{HeloFlight, Sortie};
+use guns_flight::helo::Holding;
 use crate::land::Land;
 use crate::when::Conditions;
 use guns_core::{V3, v3};
 use guns_render::guns_world::Map;
 use guns_render::land::Visitor;
 use auto::Auto;
-use hover::Hover;
+use hover::{Hover, Practice};
 use lift::Lift;
 use snow::Snow;
 use voice::Voice;
@@ -100,13 +102,43 @@ impl Scene {
         }
     }
 
-    /// One tick of the flight and of the scene.
-    pub fn step(&mut self, push: &Push, flight: &mut HeloFlight, land: &dyn Land) {
+    /// The first hover as the practice, on a controller or on keys: see [`hover::Practice`].
+    pub fn practice(lesson: usize, keys: bool) -> Scene {
+        Scene::Hover(hover::Hover::practice(lesson, keys))
+    }
+
+    /// One tick of the flight and of the scene. `player` is where the player has the controls that are theirs, when the scene
+    /// leaves them any.
+    pub fn step(&mut self, push: &Push, player: Option<&guns_flight::helo::Ask>, flight: &mut HeloFlight, land: &dyn Land) {
         match self {
-            Scene::Hover(h) => h.step(push, flight, land),
+            Scene::Hover(h) => h.step(push, player, flight, land),
             Scene::Lift(l) => l.step(push, flight, land),
             Scene::Snow(s) => s.step(push, flight, land),
             Scene::Auto(s) => s.step(push, flight, land),
+        }
+    }
+
+    /// The controls the player has: a lesson may keep the rest.
+    pub fn holding(&self) -> Holding {
+        match self {
+            Scene::Hover(h) => h.holding(),
+            _ => Holding::ALL,
+        }
+    }
+
+    /// Whether the aircraft's stabilisation is on, where the scene decides it.
+    pub fn steadied(&self) -> Option<bool> {
+        match self {
+            Scene::Hover(h) => h.practice.as_deref().map(Practice::steadied),
+            _ => None,
+        }
+    }
+
+    /// The lesson the hover practice is on, to begin again at after a crash: the one before landing.
+    pub fn lesson(&self) -> Option<usize> {
+        match self {
+            Scene::Hover(h) => h.practice.as_ref().map(|p| if p.lesson == practice::DOWN { practice::ALL } else { p.lesson }),
+            _ => None,
         }
     }
 

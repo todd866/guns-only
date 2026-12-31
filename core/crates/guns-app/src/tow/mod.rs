@@ -26,7 +26,7 @@ use guns_core::math::{sin_cos, sq, wrap_pi};
 use guns_core::units::{deg, to_deg};
 use guns_core::{DT, Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Quat, Side, V3, button, key, v3};
 use guns_flight::car::Car;
-use guns_flight::car::tow::{RAPTOR, Towed, hook};
+use guns_flight::car::tow::{EAGLE, Towed, hook};
 use guns_render::Camera;
 use guns_render::guns_life::{Body, Country, Shape};
 use guns_render::land::Visitor;
@@ -124,9 +124,9 @@ impl Tow {
         let heading = spots::heading(&spots::FROM);
         let main = spots::place(&spots::FROM);
         let (s, c) = sin_cos(heading);
-        let ahead = RAPTOR.nose - RAPTOR.main + RAPTOR.bar + Which::Tug.make().tail + 0.12;
+        let ahead = EAGLE.nose - EAGLE.main + EAGLE.bar + Which::Tug.make().tail + 0.12;
         let wheels = Wheels::at(Which::Tug, [main[0] + s * ahead, main[1] + c * ahead], heading, land);
-        let jet = Towed::behind(&wheels.car, &RAPTOR);
+        let jet = Towed::behind(&wheels.car, &EAGLE);
         let things = spots::things();
         let solids = spots::others(land).iter().flat_map(|j| aircraft(j.kind, j.pos, j.att.forward().heading(), V3::ZERO, j.id.0)).chain(things.iter().filter(|t| t.name == "the light cart" || t.name == "the fire engine").flat_map(|t| t.lines.iter().map(|(line, thick)| {
             let d = [line[1][0] - line[0][0], line[1][1] - line[0][1]];
@@ -236,10 +236,11 @@ impl Tow {
             self.wheels.device = Device::from_u32(input.device);
             self.wheels.hands.read(&input);
             self.round = self.wheels.hands.look;
-            if input.pressed & (button::R3 | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::C != 0 {
+            let remote = self.wheels.device == Device::Remote;
+            if input.pressed & (button::R3 | if remote { 0 } else { button::PLAY_PAUSE }) != 0 || input.keys_pressed & key::C != 0 {
                 return vec![Order::ChangeView];
             }
-            if (input.pressed & button::Y != 0 || input.keys_pressed & key::R != 0) && self.can_go_back() {
+            if (input.pressed & if remote { button::PLAY_PAUSE } else { button::Y } != 0 || input.keys_pressed & key::R != 0) && self.can_go_back() {
                 self.go_back();
             }
             self.wheels.hoots = input.buttons & button::X != 0 || input.keys & key::H != 0;
@@ -297,14 +298,14 @@ impl Tow {
     fn finish(&mut self) {
         self.stage = Stage::Over;
         self.over = 0.0;
-        let n = self.jet.place(&RAPTOR, 0.0, RAPTOR.nose);
+        let n = self.jet.place(&EAGLE, 0.0, EAGLE.nose);
         let mark = spots::place(&spots::MARK);
         self.went.off = ((sq(n[0] - mark[0]) + sq(n[1] - mark[1])).sqrt(), to_deg(wrap_pi(self.jet.heading - spots::heading(&spots::MARK))));
     }
 
     /// The nose wheel from its mark, metres, and the nose from straight, degrees.
     pub fn off(&self) -> (f64, f64) {
-        let n = self.jet.place(&RAPTOR, 0.0, RAPTOR.nose);
+        let n = self.jet.place(&EAGLE, 0.0, EAGLE.nose);
         let mark = spots::place(&spots::MARK);
         ((sq(n[0] - mark[0]) + sq(n[1] - mark[1])).sqrt(), to_deg(wrap_pi(self.jet.heading - spots::heading(&spots::MARK))))
     }
@@ -352,7 +353,7 @@ impl Tow {
         self.wheels.hands.gentle = true;
         let held = if late || self.touch.is_some() || self.stage == Stage::There && self.jet.hooked { 1.0 } else { 0.0 };
         let slope = if self.jet.hooked || self.chocks { 0.0 } else { -0.16 };
-        self.wheels.car.pulled = self.jet.step(&RAPTOR, &self.wheels.car, held, slope);
+        self.wheels.car.pulled = self.jet.step(&EAGLE, &self.wheels.car, held, slope);
         self.wheels.tick(land, country, &self.solids);
         if self.jet.bang > BANG {
             self.went.bangs += 1;
@@ -370,7 +371,7 @@ impl Tow {
     }
 
     fn watch(&mut self) {
-        self.rooms = Part::ALL.map(|p| room(&self.jet, &RAPTOR, p, &self.things));
+        self.rooms = Part::ALL.map(|p| room(&self.jet, &EAGLE, p, &self.things));
         let speed = self.jet.speed.abs();
         if let Some((since, far)) = &mut self.stop {
             *since += DT;
@@ -448,8 +449,8 @@ impl Tow {
         let (s, c) = sin_cos(soon.heading);
         let ahead = soon.speed.signum() * 0.3;
         (soon.at[0], soon.at[1]) = (soon.at[0] + s * ahead, soon.at[1] + c * ahead);
-        soon.heading += soon.wheel * ahead / (RAPTOR.nose - RAPTOR.main);
-        room(&soon, &RAPTOR, part, &self.things).0 < self.rooms[k].0 - 0.02
+        soon.heading += soon.wheel * ahead / (EAGLE.nose - EAGLE.main);
+        room(&soon, &EAGLE, part, &self.things).0 < self.rooms[k].0 - 0.02
     }
 
     /// Ten feet back along the way it came, everybody still in their seats.
@@ -491,7 +492,7 @@ impl Tow {
             return self.wheels.camera(land);
         }
         let way = self.shown.heading + 0.55 * wrap_pi(self.wheels.car.att.forward().heading() - self.shown.heading) + 2.4 * self.round[0];
-        let [x, z] = self.shown.place(&RAPTOR, 0.0, 3.2);
+        let [x, z] = self.shown.place(&EAGLE, 0.0, 3.2);
         let ground = land.height(x, z);
         let att = Quat::from_heading_pitch_bank(way, deg(-35.0), 0.0);
         let shake = self.touch.map_or(0.0, |t| 0.06 * guns_core::math::exp(-4.0 * t) * guns_core::math::sin(38.0 * t));
@@ -499,7 +500,7 @@ impl Tow {
     }
 
     fn jet_frame(&self, jet: &Towed, land: &dyn Land) -> JetFrame {
-        let [x, z] = jet.place(&RAPTOR, 0.0, 0.0);
+        let [x, z] = jet.place(&EAGLE, 0.0, 0.0);
         let mut frame = JetFrame { id: JetId(79), side: Side::Friend, kind: JetKind::F22, pos: v3(x, land.height(x, z) + standing(0.0), z), att: Quat::from_heading_pitch_bank(jet.heading, 0.0, 0.0), vel: V3::from_heading(jet.heading, 0.0) * jet.speed, on_ground: true, running: 0.0, ..Default::default() };
         frame.surfaces.gear = 1.0;
         frame
@@ -529,7 +530,7 @@ impl Tow {
             all.push(flat(Shape::Line, ground([p.x, p.z], 0.10), Quat::from_heading_pitch_bank((b - a).heading(), 0.0, 0.0), WHITE));
         }
         // The bar, from the hook to the nose wheel.
-        let n = self.shown.place(&RAPTOR, 0.0, RAPTOR.nose);
+        let n = self.shown.place(&EAGLE, 0.0, EAGLE.nose);
         let nose = ground(n, 0.42);
         if self.shown.hooked {
             let from = self.wheels.shown_hook();
@@ -538,7 +539,7 @@ impl Tow {
         if self.chocks {
             for right in [-1.615, 1.615] {
                 for (ahead, turn) in [(0.42, 0.0), (-0.42, 180.0)] {
-                    let p = self.shown.place(&RAPTOR, right, RAPTOR.main + ahead);
+                    let p = self.shown.place(&EAGLE, right, EAGLE.main + ahead);
                     all.push(flat(Shape::Chock, ground(p, 0.05), Quat::from_heading_pitch_bank(self.shown.heading + deg(turn), 0.0, 0.0), YELLOW));
                 }
             }
@@ -553,7 +554,7 @@ impl Tow {
     /// Where a part of the jet is, for a label beside it.
     pub fn tip(&self, part: Part, land: &dyn Land) -> V3 {
         let [r, a] = part.tip();
-        let [x, z] = self.shown.place(&RAPTOR, r, a);
+        let [x, z] = self.shown.place(&EAGLE, r, a);
         v3(x, land.height(x, z) + 2.0, z)
     }
 }

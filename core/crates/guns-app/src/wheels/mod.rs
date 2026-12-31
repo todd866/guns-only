@@ -1,28 +1,57 @@
-//! Driving about on the ground, in whatever stands at the airfield with the key in it.
+//! Driving about on the ground, in whatever stands at the airfield or on the Seward Highway with the key in it.
 
+mod pickup;
+mod together;
+mod fences;
+mod marines;
+use together::{Walk, action, walker_frame};
+mod atlas;
+mod odyssey;
+pub mod doors;
+mod events;
+pub(crate) mod winter;
+mod sea;
+pub use sea::Craft;
+mod wingman;
+mod navigation;
+pub mod explore;
 pub mod guest;
 pub mod hands;
+pub mod highway;
+pub mod coast;
 pub mod motor;
 #[allow(clippy::disallowed_methods)]
 pub mod page;
+pub mod radio;
+pub mod save;
+mod stamps;
+pub mod supplies;
 #[allow(clippy::disallowed_methods)]
 pub mod trail;
 pub mod under;
 #[allow(clippy::disallowed_methods)] // only what is seen
 pub mod view;
 
+use crate::couch::PLACES;
+use crate::foot::hands::Hands as FootHands;
+use crate::foot::person::{self, Person};
+use crate::glass::Glass;
 use crate::hands::Order;
 use crate::land::Land;
-use guns_core::math::lerp;
+use crate::when::{Conditions, DriveSky};
+use explore::Exploration;
+use guns_core::math::{lag, lerp, sin_cos, sq, wrap_pi};
 use guns_core::units::deg;
-use guns_core::{Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Quat, Side, V3, button, key, v3};
-use guns_flight::car::makes::{PICKUP, TUG};
-use guns_flight::car::{Car, Make};
+use guns_core::{DT, Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Quat, Side, V3, button, key, v3};
+use guns_flight::car::makes::{ARC, BUGGY, COUPE, FLUX, JADE, KART, ODYSSEY, PICKUP, RALLY, TOURER, TUG};
+use guns_flight::car::{Car, Footing, Make, Pedals};
 use guns_render::Camera;
 use guns_render::guns_life::traffic::size;
 use guns_render::guns_life::{Body, Country, Life, Puff, Shape};
-use guns_render::guns_world::base;
+use guns_render::guns_world::{base, maps};
 use motor::Motor;
+use radio::DriveRadio;
+use save::DriveSave;
 use trail::Trail;
 use under::{Near, Solid};
 use view::{Follow, Ride};
@@ -31,6 +60,15 @@ use view::{Follow, Ride};
 pub enum Which {
     Tug,
     Truck,
+    Rally,
+    Tourer,
+    Buggy,
+    Coupe,
+    Kart,
+    Arc,
+    Flux,
+    Jade,
+    Odyssey,
 }
 
 impl Which {
@@ -38,18 +76,960 @@ impl Which {
         match self {
             Which::Tug => &TUG,
             Which::Truck => &PICKUP,
+            Which::Rally => &RALLY,
+            Which::Tourer => &TOURER,
+            Which::Buggy => &BUGGY,
+            Which::Coupe => &COUPE,
+            Which::Kart => &KART,
+            Which::Odyssey => &ODYSSEY,
+            Which::Arc => &ARC, Which::Flux => &FLUX, Which::Jade => &JADE,
         }
     }
-    fn other(self) -> Which {
+    pub fn next(self) -> Which {
         match self {
+            Which::Truck => Which::Tourer,
+            Which::Tourer => Which::Rally,
+            Which::Rally => Which::Buggy,
+            Which::Buggy => Which::Coupe,
+            Which::Coupe => Which::Kart,
+            Which::Kart => Which::Arc,
+            Which::Arc => Which::Flux,
+            Which::Flux => Which::Jade,
+            Which::Jade => Which::Odyssey,
+            Which::Odyssey => Which::Tug,
             Which::Tug => Which::Truck,
-            Which::Truck => Which::Tug,
+        }
+    }
+    pub fn id(self) -> &'static str {
+        match self {
+            Which::Tug => "tug",
+            Which::Truck => "truck",
+            Which::Rally => "rally",
+            Which::Tourer => "tourer",
+            Which::Buggy => "buggy",
+            Which::Coupe => "coupe",
+            Which::Kart => "kart",
+            Which::Odyssey => "odyssey",
+            Which::Arc => "arc", Which::Flux => "flux", Which::Jade => "jade",
+        }
+    }
+    pub fn from_id(word: &str) -> Option<Which> {
+        match word {
+            "tug" => Some(Which::Tug),
+            "truck" => Some(Which::Truck),
+            "rally" => Some(Which::Rally),
+            "buggy" => Some(Which::Buggy),
+            "kart" => Some(Which::Kart),
+            "odyssey" => Some(Which::Odyssey),
+            "arc" => Some(Which::Arc), "flux" => Some(Which::Flux), "jade" => Some(Which::Jade),
+            "coupe" => Some(Which::Coupe),
+            "tourer" => Some(Which::Tourer),
+            _ => None,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Which::Tug => "RAMP TUG",
+            Which::Truck => "KODIAK PICKUP",
+            Which::Rally => "CHUGACH RALLY",
+            Which::Tourer => "TURNAGAIN TOURER",
+            Which::Buggy => BUGGY.name,
+            Which::Coupe => COUPE.name,
+            Which::Kart => KART.name,
+            Which::Odyssey => ODYSSEY.name,
+            Which::Arc => ARC.name, Which::Flux => FLUX.name, Which::Jade => JADE.name,
+        }
+    }
+    pub fn drive_prompt(self) -> &'static str {
+        match self {
+            Which::Tug => "DRIVE TUG",
+            Which::Truck => "DRIVE TRUCK",
+            Which::Rally => "DRIVE RALLY CAR",
+            Which::Tourer => "DRIVE TOURER",
+            Which::Buggy => "DRIVE BUGGY",
+            Which::Coupe => "DRIVE FASTBACK",
+            Which::Kart => "DRIVE KART",
+            Which::Odyssey => "DRIVE RC",
+            Which::Arc => "DRIVE ARC", Which::Flux => "DRIVE FLUX", Which::Jade => "DRIVE JADE",
         }
     }
 }
 
+/// Another car standing in the open world, waiting to be walked up to and driven.
+#[derive(Clone, Debug)]
+struct Parked {
+    which: Which,
+    car: Car,
+}
+
+impl Parked {
+    fn at(which: Which, at: [f64; 2], heading: f64, land: &dyn Land) -> Parked {
+        let mut near = Near::default();
+        near.look(v3(at[0], 0.0, at[1]), land);
+        let car = Car::new(which.make(), at, heading, near.footing(at, land.height(at[0], at[1]), land, None).height + 0.05);
+        Parked { which, car }
+    }
+    fn solid(&self) -> Solid {
+        car_solid(&self.car)
+    }
+}
+
+/// A second player driving alongside in split screen.
+pub struct Companion {
+    walk: Walk,
+    pub which: Which,
+    pub car: Car,
+    pub hands: hands::Hands,
+    pub near: Near,
+    before: Pose,
+    now: Pose,
+    shown: Pose,
+    follow: Follow,
+    pub motor: Motor,
+    trail: Trail,
+    pub loose: [f64; 4],
+    pub inside: bool,
+    pub device: Device,
+    pub hoots: bool,
+    pub knock: (f64, f64),
+    /// Strictly cosmetic road grime and bump patina, 0..=1. Washed clean at fuel stops.
+    pub wear: f32,
+    pub scuffs: u32,
+    cut: bool,
+}
+
+fn wheel_feedback(car: &Car, hit: (f64, f64)) -> [f32; 2] {
+    let knock = (0.25 * hit.0 * (1.0 - 3.0 * hit.1).max(0.0)).min(1.0) as f32;
+    let slides = car.wheels.iter().map(|w| w.slips).fold(0.0, f64::max);
+    let buzz = car.wheels.iter().map(|w| w.vibration).fold(0.0, f64::max) as f32;
+    // A sustained texture on all four wheels masks the changes at the
+    // shoulder, especially when both channels share a single motor.
+    let quiet = car.wheels.iter().map(|w| w.vibration).fold(buzz as f64, f64::min) as f32;
+    let road = 0.10 * quiet + 0.26 * (buzz - quiet);
+    [knock, knock.max(road).max((0.05 * (slides - 1.0)).clamp(0.0, 0.35) as f32)]
+}
+
+// Wet tarmac still behaves like tarmac. A small drop below LOOSE would
+// incorrectly engage the off-road tread bonus and start throwing stones.
+fn contact((mut foot, loose): (Footing, f64), wet: f64, speed: f64, point: [f64; 2]) -> (Footing, f64) {
+    use guns_render::guns_world::water;
+    if wet <= 0. { return (foot, loose); }
+    let depth = if loose < 1. && speed > 12. { water::pool(point) } else { 0. };
+    let (grip, drag) = water::response(wet, loose, depth, speed);
+    foot.grip *= grip;
+    foot.soft = foot.soft * (1. + 0.26 * wet * loose) + drag;
+    (foot, loose)
+}
+
+impl Companion {
+    fn at(which: Which, at: [f64; 2], heading: f64, land: &dyn Land) -> Companion {
+        Self::at_level(which, at, heading, land, None)
+    }
+
+    fn at_level(which: Which, at: [f64; 2], heading: f64, land: &dyn Land, level: Option<f64>) -> Companion {
+        let high = level.unwrap_or_else(|| land.height(at[0], at[1]));
+        let mut near = Near::default();
+        near.look(v3(at[0], 0.0, at[1]), land);
+        let y = near.footing(at, high, land, None).height + 0.08;
+        let car = Car::new(which.make(), at, heading, y);
+        let pose = Pose::of(&car);
+        Companion {
+            walk: Walk::default(),
+            which,
+            car,
+            hands: hands::Hands::default(),
+            near,
+            before: pose,
+            now: pose,
+            shown: pose,
+            follow: Follow::default(),
+            motor: Motor::new(gears(which)),
+            trail: Trail::default(),
+            loose: [0.0; 4],
+            inside: false,
+            device: Device::Pad,
+            hoots: false,
+            knock: (0.0, 9.0),
+            wear: 0.0,
+            scuffs: 0,
+            cut: true,
+        }
+    }
+
+    fn ride(&self) -> Ride {
+        ride_of(self.which, &self.shown)
+    }
+
+    pub fn person(&self) -> Option<&Person> { self.walk.person.as_ref() }
+    pub fn position(&self) -> V3 { self.person().map_or(self.car.pos, |p| p.pos) }
+    pub fn near_car(&self) -> bool {
+        self.person().is_some_and(|p| reach_box(car_solid(&self.car)).holds(p.pos).is_some())
+    }
+
+    pub fn camera(&self, land: &dyn Land) -> Camera {
+        if self.person().is_some() { return self.walk.camera(self.inside, land); }
+        if self.inside {
+            self.follow.inside(&self.ride())
+        } else {
+            self.follow.chase(&self.ride(), self.which.make(), &|x, z| land.height(x, z))
+        }
+    }
+
+    pub fn frame(&self, time: f64) -> Frame {
+        if let Some(p) = self.person() {
+            return walker_frame(p, 1, time);
+        }
+        let player = JetFrame {
+            id: JetId(1),
+            side: Side::Player,
+            kind: JetKind::Car,
+            pos: self.car.pos,
+            vel: self.car.vel,
+            att: self.car.att,
+            agl: self.car.make.high,
+            tas: self.car.vel.length(),
+            power: 0.0,
+            on_ground: true,
+            ..Default::default()
+        };
+        Frame { time, player, ..Default::default() }
+    }
+
+    pub fn rumble(&self) -> [f32; 2] {
+        wheel_feedback(&self.car, self.knock)
+    }
+
+    /// One press puts Player 2 back onto the right-hand lane of the nearest road facing the right way.
+    pub fn recover_to_road(&mut self, land: &dyn Land) {
+        let heading = self.car.att.forward().heading();
+        let (at, new_heading, y) = highway::snap_to_road([self.car.pos.x, self.car.pos.z], heading, land)
+            .unwrap_or(([self.car.pos.x, self.car.pos.z], heading, land.height(self.car.pos.x, self.car.pos.z) + 0.12));
+        let charge = self.car.charge;
+        self.car = Car::new(self.which.make(), at, new_heading, y);
+        self.car.charge = charge;
+        self.near = Near::default();
+        self.near.look(self.car.pos, land);
+        let pose = Pose::of(&self.car);
+        (self.before, self.now, self.shown) = (pose, pose, pose);
+        self.follow = Follow::default();
+        self.trail.lift();
+        self.hands.rest();
+        self.cut = true;
+    }
+
+    /// Swap Player 2's vehicle in place on the road.
+    pub fn switch_vehicle(&mut self, land: &dyn Land) {
+        let speed = self.car.speed();
+        self.which = self.which.next();
+        let heading = self.car.att.forward().heading();
+        let at = [self.car.pos.x, self.car.pos.z];
+        let y = self.near.footing(at, self.car.floor().y, land, None).height + 0.08;
+        let charge = self.car.charge;
+        self.car = Car::new(self.which.make(), at, heading, y);
+        self.car.charge = charge;
+        self.car.vel = self.car.att.forward() * speed.clamp(-self.which.make().back_speed, self.which.make().top_speed);
+        self.motor = Motor::new(gears(self.which));
+        let pose = Pose::of(&self.car);
+        (self.before, self.now, self.shown) = (pose, pose, pose);
+        self.follow = Follow::default();
+        self.trail.lift();
+        self.cut = true;
+    }
+
+    fn read(&mut self, input: &DeviceInput, land: &dyn Land, dt: f64, invited: bool) {
+        if input.device != 0 {
+            self.device = Device::from_u32(input.device);
+        }
+        if self.person().is_some() {
+            self.walk.foot_hands.read(input, true, dt);
+            return;
+        }
+        let leave = if self.device == Device::Remote { input.pressed & button::UP != 0 } else { action(input) };
+        if leave && self.car.vel.length() < 0.6 {
+            self.walk.leave(&self.car, &self.near, &[], land);
+            self.hands.rest();
+            self.hoots = false;
+            self.inside = false;
+            self.cut = true;
+            return;
+        }
+        if input.pressed & button::R3 != 0 || input.keys_pressed & key::C != 0 {
+            self.inside = !self.inside;
+            self.cut = true;
+        }
+        if input.pressed & button::LB != 0
+            || input.keys_pressed & key::R != 0
+            || (self.device == Device::Remote && input.pressed & button::DOWN != 0)
+        {
+            self.recover_to_road(land);
+        }
+        if input.pressed & button::Y != 0 || input.keys_pressed & key::X != 0 {
+            self.switch_vehicle(land);
+        }
+        self.hoots = input.buttons & button::X != 0 || input.keys & key::H != 0;
+        self.hands.read_road(input,invited,self.car.speed());
+    }
+
+    fn tick(&mut self, land: &dyn Land, country: Option<&dyn Country>, solids: &[Solid], taken: &[[f64; 2]], (time,lead): (f64,&Trail), sky: DriveSky) {
+        let (snow,wet) = road_weather(sky, self.car.pos, country);
+        if let Some(mut person) = self.walk.person {
+            self.near.look(person.pos, land);
+            let mut obstacles = solids.to_vec();
+            obstacles.push(car_solid(&self.car));
+            self.walk.step(&mut person, false, &self.near, &obstacles, land, country);
+            self.walk.person = Some(person);
+            return;
+        }
+        self.knock.1 += DT;
+        self.hands.cruise = true;
+        let pedals = self.hands.driving(&self.car,self.device,self.which);
+        self.near.look(self.car.pos, land);
+        let (near, high) = (&self.near, self.car.floor().y);
+        let speed = (sq(self.car.vel.x) + sq(self.car.vel.z)).sqrt();
+        let packed = |p| self.trail.packed(p,time).max(lead.packed(p,time));
+        self.car.step_on(&pedals, &|x, z| contact(near.driven_patch([x,z],high,land,country,packed,snow),wet,speed,[x,z]));
+        for solid in self.near.rails_at(self.car.floor().y).chain(&self.near.solids).filter(|s| s.who != under::FENCE).filter(|s| s.who != 2 || !taken.iter().any(|t| sq(t[0] - s.at[0]) + sq(t[1] - s.at[1]) < 1.0)).chain(solids) {
+            run_into(&mut self.car, solid);
+        }
+        if self.car.electrified() && self.car.speed().abs()<4.5 &&
+            explore::FUEL_STOPS.iter().any(|s| s.in_bay([self.car.pos.x,self.car.pos.z])) {
+            self.car.charge = (self.car.charge+DT*0.18).min(1.);
+        }
+        self.loose = self.car.wheels.map(|w| w.loose);
+        self.trail.raise(&self.car, self.loose, time, wet, snow, sky.wind());
+        if self.car.hit > 0.6 {
+            self.knock = (self.car.hit, 0.0);
+        }
+        if self.car.hit > 1.2 {
+            self.scuffs = self.scuffs.saturating_add(1);
+            self.wear = (self.wear + (0.04 * (self.car.hit - 1.2).min(5.0)) as f32).min(1.0);
+        }
+        let at = [self.car.pos.x, self.car.pos.z];
+        let wash = self.wear > 0. && explore::FUEL_STOPS.iter().any(|s| s.in_bay(at) && self.car.speed().abs() < 4.5);
+        road_film(&self.car, &mut self.wear, snow, wash);
+        self.before = std::mem::replace(&mut self.now, Pose::of(&self.car));
+    }
+
+    fn follow_view(&mut self, blend: f64, dt: f64) {
+        if let Some(p) = self.walk.person { return self.walk.follow(&p, blend, dt); }
+        self.shown = Pose::between(&self.before, &self.now, blend);
+        self.follow.drive(&self.ride(), self.hands.look, None, self.hands.back, dt);
+        self.motor.follow(gears(self.which), &self.car, dt);
+    }
+}
+
+/// What a person walking up to a car in the open world finds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Target {
+    Current,
+    Fleet(usize),
+    Lot([f64; 2], f64),
+}
+
+/// Open-world walking, parked vehicles, and optional second split-screen driver in [`Wheels`].
+struct OpenWorld {
+    games: together::Invitations,
+    pads: [crate::couch::LocalPad; 2],
+    walk: Walk,
+    roads: Option<std::sync::Arc<guns_render::guns_world::roads::Roads>>,
+    air: [Option<Box<wingman::Wingman>>; 2],
+    vessel: Option<sea::Vessel>,
+    joined: bool,
+    easy_jet: bool,
+    parked_choice: Option<Which>,
+    pilot_car: Option<Box<Companion>>,
+    relief: atlas::Relief,
+    fleet: Vec<Parked>,
+    /// Parking-lot cars (`who == 2`) that have been driven away, so their static box does not block us.
+    taken: Vec<[f64; 2]>,
+    steps: i64,
+    stepped: bool,
+    cut: bool,
+    /// Optional second player driving along in split screen.
+    companion: Option<Box<Companion>>,
+    /// Position last written to save, so movement triggers periodic auto-save.
+    saved_at: [f64; 2],
+    save_dirty: bool,
+}
+
+impl OpenWorld {
+    fn parked_pilot(&self) -> Option<&Companion> {
+        if self.games.base || self.games.pass != together::Pass::Off { self.pilot_car.as_deref() } else { None }
+    }
+}
+
+#[cfg(test)]
+mod reach_vectors;
+
+fn elbow_offset(bone: f64, span: f64) -> f64 {
+    (sq(bone)-sq(span*0.5)).max(0.).sqrt()
+}
+
+// Show small corrections promptly but reserve part of the wrist arc for
+// catching a slide. Both terms follow actual rack position, including
+// when interpolating a replay between opposite locks.
+fn competition_grip(steer: f64, stop: f64) -> f64 {
+    let travel = (steer / stop).clamp(-1.,1.);
+    let quick = steer * 8.;
+    -(0.68 * quick / (1. + sq(quick)).sqrt() + 0.52 * travel)
+}
+
+#[test]
+fn countersteer_remains_visible_past_half_lock() {
+    for stop in [0.49,0.56,0.62,0.66] {
+        let grip = |x| competition_grip(x,stop);
+        assert!(grip(0.02) < -0.11);
+        assert!(grip(stop*0.5)-grip(stop) > deg(15.));
+        assert!(grip(stop).abs() < deg(69.));
+        for i in 0..100 {
+            let a = stop*f64::from(i)/100.;
+            assert_eq!(grip(a),-grip(-a));
+            assert!(grip(a) > grip(a+stop/100.));
+        }
+    }
+}
+
+// A road wheel can turn several times. Let the returning glove slide on
+// the rim while the other pulls. Both track it near centre. Use rotation
+// alone so rewinding or drawing the second camera never advances a pose.
+fn pickup_grip(angle: f64, side: f64) -> f64 {
+    let start = if side * angle > 0. { 0.28 } else { 1.08 };
+    let travel = angle.abs() - start;
+    if travel <= 0. { return angle; }
+    let phase = travel % 1.6;
+    let t = (phase / 0.64).min(1.);
+    angle.signum() * (start + phase - 1.6 * t*t * (3. - 2.*t))
+}
+
+#[cfg(test)]
+fn check_pickup_grip(turn: f64, leading: f64, trailing: f64) {
+    for dir in [-1., 1.] {
+        for (side, wanted) in [(dir, leading), (-dir, trailing)] {
+            let angle = pickup_grip(dir*turn/1000., side);
+            assert!((angle*1000. - dir*wanted).abs() < 1e-8);
+        }
+    }
+}
+
+#[test]
+fn pickup_hands_never_cross_or_slide_together() {
+    for i in -6500..6500 {
+        let angle = f64::from(i) / 1000.;
+        let mut holding = false;
+        for side in [-1., 1.] {
+            let a = pickup_grip(angle, side);
+            let delta = pickup_grip(angle + 0.001, side) - a;
+            assert!(a.abs() < 1.12 && delta.abs() < 0.003);
+            holding |= (delta - 0.001).abs() < 1e-10;
+        }
+        assert!(holding, "both hands slipped at {angle}");
+    }
+}
+
+fn car_solid(car: &Car) -> Solid {
+    let m = car.make;
+    let p = car.place(0.0, 0.0, 0.5 * (m.nose - m.tail));
+    Solid { at: [p.x, p.z], heading: car.att.forward().heading(), half: [0.5 * m.wide, 0.5 * (m.nose + m.tail)], top: car.floor().y + 1.9, vel: V3::ZERO, who: 0 }
+}
+
+fn reach_box(s: Solid) -> Solid {
+    Solid { half: [s.half[0] + 1.6, s.half[1] + 0.9], ..s }
+}
+
+fn road_weather(sky: DriveSky, pos: V3, country: Option<&dyn Country>) -> (f64,f64) {
+    let (snow, wet) = sky.road_weather(pos);
+    if snow == 0. { return (snow, wet); }
+    let cold = country.map_or(1., |c| c.winter_fraction(pos.x,pos.z));
+    (snow * cold, wet)
+}
+
+// Keep the saved finish independent of the handling. At cruising speed
+// dust builds as before. Sliding or spinning digs up extra material.
+fn road_film(car: &Car, wear: &mut f32, snow: f64, washing: bool) {
+    if washing {
+        *wear = (*wear - (0.5 * DT) as f32).max(0.);
+        return;
+    }
+    let rolling = if car.vel.flat().length_sq() > 9. { 1. } else { 0. };
+    let dust = car.wheels.iter().filter(|w| w.load > 0.).map(|w| {
+        let scrub = (w.slips - 1.8).clamp(0., 8.) * 0.35;
+        // Like the spray trail, ploughed pavement sheds less than powder.
+        // A clean tyre in the air cannot deposit salt on the body.
+        let powder = w.loose.max((1. - w.surface_grip).clamp(0., 0.4) * 2.);
+        (w.loose + snow * (2.4 * powder - w.loose)) * (rolling + scrub)
+    }).sum::<f64>() * 0.25;
+    *wear = (*wear + (0.0018 * dust * DT) as f32).min(1.);
+}
+
+#[test]
+fn a_lifted_wheel_stays_clean_and_only_the_car_at_the_pump_is_washed() {
+    let mut car = Car::new(&RALLY, [0.;2], 0., 0.);
+    let mut wear = 0.;
+    car.wheels[0].slips = 9.;
+    car.wheels[0].loose = 1.;
+    road_film(&car, &mut wear, 0., false);
+    assert_eq!(wear, 0.);
+    car.wheels[0].load = 3000.;
+    road_film(&car, &mut wear, 0., false);
+    assert!(wear > 0.);
+    let land = &crate::land::Plain;
+    let mut second = Companion::at(Which::Rally, explore::FUEL_STOPS[0].point(13.,0.), 0., land);
+    second.wear = 0.75;
+    let lead = Trail::default();
+    for i in 0..240 { second.tick(land,None,&[],&[],(i as f64 * DT,&lead),DriveSky::default()); }
+    assert_eq!(second.wear,0.);
+    assert!(wear > 0.);
+}
+
+#[test]
+fn road_film_follows_loaded_tyres_and_stays_off_the_glass() {
+    let pickup = |grip, load, snow| {
+        let mut amount = 0.;
+        let mut car = Car::new(&RALLY, [0.;2], 0., 0.);
+        car.vel = v3(0., 0., 14.);
+        for w in &mut car.wheels { w.load = load; w.surface_grip = grip; w.loose = 0.; }
+        road_film(&car, &mut amount, snow, false);
+        amount
+    };
+    assert_eq!(pickup(0.55, 0., 1.), 0.);
+    assert_eq!(pickup(0.55, 3000., 0.), 0.);
+    assert!(pickup(0.55, 3000., 1.) > pickup(0.94, 3000., 1.));
+    for (which, tail) in [
+        (Which::Truck, Shape::TruckBed), (Which::Rally, Shape::RallyCab),
+        (Which::Coupe, Shape::NorthTail), (Which::Arc, Shape::ArcTrim),
+        (Which::Tourer, Shape::TourTail), (Which::Jade, Shape::JadeTail),
+        (Which::Buggy, Shape::HarePanels), (Which::Flux, Shape::HarePanels),
+    ] {
+        let car = Car::new(which.make(), [0.;2], 0., 0.);
+        let shell = |wear| car_bodies(which, &Pose::of(&car), false, true, None, &car, Finish { wear, buggy: SUNSET });
+        let dirty = shell(0.7);
+        assert!(dirty.iter().any(|b| b.shape == tail && b.pose[1] == 0.7));
+        for (a, b) in dirty.iter().zip(shell(0.)) {
+            assert_eq!(a.tint, b.tint);
+            let mut expected = b.pose;
+            if a.shape.carries_road_film() { expected[1] = 0.7; }
+            assert_eq!(a.pose, expected);
+        }
+    }
+}
+
+#[test]
+fn pickup_reverse_is_independent_of_dirt_and_the_brake_pedal() {
+    let which = Which::Truck;
+    let motor = Motor::new(gears(which));
+    let mut car = Car::new(which.make(), [0.;2], 0., 0.);
+    for (occupied, reverse, brake) in [(true,false,1.), (true,true,0.), (true,true,1.), (false,true,0.)] {
+        car.pressure = brake;
+        let parts = car_bodies(which, &Pose::of(&car), false, occupied, Some((&motor, reverse)), &car,
+            Finish { wear: 0.4, buggy: SUNSET });
+        let bed = parts.iter().find(|part| part.shape == Shape::TruckBed).unwrap();
+        assert_eq!(bed.pose[0] > 0., occupied && reverse);
+        assert_eq!(bed.pose[1], 0.4);
+        assert_eq!(bed.pose[2] < 0., occupied && brake > 0.);
+    }
+}
+
+fn weathered(base: [f32; 3], wear: f32) -> [f32; 3] {
+    const DUST: [f32; 3] = [0.34, 0.29, 0.22];
+    let w = (wear * 0.42).clamp(0.0, 0.42);
+    [0, 1, 2].map(|i| base[i] * (1.0 - w) + DUST[i] * w)
+}
+
+fn ride_of(which: Which, shown: &Pose) -> Ride {
+    let (eye, back, up) = match which {
+        Which::Tug => (v3(-0.40, 1.62, -0.34), 7.6, 3.0),
+        Which::Truck => (v3(-0.40, 1.46, -0.22), 9.0, 3.1),
+        Which::Rally => (v3(-0.36, 1.10, -0.18), 6.6, 2.5),
+        Which::Tourer | Which::Jade => (v3(-0.36, 1.16, -0.18), 7.2, 2.6),
+        Which::Buggy | Which::Flux => (v3(-0.36, 1.46, -0.18), 6.3, 2.5),
+        Which::Coupe | Which::Arc => (v3(-0.36, 1.10, -0.18), 7.4, 2.4),
+        Which::Odyssey => (v3(0.,0.42,0.18), 1.65, 0.69),
+        Which::Kart => (v3(0.0, 0.93, -0.21), 4.1, 1.55),
+    };
+    Ride { floor: shown.floor, att: shown.att, vel: shown.vel, eye, back, up }
+}
+
+#[test]
+fn road_car_clock_faces_clear_the_rim_and_hub_from_the_drivers_eye() {
+    for which in [Which::Tourer,Which::Jade,Which::Coupe,Which::Arc] {
+        let mut w = Wheels::at(which,[0.,0.],0.,&crate::Plain);
+        w.inside = true;
+        let eye = w.camera(&crate::Plain).eye;
+        let parts = w.bodies_for(0);
+        let get = |shape| parts.iter().find(|b| b.shape == shape).unwrap();
+        let rim = get(Shape::WorksRim);
+        let clocks = get(Shape::WorksBinnacle);
+        let normal = rim.turn.forward();
+        for x in [-0.456,-0.264] {
+            for i in 0..64 {
+                let (s,c) = sin_cos(i as f64*std::f64::consts::TAU/64.);
+                let mark = clocks.at + clocks.turn.rotate(v3(x+0.060*c,0.805+0.060*s,0.477));
+                let ray = mark-eye;
+                let t = (rim.at-eye).dot(normal)/ray.dot(normal);
+                let hit = eye+ray*t-rim.at;
+                // The ring is 186 mm in radius with a 16 mm grip.
+                // Allow clearance for the 55 mm boss and the horizontal spokes.
+                assert!((0.0..1.).contains(&t));
+                assert!((0.060..0.166).contains(&hit.length()) && hit.dot(rim.turn.up())>0.030,
+                    "{which:?} tick {i} at {hit:?}");
+            }
+        }
+    }
+}
+
+struct Finish { wear: f32, buggy: [f32; 3] }
+
+const SUNSET: [f32; 3] = [0.94, 0.19, 0.019];
+const GLACIER: [f32; 3] = [0.012, 0.42, 0.83];
+
+// The exterior uses ordinary glazing. Only the occupied camera gets a
+// transparent rain layer. Negative pose.x encodes its periodic sweep.
+fn rain_screen(which: Which, p: &Pose, inside: bool, rain: f64, time: f64) -> Option<Body> {
+    if !inside || rain <= 0.001 { return None; }
+    let shape = match which {
+        Which::Truck => Shape::TruckGlass,
+        Which::Rally => Shape::RallyGlass,
+        Which::Tourer | Which::Jade => Shape::TourGlass,
+        Which::Coupe | Which::Arc => Shape::NorthGlass,
+        _ => return None,
+    };
+    let mut glass = Body { shape, at: p.floor, turn: p.att, scale: 1.,
+        tint: [1.; 3], pose: [0.; 4], vel: p.vel };
+    glass.pose[0] = -2. - (time * 0.8).fract() as f32;
+    Some(glass)
+}
+
+#[test]
+fn rain_screen_only_for_the_wet_driver_and_wraps_on_simulation_time() {
+    let pane = |inside, rain, time| rain_screen(Which::Rally, &Pose::default(), inside, rain, time);
+    assert!(pane(false, 1., 0.).is_none() && pane(true, 0., 0.).is_none());
+    assert!(rain_screen(Which::Buggy, &Pose::default(), true, 1., 0.).is_none());
+    for (which,shape) in [(Which::Truck,Shape::TruckGlass),(Which::Tourer,Shape::TourGlass),(Which::Jade,Shape::TourGlass),
+                          (Which::Coupe,Shape::NorthGlass),(Which::Arc,Shape::NorthGlass)] {
+        assert!(rain_screen(which,&Pose::default(),false,1.,0.).is_none());
+        assert!(rain_screen(which,&Pose::default(),true,0.,0.).is_none());
+        let wet = rain_screen(which,&Pose::default(),true,1.,0.625).unwrap();
+        assert_eq!((wet.shape,wet.pose[0]),(shape,-2.5));
+    }
+    let mid = pane(true, 1., 0.625).unwrap();
+    assert_eq!(mid.shape, Shape::RallyGlass);
+    assert_eq!(mid.pose[0], -2.5);
+    assert_eq!(pane(true, 1., 1.25).unwrap().pose[0], -2.);
+}
+
+fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Option<(&Motor, bool)>, car: &Car, finish: Finish) -> Vec<Body> {
+    let Finish { wear, buggy } = finish;
+    let body = |shape, at: V3, turn: Quat, tint| Body { shape, at, turn, scale: 1.0, tint, pose: [0.0; 4], vel: p.vel };
+    let place = |right: f64, up: f64, ahead: f64| p.floor + p.att.rotate(v3(right, up, ahead));
+    const YELLOW: [f32; 3] = [0.62, 0.36, 0.015];
+    const WHITE: [f32; 3] = [0.60, 0.60, 0.57];
+    const TEAL: [f32; 3] = [0.06, 0.22, 0.21];
+    const COAT: [f32; 3] = [0.40, 0.48, 0.05];
+    let mut all = Vec::new();
+    if which == Which::Odyssey {
+        // The radio car carries a roof camera and no full-size driver.
+        let mut shell = body(Shape::Odyssey,p.floor,p.att,weathered(buggy,wear));
+        if occupied { shell.pose[2] = -(car.stop_lamps() as f32); }
+        all.push(shell);
+        for (i, &(at,steer,spin)) in p.wheels.iter().enumerate() {
+            let left = i % 2 == 0;
+            let hub = p.att * Quat::from_axis_angle(V3::UP,steer + if left { deg(180.) } else { 0. });
+            let roll = if left { spin } else { -spin };
+            let pose = [roll as f32,(p.loads[i]/28.).clamp(0.,1.) as f32,0.,p.clearance[i] as f32];
+            let turn = hub * Quat::from_axis_angle(V3::RIGHT,-roll);
+            all.push(Body { scale: car.make.radius as f32, pose, ..body(Shape::OdysseyWheel,at,turn,[1.;3]) });
+        }
+        return all;
+    }
+    let (hand, tilt) = match which {
+        Which::Odyssey => unreachable!(),
+        Which::Tug => {
+            all.push(body(Shape::OwnTug, p.floor, p.att, weathered(YELLOW, wear)));
+            (place(-0.40, 1.13, 0.17), 38.0)
+        }
+        Which::Truck => {
+            let finish = [0.016,0.104,0.178];
+            for panel in [Shape::OwnTruck, Shape::TruckFenders, Shape::TruckBed, Shape::TruckNose] {
+                let mut part = body(panel, p.floor, p.att, finish);
+                if panel == Shape::TruckBed && occupied && motor.is_some_and(|(_, back)| back) {
+                    part.pose[0] = 1.;
+                }
+                all.push(part);
+            }
+            if !inside { all.push(body(Shape::TruckFittings, p.floor, p.att, WHITE)); }
+            all.push(body(if inside { Shape::TruckCab } else { Shape::TruckGlass }, p.floor, p.att, WHITE));
+            (place(-0.40, 1.122, 0.34), 24.0)
+        }
+        Which::Rally => {
+            for piece in [Shape::RallyCar, Shape::RallySkins, Shape::RallyKit] {
+                let mut panel = body(piece, p.floor, p.att, [0.81,0.795,0.72]);
+                if piece == Shape::RallySkins {
+                    // Dynamic pressure bends the flaps back. Loose material
+                    // adds a smaller kick at the loaded axle under power.
+                    let speed = p.vel.dot(p.att.forward()).max(0.);
+                    let air = 0.48*speed*speed/(speed*speed+420.);
+                    let bend = |axle: usize| {
+                        let spray = (axle..axle+2).map(|i| {
+                            let w = &car.wheels[i];
+                            w.loose*(p.loads[i]/3200.).clamp(0.,1.)*(w.rim_speed/24.).clamp(0.,1.)
+                        }).sum::<f64>();
+                        (air+0.06*spray) as f32
+                    };
+                    panel.pose[0] = bend(0);
+                    panel.pose[2] = bend(2);
+                }
+                all.push(panel);
+            }
+            // The reversing switch follows the same selector as the binnacle, even at rest.
+            if occupied && motor.is_some_and(|(_, back)| back) { all[0].pose[0] = 1.; }
+            all.push(body(Shape::RallyCab, p.floor, p.att, WHITE));
+            if !inside { all.push(body(Shape::RallyGlass, p.floor, p.att, WHITE)); }
+            (place(-0.36, 0.80, 0.30), 20.0)
+        }
+        Which::Buggy | Which::Flux => {
+            let buggy = if which==Which::Flux { [0.81,0.87,0.19] } else { buggy };
+            for piece in [Shape::Buggy, Shape::HarePanels, Shape::HareCooler] {
+                let mut panel=body(piece,p.floor,p.att,buggy);
+                if piece==Shape::HareCooler && occupied { panel.pose[0]=1.; }
+                all.push(panel);
+            }
+            (place(-0.36, 1.17, 0.21), 20.0)
+        }
+        Which::Kart => {
+            all.push(body(Shape::Kart, p.floor, p.att, weathered(buggy, wear)));
+            all.push(body(Shape::KartTail, p.floor, p.att, weathered(buggy, wear)));
+            (place(0.0, 0.51, 0.21), 29.0)
+        }
+        Which::Coupe | Which::Arc => {
+            let finish=if which==Which::Arc { [0.32,0.67,0.74] } else { [0.41,0.013,0.024] };
+            let trim = if which==Which::Arc { Shape::ArcTrim } else { Shape::NorthTrim };
+            for piece in [Shape::Fastback,Shape::NorthSides,Shape::NorthNose,Shape::NorthTail,trim,Shape::NorthCab] {
+                let mut panel=body(piece,p.floor,p.att,finish);
+                if occupied && piece==Shape::NorthTail {
+                    panel.pose[2] = -(car.stop_lamps() as f32);
+                    if motor.is_some_and(|(_,back)|back) { panel.pose[0]=1.; }
+                }
+                all.push(panel);
+            }
+            if !inside { all.push(body(Shape::NorthGlass,p.floor,p.att,WHITE)); }
+            (place(-0.36, 0.817, 0.24), 20.0)
+        }
+        Which::Tourer | Which::Jade => {
+            let finish=if which==Which::Jade { [0.012,0.156,0.103] } else { TEAL };
+            let (nose,tail,trim)=if which==Which::Jade {
+                (Shape::JadeNose,Shape::JadeTail,Shape::JadeTrim)
+            } else {
+                (Shape::TourNose,Shape::TourTail,Shape::TourTrim)
+            };
+            for piece in [Shape::Estate,Shape::TourSides,Shape::TourArches,nose,tail,trim,Shape::TourCab] {
+                let mut panel=body(piece,p.floor,p.att,finish);
+                if occupied && piece==tail {
+                    panel.pose[2] = -(car.stop_lamps() as f32);
+                    if motor.is_some_and(|(_,back)|back) { panel.pose[0]=1.; }
+                }
+                all.push(panel);
+            }
+            if !inside { all.push(body(Shape::TourGlass,p.floor,p.att,WHITE)); }
+            (place(-0.36, 0.868, 0.24), 20.0)
+        }
+    };
+    for part in &mut all {
+        if part.shape.carries_road_film() { part.pose[1] = wear.clamp(0., 1.); }
+    }
+    // Reserve negative pose.z on the shell for stop lamps. Keep the driver,
+    // running gear and stationary vehicles independent of the pedal.
+    if occupied {
+        all[0].pose[2] = -(car.stop_lamps() as f32);
+        if let Some(tail) = all.iter_mut().find(|b| matches!(b.shape,Shape::TruckBed | Shape::KartTail | Shape::RallyGlass | Shape::NorthGlass)) {
+            tail.pose[2] = -(car.stop_lamps() as f32);
+        }
+    }
+    let radius = car.make.radius;
+    let lean = Quat::from_axis_angle(V3::RIGHT, deg(tilt));
+    let works = matches!(which,Which::Rally | Which::Buggy | Which::Flux | Which::Coupe | Which::Arc | Which::Tourer | Which::Jade) && occupied && inside;
+    let rim = if works { Shape::WorksRim } else { Shape::HandWheel };
+    // Quick rack on the competition cars. Ease into the wrist limit
+    // without changing road wheel angles or the steering input.
+    let racer = matches!(which, Which::Kart | Which::Buggy | Which::Flux | Which::Rally);
+    let lock = if racer { competition_grip(p.steer,car.make.most_turn) } else { -9.0 * p.steer };
+    let grip = p.att * lean * Quat::from_axis_angle(V3::FORWARD, lock);
+    let mut wheel = body(rim, hand, grip, WHITE);
+    if which == Which::Kart { wheel.scale = 0.72; }
+    let reach = if works { 0.186 } else { 0.19 } * f64::from(wheel.scale);
+    all.push(wheel);
+    if occupied {
+        let seat = match which {
+            Which::Tug => place(-0.40, 0.84, -0.36),
+            Which::Truck => place(-0.40, 0.74, -0.34),
+            Which::Buggy | Which::Flux => place(-0.36, 0.76, -0.30),
+            Which::Coupe | Which::Arc => place(-0.36, 0.428, -0.30),
+            Which::Odyssey => unreachable!(),
+            Which::Kart => place(0.0, 0.23, -0.265),
+            Which::Tourer | Which::Jade => place(-0.36, 0.477, -0.30),
+            Which::Rally => place(-0.36, 0.40, -0.30),
+        };
+        let pickup = which == Which::Truck;
+        if racer || pickup {
+            let suit = if pickup { COAT } else { [0.021, 0.037, 0.065] };
+            if !inside {
+                let trim = if which == Which::Kart { buggy } else { [0.78,0.044,0.01] };
+                all.push(if pickup { body(Shape::PickupDriver, seat, p.att, COAT) }
+                         else { body(Shape::Racer, seat, p.att, trim) });
+            }
+            for (h, glove) in [(-1., Shape::LeftGlove), (1., Shape::RightGlove)] {
+                let grip = if pickup {
+                    p.att * lean * Quat::from_axis_angle(V3::FORWARD, pickup_grip(lock, h))
+                } else { grip };
+                let palm = hand + grip.right() * (h * reach);
+                let offset = if pickup { v3(h*0.18, 0.55, 0.015) } else { v3(h*0.175, 0.49, 0.015) };
+                let shoulder = seat + p.att.rotate(offset);
+                // Equal length bones. Pick the point on the elbow circle
+                // below and outboard of the shoulder-to-wrist line.
+                let bone = match which { Which::Kart => 0.27, Which::Truck => 0.365, _ => 0.315 };
+                let joints = |turn: Quat| {
+                    let wrist = palm - turn.forward()*0.064;
+                    let span = wrist - shoulder;
+                    let down = (p.att.right()*(h*0.38)-p.att.up()).reject(span.unit()).unit();
+                    let elbow = shoulder + span*0.5 + down*elbow_offset(bone,span.length());
+                    (wrist,elbow)
+                };
+                // Roll around the tangent to the grip. The centre of the
+                // palm stays fixed. Re-solve the arm after rotating the wrist.
+                let grip = if racer {
+                    let (wrist,elbow) = joints(grip);
+                    let arm = (wrist-elbow).unit();
+                    let radial = arm.dot(grip.right());
+                    grip*Quat::from_axis_angle(V3::UP,0.46*radial)
+                } else { grip };
+                let (wrist,elbow) = joints(grip);
+                for (shape, a, b) in [(Shape::RaceSleeve, shoulder, elbow), (Shape::RaceCuff, elbow, wrist)] {
+                    if inside && shape == Shape::RaceSleeve { continue; }
+                    let axis = b - a;
+                    let mut arm = body(shape, a, Quat::look(axis.unit(), p.att.up()), suit);
+                    arm.scale = axis.length() as f32;
+                    all.push(arm);
+                }
+                all.push(body(glove, palm, grip, if pickup { [0.095, 0.049, 0.024] } else { suit }));
+            }
+        } else if !inside {
+            let mut driver=body(Shape::Driver,seat,p.att,COAT);
+            if matches!(which,Which::Coupe | Which::Arc) { driver.scale=0.91; driver.tint=[0.06,0.08,0.11]; }
+            if matches!(which,Which::Tourer | Which::Jade) { driver.scale=0.94; driver.tint=[0.058,0.073,0.091]; }
+            all.push(driver);
+        }
+    }
+    if occupied && inside && let Some((motor, reverse)) = motor {
+        let gears = gears(which);
+        let dash = match which {
+            Which::Truck => v3(-0.04,0.30,0.09),
+            Which::Buggy | Which::Flux => v3(0.,0.348,-0.09),
+            Which::Tourer | Which::Jade => v3(0.,0.055,0.),
+            _ => V3::ZERO,
+        };
+        if works || which == Which::Truck {
+            let cluster = if which == Which::Truck { Shape::TruckInstruments } else { Shape::WorksBinnacle };
+            all.push(body(cluster, p.floor+p.att.rotate(dash), p.att, WHITE));
+            if which==Which::Rally { all.push(body(Shape::WorksTrim, p.floor, p.att, WHITE)); }
+            let mut led = |x, y, angle, size, color| {
+                let turn = p.att * Quat::from_axis_angle(V3::FORWARD, deg(angle));
+                all.push(Body { scale: size, ..body(Shape::WorksSegment, place(x+dash.x,y+dash.y,0.471+dash.z), turn, color) });
+            };
+            // Clockwise from the top, then the middle bar. A lower-case r marks reverse.
+            let electric = car.electrified();
+            let mask = if reverse { 0x50 } else if electric { 0x5e } else { [0x06,0x5b,0x4f,0x66,0x6d,0x7d][motor.gear] };
+            for (i,(x,y)) in [(0,2),(1,1),(1,-1),(0,-2),(-1,-1),(-1,1),(0,0)].into_iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    led(-0.36+0.013*x as f64,0.816+0.013*y as f64,if x == 0 { 0. } else { 90. },1.,if electric { [0.02,0.54,0.72] } else { [0.55,0.185,0.012] });
+                }
+            }
+            for (i, threshold) in [0.58,0.69,0.79,0.87,0.94].into_iter().enumerate() {
+                if electric {
+                    if car.charge > i as f64 * 0.2 {
+                        let color = if car.combustion>0.1 { [0.8,0.32,0.04] } else { [0.035,0.48,0.54] };
+                        led(-0.36+(i as f64-2.)*0.020,0.876,0.,0.73,color);
+                    }
+                } else if motor.revs >= threshold * gears.most {
+                    let color = match i { 0|1 => [0.035,0.4,0.1], 2 => [0.64,0.26,0.01], _ => [0.75,0.016,0.003] };
+                    led(-0.36+(i as f64-2.)*0.020,0.876,0.,0.73,color);
+                }
+            }
+        }
+        let (shares, middles, size) = match which {
+            Which::Tug => ([motor.revs / gears.most, p.vel.length() / 13.4], [v3(-0.62, 1.085, 0.360), v3(-0.18, 1.085, 0.360)], 0.62),
+            // Read along the truck's longitudinal axis, including reverse. Suspension
+            // movement while settling on the ramp should not move the speed needle.
+            Which::Truck => ([motor.revs * 60. / 5000., p.vel.dot(p.att.forward()).abs() / (100. * 0.44704)],
+                [v3(-0.456,0.805,0.473),v3(-0.264,0.805,0.473)], 1.12),
+            Which::Odyssey => unreachable!(),
+            Which::Kart => ([motor.revs / gears.most, p.vel.length() / 27.5], [v3(-0.059, 0.425, 0.372), v3(0.059, 0.425, 0.372)], 0.52),
+            Which::Rally | Which::Buggy | Which::Flux | Which::Coupe | Which::Arc | Which::Tourer | Which::Jade => ([motor.revs * 60. / 8000., p.vel.length() / (140. * 0.44704)],
+                [v3(-0.456,0.805,0.473),v3(-0.264,0.805,0.473)], 1.0),
+        };
+        for (share, at) in shares.into_iter().zip(middles) {
+            let turn = Quat::from_axis_angle(V3::FORWARD, deg(125.0 - 250.0 * share.clamp(0.0, 1.0)));
+            all.push(Body { scale: size, ..body(if works { Shape::WorksPointer } else { Shape::Needle }, place(at.x+dash.x, at.y+dash.y, at.z+dash.z), p.att * turn, WHITE) });
+        }
+    }
+    // Keep the suspension ray beyond droop for projection only. An
+    // unloaded wheel still makes no contact mark and carries no force.
+    for (i, (at, turned, rolled)) in p.wheels.iter().enumerate() {
+        let left = i % 2 == 0;
+        let hub = p.att * Quat::from_axis_angle(V3::UP, *turned);
+        let outer = if left { hub * Quat::from_axis_angle(V3::UP, deg(180.0)) } else { hub };
+        // The suspension supplies the patch. Lower the rigid hub by the same
+        // amount the casing gives at the bottom, with no deflection in flight.
+        let load = p.loads[i];
+        let squash = match which {
+            Which::Rally => (load / (215_000. * radius)).clamp(0.,0.085),
+            Which::Tourer | Which::Jade => (load / (228_000. * radius)).clamp(0.,0.079),
+            Which::Coupe | Which::Arc => (load / (255_000. * radius)).clamp(0.,0.072),
+            Which::Buggy | Which::Flux => (load / (126_000. * radius)).clamp(0.,0.11),
+            _ => 0.,
+        };
+        let centre = *at - p.att.up() * (radius * squash);
+        let tyre = match which {
+            Which::Truck => Shape::TrailWheel,
+            Which::Buggy | Which::Flux => {
+                let axle = if i<2 { car.make.front } else { -car.make.back };
+                let root = place(0.,0.,axle);
+                let frame = if left { p.att * Quat::from_axis_angle(V3::UP,deg(180.)) } else { p.att };
+                // Move the ball joint with the inner face of the steered hub.
+                let pin = centre - outer.right()*0.105;
+                let [x,y,z] = (frame.unrotate(pin-root)-v3(0.765,0.40,0.)).to_f32();
+                all.push(Body { pose:[x,y,z,0.], ..body(Shape::HareCorner,root,frame,WHITE) });
+                Shape::HareWheel
+            }
+            Which::Rally | Which::Coupe | Which::Arc | Which::Tourer | Which::Jade => {
+                // The caliper follows the upright. Only the disc, rim and tyre spin.
+                all.push(Body { scale: radius as f32, ..body(Shape::RallyCaliper, centre, outer, WHITE) });
+                if matches!(which,Which::Coupe | Which::Arc) { Shape::NorthWheel } else if matches!(which,Which::Tourer | Which::Jade) { Shape::TourWheel } else { Shape::GravelWheel }
+            }
+            _ => Shape::RoadWheel,
+        };
+        // Undo spin for the tyre footprint, preserving the steering and camber.
+        let unroll = if left { *rolled } else { -*rolled };
+        let turn = outer * Quat::from_axis_angle(V3::RIGHT, -unroll);
+        let weight = (load / 450.).clamp(0., 1.);
+        let pose = [unroll as f32, weight as f32, squash as f32, p.clearance[i] as f32];
+        all.push(Body { scale: radius as f32, pose, ..body(tyre, centre, turn, WHITE) });
+    }
+    all
+}
+
 /// Where they stand: on the long ramp, by the row of heavy aircraft. East, north and heading.
-const STANDS: [([f64; 2], f64); 2] = [([-35_230.0, -6_440.0], 270.0), ([-35_222.0, -6_436.0], 270.0)];
+const STANDS: [([f64; 2], f64); 11] = [
+    ([-35_230.0, -6_440.0], 270.0),
+    ([-35_222.0, -6_436.0], 270.0),
+    ([-35_214.0, -6_440.0], 270.0),
+    ([-35_222.0, -6_450.0], 270.0),
+    ([-35_206.0, -6_450.0], 270.0),
+    ([-35_206.0, -6_440.0], 270.0),
+    ([-35_214.0, -6_450.0], 270.0),
+    ([-35_206.0, -6_440.0], 270.0),
+    ([-35_206.0, -6_450.0], 270.0),
+    ([-35_222.0, -6_450.0], 270.0),
+    ([-35_218.0, -6_445.0], 270.0),
+];
 
 /// What somebody has done with it so far, for whoever drives it for the first time.
 #[derive(Clone, Copy, Debug, Default)]
@@ -69,13 +1049,17 @@ struct Pose {
     vel: V3,
     /// Where each wheel's middle is, how it is turned and how far it has rolled.
     wheels: [(V3, f64, f64); 4],
+    loads: [f64;4],
+    clearance: [f64;4],
     steer: f64,
 }
 
 impl Pose {
     fn of(car: &Car) -> Pose {
         let up = car.att.up();
-        Pose { floor: car.floor(), att: car.att, vel: car.vel, wheels: car.wheels.map(|w| (w.at + up * car.make.radius, w.turned, w.rolled)), steer: car.steer }
+        Pose { floor: car.floor(), att: car.att, vel: car.vel, loads: car.wheels.map(|w| w.load),
+            clearance: car.wheels.map(|w| w.clearance),
+            wheels: car.wheels.map(|w| (w.at + up * car.make.radius, w.turned, w.rolled)), steer: car.steer }
     }
     fn between(a: &Pose, b: &Pose, t: f64) -> Pose {
         let turn = |x: f64, y: f64| x + guns_core::math::wrap_pi(y - x) * t;
@@ -84,17 +1068,24 @@ impl Pose {
             att: a.att.nlerp(b.att, t),
             vel: a.vel.lerp(b.vel, t),
             wheels: std::array::from_fn(|i| (a.wheels[i].0.lerp(b.wheels[i].0, t), lerp(a.wheels[i].1, b.wheels[i].1, t), turn(a.wheels[i].2, b.wheels[i].2))),
+            clearance: std::array::from_fn(|i| lerp(a.clearance[i],b.clearance[i],t)),
+            loads: std::array::from_fn(|i| lerp(a.loads[i],b.loads[i],t)),
             steer: lerp(a.steer, b.steer, t),
         }
     }
 }
 
 pub struct Wheels {
+    fences: fences::Fences,
+    marines: Option<Box<marines::Landing>>,
+    pub(crate) winter: Option<Box<winter::Resort>>,
+    snow_offer: Option<(usize, Device)>,
     pub which: Which,
     pub car: Car,
     pub hands: hands::Hands,
     pub near: Near,
     parked: Vec<Solid>,
+    roadside: Vec<Solid>,
     before: Pose,
     now: Pose,
     shown: Pose,
@@ -114,6 +1105,18 @@ pub struct Wheels {
     pub gone: f64,
     /// How hard it last ran into something, m/s, and how long ago.
     pub knock: (f64, f64),
+    /// Strictly cosmetic wear (dust and bump patina), 0..=1. Never degrades handling or fails the drive.
+    pub wear: f32,
+    pub scuffs: u32,
+    /// Dynamic weather and light progression along the drive.
+    pub sky: DriveSky,
+    /// Lookouts, towns, fuel stops, roadside finds, and fog-of-war discovery map.
+    pub explore: Exploration,
+    /// In-vehicle music & highway weather radio.
+    pub radio: DriveRadio,
+    /// Open-world walking, parked vehicles, and optional split-screen companion when driving freely.
+    world: Option<OpenWorld>,
+    pickup: Option<pickup::Pickup>,
 }
 
 impl Wheels {
@@ -122,43 +1125,906 @@ impl Wheels {
         Wheels::at(which, at, deg(heading), land)
     }
 
-    pub fn at(which: Which, at: [f64; 2], heading: f64, land: &dyn Land) -> Wheels {
-        let car = Car::new(which.make(), at, heading, land.height(at[0], at[1]) + 0.05);
-        let pose = Pose::of(&car);
-        Wheels { motor: Motor::new(gears(which)), trail: Trail::default(), loose: [0.0; 4], device: Device::None, hoots: false, hooted: None, tried: Tried::default(), gone: 0.0, which, car, hands: Default::default(), near: Near::default(), parked: if *land.map() == guns_render::guns_world::maps::ALASKA { parked() } else { Vec::new() }, before: pose, now: pose, shown: pose, follow: Follow::default(), inside: false, time: 0.0, knock: (0.0, 9.0) }
+    /// Open-world driving at Elmendorf ramp (kept compatible with existing walking/fleet tests).
+    pub fn open_world(land: &dyn Land) -> Wheels {
+        let mut w = Wheels::new(Which::Truck, land);
+        let fleet = [
+            (Which::Rally, [-35_222.0, -6_443.0], 270.0),
+            (Which::Tug, [-35_222.0, -6_429.0], 270.0),
+            (Which::Tourer, [-35_214.0, -6_443.0], 270.0),
+        ]
+        .into_iter()
+        .map(|(which, at, heading)| Parked::at(which, at, deg(heading), land))
+        .collect();
+        w.explore.events.survey(land);
+        w.explore.map.reveal([w.car.pos.x, w.car.pos.z]);
+        w.world = Some(OpenWorld {
+            games: Default::default(),
+            pads: Default::default(),
+            walk: Walk::default(),
+            air: [None, None],
+            vessel: None,
+            joined: false,
+            easy_jet: false,
+            parked_choice: None,
+            pilot_car: None,
+            roads: land.built().map(|b| b.roads.clone()),
+            relief: atlas::Relief::survey(land),
+            fleet,
+            taken: Vec::new(),
+            steps: 0,
+            stepped: false,
+            cut: false,
+            companion: None,
+            saved_at: [w.car.pos.x, w.car.pos.z],
+            save_dirty: false,
+        });
+        w
     }
 
-    /// Back where it began, upright.
-    pub fn again(&self, land: &dyn Land) -> Wheels {
-        Wheels { inside: self.inside, ..Wheels::new(self.which, land) }
+    /// Resume on the same map, including off-road. Only a fresh departure snaps to a lane.
+    pub fn free_drive(land: &dyn Land, saved: Option<&DriveSave>) -> Wheels {
+        let pacific = *land.map() == maps::PACIFIC;
+        let saved = saved.filter(|s| s.pacific == pacific);
+        let (which, at, heading) = match saved.filter(|s| s.has_saved) {
+            Some(s) => (s.which, s.at, s.heading),
+            None => {
+                let (at, h) = highway::departure_pose(land);
+                (Which::Truck, at, h)
+            }
+        };
+        Self::depart_from(land, saved, which, at, heading)
     }
-    /// The other one.
+
+    fn depart_from(land: &dyn Land, saved: Option<&DriveSave>, which: Which, at: [f64;2], heading: f64) -> Wheels {
+        let pacific = *land.map() == maps::PACIFIC;
+        let level = saved.filter(|s| s.has_saved && s.at == at).and_then(|s| s.level);
+        let mut w = Wheels::at_level(which, at, heading, land, level);
+        if let Some(s) = saved.filter(|s| s.has_saved) {
+            w.wear = s.wear;
+            w.sky = s.sky;
+            w.radio = DriveRadio::from_id(&s.radio);
+            w.explore.fuel = s.fuel;
+            w.car.charge = s.charge;
+            w.explore.lookouts = s.lookouts;
+            w.explore.towns = s.towns;
+            w.explore.fuel_stops = s.fuel_stops;
+            w.explore.finds = s.finds;
+            w.explore.map = s.map.clone();
+            w.explore.manifest = s.manifest;
+            w.explore.best = s.best;
+            w.explore.events.times=s.event_times;
+            w.explore.events.records=s.roadside;
+            w.explore.events.stamps.bits=s.stamps;
+        }
+        if pacific { w.explore.coast_stops = coast::arrivals(land); }
+        else { w.explore.events.survey(land); }
+        w.explore.map.reveal(at);
+        if *land.map() == maps::ALASKA {
+            // Use the same placements for drawing and collision. Only the narrow pump plinth
+            // blocks the vehicle, leaving both sides under the canopy open for loading.
+            for site in supplies::clearings().iter().map(|s| s.at).chain(doors::DOORS.iter().map(|d| d.at)) {
+                let eye = v3(site[0], 0.0, site[1]);
+                for b in w.explore.bodies(eye, land).into_iter().chain(doors::bodies(eye, land)) {
+                    let mut centre = b.at;
+                    let half = match b.shape {
+                        Shape::FuelTruck => {
+                            use guns_render::guns_world::access::{TRUCK_HALF, TRUCK_REAR, TRUCK_FRONT};
+                            centre = b.at + b.turn.forward() * (0.5 * (TRUCK_FRONT + TRUCK_REAR));
+                            [TRUCK_HALF, 0.5 * (TRUCK_FRONT - TRUCK_REAR)]
+                        }
+                        Shape::FuelIsland => [0.84, 3.9],
+                        Shape::TrailKiosk => [1.34, 0.22],
+                        Shape::Car | Shape::Pickup | Shape::Bus => [1.0, size(b.shape).1 * 0.5],
+                        Shape::Person => [0.26; 2],
+                        _ => continue,
+                    };
+                    w.roadside.push(Solid {
+                        at: [centre.x, centre.z], heading: b.turn.forward().heading(), half,
+                        top: b.at.y + 2.0, vel: V3::ZERO, who: 0,
+                    });
+                }
+            }
+            w.parked.extend_from_slice(&w.roadside);
+        }
+        // Park alternative vehicles at the Elmendorf ramp so walking up to them there always works too.
+        let fleet = [
+            (Which::Rally, [-35_222.0, -6_443.0], 270.0),
+            (Which::Tourer, [-35_214.0, -6_443.0], 270.0),
+            (Which::Tug, [-35_222.0, -6_429.0], 270.0),
+        ]
+        .into_iter()
+        .filter(|_| !pacific)
+        .filter(|(v, _, _)| *v != which || sq(at[0] + 35_222.0) + sq(at[1] + 6_436.0) > 400.0)
+        .map(|(v, p, h)| Parked::at(v, p, deg(h), land))
+        .collect();
+        w.world = Some(OpenWorld {
+            games: Default::default(),
+            pads: Default::default(),
+            walk: Walk::default(),
+            air: [None, None],
+            vessel: None,
+            joined: false,
+            easy_jet: false,
+            parked_choice: None,
+            pilot_car: None,
+            roads: land.built().map(|b| b.roads.clone()),
+            relief: atlas::Relief::survey(land),
+            fleet,
+            taken: Vec::new(),
+            steps: 0,
+            stepped: false,
+            cut: true,
+            companion: None,
+            saved_at: at,
+            save_dirty: saved.is_none_or(|s| !s.has_saved),
+        });
+        w
+    }
+
+    /// On whatever is under it there: the ground, or a road that stands over it.
+    pub fn at(which: Which, at: [f64; 2], heading: f64, land: &dyn Land) -> Wheels {
+        Self::at_level(which, at, heading, land, None)
+    }
+
+    fn at_level(which: Which, at: [f64; 2], heading: f64, land: &dyn Land, level: Option<f64>) -> Wheels {
+        let high = level.unwrap_or_else(|| land.height(at[0], at[1]));
+        let mut near = Near::default();
+        near.look(v3(at[0], 0.0, at[1]), land);
+        let car = Car::new(which.make(), at, heading, near.footing(at, high, land, None).height + 0.05);
+        let pose = Pose::of(&car);
+        Wheels {
+            fences: Default::default(),
+            marines: None,
+            winter: None,
+            snow_offer: None,
+            motor: Motor::new(gears(which)),
+            trail: Trail::default(),
+            loose: [0.0; 4],
+            device: Device::None,
+            hoots: false,
+            hooted: None,
+            tried: Tried::default(),
+            gone: 0.0,
+            which,
+            car,
+            hands: Default::default(),
+            near,
+            roadside: Vec::new(),
+            parked: if *land.map() == maps::ALASKA { parked() } else { Vec::new() },
+            before: pose,
+            now: pose,
+            shown: pose,
+            follow: Follow::default(),
+            inside: false,
+            time: 0.0,
+            knock: (0.0, 9.0),
+            wear: 0.0,
+            scuffs: 0,
+            sky: DriveSky::default(),
+            pickup: None,
+            explore: {
+                let mut ex = Exploration::default();
+                ex.region = land.map();
+                ex
+            },
+            radio: DriveRadio::default(),
+            world: None,
+        }
+    }
+
+    /// Back onto the road upright (in Free Drive, recovers to the nearest road facing the right way without losing progress).
+    pub fn again(&self, land: &dyn Land) -> Wheels {
+        if let Some(m) = &self.marines { return Self::landing(land,m.pair); }
+        if let Some(world) = &self.world {
+            // The disk save describes just the lead car. Rebuild both seats before
+            // the first render, with fresh controls and each driver's own camera.
+            let guest = world.companion.as_deref().or(world.pilot_car.as_deref());
+            let heat = self.explore.kart.as_ref().and_then(|_| self.kart_sprint(land));
+            let mut w = heat.unwrap_or_else(|| {
+                let mut drive = Wheels::free_drive(land, Some(&self.snapshot()));
+                drive.recover_to_road(land);
+                if let Some(next) = &mut drive.world {
+                    next.parked_choice = guest.map(|c| c.which).or(world.parked_choice);
+                }
+                if guest.is_some() { drive.add_second_player(land); }
+                drive.explore.navigation = self.explore.navigation.clone();
+                drive.explore.second_route = self.explore.second_route.clone();
+                drive.explore.pass_arrivals = self.explore.pass_arrivals;
+                drive
+            });
+            w.inside = self.inside;
+            w.device = self.device;
+            w.scuffs = self.scuffs;
+            if let Some(next) = &mut w.world {
+                next.joined = world.joined;
+                next.pads = world.pads;
+                next.games.base = world.games.base;
+                next.games.pass = world.games.pass;
+                if let (Some(old), Some(new)) = (guest, next.companion.as_mut()) {
+                    new.inside = old.inside;
+                    new.device = old.device;
+                    new.wear = old.wear;
+                    new.scuffs = old.scuffs;
+                }
+            }
+            w
+        } else {
+            Wheels { inside: self.inside, ..Wheels::new(self.which, land) }
+        }
+    }
+
+    /// Switch to the next vehicle. In open-world Free Drive, swaps right where you are on the road;
+    /// in fixed ramp modes, respawns at that vehicle's stand.
     pub fn change(&mut self, land: &dyn Land) {
-        let here = self.which.other();
+        if self.world.is_some() {
+            self.switch_vehicle_in_place(land);
+            return;
+        }
+        let here = self.which.next();
         let parked = std::mem::take(&mut self.parked);
         *self = Wheels { inside: self.inside, parked, ..Wheels::new(here, land) };
     }
+
+    /// Pick the next vehicle right where you are on the road, keeping place, fuel, discoveries, weather, and Player 2.
+    pub fn switch_vehicle_in_place(&mut self, land: &dyn Land) {
+        let speed = self.car.speed();
+        self.which = self.which.next();
+        let heading = self.car.att.forward().heading();
+        let at = [self.car.pos.x, self.car.pos.z];
+        self.near.look(self.car.pos, land);
+        let y = self.near.footing(at, self.car.floor().y, land, None).height + 0.08;
+        let charge = self.car.charge;
+        self.car = Car::new(self.which.make(), at, heading, y);
+        self.car.charge = charge;
+        self.car.vel = self.car.att.forward() * speed.clamp(-self.which.make().back_speed, self.which.make().top_speed);
+        self.motor = Motor::new(gears(self.which));
+        let pose = Pose::of(&self.car);
+        (self.before, self.now, self.shown) = (pose, pose, pose);
+        self.follow = Follow::default();
+        self.trail.lift();
+        self.explore.notice = Some(explore::Notice {
+            title: self.which.label().into(),
+            detail: match self.which {
+                Which::Buggy => "LONG TRAVEL - CROSS COUNTRY",
+                Which::Coupe => "REAR DRIVE - ROAD SPRINTS",
+                Which::Odyssey => "ELECTRIC RC",
+                Which::Kart => "SINGLE SPEED - TIGHT TURNS",
+                Which::Arc => "418 KW  /  AWD",
+                Which::Flux => "192 KW  /  AWD",
+                Which::Jade => "545 KW  /  AWD",
+                Which::Tourer => "ALL WHEEL DRIVE - TOURING",
+                Which::Truck => "HIGH CLEARANCE - TRAILS",
+                Which::Rally => "ALL WHEEL DRIVE - GRAVEL",
+                Which::Tug => "LOW GEARS - AIRFIELD",
+            }.into(),
+            left: 3.0,
+        });
+        if let Some(w) = &mut self.world {
+            w.cut = true;
+            w.save_dirty = true;
+        }
+    }
+
+    /// One press back onto the right-hand lane of the nearest drivable road, upright and facing the right way.
+    pub fn recover_to_road(&mut self, land: &dyn Land) {
+        let heading = self.car.att.forward().heading();
+        let (at, new_heading, y) = highway::snap_to_road([self.car.pos.x, self.car.pos.z], heading, land)
+            .unwrap_or(([self.car.pos.x, self.car.pos.z], heading, land.height(self.car.pos.x, self.car.pos.z) + 0.12));
+        let charge = self.car.charge;
+        self.car = Car::new(self.which.make(), at, new_heading, y);
+        self.car.charge = charge;
+        self.near = Near::default();
+        self.near.look(self.car.pos, land);
+        let pose = Pose::of(&self.car);
+        (self.before, self.now, self.shown) = (pose, pose, pose);
+        self.follow = Follow::default();
+        self.trail.lift();
+        self.hands.rest();
+        if let Some(w) = &mut self.world {
+            w.cut = true;
+            w.save_dirty = true;
+        }
+    }
+
+    /// Snapshot the current open-world place, vehicle, fuel, wear, weather, radio, and discovery map for saving.
+    pub fn snapshot(&self) -> DriveSave {
+        let (at, heading) = match self.person() {
+            Some(p) => ([p.pos.x, p.pos.z], p.heading),
+            None => ([self.car.pos.x, self.car.pos.z], self.car.att.forward().heading()),
+        };
+        let level = Some(self.person().map_or_else(|| self.car.floor().y, |p| p.pos.y));
+        DriveSave { charge: self.car.charge, level, ..DriveSave::capture(at, heading, self.which, self.wear, self.sky, &self.radio, &self.explore) }
+    }
+
+    /// Returns a fresh save snapshot whenever place, vehicle, discoveries, or settings changed.
+    pub fn take_save(&mut self) -> Option<DriveSave> {
+        let Some(w) = &mut self.world else { return None };
+        let cur = match &w.walk.person {
+            Some(p) => [p.pos.x, p.pos.z],
+            None => [self.car.pos.x, self.car.pos.z],
+        };
+        let moved = sq(cur[0] - w.saved_at[0]) + sq(cur[1] - w.saved_at[1]) > 20.0 * 20.0;
+        if !(w.save_dirty || self.explore.dirty || moved) {
+            return None;
+        }
+        w.saved_at = cur;
+        w.save_dirty = false;
+        self.explore.dirty = false;
+        Some(self.snapshot())
+    }
+
     /// These stand about today, and nothing else does.
     pub fn stand_among(&mut self, all: Vec<Solid>) {
         self.parked = all;
+        self.parked.extend_from_slice(&self.roadside);
     }
 
-    /// Once for each picture.
-    pub fn read(&mut self, input: &DeviceInput, land: &dyn Land) -> Vec<Order> {
+    pub(crate) fn jet_help(&mut self, easy: bool) {
+        if let Some(world) = &mut self.world { world.easy_jet = easy; }
+    }
+
+    pub fn is_open_world(&self) -> bool {
+        self.world.is_some()
+    }
+
+    /// Number of split-screen panes (1 solo, 2 when a second player joins in Free Drive).
+    pub fn panes(&self) -> usize {
+        if let Some(m) = &self.marines { return if m.pair { 2 } else { 1 }; }
+        if self.companion().is_some() || self.wingman().is_some() { 2 } else { 1 }
+    }
+
+    pub fn companion(&self) -> Option<&Companion> {
+        self.world.as_ref().and_then(|w| w.companion.as_deref())
+    }
+
+    pub(crate) fn set_pads(&mut self, pads: [crate::couch::LocalPad; 2]) {
+        if let Some(m) = &mut self.marines { m.pads = pads; }
+        if let Some(world) = &mut self.world { world.pads = pads; }
+    }
+
+    pub(crate) fn timing_activity(&self) -> &'static str {
+        if self.marines.is_some() { return "marines"; }
+        if self.winter.is_some() { return "resort"; }
+        if self.explore.kart.is_some() { return "karts"; }
+        if self.wingman().is_some() {
+            return if self.jet_for(0).is_some() && self.jet_for(1).is_some() { "jets" } else { "mixed" };
+        }
+        if self.craft().is_some() { return "water"; }
+        if self.companion().is_some_and(|c| c.person().is_some() != self.is_walking()) {
+            return "walk_drive";
+        }
+        if self.is_walking() { "walk" } else { "drive" }
+    }
+
+    pub fn pad_hint(&self, seat: usize) -> Option<&'static str> {
+        if let Some(m) = &self.marines { return m.pads.get(seat)?.hint(); }
+        let world = self.world.as_ref()?;
+        world.pads.get(seat)?.hint().or_else(|| world.games.release_pedals[seat].then_some("RELEASE TRIGGERS"))
+    }
+
+    /// Let a second controller join in split screen whenever one appears on the couch.
+    pub fn meet(&mut self, people: [bool; PLACES], land: &dyn Land) {
+        if let Some(m) = &mut self.marines { m.pair = people[1]; return; }
+        let Some(world) = &mut self.world else { return };
+        if people[1] {
+            world.joined = true;
+            self.add_second_player(land);
+        } else if world.joined {
+            // A pad losing its connection still owns the seat. Only a deliberate
+            // departure from the couch removes its vehicle and second viewport.
+            world.joined = false;
+            world.companion = None;
+            world.air = [None, None];
+            world.parked_choice = None;
+            world.pilot_car = None;
+            world.cut = true;
+            self.explore.rival = None;
+            self.explore.second_route = None;
+            self.explore.pass_arrivals = None;
+            self.explore.finish[1] = None;
+        }
+    }
+
+    /// Join on foot beside the parked pair, or follow the driver on the road.
+    pub fn add_second_player(&mut self, land: &dyn Land) {
+        if self.world.is_none() || self.panes() > 1 {
+            return;
+        }
+        let h = self.car.att.forward().heading();
+        let (s, c) = sin_cos(h);
+        // Fall back to following with room to accelerate on single-lane roads.
+        let behind = [self.car.pos.x - s * 16.0, self.car.pos.z - c * 16.0];
+        let (at, heading) = if self.is_walking() {
+            // Keep the second door and its forward path clear of the ramp fleet.
+            let side = [self.car.pos.x - 4.8 * c, self.car.pos.z + 4.8 * s];
+            let crowded = self.world.as_ref().is_some_and(|w| w.fleet.iter().any(|p| {
+                sq(p.car.pos.x - side[0]) + sq(p.car.pos.z - side[1]) < sq(5.0)
+            }));
+            let stagger = if crowded { 6.5 } else { -2.0 };
+            ([side[0] + stagger * s, side[1] + stagger * c], h)
+        } else {
+            // A road recovery can cross the entire airfield. Joining must stay within sight
+            // even on an apron or trail with no mapped lanes. Check the actual lane point
+            // because the road index can return a distant segment from a nearby cell.
+            let clear = |at: [f64; 2]| {
+                let p = v3(at[0], self.car.pos.y, at[1]);
+                let fleet = self.world.iter().flat_map(|w| w.fleet.iter().map(Parked::solid));
+                !self.near.solids.iter().chain(&self.parked).copied().chain(fleet).any(|solid| {
+                    solid.top > p.y && Solid { half: solid.half.map(|r| r + 3.), ..solid }.holds(p).is_some()
+                })
+            };
+            highway::adjacent_lane(self.car.pos, h, land).filter(|(p, _)| clear(*p)).or_else(|| {
+                let lane = land.built()?.roads.nearest_drivable(behind, h, 6.)?;
+                (sq(lane.at[0] - behind[0]) + sq(lane.at[1] - behind[1]) <= sq(6.) && clear(lane.at))
+                    .then_some((lane.at, lane.heading))
+            }).unwrap_or_else(|| {
+                let at = [16., 10., 22.].map(|d| [self.car.pos.x - s*d, self.car.pos.z - c*d]);
+                (at.into_iter().find(|p| clear(*p)).unwrap_or(behind), h)
+            })
+        };
+        let p2_which = self.world.as_mut().and_then(|w| w.parked_choice.take()).unwrap_or(match self.which {
+            Which::Tourer => Which::Truck,
+            _ => Which::Tourer,
+        });
+        self.explore.second_route = self.explore.navigation.clone();
+        let mut comp = Companion::at_level(p2_which, at, heading, land, Some(self.car.floor().y));
+        if let Some(heat) = self.explore.sprint.as_ref().filter(|race| race.odyssey()) {
+            comp = Companion::at(p2_which,odyssey::point(self.explore.rc_start(), [2.,0.]),0.,land);
+            self.explore.rival = Some(heat.restart());
+        }
+        if self.is_walking() {
+            // A late join can put the guest beside another row of parked cars.
+            // Include the actual fleet and host when choosing the clear doorway.
+            let obstacles: Vec<_> = self.parked.iter().copied().chain([car_solid(&self.car)])
+                .chain(self.world.iter().flat_map(|world| world.fleet.iter().map(Parked::solid))).collect();
+            comp.walk.leave(&comp.car, &comp.near, &obstacles, land);
+        }
+        if let Some(w) = &mut self.world {
+            w.companion = Some(Box::new(comp));
+            w.cut = true;
+        }
+    }
+
+    /// All active player car positions (for traffic give-way and horn checks).
+    pub fn positions(&self) -> Vec<V3> {
+        let mut out = vec![self.frame().player.pos];
+        if let Some(p2) = self.companion() {
+            out.push(p2.position());
+        }
+        out
+    }
+
+    /// Dynamic driving sky & coastal weather for open-world Alaska drives.
+    pub fn conditions(&self, land: &dyn Land) -> Option<Conditions> {
+        self.conditions_at(land, self.frame().player.pos)
+    }
+
+    /// Both travellers share the same clock, but fog and snowfall depend on their location.
+    pub fn conditions_at(&self, land: &dyn Land, pos: V3) -> Option<Conditions> {
+        if self.world.is_none() || (!land.map().northern && *land.map() != maps::PACIFIC) {
+            return None;
+        }
+        let coastal = guns_core::math::smoothstep(-pos.z, 22_000.0, 32_000.0);
+        let mut c = self.sky.conditions(land.map(), pos.y, coastal);
+        // Add extinction, so the transition stays smooth even on a clear day.
+        let fog = self.sky.fog(pos,coastal) as f32;
+        if fog > 0. { c.weather.visibility = (c.weather.visibility.recip() + fog/820.).recip(); }
+        Some(c)
+    }
+
+    /// Roadside highway mileposts, turnaround warning boards, lookouts, fuel stops, and finds near `eye`.
+    pub fn corridor_bodies(&self, eye: V3, land: &dyn Land) -> Vec<Body> {
+        if self.world.is_none() { return Vec::new(); }
+        let mut out = Vec::new();
+        if *land.map() == maps::ALASKA {
+            out = highway::roadside_bodies(eye, land);
+            out.extend(self.explore.bodies(eye, land));
+            out.extend(doors::bodies(eye, land));
+            self.explore.events.markers(eye,land,&mut out);
+        } else if *land.map() != maps::PACIFIC { return out; }
+        else if let Some(built) = land.built() {
+            out.extend(built.curbside.iter().filter_map(|(body,_)|
+                ((body.at-eye).length_sq() < sq(360.)).then_some(*body)));
+        }
+        odyssey::course(eye,land,self.time,&mut out);
+        let races = [&self.explore.sprint, &self.explore.rival];
+        let mut arch = |([x,z], h): ([f64;2], f64), tint| {
+            if sq(x - eye.x) + sq(z - eye.z) < sq(700.0) {
+                out.push(Body {
+                    shape: Shape::StageArch, at: v3(x, land.height(x, z) + 0.10, z),
+                    turn: Quat::from_heading_pitch_bank(h, 0.0, 0.0), scale: 1.25,
+                    // Backlight the chequered board above the dipped beams.
+                    tint, pose: [0., 0., 0., 0.08 * self.sky.lamps(land.map())], vel: V3::ZERO,
+                });
+            }
+        };
+        // Keep the gantries standing as the camera passes under them. Both
+        // drivers see the same course even when they are a gate apart.
+        let active = [0.96, 0.54, 0.06];
+        let rc = races.into_iter().flatten().any(|r| r.odyssey());
+        if rc || (self.which == Which::Odyssey && self.explore.finish.iter().any(Option::is_some)) {
+            for offset in &odyssey::GATES[1..] {
+                let gate = (odyssey::point(self.explore.rc_start(), *offset), 0.);
+                let next = races.into_iter().flatten().any(|r| r.odyssey() && r.gate() == gate);
+                arch(gate, if next { active } else { [0.04, 0.16, 0.21] });
+            }
+        }
+        let mut previous = None;
+        for race in races.into_iter().flatten().filter(|r| !r.odyssey()) {
+            let gate = race.gate();
+            if previous != Some(gate) { arch(gate, active); }
+            previous = Some(gate);
+        }
+        out
+    }
+
+    pub fn is_walking(&self) -> bool {
+        self.world.as_ref().is_some_and(|w| w.walk.person.is_some())
+    }
+    pub fn person(&self) -> Option<&Person> {
+        self.world.as_ref().and_then(|w| w.walk.person.as_ref())
+    }
+    pub fn take_cut(&mut self) -> bool {
+        let Some(w) = &mut self.world else { return false };
+        let c1 = std::mem::take(&mut w.cut);
+        let c2 = w.companion.as_mut().is_some_and(|c| std::mem::take(&mut c.cut));
+        c1 || c2
+    }
+    pub fn take_step(&mut self) -> [bool; 2] {
+        let Some(w) = &mut self.world else { return [false, false] };
+        let fell = if let Some(p) = &w.walk.person {
+            let step = (p.stride / std::f64::consts::PI) as i64;
+            step != std::mem::replace(&mut w.steps, step)
+        } else {
+            false
+        };
+        [fell, std::mem::take(&mut w.stepped)]
+    }
+
+    /// The closest car the player is standing beside when walking in the open world.
+    fn nearby_car(&self, seat: usize) -> Option<(Target, &'static str)> {
+        let w = self.world.as_ref()?;
+        // Each parked personal car stays reserved. Both walkers can take
+        // anything in the common fleet or an unclaimed parking space.
+        let (p,car,which,near) = if seat == 0 {
+            (w.walk.person.as_ref()?, &self.car,self.which,&self.near)
+        } else {
+            let c = w.companion.as_ref()?;
+            (c.person()?, &c.car,c.which,&c.near)
+        };
+        let mut best: Option<(f64, Target, &'static str)> = None;
+        let mut offer = |s: Solid, target: Target, label: &'static str| {
+            if reach_box(s).holds(p.pos).is_some() {
+                let d = sq(p.pos.x - s.at[0]) + sq(p.pos.z - s.at[1]);
+                if best.is_none_or(|b| d < b.0) {
+                    best = Some((d, target, label));
+                }
+            }
+        };
+        offer(car_solid(car), Target::Current, which.drive_prompt());
+        for (i, parked) in w.fleet.iter().enumerate() {
+            offer(parked.solid(), Target::Fleet(i), parked.which.drive_prompt());
+        }
+        for s in near.solids.iter().filter(|s| s.who == 2) {
+            if w.taken.iter().any(|t| sq(t[0] - s.at[0]) + sq(t[1] - s.at[1]) < 1.0) {
+                continue;
+            }
+            offer(*s, Target::Lot(s.at, s.heading), "DRIVE CAR");
+        }
+        best.map(|(_, t, l)| (t, l))
+    }
+
+    // The slot index alone cannot identify a car after another driver swaps
+    // theirs into that slot. The anchor also distinguishes parking spaces.
+    fn second_offer(&self) -> Option<(Target,[f64;2])> {
+        let (target,_) = self.nearby_car(1)?;
+        let at = match target {
+            Target::Current => car_solid(&self.companion()?.car).at,
+            Target::Fleet(i) => self.world.as_ref()?.fleet[i].solid().at,
+            Target::Lot(at,_) => at,
+        };
+        Some((target,at))
+    }
+
+    /// The action offered right now: getting out when stopped, or getting into a nearby car while on foot.
+    pub fn prompt(&self) -> Option<&'static str> {
+        self.world.as_ref()?;
+        if self.is_walking() {
+            self.nearby_car(0).map(|(_, label)| label).or_else(|| self.door(0).filter(|(_, open)| *open).map(|(door, _)| door.name))
+        } else if self.car.vel.length() < 0.6 {
+            self.craft().is_none().then(|| self.way_out(0))
+        } else {
+            None
+        }
+    }
+
+    fn get_out(&mut self, land: &dyn Land) {
+        let Some(w) = &mut self.world else { return };
+        w.walk.leave(&self.car, &self.near, &self.parked, land);
+        w.cut = true;
+        w.stepped = true;
+        w.save_dirty = true;
+        self.hands.rest();
+    }
+
+    fn get_in(&mut self, land: &dyn Land, input: &DeviceInput) {
+        if self.pickup.is_some() {
+            if self.pickup_ready() {
+                self.pickup = None;
+                self.board(0, Target::Current, land, input);
+            }
+            return;
+        }
+        if let Some((target,_)) = self.nearby_car(0) { self.board(0,target,land,input); }
+    }
+
+    fn board(&mut self, seat: usize, target: Target, land: &dyn Land, input: &DeviceInput) {
+        let split = self.panes() == 2;
+        let Some(w) = &mut self.world else { return };
+        let (car,which,near) = if seat == 0 { (&self.car,self.which,&self.near) } else {
+            let Some(c) = w.companion.as_ref() else { return };
+            (&c.car,c.which,&c.near)
+        };
+        let mut old = Parked { which, car: car.clone() };
+        (old.car.vel,old.car.spin,old.car.pulled) = (V3::ZERO,V3::ZERO,None);
+        let chosen = match target {
+            Target::Current => old,
+            Target::Fleet(i) => std::mem::replace(&mut w.fleet[i],old),
+            Target::Lot(at, heading) => {
+                w.fleet.push(old);
+                w.taken.push(at);
+                let y = near.footing(at,land.height(at[0],at[1]),land,None).height + 0.05;
+                Parked { which: Which::Tourer, car: Car::new(Which::Tourer.make(),at,heading,y) }
+            }
+        };
+        // Only a successful boarding can arm the pedal guard. A partner
+        // already driving keeps their throttle even if both pads are held.
+        if split && input.device == Device::Pad as u32 {
+            w.games.release_pedals[seat] = together::pedals_held(input);
+        }
+        if seat == 0 {
+            w.walk.person = None;
+            w.cut = true;
+            w.stepped = true;
+            w.save_dirty = true;
+            w.walk.foot_hands.rest();
+            self.which = chosen.which;
+            if target != Target::Current { self.motor = Motor::new(gears(self.which)); }
+            self.follow = Follow::default();
+            self.put(chosen.car);
+            self.hands.rest();
+            self.trail.lift();
+        } else if let Some(c) = &mut w.companion {
+            c.walk = Walk::default();
+            c.which = chosen.which;
+            c.car = chosen.car;
+            if target != Target::Current { c.motor = Motor::new(gears(c.which)); }
+            let pose = Pose::of(&c.car);
+            (c.before,c.now,c.shown) = (pose,pose,pose);
+            c.follow = Follow::default();
+            c.hands.rest();
+            c.trail.lift();
+            c.cut = true;
+        }
+    }
+
+    /// Read inputs for both Player 1 and optional split-screen Player 2.
+    pub fn read_all(&mut self, party: &[Option<DeviceInput>; PLACES], wide: f32, glass: Option<Glass>, land: &dyn Land, dt: f64) -> Vec<Order> {
+        if self.marines.is_some() { return self.read_tank(party,land); }
+        if self.winter.is_some() { return self.read_snow(party); }
+        // Keep both karts on the course. The up button normally opens the map
+        // or starts a jet, and changing cars would invalidate the shared start.
+        let mut driving;
+        let party = if let Some(heat) = &mut self.explore.kart {
+            if party.iter().flatten().any(|d| d.pressed & button::MENU != 0 || d.keys_pressed & key::ESCAPE != 0) {
+                return vec![Order::Pause];
+            }
+            driving = *party;
+            heat.gate_inputs(&mut driving);
+            if self.replay_karts(&driving, land) { return Vec::new(); }
+            self.recover_karts(&driving,land);
+            for hand in driving.iter_mut().flatten() {
+                hand.pressed &= button::MENU | button::R3 | button::X | button::CLICK;
+                hand.keys_pressed &= key::ESCAPE | key::C;
+            }
+            &driving
+        } else { party };
+        if let Some((gear, _)) = self.snow_offer {
+            // The planner owns both hands. Only a fresh reply after the invitation counts.
+            let [Some(owner), Some(guest), ..] = *party else {
+                self.cancel_planner(explore::MapView::Mini);
+                return Vec::new();
+            };
+            if owner.pressed & button::MENU != 0 { return vec![Order::Pause]; }
+            let cancel = |hand: DeviceInput| hand.pressed & (button::B | button::X | button::PLAY_PAUSE) != 0
+                || hand.keys_pressed & (key::ESCAPE | key::G | key::TAB) != 0;
+            // In the full-screen planner neither person is operating a vehicle.
+            match together::reply(true, cancel(owner), cancel(guest), together::action(&guest)) {
+                together::Reply::Pass => self.cancel_planner(explore::MapView::Mini),
+                together::Reply::Join => self.begin_snow(land, gear),
+                together::Reply::Wait => {}
+            }
+            return Vec::new();
+        }
+        // The full map owns the entire input frame, including the press that closes it.
+        let planning = self.explore.map_view == explore::MapView::Full && !self.is_walking();
+        if self.jet_for(0).is_some() && party[0].is_some_and(|h| h.pressed & button::MENU != 0 || h.keys_pressed & key::ESCAPE != 0) {
+            return vec![Order::Pause];
+        }
+        let mut hands = *party;
+        let flying = !planning && self.parked_flight(&mut hands, land, dt);
+        let party = &hands;
+        // Compare the offers before anyone swaps a car into the shared slot.
+        // A simultaneous press cannot put P2 into an unseen replacement.
+        let choosing = self.companion().is_some_and(|c| c.person().is_some()) && party[1].as_ref().is_some_and(action);
+        let offered = if choosing { self.second_offer() } else { None };
+        let orders = if flying { Vec::new() } else if let Some(p1) = party[0] {
+            self.read_with(&p1, wide, glass, land, dt)
+        } else {
+            self.hands.rest();
+            self.hoots = false;
+            if let Some(w) = &mut self.world { w.walk.foot_hands.rest() }
+            Vec::new()
+        };
+        let open = self.explore.map_view == explore::MapView::Full && !self.is_walking();
+        let (dismiss, play) = atlas::planner_frame(planning, open, party[0].is_some(), party[1].is_some());
+        if dismiss { self.cancel_planner(explore::MapView::Mini); }
+        if self.panes() == 2 && (!open || dismiss) {
+            if let Some(mut hand) = party[1].filter(|_| play) {
+                if choosing && !together::can_board(choosing,offered.is_some(),offered == self.second_offer()) {
+                    hand.pressed &= !(button::A | button::CLICK);
+                    hand.keys_pressed &= !key::ENTER;
+                }
+                self.read_second(&hand, land, dt);
+            } else if let Some(comp) = self.world.as_mut().and_then(|w| w.companion.as_mut()) {
+                comp.hands.rest();
+                comp.walk.foot_hands.rest();
+            }
+            // With no pilot input, retain the current view and stick filters.
+            // Feeding an artificial frame here would move the chase camera.
+        }
+        orders
+    }
+
+    /// Once for each picture, with screen geometry for touch buttons.
+    pub fn read_with(&mut self, input: &DeviceInput, wide: f32, glass: Option<Glass>, land: &dyn Land, dt: f64) -> Vec<Order> {
+        if self.winter.is_some() {
+            let mut party = [None; PLACES];
+            party[0] = Some(*input);
+            return self.read_snow(&party);
+        }
         let corner = Device::from_u32(input.device) == Device::Touch && input.pressed & button::A != 0 && input.touch[0] < -0.72 && input.touch[1] > 0.70;
+        if input.device != 0 { self.device = Device::from_u32(input.device) }
+        if !corner && input.pressed & button::MENU == 0 && self.atlas_input(input, wide, glass, land, dt) {
+            return Vec::new();
+        }
         if corner || input.pressed & button::MENU != 0 || input.keys_pressed & key::ESCAPE != 0 {
             return vec![Order::Pause];
         }
-        if input.keys_pressed & key::R != 0 {
+        if let Some(kind) = self.craft() {
+            let ashore = match self.device {
+                Device::Touch => input.pressed & button::A != 0
+                    && crate::glass::under(&page::action_box(wide,glass),wide,input),
+                Device::Pad => input.pressed & button::Y != 0,
+                Device::Remote => input.pressed & button::UP != 0,
+                _ => input.keys_pressed & key::X != 0,
+            };
+            if ashore {
+                if let Some(world) = &mut self.world {
+                    world.vessel = None;
+                    world.cut = true;
+                }
+                self.hands = Default::default();
+                self.inside = false;
+                if self.wingman().is_some() { self.bring_party(land); }
+            } else if input.pressed & button::LB != 0 || input.keys_pressed & key::R != 0 {
+                self.embark(kind,land);
+            } else if input.pressed & button::R3 != 0 || input.keys_pressed & key::C != 0 {
+                self.inside = !self.inside;
+            } else {
+                let mut helm=*input;
+                if kind.sub() {
+                    let action=if self.device==Device::Touch {
+                        (0..3).find(|&i|input.pressed & button::A != 0 && crate::glass::under(&page::dive_box(wide,i),wide,input))
+                    } else if input.pressed & button::DOWN!=0 || input.keys_pressed & key::G!=0 {Some(0)}
+                    else if input.pressed & (button::X|button::LEFT)!=0 || input.keys_pressed & key::H!=0 {Some(1)}
+                    else if input.pressed & (button::A|button::PLAY_PAUSE)!=0 || input.keys_pressed & key::SPACE!=0 {Some(2)}
+                    else {None};
+                    if let Some(i)=action && let Some(v)=self.world.as_mut().and_then(|w|w.vessel.as_mut()){v.control(i);}
+                    helm.keys &= !key::SPACE;
+                    helm.buttons &= !(button::A|button::PLAY_PAUSE);
+                }
+                self.hands.read(&helm);
+            }
+            return Vec::new();
+        }
+        if self.is_walking() && self.panes()==2 && together::recall(input) {
+            self.board(0,Target::Current,land,input);
+            return Vec::new();
+        }
+        // In open-world Free Drive, R / LB / Remote-DOWN puts you back onto the nearest road facing the right way.
+        if self.world.is_some() && !self.is_walking() {
+            let recover = input.keys_pressed & key::R != 0
+                || (self.device == Device::Pad && input.pressed & button::LB != 0)
+                || (self.device == Device::Remote && input.pressed & button::DOWN != 0);
+            if recover {
+                if !self.recover_pass(0,land) { self.recover_to_road(land); }
+                return Vec::new();
+            }
+        } else if input.keys_pressed & key::R != 0 {
             return vec![Order::Restart];
         }
-        if input.device != 0 {
-            self.device = Device::from_u32(input.device);
+        let view_btn = if self.device == Device::Remote && !self.is_walking() { 0 } else { button::PLAY_PAUSE };
+        if input.pressed & (button::R3 | view_btn) != 0 || input.keys_pressed & key::C != 0 {
+            return vec![Order::ChangeView];
+        }
+        let touched = self.device == Device::Touch
+            && input.pressed & button::A != 0
+            && crate::glass::under(&page::action_box(wide, glass), wide, input);
+        if self.is_walking() {
+            self.hoots = false;
+            if let Some(w) = &mut self.world {
+                let _ = w.walk.foot_hands.read(input, true, dt);
+            }
+            // The split walker has no full-screen map. Do not hide the
+            // partner's route or leave a planner waiting underneath the car.
+            if self.panes() == 1 && (input.keys_pressed & key::TAB != 0
+                || (self.device == Device::Pad && input.pressed & button::UP != 0)) {
+                self.explore.map_view = self.explore.map_view.next();
+            }
+            let act = match self.device {
+                Device::Pad => input.pressed & button::A != 0,
+                Device::Remote => input.pressed & button::CLICK != 0,
+                Device::Touch => touched,
+                _ => input.keys_pressed & (key::ENTER | key::SPACE) != 0,
+            };
+            if act && !self.go_in(land) {
+                self.get_in(land,input);
+            }
+            return Vec::new();
+        }
+        if self.world.is_some() && self.car.vel.length() < 0.6 {
+            let out = match self.device {
+                Device::Pad => input.pressed & button::A != 0,
+                Device::Remote => input.pressed & button::UP != 0,
+                Device::Touch => touched,
+                _ => input.keys_pressed & key::ENTER != 0,
+            };
+            if out && self.go_in(land) { return Vec::new(); }
+            if out {
+                // Leave an untimed route waiting at the parked car.
+                // Walking away still retires a solo driver from a sprint.
+                if self.panes() == 1 {
+                    if self.explore.sprint.take().is_some() {
+                        self.explore.navigation = None;
+                    }
+                    self.explore.finish[0] = None;
+                }
+                self.get_out(land);
+                return Vec::new();
+            }
         }
         self.hoots = input.buttons & button::X != 0 || input.keys & key::H != 0;
-        self.hands.read(input);
-        if input.pressed & (button::R3 | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::C != 0 {
-            return vec![Order::ChangeView];
+        if self.is_open_world() {
+            self.hands.read_road(input,self.invitation().is_some_and(|(host,_)| host == 1),self.car.speed());
+        } else { self.hands.read(input); }
+        if self.world.is_some() {
+            if input.keys_pressed & key::TAB != 0 || (self.device == Device::Pad && input.pressed & button::UP != 0) {
+                self.explore.map_view = self.explore.map_view.next();
+            }
+            if input.keys_pressed & key::T != 0 || (self.device == Device::Pad && input.pressed & button::RIGHT != 0) {
+                self.radio.turn();
+                if let Some(w) = &mut self.world {
+                    w.save_dirty = true;
+                }
+            }
+            if input.keys_pressed & key::G != 0 || (self.device == Device::Pad && input.pressed & button::LEFT != 0) {
+                self.sky.cycle();
+                if let Some(w) = &mut self.world {
+                    w.save_dirty = true;
+                }
+            }
         }
         if input.pressed & button::Y != 0 || input.keys_pressed & key::X != 0 {
             self.change(land);
@@ -166,8 +2032,29 @@ impl Wheels {
         Vec::new()
     }
 
+    /// Once for each picture.
+    pub fn read(&mut self, input: &DeviceInput, land: &dyn Land) -> Vec<Order> {
+        self.read_with(input, 1_920.0, None, land, 1.0 / 60.0)
+    }
+
     pub fn rest(&mut self) {
-        self.hands.rest();
+        self.clear_controls(hands::Hands::rest);
+    }
+
+    pub(crate) fn begin_frame(&mut self) {
+        self.clear_controls(hands::Hands::begin_frame);
+    }
+
+    fn clear_controls(&mut self, clear:fn(&mut hands::Hands)) {
+        if let Some(m) = &mut self.marines { m.rest(); }
+        clear(&mut self.hands);
+        if let Some(w) = &mut self.world {
+            w.walk.foot_hands.rest();
+            if let Some(c) = &mut w.companion {
+                clear(&mut c.hands);
+                c.walk.foot_hands.rest();
+            }
+        }
     }
 
     /// Put this one here as it was at another moment.
@@ -177,6 +2064,17 @@ impl Wheels {
         let pose = Pose::of(&self.car);
         (self.before, self.now, self.shown) = (pose, pose, pose);
     }
+    /// Set it down here, standing still, and look at it from behind again.
+    pub fn stand(&mut self, at: [f64; 2], heading: f64, land: &dyn Land) {
+        let mut near = Near::default();
+        near.look(v3(at[0], 0.0, at[1]), land);
+        let mut car = Car::new(self.car.make, at, heading, near.footing(at, land.height(at[0], at[1]), land, None).height + 0.10);
+        car.charge = self.car.charge;
+        self.put(car);
+        self.near = near;
+        (self.follow, self.knock) = (Follow::default(), (0.0, 9.0));
+        self.trail.lift();
+    }
     /// Where the hook at its back is in the picture.
     pub fn shown_hook(&self) -> V3 {
         self.shown.floor + self.shown.att.rotate(v3(0.0, 0.55, -self.car.make.tail - 0.12))
@@ -184,117 +2082,453 @@ impl Wheels {
 
     /// One tick, among these others that stand or go about on the ground.
     pub fn tick(&mut self, land: &dyn Land, country: Option<&dyn Country>, others: &[Solid]) {
+        if self.marines.is_some() { return self.tank_tick(land,country,others); }
+        let seats = self.panes();
+        if let Some(snow) = &mut self.winter { return snow.tick(seats); }
+        if let Some(heat) = &mut self.explore.kart && heat.start > 0 {
+            heat.start -= 1;
+            return;
+        }
+        if self.is_open_world() && !self.is_walking() && self.explore.map_view == explore::MapView::Full { return }
+        // An aircraft cannot use the parked car's handbrake. Suspend just
+        // its flight until the same release guard as the other vehicles clears.
+        if self.wingman().is_some() {
+            // Snapshot both before stepping so a respawn sees the same instant in either seat.
+            let peers = [self.traveller(1).player, self.traveller(0).player];
+            let world = self.world.as_mut().unwrap();
+            for (seat, peer) in peers.iter().enumerate() {
+                if world.pads[seat] == crate::couch::LocalPad::Ready && let Some(pilot) = &mut world.air[seat] {
+                    pilot.tick(peer, land);
+                }
+            }
+        }
+        // The companion still drives when the first player walks or sails.
+        let stop = |lane: usize| self.world.as_ref().is_some_and(|w| w.pads[lane] != crate::couch::LocalPad::Ready) ||
+            self.explore.kart.as_ref().is_some_and(|heat| {
+                heat.release[lane] || self.explore.finish[lane].is_some()
+            });
+        let [lead, guest] = [stop(0), stop(1)];
+        self.hands.stopping = lead;
+        if let Some(c) = self.world.as_mut().and_then(|w| w.companion.as_mut()) {
+            c.hands.stopping = guest;
+        }
+        // A guest can still drive while the host is away from the car.
+        if self.is_walking() || self.jet_for(0).is_some() || self.afloat().is_some() { self.break_fences(); }
+        if self.sailing(land,country,others) { self.events_tick(); return }
+        if self.jet_for(0).is_some() {
+            // Keep the launch vehicle fixed, solid and available for the return.
+            self.time += DT;
+            let w = self.world.as_mut().unwrap();
+            let solids: Vec<_> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid))
+                .chain([car_solid(&self.car)]).collect();
+            if let Some(c) = &mut w.companion {
+                c.tick(land, country, &solids, &w.taken, (self.time,&self.trail), self.sky);
+            }
+            self.sky.step(DT);
+            self.events_tick();
+            self.radio.step(DT);
+            if self.explore.pass_arrivals.is_some() { self.race_tick(); }
+            return;
+        }
+        if self.is_walking() {
+            self.time += DT;
+            self.collect(land);
+            let time = self.time;
+            let Some(w) = &mut self.world else { return };
+            let Some(mut person) = w.walk.person else { return };
+            self.near.look(person.pos, land);
+            let mut solids: Vec<Solid> = self.parked.iter().chain(others).copied().collect();
+            solids.push(car_solid(&self.car));
+            solids.extend(w.fleet.iter().map(Parked::solid));
+            if let Some(c) = w.companion.as_deref().or_else(|| w.parked_pilot()) {
+                solids.push(car_solid(&c.car));
+            }
+            w.walk.step(&mut person, self.inside, &self.near, &solids, land, country);
+            let p_at = [person.pos.x, person.pos.z];
+            let p_speed = person.vel.length();
+            let p_y = person.pos.y;
+            w.walk.person = Some(person);
+            let p2_at = if let Some(c) = &mut w.companion {
+                let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid)).chain([car_solid(&self.car)]).collect();
+                c.tick(land, country, &p2_solids, &w.taken, (time,&self.trail), self.sky);
+                Some([c.position().x, c.position().z])
+            } else {
+                None
+            };
+            self.sky.step(DT);
+            self.radio.step(DT);
+            self.explore.tick(p_at, p_speed, 0.0, p_y, p2_at, DT);
+            if *land.map() != maps::PACIFIC {
+                self.explore.supply_tick(p_at, p_speed, true);
+                self.events_tick();
+            }
+            if self.panes() == 2 { self.race_tick(); }
+            return;
+        }
+        self.hands.cruise = self.is_open_world();
+        let pedals = self.hands.driving(&self.car,self.device,self.which);
+        self.go(&pedals, land, country, others);
+    }
+
+    /// The same for whoever has other hands.
+    pub fn go(&mut self, pedals: &Pedals, land: &dyn Land, country: Option<&dyn Country>, others: &[Solid]) {
         self.time += guns_core::DT;
         self.knock.1 += guns_core::DT;
+        // Gentle reserve-fuel power limit: never strands or fails the player.
+        let mut pedals = *pedals;
+        if self.world.is_some() && !self.car.electrified() && self.explore.on_reserve() && pedals.go > 0.0 && self.car.speed() > 14.0 {
+            pedals.go *= 0.25;
+        }
         self.near.look(self.car.pos, land);
-        let pedals = self.hands.pedals(self.car.speed());
         let (near, high) = (&self.near, self.car.floor().y);
-        self.car.step(&pedals, &|x, z| near.footing([x, z], high, land, country));
-        for solid in self.near.solids.iter().chain(&self.parked).chain(others) {
+        let (snow,wet) = if self.is_open_world() && self.marines.is_none() { road_weather(self.sky, self.car.pos, country) } else { (0.,0.) };
+        let speed = (sq(self.car.vel.x) + sq(self.car.vel.z)).sqrt();
+        // Both cars read the previous tick's tracks. The companion writes
+        // after this step, and the driver writes after the companion.
+        let guest = self.world.as_ref().and_then(|w| w.companion.as_ref());
+        let packed = |p| self.trail.packed(p,self.time).max(guest.map_or(0.,|c| c.trail.packed(p,self.time)));
+        let landing = self.marines.is_some();
+        self.car.step_on(&pedals, &|x, z| {
+            let (mut foot,loose) = near.driven_patch([x,z],high,land,country,packed,snow);
+            // Tidal mud is marked as water in the broad cover map. The
+            // tracked vehicle can wade across the beach on its own power.
+            if landing && foot.soft>=0.5 && (x-marines::X).abs()<130. && z<=marines::BEACH+15. {
+                foot.grip=0.66;
+                foot.soft=0.09;
+            }
+            contact((foot,loose),wet,speed,[x,z])
+        });
+        let taken = self.world.as_ref().map(|w| &w.taken[..]).unwrap_or(&[]);
+        for solid in self.near.rails_at(self.car.floor().y).chain(&self.near.solids).filter(|s| s.who != under::FENCE).filter(|s| s.who != 2 || !taken.iter().any(|t| sq(t[0] - s.at[0]) + sq(t[1] - s.at[1]) < 1.0)).chain(&self.parked).chain(others) {
             run_into(&mut self.car, solid);
         }
-        let high = self.car.floor().y;
-        self.loose = self.car.wheels.map(|w| if self.near.footing([w.at.x, w.at.z], high, land, country).grip < 0.9 { 1.0 } else { 0.0 });
-        self.trail.tick(&self.car, self.loose, self.time);
+        if let Some(w) = &self.world {
+            if let Some(c) = w.parked_pilot() { run_into(&mut self.car, &car_solid(&c.car)); }
+            for p in &w.fleet {
+                run_into(&mut self.car, &p.solid());
+            }
+        }
+        let p2_at = if let Some(w) = &mut self.world && let Some(c) = &mut w.companion {
+            let p2_solids: Vec<Solid> = self.parked.iter().chain(others).copied().chain(w.fleet.iter().map(Parked::solid)).collect();
+            c.tick(land, country, &p2_solids, &w.taken, (self.time,&self.trail), self.sky);
+            if c.person().is_some() {
+                run_into(&mut self.car, &car_solid(&c.car));
+            } else {
+                self.car.bump_car(&mut c.car);
+            }
+            Some([c.position().x, c.position().z])
+        } else {
+            None
+        };
+        self.loose = self.car.wheels.map(|w| w.loose);
+        let wind = if self.is_open_world() { self.sky.wind() } else { crate::when::weather_over(land.map()).wind };
+        self.trail.raise(&self.car, self.loose, self.time, wet, snow, wind);
         let speed = self.car.speed();
         self.gone += speed.abs() * guns_core::DT;
         self.tried.goes |= speed > if self.hands.gentle { 0.8 } else { 2.5 } && pedals.go > 0.2;
         self.tried.steers |= speed.abs() > 0.8 && self.car.steer.abs() > 0.12;
-        self.tried.brakes |= speed > 0.8 && pedals.go < -0.3;
+        self.tried.brakes |= speed > 0.8 && (pedals.go < -0.3 || pedals.brake > 0.3);
         self.tried.backs |= speed < -0.6;
         self.tried.slides |= pedals.handbrake && speed > 3.0;
         if self.car.hit > 0.6 {
             self.knock = (self.car.hit, 0.0);
         }
+        if self.car.hit > 1.2 {
+            self.scuffs = self.scuffs.saturating_add(1);
+            self.wear = (self.wear + (0.04 * (self.car.hit - 1.2).min(5.0)) as f32).min(1.0);
+        }
+        let mut washed = false;
+        if self.world.is_some() {
+            self.sky.step(DT);
+            self.radio.step(DT);
+            let fuel = self.explore.fuel;
+            washed = self.explore.tick([self.car.pos.x, self.car.pos.z], self.car.speed(), self.car.push, self.car.pos.y, p2_at, DT);
+            if self.car.electrified() {
+                if washed {
+                    self.explore.refuelling |= self.car.charge < 0.999;
+                    self.explore.dirty |= self.car.charge < 0.999;
+                    self.car.charge = (self.car.charge+DT*0.18).min(1.);
+                } else {
+                    self.explore.fuel = fuel + (self.explore.fuel-fuel)*self.car.combustion;
+                }
+            }
+            if *land.map() != maps::PACIFIC {
+                self.explore.supply_tick([self.car.pos.x, self.car.pos.z], self.car.vel.length(), false);
+                self.events_tick();
+            }
+            self.race_tick();
+        }
+        self.break_fences();
+        road_film(&self.car, &mut self.wear, snow, washed);
         self.before = std::mem::replace(&mut self.now, Pose::of(&self.car));
     }
 
     /// Once for each picture: `blend` is how far on it is from one tick to the next.
     pub fn follow(&mut self, blend: f64, dt: f64) {
+        if let Some(w) = &mut self.world && let Some(c) = &mut w.companion {
+            c.follow_view(blend, dt);
+        }
+        if let Some(w) = &mut self.world && let Some(p) = w.walk.person {
+            w.walk.follow(&p, blend, dt);
+            if self.pickup.is_some() {
+                self.shown = Pose::between(&self.before, &self.now, blend);
+                let to = self.car.pos - p.pos;
+                if w.walk.left_idle > 1.0 && p.vel.length() < 0.2 {
+                    let change = guns_core::math::wrap_pi(to.heading() - w.walk.yaw);
+                    w.walk.yaw += change.clamp(-dt, dt);
+                }
+            }
+            return;
+        }
         self.shown = Pose::between(&self.before, &self.now, blend);
-        self.follow.follow(&self.ride(), self.hands.look, dt);
+        let scenic = if self.world.is_some() && self.explore.lookout_dwell > 0.6 {
+            self.explore.at_lookout.map(|i| deg(explore::LOOKOUTS[i].view_deg))
+        } else {
+            None
+        };
+        self.follow.drive(&self.ride(), self.hands.look, scenic, self.world.is_some() && self.hands.back, dt);
         self.motor.follow(gears(self.which), &self.car, dt);
     }
 
+    pub(crate) fn follow_stage(&mut self, blend: f64, dt: f64, look: [f64;2], bend: f64) {
+        self.hands.look = look;
+        self.follow(blend,dt);
+        // The stage glance never moves the chase boom. Unwind it on
+        // a manual glance with the same response as the right stick.
+        if !self.inside {
+            self.follow.bend = Some(0.);
+        } else if dt > 0. {
+            let tau = if look == [0.;2] { 0.22 } else { 0.12 };
+            let yaw = self.follow.bend.get_or_insert(0.);
+            *yaw += (bend-*yaw)*guns_core::math::lag(dt,tau);
+        }
+    }
+
     fn ride(&self) -> Ride {
-        let (eye, back, up) = match self.which {
-            Which::Tug => (v3(-0.40, 1.62, -0.34), 7.6, 3.0),
-            Which::Truck => (v3(-0.40, 1.46, -0.22), 9.0, 3.1),
-        };
-        Ride { floor: self.shown.floor, att: self.shown.att, vel: self.shown.vel, eye, back, up }
+        ride_of(self.which, &self.shown)
     }
 
     pub fn camera(&self, land: &dyn Land) -> Camera {
-        if self.inside { self.follow.inside(&self.ride()) } else { self.follow.behind(&self.ride(), &|x, z| land.height(x, z)) }
+        if let Some(m) = &self.marines { return m.camera(&self.shown,0,land); }
+        if let Some(boat) = self.world.as_ref().and_then(|w| w.vessel.as_ref()) { return boat.camera(self.inside) }
+        if let Some(w) = &self.world && w.walk.person.is_some() {
+            return w.walk.camera(self.inside, land);
+        }
+        if self.inside { self.follow.inside(&self.ride()) } else { self.follow.chase(&self.ride(), self.which.make(), &|x, z| land.height(x, z)) }
+    }
+
+    /// Camera for split-screen pane `pane` (0 = Player 1, 1 = Player 2).
+    pub fn camera_for(&self, pane: usize, land: &dyn Land) -> Camera {
+        if let Some(m) = &self.marines { return m.camera(&self.shown,pane,land); }
+        if let Some(air) = self.world.as_ref().and_then(|w| w.air.get(pane)?.as_ref()) { return air.camera() }
+        if pane == 1 && let Some(c) = self.companion() {
+            return c.camera(land);
+        }
+        self.camera(land)
     }
 
     /// For everything in the game that asks where the player is.
     pub fn frame(&self) -> Frame {
+        let mut frame = self.driver_frame();
+        self.fences.show(&mut frame,self.time);
+        frame
+    }
+
+    fn driver_frame(&self) -> Frame {
+        if let Some(player) = self.afloat() { return Frame { player,time:self.time,..Default::default() } }
+        if let Some(w) = &self.world && let Some(p) = &w.walk.person {
+            return walker_frame(p, 0, self.time);
+        }
         let car = &self.car;
         let player = JetFrame { id: JetId(0), side: Side::Player, kind: JetKind::Car, pos: car.pos, vel: car.vel, att: car.att, agl: car.make.high, tas: car.vel.length(), power: 0.0, on_ground: true, ..Default::default() };
         Frame { time: self.time, player, ..Default::default() }
     }
 
+    pub fn frame_for(&self, pane: usize) -> Frame {
+        let mut frame = self.traveller(pane);
+        self.fences.show(&mut frame,self.time);
+        if pane < 2 && let Some(jet) = self.jet_for(1-pane) {
+            frame.others.push(JetFrame { id: JetId((1-pane) as u32), side: Side::Friend, ..*jet });
+        }
+        frame
+    }
+
+    fn traveller(&self, pane: usize) -> Frame {
+        if let Some(jet) = self.jet_for(pane) {
+            let player = JetFrame { id: JetId(pane as u32), ..*jet };
+            return Frame { player, time: self.time, ..Default::default() };
+        }
+        if pane == 1 && let Some(c) = self.companion() {
+            return c.frame(self.time);
+        }
+        self.driver_frame()
+    }
+
     /// What the hands feel: a knock, and rough ground.
     pub fn rumble(&self) -> [f32; 2] {
-        let knock = (0.25 * self.knock.0 * (1.0 - 3.0 * self.knock.1).max(0.0)).min(1.0) as f32;
-        let slides = self.car.wheels.iter().map(|w| w.slips).fold(0.0, f64::max);
-        [knock, knock.max((0.05 * (slides - 1.0)).clamp(0.0, 0.35) as f32)]
+        if let Some(m) = &self.marines {
+            let [lo,hi] = m.feedback(0);
+            let [a,b] = wheel_feedback(&self.car,self.knock);
+            return [lo.max(a),hi.max(b)];
+        }
+        if let Some(snow)=&self.winter {
+            let edge=snow.feedback(0)[1];
+            return [edge*0.19,edge*0.34];
+        }
+        if self.is_walking() {
+            return [0.0; 2];
+        }
+        wheel_feedback(&self.car, self.knock)
+    }
+
+    pub fn rumble_for(&self, pane: usize) -> [f32; 2] {
+        if pane==1 && let Some(m) = &self.marines { return m.feedback(1); }
+        if self.jet_for(pane).is_some() { return [0.; 2]; }
+        if let Some(snow)=&self.winter {
+            let edge=snow.feedback(pane)[1];
+            return [edge*0.19,edge*0.34];
+        }
+        if pane == 1 {
+            self.companion().map_or([0.0; 2], Companion::rumble)
+        } else {
+            self.rumble()
+        }
+    }
+
+    /// Supply the road and falling snow for this driver's camera only.
+    pub(crate) fn road_view(&self, life: &mut guns_render::life::Life, pane: usize, camera: Camera, weather: Conditions) {
+        if self.jet_for(pane).is_some() { return; }
+        let (near, inside, which, velocity) = if pane == 1 && let Some(c) = self.companion() {
+            if c.person().is_some() { return; }
+            (&c.near, c.inside, c.which, c.car.vel)
+        } else {
+            if self.is_walking() || self.craft().is_some() { return; }
+            (&self.near, self.inside, self.which, self.car.vel)
+        };
+        if which == Which::Truck || inside && matches!(which, Which::Rally | Which::Tourer | Which::Jade | Which::Coupe | Which::Arc) {
+            near.mirror(&mut life.mirror_road, camera.eye, camera.att.forward());
+        }
+        if self.is_open_world() && chase_snow(self.sky.snowy(), inside, weather.white) {
+            life.flakes(camera, self.time, weather.weather.wind, velocity, weather.white);
+        }
     }
 
     /// Smoke and dust, for an eye that is here.
     pub fn puffs(&self, eye: V3, land: &dyn Land) -> Vec<Puff> {
-        self.trail.puffs(eye, self.time, &|x, z| land.height(x, z))
+        let mut puffs = self.trail.together(self.companion().map(|c| &c.trail), eye, self.time, &|x, z| land.height(x, z));
+        if let Some(m) = &self.marines { m.smoke(&mut puffs); }
+        puffs
     }
 
-    /// What of it is drawn.
-    pub fn bodies(&self) -> Vec<Body> {
-        let p = &self.shown;
-        let body = |shape, at: V3, turn: Quat, tint| Body { shape, at, turn, scale: 1.0, tint, pose: [0.0; 4], vel: p.vel };
-        let place = |right: f64, up: f64, ahead: f64| p.floor + p.att.rotate(v3(right, up, ahead));
-        const YELLOW: [f32; 3] = [0.62, 0.36, 0.015];
-        const WHITE: [f32; 3] = [0.60, 0.60, 0.57];
-        const COAT: [f32; 3] = [0.40, 0.48, 0.05];
-        let mut all: Vec<Body> = self.trail.lines().collect();
-        let (hand, tilt) = match self.which {
-            Which::Tug => {
-                all.push(body(Shape::OwnTug, p.floor, p.att, YELLOW));
-                (place(-0.40, 1.13, 0.17), 38.0)
-            }
-            Which::Truck => {
-                all.push(body(Shape::OwnTruck, p.floor, p.att, WHITE));
-                all.push(body(if self.inside { Shape::TruckCab } else { Shape::TruckGlass }, p.floor, p.att, WHITE));
-                (place(-0.40, 1.04, 0.34), 24.0)
-            }
-        };
-        let lean = Quat::from_axis_angle(V3::RIGHT, deg(tilt));
-        all.push(body(Shape::HandWheel, hand, p.att * lean * Quat::from_axis_angle(V3::FORWARD, -9.0 * p.steer), WHITE));
-        if !self.inside {
-            let seat = match self.which {
-                Which::Tug => place(-0.40, 0.84, -0.36),
-                Which::Truck => place(-0.40, 0.74, -0.34),
-            };
-            all.push(body(Shape::Driver, seat, p.att, COAT));
-        } else {
-            // The dials: how fast it turns, and how fast it goes.
-            let gears = gears(self.which);
-            let (shares, middles, size) = match self.which {
-                Which::Tug => ([self.motor.revs / gears.most, p.vel.length() / 13.4], [v3(-0.62, 1.085, 0.360), v3(-0.18, 1.085, 0.360)], 0.62),
-                Which::Truck => ([self.motor.revs / gears.most, p.vel.length() / 44.7], [v3(-0.50, 1.01, 0.566), v3(-0.30, 1.01, 0.566)], 1.0),
-            };
-            for (share, at) in shares.into_iter().zip(middles) {
-                let turn = Quat::from_axis_angle(V3::FORWARD, deg(125.0 - 250.0 * share.clamp(0.0, 1.0)));
-                all.push(Body { scale: size, ..body(Shape::Needle, place(at.x, at.y, at.z), p.att * turn, WHITE) });
-            }
+    // A live stage rival runs on a separate clock. Draw its marks without
+    // adding them to the local tyre contact model or the recorded drive.
+    pub(crate) fn stage_trails(&self, other: &Self, camera: Camera, land: &dyn Land, bodies: &mut Vec<Body>) -> Vec<Puff> {
+        use guns_core::math::smoothstep;
+        let height = |x,z| land.height(x,z);
+        let (eye,forward) = (camera.eye,camera.att.forward());
+        let mut clouds = Vec::new();
+        self.trail.append(&mut clouds,self.time,&height,None);
+        let own = clouds.len();
+        other.trail.append(&mut clouds,other.time,&height,Some((eye,forward)));
+        // Fade each billow by its own position. The leading car may have
+        // left the picture by the time the following driver reaches it.
+        for puff in &mut clouds[own..] {
+            let d = (puff.at-eye).length();
+            puff.thick *= (smoothstep(d,2.,9.) * (1.-smoothstep(d,145.,200.))) as f32;
         }
-        for (i, (at, turned, rolled)) in p.wheels.iter().enumerate() {
-            // The outside of each is away from the car.
-            let left = i % 2 == 0;
-            let turn = p.att * Quat::from_axis_angle(V3::UP, *turned) * Quat::from_axis_angle(V3::RIGHT, *rolled);
-            let turn = if left { turn * Quat::from_axis_angle(V3::UP, deg(180.0)) } else { turn };
-            all.push(Body { scale: self.car.make.radius as f32, ..body(Shape::RoadWheel, *at, turn, WHITE) });
+        // Looking down the track can stack over a hundred billboards
+        // on the same tail lamps. Limit the whole plume as well as each
+        // billow, preserving the relative density of fresh and old dust.
+        let depth: f32 = clouds[own..].iter().map(|p| p.thick).sum();
+        let transmission = 1.25 / depth.max(10.);
+        for puff in &mut clouds[own..] { puff.thick *= transmission; }
+        clouds.retain(|p| p.thick > 0.);
+        Trail::sort(&mut clouds,eye);
+        bodies.extend(other.trail.lines(other.time).filter_map(|mut mark| {
+            if (mark.at-eye).dot(forward) < -1. { return None; }
+            let range = (mark.at-eye).length_sq();
+            mark.pose[2] *= (1.-smoothstep(range,65.*65.,95.*95.)) as f32;
+            (mark.pose[2]>0.).then_some(mark)
+        }));
+        bodies.extend(other.trail.stones(other.time).filter(|s| (s.at-eye).dot(forward)>-0.1 && (s.at-eye).length_sq()<45.*45.));
+        clouds
+    }
+
+    /// Keep both eyes on the same lights. Use the interpolated bodies, not the
+    /// rigid bodies a fraction of a tick ahead or the direction a player looks.
+    pub(crate) fn road_lights(&self) -> [Option<guns_render::life::RoadLight>; 2] {
+        let lamps = |pose: &Pose, which: Which, car: &Car| {
+            // Centres of the two stop lenses in the shell's local frame.
+            let (x,y,z) = match which {
+                Which::Truck => (0.90,0.90,-3.08),
+                Which::Rally => (0.47,0.78,-1.94),
+                Which::Tourer | Which::Jade => (0.78,0.85,-2.14),
+                Which::Coupe | Which::Arc => (0.64,0.81,-2.20),
+                Which::Buggy | Which::Flux => (0.36,0.96,-1.69),
+                Which::Odyssey => (0.15,0.19,-0.39),
+                Which::Kart => (0.375,0.175,-0.78),
+                Which::Tug => (0.,0.,0.),
+            };
+            (pose.floor + pose.att.up() * 0.72, pose.att, [x,y-0.72,z,car.stop_lamps() as f32])
+        };
+        let first = (self.jet_for(0).is_none() && !self.is_walking() && self.craft().is_none())
+            .then(|| lamps(&self.shown,self.which,&self.car));
+        let second = self.companion().filter(|c| c.person().is_none()).map(|c| lamps(&c.shown,c.which,&c.car));
+        [first, second]
+    }
+
+    /// What of it is drawn for pane `pane` (0 = Player 1's view, 1 = Player 2's view).
+    /// A second driver sees the occupied car, never the dashboard camera or its trails.
+    pub fn exterior(&self) -> Vec<Body> {
+        car_bodies(self.which, &self.shown, false, true, Some((&self.motor, self.hands.back)), &self.car,
+            Finish { wear: self.wear, buggy: SUNSET })
+    }
+
+    pub fn bodies_for(&self, pane: usize) -> Vec<Body> {
+        if let Some(m) = &self.marines { return m.bodies(&self.shown,self.time,pane); }
+        self.draw_cars(pane, self.is_walking())
+    }
+
+    // The errand game keeps its own walker outside the open world.
+    pub(crate) fn errand_truck(&self, driving: bool) -> Vec<Body> {
+        self.draw_cars(0, !driving)
+    }
+
+    fn draw_cars(&self, pane: usize, walking: bool) -> Vec<Body> {
+        let mut all: Vec<Body> = self.trail.lines(self.time).chain(self.trail.stones(self.time)).collect();
+        if let Some(v) = self.world.as_ref().and_then(|w| w.vessel.as_ref()) { v.bodies(&mut all); }
+        let driving = self.jet_for(0).is_none() && !walking && self.craft().is_none();
+        let p1_inside = driving && pane == 0 && self.inside;
+        all.extend(car_bodies(self.which, &self.shown, p1_inside, driving || self.pickup.is_some(), Some((&self.motor, self.hands.back)), &self.car,
+            Finish { wear: self.wear, buggy: if self.panes() == 2 { GLACIER } else { SUNSET } }));
+        if let Some(w) = &self.world {
+            let rain = if self.is_open_world() { self.sky.road_weather(self.car.pos).1 } else { 0. };
+            all.extend(rain_screen(self.which, &self.shown, p1_inside, rain, self.time));
+            if let Some(c) = &w.companion {
+                all.extend(c.trail.lines(self.time).chain(c.trail.stones(self.time)));
+                let p2_inside = pane == 1 && c.inside && c.person().is_none();
+                all.extend(rain_screen(c.which, &c.shown, p2_inside, self.sky.road_weather(c.car.pos).1, self.time));
+                if c.person().is_some() { all.push(c.walk.shown.explorer([0.85, 0.22, 0.025])); }
+                all.extend(car_bodies(c.which, &c.shown, p2_inside, c.person().is_none(), Some((&c.motor, c.hands.back)), &c.car,
+                    Finish { wear: c.wear, buggy: SUNSET }));
+            }
+            if let Some(c) = w.parked_pilot() {
+                all.extend(car_bodies(c.which, &c.shown, false, false, None, &c.car,
+                    Finish { wear: c.wear, buggy: SUNSET }));
+            }
+            for p in &w.fleet {
+                all.extend(car_bodies(p.which, &Pose::of(&p.car), false, false, None, &p.car, Finish { wear: 0.0, buggy: SUNSET }));
+            }
+            if walking && (pane != 0 || !self.inside) {
+                all.push(w.walk.shown.explorer([0.012, 0.19, 0.45]));
+            }
         }
         all
+    }
+
+    /// What of it is drawn (single-pane view).
+    pub fn bodies(&self) -> Vec<Body> {
+        self.bodies_for(0)
     }
 }
 
@@ -302,6 +2536,15 @@ fn gears(which: Which) -> &'static motor::Box {
     match which {
         Which::Tug => &motor::TUGS,
         Which::Truck => &motor::TRUCKS,
+        Which::Rally => &motor::RALLYS,
+        Which::Tourer => &motor::TOURERS,
+        Which::Buggy => &motor::BUGGYS,
+        Which::Coupe => &motor::COUPES,
+        Which::Odyssey => &motor::RC,
+        Which::Kart => &motor::KARTS,
+        Which::Arc => &motor::ARCS,
+        Which::Flux => &motor::FLUXES,
+        Which::Jade => &motor::JADES,
     }
 }
 
@@ -358,4 +2601,16 @@ pub fn parked() -> Vec<Solid> {
 /// The same on a day when some of them are away.
 pub fn parked_without(missing: &[usize]) -> Vec<Solid> {
     base::PARKED.iter().enumerate().filter(|(k, _)| !missing.contains(k)).flat_map(|(k, p)| aircraft(p.kind, v3(p.at[0], 0.0, p.at[1]), deg(p.heading_deg), V3::ZERO, 9_500 + k as u32)).collect()
+}
+
+fn chase_snow(winter: bool, inside: bool, white: f64) -> bool {
+    winter && !inside && white > 0.
+}
+
+#[test]
+fn only_an_exterior_camera_in_falling_snow_gets_flakes() {
+    assert!(chase_snow(true, false, 0.001));
+    assert!(!chase_snow(true, true, 0.001));
+    assert!(!chase_snow(true, false, 0.));
+    assert!(!chase_snow(false, false, 0.001));
 }

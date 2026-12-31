@@ -1,0 +1,91 @@
+//! `guns player FOLDER [WIDTHxHEIGHT] [mac|tv] [N/M]`: one sheet of what the player sees. Every activity there is, taken from the game's
+//! own list, gone to in the way the apps go, with somebody's hands on it: soon after it begins, half a minute in, and paused.
+//! With N/M only every M-th activity, from the N-th, for M of these side by side. To be looked at, all of it, before anything
+//! is installed or put on the website.
+use crate::offscreen::Stage;
+use crate::picture::Picture;
+use guns_app::{App, Assets, CraftAssets, Go, Traveller};
+use guns_core::{Device, DeviceInput, button};
+use guns_render::Quality;
+
+/// Turns, pulls, gives it some power and lets go, over and over.
+fn hands(t: f64) -> DeviceInput {
+    let left = match t.rem_euclid(9.0) {
+        x if x < 0.8 => [1.0, 0.0],
+        x if (1.8..3.0).contains(&x) => [-1.0, 0.0],
+        x if (3.6..5.0).contains(&x) => [0.0, -1.0],
+        x if (7.0..7.5).contains(&x) => [-0.6, 0.0],
+        _ => [0.0; 2],
+    };
+    DeviceInput { device: Device::Pad as u32, pads: 1, left, triggers: [0.0, if t.rem_euclid(9.0) < 5.0 { 0.7 } else { 0.0 }], ..Default::default() }
+}
+
+/// Half as wide and half as tall.
+fn half(p: &Picture) -> Picture {
+    let (w, h) = (p.size.0 / 2, p.size.1 / 2);
+    let mut out = Picture::blank((w, h));
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..3 {
+                let at = |dx: u32, dy: u32| u32::from(p.rgba[(((2 * y + dy) * p.size.0 + 2 * x + dx) * 4 + c) as usize]);
+                out.rgba[((y * w + x) * 4 + c) as usize] = ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8;
+            }
+        }
+    }
+    out
+}
+
+pub fn run(args: &[String]) {
+    let dir = &args[0];
+    std::fs::create_dir_all(dir).expect("picture directory");
+    let size = args.get(1).map_or((1280, 720), |s| crate::size(Some(s)));
+    let quality = if args.get(2).is_some_and(|s| s == "mac") { Quality::MAC } else { Quality::TV };
+    let mut stage = Stage::open(size, quality);
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let saved = b"begun yes\nover alaska-knik\n";
+    let land = stage.load_all(&Assets::read_for(&folder, saved).expect("the game's files")).expect("land");
+    let mut app = App::new(Box::new(land), saved, false);
+    app.set_shape(size);
+    app.bring_to_life(stage.land());
+    let mut traveller = Traveller::new(&folder);
+    let mut time = 0.0;
+    app.advance(time, &hands(8.0));
+    let mut sheet = Vec::new();
+    let (part, of) = args.get(3).and_then(|s| s.split_once('/')).map_or((1, 1), |(n, m)| (n.parse().unwrap(), m.parse().unwrap()));
+    for go in Go::all().filter(|go| *go != Go::Day).skip(part - 1).step_by(of) {
+        let word = go.word().unwrap_or("unnamed").replace(' ', "-");
+        app.fly_to(go, &hands(8.0));
+        let began = std::time::Instant::now();
+        loop {
+            time += 1.0 / 60.0;
+            app.advance(time, &hands(8.0));
+            stage.travel(&mut traveller, &mut app);
+            if app.bound_for().is_none() { break; }
+            assert!(began.elapsed().as_secs() < 60, "{word}: not there after a minute");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        while let Some(craft) = app.wants() {
+            let files = CraftAssets::read(craft, &folder).and_then(CraftAssets::prepared).unwrap_or_else(|e| panic!("{e}"));
+            stage.bring(&mut app, &files);
+        }
+        for tick in 1..=60 * 30 + 6 {
+            time += 1.0 / 60.0;
+            let t = f64::from(tick) / 60.0;
+            let paused = tick > 60 * 30;
+            let press = if tick == 60 * 30 + 1 { button::MENU } else { 0 };
+            app.advance(time, &DeviceInput { pressed: press, buttons: press, ..hands(if paused { 8.0 } else { t }) });
+            if [60 * 5, 60 * 30, 60 * 30 + 6].contains(&tick) {
+                stage.clouds(&app.scene().weather);
+                let picture = stage.picture_of(&mut app);
+                picture.save(&format!("{dir}/{word}-{}.png", if paused { "paused".into() } else { format!("{t:02.0}") }));
+                sheet.push(half(&picture));
+            }
+        }
+        println!("{word}");
+    }
+    // Eight activities to a sheet, two abreast.
+    for (n, page) in sheet.chunks(24).enumerate() {
+        Picture::grid(page, 6).save(&format!("{dir}/sheet-{part}-{}.png", n + 1));
+        println!("{dir}/sheet-{part}-{}.png", n + 1);
+    }
+}

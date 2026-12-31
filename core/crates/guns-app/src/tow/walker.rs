@@ -4,7 +4,7 @@ use super::body::Part;
 use crate::land::Land;
 use guns_core::math::{approach, sq};
 use guns_core::{DT, Device, DeviceInput, Quat, V3, key, v3};
-use guns_flight::car::tow::{RAPTOR, Towed};
+use guns_flight::car::tow::{EAGLE, Towed};
 use guns_render::guns_life::{Body, Shape};
 
 /// Seconds from one tip to the other.
@@ -30,8 +30,6 @@ impl Walker {
         let pair = |more: u32, less: u32| f64::from(u8::from(input.keys & more != 0)) - f64::from(u8::from(input.keys & less != 0));
         let x = match Device::from_u32(input.device) {
             Device::Keyboard | Device::None => pair(key::RIGHT | key::D, key::LEFT | key::A),
-            Device::Remote if input.touching != 0 => input.touch[0].into(),
-            Device::Remote => 0.0,
             _ => input.left[0].into(),
         };
         if x.abs() > 0.4 {
@@ -74,7 +72,7 @@ impl Walker {
     /// Once for each picture: beside a tip, or on the way round the tail.
     pub fn follow(&mut self, jet: &Towed, dt: f64) {
         let ahead = -3.0 - 8.0 * (1.0 - sq(self.at));
-        let [x, z] = jet.place(&RAPTOR, 8.3 * self.at, ahead);
+        let [x, z] = jet.place(&EAGLE, 8.3 * self.at, ahead);
         let now = v3(x, 0.0, z);
         if dt > 0.0 && self.place != V3::ZERO {
             let v = (now - self.place) * (1.0 / dt);
@@ -83,7 +81,7 @@ impl Walker {
         }
         if self.going.length() < 0.15 {
             // He watches the tip.
-            let [tx, tz] = jet.place(&RAPTOR, 0.0, 0.0);
+            let [tx, tz] = jet.place(&EAGLE, 0.0, 0.0);
             self.going = (v3(tx, 0.0, tz) - now).unit_or(V3::FORWARD) * 0.02;
         }
         self.place = now;

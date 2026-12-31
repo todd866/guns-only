@@ -46,13 +46,36 @@ fn far_land(at: vec2f, size: f32) -> vec3f {
 @fragment fn fs(in: FullScreen) -> @location(0) vec4f {
   let at = in.ndc - frame.shift.xy;
   let d = normalize(view_ray(at));
+  if (frame.shift.w > 0.5) {
+    let t = frame.sun.w;
+    let shafts = pow(max(0.0, sin(21.0 * at.x + 5.0 * at.y + 0.4 * sin(t * 0.4 + at.x * 9.0))), 4.0);
+    let glow = smoothstep(-0.42, 0.6, d.y);
+    let top = vec3f(0.035, 0.51, 0.55) * (1.0 + 0.21 * shafts);
+    var water = mix(vec3f(0.009,0.097,0.155),top,glow);
+    // The underside of the surface picks up moving highlights overhead.
+    if (d.y > 0.001) {
+      let roof = frame.eye.xz + d.xz * max(3.0,-frame.eye.y)/d.y;
+      let glint = sin(roof.x*0.21 + t*0.76 + sin(roof.y*0.42)) + sin(roof.y*0.56 - t*0.54 + sin(roof.x*0.35));
+      water += vec3f(0.16,0.29,0.23) * smoothstep(0.01,0.39,d.y) * pow(abs(glint)*0.5,4.0);
+    }
+    if (d.y < -0.001) {
+      let range = max(1.0,110.0 + frame.eye.y) / -d.y;
+      let p = frame.eye.xz + range * d.xz;
+      let wave = sin(0.27*p.x + 1.8*sin(p.y*0.23) + t*0.25) + sin(p.y*0.54 + sin(p.x*0.29) + t*0.41);
+      let sand = vec3f(0.055,0.235,0.236) * (0.82 + 0.15 * sin(p.x*0.06 + p.y*0.16) + 0.54 * pow(abs(wave)*0.5,6.0));
+      water = mix(water,sand,exp(-range*0.0045));
+    }
+    return vec4f(water,1.0);
+  }
   let uv = vec2f(at.x, -at.y) * 0.5 + 0.5;
   let kept = textureSampleLevel(cloud_reach, smooth_clamp, uv, 0.0);
-  let sky = clear_sky(d) * (1.0 - kept.z);
+  let night = mix(vec3f(0.012,0.022,0.046),vec3f(0.001,0.003,0.012),smoothstep(0.0,0.48,d.y));
+  let sky = clear_sky(d) * (1.0 - kept.z) + night * driving_dark();
   let ground = to_ground(eye_height(), d.y);
   if (ground < 0.0) {
     let cloud = textureSampleLevel(cloud_layer, smooth_clamp, uv, 0.0);
-    return vec4f(through_snow((sky + sun_disc(d)) * cloud.a + cloud.rgb, d * 60000.0), 1.0);
+    let dim = driving_dark() * (1.0-cloud.a) * night * vec3f(0.72,0.68,0.62);
+    return vec4f(through_snow((sky + sun_disc(d)) * cloud.a + cloud.rgb + dim, d * 60000.0), 1.0);
   }
   let away = ground * 1000.0;
   let p = d * away;

@@ -1,0 +1,30 @@
+when: WEDNESDAY 1400
+steps: drive gate-road desk; mail; fly; drive home
+later: alaska-lead, alaska-bar
+
+[fly]
+from: Scheduling
+to: All pilots
+subject: Wednesday's schedule
+at: 06:30
+gives: flight alaska-bar
+
+1400 {flight}.
+
+It is a landing like yesterday's, on less of everything.
+
+[road]
+from: Motor pool
+to: All drivers
+subject: Road works
+at: 07:10
+
+The road to the ramp is open again on both sides. A snow fence has gone up along it, so please keep off the grass.
+
+[boots]
+from: Front desk
+to: All pilots
+subject: Boots
+at: 08:20
+
+Somebody has left wet boots under the table in the hall. They are size eleven.

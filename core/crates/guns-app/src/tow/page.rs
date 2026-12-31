@@ -24,6 +24,15 @@ pub struct View<'a> {
     pub land: &'a dyn Land,
 }
 
+fn role(o: &mut Overlay, [x, y]: [f32; 2], place: usize, driver: bool, gone: bool) {
+    let name = if gone { "RECONNECT" } else if driver { "TUG DRIVER" } else { "WING WALKER" };
+    let width = Overlay::text_width(name, 30.) + 84.;
+    let left = x - width * 0.5;
+    o.panel([left, y - 28.], [width, 56.], 8., [0.006, 0.014, 0.025, 0.86]);
+    badge(o, [left + 30., y], Some(place), gone, 44.);
+    o.text(name, [left + 64., y + 10.], Align::Left, 30., WHITE);
+}
+
 pub fn draw(o: &mut Overlay, t: &Tow, v: &View) {
     let k = scale(v.glass);
     if let Some(g) = v.glass {
@@ -54,14 +63,16 @@ pub fn draw(o: &mut Overlay, t: &Tow, v: &View) {
     let mut top = 60.0;
     for (i, (who, seat)) in [(t.driver, Seat::Wheels), (t.by_the_wing, Seat::Wing)].into_iter().enumerate() {
         let Some(place) = who else { continue };
-        let at = if v.glass.is_some() { [o.width * 0.5, 100.0 + top] } else if t.many() > 1 { [if i == 0 { SAFE + 270.0 } else { o.width - SAFE - 270.0 }, 130.0] } else { [o.width * 0.5, 40.0] };
+        let inset = (SAFE + 270.).min(o.width * 0.25);
+        let at = if v.glass.is_some() { [o.width * 0.5, 100.0 + top] } else if t.many() > 1 { [if i == 0 { inset } else { o.width - inset }, 130.0] } else { [o.width * 0.5, 40.0] };
         if t.many() > 1 {
-            badge(o, [at[0], at[1] - 18.0], who, if i == 0 { !t.drives() } else { !t.walks() }, 44.0);
+            let gone = if i == 0 { !t.drives() } else { !t.walks() };
+            role(o, [at[0], at[1] - 25.], place, i == 0, gone);
         }
         if has(who, seat) {
             sofa::draw(o, v.sofa, &Who { place, device: t.devices[place], plain: false, comfort: &Default::default(), scale: k }, v.time, at);
-            top += 170.0 * k;
         }
+        top += 170.0 * k;
     }
 }
 
@@ -95,16 +106,16 @@ fn rooms(o: &mut Overlay, t: &Tow, v: &View, k: f32) {
 
 fn press(device: Device) -> &'static str {
     match device {
-        Device::Pad => "A",
-        Device::Remote => "CLICK",
+        Device::Pad => "Ⓐ",
+        Device::Remote => "MIDDLE",
         Device::Touch => "TAP LEFT",
         _ => "SPACE",
     }
 }
 fn other(device: Device) -> &'static str {
     match device {
-        Device::Pad => "X",
-        Device::Remote => "PLAY",
+        Device::Pad => "Ⓧ",
+        Device::Remote => "PLAY / PAUSE",
         Device::Touch => "TAP RIGHT",
         _ => "X",
     }
@@ -121,7 +132,7 @@ fn hint(t: &Tow) -> (String, bool) {
     }
     if t.stop.is_some() {
         return if t.is_still() && t.drives() {
-            let back = match device { Device::Pad => "Y", Device::Remote | Device::Touch => "", _ => "R" };
+            let back = match device { Device::Pad => "Ⓨ", Device::Remote => "PLAY / PAUSE", Device::Touch => "", _ => "R" };
             (if back.is_empty() { "GO ON WHEN YOU HAVE LOOKED".into() } else { format!("GO ON WHEN YOU HAVE LOOKED      {back}: TEN FEET BACK") }, false)
         } else { ("STOP".into(), true) };
     }
@@ -168,5 +179,22 @@ fn times(n: u32) -> String {
         1 => "once".into(),
         2 => "twice".into(),
         n => format!("{n} times"),
+    }
+}
+
+#[test]
+fn tow_roles_stay_in_their_half_above_the_lessons() {
+    for width in [1280, 1440, 1920, 2560] {
+        for (place, driver) in [(0, true), (1, false), (1, true), (0, false)] {
+            for gone in [false, true] {
+                let mut o = Overlay::new((width, 1080));
+                let inset = (SAFE + 270.).min(o.width * 0.25);
+                let x = if driver { inset } else { o.width - inset };
+                role(&mut o, [x, 105.], place, driver, gone);
+                let [left, top, right, bottom] = o.bounds();
+                assert!(left >= SAFE && right <= o.width - SAFE && top >= 54. && bottom < 150.);
+                assert!(if driver { right < o.width * 0.5 } else { left > o.width * 0.5 });
+            }
+        }
     }
 }

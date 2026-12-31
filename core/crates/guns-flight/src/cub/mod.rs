@@ -8,9 +8,11 @@
 
 mod arm;
 pub mod data;
+pub mod racer;
 mod wheels;
 
 pub use arm::Arm;
+pub use racer::{CubKind, PropMode, Specs};
 pub use wheels::{Surface, Wheel, bumps};
 
 use crate::air::{Air, Atmosphere};
@@ -79,6 +81,7 @@ pub struct Surfaces {
 
 #[derive(Clone, Debug)]
 pub struct Cub {
+    pub kind: CubKind,
     pub day: Atmosphere,
     pub pos: V3,
     pub vel: V3,
@@ -91,8 +94,9 @@ pub struct Cub {
     pub turned: f64,
     pub throttle: f64,
     pub surfaces: Surfaces,
-    /// Where the stabiliser is set, as elevator, -1..1.
+    /// Where the stabiliser and rudder tab are set, as elevator and rudder, -1..1.
     pub trim: f64,
+    pub rudder_trim: f64,
     pub wheels: [Wheel; 3],
     pub velocity_in_air: V3,
     pub acceleration: V3,
@@ -132,19 +136,31 @@ impl Flow {
 
 impl Cub {
     pub fn new(start: Start, wind: V3, day: Atmosphere) -> Cub {
+        Cub::of(CubKind::Bush, start, wind, day)
+    }
+
+    /// The stripped, uprated racing conversion for the pylon air race.
+    pub fn racer(start: Start, wind: V3, day: Atmosphere) -> Cub {
+        Cub::of(CubKind::Racer, start, wind, day)
+    }
+
+    pub fn of(kind: CubKind, start: Start, wind: V3, day: Atmosphere) -> Cub {
         let standing = start.speed < 1.0;
+        let specs = Specs::of(kind);
         let mut c = Cub {
+            kind,
             day,
             pos: start.pos,
             vel: V3::from_heading(start.heading, start.climb) * start.speed + if standing { V3::ZERO } else { wind },
             att: Quat::from_heading_pitch_bank(start.heading, if standing { stands().1 } else { start.climb }, 0.0),
             rates: V3::ZERO,
-            mass: GROSS_KG,
+            mass: specs.mass,
             spin: 75.0,
             turned: 0.0,
             throttle: 0.0,
             surfaces: Surfaces { flaps: start.flaps, ..Default::default() },
             trim: 0.0,
+            rudder_trim: 0.0,
             wheels: Default::default(),
             velocity_in_air: V3::ZERO,
             acceleration: V3::ZERO,
@@ -160,6 +176,10 @@ impl Cub {
             c.settle(start);
         }
         c
+    }
+
+    pub fn specs(&self) -> &'static Specs {
+        Specs::of(self.kind)
     }
 
     /// Find the angle, trim and power that hold this path.
@@ -192,10 +212,16 @@ impl Cub {
                 if up(self, nose) < weight { low = nose } else { high = nose }
             }
             let v = at(nose).unrotate(path);
+            let sp = self.specs();
             let (mut low, mut high) = (-1.0, 1.0);
             for _ in 0..24 {
                 self.trim = 0.5 * (low + high);
-                if self.flow(v, start.speed, &air, self.thrust, 99.0).moment.y + arm(prop::AT, v3(0.0, 0.0, self.thrust)).y < 0.0 { low = self.trim } else { high = self.trim }
+                if self.flow(v, start.speed, &air, self.thrust, 99.0).moment.y + arm(sp.prop_at, v3(0.0, 0.0, self.thrust)).y < 0.0 { low = self.trim } else { high = self.trim }
+            }
+            let (mut low, mut high) = (-1.0, 1.0);
+            for _ in 0..24 {
+                self.rudder_trim = 0.5 * (low + high);
+                if self.flow(v, start.speed, &air, self.thrust, 99.0).moment.z < 0.0 { low = self.rudder_trim } else { high = self.rudder_trim }
             }
         }
         self.att = Quat::from_heading_pitch_bank(start.heading, nose, 0.0);
@@ -234,14 +260,15 @@ impl Cub {
     pub fn step(&mut self, h: &Hands, wind: impl Fn(V3) -> V3, below: &dyn Fn(V3) -> Surface) {
         self.touched = None;
         let before = self.vel;
+        let sp = self.specs();
         let s = &mut self.surfaces;
-        s.elevator = approach(s.elevator, h.pull.clamp(-1.0, 1.0), DT / HAND);
-        s.ailerons = approach(s.ailerons, h.roll.clamp(-1.0, 1.0), DT / HAND);
-        s.rudder = approach(s.rudder, h.yaw.clamp(-1.0, 1.0), DT / HAND);
+        s.elevator = approach(s.elevator, h.pull.clamp(-1.0, 1.0), DT / sp.hand);
+        s.ailerons = approach(s.ailerons, h.roll.clamp(-1.0, 1.0), DT / sp.hand);
+        s.rudder = approach(s.rudder, h.yaw.clamp(-1.0, 1.0), DT / sp.hand);
         s.flaps = approach(s.flaps, h.flaps.clamp(0.0, 1.0), DT / FLAPS);
         s.door = approach(s.door, f64::from(u8::from(h.door)), DT / 0.7);
         let lever = if matches!(self.broken, Some(Broken::Nose | Broken::Water)) { 0.0 } else { h.throttle.clamp(0.0, 1.0) };
-        self.throttle = approach(self.throttle, lever, DT / THROTTLE);
+        self.throttle = approach(self.throttle, lever, DT / sp.throttle_lag);
         let ground = below(self.pos).under.height;
         for _ in 0..PARTS {
             self.part(h, &wind, below, ground, DT / PARTS as f64);
@@ -253,39 +280,79 @@ impl Cub {
 
     /// The engine turns the propeller, and that pushes. `ahead` is how fast it goes into the air, m/s.
     fn turn_the_propeller(&mut self, ahead: f64, air: &Air, dt: f64) -> f64 {
-        let turns = (self.spin / (2.0 * PI)).max(3.0);
-        let advance = ahead.max(0.0) / (turns * prop::ACROSS);
-        let size = air.density * turns * turns * sq(sq(prop::ACROSS));
-        self.thrust = table(&prop::THRUST, advance) * size;
-        let taken = table(&prop::POWER, advance) * size * prop::ACROSS / (2.0 * PI);
+        let sp = self.specs();
         let stopped = matches!(self.broken, Some(Broken::Nose | Broken::Water));
-        // It idles at about 700.
-        let mixture = if stopped { 0.0 } else { 0.13 + 0.97 * self.throttle };
-        let given = prop::TORQUE * (air.density / 1.225) * mixture - prop::TORQUE * prop::FRICTION * (self.spin / prop::FULL).min(1.5);
-        self.spin = (self.spin + (given - taken) / prop::INERTIA * dt).max(if stopped { 0.0 } else { 45.0 });
-        if stopped {
-            self.spin = 0.0;
-            self.thrust = 0.0;
+        match sp.prop_mode {
+            PropMode::Fixed { thrust, power } => {
+                let turns = (self.spin / (2.0 * PI)).max(3.0);
+                let advance = ahead.max(0.0) / (turns * sp.prop_across);
+                let size = air.density * turns * turns * sq(sq(sp.prop_across));
+                self.thrust = table(thrust, advance) * size;
+                let taken = table(power, advance) * size * sp.prop_across / (2.0 * PI);
+                // It idles at about 700.
+                let mixture = if stopped { 0.0 } else { 0.13 + 0.97 * self.throttle };
+                let given = sp.prop_torque * (air.density / 1.225) * mixture - sp.prop_torque * prop::FRICTION * (self.spin / sp.prop_full).min(1.5);
+                self.spin = (self.spin + (given - taken) / sp.prop_inertia * dt).max(if stopped { 0.0 } else { 45.0 });
+                if stopped {
+                    self.spin = 0.0;
+                    self.thrust = 0.0;
+                }
+                taken
+            }
+            PropMode::ConstantSpeed { rated_power, blade_eff, idle_spin } => {
+                if stopped {
+                    self.spin = 0.0;
+                    self.thrust = 0.0;
+                    return 0.0;
+                }
+                // Governor holds rated RPM above ~25% throttle and tapers smoothly toward idle at closed throttle.
+                let target_spin = idle_spin + (sp.prop_full - idle_spin) * smoothstep(self.throttle, 0.0, 0.30);
+                self.spin += (target_spin - self.spin) * lag(dt, 0.14);
+                // Naturally aspirated piston altitude lapse (Gagg-Farrar: 1.0 at sea level, drops with density).
+                let sigma = air.density / 1.225;
+                let lapse = ((sigma - 0.12) / 0.88).max(0.0);
+                let power_frac = 0.03 + 0.97 * self.throttle;
+                let shaft_power = rated_power * lapse * power_frac;
+                let turns = (self.spin / (2.0 * PI)).max(3.0);
+                let v_in = ahead.max(0.0);
+                let advance = v_in / (turns * sp.prop_across);
+                let eff_power = shaft_power * table(blade_eff, advance);
+                let disc = 0.25 * PI * sq(sp.prop_across);
+                let rho_a = air.density * disc;
+                // Solve actuator-disc momentum equation: 0.5 * T * (V + sqrt(V^2 + 2*T/(rho*A))) = eff_power.
+                let mut t = eff_power / (v_in + 10.0);
+                for _ in 0..6 {
+                    let s = (v_in * v_in + 2.0 * t.max(0.0) / rho_a).sqrt().max(0.1);
+                    let f = 0.5 * t * (v_in + s) - eff_power;
+                    let df = 0.5 * (v_in + s) + 0.5 * t / (rho_a * s);
+                    t = (t - f / df).max(0.0);
+                }
+                // Fine-pitch windmilling drag when throttle is pulled back to idle at speed.
+                let idle_share = ((0.25 - self.throttle) / 0.25).clamp(0.0, 1.0);
+                let windmill = 0.5 * air.density * v_in * v_in * disc * 0.045 * idle_share * idle_share * smoothstep(v_in, 25.0, 55.0);
+                self.thrust = t - windmill;
+                shaft_power / self.spin.max(10.0)
+            }
         }
-        taken
     }
 
     fn part(&mut self, h: &Hands, wind: &impl Fn(V3) -> V3, below: &dyn Fn(V3) -> Surface, ground: f64, dt: f64) {
         let air = self.air();
+        let sp = self.specs();
         self.velocity_in_air = self.vel - wind(self.pos);
         let v = self.att.unrotate(self.velocity_in_air);
         let taken = self.turn_the_propeller(v.z, &air, dt);
         self.turned = (self.turned + self.spin * dt) % (2.0 * PI);
-        let high = self.pos.y + wing::UP - ground;
+        let high = self.pos.y + sp.wing_up - ground;
         let mut f = self.flow(v, v.length(), &air, self.thrust, high);
         self.stalled = f.stalled;
         // The push moves across to the blade that meets the air harder, which is the right one with the nose up.
         let up = (-v.y).max(-10.0);
-        let across = 0.22 * prop::ACROSS * up / (v.length() + 25.0);
-        f.add(prop::AT + v3(across, 0.0, 0.0), v3(0.0, 0.0, self.thrust));
+        let across = 0.22 * sp.prop_across * up / (v.length() + 25.0);
+        f.add(sp.prop_at + v3(across, 0.0, 0.0), v3(0.0, 0.0, self.thrust));
         f.moment.x -= taken;
         // It is a top as well: a nose that goes down swings left.
-        let held = prop::INERTIA * self.spin;
+        let held = sp.prop_inertia * self.spin;
         f.moment.z += held * self.rates.y;
         f.moment.y -= held * self.rates.z;
 
@@ -308,36 +375,41 @@ impl Cub {
     fn flow(&self, v: V3, speed: f64, air: &Air, thrust: f64, high: f64) -> Flow {
         let mut f = Flow::default();
         let half = 0.5 * air.density;
-        let s = &self.surfaces;
+        let (s, sp) = (&self.surfaces, self.specs());
         // What the propeller adds to the air behind it, which has all come by the time it is at the tail.
-        let disc = 0.25 * PI * sq(prop::ACROSS);
+        let disc = 0.25 * PI * sq(sp.prop_across);
         let through = v.z.max(0.0);
         let blown = (sq(through) + 2.0 * thrust.max(0.0) / (air.density * disc)).sqrt() - through;
         // Close to the ground the air under the wing has nowhere to go.
-        let near = 1.0 - smoothstep(high / SPAN, 0.05, 0.9);
-        let induced = wing::INDUCED * (1.0 - 0.18 * near);
+        let near = 1.0 - smoothstep(high / sp.span, 0.05, 0.9);
+        let induced = sp.wing_induced * (1.0 - 0.18 * near);
 
         let mut angle_of_wing = 0.0;
         for (w, side) in [-1.0, 1.0].into_iter().enumerate() {
-            for strip in &STRIPS {
-                let at = v3(side * strip.out, wing::UP, wing::AHEAD);
+            for strip in &sp.strips {
+                let at = v3(side * strip.out, sp.wing_up, sp.wing_ahead);
                 let mut u = v + turning(self.rates, at);
                 u.z += strip.blown * 0.8 * blown;
-                let area = AREA / 8.0;
+                let area = sp.area / 8.0;
                 let flat = sq(u.y) + sq(u.z);
                 let a = atan2(-u.y, u.z);
                 let flap = s.flaps * strip.flap;
-                let turned = a + wing::SET - wing::NO_LIFT + side * wing::DIHEDRAL * (u.x / u.z.abs().max(5.0)).clamp(-1.0, 1.0);
-                let aileron = -side * s.ailerons * strip.aileron * wing::AILERON;
-                let aileron = if aileron > 0.0 { wing::DOWN * aileron } else { aileron };
-                let most = wing::MOST + wing::FLAP_MOST * flap;
-                let (lift, lost) = lifts(turned + aileron, wing::FLAP_LIFT * flap, most);
+                let turned = a + sp.wing_set - sp.wing_no_lift + side * sp.dihedral * (u.x / u.z.abs().max(5.0)).clamp(-1.0, 1.0);
+                let aileron = -side * s.ailerons * strip.aileron * sp.aileron;
+                let aileron = if aileron > 0.0 { sp.down * aileron } else { aileron };
+                let most = sp.wing_most + wing::FLAP_MOST * flap;
+                let (lift, lost) = if sp.symmetric {
+                    lifts_sym(turned + aileron, sp.wing_slope, most)
+                } else {
+                    lifts(turned + aileron, wing::FLAP_LIFT * flap, most)
+                };
                 let lift = lift * (1.0 + 0.10 * near);
-                let drag = wing::DRAG + induced * lift * lift + wing::FLAP_DRAG * flap + lost * 1.15 * sq(sin(a)) + 0.03 * lost;
+                let ail_drag = sp.aileron_drag * aileron.max(0.0);
+                let drag = sp.wing_drag + induced * lift * lift + wing::FLAP_DRAG * flap + ail_drag + lost * 1.15 * sq(sin(a)) + 0.03 * lost;
                 let q = half * flat * area;
                 let (sa, ca) = sin_cos(a);
                 f.add(at, v3(0.0, lift * ca + drag * sa, lift * sa - drag * ca) * q);
-                f.moment.y += (wing::PITCH + wing::FLAP_PITCH * flap - 0.12 * lost * smoothstep(a, 0.0, 0.5)) * q * CHORD;
+                f.moment.y += (sp.wing_pitch + wing::FLAP_PITCH * flap - 0.12 * lost * smoothstep(a, 0.0, 0.5)) * q * sp.chord;
                 f.stalled[w] += 0.25 * lost;
                 angle_of_wing += turned / 8.0;
             }
@@ -345,37 +417,39 @@ impl Cub {
 
         // The tail sits in what the wing and the propeller leave behind them.
         let clean = 1.0 - 0.35 * (f.stalled[0] + f.stalled[1]) * 0.5;
-        let mut u = v + turning(self.rates, tail::AT);
-        u.z += tail::BLOWN * blown;
-        let down = tail::DOWNWASH * angle_of_wing.clamp(-0.3, 0.4) * (1.0 - 0.5 * near) * smoothstep(speed, 2.0, 8.0) + tail::FLAP_DOWNWASH * s.flaps;
+        let mut u = v + turning(self.rates, sp.tail_at);
+        u.z += sp.tail_blown * blown;
+        let down = sp.tail_downwash * angle_of_wing.clamp(-0.3, 0.4) * (1.0 - 0.5 * near) * smoothstep(speed, 2.0, 8.0) + tail::FLAP_DOWNWASH * s.flaps;
         let e = (s.elevator + self.trim).clamp(-1.0, 1.0);
-        let turned = if e > 0.0 { e * tail::TRAVEL.0 } else { e * tail::TRAVEL.1 };
+        let turned = if e > 0.0 { e * sp.elevator_travel.0 } else { e * sp.elevator_travel.1 };
         let a = atan2(-u.y, u.z);
-        let (lift, lost) = plate(a - down - tail::ELEVATOR * turned, tail::SLOPE, 1.25);
-        let q = half * (sq(u.y) + sq(u.z)) * tail::AREA * clean;
+        let (lift, lost) = plate(a - down - sp.elevator * turned, sp.tail_slope, sp.tail_most);
+        let q = half * (sq(u.y) + sq(u.z)) * sp.tail_area * clean;
         let (sa, ca) = sin_cos(a);
         let drag = 0.010 + 0.10 * lift * lift + lost * sq(sin(a));
-        f.add(tail::AT, v3(0.0, lift * ca + drag * sa, lift * sa - drag * ca) * q);
+        f.add(sp.tail_at, v3(0.0, lift * ca + drag * sa, lift * sa - drag * ca) * q);
 
-        let mut u = v + turning(self.rates, fin::AT);
-        u.z += fin::BLOWN * blown;
+        let mut u = v + turning(self.rates, sp.fin_at);
+        u.z += sp.fin_blown * blown;
         // Wash that turns with the propeller beats on the left of the fin.
-        u.x -= fin::SWIRL * blown;
+        u.x -= sp.fin_swirl * blown;
         let b = atan2(u.x, u.z);
-        let (lift, lost) = plate(b + fin::RUDDER * fin::TRAVEL * s.rudder, fin::SLOPE, 1.1);
-        let q = half * (sq(u.x) + sq(u.z)) * fin::AREA;
-        f.add(fin::AT, v3(-lift, 0.0, -(0.010 + 0.12 * lift * lift + lost * sq(sin(b)))) * q);
+        let r = (s.rudder + self.rudder_trim).clamp(-1.0, 1.0);
+        let (lift, lost) = plate(b + sp.fin_rudder * sp.fin_travel * r, sp.fin_slope, 1.1);
+        let q = half * (sq(u.x) + sq(u.z)) * sp.fin_area;
+        f.add(sp.fin_at, v3(-lift, 0.0, -(0.010 + 0.12 * lift * lift + lost * sq(sin(b)))) * q);
 
         // Struts, legs and tyres; the side of the body, a little ahead of the middle; and the belly.
-        let drag = BODY_DRAG + DOOR_DRAG * s.door;
+        let drag = sp.body_drag + DOOR_DRAG * s.door;
         f.add(v3(DOOR_DRAG * s.door, -0.25, 0.0), v3(0.0, 0.0, -half * drag * v.z * v.z.abs()));
-        f.add(v3(0.0, -0.1, 0.10), v3(-half * BODY_SIDE * v.x * v.length() * 0.9, -half * 2.6 * v.y * v.y.abs(), 0.0));
+        f.add(v3(0.0, -0.1, 0.10), v3(-half * sp.body_side * v.x * v.length() * 0.9, -half * sp.body_belly * v.y * v.y.abs(), 0.0));
         f
     }
 
     fn turn(&mut self, m: V3, dt: f64) {
+        let sp = self.specs();
         let V3 { x: p, y: q, z: r } = self.rates;
-        self.rates += v3((m.x + (IYY - IZZ) * q * r) / IXX, (m.y + (IZZ - IXX) * p * r) / IYY, (m.z + (IXX - IYY) * p * q) / IZZ) * dt;
+        self.rates += v3((m.x + (sp.iyy - sp.izz) * q * r) / sp.ixx, (m.y + (sp.izz - sp.ixx) * p * r) / sp.iyy, (m.z + (sp.ixx - sp.iyy) * p * q) / sp.izz) * dt;
         let about = v3(-self.rates.y, self.rates.z, -self.rates.x);
         let spin = Quat::new(0.0, about.x, about.y, about.z);
         self.att = self.att.plus((self.att * spin).scale(0.5 * dt)).normalized();
@@ -385,9 +459,16 @@ impl Cub {
         if self.touched.is_some_and(|t| t.wheel < 2 && t.sink > BREAKS) {
             self.broken.get_or_insert(Broken::Legs);
         }
-        let r = 0.5 * prop::ACROSS;
+        let sp = self.specs();
+        let r = 0.5 * sp.prop_across;
+        let half_span = 0.5 * sp.span;
         // The propeller's lowest point, the wing tips, and the belly.
-        let edges = [(v3(0.0, -r, 2.0), Broken::Nose), (v3(-5.3, 0.62, 0.0), Broken::Wing), (v3(5.3, 0.62, 0.0), Broken::Wing), (v3(0.0, -0.62, 0.6), Broken::Legs)];
+        let edges = [
+            (v3(0.0, -r, sp.prop_at.z), Broken::Nose),
+            (v3(-half_span, sp.wing_up, sp.wing_ahead), Broken::Wing),
+            (v3(half_span, sp.wing_up, sp.wing_ahead), Broken::Wing),
+            (v3(0.0, -0.62, 0.6), Broken::Legs),
+        ];
         for (p, how) in edges {
             let at = self.place(p);
             let under = below(at).under;
@@ -413,6 +494,20 @@ impl Cub {
             self.broken = Some(Broken::Legs);
         }
     }
+}
+
+/// Lift of a symmetrical aerobatic wing (`C_L(-a) = -C_L(a)`) with a crisp stall break upright or inverted.
+fn lifts_sym(angle: f64, slope: f64, most: f64) -> (f64, f64) {
+    let abs_a = angle.abs();
+    let straight = slope * abs_a;
+    let top = most / slope + deg(1.5);
+    let lost = smoothstep(abs_a, top, top + deg(6.0));
+    let flat = 1.10 * sin(2.0 * abs_a);
+    let x = straight / most;
+    let from = 0.86;
+    let shaped = if x < from { x } else { from + (1.0 - from) * (1.0 - guns_core::math::exp(-(x - from) / (1.0 - from))) };
+    let round = most * shaped;
+    ((round + (flat - round) * lost).copysign(angle), lost)
 }
 
 /// Lift of a thick wing at an angle above that of no lift, and how much of it has let go, 0..1. Its top is round and

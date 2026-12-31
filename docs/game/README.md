@@ -1,12 +1,16 @@
 # What the game is
 
-**A flight simulator over the real Alaska, made of small games on one map.** You are a pilot on an invented F-22 squadron, and there is plenty to do besides. Somebody who has never flown anything should be able to walk in, be looked after, laugh, and come out knowing what it feels like. It does not teach anyone to fly a real one.
+**Apple TV first. A children's game about exploring Alaska together.** Start on foot on the air base. Either young adult can run across the ramp, take a vehicle or go flying. Keep the same two people and their places through every activity. The wider world comes later. Keep the opening grounded and leave the story in the background.
 
-It opens in a browser at guns-only.com, and on a Mac and an Apple TV. One hand on a television remote is enough to play all of it.
+Design and test the couch co-op journey first. Keep solo play with one remote, Mac and browser play working. Read [the plan for the television](apple-tv.md) and [the couch rules](couch.md) before choosing a job.
+
+Keep Guns Only as the release name. The squadron is invented and the game does not teach anyone to fly a real aircraft.
+
+Read the [flight scope](flight-scope.md) for the F-16, the limits of the current fighter and the first complete sortie.
 
 ## Three things it must be, in this order
 
-1. **Easy to walk into.** In the air within seconds, nothing to read first, one instruction at a time, said by a person. You cannot fail out of it.
+1. **Easy to walk into.** Playing within seconds, nothing to read first, one instruction at a time, said by a person. You cannot fail out of it.
 2. **True to form.** See below.
 3. **Funny, dry and kind.** Cynical about systems, never about people. Say less.
 
@@ -16,7 +20,7 @@ It opens in a browser at guns-only.com, and on a Mac and an Apple TV. One hand o
 - **What people do is in the right order.** Brief, walk, start, taxi, take-off, join, work, come home, land, debrief. We leave steps out; we do not make steps up.
 - **What people say is what they would say.** Short calls: who you are calling, who you are, where, what you want. [voice.md](voice.md).
 - **Places are real, people are not.** Real base, valley and exercise; an invented squadron and invented people. No real unit, no real accident, no real death.
-- **From public sources only.** Nothing that is not already openly published, and nothing here is instruction for the real world. Weapons, tactics, targeting and how opponents behave are the owner's to decide: no job may design them.
+- **From public sources only.** Nothing that is not already openly published, and nothing here is instruction for the real world. Weapons, tactics, targeting and how opponents behave are the owner's to decide. He has decided the guns-only dogfight, one aircraft against another with the gun; any other weapon still waits for him, and no job may design it.
 - **When truth and play disagree,** keep the order and the words true, and shorten the time. Forty minutes of cruise is left out.
 
 ## The other pages
@@ -31,5 +35,6 @@ It opens in a browser at guns-only.com, and on a Mac and an Apple TV. One hand o
 | [props.md](props.md) | something stands on the map on some days and not on others |
 | [inbox.md](inbox.md) | you write a day of a campaign's mail, or change the page it is read on |
 | [radio.md](radio.md) | you write what a radio or a television says |
+| [remote.md](remote.md) | you make anything that is played with the television remote, in this game or another |
 | [budgets.md](budgets.md) | you add a file, or anything drawn or run every frame |
 | [terms.txt](terms.txt) | the gate says you spelled something wrongly |

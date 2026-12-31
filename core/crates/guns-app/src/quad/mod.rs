@@ -15,6 +15,7 @@ pub mod racer;
 pub mod room;
 
 use crate::hands::Order;
+use crate::course::Run;
 use crate::land::Land;
 use course::{PARTS, Part, WAY};
 use guns_core::math::{lag, sin, wrap_pi};
@@ -60,15 +61,9 @@ pub struct Flown {
     pub stands: bool,
     /// Going up from there to this height by itself.
     rises: Option<f64>,
-    /// Which of the parts is next. After the last it is over.
-    pub next: usize,
-    /// Seconds since it left the chest, and what they were when the last part was done.
-    pub clock: f64,
-    /// It as it was then, to begin again from.
-    kept: (Quad, f64),
-    pub broke: u32,
-    /// Seconds since that.
-    pub since: f64,
+    /// The clock from when it left the chest, which of the parts is next, and it as it was when the last one was done: to begin
+    /// again from there costs nothing.
+    pub run: Run<Quad>,
     /// Seconds that it has stood where it was to land.
     down: f64,
     /// Metres higher than it would be for one thumb, while that is asked for.
@@ -82,24 +77,26 @@ impl Flown {
     /// On its chest, facing the doors.
     pub fn new(room: &Room) -> Flown {
         let quad = Quad::new(room.out(CHEST + V3::UP * (f64::from(TOOLBOX[1][1]) + FEET)), room.att.forward().heading() + deg(218.0));
-        Flown { quad, before: quad, hands: Hands::default(), by_hand: false, stands: true, rises: None, next: 0, clock: 0.0, kept: (quad, 0.0), broke: 0, since: 99.0, down: 0.0, over: 0.0, events: Vec::new(), blades: [0.0; 4] }
+        Flown { quad, before: quad, hands: Hands::default(), by_hand: false, stands: true, rises: None, run: Run::new(PARTS.len(), quad, true), down: 0.0, over: 0.0, events: Vec::new(), blades: [0.0; 4] }
     }
     /// The same again, with the same hands.
     fn anew(&mut self, room: &Room) {
-        *self = Flown { hands: self.hands, by_hand: self.by_hand, broke: self.broke, ..Flown::new(room) };
+        let broke = self.run.mistakes;
+        *self = Flown { hands: self.hands, by_hand: self.by_hand, ..Flown::new(room) };
+        self.run.mistakes = broke;
     }
 
     pub fn part(&self) -> Option<Part> {
-        PARTS.get(self.next).copied()
+        PARTS.get(self.run.next).copied()
     }
     pub fn is_over(&self) -> bool {
-        self.next >= PARTS.len()
+        self.run.is_over()
     }
 
     /// What the hands come to.
     fn ask(&mut self, room: &Room) -> Ask {
         // A stick that is still held over from the last one does not send this one after it.
-        let w = if self.since < FRESH { hands::Wish { thrust: if self.stands { 0.0 } else { 0.5 }, ..Default::default() } } else { self.hands.wish };
+        let w = if self.run.since < FRESH { hands::Wish { thrust: if self.stands { 0.0 } else { 0.5 }, ..Default::default() } } else { self.hands.wish };
         if self.stands {
             // Any push is meant to fly, and one that only holds it down is not.
             let up = if self.by_hand { w.thrust > 0.15 } else { w.climb > 0.05 || w.climb == 0.0 && w.right.abs() + w.ahead.abs() + w.turn.abs() > 0.0 };
@@ -158,15 +155,12 @@ impl Flown {
     /// The same for whoever has no hands. It leaves the ground on its first tick.
     fn go(&mut self, room: &Room, air: V3, ask: Ask) {
         self.before = self.quad;
-        self.since += DT;
+        self.run.tick(!self.stands);
         if self.stands {
             self.quad.step(&Ask::Off, V3::ZERO, FEET);
         } else {
             let air = if room.indoors(self.quad.pos) { V3::ZERO } else { air };
             self.quad.step(&ask, air, room.under(self.quad.pos));
-            if !self.is_over() {
-                self.clock += DT;
-            }
         }
         let mut rests = false;
         let mut hit: f64 = 0.0;
@@ -217,26 +211,23 @@ impl Flown {
             self.down = if on { self.down + DT } else { 0.0 };
             self.down > 0.3
         } else {
-            part.passed(room.own(self.before.pos), room.own(self.quad.pos))
+            room.gates[self.run.next].passed(self.before.pos, self.quad.pos)
         };
         if done {
-            self.next += 1;
-            self.events.push(if self.is_over() { Event::Down } else { Event::Passed });
             // Whoever begins again from here does it at a hover, a little way on.
             let on = self.quad.vel.flat().unit_or(self.quad.att.forward().flat().unit()) * 0.3;
-            self.kept = (Quad::hovering(self.quad.pos + on, self.quad.heading()), self.clock);
+            self.run.pass(Quad::hovering(self.quad.pos + on, self.quad.heading()));
+            self.events.push(if self.is_over() { Event::Down } else { Event::Passed });
         }
     }
 
     /// As it was when the last part was done, clock and all.
     fn begin_again(&mut self) {
-        (self.quad, self.clock) = self.kept;
+        self.quad = self.run.put_back();
         self.before = self.quad;
-        self.stands = self.next == 0;
+        self.stands = self.run.next == 0;
         self.rises = None;
         self.over = 0.0;
-        self.broke += 1;
-        self.since = 0.0;
         self.hands.hold();
         self.events.push(Event::Broke);
     }
@@ -274,16 +265,16 @@ impl Rival {
         let mut own = Flown::new(room);
         own.quad.pos += room.att.rotate(V3::RIGHT * BESIDE);
         own.before = own.quad;
-        own.kept.0 = own.quad;
+        own.run = Run::new(PARTS.len(), own.quad, true);
         Rival { own, racer }
     }
     pub fn tick(&mut self, room: &Room, air: V3) {
         let ask = if self.own.is_over() { Ask::Off } else { self.racer.ask(&self.own, room, Part::Land.at() + V3::RIGHT * BESIDE) };
-        self.own.stands &= self.own.is_over() || self.own.next + 1 == PARTS.len() && self.own.clock > 1.0;
-        let broke = self.own.broke;
+        self.own.stands &= self.own.is_over() || self.own.run.next + 1 == PARTS.len() && self.own.run.clock() > 1.0;
+        let broke = self.own.run.mistakes;
         self.own.go(room, air, ask);
-        if self.own.broke > broke {
-            self.racer.resume(self.own.next);
+        if self.own.run.mistakes > broke {
+            self.racer.resume(self.own.run.next);
         }
         self.own.events.clear();
     }
@@ -349,7 +340,7 @@ impl Practice {
     pub fn leads(&self) -> bool {
         let to = |f: &Flown| f.part().map_or(0.0, |p| (self.room.own(f.quad.pos) - p.at()).length());
         let (own, other) = (&self.own, &self.rival.own);
-        if own.is_over() && other.is_over() { own.clock < other.clock } else { own.next > other.next || own.next == other.next && to(own) < to(other) }
+        if own.is_over() && other.is_over() { own.run.clock() < other.run.clock() } else { own.run.next > other.run.next || own.run.next == other.run.next && to(own) < to(other) }
     }
 
     /// Once for each picture.
@@ -365,7 +356,7 @@ impl Practice {
         if input.device != 0 {
             self.device = device;
         }
-        if input.pressed & (button::R3 | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::C != 0 {
+        if input.pressed & (button::R3 | if device == Device::Remote { 0 } else { button::PLAY_PAUSE }) != 0 || input.keys_pressed & key::C != 0 {
             return vec![Order::ChangeView];
         }
         if device == Device::Pad && input.pressed & button::LEFT != 0 || input.keys_pressed & key::T != 0 {
@@ -391,7 +382,7 @@ impl Practice {
             self.line_up();
         }
         // It waits for him to go, and goes on to the end when he has got there.
-        if self.own.clock > 0.0 {
+        if self.own.run.clock() > 0.0 {
             self.rival.tick(&self.room, air);
         }
         match self.own.events.get(told..).and_then(|new| new.last()) {
@@ -410,8 +401,8 @@ impl Practice {
                 Event::Bumped(hard) => self.knock = self.knock.max(0.25 * hard),
                 Event::Broke => (self.knock, self.cut) = (1.0, true),
                 Event::Down => {
-                    self.is_best = self.best.is_none_or(|b| self.own.clock < b);
-                    self.best = Some(self.best.map_or(self.own.clock, |b| b.min(self.own.clock)));
+                    self.is_best = self.best.is_none_or(|b| self.own.run.clock() < b);
+                    self.best = Some(self.best.map_or(self.own.run.clock(), |b| b.min(self.own.run.clock())));
                 }
                 Event::Passed => {}
             }

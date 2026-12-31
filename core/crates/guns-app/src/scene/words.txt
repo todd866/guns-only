@@ -133,6 +133,45 @@
 [box.badly] TEACHER
  | Time is up. Land whenever you like.
 
+# ---- The hover practice, on a controller or on keys ----
+# The real aircraft: one control at a time, with the instructor on the rest, then all four.
+[practice.lever] INSTRUCTOR
+ | I have the cyclic and the pedals. You have the lever: raise it slowly to ten feet.
+[practice.lever.hint] INSTRUCTOR
+ | A little at a time, and stop when the wheels are ten feet up.
+[practice.high] INSTRUCTOR
+ | That's high enough. Bring it back down to ten.
+[practice.again] INSTRUCTOR
+ | Back on the ground. Raise it again, more slowly this time.
+[practice.lever.done] INSTRUCTOR
+ | Hold it there.
+[practice.pedals] INSTRUCTOR
+ | Now you have the pedals. I have the cyclic and the lever.
+[practice.pedals.left] INSTRUCTOR
+ | Left pedal. Turn the nose thirty degrees left.
+[practice.pedals.right] INSTRUCTOR
+ | Now right pedal, thirty degrees past where you began.
+[practice.cyclic] INSTRUCTOR
+ | Now the cyclic. I have the lever and the pedals.
+[practice.cyclic.right] INSTRUCTOR
+ | Move one square to the right and stop over it.
+[practice.cyclic.gentle] INSTRUCTOR
+ | To stop, lean the other way before you get there.
+[practice.cyclic.back] INSTRUCTOR
+ | Now back over the square, and stop.
+[practice.mine] INSTRUCTOR
+ | I have it.
+[practice.yours] INSTRUCTOR
+ | You have it.
+[practice.all] INSTRUCTOR
+ | Your aircraft. Lift, and hold it over the square for forty-five seconds.
+[practice.off] INSTRUCTOR
+ | Stabilization off. Same thing, for thirty seconds.
+[practice.enough] INSTRUCTOR
+ | That's enough of that.
+[practice.passed] INSTRUCTOR
+ | That'll do. Land it whenever you like.
+
 # ---- Landing in loose snow ----
 # Two crew chiefs lean out, one each side. That they report the snow from the tail forward is a rule; these words for it
 # are ours. "one", "two" and "three" are the clearings, and "there", "short" and "long" where it was put down.

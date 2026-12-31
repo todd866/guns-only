@@ -46,13 +46,13 @@ impl Sheet {
     }
 
     /// Give a jet the next little picture. `depth` is what it has in the scene's depth buffer.
-    pub fn add(&mut self, small: &Small, depth: f64) -> Option<u32> {
+    pub fn add(&mut self, small: &Small, depth: f64, magnification: f64) -> Option<u32> {
         let (x, y) = corner(self.cards.len());
         // Enlarging spreads the same light over more of the screen.
         let strength = 1.0 / (small.grown * small.grown);
         let card = SmallUniforms {
             corner: [small.corner.0 as f32, small.corner.1 as f32, x as f32, y as f32],
-            look: [depth as f32, strength as f32, small.soft as f32, SPAN as f32],
+            look: [depth as f32, strength as f32, (small.soft * magnification) as f32, SPAN as f32],
         };
         self.cards.add([card].into_iter())
     }

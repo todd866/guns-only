@@ -44,6 +44,10 @@ pub struct Lead {
 }
 
 impl Lead {
+    pub(crate) fn wingman(&self, frame: &Frame) -> Option<V3> {
+        frame.jet(WING).filter(|j| j.alive).map(|j| j.pos)
+    }
+
     pub fn new(hold: Hold, land: &dyn Land) -> Lead {
         let mut l = Lead { hold, middle: V3::ZERO, held: Held::new(300.0, SPAN), now: 0.0, off: 0.0, way: [0.0; 3], kept: 0.0, turning: 0.0, remarked: 0.0, said: 0, praised: false, lost: false };
         l.stand(land);

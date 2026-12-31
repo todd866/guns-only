@@ -14,6 +14,7 @@ mod hangar;
 mod lamp;
 mod motion;
 mod pipelines;
+mod placard;
 mod plume;
 mod pose;
 mod rank;
@@ -26,6 +27,8 @@ mod sunview;
 mod vapour;
 
 pub use cockpit::CockpitFiles;
+#[cfg(not(target_arch = "wasm32"))]
+pub use cockpit::instrument_sheet;
 pub use ground::{GroundShadows, ground_shadow_wgsl};
 pub use hangar::AircraftFiles;
 
@@ -69,6 +72,12 @@ struct JetUniforms {
     lift: f32,
     outdoors: f32,
     channel: u32,
+    instruments: [f32; 4],
+    air: [f32; 4],
+    readings: [f32; 4],
+    approach: [f32; 4],
+    motion: [f32; 4],
+    paint_light: [f32; 4],
 }
 
 const MOST_JETS: usize = 112;
@@ -120,7 +129,7 @@ pub struct Jets {
     /// What to draw into each shadow map.
     casters: Vec<(usize, Draw)>,
     /// Jets that throw a shadow on the ground.
-    low: Vec<Draw>,
+    low: Vec<(Draw, u32)>,
     inside: Option<Inside>,
     ranks: Ranks,
     /// Kept only for a scaler that follows things from picture to picture.
@@ -129,6 +138,8 @@ pub struct Jets {
 
 /// What stays the same for every jet in one picture.
 struct View<'a> {
+    seat: Seat,
+    display_height: u32,
     camera: &'a Camera,
     clip: Mat4,
     size: (u32, u32),
@@ -224,7 +235,7 @@ impl Jets {
 
     /// The inside of another aircraft that the player can fly.
     pub fn load_cockpit_of(&mut self, gpu: &Gpu, kind: JetKind, files: &CockpitFiles<'_>) -> Result<(), ModelError> {
-        let cockpit = Cockpit::load(gpu, &self.pipelines.skin_layout, &self.sheen, files)?;
+        let cockpit = Cockpit::load(gpu, &self.pipelines.skin_layout, &self.sheen, kind, files)?;
         self.cockpits.retain(|c| c.0 != kind);
         self.cockpits.push((kind, cockpit));
         Ok(())
@@ -243,7 +254,7 @@ impl Jets {
 
     /// Decide how to draw every jet, and send the numbers to the graphics card. `clip` is the
     /// projection of this picture.
-    pub fn prepare(&mut self, gpu: &Gpu, scene: &Scene<'_>, size: (u32, u32), clip: Mat4) {
+    pub fn prepare(&mut self, gpu: &Gpu, scene: &Scene<'_>, size: (u32, u32), display_height: u32, clip: Mat4, variation: f64) {
         self.jets.clear();
         self.parts.clear();
         self.flames.clear();
@@ -261,7 +272,7 @@ impl Jets {
             m.movers.clear();
         }
         let camera = &scene.camera;
-        let view = View { camera, clip, size, sun: scene.light.sun, time: scene.time };
+        let view = View { seat: scene.seat, display_height, camera, clip, size, sun: scene.light.sun, time: scene.time };
 
         let player = &scene.frame.player;
         let mut order: Vec<(&JetFrame, usize, Seen)> = core::iter::once(player)
@@ -291,16 +302,16 @@ impl Jets {
         let others: Vec<_> = order.iter().filter(|(jet, _, seen)| seen.visible && jet.id != player.id).map(|(jet, _, seen)| (jet.id, seen.away)).collect();
         self.ranks.update(&others);
         order.sort_by_key(|(jet, _, _)| (jet.id != player.id, self.ranks.of(jet.id)));
-        let inside = scene.seat == Seat::Cockpit && self.place_cockpit(&view, player);
+        let inside = scene.seat == Seat::Cockpit && self.place_cockpit(&view, scene.frame, variation);
         for (jet, aircraft, seen) in &order {
-            let own = scene.seat == Seat::Cockpit && jet.id == player.id;
+            let own = scene.seat != Seat::Outside && jet.id == player.id;
             if own && !inside {
                 continue;
             }
             // The first shadow map is the player's even when he is out of the picture. From his seat
             // the cockpit has it, and what he sees of his jet takes the next.
             let slot = usize::from(inside) + if jet.id == player.id { 0 } else { self.ranks.of(jet.id).saturating_add(1) };
-            let show = if own && jet.kind == JetKind::Heron { Show::NOTHING } else if own { Show::FROM_INSIDE } else if jet.ejected { Show::EJECTED } else if jet.surfaces.signs.apart { Show { crew: false, ..Show::ALL } } else { Show::ALL };
+            let show = if own && matches!(jet.kind, JetKind::Heron | JetKind::F15EX) { Show::NOTHING } else if own { Show::FROM_INSIDE } else if jet.ejected { Show::EJECTED } else if jet.surfaces.signs.apart { Show { crew: false, ..Show::ALL } } else { Show::ALL };
             // Seen from its own cockpit a jet is all edges and no nose: the finest model would be wasted.
             let level = if own && jet.kind == JetKind::Cub { 0 } else if own { 1 - gpu.quality.detail.min(1) as usize } else { seen::level(seen.width) };
             self.place(&view, jet, *aircraft, seen, level, &show, slot, shading.contains(&jet.id));
@@ -329,15 +340,43 @@ impl Jets {
         // Small jets go into a little picture first, with a projection of their own.
         let mut clip = view.clip;
         let mut tile = None;
+        let assist = view.seat == Seat::Hud || (view.seat == Seat::Cockpit && jet.side == guns_core::Side::Bandit);
+        let fighter = assist && jet.kind == JetKind::F22 && !jet.on_ground;
+        let mut magnification = 1.0;
         if seen.visible && seen.width < seen::SMALL {
-            let small = seen::small(seen, craft.outline, jet.att.unrotate(-world.origin).unit());
-            tile = self.sheet.add(&small, view.camera.near / seen.depth);
+            let mut picture = *seen;
+            if fighter {
+                // Centre the lens on the same point as the sight. The centre
+                // of the bounding box moves when the afterburner lights.
+                let centre = seen::seen(view.camera, view.size, jet.pos, craft.radius);
+                magnification = seen::fighter_scale(&centre, view.size.1, view.display_height);
+                // Once the lens has faded out the tile can fill right
+                // to its edge. Keep its original allowance for the flame.
+                if magnification > 1.0 {
+                    picture.at = centre.at;
+                    picture.per_metre = centre.per_metre * magnification;
+                }
+            }
+            let mut small = seen::small(&picture, craft.outline, jet.att.unrotate(-world.origin).unit());
+            tile = self.sheet.add(&small, view.camera.near / seen.depth, magnification);
             if tile.is_some() {
-                clip = seen::narrowed(&view.clip, seen, &small, view.size);
+                // Only the subpixel filter spreads a fixed amount of light.
+                // The lens enlarges the projected aircraft at full contrast.
+                small.grown *= magnification;
+                clip = seen::narrowed(&view.clip, &picture, &small, view.size);
+            } else {
+                magnification = 1.0;
             }
         }
 
-        let pose = shape.rig.pose(&shape.model, &jet.surfaces, show);
+        let mut surfaces = jet.surfaces;
+        if jet.kind == JetKind::F15EX {
+            let opening = (1.0 - jet.power as f32).max(jet.burner);
+            surfaces.nozzle = [opening; 2];
+            surfaces.gun_door = if jet.on_ground && jet.running == 0.0 && jet.tas < 0.1 { 1.0 } else { 0.0 };
+            surfaces.leading_flap = (jet.alpha as f32 * 3.0).clamp(0.0, 1.0);
+        }
+        let pose = shape.rig.pose(&shape.model, &surfaces, show, jet.att);
         let Some(first_part) = self.parts.add(pose.iter().map(Affine::rows)) else { return };
         let sun_view = sunview::fit(jet.att.unrotate(view.sun), &shape.model.reach, 0.0);
         let (flames, engulfed) = self.add_flames(view, jet, aircraft, &world, &clip);
@@ -349,6 +388,9 @@ impl Jets {
             [p.x as f32, p.y as f32, p.z as f32, jet.burner]
         };
         let channel = if shades { self.ground.add(&world, &sun_view, view.sun, jet.agl) } else { None };
+        let paint_light = if tile.is_some() && jet.kind == JetKind::F22 {
+            seen::fighter_light(seen.width)
+        } else { 1.0 };
         let uniforms = JetUniforms {
             clip: world.projected(&clip),
             world: world.rows(),
@@ -362,37 +404,47 @@ impl Jets {
             first_part,
             lift: self.sun_map.lift(slot, &sun_view),
             outdoors: 1.0 - jet.indoors,
+            paint_light: [paint_light; 4],
             channel: channel.unwrap_or(0),
+            instruments: [0.0; 4],
+            air: [0.0; 4],
+            readings: [0.0; 4],
+            approach: [0.0; 4],
+            motion: [0.0; 4],
         };
         let Some(row) = self.jets.add([uniforms].into_iter()) else { return };
-        let mut draw = Draw { aircraft, level, livery: jet.livery, row, shadow: row, flames, engulfed };
+        let livery = if jet.kind == JetKind::F22 && jet.side == guns_core::Side::Bandit {
+            guns_core::Livery::Regular
+        } else { jet.livery };
+        let mut draw = Draw { aircraft, level, livery, row, shadow: row, flames, engulfed };
         if channel.is_some() && (!show.body || jet.surfaces.rotors.spin[0] > 0.0) {
             // Again with every part there, for its shadow alone.
-            let mut slow = jet.surfaces;
+            let mut slow = surfaces;
             slow.rotors.spin = [0.0; 2];
             let shape = &self.hangar.aircraft[aircraft].levels[level];
-            let pose = shape.rig.pose(&shape.model, &slow, &Show { body: true, ..*show });
+            let pose = shape.rig.pose(&shape.model, &slow, &Show { body: true, ..*show }, jet.att);
             if let Some(first_part) = self.parts.add(pose.iter().map(Affine::rows)) {
                 draw.shadow = self.jets.add([JetUniforms { first_part, ..uniforms }].into_iter()).unwrap_or(row);
             }
         }
-        if channel.is_some() {
-            self.low.push(draw.clone());
+        if let Some(channel) = channel {
+            self.low.push((draw.clone(), channel));
         }
         if !seen.visible {
             return;
         }
         self.discs.add(rotors::discs(jet, &world));
         if show.canopy && seen.width > 12.0 {
-            self.vapours.add(vapour::uniforms(jet, &world, view.time).into_iter());
+            self.vapours.add(vapour::uniforms(jet, &world, view.time, magnification).into_iter());
         }
-        self.lamps.add(lamp::lamps(jet, &self.hangar.aircraft[aircraft], &world, view.sun, view.time).into_iter());
+        let lamps = lamp::lamps(jet, craft, &world, view.sun, view.time, magnification, fighter);
+        self.lamps.add(lamps.into_iter());
         if SunMap::rect(slot)[2] > 0.0 {
             self.casters.push((slot, draw.clone()));
         }
         if let Some(m) = &mut self.motion {
             // Room for two pixels all round.
-            let swell = if tile.is_some() { 1.0 + 2.0 / (seen.per_metre * self.hangar.aircraft[aircraft].radius) } else { 1.0 };
+            let swell = if tile.is_some() { magnification + 2.0 / (seen.per_metre * craft.radius) } else { 1.0 };
             let mover = Mover { draw: draw.clone(), jet: jet.id, in_jet: Affine::IDENTITY, drawn: world.projected(&view.clip), first_part, swell: swell as f32, is_cockpit: false };
             m.movers.push(mover);
         }
@@ -410,9 +462,10 @@ impl Jets {
         let craft = &self.hangar.aircraft[aircraft];
         let angles = craft.levels[0].rig.exhaust_angles(&jet.surfaces);
         let pair = [0, 1].map(|k| flame::uniforms(jet, k, &flame::place(nozzle(craft, k), angles[k]), world, clip, view.time));
+        let count = 2;
         let engulfed = pair.map(|f| f.holds_the_eye(view.camera.near));
-        match self.flames.add(pair.into_iter()) {
-            Some(first) => (first..first + 2, engulfed),
+        match self.flames.add(pair.into_iter().take(count)) {
+            Some(first) => (first..first + count as u32, engulfed),
             None => (first..first, [false; 2]),
         }
     }
@@ -454,12 +507,11 @@ fn heat(jet: &JetFrame) -> f32 {
     (0.42 * jet.power.clamp(0.0, 1.0) as f32 + 0.58 * jet.burner).clamp(0.0, 1.0)
 }
 
-/// What the canopy lets through, and how much it mirrors straight on. The F-22's carries a thin film
-/// that is nearly clear to look through and gold in what it reflects (`coat`); the Flankers' is plain
-/// acrylic.
+/// What the canopy lets through, and how much it mirrors straight on.
 fn glass(kind: JetKind) -> [f32; 4] {
     match kind {
-        JetKind::F22 => [0.84, 0.82, 0.77, 0.05],
+        // Thick acrylic, a little smoky.
+        JetKind::F22 => [0.82, 0.85, 0.84, 0.05],
         JetKind::Heron | JetKind::Ship => [0.84, 0.89, 0.87, 0.05],
         // Flat, thin and a little scratched.
         JetKind::Cub => [0.90, 0.93, 0.92, 0.05],
@@ -475,12 +527,11 @@ fn mud(jet: &JetFrame) -> f32 {
 }
 
 /// What the paint is made of: how much its shiny outer layer mirrors straight on, how rough that
-/// layer is, and the share of metal flakes underneath. The F-22's radar coating is full of flakes and
-/// shines like brushed bronze when the sun is low. The Flankers wear ordinary semi-matt paint. Last
-/// comes how golden the canopy's reflections are.
+/// layer is, and the share of metal flakes underneath. Last comes how golden the canopy's reflections are.
 fn coat(kind: JetKind) -> [f32; 4] {
     match kind {
-        JetKind::F22 => [0.06, 0.28, 0.55, 1.0],
+        // Flat paint, so that nothing glints.
+        JetKind::F22 => [0.03, 0.50, 0.0, 0.0],
         JetKind::Heron => [0.03, 0.52, 0.0, 0.0],
         JetKind::Ship => [0.03, 0.46, 0.0, 0.0],
         // Gloss paint, polished by students.

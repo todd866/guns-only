@@ -67,3 +67,12 @@ overlapping scraps in random order. So is `stand`.
 
 `anthem` is the one exception: a performance in public, in uniform, of a song everybody knows, by one airman
 for an official film. She is not named in the game.
+
+## Physical engine synthesis
+
+The physically based piston-engine synthesis method in `core/crates/guns-engine` — per-cylinder gas pressure,
+temperature and mass, crank-angle valve flow, combustion heat release, and one-dimensional pressure-wave propagation
+through headers, mufflers and tailpipes driven by vehicle load — was inspired by
+[Firing Order](https://github.com/Meenic/firing-order) (MIT License, Copyright (c) 2026 Meenic; licence and method
+read on 25 December 2026). All Rust code and Lean 4 proofs were written from scratch for Guns Only without copying,
+running, or vendoring code from Firing Order.

@@ -22,7 +22,7 @@ const BOX_MIDDLE = vec3f(0.0, 1.0, -6.0);
 const BOX_HALF = vec3f(7.4, 2.4, 10.0);
 // Where the ropes begin: under the shoulders of the wing, and at its tips.
 const SHOULDER = vec3f(2.18, 0.35, 2.4);
-const TIP = vec3f(6.75, -0.05, -2.4);
+const TIP = vec3f(6.52, 0.16, -5.26);
 
 struct Slice {
   @builtin(position) clip: vec4f,
@@ -71,43 +71,66 @@ fn mist(p: vec3f) -> f32 {
   return mix(a, b, u.z);
 }
 
-// One rope: thin where it starts, wider and fainter downstream.
-fn rope(q: vec3f, start: vec3f, stream: vec3f, thin: f32, grows: f32, long: f32) -> f32 {
+// One rope: thin where it starts, wider and fainter downstream. It is thinner than the way from slice to slice, so it is
+// spread along `ray` by that much and keeps what it stops in all: otherwise it is a row of dots. Nor is it ever thinner
+// than a `pixel`, metres.
+fn rope(q: vec3f, ray: vec3f, pixel: f32, start: vec3f, stream: vec3f, thin: f32, grows: f32, long: f32) -> f32 {
   let off = q - start;
   let along = dot(off, stream);
   if (along < 0.0) { return 0.0; }
-  let away = length(off - stream * along);
-  let wide = thin + grows * along;
-  return exp(-away * away / (wide * wide)) * smoothstep(0.0, 0.5, along) * exp(-along / long) * thin / wide;
+  let away = off - stream * along;
+  let past = ray - stream * dot(ray, stream);
+  let apart = max(length(past), 0.001);
+  let there = dot(away, past) / apart;
+  let real = thin + grows * along;
+  let wide = max(real, pixel * 0.8);
+  let spread = sqrt(wide * wide + 0.8 * apart * apart);
+  let nearest = max(dot(away, away) - there * there, 0.0);
+  return exp(-nearest / (wide * wide) - there * there / (spread * spread)) * wide / spread * smoothstep(0.0, 0.5, along) * exp(-along / long) * thin / real * (real * real) / (wide * wide);
 }
 
-// How much light a metre of it stops, at a place in body axes.
-fn thickness(q: vec3f, v: Vapour) -> f32 {
-  let m = vec3f(abs(q.x), q.yz);
+// How much light a metre of it stops, in body axes: from a place as far as the next slice behind it, which is `ray` away.
+fn thickness(q: vec3f, ray: vec3f, pixel: f32, v: Vapour) -> f32 {
+  // The cloud lies thin over the wing. Look at it where the ray goes through, whichever slice that falls between.
+  let rise = select(-1.0, 1.0, ray.y >= 0.0) * max(abs(ray.y), 0.2);
+  let through = q + ray * clamp((0.75 - q.y) / rise, 0.0, 1.0);
+  let m = vec3f(abs(through.x), through.yz);
   let stream = normalize(vec3f(0.0, v.stream.y, v.stream.z));
-  let drift = q - stream * (v.z.w * v.y.w);
+  let drift = through - stream * (v.z.w * v.y.w);
   let coarse = mist(drift * vec3f(1.1, 1.5, 0.7));
   let fine = mist(drift * vec3f(3.1, 4.0, 2.2) + 7.0);
   let ragged = coarse * 0.65 + fine * 0.35;
   var sum = 0.0;
   if (v.middle.w > 0.01) {
     // Behind the leading edge it lifts off the wing and grows; behind the trailing edge it is gone.
-    let edge = 2.7 - 0.93 * max(m.x - 1.4, 0.0);
+    // The wing of the F-15EX: WING and its height in tools/art/f15.py.
+    let out = max(m.x - 1.9, 0.0);
+    let edge = 1.06 - out;
+    let skin = 0.40 - 0.03 * out;
     let back = edge - m.z;
-    let chord = 6.4 - 0.72 * max(m.x - 1.4, 0.0);
+    let chord = 5.81 - 0.9 * out;
     let s = back / max(chord, 0.6);
     let top = 0.22 + (0.55 + 0.85 * v.middle.w) * smoothstep(0.0, 0.7, s) + 0.12 * max(back - chord, 0.0);
     let bottom = 0.02 + max(back - chord, 0.0) * 0.18;
-    let h = m.y - 0.12;
-    let across = smoothstep(1.2, 2.0, m.x) * smoothstep(6.7, 5.4, m.x);
+    let low = max(min(q.y, q.y + rise) - skin, bottom);
+    let high = min(max(q.y, q.y + rise) - skin, top * 0.72);
+    let h = clamp(0.5 * (low + high), 0.0, top);
+    let across = smoothstep(1.7, 2.4, m.x) * smoothstep(6.7, 5.2, m.x);
     let spread = smoothstep(0.02, 0.22, s) * smoothstep(1.75, 0.75, s);
-    let body = smoothstep(bottom - 0.1, bottom + 0.1, h) * smoothstep(top, top * 0.45, h);
+    // From below the wing hides what lies on it, though the way to the next slice goes through.
+    let hidden = rise > 0.0 && q.y < skin && s > 0.0 && s < 1.0;
+    let body = select(max(high - low, 0.0) / abs(rise), 0.0, hidden);
     let torn = smoothstep(0.60 - 0.30 * v.middle.w, 0.86 - 0.12 * v.middle.w, ragged + 0.12 * (1.0 - h / max(top, 0.1)) - 0.22 * smoothstep(0.8, 1.6, s));
-    sum += 1.7 * (0.35 + 0.65 * v.middle.w) * across * spread * body * torn;
+    sum += 1.1 * (0.35 + 0.65 * v.middle.w) * across * spread * body * torn;
   }
+  let left = select(1.0, -1.0, q.x < 0.0);
+  let side = vec3f(q.x * left, q.yz);
+  let turned = vec3f(ray.x * left, ray.yz);
   let twist = (0.45 + 1.1 * fine) * smoothstep(0.0, 6.0, q.z - (BOX_MIDDLE.z - BOX_HALF.z));
-  sum += v.x.w * twist * (5.0 * rope(m, SHOULDER, normalize(vec3f(0.04, stream.y * 0.55, stream.z)), 0.13, 0.022, 6.0)
-    + 6.0 * rope(m, TIP, stream, 0.05, 0.007, 9.0));
+  // The jet itself hides the rope over its back from whoever is below.
+  let above = select(5.0, 0.0, rise > 0.0 && q.y < 0.4 && q.z > -7.0);
+  sum += v.x.w * twist * (above * rope(side, turned, pixel, SHOULDER, normalize(vec3f(0.04, stream.y * 0.55, stream.z)), 0.13, 0.022, 6.0)
+    + 6.0 * rope(side, turned, pixel, TIP, stream, 0.05, 0.007, 9.0));
   return sum;
 }
 
@@ -118,19 +141,21 @@ struct Drawn {
 
 @fragment fn fs(in: Slice) -> Drawn {
   let v = vapours[in.row];
+  let pixel = length(fwidth(in.p)) * length(v.body[0].xyz);
   // Each pixel's stack starts at its own place, which hides where the slices meet the wing. It moves with
   // time, even within the opening of a shutter.
   let away = dot(in.p, frame.forward.xyz);
   let start = fract(52.9829189 * fract(dot(in.clip.xy, vec2f(0.06711056, 0.00583715))) + fract(v.z.w * 2917.0));
   let p = in.p * (1.0 + (start - 0.5) * in.apart / away);
   let q = vec4f(p, 1.0) * v.body;
-  let inside = abs(q - BOX_MIDDLE) - BOX_HALF;
+  let ray = vec4f(p * (in.apart / dot(p, frame.forward.xyz)), 0.0) * v.body;
+  let inside = abs(q - BOX_MIDDLE) - BOX_HALF - abs(ray);
   if (max(inside.x, max(inside.y, inside.z)) > 0.0) { discard; }
-  let here = thickness(q, v);
+  let here = thickness(q, ray, pixel, v);
   if (here < 0.004) { discard; }
   // What lies between it and the sun shades it.
   let sun = vec3f(dot(v.x.xyz, frame.sun.xyz) / BOX_HALF.x, dot(v.y.xyz, frame.sun.xyz) / BOX_HALF.y, dot(v.z.xyz, frame.sun.xyz) / BOX_HALF.z);
-  let shade = exp(-0.8 * thickness(q + sun * 0.45, v));
+  let shade = exp(-0.8 * thickness(q + sun * 0.45, ray, pixel, v));
   // Fine drops throw most light onward, so it blazes against the sun.
   let ahead = max(dot(normalize(p), frame.sun.xyz), 0.0);
   let color = in.sun * (0.22 + 0.62 * shade) * (1.0 + 1.6 * pow(ahead, 6.0)) + in.sky * 0.85;

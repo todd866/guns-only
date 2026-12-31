@@ -4,7 +4,7 @@
 //   a: how worn the cloud is, from 0 for crisp young heads to 1 for shreds
 @group(0) @binding(0) var tiled: sampler;
 @group(0) @binding(1) var hull: texture_3d<f32>;
-// xyz: toward the sun, in the field's axes.
+// xyz: toward the sun, in the field's axes. w: first output slice.
 @group(0) @binding(2) var<uniform> sun: vec4f;
 @group(0) @binding(3) var out: texture_storage_3d<rgba8unorm, write>;
 
@@ -58,7 +58,8 @@ fn worn(q: vec3f) -> f32 {
 
 fn kept(depth: f32) -> f32 { return 1.0 / (1.0 + depth / 8.0); }
 
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3u) {
+@compute @workgroup_size(8, 8, 1) fn main(@builtin(global_invocation_id) local: vec3u) {
+  let id = local + vec3u(0u, 0u, u32(sun.w));
   let size = vec3f(textureDimensions(out));
   let uvw = (vec3f(id) + 0.5) / size;
   let q = vec3f(uvw.xy * CLOUD_TILE, mix(CLOUD_FLOOR, CLOUD_CEILING, uvw.z));

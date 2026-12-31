@@ -11,7 +11,7 @@ use guns_core::frame::Leg;
 use guns_core::math::cos;
 use guns_core::units::{KT, LB};
 use guns_core::{Controls, EventKind, V3, v3};
-use guns_flight::{Gear, Handling, Jet, f22};
+use guns_flight::{Gear, Handling, Jet};
 use guns_render::guns_world::{Ground, Pack};
 use std::sync::Arc;
 
@@ -39,7 +39,7 @@ const RUNWAY: Runway = Runway {
 };
 
 const LAWS: [Handling; 2] = [Handling::Original, Handling::Corrected];
-const THUMB: Thumb = Thumb { touching: false, x: 0.0, y: 0.0, speed: SPEED_START, go: false };
+const THUMB: Thumb = Thumb { touching: false, x: 0.0, y: 0.0, speed: SPEED_START, go: false, lifts: false, faster: 0.0 };
 const NO_THUMB: Intent = Intent::Thumb(THUMB);
 /// The thumb slid down the pad, as if pulling a stick back.
 const PULL: Intent = Intent::Thumb(Thumb { touching: true, y: -1.0, ..THUMB });
@@ -63,7 +63,8 @@ fn leg(flight: &Flight) -> Leg {
     flight.frame(&Field).approach.leg
 }
 fn weigh(flight: &mut Flight, fuel: f64) {
-    flight.jet.mass = f22::EMPTY_KG + fuel * LB;
+    let frame = flight.jet.frame;
+    flight.jet.mass = frame.empty_kg + fuel.min(frame.full_lb) * LB;
 }
 
 #[test]
@@ -161,8 +162,8 @@ fn follow(flight: &mut Flight, fuel_power: f64) -> Intent {
     Intent::Hands(c)
 }
 
-/// The figures on the line-up card in the accident report are 136 knots to rotate and 163 to fly, for a
-/// take-off on full dry power.
+/// The figures on the line-up card in the accident report are 136 knots to rotate and 163 to fly, for an F-22's
+/// take-off on full dry power. The heavier jet with the smaller wing needs some ten knots more of each.
 #[test]
 fn it_takes_off_at_the_speeds_on_the_card() {
     for law in LAWS {
@@ -173,7 +174,8 @@ fn it_takes_off_at_the_speeds_on_the_card() {
         until(&mut flight, 60.0, |f| follow(f, 1.0), |f| f.rollout.is_none());
         let (flew, ran) = (flight.jet.cas() / KT, RUNWAY.place(flight.jet.pos).along - 60.0);
         println!("{law:?}: rotated at {rotated:.0} kt, flew at {flew:.0} after {ran:.0} m");
-        assert!((130.0..142.0).contains(&rotated) && (148.0..172.0).contains(&flew), "{law:?} {rotated} {flew}");
+        let more = if law == Handling::Corrected { 9.0 } else { 0.0 };
+        assert!((130.0..142.0).contains(&(rotated - more)) && (148.0..172.0).contains(&(flew - more)), "{law:?} {rotated} {flew}");
         assert!((300.0..1_500.0).contains(&ran));
         until(&mut flight, 60.0, |f| follow(f, 1.0), |f| f.jet.gear.leg == 0.0 && f.jet.pos.y > FIELD + 150.0);
         assert!(flight.crashed.is_none() && flight.landing().is_none());
@@ -376,16 +378,17 @@ fn without_help_nothing_brakes_or_steers_after_landing_but_the_pilot() {
 fn fuel_burns_by_how_hard_the_engines_push_and_the_jet_gets_lighter() {
     let minute = |throttle: f64| {
         let mut flight = Flight::begin(Handling::Corrected, v3(0.0, 600.0, 0.0), V3::FORWARD, 400.0 * KT);
-        flight.fill(f22::FULL_LB);
+        let frame = flight.jet.frame;
+        flight.fill(frame.full_lb);
         let hands = Intent::Hands(Controls { throttle, ..Default::default() });
         (0..15 * 120).for_each(|_| flight.step(&hands, &Field));
         let left = flight.frame(&Field).sortie.fuel;
-        assert!((flight.jet.mass - f22::EMPTY_KG - left * LB).abs() < 0.1);
-        (f22::FULL_LB - left) * 4.0
+        assert!((flight.jet.mass - frame.empty_kg - left * LB).abs() < 0.1);
+        (frame.full_lb - left) * 4.0
     };
     let [idle, dry, lit] = [0.0, 1.0, 2.0].map(minute);
     println!("a minute: idle {idle:.0} lb, dry {dry:.0}, burner {lit:.0}");
-    assert!((40.0..90.0).contains(&idle) && (400.0..750.0).contains(&dry) && (1_600.0..2_700.0).contains(&lit), "{idle} {dry} {lit}");
+    assert!((40.0..90.0).contains(&idle) && (380.0..750.0).contains(&dry) && (1_600.0..2_700.0).contains(&lit), "{idle} {dry} {lit}");
 }
 
 /// One lever: just short of all the way back is idle, and all the way back puts the speed brake out.

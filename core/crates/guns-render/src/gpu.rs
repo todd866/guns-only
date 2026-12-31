@@ -16,17 +16,27 @@ pub struct Quality {
     pub samples: u32,
     /// Scene resolution as a fraction of the display's. The HUD is always drawn at full size.
     pub scale: f32,
-    /// 0 for Apple TV, 1 for a recent Mac.
+    /// 0 for Apple TV and for a phone, 1 for a recent Mac. Among what it decides: the sun's shadow maps are 1024 to a
+    /// side at 0 and 2048 at 1.
     pub detail: u32,
     /// Something outside this crate enlarges the scene from several pictures at once: see upscale.rs.
     /// It smooths edges itself, so the scene is then drawn with one sample.
     pub upscaler: bool,
+    /// The shade that things close together keep from one another: see contact.rs. It needs the scene's depth kept after
+    /// the scene is drawn, which a tiled card otherwise never writes to memory.
+    pub contact: bool,
 }
 
 impl Quality {
     /// Half of 4K is 1920 by 1080. More may fit, once a real Apple TV has been timed.
-    pub const TV: Quality = Quality { samples: 4, scale: 0.5, detail: 0, upscaler: false };
-    pub const MAC: Quality = Quality { samples: 4, scale: 0.6, detail: 1, upscaler: false };
+    pub const TV: Quality = Quality { samples: 4, scale: 0.5, detail: 0, upscaler: false, contact: false };
+    pub const MAC: Quality = Quality { samples: 4, scale: 0.82, detail: 1, upscaler: false, contact: true };
+    /// A recent iPhone, held sideways: a television's picture on a screen a third the size. The words and instruments are
+    /// drawn in the phone's own pixels (three to a point: 2556 by 1179 on a 6.1-inch one), and the scene at three
+    /// quarters of them, 1917 by 884: about the 1920 by 1080 a television draws, with its four samples, its 1024
+    /// shadow maps and its detail. A phone has no fan, so this is where to begin and not what it must hold: the
+    /// renderer lowers the scale when pictures run late, and nothing here has been timed on a phone.
+    pub const PHONE: Quality = Quality { samples: 4, scale: 0.75, detail: 0, upscaler: false, contact: false };
 }
 
 pub struct Gpu {
@@ -38,6 +48,8 @@ pub struct Gpu {
     pub timing: bool,
     /// Whether shaders can do sums in 16 bits.
     halves: bool,
+    /// Winter's shader with some of its effects off, to time them.
+    pub(crate) winter: Option<String>,
 }
 
 #[derive(Debug)]
@@ -57,6 +69,17 @@ impl core::fmt::Display for GpuError {
 impl std::error::Error for GpuError {}
 
 impl Gpu {
+    /// Offscreen comparisons only, before building the land pipelines.
+    pub fn without_winter_effects(&mut self, names: &str) {
+        let mut source = include_str!("shaders/land/winter.wgsl").to_owned();
+        for name in names.split(',') {
+            let switch = format!("const {name} = true;");
+            assert!(source.lines().any(|line| line.trim() == switch), "unknown winter switch {name:?}");
+            source = source.replace(&switch, &format!("const {name} = false;"));
+        }
+        self.winter = Some(source);
+    }
+
     /// Open a device able to draw to `surface`, or to textures only when there is none.
     pub async fn open(
         instance: &wgpu::Instance,
@@ -88,7 +111,7 @@ impl Gpu {
             .map_err(|e| GpuError::NoDevice(e.to_string()))?;
         let timing = features.contains(wgpu::Features::TIMESTAMP_QUERY);
         let halves = features.contains(wgpu::Features::SHADER_F16);
-        let mut gpu = Gpu { adapter, device, queue, quality, timing, halves };
+        let mut gpu = Gpu { adapter, device, queue, quality, timing, halves, winter: None };
         if quality.upscaler {
             gpu.expect_scaler();
         }
@@ -129,7 +152,15 @@ impl Gpu {
     /// Something to draw into. With several samples a pixel it never leaves the card's own tile memory:
     /// it must be cleared when a pass begins and thrown away, or resolved, when it ends.
     pub fn target(&self, label: &str, size: (u32, u32), format: wgpu::TextureFormat, samples: u32) -> Target {
-        let sampled = if samples == 1 { wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC } else { memoryless() };
+        self.target_for(label, size, format, samples, if samples == 1 { wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC } else { memoryless() })
+    }
+
+    /// The same, of any number of samples, for a later pass to read.
+    pub fn target_read(&self, label: &str, size: (u32, u32), format: wgpu::TextureFormat, samples: u32) -> Target {
+        self.target_for(label, size, format, samples, wgpu::TextureUsages::TEXTURE_BINDING)
+    }
+
+    fn target_for(&self, label: &str, size: (u32, u32), format: wgpu::TextureFormat, samples: u32, sampled: wgpu::TextureUsages) -> Target {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },

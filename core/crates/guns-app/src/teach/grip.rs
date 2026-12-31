@@ -24,23 +24,41 @@ pub struct Grip {
     pub turn: f64,
     /// The lever is all the way back.
     pub brake: bool,
+    /// On a controller the right stick is looking round, and the lever is left alone.
+    pub looking: bool,
+    /// Anything that flies by a stick: its lever on a controller is the right stick, as [`Grip::of`] reads it.
+    pub flying: bool,
 }
 
 impl Grip {
-    /// From controls that have been fitted to the player: see comfort.rs.
-    pub fn of(input: &DeviceInput) -> Grip {
+    /// From controls that have been fitted to the player: see comfort.rs. `flying` is true of anything that flies by a stick,
+    /// whose lever on a controller is the right stick and whose pedals are the triggers. A truck, a drone and a ramp keep the
+    /// lever on the triggers, and a winch its calls on the right stick.
+    pub fn of(input: &DeviceInput, flying: bool, rotor: bool) -> Grip {
         use guns_core::{button, key};
         let pair = |more: u32, less: u32| f64::from(u8::from(input.keys & more != 0)) - f64::from(u8::from(input.keys & less != 0));
         let held = |more: u32, less: u32| f64::from(u8::from(input.buttons & more != 0)) - f64::from(u8::from(input.buttons & less != 0));
         let [x, y] = input.left.map(f64::from);
         let lever = f64::from(input.triggers[1] - input.triggers[0]);
+        let looking = input.buttons & if rotor { button::RB } else { button::LB } != 0;
         match Device::from_u32(input.device) {
             Device::Keyboard | Device::None => Grip { right: pair(key::RIGHT, key::LEFT), pull: pair(key::DOWN, key::UP), push: pair(key::W, key::S), turn: pair(key::D, key::A), ..Default::default() },
+            // As the layout has it: the left stick flies, the right stick up and down is the lever unless the left bumper is held
+            // and it looks round, and the triggers are the rudder. In a helicopter the rudder is the right stick across, and the
+            // right bumper has the stick looking round.
+            Device::Pad if flying => Grip {
+                flying,
+                right: x,
+                pull: -y,
+                push: if looking { 0.0 } else { crate::hands::round_dead_zone(input.right, crate::hands::DEAD).1 },
+                turn: if rotor { if looking { 0.0 } else { f64::from(input.right[0]) } } else { lever },
+                looking,
+                ..Default::default()
+            },
             Device::Pad => Grip { right: x, pull: -y, push: lever, turn: (held(button::RB, button::LB) + f64::from(input.right[0])).clamp(-1.0, 1.0), ..Default::default() },
             Device::Touch => Grip { right: x, pull: -y, push: lever, turn: input.right[0].into(), ..Default::default() },
             Device::Remote => {
-                let [x, y] = if input.touching != 0 { input.touch.map(f64::from) } else { [0.0; 2] };
-                Grip { right: x, pull: y, push: held(button::UP, button::DOWN), ..Default::default() }
+                Grip { right: x, pull: -y, push: held(button::CLICK, button::PLAY_PAUSE), ..Default::default() }
             }
         }
     }
@@ -74,7 +92,7 @@ pub fn live(o: &mut Overlay, grip: &Grip, hold: &Hold, waits: Option<Deed>, heli
         }
         Device::Pad | Device::Touch | Device::Remote => {
             // Back on a stick is down in the picture. A thumb that points up goes up.
-            let up = if hold.device == Device::Remote || hold.device == Device::Touch && !hold.comfort.pulls { grip.pull } else { -grip.pull };
+            let up = if hold.device == Device::Touch && !hold.comfort.pulls { grip.pull } else { -grip.pull };
             let up = if hold.comfort.up { -up } else { up };
             let r = 36.0 * k;
             o.ring(middle, r, 2.0 * k, QUIET);
@@ -82,12 +100,23 @@ pub fn live(o: &mut Overlay, grip: &Grip, hold: &Hold, waits: Option<Deed>, heli
             let to = [middle[0] + (grip.right as f32).clamp(-1.0, 1.0) * r * 0.75, middle[1] - (up as f32).clamp(-1.0, 1.0) * r * 0.75];
             o.line(middle, to, 3.0 * k, lit(on));
             o.panel([to[0] - 9.0 * k, to[1] - 9.0 * k], [18.0 * k; 2], 9.0 * k, lit(on));
-            let [more, less] = match hold.device {
-                Device::Pad => ["RT", "LT"],
-                _ => ["+", "-"],
-            };
-            for (y, on, name) in [(-1.0, grip.push > 0.0, more), (1.0, grip.push < 0.0, less)] {
-                o.text(name, [right + 26.0 * k, middle[1] + y * 27.0 * k + 6.0 * k], Align::Middle, 16.0 * k, lit(on));
+            if hold.device == Device::Pad && grip.flying {
+                // In the helicopter and the small aeroplane the lever on a controller is the right stick: a small one, its knob up for more.
+                let at = [right + 26.0 * k, middle[1]];
+                let r = 16.0 * k;
+                let on = grip.push != 0.0;
+                o.ring(at, r, 2.0 * k, QUIET);
+                let to = [at[0], at[1] - (grip.push as f32).clamp(-1.0, 1.0) * r * 0.8];
+                o.line(at, to, 3.0 * k, lit(on));
+                o.panel([to[0] - 5.5 * k, to[1] - 5.5 * k], [11.0 * k; 2], 5.5 * k, lit(on));
+            } else {
+                let [more, less] = match hold.device {
+                    Device::Pad => ["RT", "LT"],
+                    _ => ["+", "-"],
+                };
+                for (y, on, name) in [(-1.0, grip.push > 0.0, more), (1.0, grip.push < 0.0, less)] {
+                    o.text(name, [right + 26.0 * k, middle[1] + y * 27.0 * k + 6.0 * k], Align::Middle, 16.0 * k, lit(on));
+                }
             }
         }
     }
@@ -141,13 +170,18 @@ pub fn asks(o: &mut Overlay, play: &Play, control: Option<(Move, &'static str)>,
     let shown = control.map(|(control, words)| {
         let easy = words != play.now().map_or("", |d| d.word(false));
         let note = match (play.now(), control) {
-            (Some(Deed::Round | Deed::Low | Deed::Over), Move::Power(_)) => "SPEED FIRST",
-            (deed, _) => deed.map_or("", |d| d.note(easy)),
+            (Some(Deed::Round | Deed::Low), Move::Power(p)) if p < 0.0 => "TOO FAST FOR IT",
+            (Some(Deed::Pull | Deed::Round | Deed::Low | Deed::Over), Move::Power(_)) => "SPEED FIRST",
+            // Its two buttons are not a lever.
+            (Some(Deed::Faster), _) if hold.device == Device::Remote => "ONE PRESS, AND IT STAYS ON",
+            (Some(Deed::Brake), _) if hold.device == Device::Remote => "KEEP HOLDING IT",
+            (deed, _) => deed.map_or("", |d| if play.own() { d.note_own() } else { d.note(easy) }),
         };
         (control, [words, note])
     });
     let (tall, middle) = hold.large(o.width);
-    let most = o.width - 40.0;
+    // Beside the dials the edge of the picture is near on one side.
+    let most = 2.0 * middle[0].min(o.width - middle[0]) - 40.0;
     asks_at(o, play, shown, play.ticked().map_or("", |(d, _)| d.word(false)), hold, Place { tall, middle, most });
 }
 

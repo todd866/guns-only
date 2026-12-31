@@ -1,4 +1,4 @@
-//! How the F-22 flies.
+//! How the jet flies: an F-15EX, and before it an F-22.
 //!
 //! This is the flight model of the browser game, carried over exactly: `tests/reference.rs` replays
 //! flights recorded from it. [`Handling::Corrected`] is a second set of laws that puts right what a
@@ -14,10 +14,13 @@
 
 mod air;
 pub mod car;
+pub mod snow;
 pub mod cub;
 mod curves;
+pub mod f16;
 pub mod f22;
 mod forces;
+pub mod frame;
 mod gear;
 pub mod helo;
 mod jet;
@@ -30,6 +33,6 @@ pub use air::{Air, Atmosphere, calibrated, steady_wind};
 pub use curves::Handling;
 pub use forces::{Command, Roll};
 pub use gear::Gear;
-pub use jet::{Jet, Start, Worn};
+pub use jet::{Jet, Start, Worn, Wounds};
 pub use pilot::{Pilot, Power, Stick, corner_speed, lever_rate};
 pub use wake::{Outside, Wake};

@@ -1,0 +1,40 @@
+when: TUESDAY 1000
+steps: drive gate-road desk; mail; walk own-jet; fly; drive home
+later: alaska-break-06, alaska-break-24
+
+[fly]
+from: Scheduling
+to: All pilots
+subject: Tuesday's schedule
+at: 06:30
+gives: flight alaska-palmer
+
+1000 {flight}.
+
+The height you kept yesterday is most of a landing. The rest is speed.
+
+[box-kept]
+from: Squadron bar
+to: You
+subject: Your blue box
+at: 07:15
+needs: claimed
+
+It is on the top shelf with your name on it. Please take it home by Friday.
+
+[box-gone]
+from: Squadron bar
+to: All pilots
+subject: Blue box
+at: 07:15
+needs: not claimed
+
+Nobody asked for the blue box, so it has gone.
+
+[works]
+from: Motor pool
+to: All drivers
+subject: Road works
+at: 07:10
+
+The digging on the road to the ramp has moved to the other side. Please go round it slowly.

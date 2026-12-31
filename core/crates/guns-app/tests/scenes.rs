@@ -115,11 +115,12 @@ fn somebody_unsteady_is_given_smaller_numbers() {
     }
 }
 
-/// The square: somebody good, somebody who overdoes it, and nobody at all.
+/// The square for one thumb, on glass: somebody good, somebody who overdoes it, and nobody at all.
 #[test]
 fn two_minutes_over_a_square() {
     let land = land();
     for (name, gain, late) in [("good", 0.5f64, 8usize), ("a beginner", 1.0, 40), ("nobody", 0.0, 1)] {
+        // The square for one thumb, on glass. On a controller and on keys the hover is the practice instead: tests/practice.rs.
         let mut play = HeloPlay::scene(Kind::Hover, None, 0.0, Help::Easy, land);
         let mut seen = std::collections::VecDeque::from(vec![[0.0f64; 4]; late]);
         let (mut seconds, mut far) = (0.0, 0.0f64);
@@ -131,7 +132,7 @@ fn two_minutes_over_a_square() {
             let at = seen.pop_front().unwrap();
             far = far.max((off[0] * off[0] + off[1] * off[1]).sqrt());
             let want = |p: f64, v: f64| (-(p * 0.45 + v * if late > 20 { 0.35 } else { 1.1 }) * gain).clamp(-1.0, 1.0) as f32;
-            play.read(&push(Device::Pad, [want(at[1], at[3]), want(at[0], at[2])]), 1.0 / 60.0);
+            play.read(&push(Device::Touch, [want(at[1], at[3]), want(at[0], at[2])]), 1.0 / 60.0);
             (0..2).for_each(|_| play.step(land));
             seconds += 1.0 / 60.0;
             assert!(play.flight.crashed.is_none(), "{name}: {:?} at {seconds:.0} s", play.flight.helo.broken);

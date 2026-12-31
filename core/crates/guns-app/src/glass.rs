@@ -28,6 +28,8 @@ pub struct Glass {
 /// The most height a line of a menu takes. The least a finger can hit without care is 44.
 const LINE: f32 = 56.0;
 const MARGIN: f32 = 12.0;
+/// Top and bottom margin, so that an eight-line list still leaves 44 points a line on a 390-point phone.
+const VERTICAL: f32 = 8.0;
 /// Between the two halves of a wide menu.
 const GAP: f32 = 12.0;
 
@@ -68,6 +70,8 @@ pub enum Buttons {
     /// and the middle for the other. In the helicopter there are no wheels to raise.
     Tilted = 6,
     TiltedHelicopter = 7,
+    /// Independent throttle, gun and padlock.
+    Fight = 8,
 }
 
 /// The card after a landing, and its two buttons, in points.
@@ -88,7 +92,14 @@ impl Glass {
     /// Where words may go on a picture this many units wide.
     pub fn clear(&self, wide: f32) -> Area {
         let (u, [left, top, right, bottom]) = (self.unit(), self.edges);
-        [(left + MARGIN) * u, (top + MARGIN) * u, wide - (right + MARGIN) * u, HEIGHT - (bottom + MARGIN) * u]
+        [(left + MARGIN) * u, (top + VERTICAL) * u, wide - (right + MARGIN) * u, HEIGHT - (bottom + VERTICAL) * u]
+    }
+
+    /// Leave the lever and the three round buttons outside the combat
+    /// instruments. The lever extends 64 points in from the safe edge.
+    pub(crate) fn combat_sides(&self, wide: f32) -> (f32, f32) {
+        let [left, _, right, _] = self.edges;
+        ((left+68.0)*self.unit(), wide-(right+68.0)*self.unit())
     }
 
     /// The lines of a menu, down one column, or two when the phone lies on its side.
@@ -266,9 +277,9 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
         let off = (jet.cas - a.speed).abs() > 15.0 * KT;
         o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y], Align::Left, small, if off { AMBER } else { ink });
     }
-    let gear = jet.surfaces.gear;
-    if gear > 0.0 {
-        let (words, ink) = if gear < 1.0 { ("GEAR MOVING", AMBER) } else { ("GEAR DOWN", ink) };
+    let gear = jet.surfaces.gear_status();
+    if gear != guns_core::frame::GearIndication::Up {
+        let (words, ink) = if gear.in_transit() { ("GEAR MOVING", AMBER) } else { ("GEAR DOWN", ink) };
         o.text(words, [right, foot + 18.0 * u], Align::Right, small, ink);
     }
 }
@@ -380,22 +391,32 @@ pub fn pause(o: &mut Overlay, s: &Shown, g: &Glass) {
     list(o, g, &all, (s.device != Device::Touch).then_some(s.menu.item));
     let sound = s.menu.choices().iter().position(|c| *c == Choice::Sound);
     if let Some(i) = sound.filter(|_| s.device == Device::Touch) {
-        let (u, line) = (g.unit(), g.lines(o.width, all.len())[i]);
-        for ([l, t, r, b], plus) in g.ends(&line).into_iter().zip([false, true]) {
-            let (x, y, arm) = ((l + r) * 0.5, (t + b) * 0.5, 7.0 * u);
-            o.line([l, y - 14.0 * u], [l, y + 14.0 * u], u, QUIET);
-            o.line([x - arm, y], [x + arm, y], 1.8 * u, WHITE);
-            if plus {
-                o.line([x, y - arm], [x, y + arm], 1.8 * u, WHITE);
-            }
+        adjust(o, g, &g.lines(o.width, all.len())[i]);
+    }
+}
+
+fn adjust(o: &mut Overlay, g: &Glass, line: &Area) {
+    let u = g.unit();
+    for ([l, t, r, b], plus) in g.ends(line).into_iter().zip([false, true]) {
+        let (x, y, arm) = ((l + r) * 0.5, (t + b) * 0.5, 7.0 * u);
+        o.line([l, y - 14.0 * u], [l, y + 14.0 * u], u, QUIET);
+        o.line([x - arm, y], [x + arm, y], 1.8 * u, WHITE);
+        if plus {
+            o.line([x, y - arm], [x, y + arm], 1.8 * u, WHITE);
         }
     }
 }
 
-/// The page of help, text, units and buttons. A tap changes a line.
+/// The page of settings. Show the two adjustment targets beside volume and HUD light.
 pub fn desk(o: &mut Overlay, s: &Shown, g: &Glass, rows: &[(&str, &str)], lit: usize) {
     let all: Vec<String> = rows.iter().map(|(name, value)| if value.is_empty() { name.to_string() } else { format!("{name}: {value}") }).collect();
     list(o, g, &all, (s.device != Device::Touch).then_some(lit));
+    if s.device == Device::Touch && let Some(desk) = &s.learn.desk {
+        let lines = g.lines(o.width, rows.len());
+        for (i, row) in desk.rows(&s.settings.comfort, s.device).iter().enumerate() {
+            if matches!(row, crate::comfort::Row::Hud | crate::comfort::Row::Sound) { adjust(o, g, &lines[i]); }
+        }
+    }
 }
 
 /// How the landing went, and what to do next.

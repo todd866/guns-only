@@ -36,6 +36,7 @@ pub(super) fn watch(o: &mut Overlay, time: f64) {
     let (r, x, y) = (104.0f32, SAFE + 104.0, 92.0 + 104.0);
     let from = o.mark();
     let at = |turn: f64, out: f32| [x + sin(turn * TAU) as f32 * out, y - cos(turn * TAU) as f32 * out];
+    o.keep([x - r, y - r, x + r, y + r]);
     o.ring([x, y], r, 3.0, WHITE);
     for i in 0..60 {
         let t = f64::from(i) / 60.0;

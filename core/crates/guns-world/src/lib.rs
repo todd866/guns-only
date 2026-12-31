@@ -5,11 +5,16 @@
 #![forbid(unsafe_code)]
 
 mod ground;
+pub mod access;
 pub mod bars;
 pub mod base;
 pub mod maps;
 pub mod pack;
 pub mod roads;
+pub mod shoulder;
+pub mod gravel;
+pub mod water;
+mod noise;
 pub mod towns;
 pub mod work;
 

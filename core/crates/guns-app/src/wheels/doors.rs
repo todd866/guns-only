@@ -1,0 +1,221 @@
+//! Places worth driving to. Pull in and stop, and the button that opens the car door takes everybody inside instead.
+//! The car waits where it was left, and is there again on the way out.
+//!
+//! Hilltop is the small hill inside the city, about ten minutes from where the drive begins, and Alyeska the big one at
+//! the end of the highway. Both stand on their own roads. Hilltop's slope is not surveyed yet, so its ski bus goes to
+//! Alyeska too. (judgement)
+
+use super::*;
+use crate::menu::Go;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Door {
+    pub name: &'static str,
+    /// The middle of its car park, east and north.
+    pub at: [f64; 2],
+    /// How far from there a car may stop, metres.
+    pub reach: f64,
+    /// What a rider starts with: see `winter::Resort::new`.
+    gear: usize,
+    /// What stands there: metres east and north of the middle, and which way each faces, degrees.
+    props: &'static [(Shape, [f64; 2], f64, [f32; 3])],
+}
+
+const CREAM: [f32; 3] = [0.64, 0.62, 0.56];
+const BLUE: [f32; 3] = [0.05, 0.20, 0.46];
+const RED: [f32; 3] = [0.44, 0.05, 0.04];
+const GREY: [f32; 3] = [0.20, 0.22, 0.24];
+const ORANGE: [f32; 3] = [0.60, 0.24, 0.03];
+
+pub const DOORS: [Door; 2] = [
+    // Off the end of Abbott Road. The bus waits inside the loop, by the lodge.
+    Door {
+        name: "HILLTOP SKI BUS", at: [-32_025.0, -18_635.0], reach: 45.0, gear: 3,
+        props: &[
+            (Shape::Bus, [2.0, 6.0], 30.0, CREAM),
+            (Shape::TrailKiosk, [-8.0, -40.0], 180.0, BLUE),
+            (Shape::Person, [-5.6, -37.4], 20.0, RED),
+            (Shape::Person, [-4.2, -38.2], 335.0, ORANGE),
+            (Shape::Car, [34.0, 57.0], 115.0, GREY),
+            (Shape::Pickup, [35.4, 60.0], 115.0, RED),
+            (Shape::Car, [36.8, 63.0], 115.0, BLUE),
+            (Shape::Car, [39.6, 69.0], 115.0, CREAM),
+            (Shape::Pickup, [41.0, 72.0], 115.0, GREY),
+        ],
+    },
+    // Where the road ends, at the top of the car park by the day lodge.
+    Door {
+        name: "ALYESKA RESORT", at: [2_062.0, -39_140.0], reach: 45.0, gear: 0,
+        props: &[
+            (Shape::Bus, [18.0, -14.0], 218.0, CREAM),
+            (Shape::TrailKiosk, [13.0, 4.0], 136.0, BLUE),
+            (Shape::Person, [10.0, 5.0], 310.0, ORANGE),
+            (Shape::Person, [12.4, 7.4], 250.0, BLUE),
+            (Shape::Car, [-15.3, -17.9], 308.0, RED),
+            (Shape::Pickup, [-17.1, -20.2], 308.0, GREY),
+            (Shape::Car, [-20.7, -24.8], 308.0, CREAM),
+            (Shape::Car, [-22.5, -27.1], 308.0, BLUE),
+            (Shape::Pickup, [-26.1, -31.7], 308.0, ORANGE),
+        ],
+    },
+];
+
+/// Within this much of a door its name shows, metres.
+const SEEN: f64 = 170.0;
+/// A car slower than this has stopped, m/s: the same as for getting out.
+const STOPPED: f64 = 0.6;
+
+fn away(door: &Door, at: V3) -> f64 {
+    (sq(door.at[0] - at.x) + sq(door.at[1] - at.z)).sqrt()
+}
+
+/// The nearest of them, and how far it is.
+pub fn nearest(at: V3) -> (&'static Door, f64) {
+    DOORS.iter().map(|d| (d, away(d, at))).min_by(|a, b| a.1.total_cmp(&b.1)).expect("there are two")
+}
+
+/// Whether this hand presses what gets out of a car, or on foot what gets in. A finger has a box of its own.
+fn knock(input: &DeviceInput, on_foot: bool) -> bool {
+    if on_foot { return action(input); }
+    match Device::from_u32(input.device) {
+        Device::Pad => input.pressed & button::A != 0,
+        Device::Remote => input.pressed & button::UP != 0,
+        Device::Touch => false,
+        _ => input.keys_pressed & key::ENTER != 0,
+    }
+}
+
+impl Wheels {
+    pub fn in_resort(&self) -> bool { self.winter.is_some() }
+
+    /// The door this seat is near, and whether it opens now: from a car that has stopped, or on foot away from any car.
+    /// A race goes by without stopping.
+    pub fn door(&self, seat: usize) -> Option<(&'static Door, bool)> {
+        if self.world.is_none() || self.winter.is_some() || self.marines.is_some() || self.craft().is_some() || self.jet_for(seat).is_some()
+            || self.explore.kart.is_some() || self.explore.sprint.is_some() || self.explore.rival.is_some() {
+            return None;
+        }
+        let (at, speed, person) = if seat == 0 {
+            (self.car.pos, self.car.vel.length(), self.person().copied())
+        } else {
+            let c = self.companion()?;
+            (c.car.pos, c.car.vel.length(), c.person().copied())
+        };
+        let (door, far) = nearest(person.map_or(at, |p| p.pos));
+        let open = far <= door.reach && if person.is_some() { self.nearby_car(seat).is_none() } else { speed < STOPPED };
+        (far <= SEEN).then_some((door, open))
+    }
+
+    /// Alone there is nobody to ask.
+    pub(super) fn go_in(&mut self, land: &dyn Land) -> bool {
+        let Some((door, true)) = self.door(0) else { return false };
+        if self.panes() > 1 { return false; }
+        self.begin_snow(land, door.gear);
+        true
+    }
+
+    /// What a seat asks the other for by knocking.
+    pub(super) fn knocks(&self, seat: usize, input: &DeviceInput) -> Option<Go> {
+        let on_foot = if seat == 0 { self.is_walking() } else { self.companion().is_some_and(|c| c.person().is_some()) };
+        (knock(input, on_foot) && self.door(seat).is_some_and(|(_, open)| open)).then_some(Go::Alyeska)
+    }
+
+    /// What the button that opens the car door does for a seat whose car has stopped.
+    pub(super) fn way_out(&self, seat: usize) -> &'static str {
+        self.door(seat).filter(|(_, open)| *open).map_or("GET OUT", |(door, _)| door.name)
+    }
+
+    /// The kit to begin with after both have agreed: that of the door they stand at.
+    pub(crate) fn door_gear(&self) -> usize {
+        (0..self.panes()).find_map(|seat| self.door(seat)).map_or(0, |(door, _)| door.gear)
+    }
+}
+
+/// What stands in the car parks near an eye.
+pub(super) fn bodies(eye: V3, land: &dyn Land) -> impl Iterator<Item = Body> {
+    DOORS.iter().filter(move |door| away(door, eye) < 450.0).flat_map(move |door| door.props.iter().map(|&(shape, [right, ahead], heading, tint)| {
+        let (x, z) = (door.at[0] + right, door.at[1] + ahead);
+        Body {
+            shape, at: v3(x, land.height(x, z), z), turn: Quat::from_heading_pitch_bank(deg(heading), 0.0, 0.0),
+            scale: 1.0, tint, pose: [0.0; 4], vel: V3::ZERO,
+        }
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_door_opens_for_a_car_that_has_stopped_and_shuts_in_a_race() {
+        let mut w = Wheels::free_drive(&crate::Plain, None);
+        assert!(w.door(0).is_none());
+        for door in &DOORS {
+            w.stand(door.at, 0.0, &crate::Plain);
+            assert_eq!(w.door(0), Some((door, true)));
+            w.car.vel = v3(0.0, 0.0, 5.0);
+            assert_eq!(w.door(0), Some((door, false)));
+            w.stand([door.at[0], door.at[1] + door.reach + 5.0], 0.0, &crate::Plain);
+            assert_eq!(w.door(0), Some((door, false)));
+            w.stand([door.at[0], door.at[1] + SEEN + 5.0], 0.0, &crate::Plain);
+            assert_eq!(w.door(0), None);
+        }
+    }
+
+    #[test]
+    fn one_press_goes_in_and_the_car_is_there_on_the_way_out() {
+        for (device, open, leave) in [(Device::Pad, button::A, button::B), (Device::Remote, button::UP, button::PLAY_PAUSE)] {
+            let mut w = Wheels::free_drive(&crate::Plain, None);
+            w.stand(DOORS[0].at, 1.0, &crate::Plain);
+            let at = w.car.pos;
+            let press = |pressed| DeviceInput { device: device as u32, pads: 1, pressed, ..Default::default() };
+            w.read(&press(open), &crate::Plain);
+            assert!(w.winter.is_some() && !w.is_walking(), "{device:?}");
+            w.read(&press(leave), &crate::Plain);
+            assert!(w.winter.is_none() && !w.is_walking() && w.car.pos == at, "{device:?}");
+            // Anywhere else the same press still opens the car.
+            w.stand([0.0; 2], 1.0, &crate::Plain);
+            w.read(&press(open), &crate::Plain);
+            assert!(w.is_walking(), "{device:?}");
+        }
+    }
+
+    #[test]
+    fn either_player_can_ask_the_other_in_from_the_car() {
+        for host in 0..2 {
+            for join in [false, true] {
+                let mut w = Wheels::free_drive(&crate::Plain, None);
+                w.stand(DOORS[1].at, 0.0, &crate::Plain);
+                w.add_second_player(&crate::Plain);
+                let pad = |pressed| Some(DeviceInput { device: Device::Pad as u32, pads: 1, pressed, ..Default::default() });
+                let both = |w: &mut Wheels, seat: usize, pressed| {
+                    let mut all = [None; PLACES];
+                    (all[seat], all[1 - seat]) = (pad(pressed), pad(0));
+                    let go = w.games(&mut all);
+                    // The press that asks must not open the car door as well.
+                    (go, all[seat].unwrap().pressed)
+                };
+                assert_eq!(both(&mut w, host, 0).0, None);
+                assert!(w.door(1 - host).is_some_and(|(_, open)| open), "seat {}", 1 - host);
+                assert_eq!(both(&mut w, host, button::A), (None, 0));
+                assert_eq!(w.invitation(), Some((host, Go::Alyeska)));
+                let (go, _) = both(&mut w, 1 - host, if join { button::DOWN } else { button::B });
+                assert_eq!(go, join.then_some(Go::Alyeska));
+                assert_eq!(w.invitation(), None);
+                assert_eq!(w.door_gear(), DOORS[1].gear);
+            }
+        }
+    }
+
+    #[test]
+    fn each_car_park_is_on_a_road_from_where_the_drive_begins() {
+        use guns_render::guns_world::roads::Roads;
+        let roads = Roads::read(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/alaska.gwr")).unwrap()).unwrap();
+        for (door, km) in DOORS.iter().zip([12.0..14.0, 48.0..52.0]) {
+            let nav = navigation::Navigation::plan(&roads, highway::DEPARTURE, door.at).expect(door.name);
+            assert!(km.contains(&(nav.remaining / 1_000.0)), "{} is {:.1} km away", door.name, nav.remaining / 1_000.0);
+            let last = *nav.path.last().unwrap();
+            assert!((sq(last[0] - door.at[0]) + sq(last[1] - door.at[1])).sqrt() < door.reach, "{}", door.name);
+        }
+    }
+}

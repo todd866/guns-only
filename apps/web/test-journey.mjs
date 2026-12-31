@@ -1,23 +1,20 @@
-// A stranger's first visit, from the first second to a photograph of their own. Part of test.mjs.
-//
-// The game says what somebody who does as they are told would do (`Game.wish`), and this does it with real keys
-// or real fingers. So it shows that everything joins up. It cannot show that a person would understand it.
+// Follow Game.wish with real input. This checks wiring, not comprehension.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { menusByFinger, menusByKeys } from "./test-menus.mjs";
+import { SLOW, menusByFinger, menusByKeys } from "./test-menus.mjs";
 import { IPHONE, touching, steering } from "./test-phone.mjs";
 
-const AIR = 1, MENU = 2, PICTURE = 3;
+const AIR = 1, MENU = 2, PICTURE = 3, FRONT = 5;
 const FLYING = 0, PRINT = 2, RESULTS = 3;
 const INITIAL = 6, LINE_UP = 1;
-// The menu, and the page of everything there is to fly.
-// A phone has one more, for steering by tilt.
+// Menu and flight list.
+// Extra phone choice for tilt.
 const SAVED = "guns-only-flight";
 
 /** The visits: a computer, and a phone held both ways. */
 const VISITS = {
-  // Keys and a wide window, drawn at a phone's detail: a computer's takes twenty seconds a picture in software.
+  // Wide keyboard view at phone detail for software rendering.
   desk: { size: { width: 480, height: 270 }, photograph: [480, 270], light: true },
   upright: { size: { width: 390, height: 844 }, insets: { left: 0, right: 0, top: 47, bottom: 34 }, photograph: [390, 260] },
   lying: { size: { width: 844, height: 390 }, insets: { left: 47, right: 47, top: 0, bottom: 21 }, photograph: [844, 390] },
@@ -27,7 +24,7 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   const { size, insets, photograph, light } = VISITS[kind], phone = !!insets;
   const context = await browser.newContext({ viewport: size, acceptDownloads: true, ...light && { userAgent: IPHONE }, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
   const page = await context.newPage();
-  const { heard, well } = watch(page);
+  const { heard, lines: said, well } = watch(page);
   const hands = phone ? await fingers(context, page, size, insets) : keys(page);
   const picture = name => page.screenshot({ path: join(out, `journey-${kind}-${name}.png`), timeout: 900_000 });
   const hurry = tenths => page.evaluate(n => window.game.hurry(n), tenths);
@@ -40,7 +37,7 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   /** Do as the game says until something is so. `each` new line said is given to `hear`. */
   const follow = async (what, is, seconds, hear = async () => {}) => {
     let last = "", s;
-    for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+    for (const end = Date.now() + SLOW * seconds * 1000; Date.now() < end;) {
       s = await look();
       if (is(s)) {
         await hands.rest();
@@ -55,7 +52,7 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   };
   const until = async (what, is, seconds = 300) => {
     let s;
-    for (const end = Date.now() + seconds * 1000; Date.now() < end; await nextPicture()) {
+    for (const end = Date.now() + SLOW * seconds * 1000; Date.now() < end; await nextPicture()) {
       s = await look();
       if (is(s)) return s;
       well();
@@ -63,40 +60,29 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
     assert.fail(`${what}: ${JSON.stringify(s)}`);
   };
 
-  // The land comes when the first flight is over, as it would for somebody a long way from the server.
-  let bringLand;
-  const wanted = new Promise(go => { bringLand = go; });
-  await page.route(/\/data\/(draft|world|roads|towns)/, async route => { await wanted; await route.continue(); });
-
   await page.goto(`${address}/`);
   await heard("page: flying", 400);
-  if (phone) {
-    // First of all, how to steer. This one says with a thumb; test-tilt.mjs is the other.
-    await until("it asks how to steer", s => s.where === MENU);
-    await picture("0-steer");
-    await hands.answer(0);
-  }
-  const first = await until("it opens in the first flight", s => s.part === 1 && s.where === AIR);
+  const first = await until("the dogfight opens in the air", s => s.part !== 1 && s.where === AIR);
   assert.equal(first.album, 0);
-  await hurry(3);
-  let said = 0;
-  await follow("the first flight", s => s.part !== 1, 2400, async words => {
-    console.log(`${kind}: "${words}"`);
-    if ([1, 4, 7].includes(++said)) await picture(`1-lesson-${said}`);
-  });
-  // Seven things are done before it is over. At two pictures a second the last two, low and over the top, are often done
-  // by accident on the way after Halo, and then nobody asks for them.
-  assert(said >= 5, `${said} things asked for in the first mission`);
-  await hurry(0);
-  await nextPicture();
-  await picture("2-afterwards");
-  bringLand();
-  await heard("the land has arrived", 900);
+  assert.deepEqual(await hands.menus.read(), []);
+  await picture("0-opening");
+  await hands.menu();
+  await until("the pause menu", s => s.where === MENU);
+  await picture("1-menu");
+  await hands.menus.line("end");
+  await until("the main menu", s => s.where === FRONT);
+  assert.equal((await hands.menus.read())[0].name, "dogfight");
+  await picture("2-main-menu");
+  await hands.menus.line("dogfight");
+  await until("back in the jet", s => s.where === AIR);
 
-  // They fly on for as long as they like. The photographer is in the menu.
+  // Find the photographer in the menu.
   await hands.menu();
   await until("the menu", s => s.where === MENU);
-  await hands.menus.fly("canyon-photographs");
+  // The valley is another country: the page begins again there, under the last press.
+  said.length = 0;
+  await hands.menus.fly("canyon-photographs").catch(gone);
+  await heard("page: flying", 400);
   await until("on to the photographs", s => s.part === 2 && s.where === AIR);
   await nextPicture();
   await picture("3-mission");
@@ -106,7 +92,7 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   await hurry(3);
   await until("a photograph", s => s.stage === PRINT && s.where === PICTURE);
   await hurry(0);
-  // For half a second of its time the game takes no press, which may have been meant for the jet.
+  // Ignore residual jet input for half a second.
   for (let i = 0; i < 6; i++) await nextPicture();
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 900_000 }), hands.button(2)]);
   const name = download.suggestedFilename(), kept = join(out, `journey-${kind}-photograph.png`);
@@ -116,7 +102,6 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   await isAPhotograph(page, await readFile(kept), photograph, kind);
   well();
 
-  // One menu leads to everything else.
   const go = async (which, name) => {
     await (which === "canyon-about" ? hands.leave() : hands.menu());
     await until("the menu", s => s.where === MENU);
@@ -135,7 +120,7 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   await picture("8-landing");
   well();
 
-  // Next time nobody is taught to fly again, and the photograph is in the album.
+  // Returning player skips training and keeps the photo.
   const remembered = await page.evaluate(key => localStorage.getItem(key), SAVED);
   assert.match(remembered, /^begun yes/m);
   assert.match(remembered, /^pilot no$/m, "the first mission was flown to its end, and not passed over");
@@ -154,11 +139,22 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
 export async function visitByAPilot(browser, address, out, watch) {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   const { heard, well } = watch(page);
-  await page.goto(`${address}/`);
+  await page.goto(`${address}/?flight&audioQa=silent`);
   await heard("page: flying", 400);
   await page.screenshot({ path: join(out, "journey-pilot-1.png"), timeout: 180_000 });
   await page.keyboard.press("KeyP");
   await page.waitForFunction(() => window.game.wish()[5] !== 1, null, { timeout: 60_000 });
+  well();
+  await page.close();
+}
+
+/** Somebody who has never been here sees a fight, not a list. */
+export async function openInAFight(browser, address, watch) {
+  const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+  const { heard, well } = watch(page);
+  await page.goto(`${address}/`);
+  await heard("page: flying", 400);
+  assert.equal(await page.evaluate(() => window.game.state()[4]), AIR);
   well();
   await page.close();
 }
@@ -193,8 +189,11 @@ export async function waitForTerrain(browser, address, watch) {
   }
 }
 
-/** From the valley to Alaska by the menu. The page begins again there, on the runway that was chosen. On the next
- *  visit a computer opens where it was left, and a phone over the smaller country. */
+/** A page that goes to another country goes away under the press that sent it there. */
+const gone = error => assert.match(String(error), /navigation|destroyed|closed/);
+
+/** Everybody opens over Alaska. From the valley to Alaska by the menu the page begins again, on the runway that was
+ *  chosen, and the next visit opens over Alaska too. */
 export async function goToAlaska(browser, address, out, watch, kind) {
   const { size, insets } = VISITS[kind], phone = !!insets;
   const context = await browser.newContext({ viewport: size, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
@@ -210,26 +209,29 @@ export async function goToAlaska(browser, address, out, watch, kind) {
   };
   await page.addInitScript(name => localStorage.getItem(name) ?? localStorage.setItem(name, "begun yes"), SAVED);
   await afresh(() => page.goto(`${address}/`));
-  assert(over(1) && !over(2), "it opens over the valley");
+  assert(over(2) && !over(1), "it opens over Alaska");
+  await afresh(() => page.goto(`${address}/?map=canyon`));
+  assert(over(1) && !over(2), "over the valley when the address says so");
   const hands = phone ? await fingers(context, page, size, insets) : keys(page);
   await hands.menu();
+  // For half a second of its time the game takes no press, which may have been meant for the jet.
+  for (let i = 0; i < 6; i++) await page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
   await hands.menus.line("else");
-  await hands.menus.show("fly about");
+  await hands.menus.show("fly");
   await page.screenshot({ path: join(out, `alaska-${kind}-1-menu.png`), timeout: 900_000 });
   // Take off, runway 24.
-  // The page goes away under the last press.
-  await afresh(() => hands.menus.pick("alaska-off-24").catch(error => assert.match(String(error), /navigation|destroyed|closed/)));
+  await afresh(() => hands.menus.pick("alaska-off-24").catch(gone));
   assert(over(2) && !over(1), "it goes to Alaska");
   assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^over alaska-off-24$/m);
   const leg = () => page.evaluate(() => window.game.state()[5]);
-  for (const end = Date.now() + 900_000; await leg() !== LINE_UP; await page.waitForTimeout(500)) {
+  for (const end = Date.now() + SLOW * 900_000; await leg() !== LINE_UP; await page.waitForTimeout(500)) {
     well();
     assert(Date.now() < end, "it waits for the runway");
   }
   await page.waitForTimeout(8000);
   await page.screenshot({ path: join(out, `alaska-${kind}-2-runway.png`), timeout: 900_000 });
   await afresh(() => page.reload());
-  assert(over(phone ? 1 : 2), "the next visit");
+  assert(over(2) && !over(1), "the next visit");
   well();
   await context.close();
 }
@@ -254,7 +256,6 @@ async function overMap(map, browser, address, out, watch, name) {
     const state = window.game.state();
     return { right, up, power, round: Math.abs(round) > 0.5, part, stage, album, where: state[4], heading: state[0] };
   });
-  // The first press says that somebody is there.
   await page.keyboard.press("ArrowRight");
   await nextPicture();
   await hands.menu();
@@ -263,9 +264,8 @@ async function overMap(map, browser, address, out, watch, name) {
   return { context, page, well, heard, hands, picture, nextPicture, look };
 }
 
-/** The low route, chosen from the menu over Alaska and flown to its photograph with keys. */
-/** The two days of mail that the game has built in: something to look for, a chore, and away. The day's flight is over the other
- *  country, so the page begins again under it. */
+/** The main menu, the day under SOMETHING ELSE, and its flight one line into the menu. Then its mail, looked for a word in, and FLY there.
+ * Then another visit, which opens in a fight and has the day in its menu. */
 export async function readTheMail(browser, address, out, watch, kind) {
   const { size, insets } = VISITS[kind], phone = !!insets;
   const context = await browser.newContext({ viewport: size, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
@@ -276,40 +276,61 @@ export async function readTheMail(browser, address, out, watch, kind) {
   await heard("page: flying", 400);
   const hands = phone ? await fingers(context, page, size, insets) : keys(page);
   const names = async () => (await hands.menus.read()).map(l => l.name);
+  const nextPicture = () => page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))));
+  const where = () => page.evaluate(() => window.game.state()[4]);
+  const picture = name => page.screenshot({ path: join(out, `mail-${kind}-${name}.png`), timeout: 900_000 });
+  await nextPicture();
+  assert.equal(await where(), AIR);
+  await hands.menu();
+  await hands.menus.line("end");
+  assert.equal((await names())[0], "dogfight");
+  await picture("0-front");
+  await hands.menus.fly("alaska-day");
+  for (let i = 0; i < 3; i++) await nextPicture();
+  assert.match(await page.evaluate(() => window.game.goal()), /./, "the day begins on the ground");
+  await hands.menu();
+  await hands.menus.line("flight");
+  for (let i = 0; i < 3; i++) await nextPicture();
+  assert.equal(await where(), AIR, "one press, and nothing is asked again on the way");
+  assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^over alaska-low$/m);
+
   await hands.menu();
   await hands.menus.line("mail");
-  assert.deepEqual((await names()).slice(0, 7), ["fly", "search", "leave", "fridge", "van", "fly", "training"]);
+  assert.deepEqual((await names()).slice(0, 6), ["fly", "search", "leave", "fridge", "van", "fly"]);
   if (phone) {
     for (const line of ["van", "van log"]) await hands.menus.line(line);
-    await page.screenshot({ path: join(out, `mail-${kind}-1-attachment.png`), timeout: 900_000 });
+    await picture("1-attachment");
     for (const line of ["back", "back", "search", "h", "o", "o", "d"]) await hands.menus.line(line);
   } else {
-    // With a real keyboard the letters are letters, and not what they are when flying.
+    // Typing must suppress flight controls.
     for (const key of ["ArrowRight", "Enter", "h", "o", "x", "Backspace", "o", "d"]) await hands.menus.press(key);
     assert.equal(await page.evaluate(() => window.game.writes()), true);
   }
   assert.deepEqual((await names()).slice(3, 5), ["van", "a"], "the word is in what is attached");
-  await page.screenshot({ path: join(out, `mail-${kind}-2-search.png`), timeout: 900_000 });
+  await picture("2-search");
   well();
-  said.length = 0;
-  // Out of the search, and FLY puts the chore first.
-  const gone = error => assert.match(String(error), /navigation|destroyed|closed/);
   if (phone) {
     for (const line of ["leave", "fly"]) await hands.menus.line(line);
-    await hands.menus.line("complete").catch(gone);
   } else {
     for (const key of ["Escape", "Escape", "Escape", "ArrowLeft", "Enter"]) await hands.menus.press(key);
-    assert((await names()).includes("complete"));
-    await hands.menus.press("Enter").catch(gone);
   }
+  for (let i = 0; i < 3; i++) await nextPicture();
+  assert.equal(await where(), AIR);
+  assert.match(await page.evaluate(name => localStorage.getItem(name), SAVED), /^sample 1 away step 3$/m);
+
+  said.length = 0;
+  await page.reload();
   await heard("page: flying", 400);
-  const saved = await page.evaluate(name => localStorage.getItem(name), SAVED);
-  assert.match(saved, /^over alaska-low$/m);
-  assert.match(saved, /^sample 1 away step 3\nsample-did 1 .*trained-ladder$/m);
+  await nextPicture();
+  assert.deepEqual([await where(), ...await names()], [AIR], "it opens in a fight");
+  await hands.menu();
+  assert((await names()).includes("endday"), "and the day goes on where he was");
+  await picture("3-again");
   well();
   await context.close();
 }
 
+/** The low route, chosen from the menu over Alaska and flown to its photograph with keys. */
 export async function flyTheLowRoute(browser, address, out, watch) {
   const visit = await overAlaska(browser, address, out, watch, "low");
   const { context, page, well, hands, picture, nextPicture, look } = visit;
@@ -317,8 +338,7 @@ export async function flyTheLowRoute(browser, address, out, watch) {
   await nextPicture();
   assert.equal(await page.evaluate(() => window.game.goal()), "THE RIVER");
   await picture("1-glacier");
-  // The first of it with real keys. The rest is flown unseen, a few seconds between pictures: all of it would take most of
-  // an hour drawn in software.
+  // Script the middle to save an hour of software rendering.
   await page.evaluate(() => window.game.hurry(1));
   const taken = new Set();
   let s;
@@ -368,7 +388,7 @@ export async function flyTheFlypast(browser, address, out, watch) {
   assert.equal(await over(), "the fair");
   await picture("1-river");
   await flyUntil(visit, "flypast", 1, pictures(12));
-  // The last note comes about two minutes after the first.
+  // Last note arrives two minutes later.
   await flyUnseen(visit, 98);
   assert.equal(await over(), "the fair", "it is not over it yet");
   await picture("2-near");
@@ -383,8 +403,7 @@ export async function flyTheFlypast(browser, address, out, watch) {
   await context.close();
 }
 
-// A machine without a graphics card draws a picture every second or two. So the beginning and the end of each mission are
-// flown and watched here, with real keys, and the middle is flown unseen by the game's own scripted pilot.
+// Fly each mission’s ends on keys and script the middle offscreen.
 
 /** Fly with keys as the game says, `hurried` tenths of a second at a time, until `done` or the results. */
 async function flyUntil({ page, well, hands, nextPicture, look }, name, hurried, done, each = async () => {}) {
@@ -424,7 +443,7 @@ export async function flyTheLoop(browser, address, out, watch) {
   const { context, page, well, heard, hands, picture, nextPicture } = visit;
   let fetched = 0;
   page.on("request", r => { if (/\/data\/swift_/.test(r.url())) fetched++; });
-  await hands.menus.show("school");
+  await hands.menus.show("learn");
   await nextPicture();
   assert.equal(fetched, 0, "nobody has chosen the trainer yet");
   await picture("1-school");
@@ -452,7 +471,7 @@ export async function flyTheLoop(browser, address, out, watch) {
 export async function flyTheRejoin(browser, address, out, watch) {
   const visit = await overMap("canyon", browser, address, out, watch, "rejoin");
   const { context, page, well, heard, hands, picture, nextPicture } = visit;
-  await hands.menus.show("school");
+  await hands.menus.show("learn");
   await nextPicture();
   await hands.menus.pick("canyon-school-follow");
   await heard("the trainer is here", 600);
@@ -478,7 +497,7 @@ export async function flyTheRejoin(browser, address, out, watch) {
 export async function flyTheLaps(browser, address, out, watch) {
   const visit = await overMap("canyon", browser, address, out, watch, "closed");
   const { context, page, well, heard, hands, picture, nextPicture } = visit;
-  await hands.menus.show("school");
+  await hands.menus.show("learn");
   await nextPicture();
   await hands.menus.pick("canyon-school-closed");
   await heard("the trainer is here", 600);
@@ -511,7 +530,7 @@ export async function driveAbout(browser, address, out, watch) {
   const go = async metres => {
     await page.evaluate(() => window.game.hurry(1));
     await page.keyboard.down("ArrowUp");
-    for (const end = Date.now() + 600_000; await gone() < metres; await nextPicture()) {
+    for (const end = Date.now() + SLOW * 600_000; await gone() < metres; await nextPicture()) {
       well();
       assert(Date.now() < end, `it has gone ${await gone()} m`);
     }
@@ -524,18 +543,18 @@ export async function driveAbout(browser, address, out, watch) {
   await picture("1-tug");
   await go(25);
   await picture("2-driving");
-  // The truck, and the control for the view held down: the next station.
+  // Hold view for the next truck station.
   await page.keyboard.press("KeyX");
   await nextPicture();
   await page.keyboard.down("KeyC");
   await page.evaluate(() => window.game.hurry(1));
-  for (const end = Date.now() + 120_000; !/^dial road$/m.test(await page.evaluate(name => localStorage.getItem(name), SAVED)); await nextPicture()) assert(Date.now() < end, "the dial turns");
+  for (const end = Date.now() + SLOW * 120_000; !/^dial road$/m.test(await page.evaluate(name => localStorage.getItem(name), SAVED)); await nextPicture()) assert(Date.now() < end, "the dial turns");
   await page.keyboard.up("KeyC");
   let line = "";
-  for (const end = Date.now() + 240_000; !(line = await page.evaluate(() => window.game.said())); await nextPicture()) assert(Date.now() < end, "somebody speaks");
+  for (const end = Date.now() + SLOW * 240_000; !(line = await page.evaluate(() => window.game.said())); await nextPicture()) assert(Date.now() < end, "somebody speaks");
   await page.evaluate(() => window.game.hurry(0));
   console.log(`radio: "${line}"`);
-  // It is one of the station's own, out of the file that the page fetched.
+  // From the fetched station file.
   const wrote = await page.evaluate(async () => {
     const code = document.querySelector("script[type=module][src]").src;
     const [{ fetchFile }, { FILES }] = await Promise.all(["files.js", "manifest.js"].map(f => import(new URL(f, code))));
@@ -570,7 +589,7 @@ export async function flyTheDuel(browser, address, out, watch) {
   await flyUnseen(visit, 125, over);
   assert(await over(), "a round is under two minutes");
   assert.match(await goal(), /^(Held|Longer)\(0\)$/, "whoever does as he is told has the first one");
-  // The first half second takes no press, which may have been meant for the jet.
+  // Ignore residual jet input for half a second.
   await page.waitForTimeout(1500);
   for (let i = 0; i < 6; i++) await nextPicture();
   await picture("3-result");
@@ -600,14 +619,14 @@ export async function goOnFoot(browser, address, out, watch) {
   };
   await hands.menus.pick("alaska-errand");
   await nextPicture();
-  // The mast and the road works of the first day, which came with the mail.
+  // Day one obstacles from the mail.
   assert((await now()).things > 9, JSON.stringify(await now()));
   await picture("1-road");
   const hurry = tenths => page.evaluate(n => window.game.hurry(n), tenths);
   const done = [], began = Date.now();
   let pictures = 0, since = 0;
   let s;
-  for (const end = Date.now() + 900_000; (s = await now()).offer !== undefined; await nextPicture(), pictures++) {
+  for (const end = Date.now() + SLOW * 900_000; (s = await now()).offer !== undefined; await nextPicture(), pictures++) {
     well();
     assert(Date.now() < end, `still at it: ${JSON.stringify(s)}`);
     const wanted = s.leg === 0 ? (s.line >= 0 ? "SHOW YOUR ID" : s.left < 14 ? "GET OUT" : null) : "CLIMB IN";
@@ -621,7 +640,7 @@ export async function goOnFoot(browser, address, out, watch) {
       since = pictures;
       continue;
     }
-    // Past the nose of the truck before he turns: it may be in between.
+    // Allow for motion between frames.
     const turn = s.offer !== "GET IN" && Math.abs(s.aside) > (s.leg === 0 ? 0.06 : 0.3) && (s.aside > 0 ? "ArrowRight" : "ArrowLeft");
     // Off the pedal in good time: a picture is a long way at this speed.
     const stop = s.line >= 0 ? s.line - 3 : s.leg === 0 ? s.left - 6 : Infinity;
@@ -667,7 +686,7 @@ export async function flyTheDrone(browser, address, out, watch) {
   const until = async (what, is, keys) => {
     await page.evaluate(() => window.game.hurry(1));
     let s, pictures = 0;
-    for (const end = Date.now() + 900_000; !is(s = await now()); await nextPicture(), pictures++) {
+    for (const end = Date.now() + SLOW * 900_000; !is(s = await now()); await nextPicture(), pictures++) {
       well();
       assert(Date.now() < end, `${what}: ${JSON.stringify(s)}`);
       await hold(keys(s, pictures).filter(Boolean));
@@ -737,7 +756,7 @@ export async function goThroughADay(browser, address, out, watch) {
   const until = async what => {
     let there = false;
     // GitHub's machines may take ten seconds over one picture here.
-    for (const end = Date.now() + 600_000; ;) {
+    for (const end = Date.now() + SLOW * 600_000; ;) {
       well();
       assert(Date.now() < end, `${what}: ${await goal()}`);
       const now = (await goal())[1] ?? "";
@@ -746,8 +765,10 @@ export async function goThroughADay(browser, address, out, watch) {
       if (now === what) {
         if (!there) await picture(what.toLowerCase().replaceAll(" ", "-"));
         there = true;
-        // A press soon after a picture may come to nothing, and is made again.
+        // A press soon after a picture may come to nothing, and is made again; but not before there was time to see what came of it.
         await hands.menus.press("Space");
+        for (let i = 0; i < 12 && ((await goal())[1] ?? "") === what && !(await names()).length; i++) await nextPicture();
+        continue;
       } else {
         await page.evaluate(() => window.game.fly_on(12));
       }
@@ -763,15 +784,15 @@ export async function goThroughADay(browser, address, out, watch) {
     assert(left < far - 40, `${far} m, and then ${left}`);
   };
   await hands.menu();
-  await hands.menus.line("day");
+  await hands.menus.line("end");
+  await picture("front");
+  await hands.menus.fly("alaska-day");
   for (let i = 0; i < 3; i++) await nextPicture();
   assert.match(await kept(), /^over alaska-day\n(.*\n)*sample 1 step 1$/m);
   await until("GO IN");
   assert((await names()).includes("fridge"), "the mail is behind it");
   await hands.menus.press("Escape");
   await until("CLIMB IN");
-  assert((await names()).includes("complete"), "there is a chore before the flight");
-  await hands.menus.press("Enter");
   for (let i = 0; i < 6; i++) await nextPicture();
   await picture("flight");
   for (let i = 0; i < 3; i++) await nextPicture();
@@ -787,7 +808,8 @@ export async function goThroughADay(browser, address, out, watch) {
   await hands.menu();
   await hands.menus.line("endday");
   for (let i = 0; i < 3; i++) await nextPicture();
-  assert((await names()).includes("box-gone"), "it is the next day, and its mail");
+  assert.deepEqual(await names(), ["dogfight", "fly", "drive", "rally", "rescue", "else"], "it is the next day");
+  await picture("tuesday");
   assert.match(await kept(), /^sample 2$/m);
   well();
   await page.close();

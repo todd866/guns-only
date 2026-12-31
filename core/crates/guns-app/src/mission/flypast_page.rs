@@ -21,9 +21,6 @@ pub(super) fn flying(o: &mut Overlay, v: &View, f: &Flypast) {
     }
     watch(o, f.clock());
     let away = (f.fair() - v.jet.pos).flat().length();
-    if away > TWO {
-        bearing(o, v, f.fair() + V3::UP * 30.0, &format!("{} {:.0} NM", f.show.name, (away / NM).max(1.0)));
-    }
     if away < TWO {
         flags(o, v, f);
     }
@@ -39,6 +36,9 @@ pub(super) fn flying(o: &mut Overlay, v: &View, f: &Flypast) {
     let right = o.width - SAFE;
     o.text("AT THIS SPEED", [right, 120.0], Align::Right, 17.0, QUIET);
     o.text(&format!("{:.0}:{:02.0}", (there / 60.0).floor(), there % 60.0), [right, 172.0], Align::Right, 44.0, WHITE);
+    if away > TWO {
+        bearing(o, v, f.fair() + V3::UP * 30.0, &format!("{} {:.0} NM", f.show.name, (away / NM).max(1.0)));
+    }
     o.shade_since(from, EDGE);
 }
 

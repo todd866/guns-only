@@ -46,7 +46,7 @@ const BESIDE: Place = Place { ahead: 0.0, right: 2_200.0, above: 0.0, turned: 0.
 const HEAD_ON: Place = Place { ahead: 6_000.0, right: -500.0, above: 0.0, turned: 180.0, knots: 350.0 };
 
 const LEVELS: [Level; 4] = [
-    Level { g: 2.8, late: 1.2, keen: 0.6, eases: 6.0 },
+    Level { g: 2.65, late: 1.2, keen: 0.6, eases: 6.0 },
     Level { g: 3.8, late: 0.8, keen: 0.9, eases: 4.0 },
     Level { g: 5.0, late: 0.45, keen: 1.3, eases: 2.0 },
     Level { g: 6.5, late: 0.2, keen: 1.8, eases: 0.0 },

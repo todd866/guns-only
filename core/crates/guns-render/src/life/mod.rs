@@ -1,7 +1,12 @@
 //! Draws what [`guns_life`] says is there: vehicles, birds, animals and people, their shadows, and
 //! dust, smoke and spray.
 
+mod coachlight;
+pub use coachlight::MirrorRoad;
 mod folds;
+mod road;
+mod passing;
+mod tracer;
 
 use guns_core::V3;
 use guns_life::picture::{BODIES, PUFFS, WAKES, WASH};
@@ -13,6 +18,76 @@ use crate::wiring::{self, Slot};
 use crate::{FRAME_WGSL, Gpu, LIGHT_WGSL, Scene};
 use guns_models::living::shape::Corner;
 use guns_models::living::{self as models, Block};
+
+#[test]
+fn body_materials_match_the_vertex_bytes() {
+    use guns_models::living::shape::Stuff::*;
+    let shader = include_str!("../shaders/life/body.wgsl");
+    for material in [
+        Paint, Dull, Glass, Lamp, TailLamp, Feather, Inside, Tube, Shell, Enamel, Clearcoat,
+        Brushed, StopLens, ReverseLens, AmberLens, Tread, BackupLamp, StopStrip, RunningStrip, HeadLens, SpotLens, StagePanel,
+        Silvered, Suede, Fascia, Dial, RotorFace, Forging, StoneGuard, Spoke,
+    ] {
+        let mut name = String::new();
+        for ch in format!("{material:?}").chars() {
+            if ch.is_uppercase() && !name.is_empty() { name.push('_'); }
+            name.push(ch.to_ascii_uppercase());
+        }
+        let declaration = format!("const {name} = {}u;", material as i8);
+        assert!(shader.lines().any(|line| line.trim() == declaration), "expected {declaration}");
+    }
+}
+
+#[derive(Default)]
+struct Rival {
+    parts: std::ops::Range<usize>,
+    opacity: f32,
+}
+
+fn glazing(shape: Shape) -> bool {
+    matches!(shape, Shape::TruckGlass | Shape::RallyGlass | Shape::NorthGlass | Shape::SaloonGlass | Shape::TourGlass)
+}
+
+impl Rival {
+    // Reserve visible solid parts after traffic has chosen its final models.
+    // Keep glass in its normal pass so the interior shows through the windows.
+    fn separate(&self, chosen: &[u16], counts: &mut [u32; KINDS * 2]) {
+        if self.opacity >= 1. { return; }
+        for &k in &chosen[self.parts.clone()] {
+            if k != u16::MAX && !glazing(Shape::ALL[k as usize / 2]) {
+                counts[k as usize] -= 1;
+            }
+        }
+    }
+
+    fn visibility(&self, index: usize) -> f32 {
+        if self.parts.contains(&index) { self.opacity } else { 1. }
+    }
+}
+
+#[test]
+fn overlap_separates_only_visible_rival_solids() {
+    let shell = Shape::RallyCar as u16 * 2;
+    let glass = Shape::RallyGlass as u16 * 2;
+    let far = shell+1;
+    // Other traffic can use the very same model on either side of the rival.
+    let chosen = [shell, shell, u16::MAX, glass, far, far, glass];
+    let mut counts = [0; KINDS * 2];
+    for &k in &chosen {
+        if k != u16::MAX { counts[k as usize] += 1; }
+    }
+    let mut rival = Rival { parts: 1..5, opacity: 1. };
+    let normal = counts;
+    rival.separate(&chosen,&mut counts);
+    assert_eq!(counts,normal);
+    rival.opacity = 0.36;
+    rival.separate(&chosen,&mut counts);
+    assert_eq!(counts[shell as usize],1);
+    assert_eq!(counts[far as usize],1);
+    assert_eq!(counts[glass as usize],2);
+    assert_eq!(rival.visibility(3),0.36);
+    assert_eq!(rival.visibility(5),1.);
+}
 
 /// Keep in step with `One` in pose.wgsl.
 #[repr(C)]
@@ -50,6 +125,8 @@ struct Glow {
 }
 
 const SHADES: usize = 512;
+// Two local cars. Marks share the multiply pass, never its shadow budget.
+const MARKS: usize = 2*420;
 const GLOWS: usize = 256;
 /// Shadows of small things farther off than this are not seen.
 const SHADE_SIGHT: f64 = 900.0;
@@ -70,7 +147,18 @@ struct Kind {
 
 const KINDS: usize = Shape::ALL.len();
 
+/// Headlamp reference, chassis orientation and the local rear lamp pair
+/// (half separation, vertical offset, longitudinal offset, pressure).
+pub type RoadLight = (V3, guns_core::Quat, [f32;4]);
+
 pub struct Life {
+    rich: bool,
+    pub cutaway: bool,
+    /// None outside road scenes. Two empty seats still receive the night sky.
+    pub road_lights: Option<[Option<RoadLight>; 2]>,
+    pub road_water: f32,
+    pub mirror_road: MirrorRoad,
+    tracers: tracer::Tracers,
     kinds: Vec<Kind>,
     corners: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -79,7 +167,16 @@ pub struct Life {
     balls: wgpu::Buffer,
     glows: wgpu::Buffer,
     wakes: wgpu::Buffer,
+    skyline: wgpu::Buffer,
+    reflection: wgpu::BindGroup,
+    reflection_layout: wgpu::BindGroupLayout,
+    shadow_views: Vec<(wgpu::TextureView,wgpu::BindGroup)>,
+    reflecting: bool,
     body: wgpu::RenderPipeline,
+    glazing: wgpu::RenderPipeline,
+    rival_depth: wgpu::RenderPipeline,
+    rival_color: wgpu::RenderPipeline,
+    rival_draws: Vec<(Span,u32,u32)>,
     shade: wgpu::RenderPipeline,
     puff: wgpu::RenderPipeline,
     blot: wgpu::RenderPipeline,
@@ -91,11 +188,17 @@ pub struct Life {
 
     /// What to draw next, as it was given.
     bodies: Vec<Body>,
+    marks: Vec<Body>,
+    rival: Rival,
+    ghost: Vec<(Body,f32)>,
+    ghost_draws: Vec<(Span,u32,u32)>,
+    reflected: Vec<Body>,
     puffs: Vec<Puff>,
     churned: Vec<Wake>,
     wash: Vec<(V3, f32, f32)>,
     /// Which model each body is drawn with, or none.
     chosen: Vec<u16>,
+    passing: passing::Traffic,
     /// Rows of each model in `ones`.
     batches: [(u32, u32); KINDS * 2],
     rows: Vec<One>,
@@ -106,13 +209,18 @@ pub struct Life {
     last_time: f64,
 }
 
+/// Metres from the camera to the boot origin at the walking model change.
+pub fn explorer_distance(rich: bool) -> f32 {
+    if rich { 36.0 } else { 19.0 }
+}
+
 impl Life {
     pub fn new(gpu: &Gpu, frame: &wgpu::BindGroupLayout) -> Life {
         let mut corners: Vec<Corner> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
         let kinds = Shape::ALL
             .map(|shape| {
-                let m = models::model(shape);
+                let m = models::model_at(shape, gpu.quality.detail);
                 let spans = [&m.near, &m.far].map(|solid| {
                     let (base, first) = (corners.len() as u32, indices.len() as u32);
                     corners.extend_from_slice(&solid.corners);
@@ -140,18 +248,33 @@ impl Life {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let folds = wiring::group(&gpu.device, "folds", &folds_layout, &[wiring::seen(&folds::texture(gpu)), wgpu::BindingResource::Sampler(&again)]);
+        let fallback = folds::texture(gpu);
+        let folds = wiring::group(&gpu.device, "folds", &folds_layout, &[wiring::seen(&fallback), wgpu::BindingResource::Sampler(&again)]);
+        let layout = wiring::layout(&gpu.device, "skyline", wgpu::ShaderStages::FRAGMENT, &[Slot::Uniform, Slot::Flat]);
+        let skyline = full("skyline", wgpu::BufferUsages::UNIFORM, &[0; size_of::<coachlight::View>()]);
+        let reflection = wiring::group(&gpu.device, "skyline", &layout, &[skyline.as_entire_binding(),wiring::seen(&fallback)]);
         let pipes = Pipes { gpu, frame };
         Life {
+            rich: gpu.quality.detail > 0,
+            skyline, reflection, reflecting: false, reflection_layout: layout.clone(), shadow_views: Vec::with_capacity(2),
+            tracers: tracer::Tracers::new(&pipes),
             kinds,
             corners: full("life corners", wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&corners)),
             indices: full("life indices", wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&indices)),
             ones: room("life", BODIES * size_of::<One>()),
-            shades: room("life shadows", SHADES * size_of::<Shade>()),
+            shades: room("life shadows", (SHADES+MARKS) * size_of::<Shade>()),
             balls: room("dust", PUFFS * size_of::<Ball>()),
             glows: room("headlamps", GLOWS * size_of::<Glow>()),
+            cutaway:false,
+            road_lights: None,
+            road_water: 0.0,
+            mirror_road: MirrorRoad::default(),
             wakes: room("wakes", WAKES * size_of::<Glow>()),
-            body: pipes.body(),
+            body: pipes.body("fs", false, &layout),
+            glazing: pipes.body("window", true, &layout),
+            rival_depth: pipes.body("nearest", false, &layout),
+            rival_color: pipes.body("fs", true, &layout),
+            rival_draws: Vec::new(),
             shade: pipes.shade(),
             puff: pipes.puff(&folds_layout, false),
             blot: pipes.puff(&folds_layout, true),
@@ -161,13 +284,19 @@ impl Life {
             motion_layout: wiring::layout(&gpu.device, "motion of life", wgpu::ShaderStages::VERTEX, &[Slot::Uniform]),
             motion: None,
             bodies: Vec::with_capacity(BODIES),
+            marks: Vec::with_capacity(MARKS),
+            rival: Rival::default(),
+            ghost: Vec::new(),
+            ghost_draws: Vec::new(),
+            reflected: Vec::new(),
             puffs: Vec::with_capacity(PUFFS),
             churned: Vec::with_capacity(WAKES),
             wash: Vec::with_capacity(WASH),
             chosen: Vec::with_capacity(BODIES),
+            passing: passing::Traffic::default(),
             batches: [(0, 0); KINDS * 2],
             rows: Vec::with_capacity(BODIES),
-            shade_rows: Vec::with_capacity(SHADES),
+            shade_rows: Vec::with_capacity(SHADES+MARKS),
             ball_rows: Vec::with_capacity(PUFFS),
             glow_rows: Vec::with_capacity(GLOWS),
             wake_rows: Vec::with_capacity(WAKES),
@@ -177,7 +306,13 @@ impl Life {
 
     /// Have this in the next pictures, until something else is shown.
     pub fn show(&mut self, picture: &Picture) {
+        self.cutaway=false;
+        self.mirror_road = MirrorRoad::default();
         self.bodies.clear();
+        self.marks.clear();
+        self.rival = Rival::default();
+        self.ghost.clear();
+        self.reflected.clone_from(&picture.reflected);
         self.bodies.extend_from_slice(&picture.bodies);
         self.puffs.clear();
         self.puffs.extend_from_slice(&picture.puffs);
@@ -187,12 +322,44 @@ impl Life {
         self.wash.extend_from_slice(&picture.wash);
     }
 
+    pub fn flakes(&mut self, camera: crate::Camera, time: f64, wind: V3, velocity: V3, white: f64) {
+        let room = PUFFS.saturating_sub(self.puffs.len());
+        self.puffs.extend(flakes(camera, time, wind, velocity, white, self.rich).take(room));
+    }
+
+    pub fn vessel_wake(&mut self, wake: Option<Wake>) {
+        if let Some(w) = wake && self.churned.len() < WAKES { self.churned.push(w); }
+    }
+
     /// And these as well, the farthest puff first.
     pub fn show_also(&mut self, bodies: impl IntoIterator<Item = Body>, puffs: impl IntoIterator<Item = Puff>) {
         let left = PUFFS - self.puffs.len().min(PUFFS);
         self.puffs.extend(puffs.into_iter().take(left));
-        let room = BODIES - self.bodies.len().min(BODIES);
-        self.bodies.extend(bodies.into_iter().take(room));
+        for b in bodies {
+            if b.shape == Shape::Skid && b.pose[0] > 0. {
+                if self.marks.len() < MARKS { self.marks.push(b); }
+            } else if self.bodies.len() < BODIES {
+                self.bodies.push(b);
+            }
+        }
+    }
+
+    /// A live rival has paint, glass, a driver and tyre shadows. Fade the whole
+    /// car together when the non-contact rules let the two cars overlap.
+    pub fn show_rival(&mut self, parts: Vec<Body>, opacity: f32) {
+        let first = self.bodies.len();
+        if first + parts.len() > BODIES { return; }
+        self.bodies.extend(parts);
+        self.rival = Rival { parts: first..self.bodies.len(), opacity: opacity.clamp(0.,1.) };
+    }
+
+    /// Only the visible shell and wheels. A replay casts no shadows,
+    /// contributes no reflected cars and leaves no marks on the road.
+    pub fn show_ghost(&mut self, bodies: Vec<Body>, opacity: f32) {
+        self.ghost.clear();
+        self.ghost.extend(bodies.into_iter().filter(|b| matches!(b.shape,
+            Shape::RallyCar | Shape::RallySkins | Shape::RallyKit | Shape::RallyGlass | Shape::GravelWheel
+        )).map(|b| (b,opacity)));
     }
 
     /// Be able to say how it all moves, for a scaler. `before` is [`crate::upscale`]'s account of the last camera.
@@ -206,7 +373,33 @@ impl Life {
         &self.wash
     }
 
+    pub(crate) fn reflect(&mut self, gpu: &Gpu, land: Option<&crate::land::Land>, eye: V3) {
+        let strip = land.and_then(|l| {
+            let at = coachlight::anchor(&self.bodies, eye, &self.rival)?;
+            let (skyline,map) = l.skyline(at,eye)?;
+            // Both panes can alternate paint maps every frame. Retain the
+            // two most recent bindings without copying either texture.
+            if let Some(i) = self.shadow_views.iter().position(|(v,_)| v == map) {
+                self.shadow_views.swap(0,i);
+            } else {
+                let binding = wiring::group(&gpu.device,"road shadows",&self.reflection_layout,
+                    &[self.skyline.as_entire_binding(),wiring::seen(map)]);
+                self.shadow_views.truncate(1);
+                self.shadow_views.insert(0,(map.clone(),binding));
+            }
+            Some(coachlight::View::new(skyline,self.bodies.iter().chain(&self.reflected),eye,at,&self.rival).road(&self.mirror_road))
+        });
+        if let Some(ref bins) = strip {
+            gpu.queue.write_buffer(&self.skyline, 0, bytemuck::bytes_of(bins));
+        } else if self.reflecting {
+            self.shadow_views.clear();
+            gpu.queue.write_buffer(&self.skyline, 0, &[0; 16]);
+        }
+        self.reflecting = strip.is_some();
+    }
+
     pub fn prepare(&mut self, gpu: &Gpu, scene: &Scene<'_>, aspect: f64) {
+        self.tracers.prepare(gpu, scene);
         let eye = scene.camera.eye;
         let gap = scene.time - self.last_time;
         self.last_time = scene.time;
@@ -220,11 +413,21 @@ impl Life {
         for b in &self.bodies {
             let kind = &self.kinds[b.shape as usize];
             let away = (b.at - eye).length();
-            let which = b.shape as usize * 2 + (away as f32 > kind.reach * b.scale * if rich { 60.0 } else { 35.0 }) as usize;
+            let limit = if b.shape == Shape::TruckBed {
+                if rich { 52.0 } else { 28.0 }
+            } else if b.shape == Shape::Explorer {
+                explorer_distance(rich)
+            } else {
+                kind.reach * if rich { 60.0 } else { 35.0 }
+            };
+            let which = b.shape as usize * 2 + (away as f32 > limit * b.scale) as usize;
             let seen = sight.shows(b.at, (kind.reach * b.scale) as f64);
             self.chosen.push(if seen { which as u16 } else { u16::MAX });
             counts[which] += seen as u32;
         }
+        self.passing.prepare(&self.bodies, &mut self.chosen, &mut counts, eye, rich);
+        self.rival.separate(&self.chosen, &mut counts);
+        self.rival_draws.clear();
         let mut first = 0;
         for (batch, count) in self.batches.iter_mut().zip(counts) {
             *batch = (first, first);
@@ -234,36 +437,162 @@ impl Life {
         self.rows.resize(first as usize, bytemuck::Zeroable::zeroed());
         self.shade_rows.clear();
         self.glow_rows.clear();
-        for (b, which) in self.bodies.iter().zip(&self.chosen) {
+        // A shell precedes its trim and four wheels. Never carry the
+        // supporting plane across a car boundary or into passing traffic.
+        let mut support = None;
+        for (index, (b, which)) in self.bodies.iter().chain(&self.passing.parts).zip(&self.chosen).enumerate() {
             let kind = &self.kinds[b.shape as usize];
             let from_eye = b.at - eye;
             let turn = [b.turn.x as f32, b.turn.y as f32, b.turn.z as f32, b.turn.w as f32];
             let [x, y, z] = from_eye.to_f32();
+            let opacity = self.rival.visibility(index);
             if *which != u16::MAX {
                 let batch = &mut self.batches[*which as usize];
                 let moved = (b.vel * gap).to_f32();
-                self.rows[batch.1 as usize] = One {
+                // Keep the shell finish separate from animation channels on other models.
+                let dust = if b.shape.carries_road_film() { b.pose[1] } else { 0. };
+                let row = One {
                     at: [x, y, z, b.scale],
                     turn,
-                    tint: [b.tint[0].sqrt(), b.tint[1].sqrt(), b.tint[2].sqrt(), 1.0],
-                    pose: b.pose,
-                    moved: [moved[0], moved[1], moved[2], (18.0 * gap) as f32],
+                    tint: [b.tint[0].sqrt(), b.tint[1].sqrt(), b.tint[2].sqrt(), dust],
+                    // Anchor the gust to the mast, independent of eye and split pane.
+                    pose: if b.shape == Shape::StageFlag {
+                        [((b.at.x*0.94+b.at.z*0.51) % std::f64::consts::TAU) as f32,0.,0.,0.]
+                    } else { b.pose },
+                    moved: [moved[0], moved[1], moved[2],
+                        // Cars have no walking or wing cycle. Negative rates encode the overlap fade.
+                        if opacity < 1. { opacity-1. } else { (18.0 * gap) as f32 }],
                 };
-                batch.1 += 1;
+                if opacity < 1. && !glazing(b.shape) {
+                    let span = self.kinds[*which as usize / 2].spans[*which as usize % 2];
+                    let start = self.rows.len() as u32;
+                    self.rows.push(row);
+                    if let Some((last,_,end)) = self.rival_draws.last_mut()
+                        && last.first == span.first && last.count == span.count {
+                        *end += 1;
+                    } else {
+                        self.rival_draws.push((span,start,start+1));
+                    }
+                } else {
+                    self.rows[batch.1 as usize] = row;
+                    batch.1 += 1;
+                }
+            }
+            // Contact at the loaded tyre, independent of the body shadow.
+            if index >= self.bodies.len() && b.shape != Shape::SaloonWheel { continue; }
+            if road::shell(b.shape) || b.shape == Shape::SaloonWheel { support = None; }
+            if road::wheel(b.shape) || b.shape == Shape::SaloonWheel {
+                if b.pose[1] > 0. && self.shade_rows.len() < SHADES && from_eye.length_sq() < 90. * 90. {
+                    let (foot, q) = road::imprint(b,support);
+                    let [u,v,w] = (foot - eye).to_f32();
+                    let (width,length,kind) = if matches!(b.shape,Shape::OdysseyWheel | Shape::GravelWheel | Shape::HareWheel | Shape::NorthWheel | Shape::TourWheel | Shape::SaloonWheel) {
+                        (0.54,0.52 + 2.4*b.pose[2],3.)
+                    } else { (0.68,0.89,2.) };
+                    self.shade_rows.push(Shade {
+                        at: [u,v,w,b.scale], turn: [q.x as f32,q.y as f32,q.z as f32,q.w as f32],
+                        blocks: [[width,0.,length,0.,0.,b.pose[1]*opacity,0.,kind],[0.;8]],
+                    });
+                }
+                continue;
             }
             // A bird is never on the ground, and an aircraft says when it is not.
-            let on_ground = !b.shape.is_bird() && !(b.shape.is_aircraft() && b.pose[2] > 0.5);
+            let on_ground = !b.is_aloft();
             // However many pieces a mast is in, its shadow is one, from its foot.
             let mast = b.shape == Shape::MastPiece;
             let (shade, reach, on_ground) = if mast { ([[0.42, 0.5 * b.pose[0], 0.42, 0.5 * b.pose[0], 0.0, 0.5], [0.0; 6]], b.pose[0], b.pose[0] > 0.0) } else { (kind.shade, kind.reach, on_ground) };
             let shade_sight = SHADE_SIGHT * f64::from(reach * b.scale / 6.0).max(1.0);
             // A shadow can be in view when what throws it is not.
             if on_ground && self.shade_rows.len() < SHADES && from_eye.length_sq() < shade_sight * shade_sight && sight.holds(b.at, 5.0 * (reach * b.scale) as f64) {
-                self.shade_rows.push(Shade { at: [x, y, z, b.scale], turn, blocks: shade.map(|[w, h, l, up, ahead, thick]| [w, h, l, up, ahead, thick, f32::from(u8::from(mast)), 0.0]) });
+                let car = road::shell(b.shape);
+                // Keep the shell and cab opaque inside the projection. Fade
+                // their combined shadow, including the sky blocked by the floor.
+                let strength = if car { 1. } else { opacity };
+                let mut row = Shade { at: [x,y,z,b.scale], turn,
+                    blocks: shade.map(|[w,h,l,up,ahead,thick]| [w,h,l,up,ahead,thick*strength,
+                        f32::from(u8::from(mast)),f32::from(u8::from(car))]) };
+                if b.shape == Shape::StageFlag {
+                    // Shadow blocks are offset along local Z. The cloth runs along +X.
+                    let q = b.turn * guns_core::Quat::from_heading_pitch_bank(core::f64::consts::FRAC_PI_2,0.,0.);
+                    row.turn = [q.x as f32,q.y as f32,q.z as f32,q.w as f32];
+                    row.blocks[1][6] = 1.; // Narrow penumbra for the edge-on fabric.
+                }
+                let mut road_turn = b.turn;
+                let mut receiver_weight = 1.;
+                if car && from_eye.length_sq() < 90.*90.
+                    && let Some((at,q,confidence)) = road::receiver(b, &self.bodies[index+1..]) {
+                    let [u,v,w] = (at-eye).to_f32();
+                    road_turn = q;
+                    receiver_weight = confidence;
+                    support = Some(q.up());
+                    row.at = [u,v,w,b.scale];
+                    row.turn = [q.x as f32,q.y as f32,q.z as f32,q.w as f32];
+                    for block in &mut row.blocks {
+                        let centre = b.at + (b.turn.up()*f64::from(block[3]) + b.turn.forward()*f64::from(block[4])) * f64::from(b.scale);
+                        let local = q.unrotate(centre-at) * (1./f64::from(b.scale));
+                        block[3] = local.y as f32;
+                        block[4] = local.z as f32;
+                    }
+                }
+                // The default foot plane is fine for a newly spawned
+                // car. Never attach it to a jump with no reliable receiver.
+                if car && support.is_none() && self.bodies[index+1..].iter().take(48)
+                    .take_while(|part| !road::shell(part.shape))
+                    .any(|part| road::wheel(part.shape) && part.pose[3] > 0.55) {
+                    continue;
+                }
+                if car { row.blocks[0][7] = road::shadow_tag(opacity,receiver_weight); }
+                // Spare pole flags carry body lean in the road frame.
+                // A negative second tag selects the pickup cab. Values
+                // above one still select the open Jackrabbit cage.
+                if matches!(b.shape, Shape::Buggy | Shape::OwnTruck) && from_eye.length_sq() < 45.*45. {
+                    let detail = ((45. - from_eye.length()) / 12.).clamp(0.,1.) as f32;
+                    row.blocks[1][7] = if b.shape == Shape::OwnTruck { -detail } else { 1. + detail };
+                    let lean = road_turn.unrotate(b.turn.up());
+                    row.blocks[0][6] = lean.x as f32;
+                    row.blocks[1][6] = lean.z as f32;
+                }
+                self.shade_rows.push(row);
             }
             if b.shape.has_lamps() && b.pose[3] > 0.0 && self.glow_rows.len() < GLOWS {
                 self.glow_rows.extend(lamps(b, from_eye, kind.reach));
             }
+        }
+        // Append after the solid batches so the replay only reaches
+        // the glass pass. Fade the entire car together near the camera.
+        self.ghost_draws.clear();
+        if let Some((shell,weight)) = self.ghost.iter().find(|(b,_)| b.shape == Shape::RallyCar) {
+            let distance = (shell.at-eye).length();
+            let fade = weight * guns_core::math::smoothstep(distance,4.,10.) as f32;
+            if fade > 0. && sight.shows(shell.at,3.) && self.rows.len()+self.ghost.len() <= BODIES {
+                for (b,_) in &self.ghost {
+                    let kind = &self.kinds[b.shape as usize];
+                    let span = kind.spans[usize::from(distance > 60.)];
+                    let row = self.rows.len() as u32;
+                    let [x,y,z] = (b.at-eye).to_f32();
+                    let q = b.turn;
+                    // Negative finish is reserved for replay opacity.
+                    self.rows.push(One {
+                        at:[x,y,z,b.scale], turn:[q.x as f32,q.y as f32,q.z as f32,q.w as f32],
+                        tint:[1.,1.,1.,-fade], pose:b.pose, moved:[0.;4],
+                    });
+                    if let Some((last,_,end)) = self.ghost_draws.last_mut() && last.first == span.first && last.count == span.count {
+                        *end += 1;
+                    } else {
+                        self.ghost_draws.push((span,row,row+1));
+                    }
+                }
+            }
+        }
+        for m in &self.marks {
+            let at = m.at-eye;
+            let [width,half,depth,loose] = m.pose;
+            if at.length_sq() > 55.*55. || !sight.shows(m.at,f64::from(half)+0.25) { continue; }
+            let [x,y,z] = at.to_f32();
+            let q = m.turn;
+            self.shade_rows.push(Shade {
+                at:[x,y,z,1.], turn:[q.x as f32,q.y as f32,q.z as f32,q.w as f32],
+                blocks:[[width,0.,half,0.,0.,depth,loose,4.],[m.tint[0],m.tint[1],m.tint[2],0.,0.,0.,0.,0.]],
+            });
         }
         self.ball_rows.clear();
         self.ball_rows.extend(self.puffs.iter().map(|p| {
@@ -282,12 +611,12 @@ impl Life {
         gpu.queue.write_buffer(&self.glows, 0, bytemuck::cast_slice(&self.glow_rows));
     }
 
-    /// Those that stand, or those that lie flat on the ground.
-    fn draw_bodies(&self, pass: &mut wgpu::RenderPass<'_>, flat: bool) {
+    /// Windows are blended once the land, sky and interior have been drawn.
+    fn draw_bodies(&self, pass: &mut wgpu::RenderPass<'_>, flat: bool, glass: bool) {
         pass.set_vertex_buffer(0, self.corners.slice(..));
         pass.set_vertex_buffer(1, self.ones.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (k, (first, end)) in self.batches.iter().enumerate().filter(|(k, _)| Shape::ALL[k / 2].is_flat() == flat) {
+        for (k, (first, end)) in self.batches.iter().enumerate().filter(|(k, _)| Shape::ALL[k / 2].is_flat() == flat && glazing(Shape::ALL[k / 2]) == glass) {
             let span = self.kinds[k / 2].spans[k % 2];
             if end > first {
                 pass.draw_indexed(span.first..span.first + span.count, 0, *first..*end);
@@ -295,10 +624,17 @@ impl Life {
         }
     }
 
+    fn draw_rival(&self, pass: &mut wgpu::RenderPass<'_>) {
+        for (span,start,end) in &self.rival_draws {
+            pass.draw_indexed(span.first..span.first+span.count,0,*start..*end);
+        }
+    }
+
     pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
         if !self.rows.is_empty() {
             pass.set_pipeline(&self.body);
-            self.draw_bodies(pass, false);
+            pass.set_bind_group(1, self.shadow_views.first().map_or(&self.reflection, |(_,group)| group), &[]);
+            self.draw_bodies(pass, false, false);
         }
     }
 
@@ -307,7 +643,8 @@ impl Life {
         // Paving is laid over the ground after everything solid, so paint and rubber on it come later still.
         if !self.rows.is_empty() {
             pass.set_pipeline(&self.body);
-            self.draw_bodies(pass, true);
+            pass.set_bind_group(1, self.shadow_views.first().map_or(&self.reflection, |(_,group)| group), &[]);
+            self.draw_bodies(pass, true, false);
         }
         if !self.wake_rows.is_empty() {
             pass.set_pipeline(&self.wake);
@@ -320,6 +657,30 @@ impl Life {
             pass.set_vertex_buffer(0, self.shades.slice(..));
             pass.draw(0..4, 0..self.shade_rows.len() as u32);
         }
+        // Resolve the front surface of the entire overlapping car before
+        // blending. Otherwise every layer of seats, wheels and trim accumulates.
+        if !self.rival_draws.is_empty() {
+            pass.set_bind_group(1, self.shadow_views.first().map_or(&self.reflection, |(_,group)| group), &[]);
+            pass.set_vertex_buffer(0, self.corners.slice(..));
+            pass.set_vertex_buffer(1, self.ones.slice(..));
+            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for pipeline in [&self.rival_depth, &self.rival_color] {
+                pass.set_pipeline(pipeline);
+                self.draw_rival(pass);
+            }
+        }
+        if !self.ghost_draws.is_empty() || [Shape::TruckGlass,Shape::RallyGlass,Shape::NorthGlass,Shape::SaloonGlass,Shape::TourGlass].iter().any(|shape| {
+            let start = *shape as usize * 2;
+            self.batches[start..start+2].iter().any(|(first,end)| end > first)
+        }) {
+            pass.set_pipeline(&self.glazing);
+            pass.set_bind_group(1, self.shadow_views.first().map_or(&self.reflection, |(_,group)| group), &[]);
+            self.draw_bodies(pass, false, true);
+            for (span,start,end) in &self.ghost_draws {
+                pass.draw_indexed(span.first..span.first+span.count,0,*start..*end);
+            }
+        }
+        self.tracers.draw(pass);
         if !self.ball_rows.is_empty() {
             pass.set_bind_group(1, &self.folds, &[]);
             pass.set_vertex_buffer(0, self.balls.slice(..));
@@ -339,9 +700,61 @@ impl Life {
         if let Some((pipeline, group)) = self.motion.as_ref().filter(|_| !self.rows.is_empty()) {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, group, &[]);
-            self.draw_bodies(pass, false);
+            self.draw_bodies(pass, false, false);
+            if self.rival.opacity >= 0.5 { self.draw_rival(pass); }
         }
     }
+}
+
+// How far off a flake is still drawn, metres, how many there are in the box round the eye, and the most in view.
+const SNOW_REACH: f64 = 7.;
+const SNOW_THICK: u32 = 2400;
+const SNOW_SEEN: usize = 480;
+
+// A small repeating volume in world space gives each eye its own parallax.
+// The negative age selects the flake in the spray shader. Its first
+// two extra channels hold the projected displacement during a short exposure.
+fn flakes(camera: crate::Camera, time: f64, wind: V3, velocity: V3, white: f64, rich: bool) -> impl Iterator<Item = Puff> {
+    let (count, limit, size) = if rich { (SNOW_THICK, SNOW_SEEN, 1.) } else { (SNOW_THICK/2, SNOW_SEEN/2, 1.3) };
+    let wrap = |x: f64| (x+SNOW_REACH).rem_euclid(2.*SNOW_REACH)-SNOW_REACH;
+    let far = SNOW_REACH*SNOW_REACH;
+    let strength = (white*1200.).clamp(0.,1.);
+    (1..=count).filter_map(move |i| {
+        let seed = f64::from(i);
+        let weight = (seed*0.754877666).fract();
+        let drift = wind*(0.8+0.35*weight) - V3::UP*(1.1+1.7*weight);
+        let p = guns_core::v3(seed*12.283,seed*14.317,seed*7.421) + drift*time - camera.eye;
+        let d = guns_core::v3(wrap(p.x),wrap(p.y),wrap(p.z));
+        let depth = camera.att.forward().dot(d);
+        let r = d.length_sq();
+        if strength == 0. || depth <= 1.4 || depth*depth < 0.18*r || r > far { return None; }
+        let fade = guns_core::math::smoothstep(depth,1.4,3.)*(1.-guns_core::math::smoothstep(r,0.45*far,far));
+        let motion = (drift-velocity)*0.005;
+        let slide = motion-d*(camera.att.forward().dot(motion)/depth);
+        let offset = |axis: V3| slide.dot(axis).clamp(-0.09,0.09) as f32;
+        Some(Puff { at: camera.eye+d, radius: (0.006+0.008*weight*weight) as f32 * size,
+            thick: (0.8*fade*strength) as f32, color: [0.86,0.90,0.95],
+            above: offset(camera.att.right()), seed: offset(camera.att.up()), age: -1., lies: 0. })
+    }).take(limit)
+}
+
+#[test]
+fn snow_is_local_bounded_and_moves_with_wind_and_the_driver() {
+    let camera = crate::Camera { eye: V3::UP, att: guns_core::Quat::IDENTITY, fov_y: 1., near: 0.1 };
+    let sample = |eye, time, speed, white| flakes(crate::Camera { eye, ..camera }, time, V3::RIGHT*5., speed, white, true)
+        .collect::<Vec<_>>();
+    let still = sample(camera.eye,0.,V3::ZERO,0.001);
+    let tv = flakes(camera, 0., V3::RIGHT*5., V3::ZERO, 0.001, false).collect::<Vec<_>>();
+    assert!(!tv.is_empty() && tv.len() <= SNOW_SEEN/2 && tv.len() < still.len());
+    assert_eq!(tv[0].at, still[0].at);
+    assert!(tv[0].radius > still[0].radius);
+    assert!(!still.is_empty() && still.len() <= SNOW_SEEN && still.len() > 100);
+    assert!(sample(camera.eye,0.,V3::ZERO,0.).is_empty());
+    assert!(still.iter().all(|p| (p.at-camera.eye).length() <= SNOW_REACH && p.age < 0.));
+    assert_ne!(still[0].at, sample(camera.eye,0.01,V3::ZERO,0.001)[0].at);
+    assert_ne!(still[0].above, sample(camera.eye,0.,V3::RIGHT*12.,0.001)[0].above);
+    let other = sample(V3::RIGHT*100.,0.,V3::ZERO,0.001);
+    assert!(other.iter().all(|p| (p.at-V3::RIGHT*100.).length() <= SNOW_REACH));
 }
 
 /// The glare of headlamps, seen from in front, and of tail lamps from behind.
@@ -368,6 +781,11 @@ const ONE: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![5 => Float32x4,
 
 const BOTH: [&str; 2] = ["vs", "fs"];
 
+const LIGHT: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add,
+};
+const ADD: wgpu::BlendState = wgpu::BlendState { color: LIGHT, alpha: LIGHT };
+
 /// What is there times what is drawn.
 const DARKEN: wgpu::BlendState = wgpu::BlendState {
     color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::Src, operation: wgpu::BlendOperation::Add },
@@ -381,6 +799,7 @@ struct Pipes<'a> {
 }
 
 struct Plan<'a> {
+    constants: &'a [(&'a str, f64)],
     label: &'a str,
     module: wgpu::ShaderModule,
     entries: [&'a str; 2],
@@ -395,10 +814,11 @@ impl Pipes<'_> {
     fn make(&self, plan: &Plan<'_>) -> wgpu::RenderPipeline {
         let groups: Vec<_> = core::iter::once(Some(self.frame)).chain(plan.group.map(Some)).collect();
         let layout = self.gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(plan.label), bind_group_layouts: &groups, immediate_size: 0 });
+        let options = || wgpu::PipelineCompilationOptions { constants: plan.constants, ..Default::default() };
         self.gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(plan.label),
             layout: Some(&layout),
-            vertex: wgpu::VertexState { module: &plan.module, entry_point: Some(plan.entries[0]), compilation_options: Default::default(), buffers: plan.buffers },
+            vertex: wgpu::VertexState { module: &plan.module, entry_point: Some(plan.entries[0]), compilation_options: options(), buffers: plan.buffers },
             primitive: wgpu::PrimitiveState { topology: if plan.strip { wgpu::PrimitiveTopology::TriangleStrip } else { wgpu::PrimitiveTopology::TriangleList }, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
@@ -411,28 +831,31 @@ impl Pipes<'_> {
             fragment: Some(wgpu::FragmentState {
                 module: &plan.module,
                 entry_point: Some(plan.entries[1]),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: if plan.motion { MOTION_FORMAT } else { HDR_FORMAT }, blend: plan.blend, write_mask: wgpu::ColorWrites::ALL })],
+                compilation_options: options(),
+                targets: &[Some(wgpu::ColorTargetState { format: if plan.motion { MOTION_FORMAT } else { HDR_FORMAT }, blend: plan.blend, write_mask:
+                    if plan.entries[1] == "nearest" { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL } })],
             }),
             multiview_mask: None,
             cache: None,
         })
     }
 
-    fn body(&self) -> wgpu::RenderPipeline {
-        let module = self.gpu.shader("life", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/life/pose.wgsl"), include_str!("../shaders/life/body.wgsl")]);
-        self.make(&Plan { label: "life", module, entries: BOTH, group: None, buffers: &bodies(), blend: None, strip: false, motion: false })
+    fn body(&self, fragment: &str, blend: bool, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+        let module = self.gpu.shader("life", &[FRAME_WGSL, LIGHT_WGSL, &guns_world::gravel::wgsl(), include_str!("../shaders/life/pose.wgsl"), include_str!("../shaders/life/body.wgsl")]);
+        let constants = [("RICH", f64::from(self.gpu.quality.detail > 0))];
+        self.make(&Plan { constants: &constants, label: "life", module, entries: ["vs",fragment], group: Some(layout),
+            buffers: &bodies(), blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING), strip: false, motion: false })
     }
 
     fn motion(&self, before: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
         let module = self.gpu.shader("motion of life", &[FRAME_WGSL, include_str!("../shaders/life/pose.wgsl"), include_str!("../shaders/life/moved.wgsl")]);
-        self.make(&Plan { label: "motion of life", module, entries: BOTH, group: Some(before), buffers: &bodies(), blend: None, strip: false, motion: true })
+        self.make(&Plan { constants: &[], label: "motion of life", module, entries: BOTH, group: Some(before), buffers: &bodies(), blend: None, strip: false, motion: true })
     }
 
     fn shade(&self) -> wgpu::RenderPipeline {
         const ROW: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4];
         let module = self.gpu.shader("life shadows", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/life/shade.wgsl")]);
-        self.make(&Plan { label: "life shadows", module, entries: BOTH, group: None, buffers: &[each::<Shade>(&ROW)], blend: Some(DARKEN), strip: true, motion: false })
+        self.make(&Plan { constants: &[], label: "life shadows", module, entries: BOTH, group: None, buffers: &[each::<Shade>(&ROW)], blend: Some(DARKEN), strip: true, motion: false })
     }
 
     /// Dust itself, or the shade it throws.
@@ -440,20 +863,20 @@ impl Pipes<'_> {
         const ROW: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
         let module = self.gpu.shader("dust", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/life/puff.wgsl")]);
         let (entries, blend) = if blot { (["vs_blot", "fs_blot"], DARKEN) } else { (["vs", "fs"], wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING) };
-        self.make(&Plan { label: "dust", module, entries, group: Some(folds), buffers: &[each::<Ball>(&ROW)], blend: Some(blend), strip: true, motion: false })
+        self.make(&Plan { constants: &[], label: "dust", module, entries, group: Some(folds), buffers: &[each::<Ball>(&ROW)], blend: Some(blend), strip: true, motion: false })
     }
 
     fn wake(&self, folds: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
         const ROW: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
         let module = self.gpu.shader("wakes", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/life/wake.wgsl")]);
-        self.make(&Plan { label: "wakes", module, entries: BOTH, group: Some(folds), buffers: &[each::<Glow>(&ROW)], blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), strip: true, motion: false })
+        self.make(&Plan { constants: &[], label: "wakes", module, entries: BOTH, group: Some(folds), buffers: &[each::<Glow>(&ROW)], blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), strip: true, motion: false })
     }
 
     fn glow(&self) -> wgpu::RenderPipeline {
         const ROW: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
         let module = self.gpu.shader("headlamps", &[FRAME_WGSL, LIGHT_WGSL, include_str!("../shaders/land/lamps.wgsl")]);
         let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
-        self.make(&Plan { label: "headlamps", module, entries: BOTH, group: None, buffers: &[each::<Glow>(&ROW)], blend: Some(wgpu::BlendState { color: add, alpha: add }), strip: false, motion: false })
+        self.make(&Plan { constants: &[], label: "headlamps", module, entries: BOTH, group: None, buffers: &[each::<Glow>(&ROW)], blend: Some(wgpu::BlendState { color: add, alpha: add }), strip: false, motion: false })
     }
 }
 

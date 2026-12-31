@@ -10,5 +10,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+guns-engine.workspace = true
 lewton = { version = "0.10.2", default-features = false, features = ["ogg"] }
 libm.workspace = true

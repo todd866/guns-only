@@ -22,7 +22,7 @@ pub fn on_the_set(wide: f32, glass: Option<Glass>, input: &guns_core::DeviceInpu
     glass.is_some() && crate::glass::under(&places(wide, glass).0, wide, input)
 }
 
-pub fn draw(o: &mut Overlay, radio: &Radio, glass: Option<Glass>, device: Device, words: bool) {
+pub fn draw(o: &mut Overlay, radio: &Radio, glass: Option<Glass>, device: Device, words: bool, driving: bool) {
     if !radio.is_here() {
         return;
     }
@@ -31,10 +31,10 @@ pub fn draw(o: &mut Overlay, radio: &Radio, glass: Option<Glass>, device: Device
     if glass.is_some() {
         o.text(&format!("RADIO: {}", radio.name()), [middle, (set[1] + set[3] + size) * 0.5], Align::Middle, size, QUIET);
     }
-    if let Some(name) = radio.named().filter(|_| glass.is_none()) {
+    if let Some(name) = radio.named().filter(|_| glass.is_none() && !driving) {
         let hold = match device {
-            Device::Pad => "HOLD R3",
-            Device::Remote => "HOLD PLAY / PAUSE",
+            Device::Pad => "R3 HELD, OR THE MENU,",
+            Device::Remote => "THE MENU",
             _ => "HOLD C",
         };
         o.text(&format!("RADIO: {name}.  {hold} TO CHANGE"), [middle, foot], Align::Middle, size, QUIET);

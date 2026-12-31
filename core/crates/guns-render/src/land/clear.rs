@@ -6,7 +6,7 @@ use std::sync::Arc;
 use guns_world::roads::{Kind, Roads};
 use guns_world::towns::{Build, Towns};
 use guns_core::V3;
-use guns_world::{Ground, Map};
+use guns_world::Ground;
 
 use super::bake::{chance, hash};
 use super::plants::SQUARE;
@@ -83,7 +83,8 @@ impl Clear {
         Clear { corner, rows: [0; CELLS] }
     }
 
-    pub fn new(corner: [f64; 2], built: &Built, map: &Map) -> Clear {
+    pub fn new(corner: [f64; 2], built: &Built, ground: &Ground) -> Clear {
+        let map=ground.map();
         let mut c = Clear::open(corner);
         let middle = corner.map(|v| v + SQUARE * 0.5);
         for w in built.roads.near(middle, SQUARE * 0.75 + 30.0) {
@@ -94,17 +95,29 @@ impl Clear {
             // A big road has a mown verge; branches meet over a track.
             let verge = match way.kind {
                 Kind::Motorway | Kind::Trunk | Kind::Rail => 11.0,
-                Kind::Primary | Kind::Secondary => 6.0,
+                Kind::Primary | Kind::Secondary => 5.0,
                 Kind::Taxiway => 35.0,
                 Kind::Track | Kind::Service => 1.5,
-                _ => 3.0,
+                Kind::Street => 1.8,
+                _ => 2.5,
             };
+            // Down the coast the woods stand close to the road: the big trunks rise beside the car.
+            let verge = if *map == guns_world::maps::PACIFIC { 5.0 } else { verge };
             for p in built.roads.line(w).windows(2) {
                 c.strip(p[0].map(|v| v as f64), p[1].map(|v| v as f64), way.width * 0.5 + verge);
             }
         }
         for b in built.towns.near(middle, SQUARE * 0.5 + 130.0) {
-            c.mark(b.at.map(|v| v as f64), (b.length + b.width) as f64 * 0.5 + 3.0, |p| b.covers(p, 3.0));
+            // 34 m walk plus the offset of the steps and the planting margin.
+            if *map==guns_world::maps::ALASKA
+                && (0..2).all(|k|(f64::from(b.at[k])-middle[k]).abs() <= SQUARE*0.5+60.)
+                && let Some([a,z])=super::neighbourhood::planting_path(b,ground,built)
+            {
+                // Cover every cell touching the path, even at its far corner.
+                c.strip(a,z,2.3+CELL*std::f64::consts::FRAC_1_SQRT_2);
+            }
+            let pad = if b.build == Build::House { 2.0 } else { 3.0 };
+            c.mark(b.at.map(|v| v as f64), (b.length + b.width) as f64 * 0.5 + pad, |p| b.covers(p, pad));
         }
         for s in &built.towns.strips {
             c.strip(s.from, s.to, s.width * 0.5 + 12.0);
@@ -129,7 +142,7 @@ impl Clear {
         c
     }
 
-    fn strip(&mut self, a: [f64; 2], b: [f64; 2], half: f64) {
+    pub(super) fn strip(&mut self, a: [f64; 2], b: [f64; 2], half: f64) {
         let centre = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
         let along = [(a[0] - b[0]).abs() * 0.5 + half, (a[1] - b[1]).abs() * 0.5 + half];
         self.fill(centre, along, |p| guns_world::roads::to_line(p, a, b) < half);
@@ -139,7 +152,7 @@ impl Clear {
         self.fill(centre, [reach; 2], covers);
     }
 
-    fn fill(&mut self, centre: [f64; 2], reach: [f64; 2], covers: impl Fn([f64; 2]) -> bool) {
+    pub(super) fn fill(&mut self, centre: [f64; 2], reach: [f64; 2], covers: impl Fn([f64; 2]) -> bool) {
         let span = |k: usize| {
             let n = |v: f64| ((v - self.corner[k]) / CELL).clamp(0.0, CELLS as f64) as usize;
             n(centre[k] - reach[k])..n(centre[k] + reach[k] + CELL)

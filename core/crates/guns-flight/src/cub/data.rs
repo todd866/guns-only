@@ -25,6 +25,7 @@ pub const IYY: f64 = 1_300.0;
 pub const IZZ: f64 = 2_150.0;
 
 /// Half the wing is cut into strips: where each has its middle, and what it carries.
+#[derive(Clone, Copy, Debug)]
 pub struct Strip {
     pub out: f64,
     /// Share of it that the propeller blows on.

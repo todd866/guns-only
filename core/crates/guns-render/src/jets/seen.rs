@@ -98,6 +98,25 @@ pub fn small(seen: &Seen, shape: V3, eye: V3) -> Small {
     }
 }
 
+/// A visual aid for the dogfight views. A distant wing can occupy
+/// less than one scene pixel. Return smoothly to true size before a
+/// close pass, when zoomed in, or when the mesh can be drawn directly.
+/// Use the plane's position rather than its changing aspect or exhaust.
+pub fn fighter_scale(centre: &Seen, height: u32, display: u32) -> f64 {
+    // Judge angular size on the final display. A change of render scale
+    // under load must not look like an abrupt change in closing speed.
+    let visible = centre.per_metre * (0.75 * f64::from(display)).max(460.0) / f64::from(height.max(1));
+    let approach = (400.0 / centre.away).max(visible);
+    1.0 + 0.85 * (1.0 - math::smoothstep(approach, 0.15, 1.0))
+}
+
+/// A small fighter loses contrast twice, first to the coverage filter and
+/// then to the display scaler. Deepen the shaded paint before haze is added.
+/// Return to ordinary lighting well before the switch back to the full mesh.
+pub fn fighter_light(width: f64) -> f32 {
+    (0.34 + 0.66 * math::smoothstep(width, 10.0, 0.8 * SMALL)) as f32
+}
+
 /// Narrow a scene projection to the pixels under a little picture, enlarging about the jet's middle.
 pub fn narrowed(clip: &Mat4, seen: &Seen, small: &Small, size: (u32, u32)) -> Mat4 {
     let (w, h, n) = (size.0 as f64, size.1 as f64, SPAN as f64);
@@ -191,6 +210,78 @@ mod tests {
         assert!((a.0 - b.0).abs() < 1e-1 && (a.1 - b.1).abs() < 1e-1);
         let tip = middle + c.att.rotate(v3(6.0, 0.0, 0.0));
         assert!(((at(&grown, tip).0 - b.0) / (at(&still, tip).0 - a.0) - 3.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn changing_scene_resolution_preserves_apparent_span() {
+        for fov in [39.,42.,64.,78.] {
+            let c = Camera { fov_y: guns_core::units::deg(fov), ..camera() };
+            for h in [393,768,1179] {
+                for range in [400.,650.,900.,1200.,1600.,2400.,4000.] {
+                    let p = c.eye + c.att.forward() * range;
+                    let span = |rows| {
+                        let at = seen(&c, (2*rows,rows), p, 10.5);
+                        at.width * fighter_scale(&at, rows, h) * f64::from(h) / f64::from(rows)
+                    };
+                    for rows in [h/2,3*h/5,3*h/4] {
+                        assert!((span(h)-span(rows)).abs() < 1e-6);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_closing_fighter_never_gets_smaller_or_grows_when_zooming_out() {
+        let c = camera();
+        for size in [(852,393), (1366,768), (1917,884), (3840,2160)] {
+            let mut previous = 0.0;
+            for range in (150..=6000).rev() {
+                let p = c.eye + c.att.forward() * f64::from(range);
+                let at = seen(&c, size, p, 10.5);
+                let scale = fighter_scale(&at, size.1, size.1);
+                let width = at.width * scale;
+                assert!(width > previous, "{size:?} {range} m {previous} to {width}");
+                assert!((1.0..=1.85).contains(&scale));
+                if range <= 400 || at.width >= SMALL { assert_eq!(scale, 1.0); }
+                if at.width < SMALL { assert!(width < SMALL); }
+                let zoom = seen(&Camera { fov_y: 0.60, ..c }, size, p, 10.5);
+                assert!(zoom.width * fighter_scale(&zoom, size.1, size.1) > width);
+                previous = width;
+            }
+        }
+    }
+
+    #[test]
+    fn a_distant_fighter_remains_centred_under_the_sight() {
+        let c = camera();
+        let size = (512,236);
+        let h = size.1 as f64;
+        let w = size.0 as f64;
+        let clip = c.view_proj(w/h);
+        for ray in [v3(0.0,0.0,1.0), v3(0.7,-0.3,1.0), v3(-1.0,0.51,1.0)] {
+            let p = c.eye + c.att.rotate(ray * 1500.0);
+            let mut picture = seen(&c, size, p, 10.5);
+            let mag = fighter_scale(&picture, size.1, size.1);
+            assert!(mag > 1.1);
+            picture.per_metre *= mag;
+            let mut tile = small(&picture, v3(30.0,110.0,9.0), V3::FORWARD);
+            tile.grown *= mag;
+            let lens = narrowed(&clip, &picture, &tile, size);
+            let (x,y) = pixel(&lens, p - c.eye, SPAN as f64, SPAN as f64);
+            assert!((x + tile.corner.0 as f64 - picture.at.0).abs() < 0.01);
+            assert!((y + tile.corner.1 as f64 - picture.at.1).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn distant_paint_recovers_before_the_mesh_change() {
+        assert_eq!(fighter_light(0.0), fighter_light(8.0));
+        assert!(fighter_light(8.0) > 0.0);
+        for width in 10..48 {
+            assert!(fighter_light(width as f64) < fighter_light((width + 1) as f64));
+        }
+        for width in [48.0, SMALL, 300.0] { assert_eq!(fighter_light(width), 1.0); }
     }
 
     #[test]

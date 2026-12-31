@@ -1,14 +1,14 @@
-//! The two vehicles that a player drives, and what is in and on them. They are seen from very near, so they have more in
+//! The vehicles that a player drives, and what is in and on them. They are seen from very near, so they have more in
 //! them than the traffic has. The wheels are apart, because each turns by itself. The middle of each is on the ground
 //! under its centre of weight: see guns-flight/src/car/makes.rs for where the axles are.
 
 use super::shape::{Ink, Joint, Solid, Stuff, ink, own};
 
-const PAINT: Ink = own(1.0, Stuff::Paint);
+const PAINT: Ink = own(1.0, Stuff::Clearcoat);
 const DARK: Ink = own(0.55, Stuff::Paint);
 const RUBBER: Ink = ink([0.018, 0.018, 0.019], Stuff::Dull);
 const IRON: Ink = ink([0.060, 0.058, 0.055], Stuff::Dull);
-const STEEL: Ink = ink([0.36, 0.36, 0.35], Stuff::Paint);
+const STEEL: Ink = ink([0.46, 0.49, 0.50], Stuff::Brushed);
 const SEAT: Ink = ink([0.030, 0.030, 0.034], Stuff::Dull);
 const PLASTIC: Ink = ink([0.050, 0.050, 0.054], Stuff::Dull);
 const GLASS: Ink = ink([0.018, 0.022, 0.026], Stuff::Glass);
@@ -17,6 +17,105 @@ const TAIL: Ink = ink([0.30, 0.012, 0.010], Stuff::TailLamp);
 const AMBER: Ink = ink([0.80, 0.28, 0.010], Stuff::Paint);
 const WHITE: Ink = ink([0.62, 0.62, 0.60], Stuff::Paint);
 const FACE: Ink = ink([0.46, 0.46, 0.42], Stuff::Dull);
+
+// Fixed panes use the otherwise idle joint pivot for sheet coordinates.
+// The rear estate lamp lives in its spoiler. The coupe carries it on glass.
+fn road_pane(s: &mut Solid, grid: [u32;2], kind: f32, at: impl Fn(u32,u32)->[f32;3], inside: [f32;3]) {
+    let first = s.corners.len();
+    s.skin(grid,at,inside,&GLASS);
+    let [nx,ny] = grid;
+    for (i,c) in s.corners[first..].iter_mut().enumerate() {
+        let i = i as u32;
+        c.pivot = [(i%(nx+1)) as f32/nx as f32,(i/(nx+1)) as f32/ny as f32,kind];
+    }
+}
+
+#[test]
+fn road_glass_has_a_separate_front_rear_and_two_sides() {
+    for (glass,rear) in [(tour::glass(),4.),(north::glass(),7.)] {
+        for (kind,count) in [(rear,1),(5.,1),(6.,2)] {
+            for (u,v) in [(0.,0.),(0.,1.),(1.,0.),(1.,1.)] {
+                assert_eq!(glass.corners.iter().filter(|c| c.pivot==[u,v,kind]).count(),count);
+            }
+        }
+        for c in glass.corners {
+            assert!((0.0..=1.).contains(&c.pivot[0]) && (0.0..=1.).contains(&c.pivot[1]));
+            assert!([rear,5.,6.].contains(&c.pivot[2]));
+        }
+    }
+}
+
+// Fit the common stitched roll and defroster ducts to this car's dashboard.
+// A fixed vertex has a spare pivot. It stores material space only, so the
+// windscreen joint and the silhouette remain at the measured positions.
+fn dash_skin(s: &mut Solid, grid: [u32;2], at: impl Fn(u32,u32)->[f32;3], inside: [f32;3],
+             lip: f32, glass: f32, height: f32) {
+    let first = s.corners.len();
+    s.skin(grid,at,inside,&ink([0.049,0.056,0.068],Stuff::Fascia));
+    for c in &mut s.corners[first..] {
+        let [x,y,z] = c.at;
+        let depth = (z-lip)/(glass-lip);
+        c.pivot = [x,y-height+0.844,0.52+0.39*depth];
+        c.color[3] = (255.*(0.57+0.36*depth).clamp(0.35,1.)) as u8;
+    }
+}
+
+#[test]
+fn both_road_dashboard_pads_span_the_demister_and_seam() {
+    for cab in [tour::cab(),north::cab()] {
+        let pad = cab.corners.iter().filter(|v| v.normal[3]==Stuff::Fascia as i8);
+        for axis in [1,2] {
+            let seam = if axis==1 {0.844} else {0.756};
+            assert!(pad.clone().any(|v|v.pivot[axis]<seam));
+            assert!(pad.clone().any(|v|v.pivot[axis]>seam));
+        }
+        assert!(pad.clone().all(|v|v.joint[0]==0));
+    }
+}
+
+// The model's existing oval cap supplies the aperture. Aim its normals
+// from the actual seat towards the rear quarter without another camera.
+fn door_mirror(s: &mut Solid, rim: &[[f32;3]], back: [f32;3], radius: [f32;2], eye_y: f32) {
+    use super::shape::unit;
+    let first = s.corners.len();
+    s.face(rim,back,&ink([1.;3],Stuff::Silvered));
+    for c in &mut s.corners[first..] {
+        let [x,y,z] = c.at;
+        let u = (x-back[0])/radius[0];
+        let v = (y-back[1])/radius[1];
+        let eye = unit([-0.36-x,eye_y-y,-0.18-z]);
+        let rear = unit([0.18*x.signum()+0.46*u,0.25*v-0.045,-1.]);
+        let n = unit(core::array::from_fn(|i| eye[i]+rear[i]));
+        c.normal[..3].copy_from_slice(&n.map(|a| (127.*a) as i8));
+        c.pivot = [u,v,-1.];
+    }
+}
+
+#[test]
+fn road_mirrors_span_both_sides_of_the_horizon_and_the_lane() {
+    for electric in [false,true] {
+        for (trim,eye_y) in [(tour::trim(electric),1.16),(north::trim(electric),1.10)] {
+            for side in [-1.,1.] {
+                let mut span = [false;4];
+                for c in trim.corners.iter().filter(|c| c.normal[3]==Stuff::Silvered as i8 && c.at[0]*side>0.) {
+                    let [x,y,z] = c.at;
+                    let [a,b,d,_] = c.normal.map(f32::from);
+                    let k = 2.*((x+0.36)*a+(y-eye_y)*b+(z+0.18)*d)/(a*a+b*b+d*d);
+                    let back = k*d-z-0.18;
+                    assert!(back>0.5);
+                    let u = side*(x+0.36-k*a)/back;
+                    let v = (y-eye_y-k*b)/back;
+                    assert_eq!(c.pivot[2],-1.);
+                    span[0] |= u < -0.18;
+                    span[1] |= u > 0.51;
+                    span[2] |= v < -0.21;
+                    span[3] |= v > 0.13;
+                }
+                assert_eq!(span,[true;4]);
+            }
+        }
+    }
+}
 
 /// The same on both sides.
 fn both(mut make: impl FnMut(f32)) {
@@ -106,98 +205,475 @@ pub fn tug() -> Solid {
     s
 }
 
-/// An ordinary working pick-up with a lamp on its roof and a chequered stripe.
-pub fn truck() -> Solid {
-    let mut s = Solid::default();
-    let w = 0.98;
-    // The nose, the doors, and what is under them.
-    s.slab(&[[0.95, 0.46, w], [0.95, 1.14, w * 0.985], [1.30, 1.17, w * 0.97], [2.40, 1.08, w * 0.93], [2.58, 0.98, w * 0.91], [2.62, 0.62, w * 0.94], [2.60, 0.44, w * 0.94]], &PAINT, &PAINT.open(0.85));
-    s.block([-0.86, 0.34, -3.0], [0.86, 0.52, 2.5], &IRON.open(0.35));
-    both(|h| {
-        side(&mut s, h, [0.90, w], [0.46, 1.14], [-0.72, 0.96], &PAINT.open(0.85));
-        // The bed: its sides, and the wheel boxes in it.
-        side(&mut s, h, [0.86, w], [0.52, 1.16], [-3.04, -0.80], &PAINT.open(0.85));
-        side(&mut s, h, [0.84, 0.99], [1.15, 1.19], [-3.05, -0.79], &RUBBER);
-        side(&mut s, h, [0.58, 0.88], [0.70, 0.92], [-2.46, -1.50], &IRON);
-        for z in [1.62, -1.98] {
-            arch(&mut s, h, z, 0.49, [0.70, 1.02], &RUBBER);
+// Die-cast towing mirror. The dark gasket stands proud of the silvered
+// face and the shell rolls back into the painted cap. Metres in cab space.
+fn towing_mirror(s: &mut Solid, h: f32) {
+    let ring = |w:f32, height:f32, depth:f32| {
+        [(-0.72,-1.),(0.68,-1.),(1.,-0.78),(1.,0.76),
+         (0.68,1.),(-0.76,1.),(-1.,0.82),(-1.,-0.82)].map(|(u,v)| {
+            [h*1.166 + u*w, 1.29 + v*height, 0.744 + depth - h*u*w*0.21]
+        })
+    };
+    let glass = ring(0.089,0.119,0.);
+    let lip = ring(0.103,0.134,-0.004);
+    let seam = ring(0.107,0.137,0.039);
+    let cap = ring(0.083,0.115,0.094);
+    s.face(&glass,[h*1.166,1.29,0.81],&ink([1.;3],Stuff::Silvered));
+    s.band(&glass,&lip,&RUBBER);
+    s.band(&lip,&seam,&PLASTIC);
+    s.band(&seam,&cap,&PAINT);
+    s.face(&cap,[h*1.166,1.29,0.76],&PAINT);
+    s.limb([h*1.085,1.231,0.751],[h*1.245,1.231,0.718],[0.005;2],&RUBBER);
+}
+
+#[test]
+fn both_truck_mirrors_face_back_at_each_detail_level() {
+    for close in [true,false] {
+        let model = truck(close);
+        for side in [-1.,1.] {
+            let glass: Vec<_> = model.corners.iter().filter(|c| c.normal[3] == Stuff::Silvered as i8
+                && c.at[0]*side > 1.).collect();
+            assert!(glass.len() >= 4);
+            assert!(glass.iter().all(|c| c.normal[2] < 0 && (1.16..1.42).contains(&c.at[1])));
         }
-        // Handles, a crease along it, and the mirrors on their arms.
-        side(&mut s, h, [w, w + 0.025], [0.98, 1.015], [-0.52, -0.36], &RUBBER);
-        side(&mut s, h, [w, w + 0.012], [0.60, 0.64], [-0.66, 1.05], &DARK);
+    }
+}
+
+// Sliding rear light, viewed past the two vertical bars of the bed guard.
+// Follow the rake and bow of the glass rather than cutting through its centre.
+fn rear_slider(s: &mut Solid) {
+    let on_glass = |x:f32,t:f32| {
+        let u = x / (0.86-0.17*t);
+        [x,1.16+0.63*t,-0.738+0.1*t-0.025*(1.-u*u)]
+    };
+    for x in [-0.212,0.212] {
+        s.limb(on_glass(x,0.046),on_glass(x,0.92),[0.012;2],&RUBBER);
+    }
+    for t in [0.056,0.91] {
+        for (x,y) in [(-0.63,-0.21),(-0.21,0.21),(0.21,0.63)] {
+            s.limb(on_glass(x,t),on_glass(y,t),[0.011;2],&IRON);
+        }
+    }
+    s.block([0.142,1.395,-0.737],[0.218,1.487,-0.705],&RUBBER);
+    s.block([0.151,1.416,-0.741],[0.168,1.471,-0.737],&STEEL);
+}
+
+/// The cab, chassis and tailgate of the long-bed pickup.
+pub fn truck(close: bool) -> Solid {
+    let mut s = Solid::default();
+    // Leave the arches open all the way back to the dark wheel wells.
+    s.block([-0.64, 0.34, -3.0], [0.64, 0.52, 2.5], &IRON.open(0.35));
+    s.block([-0.62, 0.51, 0.96], [0.62, 1.02, 2.59], &DARK);
+    both(|h| {
+        side(&mut s, h, [0.84, 0.97], [1.14, 1.17], [-3.05, -0.79], &RUBBER);
+        side(&mut s, h, [0.58, 0.88], [0.70, 0.95], [-2.55, -1.41], &IRON);
+        side(&mut s, h, [0.84, 0.88], [0.68, 1.14], [-3.0, -0.80], &DARK);
+        // Flush trim only exposes its outer face. Keep the step and handle in relief.
+        let mut strip = |x:f32, lo:f32, hi:f32, a:f32, b:f32, finish:&Ink| {
+            let x = h*x;
+            s.face(&[[x,lo,a],[x,hi,a],[x,hi,b],[x,lo,b]], [0.,lo,a], finish);
+        };
+        for z in [-0.705, 0.935] { strip(0.986,0.50,1.095,z,z+0.012,&RUBBER); }
+        strip(0.991,0.966,1.022,-0.46,-0.21,&RUBBER);
+        strip(1.047,0.372,0.39,-1.31,0.99,&STEEL);
+        side(&mut s, h, [0.985, 1.012], [0.99, 1.015], [-0.45, -0.23], &STEEL);
+        side(&mut s, h, [0.82, 1.044], [0.355, 0.401], [-1.31, 0.99], &IRON);
         s.limb([0.93 * h, 1.18, 0.84], [1.12 * h, 1.26, 0.80], [0.022, 0.022], &RUBBER);
-        s.block([1.17 * h - 0.10, 1.16, 0.74], [1.17 * h + 0.10, 1.42, 0.84], &RUBBER);
-        s.face(&[[1.17 * h - 0.08, 1.18, 0.735], [1.17 * h + 0.08, 1.18, 0.735], [1.17 * h + 0.08, 1.40, 0.735], [1.17 * h - 0.08, 1.40, 0.735]], [1.17 * h, 1.3, 0.8], &GLASS);
-        // Lamps before and behind.
-        s.block([0.74 * h - 0.17, 0.78, 2.50], [0.74 * h + 0.17, 0.95, 2.63], &LAMP);
-        s.block([0.90 * h - 0.075, 0.70, -3.075], [0.90 * h + 0.075, 1.10, -3.03], &TAIL);
+        if close {
+            towing_mirror(&mut s, h);
+        } else {
+            s.block([1.17 * h - 0.10, 1.16, 0.74], [1.17 * h + 0.10, 1.42, 0.84], &RUBBER);
+            s.face(&[[1.17 * h - 0.08, 1.18, 0.735], [1.17 * h + 0.08, 1.18, 0.735], [1.17 * h + 0.08, 1.40, 0.735], [1.17 * h - 0.08, 1.40, 0.735]], [1.17 * h, 1.3, 0.8], &ink([1.;3],Stuff::Silvered));
+        }
         // The posts of the cab.
         s.limb([0.88 * h, 1.14, 1.02], [0.70 * h, 1.80, 0.36], [0.040, 0.034], &PAINT);
         s.limb([0.90 * h, 1.14, -0.02], [0.72 * h, 1.80, -0.02], [0.040, 0.034], &RUBBER);
         s.limb([0.89 * h, 1.14, -0.72], [0.71 * h, 1.80, -0.60], [0.060, 0.050], &PAINT);
-        // Chequers.
-        for k in 0..12 {
-            let z = -0.68 + 0.136 * k as f32;
-            let y = if k % 2 == 0 { 0.74 } else { 0.83 };
-            s.face(&[[(w + 0.004) * h, y, z], [(w + 0.004) * h, y, z + 0.136], [(w + 0.004) * h, y + 0.09, z + 0.136], [(w + 0.004) * h, y + 0.09, z]], [0.0, y, z], &RUBBER);
-            let y = if k % 2 == 0 { 0.83 } else { 0.74 };
-            s.face(&[[(w + 0.004) * h, y, z], [(w + 0.004) * h, y, z + 0.136], [(w + 0.004) * h, y + 0.09, z + 0.136], [(w + 0.004) * h, y + 0.09, z]], [0.0, y, z], &AMBER);
-        }
+    });
+    // Recess between the cab and the bed. Close the footwell behind
+    // the moving front wheels and roll the roof over both side windows.
+    s.block([-0.94,0.44,-0.804],[0.94,1.122,-0.69],&RUBBER);
+    both(|h| {
+        s.limb([h*0.698,1.794,-0.637],[h*0.698,1.794,0.378],[0.026;2],&DARK);
+        s.limb([h*0.70,1.81,-0.61],[h*0.70,1.81,0.37],[0.017;2],&PAINT);
     });
     // Roof, back of the cab, tailgate, bed.
-    s.slab(&[[-0.66, 1.78, 0.70], [-0.62, 1.845, 0.69], [-0.10, 1.875, 0.69], [0.32, 1.84, 0.69], [0.40, 1.79, 0.70]], &PAINT, &PAINT);
-    s.block([-0.90, 0.52, -0.80], [0.90, 1.16, -0.72], &PAINT.open(0.8));
-    s.block([-0.98, 0.56, -3.06], [0.98, 1.16, -2.98], &PAINT.open(0.85));
-    s.face(&[[-0.86, 0.70, -2.98], [0.86, 0.70, -2.98], [0.86, 0.70, -0.80], [-0.86, 0.70, -0.80]], [0.0; 3], &IRON.open(0.55));
-    // Bumpers, grille, plates.
-    s.block([-0.96, 0.42, 2.56], [0.96, 0.62, 2.70], &STEEL);
-    s.block([-0.96, 0.42, -3.16], [0.96, 0.58, -3.02], &STEEL);
-    s.block([-0.55, 0.66, 2.60], [0.55, 0.95, 2.635], &RUBBER);
-    for k in 0..3 {
-        s.block([-0.54, 0.71 + 0.08 * k as f32, 2.63], [0.54, 0.735 + 0.08 * k as f32, 2.65], &STEEL);
+    if close {
+        // The roof skin curls into the gutters at the sides. Crown the
+        // trailing edge to meet the bowed rear glass above the bed guard.
+        let stations = [
+            (-0.66,1.78,0.70), (-0.649,1.816,0.705), (-0.604,1.843,0.706),
+            (-0.43,1.854,0.71), (0.19,1.85,0.71), (0.34,1.829,0.705), (0.403,1.786,0.70),
+        ];
+        let roof = |i:u32,j:u32| {
+            let (z,y,w) = stations[j as usize];
+            let u:f32 = [-1.,-0.967,-0.87,-0.57,0.,0.57,0.87,0.967,1.][i as usize];
+            let crown = 1.-u*u;
+            [u*w, y+0.034*crown-0.026*u.powi(14), z+0.049*z*crown]
+        };
+        s.skin([8,6],roof,[0.,1.35,0.],&PAINT);
+        for i in [0,8] {
+            let edge: Vec<_> = (0..7).map(|j|roof(i,j)).collect();
+            s.face(&edge,[0.,1.35,0.],&DARK);
+        }
+    } else {
+        s.slab(&[[-0.66, 1.78, 0.70], [-0.62, 1.845, 0.69], [-0.10, 1.875, 0.69], [0.32, 1.84, 0.69], [0.40, 1.79, 0.70]], &PAINT, &PAINT);
     }
-    s.block([-0.16, 0.44, 2.70], [0.16, 0.56, 2.71], &WHITE);
-    s.block([-0.16, 0.62, -3.075], [0.16, 0.74, -3.06], &WHITE);
-    // The lamp on the roof, a box of somebody's tools and a coil of rope in the back.
-    s.block([-0.46, 1.86, -0.26], [0.46, 1.90, -0.06], &RUBBER);
-    s.block([-0.44, 1.90, -0.25], [-0.08, 2.00, -0.07], &AMBER);
-    s.block([0.08, 1.90, -0.25], [0.44, 2.00, -0.07], &AMBER);
-    s.block([-0.80, 0.70, -1.28], [0.80, 1.10, -0.86], &STEEL);
-    s.block([-0.30, 0.70, -2.60], [0.24, 0.90, -2.10], &ink([0.30, 0.16, 0.03], Stuff::Dull));
+    s.block([-0.90, 0.52, -0.80], [0.90, 1.16, -0.72], &PAINT.open(0.8));
+    s.face(&[[-0.86, 0.70, -2.98], [0.86, 0.70, -2.98], [0.86, 0.70, -0.80], [-0.86, 0.70, -0.80]], [0.0; 3], &IRON.open(0.55));
+    s.block([-0.217,1.695,-0.856],[0.217,1.763,-0.85],&ink([0.30,0.012,0.010], Stuff::StopStrip));
+    s
+}
+
+pub fn bed(close: bool) -> Solid {
+    let mut s = Solid::default();
+    // Swap the complete tail at once, including both lamp stacks.
+    if close {
+        super::kodiak::tail(&mut s);
+    } else {
+        super::kodiak::distant_tail(&mut s);
+        // Give the flat pressings depth for passing and overhead views.
+        // Keep these supports behind the face planes in tools/art/kodiak.py.
+        let graphite = ink([0.035,0.042,0.052],Stuff::Paint);
+        s.block([-0.98,0.57,-3.049],[0.98,1.14,-2.959],&DARK);
+        s.block([-0.817,0.61,-3.076],[0.817,1.14,-3.045],&PAINT);
+        s.block([-0.975,1.13,-3.088],[0.975,1.174,-2.971],&graphite);
+        s.slab(&[[-2.974,0.363,0.74],[-3.144,0.363,0.74],[-3.144,0.431,0.946],
+            [-3.144,0.591,0.985],[-2.974,0.591,0.985]],&graphite,&graphite);
+        s.block([-0.41,0.337,-3.155],[0.41,0.43,-3.08],&STEEL);
+        s.block([-0.065,0.284,-3.197],[0.065,0.398,-2.982],&graphite);
+        for h in [-1.,1.] {
+            side(&mut s,h,[0.525,0.649],[0.364,0.47],[-3.173,-3.092],&ink([0.86,0.065,0.009],Stuff::Paint));
+            side(&mut s,h,[0.64,0.98],[0.188,0.476],[-2.578,-2.552],&RUBBER);
+            side(&mut s,h,[0.835,0.987],[0.664,1.116],[-3.095,-2.943],&ink([0.13,0.004,0.007],Stuff::Paint));
+        }
+    }
+    rear_slider(&mut s);
+    // A raked bed guard with triangulated braces and a high stop strip.
+    for h in [-1.,1.] {
+        let elbow = [h*0.65,1.73,-0.798];
+        s.limb([h*0.903,1.15,-0.91],elbow,[0.045;2],&IRON);
+        s.limb([h*0.899,1.16,-1.66],[h*0.694,1.63,-0.834],[0.035;2],&IRON);
+        s.limb([h*0.903,1.161,-1.75],[h*0.903,1.161,-0.85],[0.038;2],&IRON);
+        s.limb([h*0.246,1.16,-0.879],[h*0.246,1.727,-0.797],[0.014;2],&RUBBER);
+    }
+    s.limb([-0.677,1.73,-0.798],[0.677,1.73,-0.798],[0.044;2],&IRON);
+    s.block([-0.235,1.68,-0.85],[0.235,1.78,-0.78],&RUBBER);
+    // Ribbed liner and a narrow cross-bed toolbox.
+    for rib in -6..=6 {
+        let x = rib as f32 * 0.113;
+        s.face(&[[x-0.017,0.708,-2.97],[x+0.017,0.708,-2.97],[x+0.017,0.708,-1.19],[x-0.017,0.708,-1.19]],[x,0.,0.],&RUBBER);
+    }
+    s.block([-0.81, 0.70, -1.19], [0.81, 1.07, -0.86], &IRON);
+    s.block([-0.82, 1.07, -1.20], [0.82, 1.10, -0.85], &STEEL);
+    s.block([-0.09, 0.99, -1.21], [0.09, 1.05, -1.18], &RUBBER);
     s
 }
 
 /// Its windows, which somebody inside looks through.
-pub fn glass() -> Solid {
+fn truck_screen(u: f32, t: f32) -> [f32; 3] {
+    let bow = 1. - u*u;
+    [u*(0.86-0.17*t), 1.15+0.64*t, 1.-0.62*t+bow*(0.084-0.051*t)]
+}
+
+fn truck_side(h: f32, front: bool, u: f32, t: f32) -> [f32; 3] {
+    let (rear, end, top_rear, top_end) = if front { (-0.018,1.,-0.018,0.374) } else { (-0.705,-0.018,-0.61,-0.018) };
+    let width = 0.9 - t*0.19 + 0.04*t*(1.-t);
+    let z = (rear + (end-rear)*u)*(1.-t) + (top_rear+(top_end-top_rear)*u)*t;
+    [width*h,1.148+0.64*t,z]
+}
+
+// Keep the curved windscreen continuous through the tinted header. Pane 8
+// carries the pickup's wider wiper spacing. Its roof already has a stop light.
+pub fn truck_glass() -> Solid {
     let mut s = Solid::default();
-    s.face(&[[-0.86, 1.15, 1.00], [0.86, 1.15, 1.00], [0.69, 1.79, 0.38], [-0.69, 1.79, 0.38]], [0.0, 1.2, 0.0], &GLASS);
-    s.face(&[[-0.86, 1.16, -0.73], [0.86, 1.16, -0.73], [0.69, 1.79, -0.63], [-0.69, 1.79, -0.63]], [0.0, 1.2, 0.0], &GLASS);
-    both(|h| s.face(&[[0.90 * h, 1.14, -0.70], [0.90 * h, 1.14, 0.98], [0.71 * h, 1.79, 0.38], [0.71 * h, 1.79, -0.60]], [0.0, 1.2, 0.0], &GLASS));
+    road_pane(&mut s,[12,6],8.,|i,j| truck_screen(i as f32/6.-1.,j as f32/6.),[0.,1.2,0.]);
+    road_pane(&mut s,[8,3],4.,|i,j| {
+        let (x,t) = (i as f32/4.-1.,j as f32/3.);
+        [x*(0.86-0.17*t),1.16+0.63*t,-0.73+0.1*t-0.025*(1.-x*x)]
+    },[0.,1.2,0.]);
+    both(|h| {
+        for front in [false,true] {
+            road_pane(&mut s,[1,6],6.,|i,j| truck_side(h,front,i as f32,j as f32/6.),[0.,1.2,0.]);
+        }
+    });
     s
 }
 
-/// What somebody in the truck sees of it.
-pub fn cab() -> Solid {
-    let mut s = Solid::default();
-    // The board in front, with a hood over the dials, and a radio with a wire.
-    s.slab(&[[0.70, 0.60, 0.88], [0.60, 0.98, 0.88], [0.62, 1.09, 0.88], [1.02, 1.145, 0.88]], &PLASTIC, &PLASTIC);
-    s.slab(&[[0.50, 1.06, 0.0], [0.52, 1.13, 0.0]], &PLASTIC, &PLASTIC);
-    s.block([-0.62, 1.085, 0.50], [-0.18, 1.115, 0.80], &RUBBER);
-    s.block([-0.60, 0.93, 0.575], [-0.20, 1.085, 0.60], &RUBBER);
-    for x in [-0.50, -0.30] {
-        let ring = |r: f32| (0..14).map(|k| { let (a, b) = (k as f32 / 14.0 * core::f32::consts::TAU).sin_cos(); [x + a * r, 1.01 + b * r, 0.572] }).collect::<Vec<_>>();
-        s.face(&ring(0.062), [x, 1.0, 1.0], &FACE);
-        let low = ring(0.054).into_iter().map(|[a, b, _]| [a, b, 0.570]).collect::<Vec<_>>();
-        s.face(&low, [x, 1.0, 1.0], &RUBBER);
-        // Its marks, from low on the left round to low on the right.
-        for k in 0..11 {
-            let turn = (-125.0 + 25.0 * k as f32).to_radians();
-            let (sin, cos) = turn.sin_cos();
-            let (r0, wide) = if k % 2 == 0 { (0.040, 0.0022) } else { (0.045, 0.0013) };
-            let at = |r: f32, d: f32| [x + sin * r + cos * d, 1.01 + cos * r - sin * d, 0.5685];
-            s.face(&[at(r0, -wide), at(r0, wide), at(0.052, wide), at(0.052, -wide)], [x, 1.0, 1.0], &WHITE);
+#[test]
+fn pickup_fittings_never_enter_the_translucent_pass() {
+    let pane = truck_glass();
+    assert!(pane.corners.iter().all(|c| c.normal[3] == Stuff::Glass as i8));
+    for (kind,count) in [(8.,1),(4.,1),(6.,4)] {
+        for uv in [[0.,0.],[0.,1.],[1.,0.],[1.,1.]] {
+            assert_eq!(pane.corners.iter().filter(|c| c.pivot == [uv[0],uv[1],kind]).count(),count);
         }
     }
+    for close in [false,true] {
+        assert!(fittings(close).corners.iter().all(|c| c.normal[3] != Stuff::Glass as i8));
+    }
+}
+
+pub fn fittings(close: bool) -> Solid {
+    let mut s = Solid::default();
+    for u in [-0.92,0.025] {
+        let blade = |x,t| { let mut pt = truck_screen(x,t); pt[2]+=0.012; pt };
+        s.limb(blade(u,0.079),blade(u+0.76,0.104),[0.012;2],&RUBBER);
+        s.limb(blade(u+0.74,0.018),blade(u+0.38,0.092),[0.009;2],&IRON);
+    }
+    both(|h| {
+        for front in [false,true] {
+            let edge = |x,y| { let mut p=truck_side(h,front,x,y); p[0]+=h*0.006; p };
+            for (u,v) in [(0.,0.),(1.,0.),(0.,1.),(1.,1.)] {
+                s.limb(edge(u,v), edge(if u==v {1.-u} else {u},if u==v {v} else {1.-v}),[0.013;2],&RUBBER);
+            }
+        }
+        // Seat backs and saddle head restraints visible through the slider.
+        s.block([0.40*h-0.19,1.04,-0.65],[0.40*h+0.19,1.335,-0.54],&SEAT);
+        s.block([0.40*h-0.145,1.335,-0.663],[0.40*h+0.145,1.546,-0.53],&ink([0.19,0.078,0.035],Stuff::Dull));
+    });
+    // Exterior fittings are behind the driver or outside the window seals.
+    // As with the glass, skip them when drawing the view from the driver's seat.
+    both(|h| {
+        for z in [-2.72,-1.37] {
+            side(&mut s,h,[0.71,0.848],[1.15,1.194],[z,z+0.052],&IRON);
+        }
+        s.limb([h*0.78,1.177,-2.70],[h*0.78,1.177,-1.35],[0.022;2],&STEEL);
+        // A narrow polished window surround and a black lower gasket.
+        s.limb([0.89*h, 1.147, -0.70], [0.90*h, 1.147, 0.99], [0.018;2], &RUBBER);
+        s.limb([0.903*h, 1.136, -0.70], [0.91*h, 1.136, 0.99], [0.006;2], &STEEL);
+    });
+    // Keep the airfield rescue case behind the toolbox, clear of the brake strip.
+    let orange = ink([0.78, 0.118, 0.018], Stuff::Paint);
+    if close {
+        rescue_case(&mut s, &orange);
+        return s;
+    }
+    s.block([-0.49,0.71,-2.39],[0.49,1.05,-1.59],&orange);
+    s.block([-0.50,1.05,-2.40],[0.50,1.10,-1.58],&RUBBER);
+    s.block([-0.49,1.10,-2.39],[0.49,1.15,-1.59],&orange);
+    for x in [-0.42,-0.19,0.,0.19,0.42] {
+        s.block([x-0.018,1.15,-2.36],[x+0.018,1.175,-1.62],&orange);
+    }
+    for x in [-0.31,0.31] {
+        s.block([x-0.03,0.71,-2.413],[x+0.03,1.165,-1.566],&RUBBER);
+        s.block([x-0.047,1.165,-2.26],[x+0.047,1.185,-2.17],&STEEL);
+    }
+    s
+}
+
+// The chase camera sees the lid and the rear of the case. The webbing
+// follows the bevel and disappears under the bed liner at either end.
+fn rescue_case(s: &mut Solid, orange: &Ink) {
+    let inside = [0.,0.91,-1.99];
+    let ring = |y, x:f32, z:f32| {
+        let (a,b) = (x-0.055,z-0.055);
+        [[-a,-z],[a,-z],[x,-b],[x,b],[a,z],[-a,z],[-x,b],[-x,-b]]
+            .map(|[u,v]| [u,y,v-1.99])
+    };
+    let shell = [ring(0.708,0.465,0.365), ring(1.027,0.5,0.4),
+                 ring(1.058,0.5,0.4), ring(1.112,0.5,0.4), ring(1.15,0.462,0.362)];
+    for (band, finish) in shell.windows(2).zip([&orange.open(0.66),&RUBBER,orange,orange]) {
+        for i in 0..8 {
+            let j = (i+1)%8;
+            s.face(&[band[0][i],band[0][j],band[1][j],band[1][i]],inside,finish);
+        }
+    }
+    s.face(&shell[4],inside,orange);
+    for h in [-1.,1.] {
+        for x in [0.212*h,0.397*h] {
+            // Rounded lid flutes slope into the skin, tapering at the ends.
+            let a = [x-0.026,1.15,-2.32];
+            let b = [x+0.026,1.15,-2.32];
+            let c = [x+0.026,1.15,-1.66];
+            let d = [x-0.026,1.15,-1.66];
+            let u = [x,1.174,-2.285];
+            let v = [x,1.174,-1.695];
+            for face in [&[a,b,u][..], &[b,c,v,u], &[c,d,v], &[d,a,u,v]] {
+                s.face(face,[x,1.,-1.99],orange);
+            }
+        }
+        let x = 0.305*h;
+        let path = [(-2.366,0.705),(-2.398,1.115),(-2.355,1.158),
+                    (-1.625,1.158),(-1.582,1.115),(-1.614,0.705)];
+        for pair in path.windows(2) {
+            let [(a,y),(b,z)] = [pair[0],pair[1]];
+            s.face(&[[x-0.034,y,a],[x+0.034,y,a],[x+0.034,z,b],[x-0.034,z,b]],inside,&RUBBER);
+        }
+        // Brushed cam buckles with a dark bite across the webbing.
+        s.block([x-0.048,1.158,-2.246],[x+0.048,1.179,-2.133],&STEEL);
+        s.face(&[[x-0.033,1.182,-2.216],[x+0.033,1.182,-2.216],
+                  [x+0.033,1.182,-2.169],[x-0.033,1.182,-2.169]],inside,&IRON);
+    }
+    // Latches bridge the seal. The handle folds flat against a dark recess.
+    let mut rear = |x:f32, half:f32, lo, hi, z, finish:&Ink| {
+        s.face(&[[x-half,lo,z],[x+half,lo,z],[x+half,hi,z],[x-half,hi,z]],inside,finish);
+    };
+    for x in [-0.19,0.19] {
+        rear(x,0.042,0.962,1.099,-2.395,&RUBBER);
+        rear(x,0.027,0.992,1.072,-2.399,&STEEL);
+    }
+    rear(0.,0.124,0.921,1.023,-2.392,&RUBBER);
+    rear(0.,0.092,0.955,0.987,-2.398,&STEEL);
+    // A green first-aid panel and a white cross, legible from above.
+    let mut label = |x:f32,z:f32,y,finish:&Ink| {
+        s.face(&[[-x,y,-1.99-z],[x,y,-1.99-z],[x,y,-1.99+z],[-x,y,-1.99+z]],inside,finish);
+    };
+    label(0.142,0.184,1.153,&ink([0.012,0.19,0.112],Stuff::Dull));
+    label(0.106,0.045,1.156,&WHITE);
+    label(0.036,0.139,1.158,&WHITE);
+}
+
+#[test]
+fn rescue_kit_fits_between_the_wheel_wells_and_below_the_guard() {
+    let mut kit = Solid::default();
+    rescue_case(&mut kit,&AMBER);
+    assert!(!kit.indices.is_empty() && kit.indices.len() <= 160*3);
+    let mut buckles = [false;2];
+    for c in kit.corners {
+        let [x,y,z] = c.at;
+        assert!(x.abs()<=0.51 && (0.70..1.19).contains(&y) && (-2.42..-1.56).contains(&z));
+        if c.normal[3]==Stuff::Brushed as i8 && y>1.15 {
+            buckles[usize::from(x>0.)] = true;
+        }
+    }
+    assert_eq!(buckles,[true;2]);
+}
+
+/// Silver bezels and inset vents on the near dashboard. Leave the middle of
+/// each dial open for the two live needles positioned by car_bodies.
+fn trim(s: &mut Solid) {
+    let (mid, y, z) = (-0.36, 0.80, 0.5602);
+    for x in [mid - 0.10, mid + 0.10] {
+        let point = |k: i32, r: f32| {
+            let (a, b) = (k as f32 * core::f32::consts::TAU / 48.0).sin_cos();
+            [x + r * a, y + r * b, z]
+        };
+        for k in 0..48 {
+            s.face(&[point(k, 0.056), point(k, 0.063), point(k+1, 0.063), point(k+1, 0.056)], [x, y, 1.0], if !(12..36).contains(&k) { &STEEL } else { &IRON });
+        }
+    }
+    let h = 0.80;
+    for x in [-0.675, -0.05, 0.12, 0.58] {
+        let x = if x < -0.6 { -0.645 } else { x };
+        s.block([x - 0.074, h - 0.042, 0.545], [x + 0.074, h + 0.042, 0.625], &IRON);
+        s.block([x - 0.068, h - 0.036, 0.540], [x + 0.068, h + 0.036, 0.546], &RUBBER);
+        for j in -2..=2 {
+            let y = h + j as f32 * 0.013;
+            s.block([x - 0.066, y, 0.535], [x + 0.066, y + 0.004, 0.542], &PLASTIC);
+        }
+        s.block([x - 0.016, h, 0.531], [x + 0.016, h + 0.006, 0.537], &STEEL);
+    }
+    // Two strips sandwich a satin insert across the passenger side.
+    let y = h + 0.045;
+    s.block([0.21, y - 0.06, 0.562], [0.49, y, 0.63], &IRON);
+    s.block([0.21, y - 0.008, 0.558], [0.49, y, 0.563], &STEEL);
+}
+
+
+// Aim the convex insert at the following lane from the pickup driver's
+// eye. The housing sits inboard so both ends fit a vertical split pane.
+fn pickup_mirror(s: &mut Solid) {
+    use super::shape::{sub,unit};
+    let back = [-0.21,1.605,0.52];
+    let face = |u:f32,v:f32,d:f32| {
+        [-0.21+0.102*u,1.605+0.029*v,0.434-0.016*u-0.004*v+0.005*u*u+d]
+    };
+    s.limb([-0.21,1.76,0.37],[-0.21,1.67,0.47],[0.014;2],&IRON);
+    s.limb([-0.21,1.67,0.47],[-0.21,1.61,0.449],[0.011;2],&RUBBER);
+    for (w,h,z,finish) in [(1.10,1.30,0.009,RUBBER),(1.04,1.12,0.004,IRON)] {
+        let rim = [(-1.,-0.71),(-0.93,-1.),(0.93,-1.),(1.,-0.71),
+                   (1.,0.71),(0.93,1.),(-0.93,1.),(-1.,0.71)];
+        s.face(&rim.map(|(u,v)|face(u*w,v*h,z)),back,&finish);
+    }
+    let start = s.corners.len();
+    s.skin([5,2],|i,j| {
+        let (u,v) = (i as f32/2.5-1.,j as f32-1.);
+        face(u*(1.-0.036*v.powi(4)),v*(1.-0.12*u.powi(4)),0.)
+    },back,&ink([1.;3],Stuff::Silvered));
+    for c in &mut s.corners[start..] {
+        let eye = unit(sub([-0.40,1.46,-0.22],c.at));
+        let rear = unit([0.55*(c.at[0]+0.21)/0.102,0.20*(c.at[1]-1.605)/0.029-0.045,-1.]);
+        let normal = unit(core::array::from_fn(|k|eye[k]+rear[k]));
+        c.normal[..3].copy_from_slice(&normal.map(|a|(127.*a).round() as i8));
+    }
+}
+
+#[test]
+fn pickup_mirror_spans_the_horizon_from_the_drivers_seat() {
+    let mut s = Solid::default();
+    pickup_mirror(&mut s);
+    let mut corners = 0;
+    for c in s.corners.iter().filter(|c| c.normal[3]==Stuff::Silvered as i8) {
+        let [x,y,z] = c.at;
+        let [a,b,d,_] = c.normal.map(f32::from);
+        let dot = ((x+0.40)*a+(y-1.46)*b+(z+0.22)*d)/(a*a+b*b+d*d);
+        let back = 2.*dot*d-(z+0.22);
+        assert!(back>0.48);
+        assert!(((x+0.40-2.*dot*a)/back-0.55*(x+0.21)/0.102).abs()<0.025);
+        assert!(((y-1.46-2.*dot*b)/back+0.045-0.20*(y-1.605)/0.029).abs()<0.025);
+        corners+=1;
+    }
+    assert_eq!(corners,18);
+}
+
+/// What somebody in the truck sees of it.
+pub fn cab(detail: bool) -> Solid {
+    let mut s = Solid::default();
+    // Padded brow with a contrasting saddle insert and a brushed lower edge.
+    let leather = ink([0.19, 0.078, 0.035], Stuff::Dull);
+    s.block([0.135,0.93,0.557], [0.81,1.07,0.625], &leather);
+    s.block([0.13,1.066,0.55], [0.81,1.08,0.63], &IRON);
+    s.block([0.13,0.92,0.55], [0.81,0.936,0.63], &STEEL);
+    s.block([0.24,0.84,0.565], [0.58,0.918,0.65], &SEAT);
+    s.block([0.35,0.893,0.561], [0.46,0.91,0.57], &FACE);
+    both(|h| {
+        let x = 0.704*h;
+        s.block([x-0.082,0.948,0.535],[x+0.082,1.058,0.62], &FACE);
+        s.block([x-0.075,0.953,0.531],[x+0.075,1.053,0.537], &RUBBER);
+        for j in 0..5 {
+            let y = 0.964 + j as f32 * 0.018;
+            s.face(&[[x-0.068,y,0.526],[x+0.068,y,0.526],[x+0.068,y+0.005,0.526],[x-0.068,y+0.005,0.526]],[x,1.,0.6],&FACE);
+        }
+        side(&mut s,h,[0.835,0.89],[0.87,1.065],[-0.48,0.55],&leather);
+        side(&mut s,h,[0.823,0.89],[1.05,1.062],[-0.51,0.56],&STEEL);
+        side(&mut s,h,[0.801,0.835],[0.96,1.035],[0.15,0.39],&RUBBER);
+        s.limb([0.796*h,1.013,0.18],[0.777*h,0.986,0.355],[0.012,0.018],&FACE);
+        s.limb([0.804*h,0.855,0.11],[0.807*h,0.969,0.23],[0.024;2],&IRON);
+        side(&mut s,h,[0.786,0.878],[1.143,1.159],[-0.61,0.93],&RUBBER);
+        s.block([0.40*h-0.145,1.337,-0.663],[0.40*h+0.145,1.546,-0.53],&leather);
+        s.limb([0.68*h,1.738,0.33],[0.69*h,1.739,-0.58],[0.027;2],&SEAT);
+        s.limb([0.62*h,1.70,0.11],[0.62*h,1.70,-0.15],[0.016;2],&FACE);
+        for z in [-0.15,0.11] {
+            s.limb([0.62*h,1.70,z],[0.63*h,1.78,z],[0.017;2],&PLASTIC);
+        }
+    });
+    pickup_mirror(&mut s);
+    // The scuttle comes up to the bowed glass under both wiper spindles.
+    s.skin([12,1],|i,j| {
+        let u = i as f32/6.-1.;
+        if j == 0 { [u*0.88,1.115,0.76] } else {
+            let mut p = truck_screen(u,0.082);
+            p[2] -= 0.080;
+            p
+        }
+    },[0.,0.,1.],&RUBBER);
+    // The board in front, with a hood over the dials, and a radio with a wire.
+    s.slab(&[[0.70, 0.60, 0.88], [0.60, 0.98, 0.88], [0.62, 1.09, 0.88], [1.02, 1.145, 0.88]], &PLASTIC, &PLASTIC);
+    // Inset centre vents, satin adjusters and a raised hazard switch.
+    for x in [-0.062,0.065] {
+        s.block([x-0.060,0.99,0.542],[x+0.060,1.086,0.63],&IRON);
+        s.block([x-0.054,0.996,0.536],[x+0.054,1.08,0.544],&RUBBER);
+        for j in 0..5 {
+            let y = 1.004 + j as f32 * 0.016;
+            s.face(&[[x-0.052,y,0.532],[x+0.052,y,0.532],[x+0.052,y+0.004,0.532],[x-0.052,y+0.004,0.532]],
+                [x,y,0.58],&PLASTIC);
+            if detail { s.block([x-0.052,y,0.533],[x+0.052,y+0.004,0.54],&PLASTIC); }
+        }
+        s.block([x-0.014,1.035,0.526],[x+0.014,1.044,0.534],&STEEL);
+    }
+    s.block([-0.119,0.956,0.537],[0.121,0.99,0.606],&RUBBER);
+    s.face(&[[-0.012,0.962,0.535],[0.012,0.962,0.535],[0.,0.983,0.535]],[0.,0.97,0.55],&ink([0.34,0.026,0.01],Stuff::Tube));
     s.block([-0.10, 0.84, 0.56], [0.12, 0.98, 0.62], &RUBBER);
     s.block([-0.08, 0.90, 0.555], [0.06, 0.95, 0.562], &ink([0.05, 0.20, 0.10], Stuff::Paint));
     both(|h| {
@@ -214,16 +690,104 @@ pub fn cab() -> Solid {
     });
     s.face(&[[-0.69, 1.775, -0.62], [0.69, 1.775, -0.62], [0.69, 1.775, 0.37], [-0.69, 1.775, 0.37]], [0.0, 3.0, 0.0], &ink([0.20, 0.20, 0.19], Stuff::Dull));
     s.block([-0.70, 1.74, 0.33], [0.70, 1.79, 0.38], &PLASTIC);
-    s.block([-0.12, 1.62, 0.36], [0.12, 1.69, 0.39], &RUBBER);
     s.face(&[[-0.88, 0.56, -0.72], [0.88, 0.56, -0.72], [0.88, 0.56, 0.98], [-0.88, 0.56, 0.98]], [0.0; 3], &RUBBER);
-    s.limb([-0.40, 0.92, 0.62], [-0.40, 1.02, 0.36], [0.03, 0.022], &RUBBER);
+    s.limb([-0.40, 0.92, 0.62], [-0.40, 1.122, 0.36], [0.03, 0.022], &RUBBER);
+
+    s
+}
+
+pub(super) mod seven;
+pub(super) mod hare;
+pub(super) mod gloves;
+pub(super) mod north;
+pub(super) mod works;
+
+// The windscreen hoop is close enough to see the rounded foam and the
+// two binding straps. Keep its centreline and the sightline through it.
+fn padded_bar(s: &mut Solid, a: [f32;3], b: [f32;3]) {
+    use super::shape::{cross, sub, unit};
+    let axis = unit(sub(b,a));
+    let u = unit(cross(axis,[0.,0.,1.]));
+    let v = cross(axis,u);
+    let ring = |t: f32, r: f32| -> [[f32;3]; 8] {
+        core::array::from_fn(|i| {
+            let (sin,cos) = (i as f32 * core::f32::consts::FRAC_PI_4).sin_cos();
+            core::array::from_fn(|k| a[k] + (b[k]-a[k])*t + r*(cos*u[k]+sin*v[k]))
+        })
+    };
+    let mut last = ring(0.,0.019);
+    for (t,r,finish) in [
+        (0.06,0.019,IRON), (0.07,0.025,SEAT), (0.13,0.025,SEAT),
+        (0.134,0.026,IRON), (0.153,0.026,IRON), (0.157,0.025,RUBBER),
+        (0.84,0.025,SEAT), (0.844,0.026,IRON), (0.863,0.026,IRON),
+        (0.867,0.025,RUBBER), (0.98,0.025,SEAT), (1.,0.019,RUBBER),
+    ] {
+        let next = ring(t,r);
+        s.band(&last,&next,&finish);
+        last = next;
+    }
+    s.face(&last,a,&RUBBER);
+}
+
+/// What somebody in it sees of it: a bare board, two dials and a cage.
+pub fn rally_cab(detail: bool) -> Solid {
+    let mut s = Solid::default();
+    seven::fittings(&mut s);
+    s.slab(&[[0.62, 0.45, 0.70], [0.56, 0.74, 0.70], [0.58, 0.855, 0.70], [0.84, 0.875, 0.70]], &SEAT, &SEAT);
+    s.block([-0.58, 0.72, 0.565], [-0.14, 0.875, 0.60], &RUBBER);
+    // Keep the exterior dial shelf below the driver's curved cowl.
+    s.block([-0.535, 0.863, 0.56], [-0.185, 0.876, 0.60], &RUBBER);
+    for x in [-0.46, -0.26] {
+        let ring = |r: f32, z: f32| (0..14).map(|k| { let (a, b) = (k as f32 / 14.0 * core::f32::consts::TAU).sin_cos(); [x + a * r, 0.80 + b * r, z] }).collect::<Vec<_>>();
+        s.face(&ring(0.062, 0.564), [x, 0.8, 1.0], &FACE);
+        s.face(&ring(0.055, 0.562), [x, 0.8, 1.0], &RUBBER);
+        for k in 0..11 {
+            let (sin, cos) = (-125.0 + 25.0 * k as f32).to_radians().sin_cos();
+            let at = |r: f32, d: f32| [x + sin * r + cos * d, 0.80 + cos * r - sin * d, 0.5605];
+            s.face(&[at(0.042, -0.002), at(0.042, 0.002), at(0.053, 0.002), at(0.053, -0.002)], [x, 0.8, 1.0], &WHITE);
+        }
+    }
+    both(|h| {
+        s.face(&[[0.71 * h, 0.40, -0.96], [0.71 * h, 0.40, 0.80], [0.71 * h, 0.885, 0.80], [0.71 * h, 0.885, -0.96]], [2.0 * h, 0.6, 0.0], &SEAT);
+        // Rear stays and a diagonal harness brace behind the seats.
+        s.limb([0.54*h,1.286,-0.5],[0.624*h,0.854,-1.27],[0.021;2],&WHITE);
+        s.limb([0.53*h,1.258,-0.575],[-0.532*h,0.594,-0.718],[0.018;2],&WHITE);
+        // The cage: down beside the screen, over the head and across the door.
+        if detail { padded_bar(&mut s, [0.68 * h, 0.84, 0.72], [0.53 * h, 1.29, 0.20]); }
+        else { s.limb([0.68 * h, 0.84, 0.72], [0.53 * h, 1.29, 0.20], [0.016, 0.016], &ink([0.038,0.048,0.061],Stuff::Inside)); }
+        s.limb([0.53 * h, 1.29, 0.20], [0.54 * h, 1.31, -0.50], [0.018, 0.018], &SEAT);
+        s.limb([0.66 * h, 0.50, 0.55], [0.66 * h, 0.82, -0.45], [0.020, 0.020], &WHITE);
+        s.block([0.36 * h - 0.24, 0.30, -0.52], [0.36 * h + 0.24, 0.44, -0.02], &SEAT);
+        s.block([0.36 * h - 0.23, 0.44, -0.62], [0.36 * h + 0.23, 1.10, -0.50], &SEAT);
+    });
+    if detail { padded_bar(&mut s, [-0.53, 1.29, 0.20], [0.53, 1.29, 0.20]); }
+    else { s.limb([-0.53, 1.29, 0.20], [0.53, 1.29, 0.20], [0.016, 0.016], &ink([0.038,0.048,0.061],Stuff::Inside)); }
+    s.face(&[[-0.57, 1.315, -0.90], [0.57, 1.315, -0.90], [0.57, 1.315, 0.22], [-0.57, 1.315, 0.22]], [0.0, 3.0, 0.0], &SEAT);
+    s.face(&[[-0.72, 0.36, -0.96], [0.72, 0.36, -0.96], [0.72, 0.36, 0.80], [-0.72, 0.36, 0.80]], [0.0; 3], &RUBBER);
+    s.limb([-0.36, 0.72, 0.58], [-0.36, 0.79, 0.32], [0.026, 0.020], &RUBBER);
+    // The handbrake stands up where a hand falls on it.
+    s.limb([0.0, 0.40, 0.18], [0.0, 0.76, 0.10], [0.014, 0.018], &STEEL);
+    if detail { trim(&mut s); }
     s
 }
 
 /// A road wheel of a radius of one, with its outside to the right.
+pub fn trail_wheel() -> Solid {
+    let mut s = road_wheel();
+    // Alternating chevron blocks bite with the outer shoulder.
+    for k in 0..24 {
+        let angle = k as f32 * core::f32::consts::TAU/24.0;
+        let (sn,cs) = angle.sin_cos();
+        let (next,up) = (angle+0.085).sin_cos();
+        let h = if k%2 == 0 { 1.0 } else { -1.0 };
+        s.limb([h*0.285,cs*0.964,sn*0.964],[-h*0.065,up*0.984,next*0.984],[0.042,0.043],&RUBBER);
+    }
+    s
+}
+
 pub fn road_wheel() -> Solid {
     let mut s = Solid::default();
-    const SIDES: u32 = 18;
+    const SIDES: u32 = 24;
     let rim = |k: u32, r: f32, x: f32| {
         let (sin, cos) = (k as f32 / SIDES as f32 * core::f32::consts::TAU).sin_cos();
         [x, cos * r, sin * r]
@@ -234,12 +798,21 @@ pub fn road_wheel() -> Solid {
         }
     };
     let middle = [0.0; 3];
-    band(&mut s, [0.94, -0.30], [1.0, -0.22], middle, &RUBBER.open(0.5));
-    band(&mut s, [1.0, -0.22], [1.0, 0.22], middle, &RUBBER.open(0.6));
-    band(&mut s, [1.0, 0.22], [0.92, 0.31], middle, &RUBBER);
-    band(&mut s, [0.92, 0.31], [0.62, 0.30], middle, &RUBBER);
+    let sidewall = [(0.94,-0.30),(1.,-0.22),(1.,0.22),(0.92,0.31),(0.62,0.30)];
+    s.skin([SIDES,4], |i,j| {
+        let (r,x) = sidewall[j as usize];
+        rim(i,r,x)
+    }, middle, &RUBBER.open(0.69));
+    // Weld the two sample normals where the tread meets itself.
+    for row in s.corners.as_chunks_mut::<{ SIDES as usize + 1 }>().0 {
+        for axis in 0..3 {
+            let mean = ((i16::from(row[0].normal[axis]) + i16::from(row[SIDES as usize].normal[axis])) / 2) as i8;
+            row[0].normal[axis] = mean;
+            row[SIDES as usize].normal[axis] = mean;
+        }
+    }
     band(&mut s, [0.62, 0.30], [0.56, 0.20], [2.0, 0.0, 0.0], &STEEL.open(0.7));
-    s.face(&(0..SIDES).map(|k| rim(k, 0.56, 0.20)).collect::<Vec<_>>(), middle, &STEEL.open(0.8));
+    s.face(&(0..SIDES).map(|k| rim(k, 0.56, 0.20)).collect::<Vec<_>>(), middle, &IRON.open(0.6));
     s.face(&(0..SIDES).map(|k| rim(k, 0.94, -0.30)).collect::<Vec<_>>(), middle, &IRON.open(0.4));
     // The tread, the holes and the nuts, by which one sees it turn.
     for k in 0..SIDES {
@@ -251,9 +824,13 @@ pub fn road_wheel() -> Solid {
         let a = k as f32 / 6.0 * core::f32::consts::TAU;
         let at = |r: f32, d: f32, x: f32| { let (sin, cos) = (a + d).sin_cos(); [x, cos * r, sin * r] };
         s.face(&[at(0.36, -0.22, 0.206), at(0.50, -0.18, 0.206), at(0.50, 0.18, 0.206), at(0.36, 0.22, 0.206)], middle, &RUBBER);
-        s.limb(at(0.20, 0.5, 0.20), at(0.20, 0.5, 0.25), [0.030, 0.026], &IRON);
+        for offset in [-0.11, 0.11] {
+            s.face(&[at(0.15, 0.37+offset, 0.258), at(0.56, 0.405+offset, 0.29),
+                     at(0.56, 0.52+offset, 0.29), at(0.15, 0.55+offset, 0.258)], middle, &STEEL);
+        }
+        s.limb(at(0.20, 0.5, 0.20), at(0.20, 0.5, 0.28), [0.030, 0.026], &FACE);
     }
-    s.limb([0.19, 0.0, 0.0], [0.28, 0.0, 0.0], [0.11, 0.09], &IRON);
+    s.limb([0.19, 0.0, 0.0], [0.30, 0.0, 0.0], [0.14, 0.115], &STEEL);
     s
 }
 
@@ -311,7 +888,7 @@ pub fn line() -> Solid {
 /// The hand of a dial.
 pub fn needle() -> Solid {
     let mut s = Solid::default();
-    s.face(&[[-0.0035, -0.010, 0.0], [0.0035, -0.010, 0.0], [0.0012, 0.047, 0.0], [-0.0012, 0.047, 0.0]], [0.0, 0.0, 1.0], &AMBER);
+    s.face(&[[-0.0035, -0.010, 0.0], [0.0035, -0.010, 0.0], [0.0012, 0.047, 0.0], [-0.0012, 0.047, 0.0]], [0.0, 0.0, 1.0], &ink([0.66,0.215,0.021], Stuff::Tube));
     s.block([-0.006, -0.006, -0.002], [0.006, 0.006, 0.001], &RUBBER);
     s
 }
@@ -324,32 +901,188 @@ pub fn skid() -> Solid {
     s
 }
 
-/// A steering wheel, facing back along z, of a radius of 0.19.
-pub fn hand_wheel() -> Solid {
+/// Six corners are enough for something that goes by so fast.
+pub fn stone() -> Solid {
     let mut s = Solid::default();
-    const SIDES: usize = 20;
-    let at = |k: usize| { let (sin, cos) = (k as f32 / SIDES as f32 * core::f32::consts::TAU).sin_cos(); [sin * 0.19, cos * 0.19, 0.0] };
-    for k in 0..SIDES {
-        s.limb(at(k), at(k + 1), [0.014, 0.014], &RUBBER);
+    let (top, foot, round) = ([0.1, 0.8, 0.0], [0.0, -0.7, 0.1], [[1.0, 0.0, 0.1], [0.1, 0.1, 1.0], [-0.9, -0.1, 0.0], [0.0, 0.0, -1.1]]);
+    for k in 0..4 {
+        for end in [top, foot] {
+            s.face(&[round[k], round[(k + 1) % 4], end], [0.0; 3], &own(1.0, Stuff::Dull));
+        }
     }
-    for k in [5, 10, 15] {
-        s.limb([0.0, 0.0, 0.03], at(k), [0.016, 0.012], &PLASTIC);
+    s
+}
+
+const ARCH_LIGHT: Ink = ink([0.62, 0.62, 0.60], Stuff::Lamp);
+
+/// A tube full of air, up on one side of the road, over it and down on the other, tied down at its feet. The body's colour, with
+/// chequers along the top.
+pub fn stage_arch() -> Solid {
+    const OUT: f32 = 5.2;
+    const HIGH: f32 = 4.5;
+    let mut s = arch_fabric(OUT, HIGH);
+    both(|h| {
+        s.block([OUT*h-0.55,-0.6,-0.55], [OUT*h+0.55,0.14,0.55], &RUBBER);
+        for end in [-1., 1.] {
+            s.limb([OUT*h,3.02,0.38*end], [(OUT+0.6)*h,-0.4,2.2*end], [0.016,0.016], &RUBBER);
+        }
+    });
+    // Both faces and their reflections share the filtered print in body.wgsl.
+    // Suspend the bound edge below the tube on doubled webbing.
+    s.block([-4.1, HIGH - 1.0, -0.04], [4.1, HIGH - 0.44, 0.04], &ink([0.62,0.62,0.60], Stuff::Chequers));
+    for x in [-3.78, -1.26, 1.26, 3.78] {
+        for h in [-1.,1.] {
+            s.limb([x,4.032,0.043*h], [x,4.24,0.255*h], [0.033,0.039], &RUBBER);
+        }
     }
-    s.block([-0.05, -0.05, -0.005], [0.05, 0.05, 0.05], &PLASTIC);
+    s
+}
+
+fn arch_fabric(out: f32, high: f32) -> Solid {
+    let mut s = Solid::default();
+    // Each ring is shared geometrically with its neighbour. Rotate the
+    // cross-section through the shoulder so the inner seam stays closed.
+    const R: f32 = 1.05;
+    const SIDES: u32 = 10;
+    const CLOTH: Ink = own(1., Stuff::ArchFabric);
+    let mut band = |a: [f32; 5], b: [f32; 5], cloth: &Ink| {
+        let start = s.corners.len() as u32;
+        for [x, y, nx, ny, radius] in [a, b] {
+            for i in 0..SIDES {
+                let (sin, cos) = (i as f32 * std::f32::consts::TAU / SIDES as f32).sin_cos();
+                let n = [nx*cos, ny*cos, sin];
+                let p = [x + radius*n[0], y + radius*n[1], radius*n[2]];
+                s.corner(p, n, cloth, Joint::Fixed);
+            }
+        }
+        for i in 0..SIDES {
+            let mut c = start + i;
+            let mut d = start + (i+1)%SIDES;
+            if a[2] > 0. { std::mem::swap(&mut c, &mut d); }
+            s.indices.extend([c,d,d+SIDES, c,d+SIDES,c+SIDES]);
+        }
+    };
+    for h in [-1., 1.] {
+        let mut prev = [out*h, -0.60, h, 0., 0.43];
+        // Weighted sleeve, two reflective cuffs and the coloured air bag.
+        for (top, radius, cloth) in [
+            (0.57, 0.45, &RUBBER), (0.63, 0.43, &ARCH_LIGHT), (0.82, 0.42, &DARK),
+            (0.90, 0.42, &ARCH_LIGHT), (2.96, 0.42, &CLOTH), (3.07, 0.43, &RUBBER),
+            (high-R, 0.42, &CLOTH),
+        ] {
+            let next = [out*h, top, h, 0., radius];
+            band(prev, next, cloth);
+            prev = next;
+        }
+        for k in 1..=4 {
+            let (sin, cos) = if k == 4 { (1.,0.) } else { (k as f32 * std::f32::consts::FRAC_PI_8).sin_cos() };
+            let next = [(out-R+R*cos)*h, high-R+R*sin, h*cos, sin, 0.42];
+            band(prev, next, &CLOTH);
+            prev = next;
+        }
+    }
+    band([R-out,high,0.,1.,0.42], [out-R,high,0.,1.,0.42], &CLOTH);
+    s
+}
+
+#[test]
+fn stage_print_faces_both_approaches_and_keeps_the_road_clear() {
+    let arch = stage_arch();
+    let mut faces = [0;2];
+    for v in &arch.corners {
+        if v.normal[3] == Stuff::Chequers as i8 {
+            assert!(v.at[0].abs() <= 4.1 && (3.5..=4.06).contains(&v.at[1]));
+            if v.normal[2].abs() > 100 { faces[usize::from(v.normal[2] > 0)] += 1; }
+        }
+        if v.at[0].abs() < 4. { assert!(v.at[1] >= 3.5); }
+    }
+    assert_eq!(faces, [4,4]);
+    assert!(arch.indices.len()/3 <= 620);
+}
+
+#[test]
+fn only_the_buried_feet_of_the_stage_arch_have_open_edges() {
+    let s = arch_fabric(5.2, 4.5);
+    let mut edges = std::collections::BTreeMap::new();
+    for tri in s.indices.as_chunks::<3>().0 {
+        for i in 0..3 {
+            let key = |index: usize| s.corners[tri[index] as usize].at.map(|x| (x*10000.).round() as i32);
+            let (a,b) = (key(i),key((i+1)%3));
+            assert_ne!(a,b);
+            if a[1] < 0 && b[1] < 0 { continue; }
+            let (count, winding) = edges.entry((a.min(b),a.max(b))).or_insert((0,0));
+            *count += 1;
+            *winding += if a < b { 1 } else { -1 };
+        }
+    }
+    assert!(!edges.is_empty());
+    for (edge, uses) in edges {
+        assert_eq!(uses, (2,0), "unmatched seam at {edge:?}");
+    }
+}
+
+/// A steering wheel, facing back along z, of a radius of 0.19.
+pub fn hand_wheel(detail: bool) -> Solid {
+    let mut s = Solid::default();
+    let sides = if detail { 48 } else { 32 };
+    let sections = if detail { 8 } else { 5 };
+    let leather = ink([0.035,0.039,0.044], Stuff::Inside);
+    let satin = ink([0.24,0.25,0.26], Stuff::Inside);
+    let hub = ink([0.057,0.060,0.065], Stuff::Inside);
+    let ring = |i: u32, j: u32| {
+        let (a,b) = (core::f32::consts::TAU * i as f32 / sides as f32).sin_cos();
+        let (c,d) = (core::f32::consts::TAU * j as f32 / sections as f32).sin_cos();
+        let r = 0.19 + 0.015*d;
+        [a*r,b*r,0.017*c]
+    };
+    s.skin([sides, sections],ring,[0.,-0.19,0.],&leather);
+    for v in &mut s.corners {
+        v.color[3] = (150. + 0.78*f32::from(v.normal[1])) as u8;
+    }
+    // Low swept spokes leave the lower part of each dial clear.
+    both(|h| {
+        let p = |x,y,z| [x*h,y,z];
+        s.face(&[p(0.035,0.021,-0.006),p(0.182,0.001,-0.006),p(0.177,-0.045,-0.006),
+            p(0.047,-0.051,-0.006)],[0.,0.,0.02],&hub);
+        s.face(&[p(0.06,0.017,-0.007),p(0.173,0.001,-0.007),p(0.172,-0.004,-0.007),
+            p(0.06,0.012,-0.007)],[0.,0.,0.02],&satin);
+        s.limb(p(0.03,-0.03,0.),p(0.056,-0.179,0.),[0.019,0.012],&leather);
+    });
+    for (r,z,paint) in [(0.068,0.002,leather),(0.065,-0.008,satin),(0.061,-0.011,hub)] {
+        let edge: Vec<_> = (0..20).map(|i| {
+            let (a,b) = (core::f32::consts::TAU * i as f32 / 20.).sin_cos();
+            [a*r,b*r*0.74-0.014,z]
+        }).collect();
+        s.face(&edge,[0.,0.,0.06],&paint);
+    }
+    both(|h| s.limb([0.,-0.021,-0.015],[h*0.021,-0.007,-0.015],[0.0025;2],&satin));
+    if detail {
+        for sign in [-1.0, 1.0] {
+            let x = sign * 0.101;
+            s.block([x - 0.047, -0.019, -0.010], [x + 0.047, 0.018, 0.016], &IRON);
+            for j in -1..=1 {
+                let x = x + 0.027 * j as f32;
+                s.block([x - 0.011, -0.010, -0.015], [x + 0.011, 0.011, -0.011], &RUBBER);
+            }
+        }
+        s.block([-0.009, 0.175, -0.016], [0.009, 0.204, 0.016], &AMBER);
+    }
     s
 }
 
 /// Somebody who sits and holds a wheel, seen from outside. His seat is at the middle.
-pub fn driver() -> Solid {
+pub fn driver(fixed_arms: bool) -> Solid {
     let mut s = Solid::default();
     let (coat, cloth, skin) = (own(1.0, Stuff::Dull), ink([0.085, 0.095, 0.070], Stuff::Dull), ink([0.40, 0.23, 0.15], Stuff::Dull));
     both(|h| {
         s.limb([0.11 * h, 0.10, 0.02], [0.13 * h, 0.12, 0.46], [0.085, 0.066], &cloth);
         s.limb([0.13 * h, 0.14, 0.46], [0.13 * h, -0.24, 0.54], [0.060, 0.050], &cloth);
         s.block([0.13 * h - 0.05, -0.28, 0.48], [0.13 * h + 0.05, -0.20, 0.72], &RUBBER);
-        s.limb([0.23 * h, 0.56, 0.0], [0.27 * h, 0.32, 0.16], [0.062, 0.050], &coat);
-        s.limb([0.27 * h, 0.32, 0.16], [0.15 * h, 0.38, 0.46], [0.048, 0.036], &coat);
-        s.limb([0.15 * h, 0.38, 0.46], [0.13 * h, 0.41, 0.53], [0.040, 0.034], &skin);
+        if fixed_arms {
+            s.limb([0.23 * h, 0.56, 0.0], [0.27 * h, 0.32, 0.16], [0.062, 0.050], &coat);
+            s.limb([0.27 * h, 0.32, 0.16], [0.15 * h, 0.38, 0.46], [0.048, 0.036], &coat);
+            s.limb([0.15 * h, 0.38, 0.46], [0.13 * h, 0.41, 0.53], [0.040, 0.034], &skin);
+        }
         // Cups over the ears.
         s.limb([0.075 * h, 0.80, 0.02], [0.125 * h, 0.80, 0.02], [0.050, 0.042], &RUBBER);
     });
@@ -363,5 +1096,392 @@ pub fn driver() -> Solid {
     s.tube(&[[-0.10, 0.80, 0.045, 0.06], [-0.05, 0.81, 0.082, 0.105], [0.04, 0.80, 0.084, 0.115], [0.095, 0.785, 0.058, 0.085], [0.115, 0.77, 0.02, 0.03]], 10, |_, up| if up > 0.35 { RUBBER } else { skin });
     // The peak of a cap, and the band that holds the cups.
     s.face(&[[-0.07, 0.862, 0.07], [0.07, 0.862, 0.07], [0.05, 0.845, 0.19], [-0.05, 0.845, 0.19]], [0.0, 0.0, 0.0], &RUBBER);
+    s
+}
+
+/// An open two-seat dune buggy stripped to its frame: long-travel springs, a steel belly, a tube cage, spot lamps and an open
+/// engine hung out the back.
+pub fn buggy() -> Solid {
+    const EXHAUST: Ink = ink([0.34, 0.22, 0.14], Stuff::Paint);
+    const FRAME_TUBE: Ink = ink([0.085,0.088,0.091],Stuff::Brushed);
+
+    /// A high-backed racing bucket centred at `x = 0.36 * h`, `z = -0.30`.
+    fn bucket(s: &mut Solid, h: f32) {
+        let cx = 0.36 * h;
+        s.block([cx - 0.21, 0.64, -0.50], [cx + 0.21, 0.82, -0.06], &SEAT);
+        let (fl, fr, bl, br) = ([cx - 0.21, 0.80, -0.44], [cx + 0.21, 0.80, -0.44], [cx - 0.21, 0.80, -0.54], [cx + 0.21, 0.80, -0.54]);
+        let (tfl, tfr, tbl, tbr) = ([cx - 0.15, 1.48, -0.57], [cx + 0.15, 1.48, -0.57], [cx - 0.15, 1.48, -0.66], [cx + 0.15, 1.48, -0.66]);
+        let mid = [cx, 1.14, -0.55];
+        for quad in [[fl, fr, tfr, tfl], [bl, br, tbr, tbl], [bl, fl, tfl, tbl], [fr, br, tbr, tfr], [tfl, tfr, tbr, tbl]] {
+            s.face(&quad, mid, &SEAT);
+        }
+        s.face(&[[cx - 0.12, 1.24, -0.520], [cx + 0.12, 1.24, -0.520], [cx + 0.10, 1.40, -0.550], [cx - 0.10, 1.40, -0.550]], [cx, 1.32, -0.70], &PAINT);
+    }
+
+    let mut s = Solid::default();
+    // Steel skid plate under the open cockpit.
+    s.slab(&[[-1.72, 0.54, 0.42], [-1.44, 0.30, 0.44], [0.92, 0.28, 0.44], [1.48, 0.40, 0.38], [1.75, 0.68, 0.34], [1.68, 0.72, 0.34]], &STEEL, &STEEL.open(0.75));
+    // Open cockpit floor, centre tunnel, shifter, firewall, compact dash and steering column.
+    s.face(&[[-0.66, 0.44, -0.78], [0.66, 0.44, -0.78], [0.66, 0.44, 0.64], [-0.66, 0.44, 0.64]], [0.0; 3], &IRON.open(0.45));
+    s.face(&[[-0.10, 0.72, -0.76], [0.10, 0.72, -0.76], [0.10, 0.72, 0.50], [-0.10, 0.72, 0.50]], [0.0, 0.50, -0.10], &PLASTIC);
+    hare::tube(&mut s, [0.0, 0.70, 0.04], [0.0, 0.92, -0.02], 0.015, STEEL, None);
+    s.face(&[[-0.64, 0.44, -0.74], [0.64, 0.44, -0.74], [0.64, 1.04, -0.74], [-0.64, 1.04, -0.74]], [0.0, 0.74, -0.76], &IRON.open(0.6));
+    s.face(&[[-0.64, 0.44, -0.78], [0.64, 0.44, -0.78], [0.64, 1.04, -0.78], [-0.64, 1.04, -0.78]], [0.0, 0.74, -0.76], &IRON.open(0.6));
+    s.face(&[[-0.64, 1.04, -0.78], [0.64, 1.04, -0.78], [0.64, 1.04, -0.74], [-0.64, 1.04, -0.74]], [0.0, 0.74, -0.76], &IRON.open(0.6));
+    s.face(&[[-0.56, 0.96, 0.42], [0.56, 0.96, 0.42], [0.56, 1.14, 0.42], [-0.56, 1.14, 0.42]], [0.0, 1.05, 0.60], &PLASTIC);
+    s.face(&[[-0.56, 1.14, 0.42], [0.56, 1.14, 0.42], [0.56, 1.14, 0.56], [-0.56, 1.14, 0.56]], [0.0, 0.90, 0.49], &PLASTIC);
+    s.face(&[[-0.48, 1.00, 0.415], [-0.24, 1.00, 0.415], [-0.24, 1.11, 0.415], [-0.48, 1.11, 0.415]], [-0.36, 1.05, 0.60], &FACE);
+    hare::tube(&mut s, [-0.36, 1.06, 0.48], [-0.36, 1.17, 0.21], 0.022, RUBBER, None);
+
+    // Roll-cage crossbars, bull-bar (to z = 1.80) and rear bumper (to z = -1.76).
+    hare::tube(&mut s, [-0.52, 1.82, 0.08], [0.52, 1.82, 0.08], 0.026, FRAME_TUBE, None);
+    hare::tube(&mut s, [-0.54, 1.86, -0.62], [0.54, 1.86, -0.62], 0.028, FRAME_TUBE, None);
+    hare::tube(&mut s, [0.0, 1.82, 0.08], [0.0, 1.86, -0.62], 0.020, FRAME_TUBE, None);
+    hare::tube(&mut s, [-0.60, 1.24, -0.66], [0.60, 1.24, -0.66], 0.022, FRAME_TUBE, None);
+    hare::tube(&mut s, [-0.42, 0.74, 1.77], [0.42, 0.74, 1.77], 0.030, FRAME_TUBE, None);
+    hare::tube(&mut s, [-0.46, 0.96, -1.64], [0.46, 0.96, -1.64], 0.024, FRAME_TUBE, None);
+    hare::tube(&mut s, [-0.50, 0.56, -1.734], [0.50, 0.56, -1.734], 0.026, FRAME_TUBE, None);
+
+    // Lamp mounting channel on the brow and inner cheeks behind the front shocks.
+    s.block([-0.435,1.838,0.047],[0.435,1.861,0.117],&FRAME_TUBE);
+    both(|h| {
+        let vent=|x,y,z|[h*x,y,z];
+        let centre=[0.,0.70,1.0];
+        s.face(&[vent(0.498,0.505,0.56),vent(0.355,0.445,1.44),vent(0.345,0.75,1.44),
+            vent(0.441,0.865,1.02),vent(0.503,0.967,0.56)],centre,&RUBBER);
+        for y in [0.709,0.768] {
+            s.face(&[vent(0.488,y,0.743),vent(0.432,y,1.081),vent(0.432,y+0.014,1.081),
+                vent(0.488,y+0.014,0.743)],centre,&FRAME_TUBE);
+        }
+    });
+
+    // Open rear engine core: iron crankcase, dark intake plenum and rear cooling fan shroud.
+    s.block([-0.24, 0.42, -1.46], [0.24, 0.82, -0.86], &IRON);
+    s.block([-0.22, 0.82, -1.36], [0.22, 1.00, -0.92], &DARK);
+    // Vented transaxle cover and contrasting lower guard.
+    s.slab(&[[-1.46,0.435,0.236],[-1.57,0.533,0.18],[-1.57,0.78,0.18],[-1.46,0.825,0.236]],&RUBBER,&IRON);
+    for i in 0..5 {
+        let y=0.59+i as f32*0.034;
+        s.face(&[[-0.13,y,-1.573],[0.13,y,-1.573],[0.13,y+0.013,-1.573],[-0.13,y+0.013,-1.573]], [0.,0.67,-1.4],&STEEL);
+    }
+    both(|h| {
+        hare::tube(&mut s,[0.46*h,0.56,-1.73],[0.10*h,0.423,-1.61],0.024,PAINT,None);
+    });
+    s.face(&[[-0.20, 1.835, -0.652], [0.20, 1.835, -0.652], [0.20, 1.885, -0.652], [-0.20, 1.885, -0.652]], [0.0, 1.86, -0.40], &TAIL);
+
+    both(|h| {
+        // Tunnel wall, painted side pods (width 1.55), lower rock-guard stripe and rear intake cheeks.
+        s.face(&[[0.10 * h, 0.44, -0.76], [0.10 * h, 0.44, 0.50], [0.10 * h, 0.72, 0.50], [0.10 * h, 0.72, -0.76]], [0.0, 0.58, -0.10], &PLASTIC);
+        // Tubular spaceframe: A-pillar, roof rail, B-hoop, fastback engine stay, rear frame, door rail and nose stay.
+        hare::tube(&mut s, [0.58 * h, 1.10, 0.60], [0.52 * h, 1.82, 0.08], 0.026, FRAME_TUBE, None);
+        hare::tube(&mut s, [0.52 * h, 1.82, 0.08], [0.54 * h, 1.86, -0.62], 0.026, FRAME_TUBE, None);
+        hare::tube(&mut s, [0.64 * h, 0.84, -0.68], [0.54 * h, 1.86, -0.62], 0.028, FRAME_TUBE, None);
+        hare::tube(&mut s, [0.54 * h, 1.86, -0.62], [0.46 * h, 0.96, -1.64], 0.026, FRAME_TUBE, None);
+        hare::tube(&mut s, [0.46 * h, 0.96, -1.64], [0.48 * h, 0.56, -1.734], 0.024, FRAME_TUBE, None);
+        hare::tube(&mut s, [0.52 * h, 0.54, -0.76], [0.48 * h, 0.56, -1.734], 0.024, FRAME_TUBE, None);
+        hare::tube(&mut s, [0.64 * h, 0.86, 0.54], [0.66 * h, 0.96, -0.66], 0.022, FRAME_TUBE, None);
+        hare::tube(&mut s, [0.54 * h, 0.94, 0.62], [0.40 * h, 0.74, 1.77], 0.024, FRAME_TUBE, None);
+
+        // Bucket seats, cylinder banks, exhaust headers, upswept stinger pipes, bull-bar spot lamps and brake lights.
+        bucket(&mut s, h);
+        side(&mut s, h, [0.22, 0.38], [0.66, 0.88], [-1.40, -0.92], &STEEL);
+        hare::tube(&mut s, [0.30 * h, 0.70, -1.18], [0.15 * h, 0.74, -1.48], 0.024, EXHAUST, None);
+        hare::tube(&mut s, [0.15 * h, 0.74, -1.46], [0.17 * h, 0.88, -1.74], 0.042, STEEL, Some(&RUBBER));
+
+        s.block([0.36 * h - 0.10, 0.93, -1.69], [0.36 * h + 0.10, 1.00, -1.63], &TAIL);
+    });
+    s
+}
+
+pub(super) mod tour;
+
+/// Open single-seater. Axles meet the four independently animated slicks.
+pub fn kart() -> Solid {
+    let mut s = Solid::default();
+    s.block([-0.31, 0.09, -0.47], [0.31, 0.125, 0.76], &IRON);
+    for z in [-0.46, 0.61] {
+        s.limb([-0.52, 0.15, z], [0.52, 0.15, z], [0.035; 2], &STEEL);
+    }
+    both(|h| {
+        let x = 0.29 * h;
+        s.limb([x, 0.16, -0.61], [x, 0.16, 0.88], [0.031; 2], &PAINT);
+        s.limb([x, 0.15, 0.48], [0., 0.44, 0.25], [0.019; 2], &STEEL);
+        side(&mut s, h, [0.33, 0.57], [0.11, 0.29], [-0.22, 0.38], &PAINT);
+        side(&mut s, h, [0.34, 0.575], [0.16, 0.21], [-0.23, 0.39], &WHITE);
+
+    });
+    // Swept, rolled nose with an undertray. Front tyres remain exposed.
+    let nose = |i: i32, y: f32, dz: f32| {
+        let t = i as f32 / 8.;
+        [0.559*t,y,0.971-0.117*t*t+dz]
+    };
+    for i in -8..8 {
+        let section = [(0.09,-0.074),(0.096,0.),(0.13,0.),(0.224,-0.01),(0.25,-0.041),(0.249,-0.096),(0.11,-0.12)];
+        for (j,pair) in section.windows(2).enumerate() {
+            let [(y,z),(v,w)] = [pair[0],pair[1]];
+            let finish = match j { 0|1 => &RUBBER, 3 if (-2..2).contains(&i) => &WHITE, _ => &PAINT };
+            s.face(&[nose(i,y,z),nose(i+1,y,z),nose(i+1,v,w),nose(i,v,w)],nose(i,0.16,-0.055),finish);
+        }
+    }
+    both(|h| {
+        s.limb([0.045*h,0.255,0.54],[0.44*h,0.185,0.61],[0.011;2], &STEEL);
+        side(&mut s,h,[0.335,0.574],[0.09,0.128],[-0.24,0.4],&RUBBER);
+        side(&mut s,h,[0.364,0.51],[0.285,0.297],[-0.159,0.254],&IRON);
+        for i in 0..6 {
+            let z = -0.128+i as f32*0.061;
+            side(&mut s,h,[0.374,0.50],[0.296,0.305],[z,z+0.012],&STEEL);
+        }
+    });
+    s.block([-0.21, 0.13, -0.39], [0.21, 0.22, 0.04], &SEAT);
+    // Bucket curves around the ribs and kicks back under the shoulders.
+    let back = |i:u32,j:u32| {
+        let x = i as f32/5.-1.;
+        let (y,w,z) = [(0.17,0.19,-0.35),(0.32,0.21,-0.395),(0.54,0.224,-0.427),(0.644,0.197,-0.438),
+            (0.674,0.177,-0.448)][j as usize];
+        [w*x,y-0.038*x*x,z+0.137*x*x]
+    };
+    s.skin([10,3],back,[0.,0.42,-0.2],&SEAT);
+    s.skin([10,1],|i,j|back(i,j+3),[0.,0.42,-0.2],&PAINT);
+    both(|h|{
+        s.limb([h*0.13,0.18,-0.48],[h*0.163,0.51,-0.366],[0.015;2],&STEEL);
+    });
+    s.limb([0., 0.15, 0.58], [0., 0.51, 0.21], [0.023; 2], &STEEL);
+    s.block([-0.13, 0.34, 0.39], [0.13, 0.51, 0.455], &PAINT);
+    for x in [-0.059, 0.059] {
+        s.block([x-0.048, 0.377, 0.38], [x+0.048, 0.473, 0.39], &RUBBER);
+    }
+    s
+}
+
+/// A bent rear impact guard, finned single cylinder and expansion pipe.
+/// Keep these in one draw on both views, including the parked kart.
+pub fn kart_tail() -> Solid {
+    let mut s = Solid::default();
+    let guard = |i:u32,j:u32| {
+        let x:f32 = [-0.55,-0.53,-0.47,-0.35,-0.22,0.,0.22,0.35,0.47,0.53,0.55][i as usize];
+        let (y,z) = [(0.099,0.044),(0.109,0.),(0.146,-0.009),(0.207,-0.009),(0.228,0.006),
+            (0.231,0.054),(0.182,0.069),(0.099,0.044)][j as usize];
+        let curl = ((x.abs()-0.4).max(0.)/0.15).powi(2);
+        [x,y+0.03*curl,-0.765+z+0.078*curl]
+    };
+    for (j,finish) in [RUBBER,RUBBER,PAINT,WHITE,PAINT,IRON,RUBBER].iter().enumerate() {
+        s.skin([10,1],|i,k|guard(i,j as u32+k),[0.,0.16,-0.739],finish);
+    }
+    for i in [0,10] {
+        s.face(&(0..7).map(|j|guard(i,j)).collect::<Vec<_>>(),[0.,0.17,-0.7],&RUBBER);
+    }
+    // The outer lamps mark the width of an occupied kart after dusk and
+    // brighten under braking. Only the centre strip is brake-only, so the
+    // signal changes shape even when the driver can't distinguish reds.
+    both(|h| {
+        s.limb([0.2*h,0.15,-0.49],[0.31*h,0.17,-0.72],[0.022;2],&IRON);
+        side(&mut s,h,[0.287,0.463],[0.137,0.209],[-0.782,-0.748],&RUBBER);
+        side(&mut s,h,[0.298,0.452],[0.148,0.198],[-0.789,-0.781],&TAIL);
+    });
+    s.block([-0.143,0.15,-0.782],[0.143,0.202,-0.761],&RUBBER);
+    s.block([-0.133,0.159,-0.789],[0.133,0.193,-0.781],&ink(TAIL.color,Stuff::StopStrip));
+    hare::tube(&mut s,[0.306,0.18,-0.394],[0.306,0.465,-0.394],0.091,IRON,Some(&PAINT));
+    for i in 0..5 {
+        let y = 0.307 + i as f32*0.028;
+        hare::tube(&mut s,[0.306,y,-0.394],[0.306,y+0.01,-0.394],0.108,STEEL,Some(&IRON));
+    }
+    hare::tube(&mut s,[0.306,0.46,-0.394],[0.306,0.508,-0.394],0.024,RUBBER,Some(&RUBBER));
+    let bronze = ink([0.33,0.166,0.072],Stuff::Brushed);
+    hare::tube(&mut s,[0.306,0.345,-0.43],[0.267,0.322,-0.599],0.033,bronze,None);
+    hare::tube(&mut s,[0.293,0.322,-0.593],[-0.285,0.322,-0.593],0.069,IRON,Some(&STEEL));
+    for x in [-0.248,0.087,0.238] {
+        hare::tube(&mut s,[x,0.322,-0.593],[x+0.023,0.322,-0.593],0.072,STEEL,None);
+    }
+    hare::tube(&mut s,[-0.25,0.322,-0.593],[-0.326,0.327,-0.732],0.037,STEEL,Some(&RUBBER));
+    // Separate induction bell on the driver's left.
+    hare::tube(&mut s,[-0.296,0.215,-0.32],[-0.296,0.37,-0.49],0.071,RUBBER,Some(&DARK));
+    hare::tube(&mut s,[-0.296,0.37,-0.49],[-0.296,0.391,-0.514],0.048,PAINT,Some(&RUBBER));
+    s
+}
+
+/// Stamped flanks. Form the wheel openings from the axle locations, keeping
+/// the inner liner behind the tyre even with the suspension compressed.
+pub fn fenders() -> Solid {
+    let mut s = Solid::default();
+    both(|h| {
+        let outer = |z: f32, y: f32| [h * (0.982 - (z-2.26).max(0.) * 0.22), y, z];
+        for axle in [-1.98, 1.62] {
+            let rim = |i: i32, r: f32, x: f32| {
+                let (sn,cs) = (i as f32 * std::f32::consts::PI / 14.).sin_cos();
+                [x*h, 0.405 + r*sn, axle - r*cs]
+            };
+            s.skin([14, 1], |i, band| if band == 0 { rim(i as i32,0.517,1.036) }
+                else { rim(i as i32,0.588,0.982) }, [0.,0.405,axle], &PAINT);
+            for i in 0..14 {
+                let j = i+1;
+                let inside = [0.,0.4,axle];
+                s.face(&[rim(i,0.475,0.62),rim(i,0.475,1.028),rim(j,0.475,1.028),rim(j,0.475,0.62)], [0.,1.3,axle], &RUBBER.open(0.23));
+                s.face(&[rim(i,0.475,1.028),rim(j,0.475,1.028),rim(j,0.517,1.036),rim(i,0.517,1.036)], inside,&IRON);
+
+                let a = rim(i,0.588,0.982);
+                let b = rim(j,0.588,0.982);
+                s.face(&[a,b,outer(b[2],1.01),outer(a[2],1.01)],inside,&PAINT);
+            }
+        }
+        for (a,b) in [(-3.04,-2.568),(-1.392,-0.795),(-0.724,1.032),(2.208,2.61)] {
+            let profile = [(0.405,-0.056),(0.555,-0.009),(0.625,0.),(0.663,-0.012),(0.968,0.),(1.01,0.)];
+            for (start, rows) in [(0,2),(2,1),(3,2)] {
+                s.skin([1,rows],|i,j| {
+                    let (y,x) = profile[(start+j) as usize];
+                    let mut p = outer(if i == 0 {a} else {b},y);
+                    p[0] += x*h;
+                    p
+                },[0.,0.62,a],&PAINT.open(if start == 0 {0.65} else {1.}));
+            }
+        }
+        for (a,b) in [(-3.04,-0.795),(-0.724,0.96),(0.96,1.30),(1.30,2.26),(2.26,2.61)] {
+            let point = |z: f32, i: usize| {
+                let fall = (z-1.30).max(0.) * 0.095;
+                let (x,y) = [(0.,1.01),(-0.007,1.054-fall*0.28),(-0.034,1.103-fall*0.6),(-0.082,1.14-fall)][i];
+                let mut p = outer(z,y);
+                p[0]+=h*x;
+                p
+            };
+            s.skin([1,3], |i,j| point(if i == 0 { a } else { b }, j as usize), [0.,0.62,a], &PAINT);
+            if a >= 0.96 {
+                let hood = |z,i| {
+                    let mut p=point(z,3);
+                    let (width,rise)=[(1.,0.),(0.86,0.034),(0.71,0.033),(0.66,0.017),(0.,0.037)][i];
+                    p[0]*=width; p[1]+=rise; p
+                };
+                for (start,rows) in [(0,2),(2,1),(3,1)] {
+                    s.skin([1,rows],|i,j|hood(if i == 0 {a} else {b},(j+start) as usize),[0.,0.52,a],&PAINT);
+                }
+            }
+        }
+    });
+    s
+}
+
+/// Low seating position, bent knees and a closed visor. Arms move with the wheel.
+pub fn racer() -> Solid {
+    let mut s = Solid::default();
+    let suit = ink([0.021,0.037,0.065], Stuff::Dull);
+    let trim = own(1.,Stuff::Paint);
+    let chest = |i:u32,j:u32| {
+        let (y,w,d,z) = [(0.057,0.158,0.093,0.015),(0.24,0.145,0.119,0.004),
+            (0.415,0.186,0.126,-0.008),(0.487,0.211,0.123,-0.008),
+            (0.513,0.203,0.116,-0.01),(0.544,0.178,0.099,-0.009),(0.574,0.087,0.074,0.)][j as usize];
+        let (sn,cs) = (i as f32*core::f32::consts::TAU/12.).sin_cos();
+        [sn*w,y,cs*d+z]
+    };
+    s.skin([12,3],chest,[0.,0.32,0.],&suit);
+    s.skin([12,1],|i,j|chest(i,j+3),[0.,0.32,0.],&WHITE);
+    s.skin([12,2],|i,j|chest(i,j+4),[0.,0.32,0.],&trim);
+    both(|h| {
+        // Share rings across the knee so the fabric
+        // stays closed at the bend. Angles are section tilts around X.
+        let section = |i:u32,(x,y,z,r,tilt):(f32,f32,f32,f32,f32)| {
+            let (sn,cs) = (i as f32*core::f32::consts::TAU/6.).sin_cos();
+            let (sy,cy) = tilt.sin_cos();
+            [h*(x+sn*r),y+cs*r*cy,z+cs*r*sy]
+        };
+        let leg = [(0.103,0.08,0.026,0.094,-0.24),(0.124,0.19,0.38,0.079,0.14),
+            (0.151,-0.04,0.734,0.048,0.59)];
+        s.skin([6,2],|i,j|section(i,leg[j as usize]),[h*0.124,0.19,0.38],&suit);
+        s.limb([h*0.151,-0.04,0.73],[h*0.151,0.083,0.79],[0.05;2],&RUBBER);
+        s.limb([h*0.11,0.13,0.132],[h*0.125,0.536,0.084],[0.022;2],&trim);
+    });
+    hare::tube(&mut s,[0.,0.52,0.],[0.,0.64,0.015],0.081,RUBBER,None);
+    // Full-face shell with a swept chin, smoked eye port and a continuous brow stripe.
+    let lid = |i:u32,j:u32| {
+        let (y,w,d,z) = [(0.574,0.104,0.118,0.024),(0.596,0.124,0.151,0.034),
+            (0.667,0.143,0.164,0.027),(0.754,0.143,0.153,0.016),
+            (0.781,0.136,0.147,0.011),(0.824,0.112,0.124,0.006),
+            (0.861,0.061,0.071,0.),(0.87,0.012,0.014,0.)][j as usize];
+        let (sn,cs) = (i as f32*core::f32::consts::TAU/16.).sin_cos();
+        [sn*w,y-0.022*cs.max(0.)*if j<3 {1.} else {0.},cs*d+z]
+    };
+    let centre = [0.,0.72,0.];
+    for (j,finish) in [RUBBER,trim,WHITE,trim,WHITE,trim,trim].iter().enumerate() {
+        let ring = |i,k|lid(i,j as u32+k);
+        if j==2 {
+            s.skin([8,1],|i,k|ring(i+4,k),centre,finish);
+            s.skin([8,1],|i,k|ring((i+12)%16,k),centre,&GLASS);
+        } else {
+            s.skin([16,1],ring,centre,finish);
+        }
+    }
+    for j in [0,7] {
+        s.face(&(0..16).map(|i|lid(i,j)).collect::<Vec<_>>(),centre,if j==0 {&RUBBER} else {&trim});
+    }
+    s
+}
+
+/// A shallow V in plan. The chrome surround stands proud of the dark
+/// cooling fins. Each outboard lens sits in a separate stepped reflector.
+pub fn nose() -> Solid {
+    let mut s = Solid::default();
+    let shadow = RUBBER.open(0.28);
+    let centre = [0., 0.74, 2.15];
+    let front = |x:f32| 2.67 - 0.068*x*x - 0.32*(x.abs()-0.75).max(0.);
+    let p = |x:f32,y:f32,d:f32| [x,y,front(x)+d];
+    // Rolled bumper with turned-back corners, a chin and a narrow top ledge.
+    let cross = [(0.31,-0.125),(0.352,-0.028),(0.393,0.018),(0.528,0.043),(0.57,0.027),(0.602,-0.046),(0.61,-0.17)];
+    let shell = |i:u32,j:u32| {
+        let x:f32 = [-0.973,-0.947,-0.881,-0.71,-0.47,0.,0.47,0.71,0.881,0.947,0.973][i as usize];
+        let (y,d) = cross[j as usize];
+        let tip = (x.abs()-0.88).max(0.)/0.093;
+        p(x,y+0.039*tip,d-0.145*tip*tip)
+    };
+    s.skin([10,2],shell,centre,&IRON);
+    s.skin([10,4],|i,j|shell(i,j+2),centre,&STEEL);
+    for i in [0,10] {
+        let rim: Vec<_> = (0..7).map(|j|shell(i,j)).collect();
+        s.face(&rim,centre,&IRON);
+    }
+    // Recesses and pressed grille surround. Change depths at the lip.
+    let outline = [(0.,0.609),(0.446,0.61),(0.523,0.668),(0.546,0.944),(0.507,1.004),(0.,1.012)];
+    both(|h| {
+        let ring = |i:usize,scale:f32,d:f32| {
+            let (x,y)=outline[i];
+            p(h*x*scale,0.81+(y-0.81)*scale,d)
+        };
+        for (outer,inner,ink) in [((1.0,-0.067),(1.0,0.012),DARK),((1.0,0.012),(0.93,0.026),STEEL),((0.93,0.026),(0.90,-0.021),IRON)] {
+            for i in 0..5 {
+                let at = |k,(scale,d)| ring(k,scale,d);
+                s.face(&[at(i,outer),at(i+1,outer),at(i+1,inner),at(i,inner)],centre,&ink);
+            }
+        }
+        s.face(&(0..6).map(|i|ring(i,0.91,-0.022)).collect::<Vec<_>>(),centre,&shadow);
+        for row in 0..7 {
+            let y = 0.672+0.045*row as f32;
+            let x = h*if row == 0 {0.401} else {0.461};
+            s.face(&[p(0.,y,0.),p(x,y,0.),p(x,y+0.014,-0.008),p(0.,y+0.014,-0.008)],centre,
+                   if row == 3 {&STEEL} else {&IRON});
+        }
+        // The aperture wraps from the upper grille to the side marker.
+        let strip = |s:&mut Solid, a:f32,b:f32,lo:f32,hi:f32,d:f32,ink:&Ink| {
+            s.face(&[p(h*a,lo,d),p(h*b,lo,d),p(h*b,hi,d),p(h*a,hi,d)],centre,ink);
+        };
+        strip(&mut s,0.45,0.913,0.561,1.016,-0.036,&PAINT);
+        strip(&mut s,0.538,0.906,0.697,0.98,-0.008,&shadow);
+        strip(&mut s,0.55,0.889,0.939,0.962,0.012,&LAMP);
+        strip(&mut s,0.86,0.897,0.746,0.938,0.01,&AMBER);
+        strip(&mut s,0.552,0.853,0.708,0.724,0.01,&STEEL);
+        for cx in [0.633,0.779] {
+            let lens = |i:u32,r:f32,d:f32| {
+                let (sn,cs) = (i as f32*std::f32::consts::TAU/10.).sin_cos();
+                p(h*(cx+cs*r),0.83+sn*r,d)
+            };
+            for i in 0..10 {
+                s.face(&[lens(i,0.071,0.011),lens(i+1,0.071,0.011),lens(i+1,0.05,0.003),lens(i,0.05,0.003)],centre,&STEEL);
+            }
+            s.face(&(0..10).map(|i|lens(i,0.051,0.004)).collect::<Vec<_>>(),centre,&GLASS);
+            s.face(&(0..8).map(|i|p(h*(cx+0.029*(i as f32*std::f32::consts::FRAC_PI_4).cos()),0.83+0.029*(i as f32*std::f32::consts::FRAC_PI_4).sin(),0.009)).collect::<Vec<_>>(),centre,&LAMP);
+        }
+        // Bumper inserts and two small recovery eyes.
+        strip(&mut s,0.24,0.676,0.416,0.52,0.055,&RUBBER);
+        strip(&mut s,0.501,0.613,0.438,0.493,0.059,&LAMP);
+        side(&mut s,h,[0.37,0.446],[0.286,0.362],[2.55,2.66],&IRON);
+        strip(&mut s,0.,0.161,0.414,0.531,0.056,&WHITE);
+        s.face(&[p(0.,0.748,0.034),p(h*0.11,0.816,0.034),p(0.,0.87,0.034)],centre,&STEEL);
+        s.face(&[p(0.,0.771,0.037),p(h*0.074,0.816,0.037),p(0.,0.846,0.037)],centre,&DARK);
+    });
     s
 }

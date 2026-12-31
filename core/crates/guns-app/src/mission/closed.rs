@@ -22,10 +22,10 @@ use guns_flight::{Power, Stick};
 /// How many times round before the one that is a full stop, that one included.
 pub const LAPS: usize = 3;
 /// Miles out going back, and from the end of the runway with the wings level again, and feet up there.
-pub const GAP: [f64; 2] = [1.1, 1.3];
+pub const GAP: [f64; 2] = guns_core::frame::swift_card::DOWNWIND_NM;
 pub const ROLLED_OUT: [f64; 2] = [1.0, 1.3];
 /// Degrees of bank in the last turn. Whoever needs more goes around: AETCMAN 11-248, 5.8.3.7.
-pub const BANK: f64 = 45.0;
+pub const BANK: f64 = guns_core::frame::swift_card::MAX_BANK_DEG;
 /// Feet past the end of the runway to touch down at. The flying manual allows 1,500.
 pub const TOUCH: [f64; 2] = [150.0, 1_000.0];
 /// Feet a minute downward at which it is not a poor turn any more but an emergency: 4.16.1.3.
@@ -111,6 +111,7 @@ pub struct Closed {
     pub age: f64,
     hand: Hand,
     steady: f64,
+    wheels_locked: bool,
     round: bool,
     /// Where he is, in runway terms: metres along, out to the side he turns to, and up.
     pub at: [f64; 3],
@@ -134,6 +135,7 @@ impl Closed {
             age: 0.0,
             hand: Hand::default(),
             steady: 0.0,
+            wheels_locked: false,
             round: false,
             at: [0.0; 3],
             hurried: false,
@@ -178,7 +180,7 @@ impl Closed {
 
     /// The call he has to make in the last turn, once he is in it.
     pub fn is_due(&self) -> bool {
-        self.leg == Leg::Base && self.age > 1.0 && !self.now.called
+        self.leg == Leg::Base && self.age > 1.0 && self.wheels_locked && !self.now.called
     }
     pub fn talk(&mut self) {
         if self.is_due() {
@@ -246,6 +248,7 @@ impl Closed {
             self.now.way.push([self.at[0] as f32, self.at[1] as f32]);
         }
         let locked = jet.gear_locked();
+        self.wheels_locked = locked;
         let jet_way = runway.off_heading(jet.vel.heading());
         self.coming = self.coming(jet.vel.length(), jet.lift_bank().abs(), jet_way.abs());
         let sinking = -jet.vel.y / FT * 60.0;
@@ -369,10 +372,10 @@ impl Closed {
         }
         if rolling {
             let up = flight.leg() == Leg::Rotate && !stays;
-            return Intent::Thumb(Thumb { touching: up, x: 0.0, y: if up { -0.7 } else { 0.0 }, speed: 0.0, go: !stays });
+            return Intent::Thumb(Thumb { touching: up, x: 0.0, y: if up { -0.7 } else { 0.0 }, speed: 0.0, go: !stays, lifts: false, faster: 0.0 });
         }
         let Some(mut guide) = flight.guide() else { return intent };
-        let nudge = |k: f64| Intent::Thumb(Thumb { touching: true, x: k * x, y: -k * pull, speed: guide.speed, go: false });
+        let nudge = |k: f64| Intent::Thumb(Thumb { touching: true, x: k * x, y: -k * pull, speed: guide.speed, go: false, lifts: false, faster: 0.0 });
         let side = self.side();
         match self.leg {
             Leg::Final => return nudge(1.0),
@@ -415,7 +418,7 @@ impl Closed {
                 if once(&mut t.wheels, self.age > ASKS && !self.now.called) {
                     b.speech.say(words.say("closed.wheels", &[]));
                 }
-                if once(&mut t.cleared, self.now.called && b.speech.is_quiet()) {
+                if once(&mut t.cleared, self.now.called && self.wheels_locked && b.speech.is_quiet()) {
                     b.speech.say(words.say(if last { "closed.land" } else { "closed.cleared" }, &[]));
                     b.speech.say(words.say(if last { "closed.land-back" } else { "closed.cleared-back" }, &[]));
                 }
@@ -430,18 +433,20 @@ impl Closed {
         let way = if left { "LEFT" } else { "RIGHT" };
         let lean = match device {
             Device::Pad => format!("STICK {way}, AND BACK"),
-            Device::Remote | Device::Touch if helped => format!("THUMB {way}, AND HOLD"),
-            Device::Remote | Device::Touch => format!("THUMB {way}, AND BACK"),
+            Device::Remote => format!("RING {way}, AND TOWARD YOU"),
+            Device::Touch if helped => format!("THUMB {way}, AND HOLD"),
+            Device::Touch => format!("THUMB {way}, AND BACK"),
             _ => format!("HOLD {way} AND DOWN"),
         };
         let turn = match device {
             Device::Pad => format!("STICK {way}"),
-            Device::Remote | Device::Touch => format!("THUMB {way}"),
+            Device::Remote => format!("RING {way}"),
+            Device::Touch => format!("THUMB {way}"),
             _ => format!("HOLD {way}"),
         };
         let power = match device {
             Device::Pad => "HOLD RT",
-            Device::Remote => "PRESS THE TOP",
+            Device::Remote => "HOLD THE MIDDLE",
             Device::Touch => "HOLD +",
             _ => "HOLD W",
         };
@@ -455,7 +460,7 @@ impl Closed {
         let high = jet.pos.y / FT - level;
         let less = match device {
             Device::Pad => "HOLD LT",
-            Device::Remote => "PRESS THE BOTTOM",
+            Device::Remote => "HOLD PLAY / PAUSE",
             Device::Touch => "HOLD -",
             _ => "HOLD S",
         };
@@ -468,6 +473,11 @@ impl Closed {
             Leg::Downwind if !helped && jet.surfaces.gear == 0.0 && device != Device::Touch => (format!("WHEELS DOWN: {wheels}"), false),
             Leg::Downwind if self.is_at_the_perch() => (format!("TURN IN: {turn}"), false),
             Leg::Base if sinking > SINKS => (format!("SINKING TOO FAST. WINGS LEVEL, {power}"), true),
+            Leg::Base | Leg::Final if !self.wheels_locked && jet.surfaces.gear > 0.0 => ("GEAR MOVING".into(), true),
+            Leg::Base | Leg::Final if !self.wheels_locked => {
+                let words = if helped || device == Device::Touch { "GEAR UP".into() } else { format!("LOWER GEAR  {wheels}") };
+                (words, true)
+            }
             Leg::Base if self.age > 3.0 && self.steady.round() > BANK => (format!("TOO STEEP. GO AROUND: {power}"), true),
             _ => return None,
         })

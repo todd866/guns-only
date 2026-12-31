@@ -11,7 +11,6 @@
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <script>
-    // Links to one of the classic game's missions, from its own pages or from outside.
     if (/[?&](program|mission|menu)=/.test(location.search)) location.replace("/classic.html" + location.search);
   </script>
   <style>
@@ -27,35 +26,53 @@
     a { color: inherit; }
     #bar { width: min(320px, 60vw); height: 3px; background: #ffffff33; border-radius: 2px; overflow: hidden; }
     #bar i { display: block; height: 100%; width: 0; background: #fff; }
-    #full { position: fixed; right: 16px; top: 14px; opacity: 0; transition: opacity .3s; background: #0008; color: #fff; border: 1px solid #fff5;
-      border-radius: 8px; padding: 7px 13px; font: inherit; font-size: 14px; cursor: pointer; }
-    #full.wanted { opacity: 1; }
-    /* A finger on this page flies, and does nothing else to it. */
+    button,#lever b {
+      color: white; border: 1px solid #fff6; border-radius: 18px;
+      background: linear-gradient(150deg,#ffffff1f,transparent 55%) #071422ad;
+      backdrop-filter: blur(10px) saturate(1.4);
+      box-shadow: inset 0 1px #fff5,inset 0 -1px #fff2,0 2px 6px #00142840;
+    }
+    @media (prefers-reduced-transparency:reduce),(prefers-contrast:more) {
+      button,#lever b { background:#101c29; backdrop-filter:none; border-color:white; }
+    }
+    button.down,button:active { background:#d6ecfa; color:#101821; }
+    #full,#tracking button { font:14px system-ui; padding:7px 12px; cursor:pointer; }
+    #full { position:fixed; right:16px; top:14px; opacity:0; transition:opacity .3s; }
+    #karts { position:fixed; top:14px; left:16px; padding:7px 12px; font:700 14px system-ui; background:#102135ea; color:#ffdf89; text-decoration:none; border-radius:6px; }
+    #full.wanted, #full:focus-visible { opacity: 1; }
+    #tracking { position: fixed; top: 14px; right: 132px; display: flex; gap: 6px; opacity: 0; pointer-events: none; }
+    #tracking[hidden] { display: none; }
+    #full.wanted + #tracking, #tracking:focus-within, #tracking:hover,
+    #tracking:has([aria-pressed="true"]), #tracking:has([data-error]) { opacity: 1; pointer-events: auto; }
+    @media (max-width: 540px) { #tracking { right: 8px; top: 56px; } }
     html, body, canvas { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none;
       -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
     #edges { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right)
       env(safe-area-inset-bottom) env(safe-area-inset-left); }
-    #speed { position: fixed; right: calc(10px + env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); display: grid;
-      gap: 10px; justify-items: center; font-size: 10px; letter-spacing: .1em; color: #fffc; text-shadow: 0 0 3px #000; animation: come .6s; }
-    #speed button { width: 48px; height: 48px; padding: 0; border-radius: 50%; border: 1.5px solid #fff8; background: #0004; color: #fffd;
-      font: 300 28px/1 ui-sans-serif, system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
-    @media (orientation: portrait) { #speed { top: 66%; } }
-    #speed span { text-transform: uppercase; }
-    #speed button.down { background: #fff6; }
-    /* Steering by tilt: the lever under the left thumb, and three buttons under the right. */
-    #tilting { touch-action: none; -webkit-user-select: none; user-select: none; animation: come .6s; }
-    #lever, #small { position: fixed; top: 58%; transform: translateY(-50%); touch-action: none; }
-    #lever { left: calc(4px + env(safe-area-inset-left)); width: 60px; height: 208px; display: grid; justify-items: center;
-      font-size: 10px; letter-spacing: .1em; color: #fffc; text-shadow: 0 0 3px #000; }
+    #speed, #small, #lever { position: fixed; top: 58%; transform: translateY(-50%); display: grid; touch-action: none; }
+    #speed, #small { right: calc(10px + env(safe-area-inset-right)); }
+    #speed, #lever { justify-items: center; font-size: 10px; letter-spacing: .1em; color: #fffc; text-shadow: 0 0 3px #000; }
+    #speed, #tilting { -webkit-user-select: none; user-select: none; touch-action: none; animation: come .6s; }
+    #speed { top: 50%; gap: 10px; }
+    #speed button,#small button { padding:0; touch-action:none; }
+    #speed button { width: 48px; height: 48px; border-radius: 50%; font: 300 28px/1 system-ui; }
+    #speed.fight button { font:bold 12px system-ui; }
+    #speed.fight { gap: 18px; }
+    #speed.fight span, #speed:not(.fight) #brake { display: none; }
+    #speed #brake { position: absolute; top: calc(100% + 18px); right: 0; font-size: 11px; }
+    #speed #brake.down { background: #ffb13b; border-color: #ffdca3; color: #101821; }
+    #lever { left: calc(4px + env(safe-area-inset-left)); width: 60px; height: 208px; }
     #lever i { position: relative; width: 4px; height: 168px; border-radius: 2px; background: #fff6; box-shadow: 0 0 3px #0008; }
+    #lever.fight i { background: linear-gradient(#ff9f0a 50%, #fff6 50%); }
+    #lever.fight b { display: grid; place-items: center; color: white; font: 700 11px/1 system-ui; letter-spacing: normal; }
+    #lever.fight b.hot { color: #ffaf36; border-color: #ff9f0a; }
     #lever i::before { content: ""; position: absolute; left: -9px; width: 22px; top: 50%; height: 2px; background: #fffa; }
-    #lever b { position: absolute; left: 50%; bottom: calc(var(--at, 0) * 100%); width: 44px; height: 26px; margin: 0 0 -13px -22px; border-radius: 8px;
-      background: #0b1420cc; border: 1.5px solid #fffc; }
-    #small { right: calc(10px + env(safe-area-inset-right)); display: grid; gap: 8px; }
-    #small button { width: 64px; height: 46px; padding: 0; border-radius: 12px; border: 1.5px solid #fff8; background: #0004; color: #fffd;
-      font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .06em; touch-action: none; }
-    #small button.down { background: #fff6; }
-    @media (orientation: portrait) { #lever, #small { top: 66%; } }
+    #lever.fight i::after { content: ""; position: absolute; left: -9px; width: 22px; top: -1px; height: 2px;
+      background: #ff9f0a; box-shadow: 0 126px #fffa, 0 168px #ff9f0a; z-index: -1; }
+    #lever b { position: absolute; left: 50%; bottom: calc(var(--at, 0) * 100%); width: 44px; height: 26px; margin: 0 0 -13px -22px; border-radius:10px; }
+    #small { gap: 8px; }
+    #small button { width: 64px; height: 46px; border-radius: 12px; font: 600 11px/1 system-ui; letter-spacing: .06em; }
+    @media (orientation: portrait) { #speed, #lever, #small { top: 66%; } }
     @keyframes come { from { opacity: 0; } }
     [hidden] { display: none !important; }
   </style>
@@ -71,9 +88,10 @@
     <button id="faster" aria-label="Faster">+</button>
     <span aria-hidden="true">SPEED</span>
     <button id="slower" aria-label="Slower">&minus;</button>
+    <button id="brake" aria-label="Hold speed brake">BRAKE</button>
   </div>
   <div id="tilting" hidden>
-    <div id="lever" role="slider" aria-label="Lever"><i><b></b></i><span aria-hidden="true">POWER</span></div>
+    <div id="lever" role="slider" aria-label="Power"><i><b></b></i><span aria-hidden="true">POWER</span></div>
     <div id="small">
       <button id="view">VIEW</button>
       <button id="gear">WHEELS</button>
@@ -82,6 +100,11 @@
   </div>
   <div id="edges"></div>
   <button id="full" hidden>Full screen</button>
+  <div id="tracking" hidden>
+    <button id="track" title="Camera head tracking (Alt+K). With camera off, drag to look and release to center.">Head tracking</button>
+    <button id="recenter" title="Recenter (Alt+J)" hidden>Recenter</button>
+  </div>
+  <a id="karts" href="./karts/" hidden>North apron · Karts</a>
   <noscript>This game needs JavaScript.</noscript>
   <!-- build.sh puts the scripts in a folder named after what is in them. -->
   <script type="module" src="./play/CODE/main.js"></script>

@@ -96,40 +96,39 @@ pub fn wgsl() -> String {
         .iter()
         .map(|b| {
             let (s, c) = (sin(deg(b.heading_deg)), cos(deg(b.heading_deg)));
-            format!("Bar(vec2f({:.1}, {:.1}), vec2f({s:.8}, {c:.8}), {:.1}, {:.2}, {:.3}, {:.3})", b.from[0], b.from[1], b.length, b.width * 0.5, b.soft_after, b.stones)
+            format!("on_bar(place, Bar(vec2f({:.1}, {:.1}), vec2f({s:.8}, {c:.8}), {:.1}, {:.2}, {:.3}, {:.3}))", b.from[0], b.from[1], b.length, b.width * 0.5, b.soft_after, b.stones)
         })
         .collect();
     let edge = |f: fn(f64, f64) -> f64, k: usize, far: f64| BARS.iter().flat_map(|b| [b.from[k], b.point(b.length, 0.0)[k]]).reduce(f).unwrap_or(0.0) + far;
     format!(
         "struct Bar {{ from_: vec2f, ahead: vec2f, long: f32, half_width: f32, soft_after: f32, stones: f32 }}
+fn on_bar(place: vec2f, b: Bar) -> vec3f {{
+  let q = place - b.from_;
+  let along = dot(q, b.ahead);
+  let over = abs(q.x * b.ahead.y - q.y * b.ahead.x) - b.half_width;
+  let past = max(-along, along - b.long);
+  if (over > {SIDE:.1} || past > {END:.1}) {{ return vec3f(0.0); }}
+  var soft_ = 0.0;
+  if (b.soft_after < 1.0) {{ soft_ = smoothstep(b.soft_after - 0.05, b.soft_after + 0.05, along / b.long); }}
+  let rough = smoothstep(0.0, 7.0, max(over, past));
+  let uneven = sin(place.x * 0.21 + 2.0 * sin(place.y * 0.13)) * sin(place.y * 0.17 + 1.3);
+  let stones = clamp(b.stones + 0.14 * uneven + 0.55 * rough, 0.0, 1.0) * (1.0 - 0.9 * soft_);
+  return vec3f(smoothstep({SIDE:.1}, {:.1}, over) * smoothstep({END:.1}, {:.1}, past), soft_, stones);
+}}
+// Bars lie apart, so at most one of these is not nothing. A list of them would be laid out in memory for every pixel of
+// ground in the world, which costs more than all the rest of this.
 fn bar_at(place: vec2f) -> vec3f {{
   if (place.x < {:.1} || place.x > {:.1} || place.y < {:.1} || place.y > {:.1}) {{ return vec3f(0.0); }}
-  var bars = array({});
-  for (var i = 0; i < {}; i++) {{
-    let b = bars[i];
-    let q = place - b.from_;
-    let along = dot(q, b.ahead);
-    let over = abs(q.x * b.ahead.y - q.y * b.ahead.x) - b.half_width;
-    let past = max(-along, along - b.long);
-    if (over > {SIDE:.1} || past > {END:.1}) {{ continue; }}
-    var soft_ = 0.0;
-    if (b.soft_after < 1.0) {{ soft_ = smoothstep(b.soft_after - 0.05, b.soft_after + 0.05, along / b.long); }}
-    let rough = smoothstep(0.0, 7.0, max(over, past));
-    let uneven = sin(place.x * 0.21 + 2.0 * sin(place.y * 0.13)) * sin(place.y * 0.17 + 1.3);
-    let stones = clamp(b.stones + 0.14 * uneven + 0.55 * rough, 0.0, 1.0) * (1.0 - 0.9 * soft_);
-    return vec3f(smoothstep({SIDE:.1}, {:.1}, over) * smoothstep({END:.1}, {:.1}, past), soft_, stones);
-  }}
-  return vec3f(0.0);
+  return {};
 }}
 ",
+        SIDE - 6.0,
+        END - 12.0,
         edge(f64::min, 0, -60.0),
         edge(f64::max, 0, 60.0),
         edge(f64::min, 1, -60.0),
         edge(f64::max, 1, 60.0),
-        rows.join(", "),
-        BARS.len(),
-        SIDE - 6.0,
-        END - 12.0,
+        rows.join(" + "),
     )
 }
 
@@ -159,6 +158,18 @@ mod tests {
             // And no step on the way off it.
             for right in (0..60).map(|k| f64::from(k) * 2.0) {
                 assert!((height(b.length * 0.5, right + 2.0) - height(b.length * 0.5, right)).abs() < 0.12, "{} {right}", b.name);
+            }
+        }
+    }
+
+    /// The ground's shader adds up what each of them gives.
+    #[test]
+    fn they_lie_apart() {
+        for (i, a) in BARS.iter().enumerate() {
+            for b in &BARS[i + 1..] {
+                let [east, north] = [a.from[0] - b.from[0], a.from[1] - b.from[1]];
+                let room = a.length + b.length + 2.0 * (SIDE + END);
+                assert!(room * room < east * east + north * north, "{} and {}", a.name, b.name);
             }
         }
     }

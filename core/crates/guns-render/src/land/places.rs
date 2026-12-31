@@ -150,6 +150,11 @@ impl Places {
         Ok(())
     }
 
+    /// What stands here now belongs here for good, and stays when visitors go.
+    pub(super) fn settle(&mut self) {
+        self.settled = self.standing.len();
+    }
+
     /// Send the last visitors home and put these where they want to be.
     pub fn receive(&mut self, kit: &Kit, ground: &Ground, visitors: &[Visitor]) -> Result<(), LandError> {
         self.standing.truncate(self.settled);

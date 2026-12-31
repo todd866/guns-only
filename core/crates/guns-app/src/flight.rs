@@ -3,9 +3,11 @@
 
 use crate::body::Body as Person;
 use crate::circuit::{self, Circuit};
+use crate::dogfight::hurt::Hurt;
 use crate::hands::SHORT;
 use crate::help::{Helper, Lean, Ring};
 use crate::land::Land;
+use crate::own::{Hand, Own};
 use crate::runway::{self, Fault, Landing, Rolling, Rollout, Runway, Touchdown};
 use crate::safety::Safety;
 pub use crate::safety::PullUp;
@@ -17,10 +19,10 @@ use crate::taxi::{Drive, Path, Taxi, Ways};
 use crate::wing::{self, Avoid, Body, Friend, Ground, Help, Order, Spot, Wing};
 use guns_core::frame::{ApproachFrame, GcasFrame, Leg, Phase, SortieFrame, Surfaces, WingPhase};
 use guns_core::math::{self, smoothstep};
-use guns_core::units::{KT, deg, to_deg};
+use guns_core::units::{KT, LB, deg, to_deg};
 use guns_core::{Controls, DT, Event, EventKind, Frame, JetFrame, JetId, Quat, V3, v3};
 use std::sync::Arc;
-use guns_flight::{Atmosphere, Command, Gear, Handling, Jet, Pilot, Power, Roll, Start, Stick, Wake, calibrated, f22, steady_wind};
+use guns_flight::{Atmosphere, Command, Gear, Handling, Jet, Pilot, Power, Roll, Start, Stick, Wake, Wounds, calibrated, f22, steady_wind};
 use guns_render::guns_world::{Map, maps};
 
 /// What the player asks for this tick. Enough, with the start, to fly the same flight again.
@@ -38,24 +40,32 @@ pub enum Intent {
     Drive(Drive),
     /// Nobody's hands: a friend, flown by [`crate::wing`].
     Stick(Stick),
+    /// The jet's own stick in any hand: a thumb rolls, pulls and pushes, and nothing else does anything. See [`crate::own`].
+    Own(Own),
 }
 
 mod trainer;
+mod viper;
 pub use trainer::Seat;
 use trainer::Worn as _;
 
 pub struct Flight {
     /// What is flown; or, in the trainer, what stands for it to everybody else.
     pub jet: Jet,
+    viper: Option<viper::Viper>,
+    /// Flown against somebody: the screens in front of the pilot are set for it.
+    pub combat: bool,
     /// The trainer and whoever has its controls, when that is what is flown.
     pub seat: Option<Box<Seat>>,
     pilot: Pilot,
     thumb: Option<ThumbPilot>,
     helper: Option<Helper>,
+    own: Option<Hand>,
     safety: Safety,
     /// Whether anything keeps it off the ground at the last moment.
     pub pull_up: PullUp,
     command: Command,
+    previous_g: f64,
     tick: u64,
     /// Seconds since it met the ground.
     pub crashed: Option<f64>,
@@ -92,12 +102,16 @@ pub struct Flight {
     pub damp: f64,
     /// Whoever is in the seat.
     pub body: Person,
+    /// What battle damage has done to this aircraft.
+    pub hurt: Hurt,
 }
 
 
 /// Height of the jet's middle above the ground when its belly touches.
 const BELLY: f64 = 1.2;
 
+/// Pounds of fuel for whoever begins on the way home: joker said, and bingo not yet.
+const HOME_LB: f64 = 4_000.0;
 /// How far out landing practice begins, metres before the place to touch down, and how far off the right
 /// path: there has to be something to put right.
 const FINAL: f64 = 4_200.0;
@@ -204,7 +218,7 @@ impl Flight {
     pub fn on_initial(law: Handling, runway: &Runway) -> Flight {
         let mut pos = runway.point(-circuit::INITIAL_FROM, OFF_LINE);
         pos.y = runway.threshold.y + runway.circuit;
-        let mut flight = Flight::begin(law, pos, V3::from_heading(runway.heading, 0.0), circuit::INITIAL_SPEED);
+        let mut flight = Flight::begin_at(law, pos, V3::from_heading(runway.heading, 0.0), circuit::INITIAL_SPEED, coming_home(law));
         flight.circuit.leg = Leg::Initial;
         flight
     }
@@ -219,9 +233,9 @@ impl Flight {
         let slope = V3::from_heading(runway.heading, -deg(runway::GLIDE));
         let mut pos = runway.point(runway::AIM - far, aside);
         pos.y = runway.threshold.y + far * math::tan(deg(runway::GLIDE)) + above;
-        let mut flight = Flight::begin(law, pos, slope, 70.0);
-        let speed = flight.jet.approach_speed();
-        flight = Flight::begin(law, pos, slope, speed);
+        let mass = coming_home(law);
+        let speed = Flight::begin_at(law, pos, slope, 70.0, mass).jet.approach_speed();
+        let mut flight = Flight::begin_at(law, pos, slope, speed, mass);
         flight.jet.gear = Gear { door: 0.0, leg: 1.0, down: true };
         // Going down needs less than keeping level.
         let lever = 0.55 * flight.jet.cruise_lever();
@@ -229,8 +243,20 @@ impl Flight {
         flight
     }
 
+    /// The screens are set for a fight, with a full fight's fuel, and both engines give all they have without the afterburner.
+    pub(crate) fn ready_to_fight(&mut self) {
+        self.combat = true;
+        self.fill(self.jet.frame.fuel_lb);
+        (self.jet.spool, self.command.lever) = (1.0, 1.0);
+    }
+
     /// In the air, following a path over the ground at a calibrated airspeed.
     pub fn begin(law: Handling, pos: V3, path: V3, cas: f64) -> Flight {
+        Flight::begin_at(law, pos, path, cas, law.frame().fighting_kg())
+    }
+
+    /// The same with this much weight, kg.
+    fn begin_at(law: Handling, pos: V3, path: V3, cas: f64, mass: f64) -> Flight {
         let wind = steady_wind(pos);
         let air = Atmosphere::Temperate.at(pos.y);
         let mut speed = cas;
@@ -241,7 +267,7 @@ impl Flight {
         let along = path.dot(wind);
         let over_ground = along + (along * along + speed * speed - wind.length_sq()).max(0.0).sqrt();
         let through_air = path * over_ground - wind;
-        let start = Start { pos, vel: through_air, bank: 0.0, mass: f22::FIGHTING_KG, lever: 0.8 };
+        let start = Start { pos, vel: through_air, bank: 0.0, mass, lever: 0.8 };
         let mut jet = Jet::new(start, V3::ZERO, Atmosphere::Temperate, law);
         jet.vel += wind;
         // The lever is where it keeps this speed, until somebody moves it.
@@ -250,11 +276,15 @@ impl Flight {
         Flight {
             jet,
             seat: None,
+            viper: None,
+            combat: false,
             pilot: Pilot::default(),
             thumb: None,
             helper: None,
+            own: None,
             safety: Safety::default(),
             pull_up: PullUp::default(),
+            previous_g: 1.0,
             command: Command { g: 1.0, bank: 0.0, lever, rudder: 0.0, roll: Roll::Stick(0.0), alpha: None },
             tick: 0,
             crashed: None,
@@ -268,6 +298,7 @@ impl Flight {
             head: [0.0; 2],
             damp: 0.0,
             body: Person::default(),
+            hurt: Hurt::whole(),
             wing: Wing::default(),
             taxi: None,
             startup: None,
@@ -281,6 +312,10 @@ impl Flight {
     }
 
     pub fn step(&mut self, intent: &Intent, land: &dyn Land) {
+        self.step_with(intent, land, false);
+    }
+
+    pub(crate) fn step_with(&mut self, intent: &Intent, land: &dyn Land, fighting: bool) {
         if let Some(after) = self.break_after
             && self.circuit.leg == Leg::None
             && self.wing.lead().is_some_and(|l| l.known().breaking(after))
@@ -296,7 +331,7 @@ impl Flight {
         if self.taxi.is_some() && self.crashed.is_none() {
             self.drive(intent, &rolling, land);
         } else {
-            self.advance(intent, land);
+            self.advance(intent, land, fighting);
         }
         let flies = self.crashed.is_none() && self.rollout.is_none();
         let mut rolling = rolling;
@@ -319,7 +354,7 @@ impl Flight {
         }
     }
 
-    fn advance(&mut self, intent: &Intent, land: &dyn Land) {
+    fn advance(&mut self, intent: &Intent, land: &dyn Land, fighting: bool) {
         self.events.clear();
         self.tick += 1;
         if let Some(t) = &mut self.crashed {
@@ -331,6 +366,9 @@ impl Flight {
         }
         if !matches!(intent, Intent::Lean(_) | Intent::Ring(_)) {
             self.helper = None;
+        }
+        if !matches!(intent, Intent::Own(_)) {
+            self.own = None;
         }
         self.body.step(self.jet.g, self.rollout.is_none());
         // Nobody is flying. The stick is let go, and the lever is where it was.
@@ -358,7 +396,7 @@ impl Flight {
                 self.circuit.floor = wing::floor_ahead(&here, OVER_HILLS, land);
             }
             if let Intent::Thumb(t) = intent {
-                self.go_round(t.go);
+                self.go_round(t.go, t.lifts);
             } else {
                 self.round_again = false;
             }
@@ -367,9 +405,16 @@ impl Flight {
         if matches!(intent, Intent::Thumb(_)) || matches!(intent, Intent::Hands(c) if c.wheels_free) {
             self.work_the_gear();
         }
-        // All the way back is the brake, for whoever has the lever.
-        let back = if let Intent::Hands(c) = intent { (!c.power_free).then_some(c.throttle <= 0.0) } else { None };
+        // The back stop still brakes. The separate speed brake adds drag
+        // in flight at the selected power, and never applies wheel brakes.
+        let back = if let Intent::Hands(c) = intent {
+            let drag = fighting && self.rollout.is_none() && c.speed_brake;
+            (!c.power_free).then_some(c.throttle <= 0.0 || drag)
+        } else { None };
         self.jet.brake_out = back;
+        if self.viper.is_some() {
+            return self.fly_viper(intent,land);
+        }
         let mut stick = self.wish(intent);
         if self.rollout.is_none() && self.circuit.leg == Leg::None {
             stick = self.beside_somebody(intent, stick);
@@ -406,13 +451,14 @@ impl Flight {
             Leg::Final => self.runway.is_some_and(|r| runway::landing(&self.jet, &r)),
             _ => false,
         };
-        self.safety.watch(&self.jet, &stick, land, stick.override_limit || at_the_runway || self.pull_up == PullUp::Off);
+        let held_off = stick.override_limit || at_the_runway || self.pull_up == PullUp::Off;
+        let dogfight = fighting && matches!(intent, Intent::Hands(_));
+        self.safety.watch(&self.jet, &stick, land, held_off, dogfight);
         let is = self.safety.flying.is_some();
         if is {
             stick = self.safety.stick(&self.jet);
             // Whatever the thumb wanted before, it starts again from the climb it is handed.
-            self.thumb = None;
-            self.helper = None;
+            (self.thumb, self.helper, self.own) = (None, None, None);
         }
         if is != was {
             self.tell(if is { EventKind::GcasOn } else { EventKind::GcasOff });
@@ -425,11 +471,25 @@ impl Flight {
             self.jet.law = Handling::Corrected;
         }
         self.command = self.pilot.command(&stick, &self.jet);
+        // A step to full stick can overshoot during a roll. Lead the measured
+        // normal acceleration by the pitch response time, easing the lift
+        // command only near the limit. Leave the forces and accelerometer alone.
+        if fighting && !is && !stick.override_limit {
+            let ahead = self.jet.g + 0.22 * (self.jet.g - self.previous_g) / DT;
+            let trim = 1.2 * (ahead - (f22::G_LIMIT - 0.15)).clamp(0.0, 2.0);
+            self.command.g = self.command.g.min(f22::G_LIMIT - trim);
+        }
+        self.previous_g = self.jet.g;
         // Nobody uses the afterburner in the circuit, and power looked after by the jet does not either.
         if !is && self.circuit.leg != Leg::None && matches!(stick.power, Power::Speed(_)) {
             self.command.lever = self.command.lever.min(1.0);
         }
-        self.jet.step(&self.command, steady_wind);
+        // Battle damage: what the engines still give, and how hard it rolls to a wounded side.
+        self.jet.wounds = Wounds { lost: 1.0 - self.hurt.thrust(), drag: self.hurt.drag };
+        if let Roll::Stick(roll) = self.command.roll {
+            self.command.roll = Roll::Stick((roll + self.hurt.pulls).clamp(-1.0, 1.0));
+        }
+        self.jet.step_with_coordination(&self.command, steady_wind, fighting && !is);
         self.jet.law = law;
         self.meet_the_ground(land);
     }
@@ -450,8 +510,10 @@ impl Flight {
     }
 
     /// One thumb cannot fly the climb, raise the wheels and find the way back, so asking to go round does it.
-    fn go_round(&mut self, asked: bool) {
+    /// Before the last mile somebody with a remote is given the jet back instead.
+    fn go_round(&mut self, asked: bool, frees: bool) {
         match self.circuit.leg {
+            Leg::Home | Leg::Initial | Leg::Break | Leg::Downwind | Leg::Base if asked && frees => (self.circuit.leg, self.jet.gear.down) = (Leg::None, false),
             Leg::Final if asked => (self.circuit.leg, self.round_again) = (Leg::Away, true),
             Leg::None if self.round_again => (self.circuit.leg, self.round_again) = (Leg::Home, false),
             _ => {}
@@ -492,7 +554,7 @@ impl Flight {
         if !is {
             return stick;
         }
-        (self.thumb, self.helper) = (None, None);
+        (self.thumb, self.helper, self.own) = (None, None, None);
         self.avoid.stick(&self.jet)
     }
 
@@ -526,6 +588,7 @@ impl Flight {
             }
             Intent::Stick(stick) => *stick,
             Intent::Drive(_) => Stick::default(),
+            Intent::Own(own) => self.own.get_or_insert_with(|| Hand::new(&self.jet)).stick(own, &self.jet),
             Intent::Lean(want) => {
                 let with = self.turns_with();
                 self.helper.get_or_insert_with(|| Helper::new(&self.jet)).lean(want, &self.jet, with)
@@ -545,7 +608,7 @@ impl Flight {
                     && self.runway.is_some_and(|r| circuit::aerobrake(self.jet.cas(), &r, self.jet.pos));
                 Stick {
                     yaw: if t.touching { t.x } else { 0.0 },
-                    pitch: if slowing || self.round_again && self.circuit.leg == Leg::Rotate {
+                    pitch: if slowing || (self.round_again || t.lifts && t.go) && self.circuit.leg == Leg::Rotate {
                         1.0
                     } else if t.touching {
                         (-1.6 * t.y).clamp(0.0, 1.0)
@@ -558,12 +621,12 @@ impl Flight {
             }
             Intent::Thumb(t) if on_final => {
                 self.thumb = None;
-                runway::fly_approach(&self.jet, &self.approach, t.x, -t.y)
+                quicker(runway::fly_approach(&self.jet, &self.approach, t.x, -t.y), t.faster)
             }
             Intent::Thumb(t) => match guide {
                 Some(guide) => {
                     self.thumb = None;
-                    guide.stick(&self.jet, t.x, -t.y)
+                    quicker(guide.stick(&self.jet, t.x, -t.y), t.faster)
                 }
                 None => self.thumb.get_or_insert_with(|| ThumbPilot::new(&self.jet)).stick(t, &self.jet),
             },
@@ -613,7 +676,7 @@ impl Flight {
             Intent::Lean(l) => (l.power.abs() < 0.5, l.right.abs().max(l.pull.abs())),
             Intent::Thumb(t) => (!t.go, if t.touching { t.x.abs().max(t.y.abs()) } else { 0.0 }),
             Intent::Ring(r) => (r.power.abs() < 0.5, 0.0),
-            Intent::Stick(_) | Intent::Drive(_) => return stick,
+            Intent::Stick(_) | Intent::Drive(_) | Intent::Own(_) => return stick,
         };
         let mut out = stick;
         if free && self.wing.keeps_the_power() {
@@ -794,6 +857,14 @@ impl Flight {
         }
     }
 
+    /// Spawn already at military power. Keep the physical engine and the lever
+    /// picked up by the first input device in sync.
+    pub(crate) fn merge_power(mut self) -> Self {
+        self.jet.spool = 1.0;
+        self.command.lever = 1.0;
+        self
+    }
+
     pub fn wake(&self) -> &Wake {
         &self.wake
     }
@@ -816,8 +887,14 @@ impl Flight {
             player: self.jet_frame(land),
             pilot: self.body.frame(self.jet.g),
             approach: ApproachFrame { grade: self.rollout.and_then(|_| self.landing()).map(|l| l.grade), ..self.approach },
-            gcas: GcasFrame { time_to_go: None, flying: self.safety.flying.is_some() },
+            gcas: GcasFrame { time_to_go: self.safety.time_to_go, flying: self.safety.flying.is_some() },
             sortie: SortieFrame { fuel: self.jet.fuel.unwrap_or(0.0), phase: Phase::Between, elapsed: self.tick as f64 * DT, ..Default::default() },
+            fighter_map: if self.combat {
+                let pos = self.jet.pos;
+                land.runways().iter().min_by(|a,b| {
+                    (a.threshold-pos).flat().length_sq().total_cmp(&(b.threshold-pos).flat().length_sq())
+                }).map(|r| [r.threshold, self.wing.lead().map_or(pos, |f| f.spot().pos)])
+            } else { None },
             others: self.wing.frames(land),
                         wing: self.wing.facts(),
             taxi: self.taxi.as_ref().map(|t| t.frame(self.jet.pos.y - runway::standing(0.0))).unwrap_or_default(),
@@ -837,20 +914,22 @@ impl Flight {
         // The tail moves with the pitch it is asked for, and trims nose-up as the wing works harder.
         let tail = -(0.10 * (self.command.g - 1.0) - 0.8 * jet.rates.y).clamp(-0.8, 0.8);
         let pair = |both: f64, right: f64| [(both + right) as f32, (both - right) as f32];
-        JetFrame {
+        let mut frame = JetFrame {
             id: PLAYER,
             pos: jet.pos,
             vel: jet.vel,
             att: jet.att,
             rates: jet.rates,
             alpha,
+            // Centre the approach index on this wing's reference incidence.
+            dials: guns_core::frame::Dials { gauge: (0.6 + 0.02*to_deg(alpha-jet.on_speed())) as f32, ..Default::default() },
             beta: jet.beta(),
             g: jet.g,
             tas: jet.tas(),
             cas: jet.cas(),
             mach: jet.mach(),
             agl: jet.pos.y - land.height(jet.pos.x, jet.pos.z),
-            throttle: if jet.brake_out == Some(true) { 0.0 } else { throttle(self.own_lever.unwrap_or(self.command.lever)) },
+            throttle: if jet.brake_out == Some(true) && self.command.lever <= 0.0 { 0.0 } else { throttle(self.own_lever.unwrap_or(self.command.lever)) },
             power: share(jet.spool),
             burner: (share(jet.spool) - 1.0).clamp(0.0, 1.0) as f32,
             vapour: (smoothstep(jet.lift_g, 5.0 - 2.0 * self.damp, 8.5 - 2.5 * self.damp) * smoothstep(density, 0.75, 1.1)) as f32,
@@ -866,16 +945,21 @@ impl Flight {
                 nozzle: [(-jet.nozzle / f22::NOZZLE_MAX) as f32; 2],
                 brake: jet.brake as f32,
                 gear: jet.gear.leg as f32,
+                gear_indication: Some(jet.gear.indication()),
                 gun_door: 0.0,
                 head: self.head,
                 ..Default::default()
             },
             alive: self.crashed.is_none(),
+            health: (1.0 - self.hurt.done / crate::dogfight::hurt::DOWN).max(0.0),
             on_ground: self.rollout.is_some() || self.taxi.is_some(),
             running: self.startup.map_or(1.0, |s| s.frame().turning),
             ..Default::default()
-        }
-        .worn(self.seat.as_deref())
+        };
+        if let Some(v) = &self.viper { v.surfaces(&mut frame); }
+        // Smoke and fire, by what has been struck.
+        let (smoke, fire) = self.hurt.burning();
+        JetFrame { smoke, fire, ..frame }.worn(self.seat.as_deref())
     }
 }
 
@@ -898,7 +982,54 @@ fn throttle(lever: f64) -> f64 {
 fn share(lever: f64) -> f64 {
     if lever <= 1.0 { lever } else { 1.0 + (lever - 1.0) / (f22::LEVER_MAX - 1.0) }
 }
+/// What a jet weighs at the end of a flight, kg: with fuel between the two calls that send it home. The browser game's lands
+/// as heavy as it fights.
+fn coming_home(law: Handling) -> f64 {
+    let frame = law.frame();
+    if law == Handling::Original { frame.fighting_kg() } else { frame.empty_kg + HOME_LB * LB }
+}
+
 pub fn throttle_rate(cas: f64, now: f64) -> f64 {
     let rate = guns_flight::lever_rate(cas, lever(now));
     if now < 1.0 { rate } else { rate / (f22::LEVER_MAX - 1.0) }
+}
+/// The same, held so much faster.
+fn quicker(stick: Stick, by: f64) -> Stick {
+    let power = if let Power::Speed(v) = stick.power { Power::Speed(v + by) } else { stick.power };
+    Stick { power, ..stick }
+}
+
+
+/// Reverse the roll at full pull, then centre the ailerons while still
+/// pulling. Check the measured load through the stop, where it used to spike.
+#[test]
+fn rolling_pull_trace() {
+    for speed in [330.0, 420.0, 500.0] {
+        for direction in [1.0, -1.0] {
+            let mut f = Flight::begin(Handling::Corrected, v3(0.0, 2_000.0, 0.0), V3::FORWARD, speed * KT).merge_power();
+            let (mut peak, mut slip, mut least) = (0.0_f64, 0.0_f64, f64::MAX);
+            for i in 0..480 {
+                let roll = match i { 60..144 => direction, 144..240 => -direction, _ => 0.0 };
+                let pitch = if (60..360).contains(&i) { 1.0 } else { 0.0 };
+                let stick = Controls { roll, pitch, throttle: 2.0, ..Default::default() };
+                f.step_with(&Intent::Hands(stick), &crate::land::Plain, true);
+                let j = &f.jet;
+                peak = peak.max(j.g);
+                slip = slip.max(to_deg(j.beta()).abs());
+                if (180..300).contains(&i) { least = least.min(j.g); }
+                if i == 239 || i == 287 {
+                    println!("{speed} kt, roll {direction}, tick {}: {:.2} G, {:.2} available", i+1, j.g, j.pull_available());
+                }
+                assert!(j.g.is_finite() && j.beta().is_finite());
+            }
+            println!("{speed} kt, roll {direction}: min {least:.2} G in reversal, peak {peak:.2} G, slip {slip:.2} deg");
+            assert!(peak <= f22::G_LIMIT + 0.25, "{speed} kt: {peak} G");
+            if speed >= 420.0 {
+                assert!(least > 8.0 && slip < 3.0, "{speed} kt: {least} G, {slip} degrees of slip");
+            } else {
+                assert!(peak < 8.0 && least > 4.0, "respect available lift at {speed} kt: {least} to {peak} G");
+            }
+            assert!(f.jet.g < 1.5, "release at {speed} kt");
+        }
+    }
 }

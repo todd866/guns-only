@@ -39,6 +39,13 @@
 	<true/>
 	<key>GCSupportsMultipleMicroGamepads</key>
 	<true/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_gunsmine14._tcp</string>
+		<string>_gunstrial14._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect your Mac and Apple TV to play a mining shift together on this network.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIApplicationSceneManifest</key>

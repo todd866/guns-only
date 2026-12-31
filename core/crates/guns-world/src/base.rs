@@ -3,6 +3,24 @@
 
 use guns_core::JetKind;
 
+/// Scoring rectangle for the two-lane kart and RC gates, in metres.
+pub const GATE_HALF_WIDTH: f64 = 6.;
+pub const GATE_DEPTH: f64 = 1.;
+
+/// Metres east and north on the Pacific map, at the south end of the Vegas field.
+pub const VEGAS_RC_START: [f64; 2] = [51_500., -22_840.];
+
+pub fn rc_start(map: &crate::Map) -> Option<[f64; 2]> {
+    if *map == crate::maps::PACIFIC { Some(VEGAS_RC_START) }
+    else if *map == crate::maps::ALASKA { Some(RC_START) }
+    else { None }
+}
+
+/// Alaska closed strip, in metres.
+pub const RC_START: [f64; 2] = [-34551., -7310.];
+/// Local metres on either map, shared by the timer and the paint.
+pub const RC_GATES: [[f64; 2]; 4] = [[0., 0.], [0., 32.], [7., 68.], [-4., 110.]];
+
 /// An aircraft left standing: what, where, east and north, and the compass heading of its nose, degrees.
 #[derive(Clone, Copy, Debug)]
 pub struct Parked {
@@ -16,7 +34,7 @@ const fn parked(kind: JetKind, east: f64, north: f64, heading_deg: f64) -> Parke
 }
 
 /// Beside the way out from the stand, and along the long ramp.
-pub const PARKED: [Parked; 16] = [
+pub const PARKED: [Parked; 18] = [
     parked(JetKind::F22, -36_533.0, -6_704.0, 88.0),
     parked(JetKind::F22, -36_534.0, -6_728.0, 88.0),
     parked(JetKind::F22, -36_535.0, -6_752.0, 88.0),
@@ -33,6 +51,10 @@ pub const PARKED: [Parked; 16] = [
     parked(JetKind::Tanker, -34_990.0, -6_474.0, 0.0),
     parked(JetKind::Radar, -34_925.0, -6_474.0, 0.0),
     parked(JetKind::Radar, -34_872.0, -6_474.0, 0.0),
+    // North edge of the motor pool. Angle the noses towards the aisle,
+    // keeping the westbound drive clear of wings and ladders.
+    parked(JetKind::F22, -35_256.0, -6_422.0, 155.0),
+    parked(JetKind::F22, -35_280.0, -6_422.0, 155.0),
 ];
 
 /// Height of an aircraft's middle over the ground it stands on, metres.

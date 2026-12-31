@@ -4,7 +4,7 @@
 //! `guns inbox pictures OUT [WIDTHxHEIGHT] [DEVICE] [FOLDER]` keeps a picture of each page of it.
 
 use crate::offscreen::Stage;
-use guns_app::inbox::{SAMPLE, check, mail};
+use guns_app::inbox::{WEEK, check, mail};
 use guns_app::{App, foot, props};
 use guns_core::{Device, DeviceInput, button};
 use guns_render::Quality;
@@ -58,7 +58,7 @@ pub fn ground(stage: &mut Stage) -> guns_app::Terrain {
 }
 
 pub fn days(folder: Option<&Path>) -> String {
-    folder.map_or_else(|| SAMPLE.into(), |f| mail::folder(f).unwrap_or_else(|| panic!("there is no day-001.txt or the like in {}", f.display())))
+    folder.map_or_else(|| WEEK.into(), |f| mail::folder(f).unwrap_or_else(|| panic!("there is no day-001.txt or the like in {}", f.display())))
 }
 
 /// The day and the line of its own file that this line of a pack is.

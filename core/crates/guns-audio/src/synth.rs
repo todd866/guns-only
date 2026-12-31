@@ -15,7 +15,9 @@ use crate::outside::Outside;
 use crate::prop::Prop;
 use crate::quad::Quad;
 use crate::place::{Floor, Place, Places, Scene};
+use crate::pod::Pod;
 use crate::radio::Radio;
+use crate::reflection::Reflect;
 use crate::room::Room;
 use crate::strike::Strikes;
 use crate::tone::Tones;
@@ -151,6 +153,7 @@ pub struct Synth {
     body: Body,
     room: Room,
     away: Away,
+    reflection: Reflect,
     radio: Radio,
     helo: Helo,
     prop: Prop,
@@ -159,6 +162,7 @@ pub struct Synth {
     motor: Motor,
     dial: Dial,
     quad: Quad,
+    pod: Pod,
     stand: Follow,
     voice: Option<Once>,
     /// Seconds for which somebody has the radio open to breathe.
@@ -188,6 +192,7 @@ pub struct Synth {
     whole: Follow,
     place: Follow,
     volume: Follow,
+    snow: crate::snow::Snow,
     gains: [Gain; 8],
     floor: [Filter; 2],
     limiter: Limiter,
@@ -216,6 +221,7 @@ impl Synth {
             body: Body::new(rate),
             room: Room::new(rate),
             away: Away::new(rate),
+            reflection: Reflect::new(rate),
             radio: Radio::new(rate),
             helo: Helo::new(rate),
             prop: Prop::new(rate),
@@ -224,6 +230,7 @@ impl Synth {
             motor: Motor::new(rate),
             dial: Dial::new(rate),
             quad: Quad::new(rate),
+            pod: Pod::new(),
             stand: Follow(0.0),
             voice: None,
             sending: 0.0,
@@ -247,6 +254,7 @@ impl Synth {
             whole: Follow(1.0),
             place: Follow(0.0),
             volume: Follow(0.0),
+            snow: crate::snow::Snow::new(rate),
             gains: Default::default(),
             floor: [floor; 2],
             limiter: Limiter::new(rate),
@@ -274,6 +282,11 @@ impl Synth {
 
     fn take_cues(&mut self, heard: &Heard) {
         let stale = (heard.clock - self.clock).abs() > STALE;
+        if stale {
+            self.reflection.clear();
+            let dt=heard.clock-self.clock;
+            self.snow.gap(self.rate,dt>0. && dt<1. && heard.snow_cable>0. && heard.snow_sheaves>0.);
+        }
         self.clock = heard.clock;
         let before = self.counts.replace(heard.counts);
         let Some(before) = before.filter(|_| !stale) else { return };
@@ -327,6 +340,8 @@ impl Synth {
         let still = live < 1e-4 && h.playing == 0.0;
         if still {
             self.live.0 = 0.0;
+            self.reflection.clear();
+            self.snow.clear(self.rate);
             self.strikes.clear();
             self.once = [None; 16];
             self.voice = None;
@@ -392,6 +407,7 @@ impl Synth {
                 mix_all(&mut beside, &one);
             }
         }
+        self.reflection.play(&mut cabin, &mut beside, h, rate);
         if !helo_gain.is_silent() {
             let [mut within, mut without] =
                 self.helo.play(&bank, &now, [!here.is_silent(), !there.is_silent()], bend, &hiss, rate);
@@ -431,6 +447,7 @@ impl Synth {
         if elsewhere {
             mix_all(&mut world, &self.places.outdoors(&bank, &scene, &hiss.white[2], rate));
         }
+        self.snow.mix(&mut world, h, &hiss, rate);
         self.play_once(&bank, &now, h, &mut world);
         let (jet, old) = (share[Place::InTheJet as usize], share[Place::OldJet as usize]);
         if jet + old > 0.0 {
@@ -445,6 +462,10 @@ impl Synth {
                 let air = self.gains[4].to(0.62 * jet * (1.0 - 0.75 * h.open));
                 mix(&mut cabin, &self.cockpit.play(&bank, &now, &hiss, &[0.0; CHUNK], rate), air);
             }
+        }
+        let space = share[Place::Space as usize];
+        if space > 1e-4 || !self.pod.is_silent(h) {
+            mix_all(&mut cabin, &self.pod.play(h, space, &hiss, rate));
         }
         let strikes = self.strikes.play(&mut self.knock, [1.0 - outside, outside], rate);
         for side in &mut world {
@@ -479,9 +500,14 @@ impl Synth {
         for side in &mut world {
             side.iter_mut().zip(&floor).for_each(|(x, y)| *x += y);
         }
-        let effort = soft(now.strain).max(if elsewhere { 0.35 } else { 0.12 });
+        let effort = soft(now.strain).max(if space > 0.5 { 0.18 } else if elsewhere { 0.35 } else { 0.12 });
         // In the air the breath is there to be noticed now and then, not to fly with for an hour.
-        let near = 0.30 + 0.70 * (1.0 - flight).max(soft(now.strain * 1.5));
+        // In a quiet space pod it is clear and intimate without drowning hull-conducted thrusters.
+        let near = if space > 0.5 {
+            0.42 + 0.18 * soft(now.strain * 2.0)
+        } else {
+            0.30 + 0.70 * (1.0 - flight).max(soft(now.strain * 1.5))
+        };
         let body = self.body.play(&bank, &hiss.pink[1], h.wearing(), now.strain, effort, rate);
         // The radio is inside the helmet, so nothing comes between.
         let mut voice = [0.0; CHUNK];

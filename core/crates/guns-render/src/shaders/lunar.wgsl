@@ -1,0 +1,149 @@
+// Airless sky, sunlit dust and brushed steel. Reuse the surface pass's
+// camera, terrain culling, transient geometry and close shadow map.
+fn lunar(f:Sample,dir:vec3f,span:vec3f)->vec4f {
+    let mars=view.eye.w== -2.;
+    let venus=view.eye.w== -3.;
+    let alaska=view.eye.w== -4.;
+    let haze=select(vec3(.95,.54,.32),select(vec3(.98,.81,.51),vec3(.76,.88,1.),alaska),venus || alaska);
+    if f.material!=0u {
+        if mars || venus || alaska {
+            let zenith=select(vec3(.46,.22,.13),select(vec3(.85,.52,.19),vec3(.065,.29,.62),alaska),venus || alaska);
+            let uv=dir.xz/(abs(dir.y)+.1)+view.eye.xz*.0008;
+            let clouds=noise(uv*1.6)*.55+noise(uv*4.)*.27+noise(uv*11.)*.13+noise(uv*29.)*.05;
+            var sky=mix(haze,zenith,smoothstep(.0,.73,abs(dir.y)));
+            if !mars {
+                let amount=select(.15,.63,venus);
+                sky=mix(sky,vec3(1.,.96,.86),smoothstep(.29,.73,clouds)*amount);
+                if venus && dir.y<0. {sky=mix(sky,vec3(.66,.41,.15)+.56*clouds,smoothstep(0.,.17,-dir.y));}
+            }
+            return vec4(sky+vec3(1.,.87,.63)*pow(max(dot(dir,sun),0.),160.),1.);
+        }
+        let axis=normalize(vec3(-.28,.22,1.));
+        let u=normalize(cross(vec3(0.,1.,0.),axis));
+        let v=cross(axis,u);
+        let q=vec2(dot(dir,u),dot(dir,v))/.074;
+        let r=length(q);
+        if r<1. && dot(dir,axis)>0. {
+            let n=vec3(q,sqrt(max(0.,1.-r*r)));
+            let p=q*5.+n.z*vec2(1.,-1.5);
+            let land=noise(p)+.4*noise(p*4.)+.15*noise(p*12.);
+            let cloud=noise(p*vec2(1.6,3.)+land)+.4*noise(p*8.);
+            let ocean=mix(vec3(.014,.095,.31),vec3(.22,.3,.19),smoothstep(.73,.79,land));
+            let lit=clamp(dot(n,vec3(.81,.37,.31)),0.,1.);
+            let globe=mix(ocean,vec3(.98),smoothstep(.58,.91,cloud))*(lit+.04);
+            return vec4(globe+vec3(.11,.36,.78)*pow(r,12.),1.);
+        }
+        let star=hash(floor(dir.xy*1350.+dir.z*740.));
+        return vec4(vec3(.001,.002,.005)+vec3(.32)*smoothstep(.9994,1.,star),1.);
+    }
+    var n=normalize(f.n);
+    if dot(n,dir)>0. {n= -n;}
+    if f.rgb.r>1. {return vec4(f.rgb,1.);}
+    let p=f.p;
+    var base=f.rgb;
+    let ground=abs(base.r-.43)<.001;
+    let steel=abs(base.r-.64)<.001;
+    if ground && !venus && !alaska {
+        // Rotate each scale independently and transform its slopes back into
+        // world space. Fade the relief before the far pane undersamples it.
+        let pixel=length(span);
+        let broad=mat2x2f(.8,.6,-.6,.8);
+        let grain=mat2x2f(.384615,-.923077,.923077,.384615);
+        let beds=crust(broad*p.xz*.071);
+        let drift=crust(grain*p.xz*.54+beds.x*.64);
+        let variation=beds.x+.47*drift.x;
+        var slope=transpose(grain)*drift.yz*.085*(1.-smoothstep(.32,1.3,pixel));
+        var tone=.87+.38*variation;
+        if pixel<.27 {
+            let dust=crust(broad*p.xz*3.7+drift.x*.84);
+            let fade=1.-smoothstep(.045,.27,pixel);
+            slope+=transpose(broad)*dust.yz*.096*fade;
+            tone+=.15*dust.x*fade;
+            if pixel<.075 {
+                let grit=crust(grain*p.xz*21.3);
+                let fine=1.-smoothstep(.012,.075,pixel);
+                slope+=transpose(grain)*grit.yz*.085*fine;
+                tone+=.32*grit.x*fine;
+            }
+            // Shallow impact pits with a raised sunward lip. A pit including
+            // its apron fits inside one cell, so no neighbour loop is needed.
+            let cell=grain*p.xz*.37;
+            let id=floor(cell);
+            let seed=hash(id+37.);
+            let centre=.32+.36*vec2(hash(id),hash(id-17.));
+            let radius=.045+.17*seed*seed;
+            let q=(fract(cell)-centre)/radius;
+            let r=length(q)+dust.x*.13;
+            let cut=(1.-smoothstep(.68,1.,r))*smoothstep(0.,.64,r);
+            let lip=smoothstep(.83,1.02,r)*(1.-smoothstep(1.02,1.4,r));
+            let strength=fade*smoothstep(.25,.72,seed);
+            slope+=transpose(grain)*q*(.18*lip-.32*cut)*strength;
+            tone+=strength*(.12*lip-.11*(1.-smoothstep(.52,.98,r)));
+        }
+        n=normalize(n+vec3(slope.x,0.,slope.y));
+        base=select(vec3(.43,.43,.42),vec3(.68,.275,.115),mars)
+            *tone*mix(.87,1.22,smoothstep(-32.,52.,p.x+variation*33.));
+    }
+    if ground && (venus || (alaska && length(p.xz)<240.)) {
+        let cell=abs(fract(p.xz/8.)-.5);
+        let seam=smoothstep(.487,.499,max(cell.x,cell.y));
+        let band=abs(length(p.xz)-19.);
+        base=select(vec3(.58,.63,.65),vec3(.32,.38,.46),venus)*(.98-seam*.45+.04*noise(p.xz*8.));
+        if band<.4 || abs(length(p.xz)-224.)<.55 {base=vec3(.98,.65,.16);}
+        n=vec3(0.,1.,0.);
+    }
+    if ground && alaska && length(p.xz)>=240. {
+        base=mix(vec3(.23,.28,.31),vec3(.92,.95,1.),smoothstep(2.,13.,p.y+6.*noise(p.xz*.12)));
+    }
+    // Broken faces catch grazing light at several scales.
+    // Perspective interpolation need not reproduce a flat colour bit for bit.
+    let rock=abs(vec4(base.r)-vec4(.17,.81,.49,.27));
+    if !ground && any(rock<vec4(.001)) {
+        let uv=p.xz+p.y*vec2(.57,.83);
+        let face=crust(uv*4.);
+        n=normalize(n+vec3(face.y,0.,face.z)*.24);
+        base*=.66+.32*face.x+.24*noise(uv*28.);
+    }
+    var shadow=occlusion(p,n,false);
+    if ground {
+        let ship=view.finish.xyz;
+        let h=clamp(dot(p.xz-ship.xz,-sun.xz)*sun.y/dot(sun.xz,sun.xz),ship.y,ship.y+43.);
+        let a=length(p.xz-ship.xz+sun.xz*h/sun.y);
+        shadow=max(shadow,1.-smoothstep(3.7,4.8,a));
+        base+=vec3(.42,.25,.09)*view.finish.w*max(0.,1.-length(p-ship)/12.);
+    }
+    let diffuse=max(0.,dot(n,sun))*(1.-shadow);
+    var colour=base*(vec3(.115,.135,.17)+vec3(1.37,1.30,1.22)*diffuse);
+    let glass=abs(base.b-.18)<.001 && abs(base.r-.042)<.001;
+    let enamel=abs(base.r-.89)<.001 || abs(base.r-.04)<.001 || abs(base.r-.97)<.001;
+    if steel || glass || enamel {
+        let reflection=reflect(dir,n);
+        let rim=pow(clamp(1.-abs(dot(n,dir)),0.,1.),3.);
+        let horizon=1.-smoothstep(-.18,.06,reflection.y);
+        let sky=select(vec3(.016,.026,.047),haze*.62,mars || venus || alaska);
+        let floorTint=select(vec3(.46,.45,.43),vec3(.59,.25,.10),mars);
+        // The rear glass sees the bright ground under a dark sky. Reflect
+        // distant ridges in direction space so the silhouette follows the eye.
+        let ridge=.018+.052*noise(reflection.xz*9.);
+        let edge=select(.095,.018,glass);
+        let land=1.-smoothstep(ridge-edge,ridge+edge,reflection.y);
+        let env=mix(sky,floorTint*(.57+.42*horizon),land);
+        let bounce=max(0.,-n.y);
+        colour+=base*floorTint*(.035+.22*bounce)*(1.-.55*shadow);
+        let glint=pow(max(0.,dot(reflection,sun)),select(56.,128.,glass))*(1.-shadow);
+        if steel {
+            colour=colour*.42+env*vec3(.75,.79,.83)+vec3(.16,.19,.22)*rim;
+        } else if glass {
+            let tint=vec3(.044,.12,.19)*(1.-smoothstep(.03,.62,reflection.y));
+            colour=colour*.26+tint+env*(.3+.54*rim)+vec3(.05,.15,.22)*rim;
+        } else {
+            colour+=env*(.055+.17*rim);
+        }
+        colour+=vec3(1.,.91,.8)*glint*select(.52,1.9,steel || glass);
+    }
+    if mars || venus || alaska {
+        let dist=distance(p,view.eye.xyz);
+        colour=mix(colour,haze,1.-exp(-dist*select(.0015,.0016,venus)));
+    }
+    return vec4(colour,1.);
+}

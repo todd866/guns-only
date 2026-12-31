@@ -49,8 +49,7 @@ impl Demo {
                 ..input
             }
         } else {
-            let slide = ((t - 20.5) * 0.8).clamp(0.0, 0.5) as f32;
-            DeviceInput { device: Device::Remote as u32, touching: 1, touch: [slide, -0.3 * slide], ..input }
+            DeviceInput { device: Device::Remote as u32, touching: 1, left: [((t - 20.5) * 0.8).clamp(0.0, 0.5) as f32, 0.12], ..input }
         }
     }
 }

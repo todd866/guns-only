@@ -39,7 +39,7 @@ pub struct Sizes {
 impl Sizes {
     pub fn of(map: &Map, draft: bool) -> Sizes {
         let land = if draft { NEAR_NODES / 2 } else { NEAR_NODES };
-        Sizes { land, kinds: if map.northern { land / 2 } else { 4 } }
+        Sizes { land, kinds: if map.northern || *map == guns_world::maps::PACIFIC { land / 2 } else { 4 } }
     }
 }
 
@@ -435,4 +435,10 @@ fn top(u: f32, v: f32) -> [f32; 2] {
         }
     }
     best
+}
+
+#[test]
+fn the_coast_has_the_northern_ground_grid() {
+    let sizes = Sizes::of(&guns_world::maps::PACIFIC, false);
+    assert_eq!(sizes.kinds, sizes.land / 2);
 }

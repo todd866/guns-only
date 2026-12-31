@@ -4,26 +4,28 @@ import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
 import { Sound } from "./sound.js";
+import { tracking } from "./tracking.js";
 import { Tilt } from "./tilt.js";
 
 const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512, TRAINER = 1024, AEROPLANE = 2048;
-/** What the round buttons are for, by the number the game gives, and what each is then called. */
+/** Caption and accessible names by Buttons value. */
 const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"],
-  ["Power", "More power", "Less power"]];
-/** And two that are not of that kind: steering by tilt has a lever and small buttons. The second is the helicopter's. */
+  ["Power", "More power", "Less power"], null, null, ["", "Fire gun", "Toggle padlock"]];
+/** Tilt steering uses a lever and small buttons. */
 const TILTED = 6, TILTED_HELICOPTER = 7;
-/** What two of those are on a controller. */
+// Controller bits.
 const VIEW_BIT = 15, GEAR_BIT = 9;
 const SETTINGS = "guns-only-flight";
 /** The countries there are, by the names they have in the address, with their numbers in guns_world::maps. */
 const MAPS = { canyon: 1, alaska: 2 };
 
-const canvas = document.getElementById("game");
-const words = document.getElementById("words");
-const say = document.getElementById("say");
+const byId = id => document.getElementById(id);
+const canvas = byId("game");
+const words = byId("words");
+const say = byId("say");
 const bar = document.querySelector("#bar i");
-const speed = document.getElementById("speed");
-const tilting = document.getElementById("tilting");
+const speed = byId("speed");
+const tilting = byId("tilting");
 const base = new URL("../", import.meta.url);
 const here = new URLSearchParams(location.search);
 const began = performance.now();
@@ -59,13 +61,13 @@ const journey = {
 };
 
 /** Which country to open over, and what was kept from the last visit. The address decides, and then where the player
- *  last flew. A phone goes to the larger one only when it is asked to, and not again after it has run out of memory. */
+ *  was going, and then Alaska. A phone that has run out of memory opens over the smaller one. */
 function whereTo(room) {
   let saved = remembered.read();
   const travelled = journey.ends();
   if (room && (room.deaths || !travelled)) saved = saved.replace(/^over .*\n?/m, "");
-  const name = here.get("map") ?? saved.match(/^over ([a-z]+)-/m)?.[1];
-  return { map: MAPS[name] ?? MAPS.canyon, saved };
+  const name = here.get("map") ?? (travelled || here.has("demo") ? saved.match(/^over ([a-z]+)-/m)?.[1] : undefined);
+  return { map: MAPS[name] ?? (room?.deaths || here.has("demo") ? MAPS.canyon : MAPS.alaska), saved };
 }
 
 function fit() {
@@ -135,16 +137,18 @@ async function prepareCockpit(ask) {
 
 /**
  * Everything the first flight did without, brought in behind it. All at once is soonest. With a `room` to keep
- * within it comes one thing after another, the land first, so that their working copies are never there together.
+ * within it, decode one asset group at a time to keep the working copies separate.
  */
 async function bringTheRest(game, module, first, room, map, light, early) {
   let { ask, end, onPiece } = first;
   if (room?.deaths) light = null;
   const jet = async () => {
-    const f = await load(["jet", "jet-color", "jet-planes", "jet-far"]);
-    const [color, detail] = await ask("skin", f["jet-color"], f["jet-planes"]);
+    const f = await load(["jet", "jet-color", "jet-blue", "jet-detail", "jet-far"]);
+    // One paint after the other, so that their working copies are never there together. The other pilot's is never as near.
+    const [blue] = await ask("pair", f["jet-blue"], f["jet-detail"].slice(), true);
+    const [color, detail] = await ask("pair", f["jet-color"], f["jet-detail"], false);
     await nextPicture();
-    game.jet(f.jet, light, f["jet-far"], color, detail);
+    game.jet(f.jet, light, f["jet-far"], color, blue, detail);
     light = null;
   };
   const cockpit = async () => {
@@ -211,6 +215,10 @@ async function bringTheRest(game, module, first, room, map, light, early) {
     onPiece(landPart);
   };
   if (room.deaths < 2) {
+    if (room.deaths < 1) {
+      afresh();
+      await cockpit();
+    }
     // No draft: for a moment there would be two lands.
     afresh();
     await land();
@@ -219,7 +227,6 @@ async function bringTheRest(game, module, first, room, map, light, early) {
     if (room.deaths < 1) {
       afresh();
       await jet();
-      await cockpit();
       await heavies();
     }
   }
@@ -292,7 +299,12 @@ async function main() {
   game.rehearse();
 
   if (room?.deaths) game.outside();
-  load(["mail"]).then(f => game.mail(f.mail)).catch(error => console.warn("[guns] page: no mail:", error));
+  game.mail(f.mail);
+  game.front();
+  if (here.has("storm") && !here.has("demo")) {
+    game.storm_wings();
+    here.delete("storm");
+  }
   // Before the controls see it: while somebody looks for something, letters are letters.
   addEventListener("keydown", event => {
     const letter = event.key === "Backspace" ? "\b" : event.key;
@@ -301,22 +313,29 @@ async function main() {
     event.stopImmediatePropagation();
     game.write(letter);
   }, true);
-  const controls = new Controls(window, canvas, document.getElementById("slower"), document.getElementById("faster"));
+  let look;
+  if (!here.has("demo") && matchMedia("(pointer: fine)").matches) {
+    byId("tracking").hidden = false;
+    look = tracking(game, byId("track"), byId("recenter"), canvas, () => flying);
+  }
+  const minus = byId("slower"), plus = byId("faster"), small = byId("small");
+  const controls = new Controls(window, canvas, minus, plus, byId("brake"));
   const tilt = new Tilt(game);
-  const lever = document.getElementById("lever"), gear = document.getElementById("gear");
-  controls.slider(lever, () => game.lever());
-  controls.press(document.getElementById("view"), VIEW_BIT);
+  const lever = byId("lever"), gear = byId("gear");
+  const handle = lever.querySelector("b");
+  let lastPosition;
+  controls.slider(lever, () => game.lever(), (from, down, height) => game.lever_tap(from, down, height));
+  controls.press(byId("view"), VIEW_BIT);
   controls.press(gear, GEAR_BIT);
-  document.getElementById("centre").addEventListener("touchstart", event => { event.preventDefault(); game.centre(); }, { passive: false });
-  // After the controls have seen it. The game says whether this is the moment to ask.
+  byId("centre").addEventListener("touchstart", event => { event.preventDefault(); game.centre(); }, { passive: false });
+  // Ask for sensor access only after a tap.
   addEventListener("touchend", () => {
     const { at, tap } = controls.lifted;
     if (game.needs_the_sensors(...at, tap)) tilt.ask();
   });
   const sound = new Sound(name => load([name], undefined, true).then(f => f[name]));
   canvas.focus();
-  // The browser's question about the sensors takes the page's attention, and gives it back. The flight waits for the
-  // answer: see where a picture is drawn.
+  // Pause flight during the sensor prompt.
   let interrupted = false;
   tilt.answered = () => { if (interrupted) game.resume(); interrupted = false; };
   const rest = () => { controls.release(); game.pause(); sound.rest(game.heard()); };
@@ -330,35 +349,42 @@ async function main() {
     canvas.addEventListener("touchend", () => { if (flying) guard(); });
   }
 
-  const full = document.getElementById("full");
+  const karts = byId("karts");
+  const full = byId("full");
   full.hidden = !document.fullscreenEnabled;
   full.onclick = () => document.documentElement.requestFullscreen().catch(() => {});
   document.addEventListener("fullscreenchange", () => { full.hidden = !!document.fullscreenElement; canvas.focus(); });
 
-  // Shown while the mouse moves, and out of the way of the instruments the rest of the time.
+  // Hide the full screen control when the pointer stops.
   let still;
-  addEventListener("mousemove", () => {
+  addEventListener("mousemove", e => {
+    if (flying && (e.buttons & 1)) {
+      full.classList.remove("wanted");
+      document.body.style.cursor = "none";
+      return;
+    }
     full.classList.add("wanted");
     document.body.style.cursor = "";
     clearTimeout(still);
     still = setTimeout(() => full.classList.remove("wanted"), 2500);
   });
 
-  // For the tests, and for anybody curious.
+  // Browser tests.
   window.game = game;
   let shown = false, laid = "", pictures = 0, used = null;
   const picture = now => {
     const { width, height } = fit();
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
-    const c = controls.read();
-    // The browser may say what the notch needs a moment after the phone has turned.
+    const c = controls.read(document.hasFocus());
+    // Safe area insets can lag a rotation.
     if (`${controls.touched} ${width} ${height}` !== laid || pictures++ % 30 === 0) {
       laid = `${controls.touched} ${width} ${height}`;
       game.glass(controls.touched ? canvas.clientHeight : 0, ...edges());
     }
-    if (c.pressed) sound.wake();
+    if (c.pressed || c.keysPressed) sound.wake();
+    look?.(now);
     tilt.watch();
-    game.slide(controls.lever ?? -1);
+    game.slide(c.lever ?? -1);
     let state;
     try {
       state = game.frame(now / 1000, width, height, c.device, c.buttons, c.pressed, c.keys, c.keysPressed, c.axes, c.pads, c.more);
@@ -367,33 +393,52 @@ async function main() {
       return stop("Something went wrong while drawing. Reload the page to try again.");
     }
     if (state & LOST) {
-      // A phone may take it while it is showing something else. Nobody should come back to an apology.
+      // A phone can drop the GPU while in the background.
       if (away && controls.touched) return location.reload();
       return stop('The graphics card went away. <a href="">Fly again</a>');
     }
     if (state & CLASSIC) return location.assign("/classic.html");
     flying = !!(state & FLYING);
+    karts.hidden = flying || here.has("demo") || ![0,5].includes(game.state()[4]);
     if (flying) away = false;
     if (flying && tilt.asking) {
       interrupted = true;
       game.pause();
     }
     if (controls.touched) lamp.keep(flying);
-    const kind = state >> 5 & 7, use = BUTTONS[kind];
+    const kind = (state >> 5 & 7) | (state >> 9 & 8), use = BUTTONS[kind];
+    const fight = kind === 8;
+    controls.fighting = fight;
+    controls.tilted = fight && game.is_tilted();
+    small.hidden = fight;
     tilting.hidden = kind < TILTED;
     if (!tilting.hidden) {
       gear.hidden = kind === TILTED_HELICOPTER;
-      lever.style.setProperty("--at", game.lever().toFixed(3));
+      const position = game.lever();
+      if (position !== lastPosition || use !== used) {
+        lastPosition = position;
+        const mark = fight ? game.lever_mark() : "";
+        lever.style.setProperty("--at", position.toFixed(3));
+        lever.classList.toggle("fight", fight);
+        handle.textContent = mark;
+        handle.classList.toggle("hot", mark === "AB" || mark === "BRAKE");
+        const travel = Math.round(position * 100);
+        lever.ariaValueNow = travel;
+        lever.ariaValueText = (mark ? mark + ", " : "") + travel + "% travel";
+      }
     }
     if (use !== used) {
       used = use;
       speed.hidden = !use;
+      speed.classList.toggle("fight", fight);
+      plus.textContent = fight ? "GUN" : "+";
+      minus.textContent = fight ? "LOCK" : "−";
       if (use) {
         const [title, faster, slower] = use;
         speed.querySelector("span").textContent = title;
-        document.getElementById("faster").ariaLabel = faster;
-        document.getElementById("slower").ariaLabel = slower;
-        document.getElementById("slower").hidden = !slower;
+        plus.ariaLabel = faster;
+        minus.ariaLabel = slower;
+        minus.hidden = !slower;
       }
     }
     if (state & HELICOPTER) bringAnother(0, game, module, !large);
@@ -423,6 +468,7 @@ async function main() {
   requestAnimationFrame(picture);
 }
 
+// Lead with the aircraft. Walking and driving remain available without completing a lesson.
 main().catch(error => {
   console.error(error);
   stop("The game could not start. Check the connection and reload the page.");

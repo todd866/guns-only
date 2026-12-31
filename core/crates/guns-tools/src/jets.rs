@@ -12,7 +12,7 @@ use guns_render::{Camera, Light, Quality, Scene, Seat, Weather};
 use scenes::{below, chase, cockpit, crowd, edge, engines, exhaust, flame, formation, high, pass, roll, vapour, heavies};
 use std::path::{Path, PathBuf};
 
-const SCENES: &[&str] = &["chase", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "engines", "edge", "crowd", "high", "vapour", "heavies"];
+const SCENES: &[&str] = &["orbit", "chase", "brake", "pass", "below", "formation", "far", "steady", "roll", "cockpit-ahead", "cockpit-left", "cockpit-back", "cockpit-turn", "flame", "exhaust", "engines", "edge", "crowd", "high", "vapour", "heavies"];
 
 /// One picture to draw: everything `Scene` needs, owned.
 struct Shot {
@@ -61,7 +61,28 @@ pub fn run(args: &[String]) {
     }
     let started = std::time::Instant::now();
     match *scene {
+        "orbit" => {
+            let frames: Vec<_> = (0..8).map(|i| {
+                let mut shot = chase();
+                let jet = &mut shot.frame.player;
+                jet.att = guns_core::Quat::IDENTITY;
+                jet.power = 0.0;
+                jet.burner = 0.0;
+                jet.surfaces = Default::default();
+                let angle = guns_core::units::deg(45.0 * f64::from(i));
+                let elevation = if i%2 == 0 { 14.0 } else { -22.0 };
+                let eye = jet.pos + guns_core::V3::from_heading(angle, guns_core::units::deg(elevation)) * 22.0;
+                shot.camera = scenes::looking(eye, jet.pos, 34.0);
+                shot.sun = guns_core::V3::from_heading(angle, guns_core::units::deg(38.0));
+                shot.draw(&mut stage)
+            }).collect();
+            Picture::grid(&frames, 2).save(out);
+        }
         "chase" => chase().draw(&mut stage).save(out),
+        "brake" => {
+            let frames = [0.0, 1.0].map(|travel| scenes::brake(travel).draw(&mut stage));
+            Picture::grid(&frames, 1).save(out);
+        }
         "pass" => pass().draw(&mut stage).save(out),
         "below" => below().draw(&mut stage).save(out),
         "formation" => formation().draw(&mut stage).save(out),
@@ -151,9 +172,9 @@ pub fn load_aircraft(stage: &mut Stage, kind: JetKind, name: &str, read: impl Fn
     stage.load(&files).map_err(|e| format!("{name}: {e}"))
 }
 
-/// Load the F-22 and its cockpit.
+/// Load the F-15EX and its cockpit.
 pub fn load_ours(stage: &mut Stage, dir: &Path, baked: Option<&Path>) -> Result<(), String> {
-    load_aircraft(stage, JetKind::F22, "f22", |file| read(dir, baked, "f22", file), &[(Livery::Raptor, "f22_color.webp".into())])?;
+    load_aircraft(stage, JetKind::F22, "f15", |file| read(dir, baked, "f15", file), &[(Livery::Raptor, "f15_color.webp".into()), (Livery::Regular, "f15_blue_color.webp".into())])?;
     let cockpit = |file: &str| read(dir, baked, "cockpit", file);
     let (model, color, detail) = (cockpit("cockpit.glb")?, cockpit("cockpit_color.webp")?, cockpit("cockpit_detail.webp")?);
     stage.load_cockpit(&CockpitFiles { model: &model, color: &color, detail: &detail }).map_err(|e| format!("cockpit: {e}"))?;

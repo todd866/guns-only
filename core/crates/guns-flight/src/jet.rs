@@ -3,6 +3,7 @@
 use crate::air::{Air, Atmosphere, KT_PER_MPS, SEA_LEVEL_DENSITY, calibrated};
 use crate::f22::*;
 use crate::forces::{Change, Command, Flow, Held, Motion, Shape, g_window};
+use crate::frame::Frame;
 use crate::gear::LOCKED;
 use crate::wake::Outside;
 use crate::{Gear, Handling};
@@ -25,6 +26,8 @@ pub struct Start {
 #[derive(Clone, Debug)]
 pub struct Jet {
     pub law: Handling,
+    /// The aircraft itself. The laws may be changed for a moment, as when the jet pulls itself out; the aircraft stays.
+    pub frame: &'static Frame,
     pub day: Atmosphere,
     pub pos: V3,
     pub vel: V3,
@@ -65,6 +68,17 @@ pub struct Jet {
     pub outside: Outside,
     /// Another aircraft is flown in this one's place, and these are its figures: see [`crate::trainer::Trainer::stand_in`].
     pub worn: Option<Worn>,
+    /// What battle damage has done to it. Nothing, until something strikes it.
+    pub wounds: Wounds,
+}
+
+/// Battle damage, as the engines and the air feel it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wounds {
+    /// The share of its thrust the engines no longer give, 0 none .. 1 all of it.
+    pub lost: f64,
+    /// What the holes add to the drag of the whole aircraft.
+    pub drag: f64,
 }
 
 /// What another aircraft can do, for whoever asks the jet. Speeds are calibrated, m/s.
@@ -94,12 +108,13 @@ impl Jet {
         let (sb, cb) = sin_cos(bank);
         let lift = (lift_up * cb + right * sb).unit();
         let q = 0.5 * day.at(pos.y).density * vel.length_sq();
-        let alpha = law.alpha_for(mass * G0 / (q * WING_AREA).max(1e-6), 0.0);
+        let alpha = law.alpha_for(mass * G0 / (q * law.frame().wing_area).max(1e-6), 0.0);
         let (sa, ca) = sin_cos(alpha);
         let forward = (along * ca + lift * sa).unit();
         let up = (lift * ca - along * sa).unit();
         let mut jet = Jet {
             law,
+            frame: law.frame(),
             day,
             pos,
             vel,
@@ -125,8 +140,9 @@ impl Jet {
             buffet_for: 0.0,
             outside: Outside::default(),
             worn: None,
+            wounds: Wounds::default(),
         };
-        jet.thrust = law.thrust(jet.spool, jet.mach(), &jet.air());
+        jet.thrust = law.thrust(jet.frame, jet.spool, jet.mach(), &jet.air());
         jet
     }
 
@@ -160,7 +176,7 @@ impl Jet {
 
     /// Legs down and locked.
     pub fn gear_locked(&self) -> bool {
-        self.gear.down && self.gear.leg >= 1.0 - LOCKED
+        self.gear.indication() == guns_core::frame::GearIndication::Down
     }
 
     /// Calibrated airspeed, m/s, at which the wing carries the jet at the angle of attack it lands at. It
@@ -169,7 +185,7 @@ impl Jet {
         if let Some(w) = &self.worn {
             return w.approach;
         }
-        (2.0 * self.mass * G0 / (SEA_LEVEL_DENSITY * WING_AREA * self.law.cl(self.law.on_speed(), 0.0))).sqrt()
+        (2.0 * self.mass * G0 / (SEA_LEVEL_DENSITY * self.frame.wing_area * self.law.cl(self.law.on_speed(), 0.0))).sqrt()
     }
 
     /// Angle of attack to land at, radians.
@@ -179,7 +195,7 @@ impl Jet {
 
     /// Lift and drag of the jet with its nose raised by `pitch` and rolling along level ground, newtons.
     pub fn lift_and_drag_on_wheels(&self, pitch: f64) -> (f64, f64) {
-        let force = self.dynamic_pressure() * WING_AREA;
+        let force = self.dynamic_pressure() * self.frame.wing_area;
         (force * self.law.cl(pitch, 0.0), force * (self.law.cd(pitch, self.mach(), 0.0) + self.shape.drag))
     }
 
@@ -218,10 +234,21 @@ impl Jet {
         self.fuel.is_none_or(|lb| lb > 0.0)
     }
 
+    /// From now on by these laws, and in the aircraft that goes with them. The fuel stays what it was.
+    pub fn fly_by(&mut self, law: Handling) {
+        self.mass += law.frame().empty_kg - self.frame.empty_kg;
+        (self.law, self.frame) = (law, law.frame());
+    }
+
     /// One tick of 1/120 s. `wind` gives the moving air at a place.
     pub fn step(&mut self, command: &Command, wind: impl Fn(V3) -> V3) {
+        self.step_with_coordination(command, wind, false);
+    }
+
+    /// Use roll coordination in a manoeuvring fight, including for the other pilot.
+    pub fn step_with_coordination(&mut self, command: &Command, wind: impl Fn(V3) -> V3, coordinate: bool) {
         if let Some(lb) = self.fuel {
-            self.mass = EMPTY_KG + lb * LB;
+            self.mass = self.frame.empty_kg + lb * LB;
         }
         self.engine(command.lever);
         self.automatic_surfaces(command.lever);
@@ -235,7 +262,9 @@ impl Jet {
         let start = Motion { pos: self.pos, vel: self.vel, bank: self.bank, att: self.att, rates: self.rates };
         let day = self.day;
         let mut held = Held {
+            coordinate: coordinate && self.law == Handling::Corrected && command.alpha.is_none(),
             law: self.law,
+            frame: self.frame,
             command,
             lift_up: self.lift_up,
             wind: felt,
@@ -276,7 +305,7 @@ impl Jet {
         }
         let lever = lever.clamp(0.0, LEVER_MAX);
         self.spool += (lever - self.spool) * lag(DT, if lever > self.spool { SPOOL_UP } else { SPOOL_DOWN });
-        self.thrust = self.law.thrust(self.spool, self.mach(), &self.air());
+        self.thrust = self.law.thrust(self.frame, self.spool, self.mach(), &self.air()) * (1.0 - self.wounds.lost);
     }
 
     /// The speed brake comes out when it is asked for, or by itself at idle for somebody with no hand for it. And the leading edge droops when slow and nose-high.
@@ -287,7 +316,7 @@ impl Jet {
         let slow = 1.0 - smoothstep(self.cas() * KT_PER_MPS, 250.0, 300.0);
         self.leading_flap = slow * smoothstep(to_deg(self.alpha()), 4.0, 12.0);
         self.shape = Shape {
-            drag: GEAR_DRAG * self.gear.leg + BRAKE_DRAG * self.brake,
+            drag: GEAR_DRAG * self.gear.leg + BRAKE_DRAG * self.brake + self.wounds.drag,
             // The corrected lift curve already has the flap in it.
             flap: if self.law == Handling::Original { FLAP_LIFT * self.leading_flap } else { 0.0 },
         };
@@ -313,7 +342,7 @@ impl Jet {
 
     /// Shaking starts near the limit of what is asked for, and is slow to stop.
     fn feel_buffet(&mut self, g: f64, q: f64) {
-        let (most, least) = g_window(self.law, self.mass, q, self.shape.flap);
+        let (most, least) = g_window(self.law, self.frame, self.mass, q, self.shape.flap);
         let share = |limit: f64| if limit.abs() > 1e-6 { g / limit } else { 0.0 };
         let near = share(most).max(share(least));
         let want = if self.buffet { near > 0.80 } else { near >= 0.86 };
@@ -337,7 +366,7 @@ impl Jet {
             };
             *lb = (*lb - per_minute * DT / 60.0).max(0.0);
         }
-        self.mass = EMPTY_KG + *lb * LB;
+        self.mass = self.frame.empty_kg + *lb * LB;
     }
 }
 

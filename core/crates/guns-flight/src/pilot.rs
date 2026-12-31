@@ -4,8 +4,9 @@ use crate::air::{KT_PER_MPS, SEA_LEVEL_DENSITY, calibrated};
 use crate::curves::Handling;
 use crate::f22::*;
 use crate::forces::{Command, Roll};
+use crate::frame::Frame;
 use crate::jet::Jet;
-use guns_core::math::{G0, atan2, cos, lerp, smoothstep, wrap_pi};
+use guns_core::math::{G0, atan2, cos, lerp, sin, smoothstep, wrap_pi};
 use guns_core::{DT, V3};
 
 /// Sticks, -1..1: pitch back, roll right, yaw right. What the pilot wants this tick.
@@ -61,7 +62,7 @@ impl Default for Pilot {
 impl Pilot {
     pub fn command(&mut self, stick: &Stick, jet: &Jet) -> Command {
         let flap = jet.shape.flap;
-        let per_cl = jet.dynamic_pressure() * WING_AREA / (jet.mass * G0);
+        let per_cl = jet.dynamic_pressure() * jet.frame.wing_area / (jet.mass * G0);
         let peak = per_cl * jet.law.cl_max(flap);
         let comfort = per_cl * jet.law.cl_comfort(flap);
         let floor = (-0.75 * per_cl).max(if stick.override_limit { G_MIN } else { -1.0 });
@@ -69,6 +70,9 @@ impl Pilot {
 
         self.watch_recovery(stick, jet, flap);
         let level = if stick.hold_level { level_turn_g(jet.bank) } else { 1.0 };
+        // The nose is a little above the way it goes, so the engines hold up some of the jet. Left out, a jet nobody touches
+        // drifts up and slows down until it stalls.
+        let level = if jet.law == Handling::Corrected { level - jet.held_up_by_engines() } else { level };
         let target = if self.recovering {
             1.0 + (1.0 - floor) * stick.pitch.min(0.0)
         } else if let Some(g) = stick.g {
@@ -86,13 +90,13 @@ impl Pilot {
         let alpha = if !stick.override_limit || stick.pitch.abs() <= TOUCHED {
             None
         } else if stick.pitch > 0.0 {
-            override_alpha(jet.law, peak, flap).map(|a| a * stick.pitch)
+            override_alpha(jet.law, jet.frame, peak, flap).map(|a| a * stick.pitch)
         } else if jet.law == Handling::Corrected && floor <= G_MIN {
             // The wing can give the whole push. The browser game asked for 44 degrees nose-down at any
             // speed, which at 500 knots is minus 35 G.
             None
         } else {
-            Some(0.70 * ALPHA_OVERRIDE * stick.pitch)
+            Some(0.70 * jet.frame.alpha_override * stick.pitch)
         };
         let lever = jet.lever_for(stick.power, self.g);
         Command {
@@ -126,6 +130,11 @@ fn easy_limit(peak: f64, comfort: f64) -> f64 {
 }
 
 impl Jet {
+    /// How much of its weight the engines hold up, because the nose is above the way it goes, in G.
+    fn held_up_by_engines(&self) -> f64 {
+        if self.worn.is_some() { 0.0 } else { (self.thrust * sin(self.alpha()) / (self.mass * G0)).clamp(0.0, 0.3) }
+    }
+
     /// Lever that keeps this speed in level flight.
     pub fn cruise_lever(&self) -> f64 {
         level_lever(self, 1.0).clamp(0.0, 1.0)
@@ -136,7 +145,7 @@ impl Jet {
         if let Some(w) = &self.worn {
             return w.pull;
         }
-        let per_cl = self.dynamic_pressure() * WING_AREA / (self.mass * G0);
+        let per_cl = self.dynamic_pressure() * self.frame.wing_area / (self.mass * G0);
         let flap = self.shape.flap;
         easy_limit(per_cl * self.law.cl_max(flap), per_cl * self.law.cl_comfort(flap))
     }
@@ -179,11 +188,11 @@ fn level_turn_g(bank: f64) -> f64 {
 
 /// Nose angle a full pull with the override asks for. `None` while the wing can still make the
 /// comfortable limit; below that speed the nose may come up past the stall.
-fn override_alpha(law: Handling, peak_g: f64, flap: f64) -> Option<f64> {
+fn override_alpha(law: Handling, frame: &Frame, peak_g: f64, flap: f64) -> Option<f64> {
     let available = if flap > 0.0 { peak_g.min(G_OVERRIDE) } else { peak_g };
     let short = ((G_LIMIT - available) / (G_LIMIT - 1.0)).clamp(0.0, 1.0);
     let stall = law.alpha_max(flap);
-    (short > 0.0).then(|| lerp(stall, ALPHA_OVERRIDE, smoothstep(short, 0.0, 1.0)))
+    (short > 0.0).then(|| lerp(stall, frame.alpha_override, smoothstep(short, 0.0, 1.0)))
 }
 
 /// How fast a held power key moves the lever, per second: quick in a fight, fine when slow and low
@@ -198,11 +207,11 @@ pub fn lever_rate(cas: f64, lever: f64) -> f64 {
 fn level_lever(jet: &Jet, g: f64) -> f64 {
     let air = jet.air();
     let v = jet.tas().max(20.0);
-    let qs = 0.5 * air.density * v * v * WING_AREA;
+    let qs = 0.5 * air.density * v * v * jet.frame.wing_area;
     let cl = (g.max(0.0) * jet.mass * G0 / qs).min(jet.law.cl_max(0.0));
     let mach = v / air.sound;
     let cd = jet.law.cd(jet.law.alpha_for(cl, 0.0), mach, 0.0) + jet.shape.drag;
-    jet.law.spool_for(qs * cd, mach, &air)
+    jet.law.spool_for(jet.frame, qs * cd, mach, &air)
 }
 
 /// Lowest calibrated airspeed at which full aft stick gives the G limit: where the jet turns best.
@@ -212,6 +221,6 @@ pub fn corner_speed(jet: &Jet) -> f64 {
     }
     let air = jet.air();
     let lift = jet.law.cl_comfort(jet.shape.flap);
-    let equivalent = (2.0 * jet.mass * G0 * G_LIMIT / (SEA_LEVEL_DENSITY * WING_AREA * lift)).sqrt();
+    let equivalent = (2.0 * jet.mass * G0 * G_LIMIT / (SEA_LEVEL_DENSITY * jet.frame.wing_area * lift)).sqrt();
     calibrated(equivalent * (SEA_LEVEL_DENSITY / air.density).sqrt(), &air)
 }

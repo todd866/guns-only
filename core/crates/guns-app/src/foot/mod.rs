@@ -25,7 +25,7 @@ use guns_core::math::{lag, sin, sq, wrap_pi};
 use guns_core::units::deg;
 use guns_core::{DT, Device, DeviceInput, Frame, JetFrame, JetId, JetKind, Quat, Side, V3, button, key, v3};
 use guns_render::Camera;
-use guns_render::guns_life::{Body, Country, Puff, Shape};
+use guns_render::guns_life::{Body, Country, Puff};
 use hands::{Hands, Press};
 use person::Person;
 
@@ -63,6 +63,7 @@ pub struct Foot {
     pub drives: bool,
     pub person: Person,
     before: Person,
+    shown: Person,
     pub hands: Hands,
     pub gates: Vec<Gate>,
     /// Those of them that are on the way there.
@@ -135,6 +136,7 @@ impl Foot {
             parked: stand(&waiting, wheels::parked()),
             view: View { yaw: person.heading, pitch: deg(-6.0), left: 9.0, at: person.pos, room: BEHIND, stride: 0.0 },
             before: person,
+            shown: person,
             errand,
             leg: 0,
             truck,
@@ -340,6 +342,7 @@ impl Foot {
         self.person.stride = stride;
         self.person.pos.y = car.floor().y;
         self.before = self.person;
+        self.shown = self.person;
         self.view = View { yaw: heading, pitch: deg(-6.0), left: 9.0, at: self.person.pos, room: BEHIND, stride: 0.0 };
         (self.drives, self.cut, self.stepped) = (false, true, true);
         self.truck.rest();
@@ -385,7 +388,9 @@ impl Foot {
         if input.device != 0 {
             self.device = Device::from_u32(input.device);
         }
-        if input.pressed & (button::R3 | button::PLAY_PAUSE) != 0 || input.keys_pressed & key::C != 0 {
+        // In the truck that button of the remote is the brake.
+        let view = if self.drives && self.device == Device::Remote { 0 } else { button::PLAY_PAUSE };
+        if input.pressed & (button::R3 | view) != 0 || input.keys_pressed & key::C != 0 {
             return vec![Order::ChangeView];
         }
         let still = !self.drives || self.truck.car.vel.length() < 0.6;
@@ -405,7 +410,9 @@ impl Foot {
         }
         if self.drives {
             // There is one truck, so the button for the other vehicle does nothing.
-            self.truck.read(&DeviceInput { pressed: input.pressed & !button::Y, keys_pressed: input.keys_pressed & !key::X, ..*input }, land)
+            // And on a remote one button does what the screen says and drives off, so while it says something it does not.
+            let says = if self.point().is_some() { button::CLICK } else { 0 };
+            self.truck.read(&DeviceInput { pressed: input.pressed & !(button::Y | says), keys_pressed: input.keys_pressed & !key::X, ..*input }, land)
         } else {
             Vec::new()
         }
@@ -428,6 +435,7 @@ impl Foot {
         solids.extend(self.gates.iter().flat_map(Gate::solids));
         solids.extend(&self.parked);
         self.before = self.person;
+        self.shown = self.person;
         if self.drives {
             self.truck.tick(land, country, &solids);
             // A place on the way is only gone by.
@@ -438,6 +446,7 @@ impl Foot {
             self.tried.drove |= self.truck.car.vel.length() > 3.0;
             self.person.pos = self.truck.car.pos;
             self.before = self.person;
+        self.shown = self.person;
         } else {
             solids.push(self.truck_stands());
             // Alone with one stick he turns with it, and with two he looks with the other.
@@ -474,6 +483,7 @@ impl Foot {
         let v = &mut self.view;
         v.at = self.before.pos.lerp(self.person.pos, blend);
         v.stride = self.before.stride + (self.person.stride - self.before.stride) * blend;
+        self.shown = self.before.between(&self.person, blend);
         let [right, up] = self.hands.look;
         v.left = if right.abs() + up.abs() > 0.05 { 0.0 } else { v.left + dt };
         v.yaw = wrap_pi(v.yaw + 2.7 * right * dt);
@@ -542,12 +552,12 @@ impl Foot {
 
     pub fn bodies(&self) -> Vec<Body> {
         // Nobody sits in it while he walks.
-        let mut all: Vec<Body> = self.truck.bodies().into_iter().filter(|b| self.drives || b.shape != Shape::Driver).collect();
+        let mut all = self.truck.errand_truck(self.drives);
         let here = self.here();
         all.extend(self.gates.iter().filter(|g| (g.guard() - here).length() < 900.0).flat_map(Gate::bodies));
         // With a wall at his back the eye is nearly in his head.
         if !self.drives && !self.inside && self.view.room > 1.3 {
-            all.push(Body { at: self.view.at, ..self.person.body() });
+            all.push(self.shown.body());
         }
         all
     }

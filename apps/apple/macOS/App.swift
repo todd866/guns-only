@@ -55,8 +55,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let full = window.addItem(
             withTitle: "Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         full.keyEquivalentModifierMask = [.command, .control]
+        let flight = NSMenu(title: "Flight")
+        for hint in ["Arrows  ·  Roll and pitch", "W / S  ·  More or less power", "A / D  ·  Rudder"] {
+            flight.addItem(withTitle: hint, action: nil, keyEquivalent: "")
+        }
+        flight.addItem(.separator())
+        for (title, action) in [
+            ("Toggle Circuit Cues    X", #selector(GameView.circuitGuide(_:))),
+            ("Landing Gear    G", #selector(GameView.gear(_:))),
+            ("Change View    C", #selector(GameView.changeView(_:))),
+            ("Restart Flight    R", #selector(GameView.restartFlight(_:))),
+            ("Pause    Esc", #selector(GameView.pauseFlight(_:)))
+        ] {
+            let item = flight.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = view
+        }
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(withTitle: "Drag to look · Release to center", action: nil, keyEquivalent: "")
+        viewMenu.addItem(.separator())
+        for (title, action, key) in [
+            ("Camera Head Tracking", #selector(GameView.toggleTracking(_:)), "k"),
+            ("Recenter Head Tracking", #selector(GameView.centreTracking(_:)), "j")
+        ] {
+            let item = viewMenu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = [.option]
+            item.target = view
+        }
         let bar = NSMenu()
-        for menu in [app, window] {
+        for menu in [app, flight, viewMenu, window] {
             let item = NSMenuItem()
             item.submenu = menu
             bar.addItem(item)

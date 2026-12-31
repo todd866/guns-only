@@ -89,7 +89,7 @@ pub struct Atmosphere {
     /// Computed every frame, in order.
     always: [Pass; 3],
     /// The weather the tables stand for.
-    known: Option<Weather>,
+    known: Option<f32>,
 }
 
 impl Atmosphere {
@@ -166,8 +166,11 @@ impl Atmosphere {
     /// Bring every table up to date for this frame.
     pub fn prepare(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, frame: &FrameUniforms, weather: &Weather) {
         gpu.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&AirUniforms::new(weather, frame.eye[3] as f64)));
-        let stale = self.known != Some(*weather);
-        self.known = Some(*weather);
+        // Only haze density affects the transmittance and bounce tables.
+        // Measure accumulated change from the last bake, not the last frame.
+        let loss = haze_loss(weather.visibility);
+        let stale = self.known.is_none_or(|old| (loss-old).abs() > 0.002 * (old + MOLECULES[1]));
+        if stale { self.known = Some(loss); }
         let once = if stale { &self.once[..] } else { &[] };
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("air"), ..Default::default() });
         pass.set_bind_group(0, &self.group, &[]);

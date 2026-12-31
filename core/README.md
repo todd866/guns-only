@@ -96,8 +96,9 @@ flown, and a plain `Record` of what happened coming out, for whatever comes next
   seconds. Two more numbers begin at one go and at a second of it.
 - `tests/back.rs` has players for every device who are good, slow, silent, wrong or asleep.
 - `airlifter_open.glb` is the same airlifter on its wheels with its ramp down, made by `heavies.py`. It is seen close only from the ramp.
-- `guns-app/src/bush` is a gravel bar and a small aeroplane, from the first look to the sheet at the end. `mod.rs` has its stages, what
-  is written down and what the helper does with the stick; `guest.rs` plays it with any controller. The aeroplane is
+- `guns-app/src/bush` is a gravel bar and a small aeroplane, from the first look to the sheet at the end. With a pad and with keys it is
+  flown by hand from the seat, and whoever sits on the right only talks; with the remote's ring and a thumb on glass `Guide` in `mod.rs`
+  has the rest. `mod.rs` has its stages and what is written down; `guest.rs` plays it with any controller, by hand or by pointing. The aeroplane is
   `guns_flight::cub`: strips of wing, tail and fin that each meet their own air, and tyres on gravel. `Arm` in it flies for tests
   and for whoever points with a thumb. The bars themselves are `guns_world::bars`. `guns cub bar DIR` draws a whole go, and
   `assets/models/cub.py` makes the model.
@@ -224,6 +225,7 @@ may change at any time; a new sun relights the clouds once, on the graphics card
 
 - `guns-app/src/inbox/` is the mail a campaign's day begins with, read from text files: [docs/game/inbox.md](../docs/game/inbox.md).
   `guns inbox FOLDER` checks them.
+- `guns-app/src/front.rs` is where the game opens and where a flight ends, and `guns-app/week/` the first week: [docs/game/inbox.md](../docs/game/inbox.md).
 - `guns-app/src/foot/day.rs` joins errands, the mail and a flight into a day: [docs/game/inbox.md](../docs/game/inbox.md).
 - `guns-app/src/props/` is what stands on the map on some days and not on others: [docs/game/props.md](../docs/game/props.md). Its
   shapes are in `guns-models/src/living/props.rs`. `guns props FOLDER 960x540` draws one place on each day, and `guns props cost

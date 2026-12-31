@@ -61,6 +61,10 @@ pub struct Day {
     pub number: u32,
     /// From door to door, if it says so: see foot/day.rs.
     pub steps: Vec<Step>,
+    /// What the front page says of it: a day of the week and an hour.
+    pub when: String,
+    /// What is flown instead when the week comes round again: the second time, the third, and so on.
+    pub later: Vec<String>,
     pub mail: Vec<Mail>,
 }
 
@@ -171,11 +175,15 @@ pub fn day(number: u32, text: &str, before: usize) -> Result<Day, Vec<Fault>> {
             continue;
         }
         let Some(m) = out.mail.last_mut() else {
-            match line.split_once(':').map(|(k, v)| (k.trim(), day::read(v))) {
-                Some(("steps", Ok(steps))) if out.steps.is_empty() => out.steps = steps,
-                Some(("steps", Err(why))) => wrong(why),
+            match line.split_once(':').map(|(k, v)| (k.trim(), v.trim())) {
+                Some(("steps", v)) if out.steps.is_empty() => match day::read(v) {
+                    Ok(steps) => out.steps = steps,
+                    Err(why) => wrong(why),
+                },
+                Some(("when", v)) => out.when = v.into(),
+                Some(("later", v)) => out.later = listed(v).map(Into::into).collect(),
                 _ if line.trim().is_empty() => {}
-                _ => wrong("a day begins with its steps, if it has any, and then [a name] for its first message".into()),
+                _ => wrong("a day begins with its when, steps and later, if it has any, and then [a name] for its first message".into()),
             }
             continue;
         };

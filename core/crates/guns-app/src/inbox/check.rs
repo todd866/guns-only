@@ -145,6 +145,7 @@ pub fn check(pack: &Pack, questions: Option<&[(String, String)]>, beyond: &[Piec
             pieces.extend(m.attachments.iter().flat_map(|a| &a.about).map(|q| (q.as_str(), "attachment")));
         }
         day::faults(day.number, &day.steps).into_iter().for_each(&mut say);
+        day.later.iter().filter(|to| Go::read(to).is_none_or(|g| g == Go::Day)).for_each(|to| say(format!("there is no flight called {to}")));
         for step in 0..day.steps.len() {
             if let Err(why) = way_out(day, step) {
                 say(format!("step {}: {why}", step + 1));
@@ -236,7 +237,7 @@ fn of_set(set: Set) -> &'static str {
 
 /// The letters of these that the game has no lines for, if there are any.
 fn undrawn<'a>(texts: impl IntoIterator<Item = &'a String>) -> Option<String> {
-    let all: BTreeSet<char> = texts.into_iter().flat_map(|t| t.chars()).filter(|c| !c.is_whitespace() && !Overlay::draws(*c)).collect();
+    let all: BTreeSet<char> = texts.into_iter().flat_map(|t| t.replace(super::FLIGHT, "").chars().collect::<Vec<_>>()).filter(|c| !c.is_whitespace() && !Overlay::draws(*c)).collect();
     (!all.is_empty()).then(|| all.into_iter().collect())
 }
 
@@ -323,7 +324,7 @@ fn grounded(day: &Day, before: &BTreeSet<String>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{SAMPLE, mail::pack};
+    use super::super::{TRIAL, mail::pack};
     use super::*;
 
     const HEAD: &str = "from: A\nto: B\nsubject: C\nat: 06:00\n";
@@ -335,10 +336,13 @@ mod tests {
 
     #[test]
     fn the_sample_is_sound() {
-        assert_eq!(told(SAMPLE, None), "");
+        assert_eq!(told(super::super::WEEK, None), "");
+        let week = pack(super::super::WEEK).expect("it reads").days;
+        assert!(week.len() == 7 && week.iter().all(|d| !d.when.is_empty() && !d.later.is_empty() && !d.steps.is_empty() && d.mail.iter().all(|m| !m.must)));
+        assert_eq!(told(TRIAL, None), "");
         let list = questions(include_str!("../../tests/inbox/questions.tsv"));
         assert_eq!(list.len(), 1);
-        assert_eq!(told(SAMPLE, Some(&list)), "");
+        assert_eq!(told(TRIAL, Some(&list)), "");
     }
 
     #[test]
@@ -425,7 +429,7 @@ mod tests {
             assert!(of(&format!("1\tstorm\tThere is one\t{bad}\n")).contains(why), "{bad}");
         }
         assert!(of("x\tstorm\n").contains("it needs a day") && of("3\ts\ta\tmail:3/a\n3\ts\ta\tmail:3/a\n").contains("two events"));
-        assert_eq!(timeline(&pack(SAMPLE).expect("it reads"), include_str!("../../tests/inbox/timeline.tsv")), Vec::<String>::new());
+        assert_eq!(timeline(&pack(TRIAL).expect("it reads"), include_str!("../../tests/inbox/timeline.tsv")), Vec::<String>::new());
     }
 
     #[test]

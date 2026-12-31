@@ -2,7 +2,7 @@
 // cloud_field.rs.
 struct Clouds {
   // The eye in the field's own axes, which are turned to the wind: metres along, metres across.
-  // z: 1 when there are any cumulus. w: counts pictures, for noise that differs from one to the next.
+  // z: visible share of the cumulus and their shadows. w: counts pictures, for noise that differs from one to the next.
   eye: vec4f,
   // xy: cosine and sine of that turn. z: cover of high cirrus. w: height of the tallest top.
   turn: vec4f,

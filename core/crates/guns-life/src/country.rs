@@ -14,6 +14,9 @@ pub trait Country: Send + Sync {
     fn height(&self, east: f64, north: f64) -> f64;
     fn cover(&self, east: f64, north: f64) -> Cover;
 
+    /// Local fraction of the season's snow cover. Uniform on single-climate maps.
+    fn winter_fraction(&self, _east: f64, _north: f64) -> f64 { 1.0 }
+
     /// Metres of climb for each metre along the ground, whichever way is steepest.
     fn steepness(&self, east: f64, north: f64) -> f64 {
         const STEP: f64 = 15.0;

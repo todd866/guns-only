@@ -184,7 +184,6 @@ pub struct Back {
     caller: Caller,
     /// Where the eye is between the wings, for the picture alone.
     turned: f64,
-    pub hands: hands::Hands,
     orders: Orders,
     readers: [Reader; PLACES],
     /// How far it has been this time.
@@ -232,7 +231,6 @@ impl Back {
             visitors: Vec::new(),
             caller: Caller::default(),
             turned: 0.0,
-            hands: hands::Hands::default(),
             orders: Orders::default(),
             readers: Default::default(),
             ran: 0.0,
@@ -380,13 +378,13 @@ impl Back {
         let of = |job: Option<usize>| job.and_then(|i| Some((i, all[i]?)));
         // A press lasts until a tick has seen it.
         let before = std::mem::take(&mut self.orders);
-        if let Some((i, input)) = of(self.pilot) {
-            let mut drive = self.hands.drive(i, &input);
+        if let Some((_, input)) = of(self.pilot) {
+            let mut drive = hands::drive(&input);
             drive.press |= before.drive.press;
             self.orders.drive = drive;
         }
         if let Some((i, input)) = of(self.master) {
-            let mut ask = self.hands.ask(i, &input);
+            let mut ask = hands::ask(&input);
             if self.devices[i] == Device::Touch && input.pressed & button::A != 0 {
                 (ask.say, ask.toward) = match page::pads(wide, glass).iter().position(|a| under(a, wide, &input)) {
                     Some(0) => (None, 1),

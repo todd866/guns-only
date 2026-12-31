@@ -382,10 +382,20 @@ impl Rollout {
     /// `ground` is the height under the wheels, `back` whether his own lever is all the way
     /// back, which is the brakes, and `alone` that nobody steers for him.
     pub fn step(&mut self, jet: &mut Jet, stick: &Stick, lever: f64, alone: Option<bool>, runway: &Runway, ground: f64) -> Rolling {
+        self.roll(jet,stick,lever,alone,(runway,ground),None)
+    }
+
+    pub(crate) fn roll(&mut self, jet: &mut Jet, stick: &Stick, lever: f64, alone: Option<bool>,
+                       (runway, ground): (&Runway, f64), viper: Option<(&mut f64, guns_flight::f16::Controls)>) -> Rolling {
         self.seconds += DT;
-        jet.run_engines(lever);
+        let still_air = viper.is_some();
+        let (lift,drag) = if let Some((power,surfaces)) = viper {
+            guns_flight::f16::on_wheels(jet,self.pitch,power,surfaces)
+        } else {
+            jet.run_engines(lever);
+            jet.lift_and_drag_on_wheels(self.pitch)
+        };
         let weight = jet.mass * G0;
-        let (lift, drag) = jet.lift_and_drag_on_wheels(self.pitch);
         let lift = lift + jet.thrust * sin(self.pitch);
         let on_wheels = (weight - lift).max(0.0);
         // At idle the brakes come on by themselves once the nose is down. Before that the raised wing does
@@ -434,7 +444,7 @@ impl Rollout {
         jet.pos += jet.vel * DT;
         jet.pos.y = ground + standing(self.pitch);
         jet.att = Quat::from_heading_pitch_bank(self.heading, self.pitch, self.bank);
-        jet.settle(steady_wind(jet.pos));
+        jet.settle(if still_air { V3::ZERO } else { steady_wind(jet.pos) });
 
         let at = runway.place(jet.pos);
         if !runway.paved(at) && self.speed > 0.0 {

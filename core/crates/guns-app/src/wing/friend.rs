@@ -1,6 +1,6 @@
 //! One friend: what flies him, and what he has been told to do.
 
-use super::join::{self, Hold, Place};
+use super::join::{self, Hold, Place, heavier};
 use super::avoid::{self, Avoid};
 use super::touch::{self, Build};
 use super::rail::{Rail, bank_for};
@@ -15,7 +15,7 @@ use guns_core::frame::Leg;
 use guns_core::math::{G0, approach, cos, sin, tan, wrap_pi};
 use guns_core::units::{KT, deg};
 use guns_core::{DT, JetFrame, JetId, JetKind, Livery, Quat, Side, V3};
-use guns_flight::{Handling, Jet, Stick};
+use guns_flight::{Handling, Jet, Power, Stick};
 use std::sync::Arc;
 
 /// Where somebody is and how he is moving: all that anybody else needs of him.
@@ -48,7 +48,7 @@ impl Spot {
             rolling: jet.rates.x,
             att: jet.att,
             cas: jet.cas(),
-            build: if jet.worn.is_some() { Build::Swift } else { Build::Raptor },
+            build: if jet.worn.is_some() { Build::Swift } else { Build::Eagle },
         }
     }
 
@@ -542,7 +542,11 @@ fn fly(
         }
         (None, _) if f.rollout.is_some() => Intent::Thumb(rest),
         // Climbing, the power that holds a speed is more than it is level.
-        (None, Order::Depart { height, .. }) => Intent::Stick(steer(bank, height, knots + 115.0 * jet.vel.elevation().max(0.0))),
+        // Whoever comes behind has only dry power to keep his place with, so that is all he takes.
+        (None, Order::Depart { height, .. }) => {
+            let stick = steer(bank, height, knots + 115.0 * heavier(jet) * jet.vel.elevation().max(0.0));
+            Intent::Stick(Stick { power: Power::Lever(jet.lever_for(stick.power, 1.0).clamp(0.0, 1.0)), ..stick })
+        }
         (None, Order::Go { height, .. }) => Intent::Stick(steer(bank, height, knots)),
         (None, _) => Intent::Stick(steer(bank, level, knots)),
     }

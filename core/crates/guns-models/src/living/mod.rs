@@ -4,9 +4,19 @@
 //! A vehicle's middle is on the ground under its back axle.
 
 mod aircraft;
+mod rescue;
 mod driven;
+mod explorer;
+mod kodiak;
+mod odyssey;
+mod marine;
+mod moraine;
+mod lander;
+mod saloon;
 pub mod hangar;
+pub mod homestead;
 pub mod props;
+mod pump;
 pub mod shape;
 
 use shape::{Ink, Joint, Solid, Stuff, ink, own};
@@ -36,7 +46,16 @@ pub struct Model {
 const NOTHING: Block = [0.0; 6];
 
 pub fn model(shape: Shape) -> Model {
+    model_at(shape, 0)
+}
+
+/// Presentation only. The distant mesh and physical attachments stay identical.
+pub fn model_at(shape: Shape, detail: u32) -> Model {
     let (near, far, shade) = match shape {
+        Shape::Saloon => (saloon::shell(), Solid::default(), [NOTHING; 2]),
+        Shape::SaloonTrim => (saloon::trim(), Solid::default(), [NOTHING; 2]),
+        Shape::SaloonGlass => (saloon::glass(), Solid::default(), [NOTHING; 2]),
+        Shape::SaloonWheel => (saloon::wheel(), Solid::default(), [NOTHING; 2]),
         Shape::Car => (car(true), car(false), [[0.88, 0.34, 2.2, 0.64, 1.30, 1.0], [0.70, 0.25, 1.1, 1.20, 0.95, 1.0]]),
         Shape::Pickup => (pickup(true), pickup(false), [[0.98, 0.40, 2.85, 0.78, 1.65, 1.0], [0.82, 0.38, 1.0, 1.55, 2.0, 1.0]]),
         Shape::Lorry => (lorry(true), lorry(false), [[1.2, 1.30, 2.9, 2.15, 1.2, 1.0], [1.15, 1.05, 0.95, 1.75, 5.15, 1.0]]),
@@ -51,6 +70,20 @@ pub fn model(shape: Shape) -> Model {
         Shape::Hopper => (hopper(), hopper(), [[1.45, 1.05, 6.9, 2.5, 6.7, 1.0], [1.2, 0.5, 7.0, 0.9, 6.7, 0.7]]),
         Shape::Tanker => (tanker(true), tanker(false), [[1.3, 1.3, 7.0, 2.35, 6.7, 0.9], [1.2, 0.4, 7.0, 0.8, 6.7, 0.7]]),
         Shape::Boxcar => (boxcar(), boxcar(), [[1.45, 1.5, 7.3, 2.75, 6.7, 1.0], [1.2, 0.5, 7.0, 0.9, 6.7, 0.7]]),
+        Shape::Seiner => (marine::seiner(), marine::seiner(), [NOTHING; 2]),
+        Shape::Launch => (marine::launch(), marine::launch(), [NOTHING; 2]),
+        Shape::Freighter => (marine::freighter(), marine::freighter(), [NOTHING; 2]),
+        Shape::HarbourTug => (marine::tug(), marine::tug(), [NOTHING; 2]),
+        Shape::Barge => (marine::barge(), marine::barge(), [NOTHING; 2]),
+        Shape::ScoutSub => (marine::scout(), marine::scout(), [NOTHING; 2]),
+        Shape::DeepSub => (marine::nuclear(), marine::nuclear(), [NOTHING; 2]),
+        Shape::WyrmHead => (marine::head(), marine::head(), [NOTHING; 2]),
+        Shape::WyrmBody => (marine::coil(), marine::coil(), [NOTHING; 2]),
+        Shape::Reef => (marine::reef(), marine::reef(), [NOTHING; 2]),
+        Shape::Stream => (marine::stream(), marine::stream(), [NOTHING; 2]),
+        Shape::EchoRing => (marine::pulse(), marine::pulse(), [NOTHING; 2]),
+        Shape::Buoy => (marine::buoy(), marine::buoy(), [NOTHING; 2]),
+        Shape::Hawser => (marine::hawser(), marine::hawser(), [NOTHING; 2]),
         Shape::Boat => (boat(), boat(), [[0.95, 0.4, 2.9, 0.35, 0.6, 1.0], [0.6, 0.5, 0.6, 1.2, 0.8, 1.0]]),
         Shape::FloatPlane => (float_plane(), float_plane(), [[0.55, 0.65, 3.4, 1.9, -0.2, 1.0], [5.4, 0.08, 0.75, 2.85, 0.9, 1.0]]),
         Shape::Cow => (beast(&COW, true), beast(&COW, false), quadruped(0.33, 0.40, 0.80, 1.02)),
@@ -58,6 +91,7 @@ pub fn model(shape: Shape) -> Model {
         Shape::Sheep => (beast(&SHEEP, true), beast(&SHEEP, false), quadruped(0.25, 0.26, 0.48, 0.62)),
         Shape::Moose => (beast(&MOOSE, true), beast(&MOOSE, false), quadruped(0.34, 0.42, 0.95, 1.50)),
         Shape::Bear => (beast(&BEAR, true), beast(&BEAR, false), quadruped(0.38, 0.38, 0.85, 0.75)),
+        Shape::Explorer => (explorer::rig(explorer::make(detail)), explorer::rig(explorer::distant()), [[0.30, 0.36, 0.24, 1.16, 0.0, 1.0], [0.19, 0.88, 0.16, 0.88, 0.0, 0.9]]),
         Shape::Person => (person(true), person(false), [[0.23, 0.33, 0.14, 1.15, 0.0, 1.0], [0.16, 0.86, 0.12, 0.86, 0.0, 0.9]]),
         Shape::Jumbo => aircraft::jumbo(),
         Shape::Widebody => aircraft::widebody(),
@@ -66,11 +100,14 @@ pub fn model(shape: Shape) -> Model {
         Shape::Lightplane => aircraft::lightplane(),
         Shape::Cub => aircraft::cub(),
         Shape::Glider => aircraft::glider(),
+        Shape::RescueChute => rescue::canopy(),
+        Shape::RescueSeat => rescue::seat(),
         Shape::Rotorcraft => aircraft::rotorcraft(),
         Shape::Washing => (washing(), washing(), [[2.2, 0.55, 0.06, 1.25, 0.0, 0.8], NOTHING]),
         Shape::Gull => (gull(true), gull(false), [[0.07, 0.06, 0.24, 0.0, 0.0, 1.0], [0.45, 0.02, 0.08, 0.0, 0.0, 0.7]]),
         Shape::Crow => (crow(true), crow(false), [[0.07, 0.06, 0.24, 0.0, 0.0, 1.0], [0.40, 0.02, 0.10, 0.0, 0.0, 0.7]]),
         Shape::Crane => (crane(true), crane(false), [[0.10, 0.09, 0.5, 0.0, 0.1, 1.0], [0.85, 0.02, 0.18, 0.0, 0.0, 0.7]]),
+        Shape::Drake => (drake(true), drake(false), [[0.12, 0.10, 0.45, 0.0, 0.0, 1.0], [1.05, 0.02, 0.20, 0.0, 0.0, 0.8]]),
         Shape::Eagle => (eagle(true), eagle(false), [[0.10, 0.09, 0.40, 0.0, 0.0, 1.0], [0.95, 0.02, 0.22, 0.0, 0.0, 0.8]]),
         Shape::MastPiece => (props::mast(true), props::mast(false), [NOTHING; 2]),
         Shape::MastLamp => (props::lamp(), props::lamp(), [NOTHING; 2]),
@@ -78,16 +115,88 @@ pub fn model(shape: Shape) -> Model {
         Shape::NettedTank => (props::netted_tank(true), props::netted_tank(false), [[5.6, 3.6, 5.6, 3.6, 0.0, 1.0], [8.4, 1.4, 8.4, 3.4, 0.0, 0.8]]),
         Shape::Boards => (props::boards(), props::boards(), [NOTHING; 2]),
         Shape::BoxTrailer => (props::box_trailer(true), props::box_trailer(false), [[1.25, 1.35, 4.4, 2.5, 0.0, 1.0], NOTHING]),
+        // The shade frame faces across the flag, from the pole towards the hem.
+        Shape::StageFlag => (props::stage_flag(true), props::stage_flag(false),
+            [[0.46,0.10,0.46,0.10,0.,0.92], [0.055,1.72,0.51,2.71,0.52,0.70]]),
         Shape::Cone => (props::cone(), props::cone(), [[0.08, 0.35, 0.08, 0.35, 0.0, 0.8], NOTHING]),
+        Shape::Moraine => (moraine::hull(true), moraine::hull(false), [[1.6,0.6,3.,0.7,0.,1.], NOTHING]),
+        Shape::Bogies => (moraine::bogies(true),moraine::bogies(false),[NOTHING;2]),
+        Shape::TrackLinks => (moraine::links(),moraine::links(),[NOTHING;2]),
+        Shape::Turret => (moraine::turret(true), moraine::turret(false), [NOTHING;2]),
+        Shape::Barrel => (moraine::barrel(true), moraine::barrel(false), [NOTHING;2]),
+        Shape::ScoutDrone => (moraine::drone(true), moraine::drone(false), [NOTHING;2]),
+        Shape::Marine => (moraine::marine(true), moraine::marine(false), [[0.45,0.1,0.45,0.8,0.,1.],NOTHING]),
+        Shape::Lander => (lander::craft(),lander::craft(),[NOTHING;2]),
+        Shape::Chevron => (props::chevron(), props::chevron(), [[0.45, 0.05, 0.0, 1.24, 0.0, 0.6], NOTHING]),
         Shape::RoadBoard => (props::road_board(), props::road_board(), [[1.2, 0.15, 0.03, 0.87, 0.0, 1.0], NOTHING]),
         Shape::Heap => (props::heap(), props::heap(), [[0.8, 0.35, 1.1, 0.35, 0.0, 1.0], NOTHING]),
         Shape::SnowFence => (props::snow_fence(true), props::snow_fence(false), [[0.03, 0.58, 1.5, 0.70, 0.0, 0.5], NOTHING]),
         Shape::OwnTug => (driven::tug(), driven::tug(), [[0.98, 0.32, 1.9, 0.70, 0.0, 1.0], [0.84, 0.05, 0.68, 2.05, -0.14, 1.0]]),
-        Shape::OwnTruck => (driven::truck(), driven::truck(), [[0.98, 0.36, 2.86, 0.78, -0.22, 1.0], [0.74, 0.32, 0.62, 1.50, -0.05, 1.0]]),
-        Shape::TruckGlass => (driven::glass(), driven::glass(), [NOTHING; 2]),
-        Shape::TruckCab => (driven::cab(), driven::cab(), [NOTHING; 2]),
+        Shape::OwnTruck => (driven::truck(true), driven::truck(false), [[0.98, 0.40, 2.90, 0.74, -0.26, 1.0], [0.74, 0.32, 0.62, 1.50, -0.05, 1.0]]),
+        Shape::TruckFenders => (driven::fenders(), driven::fenders(), [NOTHING; 2]),
+        Shape::TruckBed => (driven::bed(true), driven::bed(false), [NOTHING; 2]),
+        Shape::TruckNose => (driven::nose(), driven::nose(), [NOTHING; 2]),
+        Shape::TruckGlass => (driven::truck_glass(), driven::truck_glass(), [NOTHING; 2]),
+        Shape::TruckFittings => (driven::fittings(true), driven::fittings(false), [NOTHING; 2]),
+        Shape::TruckCab => (driven::cab(detail > 0), driven::cab(false), [NOTHING; 2]),
+        Shape::RallyCar => (driven::seven::shell(), driven::seven::shell(), [[0.88, 0.28, 1.96, 0.56, 0.0, 1.0], [0.62, 0.26, 0.86, 1.08, -0.30, 1.0]]),
+        Shape::RallySkins => (driven::seven::sides(), driven::seven::sides(), [NOTHING; 2]),
+        Shape::GravelWheel => (driven::seven::wheel(), driven::seven::wheel(), [NOTHING; 2]),
+        Shape::RallyCaliper => (driven::seven::caliper(), driven::seven::caliper(), [NOTHING; 2]),
+        Shape::RallyKit => (driven::seven::kit(), driven::seven::kit(), [NOTHING; 2]),
+        Shape::RallyGlass => (driven::seven::glass(), driven::seven::glass(), [NOTHING; 2]),
+        Shape::RallyCab => (driven::rally_cab(detail > 0), driven::rally_cab(false), [NOTHING; 2]),
+        Shape::KartTail => (driven::kart_tail(), driven::kart_tail(), [NOTHING; 2]),
+        Shape::Kart => (driven::kart(), driven::kart(), [[0.49, 0.12, 0.77, 0.21, 0.12, 0.95], [0.25, 0.22, 0.28, 0.46, -0.23, 0.8]]),
+        Shape::HarePanels => (driven::hare::panels(), driven::hare::panels(), [NOTHING; 2]),
+        Shape::HareCooler => (driven::hare::cooler(), driven::hare::cooler(), [NOTHING; 2]),
+        Shape::HareCorner => (driven::hare::corner(), driven::hare::corner(), [NOTHING; 2]),
+        Shape::HareWheel => (driven::hare::wheel(), driven::hare::wheel(), [NOTHING; 2]),
+        Shape::OdysseyPit => (odyssey::pit(true), odyssey::pit(false), [[1.96,1.2,1.96,1.2,0.,1.],NOTHING]),
+        Shape::OdysseySkywheel => (odyssey::skywheel(), odyssey::skywheel(), [[2.55,0.14,0.98,0.14,0.,1.],NOTHING]),
+        Shape::OdysseyPyramid => (odyssey::pyramid(true), odyssey::pyramid(false), [[3.,2.6,3.,2.6,0.,1.],NOTHING]),
+        Shape::OdysseyStrip => (odyssey::strip(true), odyssey::strip(false), [[1.,1.9,4.8,1.9,-1.8,1.],NOTHING]),
+        Shape::Odyssey => {
+            let low = || odyssey::buggy(include_bytes!("odyssey-low.mesh"), false);
+            let near = if detail > 0 { odyssey::buggy(include_bytes!("odyssey.mesh"), true) } else { low() };
+            (near, low(), [[0.18,0.085,0.40,0.20,0.,1.],[0.12,0.07,0.19,0.33,0.,0.8]])
+        }
+        Shape::OdysseyWheel => {
+            let low = || kodiak::packed(include_bytes!("odyssey-wheel-low.mesh"));
+            let near = if detail > 0 { kodiak::packed(include_bytes!("odyssey-wheel.mesh")) } else { low() };
+            (near, low(), [NOTHING; 2])
+        }
+        Shape::Buggy => (driven::buggy(), driven::buggy(), [[0.70,0.30,1.59,0.59,0.,1.],[0.55,0.26,0.63,1.16,-0.31,0.46]]),
+        Shape::NorthSides => (driven::north::sides(), driven::north::sides(), [NOTHING; 2]),
+        Shape::NorthGlass => (driven::north::glass(), driven::north::glass(), [NOTHING; 2]),
+        Shape::ArcTrim => (driven::north::trim(true), driven::north::trim(true), [NOTHING; 2]),
+        Shape::NorthTrim => (driven::north::trim(false), driven::north::trim(false), [NOTHING; 2]),
+        Shape::NorthNose => (driven::north::nose(), driven::north::nose(), [NOTHING; 2]),
+        Shape::NorthTail => (driven::north::tail(), driven::north::tail(), [NOTHING; 2]),
+        Shape::NorthCab => (driven::north::cab(), driven::north::cab(), [NOTHING; 2]),
+        Shape::NorthWheel => (driven::north::wheel(), driven::north::wheel(), [NOTHING; 2]),
+        Shape::Fastback => (driven::north::shell(), driven::north::shell(), [[0.91, 0.24, 2.25, 0.56, 0.0, 1.0], [0.64, 0.26, 1.02, 1.08, -0.34, 1.0]]),
+        Shape::TourSides => (driven::tour::sides(), driven::tour::sides(), [NOTHING; 2]),
+        Shape::TourArches => (driven::tour::arches(), driven::tour::arches(), [NOTHING; 2]),
+        Shape::TourGlass => (driven::tour::glass(), driven::tour::glass(), [NOTHING; 2]),
+        Shape::TourTrim => (driven::tour::trim(false), driven::tour::trim(false), [NOTHING; 2]),
+        Shape::JadeNose => (driven::tour::jade_nose(), driven::tour::jade_nose(), [NOTHING; 2]),
+        Shape::JadeTail => (driven::tour::jade_tail(), driven::tour::jade_tail(), [NOTHING; 2]),
+        Shape::JadeTrim => (driven::tour::trim(true), driven::tour::trim(true), [NOTHING; 2]),
+        Shape::TourNose => (driven::tour::nose(), driven::tour::nose(), [NOTHING; 2]),
+        Shape::TourTail => (driven::tour::tail(), driven::tour::tail(), [NOTHING; 2]),
+        Shape::TourCab => (driven::tour::cab(), driven::tour::cab(), [NOTHING; 2]),
+        Shape::TourWheel => (driven::tour::wheel(), driven::tour::wheel(), [NOTHING; 2]),
+        Shape::Estate => (driven::tour::shell(), driven::tour::shell(), [[0.92, 0.26, 2.18, 0.56, 0.0, 1.0], [0.72, 0.30, 1.25, 1.18, -0.6, 1.0]]),
+        Shape::TruckInstruments => (driven::works::pickup(detail > 0), driven::works::pickup(false), [NOTHING; 2]),
+        Shape::WorksBinnacle => (driven::works::binnacle(), driven::works::binnacle(), [NOTHING; 2]),
+        Shape::WorksRim => (driven::works::rim(), driven::works::rim(), [NOTHING; 2]),
+        Shape::WorksTrim => (driven::works::trim(), driven::works::trim(), [NOTHING; 2]),
+        Shape::WorksPointer => (driven::works::pointer(), driven::works::pointer(), [NOTHING; 2]),
+        Shape::WorksSegment => (driven::works::segment(), driven::works::segment(), [NOTHING; 2]),
+        Shape::TrailWheel => (driven::trail_wheel(), driven::trail_wheel(), [NOTHING; 2]),
         Shape::RoadWheel => (driven::road_wheel(), driven::road_wheel(), [NOTHING; 2]),
-        Shape::HandWheel => (driven::hand_wheel(), driven::hand_wheel(), [NOTHING; 2]),
+        Shape::HandWheel => (driven::hand_wheel(detail > 0), driven::hand_wheel(false), [NOTHING; 2]),
         Shape::TowBar => (driven::tow_bar(), driven::tow_bar(), [[0.10, 0.05, 2.2, 0.0, 2.2, 0.8], NOTHING]),
         Shape::Chock => (driven::chock(), driven::chock(), [NOTHING; 2]),
         Shape::Barrier => (driven::barrier(), driven::barrier(), [[0.05, 0.05, 2.7, 0.0, 2.7, 0.9], NOTHING]),
@@ -105,7 +214,37 @@ pub fn model(shape: Shape) -> Model {
         Shape::Line => (driven::line(), driven::line(), [NOTHING; 2]),
         Shape::Needle => (driven::needle(), driven::needle(), [NOTHING; 2]),
         Shape::Skid => (driven::skid(), driven::skid(), [NOTHING; 2]),
-        Shape::Driver => (driven::driver(), driven::driver(), [NOTHING; 2]),
+        Shape::Stone => (driven::stone(), driven::stone(), [NOTHING; 2]),
+        Shape::StageArch => (driven::stage_arch(), driven::stage_arch(), [[5.6, 2.4, 0.45, 2.4, 0.0, 0.6], NOTHING]),
+        Shape::RaceSleeve => (driven::gloves::sleeve(false), driven::gloves::sleeve(false), [NOTHING; 2]),
+        Shape::RaceCuff => (driven::gloves::sleeve(true), driven::gloves::sleeve(true), [NOTHING; 2]),
+        Shape::LeftGlove => (driven::gloves::glove(-1.), driven::gloves::glove(-1.), [NOTHING; 2]),
+        Shape::RightGlove => (driven::gloves::glove(1.), driven::gloves::glove(1.), [NOTHING; 2]),
+        Shape::Racer => (driven::racer(), driven::racer(), [NOTHING; 2]),
+        Shape::Driver => (driven::driver(true), driven::driver(true), [NOTHING; 2]),
+        Shape::PickupDriver => (driven::driver(false), driven::driver(false), [NOTHING; 2]),
+        Shape::Pylon => (props::pylon(true), props::pylon(false), [[1.8, 12.5, 1.8, 12.5, 0.0, 0.9], NOTHING]),
+        Shape::TrailKiosk => (props::kiosk(true), props::kiosk(false), [[1.65, 0.88, 0.7, 1.5, 0.0, 1.0], NOTHING]),
+        Shape::FuelIsland => (props::island(true), props::island(false), [[3.1, 0.21, 4.5, 4.1, 0.0, 1.0], NOTHING]),
+        Shape::PylonLight => (props::pylon_light(), props::pylon_light(), [NOTHING; 2]),
+        Shape::HouseOuter => (homestead::house_outer(true), homestead::house_outer(false), [[5.0, 2.4, 4.1, 2.4, 0.0, 1.0], NOTHING]),
+        Shape::HouseInside => (homestead::house_inside(true), homestead::house_inside(false), [NOTHING; 2]),
+        Shape::HouseDoor => (homestead::door(), homestead::door(), [NOTHING; 2]),
+        Shape::HouseDrawer => (homestead::drawer(), homestead::drawer(), [NOTHING; 2]),
+        Shape::HouseLamp => (homestead::lamp(), homestead::lamp(), [NOTHING; 2]),
+        Shape::HouseSink => (homestead::sink(), homestead::sink(), [NOTHING; 2]),
+        Shape::HouseTv => (homestead::tv(), homestead::tv(), [NOTHING; 2]),
+        Shape::HouseSofa => (homestead::sofa(), homestead::sofa(), [NOTHING; 2]),
+        Shape::HousePlaque => (homestead::plaque(), homestead::plaque(), [NOTHING; 2]),
+        Shape::Dog => (homestead::dog(true), homestead::dog(false), [[0.18, 0.25, 0.42, 0.25, 0.0, 0.9], NOTHING]),
+        Shape::DogTail => (homestead::dog_tail(), homestead::dog_tail(), [NOTHING; 2]),
+        Shape::ShopOuter => (homestead::shop_outer(true), homestead::shop_outer(false), [[4.3, 2.3, 3.5, 2.3, 0.0, 1.0], NOTHING]),
+        Shape::ShopInside => (homestead::shop_inside(true), homestead::shop_inside(false), [NOTHING; 2]),
+        Shape::FishingDock => (homestead::fishing_dock(true), homestead::fishing_dock(false), [[1.8, 0.3, 7.5, 0.3, 6.5, 0.8], NOTHING]),
+        Shape::FishingRod => (homestead::fishing_rod(), homestead::fishing_rod(), [NOTHING; 2]),
+        Shape::FishingBobber => (homestead::fishing_bobber(), homestead::fishing_bobber(), [NOTHING; 2]),
+        Shape::Fish => (homestead::fish(true), homestead::fish(false), [NOTHING; 2]),
+        Shape::WaterJet => (homestead::water_jet(), homestead::water_jet(), [NOTHING; 2]),
     };
     let reach = near.corners.iter().map(|c| (c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]).sqrt()).fold(0.0, f32::max);
     Model { near, far, reach, shade }
@@ -119,6 +258,16 @@ fn car(near: bool) -> Solid {
     s.face(&[[-0.60, 1.462, -1.16], [0.60, 1.462, -1.16], [0.58, 1.482, -0.12], [-0.58, 1.482, -0.12]], [0.0; 3], &BODY);
     if near {
         s.wheels(&[-1.30, 1.40], 0.33, 0.90, 0.22, 10);
+        // Rear glass surround, short aerial and lower diffuser.
+        s.block([-0.78,0.32,-2.17],[0.78,0.43,-2.11],&BLACK);
+        s.block([-0.16,1.00,-1.79],[0.16,1.045,-1.72],&TAIL);
+        s.limb([0.,1.46,-0.91],[0.,1.55,-1.02],[0.042,0.009],&BLACK);
+        for hand in [-1.,1.] {
+            s.limb([0.78*hand,0.97,-1.79],[0.60*hand,1.45,-1.15],[0.045;2],&BODY);
+            let x = 0.89*hand;
+            s.block([x-0.13,0.995,0.49],[x+0.13,1.102,0.63],&BODY);
+            s.block([x-0.108,1.005,0.48],[x+0.108,1.092,0.49],&GLASS);
+        }
         for hand in [-1.0, 1.0] {
             s.block([0.62 * hand - 0.17, 0.60, 2.02], [0.62 * hand + 0.17, 0.74, 2.10], &LAMP);
             s.block([0.64 * hand - 0.16, 0.66, -2.21], [0.64 * hand + 0.16, 0.82, -2.16], &TAIL);
@@ -150,6 +299,22 @@ fn pickup(near: bool) -> Solid {
     s.face(&[[-0.88, 0.66, -2.76], [0.88, 0.66, -2.76], [0.88, 0.66, -0.62], [-0.88, 0.66, -0.62]], [0.0; 3], &IRON.open(0.45));
     if near {
         s.wheels(&[-1.65, 1.95], 0.40, 0.99, 0.26, 10);
+        // Bed caps, tailgate pressings and the sliding pane in the cab.
+        s.block([-0.98,1.15,-2.87],[0.98,1.19,-2.76],&BLACK);
+        s.block([-0.81,0.64,-2.874],[0.81,1.10,-2.86],&BODY.open(0.71));
+        s.block([-0.18,0.96,-2.904],[0.18,1.05,-2.87],&BLACK);
+        s.block([-0.21,0.43,-2.99],[0.21,0.60,-2.97],&BLACK);
+        s.block([-0.17,0.45,-3.00],[0.17,0.58,-2.99],&ink([0.75,0.59,0.24],Stuff::Enamel));
+        s.block([-0.23,1.79,-0.64],[0.23,1.86,-0.59],&TAIL);
+        for hand in [-1.,1.] {
+            let x = 0.93*hand;
+            s.block([x-0.05,1.15,-2.76],[x+0.05,1.19,-0.69],&BLACK);
+            s.block([x-0.17,1.31,0.78],[x+0.17,1.46,0.93],&BLACK);
+            let bar = 0.32*hand;
+            s.limb([bar,1.16,-0.74],[bar,1.86,-0.59],[0.022;2],&BLACK);
+            let light = 0.90*hand;
+            s.block([light-0.07,0.81,-2.90],[light+0.07,0.89,-2.89],&STEEL);
+        }
         for hand in [-1.0, 1.0] {
             s.block([0.76 * hand - 0.16, 0.80, 2.78], [0.76 * hand + 0.16, 1.02, 2.87], &LAMP);
             s.block([0.90 * hand - 0.07, 0.72, -2.89], [0.90 * hand + 0.07, 1.08, -2.85], &TAIL);
@@ -384,18 +549,24 @@ fn person(near: bool) -> Solid {
     let (coat, jeans) = (own(1.0, Stuff::Dull), ink([0.045, 0.060, 0.105], Stuff::Dull));
     let skin = ink([0.46, 0.27, 0.18], Stuff::Dull);
     for h in [-1.0f32, 1.0] {
-        s.moves(Joint::Leg { hip: [h * 0.09, 0.88, 0.0], late: if h > 0.0 { 0.5 } else { 0.0 } });
-        s.limb([h * 0.09, 0.90, 0.0], [h * 0.10, 0.0, 0.0], [0.088, 0.062], &jeans);
+        // Two-segment leg meeting at the knee (y = 0.46) so knee flexion in pose.wgsl bends cleanly.
+        s.moves(Joint::Leg { hip: [h * 0.095, 0.86, 0.0], late: if h > 0.0 { 0.5 } else { 0.0 } });
+        s.limb([h * 0.095, 0.85, 0.0], [h * 0.10, 0.46, 0.01], [0.080, 0.066], &jeans);
+        s.limb([h * 0.10, 0.46, 0.01], [h * 0.10, 0.04, 0.0], [0.064, 0.055], &jeans);
         if near {
             s.block([h * 0.10 - 0.05, 0.0, -0.08], [h * 0.10 + 0.05, 0.09, 0.17], &BLACK);
         }
-        let shoulder = [h * 0.235, 1.42, 0.0];
+        // Two-segment arm meeting at the elbow (y = 1.16) so running arms bend cleanly.
+        let shoulder = [h * 0.21, 1.40, 0.0];
         s.moves(Joint::Arm { from: shoulder, right: h > 0.0 });
-        s.limb([shoulder[0], 1.46, 0.0], [h * 0.27, 0.92, 0.02], [0.062, 0.045], &coat);
-        s.limb([h * 0.27, 0.92, 0.02], [h * 0.27, 0.80, 0.03], [0.042, 0.045], &skin);
+        s.limb([shoulder[0], 1.42, 0.0], [h * 0.24, 1.16, -0.005], [0.056, 0.046], &coat);
+        s.limb([h * 0.24, 1.16, -0.005], [h * 0.25, 0.91, 0.015], [0.045, 0.039], &coat);
+        s.limb([h * 0.25, 0.91, 0.015], [h * 0.25, 0.81, 0.02], [0.037, 0.039], &skin);
     }
     s.moves(Joint::Fixed);
-    s.slab(&[[-0.10, 0.84, 0.165], [-0.125, 1.30, 0.21], [-0.07, 1.50, 0.13], [0.07, 1.50, 0.13], [0.135, 1.28, 0.21], [0.11, 0.84, 0.165]], &coat, &coat);
+    // Tapered jacket torso and neck so the upper body reads naturally from behind.
+    s.slab(&[[-0.11, 0.83, 0.155], [-0.115, 1.24, 0.175], [-0.095, 1.44, 0.185], [-0.045, 1.52, 0.085], [0.055, 1.52, 0.085], [0.105, 1.43, 0.185], [0.12, 1.24, 0.175], [0.115, 0.83, 0.155]], &coat, &coat);
+    s.limb([0.0, 1.49, 0.0], [0.0, 1.58, 0.01], [0.048, 0.045], &skin);
     let hair = ink([0.050, 0.030, 0.016], Stuff::Dull);
     s.tube(&[[-0.115, 1.66, 0.03, 0.05], [-0.06, 1.665, 0.09, 0.115], [0.04, 1.655, 0.09, 0.12], [0.105, 1.64, 0.055, 0.08]], if near { 7 } else { 4 }, |along, up| if up > 0.35 || along < 0.4 { hair } else { skin });
     s
@@ -619,6 +790,25 @@ fn crow(near: bool) -> Solid {
     s
 }
 
+// A long tail, swept pinions and paired horns. Same articulated shoulders as local raptors.
+fn drake(near: bool) -> Solid {
+    let mut s = Solid::default();
+    let bone = ink([0.27, 0.23, 0.17], Stuff::Dull);
+    s.tube(&[[-0.93, 0.10, 0.008, 0.012], [-0.55, -0.06, 0.04, 0.04],
+        [-0.18, 0.0, 0.09, 0.08], [0.14, 0.0, 0.13, 0.12], [0.33, 0.08, 0.061, 0.063],
+        [0.46, 0.10, 0.082, 0.066], [0.59, 0.058, 0.036, 0.025]], if near { 9 } else { 5 },
+        |_, up| own(if up > 0.5 { 1.0 } else { 0.66 }, Stuff::Dull));
+    for d in [-1.0, 1.0] {
+        s.sheet(&[[d*0.04,0.14,0.48],[d*0.13,0.24,0.24],[d*0.075,0.10,0.40]], &bone);
+        s.sheet(&[[d*0.035,0.13,0.55],[d*0.075,0.12,0.49],[d*0.05,0.10,0.54]], &LAMP);
+        s.sheet(&[[0.0,0.09,-0.90],[d*0.12,0.11,-1.0],[0.0,0.0,-0.68]], &bone);
+    }
+    s.wings(0.055, &[[0.07,0.18,-0.37],[0.32,0.24,-0.24],[0.51,0.32,-0.32],
+        [0.68,0.19,-0.19],[0.84,0.09,-0.28],[1.03,-0.13,-0.21],[1.22,-0.36,-0.37]], 2,
+        |share, edge| if edge { own(0.35, Stuff::Feather) } else { own(1.0 + share, Stuff::Feather) });
+    s
+}
+
 fn eagle(near: bool) -> Solid {
     let mut s = Solid::default();
     let white = ink([0.72, 0.70, 0.64], Stuff::Dull);
@@ -634,7 +824,146 @@ mod tests {
     use super::*;
 
     #[test]
+    fn close_trim_has_a_separate_budget_and_never_changes_the_distant_model() {
+        for shape in [Shape::TruckCab, Shape::TruckInstruments, Shape::RallyCab, Shape::HandWheel, Shape::Explorer] {
+            let (tv, mac) = (model(shape), model_at(shape, 1));
+            assert_eq!(tv.far.corners, mac.far.corners);
+            assert_eq!(tv.far.indices, mac.far.indices);
+            assert_eq!(tv.shade, mac.shade);
+            let extra = (mac.near.indices.len() - tv.near.indices.len()) / 3;
+            assert!((1..=1200).contains(&extra), "{shape:?} adds {extra} triangles");
+            assert!(mac.near.indices.iter().all(|i| (*i as usize) < mac.near.corners.len()));
+        }
+    }
+
+    #[test]
+    fn pickup_shadow_reaches_the_step_at_both_distances() {
+        let [_, half_height, half_length, up, ahead, _] = model(Shape::OwnTruck).shade[0];
+        let bed = model(Shape::TruckBed);
+        for mesh in [&bed.near, &bed.far] {
+            // Exclude the central tow socket and the mud flaps.
+            let step = mesh.corners.iter().map(|v| v.at)
+                .filter(|[x,y,z]| x.abs() > 0.2 && *y < 0.60 && *z < -3.0);
+            let back = step.clone().map(|v| v[2]).fold(f32::INFINITY, f32::min);
+            let bottom = step.map(|v| v[1]).fold(f32::INFINITY, f32::min);
+            assert!((ahead - half_length - back).abs() < 0.04);
+            assert!((up - half_height - bottom).abs() < 0.06);
+        }
+    }
+
+    #[test]
+    fn pickup_lights_face_backwards_at_both_distances() {
+        let bed = model(Shape::TruckBed);
+        for (mesh, reverse) in [(&bed.near, Stuff::ReverseLens), (&bed.far, Stuff::BackupLamp)] {
+            for hand in [-1.,1.] {
+                for material in [reverse, Stuff::TailLamp] {
+                    assert!(mesh.corners.iter().any(|v| v.normal[3] == material as i8 &&
+                        v.normal[2] < -100 && v.at[0]*hand > 0.82 && v.at[2] < -3.07));
+                }
+            }
+        }
+        let cab = model(Shape::OwnTruck);
+        for mesh in [&cab.near, &cab.far] {
+            assert!(mesh.corners.iter().any(|v| v.normal[3] == Stuff::StopStrip as i8 && v.at[1] > 1.69));
+        }
+    }
+
+    #[test]
+    fn pickup_panels_have_unit_normals_and_stay_inside_the_body_envelope() {
+        let mut total = 0;
+        for shape in [Shape::TruckNose, Shape::TruckBed, Shape::TruckFenders, Shape::TruckGlass, Shape::TruckFittings, Shape::OwnTruck] {
+            let asset = model(shape);
+            if shape == Shape::OwnTruck {
+                assert!(asset.near.indices.len() > asset.far.indices.len());
+            }
+            total += asset.far.indices.len() / 3;
+            for (i, corner) in asset.far.corners.iter().chain(&asset.near.corners).enumerate() {
+                let [x,y,z] = corner.at;
+                assert!(x.abs() < 1.3 && (0.16..1.92).contains(&y) && (-3.22..2.75).contains(&z), "{shape:?} {corner:?}");
+                let length = corner.normal[..3].iter().map(|&n| i32::from(n) * i32::from(n)).sum::<i32>();
+                // Only the Blender tail uses round-to-nearest on all three
+                // axes. Its normal length can exceed 127 by up to sqrt(3)/2.
+                let max = if shape == Shape::TruckBed && i >= asset.far.corners.len() { 128*128 } else { 127*127 };
+                assert!((15625..=max).contains(&length), "{shape:?} {corner:?}");
+            }
+        }
+        assert!(total < 2800, "pickup shell has {total} triangles");
+    }
+
+    #[test]
+    fn stage_seven_fits_the_rally_chassis_and_keeps_the_windows_separate() {
+        let mut total=0;
+        for shape in [Shape::RallyCar, Shape::RallySkins, Shape::RallyGlass, Shape::RallyKit, Shape::RallyCab] {
+            let m=model(shape).near;
+            total+=m.indices.len()/3;
+            for c in m.corners {
+                let [x,y,z]=c.at;
+                assert!(x.abs() <= 1.01 && (0.08..1.55).contains(&y) && (-2.06..2.06).contains(&z), "{shape:?} {c:?}");
+                let norm=c.normal[..3].iter().map(|&v| i32::from(v)*i32::from(v)).sum::<i32>();
+                assert!((15625..=16129).contains(&norm), "{shape:?} {c:?}");
+                if shape==Shape::RallyGlass { assert_eq!(c.normal[3],shape::Stuff::Glass as i8); }
+            }
+        }
+        println!("Stage Seven body including cabin: {total} triangles");
+        assert!(total<=2900,"{total} triangles before wheels and occupants");
+    }
+
+    #[test]
+    fn jackrabbit_keeps_the_arm_roots_fixed_and_travel_out_of_the_rim() {
+        let corner = model(Shape::HareCorner).near;
+        assert!(corner.corners.iter().all(|v| v.joint[0]==17));
+        let weights:Vec<_> = corner.corners.iter().map(|v|v.joint[2]).collect();
+        assert!(weights.contains(&0) && weights.contains(&255));
+        assert!(weights.iter().filter(|&&v| (32..192).contains(&v)).count()>250);
+        let wheel=model(Shape::HareWheel).near;
+        for c in wheel.corners {
+            assert_eq!(c.joint[0]==16,c.normal[3]==shape::Stuff::Tread as i8);
+        }
+        for part in [Shape::Buggy,Shape::HarePanels,Shape::HareCooler] {
+            for c in model(part).near.corners {
+                let [x,y,z]=c.at;
+                assert!(x.abs()<0.9 && (0.24..2.01).contains(&y) && (-1.78..1.81).contains(&z),"{part:?} {c:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn tourer_and_northline_panels_fit_the_wheelbase_and_only_rubber_deforms() {
+        for part in [Shape::Fastback,Shape::NorthSides,Shape::NorthTrim,Shape::NorthCab,Shape::NorthNose,
+                     Shape::NorthTail,Shape::NorthGlass,Shape::NorthWheel,
+                     Shape::Estate,Shape::TourSides,Shape::TourArches,Shape::TourTrim,Shape::TourCab,Shape::TourNose,
+                     Shape::TourTail,Shape::TourGlass,Shape::TourWheel,Shape::JadeNose,Shape::JadeTail,Shape::JadeTrim] {
+            let solid=model(part).near;
+            for c in solid.corners {
+                let [x,y,z]=c.at;
+                let norm=c.normal[..3].iter().map(|&v| i32::from(v)*i32::from(v)).sum::<i32>();
+                assert!((15625..=16129).contains(&norm),"{part:?} {c:?}");
+                if matches!(part,Shape::NorthWheel|Shape::TourWheel) {
+                    assert_eq!(c.joint[0]==16,c.normal[3]==shape::Stuff::Tread as i8);
+                    assert!(x.abs()<0.37 && y*y+z*z<1.001);
+                } else if part==Shape::Estate || part as usize>=Shape::TourSides as usize {
+                    assert!(x.abs()<1.10 && (0.17..1.62).contains(&y) && (-2.23..2.22).contains(&z),"{part:?} {c:?}");
+                } else {
+                    assert!(x.abs()<1.07 && (0.13..1.39).contains(&y) && (-2.31..2.33).contains(&z),"{part:?} {c:?}");
+                }
+                if matches!(part,Shape::NorthGlass|Shape::TourGlass) { assert_eq!(c.normal[3],shape::Stuff::Glass as i8); }
+            }
+        }
+    }
+
+    #[test]
+    fn flag_shadow_covers_the_foot_and_stays_on_the_fabric_side() {
+        let [foot, cloth] = model(Shape::StageFlag).shade;
+        assert!(foot[0] > 0.32 && foot[2] > 0.32 && foot[5] > 0.8);
+        assert_eq!(foot[3] - foot[1], 0.);
+        assert!(cloth[4] >= cloth[2] && cloth[4]+cloth[2] <= 1.05);
+        assert!(cloth[3]-cloth[1] >= 0.65 && cloth[3]+cloth[1] <= 4.8);
+        assert!(cloth[5] > 0. && cloth[5] < foot[5]);
+    }
+
+    #[test]
     fn models_stand_on_the_ground_and_are_light() {
+        let mut over = Vec::new();
         for shape in Shape::ALL {
             let m = model(shape);
             let (near, far) = (m.near.indices.len() / 3, m.far.indices.len() / 3);
@@ -643,13 +972,18 @@ mod tests {
             let driven = shape.is_driven();
             // There is one of each of these, and it is all round whoever looks at it.
             let around = (Shape::Hangar as u8..=Shape::HangarFloor as u8).contains(&(shape as u8));
-            assert!(if around { near <= 6_000 } else if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 }, "{shape:?}");
+            let fits = if shape == Shape::TruckBed {
+                // Only the close shell carries the authored tail. Keep the original limit beyond it.
+                near <= 4_000 && far <= 700
+            } else if shape == Shape::Explorer { near <= 4_000 && far <= 440 } else if around { near <= 6_000 } else if driven { near <= 700 } else { near <= 700 && far <= near && far <= 440 };
+            if !fits { over.push((shape, near, far)); }
             assert!(m.near.indices.iter().all(|i| (*i as usize) < m.near.corners.len()));
-            // What is driven has its wheels apart.
-            if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat | Shape::Boards) {
+            // What is driven has its wheels apart, and a pylon light sits near the top of its pylon.
+            if m.reach > 1.6 && !driven && !matches!(shape, Shape::Boat | Shape::Boards | Shape::PylonLight) {
                 let low = m.near.corners.iter().map(|c| c.at[1]).fold(f32::MAX, f32::min);
                 assert!(low.abs() < 0.3, "{shape:?} stands at {low}");
             }
         }
+        assert!(over.is_empty(), "Over triangle budget (shape, near, far): {over:?}");
     }
 }

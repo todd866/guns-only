@@ -4,7 +4,7 @@ use crate::affine::Affine;
 use crate::jets::rotors::Turning;
 use crate::jets::signs::Limb;
 use crate::models::{Model, Part, at_rest, compose};
-use guns_core::V3;
+use guns_core::{Quat,V3};
 use guns_core::frame::{HEAD, Surfaces};
 
 /// Which pieces around the pilot to draw.
@@ -32,7 +32,11 @@ impl Show {
 enum Role {
     Fixed,
     Canopy,
+    InstructorHead,
+    InstructorHose,
     Crew,
+    Petal,
+    Parked,
     Head,
     Tub,
     LeadingFlap,
@@ -62,8 +66,13 @@ impl Role {
             _ => (name, 0),
         };
         match stem {
-            "canopy" => Role::Canopy,
-            "pilot" | "seat" => Role::Crew,
+            "parked" => Role::Parked,
+            "canopy" | "instructor" => Role::Canopy,
+            "instructor_head" => Role::InstructorHead,
+            "instructor_hose" => Role::InstructorHose,
+            "front_crew" | "rear_crew" | "pilot" => Role::Crew,
+            "seat" | "rear_seat" => Role::Tub,
+            _ if name.starts_with("petal_") => Role::Petal,
             "head" => Role::Head,
             "cockpit_tub" => Role::Tub,
             "flap_le" => Role::LeadingFlap,
@@ -84,10 +93,11 @@ impl Role {
 
     fn shown(self, show: &Show, s: &Surfaces) -> bool {
         match self {
-            Role::Canopy => show.canopy,
+            Role::Canopy | Role::InstructorHead | Role::InstructorHose => show.canopy,
             Role::Crew | Role::Head => show.crew,
             Role::Tub => show.tub,
-            Role::Gear | Role::FoldedGear => s.gear > 0.0,
+            Role::Parked => show.body && s.gear == 1.0 && s.gun_door > 0.0,
+            Role::Gear | Role::FoldedGear => show.body && s.gear > 0.0,
             Role::Rotor(part) => (show.body || part.hangs()) && part.shown(&s.rotors),
             _ => show.body,
         }
@@ -96,7 +106,8 @@ impl Role {
     /// Share of full travel, -1..1.
     fn travel(self, s: &Surfaces) -> f64 {
         let v = match self {
-            Role::Fixed | Role::Canopy | Role::Crew | Role::Head | Role::Rotor(_) | Role::Signs(_) | Role::Tub => 0.0,
+            Role::Canopy => s.gun_door,
+            Role::Fixed | Role::InstructorHead | Role::InstructorHose | Role::Crew | Role::Head | Role::Rotor(_) | Role::Signs(_) | Role::Tub => 0.0,
             Role::LeadingFlap => s.leading_flap,
             Role::Flaperon(k) => s.flaperon[k],
             Role::Aileron(k) => s.aileron[k],
@@ -104,6 +115,8 @@ impl Role {
             Role::Rudder(k) => s.rudder[k],
             Role::Nozzle(k) => s.nozzle[k],
             Role::Brake => s.brake,
+            Role::Petal => s.nozzle[0],
+            Role::Parked => 0.0,
             Role::GunDoor => s.gun_door,
             // The doors are open before a leg moves far.
             Role::GearDoor => s.gear * 4.0,
@@ -160,6 +173,22 @@ impl Drive {
     }
 }
 
+// Lead into the turn with the eyes and keep the visor a little closer to the horizon.
+// The vertical component of the right wing axis is continuous at the vertical and inverted.
+fn instructor(att: Quat) -> (Affine,Affine) {
+    use guns_core::v3;
+    let turn = -att.right().y;
+    let pivot = v3(0.,1.023,1.89);
+    let mut head = Affine::about(V3::UP,turn*0.64).of(&Affine::about(V3::FORWARD,turn*0.24));
+    head.origin = pivot-head.direction(pivot);
+    // Each hose section travels a share of the displacement at the mask.
+    // Its fixed end on the chest stays put, including when viewed from behind.
+    let valve = v3(0.,0.955,2.065);
+    let shift = (head.point(valve)-valve)/(valve.y-0.600);
+    let hose = Affine { y:V3::UP+shift,origin:shift*(-0.600),..Affine::IDENTITY };
+    (head,hose)
+}
+
 /// The working parts of one model, worked out once when it is loaded.
 pub struct Rig {
     drives: Vec<Drive>,
@@ -171,9 +200,11 @@ impl Rig {
     }
 
     /// Every part in body axes.
-    pub fn pose(&self, model: &Model, surfaces: &Surfaces, show: &Show) -> Vec<Affine> {
+    pub fn pose(&self, model: &Model, surfaces: &Surfaces, show: &Show, att: Quat) -> Vec<Affine> {
         compose(&model.parts, |i| match (&self.drives[i], model.parts[i].hinge) {
             (d, _) if !d.role.shown(show, surfaces) => Affine::HIDDEN,
+            (Drive { role: Role::InstructorHead, .. }, _) => instructor(att).0,
+            (Drive { role: Role::InstructorHose, .. }, _) => instructor(att).1,
             (Drive { role: Role::Rotor(part), .. }, _) => part.place(&model.parts[i], &surfaces.rotors),
             (Drive { role: Role::Signs(limb), .. }, _) => limb.place(&surfaces.signs),
             (Drive { role: Role::Head, .. }, _) => {
@@ -201,6 +232,27 @@ mod tests {
     use super::*;
     use crate::models::Hinge;
     use guns_core::v3;
+
+    #[test]
+    fn instructor_turns_with_the_jet_and_both_hose_ends_stay_attached() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"),"/../../assets/models/swift_lod0.glb");
+        let model = Model::read(&std::fs::read(file).unwrap()).unwrap();
+        let rig = Rig::new(&model);
+        let part = |name| model.parts.iter().position(|p| p.name==name).unwrap();
+        let (hat,tube) = (part("instructor_head"),part("instructor_hose"));
+        let joint = v3(0.,0.955,2.065);
+        let fixed = v3(-0.131,0.600,2.065);
+        for bank in [-1.3,-0.7,0.,0.7,1.3] {
+            let att = Quat::from_heading_pitch_bank(0.,0.,bank);
+            let p = rig.pose(&model,&Surfaces::default(),&Show::ALL,att);
+            assert!((p[hat].point(joint)-p[tube].point(joint)).length()<1e-9);
+            assert!((fixed-p[tube].point(fixed)).length()<1e-9);
+            assert!((p[hat].z.x-bank*0.45).abs()<0.12);
+            let hidden = rig.pose(&model,&Surfaces::default(),&Show::FROM_INSIDE,att);
+            assert_eq!(hidden[hat],Affine::HIDDEN);
+            assert_eq!(hidden[tube],Affine::HIDDEN);
+        }
+    }
 
     fn part(name: &str, axis: V3, middle: V3, min: f64, max: f64) -> Part {
         Part { name: name.into(), parent: None, rest: Affine { origin: v3(3.0, 0.0, -4.0), ..Affine::IDENTITY }, hinge: Some(Hinge { axis, min, max }), second_hinge: None, middle }
@@ -246,5 +298,56 @@ mod tests {
         let d = Drive::new(&p, &p.rest);
         assert_eq!(d.angle(&Surfaces { gear: 1.0, ..Default::default() }), 1.5);
         assert_eq!(d.angle(&Surfaces { gear: 0.0, ..Default::default() }), 0.0);
+    }
+}
+
+#[test]
+fn eagle_assets_keep_their_anchors_and_triangle_budgets() {
+    use guns_core::v3;
+    let levels: [&[u8]; 3] = [
+        include_bytes!("../../../../assets/models/f15_lod0.glb"),
+        include_bytes!("../../../../assets/models/f15_lod1.glb"),
+        include_bytes!("../../../../assets/models/f15_lod2.glb"),
+    ];
+    for (bytes, limit) in levels.into_iter().zip([60569, 10415, 1784]) {
+        let model = Model::read(bytes).unwrap();
+        assert!(model.indices.len() <= limit * 3);
+        if limit == 60569 {
+            let body = model.parts.iter().position(|p| p.name == "body").unwrap();
+            for triangle in model.indices.as_chunks::<3>().0 {
+                if model.places[triangle[0] as usize].owner[0] as usize != body { continue; }
+                let normal = |i: usize| {
+                    let [x,y,z,_] = model.looks[triangle[i] as usize].normal.map(f64::from);
+                    v3(x,y,z).unit()
+                };
+                for i in 0..3 {
+                    assert!(normal(i).dot(normal((i+1)%3)) >= guns_core::math::cos(guns_core::units::deg(12.0)), "{triangle:?} {:?} {:?}", normal(i), normal((i+1)%3));
+                }
+            }
+        }
+        for (name, point) in [
+            ("loc_eye", v3(0., 1.16, 3.05)),
+            ("loc_gun", v3(1.58, 0.65, 2.82)),
+            ("loc_wheel_nose", v3(0., -1.98, 5.25)),
+            ("loc_ab_l", v3(-1.01, 0., -8.53)),
+            ("loc_ab_r", v3(1.01, 0., -8.53)),
+        ] {
+            assert!((model.locator(name).unwrap() - point).length() < 0.001, "{name}");
+        }
+        let rig = Rig::new(&model);
+        let hidden = rig.pose(&model, &Surfaces::default(), &Show::NOTHING, Quat::IDENTITY);
+        for (part, position) in model.parts.iter().zip(hidden) {
+            assert!(position.x == V3::ZERO && position.y == V3::ZERO && position.z == V3::ZERO, "{}", part.name);
+        }
+        let down = Surfaces { gear: 1.0, ..Default::default() };
+        let pose = rig.pose(&model, &down, &Show::ALL, Quat::IDENTITY);
+        for name in ["gear_main_l", "gear_main_r", "gear_nose"] {
+            let leg = model.parts.iter().position(|p| p.name == name).unwrap();
+            let floor = model.places.iter().filter(|p| p.owner[0] as usize == leg).map(|p| {
+                let [x,y,z] = p.pos.map(f64::from);
+                pose[leg].point(v3(x,y,z)).y
+            }).fold(f64::INFINITY, f64::min);
+            assert!((floor + 1.98).abs() < 0.015, "{name} {floor}");
+        }
     }
 }

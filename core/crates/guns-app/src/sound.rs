@@ -5,6 +5,8 @@
 use crate::bush::Bush;
 use crate::helo::HeloFlight;
 use crate::settings::Settings;
+#[cfg(not(target_arch = "wasm32"))]
+use guns_audio::Place;
 use guns_audio::{Cue, Heard, Wearing};
 use guns_core::math::{G0, exp, ramp};
 use guns_core::units::to_deg;
@@ -42,6 +44,30 @@ impl Sound {
     /// it. `None` goes back to the flight. Cues are played as ever.
     pub fn set_scene(&mut self, scene: Option<Heard>) {
         self.scene = scene;
+    }
+
+    /// Sample across the track for valley walls and along it for a crest. A steady slope
+    /// cancels out, as does any change in the pitch of the aeroplane.
+    pub fn terrain(&mut self, jet: &guns_core::JetFrame, country: Option<&dyn guns_render::guns_life::Country>) {
+        let h = &mut self.heard;
+        (h.clearance, h.ridge, h.bank_left, h.bank_right) = (0.0, 0.0, 0.0, 0.0);
+        if jet.on_ground || h.alive == 0.0 || h.far > 0.0 || !(0.0..400.0).contains(&jet.agl) {
+            return;
+        }
+        h.clearance = jet.agl as f32;
+        let Some(land) = country else { return };
+        let along = jet.vel.flat().unit_or(V3::FORWARD) * 85.0;
+        let across = V3::UP.cross(along);
+        let height = |p: V3| land.height(p.x, p.z);
+        let centre = height(jet.pos);
+        let rise = |p: V3| {
+            let trees = land.cover(p.x, p.z).forest;
+            (0.7 * ramp(height(p) - centre, 0.0, 45.0) + 0.3 * trees) as f32
+        };
+        h.bank_left = rise(jet.pos - across);
+        h.bank_right = rise(jet.pos + across);
+        let shoulders = (height(jet.pos - along) + height(jet.pos + along)) * 0.5;
+        h.ridge = (ramp(centre - shoulders, 2.0, 18.0) * ramp(jet.vel.flat().length(), 35.0, 100.0)) as f32;
     }
 
     /// After every tick of the flight.
@@ -122,6 +148,97 @@ impl Sound {
         self.heard.wear(if ear.is_some() { Wearing::Nothing } else { Wearing::Helmet });
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    /// On foot in the hangar, where the game goes on or is paused. Nothing else is heard there but the game.
+    pub fn listen_hall(&mut self, seconds: f64, playing: bool, settings: &Settings) {
+        let mut heard = Heard {
+            clock: (seconds % 4_096.0) as f32,
+            playing: if playing { 1.0 } else { 0.0 },
+            volume: settings.gain(),
+            outside: 1.0,
+            alive: 1.0,
+            counts: self.heard.counts,
+            firmness: self.heard.firmness,
+            ..Default::default()
+        };
+        heard.set_place(Place::Hangar);
+        heard.wear(Wearing::Nothing);
+        self.heard = heard;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// After every tick of the space pod: a hull knock whenever it touches rock or ship.
+    pub fn tick_space(&mut self, space: &crate::mine::space::Space, seat: Option<usize>) {
+        let pod = seat.map(|i| &space.pods[i]);
+        if let Some(knock) = pod.map_or(space.knock, |p| p.knock)
+            && knock.hard > 0.25
+            && (space.time - self.down_at).abs() > 0.10
+        {
+            self.down_at = space.time;
+            self.heard.firmness = (knock.hard / 16.0).clamp(0.15, 2.5) as f32;
+            self.play(Cue::HullKnock);
+        }
+        if pod.map_or_else(|| space.pods.iter().any(|p| p.fired_rivet), |p| p.fired_rivet) {
+            self.play(Cue::RivetShot);
+        }
+        if pod.map_or_else(|| space.pods.iter().any(|p| p.fired_charge), |p| p.fired_charge) || (seat.is_none() && space.boom_chime) {
+            self.play(Cue::ChargeKick);
+        }
+        if let Some(local) = pod {
+            if space.guard.alert { self.play(Cue::Choose); }
+            if seat.is_some_and(|i|space.guard.struck[i]) {
+                self.heard.firmness=0.8;
+                self.play(Cue::HullKnock);
+            }
+            if local.seam_broke { self.play(Cue::SeamBreak); }
+            if local.latched { self.play(Cue::OreLatch); }
+            if local.unloaded { self.play(Cue::BayRelease); }
+            if space.pods.iter().any(|p| p.unloaded) { self.play(Cue::FreightReceipt); }
+        } else if space.geode_crack_chime {
+            self.heard.firmness = 0.65;
+            self.play(Cue::HullKnock);
+            self.play(Cue::Choose);
+        } else if space.pickup_chime {
+            self.play(Cue::Choose);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// Inside the one-person pod in vacuum: only its own thrusters through the hull, breathing, and hull knocks.
+    pub fn listen_space(&mut self, seconds: f64, space: &crate::mine::space::Space, seat: Option<usize>, playing: bool, settings: &Settings) {
+        let pod = &space.pods[seat.unwrap_or(0)];
+        let jets = pod.ship.jets;
+        let main = jets[4].max(jets[5]).clamp(0.0, 1.0) as f32;
+        let side = jets[0].max(jets[1]).max(jets[2]).max(jets[3]).clamp(0.0, 1.0) as f32;
+        let spin = (pod.ship.spin.length() / 2.2).clamp(0.0, 1.0) as f32;
+        let power = (main + 0.55 * side).clamp(0.0, 1.0);
+        let hum = if seat.is_none() { space.beam_hum } else { 0.0 };
+        let work = (side + 0.65 * spin + 0.45 * hum).clamp(0.0, 1.0);
+        // Subtle breathing response under thrust, kept below the fighter-jet anti-G threshold.
+        let strain = (0.14 * power + 0.08 * work).clamp(0.0, 0.20);
+        let mut heard = Heard {
+            clock: (seconds % 4_096.0) as f32,
+            playing: if playing { 1.0 } else { 0.0 },
+            volume: settings.gain(),
+            outside: 0.0,
+            alive: 1.0,
+            stopped: 1.0,
+            power,
+            work,
+            strain,
+            counts: self.heard.counts,
+            firmness: self.heard.firmness,
+            ..Default::default()
+        };
+        if seat.is_some() {
+            heard.cutter = pod.cutter_load;
+            heard.tractor = pod.scoop_load;
+        }
+        heard.set_place(Place::Space);
+        heard.wear(Wearing::Helmet);
+        self.heard = heard;
+    }
+
     /// On the open ramp of something with four engines, going at a walk.
     pub fn listen_back(&mut self, seconds: f64, frame: &Frame, playing: bool, settings: &Settings) {
         let player = &frame.player;
@@ -143,6 +260,11 @@ impl Sound {
 
     /// In or behind something with four wheels.
     pub fn listen_drive(&mut self, seconds: f64, wheels: &crate::wheels::Wheels, playing: bool, settings: &Settings) {
+        if let Some(snow)=&wheels.winter {
+            self.listen_walk(seconds,playing,settings);
+            snow.sound(wheels.panes(), &mut self.heard);
+            return
+        }
         self.heard = Heard {
             clock: (seconds % 4_096.0) as f32,
             playing: if playing { 1.0 } else { 0.0 },
@@ -154,10 +276,19 @@ impl Sound {
             revs: wheels.motor.revs as f32,
             work: wheels.motor.work as f32,
             diesel: if wheels.which == crate::wheels::Which::Tug { 1.0 } else { 0.0 },
-            shut: if wheels.inside && wheels.which == crate::wheels::Which::Truck { 1.0 } else { 0.0 },
+            shut: if wheels.inside && !matches!(wheels.which, crate::wheels::Which::Tug | crate::wheels::Which::Buggy | crate::wheels::Which::Flux | crate::wheels::Which::Odyssey | crate::wheels::Which::Kart) { 1.0 } else { 0.0 },
             skid: (wheels.car.wheels.iter().map(|w| w.slips).fold(0.0, f64::max) - 1.6).clamp(0.0, 5.0) as f32 / 5.0,
             loose: wheels.loose.iter().sum::<f64>() as f32 * 0.25,
             horn: if wheels.hoots { 1.0 } else { wheels.hooted.map_or(0.0, |far| (8.0 / far.max(8.0)) as f32 * 0.7) },
+            motor_load: wheels.motor.load as f32,
+            motor_gear: wheels.motor.gear() as f32,
+            motor_kind: match wheels.which {
+                crate::wheels::Which::Truck => 1.,
+                crate::wheels::Which::Arc => Heard::ARC,
+                crate::wheels::Which::Odyssey | crate::wheels::Which::Flux => Heard::FLUX,
+                crate::wheels::Which::Jade => Heard::JADE+wheels.car.combustion as f32,
+                _ => 0.,
+            },
             counts: self.heard.counts,
             firmness: self.heard.firmness,
             ..Default::default()
@@ -243,6 +374,31 @@ impl Sound {
             torque: cub.throttle as f32,
             stall: (0.5 * (cub.stalled[0] + cub.stalled[1])) as f32,
             winch: cub.surfaces.door as f32,
+            near: self.heard.near,
+            counts: self.heard.counts,
+            firmness: self.heard.firmness,
+            ..Default::default()
+        };
+        self.heard.wear(if ear.is_some() { Wearing::Nothing } else { Wearing::Headset });
+    }
+
+    /// The racing Cub's engine, propeller and air rush, using the existing propeller synth.
+    pub fn listen_race(&mut self, seconds: f64, frame: &Frame, race: &crate::race::AirRace, ear: Option<V3>, playing: bool, settings: &Settings) {
+        let (player, cub) = (&frame.player, &race.first().cub);
+        self.heard = Heard {
+            clock: (seconds % 4_096.0) as f32,
+            playing: if playing { 1.0 } else { 0.0 },
+            volume: settings.gain(),
+            outside: if ear.is_some() { 1.0 } else { 0.0 },
+            ahead: ear.map_or(0.0, |ear| (ear - player.pos).unit_or(V3::UP).dot(player.att.forward()) as f32),
+            q: (0.5 * cub.air().density * cub.velocity_in_air.length_sq()) as f32,
+            rolling: 0.0,
+            alive: if cub.broken.is_none() { 1.0 } else { 0.0 },
+            craft: 2.0,
+            rotor: (cub.spin / cub.specs().prop_full).clamp(0.0, 1.3) as f32,
+            torque: cub.throttle as f32,
+            stall: (0.5 * (cub.stalled[0] + cub.stalled[1])) as f32,
+            winch: 0.0,
             near: self.heard.near,
             counts: self.heard.counts,
             firmness: self.heard.firmness,
@@ -377,11 +533,108 @@ fn crowd(frame: &Frame) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_linked_pilot_hears_their_own_thrusters_and_tool() {
+        let mut mine = crate::mine::space::Space::new_link(1);
+        mine.pods[1].ship.jets[4] = 1.0;
+        mine.pods[1].fired_charge = true;
+        let mut ears = [Sound::default(); 2];
+        for (seat, sound) in ears.iter_mut().enumerate() {
+            sound.tick_space(&mine, Some(seat));
+            sound.listen_space(1.0, &mine, Some(seat), true, &Settings::read(b""));
+        }
+        assert_eq!(ears[0].heard().power, 0.0);
+        assert_eq!(ears[1].heard().power, 1.0);
+        assert_ne!(ears[0].heard().counts, ears[1].heard().counts);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn only_the_receipt_crosses_between_hulls() {
+        let mut mine = crate::mine::space::Space::new_link(1);
+        mine.pods[0].seam_broke = true;
+        mine.pods[0].cutter_load = 0.74;
+        mine.pods[1].latched = true;
+        mine.pods[1].scoop_load = 0.83;
+        mine.pods[1].unloaded = true;
+        mine.geode_crack_chime = true;
+        mine.pickup_chime = true;
+        mine.boom_chime = true;
+        for seat in 0..2 {
+            let mut sound = Sound::default();
+            sound.tick_space(&mine,Some(seat));
+            sound.listen_space(1.,&mine,Some(seat),true,&Settings::default());
+            let h = sound.heard();
+            let count = |cue:Cue| h.counts[cue as usize];
+            assert_eq!((h.cutter,h.tractor),if seat==0 { (0.74,0.) } else { (0.,0.83) });
+            assert_eq!(count(Cue::SeamBreak),f32::from(seat==0));
+            assert_eq!(count(Cue::OreLatch),f32::from(seat==1));
+            assert_eq!(count(Cue::BayRelease),f32::from(seat==1));
+            assert_eq!(count(Cue::FreightReceipt),1.);
+            assert_eq!(count(Cue::HullKnock)+count(Cue::Choose)+count(Cue::ChargeKick),0.);
+        }
+    }
     use crate::helo::{Ask, Job, Sortie};
     use crate::helo_guest::Guest;
     use crate::land::Plain;
     use guns_core::JetFrame;
     use guns_flight::helo;
+
+    #[test]
+    fn electric_audio_follows_the_driven_axles_and_regeneration() {
+        use crate::wheels::{Which,Wheels};
+        use guns_flight::car::{Footing,Pedals};
+        let settings = Settings::read(b"");
+        let mut sound = Sound::default();
+        for (which,kind) in [(Which::Arc,Heard::ARC),(Which::Flux,Heard::FLUX),(Which::Jade,Heard::JADE)] {
+            let mut w = Wheels::new(which,&Plain);
+            for (power,expected) in [(0.3,kind),(1.,if which==Which::Jade {kind+1.} else {kind}),(0.,kind)] {
+                for _ in 0..180 {
+                    w.car.step(&Pedals { go:power,..Default::default() },&|_,_|Footing::paved(0.,V3::UP));
+                    w.follow(1.,guns_core::DT);
+                }
+                sound.listen_drive(0.,&w,true,&settings);
+                let voice=sound.heard();
+                assert_eq!(voice.motor_kind,expected);
+                assert!(voice.revs>0. && voice.motor_gear==1.);
+                if power==0. {
+                    assert!(voice.motor_load< -0.2 && w.car.stop_lamps()>0.17 && w.car.pressure==0.);
+                } else {
+                    assert!(voice.motor_load>0.1 && w.car.stop_lamps()==0.);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_low_pass_hears_the_wood_and_the_crest() {
+        use guns_render::guns_life::{Country, Cover};
+        struct Valley;
+        impl Country for Valley {
+            fn height(&self, x: f64, z: f64) -> f64 {
+                0.6 * x.max(0.0) - 0.25 * z.abs()
+            }
+            fn cover(&self, x: f64, _: f64) -> Cover {
+                Cover { forest: if x < 0.0 { 1.0 } else { 0.0 }, ..Default::default() }
+            }
+        }
+        let mut sound = Sound::default();
+        sound.heard.alive = 1.0;
+        let mut jet = JetFrame { pos: V3::UP * 60.0, agl: 60.0, vel: V3::FORWARD * 180.0, on_ground: false, ..Default::default() };
+        sound.terrain(&jet, Some(&Valley));
+        let h = sound.heard();
+        assert_eq!((h.ridge, h.bank_left, h.bank_right), (1.0, 0.3, 0.7));
+        jet.vel = -jet.vel;
+        jet.pos.z = 120.0;
+        sound.terrain(&jet, Some(&Valley));
+        let h = sound.heard();
+        assert_eq!((h.ridge, h.bank_left, h.bank_right), (0.0, 0.7, 0.3));
+        jet.agl = 609.6;
+        sound.terrain(&jet, Some(&Valley));
+        let h = sound.heard();
+        assert_eq!((h.clearance, h.ridge, h.bank_left, h.bank_right), (0.0, 0.0, 0.0, 0.0));
+    }
 
     /// Fly, and keep what was heard at each of sixty pictures a second.
     fn hear(sortie: Sortie, seconds: usize, mut hand: impl FnMut(&HeloFlight, f64) -> Ask) -> Vec<Heard> {

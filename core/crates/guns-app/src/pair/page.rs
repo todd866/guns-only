@@ -64,15 +64,17 @@ fn name(o: &mut Overlay, p: &Pair, ship: usize, h: &Half, s: &Shown) {
     let place = p.flown_by(ship);
     let (words, ink) = now(p, ship);
     let title = if ship == LEAD { "LEAD" } else { "TWO" };
-    let wide = 118.0 + Overlay::text_width(&words, 25.0).max(Overlay::text_width(title, 21.0));
-    let (left, top) = (h.left + SIDE, h.top + EDGE_ROOM);
+    let side = if h.wide < 1200.0 { 28.0 } else { SIDE };
+    let wide = (118.0 + Overlay::text_width(&words, 25.0).max(Overlay::text_width(title, 21.0))).min(h.wide - 2.0 * side);
+    let (left, top) = (h.left + side, h.top + EDGE_ROOM);
     o.panel([left, top], [wide, 84.0], 12.0, CARD);
     badge(o, [left + 46.0, top + 42.0], place, 54.0);
     o.text(title, [left + 90.0, top + 32.0], Align::Left, 21.0, QUIET);
     o.text(&words, [left + 90.0, top + 67.0], Align::Left, 25.0, ink);
     if let Some(i) = place {
         let easy = p.easy[i] || p.devices[i] == Device::Remote;
-        sofa::draw(o, s.sofa, &Who { place: i, device: p.devices[i], plain: easy, comfort: &s.settings.comfort, scale: 1.0 }, s.learn.time, [left + 270.0, top + 84.0]);
+        let dx = (left + if h.wide < 1200.0 { 215.0 } else { 270.0 }).min(h.left + h.wide - 140.0);
+        sofa::draw(o, s.sofa, &Who { place: i, device: p.devices[i], plain: easy, comfort: &s.settings.comfort, scale: 1.0 }, s.learn.time, [dx, top + 84.0]);
     }
 }
 
@@ -122,9 +124,9 @@ fn now(p: &Pair, ship: usize) -> (String, Ink) {
 /// The button that looks, tapped.
 fn taps(device: Device) -> &'static str {
     match device {
-        Device::Remote => "CLICK",
+        Device::Remote => "THE MIDDLE",
         Device::Keyboard | Device::None => "ENTER",
-        _ => "A",
+        _ => "Ⓐ",
     }
 }
 
@@ -136,23 +138,30 @@ fn numbers(o: &mut Overlay, p: &Pair, ship: usize, h: &Half) {
         o.text(value, [x, foot - 26.0], align, 42.0, ink);
         o.text(what, [x, foot], align, 18.0, QUIET);
     };
-    let (left, right) = (h.left + SIDE, h.left + h.wide - SIDE);
+    let narrow = h.wide < 1200.0;
+    let side = if narrow { 28.0 } else { SIDE };
+    let (left, right) = (h.left + side, h.left + h.wide - side);
     let ink = |off: f64, most: f64| if off.abs() > most { AMBER } else { WHITE };
     let knots = to_kt(me.cas);
     if ship == LEAD {
         let bank = to_deg(me.att.heading_pitch_bank().2).abs();
         big(o, left, Align::Left, &format!("{knots:.0}"), "HOLD 300 KNOTS", ink(knots - KNOTS, 15.0));
         let turning = p.is_turning();
-        big(o, left + 270.0, Align::Left, &format!("{bank:.0}"), "HOLD 30 DEGREES", if turning { ink(bank - BANK, 7.0) } else { WHITE });
+        big(o, left + if narrow { 215.0 } else { 270.0 }, Align::Left, &format!("{bank:.0}"), "HOLD 30 DEGREES", if turning { ink(bank - BANK, 7.0) } else { WHITE });
         // What he sees of the other over his shoulder, and what the book allows from there. The other has to be told.
         let size = 74.0;
         chart(o, p.rules(), [right - size, foot - 1.28 * size], size, 1.0);
         let r = p.rules();
         if r.has_begun() && !matches!(r.part, Part::Beside | Part::In) {
             let (faster, most) = (to_kt(p.ships[WING].player().cas - me.cas), to_kt(most(r.off())));
-            let x = right - 2.0 * size - 30.0;
+            let x = if narrow { right } else { right - 2.0 * size - 30.0 };
             let what = if faster < -1.0 { "TWO IS SLOWER".into() } else { format!("TWO IS FASTER. BOOK: {most:.0} AT MOST") };
-            big(o, x, Align::Right, &format!("{:.0}", faster.abs()), &what, if faster > most + 2.0 { AMBER } else { WHITE });
+            if narrow {
+                o.text(&format!("{:.0}", faster.abs()), [x, foot - 2.65 * size - 24.0], Align::Right, 42.0, if faster > most + 2.0 { AMBER } else { WHITE });
+                o.text(&what, [x, foot - 2.65 * size], Align::Right, 18.0, QUIET);
+            } else {
+                big(o, x, Align::Right, &format!("{:.0}", faster.abs()), &what, if faster > most + 2.0 { AMBER } else { WHITE });
+            }
         }
         return;
     }
@@ -247,7 +256,7 @@ fn result(o: &mut Overlay, p: &Pair) {
         y += step;
     }
     let playing = |d: Device| (0..4).filter(|i| p.people[*i]).all(|i| p.devices[i] == d);
-    let button = if playing(Device::Remote) { "CLICK" } else if playing(Device::Keyboard) { "ENTER" } else { "A" };
+    let button = if playing(Device::Remote) { "MIDDLE" } else if playing(Device::Keyboard) { "ENTER" } else { "Ⓐ" };
     let again = match p.many() {
         1 => "AGAIN, IN THE OTHER JET",
         2 => "CHANGE ABOUT",

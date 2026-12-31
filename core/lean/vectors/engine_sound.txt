@@ -1,0 +1,8 @@
+# Generated and proved by core/lean/EngineSound.lean.
+# Checked by core/crates/guns-engine/tests/lean_vectors.rs against our Rust implementation.
+firing pickup_v8 => order=1,8,7,2,6,5,4,3 angles=0,90,180,270,360,450,540,630 bank0=180,270,180,90 bank1=180,90,180,270
+junction n=5 yTot=3140 pj=12564200 eIn=283758550000 conserved=true
+junction n=3 yTot=3026 pj=13750000 eIn=211923700000 conserved=true
+junction n=2 yTot=4890 pj=4374000 eIn=127019700000 conserved=true
+onepole x=1000 z=200 a=15/100 => zNextNum=32000 eBefore=184000000000 eAfter=102400000000 diss=81600000000 passive=true
+onepole x=-750 z=400 a=30/100 => zNextNum=5500 eBefore=280750000000 eAfter=3025000000 diss=277725000000 passive=true

@@ -43,3 +43,7 @@ What share-alike means here:
 > Modified for this game: reprojected, smoothed and simplified; roads graded and airfields made level; building heights, colours and roofs invented; no names of businesses. Not for navigation.
 
 None of these bodies endorses the game.
+
+### Alyeska
+
+The resort elevation grid in `guns-app/src/wheels/winter` samples the modified Alaska pack above. The same Copernicus notices apply. The trail and lift geometry, `tools/world/alaska/alyeska.tsv` and its derived distance grid are © OpenStreetMap contributors, available under the [Open Database Licence](https://www.openstreetmap.org/copyright). The extract contains downhill pistes and aerialways in the box 60.94, -149.14 to 60.99, -149.02 retrieved via Overpass on 26 December 2026. Coordinates were projected into the local frame and rounded to metres. Run `python3 tools/world/alaska/alyeska.py` to reproduce both grids. The game rounds and grades slopes and adds jumps. Unsuitable for navigation.

@@ -33,9 +33,9 @@ pub struct Sight {
     pub gear: bool,
 }
 
-/// Nose, tail, wingtips, fins and the middle of an F-22, in body axes.
+/// Nose, tail, wingtips, fins and the middle of the jet, in body axes.
 const OUTLINE: [V3; 7] =
-    [v3(0.0, 0.2, 9.0), v3(0.0, 0.0, -8.6), v3(6.7, 0.0, -2.4), v3(-6.7, 0.0, -2.4), v3(3.2, 2.6, -6.4), v3(-3.2, 2.6, -6.4), v3(0.0, 0.3, 0.0)];
+    [v3(0.0, 0.2, 10.4), v3(0.0, 0.0, -8.9), v3(6.6, 0.25, -4.0), v3(-6.6, 0.25, -4.0), v3(1.7, 3.5, -8.0), v3(-1.7, 3.5, -8.0), v3(0.0, 0.3, 0.0)];
 
 pub fn look_at(s: &Snap, eye: V3, sun: V3, land: &dyn Land) -> Sight {
     let jet = &s.jet;

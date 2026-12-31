@@ -59,7 +59,7 @@ impl Roll {
     }
 
     pub fn spot(&self) -> Spot {
-        Spot { pos: self.pos, vel: self.vel, acc: V3::ZERO, bank: 0.0, rolling: 0.0, att: self.att, cas: self.speed, build: Build::Raptor }
+        Spot { pos: self.pos, vel: self.vel, acc: V3::ZERO, bank: 0.0, rolling: 0.0, att: self.att, cas: self.speed, build: Build::Eagle }
     }
 
     pub fn frame(&self) -> JetFrame {

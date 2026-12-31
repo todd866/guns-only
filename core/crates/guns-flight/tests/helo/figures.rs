@@ -3,7 +3,7 @@
 
 use crate::*;
 use guns_core::math::G0;
-use guns_core::units::{FT, to_deg};
+use guns_core::units::{FT, deg, to_deg};
 
 struct Settled {
     helo: Helo,
@@ -53,7 +53,8 @@ fn gliding(pounds: f64, knots: f64) -> (f64, f64) {
     let mut lever = 0.06;
     helo.engines = [false; 2];
     for _ in 0..ticks(45.0) {
-        let mut sticks = hands.sticks(&Ask { help: Help::Steady, pitch: pitch_for(&helo, knots, &mut speed), ..Default::default() }, &helo, &below);
+        // A level glide is held by an attitude, as a lesson holds one: with the pilot's own law nothing holds the speed.
+        let mut sticks = hands.sticks(&Ask { attitude: Some((deg(22.0) * pitch_for(&helo, knots, &mut speed), 0.0)), ..Default::default() }, &helo, &below);
         lever = (lever + 0.05 * (helo.rotor_speed() - 1.0) * DT).clamp(0.0, 0.5);
         sticks.collective = (lever + 1.6 * (helo.rotor_speed() - 1.0)).clamp(0.0, 1.0);
         helo.step(&sticks, |_| V3::ZERO, &below, None);

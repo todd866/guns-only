@@ -64,26 +64,14 @@ pub struct Guest {
     was: V3,
     /// Pictures since he last pressed.
     waits: u32,
-    /// His thumb is on the pad.
-    down: bool,
 }
 
 impl Guest {
     pub fn new(device: Device) -> Guest {
-        Guest { device, shape: (1_920.0, None), driver: None, leg: (usize::MAX, String::new()), way: Vec::new(), at: 0, stuck: 0.0, was: V3::ZERO, waits: 0, down: false }
+        Guest { device, shape: (1_920.0, None), driver: None, leg: (usize::MAX, String::new()), way: Vec::new(), at: 0, stuck: 0.0, was: V3::ZERO, waits: 0 }
     }
 
     pub fn input(&mut self, f: &Foot, land: &dyn Land, country: Option<&dyn Country>) -> DeviceInput {
-        let mut input = self.wants(f, land, country);
-        // Where a thumb comes down is the middle.
-        if input.touching != 0 && !std::mem::replace(&mut self.down, input.touching != 0) {
-            input.touch = [0.0; 2];
-        }
-        self.down = input.touching != 0;
-        input
-    }
-
-    fn wants(&mut self, f: &Foot, land: &dyn Land, country: Option<&dyn Country>) -> DeviceInput {
         self.waits += 1;
         let mut input = DeviceInput { device: self.device as u32, pads: 1, ..Default::default() };
         let slow = f.here() == self.was || f.truck.car.vel.length() < 0.3;
@@ -108,7 +96,7 @@ impl Guest {
                 if f.truck.car.speed() > 0.2 {
                     match self.device {
                         Device::Keyboard => input.keys = key::DOWN,
-                        Device::Remote => (input.touching, input.touch) = (1, [0.0, -0.6]),
+                        Device::Remote => input.buttons = button::PLAY_PAUSE,
                         _ => input.triggers[0] = 0.7,
                     }
                 }
@@ -149,7 +137,6 @@ impl Guest {
                 let on = |bit: u32, is: bool| if is { bit } else { 0 };
                 input.keys = on(key::RIGHT, stick[0] > 0.38) | on(key::LEFT, stick[0] < -0.38) | on(key::UP, stick[1] > 0.38) | on(key::DOWN, stick[1] < -0.38);
             }
-            Device::Remote => (input.touching, input.touch) = (1, stick.map(|v| 0.6 * v as f32)),
             _ => input.left = stick.map(|v| v as f32),
         }
         input

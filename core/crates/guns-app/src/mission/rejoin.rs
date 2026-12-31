@@ -8,7 +8,6 @@
 
 use crate::career::Career;
 use crate::flight::{Flight, Intent};
-use crate::hands::LIT;
 use crate::help::{Lean, Ring};
 use crate::mission::run::{Base, Cue, Stage};
 use crate::wing::{Body, FINGERTIP, Friend, Order, Place, ROUTE, Spot, Wing};
@@ -30,8 +29,8 @@ pub const LINE: f64 = 45.0;
 const NEAR: f64 = 3_000.0 * FT;
 /// By here the speed should be gone, or the jet should be going past, metres. (ours: the book says "early")
 const LATE: f64 = 1_000.0 * FT;
-/// An F-22 is this long, metres, and the trainer. Two of them is the least to leave behind his tail when going past.
-const LENGTH: f64 = 18.9;
+/// The jet is this long, metres, and the trainer. Two of them is the least to leave behind his tail when going past.
+const LENGTH: f64 = crate::shape::LENGTH;
 const TRAINER: f64 = 14.1;
 /// Hardest anybody can count on slowing down with the power off, m/s2. Needing more than this he is too fast.
 const SLOWS: f64 = 2.0;
@@ -161,7 +160,9 @@ pub struct Rejoin {
     pub closing: Closing,
     pub past: Option<Past>,
     /// Sums over the way in: seconds, metres below, degrees off his tail.
-    way: [f64; 3],
+    way: [f64; 4],
+    /// Has been on the inside of his turn.
+    inside: bool,
     under: bool,
     front: bool,
     /// Still far too fast when it was too late to be, and not going past.
@@ -207,7 +208,8 @@ impl Rejoin {
             along: 0.0,
             closing: Closing::default(),
             past: None,
-            way: [0.0; 3],
+            way: [0.0; 4],
+            inside: false,
             under: false,
             front: false,
             saved: false,
@@ -339,10 +341,15 @@ impl Rejoin {
         b.record.lowest = b.record.lowest.min(frame.player.agl);
 
         // What the book has numbers for, on the way in and before he is beside him.
+        // Whoever was put outside his turn is not marked for that: the line counts from when he has come inside it.
+        self.inside |= self.side > 0.0;
         if matches!(self.part, Part::Coming | Part::Past) && self.past.is_none() && self.now > CALLS && far > 110.0 {
             self.way[0] += DT;
             self.way[1] += below * DT;
-            self.way[2] += self.off() * DT;
+            if self.inside {
+                self.way[2] += self.off() * DT;
+                self.way[3] += DT;
+            }
             let most = most(self.off());
             // Whoever begins nearer than a mark was never at it.
             while self.marks.len() < MARKS.len() && far < MARKS[self.marks.len()] * FT {
@@ -435,8 +442,6 @@ impl Rejoin {
         }
         let power = match &intent {
             Intent::Lean(l) => l.power,
-            // A click on the remote lights the burners for a while elsewhere. Here it is ten knots.
-            Intent::Ring(r) if r.power > 0.0 => 10.0 / (LIT * QUICKER),
             Intent::Ring(r) => r.power,
             _ => return intent,
         };
@@ -521,7 +526,7 @@ impl Rejoin {
         self.way[1] / self.way[0].max(DT)
     }
     pub fn line(&self) -> f64 {
-        self.way[2] / self.way[0].max(DT)
+        self.way[2] / self.way[3].max(DT)
     }
 
     /// What to do, in a few words, and whether it is urgent.

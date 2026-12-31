@@ -2,13 +2,13 @@
 
 A truck has a radio in it. The stations go on whether or not anybody listens, so somebody who gets in hears what is being said by then. It stops nobody and asks for nothing. A bulletin that somebody has heard, which is three fifths of it or more, is never sent again. When a station has nothing left to say it hums.
 
-Hold the control for the view (R3, PLAY / PAUSE or C) to turn the dial: each station, then off. A short press changes the view, as ever. On a phone it is a tap on the name of the station. There are no words from it while the game is paused or while somebody is on foot. HELP AND BUTTONS has a line that takes the words off the screen.
+Hold the control for the view (R3, PLAY / PAUSE or C) to turn the dial: each station, then off. A short press changes the view, as ever. On a phone it is a tap on the name of the station. There are no words from it while the game is paused or while somebody is on foot. SETTINGS, under MORE, has a line that takes the words off the screen.
 
 The same player will do for a television in a room: a station in a file called `tv-…` is on no dial, and waits for a room to put it in.
 
 ## A station
 
-One text file, beside [the mail](inbox.md): `radio-harbor.txt` is the station `harbor`. The two that come with the game are in `core/crates/guns-app/tests/inbox/`.
+One text file, beside [the mail](inbox.md): `radio-harbor.txt` is the station `harbor`. The two that come with the game are in `core/crates/guns-app/week/`.
 
 ```
 name: HARBOR RADIO

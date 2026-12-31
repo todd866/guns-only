@@ -1,0 +1,51 @@
+#!/bin/bash
+# Silent couch verification. Pass a new directory to also keep offscreen pictures.
+# Run under the normal build scheduler from a clean checkout.
+set -euo pipefail
+if (( $# > 1 )); then echo "usage: tools/check-couch [new-picture-directory]" >&2; exit 2; fi
+pictures=
+if (( $# )); then
+    mkdir "$1"
+    pictures=$(cd "$1" && pwd)
+fi
+cd "$(dirname "$0")/../core"
+check_model() {
+    local name=$1 file=$2
+    shift 2
+    echo "Comparing $name decisions with Lean"
+    lean --run "lean/$file.lean" "$@" | diff -u "lean/vectors/$name.txt" -
+}
+check_model couch Couch
+check_model drive Couch drive
+check_model planner Couch planner
+check_model invitation Invitation
+check_model gap Gap
+check_model pass Pass
+check_model lunar Lunar
+check_model return_trip ReturnTrip
+check_model marines Marines
+lean --run lean/Reach.lean | diff -u crates/guns-app/src/wheels/reach_vectors.rs -
+lean --run lean/Hairpin.lean | diff -u crates/guns-app/src/rally/flick_limits.rs -
+lean --run lean/Gravel.lean | diff -u crates/guns-world/src/gravel_limits.rs -
+lean --run lean/Traction.lean | diff -u crates/guns-flight/src/car/traction_vectors.rs -
+lean --run lean/Tread.lean | diff -u crates/guns-flight/src/car/tread_vectors.rs -
+lean --run lean/Pedals.lean | diff -u crates/guns-app/src/wheels/pedal_vectors.rs -
+lean --run lean/Gearbox.lean | diff -u crates/guns-flight/src/car/gear_vectors.rs -
+lean lean/Ghost.lean
+check_model rider Rider
+check_model kart Kart
+check_model observation Observation
+cargo test --locked --profile quick -p guns-app --lib --no-fail-fast \
+    --test front --test beginners --test road --test drive --test crew --test back \
+    --test tow --test foot --test remote --test diagram --test space --test pair --test race --test rally
+cargo test --locked --profile quick -p guns-flight --lib -- snow:: car::gearbox::
+cargo test --locked --profile quick -p guns-flight --test coast_grip
+if [[ -n "$pictures" ]]; then
+    cargo build --locked --profile quick -p guns-tools
+    for scene in together apart gold stars convoy mountain summit alyeska shore dive-pair; do
+        target/quick/guns drive "$pictures/$scene" 1280x720 seward "$scene"
+    done
+    target/quick/guns drive "$pictures/stars-night" 1280x720 seward stars night
+    target/quick/guns drive "$pictures/parked" 1280x720 seward mountain night parked recover
+    target/quick/guns drive "$pictures/detour" 1280x720 seward mountain day parked detour
+fi

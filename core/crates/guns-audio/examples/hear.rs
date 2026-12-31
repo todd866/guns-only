@@ -2,7 +2,16 @@
 //!
 //!     cargo run --profile quick -p guns-audio --example hear -- FOLDER [PIECE]
 //!
+//! Use `--tv` in place of the folder to measure a ten-minute flight and its cues on small speakers.
+//! Use `river` as the piece to compare the same pass at 200 and 2,000 feet.
 //! `--heard FILE OUT.wav [outside]` does the same for a flight that was really flown: see `replay`.
+//!
+//! Use `--heard-skyline` for captures before separate wing controls.
+//! Use `--heard-skid` for captures before the cable and crowd.
+//! Use `--heard-nearby` for captures before edge slip.
+//! Use `--heard-snow` for captures with snow but before nearby riders.
+//! Use `--heard-terrain` for captures made with terrain returns but before the snow voices.
+//! Use `--heard-legacy` for captures made before terrain returns were recorded.
 //!
 //! With `MADE_ONLY=1` the recordings are left out, which shows how much of a sound is made on the spot.
 //!
@@ -445,17 +454,18 @@ fn standard(t: f64) -> (Heard, Option<Cue>) {
         ..cruise()
     };
     let at = |when: f64| t < when && t + 1.0 / PICTURES >= when;
-    let cues = [
-        (20.0, Cue::GatePassed),
-        (23.0, Cue::GateMissed),
-        (43.0, Cue::GearUnlocked),
-        (48.0, Cue::GearLocked),
-        (58.0, Cue::Touchdown),
-        (75.0, Cue::Medal),
-        (78.0, Cue::NewBest),
-    ];
-    (h, cues.into_iter().find(|(when, _)| at(*when)).map(|(_, cue)| cue))
+    (h, FLIGHT_CUES.into_iter().find(|(when, _)| at(*when)).map(|(_, cue)| cue))
 }
+
+const FLIGHT_CUES: [(f64, Cue); 7] = [
+    (20.0, Cue::GatePassed),
+    (23.0, Cue::GateMissed),
+    (43.0, Cue::GearUnlocked),
+    (48.0, Cue::GearLocked),
+    (58.0, Cue::Touchdown),
+    (75.0, Cue::Medal),
+    (78.0, Cue::NewBest),
+];
 
 /// Tell a story to a new synthesiser, a picture at a time.
 fn render(seconds: f64, mut story: impl FnMut(f64) -> Heard) -> Sound {
@@ -515,10 +525,77 @@ fn say(name: &str, sound: &Sound) {
     );
 }
 
+// Hear the same half second twice, with the same engine, wind and runway. Only the cue changes.
+fn tv_cues() -> bool {
+    let mut clear = true;
+    for (when, cue) in FLIGHT_CUES {
+        let [bed, event] = [false, true].map(|play| {
+            let sound = render(2.5, |t| {
+                let (mut h, _) = standard(when - 2.0 + t);
+                if play && t >= 2.0 { h.cue(cue); }
+                h
+            });
+            on_a_television(&sound, RATE as f64)
+        });
+        let mut best = (f64::NEG_INFINITY, 0.0);
+        for step in 0..=8 {
+            let start = 2.0 + step as f64 * 0.05;
+            let [off, on] = [&bed, &event].map(|s| bands(&part(s, start, start + 0.1), RATE as f64));
+            for (i, hz) in BANDS.into_iter().enumerate() {
+                // A large ratio in an almost silent band tells us very little.
+                let gain = on[i] - off[i].max(-60.0);
+                if hz > 250.0 && gain > best.0 {
+                    best = (gain, hz);
+                }
+            }
+        }
+        println!("{cue:?}  {:.2} dB at {} Hz", best.0, best.1);
+        clear &= best.0 >= 6.0;
+    }
+    clear
+}
+
+// Extend the dry climb in the standard flight with six runs up to full power and back.
+// Keep the simulation clock advancing and give each cue exactly one picture.
+fn television() {
+    let mut counts = [0.0; Cue::ALL.len()];
+    let sound = render(600.0, |t| {
+        let time = if t < 12.0 {
+            t
+        } else if t < 531.0 {
+            let phase = (t - 12.0) * 6.0 / 519.0;
+            12.0 + 7.0 * (1.0 - (phase * std::f64::consts::TAU).cos()) * 0.5
+        } else {
+            t - 519.0
+        };
+        let mut h = Heard { clock: t as f32, counts, ..standard(time).0 };
+        for (when, cue) in FLIGHT_CUES {
+            if t == when + 519.0 { h.cue(cue); }
+        }
+        counts = h.counts;
+        h
+    });
+    let peak = true_peak(&sound);
+    let tv = on_a_television(&sound, RATE as f64);
+    drop(sound);
+    let level = loudness(&tv, RATE as f64);
+    let filtered = true_peak(&tv);
+    println!("TV {level:.2} LUFS, true peak {filtered:.2} dBTP, source {peak:.2} dBTP");
+    assert!(tv_cues(), "a flight cue was lost");
+    assert!(peak <= -1.0 && filtered <= -1.0, "too little headroom");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "--heard") {
-        return replay(&args[1..]);
+    if let Some(missing)=args.first().and_then(|name|capture_layout(name)) {
+        return replay(&args[1..],missing);
+    }
+    if args.first().is_some_and(|a| a == "--tv") {
+        return television();
+    }
+    if args.first().is_some_and(|a| a == "--tv-cues") {
+        assert!(tv_cues());
+        return;
     }
     let folder = args.first().expect("a folder to write");
     std::fs::create_dir_all(folder).expect("the folder should be writable");
@@ -526,6 +603,44 @@ fn main() {
     let heads: Vec<String> = BANDS.iter().map(|b| format!("{b:5.0}")).collect();
     println!("{:<24}{:>7}{:>7}{:>7}{:>7}  {}", "", "LUFS", "TV", "peak", "click", heads.join(""));
 
+    if only.is_some_and(|o| o == "electric") {
+        for (name,kind,ratio) in [("arc",Heard::ARC,119./71.),("flux",Heard::FLUX,110./45.),("jade",Heard::JADE,116./69.)] {
+            // Roll out gently, demand full power, then regenerate to a stop.
+            let sound = render(9.,|t| {
+                let t = t as f32;
+                let speed = 6.*(t-0.35).clamp(0.,1.65)+8.*(t-2.).clamp(0.,2.8)-9.5*(t-4.8).clamp(0.,3.4);
+                let speed = speed.max(0.);
+                let work = if !(0.35..4.8).contains(&t) {0.} else if t<2. {0.31} else {1.};
+                let clutch = if kind==Heard::JADE { ((t-2.)/0.26).clamp(0.,1.)*(1.-((t-4.8)/0.55).clamp(0.,1.)) } else {0.};
+                Heard { clock:t, playing:1., volume:1., alive:1., stopped:1., outside:1.,
+                    motor_kind:kind+clutch, motor_gear:1., revs:speed*ratio, rolling:speed, work,
+                    motor_load:if t>=4.8 { -0.8*(speed/5.).min(1.) } else { work },..Default::default() }
+            });
+            say(name,&sound);
+            save(&sound,&format!("{folder}/{name}.wav"));
+            assert!(true_peak(&sound) < -1. && worst_click(&sound,RATE as f64)<7., "{name} transition");
+        }
+        return;
+    }
+    if only.is_some_and(|o| o == "river") {
+        for feet in [200, 2000] {
+            let sound = render(8.0, |t| {
+                let crest = (-((t - 4.0) / 0.35).powi(2)).exp() as f32;
+                Heard {
+                    clock: t as f32,
+                    clearance: feet as f32 * 0.3048 - 30.0 * crest,
+                    ridge: crest,
+                    bank_left: 0.55 + 0.35 * (t * 0.7).sin() as f32,
+                    bank_right: 0.45 + 0.40 * (t * 0.55 + 1.4).sin() as f32,
+                    ..cruise()
+                }
+            });
+            say(&format!("{feet} ft"), &part(&sound, 1.0, 8.0));
+            say(&format!("{feet} ft over crest"), &part(&sound, 3.5, 4.5));
+            save(&sound, &format!("{folder}/river-{feet}.wav"));
+        }
+        return;
+    }
     for piece in story() {
         if only.is_none_or(|o| o == piece.0) {
             tell(piece, folder);
@@ -601,11 +716,10 @@ fn seen(mut h: Heard) -> Heard {
 
 /// `--heard FILE OUT.wav [outside]`: a real flight, as a test in guns-app wrote it down with `GUNS_HEARD=FILE`, sixty
 /// `Heard`s to the second.
-fn replay(args: &[String]) {
+fn replay(args: &[String], missing: usize) {
     let [file, out, rest @ ..] = args else { panic!("a file to read and one to write") };
-    let numbers: Vec<f32> =
-        std::fs::read(file).expect("what was heard").as_chunks().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-    let all: Vec<Heard> = numbers.as_chunks().0.iter().map(Heard::from_array).collect();
+    let bytes = std::fs::read(file).expect("what was heard");
+    let all = decode(&bytes, missing);
     let outside = !rest.is_empty();
     let sound = render(all.len() as f64 / PICTURES, |t| {
         let h = all[((t * PICTURES).round() as usize).min(all.len() - 1)];
@@ -613,4 +727,50 @@ fn replay(args: &[String]) {
     });
     say(out, &sound);
     save(&sound, out);
+}
+
+fn capture_layout(name:&str)->Option<usize> {
+    Some(match name {
+        "--heard"=>0, "--heard-skyline"=>5, "--heard-skid"=>7, "--heard-nearby"=>9,
+        "--heard-snow"=>17, "--heard-terrain"=>29, "--heard-legacy"=>33,
+        _=>return None,
+    })
+}
+
+fn decode(bytes: &[u8], missing: usize) -> Vec<Heard> {
+    let width = Heard::SIZE - missing;
+    assert!(!bytes.is_empty() && bytes.len().is_multiple_of(4 * width), "incomplete sound frames or wrong version");
+    bytes.chunks_exact(4 * width).map(|frame| {
+        let mut values = [0.0; Heard::SIZE];
+        for (i, bytes) in frame.as_chunks().0.iter().enumerate() {
+            // The new fields precede the cue counters.
+            let at = if i >= width - Cue::ALL.len() { i + missing } else { i };
+            values[at] = f32::from_le_bytes(*bytes);
+        }
+        Heard::from_array(&values)
+    }).collect()
+}
+
+#[test]
+fn older_captures_keep_cues_after_their_last_known_control() {
+    for name in ["--heard","--heard-skyline","--heard-skid","--heard-nearby","--heard-snow","--heard-terrain","--heard-legacy"] {
+        let missing=capture_layout(name).unwrap();
+        let mut source=Heard { clock:12., volume:0.83, ..Heard::default() };
+        source.counts=std::array::from_fn(|i| (i+1) as f32);
+        match name {
+            "--heard"=>source.wing_luff_r=0.81,
+            "--heard-skyline"=>source.snow_crowd=0.27,
+            "--heard-skid"=>source.board_skid=0.41,
+            "--heard-nearby"=>source.nearby_hit_r=0.37,
+            "--heard-snow"=>source.snow_sheaves=0.51,
+            "--heard-terrain"=>source.bank_right=0.63,
+            _=>source.roof=0.39,
+        }
+        let mut values=source.to_array().to_vec();
+        let first=values.len()-Cue::ALL.len();
+        assert!(values[first-missing-1]>0.);
+        values.drain(first-missing..first);
+        let bytes:Vec<u8>=values.into_iter().flat_map(f32::to_le_bytes).collect();
+        assert_eq!(decode(&bytes.repeat(2),missing),[source,source]);
+    }
 }

@@ -5,8 +5,10 @@
 
 use super::voice::Voice;
 use super::{Scene, auto, hover, snow};
+use crate::helo_play::HeloPlay;
 use guns_core::Device;
 use guns_core::units::{FT, KT};
+use crate::helo_view;
 use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, Shown, WHITE};
 use crate::mission::page::wrapped;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
@@ -23,6 +25,9 @@ pub fn draw(o: &mut Overlay, scene: &Scene, s: &Shown) {
     others(o, scene.voice(), k, top - 22.0 * k);
     if let Scene::Hover(h) = scene {
         square(o, h, k);
+        if let (Some(practice), Some(play)) = (h.practice.as_deref(), s.helo) {
+            lesson(o, practice, play, s, k);
+        }
     }
     if let Scene::Snow(n) = scene {
         behind(o, n, s, k);
@@ -106,7 +111,30 @@ fn square(o: &mut Overlay, h: &hover::Hover, k: f32) {
     let most = 78.0 * k;
     let at = [middle[0] + (h.off[1] as f32 * scale).clamp(-most, most), middle[1] - (h.off[0] as f32 * scale).clamp(-most, most)];
     o.ring(at, 5.0 * k, 6.0 * k, WHITE);
-    o.text(&format!("{:.0}", h.inside.floor()), [middle[0], middle[1] + 118.0 * k], Align::Middle, 30.0 * k, WHITE);
+    let count = match h.practice.as_ref().and_then(|p| p.wanted()) {
+        Some(wanted) => format!("{:.0} OF {wanted:.0}", h.inside.floor()),
+        _ => format!("{:.0}", h.inside.floor()),
+    };
+    o.text(&count, [middle[0], middle[1] + 118.0 * k], Align::Middle, 30.0 * k, WHITE);
+    o.shade_since(from, EDGE);
+}
+
+/// The hover practice: what the instructor has, in his words and in the colour of his controls; what is being asked; and the
+/// controls themselves on the cross.
+fn lesson(o: &mut Overlay, practice: &hover::Practice, play: &HeloPlay, s: &Shown, k: f32) {
+    let from = o.mark();
+    let at = if s.glass.is_some() { [SAFE + 70.0, SAFE + 168.0] } else { [SAFE + 110.0, HEIGHT - SAFE - 54.0] };
+    let whose = practice.instructor().map(|words| (words, practice.holding().rest()));
+    helo_view::cross(o, at, k, &play.flight, play.hands.middle(), whose);
+    let (top, size) = (SAFE + 26.0 * k, 19.0 * k);
+    let words = match practice.asks(s.device) {
+        Some((words, _)) if !words.is_empty() => Some(words),
+        _ if practice.lesson == super::practice::DOWN => Some("LAND IT WHEN YOU LIKE"),
+        _ => None,
+    };
+    if let Some(words) = words {
+        o.text(words, [o.width * 0.5, top], Align::Middle, size, WHITE);
+    }
     o.shade_since(from, EDGE);
 }
 
@@ -142,10 +170,10 @@ fn behind(o: &mut Overlay, n: &snow::Snow, s: &Shown, k: f32) {
     o.text(&high, [middle[0], middle[1] + 92.0 * k], Align::Middle, 24.0 * k, WHITE);
     if n.clearing == 0 && n.all < 3 && n.part == snow::Part::Final {
         let [slow, up] = match s.device {
-            Device::Pad => ["LEFT STICK BACK: SLOWER", "RT: GO AROUND"],
+            Device::Pad => ["LEFT STICK BACK: SLOWER", "RIGHT STICK UP: GO AROUND"],
             Device::Touch if s.helo.is_some_and(|h| h.hands.tilted) => ["TILT BACK: SLOWER", "LEVER UP: GO AROUND"],
             Device::Touch => ["THUMB DOWN: SLOWER", "+: GO AROUND"],
-            Device::Remote => ["THUMB DOWN: SLOWER", "CLICK: GO AROUND"],
+            Device::Remote => ["RING TOWARD YOU: SLOWER", "MIDDLE: GO AROUND"],
             _ => ["DOWN ARROW: SLOWER", "W: GO AROUND"],
         };
         let (size, top) = (19.0 * k, SAFE + 34.0 * k);
@@ -189,15 +217,18 @@ fn rotor(o: &mut Overlay, a: &auto::Auto, s: &Shown, k: f32) {
         line(o, 0, "WATCH, AND LISTEN", 19.0);
     } else if a.round < 2 && a.part != auto::Part::Done {
         let [lever, back] = match s.device {
-            Device::Pad => ["RT", "LEFT STICK BACK"],
+            // The lever is moved with the right stick: down for it to go down, and up to pull.
+            Device::Pad => ["RIGHT STICK", "LEFT STICK BACK"],
             Device::Touch if s.helo.is_some_and(|h| h.hands.tilted) => ["LEVER", "TILT BACK"],
             Device::Touch => ["+", "THUMB DOWN"],
-            Device::Remote => ["CLICK", "THUMB DOWN"],
+            Device::Remote => ["MIDDLE", "RING TOWARD YOU"],
             _ => ["W", "DOWN ARROW"],
         };
         let words = match a.part {
+            auto::Part::Ready if s.device == Device::Pad => "RIGHT STICK DOWN: LEVER DOWN".into(),
             auto::Part::Ready => format!("{lever}: LEVER DOWN"),
             auto::Part::Fall => format!("{back} AT 110 FEET"),
+            auto::Part::Flare if s.device == Device::Pad => "LISTEN. RIGHT STICK UP: PULL".into(),
             auto::Part::Flare => format!("LISTEN. {lever}: PULL"),
             _ => String::new(),
         };

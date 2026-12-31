@@ -1,5 +1,6 @@
 // Runway lights: round glows that face the eye and never shrink below about a pixel, so a runway can
-// be found from ten miles off.
+// be found from ten miles off. One with a radius below zero lies on the ground, leaning as its first two colours say:
+// what a street lamp lights.
 
 struct V {
   @builtin(position) clip: vec4f,
@@ -9,6 +10,11 @@ struct V {
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) light: vec4f) -> V {
   let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+  if (at.w < 0.0) {
+    let out = q * -at.w;
+    let c = frame.view_proj * vec4f(at.x + out.x, at.y + dot(out, light.xy) - fallen(at.xz), at.z + out.y, 1.0);
+    return V(vec4f(c.xy, c.z * 1.01, c.w), q, vec3f(0.120, 0.076, 0.035) * light.a);
+  }
   let p = vec3f(at.x, at.y - fallen(at.xz), at.z);
   let c = frame.view_proj * vec4f(p, 1.0);
   let least = 2.6 * frame.size.w;

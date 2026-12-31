@@ -1,56 +1,66 @@
-// Reports what the player's hands are doing. What any of it means is decided in the game.
-// The bits are those of guns_core::input.
+// Bits match guns_core::input.
 const PAD = 1, KEYBOARD = 3, TOUCH = 4;
-const A = 0;
+const A = 0, LB = 4, RB = 5;
 
 const KEYS = {
   ArrowUp: 0, ArrowDown: 1, ArrowLeft: 2, ArrowRight: 3, KeyA: 4, KeyD: 5, KeyW: 6, KeyS: 7, Space: 8,
   KeyG: 9, KeyH: 10, KeyR: 11, KeyT: 12, KeyC: 13, KeyP: 14, KeyI: 15, KeyJ: 16, KeyK: 17, KeyL: 18,
-  KeyQ: 4, KeyE: 5, KeyX: 21, Tab: 22,
+  KeyQ: 4, KeyE: 5, KeyX: 21, Tab: 22, ShiftLeft: 23, ShiftRight: 23,
   Enter: 19, NumpadEnter: 19, Escape: 20,
+  Digit1: 24, Digit2: 25, Digit3: 26, KeyB: 27, BracketLeft: 28, BracketRight: 29, KeyV: 30,
+  Digit8: 24, Digit9: 25, Digit0: 26, Numpad1: 24, Numpad2: 25, Numpad3: 26,
 };
-// The browser's standard controller, button by button. The triggers, 6 and 7, are axes to the game.
+// Standard gamepad. Triggers 6 and 7 are axes.
 const BUTTONS = [0, 1, 2, 3, 4, 5, null, null, 13, 12, 6, 7, 8, 9, 10, 11];
 
-// A thumb on the glass, in CSS pixels, which are points: about a sixth of a millimetre on every phone.
-/** A finger that has gone this far is flying. Before that it may be a tap. */
-const SLIDE = 4;
-/** And this far is all the way over: about 12 mm, where a thumb still bends without the hand moving. */
-const REACH = 72;
-/** A tap may wander this far, because fingers do, and take this long. */
-const TAP = 12, TAP_MS = 450;
+function padButtons({ buttons }) {
+  let held = 0;
+  BUTTONS.forEach((bit, i) => { if (bit !== null && buttons[i]?.pressed) held |= 1 << bit; });
+  return held;
+}
+
+// Browser sticks are positive down.
+function padAxes({ axes: [x, y, u, v], buttons }) {
+  return [x, -y, u, -v, buttons[6].value, buttons[7].value];
+}
+
+// CSS pixels and milliseconds.
+const SLIDE = 4, REACH = 72, TAP = 12, TAP_MS = 450;
+
+function onLift(element, action) {
+  for (const type of ["touchend", "touchcancel"]) element.addEventListener(type, action);
+}
 
 export class Controls {
   #codes = new Set();
   #keys = 0;
   #keysPressed = 0;
   #buttons = 0;
-  /** Buttons held on every controller after the first, by its place in the browser's list. */
+  #rest = false;
+  #blocked = new Set();
   #others = new Map();
   #device = 0;
   #axes = new Float32Array(9);
   #glass;
-  /** Fingers on the picture in the order they came down. */
+  fighting = false;
+  tilted = false;
   #fingers = new Map();
   #taps = 0;
-  /** Slower and faster: held now, and touched since the last picture, however shortly. */
-  #speed = [0, 0];
-  #speedTaps = [0, 0];
-  /** Where a finger was last, -1..1 to the right and up. */
+  #held = [0, 0, 0];
+  #speedTaps = [0, 0]; // Brake is hold only.
+  // Last touch, -1..1 right and up.
   #last = [0, 0];
-  /** The lever at the edge of the glass, 0..1, while a finger has it, and where it was when that came down. */
   #lever = null;
-  #leverWas = 0;
-  /** A pause can take the page away before the browser reports the lift. */
-  #onRelease = [];
+  #lastLever = null;
+  // Blur can swallow touchend.
+  #releaseTouches = [];
 
-  /** `glass` is what fingers fly on, and the two buttons change the speed. */
-  constructor(target, glass, slower, faster) {
+  constructor(target, glass, slower, faster, brake) {
     this.#glass = glass;
     this.#feel(glass);
     this.#hold(slower, 0);
     this.#hold(faster, 1);
-    // A phone says what it is before it is touched, so that the first words are about a thumb.
+    if (brake) this.#hold(brake, 2);
     if (matchMedia("(pointer: coarse)").matches) this.#device = TOUCH;
     target.addEventListener("keydown", event => {
       // A Command shortcut can swallow the key-up for a held trigger.
@@ -76,7 +86,6 @@ export class Controls {
   }
 
   #feel(glass) {
-    // Not passive: refusing the touch is what stops the page from scrolling, zooming, selecting and going back.
     const on = (name, act) => glass.addEventListener(name, event => {
       if (event.cancelable) event.preventDefault();
       for (const touch of event.changedTouches) act(touch, event);
@@ -84,7 +93,7 @@ export class Controls {
     on("touchstart", ({ identifier, clientX: x, clientY: y }, event) => {
       this.#device = TOUCH;
       const alone = event.touches.length === 1;
-      // The first flies. One that comes down beside it looks round, and does not take over when the first lifts.
+      // Only the first finger flies.
       const flies = ![...this.#fingers.values()].some(f => f.flies);
       this.#fingers.set(identifier, { from: [x, y], at: [x, y], began: event.timeStamp, flies, sliding: false, tap: alone });
       if (!alone) this.#fingers.forEach(f => { f.tap = false; });
@@ -97,89 +106,121 @@ export class Controls {
       const far = Math.hypot(dx, dy);
       f.sliding ||= far >= SLIDE;
       f.tap &&= far <= TAP;
-      // Drag the middle along behind, so that turning back acts at once.
-      if (far > REACH) f.from = [x - dx * REACH / far, y - dy * REACH / far];
+      // Roll and pitch reach their stops independently.
+      if (f.flies && this.fighting && !this.tilted) {
+        f.from[0] = Math.max(x - REACH, Math.min(x + REACH, f.from[0]));
+        f.from[1] = Math.max(y - REACH, Math.min(y + REACH, f.from[1]));
+      } else if (far > REACH) {
+        f.from = [x - dx * REACH / far, y - dy * REACH / far];
+      }
     });
     on("touchend", ({ identifier, clientX: x, clientY: y }, event) => {
       const f = this.#fingers.get(identifier);
       if (!this.#fingers.delete(identifier)) return;
       this.#last = this.#share([x, y]);
-      if (f.tap && event.timeStamp - f.began < TAP_MS) this.#taps |= 1 << A;
+      // The last move can arrive with the lift.
+      const steered = f.sliding || Math.hypot(x - f.from[0], y - f.from[1]) >= SLIDE;
+      if (f.tap && !(this.fighting && steered) && event.timeStamp - f.began < TAP_MS) this.#taps |= 1 << A;
     });
-    // Safari's own name for a pinch.
     glass.addEventListener("gesturestart", event => event.preventDefault());
     on("touchcancel", ({ identifier }) => this.#fingers.delete(identifier));
   }
 
+  #holdControl() {
+    this.#device = TOUCH;
+    this.#fingers.forEach(f => { f.tap = false; });
+  }
+
   #hold(button, way) {
-    const letGo = () => { this.#speed[way] = 0; button.classList.remove("down"); };
+    const held = new Set();
+    const reset = () => {
+      held.clear();
+      this.#held[way] = 0;
+      button.classList.remove("down");
+    };
+    this.#releaseTouches.push(reset);
+    const letGo = event => {
+      for (const touch of event.changedTouches) held.delete(touch.identifier);
+      if (held.size) return;
+      reset();
+      if (way < 2 && event.type === "touchcancel") this.#speedTaps[way] = 0;
+    };
     button.addEventListener("touchstart", event => {
       event.preventDefault();
-      this.#device = TOUCH;
-      this.#speed[way] = this.#speedTaps[way] = 1;
+      for (const touch of event.changedTouches) held.add(touch.identifier);
+      this.#held[way] = 1;
+      if (way < 2) this.#speedTaps[way] = 1;
       button.classList.add("down");
-      this.#fingers.forEach(f => { f.tap = false; });
+      this.#holdControl();
     }, { passive: false });
-    this.#onRelease.push(letGo);
-    button.addEventListener("touchend", letGo);
-    button.addEventListener("touchcancel", letGo);
+    onLift(button, letGo);
   }
 
-  /** A lever that a finger moves up and down, from wherever it is. `where` says where that is, 0..1. */
-  slider(element, where) {
+  slider(element, where, tapStop) {
     const track = element.querySelector("i");
-    let from = 0, finger = null;
+    let from, down = null, tap, top;
+    this.#releaseTouches.push(() => { down = null; });
     element.addEventListener("touchstart", event => {
       event.preventDefault();
-      if (finger !== null) return;
-      this.#device = TOUCH;
+      if (down) return;
       const [touch] = event.changedTouches;
-      [finger, from] = [touch.identifier, touch.clientY];
-      this.#lever = this.#leverWas = where();
-      this.#fingers.forEach(f => { f.tap = false; });
+      down = { id: touch.identifier, x: touch.clientX, y: touch.clientY, time: event.timeStamp };
+      tap = this.fighting;
+      top = track.getBoundingClientRect().top;
+      this.#lever = from = this.#lastLever ?? where();
+      this.#lastLever = null;
+      this.#holdControl();
     }, { passive: false });
+    const sample = event => {
+      const touch = [...event.changedTouches].find(t => t.identifier === down?.id);
+      if (!touch) return false;
+      const dy = down.y - touch.clientY;
+      tap &&= Math.hypot(down.x - touch.clientX, dy) < SLIDE;
+      const h = track.clientHeight, y = touch.clientY - top;
+      const at = this.#lever = Math.min(1, Math.max(0, from + dy / h));
+      // Rebase only past the rail.
+      if (this.fighting && !tap && (at === 1 && y < 0 || at === 0 && y > h)) {
+        from = at;
+        down.y = touch.clientY;
+      }
+      return true;
+    };
     element.addEventListener("touchmove", event => {
       event.preventDefault();
-      const touch = [...event.changedTouches].find(t => t.identifier === finger);
-      if (touch) this.#lever = Math.min(1, Math.max(0, this.#leverWas + (from - touch.clientY) / track.clientHeight));
+      sample(event);
     }, { passive: false });
-    const release = () => {
-      finger = null;
-      this.#lever = null;
-    };
-    this.#onRelease.push(release);
     const letGo = event => {
-      if ([...event.changedTouches].some(t => t.identifier === finger)) release();
+      if (!sample(event)) return;
+      if (this.fighting && event.type === "touchend") {
+        this.#lastLever = tap && event.timeStamp - down.time < TAP_MS
+          ? tapStop(from, down.y - top, track.clientHeight) : this.#lever;
+      }
+      down = this.#lever = null;
     };
-    element.addEventListener("touchend", letGo);
-    element.addEventListener("touchcancel", letGo);
+    onLift(element, letGo);
   }
 
-  /** Where a finger has that lever, or nothing. */
   get lever() {
     return this.#lever;
   }
 
-  /** A button of the page that is one of a controller's, by its bit. */
   press(element, bit) {
     element.addEventListener("touchstart", event => {
       event.preventDefault();
-      this.#device = TOUCH;
       this.#taps |= 1 << bit;
       element.classList.add("down");
-      this.#fingers.forEach(f => { f.tap = false; });
+      this.#holdControl();
     }, { passive: false });
     const letGo = () => element.classList.remove("down");
-    this.#onRelease.push(letGo);
-    for (const end of ["touchend", "touchcancel"]) element.addEventListener(end, letGo);
+    this.#releaseTouches.push(letGo);
+    onLift(element, letGo);
   }
 
-  /** Where a finger was last, and whether that was a tap which nobody has read yet. */
+  /** Last lift and any unread tap. */
   get lifted() {
     return { at: this.#last, tap: !!(this.#taps & 1 << A) };
   }
 
-  /** Whether the game is played with fingers now. */
   get touched() {
     return this.#device === TOUCH;
   }
@@ -188,7 +229,6 @@ export class Controls {
     return [2 * x / this.#glass.clientWidth - 1, 1 - 2 * y / this.#glass.clientHeight];
   }
 
-  /** The fingers as the game's two sticks, two triggers and a place. Returns the buttons they hold. */
   #readGlass(axes) {
     const stick = f => [(f.at[0] - f.from[0]) / REACH, (f.from[1] - f.at[1]) / REACH];
     const fingers = [...this.#fingers.values()];
@@ -196,53 +236,71 @@ export class Controls {
     if (first?.sliding) axes.set(stick(first), 0);
     if (second?.sliding) axes.set(stick(second), 2);
     if (first) this.#last = this.#share(first.at);
-    axes.set([...this.#speed.map((held, i) => held || this.#speedTaps[i]), ...this.#last, first?.sliding ? 1 : 0], 4);
-    this.#speedTaps = [0, 0];
-    return first && !first.sliding ? 1 << A : 0;
+    axes.set([...this.#speedTaps.map((tap, i) => tap || this.#held[i]), ...this.#last, first?.sliding ? 1 : 0], 4);
+    this.#speedTaps.fill(0);
+    const brake = this.fighting && this.#held[2] ? 1 << LB : 0;
+    return brake | (first && !first.sliding ? 1 << A : 0);
   }
 
   release() {
+    this.#rest = true;
     this.#codes.clear();
     this.#keys = this.#keysPressed = this.#taps = 0;
-    for (const letGo of this.#onRelease) letGo();
-    this.#speedTaps = [0, 0];
+    for (const reset of this.#releaseTouches) reset();
+    this.#speedTaps.fill(0);
+    this.#lever = this.#lastLever = null;
     this.#fingers.clear();
   }
 
-  /** The controls for one picture. A press is reported once. */
-  read() {
-    const pads = [...navigator.getGamepads?.() ?? []].filter(p => p?.connected && p.mapping === "standard");
+  /** One frame consumes each press once. */
+  read(active = true) {
+    const pads = [...navigator.getGamepads?.() ?? []].filter(p => p?.connected && p.mapping === "standard").map(p => {
+      const { index } = p, axes = padAxes(p), held = padButtons(p);
+      // Tabs may skip every frame between blur and focus.
+      if (!active || this.#rest) this.#blocked.add(index);
+      if (this.#blocked.has(index)) {
+        if (active && !held && axes.every((a, i) => Math.abs(a) <= (i < 4 ? .2 : .05))) this.#blocked.delete(index);
+        return { index, held: 0, axes: axes.fill(0) };
+      }
+      return { index, held, axes };
+    });
+    this.#rest = false;
     const pad = pads[0];
     let buttons = 0;
     const axes = this.#axes.fill(0);
     if (pad) {
-      BUTTONS.forEach((bit, i) => { if (bit !== null && pad.buttons[i]?.pressed) buttons |= 1 << bit; });
-      // Down is positive to a browser.
-      axes.set([pad.axes[0], -pad.axes[1], pad.axes[2], -pad.axes[3], pad.buttons[6].value, pad.buttons[7].value]);
+      buttons = pad.held;
+      axes.set(pad.axes);
       if (buttons || axes.some(a => Math.abs(a) > 0.3)) this.#device = PAD;
     } else if (this.#device === PAD) {
-      // It has gone. One picture with no device tells the game so, and it pauses.
+      // Report a disconnect for one frame to pause.
       this.#device = 0;
     } else if (this.#device === 0 && this.#buttons) {
       this.#device = KEYBOARD;
     }
-    // Anybody else's: which one, buttons held and gone down, sticks and triggers.
+    // Other pads: index, held, pressed, sticks, triggers.
     const more = pads.slice(1, 4).flatMap(p => {
-      let held = 0;
-      BUTTONS.forEach((bit, i) => { if (bit !== null && p.buttons[i]?.pressed) held |= 1 << bit; });
+      const held = p.held;
       const down = held & ~(this.#others.get(p.index) ?? 0);
       this.#others.set(p.index, held);
-      return [p.index, held, down, p.axes[0], -p.axes[1], p.axes[2], -p.axes[3], p.buttons[6].value, p.buttons[7].value];
+      return [p.index, held, down, ...p.axes];
     });
     let pressed = buttons & ~this.#buttons;
     if (this.#device === TOUCH) {
       pressed |= this.#taps;
+      // A gun tap between frames is one press.
+      if (this.fighting && this.#speedTaps[1] && !this.#held[1]) {
+        pressed |= 1 << RB;
+        this.#speedTaps[1] = 0;
+      }
       buttons |= this.#readGlass(axes);
     }
     this.#taps = 0;
     const keysPressed = this.#keysPressed;
     this.#buttons = buttons;
     this.#keysPressed = 0;
-    return { device: this.#device, buttons, pressed, keys: this.#keys, keysPressed, axes, pads: pads.length, more: new Float32Array(more) };
+    const lever = this.#device === TOUCH ? this.#lever ?? this.#lastLever : null;
+    this.#lastLever = null;
+    return { device: this.#device, lever, buttons, pressed, keys: this.#keys, keysPressed, axes, pads: pads.length, more: new Float32Array(more) };
   }
 }

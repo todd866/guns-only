@@ -195,6 +195,7 @@ pub struct Arrival {
     near: Vec<u16>,
     far: Vec<u16>,
     highest: Vec<u16>,
+    climate: Vec<u8>,
     soil: Soil,
     outlook: Vec<[f32; 2]>,
     far_water: Vec<f32>,
@@ -208,6 +209,7 @@ pub struct Arrival {
 pub(super) struct Arrived {
     pub pictures: [wgpu::Texture; COUNT],
     pub ground: Arc<Ground>,
+    pub climate: Vec<u8>,
     pub soil: Soil,
     pub outlook: Vec<[f32; 2]>,
     pub far_water: Vec<f32>,
@@ -228,6 +230,7 @@ impl Arrival {
             near: vec![0; square(NEAR_NODES)],
             far: vec![0; square(FAR_NODES)],
             highest: vec![0; square(Ground::BLOCKS)],
+            climate: Vec::new(),
             soil: Soil { green: vec![0; square(plants::SIDE)], cover: vec![[0; 4]; square(plants::SIDE)], wet: vec![0; square(sizes.land) / 8], kinds: vec![[0; 4]; square(sizes.kinds)] },
             outlook: vec![[0.0; 2]; square(OUTLOOK)],
             far_water: vec![0.0; square(FAR / 2)],
@@ -251,7 +254,13 @@ impl Arrival {
         let (near, far, highest) = ground.into_parts();
         // The planting reads one size of each map; the others go.
         let half = baked.near.iter().position(|(side, _)| *side == plants::SIDE).unwrap_or(0);
-        let green = baked.near.swap_remove(half).1.iter().map(|t| t[plants::GREEN]).collect();
+        // The coast uses the upper tint nibble for climate instead of brightness.
+        let channel = plants::tint_channel(map);
+        // Keep just the alpha at mip six, exactly as coast_zone samples it.
+        let climate = if *map == guns_world::maps::PACIFIC {
+            baked.near[6].1.iter().map(|t| t[3]).collect()
+        } else { Vec::new() };
+        let green = baked.near.swap_remove(half).1.iter().map(|t| t[channel]).collect();
         let wet = plants::wet(&baked.cover[0].1).collect();
         let soil = Soil { green, wet, cover: baked.cover.swap_remove(half).1, kinds: baked.kinds.swap_remove(0).1 };
         let mut arrived = Laying::default();
@@ -260,7 +269,7 @@ impl Arrival {
             arrived.give(gpu, i, 0, bytes);
         }
         let built = laid.is_some();
-        Arrival { map, parts: Vec::new(), pictures, near, far, highest, soil, outlook: baked.outlook, far_water: baked.far_water, shade, built, laid: arrived }
+        Arrival { map, parts: Vec::new(), pictures, near, far, highest, climate, soil, outlook: baked.outlook, far_water: baked.far_water, shade, built, laid: arrived }
     }
 
     pub fn map(&self) -> &'static Map {
@@ -295,6 +304,12 @@ impl Arrival {
         let p = self.parts[part];
         if let Some((k, level)) = p.picture {
             write(gpu, &self.pictures[k], level, p.side, first_row, rows);
+            if k == 2 && level == 6 && *self.map == guns_world::maps::PACIFIC {
+                self.climate.resize(p.side * p.side, 0);
+                for (dst, src) in self.climate[first_row*p.side..].iter_mut().zip(rows.as_chunks::<4>().0) {
+                    *dst = src[3];
+                }
+            }
         }
         let keep: &mut [u8] = match p.kept {
             None => return,
@@ -302,8 +317,9 @@ impl Arrival {
             Some(Kept::FarHeights) => bytemuck::cast_slice_mut(&mut self.far),
             Some(Kept::Land) => {
                 let texels = rows.as_chunks::<4>().0;
+                let channel = plants::tint_channel(self.map);
                 let kept = &mut self.soil.green[first_row * p.side..][..texels.len()];
-                return kept.iter_mut().zip(texels).for_each(|(green, t)| *green = t[plants::GREEN]);
+                return kept.iter_mut().zip(texels).for_each(|(green, t)| *green = t[channel]);
             }
             Some(Kept::Cover) => {
                 if p.picture.is_some_and(|(_, level)| level == 0) {
@@ -328,7 +344,7 @@ impl Arrival {
 
     pub(super) fn arrived(self) -> Arrived {
         let ground = Arc::new(Ground::from_parts(self.map, self.near, self.far, self.highest));
-        Arrived { pictures: self.pictures, ground, soil: self.soil, outlook: self.outlook, far_water: self.far_water, shade: self.shade, laid: self.laid }
+        Arrived { pictures: self.pictures, ground, climate: self.climate, soil: self.soil, outlook: self.outlook, far_water: self.far_water, shade: self.shade, laid: self.laid }
     }
 }
 
@@ -382,9 +398,20 @@ mod tests {
         let p = Prepared::new(&world, evening).unwrap();
         let mut casting = hill_shadow::Casting::new(map.height_step, evening);
         let (mut slices, mut longest) = (0, 0.0f64);
+        let mut written = 0;
         loop {
             let began = std::time::Instant::now();
-            let ready = casting.go([&p.ground.near, &p.ground.far], &p.baked.outlook, 260);
+            let mut batch = 0;
+            let ready = casting.go([&p.ground.near, &p.ground.far], &p.baked.outlook, &p.baked.far_water,
+                super::super::ROWS_NOW, |offset,data| {
+                    assert_eq!(written,offset);
+                    let (map,start) = if offset < p.shade.near.len() { (&p.shade.near, offset) }
+                        else { (&p.shade.far, offset-p.shade.near.len()) };
+                    assert!(data == &map[start..start+data.len()]);
+                    written += data.len();
+                    batch += data.len();
+                });
+            assert!(batch <= super::super::ROWS_NOW * hill_shadow::NEAR);
             longest = longest.max(began.elapsed().as_secs_f64() * 1e3);
             slices += 1;
             if ready {
@@ -392,7 +419,7 @@ mod tests {
             }
         }
         println!("{slices} slices, the longest {longest:.1} ms");
-        let done = casting.done(&p.baked.far_water);
-        assert!(done.near == p.shade.near && done.far == p.shade.far && slices > 10);
+        assert_eq!(written, p.shade.near.len()+p.shade.far.len());
+        assert!(slices > 10);
     }
 }

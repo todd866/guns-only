@@ -1,0 +1,126 @@
+600 0 240 0 0 0
+120 0 220 12000 8000 480
+600 0 0 144000 96000 5760
+0 false
+0 false
+0 false
+0 false
+0 false
+0 false
+1 false
+0 false
+0 false
+0 false
+0 false
+0 false
+0 false
+0 false
+359 false
+0 false
+0 false
+0 false
+0 false
+0 false
+0 false
+0 false
+0 true
+0 false
+APRON APRON APRON
+APRON APRON WEST
+APRON APRON EAST
+APRON APRON WEST
+APRON APRON WEST
+APRON APRON APRON
+APRON APRON EAST
+APRON APRON APRON
+APRON APRON EAST
+APRON APRON WEST
+APRON APRON APRON
+APRON APRON EAST
+APRON APRON APRON
+APRON APRON APRON
+APRON APRON WEST
+APRON APRON EAST
+APRON APRON WEST
+APRON APRON EAST
+APRON APRON EAST
+APRON APRON WEST
+APRON APRON APRON
+APRON APRON WEST
+APRON APRON WEST
+APRON APRON EAST
+APRON APRON APRON
+APRON APRON EAST
+APRON APRON APRON
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+true
+true
+true
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+120 0 220 12000 8000 480
+576 12 180 36000 24000 1440
+false
+false
+false
+true
+true
+true

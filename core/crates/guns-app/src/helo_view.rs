@@ -7,6 +7,7 @@ use guns_core::math::{lag, lerp, smoothstep, wrap_pi};
 use guns_core::units::{FT, KT, deg};
 use guns_core::{Frame, JetFrame, Quat, V3, v3};
 use guns_flight::helo::jobs::Stage;
+use guns_flight::helo::Holding;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 use guns_render::{Camera, Seat, head};
 
@@ -83,6 +84,7 @@ const QUIET: Ink = [0.62, 0.70, 0.78, 0.95];
 const GO: Ink = [0.20, 1.0, 0.40, 0.95];
 const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
 const EDGE: Ink = [0.0, 0.02, 0.03, 0.55];
+const FAINT: Ink = [0.62, 0.70, 0.78, 0.5];
 const SAFE: f32 = 90.0;
 /// Just above the instrument panel, from the seat, looking ahead.
 const GLARESHIELD: f32 = 720.0;
@@ -95,15 +97,69 @@ pub struct Seen<'a> {
     pub land: &'a dyn Land,
     /// From the seat, where the dials say most of it and must not be written over.
     pub inside: bool,
-    /// Flown with one thumb, which moves a circle on the ground.
-    pub thumb: bool,
     /// How far it is, in feet.
     pub feet: bool,
     /// Something else writes speed and height: a phone has no room for these.
     pub small: bool,
+    /// Where the cyclic and the pedals spring to on keys, which is nowhere until they are told: see [`HeloHands::middle`].
+    pub middle: [f64; 3],
 }
 
-/// Speed, height and torque; the place to go; the thumb's spot; and, low down, how it drifts.
+/// A small cross on the glass: where the cyclic is, as a stick seen from above, with the lever up its left and the pedals
+/// underneath. The solid mark in each is the control as the servos have it; the hollow one is the middle the cyclic springs to;
+/// the amber beyond it is what the stabilisation is adding. A control somebody else has is amber, and he says so above it.
+pub fn cross(o: &mut Overlay, at: [f32; 2], k: f32, flight: &HeloFlight, middle: [f64; 3], whose: Option<(&'static str, Holding)>) {
+    let from = o.mark();
+    let (x, y) = (at[0], at[1]);
+    let (r, reach) = (24.0 * k, 19.0 * k);
+    let ((added, on), servos) = (flight.steadying(), flight.helo.servos);
+    let mark = flight.trim();
+    let (cyclic, lever, pedals) = whose.map_or((false, false, false), |(_, h)| (h.cyclic, h.lever, h.pedals));
+    let ink = |theirs: bool, ink: Ink| if theirs { AMBER } else { ink };
+    for (a, b) in [([x - r, y], [x + r, y]), ([x, y - r], [x, y + r])] {
+        o.line(a, b, 1.5 * k, QUIET);
+    }
+    o.ring(at, r, 2.0 * k, ink(false, INK));
+    // The cyclic: back is down in the picture.
+    let stick = |pitch: f64, roll: f64| [x + roll as f32 * reach, y + pitch as f32 * reach];
+    let mark = if middle != [0.0; 3] { middle } else { mark };
+    if mark[0] != 0.0 || mark[1] != 0.0 {
+        o.ring(stick(mark[0], mark[1]), 3.5 * k, 1.5 * k, QUIET);
+    }
+    let (own, now) = (stick(servos.pitch - added[0], servos.roll - added[1]), stick(servos.pitch, servos.roll));
+    o.line([x, y], own, 2.5 * k, ink(cyclic, INK));
+    o.ring(own, 4.0 * k, 4.0 * k, ink(cyclic, INK));
+    if (now[0] - own[0]).abs() + (now[1] - own[1]).abs() > 0.5 {
+        o.line(own, now, 2.0 * k, AMBER);
+        o.ring(now, 3.0 * k, 3.0 * k, AMBER);
+    }
+    // The lever, up its left: up is up.
+    let lx = x - r - 24.0 * k;
+    o.line([lx, y - r], [lx, y + r], 2.0 * k, QUIET);
+    let ly = y + r - 2.0 * r * servos.collective as f32;
+    o.line([lx - 7.0 * k, ly], [lx + 7.0 * k, ly], 5.0 * k, ink(lever, INK));
+    // The pedals, underneath: the right pedal goes right.
+    let py = y + r + 11.0 * k;
+    o.line([x - r, py], [x + r, py], 2.0 * k, QUIET);
+    if mark[2] != 0.0 {
+        o.ring([x + mark[2] as f32 * r, py], 3.5 * k, 1.5 * k, QUIET);
+    }
+    let px = x + servos.yaw as f32 * r;
+    o.line([px, py - 5.0 * k], [px, py + 5.0 * k], 5.0 * k, ink(pedals, INK));
+    // What the stabilisation is doing, and whose the controls are.
+    o.text(if on { "STAB ON" } else { "STAB OFF" }, [x + r + 10.0 * k, y - r + 10.0 * k], Align::Left, 13.0 * k, if on { QUIET } else { FAINT });
+    if let Some((words, _)) = whose {
+        o.text(words, [x + r + 10.0 * k, y + 2.0 * k], Align::Left, 15.0 * k, AMBER);
+    }
+    o.shade_since(from, EDGE);
+}
+
+/// Where the cross goes: low on the left, clear of the numbers and of the ring that shows a drift.
+fn crossed(s: &Seen) -> [f32; 2] {
+    if s.small { [SAFE + 70.0, SAFE + 168.0] } else { [SAFE + 200.0, HEIGHT - SAFE - 52.0] }
+}
+
+/// Speed, height and torque; the place to go; and, low down, how it drifts.
 pub fn write(o: &mut Overlay, s: &Seen) {
     let Seen { flight, frame, camera, land, .. } = *s;
     let aircraft = &frame.player;
@@ -144,13 +200,10 @@ pub fn write(o: &mut Overlay, s: &Seen) {
             o.text(&far, [x, y - 38.0], Align::Middle, if s.small { 32.0 } else { 17.0 }, ink);
         }
     }
-    if s.thumb && aircraft.alive {
-        let place = flight.spot.place(&flight.helo);
-        let ground = if let Some(ship) = flight.sortie().ship { ship.from.y } else { land.height(place.x, place.z) };
-        let shown = V3 { y: ground + 0.2, ..place };
-        lying(o, shown, 3.0 + 0.012 * (shown - camera.eye).length(), 3.5, if flight.spot.landing { GO } else { INK });
+    // The controls, for every device.
+    if aircraft.alive {
+        cross(o, crossed(s), 1.0, flight, s.middle, None);
     }
-
     let middle = wide * 0.5;
     if !s.small {
         numbers(o, s);

@@ -8,23 +8,26 @@
 //!
 //! [`Helo`] takes stick positions and nothing else. All help is in [`hands`], which moves the same sticks.
 
+pub mod air;
 pub mod data;
 pub mod deck;
 pub mod hands;
+pub mod instructor;
 pub mod jobs;
 mod rotor;
 mod tail;
 mod wheels;
 pub mod winch;
 
-pub use hands::{Ask, Errand, Hands, Help, Slide, Spot};
+pub use hands::{AUTHORITY, Ask, BACK, Errand, Hands, Help, Slide, Spot};
+pub use instructor::{Aim, Hand, Holding, Sight};
 pub use rotor::Rotor;
 pub use wheels::{Below, Under, Wheel};
 
 use crate::air::{Air, Atmosphere, calibrated};
 use data::*;
 use guns_core::math::{G0, approach, lag, lerp, sin_cos, smoothstep};
-use guns_core::units::deg;
+use guns_core::units::{KT, deg};
 use guns_core::{DT, Quat, V3, v3};
 use rotor::{Meets, Swash};
 use tail::TailRotor;
@@ -161,7 +164,9 @@ impl Helo {
             tailplane: deg(tail::tailplane_target((start.vel - wind).length())),
             wheels: Default::default(),
             rolled: 0.0,
-            servos: Sticks { collective: if start.parked { 0.0 } else { 0.5 }, ..Default::default() },
+            // In the air it begins as every pilot would have it: most of the left pedal in at the hover and almost none at speed,
+            // the stick forward as it goes fast. (judgement, from the trim in tests/helo/law.rs)
+            servos: if start.parked { Sticks::default() } else { known(known_speed(start.vel.length())) },
             velocity_in_air: start.vel - wind,
             g: 1.0,
             acceleration: V3::ZERO,
@@ -251,10 +256,11 @@ impl Helo {
 
     fn part(&mut self, wind: &impl Fn(V3) -> V3, below: &dyn Below, pull: Option<(V3, V3)>, dt: f64) {
         let air = self.air();
-        let felt = wind(self.pos);
+        let hub = self.place(main::HUB);
+        // The rotor meets what is over its whole disc, not what one point of it meets.
+        let felt = air::over_disc(wind, hub, self.att.right(), self.att.forward(), main::RADIUS);
         self.velocity_in_air = self.vel - felt;
         let body_v = self.att.unrotate(self.velocity_in_air);
-        let hub = self.place(main::HUB);
         let above = (hub.y - below.under(hub).height).max(1.0);
 
         // The mast leans forward of the body's own up.
@@ -467,6 +473,17 @@ impl Helo {
             self.vel.y = under.velocity.y;
         }
     }
+}
+
+fn known_speed(metres: f64) -> f64 {
+    metres / KT
+}
+
+/// Where a pilot who knows the aircraft has the controls to begin with, at a speed in knots: most of the left pedal in at the
+/// hover and almost none going fast, the stick forward as it goes fast. A first guess, from what is trimmed in `tests/helo/law.rs`.
+fn known(knots: f64) -> Sticks {
+    let (lift, speed) = (smoothstep(knots, 0.0, 60.0), smoothstep(knots, 10.0, 140.0));
+    Sticks { collective: lerp(lerp(0.51, 0.33, lift), 0.59, speed), pitch: lerp(-0.04, -0.43, speed), roll: -0.14, yaw: lerp(-0.67, -0.08, smoothstep(knots, 0.0, 140.0)), brakes: 0.0 }
 }
 
 const fn tail_mix() -> f64 {

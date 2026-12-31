@@ -2,6 +2,7 @@
 //! long lens, a stretch of fence, and cut hay in a row and out of it. They stand in until the scenery file has
 //! better.
 
+use super::bake::{chance, hash};
 use super::kit::{Corner, Kit};
 
 /// What the scenery file calls these; see `MATERIALS` in assets/scenery/pack.py.
@@ -66,6 +67,35 @@ impl Making<'_> {
         }
     }
 
+    /// A tapering stick with few sides and no ends.
+    fn spike(&mut self, a: [f32; 3], b: [f32; 3], thick: [f32; 2], sides: u32, color: Color) {
+        let base = self.kit.corners.len() as u32;
+        let (x, y) = across(a, b);
+        for i in 0..sides {
+            let (s, c) = (i as f32 / sides as f32 * core::f32::consts::TAU).sin_cos();
+            let n: [f32; 3] = core::array::from_fn(|k| x[k] * c + y[k] * s);
+            for (end, r) in [(a, thick[0]), (b, thick[1])] {
+                self.kit.corners.push(plain_corner(core::array::from_fn(|k| end[k] + n[k] * r), n, color));
+            }
+        }
+        for i in 0..sides {
+            let (k, l) = (base + i * 2, base + (i + 1) % sides * 2);
+            self.kit.indices.extend([k, l, k + 1, k + 1, l, l + 1]);
+        }
+    }
+
+    /// A twig: one thin triangle, from a foot so wide to its tip.
+    fn sliver(&mut self, a: [f32; 3], b: [f32; 3], wide: f32, color: Color) {
+        let base = self.kit.corners.len() as u32;
+        let (x, y) = across(a, b);
+        // As much light from one side as from the other.
+        let n = [y[0] * 0.8, 0.35, y[2] * 0.8];
+        for at in [core::array::from_fn(|k| a[k] - x[k] * wide), core::array::from_fn(|k| a[k] + x[k] * wide), b] {
+            self.kit.corners.push(plain_corner(at, n, color));
+        }
+        self.kit.indices.extend([base, base + 1, base + 2]);
+    }
+
     /// A stick from one place to another.
     pub(super) fn stick(&mut self, a: [f32; 3], b: [f32; 3], thick: [f32; 2], color: Color, made_of: i8) {
         const ROUND: u32 = 8;
@@ -96,6 +126,20 @@ impl Making<'_> {
             self.kit.indices.extend([k, k + 2, k + 1, k + 1, k + 2, k + 3]);
         }
     }
+}
+
+/// Two directions across the way from one place to another, at right angles.
+fn across(a: [f32; 3], b: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let unit = |v: [f32; 3]| { let long = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6); v.map(|x| x / long) };
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let z = unit(core::array::from_fn(|k| b[k] - a[k]));
+    let x = unit(cross(if z[1].abs() > 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }, z));
+    (x, cross(z, x))
+}
+
+fn plain_corner(at: [f32; 3], n: [f32; 3], color: Color) -> Corner {
+    let [r, g, b] = color.map(|v| (v.clamp(0.0, 1.0).sqrt() * 255.0) as u8);
+    Corner { at, normal: [(n[0] * 127.0) as i8, (n[1] * 127.0) as i8, (n[2] * 127.0) as i8, WOOL], color: [r, g, b, 225] }
 }
 
 /// A low ridge along z, uneven, from `from` to `to`: so wide and so high.
@@ -540,6 +584,75 @@ fn light_cart(m: &mut Making<'_>, leans: f32) {
     }
 }
 
+/// A tree with its leaves off: how high it is and how wide, and whether it holds its boughs in close to it, as a poplar
+/// does. Three models of it, finest first. What is far away is drawn with fewer twigs and each of them thicker, so that
+/// none is lost between one pixel and the next.
+fn bare_tree(m: &mut Making<'_>, [high, wide]: [f32; 2], upright: bool, seed: i32, version: usize) {
+    let trunk: Color = if upright { [0.235, 0.215, 0.180] } else { [0.500, 0.475, 0.435] };
+    const BOUGH: Color = [0.120, 0.085, 0.070];
+    const TWIG: Color = [0.165, 0.118, 0.105];
+    let pick = |i: u32, k: u32| chance(hash(seed, i as i32, 700 + k));
+    let (boughs, twigs, thick) = [(19, 6, 0.020), (12, 4, 0.045), (7, 1, 0.170)][version];
+    // The trunk leans a little one way and comes back.
+    let sway = |t: f32| [0.028 * high * (t * 3.1 + seed as f32).sin() * t, t * high * 0.97 - 0.3, 0.024 * high * (t * 2.6 + 1.7 * seed as f32).cos() * t];
+    let girth = |t: f32| high * 0.0105 * (1.0 - 0.90 * t) + 0.012;
+    let steps = [6, 3, 1][version];
+    for i in 0..steps {
+        let [a, b] = [i, i + 1].map(|v| v as f32 / steps as f32);
+        m.spike(sway(a), sway(b), [girth(a), girth(b)], [5, 4, 3][version], trunk);
+    }
+    for i in 0..boughs {
+        let up = (i as f32 + pick(i, 0)) / boughs as f32;
+        let t = 0.24 + 0.72 * up;
+        let root = sway(t);
+        let turn = i as f32 * 2.399 + pick(i, 1);
+        // Longest a third of the way up the crown.
+        let long = wide * 0.62 * (1.0 - 0.80 * up) * (0.55 + 0.45 * (up * 5.0).min(1.0)) * (0.75 + 0.5 * pick(i, 2));
+        let rise = if upright { 1.9 } else { 0.95 + 0.7 * up };
+        let end = [root[0] + long * turn.cos(), root[1] + long * rise, root[2] + long * turn.sin()];
+        // Boughs climb and then arch over.
+        let bend: [f32; 3] = core::array::from_fn(|k| root[k] + (end[k] - root[k]) * 0.52 + if k == 1 { long * 0.17 } else { 0.0 });
+        let w = girth(t) * 0.42;
+        if version == 0 {
+            m.spike(root, bend, [w, w * 0.6], 3, BOUGH);
+            m.spike(bend, end, [w * 0.6, 0.006], 3, BOUGH);
+        } else if version == 1 {
+            m.spike(root, end, [w.max(thick * 0.8), thick * 0.4], 3, BOUGH);
+        } else {
+            m.sliver(root, end, thick, BOUGH);
+        }
+        for j in 0..twigs {
+            let along = 0.30 + 0.70 * (j as f32 + pick(i, 10 + j)) / twigs as f32;
+            let from: [f32; 3] = core::array::from_fn(|k| if along < 0.52 { root[k] + (bend[k] - root[k]) * along / 0.52 } else { bend[k] + (end[k] - bend[k]) * (along - 0.52) / 0.48 });
+            let spin = turn + (pick(i, 20 + j) - 0.5) * 2.6;
+            let reach = wide * 0.17 * (0.6 + 0.8 * pick(i, 30 + j)) * (1.0 - 0.45 * up);
+            let drop = if upright { 1.3 } else { 0.75 - 1.1 * pick(i, 40 + j) * (1.0 - up) };
+            let tip = [from[0] + reach * spin.cos(), from[1] + reach * drop, from[2] + reach * spin.sin()];
+            m.sliver(from, tip, thick, TWIG);
+            if version == 0 {
+                let half: [f32; 3] = core::array::from_fn(|k| from[k] + (tip[k] - from[k]) * 0.45);
+                let turned = spin + if j % 2 == 0 { 0.8 } else { -0.8 };
+                m.sliver(half, [half[0] + reach * 0.55 * turned.cos(), half[1] + reach * 0.35 * drop, half[2] + reach * 0.55 * turned.sin()], thick * 0.7, TWIG);
+            }
+        }
+    }
+}
+
+/// The trees that lose their leaves, without them, as high and wide as the ones they stand in for.
+fn add_bare(kit: &mut Kit) {
+    for (name, of, upright, seed) in [("bare birch_a", "birch_a", false, 3), ("bare birch_b", "birch_b", false, 8), ("bare poplar_a", "poplar_a", true, 5), ("bare poplar_b", "poplar_b", true, 12)] {
+        let Ok(k) = kit.find(of) else { continue };
+        let size = [kit.items[k].height(), kit.items[k].spread() * 2.0];
+        let spans = [0, 1, 2].map(|version| {
+            let first = kit.indices.len() as u32;
+            bare_tree(&mut Making { kit }, size, upright, seed, version);
+            (first, kit.indices.len() as u32 - first)
+        });
+        kit.file(name, spans[0]);
+        kit.items.last_mut().expect("just filed").set(spans);
+    }
+}
+
 type Maker<'a> = (&'a str, &'a dyn Fn(&mut Making<'_>));
 
 pub fn add(kit: &mut Kit) {
@@ -578,9 +691,12 @@ pub fn add(kit: &mut Kit) {
         ("fire engine", &fire_engine),
     ];
     add_all(kit, &all);
+    add_bare(kit);
     add_all(kit, &super::base::MODELS);
     add_all(kit, &super::city::MODELS);
+    add_all(kit, &super::neighbourhood::MODELS);
     super::city::simplify(kit);
+    super::porches::add(kit);
 }
 
 fn add_all(kit: &mut Kit, all: &[Maker<'_>]) {

@@ -25,11 +25,16 @@ pub struct Inbox {
     did: Vec<(u32, String)>,
     /// Seconds since its flight began. Somebody who turns back in the first of them has the day still to come.
     away: Option<f64>,
+    /// How often the week has come round. Only the week that the game comes with does.
+    week: u32,
     /// Which of the day's steps he is at, once it has been begun.
     pub step: Option<usize>,
     /// The record of the other set of days, as it was read.
     other: String,
 }
+
+/// What a message has where the day's flight belongs.
+const FLIGHT: &str = "{flight}";
 
 /// Seconds after which a flight has been flown.
 const FLOWN: f64 = 60.0;
@@ -48,6 +53,7 @@ impl Inbox {
                 out.day = day;
                 while let Some(word) = words.next() {
                     match word {
+                        "week" => out.week = words.next().and_then(|n| n.parse().ok()).unwrap_or(0),
                         "away" => out.away = Some(0.0),
                         "step" => out.step = words.next().and_then(|n| n.parse().ok()),
                         _ => {}
@@ -69,6 +75,9 @@ impl Inbox {
         let mut out = format!("{}{name} {}", self.other, self.day);
         if self.away.is_some() {
             out += " away";
+        }
+        if self.week > 0 {
+            out += &format!(" week {}", self.week);
         }
         if let Some(step) = self.step {
             out += &format!(" step {step}");
@@ -105,6 +114,14 @@ impl Inbox {
         let was = self.day;
         self.mark(format!("ended:{was}"));
         (self.step, self.away) = (None, None);
+        if self.sample && self.days.last().is_some_and(|d| d.number == was) {
+            // Round again, with nothing read and nothing heard.
+            self.week += 1;
+            self.did.clear();
+            self.day = 0;
+            self.sit_down();
+            return true;
+        }
         self.sit_down();
         self.day != was
     }
@@ -186,7 +203,46 @@ impl Inbox {
         named.or_else(|| self.flight().and_then(|k| self.goes(k)))
     }
     pub fn goes(&self, key: Key) -> Option<Go> {
-        self.mail(key).flight.as_deref().and_then(Go::read)
+        let first = self.mail(key).flight.as_deref()?;
+        let later = &self.days[key.0].later;
+        let word = if self.week == 0 || later.is_empty() { first } else { &later[(self.week as usize - 1) % later.len()] };
+        Go::read(word)
+    }
+    /// What a message says, with the name of the day's flight where it says `{flight}`.
+    pub fn filled(&self, day: usize, words: &str) -> String {
+        if !words.contains(FLIGHT) {
+            return words.into();
+        }
+        let of = (0..self.days[day].mail.len()).find_map(|i| self.goes((day, i)));
+        words.replace(FLIGHT, of.map_or("", |go| go.name(false)))
+    }
+
+    /// Today's flight has been flown, however much of the day is left.
+    pub fn is_flown(&self) -> bool {
+        self.did(&format!("flew:{}", self.day), u32::MAX)
+    }
+    /// It has been, however short it was.
+    pub fn has_flown(&mut self) {
+        self.away = None;
+        self.mark(format!("flew:{}", self.day));
+    }
+    /// The day of the week and the hour of today, if it says.
+    fn when(&self) -> (&str, &str) {
+        let when = self.days.iter().find(|d| d.number == self.day).map_or("", |d| &d.when);
+        when.split_once(' ').unwrap_or((when, ""))
+    }
+    /// One plain line about today: `FRIDAY. THE LOW ROUTE, 0930.`
+    pub fn line(&self, learner: bool) -> String {
+        let (day, hour) = self.when();
+        let day = if day.is_empty() { format!("DAY {}", self.day) } else { day.into() };
+        let flight = self.flies().map_or("NOTHING TO FLY", |go| go.name(learner));
+        if hour.is_empty() { format!("{day}. {flight}.") } else { format!("{day}. {flight}, {hour}.") }
+    }
+    /// The same when today's is flown: what comes after it.
+    pub fn next_line(&self, learner: bool) -> Option<String> {
+        let mut after = self.clone();
+        let day = self.when().0;
+        after.end_the_day().then(|| if day.is_empty() { after.line(learner) } else { format!("{day} IS FLOWN. {}", after.line(learner)) })
     }
 
     /// A chore that is to be done before anybody flies.
@@ -224,14 +280,21 @@ impl Inbox {
 /// The sample with no steps in it, for tests of the mail alone.
 #[cfg(test)]
 pub fn stepless() -> String {
-    SAMPLE.lines().filter(|l| !l.starts_with("steps:")).map(|l| format!("{l}\n")).collect()
+    TRIAL.lines().filter(|l| !l.starts_with("steps:")).map(|l| format!("{l}\n")).collect()
 }
 
-/// Three neutral days, two stations and what stands by a road, for a game that has been given no others. A web page fetches them.
+/// The first week, for a game that has been given no other. A web page fetches it.
 #[cfg(not(target_arch = "wasm32"))]
-pub const SAMPLE: &str = concat!("== sample\n== day 1\n", include_str!("../../tests/inbox/day-001.txt"), "\n== day 2\n", include_str!("../../tests/inbox/day-002.txt"),
-    "\n== radio harbor\n", include_str!("../../tests/inbox/radio-harbor.txt"), "\n== radio road\n", include_str!("../../tests/inbox/radio-road.txt"),
-    "\n== day 3\n", include_str!("../../tests/inbox/day-003.txt"), "\n== props road\n", include_str!("../../tests/inbox/props-road.txt"));
+pub const WEEK: &str = concat!("== sample\n== day 1\n", include_str!("../../week/day-001.txt"), "\n== day 2\n", include_str!("../../week/day-002.txt"),
+    "\n== day 3\n", include_str!("../../week/day-003.txt"), "\n== day 4\n", include_str!("../../week/day-004.txt"), "\n== day 5\n", include_str!("../../week/day-005.txt"),
+    "\n== day 6\n", include_str!("../../week/day-006.txt"), "\n== day 7\n", include_str!("../../week/day-007.txt"),
+    "\n== radio harbor\n", include_str!("../../week/radio-harbor.txt"), "\n== radio road\n", include_str!("../../week/radio-road.txt"), "\n== props road\n", include_str!("../../week/props-road.txt"));
+
+/// Three days with a chore in them, for tests of the parts.
+#[cfg(not(target_arch = "wasm32"))]
+pub const TRIAL: &str = concat!("== sample\n== day 1\n", include_str!("../../tests/inbox/day-001.txt"), "\n== day 2\n", include_str!("../../tests/inbox/day-002.txt"),
+    "\n== radio harbor\n", include_str!("../../week/radio-harbor.txt"), "\n== radio road\n", include_str!("../../week/radio-road.txt"),
+    "\n== day 3\n", include_str!("../../tests/inbox/day-003.txt"), "\n== props road\n", include_str!("../../week/props-road.txt"));
 
 #[cfg(test)]
 mod tests {

@@ -4,7 +4,7 @@
 
 /// Texels along each edge of the cube.
 pub const SIZE: u32 = 32;
-/// The cube spans this many stops of exposed light either side of 1. Keep in step with develop.wgsl.
+/// The cube spans this many stops of exposed light either side of 1. Keep in step with response.wgsl.
 pub const DARKEST: f32 = -10.0;
 pub const BRIGHTEST: f32 = 6.0;
 

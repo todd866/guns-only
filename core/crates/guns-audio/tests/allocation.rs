@@ -42,7 +42,10 @@ fn sound_is_made_without_asking_for_memory() {
         (heard.song, heard.crowd, heard.stand, heard.over) = (i as f32 * 0.12, (i / 90 % 2) as f32, 0.5, (i / 60 % 2) as f32);
         heard.set_place(Place::ALL[i / 40 % Place::ALL.len()]);
         heard.wear(Wearing::ALL[i / 7 % Wearing::ALL.len()]);
-        heard.far = (i % 90) as f32 * 9.0;
+        heard.far = if i < 40 { 0.0 } else { (i % 90) as f32 * 9.0 };
+        heard.clearance = 61.0;
+        heard.ridge = (i % 20) as f32 / 20.0;
+        heard.bank_left = 0.8;
         heard.cue(Cue::ALL[i % Cue::ALL.len()]);
         board.write(&heard);
         synth.render(&board.read(), &mut left, &mut right);

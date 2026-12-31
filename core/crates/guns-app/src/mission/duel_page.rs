@@ -171,6 +171,8 @@ fn place_him(o: &mut Overlay, v: &View, d: &Duel, k: f32, him: V3, (at, r): ([f3
         clear.push(round(middle, 0.8 * big, 0.8 * big));
         (middle, big)
     };
+    // Nor over anything that is written already.
+    clear.extend(o.labels().iter().map(|(_, at)| *at));
     let [x, _, _, foot] = label(size, near, from, &circle, &glass, &clear);
     o.text(&words, [x, foot - 0.1 * letters], Align::Left, letters, BRIGHT);
 }

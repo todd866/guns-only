@@ -110,3 +110,6 @@ node_modules
 
 # The days of the campaign's mail (docs/game/inbox.md). They are kept elsewhere; two for the tests are in the repository.
 core/assets/inbox/
+
+# Build and test logs of whoever is working here: never part of the game.
+/.build-logs/

@@ -25,10 +25,14 @@ pub enum Place {
     Evening,
     /// Inside the old radar aircraft. `mains` is 0 cold and dark .. 1 powered; `q` above 0 is flying.
     OldJet,
+    /// A hangar of sheet steel with a jet in it: the game on foot. Nothing goes on in it but the game.
+    Hangar,
+    /// Open space inside a sealed pod: only what travels through the hull and the pilot's own breath.
+    Space,
 }
 
 impl Place {
-    pub const ALL: [Place; 11] = [
+    pub const ALL: [Place; 13] = [
         Place::Flight,
         Place::CarPark,
         Place::Corridor,
@@ -40,12 +44,14 @@ impl Place {
         Place::Bar,
         Place::Evening,
         Place::OldJet,
+        Place::Hangar,
+        Place::Space,
     ];
 
     pub fn walls(self) -> Walls {
         let walls = |rings, wet, dull, size| Walls { rings, wet, dull, size };
         match self {
-            Place::Flight | Place::CarPark | Place::Evening | Place::FlightLine => NONE,
+            Place::Flight | Place::CarPark | Place::Evening | Place::FlightLine | Place::Space => NONE,
             Place::Corridor => walls(1.0, 0.42, 3_800.0, 0.45),
             Place::MassBrief => walls(1.3, 0.38, 3_000.0, 1.0),
             Place::BriefingRoom => walls(0.35, 0.22, 3_000.0, 0.22),
@@ -53,6 +59,8 @@ impl Place {
             Place::InTheJet => walls(0.08, 0.10, 2_500.0, 0.10),
             Place::Bar => walls(0.6, 0.28, 3_500.0, 0.40),
             Place::OldJet => walls(0.25, 0.22, 2_600.0, 0.30),
+            // A hall of thirty metres: a shot comes back three times off its walls before it is gone. (invented)
+            Place::Hangar => walls(1.5, 0.36, 2_400.0, 1.0),
         }
     }
 
@@ -61,8 +69,8 @@ impl Place {
         match self {
             Place::CarPark | Place::Evening => Floor::Grass,
             Place::FlightLine | Place::Flight => Floor::Concrete,
-            Place::InTheJet => Floor::Metal,
-            Place::OldJet => Floor::Deck,
+            Place::InTheJet | Place::Space => Floor::Metal,
+            Place::OldJet | Place::Hangar => Floor::Concrete,
             _ => Floor::Lino,
         }
     }
@@ -259,16 +267,17 @@ impl Places {
     pub fn indoors(&mut self, bank: &Bank, s: &Scene, white: &Chunk, rate: Rate) -> Stereo {
         let mut out = [[0.0; CHUNK]; 2];
         let at = |p: Place| s.share[p as usize];
-        let (hall, mass, small, kit, bar, old) = (
+        let (hall, mass, small, kit, bar, old, hangar) = (
             at(Place::Corridor),
             at(Place::MassBrief),
             at(Place::BriefingRoom),
             at(Place::LifeSupport),
             at(Place::Bar),
             at(Place::OldJet),
+            at(Place::Hangar),
         );
         let inside = hall + mass + small + kit + bar;
-        self.building.add(&mut out, bank, 0.050 * hall + 0.035 * (mass + small + kit) + 0.03 * bar, 1.0, ALL, 0.6, rate);
+        self.building.add(&mut out, bank, 0.050 * hall + 0.035 * (mass + small + kit) + 0.03 * bar + 0.040 * hangar, 1.0, ALL, 0.6, rate);
         // Through a wall it is only the bottom of voices.
         let near = mass + bar;
         let people = 0.75 * mass * (0.55 + 0.75 * s.stir[0]) + 1.05 * bar * (0.8 + 0.4 * s.stir[0]) + 0.05 * hall + 0.018 * small;
@@ -278,10 +287,10 @@ impl Places {
         self.kit.add(&mut out, bank, 0.30 * kit, 1.0, ALL, 0.6, rate);
 
         // Tubes in the ceiling at twice the mains.
-        let lamps = self.lamp_gain.to(0.0022 * (hall + 0.6 * (small + kit)) + 0.003 * bar);
+        let lamps = self.lamp_gain.to(0.0022 * (hall + 0.6 * (small + kit) + 1.2 * hangar) + 0.003 * bar);
         self.fan[0].tune(310.0, 1.4, rate);
         self.fan[1].tune(1_250.0, 0.7, rate);
-        let fan = self.fan_gain.to(0.009 * (small + 0.7 * mass) + 0.003 * (inside - small - mass));
+        let fan = self.fan_gain.to(0.009 * (small + 0.7 * mass) + 0.003 * (inside - small - mass) + 0.004 * hangar);
 
         // Slow, then a rush, then slow again, over and over.
         let kettle = self.pop_gain.to(1.5 * bar);

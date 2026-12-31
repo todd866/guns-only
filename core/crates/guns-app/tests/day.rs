@@ -3,7 +3,7 @@
 
 use guns_app::foot::check;
 use guns_app::foot::guest::Guest;
-use guns_app::inbox::{SAMPLE, mail::pack};
+use guns_app::inbox::{TRIAL, mail::pack};
 use guns_app::{App, Go, Land, Page, Plain, Terrain, Told};
 use guns_core::{Device, DeviceInput, button};
 use guns_render::guns_world::{Ground, Pack, roads::Roads, towns::Towns};
@@ -26,6 +26,8 @@ impl Player {
     fn new(saved: &str) -> Player {
         let mut app = App::new(Box::new(LAND.clone()), format!("begun yes\nview chase\n{saved}").as_bytes(), false);
         app.set_shape((1_920, 1_080));
+        // Days with a chore, and one without steps.
+        app.give_mail(TRIAL);
         let mut p = Player { app, time: 0.0, guest: Guest::new(Device::Pad) };
         p.wait(4);
         p
@@ -90,7 +92,7 @@ fn goes_to(app: &App, name: &str) -> bool {
 /// Every step can be done from where the last one ended, on the real roads and round the real buildings.
 #[test]
 fn there_is_a_way_from_each_step_to_the_next() {
-    let pack = pack(SAMPLE).unwrap();
+    let pack = pack(TRIAL).unwrap();
     for day in &pack.days {
         let others = guns_app::props::check::standing(&pack.props, day.number, &*LAND);
         let (wrong, long) = check::day(day.number, &day.steps, &*LAND, None, &others);
@@ -108,7 +110,7 @@ fn there_is_a_way_from_each_step_to_the_next() {
 /// On the way to work he goes by something that is not the same the next day.
 #[test]
 fn the_town_changes_on_the_way() {
-    let pack = pack(SAMPLE).unwrap();
+    let pack = pack(TRIAL).unwrap();
     let near = |day: u32| -> Vec<String> {
         let mut seen = Vec::new();
         for k in 0..pack.days[0].steps.len() {

@@ -20,7 +20,7 @@ pub mod touch;
 
 pub use avoid::Avoid;
 pub use friend::{Body, Friend, Ground, Known, Order, Person, Spot, ahead_on, floor_ahead};
-pub use join::{FINGERTIP, FOLLOW, Place, ROUTE};
+pub use join::{FINGERTIP, FOLLOW, Place, ROUTE, heavier};
 pub use marks::where_he_is;
 pub use rail::Rail;
 pub use roll::Roll;
@@ -71,7 +71,7 @@ pub struct Wing {
 /// the other, metres, and how fast. The Navy teaches 20 ft down, 20 ft from nose to tail, and no faster than a walk
 /// (T-34C formation, CNATRA).
 const UNDER: f64 = 20.0 * guns_core::units::FT;
-const BEHIND: f64 = 18.9 + 20.0 * guns_core::units::FT;
+const BEHIND: f64 = crate::shape::LENGTH + 20.0 * guns_core::units::FT;
 const WALK: f64 = 1.5;
 
 #[derive(Clone, Copy, Debug)]
@@ -294,7 +294,8 @@ impl Wing {
         let ahead = -to.dot(axes[2]);
         let fit = place.fit();
         // Holding still beside him, which in a turn is going slower on the inside and faster outside.
-        let steady = off.length() < fit.near && (place.moving(&lead).1 - me.vel).length() < fit.steady;
+        // Two who stand on the runway are not following yet, however near.
+        let steady = off.length() < fit.near && (place.moving(&lead).1 - me.vel).length() < fit.steady && lead.vel.length() > 20.0;
         let still = was.phase == WingPhase::Settled && off.length() < fit.adrift;
         let arriving = if steady { was.arriving + DT } else { 0.0 };
         let in_view = distance < SPECK && to.unit_or(V3::FORWARD).dot(player.att.forward()) > -0.35;

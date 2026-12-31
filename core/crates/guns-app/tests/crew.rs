@@ -217,10 +217,12 @@ fn seats_change_only_when_both_say_so() {
     s.press(0, button::Y);
     assert_eq!(s.crew().role(0), Some(Role::Pilot));
     assert!(s.crew().offer.is_some());
-    s.press(1, button::PLAY_PAUSE);
+    // With a remote the other finds it in the menu.
+    s.press(1, button::MENU);
+    choose(&mut s, "seats");
     assert_eq!((s.crew().role(0), s.crew().role(1)), (Some(Role::Winch), Some(Role::Pilot)));
     // One who offers and hears nothing keeps it.
-    s.press(1, button::PLAY_PAUSE);
+    s.press(0, button::Y);
     s.pictures(60 * 9);
     assert!(s.crew().offer.is_none() && s.crew().role(1) == Some(Role::Pilot));
 }
@@ -324,4 +326,116 @@ fn each_seat_has_a_few_things_to_try() {
             assert!(marks.1.iter().filter(|d| !**d).count() <= 1, "all but what this one never needed: {marks:?}");
         }
     }
+}
+
+fn solo(first: Device, flight: Option<Go>) -> Sofa {
+    let mut app = App::new(Box::new(Field), b"begun yes", false);
+    app.set_far(true);
+    app.fly_free();
+    let mut s = Sofa { app, time: 5.0, people: vec![Person::new(11, first, Skill::Asleep)] };
+    s.press(0, button::L3);
+    if let Some(go) = flight {
+        s.app.fly_to(go, &DeviceInput::default());
+        s.app.wants();
+        s.app.arrives(Craft::Heron, true);
+        s.pictures(200);
+        if go != Go::Rescue { s.press(0, button::L3); }
+    }
+    s
+}
+
+#[test]
+fn invitation_matches_the_second_controller_and_the_seats() {
+    for (first, second, choose, jets, hoist) in [
+        (Device::Remote, Device::Pad, button::A, "PLAYER 2 IS IN. Ⓐ: FLY IN FORMATION", "PLAYER 2 IS IN. Ⓐ: WORK THE HOIST"),
+        (Device::Pad, Device::Remote, button::CLICK, "PLAYER 2 IS IN. CLICK TO FLY IN FORMATION", "PLAYER 2 IS IN. CLICK TO WORK THE HOIST"),
+    ] {
+        for flight in [None, Some(Go::Hover), Some(Go::Rescue)] {
+            let mut s = solo(first, flight);
+            let at = s.app.frame().player.pos;
+            s.people.push(Person::new(12, second, Skill::Asleep));
+            s.press(1, choose);
+            assert!(s.app.pair().is_none());
+            if matches!(flight, Some(Go::Rescue)) {
+                assert!((s.app.frame().player.pos - at).length() < 5.0);
+                assert_eq!(s.crew().role(1), Some(Role::Winch));
+                continue;
+            }
+            assert!(s.app.helicopter().is_none_or(|h| h.crew.is_none()));
+            assert_eq!(s.app.note(), Some(if flight.is_some() { hoist } else { jets }));
+            s.press(1, choose);
+            if flight.is_some() {
+                assert_eq!(s.crew().role(1), Some(Role::Winch));
+            } else {
+                let pair = s.app.pair().unwrap();
+                assert_eq!((pair.lead, pair.wing), (Some(0), Some(1)));
+            }
+        }
+    }
+}
+
+#[test]
+fn invitation_belongs_only_to_player_two() {
+    let mut s = solo(Device::Pad, None);
+    s.people.push(Person::new(12, Device::Remote, Skill::Asleep));
+    s.press(1, button::CLICK);
+    let offer = s.app.note().unwrap();
+    s.people.push(Person::new(13, Device::Pad, Skill::Asleep));
+    s.press(2, button::A);
+    assert_eq!(s.app.note(), Some(offer));
+    s.press(2, button::A);
+    assert!(s.app.pair().is_none());
+    s.people[1].connected = false;
+    s.pictures(3);
+    assert_ne!(s.app.note(), Some(offer));
+}
+
+#[test]
+fn an_expired_invitation_cannot_change_the_flight() {
+    let mut s = solo(Device::Pad, None);
+    s.people.push(Person::new(12, Device::Remote, Skill::Asleep));
+    s.press(1, button::CLICK);
+    let offer = s.app.note().unwrap();
+    s.pictures(60 * 10);
+    assert_ne!(s.app.note(), Some(offer));
+    s.press(1, button::CLICK);
+    assert!(s.app.pair().is_none());
+    assert_eq!(s.app.couch().place_of(11), Some(0));
+}
+
+#[test]
+fn a_reserved_crew_seat_is_not_a_computer_volunteering_to_swap() {
+    for absent in 0..2 {
+        let mut s = two((Device::Pad, Skill::Asleep), (Device::Pad, Skill::Asleep));
+        let other = 1 - absent;
+        let roles = |s: &Sofa| [s.crew().role(0), s.crew().role(1)];
+        let original = roles(&s);
+        s.press(other, button::Y);
+        assert!(s.crew().offer.is_some());
+        s.people[absent].connected = false;
+        s.pictures(3);
+        assert!(s.crew().offer.is_none());
+        s.press(other, button::Y);
+        assert_eq!(roles(&s), original, "reserved seat {absent}");
+        assert!(s.crew().offer.is_none());
+        s.people[absent].connected = true;
+        s.press(other, button::Y);
+        assert_eq!(roles(&s), original, "rejoin {absent}");
+        assert_eq!(s.crew().offer.map(|o| o.0), Some(other));
+        s.press(absent, button::Y);
+        assert_eq!(roles(&s), [original[1], original[0]]);
+        assert!(s.crew().offer.is_none());
+    }
+}
+
+#[test]
+fn the_pause_menu_requests_the_same_crew_exchange_as_a_pad() {
+    let mut s = two((Device::Pad, Skill::Asleep), (Device::Remote, Skill::Asleep));
+    s.press(1, button::MENU);
+    choose(&mut s, "seats");
+    assert_eq!(s.crew().role(0), Some(Role::Pilot));
+    assert_eq!(s.crew().offer.map(|o| o.0), Some(1));
+    s.press(0, button::Y);
+    assert_eq!(s.crew().role(0), Some(Role::Winch));
+    assert!(s.crew().offer.is_none());
 }

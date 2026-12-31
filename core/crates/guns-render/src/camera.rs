@@ -54,6 +54,12 @@ pub struct FrameUniforms {
     pub white: [f32; 4],
     /// Which way the player's aircraft is turned: x, y, z, w.
     pub craft: [f32; 4],
+    /// Surface wetness, ground night lighting, reserved, reserved.
+    pub road: [f32; 4],
+    /// Visible headlight origins relative to this eye, enabled flag and body rotations.
+    pub headlights: [[f32; 4]; 2],
+    pub stops: [[f32; 4]; 2],
+    pub lamp_turns: [[f32; 4]; 2],
 }
 
 impl Camera {
@@ -101,6 +107,10 @@ impl Camera {
             snow: [0.0; 4],
             white: [0.0; 4],
             craft: [0.0, 0.0, 0.0, 1.0],
+            road: [0.0; 4],
+            headlights: [[0.0; 4]; 2],
+            stops: [[0.0; 4]; 2],
+            lamp_turns: [[0.0; 4]; 2],
         }
     }
 }

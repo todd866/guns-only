@@ -64,6 +64,8 @@ const HIGHEST: f64 = 55.0;
 /// As hard as the legs take: 540 feet a minute is the book's, and this is where it would break.
 const SOFT: f64 = 540.0 * FT / 60.0;
 const BREAKS: f64 = 3.1;
+/// Below this the rotor has not got what brings it in on its wheels: a pull that is made in time never lets it below 0.96.
+const SPENT: f64 = 0.94;
 /// The fastest it may run on over level ground: 60 knots.
 const RUNS: f64 = 60.0 * KT;
 
@@ -353,6 +355,11 @@ impl Auto {
                 let falls = self.low < 3.5 && sink > BREAKS || self.rotor < 0.55 && self.height > 12.0;
                 if falls && self.touched.is_none() {
                     return self.finish(End::Hard, flight);
+                }
+                // The rotor has been spent while there is still a way to come: pulled much too early. From here nothing arrives
+                // on its wheels, and with the blades slow a pull on the lever rolls it over as it touches, so this is the end.
+                if self.rotor < SPENT && self.height > 20.0 {
+                    return self.finish(End::Rotor, flight);
                 }
                 if self.touched.is_some() && (speed < 3.0 || flight.helo.standing() && self.t > 4.0) {
                     let end = if self.touched.is_some_and(|s| s > SOFT + 0.4) { End::Hard } else if self.ran > RUNS { End::Fast } else { End::Good };

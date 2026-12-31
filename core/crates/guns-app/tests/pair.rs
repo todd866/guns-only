@@ -313,3 +313,14 @@ fn each_seat_has_a_few_things_to_try_once() {
         assert!(kept.contains("lead") && kept.contains("two"), "{kept}");
     }
 }
+
+#[test]
+fn tv_jets_start_with_matching_stick_settings() {
+    for easy in [false, true] {
+        let mut s = Sofa::new(vec![Person::new(1, Device::Pad, Skill::Expert, easy), Person::new(2, Device::Pad, Skill::Expert, easy)]);
+        s.app.set_far(true);
+        s.app.fly_to(Go::Pair, &DeviceInput::default());
+        s.pictures(2);
+        assert_eq!(&s.app.pair().unwrap().easy[..2], &[easy; 2]);
+    }
+}

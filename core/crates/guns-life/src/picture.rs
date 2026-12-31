@@ -3,6 +3,13 @@
 use crate::country::Country;
 use guns_core::{Quat, V3, math};
 
+/// Radius in metres at a given azimuth and fraction of the descent
+/// from summit to foot. Shared by the mesh, depth hold and pulse occlusion.
+pub fn reef_radius(angle:f64, down:f64)->f64 {
+    let flutes=15.*math::sin(angle*3.+down)+9.*math::sin(angle*7.-down*2.)+5.*math::sin(angle*11.+down*3.);
+    (87.+flutes)*down*(0.80+0.20*down)+2.4*math::sin(down*18.)*down
+}
+
 /// The models. The renderer makes them; see guns-models/src/living.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -54,6 +61,12 @@ pub enum Shape {
     OwnTruck,
     TruckGlass,
     TruckCab,
+    RallyCar,
+    RallyGlass,
+    RallyCab,
+    Buggy,
+    Fastback,
+    Estate,
     /// Of a radius of one, with its outside to the right.
     RoadWheel,
     HandWheel,
@@ -80,8 +93,14 @@ pub enum Shape {
     Line,
     /// The hand of a dial, pointing up.
     Needle,
-    /// Half a metre of rubber left on the road.
+    /// One contact chord. For positive pose width the dedicated ground
+    /// pass reads tint as tread phase, signed blocks per metre and the
+    /// signed fraction of loose material pushed to the shoulder.
     Skid,
+    /// A small one of a radius of one, thrown up by a wheel.
+    Stone,
+    /// Over a road, wide enough for a car: where a run begins, or in another colour where it ends.
+    StageArch,
     /// Four engines and an upper deck, two engines and two aisles, two engines and one, and two propellers.
     Jumbo,
     Widebody,
@@ -92,30 +111,89 @@ pub enum Shape {
     Cub,
     Glider,
     Rotorcraft,
+    /// An inflatable 25 m race pylon on a floating pontoon that folds when burst, and a glowing top collar for lit gates.
+    Pylon,
+    PylonLight,
+    TrailKiosk,
+    FuelIsland,
+    Explorer,
+    Seiner, Launch, Freighter, HarbourTug, Barge, Hawser, Buoy, TrailWheel, ScoutSub, DeepSub, WyrmHead, WyrmBody, Reef, Stream, EchoRing, Kart, TruckFenders, Racer, TruckBed, TruckNose, RallySkins, RallyKit, GravelWheel, RallyCaliper,
+    WorksBinnacle, WorksRim, WorksTrim, WorksPointer, WorksSegment, HarePanels, HareCooler, HareCorner, HareWheel,
+    NorthSides, NorthGlass, NorthTrim, NorthNose, NorthTail, NorthCab, NorthWheel, KartTail,
+    Saloon, SaloonTrim, SaloonGlass, SaloonWheel,
+    TourSides, TourArches, TourGlass, TourTrim, TourNose, TourTail, TourCab, TourWheel, TruckInstruments,
+    RaceSleeve, RaceCuff, LeftGlove, RightGlove, PickupDriver,
+    /// The homestead: walk-in house, tackle shop, wooden dock, dog, interactive fixtures, and fishing gear.
+    HouseOuter,
+    HouseInside,
+    HouseDoor,
+    HouseDrawer,
+    HouseLamp,
+    HouseSink,
+    HouseTv,
+    HouseSofa,
+    HousePlaque,
+    Dog,
+    DogTail,
+    ShopOuter,
+    ShopInside,
+    FishingDock,
+    FishingRod,
+    FishingBobber,
+    Fish,
+    WaterJet,
+    Chevron,
+    Moraine, Turret, Barrel, ScoutDrone, Marine, Lander, Bogies, TrackLinks, StageFlag, ArcTrim, JadeNose, JadeTail, JadeTrim, Odyssey, OdysseyWheel, OdysseySkywheel, OdysseyStrip, OdysseyPyramid, TruckFittings, OdysseyPit, RescueChute, RescueSeat, Drake,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 69] = [
+    pub const ALL: [Shape; 183] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
         Shape::Crane, Shape::Cow, Shape::Horse, Shape::Sheep, Shape::Moose, Shape::Bear,
         Shape::Person, Shape::Washing,
         Shape::MastPiece, Shape::MastLamp, Shape::Sandbags, Shape::NettedTank, Shape::Boards, Shape::BoxTrailer, Shape::Cone, Shape::RoadBoard, Shape::Heap, Shape::SnowFence,
-        Shape::OwnTug, Shape::OwnTruck, Shape::TruckGlass, Shape::TruckCab, Shape::RoadWheel,
+        Shape::OwnTug, Shape::OwnTruck, Shape::TruckGlass, Shape::TruckCab, Shape::RallyCar, Shape::RallyGlass, Shape::RallyCab, Shape::Buggy, Shape::Fastback, Shape::Estate, Shape::RoadWheel,
         Shape::HandWheel, Shape::Driver, Shape::TowBar, Shape::Chock, Shape::Barrier, Shape::Booth,
-        Shape::Hangar, Shape::HangarBack, Shape::HangarLeft, Shape::HangarRight, Shape::HangarFront, Shape::HangarRoof, Shape::HangarFloor, Shape::Toolbox, Shape::Drone, Shape::Blades, Shape::Line, Shape::Needle, Shape::Skid,
+        Shape::Hangar, Shape::HangarBack, Shape::HangarLeft, Shape::HangarRight, Shape::HangarFront, Shape::HangarRoof, Shape::HangarFloor, Shape::Toolbox, Shape::Drone, Shape::Blades, Shape::Line, Shape::Needle, Shape::Skid, Shape::Stone, Shape::StageArch,
         Shape::Jumbo, Shape::Widebody, Shape::Airliner, Shape::Commuter,
         Shape::Lightplane, Shape::Cub, Shape::Glider, Shape::Rotorcraft,
+        Shape::Pylon, Shape::PylonLight, Shape::TrailKiosk, Shape::FuelIsland, Shape::Explorer,
+        Shape::Seiner, Shape::Launch, Shape::Freighter, Shape::HarbourTug, Shape::Barge, Shape::Hawser, Shape::Buoy, Shape::TrailWheel, Shape::ScoutSub, Shape::DeepSub, Shape::WyrmHead, Shape::WyrmBody, Shape::Reef, Shape::Stream, Shape::EchoRing, Shape::Kart, Shape::TruckFenders, Shape::Racer, Shape::TruckBed, Shape::TruckNose, Shape::RallySkins, Shape::RallyKit, Shape::GravelWheel, Shape::RallyCaliper,
+        Shape::WorksBinnacle, Shape::WorksRim, Shape::WorksTrim, Shape::WorksPointer, Shape::WorksSegment, Shape::HarePanels, Shape::HareCooler, Shape::HareCorner, Shape::HareWheel,
+        Shape::NorthSides, Shape::NorthGlass, Shape::NorthTrim, Shape::NorthNose, Shape::NorthTail, Shape::NorthCab, Shape::NorthWheel, Shape::KartTail,
+        Shape::Saloon, Shape::SaloonTrim, Shape::SaloonGlass, Shape::SaloonWheel,
+        Shape::TourSides, Shape::TourArches, Shape::TourGlass, Shape::TourTrim, Shape::TourNose, Shape::TourTail, Shape::TourCab, Shape::TourWheel, Shape::TruckInstruments,
+        Shape::RaceSleeve, Shape::RaceCuff, Shape::LeftGlove, Shape::RightGlove, Shape::PickupDriver,
+        Shape::HouseOuter, Shape::HouseInside, Shape::HouseDoor, Shape::HouseDrawer, Shape::HouseLamp,
+        Shape::HouseSink, Shape::HouseTv, Shape::HouseSofa, Shape::HousePlaque, Shape::Dog, Shape::DogTail,
+        Shape::ShopOuter, Shape::ShopInside, Shape::FishingDock, Shape::FishingRod, Shape::FishingBobber,
+        Shape::Fish, Shape::WaterJet, Shape::Chevron,
+        Shape::Moraine, Shape::Turret, Shape::Barrel, Shape::ScoutDrone, Shape::Marine, Shape::Lander, Shape::Bogies, Shape::TrackLinks, Shape::StageFlag, Shape::ArcTrim, Shape::JadeNose, Shape::JadeTail, Shape::JadeTrim, Shape::Odyssey, Shape::OdysseyWheel, Shape::OdysseySkywheel, Shape::OdysseyStrip, Shape::OdysseyPyramid, Shape::TruckFittings, Shape::OdysseyPit, Shape::RescueChute, Shape::RescueSeat, Shape::Drake,
     ];
 
+    /// These shell batches reserve pose[1] for road film. Only the clear
+    /// coat takes it, never the lenses, badges or windows in the same mesh.
+    pub fn carries_road_film(self) -> bool {
+        use Shape::*;
+        matches!(self,
+            OwnTruck | TruckFenders | TruckBed | TruckNose |
+            RallyCar | RallyKit | RallySkins | RallyCab |
+            Buggy | HarePanels | HareCooler |
+            Fastback | NorthSides | NorthNose | NorthTail | NorthTrim | ArcTrim |
+            Estate | TourSides | TourArches | TourNose | TourTail | TourTrim |
+            JadeNose | JadeTail | JadeTrim)
+    }
+
     pub fn is_bird(self) -> bool {
-        matches!(self, Shape::Goose | Shape::SnowGoose | Shape::Gull | Shape::Crow | Shape::Eagle | Shape::Crane)
+        matches!(self, Shape::Goose | Shape::SnowGoose | Shape::Gull | Shape::Crow | Shape::Eagle | Shape::Crane | Shape::Drake)
     }
 
     /// What a player drives and what belongs to it, which is only ever near.
     pub fn is_driven(self) -> bool {
-        (Shape::OwnTug as u8..=Shape::Skid as u8).contains(&(self as u8))
+        (Shape::OwnTug as u8..=Shape::StageArch as u8).contains(&(self as u8))
+            || (Shape::Seiner as u8..=Shape::TruckFittings as u8).contains(&(self as u8))
     }
 
     /// Lies on the ground and is no thicker than paint.
@@ -129,17 +207,24 @@ impl Shape {
     }
 
     pub fn is_aircraft(self) -> bool {
-        (self as u8) >= Shape::Jumbo as u8 || self == Shape::FloatPlane
+        (Shape::Jumbo as u8..=Shape::Rotorcraft as u8).contains(&(self as u8)) || self == Shape::FloatPlane
     }
 
     /// Metres from its middle to its farthest part, near enough to tell whether it can be seen.
     pub fn reach(self) -> f64 {
         match self {
+            Shape::DeepSub => 52.0, Shape::Reef => 148.0,
+            Shape::Freighter => 42.0,
+            Shape::Barge => 24.0,
+            Shape::HarbourTug => 12.0,
             Shape::Jumbo => 37.0,
             Shape::Widebody => 32.0,
+            Shape::Pylon | Shape::PylonLight => 26.0,
             Shape::Airliner => 20.0,
+            Shape::FishingDock | Shape::Lander => 16.0,
             Shape::Commuter => 14.0,
-            Shape::Glider => 7.5,
+            Shape::HouseOuter | Shape::HouseInside | Shape::ShopOuter | Shape::ShopInside => 10.0,
+            Shape::Glider | Shape::FuelIsland => 7.5,
             _ => 5.5,
         }
     }
@@ -157,11 +242,24 @@ pub struct Body {
     /// What its moving parts do, in radians. Birds: where the wingbeat is, how wide it is, how the wings are
     /// held between beats, and 0. Animals: where the stride is, how wide it is, and how far the head is down.
     /// People: the stride, or a waving hand when they stand, how wide it is, then how far the right and left
-    /// arms are raised. Vehicles: 0, 0, 0 and how bright the lamps are, and
+    /// arms are raised. HareCorner uses xyz for hub displacement in the suspension frame.
+    /// Road traffic: wheel angle, driver present, negative brake pressure and lamp brightness.
+    /// Other vehicles use zeroes and lamp brightness,
     /// aircraft the same, with how far the wheels are up in the second place, and 1 in the third while they fly. Washing: the flapping, and how much.
     pub pose: [f32; 4],
     /// Metres a second, so that a picture can be followed from the one before.
     pub vel: V3,
+}
+
+impl Body {
+    /// Off the ground, however far: it throws no shadow at its own feet. Somebody under a canopy has a stride less than none.
+    pub fn is_aloft(&self) -> bool {
+        match self.shape {
+            Shape::RescueChute | Shape::RescueSeat => true,
+            Shape::Explorer => self.pose[1] < 0.0,
+            shape => shape.is_bird() || shape.is_aircraft() && self.pose[2] > 0.5,
+        }
+    }
 }
 
 /// A soft ball of dust, smoke or spray.
@@ -195,6 +293,8 @@ pub struct Wake {
 #[derive(Default)]
 pub struct Picture {
     pub bodies: Vec<Body>,
+    /// Nearby traffic outside this camera, kept out of the visible instance budget.
+    pub reflected: Vec<Body>,
     /// The farthest first.
     pub puffs: Vec<Puff>,
     pub wakes: Vec<Wake>,
@@ -211,7 +311,7 @@ pub const WASH: usize = 8;
 
 impl Picture {
     pub fn roomy() -> Picture {
-        Picture { bodies: Vec::with_capacity(BODIES), puffs: Vec::with_capacity(PUFFS), wakes: Vec::with_capacity(WAKES), wash: Vec::with_capacity(WASH) }
+        Picture { bodies: Vec::with_capacity(BODIES), reflected: Vec::new(), puffs: Vec::with_capacity(PUFFS), wakes: Vec::with_capacity(WAKES), wash: Vec::with_capacity(WASH) }
     }
 
     pub fn add(&mut self, body: Body) {
@@ -261,4 +361,13 @@ pub struct Moment<'a> {
     pub land: &'a dyn Country,
     /// Share of drivers with their lamps on.
     pub lamps: f32,
+}
+
+#[test]
+fn render_batches_follow_shape_discriminants() {
+    // The renderer addresses near and far batches by twice the shape index.
+    for (index, shape) in Shape::ALL.into_iter().enumerate() {
+        assert_eq!(shape as usize, index, "wrong batch for {shape:?}");
+    }
+    assert_eq!(Shape::ALL.len(), Shape::Drake as usize + 1);
 }

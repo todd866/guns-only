@@ -1,0 +1,12 @@
+# In through the gap in the doors, round behind the parked jet, out by the side door and down on a toolbox. The hangar is
+# guns-models/src/living/hangar.rs, and a test holds these numbers to it.
+title: ROUND THE HANGAR
+for: drone
+at: -35230 -6501 270
+gate: 0 0 14 180  1.7 6.4
+gate: 0 0 -12.5 90  7 8 both
+gate: 14 0 -5.4 90  3.2 3
+# The lid of the toolbox. It is landed on.
+gate: 4.4 1 19 0  1.24 0.12 both
+par: 30
+hint: IN THROUGH THE GAP, ROUND THE TAIL, OUT THE SIDE DOOR, BACK HERE

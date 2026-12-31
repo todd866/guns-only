@@ -49,6 +49,7 @@ jobs:
           set -o pipefail
           node apps/web/test.mjs "$RUNNER_TEMP/web" "$RUNNER_TEMP/web-pictures" demo canyon |
             tee "$RUNNER_TEMP/flight.log"
+          node apps/web/test.mjs "$RUNNER_TEMP/web" "$RUNNER_TEMP/web-pictures" first
           { echo '```'; grep -E 'page:|MB' "$RUNNER_TEMP/flight.log"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
       - name: Upload the pictures
         if: ${{ !cancelled() }}

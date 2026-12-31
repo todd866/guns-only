@@ -85,8 +85,7 @@ fn lay(roads: &Roads, trip: &[Leg], top: f64, land: &dyn Country) -> Vec<Lay> {
         let way = &roads.ways[leg.way];
         let steps = (way.length / STEP).ceil().max(1.0) as usize;
         // The middle of the outermost lane on this side.
-        let lanes = way.lanes.max(1) as f64;
-        let side = if way.kind == Kind::Rail { 0.0 } else if lanes < 2.0 && !way.one_way { way.width * 0.2 } else { way.width * 0.5 - way.width / lanes * 0.5 };
+        let side = if way.kind == Kind::Rail { 0.0 } else { way.right_lane() };
         let dust = match way.surface {
             Top::Dirt => 1.0,
             Top::Gravel => 0.85,
@@ -168,7 +167,10 @@ pub fn trips_from(roads: &Roads, corner: [f64; 2], side: f64, seed: u32, land: &
         }
     }
     let own = hash(corner[0] as i32, corner[1] as i32, seed ^ 0x7a);
-    if let Some(w) = rails.first().filter(|_| pick(own, 0, 1) < 0.30) {
+    // Higher chance of a coastal freight train along the Turnagain Arm track beside the Seward Highway.
+    let coastal_rail = middle[1] < -24_000.0 && middle[0] > -38_000.0;
+    let rail_chance = if coastal_rail { 0.55 } else { 0.30 };
+    if let Some(w) = rails.first().filter(|_| pick(own, 0, 1) < rail_chance) {
         let trip = follow(roads, Leg { way: *w, forward: pick(own, 0, 2) < 0.5 }, 12_000.0, own);
         let line = lay(roads, &trip, 15.0, land);
         if line.len() as f64 * STEP > 3_000.0 {

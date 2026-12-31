@@ -9,10 +9,12 @@ pub mod affine;
 pub mod cloth;
 pub mod flat;
 mod glb;
+mod instructor;
 pub mod living;
 pub mod packed;
 pub mod signer;
 mod tangents;
+mod trainer;
 pub mod textures;
 
 use std::collections::HashMap;
@@ -26,12 +28,13 @@ pub use glb::{ModelError, fault};
 
 /// Surfaces the shader treats differently. Any other name is drawn from its textures alone.
 /// `material_constants` hands the same numbers to the shaders.
-const MATERIALS: [&str; 13] = [
-    "plain", "canopy_glass", "nozzle_hot", "nozzle_metal", "visor", "screen", "light_red", "light_green", "light_white", "tyre", "seat", "hud_glass", "skin",
+const MATERIALS: [&str; 14] = [
+    "plain", "canopy_glass", "nozzle_hot", "nozzle_metal", "visor", "screen", "light_red", "light_green", "light_white", "tyre", "seat", "hud_glass", "skin", "gear_handle",
 ];
 
 const SCREEN: u8 = 5;
 const HUD_GLASS: u8 = 11;
+const GEAR_HANDLE: u8 = 13;
 
 /// The cockpit displays, and where each finds its picture in the one texture they share: corner
 /// and size, as shares of its width and height.
@@ -138,6 +141,7 @@ impl Model {
                     _ if screen.is_some() => SCREEN,
                     // Called canopy glass in the file, but it is a different glass.
                     "hud_glass" => HUD_GLASS,
+                    "undercarriage_handle" => GEAR_HANDLE,
                     _ => material_of(&glb, primitive.material),
                 };
                 let start = corners.len() as u32;
@@ -152,7 +156,8 @@ impl Model {
                 // Mirroring turned every triangle inside out; swapping two corners turns it back.
                 let into = match node.name.as_str() {
                     _ if is_glass(material) => &mut glass,
-                    "canopy" => &mut canopy,
+                    // The rear bow must depth-test against the instructor in the same close pass.
+                    "canopy" | "instructor" => &mut canopy,
                     _ => &mut solid,
                 };
                 into.extend(list.as_chunks::<3>().0.iter().flat_map(|t| [start + t[0], start + t[2], start + t[1]]));
@@ -160,6 +165,13 @@ impl Model {
             if corners.len() > first {
                 parts[i].middle = middle(&corners, i as u8);
             }
+        }
+        instructor::fit(&mut parts, &mut corners, &mut canopy);
+        // The trainer shares one shell between outside and inside. Only its front tub takes the lining.
+        if parts.iter().any(|p| p.name == "live_index_right")
+            && let Some(i) = parts.iter().position(|p| p.name == "tub") {
+            trainer::calibrate(&parts, &mut corners);
+            trainer::line(i as u8, &mut corners, &mut solid);
         }
         Model::finish(parts, corners, solid, canopy, glass)
     }

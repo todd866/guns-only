@@ -1,12 +1,16 @@
 # The mail
 
-A day of a campaign can begin at a desk. MAIL is in the pause menu once the first flight is done. Free flights have nothing to do with it.
+A day of a campaign can begin at a desk. MAIL is in the pause menu once the first flight is done.
+
+## Where the game opens
+
+The first time, it opens in the first flight. When that is over he can land, be put on the ground, or stay up. After that it opens with a line about today, over a picture of where he left off, and three things: FLY, which is lit and is one press, the day from where he is in it, and everything else. A day's flight ends the same way, with how it went and then the way home, the same again, or the next day. A mission has those under its results. Whoever flies about is never asked. `guns front OUT 1280x720 pad` draws it. Free flights have nothing to do with it.
 
 FLY is lit when the page opens: one press and the day's flight begins, whatever has or has not been read. Mail is never thrown away. What was deleted leaves the list, and SEARCH still finds it. There are no scores, and nothing says that one message matters more than another.
 
 ## Where the days are
 
-Three neutral days come with the game, from `core/crates/guns-app/tests/inbox/`. A campaign's own are `core/assets/inbox/day-001.txt`, `day-002.txt` and so on, which take the place of those and have a record of their own in the save. That folder is not in this repository. The apps read it if it is among their files, and the web build sends it as one file, `mail`, fetched after the game has begun.
+A first week of neutral days comes with the game, from `core/crates/guns-app/week/`. Each day is another sort of flight, and uses something from the one before. After Sunday it is Monday again, with nothing read and other things to fly. (`tests/inbox/` has three shorter days for tests.) A campaign's own are `core/assets/inbox/day-001.txt`, `day-002.txt` and so on, which take the place of those and have a record of their own in the save. That folder is not in this repository. The apps read it if it is among their files, and the web build sends it as one file, `mail`, fetched with what the game opens with.
 
 **Anybody can read what is in a build.** So `tools/private-mail` stops the web, Mac and TV builds when that folder has anything but the sample in it. Set `GUNS_PRIVATE_DAYS=1` to let days and stations through. Questions, pieces and events never go through.
 
@@ -43,6 +47,16 @@ A message is `[a-name]`, its headings, a blank line and what it says. An attachm
 
 Marks are kept for good, each with the day it was given, so old mail stays as it was. `opened:fridge`, `answered:fridge` and `deleted:fridge` are marks as well, and `opened:3/fridge` is the one from day 3. `heard:harbor/morning` is a bulletin that somebody has heard: [radio.md](radio.md).
 
+## Before the first message
+
+| Line | |
+|---|---|
+| `when: FRIDAY 0930` | What the front page says of the day. Without it, the day's number. |
+| `steps: …` | The day from door to door: below. |
+| `later: alaska-trail, alaska-push` | What is flown instead the second time the week comes round, the third, and then the first of these again. Only the week that comes with the game does come round. |
+
+`{flight}` in a message is the name of whatever the day's flight is.
+
 ## From door to door
 
 A day may say how it goes, in a line before its first message:
@@ -61,7 +75,7 @@ steps: drive gate-road desk; mail; walk own-jet; fly; drive home
 
 The places are in `places.txt` there. A day begins at `home`. After the flight he is where the truck was left. One flight to a day.
 
-BEGIN THE DAY is in the pause menu. At every step it has STRAIGHT TO THE FLIGHT and END THE DAY, and holding the button does the first of them. After the flight, or in the middle of it, ON WITH THE DAY is offered there, and under the results of a mission. Which step he is at is saved, and the next visit begins there. A day with steps is over when the last of them is done or somebody ends it. FLY in the mail leaves the way there out. A day without steps is mail and a flight.
+THE DAY is under SOMETHING ELSE, on the ground, and begins the day or goes on with it. Once it has begun, the pause menu has it: at every step STRAIGHT TO THE FLIGHT and END THE DAY, and holding the button does the first of them. After the flight, or in the middle of it, ON WITH THE DAY is offered there, and under the results of a mission. Which step he is at is saved, and the next visit begins there. A day with steps is over when the last of them is done or somebody ends it. FLY in the mail leaves the way there out. A day without steps is mail and a flight.
 
 ## Reading it over
 

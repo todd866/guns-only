@@ -32,7 +32,8 @@ impl Jets {
                 pass.set_bind_group(0, frame, &[]);
                 pass.set_bind_group(1, &self.caster_group, &[]);
                 pass.set_pipeline(&self.pipelines.outline);
-                for draw in &self.low {
+                for (draw, channel) in &self.low {
+                    self.ground.aim(&mut pass, *channel);
                     let shape = self.shape(draw);
                     shape.bind(&mut pass);
                     pass.draw_indexed(shape.model.solid.clone(), 0, draw.shadow..draw.shadow + 1);
@@ -53,14 +54,25 @@ impl Jets {
         }
     }
 
-    /// Everything that hides what is behind it.
-    pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_cockpit(pass, &self.pipelines.lit.solid, |s| s.model.solid.clone());
+    pub(crate) fn jet_deck(&self) -> bool {
+        self.inside.as_ref().is_some_and(|inside| matches!(inside.kind, JetKind::F22 | JetKind::Swift))
+    }
+
+    /// The panel, combiner mounts and canopy rails share the close depth range.
+    /// The scene meters them at the same resolution as the world. The
+    /// display pass can then redraw the real surfaces at their final size.
+    pub(crate) fn draw_deck(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline) {
+        self.draw_cockpit(pass, pipeline, |s| s.model.solid.clone());
         if let Some(shell) = self.inside.as_ref().and_then(|i| i.shell.as_ref()) {
             for frame in [&shell.canopy, &shell.seal] {
-                self.draw_shapes(pass, &self.pipelines.lit.solid, core::slice::from_ref(frame), |s| s.model.canopy.clone());
+                self.draw_shapes(pass, pipeline, core::slice::from_ref(frame), |s| s.model.canopy.clone());
             }
         }
+    }
+
+    /// Everything that hides what is behind it.
+    pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_deck(pass, &self.pipelines.lit.solid);
         let (ships, aircraft): (Vec<Draw>, Vec<Draw>) = self.near.iter().cloned().partition(|d| self.hangar.aircraft[d.aircraft].kind == JetKind::Ship);
         self.draw_shapes(pass, &self.pipelines.lit.solid, &aircraft, |s| s.model.solid.clone());
         if !ships.is_empty() {

@@ -1,15 +1,14 @@
-// Opens the built page in a real browser and watches it fly.
-//
-//   node test.mjs SITE OUT_FOLDER [demo|phone|tilt|pilot|terrain|mail|travel|low|flypast|loop|closed|gravel|drive|duel|foot|day|quad|trail|rejoin|desk|upright|lying] [MAP...]
-//
-// SITE is what build.sh made, and each MAP a name from main.js, for the demo; all of them if none is given. Needs playwright and its Chromium. Drawing is done in software, so times say nothing about a
-// real graphics card. Sound is measured and never played.
+// Silent Playwright check of the built site.
+//   node test.mjs SITE OUT_FOLDER [demo|phone|tilt|first|pilot|terrain|mail|travel|low|flypast|loop|closed|gravel|drive|duel|foot|day|quad|trail|rejoin|desk|upright|lying] [MAP...]
+// SITE comes from build.sh. Default to all demo maps in main.js.
+// Uses software Chromium. Timings do not measure GPU performance.
+import { SLOW } from "./test-menus.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { chromium } from "playwright";
-import { driveAbout, flyTheDrone, flyTheDuel, flyTheFlypast, flyTheLaps, flyToTheBar, flyTheLoop, flyTheLowRoute, flyTheRejoin, flyTheTrail, goOnFoot, goThroughADay, goToAlaska, readTheMail, visitByAPilot, visitForTheFirstTime, waitForTerrain } from "./test-journey.mjs";
+import { driveAbout, flyTheDrone, flyTheDuel, flyTheFlypast, flyTheLaps, flyToTheBar, flyTheLoop, flyTheLowRoute, flyTheRejoin, flyTheTrail, goOnFoot, goThroughADay, goToAlaska, openInAFight, readTheMail, visitByAPilot, visitForTheFirstTime, waitForTerrain } from "./test-journey.mjs";
 import { flyByTilting } from "./test-tilt.mjs";
 import { flyWithAThumb, listenIn, loudness } from "./test-phone.mjs";
 
@@ -17,12 +16,12 @@ const [site, out] = process.argv.slice(2, 4).map(p => resolve(p));
 const only = process.argv[4];
 const maps = process.argv.length > 5 ? process.argv.slice(5) : ["canyon", "alaska"];
 await mkdir(out, { recursive: true });
-const TYPES = { ".html": "text/html", ".js": "text/javascript" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript" };
 
 let sent = 0;
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, "http://x").pathname;
-  let body = path.includes("..") ? null : await readFile(join(site, path === "/" ? "index.html" : path)).catch(() => null);
+  let body = path.includes("..") ? null : await readFile(join(site, path.endsWith("/") ? path + "index.html" : path)).catch(() => null);
   if (path === "/favicon.png" || path === "/manifest.webmanifest") return response.writeHead(204).end();
   if (!body) {
     console.log(`404 ${path}`);
@@ -45,20 +44,19 @@ const address = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({
   channel: "chromium",
   headless: true,
-  // With fewer of these a machine without a graphics card loses the device as soon as a canvas is shown,
-  // even for the smallest of pages.
+  // Software rendering loses the device without these flags.
   args: ["--mute-audio", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--use-vulkan=swiftshader", "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader", "--enable-features=Vulkan", "--ignore-gpu-blocklist"],
 });
 try {
-  // A browser that cannot draw it is told so, and shown the way to the game that it can play.
+  // Check the fallback for unsupported browsers.
   const without = await browser.newPage();
   await without.addInitScript(() => Object.defineProperty(Navigator.prototype, "gpu", { value: undefined }));
   await without.goto(`${address}/`);
   await without.getByText("which this browser does not have").waitFor();
   assert.equal(await without.getByRole("link", { name: "The classic game" }).getAttribute("href"), "/classic.html");
 
-  // The synthesiser on a real audio thread, faster than life: two seconds of cruise, then a pause.
+  // Audio thread, two seconds of cruise then pause.
   const sound = await without.evaluate(async () => {
     const code = document.querySelector("script[type=module][src]").src;
     const [{ fetchFile }, { FILES }] = await Promise.all(["files.js", "manifest.js"].map(f => import(new URL(f, code))));
@@ -70,7 +68,7 @@ try {
     let broke = false;
     node.onprocessorerror = () => { broke = true; };
     node.connect(context.destination);
-    // The recordings, opened on a thread of their own as the page does.
+    // Decode recordings on a separate thread.
     const pack = await fetchFile(new URL("../", code), FILES["sound-flight"]);
     const clips = await new Promise((resolve, reject) => {
       const opener = new Worker(new URL("opener.js", code), { type: "module" }), clips = [];
@@ -100,6 +98,7 @@ try {
   await without.close();
 
   const wanted = part => !only || only === part;
+  if (wanted("first")) await openInAFight(browser, address, watch);
   if (wanted("terrain")) await waitForTerrain(browser, address, watch);
   if (wanted("pilot")) await visitByAPilot(browser, address, out, watch);
   for (const kind of ["desk", "upright", "lying"]) if (wanted(kind)) await visitForTheFirstTime(browser, address, out, watch, kind);
@@ -131,7 +130,7 @@ function watch(page) {
   page.on("console", m => { lines.push(m.text()); console.log(m.text()); if (m.type() === "error") bad.push(m.text()); });
   page.on("pageerror", e => bad.push(String(e)));
   const heard = async (text, seconds) => {
-    for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+    for (const end = Date.now() + SLOW * seconds * 1000; Date.now() < end;) {
       const line = lines.find(l => l.includes(text));
       if (line) return line;
       assert(!bad.length, bad.join("\n"));
@@ -151,7 +150,7 @@ async function flyTheDemo(map) {
   await heard("page: flying", 240);
   await page.waitForTimeout(3000);
   await page.screenshot({ path: join(out, `${map}-1-first.png`), timeout: 180_000 });
-  // While it is flying: the demo ends on its pause menu, which is quiet.
+  // Measure before the silent pause menu.
   assert(!lines.some(l => l.includes("page: sound at")), "nothing plays before anybody has pressed anything");
   await page.keyboard.press("KeyI");
   await heard("page: sound at", 60);
@@ -160,7 +159,7 @@ async function flyTheDemo(map) {
   const level = await loudness(page);
   console.log(`page: sound is ${level}`);
   assert(level[0] === "running" && level[1] > 0.002, "the flight is heard");
-  // First a draft of the land, soon, and later all of it.
+  // Draft terrain precedes full detail.
   await heard("the land has arrived", 600);
   await page.screenshot({ path: join(out, `${map}-2-draft.png`), timeout: 180_000 });
   await heard("everything is here", 600);

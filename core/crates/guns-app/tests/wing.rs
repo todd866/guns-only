@@ -23,6 +23,7 @@ const HANDS_OFF: Intent = Intent::Hands(Controls {
     roll: 0.0,
     yaw: 0.0,
     throttle: 0.6,
+    speed_brake: false,
     trigger: false,
     override_limit: false,
     power_free: true,

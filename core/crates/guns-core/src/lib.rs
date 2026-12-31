@@ -8,8 +8,12 @@ pub mod math;
 pub mod rng;
 pub mod units;
 
+/// Static road waves in radians per metre of east and north travel.
+/// Shared by the contact patch and the ground material.
+pub const WASHBOARD: [[f64;2];2] = [[2.9,0.7],[-1.1,3.7]];
+
 pub use frame::{Event, EventKind, Frame, JetFrame, JetId, JetKind, Livery, Side};
-pub use input::{Controls, Device, DeviceInput, HANDS, Held, button, key};
+pub use input::{Controls, Device, DeviceInput, HANDS, Held, UNSURE, button, key};
 pub use math::{Quat, V3, v3};
 pub use rng::Rng;
 

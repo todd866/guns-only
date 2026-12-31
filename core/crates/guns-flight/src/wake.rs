@@ -12,9 +12,10 @@
 //! moment, and the hot air from the engines.
 
 use crate::air::steady_wind;
-use crate::f22::{SIDE_FORCE, SPAN, WING_AREA};
+use crate::f22::SIDE_FORCE;
 use crate::jet::Jet;
 use guns_core::math::{G0, PI, TAU, exp};
+use guns_core::units::FT;
 use guns_core::{DT, V3};
 use std::collections::VecDeque;
 
@@ -33,6 +34,8 @@ impl Outside {
     }
 }
 
+/// Wing tip to wing tip of the jet that leaves them, metres.
+const SPAN: f64 = 42.8 * FT;
 /// Distance between the two vortices once they have rolled up, for the lift of an ordinary wing.
 const APART: f64 = 0.25 * PI * SPAN;
 /// Radius of the core, metres, new. (surrogate: 5% of the span)
@@ -135,7 +138,7 @@ impl Wake {
         let speed = me.tas().max(40.0);
         let up = me.att.up().reject(along).unit_or(V3::UP);
         let wing = me.att.right();
-        let force = me.dynamic_pressure() * WING_AREA;
+        let force = me.dynamic_pressure() * me.frame.wing_area;
         let slope = (me.law.cl(me.alpha() + 0.01, me.shape.flap) - me.law.cl(me.alpha() - 0.01, me.shape.flap)) / 0.02;
         let own = me.mass * G0 * me.lift_g;
         let flow = |point: V3| {
@@ -150,21 +153,22 @@ impl Wake {
             }
             air
         };
+        let half_span = 0.5 * me.frame.span;
         let mut out = Outside::default();
         let mut mean = 0.0;
         let mut felt = [0.0; STRIPS];
         for (i, f) in felt.iter_mut().enumerate() {
             let eta = (2.0 * i as f64 + 1.0) / STRIPS as f64 - 1.0;
             let chord = (1.0 - (1.0 - TAPER) * eta.abs()) / (0.5 * (1.0 + TAPER)) / STRIPS as f64;
-            let raised = flow(me.pos + wing * (eta * 0.5 * SPAN)).dot(up) / speed;
+            let raised = flow(me.pos + wing * (eta * half_span)).dot(up) / speed;
             *f = raised;
             mean += raised * chord;
             let more = force * slope * SHARE * chord * raised;
             // Air that comes up tilts what the wing already carries forward, and that is a push.
             let pushed = FORWARD * (own * chord + more) * raised;
             out.force += up * more + along * pushed;
-            out.moment.x -= eta * 0.5 * SPAN * more;
-            out.moment.z -= eta * 0.5 * SPAN * pushed;
+            out.moment.x -= eta * half_span * more;
+            out.moment.z -= eta * half_span * pushed;
         }
         // Sideways air against the body and the fins.
         out.force += wing * (force * SIDE_FORCE * flow(me.pos).dot(wing) / speed);

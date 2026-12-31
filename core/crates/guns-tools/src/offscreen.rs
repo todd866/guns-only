@@ -16,8 +16,6 @@ pub struct Stage {
     /// Used when the stage was opened for a scaler and this is a Mac that has one.
     pub scaler: Scaler,
     target: guns_render::Target,
-    /// What the clouds in hand were grown for.
-    weather: Option<Weather>,
     size: (u32, u32),
     room: Option<Darkroom>,
 }
@@ -31,18 +29,27 @@ impl Stage {
     }
 
     pub fn try_open(size: (u32, u32), quality: Quality) -> Result<Stage, GpuError> {
-        let gpu = pollster::block_on(Gpu::open(&wgpu::Instance::default(), None, quality))?;
+        Self::with_winter(size, quality, None)
+    }
+
+    pub fn with_winter(size: (u32, u32), quality: Quality, without: Option<&str>) -> Result<Stage, GpuError> {
+        let mut gpu = pollster::block_on(Gpu::open(&wgpu::Instance::default(), None, quality))?;
+        if let Some(names) = without { gpu.without_winter_effects(names); }
         let target = gpu.target("picture", size, FORMAT, 1);
         let overlay = OverlayPass::new(&gpu, FORMAT);
-        Ok(Stage { renderer: Renderer::new(gpu, FORMAT, size), scaler: Scaler::default(), overlay, target, weather: None, size, room: None })
+        Ok(Stage { renderer: Renderer::new(gpu, FORMAT, size), scaler: Scaler::default(), overlay, target, size, room: None })
     }
 
     /// Grow the clouds of a scene to come. Without this the sky has only cirrus.
     pub fn clouds(&mut self, weather: &Weather) {
-        if self.weather.replace(*weather) != Some(*weather) {
+        if !self.renderer.clouds_ready(weather) {
             let field = CloudField::grow(weather, self.renderer.cloud_grid());
             self.renderer.give_clouds(&field);
         }
+    }
+
+    pub fn clouds_ready(&self, weather: &Weather) -> bool {
+        self.renderer.clouds_ready(weather)
     }
 
     pub fn device_name(&self) -> String {
@@ -127,11 +134,18 @@ impl Stage {
 
     /// And at each cut.
     pub fn cut(&mut self, app: &mut guns_app::App) {
-        if app.take_cut() {
-            self.renderer.sea.level = app.sea();
-            self.renderer.cut();
+        self.cut_pair(app, None);
+    }
+
+    pub fn cut_pair(&mut self, app: &mut guns_app::App, other: Option<&mut Stage>) {
+        let cut = app.take_cut();
+        for stage in std::iter::once(self).chain(other) {
+            if cut {
+                stage.renderer.sea.level = app.sea();
+                stage.renderer.cut();
+            }
+            stage.renderer.land.receive(app.company()).expect("company that can come");
         }
-        self.renderer.land.receive(app.company()).expect("company that can come");
     }
 
     pub fn torch(&mut self, torch: Option<(guns_core::V3, [f32; 3])>) {
@@ -210,6 +224,21 @@ impl Stage {
         self.renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the device should finish");
     }
 
+    /// Record one instrument sheet without changing exposure, camera or replay time.
+    pub fn panel_sheet(&self, frame: &guns_core::Frame, stem: &str) {
+        use std::fmt::Write;
+        let gpu = &self.renderer.gpu;
+        let size = (1024,1024);
+        let sheet = gpu.target("six cockpit screens",size,FORMAT,1);
+        guns_render::jets::instrument_sheet(gpu,frame,self.renderer.land.variation(),FORMAT,&sheet.view);
+        save_png(&format!("{stem}-panel.png"),size,&read_back(gpu,&sheet.texture));
+        let mut faces = String::new();
+        for (name,[x,y,w,h]) in guns_render::models::SCREENS {
+            writeln!(faces,"{name} {x} {y} {w} {h}").unwrap();
+        }
+        std::fs::write(format!("{stem}.screens"),faces).expect("write the screen rectangles");
+    }
+
     pub fn picture(&mut self, scene: &Scene<'_>) -> Picture {
         self.picture_under(scene, &Overlay::new(self.size))
     }
@@ -221,20 +250,100 @@ impl Stage {
         Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
     }
 
-    /// What the game draws now, with everything over it, however many share the display.
-    pub fn picture_of(&mut self, app: &mut guns_app::App) -> Picture {
-        self.draw_app(app);
-        self.overlay.draw(&self.renderer.gpu, &app.overlay(self.size), self.size, &self.target.view);
+    /// Whatever a caller draws into the picture with the renderer, with `overlay` over it.
+    pub fn picture_by(&mut self, draw: impl FnOnce(&mut Renderer, &wgpu::TextureView), overlay: &Overlay) -> Picture {
+        draw(&mut self.renderer, &self.target.view);
+        self.overlay.draw(&self.renderer.gpu, overlay, self.size, &self.target.view);
+        self.wait_all();
         Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
     }
-    pub fn draw_app(&mut self, app: &mut guns_app::App) {
-        if app.panes() > 1 {
-            app.draw_panes(&mut self.renderer, self.size, &self.target.view);
-            return self.wait_all();
+
+    /// What the game draws now, with everything over it, however many share the display.
+    pub fn picture_of(&mut self, app: &mut guns_app::App) -> Picture {
+        self.submit_picture(app);
+        self.capture_output()
+    }
+
+    pub fn capture_output(&self) -> Picture {
+        Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
+    }
+
+    pub fn renderer_space_cost(&self) -> guns_render::space::Cost {
+        self.renderer.space.cost()
+    }
+
+    pub fn renderer_space_timing(&self) -> guns_render::space::FrameTiming {
+        self.renderer.space.timing()
+    }
+
+    pub fn settle_space(&mut self, app: &mut guns_app::App) {
+        if let Some(space) = app.space_mut() {
+            if !space.furnished {
+                self.renderer.space.furnish(&self.renderer.gpu, std::sync::Arc::clone(&space.rock) as std::sync::Arc<dyn guns_render::space::Field>);
+                space.furnished = true;
+            }
+            let eyes: Vec<_> = space.pods.iter().map(|p| p.ship.pos).collect();
+            self.renderer.space.settle_lod_many(&self.renderer.gpu, &eyes);
         }
-        self.split(1);
+    }
+    /// Split host frame submission from the remaining GPU completion wait.
+    /// The GPU can start before submission returns, so this is not GPU time.
+    pub fn timed_space_frame(&mut self, app: &mut guns_app::App) -> (f64,f64) {
+        let start = std::time::Instant::now();
+        app.draw_panes(&mut self.renderer,self.size,&self.target.view);
+        let submitted = std::time::Instant::now();
+        self.wait_all();
+        ((submitted-start).as_secs_f64()*1000.,submitted.elapsed().as_secs_f64()*1000.)
+    }
+
+    pub fn draw_app(&mut self, app: &mut guns_app::App) {
+        self.submit_app(app);
+        self.wait_all();
+    }
+
+    /// Start the same work as draw_app. Call wait_all before reusing the output.
+    pub(crate) fn submit_app(&mut self, app: &mut guns_app::App) {
+        if app.panes() > 1 || app.in_hall() || app.in_resort() || app.in_space() {
+            app.draw_panes(&mut self.renderer, self.size, &self.target.view);
+        } else {
+            self.split(1);
+            self.show_life(app);
+            guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &app.scene(), &self.target.view);
+        }
+    }
+
+    /// Mirror the native startup rehearsal before timing a controller join.
+    pub fn rehearse(&mut self, app: &mut guns_app::App, prepare_roads: bool) {
         self.show_life(app);
-        self.draw(&app.scene());
+        if app.driving().is_some() {
+            // Install the same clearings as the first live frame before
+            // growing its woods. A late change invalidates the entire planting.
+            if prepare_roads { self.receive(app.company()); }
+            let base = app.conditions();
+            self.renderer.prime_clouds(&base.weather, base.light().sun);
+        }
+        for scene in app.rehearsal() {
+            guns_metalfx::draw(&mut self.renderer, &mut self.scaler, &scene, &self.target.view);
+        }
+        self.overlay.draw(&self.renderer.gpu, &app.overlay(self.size), self.size, &self.target.view);
+        if prepare_roads && app.driving().is_some() { app.prepare_hatcher(); }
+        self.renderer.cut();
+        self.wait_all();
+    }
+
+    pub fn join_at_scale(&mut self, scale: f32, panes: usize) {
+        self.renderer.rescale_for(scale,&guns_render::panes::cut(self.size,panes));
+    }
+
+    pub fn submit_live(&mut self, app: &mut guns_app::App) {
+        app.prepare_live_frame(&mut self.renderer);
+        self.submit_picture(app);
+    }
+
+    /// Same scene and overlay as picture_of, without a texture readback.
+    pub(crate) fn submit_picture(&mut self, app: &mut guns_app::App) {
+        self.submit_app(app);
+        self.overlay.draw(&self.renderer.gpu, &app.overlay(self.size), self.size, &self.target.view);
     }
 
     pub fn load_heavies(&mut self) {
@@ -319,4 +428,86 @@ pub fn save_png(path: &str, size: (u32, u32), rgba: &[u8]) {
     png.set_color(png::ColorType::Rgba);
     png.set_depth(png::BitDepth::Eight);
     png.write_header().and_then(|mut w| w.write_image_data(rgba)).expect("the picture should encode");
+}
+
+/// Run on the target GPU. A crossing is one luminous mark, even at the
+/// join. A control drawn after the projection must retain its own colour.
+#[test]
+#[ignore = "needs a graphics device"]
+fn hud_light_on_dark_ground_and_bright_cloud() {
+    let gpu = pollster::block_on(Gpu::open(&wgpu::Instance::default(), None, Quality::TV)).unwrap();
+    let mut pass = OverlayPass::new(&gpu, FORMAT);
+    let size = (1920,1080);
+    let target = gpu.target("HUD check", size, FORMAT, 1);
+    println!("{} {:?}", gpu.adapter.get_info().name, gpu.adapter.get_info().backend);
+    let (mut last, mut separation) = (0, 0);
+    for tenth in 1..=10 {
+        let drive = tenth as f32 / 10.0;
+        let mut o = Overlay::new(size);
+        let white = [1.0; 4];
+        o.panel([0.0, 0.0], [1920.0, 1080.0], 0.0, [0.02, 0.02, 0.02, 1.0]);
+        o.panel([960.0, 0.0], [960.0, 1080.0], 0.0, white);
+        let first = o.mark();
+        o.line([300.0,540.0], [1620.0,540.0], 5.0, white);
+        o.line([400.0,400.0], [400.0,680.0], 5.0, white);
+        // A fine graduation moves across pixel centres as the tape scrolls.
+        for i in 0..8 {
+            let y = 600.0 + i as f32 * 8.125;
+            o.line([1360.0, y], [1440.0, y], 1.0, white);
+        }
+        o.project_since(first, drive, |_| 0.54);
+        o.line([700.0,400.0], [700.0,680.0], 5.0, [1.0, 0.0, 0.0, 1.0]);
+        pass.draw(&gpu, &o, size, &target.view);
+        let rgba = read_back(&gpu, &target.texture);
+        let pixel = |x: usize, y: usize| &rgba[(1920*y+x)*4..][..3];
+        let (ground, cloud) = (pixel(500,540), pixel(1400,540));
+        println!("{drive:.1} ground {ground:?} cloud {cloud:?}");
+        assert_eq!(ground, pixel(400,540));
+        assert_eq!(pixel(700,540), [255,0,0]);
+        assert_eq!(pixel(1400,544), [255;3]);
+        assert!(ground[1] > last && ground[1] > pixel(500,544)[1]);
+        assert!(cloud[1] > cloud[0] && ground[0] > 0);
+        // On white the green primary is already full. Check chromatic
+        // separation, including subpixel phases, rather than luminance alone.
+        let contrast = cloud[1] - cloud[0];
+        assert!(contrast > separation);
+        separation = contrast;
+        if tenth == 1 { assert!(contrast <= 5); }
+        let ticks = (0..8).map(|i| {
+            let p = pixel(1400,600 + 8*i);
+            assert_eq!(pixel(1400,604 + 8*i), [255;3]);
+            p[1] - p[0]
+        });
+        let weakest = ticks.clone().min().unwrap();
+        let strongest = ticks.max().unwrap();
+        println!("one-pixel graduation on white, green minus red {weakest} to {strongest}");
+        if tenth == 6 {
+            assert!(contrast >= 64 && (189..=195).contains(&ground[1]));
+            assert!(weakest >= 52 && strongest - weakest <= 14);
+        }
+        last = ground[1];
+    }
+    let mut instruments = Overlay::new(size);
+    for x in [420.0, 1500.0] {
+        instruments.text("10370 FT", [x,400.0], guns_render::overlay::Align::Middle, 30.0, [1.0;4]);
+        instruments.text("6.2 G", [x,450.0], guns_render::overlay::Align::Middle, 22.0, [1.0;4]);
+    }
+    instruments.ring([960.0,520.0], 16.0, 3.0, [1.0;4]);
+    let mut edge = instruments.clone();
+    edge.shade_since(0, [0.0,0.0,0.0,0.8]);
+    instruments.project_since(0, 0.6, |_| 0.54);
+    let mut times = [Vec::new(), Vec::new()];
+    for block in 0..12 {
+        for i in [block%2, 1-block%2] {
+            let o = [&edge, &instruments][i];
+            let start = std::time::Instant::now();
+            for _ in 0..60 { pass.draw(&gpu, o, size, &target.view); }
+            gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            if block > 0 { times[i].push(start.elapsed().as_secs_f64()*1000.0/60.0); }
+        }
+    }
+    for (name, mut samples) in ["outlined", "projected"].into_iter().zip(times) {
+        samples.sort_by(f64::total_cmp);
+        println!("{name} 1080p median batch {:.3} ms per draw including submission", samples[5]);
+    }
 }

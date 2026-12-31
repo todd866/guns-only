@@ -15,7 +15,8 @@ use crate::jets::sunmap::SunMap;
 use crate::jets::sunview::{SunView, fit};
 use crate::jets::{Draw, JetUniforms, Jets, View, glass, vec4};
 use crate::models::{Hinge, ModelError, Part, compose};
-use guns_core::{JetFrame, JetKind, V3};
+use guns_core::units::{deg, to_deg, to_ft, to_kt};
+use guns_core::{Frame, JetFrame, JetKind, V3};
 
 pub struct CockpitFiles<'a> {
     pub model: &'a [u8],
@@ -51,22 +52,23 @@ pub struct Shell {
 }
 
 impl Cockpit {
-    pub fn load(gpu: &Gpu, layout: &wgpu::BindGroupLayout, sheen: &wgpu::Sampler, files: &CockpitFiles<'_>) -> Result<Cockpit, ModelError> {
-        let skin = Texture::new(gpu, files.detail, 0)?.skin(gpu, layout, sheen, files.color)?;
+    pub fn load(gpu: &Gpu, layout: &wgpu::BindGroupLayout, sheen: &wgpu::Sampler, kind: JetKind, files: &CockpitFiles<'_>) -> Result<Cockpit, ModelError> {
+        let skin = Texture::new(gpu, files.detail, 0)?.skin(gpu, layout, sheen, files.color, kind == JetKind::Swift)?;
         Ok(Cockpit { shape: Shape::load(gpu, "cockpit", files.model)?, skin })
     }
 
     /// Every part in cockpit axes, which are body axes with the origin at the eye.
-    pub fn pose(&self, jet: &JetFrame) -> Vec<Affine> {
+    pub fn pose(&self, jet: &JetFrame, variation: f64) -> Vec<Affine> {
         let parts = &self.shape.model.parts;
-        compose(parts, |i| moved(&parts[i], jet))
+        compose(parts, |i| moved(&parts[i], jet, variation))
     }
 }
 
 impl Jets {
     /// The cockpit, the canopy over it, and the shadows both throw inside. False if the models are
     /// not there, and the view is then of the world alone.
-    pub(super) fn place_cockpit(&mut self, view: &View<'_>, jet: &JetFrame) -> bool {
+    pub(super) fn place_cockpit(&mut self, view: &View<'_>, frame: &Frame, variation: f64) -> bool {
+        let jet = &frame.player;
         let found = self.cockpits.iter().find(|c| c.0 == jet.kind).map(|c| &c.1);
         let (Some(cockpit), Some(aircraft)) = (found, self.hangar.find(jet.kind)) else { return false };
         let craft = &self.hangar.aircraft[aircraft];
@@ -81,11 +83,12 @@ impl Jets {
         let has_shell = !matches!(jet.kind, JetKind::Heron | JetKind::Cub);
         // The trainer's cockpit has rails of its own, and needs nothing in between.
         let seal = if jet.kind == JetKind::Swift { 0.0 } else { SEAL };
-        let shell = |level: usize| craft.levels[level].rig.pose(&craft.levels[level].model, &jet.surfaces, &show);
+        let shell = |level: usize| craft.levels[level].rig.pose(&craft.levels[level].model, &jet.surfaces, &show, jet.att);
         let mut add = |pose: Vec<Affine>| self.parts.add(pose.iter().map(Affine::rows));
-        let (Some(cockpit_parts), Some(canopy_parts), Some(shade_parts)) = (add(cockpit.pose(jet)), add(shell(0)), add(shell(1))) else { return false };
+        let (Some(cockpit_parts), Some(canopy_parts), Some(shade_parts)) = (add(cockpit.pose(jet, variation)), add(shell(0)), add(shell(1))) else { return false };
         // The glass comes within a hand of the pilot's head, so it is drawn like the cockpit.
         let clip = close_up(&view.clip);
+        let [instruments,readings,air,approach] = panel_values(frame,variation);
         let row = |place: &Affine, sun: &SunView, first_part: u32| JetUniforms {
             clip: place.projected(&clip),
             world: place.rows(),
@@ -99,7 +102,13 @@ impl Jets {
             first_part,
             lift: self.sun_map.lift(0, sun),
             outdoors: 0.86,
+            paint_light: [1.0; 4],
             channel: 0,
+            air,
+            readings,
+            approach,
+            motion: tape_values(jet),
+            instruments,
         };
         let rows = [
             row(&seat, &sun_view, cockpit_parts),
@@ -122,9 +131,95 @@ impl Jets {
     }
 }
 
+// The approach indexer uses 0.6 for on-speed and 0.02 per degree
+// (guns-app flight frame). Keep the approach band in register with it
+// for either wing model. Vertical speed is in world axes, even in a bank.
+fn tape_values(jet: &JetFrame) -> [f32;4] {
+    let alpha = to_deg(jet.alpha) as f32;
+    let target = alpha - (jet.dials.gauge - 0.6)*50.0;
+    use guns_core::frame::GearIndication::*;
+    // One shared undercarriage in the flight model. A positive value
+    // powers all three green lenses, a negative one the red handle.
+    let lamps = match jet.surfaces.gear_status() {
+        _ if jet.running < 0.99 => 0.0,
+        Down => 1.0,
+        Lowering | Raising => -1.0,
+        Up => 0.0,
+    };
+    [alpha, (to_ft(jet.vel.y)*60.0) as f32, target, lamps]
+}
+
+fn panel_values(frame: &Frame, variation: f64) -> [[f32;4];4] {
+    let jet = &frame.player;
+    let nose = jet.att.forward().heading();
+    let magnetic = (to_deg(nose)-variation).rem_euclid(360.0);
+    let instruments = if jet.kind == JetKind::F22 {
+        // 1 selects the powered panel with a dark indexer. 2..4 select
+        // the slow, on-speed or fast lens. One degree either side of centre.
+        let index = if frame.fighter_map.is_some() { -1.0 } else if jet.surfaces.gear_status() != guns_core::frame::GearIndication::Down || jet.on_ground || jet.running < 0.99 { 1.0 }
+            else if jet.dials.gauge > 0.62 { 2.0 }
+            else if jet.dials.gauge < 0.58 { 4.0 }
+            else { 3.0 };
+        [jet.power as f32, jet.throttle as f32, deg(magnetic) as f32, index]
+    } else { [0.0;4] };
+    let heading = (magnetic.round() as u32 % 360) as f32;
+    let readings = [to_kt(jet.cas) as f32, to_ft(jet.pos.y) as f32, heading, jet.mach as f32];
+    // The existing lower display reads the simulation's mixed aileron travel.
+    let mut surfaces = jet.surfaces;
+    if jet.kind == JetKind::F15EX && !jet.on_ground && surfaces.gear == 0.0 && surfaces.brake > 0.0 {
+        let [left, right] = surfaces.aileron;
+        let travel = (1.0 + left.min(right)).clamp(0.0, 1.0) * surfaces.brake;
+        surfaces.aileron = [left - travel, right - travel];
+    }
+    let air = [surfaces.aileron[0], surfaces.aileron[1], surfaces.tail[0], surfaces.tail[1]];
+    // The runway and nose are both in true axes. Their difference stays
+    // the same when magnetic variation is applied to the compass card.
+    let a = &frame.approach;
+    let approach = a.pointers().map_or([0.0;4], |[course,glide]| {
+        let (s,c) = guns_core::math::sin_cos(a.heading-nose);
+        [s as f32, c as f32, course, glide]
+    });
+    let approach = frame.fighter_map.map_or(approach, |points| {
+        let marker = |point: guns_core::V3| {
+            let delta = (point-jet.pos).flat();
+            let (s,c) = guns_core::math::sin_cos(delta.heading()-nose);
+            let radius = (delta.length()/10000.0).min(1.0)*0.63;
+            [(s*radius) as f32, (-c*radius) as f32]
+        };
+        let [x,y] = marker(points[0]);
+        let [u,v] = marker(points[1]);
+        [x,y,u,v]
+    });
+    [instruments,readings,air,approach]
+}
+
+/// Bake the emitted light of the six displays for an offline view. Only the
+/// picture tool needs a separate texture. In flight we shade the faces directly.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn instrument_sheet(gpu: &Gpu, frame: &Frame, variation: f64, format: wgpu::TextureFormat, output: &wgpu::TextureView) {
+    use crate::{models, wiring};
+    use wgpu::util::DeviceExt;
+    let name = "flight instruments";
+    let device = &gpu.device;
+    let [data,readings,air,approach] = panel_values(frame,variation);
+    let jet = &frame.player;
+    let up = Affine::new(jet.att,V3::ZERO).rows()[1];
+    let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(name), usage: wgpu::BufferUsages::UNIFORM, contents: bytemuck::cast_slice(&[data,readings,air,up,approach,tape_values(jet)]),
+    });
+    let shader = gpu.shader(name,&[&models::material_constants(),include_str!("../shaders/instruments.wgsl"),
+                                    include_str!("../shaders/sheet.wgsl")]);
+    let layout = wiring::layout(device,name,wgpu::ShaderStages::FRAGMENT,&[wiring::Slot::Uniform]);
+    let group = wiring::group(device,name,&layout,&[params.as_entire_binding()]);
+    let pipe = wiring::full_screen(device,name,&shader,"fs",&[&layout],&[format],None);
+    let mut encoder = device.create_command_encoder(&Default::default());
+    wiring::cover(&mut encoder,name,&pipe,&[&group],&[output]);
+    gpu.queue.submit([encoder.finish()]);
+}
+
 /// The hands follow what they hold. The stick of this jet senses force and hardly moves, so it
 /// uses a quarter of the travel the model allows.
-fn moved(part: &Part, jet: &JetFrame) -> Affine {
+fn moved(part: &Part, jet: &JetFrame, variation: f64) -> Affine {
     let swing = |hinge: &Option<Hinge>, x: f64| {
         hinge.map_or(Affine::IDENTITY, |h| Affine::about(h.axis, if x >= 0.0 { x * h.min } else { -x * h.max }))
     };
@@ -132,7 +227,7 @@ fn moved(part: &Part, jet: &JetFrame) -> Affine {
         return dials::moved(&part.name, jet).unwrap_or(Affine::IDENTITY);
     }
     if jet.kind == JetKind::Swift {
-        return dials::in_the_trainer(&part.name, jet).unwrap_or(Affine::IDENTITY);
+        return dials::in_the_trainer(&part.name, jet, variation).unwrap_or(Affine::IDENTITY);
     }
     if jet.kind == JetKind::Cub {
         return dials::in_the_cub(&part.name, jet).unwrap_or(Affine::IDENTITY);
@@ -144,6 +239,11 @@ fn moved(part: &Part, jet: &JetFrame) -> Affine {
             let push = 0.5 * (s.tail[0] + s.tail[1]) as f64;
             let roll = 0.5 * (s.aileron[0] - s.aileron[1]) as f64;
             swing(&part.hinge, 0.25 * push.clamp(-1.0, 1.0)).of(&swing(&part.second_hinge, 0.25 * roll.clamp(-1.0, 1.0)))
+        }
+        "undercarriage_handle" => {
+            // Travel 62 mm along the gate, following both panel inclinations.
+            let travel = if s.gear_status().selected_down() { 0.062 } else { 0.0 };
+            Affine { origin: -(V3::UP*0.93 + V3::FORWARD*0.70)*travel, ..Affine::IDENTITY }
         }
         "throttle" | "hand_throttle" => swing(&part.hinge, jet.throttle.clamp(0.0, 2.0) - 1.0),
         _ => Affine::IDENTITY,
@@ -168,6 +268,65 @@ mod tests {
     use guns_core::{Quat, v3};
 
     #[test]
+    fn the_approach_index_follows_the_wing_and_goes_dark_on_touchdown() {
+        let mut f = Frame::default();
+        f.player.kind = JetKind::F22;
+        f.player.running = 1.;
+        f.player.surfaces.gear = 1.;
+        for (gauge, lens) in [(0.55,4.),(0.58,3.),(0.62,3.),(0.65,2.)] {
+            f.player.dials.gauge = gauge;
+            assert_eq!(panel_values(&f,0.)[0][3],lens);
+        }
+        f.player.surfaces.gear = 0.;
+        assert_eq!(panel_values(&f,0.)[0][3],1.);
+        f.player.surfaces.gear = 1.;
+        f.player.on_ground = true;
+        assert_eq!(panel_values(&f,0.)[0][3],1.);
+    }
+
+    #[test]
+    fn compass_and_course_share_the_hud_reference() {
+        let mut f = Frame::default();
+        f.player.kind = JetKind::F22;
+        f.player.att = Quat::from_heading_pitch_bank(deg(5.2),deg(4.0),deg(-37.0));
+        let [card,display,_,inactive] = panel_values(&f,14.5);
+        assert!((card[2]-deg(350.7) as f32).abs()<1e-5);
+        assert_eq!(display[2],351.0);
+        assert_eq!(inactive,[0.0;4]);
+        f.approach = guns_core::frame::ApproachFrame {
+            active:true, heading:deg(15.2), distance:3200.0, lateral:60.0, vertical:40.0, ..Default::default()
+        };
+        let [s,c,course,glide] = panel_values(&f,14.5)[3];
+        assert!((s-0.173648).abs()<1e-5 && (c-0.984808).abs()<1e-5);
+        assert_eq!([course,glide],[-0.5,0.5]);
+        assert_eq!(panel_values(&f,0.0)[3],[s,c,course,glide]);
+        assert_eq!(panel_values(&f,5.4)[1][2],0.0);
+        f.approach.flare = true;
+        assert_eq!(panel_values(&f,14.5)[3],[0.0;4]);
+        f.approach.flare = false;
+        f.approach.distance = 0.0;
+        assert_eq!(panel_values(&f,14.5)[3],[0.0;4]);
+    }
+
+    #[test]
+    fn lower_page_follows_the_brake_mix_and_retains_roll_authority() {
+        let mut frame = Frame::default();
+        let jet = &mut frame.player;
+        jet.kind = JetKind::F22;
+        jet.on_ground = false;
+        jet.surfaces.aileron = [0.5,-0.25];
+        jet.surfaces.tail = [-0.125,0.25];
+        jet.surfaces.gear = 0.0;
+        jet.surfaces.brake = 1.0;
+        assert_eq!(panel_values(&frame,0.0)[2],[-0.25,-1.0,-0.125,0.25]);
+        frame.player.surfaces.gear = 1.0;
+        assert_eq!(panel_values(&frame,0.0)[2],[0.5,-0.25,-0.125,0.25]);
+        frame.player.surfaces.gear = 0.0;
+        frame.player.on_ground = true;
+        assert_eq!(panel_values(&frame,0.0)[2],[0.5,-0.25,-0.125,0.25]);
+    }
+
+    #[test]
     fn the_cockpit_is_always_nearer_than_the_world() {
         let c = Camera { eye: V3::ZERO, att: Quat::IDENTITY, fov_y: 1.0, near: 0.1 };
         let world = c.view_proj(1.0);
@@ -179,11 +338,41 @@ mod tests {
     }
 
     #[test]
+    fn tapes_use_angle_of_attack_and_world_climb() {
+        let mut jet = JetFrame { alpha: deg(11.5), vel: v3(150.0,-5.08,300.0), ..Default::default() };
+        for target in [12.0,14.0] {
+            jet.dials.gauge = 0.6 + (11.5-target)*0.02;
+            let [alpha,climb,centre,_] = tape_values(&jet);
+            assert_eq!(alpha,11.5);
+            assert_eq!(climb,-1000.0);
+            assert!((centre-target).abs()<1e-4);
+        }
+    }
+
+    #[test]
+    fn wheel_handle_follows_the_sloping_gate() {
+        let part = Part { name: "undercarriage_handle".into(), parent: None, rest: Affine::IDENTITY,
+            hinge: None, second_hinge: None, middle: V3::ZERO };
+        let mut jet = JetFrame { kind: JetKind::F22, ..Default::default() };
+        use guns_core::frame::GearIndication::*;
+        for (status,leg,handle,light) in [(Up,0.,0.,0.),(Lowering,0.,1.,-1.),
+            (Lowering,0.5,1.,-1.),(Raising,0.5,0.,-1.),(Down,1.,1.,1.),(Raising,1.,0.,-1.)] {
+            jet.surfaces.gear = leg;
+            jet.surfaces.gear_indication = Some(status);
+            let pos = moved(&part,&jet,0.0).origin;
+            assert!((pos - v3(0.0,-0.05766,-0.0434)*handle).length() < 1e-7);
+            assert_eq!(tape_values(&jet)[3],light);
+        }
+        jet.running = 0.0;
+        assert_eq!(tape_values(&jet)[3],0.0);
+    }
+
+    #[test]
     fn full_throttle_pushes_the_lever_forward() {
         // As the model says it: about +X in glTF axes, positive forward, which the mirror reverses.
         let hinge = Some(Hinge { axis: -V3::RIGHT, min: -0.16, max: 0.17 });
         let part = Part { name: "throttle".into(), parent: None, rest: Affine::IDENTITY, hinge, second_hinge: None, middle: V3::ZERO };
-        let grip = |throttle| moved(&part, &JetFrame { throttle, ..Default::default() }).point(v3(0.0, 0.1, 0.0)).z;
+        let grip = |throttle| moved(&part, &JetFrame { throttle, ..Default::default() }, 0.0).point(v3(0.0, 0.1, 0.0)).z;
         assert!(grip(2.0) > 0.01 && grip(0.0) < -0.01 && grip(1.0).abs() < 1e-12);
     }
 }

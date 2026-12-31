@@ -21,7 +21,7 @@ pub enum Side {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum JetKind {
     #[default]
-    F22,
+    F15EX,
     Su27,
     Su35,
     /// The medium twin helicopter.
@@ -79,11 +79,36 @@ pub struct Surfaces {
     pub nozzle: [f32; 2],
     pub brake: f32,
     pub gear: f32,
+    /// Command and lock switches, when available independently of leg travel.
+    pub gear_indication: Option<GearIndication>,
     pub gun_door: f32,
     /// Where the pilot is looking: right and up, as shares of [`HEAD`].
     pub head: [f32; 2],
     pub rotors: Rotors,
     pub signs: Signs,
+}
+
+/// A selection changes before the doors open. During a reversal the
+/// position of the wheels alone cannot tell us where the handle is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GearIndication { Up, Lowering, Down, Raising }
+
+impl GearIndication {
+    pub fn selected_down(self) -> bool {
+        matches!(self, Self::Lowering | Self::Down)
+    }
+
+    pub fn in_transit(self) -> bool {
+        matches!(self, Self::Lowering | Self::Raising)
+    }
+}
+
+impl Surfaces {
+    pub fn gear_status(&self) -> GearIndication {
+        use GearIndication::*;
+        self.gear_indication.unwrap_or(if self.gear <= 0.0 { Up }
+            else if self.gear >= 1.0 { Down } else { Lowering })
+    }
 }
 
 /// How somebody who talks with his hands holds himself, in his own axes: right, up and ahead from his eye.
@@ -219,7 +244,7 @@ impl Default for JetFrame {
         JetFrame {
             id: JetId(0),
             side: Side::Player,
-            kind: JetKind::F22,
+            kind: JetKind::F15EX,
             livery: Livery::Raptor,
             pos: V3::ZERO,
             vel: V3::ZERO,
@@ -311,13 +336,15 @@ pub struct PilotFrame {
     pub red: f32,
     /// 1 awake .. 0 unconscious.
     pub awake: f32,
+    /// Seconds until stick and trigger respond again. Vision can take longer.
+    pub blackout_left: f32,
     /// Effort of straining against g, 0..1: drives the breathing.
     pub strain: f32,
 }
 
 impl Default for PilotFrame {
     fn default() -> Self {
-        PilotFrame { grey: 0.0, tunnel: 0.0, red: 0.0, awake: 1.0, strain: 0.0 }
+        PilotFrame { grey: 0.0, tunnel: 0.0, red: 0.0, awake: 1.0, blackout_left: 0.0, strain: 0.0 }
     }
 }
 
@@ -385,6 +412,14 @@ pub struct SortieFrame {
     pub fuel: f64,
 }
 
+/// Swift training card, in the units printed in the cockpit. The lesson grades against the same figures.
+/// Closed pattern references are listed with the lesson in mission/closed.
+pub mod swift_card {
+    pub const PULL_UP_KT: f64 = 240.0;
+    pub const DOWNWIND_NM: [f64; 2] = [1.1, 1.3];
+    pub const MAX_BANK_DEG: f64 = 45.0;
+}
+
 /// The part of leaving a runway or coming back to it that the jet is on, in the order they are flown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Leg {
@@ -435,6 +470,20 @@ pub struct ApproachFrame {
     pub flare: bool,
     /// 0..100, once stopped.
     pub grade: Option<u32>,
+}
+
+impl ApproachFrame {
+    /// Distance, cross-track and glide path limits in metres in the landing exercise.
+    pub const FINAL_CHECK: [f64; 3] = [1_600.0, 60.0, 40.0];
+
+    /// Fly toward the two pointers. Right and down are positive on the screen.
+    /// The close-in go-around limits widen with distance beyond the check.
+    pub fn pointers(&self) -> Option<[f32; 2]> {
+        if !self.active || self.flare || self.distance <= 0.0 { return None; }
+        let [check, across, above] = Self::FINAL_CHECK;
+        let spread = (self.distance / check).max(1.0);
+        Some([-self.lateral/(across*spread), self.vertical/(above*spread)].map(|v| v.clamp(-1.0,1.0) as f32))
+    }
 }
 
 /// On a taxiway, following its line.
@@ -604,6 +653,8 @@ pub enum EventKind {
 /// Everything visible after one tick.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
+    /// World east and north of each broken fence, then sine and cosine of its tilt.
+    pub fallen_fences: Vec<[f32;4]>,
     pub tick: u64,
     pub time: f64,
     /// Slower than 1 while the game draws a moment out. The simulation still takes whole ticks.
@@ -612,6 +663,8 @@ pub struct Frame {
     /// Everyone else, wrecks included.
     pub others: Vec<JetFrame>,
     pub rounds: Vec<RoundFrame>,
+    /// Nearest runway threshold and opposing aircraft for the fighter display.
+    pub fighter_map: Option<[V3; 2]>,
     /// Padlocked target.
     pub target: Option<JetId>,
     pub sight: Sight,
@@ -685,6 +738,11 @@ fn blend_jet(a: &JetFrame, b: &JetFrame, t: f64) -> JetFrame {
         }
     }
     out
+}
+
+impl JetKind {
+    /// Compatibility spelling for the fighter simulation and existing missions.
+    pub const F22: Self = Self::F15EX;
 }
 
 #[cfg(test)]

@@ -57,8 +57,8 @@ fn asks(about: About) -> &'static str {
 /// The buttons in the order that they stand on the picture: finger, thumb, side, flat, and the nod.
 fn buttons(device: Device) -> [&'static str; 5] {
     match device {
-        Device::Pad => ["A", "B", "X", "Y", "DOWN"],
-        Device::Remote => ["CLICK", "RIGHT", "LEFT", "TOP", "BELOW"],
+        Device::Pad => ["Ⓐ", "Ⓑ", "Ⓧ", "Ⓨ", "DOWN"],
+        Device::Remote => ["MIDDLE", "RIGHT", "LEFT", "FAR SIDE", "NEAR SIDE"],
         Device::Touch => [""; 5],
         _ => ["J", "L", "K", "I", "SPACE"],
     }
@@ -67,7 +67,7 @@ fn buttons(device: Device) -> [&'static str; 5] {
 fn again(device: Device) -> &'static str {
     match device {
         Device::Pad => "LB",
-        Device::Remote => "PLAY",
+        Device::Remote => "PLAY / PAUSE",
         Device::Touch => "HERE",
         _ => "H",
     }

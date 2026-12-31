@@ -103,10 +103,10 @@ impl Hangar {
         let family = self.skins.len();
         let aircraft = files.kinds.iter().map(|(kind, models)| Aircraft::load(gpu, *kind, models, family)).collect::<Result<Vec<_>, _>>()?;
         // Only the player's jet is ever seen close enough for the largest pictures on the small machine.
-        let own = files.kinds.iter().any(|(kind, _)| matches!(kind, JetKind::F22 | JetKind::Heron | JetKind::Swift | JetKind::Cub | JetKind::Signer));
+        let own = files.kinds.iter().any(|(kind, _)| matches!(kind, JetKind::F15EX | JetKind::Heron | JetKind::Swift | JetKind::Cub | JetKind::Signer));
         let skip = usize::from(gpu.quality.detail == 0 && !own);
         let texture = Texture::new(gpu, files.detail, skip)?;
-        let skins = files.colors.iter().map(|(livery, file)| Ok((*livery, texture.skin(gpu, layout, sheen, file)?))).collect::<Result<Vec<_>, ModelError>>()?;
+        let skins = files.colors.iter().map(|(livery, file)| Ok((*livery, texture.skin(gpu, layout, sheen, file, false)?))).collect::<Result<Vec<_>, ModelError>>()?;
         // A better model of a jet that is here already takes its place, and its old paint goes.
         self.aircraft.retain(|old| {
             let replaced = aircraft.iter().any(|new| new.kind == old.kind);
@@ -129,7 +129,7 @@ impl Hangar {
         // Half of it on a television, until one has been timed with him filling the picture.
         let levels = vec![level(if gpu.quality.detail == 0 { 0.5 } else { 1.0 })?, level(0.4)?, level(0.25)?];
         let [color, detail] = cloth::pictures()?;
-        let skin = Texture::new(gpu, &detail, 0)?.skin(gpu, layout, sheen, &color)?;
+        let skin = Texture::new(gpu, &detail, 0)?.skin(gpu, layout, sheen, &color, false)?;
         self.aircraft.push(Aircraft::of(JetKind::Signer, levels, self.skins.len()));
         self.skins.push(vec![(Livery::School, skin)]);
         Ok(())
@@ -168,7 +168,7 @@ impl Texture {
         Ok(Texture { levels, view, skip })
     }
 
-    pub fn skin(&self, gpu: &Gpu, layout: &wgpu::BindGroupLayout, sheen: &wgpu::Sampler, color: &[u8]) -> Result<wgpu::BindGroup, ModelError> {
+    pub fn skin(&self, gpu: &Gpu, layout: &wgpu::BindGroupLayout, sheen: &wgpu::Sampler, color: &[u8], trainer: bool) -> Result<wgpu::BindGroup, ModelError> {
         let color = if packed::is_packed(color) {
             upload::packed(gpu, "skin colour", color, true, self.skip)?
         } else if flat::is_flat(color) {
@@ -177,6 +177,7 @@ impl Texture {
             let color = shrink_color(Picture::read(color)?, &self.levels)?;
             upload::picture(gpu, "skin colour", &sizes(&color, self.skip), wgpu::TextureFormat::Rgba8UnormSrgb)
         };
+        if trainer { super::placard::stamp(gpu,&color,&self.view)?; }
         Ok(group(gpu, "skin", layout, &[picture(&color), picture(&self.view), sampler(sheen)]))
     }
 }
