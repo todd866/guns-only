@@ -135,7 +135,7 @@ assert "Window 2, before longest gap (80.0 ms), think 0.21 ms, draw 6.34 ms, dra
 
 # A hot pass can miss frames after the upward scale trial. Keep its
 # transition trace, separate thermal states, and count only shared driving.
-for source in ("device_pass", "device_woods", "device"):
+for source in ("device_pass", "device_city", "device_woods", "device"):
     tag = f"source={source} revision=abc "
     drive = " activity=drive panes=2 hz=50 scale=70 late=0 missed=0"
     dip = slow + " activity=drive panes=2 hz=50 scale=75 late=1 missed=3"

@@ -649,6 +649,66 @@ fn ride_of(which: Which, shown: &Pose) -> Ride {
     Ride { floor: shown.floor, att: shown.att, vel: shown.vel, eye, back, up }
 }
 
+// Look from the actual chase eye to the low, camera-facing edge of
+// our car. Measure clearance in the partner's oriented body dimensions,
+// so a kart on the next lane or a car on a bridge stays fully visible.
+fn chase_visibility(eye: V3, local: &Ride, which: Which, other: &Ride, theirs: Which) -> f32 {
+    let m = which.make();
+    let toward = local.att.unrotate(eye-local.floor).flat().unit_or(-V3::FORWARD);
+    let end = if toward.z < 0. { m.tail } else { m.nose };
+    let reach = 1. / (toward.z.abs()/end).max(2.*toward.x.abs()/m.wide);
+    let target = local.floor + local.att.rotate(toward*reach + V3::UP*(0.5*m.high));
+    let car = theirs.make();
+    let height = other.eye.y * 0.70;
+    let relative = |point| {
+        let p = other.att.unrotate(point-other.floor);
+        v3(p.x/(0.5*car.wide), (p.y-height)/height, (2.*p.z-car.nose+car.tail)/(car.nose+car.tail))
+    };
+    let start = relative(eye);
+    let line = relative(target)-start;
+    let t = (-start.dot(line)/line.length_sq().max(1e-8)).clamp(0.,1.);
+    let distance = (start+line*t).length();
+    (0.22 + 0.78*guns_core::math::smoothstep(distance,0.72,1.48)) as f32
+}
+
+#[test]
+fn chase_visibility_only_softens_the_car_across_the_sightline() {
+    let truck = Wheels::at(Which::Truck,[0.,0.],0.,&crate::Plain).ride();
+    let eye = truck.floor + v3(0.,3.7,-9.);
+    let mut partner = Wheels::at(Which::Tourer,[0.,0.],0.,&crate::Plain).ride();
+    let mut opacity = |x,y,z| {
+        partner.floor = truck.floor + v3(x,y,z);
+        chase_visibility(eye,&truck,Which::Truck,&partner,Which::Tourer)
+    };
+    let centre = opacity(0.,0.,-5.5);
+    assert!(centre < 0.5);
+    assert!(opacity(1.,0.,-5.5) > centre);
+    assert_eq!(opacity(3.,0.,-5.5),1.);
+    assert_eq!(opacity(0.,5.,-5.5),1.);
+    assert_eq!(opacity(0.,0.,5.5),1.);
+    assert_eq!(opacity(0.,0.,-15.),1.);
+}
+
+#[test]
+fn chase_visibility_is_local_to_the_obstructed_pane() {
+    let mut w = Wheels::depart_from(&crate::Plain, None, Which::Truck, [0.,0.], 0.);
+    w.add_second_player(&crate::Plain);
+    w.inside = false;
+    let c = w.world.as_mut().unwrap().companion.as_mut().unwrap();
+    c.inside = false;
+    c.shown.floor = w.shown.floor - V3::FORWARD*5.5;
+    let eye = w.shown.floor + v3(0.,3.7,-9.);
+    let (local, partner) = w.split_cars(0,eye);
+    let (parts, opacity) = partner.unwrap();
+    assert!(opacity > 0. && opacity < 1.);
+    assert!(local.iter().any(|b| b.shape == Shape::OwnTruck));
+    assert!(parts.iter().any(|b| b.shape == Shape::Estate));
+    assert_eq!(local.len()+parts.len(),w.bodies_for(0).len());
+    assert!(w.split_cars(1,eye - V3::FORWARD*5.5).1.is_none());
+    w.inside = true;
+    assert!(w.split_cars(0,eye).1.is_none());
+}
+
 #[test]
 fn road_car_clock_faces_clear_the_rim_and_hub_from_the_drivers_eye() {
     for which in [Which::Tourer,Which::Jade,Which::Coupe,Which::Arc] {
@@ -2486,20 +2546,49 @@ impl Wheels {
 
     pub fn bodies_for(&self, pane: usize) -> Vec<Body> {
         if let Some(m) = &self.marines { return m.bodies(&self.shown,self.time,pane); }
-        self.draw_cars(pane, self.is_walking())
+        self.draw_cars(pane, self.is_walking(), None)
     }
 
     // The errand game keeps its own walker outside the open world.
     pub(crate) fn errand_truck(&self, driving: bool) -> Vec<Body> {
-        self.draw_cars(0, !driving)
+        self.draw_cars(0, !driving, None)
     }
 
-    fn draw_cars(&self, pane: usize, walking: bool) -> Vec<Body> {
+    // Only split off the partner when the chase sightline needs it.
+    // Leave trails, rain, walkers and parked fleet in their usual passes.
+    pub(crate) fn split_cars(&self, pane: usize, eye: V3) -> (Vec<Body>, Option<(Vec<Body>, f32)>) {
+        if let Some(c) = self.companion()
+            && self.marines.is_none() && self.craft().is_none()
+            && self.jet_for(0).is_none() && self.jet_for(1).is_none()
+            && !self.is_walking() && c.person().is_none()
+            && ![self.inside, c.inside][pane] {
+            let opacity = if pane == 0 {
+                chase_visibility(eye, &self.ride(), self.which, &c.ride(), c.which)
+            } else {
+                chase_visibility(eye, &c.ride(), c.which, &self.ride(), self.which)
+            };
+            if opacity < 1. {
+                let mut partner = Vec::new();
+                let bodies = self.draw_cars(pane, false, Some(&mut partner));
+                return (bodies, Some((partner, opacity)));
+            }
+        }
+        (self.bodies_for(pane), None)
+    }
+
+    fn draw_cars(&self, pane: usize, walking: bool, mut partner: Option<&mut Vec<Body>>) -> Vec<Body> {
         let mut all: Vec<Body> = self.trail.lines(self.time).chain(self.trail.stones(self.time)).collect();
         if let Some(v) = self.world.as_ref().and_then(|w| w.vessel.as_ref()) { v.bodies(&mut all); }
         let driving = self.jet_for(0).is_none() && !walking && self.craft().is_none();
         let p1_inside = driving && pane == 0 && self.inside;
-        all.extend(car_bodies(self.which, &self.shown, p1_inside, driving || self.pickup.is_some(), Some((&self.motor, self.hands.back)), &self.car,
+        let mut add = |all: &mut Vec<Body>, seat, parts| {
+            if seat != pane && let Some(out) = partner.take() {
+                *out = parts;
+            } else {
+                all.extend(parts);
+            }
+        };
+        add(&mut all, 0, car_bodies(self.which, &self.shown, p1_inside, driving || self.pickup.is_some(), Some((&self.motor, self.hands.back)), &self.car,
             Finish { wear: self.wear, buggy: if self.panes() == 2 { GLACIER } else { SUNSET } }));
         if let Some(w) = &self.world {
             let rain = if self.is_open_world() { self.sky.road_weather(self.car.pos).1 } else { 0. };
@@ -2509,7 +2598,7 @@ impl Wheels {
                 let p2_inside = pane == 1 && c.inside && c.person().is_none();
                 all.extend(rain_screen(c.which, &c.shown, p2_inside, self.sky.road_weather(c.car.pos).1, self.time));
                 if c.person().is_some() { all.push(c.walk.shown.explorer([0.85, 0.22, 0.025])); }
-                all.extend(car_bodies(c.which, &c.shown, p2_inside, c.person().is_none(), Some((&c.motor, c.hands.back)), &c.car,
+                add(&mut all, 1, car_bodies(c.which, &c.shown, p2_inside, c.person().is_none(), Some((&c.motor, c.hands.back)), &c.car,
                     Finish { wear: c.wear, buggy: SUNSET }));
             }
             if let Some(c) = w.parked_pilot() {
@@ -2574,8 +2663,28 @@ fn run_into(car: &mut Car, solid: &Solid) {
 
 /// Whoever else is on the move: jets on their way to the runway, and the traffic.
 pub fn going_by(life: &Life, time: f64) -> Vec<Solid> {
+    moving_solids(life,time,life.traffic())
+}
+
+impl Wheels {
+    pub(crate) fn moving_obstacles(&self, life: &Life, time: f64) -> Vec<Solid> {
+        let guest = self.companion();
+        if self.marines.is_some() || self.is_walking() || self.afloat().is_some() || self.wingman().is_some()
+            || guest.is_some_and(|c| c.person().is_some()) {
+            return going_by(life,time);
+        }
+        // Use the physics positions, not the interpolated cameras. Even a bus
+        // extends less than 11 m from its axle. Leave ample room for a tick
+        // of motion and contact corrections before the exact run_into test.
+        let cars = [self.car.pos,guest.map_or(self.car.pos,|c| c.car.pos)];
+        let drivers = &cars[..if guest.is_some() { 2 } else { 1 }];
+        moving_solids(life,time,life.traffic_near(drivers,128.))
+    }
+}
+
+fn moving_solids(life: &Life, time: f64, traffic: impl Iterator<Item = (Shape,V3,V3)>) -> Vec<Solid> {
     let jets = life.taxiing(time).flat_map(|j| aircraft(j.kind, j.pos, j.att.forward().heading(), j.vel, j.id.0));
-    let cars = life.traffic().filter(|(shape, ..)| *shape as u8 <= Shape::Tug as u8).map(|(shape, at, vel)| {
+    let cars = traffic.filter(|(shape, ..)| *shape as u8 <= Shape::Tug as u8).map(|(shape, at, vel)| {
         let (front, long) = size(shape);
         let back = V3::from_heading(vel.heading(), 0.0) * (0.5 * long - front);
         Solid { at: [at.x - back.x, at.z - back.z], heading: vel.heading(), half: [1.0, 0.5 * long], top: at.y + 2.0, vel, who: 1 }

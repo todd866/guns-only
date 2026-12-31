@@ -17,6 +17,7 @@ pub mod start {
     pub const MARINES: u32 = 1 << 14;
     pub const PASS: u32 = 1 << 15;
     pub const WOODS: u32 = 1 << 13;
+    pub const CITY: u32 = 1 << 17;
     pub const PACIFIC: u32 = 1 << 16;
 }
 

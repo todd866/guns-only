@@ -3,6 +3,7 @@ import { Controls } from "./controls.js";
 import { fetchFile } from "./files.js";
 import { FILES } from "./manifest.js";
 import { Lamp, Room, backPauses, edges } from "./phone.js";
+import { compileTogether, compiled, counts } from "./pipelines.js";
 import { Sound } from "./sound.js";
 import { tracking } from "./tracking.js";
 import { Tilt } from "./tilt.js";
@@ -276,7 +277,8 @@ async function main() {
   const first = Object.keys(FILES).filter(name => FILES[name].first && (!name.startsWith("floor-") || name === `floor-${map}`));
   const all = first.reduce((sum, name) => sum + FILES[name].bytes, 0);
   let here_now = 0;
-  const f = await load(first, bytes => { bar.style.width = `${100 * (here_now += bytes) / all}%`; });
+  // The files, and then the shaders.
+  const f = await load(first, bytes => { bar.style.width = `${50 * (here_now += bytes) / all}%`; });
   // The detailed jet uses the opening mesh at a distance. Keep just that mesh.
   let light = f["jet-light"];
   const inside = !here.has("demo") && !/^view chase$/m.test(saved);
@@ -287,15 +289,16 @@ async function main() {
   await start({ module_or_path: module });
 
   Object.assign(canvas, fit());
+  compileTogether();
   const game = await Game.open(canvas, large, map, here.has("demo"), saved, f[`floor-${map}`], light, f["jet-light-color"], f["jet-light-planes"]);
   // Prepare the seat while the worker makes the clouds. Never wait for it
   // to fly. Phones and outside views keep the terrain first.
   let early = large && inside ? prepareCockpit(help.ask) : null;
   early?.catch(() => {}); // Report a failure with the rest after the first picture.
   console.log(`[guns] page: the graphics card is ready after ${since()}`);
-  const grown = await clouds;
+  const [grown] = await Promise.all([clouds, compiled(part => { bar.style.width = `${50 + 50 * part}%`; })]);
   if (grown) game.clouds(...grown);
-  console.log(`[guns] page: the clouds are ready after ${since()}`);
+  console.log(`[guns] page: the clouds and the shaders are ready after ${since()}`);
   game.rehearse();
 
   if (room?.deaths) game.outside();
@@ -457,6 +460,8 @@ async function main() {
     if (!shown) {
       shown = true;
       words.classList.add("gone");
+      const { together, alone, left } = counts();
+      console.log(`[guns] page: ${together} shaders were compiled together and ${alone} alone, ${left} left out`);
       console.log(`[guns] page: flying after ${since()}, ${all} bytes`);
       bringTheRest(game, module, help, room, map, light, early).then(
         () => console.log(`[guns] page: everything is here after ${since()}`),

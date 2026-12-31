@@ -9,20 +9,26 @@ use guns_render::guns_world::roads::{Kind, Roads};
 pub struct DriveTrial {
     start: f64,
     step: u32,
-    pass: bool,
+    route: Route,
 }
 
+enum Route { Woods, Pass, City }
+
 impl DriveTrial {
-    pub fn new(pass: bool) -> Self { Self { start:0., step:0, pass } }
+    pub fn new(pass: bool) -> Self { Self { start:0., step:0, route: if pass { Route::Pass } else { Route::Woods } }
+    }
+
+    pub fn city() -> Self {
+        Self { start:0., step:0, route: Route::City } }
 
     pub fn pads(&mut self, app: &mut crate::App, now: f64) -> [guns_core::Held;2] {
         use guns_core::Held;
         let pad = DeviceInput { device: Device::Pad as u32, pads: 2, ..Default::default() };
         if self.step == 3 {
-            if self.pass {
-                if let Err(e) = app.start_pass(&pad) { log::error!("pass trial unavailable: {e}"); }
-            } else {
-                app.start_woods(&pad);
+            match self.route {
+                Route::Pass => if let Err(e) = app.start_pass(&pad) { log::error!("pass trial unavailable: {e}"); },
+                Route::City => app.start_city(&pad),
+                Route::Woods => app.start_woods(&pad),
             }
             self.start = now;
         }

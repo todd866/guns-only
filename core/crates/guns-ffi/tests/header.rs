@@ -133,6 +133,7 @@ fn both_sides_agree() {
         GUNS_START_SPACE = start::SPACE,
         GUNS_START_RALLY = start::RALLY,
         GUNS_START_MARINES = start::MARINES,
+        GUNS_START_CITY = start::CITY,
         GUNS_START_PASS = start::PASS,
         GUNS_START_WOODS = start::WOODS,
         GUNS_START_PACIFIC = start::PACIFIC,

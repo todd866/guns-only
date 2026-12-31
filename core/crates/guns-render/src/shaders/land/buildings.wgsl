@@ -327,7 +327,7 @@ fn sill_objects(p: vec2f, seed: f32, wide: f32) -> vec4f {
 
 // Vertical distance to the roof, including the rake on the two gable ends.
 fn house_clearance(wall: V) -> f32 {
-  let end = wall.build == HOUSE && wall.wall.z < -2.;
+  let end = wall.build == HOUSE && (wall.wall.z == -3. || wall.wall.z == -4.);
   let run = min(wall.at.x, wall.wall.x - wall.at.x);
   return wall.wall.y - wall.at.y + select(0., wall.pitch * run, end);
 }
@@ -620,7 +620,7 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
       }
       // Crisp vertical corner trim boards and horizontal eaves fascia board.
       let corner_trim = max(band(u, 0.0, 0.15, wide), band(u, in.wall.x, 0.15, wide));
-      let gable = in.build == HOUSE && in.wall.z < -2.;
+      let gable = in.build == HOUSE && (in.wall.z == -3. || in.wall.z == -4.);
       let below = house_clearance(in);
       let fascia_trim = band(below, 0.12, 0.13, wide);
       albedo = mix(albedo, trim, max(corner_trim, fascia_trim) * close);
@@ -637,19 +637,56 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
         direct = mix(1.,smoothstep(shade-penumbra,shade+penumbra,below),close);
         ambient = mix(1.,0.50+0.50*smoothstep(0.,0.85,below),close);
       }
-      // Gable-end attic louver vent above the eaves.
+      // The rake shades the end wall. The local wall seed keeps both ends
+      // of the same house in the same finish, even across a camera cut.
       if (gable) {
         ambient *= mix(1., 0.55 + 0.45 * smoothstep(0., 0.72, below), close);
         let shade = 0.45 * max(frame.sun.y, 0.) / max(dot(n, frame.sun.xyz), 0.12);
         direct *= mix(1., smoothstep(shade-wide, shade+wide, below), close);
-      }
-      if (y > in.wall.y + 0.35 && (!gable || in.pitch * (in.wall.x*0.5-0.32) > 1.46)) {
-        let vent = band(u, in.wall.x * 0.5, 0.32, wide) * band(y, in.wall.y + 0.95, 0.26, wide);
-        let grille = band(u, in.wall.x*0.5, 0.27, wide)*band(y,in.wall.y+0.95,0.21,wide);
-        var slat = 0.46;
-        if (RICH) { slat = band(fract((y-in.wall.y)/0.07),0.5,0.23,wide/0.07); }
-        albedo = mix(albedo, trim, vent * close);
-        albedo = mix(albedo, trim*(0.19+0.48*slat), grille*close);
+        let h = y-in.wall.y;
+        if (!FAR && h > -0.6 && in.pitch > 0. && wide < 0.65) {
+          let x = u-in.wall.x*0.5;
+          let rise = in.pitch*in.wall.x*0.5;
+          let style = fract(in.wall.w*13.17);
+          let detail = 1.-smoothstep(0.19,0.65,wide);
+          let field = smoothstep(-wide,wide,h)*smoothstep(0.13-wide,0.13+wide,below);
+          // Painted vertical boards or weathered cedar shakes over a drip cap.
+          var finish = select(albedo*0.80,vec3f(0.25,0.128,0.064),style < 0.34);
+          if (style > 0.62) { finish = mix(albedo,vec3f(0.057,0.107,0.13),0.76); }
+          if (RICH && wide < 0.19) {
+            let row = floor(h/0.24);
+            let shake = style < 0.34;
+            let plank = (x+select(0.,row*0.137,shake))/select(0.33,0.25,shake);
+            let grain = fract(floor(plank)*0.618+select(0.,row*0.39,shake)+style);
+            let seam = band(fract(plank),0.5,0.45,wide/0.30);
+            let lap = select(0.,band(fract(h/0.24),0.10,0.10,wide/0.24),shake);
+            finish *= 1.+(1.-smoothstep(0.045,0.19,wide))*((grain-0.5)*0.20-0.22*(1.-seam)-0.28*lap);
+          }
+          albedo = mix(albedo,finish,field*detail);
+          albedo *= 1.-0.32*band(h,-0.16,0.09,wide)*detail;
+          albedo = mix(albedo,trim,band(h,0.,0.09,wide)*detail);
+          // Size the opening from the actual roof slope so its casing
+          // clears the rake even on a narrow roof.
+          if (rise > 1.45) {
+            let opening = fract(in.wall.w*37.71);
+            let pane = opening > 0.60 && rise > 2.15;
+            let span = min(select(0.38,0.65,pane),0.19*rise);
+            let at = vec2f(x,h-rise*0.40);
+            let box_edge = max(abs(at.x),abs(at.y)*select(1.17,0.86,pane));
+            let edge = select(box_edge,length(at),pane && opening > 0.88);
+            let rim = band(edge,0.,span+0.095,wide);
+            let hole = band(edge,0.,span,wide);
+            var bar = 0.34;
+            if (pane) {
+              bar = max(band(x,0.,0.043,wide),band(at.y,0.,0.043,wide));
+              glass = hole*(1.-bar)*detail;
+            } else if (RICH) {
+              bar = mix(0.34,band(fract(at.y/0.10),0.5,0.22,wide/0.10),1.-smoothstep(0.025,0.10,wide));
+            }
+            albedo = mix(albedo,trim,rim*detail);
+            albedo = mix(albedo,mix(vec3f(0.028),trim*0.76,bar),hole*detail);
+          }
+        }
       }
       // Windows, front entry door, and panelled garage door per wall bay.
       // Centre whole bays between the corners, including on short walls.

@@ -26,19 +26,19 @@
     a { color: inherit; }
     #bar { width: min(320px, 60vw); height: 3px; background: #ffffff33; border-radius: 2px; overflow: hidden; }
     #bar i { display: block; height: 100%; width: 0; background: #fff; }
-    button,#lever b {
+    button,#lever b,#karts {
       color: white; border: 1px solid #fff6; border-radius: 18px;
       background: linear-gradient(150deg,#ffffff1f,transparent 55%) #071422ad;
       backdrop-filter: blur(10px) saturate(1.4);
       box-shadow: inset 0 1px #fff5,inset 0 -1px #fff2,0 2px 6px #00142840;
     }
     @media (prefers-reduced-transparency:reduce),(prefers-contrast:more) {
-      button,#lever b { background:#101c29; backdrop-filter:none; border-color:white; }
+      button,#lever b,#karts { background:#101c29; backdrop-filter:none; border-color:white; }
     }
     button.down,button:active { background:#d6ecfa; color:#101821; }
     #full,#tracking button { font:14px system-ui; padding:7px 12px; cursor:pointer; }
     #full { position:fixed; right:16px; top:14px; opacity:0; transition:opacity .3s; }
-    #karts { position:fixed; top:14px; left:16px; padding:7px 12px; font:700 14px system-ui; background:#102135ea; color:#ffdf89; text-decoration:none; border-radius:6px; }
+    #karts { position:fixed; left:calc(16px + env(safe-area-inset-left)); top:calc(14px + env(safe-area-inset-top)); padding:7px 12px; font:14px system-ui; text-decoration:none; }
     #full.wanted, #full:focus-visible { opacity: 1; }
     #tracking { position: fixed; top: 14px; right: 132px; display: flex; gap: 6px; opacity: 0; pointer-events: none; }
     #tracking[hidden] { display: none; }
@@ -104,7 +104,7 @@
     <button id="track" title="Camera head tracking (Alt+K). With camera off, drag to look and release to center.">Head tracking</button>
     <button id="recenter" title="Recenter (Alt+J)" hidden>Recenter</button>
   </div>
-  <a id="karts" href="./karts/" hidden>North apron · Karts</a>
+  <a id="karts" href="./karts/" title="A kart race round the north apron" hidden>Kart race</a>
   <noscript>This game needs JavaScript.</noscript>
   <!-- build.sh puts the scripts in a folder named after what is in them. -->
   <script type="module" src="./play/CODE/main.js"></script>

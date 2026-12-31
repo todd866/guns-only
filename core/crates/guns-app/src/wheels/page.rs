@@ -145,6 +145,26 @@ fn view_press(o: &mut Overlay, edge: f32, y: f32, time: f64) {
     camera_mark(o,[edge-26.,y],1.1);
 }
 
+/// What the driver can press, each a key and a word. Changing the car is always there. The rest shows at the start and at a stop.
+fn driving_keys(o: &mut Overlay, edge: f32, device: Device, stopped: bool, new: bool) {
+    let rows: &[(&str,&str)] = match device {
+        Device::Pad => &[("Y","CAR"),("UP","MAP"),("LB","BACK ON ROAD"),("X","HORN")],
+        Device::Keyboard => &[("X","CAR"),("TAB","MAP"),("C","VIEW"),("R","BACK ON ROAD"),("H","HORN")],
+        _ => return,
+    };
+    // At a stop the map has its sign over these already.
+    let shown = rows.iter().enumerate().filter(|(i,(_,word))| *i == 0 || if stopped { *word != "MAP" } else { new });
+    for (i,(_,(cap,word))) in shown.enumerate() {
+        let y = 318. + 50. * i as f32;
+        let key = Overlay::text_width(cap,21.).max(16.)+20.;
+        let wide = Overlay::text_width(word,23.)+key+38.;
+        o.lens([edge-wide,y],[wide,42.],21.,CARD);
+        o.panel([edge-wide+8.,y+6.],[key,30.],8.,GOLD);
+        o.text(cap,[edge-wide+8.+key*0.5,y+28.5],Align::Middle,21.,[0.06,0.05,0.02,1.]);
+        o.text(word,[edge-18.,y+29.],Align::Right,23.,WHITE);
+    }
+}
+
 fn camera_mark(o: &mut Overlay, at: [f32;2], k: f32) {
     glyph(o,at,k,WHITE,&[[-15.,10.],[-15.,-8.],[-7.,-8.],[-5.,-12.],[5.,-12.],
         [7.,-8.],[15.,-8.],[15.,10.],[-15.,10.]]);
@@ -336,6 +356,10 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
             && (w.car.speed().abs()<0.8 || w.time<7.) {
             let stopped = w.frame().player.vel.length()<0.8;
             view_press(o,parked_edge(w,o.width-SAFE),if stopped {262.} else {122.},w.time);
+        }
+        if w.panes()==1 && v.glass.is_none() && w.craft().is_none() && w.jet_for(0).is_none()
+            && w.pad_hint(0).is_none() && w.explore.sprint.is_none() && w.winter.is_none() && w.explore.kart.is_none() {
+            driving_keys(o,parked_edge(w,o.width-SAFE),w.device,w.frame().player.vel.length()<0.8,w.time<20.);
         }
         for pane in 0..w.panes() { instruments(o, w, pane, v.glass); }
         if let Some(g) = v.glass {

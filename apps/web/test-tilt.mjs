@@ -35,7 +35,7 @@ export async function flyByTilting(browser, address, out, watch) {
   const visit = async (saved, says) => {
     const page = await context.newPage();
     const watched = watch(page);
-    await page.addInitScript(([key, saved]) => { if (saved) { localStorage.setItem(key, `${saved}\nover canyon-about\ngoing on`); sessionStorage.setItem(key, "on the way"); } else localStorage.removeItem(key); }, [SAVED, saved]);
+    await page.addInitScript(([key, saved]) => { if (saved) { localStorage.setItem(key, `${saved}\nover canyon-about\ngoing on`); sessionStorage.setItem(key, "on the way"); } else if (!sessionStorage.getItem(key)) { localStorage.removeItem(key); sessionStorage.setItem(key, "on the way"); } }, [SAVED, saved]);
     await page.addInitScript(aPhone, says);
     await page.addInitScript(listenIn);
     const glass = await context.newCDPSession(page);
@@ -70,9 +70,17 @@ export async function flyByTilting(browser, address, out, watch) {
     return { page, ...watched, ...hands, menus: menusByFinger(page, hands.tap, () => page.viewportSize()), hold, bringLand, state, until, picture, tilt, hurry, pictures };
   };
 
-  // Allow tilt for the first lesson.
+  // A first visit opens in the fight and asks nothing. The first flight, from the menu, asks how to steer. Allow tilt for it.
   {
     const v = await visit("", "granted");
+    await v.until("it opens in the fight", s => s.where === AIR);
+    await v.pictures(3);
+    await v.picture("0-fight");
+    await v.tap(400, 200);
+    await v.until("a tap is the menu", s => s.where === MENU);
+    v.lines.length = 0;
+    await v.menus.fly("canyon-first").catch(error => assert.match(String(error), /navigation|destroyed|closed/));
+    await v.heard("page: flying", 400);
     await v.until("it asks how to steer", s => s.where === MENU);
     await v.pictures(3);
     await v.picture("1-asked");

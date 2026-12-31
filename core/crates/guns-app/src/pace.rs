@@ -22,6 +22,9 @@ pub struct Pace {
     tv_shared: bool,
     // A starting estimate for one camera is not a measured limit for two.
     provisional: bool,
+    drive_seen: bool,
+    // A hot shared display that missed at 70% must cool before trying it again.
+    hot_limit: bool,
     rally: bool,
     hot: bool,
     // Zero until a native display reports its refresh period.
@@ -49,7 +52,10 @@ impl Pace {
     // rungs. Start at the first sustainable size, then measure as usual.
     pub(crate) fn start_drive(&mut self, tv: bool, size: (u32, u32)) {
         if tv && self.refresh >= 48 && u64::from(size.0) * u64::from(size.1) >= 3840 * 2160
-            && !self.tv_shared && self.step == 0 {
+            && !self.tv_shared && !self.drive_seen {
+            self.drive_seen = true;
+            if self.step != 0 { return; }
+            self.pause();
             self.step = 3;
             self.provisional = true;
         }
@@ -84,14 +90,16 @@ impl Pace {
     }
 
     fn floor(&self) -> usize {
-        // Hatcher Pass at 4K/50 held 70% under thermal pressure but
-        // missed refreshes at 75%. Keep the stage budget until cool.
+        // Keep 70% where it works. After sustained misses there, the forest
+        // and pass held 60%. Still allow a recovery from 50% while hot.
+        if self.hot_limit { return 3; }
         if self.tv_shared && (self.rally || self.hot) { self.stage_step() } else { 0 }
     }
 
     pub(crate) fn thermal_pressure(&mut self, hot: bool) {
         if self.hot == hot { return; }
         self.hot = hot;
+        if !hot { self.hot_limit = false; }
         self.enforce_floor();
     }
 
@@ -194,6 +202,9 @@ impl Pace {
             self.step = self.floor();
             return Some(self.share());
         }
+        if self.tv_shared && self.hot && self.refresh >= 50 && self.step == 2 {
+            self.hot_limit = true;
+        }
         self.step += 1;
         Some(self.share())
     }
@@ -281,6 +292,38 @@ mod tests {
             let changes = (0..750).filter_map(|_| solo.count(0.020)).collect::<Vec<_>>();
             assert_eq!(changes,[expected]);
         }
+    }
+
+    #[test]
+    fn late_drive_start_does_not_reapply_after_recovery() {
+        let mut solo = Pace::default();
+        solo.display_period(0.020);
+        for _ in 0..3 { solo.count(0.040); }
+        for expected in [0.60,0.72,0.85,1.] {
+            for _ in 0..750 {
+                solo.start_drive(true,(3840,2160));
+                assert_eq!(solo.share(),expected);
+                solo.count(0.020);
+            }
+        }
+        let mut measured = Pace { step: 2, refresh: 50, ..Pace::default() };
+        measured.start_drive(true,(3840,2160));
+        assert_eq!(measured.share(),0.72);
+    }
+
+    #[test]
+    fn hot_split_recovers_from_half_size_without_repeating_the_failed_probe() {
+        let mut pair = Pace::default();
+        pair.display_period(0.020);
+        pair.thermal_pressure(true);
+        pair.shared_display(true,(3840,2160),true);
+        for _ in 0..100 { pair.count(0.040); }
+        assert_eq!(pair.share(),0.50);
+        for _ in 0..1500 { pair.count(0.020); }
+        assert_eq!(pair.share(),0.60);
+        pair.thermal_pressure(false);
+        for _ in 0..750 { pair.count(0.020); }
+        assert_eq!(pair.share(),0.70);
     }
 
     #[test]

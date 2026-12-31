@@ -243,6 +243,7 @@ enum FrameHistory {
             if args.contains("--check-marines") { source = "device_marines" }
             else if args.contains("--check-rally") { source = "device_rally" }
             else if args.contains("--check-pass") { source = "device_pass" }
+            else if args.contains("--check-city") { source = "device_city" }
             else if args.contains("--check-woods") { source = "device_woods" }
             else { source = "device" }
         #endif

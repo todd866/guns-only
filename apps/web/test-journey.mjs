@@ -151,10 +151,13 @@ export async function visitByAPilot(browser, address, out, watch) {
 /** Somebody who has never been here sees a fight, not a list. */
 export async function openInAFight(browser, address, watch) {
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
-  const { heard, well } = watch(page);
+  const { heard, lines, well } = watch(page);
   await page.goto(`${address}/`);
   await heard("page: flying", 400);
   assert.equal(await page.evaluate(() => window.game.state()[4]), AIR);
+  // One after another they stop every picture for 25 s on somebody's first visit.
+  const [, together, alone, left] = lines.join("\n").match(/(\d+) shaders were compiled together and (\d+) alone, (\d+) left out/).map(Number);
+  assert(together > 50 && alone < 8 && left === 0, `${together} shaders together, ${alone} alone, ${left} left out of the first picture`);
   well();
   await page.close();
 }
@@ -265,7 +268,7 @@ async function overMap(map, browser, address, out, watch, name) {
 }
 
 /** The main menu, the day under SOMETHING ELSE, and its flight one line into the menu. Then its mail, looked for a word in, and FLY there.
- * Then another visit, which opens in a fight and has the day in its menu. */
+ * Then another visit, which opens in a fight. The day goes on from there where he left it. */
 export async function readTheMail(browser, address, out, watch, kind) {
   const { size, insets } = VISITS[kind], phone = !!insets;
   const context = await browser.newContext({ viewport: size, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
@@ -288,7 +291,7 @@ export async function readTheMail(browser, address, out, watch, kind) {
   await hands.menus.fly("alaska-day");
   for (let i = 0; i < 3; i++) await nextPicture();
   assert.match(await page.evaluate(() => window.game.goal()), /./, "the day begins on the ground");
-  await hands.menu();
+  await (hands.corner ?? hands.menu)();
   await hands.menus.line("flight");
   for (let i = 0; i < 3; i++) await nextPicture();
   assert.equal(await where(), AIR, "one press, and nothing is asked again on the way");
@@ -323,6 +326,11 @@ export async function readTheMail(browser, address, out, watch, kind) {
   await heard("page: flying", 400);
   await nextPicture();
   assert.deepEqual([await where(), ...await names()], [AIR], "it opens in a fight");
+  // In a fight the day waits under SOMETHING ELSE. It goes on with the flight he was in.
+  await hands.menu();
+  await hands.menus.fly("alaska-day");
+  for (let i = 0; i < 3; i++) await nextPicture();
+  assert.equal(await where(), AIR);
   await hands.menu();
   assert((await names()).includes("endday"), "and the day goes on where he was");
   await picture("3-again");
@@ -946,6 +954,8 @@ async function fingers(context, page, size, insets) {
     /** To the question of how to steer: 0 is with a thumb and 1 by tilting. */
     answer: which => tap(...steering(which, size, insets)),
     menu: () => tap(x, y),
+    /** Where MENU is written on foot and at the wheel. */
+    corner: () => tap(size.width * 0.08, size.height * 0.09),
     leave: () => button(3),
     menus: menusByFinger(page, tap, () => size),
     button,

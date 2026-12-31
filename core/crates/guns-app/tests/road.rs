@@ -743,6 +743,27 @@ fn both_players_drive_the_coast_to_separate_finishes() {
 }
 
 #[test]
+fn city_trial_drives_downtown_before_and_after_the_join() {
+    let mut app = App::new(Box::new(LAND.clone()), b"", false);
+    app.set_far(true);
+    app.open_base();
+    let mut trial = guns_app::wheels::guest::DriveTrial::city();
+    let [x,z] = highway::SPINE[0].0;
+    for tick in 0..1050 {
+        let now = f64::from(tick)/50.;
+        let pads = trial.pads(&mut app,now);
+        app.advance_all(now,&pads);
+        if matches!(tick,200|800|1000) {
+            let w = app.driving().unwrap();
+            let positions = w.positions();
+            assert_eq!(positions.len(),if tick < 803 { 1 } else { 2 });
+            for p in positions { let [e,n] = [p.x-x,p.z-z]; assert!(e*e + n*n < 500.*500., "{p:?}"); }
+            if tick != 800 { assert!(w.car.speed() > 2., "tick {tick} speed {}",w.car.speed()); }
+        }
+    }
+}
+
+#[test]
 fn pass_trial_drives_at_altitude_and_joins_on_the_same_snow() {
     let mut app = App::new(Box::new(LAND.clone()), b"", false);
     app.set_far(true);
