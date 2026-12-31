@@ -583,7 +583,12 @@ export async function driveAbout(browser, address, out, watch) {
   assert(wrote.split("== radio road")[1].includes(line), line);
   await nextPicture();
   await picture("2-radio");
+  // The page of the wheel is short: what else there is stands behind the main menu. For half a second no press counts on what has just come up.
+  const settle = async () => { await page.waitForTimeout(600); for (let i = 0; i < 8; i++) await nextPicture(); };
   await hands.menu();
+  await settle();
+  await hands.menus.line("end");
+  await settle();
   await hands.menus.line("else");
   await hands.menus.pick("alaska-tow");
   await nextPicture();

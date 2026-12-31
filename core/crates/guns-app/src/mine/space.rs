@@ -904,6 +904,7 @@ impl Space {
         self.read_all(&[Some(*input)])
     }
 
+    #[cfg(not(target_arch="wasm32"))]
     pub(crate) fn set_pads(&mut self, pads: [LocalPad; PLACES]) {
         if self.coop { self.local_pad = pads; }
     }

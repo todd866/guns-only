@@ -78,14 +78,17 @@ impl Guard {
     pub fn confirmed(&self)->bool { self.active() && self.age>=WARN }
     pub fn count(&self)->usize { self.fleet.iter().skip(ALLIES).filter(|c| c.hp>0).count() }
     pub fn sealed(&self,contact:Contact)->bool { contact!=Contact::Clear || self.repair>0 }
+    #[cfg(not(target_arch="wasm32"))]
     pub fn countdown(&self)->u32 { WARN.saturating_sub(self.age).div_ceil(HZ) }
 
+    #[cfg(not(target_arch="wasm32"))]
     pub fn warning(&self)->Option<(usize,u32)> {
         let locks=self.fleet.iter().filter(|c|c.hp>0 && c.ranging>0).map(|c|c.ranging);
         let count=locks.clone().count();
         locks.max().map(|longest|(count,(LOCK_TICKS-longest).div_ceil(HZ)))
     }
 
+    #[cfg(not(target_arch="wasm32"))]
     /// Give the paired controller replay a one-second human reaction delay.
     pub fn reacting(&self,seat:usize)->bool {
         self.fleet.iter().skip(ALLIES).filter(|c|c.heavy).nth(seat)

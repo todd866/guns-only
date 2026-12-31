@@ -357,6 +357,7 @@ impl Rock {
         true
     }
 
+    #[cfg(not(target_arch="wasm32"))]
     pub(super) fn cuts(&self) -> Vec<Carve> { self.carves.read().unwrap().clone() }
 
     pub fn carve_count(&self) -> usize {
