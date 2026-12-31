@@ -77,6 +77,7 @@ struct JetUniforms {
     readings: [f32; 4],
     approach: [f32; 4],
     motion: [f32; 4],
+    systems: [f32; 4],
     paint_light: [f32; 4],
 }
 
@@ -411,6 +412,7 @@ impl Jets {
             readings: [0.0; 4],
             approach: [0.0; 4],
             motion: [0.0; 4],
+            systems: [0.0; 4],
         };
         let Some(row) = self.jets.add([uniforms].into_iter()) else { return };
         let livery = if jet.kind == JetKind::F22 && jet.side == guns_core::Side::Bandit {

@@ -133,7 +133,8 @@ pub fn along_final(jet: &Jet, runway: &Runway) -> ApproachFrame {
         vertical: height - to_go.max(0.0) * tan(deg(GLIDE)),
         speed: jet.approach_speed(),
         fast: jet.cas() - jet.approach_speed(),
-        flare: to_go < FLARE_FROM * jet.tas() || height < FLARE_BELOW,
+        // Lower than the runway a mile out is over a valley, where he needs his power, and not nearly down.
+        flare: to_go < FLARE_FROM * jet.tas() || height < FLARE_BELOW && to_go < AIM + CLEARED,
         ..Default::default()
     }
 }

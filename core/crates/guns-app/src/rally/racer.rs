@@ -50,6 +50,18 @@ impl Stage {
     pub fn arches(&self) -> [([f64; 3], f64); 2] {
         self.arches
     }
+    /// Metres along the line of the arch over the start.
+    pub fn begins(&self) -> f64 {
+        ARCH
+    }
+    /// The feet of the arches, which a car runs into.
+    pub fn feet(&self) -> &[Solid] {
+        &self.feet
+    }
+    /// The chevrons and the flags beside the road. They are scenery: they stop nothing.
+    pub fn boards(&self) -> &[super::Body] {
+        &self.boards
+    }
 }
 
 /// How a careful guess says that a rally car goes: the notes are read out for it, and whoever has only a ring is driven by it.

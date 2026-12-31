@@ -44,6 +44,12 @@ pub enum Page {
 pub enum Choice {
     SavedDrive,
     Resume,
+    /// At the wheel: the car in hand. Left and right change it, behind the page. See [`Choice::turned`].
+    Car,
+    /// At the wheel: the map, the way to the nearest rally start, the weather over the drive, and the truck's radio.
+    Map,
+    Rally,
+    Weather,
     Restart,
     /// Everything there is to fly, on a page of its own: see [`Go`].
     Else,
@@ -268,11 +274,12 @@ pub enum Go {
     Astronaut,
     Marines,
     Viper,
+    Eagle,
 }
 
 impl Go {
     /// What each is called in the record: first the country, by which the web page knows what to fetch.
-    const WORDS: [(&str, Go); 60] = [
+    const WORDS: [(&str, Go); 61] = [
         ("canyon-photographs", Go::Photographs),
         ("canyon-about", Go::About),
         ("canyon-take-off", Go::TakeOff),
@@ -333,6 +340,7 @@ impl Go {
         ("alaska-break-24", Go::Break24),
         ("alaska-palmer", Go::Palmer),
         ("alaska-viper", Go::Viper),
+        ("alaska-eagle", Go::Eagle),
     ];
 
     pub fn all() -> impl Iterator<Item = Go> {
@@ -417,7 +425,7 @@ impl Go {
     pub fn runway(self) -> Option<[&'static str; 2]> {
         match self {
             Go::TakeOff24 | Go::Break24 => Some(["Elmendorf", "24"]),
-            Go::Viper | Go::Ramp06 | Go::TakeOff06 | Go::Break06 => Some(["Elmendorf", "06"]),
+            Go::Eagle | Go::Viper | Go::Ramp06 | Go::TakeOff06 | Go::Break06 => Some(["Elmendorf", "06"]),
             Go::Palmer => Some(["Palmer", "34"]),
             _ => None,
         }
@@ -470,6 +478,7 @@ impl Go {
             Go::SpaceMatch => "MINE ARENA",
             Go::MineLink => "MINE LINK",
             Go::KnikArm => "OVER THE KNIK ARM",
+            Go::Eagle => "F-15EX CIRCUIT",
             Go::Viper => "F-16 CIRCUIT",
             Go::Ramp06 => "FROM THE RAMP",
             Go::TakeOff24 => "TAKE OFF, RUNWAY 24",
@@ -651,20 +660,25 @@ pub struct Menu {
     pub fight: bool,
     pub practice: bool,
     pub reference: Option<&'static str>,
+    /// At the wheel, on the line of the car: which way it was last asked to change. -1 is the car before, 1 the next.
+    pub turned: i8,
+    /// Inside a game begun from the drive: a sprint, the karts, a resort. The line of the rally is then the way out of it.
+    pub game: bool,
 }
 
 impl Menu {
     pub fn choices(&self) -> Vec<Choice> {
         if self.driving {
-            // core/lean/Couch.lean enumerates all eight TV layouts.
-            let mut rows = vec![Choice::Resume];
-            if self.several { rows.push(Choice::Seats); }
-            rows.push(Choice::Restart);
-            if self.several { rows.push(Choice::Leave); }
-            if self.views { rows.push(Choice::View); }
-            if self.radio { rows.push(Choice::Radio); }
-            rows.extend([Choice::Comfort, Choice::End]);
-            return rows;
+            // One page for anybody at the wheel, never more than eight lines: `Drive.rows` in core/lean/Couch.lean. While
+            // something is going on that was begun from the drive (a game, a race, a route, the base), the line of the rally
+            // is the way back to plain driving, as the old RESTART was: DRIVE, or with two, DRIVE TOGETHER. With two drivers
+            // that line and their seats are always there, and the map, the weather and the rally give way to them: the map is
+            // still its own button, the weather is turned by the same buttons on the road, and the rally is laid from the map.
+            let fourth = if self.game { Choice::Restart } else { Choice::Rally };
+            if !self.several {
+                return vec![Choice::Resume, Choice::Car, Choice::Map, fourth, Choice::Weather, Choice::Radio, Choice::Comfort, Choice::End];
+            }
+            return vec![Choice::Resume, Choice::Car, Choice::Restart, Choice::Radio, Choice::Comfort, Choice::Seats, Choice::Leave, Choice::End];
         }
         let mut all = self.usual().to_vec();
         if self.saved_drive { all.insert(0, Choice::SavedDrive); }
@@ -741,6 +755,12 @@ impl Menu {
         if self.page != Page::Paused {
             return None;
         }
+        // On the line of the car, left and right are the car before and the next: the page stays where it is.
+        if self.driving && self.lit() == Choice::Car && (p.left || p.right) {
+            self.turned = if p.left { -1 } else { 1 };
+            return Some(Choice::Car);
+        }
+        self.turned = if p.choose { 1 } else { 0 };
         if p.up {
             self.item = self.item.saturating_sub(1);
         }
@@ -781,9 +801,10 @@ fn every_pause_row_selects_what_it_shows_and_back_resumes() {
 #[test]
 fn tv_drive_navigation_matches_lean() {
     let mut out = String::new();
-    for flags in 0u32..8 {
-        let [several, views, radio] = [4, 2, 1].map(|n| flags & n != 0);
-        let menu = Menu { page: Page::Paused, driving: true, several, views, radio, ..Default::default() };
+    // The page is the same with one driver and with two: the settings hold what the second one needs.
+    for flags in 0u32..16 {
+        let [game, several, views, radio] = [8, 4, 2, 1].map(|n| flags & n != 0);
+        let menu = Menu { page: Page::Paused, driving: true, game, several, views, radio, ..Default::default() };
         let rows = menu.choices();
         out.push_str(&rows.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>().join(" "));
         out.push('\n');
@@ -795,8 +816,63 @@ fn tv_drive_navigation_matches_lean() {
             });
             out.push_str(&format!("{up} {down}\n"));
         }
+        // On the line of the car: left and right change it and the light stays on that line.
+        let rows = menu.choices();
+        if let Some(car) = rows.iter().position(|c| *c == Choice::Car) {
+            let mut m = Menu { item: car, ..menu };
+            for (left, right) in [(true, false), (false, true)] {
+                let got = m.press(Presses { left, right, ..Default::default() });
+                out.push_str(&format!("{} {} {}\n", usize::from(got == Some(Choice::Car)), m.turned + 1, m.item));
+            }
+        }
     }
     assert_eq!(out, include_str!("../../../lean/vectors/drive.txt"));
+}
+
+    #[test]
+    fn inside_a_game_begun_from_the_drive_the_rally_line_is_the_way_out() {
+        for game in [false, true] {
+            for several in [false, true] {
+                let menu = Menu { page: Page::Paused, driving: true, game, several, ..Default::default() };
+                let rows = menu.choices();
+                assert_eq!(rows.len(), 8, "{game} {several}: {rows:?}");
+                assert_eq!(rows[0], Choice::Resume);
+                // Alone, the way back to plain driving stands where the rally does; with two it is always there.
+                assert_eq!(rows[3], if several { Choice::Radio } else if game { Choice::Restart } else { Choice::Rally }, "{game} {several}");
+                assert_eq!(rows.contains(&Choice::Restart), game || several, "{game} {several}");
+                assert_eq!(rows.contains(&Choice::Seats), several);
+                assert_eq!(rows.contains(&Choice::Weather), !several);
+            }
+        }
+        // Anywhere else a game makes no difference.
+        let menu = Menu { page: Page::Paused, game: true, ..Default::default() };
+        assert!(!menu.choices().contains(&Choice::Restart) || !menu.driving);
+    }
+
+#[test]
+fn at_the_wheel_the_page_is_eight_lines_in_order_whatever_else_is_true() {
+    use Choice::*;
+    for flags in 0u32..128 {
+        let (several, game) = (flags & 1 != 0, flags & 64 != 0);
+        let menu = Menu { page: Page::Paused, driving: true, several, game, views: flags & 2 != 0, radio: flags & 4 != 0,
+            mail: flags & 8 != 0, fronted: flags & 16 != 0, classic: flags & 32 != 0, day: if flags & 8 != 0 { Daily::Offered } else { Daily::None }, ..Default::default() };
+        // The eight lines in their order, each kept or left out: `Drive.rows` in core/lean/Couch.lean.
+        let all = [Resume, Car, Map, if game || several { Restart } else { Rally }, Weather, Radio, Comfort, Seats, Leave, End];
+        let kept = |c: &Choice| match c {
+            Map | Weather | Rally => !several,
+            Seats | Leave => several,
+            _ => true,
+        };
+        let rows: Vec<Choice> = all.iter().filter(|c| kept(c)).copied().collect();
+        assert_eq!(menu.choices(), rows, "{flags}");
+        assert_eq!(rows.len(), 8, "{flags}");
+        // Anywhere else on the page, left and right are nothing.
+        for (item, _) in rows.iter().enumerate().filter(|(_, row)| **row != Car) {
+            let mut m = Menu { item, ..menu };
+            assert_eq!(m.press(Presses { left: true, ..Default::default() }), None, "{flags}");
+            assert_eq!(m.press(Presses { right: true, ..Default::default() }), None, "{flags}");
+        }
+    }
 }
 
 #[cfg(test)]

@@ -190,7 +190,8 @@ impl Trial {
         match self.step {
             0 => inputs[0].pressed = button::L3,
             3 => inputs[1].pressed = button::A,
-            7 => app.fly_to(crate::Go::Rally, &pad),
+            // No menu leads to the rally game any more: its own trial goes in by its own door.
+            7 => app.start_old_rally(&pad),
             10 => inputs[1].pressed = button::R3,
             _ => {}
         }

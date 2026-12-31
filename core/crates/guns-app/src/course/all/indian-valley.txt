@@ -1,0 +1,10 @@
+# Indian Valley Road above Indian, on the east shore of Turnagain Arm: OpenStreetMap calls its surface unpaved and its width
+# five metres. The stage begins where the road leaves the gravel road up from the highway, and ends at the hairpin by the creek.
+title: INDIAN VALLEY
+for: rally
+line: gravel
+through: -19279 -35064
+through: -18904 -34522
+gates: 300
+wide: 24
+par: 75

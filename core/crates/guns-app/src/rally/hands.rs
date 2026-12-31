@@ -233,6 +233,11 @@ pub fn pedals(held: Held) -> Pedals {
     }
 }
 
+/// What the car was given, as a tape keeps it. So a drive that began on the open road can be played again.
+pub fn held(p: Pedals) -> Held {
+    Held { levers: [round(p.steer), round(p.go), round(p.brake)], switches: if p.handbrake { HANDBRAKE } else { 0 } | if p.reverse { REVERSE } else { 0 } }
+}
+
 #[test]
 fn cross_unwinds_and_yields_to_the_stick() {
     for (button,side) in [(button::LEFT,-1.),(button::RIGHT,1.)] {

@@ -183,6 +183,14 @@ struct Budget {
 const TV: Budget = Budget { sight: 1_800.0, full: 80.0, simple: 300.0, fineness: 88.0, grass: [(84, 0.72), (110, 2.1)], seracs: 72, big_roads: 30_000.0, lanes: 9_000.0, buildings: 9_000.0, least: 0.0022, street_sight: 420.0, street_ceiling: 420.0, street_chunks: 1, street_max: 450 };
 const MAC: Budget = Budget { sight: 2_600.0, full: 170.0, simple: 550.0, fineness: 128.0, grass: [(132, 0.56), (180, 1.7)], seracs: 104, big_roads: 60_000.0, lanes: 15_000.0, buildings: 18_000.0, least: 0.0016, street_sight: 680.0, street_ceiling: 650.0, street_chunks: 2, street_max: 1_200 };
 
+// Preserve plant locations and increase the radius of both ground layers.
+const ULTRA: Budget = Budget {
+    sight: 3300., full: 300., simple: 900., fineness: 192.,
+    grass: [(192, 0.56), (256, 1.7)], seracs: 144,
+    street_sight: 1000., street_chunks: 4, street_max: 2400,
+    buildings: 24000., least: 0.0011, ..MAC
+};
+
 impl Budget {
     /// A long lens brings far trees close, and shows few of them at once.
     fn through(&self, camera: &Camera) -> Budget {
@@ -193,7 +201,7 @@ impl Budget {
 }
 
 fn budget(gpu: &Gpu) -> &'static Budget {
-    if gpu.quality.detail > 0 { &MAC } else { &TV }
+    match gpu.quality.detail { 0 => &TV, 1 => &MAC, _ => &ULTRA }
 }
 
 /// Grass is drawn below this height above the ground.
@@ -415,7 +423,7 @@ impl Land {
             })
         };
         // Every step up costs another set of reads on ground seen at a slant, which is most of it.
-        let slanting = if gpu.quality.detail > 0 { 4 } else { 2 };
+        let slanting = match gpu.quality.detail { 0 => 2, 1 => 4, _ => 16 };
         let buffer = |label, size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),

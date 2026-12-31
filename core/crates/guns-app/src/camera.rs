@@ -26,7 +26,7 @@ struct Fit {
     up: f64,
 }
 
-pub(crate) const RAPTOR_EYE: V3 = v3(0.0, 1.16, 3.05);
+pub(crate) const RAPTOR_EYE: V3 = guns_render::models::combiner::EYE;
 const RAPTOR: Fit = Fit { eye: RAPTOR_EYE, wider: 0.0, down: 0.0, back: 23.0, up: 4.8 };
 const SWIFT: Fit = Fit { eye: v3(0.0, 0.93, 3.62), wider: 4.0, down: 7.0, back: 19.5, up: 3.9 };
 

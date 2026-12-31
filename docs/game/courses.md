@@ -21,6 +21,17 @@ A course is whatever is gone along in time: a road for a car, gates for a drone,
 
 The numbers of a file: `gates` is how many metres apart gates are, `wide` how wide a gate is, `par` the seconds that somebody takes who has done it a few times. Bends are not written down: they are found in the line.
 
+## A rally stage in Free Drive
+
+A rally stage is a place, not a game: in Free Drive one drives up to its arch in whatever car one has, goes through it, and the clock starts there. One turns off, and that is the end of it.
+
+1. Add a course file with `for: rally` and `line: gravel` or `line: road`, as above, and put its name in `NAMES` in `wheels/stages.rs`. Hatcher Pass is last.
+2. Begin the line where its road leaves another road, so that a car can come along the road and through the arch without turning round. A line that begins midway along a long road has no junction for its sign.
+3. Nothing else is needed. The arches, the flags that lead in and line the first bend, the cars and people at the start and the mark on the map come from the line. The first three metres' rule for standing things is `shoulder` in that file: dry, not a road, nothing built on it.
+4. Check it with `cargo test --locked --profile quick -p guns-app --test stages`, which drives every stage in the truck and in the rally car, and draw it with `guns stages FOLDER 1280x720 tv 2` from `core/`.
+
+A driver is out of a stage by being 40 m from the line for 3 s, by going 100 m back, by standing for 15 s, by the full map or by another place chosen. A slide, a spin or a cut bend is not leaving, and nobody is put back. Times are kept for each stage and kind of car in the drive's record (`drive-stage` and `drive-ghost` lines).
+
 ## Add a game
 
 1. A game is a module in `guns-app/src/` that holds a `Run` and whatever moves: `rally/` and `quad/` are the patterns. Its rule for one tick takes only the hands and the land, so that the same hands give the same drive twice.

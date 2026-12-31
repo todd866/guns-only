@@ -42,7 +42,8 @@ impl Contact {
         let copy_layout = wiring::layout(device, "contact depth", fragment, &[Slot::Uniform, Slot::Depth { many }]);
         let find_layout = wiring::layout(device, "contact", fragment, &[Slot::Uniform, Slot::Depth { many }, Slot::Unfiltered]);
         let smooth_layout = wiring::layout(device, "contact smooth", fragment, &[Slot::Uniform, Slot::Flat]);
-        let module = gpu.shader("contact", &[FRAME_WGSL, &depth, include_str!("shaders/contact.wgsl")]);
+        let spiral = spiral(gpu.quality.detail >= 2);
+        let module = gpu.shader("contact", &[FRAME_WGSL, &depth, spiral, include_str!("shaders/contact.wgsl")]);
         let copy = wiring::full_screen(device, "contact depth", &module, "copy_depth", &[&copy_layout],
             &[wgpu::TextureFormat::R32Float], None);
         let find = wiring::full_screen(device, "contact", &module, "find", &[&find_layout], &[FOUND], None);
@@ -77,6 +78,11 @@ impl Shade {
     }
 }
 
+fn spiral(ultra: bool) -> &'static str {
+    if ultra { "const TAPS = 34; const TURNS = 13.0;\n" }
+    else { "const TAPS = 14; const TURNS = 5.0;\n" }
+}
+
 fn depth_input(many: bool) -> String {
     let kind = if many { "texture_depth_multisampled_2d" } else { "texture_depth_2d" };
     format!("@group(0) @binding(1) var scene_depth: {kind};\n")
@@ -86,8 +92,8 @@ fn depth_input(many: bool) -> String {
 #[test]
 fn depth_copy_and_contact_accept_both_scene_sample_counts() {
     use wgpu::naga::{front::wgsl,valid::{Capabilities,ValidationFlags,Validator}};
-    for many in [false,true] {
-        let source = [FRAME_WGSL,&depth_input(many),include_str!("shaders/contact.wgsl")].concat();
+    for (many,ultra) in [(false,false),(true,false),(true,true)] {
+        let source = [FRAME_WGSL,&depth_input(many),spiral(ultra),include_str!("shaders/contact.wgsl")].concat();
         let module = wgsl::parse_str(&source).unwrap_or_else(|e|panic!("{}",e.emit_to_string(&source)));
         Validator::new(ValidationFlags::all(),Capabilities::empty()).validate(&module)
             .unwrap_or_else(|e|panic!("{}",e.emit_to_string(&source)));

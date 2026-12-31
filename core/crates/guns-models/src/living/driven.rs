@@ -266,8 +266,19 @@ pub fn truck(close: bool) -> Solid {
     s.block([-0.62, 0.51, 0.96], [0.62, 1.02, 2.59], &DARK);
     both(|h| {
         side(&mut s, h, [0.84, 0.97], [1.14, 1.17], [-3.05, -0.79], &RUBBER);
-        side(&mut s, h, [0.58, 0.88], [0.70, 0.95], [-2.55, -1.41], &IRON);
-        side(&mut s, h, [0.84, 0.88], [0.68, 1.14], [-3.0, -0.80], &DARK);
+        // An open-bottom tub. A solid box here puts its underside and
+        // the bed wall through the tyre when seen from road level.
+        let inner = 0.58*h;
+        let wall = 0.84*h;
+        let centre = [0.71*h,0.80,-1.98];
+        for z in [-2.55,-1.41] {
+            s.face(&[[inner,0.70,z],[wall,0.70,z],[wall,0.95,z],[inner,0.95,z]],centre,&IRON);
+        }
+        s.face(&[[inner,0.70,-2.55],[inner,0.95,-2.55],[inner,0.95,-1.41],[inner,0.70,-1.41]],centre,&IRON);
+        s.face(&[[inner,0.95,-2.55],[wall,0.95,-2.55],[wall,0.95,-1.41],[inner,0.95,-1.41]],centre,&IRON);
+        for (a,b,y) in [(-3.0,-2.55,0.70),(-2.55,-1.41,0.95),(-1.41,-0.80,0.70)] {
+            s.face(&[[wall,y,a],[wall,1.14,a],[wall,1.14,b],[wall,y,b]],[h,0.9,a],&DARK);
+        }
         // Flush trim only exposes its outer face. Keep the step and handle in relief.
         let mut strip = |x:f32, lo:f32, hi:f32, a:f32, b:f32, finish:&Ink| {
             let x = h*x;
@@ -320,7 +331,9 @@ pub fn truck(close: bool) -> Solid {
         s.slab(&[[-0.66, 1.78, 0.70], [-0.62, 1.845, 0.69], [-0.10, 1.875, 0.69], [0.32, 1.84, 0.69], [0.40, 1.79, 0.70]], &PAINT, &PAINT);
     }
     s.block([-0.90, 0.52, -0.80], [0.90, 1.16, -0.72], &PAINT.open(0.8));
-    s.face(&[[-0.86, 0.70, -2.98], [0.86, 0.70, -2.98], [0.86, 0.70, -0.80], [-0.86, 0.70, -0.80]], [0.0; 3], &IRON.open(0.55));
+    for (a,b,w) in [(-2.98,-2.55,0.84),(-2.55,-1.41,0.58),(-1.41,-0.80,0.84)] {
+        s.face(&[[-w,0.70,a],[w,0.70,a],[w,0.70,b],[-w,0.70,b]],[0.;3],&IRON.open(0.55));
+    }
     s.block([-0.217,1.695,-0.856],[0.217,1.763,-0.85],&ink([0.30,0.012,0.010], Stuff::StopStrip));
     s
 }
@@ -360,8 +373,8 @@ pub fn bed(close: bool) -> Solid {
     s.limb([-0.677,1.73,-0.798],[0.677,1.73,-0.798],[0.044;2],&IRON);
     s.block([-0.235,1.68,-0.85],[0.235,1.78,-0.78],&RUBBER);
     // Ribbed liner and a narrow cross-bed toolbox.
-    for rib in -6..=6 {
-        let x = rib as f32 * 0.113;
+    for rib in -5..=5 {
+        let x = rib as f32 * 0.112;
         s.face(&[[x-0.017,0.708,-2.97],[x+0.017,0.708,-2.97],[x+0.017,0.708,-1.19],[x-0.017,0.708,-1.19]],[x,0.,0.],&RUBBER);
     }
     s.block([-0.81, 0.70, -1.19], [0.81, 1.07, -0.86], &IRON);
@@ -773,19 +786,42 @@ pub fn rally_cab(detail: bool) -> Solid {
 
 /// A road wheel of a radius of one, with its outside to the right.
 pub fn trail_wheel() -> Solid {
-    let mut s = road_wheel();
+    let mut s = wheel_casing(true);
+    s.moves(Joint::Tyre);
     // Alternating chevron blocks bite with the outer shoulder.
     for k in 0..24 {
         let angle = k as f32 * core::f32::consts::TAU/24.0;
         let (sn,cs) = angle.sin_cos();
         let (next,up) = (angle+0.085).sin_cos();
         let h = if k%2 == 0 { 1.0 } else { -1.0 };
-        s.limb([h*0.285,cs*0.964,sn*0.964],[-h*0.065,up*0.984,next*0.984],[0.042,0.043],&RUBBER);
+        s.limb([h*0.285,cs*0.964,sn*0.964],[-h*0.065,up*0.984,next*0.984],[0.042,0.043],&TRAIL_RUBBER);
     }
     s
 }
 
+const TRAIL_RUBBER: Ink = ink([0.028,0.027,0.026], Stuff::Tread);
+
+#[test]
+fn pickup_tyre_flexes_out_to_the_shoulder_blocks_only() {
+    let wheel = trail_wheel();
+    let mut blocks = 0;
+    for v in wheel.corners {
+        let flex = v.joint[0] == 16;
+        assert_eq!(flex, v.normal[3] == Stuff::Tread as i8);
+        let [_,y,z] = v.at;
+        let rr = y*y+z*z;
+        if rr > 1.01 { assert!(flex); blocks += 1; }
+        if rr < 0.60*0.60 { assert!(!flex); }
+    }
+    assert!(blocks >= 24);
+    assert!(road_wheel().corners.iter().all(|v| v.joint[0] == 0));
+}
+
 pub fn road_wheel() -> Solid {
+    wheel_casing(false)
+}
+
+fn wheel_casing(trail: bool) -> Solid {
     let mut s = Solid::default();
     const SIDES: u32 = 24;
     let rim = |k: u32, r: f32, x: f32| {
@@ -799,10 +835,15 @@ pub fn road_wheel() -> Solid {
     };
     let middle = [0.0; 3];
     let sidewall = [(0.94,-0.30),(1.,-0.22),(1.,0.22),(0.92,0.31),(0.62,0.30)];
+    let casing = if trail {
+        s.moves(Joint::Tyre);
+        TRAIL_RUBBER.open(0.85)
+    } else { RUBBER.open(0.69) };
     s.skin([SIDES,4], |i,j| {
         let (r,x) = sidewall[j as usize];
         rim(i,r,x)
-    }, middle, &RUBBER.open(0.69));
+    }, middle, &casing);
+    s.moves(Joint::Fixed);
     // Weld the two sample normals where the tread meets itself.
     for row in s.corners.as_chunks_mut::<{ SIDES as usize + 1 }>().0 {
         for axis in 0..3 {
@@ -814,11 +855,13 @@ pub fn road_wheel() -> Solid {
     band(&mut s, [0.62, 0.30], [0.56, 0.20], [2.0, 0.0, 0.0], &STEEL.open(0.7));
     s.face(&(0..SIDES).map(|k| rim(k, 0.56, 0.20)).collect::<Vec<_>>(), middle, &IRON.open(0.6));
     s.face(&(0..SIDES).map(|k| rim(k, 0.94, -0.30)).collect::<Vec<_>>(), middle, &IRON.open(0.4));
-    // The tread, the holes and the nuts, by which one sees it turn.
-    for k in 0..SIDES {
-        let a = k as f32 + 0.5;
-        let place = |r: f32, x: f32, d: f32| { let (sin, cos) = ((a + d) / SIDES as f32 * core::f32::consts::TAU).sin_cos(); [x, cos * r, sin * r] };
-        s.face(&[place(1.004, -0.20, -0.2), place(1.004, 0.20, -0.05), place(1.004, 0.20, 0.15), place(1.004, -0.20, 0.0)], middle, &ink([0.006; 3], Stuff::Dull));
+    // The pickup has modelled lugs and filtered grooves instead of flat decals.
+    if !trail {
+        for k in 0..SIDES {
+            let a = k as f32 + 0.5;
+            let place = |r: f32, x: f32, d: f32| { let (sin, cos) = ((a + d) / SIDES as f32 * core::f32::consts::TAU).sin_cos(); [x, cos * r, sin * r] };
+            s.face(&[place(1.004, -0.20, -0.2), place(1.004, 0.20, -0.05), place(1.004, 0.20, 0.15), place(1.004, -0.20, 0.0)], middle, &ink([0.006; 3], Stuff::Dull));
+        }
     }
     for k in 0..6 {
         let a = k as f32 / 6.0 * core::f32::consts::TAU;
@@ -1299,6 +1342,36 @@ pub fn kart_tail() -> Solid {
     s
 }
 
+#[test]
+fn pickup_rear_wells_clear_the_tread_and_close_against_the_chassis() {
+    // Sample the interiors too. The old bed floor had all four corners
+    // outside the tyre, but the sheet cut right through both crowns.
+    for close in [false,true] {
+        for mesh in [truck(close),bed(close)] {
+            for tri in mesh.indices.as_chunks::<3>().0 {
+                let [a,b,c] = [0,1,2].map(|i| mesh.corners[tri[i] as usize].at);
+                for u in 0..=16 {
+                    for v in 0..=16-u {
+                        let [x,y,z]: [f32;3] = core::array::from_fn(|k| {
+                            a[k]+((b[k]-a[k])*u as f32+(c[k]-a[k])*v as f32)/16.
+                        });
+                        if (0.67..=1.0).contains(&x.abs()) && y > 0.405 {
+                            let (dy,dz) = (y-0.405,z+1.98);
+                            assert!(dy*dy+dz*dz > 0.46*0.46,"bed in wheel opening at {x} {y} {z}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let wells = fenders();
+    for hand in [-1.,1.] {
+        let back = wells.corners.iter().filter(|v| (v.at[0]-hand*0.62).abs()<0.001 &&
+            v.at[2]< -1.4 && f32::from(v.normal[0])*hand>125.).count();
+        assert_eq!(back,15);
+    }
+}
+
 /// Stamped flanks. Form the wheel openings from the axle locations, keeping
 /// the inner liner behind the tyre even with the suspension compressed.
 pub fn fenders() -> Solid {
@@ -1312,10 +1385,17 @@ pub fn fenders() -> Solid {
             };
             s.skin([14, 1], |i, band| if band == 0 { rim(i as i32,0.517,1.036) }
                 else { rim(i as i32,0.588,0.982) }, [0.,0.405,axle], &PAINT);
+            // Use a continuous inward-facing lining. The engine bay closes
+            // the front arches. At the rear the tub needs its own back.
+            s.skin([14,1],|i,j| rim(i as i32,0.475,[0.62,1.028][j as usize]),
+                [0.,1.3,axle],&RUBBER.open(0.23));
+            if axle < 0. {
+                let back: Vec<_> = (0..=14).map(|i| rim(i,0.475,0.62)).collect();
+                s.face(&back,[0.,0.405,axle],&RUBBER.open(0.16));
+            }
             for i in 0..14 {
                 let j = i+1;
                 let inside = [0.,0.4,axle];
-                s.face(&[rim(i,0.475,0.62),rim(i,0.475,1.028),rim(j,0.475,1.028),rim(j,0.475,0.62)], [0.,1.3,axle], &RUBBER.open(0.23));
                 s.face(&[rim(i,0.475,1.028),rim(j,0.475,1.028),rim(j,0.517,1.036),rim(i,0.517,1.036)], inside,&IRON);
 
                 let a = rim(i,0.588,0.982);

@@ -3,9 +3,7 @@
 
 // Beyond this nothing is worked out, metres.
 const REACH = 220.0;
-const TAPS = 14;
-// Turns of the spiral the taps lie on: no two of them in line.
-const TURNS = 5.0;
+// TAPS and TURNS are coprime so the spiral never repeats a direction.
 
 // What `copy_depth` made: one spot in four, small enough that scattered taps lie close together in the card's memory.
 @group(0) @binding(2) var metres: texture_2d<f32>;

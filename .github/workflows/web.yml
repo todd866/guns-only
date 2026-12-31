@@ -95,6 +95,8 @@ jobs:
       - name: Fly it
         env:
           VISIT: ${{ matrix.visit }}
+          # The runners draw without a graphics card, and one is up to twice as slow as the next. What a visit looks for stays the same.
+          SLOW: 2
         run: |
           set -o pipefail
           node apps/web/test.mjs "$RUNNER_TEMP/web" "$RUNNER_TEMP/web-pictures" $VISIT |

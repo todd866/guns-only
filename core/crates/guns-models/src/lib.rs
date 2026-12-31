@@ -7,7 +7,9 @@
 
 pub mod affine;
 pub mod cloth;
+pub mod combiner;
 pub mod flat;
+mod eagle;
 mod glb;
 mod instructor;
 pub mod living;
@@ -166,6 +168,7 @@ impl Model {
                 parts[i].middle = middle(&corners, i as u8);
             }
         }
+        eagle::fit(&mut parts, &mut corners, &mut solid);
         instructor::fit(&mut parts, &mut corners, &mut canopy);
         // The trainer shares one shell between outside and inside. Only its front tub takes the lining.
         if parts.iter().any(|p| p.name == "live_index_right")

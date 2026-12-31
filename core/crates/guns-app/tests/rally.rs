@@ -384,14 +384,14 @@ fn remote_reads_outward_drift_even_without_tyre_slip() {
 
 #[test]
 fn a_first_rally_starts_with_lights_and_controls_on_request() {
-    use guns_app::{App, Go, Page};
+    use guns_app::{App, Page};
     use guns_core::{DeviceInput, button};
     let mut app = App::new(Box::new((*LAND).clone()), b"begun yes\nover alaska-rally\nabout cockpit\n", false);
     let screen = (1920,1080);
     let pad = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
     app.set_shape(screen);
     app.advance(0., &pad);
-    app.fly_to(Go::Rally,&pad);
+    app.start_old_rally(&pad);
     for i in 1..=60 { app.advance(f64::from(i)/60.,&pad); }
     assert!(app.rally().unwrap().inside);
     let start = app.overlay(screen);
@@ -416,8 +416,11 @@ fn a_first_rally_starts_with_lights_and_controls_on_request() {
     app.advance(1.08,&pad);
     app.advance(1.10,&press(button::OPTIONS));
     assert_eq!(app.page(),Page::Paused);
-    assert!(app.overlay(screen).mark() > start.mark());
-    assert_eq!(app.overlay(screen).text_bounds(),[0.;4]);
+    // Nothing is on the road now: each control has its word beside it.
+    let page = app.overlay(screen);
+    for word in ["GO", "BRAKE", "STEER", "HANDBRAKE", "RESET", "VIEW", "LOOK"] {
+        assert!(page.labels().iter().any(|(label, _)| label == word), "{word}: {:?}", page.labels());
+    }
     app.advance(1.12,&pad);
     app.advance(1.14,&press(button::OPTIONS));
     assert_eq!(app.page(),Page::Flying);
@@ -449,14 +452,14 @@ fn free_drive_keeps_the_guide_available_without_starting_with_it() {
 
 #[test]
 fn handbrake_locks_the_rear_wheels_without_a_banner() {
-    use guns_app::{App, Go};
+    use guns_app::App;
     use guns_core::{DeviceInput, button};
     let mut app = App::new(Box::new((*LAND).clone()), b"begun yes\nover alaska-rally\nabout cockpit\n", false);
     let screen = (1920,1080);
     let mut pad = DeviceInput { device: Device::Pad as u32, pads: 1, triggers: [0.,1.], ..Default::default() };
     app.set_shape(screen);
     app.advance(0., &pad);
-    app.fly_to(Go::Rally,&pad);
+    app.start_old_rally(&pad);
     // Drive through both of the old 4.5 second tutorial slots.
     for frame in 1..=600 {
         pad.pressed = if frame == 390 { button::A } else { 0 };
@@ -788,7 +791,7 @@ fn a_new_gearbox_keeps_the_record_and_earns_a_ghost_even_on_a_slower_run() {
         let mut app = App::new(Box::new((*LAND).clone()),bytes,false);
         app.set_shape((1920,1080));
         app.advance(0.,&pad);
-        app.fly_to(Go::Rally,&pad);
+        app.start_old_rally(&pad);
         app
     };
     let mut old = Tape::default();
@@ -1178,18 +1181,17 @@ fn loading_survey_survives_a_drive_but_never_a_terrain_replacement() {
     let mut app = App::new(Box::new((*LAND).clone()), b"", false);
     let pad = DeviceInput::default();
     app.open_base();
-    app.prepare_hatcher();
-    app.fly_to(Go::Rally, &pad);
+    app.start_old_rally(&pad);
     let stage = Arc::clone(&app.rally().unwrap().stage);
     app.fly_to(Go::Drive, &pad);
     app.prepare_hatcher();
-    app.fly_to(Go::Rally, &pad);
+    app.start_old_rally(&pad);
     let race = app.rally().unwrap();
     assert!(Arc::ptr_eq(&stage, &race.stage));
     assert_eq!(race.time, 0.);
     app.fly_to(Go::Drive, &pad);
     app.land_arrives(Box::new((*LAND).clone()));
-    app.fly_to(Go::Rally, &pad);
+    app.start_old_rally(&pad);
     let fresh = &app.rally().unwrap().stage;
     assert!(!Arc::ptr_eq(&stage, fresh));
     assert_eq!(stage.arches(), fresh.arches());

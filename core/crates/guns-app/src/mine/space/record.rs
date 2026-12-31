@@ -1,10 +1,13 @@
 //! A Mine Link watch can stand down without closing the lease. Only the host
 //! writes the log. Restore into a fresh Space, never onto a live ledger.
 use super::*;
+#[cfg(not(target_arch="wasm32"))]
 use crate::mine::site::{Agent,Custody,KG_PER_UNIT,Lot,Mode,Run};
 
 pub(crate) const LIMIT:usize=48*1024;
+#[cfg(not(target_arch="wasm32"))]
 const RUNS:[Run;3]=[Run::Apron,Run::West,Run::East];
+#[cfg(not(target_arch="wasm32"))]
 const PORTS:[Port;4]=[Port::Home,Port::Ship,Port::Rig,Port::Freight];
 
 #[derive(Clone,Copy,Default,Debug,PartialEq,Eq)]
@@ -50,12 +53,15 @@ impl Log {
 }
 
 // A check for damaged or incomplete records, not an authentication token.
+#[cfg(not(target_arch="wasm32"))]
 fn check(bytes:&[u8])->u32 {
     bytes.iter().fold(2166136261,|v,b|(v^u32::from(*b)).wrapping_mul(16777619))
 }
 
+#[cfg(not(target_arch="wasm32"))]
 #[derive(Default)]
 struct Writer(Vec<u8>);
+#[cfg(not(target_arch="wasm32"))]
 impl Writer {
     fn byte(&mut self,n:u8) {self.0.push(n);}
     fn count(&mut self,n:usize) {self.0.extend((n as u16).to_le_bytes());}
@@ -72,7 +78,9 @@ impl Writer {
     }
 }
 
+#[cfg(not(target_arch="wasm32"))]
 struct Reader<'a>(&'a [u8]);
+#[cfg(not(target_arch="wasm32"))]
 impl Reader<'_> {
     fn take<const N:usize>(&mut self)->Option<[u8;N]> {
         let (bytes,tail)=self.0.split_first_chunk()?;
@@ -107,12 +115,14 @@ impl Reader<'_> {
 
 // Material changes commit on their batch. Otherwise park the moving ships
 // every five seconds. Training never replaces the operational ships.
+#[cfg(not(target_arch="wasm32"))]
 #[derive(PartialEq,Eq)]
 pub(crate) struct Stamp {
     lease:u32, bank:u32, cuts:usize, vein_hp:u32, free:usize, lots:usize, holds:[u32;2],
     next:[usize;3], active:Run, pending:Option<Run>, sorted:u64, repair:u32, cleared:u32, interval:u64,
 }
 
+#[cfg(not(target_arch="wasm32"))]
 impl Space {
     pub(crate) fn stamp(&self)->Option<Stamp> {
         if self.drill.active() {return None;}

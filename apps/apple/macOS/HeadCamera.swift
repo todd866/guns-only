@@ -17,7 +17,7 @@ struct CameraCadence {
 /// Each enable gets a fresh session so an old permission response cannot restart capture.
 final class HeadCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let queue = DispatchQueue(label: "flight.head", qos: .userInitiated)
-    private let session = AVCaptureSession()
+    private let session: AVCaptureSession
     private let request = VNDetectFaceRectanglesRequest()
     private var cadence = CameraCadence()
     @MainActor private var neutralAfter = -Double.infinity
@@ -27,10 +27,24 @@ final class HeadCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     static func fresh(_ start: Double, after: Double, now: Double) -> Bool {
         start > after && now >= start && now - start < 0.25
     }
-    private let update: @MainActor @Sendable (HeadCamera, Double?, Double?) -> Void
+    typealias Pose = (right: Double, up: Double, time: Double)
+    private let update: @MainActor @Sendable (HeadCamera, Pose?) -> Void
 
-    init(update: @escaping @MainActor @Sendable (HeadCamera, Double?, Double?) -> Void) {
+    init(session: AVCaptureSession = AVCaptureSession(),
+         update: @escaping @MainActor @Sendable (HeadCamera, Pose?) -> Void) {
+        self.session = session
         self.update = update
+        super.init()
+        // A disconnected camera can stop delivering frames without another
+        // sample reaching Vision. Watch only this activation's session.
+        for name in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification,
+                     AVCaptureSession.didStopRunningNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(interrupted(_:)), name: name, object: session)
+        }
+    }
+
+    func requestAccess() async -> Bool {
+        await AVCaptureDevice.requestAccess(for: .video)
     }
 
     func start() {
@@ -55,11 +69,14 @@ final class HeadCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         }
     }
 
+    @objc private func interrupted(_ notification: Notification) { failed() }
+
     private func failed() {
-        Task { @MainActor in update(self, nil, nil) }
+        Task { @MainActor in update(self, nil) }
     }
 
     func stop() {
+        NotificationCenter.default.removeObserver(self)
         queue.async { [self] in session.stopRunning() }
     }
 
@@ -80,7 +97,8 @@ final class HeadCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             guard let pose = Self.angles(request.results ?? []) else { return }
             Task { @MainActor in
                 guard Self.fresh(start, after: neutralAfter, now: ProcessInfo.processInfo.systemUptime) else { return }
-                update(self, pose.right, pose.up)
+                // Time calibration from the samples, even if the main thread was busy.
+                update(self, (pose.right, pose.up, start))
             }
         } catch { failed() }
     }

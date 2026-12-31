@@ -32,7 +32,11 @@ pub struct DriveSave {
     pub towns: u32,
     pub fuel_stops: u32,
     pub finds: u32,
+    /// What has been learned at the wheel: one bit for each lesson. See `wheels::lessons`.
+    pub lessons: u8,
     pub map: DiscoveryMap,
+    /// The rally stages' best times, for each kind of car, and the runs that are played again.
+    pub stages: super::stages::Records,
 }
 
 impl Default for DriveSave {
@@ -56,7 +60,9 @@ impl Default for DriveSave {
             towns: 0,
             fuel_stops: 0,
             finds: 0,
+            lessons: 0,
             map: DiscoveryMap::default(),
+            stages: Default::default(),
         }
     }
 }
@@ -90,7 +96,9 @@ impl DriveSave {
             towns: explore.towns,
             fuel_stops: explore.fuel_stops,
             finds: explore.finds,
+            lessons: 0,
             map: explore.map.clone(),
+            stages: Default::default(),
         }
     }
 
@@ -152,6 +160,10 @@ impl DriveSave {
                 self.fuel_stops = u32::from_str_radix(words.next()?, 16).ok()?;
                 self.finds = u32::from_str_radix(words.next()?, 16).ok()?;
             }
+            "drive-lessons" => {
+                // A bit for a lesson there is not is dropped, so that nothing is claimed that was never done.
+                self.lessons = super::lessons::kept(words.next()?.parse::<u8>().ok()?);
+            }
             "drive-stamps" => { self.stamps = words.next()?.parse::<u16>().ok().filter(|&bits|bits<512)?; }
             "drive-events" => {
                 let mut values=[0u32;12];
@@ -170,6 +182,7 @@ impl DriveSave {
                 let encoded = words.next().unwrap_or("");
                 self.map = DiscoveryMap::decode(encoded);
             }
+            "drive-stage" | "drive-ghost" => { self.stages.read_line(line); }
             _ => {}
         }
         Some(())
@@ -199,6 +212,7 @@ impl DriveSave {
             self.finds,
         );
         if self.charge < 1. { out.push_str(&format!("drive-charge {:.6}\n",self.charge)); }
+        if self.lessons!=0 { out+=&format!("drive-lessons {}\n",self.lessons); }
         if self.stamps!=0 { out+=&format!("drive-stamps {}\n",self.stamps); }
         if self.event_times!=[0;4] || self.roadside!=[0;8] {
             out.push_str("drive-events");
@@ -213,6 +227,7 @@ impl DriveSave {
         if !map_str.is_empty() {
             out += &format!("drive-map {map_str}\n");
         }
+        out += &self.stages.write();
         out
     }
 }

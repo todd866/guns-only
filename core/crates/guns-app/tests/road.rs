@@ -375,8 +375,10 @@ fn road_book_visits_every_start_and_roaming_destination() {
     }
 }
 
+/// Hatcher Pass is a place now, not a game of its own: the map's entry lays the way to its arch and moves nobody, and the
+/// menu's RALLY is Free Drive in the rally car rolling up to it, with the drive's record read as it was.
 #[test]
-fn rally_launches_from_drive_and_leaves_the_car_saved() {
+fn the_maps_hatcher_pass_lays_the_way_to_its_arch_and_the_menus_rally_is_free_drive() {
     let mut app = App::new(Box::new(LAND.clone()), b"begun yes\nover alaska-drive\n", false);
     let pad = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
     app.advance(0.0, &pad);
@@ -386,9 +388,19 @@ fn rally_launches_from_drive_and_leaves_the_car_saved() {
         app.advance(i as f64 * 0.1 + 0.05, &DeviceInput { pressed: b, buttons: b, ..pad });
         app.advance(i as f64 * 0.1 + 0.09, &pad);
     }
-    assert!(app.rally().is_some());
+    assert!(app.rally().is_none(), "the old rally was started");
+    let w = app.driving().unwrap();
+    let arch = w.stage_starts().into_iter().find(|(name, _, _)| *name == "hatcher-pass").expect("Hatcher Pass is laid").1;
+    let end = w.guide_end().expect("the way is laid to the arch");
+    assert!((sq(end[0] - arch[0]) + sq(end[1] - arch[1])).sqrt() < 60.0);
+    assert!((w.car.pos - start).length() < 1.0, "the driver was moved");
+    app.fly_to(Go::Rally, &pad);
+    assert!(app.rally().is_none(), "the old rally was started from the menu");
+    let w = app.driving().expect("driving in Free Drive");
+    assert_eq!(w.which, guns_app::wheels::Which::Rally);
+    assert!((sq(w.car.pos.x - arch[0]) + sq(w.car.pos.z - arch[1])).sqrt() - 150.0 < 20.0, "not rolling up to the arch");
     let saved = DriveSave::read(app.unsaved().unwrap().as_bytes());
-    assert!(saved.has_saved && sq(saved.at[0] - start.x) + sq(saved.at[1] - start.z) < 1.0);
+    assert!(saved.has_saved);
 }
 
 #[test]
@@ -786,27 +798,38 @@ fn pass_trial_drives_at_altitude_and_joins_on_the_same_snow() {
     }
 }
 
+/// Hatcher Pass in split screen is a place too: the way is laid to its arch, nobody is moved, and each driver who goes
+/// through it is on their own clock, in the car they have. The fourth saved result, from when it was a sprint, is still read.
 #[test]
-fn hatcher_uses_the_stage_line_in_split_screen_and_keeps_old_times() {
+fn hatcher_lays_the_way_in_split_screen_and_keeps_old_times() {
     let save = DriveSave::read(b"drive-times 54 65 76\n");
     assert_eq!(save.best, [54, 65, 76, 0]);
     let mut w = Wheels::free_drive(&*LAND, None);
     w.add_second_player(&*LAND);
+    let (first, second) = (w.car.pos, w.companion().unwrap().car.pos);
     press(&mut w, button::UP);
     for _ in 0..3 { press(&mut w, button::RIGHT); }
     press(&mut w, button::A);
     assert_eq!(w.explore.map_view, MapView::Mini);
-    let plan = guns_app::course::find("hatcher-pass").unwrap();
-    let line = guns_app::course::Course::lay(&plan, &*LAND).unwrap().line;
-    assert!((w.road_distance().unwrap() - line.length()).abs() < 30.0);
-    for gate in 1..=3 {
-        let (pos, heading) = line.at(line.length() * gate as f64 / 3.0);
-        w.stand(pos, heading, &*LAND);
-        w.car.vel = w.car.att.forward() * 6.0;
+    assert_eq!(w.sprint_times(), [None, None], "a sprint was started");
+    let arch = w.stage_starts().into_iter().find(|(name, _, _)| *name == "hatcher-pass").expect("Hatcher Pass is laid").1;
+    let end = w.guide_end().expect("the way is laid to the arch");
+    assert!((sq(end[0] - arch[0]) + sq(end[1] - arch[1])).sqrt() < 60.0);
+    assert!((w.car.pos - first).length() < 1.0 && (w.companion().unwrap().car.pos - second).length() < 1.0, "somebody was moved");
+    // The first driver rolls up to the arch and is on the clock from it; the other, back at the base, is not.
+    let line = w.stage_road("hatcher-pass").unwrap().course.line.clone();
+    let (at, heading) = line.at(0.0);
+    w.stand(at, heading, &*LAND);
+    w.car.vel = w.car.att.forward() * 6.0;
+    let gas = DeviceInput { device: Device::Pad as u32, pads: 1, triggers: [0.0, 0.4], ..Default::default() };
+    for _ in 0..600 {
+        w.read(&gas, &*LAND);
         w.tick(&*LAND, None, &[]);
+        if w.stage(0).is_some() { break; }
     }
-    assert_eq!(w.sprint_times(), [Some(3), None]);
-    assert_eq!(w.explore.best[3], 3);
+    let own = w.stage(0).expect("the first driver is not on the clock");
+    assert_eq!((own.name, own.length), ("hatcher-pass", line.length()));
+    assert!(own.seconds < 2.0 && w.stage(1).is_none(), "the second driver has not gone through the arch");
 }
 
 #[test]
@@ -862,6 +885,8 @@ fn a_lost_pad_releases_the_pedals_and_a_pilot_returns_to_their_chosen_car() {
     let pad = |pressed| DeviceInput { device: Device::Pad as u32, pressed, triggers: [0.0, 1.0], ..Default::default() };
     party[1] = Some(pad(button::Y));
     w.read_all(&party, 1920.0, None, &*LAND, DT);
+    // Their car is put down at the next tick, when what stands about it is known.
+    w.tick(&*LAND, None, &[]);
     assert_eq!(w.companion().unwrap().which, Which::Rally);
     party[1] = None;
     for _ in 0..240 {
@@ -1223,6 +1248,7 @@ fn rally_grime_follows_each_car_in_both_views_and_keeps_lamp_controls() {
     let mut pads = std::array::from_fn(|_| None);
     pads[1] = Some(DeviceInput { device: Device::Pad as u32, pressed: button::Y, ..Default::default() });
     w.read_all(&pads, 1920., None, &*LAND, DT);
+    w.tick(&*LAND, None, &[]);
     assert_eq!(w.companion().unwrap().which, Which::Rally);
     for _ in 0..2 { w.change(&*LAND); }
     assert_eq!(w.which, Which::Rally);
@@ -1638,6 +1664,7 @@ fn both_rally_drivers_can_balance_the_pedals_independently() {
     let pad = |triggers| DeviceInput { device: Device::Pad as u32, triggers, ..Default::default() };
     pads[1] = Some(DeviceInput { pressed: button::Y, ..pad([0.,0.]) });
     w.read_all(&pads,1920.,None,&*LAND,DT);
+    w.tick(&*LAND, None, &[]);
     for _ in 0..2 { w.change(&*LAND); }
     assert_eq!((w.which,w.companion().unwrap().which),(Which::Rally,Which::Rally));
     for (a,b,ticks) in [([0.,1.],[0.,1.],132),([0.4,0.6],[0.6,0.6],12),([1.,1.],[0.,0.8],24)] {
@@ -1661,7 +1688,7 @@ fn both_rally_drivers_can_balance_the_pedals_independently() {
 }
 
 #[test]
-fn both_drivers_can_request_a_picture_without_a_written_button_table() {
+fn both_drivers_get_the_controls_in_words_on_their_own_pause_page() {
     for seat in 0..2 {
         let mut app = App::new(Box::new(LAND.clone()), b"begun yes\nover alaska-drive\n", false);
         let screen = (1920,1080);
@@ -1685,7 +1712,9 @@ fn both_drivers_can_request_a_picture_without_a_written_button_table() {
         assert_eq!(app.diagram_view().by_place,seat == 1);
         let guide = app.overlay(screen);
         assert!(!guide.is_empty());
-        assert_eq!(guide.text_bounds(),[0.;4], "seat {seat}");
+        for word in ["GO", "BRAKE", "STEER", "HANDBRAKE", "CAR", "HORN", "VIEW", "LOOK"] {
+            assert!(guide.labels().iter().any(|(label, _)| label == word), "seat {seat}: {word}: {:?}", guide.labels());
+        }
         press(&mut app, 0.15, seat, button::OPTIONS);
         assert_eq!(app.page(), guns_app::Page::Flying);
         assert_eq!(app.diagram_view().alpha,0.);

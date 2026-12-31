@@ -1,7 +1,9 @@
 //! Three fixed cutting stations share one shuttle and one sealed cassette.
 //! A human can take the shuttle over while their pod holds position.
 use super::*;
-use crate::mine::site::{Machine,KG_PER_UNIT,Run,reserve,route_at};
+use crate::mine::site::{Machine,Run,reserve,route_at};
+#[cfg(not(target_arch="wasm32"))]
+use crate::mine::site::KG_PER_UNIT;
 use guns_core::{Device,button as btn,key as keys};
 
 const SHUTTLE: Machine=Machine::Hauler(0);
@@ -106,6 +108,7 @@ impl Cell {
 
     fn strip(&self)->&Strip {&self.strips[self.active as usize]}
     fn face(&self)->V3 {self.strip().face()}
+    #[cfg(not(target_arch="wasm32"))]
     pub fn sites(&self,run:Run)->usize {self.strips[run as usize].faces.len()}
     pub fn left(&self,run:Run)->usize {self.strips[run as usize].remaining()}
     fn clamp(&self)->V3 {
@@ -235,7 +238,9 @@ impl Cell {
         }
     }
 
+    #[cfg(not(target_arch="wasm32"))]
     pub fn payload(&self,loaded:bool)->u32 { u32::from(loaded)*KG_PER_UNIT }
+    #[cfg(not(target_arch="wasm32"))]
     pub fn seconds_left(&self)->u32 { (self.dwell()-self.latch).div_ceil(HZ) }
     pub fn rack_att(&self)->Quat { Quat::look((self.strips[0].faces[0]+self.up*self.clearance[0]-self.rack).unit(),self.up) }
 }

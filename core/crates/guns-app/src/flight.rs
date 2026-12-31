@@ -53,6 +53,7 @@ pub struct Flight {
     /// What is flown; or, in the trainer, what stands for it to everybody else.
     pub jet: Jet,
     viper: Option<viper::Viper>,
+    pub(crate) circuit_cues: Option<bool>,
     /// Flown against somebody: the screens in front of the pilot are set for it.
     pub combat: bool,
     /// The trainer and whoever has its controls, when that is what is flown.
@@ -215,6 +216,24 @@ impl Flight {
     }
 
     /// Three miles out at the height of the circuit and 300 knots, along the runway's line, for the overhead break.
+    pub(crate) fn eagle_initial(runway: &Runway) -> Flight {
+        let mut flight = Self::circuit_initial(Handling::Corrected, runway);
+        flight.fill(HOME_LB);
+        flight
+    }
+
+    fn circuit_initial(law: Handling, runway: &Runway) -> Flight {
+        let mut flight = Self::on_initial(law, runway);
+        flight.runway = Some(*runway);
+        flight.circuit_cues = Some(true);
+        flight
+    }
+
+    pub fn guided(&self) -> bool { self.circuit_cues == Some(true) }
+    pub fn guide_circuit(&mut self, on: bool) {
+        if let Some(cues) = &mut self.circuit_cues { *cues = on; }
+    }
+
     pub fn on_initial(law: Handling, runway: &Runway) -> Flight {
         let mut pos = runway.point(-circuit::INITIAL_FROM, OFF_LINE);
         pos.y = runway.threshold.y + runway.circuit;
@@ -225,7 +244,12 @@ impl Flight {
 
     /// Coming straight in to land, wheels down, a little off the line.
     pub fn on_final(law: Handling, runway: &Runway) -> Flight {
-        Flight::coming_in(law, runway, FINAL, [OFF_LINE, OFF_PATH])
+        let mut flight = Flight::coming_in(law, runway, FINAL, [OFF_LINE, OFF_PATH]);
+        // The app routes the first input before the first physics tick. An
+        // uninitialised leg selects free flight and latches full power on keys.
+        flight.circuit.watch(&flight.jet, runway);
+        flight.approach = flight.circuit.frame(&flight.jet, runway);
+        flight
     }
 
     /// The same from this far out, and this far to the right and above.
@@ -277,6 +301,7 @@ impl Flight {
             jet,
             seat: None,
             viper: None,
+            circuit_cues: None,
             combat: false,
             pilot: Pilot::default(),
             thumb: None,
@@ -641,12 +666,13 @@ impl Flight {
         let Some(taxi) = &mut self.taxi else { return };
         if let Some(start) = &mut self.startup {
             start.step();
+            if !start.running() {
+                self.command.lever = 0.0;
+                start.parked(&mut self.jet);
+                return;
+            }
         }
-        let running = self.startup.is_none_or(|s| s.running());
-        let mut drive = if let Intent::Drive(d) = intent { *d } else { Drive { help: true, ..Default::default() } };
-        if !running {
-            drive.go = 0.0;
-        }
+        let drive = if let Intent::Drive(d) = intent { *d } else { Drive { help: true, ..Default::default() } };
         self.command.lever = drive.go;
         let gap = wing::ahead_on(rolling, &taxi.path, taxi.along).map(|g| g.0);
         let ground = land.height(self.jet.pos.x, self.jet.pos.z);
@@ -907,6 +933,7 @@ impl Flight {
     pub fn jet_frame(&self, land: &dyn Land) -> JetFrame {
         let jet = &self.jet;
         let (alpha, density) = (jet.alpha(), jet.air().density);
+        let power = indicated_power(jet);
         let roll = match self.command.roll {
             Roll::Stick(x) => x,
             Roll::ToBank => 0.0,
@@ -922,7 +949,12 @@ impl Flight {
             rates: jet.rates,
             alpha,
             // Centre the approach index on this wing's reference incidence.
-            dials: guns_core::frame::Dials { gauge: (0.6 + 0.02*to_deg(alpha-jet.on_speed())) as f32, ..Default::default() },
+            dials: guns_core::frame::Dials {
+                gauge: (0.6 + 0.02*to_deg(alpha-jet.on_speed())) as f32,
+                // Zero is a dry tank. A training flight with unlimited fuel has no quantity to show.
+                fuel: jet.fuel.unwrap_or(-1.0) as f32,
+                ..Default::default()
+            },
             beta: jet.beta(),
             g: jet.g,
             tas: jet.tas(),
@@ -930,8 +962,8 @@ impl Flight {
             mach: jet.mach(),
             agl: jet.pos.y - land.height(jet.pos.x, jet.pos.z),
             throttle: if jet.brake_out == Some(true) && self.command.lever <= 0.0 { 0.0 } else { throttle(self.own_lever.unwrap_or(self.command.lever)) },
-            power: share(jet.spool),
-            burner: (share(jet.spool) - 1.0).clamp(0.0, 1.0) as f32,
+            power,
+            burner: (power - 1.0).clamp(0.0, 1.0) as f32,
             vapour: (smoothstep(jet.lift_g, 5.0 - 2.0 * self.damp, 8.5 - 2.5 * self.damp) * smoothstep(density, 0.75, 1.1)) as f32,
             vortex: (smoothstep(to_deg(alpha), 11.0 - 5.0 * self.damp, 22.0 - 9.0 * self.damp) * smoothstep(density, 0.5, 0.9)) as f32,
             contrail: smoothstep(jet.pos.y, 8_500.0, 9_500.0) as f32,
@@ -982,6 +1014,12 @@ fn throttle(lever: f64) -> f64 {
 fn share(lever: f64) -> f64 {
     if lever <= 1.0 { lever } else { 1.0 + (lever - 1.0) / (f22::LEVER_MAX - 1.0) }
 }
+/// The shaft coasts after fuel exhaustion. Its speed no longer represents
+/// delivered power and must not keep the burner lit.
+fn indicated_power(jet: &Jet) -> f64 {
+    if jet.fuel.is_some_and(|lb| lb <= 0.0) { 0.0 } else { share(jet.spool) }
+}
+
 /// What a jet weighs at the end of a flight, kg: with fuel between the two calls that send it home. The browser game's lands
 /// as heavy as it fights.
 fn coming_home(law: Handling) -> f64 {
@@ -999,6 +1037,23 @@ fn quicker(stick: Stick, by: f64) -> Stick {
     Stick { power, ..stick }
 }
 
+
+#[test]
+fn fuel_exhaustion_extinguishes_the_burner_before_the_shaft_stops() {
+    let mut flight = Flight::begin(Handling::Corrected,v3(0.,2000.,0.),V3::FORWARD,400.*KT);
+    let land = &crate::land::Plain;
+    flight.jet.spool = f22::LEVER_MAX;
+    flight.command.lever = f22::LEVER_MAX;
+    assert_eq!(flight.jet_frame(land).dials.fuel,-1.);
+    flight.fill(0.001);
+    let lit = flight.jet_frame(land);
+    assert!(lit.burner > 0.99 && lit.dials.fuel > 0.);
+    for _ in 0..2 { flight.jet.step(&flight.command, |_| V3::ZERO); }
+    let out = flight.jet_frame(land);
+    assert_eq!(out.dials.fuel,0.);
+    assert!(flight.jet.spool > 1. && out.throttle > 1.);
+    assert_eq!((flight.jet.thrust,out.power,out.burner),(0.,0.,0.));
+}
 
 /// Reverse the roll at full pull, then centre the ailerons while still
 /// pulling. Check the measured load through the stop, where it used to spike.

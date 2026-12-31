@@ -124,6 +124,7 @@ fn both_sides_agree() {
         GUNS_KEY_DIM = key::DIM,
         GUNS_KEY_BRIGHTEN = key::BRIGHTEN,
         GUNS_KEY_V = key::V,
+        GUNS_KEY_Z = key::Z,
         GUNS_START_DEMO = start::DEMO,
         GUNS_START_MAC = start::MAC,
         GUNS_START_METALFX = start::METALFX,

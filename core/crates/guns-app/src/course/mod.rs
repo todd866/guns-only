@@ -66,7 +66,16 @@ impl Gate {
 }
 
 /// Every course that comes with the game, by the name of its file.
-pub const ALL: [(&str, &str); 2] = [("hatcher-pass", include_str!("all/hatcher-pass.txt")), ("hangar", include_str!("all/hangar.txt"))];
+/// The rally stages come first, in the order that [`crate::wheels::stages`] has them.
+pub const ALL: [(&str, &str); 7] = [
+    ("potter-marsh", include_str!("all/potter-marsh.txt")),
+    ("indian-valley", include_str!("all/indian-valley.txt")),
+    ("bird-creek", include_str!("all/bird-creek.txt")),
+    ("above-girdwood", include_str!("all/above-girdwood.txt")),
+    ("portage", include_str!("all/portage.txt")),
+    ("hatcher-pass", include_str!("all/hatcher-pass.txt")),
+    ("hangar", include_str!("all/hangar.txt")),
+];
 
 pub fn find(name: &str) -> Option<Plan> {
     let (_, text) = ALL.iter().find(|(n, _)| *n == name)?;

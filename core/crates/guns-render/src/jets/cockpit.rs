@@ -108,6 +108,7 @@ impl Jets {
             readings,
             approach,
             motion: tape_values(jet),
+            systems: systems(frame),
             instruments,
         };
         let rows = [
@@ -149,11 +150,23 @@ fn tape_values(jet: &JetFrame) -> [f32;4] {
     [alpha, (to_ft(jet.vel.y)*60.0) as f32, target, lamps]
 }
 
+// Shared by the real-time cockpit and saved instrument sheets. Engine start
+// progress is independent of thrust. Neither is a measured turbine RPM.
+fn systems(frame: &Frame) -> [f32;4] {
+    let jet = &frame.player;
+    [jet.dials.fuel, jet.running, jet.burner, frame.start.warnings]
+}
+
 fn panel_values(frame: &Frame, variation: f64) -> [[f32;4];4] {
     let jet = &frame.player;
     let nose = jet.att.forward().heading();
     let magnetic = (to_deg(nose)-variation).rem_euclid(360.0);
-    let instruments = if jet.kind == JetKind::F22 {
+    let instruments = if jet.kind == JetKind::F15EX {
+        // Keep electrical power separate from spool speed. A failed start
+        // cuts the displays immediately while the engine still winds down.
+        if !frame.start.step.displays_powered() {
+            return [[0.,0.,0.,-2.], [0.;4], [0.;4], [0.;4]];
+        }
         // 1 selects the powered panel with a dark indexer. 2..4 select
         // the slow, on-speed or fast lens. One degree either side of centre.
         let index = if frame.fighter_map.is_some() { -1.0 } else if jet.surfaces.gear_status() != guns_core::frame::GearIndication::Down || jet.on_ground || jet.running < 0.99 { 1.0 }
@@ -205,7 +218,7 @@ pub fn instrument_sheet(gpu: &Gpu, frame: &Frame, variation: f64, format: wgpu::
     let jet = &frame.player;
     let up = Affine::new(jet.att,V3::ZERO).rows()[1];
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some(name), usage: wgpu::BufferUsages::UNIFORM, contents: bytemuck::cast_slice(&[data,readings,air,up,approach,tape_values(jet)]),
+        label: Some(name), usage: wgpu::BufferUsages::UNIFORM, contents: bytemuck::cast_slice(&[data,readings,air,up,approach,tape_values(jet),systems(frame)]),
     });
     let shader = gpu.shader(name,&[&models::material_constants(),include_str!("../shaders/instruments.wgsl"),
                                     include_str!("../shaders/sheet.wgsl")]);
@@ -234,6 +247,13 @@ fn moved(part: &Part, jet: &JetFrame, variation: f64) -> Affine {
     }
     let s = &jet.surfaces;
     match part.name.as_str() {
+        "eagle_stack" if s.viper_panel => Affine::HIDDEN,
+        "viper_stack" if !s.viper_panel => Affine::HIDDEN,
+        "icp" if !s.viper_panel => Affine {
+            y: V3::UP * 0.56,
+            origin: guns_core::v3(0., -0.074, 0.027),
+            ..Affine::IDENTITY
+        },
         "stick" | "hand_stick" => {
             // Tails trailing edge down push the nose down, and the stick is forward.
             let push = 0.5 * (s.tail[0] + s.tail[1]) as f64;
@@ -266,6 +286,37 @@ mod tests {
     use super::*;
     use crate::Camera;
     use guns_core::{Quat, v3};
+
+    #[test]
+    fn the_panel_distinguishes_unlimited_and_empty_fuel_and_tracks_start_and_burner() {
+        let mut frame = Frame::default();
+        for fuel in [-1.,0.,2950.,12420.] {
+            frame.player.dials.fuel = fuel;
+            frame.player.running = 0.25;
+            frame.start.warnings = 0.75;
+            assert_eq!(systems(&frame),[fuel,0.25,0.,0.75]);
+            frame.player.running = 1.;
+            frame.start.warnings = 0.;
+            frame.player.burner = 0.6;
+            assert_eq!(systems(&frame),[fuel,1.,0.6,0.]);
+            frame.player.burner = 0.;
+        }
+    }
+
+    #[test]
+    fn screens_follow_start_power_even_when_the_engine_is_coasting_or_the_map_is_selected() {
+        use guns_core::frame::StartStep::*;
+        let mut frame = Frame::default();
+        frame.player.kind = JetKind::F15EX;
+        frame.fighter_map = Some([V3::ZERO;2]);
+        for (step,turning,powered) in [(Cold,0.,false),(Signed,0.,false),(Clear,0.,false),
+            (Turning,0.1,true),(Dark,0.4,false),(Counting,0.,false),(Turning,0.,true),(Running,1.,true),(None,1.,true)] {
+            frame.start.step = step;
+            frame.player.running = turning;
+            let mode = panel_values(&frame,0.)[0][3];
+            assert_eq!(mode, if powered { -1. } else { -2. }, "{step:?}");
+        }
+    }
 
     #[test]
     fn the_approach_index_follows_the_wing_and_goes_dark_on_touchdown() {

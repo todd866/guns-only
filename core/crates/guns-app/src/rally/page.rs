@@ -54,7 +54,7 @@ pub fn draw(o: &mut Overlay, r: &Rally, glass: Option<Glass>) {
     if r.waits > 0. || time < 0.7 {
         start_lights(o,r.waits,k,o.width*0.5,room.top+56.*k);
     } else {
-        strip(o,r.notes(),[room.top,k,0.,o.width],time,r.against_best(),None);
+        strip(o,r.notes(),[room.top,k,0.,o.width],time,r.against_best(),None,1.0);
     }
     let fresh = 1.0 - (r.own.run.since / 1.6).clamp(0.0, 1.0) as f32;
     if fresh > 0.0 {
@@ -99,7 +99,7 @@ fn duel(o: &mut Overlay, drivers: [&Rally;2]) {
                 }
             }
         } else {
-            strip(o,r.notes(),[y+26.*k,k*0.85,x,w],time,None,Some(color));
+            strip(o,r.notes(),[y+26.*k,k*0.85,x,w],time,None,Some(color),1.0);
             if !r.inside {
                 let speed = r.own.wheels.car.vel.length()*MPH;
                 o.text(&format!("{speed:.0}"),[x+w-92.*k,y+h-48.*k],Align::Right,48.*k,WHITE);
@@ -123,8 +123,11 @@ fn start_lights(o: &mut Overlay, waits: f64, k: f32, x: f32, y: f32) {
 
 // One continuous lens. Reserve space for a split delta even before
 // the first gate so the first arrow stays put when the delta arrives.
-fn strip(o: &mut Overlay, notes: &[Note], [top,scale,left,wide]: [f32;4],
-         time: f64, against: Option<f64>, team: Option<Ink>) {
+// `show` is how much of it is there: the stages in Free Drive fade it out.
+pub(crate) fn strip(o: &mut Overlay, notes: &[Note], [top,scale,left,wide]: [f32;4],
+         time: f64, against: Option<f64>, team: Option<Ink>, show: f32) {
+    let show = show.clamp(0., 1.);
+    let c = |ink: Ink| faded(ink, show);
     let clock = page::clock(time);
     let delta = against.map(|d| format!("{d:+.1}"));
     let clock_width = Overlay::text_width(&clock,32.).max(162.)
@@ -136,26 +139,26 @@ fn strip(o: &mut Overlay, notes: &[Note], [top,scale,left,wide]: [f32;4],
     let start = left+(wide-total*k)*0.5;
     let y = top+56.*k;
     let cx = start+clock_width*k*0.5;
-    o.lens([start,top],[total*k,112.*k],48.*k,CARD);
+    o.lens([start,top],[total*k,112.*k],48.*k,c(CARD));
     if let Some(color) = team {
-        o.line([cx-54.*k,y+39.*k],[cx+54.*k,y+39.*k],5.*k,color);
+        o.line([cx-54.*k,y+39.*k],[cx+54.*k,y+39.*k],5.*k,c(color));
     }
     let baseline = if delta.is_some() { 2. } else { 16. };
-    o.text(&clock,[cx,y+baseline*k],Align::Middle,32.*k,WHITE);
+    o.text(&clock,[cx,y+baseline*k],Align::Middle,32.*k,c(WHITE));
     if let Some(words) = delta {
-        o.text(&words,[cx,y+35.*k],Align::Middle,21.*k,if against.unwrap_or_default()<0. { GREEN } else { QUIET });
+        o.text(&words,[cx,y+35.*k],Align::Middle,21.*k,c(if against.unwrap_or_default()<0. { GREEN } else { QUIET }));
     }
     let mut x = start+clock_width*k;
     for (i,n) in notes.iter().enumerate() {
         let u = factor(i)*k;
         let w = width(n)*u;
-        o.line([x,y-30.*u],[x,y+30.*u],2.*k,faded(WHITE,0.28));
+        o.line([x,y-30.*u],[x,y+30.*u],2.*k,c(faded(WHITE,0.28)));
         let (number,ink) = match n.what {
-            What::Bend { sharp: Sharp::Hairpin, .. } => ("1", [1.,0.26,0.11,1.]),
-            What::Bend { sharp: Sharp::Tight, .. } => ("2", AMBER),
-            What::Bend { sharp: Sharp::Plain, .. } => ("3", WHITE),
-            What::Bend { sharp: Sharp::Easy, .. } => ("4", GREEN),
-            What::Crest => ("", WHITE),
+            What::Bend { sharp: Sharp::Hairpin, .. } => ("1", c([1.,0.26,0.11,1.])),
+            What::Bend { sharp: Sharp::Tight, .. } => ("2", c(AMBER)),
+            What::Bend { sharp: Sharp::Plain, .. } => ("3", c(WHITE)),
+            What::Bend { sharp: Sharp::Easy, .. } => ("4", c(GREEN)),
+            What::Crest => ("", c(WHITE)),
         };
         arrow(o,n,[x+53.*u,y],35.*u,ink);
         if let What::Bend { tightens, long, .. } = n.what {
@@ -165,7 +168,7 @@ fn strip(o: &mut Overlay, notes: &[Note], [top,scale,left,wide]: [f32;4],
                 // Two converging marks under the grade. A long bend has a single bar.
                 for side in [-1.,1.] {
                     for v in [26.,40.] {
-                        o.line([cx+side*21.*u,y+v*u],[cx+side*8.*u,y+33.*u],4.*u,AMBER);
+                        o.line([cx+side*21.*u,y+v*u],[cx+side*8.*u,y+33.*u],4.*u,c(AMBER));
                     }
                 }
             } else if long {
@@ -219,7 +222,7 @@ mod tests {
             for count in 0..=notes.len() {
                 let mut o = Overlay::new(size);
                 let wide = o.width;
-                strip(&mut o,&notes[..count],[70.,1.75,0.,wide],615.2,Some(-12.4),None);
+                strip(&mut o,&notes[..count],[70.,1.75,0.,wide],615.2,Some(-12.4),None,1.0);
                 let [l,t,r,b] = o.bounds();
                 assert!(l >= 0. && t > 0. && r <= size.0 as f32 && b < size.1 as f32 * 0.38);
                 let [left,_,right,_] = o.text_bounds();

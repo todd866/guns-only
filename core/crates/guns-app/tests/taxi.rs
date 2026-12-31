@@ -176,6 +176,35 @@ fn a_queue_moves_and_stops_and_nobody_runs_into_anybody() {
     }
 }
 
+#[test]
+fn a_failed_start_stays_parked_and_burns_no_fuel_while_dark() {
+    let mut flight = Flight::on_the_ramp(Handling::Corrected, &runway(), &Field.ways().unwrap(), &Field, true);
+    flight.fill(9000.);
+    let mut dark = false;
+    for tick in 0..60 * 120 {
+        let before = flight.jet.fuel.unwrap();
+        let step = flight.frame(&Field).start.step;
+        if matches!(step, StartStep::Cold | StartStep::Clear | StartStep::Dark) && tick % 120 == 119 {
+            flight.press();
+        }
+        flight.step(&Intent::Drive(OUT), &Field);
+        let now = flight.frame(&Field).start.step;
+        if now == StartStep::Running {
+            assert!(dark && flight.jet.fuel.unwrap() < before);
+            return;
+        }
+        dark |= now == StartStep::Dark;
+        assert_eq!(flight.jet.vel, V3::ZERO);
+        assert_eq!(flight.jet.thrust, 0.);
+        if now == StartStep::Turning {
+            assert!(flight.jet.fuel.unwrap() < before);
+        } else {
+            assert_eq!(flight.jet.fuel, Some(before));
+        }
+    }
+    panic!("the restart never reached idle");
+}
+
 /// The whole of it, as somebody new would do it: the sign, the start that fails, out behind the leader,
 /// fifteen seconds after him, and up to follow.
 #[test]

@@ -35,19 +35,36 @@ def routing : IO Unit := do
               IO.println s!"{protect} {clear} {capacity e} {winner u a}"
 
 namespace Drive
+-- The pause page at the wheel: never more than eight lines, always in one order, with one driver or with two.
+-- `again` stands in the rally's place inside a game begun from the drive: the way out of the game, to go on driving.
 inductive Row where
-  | resume | swap | drive | solo | view | radio | settings | home
+  | resume | car | map | rally | weather | radio | settings | home
+  | swap | solo
+  | again
   deriving DecidableEq, Repr
 open Row
-def rows (paired views music : Bool) : List Row :=
-  [resume] ++ (if paired then [swap, drive, solo] else [drive]) ++
-  (if views then [view] else []) ++ (if music then [radio] else []) ++ [settings, home]
 
-theorem reachable (p v r : Bool) :
-    (rows p v r).length ≤ 8 ∧ (rows p v r).head? = some resume ∧
-    (rows p v r).getLast? = some home ∧ drive ∈ rows p v r ∧
-    (swap ∈ rows p v r ↔ p = true) ∧ (solo ∈ rows p v r ↔ p = true) := by
-  cases p <;> cases v <;> cases r <;> decide
+-- `game`: something is going on that was begun from the drive: a game, a race, a route, the base. `two`: two drivers.
+-- `again` stands where the rally does: the way back to plain driving. With two it is always there, with their seats, and
+-- the map, the weather and the rally give way to them.
+def rows (game two : Bool) : List Row :=
+  if two then
+    [resume, car, again, radio, settings, swap, solo, home]
+  else
+    [resume, car, map, if game then again else rally, weather, radio, settings, home]
+
+theorem in_order (g p : Bool) :
+  (rows g p).length = 8 ∧ (rows g p).head? = some resume ∧ (rows g p).getLast? = some home ∧
+  car ∈ rows g p ∧ radio ∈ rows g p ∧ settings ∈ rows g p ∧
+  (swap ∈ rows g p ↔ p = true) ∧ (solo ∈ rows g p ↔ p = true) ∧
+  (weather ∈ rows g p ↔ p = false) ∧ (rally ∈ rows g p ↔ (g = false ∧ p = false)) ∧
+  (again ∈ rows g p ↔ (g = true ∨ p = true)) ∧ (map ∈ rows g p ↔ p = false) := by
+  cases g <;> cases p <;> decide
+
+-- No line is there twice, and nothing on the page speaks of the mail, a day, the credits or the end of a flight.
+theorem nothing_twice (g p : Bool) :
+  (rows g p).count radio = 1 ∧ (rows g p).count settings = 1 ∧ (rows g p).count again ≤ 1 := by
+  cases g <;> cases p <;> decide
 
 def cursor (last current : Nat) (up down : Bool) : Nat :=
   min last ((if up then current - 1 else current) + (if down then 1 else 0))
@@ -57,22 +74,32 @@ theorem bounded (last current : Nat) (u d : Bool) : cursor last current u d ≤ 
 
 def label : Row → String
   | resume => "Resume"
-  | swap => "Seats"
-  | drive => "Restart"
-  | solo => "Leave"
-  | view => "View"
+  | car => "Car"
+  | map => "Map"
+  | rally => "Rally"
+  | weather => "Weather"
   | radio => "Radio"
   | settings => "Comfort"
   | home => "End"
+  | swap => "Seats"
+  | solo => "Leave"
+  | again => "Restart"
 
 def fixtures : IO Unit := do
-  for p in [false, true] do
-    for v in [false, true] do
-      for r in [false, true] do
-        let lines := rows p v r
-        IO.println (String.intercalate " " (lines.map label))
-        for i in [:lines.length] do
-          IO.println s!"{cursor (lines.length - 1) i true false} {cursor (lines.length - 1) i false true}"
+  let bs := [false, true]
+  -- In a game or not, with one driver or two, and whatever else there is.
+  for g in bs do
+    for p in bs do
+      for _b in bs do
+        for _c in bs do
+          let lines := rows g p
+          IO.println (String.intercalate " " (lines.map label))
+          for i in [:lines.length] do
+            IO.println s!"{cursor (lines.length - 1) i true false} {cursor (lines.length - 1) i false true}"
+          -- On the line of the car a turn is taken, and says which way, and the light stays where it is.
+          if let some n := lines.idxOf? car then
+            IO.println s!"1 0 {n}"
+            IO.println s!"1 2 {n}"
 end Drive
 
 -- The map can close during a frame. The partner's press still belongs to that frame.

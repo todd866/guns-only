@@ -88,15 +88,18 @@ driving or park and press B to join the flight. Each pilot presses Up to
 return to their own buggy. The route waits with the buggy. Only a driver
 can finish the climb.
 
-## Hatcher Pass Rally
+## Hatcher Pass
 
-Pick Hatcher Pass Rally in Games. Press A to invite the other player and A on their pad to accept.
-The lights count down together. Each driver can click their right stick to switch between the cockpit
-and chase camera. The other car is a ghost, so both drivers can take the same line through a hairpin.
+Hatcher Pass is a rally stage on the pass road, not a game of its own. RALLY on the main menu, or
+HATCHER PASS in Games, begins Free Drive in the rally car a hundred and fifty metres before the arch.
+Press A to invite the other player and A on their pad to accept. Both cars roll up to the arch. Each
+clock starts as that car goes through, so each driver can set off when they like. Click the right
+stick to switch between the cockpit and chase camera. The best run in the rally car drives along as
+a ghost. The shorter time is kept for each kind of car.
 
-If you join a solo stage in progress, you start with your own lights. The shorter elapsed time wins.
-After both chequered flags, either player can press A to race again. Leaving the activity takes
-both players back to their places at the base.
+Drive off the road, turn back or stand still and the stage ends by itself: nothing is failed and
+nobody is put back. Press LB on a pad, R on a keyboard or Down on the remote to be set back on the
+stage road where you are. Leaving through the pause menu takes both players back to their places.
 
 ## Finding each other
 

@@ -266,7 +266,7 @@ const PARTS: usize = 2;
 const STEP: f64 = DT / PARTS as f64;
 
 impl Make {
-    fn mount(&self, i: usize) -> V3 {
+    pub fn mount(&self, i: usize) -> V3 {
         let side = if i.is_multiple_of(2) { -0.5 } else { 0.5 };
         v3(side * self.track, self.hangs() - self.high, if i < 2 { self.front } else { -self.back })
     }

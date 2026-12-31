@@ -1,0 +1,11 @@
+# Portage Glacier Road, east of Portage at the head of Turnagain Arm: OpenStreetMap calls it a primary road with a paved
+# surface. The stage begins where the road leaves the flats and follows the valley towards the lake.
+title: PORTAGE ROAD
+for: rally
+line: road
+through: 10114 -54789
+through: 11998 -56178
+through: 12587 -56710
+gates: 300
+wide: 24
+par: 100

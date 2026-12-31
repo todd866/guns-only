@@ -90,6 +90,7 @@ pub mod key {
     pub const DIM: u32 = 1 << 28;
     pub const BRIGHTEN: u32 = 1 << 29;
     pub const V: u32 = 1 << 30;
+    pub const Z: u32 = 1 << 31;
 }
 
 /// Raw hardware state, sampled once per display frame. Plain data, so it can cross a C or
