@@ -592,7 +592,15 @@ fn bare_tree(m: &mut Making<'_>, [high, wide]: [f32; 2], upright: bool, seed: i3
     const BOUGH: Color = [0.120, 0.085, 0.070];
     const TWIG: Color = [0.165, 0.118, 0.105];
     let pick = |i: u32, k: u32| chance(hash(seed, i as i32, 700 + k));
-    let (boughs, twigs, thick) = [(19, 6, 0.020), (12, 4, 0.045), (7, 1, 0.170)][version];
+    // Prune the same crown at distance. Keep the surviving tips in place when
+    // changing the number of trunk sections or dropping the bend in a limb.
+    let boughs: &[u32] = match version {
+        0 => &[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18],
+        1 => &[0,1,3,4,6,8,9,11,13,14,16,18],
+        _ => &[1,3,6,9,11,14,18],
+    };
+    let twigs: &[u32] = match version { 0 => &[0,1,2,3,4,5], 1 => &[0,2,3,5], _ => &[3] };
+    let thick = [0.020, 0.045, 0.170][version];
     // The trunk leans a little one way and comes back.
     let sway = |t: f32| [0.028 * high * (t * 3.1 + seed as f32).sin() * t, t * high * 0.97 - 0.3, 0.024 * high * (t * 2.6 + 1.7 * seed as f32).cos() * t];
     let girth = |t: f32| high * 0.0105 * (1.0 - 0.90 * t) + 0.012;
@@ -601,15 +609,20 @@ fn bare_tree(m: &mut Making<'_>, [high, wide]: [f32; 2], upright: bool, seed: i3
         let [a, b] = [i, i + 1].map(|v| v as f32 / steps as f32);
         m.spike(sway(a), sway(b), [girth(a), girth(b)], [5, 4, 3][version], trunk);
     }
-    for i in 0..boughs {
-        let up = (i as f32 + pick(i, 0)) / boughs as f32;
+    for &i in boughs {
+        let up = (i as f32 + pick(i, 0)) / 19.;
         let t = 0.24 + 0.72 * up;
-        let root = sway(t);
+        let anchor = sway(t);
+        // Attach to the chord actually drawn, especially on the one-piece trunk.
+        let u = t * steps as f32;
+        let a = sway(u.floor() / steps as f32);
+        let b = sway((u.floor()+1.) / steps as f32);
+        let root: [f32; 3] = core::array::from_fn(|k| a[k] + (b[k]-a[k])*u.fract());
         let turn = i as f32 * 2.399 + pick(i, 1);
         // Longest a third of the way up the crown.
         let long = wide * 0.62 * (1.0 - 0.80 * up) * (0.55 + 0.45 * (up * 5.0).min(1.0)) * (0.75 + 0.5 * pick(i, 2));
         let rise = if upright { 1.9 } else { 0.95 + 0.7 * up };
-        let end = [root[0] + long * turn.cos(), root[1] + long * rise, root[2] + long * turn.sin()];
+        let end = [anchor[0] + long * turn.cos(), anchor[1] + long * rise, anchor[2] + long * turn.sin()];
         // Boughs climb and then arch over.
         let bend: [f32; 3] = core::array::from_fn(|k| root[k] + (end[k] - root[k]) * 0.52 + if k == 1 { long * 0.17 } else { 0.0 });
         let w = girth(t) * 0.42;
@@ -621,9 +634,13 @@ fn bare_tree(m: &mut Making<'_>, [high, wide]: [f32; 2], upright: bool, seed: i3
         } else {
             m.sliver(root, end, thick, BOUGH);
         }
-        for j in 0..twigs {
-            let along = 0.30 + 0.70 * (j as f32 + pick(i, 10 + j)) / twigs as f32;
-            let from: [f32; 3] = core::array::from_fn(|k| if along < 0.52 { root[k] + (bend[k] - root[k]) * along / 0.52 } else { bend[k] + (end[k] - bend[k]) * (along - 0.52) / 0.48 });
+        for &j in twigs {
+            let along = 0.30 + 0.70 * (j as f32 + pick(i, 10 + j)) / 6.;
+            let from: [f32; 3] = core::array::from_fn(|k| {
+                if version != 0 { root[k] + (end[k] - root[k]) * along }
+                else if along < 0.52 { root[k] + (bend[k] - root[k]) * along / 0.52 }
+                else { bend[k] + (end[k] - bend[k]) * (along - 0.52) / 0.48 }
+            });
             let spin = turn + (pick(i, 20 + j) - 0.5) * 2.6;
             let reach = wide * 0.17 * (0.6 + 0.8 * pick(i, 30 + j)) * (1.0 - 0.45 * up);
             let drop = if upright { 1.3 } else { 0.75 - 1.1 * pick(i, 40 + j) * (1.0 - up) };
@@ -706,6 +723,55 @@ fn add_all(kit: &mut Kit, all: &[Maker<'_>]) {
             make(&mut Making { kit });
             let span = (first, kit.indices.len() as u32 - first);
             kit.file(name, span);
+        }
+    }
+}
+
+#[test]
+fn bare_trees_keep_limb_tips_and_attach_twigs_to_visible_wood() {
+    // Read back the actual mesh. A spike has alternate corners on its two
+    // rings, while a sliver has a pair at the base and a single tip.
+    type Point = [f32; 3];
+    let centre = |ring: &[Corner], step: usize| -> Point {
+        let n = ring.iter().step_by(step).count() as f32;
+        core::array::from_fn(|k| ring.iter().step_by(step).map(|v| v.at[k]).sum::<f32>() / n)
+    };
+    let close = |a: Point, b: Point| (0..3).all(|k| (a[k]-b[k]).abs() < 0.0001);
+    let attached = |p: Point, a: Point, b: Point| {
+        let t = (p[1]-a[1]) / (b[1]-a[1]);
+        (-0.0001..=1.0001).contains(&t) && close(p,core::array::from_fn(|k| a[k]+t*(b[k]-a[k])))
+    };
+    for (upright, seed) in [(false,3),(false,8),(true,5),(true,12)] {
+        let mut previous = Vec::new();
+        for (version,(sides,steps,stride,triangles)) in [(5,6,48,516),(4,3,18,144),(3,1,6,20)].into_iter().enumerate() {
+            let mut kit = Kit { items: vec![], corners: vec![], indices: vec![] };
+            bare_tree(&mut Making { kit: &mut kit }, [13.,6.], upright, seed, version);
+            assert_eq!(kit.indices.len(), triangles*3);
+            let (trunk, limbs) = kit.corners.split_at(sides*2*steps);
+            let mut tips = Vec::new();
+            for limb in limbs.chunks_exact(stride) {
+                let (root,tip) = match version {
+                    0 => (centre(&limb[..6],2),centre(&limb[7..12],2)),
+                    1 => (centre(&limb[..6],2),centre(&limb[1..6],2)),
+                    _ => (centre(&limb[..2],1),limb[2].at),
+                };
+                assert!(trunk.chunks_exact(sides*2).any(|part| attached(root,centre(part,2),centre(&part[1..],2))));
+                assert!(version == 0 || previous.iter().any(|&p| close(tip,p)));
+                tips.push(tip);
+                if version == 0 {
+                    let bend = centre(&limb[1..6],2);
+                    for twig in limb[12..].as_chunks::<6>().0 {
+                        let foot = centre(&twig[..2],1);
+                        assert!(attached(foot,root,bend) || attached(foot,bend,tip));
+                    }
+                } else {
+                    for twig in limb[if version == 1 {6} else {3}..].as_chunks::<3>().0 {
+                        assert!(attached(centre(&twig[..2],1),root,tip));
+                    }
+                }
+            }
+            assert_eq!(tips.len(), [19,12,7][version]);
+            previous = tips;
         }
     }
 }

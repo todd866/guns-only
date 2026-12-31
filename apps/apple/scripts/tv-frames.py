@@ -54,7 +54,7 @@ def report(lines):
 
 
 def performance(lines, source):
-    physical = source in ("device", "device_rally", "device_woods", "device_pass")
+    physical = source in ("device", "device_rally", "device_city", "device_woods", "device_pass")
     shared = {}
     rows = []
     groups = {}

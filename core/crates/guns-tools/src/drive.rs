@@ -392,7 +392,7 @@ fn launch(args: &[String], size: (u32,u32), dir: &str) {
     stage.capture_output().save(&format!("{dir}/rally.png"));
 }
 
-// guns drive DIR SIZE seward film|timing mac|tv START_SECONDS SECONDS [pass|mirrors]
+// guns drive DIR SIZE seward film|timing mac|tv START_SECONDS SECONDS [pass|city|woods|mirrors]
 // Reproduce the TV workload at 50 Hz, including the second driver's delayed
 // launch. Render consecutive pictures so temporal effects have their history.
 fn film(args: &[String], size: (u32,u32), dir: &str) {
@@ -404,11 +404,19 @@ fn film(args: &[String], size: (u32,u32), dir: &str) {
         _ => panic!("choose tv or mac"),
     };
     let seconds = |i: usize| args[i].parse::<u32>().expect("whole seconds");
-    let pass = args.get(7).is_some_and(|s| s=="pass");
-    let mirrors = args.get(7).is_some_and(|s| s=="mirrors");
-    assert!(args.len() == 7 || (args.len()==8 && (pass || mirrors)), "seward film|timing mac|tv START_SECONDS SECONDS [pass|mirrors]");
+    use guns_app::wheels::guest::DriveTrial;
+    let route = args.get(7).map(String::as_str);
+    let mirrors = route == Some("mirrors");
+    let mut drive = match route {
+        Some("city") => Some(DriveTrial::city()),
+        Some("woods") => Some(DriveTrial::new(false)),
+        Some("pass") => Some(DriveTrial::new(true)),
+        None | Some("mirrors") => None,
+        _ => panic!("choose pass, city, woods or mirrors"),
+    };
+    assert!((7..=8).contains(&args.len()), "seward film|timing mac|tv START_SECONDS SECONDS [pass|city|woods|mirrors]");
     assert!(seconds(5) <= 3600 && (1..=600).contains(&seconds(6)), "choose up to ten minutes in the first hour");
-    assert!(!pass || seconds(5) >= 1, "allow one second for the pass trial to start");
+    assert!(drive.is_none() || seconds(5) >= 1, "allow one second for the drive trial to start");
     let start = 50 * seconds(5);
     let count = 50 * seconds(6);
     let mut trace = Vec::with_capacity(if timing { count as usize } else { 0 });
@@ -421,12 +429,14 @@ fn film(args: &[String], size: (u32,u32), dir: &str) {
     app.open_base();
     app.set_shape(size);
     app.bring_to_life(stage.land());
-    let mut snow = guns_app::wheels::guest::DriveTrial::new(true);
     let mut trial = guns_app::rally::guest::Trial::default();
     println!("{} {size:?} {quality:?}",stage.device_name());
     for tick in 0..start+count {
         let begin = Instant::now();
-        let mut pads = if pass { snow.pads(&mut app,f64::from(tick)/50.) } else { trial.pads(&mut app) };
+        let mut pads = match &mut drive {
+            Some(road) => road.pads(&mut app,f64::from(tick)/50.),
+            None => trial.pads(&mut app),
+        };
         // Follow the other driver in the lead car's mirror while the
         // second pane sees the same pass through the windscreen.
         if mirrors && tick == 10 { pads[0].input.pressed |= button::R3; }
@@ -434,26 +444,33 @@ fn film(args: &[String], size: (u32,u32), dir: &str) {
         if tick < start.saturating_sub(50) { continue; }
         stage.cut(&mut app);
         stage.clouds(&app.scene().weather);
+        // Warm-up, footage and timing all use the same incremental hill shadows,
+        // trails and lighting as the native display. Only footage reads pixels back.
+        let ready = Instant::now();
+        stage.submit_live(&mut app);
         if tick < start {
-            stage.draw_app(&mut app);
+            stage.wait_all();
             continue;
         }
-        if !pass && tick >= 10 { assert_eq!(app.panes(),2); }
+        if drive.is_none() && tick >= 10 { assert_eq!(app.panes(),2); }
         let frame = tick-start;
         if timing {
-            let ready = Instant::now();
-            stage.submit_picture(&mut app);
             let sent = Instant::now();
             stage.wait_all();
             let done = Instant::now();
             trace.push((tick,app.panes(),[done-begin,ready-begin,sent-ready,done-sent]));
         } else {
-            stage.picture_of(&mut app).save(&format!("{dir}/{frame:05}.png"));
+            stage.capture_output().save(&format!("{dir}/{frame:05}.png"));
         }
         if frame.is_multiple_of(50) {
-            if pass {
-                let w = app.driving().expect("on the pass");
-                assert!(w.car.pos.y > 500.);
+            if drive.is_some() {
+                let w = app.driving().expect("driving");
+                if route == Some("pass") { assert!(w.car.pos.y > 500.); }
+                if route == Some("city") {
+                    let [x,z] = guns_app::wheels::highway::SPINE[0].0;
+                    let [e,n] = [w.car.pos.x-x,w.car.pos.z-z];
+                    assert!(e*e + n*n < 500.*500., "outside downtown");
+                }
                 println!("{frame} {} views {:.1} m {:.1} m/s",app.panes(),w.car.pos.y,w.car.speed());
                 continue;
             }

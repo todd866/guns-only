@@ -116,6 +116,7 @@ typedef struct GunsHeld {
 #define GUNS_START_HANGAR (1u << 8) // times 1 to 4: the match in the hangar plays by itself in so many pictures, to time a machine
 #define GUNS_START_SPACE (1u << 11) // fly the set path in space by itself, to time a machine
 #define GUNS_START_MARINES (1u << 14) // shared tank trial from the base
+#define GUNS_START_CITY (1u << 17) // downtown Anchorage, solo then split
 #define GUNS_START_PASS (1u << 15) // snowy Hatcher Pass, solo then split
 #define GUNS_START_PACIFIC (1u << 16) // Free Drive with the optional Pacific pack
 #define GUNS_START_WOODS (1u << 13) // Free Drive timing run at Bird Creek

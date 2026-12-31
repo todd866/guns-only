@@ -1588,7 +1588,7 @@ impl App {
                     foot.tick(self.land.as_ref(), self.country.as_deref(), &others);
                     foot.frame()
                 } else if let Some(wheels) = &mut self.wheels {
-                    let others = self.life.as_ref().map(|l| wheels::going_by(l, self.now.time)).unwrap_or_default();
+                    let others = self.life.as_ref().map(|l| wheels.moving_obstacles(l, self.now.time)).unwrap_or_default();
                     let pos_all: Vec<V3> = wheels.positions().into_iter().chain(self.props.barred(wheels.car.pos, 900.0)).collect();
                     (who, wheels.hooted) = (true, self.life.as_mut().and_then(|l| l.give_way(&pos_all, guns_core::DT)));
                     wheels.tick(self.land.as_ref(), self.country.as_deref(), &others);
@@ -5316,10 +5316,18 @@ impl App {
 
     /// Same road, daylight and tree cover as the offscreen forest benchmark.
     pub fn start_woods(&mut self, raw: &DeviceInput) {
-        use crate::wheels::highway::{SPINE, milepost, snap_to_road};
+        self.start_road_trial(raw,crate::wheels::highway::SPINE[14].0);
+    }
+
+    /// Start at the same downtown intersection as the daylight town picture.
+    pub fn start_city(&mut self, raw: &DeviceInput) {
+        self.start_road_trial(raw,crate::wheels::highway::SPINE[0].0);
+    }
+
+    fn start_road_trial(&mut self, raw: &DeviceInput, p: [f64;2]) {
+        use crate::wheels::highway::{milepost, snap_to_road};
         self.fly_to(Go::Drive, raw);
         let land = self.land.as_ref();
-        let p = SPINE[14].0;
         if let Some((at,heading,_)) = snap_to_road(p,milepost(p).heading,land) {
             let mut w = Wheels::free_drive(land,None);
             w.stand(at,heading,land);
@@ -6018,13 +6026,14 @@ impl App {
                 } else {
                     r.life.show(&Picture::default());
                 }
-                let mut bodies = wheels.bodies_for(i);
+                let (mut bodies, partner) = wheels.split_cars(i, camera.eye);
                 bodies.extend(wheels.corridor_bodies(camera.eye, land));
                 r.life.cutaway=i==0 && wheels.cutaway();
                 r.life.vessel_wake(wheels.wake());
                 r.life.vessel_wake(wheels.barge_wake());
                 r.life.vessel_wake(wheels.serpent_wake());
                 r.life.show_also(bodies, wheels.puffs(camera.eye, land));
+                if let Some((car, opacity)) = partner { r.life.show_rival(car, opacity); }
                 wheels.road_view(&mut r.life, i, camera, local[i]);
             });
             renderer.land.season = season;

@@ -131,9 +131,12 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
         hands.is_a_phone();
     }
     let rally_trial = (base && config.flags & abi::start::RALLY != 0).then(Box::default);
-    let pass = config.flags & abi::start::PASS != 0;
-    let drive_trial = (base && (pass || config.flags & abi::start::WOODS != 0) && rally_trial.is_none())
-        .then(|| guns_app::wheels::guest::DriveTrial::new(pass));
+    use guns_app::wheels::guest::DriveTrial;
+    let drive_trial = if !base || rally_trial.is_some() { None }
+        else if config.flags & abi::start::PASS != 0 { Some(DriveTrial::new(true)) }
+        else if config.flags & abi::start::CITY != 0 { Some(DriveTrial::city()) }
+        else if config.flags & abi::start::WOODS != 0 { Some(DriveTrial::new(false)) }
+        else { None };
     let marines_trial = (base && config.flags & abi::start::MARINES != 0).then_some(0);
     Ok(Engine { marines_trial, drive_trial, rally_trial, app, screen, traveller: Traveller::new(folder.as_ref()), phone: hands, saved: String::new(), picture: None, board: Arc::default(), bank })
 }

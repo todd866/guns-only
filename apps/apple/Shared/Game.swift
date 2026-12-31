@@ -26,8 +26,9 @@ final class Game {
         static let checkingMarines = ProcessInfo.processInfo.arguments.contains("--check-marines")
         static let checkingRally = ProcessInfo.processInfo.arguments.contains("--check-rally")
         static let checkingPass = ProcessInfo.processInfo.arguments.contains("--check-pass")
+        static let checkingCity = ProcessInfo.processInfo.arguments.contains("--check-city")
         static let checkingWoods = ProcessInfo.processInfo.arguments.contains("--check-woods")
-        static let checkingBase = checkingMarines || checkingRally || checkingWoods || checkingPass || ProcessInfo.processInfo.arguments.contains("--check-base")
+        static let checkingBase = checkingMarines || checkingRally || checkingWoods || checkingCity || checkingPass || ProcessInfo.processInfo.arguments.contains("--check-base")
     #else
         static let checkingBase = false
     #endif
@@ -189,6 +190,7 @@ final class Game {
             if checkingMarines { options |= GUNS_START_MARINES }
             else if checkingRally { options |= GUNS_START_RALLY }
             else if checkingPass { options |= GUNS_START_PASS }
+            else if checkingCity { options |= GUNS_START_CITY }
             else if checkingWoods { options |= GUNS_START_WOODS }
         #endif
         return Startup(layer: layer, width: width, height: height, flags: options, saved: saved,
@@ -241,7 +243,7 @@ final class Game {
         }
         #if os(macOS) || os(tvOS)
         #if os(tvOS)
-            if Self.checkingMarines || Self.checkingRally || Self.checkingWoods || Self.checkingPass { return feedback }
+            if Self.checkingMarines || Self.checkingRally || Self.checkingWoods || Self.checkingCity || Self.checkingPass { return feedback }
         #endif
         if Self.trial { measureTrial(at: CACurrentMediaTime()) }
         exchange(at: time)

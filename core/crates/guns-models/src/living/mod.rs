@@ -328,9 +328,47 @@ fn pickup(near: bool) -> Solid {
     s
 }
 
+// The box truck can fill the view in slow traffic. Keep the door seals,
+// locking bars and reflective sill legible even across the model change.
+fn cargo_doors(s: &mut Solid, near: bool) {
+    let zinc = ink([0.21,0.24,0.26],Stuff::Brushed);
+    let panel = ink([0.44,0.47,0.46],Stuff::Paint);
+    let red = ink([0.57,0.028,0.012],Stuff::Enamel);
+    let white = ink([0.84,0.84,0.76],Stuff::Enamel);
+    let mut strip = |x: f32, y: f32, w: f32, h: f32, z: f32, paint: &Ink| {
+        let (a,b,c,d) = (x-w*0.5,x+w*0.5,y-h*0.5,y+h*0.5);
+        s.face(&[[a,c,z],[b,c,z],[b,d,z],[a,d,z]],[0.,2.,0.],paint);
+    };
+    strip(0.,2.18,2.41,2.44,-1.71,&IRON);
+    strip(0.,1.02,2.36,0.09,-1.72,&white);
+    for hand in [-1.,1.] {
+        strip(hand*0.59,2.21,1.12,2.19,-1.72,&panel);
+        strip(hand*0.24,2.21,0.065,2.28,-1.74,&IRON);
+        strip(hand*0.89,1.02,0.54,0.09,-1.73,&red);
+        strip(hand*0.29,1.02,0.28,0.09,-1.73,&red);
+        if near {
+            strip(hand*0.23,2.21,0.035,2.27,-1.755,&STEEL);
+            for y in [1.32,2.21,3.10] {
+                strip(hand*1.065,y,0.28,0.085,-1.74,&zinc);
+                strip(hand*1.155,y,0.07,0.135,-1.755,&IRON);
+                strip(hand*0.24,y,0.14,0.07,-1.77,&zinc);
+            }
+            strip(hand*0.46,1.63,0.25,0.16,-1.74,&zinc);
+            strip(hand*0.38,1.63,0.34,0.06,-1.77,&BLACK);
+            strip(hand*1.05,3.35,0.16,0.055,-1.74,&TAIL);
+        }
+    }
+    if near {
+        s.block([-1.16,0.59,-1.81],[1.16,0.95,-1.67],&IRON);
+        s.block([-1.16,0.45,-1.88],[1.16,0.56,-1.66],&STEEL);
+        s.block([-0.22,0.65,-1.83],[0.22,0.86,-1.81],&ink([0.82,0.55,0.13],Stuff::Enamel));
+    }
+}
+
 fn lorry(near: bool) -> Solid {
     let mut s = Solid::default();
     s.block([-0.45, 0.55, -1.9], [0.45, 0.95, 6.0], &IRON.open(0.4));
+    cargo_doors(&mut s,near);
     // The box, ribbed, and the cab.
     s.block([-1.22, 0.95, -1.7], [1.22, 3.42, 4.05], &ink([0.60, 0.60, 0.57], Stuff::Paint));
     s.slab(&[[4.2, 0.70, 1.13], [4.2, 2.70, 1.08], [5.55, 2.72, 1.06], [6.05, 1.85, 1.10], [6.15, 0.62, 1.12]], &BODY, &BODY.open(0.85));
@@ -342,7 +380,7 @@ fn lorry(near: bool) -> Solid {
         s.wheels(&[0.0, 1.35, 4.9], 0.50, 1.18, 0.34, 10);
         for hand in [-1.0, 1.0] {
             s.block([0.85 * hand - 0.18, 0.80, 6.12], [0.85 * hand + 0.18, 1.02, 6.19], &LAMP);
-            s.block([0.95 * hand - 0.16, 0.76, -1.76], [0.95 * hand + 0.16, 0.92, -1.70], &TAIL);
+            s.block([0.95 * hand - 0.16, 0.72, -1.84], [0.95 * hand + 0.16, 0.89, -1.80], &TAIL);
             for k in 0..6 {
                 let z = -1.3 + k as f32 * 0.98;
                 let (a, b) = (1.22 * hand, 1.26 * hand);

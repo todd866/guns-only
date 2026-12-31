@@ -70,6 +70,35 @@ fn dash(v: f32, long: f32, every: f32, soft: f32) -> f32 {
   return mix(near, long / every, clamp(soft / every, 0.0, 1.0));
 }
 
+// Local repairs in survey coordinates. Road coordinates restart at map cuts.
+// Keep the longest cut and its filtered edge inside its ten metre cell.
+fn asphalt_mend(place: vec2f, grain: vec2f, fine: vec2f, wide: f32) -> vec2f {
+  let cell = floor(place*0.1);
+  let bits = mixed(vec2i(cell),836u);
+  if ((bits & 7u) < 3u) { return vec2f(0.); }
+  let jitter = vec2f(f32((bits>>3u)&255u),f32((bits>>11u)&255u))/255.-0.5;
+  let p = place-cell*10.-5.-jitter*2.6;
+  let q = select(p,p.yx,(bits & 0x80000u) != 0u);
+  let age = f32((bits>>20u)&63u)/63.;
+  let reach = 1.1+1.65*f32(bits>>26u)/63.;
+  let fade = 1.-smoothstep(0.13,0.60,wide);
+  let soft = max(wide,0.024);
+  if ((bits & 7u) >= 6u) {
+    // Newer mix is darker. The saw cut is roughest along the tarred rim.
+    let half_size = vec2f(0.42+0.65*age,reach);
+    let d = abs(q)-half_size;
+    let edge = max(d.x,d.y)+0.085*(fine.x-0.5)+0.055*(grain.y-0.5);
+    let fill = 1.-smoothstep(-soft,soft,edge);
+    let rim = stripe(edge,0.,0.042,soft);
+    return fade*vec2f(fill*(0.32-0.19*age+0.14*(fine.y-0.5)),rim);
+  }
+  // Frost splits meander across the older surface and peter out at both ends.
+  let span = 1.-smoothstep(0.64*reach,reach,abs(q.y));
+  let across = q.x+q.y*jitter.x+0.92*(grain.x-0.5)+0.26*(fine.y-0.5);
+  let seal = stripe(across,0.,0.025+0.035*age,soft);
+  return vec2f(0.,fade*span*seal);
+}
+
 // Same cells, interpolation and thresholds as guns_world::water::pool.
 fn water_depth(place: vec2f) -> f32 {
   let point = place / POOL_CELL;
@@ -139,6 +168,7 @@ fn driveway(p: vec2f) -> bool {
   var tracks = 0.0;
   var ice_track = 0.;
   var paint_mask = 0.0;
+  var tarred = 0.;
   // How much of what lies here is not under snow.
   var bared = 1.0;
   var relief = vec2f(0.);
@@ -185,6 +215,14 @@ fn driveway(p: vec2f) -> bool {
         }
         c *= 1.0 + close * (0.16 * (grain.r - 0.5) - 0.155 * path * (1.0 - edge));
         c = mix(c, vec3f(0.29, 0.25, 0.19), edge * (0.15 + 0.50 * wear) * close);
+      }
+      // Repairs sit under paint and winter cover, inside the kerbs.
+      if (look != DRIVE && wide < 0.60) {
+        let margin = select(0.35,1.56,look == STREET);
+        let pavement = 1.-smoothstep(w-margin-0.35,w-margin,ax);
+        let mend = asphalt_mend(place,grain,fine,wide)*pavement;
+        tarred = mend.y;
+        c *= 1.-mend.x-0.43*tarred;
       }
       // Milled pockets beyond the paint. Fade the repeated pattern before it
       // falls below two pixels, keeping a faint continuous band in the distance.
@@ -816,10 +854,8 @@ fn driveway(p: vec2f) -> bool {
     // lane seam. The dark tar narrows into the lane at distance.
     let seam = abs(abs(x) - (1.74 + 0.062 * chip.y + 0.16 * (grain.r - 0.5)));
     let seal = (1.0 - smoothstep(0.015, 0.04 + sx, seam)) * (1.0 - smoothstep(0.03, 0.14, sx));
-    let repair = abs(fract((place.x + 0.61 * place.y + 0.24 * chip.y + 0.67 * grain.g) / 31.7) - 0.5) * 31.7;
-    let tar = (1.0 - smoothstep(0.016, 0.052 + wide, repair)) * (1.0 - smoothstep(0.025,0.15,wide));
     let coverage = near * bared;
-    color *= 1.0 + coverage * (roughness - 0.35 * tar - 0.24 * seal) * (1.0 - 0.68 * paint_mask);
+    color *= 1.0 + coverage * (roughness - 0.24 * seal) * (1.0 - 0.68 * paint_mask);
     if (frame.road.x > 0.001) {
       // Tyres displace standing water. Low spots catch a broader sky
       // reflection, with sun highlights masked by terrain and car shadows.
@@ -837,7 +873,7 @@ fn driveway(p: vec2f) -> bool {
         let ripple = textureSampleLevel(tops,repeats,flow/3.7,log2(max(wide*138.,1.))).ba;
         wave = (ripple-0.5)*pool*(1.-smoothstep(0.04,0.26,wide))*0.112;
       }
-      let tilt = chip*mix(0.19,0.039,pool) + wave;
+      let tilt = chip*mix(0.19,0.039,pool)*(1.-0.55*tarred) + wave;
       let normal = normalize(n + vec3f(tilt.x,0.,tilt.y));
       let ray = normalize(in.p);
       let glancing = 1.0 - clamp(-dot(ray,normal),0.,1.);

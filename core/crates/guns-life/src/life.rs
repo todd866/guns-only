@@ -470,7 +470,24 @@ impl Life {
     }
     /// Where it will be in so many seconds, if nobody gets in its way.
     pub fn traffic_in(&self, seconds: f64) -> impl Iterator<Item = (Shape, V3, V3)> {
-        self.squares.iter().flat_map(|s| &s.cast.roads).flat_map(move |r| {
+        self.traffic_on(seconds, |_| true)
+    }
+
+    /// Traffic within horizontal reach of any driver. Each route ball encloses
+    /// every segment, so reject entire roads before interpolating their vehicles.
+    /// Keep the original road order even when both drivers share a street.
+    pub fn traffic_near<'a>(&'a self, drivers: &'a [V3], radius: f64) -> impl Iterator<Item = (Shape, V3, V3)> + 'a {
+        let close = move |at: V3, reach: f64| drivers.iter().any(|p| {
+            let (dx,dz) = (at.x-p.x,at.z-p.z);
+            dx*dx + dz*dz <= reach*reach
+        });
+        self.traffic_on(0.,move |r| close(r.route.centre,r.route.reach+radius))
+            .filter(move |(_,at,_)| close(*at,radius))
+    }
+
+    fn traffic_on<'a>(&'a self, seconds: f64, include: impl Fn(&Road) -> bool + 'a)
+        -> impl Iterator<Item = (Shape, V3, V3)> + 'a {
+        self.squares.iter().flat_map(|s| &s.cast.roads).filter(move |r| include(r)).flat_map(move |r| {
             r.vehicles.iter().map(move |v| {
                 let spot = r.route.at_time(self.time + v.ahead + seconds);
                 (v.shape, spot.at, spot.vel * v.pace)
@@ -561,6 +578,26 @@ mod tests {
         let (a, b) = (fly(true), fly(false));
         assert!(!a.0.is_empty() && a.1.len() > 10 && a.2.len() > 100, "{} {} {}", a.0.len(), a.1.len(), a.2.len());
         assert!(a == b);
+    }
+
+    #[test]
+    fn nearby_traffic_matches_a_full_scan_for_both_drivers() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world/alaska.gwr")).unwrap();
+        let mut life = Life::new(7,Arc::new(Prairie),V3::ZERO);
+        life.use_roads(Arc::new(Roads::read(&bytes).unwrap()));
+        life.people_round(v3(-38_527.,36.,-10_311.));
+        for time in [0.,19.,80.,271.] {
+            life.time = time;
+            let all: Vec<_> = life.traffic().collect();
+            let first = all[0].1;
+            let second = all.iter().find(|(_,p,_)| (p.x-first.x).abs()>500.).unwrap().1;
+            for drivers in [vec![first],vec![first,first],vec![first,second+V3::UP*500.]] {
+                let expected: Vec<_> = all.iter().copied().filter(|(_,p,_)|
+                    drivers.iter().any(|d| { let [e,n] = [p.x-d.x,p.z-d.z]; (e*e + n*n).sqrt() <= 128. })).collect();
+                assert!(!expected.is_empty() && expected.len()<all.len());
+                assert_eq!(life.traffic_near(&drivers,128.).collect::<Vec<_>>(),expected);
+            }
+        }
     }
 
     /// Real roads: everyone keeps to the road, on the right of it, and nobody leaps.

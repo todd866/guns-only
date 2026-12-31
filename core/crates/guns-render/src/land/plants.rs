@@ -735,10 +735,19 @@ impl Garden<'_> {
     #[allow(clippy::too_many_arguments)]
     fn plant(&self, p: [f64; 2], item: u8, scale: f32, color: Color, sunk: f32, reach: f32, in_wood: bool) -> Option<Plant> {
         let (height, spread, pointed, low_y, bush) = self.plants.sizes[item as usize];
-        let tall = height * scale;
-        if !self.places.free(p, (tall as f64 * 0.25).min(5.0)) {
+        // Keep the original clearance so changing season cannot move trees into buildings.
+        if !self.places.free(p, ((height * scale) as f64 * 0.25).min(5.0)) {
             return None;
         }
+        // The survey includes part of the canopy. Burying that much of a
+        // leafless crown leaves disconnected branch tips poking through snow.
+        // Fit the whole tree into the exposed height before measuring its
+        // footprint, downhill embed, bounds and contact shadow.
+        let bare = &self.plants.kinds.bare;
+        let (scale, sunk) = if sunk > 0. && (bare[0].contains(&item) || bare[1].contains(&item)) {
+            (scale * (1. - sunk), 0.)
+        } else { (scale, sunk) };
+        let tall = height * scale;
         let bits = hash(p[0] as i32, p[1] as i32, 960);
         let light = 0.62 + 0.62 * chance(bits);
         let (width, turn) = crown(bits, pointed);
@@ -958,5 +967,29 @@ mod tests {
             }
         }
         assert!(bushes_checked > 10, "expected bushes in sample squares, saw {bushes_checked}");
+
+        // At Hilltop, the first fork of a bare tree should stand above the
+        // snow and its roots below, even where the survey includes canopy.
+        let mut winter = plants;
+        winter.bare = true;
+        let mut checked = 0;
+        let (x,z) = ((-32_095. / SQUARE).floor() as i32, (-18_728. / SQUARE).floor() as i32);
+        for i in x-1..=x+1 {
+            for j in z-1..=z+1 {
+                let sq = winter.grow(i,j,0,&bed);
+                for (item, range) in &sq.groups {
+                    if !winter.kinds.bare[..2].iter().any(|pair| pair.contains(&(*item as u8))) { continue; }
+                    for tree in &sq.placed[range.clone()] {
+                        let [east,y,north] = tree.at;
+                        let h = ground.height(sq.corner.x + f64::from(east), sq.corner.z + f64::from(north)) as f32;
+                        assert!(y < h && y + 0.20 * tree.tall > h, "bare stem at {east}, {north} buried by {} of {} m", h-y, tree.tall);
+                        assert!(sq.shades.iter().any(|s| s.from == [east,north] && s.shown > 0.));
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 10, "only {checked} bare trees at Hilltop");
+        eprintln!("Hilltop: {checked} bare trees with rooted stems and contact shade");
     }
 }

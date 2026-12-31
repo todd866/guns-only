@@ -365,9 +365,6 @@ impl Screen {
         }
         app.prepare_live_frame(&mut self.renderer);
         let was = self.pace.share();
-        if self.shown == 0 && app.panes() == 1 && app.driving().is_some() {
-            self.pace.start_drive(cfg!(target_os = "tvos"),size);
-        }
         let switching = (app.panes() > 1) != self.alone.is_some();
         let transition = switching.then(Instant::now);
         if switching {
@@ -380,6 +377,10 @@ impl Screen {
                     self.pace.for_more()
                 }
             };
+        }
+        // A drive can start after the opening or after the second player leaves.
+        if app.panes() == 1 && app.driving().is_some() {
+            self.pace.start_drive(cfg!(target_os = "tvos"),size);
         }
         if self.alone.is_some() && size.0 > 0 && size.1 > 0 {
             self.pace.shared_display(cfg!(target_os = "tvos"), size, app.rally().is_some());
