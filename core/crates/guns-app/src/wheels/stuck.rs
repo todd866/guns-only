@@ -45,6 +45,9 @@ pub struct Now {
     pub power: bool,
     pub made: f64,
     pub at: [f64; 2],
+    /// On paving: a road, a runway or concrete. The map has woods down to the metre beside a road and over it, so a car
+    /// that rests there is not lost among trees.
+    pub on_road: bool,
     pub roof: bool,
     pub water: bool,
     pub trees: bool,
@@ -76,7 +79,7 @@ impl Stuck {
             Way::Roof
         } else if now.water && now.made < 1.0 {
             Way::Water
-        } else if now.trees && now.made < 1.0 {
+        } else if now.trees && now.made < 1.0 && !now.on_road {
             Way::Trees
         } else if self.since < 0.75 && far < 1.0 {
             Way::Wheels
@@ -128,7 +131,7 @@ mod tests {
         itself
     }
 
-    const STILL: Now = Now { power: false, made: 0.0, at: [0.0; 2], roof: false, water: false, trees: false };
+    const STILL: Now = Now { power: false, made: 0.0, at: [0.0; 2], on_road: false, roof: false, water: false, trees: false };
 
     #[test]
     fn each_way_shows_its_line_after_three_seconds() {
@@ -144,6 +147,23 @@ mod tests {
             seconds(&mut stuck, now, 0.2);
             assert!(stuck.line() && stuck.way == way, "{now:?}");
         }
+    }
+
+    /// A car at rest on a road that runs through trees is not stuck. One whose wheels turn and make no way is, there too.
+    #[test]
+    fn a_car_at_rest_on_a_road_through_trees_is_not_stuck() {
+        let mut stuck = Stuck::default();
+        let among = Now { trees: true, on_road: true, ..STILL };
+        seconds(&mut stuck, among, 60.0);
+        assert_eq!((stuck.way, stuck.line()), (Way::Free, false));
+        seconds(&mut stuck, Now { on_road: false, ..among }, 3.1);
+        assert_eq!((stuck.way, stuck.line()), (Way::Trees, true));
+        // And back on the road it is not, and the line goes.
+        seconds(&mut stuck, among, 0.1);
+        assert!(!stuck.line());
+        // Held by something while the wheels turn: the driver cannot see what, and is shown the way out.
+        seconds(&mut stuck, Now { power: true, ..among }, 3.1);
+        assert_eq!((stuck.way, stuck.line()), (Way::Wheels, true));
     }
 
     #[test]

@@ -200,7 +200,12 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
     var shape = vec3f(0.80, -0.15, 0.92);
     switch (car_sort(b)) { case 1u: { shape = vec3f(1.0, -0.45, 1.3); } case 2u: { shape = vec3f(0.56, 0.30, 1.2); } default: {} }
     let drawn_in = vec2f(select(select(0.80, 0.95, car_sort(b) == 1u && q.x < 0.0), 1.0, q.y == 0.0), select(0.86, 1.0, q.y == 0.0));
-    q = vec3f(q.x * shape.x * drawn_in.x + shape.y, q.y * shape.z, q.z * drawn_in.y);
+    // The bonnet falls away before the windscreen, so its foot reaches down to it.
+    q = vec3f(q.x * shape.x * drawn_in.x + shape.y, select(q.y * shape.z, -0.2, q.y == 0.0), q.z * drawn_in.y);
+  }
+  if (build == CAR && q.y > 0.0) {
+    // The sides lean in, the bonnet slopes, and both ends round off at the top.
+    q = vec3f(q.x * select(0.95, 0.93, q.x > 0.0), q.y * select(0.97, 0.80, q.x > 0.0), q.z * 0.92);
   }
   if (build == MAST) {
     // Drawn in to a point, so that it reads as a lattice from afar.
@@ -267,6 +272,7 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
     color = paints[min(3u,u32(4.0*a))];
     if (kind.y == 26u && b > 0.42) { color = vec3f(0.90,0.88,0.81); }
   }
+  if (build == CABIN) { color = wall_color(CAR, a, b); }
   if (kind.y >= 33u && kind.y <= 35u) { wall.w = f32(kind.y); }
   if (kind.y == 31u || kind.y == 32u) {
     color = mix(vec3f(0.65,0.12,0.07),vec3f(0.06,0.39,0.45),step(0.5,a));
@@ -581,9 +587,7 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
         albedo = mix(albedo, vec3f(0.65, 0.64, 0.60), band(y, 0.56, 0.07, wide) * band(u, 0.92, 0.16, wide));
       }
     } else if (in.build == CABIN) {
-      // Sky-reflecting car cabin glass with painted roof pillars at the corners.
-      let pillar = max(band(u, 0.0, 0.18, wide), band(u, in.wall.x, 0.18, wide));
-      glass = 1.0 - pillar * 0.9;
+      glass = 1.0;
     } else if (in.build == HOUSE || in.build == TRAILER) {
       let trim = select(vec3f(0.68, 0.67, 0.63), vec3f(0.22, 0.20, 0.18), in.wall.w > 0.78);
       if (RICH) {
@@ -855,6 +859,20 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
     albedo *= 0.66;
     glass = 0.26 * evening();
   }
+  if (in.build == CABIN && !roof) {
+    // Dark glass in a painted frame: a rail over it, a pillar at each corner and one between the doors.
+    let u = in.at.x;
+    let ends = max(band(u, 0.0, 0.11, wide), band(u, in.wall.x, 0.11, wide));
+    let doors = band(u, in.wall.x * 0.52, 0.05, wide) * step(2.0, in.wall.x);
+    let pane = band(in.at.y, 0.21, 0.19, wide) * (1.0 - max(ends, doors));
+    albedo = mix(albedo, vec3f(0.018, 0.022, 0.026), pane);
+    glass = pane;
+  }
+  if ((in.build == CABIN || in.build == CAR) && !roof && in.wall.w > 0.30) {
+    // The edge of the snow that lies on it.
+    let lip = band(in.at.y, in.wall.y, select(0.05, 0.04, in.build == CAR), wide);
+    albedo = mix(albedo, SNOW * 0.90, lip * land.look.w);
+  }
   if (roof && land.look.w > 0.0) {
     // A winter's snow, settled in soft folds, thin along the ridge and gone in places where the wind or the heat has had it.
     let fold = textureSampleLevel(strokes, repeats, in.at / vec2f(21.0, 13.0) + in.wall.w * 7.0, log2(max(wide * 39.0, 1.0))).rg;
@@ -864,7 +882,9 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
       // Broad folds stay visible after the shingle courses have faded.
       albedo *= 0.96 + 0.08 * fold.r;
     } else {
-      albedo = snowed(albedo, n.y, 0.96 * (1.0 - 0.85 * thin));
+      // Some of the cars have been out today.
+      let out = (in.build == CAR || in.build == CABIN) && in.wall.w <= 0.30;
+      albedo = snowed(albedo, n.y, 0.96 * (1.0 - 0.85 * thin) * select(1.0, 0.12, out));
     }
     n = normalize(n + vec3f(fold.r - 0.5, 0.0, fold.g - 0.5) * 0.55 * (1.0 - smoothstep(0.3, 2.5, wide)));
   }

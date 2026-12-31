@@ -386,7 +386,7 @@ mod tests {
     fn long_and_undrawable_ones_are_found() {
         let long = told(&format!("== day 1\n{FLY}[a]\n{HEAD}\n{}\n[a/p]\n\nshort\n", "word ".repeat(400)), None);
         assert!(long.contains("a is too long for a phone held upright") && long.contains("a phone on its side"), "{long}");
-        assert!(told(&format!("== day 1\n{FLY}[a]\n{HEAD}\nñ\n"), None).contains("cannot draw: ñ"));
+        assert!(told(&format!("== day 1\n{FLY}[a]\n{HEAD}\nЖ\n"), None).contains("cannot draw: Ж"));
     }
 
     #[test]
@@ -397,7 +397,7 @@ mod tests {
         assert!(told(&on("[two]\nneeds: lost\n\nDEE: Hm.\n"), None).contains("radio s: two needs lost"));
         assert!(told(&on("[two]\ndays: 1\nneeds: opened:2/a\n\nDEE: Hm.\n"), None).contains("two is never sent"));
         assert!(told(&on(&format!("[two]\n\nDEE: {}\n", "word ".repeat(250))), None).contains("60 is the most"));
-        assert!(told(&on("[two]\n\nDEE: ñ\n"), None).contains("cannot draw: ñ"));
+        assert!(told(&on("[two]\n\nDEE: Ж\n"), None).contains("cannot draw: Ж"));
         let list = [("why".to_string(), "Why?".to_string())];
         assert!(told(&on(""), Some(&list)).contains("has 1 of 3 pieces"), "a programme counts itself");
         let twice = [Piece { question: "why".into(), kind: "radio" }];

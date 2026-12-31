@@ -559,6 +559,12 @@ impl Near {
             })
     }
 
+    /// Whether a point stands on paving: a road, a runway or the great areas of concrete. A car at rest there is not lost
+    /// among trees, whatever the map says grows over the road: see `stuck`.
+    pub(super) fn paved_here(&self, p: [f64; 2], land: &dyn Land) -> bool {
+        self.forecourt.is_some_and(|f| f.paved(p)) || self.is_laid(p, land) || self.road(p).is_some()
+    }
+
     /// The road it is on, if it is on one: which, and how far from its middle.
     pub fn road(&self, p: [f64; 2]) -> Option<usize> {
         self.strips

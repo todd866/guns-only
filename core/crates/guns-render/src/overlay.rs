@@ -3,11 +3,17 @@
 //! A separate pass with nothing shared, so that instruments stay sharp whatever size the scene is
 //! drawn at, and nothing in the scene can cover them.
 
+use std::borrow::Cow;
+
 use crate::gpu::Gpu;
 use crate::lettering;
+use crate::typeface::{self, UNIT};
 use crate::wgpu;
 
 /// One straight line with round ends, or a box when it has corners, in pixels from the top left. Colour is linear light.
+/// A third kind is a letter of the typeface: [`Stroke::corner`] is [`LETTER`] and more, by the glyph's number, `ends`
+/// is the box of its cell and `width` its height. It is one more instance, so that everything is drawn in the order
+/// it was drawn in.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct Stroke {
@@ -15,6 +21,19 @@ struct Stroke {
     width: f32,
     color: [f32; 4],
     corner: f32,
+}
+
+/// What is added to a glyph's number to say a stroke is that letter.
+const LETTER: f32 = 4096.0;
+/// The four buttons of a pad, as [`Overlay::text`] draws them.
+const BUTTONS: [char; 4] = ['Ⓐ', 'Ⓑ', 'Ⓧ', 'Ⓨ'];
+/// How wide a button is, in capitals.
+const BUTTON: f32 = 1.3;
+
+impl Stroke {
+    fn is_letter(&self) -> bool {
+        self.corner >= LETTER
+    }
 }
 
 /// Everything to draw this frame. Places are in units of which 1080 fill the height, from the top
@@ -36,6 +55,16 @@ pub struct Overlay {
 }
 
 pub const HEIGHT: f32 = 1080.0;
+
+/// How the game shows a line of words before it is set. The renderer knows nothing of sentences: the game hands
+/// this over once with [`set_shown`], and until then every line is set as it is written.
+pub type Shown = fn(&str) -> Cow<'_, str>;
+static SHOWN: std::sync::RwLock<Option<Shown>> = std::sync::RwLock::new(None);
+
+/// See [`Shown`].
+pub fn set_shown(shown: Shown) {
+    *SHOWN.write().unwrap_or_else(|e| e.into_inner()) = Some(shown);
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
@@ -59,6 +88,16 @@ impl Overlay {
     }
 
     /// Nothing is written there yet: left, top, right and bottom.
+    /// Every box with corners drawn so far, as [`Overlay::labels`] gives words: left, top, right and bottom in the units of
+    /// [`Overlay::width`], then its ink. A test finds the row a line stands in by these.
+    pub fn panels(&self) -> impl Iterator<Item = ([f32; 4], Ink)> + '_ {
+        self.strokes.iter().filter(|s| !s.is_letter() && s.corner > 0.0).map(|s| {
+            // A box is kept as its line through the middle and how thick it is.
+            let ([x0, _, x1, y], half) = (s.ends, s.width * 0.5);
+            ([x0 / self.scale, (y - half) / self.scale, x1 / self.scale, (y + half) / self.scale], s.color)
+        })
+    }
+
     pub fn is_clear(&self, [l, t, r, b]: [f32; 4]) -> bool {
         self.labels.iter().all(|(_, [left, top, right, bottom])| *left >= r || *right <= l || *top >= b || *bottom <= t)
     }
@@ -102,9 +141,17 @@ impl Overlay {
     pub fn bounds(&self) -> [f32; 4] {
         self.strokes.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, s| {
             let ([x0, y0, x1, y1], half) = (s.ends, s.width * 0.5);
+            if s.is_letter() {
+                return [b[0].min(x0), b[1].min(y0), b[2].max(x1), b[3].max(y1)];
+            }
             let past = if s.corner != 0.0 { 0.0 } else { half };
             [b[0].min(x0.min(x1) - past), b[1].min(y0.min(y1) - half), b[2].max(x0.max(x1) + past), b[3].max(y0.max(y1) + half)]
         })
+    }
+
+    /// How many strokes are drawn this frame, and how many of them are letters.
+    pub fn counted(&self) -> (usize, usize) {
+        (self.strokes.len(), self.strokes.iter().filter(|s| s.is_letter()).count())
     }
 
     pub fn line(&mut self, from: [f32; 2], to: [f32; 2], width: f32, ink: Ink) {
@@ -131,6 +178,32 @@ impl Overlay {
         }
     }
 
+    /// A filled shape with straight sides, drawn a pixel row at a time, so that it is right at any size and on any
+    /// display. Its sides are not antialiased: it is for the icons, which are never thin.
+    pub fn polygon(&mut self, points: &[[f32; 2]], ink: Ink) {
+        let s = self.scale;
+        let px: Vec<[f32; 2]> = points.iter().map(|p| [p[0] * s, p[1] * s]).collect();
+        let Some(top) = px.iter().map(|p| p[1]).reduce(f32::min) else { return };
+        let bottom = px.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        let mut y = top.floor() + 0.5;
+        while y <= bottom {
+            // Where this row crosses the shape's sides: between one crossing and the next it is inside.
+            let mut cuts = Vec::new();
+            for (a, b) in px.iter().zip(px.iter().cycle().skip(1)) {
+                if (a[1] <= y && b[1] > y) || (b[1] <= y && a[1] > y) {
+                    cuts.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+                }
+            }
+            cuts.sort_by(f32::total_cmp);
+            for pair in cuts.as_chunks::<2>().0 {
+                if pair[1] - pair[0] > 0.5 {
+                    self.strokes.push(Stroke { ends: [pair[0], y, pair[1], y], width: 1.0, color: ink, corner: 0.0 });
+                }
+            }
+            y += 1.0;
+        }
+    }
+
     /// A filled box with rounded corners.
     pub fn panel(&mut self, top_left: [f32; 2], size: [f32; 2], corner: f32, ink: Ink) {
         let s = self.scale;
@@ -152,15 +225,101 @@ impl Overlay {
 
     /// Whether [`Overlay::text`] has anything to draw for this letter.
     pub fn draws(letter: char) -> bool {
-        lettering::draws(letter)
+        typeface::face().is_none_or(|face| face.draws(letter)) || lettering::draws(letter)
     }
 
+    /// How wide [`Overlay::text`] makes this line.
     pub fn text_width(text: &str, height: f32) -> f32 {
+        let shown = SHOWN.read().unwrap_or_else(|e| e.into_inner()).map(|shown| shown(text));
+        Self::as_written_width(shown.as_deref().unwrap_or(text), height)
+    }
+
+    /// How wide a line is set as it is written, as [`Overlay::as_written`] sets it.
+    pub fn as_written_width(text: &str, height: f32) -> f32 {
+        match typeface::face() {
+            Some(face) if !text.chars().any(Self::is_button) => face.wide(text) * height / face.cap as f32,
+            Some(face) => {
+                let cap = height / face.cap as f32;
+                text.split(Self::is_button).enumerate().map(|(i, run)| face.wide(run) * cap + if i > 0 { BUTTON * height } else { 0.0 }).sum()
+            }
+            None => Self::figures_width(text, height),
+        }
+    }
+
+    /// One of the four buttons of a pad, which are drawn and not set.
+    pub fn is_button(letter: char) -> bool {
+        BUTTONS.contains(&letter)
+    }
+
+    /// Words in the typeface, their capitals `height` tall and standing on `y`, with the four buttons as round
+    /// keys. Until a shell hands the typeface over, they are drawn as [`Overlay::figures`].
+    pub fn text(&mut self, text: &str, at: [f32; 2], align: Align, height: f32, ink: Ink) {
+        let shown = SHOWN.read().unwrap_or_else(|e| e.into_inner()).map(|shown| shown(text));
+        self.as_written(shown.as_deref().unwrap_or(text), at, align, height, ink);
+    }
+
+    /// The same, set exactly as written: for a key cap, a plate or a sign, which keep their capitals.
+    pub fn as_written(&mut self, text: &str, at: [f32; 2], align: Align, height: f32, ink: Ink) {
+        let Some(face) = typeface::face() else { return self.figures(text, at, align, height, ink) };
+        let wide = Self::as_written_width(text, height);
+        let mut pen = at[0] - wide * [0.0, 0.5, 1.0][align as usize];
+        self.labels.push((text.to_owned(), [pen, at[1] - height, pen + wide, at[1]]));
+        self.record_text(height, [pen, at[1] - height, pen + wide, at[1]]);
+        let mut buttons = text.chars().filter(|c| Self::is_button(*c));
+        for (i, run) in text.split(Self::is_button).enumerate() {
+            if i > 0 {
+                pen += self.button(pen, at[1], height, buttons.next(), ink);
+            }
+            pen += self.run(face, run, pen, at[1], height, ink);
+        }
+    }
+
+    /// A run of letters in the typeface from `left`, standing on `y`: how wide it is.
+    fn run(&mut self, face: &typeface::Face, text: &str, left: f32, y: f32, height: f32, ink: Ink) -> f32 {
+        let (unit, s) = (height / face.cap as f32, self.scale);
+        let texel = unit * UNIT / face.em as f32;
+        let (placed, wide) = face.set(text);
+        for p in placed {
+            let g = &face.glyphs[p.glyph as usize];
+            // The cell's bottom stands `foot` below the line (`foot` is negative) and it is `high` texels tall.
+            let (x, top) = (left + (p.x + g.left as f32) * unit, y - height + (p.y - g.foot as f32) * unit - f32::from(g.high) * texel);
+            let (w, h) = (g.wide as f32 * texel, g.high as f32 * texel);
+            self.strokes.push(Stroke { ends: [x, top, x + w, top + h].map(|v| v * s), width: h * s, color: ink, corner: LETTER + f32::from(p.glyph) });
+        }
+        wide * unit
+    }
+
+    /// A round white key with its letter in it, or with [`Overlay::by_place`] the four keys as they lie and the one
+    /// asked for full. It stands on the line `y` from `left`, and is [`BUTTON`] capitals wide.
+    fn button(&mut self, left: f32, y: f32, height: f32, letter: Option<char>, ink: Ink) -> f32 {
+        let alpha = ink[3];
+        let (key, dark) = ([0.93, 0.94, 0.96, alpha], [0.02, 0.05, 0.08, alpha]);
+        let (across, middle) = (BUTTON * height, [left + BUTTON * height * 0.5, y - height * 0.5]);
+        if self.by_place {
+            // Round a pad: Y above, A below, B to the right and X to the left.
+            for (place, [dx, dy]) in [(Some('Ⓨ'), [0.0, -1.0]), (Some('Ⓐ'), [0.0, 1.0]), (Some('Ⓑ'), [1.0, 0.0]), (Some('Ⓧ'), [-1.0, 0.0])] {
+                let (r, full) = (height * 0.27, place == letter);
+                let at = [middle[0] + dx * height * 0.37 - r, middle[1] + dy * height * 0.37 - r];
+                self.panel(at, [2.0 * r, 2.0 * r], r, if full { key } else { [0.93, 0.94, 0.96, alpha * 0.22] });
+            }
+        } else {
+            let r = across * 0.5;
+            self.panel([left, middle[1] - r], [across, across], r, key);
+            // The letter of the key, without its ring: A stands 0x2475 after the circled A.
+            let letter = char::from_u32(letter.unwrap_or('Ⓐ') as u32 - 0x2475).unwrap_or('A');
+            let (tall, face) = (height * 0.6, typeface::face().expect("a button is drawn with the typeface"));
+            let word = letter.to_string();
+            self.run(face, &word, middle[0] - Self::text_width(&word, tall) * 0.5, middle[1] + tall * 0.5, tall, dark);
+        }
+        across
+    }
+
+    pub fn figures_width(text: &str, height: f32) -> f32 {
         lettering::width(text) * height
     }
 
-    /// Letters whose capitals are `height` tall, standing on `y`.
-    pub fn text(&mut self, text: &str, at: [f32; 2], align: Align, height: f32, ink: Ink) {
+    /// Figures in the line lettering, made for instruments: their capitals `height` tall and standing on `y`.
+    pub fn figures(&mut self, text: &str, at: [f32; 2], align: Align, height: f32, ink: Ink) {
         let wide = lettering::width(text) * height;
         let left = at[0] - wide * [0.0, 0.5, 1.0][align as usize];
         self.labels.push((text.to_owned(), [left, at[1] - height, left + wide, at[1]]));
@@ -174,7 +333,7 @@ impl Overlay {
     /// Stroke lettering on a plane seen from an angle. Map the pen and the
     /// four corners of the word through the same projection as its bezel.
     pub fn text_on_plane(&mut self, text: &str, centre: [f32;2], height: f32, ink: Ink, map: impl Fn([f32;2])->[f32;2]) {
-        let half = Self::text_width(text,height)*0.5;
+        let half = Self::figures_width(text,height)*0.5;
         let [x,y] = centre;
         let [a,b,c,d] = [[x-half,y-height*0.5],[x+half,y-height*0.5],[x-half,y+height*0.5],[x+half,y+height*0.5]].map(&map);
         let size = |p: [f32;2],q: [f32;2]| (p[0]-q[0]).hypot(p[1]-q[1]);
@@ -203,7 +362,7 @@ impl Overlay {
         let mut i = 0;
         self.strokes.retain_mut(|s| {
             i += 1;
-            if i <= from { return true; }
+            if i <= from || s.is_letter() { return true; }
             let h = s.width*0.5;
             let [x,y,u,v] = s.ends;
             let (dx,dy) = (u-x,v-y);
@@ -235,7 +394,7 @@ impl Overlay {
         let end = self.strokes.len();
         for start in (from..end).step_by(group) {
             let next = (start + group).min(end);
-            if self.strokes[start..next].iter().all(outside) {
+            if self.strokes[start..next].iter().all(|s| !s.is_letter() && outside(s)) {
                 if keep != start { self.strokes.copy_within(start..next, keep); }
                 keep += next - start;
             }
@@ -256,7 +415,7 @@ impl Overlay {
     /// Keep the outline visible even on a small framebuffer in bright sun.
     pub fn outline_since(&mut self, from: usize, ink: Ink, edge: f32) {
         let under: Vec<Stroke> =
-            self.strokes[from..].iter().filter(|s| s.corner >= 0.).map(|s| Stroke { width: s.width + edge, color: ink, ..*s }).collect();
+            self.strokes[from..].iter().filter(|s| s.corner >= 0. && !s.is_letter()).map(|s| Stroke { width: s.width + edge, color: ink, ..*s }).collect();
         self.strokes.splice(from..from, under);
     }
 
@@ -266,7 +425,7 @@ impl Overlay {
         let end = self.mark();
         if end == from { return; }
         assert!(self.projection.is_none());
-        for stroke in &mut self.strokes[from..] {
+        for stroke in &mut self.strokes[from..].iter_mut().filter(|s| !s.is_letter()) {
             stroke.color[0] = intensity(stroke.color).clamp(0.0, 1.0);
         }
         self.projection = Some((from as u32..end as u32, drive.clamp(0.0, 1.0)));
@@ -324,10 +483,20 @@ pub struct OverlayPass {
     project: wgpu::RenderPipeline,
     plate: Option<Plate>,
     tiles: Tiles,
+    /// The display, then what the shader needs to find a letter in the atlas. Written afresh each frame, the letters once.
     screen: wgpu::Buffer,
     group: wgpu::BindGroup,
     strokes: wgpu::Buffer,
+    layout: wgpu::BindGroupLayout,
+    fine: wgpu::Sampler,
+    /// The typeface's atlas, once a shell has handed the typeface over. Until then a blank texel is bound.
+    atlas: Option<wgpu::Texture>,
 }
+
+/// How many letters the shader can be told of. A file with more is not read.
+const CELLS: usize = 256;
+/// Where the letters' cells are written in the display's buffer: after its four vectors.
+const CELLS_AT: usize = 64;
 
 /// Reuse a single byte per pixel. There is no copy or readback of the scene.
 struct Plate {
@@ -353,6 +522,7 @@ impl Tiles {
         self.rects.clear();
         let tile = |p: f32| p as u32 / SIDE;
         for s in lines {
+            if s.is_letter() { continue; }
             let [x,y,u,v] = s.ends;
             let r = s.width * 0.5 + 1.0;
             // Reject the part of the last tile beyond the actual viewport as well.
@@ -379,28 +549,51 @@ impl OverlayPass {
         ]);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("overlay"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
         });
         let screen = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("overlay size"),
-            size: 32,
+            size: (CELLS_AT + CELLS * 16) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("overlay"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: screen.as_entire_binding() }],
+        let fine = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("overlay atlas"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
         });
+        let (_, group) = Self::atlased(gpu, &layout, &fine, &screen, 1, 1, &[255]);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("overlay"),
             bind_group_layouts: &[Some(&layout)],
@@ -475,8 +668,59 @@ impl OverlayPass {
             }),
             multiview_mask: None, cache: None,
         });
-        OverlayPass { pipeline, expose, project, plate: None, tiles: Tiles::default(), screen, group,
-            strokes: stroke_buffer(gpu, 64 << 10) }
+        OverlayPass { pipeline, expose, project, plate: None, tiles: Tiles::default(), screen, group, layout, fine,
+            strokes: stroke_buffer(gpu, 64 << 10), atlas: None }
+    }
+
+    /// A texture of `wide` by `high` bytes and a group that joins it to the display's buffer.
+    fn atlased(gpu: &Gpu, layout: &wgpu::BindGroupLayout, fine: &wgpu::Sampler, screen: &wgpu::Buffer, wide: u32, high: u32, bytes: &[u8])
+        -> (wgpu::Texture, wgpu::BindGroup) {
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("overlay atlas"),
+            size: wgpu::Extent3d { width: wide.max(1), height: high.max(1), depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            bytes,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(wide.max(1)), rows_per_image: Some(high.max(1)) },
+            wgpu::Extent3d { width: wide.max(1), height: high.max(1), depth_or_array_layers: 1 },
+        );
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("overlay"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: screen.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(fine) },
+            ],
+        });
+        (texture, group)
+    }
+
+    /// Bring the typeface to the card the first frame it is there.
+    fn bring_typeface(&mut self, gpu: &Gpu) {
+        if self.atlas.is_some() {
+            return;
+        }
+        let Some(face) = typeface::face() else { return };
+        let (wide, high) = face.atlas;
+        let (texture, group) = Self::atlased(gpu, &self.layout, &self.fine, &self.screen, wide as u32, high as u32, &face.bytes);
+        // What tells a letter's texels from its box on the screen, then every letter's cell.
+        let mut cells = vec![0.0f32; CELLS * 4];
+        for (i, g) in face.glyphs.iter().enumerate() {
+            cells[i * 4..i * 4 + 4].copy_from_slice(&[g.x as f32, g.y as f32, g.wide as f32, g.high as f32]);
+        }
+        let face = [UNIT / face.em as f32, face.spread, wide as f32, high as f32];
+        gpu.queue.write_buffer(&self.screen, 32, bytemuck::bytes_of(&face));
+        gpu.queue.write_buffer(&self.screen, CELLS_AT as u64, bytemuck::cast_slice(&cells));
+        (self.atlas, self.group) = (Some(texture), group);
     }
 
     fn expose(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, size: (u32,u32), lines: std::ops::Range<u32>) {
@@ -506,6 +750,7 @@ impl OverlayPass {
         if overlay.is_empty() {
             return;
         }
+        self.bring_typeface(gpu);
         let bytes: &[u8] = bytemuck::cast_slice(&overlay.strokes);
         let offset = bytes.len() as u64;
         let rects = if let Some((lines, _)) = &overlay.projection {
@@ -597,8 +842,13 @@ mod tests {
     #[test]
     fn text_keeps_to_its_side() {
         let mut o = Overlay::new((1920, 1080));
-        o.text("400 KT", [900.0, 500.0], Align::Right, 30.0, [1.0; 4]);
+        o.figures("400 KT", [900.0, 500.0], Align::Right, 30.0, [1.0; 4]);
         assert!(!o.is_empty() && o.strokes.iter().all(|s| s.ends[0] <= 900.1 && s.ends[2] <= 900.1));
+        // A line of the typeface ends its ink there too: its cells may reach a few texels past it, and no more.
+        let face = shipped_typeface();
+        o.text("400 KT", [900.0, 500.0], Align::Right, 30.0, [1.0; 4]);
+        let texel = 30.0 / face.cap as f32 * UNIT / face.em as f32 * o.scale;
+        assert!(o.labels()[0].1[2] <= 900.1 && o.strokes.iter().all(|s| s.ends[2] <= 900.1 + (face.spread + 1.0) * texel));
     }
 
     #[test]
@@ -620,7 +870,7 @@ mod tests {
         for size in [(852,393),(1440,900),(1920,1080)] {
             let mut normal = Overlay::new(size);
             let mut tilted = Overlay::new(size);
-            normal.text("416", [900.0,510.0], Align::Middle,20.0,[1.0;4]);
+            normal.figures("416", [900.0,510.0], Align::Middle,20.0,[1.0;4]);
             tilted.text_on_plane("416",[900.0,500.0],20.0,[1.0;4],warp);
             let [l,t,r,b] = tilted.text_bounds();
             assert_eq!(normal.mark(),tilted.mark());
@@ -632,6 +882,131 @@ mod tests {
                     assert!(x>=l-0.001 && y>=t-0.001 && x<=r+0.001 && y<=b+0.001);
                 }
             }
+        }
+    }
+
+    /// The typeface as the game ships it, built in.
+    pub(crate) fn shipped_typeface() -> &'static typeface::Face {
+        typeface::face().expect("the typeface as it was baked")
+    }
+
+    #[test]
+    fn a_letter_is_one_stroke_and_fewer_than_the_lines_it_takes() {
+        let face = shipped_typeface();
+        let line = "HAMBURGEFONTSIV 0123 ÀÉÎÕ";
+        let wanted: usize = line.chars().filter(|c| face.draws(*c)).map(|c| 1 + usize::from(face.mark(c).is_some())).sum();
+        let heights = [9.0, 14.0, 24.0, 60.0, 200.0];
+        for size in [(1280, 720), (1920, 1080), (3840, 2160)] {
+            let mut o = Overlay::new(size);
+            let mut lines = Overlay::new(size);
+            for (i, height) in heights.into_iter().enumerate() {
+                let at = [40.0, height + 20.0 + i as f32 * 260.0];
+                o.text(line, at, Align::Left, height, [1.0; 4]);
+                lines.figures(line, at, Align::Left, height, [1.0; 4]);
+            }
+            let (strokes, letters) = o.counted();
+            assert_eq!((strokes, letters), (heights.len() * wanted, heights.len() * wanted), "{size:?}");
+            assert!(letters < lines.counted().0, "{size:?}: {letters} letters against {} lines", lines.counted().0);
+            // Each letter's box is its cell; a capital is as tall as was asked for and stands on the line.
+            let s = o.scale;
+            let h = &face.glyphs[face.glyph('H').unwrap() as usize];
+            for (i, (_, [left, top, right, bottom])) in o.labels().iter().enumerate() {
+                let height = heights[i];
+                assert!(((bottom - top) - height).abs() < 1e-4 && right > left, "{size:?} {height}");
+                let unit = height / face.cap as f32 * s;
+                let texel = unit * UNIT / face.em as f32;
+                let past = (face.spread + 1.0) * texel;
+                for stroke in &o.strokes[i * wanted..(i + 1) * wanted] {
+                    let g = &face.glyphs[(stroke.corner - LETTER) as usize];
+                    assert!((stroke.width - f32::from(g.high) * texel).abs() < 1e-3, "{size:?}: a cell {:?} is not as tall as it is drawn", g.code);
+                    assert!((stroke.ends[2] - stroke.ends[0] - f32::from(g.wide) * texel).abs() < 1e-3);
+                    assert!(stroke.ends[0] >= left * s - past && stroke.ends[2] <= right * s + past, "{size:?}: {} is outside its line", g.code);
+                    // A mark stands over its letter, less than a capital above the line.
+                    let above = if g.code >= 0x300 && g.code < 0x370 { height * s } else { 3.0 * past };
+                    assert!(stroke.ends[1] >= top * s - above, "{size:?}: {} is above its line", g.code);
+                }
+                let first = &o.strokes[i * wanted];
+                // Its cell holds the spread round the ink, less a texel where the bake rounded inwards.
+                let (ink_top, ink_foot) = (first.ends[1] + face.spread * texel, first.ends[1] + f32::from(h.high) * texel - face.spread * texel);
+                assert!((top * s - 1.5 * texel..=top * s + 1.5 * texel).contains(&ink_top) && (bottom * s - 1.5 * texel..=bottom * s + 1.5 * texel).contains(&ink_foot),
+                    "{size:?} {height}: H's ink is {} over the top and {} under the line", ink_top - top * s, ink_foot - bottom * s);
+            }
+        }
+    }
+
+    #[test]
+    fn a_button_is_a_round_key_and_by_place_it_is_the_four_as_they_lie() {
+        let _ = shipped_typeface();
+        for by_place in [false, true] {
+            let mut o = Overlay::new((1920, 1080));
+            o.by_place = by_place;
+            let height = 30.0;
+            o.text("Ⓐ RESUME", [100.0, 300.0], Align::Left, height, [1.0; 4]);
+            assert!((Overlay::text_width("Ⓐ RESUME", height) - (BUTTON * height + Overlay::text_width("RESUME", height))).abs() < 1e-3);
+            assert_eq!(o.labels()[0].0, "Ⓐ RESUME");
+            // The key is round and full, inside the line's height and a little over, and it is drawn before its letter.
+            let keys: Vec<&Stroke> = o.strokes.iter().filter(|s| !s.is_letter() && s.corner > 0.0).collect();
+            assert!(!keys.is_empty());
+            for key in &keys {
+                assert!((key.corner * 2.0 - key.width).abs() < 1e-3 && (key.ends[2] - key.ends[0] - key.width).abs() < 1e-3, "round");
+                // It stands a third of a capital above the line and a sixth below it: a key is bigger than a letter.
+                assert!(key.ends[1] >= (300.0 - height * 1.151) * o.scale && key.ends[3] <= (300.0 + height * 0.151) * o.scale, "{key:?}");
+            }
+            let letters = o.strokes.iter().filter(|s| s.is_letter()).count();
+            // By its letter: A on the key. By its place: no letter, and three keys that are not full.
+            assert_eq!(letters, if by_place { 6 } else { 7 }, "{by_place}");
+            assert_eq!(keys.len(), if by_place { 4 } else { 1 });
+            if by_place {
+                assert_eq!(keys.iter().filter(|k| k.color[3] > 0.5).count(), 1, "one is full");
+            }
+        }
+    }
+
+    #[test]
+    fn the_line_helpers_leave_letters_as_they_are() {
+        let _ = shipped_typeface();
+        for size in [(1280, 720), (3840, 2160)] {
+            let mut o = Overlay::new(size);
+            let mut plain = Overlay::new(size);
+            for target in [&mut o, &mut plain] {
+                target.text("WORDS 24", [300.0, 200.0], Align::Middle, 24.0, [1.0; 4]);
+            }
+            o.line([0.0, 0.0], [900.0, 0.0], 2.0, [1.0; 4]);
+            o.shade_since(0, [0.0, 0.0, 0.0, 0.8]);
+            let line = o.mark() - 1; // the edge went in underneath everything
+            o.clip_lines_since(line, [400.0, 100.0, 800.0, 300.0]);
+            o.clear_disc_since(line, [100.0, 100.0], 2000.0, 2.0, 1);
+            o.project_since(0, 0.5, |ink| ink[3]);
+            // The letters come through whole: the same boxes and the same colour, and never as light.
+            let kept: Vec<_> = o.strokes.iter().filter(|s| s.is_letter()).collect();
+            assert_eq!(kept.len(), plain.strokes.len(), "{:?}", o.strokes.iter().map(|s| (s.corner, s.ends)).collect::<Vec<_>>());
+            for (a, b) in kept.iter().zip(&plain.strokes) {
+                assert_eq!((a.ends, a.width, a.corner, a.color), (b.ends, b.width, b.corner, b.color));
+            }
+            // The line is cut away by the disc and only its dark edge is left, dimmed.
+            assert_eq!(o.mark(), plain.mark() + 1);
+            assert_eq!((o.strokes[0].color[0], o.strokes[0].color[3]), (0.8, 0.8), "the edge is dimmed by its own darkness");
+            let _ = o.digit_contrast([0.0, 0.0, 1.0, 1.0], 0.0);
+        }
+    }
+
+    #[test]
+    fn a_polygon_is_filled_and_stays_inside_its_corners() {
+        for size in [(1280, 720), (1920, 1080)] {
+            let mut o = Overlay::new(size);
+            let [l, t, r, b] = [100.0, 100.0, 300.0, 200.0];
+            o.polygon(&[[l, t], [r, t], [l, b]], [1.0; 4]); // its upright side on the left, its slanted side on the right
+            let (top, bottom) = (t * o.scale, b * o.scale);
+            let rows: Vec<(f32, f32, f32)> = o.strokes.iter().map(|s| (s.ends[1], s.ends[0], s.ends[2])).collect();
+            // A row for every pixel row, each from the slanted side to the upright one, and none outside.
+            assert_eq!(rows.len(), (bottom - top) as usize, "{size:?}");
+            for (y, from, to) in rows {
+                assert!((from - l * o.scale).abs() < 1e-3 && y > top && y < bottom, "{y}: from {from}");
+                let side = r * o.scale - (y - top) / (bottom - top) * (r - l) * o.scale;
+                assert!((to - side).abs() <= 0.5 * o.scale + 1e-3, "{y}: {to} against {side}");
+            }
+            let [bl, bt, br, bb] = o.bounds();
+            assert!(bl >= l * o.scale - 0.6 && bt >= top - 0.6 && br <= r * o.scale + 0.6 && bb <= bottom + 0.6);
         }
     }
 

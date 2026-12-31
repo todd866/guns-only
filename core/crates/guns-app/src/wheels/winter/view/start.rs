@@ -14,13 +14,13 @@ fn tint(player:usize)->Ink {
 }
 
 fn label(o:&mut Overlay,text:&str,[left,cy,span]:[f32;3],height:f32,ink:Ink) {
-    let cap=height.min(span/Overlay::text_width(text,1.).max(1.));
-    o.text(text,[left,cy+cap*0.5],Align::Left,cap,ink);
+    let cap=height.min(span/Overlay::figures_width(text,1.).max(1.));
+    o.figures(text,[left,cy+cap*0.5],Align::Left,cap,ink);
 }
 
 fn end(o:&mut Overlay,text:&str,[right,cy,span]:[f32;3],height:f32,ink:Ink) {
-    let cap=height.min(span/Overlay::text_width(text,1.).max(1.));
-    o.text(text,[right,cy+cap*0.5],Align::Right,cap,ink);
+    let cap=height.min(span/Overlay::figures_width(text,1.).max(1.));
+    o.figures(text,[right,cy+cap*0.5],Align::Right,cap,ink);
 }
 
 fn title(o:&mut Overlay,text:&str,[left,cy,span]:[f32;3],height:f32,ink:Ink) {

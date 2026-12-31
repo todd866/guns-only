@@ -70,7 +70,7 @@ impl Instrument {
 
     fn text(&self, o: &mut Overlay, value: &str, at: [f32;2], size: f32, ink: Ink) {
         let h = size*self.k*self.lettering;
-        let half = Overlay::text_width(value,h)*0.5 + self.k;
+        let half = Overlay::figures_width(value,h)*0.5 + self.k;
         if self.visible(at,half,h*0.6) && self.clear(at,half/self.k,0.6*size*self.lettering) {
             o.text_on_plane(value,at,h,ink,|p| self.image(p));
         }
@@ -174,8 +174,8 @@ impl Instrument {
         let digits = format!("{number:.0}");
         // Leave room for the return stroke of the bezel at the edge of the eye box.
         let room = if altitude || metric { 52.0-self.inset() } else { 46.0 };
-        let size = (room/Overlay::text_width(&digits,self.lettering)).min(21.0);
-        let width = Overlay::text_width(&digits,size*self.lettering);
+        let size = (room/Overlay::figures_width(&digits,self.lettering)).min(21.0);
+        let width = Overlay::figures_width(&digits,size*self.lettering);
         let outer = 126.0+width;
         let h = 16.0*self.lettering;
         if index == 0.0 {

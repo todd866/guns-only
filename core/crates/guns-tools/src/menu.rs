@@ -103,8 +103,18 @@ pub fn run(args: &[String]) {
     }
     // Out of it to the menu, and the settings: what is used, and MORE.
     if device == Device::Touch {
-        // Beside everything, which shuts the page.
-        s.frames(1, DeviceInput { pressed: button::A, touch: [0.0, -0.8], ..Default::default() });
+        // By the line that goes back while there is one, and else beside everything, which shuts the page.
+        let beside = if size.0 > size.1 { [-0.7, -0.9] } else { [0.0, -0.8] };
+        for _ in 0..4 {
+            let all = s.app.told();
+            if all.iter().any(|t| t.name == "comfort") { break; }
+            if all.iter().any(|t| t.name == "back") {
+                s.line("back", true);
+            } else {
+                s.frames(1, DeviceInput { pressed: button::A, touch: beside, ..Default::default() });
+                s.frames(6, DeviceInput::default());
+            }
+        }
     } else {
         (0..3).for_each(|_| s.push(key::ESCAPE, button::B));
     }

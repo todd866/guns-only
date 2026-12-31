@@ -73,6 +73,9 @@ impl Make {
 }
 
 /// Low, wide and very heavy, with all four wheels turning.
+/// Every make, for whoever wants their names.
+pub static ALL: [&Make; 13] = [&TUG, &PICKUP, &RALLY, &TOURER, &BUGGY, &COUPE, &ARC, &FLUX, &JADE, &KART, &CAIRN, &ODYSSEY, &MORAINE];
+
 pub static TUG: Make = Make {
     locking: [0.;2],
     relief: [0.; 2],

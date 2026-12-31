@@ -690,10 +690,10 @@ impl Resort {
             let unit=(w/850.).min(h/850.).min(1.22);
             let centre=x+w/2.;
             let row=|o:&mut Overlay,text:&str,cy:f32,size:f32,col| {
-                let font=(size*unit).min(w*0.9/Overlay::text_width(text,1.).max(1.));
-                let width=Overlay::text_width(text,font)+font*1.35;
+                let font=(size*unit).min(w*0.9/Overlay::figures_width(text,1.).max(1.));
+                let width=Overlay::figures_width(text,font)+font*1.35;
                 o.panel([centre-width/2.,cy-font*0.95],[width,font*1.9],font*0.18,ink);
-                o.text(text,[centre,cy+font*0.48],Align::Middle,font,col);
+                o.figures(text,[centre,cy+font*0.48],Align::Middle,font,col);
             };
             let touch=s.device==Device::Touch;
             let keys=matches!(s.device,Device::Keyboard|Device::None);
@@ -705,8 +705,8 @@ impl Resort {
             let wlt=j.wallet;
             let alt=if keys {"J"}else if touch {"TAP"}else if remote && s.phase==Phase::Finish {"UP"}else if remote {"CLICK TOP"}else {"LB"};
             let fit=|o:&mut Overlay,label:&str,cx:f32,cy:f32,span:f32,sz:f32,color| {
-                let font=(sz*unit).min(span/Overlay::text_width(label,1.).max(1.));
-                o.text(label,[cx,cy+font*0.48],Align::Middle,font,color);
+                let font=(sz*unit).min(span/Overlay::figures_width(label,1.).max(1.));
+                o.figures(label,[cx,cy+font*0.48],Align::Middle,font,color);
             };
             let margin=w*0.028;
             let left=x+margin;

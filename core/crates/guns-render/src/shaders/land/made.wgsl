@@ -168,6 +168,7 @@ fn driveway(p: vec2f) -> bool {
   var tracks = 0.0;
   var ice_track = 0.;
   var paint_mask = 0.0;
+  var sheltered = 0.0;
   var tarred = 0.;
   // How much of what lies here is not under snow.
   var bared = 1.0;
@@ -676,6 +677,10 @@ fn driveway(p: vec2f) -> bool {
       if (coat < 0.16) { paint_color = vec3f(0.055, 0.10, 0.20); }
       c = mix(c, vec3f(0.50, 0.49, 0.46), stripe(fract(q.x / 2.75) * 2.75, 0.0, 0.06, wide) * rows * 0.7);
       c = mix(c, mix(vec3f(0.19, 0.19, 0.19), paint_color, far), car * mix(0.5, 1.0, far) * real);
+      // No snow falls under a car, and little light.
+      let under = smoothstep(1.35, 0.75, abs(fract(q.x / 2.75) * 2.75 - 1.375)) * smoothstep(2.80, 2.10, abs(abs(row - 8.75) - 2.7));
+      sheltered = under * step(which, 0.45) * (1.0 - real);
+      c *= 1.0 - 0.72 * sheltered;
     }
     default: {
       c = mix(vec3f(0.098, 0.128, 0.046), vec3f(0.215, 0.200, 0.092), patchy.r * 0.6 + grain.g * 0.4);
@@ -753,10 +758,17 @@ fn driveway(p: vec2f) -> bool {
       kept = 0.72 * smoothstep(0.52, 0.74, grain.r * 0.4 + patchy.g * 0.6);
       if (look == LINE || look == HOLD || look == CROSSWALK) { kept = 0.0; a *= 1.0 - 0.72 * smoothstep(0.52, 0.74, grain.r * 0.4 + patchy.g * 0.6); }
     } else if (look == CAR_PARK || look == FORECOURT) {
-      kept = mix(0.30, 0.86, smoothstep(0.34, 0.62, grain.r * 0.5 + patchy.g * 0.5));
+      kept = mix(0.30, 0.86, smoothstep(0.34, 0.62, grain.r * 0.5 + patchy.g * 0.5)) * (1.0 - 0.92 * sheltered);
       trodden = 1.0;
     } else if (look == RAIL) {
       kept = 0.82;
+    } else if (look == SIDEWALK) {
+      // Shovelled every morning: concrete with a trodden dusting on it, and the snow of the yard along its far edge.
+      let spill = 1.0 - smoothstep(0.0, max(0.55, sx), w - ax + 0.7 * (ragged - 0.5));
+      kept = max(0.94 * spill, mix(0.10, 0.62, smoothstep(0.38, 0.66, grain.r * 0.5 + patchy.g * 0.5)));
+      trodden = 1.0 - spill;
+    } else if (look == KERB_FACE) {
+      kept = 0.40;
     }
     bared = 1.0 - kept * winter_at(place);
     // Packed under tyres it goes grey, and the grit in it shows.

@@ -545,17 +545,28 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       broken = (slope(knobs) * 0.40 + (slope(plates) * 0.60 + (grain - half2(0.5)) * 0.50) * rock) * hold;
     }
     let near = between(900.0, 300.0, away) * deep * winter * (1.0 - forest);
+    // Among houses the wind lays no dunes, and between shops and offices the snow is walked flat.
+    let lived_in = half(smoothstep(0.08, 0.40, kind.z)) * (1. - frozen) * (1. - mountain);
+    let trampled = half(smoothstep(0.42, 0.86, kind.z + 0.30 * (f32(small.r) - 0.5))) * lived_in;
     bump = mix(bump, half2(0.0), deep * winter * 0.94 * (1. - exposed)) + broken;
     // A hard wind crust shows through on the crests. Fill the lee with
     // cooler powder and interrupt the long ridges where the wind dies.
     let crest = smoothstep(half(0.29), half(0.70), drift.r * 0.64 + small.g * 0.36);
-    let loose = near * (1. - frozen) * (1. - exposed);
+    let loose = near * (1. - frozen) * (1. - exposed) * (1. - 0.8 * lived_in);
     let crust = mix(half3(0.85,0.91,0.98), half3(1.085,1.055,1.02), crest);
     albedo *= mix(half3(1.), crust, loose);
-    bump += ((drift - 0.5) * (0.17 + 0.24 * crest) + (ripple - 0.5) * 0.25 * between(0.9, 0.15, wide)) * near;
+    bump += ((drift - 0.5) * (0.17 + 0.24 * crest) + (ripple - 0.5) * 0.25 * between(0.9, 0.15, wide)) * near * (1. - 0.72 * lived_in) * (1. - 0.6 * trampled);
+    if (trampled > 0.) {
+      // Boots and small ploughs press it grey, and it wears through in paths.
+      let steps = rounds_at(place / 2.7, 2.7, wide);
+      let paths = smoothstep(half(0.40), half(0.68), small.g * 0.55 + patchy.r * 0.45);
+      let pressed = mix(half3(0.66, 0.685, 0.72), half3(0.36, 0.365, 0.375), paths * trampled);
+      albedo = mix(albedo, pressed * (0.86 + 0.28 * steps.r), trampled * winter * deep * 0.78);
+      bump += slope(steps) * 0.26 * between(0.14, 0.02, wide) * trampled * near;
+    }
     if (RICH && DRIFTS && away < 110. && wide < 0.42 && near > 0.) {
       let pixel = max(length(dx), length(dy));
-      let cover = near * between(110., 55., away) * between(0.42, 0.12, pixel) * (1. - frozen);
+      let cover = near * between(110., 55., away) * between(0.42, 0.12, pixel) * (1. - frozen) * (1. - 0.8 * lived_in);
       let swell = rounds_at(along / vec2f(35., 54.), 35., pixel);
       let hollow = smoothstep(half(0.54), half(0.22), swell.r);
       let side_light = saturate(0.5 - dot(vec2f(slope(swell)), frame.sun.xz));

@@ -106,8 +106,8 @@ pub(super) fn draw(o: &mut Overlay, s: &Shown) {
     for (label, value, v) in
         [(su, format!("{speed:.0}"), -61.0), (au, format!("{alt:.0}"), -12.0), (unit, reading, 37.0)]
     {
-        o.text(label, at(-294.0, v - 3.0), Align::Left, (58.0 / Overlay::text_width(label, 1.0)).min(21.0) * k, line);
-        o.text(&value, at(-113.0, v), Align::Right, (106.0 / Overlay::text_width(&value, 1.0)).min(30.0) * k, if label == "G" && (jet.g > 7.5 || jet.g < -0.5) { AMBER } else { WHITE });
+        o.figures(label, at(-294.0, v - 3.0), Align::Left, (58.0 / Overlay::figures_width(label, 1.0)).min(21.0) * k, line);
+        o.figures(&value, at(-113.0, v), Align::Right, (106.0 / Overlay::figures_width(&value, 1.0)).min(30.0) * k, if label == "G" && (jet.g > 7.5 || jet.g < -0.5) { AMBER } else { WHITE });
     }
     // Keep the direction of the speed trend beside the speed even
     // when looking aft. No scale on the strip, so no projected length.
@@ -123,7 +123,7 @@ pub(super) fn draw(o: &mut Overlay, s: &Shown) {
         range((target - jet.pos).length(), metric)
     };
     o.line(at(-282.0, 51.0), at(-124.0, 51.0), 1.2 * k, line);
-    o.text(&distance, at(-124.0, 87.0), Align::Right, (162.0 / Overlay::text_width(&distance, 1.0)).min(25.0) * k, gold);
+    o.figures(&distance, at(-124.0, 87.0), Align::Right, (162.0 / Overlay::figures_width(&distance, 1.0)).min(25.0) * k, gold);
     let at = section(-207.0, 3.0);
     // A small attitude indicator remains aircraft-relative, independent of head roll.
     let (sn, cs) = (sin(bank) as f32, cos(bank) as f32);
@@ -184,7 +184,7 @@ pub(super) fn draw(o: &mut Overlay, s: &Shown) {
             }
         }
     }
-    o.text(&format!("{:03}", mag.round() as i32 % 360), at(cx, 85.0), Align::Middle, 25.0 * k, WHITE);
+    o.figures(&format!("{:03}", mag.round() as i32 % 360), at(cx, 85.0), Align::Middle, 25.0 * k, WHITE);
     let at = section(0.0,-205.0);
     let point = |d| {
         let [u, v] = canopy(d);
@@ -194,7 +194,7 @@ pub(super) fn draw(o: &mut Overlay, s: &Shown) {
     o.line(at(0.0, -70.0), at(0.0, 70.0), 1.8 * k, line);
     o.line(at(-82.0, 0.0), at(82.0, 0.0), 1.7 * k, line);
     for (label, u, v) in [("6", 0.0, -80.0), ("9", -97.0, 10.0), ("3", 97.0, 10.0), ("12", 0.0, 101.0)] {
-        o.text(label, at(u, v), Align::Middle, 20.0 * k, WHITE);
+        o.figures(label, at(u, v), Align::Middle, 20.0 * k, WHITE);
     }
     // Trace the field of view on the canopy, even when it crosses six o'clock.
     let half = tan(s.camera.fov_y * 0.5);

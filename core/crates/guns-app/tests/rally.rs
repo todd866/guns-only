@@ -419,7 +419,7 @@ fn a_first_rally_starts_with_lights_and_controls_on_request() {
     // Nothing is on the road now: each control has its word beside it.
     let page = app.overlay(screen);
     for word in ["GO", "BRAKE", "STEER", "HANDBRAKE", "RESET", "VIEW", "LOOK"] {
-        assert!(page.labels().iter().any(|(label, _)| label == word), "{word}: {:?}", page.labels());
+        assert!(page.labels().iter().any(|(label, _)| label.as_str() == guns_app::words::shown(word)), "{word}: {:?}", page.labels());
     }
     app.advance(1.12,&pad);
     app.advance(1.14,&press(button::OPTIONS));

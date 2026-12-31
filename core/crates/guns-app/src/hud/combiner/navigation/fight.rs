@@ -81,7 +81,7 @@ impl Instrument {
             &counted
         } else { alert };
         let pull = page::terrain(s) && !s.frame.gcas.flying;
-        let width = Overlay::text_width(text,19.0);
+        let width = Overlay::figures_width(text,19.0);
         let half = width*0.5 + if pull { 16.0 } else { 2.0 };
         let at = self.at(0.0,-142.0);
         if !self.visible(at,half*self.k,14.0*self.k) || !self.clear(at,half,14.0) { return false; }

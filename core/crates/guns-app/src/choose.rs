@@ -6,11 +6,12 @@
 //!
 //! A new thing to do is a [`Go`], and a line in the list it belongs to.
 
+use crate::sheet;
 use crate::career::Career;
 use crate::craft::Craft;
 use crate::crew::page::badge;
 use crate::glass::{Glass, under};
-use crate::hud::{CARD, GREEN, QUIET, SAFE, Shown, WHITE};
+use crate::hud::{GREEN, QUIET, SAFE, Shown, WHITE};
 use crate::menu::{Go, Presses};
 use crate::when::When;
 use guns_core::{Device, DeviceInput};
@@ -711,9 +712,13 @@ fn chevron(o: &mut Overlay, [x, y]: [f32; 2], right: bool, ink: Ink) {
 
 pub fn draw(o: &mut Overlay, s: &Shown, at: &Chooser) {
     let (places, [l, t, r, b]) = at.on_screen(o.width);
-    o.panel([l, t], [r - l, b - t], 16.0, [CARD[0], CARD[1], CARD[2], 0.86]);
+    // The page covers the middle of the picture: the card is dark glass, and a row is plain or the one gold row.
+    sheet::dim(o);
+    sheet::card(o, [l, t], [r - l, b - t]);
     let career = s.album.0;
-    let mark = |o: &mut Overlay, [l, t, _, b]: [f32; 4]| o.line([l + 20.0, t + 14.0], [l + 20.0, b - 14.0], 5.0, GREEN);
+    let mark = |o: &mut Overlay, area: [f32; 4]| {
+        sheet::row(o, [area[0] + 6.0, area[1] + 6.0, area[2] - 6.0, area[3] - 6.0], true);
+    };
     let write = |o: &mut Overlay, words: &str, x: f32, y: f32, most: f32, size: f32, ink: Ink| {
         o.text(words, [x, y], Align::Left, size.min(most / Overlay::text_width(words, 1.0).max(1.0)), ink);
     };
@@ -722,7 +727,7 @@ pub fn draw(o: &mut Overlay, s: &Shown, at: &Chooser) {
         if lit && !at.inside {
             mark(o, *area);
         }
-        write(o, group.name(), area[0] + 44.0, area[3] - 20.0, area[2] - area[0] - 60.0, 27.0, if lit { WHITE } else { QUIET });
+        write(o, group.name(), area[0] + 44.0, area[3] - 20.0, area[2] - area[0] - 60.0, 27.0, if lit && !at.inside { sheet::DARK } else { sheet::WHITE });
     }
     if let (Some(first), true) = (places.lines.first(), !places.groups.is_empty()) {
         o.line([first[0], t + 28.0], [first[0], b - 132.0], 2.0, [QUIET[0], QUIET[1], QUIET[2], 0.35]);
@@ -738,7 +743,7 @@ pub fn draw(o: &mut Overlay, s: &Shown, at: &Chooser) {
         if lit {
             mark(o, *area);
         }
-        let ink = if lit { WHITE } else { QUIET };
+        let ink = if lit { sheet::DARK } else { sheet::WHITE };
         let y = (area[1] + area[3]) * 0.5;
         if at.is_new(*line, career) {
             spot(o, [area[0] + 46.0, y], 11.0);
@@ -765,31 +770,48 @@ pub fn draw(o: &mut Overlay, s: &Shown, at: &Chooser) {
 
 /// On a phone every line says what it is, because a finger lights nothing first.
 pub fn draw_on_glass(o: &mut Overlay, s: &Shown, g: &Glass, at: &Chooser) {
-    const PRESSED: Ink = [0.06, 0.16, 0.12, 0.95];
     let places = on_glass(g, o.width, Group::ALL.len(), at.lines().len());
     let (u, career, held) = (g.unit(), s.album.0, s.device != Device::Touch);
     let gap = 2.5 * u;
+    // One card behind the whole list, as on a pad, with room round it for a thumb and for the line under it.
+    let mut all = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for [l, t, r, b] in places.groups.iter().chain(&places.lines).copied() {
+        all = [all[0].min(l), all[1].min(t), all[2].max(r), all[3].max(b)];
+    }
+    // It never leaves the picture: on a phone held on its side the list begins at the very top.
+    let [l, t, r, b] = [(all[0] - 12.0 * u).max(0.0), (all[1] - 12.0 * u).max(0.0), (all[2] + 12.0 * u).min(o.width), (all[3] + 28.0 * u).min(guns_render::overlay::HEIGHT)];
+    sheet::card(o, [l, t], [r - l, b - t]);
     let write = |o: &mut Overlay, words: &str, x: f32, y: f32, most: f32, size: f32, ink: Ink| {
         o.text(words, [x, y], Align::Left, size.min(most / Overlay::text_width(words, 1.0).max(1.0)), ink);
     };
     for (group, [l, t, r, b]) in Group::ALL.into_iter().zip(places.groups) {
         let open = group == at.group;
-        o.panel([l, t + gap], [r - l, b - t - 2.0 * gap], 10.0 * u, if open { PRESSED } else { CARD });
-        write(o, group.name(), l + 12.0 * u, (t + b + 11.0 * u) * 0.5, r - l - 20.0 * u, 11.0 * u, if held && open && !at.inside { GREEN } else if open { WHITE } else { QUIET });
+        // The group that is open is the one gold tab, as long as it is open.
+        let area = [l, t + gap, r, b - gap];
+        let ink = sheet::row(o, area, open);
+        write(o, group.name(), l + 12.0 * u, sheet::middle(area, 11.0 * u), r - l - 20.0 * u, 11.0 * u, ink);
     }
-    if at.wants_two(None) && let Some([l, _, r, b]) = places.lines.last() {
-        o.panel([*l, *b + gap], [r - l, 26.0 * u], 10.0 * u, CARD);
-        write(o, &at.also(None), l + 24.0 * u, b + gap + 17.0 * u, r - l - 34.0 * u, 8.5 * u, QUIET);
+    // One line for each thing, and no second line under it. Under the list, in one line: what the lit one is, or who
+    // else a game for two wants.
+    let lines = at.lines();
+    let lit = if at.inside { Some(lines[at.lit]) } else { None };
+    let foot = match lit {
+        Some(line) => at.does(line).to_owned(),
+        None if at.wants_two(None) => at.also(None),
+        None => String::new(),
+    };
+    if let Some([l, _, r, _]) = places.lines.last() && !foot.is_empty() {
+        write(o, &foot, l + 24.0 * u, b + 15.0 * u, r - l - 34.0 * u, 9.0 * u, QUIET);
     }
-    for (i, (line, [l, t, r, b])) in at.lines().into_iter().zip(places.lines).enumerate() {
-        o.panel([l, t + gap], [r - l, b - t - 2.0 * gap], 10.0 * u, CARD);
-        let ink = if held && at.inside && i == at.lit { GREEN } else { WHITE };
-        let (x, most, middle) = (l + 24.0 * u, r - l - 34.0 * u, (t + b) * 0.5);
+    for (i, (line, [l, t, r, b])) in lines.iter().copied().zip(places.lines).enumerate() {
+        let area = [l, t + gap, r, b - gap];
+        sheet::touch(o, area);
+        let ink = sheet::row(o, area, held && at.inside && i == at.lit);
+        let (x, most) = (l + 24.0 * u, r - l - 34.0 * u);
         if at.is_new(line, career) {
-            spot(o, [l + 13.0 * u, middle - 5.0 * u], 5.0 * u);
+            spot(o, [l + 13.0 * u, sheet::middle(area, 0.0) - 5.0 * u], 5.0 * u);
         }
-        write(o, &at.name(line, s.learn.learner, s.settings.when, career), x, middle - 0.5 * u, most, 11.0 * u, ink);
-        write(o, at.does(line), x, middle + 12.0 * u, most, 8.5 * u, QUIET);
+        write(o, &at.name(line, s.learn.learner, s.settings.when, career), x, sheet::middle(area, 11.0 * u), most, 11.0 * u, ink);
     }
 }
 

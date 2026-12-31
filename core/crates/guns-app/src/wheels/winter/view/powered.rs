@@ -36,8 +36,8 @@ const SNOW:Ink=[0.97,0.985,1.,1.];
 const GOLD:Ink=[1.,0.57,0.098,1.];
 
 fn centre(o:&mut Overlay,text:&str,[cx,cy,span]:[f32;3],size:f32,ink:Ink) {
-    let cap=size.min(span/Overlay::text_width(text,1.).max(1.));
-    o.text(text,[cx,cy+cap*0.48],Align::Middle,cap,ink);
+    let cap=size.min(span/Overlay::figures_width(text,1.).max(1.));
+    o.figures(text,[cx,cy+cap*0.48],Align::Middle,cap,ink);
 }
 
 pub(super) fn draw(o:&mut Overlay,s:&Seat,[x,y,w,h]:[f32;4],accent:Ink,action:&str) {
@@ -123,7 +123,7 @@ pub(super) fn draw(o:&mut Overlay,s:&Seat,[x,y,w,h]:[f32;4],accent:Ink,action:&s
         }.into()
     }else{String::new()};
     if !guide.is_empty() {
-        let span=(w*0.90).min(u*0.024*Overlay::text_width(&guide,1.)+u*0.054);
+        let span=(w*0.90).min(u*0.024*Overlay::figures_width(&guide,1.)+u*0.054);
         let yy=if s.ticks<510 && d.crossed==0 {top+u*0.111}
             else if span+width*2.2>w*0.94 {cy-u*0.11}else{cy};
         o.panel([cx-span/2.,yy-u*0.031],[span,u*0.062],u*0.005,INK);

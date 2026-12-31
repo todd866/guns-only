@@ -560,10 +560,34 @@ fn pacific_kerbs_clear_both_pickups_and_meet_the_bays() {
 /// at every cut so hills and bends never stair-step.
 #[allow(clippy::too_many_arguments)]
 fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cut], lies: &[Lie], half: f64, coast: bool) {
+    let downtown = !coast && super::neighbourhood::DOWNTOWN_CORE.holds(cuts[cuts.len() / 2].at);
+    let (mut cuts, mut highs) = (cuts.to_vec(), lies.iter().map(|l| l.high).collect::<Vec<_>>());
+    let on = [way.from, way.to].map(|n| if downtown && way.from != way.to { carries_on(roads, w, n) } else { None });
+    if downtown {
+        // Finely enough that the pavement ends at the corner and not a house before it.
+        let (few, low) = (std::mem::take(&mut cuts), std::mem::take(&mut highs));
+        for k in 1..few.len() {
+            let (a, b) = (&few[k - 1], &few[k]);
+            let steps = ((b.along - a.along) / 3.0).ceil().max(1.0) as usize;
+            for i in 0..steps + usize::from(k + 1 == few.len()) {
+                let t = i as f64 / steps as f64;
+                let pair = |p: [f64; 2], q: [f64; 2]| [0, 1].map(|e| p[e] + (q[e] - p[e]) * t);
+                cuts.push(Cut { at: pair(a.at, b.at), along: a.along + (b.along - a.along) * t, side: pair(a.side, b.side), ..*a });
+                highs.push(pair(low[k - 1], low[k]));
+            }
+        }
+    }
+    let (cuts, ramped) = (&cuts[..], coast || downtown);
+    // Where the street carries on as another way of the same width the pavement stays level.
+    let level = on.map(|o| o.is_some_and(|o| {
+        let next = &roads.ways[o];
+        !next.bridge && (next.width - way.width).abs() < 0.2 && inset_kerb(next.kind, next.width * 0.5, coast) == inset_kerb(way.kind, half, coast)
+    }));
     // Round offsets to quarter-metres to match Point::half_width quantization cleanly.
     let q = |v: f64| (v * 4.0).round() * 0.25;
     let inner = if inset_kerb(way.kind, half, coast) { q((half - 1.25).max(2.0)) } else { q(half) };
-    let outer = inner + 1.25;
+    // Before the shops of downtown two people walk side by side.
+    let outer = inner + if downtown { 2.5 } else { 1.25 };
     let kerb_h = 0.16;
     let kerb_drop = -0.10;
     for side in 0..2 {
@@ -571,12 +595,12 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
         let valid: Vec<bool> = cuts
             .iter()
             .map(|c| {
-                if c.plain || !coast && !super::neighbourhood::in_neighbourhood(c.at) {
+                if c.plain && !downtown || !coast && !super::neighbourhood::in_neighbourhood(c.at) {
                     return false;
                 }
                 let p = [c.at[0] + c.side[0] * (inner + 0.6) * hand, c.at[1] + c.side[1] * (inner + 0.6) * hand];
                 // Leave clean driveway / side-street cuts where any other way crosses the verge.
-                !roads.near(p, 10.0).into_iter().any(|o| o != w && !roads.ways[o].tunnel && roads.away(o, p) < roads.ways[o].width * 0.5 + 1.4)
+                !roads.near(p, 10.0).into_iter().any(|o| o != w && !on.contains(&Some(o)) && !roads.ways[o].tunnel && roads.away(o, p) < roads.ways[o].width * 0.5 + if downtown { 0.6 } else { 1.4 })
             })
             .collect();
         // Emit each contiguous valid run separately so intersections and driveways stay crisp and open.
@@ -591,8 +615,8 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
             }
             if run_end >= run_start + 2 {
                 let mut run = cuts[run_start..run_end].to_vec();
-                let mut ys: Vec<f64> = (run_start..run_end).map(|k| lies[k].high[edge]).collect();
-                if coast {
+                let mut ys: Vec<f64> = (run_start..run_end).map(|k| highs[k][edge]).collect();
+                if ramped {
                     let first = run[0].along;
                     let last = run[run.len()-1].along;
                     for target in [first+2.,last-2.] {
@@ -608,11 +632,22 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
                     }
                 }
                 let slice = &run;
+                let flush = [run_start == 0 && level[0], run_end == cuts.len() && level[1]];
                 let rise = |k:usize| {
-                    let distance = (slice[k].along-slice[0].along).min(slice[slice.len()-1].along-slice[k].along);
-                    if coast { (distance/2.).clamp(0.,1.) } else { 1. }
+                    let from = if flush[0] { f64::MAX } else { slice[k].along-slice[0].along };
+                    let distance = from.min(if flush[1] { f64::MAX } else { slice[slice.len()-1].along-slice[k].along });
+                    if ramped { (distance/2.).clamp(0.,1.) } else { 1. }
                 };
-                let kept: Vec<usize> = (0..slice.len()).collect();
+                let kept: Vec<usize> = if downtown {
+                    // Leave out what lies on a straight line between its neighbours, but for the ramps.
+                    kept_of(slice, &|last, to| rise(last) == 1. && rise(to) == 1. && (last + 1..to).all(|m| {
+                        let t = (slice[m].along - slice[last].along) / (slice[to].along - slice[last].along).max(1e-6);
+                        let near = |a: f64, b: f64, c: f64, slack: f64| (a + (b - a) * t - c).abs() < slack;
+                        rise(m) == 1. && near(ys[last], ys[to], ys[m], SLACK) && (0..2).all(|e| near(slice[last].at[e], slice[to].at[e], slice[m].at[e], 0.05))
+                    }))
+                } else {
+                    (0..slice.len()).collect()
+                };
                 // 1. Vertical 16 cm curb face facing the roadway.
                 rails(sheets, slice, &kept, Look::KerbFace, 2, |k| [[inner * hand, ys[k]], [inner * hand, ys[k] + kerb_h*rise(k)]]);
                 // 2. Raised poured-concrete sidewalk top.
@@ -756,7 +791,8 @@ fn lay_banks(sheets: &mut Sheets, ground: &Ground, roads: &Roads, towns: &Towns,
         let out_at = |c: &Cut, out: f64| [c.at[0] + c.side[0] * out * hand, c.at[1] + c.side[1] * out * hand];
         let open: Vec<bool> = cuts.iter().map(|c| {
             let p = out_at(c, half + 0.8);
-            roads.near(p, 14.0).into_iter().any(|o| {
+            // Downtown it is carted away in the night, and the pavements are shovelled.
+            super::neighbourhood::DOWNTOWN_CORE.holds(c.at) || roads.near(p, 14.0).into_iter().any(|o| {
                     let other = &roads.ways[o];
                     if o == w || other.tunnel || on.contains(&Some(o)) || roads.away(o, p) >= other.width * 0.5 + 2.2 { return false; }
                     // One that begins here and leaves on the far side does not come to this edge.

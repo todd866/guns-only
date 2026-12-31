@@ -28,6 +28,14 @@ pub fn cut((w, h): (u32, u32), many: usize) -> Vec<Rect> {
     }
 }
 
+/// A corner of the display in the smaller picture that is drawn for it. Both edges are rounded, not the width, so that it ends where the
+/// picture does.
+fn within([x, y, w, h]: Rect, display: (u32, u32), scene: (u32, u32)) -> Rect {
+    let to = |n: u32, of: u32, by: u32| (f64::from(n) * f64::from(by) / f64::from(of.max(1))).round() as u32;
+    let (left, top) = (to(x, display.0, scene.0), to(y, display.1, scene.1));
+    [left, top, to(x + w, display.0, scene.0) - left, to(y + h, display.1, scene.1) - top]
+}
+
 /// Something that stands in the hangar for good. The game's own box of it, so that what is hit is what is seen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Part {
@@ -355,8 +363,6 @@ impl Hall {
     pub fn draw(&mut self, gpu: &Gpu, views: &[View], things: &Things, display: (u32, u32), output: &wgpu::TextureView) {
         self.fit(gpu, display);
         let Some(t) = &self.targets else { return };
-        let share = f64::from(t.scene.0) / f64::from(display.0.max(1));
-        let scaled = |n: u32| (f64::from(n) * share).round() as u32;
 
         // Every eye, in its turn.
         let mut eyes: [Eye; EYES] = std::array::from_fn(|_| bytemuck::Zeroable::zeroed());
@@ -408,7 +414,7 @@ impl Hall {
             let dark = 0..things.dark.len() as u32;
             let bright = things.dark.len() as u32..flats.len() as u32;
             for (k, view) in views.iter().enumerate().take(EYES) {
-                let [x, y, w, h] = view.at.map(scaled);
+                let [x, y, w, h] = within(view.at, display, t.scene);
                 pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
                 pass.set_scissor_rect(x, y, w, h);
                 pass.set_bind_group(0, &self.look_groups[k], &[]);
@@ -605,6 +611,20 @@ mod tests {
         // Two are side by side, each as tall as the display.
         let two = cut((1920, 1080), 2);
         assert_eq!((two[0][1], two[0][3], two[1][0] + two[1][2]), (0, 1080, 1920));
+    }
+
+    #[test]
+    fn a_smaller_picture_holds_every_corner() {
+        for size in [(1280, 720), (1920, 1080), (3840, 2160), (2560, 1664), (1281, 721), (2556, 1179)] {
+            for share in [0.5, 0.6, 0.67, 0.75, 0.82, 1.0] {
+                let small = |n: u32| (f64::from(n) * share).round() as u32;
+                let scene = (small(size.0), small(size.1));
+                assert_eq!(within([0, 0, size.0, size.1], size, scene), [0, 0, scene.0, scene.1]);
+                for [x, y, w, h] in (1..=4).flat_map(|many| cut(size, many)).map(|at| within(at, size, scene)) {
+                    assert!(w > 0 && h > 0 && x + w <= scene.0 && y + h <= scene.1, "{size:?} {share}: {:?}", [x, y, w, h]);
+                }
+            }
+        }
     }
 
     #[test]

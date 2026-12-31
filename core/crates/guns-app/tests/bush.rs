@@ -326,7 +326,7 @@ fn with_the_coaching_off_nobody_talks_and_nothing_is_marked() {
             app.advance(f64::from(i) * PICTURE, &input);
         }
         let o = app.overlay((1_280, 720));
-        (o.mark(), o.labels().iter().any(|(words, _)| words == "INSTRUCTOR"))
+        (o.mark(), o.labels().iter().any(|(words, _)| words.as_str() == guns_app::words::shown("INSTRUCTOR")))
     };
     for device in [Device::Pad, Device::Remote] {
         let ((on, says), (off, talks)) = (strokes("", device), strokes("help off", device));

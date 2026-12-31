@@ -36,7 +36,7 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
         let near = gap < ROOM + 8.0;
         // From nose to tail, which is what anybody would call the distance.
         let feet = (to_ft((gap - 19.0).max(0.0)) / 10.0).round() * 10.0;
-        o.text(&format!("{feet:.0} FT TO HIM"), [wide * 0.5, 292.0], Align::Middle, 20.0, if near { AMBER } else { ink });
+        o.figures(&format!("{feet:.0} FT TO HIM"), [wide * 0.5, 292.0], Align::Middle, 20.0, if near { AMBER } else { ink });
     }
 }
 

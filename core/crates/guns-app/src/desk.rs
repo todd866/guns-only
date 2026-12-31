@@ -1,5 +1,6 @@
 //! Draws the page of settings: what is used on the first page, and the rest of it behind MORE.
 
+use crate::sheet;
 use crate::camera::View;
 use crate::comfort::{Desk, Moving, Reach, Row};
 use crate::gaze::{Into, degrees};
@@ -12,8 +13,6 @@ use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
 const WHITE: Ink = [0.92, 0.95, 1.0, 1.0];
 const QUIET: Ink = [0.62, 0.68, 0.78, 1.0];
-const LIT: Ink = [0.10, 1.0, 0.22, 0.95];
-const CARD: Ink = [0.004, 0.010, 0.020, 0.82];
 
 const TOP: f32 = 160.0;
 const STEP: f32 = 58.0;
@@ -150,18 +149,20 @@ pub fn draw(o: &mut Overlay, desk: &Desk, settings: &Settings, device: Device) {
     let centre = o.width * 0.5;
     let wide = 1_060.0;
     let step = STEP.min((HEIGHT - TOP - 140.0) / rows.len() as f32);
-    o.panel([centre - wide * 0.5, TOP - 70.0], [wide, step * rows.len() as f32 + 190.0], 16.0, CARD);
+    sheet::card(o, [centre - wide * 0.5, TOP - 70.0], [wide, step * rows.len() as f32 + 190.0]);
     let mut hint = "";
     for (i, (name, value, about)) in rows.iter().enumerate() {
         let y = TOP + i as f32 * step + 12.0;
-        let lit = i == desk.item;
-        if lit {
+        // The row that is lit is gold, as on every page, with dark words on it.
+        let area = [centre - 520.0, y - 30.0, centre + 520.0, y + 26.0];
+        let ink = sheet::row(o, area, i == desk.item);
+        if i == desk.item {
             hint = about;
-            o.line([centre - 490.0, y - 24.0], [centre - 490.0, y + 2.0], 6.0, LIT);
         }
-        let ink = if lit { WHITE } else { QUIET };
-        o.text(name, [centre - 462.0, y], Align::Left, 26.0, ink);
-        o.text(value, [centre + 490.0, y], Align::Right, 26.0, ink);
+        let ink = if i == desk.item { ink } else { QUIET };
+        let stand = sheet::middle(area, 26.0);
+        o.text(name, [centre - 462.0, stand], Align::Left, 26.0, ink);
+        o.text(value, [centre + 490.0, stand], Align::Right, 26.0, ink);
     }
     let foot = TOP + rows.len() as f32 * step + 40.0;
     // On its own line under the list, whatever the length of it.

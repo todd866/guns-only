@@ -201,6 +201,8 @@ def main(assets, out, code, sound):
     # Seen for the first seconds only.
     color, planes = skin(*jet, 1024, 50, 25)
     put("code", True, unremarked(code.read_bytes(), assets.parent / "crates/guns-render/src"))
+    # Every word that is not an instrument. With the first files: the first picture already has words on it.
+    put("lettering", True, (assets / "lettering/overpass.bin").read_bytes())
     worlds = {number: (assets / "world" / m["world"]).read_bytes() for number, m in MAPS.items()}
     for number, m in MAPS.items():
         put(f"floor-{number}", True, floor_map(worlds[number], m["step"]))

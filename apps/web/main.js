@@ -291,6 +291,8 @@ async function main() {
   Object.assign(canvas, fit());
   compileTogether();
   const game = await Game.open(canvas, large, map, here.has("demo"), saved, f[`floor-${map}`], light, f["jet-light-color"], f["jet-light-planes"]);
+  // The words. Without them the page still flies, in the line lettering.
+  if (FILES.lettering) game.lettering(f.lettering);
   // Prepare the seat while the worker makes the clouds. Never wait for it
   // to fly. Phones and outside views keep the terrain first.
   let early = large && inside ? prepareCockpit(help.ask) : null;

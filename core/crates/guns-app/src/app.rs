@@ -526,6 +526,7 @@ fn return_priority_matches_lean() {
 impl App {
     /// `saved` is what [`App::unsaved`] last gave, or nothing.
     pub fn new(land: Box<dyn Land>, saved: &[u8], demo: bool) -> App {
+        crate::words::install();
         let settings = Settings::read(saved);
         let mut school = School::read(saved);
         let since = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH);
@@ -730,7 +731,7 @@ impl App {
             self.note = Some((mission.craft.on_its_way(), 60.0));
             return true;
         }
-        (self.waiting, self.runway) = (None, None);
+        (self.waiting, self.runway, self.tower) = (None, None, None);
         self.note = None;
         self.craft = mission.craft;
         self.school.dismiss();
@@ -5467,7 +5468,6 @@ impl App {
             self.flight.body.enable(self.settings.sight);
         }
         self.told_fuel = 0;
-        self.tower = None;
         self.helo = None;
         self.nothing_beside();
         self.now = self.flight.frame(self.land.as_ref());
@@ -5477,6 +5477,8 @@ impl App {
 
     /// The first moment of a flight is in `now`.
     fn first_moment(&mut self) {
+        // Whoever was in the tower spoke to the last flight.
+        self.tower = None;
         if self.outside == Some(true) {
             (self.settings.view, self.outside) = (View::Cockpit, None);
         }

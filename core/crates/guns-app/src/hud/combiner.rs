@@ -95,13 +95,13 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
     let right = r.min(o.width - 4.0) - 12.0 * k;
     let air_data = right - left >= 267.0 * k && y > 36.0 * k && y + 24.0 * k < HEIGHT;
     let readout = |o: &mut Overlay, x, value: String, unit: &str, align| {
-        let suffix = Overlay::text_width(unit, 16.0*k);
+        let suffix = Overlay::figures_width(unit, 16.0*k);
         let room = ((right-left)*0.5 - channel(right-left+24.0*k,k) - 8.0*k - suffix).min(126.0*k);
-        let size = (room / Overlay::text_width(&value, 1.0)).min(30.0*k);
-        let width = Overlay::text_width(&value, size);
+        let size = (room / Overlay::figures_width(&value, 1.0)).min(30.0*k);
+        let width = Overlay::figures_width(&value, size);
         let start = if matches!(align, Align::Left) { x } else { x - width - 8.0*k - suffix };
-        o.text(&value, [start,y], Align::Left, size, ink);
-        o.text(unit, [start+width+8.0*k,y], Align::Left, 16.0*k, ink);
+        o.figures(&value, [start,y], Align::Left, size, ink);
+        o.figures(unit, [start+width+8.0*k,y], Align::Left, 16.0*k, ink);
     };
     if air_data && s.sees(Item::Speed) {
         readout(
@@ -162,8 +162,8 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
                 Item::Compass => "COMPASS. NORTH IS 000, EAST 090".to_owned(),
                 _ => "HOW FAR DOWN THE GROUND IS".to_owned(),
             };
-            let size = (o.width * 0.9 / Overlay::text_width(&words, 1.0)).min(23.0);
-            o.text(&words, [o.width * 0.5, 180.0], Align::Middle, size, WHITE);
+            let size = (o.width * 0.9 / Overlay::figures_width(&words, 1.0)).min(23.0);
+            o.figures(&words, [o.width * 0.5, 180.0], Align::Middle, size, WHITE);
         }
     }
     if (fighting || s.sees(Item::Compass)) && t >= 0.0 && cx > 42.0*k && cx < o.width-42.0*k {
@@ -173,7 +173,7 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
         if cx - 164.0*k > 0.0 && cx + 164.0*k < o.width && top + 24.0*k < HEIGHT {
             heading_tape(o, cx, heading, top, CARD_SCALE*k, ink, true);
         } else if top < HEIGHT {
-            o.text(&format!("{:03}", heading.round() as i32 % 360), [cx,top], Align::Middle, 24.0*k, ink);
+            o.figures(&format!("{:03}", heading.round() as i32 % 360), [cx,top], Align::Middle, 24.0*k, ink);
         }
         if let Toward::Heading(to) = s.learn.teacher.toward()
             && s.learn.teacher.busy()
@@ -187,13 +187,13 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
         // one place until the padlock reference takes over, clear of the gun count.
         if air_data && b < HEIGHT && s.padlock.is_none() && let Some(target) = s.fight.0.seen() {
             let distance = super::awareness::range((target - jet.pos).length(), metric);
-            o.text(&distance, [left, b - 18.0 * k], Align::Left, 19.0 * k, AMBER);
+            o.figures(&distance, [left, b - 18.0 * k], Align::Left, 19.0 * k, AMBER);
         }
         if s.fight.0.show_ammo() && b < HEIGHT && cx > left+165.0*k && cx < right-60.0*k {
-            o.text(&format!("GUN {}",jet.ammo), [cx,b-16.0*k], Align::Middle, 20.0*k, if jet.ammo<60 {AMBER} else {ink});
+            o.figures(&format!("GUN {}",jet.ammo), [cx,b-16.0*k], Align::Middle, 20.0*k, if jet.ammo<60 {AMBER} else {ink});
         }
         if air_data && jet.agl < 500.0*FT && !jet.on_ground {
-            o.text(&format!("AGL {:.0}",height(jet.agl.max(0.0))), [right,y+46.0*k], Align::Right, 19.0*k, AMBER);
+            o.figures(&format!("AGL {:.0}",height(jet.agl.max(0.0))), [right,y+46.0*k], Align::Right, 19.0*k, AMBER);
         }
         return;
     }
@@ -224,17 +224,17 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
             }
         };
         if !word.is_empty() {
-            o.text(
+            o.figures(
                 word,
                 [left, foot + 24.0 * k],
                 Align::Left,
-                (143.0 / Overlay::text_width(word, 1.0)).min(16.0) * k,
+                (143.0 / Overlay::figures_width(word, 1.0)).min(16.0) * k,
                 AMBER,
             );
         }
         let fuel = s.frame.sortie.fuel;
         if fuel > 0.0 && !s.learn.no_runway && b < HEIGHT {
-            o.text(
+            o.figures(
                 &format!("FUEL {:.1}", fuel / 1000.0),
                 [left, b - 13.0 * k],
                 Align::Left,
@@ -244,7 +244,7 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
         }
     }
     if s.sees(Item::Load) && (jet.g > 2.0 || jet.g < 0.0) {
-        o.text(
+        o.figures(
             &format!("{:.1} G", jet.g),
             [left, y - 40.0 * k],
             Align::Left,
@@ -254,7 +254,7 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
     }
     let gear = jet.surfaces.gear_status();
     if gear != guns_core::frame::GearIndication::Up && !s.frame.taxi.on {
-        o.text(
+        o.figures(
             if gear.in_transit() {
                 "GEAR MOVING"
             } else {
@@ -266,7 +266,7 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
             if gear.in_transit() { AMBER } else { ink },
         );
     } else if s.sees(Item::Ground) && !jet.on_ground && jet.agl < 1500.0 * FT {
-        o.text(
+        o.figures(
             &format!("AGL {:.0}", height(jet.agl.max(0.0))),
             [right, y + 50.0 * k],
             Align::Right,
@@ -277,7 +277,7 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
     if let Toward::Height(to) = s.learn.teacher.toward()
         && s.learn.teacher.busy()
     {
-        o.text(
+        o.figures(
             &format!("TO {:.0}", height(to)),
             [right, y + 76.0 * k],
             Align::Right,
@@ -304,7 +304,7 @@ pub(crate) fn instruments(o: &mut Overlay, s: &Shown, ink: Ink) {
         } else {
             ink
         };
-        o.text(
+        o.figures(
             &format!("FLY {wanted:.0}"),
             [right, b - 12.0 * k],
             Align::Right,
@@ -584,7 +584,7 @@ fn ladder(o: &mut Overlay, s: &Shown, k: f32, bounds: [f32; 4], ink: Ink, aiming
             if framed || (side < 0.0 && degrees % 10 == 0) {
                 let number = degrees.to_string();
                 let font = if framed { 13.0 } else { 18.0 };
-                let width = 0.5*Overlay::text_width(&number,font)+2.0;
+                let width = 0.5*Overlay::figures_width(&number,font)+2.0;
                 let station = if framed { 19.0 } else { 33.0 };
                 let Some(label) = pitch_label(a,b,k,station,width,nose) else { continue };
                 let clear = |p: [f32; 2]| (p[0]-label[0]).hypot(p[1]-label[1]) > 30.0*k + 35.0*sight_size;
@@ -592,7 +592,7 @@ fn ladder(o: &mut Overlay, s: &Shown, k: f32, bounds: [f32; 4], ink: Ink, aiming
                     && pole.is_none_or(|([x,y],r)| (x-label[0]).hypot(y-label[1])>r+width.hypot(11.0)*k)
                     && ghost.is_none_or(|g| g.room(label)>(width.hypot(font*0.5)+4.0)*k)
                     && path.is_none_or(|p| (p.at[0]-label[0]).hypot(p.at[1]-label[1]) > 56.0*k) {
-                    o.text(&number, [label[0],label[1]+0.5*font*k], Align::Middle, font*k, faint);
+                    o.figures(&number, [label[0],label[1]+0.5*font*k], Align::Middle, font*k, faint);
                 }
             }
         }
@@ -643,7 +643,7 @@ pub(super) const CARD_DEGREE: f32 = CARD_SCALE*TICK/5.0;
 fn heading_tape(o: &mut Overlay, cx: f32, heading: f64, y: f32, k: f32, ink: Ink, labels: bool) {
     let at = |x: f32, h: f32| [cx+x*k, y+h*k];
     let number = format!("{:03}", heading.round() as i32 % 360);
-    o.text(&number, at(0.0, -9.0), Align::Middle, 27.0*k, ink);
+    o.figures(&number, at(0.0, -9.0), Align::Middle, 27.0*k, ink);
     for side in [-1.0, 1.0] {
         o.line(at(side*8.0, -2.0), at(0.0, 9.0), 2.6*k, ink);
     }
@@ -653,7 +653,7 @@ fn heading_tape(o: &mut Overlay, cx: f32, heading: f64, y: f32, k: f32, ink: Ink
         let major = i % 2 == 0;
         o.line(at(x,12.0), at(x,if major { 28.0 } else { 20.0 }), 2.2*k, ink);
         if labels && major && x.abs() >= 66.0 {
-            o.text(&format!("{:02}",(i/2).rem_euclid(36)), at(x,3.0), Align::Middle, 19.0*k, ink);
+            o.figures(&format!("{:02}",(i/2).rem_euclid(36)), at(x,3.0), Align::Middle, 19.0*k, ink);
         }
     }
 }
@@ -727,10 +727,10 @@ impl Tape {
             // The digits keep their station when the scales are switched off.
             // Unit and number travel together if the contact crosses this station.
             let centre = y + readout*k;
-            let suffix = 12.0 + Overlay::text_width(self.unit, 19.0);
+            let suffix = 12.0 + Overlay::figures_width(self.unit, 19.0);
             let w = if self.altitude || self.unit == "KM/H" { 110.0 } else { 89.0 };
-            let size = ((2.0*w-24.0-suffix) / Overlay::text_width(&digits, 1.0)).min(33.0);
-            let width = Overlay::text_width(&digits, size) + suffix;
+            let size = ((2.0*w-24.0-suffix) / Overlay::figures_width(&digits, 1.0)).min(33.0);
+            let width = Overlay::figures_width(&digits, size) + suffix;
             // Fixed frames separate air data from target range and closure.
             let edge = [[-w,-28.0],[w,-28.0],[w,28.0],[-w,28.0],[-w,-28.0]];
             for pair in edge.windows(2) {
@@ -739,8 +739,8 @@ impl Tape {
             }
             let start = x - width*0.5*k;
             let base = centre + size*0.5*k;
-            o.text(&digits, [start,base], Align::Left, size*k, ink);
-            o.text(self.unit, [start+width*k,base], Align::Right, 19.0*k, ink);
+            o.figures(&digits, [start,base], Align::Left, size*k, ink);
+            o.figures(self.unit, [start+width*k,base], Align::Right, 19.0*k, ink);
             return readout;
         }
         for (i, offset) in graduations(self.value, self.step, 8) {
@@ -752,7 +752,7 @@ impl Tape {
             if self.labels && major && (52.0..=136.0).contains(&dy.abs()) {
                 let n = format!("{:.0}", i as f64*self.step);
                 let align = if self.altitude { Align::Left } else { Align::Right };
-                o.text(&n, at(50.0,dy+9.0), align, 18.0*k, dim);
+                o.figures(&n, at(50.0,dy+9.0), align, 18.0*k, dim);
             }
         }
         if !blocked {
@@ -761,11 +761,11 @@ impl Tape {
                 o.line(at(w[0].0,w[0].1), at(w[1].0,w[1].1), 2.3*k, ink);
             }
         }
-        let size = (142.0/Overlay::text_width(&digits,1.0)).min(32.0);
-        o.text(&digits, at(if blocked { 0.0 } else { -8.0 },readout+0.5*size), Align::Middle, size*k, ink);
+        let size = (142.0/Overlay::figures_width(&digits,1.0)).min(32.0);
+        o.figures(&digits, at(if blocked { 0.0 } else { -8.0 },readout+0.5*size), Align::Middle, size*k, ink);
         let unit = if blocked { readout-39.0 } else { -170.0 };
         if clear(unit, 14.0) {
-            o.text(self.unit, at(0.0,unit+9.0), Align::Middle, 18.0*k, dim);
+            o.figures(self.unit, at(0.0,unit+9.0), Align::Middle, 18.0*k, dim);
         }
         readout
     }
@@ -832,7 +832,7 @@ pub(crate) fn combat(o: &mut Overlay, s: &Shown, ink: Ink) {
         if scales {
             heading_tape(o, cx, mag, top, k, ink, labels);
         } else if !glance {
-            o.text(&format!("{:03}", mag.round() as i32 % 360), [cx,top], Align::Middle, 26.0*k, ink);
+            o.figures(&format!("{:03}", mag.round() as i32 % 360), [cx,top], Align::Middle, 26.0*k, ink);
             for sign in [-1.0,1.0] {
                 o.line([cx+sign*8.0*k,top+7.0*k], [cx,top+17.0*k], 2.5*k, ink);
             }
@@ -875,13 +875,13 @@ pub(crate) fn combat(o: &mut Overlay, s: &Shown, ink: Ink) {
     // leaving the lever, delivered thrust and remaining rounds independent.
     let brake = braking(jet);
     let load_text = format!("{:.1} G",jet.g);
-    let load_width = Overlay::text_width(&load_text, 23.0);
-    let brake_width = if brake { 24.0 + Overlay::text_width("BRAKE",20.0) } else { 0.0 };
+    let load_width = Overlay::figures_width(&load_text, 23.0);
+    let brake_width = if brake { 24.0 + Overlay::figures_width("BRAKE",20.0) } else { 0.0 };
     let half = (load_width+brake_width)*0.5;
     if let Some(foot) = row(left,half.max(width),last) {
         let load = if jet.g > 7.5 || jet.g < -0.5 { AMBER } else { ink };
-        o.text(&load_text,[left-half*k,foot],Align::Left,23.0*k,load);
-        if brake { o.text("BRAKE",[left+half*k,foot],Align::Right,20.0*k,AMBER); }
+        o.figures(&load_text,[left-half*k,foot],Align::Left,23.0*k,load);
+        if brake { o.figures("BRAKE",[left+half*k,foot],Align::Right,20.0*k,AMBER); }
         // The solid line is delivered thrust. The caret follows the lever immediately.
         if s.glass.is_none() {
             let bar = |p: f64| [left+(p.clamp(0.0,2.0) as f32-1.0)*64.0*k,foot+27.0*k];
@@ -896,7 +896,7 @@ pub(crate) fn combat(o: &mut Overlay, s: &Shown, ink: Ink) {
             }
         }
         if rounds {
-            o.text(&format!("GUN {:03}",jet.ammo),[left,foot+64.0*k],Align::Middle,22.0*k,if jet.ammo < 60 { AMBER } else { ink });
+            o.figures(&format!("GUN {:03}",jet.ammo),[left,foot+64.0*k],Align::Middle,22.0*k,if jet.ammo < 60 { AMBER } else { ink });
         }
     }
     // During a recovery, height over terrain takes the place of range
@@ -904,7 +904,7 @@ pub(crate) fn combat(o: &mut Overlay, s: &Shown, ink: Ink) {
     if crate::dogfight::page::terrain(s) {
         let agl = if metric { jet.agl } else { to_ft(jet.agl) };
         if let Some(y) = row(right,116.0,0.0) {
-            o.text(&format!("AGL {:.0}", agl.max(0.0)), [right,y], Align::Middle, 23.0*k, AMBER);
+            o.figures(&format!("AGL {:.0}", agl.max(0.0)), [right,y], Align::Middle, 23.0*k, AMBER);
         }
         return;
     }
@@ -912,20 +912,20 @@ pub(crate) fn combat(o: &mut Overlay, s: &Shown, ink: Ink) {
     let ranges = row(right,106.0,if low { 68.0 } else { 33.0 });
     if let Some(foot) = ranges && let Some(to) = target.map(|pos| pos-jet.pos) {
         let range = super::awareness::range(to.length(),metric);
-        o.text(&format!("RNG {range}"),[right,foot],Align::Middle,20.0*k,ink);
+        o.figures(&format!("RNG {range}"),[right,foot],Align::Middle,20.0*k,ink);
         if let Some(other) = s.frame.jet(crate::mission::rejoin::LEADER) {
             let rate = closure(to, jet.vel, other.vel);
             let closing = (if metric { rate*3.6 } else { to_kt(rate) }).round() as i32;
             let rate = format!("VC {closing:+} {su}");
-            let h = (210.0 / Overlay::text_width(&rate,1.0)).min(19.0);
-            o.text(&rate,[right,foot+33.0*k],Align::Middle,h*k,ink);
+            let h = (210.0 / Overlay::figures_width(&rate,1.0)).min(19.0);
+            o.figures(&rate,[right,foot+33.0*k],Align::Middle,h*k,ink);
         }
     }
     // If range and closure have to yield, place height alone in a clear
     // row. The original baseline may now hold the sight or the index.
     if low && let Some(y) = ranges.map(|base| base+68.0*k).or_else(|| row(right,116.0,0.0)) {
         let agl = if metric { jet.agl } else { to_ft(jet.agl) };
-        o.text(&format!("AGL {:.0}",agl.max(0.0)),[right,y],Align::Middle,23.0*k,AMBER);
+        o.figures(&format!("AGL {:.0}",agl.max(0.0)),[right,y],Align::Middle,23.0*k,AMBER);
     }
 }
 
@@ -1108,7 +1108,7 @@ mod tests {
         let b = [913.729,727.985];
         let nose = [915.12,707.49];
         let k = 1.066;
-        let half = 0.5*Overlay::text_width("10",13.0)+2.0;
+        let half = 0.5*Overlay::figures_width("10",13.0)+2.0;
         let old = pitch_label(a,b,k,19.0,half,None).unwrap();
         assert!((old[1]-nose[1]).abs()<5.0);
         let new = pitch_label(a,b,k,19.0,half,Some(nose)).unwrap();

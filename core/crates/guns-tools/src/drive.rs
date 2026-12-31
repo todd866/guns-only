@@ -697,6 +697,14 @@ fn seward(args: &[String]) {
         let mut time = 0.;
         // Same front, same hour. Keep the extra captures opt-in.
         let mut tour = stops.to_vec();
+        // The streets of the city, on request: `tour city` for all of them, `tour city-down` for the middle of it.
+        if args.get(4).is_some_and(|names| names.split(',').any(|n| n.starts_with("city"))) {
+            for (name,at,toward,hour) in [("city-downtown",[-39_445.,-9_970.],90.,14.),("city-downtown-west",[-38_900.,-10_050.],270.,11.),
+                ("city-downtown-dusk",[-39_445.,-9_970.],270.,18.9),("city-fairview",[-37_045.,-11_212.],0.,14.),
+                ("city-government-hill",[-37_910.,-8_822.],90.,14.),("city-mountain-view",[-35_810.,-9_390.],90.,11.),("city-midtown",[-38_900.,-12_900.],0.,14.)] {
+                tour.push((name,at,Some(toward),hour,0.15));
+            }
+        }
         if args.get(4).is_some_and(|names| names.split(',').any(|n| n.starts_with("thaw"))) {
             let plan = guns_app::course::find("hatcher-pass").unwrap();
             let line = guns_app::course::Course::lay(&plan,&ground).unwrap().line;

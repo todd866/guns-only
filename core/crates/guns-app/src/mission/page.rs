@@ -1,13 +1,14 @@
 //! What a mission puts on the screen: the title, who is speaking, where to go, the view through the
 //! photographer's camera, and the photograph with what was written under it.
 
+use crate::sheet;
 use crate::comfort::Comfort;
 use crate::glass::Glass;
 use crate::teach::caption::{self, Hold};
 use crate::teach::{Caption, Move};
 use crate::career::{Career, UNNAMED};
 use crate::help::Ring;
-use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
+use crate::hud::{AMBER, EDGE, GREEN, QUIET, SAFE, WHITE, path_marker};
 use crate::mission::judge::GOOD;
 use crate::mission::list;
 use crate::mission::run::{Run, Stage, TITLE};
@@ -275,7 +276,7 @@ fn speech(o: &mut Overlay, v: &View) {
     let tall = 62.0 + lines.len() as f32 * 36.0 + if chip.is_some() { 44.0 } else { 0.0 };
     let (centre, top) = (o.width * 0.5, HEIGHT - 44.0 - tall - if v.run.flypast().is_some() { flypast_page::RIBBON } else { 0.0 });
     let top = if v.dials { 258.0 } else { top };
-    o.panel([centre - broad * 0.5 - 34.0, top], [broad + 68.0, tall], 10.0, faded(CARD, 0.92 * solid));
+    sheet::card(o, [centre - broad * 0.5 - 34.0, top], [broad + 68.0, tall]);
     let left = centre - broad * 0.5;
     o.text(line.who, [left, top + 34.0], Align::Left, 15.0, faded(DOT, solid));
     for (i, l) in lines.iter().enumerate() {
@@ -528,7 +529,7 @@ pub fn pressed(g: &Glass, wide: f32, buttons: &[Button]) -> Vec<[f32; 4]> {
 pub(super) fn phone_row(o: &mut Overlay, g: &Glass, v: &View) {
     let u = g.unit();
     for (b, [l, t, r, foot]) in v.buttons.iter().zip(pressed(g, o.width, v.buttons)) {
-        o.panel([l, t], [r - l, foot - t], 10.0 * u, CARD);
+        sheet::card(o, [l, t], [r - l, foot - t]);
         let size = (11.0 * u).min((r - l - 12.0 * u) / Overlay::text_width(b.words(), 1.0));
         o.text(b.words(), [(l + r) * 0.5, (t + foot + size) * 0.5], Align::Middle, size, WHITE);
     }

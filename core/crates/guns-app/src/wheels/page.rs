@@ -7,6 +7,7 @@ use super::stuck::Stuck;
 use super::{cars, lessons};
 use super::explore::{FINDS, FUEL_STOPS, LOOKOUTS, MAP_GRID, MapView, TOWNS};
 use super::highway;
+use crate::sheet;
 use crate::glass::Glass;
 use crate::hud::{CARD, EDGE, QUIET, SAFE, WHITE};
 use crate::teach::sofa::{self, Sofa, Who};
@@ -46,7 +47,7 @@ pub fn action_box(wide: f32, glass: Option<Glass>) -> [f32; 4] {
 fn prompt_strip(o: &mut Overlay, words: &str, [mid, baseline]: [f32; 2], width: f32, h: f32, ink: [f32; 4]) {
     let size = h * ((width * 0.87 - 36.0) / Overlay::text_width(words, h)).min(1.0);
     let span = Overlay::text_width(words, size) + 36.0;
-    o.panel([mid - span * 0.5, baseline - size - 12.0], [span, size + 26.0], 7.0, CARD);
+    sheet::card(o, [mid - span * 0.5, baseline - size - 12.0], [span, size + 26.0]);
     o.text(words, [mid, baseline], Align::Middle, size, ink);
 }
 
@@ -64,7 +65,7 @@ fn tank_key(o:&mut Overlay,device:Device,[x,y]:[f32;2]) {
         _ => return,
     };
     let left = x-Overlay::text_width(chord,21.)-64.;
-    o.panel([left-14.,y-22.],[x-left+24.,46.],8.,CARD);
+    sheet::card(o, [left-14.,y-22.], [x-left+24.,46.]);
     o.text(chord,[left,y+8.],Align::Left,21.,WHITE);
     glyph(o,[x-27.,y],1.,GOLD,&[[-17.,3.],[14.,3.],[9.,11.],[-12.,11.],[-17.,3.]]);
     glyph(o,[x-27.,y],1.,GOLD,&[[-10.,3.],[-7.,-6.],[5.,-6.],[10.,3.]]);
@@ -91,7 +92,7 @@ fn base_join(o: &mut Overlay) {
     let width = Overlay::text_width(words,size)+36.;
     let x = if side { SAFE } else { (o.width-width)*0.5 };
     let top = if side { 86. } else { HEIGHT-250.-2.*size-36. };
-    o.panel([x,top],[width,2.*size+36.],8.,CARD);
+    sheet::card(o, [x,top], [width,2.*size+36.]);
     o.text("P2 JOIN",[x+18.,top+12.+size],Align::Left,size,GOLD);
     o.text(words,[x+18.,top+24.+2.*size],Align::Left,size,WHITE);
 }
@@ -123,7 +124,7 @@ fn jet_mark(o: &mut Overlay, at: [f32;2], k: f32) {
 fn invite_driver(o: &mut Overlay, edge: f32) {
     let x = edge-64.;
     let at = [x,122.];
-    o.lens([x-36.,96.],[100.,52.],26.,CARD);
+    sheet::pill(o, [x-36.,96.], [100.,52.]);
     glyph(o,at,1.,WHITE,&[[-13.,-13.],[13.,-13.],[20.,-8.],[24.,12.],[18.,15.],[10.,7.],
         [-10.,7.],[-18.,15.],[-24.,12.],[-20.,-8.],[-13.,-13.]]);
     glyph(o,at,1.,WHITE,&[[-15.,-3.],[-5.,-3.]]);
@@ -152,24 +153,33 @@ fn band(o: &Overlay, panes: usize, seat: usize) -> [f32; 4] {
     [x as f32, y as f32, (x + width) as f32, (y + height) as f32]
 }
 
-/// One line with the cap: BACK ON THE ROAD, for whoever has been stuck for three seconds. It sits under the car, over the
-/// place the strips take, and never over the road ahead.
-fn back_on_the_road(o: &mut Overlay, w: &Wheels, seat: usize, [left, _, right, bottom]: [f32; 4], device: Device, glass: bool) {
+/// One line with the cap: BACK ON THE ROAD, for whoever has been stuck off the road for three seconds. It stands at the
+/// foot of the picture, where the strip of cars stands, and never over the car or the road ahead: while the strip or a
+/// strip of cars is there, it waits. Gives where it was drawn, if it was.
+fn back_on_the_road(o: &mut Overlay, w: &Wheels, seat: usize, [left, _, right, bottom]: [f32; 4], device: Device, glass: bool) -> Option<[f32; 4]> {
     let k = if bottom < HEIGHT - 1.0 { 0.74 } else { 1.0 };
     let (on, cross) = Stuck::cap(device);
     let (word, size) = ("BACK ON THE ROAD", 26.0 * k);
-    let key = if on.is_empty() { 0.0 } else { cars::cap_width(on, k) + 12.0 * k };
+    let key = if on.is_empty() { 0.0 } else { crate::sheet::cap_width(on, k) + 12.0 * k };
     let wide = key + Overlay::text_width(word, size) + 36.0 * k;
-    let at = [left + ((right - left) - wide).max(0.0) * 0.5, bottom - 8.0 * k - cars::TALL * k - 62.0 * k];
-    o.panel([at[0], at[1]], [wide, 48.0 * k], 12.0 * k, CARD);
+    let at = [left + ((right - left) - wide).max(0.0) * 0.5, bottom - 8.0 * k - 48.0 * k];
+    if !o.is_clear([at[0], at[1], at[0] + wide, at[1] + 48.0 * k]) {
+        if glass && seat == 0 {
+            w.road_cap.set([0.0; 4]);
+        }
+        return None;
+    }
+    sheet::card(o, [at[0], at[1]], [wide, 48.0 * k]);
     if !on.is_empty() {
-        cars::cap(o, [at[0] + 12.0 * k, at[1] + 4.0 * k], k, on, cross);
+        crate::sheet::cap(o, [at[0] + 12.0 * k, at[1] + 4.0 * k], k, on, cross);
     }
     o.text(word, [at[0] + key + 18.0 * k, at[1] + 34.0 * k], Align::Left, size, WHITE);
     // A thumb has the line itself.
+    let drawn = [at[0], at[1], at[0] + wide, at[1] + 48.0 * k];
     if glass && seat == 0 {
-        w.road_cap.set([at[0], at[1], at[0] + wide, at[1] + 48.0 * k]);
+        w.road_cap.set(drawn);
     }
+    Some(drawn)
 }
 
 /// What each driver is told while driving: the two caps in the corner, always; the strip of cars while it shows; else what is
@@ -179,9 +189,6 @@ fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
         let Some((device, which, strip, learned, stuck, part)) = driver(w, seat) else { continue };
         let band = band(o, w.panes(), seat);
         let k = if band[3] < HEIGHT - 1.0 { 0.74 } else { 1.0 };
-        if stuck.line() {
-            back_on_the_road(o, w, seat, band, device, glass.is_some());
-        }
         // On glass the pedals have their own columns, and the strips keep to the middle.
         // Two in one picture have no map or speed at the foot.
         let dials = if glass.is_some() { 0.0 } else if w.panes() > 1 { 40.0 } else { 330.0 * k };
@@ -190,6 +197,9 @@ fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
             if seat == 0 {
                 w.strip_at.set(Some(layout));
             }
+        } else if stuck.line() {
+            // The way back to the road comes before a lesson.
+            back_on_the_road(o, w, seat, band, device, glass.is_some());
         } else if learned.showing(device) {
             lessons::draw(o, band, dials, glass.is_some(), learned, device, part);
         }
@@ -226,7 +236,7 @@ fn mixed_seat(o: &mut Overlay, [left,top,width]: [f32;3], seat: usize, flying: b
     let inset = SAFE.min(((width-380.)*0.5).max(8.));
     let x = left+inset;
     let y = top+56.;
-    o.panel([x,y-24.],[92.,48.],8.,CARD);
+    sheet::card(o, [x,y-24.], [92.,48.]);
     o.text(if seat==0 { "P1" } else { "P2" },[x+25.,y+9.],Align::Middle,22.,ink);
     if !flying {
         if afloat {
@@ -240,7 +250,7 @@ fn mixed_seat(o: &mut Overlay, [left,top,width]: [f32;3], seat: usize, flying: b
     jet_mark(o,[x+65.,y],1.);
     let right = left+width-inset;
     let span = if remote || width<398. { 88. } else { 270. };
-    o.panel([right-span,y-24.],[span,48.],8.,CARD);
+    sheet::card(o, [right-span,y-24.], [span,48.]);
     let at = [right-62.,y];
     glyph(o,at,1.,ink,&[[0.,12.],[0.,-12.]]);
     glyph(o,at,1.,ink,&[[-10.,-2.],[0.,-12.],[10.,-2.]]);
@@ -258,13 +268,13 @@ fn mixed_seat(o: &mut Overlay, [left,top,width]: [f32;3], seat: usize, flying: b
 fn exit_prompt(o: &mut Overlay, device: Device, glass: Option<Glass>, right: f32, place: Option<&str>) {
     let (at,k) = if glass.is_some() || device == Device::Touch {
         let [x,y,r,b] = action_box(o.width,glass);
-        o.panel([x,y],[r-x,b-y],10.,CARD);
+        sheet::card(o, [x,y], [r-x,b-y]);
         ([(x+r)*0.5,(y+b)*0.5],scale(glass))
     } else {
         let x = right-50.;
         // A place says its name on the same button, to the left, so that the marks stay in their column.
         let wide = place.map_or(0.,|name| Overlay::text_width(name,NAMED)+34.);
-        o.lens([x-50.-wide,166.],[100.+wide,52.],26.,CARD);
+        sheet::pill(o, [x-50.-wide,166.], [100.+wide,52.]);
         if let Some(name) = place { o.text(name,[x-46.,200.],Align::Right,NAMED,WHITE); }
         match device {
             Device::Pad => {
@@ -413,7 +423,7 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
             let [x,y,r,b] = action_box(o.width,v.glass);
             let (mid, y) = if w.panes() == 2 { first_action(o.width) } else { ((x+r)*0.5, y) };
             let h = if w.panes() == 2 { 52.0 } else { b-y };
-            o.panel([mid-196.0,y],[392.0,h],6.0,CARD);
+            sheet::card(o, [mid-196.0,y], [392.0,h]);
             o.text(label,[mid,y+h*0.5+11.0],Align::Middle,23.0,WHITE);
         }
         if w.prompt().is_some() && w.car.vel.length() < 0.6 {
@@ -470,7 +480,7 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
         let w_title = Overlay::text_width(&n.title, 21.0 * k);
         let w_detail = Overlay::text_width(&n.detail, 13.5 * k);
         let box_w = w_title.max(w_detail) + 44.0 * k;
-        o.panel([mid - 0.5 * box_w, top], [box_w, 58.0 * k], 10.0, CARD);
+        sheet::card(o, [mid - 0.5 * box_w, top], [box_w, 58.0 * k]);
         o.text(&n.title, [mid, top + 24.0 * k], Align::Middle, 21.0 * k, GOLD);
         o.text(&n.detail, [mid, top + 46.0 * k], Align::Middle, 13.5 * k, WHITE);
     }
@@ -501,7 +511,7 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
         let size = (28.0 * k).min(28.0 * k * (o.width - 60.0) / Overlay::text_width(&words, 28.0 * k).max(1.0));
         let wide = Overlay::text_width(&words, size) + 44.0 * k;
         let middle = 0.5 * o.width;
-        o.panel([middle - 0.5 * wide, box_[1]], [wide, box_[3] - box_[1]], 14.0, CARD);
+        sheet::card(o, [middle - 0.5 * wide, box_[1]], [wide, box_[3] - box_[1]]);
         o.text(&words, [middle, box_[1] + 0.67 * (box_[3] - box_[1])], Align::Middle, size, WHITE);
     }
     if !w.is_walking() && !full_map {
@@ -575,7 +585,7 @@ fn partner(o: &mut Overlay, [mid, y]: [f32; 2], other: usize, metres: f64, [dx,d
     let font = 24_f32.min((pane*0.87-78.)/Overlay::text_width(&label,1.));
     let width = Overlay::text_width(&label,font) + 78.;
     let left = mid - width*0.5;
-    o.panel([left,y-24.],[width,48.],7.,CARD);
+    sheet::card(o, [left,y-24.], [width,48.]);
     o.text(&label,[left+58.,y+font*0.38],Align::Left,font,ink);
     let point = |along: f32, across: f32| [left+30.+dx*along-dy*across, y+dy*along+dx*across];
     o.line(point(-13.,0.),point(13.,0.),4.,ink);
@@ -588,7 +598,7 @@ fn seat_badge(o: &mut Overlay, name: &str, [mid,y,width]: [f32;3], ink: [f32;4],
     let span = Overlay::text_width(name,24.) + 48.;
     let k = (width * 0.55 / span).min(1.);
     let x = mid - width*0.43;
-    o.lens([x,y-25.*k],[span*k,50.*k],25.*k,CARD);
+    sheet::pill(o, [x,y-25.*k], [span*k,50.*k]);
     o.text(name,[x+24.*k,y+11.*k],Align::Left,24.*k,ink);
     if active {
         o.panel([x+24.*k,y+19.*k],[(span-48.)*k,4.*k],2.*k,ink);
@@ -601,7 +611,7 @@ fn companion_badge(o: &mut Overlay, [mid,y,width]: [f32;3], other: usize, metres
     let span = Overlay::text_width(&distance,22.)+74.;
     let k = (width*0.28/span).min(1.);
     let x = mid + width*0.43 - span*k;
-    o.lens([x,y-25.*k],[span*k,50.*k],25.*k,CARD);
+    sheet::pill(o, [x,y-25.*k], [span*k,50.*k]);
     o.text(&distance,[x+52.*k,y+10.*k],Align::Left,22.*k,ink);
     let at = |a:f32,b:f32| [x+(27.+dx*a-dy*b)*k,y+(dy*a+dx*b)*k];
     for side in [-1.,1.] {
@@ -635,7 +645,7 @@ fn parked_pad(o: &mut Overlay, [mid,y,width]: [f32;3], ink: [f32;4], seat: usize
     let span = 104.*count as f32+14.;
     let k = (width*0.86/span).min(1.);
     let left = mid-span*k*0.5;
-    o.lens([left,y-30.*k],[span*k,60.*k],30.*k,CARD);
+    sheet::pill(o, [left,y-30.*k], [span*k,60.*k]);
     for (i,(key,label)) in items.into_iter().flatten().enumerate() {
         let base = left+(7.+104.*i as f32)*k;
         if i>0 { o.line([base,y-14.*k],[base,y+14.*k],1.5*k,QUIET); }
@@ -688,7 +698,7 @@ fn kart_row(o: &mut Overlay, [mid,y,width]: [f32;3], seat: usize, gates: [super:
     let k = (width*0.86/380.).min(1.);
     let ink = crate::crew::page::COLOURS[seat];
     let x = |u:f32| mid+u*k;
-    o.panel([x(-190.),y-28.*k],[380.*k,56.*k],7.*k,CARD);
+    sheet::card(o, [x(-190.),y-28.*k], [380.*k,56.*k]);
     o.text(if seat == 0 { "P1" } else { "P2" }, [x(-147.),y+12.*k],Align::Middle,26.*k,ink);
     o.line([x(-103.),y-16.*k],[x(-103.),y+16.*k],2.*k,QUIET);
     o.text("TEAM",[x(-30.),y+11.*k],Align::Middle,24.*k,WHITE);
@@ -846,7 +856,7 @@ fn draw_split(o: &mut Overlay, w: &Wheels, gauges: bool, land: &dyn crate::land:
             if let Some(cue) = cue {
                 let font = 46.0_f32.min(width*0.8/Overlay::text_width(&cue,1.));
                 let span = Overlay::text_width(&cue,font)+40.;
-                o.panel([mid-span*0.5,y+height*0.43-font-13.],[span,font+26.],5.,CARD);
+                sheet::card(o, [mid-span*0.5,y+height*0.43-font-13.], [span,font+26.]);
                 o.text(&cue,[mid,y+height*0.43],Align::Middle,font,ink);
             }
         }
@@ -1015,11 +1025,11 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
         let unit=if site.kind==super::events::Kind::Speed { "MPH" } else { "M" };
         let label=format!("{score} {unit}");
         // Reserve the widest speed even before the car crosses 100 mph.
-        let width=Overlay::text_width(&label,20.).max(Overlay::text_width("188 MPH",20.));
+        let width=Overlay::figures_width(&label,20.).max(Overlay::figures_width("188 MPH",20.));
         let left=u-(width+126.)*0.5*k;
         o.lens([left,v-24.*k],[(width+126.)*k,48.*k],24.*k,CARD);
         event_icon(o,[left+24.*k,v],k,site.kind,false);
-        o.text(&label,[left+48.*k,v+8.*k],Align::Left,20.*k,WHITE);
+        o.figures(&label,[left+48.*k,v+8.*k],Align::Left,20.*k,WHITE);
         let earned=site.stars(if result.is_some() {score} else {events.records[id]});
         for n in 0..3 {
             let next=result.is_none() && n==earned;
@@ -1181,14 +1191,14 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
         let color = if i as f64/39.0 >= fraction { [0.85,0.9,0.93,0.36] } else if i > 31 { FUEL_AMBER } else { WHITE };
         o.line(arc(a,96.0),arc(a+0.098,96.0),5.0*k,color);
     }
-    o.text(&format!("{speed:.0}"),[mid,y+18.0*k],Align::Middle,54.0*k,WHITE);
+    o.figures(&format!("{speed:.0}"),[mid,y+18.0*k],Align::Middle,54.0*k,WHITE);
     let unit = if flying || craft.is_some() { "KT" } else if car.speed() < -0.4 { "R   MPH" } else { "MPH" };
-    o.text(unit,[mid,y+48.0*k],Align::Middle,17.0*text_scale,WHITE);
+    o.figures(unit,[mid,y+48.0*k],Align::Middle,17.0*text_scale,WHITE);
     if flying {
-        o.text(&format!("{:.0} M",frame.agl),[mid,y-48.0*k],Align::Middle,17.0*k,GOLD);
+        o.figures(&format!("{:.0} M",frame.agl),[mid,y-48.0*k],Align::Middle,17.0*k,GOLD);
     } else if craft.is_some() {
         let degrees = guns_core::units::to_deg(heading).rem_euclid(360.0).round() as u32 % 360;
-        o.text(&format!("{degrees:03}"),[mid,y-48.0*k],Align::Middle,17.0*k,GOLD);
+        o.figures(&format!("{degrees:03}"),[mid,y-48.0*k],Align::Middle,17.0*k,GOLD);
     } else if pane == 0 || car.electrified() {
         let fuel = energy as f32;
         o.line([mid-45.0*k,y+77.0*k],[mid+45.0*k,y+77.0*k],5.0*k,QUIET);
@@ -1239,7 +1249,7 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
                 o.line([x,at[1]],[x+76.*k,at[1]],6.*k,QUIET);
                 o.line([x,at[1]],[x+38.*k*w.explore.loading as f32,at[1]],6.*k,GOLD);
             } else {
-                o.text(&format!("{:.0} M",stop.distance),[cx-14.*k,at[1]+8.*k],Align::Left,20.*k,GOLD);
+                o.figures(&format!("{:.0} M",stop.distance),[cx-14.*k,at[1]+8.*k],Align::Left,20.*k,GOLD);
             }
         }
         None
@@ -1249,15 +1259,15 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
         let size = if pass && !stacked { 21. } else { 20.0*text_scale };
         let baseline = cy-r-20.0*k;
         if stacked || pass {
-            o.panel([left+margin-5.,baseline-size-5.],[Overlay::text_width(&label,size)+10.,size+10.],5.,CARD);
+            o.panel([left+margin-5.,baseline-size-5.],[Overlay::figures_width(&label,size)+10.,size+10.],5.,CARD);
         }
-        o.text(&label,[left+margin,baseline],Align::Left,size,GOLD);
+        o.figures(&label,[left+margin,baseline],Align::Left,size,GOLD);
     }
     if vessel.is_some_and(|v|v.kind.sub()) && w.device==Device::Touch {
         for (i,label) in ["DIVE","RISE","PING"].iter().enumerate(){
             let [x,y,a,b]=dive_box(o.width,i);
             o.panel([x,y],[a-x,b-y],6.,CARD);
-            o.text(label,[(x+a)*0.5,y+44.],Align::Middle,24.,WHITE);
+            o.figures(label,[(x+a)*0.5,y+44.],Align::Middle,24.,WHITE);
         }
     }
     let paired = w.wingman().is_some() && glass.is_none();
@@ -1277,7 +1287,7 @@ fn instruments(o: &mut Overlay, w: &Wheels, pane: usize, glass: Option<Glass>) {
             if paired {
                 prompt_strip(o,hint,[left+width*0.5,top+148.],width,25.,WHITE);
             } else {
-                o.text(hint,[right,top+56.0],Align::Right,20.0*k,WHITE);
+                o.figures(hint,[right,top+56.0],Align::Right,20.0*k,WHITE);
             }
         } else if glass.is_none() && paired && w.parked_flights() && w.device == Device::Pad && frame.vel.length() < 0.6 {
             prompt_strip(o,"B JET",[left+width*0.5,top+148.],width,25.,WHITE);

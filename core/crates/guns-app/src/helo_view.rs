@@ -147,9 +147,9 @@ pub fn cross(o: &mut Overlay, at: [f32; 2], k: f32, flight: &HeloFlight, middle:
     let px = x + servos.yaw as f32 * r;
     o.line([px, py - 5.0 * k], [px, py + 5.0 * k], 5.0 * k, ink(pedals, INK));
     // What the stabilisation is doing, and whose the controls are.
-    o.text(if on { "STAB ON" } else { "STAB OFF" }, [x + r + 10.0 * k, y - r + 10.0 * k], Align::Left, 13.0 * k, if on { QUIET } else { FAINT });
+    o.figures(if on { "STAB ON" } else { "STAB OFF" }, [x + r + 10.0 * k, y - r + 10.0 * k], Align::Left, 13.0 * k, if on { QUIET } else { FAINT });
     if let Some((words, _)) = whose {
-        o.text(words, [x + r + 10.0 * k, y + 2.0 * k], Align::Left, 15.0 * k, AMBER);
+        o.figures(words, [x + r + 10.0 * k, y + 2.0 * k], Align::Left, 15.0 * k, AMBER);
     }
     o.shade_since(from, EDGE);
 }
@@ -197,7 +197,7 @@ pub fn write(o: &mut Overlay, s: &Seen) {
                 o.line([x + side, y - 14.0], [x, y], 3.0, ink);
             }
             let far = if s.feet { format!("{:.0} FT", (away / FT / 50.0).round() * 50.0) } else if away > 950.0 { format!("{:.1} KM", away / 1000.0) } else { format!("{:.0} M", away) };
-            o.text(&far, [x, y - 38.0], Align::Middle, if s.small { 32.0 } else { 17.0 }, ink);
+            o.figures(&far, [x, y - 38.0], Align::Middle, if s.small { 32.0 } else { 17.0 }, ink);
         }
     }
     // The controls, for every device.
@@ -236,13 +236,13 @@ fn numbers(o: &mut Overlay, s: &Seen) {
         (left, Align::Left, speed, "KNOTS", INK),
         (right, Align::Right, format!("{feet:.0}"), "FEET UP", if sinking { AMBER } else { INK }),
     ] {
-        o.text(&value, [x, y - 24.0], align, 32.0, ink);
-        o.text(name, [x, y], align, 14.0, QUIET);
+        o.figures(&value, [x, y - 24.0], align, 32.0, ink);
+        o.figures(name, [x, y], align, 14.0, QUIET);
     }
     let torque = aircraft.power / s.flight.helo.torque_limit();
     let ink = if torque > 1.0 { AMBER } else { INK };
     let (long, foot) = (130.0, y + 18.0);
     o.line([left, foot], [left + long, foot], 2.0, QUIET);
     o.line([left, foot], [left + long * (torque as f32).clamp(0.0, 1.1), foot], 7.0, ink);
-    o.text("TORQUE", [left, foot + 26.0], Align::Left, 14.0, QUIET);
+    o.figures("TORQUE", [left, foot + 26.0], Align::Left, 14.0, QUIET);
 }

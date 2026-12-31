@@ -4,7 +4,8 @@
 
 use super::under::{Near, Solid};
 use super::{Which, car_solid};
-use crate::hud::{CARD, QUIET, WHITE};
+use crate::sheet::{self, GOLD};
+use crate::hud::{QUIET, WHITE};
 use crate::land::Land;
 use guns_core::math::{sin_cos, sq};
 use guns_core::{Device, DeviceInput, Quat, V3, button, key, v3};
@@ -123,60 +124,24 @@ impl Strip {
     }
 }
 
-const GOLD: [f32; 4] = [0.96, 0.78, 0.28, 0.95];
-const KEY: [f32; 4] = [0.93, 0.94, 0.96, 1.0];
-const DARK: [f32; 4] = [0.02, 0.05, 0.08, 1.0];
-const LIT: [f32; 4] = [0.75, 0.88, 1.0, 0.16];
 const UNDER: [f32; 4] = [0.0, 0.02, 0.03, 0.6];
 /// The shadow a car throws on the ground, which lies in front of it as well as behind.
 const SHADOW: [f32; 4] = [0.0, 0.02, 0.03, 0.45];
 
-fn arrow(o: &mut Overlay, [x, y]: [f32; 2], k: f32, [dx, dy]: [f32; 2]) {
-    let tip = [x + dx * 8.0 * k, y + dy * 8.0 * k];
-    for side in [-1.0, 1.0] {
-        o.line([tip[0] - dx * 11.0 * k + dy * 6.5 * k * side, tip[1] - dy * 11.0 * k + dx * 6.5 * k * side], tip, 2.6 * k, DARK);
-    }
-    o.line([x - dx * 7.0 * k, y - dy * 7.0 * k], tip, 2.6 * k, DARK);
-}
-
-/// How wide a cap is for what is on it. One with an arrow or a stick drawn on it is square.
-pub fn cap_width(on: &str, k: f32) -> f32 {
-    if matches!(on, "UP" | "DOWN" | "LEFT" | "RIGHT" | "STICK" | "RING" | "SLIDE") {
-        return 42.0 * k;
-    }
-    Overlay::text_width(on, 20.0 * k) + 18.0 * k
-}
-
-/// A key cap: a light key with what is on it, and nothing under it. It is drawn from its top left corner.
-pub fn cap(o: &mut Overlay, [x, y]: [f32; 2], k: f32, on: &str, cross: bool) -> f32 {
-    let wide = cap_width(on, k);
-    o.panel([x, y + 3.0 * k], [wide, 40.0 * k], 8.0 * k, UNDER);
-    o.panel([x, y], [wide, 40.0 * k], 8.0 * k, KEY);
-    match (on, cross) {
-        ("UP", true) => arrow(o, [x + wide * 0.5, y + 20.0 * k], k, [0.0, -1.0]),
-        ("DOWN", true) => arrow(o, [x + wide * 0.5, y + 20.0 * k], k, [0.0, 1.0]),
-        ("LEFT", true) => arrow(o, [x + wide * 0.5, y + 20.0 * k], k, [-1.0, 0.0]),
-        ("RIGHT", true) => arrow(o, [x + wide * 0.5, y + 20.0 * k], k, [1.0, 0.0]),
-        // What steers is drawn on its cap by whoever asked for it.
-        ("STICK" | "RING" | "SLIDE", _) => {}
-        _ => o.text(on, [x + wide * 0.5, y + 27.0 * k], Align::Middle, 20.0 * k, DARK),
-    }
-    wide
-}
-
 /// A cap with a word beside it. Gives how wide both are.
 pub fn cap_and_word(o: &mut Overlay, [x, y]: [f32; 2], k: f32, on: &str, cross: bool, word: &str, ink: [f32; 4]) -> f32 {
-    let wide = cap(o, [x, y], k, on, cross);
+    let wide = sheet::cap(o, [x, y], k, on, cross);
     if word.is_empty() {
         return wide;
     }
+    // The word is set like every word, in sentence case: only the cap keeps its capitals.
     o.text(word, [x + wide + 9.0 * k, y + 29.5 * k], Align::Left, 24.0 * k, ink);
     wide + 9.0 * k + Overlay::text_width(word, 24.0 * k)
 }
 
 /// How wide a cap and its word are together.
 fn span(k: f32, on: &str, word: &str) -> f32 {
-    cap_width(on, k) + 9.0 * k + Overlay::text_width(word, 24.0 * k)
+    sheet::cap_width(on, k) + 9.0 * k + Overlay::text_width(word, 24.0 * k)
 }
 
 /// Which cap goes back on this device.
@@ -195,7 +160,7 @@ pub fn back_cap(device: Device) -> (&'static str, bool) {
 pub fn corner_boxes([right, top]: [f32; 2], k: f32, device: Device, stacked: bool) -> [[f32; 4]; 2] {
     let [car, map] = caps(device);
     let (half, tall) = if stacked {
-        (cap_width(car.0, k).max(cap_width(map.0, k)) + 20.0 * k, 84.0 * k)
+        (sheet::cap_width(car.0, k).max(sheet::cap_width(map.0, k)) + 20.0 * k, 84.0 * k)
     } else if device == Device::Touch {
         // On glass each word is the button: a thumb has no key to be shown.
         (Overlay::text_width("CAR", 24.0 * k) + 56.0 * k, 54.0 * k)
@@ -209,12 +174,12 @@ pub fn corner(o: &mut Overlay, at: [f32; 2], k: f32, device: Device, stacked: bo
     let [car, map] = caps(device);
     let [[x, y, _, _], [mx, _, _, _]] = corner_boxes(at, k, device, stacked);
     let wide = at[0] - x;
-    o.panel([x, y], [wide, if stacked { 84.0 * k } else { 54.0 * k }], 12.0 * k, CARD);
+    sheet::card(o, [x, y], [wide, if stacked { 84.0 * k } else { 54.0 * k }]);
     if stacked {
         let half = wide * 0.5;
         for (left, (on, cross), word, ink) in [(x, car, "CAR", GOLD), (mx, map, "MAP", WHITE)] {
-            let key = cap_width(on, k);
-            cap(o, [left + (half - key) * 0.5, y + 6.0 * k], k, on, cross);
+            let key = sheet::cap_width(on, k);
+            sheet::cap(o, [left + (half - key) * 0.5, y + 6.0 * k], k, on, cross);
             o.text(word, [left + half * 0.5, y + 78.0 * k], Align::Middle, 22.0 * k, ink);
         }
     } else if device == Device::Touch {
@@ -531,7 +496,7 @@ const CELL: f32 = 214.0;
 pub fn layout([left, top, right, bottom]: [f32; 4], dials: f32, glass: bool, device: Device) -> Layout {
     // A phone's points are worth nearly three of these units.
     let k = if glass { 1.15 } else if bottom - top < HEIGHT - 1.0 { 0.74 } else { 1.0 };
-    let ends = if device == Device::Touch { 0.0 } else { cap_width(caps(device)[0].0, 1.0).max(cap_width(back_cap(device).0, 1.0)) + 22.0 };
+    let ends = if device == Device::Touch { 0.0 } else { sheet::cap_width(caps(device)[0].0, 1.0).max(sheet::cap_width(back_cap(device).0, 1.0)) + 22.0 };
     let need = |count: usize| count as f32 * CELL + 2.0 * ends + 12.0;
     let (x0, x1, y0) = if glass {
         // Clear of MENU in the top left corner and of CAR and MAP in the top right, or under them where they leave no room.
@@ -568,16 +533,16 @@ pub fn draw_strip(o: &mut Overlay, band: [f32; 4], dials: f32, glass: bool, devi
     let strip = layout(band, dials, glass, device);
     let k = strip.k;
     let [x0, y0, x1, y1] = strip.box_;
-    o.panel([x0, y0], [x1 - x0, y1 - y0], 12.0 * k, CARD);
-    // The one in hand stands in a lit place, so that the eye falls on it first.
-    o.panel([strip.mid - 0.5 * strip.cell, y0 + 6.0 * k], [strip.cell, y1 - y0 - 12.0 * k], 10.0 * k, LIT);
+    sheet::card(o, [x0, y0], [x1 - x0, y1 - y0]);
+    // The one in hand stands in a lit place, so that the eye falls on it first: a wash of gold.
+    o.panel([strip.mid - 0.5 * strip.cell, y0 + 6.0 * k], [strip.cell, y1 - y0 - 12.0 * k], 10.0 * k, [GOLD[0], GOLD[1], GOLD[2], 0.22]);
     let half = (strip.count / 2) as isize;
     for n in -half..=half {
         put(o, &picture(away(which, n), n == 0), spot(&strip, n), k);
     }
     let (size, gap, y) = (26.0 * k, 16.0 * k, y1 - 16.0 * k);
     let (name, good) = (name(which), good(which));
-    let left = strip.mid - 0.5 * (Overlay::text_width(name, size) + gap + Overlay::text_width(good, size));
+    let left = strip.mid - 0.5 * (Overlay::as_written_width(name, size) + gap + Overlay::as_written_width(good, size));
     o.text(name, [left, y], Align::Left, size, WHITE);
     o.text(good, [left + Overlay::text_width(name, size) + gap, y], Align::Left, size, GOLD);
     // The caps that go back and on, at the two ends.
@@ -585,8 +550,8 @@ pub fn draw_strip(o: &mut Overlay, band: [f32; 4], dials: f32, glass: bool, devi
         let (on, cross) = caps(device)[0];
         let back = back_cap(device);
         let y = 0.5 * (y0 + y1) - 20.0 * k;
-        cap(o, [x0 + 10.0 * k, y], k, back.0, back.1);
-        cap(o, [x1 - 10.0 * k - cap_width(on, k), y], k, on, cross);
+        sheet::cap(o, [x0 + 10.0 * k, y], k, back.0, back.1);
+        sheet::cap(o, [x1 - 10.0 * k - sheet::cap_width(on, k), y], k, on, cross);
     }
     strip
 }

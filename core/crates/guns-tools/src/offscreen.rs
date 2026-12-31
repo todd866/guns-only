@@ -258,8 +258,10 @@ impl Stage {
         Picture { size: self.size, rgba: read_back(&self.renderer.gpu, &self.target.texture) }
     }
 
-    /// What the game draws now, with everything over it, however many share the display.
+    /// What the game draws now, with everything over it, however many share the display. As in the game, a cut is taken first: it brings
+    /// the sea or the land, and whoever is there.
     pub fn picture_of(&mut self, app: &mut guns_app::App) -> Picture {
+        self.cut(app);
         self.submit_picture(app);
         self.capture_output()
     }
@@ -428,6 +430,82 @@ pub fn save_png(path: &str, size: (u32, u32), rgba: &[u8]) {
     png.set_color(png::ColorType::Rgba);
     png.set_depth(png::BitDepth::Eight);
     png.write_header().and_then(|mut w| w.write_image_data(rgba)).expect("the picture should encode");
+}
+
+/// What the card draws for the letters, through the pass the game draws them with, on 720, 1080 and 2160 lines,
+/// and what a full page costs in strokes. Run with a software device as well as on a television.
+#[test]
+#[ignore = "needs a graphics device"]
+fn letters_of_the_typeface_on_the_card() {
+    use guns_render::overlay::Align;
+    let gpu = pollster::block_on(Gpu::open(&wgpu::Instance::default(), None, Quality::TV)).unwrap();
+    let mut pass = OverlayPass::new(&gpu, FORMAT);
+    let face = guns_render::typeface::face().expect("the typeface as it was baked");
+    println!("{} {:?}", gpu.adapter.get_info().name, gpu.adapter.get_info().backend);
+    let texel = |pixels: f32| pixels / f32::from(face.cap) * 1024.0 / f32::from(face.em);
+    let h = face.glyph('H').unwrap();
+    let cell = &face.glyphs[h as usize];
+    let stems = (0..(f32::from(cell.wide) * texel(200.0)).ceil() as usize)
+        .map(|i| face.cover(h, i as f32 + 0.5, f32::from(cell.high) * texel(200.0) * 0.2 + 0.5, texel(200.0)))
+        .sum::<f32>() * 0.5 / texel(200.0);
+    let (ground, ink) = ([0.18f32; 3], [1.0f32; 3]);
+    let linear = |v: u8| {
+        let c = f32::from(v) / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    for size in [(1280, 720), (1920, 1080), (3840, 2160)] {
+        let target = gpu.target("letters", size, FORMAT, 1);
+        let mut o = Overlay::new(size);
+        o.panel([0.0, 0.0], [o.width, 1080.0], 0.0, [ground[0], ground[1], ground[2], 1.0]);
+        let pixels = [if size.1 == 720 { 14.0 } else { 9.0 }, 14.0, 24.0, 60.0, 200.0];
+        for (i, px) in pixels.into_iter().enumerate() {
+            let height = px * 1080.0 / size.1 as f32;
+            o.text("HAMBURGEFONTSIV", [60.0, height + 20.0 + i as f32 * 260.0], Align::Left, height, [ink[0], ink[1], ink[2], 1.0]);
+        }
+        pass.draw(&gpu, &o, size, &target.view);
+        let rgba = read_back(&gpu, &target.texture);
+        let pixel = |x: usize, y: usize| [0, 1, 2].map(|c| linear(rgba[(size.0 as usize * y + x) * 4 + c]));
+        let [left, top, _, bottom] = o.labels()[0].1;
+        // The cell of `H`, the first letter, begins the spread outside its ink; the row is a fifth of the way down.
+        let (x0, row) = (left - face.spread * texel(pixels[0]), top + (bottom - top) * 0.2);
+        // White words on grey: every pixel is a mix of the two and nothing else, so there is no halo.
+        let mut least = [1.0f32; 3];
+        for y in (0..size.1 as usize).step_by(7) {
+            for x in (0..size.0 as usize).step_by(5) {
+                let at = pixel(x, y);
+                assert!((0..3).all(|c| (ground[c] - 0.004..=ink[c] + 0.004).contains(&at[c])), "{size:?}: a halo at {x},{y}: {at:?}");
+                for c in 0..3 {
+                    least[c] = least[c].min(at[c]);
+                }
+            }
+        }
+        assert!((least[0] - ground[0]).abs() < 0.004, "{size:?}: the ground is {least:?}");
+        // The row through the two stems of H covers what they are wide, and the gap between them stays bare.
+        // Places on the overlay are in units of which 1080 fill the height; the picture has `size.1` rows.
+        let scale = size.1 as f32 / 1080.0;
+        let row: Vec<f32> = (0..(f32::from(cell.wide) * texel(pixels[0])).ceil() as usize)
+            .map(|i| (pixel((x0 * scale + 0.5) as usize + i, (row * scale) as usize)[0] - ground[0]) / (ink[0] - ground[0])).collect();
+        let half = row.len() / 2;
+        let (left, right) = (row[..half].iter().sum::<f32>(), row[half..].iter().sum::<f32>());
+        let wanted = stems * texel(pixels[0]);
+        println!("{size:?}: stems of {wanted:.2} pixels are {left:.2} and {right:.2}: {row:?}");
+        assert!((left - wanted).abs() <= 0.34 && (right - wanted).abs() <= 0.34, "{size:?}: {row:?}");
+        if pixels[0] >= 9.0 {
+            assert!(row[half - 2..half + 2].iter().any(|c| *c <= 0.25), "{size:?}: {row:?}");
+        }
+        // The credits, the fullest page: one stroke a letter, and fewer than the lines the lettering took.
+        let (mut page, mut lines, mut y) = (Overlay::new(size), Overlay::new(size), 40.0);
+        let size_of = 16.5;
+        for line in guns_app::hud::words::credits(size_of, 1060.0) {
+            page.text(&line, [100.0, y], Align::Left, size_of, [1.0; 4]);
+            lines.figures(&line, [100.0, y], Align::Left, size_of, [1.0; 4]);
+            y += 29.0;
+        }
+        let (was, is) = (lines.counted().0, page.counted());
+        println!("{size:?}: the credits page is {is:?} strokes against {was} in the line lettering");
+        assert_eq!(is.0, is.1);
+        assert!(is.0 * 3 < was * 2, "{is:?} against {was}");
+    }
 }
 
 /// Run on the target GPU. A crossing is one luminous mark, even at the

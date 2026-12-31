@@ -7,8 +7,6 @@
 //! or whenever the player pauses. Driving starts with the diagram put away.
 
 use crate::hud::{self, Shown};
-use crate::remote::End;
-use crate::remote_art::{self, Lit};
 use guns_core::frame::Leg;
 use guns_core::{Device, DeviceInput, button};
 use guns_render::overlay::{Align, Ink, Overlay};
@@ -198,15 +196,7 @@ pub fn map_rows(device: Device, rows: &[(&str, &str)], role: Role) -> Mapped {
         if let Some(r) = key_role {
             section = r;
         }
-        // Shared lines (pause / change seats) belong to every seat.
-        let shared = key == "BACK" || key == "MENU" || raw_what.contains("CHANGE SEATS");
-        let applies = shared || match role {
-            Role::All => true,
-            Role::Landing => section == Role::All || section == Role::Landing,
-            Role::Cruise => section == Role::All || section == Role::Cruise,
-            wanted => section == Role::All || section == wanted,
-        };
-        if !applies {
+        if !applies(role, section, key, raw_what) {
             continue;
         }
         match device {
@@ -216,6 +206,91 @@ pub fn map_rows(device: Device, rows: &[(&str, &str)], role: Role) -> Mapped {
         }
     }
     out
+}
+
+/// Whether a line of the controls is for this seat's role. Shared lines (pause / change seats) belong to every seat.
+fn applies(role: Role, section: Role, key: &str, what: &str) -> bool {
+    let shared = key == "BACK" || key == "MENU" || what.contains("CHANGE SEATS");
+    shared || match role {
+        Role::All => true,
+        Role::Landing => section == Role::All || section == Role::Landing,
+        Role::Cruise => section == Role::All || section == Role::Cruise,
+        wanted => section == Role::All || section == wanted,
+    }
+}
+
+/// What a control is called on a cap, where there is not room for its whole name.
+fn short_key(key: &str) -> &str {
+    match key {
+        "LEFT STICK" => "L STICK",
+        "RIGHT STICK" => "R STICK",
+        "D-PAD UP" => "UP",
+        "D-PAD DOWN" => "DOWN",
+        "D-PAD LEFT" => "LEFT",
+        "D-PAD RIGHT" => "RIGHT",
+        _ => key,
+    }
+}
+
+/// What a control does, in one line that fits beside its cap: the whole of it when it is short, and else only what comes
+/// before its first pause.
+fn first_pause(what: &str) -> &str {
+    if what.len() <= 22 {
+        return what;
+    }
+    what.split([',', '.', ';']).next().unwrap_or(what).trim()
+}
+
+/// The first four lines of the controls for this seat, with the way back and the menu left out: they are on the pause page.
+fn four<'a>(rows: &[(&'a str, &'a str)], role: Role) -> Vec<(&'a str, &'a str)> {
+    let mut section = Role::All;
+    let mut out = Vec::new();
+    for &(raw_key, raw_what) in rows {
+        let (key_role, key) = strip_section(raw_key);
+        if let Some(r) = key_role {
+            section = r;
+        }
+        let what = first_pause(raw_what);
+        // A fact and not a control, such as "THE ENGINE: FULL POWER, BY ITSELF", has no cap.
+        if key == "MENU" || key == "BACK" || key.starts_with("THE ") || key.contains(',') || what.is_empty() || !applies(role, section, key, raw_what) {
+            continue;
+        }
+        out.push((short_key(key), what));
+        if out.len() == 4 {
+            break;
+        }
+    }
+    out
+}
+
+/// The corner of a lesson: the card with four caps and a word each, in place of the small crowded picture of the pad.
+/// The whole picture is kept for the pause page, where there is room for it.
+fn caps(o: &mut Overlay, rows: &[(&str, &str)], role: Role, k: f32, top: f32, alpha: f32) {
+    use crate::sheet;
+    let lines = four(rows, role);
+    if lines.is_empty() {
+        return;
+    }
+    let (cap, step, pad, size, most) = (40.0 * k, 50.0 * k, 16.0 * k, 24.0 * k, 600.0 * k);
+    let key = |on: &str| sheet::cap_width(on, k);
+    // What is on a cap that steers or points is drawn, not set.
+    let drawn = |on: &str| matches!(on, "UP" | "DOWN" | "LEFT" | "RIGHT" | "STICK" | "RING" | "SLIDE");
+    let fits = |on: &str, word: &str| size.min((most - 2.0 * pad - key(on) - 12.0 * k) / Overlay::text_width(word, 1.0).max(1.0));
+    let wide = lines.iter().map(|(on, word)| key(on) + 12.0 * k + Overlay::text_width(word, fits(on, word))).fold(0.0f32, f32::max) + 2.0 * pad;
+    let tall = step * lines.len() as f32 - (step - cap) + 2.0 * pad;
+    let left = (o.width - PAD_RIGHT - wide).max(PAD_RIGHT);
+    // Where the corner has a figure or a line in it the card stands lower. It takes its whole room, not only that of its
+    // words, so that nothing sticks out from under it: `where_clear` leaves it out if there is no room at all.
+    let top = [top, top + 130.0, top + 260.0].into_iter().find(|t| o.is_clear([left - 8.0, *t, left + wide, t + tall])).unwrap_or(top);
+    sheet::glass(o, [left, top], [wide, tall], alpha);
+    o.keep([left, top, left + wide, top + tall]);
+    let ink = |c: Ink| [c[0], c[1], c[2], c[3] * alpha];
+    for (i, (on, word)) in lines.iter().enumerate() {
+        let (x, y) = (left + pad, top + pad + i as f32 * step);
+        sheet::cap_faded(o, [x, y], k, on, drawn(on), alpha);
+        let size = fits(on, word);
+        o.text(word, [x + key(on) + 12.0 * k, sheet::middle([0.0, y, 0.0, y + cap], size)], Align::Left, size, ink(sheet::WHITE));
+    }
 }
 
 /// Separate an optional role prefix (`"FLYING: ..."`, `"HOIST: ..."`, `"DRIVING: ..."`, `"ON THE RAMP: ..."`,
@@ -570,17 +645,27 @@ pub fn draw(o: &mut Overlay, s: &Shown) {
     if paused && s.space_rows.is_some() && o.width < 1680. { return; }
     let rows = hud::words::card(s);
     let mapped = map_rows(s.device, rows, active_role(s));
+    // At the wheel a pad is shown in road signs while driving, which say it without words, and with every word on the
+    // pause page.
+    let road = s.device == Device::Pad && is_road(&mapped);
     let scale = if s.settings.comfort.large { 1.12 } else { 1.0 };
     // On narrower desktop windows (< 1560 wide at 1080 tall), shrink gracefully so nothing leaves the picture.
     let fit = ((o.width - 2.0 * PAD_RIGHT) / 560.0).clamp(0.75, 1.0);
     let k = scale * fit;
     // In split flight the right-hand pane has its own clock and gate count.
     let top = if flying && s.race.as_ref().is_some_and(|(r, _)| r.racers.len() > 1) { 100.0 } else { PAD_TOP };
-    match s.device {
-        Device::Pad => draw_pad(o, &mapped, s.diagram, k, alpha, Some(top)),
-        Device::Remote => draw_remote(o, &mapped, s.diagram, s.settings.comfort.ring, k, alpha, top),
-        _ => {}
+    if road {
+        return if paused { draw_pad(o, &mapped, s.diagram, k, alpha, Some(top)) } else { road_pad(o, &mapped, s.diagram, k, alpha, Some(top)) };
     }
+    // On the pause page the four caps stand at the right of its card, when there is room for them.
+    if paused {
+        let (left, across) = hud::pause_card(o.width);
+        if o.width - PAD_RIGHT - (left + across + 40.0) >= 300.0 {
+            caps(o, rows, active_role(s), 1.0, 130.0, 1.0);
+        }
+        return;
+    }
+    caps(o, rows, active_role(s), k, top, alpha);
 }
 
 fn fade(ink: Ink, alpha: f32) -> Ink {
@@ -686,10 +771,15 @@ fn road_pad(o: &mut Overlay, mapped: &Mapped, view: DiagramView, scale: f32, alp
 }
 
 /// Faint gamepad outline (ordinary controller or symmetrical positional 8BitDo pad) with callout labels.
+/// Whether these are the controls of a car on a pad, which are drawn as road signs.
+fn is_road(mapped: &Mapped) -> bool {
+    mapped.pad[PadSlot::A as usize].as_deref() == Some("HANDBRAKE") && mapped.notes.is_empty()
+        && mapped.pad.iter().flatten().all(|s| matches!(s.as_str(),"STEER"|"BRAKE"|"HANDBRAKE"|"GO"|"RESET"|"VIEW"|"CAR"|"HORN"|"LOOK"))
+}
+
 fn draw_pad(o: &mut Overlay, mapped: &Mapped, view: DiagramView, k: f32, alpha: f32, corner: Option<f32>) {
     // Road signs serve in the corner while driving. On the pause page and its card the same picture has words beside its lines.
-    if corner.is_some() && mapped.pad[PadSlot::A as usize].as_deref() == Some("HANDBRAKE") && mapped.notes.is_empty()
-        && mapped.pad.iter().flatten().all(|s| matches!(s.as_str(),"STEER"|"BRAKE"|"HANDBRAKE"|"GO"|"RESET"|"VIEW"|"CAR"|"HORN"|"LOOK")) {
+    if corner.is_some() && is_road(mapped) {
         return road_pad(o,mapped,view,k,alpha,corner);
     }
     let text_h = (LABEL_SIZE * k).max(if o.width >= 1600.0 { TV_TEXT_MIN } else { 14.0 });
@@ -905,98 +995,6 @@ fn draw_face_letter(o: &mut Overlay, [x, y]: [f32; 2], s: f32, letter: &str, ink
     }
 }
 
-/// Faint sideways Apple TV remote outline with callouts pointing directly to its 4 controls and any passive engine note.
-fn draw_remote(o: &mut Overlay, mapped: &Mapped, view: DiagramView, end: End, k: f32, alpha: f32, top: f32) {
-    let text_h = (LABEL_SIZE * k).max(if o.width >= 1600.0 { TV_TEXT_MIN } else { 14.0 });
-    let rk = 1.95 * k;
-    let [rem_w, rem_h] = remote_art::size(rk);
-    let pad_y = 18.0 * k;
-    let top_row_h = text_h + 26.0 * k;
-    let bot_row_h = text_h + 26.0 * k;
-    let notes_h = if mapped.notes.is_empty() { 0.0 } else { mapped.notes.len() as f32 * (text_h + 10.0 * k) + 8.0 * k };
-
-    let slot_w = |slot: RemoteSlot| mapped.remote[slot as usize].as_deref().map_or(0.0, |w| Overlay::text_width(w, text_h));
-    let top_w = slot_w(RemoteSlot::Ring) + slot_w(RemoteSlot::Back) + 28.0 * k;
-    let bot_w = slot_w(RemoteSlot::Middle) + slot_w(RemoteSlot::PlayPause) + 28.0 * k;
-    let note_w = mapped.notes.iter().map(|n| Overlay::text_width(n, text_h)).fold(0.0f32, f32::max);
-    let pad_x = 18.0 * k;
-    let panel_w = (rem_w + 150.0 * k).max(top_w).max(bot_w).max(note_w) + pad_x * 2.0;
-    let panel_w = panel_w.min(o.width - 2.0 * PAD_RIGHT);
-    let panel_h = pad_y * 2.0 + top_row_h + rem_h + bot_row_h + notes_h;
-
-    let right = o.width - PAD_RIGHT;
-    let left = (right - panel_w).max(PAD_RIGHT);
-    let cx = left + panel_w * 0.5;
-    let cy = top + pad_y + top_row_h + rem_h * 0.5;
-
-    o.panel([left, top], [panel_w, panel_h], 14.0 * k, fade(BACK, alpha));
-    draw_frame(o, [left, top], [panel_w, panel_h], 1.5, fade(RIM, alpha));
-
-    let lit = Lit {
-        ring: view.ring,
-        middle: view.live & RemoteSlot::Middle.bit() != 0,
-        play: view.live & RemoteSlot::PlayPause.bit() != 0,
-        back: view.live & RemoteSlot::Back.bit() != 0,
-    };
-    remote_art::draw_faded(o, [cx, cy], rk, end, 1.0, &lit, 0.5, alpha * 0.85);
-
-    // Physical positions on the sideways remote (mirror horizontally when held ring-right).
-    let dir = if end == End::Left { -1.0f32 } else { 1.0f32 };
-    let ring_x = cx + dir * (68.0 - 28.4) * rk;
-    let back_x = cx + dir * (68.0 - 51.4) * rk;
-    let play_x = cx + dir * (68.0 - 66.1) * rk;
-    let row_y = cy + if end == End::Left { 7.5 * rk } else { -7.5 * rk };
-
-    let from = o.mark();
-    let label_top_y = top + pad_y + text_h;
-    let label_bot_y = cy + rem_h * 0.5 + 24.0 * k + text_h;
-
-    // Ring (top-near-ring-side) & Back (top-other-side).
-    let ring_align = if end == End::Left { Align::Left } else { Align::Right };
-    let back_align = if end == End::Left { Align::Right } else { Align::Left };
-    let edge_l = left + pad_x;
-    let edge_r = left + panel_w - pad_x;
-    let inner_w = (panel_w - 2.0 * pad_x).max(60.0);
-
-    let draw_call = |o: &mut Overlay, slot: RemoteSlot, anchor: [f32; 2], tx: f32, ty: f32, align: Align, avail: f32| {
-        let Some(words) = mapped.remote[slot as usize].as_deref() else { return };
-        let is_live = view.live & slot.bit() != 0;
-        let ink = fade(if is_live { LIVE } else { ACTIVE }, alpha);
-        let line_end_y = if ty < cy { ty + 5.0 * k } else { ty - text_h - 4.0 * k };
-        let line_end_x = match align {
-            Align::Left => tx + 16.0 * k,
-            Align::Right => tx - 16.0 * k,
-            Align::Middle => tx,
-        };
-        o.line(anchor, [line_end_x, line_end_y], 1.5, fade(if is_live { LIVE } else { LEADER }, alpha));
-        let fit_h = text_h.min(text_h * avail / Overlay::text_width(words, text_h).max(1.0));
-        o.text(words, [tx, ty], align, fit_h, ink);
-    };
-
-    let pair_avail = |a: RemoteSlot, b: RemoteSlot| {
-        let (wa, wb) = (slot_w(a), slot_w(b));
-        let gap = 20.0 * k;
-        let avail_a = (inner_w - wb - gap).max(inner_w * 0.45);
-        let avail_b = (inner_w - wa - gap).max(inner_w * 0.45);
-        (avail_a, avail_b)
-    };
-    let (ring_avail, back_avail) = pair_avail(RemoteSlot::Ring, RemoteSlot::Back);
-    let (mid_avail, play_avail) = pair_avail(RemoteSlot::Middle, RemoteSlot::PlayPause);
-
-    let (ring_tx, back_tx) = if end == End::Left { (edge_l, edge_r) } else { (edge_r, edge_l) };
-    draw_call(o, RemoteSlot::Ring, [ring_x, cy - 15.5 * rk], ring_tx, label_top_y, ring_align, ring_avail);
-    draw_call(o, RemoteSlot::Back, [back_x, row_y], back_tx, label_top_y, back_align, back_avail);
-    draw_call(o, RemoteSlot::Middle, [ring_x, cy + 8.75 * rk], ring_tx, label_bot_y, ring_align, mid_avail);
-    draw_call(o, RemoteSlot::PlayPause, [play_x, row_y + 6.1 * rk], back_tx, label_bot_y, back_align, play_avail);
-
-    // Passive engine / vehicle notes right below the remote.
-    for (i, note) in mapped.notes.iter().enumerate() {
-        let y = label_bot_y + 14.0 * k + (i as f32 + 1.0) * (text_h + 4.0 * k);
-        let fit_h = NOTE_SIZE.min(NOTE_SIZE * (panel_w - 2.0 * pad_x) / Overlay::text_width(note, NOTE_SIZE).max(1.0));
-        o.text(note, [cx, y], Align::Middle, fit_h, fade(NOTE, alpha));
-    }
-    o.shade_since(from, fade(SHADE, alpha));
-}
 
 fn draw_pill(o: &mut Overlay, [x, y]: [f32; 2], [w, h]: [f32; 2], ink: Ink) {
     draw_frame(o, [x - w * 0.5, y - h * 0.5], [w, h], 1.8, ink);
@@ -1110,8 +1108,8 @@ mod tests {
         assert_eq!(tracker.alpha(false), 1.0, "switching to positional 8BitDo pad brings its picture back");
     }
 
-    /// On a 1080p television, every word drawn by the controller picture meets the couch readability budget (>= 18 px),
-    /// stays inside the screen, and differs visibly between ordinary pad, 8BitDo pad, and Apple TV remote.
+    /// On a 1080p television, every word drawn by the controller pictures meets the couch readability budget (>= 18 px),
+    /// stays inside the screen, and the pad's picture, the positional pad's and the remote's four caps differ visibly.
     #[test]
     fn television_readability_and_device_matching() {
         let mut o_pad = Overlay::new((1920, 1080));
@@ -1120,11 +1118,12 @@ mod tests {
         o_8bit.by_place = true;
 
         let own_pad = map_rows(Device::Pad, hud::own_rows(Device::Pad), Role::All);
-        let own_rem = map_rows(Device::Remote, remote::card(remote::Part::Own), Role::All);
+        // The remote's corner is the same four caps: it has no picture of its own.
+        let own_rem = remote::card(remote::Part::Own);
 
         draw_pad(&mut o_pad, &own_pad, DiagramView { alpha: 1.0, live: 0, ring: None, by_place: false }, 1.0, 1.0, Some(PAD_TOP));
         draw_pad(&mut o_8bit, &own_pad, DiagramView { alpha: 1.0, live: 0, ring: None, by_place: true }, 1.0, 1.0, Some(PAD_TOP));
-        draw_remote(&mut o_rem, &own_rem, DiagramView { alpha: 1.0, live: 0, ring: None, by_place: false }, End::Left, 1.0, 1.0, PAD_TOP);
+        caps(&mut o_rem, own_rem, Role::All, 1.0, PAD_TOP, 1.0);
 
         for (name, o) in [("pad", &o_pad), ("8bitdo", &o_8bit), ("remote", &o_rem)] {
             assert!(o.smallest_text() >= TV_TEXT_MIN, "{name} smallest text {} < {TV_TEXT_MIN}", o.smallest_text());

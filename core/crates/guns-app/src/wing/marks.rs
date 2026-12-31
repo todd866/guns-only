@@ -28,13 +28,13 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
     let k = (0.75 * crate::glass::marks(s.glass.as_ref())).max(1.0);
     let [left, _, right, _] = s.glass.as_ref().map_or([24.0, 0.0, wide - 24.0, HEIGHT], |g| g.clear(wide));
     let write = |o: &mut Overlay, words: &str, at: [f32; 2], align: Align, size: f32, ink: Ink| {
-        let long = Overlay::text_width(words, size);
+        let long = Overlay::figures_width(words, size);
         let from = match align {
             Align::Left => at[0],
             Align::Middle => at[0] - long * 0.5,
             Align::Right => at[0] - long,
         };
-        o.text(words, [from.clamp(left, (right - long).max(left)), at[1]], Align::Left, size, ink);
+        o.figures(words, [from.clamp(left, (right - long).max(left)), at[1]], Align::Left, size, ink);
     };
     let hurry = too_fast(w.distance, w.closing);
     let ink_now = if hurry { AMBER } else { ink };
@@ -72,7 +72,7 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
             let numbers = s.view == View::Cockpit && (middle[1] - 40.0..middle[1] + 84.0).contains(&below);
             let below = if numbers { middle[1] + 108.0 } else { below };
             // And under whatever else is written there.
-            let half = 0.5 * Overlay::text_width("OPENING 100", 19.0 * k);
+            let half = 0.5 * Overlay::figures_width("OPENING 100", 19.0 * k);
             let below = (0..8).map(|n| below + 24.0 * k * n as f32).find(|y| o.is_clear([at[0] - half - size, y - 22.0 * k, at[0] + half + size, y + 28.0 * k])).unwrap_or(below);
             if w.settled < SAID {
                 // On the side away from the diamond and the circle, which are where the eye should be.
@@ -106,7 +106,7 @@ pub fn draw(o: &mut Overlay, s: &Shown, ink: Ink) {
             let clock = if clock == 0 { 12 } else { clock };
             // Behind the arrow, clear of its feathers.
             let words = format!("{clock} O'CLOCK");
-            let room = 40.0 + Overlay::text_width(&words, 17.0 * k) * 0.5;
+            let room = 40.0 + Overlay::figures_width(&words, 17.0 * k) * 0.5;
             let toward = [tip[0] - nx * room, tip[1] - ny * 58.0 * k];
             // Up or down from there until neither is on a number.
             let half = room.max(40.0);

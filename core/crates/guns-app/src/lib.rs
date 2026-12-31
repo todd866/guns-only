@@ -46,7 +46,9 @@ pub mod helo_view;
 pub mod help;
 pub mod home;
 #[allow(clippy::disallowed_methods)] // it only draws
-mod hud;
+pub mod hud;
+pub mod sheet;
+pub mod words;
 pub mod inbox;
 #[cfg(not(target_arch = "wasm32"))]
 mod journey;
