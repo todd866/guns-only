@@ -127,23 +127,31 @@ function helper(module) {
 
 const nextPicture = () => new Promise(requestAnimationFrame);
 
+async function prepareCockpit(ask) {
+  const f = await load(["cockpit", "cockpit-color", "cockpit-planes"]);
+  const [color, detail] = await ask("skin", f["cockpit-color"], f["cockpit-planes"]);
+  return [f.cockpit, color, detail];
+}
+
 /**
  * Everything the first flight did without, brought in behind it. All at once is soonest. With a `room` to keep
  * within it comes one thing after another, the land first, so that their working copies are never there together.
  */
-async function bringTheRest(game, module, first, room, map) {
+async function bringTheRest(game, module, first, room, map, light, early) {
   let { ask, end, onPiece } = first;
+  if (room?.deaths) light = null;
   const jet = async () => {
-    const f = await load(["jet", "jet-color", "jet-planes", "jet-far", "jet-light"]);
+    const f = await load(["jet", "jet-color", "jet-planes", "jet-far"]);
     const [color, detail] = await ask("skin", f["jet-color"], f["jet-planes"]);
     await nextPicture();
-    game.jet(f.jet, f["jet-light"], f["jet-far"], color, detail);
+    game.jet(f.jet, light, f["jet-far"], color, detail);
+    light = null;
   };
   const cockpit = async () => {
-    const f = await load(["cockpit", "cockpit-color", "cockpit-planes"]);
-    const [color, detail] = await ask("skin", f["cockpit-color"], f["cockpit-planes"]);
+    const files = await (early ?? prepareCockpit(ask));
+    early = null;
     await nextPicture();
-    game.cockpit(f.cockpit, color, detail);
+    game.cockpit(...files);
     console.log(`[guns] page: the cockpit is ready after ${since()}`);
   };
   const heavies = async () => {
@@ -157,6 +165,7 @@ async function bringTheRest(game, module, first, room, map) {
   const landPart = (which, bytes) => game.landPart(which, bytes);
   onPiece(landPart);
   const scenery = load(["scenery"]);
+  scenery.catch(() => {}); // The draft may fail before settle gets to await this.
   const settled = async () => { while (game.arriving()) await nextPicture(); };
   /** Works out some land and hands it over. */
   const settle = async (draft, world, roads, towns) => {
@@ -180,9 +189,18 @@ async function bringTheRest(game, module, first, room, map) {
     console.log(`[guns] page: the land is prepared after ${since()}`);
   };
   if (!room) {
-    await draft();
-    await Promise.all([land(), jet(), cockpit(), heavies()]);
-    return end();
+    // The draft has to reach the card before the full map. An aircraft can
+    // finish independently, even if the map fails. Keep the worker until all finish.
+    const seat = early && cockpit();
+    const valley = draft();
+    const later = valley.catch(() => {});
+    const results = await Promise.allSettled([
+      seat ?? later.then(cockpit), valley.then(land), later.then(jet), later.then(heavies),
+    ]);
+    end();
+    const failed = results.find(result => result.status === "rejected");
+    if (failed) throw failed.reason;
+    return;
   }
   if (room.deaths) console.log(`[guns] page: the last visit ran out of memory, so this one does without ${room.deaths > 1 ? "the land" : "the detail"}`);
   room.begin();
@@ -252,6 +270,9 @@ async function main() {
   const all = first.reduce((sum, name) => sum + FILES[name].bytes, 0);
   let here_now = 0;
   const f = await load(first, bytes => { bar.style.width = `${100 * (here_now += bytes) / all}%`; });
+  // The detailed jet uses the opening mesh at a distance. Keep just that mesh.
+  let light = f["jet-light"];
+  const inside = !here.has("demo") && !/^view chase$/m.test(saved);
   const module = await WebAssembly.compile(f.code);
   const help = helper(module);
   // They grow while the graphics card is made ready. The sky does without them if they do not come.
@@ -259,7 +280,11 @@ async function main() {
   await start({ module_or_path: module });
 
   Object.assign(canvas, fit());
-  const game = await Game.open(canvas, large, map, here.has("demo"), saved, f[`floor-${map}`], f["jet-light"], f["jet-light-color"], f["jet-light-planes"]);
+  const game = await Game.open(canvas, large, map, here.has("demo"), saved, f[`floor-${map}`], light, f["jet-light-color"], f["jet-light-planes"]);
+  // Prepare the seat while the worker makes the clouds. Never wait for it
+  // to fly. Phones and outside views keep the terrain first.
+  let early = large && inside ? prepareCockpit(help.ask) : null;
+  early?.catch(() => {}); // Report a failure with the rest after the first picture.
   console.log(`[guns] page: the graphics card is ready after ${since()}`);
   const grown = await clouds;
   if (grown) game.clouds(...grown);
@@ -388,9 +413,10 @@ async function main() {
       shown = true;
       words.classList.add("gone");
       console.log(`[guns] page: flying after ${since()}, ${all} bytes`);
-      bringTheRest(game, module, help, room, map).then(
+      bringTheRest(game, module, help, room, map, light, early).then(
         () => console.log(`[guns] page: everything is here after ${since()}`),
         error => console.error("[guns] page: flying on without the rest:", error));
+      early = light = null;
     }
     requestAnimationFrame(picture);
   };

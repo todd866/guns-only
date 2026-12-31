@@ -163,6 +163,36 @@ export async function visitByAPilot(browser, address, out, watch) {
   await page.close();
 }
 
+/** A slow terrain server must not leave the pilot looking through an empty cockpit. */
+export async function waitForTerrain(browser, address, watch) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  const { heard, well } = watch(page);
+  const { promise, resolve } = Promise.withResolvers();
+  let draft = 0, light = 0;
+  try {
+    await page.addInitScript(key => localStorage.setItem(key, "begun yes\npilot yes\nview cockpit"), SAVED);
+    page.on("request", request => {
+      if (/\/jet-light-[0-9a-f]{12}\.bin$/.test(request.url())) light++;
+    });
+    await page.route(/\/data\/draft-/, async route => {
+      draft++;
+      await promise;
+      await route.continue();
+    });
+    await page.goto(`${address}/?map=canyon&audioQa=silent`);
+    await heard("page: flying", 400);
+    await heard("the cockpit is ready", 120);
+    assert(draft > 0, "the terrain download should already be in flight");
+    resolve();
+    await heard("everything is here", 600);
+    assert.equal(light, 1, "download the opening jet only once");
+    well();
+  } finally {
+    resolve();
+    await page.close();
+  }
+}
+
 /** From the valley to Alaska by the menu. The page begins again there, on the runway that was chosen. On the next
  *  visit a computer opens where it was left, and a phone over the smaller country. */
 export async function goToAlaska(browser, address, out, watch, kind) {
