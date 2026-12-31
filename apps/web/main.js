@@ -139,14 +139,17 @@ async function prepareCockpit(ask) {
  */
 async function bringTheRest(game, module, first, room, map, light, early) {
   let { ask, end, onPiece } = first;
+  if (room?.deaths) light = null;
   const jet = async () => {
     const f = await load(["jet", "jet-color", "jet-planes", "jet-far"]);
     const [color, detail] = await ask("skin", f["jet-color"], f["jet-planes"]);
     await nextPicture();
     game.jet(f.jet, light, f["jet-far"], color, detail);
+    light = null;
   };
   const cockpit = async () => {
     const files = await (early ?? prepareCockpit(ask));
+    early = null;
     await nextPicture();
     game.cockpit(...files);
     console.log(`[guns] page: the cockpit is ready after ${since()}`);
@@ -162,6 +165,7 @@ async function bringTheRest(game, module, first, room, map, light, early) {
   const landPart = (which, bytes) => game.landPart(which, bytes);
   onPiece(landPart);
   const scenery = load(["scenery"]);
+  scenery.catch(() => {}); // The draft may fail before settle gets to await this.
   const settled = async () => { while (game.arriving()) await nextPicture(); };
   /** Works out some land and hands it over. */
   const settle = async (draft, world, roads, towns) => {
@@ -267,7 +271,7 @@ async function main() {
   let here_now = 0;
   const f = await load(first, bytes => { bar.style.width = `${100 * (here_now += bytes) / all}%`; });
   // The detailed jet uses the opening mesh at a distance. Keep just that mesh.
-  const light = f["jet-light"];
+  let light = f["jet-light"];
   const inside = !here.has("demo") && !/^view chase$/m.test(saved);
   const module = await WebAssembly.compile(f.code);
   const help = helper(module);
@@ -412,7 +416,7 @@ async function main() {
       bringTheRest(game, module, help, room, map, light, early).then(
         () => console.log(`[guns] page: everything is here after ${since()}`),
         error => console.error("[guns] page: flying on without the rest:", error));
-      early = null;
+      early = light = null;
     }
     requestAnimationFrame(picture);
   };
