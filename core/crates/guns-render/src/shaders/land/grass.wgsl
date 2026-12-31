@@ -131,7 +131,8 @@ fn contact_quad(vi: u32, at: vec2f, ground: f32, climb: vec2f, radius: f32, heig
   let mown = old_fields && runway_at.x > -70.0 && runway_at.x < 300.0 && runway_at.y > -100.0 && runway_at.y < 2900.0;
   let soil_kind = select(vec4f(0.0), textureSampleLevel(kinds, blended, uv, 0.0), !old_fields);
   // The lawns of the coast's towns are mown, and their streets are paved.
-  if (PACIFIC && soil_kind.z > 0.30) { return nowhere; }
+  // In winter the lawns of a town lie under the snow.
+  if ((PACIFIC || land.look.w > 0.) && soil_kind.z > 0.30) { return nowhere; }
   if (cover.b > 0.22 || soil_kind.r > 0.25 || soil_kind.g > 0.30 || mown) { return nowhere; }
   if (old_fields) {
     let lot = parcel(place);

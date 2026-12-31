@@ -811,12 +811,12 @@ fn round_glass(o: &mut Overlay, space: &Space, idx: usize, [cx, cy]: [f32; 2], r
     }
 
     let speed = ship.vel.length().round() as u32;
-    o.text(&format!("{speed}"), [cx, cy - 14.0 * scale], Align::Middle, 28.0 * scale, WHITE);
-    o.text("M/S", [cx, cy + 2.0 * scale], Align::Middle, 11.0 * scale, QUIET);
+    o.figures(&format!("{speed}"), [cx, cy - 14.0 * scale], Align::Middle, 28.0 * scale, WHITE);
+    o.figures("M/S", [cx, cy + 2.0 * scale], Align::Middle, 11.0 * scale, QUIET);
 
     let rock_m = space.rock.field(ship.pos, 0.0).max(0.0);
     let rock_ink = if rock_m < 18.0 { AMBER } else { WHITE };
-    o.text(&format!("ROCK {}", dist_text(rock_m)), [cx, cy + 19.5 * scale], Align::Middle, 12.2 * scale, rock_ink);
+    o.figures(&format!("ROCK {}", dist_text(rock_m)), [cx, cy + 19.5 * scale], Align::Middle, 12.2 * scale, rock_ink);
 
     let to_obj = ship.att.unrotate(obj_pos - ship.pos);
     let obj_m = to_obj.length();
@@ -828,7 +828,7 @@ fn round_glass(o: &mut Overlay, space: &Space, idx: usize, [cx, cy]: [f32; 2], r
         "REACTOR" | "EXIT" => if ahead { [1.0, 0.36, 0.18, 0.98] } else { AMBER },
         _ => if ahead { SHIELD_INK } else { AMBER },
     };
-    o.text(&format!("{obj_label} {}", dist_text(obj_m)), [cx, cy + 32.0 * scale], Align::Middle, 9.2 * scale, obj_ink);
+    o.figures(&format!("{obj_label} {}", dist_text(obj_m)), [cx, cy + 32.0 * scale], Align::Middle, 9.2 * scale, obj_ink);
 
     // Objective rim chevron.
     let lat = (to_obj.x * to_obj.x + to_obj.y * to_obj.y).sqrt();

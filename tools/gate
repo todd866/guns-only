@@ -38,7 +38,9 @@ def name(path):
 
 
 def spoken():
-    return [p for p in tracked("core", "docs/game/examples") if re.fullmatch(r"words.*\.txt", p.name)]
+    # words-read.txt beside the app's tests is the list of plain words a page can show, one a line and in order: it is
+    # read by tests/words.rs, and nobody says it.
+    return [p for p in tracked("core", "docs/game/examples") if re.fullmatch(r"words.*\.txt", p.name) and p.name != "words-read.txt"]
 
 
 # ---- The checks. Each yields what is wrong; a line that starts with "note: " is only advice.

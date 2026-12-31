@@ -6,6 +6,7 @@ pub(crate) mod awareness;
 
 // Distance, cross-track and glide path limits in metres for the landing exercise.
 const FINAL_CHECK: [f64; 3] = guns_core::frame::ApproachFrame::FINAL_CHECK;
+use crate::sheet;
 use crate::camera::View;
 use crate::career::Career;
 use crate::circuit::{CLEAR, GEAR_LIMIT, aerobrake};
@@ -191,6 +192,7 @@ pub const SAFE: f32 = 90.0;
 const MIDDLE: f32 = HEIGHT * 0.5;
 
 pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
+    crate::words::install();
     let mut o = Overlay::new(display);
     o.by_place = s.by_place;
     if s.fight.0.waits && s.menu.page == Page::Flying {
@@ -417,7 +419,9 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
             // At the wheel the controls stand beside the page, in words large enough for a couch.
             if s.menu.driving && matches!(s.device, Device::Pad | Device::Keyboard) {
                 let wide = o.width;
-                crate::wheels::lessons::controls_card(&mut o, s.device, [wide * 0.5 + 350.0, 130.0, wide - SAFE, HEIGHT - 130.0]);
+                // Beside the card of the pause page, to its right.
+                let (left, across) = pause_card(wide);
+                crate::wheels::lessons::controls_card(&mut o, s.device, [left + across + 40.0, 130.0, wide - SAFE, HEIGHT - 130.0]);
             }
         }
         _ => match s.card {
@@ -600,12 +604,12 @@ fn circuit_strip(o: &mut Overlay, s: &Shown, guided: bool) {
     let Some(action) = circuit_action(s.frame) else { return };
     let [left,top,right,_] = s.glass.map_or([0.,0.,o.width,HEIGHT],|g| g.clear(o.width));
     let size = if s.glass.is_some() { 29. } else { 23. };
-    let width = Overlay::text_width(action,size);
+    let width = Overlay::figures_width(action,size);
     let at = [right-width-24.,top+size+24.];
     if at[0] > left+16. {
         o.where_clear(|o| {
             let from = o.mark();
-            o.text(action,at,Align::Left,size,WHITE);
+            o.figures(action,at,Align::Left,size,WHITE);
             o.outline_since(from,[0.,0.012,0.018,0.95],o.edge_width(4.));
         });
     }
@@ -670,7 +674,7 @@ fn attitude(o: &mut Overlay, s: &Shown, ink: Ink) {
             if step != 0
                 && let Some(end) = at((outer + 1.1) * side)
             {
-                o.text(&format!("{}", step * 10), [end[0], end[1] + size * 0.5], Align::Middle, size, ink);
+                o.figures(&format!("{}", step * 10), [end[0], end[1] + size * 0.5], Align::Middle, size, ink);
             }
         }
     }
@@ -762,13 +766,13 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
         // On a taxiway the wind is no part of how fast it goes.
         let speed = if s.frame.taxi.on { jet.vel.length() } else { jet.cas };
         let (speed, unit) = if metric { (speed * 3.6, "KM/H") } else { (to_kt(speed), "KT") };
-        o.text(&format!("{speed:.0}"), [left, y], Align::Right, 34.0, ink);
-        o.text(unit, [left + 14.0, y], Align::Left, small, ink);
+        o.figures(&format!("{speed:.0}"), [left, y], Align::Right, 34.0, ink);
+        o.figures(unit, [left + 14.0, y], Align::Left, small, ink);
         if let Some(age) = gloss(Item::Speed) {
             caption::point_out(o, [left - 90.0, y - 36.0, left + 60.0, y + 4.0], age);
             if s.learn.teacher.explains(Item::Speed) {
                 let words = format!("SPEED. {:.0} KNOTS = {:.0} KM/H", to_kt(jet.cas), jet.cas * 3.6);
-                o.text(&words, [SAFE, y - 76.0], Align::Left, small, ink);
+                o.figures(&words, [SAFE, y - 76.0], Align::Left, small, ink);
             }
         }
     }
@@ -776,19 +780,19 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     if !s.boost.is_empty() && s.sees(Item::Speed) {
         let lit = s.boost == remote::ALL_ON;
         let (bx, align) = if s.view == View::Chase { (SAFE, Align::Left) } else { (left + 60.0, Align::Right) };
-        o.text(s.boost, [bx, y - 48.0], align, 19.0, if lit { AMBER } else { ink });
+        o.figures(s.boost, [bx, y - 48.0], align, 19.0, if lit { AMBER } else { ink });
     }
     if s.sees(Item::Height) {
         let high = |m: f64| if metric { ((m / 5.0).round() * 5.0, "M") } else { ((to_ft(m) / 10.0).round() * 10.0, "FT") };
         let (height, unit) = high(jet.pos.y);
-        o.text(&format!("{height:.0}"), [right + 60.0, y], Align::Right, 34.0, ink);
-        o.text(unit, [right + 74.0, y], Align::Left, small, ink);
+        o.figures(&format!("{height:.0}"), [right + 60.0, y], Align::Right, 34.0, ink);
+        o.figures(unit, [right + 74.0, y], Align::Left, small, ink);
         if let Toward::Height(to) = s.learn.teacher.toward()
             && s.learn.teacher.busy()
         {
             // The height asked for, and which way it lies.
             let (wanted, unit) = high(to);
-            o.text(&format!("TO {wanted:.0} {unit}"), [right + 60.0, y + 46.0], Align::Right, small, AMBER);
+            o.figures(&format!("TO {wanted:.0} {unit}"), [right + 60.0, y + 46.0], Align::Right, small, AMBER);
             if (to - jet.pos.y).abs() > 200.0 * FT {
                 let up = if to > jet.pos.y { -1.0 } else { 1.0 };
                 let (x, m) = (right + 86.0, y + 36.0);
@@ -802,7 +806,7 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
             caption::point_out(o, [right - 60.0, y - 36.0, right + 112.0, y + 4.0], age);
             if s.learn.teacher.explains(Item::Height) {
                 let words = format!("HEIGHT. {:.0} FEET = {:.0} METRES", to_ft(jet.pos.y).round(), jet.pos.y);
-                o.text(&words, [2.0 * centre - SAFE, y - 76.0], Align::Right, small, ink);
+                o.figures(&words, [2.0 * centre - SAFE, y - 76.0], Align::Right, small, ink);
             }
         }
     }
@@ -811,16 +815,16 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
         let (above, unit) = if metric { (jet.agl, "M") } else { (to_ft(jet.agl), "FT") };
         let lift = 44.0;
         let at = [right + 60.0, y + 44.0];
-        o.text(&format!("GROUND {:.0} {unit}", ((above / 10.0).round() * 10.0).max(0.0)), at, Align::Right, small, ink);
+        o.figures(&format!("GROUND {:.0} {unit}", ((above / 10.0).round() * 10.0).max(0.0)), at, Align::Right, small, ink);
         if let Some(age) = gloss(Item::Ground) {
-            let wide = Overlay::text_width("GROUND 3000 FT", small);
+            let wide = Overlay::figures_width("GROUND 3000 FT", small);
             caption::point_out(o, [at[0] - wide, at[1] - small - 4.0, at[0], at[1] + 4.0], age);
-            o.text("HOW FAR DOWN THE GROUND IS", [2.0 * centre - SAFE, y - 32.0 - lift], Align::Right, small, ink);
+            o.figures("HOW FAR DOWN THE GROUND IS", [2.0 * centre - SAFE, y - 32.0 - lift], Align::Right, small, ink);
         }
     }
     // The load, while there is any to speak of.
     if s.sees(Item::Load) && (jet.g > 2.0 || jet.g < 0.0) {
-        o.text(&format!("{:.0} G", jet.g), [left, y - if gloss(Item::Speed).is_some() { 120.0 } else if !s.boost.is_empty() { 82.0 } else { 54.0 }], Align::Right, 26.0, ink);
+        o.figures(&format!("{:.0} G", jet.g), [left, y - if gloss(Item::Speed).is_some() { 120.0 } else if !s.boost.is_empty() { 82.0 } else { 54.0 }], Align::Right, 26.0, ink);
     }
 
     // Power, as a simple bar under the speed: past the notch it lights up in afterburner.
@@ -849,11 +853,11 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
             o.line([start, foot], [start + 16.0, foot], 12.0, AMBER);
         }
         let (doing, label_ink) = if burner { ("BURNER", AMBER) } else if brake { ("BRAKE", AMBER) } else { ("POWER", ink) };
-        o.text(doing, [left + 14.0, foot + 9.0], Align::Left, 21.0, label_ink);
+        o.figures(doing, [left + 14.0, foot + 9.0], Align::Left, 21.0, label_ink);
         // Thousands of pounds, as anybody would say it. One thing at a time: not on the first flight.
         let fuel = s.frame.sortie.fuel;
         if fuel > 0.0 && !s.learn.no_runway {
-            o.text(&format!("FUEL {:.1}", fuel / 1000.0), [start, foot + 62.0], Align::Left, 21.0, if fuel < 3_000.0 { AMBER } else { ink });
+            o.figures(&format!("FUEL {:.1}", fuel / 1000.0), [start, foot + 62.0], Align::Left, 21.0, if fuel < 3_000.0 { AMBER } else { ink });
         }
     }
 
@@ -861,12 +865,12 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
     let a = &s.frame.approach;
     if s.mission.is_none() && s.settings.help && s.learn.landing.is_none_or(|(_, speed)| speed) && a.speed > 0.0 && !jet.on_ground && s.sees(Item::Runway) && !s.learn.no_runway {
         let off = (jet.cas - a.speed).abs() > 15.0 * KT;
-        o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y + 58.0], Align::Right, 17.0, if off { AMBER } else { ink });
+        o.figures(&format!("FLY {:.0}", to_kt(a.speed)), [left, y + 58.0], Align::Right, 17.0, if off { AMBER } else { ink });
     }
     let gear = jet.surfaces.gear_status();
     if gear != guns_core::frame::GearIndication::Up && !s.frame.taxi.on {
         let (words, ink) = if gear.in_transit() { ("GEAR MOVING", AMBER) } else { ("GEAR DOWN", ink) };
-        o.text(words, [right + 60.0, y + 34.0], Align::Right, 17.0, ink);
+        o.figures(words, [right + 60.0, y + 34.0], Align::Right, 17.0, ink);
     }
 
     // Heading, on a strip that slides past a mark.
@@ -881,15 +885,15 @@ fn numbers(o: &mut Overlay, s: &Shown, ink: Ink) {
         let long = i % 2 == 0;
         o.line([x, top], [x, top - if long { 14.0 } else { 8.0 }], 2.0, ink);
         if long {
-            o.text(&format!("{:02}", (i / 2).rem_euclid(36)), [x, top - 24.0], Align::Middle, 16.0, ink);
+            o.figures(&format!("{:02}", (i / 2).rem_euclid(36)), [x, top - 24.0], Align::Middle, 16.0, ink);
         }
     }
     o.line([centre, top + 6.0], [centre - 7.0, top + 17.0], 2.0, ink);
     o.line([centre, top + 6.0], [centre + 7.0, top + 17.0], 2.0, ink);
-    o.text(&format!("{:03}", heading.round() as i32 % 360), [centre, top + 48.0], Align::Middle, 26.0, ink);
+    o.figures(&format!("{:03}", heading.round() as i32 % 360), [centre, top + 48.0], Align::Middle, 26.0, ink);
     if let Some(age) = gloss(Item::Compass) {
         caption::point_out(o, [centre - 210.0, top - 44.0, centre + 210.0, top + 52.0], age);
-        o.text("COMPASS. NORTH IS 000, EAST 090", [centre, top + 100.0], Align::Middle, small, ink);
+        o.figures("COMPASS. NORTH IS 000, EAST 090", [centre, top + 100.0], Align::Middle, small, ink);
     }
     if let Toward::Heading(to) = s.learn.teacher.toward()
         && s.learn.teacher.busy()
@@ -937,7 +941,7 @@ fn marks(o: &mut Overlay, s: &Shown) {
                 for side in [-10.0, 10.0] {
                     o.line([x, y - 40.0], [x + side, y - 52.0], 2.5, WHITE);
                 }
-                o.text("HALO", [x, y - 62.0], Align::Middle, 20.0, WHITE);
+                o.figures("HALO", [x, y - 62.0], Align::Middle, 20.0, WHITE);
             }
             None => aside(o, s, friend.pos, "HALO"),
         }
@@ -951,7 +955,7 @@ fn marks(o: &mut Overlay, s: &Shown) {
     match on {
         Some(at) => {
             diamond(o, at, 20.0 + 5.0 * (s.learn.time * 4.0).sin() as f32);
-            o.text("HERE", [at[0], at[1] + 56.0], Align::Middle, 22.0, GREEN);
+            o.figures("HERE", [at[0], at[1] + 56.0], Align::Middle, 22.0, GREEN);
         }
         None => {
             aside(o, s, place, "");
@@ -969,7 +973,7 @@ fn aside(o: &mut Overlay, s: &Shown, place: V3, name: &str) {
     for side in [-24.0, 24.0] {
         o.line([x, y], [x - 24.0 * d, y + side], 5.0, GREEN);
     }
-    o.text(name, [x - 40.0 * d, y + 10.0], if right { Align::Right } else { Align::Left }, 22.0, WHITE);
+    o.figures(name, [x - 40.0 * d, y + 10.0], if right { Align::Right } else { Align::Left }, 22.0, WHITE);
 }
 
 /// Padlock badge and off-screen edge arrow when locked onto an aircraft outside the dogfight HUD.
@@ -981,7 +985,7 @@ fn padlock_mark(o: &mut Overlay, s: &Shown, target: V3) {
     match seen {
         Some(at) => {
             diamond(o, at, 22.0 * k);
-            o.text("PADLOCK", [at[0], (at[1] - 32.0 * k).max(area[1] + 24.0)], Align::Middle, 20.0 * k, gold);
+            o.figures("PADLOCK", [at[0], (at[1] - 32.0 * k).max(area[1] + 24.0)], Align::Middle, 20.0 * k, gold);
         }
         None => {
             let side = s.camera.att.unrotate(target - s.camera.eye);
@@ -998,8 +1002,8 @@ fn padlock_mark(o: &mut Overlay, s: &Shown, target: V3) {
                 o.line(tip, [tip[0] - (way[0] - way[1] * turn * 0.8) * big, tip[1] + (way[1] + way[0] * turn * 0.8) * big], 5.5 * k, gold);
             }
             let size = 20.0 * k;
-            let half = Overlay::text_width("PADLOCK", size) * 0.5;
-            o.text("PADLOCK", [middle[0].clamp(area[0] + half, area[2] - half), (middle[1] + 2.0 * big).clamp(area[1] + size, area[3] - size)], Align::Middle, size, gold);
+            let half = Overlay::figures_width("PADLOCK", size) * 0.5;
+            o.figures("PADLOCK", [middle[0].clamp(area[0] + half, area[2] - half), (middle[1] + 2.0 * big).clamp(area[1] + size, area[3] - size)], Align::Middle, size, gold);
         }
     }
 }
@@ -1019,16 +1023,16 @@ fn runway(o: &mut Overlay, s: &Shown, ink: Ink) {
             let k = ((r-l)/420.0).min((b-t)/360.0).min(1.35);
             let cx = (l+r)*0.5;
             diamond(o,[cx+round*19.0*combiner::CARD_DEGREE*k,t+69.0*k],6.0*k);
-            let half = 0.5*Overlay::text_width(&away,16.0*k);
+            let half = 0.5*Overlay::figures_width(&away,16.0*k);
             if cx-half > 4.0 && cx+half < wide-4.0 && t+77.0*k > 4.0 && t+94.0*k < HEIGHT-4.0 {
-                o.text(&away,[cx,t+94.0*k],Align::Middle,16.0*k,ink);
+                o.figures(&away,[cx,t+94.0*k],Align::Middle,16.0*k,ink);
             }
         }
     } else if let Some(g) = &s.glass {
         glass::runway(o, g, round, &away, ink);
     } else {
         diamond(o, [centre + round * 209.0, 134.0], 8.0);
-        o.text(&away, [centre, 194.0], Align::Middle, 15.0, ink);
+        o.figures(&away, [centre, 194.0], Align::Middle, 15.0, ink);
     }
     if a.leg == Leg::None {
         return;
@@ -1246,25 +1250,58 @@ fn title(o: &mut Overlay, s: &Shown) {
     o.shade_since(from, EDGE);
 }
 
+/// Where the card of the pause page stands on a picture `wide` units across: its left and how wide it is. It is at the
+/// left third of the picture, so that what is flown or driven stays clear of it.
+pub fn pause_card(wide: f32) -> (f32, f32) {
+    // Never wider than the picture less its two margins, so that it stays whole in a narrow window.
+    (SAFE, (wide / 3.0).clamp((wide - 2.0 * SAFE).min(420.0), 680.0).max(0.0))
+}
+
+/// The picture that stands for a row of the pause page.
+pub fn icon(choice: Choice) -> sheet::Icon {
+    use sheet::Icon;
+    match choice {
+        Choice::Resume => Icon::Resume,
+        Choice::Restart => Icon::Restart,
+        Choice::SavedDrive | Choice::Car => Icon::Car,
+        Choice::Map => Icon::MapPin,
+        Choice::Rally | Choice::KnockItOff | Choice::Day | Choice::EndDay => Icon::Flag,
+        Choice::Weather => Icon::Sun,
+        Choice::Else | Choice::Flight | Choice::Home => Icon::Jet,
+        Choice::Mail => Icon::Mail,
+        Choice::Album => Icon::Picture,
+        Choice::View | Choice::HudScales | Choice::PracticeSight | Choice::Padlock => Icon::Eye,
+        Choice::Comfort => Icon::Settings,
+        Choice::Skip | Choice::Leave | Choice::End => Icon::Back,
+        Choice::HelicopterHelp | Choice::HelicopterControls => Icon::Helicopter,
+        Choice::Seats | Choice::Credits => Icon::People,
+        Choice::Sound | Choice::Radio => Icon::Speaker,
+        Choice::Steer => Icon::Wheel,
+        Choice::Classic => Icon::Rocket,
+    }
+}
+
 fn pause(o: &mut Overlay, s: &Shown) {
     let choices = s.menu.choices();
     let all: Vec<String> = choices.iter().map(|c| words::choice(*c, s)).collect();
     let lit = s.menu.item;
-    let centre = o.width * 0.5;
+    // One card at the left third of the picture: nothing of what is behind it is needed, and nothing covers it.
+    let (left, wide) = pause_card(o.width);
+    let centre = left + wide * 0.5;
     // Long lists stand closer together, and as near the middle.
     let row = ((HEIGHT - 200.0) / all.len().max(1) as f32).min(66.0);
     let top = ((HEIGHT - row * all.len() as f32) * 0.5 + 10.0).min(320.0);
     let fit = ((o.width - 32.) / 640.).clamp(0.1,1.);
-    backdrop(o, centre, top - 70.0, 640.0*fit, row * all.len() as f32 + 90.0);
-    // Use the blank top of the pause card so changing hands never moves the rows.
-    if s.menu.rover_pair || s.recovery.iter().any(Option::is_some) ||
-        s.menu.driving && s.wheels.as_ref().is_some_and(|(w, _)| w.panes() == 2) {
+    // With two people the blank top of the pause card names their seats, so that changing hands never moves the rows.
+    let together = s.menu.rover_pair || s.recovery.iter().any(Option::is_some) || s.menu.driving && s.wheels.as_ref().is_some_and(|(w, _)| w.panes() == 2);
+    backdrop(o, centre, top - if together { 70.0 } else { 16.0 }, wide, row * all.len() as f32 + if together { 90.0 } else { 36.0 });
+    if together {
         let labels = if o.width >= HEIGHT { ["P1 LEFT", "P2 RIGHT"] } else { ["P1 TOP", "P2 BOTTOM"] };
         for (i, label) in labels.iter().enumerate() {
-            let x = centre + if i == 0 { -150.0*fit } else { 150.0*fit };
+            let x = left + wide * if i == 0 { 0.27 } else { 0.73 };
             let ink = crate::crew::page::COLOURS[i];
             let label = s.recovery[i].unwrap_or(label);
-            let size = 24.0 * (284.0*fit / Overlay::text_width(label, 24.0)).min(1.0);
+            let size = 24.0 * (wide * 0.42 / Overlay::text_width(label, 24.0)).min(1.0);
             o.text(label, [x, top - 22.0], Align::Middle, size, ink);
             if s.chooser == i && s.recovery[i].is_none() {
                 let half = Overlay::text_width(label, size) * 0.5;
@@ -1272,21 +1309,27 @@ fn pause(o: &mut Overlay, s: &Shown) {
             }
         }
     }
+    // Each row has its picture at the left, and its words after it.
+    let (pad, side, gap) = (16.0, 30.0, 14.0);
+    let turning = s.menu.driving && choices.contains(&Choice::Car) && s.device != Device::Touch;
     for (i, words) in all.iter().enumerate() {
-        let (y, lit) = (top + 30.0 + i as f32 * row, i == lit);
-        if lit {
-            o.line([centre - 280.0*fit, y - 24.0], [centre - 280.0*fit, y + 2.0], 5.0, GREEN);
-        }
-        let size = 26.0 * (530.0*fit / Overlay::text_width(words, 26.0).max(1.0)).min(1.0);
-        o.text(words, [centre - 250.0*fit, y], Align::Left, size, if lit { WHITE } else { QUIET });
-        if s.menu.driving && choices[i] == Choice::Car && s.device != Device::Touch {
-            // Which way it changes: a small triangle on each side of the line.
-            let end = centre - 250.0*fit + Overlay::text_width(words, size);
-            for (x, way) in [(centre - 262.0*fit, -1.0), (end + 14.0*fit, 1.0)] {
-                let (tip, back) = ([x + way * 9.0*fit, y - 8.0*fit], [x, y - 15.0*fit]);
-                o.line(back, tip, 2.5*fit, AMBER);
-                o.line([x, y - 1.0*fit], tip, 2.5*fit, AMBER);
-                o.line([x, y - 15.0*fit], [x, y - 1.0*fit], 2.5*fit, AMBER);
+        // The row, and the words standing in the middle of it.
+        let area = [left + pad, top + 30.0 + 4.0*fit + (i as f32 - 0.5) * row, left + wide - pad, top + 30.0 + 4.0*fit + (i as f32 + 0.5) * row];
+        let (y, lit) = (sheet::middle(area, 26.0), i == lit);
+        // The row that is lit is gold, with dark words on it; the others are plain on the card.
+        let ink = sheet::row(o, area, lit);
+        sheet::icon(o, icon(choices[i]), [area[0] + 14.0, y - side * 0.5], side, ink);
+        // A row that turns leaves room for its two arrows.
+        let arrows = if turning && choices[i] == Choice::Car { 56.0 } else { 0.0 };
+        let size = 26.0 * ((area[2] - area[0] - 2.0 * pad - side - gap - arrows) / Overlay::text_width(words, 26.0).max(1.0)).min(1.0);
+        o.text(words, [area[0] + pad + side + gap, y], Align::Left, size, ink);
+        if arrows > 0.0 {
+            // Which way it changes: a small triangle at each side of the row's end.
+            for (x, way) in [(area[2] - 46.0, -1.0), (area[2] - 20.0, 1.0)] {
+                let (tip, back) = ([x + way * 8.0, y], [x, y - 8.0]);
+                o.line(back, tip, 2.5, AMBER);
+                o.line([x, y + 8.0], tip, 2.5, AMBER);
+                o.line([x, y - 8.0], [x, y + 8.0], 2.5, AMBER);
             }
         }
     }
@@ -1948,8 +1991,10 @@ fn handling(law: Handling) -> &'static str {
     }
 }
 
+/// A page that covers the middle of the picture: the picture behind is left a third as bright, and the card is on top.
 fn backdrop(o: &mut Overlay, centre: f32, top: f32, width: f32, height: f32) {
-    o.panel([centre - width * 0.5, top], [width, height], 16.0, CARD);
+    sheet::dim(o);
+    sheet::card(o, [centre - width * 0.5, top], [width, height]);
 }
 
 /// The flight is paused. Keep the inputs for one task together, including
@@ -1972,7 +2017,7 @@ fn combat_keys(o: &mut Overlay, keys: &FightKeys) {
     let unit = ((o.width-40.0).max(1.0)/wide).min((HEIGHT-80.0)/tall).min(23.0);
     let left = (o.width-wide*unit)*0.5;
     let at = |x: f32,y: f32| [left+x*unit,(HEIGHT-tall*unit)*0.5+y*unit];
-    o.panel(at(0.0,0.0), [wide*unit,tall*unit], 0.8*unit, [CARD[0], CARD[1], CARD[2], 0.94]);
+    sheet::card(o, at(0.0,0.0), [wide*unit,tall*unit]);
     let mut top = 2.35;
     for (i,(name,rows)) in groups.into_iter().enumerate() {
         let x = if across && i%2 == 1 { column+6.0 } else { 2.0 };
@@ -1990,7 +2035,7 @@ fn combat_keys(o: &mut Overlay, keys: &FightKeys) {
 
 fn controls(o: &mut Overlay, rows: &[(&str, &str)], centre: f32, top: f32) {
     let step = 40.0;
-    o.panel([centre-450.0, top], [900.0, rows.len() as f32*step+44.0], 16.0, [CARD[0], CARD[1], CARD[2], 0.94]);
+    sheet::card(o, [centre-450.0, top], [900.0, rows.len() as f32*step+44.0]);
     for (i, (control, what)) in rows.iter().enumerate() {
         let y = top + 48.0 + i as f32 * step;
         o.text(control, [centre - 20.0, y], Align::Right, 19.0, WHITE);
@@ -1999,7 +2044,8 @@ fn controls(o: &mut Overlay, rows: &[(&str, &str)], centre: f32, top: f32) {
 }
 
 /// The notices that the landscape's licences ask for, word for word. See assets/world/ATTRIBUTION.md and assets/sky/ATTRIBUTION.md.
-const CREDITS: [&str; 8] = [
+const CREDITS: [&str; 9] = [
+    "Lettering: Overpass (© 2021 The Overpass Project Authors), SIL Open Font License 1.1, scripts.sil.org/OFL",
     "Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 \
      provided under COPERNICUS by the European Union and ESA; all rights reserved",
     "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of \

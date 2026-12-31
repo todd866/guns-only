@@ -3,6 +3,7 @@
 //! [`speech`] is the one place that decides how a line looks.
 
 use super::{Caption, Line, Move};
+use crate::sheet;
 use crate::comfort::{Comfort, Kind, Reach};
 use crate::remote_art::{self, Lit};
 use crate::glass::Glass;
@@ -11,7 +12,6 @@ use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
 const WHITE: Ink = [0.92, 0.95, 1.0, 1.0];
 const QUIET: Ink = [0.62, 0.68, 0.78, 1.0];
-const BACK: Ink = [0.004, 0.010, 0.020, 0.86];
 const EDGE: Ink = [0.0, 0.02, 0.03, 0.55];
 /// The control to move. Bright and thick as well as this colour.
 const LIVE: Ink = [1.0, 0.62, 0.10, 1.0];
@@ -186,7 +186,7 @@ pub fn speech(o: &mut Overlay, line: &Line, foot: f32, scale: f32) {
     let ([across, head], tall, rows) = speech_size(o.width, line, scale);
     let (left, top) = (o.width * 0.5 - across * 0.5, foot - tall);
     // The narrator is on a plain strip; people have rounded balloons.
-    o.panel([left, top], [across, tall], if line.who.is_empty() { 0.0 } else { 14.0 * scale }, BACK);
+    sheet::card(o, [left, top], [across, tall]);
     if !line.who.is_empty() {
         o.text(line.who, [left + gap, top + gap + name], Align::Left, name, QUIET);
     }
@@ -250,7 +250,7 @@ fn draw_control(o: &mut Overlay, control: Move, hold: &Hold, middle: [f32; 2], t
         let out = 3.0 + 9.0 * breath * urge;
         frame(o, [left - out, middle[1] - tall * 0.5 - out], [across + 2.0 * out, tall + 2.0 * out], 3.0, [LIVE[0], LIVE[1], LIVE[2], urge]);
     }
-    o.panel([left, middle[1] - tall * 0.5], [across, tall], 14.0, BACK);
+    sheet::card(o, [left, middle[1] - tall * 0.5], [across, tall]);
     let at = [left + 28.0 + picture * 0.5, middle[1]];
     draw_hands(o, control, hold, at, tall);
     o.text(words, [left + 28.0 + picture + gap, middle[1] + size * 0.5], Align::Left, size, WHITE);
@@ -495,7 +495,7 @@ pub(super) fn large(o: &mut Overlay, control: Move, [words, note]: [&str; 2], bo
     let small = small.min(small * (most - picture - gap - 60.0) / Overlay::text_width(note, small).max(1.0));
     let across = picture + gap + Overlay::text_width(words, size).max(Overlay::text_width(note, small)) + 60.0;
     let left = middle[0] - across * 0.5;
-    o.panel([left, middle[1] - tall * 0.5], [across, tall], 14.0, BACK);
+    sheet::card(o, [left, middle[1] - tall * 0.5], [across, tall]);
     draw_hands(o, control, hold, [left + 30.0 + picture * 0.5, middle[1]], tall * 0.94);
     if both && matches!(hold.device, Device::Keyboard | Device::None) && let Move::Fly([x, _]) = control {
         // Both keys are the answer, so both are lit.

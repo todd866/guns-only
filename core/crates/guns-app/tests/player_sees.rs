@@ -94,6 +94,10 @@ fn read(app: &App, at: &str, found: &mut BTreeMap<String, u32>) {
                 *found.entry(format!("{at}: {} is cut off", kind(text))).or_default() += 1;
             }
             for (other, b) in &labels[i + 1..] {
+                // What is set on a card comes after the card, and lies on it from edge to edge. What sticks out is under it.
+                if text.trim().is_empty() && a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3] {
+                    continue;
+                }
                 let over = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0) * (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
                 let small = ((a[2] - a[0]) * (a[3] - a[1])).min((b[2] - b[0]) * (b[3] - b[1]));
                 if over > 0.12 * small {
@@ -201,7 +205,7 @@ fn every_activity_can_be_read() {
                 if frame % 60 == 0 { read(&app, &format!("{word} {device:?}"), &mut found); }
                 if frame == 600 {
                     let o = app.overlay((1920, 1080));
-                    assert!(!o.labels().iter().any(|(words, _)| words.contains("DRAW CALLS") || words.contains("PICTURES/S")), "{word}: it says how fast the machine is");
+                    assert!(!o.labels().iter().any(|(words, _)| words.contains(guns_app::words::shown("DRAW CALLS").as_ref()) || words.contains(guns_app::words::shown("PICTURES/S").as_ref())), "{word}: it says how fast the machine is");
                 }
             }
             let menu = DeviceInput { pressed: button::MENU, buttons: button::MENU, ..hands(device, 8.0) };
@@ -212,6 +216,86 @@ fn every_activity_can_be_read() {
     }
     for (what, times) in &found { println!("{times:5} {what}"); }
     assert!(found.is_empty(), "{} things cannot be read", found.len());
+}
+
+/// Words stand in the middle of their row, everywhere: on every page that is paused, on a television, in a small window and on a
+/// phone held either way, a line set in a box no taller than a row has the middle of its letters within one unit of the row's.
+#[test]
+fn words_stand_in_the_middle_of_their_row_on_every_paused_page() {
+    let lands = [country("world"), alaska()];
+    let (mut off, mut pages): (BTreeMap<String, u32>, (usize, usize)) = (BTreeMap::new(), (0, 0));
+    let seats = [
+        (Device::Pad, (1920, 1080), None),
+        (Device::Pad, (1280, 720), None),
+        (Device::Touch, (390, 844), Some(([0.0, 47.0, 0.0, 34.0], 844.0))),
+        (Device::Touch, (844, 390), Some(([47.0, 0.0, 47.0, 21.0], 390.0))),
+    ];
+    for (device, shape, phone) in seats {
+        for go in Go::all().filter(|go| *go != Go::Day) {
+            let land = lands.iter().find(|l| guns_app::Land::map(*l) == go.map()).unwrap().clone();
+            let mut app = App::new(Box::new(land), b"begun yes", false);
+            if let Some((edges, tall)) = phone {
+                app.set_glass(Some(guns_app::Glass { tall, edges }));
+            }
+            app.set_shape(shape);
+            app.advance(0.0, &hands(device, 8.0));
+            app.fly_to(go, &hands(device, 8.0));
+            for frame in 1..90 {
+                app.advance(f64::from(frame) / 60.0, &hands(device, 8.0));
+            }
+            // A pad and keys press their button; a thumb taps the glass for the menu.
+            let menu = if device == Device::Touch {
+                DeviceInput { device: device as u32, pressed: button::A, touch: [0.9, 0.9], ..Default::default() }
+            } else {
+                DeviceInput { pressed: button::MENU, buttons: button::MENU, ..hands(device, 8.0) }
+            };
+            app.advance(1.6, &menu);
+            app.advance(1.7, &hands(device, 8.0));
+            if app.page() != Page::Paused {
+                if device != Device::Touch {
+                    *off.entry(format!("{go:?} {device:?} {shape:?}: the menu did not open: {:?} -> {:?}", app.page(), app.bound_for())).or_default() += 1;
+                }
+                continue;
+            }
+            pages.0 += 1;
+            let o = app.overlay(shape);
+            for (text, at) in o.labels() {
+                let by = guns_app::sheet::off_middle(&o, at);
+                pages.1 += usize::from(guns_app::sheet::in_row(&o, at));
+                if !text.trim().is_empty() && by > 1.0 {
+                    *off.entry(format!("{go:?} {device:?} {shape:?}: \"{text}\" stands {by:.1} from the middle of its row")).or_default() += 1;
+                }
+            }
+        }
+    }
+    assert!(pages.0 >= 4 * 40, "{:?} pages were paused", pages.0);
+    assert!(pages.1 >= 4 * 120, "only {:?} lines stand in a row", pages.1);
+    assert!(off.is_empty(), "{} lines do not stand in the middle of their row:\n{}", off.len(), off.keys().take(60).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// The tower speaks to one flight. Whatever is begun while its words stand there, they do not stand over that as well.
+#[test]
+fn the_tower_does_not_speak_to_the_next_flight() {
+    let land = country("world");
+    let map = guns_app::Land::map(&land);
+    let mut app = App::new(Box::new(land.clone()), b"begun yes", false);
+    app.set_shape((1920, 1080));
+    for craft in [Craft::Heron, Craft::Swift, Craft::Cub] { app.arrives(craft, true); }
+    let still = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
+    let mut t = 0.0;
+    for go in Go::all().filter(|go| go.map() == map && *go != Go::Day) {
+        app.learn_to_land();
+        let begun = t;
+        while app.on_the_radio().0.is_none() {
+            t += 1.0 / 60.0;
+            app.advance(t, &still);
+            assert!(t < begun + 60.0, "nobody spoke before {go:?}");
+        }
+        app.fly_to(go, &still);
+        t += 1.0 / 60.0;
+        app.advance(t, &still);
+        assert!(app.on_the_radio().0.is_none(), "{go:?}: {:?}", app.on_the_radio().0);
+    }
 }
 
 /// What somebody new to Free Drive is shown on the way: the two caps in the corner, the strip of what is to be learned, the strip
@@ -260,9 +344,9 @@ fn the_first_drive_can_be_read() {
         let o = app.overlay(size);
         read_labels(&o, &at, &mut found);
         for word in ["GO", "BRAKE", "STEER", "CAR", "MAP"] {
-            assert!(o.labels().iter().any(|(t, _)| t == word), "{at}: {word} is not shown: {:?}", words_of(&o));
+            assert!(o.labels().iter().any(|(t, _)| t.as_str() == guns_app::words::shown(word).as_ref() || t.as_str() == word), "{at}: {word} is not shown: {:?}", words_of(&o));
         }
-        assert_eq!(o.labels().iter().filter(|(t, _)| t == "CAR").count(), 1, "{at}: CAR is said twice");
+        assert_eq!(o.labels().iter().filter(|(t, _)| t == &guns_app::words::shown("CAR")).count(), 1, "{at}: CAR is said twice");
         frames(&mut app, &mut time, go(&input), 240, &mut |_| {});
         // The car: one press, and the strip of cars names the one in hand and what it is good at.
         let mut press = input;
@@ -279,7 +363,7 @@ fn the_first_drive_can_be_read() {
         assert_eq!(app.driving().unwrap().which, next, "{at}: the press did not change the car");
         let o = app.overlay(size);
         read_labels(&o, &at, &mut found);
-        assert!([cars::name(next), cars::good(next)].iter().all(|w| words_of(&o).iter().any(|o| o == w)), "{at}: the strip does not name the car: {:?}", words_of(&o));
+        assert!([cars::name(next), cars::good(next)].iter().all(|w| words_of(&o).iter().any(|o| o.as_str() == guns_app::words::shown(w).as_ref())), "{at}: the strip does not name the car: {:?}", words_of(&o));
         // BACK ON THE ROAD: on its roof for three seconds.
         let mut w = Wheels::free_drive(&land, None);
         w.car.att = guns_core::Quat::from_heading_pitch_bank(w.car.att.forward().heading(), 0.0, std::f64::consts::PI);
@@ -293,7 +377,7 @@ fn the_first_drive_can_be_read() {
                     shot = true;
                     let o = app.overlay(size);
                     read_labels(&o, &at, &mut found);
-                    assert!(words_of(&o).contains(&"BACK ON THE ROAD".to_string()), "{at}: BACK ON THE ROAD is not written");
+                    assert!(words_of(&o).contains(&guns_app::words::shown("BACK ON THE ROAD").to_string()), "{at}: BACK ON THE ROAD is not written");
                 }
             }
         });
@@ -319,7 +403,8 @@ fn thumb(box_: [f32; 4], wide: f32) -> DeviceInput {
 fn read_labels(o: &guns_render::overlay::Overlay, at: &str, found: &mut BTreeMap<String, u32>) {
     let new = ["GO", "BRAKE", "STEER", "CAR", "MAP", "VIEW", "HORN", "BACK ON THE ROAD", "PICKUP", "BUGGY", "KART", "V8", "JADE", "RALLY", "FLUX", "ARC", "TOURER", "RC CAR", "TUG", "FAST", "SNOW", "DIRT", "SMALL"];
     for (n, (text, a)) in o.labels().iter().enumerate() {
-        if !new.contains(&text.as_str()) {
+        // Each is looked for as it is shown: in sentence case, with its names kept.
+        if !new.iter().any(|w| text.as_str() == guns_app::words::shown(w).as_ref()) {
             continue;
         }
         if a[0] < 0.0 || a[2] > o.width || a[1] < 0.0 || a[3] > 1080.0 {
@@ -406,7 +491,7 @@ fn a_stage_plate_can_be_read_and_goes_after_the_finish() {
         let on = app.driving().unwrap().stage(0);
         let overlay = app.overlay((1920, 1080));
         let labels = overlay.labels();
-        let top = labels.iter().filter(|(text, a)| a[3] < 400.0 && (clock(text) || text == "BEST")).collect::<Vec<_>>();
+        let top = labels.iter().filter(|(text, a)| a[3] < 400.0 && (clock(text) || text.as_str() == guns_app::words::shown("BEST"))).collect::<Vec<_>>();
         match (on, best_at) {
             (Some(on), None) if on.result.is_none() => {
                 assert!(!top.is_empty(), "{t:.1} s into the stage and no clock at the top: {:?}", labels.iter().map(|l| l.0.clone()).collect::<Vec<_>>());
@@ -416,7 +501,7 @@ fn a_stage_plate_can_be_read_and_goes_after_the_finish() {
                 if frame % 15 == 0 { read(&app, "rally stage", &mut found); }
             }
             (Some(_), None) => {
-                assert!(top.iter().any(|(text, _)| text == "BEST"), "no BEST at the finish: {top:?}");
+                assert!(top.iter().any(|(text, _)| text.as_str() == guns_app::words::shown("BEST")), "no BEST at the finish: {top:?}");
                 best_at = Some(frame);
             }
             (Some(_), Some(_)) => {}

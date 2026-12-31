@@ -176,6 +176,12 @@ impl Game {
         Ok(Game { map, app, screen, coming: None, ready: None, empty: false, hurry: 0, ahead: 0.0, shown_at: 0.0, player: Player::new(Device::Touch, Skill::Expert), pilot: Player::new(Device::Keyboard, Skill::Expert), lent: Guest::new(Device::Keyboard) })
     }
 
+    /// The typeface, `lettering/overpass.bin` as the page has it: the apps have it built in. Until it comes, and if it never
+    /// does, words are drawn in the line lettering.
+    pub fn lettering(&self, bytes: Vec<u8>) -> bool {
+        guns_render::typeface::install(&bytes)
+    }
+
     /// Clouds from `prepare_clouds`, grown for the same size of machine.
     pub fn clouds(&mut self, hull: Vec<u8>, room: Vec<u8>, top: &[u8]) -> Result<(), JsError> {
         let top = f32::from_le_bytes(top.try_into().map_err(failed)?);

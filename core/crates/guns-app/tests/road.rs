@@ -1713,7 +1713,7 @@ fn both_drivers_get_the_controls_in_words_on_their_own_pause_page() {
         let guide = app.overlay(screen);
         assert!(!guide.is_empty());
         for word in ["GO", "BRAKE", "STEER", "HANDBRAKE", "CAR", "HORN", "VIEW", "LOOK"] {
-            assert!(guide.labels().iter().any(|(label, _)| label == word), "seat {seat}: {word}: {:?}", guide.labels());
+            assert!(guide.labels().iter().any(|(label, _)| label.as_str() == guns_app::words::shown(word)), "seat {seat}: {word}: {:?}", guide.labels());
         }
         press(&mut app, 0.15, seat, button::OPTIONS);
         assert_eq!(app.page(), guns_app::Page::Flying);

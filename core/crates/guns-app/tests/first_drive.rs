@@ -282,6 +282,11 @@ fn car(app: &App) -> Which {
     app.driving().expect("driving").which
 }
 
+/// A word as the page shows it.
+fn said(word: &str) -> String {
+    guns_app::words::shown(word).into_owned()
+}
+
 #[test]
 fn a_new_player_is_shown_go_brake_and_steer_and_each_goes_when_it_is_done() {
     for hand in Hand::ALL {
@@ -291,18 +296,18 @@ fn a_new_player_is_shown_go_brake_and_steer_and_each_goes_when_it_is_done() {
         let start = app.driving().unwrap().car.pos;
         assert_eq!(app.driving().unwrap().lessons.shown(hand.device()).count(), 3, "{hand:?}");
         for word in ["GO", "BRAKE", "STEER"] {
-            assert!(labels(&app, hand).iter().any(|l| l == word), "{hand:?} is not shown {word}: {:?}", labels(&app, hand));
+            assert!(labels(&app, hand).iter().any(|l| l == guns_app::words::shown(word).as_ref()), "{hand:?} is not shown {word}: {:?}", labels(&app, hand));
         }
         // Go, for a second and a little more: not enough at first, and then it goes.
         drive(&mut app, hand, &hand.hold(true, false, 0.0), 40, &mut time);
-        assert!(labels(&app, hand).iter().any(|l| l == "GO"), "{hand:?}: GO went too soon");
+        assert!(labels(&app, hand).iter().any(|l| l == guns_app::words::shown("GO").as_ref()), "{hand:?}: GO went too soon");
         drive(&mut app, hand, &hand.hold(true, false, 0.0), 35, &mut time);
-        assert!(!labels(&app, hand).iter().any(|l| l == "GO"), "{hand:?}: GO stayed");
+        assert!(!labels(&app, hand).iter().any(|l| l == guns_app::words::shown("GO").as_ref()), "{hand:?}: GO stayed");
         let speed = app.driving().unwrap().car.speed();
         assert!(speed > 1.0, "{hand:?}: the car did not go: {speed}");
         // Brake, for a second: the car slows.
         drive(&mut app, hand, &hand.hold(false, true, 0.0), 75, &mut time);
-        assert!(!labels(&app, hand).iter().any(|l| l == "BRAKE"), "{hand:?}: BRAKE stayed");
+        assert!(!labels(&app, hand).iter().any(|l| l == guns_app::words::shown("BRAKE").as_ref()), "{hand:?}: BRAKE stayed");
         assert!(app.driving().unwrap().car.speed() < speed, "{hand:?}: the car did not slow");
         // Steer, for a second, going slowly: the car turns.
         drive(&mut app, hand, &hand.hold(true, false, 0.0), 50, &mut time);
@@ -312,16 +317,16 @@ fn a_new_player_is_shown_go_brake_and_steer_and_each_goes_when_it_is_done() {
         assert!(to_deg(turned) > 3.0, "{hand:?}: the car did not turn: {} degrees", to_deg(turned));
         assert!((app.driving().unwrap().car.pos - at).flat().length() > 3.0, "{hand:?}: the car stopped while it turned");
         // All three done: nothing is shown, and six seconds later the car and the map are.
-        assert!(!labels(&app, hand).iter().any(|l| l == "STEER"), "{hand:?}: STEER stayed");
+        assert!(!labels(&app, hand).iter().any(|l| l == guns_app::words::shown("STEER").as_ref()), "{hand:?}: STEER stayed");
         assert!(((app.driving().unwrap().car.pos - start).flat().length()) > 5.0, "{hand:?}: the car went nowhere");
         // The two caps in the corner say CAR and MAP all along; the lesson adds one of each, six seconds on.
         drive(&mut app, hand, &hand.rest(), 300, &mut time);
-        assert_eq!(labels(&app, hand).iter().filter(|l| l.as_str() == "CAR").count(), 1, "{hand:?}: CAR came too soon: {:?}", labels(&app, hand));
+        assert_eq!(labels(&app, hand).iter().filter(|l| l.as_str() == said("CAR")).count(), 1, "{hand:?}: CAR came too soon: {:?}", labels(&app, hand));
         drive(&mut app, hand, &hand.rest(), 80, &mut time);
-        // On glass the two are buttons with those words on them, and need no lesson.
+        // On glass the two are buttons with those words on them, and need no lesson. The words are shown in sentence case.
         let times = if hand == Hand::Phone { 1 } else { 2 };
         for word in ["CAR", "MAP"] {
-            assert!(labels(&app, hand).iter().filter(|l| l.as_str() == word).count() == times, "{hand:?}: {word} is said by the lesson and by the cap: {:?}", labels(&app, hand));
+            assert!(labels(&app, hand).iter().filter(|l| l.as_str() == said(word)).count() == times, "{hand:?}: {word} is said by the lesson and by the cap: {:?}", labels(&app, hand));
         }
         // The car: one press opens the strip, names the car in hand and goes one on.
         let before = car(&app);
@@ -331,7 +336,7 @@ fn a_new_player_is_shown_go_brake_and_steer_and_each_goes_when_it_is_done() {
         drive(&mut app, hand, &hand.rest(), 2, &mut time);
         assert_eq!(car(&app), next, "{hand:?}: the first press did not go one on");
         let shown = labels(&app, hand);
-        assert!(shown.iter().any(|l| l == cars::name(next)) && shown.iter().any(|l| l == cars::good(next)), "{hand:?}: the strip does not name the car: {shown:?}");
+        assert!(shown.iter().any(|l| *l == said(cars::name(next))) && shown.iter().any(|l| *l == said(cars::good(next))), "{hand:?}: the strip does not name the car: {shown:?}");
         assert!(app.driving().unwrap().strip().is_some(), "{hand:?}: the strip is not showing");
         // Back: the car before, by the cross, Z or the ring.
         let back = if hand == Hand::Phone { tap(spot_of(app.driving().unwrap(), -1), wide(hand)) } else { hand.press(Press::Back) };
@@ -362,7 +367,7 @@ fn a_new_player_is_shown_go_brake_and_steer_and_each_goes_when_it_is_done() {
         }
         drive(&mut app, hand, &hand.rest(), 400, &mut time);
         if hand.has(Press::View) {
-            assert!(labels(&app, hand).iter().any(|l| l == "VIEW" || l == "HORN"), "{hand:?}: VIEW and HORN never came: {:?}", labels(&app, hand));
+            assert!(labels(&app, hand).iter().any(|l| l == guns_app::words::shown("VIEW").as_ref() || l == guns_app::words::shown("HORN").as_ref()), "{hand:?}: VIEW and HORN never came: {:?}", labels(&app, hand));
             let inside = app.driving().unwrap().inside;
             tap_press(&mut app, hand, &hand.press(Press::View), &mut time);
             assert_eq!(app.driving().unwrap().inside, !inside, "{hand:?}: the view did not change");
@@ -371,12 +376,13 @@ fn a_new_player_is_shown_go_brake_and_steer_and_each_goes_when_it_is_done() {
             drive(&mut app, hand, &hand.press(Press::Horn), 1, &mut time);
             assert!(app.driving().unwrap().hoots, "{hand:?}: no horn");
             rest(&mut app, hand, 3, &mut time);
-            assert!(!labels(&app, hand).iter().any(|l| l == "HORN"), "{hand:?}: HORN stayed after the horn");
+            assert!(!labels(&app, hand).iter().any(|l| l == guns_app::words::shown("HORN").as_ref()), "{hand:?}: HORN stayed after the horn");
         }
         drive(&mut app, hand, &hand.rest(), 500, &mut time);
-        let left: Vec<_> = labels(&app, hand).into_iter().filter(|l| ["GO", "BRAKE", "STEER", "CAR", "MAP", "VIEW", "HORN"].contains(&l.as_str())).collect();
+        // A lesson's word and a cap's word are shown in sentence case.
+        let left: Vec<_> = labels(&app, hand).into_iter().filter(|l| ["GO", "BRAKE", "STEER", "CAR", "MAP", "VIEW", "HORN"].iter().any(|w| l.as_str() == guns_app::words::shown(w).as_ref() || l.as_str() == *w)).collect();
         // Never again once done: only the two caps in the corner are left, and nothing else while the wheel is used.
-        assert_eq!(left, vec!["CAR".to_string(), "MAP".to_string()], "{hand:?}: said again: {left:?}");
+        assert_eq!(left, vec![said("CAR"), said("MAP")], "{hand:?}: said again: {left:?}");
     }
 }
 
@@ -532,12 +538,12 @@ fn the_pause_page_is_eight_lines_in_order_for_every_device_with_one_driver_or_tw
         assert_eq!(app.page(), Page::Paused, "{hand:?}: Back did not stop it");
         let shown = labels(&app, hand);
         for word in page {
-            assert!(shown.iter().any(|l| l.starts_with(word)), "{hand:?}: no {word} on the page: {shown:?}");
+            assert!(shown.iter().any(|l| l.starts_with(guns_app::words::shown(word).as_ref())), "{hand:?}: no {word} on the page: {shown:?}");
         }
         for gone in ["RESTART", "MAIL", "BEGIN THE DAY", "CREDITS", "END FLIGHT", "SOMETHING ELSE", "SOUND"] {
-            assert!(!shown.iter().any(|l| l.starts_with(gone)), "{hand:?}: {gone} is still on the page: {shown:?}");
+            assert!(!shown.iter().any(|l| l.starts_with(guns_app::words::shown(gone).as_ref())), "{hand:?}: {gone} is still on the page: {shown:?}");
         }
-        assert!(shown.iter().any(|l| l.starts_with(&format!("CAR: {}", cars::name(car(&app))))), "{hand:?}: the car is not named: {shown:?}");
+        assert!(shown.iter().any(|l| l.starts_with(guns_app::words::shown(&format!("CAR: {}", cars::name(car(&app)))).as_ref())), "{hand:?}: the car is not named: {shown:?}");
 
         // CAR: left and right change it behind the page, and the page stays. On glass a line is pressed, not turned.
         let was = car(&app);
@@ -616,9 +622,9 @@ fn the_pause_page_is_eight_lines_in_order_for_every_device_with_one_driver_or_tw
     // The same page, but for two: the way back to plain driving and their seats are always on it, and the map, the weather
     // and the rally give way to them.
     for word in ["RESUME", "CAR", "DRIVE TOGETHER", "RADIO", "SETTINGS", "SWAP CONTROLLERS", "PLAY SOLO", "MAIN MENU"] {
-        assert!(shown.iter().any(|l| l.starts_with(word)), "two pads: no {word}: {shown:?}");
+        assert!(shown.iter().any(|l| l.starts_with(guns_app::words::shown(word).as_ref())), "two pads: no {word}: {shown:?}");
     }
-    assert!(!shown.iter().any(|l| l.starts_with("RALLY") || l.starts_with("WEATHER") || l.starts_with("RESTART")), "two pads: {shown:?}");
+    assert!(!shown.iter().any(|l| l.starts_with(guns_app::words::shown("RALLY").as_ref()) || l.starts_with(guns_app::words::shown("WEATHER").as_ref()) || l.starts_with(guns_app::words::shown("RESTART").as_ref())), "two pads: {shown:?}");
     let both = |app: &mut App, time: &mut f64, mine: DeviceInput, pictures: usize| {
         for n in 0..pictures {
             *time += 1.0 / 60.0;
@@ -705,14 +711,24 @@ fn stuck_in_each_way_and_back_on_the_road() {
     assert!(w.car.att.up().y > 0.9 && w.car.speed().abs() < 0.5, "on its roof for eight seconds: not put back {:?} {}", w.car.att.up(), w.car.speed());
     let spot = guns_app::wheels::highway::snap_to_road([w.car.pos.x, w.car.pos.z], w.car.att.forward().heading(), &*LAND).unwrap();
     assert!((sq(spot.0[0] - w.car.pos.x) + sq(spot.0[1] - w.car.pos.z)).sqrt() < 4.0 && wrap_pi(spot.1 - w.car.att.forward().heading()).abs() < 0.05, "not on the road, facing along it");
-    // Deep in trees, against a trunk: the line after three seconds, and it is the driver's own to get out of.
+    // Wood over the road where the drive begins: however long the car rests there, there is no line.
     let mut w = Wheels::free_drive(&*LAND, None);
+    w.read(&Hand::Pad.rest(), &*LAND);
+    let at = w.car.pos;
+    let wood = LandCover(Some([at.x - 200.0, at.z - 200.0, at.x + 200.0, at.z + 200.0]));
+    seconds(&mut w, &Hand::Pad.rest(), 30.0, &wood);
+    assert!(!w.stuck.line(), "on the road under trees: the line came: {:?}", w.stuck);
+    // Deep in trees off the road, against a trunk: the line after three seconds, and it is the driver's own to get out of.
+    let mut w = Wheels::free_drive(&*LAND, None);
+    w.read(&Hand::Pad.rest(), &*LAND);
+    let road = guns_app::wheels::highway::snap_to_road([w.car.pos.x, w.car.pos.z], w.car.att.forward().heading(), &*LAND).unwrap();
+    w.stand([road.0[0] + 30.0, road.0[1] + 30.0], road.1, &*LAND);
+    w.read(&Hand::Pad.rest(), &*LAND);
     let at = w.car.pos;
     let (s, c) = sin_cos(w.car.att.forward().heading());
     let trunk = Solid { at: [at.x + s * 4.0, at.z + c * 4.0], heading: 0.0, half: [0.3, 0.3], top: w.car.floor().y + 3.0, vel: V3::ZERO, who: 0 };
     w.stand_among(vec![trunk]);
     w.read(&Hand::Pad.rest(), &*LAND);
-    let wood = LandCover(Some([at.x - 200.0, at.z - 200.0, at.x + 200.0, at.z + 200.0]));
     seconds(&mut w, &Hand::Pad.hold(true, false, 0.0), 30.0, &wood);
     assert!(w.stuck.line(), "deep in trees: no line");
     assert!(!w.stuck.by_itself() && w.car.att.up().y > 0.9, "deep in trees: moved by itself");

@@ -77,8 +77,8 @@ impl Instruments<'_> {
         self.o.line(self.point(a[0],a[1]),self.point(b[0],b[1]),width*self.scale,color);
     }
     fn label(&mut self,text:&str,at:[f32;2],align:Align,span:f32,size:f32,color:Ink) {
-        let size=size.min(span/Overlay::text_width(text,1.).max(1.));
-        self.o.text(text,self.point(at[0],at[1]+size*0.48),align,size*self.scale,color);
+        let size=size.min(span/Overlay::figures_width(text,1.).max(1.));
+        self.o.figures(text,self.point(at[0],at[1]+size*0.48),align,size*self.scale,color);
     }
     // Tabular figures for a speed that changes every few frames. The forward
     // slope is part of the figure, so the unit and the baseline never move.

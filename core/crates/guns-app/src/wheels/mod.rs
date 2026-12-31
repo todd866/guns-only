@@ -448,7 +448,7 @@ impl Companion {
             self.pick(to, land, &stands, taken);
         }
         let pedals = self.hands.driving(&self.car,self.device,self.which);
-        self.learn(&pedals, country, DT);
+        self.learn(&pedals, country, self.near.paved_here([self.car.pos.x, self.car.pos.z], land), DT);
         self.near.look(self.car.pos, land);
         let (near, high) = (&self.near, self.car.floor().y);
         let speed = (sq(self.car.vel.x) + sq(self.car.vel.z)).sqrt();
@@ -481,7 +481,7 @@ impl Companion {
     }
 
     /// Once for each tick: what is learned by doing, and how long it has been stuck.
-    fn learn(&mut self, pedals: &Pedals, country: Option<&dyn Country>, dt: f64) {
+    fn learn(&mut self, pedals: &Pedals, country: Option<&dyn Country>, on_road: bool, dt: f64) {
         self.cars.wind(dt);
         let speed = (sq(self.car.vel.x) + sq(self.car.vel.z)).sqrt();
         let steer = self.hands.turning().abs() > 0.3 && speed > 0.8;
@@ -492,7 +492,7 @@ impl Companion {
         (self.doing, self.pressed) = ([false; 7], false);
         let cover = country.map(|c| c.cover(self.car.pos.x, self.car.pos.z));
         self.stuck.watch(
-            stuck::Now { power: pedals.go > 0.2, made: speed, at: [self.car.pos.x, self.car.pos.z], roof: self.car.att.up().y < 0.25,
+            stuck::Now { power: pedals.go > 0.2, made: speed, at: [self.car.pos.x, self.car.pos.z], on_road, roof: self.car.att.up().y < 0.25,
                 water: cover.is_some_and(|c| c.water > 0.5) && self.loose.iter().any(|l| *l > 0.4),
                 trees: cover.is_some_and(|c| c.forest > 0.5) },
             dt,
@@ -2585,12 +2585,12 @@ impl Wheels {
         }
         self.hands.cruise = self.is_open_world();
         let pedals = self.hands.driving(&self.car,self.device,self.which);
-        self.learn(&pedals, country, DT);
+        self.learn(&pedals, country, self.near.paved_here([self.car.pos.x, self.car.pos.z], land), DT);
         self.go(&pedals, land, country, others);
     }
 
     /// Once for each tick while driving: what is learned by doing, and how long it has been stuck.
-    fn learn(&mut self, pedals: &Pedals, country: Option<&dyn Country>, dt: f64) {
+    fn learn(&mut self, pedals: &Pedals, country: Option<&dyn Country>, on_road: bool, dt: f64) {
         if !self.is_open_world() {
             return;
         }
@@ -2604,7 +2604,7 @@ impl Wheels {
         (self.doing, self.pressed) = ([false; 7], false);
         let cover = country.map(|c| c.cover(self.car.pos.x, self.car.pos.z));
         self.stuck.watch(
-            stuck::Now { power: pedals.go > 0.2, made: speed, at: [self.car.pos.x, self.car.pos.z], roof: self.car.att.up().y < 0.25,
+            stuck::Now { power: pedals.go > 0.2, made: speed, at: [self.car.pos.x, self.car.pos.z], on_road, roof: self.car.att.up().y < 0.25,
                 water: cover.is_some_and(|c| c.water > 0.5) && self.loose.iter().any(|l| *l > 0.4),
                 trees: cover.is_some_and(|c| c.forest > 0.5) },
             dt,

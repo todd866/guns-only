@@ -4,6 +4,7 @@
 //! A phone's own unit is the point, about a sixth of a millimetre. Everything here is laid out in points
 //! and drawn in the overlay's units.
 
+use crate::sheet;
 use crate::helo_play::HeloPlay;
 use crate::hud::{Shown, diamond, words};
 use crate::menu::Choice;
@@ -46,9 +47,7 @@ const QUIET: Ink = [0.62, 0.68, 0.78, 1.0];
 const GREEN: Ink = [0.10, 1.0, 0.22, 0.95];
 const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
 const EDGE: Ink = [0.0, 0.02, 0.03, 0.8];
-const CARD: Ink = [0.004, 0.010, 0.020, 0.80];
 const UNDER: Ink = [0.004, 0.010, 0.020, 0.55];
-const PRESSED: Ink = [0.06, 0.10, 0.16, 0.95];
 
 /// What the page's two round buttons would do now. The page draws them, because only it can.
 #[repr(u32)]
@@ -193,10 +192,10 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
     let foot = top + 14.0 * u;
     let number = |o: &mut Overlay, words: &str, unit: &str, at: f32, align: Align| {
         let (big, small) = (14.0 * u, 7.5 * u);
-        let wide = Overlay::text_width(words, big) + 5.0 * u;
-        let start = if align == Align::Right { at - wide - Overlay::text_width(unit, small) } else { at };
-        o.text(words, [start, foot], Align::Left, big, ink);
-        o.text(unit, [start + wide, foot], Align::Left, small, ink);
+        let wide = Overlay::figures_width(words, big) + 5.0 * u;
+        let start = if align == Align::Right { at - wide - Overlay::figures_width(unit, small) } else { at };
+        o.figures(words, [start, foot], Align::Left, big, ink);
+        o.figures(unit, [start + wide, foot], Align::Left, small, ink);
     };
     let teacher = s.learn.teacher;
     let metric = s.settings.comfort.metric;
@@ -206,8 +205,8 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
         let Some(age) = teacher.lit(item) else { return };
         caption::point_out(o, [x[0], foot - 14.0 * u, x[1], foot], age);
         if teacher.explains(item) {
-            let size = (8.5 * u).min((right - left) / Overlay::text_width(&words, 1.0));
-            o.text(&words, [(left + right) * 0.5, foot + 32.0 * u], Align::Middle, size, WHITE);
+            let size = (8.5 * u).min((right - left) / Overlay::figures_width(&words, 1.0));
+            o.figures(&words, [(left + right) * 0.5, foot + 32.0 * u], Align::Middle, size, WHITE);
         }
     };
     if s.sees(Item::Speed) {
@@ -221,7 +220,7 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
         first(o, Item::Height, [right - 66.0 * u, right], format!("HEIGHT. {:.0} FEET = {:.0} METRES", to_ft(jet.pos.y), jet.pos.y));
     }
     // Under the height: the height asked for, or how far down the ground is.
-    let under = |o: &mut Overlay, words: &str, ink: Ink| o.text(words, [right, foot + 18.0 * u], Align::Right, 8.0 * u, ink);
+    let under = |o: &mut Overlay, words: &str, ink: Ink| o.figures(words, [right, foot + 18.0 * u], Align::Right, 8.0 * u, ink);
     match teacher.toward() {
         Toward::Height(to) if teacher.busy() => {
             let (wanted, unit) = high(to);
@@ -243,7 +242,7 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
     if s.sees(Item::Compass) {
         let heading = (to_deg(jet.att.forward().heading()) - s.land.map().variation).rem_euclid(360.0).round() as i32 % 360;
         let middle = (left + right) * 0.5;
-        o.text(&format!("{heading:03}"), [middle, foot], Align::Middle, 14.0 * u, ink);
+        o.figures(&format!("{heading:03}"), [middle, foot], Align::Middle, 14.0 * u, ink);
         if let Toward::Heading(to) = teacher.toward()
             && teacher.busy()
         {
@@ -266,21 +265,21 @@ pub fn numbers(o: &mut Overlay, s: &Shown, g: &Glass, ink: Ink) {
     let fuel = s.frame.sortie.fuel;
     if crate::hud::braking(jet) {
         o.line([left, y], [left + 8.0 * u, y], 5.0 * u, AMBER);
-        o.text("BRAKE", [left + long + 5.0 * u, y + 3.0 * u], Align::Left, 7.5 * u, AMBER);
+        o.figures("BRAKE", [left + long + 5.0 * u, y + 3.0 * u], Align::Left, 7.5 * u, AMBER);
     } else if fuel > 0.0 && !s.learn.no_runway && !jet.on_ground {
-        o.text(&format!("FUEL {:.1}", fuel / 1000.0), [left + long + 5.0 * u, y + 3.0 * u], Align::Left, 7.5 * u, if fuel < 3_000.0 { AMBER } else { ink });
+        o.figures(&format!("FUEL {:.1}", fuel / 1000.0), [left + long + 5.0 * u, y + 3.0 * u], Align::Left, 7.5 * u, if fuel < 3_000.0 { AMBER } else { ink });
     }
 
     // Under the speed, the speed to fly. Under the height, the wheels.
     let (a, small, y) = (&s.frame.approach, 8.0 * u, foot + 26.0 * u);
     if s.settings.help && a.leg != Leg::None && !jet.on_ground && !s.learn.no_runway && s.learn.landing.is_none_or(|(_, speed)| speed) {
         let off = (jet.cas - a.speed).abs() > 15.0 * KT;
-        o.text(&format!("FLY {:.0}", to_kt(a.speed)), [left, y], Align::Left, small, if off { AMBER } else { ink });
+        o.figures(&format!("FLY {:.0}", to_kt(a.speed)), [left, y], Align::Left, small, if off { AMBER } else { ink });
     }
     let gear = jet.surfaces.gear_status();
     if gear != guns_core::frame::GearIndication::Up {
         let (words, ink) = if gear.in_transit() { ("GEAR MOVING", AMBER) } else { ("GEAR DOWN", ink) };
-        o.text(words, [right, foot + 18.0 * u], Align::Right, small, ink);
+        o.figures(words, [right, foot + 18.0 * u], Align::Right, small, ink);
     }
 }
 
@@ -290,7 +289,7 @@ pub fn runway(o: &mut Overlay, g: &Glass, round: f32, away: &str, ink: Ink) {
     let [left, top, right, _] = g.clear(o.width);
     let centre = (left + right) * 0.5;
     diamond(o, [centre + round * 56.0 * u, top + 22.0 * u], 4.5 * u);
-    o.text(away, [centre, top + 37.0 * u], Align::Middle, 7.5 * u, ink);
+    o.figures(away, [centre, top + 37.0 * u], Align::Middle, 7.5 * u, ink);
 }
 
 /// How much larger the marks that are flown by have to be than on a larger screen.
@@ -308,7 +307,7 @@ pub fn steer(o: &mut Overlay, g: &Glass) {
         ["WITH A THUMB", "SLIDE IT ON THE GLASS"],
         ["BY TILTING THE PHONE", "ALLOW MOTION WHEN YOUR PHONE ASKS"],
     ]) {
-        o.panel([l, t], [r - l, b - t], 10.0 * u, CARD);
+        sheet::card(o, [l, t], [r - l, b - t]);
         let fit = |words: &str, size: f32| (size * u).min((r - l - 32.0 * u) / Overlay::text_width(words, 1.0));
         o.text(name, [l + 16.0 * u, t + 32.0 * u], Align::Left, fit(name, 13.0), WHITE);
         o.text(how, [l + 16.0 * u, t + 54.0 * u], Align::Left, fit(how, 8.5), QUIET);
@@ -322,7 +321,7 @@ pub fn done(o: &mut Overlay, g: &Glass, words: &str, grade: Option<u32>, next: &
     let more = if grade.is_some() { 48.0 } else { 0.0 };
     let (centre, half, tall) = ((left + right) * 0.5, (150.0 * u).min((right - left) * 0.5), (72.0 + more) * u);
     let head = (top + bottom - tall) * 0.5;
-    o.panel([centre - half, head], [2.0 * half, tall], 12.0 * u, CARD);
+    sheet::card(o, [centre - half, head], [2.0 * half, tall]);
     let mut line = |words: &str, foot: f32, most: f32, ink: Ink| {
         let size = (most * u).min((2.0 * half - 24.0 * u) / Overlay::text_width(words, 1.0));
         o.text(words, [centre, head + foot * u], Align::Middle, size, ink);
@@ -341,8 +340,8 @@ pub fn helicopter(o: &mut Overlay, s: &Shown, g: &Glass, helo: &HeloPlay) {
     let (aircraft, foot) = (&s.frame.player, top + 14.0 * u);
     let speed = format!("{:.0} KT", to_kt(aircraft.vel.flat().length()));
     let height = format!("{:.0} FT UP", to_ft(helo.flight.helo.height.max(0.0)));
-    o.text(&speed, [left, foot], Align::Left, 13.0 * u, WHITE);
-    o.text(&height, [right, foot], Align::Right, 13.0 * u, WHITE);
+    o.figures(&speed, [left, foot], Align::Left, 13.0 * u, WHITE);
+    o.figures(&height, [right, foot], Align::Right, 13.0 * u, WHITE);
     let (y, long) = (foot + 10.0 * u, 60.0 * u);
     let torque = (aircraft.power / helo.flight.helo.torque_limit()) as f32;
     o.line([left, y], [left + long, y], u, QUIET);
@@ -367,11 +366,11 @@ pub fn note(o: &mut Overlay, g: &Glass, words: &str, ink: Ink, hands: bool) {
 fn note_at(o: &mut Overlay, g: &Glass, words: &str, centre: f32, foot: f32, half: f32, ink: Ink) {
     let u = g.unit();
     let pad = 10.0 * u;
-    let size = (11.0 * u).min(2.0 * (half - pad) / Overlay::text_width(words, 1.0));
-    let half = Overlay::text_width(words, size) * 0.5 + pad;
+    let size = (11.0 * u).min(2.0 * (half - pad) / Overlay::figures_width(words, 1.0));
+    let half = Overlay::figures_width(words, size) * 0.5 + pad;
     // The sky behind it may be white, and there is sun on the glass as well.
     o.panel([centre - half, foot - size - 7.0 * u], [2.0 * half, size + 14.0 * u], 8.0 * u, UNDER);
-    o.text(words, [centre, foot], Align::Middle, size, ink);
+    o.figures(words, [centre, foot], Align::Middle, size, ink);
 }
 
 pub fn title(o: &mut Overlay, s: &Shown, g: &Glass) {
@@ -387,8 +386,9 @@ pub fn title(o: &mut Overlay, s: &Shown, g: &Glass) {
 
 pub fn pause(o: &mut Overlay, s: &Shown, g: &Glass) {
     let all: Vec<String> = s.menu.choices().iter().map(|c| words::choice(*c, s)).collect();
-    // A finger needs no place in the menu. A controller does.
-    list(o, g, &all, (s.device != Device::Touch).then_some(s.menu.item));
+    // A finger needs no place in the menu. A controller does. Each row has its picture.
+    let icons: Vec<sheet::Icon> = s.menu.choices().iter().map(|c| crate::hud::icon(*c)).collect();
+    list(o, g, &all, (s.device != Device::Touch).then_some(s.menu.item), Some(&icons));
     let sound = s.menu.choices().iter().position(|c| *c == Choice::Sound);
     if let Some(i) = sound.filter(|_| s.device == Device::Touch) {
         adjust(o, g, &g.lines(o.width, all.len())[i]);
@@ -410,7 +410,7 @@ fn adjust(o: &mut Overlay, g: &Glass, line: &Area) {
 /// The page of settings. Show the two adjustment targets beside volume and HUD light.
 pub fn desk(o: &mut Overlay, s: &Shown, g: &Glass, rows: &[(&str, &str)], lit: usize) {
     let all: Vec<String> = rows.iter().map(|(name, value)| if value.is_empty() { name.to_string() } else { format!("{name}: {value}") }).collect();
-    list(o, g, &all, (s.device != Device::Touch).then_some(lit));
+    list(o, g, &all, (s.device != Device::Touch).then_some(lit), None);
     if s.device == Device::Touch && let Some(desk) = &s.learn.desk {
         let lines = g.lines(o.width, rows.len());
         for (i, row) in desk.rows(&s.settings.comfort, s.device).iter().enumerate() {
@@ -424,7 +424,7 @@ pub fn landed(o: &mut Overlay, g: &Glass, landing: &Landing, t: &Touchdown) {
     let u = g.unit();
     let [[l, top, r, b], again, menu] = g.grade(o.width);
     let centre = (l + r) * 0.5;
-    o.panel([l, top], [r - l, b - top], 12.0 * u, CARD);
+    sheet::card(o, [l, top], [r - l, b - top]);
     let fit = |words: &str, size: f32| size.min((r - l - 24.0 * u) / Overlay::text_width(words, 1.0));
     let ink = if t.fault.is_some() { AMBER } else { GREEN };
     o.text(landing.reason, [centre, top + 25.0 * u], Align::Middle, fit(landing.reason, 11.5 * u), ink);
@@ -433,18 +433,31 @@ pub fn landed(o: &mut Overlay, g: &Glass, landing: &Landing, t: &Touchdown) {
         o.text(fact, [centre, top + (86.0 + i as f32 * 17.0) * u], Align::Middle, fit(fact, 8.5 * u), QUIET);
     }
     for ([l, t, r, b], words) in [(again, "LAND AGAIN"), (menu, "MENU")] {
-        o.panel([l, t], [r - l, b - t], 10.0 * u, PRESSED);
-        o.text(words, [(l + r) * 0.5, (t + b + 11.0 * u) * 0.5], Align::Middle, 11.0 * u, WHITE);
+        sheet::card(o, [l, t], [r - l, b - t]);
+        o.text(words, [(l + r) * 0.5, (t + b + 11.0 * u) * 0.5], Align::Middle, 11.0 * u, sheet::WHITE);
     }
 }
 
-fn list(o: &mut Overlay, g: &Glass, all: &[String], lit: Option<usize>) {
+fn list(o: &mut Overlay, g: &Glass, all: &[String], lit: Option<usize>, icons: Option<&[sheet::Icon]>) {
     let u = g.unit();
     let gap = 3.0 * u;
-    for (i, (words, [l, t, r, b])) in all.iter().zip(g.lines(o.width, all.len())).enumerate() {
-        o.panel([l, t + gap], [r - l, b - t - 2.0 * gap], 10.0 * u, CARD);
-        let size = (11.5 * u).min((r - l - 32.0 * u) / Overlay::text_width(words, 1.0));
-        o.text(words, [l + 16.0 * u, (t + b + size) * 0.5], Align::Left, size, if lit == Some(i) { GREEN } else { WHITE });
+    let lines = g.lines(o.width, all.len());
+    // One card behind the whole list, and on it every row is a row of its own: a finger finds where it ends.
+    let [l, t, r, b] = lines.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, q| [a[0].min(q[0]), a[1].min(q[1]), a[2].max(q[2]), a[3].max(q[3])]);
+    let (pad, round) = (gap, 10.0 * u);
+    sheet::card(o, [l - round, t - pad], [r - l + 2.0 * round, b - t + 2.0 * pad]);
+    for (i, (words, [l, t, r, b])) in all.iter().zip(lines).enumerate() {
+        let area = [l, t + gap, r, b - gap];
+        sheet::touch(o, area);
+        // The row that is lit is gold, with dark words on it.
+        let ink = sheet::row(o, area, lit == Some(i));
+        // A row with a picture has it at its left, and its words after it.
+        let (side, gap) = if icons.is_some() { (13.0 * u, 8.0 * u) } else { (0.0, 0.0) };
+        if let Some(which) = icons.and_then(|icons| icons.get(i)) {
+            sheet::icon(o, *which, [l + 11.0 * u, sheet::middle(area, 0.0) - side * 0.5], side, ink);
+        }
+        let size = (11.5 * u).min((r - l - 32.0 * u - side - gap) / Overlay::text_width(words, 1.0));
+        o.text(words, [l + 16.0 * u + side + gap, sheet::middle(area, size)], Align::Left, size, ink);
     }
 }
 
@@ -459,7 +472,7 @@ pub fn controls(o: &mut Overlay, s: &Shown, g: &Glass) {
     let half = (300.0 * u).min((right - left) * 0.5);
     let tall = step * rows.len() as f32 + 20.0 * u;
     let head = (top + bottom - tall) * 0.5;
-    o.panel([centre - half, head], [2.0 * half, tall], 12.0 * u, CARD);
+    sheet::card(o, [centre - half, head], [2.0 * half, tall]);
     let size = 10.0 * u;
     for (i, (control, what)) in rows.iter().enumerate() {
         let y = head + 10.0 * u + i as f32 * step;
@@ -486,7 +499,7 @@ pub fn credits(o: &mut Overlay, g: &Glass) {
     }
     let tall = lines.len() as f32 * size * 1.7 + 20.0 * u;
     let head = (top + bottom - tall) * 0.5;
-    o.panel([left, head], [right - left, tall], 12.0 * u, CARD);
+    sheet::card(o, [left, head], [right - left, tall]);
     for (i, line) in lines.iter().enumerate() {
         o.text(line, [left + 12.0 * u, head + 10.0 * u + (i as f32 + 0.8) * size * 1.7], Align::Left, size, WHITE);
     }

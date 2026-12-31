@@ -263,10 +263,33 @@ fn rover(m:&mut Mesh,r:&Rover,i:usize,world:Go) {
 }
 
 fn strip(o:&mut Overlay,mid:f32,y:f32,max:f32,text:&str,font:f32,ink:[f32;4]) {
-    let size=font.min((max-32.)/Overlay::text_width(text,1.));
-    let width=Overlay::text_width(text,size)+32.;
+    let size=font.min((max-32.)/Overlay::figures_width(text,1.));
+    let width=Overlay::figures_width(text,size)+32.;
     o.panel([mid-width*0.5,y-size*0.5-10.],[width,size+20.],6.,[0.009,0.017,0.026,0.92]);
-    o.text(text,[mid,y+size*0.47],Align::Middle,size,ink);
+    o.figures(text,[mid,y+size*0.47],Align::Middle,size,ink);
+}
+
+/// An instruction over the picture, as everywhere else: a white key cap with a word beside it, on the card. `y` is the
+/// middle of the row and `k` how large; a key that steers or points is drawn, not set.
+fn instruction(o: &mut Overlay, mid: f32, y: f32, k: f32, on: &str, word: &str) {
+    use crate::sheet;
+    let (size, pad, cap) = (24.0 * k, 14.0 * k, sheet::cap_width(on, k));
+    let drawn = |key: &str| matches!(key, "UP" | "DOWN" | "LEFT" | "RIGHT");
+    let key = match on {"LEFT STICK" => "STICK", "RIGHT STICK" => "STICK", _ => on};
+    let wide = cap + 12.0 * k + Overlay::text_width(word, size);
+    let area = [mid - (wide + 2.0 * pad) * 0.5, y - 27.0 * k, 0.0, y + 27.0 * k];
+    sheet::card(o, [area[0], area[1]], [wide + 2.0 * pad, 54.0 * k]);
+    sheet::cap(o, [area[0] + pad, area[1] + 7.0 * k], k, key, drawn(on));
+    o.text(word, [area[0] + pad + cap + 12.0 * k, sheet::middle([0.0, area[1] + 7.0 * k, 0.0, area[1] + 47.0 * k], size)], Align::Left, size, sheet::WHITE);
+}
+
+/// A line of words over the picture: on the card, in the typeface, its letters in the middle of the row at `y`.
+fn line(o: &mut Overlay, mid: f32, y: f32, max: f32, text: &str, font: f32, ink: [f32; 4]) {
+    let size = font.min((max - 32.) / Overlay::text_width(text, 1.).max(1.));
+    let width = Overlay::text_width(text, size) + 32.;
+    let area = [mid - width * 0.5, y - size * 0.6 - 12., 0., y + size * 0.6 + 12.];
+    crate::sheet::card(o, [area[0], area[1]], [width, area[3] - area[1]]);
+    o.text(text, [mid, crate::sheet::middle(area, size)], Align::Middle, size, ink);
 }
 
 impl Trip {
@@ -331,8 +354,8 @@ impl Trip {
             let bottom=y+h-72.*k;
             if !self.on_surface() {
                 if self.landed {
-                    strip(&mut o,mid,top,max,"RETURN TO ALASKA",35.,white);
-                    strip(&mut o,mid,bottom,max,match self.world {Go::Astronaut=>"TRAINING COMPLETE",Go::Venus=>"3 INSTRUMENTS RETURNED",_=>"3 ROCK TYPES DELIVERED"},28.,white);
+                    line(&mut o,mid,top,max,"RETURN TO ALASKA",35.,white);
+                    line(&mut o,mid,bottom,max,match self.world {Go::Astronaut=>"TRAINING COMPLETE",Go::Venus=>"3 INSTRUMENTS RETURNED",_=>"3 ROCK TYPES DELIVERED"},28.,white);
                 } else {
                     let place=match self.world {Go::Mars=>"MARS",Go::Venus=>"VENUS",Go::Astronaut=>"ALASKA",_=>"MOON"};
                     let rate=format!("{place}    {:.0} M    {:.1} M/S    {:.2} G",self.ship.y,-self.velocity.y,gravity(self.world)/9.80665);
@@ -340,8 +363,9 @@ impl Trip {
                     let drift=match self.devices[0] {Device::Keyboard=>"ARROWS",Device::Remote=>"RING",_=>"LEFT STICK"};
                     let brake=match self.devices[self.players-1] {Device::Keyboard=>"W",Device::Remote=>"UP",_=>"RT"};
                     let (a,b)=if self.players==2 {("P1  ","P2  ")}else{("","")};
-                    strip(&mut o,mid,bottom-64.,max,&format!("{a}{drift}   STEER"),27.,ink);
-                    strip(&mut o,mid,bottom,max,&format!("{b}{brake}   SLOW DESCENT"),27.,crate::crew::page::COLOURS[self.players-1]);
+                    // How to come down: a key cap with a word, for each of the two.
+                    instruction(&mut o,mid,bottom-64.,k,drift,&format!("{a}STEER"));
+                    instruction(&mut o,mid,bottom,k,brake,&format!("{b}SLOW DESCENT"));
                 }
                 continue
             }
@@ -381,14 +405,15 @@ impl Trip {
             if let Some(id)=self.station(i) {
                 let base=["US BASE","CHINA BASE"][id];
                 let key=match self.devices[i] {Device::Keyboard=>"R",Device::Remote=>"",_=>"LB"};
-                let hint=if key.is_empty() {base.to_owned()}else{format!("{key}   CALL {base}")};
-                strip(&mut o,mid,top+131.*k,max,&hint,23.*k,white);
+                let hint=if key.is_empty() {base.to_owned()}else{format!("CALL {base}")};
+                if key.is_empty() {line(&mut o,mid,top+131.*k,max,&hint,23.*k,white);}
+                else {instruction(&mut o,mid,top+131.*k,k,key,&hint);}
                 if r.radio>0. && r.calls[id]>0 {
                     let lines=[
                         ["WELCOME   THE KETTLE IS ON","A DRONE CLIPPED OUR ANTENNA","WHO FLIES WITH NO LIGHTS"],
                         ["COME IN   WE GREW A TOMATO","OUR DRONES ARE ALL IN THE SHED","CHECK THE RIDGE AT SUNSET"],
                     ];
-                    strip(&mut o,mid,top+184.*k,max,lines[id][r.calls[id]-1],22.*k,ink);
+                    line(&mut o,mid,top+184.*k,max,lines[id][r.calls[id]-1],22.*k,ink);
                 }
             }
             let label=if r.message>0. && let Some(id)=r.sample {
@@ -396,8 +421,15 @@ impl Trip {
             } else if r.spent==PULSES && !r.airborne && r.service==0 {
                 "FOR GAS   STOP AT LANDER".into()
             } else {format!("{:.1} M/S    {drive}",r.speed.abs())};
-            strip(&mut o,mid,bottom-52.*k,max,&action,25.*k,ink);
-            strip(&mut o,mid,bottom,max,&label,23.*k,white);
+            line(&mut o,mid,bottom-52.*k,max,&action,25.*k,ink);
+            // The speed is an instrument; how to drive is words.
+            let (speed,_)=label.split_once("    ").unwrap_or((label.as_str(),""));
+            if speed.starts_with(char::is_numeric) {
+                let wide=Overlay::figures_width(speed,23.*k)+40.;
+                o.panel([mid-wide*0.5,bottom-14.*k],[wide,28.*k],10.*k,[0.010,0.018,0.034,0.86]);
+                o.figures(speed,[mid,bottom+9.*k],Align::Middle,23.*k,white);
+            } else {line(&mut o,mid,bottom,max,&label,23.*k,white);}
+            if !drive.is_empty() {line(&mut o,mid,bottom+44.*k,max,drive,22.*k,ink);}
         }
         o
     }
@@ -408,9 +440,9 @@ impl Trip {
         let mut o=Overlay::new(display);
         let mid=o.width*0.5;
         let width=o.width*0.85;
-        strip(&mut o,mid,275.,width,self.world.name(false),37.,crate::crew::page::COLOURS[0]);
+        line(&mut o,mid,275.,width,self.world.name(false),37.,crate::crew::page::COLOURS[0]);
         for (i,(key,action)) in bindings(device).iter().enumerate() {
-            strip(&mut o,mid,365.+i as f32*69.,width,&format!("{key}    {action}"),28.,[1.;4]);
+            instruction(&mut o,mid,365.+i as f32*69.,1.,key,action);
         }
         o
     }

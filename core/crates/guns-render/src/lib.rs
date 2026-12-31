@@ -34,6 +34,7 @@ pub mod head;
 pub mod jets;
 pub mod land;
 mod lettering;
+pub mod typeface;
 pub mod life;
 pub mod overlay;
 pub mod alpine;

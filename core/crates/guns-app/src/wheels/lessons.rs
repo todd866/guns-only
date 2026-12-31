@@ -5,7 +5,8 @@
 //! forgotten it.
 
 use super::cars;
-use crate::hud::{CARD, QUIET, WHITE};
+use crate::sheet;
+use crate::hud::{QUIET, WHITE};
 
 const GOLD: [f32; 4] = [0.96, 0.78, 0.28, 0.95];
 use guns_core::Device;
@@ -251,7 +252,7 @@ const TALL: f32 = 118.0;
 /// How wide the place of one cap and its word is.
 fn place(k: f32, lesson: Lesson, device: Device) -> f32 {
     let (on, _) = lesson.cap(device);
-    (cars::cap_width(on, 1.5 * k) + 40.0 * k).max(Overlay::text_width(lesson.word(), 28.0 * k) + 48.0 * k)
+    (crate::sheet::cap_width(on, 1.5 * k) + 40.0 * k).max(Overlay::text_width(lesson.word(), 28.0 * k) + 48.0 * k)
 }
 
 /// The strip of what is to be learned: caps as large as a finger, each with one word under it, on a panel only as wide as
@@ -267,19 +268,19 @@ pub fn draw(o: &mut Overlay, band: [f32; 4], dials: f32, glass: bool, lessons: &
     let tall = TALL * k;
     let wide: f32 = shown.iter().map(|l| place(k, *l, device)).sum::<f32>() + 16.0 * k;
     let (x0, y0) = (strip.mid - 0.5 * wide, if glass { strip.box_[1] } else { strip.box_[3] - tall });
-    o.panel([x0, y0], [wide, tall], 12.0 * k, CARD);
+    sheet::card(o, [x0, y0], [wide, tall]);
     let mut x = x0 + 8.0 * k;
     for (n, lesson) in shown.iter().enumerate() {
         let room = place(k, *lesson, device);
         let (on, cross) = lesson.cap(device);
-        let cap = cars::cap_width(on, 1.5 * k);
+        let cap = crate::sheet::cap_width(on, 1.5 * k);
         let left = x + 0.5 * (room - cap);
         // The one being done now fills with gold from below.
         if n == 0 && part > 0.0 {
             let full = (part as f32).min(1.0) * 62.0 * k;
             o.panel([left - 6.0 * k, y0 + 72.0 * k - full], [cap + 12.0 * k, full], 8.0 * k, [GOLD[0], GOLD[1], GOLD[2], 0.5]);
         }
-        cars::cap(o, [left, y0 + 10.0 * k], 1.5 * k, on, cross);
+        crate::sheet::cap(o, [left, y0 + 10.0 * k], 1.5 * k, on, cross);
         if matches!(on, "STICK" | "RING" | "SLIDE") {
             steerer(o, on, [left + 0.5 * cap, y0 + 40.0 * k], 1.5 * k);
         }
@@ -332,7 +333,7 @@ fn pad(o: &mut Overlay, [cx, cy]: [f32; 2], k: f32) {
 /// fills `room`, left, top, right and bottom, and is left out when there is not room for words large enough for a couch.
 pub fn controls_card(o: &mut Overlay, device: Device, [left, top, right, bottom]: [f32; 4]) -> bool {
     let rows = card(device);
-    let wide = rows.iter().map(|(on, _, word)| cars::cap_width(on, 1.0) + 14.0 + Overlay::text_width(word, 24.0)).fold(0.0f32, f32::max) + 40.0;
+    let wide = rows.iter().map(|(on, _, word)| crate::sheet::cap_width(on, 1.0) + 14.0 + Overlay::text_width(word, 24.0)).fold(0.0f32, f32::max) + 40.0;
     let tall = rows.len() as f32 * 46.0 + if device == Device::Pad { 134.0 } else { 20.0 };
     let k = ((right - left) / wide).min((bottom - top) / tall).min(1.0);
     // Twenty-four of these units are twenty-four pixels on a television: no smaller than four fifths of that.
@@ -340,15 +341,15 @@ pub fn controls_card(o: &mut Overlay, device: Device, [left, top, right, bottom]
         return false;
     }
     let (x, y) = (left + ((right - left) - wide * k) * 0.5, top + ((bottom - top) - tall * k) * 0.5);
-    o.panel([x, y], [wide * k, tall * k], 14.0 * k, CARD);
+    sheet::card(o, [x, y], [wide * k, tall * k]);
     let mut at = y + 12.0 * k;
     if device == Device::Pad {
         pad(o, [x + wide * k * 0.5, at + 44.0 * k], k);
         at += 120.0 * k;
     }
     for &(on, cross, word) in rows {
-        let cap = cars::cap_width(on, k);
-        cars::cap(o, [x + 20.0 * k, at], k, on, cross);
+        let cap = crate::sheet::cap_width(on, k);
+        crate::sheet::cap(o, [x + 20.0 * k, at], k, on, cross);
         o.text(word, [x + 20.0 * k + cap + 14.0 * k, at + 29.5 * k], Align::Left, 24.0 * k, WHITE);
         at += 46.0 * k;
     }

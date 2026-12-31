@@ -56,7 +56,7 @@ pub const MOUNTAIN_VIEW: Zone = Zone::new(-37_100.0, -34_000.0, -10_100.0, -8_10
 pub const DOWNTOWN: Zone = Zone::new(-41_200.0, -38_200.0, -11_500.0, -9_450.0);
 pub const FAIRVIEW: Zone = Zone::new(-38_200.0, -34_800.0, -11_800.0, -10_100.0);
 /// Central downtown business district where utilities run underground (no wooden poles or roadside mailboxes).
-const DOWNTOWN_CORE: Zone = Zone::new(-40_400.0, -38_600.0, -10_750.0, -9_600.0);
+pub(super) const DOWNTOWN_CORE: Zone = Zone::new(-40_400.0, -38_600.0, -10_750.0, -9_600.0);
 
 /// Neighbourhoods furnished at street level. Widened only where driver-height stills hold up.
 pub const ZONES: &[Zone] = &[GOVERNMENT_HILL, MOUNTAIN_VIEW, DOWNTOWN, FAIRVIEW];
