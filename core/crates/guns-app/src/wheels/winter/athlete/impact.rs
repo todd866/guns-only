@@ -53,7 +53,7 @@ fn place_rig(p:&mut Pose,place:impl Fn(&mut P)) {
 // Follow the actual snow under the loaded rail. The ramp curves up
 // between the boots, then falls sharply away under the nose. A plane
 // through the tips would tip the rider downhill before leaving the jump.
-pub(super) fn ramp(p:&mut Pose,r:&Rider,lip:f64) {
+pub(super) fn ramp(p:&mut Pose,r:&Rider,lip:f64)->f64 {
     let mut patch=super::super::hill::Patch::default();
     let mut lift=f64::NEG_INFINITY;
     let mut check=|v:P| {
@@ -85,10 +85,18 @@ pub(super) fn ramp(p:&mut Pose,r:&Rider,lip:f64) {
     }else{
         for i in 0..2 {fit(p.ski_b[i],p.ski_origin[i],&edge::SKI);}
     }
-    // A tail may still skim the face after launch. Never pull an
-    // airborne rider back down or change the axes of the bindings.
-    let dy=lift.clamp(if r.grounded {-0.06}else{0.},0.06);
+    // The triangle under a bevel can sit below the physics surface.
+    // Keep that difference at takeoff and touchdown, easing it away
+    // with clearance. The loaded tail can still lift the whole rig.
+    if !r.grounded {
+        let ground=super::super::hill::height(r.x,r.z);
+        let gap=r.y-ground;
+        let correction=(patch.sample(r.x,r.z).0-ground)*(1.-smooth01(gap,0.,0.6));
+        lift=lift.max(correction)*(1.-smooth01(gap,0.65,0.9));
+    }
+    let dy=lift.clamp(-0.06,0.06);
     place_rig(p,|v|v.1+=dy);
+    dy
 }
 
 // Pitch around the rider's travel axis. Support the whole rig on its lowest

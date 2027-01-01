@@ -157,6 +157,8 @@ impl Wheels {
                 return;
             }
         }
+        let leave=if input.device==Device::Remote as u32 {input.pressed&button::UP!=0}else{action(input)};
+        if leave && self.swap_sled(1,land,input) {return}
         if action(input) && self.take_plough(1,land,input) { return; }
         if together::recall(input) && self.recover_pass(1,land) { return; }
         let invited = self.invitation().is_some_and(|(host,_)| host == 0);

@@ -1,9 +1,12 @@
 //! Two ways of drawing the same drive, timed in turn. What else the machine is doing falls on both alike.
 use super::{App, Quality, Stage};
 
-/// What A is compared with: `same`, `scale=0.67`, `metalfx=0.6` (a Mac only) or `without=NAME,NAME` (see winter.wgsl).
+/// What A is compared with: `same`, `scale=0.67`, `metalfx=0.6` (a Mac only), `without=NAME,NAME` (see winter.wgsl)
+/// or `shaders=FOLDER`, a folder of shaders laid out like the one the game was built from.
 pub fn open(size: (u32,u32), mut quality: Quality, change: &str) -> Stage {
-    if let Some(value) = change.strip_prefix("scale=") {
+    if let Some(folder) = change.strip_prefix("shaders=") {
+        return Stage::with_shaders(size, quality, folder).expect("a second stage");
+    } else if let Some(value) = change.strip_prefix("scale=") {
         quality.scale = value.parse().expect("a numeric scale");
         assert!(quality.scale > 0. && quality.scale <= 1., "scale must be in (0, 1]");
     } else if let Some(value) = change.strip_prefix("metalfx=") {
@@ -12,7 +15,7 @@ pub fn open(size: (u32,u32), mut quality: Quality, change: &str) -> Stage {
         assert!(stage.has_metalfx(), "MetalFX is not available here");
         return stage;
     } else if change != "same" {
-        let names = change.strip_prefix("without=").expect("same, scale=, metalfx= or without=");
+        let names = change.strip_prefix("without=").expect("same, scale=, metalfx=, shaders= or without=");
         return Stage::with_winter(size, quality, Some(names)).expect("a second stage");
     }
     Stage::open(size, quality)

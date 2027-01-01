@@ -86,10 +86,12 @@ pub enum Cue {
     BayRelease,
     /// A shared receipt over the crew link.
     FreightReceipt,
+    /// A round passing close by the pilot without striking.
+    JetPass,
 }
 
 impl Cue {
-    pub const ALL: [Cue; 47] = [
+    pub const ALL: [Cue; 48] = [
         Cue::Move,
         Cue::Choose,
         Cue::Back,
@@ -137,6 +139,7 @@ impl Cue {
         Cue::OreLatch,
         Cue::BayRelease,
         Cue::FreightReceipt,
+        Cue::JetPass,
     ];
 }
 
@@ -341,6 +344,8 @@ heard! {
     wing_brake_r: 0.0 .. 1.0,
     wing_luff_l: 0.0 .. 1.0,
     wing_luff_r: 0.0 .. 1.0,
+    pass_side: -1.0 .. 1.0,
+    pass_gain: 0.0 .. 1.0,
 }
 
 impl Heard {

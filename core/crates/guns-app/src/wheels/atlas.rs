@@ -469,7 +469,8 @@ impl Wheels {
         ex.preview = endpoints.and_then(|(a,b)| super::navigation::Navigation::plan(&land.built()?.roads, a, b));
     }
 
-    pub(crate) fn begin_snow(&mut self, land: &dyn Land, gear: usize) {
+    /// On the ski hill at once, with this kit: skis, board, wing, or the board at Refinery Park.
+    pub fn begin_snow(&mut self, land: &dyn Land, gear: usize) {
         self.cancel_planner(MapView::Mini);
         self.rest();
         self.winter = Some(Box::new(super::winter::Resort::new(land, gear)));

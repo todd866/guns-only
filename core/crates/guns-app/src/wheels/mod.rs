@@ -21,6 +21,8 @@ mod navigation;
 mod places;
 mod plough;
 mod yard;
+mod sled;
+mod bowl;
 pub mod explore;
 pub mod guest;
 pub mod hands;
@@ -83,6 +85,7 @@ pub enum Which {
     Jade,
     Odyssey,
     Plough,
+    Snowmobile,
 }
 
 impl Which {
@@ -96,6 +99,7 @@ impl Which {
             Which::Coupe => &COUPE,
             Which::Kart => &KART,
             Which::Plough => &PLOUGH,
+            Which::Snowmobile => &guns_flight::car::makes::SNOWMOBILE,
             Which::Odyssey => &ODYSSEY,
             Which::Arc => &ARC, Which::Flux => &FLUX, Which::Jade => &JADE,
         }
@@ -112,7 +116,8 @@ impl Which {
             Which::Flux => Which::Jade,
             Which::Jade => Which::Odyssey,
             Which::Odyssey => Which::Tug,
-            Which::Plough | Which::Tug => Which::Truck,
+            Which::Plough | Which::Tug => Which::Snowmobile,
+            Which::Snowmobile => Which::Truck,
         }
     }
     pub fn id(self) -> &'static str {
@@ -125,6 +130,7 @@ impl Which {
             Which::Coupe => "coupe",
             Which::Kart => "kart",
             Which::Plough => "plough",
+            Which::Snowmobile => "snowmobile",
             Which::Odyssey => "odyssey",
             Which::Arc => "arc", Which::Flux => "flux", Which::Jade => "jade",
         }
@@ -137,6 +143,7 @@ impl Which {
             "buggy" => Some(Which::Buggy),
             "kart" => Some(Which::Kart),
             "plough" => Some(Which::Plough),
+            "snowmobile" => Some(Which::Snowmobile),
             "odyssey" => Some(Which::Odyssey),
             "arc" => Some(Which::Arc), "flux" => Some(Which::Flux), "jade" => Some(Which::Jade),
             "coupe" => Some(Which::Coupe),
@@ -154,6 +161,7 @@ impl Which {
             Which::Coupe => COUPE.name,
             Which::Kart => KART.name,
             Which::Plough => PLOUGH.name,
+            Which::Snowmobile => crate::words::SLED,
             Which::Odyssey => ODYSSEY.name,
             Which::Arc => ARC.name, Which::Flux => FLUX.name, Which::Jade => JADE.name,
         }
@@ -168,6 +176,7 @@ impl Which {
             Which::Coupe => "DRIVE FASTBACK",
             Which::Kart => "DRIVE KART",
             Which::Plough => "DRIVE PLOUGH",
+            Which::Snowmobile => crate::words::RIDE_SLED,
             Which::Odyssey => "DRIVE RC",
             Which::Arc => "DRIVE ARC", Which::Flux => "DRIVE FLUX", Which::Jade => "DRIVE JADE",
         }
@@ -485,6 +494,9 @@ impl Companion {
         let packed = |p| self.trail.packed(p,time).max(lead.packed(p,time));
         self.car.step_on(&pedals, &|x, z| {
             let patch=near.driven_patch([x,z],high,land,country,packed,snow);
+            if self.which==Which::Snowmobile {
+                return contact(guns_flight::car::sled::surface(patch,snow,speed),wet,speed,[x,z])
+            }
             contact(if sky.snowy() { job.patch(x,z,patch) } else { patch },wet,speed,[x,z])
         });
         for solid in self.near.rails_at(self.car.floor().y).chain(&self.near.solids).filter(|s| s.who != under::FENCE).filter(|s| s.who != 2 || !taken.iter().any(|t| sq(t[0] - s.at[0]) + sq(t[1] - s.at[1]) < 1.0)).chain(solids) {
@@ -552,6 +564,7 @@ enum Target {
 
 /// Open-world walking, parked vehicles, and optional second split-screen driver in [`Wheels`].
 struct OpenWorld {
+    bowl:bowl::Bowl,
     games: together::Invitations,
     pads: [crate::couch::LocalPad; 2],
     walk: Walk,
@@ -782,6 +795,10 @@ fn weathered(base: [f32; 3], wear: f32) -> [f32; 3] {
 
 fn cab_view(follow:&Follow,which:Which,ride:&Ride) -> Camera {
     let mut camera=follow.inside(ride);
+    if which==Which::Snowmobile {
+        camera.fov_y+=deg(16.);
+        camera.att=camera.att*Quat::from_axis_angle(V3::RIGHT,deg(8.));
+    }
     if which==Which::Plough {
         // Keep the near lip, cluster and right-hand throw in a single view.
         camera.att=camera.att*Quat::from_axis_angle(V3::UP,deg(5.))*Quat::from_axis_angle(V3::RIGHT,deg(4.));
@@ -793,6 +810,7 @@ fn cab_view(follow:&Follow,which:Which,ride:&Ride) -> Camera {
 fn ride_of(which: Which, shown: &Pose) -> Ride {
     let (eye, back, up) = match which {
         Which::Plough => (v3(-0.52,2.39,1.25),11.,4.4),
+        Which::Snowmobile => (v3(0.,1.51,-0.61),5.4,2.12),
         Which::Tug => (v3(-0.40, 1.62, -0.34), 7.6, 3.0),
         Which::Truck => (v3(-0.40, 1.46, -0.22), 9.0, 3.1),
         Which::Rally => (v3(-0.36, 1.10, -0.18), 6.6, 2.5),
@@ -937,6 +955,7 @@ fn rain_screen_only_for_the_wet_driver_and_wraps_on_simulation_time() {
 
 fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Option<(&Motor, bool)>, car: &Car, finish: Finish) -> Vec<Body> {
     let Finish { wear, buggy } = finish;
+    if which==Which::Snowmobile { return sled::bodies(p,car,inside,occupied,buggy) }
     let body = |shape, at: V3, turn: Quat, tint| Body { shape, at, turn, scale: 1.0, tint, pose: [0.0; 4], vel: p.vel };
     let place = |right: f64, up: f64, ahead: f64| p.floor + p.att.rotate(v3(right, up, ahead));
     const YELLOW: [f32; 3] = [0.62, 0.36, 0.015];
@@ -960,7 +979,7 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
         return all;
     }
     let (hand, tilt) = match which {
-        Which::Odyssey => unreachable!(),
+        Which::Odyssey | Which::Snowmobile => unreachable!(),
         Which::Plough => {
             let paint = weathered([0.94,0.50,0.012],wear);
             for shape in [Shape::Plough,Shape::GritBin,Shape::PloughTrim,Shape::PloughGear,Shape::PloughGlass] {
@@ -1091,7 +1110,7 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
             Which::Truck => place(-0.40, 0.74, -0.34),
             Which::Buggy | Which::Flux => place(-0.36, 0.76, -0.30),
             Which::Coupe | Which::Arc => place(-0.36, 0.428, -0.30),
-            Which::Odyssey => unreachable!(),
+            Which::Odyssey | Which::Snowmobile => unreachable!(),
             Which::Kart => place(0.0, 0.23, -0.265),
             Which::Tourer | Which::Jade => place(-0.36, 0.477, -0.30),
             Which::Rally => place(-0.36, 0.40, -0.30),
@@ -1189,7 +1208,7 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
             // movement while settling on the ramp should not move the speed needle.
             Which::Plough | Which::Truck => ([motor.revs * 60. / 5000., p.vel.dot(p.att.forward()).abs() / (100. * 0.44704)],
                 [v3(-0.456,0.805,0.473),v3(-0.264,0.805,0.473)], 1.12),
-            Which::Odyssey => unreachable!(),
+            Which::Odyssey | Which::Snowmobile => unreachable!(),
             Which::Kart => ([motor.revs / gears.most, p.vel.length() / 27.5], [v3(-0.059, 0.425, 0.372), v3(0.059, 0.425, 0.372)], 0.52),
             Which::Rally | Which::Buggy | Which::Flux | Which::Coupe | Which::Arc | Which::Tourer | Which::Jade => ([motor.revs * 60. / 8000., p.vel.length() / (140. * 0.44704)],
                 [v3(-0.456,0.805,0.473),v3(-0.264,0.805,0.473)], 1.0),
@@ -1252,7 +1271,7 @@ fn car_bodies(which: Which, p: &Pose, inside: bool, occupied: bool, motor: Optio
 }
 
 /// Where they stand: on the long ramp, by the row of heavy aircraft. East, north and heading.
-const STANDS: [([f64; 2], f64); 12] = [
+const STANDS: [([f64; 2], f64); 13] = [
     ([-35_230.0, -6_440.0], 270.0),
     ([-35_222.0, -6_436.0], 270.0),
     ([-35_214.0, -6_440.0], 270.0),
@@ -1265,6 +1284,7 @@ const STANDS: [([f64; 2], f64); 12] = [
     ([-35_222.0, -6_450.0], 270.0),
     ([-35_218.0, -6_445.0], 270.0),
     ([-35_218., -6_456.],270.),
+    ([-35_211., -6_456.],270.),
 ];
 
 /// What somebody has done with it so far, for whoever drives it for the first time.
@@ -1396,6 +1416,7 @@ impl Wheels {
         w.explore.events.survey(land);
         w.explore.map.reveal([w.car.pos.x, w.car.pos.z]);
         w.world = Some(OpenWorld {
+            bowl:Default::default(),
             games: Default::default(),
             pads: Default::default(),
             walk: Walk::default(),
@@ -1501,6 +1522,7 @@ impl Wheels {
                     });
                 }
             }
+            w.roadside.extend(bowl::furniture());
             w.parked.extend_from_slice(&w.roadside);
         }
         // Park alternative vehicles at the Elmendorf ramp so walking up to them there always works too.
@@ -1514,11 +1536,14 @@ impl Wheels {
             .filter(|_| w.sky.snowy() && *land.map()==maps::ALASKA)
             .filter(|&(x,z)| sq(at[0]-x)+sq(at[1]-z)>24.)
             .map(|(x,z)| (Which::Plough,[x,z],180.)))
+        .chain(bowl::PARK.into_iter().filter(|p| *land.map()==maps::ALASKA &&
+            sq(at[0]-p[0])+sq(at[1]-p[1])>25.).map(|p|(Which::Snowmobile,p,270.)))
         .filter(|_| !pacific)
         .filter(|(v, _, _)| *v != which || sq(at[0] + 35_222.0) + sq(at[1] + 6_436.0) > 400.0)
         .map(|(v, p, h)| Parked::at(v, p, deg(h), land))
         .collect();
         w.world = Some(OpenWorld {
+            bowl:bowl::Bowl::resume(saved.map_or([false;2],|s|s.sled_stars)),
             games: Default::default(),
             pads: Default::default(),
             walk: Walk::default(),
@@ -1686,6 +1711,7 @@ impl Wheels {
                 Which::Buggy => "LONG TRAVEL - CROSS COUNTRY",
                 Which::Coupe => "REAR DRIVE - ROAD SPRINTS",
                 Which::Plough => "FOUR WHEEL DRIVE",
+                Which::Snowmobile => crate::words::SLED,
                 Which::Odyssey => "ELECTRIC RC",
                 Which::Kart => "SINGLE SPEED - TIGHT TURNS",
                 Which::Arc => "418 KW  /  AWD",
@@ -1882,6 +1908,7 @@ impl Wheels {
         };
         let level = Some(self.person().map_or_else(|| self.car.floor().y, |p| p.pos.y));
         DriveSave {
+            sled_stars:[self.sled_star(0),self.sled_star(1)],
             plough:self.cars.plough, plough_star:self.snow_job.star, snow_cuts:self.snow_job.cuts(),
             charge:self.car.charge, level, lessons:self.lessons.done, stages:self.stages.records.clone(),
             ..DriveSave::capture(at,heading,self.which,self.wear,self.sky,&self.radio,&self.explore)
@@ -2121,6 +2148,7 @@ impl Wheels {
                 let drivers=[self.car.pos,self.companion().map_or(self.car.pos,|c| c.car.pos)];
                 self.snow_job.draw(eye,land,&drivers,&mut out);
             }
+            self.bowl_scene(eye,land,&mut out);
             rough::draw(eye,land,self.sky.road_weather(eye).0 as f32,&mut out);
             out.extend(stages::confetti(self, eye));
         }
@@ -2239,7 +2267,7 @@ impl Wheels {
         if self.at_tandem(0) { return Some(crate::words::TANDEM); }
         self.world.as_ref()?;
         if self.is_walking() {
-            self.nearby_car(0).map(|(_, label)| label).or_else(|| self.door(0).filter(|(_, open)| *open).map(|(door, _)| door.name))
+            self.walking_action(0)
         } else if self.car.vel.length() < 0.6 {
             self.craft().is_none().then(|| self.way_out(0))
         } else {
@@ -2329,7 +2357,7 @@ impl Wheels {
     /// Read inputs for both Player 1 and optional split-screen Player 2.
     pub fn read_all(&mut self, party: &[Option<DeviceInput>; PLACES], wide: f32, glass: Option<Glass>, land: &dyn Land, dt: f64) -> Vec<Order> {
         if self.marines.is_some() { return self.read_tank(party,land); }
-        if self.winter.is_some() { return self.read_snow(party); }
+        if self.winter.is_some() { return self.read_snow_at(party,wide,glass); }
         // Keep both karts on the course. The up button normally opens the map
         // or starts a jet, and changing cars would invalidate the shared start.
         let mut driving;
@@ -2428,7 +2456,7 @@ impl Wheels {
         if self.winter.is_some() {
             let mut party = [None; PLACES];
             party[0] = Some(*input);
-            return self.read_snow(&party);
+            return self.read_snow_at(&party,wide,glass);
         }
         if self.explore.places.is_some() {
             self.place_input([Some(*input),None],wide,land);
@@ -2567,7 +2595,7 @@ impl Wheels {
                 Device::Touch => touched,
                 _ => input.keys_pressed & key::ENTER != 0,
             };
-            if out && self.take_plough(0,land,input) { return Vec::new(); }
+            if out && (self.swap_sled(0,land,input) || self.take_plough(0,land,input)) { return Vec::new(); }
             if out && self.go_in(land) { return Vec::new(); }
             if out {
                 // Leave an untimed route waiting at the parked car.
@@ -2679,6 +2707,7 @@ impl Wheels {
             c.hands.kart_steady = second;
         }
         self.drive_tick(land,country,others);
+        if *land.map()==maps::ALASKA {self.visit_bowl();}
         if self.sky.snowy() {
             self.snow_job.pass(0,self.which,&self.car,self.time);
             if let Some(c)=self.world.as_ref().and_then(|w| w.companion.as_ref()) {
@@ -2857,6 +2886,9 @@ impl Wheels {
         let landing = self.marines.is_some();
         self.car.step_on(&pedals, &|x, z| {
             let patch=near.driven_patch([x,z],high,land,country,packed,snow);
+            if self.which==Which::Snowmobile {
+                return contact(guns_flight::car::sled::surface(patch,snow,speed),wet,speed,[x,z])
+            }
             let (mut foot,loose)=if self.sky.snowy() { self.snow_job.patch(x,z,patch) } else { patch };
             // Tidal mud is marked as water in the broad cover map. The
             // tracked vehicle can wade across the beach on its own power.
@@ -3113,6 +3145,7 @@ impl Wheels {
             if let Some(c)=self.companion() { rough::splash(&c.car,self.time,land,&mut puffs); }
         }
         if let Some(m) = &self.marines { m.smoke(&mut puffs); }
+        self.front_cloud(eye,land,&mut puffs);
         puffs
     }
 
@@ -3161,6 +3194,7 @@ impl Wheels {
                 Which::Tourer | Which::Jade => (0.78,0.85,-2.14),
                 Which::Coupe | Which::Arc => (0.64,0.81,-2.20),
                 Which::Buggy | Which::Flux => (0.36,0.96,-1.69),
+                Which::Snowmobile => (0.12,0.45,-1.5),
                 Which::Plough => (0.96,0.86,-3.19),
                 Which::Odyssey => (0.15,0.19,-0.39),
                 Which::Kart => (0.375,0.175,-0.78),
@@ -3221,6 +3255,10 @@ impl Wheels {
         let driving = self.jet_for(0).is_none() && !walking && self.craft().is_none();
         let p1_inside = driving && pane == 0 && self.inside;
         let mut add = |all: &mut Vec<Body>, seat, mut parts:Vec<Body>| {
+            if self.sky.snowy() && let Some(hull)=parts.first().filter(|b| b.shape==Shape::SledHull).copied() {
+                if self.seated(seat) {sled::sit(&mut parts,hull);}
+                parts.push(Body{shape:Shape::SledSnow,..hull});
+            }
             if let Some(cab)=parts.first().filter(|b| b.shape==Shape::Plough).copied() {
                 let elapsed=self.snow_job.lowered(seat,self.time);
                 let pressure=self.snow_job.load(seat,self.time);
@@ -3269,9 +3307,10 @@ impl Wheels {
                     Finish { wear: c.wear, buggy: SUNSET }));
             }
             for p in &w.fleet {
-                if p.which==Which::Plough && (p.car.pos-self.car.pos).length()>350.
+                if matches!(p.which,Which::Plough|Which::Snowmobile) && (p.car.pos-self.car.pos).length()>350.
                     && !w.companion.as_ref().is_some_and(|c| (c.car.pos-p.car.pos).length()<350.) { continue }
-                all.extend(car_bodies(p.which, &Pose::of(&p.car), false, false, None, &p.car, Finish { wear: 0.0, buggy: SUNSET }));
+                let buggy=if p.which==Which::Snowmobile && p.car.pos.z>51660. {GLACIER}else{SUNSET};
+                all.extend(car_bodies(p.which, &Pose::of(&p.car), false, false, None, &p.car, Finish { wear:0.,buggy }));
             }
             if walking && (pane != 0 || !self.inside) {
                 all.push(w.walk.shown.explorer([0.012, 0.19, 0.45]));
@@ -3305,6 +3344,7 @@ fn gears(which: Which) -> &'static motor::Box {
         Which::Buggy => &motor::BUGGYS,
         Which::Coupe => &motor::COUPES,
         Which::Plough => &motor::PLOUGHS,
+        Which::Snowmobile => &motor::KARTS,
         Which::Odyssey => &motor::RC,
         Which::Kart => &motor::KARTS,
         Which::Arc => &motor::ARCS,

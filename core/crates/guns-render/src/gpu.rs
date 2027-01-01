@@ -62,6 +62,8 @@ pub struct Gpu {
     halves: bool,
     /// Winter's shader with some of its effects off, to time them.
     pub(crate) winter: Option<String>,
+    /// Shader text to draw with in place of the game's own: the folder it was built from, and another like it.
+    pub swap: Option<[std::path::PathBuf; 2]>,
 }
 
 #[derive(Debug)]
@@ -123,7 +125,7 @@ impl Gpu {
             .map_err(|e| GpuError::NoDevice(e.to_string()))?;
         let timing = features.contains(wgpu::Features::TIMESTAMP_QUERY);
         let halves = features.contains(wgpu::Features::SHADER_F16);
-        let mut gpu = Gpu { adapter, device, queue, quality, timing, halves, winter: None };
+        let mut gpu = Gpu { adapter, device, queue, quality, timing, halves, winter: None, swap: None };
         if quality.upscaler {
             gpu.expect_scaler();
         }
@@ -157,8 +159,22 @@ impl Gpu {
     pub fn shader_in(&self, thick: bool, label: &str, parts: &[&str]) -> wgpu::ShaderModule {
         self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(format!("diagnostic(off, derivative_uniformity);\n{}\nconst THICK = {thick};\n", parts.concat()).into()),
+            source: wgpu::ShaderSource::Wgsl(format!("diagnostic(off, derivative_uniformity);\n{}\nconst THICK = {thick};\n", self.swapped(parts.concat())).into()),
         })
+    }
+
+    fn swapped(&self, mut text: String) -> String {
+        let Some([built, other]) = &self.swap else { return text };
+        let mut left = vec![built.clone()];
+        while let Some(dir) = left.pop() {
+            for f in std::fs::read_dir(dir).expect("the shaders this was built from").map(|f| f.unwrap().path()) {
+                if f.is_dir() { left.push(f); continue; }
+                let read = |p: &std::path::Path| std::fs::read_to_string(p).expect("a shader");
+                let (old, new) = (read(&f), read(&other.join(f.strip_prefix(built).unwrap())));
+                if old != new { text = text.replace(&old, &new); }
+            }
+        }
+        text
     }
 
     /// Something to draw into. With several samples a pixel it never leaves the card's own tile memory:

@@ -42,7 +42,7 @@ impl Wheels {
     pub(super) fn second_prompt(&self) -> Option<&'static str> {
         if self.at_tandem(1) { return Some(crate::words::TANDEM) }
         let c = self.companion()?;
-        if c.person().is_some() { self.nearby_car(1).map(|(_,label)| label) }
+        if c.person().is_some() { self.walking_action(1) }
         else { (c.car.vel.length() < 0.6).then(|| self.way_out(1)) }
     }
 

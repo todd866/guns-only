@@ -1,7 +1,7 @@
 //! Summit to the village. All scores are crossings in the live simulation.
 //! The suspended tow is a separate stunt span, away from passenger chairs.
 use super::*;
-use guns_core::math::{atan2,lerp,sin,smoothstep,wrap_pi};
+use guns_core::math::{lerp,sin,smoothstep};
 
 pub(super) const RIM:f64=0.95;
 pub(super) const START:f64=120.;
@@ -281,37 +281,10 @@ impl Event {
         true
     }
 
-    pub fn cue(&self,r:&Rider,ticks:u32,action:&str)->String {
-        if self.riding {
-            let tip=if self.balance>0.3 {"LEAN LEFT"}else if self.balance< -0.3 {"LEAN RIGHT"}else{"BALANCED"};
-            return format!("CABLE  {:.0} M   /   {tip}   /   {action}  POP",self.cable_metres)
-        }
-        if let Some((t,hit))=self.last && ticks.saturating_sub(t)<110 {
-            if let Some(b)=self.brush.filter(|b|b.tick==t) {
-                let part=if b.cloth {"WINGTIP"}else if GATES[b.gate][2]==0. {"POLE"}else{"RIM"};
-                return format!("{part} CLIP   /   NO SCORE")
-            }
-            return if hit {"CLEAR   +100".into()}else{"MISSED   /   KEEP GOING".into()}
-        }
-        if !self.riding && !r.canopy_requested() && r.z<915. {
-            return format!("{action}  RAISE WING")
-        }
-        if (925.0..ON).contains(&r.z) {
-            let dx=self.tow.axis()-r.x;
-            let side=if dx>1.95 {"RIGHT"}else if dx< -1.95 {"LEFT"}else{"HOLD"};
-            return format!("TOW CABLE  {:.0} M   /   {side}   /   LEVEL SKIS",ON-r.z)
-        }
-        if (1620.0..KICK).contains(&r.z) && !r.canopy_requested() {
-            return format!("SECOND LIP  {:.0} M   /   {action}  OPEN AT LIP",KICK-r.z)
-        }
-        if let Some(&[z,dx,y,_])=GATES.get(self.next) {
-            let yaw=atan2(r.vx,r.vz);
-            let angle=wrap_pi(atan2(X+dx-r.x,(z-r.z).max(1.))-yaw);
-            let side=if angle>0.045 {"RIGHT"}else if angle< -0.045 {"LEFT"}else{"ON LINE"};
-            let kind=if y==0. {"SKI"}else{"RING"};
-            return format!("{kind}  {}   /   {:.0} M   /   {side}",self.next+1,z-r.z)
-        }
-        "TOWN GREEN   /   AIM FOR GOLD".into()
+    pub fn clip(&self,ticks:u32)->Option<&'static str> {
+        let (t,_)=self.last?;
+        let b=self.brush.filter(|b|b.tick==t && ticks.saturating_sub(t)<110)?;
+        Some(if b.cloth {"Wingtip"}else if GATES[b.gate][2]==0. {"Pole"}else{"Rim"})
     }
 }
 

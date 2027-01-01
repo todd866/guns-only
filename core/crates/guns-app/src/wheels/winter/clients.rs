@@ -22,7 +22,8 @@ impl Request {
     pub(super) fn label(self)->&'static str {
         match self {
             Self::Turns=>"4 ALTERNATING TURNS",Self::Air=>"LAND A 0.5 S JUMP",
-            Self::Pace=>"15 TO 35 KM/H FOR 4 S",Self::Fast=>"OVER 50 KM/H FOR 4 S",
+            // Whole miles inside the limits below, so that what the card says always counts.
+            Self::Pace=>"10 TO 21 MPH FOR 4 S",Self::Fast=>"OVER 31 MPH FOR 4 S",
         }
     }
 }
@@ -132,13 +133,12 @@ impl Seat {
     pub(super) fn request_status(&self)->String {
         let req=self.client().request;
         let run=&self.job.request;
-        if self.request_tip()>0 {return format!("{}   /   TIP +{} CR AT FINISH",self.client().name,req.tip())}
-        let progress=match req {
-            Request::Turns=>format!("{} / 4 TURNS   {}",run.progress,match run.side {1=>"GO LEFT",-1=>"GO RIGHT",_=>"EITHER SIDE"}),
-            Request::Air=>format!("LAND A JUMP   {:.2} / 0.50 S",run.progress.max(run.hold) as f64*DT),
-            Request::Pace|Request::Fast=>format!("{}   {:.1} S",req.label(),(run.progress/12) as f64*0.1),
-        };
-        format!("{progress}   +{} CR",req.tip())
+        if self.request_tip()>0 {return "Stay together".into()}
+        match req {
+            Request::Turns=>format!("{} of 4 turns",run.progress),
+            Request::Air=>"Land a jump".into(),
+            Request::Pace|Request::Fast=>req.label().into(),
+        }
     }
     pub(super) fn client(&self)->&'static Client {&CLIENTS[self.job.client]}
     pub(super) fn limit(&self,risk:usize)->f64 {

@@ -55,15 +55,10 @@ impl Windup {
         self.steering=false;
         seed
     }
-    pub fn cue(&self,r:&Rider)->Option<String> {
-        if self.seed!=0. {
-            let side=if self.seed>0. {"RIGHT"}else{"LEFT"};
-            return Some(format!("HOLD {side} TO LIP  {:.0}%",100.*self.seed.abs()/LIMIT))
-        }
-        let t=Self::seconds_to_lip(r)?;
-        if self.steering || t>1.5 {return None}
-        if t>WINDOW_S {Some(format!("WIND UP IN  {:.1} S",((t-WINDOW_S)*10.).ceil()*0.1))}
-        else {Some("WIND UP NOW  /  LEFT OR RIGHT".into())}
+    pub fn cue(&self,r:&Rider)->&'static str {
+        if self.seed>0. {"Hold right"}else if self.seed<0. {"Hold left"}
+        else if !self.steering && Self::seconds_to_lip(r).is_some_and(|t|t<=WINDOW_S) {"Wind up"}
+        else {""}
     }
 
     // The feet can keep turning while the eyes pick a landing. Move

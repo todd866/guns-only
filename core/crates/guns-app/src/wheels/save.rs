@@ -15,6 +15,7 @@ pub struct DriveSave {
     pub event_times: [u32;4],
     pub plough: bool,
     pub plough_star: bool,
+    pub sled_stars: [bool;2],
     /// Kept across trips in memory. A new launch starts with fresh snow.
     pub snow_cuts: Vec<[[u64;16];2]>,
     pub stamps: u16,
@@ -47,7 +48,7 @@ impl Default for DriveSave {
     fn default() -> DriveSave {
         DriveSave {
             best: [0; 4],
-            plough:false,plough_star:false,snow_cuts:Vec::new(),
+            plough:false,plough_star:false,sled_stars:[false;2],snow_cuts:Vec::new(),
             stamps:0,event_times:[0;4],roadside:[0;8],
             manifest: Default::default(),
             has_saved: false,
@@ -84,7 +85,7 @@ impl DriveSave {
     ) -> DriveSave {
         DriveSave {
             best: explore.best,
-            plough:false,plough_star:false,snow_cuts:Vec::new(),
+            plough:false,plough_star:false,sled_stars:[false;2],snow_cuts:Vec::new(),
             stamps:explore.events.stamps.bits, event_times:explore.events.times,roadside:explore.events.records,
             manifest: explore.manifest,
             has_saved: true,
@@ -170,6 +171,10 @@ impl DriveSave {
                 // A bit for a lesson there is not is dropped, so that nothing is claimed that was never done.
                 self.lessons = super::lessons::kept(words.next()?.parse::<u8>().ok()?);
             }
+            "drive-sled" => {
+                let stars=words.next()?.parse::<u8>().ok().filter(|&n|n<4)?;
+                self.sled_stars=[stars&1!=0,stars&2!=0];
+            }
             "drive-plough" => {
                 self.plough=true;
                 self.plough_star=words.next()==Some("star");
@@ -223,6 +228,8 @@ impl DriveSave {
         );
         if self.charge < 1. { out.push_str(&format!("drive-charge {:.6}\n",self.charge)); }
         if self.lessons!=0 { out+=&format!("drive-lessons {}\n",self.lessons); }
+        let stars=u8::from(self.sled_stars[0])+2*u8::from(self.sled_stars[1]);
+        if stars!=0 {out+=&format!("drive-sled {stars}\n");}
         if self.plough { out+=if self.plough_star { "drive-plough star\n" } else { "drive-plough\n" }; }
         if self.stamps!=0 { out+=&format!("drive-stamps {}\n",self.stamps); }
         if self.event_times!=[0;4] || self.roadside!=[0;8] {

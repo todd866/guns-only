@@ -18,17 +18,6 @@ impl Contact {
         (p.x+205.)*(p.x+205.)+(p.z-2475.)*(p.z-2475.)<=100.
     }
 
-    fn label(self,run:usize)->String {
-        let seconds=(self.ticks as f64*DT).max(0.1);
-        let p=self.point;
-        if self.hard {return format!("HARD LANDING   /   {seconds:.1} S")}
-        if run!=PARK || p.z<ENDS[PARK] {return format!("TO SNOW  {seconds:.1} S")}
-        let (dx,dz)=(p.x+205.,p.z-2475.);
-        let aim=if self.in_ring() {"IN RING".into()}
-            else if dx.abs()>dz.abs() {format!("{:.0} M {}",dx.abs(),if dx>0. {"RIGHT"}else{"LEFT"})}
-            else {format!("{:.0} M {}",dz.abs(),if dz>0. {"LONG"}else{"SHORT"})};
-        format!("GLIDE  {seconds:.1} S   /   {aim}")
-    }
 }
 
 #[derive(Default)]
@@ -242,59 +231,38 @@ impl Flight {
         if r.grounded || r.fallen || !r.canopy_requested() || r.wing<0.65 {return None}
         let loose=self.sail.luff;
         if r.wing_stall>=0.48 && loose.depth()>0.10 {
-            return Some(if self.brake>0 {"STALL    /    RELEASE BRAKES"}else{"STALL    /    LOW AIRSPEED"})
+            return Some(if self.brake>0 {"Release brakes"}else{"Build speed"})
         }
         // Soft cells also occur on the way into the stall. Wait until
         // the pilot eases off and the fabric starts taking the load.
         if self.brake==0 && (loose.depth()>0.16 && loose.depth()>r.wing_stall || loose.surge>0.35) {
-            return Some("WING REFILLING")
+            return Some("Let the wing fill")
         }
         None
     }
-    pub fn cue(&self,r:&Rider,run:usize,action:&str,brake:&str)->String {
+    pub fn cue(&self,r:&Rider,run:usize)->&'static str {
         let remaining=ENDS[run]-r.z;
         let offset=r.x-line(run,r.z);
-        if offset.abs()>145. {
-            return format!("RETURN {}    {:.0} M TO TRAIL",if offset>0. {"LEFT"}else{"RIGHT"},offset.abs())
-        }
-        if r.grounded && remaining<=0. {return "ROLL OUT    /    STOWING WING".into()}
-        if !r.canopy_requested() {return format!("{action}  DEPLOY WING")}
-        if r.grounded {
-            return if self.airborne>60 {format!("SKIS DOWN    /    {action}  FOLD WING")}
-                else {format!("CANOPY {:.0} PERCENT    /    BUILD SPEED",r.wing*100.)}
-        }
-        if self.brake>90 {return "DEEP BRAKE    /    RELEASE TO RECOVER".into()}
-        if self.brake>0 {return "FLARING    /    RELEASE BEFORE STALL".into()}
-        if let Some(hit)=self.predicted {
-            if hit.ticks<=138 {
-                return if r.edge.abs()>0.25 {"LEVEL WING".into()}else{format!("{brake}  FLARE NOW")}
-            }
-            return hit.label(run)
-        }
-        if self.airborne>=120 && self.closing>0.6 && self.clearance<self.closing*1.15 {
-            return if r.edge.abs()>0.25 {"LEVEL WING".into()}else{format!("{brake}  FLARE")}
+        if let Some(warning)=self.stall_cue(r) {return warning}
+        if offset.abs()>145. {return if offset>0. {"Turn left"}else{"Turn right"}}
+        if r.grounded && remaining<=0. {return ""}
+        if !r.canopy_requested() {return "Open wing"}
+        if r.grounded {return if self.airborne>60 {"Fold wing"}else{"Build speed"}}
+        if self.brake>90 {return "Release brakes"}
+        if self.brake>0 {return "Release"}
+        if self.predicted.map_or(self.airborne>=120 && self.closing>0.6 && self.clearance<self.closing*1.15,
+            |hit|hit.ticks<=138) {
+            return if r.edge.abs()>0.25 {"Level wing"}else{"Flare"}
         }
         if (run==1 || run==4) && remaining<60. && self.clearance>12. {
             let turn=orbit(r,run,0.);
-            let cue=if turn>0.12 {"RIGHT"}else if turn< -0.12 {"LEFT"}else{"HOLD"};
-            return format!("CIRCLE {cue}    /    {:.0} M TO SNOW",self.clearance)
+            return if turn>0.12 {"Circle right"}else if turn< -0.12 {"Circle left"}else{""}
         }
-        if run==PARK && remaining<=0. && r.z<2475. {
-            let drift=if offset.abs()<3. {"ON LINE"}else if offset>0. {"LEFT"}else{"RIGHT"};
-            return format!("TARGET  {:.0} M    /    {drift}",2475.-r.z)
+        if run==PARK && remaining<=0. {
+            if self.predicted.is_some_and(Contact::in_ring) {return "Land"}
+            if offset.abs()>3. {return if offset>0. {"Turn left"}else{"Turn right"}}
         }
-        let line=if remaining<=0. {"BEYOND LINE".into()}else{format!("{remaining:.0} M TO LINE")};
-        format!("{line}    /    {}",self.wind_label(r.yaw))
-    }
-    pub fn wind_label(&self,yaw:f64)->String {
-        use guns_core::math::{sin,cos};
-        let [x,_,z]=self.wind;
-        let along=x*sin(yaw)+z*cos(yaw);
-        let cross=x*cos(yaw)-z*sin(yaw);
-        let head=if along>0. {"TAIL"}else{"HEAD"};
-        let side=if cross<0. {"L"}else{"R"};
-        let drift=if cross.abs()<0.3 {String::new()}else{format!("  {side} {:.1}",cross.abs())};
-        format!("{head} {:.1}{drift} M/S",along.abs())
+        ""
     }
 }
 
@@ -435,11 +403,11 @@ fn skyline_warns_before_release_and_refills_only_after() {
         if tick<=pull {continue}
         assert!(!s.rider.grounded && s.rider.wing>0.9);
         match s.flight.stall_cue(&s.rider) {
-            Some("WING REFILLING")=>{
+            Some("Let the wing fill")=>{
                 assert!(tick>release && warned,"refill during brake travel on tick {tick}");
                 refilled=true;
             }
-            Some("STALL    /    RELEASE BRAKES")=>{
+            Some("Release brakes")=>{
                 assert!(tick<=release);
                 warned=true;
             }

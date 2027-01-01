@@ -207,6 +207,8 @@ pub struct SpaceView {
     pub jets: [f32; 6],
     pub time: f64,
     pub exposure: f32,
+    /// Which way the ringed planet hangs; nought leaves it over the crater's far rim.
+    pub planet: V3,
     pub alarm: f32,
     pub pods: Vec<SpacePod>,
     pub drones: Vec<SpaceDrone>,
@@ -976,7 +978,7 @@ impl Space {
                 let a = rock.works()?;
                 let f = (a[3]-m).reject(n).unit();
                 let axis = (n+n.cross(f)*0.26-f*0.44).unit();
-                Some(((f+n*0.14).unit().to_f32(),v4(axis,0.)))
+                Some((view.planet.unit_or((f+n*0.14).unit()).to_f32(),v4(axis,0.)))
             }).unwrap_or_default();
             let mut mineral = [[0.;4]; 8];
             for (slot, vein) in mineral.iter_mut().zip(view.veins.iter().filter(|v| (v.pos-c.eye).length_sq()<260.*260.)) {
@@ -2559,14 +2561,18 @@ fn build_dynamic_mesh_into(view: &SpaceView, m: &mut Mesh<PropVertex>, tx: f64, 
         let ref_v = if dir.y.abs() > 0.9 { V3::RIGHT } else { V3::UP };
         let ax = dir.cross(ref_v).unit();
         let ay = ax.cross(dir).unit();
-        let (h, mat) = if b.hostile {
-            ([0.42, 0.42, 2.2], ([1.0, 0.26, 0.08], [0.0, 0.2, 18.0, 0.0]))
+        // A streak with a point at both ends, as thin as a finger near the muzzle and never thinner than the eye can
+        // follow: it must not cover what it is aimed at.
+        let seen = 0.0016 * (b.pos - eye).length();
+        let (wide, long, mat) = if b.hostile {
+            (0.10, 2.6, ([1.0, 0.26, 0.08], [0.0, 0.2, 9.0, 0.0]))
         } else if b.heavy {
-            ([0.78, 0.78, 1.4], ([1.0, 0.72, 0.20], [0.0, 0.2, 24.0, 0.0]))
+            (0.26, 0.8, ([1.0, 0.72, 0.20], [0.0, 0.2, 9.0, 0.0]))
         } else {
-            ([0.24, 0.24, 1.85], ([0.40, 0.94, 1.0], [0.0, 0.2, 20.0, 0.0]))
+            (0.055, 2.3, ([0.40, 0.94, 1.0], [0.0, 0.2, 7.0, 0.0]))
         };
-        add_dyn_box(m, b.pos, ax, ay, dir, h, mat);
+        let w = f64::max(wide, seen);
+        add_octahedron(m, b.pos, ax, ay, dir, [w, w, long], mat);
     }
 
     // 6b. Embedded asymmetric multi-shard crystal geodes / mineral veins.

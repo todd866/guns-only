@@ -1926,6 +1926,8 @@ fn electric_variants_cycle_save_charge_and_restore_the_drivers_seat() {
     press(&mut w,button::Y);
     assert_eq!(w.which,Which::Tug);
     press(&mut w,button::Y);
+    assert_eq!(w.which,Which::Snowmobile);
+    press(&mut w,button::Y);
     assert_eq!(w.which,Which::Truck);
     assert_eq!(DriveSave::read(b"drive-car rally 0.4 0.1\n").charge,1.);
 }

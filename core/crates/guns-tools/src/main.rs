@@ -110,6 +110,7 @@ fn main() {
         Some("cars") => cars::run(&args[1..]),
         Some("stages") => stages::run(&args[1..]),
         Some("plough") => stages::plough(&args[1..]),
+        Some("sledding") => stages::sledding(&args[1..]),
         Some("rough") => stages::rough(&args[1..]),
         Some("strip") => strip::run(&args[1..]),
         Some("karting") => karting::run(&args[1..]),

@@ -54,7 +54,9 @@ fn toward(c: f32, g: f32) -> f32 {
   let uv = vec2f(q.x * long, q.y) * 0.17 + fract(vec2f(more.y * 7.13, more.y * 3.71)) + more.z * vec2f(0.0012, 0.0031);
   let light = sun_light(middle + vec3f(0.0, 0.4 * r, 0.0));
   // Dust throws most of the light on, a little to the side, and glows when the sun is behind it.
-  let on = 1.05 * toward(dot(d, frame.sun.xyz), 0.60) + 0.10;
+  // Powder snow is white through and through: light goes round inside it until it comes out on every side.
+  let snow = color.b > 0.85 && color.r > 0.70;
+  let on = 1.05 * toward(dot(d, frame.sun.xyz), 0.60) + select(0.10, 0.52, snow);
   let sun = vec4f(dot(frame.sun.xyz, right), dot(frame.sun.xyz, up), -dot(frame.sun.xyz, d), on);
   // Powder just outside the dipped beams catches reflected light from
   // the snow under the high work lamps. Evaluate once at the puff centre.
@@ -69,6 +71,10 @@ fn toward(c: f32, g: f32) -> f32 {
       }
     }
     spill = 0.42*headlamps(middle)+driving_dark()*reach*vec3f(0.13,0.135,0.16);
+  } else if (driving_dark()>0. && snow) {
+    // Suspended powder catches blue skylight and a little of the dipped beam.
+    let ambient = driving_dark()*vec3f(0.018,0.032,0.063);
+    spill = ambient*1.6 + 0.24*(headlamps(middle)-ambient);
   }
   let clear = through_air(vec3f(1.0), middle);
   let haze = through_air(vec3f(0.0), middle);

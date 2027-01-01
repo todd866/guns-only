@@ -658,11 +658,11 @@ impl Space {
             return None;
         }
         if !self.entered_tunnel && !self.mined_vein {
-            Some((1, "STEP 1/3  FLY INTO THE TUNNEL MOUTH"))
+            Some((1, "FLY INTO THE TUNNEL"))
         } else if !self.mined_vein {
-            Some((2, "STEP 2/3  MINE AN ORE VEIN (Y: BEAM)"))
+            Some((2, "CRACK AN ORE VEIN WITH THE BEAM"))
         } else {
-            Some((3, "STEP 3/3  DELIVER ORE TO RIG OR SHIP"))
+            Some((3, "TAKE THE ORE TO THE RIG"))
         }
     }
 
@@ -2579,6 +2579,13 @@ impl Space {
             jets: if observing {[0.;6]} else {remote.unwrap_or(&me.ship).jets.map(|j| j as f32)},
             time: self.time,
             exposure: me.exposure,
+            // A shared shift works under it, over the far rim of the crater. Every other visit begins high up looking down at the
+            // rock: there it stands lower, over the limb beside the great ship.
+            planet: if self.contract.is_some() { V3::ZERO } else {
+                let out = self.rock.mouth_out;
+                let on = -self.rock.bores[0].across.reject(out).unit();
+                on * 0.848 - out.cross(on) * 0.377 - out * 0.375
+            },
             alarm: self.alarm,
             pods,
             drones,

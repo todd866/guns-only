@@ -33,6 +33,13 @@ impl Sound {
         self.heard.cue(cue);
     }
 
+    /// Where the round crossed the aircraft, independent of the firing jet.
+    pub fn passing_round(&mut self, near: V3, right: V3) {
+        use crate::dogfight::gun::{PAST, SPREAD};
+        self.heard.pass_side = near.unit_or(V3::ZERO).dot(right).clamp(-1.0, 1.0) as f32;
+        self.heard.pass_gain = (1.0 - ramp(near.length(), SPREAD[1], PAST)) as f32;
+    }
+
     pub fn heard(&self) -> Heard {
         let flight = self.heard;
         let Some(s) = self.scene else { return flight };
@@ -265,6 +272,13 @@ impl Sound {
             snow.sound(wheels.panes(), &mut self.heard);
             return
         }
+        let sled=|which,car:&guns_flight::car::Car| {
+            if which!=crate::wheels::Which::Snowmobile {return 0.}
+            (0.2+0.56*(car.speed().abs()/29.).min(1.)+0.24*car.push) as f32
+        };
+        let [nearby_hit_l,nearby_hit_r]=wheels.slab_sound();
+        let own=if wheels.whiteout(0) {0.}else{sled(wheels.which,&wheels.car)};
+        let other=wheels.companion().map_or(0.,|c|if wheels.whiteout(1) {0.}else{sled(c.which,&c.car)});
         let (cut,thanks)=wheels.plough_sound();
         let loaded=|value:f64| {
             let base=value as f32;
@@ -281,7 +295,9 @@ impl Sound {
             alive: 1.0,
             stopped: 1.0,
             snow_crowd: if (0..wheels.panes()).any(|i| wheels.strip_time(i).is_some()) { 0.75 } else { 0. },
-            revs: wheels.motor.revs as f32,
+            nearby_hit_l,nearby_hit_r,
+            snow_sled: own.max(other),
+            revs: if own>0. || wheels.whiteout(0) {0.} else {wheels.motor.revs as f32},
             work: loaded(wheels.motor.work),
             diesel: if matches!(wheels.which, crate::wheels::Which::Tug | crate::wheels::Which::Plough) { 1.0 } else { 0.0 },
             shut: if wheels.inside && !matches!(wheels.which, crate::wheels::Which::Tug | crate::wheels::Which::Buggy | crate::wheels::Which::Flux | crate::wheels::Which::Odyssey | crate::wheels::Which::Kart) { 1.0 } else { 0.0 },
@@ -301,6 +317,7 @@ impl Sound {
             firmness: self.heard.firmness,
             ..Default::default()
         };
+        if wheels.panes()==1 && wheels.whiteout(0) {self.heard.volume=0.;}
         self.heard.wear(Wearing::Nothing);
     }
 

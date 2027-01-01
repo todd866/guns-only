@@ -87,6 +87,7 @@ banked
 banner
 bar
 barge
+barrels
 basalt
 base
 basin
@@ -211,6 +212,7 @@ changes
 channel
 char
 charge
+charges
 charging
 chase
 check
@@ -290,6 +292,7 @@ course
 court
 cover
 cr
+crack
 cracked
 crash
 credits
@@ -566,6 +569,7 @@ groom
 groomer
 ground
 gs
+guard
 guide
 guides
 guitar
@@ -800,6 +804,7 @@ me
 mechanic
 medal
 melted
+mended
 menu
 menus
 metres
@@ -975,6 +980,7 @@ plough
 pod
 pods
 point
+points
 polar
 pole
 pop
@@ -982,6 +988,7 @@ position
 post
 pounds
 power
+practice
 precision
 press
 pressed
@@ -1092,6 +1099,7 @@ rise
 rival
 river
 rivet
+rivets
 road
 roadhouse
 roam

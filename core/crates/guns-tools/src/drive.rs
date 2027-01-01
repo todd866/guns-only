@@ -15,6 +15,7 @@ mod balance;
 mod indy;
 mod pairs;
 mod ski_grabs;
+mod winter_pages;
 
 pub fn run(args: &[String]) {
     if args.get(2).is_some_and(|w| w == "coast") {
@@ -676,6 +677,35 @@ fn seward(args: &[String]) {
         }
     };
 
+    // guns drive OUT 1280x720 seward ski-stop [night]
+    // Both players park. Check the action before, during and after a guest's menu.
+    if args.get(3).is_some_and(|arg| arg == "ski-stop") {
+        let mut pair = Wheels::free_drive(&ground,None);
+        pair.stand([-32_030.,-18_645.], deg(12.), &ground);
+        pair.sky.hour = if args.get(4).is_some_and(|arg|arg=="night") { 1. } else { 14. };
+        pair.add_second_player(&ground);
+        app.drive(pair);
+        for n in 1..=44 {
+            let pads = [0,1].map(|seat| {
+                let press = match (n,seat) {
+                    (1,0) => button::L3, (4,1) | (31,1) => button::A,
+                    (15,1) => button::DOWN, (23,1) | (39,0) => button::B, _ => 0,
+                };
+                guns_core::Held { id: seat+1, model: seat+3, input: DeviceInput {
+                    pads:2, buttons:press, pressed:press, ..pad
+                }}
+            });
+            app.advance_all(f64::from(n)/50.,&pads);
+            let name = match n { 12=>"parked", 20=>"menu", 36=>"invite", 44=>"pass", _=>continue };
+            assert_eq!(app.panes(),2);
+            let w = app.driving().unwrap();
+            assert_eq!(w.invitation(), (n == 36).then_some((1,Go::Alyeska)));
+            assert!(!w.is_walking() && w.companion().unwrap().person().is_none());
+            snap(&mut stage,&mut app,name);
+        }
+        return;
+    }
+
     // The same few stops every time, as the driver sees them, to compare the whole frame before and after a change.
     // `tour` draws them all; `tour town,arm` the ones whose name begins so. With `mac` or `tv` after that it also times
     // each one at that setting, a frame at a time, with the processor's part.
@@ -738,6 +768,11 @@ fn seward(args: &[String]) {
                 tour.push(("thaw-slide",summit,Some(heading.to_degrees()),14.,3.35));
             }
             tour.push(("thaw-clear",SPINE[0].0,None,14.,21.));
+        }
+        // Any place at all: `at=EAST_NORTH_HEADING`, on the nearest road, or just there with `-parked` after it.
+        for name in args.get(4).iter().flat_map(|names| names.split(',')).filter(|n| n.starts_with("at=")) {
+            let n: Vec<f64> = name[3..].trim_end_matches("-parked").split('_').map(|n| n.parse().expect("at=EAST_NORTH_HEADING")).collect();
+            tour.push((Box::leak(name.to_owned().into_boxed_str()),[n[0],n[1]],Some(n[2]),14.,0.15));
         }
         for (name,p,heading,hour,phase) in tour {
             if args.get(4).is_some_and(|only| !only.split(',').any(|o| name.starts_with(o))) { continue; }
@@ -3125,6 +3160,7 @@ pub fn winter(args:&[String]) {
     let land=stage.load_all(&assets).unwrap();
     let mut app=App::new(Box::new(land.clone()),b"begun yes\nover alaska-drive\n",false);
     app.set_shape(size);
+    if args.get(2).is_some_and(|s|s=="pages") {return winter_pages::draw(args,&mut stage,&mut app,&land)}
     let idle=DeviceInput {device:Device::Keyboard as u32,..Default::default()};
     app.advance(0.,&idle);
     app.fly_to(Go::Drive,&idle);
@@ -3138,7 +3174,7 @@ pub fn winter(args:&[String]) {
         for (label,leave) in [("pair",false),("one-skis",true)] {
             let mut w=Wheels::free_drive(&land,None);
             w.add_second_player(&land);
-            for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+            w.begin_snow(&land,3);
             if args[3..].iter().any(|s|s=="storm") {press(&mut w,key::T);}
             let pads=|w:&mut Wheels,buttons:[u32;2],lift:f32| {
                 let party=std::array::from_fn(|i|(i<2).then(||DeviceInput{
@@ -3170,7 +3206,8 @@ pub fn winter(args:&[String]) {
     }
     if args.get(2).is_some_and(|s|s=="charter") {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER,key::LEFT,key::LEFT,key::LEFT] {press(&mut w,k);}
+        w.begin_snow(&land,3);
+        for k in [key::LEFT,key::LEFT,key::LEFT] {press(&mut w,k);}
         let storm=args[3..].iter().any(|s|s=="storm");
         if storm {press(&mut w,key::T);}
         app.drive(w);
@@ -3292,7 +3329,7 @@ pub fn winter(args:&[String]) {
             }
         }
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+        w.begin_snow(&land,3);
         if pad {
             for b in [button::RIGHT,button::DOWN,button::LB] {
                 w.read(&DeviceInput{device:Device::Pad as u32,pads:1,buttons:b,pressed:b,..Default::default()},&land);
@@ -3384,7 +3421,7 @@ pub fn winter(args:&[String]) {
             // The physical ring is held at the left end of the remote.
             // Right, down, a high click to browse, then a centre click to go.
             let mut w=Wheels::free_drive(&land,None);
-            for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+            w.begin_snow(&land,3);
             app.drive(w);
             let base=finish.unwrap()+120;
             let step=|app:&mut App,n:u32,pressed,thumb:f32|{
@@ -3407,7 +3444,7 @@ pub fn winter(args:&[String]) {
             // the neighbouring ski pilot peel away through the helmet view.
             let mut w=Wheels::free_drive(&land,None);
             w.add_second_player(&land);
-            for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+            w.begin_snow(&land,3);
             if storm {press(&mut w,key::T);}
             let pads=|w:&mut Wheels,buttons:[u32;2],turn:f32| {
                 let party=std::array::from_fn(|i|(i<2).then(||DeviceInput{
@@ -3435,7 +3472,7 @@ pub fn winter(args:&[String]) {
     let chair_pair=|lift_ticks:u32| {
         let mut w=Wheels::free_drive(&land,None);
         w.add_second_player(&land);
-        for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+        w.begin_snow(&land,3);
         let pads=|w:&mut Wheels,pressed,look| {
             let party=std::array::from_fn(|i|(i<2).then_some(DeviceInput{
                 device:Device::Pad as u32,pads:2,pressed,buttons:pressed,
@@ -3447,7 +3484,7 @@ pub fn winter(args:&[String]) {
         pads(&mut w,0,0.);
         for _ in 0..600 {w.tick(&land,None,&[]);}
         for i in 0..2 {assert!(w.rumble_for(i)[1]>0.,"board {i} did not start");}
-        for _ in 600..6800 {w.tick(&land,None,&[]);}
+        for _ in 600..8000 {w.tick(&land,None,&[]);}
         pads(&mut w,button::A,0.);
         pads(&mut w,0,1.);
         for _ in 0..120 {w.tick(&land,None,&[]);}
@@ -3458,10 +3495,10 @@ pub fn winter(args:&[String]) {
     };
     let chair_solo=|ski:bool,ticks:u32,inside:bool| {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+        w.begin_snow(&land,3);
         if ski {press(&mut w,key::LEFT);}
         press(&mut w,key::SPACE);
-        for _ in 0..6800 {w.tick(&land,None,&[]);}
+        for _ in 0..8000 {w.tick(&land,None,&[]);}
         press(&mut w,key::SPACE);
         for _ in 0..ticks {w.tick(&land,None,&[]);}
         if inside {press(&mut w,key::C);}
@@ -3471,16 +3508,16 @@ pub fn winter(args:&[String]) {
         // Cable sound is mixed by maximum. Skip one passenger at a time
         // on two probe rides so neither can mask a missed chair or an
         // early exit by the other. Measure the actual first unloaded tick.
-        let mut clock=0_u32;
-        let mut advance=|app:&mut App,ticks:u32| {
-            clock+=ticks;
-            app.advance(f64::from(clock)*guns_core::DT,&idle);
-            app.heard()
+        let advance=|app:&mut App,ticks:u32| {
+            let w=app.driving_mut().unwrap();
+            for _ in 0..ticks {w.tick(&land,None,&[]);}
+            w.winter_sound()
         };
         let mut arrival=|skip:usize| {
             let mut w=chair_pair(31000);
-            let party=std::array::from_fn(|i|(i==skip).then_some(DeviceInput{
-                device:Device::Pad as u32,pads:2,pressed:button::A,buttons:button::A,..Default::default()
+            // An absent pad silences that rider, including the cable.
+            let party=std::array::from_fn(|i|(i<2).then_some(DeviceInput{
+                device:Device::Pad as u32,pads:2,pressed:if i==skip {button::A}else{0},..Default::default()
             }));
             w.read_all(&party,size.0 as f32,None,&land,guns_core::DT);
             app.drive(w);
@@ -3492,7 +3529,7 @@ pub fn winter(args:&[String]) {
         let capture=|app:&mut App,stage:&mut Stage,panes:usize,name:&str| {
             assert!(app.in_resort());
             assert_eq!(app.panes(),panes);
-            let heard=app.heard();
+            let heard=app.driving().unwrap().winter_sound();
             assert!(heard.snow_cable>0. && heard.snow_board==0. && heard.snow_skis==0.);
             for i in 0..panes {assert_eq!(app.driving().unwrap().rumble_for(i),[0.;2]);}
             stage.picture_of(app).save(&format!("{dir}/{name}.png"));
@@ -3557,10 +3594,7 @@ pub fn winter(args:&[String]) {
         let ride=|gear:usize,run:usize,helmet:bool,storm:bool,split:bool,ticks:usize| {
             let mut w=Wheels::free_drive(&land,None);
             if split {w.add_second_player(&land);}
-            press(&mut w,key::TAB);
-            press(&mut w,key::K);
-            for _ in 0..gear {press(&mut w,key::RIGHT);}
-            press(&mut w,key::ENTER);
+            w.begin_snow(&land,gear);
             for _ in 0..run {press(&mut w,key::DOWN);}
             if helmet {press(&mut w,key::C);}
             if storm {press(&mut w,key::T);}
@@ -3615,7 +3649,7 @@ pub fn winter(args:&[String]) {
     if args.get(2).is_some_and(|s|matches!(s.as_str(),"balance"|"apron")) {
         let begin=|ski:bool,storm:bool,helmet:bool| {
             let mut w=Wheels::free_drive(&land,None);
-            for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+            w.begin_snow(&land,3);
             if ski {press(&mut w,key::LEFT);}
             if storm {press(&mut w,key::T);}
             press(&mut w,key::SPACE);
@@ -3675,7 +3709,7 @@ pub fn winter(args:&[String]) {
         for (weather,storm) in [("clear",false),("storm",true)] {
             let begin=|| {
                 let mut w=Wheels::free_drive(&land,None);
-                for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+                w.begin_snow(&land,3);
                 if storm {press(&mut w,key::T);}
                 press(&mut w,key::SPACE);
                 if !jacket {press(&mut w,key::J);} // Default Indy for the jacket study.
@@ -3739,7 +3773,8 @@ pub fn winter(args:&[String]) {
         let mut clock=0;
         for (name,first,second) in [("left",key::LEFT,key::RIGHT),("right",key::RIGHT,key::LEFT)] {
             let mut w=Wheels::free_drive(&land,None);
-            for k in [key::TAB,key::LEFT,key::ENTER,key::SPACE] {press(&mut w,k);}
+            w.begin_snow(&land,3);
+            press(&mut w,key::SPACE);
             for _ in 0..board_arc.0 {w.tick(&land,None,&[]);}
             app.drive(w);
             for tick in board_arc.0..=board_arc.1+320 {
@@ -3774,7 +3809,8 @@ pub fn winter(args:&[String]) {
             if pitches && split {continue}
             let mut w=Wheels::free_drive(&land,None);
             if split {w.add_second_player(&land);}
-            for k in [key::TAB,key::LEFT,key::ENTER,key::LEFT,key::LEFT] {press(&mut w,k);}
+            w.begin_snow(&land,3);
+            for k in [key::LEFT,key::LEFT] {press(&mut w,k);}
             for _ in 0..client {press(&mut w,key::J);}
             if split {
                 // The other player takes a separate booking on Race Trail.
@@ -3825,7 +3861,8 @@ pub fn winter(args:&[String]) {
         let movie=args[2]=="ovation";
         let quick=args[2]=="banks";
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER,key::RIGHT,key::DOWN,key::SPACE] {press(&mut w,k);}
+        w.begin_snow(&land,3);
+        for k in [key::RIGHT,key::DOWN,key::SPACE] {press(&mut w,k);}
         w.read(&DeviceInput{keys:key::UP,..idle},&land);
         for n in 0..22100 {
             match n {
@@ -3875,7 +3912,7 @@ pub fn winter(args:&[String]) {
         for at in [25610,25930,26480,26610,26810] {
             let mut w=Wheels::free_drive(&land,None);
             w.add_second_player(&land);
-            for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+            w.begin_snow(&land,3);
             for n in 0..at {
                 if matches!(n,0..=3|11958|16938|16939|26370|26371|26510|26511) {
                     let pads=std::array::from_fn(|i|(i<2).then_some(DeviceInput{
@@ -3904,7 +3941,7 @@ pub fn winter(args:&[String]) {
         let mut clock=0;
         for (name,ski) in [("board",false),("ski",true)] {
             let mut w=Wheels::free_drive(&land,None);
-            for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+            w.begin_snow(&land,3);
             if ski {press(&mut w,key::LEFT);}
             app.drive(w);
             let mut air=None;
@@ -3955,9 +3992,8 @@ pub fn winter(args:&[String]) {
         let mut frame=0;
         let begin=|gear:&[u32]| {
             let mut w=Wheels::free_drive(&land,None);
-            for k in [key::TAB,key::LEFT,key::ENTER].iter().chain(gear).chain([key::SPACE].iter()) {
-                press(&mut w,*k);
-            }
+            w.begin_snow(&land,3);
+            for k in gear.iter().chain([key::SPACE].iter()) {press(&mut w,*k);}
             w
         };
         if outriggers {
@@ -4001,7 +4037,7 @@ pub fn winter(args:&[String]) {
             if !movie {
                 let mut w=Wheels::free_drive(&land,None);
                 w.add_second_player(&land);
-                for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+                w.begin_snow(&land,3);
                 for n in 0..225 {
                     let party=std::array::from_fn(|i|(i<2).then(||{
                         let pressed=match n {0|1=>button::RIGHT,2=>button::A,3 if i==0=>button::Y,_=>0};
@@ -4068,7 +4104,8 @@ pub fn winter(args:&[String]) {
                 for stop in [380,412,470] {
                     let mut w=Wheels::free_drive(&land,None);
                     w.add_second_player(&land);
-                    for k in [key::TAB,key::LEFT,key::ENTER,key::T] {press(&mut w,k);}
+                    w.begin_snow(&land,3);
+                    press(&mut w,key::T);
                     let pads=|w:&mut Wheels,pressed,turn:f32| {
                         let party=std::array::from_fn(|i|(i<2).then_some(DeviceInput{
                             device:Device::Pad as u32,pads:2,pressed,buttons:pressed,
@@ -4159,7 +4196,7 @@ pub fn winter(args:&[String]) {
             for at in [562,625,650,718] {
                 let mut w=Wheels::free_drive(&land,None);
                 w.add_second_player(&land);
-                for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+                w.begin_snow(&land,3);
                 for n in 0..at {
                     let pads=std::array::from_fn(|i|(i<2).then_some(DeviceInput{
                         device:Device::Pad as u32,pads:2,
@@ -4233,7 +4270,7 @@ pub fn winter(args:&[String]) {
             for at in [4610,4900,5010,5200] {
                 let mut w=Wheels::free_drive(&land,None);
                 w.add_second_player(&land);
-                for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+                w.begin_snow(&land,3);
                 for n in 0..at {
                     let pads=std::array::from_fn(|i|(i<2).then_some(DeviceInput{
                         device:Device::Pad as u32,pads:2,
@@ -4305,7 +4342,7 @@ pub fn winter(args:&[String]) {
             if stills {
                 let mut w=Wheels::free_drive(&land,None);
                 w.add_second_player(&land);
-                for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+                w.begin_snow(&land,3);
                 for n in 0..=1188 {
                     let pads=std::array::from_fn(|i|(i<2).then_some(DeviceInput{
                         device:Device::Pad as u32,pads:2,
@@ -4664,7 +4701,7 @@ pub fn winter(args:&[String]) {
         (false,"b-tail",35,"visor-tail"),(true,"s-right",20,"visor-tip"),
     ] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+        w.begin_snow(&land,3);
         if ski {press(&mut w,key::LEFT);}
         press(&mut w,key::SPACE);
         if tip(shot)>0 {visor_controls(&mut w,shot);}
@@ -4680,7 +4717,8 @@ pub fn winter(args:&[String]) {
         snap(&mut stage,&mut app,chair_solo(ski,ticks,inside),name);
     }
     let mut w=Wheels::free_drive(&land,None);
-    for k in [key::TAB,key::LEFT,key::ENTER,key::SPACE] {press(&mut w,k);}
+    w.begin_snow(&land,3);
+    press(&mut w,key::SPACE);
     for n in 0..1410 {
         if n==1186 {w.read(&DeviceInput {keys:key::RIGHT|key::SPACE,..idle},&land);}
         if n==1245 {w.read(&idle,&land);}
@@ -4689,7 +4727,8 @@ pub fn winter(args:&[String]) {
     snap(&mut stage,&mut app,w,"landed");
     for (ticks,release,name) in [(1244,1245,"release"),(1220,1216,"off-axis"),(1380,1216,"missed"),(5100,1245,"scores")] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER,key::J,key::SPACE] {press(&mut w,k);}
+        w.begin_snow(&land,3);
+        for k in [key::J,key::SPACE] {press(&mut w,k);}
         for n in 0..ticks {
             if n==1186 {w.read(&DeviceInput {keys:key::RIGHT|key::SPACE,..idle},&land);}
             if n==release {w.read(&idle,&land);}
@@ -4700,7 +4739,7 @@ pub fn winter(args:&[String]) {
     for inside in [false,true] {
         let mut w=Wheels::free_drive(&land,None);
         w.add_second_player(&land);
-        for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+        w.begin_snow(&land,3);
         if inside {
             let gear=std::array::from_fn(|i|(i<2).then_some(DeviceInput{
                 device:Device::Pad as u32,pressed:if i==0 {button::LEFT}else{0},..Default::default()
@@ -4730,7 +4769,7 @@ pub fn winter(args:&[String]) {
         (false,980,true,"edge-view"),
     ] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+        w.begin_snow(&land,3);
         if ski {press(&mut w,key::LEFT);}
         if helmet {press(&mut w,key::C);}
         press(&mut w,key::SPACE);
@@ -4747,7 +4786,7 @@ pub fn winter(args:&[String]) {
         (false,false,0,1385,"touch"),
     ] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+        w.begin_snow(&land,3);
         if ski {press(&mut w,key::LEFT);}
         if snow {press(&mut w,key::T);}
         press(&mut w,key::SPACE);
@@ -4759,7 +4798,8 @@ pub fn winter(args:&[String]) {
     }
     for (ski,ticks,name) in [(true,54,"plant"),(false,46,"pump"),(true,810,"tuck"),(false,1220,"bend")] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER,key::DOWN,key::DOWN,key::DOWN] {press(&mut w,k);}
+        w.begin_snow(&land,3);
+        for k in [key::DOWN,key::DOWN,key::DOWN] {press(&mut w,k);}
         if ski {press(&mut w,key::LEFT);}
         press(&mut w,key::SPACE);
         w.read(&DeviceInput {keys:key::UP,..idle},&land);
@@ -4770,14 +4810,16 @@ pub fn winter(args:&[String]) {
     // third ring. Follow the same line through impact and recovery.
     for (ticks,name) in [(7310,"arch"),(7432,"brush"),(7520,"refill")] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER,key::RIGHT,key::DOWN,key::SPACE] {press(&mut w,k);}
+        w.begin_snow(&land,3);
+        for k in [key::RIGHT,key::DOWN,key::SPACE] {press(&mut w,k);}
         w.read(&DeviceInput{keys:key::UP,..idle},&land);
         for _ in 0..ticks {w.tick(&land,None,&[]);}
         snap(&mut stage,&mut app,w,name);
     }
     for (ticks,name) in [(11935,"reach"),(12235,"lean"),(12493,"saddle"),(12465,"pop"),(12974,"leave")] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER,key::RIGHT,key::DOWN,key::SPACE] {press(&mut w,k);}
+        w.begin_snow(&land,3);
+        for k in [key::RIGHT,key::DOWN,key::SPACE] {press(&mut w,k);}
         w.read(&DeviceInput{keys:key::UP,..idle},&land);
         for n in 0..ticks {
             match n {
@@ -4794,7 +4836,7 @@ pub fn winter(args:&[String]) {
     {
         let mut w=Wheels::free_drive(&land,None);
         w.add_second_player(&land);
-        for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+        w.begin_snow(&land,3);
         for (pressed,lean,ticks) in [(button::RIGHT,0.,0),(button::DOWN,0.,0),(button::A,0.,0),
             (0,1.,11955),(0,0.,325)] {
             let party=std::array::from_fn(|i|(i<2).then_some(DeviceInput{
@@ -4807,7 +4849,8 @@ pub fn winter(args:&[String]) {
     }
     for (ticks,name) in [(8170,"meadow"),(10620,"final"),(11010,"flare"),(11600,"rollout")] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER,key::RIGHT,key::SPACE,key::SPACE] {press(&mut w,k);}
+        w.begin_snow(&land,3);
+        for k in [key::RIGHT,key::SPACE,key::SPACE] {press(&mut w,k);}
         for n in 0..ticks {
             if n==10950 {w.read(&DeviceInput {keys:key::DOWN,..idle},&land);}
             if n==11015 {w.read(&idle,&land);}
@@ -4817,7 +4860,8 @@ pub fn winter(args:&[String]) {
     }
     for (ticks,name) in [(4320,"shelf"),(4700,"claim")] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER,key::LEFT,key::LEFT,key::SPACE] {press(&mut w,k);}
+        w.begin_snow(&land,3);
+        for k in [key::LEFT,key::LEFT,key::SPACE] {press(&mut w,k);}
         for n in 0..ticks {
             if [910,2100,3180].contains(&n) {press(&mut w,key::SPACE);}
             w.tick(&land,None,&[]);
@@ -4826,13 +4870,13 @@ pub fn winter(args:&[String]) {
     }
     for (name,keys) in [("roster",vec![key::LEFT,key::LEFT]),("vlogger",vec![key::LEFT,key::LEFT,key::J,key::J]),("rival",vec![key::J,key::SPACE])] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+        w.begin_snow(&land,3);
         for k in keys {press(&mut w,k);}
         snap(&mut stage,&mut app,w,name);
     }
     for (gear,name) in [(3,"sled"),(4,"groomer"),(5,"bus"),(6,"heli"),(7,"pilot"),(8,"guide")] {
         let mut w=Wheels::free_drive(&land,None);
-        for k in [key::TAB,key::LEFT,key::ENTER] {press(&mut w,k);}
+        w.begin_snow(&land,3);
         for _ in 1..gear {press(&mut w,key::RIGHT);}
         press(&mut w,key::SPACE);
         if gear==4 {press(&mut w,key::SPACE);}

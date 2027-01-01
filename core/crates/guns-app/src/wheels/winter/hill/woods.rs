@@ -139,8 +139,12 @@ pub(super) fn plant(m:&mut Mesh,xs:&[f64],zs:&[f64],rows:&[Vec<V3>]) {
             let fringe=smoothstep(y,330.,485.);
             if rand()<fringe*0.82 {continue}
             let h=age*(1.-radius*0.54)*(0.81+rand()*0.34)*(1.-0.36*fringe);
+            // Consume the variant first. Clearing a roof must not move
+            // the rest of the forest, including trunks and snow shadows.
+            let variant=(rand()*1e8) as u32;
+            if super::super::village::under_eaves(u,v,0.25*h) {continue}
             let p=v3(u,y,v);
-            let r=super::super::forest::plant(m,p,h,(rand()*1e8) as u32);
+            let r=super::super::forest::plant(m,p,h,variant);
             shade(&mut field,p,h,r,grade);
             shelter(&mut grid,p,r);
         }

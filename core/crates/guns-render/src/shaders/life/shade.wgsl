@@ -249,13 +249,15 @@ fn rut(in: V, pixel: vec2f) -> vec3f {
   let inside = 1.-smoothstep(0.64-0.5*soft,0.84+0.5*soft,out);
   let slope = in.sun.x/max(in.sun.y,0.10);
   let sunward = lateral*sign(slope)+0.05*crumbs;
-  let reach = min(abs(slope)*RUT/in.one.x,1.7);
+  let belt = in.one_more.z > 2.5;
+  let depth = select(RUT,in.two.z,belt);
+  let reach = min(abs(slope)*depth/in.one.x,1.7);
   let shade = smoothstep(0.52-reach-soft,0.78-reach+soft,sunward)*inside*smoothstep(0.05,0.5,abs(slope));
   let bright = (1.-smoothstep(-0.74,-0.52,sunward))*(1.-smoothstep(0.86,1.,out))*min(0.10*abs(slope),0.26)*(1.-shade);
   // The blocks of the tread, pressed a little deeper, while a pixel is smaller than one.
   let rate = in.two.y;
   let clear = (1.-smoothstep(0.18,0.55,abs(rate)*pixel.y+soft))*smoothstep(1.,7.,abs(rate));
-  let phase = in.two.x+rate*in.at.z+0.98*abs(lateral);
+  let phase = in.two.x+rate*in.at.z+select(0.98,0.22,belt)*abs(lateral);
   let block = smoothstep(0.12,0.26,abs(fract(phase+0.5)-0.5))*smoothstep(0.02,0.10,abs(abs(lateral)-0.28));
   let floor = inside*(0.09+0.13*(block-0.5)*clear);
   return mix(vec3f(1.),in.left,0.82*shade)*(1.+bright)*(1.-floor*vec3f(1.,0.93,0.80));

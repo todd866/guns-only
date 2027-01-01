@@ -187,6 +187,7 @@ impl Wheels {
             signs.push(Place { name: crate::words::KARTS.into(), icon: Icon::Kart, at, rally: None, best: self.stages.records.quickest(super::karting::RECORD).map(|t| f64::from(t)*guns_core::DT) });
         }
         let mut add = |name: &str, icon, at| signs.push(Place { name: name.into(), icon, at, rally: None, best: None });
+        if self.strip.present() { add(crate::words::SLED,Icon::Snowmobile,super::bowl::ROAD); }
         if self.strip.present() { add(crate::words::ROUGH,Icon::Rocks,super::rough::LINE[0]); }
         if self.strip.present() && self.sky.snowy() { add(crate::words::PLOUGH,Icon::Plough,[-36709.,-24668.5]); }
         for door in doors::DOORS { add(door.name,Icon::Skis,door.at); }
@@ -464,7 +465,7 @@ mod tests {
         w.open_map(&*LAND);
         let page = w.explore.places.as_ref().unwrap();
         assert_eq!(page.signs.iter().filter(|p| p.rally.is_some()).count(),6);
-        assert!((11..=16).contains(&page.signs.len()));
+        assert!((11..=17).contains(&page.signs.len()));
         for wide in [1440.,1920.,2337.] {
             for sign in &page.signs {
                 let cars = [w.here(),sign.at].map(|at| page.view.within(wide,at,44.));

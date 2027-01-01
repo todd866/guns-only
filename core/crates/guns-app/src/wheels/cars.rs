@@ -18,7 +18,7 @@ use std::rc::Rc;
 /// Seconds the strip stays after the last press.
 pub const STAYS: f64 = 2.5;
 
-/// From the pickup, that a new driver is given, in the order of [`Which::next`]. The tug is last.
+/// The road vehicles. The full strip adds the winter machines.
 pub const ORDER: [Which; 11] = [
     Which::Truck,
     Which::Tourer,
@@ -33,6 +33,13 @@ pub const ORDER: [Which; 11] = [
     Which::Tug,
 ];
 
+pub const RING:[Which;12]={
+    let mut ring=[Which::Snowmobile;12];
+    let mut i=0;
+    while i<ORDER.len() { ring[i]=ORDER[i]; i+=1; }
+    ring
+};
+
 /// One way through the strip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -42,18 +49,18 @@ pub enum Way {
 
 /// Where a car is in the order.
 fn place(which: Which) -> usize {
-    ORDER.iter().position(|w| *w == which).unwrap_or(0)
+    RING.iter().position(|w| *w == which).unwrap_or(0)
 }
 
 /// The next car on, or the one before: the strip goes round.
 pub fn step(which: Which, way: Way) -> Which {
-    ORDER[(place(which) + ORDER.len() + match way { Way::On => 1, Way::Back => ORDER.len() - 1 }) % ORDER.len()]
+    RING[(place(which) + RING.len() + match way { Way::On => 1, Way::Back => RING.len() - 1 }) % RING.len()]
 }
 
 /// The car this many places from `which`: negative numbers go back.
 pub fn away(which: Which, by: isize) -> Which {
-    let n = ORDER.len() as isize;
-    ORDER[(place(which) as isize + by.rem_euclid(n)) as usize % n as usize]
+    let n = RING.len() as isize;
+    RING[(place(which) as isize + by.rem_euclid(n)) as usize % n as usize]
 }
 
 /// What a car is good at, in one word.
@@ -61,7 +68,7 @@ pub fn good(which: Which) -> &'static str {
     match which {
         Which::Arc | Which::Jade | Which::Coupe => "FAST",
         Which::Rally | Which::Buggy => "DIRT",
-        Which::Plough | Which::Tourer | Which::Truck | Which::Flux => "SNOW",
+        Which::Snowmobile | Which::Plough | Which::Tourer | Which::Truck | Which::Flux => "SNOW",
         Which::Kart | Which::Odyssey | Which::Tug => "SMALL",
     }
 }
@@ -70,6 +77,7 @@ pub fn good(which: Which) -> &'static str {
 pub fn name(which: Which) -> &'static str {
     match which {
         Which::Plough => "PLOUGH",
+        Which::Snowmobile => crate::words::SLED,
         Which::Truck => "PICKUP",
         Which::Kart => "KART",
         Which::Buggy => "BUGGY",
@@ -119,9 +127,11 @@ pub struct Strip {
 impl Strip {
     pub fn offset(&self, which: Which, by: isize) -> Which {
         if !self.plough && which!=Which::Plough { return away(which,by); }
-        let i = ORDER.iter().position(|&w| w==which).unwrap_or(ORDER.len());
-        let index = (i as isize+by).rem_euclid(ORDER.len() as isize+1);
-        ORDER.get(index as usize).copied().unwrap_or(Which::Plough)
+        let mut ring=[Which::Plough;ORDER.len()+2];
+        ring[..ORDER.len()].copy_from_slice(&ORDER);
+        ring[ORDER.len()+1]=Which::Snowmobile;
+        let i=ring.iter().position(|&w| w==which).unwrap();
+        ring[(i as isize+by).rem_euclid(ring.len() as isize) as usize]
     }
 
     pub fn next(&self, which: Which, way: Way) -> Which {
@@ -225,7 +235,7 @@ thread_local! {
 
 /// Draw the pictures of every car now, small and large, so that the first press finds them made.
 pub fn keep_all() {
-    for which in ORDER {
+    for which in RING {
         for large in [false, true] {
             drop(picture(which, large));
         }
@@ -466,6 +476,15 @@ fn draw_car(which: Which, large: bool) -> Rc<[Line]> {
     let mut faces = Vec::new();
     let form = |belt, bonnet, roof, screen, roof_front, roof_back, cabin_back| Form { belt, bonnet, roof, screen, roof_front, roof_back, cabin_back };
     match which {
+        Which::Snowmobile => {
+            prism(&mut faces,&[[-1.45,0.],[0.2,0.],[0.4,0.38],[-1.5,0.36]],[-0.24,0.24],TYRE,px);
+            prism(&mut faces,&[[-1.4,0.36],[1.18,0.34],[1.,0.87],[0.36,1.12],[-0.2,0.69],[-1.4,0.48]],
+                [-0.38,0.38],[0.91,0.2,0.01],px);
+            for x in [-0.46,0.46] {
+                prism(&mut faces,&[[0.25,0.],[1.4,0.],[1.64,0.22],[1.36,0.09],[0.25,0.09]],[x-0.09,x+0.09],TYRE,px);
+                prism(&mut faces,&[[0.8,0.05],[0.95,0.05],[0.76,0.55],[0.66,0.55]],[x-0.03,x+0.03],HUB,px);
+            }
+        }
         Which::Plough => {
             let yellow=[0.99,0.64,0.03];
             wheels(&mut faces,[(m.front,m.radius),(-m.back,m.radius)],m.track,px);
@@ -617,7 +636,13 @@ pub fn set_down(from: &Car, to: Which, land: &dyn Land, about: &[Solid], taken: 
     let heading = from.att.forward().heading();
     let (s, c) = sin_cos(heading);
     // Keep the lie of the old car on a slope, but not a lean, a roll or a car on its roof.
-    let up = from.att.up();
+    // A short sled can pitch freely over a bump. Set the longer vehicle
+    // on the local plane instead of carrying that pitch to its far axle.
+    let up = if std::ptr::eq(from.make,Which::Snowmobile.make()) {
+        let mut near=Near::default();
+        near.look(from.pos,land);
+        near.footing([from.pos.x,from.pos.z],from.floor().y,land,None).normal
+    } else {from.att.up()};
     let att = if up.y > 0.9 { Quat::look(v3(s, 0.0, c), up.unit()) } else { Quat::from_heading_pitch_bank(heading, 0.0, 0.0) };
     let floor = from.floor().y;
     // Where each wheel touches the ground as the car stands on its springs, seen from the middle of the new car, and its
@@ -645,8 +670,10 @@ pub fn set_down(from: &Car, to: Which, land: &dyn Land, about: &[Solid], taken: 
         // The wheel stays where the hand has it: a car that begins from the middle takes its time to turn again.
         let steer = from.steer.clamp(-make.most_turn, make.most_turn);
         car.steer = steer;
-        for wheel in &mut car.wheels {
+        // And each wheel is where it touches on this slope, for the picture before the springs have been asked.
+        for (wheel,foot) in car.wheels.iter_mut().zip(feet) {
             wheel.turned = steer;
+            wheel.at = car.pos + foot;
         }
         let box_ = car_solid(&car);
         let into = near.rails_at(low).chain(&near.solids).chain(about).filter(|solid| clear_of(solid, low)).map(|solid| inside(&box_, solid)).fold(0.0, f64::max);
@@ -669,21 +696,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_strip_goes_round_from_the_pickup_and_the_tug_is_last() {
+    fn the_strip_goes_round_from_the_pickup_and_the_snowmobile_is_last() {
         assert_eq!(ORDER[ORDER.len() - 1], Which::Tug);
-        assert_eq!(step(Which::Tug, Way::On), Which::Truck);
-        for which in ORDER {
+        assert_eq!(step(Which::Tug, Way::On), Which::Snowmobile);
+        assert_eq!(step(Which::Snowmobile, Way::On), Which::Truck);
+        for which in RING {
             assert_eq!(step(which, Way::On), which.next());
             assert_eq!(step(step(which, Way::On), Way::Back), which);
-            assert_eq!(away(which, ORDER.len() as isize), which);
-            assert!(ORDER.iter().filter(|w| **w == which).count() == 1);
+            assert_eq!(away(which, RING.len() as isize), which);
+            assert!(RING.iter().filter(|w| **w == which).count() == 1);
             assert!(matches!(good(which), "FAST" | "SNOW" | "DIRT" | "SMALL"));
         }
     }
 
     #[test]
     fn every_picture_is_made_once_and_stands_on_its_line() {
-        for which in ORDER {
+        for which in RING {
             for large in [false, true] {
                 let lines = picture(which, large);
                 assert!(lines.len() > 100, "{which:?}");
@@ -701,7 +729,7 @@ mod tests {
             for device in [Device::Keyboard, Device::Pad, Device::Touch] {
                 let strip = layout([0.0, 0.0, wide, HEIGHT], if wide < 1000.0 { 40.0 } else { 200.0 }, wide > 2000.0, device);
                 assert!(strip.k > 0.7, "{wide} {device:?}: too small to know a car by: {}", strip.k);
-                assert!(strip.count % 2 == 1 && (3..=ORDER.len()).contains(&strip.count), "{wide} {device:?}");
+                assert!(strip.count % 2 == 1 && (3..=RING.len()).contains(&strip.count), "{wide} {device:?}");
                 assert!(strip.box_[0] >= 0.0 && strip.box_[2] <= wide && strip.box_[3] <= HEIGHT, "{wide} {device:?}");
                 for n in [0isize, 1, -1] {
                     assert_eq!(picked(&strip, spot(&strip, n)), Some(n), "{wide} {device:?} {n}");

@@ -348,6 +348,10 @@ fn invitation_replies_match_lean() {
         let [walking,finished,both_active,behind] = [8,4,2,1].map(|bit| mask & bit != 0);
         rows.push_str(&format!("{}\n", pass_meet(walking,finished,both_active,behind)));
     }
+    for mask in 0..16 {
+        let [paired,menu,free,at_stop] = [8,4,2,1].map(|bit| mask & bit != 0);
+        rows.push_str(&format!("{}\n", doors::ski_invite(paired,menu,free,at_stop)));
+    }
     assert_eq!(rows, include_str!("../../../../lean/vectors/invitation.txt"));
 }
 
@@ -653,7 +657,8 @@ impl Wheels {
         }
         let walking = [self.is_walking(), self.companion().is_some_and(|c| c.person().is_some())];
         let car = [!walking[0] && self.craft().is_none(), !walking[1] && self.companion().is_some()];
-        let knocks = [0, 1].map(|i| all[i].and_then(|hand| self.knocks(i, &hand)));
+        let paired = all[0].is_some() && all[1].is_some();
+        let knocks = [0, 1].map(|i| all[i].and_then(|hand| self.knocks(i, &hand, paired)));
         let stopped = [self.car.vel.length() < 0.6, self.companion().is_some_and(|c| c.car.vel.length() < 0.6)];
         let solo = self.panes() == 1;
         let games = &mut self.world.as_mut()?.games;

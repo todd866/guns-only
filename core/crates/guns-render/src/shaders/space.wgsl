@@ -228,10 +228,11 @@ fn stones_grad(p: vec3f) -> vec4f {
 }
 
 // Multi-scale rock height and analytical gradient in ONE pass (5x fewer noise ops, 17x fewer stone ops).
-fn rock_height_and_normal(p: vec3f, n: vec3f, dist: f32, cut: f32) -> vec4f {
+// `foot` is how many metres one pixel covers along the surface: grain finer than that is left out instead of breaking up.
+fn rock_height_and_normal(p: vec3f, n: vec3f, dist: f32, cut: f32, foot: f32) -> vec4f {
     let fade_med = clamp(1.0 - (dist - 180.0) / 900.0, 0.0, 1.0);
-    let fade_fine = clamp(1.0 - (dist - 25.0) / 220.0, 0.0, 1.0);
-    let fade_grit = clamp(1.0 - (dist - 6.0) / 60.0, 0.0, 1.0);
+    let fade_fine = clamp(1.0 - (dist - 25.0) / 220.0, 0.0, 1.0) * (1.0 - smoothstep(0.14, 0.42, foot));
+    let fade_grit = clamp(1.0 - (dist - 6.0) / 60.0, 0.0, 1.0) * (1.0 - smoothstep(0.04, 0.12, foot));
     let warp = vec3f(vnoise(p * 0.025 + 1.7), vnoise(p * 0.025 + 5.3), vnoise(p * 0.025 + 9.1)) * 3.8;
     let q = p + warp;
 
@@ -277,6 +278,14 @@ fn rock_height_and_normal(p: vec3f, n: vec3f, dist: f32, cut: f32) -> vec4f {
 // ---- GGX Cook-Torrance PBR lighting ----
 
 const PI: f32 = 3.14159265;
+
+// The ringed planet fills half the sky of this small moon, and the light it throws back is what shows
+// the side that the sun does not reach: cool, soft, and strongest on what faces it.
+fn planet_shine(n: vec3f) -> vec3f {
+    let to_planet = vec3f(u.gal_n.w, u.gal_c.w, u.gal_e.w);
+    let wrap = 0.5 + 0.5 * dot(n, to_planet);
+    return vec3f(0.030, 0.034, 0.042) + vec3f(0.095, 0.150, 0.205) * (wrap * wrap);
+}
 
 fn brdf_direct(n: vec3f, v: vec3f, l: vec3f, albedo: vec3f, metallic: f32, roughness: f32) -> vec3f {
     let ndl = max(dot(n, l), 0.0);
@@ -503,7 +512,8 @@ struct RockOut {
     let far = in.mat.w;
 
     let high_detail = u.ship_pos.w;
-    let nh = rock_height_and_normal(in.world, geom_n, dist, cut);
+    let foot = max(length(dpdx(in.world)), length(dpdy(in.world)));
+    let nh = rock_height_and_normal(in.world, geom_n, dist, cut, foot);
     var n = nh.xyz;
     let h0 = nh.w;
     // Tilt the broken beds away from the lattice axes. Use a coarser
@@ -524,7 +534,7 @@ struct RockOut {
     n = normalize(n-(relief-geom_n*dot(geom_n,relief))*(0.48+0.64*broken));
     // Close-range cleavage on higher detail hardware.
     if (high_detail > 0.5 && dist < 140.0) {
-        let cf = clamp(1.0 - (dist - 18.0) / 122.0, 0.0, 1.0);
+        let cf = clamp(1.0 - (dist - 18.0) / 122.0, 0.0, 1.0) * (1.0 - smoothstep(0.24, 0.7, foot));
         let c1 = cleavage(in.world * 0.78 + vec3f(3.7, 9.2, 1.4));
         let c2 = vnoise_grad(in.world * 1.18 + vec3f(12.1, 4.3, 8.6));
         let sg1 = sign(c1.x - 0.5);
@@ -572,8 +582,8 @@ struct RockOut {
     let streak = vnoise(in.world * 0.065 + vec3f(far * 0.02, 0.0, 0.0));
 
     // 1. Fractured basalt-iron outer crust: readable warm/cool geological contrast instead of flat muddy grey.
-    let crust_dark = vec3f(0.032, 0.031, 0.036);
-    let crust_warm = vec3f(0.102, 0.086, 0.074);
+    let crust_dark = vec3f(0.066, 0.065, 0.074);
+    let crust_warm = vec3f(0.205, 0.172, 0.143);
     let crust_albedo = mix(crust_dark, crust_warm, clamp(0.60 * mottle + 0.40 * strata_tone, 0.0, 1.0)) * ao;
     let crest_metal = smoothstep(0.66, 0.92, vnoise(in.world * 0.09 + 5.5)) * 0.26;
 
@@ -590,7 +600,8 @@ struct RockOut {
     let groove_shade = mix(1.0, 0.76 + 0.24 * (0.72 * groove_big + 0.28 * groove_fine * groove_fade), tunnel_wall);
     let iron_band = smoothstep(0.52, 0.86, strata_tone);
     let tunnel_rock = mix(vec3f(0.16, 0.155, 0.165), vec3f(0.35, 0.30, 0.245), streak);
-    let cavern_rock = mix(vec3f(0.145, 0.140, 0.138), vec3f(0.295, 0.238, 0.188), iron_band);
+    // A cavern's far wall is told by its shape. Bands of colour as strong as the light on it would pass for smoke.
+    let cavern_rock = mix(vec3f(0.205, 0.194, 0.186), vec3f(0.262, 0.222, 0.186), iron_band);
     let cut_albedo = mix(tunnel_rock, cavern_rock, smoothstep(0.15, 0.75, cavern)) * ao * groove_shade;
 
     // 4. Subtle smoky-quartz mineral ore seams embedded in cavern walls.
@@ -689,13 +700,13 @@ struct RockOut {
     let exterior = 1.0 - cut_clean;
     let radial = normalize(in.world + vec3f(1e-4));
     let sun_side = 0.20 + 0.80 * max(dot(radial, l), 0.0);
-    let star_fill = vec3f(0.008, 0.010, 0.014) * exterior;
+    let star_fill = planet_shine(n) * exterior;
     let rock_bounce = vec3f(0.022, 0.021, 0.022) * max(0.0, dot(geom_n, radial)) * exterior * sun_side;
     // Underground hemispherical bounce (strong warm/cool directional contrast + crevice AO so 3D cavern crags pop).
     let key_dir = normalize(vec3f(0.45, 0.72, 0.52));
     let key_wrap = clamp(dot(n, key_dir) * 0.5 + 0.5, 0.0, 1.0);
     let hemi = 0.5 + 0.5 * dot(n, vec3f(0.0, 1.0, 0.0));
-    let cave_hemi = (mix(vec3f(0.026, 0.024, 0.023), vec3f(0.115, 0.106, 0.098), key_wrap * key_wrap)
+    let cave_hemi = (mix(vec3f(0.010, 0.011, 0.014), vec3f(0.225, 0.204, 0.180), key_wrap * key_wrap * key_wrap)
         + mix(vec3f(0.042, 0.030, 0.022), vec3f(0.026, 0.028, 0.032), hemi)) * cut_clean * ao;
     let diff_col = albedo * (1.0 - metallic * 0.65);
     light += diff_col * (star_fill + rock_bounce) + albedo * cave_hemi;
@@ -813,7 +824,7 @@ fn space_env(world: vec3f, refl: vec3f, sun: vec3f, roughness: f32) -> vec3f {
     // Faint sunlit rock bounce on diffuse/non-metal parts (tiles, bay interior).
     let to_rock = normalize(-in.world);
     let rock_diff = max(dot(n, to_rock), 0.0) * vec3f(0.032, 0.032, 0.035);
-    light += albedo * (1.0 - metallic) * (rock_diff + vec3f(0.005, 0.006, 0.009)) + env * fres;
+    light += albedo * (1.0 - metallic) * (rock_diff + planet_shine(n)) + env * fres;
 
     // Warm interior payload bay work lamps lighting the open bay walls, floor, trusses and open doors.
     let bay_center = vec3f(0.0, 2.2, 5.85);
@@ -1078,7 +1089,7 @@ fn cavern_env(world: vec3f, refl: vec3f, sun: vec3f, roughness: f32, high_detail
     let cave_w = 1.0 - smoothstep(1060.0, 1280.0, length(in.world));
     let hemi = 0.5 + 0.5 * n.y;
     let cave_bounce = mix(vec3f(0.036, 0.025, 0.017), vec3f(0.024, 0.040, 0.062), hemi) * cave_w;
-    light += albedo * (1.0 - metallic * 0.55) * (vec3f(0.008, 0.009, 0.012) + cave_bounce * 1.45);
+    light += albedo * (1.0 - metallic * 0.55) * (planet_shine(n) * (1.0 - cave_w) + vec3f(0.010, 0.011, 0.014) + cave_bounce * 1.45);
 
     // Analytic cavern+space Fresnel IBL reflections.
     let ndv = max(dot(n, v), 0.001);

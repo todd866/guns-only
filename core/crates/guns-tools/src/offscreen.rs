@@ -32,6 +32,15 @@ impl Stage {
         Self::with_winter(size, quality, None)
     }
 
+    /// Drawn with the shaders in `other`, a folder laid out like the one this was built from.
+    pub fn with_shaders(size: (u32, u32), quality: Quality, other: &str) -> Result<Stage, GpuError> {
+        let mut gpu = pollster::block_on(Gpu::open(&wgpu::Instance::default(), None, quality))?;
+        gpu.swap = Some([concat!(env!("CARGO_MANIFEST_DIR"), "/../guns-render/src/shaders").into(), other.into()]);
+        let target = gpu.target("picture", size, FORMAT, 1);
+        let overlay = OverlayPass::new(&gpu, FORMAT);
+        Ok(Stage { renderer: Renderer::new(gpu, FORMAT, size), scaler: Scaler::default(), overlay, target, size, room: None })
+    }
+
     pub fn with_winter(size: (u32, u32), quality: Quality, without: Option<&str>) -> Result<Stage, GpuError> {
         let mut gpu = pollster::block_on(Gpu::open(&wgpu::Instance::default(), None, quality))?;
         if let Some(names) = without { gpu.without_winter_effects(names); }
@@ -52,8 +61,12 @@ impl Stage {
         self.renderer.clouds_ready(weather)
     }
 
+    pub fn adapter_info(&self) -> wgpu::AdapterInfo {
+        self.renderer.gpu.adapter.get_info()
+    }
+
     pub fn device_name(&self) -> String {
-        self.renderer.gpu.adapter.get_info().name
+        self.adapter_info().name
     }
 
     pub fn load(&mut self, files: &AircraftFiles<'_>) -> Result<(), ModelError> {

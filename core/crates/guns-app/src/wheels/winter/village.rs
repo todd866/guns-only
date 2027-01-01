@@ -116,22 +116,61 @@ fn tow_roller(m:&mut Mesh,centre:V3) {
     }
 }
 
-pub(super) fn infrastructure(m:&mut Mesh,height:impl Fn(f64,f64)->f64) {
-    for (x,z,yaw,w,h,hotel) in [(1120.,1570.,0.8,38.,22.,true),(1178.,1510.,-0.78,27.,20.,true),
-        (-150.,2320.,0.1,20.,7.,false),(-92.,2300.,-0.4,16.,6.,false),(30.,2180.,0.2,13.,5.,false),
-        (222.,576.,0.4,16.,6.,false),(-260.,2340.,-0.5,12.,6.,false)] {
-        lodge::draw(m,&Frame::yaw(v3(x,height(x,z),z),yaw),w,h,hotel,true);
-        m.finish_tile();
-    }
-    // The buildings stand in the same place on a practice lap and
-    // during the show. Upload them once in separately culled tiles.
-    for side in [-1.,1.] {
-        for (j,z) in [2422.,2455.,2492.,2522.].into_iter().enumerate() {
-            let x=super::skyline::X+side*(33.+(j%2) as f64*6.);
-            let front=Frame::yaw(v3(x,height(x,z),z),side*1.48);
-            lodge::draw(m,&front,10.+j as f64,5.+(j%3) as f64*2.,j==2,true);
-            m.finish_tile();
+// One survey for the building tiles and both forest passes. Work in
+// the local frame so tree clearings follow the eaves even on a diagonal.
+struct Site {
+    frame:Frame,
+    w:f64,
+    h:f64,
+    hotel:bool,
+}
+
+fn sites()->&'static [Site] {
+    static SITES:std::sync::OnceLock<Vec<Site>>=std::sync::OnceLock::new();
+    SITES.get_or_init(|| {
+        let mut sites=Vec::with_capacity(15);
+        let mut add=|x,z,yaw,w,h,hotel|sites.push(Site{frame:Frame::yaw(v3(x,0.,z),yaw),w,h,hotel});
+        for (x,z,yaw,w,h,hotel) in [(1120.,1570.,0.8,38.,22.,true),(1178.,1510.,-0.78,27.,20.,true),
+            (-150.,2320.,0.1,20.,7.,false),(-92.,2300.,-0.4,16.,6.,false),(30.,2180.,0.2,13.,5.,false),
+            (222.,576.,0.4,16.,6.,false),(-260.,2340.,-0.5,12.,6.,false)] {
+            add(x,z,yaw,w,h,hotel);
         }
+        for side in [-1.,1.] {
+            for (j,z) in [2422.,2455.,2492.,2522.].into_iter().enumerate() {
+                let x=super::skyline::X+side*(33.+(j%2) as f64*6.);
+                add(x,z,side*1.48,10.+j as f64,5.+(j%3) as f64*2.,j==2);
+            }
+        }
+        sites
+    })
+}
+
+pub(super) fn under_eaves(x:f64,z:f64,radius:f64)->bool {
+    sites().iter().any(|site|{
+        let f=site.frame;
+        let d=v3(x,0.,z)-f.o;
+        // The gable ridge projects another 0.18 m beyond the 1.25 m eaves.
+        let half=site.w+if site.hotel {4.6}else{1.45};
+        let depth=if site.hotel {8.6}else{7.4};
+        if d.x.abs().max(d.z.abs())>half+10.+radius {return false}
+        let across=d.dot(f.rx).abs();
+        let along=d.dot(f.rz);
+        let touches=|w:f64,back:f64,front:f64| {
+            let dx=(across-w).max(0.);
+            let dz=along-along.clamp(back,front);
+            dx*dx+dz*dz<=radius*radius
+        };
+        // The lobby steps reach 1.02 m past the 9.1 m hotel porch.
+        touches(half,-depth,depth) || touches(7.1,6.,9.6) || (site.hotel && touches(2.2,9.6,10.15))
+    })
+}
+
+pub(super) fn infrastructure(m:&mut Mesh,height:impl Fn(f64,f64)->f64) {
+    for site in sites() {
+        let mut frame=site.frame;
+        frame.o.y=height(frame.o.x,frame.o.z);
+        lodge::draw(m,&frame,site.w,site.h,site.hotel,true);
+        m.finish_tile();
     }
     for i in 0..LIFTS.len() {
         let line=super::lift::rope(i);
@@ -562,4 +601,21 @@ fn early_release_keeps_the_wire_clear_of_the_chase_view() {
     s.rider.z=OFF+1.;
     s.event.cable_metres=OFF-ON;
     assert_eq!(tow_cut(&s,eye),ON);
+}
+
+#[test]
+fn both_rooflines_and_the_porches_are_clear_of_spruce() {
+    // From the chair at Ted's Express the shorter of these two trees
+    // used to show through the snow cap on the first lodge.
+    assert!(under_eaves(-132.472,2315.385,0.));
+    assert!(under_eaves(-140.678,2321.193,0.));
+    for site in sites() {
+        let mut mesh=Mesh::default();
+        lodge::draw(&mut mesh,&site.frame,site.w,site.h,site.hotel,true);
+        for &[[x,_,z],_,_] in mesh.streams()[0] {
+            assert!(under_eaves(x.into(),z.into(),0.001),"{x} {z}");
+        }
+        let p=site.frame.p(0.,0.,-12.);
+        assert!(!under_eaves(p.x,p.z,0.1),"cleared beyond the back wall {p:?}");
+    }
 }

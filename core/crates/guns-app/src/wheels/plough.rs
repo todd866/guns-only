@@ -511,7 +511,7 @@ fn winter_yard_and_car_strip_survive_a_round_trip() {
     let mut w=Wheels::free_drive(&land,None);
     let distance=w.snow_job.road.iter().map(|r| r.length).sum::<f64>();
     assert!((1300. ..1700.).contains(&distance),"{distance}");
-    assert_eq!(w.cars.next(Which::Truck,Way::Back),Which::Tug);
+    assert_eq!(w.cars.next(Which::Truck,Way::Back),Which::Snowmobile);
     let fleet=&w.world.as_ref().unwrap().fleet;
     assert_eq!(fleet.iter().filter(|p| p.which==Which::Plough).count(),2);
     w.stand([-36712.,-24660.],0.,&land);
@@ -536,7 +536,8 @@ fn winter_yard_and_car_strip_survive_a_round_trip() {
     assert!(save.plough && save.plough_star);
     let w=Wheels::free_drive(&land,Some(&save));
     assert_eq!(w.which,Which::Plough);
-    assert_eq!(w.cars.next(Which::Truck,Way::Back),Which::Plough);
+    assert_eq!(w.cars.next(Which::Truck,Way::Back),Which::Snowmobile);
+    assert_eq!(w.cars.next(Which::Snowmobile,Way::Back),Which::Plough);
 }
 
 #[test]

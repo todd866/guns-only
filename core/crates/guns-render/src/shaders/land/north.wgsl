@@ -572,7 +572,7 @@ fn north(p: vec3f, place: vec2f, height: f32, dx: vec2f, dy: vec2f, wide: f32) -
       let side_light = saturate(0.5 - dot(vec2f(slope(swell)), frame.sun.xz));
       let frost_light = half(frost(place, pixel));
       let tint = mix(half3(0.84, 0.92, 1.01), half3(1.09, 1.02, 0.93), half(side_light));
-      albedo *= mix(half3(1.), tint * (1. - 0.17 * hollow) + frost_light * 0.65, cover);
+      albedo *= mix(half3(1.), tint * (1. - 0.17 * hollow) + frost_light * 1.1, cover);
       bump += slope(swell) * cover * 0.16;
     }
   }
