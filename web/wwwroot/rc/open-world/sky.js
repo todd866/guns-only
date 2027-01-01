@@ -1,7 +1,7 @@
 import {createNightEnvironment} from './night-environment.js';
 import * as T from '../../vendor/three.module.js';
 import {daylight} from './daylight.mjs';
-export function createWorldSky({scene, sun, hemi, contactSun, renderer}) {
+export function createWorldSky({scene, sun, hemi, contactSun, renderer, preset}) {
   const background = new T.Color(),
     nightEnvironment = renderer ? createNightEnvironment(renderer) : null;
   let dayEnvironment = scene.environment;
@@ -86,10 +86,19 @@ export function createWorldSky({scene, sun, hemi, contactSun, renderer}) {
       background.copy(night).lerp(day, v.day);
       scene.background = background;
       scene.fog.color.copy(fogNight).lerp(fogDay, v.day);
-      sun.intensity = v.sun * 0.72 + v.night * 0.24;
-      hemi.intensity = Math.max(0.38, v.ambient * 0.65) + v.night * 0.18;
-      contactSun.intensity = 0.3;
-      if (renderer) renderer.toneMappingExposure = 1 - 0.1 * v.day;
+      // The authored afternoon has one warm key and diffuse sky fill. Fade
+      // the opposite rim light in at dusk, retaining the existing night rig.
+      if (preset) {
+        sun.intensity = preset.sun[1] * v.day + (0.3 * 0.72 + 0.24) * v.night;
+        hemi.intensity = preset.hemi[2] * v.day + (0.85 * 0.65 + 0.18) * v.night;
+        contactSun.intensity = 0.3 * v.night;
+        if (renderer) renderer.toneMappingExposure = preset.exposure * v.day + v.night;
+      } else {
+        sun.intensity = v.sun * 0.72 + v.night * 0.24;
+        hemi.intensity = Math.max(0.38, v.ambient * 0.65) + v.night * 0.18;
+        contactSun.intensity = 0.3;
+        if (renderer) renderer.toneMappingExposure = 1 - 0.1 * v.day;
+      }
       lights.visible = v.night > 0.1;
       // Five conventional night-wave flights and one friendly alien, parallel to the runways.
       for (let i = 0; i < 6; i++) {
