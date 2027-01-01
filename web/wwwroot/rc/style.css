@@ -74,6 +74,11 @@ body.driving #instruments #secret,body.driving #instruments #coins{display:none}
  #banner{top:66px;left:12px;transform:none;max-width:calc(100vw - 168px)}
  body.driving header{top:calc(env(safe-area-inset-top,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 8px)}
 }
+/* Leave the toy and score clear on short screens. Keep the action between the two thumb controls. */
+@media(pointer:coarse) and (orientation:landscape) and (min-width:568px) and (max-height:500px){
+ body:not(.split) #interact{bottom:calc(env(safe-area-inset-bottom,0px) + 8px);min-height:44px;max-width:calc(100vw - 376px - 2 * max(env(safe-area-inset-left,0px),env(safe-area-inset-right,0px)))}
+ body:not(.split) #banner{left:50%;transform:translateX(-50%);max-width:calc(100vw - 316px);width:max-content;text-align:center}
+}
 @media(pointer:coarse) and (orientation:portrait){
  #banner{top:188px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 24px)}
  #interact{bottom:calc(env(safe-area-inset-bottom,0px) + 192px)}
