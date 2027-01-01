@@ -787,3 +787,60 @@ fn snow_wing_lines_rise_with_flow_and_each_tip_can_go_soft() {
         assert!(after(&paused,rate,0.9).iter().flatten().all(|&x|x==0.));
     }
 }
+
+#[test]
+fn stopping_mid_buffer_never_plays_the_backlog_on_resume() {
+    let resume = |rounds, gap, paused| {
+        let mut synth = Synth::new(48_000.0, bank());
+        let mut h = cruise();
+        h.pass_gain = 0.9;
+        let (mut left, mut right) = (vec![0.0; 4_800], vec![0.0; 4_800]);
+        synth.render(&h, &mut left, &mut right);
+        h.clock = 0.01;
+        for _ in 0..rounds {
+            h.cue(Cue::JetPass);
+        }
+        // The first pressure front has gone through. The rest are queued.
+        synth.render(&h, &mut left[..128], &mut right[..128]);
+        h.clock += gap;
+        if paused {
+            h.playing = 0.0;
+            if rounds > 1 { h.cue(Cue::JetPass); }
+        }
+        synth.render(&h, &mut left[..128], &mut right[..128]);
+        h.playing = 1.0;
+        synth.render(&h, &mut left, &mut right);
+        [left, right]
+    };
+    for (gap, paused) in [(0.5, false), (0.01, true)] {
+        assert_eq!(resume(1, gap, paused), resume(8, gap, paused));
+    }
+    assert_ne!(resume(1, 0.01, false), resume(8, 0.01, false));
+}
+
+#[test]
+fn a_passing_round_cuts_through_the_engine_on_the_correct_side() {
+    for rate in [44_100, 48_000, 96_000] {
+        let flight = |side: f32| {
+            let mut h = Heard { power: 1.0, burner: 1.0, pass_side: side, pass_gain: 0.85, ..cruise() };
+            h.wear(Wearing::Helmet);
+            let mut fired = false;
+            render(rate as f32, 0.75, rate / 60, |t| {
+                if side != 0.0 && !fired && t >= 0.5 {
+                    h.cue(Cue::JetPass);
+                    fired = true;
+                }
+                h
+            })
+        };
+        let quiet = flight(0.0);
+        for (side, ear) in [(-1.0, 0), (1.0, 1)] {
+            let passing = flight(side);
+            let energy = [0, 1].map(|i| (rate / 2..rate * 55 / 100)
+                .map(|j| { let d = passing[i][j] - quiet[i][j]; d*d }).sum::<f32>());
+            let peak = true_peak(&passing);
+            println!("Pass at {rate} Hz on side {side}: {energy:?}, peak {peak:.1} dBTP");
+            assert!(peak < -2.0 && energy[ear] > 0.02 && energy[ear] > 1.5 * energy[1 - ear]);
+        }
+    }
+}

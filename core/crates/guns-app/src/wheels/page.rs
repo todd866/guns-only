@@ -55,7 +55,7 @@ pub fn menu_box(wide: f32, g: &Glass) -> [f32; 4] {
     [0.0, 0.0, (x + Overlay::text_width("MENU", size) + size).max(0.14 * wide), (y + size).max(0.15 * HEIGHT)]
 }
 
-fn prompt_strip(o: &mut Overlay, words: &str, [mid, baseline]: [f32; 2], width: f32, h: f32, ink: [f32; 4]) {
+pub(super) fn prompt_strip(o: &mut Overlay, words: &str, [mid, baseline]: [f32; 2], width: f32, h: f32, ink: [f32; 4]) {
     let parts = actions(words);
     let size = h * ((width * 0.87 - 36.0) / actions_width(&parts, h)).min(1.0);
     let wide = actions_width(&parts, size);
@@ -187,7 +187,9 @@ fn driver(w: &Wheels, seat: usize) -> Option<(Device, Which, &cars::Strip, &less
     };
     let free = !w.is_walking() && w.craft().is_none() && jet.is_none() && w.explore.kart.is_none() && w.winter.is_none()
         && (seat == 0 || w.companion().is_some_and(|c| c.person().is_none()));
-    (free && w.pad_hint(seat).is_none()).then(|| (device, which, strip, learned, stuck, learned.part(device)))
+    // Somebody who has put the controller down is asked back at the foot, and shown nothing else there.
+    let here = w.companion().is_none() || w.world.as_ref().is_none_or(|world| world.games.connected[seat]);
+    (free && here && w.pad_hint(seat).is_none()).then(|| (device, which, strip, learned, stuck, learned.part(device)))
 }
 
 /// The band one driver's picture fills: left, top, right and bottom.
@@ -265,7 +267,7 @@ fn drivers(o: &mut Overlay, w: &Wheels, glass: Option<Glass>) {
         } else if stuck.line() {
             // The way back to the road comes before a lesson.
             back_on_the_road(o, w, seat, band, device, glass.as_ref());
-        } else if learned.showing(device) {
+        } else if which!=Which::Snowmobile && learned.showing(device) {
             lessons::draw(o, band, dials, glass.is_some(), learned, device, part);
         }
         if let Some(g) = &glass {
@@ -394,6 +396,16 @@ fn walking_controls(device: Device) -> &'static str {
 
 
 pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
+    driving_overlay(o,w,v);
+    for seat in 0..w.panes() {
+        if w.whiteout(seat) {
+            let [x,y,r,b]=band(o,w.panes(),seat);
+            o.panel([x,y],[r-x,b-y],0.,[0.91,0.96,1.,1.]);
+        }
+    }
+}
+
+fn driving_overlay(o: &mut Overlay, w: &Wheels, v: &View) {
     if w.explore.fade_in > 0. { o.panel([0.;2],[o.width,HEIGHT],0.,[0.,0.,0.,(w.explore.fade_in/0.35) as f32]); }
     if w.pickup.is_some() {
         if w.pickup_ready() {
@@ -411,6 +423,9 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
     for seat in 0..w.panes().min(2) {
         let [left,top,right,bottom] = band(o,w.panes(),seat);
         let k = ((right-left)/640.).min((bottom-top)/720.).min(1.);
+        if w.sled_star(seat) && (if seat==0 {w.which}else{w.companion().map_or(Which::Truck,|c|c.which)})==Which::Snowmobile {
+            sheet::icon(o,sheet::Icon::GoldStar,[left+48.*k,top+96.*k],44.*k,GOLD);
+        }
         racing |= w.kart_card(seat,o,[left+42.*k,top+44.*k],k);
     }
     if racing { return }
@@ -519,6 +534,12 @@ pub fn draw(o: &mut Overlay, w: &Wheels, v: &View) {
             sheet::card(o, [mid-196.0,y], [392.0,h]);
             let label = actions(label);
             draw_actions(o,&label,[mid-actions_width(&label,23.)*0.5,y+h*0.5+9.],23.,WHITE);
+        }
+        if let Some((_,label))=w.sled_swap(0) {
+            let [x,y,r,b]=action_box(o.width,v.glass);
+            let cap=match w.device {Device::Remote=>"UP",Device::Touch=>"TAP",Device::Pad=>"A",_=>"ENTER"};
+            sheet::keys(o,(x+r)*0.5,(y+b)*0.5,r-x,1.3,&[(cap,label)]);
+            return
         }
         if w.prompt().is_some() && w.car.vel.length() < 0.6 {
             let right = if w.panes()==2 {
@@ -711,14 +732,14 @@ fn companion_badge(o: &mut Overlay, [mid,y,width]: [f32;3], other: usize, metres
 // Keep the same controls in the same order on both sides. Show the
 // guest's Up shortcut only where B cannot launch a jet.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum ParkedAction { Walk, Fly, Games, Map, View }
+enum ParkedAction { Walk, Ski, Fly, Games, Map, View }
 
 fn parked_actions(seat: usize, w: &Wheels) -> [Option<(&'static str,ParkedAction)>;5] {
     use ParkedAction::*;
     let games = &w.world.as_ref().unwrap().games;
     let trips = !games.open();
     [
-        Some(("A",Walk)),
+        Some(("A",w.ski_action(seat).map_or(Walk, |_| Ski))),
         (trips && w.parked_flights()).then_some(("B",Fly)),
         games.connected[1-seat].then_some(("DOWN",Games)),
         (trips && (seat==0 || !w.parked_flights())).then_some(("UP",if seat==0 { Map } else { Fly })),
@@ -756,6 +777,8 @@ fn parked_pad(o: &mut Overlay, [mid,y,width]: [f32;3], ink: [f32;4], seat: usize
         }
         let at = [base+73.*k,y];
         match label {
+            // The same door as on the map: A here asks the other player to ski.
+            Ski => door(o,at,k),
             Walk => {
                 o.ring([at[0]+3.*k,y-13.*k],4.*k,3.*k,WHITE);
                 glyph(o,at,k,WHITE,&[[-9.,2.],[-6.,-5.],[1.,-6.],[5.,0.],[11.,2.]]);
@@ -856,6 +879,12 @@ fn draw_split(o: &mut Overlay, w: &Wheels, gauges: bool, land: &dyn crate::land:
         } else {
             (p2.device, p2.person().is_some(), w.second_prompt(), p2.car.vel.length())
         };
+        if let Some((_,label))=w.sled_swap(i) {
+            let [left,_,right,bottom]=band(o,w.panes(),i);
+            let cap=if device==Device::Remote {"UP"}else{"A"};
+            sheet::keys(o,(left+right)*0.5,bottom-80.,right-left-48.,1.2,&[(cap,label)]);
+            continue
+        }
         let vessel = w.craft().filter(|_| i == 0);
         let player = i + 1;
         let tip = w.catch_up_tip(i,device);
@@ -1998,6 +2027,41 @@ fn parked_labels_follow_the_other_players_games_list() {
 }
 
 #[test]
+fn either_parked_driver_can_ask_to_ski_unless_a_menu_owns_the_trip() {
+    use guns_core::{DeviceInput, button};
+    let pad = |pressed| Some(DeviceInput { device: Device::Pad as u32, pressed, ..Default::default() });
+    for host in 0..2 {
+        let mut w = Wheels::free_drive(&crate::Plain,None);
+        w.stand(super::doors::DOORS[0].at,0.,&crate::Plain);
+        w.add_second_player(&crate::Plain);
+        for key in [0,button::DOWN,button::B] {
+            let mut party = [pad(0),pad(0),None,None];
+            party[1-host] = pad(key);
+            assert!(w.games(&mut party).is_none());
+            let label = if key==button::DOWN { ParkedAction::Walk } else { ParkedAction::Ski };
+            assert_eq!(parked_actions(host,&w)[0],Some(("A",label)));
+            if key==button::DOWN {
+                party[host] = pad(button::A);
+                party[1-host] = pad(0);
+                assert!(w.games(&mut party).is_none());
+                assert!(w.invitation().is_none());
+                assert_eq!(party[host].unwrap().pressed,button::A);
+            }
+        }
+        let mut party = [pad(0),pad(0),None,None];
+        party[1-host] = None;
+        w.games(&mut party);
+        assert_eq!(parked_actions(host,&w)[0],Some(("A",ParkedAction::Walk)));
+        // The reconnecting pad is counted in this frame, before the HUD updates.
+        party[1-host] = pad(0);
+        party[host] = pad(button::A);
+        assert!(w.games(&mut party).is_none());
+        assert_eq!(w.invitation(),Some((host,crate::menu::Go::Alyeska)));
+        assert_eq!(party[host].unwrap().pressed,0);
+    }
+}
+
+#[test]
 fn parked_controls_fit_both_halves_and_clear_the_input_underline() {
     for size in [(1920,1080),(1280,720),(1440,900),(1024,768),(390,844),(320,568),(844,390)] {
         let scale = size.1 as f32 / HEIGHT;
@@ -2005,8 +2069,12 @@ fn parked_controls_fit_both_halves_and_clear_the_input_underline() {
         for [x,y,w,h] in guns_render::panes::cut((width as u32, HEIGHT as u32),2) {
             let (mid,w) = (x as f32 + w as f32*0.5, w as f32);
             for seat in 0..2 {
-                for base in [false,true] {
+                for (base,ski) in [(false,false),(true,false),(false,true)] {
                     let mut trip = Wheels::open_world(&crate::Plain);
+                    if ski {
+                        trip.stand(super::doors::DOORS[0].at,0.,&crate::Plain);
+                        trip.add_second_player(&crate::Plain);
+                    }
                     let games = &mut trip.world.as_mut().unwrap().games;
                     games.base = base;
                     games.connected = [true;2];
@@ -2018,6 +2086,7 @@ fn parked_controls_fit_both_halves_and_clear_the_input_underline() {
                     assert!(other.bounds()[0] > o.bounds()[2]);
                     assert!(other.bounds()[2] < (mid+w*0.45)*scale);
                     assert!(o.bounds()[3] < (y as f32+100.)*scale);
+                    if ski { assert_eq!(trip.ski_action(seat),Some(super::doors::DOORS[0].name)); }
                     parked_pad(&mut o,[mid,(y+h) as f32-82.,w],WHITE,seat,&trip);
                     let [l,t,r,b] = o.bounds();
                     assert!(l > (mid-w*0.45)*scale && r < (mid+w*0.45)*scale, "{size:?} {:?}",o.bounds());

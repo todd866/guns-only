@@ -315,6 +315,8 @@ pub struct App {
     /// A second press goes straight to the nose. If held, return to this
     /// reference on release. Never carry the gesture across input devices.
     check_ahead: Option<(Device, f64)>,
+    /// Nearest incoming round relative to the pilot, until the camera settles.
+    gun_pass: Option<V3>,
     /// Position in the six-round sound cycle of each burst.
     gun_heard: [u32; 2],
     /// While it is the helicopter that is flown. The jet waits.
@@ -637,6 +639,7 @@ impl App {
             remote_play_held: None,
             lock_held: false,
             check_ahead: None,
+            gun_pass: None,
             gun_heard: [0; 2],
             helo: None,
             pair: None,
@@ -2256,6 +2259,8 @@ impl App {
     /// What the guns and the strikes of this picture sound like.
     fn hear_a_fight(&mut self, heard: Option<dogfight::fight::Noise>) {
         let Some(heard) = heard else { return };
+        self.gun_pass = heard.nearest_pass;
+        for _ in 0..heard.past { self.play(Cue::JetPass); }
         let held = [self.fight.firing, self.fight.he_is_firing()];
         for (gun, rounds) in heard.left.into_iter().enumerate() {
             // Sound the first round, then every sixth. A held trigger can go
@@ -2598,7 +2603,9 @@ impl App {
     }
 
     fn listen(&mut self, playing: bool) {
-        let ear = Some(self.camera()).filter(|(_, seat)| *seat == Seat::Outside).map(|(camera, _)| camera.eye);
+        let (camera, seat) = self.camera();
+        let ear = (seat == Seat::Outside).then_some(camera.eye);
+        if let Some(near) = self.gun_pass.take() { self.sound.passing_round(near, camera.att.right()); }
         match &self.helo {
             Some(play) => self.sound.listen_helo(self.seen_at, &self.shown, &play.flight, ear, playing, &self.settings),
             None if let Some(tow) = &self.tow => self.sound.listen_drive(self.seen_at, &tow.wheels, playing, &self.settings),
@@ -3370,7 +3377,8 @@ impl App {
                 if let Some(game) = wheels.games(&mut all) {
                     wheels.rest();
                     if game == Go::Alyeska {
-                        wheels.begin_snow(self.land.as_ref(), wheels.door_gear());
+                        let host = offer.map_or(0, |(from, _)| from);
+                        wheels.begin_snow(self.land.as_ref(), wheels.door_gear(host));
                         self.cut = true;
                     } else if matches!(game, Go::Drive | Go::KartSprint | Go::Marines) {
                         let (trip, unavailable) = if game == Go::Marines {
@@ -5804,6 +5812,9 @@ impl App {
     pub fn towing(&self) -> Option<&Tow> {
         self.tow.as_deref()
     }
+    /// Advance a scripted drive between pictures.
+    #[cfg(not(target_arch="wasm32"))]
+    pub fn driving_mut(&mut self) -> Option<&mut Wheels> { self.wheels.as_deref_mut() }
     pub fn driving(&self) -> Option<&Wheels> {
         self.wheels.as_deref()
     }
@@ -6663,7 +6674,7 @@ impl App {
             return o;
         }
         if self.menu.page == Page::Flying && let Some(w) = &self.wheels && let Some(snow) = &w.winter {
-            return snow.overlay(display,w.panes());
+            return snow.page(display,w.panes(),self.glass);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.menu.page == Page::Flying && self.shootout.is_some() {
@@ -7482,6 +7493,58 @@ mod tests {
         }
         app.fight.phase = Phase::Free;
         assert_eq!(app.rehearsal()[0].seat, Seat::Cockpit);
+    }
+
+    #[test]
+    fn closest_pass_follows_the_padlocked_head() {
+        let mut app = App::new(Box::new(Plain), b"begun yes\nview cockpit\n", false);
+        app.fly_to(Go::Dogfight, &DeviceInput::default());
+        app.advance(1.0, &DeviceInput::default());
+        let jet = app.shown.player;
+        app.fight.foe.as_mut().unwrap().flight.jet.pos = jet.pos - jet.att.forward() * 600.0;
+        let pass = |offset| dogfight::fight::Noise {
+            past: 1, nearest_pass: Some(jet.att.right() * offset), ..Default::default()
+        };
+        app.hear_a_fight(Some(pass(12.0).and(pass(-28.0))));
+        app.listen(true);
+        let ahead = app.heard();
+        assert!(ahead.pass_side > 0.99 && ahead.pass_gain > 0.6);
+        app.padlock = true;
+        let aft = app.looks_at();
+        for _ in 0..6 { app.gaze.follow(&jet, None, aft, false, 0.2); }
+        app.hear_a_fight(Some(pass(-28.0).and(pass(12.0))));
+        app.listen(true);
+        let behind = app.heard();
+        assert!(behind.pass_side < -0.99);
+        assert_eq!(behind.pass_gain, ahead.pass_gain);
+    }
+
+    #[test]
+    fn incoming_rounds_sound_once_on_the_side_they_pass() {
+        use dogfight::gun::{M61, Round, SPREAD};
+        for fps in [30, 60, 120] {
+            for side in [-1.0, 1.0] {
+                let mut app = App::new(Box::new(Plain), b"begun yes\nview cockpit\n", false);
+                app.fly_to(Go::Dogfight, &DeviceInput::default());
+                app.advance(1.0, &DeviceInput::default());
+                let jet = app.now.player;
+                let before = app.heard().counts;
+                for (id, offset) in [12.0, 32.0].into_iter().enumerate() {
+                    let pos = jet.pos + jet.att.right() * (side * offset) + jet.att.forward() * 36.0;
+                    let vel = jet.vel - jet.att.forward() * M61.speed;
+                    app.fight.guns.sky.all.push(Round { id: id as u32, mine: false, pos, vel, age: 0.0, reach: SPREAD[1] });
+                }
+                for i in 1..=fps / 3 {
+                    app.advance(1.0 + f64::from(i) / f64::from(fps), &DeviceInput::default());
+                }
+                let h = app.heard();
+                assert_eq!(h.counts[Cue::JetPass as usize], before[Cue::JetPass as usize] + 1.0);
+                assert!(f64::from(h.pass_side) * side > 0.95 && h.pass_gain > 0.6);
+                for cue in [Cue::GotMe, Cue::Shot, Cue::ShotFar] {
+                    assert_eq!(h.counts[cue as usize], before[cue as usize]);
+                }
+            }
+        }
     }
 
     /// A crash is the end of a flight like any other: he is asked what next, and what is lit is to try again. Nobody is asked who only

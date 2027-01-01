@@ -302,6 +302,8 @@ pub enum Icon {
     Helicopter,
     Car,
     Plough,
+    Snowmobile,
+    GoldStar,
     Flag,
     Skis,
     Boat,
@@ -382,6 +384,24 @@ pub fn icon(o: &mut Overlay, which: Icon, [x, y]: [f32; 2], size: f32, ink: Ink)
             disc(o, p([0.74, 0.74]), size * 0.12, ink);
             shape(o, &[[0.37, 0.34], [0.48, 0.34], [0.48, 0.5], [0.31, 0.5]]);
             shape(o, &[[0.52, 0.34], [0.63, 0.34], [0.69, 0.5], [0.52, 0.5]]);
+        }
+        Icon::GoldStar => {
+            let tip=|i:usize| {
+                let r=if i.is_multiple_of(2) {0.49}else{0.21};
+                let d=way(i as f32*36.);
+                [0.5+r*d[0],0.5+r*d[1]]
+            };
+            for i in 0..10 { shape(o,&[[0.5,0.5],tip(i),tip(i+1)]); }
+        }
+        Icon::Snowmobile => {
+            shape(o,&[[0.04,0.52],[0.44,0.52],[0.65,0.37],[0.86,0.62],[0.09,0.63]]);
+            bar(o,[0.13,0.73],[0.46,0.73],0.13);
+            bar(o,[0.55,0.8],[0.88,0.8],thin);
+            bar(o,[0.88,0.8],[0.97,0.69],thin);
+            bar(o,[0.68,0.59],[0.75,0.8],thin);
+            bar(o,[0.29,0.51],[0.4,0.31],0.15);
+            bar(o,[0.4,0.31],[0.6,0.41],thin);
+            disc(o,p([0.45,0.16]),size*0.105,ink);
         }
         Icon::Plough => {
             shape(o,&[[0.03,0.35],[0.37,0.35],[0.37,0.66],[0.09,0.66]]);

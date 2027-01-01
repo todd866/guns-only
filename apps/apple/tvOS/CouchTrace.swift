@@ -15,7 +15,7 @@ final class CouchTrace {
         case walk, settle, inviteRace, offerRace, reconnect, rejoin, askAgain, confirm, race, pauseRace, leaveRace, home
         case moonList, moonOffer, moonDescent, moonFlare, moonLand, moonDrive, moonGuide, moonDrill, moonLoad, pauseMoon, leaveMoon, moonReturn
         case passLead, passBrake, passStopped, passWalk, passFootList, passFootMeet, passRecall, passCarList, passCarMeet, passRelease
-        case declineParked, choosePass, offerPass, arrivePass, passJet, passWing, passLand, parkBuggy, climbAlone, boardBuggy, climb, coupe, oneKart, bothKarts, kartSeat, kartDrive, arc, flux, jade, odyssey, tugs, pickups, tourers, tourerDrive, pausePass, leavePass, returnBase
+        case declineParked, choosePass, offerPass, arrivePass, passJet, passWing, passLand, parkBuggy, climbAlone, boardBuggy, climb, coupe, oneKart, bothKarts, kartSeat, kartDrive, arc, flux, jade, odyssey, tugs, sleds, pickups, tourers, tourerDrive, pausePass, leavePass, returnBase
         case boardTruck, askDriver, offerDriver, horn, passDriver, routes, snowTab, snowOffer, joinSnow, board, ski, ride, boardHelmet, skiHelmet, lostSkier, replaceSkier, resumeSkier, leaveSnow
         case dismount, pickMine, offerMine, enterMine, flyPods, lostPod, heldPod, releasePod, resumePod, lostPilot, reclaimPilot, pauseMine, leaveMine, mineReturn, readyBase
         case pickGold, offerGold, enterGold, cutGold, scoopGold, unloadGold, goldDelivered, pauseGold, leaveGold, goldReturn
@@ -475,7 +475,7 @@ final class CouchTrace {
                 case .spareJet, .sparePickup, .returnGuest, .join, .tow, .rejoin, .confirm, .replaceKart: second.input.pressed = GUNS_BUTTON_A
                 case .spareDriver, .reclaimGuest, .reclaimPilot, .heldTruck, .parkBuggy, .rematch, .offerKarts, .boardTruck, .ski, .dismount, .enterMine, .enterGold, .enterSlope: first.input.pressed = GUNS_BUTTON_A
                 case .coupe: first.input.pressed = GUNS_BUTTON_Y
-                case .oneKart, .arc, .flux, .jade, .odyssey, .tugs, .pickups, .tourers, .skiHelmet:
+                case .oneKart, .arc, .flux, .jade, .odyssey, .tugs, .sleds, .pickups, .tourers, .skiHelmet:
                     first.input.pressed = GUNS_BUTTON_Y
                     second.input.pressed = GUNS_BUTTON_Y
                 case .bothKarts, .pickRally, .boardHelmet: second.input.pressed = GUNS_BUTTON_Y
@@ -1184,7 +1184,7 @@ final class CouchTrace {
         case .kartDrive:
             guard tick >= 36 else { return }
             guard state.kartSeats == 3, state.panes == 2, moved(before) else { return fail("drive both karts") }
-        case .arc, .flux, .jade, .odyssey, .tugs, .pickups:
+        case .arc, .flux, .jade, .odyssey, .tugs, .sleds, .pickups:
             guard state.panes == 2, state.walking == 0, state.firstCabin == 0, state.secondCabin == 1
                 else { return fail("vehicle change switched cameras") }
             if step == .pickups && state.truckSeats != 3 { return fail("expected two pickups") }

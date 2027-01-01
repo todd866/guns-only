@@ -138,7 +138,7 @@ pub struct Hit {
 pub struct Struck {
     /// In the order they struck.
     pub hits: Vec<Hit>,
-    /// Rounds of his that passed close by the player without striking.
+    /// Nearest point of each passing round, relative to the moving player.
     pub past: Vec<V3>,
     /// Rounds that reached the ground, and whether they were the player's.
     pub ground: Vec<(V3, bool)>,
@@ -251,9 +251,12 @@ impl Sky {
                     return false;
                 }
                 if !r.mine {
-                    let along = (-start.dot(by) / by.length_sq().max(1e-18)).clamp(0.0, 1.0);
-                    if (start + by * along).length() < PAST {
-                        out.past.push(r.pos);
+                    // Sound it once, on the piece where it stops closing.
+                    // The end belongs to this piece and the start to the last.
+                    let closing = -start.dot(by);
+                    if closing > 0.0 && closing <= by.length_sq() {
+                        let nearest = start + by * (closing / by.length_sq());
+                        if nearest.length_sq() < sq(PAST) { out.past.push(nearest); }
                     }
                 }
             }
@@ -495,6 +498,30 @@ mod tests {
             let back = Quat::from_axis_angle(turn.unit(), -turn.length() * DT) * was;
             let plain = Quat::from_axis_angle(was.rotate(jet.rates).unit(), jet.rates.length() * DT) * was;
             assert!(miss(turned) < 0.2 * miss(back) && miss(turned) < 0.2 * miss(plain), "{:?}", jet.rates);
+        }
+    }
+
+    #[test]
+    fn a_close_pass_belongs_to_one_piece_of_one_tick() {
+        // The player crosses the round's path. The nearest point falls
+        // exactly on a piece boundary, while several pieces lie in range.
+        let mut jets = [Shooter::default(); 2];
+        jets[0].flying = true;
+        jets[0].went = V3::FORWARD * 2.0;
+        for (side, mine, passes, hits) in [
+            (-12.0, false, 1, 0), (29.0, false, 1, 0), (31.0, false, 0, 0),
+            (2.0, false, 0, 1), (-12.0, true, 0, 0),
+        ] {
+            let mut sky = Sky::default();
+            let pos = v3(side, 0.0, -4.0);
+            let vel = v3(0.0, G0 * DT * 0.25, 10.0 / DT);
+            sky.all.push(Round { id: 0, mine, pos, vel, age: 0.0, reach: SPREAD[1] });
+            let mut out = Struck::default();
+            for (from, to) in [(0, PARTS / 2), (PARTS / 2, PARTS)] {
+                sky.advance(from, to, &jets, &STILL, M61, &mut out);
+            }
+            assert_eq!((out.past.len(), out.hits.len()), (passes, hits));
+            if passes > 0 { assert!((out.past[0] - V3::RIGHT * side).length() < 1e-9); }
         }
     }
 

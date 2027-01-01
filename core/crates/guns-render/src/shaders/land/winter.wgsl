@@ -20,11 +20,13 @@ fn winter_shade(uv: vec2f, distance: f32, coverage: f32) -> f32 {
   return mix(edge, around * 0.25, 0.72 * spread);
 }
 
-// Rare bright facets fixed to the snow. Filter the grain before the
-// threshold and lose the glints entirely before a fleck spans one pixel.
+// Rare bright crystals fixed to the snow: a point a centimetre wide on the top of a grain, and only on the few grains
+// that face the right way from here, so they come and go as the eye moves. They are lost before one is smaller than a pixel.
 fn frost(place: vec2f, wide: f32) -> f32 {
-  if (wide >= 0.021) { return 0.; }
-  let grain = textureSampleLevel(tops, repeats, place / 3.1, log2(max(1., wide * 165.))).g;
-  return smoothstep(0.76, 0.91, grain) * (1. - smoothstep(0.006, 0.021, wide))
+  if (wide >= 0.013) { return 0.; }
+  let grain = textureSampleLevel(tops, repeats, place / 0.9, log2(max(1., wide * 569.))).rg;
+  let way = place - frame.eye.xz;
+  let turn = dot(way / max(length(way), 0.1), vec2f(3.1, 4.3));
+  return smoothstep(0.66, 0.90, grain.r) * step(0.86, fract(grain.g * 43. + turn)) * (1. - smoothstep(0.004, 0.013, wide))
     * smoothstep(0., 0.09, frame.sun.y) * (1. - smoothstep(0.22, 0.55, frame.sun.y));
 }

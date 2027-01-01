@@ -26,7 +26,7 @@ A stranger waits for the download and feels every slow frame. Both are part of t
 
 **One game, two pictures.** On an Apple TV a steady rate comes first, with one player or two: `Quality::TV`. On a MacBook Air with an M5 the picture should look as good as it can at 60 a second: `Quality::MAC`. The game itself is the same on both. So anything new that is drawn says what each of the two gets, has a cheaper form for the television if it costs more than 0.3 ms there, and is looked at and timed at both settings.
 
-Use `guns drive OUT SIZE seward tour STOPS mac against without=DRIFTS,CRUMBS` for paired frame times and pictures, with `tv` for television or `scale=0.67`, `metalfx=0.6` or `same` in place of the switches. It draws both ways in turn, so it can see 0.1 ms on a busy machine; the plain times beside it cannot.
+Use `guns drive OUT SIZE seward tour STOPS mac against without=DRIFTS,CRUMBS` for paired frame times and pictures, with `tv` for television or `scale=0.67`, `metalfx=0.6` or `same` in place of the switches, and `shaders=FOLDER` to draw the second way with edited shader files instead of building them in. It draws both ways in turn, so it can see 0.1 ms on a busy machine; the plain times beside it cannot.
 
 The scene may be drawn smaller to keep the rate; the instruments and words never are. Sound is built on short public-domain recordings: about 0.9 MB for flying, fetched after the first picture, 0.7 MB more with the helicopter, 1 MB more only when the story goes on the ground, and a third of one only for the flypast's singer. The sound thread never waits, allocates or logs.
 
@@ -89,3 +89,27 @@ The cockpit uses the same three submissions with empty glass ranges. The two spi
 discs share one instanced call (96 triangles each). Lamps share another. The parked shape
 uses one batch at its chosen distance. These counts exclude shadow, depth, motion and
 instrument passes. They come from the draw code and mesh indices, without device timings.
+
+## Snowmobile in Free Drive
+
+The winter pass at 1280 × 720, television quality, from `guns sledding`. Each
+pair gives triangles / calls. The first pictures already included the moving
+machine. The second added the pull-out, parked vehicles, snow on the cowl,
+rider and instrument refinements. The terrain counts stayed the same in these
+three views. The counters cover land and bodies, excluding powder and the HUD.
+
+| View | Land | Bodies before | Bodies after |
+|---|---:|---:|---:|
+| First turn | 295,340 / 14 | 4,056 / 14 | 6,422 / 16 |
+| Over the bars | 316,820 / 15 | 3,194 / 10 | 4,256 / 12 |
+| Climb | 281,516 / 14 | 4,024 / 14 | 6,052 / 15 |
+
+The final road approach shows 255,475 / 19 for land and 14,066 / 21 for
+bodies. The second pane in the split picture reports 218,055 / 17 and
+8,762 / 24 respectively. Both cameras moved between rounds. These are counts
+from software rendering. Device timings are still needed.
+
+One second after the winter release the television camera looking uphill
+reports 267,829 / 24 for land and 1,966 / 14 for bodies. The powder front
+adds at most 132 puffs and uses the existing puff pass. Each pane draws the
+front from its own eye. The summer crossing has no release.

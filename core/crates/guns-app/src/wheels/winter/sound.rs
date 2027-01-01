@@ -217,6 +217,16 @@ impl Seat {
     }
 }
 
+impl Wheels {
+    /// Sample both seats between simulation ticks, without polling controllers again.
+    #[cfg(not(target_arch="wasm32"))]
+    pub fn winter_sound(&self)->Heard {
+        let mut heard=Heard::default();
+        self.winter.as_ref().unwrap().sound(self.panes(),&mut heard);
+        heard
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -176,6 +176,8 @@ pub struct Noise {
     pub struck: [u32; 2],
     /// Of his that went close by the player without striking.
     pub past: u32,
+    /// Nearest pass in this picture, relative to the player.
+    pub nearest_pass: Option<V3>,
     pub down: Option<Down>,
     /// A word on the radio, and who said it.
     pub said: Option<Line>,
@@ -184,7 +186,13 @@ pub struct Noise {
 impl Noise {
     /// Two ticks of one picture, as one.
     pub fn and(self, after: Self) -> Noise {
-        Noise { left: [self.left[0] + after.left[0], self.left[1] + after.left[1]], struck: [self.struck[0] + after.struck[0], self.struck[1] + after.struck[1]], past: self.past + after.past, down: self.down.or(after.down), said: self.said.or(after.said) }
+        let nearest_pass = self.nearest_pass.into_iter().chain(after.nearest_pass)
+            .min_by(|a, b| a.length_sq().total_cmp(&b.length_sq()));
+        Noise {
+            left: [self.left[0] + after.left[0], self.left[1] + after.left[1]],
+            struck: [self.struck[0] + after.struck[0], self.struck[1] + after.struck[1]],
+            past: self.past + after.past, nearest_pass, down: self.down.or(after.down), said: self.said.or(after.said),
+        }
     }
 }
 
@@ -501,6 +509,7 @@ impl Fight {
             self.smoke.ground(*at);
         }
         noise.past = struck.past.len() as u32;
+        noise.nearest_pass = struck.past.into_iter().min_by(|a, b| a.length_sq().total_cmp(&b.length_sq()));
         // What the strikes did. Nobody is hurt in a fight that is over for now: a round of the player's that finds him then
         // only tells him it is on again.
         if self.phase == Phase::Left && struck.hits.iter().any(|h| h.mine) && self.foe.as_ref().is_some_and(|f| f.flight.crashed.is_none()) {

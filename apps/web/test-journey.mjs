@@ -900,6 +900,8 @@ export async function flyTheTrail(browser, address, out, watch) {
   console.log(`trail: ${spoken.join(", ")}`);
   assert(["NEGATIVE CONTACT", "TURNING", "VISUAL"].every(what => spoken.includes(what)), spoken.join());
   await page.waitForTimeout(1500);
+  // A slow machine draws less than one picture in that time, and the card answers only once it has been seen.
+  for (let i = 0; i < 8; i++) await nextPicture();
   await picture("3-card");
   // The first button.
   await page.keyboard.press("Enter");

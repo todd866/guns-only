@@ -1901,9 +1901,14 @@ pub(super) fn athlete(m: &mut Mesh, r: &Rider, second: bool, grade: [f64; 2], ti
     }
     let mut pose = compute_pose(r, second, grade, time, motion);
     if let Some((axis,pitch))=motion.pitch {impact::support(&mut pose,r,axis,pitch);}
-    if let Some(lip)=motion.ramp {impact::ramp(&mut pose,r,lip);}
+    let lift=motion.ramp.map_or(0.,|lip|impact::ramp(&mut pose,r,lip));
     if let Some(d)=motion.drone {duct::pose(&mut pose,d.open,d.bank,d.pitch);}
-    else if let Some((cam,aspect))=motion.helmet {helmet_sleeves(&mut pose,cam,aspect,r,motion);}
+    else if let Some((cam,aspect))=motion.helmet {
+        // Keep the pole baskets on the same plane as the corrected boots.
+        let mut fitted=*r;
+        fitted.y+=lift;
+        helmet_sleeves(&mut pose,cam,aspect,&fitted,motion);
+    }
     else if r.sport==Sport::Board && matches!(motion.grip,Grip::Front) && motion.reach>0. {
         glove::outside_nose(&mut pose,motion);
     }
@@ -2269,6 +2274,47 @@ fn edge_changes_propagate_up_the_body_and_landings_settle() {
     r.edge=0.;
     for _ in 0..120 {b.step(&r,0.);}
     assert!(b.pose.iter().all(|x|x.abs()<0.001));
+}
+
+#[test]
+fn crossing_either_shoulder_keeps_the_rig_with_the_snow() {
+    use super::{Seat,PARK,surface,hill,DT};
+    for gear in 0..2 {
+        for lip in hill::JUMPS {
+            for offset in [-13.5,-11.5,-9.5,-7.5,-6.5,0.,6.5,7.5,9.5,11.5,13.5] {
+                let mut s=Seat::new(gear,-1.6);
+                s.run=PARK;s.ready();s.begin();
+                let r=&mut s.rider;
+                r.x=-205.+offset;r.z=lip-0.001;r.y=hill::height(r.x,r.z);
+                let here=surface(r.x,r.z,false);
+                let slope=|vz| {
+                    let mut ski=*r;ski.vz=vz;
+                    let mut g=[here.dx,here.dz];
+                    s.line.posture(&ski,0,true,&mut g);
+                    g[1]
+                };
+                assert!((slope(1.99)-slope(2.01)).abs()<0.0001);
+                r.vz=17.;r.z=lip-1.21;r.y=hill::height(r.x,r.z);
+                r.vy=r.vz*surface(r.x,r.z,false).dz;
+                let mut previous=None::<f64>;
+                for _ in 0..42 {
+                    let r=&s.rider;
+                    let plane=surface(r.x,r.z,false);
+                    let mut g=[plane.dx,plane.dz];
+                    let posture=s.line.posture(r,s.air,true,&mut g);
+                    let motion=Motion{posture:Some(posture),speed:Some(s.balance.speed),balance:Some(s.balance.pose),
+                        cant:s.wake.glide.offset(r),..Default::default()};
+                    let mut rig=compute_pose(r,false,g,f64::from(s.ticks)*DT,motion);
+                    let dy=if !r.fallen && (r.grounded || r.y-plane.height<0.9) {impact::ramp(&mut rig,r,lip)}else{0.};
+                    if let Some(last)=previous {
+                        assert!((dy-last).abs()<0.025,"gear {gear} lip {lip} offset {offset} lift {last} to {dy}");
+                    }
+                    previous=Some(dy);
+                    s.tick(false);
+                }
+            }
+        }
+    }
 }
 
 #[test]

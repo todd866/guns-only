@@ -148,11 +148,13 @@ pub enum Shape {
     TalusA, TalusB, TalusC, TalusD,
     RoughSign, TrailRock, Ruts, Ford, TimberBridge, LookoutBench,
     /// Only in car parks: see guns-models/src/living/parked.rs.
-    Plough, GritBin, PloughTrim, PloughGear, PloughGlass, Blade, Beacon, Chains, RoadSnow, SnowPost, ServiceStar, Yard, YardLit, Wagon, WagonSnow, CarSnow, PickupSnow, KartTyre, Kerb, KartSign, ParkedTandem, KartStand,
+    Plough, GritBin, PloughTrim, PloughGear, PloughGlass, Blade, Beacon, Chains, RoadSnow, SnowPost, ServiceStar, Yard, YardLit, Wagon, WagonSnow, CarSnow, PickupSnow, KartTyre, Kerb, KartSign, ParkedTandem,
+    SledHull, SledTrack, SledSki, SledBars, SledCoat, SledHelmet, SledBoot, SledSleeve, SledSnow, SledDial, SledTrailer, SledBoard,
+    KartStand,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 221] = [
+    pub const ALL: [Shape; 233] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
@@ -179,7 +181,9 @@ impl Shape {
         Shape::DragTree, Shape::TreeBulb, Shape::StripWall, Shape::StripLine, Shape::StripSign, Shape::StripTurn,
         Shape::TalusA, Shape::TalusB, Shape::TalusC, Shape::TalusD,
         Shape::RoughSign, Shape::TrailRock, Shape::Ruts, Shape::Ford, Shape::TimberBridge, Shape::LookoutBench,
-        Shape::Plough, Shape::GritBin, Shape::PloughTrim, Shape::PloughGear, Shape::PloughGlass, Shape::Blade, Shape::Beacon, Shape::Chains, Shape::RoadSnow, Shape::SnowPost, Shape::ServiceStar, Shape::Yard, Shape::YardLit, Shape::Wagon, Shape::WagonSnow, Shape::CarSnow, Shape::PickupSnow, Shape::KartTyre, Shape::Kerb, Shape::KartSign, Shape::ParkedTandem, Shape::KartStand,
+        Shape::Plough, Shape::GritBin, Shape::PloughTrim, Shape::PloughGear, Shape::PloughGlass, Shape::Blade, Shape::Beacon, Shape::Chains, Shape::RoadSnow, Shape::SnowPost, Shape::ServiceStar, Shape::Yard, Shape::YardLit, Shape::Wagon, Shape::WagonSnow, Shape::CarSnow, Shape::PickupSnow, Shape::KartTyre, Shape::Kerb, Shape::KartSign, Shape::ParkedTandem,
+        Shape::SledHull, Shape::SledTrack, Shape::SledSki, Shape::SledBars, Shape::SledCoat, Shape::SledHelmet, Shape::SledBoot, Shape::SledSleeve, Shape::SledSnow, Shape::SledDial, Shape::SledTrailer, Shape::SledBoard,
+        Shape::KartStand,
     ];
 
     /// These shell batches reserve pose[1] for road film. Only the clear
@@ -201,7 +205,9 @@ impl Shape {
 
     /// What a player drives and what belongs to it, which is only ever near.
     pub fn is_driven(self) -> bool {
-        matches!(self, Shape::Plough | Shape::GritBin | Shape::PloughTrim | Shape::PloughGear | Shape::PloughGlass
+        matches!(self, Shape::SledHull | Shape::SledTrack | Shape::SledSki | Shape::SledBars | Shape::SledCoat
+            | Shape::SledHelmet | Shape::SledBoot | Shape::SledSleeve | Shape::SledSnow | Shape::SledDial | Shape::SledTrailer | Shape::SledBoard
+            | Shape::Plough | Shape::GritBin | Shape::PloughTrim | Shape::PloughGear | Shape::PloughGlass
             | Shape::Blade | Shape::Chains | Shape::Beacon | Shape::ServiceStar)
             || (Shape::OwnTug as u8..=Shape::StageArch as u8).contains(&(self as u8))
             || (Shape::Seiner as u8..=Shape::TruckFittings as u8).contains(&(self as u8))

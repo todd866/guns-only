@@ -55,6 +55,7 @@ struct Mark {
     along: V3,
     packing: f64,
     previous: u64,
+    runner: Option<(usize,V3,f64)>,
     turn: Quat,
     half: f64,
     width: f64,
@@ -134,6 +135,7 @@ impl Trail {
         // Size impressions and debris at release. A change of vehicle
         // must leave the old marks at their original width.
         let scale = if std::ptr::eq(car.make,&guns_flight::car::makes::ODYSSEY) { 0.42 } else { 1. };
+        let sled=std::ptr::eq(car.make,&guns_flight::car::makes::SNOWMOBILE);
         let corner = car.make.weight * guns_core::math::G0 * 0.25;
         for (i, w) in car.wheels.iter().enumerate() {
             if w.load <= 0.0 {
@@ -183,7 +185,14 @@ impl Trail {
             if !deep {
                 self.left[i] = None;
             } else if weight >= 0.06 {
-                if let (None, Some(from)) = (self.last[i], self.left[i]) { self.hop(from, w.at, up, scale, time); }
+                if let (None, Some(from)) = (self.last[i], self.left[i]) {
+                    if !sled { self.hop(from,w.at,up,scale,time); }
+                    else if i!=3 {
+                        let shift=if i==2 {car.att.right()*0.46}else{V3::ZERO}
+                            + V3::UP*guns_flight::car::sled::sink(car.speed());
+                        self.hop(from+shift,w.at+shift,up,if i==2 {1.8}else{0.51},time);
+                    }
+                }
                 self.left[i] = Some(w.at);
             }
             if cut <= 0. || weight < 0.06 {
@@ -216,6 +225,7 @@ impl Trail {
                     } else { [0.;3] };
                     self.lines.push_back(Mark {
                         print,
+                        runner:(sled && deep).then(|| (i,car.att.right(),guns_flight::car::sled::sink(car.speed()))),
                         at, previous, turn: Quat::look(chord.unit(),up), born:time,
                         along: chord/length,
                         // A locked rim ploughs loose stones rather than compressing them.
@@ -234,7 +244,10 @@ impl Trail {
             // Compacted highway lanes shed little powder. A loaded tyre
             // scrubbing sideways digs into the snow even on a paved road.
             let depth = if dust { 1. } else { (1.-w.surface_grip).clamp(0.,0.4)*2. };
-            let powder = snow * (depth * (speed-3.).clamp(0.,18.) + 4.*slides);
+            let throw=if sled && dust {
+                if i>=2 {1.5} else {1.3-side*car.lean*1.1}
+            } else {1.};
+            let powder = throw * snow * (depth * (speed-3.).clamp(0.,18.) + 4.*slides);
             let total = rate * (1.0 - 0.88 * wet) * (1.-snow) + spray + powder;
             self.owed[i] += total.min(26.0) * weight * guns_core::DT;
             if self.owed[i] >= 1.0 {
@@ -257,7 +270,13 @@ impl Trail {
                 let sweep = if (dust || snow_fan) && i>=2 {
                     guns_core::math::smoothstep(scrub.dot(across).abs(),1.2,5.5)*weight*(1.-wet)
                 } else { 0. };
-                let drift = if dust || snow_fan { scrub * (0.32+0.33*sweep) + fan*(1.+0.6*sweep) } else { fan * 0.5 };
+                // A wing off each ski, tall on the outside of a turn, and a tail off the belt that stays below the rider.
+                let fast = guns_core::math::smoothstep(speed,4.,17.);
+                let kick=if sled && snow_fan && dust {
+                    if i>=2 { up*(1.5+1.9*fast)+across*side*(0.6+1.5*fast*any[2])-along*3.1 }
+                    else { (up*(1.1+2.3*fast)+across*side*(1.3+2.2*fast))*throw }
+                } else {V3::ZERO};
+                let drift = kick + if dust || snow_fan { scrub * (0.32+0.33*sweep) + fan*(1.+0.6*sweep) } else { fan * 0.5 };
                 // Pieces of crust leave the tread with the powder but fall
                 // independently. Reuse its samples so replay and the dust
                 // sequence are unchanged. A ploughed lane has no loose crust.
@@ -276,8 +295,8 @@ impl Trail {
                     at: w.at, up, air: wind.reject(up)*(0.32+0.16*any[3]), spray:false, powder:snow_fan,
                     vel: velocity * 0.18 + drift + up * (0.45 + 0.75 * any[1] + sweep*(0.6+any[1])) + along * (any[2] - 0.5),
                     born: time,
-                    big: 0.28 + 0.12*sweep as f32,
-                    thick: scale as f32 * if snow_fan { (0.14 + 0.16*sweep + 0.02*slides.min(5.)) as f32 } else if dust { (0.26 + 0.025 * slides.min(5.) + 0.14*sweep) as f32 } else { 0.26 },
+                    big: if sled && snow_fan {0.26+0.2*any[1] as f32}else{0.28 + 0.12*sweep as f32},
+                    thick: scale as f32 * if sled && snow_fan {(0.44+0.2*fast) as f32} else if snow_fan { (0.14 + 0.16*sweep + 0.02*slides.min(5.)) as f32 } else if dust { (0.26 + 0.025 * slides.min(5.) + 0.14*sweep) as f32 } else { 0.26 },
                     color: if snow_fan { [0.84,0.90,0.98] } else if dust { [0.36, 0.29, 0.20] } else { [0.62, 0.62, 0.63] },
                     lasts: if snow_fan { 1.05 + 0.45*any[2] } else if dust { 2.6 } else { 1.7 },
                     seed: any[3] as f32,
@@ -304,7 +323,7 @@ impl Trail {
         let length = chord.length();
         if !(0.05..HOP).contains(&length) || chord.dot(up).abs() > 0.25*length + 0.05 { return; }
         self.hops.push_back(Mark {
-            print: [0.;3], at: (from+to)*0.5, previous: 0, turn: Quat::look(chord.unit(),up), born: time, along: chord/length,
+            runner:None, print: [0.;3], at: (from+to)*0.5, previous: 0, turn: Quat::look(chord.unit(),up), born: time, along: chord/length,
             packing: 0., half: 0.5*length, width: scale*0.13, loose: true, snow: true, depth: rut(0.),
         });
     }
@@ -333,11 +352,22 @@ impl Trail {
 
     pub fn lines(&self, time: f64) -> impl Iterator<Item = Body> + '_ {
         let joined = self.hops.iter().enumerate().map(|(i,m)| (HOPS-self.hops.len()+i,m));
-        self.lines.iter().enumerate().map(|(i,m)| (LINES-self.lines.len()+i,m)).chain(joined).map(move |(room,m)| {
+        self.lines.iter().enumerate().map(|(i,m)| (LINES-self.lines.len()+i,m)).chain(joined).filter_map(move |(room,m)| {
+            // Keep the packing samples above untouched. Draw a single track
+            // between the two rear contacts and two thin steel lines in front.
+            if let Some((i,right,sink))=m.runner {
+                if i==3 { return None }
+                let belt=i==2;
+                let at=m.at+V3::UP*sink+if belt { right*0.46 }else{ V3::ZERO };
+                let width=if belt {0.32}else{0.089};
+                let print=if belt {[m.print[0],8.,sink as f32]}else{[0.;3]};
+                let pose=[width,m.half as f32,m.fade(time,room) as f32,if belt {3.}else{2.}];
+                return Some(Body {shape:Shape::Skid,at,turn:m.turn,scale:1.,tint:print,pose,vel:V3::ZERO})
+            }
             // Snow is pushed up beside the tread as well.
             let width = if m.snow { 1.4*m.width } else { m.width };
             let pose = [width as f32,m.half as f32,m.depth*m.fade(time,room) as f32,if m.snow { 2. } else if m.loose { 1. } else { 0. }];
-            Body { shape:Shape::Skid, at:m.at, turn:m.turn, scale:1., tint:m.print, pose, vel:V3::ZERO }
+            Some(Body { shape:Shape::Skid, at:m.at, turn:m.turn, scale:1., tint:m.print, pose, vel:V3::ZERO })
         })
     }
 
@@ -792,4 +822,19 @@ mod tests {
         }
         assert!(b.puffs(V3::ZERO, 8., &|_,_| 0.).is_empty());
     }
+}
+
+#[test]
+fn the_belt_and_two_runners_leave_three_visible_cuts() {
+    let mut trail=Trail::default();
+    let mut car=Car::new(&guns_flight::car::makes::SNOWMOBILE,[0.,0.],0.,0.);
+    car.vel=V3::FORWARD*8.;
+    for i in 0..2 {
+        for w in &mut car.wheels { w.at.z+=0.42; w.load=740.; }
+        trail.raise(&car,[1.;4],f64::from(i)*0.05,0.,1.,V3::ZERO);
+    }
+    let marks=trail.lines(0.1).collect::<Vec<_>>();
+    assert_eq!(marks.len(),3);
+    assert_eq!(trail.lines.len(),4);
+    assert!(marks[2].at.x.abs()<0.01 && marks[2].pose[0]>3.*marks[0].pose[0]);
 }

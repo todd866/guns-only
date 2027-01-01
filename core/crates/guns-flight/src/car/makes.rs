@@ -358,3 +358,14 @@ pub static PLOUGH: Make = Make {
     lazy: [3.2,3.8,1.12], spring: 185_000., damper: 21_000., turns: 1.24, drives_front: 0.5,
     ..CAIRN
 };
+
+/// Rear contact pair samples the two edges of one belt. The front pair are skis.
+pub static SNOWMOBILE: Make = Make {
+    name:"Snowmobile", weight:310., tracked:false, high:0.49, front:0.94, back:0.68,
+    track:0.92, radius:0.16, wide:1.13, nose:1.64, tail:1.55,
+    reach:0.33, spring:8900., damper:1130., relief:[0.36,0.22], stiff:0.69, lazy:[0.65,0.73,0.31],
+    pull:3300., power:89000., top_speed:36., back_speed:6., drives_front:0., locking:[0.,0.8],
+    brakes_front:0.25, brakes:0.86, engine_brakes:1.2, grip:1., digs:1., tail_grip:1.12, spins:0.87,
+    keen:10., most_turn:0.57, turns:2.7, calm:6.8, crabs:0., catches:0.83, held:0.4,
+    slides_to:0.34, blunt:0.83,
+};

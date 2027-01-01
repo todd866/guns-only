@@ -318,3 +318,116 @@ pub fn plough(args:&[String]) {
         }
     }
 }
+
+/// Optional filters: quality, season, comma-separated views.
+pub fn sledding(args:&[String]) {
+    use guns_core::{DT,V3,units::deg};
+    let dir=args.first().expect("guns sledding OUT [tv|mac|all] [snow|dusk|night|summer|all] [views]");
+    std::fs::create_dir_all(dir).expect("picture directory");
+    let size=(1280,720);
+    let assets=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let files=guns_app::Assets::read_for(&assets,b"over alaska-drive").expect("drive assets");
+    let show=|i,name:&str|args.get(i).is_none_or(|s:&String|s=="all" || s.split(',').any(|v|v==name));
+    for (tier,quality) in [("tv",Quality::TV),("mac",Quality::MAC)] {
+        if !show(1,tier) {continue}
+        let mut stage=crate::offscreen::Stage::open(size,Quality{scale:1.,..quality});
+        let land=stage.load_all(&files).expect("Alaska");
+        for (light,hour) in [("snow",13.),("dusk",18.25),("night",3.),("summer",14.)] {
+            if !show(2,light) {continue}
+            for (shot,start,yaw) in [
+                ("road",[-9489.,51641.],-31.),("turn",[-9530.,51664.],-88.),
+                ("bars",[-9530.,51664.],-88.),("jump",[-9810.,51748.],91.),
+                ("climb",[-9830.,51740.],-74.),("top",[-10220.,51908.],110.),
+                ("split",[-9540.,51664.],-90.),
+            ] {
+                if !show(3,shot) {continue}
+                let mut app=App::new(Box::new(land.clone()),b"begun yes\nover alaska-drive\nabout chase\n",false);
+                app.set_shape(size);
+                let mut w=Wheels::free_drive(&land,None);
+                (w.sky.hour,w.sky.day,w.sky.phase)=(hour,if light=="summer" {185.}else{60.},0.15);
+                let heading=deg(yaw);
+                if shot!="road" { w.pick_car(Which::Snowmobile,&land); }
+                w.stand(start,heading,&land);
+                w.cars.left=0.;
+                w.inside=shot=="bars";
+                if shot=="split" {
+                    w.add_second_player(&land);
+                    for _ in 0..14 {
+                        if w.companion().unwrap().which==Which::Snowmobile {break}
+                        w.step_car_at(1,guns_app::wheels::cars::Way::On,&land);
+                        w.tick(&land,None,&[]);
+                    }
+                    w.stand_second([start[0]-4.,start[1]+4.],heading,&land);
+                }
+                let moving=!matches!(shot,"road"|"top");
+                let input=DeviceInput{device:Device::Pad as u32,pads:if shot=="split" {2}else{1},
+                    triggers:[0.,if moving {0.72}else{0.}],..Default::default()};
+                if moving {w.car.vel=V3::from_heading(heading,0.)*12.;}
+                for tick in 0..180 {
+                    let steer=if shot=="turn" && tick>68 {0.64}else{0.};
+                    w.read(&DeviceInput{left:[steer,0.],..input},&land);
+                    if shot=="jump" && tick==118 {w.car.vel.y=8.;}
+                    w.tick(&land,None,&[]);
+                    w.follow(1.,DT);
+                }
+                app.drive(w);
+                if shot=="split" {
+                    let mut pads=[1,2].map(|id| guns_core::Held{id,model:id,input});
+                    for i in 0..70 {
+                        let press=if i==1 {guns_core::button::A}else{0};
+                        pads[1].input.pressed=press;
+                        pads[1].input.buttons=press;
+                        app.advance_all(i as f64/60.,&pads);
+                    }
+                }
+                let path=format!("{dir}/{tier}-{light}-{shot}.png");
+                if shot=="jump" {
+                    stage.cut(&mut app);
+                    stage.show_life(&mut app);
+                    let car=&app.driving().unwrap().car;
+                    let mut view=app.scene();
+                    view.camera.eye=car.pos+guns_core::v3(-3.,-0.8,-7.);
+                    view.camera.att=guns_core::Quat::look(car.pos-view.camera.eye,V3::UP);
+                    view.camera.fov_y=deg(42.);
+                    stage.picture(&view).save(&path);
+                } else {
+                    stage.picture_of(&mut app).save(&path);
+                }
+                println!("{path} land {:?} bodies {:?}",stage.land().geometry(),stage.life().body_geometry());
+            }
+            if light=="summer" || !show(3,"slab") {continue}
+            for second in 0..=11 {
+                let mut app=App::new(Box::new(land.clone()),b"begun yes\nover alaska-drive\nabout chase\n",false);
+                app.set_shape(size);
+                let mut w=Wheels::free_drive(&land,None);
+                (w.sky.hour,w.sky.day,w.sky.phase)=(hour,60.,0.15);
+                w.pick_car(Which::Snowmobile,&land);
+                w.stand([-10220.,51860.],0.,&land);
+                w.car.vel=V3::FORWARD*8.;
+                w.cars.left=0.;
+                for _ in 0..(second*120).max(38) {
+                    w.tick(&land,None,&[]);
+                    w.follow(1.,DT);
+                }
+                let front=w.slab_front(&land).expect("cross the crown");
+                app.drive(w);
+                let path=format!("{dir}/{tier}-{light}-slab-{second:02}.png");
+                stage.cut(&mut app);
+                stage.show_life(&mut app);
+                let mut view=app.scene();
+                view.camera.eye=front+if second==0 {guns_core::v3(9.,3.,15.)}else{guns_core::v3(49.,13.,39.)};
+                view.camera.att=guns_core::Quat::look(front-view.camera.eye,V3::UP);
+                view.camera.fov_y=deg(53.);
+                // The front moves beyond the rider's draw distance.
+                let eye=view.camera.eye;
+                let w=app.driving().unwrap();
+                let mut bodies=w.bodies();
+                bodies.extend(w.corridor_bodies(eye,&land));
+                stage.life().show(&Default::default());
+                stage.life().show_also(bodies,w.puffs(eye,&land));
+                stage.picture(&view).save(&path);
+                println!("{path} land {:?} bodies {:?}",stage.land().geometry(),stage.life().body_geometry());
+            }
+        }
+    }
+}

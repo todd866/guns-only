@@ -1,6 +1,6 @@
 //! Knocks, thumps and squeals: things that happen once and die away.
 
-use crate::dsp::{CHUNK, Chunk, Filter, Noise, Rate, Turn, soft};
+use crate::dsp::{CHUNK, Chunk, Stereo, Filter, Noise, Rate, Turn, soft};
 use crate::heard::Cue;
 use crate::place::Floor;
 
@@ -29,7 +29,62 @@ struct Live {
 
 const ROOM: usize = 24;
 
+/// A passing round has a short pressure front and a trailing rush of air.
+/// No vibration through the mount and no knock on the airframe.
+#[derive(Default)]
+struct Passing {
+    pending: usize,
+    // Hold the bearing and level of each picture until its last round.
+    queue: [[f32; 2]; 12],
+    wait: f32,
+    side: f32,
+    level: f32,
+    air: f32,
+    snap: Filter,
+    wake: Filter,
+}
+
+impl Passing {
+    fn play(&mut self, out: &mut Stereo, luck: &mut Noise, outside: f32, rate: Rate) -> bool {
+        if self.pending == 0 && self.air < 0.0001 {
+            if self.air > 0.0 { *self = Self::default(); }
+            return false;
+        }
+        let interval = rate.hz * 0.010;
+        let fade = libm::expf(-rate.sample / 0.009);
+        let gain = 0.52 + 0.32 * outside;
+        self.snap.tune(2_600.0 + 1_600.0 * outside, 0.84, rate);
+        self.wake.tune(900.0 + 2_500.0 * self.air, 0.95, rate);
+        let [left, right] = out;
+        for (l, r) in left.iter_mut().zip(right) {
+            if self.pending > 0 && self.wait <= 0.0 {
+                self.pending -= 1;
+                self.wait += interval;
+                let [side, level] = self.queue[0];
+                self.queue.copy_within(1..=self.pending, 0);
+                self.side = side;
+                self.level = level * (0.88 + 0.24 * luck.chance());
+                self.air = 1.0;
+            }
+            // Two opposing edges, followed by a fall in both level and pitch.
+            let age = (interval - self.wait) * rate.sample;
+            let pulse = if age < 0.00032 { 1.0 } else if age < 0.00072 { -0.8 } else { 0.0 };
+            let front = self.snap.band(pulse);
+            let wake = self.wake.band(luck.next() * self.air);
+            let sample = gain * self.level * (1.6 * front + 0.8 * wake);
+            *l += sample * (1.0 - 0.68 * self.side);
+            *r += sample * (1.0 + 0.68 * self.side);
+            self.wait = (self.wait - 1.0).max(-0.99);
+            self.air *= fade;
+        }
+        true
+    }
+}
+
 pub struct Strikes {
+    passing: Passing,
+    slip: Noise,
+    cover: [Filter; 2],
     live: [Option<Live>; ROOM],
     left: bool,
 }
@@ -38,12 +93,48 @@ pub struct Strikes {
 const RISE: f32 = 0.002;
 
 impl Strikes {
-    pub fn new() -> Strikes {
-        Strikes { live: [None; ROOM], left: false }
+    pub fn new(rate: Rate) -> Strikes {
+        Strikes {
+            cover: Default::default(), passing: Passing::default(), slip: Noise::new(0x52_c3_7a_19, rate),
+            live: [None; ROOM], left: false,
+        }
     }
 
     pub fn clear(&mut self) {
+        self.cover = Default::default();
+        self.passing = Passing::default();
         self.live = [None; ROOM];
+    }
+
+    pub fn passing(&mut self, count: u32, side: f32, gain: f32) {
+        let pass = &mut self.passing;
+        let end = pass.pending + (count as usize).min(pass.queue.len() - pass.pending);
+        pass.queue[pass.pending..end].fill([side, gain]);
+        pass.pending = end;
+    }
+
+    pub fn stop_passes(&mut self) {
+        self.passing.pending = 0;
+    }
+
+    pub fn passes(&mut self, outside: f32, rate: Rate) -> Stereo {
+        let mut out = [[0.0; CHUNK]; 2];
+        let firing = self.passing.play(&mut out, &mut self.slip, outside, rate);
+        if firing {
+            // Link the two ears so overlapping bursts can't pull the image
+            // off centre or drive the limiter on a warning or the engines.
+            for cover in &mut self.cover { cover.tune(3_200.0 + outside * 4_600.0, 0.62, rate); }
+            let [left, right] = &mut out;
+            for (l, r) in left.iter_mut().zip(right) {
+                let peak = l.abs().max(r.abs());
+                let trim = 1.0 / (1.0 + peak * peak).sqrt();
+                *l = self.cover[0].low(*l * trim);
+                *r = self.cover[1].low(*r * trim);
+            }
+        } else {
+            self.cover = Default::default();
+        }
+        out
     }
 
     /// One footfall: the heel strikes, the weight rolls over it, and the toe scuffs. No two are alike, and the
@@ -290,5 +381,54 @@ impl Strikes {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_later_picture_cannot_move_an_earlier_pass_to_the_other_ear() {
+        let rate = Rate::new(48_000.0);
+        let mut strikes = Strikes::new(rate);
+        strikes.passing(2, -1.0, 1.0);
+        for i in 0..=30 {
+            if i == 1 { strikes.passing(1, 1.0, 0.8); }
+            let [left, right] = strikes.passes(0.0, rate);
+            if i % 15 == 0 {
+                let power = |ear: Chunk| ear.iter().map(|x| x * x).sum::<f32>();
+                let (l, r) = (power(left), power(right));
+                if i == 30 { assert!(r > 4.0 * l); } else { assert!(l > 4.0 * r); }
+            }
+        }
+    }
+
+    #[test]
+    fn a_passing_burst_has_its_own_clock_and_a_short_tail() {
+        let rate = Rate::new(48_000.0);
+        let flight = |batch, outside, gain| {
+            let mut strikes = Strikes::new(rate);
+            let mut signal = Vec::new();
+            for i in 0..300 {
+                if batch && i == 0 { strikes.passing(3, -0.9, gain); }
+                if !batch && [0, 15, 30].contains(&i) { strikes.passing(1, -0.9, gain); }
+                let [left, right] = strikes.passes(outside, rate);
+                signal.extend(left.into_iter().zip(right));
+            }
+            signal
+        };
+        let cabin = flight(true, 0.0, 1.0);
+        assert_eq!(cabin, flight(false, 0.0, 1.0));
+        let energy = |s: &[(f32, f32)]| s.iter().map(|(l, r)| l * l + r * r).sum::<f32>();
+        for start in [0, 480, 960] {
+            let front = &cabin[start..start + 96];
+            let tail = &cabin[start + 384..start + 480];
+            assert!(energy(front) > 3.0 * energy(tail));
+            assert!(front.iter().all(|(l, r)| l.abs() >= r.abs()));
+        }
+        assert!(energy(&cabin[6_000..]) < 1e-8);
+        assert!(energy(&flight(true, 1.0, 1.0)) > energy(&cabin));
+        assert!(energy(&flight(true, 0.0, 0.2)) < 0.1 * energy(&cabin));
     }
 }

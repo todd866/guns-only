@@ -134,6 +134,9 @@ const ALASKA: &[View] = &[
     view("alaska-butte-500ft", Time::Gold, (11_500.0, 22_600.0, Ground(150.0)), 294.0, -4.0, 0.0),
     view("alaska-twelvemile", Time::Noon, (-30_200.0, 49_300.0, Ground(350.0)), 0.0, -14.0, 0.0),
     view("alaska-docks", Time::Gold, (-40_600.0, -7_400.0, Sea(200.0)), 140.0, -12.0, 0.0),
+    // Loose stones beside the eye, above the pass.
+    view("alaska-stones-december", Time::Noon, (-9_830.0, 51_740.0, Ground(1.7)), 286.0, -9.0, 0.0),
+    view("alaska-stones-august", Time::Noon, (-9_830.0, 51_740.0, Ground(1.7)), 286.0, -9.0, 0.0),
     view("alaska-farms-august", Time::Noon, (11_500.0, 24_600.0, Ground(200.0)), 285.0, -10.0, 0.0),
     view("alaska-glacier-august", Time::Noon, (38_500.0, 12_500.0, Sea(900.0)), 285.0, -12.0, 0.0),
     view("alaska-ice-100ft", Time::Noon, (37_500.0, 9_900.0, Ground(32.0)), 285.0, -7.0, 0.0),

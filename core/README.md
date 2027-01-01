@@ -331,6 +331,15 @@ Timings include simulation, submission and the GPU wait, excluding file output a
 settings and the Apple TV's. `--metalfx` adds the Mac's smaller settings enlarged by MetalFX. It reads `assets/` where it was built; give another place with
 `--assets` and `--models`. It stops if the jet or its cockpit is missing.
 
+Save a run with `guns time --write before.tsv`. Repeat with the same options and
+`--compare before.tsv --write after.tsv`, or compare the saved runs with
+`guns time --compare before.tsv --read after.tsv`. Choose fresh filenames. The tool never
+overwrites a run. It compares the median time between finished frames for each view,
+including each formation with `--panes`. Exit 1 names every view more than 5% slower.
+Exit 2 means the runs could not be compared, including software rendering, a change of
+graphics card or driver, or different workloads. A repeat at the end checks for heating
+and leaves the first measurement intact.
+
 ## Enlarging the scene outside this crate
 
 On a Mac use `guns-metalfx`, whose first page shows how. It has never run on one: run `guns metalfx

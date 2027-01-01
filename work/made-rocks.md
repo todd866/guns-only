@@ -11,6 +11,9 @@ files: tools/world core/assets/models core/crates/guns-render/src/land core/asse
 
 Rocks at the road cuts and on the ski runs are smooth lumps, and a trunk near the eye is a brown tube. Both stand beside the player all day.
 
+The loose stones of the open ground (`stone_lit` in grass.wgsl) are lit at each pixel since January: bare to the wind, snow behind, grain in
+the rock. What is left is the larger rock at the road cuts and on the ski runs, and the wood.
+
 ## Good looks like
 
 Infinigen (BSD-3-Clause, Princeton) makes rocks, bark and dead wood in Blender by rule. Make six boulders, a birch bark, a spruce bark and one

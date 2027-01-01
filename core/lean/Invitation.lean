@@ -163,6 +163,14 @@ theorem noLeapfrog (active : Bool) : passMeet false false active false = false :
 
 theorem noFinishSkip (behind : Bool) : passMeet false false false behind = false := rfl
 
+-- At a ski stop the same condition drives the action and its prompt.
+def skiInvite (paired menu free atStop : Bool) : Bool :=
+  paired && !menu && free && atStop
+
+theorem ski_invite_requires_free_pair (p m f s : Bool) :
+    skiInvite p m f s = true ↔ p = true ∧ m = false ∧ f = true ∧ s = true := by
+  cases p <;> cases m <;> cases f <;> cases s <;> decide
+
 def main : IO Unit := do
   for f in [false, true] do
     for w in [false, true] do
@@ -233,3 +241,8 @@ def main : IO Unit := do
       for active in [false,true] do
         for behind in [false,true] do
           IO.println (passMeet walking finished active behind)
+  for paired in [false,true] do
+    for menu in [false,true] do
+      for free in [false,true] do
+        for atStop in [false,true] do
+          IO.println (skiInvite paired menu free atStop)

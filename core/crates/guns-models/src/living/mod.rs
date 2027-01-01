@@ -6,6 +6,7 @@
 mod aircraft;
 mod rescue;
 mod driven;
+mod sled;
 mod explorer;
 mod kodiak;
 mod odyssey;
@@ -172,6 +173,18 @@ pub fn model_at(shape: Shape, detail: u32) -> Model {
             (part(true),part(false),[shade,NOTHING])
         }
         Shape::Blade => (driven::blade(), driven::blade(), [NOTHING;2]),
+        Shape::SledTrailer => (sled::trailer(),Solid::default(),[[1.18,0.25,2.2,0.4,0.,1.],NOTHING]),
+        Shape::SledBoard => (sled::board(),Solid::default(),[NOTHING;2]),
+        Shape::SledHull => (sled::hull(),Solid::default(),[[0.27,0.29,1.27,0.35,-0.03,0.95],[0.22,0.41,0.27,1.02,-0.33,0.85]]),
+        Shape::SledTrack => (sled::track(),Solid::default(),[NOTHING;2]),
+        Shape::SledSki => (sled::ski(),Solid::default(),[NOTHING;2]),
+        Shape::SledBars => (sled::bars(),Solid::default(),[NOTHING;2]),
+        Shape::SledCoat => (sled::coat(),Solid::default(),[NOTHING;2]),
+        Shape::SledHelmet => (sled::helmet(),Solid::default(),[NOTHING;2]),
+        Shape::SledBoot => (sled::boot(),Solid::default(),[NOTHING;2]),
+        Shape::SledSleeve => (sled::sleeve(),Solid::default(),[NOTHING;2]),
+        Shape::SledSnow => (sled::snow(),Solid::default(),[NOTHING;2]),
+        Shape::SledDial => (sled::dial(),Solid::default(),[NOTHING;2]),
         Shape::ServiceStar => (driven::service_star(),driven::service_star(),[NOTHING;2]),
         Shape::Yard => (driven::yard(false),driven::yard(false),[NOTHING;2]),
         Shape::YardLit => (driven::yard(true),driven::yard(true),[NOTHING;2]),

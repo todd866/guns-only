@@ -38,6 +38,9 @@ export class Controls {
   #buttons = 0;
   #rest = false;
   #blocked = new Set();
+  #primary;
+  #used = new Set();
+  #lost = new Set();
   #others = new Map();
   #device = 0;
   #axes = new Float32Array(9);
@@ -57,6 +60,7 @@ export class Controls {
 
   constructor(target, glass, slower, faster, brake) {
     this.#glass = glass;
+    target.addEventListener("gamepaddisconnected", event => this.#lost.add(event.gamepad.index));
     this.#feel(glass);
     this.#hold(slower, 0);
     this.#hold(faster, 1);
@@ -254,18 +258,32 @@ export class Controls {
 
   /** One frame consumes each press once. */
   read(active = true) {
-    const pads = [...navigator.getGamepads?.() ?? []].filter(p => p?.connected && p.mapping === "standard").map(p => {
+    const connected = [...navigator.getGamepads?.() ?? []].filter(p => p?.connected && p.mapping === "standard");
+    const present = index => connected.some(p => p.index === index);
+    for (const index of this.#others.keys()) if (!present(index)) this.#others.delete(index);
+    // Keep an empty pilot seat until a new pad arrives. The game decides who flies.
+    const pilot = connected.find(p => p.index === this.#primary?.index)
+      ?? connected.find(p => !this.#others.has(p.index));
+    const pads = connected.map(p => {
       const { index } = p, axes = padAxes(p), held = padButtons(p);
+      const last = p === pilot ? this.#primary : this.#others.get(index);
+      // A replacement may arrive between samples, even at the same browser index.
+      if (last && (last.index !== index || last.model !== p.id || this.#lost.has(index))) {
+        this.#blocked.add(index);
+        this.#others.delete(index);
+      }
       // Tabs may skip every frame between blur and focus.
       if (!active || this.#rest) this.#blocked.add(index);
       if (this.#blocked.has(index)) {
         if (active && !held && axes.every((a, i) => Math.abs(a) <= (i < 4 ? .2 : .05))) this.#blocked.delete(index);
-        return { index, held: 0, axes: axes.fill(0) };
+        return { index, model: p.id, held: 0, axes: axes.fill(0) };
       }
-      return { index, held, axes };
+      return { index, model: p.id, held, axes };
     });
     this.#rest = false;
-    const pad = pads[0];
+    this.#lost.clear();
+    this.#primary = pilot && { index: pilot.index, model: pilot.id };
+    const pad = pads.find(p => p.index === pilot?.index);
     let buttons = 0;
     const axes = this.#axes.fill(0);
     if (pad) {
@@ -275,17 +293,24 @@ export class Controls {
     } else if (this.#device === PAD) {
       // Report a disconnect for one frame to pause.
       this.#device = 0;
-    } else if (this.#device === 0 && this.#buttons) {
-      this.#device = KEYBOARD;
     }
-    // Other pads: index, held, pressed, sticks, triggers.
-    const more = pads.slice(1, 4).flatMap(p => {
-      const held = p.held;
-      const down = held & ~(this.#others.get(p.index) ?? 0);
-      this.#others.set(p.index, held);
-      return [p.index, held, down, ...p.axes];
+    // Keep each guest's identity and press history across gaps in the browser list.
+    const more = pads.filter(p => p !== pad).slice(0, 3).flatMap(({ index, model, held, axes }) => {
+      let other = this.#others.get(index);
+      if (!other) {
+        // The browser gives a replacement the old number. The game must see somebody new.
+        let id = index;
+        while (this.#used.has(id)) id += 16;
+        this.#used.add(id);
+        other = { id, index, model, buttons: 0 };
+      }
+      const down = held & ~other.buttons;
+      other.buttons = held;
+      this.#others.set(index, other);
+      return [other.id, held, down, ...axes];
     });
     let pressed = buttons & ~this.#buttons;
+    this.#buttons = buttons;
     if (this.#device === TOUCH) {
       pressed |= this.#taps;
       // A gun tap between frames is one press.
@@ -297,7 +322,6 @@ export class Controls {
     }
     this.#taps = 0;
     const keysPressed = this.#keysPressed;
-    this.#buttons = buttons;
     this.#keysPressed = 0;
     const lever = this.#device === TOUCH ? this.#lever ?? this.#lastLever : null;
     this.#lastLever = null;

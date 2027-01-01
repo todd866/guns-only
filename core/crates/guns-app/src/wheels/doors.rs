@@ -85,6 +85,10 @@ fn knock(input: &DeviceInput, on_foot: bool) -> bool {
     }
 }
 
+pub(super) fn ski_invite(paired: bool, menu: bool, free: bool, at_stop: bool) -> bool {
+    paired && !menu && free && at_stop
+}
+
 impl Wheels {
     pub fn in_resort(&self) -> bool { self.winter.is_some() }
 
@@ -114,21 +118,38 @@ impl Wheels {
         true
     }
 
-    /// What a seat asks the other for by knocking.
-    pub(super) fn knocks(&self, seat: usize, input: &DeviceInput) -> Option<Go> {
-        let on_foot = if seat == 0 { self.is_walking() } else { self.companion().is_some_and(|c| c.person().is_some()) };
-        (knock(input, on_foot) && self.door(seat).is_some_and(|(_, open)| open)).then_some(Go::Alyeska)
+    /// Consult the current frame's pads on input and the settled pair when drawing.
+    /// A list on either side leaves the free driver's usual get-out button alone.
+    fn can_ask_to_ski(&self, seat: usize, paired: bool) -> bool {
+        let Some(world) = &self.world else { return false };
+        let free = self.wingman().is_none() && (self.is_walking() || self.explore.map_view != explore::MapView::Full);
+        ski_invite(paired, world.games.open(), free, self.door(seat).is_some_and(|(_,open)| open))
     }
 
-    /// What the button that opens the car door does for a seat whose car has stopped.
+    pub(super) fn knocks(&self, seat: usize, input: &DeviceInput, paired: bool) -> Option<Go> {
+        (knock(input, self.walker_at(seat)) && self.can_ask_to_ski(seat, paired)).then_some(Go::Alyeska)
+    }
+
+    /// The stop whose door this seat's button opens: alone by going in, paired by asking.
+    pub(super) fn ski_action(&self, seat: usize) -> Option<&'static str> {
+        let (door, open) = self.door(seat)?;
+        if self.panes() == 1 { return open.then_some(door.name); }
+        let paired = self.world.as_ref()?.games.connected == [true;2];
+        (open && self.can_ask_to_ski(seat, paired)).then_some(door.name)
+    }
+
+    pub(super) fn walking_action(&self, seat: usize) -> Option<&'static str> {
+        self.nearby_car(seat).map(|(_, label)| label).or_else(|| self.ski_action(seat))
+    }
+
     pub(super) fn way_out(&self, seat: usize) -> &'static str {
         if self.at_tandem(seat) { return crate::words::TANDEM }
-        self.door(seat).filter(|(_, open)| *open).map_or("GET OUT", |(door, _)| door.name)
+        self.ski_action(seat).unwrap_or("GET OUT")
     }
 
-    /// The kit to begin with after both have agreed: that of the door they stand at.
-    pub(crate) fn door_gear(&self) -> usize {
-        (0..self.panes()).find_map(|seat| self.door(seat)).map_or(0, |(door, _)| door.gear)
+    /// The inviting player's stop supplies the gear. A simultaneous start uses P1.
+    pub(crate) fn door_gear(&self, host: usize) -> usize {
+        self.door(host).map_or(0, |(door, _)| door.gear)
     }
 }
 
@@ -243,8 +264,33 @@ mod tests {
                 let (go, _) = both(&mut w, 1 - host, if join { button::DOWN } else { button::B });
                 assert_eq!(go, join.then_some(Go::Alyeska));
                 assert_eq!(w.invitation(), None);
-                assert_eq!(w.door_gear(), DOORS[1].gear);
+                assert_eq!(w.door_gear(host), DOORS[1].gear);
             }
+        }
+    }
+
+    #[test]
+    fn walkers_at_different_stops_use_the_inviting_players_gear() {
+        for host in 0..2 {
+            let mut w = Wheels::explore(&crate::Plain);
+            w.add_second_player(&crate::Plain);
+            let world = w.world.as_mut().unwrap();
+            world.games.connected = [true;2];
+            for (i,walk) in [&mut world.walk,&mut world.companion.as_mut().unwrap().walk].into_iter().enumerate() {
+                let [x,z] = DOORS[i].at;
+                walk.person.as_mut().unwrap().pos = v3(x,0.,z);
+            }
+            let pad = |pressed| Some(DeviceInput { device: Device::Pad as u32, pressed, ..Default::default() });
+            assert_eq!(w.walking_action(host),Some(DOORS[host].name));
+            let mut hands = [pad(0),pad(0),None,None];
+            hands[host] = pad(button::A);
+            assert!(w.games(&mut hands).is_none());
+            let (sender,game) = w.invitation().unwrap();
+            assert_eq!((sender,game),(host,Go::Alyeska));
+            hands[host] = pad(0);
+            hands[1-host] = pad(button::A);
+            assert_eq!(w.games(&mut hands),Some(Go::Alyeska));
+            assert_eq!(w.door_gear(sender),DOORS[host].gear);
         }
     }
 

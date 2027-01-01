@@ -245,7 +245,7 @@ impl Synth {
             pink: [Pink::new(rate); 3],
             cockpit: Cockpit::new(rate),
             outside: Outside::new(rate),
-            strikes: Strikes::new(),
+            strikes: Strikes::new(rate),
             tones: Tones::new(),
             slab: 0.0,
             joint: 0.0,
@@ -282,6 +282,7 @@ impl Synth {
 
     fn take_cues(&mut self, heard: &Heard) {
         let stale = (heard.clock - self.clock).abs() > STALE;
+        if stale || heard.playing == 0.0 { self.strikes.stop_passes(); }
         if stale {
             self.reflection.clear();
             let dt=heard.clock-self.clock;
@@ -292,6 +293,13 @@ impl Synth {
         let Some(before) = before.filter(|_| !stale) else { return };
         for (cue, (was, is)) in Cue::ALL.into_iter().zip(before.into_iter().zip(heard.counts)) {
             if was != is {
+                if cue == Cue::JetPass {
+                    if heard.playing != 0.0 {
+                        let rounds = (is as u16).wrapping_sub(was as u16);
+                        self.strikes.passing(u32::from(rounds), heard.pass_side, heard.pass_gain);
+                    }
+                    continue;
+                }
                 self.tones.cue(cue);
                 self.strikes.cue(cue, heard.firmness, heard.place().floor(), &mut self.knock);
                 match cue {
@@ -467,6 +475,7 @@ impl Synth {
         if space > 1e-4 || !self.pod.is_silent(h) {
             mix_all(&mut cabin, &self.pod.play(h, space, &hiss, rate));
         }
+        mix_all(&mut world, &self.strikes.passes(outside, rate));
         let strikes = self.strikes.play(&mut self.knock, [1.0 - outside, outside], rate);
         for side in &mut world {
             for (x, y) in side.iter_mut().zip(&strikes) {

@@ -34,9 +34,10 @@ struct SpaceMeterU {
     if (!eye_usable(light)) {
         return;
     }
-    // Weight in [16, 64], clamped luminance <= 16.0: max atomic sum <= 5.0e8 (< i32::MAX / 4).
+    // A lamp, a beam or a bolt is no brighter to the eye than sunlit steel: what glows does not darken what it flies over.
+    // Weight in [16, 64], clamped luminance <= 0.5: far inside what the sum can hold.
     let weight = i32(round(64.0 * eye_weight(local_uv)));
-    let clamped = clamp(light, 0.0, 16.0);
+    let clamped = clamp(light, 0.0, 0.5);
     atomicAdd(&meters[pane].luma, i32(round(clamped * 512.0 * f32(weight))));
     atomicAdd(&meters[pane].count, weight);
 }
@@ -60,10 +61,10 @@ struct SpaceMeterU {
             avg_lin += suv.z * 0.85;
         }
     }
-    // Reference sunlit rock + ship luminance (~0.085 linear -> exposure 1.0).
+    // Reference sunlit rock + ship luminance (0.11 linear -> exposure 1.0).
     // Glare (Sun / sunlit steel filling the view) closes down; deep shadow / dark space opens up so faint stars emerge.
-    let ratio = 0.085 / max(avg_lin, 0.00035);
-    let power = select(0.50, 0.65, ratio < 1.0);
+    let ratio = 0.11 / max(avg_lin, 0.00035);
+    let power = select(0.58, 0.65, ratio < 1.0);
     let wanted = clamp(pow(ratio, power), 0.18, 7.5) * meter_u.trim[pane];
     meters[pane].exposure = eye_adapt(meters[pane].exposure, wanted, meter_u.info.x, EYE_CLOSE_PACE, EYE_OPEN_PACE);
 }

@@ -117,7 +117,11 @@ fn ign(pos: vec2f) -> f32 {
         base = textureSampleLevel(scene_tex, scene_samp, uv, 0.0).rgb * exp_scale;
     }
 
-    // 17-tap dual-scale optical bloom with Karis luma weighting (tight 1.5 px + mid 3.8 px + wide 9.5 px).
+    // 17-tap dual-scale optical bloom with Karis luma weighting (tight 1.5 px + mid 3.8 px + wide 9.5 px). The two outer rings
+    // turn and breathe from pixel to pixel, or a thin bright streak would get a row of copies of itself beside it.
+    let grain = ign(in.clip.xy);
+    let turn = vec2f(cos(grain * 1.5708), sin(grain * 1.5708));
+    let reach = 0.55 + 0.9 * ign(in.clip.yx + 17.0);
     var b_tight = bloom_tap(bounds, uv, px, vec2f(0.0, 0.0), exp_scale) * 0.28;
     let r1 = 1.5;
     b_tight += bloom_tap(bounds, uv, px, vec2f( r1,  r1), exp_scale) * 0.18;
@@ -126,21 +130,21 @@ fn ign(pos: vec2f) -> f32 {
     b_tight += bloom_tap(bounds, uv, px, vec2f(-r1, -r1), exp_scale) * 0.18;
 
     let r2c = 3.8;
-    var b_mid = bloom_tap(bounds, uv, px, vec2f( r2c, 0.0), exp_scale) * 0.25;
-    b_mid += bloom_tap(bounds, uv, px, vec2f(-r2c, 0.0), exp_scale) * 0.25;
-    b_mid += bloom_tap(bounds, uv, px, vec2f(0.0,  r2c), exp_scale) * 0.25;
-    b_mid += bloom_tap(bounds, uv, px, vec2f(0.0, -r2c), exp_scale) * 0.25;
+    var b_mid = bloom_tap(bounds, uv, px, vec2f(r2c * turn.x - (0.0) * turn.y, r2c * turn.y + (0.0) * turn.x) * reach, exp_scale) * 0.25;
+    b_mid += bloom_tap(bounds, uv, px, vec2f(-r2c * turn.x - (0.0) * turn.y, -r2c * turn.y + (0.0) * turn.x) * reach, exp_scale) * 0.25;
+    b_mid += bloom_tap(bounds, uv, px, vec2f(0.0 * turn.x - (r2c) * turn.y, 0.0 * turn.y + (r2c) * turn.x) * reach, exp_scale) * 0.25;
+    b_mid += bloom_tap(bounds, uv, px, vec2f(0.0 * turn.x - (-r2c) * turn.y, 0.0 * turn.y + (-r2c) * turn.x) * reach, exp_scale) * 0.25;
 
     let r3c = 9.5;
     let r3d = 6.7;
-    var b_wide = bloom_tap(bounds, uv, px, vec2f( r3c, 0.0), exp_scale) * 0.125;
-    b_wide += bloom_tap(bounds, uv, px, vec2f(-r3c, 0.0), exp_scale) * 0.125;
-    b_wide += bloom_tap(bounds, uv, px, vec2f(0.0,  r3c), exp_scale) * 0.125;
-    b_wide += bloom_tap(bounds, uv, px, vec2f(0.0, -r3c), exp_scale) * 0.125;
-    b_wide += bloom_tap(bounds, uv, px, vec2f( r3d,  r3d), exp_scale) * 0.125;
-    b_wide += bloom_tap(bounds, uv, px, vec2f(-r3d,  r3d), exp_scale) * 0.125;
-    b_wide += bloom_tap(bounds, uv, px, vec2f( r3d, -r3d), exp_scale) * 0.125;
-    b_wide += bloom_tap(bounds, uv, px, vec2f(-r3d, -r3d), exp_scale) * 0.125;
+    var b_wide = bloom_tap(bounds, uv, px, vec2f(r3c * turn.x - (0.0) * turn.y, r3c * turn.y + (0.0) * turn.x) * reach, exp_scale) * 0.125;
+    b_wide += bloom_tap(bounds, uv, px, vec2f(-r3c * turn.x - (0.0) * turn.y, -r3c * turn.y + (0.0) * turn.x) * reach, exp_scale) * 0.125;
+    b_wide += bloom_tap(bounds, uv, px, vec2f(0.0 * turn.x - (r3c) * turn.y, 0.0 * turn.y + (r3c) * turn.x) * reach, exp_scale) * 0.125;
+    b_wide += bloom_tap(bounds, uv, px, vec2f(0.0 * turn.x - (-r3c) * turn.y, 0.0 * turn.y + (-r3c) * turn.x) * reach, exp_scale) * 0.125;
+    b_wide += bloom_tap(bounds, uv, px, vec2f(r3d * turn.x - (r3d) * turn.y, r3d * turn.y + (r3d) * turn.x) * reach, exp_scale) * 0.125;
+    b_wide += bloom_tap(bounds, uv, px, vec2f(-r3d * turn.x - (r3d) * turn.y, -r3d * turn.y + (r3d) * turn.x) * reach, exp_scale) * 0.125;
+    b_wide += bloom_tap(bounds, uv, px, vec2f(r3d * turn.x - (-r3d) * turn.y, r3d * turn.y + (-r3d) * turn.x) * reach, exp_scale) * 0.125;
+    b_wide += bloom_tap(bounds, uv, px, vec2f(-r3d * turn.x - (-r3d) * turn.y, -r3d * turn.y + (-r3d) * turn.x) * reach, exp_scale) * 0.125;
 
     let bloom = b_tight * 0.20 + b_mid * 0.13 + b_wide * 0.075;
     var srgb_col = agx_punchy_srgb(base + bloom);

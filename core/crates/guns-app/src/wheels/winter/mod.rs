@@ -36,6 +36,7 @@ use motor::{SLED,GROOM,CAT,HELI,Motor};
 mod village;
 #[allow(clippy::disallowed_methods)] // pose and scenery only
 mod view;
+mod page;
 
 use super::{Land,Order,PLACES,Wheels};
 use guns_core::{DT,Device,DeviceInput,V3,button,key,v3};
@@ -214,6 +215,10 @@ impl Seat {
         f64::from(self.flip.signum())*(first+park::rotation(self.flip_phase))
     }
     fn read(&mut self,d:DeviceInput) {
+        self.read_at(d,None);
+    }
+
+    fn read_at(&mut self,d:DeviceInput,offer:Option<bool>) {
         if d.device!=0 {self.device=Device::from_u32(d.device)}
         let press=|k,b|d.keys_pressed&k!=0 || d.pressed&b!=0;
         let axis=|plus,minus| f64::from(u8::from(d.keys&plus!=0))-f64::from(u8::from(d.keys&minus!=0));
@@ -271,7 +276,8 @@ impl Seat {
                 if self.device==Device::Touch && matches!(self.gear,PILOT|GUIDE) {
                     // Only the coloured action takes the tip. Leave
                     // the terms and the countdown safe to touch.
-                    let on_offer=(-0.95..= -0.07).contains(&d.touch[0]) && (d.touch[1]-0.49).abs()<=0.115;
+                    let on_offer=offer.unwrap_or_else(||(-0.95..= -0.07).contains(&d.touch[0]) &&
+                        (d.touch[1]-0.49).abs()<=0.115);
                     if tap {accept=on_offer;}
                     if d.pressed&button::SECOND_DOWN!=0 {
                         self.job.touch_offer=if on_offer {self.job.offer}else{0};
@@ -749,7 +755,13 @@ impl Wheels {
         Some(snow.seats.each_ref().map(|s| (s.gear as u32 + 1, s.rider.z, s.helmet(), s.rider.wing)))
     }
 
-    pub(super) fn read_snow(&mut self,party:&[Option<DeviceInput>;PLACES])->Vec<Order> {
+    #[cfg(test)]
+    fn read_snow(&mut self,party:&[Option<DeviceInput>;PLACES])->Vec<Order> {
+        self.read_snow_at(party,1920.,None)
+    }
+
+    pub(super) fn read_snow_at(&mut self,party:&[Option<DeviceInput>;PLACES],wide:f32,
+        screen:Option<crate::Glass>)->Vec<Order> {
         let seats=self.panes();
         let snow=self.winter.as_mut().unwrap();
         for (i,d) in party[..seats].iter().enumerate() {
@@ -763,7 +775,11 @@ impl Wheels {
                 continue;
             };
             if d.pressed&button::MENU!=0 || d.keys_pressed&key::ESCAPE!=0 {return vec![Order::Pause]}
-            let glass=Device::from_u32(d.device)==Device::Touch && d.touching==0 && d.pressed&button::A!=0;
+            let phone=screen.filter(|_|seats==1 && d.device==Device::Touch as u32);
+            let d=if let Some(g)=phone {
+                page::tap(seat,wide,g,d)
+            }else{d};
+            let glass=phone.is_none() && Device::from_u32(d.device)==Device::Touch && d.touching==0 && d.pressed&button::A!=0;
             let ready=snow.seats[i].phase==Phase::Ready;
             if glass && d.touch[1]>0.81 && !ready {
                 let seat=&mut snow.seats[i];
@@ -779,7 +795,8 @@ impl Wheels {
                 return vec![]
             }
             if i==0 && (d.keys_pressed&key::T!=0 || d.pressed&button::RB!=0) {snow.storm = !snow.storm}
-            snow.seats[i].read(d);
+            if let Some(g)=phone {snow.seats[i].read_at(d,Some(page::offered(wide,g,&d)));}
+            else{snow.seats[i].read(d);}
         }
         vec![]
     }
@@ -793,3 +810,47 @@ mod slide_tests;
 
 #[cfg(test)]
 mod grandstand_tests;
+
+#[cfg(not(target_arch="wasm32"))]
+impl Wheels {
+    /// Follow the same lines as the locals for the picture tour. The caller
+    /// supplies the recorded powered flight and advances the normal clock.
+    pub fn winter_tour(&mut self,keys:u32,pressed:u32)->&'static str {
+        let n=self.panes();
+        let seats=&mut self.winter.as_mut().unwrap().seats[..n];
+        for s in &mut *seats {
+            if s.phase!=Phase::Riding {continue}
+            match s.gear {
+                SLED|GROOM|CAT=>{
+                    if s.gear==GROOM && !s.motor.tool {s.motor_action();}
+                    s.input.lean=if s.gear==CAT && s.in_bay() {-1.}else{1.};
+                }
+                PILOT=>s.input.lean=if s.motor.flight>=motor::FINAL && !s.motor.landing.manual {0.5}else{0.},
+                HELI=>{},
+                2 if s.event.active=>{
+                    s.input.lean=if s.ticks<11955 {1.}else{0.};
+                    s.input.jump=s.ticks==16935;
+                }
+                2 if s.drone.active=>s.read(DeviceInput{keys,keys_pressed:pressed,..Default::default()}),
+                2=>s.input=s.flight.pilot(&s.rider,s.run,2,s.offset.signum()*9.),
+                _ if s.freestyle()=>s.grab= !s.rider.grounded,
+                _=>s.race_input(2),
+            }
+        }
+        let s=&seats[0];
+        match s.phase {
+            Phase::Finish if seats.iter().all(|p|p.phase==Phase::Finish && !p.awaiting_result())=>"finish",
+            Phase::Down(_)=>"down",
+            Phase::Lift=>"lift",
+            Phase::Riding if s.job.offer>0=>"offer",
+            Phase::Riding if s.gear==PILOT && s.motor.flight>=motor::FINAL=>"pad",
+            Phase::Riding if s.motor.dwell>0=>"doors",
+            Phase::Riding if s.event.riding=>"cable",
+            Phase::Riding if s.gear==0 && s.next==2=>"split",
+            Phase::Riding if s.freestyle() && s.air>42=>"trick",
+            Phase::Riding if s.landed>120=>"landed",
+            Phase::Riding if s.gear==2 && !s.rider.grounded && s.rider.z>ENDS[s.run]=>"approach",
+            _=>"ride",
+        }
+    }
+}

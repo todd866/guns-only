@@ -1840,7 +1840,7 @@ fn touchdown_warning_distinguishes_an_impact_from_a_clean_ring_hit() {
     s.tick(false);
     let hit=s.flight.predicted.unwrap();
     assert!(hit.in_ring() && hit.hard);
-    assert!(s.flight.cue(&s.rider,PARK,"SPACE","DOWN").contains("FLARE NOW"));
+    assert!(s.flight.cue(&s.rider,PARK)=="Flare");
     for _ in 0..hit.ticks {s.tick(false);}
     assert!(s.rider.fallen && s.flight.predicted.is_none());
 }
@@ -2103,9 +2103,10 @@ fn open_air_tracks_the_terrain_clock_and_the_pilots_heading() {
         s.tick(storm);
         assert_eq!(s.flight.wind,expected);
         assert_ne!(expected[1],0.);
-        assert!(!s.flight.cue(&s.rider,PARK,"SPACE","DOWN").contains("FLARE"));
-        assert!(s.flight.wind_label(0.).starts_with("HEAD"));
-        assert!(s.flight.wind_label(std::f64::consts::PI).starts_with("TAIL"));
+        assert!(s.flight.cue(&s.rider,PARK)!="Flare");
+        let along=|yaw|s.flight.wind[0]*guns_core::math::sin(yaw)+s.flight.wind[2]*guns_core::math::cos(yaw);
+        assert!(along(0.)<=0.);
+        assert!(along(std::f64::consts::PI)>0.);
         assert_ne!(expected,s.air_at_tick(storm).later(600).rider(&s.rider));
         s.flight.airborne=300;
         s.tick(storm);
@@ -2330,7 +2331,7 @@ fn skyline_soft_rims_yield_once_and_wide_misses_never_pull_you_in() {
             let hit=e.brush.unwrap();
             if off<radius {
                 assert!(hit.cloth && hit.side*side>0.8 && side*r.vx<0.);
-                assert!(e.cue(&r,75,"SPACE").contains("WINGTIP"));
+                assert!(e.clip(75)==Some("Wingtip"));
             }else{
                 assert!(!hit.cloth && hit.side*side<0. && side*r.vx>0.);
             }
@@ -2361,7 +2362,7 @@ fn skyline_pole_hits_keep_the_skis_down_and_can_be_steered_out_of() {
         let before=r;
         r.z=z+0.08;
         e.cross(&before,&mut r,10,&Default::default());
-        assert!(e.brush.is_some() && e.cue(&r,15,"SPACE").contains("POLE"));
+        assert!(e.brush.is_some() && e.clip(15)==Some("Pole"));
         assert_eq!((e.next,e.hits),(5,0));
         assert!(r.vx*side<0. && r.vz<19. && r.grounded && !r.fallen);
         let grade=surface(x,r.z,false);

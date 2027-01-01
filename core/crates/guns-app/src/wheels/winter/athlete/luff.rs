@@ -170,7 +170,7 @@ fn real_ribs_tuck_then_surge_past_the_harness() {
         let mount=p.torso_b.map(p.shoulder_c,0.,-0.10,0.095);
         let c=canopy(r,&p,m,t,mount);
         if tick<=540 {
-            assert_ne!(f.stall_cue(r),Some("WING REFILLING"),"still pulling on tick {tick}");
+            assert_ne!(f.stall_cue(r),Some("Let the wing fill"),"still pulling on tick {tick}");
         }
         let width=c.prof[32][0].sub(c.prof[0][0]).dot(c.wing_b.r);
         // Compare the wind and collision envelope with the top skin a
@@ -200,11 +200,11 @@ fn real_ribs_tuck_then_surge_past_the_harness() {
         }
         if tick==540 {
             assert!(width<trim*0.82 && width>trim*0.68 && tip.1>0.20 && crown.2< -1.);
-            assert!(f.stall_cue(r).unwrap().starts_with("STALL"));
+            assert_eq!(f.stall_cue(r),Some("Release brakes"));
             assert!(sail.flutter().iter().all(|v|*v>0.68));
             println!("luff span {trim:.2} to {width:.2} m, sink {:.2} m/s", -r.vy);
         }
-        if tick==564 {assert_eq!(f.stall_cue(r),Some("WING REFILLING"));}
+        if tick==564 {assert_eq!(f.stall_cue(r),Some("Let the wing fill"));}
         if tick>540 {forward=forward.max(crown.2);}
         if tick==960 {
             assert!(width>trim*0.97 && f.stall_cue(r).is_none());

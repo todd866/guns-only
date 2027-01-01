@@ -50,8 +50,8 @@ stays on while you browse or wait for a reply. The other player can keep driving
 stop and press Down to join, or press B to pass. Brake with LT going forward
 or RT in reverse. Keep holding the brake while you decide. The car stays
 stopped even if the invitation goes away. Release and press again to change
-direction. A still gets you out of the car
-when the list is closed. If you were holding a trigger when the list closed or
+direction. With the list closed, A gets you out of the car wherever the
+prompt names the road. If you were holding a trigger when the list closed or
 your partner passed, release both triggers before driving. A driver who passes
 can keep driving. Returning from the game puts each driver back in their car.
 
@@ -179,6 +179,16 @@ back. On foot the first press gets you into your car as usual.
 On a shared road trip, getting out leaves the route with the parked car. The other
 driver can keep following their own route. A road sprint clock keeps running while
 you walk, but only a car with its driver inside can earn a gate.
+
+## Ski together from the road
+
+On a drive together, follow the blue mountain marker to the Hilltop ski bus or
+the Alyeska day lodge. Stop and the prompt names the stop. Either player can
+press A to invite. The other player presses Down in a stopped car or A on foot
+to join, or B to pass. If both press A together, the trip starts at once.
+If your partner is browsing Games, A still gets you out. Close both lists to ask.
+On foot, step away from the cars so the stop can be named. The stop you invite
+from decides where you both start. B brings both back to their parked cars.
 
 ## Ski together from the base
 

@@ -485,8 +485,8 @@ fn every_car_put_down_stays_above_the_ground_and_clear_of_what_stands_there() {
     let mut checked = 0;
     for (place, at, heading) in [("a road", road.0, road.1), ("a slope", hill, deg(20.0))] {
         for speed in [0.0, 15.0, 40.0] {
-            for from in cars::ORDER {
-                for to in cars::ORDER.iter().filter(|to| **to != from) {
+            for from in cars::RING {
+                for to in cars::RING.iter().filter(|to| **to != from) {
                     let mut w = Wheels::free_drive(&*LAND, None);
                     let near = guns_app::wheels::highway::snap_to_road(at, heading, &*LAND).filter(|_| place == "a road").map_or((at, heading), |(p, h, _)| (p, h));
                     w.stand(near.0, near.1, &*LAND);
@@ -515,7 +515,9 @@ fn every_car_put_down_stays_above_the_ground_and_clear_of_what_stands_there() {
                     }
                     // And it stays there for a second, with nobody touching anything.
                     seconds(&mut w, &DeviceInput::default(), 1.0, &country);
-                    assert!(buried(&w) >= -0.06, "{place} {from:?} to {to:?} at {speed}: sank under the ground by {:.2} m", -buried(&w));
+                    // A snowmobile lies as deep in powder as its belt presses it, and no other machine goes under at all.
+                    let deep = if *to == Which::Snowmobile && place == "a slope" { guns_flight::car::sled::sink(w.car.speed()) } else { 0. };
+                    assert!(buried(&w) >= -0.06 - deep, "{place} {from:?} to {to:?} at {speed}: sank under the ground by {:.2} m", -buried(&w));
                     assert!(clear(&w, &about), "{place} {from:?} to {to:?} at {speed}: sank into something");
                     assert!(w.car.att.up().y > 0.8, "{place} {from:?} to {to:?} at {speed}: on its side");
                     checked += 1;
@@ -523,7 +525,7 @@ fn every_car_put_down_stays_above_the_ground_and_clear_of_what_stands_there() {
             }
         }
     }
-    assert_eq!(checked, 2 * 3 * 11 * 10);
+    assert_eq!(checked, 2 * 3 * 12 * 11);
 }
 
 /// The pause page at the wheel, for whoever holds whatever, with one driver and with two.
@@ -840,7 +842,7 @@ fn a_new_car_stands_where_it_is_put_and_does_not_drop() {
     for _ in 0..240 {
         w.tick(&*LAND, None, &[]);
     }
-    for _ in cars::ORDER {
+    for _ in cars::RING {
         let next = cars::step(w.which, Way::On);
         w.step_car(Way::On, &*LAND);
         assert_eq!(w.which, next);

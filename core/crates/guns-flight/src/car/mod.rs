@@ -8,6 +8,7 @@ mod collision;
 mod gearbox;
 pub use gearbox::REDLINE as RALLY_REDLINE;
 pub mod makes;
+pub mod sled;
 pub mod tow;
 
 pub use makes::Make;
@@ -256,6 +257,7 @@ pub struct Car {
     pub pulled: Option<(V3, V3)>,
     /// How it is helped out of a slide, radians a second each second.
     kind: f64,
+    pub lean: f64,
 }
 
 /// Less grip than this and it is not paved.
@@ -486,7 +488,7 @@ impl Car {
         Car { make, pos, att, vel: V3::ZERO, spin: V3::ZERO, wheels, steer: 0.0, push: 0.0, pressure: 0.0, charge: 1., combustion: 0., regen: 0.,
             release: 0.,
             gearbox: std::ptr::eq(make,&makes::RALLY).then(gearbox::Gearbox::default),
-            hit: 0.0, pulled: None, kind: 0.0 }
+            hit: 0.0, pulled: None, lean: 0., kind: 0.0 }
     }
 
     /// Under a strong lift the following car needs the same warning
@@ -701,6 +703,10 @@ impl Car {
                 * smoothstep(yaw,0.08,0.35)*smoothstep(pedals.steer.abs(),0.05,0.25)
                 * (1.-smoothstep(pedals.service(),0.,0.15));
             rate *= 1. + 0.45*catch;
+        }
+        if std::ptr::eq(m,&makes::SNOWMOBILE) {
+            self.lean += (pedals.steer*smoothstep(speed.abs(),0.,6.)-self.lean)*DT*7.;
+            wanted += (self.lean-pedals.steer)*most*0.5;
         }
         self.steer = approach(self.steer, wanted, rate * DT);
         // Braking cancels any residual drive, including a short tap followed
@@ -1101,6 +1107,11 @@ impl Car {
             // A little of the tyres' push goes in higher up than the road, which is what a bar between the springs does.
             twist = twist + arm.cross(n * load) + (arm + up * (m.stiff * m.high)).cross(push);
         }
+        if !airborne && std::ptr::eq(m,&makes::SNOWMOBILE) {
+            // A rider hanging off the inside loads the edge and carves with the belt.
+            let bite=self.wheels.iter().map(|w| w.loose*w.load).sum::<f64>();
+            twist += (up*0.046-forward*0.18)*(bite*self.lean);
+        }
         self.regen = 0.;
         if electric && !airborne {
             // Integrate road work after tyre saturation. Rolling resistance,
@@ -1116,7 +1127,8 @@ impl Car {
             self.charge = (self.charge+(0.71*recover-motor/0.91)*STEP/(kwh*3_600_000.)).clamp(0.,1.);
         }
         // Only a full jump gives the driver pitch control in the air.
-        if airborne {
+        let sled = std::ptr::eq(m,&makes::SNOWMOBILE);
+        if airborne && !sled {
             twist -= self.att.right() * reaction;
         }
         if let Some((pull, at)) = self.pulled {
@@ -1130,7 +1142,13 @@ impl Car {
         let [a, b, c] = m.lazy;
         w.y += self.kind * STEP;
         // It may go up on two wheels, and then it comes down on four: nobody here has to be pulled out of a car.
-        if up.y < 0.85 {
+        if sled && up.y<0.55 {
+            // Recover even when resting exactly upside down.
+            let axis=self.att.unrotate(up.cross(V3::UP)).unit_or(V3::FORWARD);
+            w += (axis*35.-w*6.)*STEP;
+        } else if sled && airborne {
+            w *= 1.-10.*STEP;
+        } else if up.y < 0.85 {
             let back = self.att.unrotate(up.cross(V3::UP));
             w = w + back * (9.0 * STEP / 0.5) - v3(w.x, 0.0, w.z) * (2.5 * STEP);
         }

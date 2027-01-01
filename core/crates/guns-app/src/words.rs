@@ -244,6 +244,9 @@ pub(crate) fn kart_place(place: usize) -> String { place.to_string() }
 pub const TANDEM: &str = "ATTACK HELICOPTER";
 pub const LOW_FLIGHT: &str = "LOW FLIGHT";
 
+pub const SLED:&str="SNOWMOBILE";
+pub const RIDE_SLED:&str="RIDE SNOWMOBILE";
+
 #[cfg(test)]
 mod tests {
     use super::*;

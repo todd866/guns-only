@@ -71,16 +71,6 @@ pub(super) enum Miss {
     Flip,
     Impact,
 }
-impl Miss {
-    pub(super) fn hint(self)->&'static str {
-        match self {
-            Self::Spin=>"SIDEWAYS   /   RELEASE IN THE GREEN",
-            Self::Flip=>"SHORT ROTATION   /   START THE FLIP EARLIER",
-            Self::Impact=>"HARD LANDING   /   TRY LESS SPEED",
-            Self::None=>"GETTING UP",
-        }
-    }
-}
 pub(super) fn judge(spin:f64,flip:i32,phase:f64,hard:bool)->Miss {
     if hard {Miss::Impact}
     else if flip!=0 && TAU-rotation(phase)>FLIP_WINDOW {Miss::Flip}
@@ -140,7 +130,10 @@ pub(super) struct Line {
 fn lip_grade(r:&Rider,dz:f64)->f64 {
     if (r.x+205.).abs()>=hill::BYPASS {return dz}
     let Some(lip)=hill::JUMPS.into_iter().find(|&lip|(0.0..0.1).contains(&(lip-r.z))) else {return dz};
-    (hill::height(r.x,lip)-hill::height(r.x,lip-0.2))*5.
+    let face=(hill::height(r.x,lip)-hill::height(r.x,lip-0.2))*5.;
+    // A rider creeping over the crest can tip onto the drop. Blend
+    // continuously into the takeoff tangent as speed builds.
+    guns_core::math::lerp(dz,face,guns_core::math::smoothstep(r.vz,0.,2.))
 }
 
 impl Line {
@@ -188,8 +181,9 @@ impl Line {
     pub fn posture(&self,r:&Rider,air:u32,park:bool,grade:&mut [f64;2])->(f64,f64) {
         use guns_core::math::{lerp,smoothstep};
         if r.grounded {
-            if !park || r.vz<2. || r.fallen {return (0.,0.)}
+            if !park || r.fallen {return (0.,0.)}
             grade[1]=lip_grade(r,grade[1]);
+            if r.vz<2. {return (0.,0.)}
             let z=hill::JUMPS.iter().copied().find(|&z|z>=r.z);
             let Some(z)=z else{return (0.,0.)};
             let t=(z-r.z)/r.vz;
@@ -198,7 +192,15 @@ impl Line {
                 *smoothstep(r.vz,2.,9.)*smoothstep(t,0.04,0.23)*(1.-smoothstep(t,0.23,0.56));
             return (0.,load)
         }
-        let rise=smoothstep(f64::from(air),0.,18.);
+        let mut rise=smoothstep(f64::from(air),0.,18.);
+        // A low hop across a banked shoulder can leave the downhill
+        // rail beside the crest. Level the equipment only as the base
+        // has room to roll, then match the bevel again on touchdown.
+        if park && self.launch_grade[0].abs()>0.06 {
+            let clearance=r.y-hill::height(r.x,r.z);
+            let bank=smoothstep(self.launch_grade[0].abs(),0.06,0.35);
+            rise*=lerp(1.,smoothstep(clearance,0.05,0.68),bank);
+        }
         let Some(landing)=self.contact_grade else {
             *grade=self.launch_grade;
             return (rise,0.)
@@ -288,6 +290,7 @@ fn routine(local:usize,index:usize)->Trick {
     };
     Trick {spin,flips,grab,switch:false,grip:Grip::Standard}
 }
+#[cfg(test)]
 pub(super) fn preview(local:usize)->u32 {
     let mut line=Line::default();
     let (mut chain,mut switch,mut total)=(0,false,0);

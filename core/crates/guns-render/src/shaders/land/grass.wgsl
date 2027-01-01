@@ -164,7 +164,7 @@ fn contact_quad(vi: u32, at: vec2f, ground: f32, climb: vec2f, radius: f32, heig
     if (scale <= 0.) { return nowhere; }
     let size = (0.09 + 0.28*kind*kind + 0.12*scree + 0.32*alpine*kind*kind*kind) * scale;
     if (CONTACT) {
-      return contact_quad(vi,at,ground,climb,size*1.6,0.52*size,0.50*detail);
+      return contact_quad(vi,at,ground,climb,size*1.6,0.52*size,mix(0.50,0.24,winter_at(place))*detail);
     }
     let turn = jitter.x * 6.283;
     let rx = size * (0.81 + 0.57*jitter.y);
@@ -179,9 +179,13 @@ fn contact_quad(vi: u32, at: vec2f, ground: f32, climb: vec2f, radius: f32, heig
     let peak = vec3f(centre.x, dot(climb,centre) + relief, centre.y);
     let cap = select(vertex % 3u == 2u,vertex % 5u == 4u,close);
     var local = select(select(left,right,vertex % 3u == 1u),peak,cap);
-    var n = normalize(cross(peak-left,right-left));
-    var light = select(0.38,0.98,cap);
     var contact = select(0.,1.,cap);
+    // Which way the stone faces as a whole, without its edges: out at the foot, up at the top.
+    let ground_up = normalize(vec3f(-climb.x,1.,-climb.y));
+    var round = vec3f(local.xz-centre,0.).xzy/size;
+    // A drift begins level with the snow round it, and a bare stone does not.
+    let cold = winter_at(place);
+    var steep = select(mix(1.15,0.10,cold),0.,cap);
     if (close) {
       let point = vertex % 5u;
       // Lift the shoulders towards a broken plateau. Each shoulder
@@ -190,24 +194,20 @@ fn contact_quad(vi: u32, at: vec2f, ground: f32, climb: vec2f, radius: f32, heig
       let l = mix(left,peak,0.31) + lift*(0.24 + 0.34*chance(h ^ (face*0x9E3779B1u)));
       let r = mix(right,peak,0.31) + lift*(0.24 + 0.34*chance(h ^ (((face+1u)%5u)*0x9E3779B1u)));
       local = array(left,right,l,r,peak)[point];
-      let side_n = normalize(cross(l-left,right-left));
-      let top_n = normalize(cross(peak-l,r-l));
-      n = normalize(mix(n,select(side_n,top_n,point>=2u),detail));
       if (point == 2u || point == 3u) {
         // Start at the same 31% along the coarse face in both colour
         // and position. Expose the broken upper surface as it rises.
         let height = local.y-dot(climb,local.xz);
         contact = mix(0.31,smoothstep(-0.025,0.20*size,height),detail);
-        light = mix(0.38 + 0.31*(0.98-0.38),0.81,detail);
+        steep = mix(0.79,0.62,cold);
       }
+      round = vec3f(local.x-centre.x,0.,local.z-centre.y)/size;
     }
     let p = vec3f(at.x,ground-frame.eye.y,at.y) + local;
-    let tone = mix(vec3f(0.072,0.081,0.104),vec3f(0.251,0.213,0.175),chance(h >> 7u));
-    // Sunlight as well as skylight is occluded where the slab is
-    // embedded. Let the shoulder catch the light above the dark foot.
-    let stone = snowed(tone,n.y,0.78 * select(1.0, coast_cold(place), PACIFIC)) * (0.27+0.73*contact);
     let sun = open_sun_light(p) * past_hills(outlook(place),ground);
-    return V(frame.view_proj * vec4f(p,1.),p,shown(stone,n,normalize(p),sun,0.,light),stone * sky_light(n)*light,vec4f(0.));
+    // The stone is lit where it is drawn: see `stone_lit`.
+    return V(frame.view_proj * vec4f(p,1.),p,sun,normalize(ground_up + round*steep),
+      vec4f(chance(h >> 7u),contact,dot(round.xz/max(length(round),0.02),SWEPT)*select(1.,0.,cap && !close),STONE + 0.98*cold));
   }
   // Deep snow leaves a few dry stalks standing out of it.
   let snowy = winter_at(place) > select(0.0, chance(h >> 9u), PACIFIC);
@@ -393,9 +393,48 @@ fn contact_quad(vi: u32, at: vec2f, ground: f32, climb: vec2f, radius: f32, heig
     color * sky_light(n) * open,vec4f(uv_leaf,leafy-fan,select(select(dry,0.58+0.42*dry,arid),-1.-dry,willow)));
 }
 
+// A stone hands over the sun that reaches it, which way it faces as a whole, and then its tone, how far up it this is, how far
+// into the wind, and the snow.
+const STONE = 4.;
+const SWEPT = vec2f(0.80,0.60);
+
+// Lit at every pixel, by its own broken faces. In winter the wind keeps one side bare, and the snow lies over the rest of it as a
+// smooth drift that runs out into the ground.
+fn stone_lit(in: V, along: vec3f, down: vec3f, lit: f32) -> vec3f {
+  let tone = in.foliage.x;
+  let up = in.foliage.y;
+  var face = normalize(cross(along,down) + vec3f(0.,1e-9,0.));
+  face *= select(1.,-1.,dot(face,in.p) > 0.);
+  let whole = normalize(in.shaded);
+  // One sample, seen from above or from the side that this face is nearest to, so that it draws out on none of them.
+  let way = abs(face);
+  let at = vec3f(in.p.x+frame.eye.x, in.p.y+frame.eye.w, in.p.z+frame.eye.z);
+  let above = way.y > 0.72;
+  let across = way.x > way.z;
+  let uv = select(select(at.xy,at.zy,across),at.xz,above)/1.7;
+  let du = select(select(along.xy,along.zy,across),along.xz,above)/1.7;
+  let dv = select(select(down.xy,down.zy,across),down.xz,above)/1.7;
+  let grain = textureSampleGrad(tops,repeats,uv,du,dv);
+  let bare = smoothstep(0.02,0.40,in.foliage.z + 0.9*(grain.r-0.5)) * (1.-smoothstep(0.66,1.02,up + 0.5*(grain.g-0.5)));
+  let snow = saturate((in.foliage.w-STONE)/0.98) * (1.-bare);
+  let rock = mix(vec3f(0.072,0.081,0.104),vec3f(0.251,0.213,0.175),tone) * (0.50 + 0.98*grain.r);
+  let bump = 1.-2.*grain.ba;
+  let rough = select(select(vec3f(bump,0.),vec3f(0.,bump.y,bump.x),across),vec3f(bump.x,0.,bump.y),above);
+  let n = normalize(mix(normalize(mix(whole,face,0.66) + 0.34*rough),whole,snow));
+  // The foot of bare stone is dark where it goes into the ground. A drift has no foot.
+  let open = mix(0.30+0.70*up,1.,snow);
+  let albedo = mix(rock,SNOW*(0.80+0.08*grain.r),snow);
+  // In the beam a stone and its drift get the same light as the bank below them.
+  var lamps = vec3f(0.);
+  if (driving_dark() > 0.) { lamps = headlamps(in.p)*open; }
+  return albedo * (in.color * lit * max(dot(n,frame.sun.xyz),0.) * mix(0.55+0.45*up,1.,snow) + sky_light(n)*open + lamps);
+}
+
 @fragment fn fs(in: V) -> @location(0) vec4f {
   let shade = textureSampleLevel(paint, blended, (in.p.xz - land.paint.xy) * land.paint.z + 0.5, 0.0).r;
   let lit = (1.0 - shade) * jet_shadow(in.p);
+  let along = dpdx(in.p);
+  let down = dpdy(in.p);
   var color = mix(in.shaded,in.color,lit);
   // Keep the leaf pattern attached to the bough as the wind moves it.
   // Sample the existing sheet only for foliage. Merge the small gaps
@@ -403,6 +442,7 @@ fn contact_quad(vi: u32, at: vec2f, ground: f32, climb: vec2f, radius: f32, heig
   let uv = in.foliage.xy;
   let dx = dpdx(uv);
   let dy = dpdy(uv);
+  if (in.foliage.w > 0.5*STONE) { return vec4f(through_air(stone_lit(in,along,down,lit),in.p),1.); }
   if (in.foliage.z < 0.) {
     // Two tapered cuts leave a long centre blade and shorter side tips.
     // Fade the slots before they narrow below a pixel on a moving camera.

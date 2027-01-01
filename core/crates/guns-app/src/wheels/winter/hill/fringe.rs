@@ -36,10 +36,13 @@ pub(super) fn plant(m:&mut Mesh,xs:&[f64],zs:&[f64],rows:&[Vec<V3>]) {
                     let yaw=std::f64::consts::TAU*rand();
                     let rim=|angle:f64|v3(px+cos(angle)*r,y-r,pz+sin(angle)*r);
                     let snow=(0.19+0.67*rand()) as f32*(1.-0.44*far as f32);
+                    // Keep the three face draws in the seeded sequence.
+                    let caps=[rand(),rand(),rand()];
+                    if super::super::village::under_eaves(px,pz,r) {continue}
                     let mut last=rim(yaw);
-                    for k in 1..=3 {
+                    for (k,light) in (1..=3).zip(caps) {
                         let next=rim(yaw+f64::from(k)*(std::f64::consts::TAU/3.));
-                        let cap=snow*(0.27+0.73*rand() as f32);
+                        let cap=snow*(0.27+0.73*light as f32);
                         let frost=|t:f32|[0.016+t*0.83,-0.048-t*0.91,0.057+t];
                         m.tinted_tri([last,tip,next],[frost(0.),frost(cap),frost(0.14*cap)]);
                         last=next;
