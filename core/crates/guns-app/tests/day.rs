@@ -4,7 +4,7 @@
 use guns_app::foot::check;
 use guns_app::foot::guest::Guest;
 use guns_app::inbox::{TRIAL, mail::pack};
-use guns_app::{App, Floor, Go, Land, Page, Plain, Terrain, Told};
+use guns_app::{App, Floor, Go, Land, Page, Plain, Terrain};
 use guns_core::{Device, DeviceInput, button};
 use guns_render::guns_world::{Ground, Pack, roads::Roads, towns::Towns};
 use std::sync::{Arc, LazyLock};
@@ -47,9 +47,10 @@ impl Player {
         self.wait(20);
     }
     fn line(&mut self, name: &str) {
-        let down = Told::down_to(&self.app.told(), name);
-        (0..down.abs()).for_each(|_| self.press(if down > 0 { button::DOWN } else { button::UP }));
-        self.press(button::A);
+        // With the ring and the middle alone, through settings where the line is now.
+        for step in self.app.way(name) {
+            self.press(if step.is_choose() { button::A } else { step.button() });
+        }
     }
     /// Out of the mail, however deep in it he is.
     fn out(&mut self) {
@@ -63,7 +64,9 @@ impl Player {
     }
     fn begin(saved: &str) -> Player {
         let mut p = Player::new(saved);
-        assert!(p.menu().contains(&"day".to_string()));
+        // The day is in settings now, behind IN THIS GAME, and the ring and the middle reach it.
+        p.press(button::MENU);
+        assert!(p.app.way("day").len() > 1);
         p.line("day");
         p
     }
@@ -151,7 +154,9 @@ fn a_whole_day() {
     assert!(p.app.on_foot().is_none() && p.app.page() == Page::Flying);
     p.wait(60 * 70);
     // It is offered, and he can go on as he is.
-    let menu = p.menu();
+    // The day's lines are in settings now, behind IN THIS GAME.
+    p.menu();
+    let menu = p.app.menu_kept();
     assert!(menu.contains(&"day".to_string()) && menu.contains(&"endday".to_string()) && !menu.contains(&"flight".to_string()), "{menu:?}");
     p.line("day");
     let foot = p.app.on_foot().expect("on the ground again");
@@ -176,7 +181,8 @@ fn it_goes_on_another_time() {
     // Something else in between, and then on with it.
     let mut p = Player::new(&format!("{NORTH}sample 1 step 2\n"));
     assert!(p.app.on_foot().is_none());
-    assert!(p.menu().contains(&"day".to_string()));
+    p.press(button::MENU);
+    assert!(p.app.way("day").len() > 1);
     p.line("day");
     assert!(goes_to(&p.app, "own-jet"));
 }
@@ -256,8 +262,10 @@ fn nobody_has_to() {
     p.press(button::A);
     assert!(p.app.on_foot().is_none() && p.app.page() == Page::Flying);
     p.app.fly_to(Go::KnikArm, &DeviceInput::default());
-    let menu = p.menu();
-    assert!(menu.contains(&"day".to_string()) && !menu.contains(&"endday".to_string()));
+    // The day is a line of settings now, behind IN THIS GAME; the end of it is not there while its flight is still to come.
+    p.menu();
+    let kept = p.app.menu_kept();
+    assert!(kept.contains(&"day".to_string()) && !kept.contains(&"endday".to_string()), "{kept:?}");
     // Over the other country it waits for this one.
     let mut app = App::new(Box::new(Plain), b"begun yes\n", false);
     app.advance(0.0, &DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() });

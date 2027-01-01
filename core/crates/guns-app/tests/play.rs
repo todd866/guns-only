@@ -2,7 +2,7 @@
 
 use guns_app::flight::Begin;
 use guns_app::runway::Runway;
-use guns_app::{App, Land, Go, Page, Plain, Told};
+use guns_app::{App, Land, Go, Page, Plain, Way};
 use guns_core::{Device, DeviceInput, Frame, button, key, v3};
 
 /// Somebody who has had the first flight, and somebody who wants no help either.
@@ -62,10 +62,11 @@ fn back_pauses_resumes_and_belongs_to_the_system_only_on_the_title() {
     p.press(button::MENU);
     assert_eq!(p.app.page(), Page::Flying);
 
-    // "End flight" is the last line of the menu.
+    // The main menu is the last line but one of the page, and the ring and the middle reach it.
     p.press(button::MENU);
-    (0..10).for_each(|_| p.press(button::DOWN));
-    p.press(button::A);
+    for step in p.app.way("end") {
+        p.press(if step.is_choose() { button::A } else { step.button() });
+    }
     assert_eq!(p.app.page(), Page::Title);
     assert!(back(&mut p));
     p.press(button::A);
@@ -207,7 +208,8 @@ fn settings_say_what_is_used_and_the_rest_is_behind_more() {
     AtMenu(&mut p, false).line("comfort");
     let names = |p: &Player| p.app.told().into_iter().map(|t| t.name).collect::<Vec<_>>();
     let says = |p: &Player, name: &str| p.app.told().iter().find(|t| t.name == name).map(|t| t.says.clone());
-    let used = ["back to the menu", "view", "sound", "what everything does", "coaching", "text", "units", "more"];
+    // The main menu and the credits are the last lines.
+    let used = ["back to the menu", "view", "sound", "what everything does", "coaching", "text", "units", "in this game", "more", "credits"];
     assert_eq!(names(&p), used.map(String::from));
     let seat = says(&p, "view").unwrap();
     assert!(seat.starts_with("FROM THE SEAT, ") && says(&p, "coaching").unwrap() == "ON", "{seat}");
@@ -232,10 +234,10 @@ fn settings_say_what_is_used_and_the_rest_is_behind_more() {
     for name in rest_is {
         assert!(rest.contains(&name.to_string()), "{rest:?}");
     }
-    // Out of it by its own line, with MORE lit; and so to the menu.
+    // Out of it by its own line, with MORE lit, under IN THIS GAME; and so to the menu.
     AtMenu(&mut p, false).line("back");
-    assert_eq!(names(&p)[7], "more");
-    assert!(p.app.told()[7].lit);
+    assert_eq!(names(&p)[8], "more");
+    assert!(p.app.told()[8].lit);
     p.press(button::MENU);
     assert!(p.app.page() == Page::Paused);
 }
@@ -407,8 +409,10 @@ fn a_flight_is_heard_from_where_it_is_seen_and_a_pause_is_not() {
 
     // The title shows a jet flying, until the app is left.
     p.frames(2, pad());
-    (0..10).for_each(|_| p.press(button::DOWN));
-    p.press(button::A);
+    // The last line but one of the page.
+    for step in p.app.way("end") {
+        p.press(if step.is_choose() { button::A } else { step.button() });
+    }
     assert_eq!((p.app.page(), p.app.heard().playing), (Page::Title, 1.0));
     p.app.suspend();
     assert_eq!(p.app.heard().playing, 0.0);
@@ -419,7 +423,11 @@ fn the_volume_is_in_the_menu_and_is_remembered() {
     let mut p = Player::new(BEEN);
     p.frames(2, pad());
     p.press(button::MENU);
-    (0..Told::down_to(&p.app.told(), "sound")).for_each(|_| p.press(button::DOWN));
+    // Sound is on the first page of settings now.
+    let way = p.app.way("sound");
+    for step in &way[..way.len() - 1] {
+        p.press(if step.is_choose() { button::A } else { step.button() });
+    }
     p.press(button::LEFT);
     p.press(button::LEFT);
     assert!((p.app.heard().volume - 0.64).abs() < 1e-6);
@@ -518,9 +526,16 @@ impl Menus for AtMenu<'_> {
 impl AtMenu<'_> {
     /// However many lines down it is, up to it and no further.
     fn to(&mut self, name: &str) {
-        let down = Told::down_to(&self.0.app.told(), name);
-        for _ in 0..down.abs() {
-            self.push(if down > 0 { (key::DOWN, button::DOWN) } else { (key::UP, button::UP) });
+        // The line may be on a page behind this one: in settings. Every press but the last is on the way.
+        let way = self.0.app.way(name);
+        for step in &way[..way.len() - 1] {
+            self.push(match step {
+                Way::Down => (key::DOWN, button::DOWN),
+                Way::Up => (key::UP, button::UP),
+                Way::Right => (key::RIGHT, button::RIGHT),
+                Way::Back => (key::ESCAPE, button::B),
+                Way::Choose => (key::ENTER, button::A),
+            });
         }
     }
     fn push(&mut self, (k, b): (u32, u32)) {

@@ -249,6 +249,8 @@ pub struct Exploration {
     /// Active discovery banner, if any.
     pub notice: Option<Notice>,
     /// Current map HUD display mode.
+    pub(crate) places: Option<super::places::Places>,
+    pub(super) fade_in: f64,
     pub map_view: MapView,
     /// Last town announced so we don't repeat banners while driving inside one town.
     last_town: Option<usize>,
@@ -290,6 +292,8 @@ impl Default for Exploration {
             at_lookout: None,
             lookout_dwell: 0.0,
             notice: None,
+            places: None,
+            fade_in: 0.,
             map_view: MapView::Mini,
             last_town: None,
             dirty: false,
@@ -466,10 +470,8 @@ impl Exploration {
         let mut out = Vec::new();
 
         let mut put = |shape, x, z, heading, tint| {
-            out.push(Body {
-                shape, at: v3(x, land.height(x, z), z), turn: Quat::from_heading_pitch_bank(heading, 0.0, 0.0),
-                scale: 1.0, tint, pose: [0.0; 4], vel: V3::ZERO,
-            });
+            let (at, turn) = super::doors::stood(shape, x, z, heading, land);
+            out.push(Body { shape, at, turn, scale: 1.0, tint, pose: [0.0; 4], vel: V3::ZERO });
         };
         for (i, lo) in LOOKOUTS.iter().enumerate() {
             if sq(lo.at[0] - eye.x) + sq(lo.at[1] - eye.z) > REACH_SQ { continue; }

@@ -34,37 +34,60 @@ def routing : IO Unit := do
               let (protect, clear) := route s e m p u a
               IO.println s!"{protect} {clear} {capacity e} {winner u a}"
 
-namespace Drive
--- The pause page at the wheel: never more than eight lines, always in one order, with one driver or with two.
--- `again` stands in the rally's place inside a game begun from the drive: the way out of the game, to go on driving.
+namespace Pause
+-- The pause page, in anything that is played: never more than five lines, each with its picture, RESUME first and
+-- SETTINGS last, with the main menu before it: the way to something else is in the same place whatever is played. `drive`
+-- puts the player on the road in the car that was last driven, where it was left. The rest of
+-- what stood there is in settings, in the part for what is being played.
+inductive Kind where
+  | wheels | fight | other
+  deriving DecidableEq, Repr
+
 inductive Row where
-  | resume | car | map | rally | weather | radio | settings | home
-  | swap | solo
-  | again
+  | resume | again | car | map | drive | newFight | home | settings
   deriving DecidableEq, Repr
 open Row
 
--- `game`: something is going on that was begun from the drive: a game, a race, a route, the base. `two`: two drivers.
--- `again` stands where the rally does: the way back to plain driving. With two it is always there, with their seats, and
--- the map, the weather and the rally give way to them.
-def rows (game two : Bool) : List Row :=
+def rows : Kind → List Row
+  | Kind.wheels => [resume, car, map, home, settings]
+  | Kind.fight => [resume, newFight, drive, home, settings]
+  | Kind.other => [resume, again, drive, home, settings]
+
+theorem five_lines (k : Kind) :
+  (rows k).length = 5 ∧ (rows k).head? = some resume ∧ (rows k).getLast? = some settings ∧ (rows k)[3]? = some home := by
+  cases k <;> decide
+
+-- The old page at the wheel, by the old rules, to show that nothing on it is lost: `before` is what stood there.
+inductive Old where
+  | resume | restart | car | map | rally | weather | radio | settings | home
+  | swap | solo
+  deriving DecidableEq, Repr
+
+def before (game two : Bool) : List Old :=
   if two then
-    [resume, car, again, radio, settings, swap, solo, home]
+    [Old.resume, Old.car, Old.restart, Old.radio, Old.settings, Old.swap, Old.solo, Old.home]
   else
-    [resume, car, map, if game then again else rally, weather, radio, settings, home]
+    [Old.resume, Old.car, Old.map, if game then Old.restart else Old.rally, Old.weather, Old.radio, Old.settings, Old.home]
 
-theorem in_order (g p : Bool) :
-  (rows g p).length = 8 ∧ (rows g p).head? = some resume ∧ (rows g p).getLast? = some home ∧
-  car ∈ rows g p ∧ radio ∈ rows g p ∧ settings ∈ rows g p ∧
-  (swap ∈ rows g p ↔ p = true) ∧ (solo ∈ rows g p ↔ p = true) ∧
-  (weather ∈ rows g p ↔ p = false) ∧ (rally ∈ rows g p ↔ (g = false ∧ p = false)) ∧
-  (again ∈ rows g p ↔ (g = true ∨ p = true)) ∧ (map ∈ rows g p ↔ p = false) := by
-  cases g <;> cases p <;> decide
+/-- Still on the page. --/
+def onPage : Old → Bool
+  | Old.resume | Old.car | Old.map | Old.home | Old.settings => true
+  | _ => false
 
--- No line is there twice, and nothing on the page speaks of the mail, a day, the credits or the end of a flight.
-theorem nothing_twice (g p : Bool) :
-  (rows g p).count radio = 1 ∧ (rows g p).count settings = 1 ∧ (rows g p).count again ≤ 1 := by
-  cases g <;> cases p <;> decide
+/-- In settings, in the part for this game. --/
+def inSettings : Old → Bool
+  | Old.restart | Old.rally | Old.weather | Old.radio | Old.swap | Old.solo => true
+  | _ => false
+
+theorem nothing_lost (_g _p : Bool) (r : Old) (h : r ∈ before _g _p) : onPage r ∨ inSettings r := by
+  cases _g <;> cases _p <;> simp [before] at h <;> rcases h with h | h | h | h | h | h | h | h <;>
+    simp [h, onPage, inSettings]
+
+-- The seats and leaving, two lines before, are one line in settings.
+def players (before : List Old) : Bool := before.any (· ∈ [Old.swap, Old.solo])
+
+theorem players_once (g p : Bool) : players (before g p) = p := by
+  cases g <;> cases p <;> simp [before, players]
 
 def cursor (last current : Nat) (up down : Bool) : Nat :=
   min last ((if up then current - 1 else current) + (if down then 1 else 0))
@@ -74,33 +97,74 @@ theorem bounded (last current : Nat) (u d : Bool) : cursor last current u d ≤ 
 
 def label : Row → String
   | resume => "Resume"
+  | again => "Start again"
   | car => "Car"
   | map => "Map"
-  | rally => "Rally"
-  | weather => "Weather"
-  | radio => "Radio"
-  | settings => "Comfort"
-  | home => "End"
-  | swap => "Seats"
-  | solo => "Leave"
-  | again => "Restart"
+  | home => "Main menu"
+  | drive => "Drive"
+  | newFight => "New fight"
+  | settings => "Settings"
 
 def fixtures : IO Unit := do
-  let bs := [false, true]
-  -- In a game or not, with one driver or two, and whatever else there is.
-  for g in bs do
-    for p in bs do
-      for _b in bs do
-        for _c in bs do
-          let lines := rows g p
-          IO.println (String.intercalate " " (lines.map label))
-          for i in [:lines.length] do
-            IO.println s!"{cursor (lines.length - 1) i true false} {cursor (lines.length - 1) i false true}"
-          -- On the line of the car a turn is taken, and says which way, and the light stays where it is.
-          if let some n := lines.idxOf? car then
-            IO.println s!"1 0 {n}"
-            IO.println s!"1 2 {n}"
-end Drive
+  -- At the wheel, in a fight and anywhere else. In a game or not, with one player or with two, the page is the same.
+  for k in [Kind.wheels, Kind.fight, Kind.other] do
+    let lines := rows k
+    IO.println (String.intercalate " " (lines.map label))
+    for i in [:lines.length] do
+      IO.println s!"{cursor (lines.length - 1) i true false} {cursor (lines.length - 1) i false true}"
+    -- On the line of the car a turn is taken, and says which way, and the light stays where it is.
+    if let some n := lines.idxOf? car then
+      IO.println s!"1 0 {n}"
+      IO.println s!"1 2 {n}"
+end Pause
+
+namespace Seats
+
+/-- What the one line about two players does: change seats, or one of them leaves. --/
+inductive Act where
+  | swap | solo
+  deriving DecidableEq, Repr
+
+-- A paired session can use either physical controller as P1. Identity stays
+-- attached to the player through settings, the front door and a restart.
+-- Losing a device does not remove its reservation. Replacing a device with
+-- a new ID is handled by Couch::stranger, outside this model.
+structure Seats where
+  first : Nat
+  second : Option Nat
+  deriving DecidableEq, Repr
+
+def distinct (s : Seats) : Prop := s.second ≠ some s.first
+
+def choose (s : Seats) (row : Act) (bySecond : Bool) : Seats :=
+  match row, s.second with
+  | Act.swap, some b => ⟨b, some s.first⟩
+  | Act.solo, some b => ⟨if bySecond then b else s.first, none⟩
+  | _, _ => s
+
+theorem swap_twice (s : Seats) (a b : Bool) : choose (choose s Act.swap a) Act.swap b = s := by
+  rcases s with ⟨x, _ | y⟩ <;> rfl
+
+theorem solo_keeps_actor (x y : Nat) (b : Bool) :
+    choose ⟨x, some y⟩ Act.solo b = ⟨if b then y else x, none⟩ := rfl
+
+theorem unique_step (s : Seats) (r : Act) (b : Bool) (h : distinct s) :
+    distinct (choose s r b) := by
+  rcases s with ⟨x, _ | y⟩ <;> cases r <;> simp_all [distinct, choose, ne_comm]
+
+def follow (s : Seats) : List (Act × Bool) → Seats
+  | [] => s
+  | (r, b) :: more => follow (choose s r b) more
+
+theorem unique_after_any_path (s : Seats) (steps : List (Act × Bool)) (h : distinct s) :
+    distinct (follow s steps) := by
+  induction steps generalizing s with
+  | nil => exact h
+  | cons pair rest ih =>
+    rcases pair with ⟨r,b⟩
+    exact ih _ (unique_step s r b h)
+
+end Seats
 
 -- The map can close during a frame. The partner's press still belongs to that frame.
 def planner (wasOpen stillOpen owner partner : Bool) : Bool × Bool :=
@@ -123,6 +187,13 @@ theorem same_clock (s m a b : Bool) : (raceStep s m a).1 = (raceStep s m b).1 :=
 
 theorem no_pause_by_parking (m : Bool) : raceStep true m false = (true, false) := rfl
 
+-- One highlight for both drivers. A simultaneous choice commits only once.
+def mapDriver (first second : Bool) : Nat :=
+  if first then 0 else if second then 1 else 2
+
+theorem partner_can_choose : mapDriver false true = 1 := rfl
+theorem one_choice : mapDriver true true = 0 := rfl
+
 def plannerFixtures : IO Unit := do
   let bs := [false, true]
   for a in bs do
@@ -132,6 +203,9 @@ def plannerFixtures : IO Unit := do
           let (dismiss, play) := planner a b c d
           IO.println s!"{dismiss} {play}"
 
+  for a in bs do
+    for b in bs do
+      IO.println s!"{mapDriver a b}"
   for s in bs do
     for m in bs do
       for o in bs do
@@ -180,7 +254,7 @@ theorem oppositeSides (a x : Bool) (h : a ≠ x) :
 
 def main (args : List String) : IO Unit :=
   if args == ["planner"] then plannerFixtures
-  else if args == ["drive"] then Drive.fixtures else do
+  else if args == ["drive"] then Pause.fixtures else do
     routing
     for missing in [:4] do
       for arriving in [:4] do
@@ -196,51 +270,3 @@ def main (args : List String) : IO Unit :=
         for paired in flags do
           for missing in flags do
             IO.println (choicePending start pending paired missing)
-
-namespace Drive
-
-open Row
--- A paired session can use either physical controller as P1. Identity stays
--- attached to the player through settings, the front door and a restart.
--- Losing a device does not remove its reservation. Replacing a device with
--- a new ID is handled by Couch::stranger, outside this model.
-structure Seats where
-  first : Nat
-  second : Option Nat
-  deriving DecidableEq, Repr
-
-def distinct (s : Seats) : Prop := s.second ≠ some s.first
-
-def choose (s : Seats) (row : Row) (bySecond : Bool) : Seats :=
-  match row, s.second with
-  | swap, some b => ⟨b, some s.first⟩
-  | solo, some b => ⟨if bySecond then b else s.first, none⟩
-  | _, _ => s
-
-theorem swap_twice (s : Seats) (a b : Bool) : choose (choose s swap a) swap b = s := by
-  rcases s with ⟨x, _ | y⟩ <;> rfl
-
-theorem solo_keeps_actor (x y : Nat) (b : Bool) :
-    choose ⟨x, some y⟩ solo b = ⟨if b then y else x, none⟩ := rfl
-
-theorem keep (s : Seats) (r : Row) (b : Bool) (h : r ≠ swap) (k : r ≠ solo) :
-    choose s r b = s := by
-  cases r <;> simp_all [choose]
-
-theorem unique_step (s : Seats) (r : Row) (b : Bool) (h : distinct s) :
-    distinct (choose s r b) := by
-  rcases s with ⟨x, _ | y⟩ <;> cases r <;> simp_all [distinct, choose, ne_comm]
-
-def follow (s : Seats) : List (Row × Bool) → Seats
-  | [] => s
-  | (r, b) :: more => follow (choose s r b) more
-
-theorem unique_after_any_path (s : Seats) (steps : List (Row × Bool)) (h : distinct s) :
-    distinct (follow s steps) := by
-  induction steps generalizing s with
-  | nil => exact h
-  | cons pair rest ih =>
-    rcases pair with ⟨r,b⟩
-    exact ih _ (unique_step s r b h)
-
-end Drive

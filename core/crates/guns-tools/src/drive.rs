@@ -2203,7 +2203,9 @@ fn seward(args: &[String]) {
             snap(&mut stage,&mut app,"rovers");
             step(&mut app,8,[0,button::MENU],[0.;2]);
             step(&mut app,8,[0,button::DOWN],[0.;2]);
-            assert_eq!(guns_app::Told::down_to(&app.told(),"leave"),0);
+            // The page opens on RESUME; leaving is one line of settings now, with the seats.
+            assert_eq!(guns_app::Told::down_to(&app.told(),"resume"),0);
+            assert!(app.way("leave").len() > 1, "{:?}", app.menu_kept());
             snap(&mut stage,&mut app,"rover-pause");
             step(&mut app,8,[0,button::MENU],[0.;2]);
             frame(&mut app,10,[button::Y,0],[0.;2],[0.;2],0);
@@ -2613,9 +2615,10 @@ fn seward(args: &[String]) {
                 assert_eq!(app.driving().unwrap().which,Which::Kart);
                 snap(&mut stage,&mut app,"kart-detour");
                 step(&mut app,12,[0,button::MENU],[0.;2]);
-                let n = guns_app::Told::down_to(&app.told(),"end");
-                for _ in 0..n.abs() { step(&mut app,12,[0,if n>0 {button::DOWN} else {button::UP}],[0.;2]); }
-                assert!(app.told().iter().any(|r| r.lit && r.says=="BACK TO HATCHER PASS"));
+                // The way back to the pass stands where the main menu does: the ring and the middle reach it.
+                let way = app.way("end");
+                for s in &way[..way.len() - 1] { step(&mut app,12,[0,if s.is_choose() {button::A} else {s.button()}],[0.;2]); }
+                assert!(app.told().iter().any(|r| r.lit && r.name=="end" && r.says=="BACK TO HATCHER PASS"), "{:?}", app.told());
                 snap(&mut stage,&mut app,"return-to-pass");
                 step(&mut app,12,[0,button::A],[0.;2]);
                 let resumed = app.driving().unwrap();
@@ -2659,9 +2662,8 @@ fn seward(args: &[String]) {
             }
             let mut tap = |app: &mut App, b| frame(app, 18, [b, 0], [0.0; 2], [0.0; 2], 0);
             tap(&mut app, button::MENU);
-            let n = guns_app::Told::down_to(&app.told(), "end");
-            for _ in 0..n.abs() { tap(&mut app, if n > 0 { button::DOWN } else { button::UP }); }
-            tap(&mut app, button::A);
+            // The ring and the middle reach the main menu.
+            for s in app.way("end") { tap(&mut app, if s.is_choose() { button::A } else { s.button() }); }
             let home = app.driving().unwrap();
             if parked {
                 assert!(!home.is_walking() && home.companion().unwrap().person().is_none());
@@ -2727,9 +2729,10 @@ fn seward(args: &[String]) {
         // The second player pauses while the first is still playing.
         step(&mut app, 18, [button::A, button::MENU], [0.0; 2]);
         assert_eq!(app.page(), guns_app::Page::Paused);
-        let steps = guns_app::Told::down_to(&app.told(), "end");
-        for _ in 0..steps.abs() {
-            step(&mut app, 12, [0, if steps > 0 { button::DOWN } else { button::UP }], [0.0; 2]);
+        // The ring and the middle reach the main menu.
+        let way = app.way("end");
+        for s in &way[..way.len() - 1] {
+            step(&mut app, 12, [0, if s.is_choose() { button::A } else { s.button() }], [0.0; 2]);
         }
         step(&mut app, 12, [0, button::A], [0.0; 2]);
         assert_eq!(app.page(), guns_app::Page::Flying);

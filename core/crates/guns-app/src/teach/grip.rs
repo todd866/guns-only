@@ -156,7 +156,7 @@ pub fn way_to_controls(o: &mut Overlay, hold: &Hold, under: f32) {
     };
     let (k, [left, top]) = corner(hold);
     let from = o.mark();
-    o.text(words, [left + 2.0 * k, top + (under + 16.0) * k], Align::Left, 13.0 * k, QUIET);
+    o.text(words, [left + 2.0 * k, top + (under + 21.0) * k], Align::Left, 17.0 * k, QUIET);
     o.shade_since(from, [0.0, 0.0, 0.0, 0.45]);
 }
 

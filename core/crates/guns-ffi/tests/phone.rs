@@ -6,7 +6,7 @@ use guns::glass::{AWAY, On, Phase, Phone as Glass, Sheet, Touch};
 use guns_app::duel::End;
 use guns_app::mission::Stage;
 use guns_app::scripted::{Player, Skill};
-use guns_app::{App, Buttons, Land, Page, Plain, Terrain, Told};
+use guns_app::{App, Buttons, Land, Page, Plain, Terrain};
 use guns_core::math::{cos, sin};
 use guns_core::units::{deg, to_deg};
 use guns_core::{Device, DeviceInput, Held, button};
@@ -115,11 +115,6 @@ impl Thumbs {
         1080.0 / self.sheet.tall
     }
 
-    /// How wide the picture is in overlay units.
-    fn units(&self) -> f32 {
-        self.sheet.wide * self.unit()
-    }
-
     fn touch(&mut self, finger: u32, phase: Phase, on: On, x: f32, y: f32) {
         self.glass.touch(&mut self.app, Touch { finger, phase, on, x, y, time: self.felt });
     }
@@ -154,10 +149,24 @@ impl Thumbs {
         self.line("dogfight");
     }
 
+    /// Out of settings to the pause page: a tap beside the page, as often as there is a page behind the one that is open.
+    fn out(&mut self) {
+        for _ in 0..3 {
+            if self.names().iter().any(|n| n == "comfort") {
+                return;
+            }
+            let [across, up] = guns_app::App::BESIDE;
+            self.tap_at(across, up);
+        }
+        panic!("no pause page behind: {:?}", self.names());
+    }
     /// Chooses a line of whatever list is open: see `App::told`.
     fn line(&mut self, name: &str) {
-        let [across, up] = Told::middle(&self.app.told(), name, self.units());
-        self.tap_at(across, up);
+        // A tap on each page on the way: some lines are in settings now.
+        let taps = self.app.taps(name);
+        for [across, up] in taps {
+            self.tap_at(across, up);
+        }
     }
 
     fn names(&self) -> Vec<String> {
@@ -414,13 +423,13 @@ fn a_newcomer_gets_to_the_dogfight_by_thumb() {
         assert!(t.app.dogfight().phase.is_on());
         assert_eq!(t.app.dogfight().time, 0.0);
         assert!(!t.app.first_flight(), "{sheet:?}");
-        // The menu by a tap, and from SOMETHING ELSE the fight with Halo, which is over the other country.
+        // The menu by a tap, and by way of the main menu, from FLY AND MORE, the fight with Halo, which is over the other country.
         t.tap_at(0.0, 0.0);
         assert_eq!(t.app.page(), Page::Paused, "{sheet:?}");
         t.pictures(2);
         let Seen { line, text, beyond, .. } = t.seen;
         assert!(line >= FINGER && text >= READ && beyond <= 0.0, "{sheet:?}: the menu's lines {line}, letters {text}, into the edges {beyond}");
-        for name in ["else", "learn", "alaska-halo"] {
+        for name in ["end", "else", "learn", "alaska-halo"] {
             t.pictures(2);
             t.line(name);
         }
@@ -741,9 +750,10 @@ fn the_hangar_is_not_offered_on_a_phone() {
         }
     };
     for name in ["end", "else", "two players"] {
-        let down = Told::down_to(&app.told(), name);
-        (0..down.unsigned_abs()).for_each(|_| press(&mut app, if down > 0 { button::DOWN } else { button::UP }));
-        press(&mut app, button::A);
+        // With the ring and the middle alone: through settings where the line is now.
+        for step in app.way(name) {
+            press(&mut app, if step.is_choose() { button::A } else { step.button() });
+        }
     }
     let names = app.told().iter().map(|t| t.name.clone()).collect::<Vec<_>>();
     assert!(names.iter().any(|n| n == "canyon-hangar"), "{names:?}");
@@ -1206,6 +1216,8 @@ fn the_dogfight_hud_switch_keeps_the_flight_and_survives_a_save() {
         assert_eq!(t.app.page(), Page::Paused);
         assert_eq!(t.app.frame().player.pos, paused);
         assert!(t.app.unsaved().unwrap().lines().any(|line| line == "scales on"));
+        // The switch is in settings now: out of them to the pause page, and on.
+        t.out();
         t.line("resume");
         assert_eq!(t.app.page(), Page::Flying);
         assert!(t.app.overlay(t.pixels()).mark() > digital);
@@ -1215,6 +1227,7 @@ fn the_dogfight_hud_switch_keeps_the_flight_and_survives_a_save() {
         t.tap(300.0, 200.0);
         t.line("hudscales");
         assert!(!t.app.unsaved().unwrap().lines().any(|line| line == "scales on"));
+        t.out();
         t.line("resume");
         assert_eq!(t.app.buttons(), Buttons::Fight);
     }

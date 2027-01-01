@@ -61,6 +61,13 @@ fn sky_light(n: vec3f) -> vec3f {
   return open_sky_light(n);
 }
 
+// The same on a road. Sunlit snow on both sides lights the road between it, so shade there is a cool grey, and only the snow
+// beside it keeps the blue. (judgement: from how a street looks between white banks on a clear day)
+fn road_light(n: vec3f, winter: f32) -> vec3f {
+  let sky = sky_light(n);
+  return mix(sky, dot(sky, vec3f(0.2126, 0.7152, 0.0722)) * vec3f(0.96, 1.00, 1.07), 0.66 * winter);
+}
+
 fn sky_light_under(n: vec3f) -> vec3f {
   let sky = open_sky_light(n);
   if (clouds.blanket.z == 0.0) { return sky; }
@@ -80,7 +87,10 @@ fn open_sky_light(n: vec3f) -> vec3f {
   // With the sun well up its own light comes back off the snow into every shadow, and shade is only a little blue.
   let high = smoothstep(0.08, 0.30, frame.sun.y);
   let back = ambient[10].rgb * max(frame.sun.y, 0.0) * (0.13 - 0.06 * n.y) * high;
-  return mix(max(light, vec3f(0.0)), blue, frame.white.z * mix(0.75, 0.10, high)) + back * frame.white.z;
+  let shade = mix(max(light, vec3f(0.0)), blue, frame.white.z * mix(0.55, 0.10, high)) + back * frame.white.z;
+  // White country lights its own shade: what falls on the snow goes up again, and the air and all that stands about sends a
+  // good part of it back, nearly white. (judgement: matched to how far below the sun shade lies on clear winter days)
+  return shade * (1.0 + 0.15 * frame.white.z) + dot(shade, vec3f(0.2126, 0.7152, 0.0722)) * vec3f(1.03, 1.00, 0.96) * 0.60 * frame.white.z;
 }
 
 // The clear sky in one direction, without the sun's disc.

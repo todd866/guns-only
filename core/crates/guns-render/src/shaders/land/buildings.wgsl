@@ -68,11 +68,14 @@ fn wall_color(build: u32, a: f32, b: f32) -> vec3f {
     case 24u, CONCRETE: { return vec3f(0.285, 0.278, 0.258); }
     case TIMBER: { return vec3f(0.120, 0.098, 0.078); }
     case STEEL: { return vec3f(0.30, 0.31, 0.31); }
-    case CAR: {
+    case CAR: {   // the same as `paint` of parked.rs
       if (a < 0.16) { return vec3f(0.055, 0.10, 0.20); }
       if (a < 0.24) { return vec3f(0.24, 0.045, 0.035); }
-      if (a < 0.52) { return mix(vec3f(0.045, 0.05, 0.055), vec3f(0.13, 0.135, 0.14), b); }
-      return mix(vec3f(0.36, 0.37, 0.38), vec3f(0.66, 0.66, 0.64), b);
+      if (a < 0.46) { return mix(vec3f(0.045, 0.05, 0.055), vec3f(0.13, 0.135, 0.14), b); }
+      if (a < 0.54) { return vec3f(0.050, 0.115, 0.085); }
+      if (a < 0.60) { return vec3f(0.30, 0.215, 0.12); }
+      if (a < 0.78) { return mix(vec3f(0.21, 0.225, 0.24), vec3f(0.36, 0.37, 0.38), b); }
+      return mix(vec3f(0.50, 0.50, 0.50), vec3f(0.66, 0.66, 0.64), b);
     }
     case CABIN: { return vec3f(0.018, 0.022, 0.026); }
     case CONTAINER: {
@@ -95,6 +98,41 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
   }
 }
 
+// A long low block is several fronts side by side, as a street has them; one with more floors is one building.
+fn fronts(long: f32, tall: f32) -> f32 { return select(1., clamp(floor(long / 19. + 0.5), 1., 12.), tall < 15.); }
+
+// One front: what it is made of (brick, plaster or panels), which windows it has, two numbers of its own, metres to where the
+// next begins, and how long it is.
+struct Front { color: vec3f, sort: u32, windows: u32, own: vec2f, edge: f32, long: f32 }
+
+fn front_of(in: V) -> Front {
+  let code = -in.wall.z;
+  let count = floor(code / 8.);
+  let side = code - 8. * count;
+  let long = in.wall.x;
+  // Metres along from the same end of the building whichever long wall it is, so that front and back agree. An end wall belongs
+  // to the front that it closes off.
+  let along = select(long - in.at.x, in.at.x, side < 1.5);
+  var k = select(0., clamp(floor(along / long * count), 0., count - 1.), side < 2.5);
+  if (side > 2.5 && side < 3.5) { k = count - 1.; }
+  let h = mixed(vec2i(i32(k), i32(in.wall.w * 9000.)), 741u);
+  let a = chance(h);
+  let b = chance(h >> 7u);
+  var paints = array(vec3f(0.200, 0.098, 0.071), vec3f(0.320, 0.228, 0.150), vec3f(0.140, 0.078, 0.060),
+    vec3f(0.460, 0.420, 0.330), vec3f(0.150, 0.205, 0.245), vec3f(0.420, 0.270, 0.105), vec3f(0.185, 0.225, 0.155),
+    vec3f(0.360, 0.360, 0.345), vec3f(0.105, 0.115, 0.125), vec3f(0.400, 0.375, 0.325));
+  let which = min(u32(a * 10.), 9u);
+  var f: Front;
+  f.sort = select(select(2u, 1u, which < 7u), 0u, which < 3u);
+  f.color = paints[which] * (0.85 + 0.3 * b);
+  f.windows = min(u32(chance(h >> 13u) * 3.), 2u);
+  f.own = vec2f(a, b);
+  let part = select(long, long / count, side < 2.5);
+  f.long = part;
+  f.edge = select(1000., min(fract(along / part), 1. - fract(along / part)) * part, side < 2.5 && count > 1.);
+  return f;
+}
+
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) size: vec2u, @location(2) kind: vec2u, @location(3) square: u32) -> V {
   var build = kind.y;
   if (kind.y >= 38u) { build = CONCRETE; }
@@ -110,6 +148,12 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
   let turn = at.w * 3.14159265;
   let s = sin(turn); let c = cos(turn);
   let place = at.xyz * 32767.0 / 16.0 + squares[square & 1023u].xyz;
+  // Close by a parked car is a model: see parked.rs.
+  if (!FAR && (build == CAR || build == CABIN) && dot(place.xz, place.xz) < land.paint.w) {
+    var none: V;
+    none.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+    return none;
+  }
   let half = vec2f(size) / 32.0;       // along x: the long side; y: the short one
   var tall = f32(kind.x) * 0.5;
   if (build == STEEL && kind.x != 5u) { tall = 0.07; }
@@ -261,6 +305,10 @@ fn roof_color(build: u32, a: f32, b: f32) -> vec3f {
     wall.z = select(select(-4.,-3.,n.x>0.),select(-2.,-1.,n.z>0.),abs(n.z)>0.5);
   }
   if (kind.y == 30u && wall.z == -1.) { wall.z = -5.; }
+  if (!PACIFIC && kind.y == BLOCK && wall.z == 0.) {
+    let side = select(select(4., 3., n.x > 0.), select(2., 1., n.z > 0.), abs(n.z) > 0.5);
+    wall.z = -(side + 8. * fronts(2. * half.x, tall));
+  }
   let facing = vec3f(n.x * s - n.z * c, n.y, n.x * c + n.z * s);
   let height = p.y + frame.eye.y;
   p.y -= fallen(p.xz);
@@ -354,6 +402,12 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
   var direct = 1.;
   var ambient = 1.;
   let roof = in.wall.z > 0.5;
+  let street = !PACIFIC && in.build == BLOCK && in.wall.z < -8.;
+  var front: Front;
+  if (street) {
+    front = front_of(in);
+    albedo = front.color;
+  }
   if (PACIFIC && in.wall.w == 33.) {
     if (roof || in.wall.x < 70.) { discard; }
     let p = in.at-vec2f(37.,42.);
@@ -490,18 +544,52 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
         glass *= top;
       } else {
         // Commercial & civic block: subtle brick/precast joints, parapet coping, framed upper windows, and ground-floor storefront.
-        let panel_v = band(fract(u / 3.4) * 3.4, 0.0, 0.04, wide) * close;
-        let panel_h = band(fract(y / 1.1) * 1.1, 0.0, 0.03, wide) * close;
-        albedo *= 1.0 - 0.12 * panel_v - 0.07 * panel_h;
+        if (street) {
+          // Weather first: darker streaks under the coping and the sills, and no two patches quite alike.
+          let stain = textureSampleLevel(strokes, repeats, vec2f(u / 7.0, y / 31.0) + front.own, log2(max(wide * 37.0, 1.0))).rg;
+          albedo *= 0.84 + 0.32 * stain.r;
+          if (front.sort == 0u) {
+            // Brick, with a course of pale stone at each floor. Single bricks only from the pavement.
+            let row = floor(y / 0.085);
+            let brick = vec2f(u / 0.26 + 0.5 * (row - 2. * floor(row * 0.5)), y / 0.085);
+            let joint = 1. - band(fract(brick.x), 0.5, 0.46, wide / 0.26) * band(fract(brick.y), 0.5, 0.42, wide / 0.085);
+            let near = smoothstep(0.045, 0.012, wide);
+            let tone = chance(mixed(vec2i(floor(brick)), 742u));
+            albedo *= 1. + near * ((tone - 0.5) * 0.42 - 0.24 * joint);
+            let blotch = textureSampleLevel(strokes, repeats, in.at / vec2f(3.1, 1.7) + front.own.yx, log2(max(wide * 165.0, 1.0))).r;
+            albedo *= 0.86 + 0.28 * blotch;
+            albedo = mix(albedo, vec3f(0.42, 0.39, 0.33), 0.75 * band(up, 0.10, 0.13, wide) * step(3.9, y));
+          } else if (front.sort == 1u) {
+            // Plaster: a joint at each floor and here and there down the wall.
+            let joint = max(band(up, 0.06, 0.025, wide), band(fract(u / 6.8) * 6.8, 0.0, 0.02, wide));
+            albedo *= 1. - 0.30 * joint * close;
+          } else {
+            // Panels, each a little lighter or darker than the next.
+            let cell = vec2f(u / 1.7, y / (0.5 * floors));
+            let tone = chance(mixed(vec2i(floor(cell)) + i32(front.own.x * 900.), 743u));
+            let joint = max(band(fract(cell.x) * 1.7, 0.0, 0.03, wide), band(fract(cell.y) * 0.5 * floors, 0.0, 0.03, wide));
+            albedo *= (1. + (tone - 0.5) * 0.16) * (1. - 0.38 * joint * close);
+          }
+          // Where one front ends and the next begins: a flat pier that stands a little proud, and its line of shadow.
+          let pier = band(front.edge, 0.0, 0.34, wide);
+          albedo = mix(albedo, albedo * 0.72 + vec3f(0.045), pier * step(3.6, y));
+          albedo *= 1. - 0.45 * band(front.edge, 0.40, 0.05, wide) * close;
+        } else {
+          let panel_v = band(fract(u / 3.4) * 3.4, 0.0, 0.04, wide) * close;
+          let panel_h = band(fract(y / 1.1) * 1.1, 0.0, 0.03, wide) * close;
+          albedo *= 1.0 - 0.12 * panel_v - 0.07 * panel_h;
+        }
         // Concrete plinth at the foot.
         albedo = mix(albedo, vec3f(0.24, 0.235, 0.225), step(y, 0.45));
         // Ground-floor storefront windows and clean architectural fascia band (no logos or brands).
         if (y < 3.7 && in.wall.x > 7.0 && in.wall.y >= 3.5) {
           // Divide long podiums into shops of roughly three bays, without a partial shop at either corner.
-          let count = floor(in.wall.x / 3.6 + 0.5);
-          let pitch = in.wall.x / count;
-          let cell = floor(u / pitch);
-          let shop_bay = fract(u / pitch) * 3.6;
+          let run = select(in.wall.x, front.long, street);
+          let gone = u - floor(u / run) * run;
+          let count = max(1., floor(run / 3.6 + 0.5));
+          let pitch = run / count;
+          let cell = floor(gone / pitch);
+          let shop_bay = fract(gone / pitch) * 3.6;
           let win_outer = band(y, 1.65, 1.12, wide) * band(shop_bay, 1.8, 1.42, wide);
           let win_inner = band(y, 1.65, 1.02, wide) * band(shop_bay, 1.8, 1.32, wide);
           let mullion = band(shop_bay, 1.8, 0.045, wide) * close;
@@ -511,7 +599,7 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
           let first = ceil(shop * count / shops);
           let end = ceil((shop + 1.) * count / shops);
           let entry = cell == floor((first + end) * 0.5);
-          let seed = vec2i(i32(shop), i32(in.wall.w * 9000.));
+          let seed = vec2i(i32(shop), i32(select(in.wall.w, fract(front.own.x * 7.3 + front.own.y), street) * 9000.));
           let style = chance(mixed(seed, 733u));
           let detail = 1. - smoothstep(0.26, 0.93, wide);
           let jamb = band(abs(shop_bay - 1.8), 0.54, 0.055, wide);
@@ -525,7 +613,7 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
           let trims = array(vec3f(0.035,0.15,0.16), vec3f(0.45,0.115,0.055),
                             vec3f(0.065,0.09,0.15), vec3f(0.51,0.31,0.09), vec3f(0.13,0.22,0.12));
           let trim = trims[min(4u,u32(style * 5.))];
-          let edge = min(u - first*pitch, end*pitch - u);
+          let edge = min(gone - first*pitch, end*pitch - gone);
           let fascia = band(y, 3.22, 0.36, wide) * smoothstep(0., 0.24, edge);
           albedo = mix(albedo, trim, fascia * detail);
           let piping = band(y, 2.97, 0.045, wide) * close;
@@ -544,26 +632,55 @@ fn evening() -> f32 { return 1.0 - smoothstep(0.02, 0.16, frame.sun.y); }
           warm_glow = detail * (0.58 * strip + (0.09 + 0.53*dusk) * panel * (1.-stand) * display + dusk*0.08);
           albedo *= 1.0 - 0.42 * band(y, 2.80, 0.08, wide);
         } else {
-          let pitch = select(3.4,2.7+1.4*in.wall.w,PACIFIC);
+          var pitch = select(3.4,2.7+1.4*in.wall.w,PACIFIC);
+          // Half the width of the opening, half its height, and its middle.
+          var size = vec3f(1.20, 0.84, 1.75);
+          var casing = vec3f(0.56, 0.55, 0.52);
+          if (street) {
+            let bays = max(1., floor(front.long / select(select(3.4, 2.4, front.windows == 1u), 4.4, front.windows == 2u) + 0.5));
+            pitch = front.long / bays;
+            // Tall and narrow with a stone over each, wide in threes, or square.
+            if (front.windows == 1u) { size = vec3f(0.62 * 3.4 / pitch, 1.08, 1.92); }
+            if (front.windows == 2u) { size = vec3f(1.42, 0.78, 1.80); }
+            casing = select(vec3f(0.56, 0.55, 0.52), vec3f(0.075, 0.08, 0.085), front.own.y > 0.55 && front.sort != 0u);
+          }
           let bay = fract(u / pitch) * 3.4;
-          let frame_box = band(up, 1.75, 0.94, wide) * band(bay, 1.7, 1.30, wide) * top;
-          let pane = band(up, 1.75, 0.84, wide) * band(bay, 1.7, 1.20, wide) * top;
-          let mullion = band(bay, 1.7, 0.04, wide) * close;
-          let show = select(1.0, 0.0, !PACIFIC && in.wall.w < 0.30 && floor(y / floors) > 0.5);
-          albedo = mix(albedo, vec3f(0.56, 0.55, 0.52), frame_box * (1.0 - pane) * show * close);
-          let inset_pane = band(pane_up, 1.75, 0.84, wide) * band(bay + inset.x, 1.7, 1.20, wide);
+          let frame_box = band(up, size.z, size.y + 0.10, wide) * band(bay, 1.7, size.x + 0.10, wide) * top;
+          let pane = band(up, size.z, size.y, wide) * band(bay, 1.7, size.x, wide) * top;
+          var mullion = band(bay, 1.7, 0.04, wide) * close;
+          if (street && front.windows == 1u) { mullion = band(up, size.z + 0.1, 0.045, wide) * close; }
+          if (street && front.windows == 2u) { mullion = band(abs(bay - 1.7), 0.5, 0.04, wide) * close; }
+          let show = select(1.0, 0.0, !street && !PACIFIC && in.wall.w < 0.30 && floor(y / floors) > 0.5);
+          if (street && front.windows == 1u) {
+            let stone = band(up, size.z + size.y + 0.20, 0.13, wide) * band(bay, 1.7, size.x + 0.20, wide) * top;
+            albedo = mix(albedo, vec3f(0.42, 0.39, 0.33), stone * close);
+          }
+          if (street && front.windows == 2u && front.sort != 0u) {
+            // A coloured panel under each window ties the floors together.
+            let under = band(up, size.z - size.y - 0.42, 0.26, wide) * band(bay, 1.7, size.x + 0.10, wide) * top;
+            albedo = mix(albedo, albedo * vec3f(0.42, 0.50, 0.56), under * smoothstep(1.4, 0.4, wide));
+          }
+          albedo = mix(albedo, casing, frame_box * (1.0 - pane) * show * close);
+          let inset_pane = band(pane_up, size.z, size.y, wide) * band(bay + inset.x, 1.7, size.x, wide);
           glass = min(pane, inset_pane) * (1.0 - 0.85 * mullion) * show;
           albedo *= 1.0 - 0.65 * (pane * show - glass);
           // Roller shades stop at different heights in each upstairs room.
-          let room = vec2i(floor(vec2f(u / 3.4,y / floors))) + i32(in.wall.w*9000.);
+          let room = vec2i(floor(vec2f(u / select(3.4, pitch, street),y / floors))) + i32(in.wall.w*9000.);
           let blind = chance(mixed(room,735u));
           let cloth = smoothstep(2.9 - 1.9*blind - wide,2.9 - 1.9*blind + wide,pane_up);
           let detail = 1. - smoothstep(0.3,1.,wide);
           furnishing = vec3f(0.48,0.43,0.35) * cloth * detail;
           warm_glow = (1. - smoothstep(0.08,0.3,frame.sun.y)) * detail *
                       step(0.69,chance(mixed(room,736u))) * (0.55 - 0.34*cloth);
-          let sill = band(up, 0.82, 0.09, wide) * band(bay, 1.7, 1.38, wide);
+          let sill = band(up, size.z - size.y - 0.09, 0.09, wide) * band(bay, 1.7, size.x + 0.18, wide);
           albedo *= 1.0 + 0.42 * sill * show * top * close;
+          if (street) {
+            // Snow lies along every sill, deeper at one end than at the other, and the wall is wet under it.
+            let heap = 0.055 + 0.05 * chance(mixed(room, 744u)) + 0.02 * (bay - 1.7);
+            let lies = band(up, size.z - size.y + heap - 0.02, heap, wide) * band(bay, 1.7, size.x + 0.14, wide) * top * land.look.w * min(1., 0.16 / wide);
+            albedo = mix(albedo, SNOW * 0.92, lies);
+            glass *= 1. - lies;
+          }
         }
         if (PACIFIC && in.wall.x < 3. && in.wall.y > 6.) {
           glass = band(fract(y/2.8)*2.8,1.4,1.1,wide)*band(u,in.wall.x*0.5,in.wall.x*0.5-0.1,wide);

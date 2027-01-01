@@ -29,6 +29,8 @@ final class Game {
         static let checkingCity = ProcessInfo.processInfo.arguments.contains("--check-city")
         static let checkingWoods = ProcessInfo.processInfo.arguments.contains("--check-woods")
         static let checkingBase = checkingMarines || checkingRally || checkingWoods || checkingCity || checkingPass || ProcessInfo.processInfo.arguments.contains("--check-base")
+        /// Says where the game is to whoever tests it from outside. "--check-state" does only that: the game opens as it does for anybody.
+        static let tellsState = checkingBase || ProcessInfo.processInfo.arguments.contains("--check-state")
     #else
         static let checkingBase = false
     #endif
@@ -192,6 +194,7 @@ final class Game {
             else if checkingPass { options |= GUNS_START_PASS }
             else if checkingCity { options |= GUNS_START_CITY }
             else if checkingWoods { options |= GUNS_START_WOODS }
+            else if checkingBase { options |= GUNS_START_BASE }
         #endif
         return Startup(layer: layer, width: width, height: height, flags: options, saved: saved,
                        folder: Bundle.main.bundleURL.appending(path: files).path(percentEncoded: false))
@@ -262,6 +265,10 @@ final class Game {
 
     /// The app is leaving the screen: the game pauses, draws that once and goes quiet.
     #if os(macOS)
+    func mapClick(_ x: Float, _ y: Float) -> Bool {
+        guns_map_click(engine, x, y) != 0
+    }
+
     func headPose(_ right: Double = 0, _ up: Double = 0, reset: Bool = false) {
         guns_head_pose(engine, right, up, reset ? 1 : 0)
     }

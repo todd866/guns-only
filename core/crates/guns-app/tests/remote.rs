@@ -5,7 +5,7 @@
 use guns_app::flight::Begin;
 use guns_app::foot::guest::Guest;
 use guns_app::remote::End;
-use guns_app::{App, Go, Page, Terrain, Told};
+use guns_app::{App, Go, Page, Terrain};
 use guns_core::frame::Leg;
 use guns_core::units::KT;
 use guns_core::{Device, DeviceInput, button};
@@ -99,10 +99,10 @@ impl Player {
         }
     }
     fn line(&mut self, name: &str) {
-        assert!(self.app.told().iter().any(|t| t.name == name), "{name} in {:?}", self.app.told().iter().map(|t| &t.name).collect::<Vec<_>>());
-        let down = Told::down_to(&self.app.told(), name);
-        (0..down.abs()).for_each(|_| self.push(if down > 0 { button::DOWN } else { button::UP }));
-        self.push(button::CLICK);
+        // The ring and the middle alone: through settings, where some of the lines are now.
+        for step in self.app.way(name) {
+            self.push(if step.is_choose() { button::CLICK } else { step.button() });
+        }
     }
     fn menu(&mut self, name: &str) {
         self.push(button::MENU);

@@ -232,7 +232,7 @@ pub struct Fight {
     his_accel: V3,
     pub hint: Hint,
     /// It is still seen from outside, as the game opens: nothing is written but how to begin.
-    pub(crate) waits: bool,
+    pub waits: bool,
     /// What he has found out by doing it.
     pub(crate) steered: bool,
     pub(crate) fired: bool,
@@ -713,7 +713,7 @@ impl Fight {
 
     /// Nobody is fought, as while the door is up. The gun stays in the jet.
     pub fn stand_down(&mut self) {
-        self.out = None;
+        (self.out, self.waits) = (None, false);
         self.phase = Phase::Free;
         (self.foe, self.end, self.hint, self.over) = (None, None, Hint::None, 0.0);
         (self.guns.sky, self.smoke) = (Default::default(), Smoke::new());

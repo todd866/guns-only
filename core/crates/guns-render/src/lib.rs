@@ -429,6 +429,10 @@ impl Renderer {
         self.trails.prepare(&self.gpu, scene.camera.eye);
         self.jets.prepare(&self.gpu, scene, t.scene, t.display.1, u.view_proj, self.land.variation());
         self.life.reflect(&self.gpu, self.sea.level.is_none().then_some(&self.land), scene.camera.eye);
+        self.life.parked.clear();
+        if self.sea.level.is_none() {
+            self.life.parked.extend_from_slice(&self.land.parked);
+        }
         self.life.prepare(&self.gpu, scene, t.scene.0 as f64 / t.scene.1.max(1) as f64);
         self.clouds.draw(&mut encoder, &self.frame_groups.layers[1 - layer], layer);
         self.jets.before_scene(&mut encoder, &self.frame_groups.layers[layer]);

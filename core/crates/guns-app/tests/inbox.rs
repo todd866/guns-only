@@ -34,9 +34,10 @@ fn day(p: &mut Player) -> String {
     // Two presses of the same button too soon after one another are one.
     (0..5).for_each(|_| p.press(0));
     p.press(button::MENU);
-    let down = guns_app::Told::down_to(&p.app.told(), "mail");
-    (0..down).for_each(|_| p.press(button::DOWN));
-    p.press(button::A);
+    // With the ring and the middle alone: the mail is in settings, behind IN THIS GAME.
+    for step in p.app.way("mail") {
+        p.press(if step.is_choose() { button::A } else { step.button() });
+    }
     let saved = p.app.unsaved().expect("something to save");
     saved.lines().filter(|l| l.starts_with("inbox ") || l.starts_with("sample ")).collect::<Vec<_>>().join(" | ")
 }
@@ -45,7 +46,8 @@ fn day(p: &mut Player) -> String {
 fn a_game_with_no_days_of_its_own_has_the_sample() {
     let mut p = Player::new(SAVED);
     p.press(button::MENU);
-    assert!(p.app.told()[1].name == "mail");
+    // The mail is a line of settings now, behind IN THIS GAME, and the ring and the middle reach it.
+    assert!(p.app.way("mail").len() > 1, "{:?}", p.app.menu_kept());
     (0..5).for_each(|_| p.press(0));
     p.press(button::MENU);
     assert_eq!(day(&mut p), "sample 1");

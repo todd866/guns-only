@@ -118,7 +118,11 @@ unsafe fn create(config: &abi::Config) -> Result<Engine, String> {
     if let Some(days) = guns_app::inbox::mail::folder(&std::path::Path::new(folder).join("inbox")) {
         app.give_mail(&days);
     }
-    if !pacific { app.open_front(); }
+    if base && config.flags & abi::start::CHECKS != 0 {
+        app.open_base();
+    } else if !pacific {
+        app.open_front();
+    }
     app.bring_to_life(&screen.renderer().land);
     screen.rehearse(&mut app);
     if pictures > 0 {
@@ -271,6 +275,14 @@ pub unsafe extern "C" fn guns_suspend(engine: *mut Engine) {
         engine.screen.finish();
         log::info!("suspended");
     }
+}
+
+/// # Safety
+/// `engine` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guns_map_click(engine: *mut Engine, x: f32, y: f32) -> u32 {
+    // SAFETY: promised by the caller.
+    u32::from(unsafe { engine.as_mut() }.is_some_and(|e| e.app.map_click(x,y)))
 }
 
 /// # Safety

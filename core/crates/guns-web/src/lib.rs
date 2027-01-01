@@ -121,6 +121,8 @@ const HELICOPTER: u32 = 1 << 8;
 const ANTHEM: u32 = 1 << 9;
 const TRAINER: u32 = 1 << 10;
 const AEROPLANE: u32 = 1 << 11;
+/// The player wants the kart race, which is a page of its own. Bit 12 is the buttons'.
+const KARTS: u32 = 1 << 13;
 
 /// Along the way of an errand with the arrows, for the page's test. It stops short of a line and of the end of a drive.
 fn along(f: &guns_app::foot::Foot) -> DeviceInput {
@@ -224,6 +226,10 @@ impl Game {
     /// This phone may be able to say how it is held.
     pub fn can_tilt(&mut self) {
         self.app.can_tilt();
+    }
+
+    pub fn map_click(&mut self, x: f32, y: f32) -> bool {
+        self.app.map_click(x,y)
     }
 
     pub fn head_pose(&mut self, right: f64, up: f64, reset: bool) {
@@ -336,6 +342,7 @@ impl Game {
             (feedback.keep_awake, FLYING),
             (outcome == Outcome::Lost, LOST),
             (self.app.wants_classic(), CLASSIC),
+            (self.app.wants_karts(), KARTS),
             (feedback.quiet, QUIET),
             (self.app.heard().place() != Place::Flight, GROUND),
             (wanted == Some(Craft::Heron), HELICOPTER),

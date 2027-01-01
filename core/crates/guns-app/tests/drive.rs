@@ -208,7 +208,7 @@ fn you_can_walk_up_to_a_parked_lot_car_and_drive_it() {
         .and_then(|l| {
             let mut found = None;
             for t in l.corners.as_chunks::<3>().0 {
-                guns_render::land::parked_cars(t, &built().roads, |at| {
+                guns_render::land::parked_cars(t, &built().roads, |at, _| {
                     if found.is_none() {
                         found = Some(at);
                     }

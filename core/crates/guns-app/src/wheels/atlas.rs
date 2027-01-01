@@ -625,6 +625,7 @@ impl Wheels {
         self.explore.preview = None;
         self.explore.preview_pending = false;
         self.explore.route_error = false;
+        self.explore.places = None;
         self.explore.map_view = next;
     }
 
@@ -635,15 +636,18 @@ impl Wheels {
         if self.explore.map_view != MapView::Full {
             if touch && crate::glass::under(&super::page::routes_box(wide, glass), wide, input)
                 || self.device == Device::Remote && input.pressed & button::RIGHT != 0 && (self.craft().is_some() || self.car.speed().abs() < 0.6) {
-                self.explore.map_view = MapView::Full;
-                self.preview_route(land);
+                self.open_map(land);
                 self.hands.rest();
                 return true
             }
             if toggle {
                 self.hands.rest();
                 self.explore.map_view = self.explore.map_view.next();
-                if self.explore.map_view == MapView::Full { self.preview_route(land) }
+                if self.explore.map_view == MapView::Full {
+                    // Preserve the pad's direct road book shortcut, including Up again to hide it.
+                    // MAP on the pause page opens Places, where all four directions move the light.
+                    if self.device == Device::Pad { self.all_trips(land); } else { self.open_map(land); }
+                }
                 return true
             }
             return false
@@ -839,12 +843,19 @@ pub(super) fn planner_frame(before: bool, after: bool, owner: bool, partner: boo
     (after && !owner && partner, partner && !before && !after)
 }
 
+pub(super) fn map_driver(first: bool, second: bool) -> usize {
+    if first { 0 } else if second { 1 } else { 2 }
+}
+
 #[test]
 fn planner_frames_match_lean() {
     let mut rows = String::new();
     for mask in 0..16 {
         let (dismiss, play) = planner_frame(mask & 8 != 0, mask & 4 != 0, mask & 2 != 0, mask & 1 != 0);
         rows.push_str(&format!("{dismiss} {play}\n"));
+    }
+    for mask in 0..4 {
+        rows.push_str(&format!("{}\n", map_driver(mask & 2 != 0, mask & 1 != 0)));
     }
     for mask in 0..8 {
         let (advance,score) = race_step(mask & 4 != 0,mask & 2 != 0,mask & 1 != 0);
@@ -1165,4 +1176,11 @@ fn pacific_odyssey_shares_the_vegas_pad_with_a_late_joiner() {
         assert!(!hits(0.,-1.84) && !hits(0.,0.));
     }
     assert!(Wheels::odyssey_drive(&crate::Plain).is_none());
+}
+
+#[test]
+fn all_trips_lists_every_departure_once() {
+    let listed: Vec<_> = (0..SECTIONS.len()).flat_map(entries).collect();
+    assert_eq!(listed, (0..TRIPS.len()).collect::<Vec<_>>());
+    assert_eq!(listed.len(), 40);
 }

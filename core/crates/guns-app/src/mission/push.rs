@@ -659,7 +659,11 @@ pub fn seconds(many: f64) -> String {
 pub fn knots(speed: f64) -> String {
     let all = speed.max(0.0).round() as u32;
     let (hundreds, rest) = (all / 100, all % 100);
-    let mut out = if rest == 0 { format!("{} hundred", words(hundreds)) } else { format!("{} {}", words(hundreds), words(rest)) };
+    let mut out = match rest {
+        0 => format!("{} hundred", words(hundreds)),
+        1..=9 => format!("{} oh {}", words(hundreds), words(rest)),
+        _ => format!("{} {}", words(hundreds), words(rest)),
+    };
     out[..1].make_ascii_uppercase();
     out
 }
@@ -669,11 +673,11 @@ pub fn words(n: u32) -> String {
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
         "sixteen", "seventeen", "eighteen", "nineteen",
     ];
-    const TENS: [&str; 6] = ["", "", "twenty", "thirty", "forty", "fifty"];
+    const TENS: [&str; 10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
     match n {
         0..=19 => SMALL[n as usize].into(),
-        _ if n.is_multiple_of(10) => TENS[(n / 10) as usize % 6].into(),
-        _ => format!("{}-{}", TENS[(n / 10) as usize % 6], SMALL[(n % 10) as usize]),
+        _ if n.is_multiple_of(10) => TENS[(n / 10) as usize % 10].into(),
+        _ => format!("{}-{}", TENS[(n / 10) as usize % 10], SMALL[(n % 10) as usize]),
     }
 }
 
@@ -683,6 +687,14 @@ mod tests {
     use guns_core::JetKind;
 
     const GROUP: Group = Group { kind: JetKind::F22, many: 4, right: -140.0, high: 6_000.0, ahead: 260.0, bank: 40.0, speed: 211.0, trail: false, follow: None };
+
+    #[test]
+    fn every_speed_can_be_said() {
+        assert_eq!([350.0, 370.0, 300.0, 305.0, 299.0].map(knots), ["Three fifty", "Three seventy", "Three hundred", "Three oh five", "Two ninety-nine"]);
+        for n in 0..100 {
+            assert!(!words(n).is_empty() && !words(n).ends_with('-'), "{n}");
+        }
+    }
 
     #[test]
     fn they_come_out_of_the_turn_as_the_hand_gets_to_the_top() {

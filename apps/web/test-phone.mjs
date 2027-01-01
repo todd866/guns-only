@@ -276,6 +276,7 @@ export async function flyWithAThumb(browser, address, out, watch) {
     }
     assert.fail(`${what}: ${await kept()}`);
   };
+  await menus.reach("sound");
   const [soundX, soundY] = await menus.at("sound");
   await tap(soundX + 160 - 78, soundY);
   await says("quieter", "volume 9");

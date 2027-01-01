@@ -15,7 +15,7 @@ final class CouchTrace {
         case walk, settle, inviteRace, offerRace, reconnect, rejoin, askAgain, confirm, race, pauseRace, leaveRace, home
         case moonList, moonOffer, moonDescent, moonFlare, moonLand, moonDrive, moonGuide, moonDrill, moonLoad, pauseMoon, leaveMoon, moonReturn
         case passLead, passBrake, passStopped, passWalk, passFootList, passFootMeet, passRecall, passCarList, passCarMeet, passRelease
-        case declineParked, choosePass, offerPass, arrivePass, passJet, passWing, passLand, parkBuggy, climbAlone, boardBuggy, climb, coupe, oneKart, bothKarts, kartSeat, kartDrive, arc, flux, jade, tugs, pickups, tourers, tourerDrive, pausePass, leavePass, returnBase
+        case declineParked, choosePass, offerPass, arrivePass, passJet, passWing, passLand, parkBuggy, climbAlone, boardBuggy, climb, coupe, oneKart, bothKarts, kartSeat, kartDrive, arc, flux, jade, odyssey, tugs, pickups, tourers, tourerDrive, pausePass, leavePass, returnBase
         case boardTruck, askDriver, offerDriver, horn, passDriver, routes, snowTab, snowOffer, joinSnow, board, ski, ride, boardHelmet, skiHelmet, lostSkier, replaceSkier, resumeSkier, leaveSnow
         case dismount, pickMine, offerMine, enterMine, flyPods, lostPod, heldPod, releasePod, resumePod, lostPilot, reclaimPilot, pauseMine, leaveMine, mineReturn, readyBase
         case pickGold, offerGold, enterGold, cutGold, scoopGold, unloadGold, goldDelivered, pauseGold, leaveGold, goldReturn
@@ -275,8 +275,15 @@ final class CouchTrace {
                 first.input.right_trigger = 1
             case .guestDrive:
                 second.input.right_trigger = 1
-            case .chooseSolo:
-                if tick == 0 || tick == 5 || tick == 10 { first.input.pressed = GUNS_BUTTON_DOWN }
+            case .chooseSwap, .chooseSolo:
+                // To the line about the two players: four down to Settings and in, six down to In this game and in, two down.
+                // What has just come up takes no press for half a second.
+                var pad = step == .chooseSwap ? second : first
+                if [0, 4, 8, 12, 32, 36, 40, 44, 48, 52, 72, 76].contains(tick) { pad.input.pressed = GUNS_BUTTON_DOWN }
+                if tick == 16 || tick == 56 { pad.input.pressed = GUNS_BUTTON_A }
+                // Turned to the right, the line says that the other leaves.
+                if tick == 80, step == .chooseSolo { pad.input.pressed = GUNS_BUTTON_RIGHT }
+                if step == .chooseSwap { second = pad } else { first = pad }
             case .freeJets:
                 first.input.left_x = -0.32
                 second.input.left_x = 0.32
@@ -464,12 +471,11 @@ final class CouchTrace {
                 case .firstReturn, .truckLands: first.input.pressed = GUNS_BUTTON_UP
                 case .leaveHill: second.input.pressed = GUNS_BUTTON_B
                 case .pauseSwap, .pauseSolo: second.input.pressed = GUNS_BUTTON_MENU
-                case .chooseSwap: second.input.pressed = GUNS_BUTTON_DOWN
                 case .swapped, .solo: first.input.pressed = GUNS_BUTTON_A
                 case .spareJet, .sparePickup, .returnGuest, .join, .tow, .rejoin, .confirm, .replaceKart: second.input.pressed = GUNS_BUTTON_A
                 case .spareDriver, .reclaimGuest, .reclaimPilot, .heldTruck, .parkBuggy, .rematch, .offerKarts, .boardTruck, .ski, .dismount, .enterMine, .enterGold, .enterSlope: first.input.pressed = GUNS_BUTTON_A
                 case .coupe: first.input.pressed = GUNS_BUTTON_Y
-                case .oneKart, .arc, .flux, .jade, .tugs, .pickups, .tourers, .skiHelmet:
+                case .oneKart, .arc, .flux, .jade, .odyssey, .tugs, .pickups, .tourers, .skiHelmet:
                     first.input.pressed = GUNS_BUTTON_Y
                     second.input.pressed = GUNS_BUTTON_Y
                 case .bothKarts, .pickRally, .boardHelmet: second.input.pressed = GUNS_BUTTON_Y
@@ -851,7 +857,7 @@ final class CouchTrace {
             before = pos
         case .pauseSwap, .chooseSwap, .pauseSolo, .chooseSolo:
             guard paused else { return fail("pause menu") }
-            guard tick >= 16 else { return }
+            guard tick >= (step == .chooseSwap || step == .chooseSolo ? 90 : 16) else { return }
         case .swapped:
             guard !paused, state.panes == 2, state.rallySeats == 2 else { return fail("swap moved vehicles") }
             guard gridDistance(0) < 0.5, gridDistance(3) < 0.5 else { return fail("held gas crossed swap") }
@@ -1178,7 +1184,7 @@ final class CouchTrace {
         case .kartDrive:
             guard tick >= 36 else { return }
             guard state.kartSeats == 3, state.panes == 2, moved(before) else { return fail("drive both karts") }
-        case .arc, .flux, .jade, .tugs, .pickups:
+        case .arc, .flux, .jade, .odyssey, .tugs, .pickups:
             guard state.panes == 2, state.walking == 0, state.firstCabin == 0, state.secondCabin == 1
                 else { return fail("vehicle change switched cameras") }
             if step == .pickups && state.truckSeats != 3 { return fail("expected two pickups") }

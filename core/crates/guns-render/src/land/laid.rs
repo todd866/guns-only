@@ -7,6 +7,7 @@ use guns_world::Ground;
 
 use super::grid;
 use super::made::{self, Point};
+use super::parked::Parked;
 use super::towns::{self, Block};
 use crate::gpu::Gpu;
 
@@ -19,6 +20,10 @@ pub struct Laid {
     /// About how wide each row looks, metres.
     pub(super) sizes: Vec<f32>,
     pub(super) groups: Vec<towns::Square>,
+    /// The cars in the car parks, each of which is two of the rows as well.
+    pub(super) parked: Vec<Parked>,
+    /// Those of the rows whose roofs hold the snow, again.
+    pub(super) roofs: Vec<Block>,
 }
 
 impl Laid {
@@ -33,13 +38,13 @@ impl Laid {
     /// Its arrays as plain bytes, for [`Laying`].
     pub fn columns(&self) -> [&[u8]; COLUMNS.len()] {
         use bytemuck::cast_slice as bytes;
-        [bytes(&self.points), bytes(&self.indices), bytes(&self.rows), bytes(&self.sheets), bytes(&self.sizes), bytes(&self.groups)]
+        [bytes(&self.points), bytes(&self.indices), bytes(&self.rows), bytes(&self.sheets), bytes(&self.sizes), bytes(&self.groups), bytes(&self.parked), bytes(&self.roofs)]
     }
 }
 
 /// Bytes in one row of each of [`Laid::columns`]. The first three are only for the graphics card.
-pub(super) const COLUMNS: [usize; 6] =
-    [size_of::<Point>(), size_of::<u32>(), size_of::<Block>(), size_of::<made::Square>(), size_of::<f32>(), size_of::<towns::Square>()];
+pub(super) const COLUMNS: [usize; 8] =
+    [size_of::<Point>(), size_of::<u32>(), size_of::<Block>(), size_of::<made::Square>(), size_of::<f32>(), size_of::<towns::Square>(), size_of::<Parked>(), size_of::<Block>()];
 
 /// A [`Laid`] on its way in, piece by piece, so that the program never has the whole of what is only for the
 /// graphics card.
@@ -51,6 +56,8 @@ pub struct Laying {
     pub(super) sheets: Vec<made::Square>,
     pub(super) sizes: Vec<f32>,
     pub(super) groups: Vec<towns::Square>,
+    pub(super) parked: Vec<Parked>,
+    pub(super) roofs: Vec<Block>,
 }
 
 impl Laying {
@@ -67,7 +74,9 @@ impl Laying {
             2 => self.rows = buffer("buildings", wgpu::BufferUsages::VERTEX),
             3 => self.sheets = vec![bytemuck::Zeroable::zeroed(); rows],
             4 => self.sizes = vec![0.0; rows],
-            _ => self.groups = vec![bytemuck::Zeroable::zeroed(); rows],
+            5 => self.groups = vec![bytemuck::Zeroable::zeroed(); rows],
+            6 => self.parked = vec![bytemuck::Zeroable::zeroed(); rows],
+            _ => self.roofs = vec![bytemuck::Zeroable::zeroed(); rows],
         }
     }
 
@@ -82,7 +91,9 @@ impl Laying {
             }
             3 => bytemuck::cast_slice_mut(&mut self.sheets),
             4 => bytemuck::cast_slice_mut(&mut self.sizes),
-            _ => bytemuck::cast_slice_mut(&mut self.groups),
+            5 => bytemuck::cast_slice_mut(&mut self.groups),
+            6 => bytemuck::cast_slice_mut(&mut self.parked),
+            _ => bytemuck::cast_slice_mut(&mut self.roofs),
         };
         kept[at..at + rows.len()].copy_from_slice(rows);
     }

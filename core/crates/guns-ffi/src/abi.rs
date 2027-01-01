@@ -19,6 +19,9 @@ pub mod start {
     pub const WOODS: u32 = 1 << 13;
     pub const CITY: u32 = 1 << 17;
     pub const PACIFIC: u32 = 1 << 16;
+    pub const BASE: u32 = 1 << 18;
+    /// The ones that begin on foot at the base: a check of the couch or a timing run, never a player.
+    pub const CHECKS: u32 = BASE | RALLY | MARINES | PASS | WOODS | CITY;
 }
 
 pub mod feedback {

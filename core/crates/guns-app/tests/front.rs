@@ -2,8 +2,8 @@
 
 use guns_app::mission::Stage;
 use guns_app::scripted::{self, Skill};
-use guns_app::{App, Craft, Go, Page, Terrain, Told};
-use guns_core::{Device, DeviceInput, button};
+use guns_app::{App, Craft, Go, Page, Terrain, Way};
+use guns_core::{Device, DeviceInput, button, key};
 use guns_render::guns_world::{Ground, Pack, roads::Roads, towns::Towns};
 use std::sync::{Arc, LazyLock};
 
@@ -56,9 +56,20 @@ impl Player {
         if self.device == Device::Remote { button::CLICK } else { button::A }
     }
     fn line(&mut self, name: &str) {
-        let down = Told::down_to(&self.app.told(), name);
-        (0..down.abs()).for_each(|_| self.press(if down > 0 { button::DOWN } else { button::UP }));
-        self.press(self.choose_button());
+        // With the ring and the middle alone: through settings, where some of the lines are now.
+        for step in self.app.way(name) {
+            self.press(if step.is_choose() { self.choose_button() } else { step.button() });
+        }
+    }
+    /// Through FLY AND MORE, by the lines named: a group at the left first, or else a line of the group that is lit.
+    fn list(&mut self, names: &[&str]) {
+        self.line("else");
+        if !["fly", "learn", "two players"].contains(&names[0]) {
+            self.press(button::RIGHT);
+        }
+        for name in names {
+            self.line(name);
+        }
     }
     fn says(&self) -> String {
         self.app.told().first().map_or(String::new(), |t| t.says.clone())
@@ -77,17 +88,17 @@ fn every_verb_on_the_main_menu_launches_in_one_press_on_remote_and_pad() {
         assert_eq!(p.app.page(), Page::Front);
         assert_eq!(p.says(), "GUNS ONLY");
         let names = p.names();
-        assert!(names.len() <= 8, "{device:?}: too many rows: {names:?}");
-        assert_eq!(names, ["explore", "drive", "dogfight", "fly", "rally", "rescue", "mine", "else"], "{device:?}");
+        assert!(names.len() <= 6, "{device:?}: too many rows: {names:?}");
+        assert_eq!(names, ["dogfight", "drive", "explore", "rally", "else", "settings"], "{device:?}");
 
         // Dogfight: one press straight into a fight.
         let mut p = Player::with("", device);
         p.line("dogfight");
         assert!(p.app.page() == Page::Flying && p.app.dogfight().phase.is_on(), "{device:?} dogfight");
 
-        // Fly: one press straight into free flight over Alaska.
+        // Fly: under FLY AND MORE.
         let mut p = Player::with("", device);
-        p.line("fly");
+        p.list(&["learn", "alaska-eagle"]);
         assert!(p.app.page() == Page::Flying && p.app.run().is_none() && p.app.driving().is_none() && p.app.helicopter().is_none(), "{device:?} fly");
 
         // Drive: one press straight into a vehicle on the ground.
@@ -105,14 +116,14 @@ fn every_verb_on_the_main_menu_launches_in_one_press_on_remote_and_pad() {
         // Hatcher Pass is a place in Free Drive now: one press is the rally car rolling up to its arch.
         assert!(p.app.page() == Page::Flying && p.app.rally().is_none() && p.app.driving().is_some_and(|w| w.which == guns_app::wheels::Which::Rally), "{device:?} rally");
 
-        // Rescue: one press straight into helicopter winch rescue.
+        // Rescue: under FLY AND MORE.
         let mut p = Player::with("", device);
-        p.line("rescue");
+        p.list(&["helicopter", "alaska-heli-winch"]);
         assert!(p.app.page() == Page::Flying && p.app.helicopter().is_some(), "{device:?} rescue");
 
-        // Mine: one press straight into the asteroid mine.
+        // Mine: under FLY AND MORE.
         let mut p = Player::with("", device);
-        p.line("mine");
+        p.list(&["space-rock"]);
         assert!(p.app.page() == Page::Flying && p.app.in_space(), "{device:?} mine");
 
         // Something else: opens the chooser, and back returns to the front door.
@@ -136,7 +147,9 @@ fn the_day_can_be_begun_from_the_main_menu() {
         let foot = p.app.on_foot().unwrap_or_else(|| panic!("{device:?}: {:?}", p.names()));
         assert!(foot.drives && p.app.page() == Page::Flying, "{device:?}: from home, in the truck");
         p.press(button::MENU);
-        assert!(["flight", "endday", "mail"].iter().all(|l| p.names().contains(&l.to_string())), "{device:?}: {:?}", p.names());
+        // The day's lines are in settings now, behind IN THIS GAME.
+        let kept = p.app.menu_kept();
+        assert!(["flight", "endday", "mail"].iter().all(|l| kept.contains(&l.to_string())), "{device:?}: {kept:?}");
         // Something else in between, and then on with it.
         p.app.fly_to(Go::KnikArm, &DeviceInput::default());
         p.wait(60);
@@ -269,9 +282,9 @@ impl Team {
     fn leave_game(&mut self) {
         self.press(0, button::MENU);
         assert_eq!(self.p.app.page(), Page::Paused);
-        let steps = Told::down_to(&self.p.app.told(), "end");
-        for _ in 0..steps.abs() { self.press(0, if steps > 0 { button::DOWN } else { button::UP }); }
-        self.press(0, button::A);
+        for step in self.p.app.way("end") {
+            self.press(0, if step.is_choose() { button::A } else { step.button() });
+        }
         assert_eq!(self.p.app.page(), Page::Flying);
         assert_eq!(self.p.app.panes(), 2);
     }
@@ -407,9 +420,11 @@ fn losing_a_controller_releases_its_stick_and_cancels_the_offer() {
 }
 
 #[test]
-fn first_press_starts_on_foot_and_solo_flight_returns_to_the_ramp() {
+fn the_third_line_starts_on_foot_and_solo_flight_returns_to_the_ramp() {
     for device in [Device::Remote, Device::Pad] {
         let mut p = Player::with("", device);
+        // Under DOGFIGHT and DRIVE, which are one order on every screen.
+        for _ in 0..2 { p.press(button::DOWN); }
         p.press(p.choose_button());
         let w = p.app.driving().unwrap();
         assert!(w.is_walking());
@@ -443,6 +458,7 @@ fn fresh_tv_opens_at_the_base_without_a_lesson() {
 fn idle_first_pad_cannot_claim_the_driver_and_swap_keeps_both_cars() {
     let mut t = Team { p: Player::with("", Device::Pad), devices: [Device::Pad; 2], connected: [true; 2], ids: [41, 42] };
     t.wait(20);
+    for _ in 0..2 { t.press(1, button::DOWN); }
     t.press(1, button::A);
     assert!(t.p.app.driving().unwrap().is_walking());
     assert_eq!(t.p.app.panes(), 1);
@@ -457,11 +473,11 @@ fn idle_first_pad_cannot_claim_the_driver_and_swap_keeps_both_cars() {
     t.frame([button::A, button::DOWN], [[0.0; 2]; 2]);
     t.wait(15);
     assert_eq!(t.p.app.page(), Page::Paused);
-    // Down went one line; the seats are further down the page.
-    let left = Told::down_to(&t.p.app.told(), "seats");
-    assert_eq!(left, 4);
-    for _ in 0..left { t.press(1, button::DOWN); }
-    assert_eq!(Told::down_to(&t.p.app.told(), "seats"), 0);
+    // Down went one line; the seats are in settings now, behind IN THIS GAME, and the ring and the middle reach them.
+    let way = t.p.app.way("seats");
+    assert_eq!(way.first(), Some(&Way::Down), "{way:?}");
+    for step in &way[..way.len() - 1] { t.press(1, if step.is_choose() { button::A } else { step.button() }); }
+    assert!(t.p.app.told().iter().any(|t| t.name == "players" && t.lit), "{:?}", t.p.app.told());
     let before = t.p.app.driving().unwrap().positions();
     t.press(0, button::A);
     assert_eq!(t.p.app.page(), Page::Flying);
@@ -531,9 +547,9 @@ fn either_controller_can_start_two_cars_go_solo_and_rejoin() {
         for action in ["restart", "leave"] {
             t.press(driver, button::MENU);
             assert_eq!(t.p.app.page(), Page::Paused);
-            let steps = Told::down_to(&t.p.app.told(), action);
-            for _ in 0..steps { t.press(driver, button::DOWN); }
-            t.press(driver, button::A);
+            for step in t.p.app.way(action) {
+                t.press(driver, if step.is_choose() { button::A } else { step.button() });
+            }
             assert_eq!(t.p.app.page(), Page::Flying);
             assert!(!t.p.app.driving().unwrap().is_walking());
             if action == "restart" {
@@ -556,13 +572,14 @@ fn either_player_can_back_out_of_settings_and_return_through_the_front_to_drive(
             let other = 1 - opener;
             let mut t = Team::together(devices);
             let choose = |t: &mut Team, who: usize, action: &str| {
-                let steps = Told::down_to(&t.p.app.told(), action);
-                for _ in 0..steps.abs() { t.press(who, if steps < 0 { button::UP } else { button::DOWN }); }
-                t.press(who, button::A);
+                for step in t.p.app.way(action) {
+                    t.press(who, if step.is_choose() { button::A } else { step.button() });
+                }
             };
             t.press(opener, button::MENU);
             let paused = t.p.names();
-            assert!(paused.iter().any(|name| name == "seats"));
+            // The pause page is the same for whoever opens it; the seats are one line of settings.
+            assert!(paused.iter().any(|name| name == "comfort") && t.p.app.way("seats").len() > 1, "{paused:?}");
             choose(&mut t, other, "comfort");
             assert_ne!(t.p.names(), paused);
             t.press(opener, button::MENU);
@@ -766,7 +783,10 @@ fn parked_drivers_can_take_each_detour_and_resume_their_climb_then_return_home()
                     else if game==Go::Rally { let w = t.p.app.driving().unwrap(); assert!(t.p.app.rally().is_none() && w.panes()==2 && w.which==Which::Rally && w.companion().is_some_and(|c| c.which==Which::Rally)); }
                     else { assert!(t.p.app.space().is_some_and(|s| s.is_gold_run())); }
                     t.press(guest,button::MENU);
-                    assert!(t.p.app.told().iter().any(|r|r.name=="end" && r.says=="BACK TO HATCHER PASS"));
+                    // The way back to the pass stands where the main menu does, called that.
+                    let way = t.p.app.way("end");
+                    for step in &way[..way.len() - 1] { t.press(guest,if step.is_choose() {button::A} else {step.button()}); }
+                    assert!(t.p.app.told().iter().any(|r|r.name=="end" && r.says=="BACK TO HATCHER PASS"), "{:?}", t.p.app.told());
                     if game == Go::KartSprint {
                         for size in [(390,844),(320,568),(1280,720)] {
                             let [left,top,right,bottom] = t.p.app.overlay(size).text_bounds();
@@ -774,9 +794,7 @@ fn parked_drivers_can_take_each_detour_and_resume_their_climb_then_return_home()
                                 "pause at {size:?}: {left} {top} {right} {bottom}");
                         }
                     }
-                    let n = Told::down_to(&t.p.app.told(),"end");
-                    for _ in 0..n.abs() { t.press(guest,if n>0 {button::DOWN} else {button::UP}); }
-                    t.press(guest,button::A);
+                    for step in t.p.app.way("end") { t.press(guest,if step.is_choose() {button::A} else {step.button()}); }
                 }
                 _ => unreachable!(),
             }
@@ -1036,7 +1054,7 @@ fn both_players_can_walk_straight_ahead_from_their_doors() {
 /// Use the simulator's 24 Hz input cadence and let P2 navigate both pause menus.
 #[test]
 fn same_model_pads_keep_their_people_through_two_games_at_tv_cadence() {
-    use button::{A, DOWN, MENU, RB, X};
+    use button::{A, MENU, RB, X};
     let mut app = App::new(Box::new(LAND.clone()), b"", false);
     app.set_far(true);
     app.set_shape((1920, 1080));
@@ -1111,11 +1129,11 @@ fn same_model_pads_keep_their_people_through_two_games_at_tv_cadence() {
         }
         press!(A, MENU);
         assert_eq!(app.page(), Page::Paused);
-        for _ in 0..24 {
-            press!(0, DOWN);
-            if app.told().iter().any(|t| t.lit && t.name == "end") { break }
+        // The main menu is a line of the page: every press but the last is on the way there.
+        for step in &app.way("end")[..app.way("end").len() - 1] {
+            press!(0, if step.is_choose() { button::A } else { step.button() });
         }
-        assert!(app.told().iter().any(|t| t.lit && t.name == "end"));
+        assert!(app.told().iter().any(|t| t.lit && t.name == "end"), "{:?}", app.told());
         press!(0, A);
         assert_eq!(app.page(), Page::Flying);
         assert_eq!(positions(&app), at);
@@ -1312,8 +1330,11 @@ fn a_new_player_can_go_from_the_main_menu_to_the_circuit_and_to_the_road() {
         assert!(p.app.page()==Page::Flying && p.app.dogfight().phase.is_on());
         p.app.pause();
         p.line("end");
-        let choice = if drive { "drive" } else { "fly" };
-        while !p.app.told().iter().any(|line| line.name==choice && line.lit) { p.press(button::DOWN); }
+        let way: &[&str] = if drive { &["drive"] } else { &["else", "learn", "alaska-eagle"] };
+        for (i, choice) in way.iter().enumerate() {
+            while !p.app.told().iter().any(|line| line.name==*choice && line.lit) { p.press(button::DOWN); }
+            if i + 1 < way.len() { p.press(button::A); }
+        }
         p.frame(DeviceInput { keys:key::ENTER,keys_pressed:key::ENTER,..Default::default() });
         p.wait(3);
         assert!(p.app.bound_for().is_some_and(|m| m.northern));
@@ -1430,9 +1451,9 @@ fn solo_on_the_pass_returns_to_the_choosers_own_parking_place() {
 fn pause_choice(t: &mut Team, who: usize, name: &str) {
     t.press(who, button::MENU);
     assert_eq!(t.p.app.page(), Page::Paused);
-    let steps = Told::down_to(&t.p.app.told(), name);
-    for _ in 0..steps.abs() { t.press(who, if steps > 0 { button::DOWN } else { button::UP }); }
-    t.press(who, button::A);
+    for step in t.p.app.way(name) {
+        t.press(who, if step.is_choose() { button::A } else { step.button() });
+    }
     assert_eq!(t.p.app.page(), Page::Flying);
 }
 
@@ -1697,7 +1718,7 @@ fn alyeska_requires_a_fresh_reply_and_keeps_each_return() {
 fn the_tv_opens_local_mining_and_linked_mining_separately_then_returns_to_the_base() {
     for device in [Device::Pad, Device::Remote] {
         let mut p = Player::with("mine-bank 38\nalpine1 0 62 1 2 3 4\nalpine1 1 32 2 1 0 0\n", device);
-        p.line("mine");
+        p.list(&["space-rock"]);
         assert!(p.app.in_space());
         assert_eq!(p.app.link_id(), 0);
         p.press(button::MENU);
@@ -2854,9 +2875,9 @@ fn a_held_replacement_cannot_take_the_pause_menu_or_move_either_return() {
         for expected in [pass, base] {
             press(&mut t, button::MENU);
             assert_eq!(t.p.app.page(), Page::Paused);
-            let steps = Told::down_to(&t.p.app.told(), "end");
-            for _ in 0..steps.abs() { press(&mut t, if steps > 0 { button::DOWN } else { button::UP }); }
-            press(&mut t, button::A);
+            for step in t.p.app.way("end") {
+                press(&mut t, if step.is_choose() { button::A } else { step.button() });
+            }
             assert_eq!(t.p.app.page(), Page::Flying);
             for _ in 0..60 { t.frame([0; 2], sticks); }
             let w = t.p.app.driving().unwrap();
@@ -3352,8 +3373,9 @@ fn held_throttle_cannot_follow_a_controller_swap_or_a_return_to_the_pass() {
             }
             if !ski {
                 t.press(other,button::MENU);
-                let n = Told::down_to(&t.p.app.told(),if swap {"seats"} else {"end"});
-                for _ in 0..n.abs() { t.press(other,if n>0 {button::DOWN} else {button::UP}); }
+                // Only the way there: the press that does it is made below, with the pedals.
+                let way = t.p.app.way(if swap {"seats"} else {"end"});
+                for step in &way[..way.len() - 1] { t.press(other,if step.is_choose() {button::A} else {step.button()}); }
             }
             let mut gas = [0.;2];
             gas[held] = 1.;
@@ -3765,8 +3787,9 @@ fn drive_together_keeps_both_cars_and_views_and_waits_for_held_pedals() {
         assert_eq!(cars[1],guns_app::wheels::Which::Rally);
         assert!(w.companion().unwrap().inside);
         t.press(chooser,button::MENU);
-        let steps=Told::down_to(&t.p.app.told(),"restart");
-        for _ in 0..steps {t.press(chooser,button::DOWN);}
+        // Only the way there: the press that does it is made below, with the pedals.
+        let way = t.p.app.way("restart");
+        for step in &way[..way.len() - 1] { t.press(chooser,if step.is_choose() {button::A} else {step.button()}); }
         let mut confirm=[0;2];
         confirm[chooser]=button::A;
         let mut gas=[0.;2];
@@ -4173,17 +4196,17 @@ fn every_verb_on_the_first_screen_launches_in_one_press_on_remote_and_pad() {
         assert_eq!(p.app.page(), Page::Front);
         assert_eq!(p.says(), "GUNS ONLY");
         let names = p.names();
-        assert!(names.len() <= 8, "{device:?}: too many rows: {names:?}");
-        assert_eq!(names, ["explore", "drive", "dogfight", "fly", "rally", "rescue", "mine", "else"], "{device:?}");
+        assert!(names.len() <= 6, "{device:?}: too many rows: {names:?}");
+        assert_eq!(names, ["dogfight", "drive", "explore", "rally", "else", "settings"], "{device:?}");
 
         // Dogfight: one press straight into a fight.
         let mut p = Player::with("", device);
         p.line("dogfight");
         assert!(p.app.page() == Page::Flying && p.app.dogfight().phase.is_on(), "{device:?} dogfight");
 
-        // Fly: one press straight into free flight over Alaska.
+        // Fly: under FLY AND MORE.
         let mut p = Player::with("", device);
-        p.line("fly");
+        p.list(&["learn", "alaska-eagle"]);
         assert!(p.app.page() == Page::Flying && p.app.run().is_none() && p.app.driving().is_none() && p.app.helicopter().is_none(), "{device:?} fly");
 
         // Drive: one press straight into a vehicle on the ground.
@@ -4197,14 +4220,14 @@ fn every_verb_on_the_first_screen_launches_in_one_press_on_remote_and_pad() {
         // Hatcher Pass is a place in Free Drive now: one press is the rally car rolling up to its arch.
         assert!(p.app.page() == Page::Flying && p.app.rally().is_none() && p.app.driving().is_some_and(|w| w.which == guns_app::wheels::Which::Rally), "{device:?} rally");
 
-        // Rescue: one press straight into helicopter winch rescue.
+        // Rescue: under FLY AND MORE.
         let mut p = Player::with("", device);
-        p.line("rescue");
+        p.list(&["helicopter", "alaska-heli-winch"]);
         assert!(p.app.page() == Page::Flying && p.app.helicopter().is_some(), "{device:?} rescue");
 
-        // Mine: one press straight into the asteroid mine.
+        // Mine: under FLY AND MORE.
         let mut p = Player::with("", device);
-        p.line("mine");
+        p.list(&["space-rock"]);
         assert!(p.app.page() == Page::Flying && p.app.in_space(), "{device:?} mine");
 
         // Something else: opens the chooser, and back returns to the front door.
@@ -4216,3 +4239,62 @@ fn every_verb_on_the_first_screen_launches_in_one_press_on_remote_and_pad() {
     }
 }
 
+
+/// Settings are a line of the main menu too: every way out of them, and out of the cards behind them, is the main menu again.
+#[test]
+fn settings_from_the_main_menu_lead_back_to_it() {
+    for device in [Device::Pad, Device::Remote] {
+        let back = if device == Device::Remote { button::MENU } else { button::B };
+        let mut p = Player::with("", device);
+        p.line("settings");
+        assert!(p.names().contains(&"credits".to_string()) && !p.names().contains(&"in this game".to_string()), "{device:?}: {:?}", p.names());
+        p.press(back);
+        assert_eq!((p.app.page(), p.names().len()), (Page::Front, 6), "{device:?}");
+        for card in ["credits", "what everything does"] {
+            p.line("settings");
+            p.line(card);
+            assert!(p.app.page() == Page::Paused && p.names().is_empty(), "{device:?} {card}");
+            p.press(back);
+            assert_eq!((p.app.page(), p.names().len()), (Page::Front, 6), "{device:?} {card}");
+        }
+        p.line("dogfight");
+        assert!(p.app.page() == Page::Flying && p.app.dogfight().phase.is_on());
+    }
+}
+
+/// A fight is over as soon as something else has begun, wherever that was chosen.
+#[test]
+fn a_fight_is_left_behind_by_the_next_flight() {
+    let mut p = Player::with("", Device::Pad);
+    p.line("dogfight");
+    assert!(p.app.dogfight().phase.is_on());
+    p.app.fly_to(Go::KnikArm, &DeviceInput::default());
+    p.wait(5);
+    assert!(!p.app.dogfight().phase.is_on());
+    p.app.pause();
+    assert!(!p.names().contains(&"newfight".to_string()), "{:?}", p.names());
+}
+
+/// Whoever pauses as the opening is still swinging round and chooses the car sees the car's page, and not the one that waits for
+/// the first press of the fight. A loading note of what the page had begun with is gone as well.
+#[test]
+fn the_opening_leaves_nothing_behind_on_what_is_chosen() {
+    for device in [Device::Pad, Device::Remote, Device::Keyboard] {
+        for go in [Go::Drive, Go::Rally, Go::KnikArm] {
+            let mut app = App::new(Box::new(LAND.clone()), b"begun yes\n", false);
+            app.set_far(true);
+            app.set_shape((1_920, 1_080));
+            app.open_front();
+            let mut p = Player { app, time: 0.0, device };
+            p.wait(4);
+            assert!(p.app.dogfight().waits, "{device:?}");
+            let input = if device == Device::Keyboard { DeviceInput { keys: key::ESCAPE, keys_pressed: key::ESCAPE, ..Default::default() } } else { DeviceInput { buttons: button::MENU, pressed: button::MENU, ..Default::default() } };
+            p.frame(input);
+            p.wait(2);
+            assert_eq!(p.app.page(), Page::Paused, "{device:?}");
+            p.app.fly_to(go, &DeviceInput::default());
+            p.wait(30);
+            assert!(p.app.page() == Page::Flying && !p.app.dogfight().waits && !p.app.dogfight().phase.is_on(), "{device:?} {go:?}");
+        }
+    }
+}

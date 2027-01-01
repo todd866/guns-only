@@ -97,7 +97,7 @@ pub mod when;
 pub mod tower;
 pub mod wing;
 
-pub use app::{App, Exposing, Feedback, SKY, Told, weather};
+pub use app::{App, Exposing, Feedback, SKY, Told, Way, weather};
 pub use choose::Group;
 pub use guns_audio;
 pub use assets::{Assets, FILES, RUNWAY_LAMPS, World, load_heavies_from};

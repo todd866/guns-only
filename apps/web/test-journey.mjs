@@ -23,6 +23,8 @@ const VISITS = {
 export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   const { size, insets, photograph, light } = VISITS[kind], phone = !!insets;
   const context = await browser.newContext({ viewport: size, acceptDownloads: true, ...light && { userAgent: IPHONE }, ...phone && { isMobile: true, hasTouch: true, userAgent: IPHONE } });
+  // On some systems the browser asks a phone where its photograph should go, and with no window nobody ever answers.
+  await context.addInitScript(() => { navigator.canShare = undefined; });
   const page = await context.newPage();
   const { heard, lines: said, well } = watch(page);
   const hands = phone ? await fingers(context, page, size, insets) : keys(page);
@@ -92,8 +94,10 @@ export async function visitForTheFirstTime(browser, address, out, watch, kind) {
   await hurry(3);
   await until("a photograph", s => s.stage === PRINT && s.where === PICTURE);
   await hurry(0);
-  // Ignore residual jet input for half a second.
-  for (let i = 0; i < 6; i++) await nextPicture();
+  // For half a second of its time the game takes no press here. A picture is a tenth of one at the most, and far less where the
+  // graphics card is quick.
+  await page.waitForTimeout(600);
+  for (let i = 0; i < 8; i++) await nextPicture();
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 900_000 }), hands.button(2)]);
   const name = download.suggestedFilename(), kept = join(out, `journey-${kind}-photograph.png`);
   assert.match(name, /^guns-only-[\d-]+T[\d-]+\.png$/);
@@ -267,7 +271,7 @@ async function overMap(map, browser, address, out, watch, name) {
   return { context, page, well, heard, hands, picture, nextPicture, look };
 }
 
-/** The main menu, the day under SOMETHING ELSE, and its flight one line into the menu. Then its mail, looked for a word in, and FLY there.
+/** The main menu, the day under FLY AND MORE, and its flight in settings, behind IN THIS GAME. Then its mail, looked for a word in, and FLY there.
  * Then another visit, which opens in a fight. The day goes on from there where he left it. */
 export async function readTheMail(browser, address, out, watch, kind) {
   const { size, insets } = VISITS[kind], phone = !!insets;
@@ -336,7 +340,7 @@ export async function readTheMail(browser, address, out, watch, kind) {
   await heard("page: flying", 400);
   await nextPicture();
   assert.deepEqual([await where(), ...await names()], [AIR], "it opens in a fight");
-  // In a fight the day waits under SOMETHING ELSE. It goes on with the flight he was in.
+  // In a fight the day waits under FLY AND MORE, in the main menu. It goes on with the flight he was in.
   await hands.menu();
   await settle();
   await hands.menus.fly("alaska-day");
@@ -344,7 +348,7 @@ export async function readTheMail(browser, address, out, watch, kind) {
   assert.equal(await where(), AIR);
   await hands.menu();
   await settle();
-  assert((await names()).includes("endday"), "and the day goes on where he was");
+  await hands.menus.reach("endday"); // the day goes on where he was
   await picture("3-again");
   well();
   await context.close();
@@ -388,7 +392,8 @@ export async function flyTheLowRoute(browser, address, out, watch) {
   await page.evaluate(() => window.game.hurry(3));
   while ((s = await look()).stage !== PRINT) { well(); await nextPicture(); }
   await page.evaluate(() => window.game.hurry(0));
-  for (let i = 0; i < 6; i++) await nextPicture();
+  await page.waitForTimeout(600);
+  for (let i = 0; i < 8; i++) await nextPicture();
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 900_000 }), hands.button(2)]);
   const kept = join(out, "low-photograph.png");
   await download.saveAs(kept);
@@ -669,7 +674,8 @@ export async function goOnFoot(browser, address, out, watch) {
     const turn = s.offer !== "GET IN" && Math.abs(s.aside) > (s.leg === 0 ? 0.06 : 0.3) && (s.aside > 0 ? "ArrowRight" : "ArrowLeft");
     // Off the pedal in good time: a picture is a long way at this speed.
     const stop = s.line >= 0 ? s.line - 3 : s.leg === 0 ? s.left - 6 : Infinity;
-    const fast = s.leg === 0 ? Math.min(11, 0.32 * Math.max(stop, 0) + 0.8, Math.abs(s.aside) > 0.25 ? 6 : 11) : Infinity;
+    // And there he stands: creeping on he would go past it, and round it for as long as anybody watched.
+    const fast = s.leg === 0 && s.line < 0 && s.left < 9 ? 0 : s.leg === 0 ? Math.min(11, 0.32 * Math.max(stop, 0) + 0.8, Math.abs(s.aside) > 0.25 ? 6 : 11) : Infinity;
     // On foot the arrows point where he goes, as he sees it.
     const off = s.leg > 0 && s.offer !== "GET IN" ? Math.abs(s.aside) : 0;
     const go = off > 2 ? "ArrowDown" : off > 1.2 ? null : s.speed < fast ? "ArrowUp" : s.speed > fast + 1 ? "ArrowDown" : null;
@@ -823,7 +829,7 @@ export async function goThroughADay(browser, address, out, watch) {
   for (let i = 0; i < 3; i++) await nextPicture();
   assert.match(await kept(), /^over alaska-low$/m);
   await hands.menu();
-  assert((await names()).includes("endday"));
+  await hands.menus.reach("endday");
   await hands.menus.line("day");
   for (let i = 0; i < 3; i++) await nextPicture();
   assert.match(await kept(), /^sample 1 step 4$/m);
@@ -833,7 +839,7 @@ export async function goThroughADay(browser, address, out, watch) {
   await hands.menu();
   await hands.menus.line("endday");
   for (let i = 0; i < 3; i++) await nextPicture();
-  assert.deepEqual(await names(), ["dogfight", "fly", "drive", "rally", "rescue", "else"], "it is the next day");
+  assert.deepEqual(await names(), ["dogfight", "drive", "rally", "else", "settings"], "it is the next day");
   await picture("tuesday");
   assert.match(await kept(), /^sample 2$/m);
   well();

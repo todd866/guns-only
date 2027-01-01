@@ -6,6 +6,7 @@ final class BackButtonTests: XCTestCase {
     @MainActor
     func testBackLeavesOnlyFromTheTitle() {
         let app = XCUIApplication()
+        app.launchArguments += ["--check-state", "--silent"]
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
         let game = app.descendants(matching: .any)["game-state"]
@@ -20,9 +21,9 @@ final class BackButtonTests: XCTestCase {
 
         press(.menu, "4 paused again")
         XCTAssertEqual(game.value as? String, "paused")
-        // "Main menu" is the last line, and pressing down stops there.
-        for _ in 0..<7 {
-            XCUIRemote.shared.press(.down)
+        // "Main menu" is the last line but one: pressing down stops at "Settings", and once up is there.
+        for button in Array(repeating: XCUIRemote.Button.down, count: 10) + [.up] {
+            XCUIRemote.shared.press(button)
             Thread.sleep(forTimeInterval: 0.3)
         }
         press(.select, "5 title again")

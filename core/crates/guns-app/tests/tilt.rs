@@ -106,6 +106,47 @@ fn a_stranger_is_asked_once_and_the_page_is_told_when_to_ask_the_phone() {
     assert_eq!(p.app.page(), Page::Flying, "and not again");
 }
 
+/// The tap that asks for the sensors is not also a tap for the menu, whether they answer at once or a second later.
+#[test]
+fn the_tap_that_asks_for_the_sensors_opens_no_menu() {
+    let tap = DeviceInput { pressed: button::A, touch: [0.0; 2], ..Default::default() };
+    for pictures in [0, 1, 60] {
+        let mut p = Phone::new(b"begun yes\nsteer tilt");
+        p.app.fly_to(Go::About, &DeviceInput::default());
+        p.frames(30, DeviceInput::default());
+        assert!(p.app.needs_the_sensors([0.0; 2], true) && !p.app.is_tilted());
+        if pictures > 0 {
+            p.frames(1, tap);
+            p.frames(pictures, DeviceInput::default());
+        }
+        // The first thing the sensors say comes with the next picture, and for a quick phone the tap does too.
+        p.tilt = Some([0.0; 2]);
+        p.frames(1, if pictures == 0 { tap } else { DeviceInput::default() });
+        p.frames(20, DeviceInput::default());
+        assert!(p.app.is_tilted() && p.app.page() == Page::Flying, "{pictures}: {:?}", p.app.page());
+        p.tap([0.0; 2]);
+        assert_eq!(p.app.page(), Page::Paused, "{pictures}: the next tap is the menu");
+    }
+}
+
+/// How it is steered is a line of settings, behind IN THIS GAME. The browser gives the sensors only to the tap that asks for
+/// them, so the last tap on the way has to ask, and none before it.
+#[test]
+fn the_line_in_settings_asks_for_the_sensors() {
+    let mut p = Phone::new(b"begun yes\nsteer thumb");
+    p.app.fly_to(Go::About, &DeviceInput::default());
+    p.frames(30, DeviceInput::default());
+    p.tap([0.0; 2]);
+    assert_eq!(p.app.page(), Page::Paused);
+    let taps = p.app.taps("steer");
+    assert!(taps.len() > 2, "{taps:?}");
+    for (i, at) in taps.iter().enumerate() {
+        assert_eq!(p.app.needs_the_sensors(*at, true), i + 1 == taps.len(), "tap {i} of {taps:?}");
+        p.tap(*at);
+        p.frames(40, DeviceInput::default());
+    }
+}
+
 #[test]
 fn a_phone_that_says_no_is_flown_with_a_thumb() {
     let mut p = Phone::new(b"begun yes\nsteer tilt");

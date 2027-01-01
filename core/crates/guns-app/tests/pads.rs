@@ -3,7 +3,7 @@
 
 use guns_app::foot::guest::Guest;
 use guns_app::scripted::{Player, Skill};
-use guns_app::{App, Go, Page, Terrain, Told};
+use guns_app::{App, Go, Page, Terrain};
 use guns_app::mission::Stage;
 use guns_core::{Device, DeviceInput, Held, button};
 use guns_render::guns_world::{Ground, Pack, roads::Roads, towns::Towns};
@@ -74,9 +74,9 @@ impl Sofa {
         self.wait(0.35);
     }
     fn line(&mut self, name: &str, choose: u32) {
-        let down = Told::down_to(&self.app.told(), name);
-        (0..down.abs()).for_each(|_| self.press(if down > 0 { button::DOWN } else { button::UP }));
-        self.press(choose);
+        for step in self.app.way(name) {
+            self.press(if step.is_choose() { choose } else { step.button() });
+        }
     }
 }
 

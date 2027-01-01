@@ -17,6 +17,7 @@ mod sea;
 pub use sea::Craft;
 mod wingman;
 mod navigation;
+mod places;
 pub mod explore;
 pub mod guest;
 pub mod hands;
@@ -1647,12 +1648,9 @@ impl Wheels {
         }
     }
 
-    /// Open the whole map, as its own button does from the wheel.
-    pub fn open_map(&mut self, land: &dyn Land) {
-        if !self.is_open_world() || self.is_walking() {
-            return;
-        }
-        self.explore.map_view = explore::MapView::Full;
+    /// The complete road book under Settings.
+    pub fn all_trips(&mut self, land: &dyn Land) {
+        self.cancel_planner(explore::MapView::Full);
         self.preview_route(land);
         self.hands.rest();
     }
@@ -2210,6 +2208,16 @@ impl Wheels {
         }
         // The full map owns the entire input frame, including the press that closes it.
         let planning = self.explore.map_view == explore::MapView::Full && !self.is_walking();
+        if planning && self.explore.places.is_some() && party[0].is_some() {
+            if party[0].is_some_and(|d| Device::from_u32(d.device) == Device::Touch && d.pressed & button::A != 0
+                && d.touch[0] < -0.72 && d.touch[1] > 0.70) {
+                self.cancel_planner(explore::MapView::Mini);
+                return vec![Order::Pause];
+            }
+            let partner = party[1].filter(|_| self.companion().is_some_and(|c| c.person().is_none()));
+            self.place_input([party[0],partner],wide,land);
+            return Vec::new();
+        }
         if self.jet_for(0).is_some() && party[0].is_some_and(|h| h.pressed & button::MENU != 0 || h.keys_pressed & key::ESCAPE != 0) {
             return vec![Order::Pause];
         }
@@ -2265,6 +2273,10 @@ impl Wheels {
             party[0] = Some(*input);
             return self.read_snow(&party);
         }
+        if self.explore.places.is_some() {
+            self.place_input([Some(*input),None],wide,land);
+            return Vec::new();
+        }
         let corner = Device::from_u32(input.device) == Device::Touch && input.pressed & button::A != 0 && input.touch[0] < -0.72 && input.touch[1] > 0.70;
         if input.device != 0 { self.device = Device::from_u32(input.device) }
         let view_btn = if self.device == Device::Remote && !self.is_walking() { 0 } else { button::PLAY_PAUSE };
@@ -2281,6 +2293,7 @@ impl Wheels {
         let map = remote && input.pressed & button::RIGHT != 0 && !shown && self.explore.map_view != explore::MapView::Full;
         if map && !self.is_walking() && self.craft().is_none() && self.jet_for(0).is_none() {
             self.open_map(land);
+            return Vec::new();
         }
         let rest = if remote && input.pressed & button::RIGHT != 0 && (shown || map) { DeviceInput { pressed: input.pressed & !button::RIGHT, ..*input } } else { *input };
         if !corner && input.pressed & button::MENU == 0 && self.atlas_input(&rest, wide, glass, land, dt) {
@@ -2721,6 +2734,7 @@ impl Wheels {
 
     /// Once for each picture: `blend` is how far on it is from one tick to the next.
     pub fn follow(&mut self, blend: f64, dt: f64) {
+        if self.explore.fade_in > 0. { self.explore.fade_in -= dt; }
         if let Some(w) = &mut self.world && let Some(c) = &mut w.companion {
             c.follow_view(blend, dt);
         }

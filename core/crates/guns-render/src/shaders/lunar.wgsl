@@ -1,5 +1,18 @@
 // Airless sky, sunlit dust and brushed steel. Reuse the surface pass's
 // camera, terrain culling, transient geometry and close shadow map.
+// Five sizes of noise, each turned against the one before, so that no grid shows.
+fn folds(at:vec2f)->f32 {
+    var p=at;
+    var sum=0.;
+    var size=.5;
+    for (var i=0;i<5;i++) {
+        sum+=size*noise(p);
+        p=mat2x2f(.80,.60,-.60,.80)*p*2.07+vec2(17.3,5.1);
+        size*=.5;
+    }
+    return sum/.96875;
+}
+
 fn lunar(f:Sample,dir:vec3f,span:vec3f)->vec4f {
     let mars=view.eye.w== -2.;
     let venus=view.eye.w== -3.;
@@ -25,13 +38,22 @@ fn lunar(f:Sample,dir:vec3f,span:vec3f)->vec4f {
         let r=length(q);
         if r<1. && dot(dir,axis)>0. {
             let n=vec3(q,sqrt(max(0.,1.-r*r)));
-            let p=q*5.+n.z*vec2(1.,-1.5);
-            let land=noise(p)+.4*noise(p*4.)+.15*noise(p*12.);
-            let cloud=noise(p*vec2(1.6,3.)+land)+.4*noise(p*8.);
-            let ocean=mix(vec3(.014,.095,.31),vec3(.22,.3,.19),smoothstep(.73,.79,land));
-            let lit=clamp(dot(n,vec3(.81,.37,.31)),0.,1.);
-            let globe=mix(ocean,vec3(.98),smoothstep(.58,.91,cloud))*(lit+.04);
-            return vec4(globe+vec3(.11,.36,.78)*pow(r,12.),1.);
+            // Flattened from the far side, so that nothing is drawn out along the edge. North leans to the left.
+            let p=mat2x2f(.92,.39,-.39,.92)*(q/(1.+n.z));
+            let bend=vec2(folds(p*2.3+7.1),folds(p*2.3-3.7))-.5;
+            let land=folds(p*2.1+bend*.9+vec2(4.3,1.6));
+            let north=abs(p.y)+.10*(land-.5);
+            let shore=smoothstep(.505,.525,land);
+            let dry=smoothstep(.42,.62,folds(p*3.7+11.3)-.35*abs(abs(p.y)-.3)+.06);
+            let ground=mix(mix(vec3(.050,.105,.036),vec3(.36,.255,.125),dry),vec3(.80,.85,.90),smoothstep(.70,.80,north));
+            let sea=mix(vec3(.010,.050,.165),vec3(.025,.150,.260),smoothstep(.44,.51,land));
+            // Weather is drawn out along the lines of latitude, and curls.
+            let weather=folds(p*vec2(2.6,5.2)+bend*3.4+vec2(1.7,8.9));
+            let cloud=smoothstep(.49,.70,weather)*.94;
+            let lit=clamp(dot(n,vec3(.81,.37,.31))*1.15,0.,1.);
+            let globe=mix(mix(sea,ground,shore),vec3(.93,.95,.98),cloud)*(lit+.012);
+            let air=vec3(.16,.42,.90)*pow(r,7.)*(.75*lit+.02);
+            return vec4((globe+air)*clamp((1.-r)*70.,0.,1.),1.);
         }
         let star=hash(floor(dir.xy*1350.+dir.z*740.));
         return vec4(vec3(.001,.002,.005)+vec3(.32)*smoothstep(.9994,1.,star),1.);

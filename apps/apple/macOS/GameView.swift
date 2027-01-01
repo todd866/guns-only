@@ -89,6 +89,12 @@ final class GameView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if !Game.isDemo, bounds.width > 0, bounds.height > 0 {
+            let x = Float(2 * (p.x - bounds.minX) / bounds.width - 1)
+            let y = Float(2 * (p.y - bounds.minY) / bounds.height - 1)
+            if game?.mapClick(x, isFlipped ? -y : y) == true { return }
+        }
         guard awake != nil, tracker == nil, !Game.isDemo else { return }
         if drag == nil { game?.headPose() }
         origin = event.locationInWindow

@@ -202,6 +202,44 @@ impl Told {
     }
 }
 
+/// A press of the ring and the middle of a remote, for whoever finds a line by name: see [`App::way`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Down,
+    Up,
+    Choose,
+    /// The line that is turned: on a pad and keys, right.
+    Right,
+    /// Out of the page that is open, to the one behind it: B, Escape, or the remote's Back.
+    Back,
+}
+
+impl Way {
+    /// The button of a pad for this press. The middle of a remote is a click where a pad has A.
+    pub fn button(self) -> u32 {
+        match self {
+            Way::Down => guns_core::button::DOWN,
+            Way::Up => guns_core::button::UP,
+            Way::Right => guns_core::button::RIGHT,
+            Way::Back => guns_core::button::B,
+            Way::Choose => guns_core::button::A,
+        }
+    }
+    /// The same for the keys.
+    pub fn key(self) -> u32 {
+        match self {
+            Way::Down => key::DOWN,
+            Way::Up => key::UP,
+            Way::Right => key::RIGHT,
+            Way::Back => key::ESCAPE,
+            Way::Choose => key::ENTER,
+        }
+    }
+    pub fn is_choose(self) -> bool {
+        self == Way::Choose
+    }
+}
+
 /// Where somebody goes who leaves the mail: back to the menu, back to where he stood, or out of the door and on with the day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AfterMail {
@@ -359,12 +397,16 @@ pub struct App {
     /// Seconds that a thumb on glass has flown.
     slid: f64,
     tilt: Tilt,
+    /// The sensors have only now begun to speak, so the tap that asked for them may still be on its way here.
+    tilt_woke: bool,
     /// Where a finger has the lever at the edge of the glass, 0..1, while it has it, and where it took it.
     slider: Option<(f64, f64)>,
     card: Option<Card>,
     /// The page of controls was asked for in the air, and the flight goes on when it is put away.
     peeking: bool,
     leaving: bool,
+    /// He wants the kart race, which is another page of the website.
+    karting: bool,
     /// Outside only for want of a cockpit, and whether that has come by now.
     outside: Option<bool>,
     pub career: Career,
@@ -631,10 +673,12 @@ impl App {
             shape: 16.0 / 9.0,
             slid: 0.0,
             tilt: Tilt::default(),
+            tilt_woke: false,
             slider: None,
             card: None,
             peeking: false,
             leaving: false,
+            karting: false,
             outside: None,
             career: Career::read(saved),
             run: None,
@@ -792,6 +836,8 @@ impl App {
         (self.run, self.waiting, self.runway, self.helo, self.bound, self.tower) = (None, None, None, None, None, None);
         self.nothing_beside();
         self.school.dismiss();
+        // Nor does he wait for what was on its way.
+        self.note = None;
         self.craft = Craft::Raptor;
         // Over the flats where the fight with a camera begins, with room under him; anywhere else, where flights begin.
         let practice = list::find("halo").expect("it is in the list");
@@ -940,6 +986,10 @@ impl App {
     pub fn offer_classic(&mut self) {
         self.menu.classic = true;
     }
+    /// The player has asked for the website's kart race.
+    pub fn wants_karts(&self) -> bool {
+        self.karting
+    }
     /// The player has asked for it.
     pub fn wants_classic(&self) -> bool {
         self.leaving
@@ -966,6 +1016,17 @@ impl App {
 
     pub fn glass(&self) -> Option<Glass> {
         self.glass
+    }
+
+    /// Mouse coordinates use the same signed display space as a tap on glass.
+    pub fn map_click(&mut self, x: f32, y: f32) -> bool {
+        if self.page() != Page::Flying { return false }
+        let wide = self.wide();
+        let Some(w) = &mut self.wheels else { return false };
+        if w.explore.places.is_none() { return false }
+        let tap = DeviceInput { device: Device::Touch as u32, touch: [x,y], pressed: guns_core::button::A, ..Default::default() };
+        w.place_input([Some(tap),None],wide,self.land.as_ref());
+        true
     }
 
     /// Angles only. No camera images enter the game. Reset establishes neutral on the next sample.
@@ -1356,10 +1417,7 @@ impl App {
             nordo.meet(people, party.hands.map(|h| h.is_some()));
         }
         let old = self.menu.several;
-        // Anybody at the wheel of the open world has the driver's page, on a television, a Mac or a page. Inside a game
-        // begun from the drive, its fourth line is the way out of the game.
-        self.menu.driving = self.wheels.as_deref().is_some_and(Wheels::is_open_world);
-        self.menu.game = self.menu.driving && self.wheels.as_deref().is_some_and(Wheels::in_a_game);
+        self.mind_the_wheel();
         self.menu.several = self.couch.people() > 1;
         #[cfg(not(target_arch = "wasm32"))]
         { self.menu.rover_pair = self.moon.as_ref().is_some_and(|trip| trip.panes() == 2); }
@@ -1483,8 +1541,9 @@ impl App {
         self.lay_out();
         self.ask_how_to_steer();
         let mut raw = self.tilted(raw);
-        if self.wakes_tilt() && self.menu.page == Page::Flying {
-            // This tap lets the page ask for the sensors. It is not for the menu as well.
+        if (std::mem::take(&mut self.tilt_woke) || self.wakes_tilt()) && self.menu.page == Page::Flying {
+            // This tap lets the page ask for the sensors. It is not for the menu as well, and a phone that allows them at once
+            // has often spoken before the next picture.
             raw.pressed &= !button::A;
         }
 
@@ -1893,7 +1952,9 @@ impl App {
 
     /// How the phone is held, as soon as it says so.
     pub fn feel(&mut self, reading: &Reading) {
+        let waited = self.wakes_tilt();
         self.tilt.feel(reading);
+        self.tilt_woke |= waited && !self.wakes_tilt();
     }
 
     /// It has stopped saying so. A thumb flies until it does again.
@@ -1941,11 +2002,10 @@ impl App {
         if self.card == Some(Card::Steer) {
             return g.steer_at(self.wide(), &input) == Some(Steer::Tilt);
         }
-        if self.card.is_some() || self.desk.is_some() || self.elsewhere.is_some() || self.office.is_some() {
-            return false;
-        }
-        let choices = self.menu.choices();
-        g.line_at(self.wide(), choices.len(), &input).is_some_and(|i| choices[i] == Choice::Steer)
+        // How it is steered is a line of settings, in the part for what is being played.
+        let Some(desk) = self.desk.filter(|d| d.game && self.card.is_none()) else { return false };
+        let rows = desk.rows(&self.settings.comfort, self.device).len();
+        g.line_at(self.wide(), rows, &input).and_then(|i| desk.kept_at(i)) == Some(Choice::Steer)
     }
 
     /// The player or the phone would not have it.
@@ -2618,6 +2678,8 @@ impl App {
         self.bound = None;
         self.settings.going = false;
         self.note = None;
+        // The fight that was going on is left behind, whatever page this was chosen on.
+        self.fight.stand_down();
         self.is_flown(go);
         // The game opens over the first map unless they left it over the other.
         self.settings.over = self.settings.over.filter(|go| go.map().northern);
@@ -3305,10 +3367,12 @@ impl App {
             }
             Page::Paused if self.desk.is_some() => {
                 self.at_the_desk(input, raw);
+                self.front_again(raw);
                 rest
             }
             Page::Paused if self.elsewhere.is_some() => {
                 self.choose_a_flight(input, raw);
+                self.front_again(raw);
                 rest
             }
             Page::Paused if self.device == Device::Touch && self.card.is_none() && input.pressed & button::A != 0 => {
@@ -3332,7 +3396,7 @@ impl App {
                 rest
             }
             Page::Paused => {
-                if input.keys_pressed & guns_core::key::R != 0 {
+                if input.keys_pressed & guns_core::key::R != 0 && self.front.is_none() {
                     self.choose(Choice::Restart, raw);
                 } else if self.card.is_some() {
                     // Any press puts the card away.
@@ -3345,6 +3409,7 @@ impl App {
                             self.diagram.refresh();
                             self.go(Page::Flying, raw);
                         }
+                        self.front_again(raw);
                     }
                 } else {
                     let p = self.reader.read(input);
@@ -4102,7 +4167,18 @@ impl App {
             // Its photographs are developed over the land they were taken over.
             Choice::Album if self.land.map().northern => {}
             Choice::Album => self.open_album(raw),
+            // To the road, in the car that was last driven, where it was left.
             Choice::SavedDrive => self.fly_to(Go::Drive, raw),
+            // A mission that is a fight begins again as it was; a dogfight begins at once, wherever he is.
+            Choice::NewFight if self.run.is_none() => self.fly_to(Go::Dogfight, raw),
+            Choice::NewFight if self.run.as_ref().is_some_and(|r| r.stage != Stage::Fly) => self.go(Page::Viewing, raw),
+            Choice::NewFight => {
+                if let Some(run) = &mut self.run {
+                    run.restart();
+                }
+                self.begin_pass();
+                self.go(Page::Flying, raw);
+            }
             Choice::Resume => {
                 self.go(Page::Flying, raw);
             }
@@ -4156,6 +4232,8 @@ impl App {
                 self.go(Page::Flying, raw);
             }
             Choice::Else => {
+                // From settings, or from the page: the list stands on its own.
+                self.desk = None;
                 self.open_chooser();
                 self.reader = Reader::default();
             }
@@ -4213,6 +4291,14 @@ impl App {
                 self.chooser = 0;
                 self.go(Page::Flying, raw);
             }
+            // Two players, one line in settings: what it says. Left and right on the line said which.
+            Choice::Players => {
+                if self.desk.is_none_or(|d| d.players) {
+                    self.choose(Choice::Seats, raw);
+                } else {
+                    self.choose(Choice::Leave, raw);
+                }
+            }
             Choice::Leave => {
                 // In a shared job the chooser leaves. In the driving menu the chooser stays.
                 if self.excursion.is_some() && self.couch.people() == 2 && self.chooser < 2 && self.couch.has(1) {
@@ -4249,10 +4335,12 @@ impl App {
             Choice::Steer => {
                 let tilts = self.settings.steer == Some(Steer::Tilt);
                 self.steer(if tilts { Steer::Thumb } else { Steer::Tilt });
+                // It stays on the page, and says what it is now.
+                self.desk = self.desk.map(|d| Desk { item: d.item, ..d });
             }
             Choice::Credits => self.turn_card(Card::Credits),
             Choice::Comfort => {
-                self.desk = Some(Desk { item: 1, usual: (Into::Full, self.forward_width()), fight: self.can_choose_cockpit(), ..Default::default() });
+                self.desk = Some(self.settings_page());
                 self.reader = Reader::default();
             }
             Choice::Skip => {
@@ -4430,16 +4518,11 @@ impl App {
         self.menu.return_to = None;
         (self.daily, self.first_day, self.unsaved) = (false, false, true);
         self.inbox.turn_back();
-        let mut all = vec![Next::Dogfight, Next::Fly, Next::Drive];
+        let mut all = vec![Next::Dogfight, Next::Drive];
+        // On foot at the base, for two on one couch.
         #[cfg(not(target_arch = "wasm32"))]
-        if self.far && self.glass.is_none() { all.rotate_right(1); all.insert(0, Next::Explore); }
-        all.extend([Next::Rally, Next::Rescue]);
-        #[cfg(not(target_arch = "wasm32"))]
-        all.push(Next::Mine);
-        #[cfg(any(target_os = "macos", target_os = "tvos"))]
-        // Explore fills the eighth TV row. Mine Link is first under Two Players.
-        if !all.contains(&Next::Explore) { all.push(Next::MineLink); }
-        all.push(Next::Else);
+        if self.far && self.glass.is_none() { all.push(Next::Explore); }
+        all.extend([Next::Rally, Next::Else, Next::Settings]);
         self.go(Page::Front, raw);
         self.front = Some(Front { line: "GUNS ONLY".into(), all, lit: 0, over: false });
         self.stand_by();
@@ -4471,6 +4554,8 @@ impl App {
         self.school.dismiss();
         self.note = None;
         self.begin = Begin::Ramp;
+        // The usual day, and not that of the mission he comes from.
+        self.conditions = self.settings.when.conditions(self.land.map());
         self.restart();
         self.cut = true;
     }
@@ -4548,6 +4633,15 @@ impl App {
         self.front = Some(Front { line, all, lit: usize::from(crashed), over: true });
     }
 
+    /// Out of whatever was opened from the front page, and there again.
+    fn front_again(&mut self, raw: &DeviceInput) {
+        let open = self.desk.is_some() || self.elsewhere.is_some() || self.card.is_some() || self.office.is_some();
+        if self.menu.page == Page::Paused && self.front.is_some() && !open {
+            self.menu.page = Page::Front;
+            self.gate.close(raw);
+        }
+    }
+
     fn at_the_front(&mut self, input: &DeviceInput, raw: &DeviceInput) {
         let wide = self.wide();
         let mut p = self.reader.read(input);
@@ -4578,7 +4672,6 @@ impl App {
         }
         match next {
             Next::Dogfight => self.fly_to(Go::Dogfight, raw),
-            Next::Fly => self.fly_to(Go::Eagle, raw),
             Next::Drive => self.fly_to(Go::Drive, raw),
             Next::Explore => {
                 self.walk_on_arrival = true;
@@ -4586,9 +4679,6 @@ impl App {
             }
             Next::Return => self.return_to_world(raw),
             Next::Rally => self.fly_to(Go::Rally, raw),
-            Next::Rescue => self.fly_to(if self.land.map().northern { Go::Lift } else { Go::Rescue }, raw),
-            Next::Mine => self.fly_to(Go::Space, raw),
-            Next::MineLink => self.fly_to(Go::MineLink, raw),
             Next::On | Next::Home => self.begin_at(self.step_to_come().unwrap_or(0), raw),
             Next::NextDay => self.end_the_day(raw),
             Next::Again => {
@@ -4599,6 +4689,13 @@ impl App {
                 self.menu.page = Page::Paused;
                 self.gate.close(raw);
                 self.open_chooser();
+            }
+            Next::Settings => {
+                self.menu.page = Page::Paused;
+                self.gate.close(raw);
+                // Nothing is being played, so there is no part for it.
+                self.desk = Some(self.settings_page().keep([]));
+                self.reader = Reader::default();
             }
             Next::Land => {
                 self.fly_to(Go::Land, raw);
@@ -4616,6 +4713,13 @@ impl App {
     }
 
     /// What the menu says of the day. It can change while somebody is in it, and what is lit stays lit.
+    /// Anybody at the wheel of the open world has the driver's page, on a television, a Mac or a page. Inside a game
+    /// begun from the drive, its fourth line is the way out of the game.
+    fn mind_the_wheel(&mut self) {
+        self.menu.driving = self.wheels.as_deref().is_some_and(Wheels::is_open_world);
+        self.menu.game = self.menu.driving && self.wheels.as_deref().is_some_and(Wheels::in_a_game);
+    }
+
     fn mind_the_menu(&mut self) {
         let day = match (self.inbox.steps().is_empty(), self.daily, &self.foot) {
             (false, true, Some(_)) => Daily::Walks,
@@ -4783,10 +4887,6 @@ impl App {
             Press::Nothing => {}
             Press::Close => {
                 self.play(Cue::Back);
-                if self.front.is_some() {
-                    self.menu.page = Page::Front;
-                    self.gate.close(raw);
-                }
             }
             Press::Moved => self.play(Cue::Move),
             Press::Did(line) => {
@@ -4795,6 +4895,8 @@ impl App {
                     (Some(Go::Day), _) if !self.inbox.days.is_empty() => self.on_with_the_day(raw),
                     (Some(go), _) => self.fly_to(go, raw),
                     (_, Line::Day) => self.turn_day(),
+                    (_, Line::Karts) => self.karting = true,
+                    (_, Line::Classic) => self.leaving = true,
                     _ => {}
                 }
             }
@@ -4828,11 +4930,6 @@ impl App {
             return Vec::new();
         }
         let (glass, wide) = (self.glass.as_ref(), self.wide());
-        let column = |names: Vec<(String, String)>, lit: usize| -> Vec<Told> {
-            let areas = glass.map(|g| g.lines(wide, names.len()));
-            let area = |i: usize| areas.as_ref().map(|a| a[i]);
-            names.into_iter().enumerate().map(|(i, (name, says))| Told { name, says, area: area(i), lit: i == lit, column: 0, rest: Vec::new() }).collect()
-        };
         if let Some(office) = &self.office {
             let lines = office.told(&self.inbox, &Room { glass: self.glass, wide });
             return lines.into_iter().map(|(name, area)| Told { name, says: String::new(), area: Some(area), lit: false, column: 0, rest: Vec::new() }).collect();
@@ -4841,18 +4938,195 @@ impl App {
             return at.told(glass, wide, self.school.learn(&self.now).learner, self.settings.when, &self.career);
         }
         if let Some(d) = &self.desk {
-            let rows = crate::desk::lines(d, &self.settings, self.device);
-            return column(rows.iter().map(|(name, value, _)| (name.to_lowercase(), value.clone())).collect(), d.item);
+            return self.told_desk(d);
         }
-        column(self.menu.choices().iter().map(|c| {
-            let label = if *c == Choice::End { self.menu.return_to.unwrap_or_default() } else { "" };
-            (format!("{c:?}").to_lowercase(),label.to_owned())
-        }).collect(), self.menu.item)
+        self.told_paused()
+    }
+
+    /// The lines of the pause page, open or behind the settings.
+    fn told_paused(&self) -> Vec<Told> {
+        let choices = self.menu.choices();
+        let areas = self.glass.map(|g| g.lines(self.wide(), choices.len()));
+        choices.iter().enumerate().map(|(i, c)| {
+            let says = if *c == Choice::End { self.menu.return_to.unwrap_or_default() } else { "" };
+            Told { name: format!("{c:?}").to_lowercase(), says: says.to_owned(), area: areas.as_ref().map(|a| a[i]), lit: i == self.menu.item, column: 0, rest: Vec::new() }
+        }).collect()
+    }
+
+    /// How many times Back is pressed from settings to the pause page, when a line by name is there and not here.
+    fn back_to(&self, name: &str) -> Option<usize> {
+        let desk = self.desk.filter(|_| !self.told().iter().any(|t| t.name == name) && self.told_paused().iter().any(|t| t.name == name))?;
+        Some(if desk.game || desk.more { 2 } else { 1 })
+    }
+
+    /// The lines of a page of settings, open or only in mind.
+    fn told_desk(&self, d: &Desk) -> Vec<Told> {
+        let (glass, wide) = (self.glass.as_ref(), self.wide());
+        let rows = crate::desk::page(d, &self.settings, self.device, &|c| format!("{c:?}"));
+        let areas = glass.map(|g| g.lines(wide, rows.len()));
+        rows.iter().enumerate().map(|(i, (name, value))| {
+            Told { name: name.to_lowercase(), says: value.clone(), area: areas.as_ref().map(|a| a[i]), lit: i == d.item, column: 0, rest: Vec::new() }
+        }).collect()
+    }
+
+    /// The first page of settings, as choosing SETTINGS opens it.
+    fn settings_page(&self) -> Desk {
+        // What stood on the pause page for what is being played is here, behind IN THIS GAME.
+        Desk { trips: self.menu.driving && self.wheels.as_ref().is_some_and(|w| w.is_open_world() && !w.is_walking()),
+            item: 1, usual: (Into::Full, self.forward_width()), fight: self.can_choose_cockpit(), ..Default::default() }.keep(self.menu.kept())
+    }
+
+    /// The pages that are open and behind it, each reached from the one before by its line: the pause page, then the first
+    /// page of settings, then its part for what is being played. For whoever finds a line by name: see [`App::way`].
+    fn pages(&self) -> Vec<Vec<Told>> {
+        let open = self.told();
+        // Only the pause page and the first page of settings lead further by a line.
+        let leads = |t: &Told| matches!(t.name.as_str(), "comfort" | "in this game" | "back to the settings");
+        if self.menu.page != Page::Paused || self.card.is_some() || self.office.is_some() || self.elsewhere.is_some() || !open.iter().any(leads) {
+            return vec![open];
+        }
+        let desk = match &self.desk { Some(d) => *d, None => self.settings_page() };
+        let game = || self.told_desk(&Desk { game: false, ..desk }.into_game());
+        // What Back opens out of the rest, or of the part for what is being played: the first page, with IN THIS GAME lit.
+        let out_of = || {
+            let at = Desk { game: false, more: false, ..desk }.rows(&self.settings.comfort, self.device).iter().position(|r| *r == Row::Game).unwrap_or(0);
+            self.told_desk(&Desk { game: false, more: false, item: at, ..desk })
+        };
+        match &self.desk {
+            // The pause page: then the first page of settings, then its part for what is being played.
+            None => vec![open, self.told_desk(&Desk { game: false, more: false, ..desk })].into_iter().chain(desk.has_game().then(game)).collect(),
+            // The first page of settings: then its part for what is being played.
+            Some(d) if !d.game && !d.more => vec![open].into_iter().chain(d.has_game().then(game)).collect(),
+            // The rest, or the part for what is being played: Back is the first page, and then the part again.
+            Some(_) => vec![open, out_of()].into_iter().chain(desk.has_game().then(game)).collect(),
+        }
+    }
+
+    /// The pages behind the one that is open, and where a line by name is among them: the page, and its place on it.
+    fn line_named(&self, name: &str) -> (Vec<Vec<Told>>, usize, usize) {
+        let pages = self.pages();
+        let found = pages.iter().enumerate().find_map(|(p, lines)| lines.iter().position(|t| t.name == name).map(|to| (p, to)));
+        let Some((page, to)) = found else { panic!("{name} is not on any page behind this one: {pages:?}") };
+        (pages, page, to)
+    }
+
+    /// On each page on the way: the line to reach, which is the way into the next page or the one asked for. SETTINGS is the
+    /// way in from the pause page, and IN THIS GAME from the first page of settings.
+    fn asked<'a>(&self, name: &'a str, page: usize, p: usize) -> &'a str {
+        if p == page {
+            name
+        } else if p == 0 && self.desk.is_none() {
+            "comfort"
+        } else {
+            "in this game"
+        }
+    }
+
+    /// The way to a line by name, from the page that is open, with the ring and the middle of a remote alone: down the
+    /// page, into SETTINGS, down to IN THIS GAME, in, and down to the line. A line that is not there is a panic, as it was
+    /// when every line was on the page. The old names still find their lines: SEATS and LEAVE are one line in settings now.
+    pub fn way(&self, name: &str) -> Vec<Way> {
+        let (name, turned) = match name {
+            "seats" => ("players", None),
+            "leave" => ("players", Some(Way::Right)),
+            other => (other, None),
+        };
+        if let Some(backs) = self.back_to(name) {
+            let lines = self.told_paused();
+            let [to, from] = [lines.iter().position(|t| t.name == name), lines.iter().position(|t| t.lit)].map(Option::unwrap_or_default);
+            let moves = std::iter::repeat_n(if to > from { Way::Down } else { Way::Up }, to.abs_diff(from));
+            return std::iter::repeat_n(Way::Back, backs).chain(moves).chain([Way::Choose]).collect();
+        }
+        let (pages, page, _) = self.line_named(name);
+        let mut way = Vec::new();
+        for (p, lines) in pages.iter().take(page + 1).enumerate() {
+            // Out of the rest, or of the part for what is being played, Back comes first, and moves nothing.
+            if p == 0 && p < page && self.desk.is_some_and(|d| d.game || d.more) {
+                way.push(Way::Back);
+                continue;
+            }
+            let asked = self.asked(name, page, p);
+            let to = lines.iter().position(|t| t.name == asked).unwrap_or_else(|| panic!("{asked} is not on the page: {lines:?}"));
+            // From the line that is lit in the column of the one asked for, as on the list of things to fly, which has two.
+            let column = lines[to].column;
+            let from = lines.iter().position(|t| t.lit && t.column == column).unwrap_or(to);
+            // A page of settings opens with a line lit, which is never below the line asked for.
+            way.extend(std::iter::repeat_n(Way::Down, to.saturating_sub(from)));
+            way.extend(std::iter::repeat_n(Way::Up, from.saturating_sub(to)));
+            if p < page {
+                way.push(Way::Choose);
+            }
+        }
+        way.extend(turned);
+        way.push(Way::Choose);
+        way
+    }
+
+    /// Where a tap is beside the page, as a finger goes back: across and up from -1 to 1. Over the top of the card, on a phone
+    /// held either way.
+    pub const BESIDE: [f32; 2] = [0.0, 0.97];
+
+    /// The same for a finger: where to tap, in order, one for every press of [`App::way`] that is a page's own. A line is tapped
+    /// in its middle; the line of two players at its far end when the other player is to leave, as the loud end of the sound is;
+    /// and beside the page, over its card, where the way says Back.
+    pub fn taps(&self, name: &str) -> Vec<[f32; 2]> {
+        let leaves = name == "leave";
+        let name = if matches!(name, "seats" | "leave") { "players" } else { name };
+        let wide = self.wide();
+        let middle = |lines: &[Told], asked: &str, end: bool| {
+            let line = lines.iter().find(|t| t.name == asked).and_then(|t| t.area).unwrap_or_else(|| panic!("{asked} is not on the page: {lines:?}"));
+            let [l, t, r, b] = line;
+            let across = if end { r - (r - l) * 0.17 } else { (l + r) * 0.5 };
+            // As a finger says it: across and up from -1 to 1, as `Told::middle` gives them.
+            [across * 2.0 / wide - 1.0, 1.0 - (t + b) / guns_render::overlay::HEIGHT]
+        };
+        if let Some(backs) = self.back_to(name) {
+            return std::iter::repeat_n(Self::BESIDE, backs).chain([middle(&self.told_paused(), name, false)]).collect();
+        }
+        let way = self.way(name);
+        let (pages, page, _) = self.line_named(name);
+        let mut out = Vec::new();
+        let mut at = 0;
+        for step in way {
+            match step {
+                Way::Down | Way::Up | Way::Right => {}
+                Way::Back => {
+                    out.push(Self::BESIDE);
+                    at += 1;
+                }
+                Way::Choose => {
+                    let lines = &pages[at.min(page)];
+                    if at < page {
+                        // Into the next page: SETTINGS from the pause page, IN THIS GAME from the first page of settings.
+                        let into = self.asked(name, page, at);
+                        let into = if into == name { ["comfort", "in this game"].into_iter().find(|n| lines.iter().any(|t| t.name == *n)).unwrap_or(into) } else { into };
+                        out.push(middle(lines, into, false));
+                        at += 1;
+                    } else {
+                        out.push(middle(lines, name, leaves));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// What stood on the pause page for what is being played and stands in settings now, by the names tests and tools know
+    /// them by: see [`Menu::kept`].
+    pub fn menu_kept(&self) -> Vec<String> {
+        self.menu.kept().iter().map(|c| format!("{c:?}").to_lowercase()).collect()
+    }
+
+    /// The pause page as it was, with everything that stood on it, by the same names: see [`Menu::before`]. Nothing is drawn
+    /// from it. A test goes through every activity with it.
+    pub fn menu_before(&self) -> Vec<String> {
+        self.menu.before().iter().map(|c| format!("{c:?}").to_lowercase()).collect()
     }
 
     /// Fly something else, from its beginning.
     pub fn fly_to(&mut self, what: Go, raw: &DeviceInput) {
-        self.opening = None;
+        // Nothing waits for the first press any more, and the words that ask for it go with the opening.
+        (self.opening, self.fight.waits) = (None, false);
         self.invitation = None;
         if what != Go::Drive { self.walk_on_arrival = false; }
         if what.map() != self.land.map() && !matches!(what, Go::SpaceCoop | Go::GoldRun | Go::Lunar | Go::Mars | Go::Venus | Go::Astronaut) {
@@ -4879,6 +5153,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         if matches!(what, Go::Space | Go::SpaceCoop | Go::SpaceMatch | Go::MineLink | Go::GoldRun | Go::Lunar | Go::Mars | Go::Venus | Go::Astronaut) {
             (self.daily, self.first_day) = (false, false);
+            self.fight.stand_down();
             self.go(Page::Flying, raw);
             return match what {
                 Go::Lunar | Go::Mars | Go::Venus | Go::Astronaut => {
@@ -4933,7 +5208,7 @@ impl App {
             match self.glass.and_then(|g| g.line_at(wide, rows.len(), input)) {
                 Some(row) => {
                     desk.item = row;
-                    if matches!(rows[row], Row::Sound | Row::Hud) && let Some(g) = &self.glass {
+                    if (matches!(rows[row], Row::Sound | Row::Hud) || desk.kept_at(row) == Some(Choice::Players)) && let Some(g) = &self.glass {
                         way = g.volume(&g.lines(wide, rows.len())[row], wide, input);
                         p.choose = way == 0;
                     }
@@ -4949,13 +5224,42 @@ impl App {
             desk.item = (desk.item + 1).min(rows.len() - 1);
         }
         desk.item = desk.item.min(rows.len() - 1);
-        // Out of the rest of it, back to what is used, with MORE lit; and out of that, to the menu.
+        // Out of the part for what is being played, back to the first page with IN THIS GAME lit; out of the rest of it, to
+        // the first page with MORE lit; and out of that, to the menu.
         if p.back {
-            self.desk = desk.more.then_some(desk.shut());
+            self.desk = if desk.game {
+                let at = Desk { more: false, game: false, ..desk }.rows(comfort, self.device).iter().position(|r| *r == Row::Game).unwrap_or(0);
+                Some(Desk { game: false, more: false, item: at, ..desk })
+            } else {
+                desk.more.then_some(desk.shut())
+            };
             return;
         }
         self.desk = Some(desk);
         let row = rows[desk.item];
+        // A line of that part is a line of the pause page.
+        if let Some(choice) = desk.kept_at(desk.item) {
+            // The one about two players: left and right, or on glass the ends of the line, say whether a press changes
+            // seats or the other player leaves. On glass the tap at an end does it at once.
+            if choice == Choice::Players && (p.left || p.right || way != 0) {
+                desk.players = !(p.right || way > 0);
+                self.desk = Some(desk);
+                if p.choose && way != 0 {
+                    self.play(Cue::Choose);
+                    self.choose(choice, raw);
+                } else {
+                    self.play(Cue::Move);
+                }
+                return;
+            }
+            // Nothing is chosen until the middle is pressed.
+            if !p.choose {
+                return;
+            }
+            self.play(Cue::Choose);
+            self.choose(choice, raw);
+            return;
+        }
         // The view's width, the pod look speed and the sound's loudness are turned: left and right, or the ends of a line.
         let turned = matches!(row, Row::View | Row::Sound | Row::PodLook | Row::Hud) && (p.left || p.right || way != 0);
         if !(p.choose || turned) {
@@ -4967,6 +5271,17 @@ impl App {
             Row::Done => self.desk = None,
             Row::Back => self.desk = Some(desk.shut()),
             Row::More => self.desk = Some(desk.open()),
+            Row::Game => self.desk = Some(desk.into_game()),
+            Row::Credits => {
+                self.desk = None;
+                self.turn_card(Card::Credits);
+            }
+            Row::Trips => {
+                self.desk = None;
+                if let Some(w) = &mut self.wheels { w.all_trips(self.land.as_ref()); }
+                self.go(Page::Flying, raw);
+            }
+            Row::Kept => {}
             Row::View if turned && self.settings.view == View::Cockpit => {
                 let width = wider(self.settings.width.unwrap_or(desk.usual.1), if over { 1 } else { -1 }, p.choose);
                 self.settings.width = (width != desk.usual.1).then_some(width);
@@ -5032,6 +5347,7 @@ impl App {
         if let Some(wheels) = &mut self.wheels { wheels.rest(); }
         self.trigger = GunButton::default();
         self.check_ahead = None;
+        self.mind_the_wheel();
         self.menu.first = self.school.first();
         self.menu.fight = self.fight.phase.is_on();
         self.menu.reference = self.reference().map(|(name, _)| name);
@@ -5220,7 +5536,7 @@ impl App {
         self.nothing_beside();
         self.back = Some(Box::new(back));
         self.first_moment();
-        self.conditions = Conditions::north(self.land.map(), SEPTEMBER_4, 17.0, weather_over(self.land.map()));
+        self.conditions = self.settings.when.conditions(self.land.map());
     }
     /// Something to be done, by truck and on foot. The aircraft that the flight at its end begins with stand there already.
     pub fn set_an_errand(&mut self, errand: errand::Errand) {
@@ -5315,7 +5631,7 @@ impl App {
         self.nothing_beside();
         self.tow = Some(Box::new(tow));
         self.first_moment();
-        self.conditions = Conditions::north(self.land.map(), SEPTEMBER_4, 16.0, weather_over(self.land.map()));
+        self.conditions = self.settings.when.conditions(self.land.map());
     }
     pub fn towing(&self) -> Option<&Tow> {
         self.tow.as_deref()
@@ -5358,7 +5674,7 @@ impl App {
         self.nothing_beside();
         self.race = Some(Box::new(race));
         self.first_moment();
-        self.conditions = Conditions::north(self.land.map(), SEPTEMBER_4, 17.2, weather_over(self.land.map()));
+        self.conditions = self.settings.when.conditions(self.land.map());
     }
     pub fn race(&self) -> Option<&AirRace> {
         self.race.as_deref()
@@ -6246,7 +6562,13 @@ impl App {
                 space_rows: self.in_space().then(|| self.diagram_mode().1),
                 diagram: self.diagram_view(),
                 boost: self.speed_word(),
-                learn: Learn { desk: self.desk, office: self.office.as_ref().map(|o| (o, &self.inbox)), elsewhere: self.elsewhere, radio: self.on_the_radio(), ..self.school.learn(&self.now) },
+                learn: Learn {
+                    desk: self.desk,
+                    office: self.office.as_ref().map(|o| (o, &self.inbox)),
+                    elsewhere: self.elsewhere,
+                    radio: self.on_the_radio(),
+                    ..self.school.learn(&self.now)
+                },
                 glass: self.glass,
             },
             display,
@@ -6754,8 +7076,14 @@ mod tests {
         app.advance(3.0, &DeviceInput { left: [0.5, 0.0], ..pad });
         assert!(app.fight.time > 0.0);
         app.pause();
+        // In a fight the page is RESUME, NEW FIGHT, DRIVE, MAIN MENU, SETTINGS, and opens on RESUME. Two presses down reach DRIVE:
+        // the road, in the car that was last driven, where it was left.
+        assert_eq!((app.menu.lit(), app.menu.choices(), app.menu.kept()), (Choice::Resume, vec![Choice::Resume, Choice::NewFight, Choice::SavedDrive, Choice::End, Choice::Comfort], vec![Choice::KnockItOff, Choice::HudScales]));
+        for t in [3.01, 3.03] {
+            app.advance(t, &DeviceInput { pressed: button::DOWN, buttons: button::DOWN, ..pad });
+            app.advance(t + 0.01, &pad);
+        }
         assert_eq!(app.menu.lit(), Choice::SavedDrive);
-        app.advance(3.05, &pad);
         app.advance(3.1, &DeviceInput { pressed: button::A, buttons: button::A, ..pad });
         let [east, north] = app.driving().unwrap().snapshot().at;
         assert!((east - 1200.).abs() < 0.01 && (north + 2300.).abs() < 0.01);

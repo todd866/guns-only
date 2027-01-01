@@ -92,7 +92,9 @@ impl Conditions {
 /// What the player may choose between, over a map that has seasons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum When {
+    /// The same March as the roads and the fight have, late in the afternoon.
     #[default]
+    Winter,
     September,
     /// No cumulus, and air so clean that the great mountain stands on the horizon.
     Clear,
@@ -101,10 +103,13 @@ pub enum When {
 }
 
 impl When {
-    pub const ALL: [(&str, When); 3] = [("september", When::September), ("clear", When::Clear), ("august", When::August)];
+    /// By the words they are kept under. September was the usual day before the winter came, and was written down as "september" by
+    /// everybody who had chosen nothing: that word is not read any more.
+    pub const ALL: [(&str, When); 4] = [("winter", When::Winter), ("autumn", When::September), ("clear", When::Clear), ("august", When::August)];
 
     pub fn name(self) -> &'static str {
         match self {
+            When::Winter => "DAY: WINTER",
             When::September => "DAY: SEPT EVENING",
             When::Clear => "DAY: CLEAR EVENING",
             When::August => "DAY: AUG MORNING",
@@ -122,6 +127,8 @@ impl When {
         }
         let usual = weather_over(map);
         match self {
+            // Cold air grows few clouds, as over the roads.
+            When::Winter => Conditions::march(map, 16.6, Weather { cumulus: usual.cumulus * 0.35, ..usual }),
             When::September => Conditions::north(map, SEPTEMBER_20, 18.4, usual),
             When::Clear => Conditions::north(map, SEPTEMBER_20, 18.4, Weather { visibility: 420e3, cumulus: 0.0, ..usual }),
             When::August => Conditions::north(map, AUGUST_14, 7.75, usual),

@@ -43,6 +43,9 @@ pub enum Line {
     Over,
     From,
     Day,
+    /// The website's own pages: the kart race, and the game as it was.
+    Karts,
+    Classic,
 }
 
 impl Line {
@@ -221,6 +224,8 @@ impl Group {
                 Line::Into(Part::About),
                 Line::Into(Part::Helicopter),
                 Line::Into(Part::Ground),
+                Line::Karts,
+                Line::Classic,
             ],
             Group::Fly => &[
                 Line::Fly(Go::Dogfight),
@@ -483,8 +488,8 @@ impl Chooser {
             self.turn(line, 1);
             return Press::Moved;
         }
-        // What flies, flies as it is showing.
-        if p.choose && self.flies(line).is_some() {
+        // What flies, flies as it is showing. Two lines are other pages of the website.
+        if p.choose && (self.flies(line).is_some() || matches!(line, Line::Karts | Line::Classic)) {
             return Press::Did(line);
         }
         // What only turns, turns: left and right, or a press.
@@ -568,6 +573,8 @@ impl Chooser {
             Line::Over => format!("OVER: {place}"),
             Line::From => format!("FROM: {from}"),
             Line::Day => when.name().into(),
+            Line::Karts => "KART RACE".into(),
+            Line::Classic => "CLASSIC GAME".into(),
         }
     }
 
@@ -581,6 +588,8 @@ impl Chooser {
                 _ => "",
             },
             Line::Here => "NOTHING TO DO BUT FLY",
+            Line::Karts => "ROUND THE NORTH APRON, AGAINST THE OTHERS",
+            Line::Classic => "THE GAME AS IT WAS",
             _ if self.phone => "TAP FOR ANOTHER",
             _ => "LEFT AND RIGHT CHANGE IT",
         }
@@ -684,10 +693,12 @@ fn on_glass(g: &Glass, wide: f32, groups: usize, many: usize) -> Places {
         let lines = column(x + side + gap, across - side - gap, first.min(start(many)), many, tall(many));
         return Places { groups: column(x, side, first, groups, tall(groups)), lines };
     }
-    let (rows, tall) = (groups.div_ceil(2), 48.0 * u);
-    let across = (right - left - gap) * 0.5;
-    let above = (0..groups).map(|i| [left + (across + gap) * (i % 2) as f32, top + tall * (i / 2) as f32]).map(|[x, y]| [x, y, x + across, y + tall]).collect();
-    let first = top + tall * rows as f32 + 2.0 * gap;
+    // As many to a row as leave each wide enough for a thumb and for its words.
+    let (apart, tall, least) = (gap * 0.5, 48.0 * u, 100.0 * u);
+    let row = (((right - left + apart) / (least + apart)) as usize).clamp(1, groups);
+    let across = (right - left - apart * (row - 1) as f32) / row as f32;
+    let above = (0..groups).map(|i| [left + (across + apart) * (i % row) as f32, top + tall * (i / row) as f32]).map(|[x, y]| [x, y, x + across, y + tall]).collect();
+    let first = top + tall * groups.div_ceil(row) as f32 + gap;
     let high = (58.0 * u).min((bottom - first) / many as f32);
     Places { groups: above, lines: column(left, right - left, first, many, high) }
 }
@@ -801,7 +812,7 @@ pub fn draw_on_glass(o: &mut Overlay, s: &Shown, g: &Glass, at: &Chooser) {
         None => String::new(),
     };
     if let Some([l, _, r, _]) = places.lines.last() && !foot.is_empty() {
-        write(o, &foot, l + 24.0 * u, b + 15.0 * u, r - l - 34.0 * u, 9.0 * u, QUIET);
+        write(o, &foot, l + 24.0 * u, all[3] + 17.0 * u, r - l - 34.0 * u, 9.0 * u, QUIET);
     }
     for (i, (line, [l, t, r, b])) in lines.iter().copied().zip(places.lines).enumerate() {
         let area = [l, t + gap, r, b - gap];
@@ -809,7 +820,7 @@ pub fn draw_on_glass(o: &mut Overlay, s: &Shown, g: &Glass, at: &Chooser) {
         let ink = sheet::row(o, area, held && at.inside && i == at.lit);
         let (x, most) = (l + 24.0 * u, r - l - 34.0 * u);
         if at.is_new(line, career) {
-            spot(o, [l + 13.0 * u, sheet::middle(area, 0.0) - 5.0 * u], 5.0 * u);
+            spot(o, [l + 13.0 * u, (area[1] + area[3]) * 0.5], 5.0 * u);
         }
         write(o, &at.name(line, s.learn.learner, s.settings.when, career), x, sheet::middle(area, 11.0 * u), most, 11.0 * u, ink);
     }

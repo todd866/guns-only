@@ -12,6 +12,8 @@ struct V {
   @location(5) @interpolate(flat) two_more: vec4f,
   // What is left of the light in full shade.
   @location(6) @interpolate(flat) left: vec3f,
+  // From the eye.
+  @location(7) p: vec3f,
 }
 
 fn turned(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -32,7 +34,7 @@ fn unturned(q: vec4f, v: vec3f) -> vec3f { return v - 2.0 * cross(q.xyz, q.w * v
     let height = max(abs(unturned(turn,at.xyz).y),0.65);
     clip.z *= 1. + min(0.045,0.036/height);
     let fade = 1. - smoothstep(24.,55.,length(at.xyz));
-    return V(clip,local,vec3f(0.),one,one_more,two,two_more,vec3f(fade));
+    return V(clip,local,vec3f(0.),one,one_more,two,two_more,vec3f(fade),p);
   }
   let sun = unturned(turn, frame.sun.xyz);
   let size = at.w;
@@ -42,7 +44,7 @@ fn unturned(q: vec4f, v: vec3f) -> vec3f { return v - 2.0 * cross(q.xyz, q.w * v
   let way = select(vec2f(0.0, 1.0), -sun.xz / max(length(sun.xz), 1e-4), length(sun.xz) > 1e-4);
   // Leave room for the diffuse skirt outside the hard contact patch.
   let coach = one_more.w > 0.5 && one_more.w < 1.5;
-  let margin = select(select(0.25, 0.82, one_more.w > 2.5), 0.52, coach);
+  let margin = select(select(select(0.60, 0.25, one_more.z > 0.0), 0.82, one_more.w > 2.5), 0.52, coach);
   let round = max(length(one.xz), length(two.xz) + abs(two_more.x - one_more.x)) + margin;
   // A grazing sun can send a jumping car's shadow a hundred metres
   // beyond its four probes. Keep the quad local to the sampled slope.
@@ -81,6 +83,10 @@ fn unturned(q: vec4f, v: vec3f) -> vec3f { return v - 2.0 * cross(q.xyz, q.w * v
     let view_height = max(abs(dot(at.xyz, up)), 0.55);
     clip.z *= 1.0 + min(0.16, clearance / view_height);
   }
+  if (one_more.w <= 0.5 && one_more.z == 0.0) {
+    // A car park or an apron is a sheet that lies up to seven centimetres over the ground something stands on.
+    clip.z *= 1.0 + min(0.05, 0.075 / max(abs(dot(at.xyz, up)), 0.65));
+  }
   if (coach) {
     // A bank can curve away from the four points of support. Leave room
     // for the road mesh between them without moving the shadow on screen.
@@ -94,14 +100,21 @@ fn unturned(q: vec4f, v: vec3f) -> vec3f { return v - 2.0 * cross(q.xyz, q.w * v
     let allowance = mix(0.024, 0.155, q.x) + near * drop;
     clip.z *= 1.0 + min(0.095, allowance / height);
   }
-  let sky = sky_light(up);
+  let sky = road_light(up, frame.white.z);
   let lit = sun_light(at.xyz + vec3f(0.0, 0.3, 0.0)) * max(dot(up, frame.sun.xyz), 0.0);
   let clear = air_between(p).through;
   // With no direct sun there is no projected solar shadow. Keep the separate
   // contact below the chassis, without blacking out the car's own headlights.
   let direct = smoothstep(-0.01,0.035,frame.sun.y);
   let left = mix(vec3f(1.0), sky / max(sky + lit, vec3f(1e-4)), clear * direct);
-  return V(clip, local, sun, one, one_more, two, two_more, left);
+  return V(clip, local, sun, one, one_more, two, two_more, left, p);
+}
+
+// What is left of the light where the thing hides the sun. Under a tree or beside a house most of the sun is gone already, and
+// taking it away twice would leave a hole, bright blue at dusk.
+fn still_lit(left: vec3f, p: vec3f) -> vec3f {
+  let sun = 1. - street_shade(p);
+  return left / max(left + sun * (1. - left), vec3f(1e-4));
 }
 
 // How much of the sun a box hides from g. `more`: how far forward its middle is, how solid it is, and whether it is a pole.
@@ -285,14 +298,19 @@ fn jackrabbit(g: vec2f, slope: vec2f, lean: vec2f, height: f32) -> f32 {
     let occlusion = 0.86 * span.x * span.y * skirt;
     let confidence = saturate((in.one_more.w - 0.625) / 0.375);
     let reach = 1. - smoothstep(12.,20.,length(in.at.xz-vec2f(0.,in.one_more.x)));
-    let shadow = mix(vec3f(1.), in.left, max(body, cab) * reach) * (1. - occlusion);
+    let shadow = mix(vec3f(1.), still_lit(in.left, in.p), max(body, cab) * reach) * (1. - occlusion);
     return vec4f(mix(vec3f(1.),shadow,confidence), 1.);
   }
   let a = hidden(in.at, in.sun, in.one, in.one_more);
   let b = hidden(in.at, in.sun, in.two, in.two_more);
   // Diffuse sky is occluded under a chassis even on the sunlit side.
-  let footprint = abs(in.at.xz - vec2f(0.0,in.one_more.x)) / max(in.one.xz, vec2f(0.04));
-  let contact = 1.0 - smoothstep(0.36,1.28,max(footprint.x,footprint.y));
-  let occlusion = contact * in.one_more.y * select(0.0,0.48,in.one_more.z == 0.0);
-  return vec4f(mix(vec3f(1.0), in.left, max(a, b)) * (1.0-occlusion), 1.0);
+  // As for a car above: how much of the sky the floor hides, by its size and by how high it is.
+  let offset = abs(in.at.xz - vec2f(0.0, in.one_more.x));
+  let gap = max(0.10 * in.one.x, in.one.w - in.one.y);
+  let ends = vec4f(in.one.xz - offset, in.one.xz + offset);
+  let rays = ends * inverseSqrt(ends * ends + vec4f(gap * gap));
+  let span = max(0.5 * (rays.xy + rays.zw), vec2f(0.0));
+  let skirt = 1.0 - smoothstep(0.05, 0.58, length(max(offset - in.one.xz, vec2f(0.0))));
+  let occlusion = select(0.0, 0.84 * span.x * span.y * skirt, in.one_more.z == 0.0) * in.one_more.y;
+  return vec4f(mix(vec3f(1.0), still_lit(in.left, in.p), max(a, b)) * (1.0-occlusion), 1.0);
 }

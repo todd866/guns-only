@@ -22,9 +22,26 @@ const craft = word => ["-heli-", "-school-"].find(part => word.includes(part)) ?
 /** The lines of the page of things to fly that have a shorter list behind them. */
 const DOORS = ["fly about", "helicopter", "ground"];
 
+/** The lines of the pause page. What else stood there is in settings: in its first page, or behind IN THIS GAME. */
+const PAUSED = ["resume", "newfight", "restart", "saveddrive", "car", "map", "end", "comfort"];
+/** What leads to a line that is not on the page that is open, the nearest first. What else there is to fly is behind the main menu. */
+const ways = name => PAUSED.includes(name) ? ["back to the settings", "back to the menu"]
+  : ["back to the settings", ...name === "else" ? ["back to the menu", "end"] : ["comfort", "in this game"]];
+
 /** `show` goes to a line, `choose` presses it, `inside` goes from a group to what is in it, and `turn` presses left on the line it is shown. */
 function menus(page, { show, choose, inside, turn }) {
-  const line = async name => { await choose(name); await nextPicture(page); };
+  /** Through the pages between, until the line is on the one that is open. */
+  const reach = async name => {
+    for (let i = 0; i < 5; i++) {
+      const all = await once(page, name, l => l.name === name || ways(name).includes(l.name));
+      if (all.some(l => l.name === name)) return;
+      await choose(ways(name).find(way => all.some(l => l.name === way)));
+      // What has just come up takes no press for half a second.
+      await page.waitForTimeout(600);
+      for (let j = 0; j < 8; j++) await nextPicture(page);
+    }
+  };
+  const line = async name => { await reach(name); await choose(name); await nextPicture(page); };
   /** From the page of things to fly, by the word that the game keeps each of them by, such as "alaska-low". */
   const pick = async word => {
     for (const group of (await once(page, "what there is to fly", l => l.column === 1)).filter(l => l.column === 0)) {
@@ -65,7 +82,7 @@ function menus(page, { show, choose, inside, turn }) {
     }
     assert.fail(`no way to ${word}`);
   };
-  return { read: () => read(page), show: async group => { await show(group); await nextPicture(page); }, line, pick, fly: async word => { await line("else"); await pick(word); } };
+  return { read: () => read(page), show: async group => { await show(group); await nextPicture(page); }, line, reach, pick, fly: async word => { await line("else"); await pick(word); } };
 }
 
 export function menusByKeys(page, press) {

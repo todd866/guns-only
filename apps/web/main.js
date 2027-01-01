@@ -8,7 +8,7 @@ import { Sound } from "./sound.js";
 import { tracking } from "./tracking.js";
 import { Tilt } from "./tilt.js";
 
-const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512, TRAINER = 1024, AEROPLANE = 2048;
+const FLYING = 1, LOST = 2, CLASSIC = 4, QUIET = 8, GROUND = 16, HELICOPTER = 256, ANTHEM = 512, TRAINER = 1024, AEROPLANE = 2048, KARTS = 8192;
 /** Caption and accessible names by Buttons value. */
 const BUTTONS = [null, ["Speed", "Faster", "Slower"], ["Power", "Take off", "Stop"], ["Go around", "Go around", null], ["Height", "Up", "Down"],
   ["Power", "More power", "Less power"], null, null, ["", "Fire gun", "Toggle padlock"]];
@@ -318,6 +318,13 @@ async function main() {
     event.stopImmediatePropagation();
     game.write(letter);
   }, true);
+  canvas.addEventListener("pointerdown", event => {
+    if (event.pointerType !== "mouse" || event.button || here.has("demo")) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = 2 * (event.clientX - rect.left) / rect.width - 1;
+    const y = 1 - 2 * (event.clientY - rect.top) / rect.height;
+    if (game.map_click(x, y)) event.stopImmediatePropagation();
+  });
   let look;
   if (!here.has("demo") && matchMedia("(pointer: fine)").matches) {
     byId("tracking").hidden = false;
@@ -354,7 +361,6 @@ async function main() {
     canvas.addEventListener("touchend", () => { if (flying) guard(); });
   }
 
-  const karts = byId("karts");
   const full = byId("full");
   full.hidden = !document.fullscreenEnabled;
   full.onclick = () => document.documentElement.requestFullscreen().catch(() => {});
@@ -403,8 +409,8 @@ async function main() {
       return stop('The graphics card went away. <a href="">Fly again</a>');
     }
     if (state & CLASSIC) return location.assign("/classic.html");
+    if (state & KARTS) return location.assign("./karts/");
     flying = !!(state & FLYING);
-    karts.hidden = flying || here.has("demo") || ![0,5].includes(game.state()[4]);
     if (flying) away = false;
     if (flying && tilt.asking) {
       interrupted = true;

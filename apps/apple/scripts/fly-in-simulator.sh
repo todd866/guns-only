@@ -76,6 +76,16 @@ await() {
 
 shoot() { xcrun simctl io "$udid" screenshot --type=png "$out/$1.png"; }
 
+# A picture that must not be the one before it. A busy machine says that it has moved on seconds before anybody sees it.
+shoot_after() {
+    local before=$1 now=$2
+    for _ in 1 2 3 4 5 6; do
+        shoot "$now"
+        cmp -s "$out/$before.png" "$out/$now.png" || return 0
+        sleep 1
+    done
+}
+
 await "first picture shown" 120
 sleep 1
 shoot 1-cockpit
@@ -83,16 +93,16 @@ xcrun simctl io "$udid" recordVideo --codec=h264 --force "$out/flight.mp4" 2>"$o
 recording=$!
 await "demo: turning" 90
 sleep 2
-shoot 2-turning
+shoot_after 1-cockpit 2-turning
 await "demo: chase" 90
 sleep 1
-shoot 3-chase
+shoot_after 2-turning 3-chase
 await "demo: paused" 90
 sleep 1
-shoot 4-paused
+shoot_after 3-chase 4-paused
 await "demo: remote" 90
 sleep 3
-shoot 5-remote
+shoot_after 4-paused 5-remote
 kill -INT "$recording" 2>/dev/null || true
 wait "$recording" || echo "::warning::the simulator could not record a video"
 

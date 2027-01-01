@@ -240,10 +240,26 @@ impl Overlay {
             Some(face) if !text.chars().any(Self::is_button) => face.wide(text) * height / face.cap as f32,
             Some(face) => {
                 let cap = height / face.cap as f32;
-                text.split(Self::is_button).enumerate().map(|(i, run)| face.wide(run) * cap + if i > 0 { BUTTON * height } else { 0.0 }).sum()
+                let last = text.chars().filter(|c| Self::is_button(*c)).count();
+                text.split(Self::is_button).enumerate().map(|(i, run)| {
+                    let [before, after] = Self::gaps(run, i, last);
+                    (before + face.wide(run) + after) * cap + if i > 0 { BUTTON * height } else { 0.0 }
+                }).sum()
             }
             None => Self::figures_width(text, height),
         }
+    }
+
+    /// The spaces between a run of words and the buttons on each side of it, in 1/1024 em. A line that is set begins and
+    /// ends at its ink, so they have to be added. A run of nothing but spaces has them once.
+    fn gaps(run: &str, at: usize, last: usize) -> [f32; 2] {
+        let spaces = |n: usize| n as f32 * typeface::SPACE;
+        let (words, all) = (run.trim_matches(' '), run.len());
+        if words.is_empty() {
+            return [if at > 0 && at < last { spaces(all) } else { 0.0 }, 0.0];
+        }
+        let (before, after) = (all - run.trim_start_matches(' ').len(), all - run.trim_end_matches(' ').len());
+        [if at > 0 { spaces(before) } else { 0.0 }, if at < last { spaces(after) } else { 0.0 }]
     }
 
     /// One of the four buttons of a pad, which are drawn and not set.
@@ -266,11 +282,14 @@ impl Overlay {
         self.labels.push((text.to_owned(), [pen, at[1] - height, pen + wide, at[1]]));
         self.record_text(height, [pen, at[1] - height, pen + wide, at[1]]);
         let mut buttons = text.chars().filter(|c| Self::is_button(*c));
+        let (last, cap) = (buttons.clone().count(), height / face.cap as f32);
         for (i, run) in text.split(Self::is_button).enumerate() {
             if i > 0 {
                 pen += self.button(pen, at[1], height, buttons.next(), ink);
             }
-            pen += self.run(face, run, pen, at[1], height, ink);
+            let [before, after] = Self::gaps(run, i, last);
+            pen += before * cap;
+            pen += self.run(face, run, pen, at[1], height, ink) + after * cap;
         }
     }
 
@@ -293,23 +312,28 @@ impl Overlay {
     /// asked for full. It stands on the line `y` from `left`, and is [`BUTTON`] capitals wide.
     fn button(&mut self, left: f32, y: f32, height: f32, letter: Option<char>, ink: Ink) -> f32 {
         let alpha = ink[3];
-        let (key, dark) = ([0.93, 0.94, 0.96, alpha], [0.02, 0.05, 0.08, alpha]);
+        // Dark words stand on a light key cap already: no white key shows there, so the letter is as tall as the words.
+        let on_cap = ink[0] + ink[1] + ink[2] < 1.0;
+        let light = [0.93, 0.94, 0.96];
+        let key = if on_cap { ink } else { [light[0], light[1], light[2], alpha] };
         let (across, middle) = (BUTTON * height, [left + BUTTON * height * 0.5, y - height * 0.5]);
         if self.by_place {
             // Round a pad: Y above, A below, B to the right and X to the left.
             for (place, [dx, dy]) in [(Some('Ⓨ'), [0.0, -1.0]), (Some('Ⓐ'), [0.0, 1.0]), (Some('Ⓑ'), [1.0, 0.0]), (Some('Ⓧ'), [-1.0, 0.0])] {
                 let (r, full) = (height * 0.27, place == letter);
                 let at = [middle[0] + dx * height * 0.37 - r, middle[1] + dy * height * 0.37 - r];
-                self.panel(at, [2.0 * r, 2.0 * r], r, if full { key } else { [0.93, 0.94, 0.96, alpha * 0.22] });
+                self.panel(at, [2.0 * r, 2.0 * r], r, if full { key } else { [key[0], key[1], key[2], alpha * 0.22] });
             }
         } else {
             let r = across * 0.5;
-            self.panel([left, middle[1] - r], [across, across], r, key);
+            if !on_cap {
+                self.panel([left, middle[1] - r], [across, across], r, key);
+            }
             // The letter of the key, without its ring: A stands 0x2475 after the circled A.
             let letter = char::from_u32(letter.unwrap_or('Ⓐ') as u32 - 0x2475).unwrap_or('A');
-            let (tall, face) = (height * 0.6, typeface::face().expect("a button is drawn with the typeface"));
+            let (tall, face) = (if on_cap { height } else { height * 0.6 }, typeface::face().expect("a button is drawn with the typeface"));
             let word = letter.to_string();
-            self.run(face, &word, middle[0] - Self::text_width(&word, tall) * 0.5, middle[1] + tall * 0.5, tall, dark);
+            self.run(face, &word, middle[0] - Self::text_width(&word, tall) * 0.5, middle[1] + tall * 0.5, tall, [0.02, 0.05, 0.08, alpha]);
         }
         across
     }
@@ -942,7 +966,12 @@ mod tests {
             o.by_place = by_place;
             let height = 30.0;
             o.text("Ⓐ RESUME", [100.0, 300.0], Align::Left, height, [1.0; 4]);
-            assert!((Overlay::text_width("Ⓐ RESUME", height) - (BUTTON * height + Overlay::text_width("RESUME", height))).abs() < 1e-3);
+            // The space between the key and the word is as wide as any other, and a line still ends at its ink.
+            let space = Overlay::text_width("A A", height) - Overlay::text_width("AA", height);
+            let beside = |line: &str| Overlay::text_width(line, height) - BUTTON * height - Overlay::text_width("RESUME", height);
+            for (line, spaces) in [("Ⓐ RESUME", 1.0), ("RESUME Ⓐ", 1.0), ("ⒶRESUME", 0.0), (" Ⓐ RESUME ", 1.0)] {
+                assert!((beside(line) - spaces * space).abs() < 0.05, "{line:?}");
+            }
             assert_eq!(o.labels()[0].0, "Ⓐ RESUME");
             // The key is round and full, inside the line's height and a little over, and it is drawn before its letter.
             let keys: Vec<&Stroke> = o.strokes.iter().filter(|s| !s.is_letter() && s.corner > 0.0).collect();
@@ -960,6 +989,17 @@ mod tests {
                 assert_eq!(keys.iter().filter(|k| k.color[3] > 0.5).count(), 1, "one is full");
             }
         }
+    }
+
+    #[test]
+    fn on_a_light_key_cap_a_button_is_its_letter_as_tall_as_the_words() {
+        let _ = shipped_typeface();
+        let mut o = Overlay::new((1920, 1080));
+        o.as_written("HOLD Ⓧ", [100.0, 300.0], Align::Left, 30.0, [0.02, 0.05, 0.08, 1.0]);
+        assert!(o.strokes.iter().all(|s| s.is_letter()), "no white key on a white cap");
+        let tall = |s: &Stroke| s.ends[3] - s.ends[1];
+        let (first, last) = (&o.strokes[0], o.strokes.last().unwrap());
+        assert!((tall(first) - tall(last)).abs() < 1.5 * o.scale, "{} {}", tall(first), tall(last));
     }
 
     #[test]

@@ -144,10 +144,12 @@ pub enum Shape {
     WaterJet,
     Chevron,
     Moraine, Turret, Barrel, ScoutDrone, Marine, Lander, Bogies, TrackLinks, StageFlag, ArcTrim, JadeNose, JadeTail, JadeTrim, Odyssey, OdysseyWheel, OdysseySkywheel, OdysseyStrip, OdysseyPyramid, TruckFittings, OdysseyPit, RescueChute, RescueSeat, Drake,
+    /// Only in car parks: see guns-models/src/living/parked.rs.
+    Wagon, WagonSnow, CarSnow, PickupSnow,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 183] = [
+    pub const ALL: [Shape; 187] = [
         Shape::Car, Shape::Pickup, Shape::Lorry, Shape::Bus, Shape::Tractor, Shape::Trailer,
         Shape::FuelTruck, Shape::Tug, Shape::Engine, Shape::Hopper, Shape::Tanker, Shape::Boxcar,
         Shape::Boat, Shape::FloatPlane, Shape::Goose, Shape::SnowGoose, Shape::Gull, Shape::Crow, Shape::Eagle,
@@ -171,6 +173,7 @@ impl Shape {
         Shape::ShopOuter, Shape::ShopInside, Shape::FishingDock, Shape::FishingRod, Shape::FishingBobber,
         Shape::Fish, Shape::WaterJet, Shape::Chevron,
         Shape::Moraine, Shape::Turret, Shape::Barrel, Shape::ScoutDrone, Shape::Marine, Shape::Lander, Shape::Bogies, Shape::TrackLinks, Shape::StageFlag, Shape::ArcTrim, Shape::JadeNose, Shape::JadeTail, Shape::JadeTrim, Shape::Odyssey, Shape::OdysseyWheel, Shape::OdysseySkywheel, Shape::OdysseyStrip, Shape::OdysseyPyramid, Shape::TruckFittings, Shape::OdysseyPit, Shape::RescueChute, Shape::RescueSeat, Shape::Drake,
+        Shape::Wagon, Shape::WagonSnow, Shape::CarSnow, Shape::PickupSnow,
     ];
 
     /// These shell batches reserve pose[1] for road film. Only the clear
@@ -369,5 +372,5 @@ fn render_batches_follow_shape_discriminants() {
     for (index, shape) in Shape::ALL.into_iter().enumerate() {
         assert_eq!(shape as usize, index, "wrong batch for {shape:?}");
     }
-    assert_eq!(Shape::ALL.len(), Shape::Drake as usize + 1);
+    assert_eq!(Shape::ALL.len(), Shape::PickupSnow as usize + 1);
 }

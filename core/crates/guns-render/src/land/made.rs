@@ -137,6 +137,38 @@ impl Point {
     }
 }
 
+/// What a point of a pavement says besides how far along it is.
+#[derive(Clone, Copy)]
+struct Pavement {
+    /// On the side of the yards, away from the road.
+    far: bool,
+    /// Full height, and not down at the street where it ends.
+    up: bool,
+    /// Wide enough for two.
+    wide: bool,
+}
+
+impl Pavement {
+    /// Quarter metres along in thirteen bits, then two bits, and negative on the far side. See made.wgsl.
+    fn packed(self, along: f64) -> i16 {
+        let v = (along * 4.0).clamp(0.0, 8191.0) as i16 | i16::from(self.up) << 13 | i16::from(self.wide) << 14;
+        if self.far { -1 - v } else { v }
+    }
+}
+
+#[test]
+fn a_point_of_a_pavement_says_all_of_it() {
+    // As made.wgsl reads it.
+    for (k, along) in [0.0, 0.25, 3.0, 959.75, 2_047.75].into_iter().enumerate() {
+        for bits in 0..8 {
+            let [far, up, wide] = [1, 2, 4].map(|b| bits & b != 0);
+            let at = Pavement { far, up, wide }.packed(along);
+            let said = if at < 0 { -1 - at } else { at };
+            assert_eq!((at < 0, said & 8192 != 0, said & 16384 != 0, f64::from(said & 8191) * 0.25), (far, up, wide, along), "{k}");
+        }
+    }
+}
+
 /// One cut across a road: where it is, how far along, across to its right edge, and whether it is painted.
 #[derive(Clone, Copy)]
 struct Cut {
@@ -351,6 +383,8 @@ fn unit(d: [f64; 2]) -> [f64; 2] {
 const SLACK: f64 = 0.07;
 /// Distance along is kept in 16 bits, so it starts again after this far: a whole number of every pattern.
 const AGAIN: f64 = 7_200.0;
+/// The same for a pavement, whose points have more to say with the same bits.
+const AGAIN_ON_FOOT: f64 = 960.0;
 
 fn lay_way(sheets: &mut Sheets, ground: &Ground, roads: &Roads, w: usize, way: &Way, aprons: &[&Lot]) {
     let look = look_of(way);
@@ -649,15 +683,16 @@ fn lay_kerbs(sheets: &mut Sheets, roads: &Roads, w: usize, way: &Way, cuts: &[Cu
                     (0..slice.len()).collect()
                 };
                 // 1. Vertical 16 cm curb face facing the roadway.
-                rails(sheets, slice, &kept, Look::KerbFace, 2, |k| [[inner * hand, ys[k]], [inner * hand, ys[k] + kerb_h*rise(k)]]);
+                let says = |k: usize, far: bool| Some(Pavement { far, up: rise(k) >= 1., wide: downtown });
+                rails_of(sheets, slice, &kept, Look::KerbFace, 2, |k| [[inner * hand, ys[k]], [inner * hand, ys[k] + kerb_h*rise(k)]], |k, _| says(k, false));
                 // 2. Raised poured-concrete sidewalk top.
-                rails(sheets, slice, &kept, Look::Sidewalk, 2, |k| {
+                rails_of(sheets, slice, &kept, Look::Sidewalk, 2, |k| {
                     let a = [inner * hand, ys[k] + kerb_h*rise(k)];
                     let b = [outer * hand, ys[k] + kerb_h*rise(k)];
                     if side == 0 { [a, b] } else { [b, a] }
-                });
+                }, |k, index| says(k, index != side));
                 // 3. Outer curb drop tucking cleanly into the lawn so it never floats on slopes.
-                rails(sheets, slice, &kept, Look::KerbFace, 2, |k| [[outer * hand, ys[k] + kerb_drop*rise(k)], [outer * hand, ys[k] + kerb_h*rise(k)]]);
+                rails_of(sheets, slice, &kept, Look::KerbFace, 2, |k| [[outer * hand, ys[k] + kerb_drop*rise(k)], [outer * hand, ys[k] + kerb_h*rise(k)]], |k, _| says(k, true));
             }
             run_start = run_end + 1;
         }
@@ -979,12 +1014,19 @@ fn shallow_bank_edges_have_opposite_fades() {
 
 /// A sheet between two rails that run along these cuts: at each, how far to the right of the middle of the way it is, and how high.
 fn rails(sheets: &mut Sheets, cuts: &[Cut], kept: &[usize], look: Look, layer: usize, rail: impl Fn(usize) -> [[f64; 2]; 2]) {
+    rails_of(sheets, cuts, kept, look, layer, rail, |_, _| None);
+}
+
+/// The same for a pavement, which has more to say about each cut and each of its two edges.
+fn rails_of(sheets: &mut Sheets, cuts: &[Cut], kept: &[usize], look: Look, layer: usize, rail: impl Fn(usize) -> [[f64; 2]; 2],
+    says: impl Fn(usize, usize) -> Option<Pavement>) {
     // The two points of the cut before, if they can be used again: where, and with what look.
     let mut last: Option<(usize, u8, u32)> = None;
     for pair in kept.windows(2) {
         let (a, b) = (&cuts[pair[0]], &cuts[pair[1]]);
         let square = square_of([(a.at[0] + b.at[0]) * 0.5, (a.at[1] + b.at[1]) * 0.5]);
-        let turn = (a.along / AGAIN).floor() * AGAIN;
+        let again = if matches!(look, Look::KerbFace | Look::Sidewalk) { AGAIN_ON_FOOT } else { AGAIN };
+        let turn = (a.along / again).floor() * again;
         let look = if a.on_apron && b.on_apron { Look::Line } else { look };
         // Four low bits for material, three for the lane count and one for unpainted joins. The lane count of a join is
         // that of each cut of it, so that what it says there can change from one to the next.
@@ -1006,6 +1048,9 @@ fn rails(sheets: &mut Sheets, cuts: &[Cut], kept: &[usize], look: Look, layer: u
                 // How far up the snow this rail runs: nothing at its foot, 256 along the top.
                 if look & 127 == Look::Windrow as u8 || look & 127 == Look::WindrowBack as u8 {
                     point.at[3] = if (index == 1) == (look & 127 == Look::Windrow as u8) { 256 } else { 0 };
+                }
+                if let Some(pavement) = says(k, index) {
+                    point.at[3] = pavement.packed(c.along - turn);
                 }
                 sheet.point([c.at[0], high + LIFT, c.at[1]], point);
             }
