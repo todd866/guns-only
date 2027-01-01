@@ -98,7 +98,7 @@ pub fn weather() -> Weather {
 /// How long a crash is looked at before the next flight begins by itself.
 const CRASH_SECONDS: f64 = 1.4;
 /// The same, when there is a reason to read.
-const FAULT_SECONDS: f64 = 2.6;
+pub(crate) const FAULT_SECONDS: f64 = 2.6;
 /// The same in a mission, where the next try is what matters.
 const RETRY_SECONDS: f64 = 0.7;
 /// How long a passing message stays.
@@ -437,6 +437,7 @@ pub struct App {
     far: bool,
     /// Shake of the last touchdown, dying away: 1 is a firm one.
     thump: f64,
+    advice_time: hud::Advice,
     note: Option<(&'static str, f64)>,
     /// Only the second seat can accept the flight it was offered.
     invitation: Option<(Go, &'static str, f64)>,
@@ -699,6 +700,7 @@ impl App {
             thump: 0.0,
             invitation: None,
             // The first flight has better things to say.
+            advice_time: hud::Advice::default(),
             note: if learning { None } else { Some((WHERE_HELP_IS, 3.5)) },
             held: (false, f64::MAX),
             pads: Pads::default(),
@@ -1739,6 +1741,10 @@ impl App {
                 self.unsaved = true;
             }
             self.shown = Frame::blend(&self.before, &self.now, step.blend);
+            // Keep the helicopter in the picture while the landing is reviewed.
+            if self.helo.as_ref().is_some_and(|h| h.flight.crashed.is_some()) {
+                self.shown.player.alive = true;
+            }
             if let Some(life) = self.life.as_ref().filter(|_| !at_sea) {
                 // They drive along the same line as anybody who starts from the ramp.
                 if self.flight.wing.friends.is_empty() && (!self.is_aside() || self.wheels.is_some() || self.foot.is_some() || self.quad.is_some() || self.rally.is_some()) {
@@ -2843,6 +2849,9 @@ impl App {
         life.lamps = (1.6 - 5.0 * self.conditions.sun.y).clamp(0.0, 1.0) as f32;
         if let Some(roads) = land.roads() {
             life.use_roads(roads.clone());
+            if *self.land.map() == maps::ALASKA && let Some(towns) = land.towns() {
+                life.use_towns(towns.clone());
+            }
         }
         // No bird comes near anything that is landing or taking off.
         for runway in self.land.runways().iter().filter(|r| r.length > 1_500.0) {
@@ -2881,6 +2890,8 @@ impl App {
                 sky.ceiling = c.weather.blanket.map_or(f64::MAX, |b| f64::from(b[0]));
             }
             life.roads_closed = self.rally.is_some();
+            let c = self.wheels.as_ref().and_then(|w| w.conditions(self.land.as_ref())).unwrap_or(self.conditions);
+            life.street_weather(c.winter > 0.5, c.white > 0., c.sun.y < -0.10);
         }
     }
 
@@ -3947,7 +3958,7 @@ impl App {
             known.forgets();
             known.offered = true;
             self.unsaved = true;
-            self.note = Some(("TOO MUCH? EASY FLYING IS IN THE MENU, UNDER SETTINGS", 9.0));
+            self.note = Some(("TOO MUCH? EASY FLYING IS IN THE MENU", 6.0));
         }
     }
 
@@ -5793,6 +5804,7 @@ impl App {
 
     /// The first moment of a flight is in `now`.
     fn first_moment(&mut self) {
+        self.advice_time = hud::Advice::default();
         // Whoever was in the tower spoke to the last flight.
         self.tower = None;
         if self.outside == Some(true) {
@@ -6100,6 +6112,8 @@ impl App {
             return (nordo.camera(&self.shown), Seat::Outside);
         }
         match (&self.helo, view) {
+            (Some(helo), _) if helo.flight.crashed.is_some() =>
+                helo_view::beside(&self.shown.player, Default::default(), &|at| helo.floor(self.land.as_ref(), at)),
             // Nothing outside the aircraft can see what this pilot sees.
             (Some(helo), _) if matches!(helo.scene, Some(Scene::Lift(_))) => helo_view::leaning(&self.shown.player, helo.hands.look),
             (Some(HeloPlay { crew: Some(crew), .. }), _) if crew.door => crew.camera(&self.shown.player),
@@ -6504,7 +6518,7 @@ impl App {
             wing: &self.shown.wing,
             helped: self.settings.help,
         });
-        let mut o = hud::draw(
+        let mut o = hud::picture(
             &Shown {
                 circuit: self.flight.circuit_cues.filter(|_| !self.is_aside()),
                 menu: &self.menu,
@@ -6572,6 +6586,7 @@ impl App {
                 glass: self.glass,
             },
             display,
+            &self.advice_time,
         );
         if let (Page::Front, Some(f)) = (self.menu.page, &self.front) {
             front::draw(&mut o, f, self.glass, self.device);
@@ -7032,6 +7047,37 @@ impl App {
 mod tests {
     use super::*;
     use crate::land::Plain;
+
+    #[test]
+    fn a_hard_landing_keeps_the_helicopter_in_the_picture() {
+        use guns_flight::helo::Broken;
+        struct Field;
+        impl Land for Field {
+            fn height(&self, _: f64, _: f64) -> f64 { 0. }
+            fn ceiling(&self, _: f64, _: f64, _: f64) -> f64 { 0. }
+            fn runways(&self) -> &[Runway] { crate::land::runways(self.map()) }
+        }
+        let mut app = App::new(Box::new(Field), b"begun yes\n", false);
+        let pad = DeviceInput { device: Device::Pad as u32, pads: 1, ..Default::default() };
+        app.fly_free();
+        app.advance(0., &pad);
+        app.fly_to(Go::Hover, &pad);
+        assert_eq!(app.wants(),Some(Craft::Heron));
+        app.arrives(Craft::Heron,true);
+        for tick in 1..=15 { app.advance(tick as f64/60., &pad); }
+        assert_eq!(app.page(),Page::Flying);
+        let flight = &mut app.helo.as_mut().unwrap().flight;
+        flight.helo.broken = Some(Broken::Landing);
+        flight.crashed = Some(0.);
+        for tick in 16..=105 { app.advance(tick as f64/60., &pad); }
+        assert!(app.crashed().is_some());
+        let picture = app.scene();
+        assert_eq!(picture.seat, Seat::Outside);
+        assert!(picture.frame.player.alive);
+        assert!(picture.camera.project(16./9.,picture.frame.player.pos).is_some());
+        let o = app.overlay((1920,1080));
+        assert!(o.labels().iter().any(|(words,area)| words.to_uppercase().contains("TOO HARD") && area[2] < o.width*0.5));
+    }
 
     #[test]
     fn pacific_boot_needs_no_airfield_and_restores_its_own_drive() {

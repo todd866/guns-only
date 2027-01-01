@@ -155,6 +155,9 @@ impl Play {
     pub fn marks(&self) -> &[bool] {
         &self.done
     }
+    /// Time since this seat was taken or its last action completed.
+    pub(crate) fn fresh(&self) -> bool { self.quiet < 6.0 }
+
     /// Nobody is doing anything about it, so it waits in the corner.
     pub fn waits(&self) -> bool {
         self.quiet > WAITS && self.tick.is_none()

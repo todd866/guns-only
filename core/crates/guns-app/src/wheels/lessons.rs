@@ -347,8 +347,8 @@ pub fn controls_card(o: &mut Overlay, device: Device, [left, top, right, bottom]
     let rows = card(device);
     // The words stand in one column beside the caps.
     let caps = rows.iter().map(|(on, ..)| crate::sheet::cap_width(on, 1.0)).fold(0.0f32, f32::max);
-    let wide = caps + 14.0 + rows.iter().map(|(_, _, word)| Overlay::text_width(word, 24.0)).fold(0.0f32, f32::max) + 40.0;
-    let tall = rows.len() as f32 * 46.0 + if device == Device::Pad { 140.0 } else { 20.0 };
+    let wide = caps + 14.0 + rows.iter().map(|(_, _, word)| Overlay::text_width(word, 24.0)).fold(0.0f32, f32::max) + 46.0;
+    let tall = rows.len() as f32 * 46.0 + if device == Device::Pad { 152.0 } else { 28.0 };
     let k = ((right - left) / wide).min((bottom - top) / tall).min(1.0);
     // Twenty-four of these units are twenty-four pixels on a television: no smaller than four fifths of that.
     if k < 0.8 {
@@ -356,7 +356,7 @@ pub fn controls_card(o: &mut Overlay, device: Device, [left, top, right, bottom]
     }
     let (x, y) = (left + ((right - left) - wide * k) * 0.5, top + ((bottom - top) - tall * k) * 0.5);
     sheet::card(o, [x, y], [wide * k, tall * k]);
-    let mut at = y + 12.0 * k;
+    let mut at = y + 16.0 * k;
     if device == Device::Pad {
         pad(o, [x + wide * k * 0.5, at + 56.0 * k], k);
         at += 126.0 * k;

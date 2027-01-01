@@ -48,6 +48,12 @@ impl Parked {
         Parked { at: at.to_f32(), heading: heading as f32, pitch: pitch as f32, bank: bank as f32, tint: paint(a, b), sort: sort + if a > 0.30 { 4 } else { 0 } }
     }
 
+    pub(super) fn on_road(&mut self, pitch: f64, bank: f64) {
+        self.pitch = pitch as f32;
+        self.bank = bank as f32;
+        self.at[1] -= 0.05; // Road height already includes the paving lift.
+    }
+
     fn away(&self, eye: V3) -> f64 {
         let (x, z) = (f64::from(self.at[0]) - eye.x, f64::from(self.at[2]) - eye.z);
         x * x + z * z

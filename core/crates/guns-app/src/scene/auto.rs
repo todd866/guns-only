@@ -138,7 +138,7 @@ pub struct Auto {
     pub height: f64,
     pub rotor: f64,
     pub to_go: V3,
-    t: f64,
+    pub(super) t: f64,
     said: u32,
     lever: f64,
     trim: f64,

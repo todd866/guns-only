@@ -175,13 +175,11 @@ jobs:
           apps/apple/scripts/fly-in-simulator.sh \
             "$BUILD/Build/Products/Release-appletvsimulator/Guns Only.app" "$OUT/flight" \
             tvOS-26-5 "Apple TV 4K (3rd generation)"
-      # Nobody documents whether a simulated remote reaches GameController, so this reports and does
-      # not block. Its pictures show what each press did.
+      # A simulated remote reaches the game here. Its pictures show what each press did.
       - name: Press Back on every screen
         id: back
         if: ${{ !cancelled() && steps.flight.outputs.udid != '' }}
-        continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
           set -o pipefail
           xcodebuild -project "$PROJECT" -scheme "Guns Only TV" -destination "id=${{ steps.flight.outputs.udid }}" \

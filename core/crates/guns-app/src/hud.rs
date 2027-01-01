@@ -191,10 +191,36 @@ pub const CARD: Ink = [0.004, 0.010, 0.020, 0.72];
 pub const SAFE: f32 = 90.0;
 const MIDDLE: f32 = HEIGHT * 0.5;
 
+/// Only the picture remembers when advice appeared. A new flight starts its own clock.
+#[derive(Default)]
+pub(crate) struct Advice(std::cell::RefCell<(String, f64)>);
+
+impl Advice {
+    fn visible(&self, words: &str, now: f64) -> bool {
+        let mut last = self.0.borrow_mut();
+        if last.0 != words || now < last.1 {
+            *last = (words.to_owned(),now);
+        }
+        now-last.1 < 6.
+    }
+}
+
 pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
+    picture(s,display,&Advice::default())
+}
+
+pub(crate) fn picture(s: &Shown, display: (u32, u32), advice_time: &Advice) -> Overlay {
     crate::words::install();
     let mut o = Overlay::new(display);
     o.by_place = s.by_place;
+    if s.helo.is_some() && s.crashed.is_some() && s.menu.page == Page::Flying {
+        let words = s.fault.unwrap_or("TOO HARD");
+        let wide = (o.width-48.).min(640.);
+        let left = (o.width*0.26-wide*0.5).max(24.);
+        sheet::card(&mut o, [left,426.], [wide,100.]);
+        sheet::fact(&mut o, [left+20.,476.,wide-40.], 1., words, false);
+        return o;
+    }
     if s.fight.0.waits && s.menu.page == Page::Flying {
         crate::dogfight::page::how(&mut o, s.fight.0, s.device, HEIGHT * 0.74);
         return o;
@@ -376,13 +402,16 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     if let Some((words, grade)) = s.helo.and_then(HeloPlay::result).filter(|_| s.menu.page == Page::Flying) {
         done(&mut o, s, words, grade);
     }
-    if let Some(t) = s.crashed {
-        // Fade out while the next flight is made ready.
-        let dark = (t as f32 / 1.2).clamp(0.0, 1.0);
+    if let Some(t) = s.crashed.filter(|_| s.helo.is_none()) {
+        // Fade out while the next flight is made ready. Where there is something to read, whoever reads it sees where it was.
+        let share = |from: f64, to: f64| ((t - from) / (to - from)).clamp(0.0, 1.0) as f32;
+        let dark = if s.fault.is_some() {
+            0.45 * share(0.0, 0.4) + 0.55 * share(crate::app::FAULT_SECONDS - 0.3, crate::app::FAULT_SECONDS)
+        } else { share(0.0, 1.2) };
         let wide = o.width;
         o.panel([0.0, 0.0], [wide, HEIGHT], 0.0, [0.0, 0.0, 0.0, dark]);
         if let Some(fault) = s.fault.filter(|_| s.menu.page == Page::Flying) {
-            note(&mut o, s, fault, 330.0, AMBER);
+            note(&mut o, s, fault, AMBER);
         }
     }
     match (s.menu.page, &s.glass) {
@@ -453,8 +482,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         },
     }
     // Ground crews have separate roles and lessons. Keep the diagram on pause.
-    let shared_ground_crew = s.tow.as_ref().is_some_and(|(t, _)| t.many() > 1)
-        || s.back.as_ref().is_some_and(|(b, _)| b.many() > 1);
+    let shared_ground_crew = s.tow.is_some() || s.back.is_some() || s.helo.is_some_and(|h| h.crew.is_some());
     if s.menu.page == Page::Flying && s.crashed.is_none() && s.card.is_none() && !s.fight.0.phase.is_on() {
         let mut hold = Hold::new(s.device, &s.settings.comfort, s.glass, o.width, s.learn.time, s.learn.above());
         // In the helicopter and the small aeroplane the lever on a controller is the right stick; the jet keeps the triggers.
@@ -498,28 +526,35 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
         } else {
             caption::radio(&mut o, s.learn.radio, &hold, words_go_up(s.view, &s.frame.player), s.learn.caption.control.is_some());
         }
-        if s.learn.way_out {
-            note(&mut o, s, caption::way_out(s.device), 150.0, WHITE);
+        if s.learn.way_out && s.learn.caption.line.is_none() && s.learn.radio.0.is_none() {
+            note(&mut o, s, caption::way_out(s.device), WHITE);
         }
     }
     if s.menu.page != Page::Flying || s.crashed.is_some() {
         // Messages from the air wait until the menu is out of the way.
+    } else if s.learn.caption.line.is_some() || s.learn.radio.0.is_some() || s.learn.way_out
+        || s.mission.as_ref().is_some_and(|m| m.run.speech.showing().is_some())
+        || s.helo.is_some_and(|h| h.scene.is_some() || h.crew.is_some()) {
+        // Leave the spoken line on its own.
     } else if crate::dogfight::page::terrain(s) {
         // The fight already shows the warning in the heading slot.
     } else if s.frame.gcas.flying && s.crashed.is_none() && s.pair.is_none() {
-        note(&mut o, s, "FLYUP", 330.0, AMBER);
+        note(&mut o, s, "FLYUP", AMBER);
     } else if let Some((words, true)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
-        note(&mut o, s, words, 330.0, AMBER);
+        note(&mut o, s, words, AMBER);
     } else if s.circuit.is_some() {
         // The circuit has its own single line.
     } else if let Some(words) = s.note.filter(|_| s.learn.caption.line.is_none()) {
-        note(&mut o, s, words, 300.0, WHITE);
+        note(&mut o, s, words, WHITE);
     } else if let Some((words, urgent)) = s.helo.and_then(|h| h.advice(s.device, s.land)) {
-        note(&mut o, s, words, 250.0, if urgent { AMBER } else { GREEN });
+        if urgent || advice_time.visible(words,s.frame.time) {
+            note(&mut o, s, words, if urgent { AMBER } else { GREEN });
+        }
     } else if let Some((words, ink)) =
         advice(s).filter(|_| s.mission.is_none() && s.back.is_none() && s.nordo.is_none() && s.bush.is_none() && s.race.is_none() && s.pair.is_none() && s.wheels.is_none() && s.foot.is_none() && s.quad.is_none() && s.rally.is_none() && s.tow.is_none() && s.learn.landing.is_none() && s.learn.caption == Caption::default() && s.settings.help && s.crashed.is_none())
+        && (ink == AMBER || s.frame.taxi.on || advice_time.visible(&words,s.frame.time))
     {
-        note(&mut o, s, &words, 250.0, ink);
+        note(&mut o, s, &words, ink);
     }
     if let Some(m) = s.mission.as_ref().filter(|_| s.menu.page == Page::Flying) {
         o.where_clear(|o| page::title(o, m));
@@ -527,14 +562,7 @@ pub fn draw(s: &Shown, display: (u32, u32)) -> Overlay {
     // The split HUD already shows the bindings for each actual controller.
     if s.menu.page != Page::Flying || (!shared_ground_crew && s.wheels.as_ref().is_none_or(|(w, _)| w.panes() == 1)) {
         // It gives way to anything that is said.
-        if s.menu.page == Page::Flying && s.diagram.alpha == 1.0 && s.frame.player.kind == JetKind::F22
-            && s.view == View::Cockpit && !s.fight.0.phase.is_on() && s.circuit.is_none()
-            && s.mission.is_none() && s.learn.play.is_none()
-        {
-            crate::diagram::draw(&mut o, s);
-        } else {
-            o.where_clear(|o| crate::diagram::draw(o, s));
-        }
+        o.where_clear(|o| crate::diagram::draw(o, s));
     }
     // A phone has no way to ask for it, and no room.
     if let Some(second) = s.timing.filter(|_| s.glass.is_none()) {
@@ -604,30 +632,23 @@ fn circuit_action(f: &Frame) -> Option<&'static str> {
 fn circuit_strip(o: &mut Overlay, s: &Shown, guided: bool) {
     if !guided || s.frame.approach.grade.is_some() { return; }
     let Some(action) = circuit_action(s.frame) else { return };
-    let [left,top,right,_] = s.glass.map_or([0.,0.,o.width,HEIGHT],|g| g.clear(o.width));
-    let size = if s.glass.is_some() { 29. } else { 23. };
-    let (width, pad) = (Overlay::text_width(action,size), size * 0.7);
-    let at = [right-width-24.-pad,top+size+24.];
-    if at[0] > left+16.+pad {
-        o.where_clear(|o| {
-            sheet::card(o,[at[0]-pad,at[1]-size-pad*0.8],[width+2.*pad,size+pad*1.6]);
-            o.text(action,at,Align::Left,size,WHITE);
-        });
+    if s.learn.caption.line.is_none() {
+        note(o,s,action,WHITE);
     }
 }
 
-fn note(o: &mut Overlay, s: &Shown, words: &str, y: f32, ink: Ink) {
+fn note(o: &mut Overlay, s: &Shown, words: &str, ink: Ink) {
     if let Some(g) = &s.glass {
-        return glass::note(o, g, words, ink, s.menu.page == Page::Flying && draws_hands(s));
+        return glass::note(o, g, words, if ink == AMBER { AMBER } else { WHITE }, draws_hands(s));
     }
-    let from = o.mark();
-    let centre = o.width * 0.5;
-    // Where it belongs, or the first line under that with nothing written on it.
-    let half = Overlay::text_width(words, 24.0) * 0.5 + 8.0;
-    let free = |y: &f32| o.is_clear([centre - half, y - 28.0, centre + half, y + 6.0]);
-    let y = (0..12).map(|n| y + 34.0 * n as f32).find(free).unwrap_or(y);
-    o.text(words, [centre, y], Align::Middle, 24.0, ink);
-    o.shade_since(from, EDGE);
+    if let Some((on,action)) = words.split_once(": ")
+        && matches!(on,"Ⓐ" | "ENTER" | "MIDDLE" | "THE MIDDLE" | "PLAY / PAUSE" | "HOLD D-PAD DOWN")
+    {
+        let on = on.strip_prefix("THE ").unwrap_or(on);
+        o.where_clear(|o| sheet::keys(o,o.width*0.5,222.,o.width-48.,1.,&[(on,action)]));
+    } else {
+        sheet::cue(o,words,ink == AMBER,1.);
+    }
 }
 
 /// Horizon and climb lines where they really are, where the nose points, and where the jet is going.
@@ -1004,7 +1025,7 @@ fn padlock_mark(o: &mut Overlay, s: &Shown, target: V3) {
             }
             let size = 20.0 * k;
             let half = Overlay::figures_width("PADLOCK", size) * 0.5;
-            o.figures("PADLOCK", [middle[0].clamp(area[0] + half, area[2] - half), (middle[1] + 2.0 * big).clamp(area[1] + size, area[3] - size)], Align::Middle, size, gold);
+            o.figures("PADLOCK", [middle[0].min(area[2] - half).max(area[0] + half), (middle[1] + 2.0 * big).min(area[3] - size).max(area[1] + size)], Align::Middle, size, gold);
         }
     }
 }

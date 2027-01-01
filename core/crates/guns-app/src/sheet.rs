@@ -108,6 +108,94 @@ pub fn pill(o: &mut Overlay, at: [f32; 2], size: [f32; 2]) {
     o.lens(at, size, size[0].min(size[1]) * 0.5, GLASS);
 }
 
+/// A key and its action travel together. An empty key is a touch target.
+pub fn keys(o: &mut Overlay, mid: f32, y: f32, max: f32, k: f32, all: &[(&str, &str)]) {
+    if all.is_empty() || max <= 0.0 { return; }
+    // These pages read the side the finger pressed, even when only one action remains.
+    if all.iter().any(|(on,_)| matches!(*on,"TAP LEFT" | "TAP RIGHT")) {
+        for &(on,word) in all {
+            let side = if on == "TAP RIGHT" { 1. } else { -1. };
+            keys(o,mid+side*max*0.25,y,max*0.5-8.,k,&[("",word)]);
+        }
+        return;
+    }
+    fn key(on: &str) -> &str { match on {
+        "LEFT STICK" | "RIGHT STICK" => "STICK",
+        "MIDDLE" => "RING",
+        "Ⓐ" => "A", "Ⓑ" => "B", "Ⓧ" => "X", "Ⓨ" => "Y",
+        "TAP" => "",
+        other => other,
+    } }
+    let span = |on: &str, word: &str| {
+        let cap = if key(on).is_empty() { 0.0 } else { cap_width(key(on), 1.0) + 12.0 };
+        cap + Overlay::text_width(word, 26.0) + 28.0
+    };
+    let width = all.iter().map(|&(on, word)| span(on, word)).sum::<f32>();
+    let k = k.min(max / width);
+    let mut x = mid - width * k * 0.5;
+    card(o, [x, y - 28.0*k], [width*k, 56.0*k]);
+    o.keep([x,y-28.*k,x+width*k,y+28.*k]);
+    for &(on, word) in all {
+        let next = x + span(on, word)*k;
+        let on = key(on);
+        x += 14.0*k;
+        if on.is_empty() {
+            touch(o, [x-10.0*k, y-24.0*k, next-4.0*k, y+24.0*k]);
+        } else {
+            x += cap(o, [x, y-20.0*k], k, on, true) + 12.0*k;
+        }
+        o.text(word, [x, y+13.0*k], Align::Left, 26.0*k, WHITE);
+        x = next;
+    }
+}
+
+/// Flight cues share a band below the scales. Leave occupied rows alone.
+pub fn cue(o: &mut Overlay, words: &str, danger: bool, k: f32) {
+    if words.is_empty() { return; }
+    let mid = o.width*0.5;
+    let room = o.width-48.;
+    let size = (28.*k).min((room-32.)/Overlay::text_width(words,1.).max(1.));
+    let half = Overlay::text_width(words,size)*0.5+16.;
+    for y in [222., 286., 150.] {
+        let area = [mid-half,y-size-6.,mid+half,y+size+6.];
+        if !o.is_clear(area) { continue; }
+        o.keep(area);
+        cue_at(o,area,words,size,danger);
+        break;
+    }
+}
+
+/// Touch keeps the same target under the numbers as the input reader.
+pub fn cue_at(o: &mut Overlay, [l,t,r,b]: [f32;4], words: &str, size: f32, danger: bool) {
+    card(o,[l,t],[r-l,b-t]);
+    let ink = if danger { crate::hud::AMBER } else { WHITE };
+    o.text(words,[(l+r)*0.5,middle([l,t,r,b],size)],Align::Middle,size,ink);
+}
+
+/// A readout at a point in the world. Offer nearer points first.
+pub fn reading(o: &mut Overlay, [x,y]: [f32;2], k: f32, word: &str, danger: bool) {
+    let half = Overlay::text_width(word, 26.0*k)*0.5 + 14.0*k;
+    let h = 22.0*k;
+    let area = [x-half-4., y-h-4., x+half+4., y+h+4.];
+    if area[0] < 0. || area[1] < 0. || area[2] > o.width || area[3] > 1080. || !o.is_clear(area) { return; }
+    o.keep(area);
+    pill(o, [x-half,y-h], [half*2.,h*2.]);
+    o.text(word, [x,y+13.*k], Align::Middle, 26.*k, if danger { crate::hud::AMBER } else { WHITE });
+}
+
+/// The tick and cross tell the same story without colour.
+pub fn fact(o: &mut Overlay, [left,y,width]: [f32;3], k: f32, words: &str, good: bool) {
+    let p = |dx: f32, dy: f32| [left+(12.+dx)*k, y+dy*k];
+    if good {
+        o.line(p(-9.,0.), p(-3.,7.), 4.*k, crate::hud::GREEN);
+        o.line(p(-3.,7.), p(10.,-8.), 4.*k, crate::hud::GREEN);
+    } else {
+        for d in [-8.,8.] { o.line(p(d,-8.), p(-d,8.), 4.*k, crate::hud::AMBER); }
+    }
+    let size = (26.*k).min((width-38.*k)/Overlay::text_width(words,1.).max(1.));
+    o.text(words, [left+38.*k,y+size*0.5], Align::Left, size, WHITE);
+}
+
 /// The fill of a row on a phone, where a finger finds it: lighter than the card, so that it is a row of its own.
 pub const FILL: Ink = [0.80, 0.86, 0.96, 0.11];
 
@@ -414,6 +502,25 @@ mod tests {
     use super::*;
 
     /// Snow in the sun is the brightest thing there is behind a card, and the glitter on water as bright again.
+    #[test]
+    fn only_the_nearest_readout_survives_and_touch_actions_keep_their_side() {
+        for display in [(1920,1080),(844,390),(390,844)] {
+            let mut o = Overlay::new(display);
+            let mid = o.width*0.5;
+            reading(&mut o,[mid,400.],1.,"8 FT",true);
+            let mark = o.mark();
+            reading(&mut o,[mid+12.,425.],1.,"12 FT",false);
+            assert_eq!(mark,o.mark());
+            for (on,side) in [("TAP LEFT",-1.),("TAP RIGHT",1.)] {
+                let mut o = Overlay::new(display);
+                keys(&mut o,mid,930.,2.*mid-40.,1.,&[(on,"BAR OFF")]);
+                let [left,_,right,_] = o.bounds().map(|px| px*1080./display.1 as f32);
+                assert!(left > 0. && right < o.width);
+                assert!(if side < 0. { right < mid } else { left > mid });
+            }
+        }
+    }
+
     #[test]
     fn white_words_read_on_the_card_over_snow_and_over_glitter() {
         assert!(contrast(BRIGHTEST) >= 4.5, "{} to 1", contrast(BRIGHTEST));

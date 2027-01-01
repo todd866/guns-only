@@ -47,7 +47,6 @@ const QUIET: Ink = [0.62, 0.68, 0.78, 1.0];
 const GREEN: Ink = [0.10, 1.0, 0.22, 0.95];
 const AMBER: Ink = [1.0, 0.45, 0.04, 1.0];
 const EDGE: Ink = [0.0, 0.02, 0.03, 0.8];
-const UNDER: Ink = [0.004, 0.010, 0.020, 0.55];
 
 /// What the page's two round buttons would do now. The page draws them, because only it can.
 #[repr(u32)]
@@ -369,8 +368,7 @@ fn note_at(o: &mut Overlay, g: &Glass, words: &str, centre: f32, foot: f32, half
     let size = (11.0 * u).min(2.0 * (half - pad) / Overlay::text_width(words, 1.0));
     let half = Overlay::text_width(words, size) * 0.5 + pad;
     // The sky behind it may be white, and there is sun on the glass as well.
-    o.panel([centre - half, foot - size - 7.0 * u], [2.0 * half, size + 14.0 * u], 8.0 * u, UNDER);
-    o.text(words, [centre, foot], Align::Middle, size, ink);
+    sheet::cue_at(o, [centre-half,foot-size-7.*u,centre+half,foot+7.*u],words,size,ink == crate::hud::AMBER);
 }
 
 pub fn title(o: &mut Overlay, s: &Shown, g: &Glass) {

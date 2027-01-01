@@ -119,7 +119,7 @@ pub struct Snow {
     /// Goes at this clearing, and at all of them.
     pub tries: u32,
     pub all: u32,
-    t: f64,
+    pub(super) t: f64,
     clock: f64,
     said: u32,
     /// The speed that has been asked for.

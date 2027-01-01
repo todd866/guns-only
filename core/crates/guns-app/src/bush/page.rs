@@ -5,9 +5,9 @@
 use super::{Bush, LENGTH, LIFT_OFF, MPH, NEED, Stage};
 use crate::back::page::fit;
 use crate::glass::Glass;
-use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE};
+use crate::hud::{AMBER, EDGE, GREEN, QUIET, WHITE};
 use crate::land::Land;
-use crate::mission::page::wrapped;
+use crate::sheet;
 use crate::scene::page::faded;
 use guns_core::units::to_ft;
 use guns_core::{Device, V3};
@@ -56,38 +56,29 @@ pub fn draw(o: &mut Overlay, b: &Bush, v: &View) {
         marks(o, b, v);
     }
     let middle = o.width * 0.5;
-    let top = if v.glass.is_some() && o.width < HEIGHT { 250.0 } else { 120.0 };
+    o.shade_since(from, EDGE);
     let (words, urgent) = if v.coach { advice(b, v.land) } else { (String::new(), false) };
-    let name = format!("{}  {}", b.bar().name.to_uppercase(), part(b.stage));
-    // Clouds and gravel are as bright as the words, so they stand on something. A phone held upright takes two lines, and off
-    // the glass the top left corner is the controls' own, so the card keeps clear of it.
-    let room = if v.glass.is_some() { o.width - 64.0 } else { (o.width - 64.0).min(2.0 * (middle - 300.0)) };
-    let small = fit(&name, 20.0 * k, o.width - 64.0);
-    let large = if o.width < HEIGHT { 23.0 } else { 32.0 } * k;
-    let lines = if words.is_empty() { Vec::new() } else { wrapped(&words, large, room) };
-    let size = lines.iter().map(|l| fit(l, large, room)).fold(large, f32::min);
-    let wide = lines.iter().map(|l| Overlay::text_width(l, size)).fold(Overlay::text_width(&name, small), f32::max) + 40.0;
-    // Who is talking has room at the left of the same line.
-    let both = Overlay::text_width("INSTRUCTOR", small) + Overlay::text_width(&name, small) + 80.0 * k;
-    let wide = if lines.is_empty() { wide } else { wide.max(both) };
-    let foot = top + (lines.len() as f32 - 1.0) * 1.3 * large;
-    o.panel([middle - 0.5 * wide, top - 74.0 * k], [wide, foot - top + 88.0 * k], 10.0, faded(CARD, 0.62));
-    for (i, line) in lines.iter().enumerate() {
-        o.text(line, [middle, top + i as f32 * 1.3 * large], Align::Middle, size, if urgent { AMBER } else { WHITE });
+    if b.stage <= Stage::Middle && (b.watch.is_some() || b.notes.length().is_some()) {
+        clock(o, b, [middle,116.], k);
+    } else if !words.is_empty() {
+        sheet::reading(o, [middle,110.], k, "INSTRUCTOR", false);
+    } else if b.age < 6. {
+        let name = format!("{}  {}", b.bar().name.to_uppercase(), part(b.stage));
+        sheet::reading(o, [middle,110.], fit(&name,26.*k,o.width-80.)/26., &name, false);
     }
-    if lines.is_empty() {
-        o.text(&name, [middle, top - 48.0 * k], Align::Middle, small, QUIET);
-    } else {
-        o.text("INSTRUCTOR", [middle - 0.5 * wide + 20.0 * k, top - 48.0 * k], Align::Left, small, QUIET);
-        o.text(&name, [middle + 0.5 * wide - 20.0 * k, top - 48.0 * k], Align::Right, small, QUIET);
-    }
-    if b.stage <= Stage::Middle {
-        clock(o, b, [middle, foot + 78.0 * k], k);
+    if let Some((on,word)) = words.split_once(": ") {
+        if v.glass.is_some() {
+            let touch = format!("{on} {word}");
+            sheet::keys(o, middle, 235., o.width-40., k, &[("",&touch)]);
+        } else {
+            sheet::keys(o, middle, 235., o.width-40., k, &[(on,word)]);
+        }
+    } else if urgent || b.age < 6. {
+        sheet::cue(o, &words, urgent, k);
     }
     if !v.inside || v.glass.is_some() {
         numbers(o, b, v, k);
     }
-    o.shade_since(from, EDGE);
 }
 
 fn part(stage: Stage) -> &'static str {
@@ -106,10 +97,10 @@ fn part(stage: Stage) -> &'static str {
 fn clock(o: &mut Overlay, b: &Bush, at: [f32; 2], k: f32) {
     let done = b.notes.timed[usize::from(b.stage == Stage::Middle)];
     if let Some(t) = b.watch {
-        o.text(&format!("{t:.1}"), at, Align::Middle, 60.0 * k, GREEN);
+        sheet::reading(o, at, k, &format!("{t:.1}"), false);
     } else if let Some(long) = done {
         let words = format!("{:.1} S AT 88 FEET A SECOND: {:.0} FT", long / super::PASS, to_ft(long));
-        o.text(&words, at, Align::Middle, fit(&words, 28.0 * k, o.width - SAFE), GREEN);
+        sheet::reading(o, at, fit(&words,26.*k,o.width-80.)/26., &words, false);
     }
 }
 
@@ -123,8 +114,8 @@ fn advice(b: &Bush, land: &dyn Land) -> (String, bool) {
     };
     // Whether a thumb points and the guide flies it, or it is flown by hand.
     let pointed = matches!(b.device, Device::Remote | Device::Touch);
-    let press = by("PRESS Ⓐ", "PRESS THE MIDDLE", "TAP", "PRESS SPACE");
-    let power = by("RIGHT STICK UP", "HOLD THE MIDDLE", "HOLD +", "HOLD W");
+    let press = by("Ⓐ", "MIDDLE", "TAP", "SPACE");
+    let power = by("RIGHT STICK UP", "MIDDLE", "HOLD +", "HOLD W");
     let stop = by("BOTH TRIGGERS: STOP", "PLAY / PAUSE: STOP", "-: STOP", "S: STOP");
     let brake = by("BOTH TRIGGERS", "PLAY / PAUSE", "-", "S");
     let [past, right] = b.place();
@@ -149,53 +140,41 @@ fn advice(b: &Bush, land: &dyn Land) -> (String, bool) {
     let words = match b.stage {
         Stage::High | Stage::Middle => match (b.watch, b.notes.timed[usize::from(b.stage == Stage::Middle)]) {
             (None, None) if past < -60.0 => {
-                if pointed {
-                    format!("I HAVE THE LINE AND THE HEIGHT. {press} AT EACH END")
-                } else {
-                    format!("TIME IT FOR ME: {press} AS WE CROSS EACH END")
-                }
+                format!("{press}: AT EACH END")
             }
-            (None, None) if past < long * 0.4 => format!("NEAR END. {press}"),
-            (Some(_), _) => format!("FAR END. {press}"),
+            (None, None) if past < long * 0.4 => format!("{press}: NEAR END"),
+            (Some(_), _) => format!("{press}: FAR END"),
             _ => String::new(),
         },
         Stage::Low if b.notes.soft.is_some() => "SOFT FROM THERE. NOTED".into(),
-        Stage::Low if pointed => format!("I'LL KEEP THE HEIGHT. DARK AND SMOOTH IS SOFT: {press} WHERE IT STARTS"),
-        Stage::Low => format!("DARK AND SMOOTH IS SOFT. {press} WHERE IT STARTS"),
+        Stage::Low => format!("{press}: MARK THE SOFT GROUND"),
         Stage::Wheel if b.cub.wheels[..2].iter().any(|w| w.load > 0.0) => {
             let soft = guns_render::guns_world::bars::footing(land.map(), [b.cub.pos.x, b.cub.pos.z]).is_some_and(|f| f.soft > 0.4);
-            if soft { "IT DRAGS: SOFT".into() } else { "IT RUMBLES: FIRM".into() }
+            if soft { "IT DRAGS. SOFT".into() } else { "IT RUMBLES. FIRM".into() }
         }
         Stage::Wheel if past > long - 70.0 => format!("{power}: AWAY AGAIN"),
         Stage::Wheel if b.notes.rolled >= super::ROLLED => "ENOUGH. LIFT IT OFF".into(),
         // Up, and the guide lets a wheel down.
         Stage::Wheel if pointed => by("", "RING AWAY, AND I'LL LET ONE WHEEL DOWN", "SLIDE UP AND I'LL LET ONE WHEEL DOWN", "").into(),
         Stage::Wheel => by("STICK FORWARD, GENTLY: ONE WHEEL ON", "", "", "UP ARROW, GENTLY: ONE WHEEL ON").into(),
-        Stage::Final if b.missed() => return (format!("PAST THE MARK. {power}: GO AROUND"), true),
+        Stage::Final if b.missed() => return (format!("{power}: GO AROUND"), true),
         Stage::Final if past > -140.0 && right.abs() > 9.0 && up > 1.0 => return ("OFF THE LINE".into(), true),
         Stage::Final if past > -60.0 && pointed => by("", "RING AWAY PUTS IT DOWN", "UP PUTS IT DOWN", "").into(),
         Stage::Final if past > -60.0 => "LET IT DOWN NOW, GENTLY".into(),
-        Stage::Final if pointed => "I'LL GLIDE IT TO THE MARK. KEEP THE WINGS LEVEL".into(),
-        Stage::Final => "STRAIGHT FOR THE MARK. BOTH WHEELS BETWEEN THE LINES".into(),
-        Stage::Down if speed > 11.0 && pointed => format!("I'LL KEEP IT STRAIGHT. {brake} NOW, OR NOT AT ALL"),
-        Stage::Down if speed > 11.0 => format!("{brake} NOW, OR NOT AT ALL"),
-        Stage::Down if b.notes.stood => format!("TOO SLOW TO TURN. {power} A LITTLE, AND TURN"),
-        // It leaves the way it came.
-        Stage::Down if past < NEED && !b.notes.stood => {
-            if pointed {
-                format!("I'LL BRING IT ROUND. ROLL ON, YOU HAVE {} BEHIND YOU AND NEED {}", feet(past.max(0.0)), feet(NEED))
-            } else {
-                format!("ROLL ON. {} BEHIND YOU, AND YOU NEED {}", feet(past.max(0.0)), feet(NEED))
-            }
-        }
+        Stage::Final if pointed => "KEEP THE WINGS LEVEL".into(),
+        Stage::Final => "BOTH WHEELS BETWEEN THE LINES".into(),
+        Stage::Down if speed > 11.0 => format!("{brake}: BRAKE NOW OR NOT AT ALL"),
+        Stage::Down if b.notes.stood => format!("{power}: A LITTLE, AND TURN"),
+        Stage::Down if past < NEED && !b.notes.stood =>
+            format!("ROLL ON. {} BEHIND. NEED {}", feet(past.max(0.0)), feet(NEED)),
         Stage::Down if pointed => "I'LL BRING IT ROUND. NO BRAKES NOW".into(),
         Stage::Down => "NO BRAKES NOW. TURN ROUND WHILE IT ROLLS".into(),
-        Stage::Away if b.cub.throttle < 0.5 && pointed => format!("I'LL HOLD IT STRAIGHT. {power}: AND OFF"),
+        Stage::Away if b.cub.throttle < 0.5 && pointed => format!("{power}: AND OFF"),
         Stage::Away if b.cub.throttle < 0.5 => {
-            by("STICK BACK, FEET STEADY. RIGHT STICK UP: AND OFF", "", "", "DOWN ARROW, FEET STEADY. HOLD W: AND OFF").into()
+            by("RIGHT STICK UP: AND OFF", "", "", "HOLD W: AND OFF").into()
         }
         Stage::Away if b.cub.on_ground() && b.notes.half.is_some_and(|h| h < 0.7) => {
-            return (format!("TOO SLOW BY HALF WAY. {stop}"), true);
+            return (stop.to_string(), true);
         }
         _ => String::new(),
     };
@@ -268,17 +247,20 @@ fn card(o: &mut Overlay, b: &Bush, v: &View, k: f32, title: &str, rows: &[(Strin
     let areas = choices(o.width, v.glass);
     let (half, step) = ((470.0 * k).min(o.width * 0.5 - 20.0), 38.0 * k);
     let foot = areas[0][1] - 24.0 * k;
-    let tall = 74.0 * k + rows.len() as f32 * step;
-    let (left, top) = (o.width * 0.5 - half, foot - tall);
-    o.panel([left, top], [2.0 * half, tall + 10.0], 16.0, CARD);
-    o.text(title, [o.width * 0.5, top + 44.0 * k], Align::Middle, fit(title, 30.0 * k, 2.0 * half - 40.0), WHITE);
-    for (i, (words, ink)) in rows.iter().enumerate() {
-        o.text(words, [left + 28.0 * k, top + 84.0 * k + i as f32 * step], Align::Left, fit(words, 24.0 * k, 2.0 * half - 56.0 * k), *ink);
+    let tall = 78.*k + rows.len().min(4) as f32 * step;
+    let (left,top) = (o.width*0.5-half,foot-tall);
+    sheet::card(o, [left,top], [2.*half,areas[1][3]-top+10.]);
+    o.text(title, [o.width*0.5,top+44.*k], Align::Middle, fit(title,30.*k,2.*half-40.), WHITE);
+    let mut ranked = rows.iter().collect::<Vec<_>>();
+    ranked.sort_by_key(|(_,ink)| *ink != AMBER);
+    for (i,(words,ink)) in ranked.into_iter().take(4).enumerate() {
+        sheet::fact(o, [left+18.*k,top+80.*k+i as f32*step,2.*half-36.*k], k, words, *ink != AMBER);
     }
-    for (i, (area, words)) in areas.iter().zip(lines).enumerate() {
-        let lit = i == b.lit && b.device != Device::Touch;
-        o.panel([area[0], area[1]], [area[2] - area[0], area[3] - area[1]], 12.0, if lit { [0.10, 0.28, 0.16, 0.92] } else { CARD });
-        o.text(words, [o.width * 0.5, area[1] + 0.66 * (area[3] - area[1])], Align::Middle, 27.0 * k, if lit { GREEN } else { WHITE });
+    for (i,(area,words)) in areas.into_iter().zip(lines).enumerate() {
+        if v.glass.is_some() { sheet::touch(o,area); }
+        let ink = sheet::row(o,area,i == b.lit && b.device != Device::Touch);
+        let size = fit(words,27.*k,area[2]-area[0]-24.);
+        o.text(words, [o.width*0.5,sheet::middle(area,size)], Align::Middle, size, ink);
     }
 }
 
@@ -295,7 +277,7 @@ fn decide(o: &mut Overlay, b: &Bush, v: &View, k: f32) {
         _ => say("YOU MARKED NOTHING SOFT", WHITE),
     };
     let wheel = if n.rolled >= super::ROLLED { (format!("ONE WHEEL ROLLED {}", feet(n.rolled)), WHITE) } else { say("NO WHEEL HAS BEEN ON IT", AMBER) };
-    let need = (format!("TO LEAVE AGAIN, AND HALF AS MUCH TO SPARE: {}", feet(NEED)), QUIET);
+    let need = (format!("TO LEAVE WITH HALF TO SPARE: {}", feet(NEED)), QUIET);
     card(o, b, v, k, "IS IT GOOD ENOUGH?", &[length, soft, wheel, need], ["LAND ON IT", "LEAVE IT"]);
 }
 
@@ -315,7 +297,7 @@ pub fn rows(b: &Bush) -> Vec<(String, Ink)> {
     let mut rows = Vec::new();
     let long = b.bar().length;
     rows.push(match n.length() {
-        Some(l) => (format!("LENGTH: {} BY THE TAPE, {} BY YOUR WATCH", feet(long), feet(l)), good((l / long - 1.0).abs() < 0.12)),
+        Some(l) => (format!("TAPE: {}. WATCH: {}", feet(long), feet(l)), good((l / long - 1.0).abs() < 0.12)),
         None => (format!("LENGTH: {} BY THE TAPE. NOT TIMED", feet(long)), AMBER),
     });
     if b.bar().soft_after < 1.0 {

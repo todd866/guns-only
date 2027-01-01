@@ -4,6 +4,7 @@
 //! drawn at, and nothing in the scene can cover them.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use crate::gpu::Gpu;
 use crate::lettering;
@@ -25,6 +26,31 @@ struct Stroke {
 
 /// What is added to a glyph's number to say a stroke is that letter.
 const LETTER: f32 = 4096.0;
+/// The corner of a stroke that is the [`Photo`]: `ends` is its box and `color` the part of it that is shown.
+const PHOTO: f32 = 8192.0;
+
+/// A picture to lay on a page, such as the country on the map: row after row from the top left. It goes to the card once.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Photo {
+    size: [u32; 2],
+    texels: Vec<[u8; 4]>,
+}
+
+impl Photo {
+    /// `colors` are linear light, as every [`Ink`] is.
+    pub fn new(size: [u32; 2], colors: impl Iterator<Item = [f32; 3]>) -> Photo {
+        // A power for every colour of every texel would take longer than all the rest.
+        const SHADES: usize = 4096;
+        let shades: Vec<u8> = (0..SHADES).map(|i| {
+            let v = i as f32 / (SHADES - 1) as f32;
+            ((if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }) * 255.0 + 0.5) as u8
+        }).collect();
+        let stored = |v: f32| shades[(v.clamp(0.0, 1.0) * (SHADES - 1) as f32 + 0.5) as usize];
+        let texels: Vec<_> = colors.map(|[r, g, b]| [stored(r), stored(g), stored(b), 255]).collect();
+        assert_eq!(texels.len(), (size[0] * size[1]) as usize, "a picture has every row whole");
+        Photo { size, texels }
+    }
+}
 /// The four buttons of a pad, as [`Overlay::text`] draws them.
 const BUTTONS: [char; 4] = ['Ⓐ', 'Ⓑ', 'Ⓧ', 'Ⓨ'];
 /// How wide a button is, in capitals.
@@ -52,6 +78,7 @@ pub struct Overlay {
     words: [f32; 4],
     /// Each thing that is written, and where: left, top, right and bottom, in the units of `width`.
     labels: Vec<(String, [f32; 4])>,
+    photo: Option<Arc<Photo>>,
 }
 
 pub const HEIGHT: f32 = 1080.0;
@@ -79,7 +106,7 @@ pub type Ink = [f32; 4];
 impl Overlay {
     pub fn new(display: (u32, u32)) -> Overlay {
         let scale = display.1.max(1) as f32 / HEIGHT;
-        Overlay { strokes: Vec::new(), projection: None, scale, width: display.0 as f32 / scale, by_place: false, smallest: 0.0, words: [0.0; 4], labels: Vec::new() }
+        Overlay { strokes: Vec::new(), projection: None, scale, width: display.0 as f32 / scale, by_place: false, smallest: 0.0, words: [0.0; 4], labels: Vec::new(), photo: None }
     }
 
     /// Everything written so far and the box it fills: left, top, right and bottom, in the units of [`Overlay::width`].
@@ -214,6 +241,13 @@ impl Overlay {
             color: ink,
             corner: (corner * s).max(0.01),
         });
+    }
+
+    /// A picture, smooth at any size: `room` is its left, top, right and bottom on the page and `part` the same of the picture,
+    /// from nought to one. A page has one.
+    pub fn photo(&mut self, room: [f32; 4], part: [f32; 4], photo: &Arc<Photo>) {
+        self.strokes.push(Stroke { ends: room.map(|v| v * self.scale), width: 0.0, color: part, corner: PHOTO });
+        self.photo = Some(photo.clone());
     }
 
     /// Translucent instrument glass, drawn in the same pass as the markings.
@@ -515,6 +549,15 @@ pub struct OverlayPass {
     fine: wgpu::Sampler,
     /// The typeface's atlas, once a shell has handed the typeface over. Until then a blank texel is bound.
     atlas: Option<wgpu::Texture>,
+    /// The picture of the page that was open last. Until there is one a blank texel is bound.
+    photo: Option<Arc<Photo>>,
+    bound: Bound,
+}
+
+/// What the group binds beside the display's buffer.
+struct Bound {
+    atlas: wgpu::TextureView,
+    photo: wgpu::TextureView,
 }
 
 /// How many letters the shader can be told of. A file with more is not read.
@@ -600,6 +643,16 @@ impl OverlayPass {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let screen = device.create_buffer(&wgpu::BufferDescriptor {
@@ -617,7 +670,11 @@ impl OverlayPass {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Default::default()
         });
-        let (_, group) = Self::atlased(gpu, &layout, &fine, &screen, 1, 1, &[255]);
+        let bound = Bound {
+            atlas: Self::texture(gpu, "overlay atlas", wgpu::TextureFormat::R8Unorm, [1, 1], &[255]).create_view(&Default::default()),
+            photo: Self::texture(gpu, "overlay picture", wgpu::TextureFormat::Rgba8UnormSrgb, [1, 1], &[255; 4]).create_view(&Default::default()),
+        };
+        let group = Self::grouped(gpu, &layout, &fine, &screen, &bound);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("overlay"),
             bind_group_layouts: &[Some(&layout)],
@@ -693,19 +750,19 @@ impl OverlayPass {
             multiview_mask: None, cache: None,
         });
         OverlayPass { pipeline, expose, project, plate: None, tiles: Tiles::default(), screen, group, layout, fine,
-            strokes: stroke_buffer(gpu, 64 << 10), atlas: None }
+            strokes: stroke_buffer(gpu, 64 << 10), atlas: None, photo: None, bound }
     }
 
-    /// A texture of `wide` by `high` bytes and a group that joins it to the display's buffer.
-    fn atlased(gpu: &Gpu, layout: &wgpu::BindGroupLayout, fine: &wgpu::Sampler, screen: &wgpu::Buffer, wide: u32, high: u32, bytes: &[u8])
-        -> (wgpu::Texture, wgpu::BindGroup) {
+    /// A texture with these rows in it, one after the other.
+    fn texture(gpu: &Gpu, label: &str, format: wgpu::TextureFormat, [wide, high]: [u32; 2], bytes: &[u8]) -> wgpu::Texture {
+        let size = wgpu::Extent3d { width: wide.max(1), height: high.max(1), depth_or_array_layers: 1 };
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("overlay atlas"),
-            size: wgpu::Extent3d { width: wide.max(1), height: high.max(1), depth_or_array_layers: 1 },
+            label: Some(label),
+            size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
+            format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
             texture_binding_view_dimension: None,
@@ -713,19 +770,35 @@ impl OverlayPass {
         gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             bytes,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(wide.max(1)), rows_per_image: Some(high.max(1)) },
-            wgpu::Extent3d { width: wide.max(1), height: high.max(1), depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bytes.len() as u32 / size.height), rows_per_image: Some(size.height) },
+            size,
         );
-        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        texture
+    }
+
+    fn grouped(gpu: &Gpu, layout: &wgpu::BindGroupLayout, fine: &wgpu::Sampler, screen: &wgpu::Buffer, bound: &Bound) -> wgpu::BindGroup {
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("overlay"),
             layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: screen.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&bound.atlas) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(fine) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&bound.photo) },
             ],
-        });
-        (texture, group)
+        })
+    }
+
+    /// Bring this page's picture to the card the first time it is shown. The last one stays there until another comes.
+    fn bring_photo(&mut self, gpu: &Gpu, overlay: &Overlay) {
+        let Some(photo) = &overlay.photo else { return };
+        if self.photo.as_ref().is_some_and(|p| Arc::ptr_eq(p, photo)) {
+            return;
+        }
+        let texture = Self::texture(gpu, "overlay picture", wgpu::TextureFormat::Rgba8UnormSrgb, photo.size, bytemuck::cast_slice(&photo.texels));
+        self.bound.photo = texture.create_view(&Default::default());
+        self.group = Self::grouped(gpu, &self.layout, &self.fine, &self.screen, &self.bound);
+        self.photo = Some(photo.clone());
     }
 
     /// Bring the typeface to the card the first frame it is there.
@@ -735,7 +808,9 @@ impl OverlayPass {
         }
         let Some(face) = typeface::face() else { return };
         let (wide, high) = face.atlas;
-        let (texture, group) = Self::atlased(gpu, &self.layout, &self.fine, &self.screen, wide as u32, high as u32, &face.bytes);
+        let texture = Self::texture(gpu, "overlay atlas", wgpu::TextureFormat::R8Unorm, [wide as u32, high as u32], &face.bytes);
+        self.bound.atlas = texture.create_view(&Default::default());
+        self.group = Self::grouped(gpu, &self.layout, &self.fine, &self.screen, &self.bound);
         // What tells a letter's texels from its box on the screen, then every letter's cell.
         let mut cells = vec![0.0f32; CELLS * 4];
         for (i, g) in face.glyphs.iter().enumerate() {
@@ -744,7 +819,7 @@ impl OverlayPass {
         let face = [UNIT / face.em as f32, face.spread, wide as f32, high as f32];
         gpu.queue.write_buffer(&self.screen, 32, bytemuck::bytes_of(&face));
         gpu.queue.write_buffer(&self.screen, CELLS_AT as u64, bytemuck::cast_slice(&cells));
-        (self.atlas, self.group) = (Some(texture), group);
+        self.atlas = Some(texture);
     }
 
     fn expose(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, size: (u32,u32), lines: std::ops::Range<u32>) {
@@ -775,6 +850,7 @@ impl OverlayPass {
             return;
         }
         self.bring_typeface(gpu);
+        self.bring_photo(gpu, overlay);
         let bytes: &[u8] = bytemuck::cast_slice(&overlay.strokes);
         let offset = bytes.len() as u64;
         let rects = if let Some((lines, _)) = &overlay.projection {

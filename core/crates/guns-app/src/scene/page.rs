@@ -9,7 +9,8 @@ use crate::helo_play::HeloPlay;
 use guns_core::Device;
 use guns_core::units::{FT, KT};
 use crate::helo_view;
-use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, Shown, WHITE};
+use crate::sheet;
+use crate::hud::{AMBER, EDGE, GREEN, QUIET, SAFE, Shown, WHITE};
 use crate::mission::page::wrapped;
 use guns_render::overlay::{Align, HEIGHT, Ink, Overlay};
 
@@ -56,7 +57,7 @@ pub(crate) fn operator(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) -> f32
     let (large, small) = (46.0 * k, 26.0 * k);
     let Some((last, before)) = voice.hers.split_last() else { return foot - large - 44.0 * k };
     let centre = o.width * 0.5;
-    let widest = o.width - 2.0 * SAFE;
+    let widest = o.width - 40.;
     // A long sentence is a sentence and not a number: smaller, and on as many lines as it needs.
     let short = last.text.len() <= 22;
     let size = if short { large } else { 30.0 * k };
@@ -64,14 +65,14 @@ pub(crate) fn operator(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) -> f32
     let broad = lines.iter().map(|l| Overlay::text_width(l, size)).fold(0.0, f32::max);
     let gone: String = before.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join(" ");
     let trail = Overlay::text_width(&gone, small);
-    let wide = broad.max(trail).max(260.0 * k) + 84.0 * k;
+    let wide = (broad.max(trail).max(260.0*k)+84.*k).min(widest);
     let row = size * 1.45;
     let tall = 34.0 * k + row * lines.len() as f32 + small * 1.7;
     let top = foot - tall;
-    o.panel([centre - wide * 0.5, top], [wide, tall], 14.0, faded(CARD, 0.94));
+    sheet::card(o, [centre-wide*0.5,top], [wide,tall]);
     // What she has already said, quieter, above it: how the gap has been closing.
     let head = if gone.is_empty() { voice.operator().to_string() } else { gone };
-    o.text(&head, [centre, top + small * 1.55], Align::Middle, small * if before.is_empty() { 0.62 } else { 1.0 }, QUIET);
+    o.text(&head, [centre, top + small * 1.55], Align::Middle, crate::back::page::fit(&head,small,wide-24.), QUIET);
     // Each number arrives like a breath: it is there at once, and settles.
     let fresh = 1.0 - (last.age as f32 / 0.35).clamp(0.0, 1.0);
     for (i, line) in lines.iter().enumerate() {
@@ -88,7 +89,7 @@ pub(crate) fn others(o: &mut Overlay, voice: &Voice, k: f32, foot: f32) {
     let lines = balanced(&said.text, size, (o.width - 2.0 * SAFE).min(900.0 * k) - 60.0);
     let broad = lines.iter().map(|l| Overlay::text_width(l, size)).fold(Overlay::text_width(&said.who, size * 0.66), f32::max) + 60.0 * k;
     let tall = size * (1.5 * lines.len() as f32 + 1.7);
-    o.panel([centre - broad * 0.5, foot - tall], [broad, tall], 10.0, faded(CARD, 0.75 * solid));
+    sheet::glass(o, [centre-broad*0.5,foot-tall], [broad,tall], 0.9*solid);
     o.text(&said.who, [centre, foot - tall + size * 1.05], Align::Middle, size * 0.62, faded(QUIET, solid));
     for (i, line) in lines.iter().enumerate() {
         o.text(line, [centre, foot - tall + size * (2.35 + 1.5 * i as f32)], Align::Middle, size, faded(WHITE, solid));
@@ -126,16 +127,31 @@ fn lesson(o: &mut Overlay, practice: &hover::Practice, play: &HeloPlay, s: &Show
     let at = if s.glass.is_some() { [SAFE + 70.0, SAFE + 168.0] } else { [SAFE + 110.0, HEIGHT - SAFE - 54.0] };
     let whose = practice.instructor().map(|words| (words, practice.holding().rest()));
     helo_view::cross(o, at, k, &play.flight, play.hands.middle(), whose);
-    let (top, size) = (SAFE + 26.0 * k, 19.0 * k);
+
     let words = match practice.asks(s.device) {
         Some((words, _)) if !words.is_empty() => Some(words),
         _ if practice.lesson == super::practice::DOWN => Some("LAND IT WHEN YOU LIKE"),
         _ => None,
     };
-    if let Some(words) = words {
-        o.text(words, [o.width * 0.5, top], Align::Middle, size, WHITE);
-    }
     o.shade_since(from, EDGE);
+    if let Some(words) = words.filter(|_| practice.t < 6.) {
+        instruction(o, s, words, k);
+    }
+}
+
+fn instruction(o: &mut Overlay, s: &Shown, words: &str, k: f32) {
+    if words.is_empty() || s.helo.and_then(|h| h.scene.as_ref()).is_some_and(|scene| {
+        let voice = scene.voice();
+        !voice.hers.is_empty() || voice.other.is_some()
+    }) { return; }
+    if let Some((on,action)) = words.split_once(": ") {
+        let touch = on.to_string()+" "+action;
+        let pair = if s.glass.is_some() { ("",touch.as_str()) } else { (on,action) };
+        let y = if s.glass.is_some() { 830. } else { 943. };
+        o.where_clear(|o| sheet::keys(o, o.width*0.5,y,o.width-48.,k,&[pair]));
+    } else {
+        sheet::cue(o,words,false,k);
+    }
 }
 
 /// The helicopter from the side, and how far along it its own snow has come; the speed that keeps it there, and the feet
@@ -168,7 +184,7 @@ fn behind(o: &mut Overlay, n: &snow::Snow, s: &Shown, k: f32) {
     o.text(&format!("{speed:.0} {unit}"), [middle[0], middle[1] + 58.0 * k], Align::Middle, 24.0 * k, WHITE);
     let high = if s.settings.comfort.metric { format!("{:.0} M", n.height.max(0.0)) } else { format!("{:.0} FT", (n.height / FT).max(0.0)) };
     o.text(&high, [middle[0], middle[1] + 92.0 * k], Align::Middle, 24.0 * k, WHITE);
-    if n.clearing == 0 && n.all < 3 && n.part == snow::Part::Final {
+    if n.t < 6. && n.clearing == 0 && n.all < 3 && n.part == snow::Part::Final {
         let [slow, up] = match s.device {
             Device::Pad => ["LEFT STICK BACK: SLOWER", "RIGHT STICK UP: GO AROUND"],
             Device::Touch if s.helo.is_some_and(|h| h.hands.tilted) => ["TILT BACK: SLOWER", "LEVER UP: GO AROUND"],
@@ -176,9 +192,7 @@ fn behind(o: &mut Overlay, n: &snow::Snow, s: &Shown, k: f32) {
             Device::Remote => ["RING TOWARD YOU: SLOWER", "MIDDLE: GO AROUND"],
             _ => ["DOWN ARROW: SLOWER", "W: GO AROUND"],
         };
-        let (size, top) = (19.0 * k, SAFE + 34.0 * k);
-        o.text(slow, [o.width * 0.5, top], Align::Middle, size, WHITE);
-        o.text(up, [o.width * 0.5, top + 34.0 * k], Align::Middle, size, WHITE);
+        instruction(o, s, if n.front > 6. { up } else { slow }, k);
     }
     o.shade_since(from, EDGE);
 }
@@ -201,21 +215,21 @@ fn rotor(o: &mut Overlay, a: &auto::Auto, s: &Shown, k: f32) {
     for (i, w) in words.iter().enumerate() {
         o.text(w, [middle[0], middle[1] + (74.0 + 34.0 * i as f32) * k], Align::Middle, 24.0 * k, WHITE);
     }
-    let top = SAFE + 24.0 * k;
-    let (engines, ink) = if a.is_real() { ("SIMULATOR: NO ENGINES", AMBER) } else { ("ENGINES RUNNING", QUIET) };
-    o.text(engines, [o.width * 0.5, top], Align::Middle, 17.0 * k, ink);
-    let line = |o: &mut Overlay, i: usize, words: &str, size: f32| o.text(words, [o.width * 0.5, top + (38.0 + 34.0 * i as f32) * k], Align::Middle, size * k, WHITE);
+    o.shade_since(from, EDGE);
+    if a.is_real() {
+        sheet::reading(o, [middle[0],middle[1]+158.*k], k, "NO ENGINES", true);
+    }
     if let (auto::Part::Done, Some(e)) = (a.part, a.stopped) {
         let far = |feet: f64| if metric { format!("{:.0} M", feet * FT) } else { format!("{feet:.0} FT") };
         let speed = if metric { format!("{:.0} KM/H", e.knots * KT * 3.6) } else { format!("{:.0} KT", e.knots) };
         let words = if a.is_real() { format!("{speed} AT THE END") } else { format!("STOPPED AT {}   {speed}", far(e.height)) };
-        line(o, 0, &words, 24.0);
+        sheet::cue(o, &words, false, k);
         if auto::ROUNDS[a.round].marked {
-            line(o, 1, &format!("{} FROM THE MARK", far(e.away)), 20.0);
+            sheet::reading(o, [o.width*0.5,320.], k, &format!("{} FROM THE MARK",far(e.away)),false);
         }
-    } else if a.shown {
-        line(o, 0, "WATCH, AND LISTEN", 19.0);
-    } else if a.round < 2 && a.part != auto::Part::Done {
+    } else if a.shown && a.t < 6. {
+        instruction(o,s,"WATCH, AND LISTEN",k);
+    } else if !a.shown && a.t < 6. && a.round < 2 && a.part != auto::Part::Done {
         let [lever, back] = match s.device {
             // The lever is moved with the right stick: down for it to go down, and up to pull.
             Device::Pad => ["RIGHT STICK", "LEFT STICK BACK"],
@@ -227,12 +241,11 @@ fn rotor(o: &mut Overlay, a: &auto::Auto, s: &Shown, k: f32) {
         let words = match a.part {
             auto::Part::Ready if s.device == Device::Pad => "RIGHT STICK DOWN: LEVER DOWN".into(),
             auto::Part::Ready => format!("{lever}: LEVER DOWN"),
-            auto::Part::Fall => format!("{back} AT 110 FEET"),
-            auto::Part::Flare if s.device == Device::Pad => "LISTEN. RIGHT STICK UP: PULL".into(),
-            auto::Part::Flare => format!("LISTEN. {lever}: PULL"),
+            auto::Part::Fall => format!("{back}: AT 110 FEET"),
+            auto::Part::Flare if s.device == Device::Pad => "RIGHT STICK UP: PULL".into(),
+            auto::Part::Flare => format!("{lever}: PULL"),
             _ => String::new(),
         };
-        line(o, 0, &words, 19.0);
+        instruction(o,s,&words,k);
     }
-    o.shade_since(from, EDGE);
 }

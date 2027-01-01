@@ -476,3 +476,9 @@ airspeed. The break adds load factor.
 The gear indication follows the simulated gear state, and final adds the
 runway deviation bars. These are game display choices. The runway cues
 come from the simulated approach, without a model of a radio receiver.
+
+## People in town (invented)
+
+Street pedestrians are about 1.75 m tall and walk at 1.2 to 1.5 m/s.
+The three-second warning for a car, queues, errands and the numbers out at
+different hours are choices for the game. They describe no survey of Anchorage.

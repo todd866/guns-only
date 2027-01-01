@@ -250,6 +250,7 @@ pub struct Exploration {
     pub notice: Option<Notice>,
     /// Current map HUD display mode.
     pub(crate) places: Option<super::places::Places>,
+    pub(super) country: Option<super::places::Country>,
     pub(super) fade_in: f64,
     pub map_view: MapView,
     /// Last town announced so we don't repeat banners while driving inside one town.
@@ -293,6 +294,7 @@ impl Default for Exploration {
             lookout_dwell: 0.0,
             notice: None,
             places: None,
+            country: None,
             fade_in: 0.,
             map_view: MapView::Mini,
             last_town: None,

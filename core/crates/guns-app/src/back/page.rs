@@ -6,8 +6,8 @@ use super::{Back, Crew, Look, RULE, SILENCE, Stage, Went};
 use crate::comfort::Comfort;
 use crate::crew::page::badge;
 use crate::glass::Glass;
-use crate::hud::{AMBER, CARD, EDGE, GREEN, QUIET, SAFE, WHITE};
-use crate::mission::page::wrapped;
+use crate::hud::{AMBER, CARD, EDGE, QUIET, SAFE, WHITE};
+use crate::sheet;
 use crate::scene::page::{faded, operator, others};
 use crate::teach::play::Seat;
 use crate::teach::sofa::{self, Sofa, Who};
@@ -119,17 +119,17 @@ pub fn draw(o: &mut Overlay, b: &Back, v: &View) {
     if b.bump.is_none() {
         to_try(o, b, v, k);
     }
-    let from = o.mark();
     let hint = hint(b, tries(b, v));
-    if !hint.is_empty() {
-        o.text(&hint, [o.width * 0.5, 120.0], Align::Middle, fit(&hint, 26.0 * k, o.width - SAFE), if b.nobody { AMBER } else { WHITE });
-        o.shade_since(from, EDGE);
+    if let Some(pair) = hint.split_once(": ") {
+        sheet::keys(o, o.width*0.5, 120., o.width-40., k, &[pair]);
+    } else if !hint.is_empty() {
+        sheet::reading(o, [o.width*0.5,120.], k.min(fit(&hint,26.*k,o.width-70.)/26.), &hint, b.nobody);
     }
 }
 
 /// Whether the driver and whoever is on the ramp have something to try.
 fn tries(b: &Back, v: &View) -> [bool; 2] {
-    let has = |who: Option<usize>, seat: Seat| who.and_then(|i| v.sofa.play(i)).is_some_and(|p| p.seat == seat);
+    let has = |who: Option<usize>, seat: Seat| who.and_then(|i| v.sofa.play(i)).is_some_and(|p| p.seat == seat && p.fresh());
     [has(b.pilot, Seat::Back), has(b.master, Seat::Ramp)]
 }
 
@@ -166,7 +166,7 @@ fn hint(b: &Back, [driver, ramp]: [bool; 2]) -> String {
     if !ramp && !b.cleared && b.body.stopped() && b.talks() && b.bump.is_none() && (b.ran < 1.0 || b.still > 3.0) {
         return if b.drives() { "NOTHING MOVES UNTIL SOMEBODY SPEAKS" } else { "HE WAITS FOR A WORD FROM YOU" }.into();
     }
-    if !driver && b.drives() && b.cleared && b.went.is_empty() && b.time < 25.0 && !b.body.stopped() && b.body.wheel.abs() < 1.0 { format!("STEER. {press}: STOP") } else { String::new() }
+    if !driver && b.drives() && b.cleared && b.went.is_empty() && b.time < 6.0 && !b.body.stopped() && b.body.wheel.abs() < 1.0 { format!("{press}: STOP") } else { String::new() }
 }
 
 /// The line on the ground and the bar where the main wheels stop. The ramp hides what is under it.
@@ -216,23 +216,24 @@ fn words(o: &mut Overlay, b: &Back, v: &View, k: f32) -> f32 {
             4 if b.told < 0.0 => "MORE TURN",
             _ => PADS[i],
         };
-        o.panel([left, top], [right - left, foot - top], 10.0, faded(CARD, 0.9));
-        let ink = if i == 3 { AMBER } else { WHITE };
-        let line = (foot + top) * 0.5 + 9.0 * k;
-        let whole = if keys[i].is_empty() { mine.to_string() } else { format!("{}  {mine}", keys[i]) };
-        let size = fit(&whole, 27.0 * k, right - left - 24.0);
-        o.text(&whole, [(left + right) * 0.5, line], Align::Middle, size, ink);
+        let area = [left,top,right,foot];
+        if v.glass.is_some() {
+            sheet::card(o, [left,top], [right-left,foot-top]);
+            sheet::touch(o, area);
+            let size = fit(mine, 26.*k, right-left-10.);
+            o.text(mine, [(left+right)*0.5,sheet::middle(area,size)], Align::Middle, size, WHITE);
+        } else {
+            sheet::keys(o, (left+right)*0.5, (top+foot)*0.5, right-left, k, &[(keys[i],mine)]);
+        }
     }
     let look = match device {
-        Device::Pad => "LEFT STICK: LOOK AT A WING",
-        Device::Remote => "REST A THUMB ON THE RING: LOOK AT A WING",
-        Device::Touch => "SLIDE: LOOK AT A WING",
-        _ => "A, D: LOOK AT A WING",
+        Device::Pad => "STICK",
+        Device::Remote => "RING",
+        Device::Touch => "",
+        _ => "A, D",
     };
-    if b.look == Look::Back && b.time < 25.0 && !tries(b, v)[1] {
-        let from = o.mark();
-        o.text(look, [o.width * 0.5, 170.0], Align::Middle, fit(look, 26.0 * k, o.width - SAFE), WHITE);
-        o.shade_since(from, EDGE);
+    if b.look == Look::Back && b.time < 6.0 && !tries(b, v)[1] {
+        sheet::keys(o, o.width*0.5, 195., o.width-40., k, &[(look,"LOOK AT A WING")]);
     }
     if b.many() > 1 {
         badge(o, [areas[0][0] - 34.0, (areas[0][1] + areas[0][3]) * 0.5], b.master, !b.talks(), 44.0);
@@ -274,18 +275,18 @@ pub fn told(w: &Went) -> Vec<(String, bool)> {
     let (near, what, which) = w.nearest;
     let mut all = Vec::new();
     if w.touched() {
-        all.push((format!("The {} hit {what}. {}", part(which), if what == "the light cart" { "The lamp leans." } else { "Neither moves until somebody has looked at them." }), false));
+        all.push((format!("The {} hit {what}. {}", part(which), if what == "the light cart" { "The lamp leans." } else { "Check both." }), false));
         return all;
     }
     if near < 200.0 {
-        all.push((format!("Nearest: {} from the {} to {what}. The rule is 25.", feet(near), part(which)), near >= RULE));
+        all.push((format!("{} to {what} ({}). Rule: 25.", feet(near), part(which)), near >= RULE));
     }
     if w.grass {
-        all.push(("The main wheels are on the grass. A tractor is coming.".into(), false));
+        all.push(("Wheels on grass. Tractor coming.".into(), false));
     } else if w.lost {
-        all.push((format!("{} off the line. It has to go round and begin again.", feet(w.off[1])), false));
+        all.push((format!("{} off the line. Go round again.", feet(w.off[1])), false));
     } else if w.cart {
-        all.push((format!("{} from the mark. There is a light cart in the way.", feet(w.off[0])), true));
+        all.push((format!("{} from the mark. Light cart ahead.", feet(w.off[0])), true));
     } else {
         let long = if w.off[0] >= 0.0 { "short" } else { "past" };
         let side = if w.off[1] >= 0.0 { "right" } else { "left" };
@@ -309,25 +310,19 @@ pub fn told(w: &Went) -> Vec<(String, bool)> {
     all
 }
 
-pub(crate) fn card(o: &mut Overlay, title: &str, rows: &[(String, bool)], foot: &str, mut k: f32) {
+pub(crate) fn card(o: &mut Overlay, title: &str, rows: &[(String, bool)], actions: &[(&str,&str)], mut k: f32) {
     let widest = (o.width - 2.0 * SAFE.min(0.04 * o.width)).min(1_180.0 * k);
-    // On an upright phone much has to be said in little room.
-    let (size, lines, tall) = loop {
-        let size = 27.0 * k;
-        let lines: Vec<(String, bool)> = rows.iter().flat_map(|(t, good)| wrapped(t, size, widest - 100.0 * k).into_iter().map(|l| (l, *good))).collect();
-        let tall = (170.0 + 48.0 * lines.len() as f32) * k;
-        if tall < HEIGHT - 260.0 || k < 0.5 {
-            break (size, lines, tall);
-        }
-        k *= 0.92;
-    };
-    let (left, top) = ((o.width - widest) * 0.5, HEIGHT - 70.0 - tall);
-    o.panel([left, top], [widest, tall], 14.0, CARD);
-    o.text(title, [left + 50.0 * k, top + 56.0 * k], Align::Left, 22.0 * k, QUIET);
-    for (i, (line, good)) in lines.iter().enumerate() {
-        o.text(line, [left + 50.0 * k, top + (110.0 + 48.0 * i as f32) * k], Align::Left, size, if *good { WHITE } else { AMBER });
+    k = k.min(1.3);
+    let tall = (92. + 48. * rows.len().min(4) as f32)*k;
+    let (left, top) = ((o.width-widest)*0.5, HEIGHT-150.*k-tall);
+    sheet::card(o, [left,top], [widest,tall]);
+    o.text(title, [left+24.*k,top+48.*k], Align::Left, fit(title,30.*k,widest-48.*k), WHITE);
+    let mut ranked = rows.iter().collect::<Vec<_>>();
+    ranked.sort_by_key(|(_, good)| *good);
+    for (i,(line,good)) in ranked.into_iter().take(4).enumerate() {
+        sheet::fact(o, [left+22.*k,top+(86.+48.*i as f32)*k,widest-44.*k], k, line, *good);
     }
-    o.text(foot, [left + 50.0 * k, top + tall - 32.0 * k], Align::Left, fit(foot, 22.0 * k, widest - 100.0 * k), GREEN);
+    sheet::keys(o, o.width*0.5, top+tall+42.*k, widest, k, actions);
 }
 
 fn keys(device: Device) -> [&'static str; 2] {
@@ -341,8 +336,8 @@ fn keys(device: Device) -> [&'static str; 2] {
 
 fn over(o: &mut Overlay, b: &Back, w: &Went, k: f32) {
     let [yes, again] = keys(b.devices[0]);
-    let foot = if w.kept_the_rule() { format!("{yes}: GO ON      {again}: AGAIN") } else { format!("{yes}: AGAIN      {again}: GO ON") };
-    card(o, GOES[w.go].name, &told(w), &foot, k);
+    let [first,second] = if w.kept_the_rule() { ["GO ON","AGAIN"] } else { ["AGAIN","GO ON"] };
+    card(o, GOES[w.go].name, &told(w), &[(yes,first),(again,second)], k);
 }
 
 fn done(o: &mut Overlay, b: &Back, k: f32) {
@@ -353,18 +348,9 @@ fn done(o: &mut Overlay, b: &Back, k: f32) {
     };
     let rows: Vec<_> = b.went.iter().map(row).collect();
     let [yes, menu] = [keys(b.devices[0])[0], if b.devices[0] == Device::Remote { "BACK" } else { "MENU" }];
-    card(o, "THE RULE IS 25 FEET", &rows, &format!("{yes}: AGAIN      {menu}: SOMETHING ELSE"), k);
-}
-
-fn who(crew: Crew, two: bool, device: Device) -> [&'static str; 2] {
-    match crew {
-        Crew::Drives if two => ["DRIVE", "Back up while your partner guides you from the ramp."],
-        Crew::Drives => ["DRIVE", "Somebody on the ramp tells you where to go."],
-        Crew::OnTheRamp if two => ["STAND ON THE RAMP", "Guide the driver and call out when to stop."],
-        Crew::OnTheRamp => ["STAND ON THE RAMP", "Tell the pilot where to go. He can't see any of it."],
-        Crew::Both if matches!(device, Device::Keyboard | Device::None) => ["TWO PEOPLE", "Arrows and space drive. A, D, H, I, J, K and L talk."],
-        Crew::Both => ["TWO PEOPLE", "The other one presses any button to join."],
-    }
+    let actions = [(yes,"AGAIN"),(menu,"SOMETHING ELSE")];
+    let actions = if b.devices[0] == Device::Touch { &[("","AGAIN")][..] } else { &actions[..] };
+    card(o, "THE RULE IS 25 FEET", &rows, actions, k);
 }
 
 /// Where a finger says the other thing under the numbers.
@@ -385,34 +371,25 @@ pub fn choices(wide: f32, glass: Option<Glass>) -> [[f32; 4]; 3] {
 fn choosing(o: &mut Overlay, b: &Back, v: &View, k: f32) {
     let areas = choices(o.width, v.glass);
     let pads = b.many() == 2 && v.glass.is_none() && b.devices[..2].iter().all(|&d| d == Device::Pad);
-    if pads {
-        let [left, top, right, _] = areas[0];
-        o.panel([left-18.,top-120.], [right-left+36.,areas[1][3]-top+214.], 14., [0.008,0.019,0.032,0.94]);
-    }
-    let from = o.mark();
-    o.text("BACK UP A C-17", [o.width * 0.5, areas[0][1] - 50.0 * k], Align::Middle, fit("BACK UP A C-17", 40.0 * k, o.width - SAFE), WHITE);
-    o.shade_since(from, EDGE);
-    if pads {
-        let hint = "EITHER PLAYER   D-PAD SELECT   A TAKE ROLE";
-        let mark = o.mark();
-        o.text(hint, [o.width*0.5, areas[1][3]+62.], Align::Middle, fit(hint, 26., o.width-2.*SAFE), WHITE);
-        o.shade_since(mark, EDGE);
-    }
-    for (i, [left, top, right, foot]) in areas.into_iter().take(b.choices(v.glass)).enumerate() {
-        let [name, says] = who(Crew::ALL[i], b.many() > 1, b.devices[0]);
-        let lit = i == b.lit;
-        let fill = match (pads,lit) {
-            (true,true) => [0.028,0.105,0.139,1.],
-            (true,false) => [0.015,0.037,0.052,1.],
-            (false,_) => faded(CARD, if lit { 1.0 } else { 0.8 }),
+    let count = b.choices(v.glass);
+    let [left, top, right, _] = areas[0];
+    let bottom = areas[count-1][3];
+    sheet::card(o, [left-16.,top-110.*k], [right-left+32.,bottom-top+128.*k]);
+    let title = "BACK UP A C-17";
+    o.text(title, [o.width*0.5,top-38.*k], Align::Middle, fit(title,38.*k,right-left), WHITE);
+    for (i,area) in areas.into_iter().take(count).enumerate() {
+        let name = match Crew::ALL[i] {
+            Crew::Drives => "DRIVE",
+            Crew::OnTheRamp => "STAND ON THE RAMP",
+            Crew::Both => "TWO PEOPLE",
         };
-        o.panel([left, top], [right - left, foot - top], 12.0, fill);
-        if lit {
-            o.line([left + 14.0, top + 22.0 * k], [left + 14.0, foot - 22.0 * k], 6.0, GREEN);
-        }
-        o.text(name, [left + 40.0 * k, top + 48.0 * k], Align::Left, fit(name, 28.0 * k, right - left - 60.0 * k), if lit { WHITE } else { QUIET });
-        let size = fit(says, 22.0 * k, right - left - 60.0 * k);
-        o.text(says, [left + 40.0 * k, top + 86.0 * k], Align::Left, size, QUIET);
+        if v.glass.is_some() { sheet::touch(o,area); }
+        let ink = sheet::row(o,area,i == b.lit);
+        let size = fit(name,30.*k,right-left-30.);
+        o.text(name, [o.width*0.5,sheet::middle(area,size)], Align::Middle, size, ink);
+    }
+    if pads {
+        sheet::keys(o, o.width*0.5, bottom+64., right-left, k, &[("D-PAD","SELECT"),("A","TAKE ROLE")]);
     }
 }
 

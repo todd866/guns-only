@@ -705,6 +705,12 @@ fn seward(args: &[String]) {
                 tour.push((name,at,Some(toward),hour,0.15));
             }
         }
+        for name in ["pavement", "driver-seat", "street-minute"] {
+            if args.get(4).is_some_and(|names| names.split(',').any(|n| n == name)) {
+                let heading = if name=="street-minute" { 270. } else { 90. };
+                tour.push((name,[-39_445.,-9_970.],Some(heading),14.,0.15));
+            }
+        }
         if args.get(4).is_some_and(|names| names.split(',').any(|n| n.starts_with("thaw"))) {
             let plan = guns_app::course::find("hatcher-pass").unwrap();
             let line = guns_app::course::Course::lay(&plan,&ground).unwrap().line;
@@ -733,8 +739,11 @@ fn seward(args: &[String]) {
             for i in 0..if slide { 185 } else { 90 } {
                 time += 1./50.;
                 let steer = if slide && i>=154 { 0.85 } else { 0. };
-                app.advance(time,&DeviceInput { left:[steer,0.], triggers: [0.,if parked {0.} else if slide {1.} else {0.55}], ..pad });
+                let view = if name=="driver-seat" && i==12 { button::R3 } else { 0 };
+                app.advance(time,&DeviceInput { left:[steer,0.], buttons:view, pressed:view,
+                    triggers: [0.,if parked {0.} else if slide {1.} else {0.55}], ..pad });
             }
+            if name=="driver-seat" { assert!(app.driving().unwrap().inside); }
             stage.clouds(&app.scene().weather);
             if let Some(b) = other.as_mut() {
                 b.clouds(&app.scene().weather);
@@ -746,7 +755,79 @@ fn seward(args: &[String]) {
                 pairs::compare(&mut stage, b, &mut app, drive, &format!("{dir}/{name}"), &args[5], &args[7]);
                 continue;
             }
+            if name == "street-minute" {
+                use guns_render::guns_life::{Body, Sight};
+                let mut last: Option<(Sight,Vec<Body>)> = None;
+                let start = app.driving().unwrap().car.pos;
+                let mut seen = 0;
+                let mut rolling = 0;
+                let mut changes = 0;
+                for frame in 0..3600 {
+                    time += 1./60.;
+                    let car = &app.driving().unwrap().car;
+                    let speed = car.speed();
+                    rolling += usize::from(speed>2.);
+                    let gas = ((8.5-speed)*0.25).clamp(0.,0.45) as f32;
+                    // Aim down this straight street with ordinary stick input. The
+                    // camber and bumps otherwise take the truck into a car park.
+                    let ahead = guns_core::V3::from_heading(heading,0.);
+                    let side = guns_core::V3::UP.cross(ahead);
+                    let error = (start-car.pos).dot(side)*0.07 - car.att.forward().dot(side);
+                    let steer = if error.abs()<0.015 {0.} else {error.signum()*0.13+error*1.35};
+                    app.advance(time,&DeviceInput { left:[steer.clamp(-0.45,0.45) as f32,0.],
+                        triggers: [0.,gas], ..pad });
+                    stage.show_life(&mut app);
+                    let camera = app.scene().camera;
+                    let sight = Sight::new(camera.eye,camera.att,camera.fov_y,size.0 as f64/size.1 as f64);
+                    let people: Vec<_> = app.life().unwrap().last_picture().bodies.iter()
+                        .filter(|b| b.shape==guns_render::guns_life::Shape::Person && b.pose[1]<=-4.).copied().collect();
+                    if let Some((old,previous)) = last {
+                        let mut check = |from: &[Body], to: &[Body], other: Sight| {
+                            for b in from {
+                                if (b.at-camera.eye).length()<60. && other.holds(b.at+guns_core::V3::UP,0.)
+                                    && !to.iter().any(|q| b.tint==q.tint && (q.at-b.at).length()<0.8) {
+                                    let car = &app.driving().unwrap().car;
+                                    let nearest = to.iter().filter(|q| q.tint==b.tint)
+                                        .min_by(|p,q| (p.at-b.at).length_sq().total_cmp(&(q.at-b.at).length_sq()));
+                                    println!("frame {frame} at {:?}, nearest {:?}, car {:?} velocity {:?}",
+                                        b.at, nearest.map(|q|q.at), car.pos, car.vel);
+                                    changes += 1;
+                                }
+                            }
+                        };
+                        check(&previous,&people,sight);
+                        check(&people,&previous,old);
+                    }
+                    seen += people.len();
+                    last = Some((sight,people));
+                }
+                println!("3600 pictures, {seen} pedestrian instances, {:.0} m from start",
+                    (app.driving().unwrap().car.pos-start).length());
+                println!("{rolling} frames moving, {changes} street changes");
+                assert_eq!(changes,0);
+                assert!(seen>0 && rolling>3300, "moving for {rolling} frames");
+            }
+            if name=="pavement" {
+                use guns_core::{Quat,V3};
+                stage.show_life(&mut app);
+                let b = app.life().unwrap().last_picture().bodies.iter()
+                    .find(|b| b.shape == guns_render::guns_life::Shape::Person && b.pose[1]<=-4. && b.vel.length()>1.)
+                    .expect("walker in view");
+                let mut scene = app.scene();
+                let toward = (scene.camera.eye-b.at).flat().unit();
+                let side = V3::UP.cross(b.vel.unit());
+                let off = (b.vel.unit()+side*side.dot(toward).signum()).unit();
+                scene.camera.eye = b.at+off*4.+V3::UP*1.25;
+                scene.camera.att = Quat::look(b.at+V3::UP*0.92-scene.camera.eye,V3::UP);
+                scene.camera.fov_y = deg(40.);
+                for _ in 0..4 { stage.draw(&scene); }
+                stage.picture(&scene).save(&format!("{dir}/{name}.png"));
+                continue;
+            }
             snap(&mut stage,&mut app,name);
+            let count = app.life().unwrap().last_picture().bodies.iter()
+                .filter(|b| b.shape == guns_render::guns_life::Shape::Person && b.pose[1]<=-4.).count();
+            println!("{name}: {count} pedestrians");
             if args.len() > 5 && preset != Some("ultra") {
                 let mut ms: Vec<f64> = (0..200).map(|_| {
                     let start = std::time::Instant::now();

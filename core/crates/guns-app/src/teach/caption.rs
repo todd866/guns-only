@@ -155,7 +155,12 @@ pub fn radio(o: &mut Overlay, (said, turn): (Option<&crate::tower::Said>, bool),
     };
     let line = match said {
         Some(said) => Line { who: said.who, text: said.text.clone() },
-        None if turn && !button.is_empty() => Line { who: "", text: button.into() },
+        None if turn && !button.is_empty() => {
+            if let Some(pair) = button.split_once(": ") {
+                o.where_clear(|o| crate::sheet::keys(o,o.width*0.5,hold.foot-36.,o.width-48.,hold.scale,&[pair]));
+            }
+            return;
+        }
         None => return,
     };
     let tall = speech_size(o.width, &line, hold.scale).1;
